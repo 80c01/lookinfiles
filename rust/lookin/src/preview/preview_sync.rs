@@ -259,7 +259,7 @@ fn settle_tick(app: App, view: &gtk4::TextView) -> glib::ControlFlow {
         s.settle_frames.get() <= 0
     } {
         s.settle_tick.take(); // removed by returning
-        settle_stop(s);
+        s.stop_settling();
         return glib::ControlFlow::Break;
     }
     glib::ControlFlow::Continue
@@ -275,15 +275,17 @@ impl Drop for Connected {
     }
 }
 
-fn settle_stop(s: &PreviewSync) {
-    if let Some(id) = s.settle_tick.take() {
-        id.remove();
-    }
-    if let Some((clock, handler, connected)) = s.settle_clock.take() {
-        // The window destroyed, GDK disposes of its frame clock, which
-        // destroys the handlers: disconnecting again would be a critical
-        if connected.get() {
-            clock.disconnect(handler);
+impl PreviewSync {
+    fn stop_settling(&self) {
+        if let Some(id) = self.settle_tick.take() {
+            id.remove();
+        }
+        if let Some((clock, handler, connected)) = self.settle_clock.take() {
+            // The window destroyed, GDK disposes of its frame clock, which
+            // destroys the handlers: disconnecting again would be a critical
+            if connected.get() {
+                clock.disconnect(handler);
+            }
         }
     }
 }
@@ -379,7 +381,7 @@ fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &CursorTab, settle: bool) ->
     if settle {
         scroll_settled(app, s, offset, align, -1);
     } else {
-        settle_stop(s);
+        s.stop_settling();
         scroll_to(app, offset, align, -1);
     }
     true
@@ -403,10 +405,12 @@ fn on_editor_cursor_moved(app: App, buffer: &gtk4::TextBuffer) {
     scroll_to_cursor(app, s, &tab, false);
 }
 
-fn untrack(s: &PreviewSync) {
-    if let Some((buffer, handler)) = s.tracked.take() {
-        if let Some(buffer) = buffer.upgrade() {
-            buffer.disconnect(handler);
+impl PreviewSync {
+    fn untrack(&self) {
+        if let Some((buffer, handler)) = self.tracked.take() {
+            if let Some(buffer) = buffer.upgrade() {
+                buffer.disconnect(handler);
+            }
         }
     }
 }
@@ -427,7 +431,7 @@ fn track_editor(app: App, s: &PreviewSync) {
         if buffer == s.tracked_buffer() {
             return;
         }
-        untrack(s);
+        s.untrack();
         if let Some(buffer) = buffer {
             let handler = buffer.connect_notify_local(Some("cursor-position"), move |b, _| {
                 on_editor_cursor_moved(app, b.downcast_ref().expect("a text buffer"))
@@ -527,7 +531,7 @@ pub fn preview_sync_loading(app: App, path: &[u8]) {
 pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: bool) {
     let s = sync_get(app);
     let s = &*s;
-    settle_stop(s);
+    s.stop_settling();
     let view = text_view_opt(app);
     if let Some(hadj) = view.as_ref().and_then(|v| v.hadjustment()) {
         hadj.set_value(hadj.lower());
@@ -595,11 +599,11 @@ pub fn preview_sync_free(app: App) {
     if let Some(id) = s.shown_tick.take() {
         id.remove();
     }
-    settle_stop(s);
+    s.stop_settling();
     if let Some((window, handler)) = s.window.take() {
         if let Some(window) = window.upgrade() {
             window.disconnect(handler);
         }
     }
-    untrack(s);
+    s.untrack();
 }

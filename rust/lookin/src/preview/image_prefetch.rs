@@ -16,13 +16,15 @@ use crate::media::image_preview::image_preview_prefetch;
 /// Rows decoded ahead, from the selection: going down first
 const NEIGHBOUR_OFFSETS: [i32; 3] = [1, -1, 2];
 
-fn prefetchable(row: &RowObj) -> bool {
-    let name = row.name_bytes();
-    row.is("file")
-        && !row.path_is("")
-        && file_kind_from_name(&name) == FileKind::Image
-        && !file_extension(&name).eq_ignore_ascii_case(b"gif")
-        && !row.is_archive_entry()
+impl RowObj {
+    fn is_prefetchable(&self) -> bool {
+        let name = self.name_bytes();
+        self.is("file")
+            && !self.path_is("")
+            && file_kind_from_name(&name) == FileKind::Image
+            && !file_extension(&name).eq_ignore_ascii_case(b"gif")
+            && !self.is_archive_entry()
+    }
 }
 
 /// Decode ahead the images next to the selected row
@@ -33,7 +35,7 @@ pub fn image_prefetch_neighbours(app: App) {
         NEIGHBOUR_OFFSETS
             .iter()
             .filter_map(|&offset| tree.visible_row(pos.checked_add_signed(offset)?))
-            .filter(prefetchable)
+            .filter(RowObj::is_prefetchable)
             .map(|row| row.path_bytes())
             .collect()
     });

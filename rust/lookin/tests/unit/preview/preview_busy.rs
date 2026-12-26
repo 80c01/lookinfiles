@@ -245,7 +245,7 @@ fn show_then() {
 }
 
 fn slow(kind: DisplayKind, bytes: usize) -> bool {
-    preview_busy_expect_slow(kind, bytes)
+    kind.expects_slow(bytes)
 }
 
 fn expect_slow() {

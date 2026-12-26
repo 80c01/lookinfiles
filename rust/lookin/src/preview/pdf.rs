@@ -35,7 +35,7 @@ mod with_poppler {
     use crate::glib::{printf, printf_strs, Arg};
     use crate::gtk_glue::{rust_data, set_data_ptr, set_rust_data};
     use crate::preview::pdf_find::{find_attach, find_state};
-    use crate::preview::pdf_goto::{goto_dialog, goto_page};
+    use crate::preview::pdf_goto::goto_dialog;
     use crate::preview::pdf_page::PdfPage;
     use crate::preview::pdf_pages::{pages_of, pages_show, Opened, Pages};
     use crate::preview::pdf_select::{copy_selection, select_attach, selection};
@@ -494,7 +494,7 @@ mod with_poppler {
     /// Go to a page (from 1; the last one past the end); false when no
     /// rendered page is shown
     pub fn pdf_preview_goto_page(app: App, number: usize) -> bool {
-        shown_pages(app).map(|p| goto_page(&p, number)).is_some()
+        shown_pages(app).map(|p| p.goto_page(number)).is_some()
     }
 
     /// Ask for a page, and go there

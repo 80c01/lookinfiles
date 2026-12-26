@@ -135,79 +135,8 @@ fn run_viewer_nav(app: App, action: NavAction) {
     }
 }
 
-/// The viewer's keys
-pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
-    let prefix = app.nav_prefix.get();
-
-    // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
-    if prefix == NavPrefix::CtrlX || prefix == NavPrefix::CtrlW || prefix == NavPrefix::MetaG {
-        if prefix == NavPrefix::MetaG && pdf_preview_key(app, keyval, state, true) {
-            app.nav_prefix.set(NavPrefix::None);
-            return true;
-        }
-        let mut next = NavPrefix::None;
-        let action = app_nav_style(app).lookup(prefix, keyval, state, Some(&mut next));
-        app.nav_prefix.set(next);
-        run_viewer_nav(app, action);
-        return true;
-    }
-
-    if preview_tagbar_key(app, keyval, state) {
-        return true;
-    }
-
-    if orgmode_handle_viewer_key(app, keyval, state)
-        || preview_folding_key(app, keyval, state)
-        || preview_table_key(app, keyval, state)
-        || preview_location_key(app, keyval, state)
-        || pdf_preview_key(app, keyval, state, false)
-    {
-        return true;
-    }
-
-    let plain = !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK);
-    if plain && image_preview_zoom_key(app, keyval) {
-        return true;
-    }
-
-    let paging = keyval == Key::Page_Down || keyval == Key::Page_Up;
-    // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
-    if paging && plain && pdf_preview_jump(app, if keyval == Key::Page_Down { 1 } else { -1 }) {
-        return true;
-    }
-    // Paged previews (mailbox messages): PgDn / PgUp step through the pages
-    let pages = preview_state_pages(app);
-    if paging && pages > 0 && !preview_state_raw(app) && plain {
-        let mut page = preview_state_page(app);
-        if keyval == Key::Page_Down && page < pages {
-            page += 1;
-        } else if keyval == Key::Page_Up && page > 0 {
-            page -= 1;
-        }
-        if page != preview_state_page(app) {
-            preview_state_set_page(app, page, pages);
-            viewer_reload_preview(app);
-        }
-        return true;
-    }
-
-    // Video preview: Left / Right seek 5 s
-    if app.nav_prefix.get() == NavPrefix::None && video_preview_seek_key(app, keyval, state) {
-        return true;
-    }
-
-    let mut next = NavPrefix::None;
-    let action = app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
-    app.nav_prefix.set(next);
-    match action {
-        NavAction::None => {}
-        NavAction::Forward | NavAction::Backward => return false, // the text view's own Left / Right
-        _ => {
-            run_viewer_nav(app, action);
-            return true;
-        }
-    }
-
+/// The letters, ? and Esc, when no navigation key took them
+fn viewer_letter_key(app: App, keyval: Key, state: ModifierType) -> bool {
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     match keyval {
         Key::d | Key::D => {
@@ -287,6 +216,82 @@ pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
         }
         _ => false,
     }
+}
+
+/// The viewer's keys
+pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
+    let prefix = app.nav_prefix.get();
+
+    // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
+    if prefix == NavPrefix::CtrlX || prefix == NavPrefix::CtrlW || prefix == NavPrefix::MetaG {
+        if prefix == NavPrefix::MetaG && pdf_preview_key(app, keyval, state, true) {
+            app.nav_prefix.set(NavPrefix::None);
+            return true;
+        }
+        let mut next = NavPrefix::None;
+        let action = app_nav_style(app).lookup(prefix, keyval, state, Some(&mut next));
+        app.nav_prefix.set(next);
+        run_viewer_nav(app, action);
+        return true;
+    }
+
+    if preview_tagbar_key(app, keyval, state) {
+        return true;
+    }
+
+    if orgmode_handle_viewer_key(app, keyval, state)
+        || preview_folding_key(app, keyval, state)
+        || preview_table_key(app, keyval, state)
+        || preview_location_key(app, keyval, state)
+        || pdf_preview_key(app, keyval, state, false)
+    {
+        return true;
+    }
+
+    let plain = !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK);
+    if plain && image_preview_zoom_key(app, keyval) {
+        return true;
+    }
+
+    let paging = keyval == Key::Page_Down || keyval == Key::Page_Up;
+    // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
+    if paging && plain && pdf_preview_jump(app, if keyval == Key::Page_Down { 1 } else { -1 }) {
+        return true;
+    }
+    // Paged previews (mailbox messages): PgDn / PgUp step through the pages
+    let pages = preview_state_pages(app);
+    if paging && pages > 0 && !preview_state_raw(app) && plain {
+        let mut page = preview_state_page(app);
+        if keyval == Key::Page_Down && page < pages {
+            page += 1;
+        } else if keyval == Key::Page_Up && page > 0 {
+            page -= 1;
+        }
+        if page != preview_state_page(app) {
+            preview_state_set_page(app, page, pages);
+            viewer_reload_preview(app);
+        }
+        return true;
+    }
+
+    // Video preview: Left / Right seek 5 s
+    if app.nav_prefix.get() == NavPrefix::None && video_preview_seek_key(app, keyval, state) {
+        return true;
+    }
+
+    let mut next = NavPrefix::None;
+    let action = app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
+    app.nav_prefix.set(next);
+    match action {
+        NavAction::None => {}
+        NavAction::Forward | NavAction::Backward => return false, // the text view's own Left / Right
+        _ => {
+            run_viewer_nav(app, action);
+            return true;
+        }
+    }
+
+    viewer_letter_key(app, keyval, state)
 }
 
 thread_local! {

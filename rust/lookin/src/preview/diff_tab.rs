@@ -25,9 +25,7 @@ use crate::git::git_mirror::git_mirror_head_blob;
 use crate::git::git_utils::git_read_head_blob;
 use crate::glib::{basename, printf_s};
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
-use crate::preview::diff_tab_render::{
-    diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified,
-};
+use crate::preview::diff_tab_render::{DiffDocRef, DiffGutterPane, DiffUnified};
 use crate::theme::icons::{icon_button, icon_image};
 use crate::theme::palette::{palette_color, PAL_DIFF_ADDED_FG, PAL_DIFF_REMOVED_FG, PAL_FG_SUBTLE};
 #[cfg(have_gsv)]
@@ -168,35 +166,44 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
     page.parent().and_downcast::<gtk::Notebook>()
 }
 
-fn close_tab(dt: &DiffTab) {
-    if dt.closed.get() {
-        return;
+impl DiffTab {
+    fn close(&self) {
+        if self.closed.get() {
+            return;
+        }
+        self.closed.set(true);
+        if let Some(c) = self.cancellable.borrow().as_ref() {
+            c.cancel();
+        }
+        let app = self.app;
+        let Some(root) = self.root.upgrade() else {
+            return;
+        };
+        let focus_back = focus_route::return_target(app, root.upcast_ref());
+        remove_page(app, &root);
+        focus_route::return_focus(app, focus_back, &root);
     }
-    dt.closed.set(true);
-    if let Some(c) = dt.cancellable.borrow().as_ref() {
-        c.cancel();
-    }
-    let app = dt.app;
-    let Some(root) = dt.root.upgrade() else {
-        return;
-    };
-    let focus_back = focus_route::return_target(app, root.upcast_ref());
-    remove_page(app, &root);
-    focus_route::return_focus(app, focus_back, &root);
 }
 
 /// The tab menu closes the page
 fn on_close_page(page: &gtk::Widget) {
     if let Some(dt) = tab_of(page) {
-        close_tab(&dt);
+        dt.close();
     }
 }
 
-fn on_tab_right_click(dt: &DiffTab) {
-    let Some(root) = dt.root.upgrade() else {
-        return;
-    };
-    editor_page_show_context_menu(dt.app, root.upcast_ref(), dt.tab_label.upcast_ref(), Some(Rc::new(on_close_page)));
+impl DiffTab {
+    fn on_tab_right_click(&self) {
+        let Some(root) = self.root.upgrade() else {
+            return;
+        };
+        editor_page_show_context_menu(
+            self.app,
+            root.upcast_ref(),
+            self.tab_label.upcast_ref(),
+            Some(Rc::new(on_close_page)),
+        );
+    }
 }
 
 fn on_root_destroy(root: &gtk::Widget, app: App, dt: &Weak<DiffTab>) {
@@ -231,31 +238,33 @@ fn sync_adj(from: &gtk::Adjustment, to: &gtk::Adjustment, dt: &DiffTab) {
     dt.syncing_scroll.set(false);
 }
 
-fn is_unified_mode(dt: &DiffTab) -> bool {
-    dt.stack.visible_child_name().as_deref() == Some("unified")
-}
-
-/// The hunks of the mode shown (none without a diff in split mode)
-fn shown_hunks(dt: &DiffTab, unified: bool) -> Vec<u32> {
-    if unified {
-        dt.unified.borrow().hunks.clone()
-    } else {
-        dt.doc.borrow().as_ref().map(|d| d.hunks.clone()).unwrap_or_default()
+impl DiffTab {
+    fn is_unified(&self) -> bool {
+        self.stack.visible_child_name().as_deref() == Some("unified")
     }
-}
 
-fn update_hunk_ui(dt: &DiffTab) {
-    let hunks = shown_hunks(dt, is_unified_mode(dt));
-    let total = hunks.len() as u32;
-    dt.prev_btn.set_sensitive(total > 0);
-    dt.next_btn.set_sensitive(total > 0);
-    let cur = dt.current_hunk.get();
-    if total == 0 {
-        dt.hunk_label.set_text("");
-    } else if cur >= 0 && (cur as u32) < total {
-        dt.hunk_label.set_text(&format!("{}/{}", cur + 1, total));
-    } else {
-        dt.hunk_label.set_text(&format!("0/{}", total));
+    /// The hunks of the mode shown (none without a diff in split mode)
+    fn shown_hunks(&self, unified: bool) -> Vec<u32> {
+        if unified {
+            self.unified.borrow().hunks.clone()
+        } else {
+            self.doc.borrow().as_ref().map(|d| d.hunks.clone()).unwrap_or_default()
+        }
+    }
+
+    fn update_hunk_ui(&self) {
+        let hunks = self.shown_hunks(self.is_unified());
+        let total = hunks.len() as u32;
+        self.prev_btn.set_sensitive(total > 0);
+        self.next_btn.set_sensitive(total > 0);
+        let cur = self.current_hunk.get();
+        if total == 0 {
+            self.hunk_label.set_text("");
+        } else if cur >= 0 && (cur as u32) < total {
+            self.hunk_label.set_text(&format!("{}/{}", cur + 1, total));
+        } else {
+            self.hunk_label.set_text(&format!("0/{}", total));
+        }
     }
 }
 
@@ -264,119 +273,126 @@ fn line_iter(buf: &gtk::TextBuffer, row: i32) -> gtk::TextIter {
     buf.iter_at_line(row).unwrap_or_else(|| buf.end_iter())
 }
 
-fn jump_to_hunk(dt: &DiffTab, idx: i32) {
-    let unified = is_unified_mode(dt);
-    let hunks = shown_hunks(dt, unified);
-    if hunks.is_empty() {
-        return;
-    }
-    let n = hunks.len() as i32;
-    let mut idx = idx;
-    if idx < 0 {
-        idx = n - 1;
-    }
-    if idx >= n {
-        idx = 0;
-    }
-    dt.current_hunk.set(idx);
-
-    let row = hunks[idx as usize] as i32;
-    let (buf, view) = if unified { (&dt.unified_buf, &dt.unified_view) } else { (&dt.right_buf, &dt.right_view) };
-    let mut it = line_iter(buf, row);
-    buf.place_cursor(&it);
-    view.scroll_to_iter(&mut it, 0.0, true, 0.0, 0.25);
-    if !unified {
-        let lit = line_iter(&dt.left_buf, row);
-        dt.left_buf.place_cursor(&lit);
-    }
-    update_hunk_ui(dt);
-}
-
-fn step_hunk(dt: &DiffTab, dir: i32) {
-    let hunks = shown_hunks(dt, is_unified_mode(dt));
-    if hunks.is_empty() {
-        return;
-    }
-    let cur = dt.current_hunk.get();
-    let next = if cur < 0 {
-        if dir > 0 {
-            0
-        } else {
-            hunks.len() as i32 - 1
-        }
-    } else {
-        cur + dir
-    };
-    jump_to_hunk(dt, next);
-}
-
-fn update_headers(dt: &DiffTab) {
-    let src = &dt.src;
-    let swapped = dt.swapped.get();
-    let (l, r) = if swapped { (&src.right_label, &src.left_label) } else { (&src.left_label, &src.right_label) };
-    dt.left_hdr.set_text(l);
-    dt.right_hdr.set_text(r);
-
-    let edit_target = if swapped {
-        src.left_path.as_ref().or(src.right_path.as_ref())
-    } else {
-        src.right_path.as_ref().or(src.left_path.as_ref())
-    };
-    dt.edit_btn.set_visible(edit_target.is_some());
-    dt.refresh_btn.set_visible(src.kind != SourceKind::Texts);
-}
-
-/// The stats of a diff with changes, as Pango markup
-fn stats_markup(doc: &SideDiffDoc) -> String {
-    let n_hunks = doc.hunks.len() as u32;
-    let color = |role| glib::markup_escape_text(palette_color(role as i32).as_str());
-    let text = |s: String| glib::markup_escape_text(s.as_str());
-    format!("<span foreground=\"{}\">+{}</span>  <span foreground=\"{}\">-{}</span>  <span foreground=\"{}\">· {} {}{}</span>",
-            color(PAL_DIFF_ADDED_FG), doc.added, color(PAL_DIFF_REMOVED_FG), doc.removed, color(PAL_FG_SUBTLE), n_hunks,
-            text(if n_hunks == 1 { tr("hunk") } else { tr("hunks") }),
-            if doc.truncated { text(tr(" (truncated)")) } else { glib::GString::new() })
-}
-
-fn apply_diff_result(dt: &DiffTab, result: Result<SideDiffDoc, Vec<u8>>) {
-    *dt.doc.borrow_mut() = None;
-    dt.current_hunk.set(-1);
-    update_headers(dt);
-
-    let doc = match result {
-        Ok(doc) => doc,
-        Err(msg) => {
-            let msg = String::from_utf8_lossy(crate::glib::until_nul(&msg)).into_owned();
-            dt.stats_label.set_text(&msg);
-            dt.left_buf.set_text(&msg);
-            dt.right_buf.set_text(&msg);
-            dt.unified_buf.set_text(&msg);
-            dt.unified.borrow_mut().hunks.clear();
-            update_hunk_ui(dt);
+impl DiffTab {
+    fn jump_to_hunk(&self, idx: i32) {
+        let unified = self.is_unified();
+        let hunks = self.shown_hunks(unified);
+        if hunks.is_empty() {
             return;
         }
-    };
+        let n = hunks.len() as i32;
+        let mut idx = idx;
+        if idx < 0 {
+            idx = n - 1;
+        }
+        if idx >= n {
+            idx = 0;
+        }
+        self.current_hunk.set(idx);
 
-    let n_hunks = doc.hunks.len();
-    if n_hunks == 0 {
-        dt.stats_label.set_text(&tr("Files are identical"));
-    } else {
-        dt.stats_label.set_markup(&stats_markup(&doc));
+        let row = hunks[idx as usize] as i32;
+        let (buf, view) =
+            if unified { (&self.unified_buf, &self.unified_view) } else { (&self.right_buf, &self.right_view) };
+        let mut it = line_iter(buf, row);
+        buf.place_cursor(&it);
+        view.scroll_to_iter(&mut it, 0.0, true, 0.0, 0.25);
+        if !unified {
+            let lit = line_iter(&self.left_buf, row);
+            self.left_buf.place_cursor(&lit);
+        }
+        self.update_hunk_ui();
     }
 
-    if let Some(hint) = &dt.src.lang_hint {
-        buffer_language(&dt.left_buf, Some(hint.as_bytes()), false);
-        buffer_language(&dt.right_buf, Some(hint.as_bytes()), false);
+    fn step_hunk(&self, dir: i32) {
+        let hunks = self.shown_hunks(self.is_unified());
+        if hunks.is_empty() {
+            return;
+        }
+        let cur = self.current_hunk.get();
+        let next = if cur < 0 {
+            if dir > 0 {
+                0
+            } else {
+                hunks.len() as i32 - 1
+            }
+        } else {
+            cur + dir
+        };
+        self.jump_to_hunk(next);
     }
-    diff_render_split(&doc, &dt.left_buf, &dt.right_buf, Some(&dt.left_gutter), Some(&dt.right_gutter));
-    let unified = diff_render_unified(&doc, &dt.unified_buf);
-    *dt.unified.borrow_mut() = unified;
-    // Kept after the rendering, which reads the diff from the gutters
-    *dt.doc.borrow_mut() = Some(doc);
-    dt.left_gutter.refresh();
-    dt.right_gutter.refresh();
-    update_hunk_ui(dt);
-    if n_hunks > 0 {
-        jump_to_hunk(dt, 0);
+
+    fn update_headers(&self) {
+        let src = &self.src;
+        let swapped = self.swapped.get();
+        let (l, r) = if swapped { (&src.right_label, &src.left_label) } else { (&src.left_label, &src.right_label) };
+        self.left_hdr.set_text(l);
+        self.right_hdr.set_text(r);
+
+        let edit_target = if swapped {
+            src.left_path.as_ref().or(src.right_path.as_ref())
+        } else {
+            src.right_path.as_ref().or(src.left_path.as_ref())
+        };
+        self.edit_btn.set_visible(edit_target.is_some());
+        self.refresh_btn.set_visible(src.kind != SourceKind::Texts);
+    }
+}
+
+impl SideDiffDoc {
+    /// The stats of a diff with changes, as Pango markup
+    fn stats_markup(&self) -> String {
+        let n_hunks = self.hunks.len() as u32;
+        let color = |role| glib::markup_escape_text(palette_color(role as i32).as_str());
+        let text = |s: String| glib::markup_escape_text(s.as_str());
+        format!("<span foreground=\"{}\">+{}</span>  <span foreground=\"{}\">-{}</span>  <span foreground=\"{}\">· {} {}{}</span>",
+            color(PAL_DIFF_ADDED_FG), self.added, color(PAL_DIFF_REMOVED_FG), self.removed, color(PAL_FG_SUBTLE), n_hunks,
+            text(if n_hunks == 1 { tr("hunk") } else { tr("hunks") }),
+            if self.truncated { text(tr(" (truncated)")) } else { glib::GString::new() })
+    }
+}
+
+impl DiffTab {
+    fn apply_result(&self, result: Result<SideDiffDoc, Vec<u8>>) {
+        *self.doc.borrow_mut() = None;
+        self.current_hunk.set(-1);
+        self.update_headers();
+
+        let doc = match result {
+            Ok(doc) => doc,
+            Err(msg) => {
+                let msg = String::from_utf8_lossy(crate::glib::until_nul(&msg)).into_owned();
+                self.stats_label.set_text(&msg);
+                self.left_buf.set_text(&msg);
+                self.right_buf.set_text(&msg);
+                self.unified_buf.set_text(&msg);
+                self.unified.borrow_mut().hunks.clear();
+                self.update_hunk_ui();
+                return;
+            }
+        };
+
+        let n_hunks = doc.hunks.len();
+        if n_hunks == 0 {
+            self.stats_label.set_text(&tr("Files are identical"));
+        } else {
+            self.stats_label.set_markup(&doc.stats_markup());
+        }
+
+        if let Some(hint) = &self.src.lang_hint {
+            buffer_language(&self.left_buf, Some(hint.as_bytes()), false);
+            buffer_language(&self.right_buf, Some(hint.as_bytes()), false);
+        }
+        doc.render_split(&self.left_buf, &self.right_buf, Some(&self.left_gutter), Some(&self.right_gutter));
+        let unified = doc.render_unified(&self.unified_buf);
+        *self.unified.borrow_mut() = unified;
+        // Kept after the rendering, which reads the diff from the gutters
+        *self.doc.borrow_mut() = Some(doc);
+        self.left_gutter.refresh();
+        self.right_gutter.refresh();
+        self.update_hunk_ui();
+        if n_hunks > 0 {
+            self.jump_to_hunk(0);
+        }
     }
 }
 
@@ -438,51 +454,53 @@ fn read_text_file(path: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     Ok(crate::glib::until_nul(text_encoding::to_utf8(&raw).0.as_bytes()).to_vec())
 }
 
-/// The worker thread: the diff, the message saying why there is none, or
-/// None when cancelled
-fn diff_work(job: DiffJob, cancel: &gtk4::gio::Cancellable) -> Option<Result<SideDiffDoc, Vec<u8>>> {
-    if cancel.is_cancelled() {
-        return None;
-    }
-    let right_path = job.right_path.unwrap_or_default();
-    let (l, r) = if job.src_kind == SourceKind::Files {
-        let l = match read_text_file(&job.left_path.unwrap_or_default()) {
-            Ok(l) => l,
-            Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
-        };
+impl DiffJob {
+    /// The worker thread: the diff, the message saying why there is none, or
+    /// None when cancelled
+    fn run(self, cancel: &gtk4::gio::Cancellable) -> Option<Result<SideDiffDoc, Vec<u8>>> {
         if cancel.is_cancelled() {
             return None;
         }
-        match read_text_file(&right_path) {
-            Ok(r) => (l, r),
-            Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
-        }
-    } else if job.src_kind == SourceKind::Head {
-        // A remote machine's file: from the copy of its repository's .git
-        let l = if vfs_is_remote(&right_path) {
-            git_mirror_head_blob(&right_path, Some(cancel))
-        } else {
-            git_read_head_blob(&right_path)
-        };
-        let l = l.unwrap_or_default();
-        if cancel.is_cancelled() {
-            return None;
-        }
-        let r = match job.right_text {
-            Some(t) => t,
-            None => match read_text_file(&right_path) {
-                Ok(r) => r,
+        let right_path = self.right_path.unwrap_or_default();
+        let (l, r) = if self.src_kind == SourceKind::Files {
+            let l = match read_text_file(&self.left_path.unwrap_or_default()) {
+                Ok(l) => l,
                 Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
-            },
+            };
+            if cancel.is_cancelled() {
+                return None;
+            }
+            match read_text_file(&right_path) {
+                Ok(r) => (l, r),
+                Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
+            }
+        } else if self.src_kind == SourceKind::Head {
+            // A remote machine's file: from the copy of its repository's .git
+            let l = if vfs_is_remote(&right_path) {
+                git_mirror_head_blob(&right_path, Some(cancel))
+            } else {
+                git_read_head_blob(&right_path)
+            };
+            let l = l.unwrap_or_default();
+            if cancel.is_cancelled() {
+                return None;
+            }
+            let r = match self.right_text {
+                Some(t) => t,
+                None => match read_text_file(&right_path) {
+                    Ok(r) => r,
+                    Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
+                },
+            };
+            (l, r)
+        } else {
+            (self.left_text.unwrap_or_default(), self.right_text.unwrap_or_default())
         };
-        (l, r)
-    } else {
-        (job.left_text.unwrap_or_default(), job.right_text.unwrap_or_default())
-    };
-    if cancel.is_cancelled() {
-        return None;
+        if cancel.is_cancelled() {
+            return None;
+        }
+        Some(Ok(if self.swapped { side_diff_compute(&r, &l) } else { side_diff_compute(&l, &r) }))
     }
-    Some(Ok(if job.swapped { side_diff_compute(&r, &l) } else { side_diff_compute(&l, &r) }))
 }
 
 fn start_diff_load(dt: &Rc<DiffTab>) {
@@ -503,7 +521,7 @@ fn start_diff_load(dt: &Rc<DiffTab>) {
         swapped: dt.swapped.get(),
     };
     let cancel = cancellable.clone();
-    let worker = gtk::gio::spawn_blocking(move || diff_work(job, &cancel));
+    let worker = gtk::gio::spawn_blocking(move || job.run(&cancel));
     let weak = Rc::downgrade(dt);
     glib::MainContext::default().spawn_local(async move {
         let result = worker.await.ok().flatten();
@@ -516,7 +534,7 @@ fn start_diff_load(dt: &Rc<DiffTab>) {
         if dt.closed.get() {
             return;
         }
-        apply_diff_result(&dt, result);
+        dt.apply_result(result);
     });
 }
 
@@ -529,45 +547,48 @@ fn cursor_line(buf: &gtk::TextBuffer) -> usize {
     buf.iter_at_mark(&buf.get_insert()).line() as u32 as usize
 }
 
-fn open_current_in_editor(dt: &DiffTab) {
-    let src = &dt.src;
-    let (lpath, rpath) = if dt.swapped.get() {
-        (src.right_path.as_deref(), src.left_path.as_deref())
-    } else {
-        (src.left_path.as_deref(), src.right_path.as_deref())
-    };
-    let mut target: Option<&[u8]> = None;
-    let mut line: i32 = 0;
+impl DiffTab {
+    fn open_current_in_editor(&self) {
+        let src = &self.src;
+        let (lpath, rpath) = if self.swapped.get() {
+            (src.right_path.as_deref(), src.left_path.as_deref())
+        } else {
+            (src.left_path.as_deref(), src.right_path.as_deref())
+        };
+        let mut target: Option<&[u8]> = None;
+        let mut line: i32 = 0;
 
-    let rows = dt.doc.borrow().as_ref().map(|d| d.rows.iter().map(|r| (r.left_line, r.right_line)).collect::<Vec<_>>());
-    if is_unified_mode(dt) {
-        let uline = cursor_line(&dt.unified_buf);
-        let u = dt.unified.borrow();
-        if uline < u.src_lines.len() {
-            let sl = u.src_lines[uline];
-            let sr = u.src_right.get(uline).copied().unwrap_or(false);
-            target = if sr && rpath.is_some() { rpath } else { lpath.or(rpath) };
-            line = (sl - 1).max(0);
+        let rows =
+            self.doc.borrow().as_ref().map(|d| d.rows.iter().map(|r| (r.left_line, r.right_line)).collect::<Vec<_>>());
+        if self.is_unified() {
+            let uline = cursor_line(&self.unified_buf);
+            let u = self.unified.borrow();
+            if uline < u.src_lines.len() {
+                let sl = u.src_lines[uline];
+                let sr = u.src_right.get(uline).copied().unwrap_or(false);
+                target = if sr && rpath.is_some() { rpath } else { lpath.or(rpath) };
+                line = (sl - 1).max(0);
+            }
+        } else if let Some(rows) = rows.filter(|r| !r.is_empty()) {
+            let focus = self.app.window.get().and_then(|w| GtkWindowExt::focus(&w));
+            let on_left = focus.as_ref() == Some(self.left_view.upcast_ref());
+            let buf = if on_left { &self.left_buf } else { &self.right_buf };
+            let row_idx = cursor_line(buf).min(rows.len() - 1);
+            let r = &rows[row_idx];
+            if on_left && lpath.is_some() {
+                target = lpath;
+                line = if r.0 > 0 { r.0 - 1 } else { (r.1 - 1).max(0) };
+            } else if rpath.is_some() {
+                target = rpath;
+                line = if r.1 > 0 { r.1 - 1 } else { (r.0 - 1).max(0) };
+            } else if lpath.is_some() {
+                target = lpath;
+                line = if r.0 > 0 { r.0 - 1 } else { 0 };
+            }
         }
-    } else if let Some(rows) = rows.filter(|r| !r.is_empty()) {
-        let focus = dt.app.window.get().and_then(|w| GtkWindowExt::focus(&w));
-        let on_left = focus.as_ref() == Some(dt.left_view.upcast_ref());
-        let buf = if on_left { &dt.left_buf } else { &dt.right_buf };
-        let row_idx = cursor_line(buf).min(rows.len() - 1);
-        let r = &rows[row_idx];
-        if on_left && lpath.is_some() {
-            target = lpath;
-            line = if r.0 > 0 { r.0 - 1 } else { (r.1 - 1).max(0) };
-        } else if rpath.is_some() {
-            target = rpath;
-            line = if r.1 > 0 { r.1 - 1 } else { (r.0 - 1).max(0) };
-        } else if lpath.is_some() {
-            target = lpath;
-            line = if r.0 > 0 { r.0 - 1 } else { 0 };
+        if let Some(target) = target.or(rpath).or(lpath) {
+            editor_goto(self.app, target, line, 0);
         }
-    }
-    if let Some(target) = target.or(rpath).or(lpath) {
-        editor_goto(dt.app, target, line, 0);
     }
 }
 
@@ -579,7 +600,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     // Vim ]c / [c hunk navigation
     let prev = dt.pending_key.take();
     if let (Some(prev), false, false, Key::c) = (prev, ctrl_m, alt_m, keyval) {
-        step_hunk(dt, if prev == Key::bracketright { 1 } else { -1 });
+        dt.step_hunk(if prev == Key::bracketright { 1 } else { -1 });
         return glib::Propagation::Stop;
     }
     if !ctrl_m && !alt_m && (keyval == Key::bracketright || keyval == Key::bracketleft) {
@@ -590,11 +611,11 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     // Alt+Down / Alt+Up (every mode), Emacs M-n / M-p
     if alt_m && !ctrl_m && !shift_m {
         if keyval == Key::Down || keyval == Key::n {
-            step_hunk(dt, 1);
+            dt.step_hunk(1);
             return glib::Propagation::Stop;
         }
         if keyval == Key::Up || keyval == Key::p {
-            step_hunk(dt, -1);
+            dt.step_hunk(-1);
             return glib::Propagation::Stop;
         }
     }
@@ -605,7 +626,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
             return glib::Propagation::Stop;
         }
         if keyval == Key::Return || keyval == Key::KP_Enter {
-            open_current_in_editor(dt);
+            dt.open_current_in_editor();
             return glib::Propagation::Stop;
         }
     }
@@ -664,7 +685,7 @@ fn view_open_on_double_click(view: &gtk::TextView, dt: &Weak<DiffTab>) {
     let dt = dt.clone();
     click.connect_pressed(move |_, n_press, _, _| {
         if let (2, Some(dt)) = (n_press, dt.upgrade()) {
-            open_current_in_editor(&dt);
+            dt.open_current_in_editor();
         }
     });
     view.add_controller(click);
@@ -694,7 +715,7 @@ fn tab_label_connect(label: &gtk::Widget, dt: &Weak<DiffTab>) {
         move |g, _, _, _| {
             g.set_state(gtk::EventSequenceState::Claimed);
             if let Some(dt) = dt.upgrade() {
-                on_tab_right_click(&dt);
+                dt.on_tab_right_click();
             }
         }
     ));
@@ -708,7 +729,7 @@ fn tab_label_connect(label: &gtk::Widget, dt: &Weak<DiffTab>) {
         move |g, _, _, _| {
             g.set_state(gtk::EventSequenceState::Claimed);
             if let Some(dt) = dt.upgrade() {
-                close_tab(&dt);
+                dt.close();
             }
         }
     ));
@@ -756,6 +777,87 @@ fn scroll_connect(from: &gtk::Adjustment, dt: &Weak<DiffTab>, to_other: fn(&Diff
             sync_adj(adj, &to_other(&dt), &dt);
         }
     });
+}
+
+impl DiffTab {
+    /// The buttons of the bar and the views scrolled together
+    fn connect_controls(
+        self: &Rc<Self>,
+        split_btn: &gtk::ToggleButton,
+        unified_btn: &gtk::ToggleButton,
+        swap_btn: &gtk::Button,
+    ) {
+        let weak = Rc::downgrade(self);
+        bar_connect(&self.prev_btn, &weak, |dt| dt.step_hunk(-1));
+        bar_connect(&self.next_btn, &weak, |dt| dt.step_hunk(1));
+        for (btn, unified) in [(split_btn, false), (unified_btn, true)] {
+            btn.connect_toggled(glib::clone!(
+                #[strong]
+                weak,
+                move |btn| {
+                    let Some(dt) = weak.upgrade().filter(|_| btn.is_active()) else { return };
+                    dt.stack.set_visible_child_name(if unified { "unified" } else { "split" });
+                    dt.current_hunk.set(-1);
+                    dt.update_hunk_ui();
+                    if unified {
+                        dt.unified_view.grab_focus()
+                    } else {
+                        dt.right_view.grab_focus()
+                    };
+                }
+            ));
+        }
+        bar_connect(swap_btn, &weak, |dt| {
+            dt.swapped.set(!dt.swapped.get());
+            start_diff_load(dt);
+        });
+        bar_connect(&self.refresh_btn, &weak, start_diff_load);
+        bar_connect(&self.edit_btn, &weak, |dt| dt.open_current_in_editor());
+        for view in [&self.left_view, &self.right_view, &self.unified_view] {
+            view_open_on_double_click(view, &weak);
+        }
+        scroll_connect(&self.left_scroll.vadjustment(), &weak, |dt| dt.right_scroll.vadjustment());
+        scroll_connect(&self.right_scroll.vadjustment(), &weak, |dt| dt.left_scroll.vadjustment());
+        scroll_connect(&self.left_scroll.hadjustment(), &weak, |dt| dt.right_scroll.hadjustment());
+        scroll_connect(&self.right_scroll.hadjustment(), &weak, |dt| dt.left_scroll.hadjustment());
+    }
+}
+
+impl DiffTab {
+    /// The tab of the page root_w, its keys, shown and loaded
+    fn open(self: &Rc<Self>, root_w: &gtk::Widget) {
+        let (app, weak) = (self.app, Rc::downgrade(self));
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[strong]
+            weak,
+            move |_, keyval, _, state| {
+                match weak.upgrade() {
+                    Some(dt) => on_key_pressed(&dt, keyval, state),
+                    None => glib::Propagation::Proceed,
+                }
+            }
+        ));
+        root_w.add_controller(keys);
+
+        tab_label_connect(&self.tab_label, &weak);
+        set_rust_data(root_w, DIFF_TAB_KEY, self.clone());
+        root_w.connect_destroy(glib::clone!(
+            #[strong]
+            weak,
+            move |root| on_root_destroy(root, app, &weak)
+        ));
+
+        app.diff_pages.push_weak(root_w);
+        add_page_like_file(app, root_w, Some(&self.tab_label));
+        if let Some(nb) = notebook_of(root_w) {
+            nb.set_current_page(nb.page_num(root_w));
+        }
+        self.right_view.grab_focus();
+        self.update_headers();
+        start_diff_load(self);
+    }
 }
 
 fn diff_tab_create(app: App, title: &str, src: DiffSource) {
@@ -887,71 +989,10 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
         pending_key: Cell::new(None),
         nav_prefix: Cell::new(NavPrefix::None),
     });
-    let weak = Rc::downgrade(&dt);
 
-    bar_connect(&dt.prev_btn, &weak, |dt| step_hunk(dt, -1));
-    bar_connect(&dt.next_btn, &weak, |dt| step_hunk(dt, 1));
-    for (btn, unified) in [(&split_btn, false), (&unified_btn, true)] {
-        btn.connect_toggled(glib::clone!(
-            #[strong]
-            weak,
-            move |btn| {
-                let Some(dt) = weak.upgrade().filter(|_| btn.is_active()) else { return };
-                dt.stack.set_visible_child_name(if unified { "unified" } else { "split" });
-                dt.current_hunk.set(-1);
-                update_hunk_ui(&dt);
-                if unified {
-                    dt.unified_view.grab_focus()
-                } else {
-                    dt.right_view.grab_focus()
-                };
-            }
-        ));
-    }
-    bar_connect(&swap_btn, &weak, |dt| {
-        dt.swapped.set(!dt.swapped.get());
-        start_diff_load(dt);
-    });
-    bar_connect(&dt.refresh_btn, &weak, start_diff_load);
-    bar_connect(&dt.edit_btn, &weak, |dt| open_current_in_editor(dt));
-    for view in [&dt.left_view, &dt.right_view, &dt.unified_view] {
-        view_open_on_double_click(view, &weak);
-    }
-    scroll_connect(&dt.left_scroll.vadjustment(), &weak, |dt| dt.right_scroll.vadjustment());
-    scroll_connect(&dt.right_scroll.vadjustment(), &weak, |dt| dt.left_scroll.vadjustment());
-    scroll_connect(&dt.left_scroll.hadjustment(), &weak, |dt| dt.right_scroll.hadjustment());
-    scroll_connect(&dt.right_scroll.hadjustment(), &weak, |dt| dt.left_scroll.hadjustment());
+    dt.connect_controls(&split_btn, &unified_btn, &swap_btn);
 
-    let keys = gtk::EventControllerKey::new();
-    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(
-        #[strong]
-        weak,
-        move |_, keyval, _, state| {
-            match weak.upgrade() {
-                Some(dt) => on_key_pressed(&dt, keyval, state),
-                None => glib::Propagation::Proceed,
-            }
-        }
-    ));
-    root.add_controller(keys);
-
-    tab_label_connect(&dt.tab_label, &weak);
-    set_rust_data(&root_w, DIFF_TAB_KEY, dt.clone());
-    root_w.connect_destroy(glib::clone!(
-        #[strong]
-        weak,
-        move |root| on_root_destroy(root, app, &weak)
-    ));
-
-    app.diff_pages.push_weak(&root_w);
-    add_page_like_file(app, &root_w, Some(&dt.tab_label));
-    if let Some(nb) = notebook_of(&root_w) {
-        nb.set_current_page(nb.page_num(&root_w));
-    }
-    dt.right_view.grab_focus();
-    update_headers(&dt);
-    start_diff_load(&dt);
+    dt.open(&root_w);
 }
 
 // ---------------------------------------------------------------------------
@@ -1054,7 +1095,7 @@ pub fn diff_tab_close_shown(app: App) -> bool {
     });
     match dt.filter(|dt| !dt.closed.get()) {
         Some(dt) => {
-            close_tab(&dt);
+            dt.close();
             true
         }
         None => false,

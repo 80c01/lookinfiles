@@ -26,18 +26,13 @@ use crate::org::org_fold::org_fold_state;
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
 use crate::preview::preview_busy::DisplayKind;
-use crate::preview::preview_busy::{
-    preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then, preview_busy_start, preview_busy_stop,
-};
+use crate::preview::preview_busy::{preview_busy_learn, preview_busy_show_then, preview_busy_start, preview_busy_stop};
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::OwnedDoc;
 use crate::preview::preview_doc::{PreviewDoc, PreviewFold, TableView};
 use crate::preview::preview_doc_view::preview_doc_show;
 use crate::preview::preview_folding::{preview_folding_shown, preview_folding_state};
-use crate::preview::preview_formats::{
-    preview_format_build, preview_format_has_builder, preview_format_has_raw_builder, preview_format_hex_dump,
-    preview_format_reads_file, PreviewInput,
-};
+use crate::preview::preview_formats::{preview_format_hex_dump, PreviewInput};
 use crate::preview::preview_full::{preview_full_reset, preview_full_update_shown, preview_full_wanted};
 use crate::preview::preview_location::preview_location_shown;
 use crate::preview::preview_media::{preview_media_leave_players, preview_media_show};
@@ -145,95 +140,61 @@ impl TextPreviewTaskData {
 /// The size counted for an entry besides its text (the cache's cost)
 const TASK_DATA_BYTES: usize = 240;
 
-/// Worker thread: read the first bytes and detect the file kind. Media
-/// viewers read their files themselves; text kinds read the text (up to
-/// PREVIEW_BYTES for large files); kinds with a structured preview build it
-/// (preview_formats), and binary content without one gets a hex dump.
-fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellable) {
-    if cancel.is_cancelled() {
-        return;
-    }
-    let name = td.name.as_bytes();
-    td.kind = file_kind_from_name(name);
-    let full = &td.full;
-    let stamp = preview_source_stamp(full); // over SFTP for a remote file
-    td.has_stamp = stamp.is_some();
-    td.stamp = stamp.unwrap_or(td.stamp);
-    td.fsize = if td.has_stamp { td.stamp.size } else { -1 };
-    if td.has_stamp && td.has_cached && td.stamp == td.cached_stamp {
-        td.unchanged = true;
-        return;
-    }
-    // A table sorted or filtered: all of a local file, up to a limit (the
-    // builders of these kinds read the file themselves)
-    let reads_itself = matches!(td.kind, FileKind::Spreadsheet | FileKind::Ole | FileKind::Database);
-    let (threshold, head_bytes) = if td.table.is_some() && !reads_itself && !vfs_is_remote(full) {
-        (PREVIEW_TABLE_MAX_BYTES as i64, PREVIEW_TABLE_MAX_BYTES)
-    } else {
-        (PREVIEW_THRESHOLD, PREVIEW_BYTES)
-    };
-    td.preview = td.fsize > threshold && !td.whole;
-    let fp = if td.fsize >= 0 { PreviewSource::open(full, td.preview, Some(cancel)) } else { None };
-    let Some(mut fp) = fp else {
-        td.error_msg = Some(crate::glib::lossy(&printf_s(&tr("[ Cannot read: %s ]"), name)));
-        return;
-    };
-
-    let mut cap = if td.preview { head_bytes } else { td.fsize as usize + 1 };
-    cap = cap.max(FILE_SNIFF_BYTES);
-    let mut contents = vec![0u8; cap];
-    let mut len = fp.read(&mut contents[..FILE_SNIFF_BYTES]);
-    td.kind = file_kind_detect(name, &contents[..len]);
-    let structured = preview_format_has_builder(td.kind) && (!td.render_raw || preview_format_has_raw_builder(td.kind));
-
-    if td.kind.is_media() {
-        let player = td.kind == FileKind::Video || td.kind == FileKind::Audio;
+impl TextPreviewTaskData {
+    /// Media: a copy of a remote file, nothing else is read here
+    fn load_media(&mut self, cancel: &gtk4::gio::Cancellable) {
+        let player = self.kind == FileKind::Video || self.kind == FileKind::Audio;
         // remote: a copy to open
-        match preview_source_local(full, player, Some(cancel)) {
-            Ok(local) => td.local = local,
+        match preview_source_local(&self.full, player, Some(cancel)) {
+            Ok(local) => self.local = local,
             Err(err) => {
                 let format = tr("[ Cannot copy %1$s from the remote machine: %2$s ]");
-                td.error_msg = Some(crate::glib::lossy(&printf_strs(&format, &[name, err.message().as_bytes()])));
+                self.error_msg =
+                    Some(crate::glib::lossy(&printf_strs(&format, &[self.name.as_bytes(), err.message().as_bytes()])));
             }
         }
-        return;
     }
 
-    // Text kinds, and text content of other kinds (PEM certificates), are
-    // read as text; the rest (gzipped manual pages too) as binary
-    if !file_content_is_text(&contents[..len]) {
-        // Binary content: its structured preview, else a hex dump of the
-        // first PREVIEW_BYTES only, whatever the file size
+    /// Binary content: its structured preview, else a hex dump of the first
+    /// PREVIEW_BYTES only, whatever the file size; contents: its len first bytes read
+    fn load_binary(
+        &mut self,
+        mut fp: PreviewSource,
+        mut contents: Vec<u8>,
+        mut len: usize,
+        structured: bool,
+        cancel: &gtk4::gio::Cancellable,
+    ) {
         let mut err: Option<gtk4::glib::Error> = None;
         if structured {
             // remote: a copy to open
-            match preview_source_local(full, false, Some(cancel)) {
-                Ok(local) => td.local = local,
+            match preview_source_local(&self.full, false, Some(cancel)) {
+                Ok(local) => self.local = local,
                 Err(e) => err = Some(e),
             }
             if err.is_none() {
                 let input = PreviewInput {
-                    path: td.local.as_deref().unwrap_or(&td.full),
-                    name: &td.name,
-                    size: td.fsize,
-                    kind: td.kind,
+                    path: self.local.as_deref().unwrap_or(&self.full),
+                    name: &self.name,
+                    size: self.fsize,
+                    kind: self.kind,
                     head: &contents[..len.min(FILE_SNIFF_BYTES)],
                     text: None,
                     text_truncated: false,
-                    page: td.page,
-                    fold: td.fold.as_ref(),
-                    table: td.table.as_ref(),
-                    raw: td.render_raw,
-                    zoom: td.zoom,
-                    whole: td.whole,
+                    page: self.page,
+                    fold: self.fold.as_ref(),
+                    table: self.table.as_ref(),
+                    raw: self.render_raw,
+                    zoom: self.zoom,
+                    whole: self.whole,
                 };
-                match preview_format_build(&input, Some(cancel)) {
-                    Ok(doc) => td.doc = Some(doc),
+                match input.build(Some(cancel)) {
+                    Ok(doc) => self.doc = Some(doc),
                     Err(e) => err = e.failure(),
                 }
             }
         }
-        if td.doc.is_none() {
+        if self.doc.is_none() {
             if contents.len() < PREVIEW_BYTES {
                 contents.resize(PREVIEW_BYTES, 0);
             }
@@ -245,107 +206,178 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
                 len += n;
             }
             let reason = err.as_ref().map(|e| e.message().as_bytes());
-            td.doc = Some(preview_format_hex_dump(td.name.as_bytes(), td.kind, td.fsize, &contents[..len], reason));
+            self.doc =
+                Some(preview_format_hex_dump(self.name.as_bytes(), self.kind, self.fsize, &contents[..len], reason));
         }
-        return;
     }
 
-    // Rest of the text: to the end (the file may have grown), capped for large files
-    while !cancel.is_cancelled() {
-        if len == cap {
-            if td.preview {
-                break;
+    /// The text read, in UTF-8, with its encoding
+    fn decode(&mut self, contents: Vec<u8>) {
+        let len = contents.len();
+        self.raw_len = len;
+        self.encoding = Some(UTF8);
+        if len > 0 && !crate::glib::utf8_valid(&contents) {
+            // UTF-16, legacy 8-bit text, or invalid bytes
+            let (utf8, encoding) = text_encoding::to_utf8(&contents);
+            self.utf8_text = Some(utf8.to_string());
+            self.encoding = Some(encoding);
+        } else {
+            if contents.starts_with(b"\xEF\xBB\xBF") {
+                self.encoding = Some(UTF8_BOM);
             }
-            cap *= 2;
-            contents.resize(cap, 0);
+            self.utf8_text = Some(crate::glib::lossy(&contents));
         }
-        let n = fp.read(&mut contents[len..cap]);
-        if n == 0 {
-            break;
-        }
-        len += n;
-    }
-    contents.truncate(len);
-    let (content_type, _) =
-        gtk4::gio::content_type_guess(Some(crate::glib::path_from_bytes(name)), &contents[..len.min(FILE_SNIFF_BYTES)]);
-    td.content_type = Some(content_type.to_string());
-    drop(fp);
-
-    if cancel.is_cancelled() {
-        return;
     }
 
-    td.raw_len = len;
-    td.encoding = Some(UTF8);
-    if len > 0 && !crate::glib::utf8_valid(&contents) {
-        // UTF-16, legacy 8-bit text, or invalid bytes
-        let (utf8, encoding) = text_encoding::to_utf8(&contents);
-        td.utf8_text = Some(utf8.to_string());
-        td.encoding = Some(encoding);
-    } else {
-        if contents.starts_with(b"\xEF\xBB\xBF") {
-            td.encoding = Some(UTF8_BOM);
-        }
-        td.utf8_text = Some(crate::glib::lossy(&contents));
-    }
-    drop(contents);
-    let text = td.utf8_text.as_deref().unwrap_or_default();
-
-    if structured {
-        // Shown as plain text when the structured preview fails (invalid JSON...)
+    /// The structured preview of the text; shown as plain text when it fails
+    /// (invalid JSON...)
+    fn build_structured(&mut self, cancel: &gtk4::gio::Cancellable) {
+        let text = self.utf8_text.as_deref().unwrap_or_default();
         let mut input = PreviewInput {
-            path: &td.full,
-            name: &td.name,
-            size: td.fsize,
-            kind: td.kind,
+            path: &self.full,
+            name: &self.name,
+            size: self.fsize,
+            kind: self.kind,
             head: &text.as_bytes()[..text.len().min(FILE_SNIFF_BYTES)],
             text: Some(text),
-            text_truncated: td.preview,
-            page: td.page,
-            fold: td.fold.as_ref(),
-            table: td.table.as_ref(),
-            raw: td.render_raw,
-            zoom: td.zoom,
-            whole: td.whole,
+            text_truncated: self.preview,
+            page: self.page,
+            fold: self.fold.as_ref(),
+            table: self.table.as_ref(),
+            raw: self.render_raw,
+            zoom: self.zoom,
+            whole: self.whole,
         };
         let mut local = None;
-        if preview_format_reads_file(&input) {
+        if input.reads_file() {
             // remote: a copy to open
-            local = preview_source_local(full, false, Some(cancel)).ok().flatten();
+            local = preview_source_local(&self.full, false, Some(cancel)).ok().flatten();
             if let Some(l) = &local {
                 input.path = l;
             }
         }
-        let doc = preview_format_build(&input, Some(cancel)).ok();
+        let doc = input.build(Some(cancel)).ok();
         if local.is_some() {
-            td.local = local;
+            self.local = local;
         }
-        td.doc = doc;
+        self.doc = doc;
     }
-    // Rendered documents are parsed here: the UI thread only puts them in the view
-    if !td.render_raw && td.doc.is_none() {
-        let text = td.utf8_text.as_deref().unwrap_or_default();
-        match td.kind {
+
+    /// Rendered documents are parsed here: the UI thread only puts them in the view
+    fn render(&mut self) {
+        let (name, full) = (self.name.as_bytes(), &self.full);
+        let text = self.utf8_text.as_deref().unwrap_or_default();
+        match self.kind {
             FileKind::Markdown => {
-                td.md = Some(markdown_parse(text.as_bytes(), Some(full), td.preview, Some(name), td.fsize, true));
+                self.md = Some(markdown_parse(text.as_bytes(), Some(full), self.preview, Some(name), self.fsize, true));
             }
             FileKind::Html => {
-                td.md = Some(html_parse(text.as_bytes(), Some(full), td.preview, Some(name), td.fsize));
+                self.md = Some(html_parse(text.as_bytes(), Some(full), self.preview, Some(name), self.fsize));
             }
             FileKind::Org => {
                 let (md, lines) = org_render_parse(
                     text.as_bytes(),
-                    Some(&td.full),
-                    td.preview,
-                    Some(td.name.as_bytes()),
-                    td.fsize,
-                    td.org_folded.as_ref(),
-                    td.org_global_fold,
+                    Some(&self.full),
+                    self.preview,
+                    Some(self.name.as_bytes()),
+                    self.fsize,
+                    self.org_folded.as_ref(),
+                    self.org_global_fold,
                 );
-                td.md = Some(md);
-                td.org_lines = lines;
+                self.md = Some(md);
+                self.org_lines = lines;
             }
             _ => {}
+        }
+    }
+
+    /// Worker thread: read the first bytes and detect the file kind. Media
+    /// viewers read their files themselves; text kinds read the text (up to
+    /// PREVIEW_BYTES for large files); kinds with a structured preview build it
+    /// (preview_formats), and binary content without one gets a hex dump.
+    fn run(&mut self, cancel: &gtk4::gio::Cancellable) {
+        if cancel.is_cancelled() {
+            return;
+        }
+        let name = self.name.as_bytes();
+        self.kind = file_kind_from_name(name);
+        let full = &self.full;
+        let stamp = preview_source_stamp(full); // over SFTP for a remote file
+        self.has_stamp = stamp.is_some();
+        self.stamp = stamp.unwrap_or(self.stamp);
+        self.fsize = if self.has_stamp { self.stamp.size } else { -1 };
+        if self.has_stamp && self.has_cached && self.stamp == self.cached_stamp {
+            self.unchanged = true;
+            return;
+        }
+        // A table sorted or filtered: all of a local file, up to a limit (the
+        // builders of these kinds read the file themselves)
+        let reads_itself = matches!(self.kind, FileKind::Spreadsheet | FileKind::Ole | FileKind::Database);
+        let (threshold, head_bytes) = if self.table.is_some() && !reads_itself && !vfs_is_remote(full) {
+            (PREVIEW_TABLE_MAX_BYTES as i64, PREVIEW_TABLE_MAX_BYTES)
+        } else {
+            (PREVIEW_THRESHOLD, PREVIEW_BYTES)
+        };
+        self.preview = self.fsize > threshold && !self.whole;
+        let fp = if self.fsize >= 0 { PreviewSource::open(full, self.preview, Some(cancel)) } else { None };
+        let Some(mut fp) = fp else {
+            self.error_msg = Some(crate::glib::lossy(&printf_s(&tr("[ Cannot read: %s ]"), name)));
+            return;
+        };
+
+        let mut cap = if self.preview { head_bytes } else { self.fsize as usize + 1 };
+        cap = cap.max(FILE_SNIFF_BYTES);
+        let mut contents = vec![0u8; cap];
+        let mut len = fp.read(&mut contents[..FILE_SNIFF_BYTES]);
+        self.kind = file_kind_detect(name, &contents[..len]);
+        let structured = self.kind.has_builder() && (!self.render_raw || self.kind.has_raw_builder());
+
+        if self.kind.is_media() {
+            self.load_media(cancel);
+            return;
+        }
+
+        // Text kinds, and text content of other kinds (PEM certificates), are
+        // read as text; the rest (gzipped manual pages too) as binary
+        if !file_content_is_text(&contents[..len]) {
+            self.load_binary(fp, contents, len, structured, cancel);
+            return;
+        }
+
+        // Rest of the text: to the end (the file may have grown), capped for large files
+        while !cancel.is_cancelled() {
+            if len == cap {
+                if self.preview {
+                    break;
+                }
+                cap *= 2;
+                contents.resize(cap, 0);
+            }
+            let n = fp.read(&mut contents[len..cap]);
+            if n == 0 {
+                break;
+            }
+            len += n;
+        }
+        contents.truncate(len);
+        let (content_type, _) = gtk4::gio::content_type_guess(
+            Some(crate::glib::path_from_bytes(name)),
+            &contents[..len.min(FILE_SNIFF_BYTES)],
+        );
+        self.content_type = Some(content_type.to_string());
+        drop(fp);
+
+        if cancel.is_cancelled() {
+            return;
+        }
+
+        self.decode(contents);
+
+        if structured {
+            self.build_structured(cancel);
+        }
+        if !self.render_raw && self.doc.is_none() {
+            self.render();
         }
     }
 }
@@ -381,17 +413,20 @@ fn preview_cache_key(
     key
 }
 
-/// Keep the results of a finished worker
-fn cache_text_preview(td: TextPreviewTaskData) {
-    if !td.has_stamp || td.error_msg.is_some() {
-        return;
+impl TextPreviewTaskData {
+    /// Keep the results of a finished worker
+    fn cache(self) {
+        if !self.has_stamp || self.error_msg.is_some() {
+            return;
+        }
+        let doc_size = self.doc_ref().map_or(0, PreviewDoc::size);
+        let bytes = TASK_DATA_BYTES + self.md.as_ref().map_or(0, |md| md.text.len() * 2) + self.text_len() + doc_size;
+        let key =
+            preview_cache_key(&self.full, self.render_raw, self.page, self.whole, &self.fold, &self.table, self.zoom);
+        let stamp = self.stamp;
+        // (the previews dropped only free memory: no call back into the cache)
+        PREVIEW_CACHE.with(|c| c.borrow_mut().insert(&key, stamp, Rc::new(self), bytes));
     }
-    let doc_size = td.doc_ref().map_or(0, PreviewDoc::size);
-    let bytes = TASK_DATA_BYTES + td.md.as_ref().map_or(0, |md| md.text.len() * 2) + td.text_len() + doc_size;
-    let key = preview_cache_key(&td.full, td.render_raw, td.page, td.whole, &td.fold, &td.table, td.zoom);
-    let stamp = td.stamp;
-    // (the previews dropped only free memory: no call back into the cache)
-    PREVIEW_CACHE.with(|c| c.borrow_mut().insert(&key, stamp, Rc::new(td), bytes));
 }
 
 /// LOOKIN_DEBUG_PREVIEW=1 or LOOKIN_PROFILE: time from the selection to the
@@ -415,31 +450,35 @@ fn preview_timing(text: &str) {
     }
 }
 
-/// What showing td puts in the buffer, and how many bytes
-fn text_preview_display(td: &TextPreviewTaskData) -> (DisplayKind, usize) {
-    if td.error_msg.is_some() || td.kind.is_media() {
-        return (DisplayKind::Text, 0);
+impl TextPreviewTaskData {
+    /// What showing td puts in the buffer, and how many bytes
+    fn display(&self) -> (DisplayKind, usize) {
+        if self.error_msg.is_some() || self.kind.is_media() {
+            return (DisplayKind::Text, 0);
+        }
+        if let Some(doc) = &self.doc {
+            return (DisplayKind::Doc, doc.text().len());
+        }
+        let rendered = !self.render_raw && matches!(self.kind, FileKind::Markdown | FileKind::Html | FileKind::Org);
+        (if rendered { DisplayKind::Rendered } else { DisplayKind::Text }, self.text_len())
     }
-    if let Some(doc) = &td.doc {
-        return (DisplayKind::Doc, doc.text().len());
-    }
-    let rendered = !td.render_raw && matches!(td.kind, FileKind::Markdown | FileKind::Html | FileKind::Org);
-    (if rendered { DisplayKind::Rendered } else { DisplayKind::Text }, td.text_len())
 }
 
 /// Show td, timed for the next predictions of the display cost
 fn display_text_preview(app: App, td: &TextPreviewTaskData) {
     {
-        let (kind, bytes) = text_preview_display(td);
+        let (kind, bytes) = td.display();
         let start_us = gtk4::glib::monotonic_time();
         show_text_preview(app, td);
         preview_busy_learn(app, kind, bytes, start_us);
     }
 }
 
-/// A PDF or a picture: rendered by its own worker, under a new cancellable
-fn has_own_worker(kind: FileKind) -> bool {
-    kind.is_media() && kind != FileKind::Audio && kind != FileKind::Video
+impl FileKind {
+    /// A PDF or a picture: rendered by its own worker, under a new cancellable
+    fn has_own_worker(self) -> bool {
+        self.is_media() && self != FileKind::Audio && self != FileKind::Video
+    }
 }
 
 /// The cancellable is still the current preview's
@@ -454,7 +493,7 @@ fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gi
     }
     let ready_us = gtk4::glib::monotonic_time();
     display_text_preview(app, &td);
-    if !is_current(app, cancellable) && has_own_worker(td.kind) {
+    if !is_current(app, cancellable) && td.kind.has_own_worker() {
         // The notice lasts until its own worker is done
         preview_busy_start(app, Some(td.name.as_bytes()), app.preview_cancellable.get().as_ref());
     } else {
@@ -471,7 +510,7 @@ fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gi
             profile::ms(end_us - ready_us, 1)
         ));
     }
-    cache_text_preview(td);
+    td.cache();
 }
 
 /// The text of a file put in the preview, with its header when it is cut
@@ -591,7 +630,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
         return;
     }
     if is_md {
-        // Parsed by the worker (text_preview_work())
+        // Parsed by the worker (TextPreviewTaskData::run())
         ensure_markdown_tags(&buffer);
         if let Some(md) = td.md.as_deref() {
             md_out_show(&buffer, Some(&view), md);
@@ -676,8 +715,8 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     }
     if let Some(cached) = &cached {
         td.has_cached = true;
-        let (kind, bytes) = text_preview_display(cached);
-        if preview_busy_expect_slow(kind, bytes) {
+        let (kind, bytes) = cached.display();
+        if kind.expects_slow(bytes) {
             // A newer preview drops the display first
             let shown = cached.clone();
             preview_busy_show_then(
@@ -708,7 +747,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     }
 
     // A cached PDF or picture: its own worker is rendering it now
-    if cached.as_ref().is_none_or(|c| has_own_worker(c.kind)) {
+    if cached.as_ref().is_none_or(|c| c.kind.has_own_worker()) {
         preview_busy_start(app, Some(name), app.preview_cancellable.get().as_ref());
     }
 
@@ -716,7 +755,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     let cancel = cancellable.clone();
     let worker = gtk4::gio::spawn_blocking(move || {
         let mut job = job;
-        text_preview_work(&mut job.0, &cancel);
+        job.0.run(&cancel);
         job
     });
     gtk4::glib::MainContext::default().spawn_local(async move {
@@ -725,10 +764,10 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         if !is_current(app, &cancellable) || td.unchanged {
             return; // unchanged: the cached preview shown at the selection is current
         }
-        let (kind, bytes) = text_preview_display(&td);
+        let (kind, bytes) = td.display();
         let (name, current) = (td.name.clone(), cancellable.clone());
         let display: Box<dyn FnOnce()> = Box::new(move || finish_text_preview(app, td, &cancellable));
-        if preview_busy_expect_slow(kind, bytes) {
+        if kind.expects_slow(bytes) {
             // The display freezes the window: with the notice on screen
             preview_busy_show_then(app, name.as_bytes(), Some(&current), display);
         } else {

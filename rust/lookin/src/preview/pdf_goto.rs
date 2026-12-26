@@ -11,11 +11,13 @@ use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
 use gtk4::ResponseType;
 
-/// Scroll to the page (from 1; the last one past the end)
-pub(crate) fn goto_page(pages: &Pages, number: usize) {
-    let page = number.clamp(1, pages.count().max(1)) - 1;
-    if let Some(top) = pages.badge_top(page) {
-        pages.scroll_to(top, 0.0);
+impl Pages {
+    /// Scroll to the page (from 1; the last one past the end)
+    pub(crate) fn goto_page(&self, number: usize) {
+        let page = number.clamp(1, self.count().max(1)) - 1;
+        if let Some(top) = self.badge_top(page) {
+            self.scroll_to(top, 0.0);
+        }
     }
 }
 
@@ -49,7 +51,7 @@ pub(crate) fn goto_dialog(app: App) {
         (dlg.run(Some(&entry)) == ResponseType::Ok).then(|| entry.text().trim().parse::<usize>().ok()).flatten();
     dlg.destroy();
     if let (Some(number), Some(pages)) = (number, pages_of(app)) {
-        goto_page(&pages, number);
+        pages.goto_page(number);
     }
     if let Some(view) = app.text_view.get() {
         view.grab_focus();

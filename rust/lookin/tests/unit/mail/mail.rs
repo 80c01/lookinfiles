@@ -24,7 +24,7 @@ use lookin::mail::mail_view::{mail_view_message, MailMessage, MailPart};
 use lookin::office::ole_reader::OleReader;
 use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::OwnedDoc;
-use lookin::preview::preview_formats::{preview_format_build, preview_format_build_file, PreviewInput};
+use lookin::preview::preview_formats::{preview_format_build_file, PreviewInput};
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -374,7 +374,7 @@ fn mailbox_page(name: &str, page: u32) -> Doc {
         zoom: 0.0,
         whole: false,
     };
-    match preview_format_build(&input, None) {
+    match input.build(None) {
         Ok(d) => Doc::from(d),
         Err(e) => {
             assert!(e.failure().is_none());

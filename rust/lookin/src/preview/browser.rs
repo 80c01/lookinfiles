@@ -142,57 +142,63 @@ fn focus_within(w: &impl IsA<gtk4::Widget>) -> bool {
     w.state_flags().contains(gtk4::StateFlags::FOCUS_WITHIN)
 }
 
-fn update_buttons(bt: &BrowserTab) {
-    let Some(view) = bt.view() else { return };
-    let loading = view.is_loading();
-    bt.back_btn.set_sensitive(view.can_go_back());
-    bt.forward_btn.set_sensitive(view.can_go_forward());
-    if loading != bt.loading.get() {
-        bt.loading.set(loading);
-        icon_button_content(&bt.reload_btn, if loading { "process-stop" } else { "view-refresh" }, None);
-        bt.reload_btn.set_tooltip_text(Some(if loading { tr("Stop (Escape)") } else { tr("Reload (F5)") }.as_str()));
+impl BrowserTab {
+    fn update_buttons(&self) {
+        let Some(view) = self.view() else { return };
+        let loading = view.is_loading();
+        self.back_btn.set_sensitive(view.can_go_back());
+        self.forward_btn.set_sensitive(view.can_go_forward());
+        if loading != self.loading.get() {
+            self.loading.set(loading);
+            icon_button_content(&self.reload_btn, if loading { "process-stop" } else { "view-refresh" }, None);
+            self.reload_btn
+                .set_tooltip_text(Some(if loading { tr("Stop (Escape)") } else { tr("Reload (F5)") }.as_str()));
+        }
+        if !loading {
+            self.entry.set_progress_fraction(0.0);
+        }
     }
-    if !loading {
-        bt.entry.set_progress_fraction(0.0);
+
+    /// The address the engine gives (None: no view or none)
+    fn engine_uri(&self) -> Option<Vec<u8>> {
+        self.view()?.uri()
     }
-}
 
-/// The address the engine gives (None: no view or none)
-fn engine_uri(bt: &BrowserTab) -> Option<Vec<u8>> {
-    bt.view()?.uri()
-}
+    /// The page's address, None for none or about:blank
+    fn page_uri(&self) -> Option<Vec<u8>> {
+        self.engine_uri().filter(|uri| !uri.is_empty() && uri != b"about:blank")
+    }
 
-/// The page's address, None for none or about:blank
-fn page_uri(bt: &BrowserTab) -> Option<Vec<u8>> {
-    engine_uri(bt).filter(|uri| !uri.is_empty() && uri != b"about:blank")
-}
-
-fn page_title(bt: &BrowserTab) -> Option<Vec<u8>> {
-    bt.view()?.title()
+    fn page_title(&self) -> Option<Vec<u8>> {
+        self.view()?.title()
+    }
 }
 
 fn lossy(s: &[u8]) -> String {
     String::from_utf8_lossy(s).into_owned()
 }
 
-/// The address bar shows the page's URI, unless it is being edited
-fn show_address(bt: &BrowserTab) {
-    bt.entry.set_text(&lossy(&page_uri(bt).unwrap_or_default()));
-}
+impl BrowserTab {
+    /// The address bar shows the page's URI, unless it is being edited
+    fn show_address(&self) {
+        self.entry.set_text(&lossy(&self.page_uri().unwrap_or_default()));
+    }
 
-fn update_title(bt: &BrowserTab) {
-    let text = page_title(bt)
-        .filter(|t| !t.is_empty())
-        .or_else(|| page_uri(bt))
-        .map(|t| lossy(&t))
-        .unwrap_or_else(|| tr("New Tab"));
-    bt.title.set_text(&text);
-    bt.label.set_tooltip_text(Some(&text));
-}
+    fn update_title(&self) {
+        let text = self
+            .page_title()
+            .filter(|t| !t.is_empty())
+            .or_else(|| self.page_uri())
+            .map(|t| lossy(&t))
+            .unwrap_or_else(|| tr("New Tab"));
+        self.title.set_text(&text);
+        self.label.set_tooltip_text(Some(&text));
+    }
 
-fn on_progress(bt: &BrowserTab) {
-    let Some(p) = bt.view().map(WebView::progress) else { return };
-    bt.entry.set_progress_fraction(if bt.loading.get() && p < 1.0 { p } else { 0.0 });
+    fn on_progress(&self) {
+        let Some(p) = self.view().map(WebView::progress) else { return };
+        self.entry.set_progress_fraction(if self.loading.get() && p < 1.0 { p } else { 0.0 });
+    }
 }
 
 /// The preview panel holds the tabs: show it when hidden
@@ -209,18 +215,20 @@ fn show_preview_panel(app: App) {
     }
 }
 
-fn show_tab(bt: &BrowserTab, focus_page: bool) {
-    let app = bt.app;
-    let Some(page) = bt.page() else { return };
-    let Some(nb) = notebook_of(page.upcast_ref()) else { return };
-    if app.notebook.get().as_ref() == Some(nb.upcast_ref()) {
-        show_preview_panel(app);
-    }
-    nb.set_current_page(nb.page_num(&page));
-    if focus_page {
-        bt.focus_view();
-    } else {
-        bt.entry.grab_focus();
+impl BrowserTab {
+    fn show(&self, focus_page: bool) {
+        let app = self.app;
+        let Some(page) = self.page() else { return };
+        let Some(nb) = notebook_of(page.upcast_ref()) else { return };
+        if app.notebook.get().as_ref() == Some(nb.upcast_ref()) {
+            show_preview_panel(app);
+        }
+        nb.set_current_page(nb.page_num(&page));
+        if focus_page {
+            self.focus_view();
+        } else {
+            self.entry.grab_focus();
+        }
     }
 }
 
@@ -256,26 +264,28 @@ fn detach_page(page: &gtk4::Widget) {
     }
 }
 
-/// Take the tab out of its notebook (the page and the tab are freed), or
-/// of the hidden workspace keeping it
-fn close_tab(bt: &BrowserTab) {
-    let app = bt.app;
-    let Some(closed) = bt.page() else { return };
-    let closed: gtk4::Widget = closed.upcast();
-    let nb = notebook_of(&closed);
-    let shown = app.window.get().is_some_and(|w| closed.root().as_ref() == Some(w.upcast_ref()));
-    if nb.is_some() && shown {
-        let focus_back = focus_route::return_target(app, &closed);
-        take_out_page(app, &closed); // an editor notebook left empty goes
-        focus_route::return_focus(app, focus_back, &closed);
-    } else if let Some(nb) = nb {
-        // In the editor panel of a hidden workspace: a notebook left empty
-        // goes when the workspace shows again
-        nb.remove_page(nb.page_num(&closed));
-    } else {
-        let n = app.num_workspaces.get().clamp(0, app.workspaces.len() as i32);
-        for i in 0..n as usize {
-            app.workspaces[i].browser_pages.remove(&closed);
+impl BrowserTab {
+    /// Take the tab out of its notebook (the page and the tab are freed), or
+    /// of the hidden workspace keeping it
+    fn close(&self) {
+        let app = self.app;
+        let Some(closed) = self.page() else { return };
+        let closed: gtk4::Widget = closed.upcast();
+        let nb = notebook_of(&closed);
+        let shown = app.window.get().is_some_and(|w| closed.root().as_ref() == Some(w.upcast_ref()));
+        if nb.is_some() && shown {
+            let focus_back = focus_route::return_target(app, &closed);
+            take_out_page(app, &closed); // an editor notebook left empty goes
+            focus_route::return_focus(app, focus_back, &closed);
+        } else if let Some(nb) = nb {
+            // In the editor panel of a hidden workspace: a notebook left empty
+            // goes when the workspace shows again
+            nb.remove_page(nb.page_num(&closed));
+        } else {
+            let n = app.num_workspaces.get().clamp(0, app.workspaces.len() as i32);
+            for i in 0..n as usize {
+                app.workspaces[i].browser_pages.remove(&closed);
+            }
         }
     }
 }
@@ -283,16 +293,16 @@ fn close_tab(bt: &BrowserTab) {
 impl WebViewEvents for BrowserTab {
     fn changed(&self, what: u32) {
         if what & WEB_ENGINE_URI != 0 && !focus_within(&self.entry) {
-            show_address(self);
+            self.show_address();
         }
         if what & (WEB_ENGINE_URI | WEB_ENGINE_TITLE) != 0 {
-            update_title(self);
+            self.update_title();
         }
         if what & WEB_ENGINE_LOADING != 0 {
-            update_buttons(self);
+            self.update_buttons();
         }
         if what & WEB_ENGINE_PROGRESS != 0 {
-            on_progress(self);
+            self.on_progress();
         }
     }
 
@@ -307,7 +317,7 @@ impl WebViewEvents for BrowserTab {
     }
 
     fn ready_to_show(&self) {
-        show_tab(self, true);
+        self.show(true);
     }
 
     fn close(&self) {
@@ -315,7 +325,7 @@ impl WebViewEvents for BrowserTab {
         let Some(page) = self.page() else { return };
         glib::idle_add_local_once(move || {
             if let Some(bt) = tab_of(page.upcast_ref()) {
-                close_tab(&bt);
+                bt.close();
             }
         });
     }
@@ -334,46 +344,48 @@ impl WebViewEvents for BrowserTab {
     }
 }
 
-fn go_to_address(bt: &BrowserTab) {
-    let Some(uri) = web_address_to_uri(bt.entry.text().as_bytes()) else { return };
-    let Some(view) = bt.view() else { return };
-    view.load(&cstring(&uri));
-    bt.focus_view();
-}
-
-fn reload_or_stop(bt: &BrowserTab) {
-    let Some(view) = bt.view() else { return };
-    if view.is_loading() {
-        view.stop();
-    } else {
-        view.reload();
+impl BrowserTab {
+    fn go_to_address(&self) {
+        let Some(uri) = web_address_to_uri(self.entry.text().as_bytes()) else { return };
+        let Some(view) = self.view() else { return };
+        view.load(&cstring(&uri));
+        self.focus_view();
     }
-}
 
-/// Back or forward in the tab's pages
-fn go(bt: &BrowserTab, back: bool) {
-    let Some(view) = bt.view() else { return };
-    if back {
-        view.go_back();
-    } else {
-        view.go_forward();
+    fn reload_or_stop(&self) {
+        let Some(view) = self.view() else { return };
+        if view.is_loading() {
+            view.stop();
+        } else {
+            view.reload();
+        }
+    }
+
+    /// Back or forward in the tab's pages
+    fn go(&self, back: bool) {
+        let Some(view) = self.view() else { return };
+        if back {
+            view.go_back();
+        } else {
+            view.go_forward();
+        }
     }
 }
 
 fn on_menu_close(page: &gtk4::Widget) {
     if let Some(bt) = tab_of(page) {
-        close_tab(&bt);
+        bt.close();
     }
 }
 
 /// Add Bookmark… of the tab menu: the page's address, named after its title
 fn on_menu_bookmark(page: &gtk4::Widget) {
     let Some(bt) = tab_of(page) else { return };
-    let Some(uri) = engine_uri(&bt).filter(|u| !u.is_empty()) else {
+    let Some(uri) = bt.engine_uri().filter(|u| !u.is_empty()) else {
         notice(bt.app, Some(tr("This tab has no page to bookmark").as_bytes()), false);
         return;
     };
-    let title = page_title(&bt);
+    let title = bt.page_title();
     let app = bt.app;
     // After the context menu is gone: the bookmark dialog is modal
     glib::idle_add_local_once(move || {
@@ -383,55 +395,60 @@ fn on_menu_bookmark(page: &gtk4::Widget) {
     });
 }
 
-/// Keys of the tab, before the page gets them: Ctrl+L, F5, Escape, and the
-/// tab / panel keys that have a modifier or are function keys (the page
-/// keeps every key it could type)
-fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    use gdk::ModifierType as M;
-    let app = bt.app;
-    let mods = state & (M::CONTROL_MASK | M::SHIFT_MASK | M::ALT_MASK);
-    let page_nb = || bt.page().and_then(|p| notebook_of(p.upcast_ref()));
-    if mods == M::CONTROL_MASK && (keyval == gdk::Key::l || keyval == gdk::Key::L) {
-        bt.entry.grab_focus();
-        bt.entry.select_region(0, -1);
-        return glib::Propagation::Stop;
-    }
-    if mods.is_empty() && keyval == gdk::Key::F5 {
-        if let Some(view) = bt.view() {
-            view.reload();
-        }
-        return glib::Propagation::Stop;
-    }
-    if mods.is_empty() && keyval == gdk::Key::Escape {
-        if focus_within(&bt.entry) {
-            show_address(bt);
-            bt.focus_view();
+impl BrowserTab {
+    /// Keys of the tab, before the page gets them: Ctrl+L, F5, Escape, and the
+    /// tab / panel keys that have a modifier or are function keys (the page
+    /// keeps every key it could type)
+    fn on_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use gdk::ModifierType as M;
+        let app = self.app;
+        let mods = state & (M::CONTROL_MASK | M::SHIFT_MASK | M::ALT_MASK);
+        let page_nb = || self.page().and_then(|p| notebook_of(p.upcast_ref()));
+        if mods == M::CONTROL_MASK && (keyval == gdk::Key::l || keyval == gdk::Key::L) {
+            self.entry.grab_focus();
+            self.entry.select_region(0, -1);
             return glib::Propagation::Stop;
         }
-        if let Some(view) = bt.view().filter(|v| v.is_loading()) {
-            view.stop();
+        if mods.is_empty() && keyval == gdk::Key::F5 {
+            if let Some(view) = self.view() {
+                view.reload();
+            }
             return glib::Propagation::Stop;
         }
-        return glib::Propagation::Proceed;
-    }
-    if mods - M::SHIFT_MASK == M::CONTROL_MASK && (keyval == gdk::Key::Tab || keyval == gdk::Key::ISO_Left_Tab) {
-        let step = if keyval == gdk::Key::ISO_Left_Tab || mods.contains(M::SHIFT_MASK) { -1 } else { 1 };
-        if let Some(nb) = page_nb() {
-            focus_route::step_tab(app, &nb, step, true);
+        if mods.is_empty() && keyval == gdk::Key::Escape {
+            if focus_within(&self.entry) {
+                self.show_address();
+                self.focus_view();
+                return glib::Propagation::Stop;
+            }
+            if let Some(view) = self.view().filter(|v| v.is_loading()) {
+                view.stop();
+                return glib::Propagation::Stop;
+            }
+            return glib::Propagation::Proceed;
         }
-        return glib::Propagation::Stop;
-    }
-    if mods == M::CONTROL_MASK && (keyval == gdk::Key::Page_Down || keyval == gdk::Key::Page_Up) {
-        if let Some(nb) = page_nb() {
-            focus_route::step_tab(app, &nb, if keyval == gdk::Key::Page_Down { 1 } else { -1 }, true);
+        if mods - M::SHIFT_MASK == M::CONTROL_MASK && (keyval == gdk::Key::Tab || keyval == gdk::Key::ISO_Left_Tab) {
+            let step = if keyval == gdk::Key::ISO_Left_Tab || mods.contains(M::SHIFT_MASK) { -1 } else { 1 };
+            if let Some(nb) = page_nb() {
+                focus_route::step_tab(app, &nb, step, true);
+            }
+            return glib::Propagation::Stop;
         }
-        return glib::Propagation::Stop;
+        if mods == M::CONTROL_MASK && (keyval == gdk::Key::Page_Down || keyval == gdk::Key::Page_Up) {
+            if let Some(nb) = page_nb() {
+                focus_route::step_tab(app, &nb, if keyval == gdk::Key::Page_Down { 1 } else { -1 }, true);
+            }
+            return glib::Propagation::Stop;
+        }
+        if (mods - M::SHIFT_MASK).is_empty() && keyval == gdk::Key::F6 {
+            app_emit(
+                app,
+                if mods.contains(M::SHIFT_MASK) { AppEvent::FocusPrevPanel } else { AppEvent::FocusNextPanel },
+            );
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
     }
-    if (mods - M::SHIFT_MASK).is_empty() && keyval == gdk::Key::F6 {
-        app_emit(app, if mods.contains(M::SHIFT_MASK) { AppEvent::FocusPrevPanel } else { AppEvent::FocusNextPanel });
-        return glib::Propagation::Stop;
-    }
-    glib::Propagation::Proceed
 }
 
 /// A button of the bar
@@ -499,10 +516,10 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
         });
         drop(gone);
     });
-    bt.back_btn.connect_clicked(on_tab(&bt, |bt| go(bt, true)));
-    bt.forward_btn.connect_clicked(on_tab(&bt, |bt| go(bt, false)));
-    bt.reload_btn.connect_clicked(on_tab(&bt, reload_or_stop));
-    bt.entry.connect_activate(on_tab(&bt, go_to_address));
+    bt.back_btn.connect_clicked(on_tab(&bt, |bt| bt.go(true)));
+    bt.forward_btn.connect_clicked(on_tab(&bt, |bt| bt.go(false)));
+    bt.reload_btn.connect_clicked(on_tab(&bt, BrowserTab::reload_or_stop));
+    bt.entry.connect_activate(on_tab(&bt, BrowserTab::go_to_address));
 
     let events: Weak<BrowserTab> = Rc::downgrade(&bt);
     let web_view = WebView::new(related, events);
@@ -524,7 +541,7 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
             return;
         }
         gesture.set_state(gtk4::EventSequenceState::Claimed);
-        go(&bt, button == 8);
+        bt.go(button == 8);
     });
     view.add_controller(side);
     page.append(&view);
@@ -533,7 +550,7 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let weak = Rc::downgrade(&bt);
     keys.connect_key_pressed(move |_, keyval, _, state| {
-        weak.upgrade().map_or(glib::Propagation::Proceed, |bt| on_key(&bt, keyval, state))
+        weak.upgrade().map_or(glib::Propagation::Proceed, |bt| bt.on_key(keyval, state))
     });
     page.add_controller(keys);
 
@@ -548,7 +565,7 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
     mclick.connect_released(move |gesture, _, _, _| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         if let Some(bt) = weak.upgrade() {
-            close_tab(&bt);
+            bt.close();
         }
     });
     bt.label.add_controller(mclick);
@@ -571,7 +588,7 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
     });
     bt.label.add_controller(rclick);
 
-    update_buttons(&bt);
+    bt.update_buttons();
     (bt, page)
 }
 
@@ -588,12 +605,14 @@ fn open_without_engine(app: App, uri: Option<&[u8]>) {
     notice(app, Some(why.as_bytes()), false);
 }
 
-/// Load uri in the tab, shown in its address bar
-fn load(bt: &BrowserTab, uri: &[u8]) {
-    if let Some(view) = bt.view() {
-        view.load(&cstring(uri));
+impl BrowserTab {
+    /// Load uri in the tab, shown in its address bar
+    fn load(&self, uri: &[u8]) {
+        if let Some(view) = self.view() {
+            view.load(&cstring(uri));
+        }
+        self.entry.set_text(&lossy(uri));
     }
-    bt.entry.set_text(&lossy(uri));
 }
 
 /// Open uri in a new browser tab, shown with the focus in the page (None:
@@ -609,9 +628,9 @@ pub fn browser_open(app: App, uri: Option<&[u8]>) {
     let (bt, _page) = tab_new(app, None);
     insert_page(app, &bt, None, None);
     if let Some(uri) = uri {
-        load(&bt, uri);
+        bt.load(uri);
     }
-    show_tab(&bt, uri.is_some());
+    bt.show(uri.is_some());
 }
 
 /// An empty browser tab, last page of nb (None: the preview notebook)
@@ -625,13 +644,13 @@ pub fn browser_new_tab_in(app: App, nb: Option<&gtk4::Notebook>) {
     }
     let (bt, _page) = tab_new(app, None);
     insert_page(app, &bt, nb, None);
-    show_tab(&bt, false);
+    bt.show(false);
 }
 
 /// The address of the browser tab page, None when page is not a browser
 /// tab or shows no page yet
 pub fn browser_page_uri(page: &gtk4::Widget) -> Option<Vec<u8>> {
-    page_uri(&*tab_of(page)?)
+    (*tab_of(page)?).page_uri()
 }
 
 /// A new browser tab loading uri, last page of nb, not shown (None without
@@ -642,7 +661,7 @@ pub fn browser_open_in(app: App, uri: &[u8], nb: &gtk4::Notebook) -> Option<gtk4
     }
     let (bt, page) = tab_new(app, None);
     insert_page(app, &bt, Some(nb), None);
-    load(&bt, uri);
+    bt.load(uri);
     Some(page.upcast())
 }
 
@@ -657,7 +676,7 @@ pub fn browser_close_shown(app: App) -> bool {
         bt = page.filter(|p| p.is_mapped()).and_then(|p| tab_of(&p));
     }
     let Some(bt) = bt else { return false };
-    close_tab(&bt);
+    bt.close();
     true
 }
 

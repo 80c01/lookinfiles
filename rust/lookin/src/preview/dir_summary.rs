@@ -122,7 +122,7 @@ impl DirSummary {
     /// The entries sorted, folders first
     pub fn sort(&mut self, sort: SortMode) {
         // g_array_sort_with_data() is a stable merge sort, as sort_by()
-        self.entries.sort_by(|a, b| compare_entries(a, b, sort));
+        self.entries.sort_by(|a, b| a.compare(b, sort));
     }
 
     /// "3 documents · 2 images · 1 other", None without a file of those kinds
@@ -166,23 +166,24 @@ fn name_extension(name: &[u8]) -> &[u8] {
     }
 }
 
-fn compare_entries(a: &DirSummaryEntry, b: &DirSummaryEntry, sort: SortMode) -> std::cmp::Ordering {
-    use std::cmp::Ordering::*;
-    if a.is_dir != b.is_dir {
-        return if a.is_dir { Less } else { Greater };
-    }
-    let res = match sort {
-        SortMode::Date => b.mtime.cmp(&a.mtime),
-        SortMode::Size => b.size.cmp(&a.size),
-        SortMode::Ext => {
-            glib::casefold(name_extension(a.name.as_bytes())).cmp(&glib::casefold(name_extension(b.name.as_bytes())))
+impl DirSummaryEntry {
+    fn compare(&self, b: &DirSummaryEntry, sort: SortMode) -> std::cmp::Ordering {
+        use std::cmp::Ordering::*;
+        if self.is_dir != b.is_dir {
+            return if self.is_dir { Less } else { Greater };
         }
-        _ => Equal,
-    };
-    if res != Equal {
-        return res;
+        let res = match sort {
+            SortMode::Date => b.mtime.cmp(&self.mtime),
+            SortMode::Size => b.size.cmp(&self.size),
+            SortMode::Ext => glib::casefold(name_extension(self.name.as_bytes()))
+                .cmp(&glib::casefold(name_extension(b.name.as_bytes()))),
+            _ => Equal,
+        };
+        if res != Equal {
+            return res;
+        }
+        collate(&self.name, &b.name)
     }
-    collate(&a.name, &b.name)
 }
 
 /// How good a README name is: 4 for README.md... 0 for another name

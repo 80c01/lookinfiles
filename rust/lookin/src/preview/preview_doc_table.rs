@@ -223,12 +223,14 @@ fn fit_cell(cell: &[u8], max: u32) -> Vec<u8> {
     out
 }
 
-fn append_spaces(doc: &mut PreviewDoc, mut n: u32) {
-    const SPACES: &[u8] = b"                                ";
-    while n > 0 {
-        let k = n.min(SPACES.len() as u32);
-        doc.append(&SPACES[..k as usize]);
-        n -= k;
+impl PreviewDoc {
+    fn append_spaces(&mut self, mut n: u32) {
+        const SPACES: &[u8] = b"                                ";
+        while n > 0 {
+            let k = n.min(SPACES.len() as u32);
+            self.append(&SPACES[..k as usize]);
+            n -= k;
+        }
     }
 }
 
@@ -241,131 +243,127 @@ enum Line {
     Row,
 }
 
-/// One table line: cells padded to their column width, joined by " │ "
-#[allow(clippy::too_many_arguments)]
-fn append_table_line(
-    doc: &mut PreviewDoc,
-    t: &PreviewTable,
-    cells: &[Vec<u8>],
-    number: &[u8],
-    number_width: u32,
-    widths: &[u32],
-    numeric: &[bool],
-    line: Line,
-) {
-    let header = line == Line::Header;
-    if t.row_numbers {
-        let w = text_width(number);
-        append_spaces(doc, number_width.wrapping_sub(w));
-        doc.append_styled(PreviewStyle::Dim, number);
-        doc.append_styled(PreviewStyle::Grid, " │ ".as_bytes());
-    }
-    let n = t.n_cols as usize;
-    for c in 0..n {
-        let start = doc.n_chars;
-        let mut text = fit_cell(&cells[c], t.max_cell);
-        if header {
-            text.splice(0..0, t.arrow(c).bytes());
-        }
-        let pad = widths[c].wrapping_sub(text_width(&text));
-        let number = !header && numeric[c] && cell_is_number(&cells[c]);
-        let right = (number || t.right[c]) && !header;
-        if right {
-            append_spaces(doc, pad);
-        }
-        let style = if line != Line::Row {
-            PreviewStyle::Header
-        } else if number {
-            PreviewStyle::Number
-        } else {
-            PreviewStyle::Plain
-        };
-        doc.append_styled(style, &text);
-        if !right && c + 1 < n {
-            append_spaces(doc, pad);
-        }
-        if header && t.sortable {
-            doc.columns.push(PreviewColumn {
-                start,
-                end: doc.n_chars,
-                name: cells[c].clone(),
-                label: None,
-                sheet: t.sheet,
-                column: c as u32,
-            });
-        }
-        if line == Line::Names && t.sortable {
-            if let Some(column) = doc.columns.iter_mut().find(|k| k.sheet == t.sheet && k.column == c as u32) {
-                column.label = Some((start, doc.n_chars));
-                column.name = cells[c].clone();
-            }
-        }
-        if c + 1 < n {
-            doc.append_styled(PreviewStyle::Grid, " │ ".as_bytes());
-        }
-    }
-    doc.append(b"\n");
-}
-
 impl PreviewDoc {
-    /// Adds a table (monospace, not wrapped)
-    pub fn add_table(&mut self, t: &PreviewTable) {
-        add_table(self, t);
-    }
-}
-
-fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
-    doc.monospace = true;
-    doc.wrap = false;
-    let n = t.n_cols as usize;
-    let mut widths = vec![0 as u32; n];
-    let mut numeric = vec![false; n];
-    for c in 0..n {
-        let (mut filled, mut numbers) = (0u32, 0u32);
-        if let Some(h) = &t.header {
-            widths[c] = text_width(&h[c]).min(t.max_cell) + text_width(t.arrow(c).as_bytes());
-        }
-        // Numeric column: every cell is a number, except maybe a title in
-        // the first row (spreadsheets without a header row)
-        for (r, row) in t.rows.iter().enumerate() {
-            let cell = &row[c];
-            widths[c] = widths[c].max(text_width(cell).min(t.max_cell));
-            if t.names_row != Some(r) && !cell.is_empty() && cell[0] != 0 && (r > 0 || cell_is_number(cell)) {
-                filled += 1;
-                numbers += cell_is_number(cell) as u32;
-            }
-        }
-        numeric[c] = filled > 0 && numbers == filled;
-    }
-    let number_width = (0..t.rows.len()).map(|r| t.number(r)).max().unwrap_or(0).to_string().len() as u32;
-
-    if let Some(h) = &t.header {
-        append_table_line(doc, t, h, b"", number_width, &widths, &numeric, Line::Header);
-        let mut rule = String::new();
+    /// One table line: cells padded to their column width, joined by " │ "
+    #[allow(clippy::too_many_arguments)]
+    fn append_table_line(
+        &mut self,
+        t: &PreviewTable,
+        cells: &[Vec<u8>],
+        number: &[u8],
+        number_width: u32,
+        widths: &[u32],
+        numeric: &[bool],
+        line: Line,
+    ) {
+        let header = line == Line::Header;
         if t.row_numbers {
-            for _ in 0..number_width + 1 {
-                rule.push('─');
-            }
-            rule.push_str("┼─");
+            let w = text_width(number);
+            self.append_spaces(number_width.wrapping_sub(w));
+            self.append_styled(PreviewStyle::Dim, number);
+            self.append_styled(PreviewStyle::Grid, " │ ".as_bytes());
         }
+        let n = t.n_cols as usize;
         for c in 0..n {
-            for _ in 0..widths[c] {
-                rule.push('─');
+            let start = self.n_chars;
+            let mut text = fit_cell(&cells[c], t.max_cell);
+            if header {
+                text.splice(0..0, t.arrow(c).bytes());
+            }
+            let pad = widths[c].wrapping_sub(text_width(&text));
+            let number = !header && numeric[c] && cell_is_number(&cells[c]);
+            let right = (number || t.right[c]) && !header;
+            if right {
+                self.append_spaces(pad);
+            }
+            let style = if line != Line::Row {
+                PreviewStyle::Header
+            } else if number {
+                PreviewStyle::Number
+            } else {
+                PreviewStyle::Plain
+            };
+            self.append_styled(style, &text);
+            if !right && c + 1 < n {
+                self.append_spaces(pad);
+            }
+            if header && t.sortable {
+                self.columns.push(PreviewColumn {
+                    start,
+                    end: self.n_chars,
+                    name: cells[c].clone(),
+                    label: None,
+                    sheet: t.sheet,
+                    column: c as u32,
+                });
+            }
+            if line == Line::Names && t.sortable {
+                if let Some(column) = self.columns.iter_mut().find(|k| k.sheet == t.sheet && k.column == c as u32) {
+                    column.label = Some((start, self.n_chars));
+                    column.name = cells[c].clone();
+                }
             }
             if c + 1 < n {
-                rule.push_str("─┼─");
+                self.append_styled(PreviewStyle::Grid, " │ ".as_bytes());
             }
         }
-        rule.push('\n');
-        doc.append_styled(PreviewStyle::Grid, rule.as_bytes());
+        self.append(b"\n");
     }
-    for (r, row) in t.rows.iter().enumerate() {
-        let start = doc.n_chars;
-        let number = t.number(r).to_string();
-        let line = if t.names_row == Some(r) { Line::Names } else { Line::Row };
-        append_table_line(doc, t, row, number.as_bytes(), number_width, &widths, &numeric, line);
-        if r % 2 == 1 {
-            doc.add_span(start, doc.n_chars, PreviewStyle::RowAlt);
+
+    /// Adds a table (monospace, not wrapped)
+    pub fn add_table(&mut self, t: &PreviewTable) {
+        self.monospace = true;
+        self.wrap = false;
+        let n = t.n_cols as usize;
+        let mut widths = vec![0 as u32; n];
+        let mut numeric = vec![false; n];
+        for c in 0..n {
+            let (mut filled, mut numbers) = (0u32, 0u32);
+            if let Some(h) = &t.header {
+                widths[c] = text_width(&h[c]).min(t.max_cell) + text_width(t.arrow(c).as_bytes());
+            }
+            // Numeric column: every cell is a number, except maybe a title in
+            // the first row (spreadsheets without a header row)
+            for (r, row) in t.rows.iter().enumerate() {
+                let cell = &row[c];
+                widths[c] = widths[c].max(text_width(cell).min(t.max_cell));
+                if t.names_row != Some(r) && !cell.is_empty() && cell[0] != 0 && (r > 0 || cell_is_number(cell)) {
+                    filled += 1;
+                    numbers += cell_is_number(cell) as u32;
+                }
+            }
+            numeric[c] = filled > 0 && numbers == filled;
+        }
+        let number_width = (0..t.rows.len()).map(|r| t.number(r)).max().unwrap_or(0).to_string().len() as u32;
+
+        if let Some(h) = &t.header {
+            self.append_table_line(t, h, b"", number_width, &widths, &numeric, Line::Header);
+            let mut rule = String::new();
+            if t.row_numbers {
+                for _ in 0..number_width + 1 {
+                    rule.push('─');
+                }
+                rule.push_str("┼─");
+            }
+            for c in 0..n {
+                for _ in 0..widths[c] {
+                    rule.push('─');
+                }
+                if c + 1 < n {
+                    rule.push_str("─┼─");
+                }
+            }
+            rule.push('\n');
+            self.append_styled(PreviewStyle::Grid, rule.as_bytes());
+        }
+        for (r, row) in t.rows.iter().enumerate() {
+            let start = self.n_chars;
+            let number = t.number(r).to_string();
+            let line = if t.names_row == Some(r) { Line::Names } else { Line::Row };
+            self.append_table_line(t, row, number.as_bytes(), number_width, &widths, &numeric, line);
+            if r % 2 == 1 {
+                self.add_span(start, self.n_chars, PreviewStyle::RowAlt);
+            }
         }
     }
 }

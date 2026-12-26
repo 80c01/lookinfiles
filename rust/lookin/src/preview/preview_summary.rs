@@ -89,11 +89,13 @@ fn add_title(lines: &mut PreviewSummaryLines, title: &[u8], glyph: &str) {
     add_line(lines, SummaryLine::Title, title, None).glyph = Some(glyph.into());
 }
 
-/// The icon a row shows in the explorer: its glyph, else its file-type icon
-fn line_set_row_icon(line: &mut PreviewSummaryLine, row: &RowObj) {
-    line.glyph = Some(row.glyph()).filter(|g| !g.is_empty()).map(|g| g.to_string());
-    if line.glyph.is_none() {
-        line.file_icon = Some(row.icon_name_bytes()).filter(|i| !i.is_empty()).map(|i| crate::glib::lossy(&i));
+impl PreviewSummaryLine {
+    /// The icon a row shows in the explorer: its glyph, else its file-type icon
+    fn set_row_icon(&mut self, row: &RowObj) {
+        self.glyph = Some(row.glyph()).filter(|g| !g.is_empty()).map(|g| g.to_string());
+        if self.glyph.is_none() {
+            self.file_icon = Some(row.icon_name_bytes()).filter(|i| !i.is_empty()).map(|i| crate::glib::lossy(&i));
+        }
     }
 }
 
@@ -497,7 +499,7 @@ fn add_items(lines: &mut PreviewSummaryLines, row: &RowObj) -> usize {
             (child_name, Some(badge_text)) // e.g. "from General"
         };
         let line = add_line(lines, SummaryLine::Item, &name, detail.as_deref());
-        line_set_row_icon(line, &child);
+        line.set_row_icon(&child);
         n += 1;
     }
     n
@@ -550,7 +552,7 @@ pub fn preview_summary_container_lines(row: &RowObj) -> Option<PreviewSummaryLin
         (tr("Trash").into_bytes(), tr("Notes"), tr("Trashed notes"), true)
     };
     let mut lines = Vec::new();
-    line_set_row_icon(add_line(&mut lines, SummaryLine::Title, &title, None), row);
+    add_line(&mut lines, SummaryLine::Title, &title, None).set_row_icon(row);
     add_count(&mut lines, &count_label, children(row).count());
     if let Some(path) = nonempty(Some(path)).filter(|_| show_path) {
         add_field(&mut lines, &tr("Location"), path);

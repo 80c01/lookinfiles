@@ -208,48 +208,54 @@ pub(crate) fn size_text(size: i64) -> Vec<u8> {
     }
 }
 
-/// true if the first bytes are an OpenDocument package (mimetype entry
-/// first); the bytes hold NULs, so no string search
-pub(crate) fn is_opendocument(input: &Input) -> bool {
-    input.head.windows(34).any(|w| w == b"application/vnd.oasis.opendocument")
-}
-
-/// "Only the first … were read." for a text cut at PREVIEW_BYTES, else none
-pub(crate) fn truncated_note(input: &Input) -> Option<Vec<u8>> {
-    if !input.text_truncated {
-        return None;
+impl Input<'_> {
+    /// true if the first bytes are an OpenDocument package (mimetype entry
+    /// first); the bytes hold NULs, so no string search
+    pub(crate) fn is_opendocument(&self) -> bool {
+        self.head.windows(34).any(|w| w == b"application/vnd.oasis.opendocument")
     }
-    let shown = format_size(input.text_bytes().len() as u64);
-    let total = size_text(input.size);
-    Some(glib::printf_strs(&tr("Only the first %1$s of %2$s were read."), &[&shown, &total]))
-}
 
-pub(crate) fn note_truncated_text(doc: &mut DocWriter, input: &Input) {
-    if let Some(note) = truncated_note(input) {
-        doc.note(&note);
+    /// "Only the first … were read." for a text cut at PREVIEW_BYTES, else none
+    pub(crate) fn truncated_note(&self) -> Option<Vec<u8>> {
+        if !self.text_truncated {
+            return None;
+        }
+        let shown = format_size(self.text_bytes().len() as u64);
+        let total = size_text(self.size);
+        Some(glib::printf_strs(&tr("Only the first %1$s of %2$s were read."), &[&shown, &total]))
     }
 }
 
-/// Append the text and spans of src to doc (not its fonts nor pictures)
-pub(crate) fn append_doc(doc: &mut DocWriter, src: &OwnedDoc) {
-    let base = doc.offset();
-    doc.append(src.text());
-    for span in src.spans() {
-        if span.style != PreviewStyle::Font {
-            doc.add_span(base + span.start, base + span.end, span.style);
+impl DocWriter<'_> {
+    pub(crate) fn note_truncated_text(&mut self, input: &Input) {
+        if let Some(note) = input.truncated_note() {
+            self.note(&note);
+        }
+    }
+
+    /// Append the text and spans of src (not its fonts nor pictures)
+    pub(crate) fn append_text_of(&mut self, src: &OwnedDoc) {
+        let base = self.offset();
+        self.append(src.text());
+        for span in src.spans() {
+            if span.style != PreviewStyle::Font {
+                self.add_span(base + span.start, base + span.end, span.style);
+            }
         }
     }
 }
 
-/// A binary format: its body under a "label · size" title
-pub(crate) fn titled_body(input: &Input, label: &[u8], body: &OwnedDoc) -> OwnedDoc {
-    let mut doc = mono_doc(false);
-    let size = size_text(input.size);
-    let subtitle = [glib::until_nul(label), " · ".as_bytes(), &size].concat();
-    let mut w = doc.writer();
-    w.title(input.name, Some(&subtitle));
-    append_doc(&mut w, body);
-    doc
+impl Input<'_> {
+    /// A binary format: its body under a "label · size" title
+    pub(crate) fn titled_body(&self, label: &[u8], body: &OwnedDoc) -> OwnedDoc {
+        let mut doc = mono_doc(false);
+        let size = size_text(self.size);
+        let subtitle = [glib::until_nul(label), " · ".as_bytes(), &size].concat();
+        let mut w = doc.writer();
+        w.title(self.name, Some(&subtitle));
+        w.append_text_of(body);
+        doc
+    }
 }
 
 type BuildFn = fn(&Input, Option<&gio::Cancellable>) -> Built;
@@ -302,7 +308,7 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
         tr("%1$s × %2$s · %3$s-separated\n")
     };
     doc.append_styled(PreviewStyle::Dim, &glib::printf_strs(&format, &[&rows_text, &cols_text, sep_name.as_bytes()]));
-    note_truncated_text(&mut doc, input);
+    doc.note_truncated_text(input);
     if let (Some(v), Some(s)) = (view, &selection) {
         if !v.filter.trim().is_empty() {
             doc.note(&matches_text(s.matched as u64));
@@ -345,39 +351,41 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
 
 // --- JSON, XML, TOML, YAML ---
 
-/// The data formats: summary line, truncation note, then the text (folds and paths)
-fn data_builder_for(kind: FileKind) -> Option<DataBuild> {
-    match kind {
-        FileKind::Json => Some(json_view::json_view_build as DataBuild),
-        FileKind::Xml => Some(xml_view::xml_view_build as DataBuild),
-        FileKind::Toml => Some(toml_view::toml_view_build as DataBuild),
-        FileKind::Yaml => Some(yaml_view::yaml_view_build as DataBuild),
-        _ => None,
+impl FileKind {
+    /// The data formats: summary line, truncation note, then the text (folds and paths)
+    fn data_builder(self) -> Option<DataBuild> {
+        match self {
+            FileKind::Json => Some(json_view::json_view_build as DataBuild),
+            FileKind::Xml => Some(xml_view::xml_view_build as DataBuild),
+            FileKind::Toml => Some(toml_view::toml_view_build as DataBuild),
+            FileKind::Yaml => Some(yaml_view::yaml_view_build as DataBuild),
+            _ => None,
+        }
     }
-}
 
-/// The tree of the formats that show one (data_tree.rs); their text view
-/// above is then their raw view (m)
-fn data_tree_builder_for(kind: FileKind) -> Option<DataBuild> {
-    match kind {
-        FileKind::Json => Some(json_view::json_view_build_tree as DataBuild),
-        FileKind::Xml => Some(xml_view::xml_view_build_tree as DataBuild),
-        FileKind::Yaml => Some(yaml_view::yaml_view_build_tree as DataBuild),
-        FileKind::Toml => Some(toml_view::toml_view_build_tree as DataBuild),
-        _ => None,
+    /// The tree of the formats that show one (data_tree.rs); their text view
+    /// above is then their raw view (m)
+    fn data_tree_builder(self) -> Option<DataBuild> {
+        match self {
+            FileKind::Json => Some(json_view::json_view_build_tree as DataBuild),
+            FileKind::Xml => Some(xml_view::xml_view_build_tree as DataBuild),
+            FileKind::Yaml => Some(yaml_view::yaml_view_build_tree as DataBuild),
+            FileKind::Toml => Some(toml_view::toml_view_build_tree as DataBuild),
+            _ => None,
+        }
     }
 }
 
 fn build_data(input: &Input) -> Built {
     // The view input asks for: the tree, else the text
-    let build = match data_tree_builder_for(input.kind) {
+    let build = match input.kind.data_tree_builder() {
         Some(tree) if !input.raw => tree,
-        _ => match data_builder_for(input.kind) {
+        _ => match input.kind.data_builder() {
             Some(build) => build,
             None => return Err(BuildError::NoPreview),
         },
     };
-    let note = truncated_note(input);
+    let note = input.truncated_note();
     let mut doc = OwnedDoc::new();
     let result = build(&mut doc.writer(), input.text_bytes(), input.text_truncated, input.fold, note.as_deref());
     match result {
@@ -391,7 +399,7 @@ fn build_data(input: &Input) -> Built {
 fn build_diff(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     let mut doc = mono_doc(false);
     let mut w = doc.writer();
-    note_truncated_text(&mut w, input);
+    w.note_truncated_text(input);
     if !diff_view::diff_view_append(&mut w, input.text_bytes()) {
         return Err(invalid(tr("no file changes found").as_bytes()));
     }
@@ -419,64 +427,66 @@ fn format_percent_saved(packed: u64, size: u64) -> Option<Vec<u8>> {
     Some(glib::printf_f(&tr("%.0f %% saved"), &[100.0 * (size - packed) as f64 / size as f64]))
 }
 
-/// Decompressed content of a single compressed file: its own structured
-/// preview (CSV, JSON, log...), its text, or a hex dump
-fn append_inner_content(
-    doc: &mut DocWriter,
-    content: &[u8],
-    inner_name: Option<&[u8]>,
-    outer_name: &[u8],
-    inner_size: Option<i64>,
-) {
-    let len = content.len();
-    doc.section(tr("Content").as_bytes());
-    // "notes.csv.gz" names "notes.csv" when the header has no name
-    let mut name = glib::until_nul(inner_name.unwrap_or(outer_name)).to_vec();
-    if inner_name.is_none() {
-        if let Some(dot) = name.iter().rposition(|&c| c == b'.').filter(|&i| i > 0) {
-            name.truncate(dot);
-        }
-    }
-    let sniff = len.min(SNIFF_BYTES);
-    let text = len > 0 && file_content_is_text(&content[..sniff]);
-    let kind = file_kind_detect(&name, &content[..sniff]);
-    if text && kind != FileKind::Archive && kind.is_text() && preview_format_has_builder(kind) {
-        // (up to a NUL)
-        let utf8 = glib::make_valid(content);
-        let utf8 = glib::until_nul(&utf8);
-        let inner_input = Input {
-            path: None,
-            name: &name,
-            size: inner_size.unwrap_or(-1),
-            kind,
-            head: &utf8[..utf8.len().min(SNIFF_BYTES)],
-            text: Some(utf8),
-            text_truncated: inner_size > Some(len as i64),
-            page: 0,
-            fold: None,
-            table: None,
-            raw: false,
-            zoom: 0.0,
-            whole: false,
-        };
-        if let Ok(inner) = build_input(&inner_input, None) {
-            if inner.format() == DocFormat::Text {
-                append_doc(doc, &inner);
-                return;
+impl DocWriter<'_> {
+    /// Decompressed content of a single compressed file: its own structured
+    /// preview (CSV, JSON, log...), its text, or a hex dump
+    fn append_inner_content(
+        &mut self,
+        content: &[u8],
+        inner_name: Option<&[u8]>,
+        outer_name: &[u8],
+        inner_size: Option<i64>,
+    ) {
+        let len = content.len();
+        self.section(tr("Content").as_bytes());
+        // "notes.csv.gz" names "notes.csv" when the header has no name
+        let mut name = glib::until_nul(inner_name.unwrap_or(outer_name)).to_vec();
+        if inner_name.is_none() {
+            if let Some(dot) = name.iter().rposition(|&c| c == b'.').filter(|&i| i > 0) {
+                name.truncate(dot);
             }
         }
-    }
-    if len == 0 {
-        doc.note(tr("(empty)").as_bytes());
-    } else if text {
-        doc.append(content);
-        doc.append(b"\n");
-    } else {
-        let hex = preview_format_hex_dump(b"", FileKind::Binary, -1, &content[..len.min(4096)], None);
-        // Skip the header line of the hex dump
-        let dump = hex.text();
-        let body = dump.windows(2).position(|w| w == b"\n\n").map_or(dump, |i| &dump[i + 2..]);
-        doc.append(body);
+        let sniff = len.min(SNIFF_BYTES);
+        let text = len > 0 && file_content_is_text(&content[..sniff]);
+        let kind = file_kind_detect(&name, &content[..sniff]);
+        if text && kind != FileKind::Archive && kind.is_text() && kind.has_builder() {
+            // (up to a NUL)
+            let utf8 = glib::make_valid(content);
+            let utf8 = glib::until_nul(&utf8);
+            let inner_input = Input {
+                path: None,
+                name: &name,
+                size: inner_size.unwrap_or(-1),
+                kind,
+                head: &utf8[..utf8.len().min(SNIFF_BYTES)],
+                text: Some(utf8),
+                text_truncated: inner_size > Some(len as i64),
+                page: 0,
+                fold: None,
+                table: None,
+                raw: false,
+                zoom: 0.0,
+                whole: false,
+            };
+            if let Ok(inner) = build_input(&inner_input, None) {
+                if inner.format() == DocFormat::Text {
+                    self.append_text_of(&inner);
+                    return;
+                }
+            }
+        }
+        if len == 0 {
+            self.note(tr("(empty)").as_bytes());
+        } else if text {
+            self.append(content);
+            self.append(b"\n");
+        } else {
+            let hex = preview_format_hex_dump(b"", FileKind::Binary, -1, &content[..len.min(4096)], None);
+            // Skip the header line of the hex dump
+            let dump = hex.text();
+            let body = dump.windows(2).position(|w| w == b"\n\n").map_or(dump, |i| &dump[i + 2..]);
+            self.append(body);
+        }
     }
 }
 
@@ -506,98 +516,100 @@ fn build_archive(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built
         drop(doc);
         return Ok(out);
     };
-    archive_fields(&mut doc, input, &l);
+    doc.archive_fields(input, &l);
     drop(doc);
     Ok(out)
 }
 
-fn archive_fields(doc: &mut DocWriter, input: &Input, l: &ArchiveListing) {
-    if l.single {
-        let inner_name = l.inner_name.as_deref().map(glib::until_nul);
-        doc.field(tr("Original name").as_bytes(), inner_name.unwrap_or_default());
-        if let Some(size) = l.inner_size {
-            let inner = format_size(size as u64);
-            doc.field(tr("Original size").as_bytes(), &inner);
-            let saved = if input.size >= 0 { format_percent_saved(input.size as u64, size as u64) } else { None };
-            doc.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
+impl DocWriter<'_> {
+    fn archive_fields(&mut self, input: &Input, l: &ArchiveListing) {
+        if l.single {
+            let inner_name = l.inner_name.as_deref().map(glib::until_nul);
+            self.field(tr("Original name").as_bytes(), inner_name.unwrap_or_default());
+            if let Some(size) = l.inner_size {
+                let inner = format_size(size as u64);
+                self.field(tr("Original size").as_bytes(), &inner);
+                let saved = if input.size >= 0 { format_percent_saved(input.size as u64, size as u64) } else { None };
+                self.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
+            }
+            self.append_inner_content(&l.inner_head, inner_name, input.name, l.inner_size);
+            return;
         }
-        append_inner_content(doc, &l.inner_head, inner_name, input.name, l.inner_size);
-        return;
-    }
 
-    let files = count(l.n_files as u64);
-    let files_text = glib::printf_s(&ntr("%s file", "%s files", l.n_files as u64), &files);
-    let dirs_text = glib::printf_u(&ntr("%u folder", "%u folders", l.n_dirs as u64), &[l.n_dirs]);
-    let contents = glib::printf_strs(
-        // TRANSLATORS: "12 files, 3 folders"
-        &if l.incomplete { tr("at least %1$s, %2$s") } else { tr("%1$s, %2$s") },
-        &[&files_text, &dirs_text],
-    );
-    doc.field(tr("Contents").as_bytes(), &contents);
-    let unpacked = format_size(l.total_size);
-    doc.field(tr("Unpacked").as_bytes(), &unpacked);
-    let zip = l.format.as_bytes().starts_with(b"ZIP");
-    if zip {
-        let saved = format_percent_saved(l.total_packed, l.total_size);
-        doc.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
-    }
-    if let Some(manifest) = l.manifest.as_deref().map(glib::until_nul) {
-        const KEYS: [&[u8]; 5] =
-            [b"Main-Class", b"Implementation-", b"Bundle-Name", b"Bundle-Version", b"Automatic-Module-Name"];
-        for line in manifest.split(|&c| c == b'\n') {
-            let Some(colon) = line.windows(2).position(|w| w == b": ") else { continue };
-            if KEYS.iter().any(|k| line.starts_with(k)) {
-                doc.field(&line[..colon], &line[colon + 2..]);
+        let files = count(l.n_files as u64);
+        let files_text = glib::printf_s(&ntr("%s file", "%s files", l.n_files as u64), &files);
+        let dirs_text = glib::printf_u(&ntr("%u folder", "%u folders", l.n_dirs as u64), &[l.n_dirs]);
+        let contents = glib::printf_strs(
+            // TRANSLATORS: "12 files, 3 folders"
+            &if l.incomplete { tr("at least %1$s, %2$s") } else { tr("%1$s, %2$s") },
+            &[&files_text, &dirs_text],
+        );
+        self.field(tr("Contents").as_bytes(), &contents);
+        let unpacked = format_size(l.total_size);
+        self.field(tr("Unpacked").as_bytes(), &unpacked);
+        let zip = l.format.as_bytes().starts_with(b"ZIP");
+        if zip {
+            let saved = format_percent_saved(l.total_packed, l.total_size);
+            self.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
+        }
+        if let Some(manifest) = l.manifest.as_deref().map(glib::until_nul) {
+            const KEYS: [&[u8]; 5] =
+                [b"Main-Class", b"Implementation-", b"Bundle-Name", b"Bundle-Version", b"Automatic-Module-Name"];
+            for line in manifest.split(|&c| c == b'\n') {
+                let Some(colon) = line.windows(2).position(|w| w == b": ") else { continue };
+                if KEYS.iter().any(|k| line.starts_with(k)) {
+                    self.field(&line[..colon], &line[colon + 2..]);
+                }
             }
         }
+        self.append(b"\n");
+        self.archive_table(l, zip);
     }
-    doc.append(b"\n");
-    archive_table(doc, l, zip);
-}
 
-fn archive_table(doc: &mut DocWriter, l: &ArchiveListing, zip: bool) {
-    let n_cols = if zip { 4 } else { 3 };
-    let mut table = DocTable::new(n_cols);
-    let (name, size, packed, modified) = (tr("Name"), tr("Size"), tr("Packed"), tr("Modified"));
-    if zip {
-        table.set_header(&[name.as_bytes(), size.as_bytes(), packed.as_bytes(), modified.as_bytes()]);
-    } else {
-        table.set_header(&[name.as_bytes(), size.as_bytes(), modified.as_bytes()]);
-    }
-    table.set_right_aligned(1);
-    if zip {
-        table.set_right_aligned(2);
-    }
-    table.set_max_cell_width(80);
-    let entries = &l.entries;
-    for e in entries {
-        let path = glib::until_nul(&e.path);
-        let name = if let Some(link) = &e.link {
-            [path, " → ".as_bytes(), glib::until_nul(link)].concat()
-        } else if e.encrypted {
-            glib::printf_s(&tr("%s (encrypted)"), path)
-        } else {
-            path.to_vec()
-        };
-        let dir = e.kind == EntryKind::Dir;
-        let esize = if dir { Vec::new() } else { format_size(e.size) };
-        let packed = if dir || e.packed < 0 { Vec::new() } else { format_size(e.packed as u64) };
-        let mtime = format_time(e.mtime, zip);
+    fn archive_table(&mut self, l: &ArchiveListing, zip: bool) {
+        let n_cols = if zip { 4 } else { 3 };
+        let mut table = DocTable::new(n_cols);
+        let (name, size, packed, modified) = (tr("Name"), tr("Size"), tr("Packed"), tr("Modified"));
         if zip {
-            table.add_row(&[name, esize, packed, mtime]);
+            table.set_header(&[name.as_bytes(), size.as_bytes(), packed.as_bytes(), modified.as_bytes()]);
         } else {
-            table.add_row(&[name, esize, mtime]);
+            table.set_header(&[name.as_bytes(), size.as_bytes(), modified.as_bytes()]);
         }
-    }
-    doc.add_table(&table);
-    if l.n_entries as usize > entries.len() || l.incomplete {
-        let shown = count(entries.len() as u64);
-        let format = if l.incomplete {
-            tr("\nShowing the first %s entries (the archive was not read to the end).")
-        } else {
-            tr("\nShowing the first %s entries.")
-        };
-        doc.note(&glib::printf_s(&format, &shown));
+        table.set_right_aligned(1);
+        if zip {
+            table.set_right_aligned(2);
+        }
+        table.set_max_cell_width(80);
+        let entries = &l.entries;
+        for e in entries {
+            let path = glib::until_nul(&e.path);
+            let name = if let Some(link) = &e.link {
+                [path, " → ".as_bytes(), glib::until_nul(link)].concat()
+            } else if e.encrypted {
+                glib::printf_s(&tr("%s (encrypted)"), path)
+            } else {
+                path.to_vec()
+            };
+            let dir = e.kind == EntryKind::Dir;
+            let esize = if dir { Vec::new() } else { format_size(e.size) };
+            let packed = if dir || e.packed < 0 { Vec::new() } else { format_size(e.packed as u64) };
+            let mtime = format_time(e.mtime, zip);
+            if zip {
+                table.add_row(&[name, esize, packed, mtime]);
+            } else {
+                table.add_row(&[name, esize, mtime]);
+            }
+        }
+        self.add_table(&table);
+        if l.n_entries as usize > entries.len() || l.incomplete {
+            let shown = count(entries.len() as u64);
+            let format = if l.incomplete {
+                tr("\nShowing the first %s entries (the archive was not read to the end).")
+            } else {
+                tr("\nShowing the first %s entries.")
+            };
+            self.note(&glib::printf_s(&format, &shown));
+        }
     }
 }
 
@@ -609,7 +621,7 @@ fn build_cards(input: &Input, append: CardAppend) -> Built {
     let mut doc = OwnedDoc::new();
     let mut w = doc.writer();
     w.set_monospace();
-    note_truncated_text(&mut w, input);
+    w.note_truncated_text(input);
     if !append(&mut w, input.text_bytes()) {
         return Err(invalid(tr("nothing to show").as_bytes()));
     }
@@ -690,80 +702,86 @@ fn build_log(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
         let total = size_text(input.size);
         doc.note(&glib::printf_strs(&tr("Showing the end of the file: the last %1$s of %2$s."), &[&shown, &total]));
     } else {
-        note_truncated_text(&mut doc, input);
+        doc.note_truncated_text(input);
     }
     doc.append(b"\n");
-    append_doc(&mut doc, &body);
+    doc.append_doc(&body);
     drop(doc);
     Ok(out)
 }
 
 // --- Registry ---
 
-fn builder_for(kind: FileKind) -> Option<BuildFn> {
-    Some(match kind {
-        FileKind::Executable => docs::build_elf,
-        FileKind::Document => docs::build_document,
-        FileKind::Csv => build_csv,
-        FileKind::Diff => build_diff,
-        FileKind::Archive => build_archive,
-        FileKind::Certificate => docs::build_certificate,
-        FileKind::Calendar => build_calendar,
-        FileKind::Contact => build_contacts,
-        FileKind::Desktop => build_desktop,
-        FileKind::Log => build_log,
-        FileKind::Font => docs::build_font,
-        FileKind::Manpage => docs::build_manpage,
-        FileKind::Notebook => docs::build_notebook,
-        FileKind::Spreadsheet => docs::build_spreadsheet,
-        FileKind::Presentation => docs::build_presentation,
-        FileKind::Ebook => docs::build_ebook,
-        FileKind::Rtf => docs::build_rtf,
-        FileKind::Ole => docs::build_ole,
-        FileKind::Mail => docs::build_mail,
-        FileKind::Database => docs::build_database,
-        FileKind::Translation => docs::build_translation,
-        FileKind::Class => docs::build_class,
-        FileKind::Wasm => docs::build_wasm,
-        FileKind::Torrent => docs::build_torrent,
-        FileKind::Pyc => docs::build_pyc,
-        FileKind::Tfm => docs::build_tfm,
-        FileKind::Pcap => docs::build_pcap,
-        FileKind::Parquet => docs::build_parquet,
-        _ => return None,
-    })
+impl FileKind {
+    fn doc_builder(self) -> Option<BuildFn> {
+        Some(match self {
+            FileKind::Executable => docs::build_elf,
+            FileKind::Document => docs::build_document,
+            FileKind::Csv => build_csv,
+            FileKind::Diff => build_diff,
+            FileKind::Archive => build_archive,
+            FileKind::Certificate => docs::build_certificate,
+            FileKind::Calendar => build_calendar,
+            FileKind::Contact => build_contacts,
+            FileKind::Desktop => build_desktop,
+            FileKind::Log => build_log,
+            FileKind::Font => docs::build_font,
+            FileKind::Manpage => docs::build_manpage,
+            FileKind::Notebook => docs::build_notebook,
+            FileKind::Spreadsheet => docs::build_spreadsheet,
+            FileKind::Presentation => docs::build_presentation,
+            FileKind::Ebook => docs::build_ebook,
+            FileKind::Rtf => docs::build_rtf,
+            FileKind::Ole => docs::build_ole,
+            FileKind::Mail => docs::build_mail,
+            FileKind::Database => docs::build_database,
+            FileKind::Translation => docs::build_translation,
+            FileKind::Class => docs::build_class,
+            FileKind::Wasm => docs::build_wasm,
+            FileKind::Torrent => docs::build_torrent,
+            FileKind::Pyc => docs::build_pyc,
+            FileKind::Tfm => docs::build_tfm,
+            FileKind::Pcap => docs::build_pcap,
+            FileKind::Parquet => docs::build_parquet,
+            _ => return None,
+        })
+    }
+
+    /// true if kind has a structured preview
+    pub fn has_builder(self) -> bool {
+        self.doc_builder().is_some() || self.data_builder().is_some()
+    }
+
+    /// true if kind has a preview of its source (raw), not only rendered
+    pub fn has_raw_builder(self) -> bool {
+        // Word and OpenDocument text: pages / text
+        self.data_tree_builder().is_some() || self == FileKind::Document || self == FileKind::Ole
+    }
 }
 
-/// true if kind has a structured preview
-pub fn preview_format_has_builder(kind: FileKind) -> bool {
-    builder_for(kind).is_some() || data_builder_for(kind).is_some()
+impl PreviewInput<'_> {
+    /// true if the builder of input reads the whole file at input.path (not
+    /// only its text)
+    pub fn reads_file(&self) -> bool {
+        let cut = self.text.is_none() || self.text_truncated;
+        self.kind == FileKind::Mail || (cut && matches!(self.kind, FileKind::Log | FileKind::Rtf | FileKind::Notebook))
+    }
 }
 
-/// true if kind has a preview of its source (raw), not only rendered
-pub fn preview_format_has_raw_builder(kind: FileKind) -> bool {
-    // Word and OpenDocument text: pages / text
-    data_tree_builder_for(kind).is_some() || kind == FileKind::Document || kind == FileKind::Ole
-}
-
-/// true if the builder of input reads the whole file at input.path (not
-/// only its text)
-pub fn preview_format_reads_file(input: &PreviewInput) -> bool {
-    let cut = input.text.is_none() || input.text_truncated;
-    input.kind == FileKind::Mail || (cut && matches!(input.kind, FileKind::Log | FileKind::Rtf | FileKind::Notebook))
-}
-
-/// preview_format_build() of an Input
+/// PreviewInput::build() of an Input
 fn build_input(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
-    match builder_for(input.kind) {
+    match input.kind.doc_builder() {
         Some(build) => build(input, cancellable),
-        None if data_builder_for(input.kind).is_some() => build_data(input),
+        None if input.kind.data_builder().is_some() => build_data(input),
         None => Err(io_error(gio::IOErrorEnum::NotSupported, tr("no preview for this format yet").as_bytes())),
     }
 }
 
-/// The structured preview of input, else why there is none
-pub fn preview_format_build(input: &PreviewInput, cancellable: Option<&gio::Cancellable>) -> Built {
-    build_input(&input.input(), cancellable)
+impl PreviewInput<'_> {
+    /// The structured preview of input, else why there is none
+    pub fn build(&self, cancellable: Option<&gio::Cancellable>) -> Built {
+        build_input(&self.input(), cancellable)
+    }
 }
 
 /// The structured preview of the file at path (named name), reading up to
@@ -812,7 +830,7 @@ pub fn preview_format_build_file(
         zoom: 0.0,
         whole: false,
     };
-    preview_format_build(&input, cancellable)
+    input.build(cancellable)
 }
 
 // --- Hex dump ---

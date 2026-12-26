@@ -6,8 +6,8 @@
 #![forbid(unsafe_code)]
 
 use super::{
-    get_contents, invalid, io_error, is_opendocument, new_mono, note_truncated_text, size_text, titled_body,
-    BuildError, Built, Input, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
+    get_contents, invalid, io_error, new_mono, size_text, BuildError, Built, Input, MAX_TEXT, SOURCE_HTML,
+    SOURCE_MARKDOWN,
 };
 use crate::core::parse_error::ParseError;
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
@@ -34,9 +34,11 @@ use std::borrow::Cow;
 /// ODP_MAX_DRAWN, PPTX_MAX_DRAWN, OFFICE97_MAX_DRAWN
 const MAX_DRAWN: u32 = 20;
 
-/// The file of the input
-fn input_file(input: &Input) -> gio::File {
-    gio::File::for_path(glib::path_from_bytes(input.path_bytes()))
+impl Input<'_> {
+    /// The file of the input
+    fn input_file(&self) -> gio::File {
+        gio::File::for_path(glib::path_from_bytes(self.path_bytes()))
+    }
 }
 
 // --- Certificates and keys ---
@@ -48,7 +50,7 @@ pub(super) fn build_certificate(input: &Input, _cancellable: Option<&gio::Cancel
     };
     let mut body = OwnedDoc::new();
     cert_view::cert_view_append(&mut body.writer(), &data, gtk4::glib::real_time() / 1_000_000)?;
-    Ok(titled_body(input, if input.text.is_none() { b"DER" } else { b"PEM" }, &body))
+    Ok(input.titled_body(if input.text.is_none() { b"DER" } else { b"PEM" }, &body))
 }
 
 // --- gettext catalogs ---
@@ -73,7 +75,7 @@ pub(super) fn build_translation(input: &Input, _cancellable: Option<&gio::Cancel
         tr("gettext translations (.po) · %s")
     };
     w.title(input.name, Some(&glib::printf_s(&format, &size)));
-    note_truncated_text(&mut w, input);
+    w.note_truncated_text(input);
     gettext_view::gettext_view_append(&mut w, &catalog);
     drop(w);
     Ok(doc)
@@ -83,7 +85,7 @@ pub(super) fn build_translation(input: &Input, _cancellable: Option<&gio::Cancel
 
 pub(super) fn build_database(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     // (written in place, not a body: its columns are at their offsets)
-    let mut doc = titled_body(input, tr("SQLite database").as_bytes(), &OwnedDoc::new());
+    let mut doc = input.titled_body(tr("SQLite database").as_bytes(), &OwnedDoc::new());
     let result =
         sqlite_view::sqlite_view_append(&mut doc.writer(), input.path_bytes(), input.head, input.table, cancellable);
     result?;
@@ -93,9 +95,9 @@ pub(super) fn build_database(input: &Input, cancellable: Option<&gio::Cancellabl
 /// Apache Parquet: only the footer and the first pages are read
 pub(super) fn build_parquet(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     let mut body = OwnedDoc::new();
-    let result = parquet_view::parquet_view_append_file(&mut body.writer(), &input_file(input), cancellable);
+    let result = parquet_view::parquet_view_append_file(&mut body.writer(), &input.input_file(), cancellable);
     result?;
-    Ok(titled_body(input, tr("Apache Parquet").as_bytes(), &body))
+    Ok(input.titled_body(tr("Apache Parquet").as_bytes(), &body))
 }
 
 // --- Fonts ---
@@ -106,7 +108,7 @@ fn font_sample() -> String {
 }
 
 pub(super) fn build_font(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let info = font_info::font_info_read_file(&input_file(input))?;
+    let info = font_info::font_info_read_file(&input.input_file())?;
     Ok(font_doc(input, &info))
 }
 
@@ -192,17 +194,19 @@ fn font_doc(input: &Input, info: &font_info::FontInfo) -> OwnedDoc {
 
 // --- Rich Text Format, e-books, presentations ---
 
-/// The text of the input, or the whole file when the text was cut (up to
-/// 32 MiB)
-fn whole_text<'a>(input: &Input<'a>) -> Result<Cow<'a, [u8]>, BuildError> {
-    match input.path {
-        Some(path) if input.text_truncated && input.size <= 32 * 1024 * 1024 => Ok(Cow::Owned(get_contents(path)?)),
-        _ => Ok(Cow::Borrowed(input.text.unwrap_or_default())),
+impl<'a> Input<'a> {
+    /// The text of the input, or the whole file when the text was cut (up to
+    /// 32 MiB)
+    fn whole_text(&self) -> Result<Cow<'a, [u8]>, BuildError> {
+        match self.path {
+            Some(path) if self.text_truncated && self.size <= 32 * 1024 * 1024 => Ok(Cow::Owned(get_contents(path)?)),
+            _ => Ok(Cow::Borrowed(self.text.unwrap_or_default())),
+        }
     }
 }
 
 pub(super) fn build_rtf(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let data = whole_text(input)?;
+    let data = input.whole_text()?;
     let html = rtf::rtf_to_html(&data, MAX_TEXT)?;
     Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
 }
@@ -216,7 +220,7 @@ pub(super) fn build_presentation(input: &Input, _cancellable: Option<&gio::Cance
     let size = size_text(input.size);
     let drawn = if input.whole { u32::MAX } else { MAX_DRAWN };
     let (path, name) = (input.path_bytes(), input.name);
-    let preview = if is_opendocument(input) {
+    let preview = if input.is_opendocument() {
         odp_reader::odp_file_preview(path, name, Some(&size), input.zoom, drawn)
     } else {
         pptx::pptx_file_preview(path, name, Some(&size), input.zoom, drawn)
@@ -251,7 +255,7 @@ pub(super) fn build_spreadsheet(input: &Input, cancellable: Option<&gio::Cancell
 // --- Jupyter notebooks ---
 
 pub(super) fn build_notebook(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let data = whole_text(input)?;
+    let data = input.whole_text()?;
     let (md, info) = notebook::notebook_to_markdown(&data)?;
     let format = ntr(
         "Jupyter notebook · %1$u cell (%2$u code)",
@@ -360,14 +364,16 @@ pub(super) fn build_elf(input: &Input, _cancellable: Option<&gio::Cancellable>) 
 const MAIL_MAX_FILE: usize = 32 * 1024 * 1024;
 const MAILBOX_ROWS_SHOWN: u32 = 500;
 
-fn mailbox_row(table: &mut DocTable, e: &MailBoxEntry, number: u32) {
-    let num = number.to_string().into_bytes();
-    let date = mail_view_format_date(e.date).unwrap_or_default();
-    let size = size_text(e.length as i64);
-    let from = e.from.clone().unwrap_or_default();
-    let subject = e.subject.clone().unwrap_or_else(|| tr("(no subject)").into_bytes());
-    let attachments = if e.attachments { tr("yes").into_bytes() } else { Vec::new() };
-    table.add_row(&[num, date, from, subject, size, attachments]);
+impl DocTable {
+    fn mailbox_row(&mut self, e: &MailBoxEntry, number: u32) {
+        let num = number.to_string().into_bytes();
+        let date = mail_view_format_date(e.date).unwrap_or_default();
+        let size = size_text(e.length as i64);
+        let from = e.from.clone().unwrap_or_default();
+        let subject = e.subject.clone().unwrap_or_else(|| tr("(no subject)").into_bytes());
+        let attachments = if e.attachments { tr("yes").into_bytes() } else { Vec::new() };
+        self.add_row(&[num, date, from, subject, size, attachments]);
+    }
 }
 
 /// "%%" for each "%" of text: text put as is into a printf format
@@ -452,7 +458,7 @@ fn build_mailbox(input: &Input, bytes: &[u8]) -> OwnedDoc {
                 table.add_row(&["…".as_bytes(), b"", b"", b"", b"", b""]);
                 i = n - MAILBOX_ROWS_SHOWN;
             }
-            mailbox_row(&mut table, &entries[i as usize], i + 1);
+            table.mailbox_row(&entries[i as usize], i + 1);
             i += 1;
         }
         w.add_table(&table);
@@ -536,7 +542,7 @@ pub(super) fn build_ole(input: &Input, cancellable: Option<&gio::Cancellable>) -
 
 pub(super) fn build_document(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     let (path, name) = (input.path_bytes(), input.name);
-    if !is_opendocument(input) {
+    if !input.is_opendocument() {
         let size = size_text(input.size);
         return docx::docx_file_preview(path, name, Some(&size), MAX_TEXT, !input.raw, input.zoom)
             .map_err(BuildError::Failed);
@@ -564,7 +570,7 @@ fn build_binary_doc(input: &Input, label: String, max_size: usize, append: Appen
     let result = append(&mut body.writer(), &data);
     drop(data);
     result?;
-    Ok(titled_body(input, label.as_bytes(), &body))
+    Ok(input.titled_body(label.as_bytes(), &body))
 }
 
 pub(super) fn build_class(input: &Input, _c: Option<&gio::Cancellable>) -> Built {

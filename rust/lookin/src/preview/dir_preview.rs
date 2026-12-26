@@ -104,123 +104,131 @@ fn build_filename(dir: &[u8], name: &[u8]) -> Vec<u8> {
     path
 }
 
-/// First PREVIEW_BYTES of the README (never the whole file), as valid UTF-8
-fn read_readme(job: &mut DirPreviewJob) {
-    let readme = job.summary.as_ref().and_then(|s| s.readme.clone()).unwrap_or_default();
-    let path = build_filename(&job.full, readme.as_bytes());
-    let Some(mut f) = PreviewSource::open(&path, true, None) else { return }; // over SFTP when remote
-    let mut buf = vec![0u8; PREVIEW_BYTES];
-    let len = f.read(&mut buf);
-    drop(f);
-    job.readme_size = preview_source_stamp(&path).map_or(len as i64, |st| st.size);
-    // (up to a NUL)
-    let text = crate::glib::until_nul(&crate::glib::make_valid(&buf[..len])).to_vec();
-    // Parsed here: the pictures of a remote machine's README are copied off
-    // the interface thread
-    let truncated = job.readme_size > PREVIEW_BYTES as i64;
-    match file_kind_from_name(readme.as_bytes()) {
-        FileKind::Markdown => {
-            job.readme_md =
-                Some(markdown_parse(&text, Some(&path), truncated, Some(readme.as_bytes()), job.readme_size, true));
-        }
-        FileKind::Org => {
-            let (md, lines) = org_render_parse(
-                &text,
-                Some(&path),
-                truncated,
-                Some(readme.as_bytes()),
-                job.readme_size,
-                None,
-                OrgVisibility::ShowAll,
-            );
-            job.readme_md = Some(md);
-            job.readme_lines = lines;
-        }
-        _ => {}
-    }
-    job.readme_path = Some(path);
-    job.readme_text = Some(text);
-}
-
-/// After the listing: the README, the git branch
-fn finish_listing(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) {
-    let Some(summary) = job.summary.as_mut() else { return };
-    summary.sort(job.sort);
-    if summary.readme.is_some() && !cancellable.is_cancelled() {
-        read_readme(job);
-    }
-    if !cancellable.is_cancelled() && !vfs_is_remote(&job.full) {
-        // remote: set with the job
-        // reads .git/HEAD, no subprocess
-        job.branch = git_read_branch(&job.full);
-    }
-}
-
-/// The summary being filled (the worker thread made it)
-fn summary_of(job: &mut DirPreviewJob) -> &mut DirSummary {
-    job.summary.get_or_insert_with(DirSummary::default)
-}
-
-/// A remote machine's folder listed over SFTP (vfs.rs). false when it is not
-/// remote.
-fn remote_listing(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) -> bool {
-    if !vfs_is_remote(&job.full) {
-        return false;
-    }
-    let Ok(entries) = vfs_list_entries(&job.full, Some(cancellable)) else {
-        job.unreadable = true; // never the empty local folder it is seen at
-        return true;
-    };
-    let mut repository = false; // holds .git: a repository's top
-    for e in entries {
-        let (name, is_dir) = (e.name, e.is_dir);
-        if name == b".git" {
-            repository = true;
-        }
-        if !job.show_hidden && name.first() == Some(&b'.') {
-            continue;
-        }
-        if !summary_of(job).add(&name, is_dir, if is_dir { 0 } else { e.size as u64 }, e.mtime) {
-            break;
-        }
-    }
-    finish_listing(job, cancellable);
-    if repository && job.branch.is_none() && !cancellable.is_cancelled() {
-        // outside the explorer's repository: asked there
-        job.branch = git_remote_branch(&job.full, Some(cancellable));
-    }
-    true
-}
-
-/// Worker thread: one enumeration of the directory (type, size and date come
-/// with the names, no extra stat per entry), never recursive.
-fn job_thread(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) {
-    job.summary = Some(DirSummary::default());
-    // Mail folders: the messages, not the cur / new / tmp listing
-    job.mail = mail_dir_preview(&job.full, &job.name, DIR_PREVIEW_ROWS, Some(cancellable));
-    if job.mail.is_some() || remote_listing(job, cancellable) {
-        return;
-    }
-    let dir = gio::File::for_path(crate::glib::path_from_bytes(&job.full));
-    let attrs = "standard::name,standard::type,standard::size,time::modified";
-    match dir.enumerate_children(attrs, gio::FileQueryInfoFlags::NONE, Some(cancellable)) {
-        Err(_) => job.unreadable = true,
-        Ok(en) => {
-            while let Ok(Some(info)) = en.next_file(Some(cancellable)) {
-                let raw = info.name();
-                let raw_bytes = raw.as_os_str().as_encoded_bytes();
-                if raw_bytes.is_empty() || (!job.show_hidden && raw_bytes[0] == b'.') {
-                    continue;
-                }
-                let name = glib::filename_display_name(&raw);
-                let is_dir = info.file_type() == gio::FileType::Directory;
-                let size = info.attribute_uint64("standard::size");
-                let mtime = info.attribute_uint64("time::modified") as i64;
-                if !summary_of(job).add(name.as_bytes(), is_dir, size, mtime) {
-                    break;
-                }
+impl DirPreviewJob {
+    /// First PREVIEW_BYTES of the README (never the whole file), as valid UTF-8
+    fn read_readme(&mut self) {
+        let readme = self.summary.as_ref().and_then(|s| s.readme.clone()).unwrap_or_default();
+        let path = build_filename(&self.full, readme.as_bytes());
+        let Some(mut f) = PreviewSource::open(&path, true, None) else { return }; // over SFTP when remote
+        let mut buf = vec![0u8; PREVIEW_BYTES];
+        let len = f.read(&mut buf);
+        drop(f);
+        self.readme_size = preview_source_stamp(&path).map_or(len as i64, |st| st.size);
+        // (up to a NUL)
+        let text = crate::glib::until_nul(&crate::glib::make_valid(&buf[..len])).to_vec();
+        // Parsed here: the pictures of a remote machine's README are copied off
+        // the interface thread
+        let truncated = self.readme_size > PREVIEW_BYTES as i64;
+        match file_kind_from_name(readme.as_bytes()) {
+            FileKind::Markdown => {
+                self.readme_md = Some(markdown_parse(
+                    &text,
+                    Some(&path),
+                    truncated,
+                    Some(readme.as_bytes()),
+                    self.readme_size,
+                    true,
+                ));
             }
-            finish_listing(job, cancellable);
+            FileKind::Org => {
+                let (md, lines) = org_render_parse(
+                    &text,
+                    Some(&path),
+                    truncated,
+                    Some(readme.as_bytes()),
+                    self.readme_size,
+                    None,
+                    OrgVisibility::ShowAll,
+                );
+                self.readme_md = Some(md);
+                self.readme_lines = lines;
+            }
+            _ => {}
+        }
+        self.readme_path = Some(path);
+        self.readme_text = Some(text);
+    }
+
+    /// After the listing: the README, the git branch
+    fn finish_listing(&mut self, cancellable: &gio::Cancellable) {
+        let Some(summary) = self.summary.as_mut() else { return };
+        summary.sort(self.sort);
+        if summary.readme.is_some() && !cancellable.is_cancelled() {
+            self.read_readme();
+        }
+        if !cancellable.is_cancelled() && !vfs_is_remote(&self.full) {
+            // remote: set with the job
+            // reads .git/HEAD, no subprocess
+            self.branch = git_read_branch(&self.full);
+        }
+    }
+
+    /// The summary being filled (the worker thread made it)
+    fn summary_of(&mut self) -> &mut DirSummary {
+        self.summary.get_or_insert_with(DirSummary::default)
+    }
+
+    /// A remote machine's folder listed over SFTP (vfs.rs). false when it is not
+    /// remote.
+    fn remote_listing(&mut self, cancellable: &gio::Cancellable) -> bool {
+        if !vfs_is_remote(&self.full) {
+            return false;
+        }
+        let Ok(entries) = vfs_list_entries(&self.full, Some(cancellable)) else {
+            self.unreadable = true; // never the empty local folder it is seen at
+            return true;
+        };
+        let mut repository = false; // holds .git: a repository's top
+        for e in entries {
+            let (name, is_dir) = (e.name, e.is_dir);
+            if name == b".git" {
+                repository = true;
+            }
+            if !self.show_hidden && name.first() == Some(&b'.') {
+                continue;
+            }
+            if !self.summary_of().add(&name, is_dir, if is_dir { 0 } else { e.size as u64 }, e.mtime) {
+                break;
+            }
+        }
+        self.finish_listing(cancellable);
+        if repository && self.branch.is_none() && !cancellable.is_cancelled() {
+            // outside the explorer's repository: asked there
+            self.branch = git_remote_branch(&self.full, Some(cancellable));
+        }
+        true
+    }
+
+    /// Worker thread: one enumeration of the directory (type, size and date come
+    /// with the names, no extra stat per entry), never recursive.
+    fn run(&mut self, cancellable: &gio::Cancellable) {
+        self.summary = Some(DirSummary::default());
+        // Mail folders: the messages, not the cur / new / tmp listing
+        self.mail = mail_dir_preview(&self.full, &self.name, DIR_PREVIEW_ROWS, Some(cancellable));
+        if self.mail.is_some() || self.remote_listing(cancellable) {
+            return;
+        }
+        let dir = gio::File::for_path(crate::glib::path_from_bytes(&self.full));
+        let attrs = "standard::name,standard::type,standard::size,time::modified";
+        match dir.enumerate_children(attrs, gio::FileQueryInfoFlags::NONE, Some(cancellable)) {
+            Err(_) => self.unreadable = true,
+            Ok(en) => {
+                while let Ok(Some(info)) = en.next_file(Some(cancellable)) {
+                    let raw = info.name();
+                    let raw_bytes = raw.as_os_str().as_encoded_bytes();
+                    if raw_bytes.is_empty() || (!self.show_hidden && raw_bytes[0] == b'.') {
+                        continue;
+                    }
+                    let name = glib::filename_display_name(&raw);
+                    let is_dir = info.file_type() == gio::FileType::Directory;
+                    let size = info.attribute_uint64("standard::size");
+                    let mtime = info.attribute_uint64("time::modified") as i64;
+                    if !self.summary_of().add(name.as_bytes(), is_dir, size, mtime) {
+                        break;
+                    }
+                }
+                self.finish_listing(cancellable);
+            }
         }
     }
 }
@@ -334,36 +342,38 @@ fn insert_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &str, i
     insert_file_icon(buffer, it, name, is_dir, "dir_table");
 }
 
-/// "3 files · 1 folder · 48.2 kB · last change 2 h ago"
-fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
-    if s.truncated {
-        out.extend_from_slice(&printf_u(
-            &tr("%1$u+ entries (only the first %2$u are read)"),
-            &[DIR_SUMMARY_SCAN_LIMIT, DIR_SUMMARY_SCAN_LIMIT],
-        ));
-    } else {
-        // Zero counts are left out, unless both are zero
-        if s.n_files > 0 || s.n_dirs == 0 {
-            out.extend_from_slice(&printf_u(&ntr("%u file", "%u files", s.n_files as u64), &[s.n_files]));
-        }
-        if s.n_dirs > 0 {
-            if !out.is_empty() {
-                out.extend_from_slice(" · ".as_bytes());
+impl DirSummary {
+    /// "3 files · 1 folder · 48.2 kB · last change 2 h ago"
+    fn totals_line(&self, now: i64) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        if self.truncated {
+            out.extend_from_slice(&printf_u(
+                &tr("%1$u+ entries (only the first %2$u are read)"),
+                &[DIR_SUMMARY_SCAN_LIMIT, DIR_SUMMARY_SCAN_LIMIT],
+            ));
+        } else {
+            // Zero counts are left out, unless both are zero
+            if self.n_files > 0 || self.n_dirs == 0 {
+                out.extend_from_slice(&printf_u(&ntr("%u file", "%u files", self.n_files as u64), &[self.n_files]));
             }
-            out.extend_from_slice(&printf_u(&ntr("%u folder", "%u folders", s.n_dirs as u64), &[s.n_dirs]));
+            if self.n_dirs > 0 {
+                if !out.is_empty() {
+                    out.extend_from_slice(" · ".as_bytes());
+                }
+                out.extend_from_slice(&printf_u(&ntr("%u folder", "%u folders", self.n_dirs as u64), &[self.n_dirs]));
+            }
         }
+        if self.n_files > 0 {
+            out.extend_from_slice(" · ".as_bytes());
+            out.extend_from_slice(&printf_s(&tr("%s in files"), &crate::glib::format_size(self.total_size)));
+        }
+        if self.newest_mtime > 0 {
+            out.extend_from_slice(" · ".as_bytes());
+            // TRANSLATORS: %s is an age: "2 h ago", "yesterday", "2026-01-31"
+            out.extend_from_slice(&printf_s(&tr("last change %s"), &dir_summary_format_age(self.newest_mtime, now)));
+        }
+        out
     }
-    if s.n_files > 0 {
-        out.extend_from_slice(" · ".as_bytes());
-        out.extend_from_slice(&printf_s(&tr("%s in files"), &crate::glib::format_size(s.total_size)));
-    }
-    if s.newest_mtime > 0 {
-        out.extend_from_slice(" · ".as_bytes());
-        // TRANSLATORS: %s is an age: "2 h ago", "yesterday", "2026-01-31"
-        out.extend_from_slice(&printf_s(&tr("last change %s"), &dir_summary_format_age(s.newest_mtime, now)));
-    }
-    out
 }
 
 /// "⎇ main · 2 untracked · 1 modified" (changes known from the explorer's git scan)
@@ -482,29 +492,31 @@ fn dir_cache_lookup(key: &[u8]) -> Option<Rc<DirPreviewJob>> {
     DIR_CACHE.with(|c| c.borrow_mut().lookup(key).map(|(job, _)| job.clone()))
 }
 
-fn dir_cache_key(job: &DirPreviewJob) -> Vec<u8> {
-    let mut key = format!("{}:{}:", job.show_hidden as i32, job.sort as i32).into_bytes();
-    key.extend_from_slice(&job.full);
-    key
-}
+impl DirPreviewJob {
+    fn cache_key(&self) -> Vec<u8> {
+        let mut key = format!("{}:{}:", self.show_hidden as i32, self.sort as i32).into_bytes();
+        key.extend_from_slice(&self.full);
+        key
+    }
 
-/// Same overview read twice (mail folders are never cached)
-fn jobs_equal(a: &DirPreviewJob, b: &DirPreviewJob) -> bool {
-    a.unreadable == b.unreadable
-        && dir_summary_equal(a.summary.as_ref(), b.summary.as_ref())
-        && a.branch == b.branch
-        && a.readme_text == b.readme_text
-}
+    /// Same overview read twice (mail folders are never cached)
+    fn same_as(&self, b: &DirPreviewJob) -> bool {
+        self.unreadable == b.unreadable
+            && dir_summary_equal(self.summary.as_ref(), b.summary.as_ref())
+            && self.branch == b.branch
+            && self.readme_text == b.readme_text
+    }
 
-/// Keep a finished job's results
-fn cache_job(job: DirPreviewJob) {
-    let text_len = job.readme_text.as_ref().map_or(0, Vec::len);
-    // About the size of the job, then of each entry with its strings
-    let bytes = 128 + job.summary.as_ref().map_or(0, |s| s.entries.len()) * (32 + 24) + text_len;
-    let key = dir_cache_key(&job);
-    let none = FileStamp { size: 0, mtime_ns: 0, inode: 0 };
-    // (the jobs dropped only free memory: no call back into the cache)
-    DIR_CACHE.with(|c| c.borrow_mut().insert(&key, none, Rc::new(job), bytes));
+    /// Keep a finished job's results
+    fn cache(self) {
+        let text_len = self.readme_text.as_ref().map_or(0, Vec::len);
+        // About the size of the job, then of each entry with its strings
+        let bytes = 128 + self.summary.as_ref().map_or(0, |s| s.entries.len()) * (32 + 24) + text_len;
+        let key = self.cache_key();
+        let none = FileStamp { size: 0, mtime_ns: 0, inode: 0 };
+        // (the jobs dropped only free memory: no call back into the cache)
+        DIR_CACHE.with(|c| c.borrow_mut().insert(&key, none, Rc::new(self), bytes));
+    }
 }
 
 // --- The folder buttons ---
@@ -640,12 +652,12 @@ fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
         if job.mail.is_some() {
             render_job(app, &job);
         } else {
-            let cached = dir_cache_lookup(&dir_cache_key(&job));
+            let cached = dir_cache_lookup(&job.cache_key());
             // Nothing changed since the cached overview shown: leave it (and its scroll)
-            if !(job.cached_shown && cached.is_some_and(|c| jobs_equal(&c, &job))) {
+            if !(job.cached_shown && cached.is_some_and(|c| c.same_as(&job))) {
                 render_job(app, &job);
             }
-            cache_job(job);
+            job.cache();
         }
         if start_us != 0 && profile::enabled() {
             let end_us = glib::monotonic_time();
@@ -689,7 +701,7 @@ fn render_job(app: App, job: &DirPreviewJob) {
     let path = glib::filename_display_name(crate::glib::path_from_bytes(&shown));
     insert_tagged(&buffer, &mut it, &[path.as_bytes(), b"\n"].concat(), "dir_dim", None);
     if !job.unreadable {
-        insert_tagged(&buffer, &mut it, &[&totals_line(s, now)[..], b"\n"].concat(), "dir_dim", None);
+        insert_tagged(&buffer, &mut it, &[&s.totals_line(now)[..], b"\n"].concat(), "dir_dim", None);
     }
     let kinds = if job.unreadable { None } else { s.kinds_line() };
     if let Some(kinds) = kinds {
@@ -736,7 +748,7 @@ fn job_start(app: App, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
     let cancel = cancellable.clone();
     let worker = gio::spawn_blocking(move || {
         let mut job = job;
-        job_thread(&mut job.0, &cancel);
+        job.0.run(&cancel);
         job
     });
     glib::MainContext::default().spawn_local(async move {
@@ -777,7 +789,7 @@ pub fn dir_preview_show(app: App, name: &[u8], full: &[u8]) {
         job.branch = git.branch().map(<[u8]>::to_vec); // read by the explorer's git status there
     }
 
-    if let Some(cached) = dir_cache_lookup(&dir_cache_key(&job)) {
+    if let Some(cached) = dir_cache_lookup(&job.cache_key()) {
         render_job(app, &cached);
         job.cached_shown = true;
     }

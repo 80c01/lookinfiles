@@ -409,7 +409,7 @@ the sender and subject), mail client databases (previewed as SQLite).
       (`rust/lookin/tests/unit/<dir>/<module>.rs`, docs/testing.md),
       including truncated and corrupted fixtures, and an entry in
       `RULES` of `tools/check_deps.py`.
-- [ ] One case in `builder_for()` (`preview_formats`).
+- [ ] One case in `FileKind::doc_builder()` (`preview_formats`).
 - [ ] Bounded read, worker thread, cancellation honoured.
 - [ ] Falls back one level down on parse failure.
 - [ ] `m` toggles rendered / raw.

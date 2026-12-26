@@ -361,7 +361,7 @@ impl Task {
                 if cancel.is_cancelled() {
                     return;
                 }
-                self.rendered.push((i, render_page(&doc, i, self.max_w)));
+                self.rendered.push((i, doc.render_page(i, self.max_w)));
             }
         }
         self.session = Some(doc);
@@ -485,7 +485,7 @@ impl Job {
     /// The job, in the worker thread
     pub(crate) fn run(self, doc: &Session, cancel: &gio::Cancellable) -> Done {
         match self {
-            Job::Page(i, max_w) => Done::Page(i, render_page(doc, i, max_w)),
+            Job::Page(i, max_w) => Done::Page(i, doc.render_page(i, max_w)),
             Job::Texts(pages) => {
                 let end = Instant::now() + JOB_TIME;
                 let mut texts = Vec::new();
@@ -580,41 +580,45 @@ pub(crate) fn page_scale(pw: f64, max_w: i32) -> f64 {
     clamp(if pw > 0.0 { max_w as f64 / pw } else { 1.0 }, 0.25, 2.5)
 }
 
-/// Page i rendered max_w pixels wide, with its text
-fn render_page(doc: &Session, i: i32, max_w: i32) -> Rendered {
-    let Some(page) = doc.page(i) else { return Rendered::default() };
-    Rendered { texture: render_texture(&page, max_w), text: page.page_text(true) }
+impl Session {
+    /// Page i rendered max_w pixels wide, with its text
+    fn render_page(&self, i: i32, max_w: i32) -> Rendered {
+        let Some(page) = self.page(i) else { return Rendered::default() };
+        Rendered { texture: page.render_texture(max_w), text: page.page_text(true) }
+    }
 }
 
-fn render_texture(page: &Page, max_w: i32) -> Option<gdk::Texture> {
-    let (pw, ph) = page.size();
-    let scale = page_scale(pw, max_w);
-    let rw = 1.max((pw * scale) as i32);
-    let rh = 1.max((ph * scale) as i32);
+impl Page {
+    fn render_texture(&self, max_w: i32) -> Option<gdk::Texture> {
+        let (pw, ph) = self.size();
+        let scale = page_scale(pw, max_w);
+        let rw = 1.max((pw * scale) as i32);
+        let rh = 1.max((ph * scale) as i32);
 
-    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, rw, rh).ok()?;
-    {
-        let cr = cairo::Context::new(&surface).ok()?;
-        cr.set_source_rgb(1.0, 1.0, 1.0);
-        let _ = cr.paint();
-        cr.scale(scale, scale);
-        page.render(&cr);
-    }
-
-    surface.flush();
-    let thumb = minimap_source_new(&surface, rw, rh);
-    let stride = surface.stride();
-    // The texture keeps the surface's pixels (no copy)
-    let bytes = glib::Bytes::from_owned(surface.take_data().ok()?);
-    let tex = gdk::MemoryTexture::new(rw, rh, gdk::MemoryFormat::B8g8r8a8Premultiplied, &bytes, stride as usize);
-    if let Some(thumb) = thumb {
-        let raw = thumb.to_raw_none();
-        // SAFETY: a live surface; the reference taken goes to the texture,
-        // which drops it with surface_destroy (the minimap reads it raw)
-        unsafe {
-            cairo::ffi::cairo_surface_reference(raw);
-            set_data_full(&tex, MINIMAP_TEXTURE_SOURCE, raw.cast(), Some(surface_destroy));
+        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, rw, rh).ok()?;
+        {
+            let cr = cairo::Context::new(&surface).ok()?;
+            cr.set_source_rgb(1.0, 1.0, 1.0);
+            let _ = cr.paint();
+            cr.scale(scale, scale);
+            self.render(&cr);
         }
+
+        surface.flush();
+        let thumb = minimap_source_new(&surface, rw, rh);
+        let stride = surface.stride();
+        // The texture keeps the surface's pixels (no copy)
+        let bytes = glib::Bytes::from_owned(surface.take_data().ok()?);
+        let tex = gdk::MemoryTexture::new(rw, rh, gdk::MemoryFormat::B8g8r8a8Premultiplied, &bytes, stride as usize);
+        if let Some(thumb) = thumb {
+            let raw = thumb.to_raw_none();
+            // SAFETY: a live surface; the reference taken goes to the texture,
+            // which drops it with surface_destroy (the minimap reads it raw)
+            unsafe {
+                cairo::ffi::cairo_surface_reference(raw);
+                set_data_full(&tex, MINIMAP_TEXTURE_SOURCE, raw.cast(), Some(surface_destroy));
+            }
+        }
+        Some(tex.upcast())
     }
-    Some(tex.upcast())
 }

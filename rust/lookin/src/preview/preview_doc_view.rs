@@ -284,39 +284,41 @@ fn decode_image(data: &gtk4::glib::Bytes, max_width: i32) -> Option<gdk::Texture
     pixbuf_from_bytes(data, max_width).map(|pix| texture_new_for_pixbuf(&pix))
 }
 
-/// Texture of an image drawn as pixels (PreviewImage.width > 0), scaled
-/// down to max_width when wider: no decoding, the pixels are GTK's own
-/// format
-fn pixels_texture(image: &PreviewImage, max_width: i32) -> Option<gdk::Texture> {
-    if max_width <= 0 || image.width <= max_width {
-        return Some(
-            gdk::MemoryTexture::new(image.width, image.height, GDK_MEMORY_DEFAULT, &image.data, image.stride as usize)
-                .upcast(),
-        );
+impl PreviewImage {
+    /// Texture of an image drawn as pixels (PreviewImage.width > 0), scaled
+    /// down to max_width when wider: no decoding, the pixels are GTK's own
+    /// format
+    fn pixels_texture(&self, max_width: i32) -> Option<gdk::Texture> {
+        if max_width <= 0 || self.width <= max_width {
+            return Some(
+                gdk::MemoryTexture::new(self.width, self.height, GDK_MEMORY_DEFAULT, &self.data, self.stride as usize)
+                    .upcast(),
+            );
+        }
+        let w = max_width;
+        let h = 1.max((self.height as f64 * w as f64 / self.width as f64 + 0.5) as i32);
+        let src = cairo::ImageSurface::create_for_data(
+            self.data.to_vec(),
+            cairo::Format::ARgb32,
+            self.width,
+            self.height,
+            self.stride,
+        )
+        .ok()?;
+        let mut dst = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
+        {
+            let cr = cairo::Context::new(&dst).ok()?;
+            cr.scale(w as f64 / self.width as f64, h as f64 / self.height as f64);
+            cr.set_source_surface(&src, 0.0, 0.0).ok()?;
+            cr.source().set_filter(cairo::Filter::Good);
+            cr.paint().ok()?;
+        }
+        dst.flush();
+        let stride = dst.stride();
+        let data = dst.data().ok()?;
+        let bytes = gtk4::glib::Bytes::from(&data[..stride as usize * h as usize]);
+        Some(gdk::MemoryTexture::new(w, h, GDK_MEMORY_DEFAULT, &bytes, stride as usize).upcast())
     }
-    let w = max_width;
-    let h = 1.max((image.height as f64 * w as f64 / image.width as f64 + 0.5) as i32);
-    let src = cairo::ImageSurface::create_for_data(
-        image.data.to_vec(),
-        cairo::Format::ARgb32,
-        image.width,
-        image.height,
-        image.stride,
-    )
-    .ok()?;
-    let mut dst = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
-    {
-        let cr = cairo::Context::new(&dst).ok()?;
-        cr.scale(w as f64 / image.width as f64, h as f64 / image.height as f64);
-        cr.set_source_surface(&src, 0.0, 0.0).ok()?;
-        cr.source().set_filter(cairo::Filter::Good);
-        cr.paint().ok()?;
-    }
-    dst.flush();
-    let stride = dst.stride();
-    let data = dst.data().ok()?;
-    let bytes = gtk4::glib::Bytes::from(&data[..stride as usize * h as usize]);
-    Some(gdk::MemoryTexture::new(w, h, GDK_MEMORY_DEFAULT, &bytes, stride as usize).upcast())
 }
 
 /// Insert the document; images are never wider than max_image_width (0: no
@@ -345,7 +347,7 @@ fn insert_doc(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, max_image_width: i32)
         if max_image_width > 0 && (width <= 0 || width > max_image_width) {
             width = max_image_width;
         }
-        let texture = if image.width > 0 { pixels_texture(image, width) } else { decode_image(&image.data, width) };
+        let texture = if image.width > 0 { image.pixels_texture(width) } else { decode_image(&image.data, width) };
         let Some(texture) = texture else {
             continue;
         };

@@ -62,11 +62,11 @@ impl Doc {
 }
 
 fn has_builder(kind: FileKind) -> bool {
-    preview_format_has_builder(kind)
+    kind.has_builder()
 }
 
 fn has_raw_builder(kind: FileKind) -> bool {
-    preview_format_has_raw_builder(kind)
+    kind.has_raw_builder()
 }
 
 /// An input of path, name and kind, the rest zero ({...} designated
@@ -111,7 +111,7 @@ fn registry() {
     assert!(!has_builder(FileKind::Text));
     assert!(!has_builder(FileKind::Image));
     let inp = input(b"/nonexistent", "x", FileKind::Text);
-    let error = preview_format_build(&inp, None).err().and_then(BuildError::failure).expect("an error");
+    let error = inp.build(None).err().and_then(BuildError::failure).expect("an error");
     assert!(error.matches(gio::IOErrorEnum::NotSupported));
 }
 
@@ -222,7 +222,7 @@ fn csv_view(text: &str, cut: bool, view: &TableView) -> Doc {
     inp.text = Some(text);
     inp.text_truncated = cut;
     inp.table = Some(view);
-    doc_of(preview_format_build(&inp, None), None)
+    doc_of(inp.build(None), None)
 }
 
 fn csv_table() {
@@ -284,7 +284,7 @@ fn json() {
     raw_in.head = &json_text[..json_len];
     raw_in.text = Some(std::str::from_utf8(&json_text[..json_len]).unwrap());
     raw_in.raw = true;
-    let raw = doc_of(preview_format_build(&raw_in, None), None);
+    let raw = doc_of(raw_in.build(None), None);
     assert!(raw.text().starts_with("Object · 10 keys\n\n{\n  \"name\": \"lookin-demo\",\n"));
     drop(raw);
     let lines = build_fixture("events.jsonl", FileKind::Json);
@@ -407,7 +407,7 @@ fn sheet_view(path: &Path, kind: FileKind, view: &TableView) -> Doc {
     let head = std::fs::read(path).unwrap();
     inp.head = &head[..head.len().min(4096)];
     inp.table = Some(view);
-    doc_of(preview_format_build(&inp, None), None)
+    doc_of(inp.build(None), None)
 }
 
 /// The numbers of the rows of its table, in order

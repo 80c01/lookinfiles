@@ -42,36 +42,38 @@ pub struct DiffGutterPane(Rc<Gutter>);
 // Custom source line-number + diff bar gutter
 // ---------------------------------------------------------------------------
 
-fn gutter_wanted_width(gp: &Gutter) -> i32 {
-    let mut max_line = 1;
-    if let Some(doc) = gp.doc.borrow().as_ref() {
-        for r in doc.rows.iter().rev() {
-            let n = if gp.is_right { r.right_line } else { r.left_line };
-            if n > 0 {
-                max_line = n;
-                break;
+impl Gutter {
+    fn wanted_width(&self) -> i32 {
+        let mut max_line = 1;
+        if let Some(doc) = self.doc.borrow().as_ref() {
+            for r in doc.rows.iter().rev() {
+                let n = if self.is_right { r.right_line } else { r.left_line };
+                if n > 0 {
+                    max_line = n;
+                    break;
+                }
             }
         }
+        let mut digits = 1;
+        let mut n = max_line;
+        while n >= 10 {
+            digits += 1;
+            n /= 10;
+        }
+        digits = digits.max(GUTTER_MIN_DIGITS);
+        let (digit_w, _) = self.view.create_pango_layout(Some("0")).pixel_size();
+        GUTTER_PAD_LEFT + digits * digit_w.max(6) + GUTTER_PAD_RIGHT + GUTTER_BAR_WIDTH
     }
-    let mut digits = 1;
-    let mut n = max_line;
-    while n >= 10 {
-        digits += 1;
-        n /= 10;
-    }
-    digits = digits.max(GUTTER_MIN_DIGITS);
-    let (digit_w, _) = gp.view.create_pango_layout(Some("0")).pixel_size();
-    GUTTER_PAD_LEFT + digits * digit_w.max(6) + GUTTER_PAD_RIGHT + GUTTER_BAR_WIDTH
-}
 
-fn refresh(gp: &Gutter) {
-    let w = gutter_wanted_width(gp);
-    if w != gp.width.get() {
-        gp.width.set(w);
-        gp.area.set_content_width(w);
-        gp.area.set_size_request(w, -1);
+    fn refresh(&self) {
+        let w = self.wanted_width();
+        if w != self.width.get() {
+            self.width.set(w);
+            self.area.set_content_width(w);
+            self.area.set_size_request(w, -1);
+        }
+        self.area.queue_draw();
     }
-    gp.area.queue_draw();
 }
 
 fn source_role(cr: &cairo::Context, role: usize) {
@@ -85,70 +87,75 @@ fn fill_row(cr: &cairo::Context, role: usize, x: f64, y: i32, w: f64, h: i32) {
     let _ = cr.fill();
 }
 
-fn gutter_draw(gp: &Gutter, cr: &cairo::Context, width: i32, height: i32) {
-    source_role(cr, PAL_BG_VIEW);
-    let _ = cr.paint();
+impl Gutter {
+    fn draw(&self, cr: &cairo::Context, width: i32, height: i32) {
+        source_role(cr, PAL_BG_VIEW);
+        let _ = cr.paint();
 
-    let doc = gp.doc.borrow();
-    let Some(all) = doc.as_ref().map(|d| &d.rows).filter(|r| !r.is_empty()) else {
-        return;
-    };
-    let view = &gp.view;
-    let buf = view.buffer();
+        let doc = self.doc.borrow();
+        let Some(all) = doc.as_ref().map(|d| &d.rows).filter(|r| !r.is_empty()) else {
+            return;
+        };
+        let view = &self.view;
+        let buf = view.buffer();
 
-    let vis = view.visible_rect();
-    let (first_it, _) = view.line_at_y(vis.y());
-    let first = first_it.line();
-    let bottom = vis.y() + vis.height();
+        let vis = view.visible_rect();
+        let (first_it, _) = view.line_at_y(vis.y());
+        let first = first_it.line();
+        let bottom = vis.y() + vis.height();
 
-    let layout = view.create_pango_layout(Some(""));
-    let (fg_r, fg_g, fg_b) = palette_rgb(PAL_FG_SUBTLE as i32);
+        let layout = view.create_pango_layout(Some(""));
+        let (fg_r, fg_g, fg_b) = palette_rgb(PAL_FG_SUBTLE as i32);
 
-    let is_right = gp.is_right;
-    let mut line = first;
-    while line < all.len() as i32 {
-        // (past the last line: the end, as gtk_text_buffer_get_iter_at_line())
-        let it = buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter());
-        let (y, lh) = view.line_yrange(&it);
-        if y > bottom {
-            break;
-        }
-        let (_, wy) = view.buffer_to_window_coords(gtk::TextWindowType::Left, 0, y);
-        if wy + lh < 0 || wy > height {
+        let is_right = self.is_right;
+        let mut line = first;
+        while line < all.len() as i32 {
+            // (past the last line: the end, as gtk_text_buffer_get_iter_at_line())
+            let it = buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter());
+            let (y, lh) = view.line_yrange(&it);
+            if y > bottom {
+                break;
+            }
+            let (_, wy) = view.buffer_to_window_coords(gtk::TextWindowType::Left, 0, y);
+            if wy + lh < 0 || wy > height {
+                line += 1;
+                continue;
+            }
+
+            let row = &all[line as usize];
+            let src_line = if is_right { row.right_line } else { row.left_line };
+
+            if src_line == 0 {
+                fill_row(cr, PAL_BG_BLOCK, 0.0, wy, width as f64, lh);
+            } else if row.kind == SideDiff::Added || (row.kind == SideDiff::Modified && is_right) {
+                fill_row(cr, PAL_DIFF_ADDED_BG, 0.0, wy, width as f64, lh);
+            } else if row.kind == SideDiff::Removed || (row.kind == SideDiff::Modified && !is_right) {
+                fill_row(cr, PAL_DIFF_REMOVED_BG, 0.0, wy, width as f64, lh);
+            }
+
+            if row.kind != SideDiff::Equal && src_line > 0 {
+                let bar_role = if row.kind == SideDiff::Modified {
+                    PAL_GUTTER_MODIFIED
+                } else if row.kind == SideDiff::Added {
+                    PAL_GUTTER_ADDED
+                } else {
+                    PAL_GUTTER_DELETED
+                };
+                fill_row(cr, bar_role, (width - GUTTER_BAR_WIDTH) as f64, wy, GUTTER_BAR_WIDTH as f64, lh);
+            }
+
+            if src_line > 0 {
+                layout.set_text(&src_line.to_string());
+                let (tw, th) = layout.pixel_size();
+                cr.set_source_rgb(fg_r, fg_g, fg_b);
+                cr.move_to(
+                    (width - GUTTER_BAR_WIDTH - GUTTER_PAD_RIGHT - tw) as f64,
+                    wy as f64 + (lh - th) as f64 / 2.0,
+                );
+                pangocairo::functions::show_layout(cr, &layout);
+            }
             line += 1;
-            continue;
         }
-
-        let row = &all[line as usize];
-        let src_line = if is_right { row.right_line } else { row.left_line };
-
-        if src_line == 0 {
-            fill_row(cr, PAL_BG_BLOCK, 0.0, wy, width as f64, lh);
-        } else if row.kind == SideDiff::Added || (row.kind == SideDiff::Modified && is_right) {
-            fill_row(cr, PAL_DIFF_ADDED_BG, 0.0, wy, width as f64, lh);
-        } else if row.kind == SideDiff::Removed || (row.kind == SideDiff::Modified && !is_right) {
-            fill_row(cr, PAL_DIFF_REMOVED_BG, 0.0, wy, width as f64, lh);
-        }
-
-        if row.kind != SideDiff::Equal && src_line > 0 {
-            let bar_role = if row.kind == SideDiff::Modified {
-                PAL_GUTTER_MODIFIED
-            } else if row.kind == SideDiff::Added {
-                PAL_GUTTER_ADDED
-            } else {
-                PAL_GUTTER_DELETED
-            };
-            fill_row(cr, bar_role, (width - GUTTER_BAR_WIDTH) as f64, wy, GUTTER_BAR_WIDTH as f64, lh);
-        }
-
-        if src_line > 0 {
-            layout.set_text(&src_line.to_string());
-            let (tw, th) = layout.pixel_size();
-            cr.set_source_rgb(fg_r, fg_g, fg_b);
-            cr.move_to((width - GUTTER_BAR_WIDTH - GUTTER_PAD_RIGHT - tw) as f64, wy as f64 + (lh - th) as f64 / 2.0);
-            pangocairo::functions::show_layout(cr, &layout);
-        }
-        line += 1;
     }
 }
 
@@ -165,7 +172,7 @@ impl DiffGutterPane {
         let weak: Weak<Gutter> = Rc::downgrade(&gp);
         gp.area.set_draw_func(move |_, cr, w, h| {
             if let Some(gp) = weak.upgrade() {
-                gutter_draw(&gp, cr, w, h);
+                gp.draw(cr, w, h);
             }
         });
         view.set_gutter(gtk::TextWindowType::Left, Some(&gp.area));
@@ -182,13 +189,13 @@ impl DiffGutterPane {
                 gp.area.queue_draw();
             }
         });
-        refresh(&gp);
+        gp.refresh();
         DiffGutterPane(gp)
     }
 
     /// Fit the width to the line numbers and draw again
     pub fn refresh(&self) {
-        refresh(&self.0);
+        self.0.refresh();
     }
 
     /// The drawing area
@@ -264,47 +271,49 @@ fn set_text(buf: &gtk::TextBuffer, text: &[u8]) {
     buf.set_text(&String::from_utf8_lossy(text));
 }
 
-/// The two sides of doc in their buffers, with their tags; the gutters
-/// refreshed
-pub fn diff_render_split(
-    doc: &SideDiffDoc,
-    left_buf: &gtk::TextBuffer,
-    right_buf: &gtk::TextBuffer,
-    left_gutter: Option<&DiffGutterPane>,
-    right_gutter: Option<&DiffGutterPane>,
-) {
-    let mut ls: Vec<u8> = Vec::with_capacity(4096);
-    let mut rs: Vec<u8> = Vec::with_capacity(4096);
-    for (i, r) in doc.rows.iter().enumerate() {
-        if i > 0 {
-            ls.push(b'\n');
-            rs.push(b'\n');
+impl SideDiffDoc {
+    /// The two sides of doc in their buffers, with their tags; the gutters
+    /// refreshed
+    pub fn render_split(
+        &self,
+        left_buf: &gtk::TextBuffer,
+        right_buf: &gtk::TextBuffer,
+        left_gutter: Option<&DiffGutterPane>,
+        right_gutter: Option<&DiffGutterPane>,
+    ) {
+        let mut ls: Vec<u8> = Vec::with_capacity(4096);
+        let mut rs: Vec<u8> = Vec::with_capacity(4096);
+        for (i, r) in self.rows.iter().enumerate() {
+            if i > 0 {
+                ls.push(b'\n');
+                rs.push(b'\n');
+            }
+            ls.extend_from_slice(&r.left_text);
+            rs.extend_from_slice(&r.right_text);
         }
-        ls.extend_from_slice(&r.left_text);
-        rs.extend_from_slice(&r.right_text);
-    }
-    set_text(left_buf, &ls);
-    set_text(right_buf, &rs);
+        set_text(left_buf, &ls);
+        set_text(right_buf, &rs);
 
-    ensure_diff_tags(left_buf);
-    ensure_diff_tags(right_buf);
-    for (i, r) in doc.rows.iter().enumerate() {
-        let i = i as i32;
-        if r.kind == SideDiff::Added {
-            apply_line_tag(left_buf, "diff-filler", i);
-            apply_line_tag(right_buf, "diff-added", i);
-        } else if r.kind == SideDiff::Removed {
-            apply_line_tag(left_buf, "diff-removed", i);
-            apply_line_tag(right_buf, "diff-filler", i);
-        } else if r.kind == SideDiff::Modified {
-            apply_line_tag(left_buf, "diff-removed", i);
-            apply_line_tag(right_buf, "diff-added", i);
-            apply_byte_spans(left_buf, "diff-removed-word", i, &r.left_text, &r.left_spans);
-            apply_byte_spans(right_buf, "diff-added-word", i, &r.right_text, &r.right_spans);
+        ensure_diff_tags(left_buf);
+        ensure_diff_tags(right_buf);
+        for (i, r) in self.rows.iter().enumerate() {
+            let i = i as i32;
+            if r.kind == SideDiff::Added {
+                apply_line_tag(left_buf, "diff-filler", i);
+                apply_line_tag(right_buf, "diff-added", i);
+            } else if r.kind == SideDiff::Removed {
+                apply_line_tag(left_buf, "diff-removed", i);
+                apply_line_tag(right_buf, "diff-filler", i);
+            } else if r.kind == SideDiff::Modified {
+                apply_line_tag(left_buf, "diff-removed", i);
+                apply_line_tag(right_buf, "diff-added", i);
+                apply_byte_spans(left_buf, "diff-removed-word", i, &r.left_text, &r.left_spans);
+                apply_byte_spans(right_buf, "diff-added-word", i, &r.right_text, &r.right_spans);
+            }
         }
-    }
-    for g in [left_gutter, right_gutter].into_iter().flatten() {
-        g.refresh();
+        for g in [left_gutter, right_gutter].into_iter().flatten() {
+            g.refresh();
+        }
     }
 }
 
@@ -325,121 +334,123 @@ pub struct DiffUnified {
     pub src_right: Vec<bool>,
 }
 
-/// The unified diff of doc in its buffer, with its tags; its lines
-pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> DiffUnified {
-    let mut u = DiffUnified::default();
-    ensure_diff_tags(unified_buf);
-    let hunks = &doc.hunks;
-    if hunks.is_empty() {
-        unified_buf.set_text(&tr("Files are identical."));
-        apply_line_tag(unified_buf, "diff-subtle", 0);
-        return u;
-    }
-
-    let all = &doc.rows;
-    let mut out: Vec<u8> = Vec::with_capacity(4096);
-    let mut line_tags: Vec<i32> = Vec::new();
-    let n = all.len() as u32;
-    let kind = |i: u32| all[i as usize].kind;
-    // One unified line: its tag and its source line
-    let push = |line_tags: &mut Vec<i32>, u: &mut DiffUnified, k: i32, sl: i32, sr: bool| {
-        line_tags.push(k);
-        u.src_lines.push(sl);
-        u.src_right.push(sr);
-    };
-
-    let mut h = 0usize;
-    while h < hunks.len() {
-        let start = hunks[h];
-        let mut end = start;
-        while end < n && kind(end) != SideDiff::Equal {
-            end += 1;
+impl SideDiffDoc {
+    /// The unified diff of doc in its buffer, with its tags; its lines
+    pub fn render_unified(&self, unified_buf: &gtk::TextBuffer) -> DiffUnified {
+        let mut u = DiffUnified::default();
+        ensure_diff_tags(unified_buf);
+        let hunks = &self.hunks;
+        if hunks.is_empty() {
+            unified_buf.set_text(&tr("Files are identical."));
+            apply_line_tag(unified_buf, "diff-subtle", 0);
+            return u;
         }
-        let mut next_h = h + 1;
-        while next_h < hunks.len() {
-            let ns = hunks[next_h];
-            if ns > end.wrapping_add(2 * DIFF_UNIFIED_CTX) {
-                break;
-            }
-            end = ns;
+
+        let all = &self.rows;
+        let mut out: Vec<u8> = Vec::with_capacity(4096);
+        let mut line_tags: Vec<i32> = Vec::new();
+        let n = all.len() as u32;
+        let kind = |i: u32| all[i as usize].kind;
+        // One unified line: its tag and its source line
+        let push = |line_tags: &mut Vec<i32>, u: &mut DiffUnified, k: i32, sl: i32, sr: bool| {
+            line_tags.push(k);
+            u.src_lines.push(sl);
+            u.src_right.push(sr);
+        };
+
+        let mut h = 0usize;
+        while h < hunks.len() {
+            let start = hunks[h];
+            let mut end = start;
             while end < n && kind(end) != SideDiff::Equal {
                 end += 1;
             }
-            next_h += 1;
-        }
-        let win_start = start.saturating_sub(DIFF_UNIFIED_CTX);
-        let win_end = n.min(end.wrapping_add(DIFF_UNIFIED_CTX));
-
-        let (mut l_first, mut r_first) = (0, 0);
-        let (mut l_cnt, mut r_cnt) = (0u32, 0u32);
-        for i in win_start..win_end {
-            let r = &all[i as usize];
-            if r.left_line > 0 {
-                if l_first == 0 {
-                    l_first = r.left_line;
+            let mut next_h = h + 1;
+            while next_h < hunks.len() {
+                let ns = hunks[next_h];
+                if ns > end.wrapping_add(2 * DIFF_UNIFIED_CTX) {
+                    break;
                 }
-                l_cnt += 1;
-            }
-            if r.right_line > 0 {
-                if r_first == 0 {
-                    r_first = r.right_line;
+                end = ns;
+                while end < n && kind(end) != SideDiff::Equal {
+                    end += 1;
                 }
-                r_cnt += 1;
+                next_h += 1;
             }
-        }
+            let win_start = start.saturating_sub(DIFF_UNIFIED_CTX);
+            let win_end = n.min(end.wrapping_add(DIFF_UNIFIED_CTX));
 
-        u.hunks.push(line_tags.len() as u32);
+            let (mut l_first, mut r_first) = (0, 0);
+            let (mut l_cnt, mut r_cnt) = (0u32, 0u32);
+            for i in win_start..win_end {
+                let r = &all[i as usize];
+                if r.left_line > 0 {
+                    if l_first == 0 {
+                        l_first = r.left_line;
+                    }
+                    l_cnt += 1;
+                }
+                if r.right_line > 0 {
+                    if r_first == 0 {
+                        r_first = r.right_line;
+                    }
+                    r_cnt += 1;
+                }
+            }
 
-        if !out.is_empty() {
-            out.push(b'\n');
-        }
-        out.extend_from_slice(format!("@@ -{l_first},{l_cnt} +{r_first},{r_cnt} @@").as_bytes());
-        let zero_line = if r_first > 0 { r_first } else { l_first };
-        push(&mut line_tags, &mut u, 1, zero_line, r_first > 0);
+            u.hunks.push(line_tags.len() as u32);
 
-        let mut i = win_start;
-        while i < win_end {
-            let r = &all[i as usize];
-            if r.kind == SideDiff::Equal {
-                out.extend_from_slice(format!("\n{} {}   ", pad5(r.left_line), pad5(r.right_line)).as_bytes());
-                out.extend_from_slice(&r.right_text);
-                push(&mut line_tags, &mut u, 0, r.right_line, true);
-                i += 1;
-            } else {
-                let b_start = i;
-                while i < win_end && kind(i) != SideDiff::Equal {
+            if !out.is_empty() {
+                out.push(b'\n');
+            }
+            out.extend_from_slice(format!("@@ -{l_first},{l_cnt} +{r_first},{r_cnt} @@").as_bytes());
+            let zero_line = if r_first > 0 { r_first } else { l_first };
+            push(&mut line_tags, &mut u, 1, zero_line, r_first > 0);
+
+            let mut i = win_start;
+            while i < win_end {
+                let r = &all[i as usize];
+                if r.kind == SideDiff::Equal {
+                    out.extend_from_slice(format!("\n{} {}   ", pad5(r.left_line), pad5(r.right_line)).as_bytes());
+                    out.extend_from_slice(&r.right_text);
+                    push(&mut line_tags, &mut u, 0, r.right_line, true);
                     i += 1;
-                }
-                for j in b_start..i {
-                    let cr = &all[j as usize];
-                    if cr.left_line > 0 {
-                        out.extend_from_slice(format!("\n{}       - ", pad5(cr.left_line)).as_bytes());
-                        out.extend_from_slice(&cr.left_text);
-                        push(&mut line_tags, &mut u, 2, cr.left_line, false);
+                } else {
+                    let b_start = i;
+                    while i < win_end && kind(i) != SideDiff::Equal {
+                        i += 1;
                     }
-                }
-                for j in b_start..i {
-                    let cr = &all[j as usize];
-                    if cr.right_line > 0 {
-                        out.extend_from_slice(format!("\n      {} + ", pad5(cr.right_line)).as_bytes());
-                        out.extend_from_slice(&cr.right_text);
-                        push(&mut line_tags, &mut u, 3, cr.right_line, true);
+                    for j in b_start..i {
+                        let cr = &all[j as usize];
+                        if cr.left_line > 0 {
+                            out.extend_from_slice(format!("\n{}       - ", pad5(cr.left_line)).as_bytes());
+                            out.extend_from_slice(&cr.left_text);
+                            push(&mut line_tags, &mut u, 2, cr.left_line, false);
+                        }
+                    }
+                    for j in b_start..i {
+                        let cr = &all[j as usize];
+                        if cr.right_line > 0 {
+                            out.extend_from_slice(format!("\n      {} + ", pad5(cr.right_line)).as_bytes());
+                            out.extend_from_slice(&cr.right_text);
+                            push(&mut line_tags, &mut u, 3, cr.right_line, true);
+                        }
                     }
                 }
             }
+            h = next_h;
         }
-        h = next_h;
-    }
 
-    set_text(unified_buf, &out);
-    for (i, &k) in line_tags.iter().enumerate() {
-        let i = i as i32;
-        match k {
-            1 => apply_line_tag(unified_buf, "diff-hunk", i),
-            2 => apply_line_tag(unified_buf, "diff-removed", i),
-            3 => apply_line_tag(unified_buf, "diff-added", i),
-            _ => {}
+        set_text(unified_buf, &out);
+        for (i, &k) in line_tags.iter().enumerate() {
+            let i = i as i32;
+            match k {
+                1 => apply_line_tag(unified_buf, "diff-hunk", i),
+                2 => apply_line_tag(unified_buf, "diff-removed", i),
+                3 => apply_line_tag(unified_buf, "diff-added", i),
+                _ => {}
+            }
         }
+        u
     }
-    u
 }

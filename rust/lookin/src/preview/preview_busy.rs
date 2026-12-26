@@ -107,8 +107,10 @@ thread_local! {
     static US_PER_KB: [Cell<f64>; 3] = const { [Cell::new(100.0), Cell::new(500.0), Cell::new(2000.0)] };
 }
 
-fn us_per_kb(kind: DisplayKind) -> f64 {
-    US_PER_KB.with(|t| t[kind as usize].get())
+impl DisplayKind {
+    fn us_per_kb(self) -> f64 {
+        US_PER_KB.with(|t| t[self as usize].get())
+    }
 }
 
 /// The notice attached to the application (kept by its overlay)
@@ -265,10 +267,12 @@ pub fn preview_busy_stop(app: App) {
     }
 }
 
-/// true if displaying bytes of this kind is expected to freeze the window a
-/// while (from the cost of the displays measured so far)
-pub fn preview_busy_expect_slow(kind: DisplayKind, bytes: usize) -> bool {
-    us_per_kb(kind) * (bytes as f64 / 1024.0) > SLOW_DISPLAY_US
+impl DisplayKind {
+    /// true if displaying bytes of this kind is expected to freeze the window a
+    /// while (from the cost of the displays measured so far)
+    pub fn expects_slow(self, bytes: usize) -> bool {
+        self.us_per_kb() * (bytes as f64 / 1024.0) > SLOW_DISPLAY_US
+    }
 }
 
 /// A display of bytes of this kind started at start_us (monotonic) has just

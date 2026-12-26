@@ -15,9 +15,7 @@ use gtk4::prelude::*;
 use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Window};
 use lookin::formats::side_diff::SideDiff;
 use lookin::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffSpan};
-use lookin::preview::diff_tab_render::{
-    diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified,
-};
+use lookin::preview::diff_tab_render::{DiffDocRef, DiffGutterPane, DiffUnified};
 
 pub const SUITE: Suite = Suite {
     name: "diff_tab_render",
@@ -80,7 +78,7 @@ fn split() {
     }
     let mut doc = diff("same\nold word\ngone\nend\nlast\n", "same\nnew word\nend\nadded\nlast\n");
     let (l, r) = (&TextBuffer::new(None), &TextBuffer::new(None));
-    diff_render_split(&doc, l, r, None, None);
+    doc.render_split(l, r, None, None);
     let n = doc.rows.len();
     assert_eq!(l.line_count(), n as i32);
     assert_eq!(r.line_count(), n as i32);
@@ -135,7 +133,7 @@ fn split() {
             SideDiffSpan { start: 7, end: 10 },
         ];
     }
-    diff_render_split(&doc, l, r, None, None);
+    doc.render_split(l, r, None, None);
     assert_eq!(tagged(l, "diff-removed-word"), "a");
 }
 
@@ -149,7 +147,7 @@ fn unified() {
 
     // Identical: the message alone, subtle
     let doc = diff("a\nb\n", "a\nb\n");
-    last = diff_render_unified(&doc, u);
+    last = doc.render_unified(u);
     assert_eq!(text_of(u), "Files are identical.");
     assert!(has_tag(u, 0, 0, "diff-subtle"));
     assert_eq!(last.hunks.len(), 0);
@@ -163,7 +161,7 @@ fn unified() {
         b.push_str(&if i == 10 { format!("L{i}\n") } else { format!("l{i}\n") });
     }
     let doc = diff(&a, &b);
-    last = diff_render_unified(&doc, u);
+    last = doc.render_unified(u);
     assert_eq!(
         text_of(u),
         "@@ -7,7 +7,7 @@\n\
@@ -202,7 +200,7 @@ fn unified() {
             b.push_str(&if changed { format!("L{i}\n") } else { format!("l{i}\n") });
         }
         let doc = diff(&a, &b);
-        last = diff_render_unified(&doc, u);
+        last = doc.render_unified(u);
         assert_eq!(last.hunks.len(), if gap == 6 { 1 } else { 2 });
         if gap == 7 {
             assert_eq!(line_text(u, last.hunks[1] as i32), "@@ -10,7 +10,7 @@");
@@ -218,7 +216,7 @@ fn unified() {
         b.push_str(&if i == 20 { format!("L{i}\n") } else { format!("l{i}\n") });
     }
     let doc = diff(&a, &b);
-    last = diff_render_unified(&doc, u);
+    last = doc.render_unified(u);
     assert_eq!(last.hunks.len(), 2);
     let second = last.hunks[1];
     assert_eq!(line_text(u, second as i32), "@@ -17,7 +19,7 @@");
@@ -229,13 +227,13 @@ fn unified() {
 
     // Only added lines at the start: the hunk's line is the right one
     let doc = diff("x\n", "new\nx\n");
-    last = diff_render_unified(&doc, u);
+    last = doc.render_unified(u);
     assert_eq!(text_of(u), "@@ -1,1 +1,2 @@\n          1 + new\n    1     2   x");
     assert_eq!(last.src_lines[0], 1);
     assert!(last.src_right[0]);
     // Only removed lines, nothing left: the left one
     let doc = diff("gone\n", "");
-    last = diff_render_unified(&doc, u);
+    last = doc.render_unified(u);
     assert_eq!(last.src_lines[0], 1);
     assert!(!last.src_right[0]);
 }
@@ -271,7 +269,7 @@ fn gutter() {
     }
     *doc_ref.borrow_mut() = Some(side_diff_compute(b"x\n", a.as_bytes()));
     win.present();
-    diff_render_split(doc_ref.borrow().as_ref().unwrap(), &other, &buf, None, Some(&right_gp));
+    doc_ref.borrow().as_ref().unwrap().render_split(&other, &buf, None, Some(&right_gp));
     let four = right_gp.width();
     assert_eq!(four, 8 + 4 * digit + 8 + 3);
     assert_eq!(area.content_width(), four);

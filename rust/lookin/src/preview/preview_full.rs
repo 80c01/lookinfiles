@@ -68,61 +68,63 @@ fn size_text(size: i64) -> Vec<u8> {
     format_size(size as u64)
 }
 
-/// true if the user still wants a file of this size in the preview
-fn confirm_large(pf: &PreviewFull) -> bool {
-    let message = if pf.unit.get() == FullUnit::Bytes {
-        printf(
-            &tr("This file is %s. Showing all of it may make the window unresponsive for a while. Load it anyway?"),
-            &[Arg::S(&size_text(pf.total.get()))],
-        )
-    } else {
-        let n = pf.total.get() as u64;
-        let format = if pf.unit.get() == FullUnit::Pages {
-            ntr("This document has %lu page. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
+impl PreviewFull {
+    /// true if the user still wants a file of this size in the preview
+    fn confirm_large(&self) -> bool {
+        let message = if self.unit.get() == FullUnit::Bytes {
+            printf(
+                &tr("This file is %s. Showing all of it may make the window unresponsive for a while. Load it anyway?"),
+                &[Arg::S(&size_text(self.total.get()))],
+            )
+        } else {
+            let n = self.total.get() as u64;
+            let format = if self.unit.get() == FullUnit::Pages {
+                ntr("This document has %lu page. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
                 "This document has %lu pages. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
                 n)
-        } else {
-            ntr("This presentation has %lu slide. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
+            } else {
+                ntr("This presentation has %lu slide. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
                 "This presentation has %lu slides. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
                 n)
+            };
+            printf(&format, &[Arg::L(n as c_long)])
         };
-        printf(&format, &[Arg::L(n as c_long)])
-    };
-    let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&message)));
-    label.set_wrap(true);
-    label.set_max_width_chars(60);
-    label.set_xalign(0.0);
-    label.set_margin_top(14);
-    label.set_margin_bottom(14);
-    label.set_margin_start(16);
-    label.set_margin_end(16);
-    let window = pf.app.window.get();
-    let dlg = AppDialog::new(Some(&tr("Load Whole File")), window.as_ref());
-    let cancel = dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
-    dlg.add_button(&tr("_Load"), ResponseType::Ok);
-    dlg.content_area().append(&label);
-    dlg.set_default_response(ResponseType::Cancel);
-    let response = dlg.run(Some(&cancel));
-    dlg.destroy();
-    response == ResponseType::Ok
-}
-
-fn on_load_clicked(pf: &PreviewFull) {
-    let Some(path) = pf.shown_path.borrow().clone() else {
-        return;
-    };
-    let confirm_above =
-        if pf.unit.get() == FullUnit::Bytes { PREVIEW_FULL_CONFIRM_BYTES } else { PREVIEW_FULL_CONFIRM_PICTURES };
-    let mut go = pf.total.get() <= confirm_above || confirm_large(pf);
-    // Still the same preview after the dialog
-    go = go && pf.shown_path.borrow().as_deref() == Some(path.as_path());
-    if !go {
-        return;
+        let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&message)));
+        label.set_wrap(true);
+        label.set_max_width_chars(60);
+        label.set_xalign(0.0);
+        label.set_margin_top(14);
+        label.set_margin_bottom(14);
+        label.set_margin_start(16);
+        label.set_margin_end(16);
+        let window = self.app.window.get();
+        let dlg = AppDialog::new(Some(&tr("Load Whole File")), window.as_ref());
+        let cancel = dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+        dlg.add_button(&tr("_Load"), ResponseType::Ok);
+        dlg.content_area().append(&label);
+        dlg.set_default_response(ResponseType::Cancel);
+        let response = dlg.run(Some(&cancel));
+        dlg.destroy();
+        response == ResponseType::Ok
     }
-    *pf.wanted_path.borrow_mut() = Some(path);
-    pf.label.set_text(&tr("Loading the whole file…"));
-    pf.button.set_sensitive(false);
-    app_emit(pf.app, AppEvent::PreviewStale);
+
+    fn on_load_clicked(&self) {
+        let Some(path) = self.shown_path.borrow().clone() else {
+            return;
+        };
+        let confirm_above =
+            if self.unit.get() == FullUnit::Bytes { PREVIEW_FULL_CONFIRM_BYTES } else { PREVIEW_FULL_CONFIRM_PICTURES };
+        let mut go = self.total.get() <= confirm_above || self.confirm_large();
+        // Still the same preview after the dialog
+        go = go && self.shown_path.borrow().as_deref() == Some(path.as_path());
+        if !go {
+            return;
+        }
+        *self.wanted_path.borrow_mut() = Some(path);
+        self.label.set_text(&tr("Loading the whole file…"));
+        self.button.set_sensitive(false);
+        app_emit(self.app, AppEvent::PreviewStale);
+    }
 }
 
 /// Put the bar above content (the preview's text area); returns the box to
@@ -154,7 +156,7 @@ pub fn preview_full_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     let weak = Rc::downgrade(&pf);
     button.connect_clicked(move |_| {
         if let Some(pf) = weak.upgrade() {
-            on_load_clicked(&pf);
+            pf.on_load_clicked();
         }
     });
     let bar_ref = Rc::downgrade(&pf);

@@ -191,7 +191,7 @@ impl Select {
         for page in from.0..=to.0 {
             match pages.text(page) {
                 Some(text) => {
-                    texts.insert(page, part_text(&text, (from, to), page));
+                    texts.insert(page, text.part_text((from, to), page));
                 }
                 None => missing.push(page),
             }
@@ -224,8 +224,10 @@ fn part_of((from, to): (Place, Place), page: usize) -> Option<(usize, usize)> {
     Some((if page == from.0 { from.1 } else { 0 }, if page == to.0 { to.1 } else { usize::MAX }))
 }
 
-fn part_text(text: &PageText, range: (Place, Place), page: usize) -> String {
-    part_of(range, page).map(|(start, end)| text.text(start, end)).unwrap_or_default()
+impl PageText {
+    fn part_text(&self, range: (Place, Place), page: usize) -> String {
+        part_of(range, page).map(|(start, end)| self.text(start, end)).unwrap_or_default()
+    }
 }
 
 impl Follower for Select {
@@ -239,7 +241,7 @@ impl Follower for Select {
         if let Some(c) = self.copying.borrow_mut().as_mut() {
             for (page, text) in texts {
                 if (c.from.0..=c.to.0).contains(page) {
-                    c.texts.insert(*page, part_text(text, (c.from, c.to), *page));
+                    c.texts.insert(*page, text.part_text((c.from, c.to), *page));
                 }
             }
         }

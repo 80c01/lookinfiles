@@ -45,8 +45,10 @@ fn find_program(name: &str) -> Option<Vec<u8>> {
     ::glib::find_program_in_path(name).map(|p| glib::path_bytes(&p).into_owned())
 }
 
-pub fn ps_convert_available(source: PsSource) -> bool {
-    find_program("gs").is_some() && (source != PsSource::Dvi || find_program("dvips").is_some())
+impl PsSource {
+    pub fn can_convert(self) -> bool {
+        find_program("gs").is_some() && (self != PsSource::Dvi || find_program("dvips").is_some())
+    }
 }
 
 /// Remove the oldest conversions beyond CACHE_KEEP

@@ -413,7 +413,7 @@ fn folds() {
     let plain = PreviewFold::new(PREVIEW_FOLD_AUTO);
     assert_eq!(plain.signature(), "");
 
-    // Innermost block at an offset; offsets move with append_doc()
+    // Innermost block at an offset; offsets move with DocWriter::append_doc()
     let mut body = Doc::new();
     body.append_len(b"{\n  a: {\n  }\n}\0", -1);
     add_fold(&mut body, 2, 11, "$.a");

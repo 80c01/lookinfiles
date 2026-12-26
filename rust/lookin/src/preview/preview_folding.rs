@@ -109,15 +109,17 @@ pub fn preview_folding_state(app: App, path: &[u8]) -> Option<PreviewFold> {
     f.files.get(path).map(|fold| fold.get().clone())
 }
 
-/// The start of the first of the focus blocks still shown, and the height
-/// of the cursor in the view
-fn focus_target(f: &PreviewFolding) -> Option<(i32, f64)> {
-    let shown = f.shown.as_deref().unwrap_or_default();
-    for id in f.focus.as_deref().unwrap_or_default() {
-        let Some(point) = shown.iter().find(|p| p.id == *id) else { continue };
-        return Some((point.start, f.focus_align));
+impl PreviewFolding {
+    /// The start of the first of the focus blocks still shown, and the height
+    /// of the cursor in the view
+    fn focus_target(&self) -> Option<(i32, f64)> {
+        let shown = self.shown.as_deref().unwrap_or_default();
+        for id in self.focus.as_deref().unwrap_or_default() {
+            let Some(point) = shown.iter().find(|p| p.id == *id) else { continue };
+            return Some((point.start, self.focus_align));
+        }
+        None
     }
-    None
 }
 
 /// Put the cursor at start, at the height align in the view
@@ -194,7 +196,7 @@ pub fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&[
         let mut f = cell.borrow_mut();
         f.shown_path = Some(path.to_vec());
         f.shown = Some(points);
-        let target = if f.focus.is_some() && f.focus_path == f.shown_path { focus_target(&f) } else { None };
+        let target = if f.focus.is_some() && f.focus_path == f.shown_path { f.focus_target() } else { None };
         f.focus = None;
         f.focus_path = None;
         target

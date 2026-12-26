@@ -557,10 +557,10 @@ Layers, from bottom to top
     converted by Ghostscript (`-dSAFER`) and dvips (`-R2`), both optional,
     into the user cache directory.
 - `preview_formats` — registry of structured previews, one builder per
-  `FileKind` (`preview_format_build()` from a `PreviewInput`), the hex dump
+  `FileKind` (`PreviewInput::build()` from a `PreviewInput`), the hex dump
   (`preview_format_hex_dump()`), and `preview_format_build_file()` for tests
   and tools. A new format = a parser module in this layer + one case in
-  `builder_for()` + fixtures (see previews.md, "Adding a format").
+  `FileKind::doc_builder()` + fixtures (see previews.md, "Adding a format").
 - `user_guide` — the user guide built into the binary: `docs/user-guide/*.md`
   and the reference pages it links to, compiled as a GResource by the Makefile
   (generated list, prefix `/org/lookin/guide/`); `user_guide_read()` by page name

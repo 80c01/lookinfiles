@@ -15,7 +15,7 @@
 use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_content_is_text, file_extension, file_kind_detect, file_kind_of_path, SNIFF_BYTES};
 use crate::glib::path_bytes;
-use crate::preview::preview_formats::{preview_format_build_file, preview_format_has_builder};
+use crate::preview::preview_formats::preview_format_build_file;
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::io::Read;
@@ -72,7 +72,7 @@ fn run_bench(files: &[PathBuf]) -> i32 {
     for path in files {
         let (cpath, name) = (c_path(path), c_name(path));
         let mut kind = file_kind_of_path(cpath.as_bytes(), name.as_bytes());
-        if !preview_format_has_builder(kind) {
+        if !kind.has_builder() {
             continue;
         }
         let t0 = Instant::now();
@@ -109,7 +109,7 @@ fn kind_level(kind: FileKind, text: bool) -> u32 {
     if kind == FileKind::Binary {
         return 0;
     }
-    if text || kind.is_media() || preview_format_has_builder(kind) {
+    if text || kind.is_media() || kind.has_builder() {
         return 1; // at least a summary or the text itself
     }
     0 // known binary format without a builder: hex dump
