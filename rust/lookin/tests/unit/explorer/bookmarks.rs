@@ -15,18 +15,15 @@
 //! test_hooks::LAUNCH_DEFAULT_FOR_URI).
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use gtk4::prelude::ObjectType as _;
-use lookin::core::app_types::App;
-use crate::support::app::spin;
+use crate::support::app::{app_new, keep, new_notebook, notebook, spin, text_view, with_tree};
 use crate::support::display::no_display;
-use crate::support::widget_tree::find;
-use crate::support::{assert_expected_messages, cstr, expect_message, owned, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
+use crate::support::gui::{all_of, markup_text, nth, visible};
+use crate::support::{assert_expected_messages, expect_message, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use gtk4::prelude::*;
+use gtk4::{glib, DropDown, Entry, Window};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_OPEN_WORKSPACE_BOOKMARK};
+use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use lookin::explorer::bookmarks::{bookmarks_add, bookmarks_add_fixed_at, bookmarks_add_from_context,
                                   bookmarks_add_requested, bookmarks_add_session, bookmarks_any_expanded,
                                   bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_folder_names,
@@ -35,20 +32,17 @@ use lookin::explorer::bookmarks::{bookmarks_add, bookmarks_add_fixed_at, bookmar
 use lookin::explorer::bookmarks_menu::{bookmarks_activate_selected, bookmarks_handle_key};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
-use crate::support::editor_raw::wid;
+use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::test_hooks::LAUNCH_DEFAULT_FOR_URI;
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 use lookin::workspace::session_store::session_snapshot_path;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_uint};
+use std::ffi::c_uint;
 use std::os::unix::fs::DirBuilderExt;
-use std::ptr::null_mut;
-use lookin::core::app_events::APP_EVENT_OPEN_WORKSPACE_BOOKMARK;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "bookmarks",
@@ -65,20 +59,11 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView of app_types.rs
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-// AppEvent of core/app_events.rs
-// AppResponse of widgets/dialog.h
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
-
-type W = *mut g::GtkWidget;
-
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     /// the folder of the test
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<W> = const { Cell::new(null_mut()) };
     /// The next dialogs' answers: "o" OK, "c" Cancel, "r" Remove; a name
     /// typed first with "n<name>;", a location with "t<location>;", a
     /// folder chosen with "f<index>;"
@@ -101,11 +86,11 @@ fn init() {
 fn fini() {
     LAUNCH_DEFAULT_FOR_URI.set(None);
     let root = ROOT.with_borrow(String::clone);
-    let _ = std::process::Command::new("rm").args(["-rf", &root]).status();
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// In place of the default application: the call recorded
-fn fake_launch(uri: &str) -> Result<(), gtk4::glib::Error> {
+fn fake_launch(uri: &str) -> Result<(), glib::Error> {
     calls_push(&format!("[launch {uri}]"));
     Ok(())
 }
@@ -143,58 +128,22 @@ fn set_script(s: &str) {
     SCRIPT.set(s.to_string());
 }
 
-fn is_a(w: W, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-fn find_dialog(w: W) -> W {
-    if w.is_null() {
-        return null_mut();
-    }
-    // SAFETY: a live widget tree
-    unsafe {
-        if is_a(w, app_dialog_get_type()) && g::gtk_widget_get_visible(w) != 0 {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find_dialog(c);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-unsafe extern "C" fn answer(_data: glib::gpointer) -> glib::gboolean {
-    // SAFETY: the window of the test
-    let dialog = find_dialog(unsafe { g::gtk_window_get_child(WIN.get().cast()) });
+fn answer(win: &Window) {
     let script = SCRIPT.with_borrow(String::clone);
-    if dialog.is_null() || script.is_empty() {
-        return glib::G_SOURCE_CONTINUE;
+    let Some(dialog) = all_of::<AppDialog>(win).into_iter().find(|d| visible(d)) else { return };
+    if script.is_empty() {
+        return;
     }
     let mut rest = script.as_str();
     while rest.starts_with(['n', 't', 'f']) {
-        let end = rest.find(';').unwrap();
-        let arg = &rest[1..end];
-        // SAFETY: live widgets of the dialog
-        unsafe {
-            match rest.as_bytes()[0] {
-                b'n' | b't' => {
-                    let entry = find(dialog, g::gtk_entry_get_type(), (rest.as_bytes()[0] == b't') as i32);
-                    let text = cstr(arg);
-                    g::gtk_editable_set_text(entry.cast(), text.as_ptr());
-                }
-                _ => {
-                    let drop_down = find(dialog, g::gtk_drop_down_get_type(), 0);
-                    g::gtk_drop_down_set_selected(drop_down.cast(), arg.parse::<c_uint>().unwrap_or(0));
-                }
-            }
+        let (typed, after) = rest.split_once(';').unwrap();
+        let arg = &typed[1..];
+        match typed.as_bytes()[0] {
+            b'n' => nth::<Entry>(&dialog, 0).set_text(arg),
+            b't' => nth::<Entry>(&dialog, 1).set_text(arg),
+            _ => nth::<DropDown>(&dialog, 0).set_selected(arg.parse().unwrap()),
         }
-        rest = &rest[end + 1..];
+        rest = after;
     }
     let resp = match rest.as_bytes()[0] {
         b'o' => APP_RESPONSE_OK,
@@ -202,9 +151,7 @@ unsafe extern "C" fn answer(_data: glib::gpointer) -> glib::gboolean {
         _ => APP_RESPONSE_CANCEL,
     };
     SCRIPT.set(rest[1..].to_string());
-    // SAFETY: a live dialog
-    unsafe { app_dialog_response(dialog.cast(), resp) };
-    glib::G_SOURCE_CONTINUE
+    dialog.response(resp);
 }
 
 fn at(r: &str) -> String {
@@ -240,11 +187,11 @@ fn root_row() -> RowObj {
 }
 
 fn is_expanded(row: &RowObj) -> bool {
-    tree().is_expanded(&row)
+    tree().is_expanded(row)
 }
 
 fn set_expanded(row: &RowObj, expanded: bool) {
-    tree().set_expanded(&row, expanded);
+    tree().set_expanded(row, expanded);
 }
 
 /// The rows: " name" (a folder "name/", its count "(2)", expanded "+{...}",
@@ -255,18 +202,14 @@ fn rows_text(s: &mut String, parent: &RowObj) {
     for i in 0..n {
         let c = parent.child(i).expect("a child");
         let folder = c.is("bm_folder");
-        unsafe {
-            s.push_str(&format!(" {}{}", c.label(), if folder { "/" } else { "" }));
-            if !c.badge().is_empty() {
-                let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
-                let plain = owned(plain).unwrap();
-                let loc = match plain.strip_prefix(root.as_str()) {
-                    Some(r) => format!("~{r}"),
-                    None => plain,
-                };
-                s.push_str(&if folder { format!("({loc})") } else { format!("<{loc}>") });
-            }
+        s.push_str(&format!(" {}{}", c.label(), if folder { "/" } else { "" }));
+        if !c.badge().is_empty() {
+            let plain = markup_text(&c.badge());
+            let loc = match plain.strip_prefix(root.as_str()) {
+                Some(r) => format!("~{r}"),
+                None => plain,
+            };
+            s.push_str(&if folder { format!("({loc})") } else { format!("<{loc}>") });
         }
         if is_expanded(&c) {
             s.push_str("+{");
@@ -312,43 +255,32 @@ fn folder_names() -> (String, c_uint) {
 /// The view on the bookmarks file text (None: none)
 fn setup(xml: Option<&str>) {
     if APP.get().is_none() {
-        // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-        unsafe {
-            let app: App = crate::support::app::app_new();
-            APP.set(Some(app));
-            (*app).num_workspaces.set(1);
-            let tree = crate::support::app::new_tree(app);
-            (*app).tree_view.set_ptr(tree.widget().as_ptr().cast());
-            let a = app;
-            tree.clone()
-                .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
-            (*app).text_view.set_ptr(g::gtk_text_view_new());
-            (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-            (*app).notebook.set_ptr(gobject::g_object_ref_sink(g::gtk_notebook_new().cast()).cast()); // browser tabs
-            let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
-            let win = g::gtk_window_new();
-            WIN.set(win);
-            g::gtk_window_set_default_size(win.cast(), 600, 900);
-            g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
-            g::gtk_window_present(win.cast());
-            (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, Some(on_open_ws));
-            glib::g_timeout_add(20, Some(answer), null_mut());
-        }
+        let app = app_new();
+        APP.set(Some(app));
+        app.num_workspaces.set(1);
+        with_tree(app);
+        tree().connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+        keep(text_view(app));
+        keep(new_notebook(app)); // browser tabs
+        let scroll = gtk4::ScrolledWindow::builder().child(&tree().widget()).build();
+        let win = Window::builder().default_width(600).default_height(900).build();
+        win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
+        win.present();
+        app.window.set(Some(&win));
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, Some(on_open_ws));
+        glib::timeout_add_local(Duration::from_millis(20), move || {
+            answer(&win);
+            glib::ControlFlow::Continue
+        });
     }
     let app = app();
     tree().unselect_all(); // else selected again (by its id)
     bookmarks_free(app);
     write_config("bookmarks", None);
     write_config("bookmarks.xml", xml);
-    let root = cstr(&ROOT.with_borrow(String::clone));
-    // SAFETY: the app
-    unsafe {
-        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(root.as_ptr())).as_deref());
-        (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-    }
+    app.base_dir.set(Some(ROOT.with_borrow(String::clone).as_bytes()));
+    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     bookmarks_init(app);
     bookmarks_refresh(app);
     spin(50);
@@ -388,7 +320,7 @@ fn load() {
     set_expanded(&find_label("Work"), false);
     assert!(bookmarks_any_expanded(app()));
     // Malformed: what came before the error kept
-    expect_message(None, glib::G_LOG_LEVEL_WARNING, "Bookmarks file *malformed; entries after the error were skipped");
+    expect_message(None, glib::ffi::G_LOG_LEVEL_WARNING, "Bookmarks file *malformed; entries after the error were skipped");
     setup(Some("<bookmarks><folder name=\"A\"><bookmark name=\"x\" target=\"/x\"/></folder><oops></bookmarks>"));
     assert_expected_messages();
     assert_rows(" A/(1)");
@@ -429,10 +361,10 @@ fn add() {
     assert_eq!(selected(), "Search");
     // From another view: in the folder last used (expanded then)
     set_expanded(&find_label("Shut"), false);
-    (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
     bookmarks_add_session(app, b"Desk", b"lookinfiles-session://0a0b0c0d");
     assert_eq!(folder_names().1, 3);
-    (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     bookmarks_refresh(app);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(3)+{ Web<https://example.org/> Search<Saved search> \
                  Desk<Saved workspace> } notes.txt<~/notes.txt> Saved<Saved workspace>");
@@ -447,22 +379,19 @@ fn add() {
                  Top<Saved search>");
     // Ctrl+D on a location already bookmarked: its edit dialog
     set_script("nYours;o");
-    (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
     bookmarks_add_from_context(app);
-    (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     bookmarks_refresh(app);
     assert!(has_label("Yours"));
     assert!(!has_label("Mine"));
     // The request of APP_EVENT_ADD_BOOKMARK: cancelled
     set_script("c");
-    // SAFETY: the app
-    unsafe {
-        (*app).bookmark_add_target.set(lookin::glib::take(glib::g_strdup(c"https://new.example/".as_ptr())).as_deref());
-        (*app).bookmark_add_name.set(lookin::glib::take(glib::g_strdup(c"New".as_ptr())).as_deref());
-        bookmarks_add_requested(app);
-        assert!(!(*app).bookmark_add_target.is_set());
-        assert!(!(*app).bookmark_add_name.is_set());
-    }
+    app.bookmark_add_target.set(Some(b"https://new.example/"));
+    app.bookmark_add_name.set(Some(b"New"));
+    bookmarks_add_requested(app);
+    assert!(!app.bookmark_add_target.is_set());
+    assert!(!app.bookmark_add_name.is_set());
     assert!(!has_label("New"));
     // A saved workspace from the bookmarks view: in the folder of the
     // selection
@@ -552,8 +481,8 @@ fn delete() {
     assert_eq!(selected(), "Shut");
 }
 
-fn handle_key(keyval: c_uint, state: c_uint) -> bool {
-    bookmarks_handle_key(app(), keyval, state)
+fn handle_key(keyval: i32, state: u32) -> bool {
+    bookmarks_handle_key(app(), keyval as u32, state)
 }
 
 fn keys_and_activate() {
@@ -562,20 +491,20 @@ fn keys_and_activate() {
     }
     setup_sample();
     let app = app();
-    (*app).nav_prefix.set(2);
-    assert!(!handle_key(gdk::GDK_KEY_a as c_uint, gdk::GDK_CONTROL_MASK));
-    assert!(!handle_key(gdk::GDK_KEY_K as c_uint, gdk::GDK_ALT_MASK));
-    assert!(!handle_key(gdk::GDK_KEY_x as c_uint, 0));
-    assert_eq!((*app).nav_prefix.get(), 2);
+    app.nav_prefix.set(2);
+    assert!(!handle_key(gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
+    assert!(!handle_key(gdk::GDK_KEY_K, gdk::GDK_ALT_MASK));
+    assert!(!handle_key(gdk::GDK_KEY_x, 0));
+    assert_eq!(app.nav_prefix.get(), 2);
     select_label("notes.txt");
-    assert!(handle_key(gdk::GDK_KEY_K as c_uint, 0));
-    assert_eq!((*app).nav_prefix.get(), 0);
+    assert!(handle_key(gdk::GDK_KEY_K, 0));
+    assert_eq!(app.nav_prefix.get(), 0);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } notes.txt<~/notes.txt> Shut/(1) Saved<Saved workspace>");
     set_script("c");
-    assert!(handle_key(gdk::GDK_KEY_Delete as c_uint, 0));
-    (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-    assert!(!handle_key(gdk::GDK_KEY_K as c_uint, 0));
-    (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    assert!(handle_key(gdk::GDK_KEY_Delete, 0));
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    assert!(!handle_key(gdk::GDK_KEY_K, 0));
+    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     // Enter: a folder expanded, a saved workspace opened, a web page in the
     // browser
     calls_clear();
@@ -587,13 +516,10 @@ fn keys_and_activate() {
     select_label("Web");
     bookmarks_activate_selected(app);
     if browser_available() != 0 {
-        // SAFETY: the app's notebook, its page
-        unsafe {
-            let nb = (*app).notebook.ptr().cast::<g::GtkNotebook>();
-            assert_eq!(g::gtk_notebook_get_n_pages(nb), 1);
-            assert_eq!(browser_page_uri(&wid(g::gtk_notebook_get_nth_page(nb, 0)).unwrap()).as_deref(), Some(&b"https://example.org/"[..]));
-            g::gtk_notebook_remove_page(nb, 0);
-        }
+        let nb = notebook(app);
+        assert_eq!(nb.n_pages(), 1);
+        assert_eq!(browser_page_uri(&nb.nth_page(Some(0)).unwrap()).as_deref(), Some(&b"https://example.org/"[..]));
+        nb.remove_page(Some(0));
         assert_eq!(calls(), "[open ws lookinfiles-session://0123abcd][chrome]");
     } else {
         // No browser tabs: the default application
@@ -609,8 +535,8 @@ fn keys_and_activate() {
     let _ = std::fs::write(at("notes.txt"), "n");
     select_label("notes.txt");
     bookmarks_activate_selected(app);
-    assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
-    assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), Some(ROOT.with_borrow(String::clone).as_str()));
+    assert_eq!(app.sidebar_view.get(), SIDEBAR_VIEW_FILES);
+    assert_eq!(crate::support::text(&app.base_dir).as_deref(), Some(ROOT.with_borrow(String::clone).as_str()));
     spin(300);
     cancel_listing_scans(app);
 }

@@ -3,9 +3,10 @@
 //! the drawing (a line from the right edge, the grid), calls on what is not
 //! a chart. Needs a display.
 
-use crate::support::display::{self, no_display};
-use crate::support::Suite;
+use crate::support::gui::{window, render};
 use gtk4::prelude::*;
+use crate::support::display::no_display;
+use crate::support::Suite;
 use lookin::theme::palette::{PAL_ACCENT, PAL_BORDER};
 use lookin::widgets::sparkline::*;
 
@@ -101,26 +102,21 @@ fn draw() {
     c.set_size_request(100, 40);
     add_series(&c, PAL_ACCENT as i32);
     set_max(&c, 100.);
-    let w = c.upcast_ref::<gtk4::Widget>().as_ptr();
-    // SAFETY: GTK initialized; the chart lives until the window goes
-    let win = unsafe { display::window(w) };
+    let w = &c;
+    let win = window(w);
     // One value: no line yet
     push(&c, 0, 50.);
-    // SAFETY: the chart, in its window
-    let mut s = unsafe { display::render(w) };
-    assert_eq!(display::painted(&mut s), 0);
+    let mut s = render(w);
+    assert_eq!(crate::support::display::painted(&mut s), 0);
     // Three values: the right fifth drawn (2 steps of 10), not the left
     push(&c, 0, 50.);
     push(&c, 0, 50.);
-    // SAFETY: as above
-    let mut s = unsafe { display::render(w) };
+    let mut s = render(w);
     assert!(column_painted(&mut s, 90) > 0);
     assert_eq!(column_painted(&mut s, 70), 0);
     // The grid: lines across the whole width
     set_grid(&c, true);
-    // SAFETY: as above
-    let mut s = unsafe { display::render(w) };
+    let mut s = render(w);
     assert!(column_painted(&mut s, 10) >= 3);
-    // SAFETY: the case's window
-    unsafe { gtk4::ffi::gtk_window_destroy(win.cast()) };
+    win.destroy();
 }

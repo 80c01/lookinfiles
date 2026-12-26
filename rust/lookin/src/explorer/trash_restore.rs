@@ -63,7 +63,7 @@ pub fn find_item(trash_dir: &[u8], topdir: Option<&[u8]>, orig_path: &[u8]) -> O
         let Some(contents) = read_file(&build(&info_dir, &name)) else { continue };
         let Some((path, date)) = info_parse(&contents, topdir) else { continue };
         // ISO 8601 dates compare as strings: keep the newest
-        if path == want && best.as_ref().map_or(true, |(_, d)| glib::until_nul(&date) >= d.as_slice()) {
+        if path == want && best.as_ref().is_none_or(|(_, d)| glib::until_nul(&date) >= d.as_slice()) {
             best = Some((name, glib::until_nul(&date).to_vec()));
         }
     }

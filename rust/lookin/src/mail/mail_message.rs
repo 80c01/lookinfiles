@@ -322,8 +322,7 @@ fn read_headers(s: &[u8]) -> (Vec<Vec<u8>>, usize) {
             break;
         }
         let line = &s[p..p + ll];
-        if (line[0] == b' ' || line[0] == b'\t') && cur.is_some() {
-            let c = cur.as_mut().expect("checked above");
+        if let Some(c) = cur.as_mut().filter(|_| line[0] == b' ' || line[0] == b'\t') {
             c.push(b' ');
             c.extend_from_slice(line);
         } else {
@@ -363,7 +362,7 @@ fn header_param(value: Option<&[u8]>, name: &[u8]) -> Option<Vec<u8>> {
         }
         let eq = find(value, q, b'=');
         let semi = find(value, q, b';');
-        let Some(eq) = eq.filter(|&e| semi.map_or(true, |s| s >= e)) else {
+        let Some(eq) = eq.filter(|&e| semi.is_none_or(|s| s >= e)) else {
             p = semi;
             continue;
         };

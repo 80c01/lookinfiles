@@ -24,11 +24,11 @@ pub(crate) fn byte(d: &[u8], i: usize) -> u8 {
 }
 
 pub(crate) fn u16_at(d: &[u8], i: usize) -> u16 {
-    byte(d, i) as u16 | (byte(d, i.wrapping_add(1)) as u16) << 8
+    byte(d, i) as u16 | ((byte(d, i.wrapping_add(1)) as u16) << 8)
 }
 
 pub(crate) fn u32_at(d: &[u8], i: usize) -> u32 {
-    u16_at(d, i) as u32 | (u16_at(d, i.wrapping_add(2)) as u32) << 16
+    u16_at(d, i) as u32 | ((u16_at(d, i.wrapping_add(2)) as u32) << 16)
 }
 
 pub(crate) const CP1252: [u32; 32] = [

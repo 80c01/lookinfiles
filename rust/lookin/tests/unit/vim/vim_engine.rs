@@ -3,17 +3,9 @@
 //! are typed "live": keys the engine leaves to the text view are inserted
 //! the way GtkTextView would.
 
-use crate::support::{cstr, owned, Suite};
-use glib::ffi::g_test_fail;
-use gtk4::ffi::{
-    gtk_text_buffer_backspace, gtk_text_buffer_begin_user_action, gtk_text_buffer_delete_interactive, gtk_text_buffer_end_user_action,
-    gtk_text_buffer_get_bounds, gtk_text_buffer_get_end_iter, gtk_text_buffer_get_insert, gtk_text_buffer_get_iter_at_line_offset,
-    gtk_text_buffer_get_iter_at_mark, gtk_text_buffer_get_iter_at_offset, gtk_text_buffer_get_modified, gtk_text_buffer_get_text,
-    gtk_text_buffer_insert, gtk_text_buffer_insert_interactive_at_cursor, gtk_text_buffer_new, gtk_text_buffer_place_cursor,
-    gtk_text_buffer_select_range, gtk_text_buffer_set_enable_undo, gtk_text_buffer_set_modified, gtk_text_buffer_set_text,
-    gtk_text_iter_forward_char, gtk_text_iter_get_line, gtk_text_iter_get_offset, GtkTextBuffer, GtkTextIter,
-};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use crate::support::gui::buffer_text;
+use crate::support::{fail, plain_buffer, Suite};
+use gtk4::prelude::*;
 use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost, VimOptions};
 use lookin::vim::vim_engine_ex::{cmdline_cancel, cmdline_history, cmdline_matches};
 use lookin::vim::vim_engine_state::{clipboard_changed, register};
@@ -21,8 +13,7 @@ use lookin::vim::vim_engine_visual::{select as engine_select, selection};
 use std::rc::Rc;
 use lookin::vim::vim_keys::{ctrl, from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB};
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "vim_engine",
@@ -118,21 +109,14 @@ impl VimHost for Host {
 }
 
 struct Fixture {
-    buf: *mut GtkTextBuffer,
+    buf: gtk4::TextBuffer,
     e: Rc<VimEngine>,
     host: Rc<Host>,
 }
 
-fn new_iter() -> GtkTextIter {
-    // SAFETY: a plain struct, set by GTK before use
-    unsafe { std::mem::zeroed() }
-}
-
 /// The engine on a buffer of ours, asking host
-fn engine_new(buf: *mut GtkTextBuffer, host: Rc<dyn VimHost>) -> Rc<VimEngine> {
-    // SAFETY: a live buffer (a GObject: no floating reference)
-    let b: gtk4::TextBuffer = unsafe { from_glib_none(buf) };
-    VimEngine::new(&b, Some(host))
+fn engine_new(buf: &gtk4::TextBuffer, host: Rc<dyn VimHost>) -> Rc<VimEngine> {
+    VimEngine::new(buf, Some(host))
 }
 
 fn fx_new(text: &str) -> Fixture {
@@ -143,37 +127,18 @@ fn fx_new(text: &str) -> Fixture {
         first: 0,
         last: 9,
     });
-    // SAFETY: a new buffer, freed by fx_free()
-    let buf = unsafe { gtk_text_buffer_new(null_mut()) };
-    // SAFETY: the buffer of ours
-    unsafe { gtk_text_buffer_set_enable_undo(buf, 1) };
     let cursor = text.find('|').map_or(0, |i| text[..i].chars().count());
-    let s = cstr(&text.replacen('|', "", 1));
-    let mut it = new_iter();
-    // SAFETY: the buffer of ours; a C string; an iterator of ours
-    unsafe {
-        gtk_text_buffer_set_text(buf, s.as_ptr(), -1);
-        gtk_text_buffer_get_iter_at_offset(buf, &mut it, cursor as c_int);
-        gtk_text_buffer_place_cursor(buf, &it);
-        // set_text must not be an undo step of the test
-        gtk_text_buffer_set_enable_undo(buf, 0);
-        gtk_text_buffer_set_enable_undo(buf, 1);
-    }
-    let e = engine_new(buf, host.clone());
+    let buf = plain_buffer(&text.replacen('|', "", 1));
+    buf.place_cursor(&buf.iter_at_offset(cursor as c_int));
+    // the text set must not be an undo step of the test
+    buf.set_enable_undo(false);
+    buf.set_enable_undo(true);
+    let e = engine_new(&buf, host.clone());
     Fixture { buf, e, host }
 }
 
-fn fx_free(f: Fixture) {
-    let Fixture { buf, e, host } = f;
-    drop(e); // the engine goes first
-    drop(host);
-    // SAFETY: the fixture's buffer, freed once
-    unsafe { glib::gobject_ffi::g_object_unref(buf.cast()) };
-}
-
-fn insert_at_cursor(buf: *mut GtkTextBuffer, text: &CStr) {
-    // SAFETY: a live buffer; a C string
-    unsafe { gtk_text_buffer_insert_interactive_at_cursor(buf, text.as_ptr(), -1, 1) };
+fn insert_at_cursor(buf: &gtk4::TextBuffer, text: &str) {
+    buf.insert_interactive_at_cursor(text, true);
 }
 
 /// Type keys like a user: what the engine declines, the text view does
@@ -184,49 +149,33 @@ fn fx_type(f: &Fixture, notation: &str) {
         if engine::feed(&f.e, k) {
             continue;
         }
-        // SAFETY: the fixture's buffer; iterators of ours
-        unsafe {
-            if k == VIM_KEY_BS {
-                let mut it = new_iter();
-                gtk_text_buffer_get_iter_at_mark(f.buf, &mut it, gtk_text_buffer_get_insert(f.buf));
-                gtk_text_buffer_backspace(f.buf, &mut it, 1, 1);
-            } else if k == VIM_KEY_DEL {
-                let mut s = new_iter();
-                gtk_text_buffer_get_iter_at_mark(f.buf, &mut s, gtk_text_buffer_get_insert(f.buf));
-                let mut t = s;
-                gtk_text_iter_forward_char(&mut t);
-                gtk_text_buffer_delete_interactive(f.buf, &mut s, &mut t, 1);
-            } else if k == VIM_KEY_TAB {
-                insert_at_cursor(f.buf, c"\t");
-            } else if !is_special(k) {
-                let c = cstr(&ch.to_string());
-                gtk_text_buffer_begin_user_action(f.buf);
-                insert_at_cursor(f.buf, &c);
-                gtk_text_buffer_end_user_action(f.buf);
-            }
+        let mut it = f.buf.iter_at_mark(&f.buf.get_insert());
+        if k == VIM_KEY_BS {
+            f.buf.backspace(&mut it, true, true);
+        } else if k == VIM_KEY_DEL {
+            let mut end = it;
+            end.forward_char();
+            f.buf.delete_interactive(&mut it, &mut end, true);
+        } else if k == VIM_KEY_TAB {
+            insert_at_cursor(&f.buf, "\t");
+        } else if !is_special(k) {
+            f.buf.begin_user_action();
+            insert_at_cursor(&f.buf, &ch.to_string());
+            f.buf.end_user_action();
         }
     }
 }
 
-fn cursor(e: &VimEngine) -> GtkTextIter {
-    let c = engine::cursor(e).0;
-    // SAFETY: an iterator, copied
-    unsafe { *c.to_glib_none().0 }
+fn cursor(e: &VimEngine) -> gtk4::TextIter {
+    engine::cursor(e).0
 }
 
 fn fx_text(f: &Fixture, with_cursor: bool) -> String {
-    let (mut s, mut t) = (new_iter(), new_iter());
-    // SAFETY: the fixture's buffer; the text handed over
-    let text = unsafe {
-        gtk_text_buffer_get_bounds(f.buf, &mut s, &mut t);
-        owned(gtk_text_buffer_get_text(f.buf, &s, &t, 1)).unwrap()
-    };
+    let text = buffer_text(&f.buf, true);
     if !with_cursor {
         return text;
     }
-    let c = cursor(&f.e);
-    // SAFETY: an iterator of the buffer
-    let at = unsafe { gtk_text_iter_get_offset(&c) } as usize;
+    let at = cursor_offset(&f.e) as usize;
     let byte = text.char_indices().nth(at).map_or(text.len(), |(i, _)| i);
     format!("{}|{}", &text[..byte], &text[byte..])
 }
@@ -242,10 +191,8 @@ fn check(start: &str, keys: &str, expected: &str) {
             "\nstart:    \"{start}\"\nkeys:     {keys}\nexpected: \"{expected}\"\ngot:      \"{got}\"\nmessages: {}",
             f.host.messages.borrow()
         );
-        // SAFETY: inside a GLib test
-        unsafe { g_test_fail() };
+        fail();
     }
-    fx_free(f);
 }
 
 fn messages(f: &Fixture) -> String {
@@ -272,13 +219,6 @@ fn feed_keys(e: &VimEngine, keys: &str) {
     engine::feed_internal(e, keys.as_bytes());
 }
 
-fn iter_at(buf: *mut GtkTextBuffer, offset: c_int) -> GtkTextIter {
-    let mut it = new_iter();
-    // SAFETY: a live buffer; an iterator of ours
-    unsafe { gtk_text_buffer_get_iter_at_offset(buf, &mut it, offset) };
-    it
-}
-
 // -------------------------------------------------------------------------
 
 fn registers_clipboard() {
@@ -293,32 +233,23 @@ fn registers_clipboard() {
     clipboard_changed(&f.e, b"pasted");
     fx_type(&f, "$p");
     assert_eq!(fx_text(&f, false), "hello worldpasted");
-    fx_free(f);
 }
 
 fn undo_outside_changes() {
     let f = fx_new("|abc");
     // Two edits in one user action of the application (an Org command)
-    let mut it = new_iter();
-    // SAFETY: the fixture's buffer; an iterator of ours
-    unsafe {
-        gtk_text_buffer_begin_user_action(f.buf);
-        gtk_text_buffer_get_end_iter(f.buf, &mut it);
-        gtk_text_buffer_insert(f.buf, &mut it, c"1".as_ptr(), -1);
-        gtk_text_buffer_get_end_iter(f.buf, &mut it);
-        gtk_text_buffer_insert(f.buf, &mut it, c"2".as_ptr(), -1);
-        gtk_text_buffer_end_user_action(f.buf);
-    }
+    f.buf.begin_user_action();
+    f.buf.insert(&mut f.buf.end_iter(), "1");
+    f.buf.insert(&mut f.buf.end_iter(), "2");
+    f.buf.end_user_action();
     fx_type(&f, "xu");
     assert_eq!(fx_text(&f, false), "abc12");
     fx_type(&f, "u");
     assert_eq!(fx_text(&f, false), "abc");
-    fx_free(f);
 }
 
 fn modified(f: &Fixture) -> bool {
-    // SAFETY: the fixture's buffer
-    unsafe { gtk_text_buffer_get_modified(f.buf) != 0 }
+    f.buf.is_modified()
 }
 
 /// A save marks an undo step as the saved one; a new change made after
@@ -327,8 +258,7 @@ fn modified(f: &Fixture) -> bool {
 fn undo_saved_state() {
     let f = fx_new("|abcd");
     fx_type(&f, "xx");
-    // SAFETY: the fixture's buffer
-    unsafe { gtk_text_buffer_set_modified(f.buf, 0) };
+    f.buf.set_modified(false);
     fx_type(&f, "u");
     assert!(modified(&f));
     fx_type(&f, "<C-r>");
@@ -336,7 +266,6 @@ fn undo_saved_state() {
     fx_type(&f, "ux");
     fx_type(&f, "u<C-r>");
     assert!(modified(&f));
-    fx_free(f);
 }
 
 /// Commands separated by "|" (the expected texts are those of Vim)
@@ -361,7 +290,6 @@ fn ex_bar() {
     assert_eq!(ex_log(&f), "edit other.txt;");
     assert!(messages(&f).ends_with("E:Not run after :edit: d\n"));
     assert_eq!(fx_text(&f, false), "abc");
-    fx_free(f);
 }
 
 /// A range of :w reaches the host; the whole text is a plain :w
@@ -377,7 +305,6 @@ fn write_range() {
     fx_type(&f, ":2wq<CR>:2x<CR>:2up<CR>");
     assert_eq!(ex_log(&f), "");
     assert!(messages(&f).contains("E481"));
-    fx_free(f);
 }
 
 fn substitute_confirm() {
@@ -410,7 +337,7 @@ fn substitute_confirm() {
     assert!(messages(&f).ends_with("4 substitutions on 1 line\n"));
     // the text changed by someone else: the question is dropped
     fx_type(&f, ":s/b/c/gc<CR>y");
-    insert_at_cursor(f.buf, c"zz");
+    insert_at_cursor(&f.buf, "zz");
     fx_type(&f, "0x");
     assert!(!engine::confirm_pending(&f.e));
     assert_eq!(fx_text(&f, false), "zzbbb");
@@ -424,7 +351,6 @@ fn substitute_confirm() {
     fx_type(&f, ":g/b/s/b/c/c<CR>");
     assert!(messages(&f).contains("cannot be used in :global"));
     assert_eq!(fx_text(&f, false), "zzbbb");
-    fx_free(f);
 }
 
 fn ex_errors_and_host() {
@@ -476,7 +402,6 @@ fn ex_errors_and_host() {
     f.host.messages.borrow_mut().clear();
     fx_type(&f, "\"qyy:reg q<CR>");
     assert!(messages(&f).contains("abc^J"));
-    fx_free(f);
 }
 
 fn history(e: &VimEngine, dir: c_int) -> Option<String> {
@@ -526,7 +451,6 @@ fn cmdline_history_completion() {
     assert!(matches(&f.e, "e foo", &mut at).is_none());
     cmdline_cancel(&f.e);
     assert_eq!(engine::mode(&f.e), VIM_MODE_NORMAL);
-    fx_free(f);
 }
 
 fn modes_and_labels() {
@@ -550,27 +474,19 @@ fn modes_and_labels() {
     fx_type(&f, "q");
     assert_eq!(f.e.shared.rec_reg.get(), 0);
     // A mouse selection starts Visual mode
-    let s = iter_at(f.buf, 0);
-    let t = iter_at(f.buf, 2);
-    // SAFETY: iterators of the fixture's buffer
-    unsafe { gtk_text_buffer_select_range(f.buf, &t, &s) };
+    f.buf.select_range(&f.buf.iter_at_offset(2), &f.buf.iter_at_offset(0));
     fx_type(&f, "d");
     assert_eq!(fx_text(&f, false), "c");
     // Unknown Ctrl keys go to the application
     assert!(!feed(&f.e, ctrl(b's')));
-    fx_free(f);
 }
 
 fn scrolling_keys() {
     let f = fx_new("|0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20");
     fx_type(&f, "<C-d>");
-    let c = cursor(&f.e);
-    // SAFETY: an iterator of the buffer
-    assert_eq!(unsafe { gtk_text_iter_get_line(&c) }, 5);
+    assert_eq!(cursor(&f.e).line(), 5);
     fx_type(&f, "M");
-    let c = cursor(&f.e);
-    // SAFETY: as above
-    assert_eq!(unsafe { gtk_text_iter_get_line(&c) }, 4);
+    assert_eq!(cursor(&f.e).line(), 4);
     // 'scrolloff': lines kept around the cursor (0 to 9 are on screen)
     let on = |keys: &str, line: c_int| {
         fx_type(&f, keys);
@@ -584,7 +500,6 @@ fn scrolling_keys() {
     on(":set scrolloff=99<CR>L", 5); // half of the lines at most
     on("<C-y>", 5); // nothing above
     on(":set so=0<CR>L", 9);
-    fx_free(f);
 }
 
 fn fold_commands() {
@@ -598,7 +513,6 @@ fn fold_commands() {
     f.host.ex.borrow_mut().clear();
     fx_type(&f, "zzvza<Esc>");
     assert_eq!(ex_log(&f), "");
-    fx_free(f);
 }
 
 fn visual_range(e: &VimEngine) -> Option<(c_int, c_int)> {
@@ -624,7 +538,6 @@ fn select_node() {
     // From Normal mode, the host enters Visual mode
     select(&f, 0, 2);
     assert_eq!(mode_label(&f.e), Some("-- VISUAL --"));
-    fx_free(f);
 }
 
 fn goto_implementation() {
@@ -636,7 +549,6 @@ fn goto_implementation() {
     assert_eq!(ex_log(&f), "goto:y;goto:i;");
     assert_eq!(mode_label(&f.e), Some("NORMAL"));
     assert!(fx_text(&f, false).contains('X'));
-    fx_free(f);
 }
 
 /// Host definition lookup (gd, gD, Ctrl-]) and history across files
@@ -661,23 +573,17 @@ impl VimHost for NavHost {
 }
 
 fn cursor_offset(e: &VimEngine) -> c_int {
-    let it = cursor(e);
-    // SAFETY: an iterator of the engine's buffer
-    unsafe { gtk_text_iter_get_offset(&it) }
+    cursor(e).offset()
 }
 
 fn host_navigation() {
-    // SAFETY: a buffer of ours, freed at the end; an iterator of ours
-    let buf = unsafe {
-        let buf = gtk_text_buffer_new(null_mut());
-        gtk_text_buffer_set_text(buf, c"int foo;\nfoo = 1;\nbar(foo);\n".as_ptr(), -1);
-        let mut it = new_iter();
-        gtk_text_buffer_get_iter_at_line_offset(buf, &mut it, 2, 5);
-        gtk_text_buffer_place_cursor(buf, &it);
-        buf
-    };
+    let buf = plain_buffer("int foo;
+foo = 1;
+bar(foo);
+");
+    buf.place_cursor(&buf.iter_at_line_offset(2, 5).unwrap());
     let nav = Rc::new(NavHost { log: RefCell::new(String::new()), code: std::cell::Cell::new(true) });
-    let eng = engine_new(buf, nav.clone());
+    let eng = engine_new(&buf, nav.clone());
     let e = &*eng;
     let start = cursor_offset(e);
     feed_keys(e, "gd");
@@ -708,8 +614,6 @@ fn host_navigation() {
     // Ctrl-] without a host lookup only beeps
     feed(e, ctrl(b']'));
     drop(eng);
-    // SAFETY: the buffer of ours, freed once
-    unsafe { glib::gobject_ffi::g_object_unref(buf.cast()) };
 }
 
 fn motions() {

@@ -54,7 +54,7 @@ fn st(p: &Option<CString>) -> Option<&str> {
 }
 
 fn name_at(s: &Ds, i: usize) -> Option<&str> {
-    entries(&s)[i].name.to_str().ok()
+    entries(s)[i].name.to_str().ok()
 }
 
 fn totals() {

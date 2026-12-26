@@ -488,7 +488,7 @@ fn ensure_lsp_ini() -> std::path::PathBuf {
             let _ = builder.create(dir);
         }
         if let Err(e) = glib::file_set_contents(&path, EXAMPLE.as_bytes()) {
-            eprint!("[ lsp.ini not created: {} ]\n", e.message());
+            eprintln!("[ lsp.ini not created: {} ]", e.message());
         }
     }
     path
@@ -537,7 +537,7 @@ fn save_settings(p: &Preferences) {
     // Read at the next launch: the machines connected now keep their transport
     s.ssh = choice_selected(&p.ssh, &SSH_CHOICES, SETTINGS_SSH_AUTO);
     if let Err(e) = settings_store_save(&path, &s) {
-        eprint!("[ Preferences not saved: {} ]\n", e.message());
+        eprintln!("[ Preferences not saved: {} ]", e.message());
     }
 
     let app = p.app;
@@ -646,7 +646,7 @@ pub fn show(app: App, section: Option<&str>) {
 
     let [line_numbers, wrap, update_preview, task_save_first, latex_on_save, tagbar, preview_tagbar, minimap] = checks;
     let p = Preferences {
-        app: app, dialog, stack, themes, mode, line_numbers, wrap, update_preview, task_save_first, latex_on_save,
+        app, dialog, stack, themes, mode, line_numbers, wrap, update_preview, task_save_first, latex_on_save,
         tagbar, preview_tagbar, minimap, ruler, ruler_column, width, height, welcome, clock_shown, clock_format,
         clock_seconds, timers, timer, timer_expiry, auto_terminal, auto_preview, auto_tagbar, auto_place, ssh,
     };

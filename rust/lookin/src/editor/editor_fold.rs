@@ -520,7 +520,7 @@ pub fn editor_fold_attach(app: App, tab: &Tab) {
     }
     let tag = buffer.create_tag(None, &[("invisible", &true)]).expect("an anonymous tag");
     let f = Rc::new(Folds {
-        app: app,
+        app,
         buffer: buffer.downgrade(),
         tag,
         ranges: RefCell::new(Vec::new()),

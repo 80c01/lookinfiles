@@ -7,33 +7,30 @@
 //! an action's dialog; sidebar_free(). Needs a display: skipped without
 //! one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::explorer::explorer_row::RowObj;
-use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::{tree_nav_tree, explorer_set_view};
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, label_page, notebook, spin, text_view, viewer_box, while_ticking, with_tree};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::gio::ffi as gio;
+use crate::support::gui::{all, all_of, child, children, click, controller, first, focus_in, has_class, label_text, last, named, press,
+                          tooltip, visible};
+use crate::support::{poll, setenv, tmp_dir, wait_until, Suite};
+use gtk4::prelude::*;
+use gtk4::{Button, Entry, Label, Orientation, Widget, Window};
 use lookin::chrome::sidebar::*;
 use lookin::core::app_events::*;
+use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES,
+                              SIDEBAR_VIEW_REMOTE};
 use lookin::explorer::bookmarks::{bookmarks_init, bookmarks_refresh};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::remote::remote_refresh;
 use lookin::explorer::remote_store::remote_init;
+use lookin::explorer::tree_nav::{explorer_set_view, tree_nav_tree};
 use lookin::notes::notes::{notes_init, notes_refresh};
-use lookin::widgets::dialog::*;
-use crate::support::dialog::*;
-use std::cell::{Cell, RefCell};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
+use std::cell::RefCell;
 use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "sidebar",
@@ -44,19 +41,21 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView (app_types.rs)
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
-                              SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
-use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
-
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-    static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-    static HEADER: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-    static ENTRY: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
+    static WORLD: RefCell<Option<World>> = const { RefCell::new(None) };
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
     static DIALOG_TITLE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// The application of the suite, made once
+#[derive(Clone)]
+struct World {
+    app: App,
+    win: Window,
+    left: gtk4::Box,
+    header: Widget,
+    entry: Entry,
 }
 
 fn root() -> String {
@@ -78,46 +77,36 @@ fn init() {
     setenv("XDG_DATA_HOME", data.to_str().unwrap());
     setenv("XDG_CONFIG_HOME", data.to_str().unwrap());
     setenv("PATH", "/usr/bin:/bin");
-    ROOT.with(|r| *r.borrow_mut() = Some(root));
+    ROOT.set(Some(root));
     write_file("a.txt", "text\n");
     write_file("sub/s.txt", "s\n");
     write_file("sub/deep/d.txt", "d\n");
 }
 
 fn fini() {
-    if let Some(root) = ROOT.with(|r| r.borrow_mut().take()) {
-        let _ = std::process::Command::new("rm").arg("-rf").arg(root).status();
+    if let Some(root) = ROOT.take() {
+        let _ = std::fs::remove_dir_all(root);
     }
+}
+
+fn world() -> World {
+    WORLD.with_borrow(Clone::clone).expect("the application")
 }
 
 fn app() -> App {
-    APP.get().expect("the application")
-}
-
-fn header() -> *mut GtkWidget {
-    HEADER.get()
+    world().app
 }
 
 fn events() -> String {
-    EVENTS.with(|e| e.borrow().clone())
+    EVENTS.with_borrow(Clone::clone)
 }
 
 fn on_chrome(_a: App) {
-    EVENTS.with(|e| e.borrow_mut().push_str("[chrome]"));
+    EVENTS.with_borrow_mut(|e| e.push_str("[chrome]"));
 }
 
 fn on_files(_a: App) {
-    EVENTS.with(|e| e.borrow_mut().push_str("[files]"));
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+    EVENTS.with_borrow_mut(|e| e.push_str("[files]"));
 }
 
 fn update(app: App) -> bool {
@@ -125,159 +114,77 @@ fn update(app: App) -> bool {
 }
 
 fn setup() {
-    if APP.get().is_some() {
+    if WORLD.with_borrow(Option::is_some) {
         return;
     }
-    EVENTS.with(|e| e.borrow_mut().clear());
-    let r = cstr(&root());
-    // SAFETY: a zeroed AppData (as g_new0) kept to the end, set up as the
-    // C test does
-    unsafe {
-        let app = crate::support::app::app_new();
-        APP.set(Some(app));
-        (*app).num_workspaces.set(1);
-        crate::support::app::with_tree(app);
-        let a = app;
-        tree_nav_tree(app)
-            .expect("a tree")
-            .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
-        crate::support::app::with_viewer(app);
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"p".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        let entry = g::gtk_entry_new();
-        ENTRY.set(entry);
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), entry);
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_size_request(scroll, 300, 300);
-        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
-        g::gtk_box_append((*app).left_vbox.ptr().cast(), scroll);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).left_vbox.ptr());
-        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        let win = g::gtk_window_new();
-        WIN.set(win);
-        g::gtk_window_set_default_size(win.cast(), 700, 500);
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
-        g::gtk_window_present(win.cast());
-        (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-        bookmarks_init(app);
-        notes_init(app);
-        remote_init(app);
-        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
-        reload_directory(app, r.to_bytes());
-        let header = crate::support::raw_slots::to_c(create_sidebar_header(app));
-        HEADER.set(header);
-        g::gtk_box_prepend((*app).left_vbox.ptr().cast(), header);
-    }
+    let app = app_new();
+    app.num_workspaces.set(1);
+    with_tree(app);
+    tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+    let viewer = viewer_box(app);
+    let _text = text_view(app); // nothing reads it once the setup is over
+    let entry = Entry::new();
+    viewer.prepend(&entry);
+    label_page(&notebook(app), "p", "Preview");
+    let left = gtk4::Box::new(Orientation::Vertical, 0);
+    app.left_vbox.set(Some(left.upcast_ref()));
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_size_request(300, 300);
+    scroll.set_child(app.tree_view.get().as_ref());
+    left.append(&scroll);
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    bx.append(&left);
+    bx.append(&viewer);
+    let win = Window::builder().default_width(700).default_height(500).build();
+    win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
+    win.present();
+    app.window.set(Some(&win));
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+    bookmarks_init(app);
+    notes_init(app);
+    remote_init(app);
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.base_dir.set(Some(root().as_bytes()));
+    reload_directory(app, root().as_bytes());
+    let header = create_sidebar_header(app);
+    left.prepend(&header);
+    WORLD.set(Some(World { app, win, left, header, entry }));
     // The title comes with the first update
     assert_eq!(title_text(), "");
-    assert!(update(app()));
+    assert!(update(app));
     spin(100);
 }
 
-fn tooltip(w: *mut GtkWidget) -> Option<String> {
-    // SAFETY: a live widget
-    unsafe { borrowed(g::gtk_widget_get_tooltip_text(w)) }.map(str::to_owned)
-}
-
-fn name_of(w: *mut GtkWidget) -> Option<String> {
-    // SAFETY: a live widget
-    unsafe { borrowed(g::gtk_widget_get_name(w)) }.map(str::to_owned)
-}
-
-fn children(w: *mut GtkWidget) -> Vec<*mut GtkWidget> {
-    let mut out = Vec::new();
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            out.push(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    out
-}
-
 /// The button of the header whose tooltip is tip
-fn button(tip: &str) -> *mut GtkWidget {
-    for w in children(header()) {
-        for c in children(w) {
-            // SAFETY: a live widget
-            if unsafe { gobject::g_type_check_instance_is_a(c.cast(), g::gtk_button_get_type()) } != 0 && tooltip(c).as_deref() == Some(tip) {
-                return c;
-            }
-        }
-    }
-    null_mut()
+fn button(tip: &str) -> Button {
+    all_of::<Button>(world().header).into_iter().find(|b| tooltip(b).as_deref() == Some(tip)).expect(tip)
 }
 
-fn named(name: &str) -> *mut GtkWidget {
-    for w in children(header()) {
-        if name_of(w).as_deref() == Some(name) {
-            return w;
-        }
-        for c in children(w) {
-            if name_of(c).as_deref() == Some(name) {
-                return c;
-            }
-        }
-    }
-    null_mut()
-}
-
-fn label_text(w: *mut GtkWidget) -> String {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_text(w.cast())) }.unwrap().to_owned()
+/// The widget of the header of that name
+fn of(name: &str) -> Widget {
+    named(world().header, name).expect(name)
 }
 
 fn title_text() -> String {
-    label_text(named("sidebar-title"))
+    label_text(of("sidebar-title"))
 }
 
 fn tree_focused() -> bool {
-    // SAFETY: the suite's window and AppData
-    unsafe {
-        let f = g::gtk_window_get_focus(WIN.get().cast());
-        !f.is_null() && (f == (*app()).tree_view.ptr() || g::gtk_widget_is_ancestor(f, (*app()).tree_view.ptr()) != 0)
-    }
+    focus_in(&world().win, app().tree_view.get().unwrap())
 }
 
-fn icon_of(btn: *mut GtkWidget) -> String {
-    // SAFETY: a live button; the text owned
-    unsafe {
-        let im = g::gtk_button_get_child(btn.cast());
-        if im.is_null()
-            || gobject::g_type_check_instance_is_a(im.cast(), g::gtk_image_get_type()) == 0
-            || g::gtk_image_get_storage_type(im.cast()) != g::GTK_IMAGE_GICON
-        {
-            return String::new();
-        }
-        owned(gio::g_icon_to_string(g::gtk_image_get_gicon(im.cast()))).unwrap_or_default()
-    }
+fn icon_of(btn: &Widget) -> String {
+    let image = btn.downcast_ref::<Button>().and_then(|b| b.child()).and_downcast::<gtk4::Image>();
+    image.and_then(|i| i.gicon()).and_then(|i| IconExt::to_string(&i)).map(Into::into).unwrap_or_default()
 }
 
 /// A dialog shown on the window: its title kept, cancelled
-unsafe extern "C" fn cancel_dialog(_data: gffi::gpointer) -> gffi::gboolean {
-    // SAFETY: the window's widgets
-    unsafe {
-        for w in children(g::gtk_window_get_child(WIN.get().cast())) {
-            if gobject::g_type_check_instance_is_a(w.cast(), app_dialog_get_type()) != 0 && g::gtk_widget_get_visible(w) != 0 {
-                let mut l = w;
-                while !l.is_null() && gobject::g_type_check_instance_is_a(l.cast(), g::gtk_label_get_type()) == 0 {
-                    l = g::gtk_widget_get_first_child(l);
-                }
-                let t = if l.is_null() { "-".to_owned() } else { label_text(l) };
-                DIALOG_TITLE.with(|d| *d.borrow_mut() = Some(t));
-                app_dialog_response(w.cast(), APP_RESPONSE_CANCEL);
-            }
-        }
+fn cancel_dialog() {
+    for d in all_of::<AppDialog>(world().win).into_iter().filter(|d| visible(d)) {
+        DIALOG_TITLE.set(all(&d).iter().find_map(|w| w.downcast_ref::<Label>()).map(|l| l.text().into()));
+        d.response(APP_RESPONSE_CANCEL);
     }
-    gffi::G_SOURCE_CONTINUE
 }
 
 fn show_view(view: c_int) {
@@ -292,37 +199,20 @@ fn show_view(view: c_int) {
     assert!(update(app()));
 }
 
-fn visible(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
-fn active(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_has_css_class(w, c"sidebar-icon-active".as_ptr()) != 0 }
-}
-
-fn clicked(w: *mut GtkWidget) {
-    // SAFETY: a live button
-    unsafe { gobject::g_signal_emit_by_name(w.cast(), c"clicked".as_ptr()) };
+fn active(w: impl AsRef<Widget>) -> bool {
+    has_class(w, "sidebar-icon-active")
 }
 
 fn no_app() {
     if no_display() {
         return;
     }
-    // SAFETY: a new app; the header released here
-    unsafe {
-        let lone: *mut GtkWidget = gobject::g_object_ref_sink(crate::support::raw_slots::to_c(create_sidebar_header(crate::support::app::app_new())).cast()).cast();
-        // The files bar shown, the games switch hidden, Explorer active
-        let shown = children(lone).into_iter().filter(|w| visible(*w)).count();
-        assert_eq!(shown, 2);
-        let row = g::gtk_widget_get_first_child(lone);
-        let files = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(row));
-        assert!(active(files));
-        assert!(!visible(g::gtk_widget_get_last_child(row)));
-        gobject::g_object_unref(lone.cast());
-    }
+    let lone = create_sidebar_header(app_new());
+    // The files bar shown, the games switch hidden, Explorer active
+    assert_eq!(children(&lone).into_iter().filter(|w| visible(w)).count(), 2);
+    let row = first(&lone);
+    assert!(active(child(&row, 1)));
+    assert!(!visible(last(&row)));
 }
 
 fn views() {
@@ -333,15 +223,12 @@ fn views() {
     assert_eq!(title_text(), "EXPLORER");
     let r = root();
     let base = &r[r.rfind('/').unwrap() + 1..];
-    let b = cstr(base);
-    // SAFETY: a C string; the text owned
-    let upper = unsafe { owned(gffi::g_utf8_strup(b.as_ptr(), -1)) }.unwrap();
-    let section = format!("▾ {upper}");
-    let sec = named("sidebar-section");
-    assert_eq!(label_text(sec), section);
-    assert_eq!(tooltip(sec), Some(r.clone()));
-    assert!(visible(named("sidebar-files-toolbar")));
-    assert!(!visible(named("sidebar-bm-toolbar")));
+    let section = format!("▾ {}", base.to_uppercase());
+    let sec = of("sidebar-section");
+    assert_eq!(label_text(&sec), section);
+    assert_eq!(tooltip(&sec), Some(r.clone()));
+    assert!(visible(of("sidebar-files-toolbar")));
+    assert!(!visible(of("sidebar-bm-toolbar")));
 
     const VIEWS: [(c_int, &str, &str, &str); 5] = [
         (SIDEBAR_VIEW_BOOKMARKS, "BOOKMARKS", "sidebar-bm-toolbar", "Bookmarks (Ctrl+A)"),
@@ -356,47 +243,41 @@ fn views() {
         show_view(*view);
         assert_eq!(title_text(), *title);
         for b in BARS {
-            assert_eq!(visible(named(b)), b == *bar);
+            assert_eq!(visible(of(b)), b == *bar);
         }
         assert!(active(button(switch_tip)));
         assert!(!active(button(if i == 0 { "Notes (Ctrl+U)" } else { "Bookmarks (Ctrl+A)" })));
     }
     // Hidden files, the games switch
     let hidden = button("Toggle Hidden Files (i / I)");
-    (*app()).show_hidden.set(true);
-    (*app()).game_mode_unlocked.set(true);
+    app().show_hidden.set(true);
+    app().game_mode_unlocked.set(true);
     assert!(update(app()));
-    assert!(active(hidden));
+    assert!(active(&hidden));
     assert!(visible(button("Games (Game Mode)")));
-    (*app()).show_hidden.set(false);
-    (*app()).game_mode_unlocked.set(false);
+    app().show_hidden.set(false);
+    app().game_mode_unlocked.set(false);
     assert!(update(app()));
-    assert!(!active(hidden));
+    assert!(!active(&hidden));
     assert!(!visible(button("Games (Game Mode)")));
 }
 
 fn grab_entry() {
-    // SAFETY: the suite's entry
-    unsafe { g::gtk_widget_grab_focus(ENTRY.get()) };
+    world().entry.grab_focus();
 }
 
 fn view() -> c_int {
-    (*app()).sidebar_view.get()
+    app().sidebar_view.get()
 }
 
 fn dialog_title() -> Option<String> {
-    DIALOG_TITLE.with(|d| d.borrow().clone())
+    DIALOG_TITLE.with_borrow(Clone::clone)
 }
 
 /// A click whose dialog a timeout cancels
 fn click_cancelled(tip: &str) {
-    DIALOG_TITLE.with(|d| *d.borrow_mut() = None);
-    // SAFETY: a source removed here
-    unsafe {
-        let id = gffi::g_timeout_add(20, Some(cancel_dialog), null_mut());
-        clicked(button(tip));
-        gffi::g_source_remove(id);
-    }
+    DIALOG_TITLE.set(None);
+    while_ticking(20, cancel_dialog, || click(button(tip)));
 }
 
 fn clicks() {
@@ -407,49 +288,36 @@ fn clicks() {
     show_view(SIDEBAR_VIEW_FILES);
     // A click on the view shown: its list focused
     grab_entry();
-    EVENTS.with(|e| e.borrow_mut().clear());
-    clicked(button("Explorer (Ctrl+A)"));
+    EVENTS.with_borrow_mut(String::clear);
+    click(button("Explorer (Ctrl+A)"));
     assert!(tree_focused());
     assert_eq!(events(), "");
     // Another view: switched to
-    clicked(button("Notes (Ctrl+U)"));
+    click(button("Notes (Ctrl+U)"));
     assert_eq!(view(), SIDEBAR_VIEW_NOTES);
     grab_entry();
-    clicked(button("Notes (Ctrl+U)"));
+    click(button("Notes (Ctrl+U)"));
     assert_eq!(view(), SIDEBAR_VIEW_NOTES);
     assert!(tree_focused());
-    clicked(button("Bookmarks (Ctrl+A)"));
+    click(button("Bookmarks (Ctrl+A)"));
     assert_eq!(view(), SIDEBAR_VIEW_BOOKMARKS);
-    clicked(button("Machines (Ctrl+Shift+R)"));
+    click(button("Machines (Ctrl+Shift+R)"));
     assert_eq!(view(), SIDEBAR_VIEW_REMOTE);
     // Back to the files: both events
-    EVENTS.with(|e| e.borrow_mut().clear());
-    clicked(button("Explorer (Ctrl+A)"));
+    EVENTS.with_borrow_mut(String::clear);
+    click(button("Explorer (Ctrl+A)"));
     assert_eq!(view(), SIDEBAR_VIEW_FILES);
     assert_eq!(events(), "[chrome][files]");
     // The title pressed: the list focused
     grab_entry();
-    let title = named("sidebar-title");
-    // SAFETY: the title's controllers (kept by it); pressed (gint, gdouble,
-    // gdouble)
-    unsafe {
-        let ctl = g::gtk_widget_observe_controllers(title);
-        for i in 0..gio::g_list_model_get_n_items(ctl) {
-            let c = gio::g_list_model_get_item(ctl, i);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0 {
-                gobject::g_signal_emit_by_name(c.cast(), c"pressed".as_ptr(), 1 as c_int, 1.0f64, 1.0f64);
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(ctl.cast());
-    }
+    press(&controller(of("sidebar-title")), 1, 1.0, 1.0);
     assert!(tree_focused());
     // Hidden files toggled by its button
-    let hidden = (*app()).show_hidden.get();
-    clicked(button("Toggle Hidden Files (i / I)"));
-    assert_eq!((*app()).show_hidden.get(), !hidden);
-    clicked(button("Toggle Hidden Files (i / I)"));
-    assert_eq!((*app()).show_hidden.get(), hidden);
+    let hidden = app().show_hidden.get();
+    click(button("Toggle Hidden Files (i / I)"));
+    assert_eq!(app().show_hidden.get(), !hidden);
+    click(button("Toggle Hidden Files (i / I)"));
+    assert_eq!(app().show_hidden.get(), hidden);
     // New Folder: its dialog (run by the click, cancelled from a timeout)
     click_cancelled("New Folder (Shift+A)");
     assert_eq!(dialog_title().as_deref(), Some("New Folder"));
@@ -467,35 +335,19 @@ fn row_named(name: &str) -> Option<RowObj> {
 
 /// The collapse toggle of the files bar until it shows icon (a few seconds)
 fn collapse_shows(icon: &str, tip: &str) -> bool {
-    let end = Instant::now() + Duration::from_secs(10);
-    loop {
-        // SAFETY: the files bar
-        let btn = unsafe { g::gtk_widget_get_last_child(named("sidebar-files-toolbar")) };
-        if icon_of(btn).contains(icon) && tooltip(btn).as_deref() == Some(tip) {
-            return true;
-        }
-        if Instant::now() > end {
-            return false;
-        }
-        // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
-    }
+    poll(|| {
+        let btn = last(of("sidebar-files-toolbar"));
+        icon_of(&btn).contains(icon) && tooltip(&btn).as_deref() == Some(tip)
+    })
 }
 
 fn wait_sub() -> RowObj {
-    let end = Instant::now() + Duration::from_secs(10);
-    let mut sub = row_named("sub");
-    while sub.is_none() && Instant::now() < end {
-        // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
-        sub = row_named("sub");
-    }
-    sub.expect("the row of sub")
+    wait_until(|| row_named("sub").is_some());
+    row_named("sub").expect("the row of sub")
 }
 
 fn reload() {
-    let r = cstr(&root());
-    reload_directory(app(), r.to_bytes());
+    reload_directory(app(), root().as_bytes());
 }
 
 fn collapse() {
@@ -507,29 +359,26 @@ fn collapse() {
     reload();
     assert!(collapse_shows("pan-down", "Expand All Folders"));
     let sub = wait_sub();
-    // SAFETY (the calls of the case): the suite's tree and widgets
-    unsafe {
-        tree().set_expanded(&sub, true);
-        assert!(collapse_shows("pan-up", "Collapse All Folders"));
-        // Its click collapses them all
-        clicked(g::gtk_widget_get_last_child(named("sidebar-files-toolbar")));
-        assert!(collapse_shows("pan-down", "Expand All Folders"));
-        // A new model (workspace switch): followed
-        let saved = tree().swap_state(None);
-        reload();
-        let sub = wait_sub();
-            tree().set_expanded(&sub, true);
-        assert!(collapse_shows("pan-up", "Collapse All Folders"));
-        drop(tree().swap_state(Some(saved)));
-        reload();
-        assert!(collapse_shows("pan-down", "Expand All Folders"));
-        // The other bars' tooltips
-        assert_eq!(tooltip(g::gtk_widget_get_last_child(named("sidebar-bm-toolbar"))).as_deref(), Some("Expand All Bookmark Folders"));
-        assert_eq!(
-            tooltip(g::gtk_widget_get_last_child(named("sidebar-buf-toolbar"))).as_deref(),
-            Some("Collapse All Notebooks") // the notes' first notebook is open
-        );
-    }
+    tree().set_expanded(&sub, true);
+    assert!(collapse_shows("pan-up", "Collapse All Folders"));
+    // Its click collapses them all
+    click(last(of("sidebar-files-toolbar")));
+    assert!(collapse_shows("pan-down", "Expand All Folders"));
+    // A new model (workspace switch): followed
+    let saved = tree().swap_state(None);
+    reload();
+    let sub = wait_sub();
+    tree().set_expanded(&sub, true);
+    assert!(collapse_shows("pan-up", "Collapse All Folders"));
+    drop(tree().swap_state(Some(saved)));
+    reload();
+    assert!(collapse_shows("pan-down", "Expand All Folders"));
+    // The other bars' tooltips
+    assert_eq!(tooltip(last(of("sidebar-bm-toolbar"))).as_deref(), Some("Expand All Bookmark Folders"));
+    assert_eq!(
+        tooltip(last(of("sidebar-buf-toolbar"))).as_deref(),
+        Some("Collapse All Notebooks") // the notes' first notebook is open
+    );
 }
 
 fn free() {
@@ -538,13 +387,11 @@ fn free() {
     }
     setup();
     // Made again: the new widgets are updated
-    // SAFETY: the suite's AppData and header
-    unsafe {
-        g::gtk_box_remove((*app()).left_vbox.ptr().cast(), header());
-        let header = crate::support::raw_slots::to_c(create_sidebar_header(app()));
-        HEADER.set(header);
-        g::gtk_box_prepend((*app()).left_vbox.ptr().cast(), header);
-    }
+    let mut w = world();
+    w.left.remove(&w.header);
+    w.header = create_sidebar_header(w.app);
+    w.left.prepend(&w.header);
+    WORLD.set(Some(w));
     show_view(SIDEBAR_VIEW_NOTES);
     assert_eq!(title_text(), "NOTES");
     show_view(SIDEBAR_VIEW_FILES);

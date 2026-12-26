@@ -14,8 +14,8 @@ use crate::support::Suite;
 pub const SUITE: Suite = Suite {
     name: "layout_history",
     display: true,
-    init: Some(vte::init),
-    fini: Some(vte::fini),
+    init: Some(crate::support::panels_app::init),
+    fini: Some(crate::support::panels_app::fini),
     cases: &[("record_step", vte::record_step), ("held", vte::held), ("workspaces", vte::workspaces)],
 };
 
@@ -29,203 +29,49 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
-    use crate::support::raw_slots::SetPtr;
-    use crate::support::terminal_raw::terminal_init;
-    use lookin::core::app_types::App;
-    use crate::support::app::{app_new, gstr};
-    use crate::support::display::{no_display, window};
-    use crate::support::widget_tree::is_type;
-    use crate::support::{iterate, setenv, tmp_dir};
-    use gtk4::ffi as g;
-    use gtk4::ffi::{GtkNotebook, GtkWidget};
-    use lookin::core::app_events::{app_emit, app_events_free, app_events_subscribe, app_layout_hold, app_layout_release,
-                                   APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT, APP_EVENT_LAYOUT_CHANGED};
-    use lookin::core::app_types::VirtualLayout;
-    use lookin::editor::editor::editor_free_tabs;
-    use crate::support::editor_raw::{editor_move_tab_to, editor_notebook_new, editor_open_untitled};
+    use crate::support::app::spin;
+    use crate::support::iterate;
+    use crate::support::display::no_display;
+    use crate::support::gui::{ancestor, first, is, to};
+    use crate::support::panels_app::{self, app, Panels, CHROME, SHOWS};
+    use gtk4::{Notebook, Paned};
+    use lookin::core::app_events::{app_emit, app_events_subscribe, app_layout_hold, app_layout_release, APP_EVENT_LAYOUT_CHANGED};
+    use lookin::core::app_types::Tab;
+    use lookin::editor::editor::open_untitled;
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
-    use lookin::terminal::terminal::{terminal_free, terminal_workspace_init, terminal_workspace_shown};
-    use crate::support::dialog::app_dialog_window_overlay_new;
+    use lookin::editor::editor_notebooks::move_tab;
+    use lookin::terminal::terminal::terminal_workspace_shown;
     use lookin::workspace::editor_layout::editor_layout_apply;
     use lookin::workspace::layout_history::*;
     use lookin::workspace::layouts::{layouts_preview_begin, layouts_preview_end};
-    use std::cell::Cell;
-    use std::ffi::c_int;
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::PathBuf;
-    use std::ptr::null_mut;
-    use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-
-    thread_local! {
-        static APP: Cell<Option<App>> = const { Cell::new(None) };
-        static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-        static SHOWS: Cell<i32> = const { Cell::new(0) };
-        static CHROME: Cell<i32> = const { Cell::new(0) };
-        /// 0, or the call seen: 1 show, 2 switch
-        static PERIOD: Cell<i32> = const { Cell::new(0) };
-    }
-
-    pub fn init() {
-        setenv("LANGUAGE", "C");
-        let dir = tmp_dir("test-layout-history-XXXXXX");
-        setenv("XDG_CONFIG_HOME", dir.to_str().unwrap());
-        let shell = dir.join("shell");
-        std::fs::write(&shell, "#!/bin/sh\nexec sleep 600\n").unwrap();
-        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
-        setenv("SHELL", shell.to_str().unwrap());
-        DIR.set(dir).unwrap();
-    }
-
-    pub fn fini() {
-        let status = std::process::Command::new("rm").arg("-rf").arg(DIR.get().unwrap()).status().unwrap();
-        assert!(status.success());
-    }
-
-    fn app() -> App {
-        APP.get().expect("the application")
-    }
-
-    // The real workspace: workspace_show_panels() seen by the chrome event
-    // it emits while switching_ws is set, once per call (until an event
-    // comes with switching_ws unset). workspace_switch() clears
-    // game_mode_just_unlocked before its event, showing the panels does
-    // not: the test keeps it set.
-
-    fn on_any_event(a: App) {
-        assert!(std::ptr::eq(a, app()));
-        if !{ (*app()).switching_ws.get() } {
-            PERIOD.set(0);
-        }
-    }
-
-    fn on_chrome(a: App) {
-        {
-            on_any_event(a);
-            let app = app();
-            if !(*app).switching_ws.get() {
-                CHROME.set(CHROME.get() + 1);
-                return;
-            }
-            let kind = if (*app).game_mode_just_unlocked.get() { 1 } else { 2 };
-            (*app).game_mode_just_unlocked.set(true);
-            if kind <= PERIOD.get() {
-                return; // (a show seen first was the switch's)
-            }
-            if PERIOD.get() == 1 {
-                SHOWS.set(SHOWS.get() - 1);
-            }
-            if kind == 1 {
-                SHOWS.set(SHOWS.get() + 1);
-            }
-            PERIOD.set(kind);
-        }
-    }
-
-    fn spin(ms: u64) {
-        let end = Instant::now() + Duration::from_millis(ms);
-        while Instant::now() < end {
-            if !iterate(false) {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-    }
-
-    fn vbox() -> *mut GtkWidget {
-        // SAFETY: GTK initialized
-        unsafe { g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0) }
-    }
-
     fn setup() {
-        let app = app_new();
-        APP.set(Some(app));
-        // SAFETY: GTK initialized; the AppData given the widgets the modules use
-        unsafe {
-            (*app).base_dir.set(lookin::glib::take(gstr(DIR.get().unwrap().to_str().unwrap())).as_deref());
-            (*app).num_workspaces.set(2);
-            (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-            (*app).text_view.set_ptr(g::gtk_text_view_new());
-            (*app).buffer.set_ptr(gtk4::glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
-            crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-            (*app).viewer_box.set_ptr(vbox());
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
-            (*app).editor_box.set_ptr(vbox());
-            g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
-            (*app).term_scroll.set_ptr(g::gtk_scrolled_window_new());
-            let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
-            g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
-            let win = window(app_dialog_window_overlay_new(bx));
-            WIN.set(win);
-            g::gtk_window_set_default_size(win.cast(), 900, 500);
-            (*app).window.set_ptr(win.cast());
-            terminal_init(app, (*app).term_scroll.ptr().cast());
-            for w in 0..2 {
-                let ws: &VirtualLayout = &app.workspaces[w];
-                (*ws).files_vis.set(true);
-                (*ws).preview_vis.set(true);
-                (*ws).right_frac.set(0.7);
-                (*ws).editor_frac.set(0.5);
-                (*ws).editor_dedicated.set(true);
-                terminal_workspace_init(app, &*ws);
-            }
-            terminal_workspace_shown(app, &app.workspaces[0]);
-            (*app).editor_dedicated.set(true);
-            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
-            g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
-            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
-            for e in 0..APP_EVENT_COUNT as c_int {
-                if e != APP_EVENT_CHROME_CHANGED {
-                    app_events_subscribe(app, e, Some(on_any_event));
-                }
-            }
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            SHOWS.set(0);
-            CHROME.set(0);
-            PERIOD.set(0);
-            (*app).game_mode_just_unlocked.set(true);
-        }
+        let app = panels_app::setup(&Panels::BASE);
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
     }
 
     fn teardown() {
         let app = app();
-        // SAFETY: the AppData and window of setup()
-        unsafe {
-            // A listing the real workspace started ends with the window
-            if (*app).dir_cancellable.is_set() {
-                gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
-            }
-            layout_history_free(app);
-            assert!(!layout_history_has_state(app));
-            assert!(!layout_history_is_made(&(*app).workspaces[0]));
-            assert!(!layout_history_is_made(&(*app).workspaces[1]));
-            let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app, tabs, 1);
-            (*app).editors.borrow_mut().clear();
-            (*app).workspaces[0].editors.borrow_mut().clear();
-            g::gtk_window_destroy(WIN.get().cast());
-            (*app).term_scroll.clear();
-            spin(30);
-            terminal_free(app);
-            app_events_free(app);
-            gtk4::glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
-            // app kept: idle callbacks may still point to it
-        }
+        layout_history_free(app);
+        assert!(!layout_history_has_state(app));
+        assert!(!layout_history_is_made(&app.workspaces[0]));
+        assert!(!layout_history_is_made(&app.workspaces[1]));
+        panels_app::teardown();
+    }
+
+    fn tab_in(nb: &Notebook) -> Tab {
+        open_untitled(app(), Some(nb), EDITOR_MODE_NOTEPAD, None).expect("a tab")
     }
 
     /// Entries in a workspace's history (struct LayoutHistory starts with
     /// its stack)
     fn length(w: usize) -> u32 {
-        layout_history_length(&(*app()).workspaces[w]).0 as u32
+        layout_history_length(&app().workspaces[w]).0 as u32
     }
 
     fn position(w: usize) -> u32 {
-        layout_history_length(&(*app()).workspaces[w]).1 as u32
+        layout_history_length(&app().workspaces[w]).1 as u32
     }
 
     /// Wait for the debounced recording (however loaded the machine):
@@ -255,14 +101,14 @@ mod vte {
                 stable_since = Instant::now();
             }
         }
-        { layout_history_flush(app()) };
+        layout_history_flush(app());
     }
 
     /// The explorer shown or hidden by hand, then the change announced
     fn toggle_files() {
         let app = app();
         {
-            let ws = &app.workspaces[(*app).current_ws.get() as usize];
+            let ws = &app.workspaces[app.current_ws.get() as usize];
             ws.files_vis.set(!ws.files_vis.get());
             app_emit(app, APP_EVENT_LAYOUT_CHANGED);
         }
@@ -272,14 +118,15 @@ mod vte {
         layout_history_can_go(app(), back as i32) != 0
     }
 
-    fn notebook_of(tab: &lookin::core::app_types::Tab) -> *mut GtkWidget {
-        // SAFETY: a live tab
-        unsafe { g::gtk_widget_get_ancestor((*tab).container.ptr(), g::gtk_notebook_get_type()) }
+    fn notebook_of(tab: &Tab) -> Notebook {
+        ancestor(tab.container.get().unwrap()).unwrap()
     }
 
-    fn first_child_is(t: glib::ffi::GType) -> bool {
-        // SAFETY: the live AppData's box
-        is_type(unsafe { g::gtk_widget_get_first_child((*app()).editor_box.ptr()) }, t)
+    /// The panel split, or its only notebook
+    fn is_split() -> bool {
+        let top = first(app().editor_box.get().unwrap());
+        assert!(is::<Paned>(&top) || is::<Notebook>(&top));
+        is::<Paned>(&top)
     }
 
     pub fn record_step() {
@@ -288,98 +135,95 @@ mod vte {
         }
         setup();
         let app = app();
-        // SAFETY: the AppData, widgets and tabs of the case, live until teardown()
-        unsafe {
-            // Not enabled before init
-            toggle_files();
-            spin(250);
-            assert_eq!(length(0), 0);
-            assert!(!can_go(true));
-            toggle_files();
-            layout_history_init(app);
-            assert_eq!(length(0), 1);
-            assert_eq!(CHROME.get(), 1);
-            assert!(!(can_go(true) || can_go(false)));
-            // Recorded once settled, the same arrangement not twice
-            toggle_files();
-            assert_eq!(length(0), 1);
-            wait_length(0, 2);
-            assert_eq!(length(0), 2);
-            assert_eq!(CHROME.get(), 2);
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-            spin(250);
-            assert_eq!(length(0), 2);
-            assert_eq!(CHROME.get(), 2);
-            assert!(can_go(true));
-            assert!(!can_go(false));
-            // An editor split is a step
-            let plain = length(0);
-            let enb: *mut GtkNotebook = (*app).editor_notebook.ptr().cast();
-            let a = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
-            let b = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step
-            wait_length(0, plain + 1);
-            let before = length(0);
-            assert_eq!(before, plain + 1);
-            editor_layout_apply(app, b"H:0.500([0],[0])");
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-            wait_length(0, before + 1);
-            assert_eq!(length(0), before + 1);
-            assert!(first_child_is(g::gtk_paned_get_type()));
-            let holder_b = notebook_of(b.as_ref().expect("a tab"));
-            assert!(holder_b != notebook_of(a.as_ref().expect("a tab")));
-            // Back: one notebook again, the panels shown
+        // Not enabled before init
+        toggle_files();
+        spin(250);
+        assert_eq!(length(0), 0);
+        assert!(!can_go(true));
+        toggle_files();
+        layout_history_init(app);
+        assert_eq!(length(0), 1);
+        assert_eq!(CHROME.get(), 1);
+        assert!(!(can_go(true) || can_go(false)));
+        // Recorded once settled, the same arrangement not twice
+        toggle_files();
+        assert_eq!(length(0), 1);
+        wait_length(0, 2);
+        assert_eq!(length(0), 2);
+        assert_eq!(CHROME.get(), 2);
+        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        spin(250);
+        assert_eq!(length(0), 2);
+        assert_eq!(CHROME.get(), 2);
+        assert!(can_go(true));
+        assert!(!can_go(false));
+        // An editor split is a step
+        let plain = length(0);
+        let enb: Notebook = to(app.editor_notebook.get().unwrap());
+        let a = tab_in(&enb);
+        let b = tab_in(&enb);
+        app_emit(app, APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step
+        wait_length(0, plain + 1);
+        let before = length(0);
+        assert_eq!(before, plain + 1);
+        editor_layout_apply(app, b"H:0.500([0],[0])");
+        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        wait_length(0, before + 1);
+        assert_eq!(length(0), before + 1);
+        assert!(is_split());
+        let holder_b = notebook_of(&b);
+        assert!(holder_b != notebook_of(&a));
+        // Back: one notebook again, the panels shown
+        layout_history_back(app);
+        assert_eq!(position(0), before - 1);
+        assert!(!is_split());
+        assert!(notebook_of(&a) == notebook_of(&b));
+        assert_eq!(SHOWS.get(), 1);
+        assert!(can_go(false));
+        // The step back itself is not recorded
+        spin(250);
+        assert_eq!(length(0), before + 1);
+        // Forward: split again
+        layout_history_forward(app);
+        assert!(is_split());
+        assert_eq!(SHOWS.get(), 2);
+        assert!(!can_go(false));
+        layout_history_forward(app); // at the end: nothing
+        assert_eq!(SHOWS.get(), 2);
+        // A tab moved to the other pane, the panel's shape the same: a step
+        let left = &notebook_of(&a);
+        settle_history();
+        let without_c = length(0);
+        let c = tab_in(left);
+        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        wait_length(0, without_c + 1);
+        settle_history();
+        let with_c = length(0);
+        assert_eq!(with_c, without_c + 1);
+        move_tab(app, &c, &notebook_of(&b), -1, false);
+        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        wait_length(0, with_c + 1);
+        assert_eq!(length(0), with_c + 1);
+        layout_history_back(app);
+        // With a again, not with b (the step makes new notebooks: left is gone)
+        let holder_c = notebook_of(&c);
+        assert!(holder_c == notebook_of(&a));
+        assert!(holder_c != notebook_of(&b));
+        layout_history_forward(app);
+        assert!(!can_go(false));
+        // Back to the first: the explorer as it was
+        while can_go(true) {
             layout_history_back(app);
-            assert_eq!(position(0), before - 1);
-            assert!(first_child_is(g::gtk_notebook_get_type()));
-            assert!(notebook_of(a.as_ref().expect("a tab")) == notebook_of(b.as_ref().expect("a tab")));
-            assert_eq!(SHOWS.get(), 1);
-            assert!(can_go(false));
-            // The step back itself is not recorded
-            spin(250);
-            assert_eq!(length(0), before + 1);
-            // Forward: split again
-            layout_history_forward(app);
-            assert!(first_child_is(g::gtk_paned_get_type()));
-            assert_eq!(SHOWS.get(), 2);
-            assert!(!can_go(false));
-            layout_history_forward(app); // at the end: nothing
-            assert_eq!(SHOWS.get(), 2);
-            // A tab moved to the other pane, the panel's shape the same: a step
-            let left = notebook_of(a.as_ref().expect("a tab"));
-            settle_history();
-            let without_c = length(0);
-            let c = editor_open_untitled(app, left.cast(), EDITOR_MODE_NOTEPAD);
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-            wait_length(0, without_c + 1);
-            settle_history();
-            let with_c = length(0);
-            assert_eq!(with_c, without_c + 1);
-            editor_move_tab_to(app, c.as_ref().expect("a new tab"), notebook_of(b.as_ref().expect("a tab")).cast(), -1, 0);
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-            wait_length(0, with_c + 1);
-            assert_eq!(length(0), with_c + 1);
-            layout_history_back(app);
-            // With a again, not with b (the step makes new notebooks: left is gone)
-            let holder_c = notebook_of(c.as_ref().expect("a tab"));
-            assert!(holder_c == notebook_of(a.as_ref().expect("a tab")));
-            assert!(holder_c != notebook_of(b.as_ref().expect("a tab")));
-            layout_history_forward(app);
-            assert!(!can_go(false));
-            // Back to the first: the explorer as it was
-            while can_go(true) {
-                layout_history_back(app);
-            }
-            assert_eq!(position(0), 0);
-            assert!((*app).workspaces[0].files_vis.get());
-            layout_history_back(app);
-            assert_eq!(position(0), 0);
-            // A change after stepping back drops the forward entries
-            toggle_files();
-            wait_length(0, 2);
-            assert_eq!(length(0), 2);
-            assert!(!can_go(false));
         }
+        assert_eq!(position(0), 0);
+        assert!(app.workspaces[0].files_vis.get());
+        layout_history_back(app);
+        assert_eq!(position(0), 0);
+        // A change after stepping back drops the forward entries
+        toggle_files();
+        wait_length(0, 2);
+        assert_eq!(length(0), 2);
+        assert!(!can_go(false));
         teardown();
     }
 
@@ -392,12 +236,12 @@ mod vte {
         {
             layout_history_init(app);
             // Switching workspace: ignored
-            (*app).switching_ws.set(true);
+            app.switching_ws.set(true);
             toggle_files();
             spin(250);
             assert_eq!(length(0), 1);
             toggle_files(); // back as recorded
-            (*app).switching_ws.set(false);
+            app.switching_ws.set(false);
             // A held layout: recorded once released
             app_layout_hold(app);
             toggle_files();
@@ -424,9 +268,9 @@ mod vte {
             assert_eq!(length(0), 3);
             // Flush while switching: the pending change dropped
             toggle_files();
-            (*app).switching_ws.set(true);
+            app.switching_ws.set(true);
             layout_history_flush(app);
-            (*app).switching_ws.set(false);
+            app.switching_ws.set(false);
             spin(250);
             assert_eq!(length(0), 3);
         }
@@ -443,13 +287,13 @@ mod vte {
             // Before init: nothing
             layout_history_workspace_changed(app);
             layout_history_reset_current(app);
-            assert!(!layout_history_is_made(&(*app).workspaces[0]));
+            assert!(!layout_history_is_made(&app.workspaces[0]));
             layout_history_init(app);
             toggle_files();
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             // Another workspace: seeded once
-            (*app).current_ws.set(1);
+            app.current_ws.set(1);
             terminal_workspace_shown(app, &app.workspaces[1]);
             let c = CHROME.get();
             layout_history_workspace_changed(app);
@@ -465,15 +309,15 @@ mod vte {
             assert_eq!(length(0), 2);
             // Removed: freed; NULL ignored
             layout_history_workspace_removed(&app.workspaces[1]);
-            assert!(!layout_history_is_made(&(*app).workspaces[1]));
+            assert!(!layout_history_is_made(&app.workspaces[1]));
             layout_history_workspace_removed(&app.workspaces[1]);
             // can_go out of range or NULL
-            (*app).current_ws.set(2);
+            app.current_ws.set(2);
             assert!(!can_go(true));
-            (*app).current_ws.set(-1);
+            app.current_ws.set(-1);
             assert!(!can_go(true));
             layout_history_back(app);
-            (*app).current_ws.set(0);
+            app.current_ws.set(0);
             assert!(can_go(true));
         }
         teardown();

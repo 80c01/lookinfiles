@@ -118,10 +118,7 @@ fn truncated_archive() {
     zb.add("a.txt", "some content here", false);
     let data = zb.finish_vec();
     // Drop the start of the file: offsets now point past the data
-    match ZipReader::from_bytes(&glib::Bytes::from(&data[20..])) {
-        Ok(zip) => assert!(zip.read(b"a.txt", 100).is_err()),
-        Err(_) => {}
-    }
+    if let Ok(zip) = ZipReader::from_bytes(&glib::Bytes::from(&data[20..])) { assert!(zip.read(b"a.txt", 100).is_err()) }
 }
 
 fn open_file() {

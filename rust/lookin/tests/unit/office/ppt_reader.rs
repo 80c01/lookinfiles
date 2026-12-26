@@ -392,8 +392,8 @@ fn shapes() {
     let bmp: &[u8] = pic.picture.as_ref().expect("a picture");
     assert_eq!(bmp.len(), 14 + 48);
     assert!(bmp[0] == b'B' && bmp[1] == b'M');
-    assert_eq!(bmp[2] as u32 | (bmp[3] as u32) << 8, 62);
-    assert_eq!(bmp[10] as u32 | (bmp[11] as u32) << 8, 14 + 40 + 4 * 256);
+    assert_eq!(bmp[2] as u32 | ((bmp[3] as u32) << 8), 62);
+    assert_eq!(bmp[10] as u32 | ((bmp[11] as u32) << 8), 14 + 40 + 4 * 256);
     assert_eq!(st(slide.notes.as_ref()).as_deref(), Some("Speak up"));
 }
 

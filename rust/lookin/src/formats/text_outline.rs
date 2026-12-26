@@ -186,7 +186,7 @@ impl TextOutline {
 
 fn print(o: &mut TextOutline, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) -> bool {
     o.blocks.sort_by(|x, y| x.first.cmp(&y.first).then(x.depth.cmp(&y.depth)));
-    o.headings.sort_by(|x, y| x.start.cmp(&y.start));
+    o.headings.sort_by_key(|x| x.start);
     let text = &o.text[..];
     let mut pending: Vec<(usize, c_int)> = Vec::new(); // open blocks shown: index, start
     let (mut next_token, mut next_heading, mut b, mut shown) = (0usize, 0usize, 0usize, 0usize);

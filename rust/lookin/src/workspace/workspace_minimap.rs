@@ -270,7 +270,7 @@ fn on_scroll(app: App, dx: f64, dy: f64) -> glib::Propagation {
     if step == 0 {
         return glib::Propagation::Proceed;
     }
-    { workspace_switch(app, (current + step + num) % num) };
+    workspace_switch(app, (current + step + num) % num);
     glib::Propagation::Stop
 }
 

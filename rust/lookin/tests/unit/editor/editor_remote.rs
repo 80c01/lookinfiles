@@ -7,24 +7,24 @@
 //! a missing file, a dead machine and a file over the editing cap, and the
 //! tab already open shown again. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use crate::support::display::{no_display, window};
+use crate::support::app::{app_new, label_page, new_notebook, spin};
+use crate::support::display::no_display;
+use crate::support::editor::list_tabs;
+use crate::support::gui::{buffer_text, window};
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{cstr, iterate, owned, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkTextBuffer;
+use crate::support::{setenv, tmp_dir, wait_for, Suite};
+use gtk4::prelude::*;
+use gtk4::TextBuffer;
+use lookin::core::app_types::App;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
-use crate::support::editor_raw::editor_find_tab;
+use lookin::editor::editor::editor_tab_of_path;
 use lookin::editor::editor_defs::EDIT_MAX_BYTES;
 use lookin::editor::editor_remote::{editor_remote_get_contents, editor_remote_open};
-use std::ffi::CStr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "editor_remote",
@@ -67,8 +67,7 @@ fn init() {
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /editor_remote \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let p = cstr(program.to_str().unwrap());
-        ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(program.to_str().map(str::as_bytes));
     let root = tmp_dir("editor-remote-XXXXXX");
     let t = target();
     let sock = ssh_session_control_path(&t).expect("control path");
@@ -85,32 +84,14 @@ fn fini() {
     let _ = std::process::Command::new("rm").arg("-rf").arg(root()).arg(RUNTIME.get().unwrap()).status();
 }
 
-fn spin_until(buffer: *mut GtkTextBuffer, before: &str, app: App, tabs: u32) {
-    let end = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < end {
-        let changed = buffer_text(buffer) != before;
-        if changed || { (*app).editors.borrow().len() as u32 } != tabs {
-            break;
-        }
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-    for _ in 0..50 {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+/// Until the preview's text is not before any more, or a tab opened
+fn spin_until(buffer: &TextBuffer, before: &str, app: App, tabs: usize) {
+    wait_for(Duration::from_secs(10), || text(buffer) != before || app.editors.borrow().len() != tabs);
+    spin(50);
 }
 
-fn buffer_text(buffer: *mut GtkTextBuffer) -> String {
-    // SAFETY: a live buffer; the text is g_malloc'd
-    unsafe {
-        let mut a = std::mem::zeroed();
-        let mut b = std::mem::zeroed();
-        g::gtk_text_buffer_get_bounds(buffer, &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text(buffer, &a, &b, 0)).unwrap()
-    }
+fn text(buffer: &TextBuffer) -> String {
+    buffer_text(buffer, false)
 }
 
 fn put(name: &str, data: &[u8]) {
@@ -132,79 +113,62 @@ fn get_contents() {
     assert!(error.matches(glib::FileError::Noent));
 }
 
-fn set_text(buffer: *mut GtkTextBuffer, text: &str) {
-    let t = cstr(text);
-    // SAFETY: a live buffer, a C string
-    unsafe { g::gtk_text_buffer_set_text(buffer, t.as_ptr(), -1) };
-}
-
-fn remote_open(app: App, name: &CStr, full: &CStr) {
-    editor_remote_open(app, name.to_bytes(), full.to_bytes());
+fn remote_open(app: App, name: &str) {
+    let folder = if name == "x.txt" { "dead" } else { "er" };
+    editor_remote_open(app, name.as_bytes(), format!("/virtual/{folder}/{name}").as_bytes());
 }
 
 fn open() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK initialized; a zeroed AppData given its buffer, notebook
-    // and window; the tabs it opens are live until the window goes
-    unsafe {
-        let app = crate::support::app::app_new();
-        (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        let win = window((*app).notebook.ptr());
-        (*app).window.set_ptr(win.cast());
-        let buf = (*app).buffer.ptr();
-        put("open.txt", b"line one\nline two\n");
-        // Missing, dead machine: the message in the preview buffer
-        set_text(buf, "before");
-        remote_open(app, c"none.txt", c"/virtual/er/none.txt");
-        spin_until(buf, "before", app, 0);
-        assert_eq!(buffer_text(buf), "[ Cannot read: none.txt ]");
-        set_text(buf, "before");
-        remote_open(app, c"x.txt", c"/virtual/dead/x.txt");
-        spin_until(buf, "before", app, 0);
-        assert_eq!(buffer_text(buf), "[ Cannot read: x.txt ]");
-        // Over the cap: too large; at the cap: opened
-        let big = vec![b'x'; EDIT_MAX_BYTES as usize + 1];
-        put("over.txt", &big);
-        set_text(buf, "before");
-        remote_open(app, c"over.txt", c"/virtual/er/over.txt");
-        spin_until(buf, "before", app, 0);
-        let want = format!("[ over.txt is too large to edit ({} bytes, limit {}) ]", EDIT_MAX_BYTES + 1, EDIT_MAX_BYTES);
-        assert_eq!(buffer_text(buf), want);
-        assert!((*app).editors.borrow().is_empty());
-        put("cap.txt", &big[..EDIT_MAX_BYTES as usize]);
-        remote_open(app, c"cap.txt", c"/virtual/er/cap.txt");
-        spin_until(buf, "before", app, 0);
-        assert_eq!((*app).editors.borrow().len() as u32, 1);
-        let cap = crate::support::editor::list_tabs(&(*app).editors).remove(0);
-        assert_eq!(g::gtk_text_buffer_get_char_count((*cap).buffer.ptr()) as i64, EDIT_MAX_BYTES);
-        // A text file: a tab with its text, named and with the remote path
-        set_text(buf, "before");
-        remote_open(app, c"open.txt", c"/virtual/er/open.txt");
-        spin_until(buf, "before", app, 1);
-        assert_eq!((*app).editors.borrow().len() as u32, 2);
-        let tab = editor_find_tab(app, c"/virtual/er/open.txt".as_ptr()).expect("a tab");
-        assert_eq!(CStr::from_ptr((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_str().unwrap(), "open.txt");
-        assert_eq!(buffer_text((*tab).buffer.ptr()), "line one\nline two"); // the final newline kept aside
-        assert_eq!(buffer_text(buf), "before");
-        // Opened again: that tab shown, no second one
-        let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
-        g::gtk_notebook_set_current_page(nb, 0);
-        remote_open(app, c"open.txt", c"/virtual/er/open.txt");
-        let end = Instant::now() + Duration::from_secs(5);
-        while g::gtk_notebook_get_current_page(nb) == 0 && Instant::now() < end {
-            if !iterate(false) {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-        assert_eq!((*app).editors.borrow().len() as u32, 2);
-        assert!(g::gtk_notebook_get_nth_page(nb, g::gtk_notebook_get_current_page(nb)) == (*tab).container.ptr());
-        g::gtk_window_destroy(win.cast());
-        for _ in 0..20 {
-            iterate(false);
-        }
-    }
+    let app = app_new();
+    let buf = &TextBuffer::new(None);
+    app.buffer.set(Some(buf));
+    let nb = new_notebook(app);
+    label_page(&nb, "preview", "Preview");
+    let win = window(&nb);
+    app.window.set(Some(&win));
+    put("open.txt", b"line one\nline two\n");
+    // Missing, dead machine: the message in the preview buffer
+    buf.set_text("before");
+    remote_open(app, "none.txt");
+    spin_until(buf, "before", app, 0);
+    assert_eq!(text(buf), "[ Cannot read: none.txt ]");
+    buf.set_text("before");
+    remote_open(app, "x.txt");
+    spin_until(buf, "before", app, 0);
+    assert_eq!(text(buf), "[ Cannot read: x.txt ]");
+    // Over the cap: too large; at the cap: opened
+    let big = vec![b'x'; EDIT_MAX_BYTES as usize + 1];
+    put("over.txt", &big);
+    buf.set_text("before");
+    remote_open(app, "over.txt");
+    spin_until(buf, "before", app, 0);
+    let want = format!("[ over.txt is too large to edit ({} bytes, limit {}) ]", EDIT_MAX_BYTES + 1, EDIT_MAX_BYTES);
+    assert_eq!(text(buf), want);
+    assert!(app.editors.borrow().is_empty());
+    put("cap.txt", &big[..EDIT_MAX_BYTES as usize]);
+    remote_open(app, "cap.txt");
+    spin_until(buf, "before", app, 0);
+    assert_eq!(app.editors.borrow().len(), 1);
+    let cap = list_tabs(&app.editors).remove(0);
+    assert_eq!(cap.buffer.get().unwrap().char_count() as i64, EDIT_MAX_BYTES);
+    // A text file: a tab with its text, named and with the remote path
+    buf.set_text("before");
+    remote_open(app, "open.txt");
+    spin_until(buf, "before", app, 1);
+    assert_eq!(app.editors.borrow().len(), 2);
+    let tab = editor_tab_of_path(app, b"/virtual/er/open.txt").expect("a tab");
+    assert_eq!(tab.name.get().as_deref(), Some(&b"open.txt"[..]));
+    assert_eq!(text(&tab.buffer.get().unwrap()), "line one\nline two"); // the final newline kept aside
+    assert_eq!(text(buf), "before");
+    // Opened again: that tab shown, no second one
+    nb.set_current_page(Some(0));
+    remote_open(app, "open.txt");
+    wait_for(Duration::from_secs(5), || nb.current_page() != Some(0));
+    assert_eq!(app.editors.borrow().len(), 2);
+    assert_eq!(nb.nth_page(nb.current_page()), tab.container.get());
+    win.destroy();
+    spin(20);
 }

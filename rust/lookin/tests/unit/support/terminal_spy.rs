@@ -3,13 +3,11 @@
 //! its own when it has none) and SHELL a fake that logs its folder then
 //! waits; next() gives the folder of the next shell opened.
 
-use crate::support::raw_slots::SetPtr;
-#[cfg(have_vte)]
-use crate::support::terminal_raw::terminal_init;
-use lookin::core::app_types::App;
 use super::{setenv, tmp_dir};
+use gtk4::prelude::*;
+use lookin::core::app_types::App;
 #[cfg(have_vte)]
-use lookin::terminal::terminal::{terminal_free, terminal_workspace_init, terminal_workspace_shown};
+use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -17,7 +15,8 @@ use std::path::PathBuf;
 struct Spy {
     dir: Option<PathBuf>,
     log: Option<PathBuf>,
-    own_panel: bool,
+    /// The panel made here, held (a Slot of AppData is weak)
+    own_panel: Option<gtk4::ScrolledWindow>,
 }
 
 thread_local! {
@@ -31,36 +30,31 @@ fn script(dir: &std::path::Path, name: &str, text: &str) {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// # Safety
-/// app is a live AppData, GTK initialized
-pub unsafe fn setup(app: App) {
+pub fn setup(app: App) {
     let dir = tmp_dir("term-spy-XXXXXX");
     let log = dir.join("log");
     setenv("TERM_SPY_LOG", log.to_str().unwrap());
     script(&dir, "shell", "#!/bin/sh\nprintf '%s\\n' \"$PWD\" >> \"$TERM_SPY_LOG\"\nexec cat > /dev/null\n");
     setenv("SHELL", dir.join("shell").to_str().unwrap());
-    unsafe {
-        let a = app;
-        let own = !a.term_scroll.is_set();
-        if own {
-            a.term_scroll.set_ptr(glib::gobject_ffi::g_object_ref_sink(gtk4::ffi::gtk_scrolled_window_new().cast()).cast());
-        }
-        if a.num_workspaces.get() < 1 {
-            a.num_workspaces.set(1);
-        }
-        // The panel exists with VTE only (terminal/terminal.rs)
-        #[cfg(have_vte)]
-        {
-            terminal_init(app, a.term_scroll.ptr().cast());
-            for i in 0..a.num_workspaces.get() as usize {
-                terminal_workspace_init(app, &a.workspaces[i]);
-            }
-            if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
-                terminal_workspace_shown(app, &a.workspaces[a.current_ws.get() as usize]);
-            }
-        }
-        SPY.with_borrow_mut(|s| *s = Spy { dir: Some(dir), log: Some(log), own_panel: own });
+    let own = (!app.term_scroll.is_set()).then(gtk4::ScrolledWindow::new);
+    if let Some(panel) = &own {
+        app.term_scroll.set(Some(panel.upcast_ref()));
     }
+    if app.num_workspaces.get() < 1 {
+        app.num_workspaces.set(1);
+    }
+    // The panel exists with VTE only (terminal/terminal.rs)
+    #[cfg(have_vte)]
+    {
+        terminal_init(app, app.term_scroll.get().and_downcast_ref());
+        for ws in &app.workspaces[..app.num_workspaces.get() as usize] {
+            terminal_workspace_init(app, ws);
+        }
+        if (0..app.num_workspaces.get()).contains(&app.current_ws.get()) {
+            terminal_workspace_shown(app, &app.workspaces[app.current_ws.get() as usize]);
+        }
+    }
+    SPY.set(Spy { dir: Some(dir), log: Some(log), own_panel: own });
 }
 
 /// The folder of the next shell opened (waits for its log, at most 10 s;
@@ -86,18 +80,14 @@ pub fn next() -> Option<String> {
     Some(text[..nl].to_string())
 }
 
-/// # Safety
-/// app is the AppData of setup()
-pub unsafe fn teardown(app: App) {
+/// The panel of setup() gone
+pub fn teardown(app: App) {
     let spy = SPY.take();
-    unsafe {
-        if spy.own_panel && (*app).term_scroll.is_set() {
-            glib::gobject_ffi::g_object_unref((*app).term_scroll.ptr().cast());
-            (*app).term_scroll.clear();
-        }
-        #[cfg(have_vte)]
-        terminal_free(app);
+    if spy.own_panel.is_some() {
+        app.term_scroll.clear();
     }
+    #[cfg(have_vte)]
+    terminal_free(app);
     if let Some(dir) = spy.dir {
         std::fs::remove_dir_all(dir).unwrap();
     }

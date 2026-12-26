@@ -11,32 +11,31 @@
 //! viewer_explorer_focused(). The worker's end is polled (5 s at most).
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{color_column_wrap, color_column_set, color_column_get};
-use crate::support::preview_raw::{load_file_content, monitor_file, preview_state_encoding, preview_state_name,
-                                  preview_state_path, preview_state_set_file};
-use lookin::explorer::explorer_row::RowObj;
-use lookin::explorer::tree_nav::tree_nav_tree;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, label_page, new_notebook, spin, text_view, with_tree};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
-use gtk4::gdk::ffi as gdk;
-use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_free, app_events_subscribe};
+use crate::support::gui::tags_at;
+use crate::support::{setenv, tmp_dir, wait_for, Suite};
+use gtk4::gdk::ffi as gd;
+use gtk4::prelude::*;
+use gtk4::{Label, Notebook, Orientation, ScrolledWindow, TextBuffer, TextView, Window, WrapMode};
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_LAYOUT_CHANGED,
+                               APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_types::{App, PREVIEW_BYTES, PREVIEW_THRESHOLD};
+use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use lookin::preview::preview_state::{preview_state_free, preview_state_kind, preview_state_page,
-                                     preview_state_pages, preview_state_raw, preview_state_set_from_editor,
-                                     preview_state_set_raw, preview_state_set_zoom, preview_state_zoom};
-use lookin::preview::viewer::{on_selection_changed, on_viewer_key_press, viewer_explorer_focused, viewer_goto,
-                              viewer_reload_preview, viewer_scroll_lines, viewer_scroll_page,
-                              viewer_show_preview_page};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::fs_watch::watch_file;
+use lookin::explorer::tree_nav::tree_nav_tree;
+use lookin::preview::preview_state::{self, preview_state_free, preview_state_kind, preview_state_page, preview_state_pages,
+                                     preview_state_raw, preview_state_set_from_editor, preview_state_set_raw,
+                                     preview_state_set_zoom, preview_state_zoom};
+use lookin::preview::viewer::*;
+use lookin::preview::viewer_text::load_file_content;
+use lookin::widgets::color_column;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::path::Path;
-use std::ptr::null;
-use lookin::core::app_events::{APP_EVENT_CLOSE_TAB, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "viewer",
@@ -44,9 +43,6 @@ pub const SUITE: Suite = Suite {
     cases: &[("files", files), ("keys", keys), ("selection", selection)],
     ..Suite::BASE
 };
-
-use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
-use lookin::core::app_types::{PREVIEW_BYTES, PREVIEW_THRESHOLD};
 
 thread_local! {
     /// The events seen, in order
@@ -74,125 +70,75 @@ fn on_close_tab(_app: App) {
 }
 
 struct World {
-    win: *mut g::GtkWidget,
-    view: *mut g::GtkWidget,
+    win: Window,
+    view: TextView,
+    nb: Notebook,
     app: App,
     dir: String,
 }
 
-fn now() -> i64 {
-    // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
-}
-
-fn spin(ms: i64) {
-    let end = now() + ms * 1000;
-    while now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
-        }
-    }
-}
-
-/// The reference count of the preview's cancellable, 0 without one
+/// How many hold the preview's cancellable (the application, its job), 0
+/// without one
 fn job_refs(w: &World) -> u32 {
-    // SAFETY: the app; a live cancellable when not NULL
-    unsafe {
-        let c = (*w.app).preview_cancellable.ptr();
-        if c.is_null() {
-            0
-        } else {
-            (*(c as *mut gobject::GObject)).ref_count
-        }
-    }
+    w.app.preview_cancellable.get().map_or(0, |c| c.ref_count() - 1)
 }
 
 /// The job done: no one but the app holds the preview's cancellable
 fn wait_job(w: &World) {
-    let end = now() + 5_000_000;
-    while now() < end {
-        if job_refs(w) <= 1 {
-            break;
-        }
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
-        }
-    }
-    assert!(job_refs(w) <= 1);
-    spin(20);
+    wait_for(Duration::from_secs(5), || job_refs(w) <= 1);
 }
 
 fn world_new() -> World {
     setenv("LANGUAGE", "C");
     clear_events();
     let dir = tmp_dir("test-viewer-XXXXXX").to_str().unwrap().to_string();
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    let w = unsafe {
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 700, 400);
-        let view = g::gtk_text_view_new();
-        let app: App = crate::support::app::app_new();
-        (*app).window.set_ptr(win.cast());
-        (*app).text_view.set_ptr(view);
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_hexpand(sw, 1);
-        g::gtk_widget_set_vexpand(sw, 1);
-        g::gtk_scrolled_window_set_child(sw.cast(), view);
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), color_column_wrap(sw, view),
-                                    g::gtk_label_new(c"Preview".as_ptr()));
-        (*app).settings_update(|s| s.color_column = 80);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"other".as_ptr()),
-                                    g::gtk_label_new(c"Other".as_ptr()));
-        crate::support::app::with_tree(app);
-        let tsw = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_size_request(tsw, 150, 200);
-        g::gtk_scrolled_window_set_child(tsw.cast(), (*app).tree_view.ptr().cast());
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), tsw);
-        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
-        g::gtk_window_set_child(win.cast(), bx);
-        g::gtk_window_present(win.cast());
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close_tab));
-        let tree = tree_nav_tree(app).expect("a tree");
-        let a = app;
-        let id = tree.connect_selection_changed(move |t| on_selection_changed(a, t));
-        app.selection_changed_id.replace(Some(id));
-        World { win, view, app, dir }
-    };
+    let app = app_new();
+    let win = Window::new();
+    win.set_default_size(700, 400);
+    app.window.set(Some(&win));
+    let view = text_view(app);
+    let sw = ScrolledWindow::new();
+    sw.set_hexpand(true);
+    sw.set_vexpand(true);
+    sw.set_child(Some(&view));
+    let nb = new_notebook(app);
+    nb.append_page(&color_column::wrap(&sw, &view), Some(&Label::new(Some("Preview"))));
+    app.settings_update(|s| s.color_column = 80);
+    label_page(&nb, "other", "Other");
+    with_tree(app);
+    let tsw = ScrolledWindow::new();
+    tsw.set_size_request(150, 200);
+    tsw.set_child(app.tree_view.get().as_ref());
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    bx.append(&tsw);
+    bx.append(&nb);
+    win.set_child(Some(&bx));
+    win.present();
+    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close_tab));
+    let tree = tree_nav_tree(app).expect("a tree");
+    let id = tree.connect_selection_changed(move |t| on_selection_changed(app, t));
+    app.selection_changed_id.replace(Some(id));
     spin(50);
-    w
+    World { win, view, nb, app, dir }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's app and window
-    unsafe {
-        gtk4::glib::prelude::ObjectExt::disconnect(&w.app.tree.get().unwrap(), w.app.selection_changed_id.take().unwrap());
-        if (*w.app).preview_cancellable.is_set() {
-            gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.ptr().cast());
-            wait_job(&w);
-            (*w.app).preview_cancellable.clear();
-            (*w.app).preview_cancellable.clear();
-        }
+    w.app.tree.get().unwrap().disconnect(w.app.selection_changed_id.take().unwrap());
+    if let Some(job) = w.app.preview_cancellable.get() {
+        job.cancel();
+        drop(job);
+        wait_job(&w);
+        w.app.preview_cancellable.clear();
     }
     spin(80); // a pending selection's frame wait
-    // SAFETY: as above
-    unsafe {
-        monitor_file(w.app, null());
-        g::gtk_window_destroy(w.win.cast());
-    }
+    watch_file(w.app, None);
+    w.win.destroy();
     spin(30);
-    // SAFETY: as above; the AppData kept: a watch's source may still hold it
-    unsafe {
-        gobject::g_object_unref((*w.app).tree.ptr().cast());
-        preview_state_free(w.app);
-        app_events_free(w.app);
-    }
+    // (the AppData kept: a watch's source may still hold it)
+    preview_state_free(w.app);
+    app_events_free(w.app);
     let _ = std::process::Command::new("chmod").args(["-R", "u+rwx", &w.dir]).status();
     let _ = std::process::Command::new("rm").args(["-rf", &w.dir]).status();
 }
@@ -203,28 +149,18 @@ fn make(w: &World, name: &str, data: &[u8]) -> String {
     path
 }
 
-fn iter() -> g::GtkTextIter {
-    // SAFETY: a plain structure, filled by GTK before use
-    unsafe { std::mem::zeroed() }
+fn buffer(w: &World) -> TextBuffer {
+    w.app.buffer.get().unwrap()
 }
 
-fn buffer(w: &World) -> *mut g::GtkTextBuffer {
-    (*w.app).buffer.ptr()
-}
-
+/// The text, paintables as U+FFFC: offsets kept
 fn text_of(w: &World) -> String {
-    let (mut a, mut b) = (iter(), iter());
-    // SAFETY: a live buffer; the text handed over
-    unsafe {
-        g::gtk_text_buffer_get_bounds(buffer(w), &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_slice(buffer(w), &a, &b, 1)).unwrap()
-    }
+    let b = buffer(w);
+    b.slice(&b.start_iter(), &b.end_iter(), true).into()
 }
 
 fn set_text(w: &World, t: &str) {
-    let c = cstr(t);
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_set_text(buffer(w), c.as_ptr(), -1) };
+    buffer(w).set_text(t);
 }
 
 fn basename(path: &str) -> String {
@@ -232,16 +168,11 @@ fn basename(path: &str) -> String {
 }
 
 fn load_content(w: &World, path: &str) {
-    let (n, p) = (cstr(&basename(path)), cstr(path));
-    // SAFETY: the app; two strings
-    unsafe { load_file_content(w.app, n.as_ptr(), p.as_ptr()) };
+    load_file_content(w.app, basename(path).as_bytes(), path.as_bytes());
 }
 
 fn set_file(w: &World, path: &str, name: Option<&str>) {
-    let p = cstr(path);
-    let n = name.map(cstr);
-    // SAFETY: the app; strings or NULL
-    unsafe { preview_state_set_file(w.app, p.as_ptr(), n.as_ref().map_or(null(), |c| c.as_ptr())) };
+    preview_state::set_file(w.app, Some(path.as_bytes()), name.map(str::as_bytes));
 }
 
 fn load(w: &World, path: &str) {
@@ -256,18 +187,8 @@ fn assert_text(w: &World, want: &str) {
 
 fn has_tag(w: &World, text: &str, tag: &str) -> bool {
     let t = text_of(w);
-    let Some(at) = t.find(text) else {
-        return false;
-    };
-    let offset = t[..at].chars().count() as c_int;
-    let name = cstr(tag);
-    let mut it = iter();
-    // SAFETY: a live buffer
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset(buffer(w), &mut it, offset);
-        let tt = g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buffer(w)), name.as_ptr());
-        !tt.is_null() && g::gtk_text_iter_has_tag(&it, tt) != 0
-    }
+    let Some(at) = t.find(text) else { return false };
+    tags_at(&buffer(w), t[..at].chars().count() as c_int).iter().any(|n| n == tag)
 }
 
 fn kind(w: &World) -> c_int {
@@ -275,18 +196,15 @@ fn kind(w: &World) -> c_int {
 }
 
 fn encoding(w: &World) -> Option<String> {
-    // SAFETY: the app; a string of the state
-    unsafe { borrowed(preview_state_encoding(w.app)).map(str::to_string) }
+    preview_state::encoding(w.app).map(|e| e.to_str().unwrap().to_string())
 }
 
 fn monospace(w: &World) -> bool {
-    // SAFETY: a live view
-    unsafe { g::gtk_text_view_get_monospace(w.view.cast()) != 0 }
+    w.view.is_monospace()
 }
 
-fn wrap_mode(w: &World) -> c_int {
-    // SAFETY: a live view
-    unsafe { g::gtk_text_view_get_wrap_mode(w.view.cast()) }
+fn wrap_mode(w: &World) -> WrapMode {
+    w.view.wrap_mode()
 }
 
 fn set_raw(w: &World, raw: bool) {
@@ -313,7 +231,7 @@ fn files() {
     assert_eq!(kind(&w), FILE_KIND_TEXT);
     assert_eq!(encoding(&w).as_deref(), Some("UTF-8"));
     assert!(monospace(&w));
-    assert_eq!(wrap_mode(&w), g::GTK_WRAP_NONE);
+    assert_eq!(wrap_mode(&w), WrapMode::None);
     // Markdown rendered, then raw
     let md = make(&w, "doc.md", b"# Title\n\nSome *text*.\n");
     load(&w, &md);
@@ -324,7 +242,7 @@ fn files() {
     assert!(has_tag(&w, "Title", "md_h1"));
     assert_eq!(kind(&w), FILE_KIND_MARKDOWN);
     assert!(!monospace(&w));
-    assert_eq!(wrap_mode(&w), g::GTK_WRAP_WORD_CHAR);
+    assert_eq!(wrap_mode(&w), WrapMode::WordChar);
     set_raw(&w, true);
     load(&w, &md);
     assert_text(&w, "# Title\n\nSome *text*.");
@@ -334,16 +252,13 @@ fn files() {
     load(&w, &bin);
     assert!(text_of(&w).contains("01 02 03 00 ff"));
     // Code (a shebang of no known language too) gets the colour column, plain text not
-    // SAFETY: a live view
-    unsafe { color_column_set(w.view, 0) };
+    color_column::set(&w.view, 0);
     let plain = make(&w, "plain", b"hi there\n");
     load(&w, &plain);
-    // SAFETY: a live view
-    assert_eq!(unsafe { color_column_get(w.view) }, 0);
+    assert_eq!(color_column::get(&w.view), 0);
     let tool = make(&w, "tool", b"#!/opt/zork-interp\nhi there\n");
     load(&w, &tool);
-    // SAFETY: a live view
-    assert_eq!(unsafe { color_column_get(w.view) }, 80);
+    assert_eq!(color_column::get(&w.view), 80);
     // Big binary data: its first PREVIEW_BYTES dumped
     let bigbin_data: Vec<u8> = (0..100000).map(|i: i32| if i % 7 == 0 { 0 } else { (0xf0 + i % 9) as u8 }).collect();
     let bigbin = make(&w, "big.bin", &bigbin_data);
@@ -400,7 +315,7 @@ fn files() {
     world_free(w);
 }
 
-fn key(w: &World, keyval: c_int, mods: gdk::GdkModifierType) -> bool {
+fn key(w: &World, keyval: c_int, mods: gd::GdkModifierType) -> bool {
     on_viewer_key_press(w.app, keyval as c_uint, mods) != 0
 }
 
@@ -420,39 +335,39 @@ fn keys() {
     let pages = preview_state_pages(w.app);
     if pages > 0 {
         assert_eq!(page(&w), 0);
-        assert!(key(&w, gdk::GDK_KEY_Page_Down, 0));
+        assert!(key(&w, gd::GDK_KEY_Page_Down, 0));
         wait_job(&w);
         assert_eq!(page(&w), 1);
-        assert!(key(&w, gdk::GDK_KEY_Page_Up, 0));
+        assert!(key(&w, gd::GDK_KEY_Page_Up, 0));
         wait_job(&w);
         assert_eq!(page(&w), 0);
-        assert!(key(&w, gdk::GDK_KEY_Page_Up, 0)); // at the first: stays
+        assert!(key(&w, gd::GDK_KEY_Page_Up, 0)); // at the first: stays
         assert_eq!(page(&w), 0);
         // Raw: PgDn scrolls the text, the page stays
-        assert!(key(&w, gdk::GDK_KEY_m, 0));
+        assert!(key(&w, gd::GDK_KEY_m, 0));
         wait_job(&w);
-        assert!(key(&w, gdk::GDK_KEY_Page_Down, 0));
+        assert!(key(&w, gd::GDK_KEY_Page_Down, 0));
         wait_job(&w);
         assert_eq!(page(&w), 0);
-        assert!(key(&w, gdk::GDK_KEY_m, 0));
+        assert!(key(&w, gd::GDK_KEY_m, 0));
         wait_job(&w);
     }
     // m: raw and back, the layout told
     let md = make(&w, "doc.md", b"# Title\n");
     load(&w, &md);
     clear_events();
-    assert!(key(&w, gdk::GDK_KEY_m, 0));
+    assert!(key(&w, gd::GDK_KEY_m, 0));
     assert!(raw(&w));
     wait_job(&w);
     assert_text(&w, "# Title");
     assert!(events().contains("[layout]"));
-    assert!(key(&w, gdk::GDK_KEY_m, 0));
+    assert!(key(&w, gd::GDK_KEY_m, 0));
     assert!(!raw(&w));
     wait_job(&w);
     // Not on plain text
     let a = make(&w, "a.txt", b"a\n");
     load(&w, &a);
-    assert!(!key(&w, gdk::GDK_KEY_m, 0));
+    assert!(!key(&w, gd::GDK_KEY_m, 0));
     assert!(!raw(&w));
     // Scrolling: the keys and the functions
     let mut lines = String::new();
@@ -462,16 +377,9 @@ fn keys() {
     let lp = make(&w, "long.txt", lines.as_bytes());
     load(&w, &lp);
     spin(100);
-    // SAFETY: a live view
-    let v = unsafe { g::gtk_scrollable_get_vadjustment(w.view.cast()) };
-    let value = || {
-        // SAFETY: a live adjustment
-        unsafe { g::gtk_adjustment_get_value(v) }
-    };
-    let upper = || {
-        // SAFETY: a live adjustment
-        unsafe { g::gtk_adjustment_get_upper(v) }
-    };
+    let v = w.view.vadjustment().unwrap();
+    let value = || v.value();
+    let upper = || v.upper();
     assert_eq!(value(), 0.0);
     viewer_scroll_lines(w.app, 3);
     let three = value();
@@ -479,52 +387,39 @@ fn keys() {
     viewer_scroll_lines(w.app, -3);
     assert_eq!(value(), 0.0);
     viewer_scroll_page(w.app, 1);
-    // SAFETY: a live adjustment
-    assert_eq!(value(), unsafe { g::gtk_adjustment_get_page_size(v) });
+    assert_eq!(value(), v.page_size());
     viewer_scroll_page(w.app, -1);
     assert_eq!(value(), 0.0);
-    assert!(key(&w, gdk::GDK_KEY_Down, 0));
+    assert!(key(&w, gd::GDK_KEY_Down, 0));
     assert_eq!(value(), three / 3.0);
-    assert!(key(&w, gdk::GDK_KEY_Up, 0));
+    assert!(key(&w, gd::GDK_KEY_Up, 0));
     assert_eq!(value(), 0.0);
     viewer_goto(w.app, 0);
-    let cap = now() + 3_000_000; // the view validates its lines as it goes
-    while value() < upper() / 2.0 && now() < cap {
-        spin(10);
-    }
+    wait_for(Duration::from_secs(3), || value() >= upper() / 2.0);
     assert!(value() >= upper() / 2.0);
     spin(200);
     viewer_goto(w.app, 1);
-    let cap = now() + 3_000_000;
-    while value() > 20.0 && now() < cap {
-        spin(10);
-    }
+    wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0); // its first line in view (under the padding)
     // End: the last line; Home: the first
-    assert!(key(&w, gdk::GDK_KEY_End, 0));
-    let cap = now() + 3_000_000;
-    while value() < upper() / 2.0 && now() < cap {
-        spin(10);
-    }
+    assert!(key(&w, gd::GDK_KEY_End, 0));
+    wait_for(Duration::from_secs(3), || value() >= upper() / 2.0);
     assert!(value() >= upper() / 2.0);
     spin(200);
-    assert!(key(&w, gdk::GDK_KEY_Home, 0));
-    let cap = now() + 3_000_000;
-    while value() > 20.0 && now() < cap {
-        spin(10);
-    }
+    assert!(key(&w, gd::GDK_KEY_Home, 0));
+    wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0);
     // Vim keys: Ctrl+W c closes the tab
-    (*w.app).default_editor_mode.set(EDITOR_MODE_VIM);
+    w.app.default_editor_mode.set(EDITOR_MODE_VIM);
     clear_events();
-    assert!(key(&w, gdk::GDK_KEY_w, gdk::GDK_CONTROL_MASK));
-    assert!(key(&w, gdk::GDK_KEY_c, 0));
+    assert!(key(&w, gd::GDK_KEY_w, gd::GDK_CONTROL_MASK));
+    assert!(key(&w, gd::GDK_KEY_c, 0));
     assert_eq!(events(), "[close]");
-    (*w.app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    w.app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
     // Left / Right: the text view's own
-    assert!(!key(&w, gdk::GDK_KEY_Left, 0));
+    assert!(!key(&w, gd::GDK_KEY_Left, 0));
     // An unknown key: not the viewer's
-    assert!(!key(&w, gdk::GDK_KEY_y, 0));
+    assert!(!key(&w, gd::GDK_KEY_y, 0));
     world_free(w);
 }
 
@@ -539,29 +434,25 @@ fn select(w: &World, row: &RowObj) -> bool {
 
 /// Select row, then wait for the explorer's frame and the preview's job
 fn select_row_now(w: &World, row: &RowObj) {
-    assert!(select(w, &row));
+    assert!(select(w, row));
     spin(300); // the explorer's frame (50 ms at most), under load too
     wait_job(w);
 }
 
-fn current_page(w: &World) -> c_int {
-    // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_get_current_page((*w.app).notebook.ptr().cast()) }
+fn current_page(w: &World) -> Option<u32> {
+    w.nb.current_page()
 }
 
-fn set_page(w: &World, n: c_int) {
-    // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_set_current_page((*w.app).notebook.ptr().cast(), n) };
+fn set_page(w: &World, n: u32) {
+    w.nb.set_current_page(Some(n));
 }
 
 fn state_path(w: &World) -> Option<String> {
-    // SAFETY: the app; a string of the state
-    unsafe { borrowed(preview_state_path(w.app)).map(str::to_string) }
+    preview_state::path(w.app).map(|s| String::from_utf8(s).unwrap())
 }
 
 fn state_name(w: &World) -> Option<String> {
-    // SAFETY: the app; a string of the state
-    unsafe { borrowed(preview_state_name(w.app)).map(str::to_string) }
+    preview_state::name(w.app).map(|s| String::from_utf8(s).unwrap())
 }
 
 /// Rows without a file, selected one after the other
@@ -613,7 +504,7 @@ fn selection() {
     assert_text(&w, "alpha");
     assert_eq!(state_path(&w).as_deref(), Some(a.as_str()));
     assert_eq!(state_name(&w).as_deref(), Some("a.txt"));
-    assert_eq!(current_page(&w), 0);
+    assert_eq!(current_page(&w), Some(0));
     // the status again once the content gave the file's type
     assert_eq!(events(), "[layout][status][status]");
     // Another: raw and zoom reset for another name
@@ -663,15 +554,15 @@ fn selection() {
     assert_text(&w, "beta");
     // Edited in a tab: its changes stay there, only a note is saved
     let app = w.app;
-    let buffer = gtk4::TextBuffer::new(None);
+    let buffer = TextBuffer::new(None);
     let tab = crate::support::editor::tab_new(app, Some(&a));
     tab.buffer.set(Some(&buffer));
-    gtk4::prelude::TextBufferExt::set_text(&buffer, "mine");
+    buffer.set_text("mine");
     crate::support::editor::list_push(&app.editors, &tab);
     select_row_now(&w, &ra);
     assert_text(&w, "alpha");
     assert_eq!(std::fs::read(&a).unwrap(), b"alpha\n");
-    assert!(gtk4::prelude::TextBufferExt::is_modified(&buffer));
+    assert!(buffer.is_modified());
     crate::support::editor::list_remove(&app.editors, &tab);
     select_row_now(&w, &rb);
     // Shown from the editor: the explorer's row comes back when it has the
@@ -684,9 +575,9 @@ fn selection() {
     viewer_explorer_focused(w.app);
     wait_job(&w);
     assert_text(&w, "beta");
-    assert_eq!(current_page(&w), 1);
+    assert_eq!(current_page(&w), Some(1));
     viewer_show_preview_page(w.app);
-    assert_eq!(current_page(&w), 0);
+    assert_eq!(current_page(&w), Some(0));
     // Not from the editor: nothing
     set_text(&w, "left");
     viewer_explorer_focused(w.app);

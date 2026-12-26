@@ -5,6 +5,7 @@
 use super::vim_engine::*;
 use super::vim_engine_goto::{goto_alternate, goto_change, goto_file};
 use gtk4::prelude::*;
+use crate::vim::vim_text::push_n;
 use crate::glib::{unichar_isspace, unichar_tolower};
 use super::vim_engine_ex::{cmdline_open, substitute_repeat, word_under_cursor};
 use super::vim_engine_ex_cmds::ex_line;
@@ -81,15 +82,11 @@ fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: boo
             set_vcol(&mut it, vc, ts);
             let v = vcol(&it, ts);
             let mut piece = Vec::new();
-            for _ in v..vc {
-                piece.push(b' ');
-            }
+            push_n(&mut piece, b' ', vc - v);
             for c in 0..count {
                 piece.extend_from_slice(row);
                 if !it.ends_line() || c < count - 1 {
-                    for _ in strlen(row) as c_int..width {
-                        piece.push(b' ');
-                    }
+                    push_n(&mut piece, b' ', width - (strlen(row) as c_int));
                 }
             }
             if it.ends_line() {
@@ -939,7 +936,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
                 beep(e);
             }
         }
-        _ if [b'e', b'y', b'd', b'u', b'f', b'b'].iter().any(|&c| kk == ctrl(c)) => scroll_page(e, kk, count),
+        _ if b"eydufb".iter().any(|&c| kk == ctrl(c)) => scroll_page(e, kk, count),
         _ if kk == ctrl(b'o') => jump_older(e, n, true),
         _ if kk == ctrl(b']') => {
             if !host_goto_definition(e, false) {

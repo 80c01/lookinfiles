@@ -4,13 +4,15 @@
 //! until a condition holds, the widgets and labels of a view looked up
 //! (the old tests/git_view_test.h).
 
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use super::gui;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+pub use super::app::spin;
 
 thread_local! {
     static TMP: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -84,75 +86,30 @@ pub fn commit(root: &Path, rel: &str, text: &str, message: &str) {
     git(root, &["commit", "-q", "-m", message]);
 }
 
-/// The main loop run for ms
-pub fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !super::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-fn find(w: *mut GtkWidget, t: glib::ffi::GType, n: &mut i32) -> *mut GtkWidget {
-    // SAFETY: w is a live widget
-    unsafe {
-        if glib::gobject_ffi::g_type_check_instance_is_a(w.cast(), t) != 0 {
-            if *n == 0 {
-                return w;
-            }
-            *n -= 1;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let found = find(c, t, n);
-            if !found.is_null() {
-                return found;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    std::ptr::null_mut()
-}
-
-/// The n-th widget of type t under w (depth first, w included), or NULL
-pub fn nth(w: *mut GtkWidget, t: glib::ffi::GType, n: i32) -> *mut GtkWidget {
-    let mut n = n;
-    find(w, t, &mut n)
-}
-
-fn labels_in(w: *mut GtkWidget, s: &mut String) {
-    // SAFETY: w is a live widget
-    unsafe {
-        if g::gtk_widget_get_visible(w) == 0 {
-            return;
-        }
-        if glib::gobject_ffi::g_type_check_instance_is_a(w.cast(), g::gtk_label_get_type()) != 0 {
-            s.push_str(&CStr::from_ptr(g::gtk_label_get_text(w.cast())).to_string_lossy());
-            s.push('|');
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            labels_in(c, s);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-}
-
 /// The text of every visible label under w, each followed by "|", after a
 /// first "|"
-pub fn labels(w: *mut GtkWidget) -> String {
+pub fn labels(w: impl AsRef<Widget>) -> String {
+    fn add(w: &Widget, s: &mut String) {
+        if !w.get_visible() {
+            return;
+        }
+        if let Some(label) = w.downcast_ref::<gtk4::Label>() {
+            s.push_str(&label.text());
+            s.push('|');
+        }
+        gui::children(w).iter().for_each(|c| add(c, s));
+    }
     let mut s = String::from("|");
-    labels_in(w, &mut s);
+    add(w.as_ref(), &mut s);
     s
 }
 
 /// The main loop run until the labels under w hold text (5 s at most):
 /// whether they do
-pub fn wait_label(w: *mut GtkWidget, text: &str) -> bool {
+pub fn wait_label(w: impl AsRef<Widget>, text: &str) -> bool {
     let end = Instant::now() + Duration::from_secs(5);
     loop {
-        let all = labels(w);
+        let all = labels(&w);
         let found = all.contains(text);
         if !found && Instant::now() >= end && std::env::var_os("GV_SHOW").is_some() {
             eprintln!("labels: {all}");
@@ -169,7 +126,7 @@ pub fn wait_label(w: *mut GtkWidget, text: &str) -> bool {
     }
 }
 
-pub fn has_label(w: *mut GtkWidget, text: &str) -> bool {
+pub fn has_label(w: impl AsRef<Widget>, text: &str) -> bool {
     let all = labels(w);
     let found = all.contains(text);
     if !found && std::env::var_os("GV_SHOW").is_some() {

@@ -13,19 +13,17 @@
 //! (support/terminal_spy.rs), their docker the fake one. Needs a display:
 //! skipped without one.
 
-use crate::support::raw::{app_notice, app_notice_get};
-use gtk4::prelude::ObjectType as _;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, keep, new_tree, notice, notice_clear, spin};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
+use crate::support::gui::markup_text;
+use crate::support::{setenv, terminal_spy, tmp_dir, Suite};
+use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_types::App;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::explorer::machine_containers::{machine_containers_action_selected, machine_containers_activate_selected,
                                            machine_containers_append, machine_containers_forget,
                                            machine_containers_owns_selected, machine_containers_restore_expanded,
@@ -33,10 +31,11 @@ use lookin::explorer::machine_containers::{machine_containers_action_selected, m
                                            machine_containers_selected_machine_row, machine_containers_set_expanded,
                                            machine_containers_terminal_selected, machine_containers_toggle_selected};
 use lookin::explorer::remote_store::{add_machine, MachineRef, RemoteMachine};
+use lookin::explorer::tree_nav::tree_nav_tree;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
-use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "machine_containers",
@@ -94,8 +93,7 @@ fn init() {
     let ssh = format!("{runtime}/ssh");
     std::fs::write(&ssh, FAKE_SSH).unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let p = cstr(&ssh);
-        ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(Some(ssh.as_bytes()));
     setenv("FAKE_DIR", &fake_dir);
     setenv("PATH", &format!("{fake_dir}/bin-local:{fake_dir}/tools"));
     FAKE_DIR.set(fake_dir);
@@ -181,21 +179,6 @@ fn set_connected(yes: bool) {
     rm().borrow_mut().is_connected = yes;
 }
 
-fn now() -> i64 {
-    // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
-}
-
-fn spin(ms: i64) {
-    let end = now() + ms * 1000;
-    while now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
-        }
-    }
-}
-
 /// A child of this process still runs: the fake docker or the ssh stand-in
 fn has_children() -> bool {
     let Ok(dir) = std::fs::read_dir("/proc/self/task") else { return false };
@@ -213,10 +196,10 @@ fn has_children() -> bool {
 /// Spin ms, then until the commands started meanwhile are done (up to 10
 /// s) and their answers read: no fixed wait is long enough on a loaded
 /// machine
-fn settle(ms: i64) {
+fn settle(ms: u64) {
     spin(ms);
-    let end = now() + 10_000_000;
-    while has_children() && now() < end {
+    let end = Instant::now() + Duration::from_secs(10);
+    while has_children() && Instant::now() < end {
         spin(20);
     }
     spin(100);
@@ -225,33 +208,26 @@ fn settle(ms: i64) {
 fn setup() {
     if APP.get().is_none() {
         calls_clear();
-        // SAFETY: GTK started; a zeroed AppData and machine (kept, as in the C)
-        unsafe {
-            let app = crate::support::app::app_new();
-            APP.set(Some(app));
-            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-            let mut m = RemoteMachine::new();
-            m.set_id(Some(b"rem_r"));
-            m.set_name(Some(b"Server"));
-            m.set_host(Some(HOST.as_bytes()));
-            m.set_remote_path(Some(b"/"));
-            m.set_mount_point(Some(b"/virtual/r"));
-            m.is_connected = true;
-            let rm = add_machine(app, m);
-            RM.set(Some(rm.clone()));
-            let t = rm.borrow().target();
-            let sock = ssh_session_control_path(&t).unwrap();
-            // the master is "up" (the C ignored a failure here)
-            let _ = std::fs::write(&sock, "");
-            vfs_mount(b"/virtual/r", &t, Some(b"/"));
-            let tr = crate::support::app::new_tree(app);
-            let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), tr.widget().as_ptr());
-            let win = g::gtk_window_new();
-            g::gtk_window_set_child(win.cast(), scroll);
-            g::gtk_window_present(win.cast());
-            crate::support::terminal_spy::setup(app);
-        }
+        let app = app_new();
+        APP.set(Some(app));
+        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        let mut m = RemoteMachine::new();
+        m.set_id(Some(b"rem_r"));
+        m.set_name(Some(b"Server"));
+        m.set_host(Some(HOST.as_bytes()));
+        m.set_remote_path(Some(b"/"));
+        m.set_mount_point(Some(b"/virtual/r"));
+        m.is_connected = true;
+        let rm = add_machine(app, m);
+        RM.set(Some(rm.clone()));
+        let t = rm.borrow().target();
+        let sock = ssh_session_control_path(&t).unwrap();
+        // the master is "up" (the C ignored a failure here)
+        let _ = std::fs::write(&sock, "");
+        vfs_mount(b"/virtual/r", &t, Some(b"/"));
+        let scroll = gtk4::ScrolledWindow::builder().child(&new_tree(app).widget()).build();
+        keep(gtk4::Window::builder().child(&scroll).build()).present();
+        terminal_spy::setup(app);
     }
     for host in ["local", "remote"] {
         install(host, "docker", true);
@@ -262,14 +238,11 @@ fn setup() {
         put(host, "docker.act.status", None);
     }
     set_connected(true);
-    // SAFETY: the app and its tree
-    unsafe {
-        machine_containers_forget(None);
-        machine_containers_set_expanded(true);
-        tree().root().remove_children();
-        (*app()).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        app_notice(app(), null(), 0);
-    }
+    machine_containers_forget(None);
+    machine_containers_set_expanded(true);
+    tree().root().remove_children();
+    app().sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    notice_clear(app());
     spin(50);
     calls_clear();
     take_log("local");
@@ -281,21 +254,16 @@ fn is(row: &RowObj, t: &str) -> bool {
 }
 
 fn rows_text(s: &mut String, row: &RowObj) {
-    // SAFETY: live rows and their strings
-    unsafe {
-        for i in 0..row.n_children() {
-            let c = row.child(i).expect("a child");
-            s.push_str(&format!(" {} {}", c.type_name(), c.name()));
-            if !c.badge().is_empty() {
-                let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
-                s.push_str(&format!(" [{}]", owned(plain).unwrap_or_default()));
-            }
-            if c.n_children() > 0 {
-                s.push_str(&format!(" {}{{", if tree().is_expanded(&c) { "+" } else { "-" }));
-                rows_text(s, &c);
-                s.push_str(" }");
-            }
+    for i in 0..row.n_children() {
+        let c = row.child(i).expect("a child");
+        s.push_str(&format!(" {} {}", c.type_name(), c.name()));
+        if !c.badge().is_empty() {
+                        s.push_str(&format!(" [{}]", markup_text(&c.badge())));
+        }
+        if c.n_children() > 0 {
+            s.push_str(&format!(" {}{{", if tree().is_expanded(&c) { "+" } else { "-" }));
+            rows_text(s, &c);
+            s.push_str(" }");
         }
     }
 }
@@ -427,7 +395,7 @@ fn disconnected_meanwhile() {
     // Asked again when expanded: listed then
     assert!(!toggled(&find_row(LOCAL_MACHINE_ROW, None, 0), true));
     assert!(!toggled(&find_row("remote", Some("rem_r"), 0), true));
-    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES); // not shown: no redraw
+    app().sidebar_view.set(SIDEBAR_VIEW_FILES); // not shown: no redraw
     settle(600);
     assert_eq!(calls(), "");
     assert_eq!(rebuild(true), ROWS);
@@ -450,7 +418,7 @@ fn listed_once() {
 }
 
 fn select(row: &RowObj) -> bool {
-    tree().select(&row)
+    tree().select(row)
 }
 
 fn owns_selected() -> bool {
@@ -462,7 +430,7 @@ fn selected_machine_row() -> Option<RowObj> {
 }
 
 fn is_expanded(row: &RowObj) -> bool {
-    tree().is_expanded(&row)
+    tree().is_expanded(row)
 }
 
 fn call(f: fn(App)) {
@@ -471,11 +439,6 @@ fn call(f: fn(App)) {
 
 fn action(a: c_int) {
     machine_containers_action_selected(app(), a);
-}
-
-fn notice() -> Option<String> {
-    // SAFETY: the app; the notice kept by app_events
-    unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())).map(str::to_string) }
 }
 
 /// The hint row of a Docker row without containers: its keys do nothing
@@ -577,35 +540,35 @@ fn selection_and_keys() {
     // c: stopped, its notice, listed again
     calls_clear();
     call(machine_containers_toggle_selected);
-    assert_eq!(notice().as_deref(), Some("Stopping web…"));
+    assert_eq!(notice(app()).as_deref(), Some("Stopping web…"));
     settle(600);
-    assert_eq!(notice().as_deref(), Some("web stopped"));
+    assert_eq!(notice(app()).as_deref(), Some("web stopped"));
     assert_eq!(take_log("local"), format!("docker stop a1\n{}", ps_line()));
     // Restarted; a failure as notice
     rebuild(true);
     assert!(select(&find_row("container", Some("a1"), 0)));
     action(CONTAINER_RESTART);
     settle(600);
-    assert_eq!(notice().as_deref(), Some("web restarted"));
+    assert_eq!(notice(app()).as_deref(), Some("web restarted"));
     put("local", "docker.act", Some("Error response from daemon: No such container: a1\n"));
     put("local", "docker.act.status", Some("1"));
     rebuild(true);
     assert!(select(&find_row("container", Some("a1"), 0)));
     action(CONTAINER_START);
-    assert_eq!(notice().as_deref(), Some("Starting web…"));
+    assert_eq!(notice(app()).as_deref(), Some("Starting web…"));
     settle(600);
-    assert_eq!(notice().as_deref(), Some("web: Error response from daemon: No such container: a1"));
+    assert_eq!(notice(app()).as_deref(), Some("web: Error response from daemon: No such container: a1"));
     // A stopped container: no terminal; c starts it
     rebuild(true);
     assert!(select(&find_row("container", Some("b2"), 0)));
     calls_clear();
     call(machine_containers_terminal_selected);
     assert_eq!(calls(), "");
-    assert_eq!(notice().as_deref(), Some("db is stopped: start it first (c)"));
+    assert_eq!(notice(app()).as_deref(), Some("db is stopped: start it first (c)"));
     put("local", "docker.act.status", None);
     call(machine_containers_toggle_selected);
     settle(600);
-    assert_eq!(notice().as_deref(), Some("db started"));
+    assert_eq!(notice(app()).as_deref(), Some("db started"));
     // The remote container: its machine's name, a terminal through ssh
     rebuild(true);
     take_log("remote");
@@ -626,16 +589,15 @@ fn selection_and_keys() {
     action(CONTAINER_STOP);
     settle(800);
     assert!(take_log("remote").starts_with("docker stop a1\n"));
-    assert_eq!(notice().as_deref(), Some("web stopped"));
+    assert_eq!(notice(app()).as_deref(), Some("web stopped"));
     // Disconnected: nothing
     set_connected(false);
     calls_clear();
-    // SAFETY: the app
-    unsafe { app_notice(app(), null(), 0) };
+    notice_clear(app());
     call(machine_containers_terminal_selected);
     action(CONTAINER_START);
     assert_eq!(calls(), "");
-    assert_eq!(notice(), None);
+    assert_eq!(notice(app()), None);
     set_connected(true);
     spin(300);
 }

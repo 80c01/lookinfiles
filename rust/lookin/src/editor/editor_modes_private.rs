@@ -8,7 +8,6 @@ use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::glib::Gboolean;
-use gtk4::ffi::GtkWidget;
 use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
@@ -64,6 +63,7 @@ pub struct EmacsIsearchStep {
 
 /// EditorModeState: mode-specific data for one EditorTab, owned by the tab
 /// (editor_modes_init_tab() boxes it, editor_modes_free_tab() drops it)
+#[derive(Default)]
 pub struct EditorModeState {
     pub tab: std::rc::Weak<EditorTab>,
     pub app: Option<App>,
@@ -169,116 +169,6 @@ pub struct EditorModeState {
     pub diag_shown: Gboolean,
 }
 
-impl Default for EditorModeState {
-    fn default() -> Self {
-        Self {
-            tab: Default::default(),
-            app: None,
-            tags_initialized: Default::default(),
-            np_box: Default::default(),
-            np_find_bar: Default::default(),
-            np_find_entry: Default::default(),
-            np_replace_entry: Default::default(),
-            np_replace_box: Default::default(),
-            np_file_label: Default::default(),
-            np_status_label: Default::default(),
-            np_info_label: Default::default(),
-            np_save_bar: Default::default(),
-            np_save_entry: Default::default(),
-            np_goto_bar: Default::default(),
-            np_goto_entry: Default::default(),
-            np_chord_k: Default::default(),
-            np_ms: Default::default(),
-            np_me: Default::default(),
-            np_origin: Default::default(),
-            np_setting: Default::default(),
-            np_replacing: Default::default(),
-            emacs_box: Default::default(),
-            emacs_modeline: Default::default(),
-            emacs_ml_status: Default::default(),
-            emacs_ml_bufname: Default::default(),
-            emacs_ml_modes: Default::default(),
-            emacs_ml_pos: Default::default(),
-            emacs_ml_linecol: Default::default(),
-            emacs_ml_vc: Default::default(),
-            emacs_minibuffer: Default::default(),
-            emacs_mb_prompt: Default::default(),
-            emacs_mb_entry: Default::default(),
-            emacs_mb_echo: Default::default(),
-            emacs_prefix: Default::default(),
-            emacs_mini_mode: Default::default(),
-            emacs_mark_active: Default::default(),
-            emacs_mark: Default::default(),
-            emacs_last_search: Default::default(),
-            emacs_last_regexp: Default::default(),
-            emacs_is_regexp: Default::default(),
-            emacs_is_base: Default::default(),
-            emacs_qr_find: Default::default(),
-            emacs_is_steps: Default::default(),
-            emacs_is_origin: Default::default(),
-            emacs_is_ms: Default::default(),
-            emacs_is_me: Default::default(),
-            emacs_is_has: Default::default(),
-            emacs_is_failing: Default::default(),
-            emacs_is_wrapped: Default::default(),
-            emacs_is_forward: Default::default(),
-            emacs_is_setting: Default::default(),
-            emacs_block_on: Default::default(),
-            emacs_block_eol: Default::default(),
-            emacs_block_view: Default::default(),
-            emacs_block_tick: Default::default(),
-            emacs_block_frames: Default::default(),
-            emacs_prompt_cb: Default::default(),
-            emacs_prompt_data: Default::default(),
-            emacs_completions: Default::default(),
-            emacs_complete_word: Default::default(),
-            emacs_universal_arg: Default::default(),
-            emacs_last_set_mark: Default::default(),
-            emacs_recenter_step: Default::default(),
-            emacs_auto_revert: Default::default(),
-            org_prefix: Default::default(),
-            org_revealing: Default::default(),
-            vim_box: Default::default(),
-            vim_statusline: Default::default(),
-            vim_sl_mode: Default::default(),
-            vim_sl_file: Default::default(),
-            vim_sl_ruler: Default::default(),
-            vim_sl_info: Default::default(),
-            vim_commandline: Default::default(),
-            vim_cl_prompt: Default::default(),
-            vim_cl_entry: Default::default(),
-            vim_cl_echo: Default::default(),
-            vim_sl_showcmd: Default::default(),
-            vim: Default::default(),
-            vim_cl_setting: Default::default(),
-            vim_cl_ctrl_r: Default::default(),
-            vim_echo_sticky: Default::default(),
-            vim_ctrl_w: Default::default(),
-            vim_hist_prefix: Default::default(),
-            vim_wild_label: Default::default(),
-            vim_wild: Default::default(),
-            vim_wild_orig: Default::default(),
-            vim_wild_at: Default::default(),
-            vim_wild_index: Default::default(),
-            vim_wild_first: Default::default(),
-            vim_cursor_placed: Default::default(),
-            diag_shown: Default::default(),
-        }
-    }
-}
-
-/// The raw pointer of a widget field of EditorModeState (NULL for None),
-/// for the C-shaped code not moved to gtk4-rs yet. Borrowed: valid while
-/// the state holds the widget
-pub trait WidgetPtr {
-    fn p(&self) -> *mut GtkWidget;
-}
-
-impl<T: gtk4::prelude::IsA<gtk4::Widget>> WidgetPtr for Option<T> {
-    fn p(&self) -> *mut GtkWidget {
-        self.as_ref().map_or(std::ptr::null_mut(), |w| gtk4::glib::object::ObjectType::as_ptr(w.upcast_ref::<gtk4::Widget>()))
-    }
-}
 
 /// The mode state of a tab, shared by its Ext slot and whoever uses it
 pub type ModeState = Rc<RefCell<EditorModeState>>;

@@ -159,7 +159,7 @@ fn run_coverage(files: &[PathBuf]) -> i32 {
     if l0 > 0 {
         println!("Most common extensions at L0:");
         let mut exts: Vec<_> = l0_ext.into_iter().collect();
-        exts.sort_by(|a, b| b.1.cmp(&a.1));
+        exts.sort_by_key(|a| std::cmp::Reverse(a.1));
         for (ext, n) in exts.into_iter().take(15) {
             println!("  {ext:<12} {n:>6}");
         }

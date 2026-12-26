@@ -608,7 +608,7 @@ fn search(query: Option<&[u8]>) -> Vec<Hit> {
         }
     }
     // Best score first, then the order of the guide (a stable sort)
-    found.sort_by(|a, b| b.score.cmp(&a.score));
+    found.sort_by_key(|a| std::cmp::Reverse(a.score));
     found.truncate(MAX_HITS);
     found
 }

@@ -289,7 +289,7 @@ pub fn debug_launch_python(chosen: Option<&[u8]>, root: Option<&[u8]>, dir: Opti
 /// one of another Python, which then runs python as the debuggee
 pub fn debug_launch_python_adapter(python: Option<&[u8]>, find: DebugFindFunc) -> DebugAdapterFound {
     let venv = python.and_then(ipynb_python::venv_of);
-    let own = python.is_some() && venv.as_deref().map_or(true, debug_launch_venv_has_debugpy);
+    let own = python.is_some() && venv.as_deref().is_none_or(debug_launch_venv_has_debugpy);
     match python.filter(|_| own) {
         Some(python) => {
             DebugAdapterFound { adapter: DEBUG_ADAPTER_DEBUGPY, argv: debug_launch_debugpy_argv(python),

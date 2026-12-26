@@ -4,14 +4,12 @@
 //! read while hidden, a reload after a commit. Needs a display
 //! and git.
 
-use crate::support::display::{self, no_display};
+use crate::support::gui::{keyboard_tooltip_at, nth, tooltip_at, window};
+use gtk4::prelude::*;
+use crate::support::display::no_display;
 use crate::support::git_view as gv;
 use crate::support::Suite;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
 use lookin::git::git_code_view::*;
-use std::ffi::c_int;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "git_code_view",
@@ -20,31 +18,12 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn bar_tip(bar: *mut GtkWidget, x: i32, keyboard: bool) -> bool {
-    // SAFETY: a live widget; the tooltip object is dropped after the signal
-    unsafe {
-        let tooltip = glib::gobject_ffi::g_object_new(g::gtk_tooltip_get_type(), null());
-        let mut shown: glib::ffi::gboolean = 0;
-        glib::gobject_ffi::g_signal_emit_by_name(
-            bar.cast(),
-            c"query-tooltip".as_ptr(),
-            x as c_int,
-            6 as c_int,
-            keyboard as glib::ffi::gboolean,
-            tooltip,
-            &mut shown as *mut glib::ffi::gboolean,
-        );
-        glib::gobject_ffi::g_object_unref(tooltip);
-        shown != 0
-    }
+fn bar_tip(bar: &gtk4::DrawingArea, x: i32) -> bool {
+    tooltip_at(bar, x, 6)
 }
 
 fn set_root(v: &GitCodeView, root: Option<&std::path::Path>, reload: bool) {
-    git_code_view_set_root(&v, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
-}
-
-fn widget_of(v: &GitCodeView) -> *mut GtkWidget {
-    glib::prelude::ObjectType::as_ptr(&git_code_view_widget(v))
+    git_code_view_set_root(v, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {
@@ -57,57 +36,54 @@ fn view() {
     let empty = gv::repo("empty");
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
-    // SAFETY: GTK initialized; the widgets live while v does
-    unsafe {
-        let v = git_code_view_new();
-        let w = widget_of(&v);
-        g::gtk_widget_set_size_request(w, 500, -1);
-        let holder = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(holder.cast(), w);
-        let win = display::window(holder);
-        set_root(&v, Some(&root), false);
-        assert!(gv::wait_label(w, " at HEAD"));
-        assert!(gv::has_label(w, "2 files, 5 lines, "));
-        assert!(!gv::has_label(w, "left out"));
-        assert!(gv::has_label(w, "|Language|Files|Lines|Non-Blank|Size|Share|"));
-        assert!(gv::has_label(w, "|C|1|3|2|"));
-        assert!(gv::has_label(w, "|Python|1|2|2|"));
-        assert!(gv::has_label(w, "60.0 %"));
-        assert!(gv::has_label(w, "40.0 %"));
-        let bar = gv::nth(w, g::gtk_drawing_area_get_type(), 0);
-        gv::spin(50);
-        let width = g::gtk_widget_get_width(bar);
-        assert!(width > 100);
-        assert!(bar_tip(bar, 1, false));
-        assert!(bar_tip(bar, width - 2, false));
-        assert!(!bar_tip(bar, 1, true));
-        assert!(!bar_tip(bar, width + 5, false));
-        assert!(!bar_tip(bar, -3, false));
-        // A commit: read again on a reload only
-        gv::write(&root, "app.min.js", "var a;\n");
-        gv::git(&root, &["add", "app.min.js"]);
-        gv::commit(&root, "c.c", "int c;\n", "More C");
-        set_root(&v, Some(&root), false);
-        gv::spin(200);
-        assert!(gv::has_label(w, "2 files, 5 lines, "));
-        set_root(&v, Some(&root), true);
-        assert!(gv::wait_label(w, "3 files, 6 lines, "));
-        assert!(gv::has_label(w, "1 file left out (binary, generated, vendored or too large)"));
-        set_root(&v, Some(&empty), false);
-        assert!(gv::wait_label(w, "No commits in this repository."));
-        set_root(&v, Some(&none), false);
-        assert!(gv::wait_label(w, "The files of this repository cannot be read."));
-        // Hidden: nothing read until shown
-        g::gtk_widget_set_visible(w, 0);
-        set_root(&v, Some(&root), false);
-        gv::spin(300);
-        assert!(!gv::has_label(w, " at HEAD"));
-        g::gtk_widget_set_visible(w, 1);
-        assert!(gv::wait_label(w, "3 files, 6 lines, "));
-        set_root(&v, None, false);
-        git_code_view_cancel(&v);
-        g::gtk_window_destroy(win.cast());
-    }
+    let v = git_code_view_new();
+    let w = &git_code_view_widget(&v);
+    w.set_size_request(500, -1);
+    let holder = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    holder.append(w);
+    let win = window(holder);
+    set_root(&v, Some(&root), false);
+    assert!(gv::wait_label(w, " at HEAD"));
+    assert!(gv::has_label(w, "2 files, 5 lines, "));
+    assert!(!gv::has_label(w, "left out"));
+    assert!(gv::has_label(w, "|Language|Files|Lines|Non-Blank|Size|Share|"));
+    assert!(gv::has_label(w, "|C|1|3|2|"));
+    assert!(gv::has_label(w, "|Python|1|2|2|"));
+    assert!(gv::has_label(w, "60.0 %"));
+    assert!(gv::has_label(w, "40.0 %"));
+    let bar = &nth::<gtk4::DrawingArea>(w, 0);
+    gv::spin(50);
+    let width = bar.width();
+    assert!(width > 100);
+    assert!(bar_tip(bar, 1));
+    assert!(bar_tip(bar, width - 2));
+    assert!(!keyboard_tooltip_at(bar, 1, 6));
+    assert!(!bar_tip(bar, width + 5));
+    assert!(!bar_tip(bar, -3));
+    // A commit: read again on a reload only
+    gv::write(&root, "app.min.js", "var a;\n");
+    gv::git(&root, &["add", "app.min.js"]);
+    gv::commit(&root, "c.c", "int c;\n", "More C");
+    set_root(&v, Some(&root), false);
+    gv::spin(200);
+    assert!(gv::has_label(w, "2 files, 5 lines, "));
+    set_root(&v, Some(&root), true);
+    assert!(gv::wait_label(w, "3 files, 6 lines, "));
+    assert!(gv::has_label(w, "1 file left out (binary, generated, vendored or too large)"));
+    set_root(&v, Some(&empty), false);
+    assert!(gv::wait_label(w, "No commits in this repository."));
+    set_root(&v, Some(&none), false);
+    assert!(gv::wait_label(w, "The files of this repository cannot be read."));
+    // Hidden: nothing read until shown
+    w.set_visible(false);
+    set_root(&v, Some(&root), false);
+    gv::spin(300);
+    assert!(!gv::has_label(w, " at HEAD"));
+    w.set_visible(true);
+    assert!(gv::wait_label(w, "3 files, 6 lines, "));
+    set_root(&v, None, false);
+    git_code_view_cancel(&v);
+    win.destroy();
     gv::spin(50);
     gv::done();
 }
@@ -128,17 +104,14 @@ fn many() {
     gv::write(&root, "notes.zzzunknown", "x\n");
     gv::git(&root, &["add", "notes.zzzunknown"]);
     gv::git(&root, &["commit", "-q", "-m", "Many"]);
-    // SAFETY: GTK initialized; the widgets live while v does
-    unsafe {
-        let v = git_code_view_new();
-        let w = widget_of(&v);
-        let win = display::window(w);
-        set_root(&v, Some(&root), false);
-        assert!(gv::wait_label(w, " at HEAD"));
-        assert!(gv::has_label(w, "other language"));
-        assert!(gv::has_label(w, "|Other files|"));
-        g::gtk_window_destroy(win.cast());
-    }
+    let v = git_code_view_new();
+    let w = &git_code_view_widget(&v);
+    let win = window(w);
+    set_root(&v, Some(&root), false);
+    assert!(gv::wait_label(w, " at HEAD"));
+    assert!(gv::has_label(w, "other language"));
+    assert!(gv::has_label(w, "|Other files|"));
+    win.destroy();
     gv::spin(50);
     gv::done();
 }

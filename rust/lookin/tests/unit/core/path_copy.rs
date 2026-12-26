@@ -3,63 +3,38 @@
 //! empty one or a file outside any repository. Needs a display: skipped
 //! without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{app_notice_get, path_copy_has_relative, path_copy};
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, new_window};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
+use crate::support::{setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::Window;
+use lookin::core::app_events::notice_get;
+use lookin::core::app_types::App;
+use lookin::core::path_copy::{self, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 
 pub const SUITE: Suite = Suite { name: "path_copy", display: true, cases: &[("copy", copy)], init: Some(init), ..Suite::BASE };
-
-// PathCopyKind (core/path_copy.rs)
-use lookin::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 
 fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn clipboard_text(win: *mut g::GtkWidget) -> Option<String> {
-    // SAFETY: a live window; a GValue of our own
-    unsafe {
-        let p = gtk4::gdk::ffi::gdk_clipboard_get_content(g::gtk_widget_get_clipboard(win));
-        if p.is_null() {
-            return None;
-        }
-        let mut v: glib::gobject_ffi::GValue = std::mem::zeroed();
-        glib::gobject_ffi::g_value_init(&mut v, glib::gobject_ffi::G_TYPE_STRING);
-        let out = if gtk4::gdk::ffi::gdk_content_provider_get_value(p, &mut v, std::ptr::null_mut()) != 0 {
-            crate::support::owned(glib::gobject_ffi::g_value_dup_string(&v))
-        } else {
-            None
-        };
-        glib::gobject_ffi::g_value_unset(&mut v);
-        out
-    }
+fn clipboard_text(win: &Window) -> Option<String> {
+    win.clipboard().content()?.value(glib::Type::STRING).ok()?.get().ok()
 }
 
-fn check(app: App, win: *mut g::GtkWidget, text: Option<&str>, serial: u32) {
+#[track_caller]
+fn check(app: App, win: &Window, text: Option<&str>, serial: u32) {
     assert_eq!(clipboard_text(win).as_deref(), text);
-    let mut undo = 1;
-    let mut s = 0u32;
-    // SAFETY: the case's AppData; the notice is kept by app_events
-    let notice = unsafe { borrowed(app_notice_get(app, &mut undo, &mut s)) };
-    let want = text.map(|t| format!("Copied “{t}”"));
-    assert_eq!(notice, want.as_deref());
-    assert!(undo == 0);
-    assert_eq!(s, serial);
+    let want = text.map(|t| format!("Copied “{t}”").into_bytes());
+    assert_eq!(notice_get(app), (want, false, serial));
 }
 
 fn has_relative(path: Option<&str>) -> bool {
-    let p = path.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { path_copy_has_relative(p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr())) != 0 }
+    path_copy::has_relative(path.unwrap_or_default().as_bytes())
 }
 
 fn copy_path(app: App, path: Option<&str>, kind: i32) {
-    let p = path.map(cstr);
-    // SAFETY: NULL or the case's AppData; NULL or a C string
-    unsafe { path_copy(app, p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()), kind) };
+    path_copy::copy_path(app, path.unwrap_or_default().as_bytes(), kind);
 }
 
 fn copy() {
@@ -83,13 +58,8 @@ fn copy() {
     assert!(!has_relative(None));
     assert!(!has_relative(Some("rel/main.c")));
 
-    // SAFETY: a zeroed AppData (g_new0) holding the window, kept to the end
-    let (app, win) = unsafe {
-        let app = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        (*app).window.set_ptr(win.cast());
-        (app, win)
-    };
+    let app = app_new();
+    let win = &new_window(app);
     check(app, win, None, 0);
     copy_path(app, Some(file), PATH_COPY_NAME);
     check(app, win, Some("main.c"), 1);
@@ -109,7 +79,6 @@ fn copy() {
     copy_path(app, repo.to_str(), PATH_COPY_NAME);
     check(app, win, Some("repo"), 5);
 
-    // SAFETY: the case's window
-    unsafe { g::gtk_window_destroy(win.cast()) };
+    win.destroy();
     std::fs::remove_dir_all(&dir).unwrap();
 }

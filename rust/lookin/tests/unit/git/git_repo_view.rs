@@ -5,12 +5,13 @@
 //! repository; a folder that is no repository. Needs a display
 //! and git.
 
+use crate::support::gui::{click, emit, nth, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::{self, no_display};
+use crate::support::display::no_display;
 use crate::support::git_view as gv;
-use crate::support::{cstr, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::{setenv, tmp_dir, Suite};
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::git::git_repo_view::*;
 use std::cell::RefCell;
@@ -51,18 +52,14 @@ fn on_edit(app: App) {
     ASKED.set(path);
 }
 
-fn filter(w: *mut GtkWidget, text: &str) {
-    let t = cstr(text);
-    // SAFETY: the view's search entry
-    unsafe {
-        let entry = gv::nth(w, g::gtk_search_entry_get_type(), 0);
-        g::gtk_editable_set_text(entry.cast(), t.as_ptr());
-        glib::gobject_ffi::g_signal_emit_by_name(entry.cast(), c"search-changed".as_ptr());
-    }
+fn filter(w: &Widget, text: &str) {
+    let entry = nth::<gtk4::SearchEntry>(w, 0);
+    entry.set_text(text);
+    emit(&entry, "search-changed");
 }
 
 fn set_root(v: &GitRepoView, root: &std::path::Path, reload: bool) {
-    git_repo_view_set_root(&v, Some(root.to_str().unwrap().as_bytes()), reload);
+    git_repo_view_set_root(v, Some(root.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {
@@ -78,60 +75,57 @@ fn view() {
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
     let app = crate::support::app::app_new();
-    // SAFETY: GTK initialized; the view lives with its widget
-    unsafe {
-        app_events_subscribe(app, APP_EVENT_EDIT_PATH, Some(on_edit));
-        let v = git_repo_view_new(app);
-        let w: *mut GtkWidget = glib::prelude::ObjectType::as_ptr(&git_repo_view_widget(&v)).cast();
-        g::gtk_widget_set_size_request(w, 700, 600);
-        let win = display::window(w);
-        assert!(gv::has_label(w, "|Identity|"));
-        assert!(gv::has_label(w, "|Configuration|"));
-        set_root(&v, &root, false);
-        assert!(gv::wait_label(w, "|Name|Ann Lee|(Repository)|"));
-        assert!(gv::has_label(w, "|Email|ann@example.com|(Repository)|"));
-        assert!(gv::has_label(w, "|origin|"));
-        assert!(!gv::has_label(w, "secret"));
-        assert!(gv::has_label(w, "|ssh://example.com/push.git|push|"));
-        assert!(gv::has_label(w, "|main|no upstream|"));
-        assert!(gv::has_label(w, "|topic|no upstream|"));
-        assert!(gv::has_label(w, "user.name"));
-        filter(w, "USER EMAIL");
-        assert!(gv::has_label(w, "user.email"));
-        assert!(!gv::has_label(w, "|user.name|"));
-        filter(w, "nothing-matches-this");
-        assert!(gv::has_label(w, "No setting matches the filter."));
-        filter(w, "  ");
-        assert!(gv::has_label(w, "|user.name|"));
+    app_events_subscribe(app, APP_EVENT_EDIT_PATH, Some(on_edit));
+    let v = git_repo_view_new(app);
+    let w = &git_repo_view_widget(&v);
+    w.set_size_request(700, 600);
+    let win = window(w);
+    assert!(gv::has_label(w, "|Identity|"));
+    assert!(gv::has_label(w, "|Configuration|"));
+    set_root(&v, &root, false);
+    assert!(gv::wait_label(w, "|Name|Ann Lee|(Repository)|"));
+    assert!(gv::has_label(w, "|Email|ann@example.com|(Repository)|"));
+    assert!(gv::has_label(w, "|origin|"));
+    assert!(!gv::has_label(w, "secret"));
+    assert!(gv::has_label(w, "|ssh://example.com/push.git|push|"));
+    assert!(gv::has_label(w, "|main|no upstream|"));
+    assert!(gv::has_label(w, "|topic|no upstream|"));
+    assert!(gv::has_label(w, "user.name"));
+    filter(w, "USER EMAIL");
+    assert!(gv::has_label(w, "user.email"));
+    assert!(!gv::has_label(w, "|user.name|"));
+    filter(w, "nothing-matches-this");
+    assert!(gv::has_label(w, "No setting matches the filter."));
+    filter(w, "  ");
+    assert!(gv::has_label(w, "|user.name|"));
 
-        // Edit .git/config: asked through the event bus
-        let edit = gv::nth(w, g::gtk_button_get_type(), 0);
-        glib::gobject_ffi::g_signal_emit_by_name(edit.cast(), c"clicked".as_ptr());
-        let asked = ASKED.with_borrow(Clone::clone);
-        assert!(asked.is_some());
-        assert!(asked.unwrap().ends_with(".git/config"));
-        assert!(!(*app).edit_request_path.is_set());
-        let global = gv::nth(w, g::gtk_button_get_type(), 1);
-        assert!(g::gtk_widget_get_sensitive(global) == 0); // no global config
+    // Edit .git/config: asked through the event bus
+    let edit = &nth::<gtk4::Button>(w, 0);
+    click(edit);
+    let asked = ASKED.with_borrow(Clone::clone);
+    assert!(asked.is_some());
+    assert!(asked.unwrap().ends_with(".git/config"));
+    assert!(!app.edit_request_path.is_set());
+    let global = &nth::<gtk4::Button>(w, 1);
+    assert!(!global.get_sensitive()); // no global config
 
-        // A setting changed: read again on a reload only
-        gv::git(&root, &["config", "user.name", "Bob"]);
-        set_root(&v, &root, false);
-        gv::spin(200);
-        assert!(gv::has_label(w, "|Ann Lee|"));
-        set_root(&v, &root, true);
-        assert!(gv::wait_label(w, "|Name|Bob|"));
+    // A setting changed: read again on a reload only
+    gv::git(&root, &["config", "user.name", "Bob"]);
+    set_root(&v, &root, false);
+    gv::spin(200);
+    assert!(gv::has_label(w, "|Ann Lee|"));
+    set_root(&v, &root, true);
+    assert!(gv::wait_label(w, "|Name|Bob|"));
 
-        set_root(&v, &empty, false);
-        assert!(gv::wait_label(w, "No branch yet: nothing is committed."));
-        assert!(gv::has_label(w, "No remote: this repository is not pushed anywhere."));
-        set_root(&v, &none, false);
-        assert!(gv::wait_label(w, "This repository cannot be read."));
+    set_root(&v, &empty, false);
+    assert!(gv::wait_label(w, "No branch yet: nothing is committed."));
+    assert!(gv::has_label(w, "No remote: this repository is not pushed anywhere."));
+    set_root(&v, &none, false);
+    assert!(gv::wait_label(w, "This repository cannot be read."));
 
-        git_repo_view_cancel(&v);
-        g::gtk_window_destroy(win.cast());
-        gv::spin(50);
-        app_events_free(app);
-    }
+    git_repo_view_cancel(&v);
+    win.destroy();
+    gv::spin(50);
+    app_events_free(app);
     gv::done();
 }

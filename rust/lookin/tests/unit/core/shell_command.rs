@@ -18,7 +18,7 @@ fn run() {
         ("kill -9 $$", None, "", Some("Child process killed by signal 9")),
     ];
     for &(command, input, out, error) in CASES {
-        let ran = shell_command(command.as_bytes(), Some(b"/"), input.map(str::as_bytes)).ok().expect(command);
+        let ran = shell_command(command.as_bytes(), Some(b"/"), input.map(str::as_bytes)).expect(command);
         assert_eq!(String::from_utf8_lossy(&ran.out), out, "{command}");
         assert_eq!(ran.error.as_deref().map(String::from_utf8_lossy).as_deref(), error, "{command}");
     }

@@ -9,22 +9,19 @@
 //! selection signalled again, then the cached copy; an error in the buffer;
 //! not for other rows). Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use gtk4::prelude::ObjectType as _;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, new_tree};
 use crate::support::display::no_display;
-use crate::support::text::{set_text, text};
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::{gui, setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::Window;
+use lookin::core::app_types::App;
 use lookin::explorer::archive_tree::*;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
 use std::cell::Cell;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -40,7 +37,7 @@ static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 thread_local! {
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };
+    static WIN: Cell<Option<Window>> = const { Cell::new(None) };
     static SELECTIONS: Cell<i32> = const { Cell::new(0) };
 }
 
@@ -89,12 +86,12 @@ fn busy(row: &RowObj) -> bool {
 
 fn wait_listed(row: &RowObj) {
     for _ in 0..500 {
-        if !busy(&row) {
+        if !busy(row) {
             break;
         }
         wait_ms(10);
     }
-    assert!(!busy(&row));
+    assert!(!busy(row));
     wait_ms(20);
 }
 
@@ -107,38 +104,23 @@ fn write_zip(name: &str, zb: ZipBuilder) {
 }
 
 fn setup() {
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave;
-    // handlers of the signals' signatures
-    unsafe {
-        let app = crate::support::app::app_new();
-        let tree = crate::support::app::new_tree(app);
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 400, 600);
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), tree.widget().as_ptr());
-        g::gtk_window_set_child(win.cast(), scroll);
-        g::gtk_window_present(win.cast());
-        tree.connect_row_toggled(|_, row, open| {
-            archive_tree_handle_row_toggled(app, row, open);
-        });
-        tree.connect_selection_changed(|_| SELECTIONS.set(SELECTIONS.get() + 1));
-        APP.set(Some(app));
-        WIN.set(win);
-    }
+    let app = app_new();
+    let tree = new_tree(app);
+    let scroll = gtk4::ScrolledWindow::builder().child(&tree.widget()).build();
+    let win = Window::builder().default_width(400).default_height(600).child(&scroll).build();
+    win.present();
+    tree.connect_row_toggled(move |_, row, open| {
+        archive_tree_handle_row_toggled(app, row, open);
+    });
+    tree.connect_selection_changed(|_| SELECTIONS.set(SELECTIONS.get() + 1));
+    APP.set(Some(app));
+    WIN.set(Some(win));
     SELECTIONS.set(0);
 }
 
 fn teardown() {
     wait_ms(50);
-    // SAFETY: the suite's window, tree and app
-    unsafe {
-        g::gtk_window_destroy(WIN.get().cast());
-        gobject::g_object_unref((*app()).tree.ptr().cast());
-        let app = app();
-        if (*app).buffer.is_set() {
-            gobject::g_object_unref((*app).buffer.ptr().cast());
-        }
-    }
+    WIN.take().expect("the window").destroy();
     APP.set(None);
 }
 
@@ -173,7 +155,7 @@ fn child(row: &RowObj, i: u32) -> RowObj {
 /// The rows under row: "type label [path after '!/'] *loaded ~glyph"
 fn dump(out: &mut String, row: &RowObj, depth: usize) {
     for i in 0..n_children(row) {
-        let c = child(&row, i);
+        let c = child(row, i);
         let (path, ty, label, glyph, loaded) = (c.path(), c.type_name(), c.label(), c.glyph(), c.loaded());
         out.push_str(&format!("{:w$}{} '{}'", "", ty, label, w = depth * 2));
         if let Some(bang) = path.find("!/") {
@@ -192,12 +174,12 @@ fn dump(out: &mut String, row: &RowObj, depth: usize) {
 
 fn rows(row: &RowObj) -> String {
     let mut out = String::new();
-    dump(&mut out, &row, 0);
+    dump(&mut out, row, 0);
     out
 }
 
 fn assert_rows(row: &RowObj, want: &str) {
-    assert_eq!(rows(&row), want);
+    assert_eq!(rows(row), want);
 }
 
 fn find(row: &RowObj, name: &str) -> RowObj {
@@ -255,11 +237,11 @@ fn toggled(row: &RowObj, expanded: bool) -> bool {
 }
 
 fn expand(row: &RowObj, expanded: bool) {
-    tree().set_expanded(&row, expanded);
+    tree().set_expanded(row, expanded);
 }
 
 fn select(row: &RowObj) -> bool {
-    tree().select(&row)
+    tree().select(row)
 }
 
 fn loaded(row: &RowObj) -> bool {
@@ -410,12 +392,16 @@ fn errors() {
     teardown();
 }
 
-fn buffer() -> *mut g::GtkTextBuffer {
-    (*app()).buffer.ptr().cast()
+fn buffer() -> gtk4::TextBuffer {
+    app().buffer.get().expect("the buffer")
+}
+
+fn buffer_text() -> String {
+    gui::buffer_text(&buffer(), true)
 }
 
 fn buffer_starts(prefix: &str) -> bool {
-    text(buffer()).starts_with(prefix)
+    buffer_text().starts_with(prefix)
 }
 
 /// The path archive_tree_resolve() gives (None while in flight)
@@ -426,7 +412,7 @@ fn resolve_row(row: &RowObj) -> Option<String> {
 
 /// Resolved once extracted (NULL while in flight)
 fn resolved(row: &RowObj) -> bool {
-    resolve_row(&row).is_some()
+    resolve_row(row).is_some()
 }
 
 fn resolve() {
@@ -434,8 +420,8 @@ fn resolve() {
         return;
     }
     setup();
-    // SAFETY: the suite's app
-    unsafe { (*app()).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()).cast()) };
+    let shown = gtk4::TextBuffer::new(None);
+    app().buffer.set(Some(&shown));
     make_main("r.zip");
     let arc = add_archive("r.zip");
     expand(&arc, true);
@@ -467,13 +453,13 @@ fn resolve() {
     let cached = resolve_row(&deep);
     assert_eq!(cached.and_then(|c| std::fs::read_to_string(c).ok()).as_deref(), Some("int x;\n"));
     // Other rows: nothing, even selected
-    set_text(buffer(), "kept");
+    buffer().set_text("kept");
     assert!(select(&find(&arc, "docs")));
     SELECTIONS.set(0);
     assert!(resolve_row(&find(&arc, "docs")).is_none());
     wait_ms(300);
     assert_eq!(SELECTIONS.get(), 0);
-    assert_eq!(text(buffer()), "kept");
+    assert_eq!(buffer_text(), "kept");
     assert!(resolve_row(&arc).is_none());
     // The archive spoiled: the error in the buffer when selected
     let p = at("r.zip");
@@ -484,29 +470,26 @@ fn resolve() {
     assert!(resolve_row(&topmd).is_none());
     wait_for(|| buffer_starts("top.md\n\nCannot show this entry: "));
     assert_eq!(SELECTIONS.get(), 0);
-    assert!(text(buffer()).starts_with("top.md\n\nCannot show this entry: "));
+    assert!(buffer_text().starts_with("top.md\n\nCannot show this entry: "));
     // Failed, so no longer in flight: tried (and failing) again
     make_main("r.zip");
     let ghost_path = format!("{}!/ghost.txt", arc.path());
     let ghost = append(&arc, "arc_file", "ghost.txt", "ghost.txt", &ghost_path, false);
     assert!(select(&ghost));
     for _ in 0..2 {
-        set_text(buffer(), "kept");
+        buffer().set_text("kept");
         assert!(resolve_row(&ghost).is_none());
         wait_for(|| buffer_starts("ghost.txt\n\nCannot show this entry: "));
-        assert!(text(buffer()).starts_with("ghost.txt\n\nCannot show this entry: "));
+        assert!(buffer_text().starts_with("ghost.txt\n\nCannot show this entry: "));
     }
     std::fs::write(&p, "spoiled").unwrap();
     // Not selected, no buffer: nothing shown
-    set_text(buffer(), "kept");
+    buffer().set_text("kept");
     assert!(resolve_row(&find(&arc, "x")).is_none());
     wait_ms(300);
-    assert_eq!(text(buffer()), "kept");
-    // SAFETY: the suite's app; its buffer dropped (g_clear_object)
-    unsafe {
-        gobject::g_object_unref((*app()).buffer.ptr().cast());
-        (*app()).buffer.clear();
-    }
+    assert_eq!(buffer_text(), "kept");
+    app().buffer.clear();
+    drop(shown);
     let za = find(&arc, "a");
     assert!(select(&za));
     assert!(resolve_row(&za).is_none());

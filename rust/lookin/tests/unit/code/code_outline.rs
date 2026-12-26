@@ -7,22 +7,19 @@
 //! gets no answer; data is destroyed once, also for a file without an
 //! outline.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
-use crate::support::app::{app_new, gstr};
+use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
-use crate::support::text::set_text;
-use crate::support::{fake_lsp, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
+use crate::support::editor::{buffer_tab, list_push, list_set};
+use crate::support::{fake_lsp, setenv, text, tmp_dir, Suite};
+use gtk4::gio::prelude::*;
+use gtk4::gio::Cancellable;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_outline::{code_outline_collect, code_outline_supported, CodeOutlineFunc};
 use lookin::code::code_outline_tree::CodeOutlineEntry;
+use lookin::core::app_types::{App, Tab};
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "code_outline",
@@ -99,16 +96,6 @@ fn func() -> CodeOutlineFunc {
     Box::new(move |entries, source| on_outline(entries, source, &data))
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: the default main context
-        if unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) } == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 struct World {
     app: App,
     tab: Tab,
@@ -121,40 +108,24 @@ fn world_new(name: &str, text: &str) -> World {
     fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentSymbolProvider\":true}");
     let app = app_new();
     let path = PROJECT.with_borrow(|p| p.join(name));
-    // SAFETY: a zeroed EditorTab, GTK started
-    unsafe {
-        let tab = crate::support::editor::tab_new(None, Some(path.to_str().unwrap()));
-        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        set_text((*tab).buffer.ptr(), text);
-        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        ANSWERS.with_borrow_mut(String::clear);
-        DESTROYED.set(0);
-        World { app, tab }
-    }
+    let tab = buffer_tab(None, path.to_str().unwrap(), text);
+    list_set(&app.editors, std::slice::from_ref(&tab));
+    ANSWERS.with_borrow_mut(String::clear);
+    DESTROYED.set(0);
+    World { app, tab }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's objects, freed once
-    unsafe {
-        code_intel_shutdown(w.app);
-        (*w.app).editors.borrow_mut().clear();
-        glib::gobject_ffi::g_object_unref((*w.tab).buffer.ptr().cast());
-        (*w.tab).path.clear();
-        (*w.tab).name.clear();
-        drop(w.tab);
-    }
+    code_intel_shutdown(w.app);
+    w.app.editors.borrow_mut().clear();
 }
 
-fn collect(w: &World, cancellable: *mut gtk4::gio::ffi::GCancellable) {
-    // SAFETY: NULL or a live GCancellable of the test
-    let cancellable: Option<gtk4::gio::Cancellable> =
-        unsafe { (!cancellable.is_null()).then(|| gtk4::glib::translate::from_glib_none(cancellable)) };
-    code_outline_collect(w.app, &w.tab, cancellable.as_ref(), func());
+fn collect(w: &World, cancellable: Option<&Cancellable>) {
+    code_outline_collect(w.app, &w.tab, cancellable, func());
 }
 
 fn supported(tab: &Tab) -> bool {
-    code_outline_supported(&tab)
+    code_outline_supported(tab)
 }
 
 const C_TEXT: &str = "int b(void) {\n}\n#define MAX 3\nint a(void) {\n}\n";
@@ -166,7 +137,7 @@ fn scanner() {
     SERVER_ON.set(false);
     let w = world_new("x.c", C_TEXT);
     assert!(supported(&w.tab));
-    collect(&w, null_mut());
+    collect(&w, None);
     assert_eq!(answers(), ""); // in a worker: later
     spin(100);
     assert_eq!(answers(), "built-in scanner: b@0 MAX@2 a@3;");
@@ -181,7 +152,7 @@ fn markdown() {
     SERVER_ON.set(true);
     let w = world_new("README.md", "# One\n\n```\n# not\n```\n## Two\n");
     assert!(supported(&w.tab));
-    collect(&w, null_mut());
+    collect(&w, None);
     spin(100);
     assert_eq!(answers(), "Markdown headings: One@0/h1 Two@5/h2;");
     assert_eq!(fake_lsp::count(SYMBOLS), 0);
@@ -192,7 +163,7 @@ fn markdown() {
 /// The server's symbols (JSON)
 fn symbols(w: &World) -> String {
     const S: [(&str, Option<&str>, i32); 3] = [("run", Some("Tool"), 4), ("Tool", None, 1), ("main", None, 9)];
-    let path = { crate::support::text(&(*w.tab).path) }.unwrap();
+    let path = text(&w.tab.path).unwrap();
     let path = path.as_str();
     let mut out = String::from("[");
     for (i, (name, container, line)) in S.iter().enumerate() {
@@ -224,7 +195,7 @@ fn server() {
     SERVER_ON.set(true);
     let w = world_new("x.c", C_TEXT);
     fake_lsp::ready(w.app, &w.tab); // a server slow to start would miss the wait
-    collect(&w, null_mut());
+    collect(&w, None);
     fake_lsp::wait(SYMBOLS, 0);
     assert_eq!(answers(), "");
     reply(0, &symbols(&w));
@@ -246,7 +217,7 @@ fn server_empty() {
     SERVER_ON.set(true);
     let w = world_new("x.c", C_TEXT);
     fake_lsp::ready(w.app, &w.tab);
-    collect(&w, null_mut());
+    collect(&w, None);
     reply(0, "[]");
     fake_lsp::spin_until(|| !answers().is_empty());
     assert_eq!(answers(), "built-in scanner: b@0 MAX@2 a@3;");
@@ -260,7 +231,7 @@ fn server_slow() {
     }
     SERVER_ON.set(true);
     let w = world_new("x.c", C_TEXT);
-    collect(&w, null_mut());
+    collect(&w, None);
     spin(2200);
     assert_eq!(answers(), "");
     spin(500);
@@ -278,31 +249,26 @@ fn cancelled() {
     }
     SERVER_ON.set(false);
     let w = world_new("x.c", C_TEXT);
-    // SAFETY: the world's app; a cancellable made and freed here
-    unsafe {
-        let c = gtk4::gio::ffi::g_cancellable_new();
-        collect(&w, c);
-        gtk4::gio::ffi::g_cancellable_cancel(c);
-        spin(100);
-        assert_eq!(answers(), "");
-        assert_eq!(DESTROYED.get(), 1);
-        glib::gobject_ffi::g_object_unref(c.cast());
-        // A tab closed while the scanner runs: no answer either
-        collect(&w, null_mut());
-        (*w.app).editors.borrow_mut().clear();
-        (*w.app).editors.borrow_mut().clear();
-        spin(100);
-        assert_eq!(answers(), "");
-        assert_eq!(DESTROYED.get(), 2);
-        // Open in another workspace: it answers
-        (*w.app).num_workspaces.set(2);
-        (*w.app).current_ws.set(0);
-        crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, &w.tab);
-        collect(&w, null_mut());
-        spin(100);
-        assert_eq!(answers(), "built-in scanner: b@0 MAX@2 a@3;");
-        (&(*w.app).workspaces)[1].editors.borrow_mut().clear();
-    }
+    let c = Cancellable::new();
+    collect(&w, Some(&c));
+    c.cancel();
+    spin(100);
+    assert_eq!(answers(), "");
+    assert_eq!(DESTROYED.get(), 1);
+    // A tab closed while the scanner runs: no answer either
+    collect(&w, None);
+    w.app.editors.borrow_mut().clear();
+    spin(100);
+    assert_eq!(answers(), "");
+    assert_eq!(DESTROYED.get(), 2);
+    // Open in another workspace: it answers
+    w.app.num_workspaces.set(2);
+    w.app.current_ws.set(0);
+    list_push(&w.app.workspaces[1].editors, &w.tab);
+    collect(&w, None);
+    spin(100);
+    assert_eq!(answers(), "built-in scanner: b@0 MAX@2 a@3;");
+    w.app.workspaces[1].editors.borrow_mut().clear();
     world_free(w);
 }
 
@@ -313,7 +279,7 @@ fn unsupported() {
     SERVER_ON.set(true);
     let w = world_new("notes.txt", "# not markdown\n");
     assert!(!supported(&w.tab));
-    collect(&w, null_mut());
+    collect(&w, None);
     assert_eq!(DESTROYED.get(), 1);
     spin(50);
     assert_eq!(answers(), "");

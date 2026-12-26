@@ -802,7 +802,7 @@ pub fn editor_goto(app: App, path: &[u8], line: c_int, index: c_int) -> Option<T
     let line = line.max(0).min(lines - 1);
     let mut it = buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter());
     // Clamp to the line content, newline excluded
-    let mut end = it.clone();
+    let mut end = it;
     if !end.ends_line() {
         end.forward_to_line_end();
     }

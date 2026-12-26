@@ -7,28 +7,21 @@
 //! note), the kind drop-down counts and filters them; a server that fails
 //! leaves the search to the index; Escape closes.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
-use crate::support::app::{app_new, gstr};
+use crate::support::app::{app_new, keep, label_page, new_notebook, spin};
 use crate::support::display::no_display;
-use crate::support::text::iter;
-use crate::support::widget_tree::{is_type, unref};
-use crate::support::{borrowed, cstr, fake_lsp, set_contents, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::editor::{buffer_tab, cursor, list_remove, list_set};
+use crate::support::gui::{all_of, ancestor, capture_key, emit, find, strings};
+use crate::support::{fake_lsp, set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::{DropDown, Label, ListView, SearchEntry, SingleSelection, Widget, Window};
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_workspace_symbols::code_workspace_symbols_show;
-use lookin::editor::editor::editor_free_tabs;
-use crate::support::editor_raw::editor_find_tab;
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
+use lookin::core::app_types::{App, Tab};
+use lookin::editor::editor::{editor_free_tabs, editor_tab_of_path};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "code_workspace_symbols",
@@ -90,83 +83,24 @@ fn server_symbols() -> String {
 /// The file opened by editor_open_at, in a tab of its own: "name
 /// line:index", or ""
 fn jumped(app: App, path: &str) -> String {
-    let p = cstr(path);
-    // SAFETY: an app; its tab, if any
-    unsafe {
-        let Some(tab) = editor_find_tab(app, p.as_ptr()) else {
-            return String::new();
-        };
-        let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*tab).buffer.ptr()));
-        format!("{} {}:{}", crate::support::text(&(*tab).name).as_deref().unwrap(), g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
-    }
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: the default main context
-        if unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) } == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-fn find_type(root: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
-    if root.is_null() {
-        return null_mut();
-    }
-    if is_type(root, ty) {
-        return root;
-    }
-    // SAFETY: a type getter; a live widget tree
-    unsafe {
-        if is_type(root, g::gtk_drop_down_get_type()) {
-            return null_mut(); // not the rows of its popover
-        }
-        let mut c = g::gtk_widget_get_first_child(root);
-        while !c.is_null() {
-            let f = find_type(c, ty);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+    let Some(tab) = editor_tab_of_path(app, path.as_bytes()) else {
+        return String::new();
+    };
+    let (line, index) = cursor(&tab);
+    format!("{} {line}:{index}", text(&tab.name).unwrap())
 }
 
 /// The label of d whose text starts with prefix, or None
-fn label_with(root: *mut GtkWidget, prefix: &str) -> Option<String> {
-    if root.is_null() {
-        return None;
-    }
-    // SAFETY: a live widget tree
-    unsafe {
-        if is_type(root, g::gtk_label_get_type()) {
-            let t = borrowed(g::gtk_label_get_text(root.cast())).unwrap_or("");
-            if t.starts_with(prefix) {
-                return Some(t.to_string());
-            }
-        }
-        if is_type(root, g::gtk_drop_down_get_type()) {
-            return None;
-        }
-        let mut c = g::gtk_widget_get_first_child(root);
-        while !c.is_null() {
-            if let Some(f) = label_with(c, prefix) {
-                return Some(f);
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    None
+fn label_with(d: &AppDialog, prefix: &str) -> Option<String> {
+    let labels = all_of::<Label>(d);
+    let mut texts = labels.iter().filter(|l| ancestor::<DropDown>(l).is_none()).map(Label::text);
+    texts.find(|t| t.starts_with(prefix)).map(Into::into)
 }
 
 struct World {
     app: App,
     tab: Tab,
-    win: *mut GtkWidget,
+    win: Window,
 }
 
 fn make_project() {
@@ -193,96 +127,59 @@ fn world_new(file: &str) -> World {
     }
     let app = app_new();
     let project = PROJECT.with_borrow(PathBuf::clone);
-    // SAFETY: a zeroed EditorTab, GTK started
-    unsafe {
-        (*app).base_dir.set(lookin::glib::take(gstr(project.to_str().unwrap())).as_deref());
-        let tab = crate::support::editor::tab_new(None, Some(project.join(file).to_str().unwrap()));
-        (*tab).name.set(lookin::glib::take(gstr(file)).as_deref());
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 900, 700);
-        // The preview notebook: where editor_open_at opens a file
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook.ptr()));
-        (*app).window.set_ptr(win.cast());
-        g::gtk_window_present(win.cast());
-        World { app, tab, win }
-    }
+    app.base_dir.set(project.to_str().map(str::as_bytes));
+    let tab = buffer_tab(None, project.join(file).to_str().unwrap(), "");
+    list_set(&app.editors, std::slice::from_ref(&tab));
+    // The preview notebook: where editor_open_at opens a file
+    let nb = new_notebook(app);
+    label_page(&nb, "preview", "preview");
+    let win = keep(Window::new());
+    win.set_default_size(900, 700);
+    win.set_child(Some(&window_overlay_new(Some(nb.upcast_ref()))));
+    app.window.set(Some(&win));
+    win.present();
+    World { app, tab, win }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's objects and the tabs opened, freed once
-    unsafe {
-        app_dialog_dismiss_top(w.win.cast());
-        spin(20);
-        code_intel_shutdown(w.app);
-        // The tabs editor_open_at opened
-        crate::support::editor::list_remove(&(*w.app).editors, &w.tab);
-        let tabs = (*w.app).editors.borrow().clone();
-        editor_free_tabs(w.app, tabs, 1);
-        crate::support::editor::list_set(&(*w.app).editors, &[w.tab.clone()]);
-        g::gtk_window_destroy(w.win.cast());
-        spin(20);
-        (*w.app).editors.borrow_mut().clear();
-        unref((*w.tab).buffer.ptr());
-        (*w.tab).path.clear();
-        (*w.tab).name.clear();
-        drop(w.tab);
-        (*w.app).base_dir.clear();
-    }
+    dismiss_top(&w.win);
+    spin(20);
+    code_intel_shutdown(w.app);
+    // The tabs editor_open_at opened
+    list_remove(&w.app.editors, &w.tab);
+    let tabs = w.app.editors.borrow().clone();
+    editor_free_tabs(w.app, tabs, 1);
+    list_set(&w.app.editors, std::slice::from_ref(&w.tab));
+    w.win.destroy();
+    spin(20);
+    w.app.editors.borrow_mut().clear();
+    w.app.base_dir.clear();
 }
 
-fn dialog_of(w: &World) -> *mut GtkWidget {
-    // SAFETY: the world's window
-    find_type(unsafe { g::gtk_window_get_child(w.win.cast()) }, app_dialog_get_type())
+fn dialog_of(w: &World) -> Option<AppDialog> {
+    find(w.win.child().unwrap())
 }
 
 /// Until the search answered
 fn wait_search(w: &World) {
-    fake_lsp::spin_until(|| label_with(dialog_of(w), "Searching").is_none());
+    fake_lsp::spin_until(|| dialog_of(w).and_then(|d| label_with(&d, "Searching")).is_none());
     spin(30);
 }
 
-fn selection_of(d: *mut GtkWidget) -> *mut g::GtkSingleSelection {
-    // SAFETY: the dialog's list view
-    unsafe { g::gtk_list_view_get_model(find_type(d, g::gtk_list_view_get_type()).cast()).cast() }
+/// What the dialog shows of type T, the rows of the drop-down's popover left out
+#[track_caller]
+fn part<T: IsA<Widget>>(d: &AppDialog) -> T {
+    all_of::<T>(d).into_iter().find(|w| ancestor::<DropDown>(w).is_none()).expect("a part of the dialog")
 }
 
-fn n_items(sel: *mut g::GtkSingleSelection) -> u32 {
-    // SAFETY: a live model
-    unsafe { gtk4::gio::ffi::g_list_model_get_n_items(sel.cast()) }
+fn selection_of(d: &AppDialog) -> SingleSelection {
+    part::<ListView>(d).model().and_downcast().unwrap()
 }
 
 fn query(w: &World, text: &str) {
-    let t = cstr(text);
-    // SAFETY: the dialog's search entry
-    unsafe { g::gtk_editable_set_text(find_type(dialog_of(w), g::gtk_search_entry_get_type()).cast(), t.as_ptr()) };
+    part::<SearchEntry>(&dialog_of(w).expect("the dialog")).set_text(text);
     spin(450); // the entry's search delay (150 ms) and the debounce (120 ms)
     wait_search(w);
-}
-
-fn key(entry: *mut GtkWidget, keyval: u32, mods: gdk::GdkModifierType) -> bool {
-    let mut handled: glib::ffi::gboolean = 0;
-    // SAFETY: the entry's controllers; "key-pressed" takes (guint, guint,
-    // GdkModifierType) and returns a gboolean
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(entry);
-        for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(list) {
-            let c = gtk4::gio::ffi::g_list_model_get_item(list, i);
-            if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0
-                && g::gtk_event_controller_get_propagation_phase(c.cast()) == g::GTK_PHASE_CAPTURE
-            {
-                glib::gobject_ffi::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0u32, mods, &mut handled);
-                glib::gobject_ffi::g_object_unref(c.cast());
-                break;
-            }
-            glib::gobject_ffi::g_object_unref(c.cast());
-        }
-        glib::gobject_ffi::g_object_unref(list.cast());
-    }
-    handled != 0
 }
 
 fn show(w: &World) {
@@ -290,7 +187,7 @@ fn show(w: &World) {
 }
 
 fn n_editors(w: &World) -> u32 {
-    (*w.app).editors.borrow().len() as u32
+    w.app.editors.borrow().len() as u32
 }
 
 fn index() {
@@ -300,25 +197,21 @@ fn index() {
     SERVER_MODE.set(0);
     let w = world_new("main.c");
     show(&w);
-    let d = dialog_of(&w);
-    assert!(!d.is_null());
+    let d = &dialog_of(&w).expect("the dialog");
     wait_search(&w);
     query(&w, "NODE_");
     let sel = selection_of(d);
-    assert_eq!(n_items(sel), 2);
+    assert_eq!(sel.n_items(), 2);
     assert!(label_with(d, "2 symbols").is_some());
     assert!(label_with(d, "2 symbols").unwrap().contains("built-in index"));
-    // SAFETY: the dialog's widgets
-    unsafe {
-        assert_eq!(g::gtk_single_selection_get_selected(sel), 0);
-        // Down: the second; Enter jumps there and closes
-        let entry = find_type(d, g::gtk_search_entry_get_type());
-        assert!(key(entry, gdk::GDK_KEY_Down as u32, 0));
-        assert_eq!(g::gtk_single_selection_get_selected(sel), 1);
-        glib::gobject_ffi::g_signal_emit_by_name(entry.cast(), c"activate".as_ptr());
-    }
+    assert_eq!(sel.selected(), 0);
+    // Down: the second; Enter jumps there and closes
+    let entry: SearchEntry = part(d);
+    assert!(capture_key(&entry, gdk::GDK_KEY_Down, 0));
+    assert_eq!(sel.selected(), 1);
+    emit(&entry, "activate");
     spin(30);
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     let path = PROJECT.with_borrow(|p| p.join("node.c"));
     assert_eq!(jumped(w.app, path.to_str().unwrap()), "node.c 1:5"); // node_free
     world_free(w);
@@ -331,28 +224,24 @@ fn server() {
     SERVER_MODE.set(1);
     let w = world_new("main.c");
     show(&w);
-    let d = dialog_of(&w);
-    assert!(!d.is_null());
+    let d = &dialog_of(&w).expect("the dialog");
     wait_search(&w);
     let sel = selection_of(d);
-    assert_eq!(n_items(sel), 4);
+    assert_eq!(sel.n_items(), 4);
     assert!(label_with(d, "4 symbols (pyright)").is_some());
     assert!(label_with(d, "run  method · void () · in Tool").is_some());
-    // SAFETY: the dialog's widgets
-    unsafe {
-        // The kind drop-down counts the server's symbols; Methods only
-        let drop: *mut g::GtkDropDown = find_type(d, g::gtk_drop_down_get_type()).cast();
-        let rows = g::gtk_drop_down_get_model(drop);
-        assert_eq!(borrowed(g::gtk_string_list_get_string(rows.cast(), 0)), Some("All kinds (4)"));
-        assert_eq!(borrowed(g::gtk_string_list_get_string(rows.cast(), 2)), Some("Methods (1)"));
-        g::gtk_drop_down_set_selected(drop, 2);
-        wait_search(&w);
-        assert_eq!(n_items(sel), 1);
-        g::gtk_drop_down_set_selected(drop, 0);
-        wait_search(&w);
-        // Activating a row jumps to the server's place
-        glib::gobject_ffi::g_signal_emit_by_name(find_type(d, g::gtk_list_view_get_type()).cast(), c"activate".as_ptr(), 2u32);
-    }
+    // The kind drop-down counts the server's symbols; Methods only
+    let drop: DropDown = find(d).unwrap();
+    let rows = strings(&drop.model().unwrap());
+    assert_eq!(rows[0], "All kinds (4)");
+    assert_eq!(rows[2], "Methods (1)");
+    drop.set_selected(2);
+    wait_search(&w);
+    assert_eq!(sel.n_items(), 1);
+    drop.set_selected(0);
+    wait_search(&w);
+    // Activating a row jumps to the server's place
+    part::<ListView>(d).emit_by_name::<()>("activate", &[&2u32]);
     spin(30);
     // (a file missing here: nothing opened)
     assert_eq!(jumped(w.app, "/srv/tool.py"), "");
@@ -367,15 +256,14 @@ fn server_failure() {
     SERVER_MODE.set(2);
     let w = world_new("node.c");
     show(&w);
-    let d = dialog_of(&w);
+    let d = &dialog_of(&w).expect("the dialog");
     wait_search(&w);
     query(&w, "main");
-    assert_eq!(n_items(selection_of(d)), 1);
+    assert_eq!(selection_of(d).n_items(), 1);
     // Escape closes without a jump
-    // SAFETY: a type getter
-    assert!(key(find_type(d, unsafe { g::gtk_search_entry_get_type() }), gdk::GDK_KEY_Escape as u32, 0));
+    assert!(capture_key(part::<SearchEntry>(d), gdk::GDK_KEY_Escape, 0));
     spin(30);
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     assert_eq!(n_editors(&w), 1);
     world_free(w);
 }

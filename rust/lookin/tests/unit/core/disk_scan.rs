@@ -403,7 +403,7 @@ fn unreadable() {
     let t = make_tree();
     put(&t.0, "locked/secret.bin", 50);
     let locked = t.0.join("locked");
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o0)).unwrap();
     let s_ = scan_dir(&t.0);
     let node = child(&s_, &["locked"]).expect("locked");
     assert!(node.unreadable);

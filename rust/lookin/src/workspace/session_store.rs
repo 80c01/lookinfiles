@@ -154,7 +154,7 @@ pub fn session_save(session: &Session, path: &CStr) -> Result<(), Option<gtk4::g
             panels.write(&kf, g, false);
         }
     }
-    kf.save_to(path)
+    kf.save_to(path).map_err(Some)
 }
 
 /* Saved workspaces */
@@ -234,5 +234,5 @@ pub fn recent_list_save(recent: &RecentList, path: &CStr) -> Result<(), Option<g
     let kf = KeyFile::new();
     kf.set_strings(c"Recent", c"folders", &recent.folders);
     kf.set_strings(c"Recent", c"files", &recent.files);
-    kf.save_to(path)
+    kf.save_to(path).map_err(Some)
 }

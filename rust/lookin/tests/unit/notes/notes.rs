@@ -10,16 +10,14 @@
 //! Alt, another view), the context menu's items. Needs a display: skipped
 //! without one.
 
-use crate::support::raw_slots::SetPtr;
+use crate::support::app::{spin};
+use crate::support::app::new_window;
+use crate::support::gui::{all_of, click_of, find, nth, press, visible};
+use gtk4::prelude::*;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_reveal};
@@ -27,11 +25,9 @@ use lookin::notes::notes::*;
 use lookin::notes::notes_actions::*;
 use lookin::notes::notes_store::{NotesManager, TrashNoteItem};
 use lookin::widgets::dialog::*;
-use crate::support::dialog::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -75,18 +71,8 @@ fn root() -> PathBuf {
 }
 
 struct World {
-    win: *mut GtkWidget,
+    win: gtk4::Window,
     app: App,
-}
-
-fn spin(ms: u64) {
-    let end = std::time::Instant::now() + Duration::from_millis(ms);
-    while std::time::Instant::now() < end {
-        // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
 }
 
 fn remove_tree(path: &std::path::Path) {
@@ -95,38 +81,26 @@ fn remove_tree(path: &std::path::Path) {
 
 fn world_new() -> World {
     remove_tree(&root());
-    // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
-    let w = unsafe {
-        let app = crate::support::app::app_new();
-        (*app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 400, 600);
-        (*app).window.set_ptr(win.cast());
-        crate::support::app::with_tree(app);
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
-        g::gtk_window_present(win.cast());
-        notes_init(app);
-        notes_refresh(app);
-        World { win, app }
-    };
+    let app = crate::support::app::app_new();
+    app.sidebar_view.set(SIDEBAR_VIEW_NOTES);
+    let win = new_window(app);
+    win.set_default_size(400, 600);
+    crate::support::app::with_tree(app);
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_child(app.tree_view.get().as_ref());
+    win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
+    win.present();
+    notes_init(app);
+    notes_refresh(app);
     spin(30);
-    w
+    World { win, app }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's AppData and window, freed here
-    unsafe {
-        notes_free(w.app);
-        assert!(notes_mgr_with(w.app, |_| ()).is_none());
-        g::gtk_window_destroy(w.win.cast());
-    }
+    notes_free(w.app);
+    assert!(notes_mgr_with(w.app, |_| ()).is_none());
+    w.win.destroy();
     spin(20);
-    // SAFETY: as above
-    unsafe {
-        gobject::g_object_unref((*w.app).tree.ptr().cast());
-    }
 }
 
 fn in_root(rel: &str) -> String {
@@ -160,11 +134,6 @@ fn manifest() -> String {
     t.unwrap()
 }
 
-fn s(p: *const std::ffi::c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a C string living while the case reads it
-    unsafe { borrowed(p) }
-}
-
 /// The titles of a notebook's rows, joined
 fn titles(w: &World, rel: &str) -> String {
     let nb = row_of(w, rel).expect("a row");
@@ -182,96 +151,37 @@ fn child(r: &RowObj, i: c_uint) -> RowObj {
 
 // --- Dialogs answered from a timeout ---
 
-fn is_a(w: *mut GtkWidget, t: glib::ffi::GType) -> bool {
-    // SAFETY: a live widget
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
+fn find_dialog(win: &gtk4::Window) -> Option<AppDialog> {
+    all_of::<AppDialog>(win).into_iter().find(|d| visible(d))
 }
 
-fn children(w: *mut GtkWidget) -> Vec<*mut GtkWidget> {
-    let mut out = Vec::new();
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            out.push(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    out
-}
-
-fn find_dialog(w: *mut GtkWidget) -> *mut GtkWidget {
-    // SAFETY: a live widget
-    if is_a(w, app_dialog_get_type()) && unsafe { g::gtk_widget_get_visible(w) } != 0 {
-        return w;
-    }
-    for c in children(w) {
-        let d = find_dialog(c);
-        if !d.is_null() {
-            return d;
-        }
-    }
-    null_mut()
-}
-
-fn find_type(w: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
-    if is_a(w, t) {
-        return w;
-    }
-    for c in children(w) {
-        let f = find_type(c, t);
-        if !f.is_null() {
-            return f;
-        }
-    }
-    null_mut()
-}
-
-fn labels_of(out: &mut String, w: *mut GtkWidget) {
-    // SAFETY: GTK types; a live label
-    if is_a(w, unsafe { g::gtk_label_get_type() }) {
-        out.push_str(&format!("{}|", s(unsafe { g::gtk_label_get_text(w.cast()) }).unwrap()));
-    }
-    for c in children(w) {
-        labels_of(out, c);
-    }
-}
-
-unsafe extern "C" fn answer(data: gffi::gpointer) -> gffi::gboolean {
-    let d = find_dialog(data.cast());
-    if d.is_null() {
-        return gffi::G_SOURCE_CONTINUE;
-    }
+fn answer(win: &gtk4::Window) {
+    let Some(d) = find_dialog(win) else { return };
     DIALOGS_SEEN.set(DIALOGS_SEEN.get() + 1);
-    let mut out = String::new();
-    labels_of(&mut out, d);
-    DIALOG_LABELS.with(|l| *l.borrow_mut() = out);
+    let labels: String = all_of::<gtk4::Label>(&d).iter().map(|l| format!("{}|", l.text())).collect();
+    DIALOG_LABELS.with(|l| *l.borrow_mut() = labels);
     let text = ANSWER_TEXT.with(|a| a.borrow().clone());
-    // SAFETY: the dialog shown and its entry
-    unsafe {
-        let e = find_type(d, g::gtk_entry_get_type());
-        if let (Some(t), false) = (&text, e.is_null()) {
-            let c = cstr(t);
-            g::gtk_editable_set_text(e.cast(), c.as_ptr());
-        }
-        app_dialog_response(d.cast(), if text.is_some() { APP_RESPONSE_OK } else { APP_RESPONSE_CLOSE });
+    if let (Some(t), Some(e)) = (&text, find::<gtk4::Entry>(&d)) {
+        e.set_text(t);
     }
+    d.response(if text.is_some() { APP_RESPONSE_OK } else { APP_RESPONSE_CLOSE });
     ANSWER_TEXT.with(|a| *a.borrow_mut() = None); // then Close / Cancel
-    gffi::G_SOURCE_CONTINUE
 }
 
 fn set_answer(t: Option<&str>) {
     ANSWER_TEXT.with(|a| *a.borrow_mut() = t.map(str::to_owned));
 }
 
-fn start_answering(w: &World) -> c_uint {
-    // SAFETY: a source removed by the case
-    unsafe { gffi::g_timeout_add(20, Some(answer), w.win.cast()) }
+fn start_answering(w: &World) -> glib::SourceId {
+    let win = w.win.clone();
+    glib::timeout_add_local(Duration::from_millis(20), move || {
+        answer(&win);
+        glib::ControlFlow::Continue
+    })
 }
 
-fn stop_answering(id: c_uint) {
-    // SAFETY: the source of start_answering()
-    unsafe { gffi::g_source_remove(id) };
+fn stop_answering(id: glib::SourceId) {
+    id.remove();
 }
 
 /// Until n dialogs were answered (a notice comes after its action
@@ -303,7 +213,7 @@ fn rows() {
     assert!(exists("General"));
     let top = top(&w);
     assert_eq!(n_children(&top), 2);
-    let trash = child(&top, 1);
+    let trash = &child(&top, 1);
     assert_eq!(trash.type_name(), "trash");
     assert_eq!(trash.label(), "Trash (empty)");
     assert_eq!(trash.glyph(), "trash");
@@ -345,11 +255,11 @@ fn rows() {
 
     // Rows only for the Notes view
     let other = RowObj::new_root();
-    (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    w.app.sidebar_view.set(SIDEBAR_VIEW_FILES);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 0);
     assert!(notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0) == 0);
-    (*w.app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
+    w.app.sidebar_view.set(SIDEBAR_VIEW_NOTES);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 3);
     world_free(w);
@@ -375,7 +285,7 @@ fn order() {
     for n in ["B", "a", "C"] {
         find_or_create(w.app, Some(n));
     }
-    { notes_refresh(w.app) };
+    notes_refresh(w.app);
     assert_eq!(titles(&w, "General"), "Welcome Note,B,a,C");
     select_rel(&w, "General/B.md");
     reorder(&w, 1);
@@ -415,54 +325,50 @@ fn trash() {
     let w = world_new();
     let answering = start_answering(&w);
     find_or_create(w.app, Some("Gone"));
-    // SAFETY (the calls of the case): the world's AppData, its manager
-    // and rows
-    unsafe {
-        notes_refresh(w.app);
-        select_rel(&w, "General/Gone.md");
-        notes_delete_selected(w.app);
-        assert!(!exists("General/Gone.md"));
-        assert_eq!(trash_len(&w), 1);
-        let t: TrashNoteItem = (*mgr(&w).trash[0]).clone();
-        assert_eq!(t.title.to_str().ok(), Some("Gone"));
-        assert_eq!(t.original_nb.to_str().ok(), Some("General"));
-        // named with the time (read again for trashed_at: a second may pass)
-        let filename = t.filename.to_str().unwrap();
-        assert!(filename.ends_with("_Gone.md"));
-        let named = gffi::g_ascii_strtoll(t.filename.as_ptr(), null_mut(), 10);
-        assert!(named == t.trashed_at || named + 1 == t.trashed_at);
-        let trash = child(&top(&w), 1);
-        assert_eq!(trash.label(), "Trash");
-        let tr = child(&trash, 0);
-        assert_eq!(tr.type_name(), "trash_note");
-        assert_eq!(tr.badge(), "<span foreground=\"#6e7681\" size=\"small\">from General</span>");
+    notes_refresh(w.app);
+    select_rel(&w, "General/Gone.md");
+    notes_delete_selected(w.app);
+    assert!(!exists("General/Gone.md"));
+    assert_eq!(trash_len(&w), 1);
+    let t: TrashNoteItem = (*mgr(&w).trash[0]).clone();
+    assert_eq!(t.title.to_str().ok(), Some("Gone"));
+    assert_eq!(t.original_nb.to_str().ok(), Some("General"));
+    // named with the time (read again for trashed_at: a second may pass)
+    let filename = t.filename.to_str().unwrap();
+    assert!(filename.ends_with("_Gone.md"));
+    let named: i64 = filename.split('_').next().unwrap().parse().unwrap();
+    assert!(named == t.trashed_at || named + 1 == t.trashed_at);
+    let trash = &child(&top(&w), 1);
+    assert_eq!(trash.label(), "Trash");
+    let tr = &child(trash, 0);
+    assert_eq!(tr.type_name(), "trash_note");
+    assert_eq!(tr.badge(), "<span foreground=\"#6e7681\" size=\"small\">from General</span>");
 
-        // Restored where it was, then trashed again and the trash emptied
-        assert!(tree_nav_reveal(w.app, &tr));
-        notes_restore_selected(w.app);
-        assert!(exists("General/Gone.md"));
-        assert!(mgr(&w).trash.is_empty());
-        assert_eq!(selected_name(&w).as_deref(), Some("Gone"));
-        notes_delete_selected(w.app);
-        assert_eq!(trash_len(&w), 1);
-        DIALOGS_SEEN.set(0);
-        set_answer(None); // Cancel: kept
-        notes_empty_trash(w.app);
-        assert_eq!(DIALOGS_SEEN.get(), 1);
-        assert_eq!(trash_len(&w), 1);
-        set_answer(Some(""));
-        notes_empty_trash(w.app);
-        assert!(mgr(&w).trash.is_empty());
-        let d = std::fs::read_dir(in_root(".trash"));
-        assert!(d.is_ok());
-        assert!(d.unwrap().next().is_none());
-        // Empty: a notice
-        DIALOGS_SEEN.set(0);
-        notes_empty_trash(w.app);
-        wait_dialogs(1);
-        assert_eq!(DIALOGS_SEEN.get(), 1);
-        assert!(dialog_labels().contains("|The Trash bin is already empty.|"));
-    }
+    // Restored where it was, then trashed again and the trash emptied
+    assert!(tree_nav_reveal(w.app, tr));
+    notes_restore_selected(w.app);
+    assert!(exists("General/Gone.md"));
+    assert!(mgr(&w).trash.is_empty());
+    assert_eq!(selected_name(&w).as_deref(), Some("Gone"));
+    notes_delete_selected(w.app);
+    assert_eq!(trash_len(&w), 1);
+    DIALOGS_SEEN.set(0);
+    set_answer(None); // Cancel: kept
+    notes_empty_trash(w.app);
+    assert_eq!(DIALOGS_SEEN.get(), 1);
+    assert_eq!(trash_len(&w), 1);
+    set_answer(Some(""));
+    notes_empty_trash(w.app);
+    assert!(mgr(&w).trash.is_empty());
+    let d = std::fs::read_dir(in_root(".trash"));
+    assert!(d.is_ok());
+    assert!(d.unwrap().next().is_none());
+    // Empty: a notice
+    DIALOGS_SEEN.set(0);
+    notes_empty_trash(w.app);
+    wait_dialogs(1);
+    assert_eq!(DIALOGS_SEEN.get(), 1);
+    assert!(dialog_labels().contains("|The Trash bin is already empty.|"));
     stop_answering(answering);
     world_free(w);
 }
@@ -477,10 +383,10 @@ fn keys() {
     }
     let w = world_new();
     let answering = start_answering(&w);
-    (*w.app).nav_prefix.set(2);
+    w.app.nav_prefix.set(2);
     set_answer(Some("  Ideas  "));
     assert!(handle_key(w.app, gdk::GDK_KEY_A, gdk::GDK_SHIFT_MASK));
-    assert_eq!((*w.app).nav_prefix.get(), 0);
+    assert_eq!(w.app.nav_prefix.get(), 0);
     assert!(exists("Ideas"));
     assert_eq!(selected_name(&w).as_deref(), Some("Ideas"));
     // The same name again: a notice
@@ -498,13 +404,13 @@ fn keys() {
     assert_eq!(DIALOGS_SEEN.get(), 1);
     assert_eq!(mgr(&w).notebooks.len(), 2);
     // Left to others
-    (*w.app).nav_prefix.set(2);
+    w.app.nav_prefix.set(2);
     assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_ALT_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_x, 0));
-    assert_eq!((*w.app).nav_prefix.get(), 2);
+    assert_eq!(w.app.nav_prefix.get(), 2);
     stop_answering(answering);
     world_free(w);
 }
@@ -514,34 +420,18 @@ fn menu() {
         return;
     }
     let w = world_new();
-    // SAFETY (the calls of the case): the world's AppData and widgets
-    unsafe {
-        notes_attach_context_menu(w.app);
-        let list = g::gtk_widget_observe_controllers((*w.app).tree_view.ptr());
-        let mut menu = null_mut();
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0
-                && g::gtk_gesture_single_get_button(c.cast()) == gdk::GDK_BUTTON_SECONDARY as c_uint
-            {
-                menu = c;
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(list.cast());
-        assert!(!menu.is_null());
-        // Below the rows: none selected, the menu to make notes
-        gobject::g_signal_emit_by_name(menu.cast(), c"pressed".as_ptr(), 1 as c_int, 10.0f64, 500.0f64);
-        spin(30);
-        assert!(tree_nav_selected_row(w.app).is_none());
-        let pop = find_type((*w.app).tree_view.ptr(), g::gtk_popover_get_type());
-        assert!(!pop.is_null());
-        assert!(g::gtk_widget_get_visible(pop) != 0);
-        let first = find_type(pop, g::gtk_label_get_type());
-        assert_eq!(s(g::gtk_label_get_text(first.cast())), Some("New Note"));
-        g::gtk_popover_popdown(pop.cast());
-        spin(50);
-        assert!(find_type((*w.app).tree_view.ptr(), g::gtk_popover_get_type()).is_null()); // unparented
-    }
+    notes_attach_context_menu(w.app);
+    let view = &w.app.tree_view.get().unwrap();
+    let menu = click_of(view, gdk::GDK_BUTTON_SECONDARY);
+    // Below the rows: none selected, the menu to make notes
+    press(&menu, 1, 10.0, 500.0);
+    spin(30);
+    assert!(tree_nav_selected_row(w.app).is_none());
+    let pop = nth::<gtk4::Popover>(view, 0);
+    assert!(visible(&pop));
+    assert_eq!(nth::<gtk4::Label>(&pop, 0).text(), "New Note");
+    pop.popdown();
+    spin(50);
+    assert!(find::<gtk4::Popover>(view).is_none()); // unparented
     world_free(w);
 }

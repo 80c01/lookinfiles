@@ -7,19 +7,17 @@
 //! nothing once stopped or for a file that cannot be read. Waits poll.
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{color_column_wrap, color_column_set, color_column_get, diff_gutter_attach,
-    diff_gutter_set_line_numbers, diff_gutter_get_line_numbers};
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, text_view};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use crate::support::preview_raw::text_chunks_start;
+use crate::support::gui::{emit, first, label_text, visible};
+use crate::support::{iterate, setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Adjustment, Orientation, ScrolledWindow, TextView, TextWindowType, Widget, Window};
+use lookin::core::app_types::App;
 use lookin::preview::preview_full::{preview_full_update, preview_full_wrap};
-use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_stop};
-use std::ffi::{c_int, CStr};
+use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_start, text_chunks_stop};
+use lookin::widgets::{color_column, diff_gutter};
+use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -42,49 +40,40 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-type W = *mut g::GtkWidget;
-
 struct Fixture {
     app: App,
-    win: W,
-    wrap: W,
+    win: Window,
+    wrap: Widget,
+    view: TextView,
     dir: String,
 }
 
 fn setup() -> Fixture {
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
-    unsafe {
-        let app: App = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 500, 300);
-        (*app).text_view.set_ptr(g::gtk_text_view_new());
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
-        // As the viewer: line numbers and the colour column dropped by any
-        // change of the buffer
-        diff_gutter_attach((*app).text_view.ptr(), 0);
-        let overlay = color_column_wrap(sw, (*app).text_view.ptr());
-        let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(crate::support::raw_slots::borrow_c((*app).text_view.ptr()).clone()).expect("a text view");
-        lookin::widgets::color_column::hide_on_change(&view);
-        (*app).settings_update(|s| s.color_column = 80);
-        let wrap = crate::support::raw_slots::to_c(preview_full_wrap(app, &crate::support::raw_slots::borrow_c(overlay)));
-        g::gtk_window_set_child(win.cast(), wrap);
-        g::gtk_window_present(win.cast());
-        text_chunks_attach(app);
-        let dir = tmp_dir("test-text-chunks-XXXXXX").to_str().unwrap().to_owned();
-        Fixture { app, win, wrap, dir }
-    }
+    let app = app_new();
+    let win = Window::new();
+    win.set_default_size(500, 300);
+    let view = text_view(app);
+    let sw = ScrolledWindow::new();
+    sw.set_child(Some(&view));
+    // As the viewer: line numbers and the colour column dropped by any
+    // change of the buffer
+    diff_gutter::attach(&view, false);
+    let overlay = color_column::wrap(&sw, &view);
+    color_column::hide_on_change(&view);
+    app.settings_update(|s| s.color_column = 80);
+    let wrap = preview_full_wrap(app, overlay.upcast_ref());
+    win.set_child(Some(&wrap));
+    win.present();
+    text_chunks_attach(app);
+    let dir = tmp_dir("test-text-chunks-XXXXXX").to_str().unwrap().to_owned();
+    Fixture { app, win, wrap, view, dir }
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's app and window
-    unsafe {
-        text_chunks_stop(f.app);
-        // The scroll handler stays on the adjustment: the view kept
-        gobject::g_object_ref((*f.app).text_view.ptr().cast());
-        g::gtk_window_destroy(f.win.cast());
-    }
+    text_chunks_stop(f.app);
+    // The scroll handler stays on the adjustment: the view kept
+    crate::support::app::keep(f.view.clone());
+    f.win.destroy();
     let _ = std::fs::remove_dir_all(&f.dir);
 }
 
@@ -95,32 +84,19 @@ fn write_file(f: &Fixture, name: &str, data: &[u8]) -> String {
 }
 
 fn all_text(f: &Fixture) -> Vec<u8> {
-    // SAFETY: the app's buffer; the text freed here
-    unsafe {
-        let b = (*f.app).buffer.ptr();
-        let mut s: g::GtkTextIter = std::mem::zeroed();
-        let mut e: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_bounds(b, &mut s, &mut e);
-        let t = g::gtk_text_buffer_get_text(b, &s, &e, 1);
-        let out = CStr::from_ptr(t).to_bytes().to_vec();
-        glib::g_free(t.cast());
-        out
-    }
+    crate::support::gui::buffer_text(&f.view.buffer(), true).into_bytes()
 }
 
 fn chars(f: &Fixture) -> c_int {
-    // SAFETY: the app's buffer
-    unsafe { g::gtk_text_buffer_get_char_count((*f.app).buffer.ptr()) }
+    f.view.buffer().char_count()
 }
 
 fn set_text(f: &Fixture, data: &[u8], len: usize) {
-    // SAFETY: the app's buffer; len bytes of data (valid UTF-8 there)
-    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), data.as_ptr().cast(), len as c_int) };
+    f.view.buffer().set_text(std::str::from_utf8(&data[..len]).unwrap());
 }
 
-fn vadj(f: &Fixture) -> *mut g::GtkAdjustment {
-    // SAFETY: the app's view
-    unsafe { g::gtk_scrollable_get_vadjustment((*f.app).text_view.ptr().cast()) }
+fn vadj(f: &Fixture) -> Adjustment {
+    f.view.vadjustment().unwrap()
 }
 
 fn scroll_end(f: &Fixture) {
@@ -128,13 +104,9 @@ fn scroll_end(f: &Fixture) {
     for _ in 0..50 {
         iterate(false);
     }
-    // SAFETY: the view's adjustment
-    unsafe {
-        let to = g::gtk_adjustment_get_upper(adj) - g::gtk_adjustment_get_page_size(adj);
-        g::gtk_adjustment_set_value(adj, to.max(0.0));
-        // Emitted even when it was there already (an empty view)
-        gobject::g_signal_emit_by_name(adj.cast(), c"value-changed".as_ptr());
-    }
+    adj.set_value((adj.upper() - adj.page_size()).max(0.0));
+    // Emitted even when it was there already (an empty view)
+    emit(&adj, "value-changed");
 }
 
 /// The view scrolled so that its bottom is from_end pages above the end
@@ -147,19 +119,15 @@ fn scroll_to(f: &Fixture, from_end: f64) {
     while since.elapsed() < Duration::from_millis(200) && Instant::now() < cap {
         iterate(false);
         std::thread::sleep(Duration::from_millis(1));
-        // SAFETY: the view's adjustment
-        let u = unsafe { g::gtk_adjustment_get_upper(adj) };
+        let u = adj.upper();
         if u != upper {
             upper = u;
             since = Instant::now();
         }
     }
-    // SAFETY: the view's adjustment
-    unsafe {
-        let page = g::gtk_adjustment_get_page_size(adj);
-        g::gtk_adjustment_set_value(adj, (g::gtk_adjustment_get_upper(adj) - page - from_end * page).max(0.0));
-        gobject::g_signal_emit_by_name(adj.cast(), c"value-changed".as_ptr());
-    }
+    let page = adj.page_size();
+    adj.set_value((adj.upper() - page - from_end * page).max(0.0));
+    emit(&adj, "value-changed");
 }
 
 /// Run the loop until the buffer holds more than before (10 s at most)
@@ -199,21 +167,12 @@ fn settle(f: &Fixture) {
 }
 
 fn bar_text(f: &Fixture) -> Option<String> {
-    // SAFETY: the wrap's bar and its label
-    unsafe {
-        let bar = g::gtk_widget_get_first_child(f.wrap);
-        if g::gtk_widget_get_visible(bar) != 0 {
-            borrowed(g::gtk_label_get_text(g::gtk_widget_get_first_child(bar).cast())).map(str::to_owned)
-        } else {
-            None
-        }
-    }
+    let bar = first(&f.wrap);
+    visible(&bar).then(|| label_text(first(&bar)))
 }
 
 fn start(f: &Fixture, path: &str, offset: i64, size: i64, first_line: c_int, numbers: bool) {
-    let p = cstr(path);
-    // SAFETY: the app; a C string
-    unsafe { text_chunks_start(f.app, p.as_ptr(), offset, size, first_line, numbers as c_int) };
+    text_chunks_start(f.app, path.as_bytes(), offset, size, first_line, numbers);
 }
 
 fn stop(f: &Fixture) {
@@ -404,18 +363,7 @@ fn limit() {
 }
 
 fn gutter_width(f: &Fixture) -> c_int {
-    // SAFETY: the app's view and its gutter
-    unsafe {
-        let gutter = g::gtk_text_view_get_gutter((*f.app).text_view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT);
-        let mut w = -1;
-        g::gtk_widget_measure(gutter, g::GTK_ORIENTATION_HORIZONTAL, -1, &mut w, std::ptr::null_mut(),
-                              std::ptr::null_mut(), std::ptr::null_mut());
-        w
-    }
-}
-
-fn view(f: &Fixture) -> W {
-    (*f.app).text_view.ptr()
+    f.view.gutter(TextWindowType::Left).unwrap().measure(Orientation::Horizontal, -1).0
 }
 
 fn line_numbers() {
@@ -429,39 +377,26 @@ fn line_numbers() {
     }
     let path = write_file(&f, "n.txt", &s);
     set_text(&f, &s, 65536);
-    // SAFETY: the app's view
-    unsafe {
-        diff_gutter_set_line_numbers(view(&f), 99990);
-        color_column_set(view(&f), 80);
-    }
+    diff_gutter::set_line_numbers(&f.view, 99990);
+    color_column::set(&f.view, 80);
     // Shown again after the chunk, from the first line given
     start(&f, &path, 65536, s.len() as i64, 99990, true);
     scroll_end(&f);
     assert!(wait_more(&f, 65536));
-    // SAFETY: the app's view
-    unsafe {
-        assert!(diff_gutter_get_line_numbers(view(&f)) != 0);
-        assert_eq!(color_column_get(view(&f)), 80);
-    }
+    assert!(diff_gutter::line_numbers(&f.view));
+    assert_eq!(color_column::get(&f.view), 80);
     let wide = gutter_width(&f);
-    // SAFETY: the app's view
-    unsafe { diff_gutter_set_line_numbers(view(&f), 1) };
+    diff_gutter::set_line_numbers(&f.view, 1);
     assert_ne!(gutter_width(&f), wide);
     // Not asked: left dropped
     set_text(&f, &s, 65536);
-    // SAFETY: the app's view
-    unsafe {
-        diff_gutter_set_line_numbers(view(&f), 1);
-        color_column_set(view(&f), 80);
-    }
+    diff_gutter::set_line_numbers(&f.view, 1);
+    color_column::set(&f.view, 80);
     start(&f, &path, 65536, s.len() as i64, 1, false);
     scroll_end(&f);
     assert!(wait_more(&f, 65536));
-    // SAFETY: the app's view
-    unsafe {
-        assert_eq!(diff_gutter_get_line_numbers(view(&f)), 0);
-        assert_eq!(color_column_get(view(&f)), 0);
-    }
+    assert!(!diff_gutter::line_numbers(&f.view));
+    assert_eq!(color_column::get(&f.view), 0);
     teardown(f);
 }
 

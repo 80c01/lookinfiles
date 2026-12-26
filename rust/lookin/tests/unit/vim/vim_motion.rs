@@ -2,8 +2,7 @@
 //! were in test_vim_regex.c, at /vim_motion/textobjects: the path kept).
 //! Texts mark the cursor with '|'.
 
-use crate::support::{cstr, Suite};
-use gtk4::glib::translate::FromGlibPtrFull;
+use crate::support::{plain_buffer, Suite};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use lookin::vim::vim_motion::{
@@ -14,7 +13,6 @@ use lookin::vim::vim_motion::{
 use lookin::vim::vim_motion_textobj::textobj as vim_textobj;
 use lookin::vim::vim_text::It;
 use std::ffi::c_int;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "vim_motion",
@@ -35,13 +33,7 @@ pub const SUITE: Suite = Suite {
 /// A buffer of text without its '|', and an iterator where it was
 fn buffer_with(text: &str) -> (TextBuffer, It) {
     let cur = text.find('|').map_or(0, |i| text[..i].chars().count());
-    let s = cstr(&text.replacen('|', "", 1));
-    // SAFETY: a new buffer (GTK need not be initialized for one), taken over; a C string
-    let buf = unsafe {
-        let buf = gtk4::ffi::gtk_text_buffer_new(null_mut());
-        gtk4::ffi::gtk_text_buffer_set_text(buf, s.as_ptr(), -1);
-        TextBuffer::from_glib_full(buf)
-    };
+    let buf = plain_buffer(&text.replacen('|', "", 1));
     let it = It(buf.iter_at_offset(cur as c_int));
     (buf, it)
 }

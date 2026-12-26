@@ -340,7 +340,7 @@ impl TaskParser {
             _ => fallback,
         };
         // Python warnings: "x.py:12: DeprecationWarning: text"
-        if word.as_deref().map_or(true, |w| w.is_empty()) {
+        if word.as_deref().is_none_or(|w| w.is_empty()) {
             let c = body.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
             if c >= 7 && &body[c - 7..c] == b"Warning" && body.get(c) == Some(&b':') {
                 kind = MSG_WARNING;

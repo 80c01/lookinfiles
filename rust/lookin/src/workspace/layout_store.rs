@@ -541,7 +541,7 @@ pub fn layout_store_save(path: &CStr, layouts: &[SavedLayout], default_layout: O
         let group = cstring(format!("Layout {}", i + 1).as_bytes());
         l.write(&kf, &group, true);
     }
-    kf.save_to(path)
+    kf.save_to(path).map_err(Some)
 }
 
 /// Add layout, or replace the one of its name

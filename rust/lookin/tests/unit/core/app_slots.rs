@@ -2,11 +2,9 @@
 //! objects, byte strings, page lists, module states made on demand; and
 //! the AppData / EditorTab constructors of app_types.
 
-use crate::support::raw_slots::SetPtr;
 use crate::support::Suite;
 use gtk4::glib;
 use gtk4::glib::prelude::*;
-use gtk4::glib::translate::ToGlibPtr;
 use lookin::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
 use lookin::core::app_types::{AppData, EditorTab, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use std::cell::{Cell, RefCell};
@@ -54,17 +52,6 @@ fn slot() {
     drop(o);
     assert!(!s.is_set()); // gone with its object
     assert!(s.ptr().is_null());
-
-    // The shim from a raw pointer
-    let o = object();
-    let p: *mut glib::gobject_ffi::GObject = o.to_glib_none().0;
-    // SAFETY: a live object
-    unsafe { s.set_ptr(p) };
-    assert_eq!(s.get().as_ref(), Some(&o));
-    assert_eq!(o.ref_count(), 1);
-    // SAFETY: NULL
-    unsafe { s.set_ptr(std::ptr::null_mut()) };
-    assert!(!s.is_set());
 }
 
 /// A held value: owned, cloned out, replaced, taken
@@ -94,15 +81,6 @@ fn held() {
     assert!(weak.upgrade().is_some());
     g.clear();
     assert!(weak.upgrade().is_none());
-
-    // The shim from a raw pointer takes a reference of its own
-    let o = object();
-    // SAFETY: a live object
-    unsafe { g.set_ptr(o.as_ptr()) };
-    assert_eq!(o.ref_count(), 2);
-    // SAFETY: NULL
-    unsafe { g.set_ptr(std::ptr::null_mut()) };
-    assert_eq!(o.ref_count(), 1);
 }
 
 thread_local! {

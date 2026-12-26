@@ -6,12 +6,12 @@
 //! (opened for writing while a reader waits, closed at once: an empty
 //! file). Waits poll. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use gtk4::prelude::Cast as _;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, text_view};
 use crate::support::display::no_display;
-use crate::support::{cstr, iterate, tmp_dir, Suite};
-use gtk4::ffi as g;
+use crate::support::{iterate, make_pipe, pipe_opened, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::Window;
+use lookin::core::app_types::App;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
@@ -54,9 +54,7 @@ fn new_pipe(name: &str) -> String {
     let serial = SERIAL.get();
     SERIAL.set(serial + 1);
     let path = format!("{}/{}-{}", DIR.with_borrow(|d| d.to_str().unwrap().to_string()), serial, name);
-    let c = cstr(&path);
-    // SAFETY: a C string
-    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    make_pipe(&path);
     PIPES.with_borrow_mut(|p| p.push(path.clone()));
     path
 }
@@ -65,14 +63,9 @@ fn serve() -> bool {
     let mut any = false;
     let pipes = PIPES.with_borrow(Vec::clone);
     for path in pipes {
-        let c = cstr(&path);
-        // SAFETY: a C string; the descriptor is closed at once
-        let fd = unsafe { libc::open(c.as_ptr(), libc::O_WRONLY | libc::O_NONBLOCK) };
-        if fd < 0 {
+        if !pipe_opened(&path) {
             continue;
         }
-        // SAFETY: the descriptor opened above
-        unsafe { libc::close(fd) };
         any = true;
         let file = path.rsplit('/').next().unwrap();
         let base = &file[file.find('-').unwrap() + 1..];
@@ -147,18 +140,11 @@ fn neighbours() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK is started; the window is destroyed at the end; a zeroed
-    // AppData is what g_new0() gave
-    let (win, app) = unsafe {
-        let win = g::gtk_window_new();
-        let view = g::gtk_text_view_new();
-        g::gtk_window_set_child(win.cast(), view);
-        g::gtk_window_set_default_size(win.cast(), 400, 300);
-        g::gtk_window_present(win.cast());
-        let app: App = crate::support::app::app_new();
-        (*app).text_view.set_ptr(view);
-        (win, app)
-    };
+    let app = app_new();
+    let win = Window::new();
+    win.set_child(Some(&text_view(app)));
+    win.set_default_size(400, 300);
+    win.present();
 
     // No tree: nothing
     image_prefetch_neighbours(app);
@@ -194,11 +180,8 @@ fn neighbours() {
     assert_eq!(prefetch(app, &root, Some(4), "c.jpg f.png"), "c.jpg f.png");
 
     drop(tree);
-    (*app).tree.clear();
+    app.tree.clear();
     image_prefetch_neighbours(app);
     serve_until_quiet("");
-    // SAFETY: as above
-    unsafe {
-        g::gtk_window_destroy(win.cast());
-    }
+    win.destroy();
 }

@@ -1,6 +1,6 @@
 //! layout_store: the saved layouts file and the terminal pane trees.
 
-use crate::support::{skip, tmp_dir, Suite};
+use crate::support::{numeric_locale, skip, tmp_dir, Suite};
 use lookin::glib::KeyFile;
 use lookin::widgets::split_ratio::SIDE_MAX_SHARE;
 use lookin::workspace::layout_store::*;
@@ -348,19 +348,12 @@ fn expect_grid(files: u32, w: c_int, h: c_int, want: &str) {
 }
 
 fn grid_locale() {
-    // SAFETY: the suite runs on one thread; the old locale restored
-    unsafe {
-        let old = CStr::from_ptr(libc::setlocale(libc::LC_NUMERIC, std::ptr::null())).to_owned();
-        if libc::setlocale(libc::LC_NUMERIC, c"fr_FR.UTF-8".as_ptr()).is_null()
-            && libc::setlocale(libc::LC_NUMERIC, c"fr_FR.utf8".as_ptr()).is_null()
-        {
-            skip("no French locale");
-            return;
-        }
-        let text = layout_store_grid_splits(4, 2600, 300);
-        libc::setlocale(libc::LC_NUMERIC, old.as_ptr());
-        assert_eq!(text, b"H:0.250([0],H:0.333([0],H:0.500([0],[0])))");
-    }
+    let Some(_locale) = numeric_locale(&["fr_FR.UTF-8", "fr_FR.utf8"]) else {
+        skip("no French locale");
+        return;
+    };
+    let text = layout_store_grid_splits(4, 2600, 300);
+    assert_eq!(text, b"H:0.250([0],H:0.333([0],H:0.500([0],[0])))");
 }
 
 fn grid_size() {

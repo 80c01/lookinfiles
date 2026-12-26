@@ -8,10 +8,9 @@
 //! ids).
 
 use crate::support::display::no_display;
+use crate::support::gui::{draw, surface_pixel};
 use crate::support::{iterate, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::glib::translate::{IntoGlib, ToGlibPtr};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_geometry::CanvasRect;
@@ -555,28 +554,8 @@ fn others() {
 }
 
 /// The colour at (x, y) of widget w as drawn, 0xRRGGBB
-fn pixel_at(w: *mut GtkWidget, x: i32, y: i32) -> u32 {
-    use gtk4::cairo::ffi as cairo;
-    // SAFETY: a mapped widget; the surface made and freed here
-    unsafe {
-        let (width, height) = (g::gtk_widget_get_width(w), g::gtk_widget_get_height(w));
-        let paintable = g::gtk_widget_paintable_new(w);
-        let snapshot = g::gtk_snapshot_new();
-        gtk4::gdk::ffi::gdk_paintable_snapshot(paintable.cast(), snapshot.cast(), width as f64, height as f64);
-        let node = g::gtk_snapshot_free_to_node(snapshot);
-        glib::gobject_ffi::g_object_unref(paintable.cast());
-        assert!(!node.is_null());
-        let img = cairo::cairo_image_surface_create(cairo::FORMAT_RGB24, width, height);
-        let cr = cairo::cairo_create(img);
-        gtk4::gsk::ffi::gsk_render_node_draw(node, cr);
-        cairo::cairo_destroy(cr);
-        gtk4::gsk::ffi::gsk_render_node_unref(node);
-        cairo::cairo_surface_flush(img);
-        let d = cairo::cairo_image_surface_get_data(img).add((y * cairo::cairo_image_surface_get_stride(img) + 4 * x) as usize);
-        let v = (d as *const u32).read_unaligned();
-        cairo::cairo_surface_destroy(img);
-        v & 0xffffff
-    }
+fn pixel_at(w: &gtk4::Widget, x: i32, y: i32) -> u32 {
+    surface_pixel(&draw(w), x, y) & 0xffffff
 }
 
 fn more() {
@@ -628,8 +607,7 @@ fn more() {
     while (tf.height() == 0 || pc.width() == 0) && Instant::now() < end {
         iterate(false);
     }
-    let pcp: *mut GtkWidget = pc.to_glib_none().0;
-    assert_eq!(pixel_at(pcp, pc.width() / 4, pc.height() / 2), 0x0000ff);
+    assert_eq!(pixel_at(&pc, pc.width() / 4, pc.height() / 2), 0x0000ff);
     // Its note folder only for a picture
     canvas_item_set_dir(&text, Some(Path::new("/elsewhere")));
     assert!(text.borrow().dir.is_none());

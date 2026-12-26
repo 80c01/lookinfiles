@@ -581,9 +581,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
 /// notebook when the application has no editor panel: the caller puts it in one)
 pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option<gtk::Widget> {
     adopt();
-    if app_notebook(app).is_none() {
-        return None;
-    }
+    app_notebook(app)?;
     let mut p = find_page(app, dir);
     if let Some(found) = p.as_ref().filter(|p| !page_shown(p)) {
         // Open in another workspace: it moves to this one

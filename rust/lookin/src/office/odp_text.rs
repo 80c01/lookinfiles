@@ -222,7 +222,7 @@ fn add_paragraph(ctx: &OdpTextContext, node: &OdpNode, ls: &mut ListState, out: 
     if ls.level > 0 && ls.labelled {
         let lv = (ls.level.min(LIST_LEVELS as c_int) - 1) as usize;
         let l: Option<&OdpListLevel> = ls.list.map(|list| &list.levels[lv]).filter(|l| l.set);
-        if l.is_none_or_labelled() {
+        if l.shows_label() {
             match l {
                 Some(l) if l.numbered => {
                     ls.counters[lv] = if ls.counters[lv] == 0 {
@@ -277,13 +277,13 @@ fn add_paragraph(ctx: &OdpTextContext, node: &OdpNode, ls: &mut ListState, out: 
 }
 
 trait Labelled {
-    fn is_none_or_labelled(self) -> bool;
+    fn shows_label(self) -> bool;
 }
 
 impl Labelled for Option<&OdpListLevel> {
     /// No level style, or one with a bullet or numbers
-    fn is_none_or_labelled(self) -> bool {
-        self.map_or(true, |l| l.bullet.is_some() || l.numbered)
+    fn shows_label(self) -> bool {
+        self.is_none_or(|l| l.bullet.is_some() || l.numbered)
     }
 }
 

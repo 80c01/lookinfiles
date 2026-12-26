@@ -69,7 +69,7 @@ fn u32_at(p: &[u8], i: usize) -> u32 {
 }
 
 fn u64_at(p: &[u8], i: usize) -> u64 {
-    u32_at(p, i) as u64 | (u32_at(p, i + 4) as u64) << 32
+    u32_at(p, i) as u64 | ((u32_at(p, i + 4) as u64) << 32)
 }
 
 /// "Not a valid ZIP archive: what"

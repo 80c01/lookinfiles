@@ -1,18 +1,15 @@
 //! remote_path (rust/lookin/src/core/remote_path.rs): paths of a mounted
 //! remote machine shown as "<machine>:<remote path>" and read back.
 
-use crate::support::raw::app_notice_get;
+use crate::support::app::notice;
 use lookin::core::app_types::App;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi::g_strdup;
+use crate::support::{setenv, tmp_dir, Suite};
 use lookin::core::app_events::app_events_free;
 use lookin::core::remote_path as rp;
 use lookin::core::ssh_session::SshTarget;
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::explorer::remote_store::{add_machine, remote_free, MachineRef, RemoteMachine};
-use std::ffi::{c_char, CString};
 use std::path::Path;
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "remote_path",
@@ -33,22 +30,6 @@ fn m(rest: &str) -> String {
     format!("{MOUNT}{rest}")
 }
 
-fn c(s: Option<&str>) -> Option<CString> {
-    s.map(cstr)
-}
-
-fn p(s: &Option<CString>) -> *const c_char {
-    s.as_ref().map_or(null(), |c| c.as_ptr())
-}
-
-/// g_strdup() of s (NULL for None)
-fn dup(s: Option<&str>) -> *mut c_char {
-    let cs = c(s);
-    // SAFETY: a C string or NULL
-    unsafe { g_strdup(p(&cs)) }
-}
-
-/// Replace a g_malloc'd string field
 fn new_app() -> App {
     crate::support::app::app_new()
 }
@@ -188,14 +169,13 @@ fn connected_machines() {
     assert_eq!(display_parent(app, &m("/a")).as_deref(), Some("srv.example:~"));
 
     assert!(rp::active(app).is_none()); // no workspace machine
-    // SAFETY: an app of ours
-    unsafe { (*app).current_remote_id.set(lookin::glib::take(dup(Some("rem_1"))).as_deref())};
+    app.current_remote_id.set(Some(b"rem_1"));
     let (am, name) = rp::active(app).expect("the workspace machine");
     assert_eq!(name.as_deref(), Some(&b"srv.example"[..]));
     assert_eq!(am.host_bytes().as_deref(), Some(&b"srv.example"[..]));
-    (*app).current_remote_id.set(Some(b"rem_0")); // not connected
+    app.current_remote_id.set(Some(b"rem_0")); // not connected
     assert!(rp::active(app).is_none());
-    (*app).current_remote_id.set(None);
+    app.current_remote_id.set(None);
     on.borrow_mut().is_connected = false; // remote_free() would unmount it
     remote_free(app);
 }
@@ -280,23 +260,18 @@ fn edges() {
     let disk = disk_local(&blank, "/mnt/data").unwrap();
     assert_eq!(display_parent(app, &disk).as_deref(), Some("h.example:/mnt"));
     // The workspace machine needs a host
-    // SAFETY: the app of ours
-    unsafe { (*app).current_remote_id.set(lookin::glib::take(dup(Some("rem_b"))).as_deref())};
+    app.current_remote_id.set(Some(b"rem_b"));
     blank.borrow_mut().set_host(Some(b""));
     assert!(rp::active(app).is_none());
 
     // Refused on a vfs mount (a remote path), with the message shown
     let fake = SshTarget::new(b"fakehost", Some(b"u"), 22, None);
-    // SAFETY: an app of ours; the notice
-    // kept by app_events
-    unsafe {
-        vfs_mount(b"/vfs-rp", &fake, Some(b"/srv"));
-        assert!(!rp::refuse(app, b"/tmp/x", b"No"));
-        assert!(app_notice_get(app, null_mut(), null_mut()).is_null());
-        assert!(rp::refuse(app, b"/vfs-rp/a", b"Not on remote machines"));
-        assert_eq!(borrowed(app_notice_get(app, null_mut(), null_mut())), Some("Not on remote machines"));
-        vfs_unmount(b"/vfs-rp");
-    }
+    vfs_mount(b"/vfs-rp", &fake, Some(b"/srv"));
+    assert!(!rp::refuse(app, b"/tmp/x", b"No"));
+    assert_eq!(notice(app), None);
+    assert!(rp::refuse(app, b"/vfs-rp/a", b"Not on remote machines"));
+    assert_eq!(notice(app).as_deref(), Some("Not on remote machines"));
+    vfs_unmount(b"/vfs-rp");
 
     // A machine without name nor host holds the path first: written by
     // the next one, at its own folder ("s:~" has no '/': its parent "s:")

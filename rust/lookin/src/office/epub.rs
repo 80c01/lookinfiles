@@ -267,7 +267,7 @@ fn chapter_body(zip: &ZipReader, part: &[u8], image_budget: &mut usize) -> Optio
         let a = find(p, b"src=\"");
         let b = find(p, b"xlink:href=\"");
         let (src, attr_len) = match (a, b) {
-            (Some(a), b) if b.map_or(true, |b| a < b) => (a, 5),
+            (Some(a), b) if b.is_none_or(|b| a < b) => (a, 5),
             (_, Some(b)) => (b, 12),
             _ => {
                 out.extend_from_slice(p);

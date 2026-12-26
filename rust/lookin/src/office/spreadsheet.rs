@@ -576,7 +576,7 @@ impl MarkupHandler for WorkbookParse {
         if local(name) == b"sheet" {
             self.names.push(xml_attr(attrs, b"name").map(|n| n.to_vec()));
             // r:id (the relationship namespace prefix varies)
-            let rid = attrs.iter().filter(|(n, _)| n.ends_with(b":id")).last().map(|(_, v)| v.to_vec());
+            let rid = attrs.iter().rfind(|(n, _)| n.ends_with(b":id")).map(|(_, v)| v.to_vec());
             self.rids.push(rid);
         }
         MarkupFlow::Go
@@ -716,7 +716,7 @@ impl MarkupHandler for OdsParse {
     fn end(&mut self, name: &[u8]) -> MarkupFlow {
         if name == b"table:table" {
             if self.table_depth == 1 && self.in_table {
-                let mut b = std::mem::replace(&mut self.b, RowBuilder::default());
+                let mut b = std::mem::take(&mut self.b);
                 b.finish(self.sheet());
                 self.b = b;
                 self.in_table = false;
@@ -741,7 +741,7 @@ impl MarkupHandler for OdsParse {
                 self.in_cell = false;
             }
             b"table:table-row" => {
-                let mut b = std::mem::replace(&mut self.b, RowBuilder::default());
+                let mut b = std::mem::take(&mut self.b);
                 let repeat = self.row_repeat.max(1) as u32;
                 let more = b.end(self.sheet(), repeat);
                 if !more {

@@ -5,16 +5,14 @@
 //! (score), death by the grue and restart; the history on Up / Down (kept
 //! to 30 commands). Needs a display: skipped without one.
 
-use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, owned, setenv, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkEventController, GtkTextIter, GtkWidget};
+use crate::support::gui::{buffer_text, controller, emit, first, key_to, label_text, last, nth, parent, to, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use crate::support::display::no_display;
+use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use lookin::games::game_zork::game_zork_create_tab;
-use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "game_zork",
@@ -29,97 +27,48 @@ fn init() {
 }
 
 struct World {
-    win: *mut GtkWidget,
-    tab: *mut GtkWidget,
-    entry: *mut GtkWidget,
-    view: *mut GtkWidget,
-    score: *mut GtkWidget,
-    keys: *mut GtkEventController,
-}
-
-fn is_a(w: *mut GtkWidget, t: glib::ffi::GType) -> bool {
-    // SAFETY: a live widget
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-fn find(w: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
-    if is_a(w, t) {
-        return w;
-    }
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let found = find(c, t);
-            if !found.is_null() {
-                return found;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+    win: gtk4::Window,
+    tab: Widget,
+    entry: gtk4::Entry,
+    view: gtk4::TextView,
+    score: Widget,
+    keys: gtk4::EventControllerKey,
 }
 
 fn world_init() -> World {
-    // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's widgets
-    unsafe {
-        let app = crate::support::app::app_new();
-        let tab: *mut GtkWidget = crate::support::raw_slots::to_c(game_zork_create_tab(app));
-        let entry = crate::support::game_tab::page_focus_raw(tab);
-        let view = find(tab, g::gtk_text_view_get_type());
-        let score = g::gtk_widget_get_last_child(g::gtk_widget_get_first_child(tab));
-        let mut keys = null_mut();
-        let list = g::gtk_widget_observe_controllers(entry);
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i) as *mut GtkEventController;
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
-                keys = c;
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(list.cast());
-        let win = display::window(tab);
-        World { win, tab, entry, view, score, keys }
-    }
+    let app = crate::support::app::app_new();
+    let tab = game_zork_create_tab(app);
+    let entry = crate::support::game_tab::focus_of(&tab);
+    let entry: gtk4::Entry = to(entry);
+    let view = nth::<gtk4::TextView>(&tab, 0);
+    let score = last(first(&tab));
+    let keys = controller(&entry);
+    let win = window(&tab);
+    World { win, tab, entry, view, score, keys }
 }
 
 fn world_free(w: &World) {
-    // SAFETY: the world's window and AppData, not used after
-    unsafe {
-        g::gtk_window_destroy(w.win.cast());
-        while crate::support::iterate(false) {}
-    }
+    w.win.destroy();
+    while crate::support::iterate(false) {}
 }
 
 fn transcript(w: &World) -> String {
-    // SAFETY: the world's view; the text is handed over
-    unsafe {
-        let buf = g::gtk_text_view_get_buffer(w.view.cast());
-        let (mut start, mut end): (GtkTextIter, GtkTextIter) = (std::mem::zeroed(), std::mem::zeroed());
-        g::gtk_text_buffer_get_bounds(buf, &mut start, &mut end);
-        owned(g::gtk_text_buffer_get_text(buf, &start, &end, 1)).unwrap()
-    }
+    buffer_text(&w.view.buffer(), true)
 }
 
-fn entry_text(w: &World) -> &'static str {
-    // SAFETY: the world's entry
-    unsafe { borrowed(g::gtk_editable_get_text(w.entry.cast())) }.unwrap()
+fn entry_text(w: &World) -> String {
+    w.entry.text().into()
 }
 
-fn score_text(w: &World) -> &'static str {
-    // SAFETY: the world's score label
-    unsafe { borrowed(g::gtk_label_get_text(w.score.cast())) }.unwrap()
+fn score_text(w: &World) -> String {
+    label_text(&w.score)
 }
 
 /// The command run; what it printed
 fn run(w: &World, cmd: &str) -> String {
     let before = transcript(w);
-    let c = cstr(cmd);
-    // SAFETY: the world's entry, a C string
-    unsafe {
-        g::gtk_editable_set_text(w.entry.cast(), c.as_ptr());
-        gobject::g_signal_emit_by_name(w.entry.cast(), c"activate".as_ptr());
-    }
+    w.entry.set_text(cmd);
+    emit(&w.entry, "activate");
     let after = transcript(w);
     assert!(after.starts_with(&before));
     after[before.len()..].to_string()
@@ -131,13 +80,7 @@ fn check(w: &World, cmd: &str, expected: &str) {
 }
 
 fn press(w: &World, keyval: c_int) -> bool {
-    let mut done: glib::ffi::gboolean = 0;
-    // SAFETY: the entry's key controller; key-pressed (guint, guint,
-    // GdkModifierType) returns a gboolean
-    unsafe {
-        gobject::g_signal_emit_by_name(w.keys.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, 0 as c_uint, &mut done);
-    }
-    done != 0
+    key_to(&w.keys, keyval, 0)
 }
 
 fn built() {
@@ -145,21 +88,17 @@ fn built() {
         return;
     }
     let w = world_init();
-    // SAFETY (the calls of the case): the world's widgets
-    unsafe {
-        let title = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(w.tab));
-        assert_eq!(borrowed(g::gtk_label_get_label(title.cast())), Some("<b>ZORK: THE GREAT UNDERGROUND EMPIRE</b>"));
-        assert_eq!(score_text(&w), "Score: 0   Moves: 0");
-        assert!(is_a(w.entry, g::gtk_entry_get_type()));
-        assert_eq!(
-            borrowed(g::gtk_entry_get_placeholder_text(w.entry.cast())),
-            Some("Type a command (e.g. look, n, s, take lamp, open mailbox, help)...")
-        );
-        assert!(g::gtk_text_view_get_editable(w.view.cast()) == 0);
-        assert!(g::gtk_text_view_get_monospace(w.view.cast()) != 0);
-        assert_eq!(g::gtk_text_view_get_wrap_mode(w.view.cast()), g::GTK_WRAP_WORD_CHAR);
-        assert!(is_a(g::gtk_widget_get_parent(w.view), g::gtk_scrolled_window_get_type()));
-    }
+    let title = &first(first(&w.tab));
+    assert_eq!(to::<gtk4::Label>(&title).label(), "<b>ZORK: THE GREAT UNDERGROUND EMPIRE</b>");
+    assert_eq!(score_text(&w), "Score: 0   Moves: 0");
+    assert_eq!(
+        w.entry.placeholder_text().as_deref(),
+        Some("Type a command (e.g. look, n, s, take lamp, open mailbox, help)...")
+    );
+    assert!(!w.view.is_editable());
+    assert!(w.view.is_monospace());
+    assert_eq!(w.view.wrap_mode(), gtk4::WrapMode::WordChar);
+    assert!(parent(&w.view).is::<gtk4::ScrolledWindow>());
     let text = transcript(&w);
     assert!(text.starts_with(
         "============================================================\n\
@@ -248,8 +187,7 @@ fn history() {
     }
     assert!(press(&w, gdk::GDK_KEY_Up));
     assert_eq!(entry_text(&w), "look 34");
-    // SAFETY: the world's entry
-    assert_eq!(unsafe { g::gtk_editable_get_position(w.entry.cast()) }, 7);
+    assert_eq!(w.entry.position(), 7);
     for _ in 0..28 {
         assert!(press(&w, gdk::GDK_KEY_Up));
     }

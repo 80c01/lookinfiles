@@ -6,22 +6,18 @@
 //! ignored; an edit clears the marks; a passive view moving the cursor does
 //! nothing; detach stops it.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
-use crate::support::app::{app_new, gstr};
-use crate::support::display::{no_display, window};
-use crate::support::text::{insert_at_end, place_cursor, select_range, set_text, tag_ranges};
-use crate::support::widget_tree::{sink, unref};
+use crate::support::app::{app_new, spin};
+use crate::support::display::no_display;
+use crate::support::editor::{buffer, cursor_at, list_set, tag_ranges, text_tab, view};
+use crate::support::gui::window;
 use crate::support::{fake_lsp, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use gtk4::prelude::*;
+use gtk4::Window;
 use lookin::code::code_highlight::{code_highlight_attach, code_highlight_detach};
 use lookin::code::code_intel::code_intel_shutdown;
+use lookin::core::app_types::{App, Tab};
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "code_highlight",
@@ -48,63 +44,36 @@ fn fini() {
 struct World {
     app: App,
     tab: Tab,
-    win: *mut GtkWidget,
+    win: Window,
 }
 
 impl World {
     fn new(name: &str, text: &str) -> World {
         let app = app_new();
         let path = PROJECT.with_borrow(|p| p.join(name));
-        // SAFETY: a zeroed AppData and EditorTab, GTK started
-        unsafe {
-            let tab = crate::support::editor::tab_new(None, None);
-            (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
-            (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
-            (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-            set_text((*tab).buffer.ptr(), text);
-            (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
-            crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-            let win = window((*tab).view.ptr());
-            fake_lsp::reset();
-            fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
-            code_highlight_attach(app, &tab);
-            World { app, tab, win }
-        }
-    }
-
-    fn buffer(&self) -> *mut g::GtkTextBuffer {
-        (*self.tab).buffer.ptr()
+        let tab = text_tab(None, path.to_str().unwrap(), text);
+        list_set(&app.editors, std::slice::from_ref(&tab));
+        let win = window(view(&tab));
+        fake_lsp::reset();
+        fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
+        code_highlight_attach(app, &tab);
+        World { app, tab, win }
     }
 
     fn cursor_at(&self, offset: i32) {
-        place_cursor(self.buffer(), offset);
+        cursor_at(&self.tab, offset);
     }
 
     /// The occurrence ranges as "[s e]..." in character offsets
     fn marks(&self) -> String {
-        tag_ranges(self.buffer(), "code-occurrence")
+        tag_ranges(&buffer(&self.tab), "code-occurrence")
     }
 
     fn free(self) {
-        // SAFETY: the world's objects, freed once
-        unsafe {
-            code_highlight_detach(&self.tab);
-            code_intel_shutdown(self.app);
-            g::gtk_window_destroy(self.win.cast());
-            (*self.app).editors.borrow_mut().clear();
-            unref((*self.tab).view.ptr());
-            unref((*self.tab).buffer.ptr());
-            (*self.tab).path.clear();
-            (*self.tab).name.clear();
-            drop(self.tab);
-        }
-    }
-}
-
-fn wait_ms(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        crate::support::iterate(false);
+        code_highlight_detach(&self.tab);
+        code_intel_shutdown(self.app);
+        self.win.destroy();
+        self.app.editors.borrow_mut().clear();
     }
 }
 
@@ -116,41 +85,42 @@ fn words() {
     }
     let w = World::new("main.c", CODE);
     w.cursor_at(6); // in "count"
-    wait_ms(100);
+    spin(100);
     assert_eq!(w.marks(), ""); // the delay
-    wait_ms(300);
+    spin(300);
     assert_eq!(w.marks(), "[4 9][15 20][38 43]"); // not "counter" nor "recount"
     assert_eq!(fake_lsp::count("initialize"), 0); // no server started
     // An edit clears them, then they come back
-    insert_at_end(w.buffer(), "count\n");
+    let b = buffer(&w.tab);
+    b.insert(&mut b.end_iter(), "count\n");
     assert_eq!(w.marks(), "");
     w.cursor_at(6);
-    wait_ms(400);
+    spin(400);
     assert_eq!(w.marks(), "[4 9][15 20][38 43][53 58]");
     // Off a word: cleared
     w.cursor_at(11);
-    wait_ms(400);
+    spin(400);
     assert_eq!(w.marks(), "");
     // A selection marks nothing
-    select_range(w.buffer(), 4, 7);
-    wait_ms(400);
+    b.select_range(&b.iter_at_offset(4), &b.iter_at_offset(7));
+    spin(400);
     assert_eq!(w.marks(), "");
     // A passive view moving the cursor does nothing
-    (*w.tab).view_passive.set(true);
+    w.tab.view_passive.set(true);
     w.cursor_at(16);
-    (*w.tab).view_passive.set(false);
-    wait_ms(400);
+    w.tab.view_passive.set(false);
+    spin(400);
     assert_eq!(w.marks(), "");
     // Detached: nothing more
     code_highlight_detach(&w.tab);
     w.cursor_at(17);
-    wait_ms(400);
+    spin(400);
     assert_eq!(w.marks(), "");
     w.free();
 
     let w = World::new("notes.txt", "word word\n");
     w.cursor_at(1);
-    wait_ms(400);
+    spin(400);
     assert_eq!(w.marks(), "");
     w.free();
 }

@@ -6,20 +6,16 @@
 //! a rectangle only; nothing before a folder, nor for an empty one; calls
 //! on another widget. Needs a display: skipped without one.
 
-use crate::support::display::{self, no_display};
+use crate::support::gui::{self, click_of, is, tooltip_at, window, render};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use crate::support::display::no_display;
 use crate::support::disk_tree::{name_of, TestTree, ROOT};
 use crate::support::{cstr, setenv, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::ffi::GtkWidget;
 use lookin::core::disk_scan::DiskFolder;
 use lookin::diskuse::disk_usage_map::*;
 use std::cell::RefCell;
-use glib::translate::{from_glib_none, ToGlibPtr};
-use gtk4::prelude::*;
-use std::ffi::{c_int, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -59,38 +55,8 @@ fn handlers() -> DiskUsageMapHandlers {
     }
 }
 
-fn click_of(w: *mut GtkWidget) -> *mut gobject::GObject {
-    // SAFETY: a live widget; the list and its items are unreferenced here,
-    // the controller lives with the widget
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(w);
-        let mut found = null_mut();
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i) as *mut gobject::GObject;
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0 {
-                found = c;
-            }
-            gobject::g_object_unref(c);
-        }
-        gobject::g_object_unref(list.cast());
-        found
-    }
-}
-
-fn press(map: *mut GtkWidget, n: c_int, x: f64, y: f64) {
-    // SAFETY: the click gesture of the map
-    unsafe { gobject::g_signal_emit_by_name(click_of(map), c"pressed".as_ptr(), n, x, y) };
-}
-
-fn tooltip_at(map: *mut GtkWidget, x: c_int, y: c_int) -> bool {
-    // SAFETY: a live widget; the tooltip object is dropped after the signal
-    unsafe {
-        let tooltip = gobject::g_object_new(g::gtk_tooltip_get_type(), null());
-        let mut shown: glib::ffi::gboolean = 0;
-        gobject::g_signal_emit_by_name(map.cast(), c"query-tooltip".as_ptr(), x, y, 0 as glib::ffi::gboolean, tooltip, &mut shown as *mut glib::ffi::gboolean);
-        gobject::g_object_unref(tooltip);
-        shown != 0
-    }
+fn press(map: &Widget, n: i32, x: f64, y: f64) {
+    gui::press(&click_of(map, 0), n, x, y);
 }
 
 /// /r: big (600 bytes: in.txt) and f.c (400 bytes)
@@ -103,29 +69,21 @@ fn tree_new() -> TestTree {
     t
 }
 
-fn render(w: *mut GtkWidget) {
-    // SAFETY: a widget in its window
-    drop(unsafe { display::render(w) });
+fn show(map: &Widget, folder: Option<&DiskFolder>) {
+    disk_usage_map_show(map, folder);
 }
 
-fn show(map: *mut GtkWidget, folder: Option<&DiskFolder>) {
-    // SAFETY: a live widget
-    disk_usage_map_show(&unsafe { from_glib_none(map) }, folder);
-}
-
-fn select(map: *mut GtkWidget, name: &str) {
+fn select(map: &Widget, name: &str) {
     let n = cstr(name);
-    // SAFETY: a live widget
-    disk_usage_map_select(&unsafe { from_glib_none(map) }, Some(&n));
+    disk_usage_map_select(map, Some(&n));
 }
 
 /// A map in a window, which keeps it
-fn map_new(handlers: DiskUsageMapHandlers) -> (*mut GtkWidget, *mut GtkWidget) {
-    let w = disk_usage_map_new(handlers);
-    w.set_size_request(400, 200);
-    let map: *mut GtkWidget = w.to_glib_none().0;
-    // SAFETY: GTK initialized; the window takes the map
-    unsafe { (map, display::window(map)) }
+fn map_new(handlers: DiskUsageMapHandlers) -> (Widget, gtk4::Window) {
+    let map = disk_usage_map_new(handlers);
+    map.set_size_request(400, 200);
+    let win = window(&map);
+    (map, win)
 }
 
 /// 400 x 200: big takes x < 240 (its file nested below its 16 px header),
@@ -135,13 +93,10 @@ fn map() {
         return;
     }
     calls_clear();
-    let (map, win) = map_new(handlers());
-    // SAFETY: live widgets of the case
-    unsafe {
-        assert!(gobject::g_type_check_instance_is_a(map.cast(), g::gtk_drawing_area_get_type()) != 0);
-        assert!(g::gtk_widget_has_css_class(map, c"du-map".as_ptr()) != 0);
-        assert!(g::gtk_widget_get_has_tooltip(map) != 0);
-    }
+    let (map, win) = &map_new(handlers());
+    assert!(is::<gtk4::DrawingArea>(map));
+    assert!(map.has_css_class("du-map"));
+    assert!(map.has_tooltip());
     render(map);
     // Nothing shown: no rectangle
     press(map, 1, 100.0, 100.0);
@@ -153,8 +108,7 @@ fn map() {
     show(map, Some(&root));
     select(map, "f.c");
     render(map);
-    // SAFETY: a live widget
-    assert_eq!(unsafe { g::gtk_widget_get_width(map) }, 400);
+    assert_eq!(map.width(), 400);
     press(map, 1, 300.0, 100.0);
     press(map, 1, 100.0, 5.0);
     press(map, 1, 100.0, 100.0); // in the nested file: its folder
@@ -186,14 +140,10 @@ fn map() {
     assert_eq!(calls(), "");
 
     // Calls on another widget
-    // SAFETY: a label of the case, unreferenced at the end
-    unsafe {
-        let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
-        show(label, Some(&root));
-        select(label, "x");
-        gobject::g_object_unref(label.cast());
-        g::gtk_window_destroy(win.cast());
-    }
+    let label = &gtk4::Label::new(Some("x")).upcast::<Widget>();
+    show(label, Some(&root));
+    select(label, "x");
+    win.destroy();
     calls_clear();
 }
 
@@ -202,7 +152,7 @@ fn no_handlers() {
     if no_display() {
         return;
     }
-    let (map, win) = map_new(DiskUsageMapHandlers::default());
+    let (map, win) = &map_new(DiskUsageMapHandlers::default());
     let tree = tree_new();
     let root = tree.folder(ROOT);
     show(map, Some(&root));
@@ -211,6 +161,5 @@ fn no_handlers() {
     press(map, 2, 300.0, 100.0);
     press(map, 2, 100.0, 5.0);
     assert!(tooltip_at(map, 300, 100));
-    // SAFETY: the window of the case
-    unsafe { g::gtk_window_destroy(win.cast()) };
+    win.destroy();
 }

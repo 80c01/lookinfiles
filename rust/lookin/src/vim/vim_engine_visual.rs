@@ -60,7 +60,7 @@ pub fn block_line_span(e: &VimEngine, line: c_int, c1: c_int, c2: c_int) -> Opti
 pub fn visual_bounds(e: &VimEngine) -> (It, It) {
     let a = visual_anchor(e);
     let c = cursor(e);
-    let (mut start, mut end) = if a.cmp(&c) <= 0 { (a, c) } else { (c, a) };
+    let (mut start, mut end) = if a <= c { (a, c) } else { (c, a) };
     if e.mode.get() == MODE_VISUAL_LINE || e.mode.get() == MODE_VISUAL_BLOCK {
         start.set_line_off(0);
         if !end.fwd_line() {
@@ -71,7 +71,7 @@ pub fn visual_bounds(e: &VimEngine) -> (It, It) {
         end.fwd();
         // v$ takes the line break too, and v with j to a shorter line
         let past = e.want_eol.get() || e.curswant.get() >= vcol(&end, e.opt.get().tabstop);
-        if on_char && end.ends_line() && past && c.cmp(&a) >= 0 {
+        if on_char && end.ends_line() && past && c >= a {
             end.fwd();
         }
     }
@@ -125,13 +125,13 @@ pub fn exit_visual(e: &VimEngine) {
     let c = cursor(e);
     let (s, mut t) = visual_bounds(e);
     if e.mode.get() == MODE_VISUAL {
-        if t.cmp(&s) > 0 {
+        if t > s {
             t.back();
         }
         set_mark(e, b'<' as u32, &s);
         set_mark(e, b'>' as u32, &t);
     } else {
-        let (mut first, mut last) = if a.cmp(&c) <= 0 { (a, c) } else { (c, a) };
+        let (mut first, mut last) = if a <= c { (a, c) } else { (c, a) };
         if e.mode.get() == MODE_VISUAL_LINE {
             first.set_line_off(0);
             line_end(&mut last);
@@ -192,7 +192,7 @@ pub fn visual_range(e: &VimEngine) -> VimRange {
         r.ty = if e.mode.get() == MODE_VISUAL_LINE { REG_LINE } else { REG_CHAR };
         r.line1 = s.line();
         let mut last = t;
-        if last.cmp(&s) > 0 {
+        if last > s {
             last.back();
         }
         r.line2 = last.line();
@@ -248,7 +248,7 @@ pub fn selection(e: &VimEngine) -> Option<(It, It)> {
 
 /// Select [start, end) in Visual mode
 pub fn select(e: &VimEngine, start: &It, end: &It) {
-    if start.cmp(end) >= 0 {
+    if start >= end {
         return;
     }
     let s = *start;
@@ -269,7 +269,7 @@ pub fn select(e: &VimEngine, start: &It, end: &It) {
 pub fn select_match(e: &VimEngine, forward: bool) {
     let visual = is_visual(e.mode.get());
     let Some((s, mut t)) = match_near(e, forward, visual) else { return beep(e) };
-    if t.cmp(&s) > 0 {
+    if t > s {
         t.back();
     }
     let (from, to) = if forward { (s, t) } else { (t, s) };
@@ -296,7 +296,7 @@ fn visual_text_object(e: &VimEngine, cmd: &VimCmd) {
     let (mut s, mut t) = if a.same(&c) { (c, c) } else { visual_bounds(e) };
     let mut lw = false;
     let last = paragraph_lines(cmd.key[0] == b'a' as u32, count1(cmd), &s, &t).1;
-    if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) > 0 {
+    if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(cmd), &mut s, &mut t, &mut lw) || s > t {
         beep(e);
         return;
     }
@@ -307,7 +307,7 @@ fn visual_text_object(e: &VimEngine, cmd: &VimCmd) {
         set_mode(e, MODE_VISUAL);
     }
     set_field_mark(e, &e.vis_anchor, &s);
-    if t.cmp(&s) > 0 && !(cmd.key[1] == b'p' as u32 && t.starts_line() && t.line() == last) {
+    if t > s && !(cmd.key[1] == b'p' as u32 && t.starts_line() && t.line() == last) {
         t.back();
         if cmd.key[1] == b's' as u32 {
             clamp_normal(&mut t);
@@ -441,7 +441,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         host(e).scroll(how, 0);
         return;
     }
-    if [b'e', b'y', b'd', b'u', b'f', b'b'].iter().any(|&c| kk == ctrl(c)) {
+    if b"eydufb".iter().any(|&c| kk == ctrl(c)) {
         scroll_page(e, kk, cmd.count);
         return;
     }
@@ -515,7 +515,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         'u' => op.op = [k(b'g'), k(b'u')],
         'U' => op.op = [k(b'g'), k(b'U')],
         'g' => {
-            if [b'~', b'u', b'U', b'?', b'q', b'w', b'c'].iter().any(|&c| k1 == k(c)) {
+            if b"~uU?qwc".iter().any(|&c| k1 == k(c)) {
                 op.op = [k(b'g'), k1];
             }
         }

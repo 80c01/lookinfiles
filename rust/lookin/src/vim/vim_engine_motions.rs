@@ -452,7 +452,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 let Some((ws, we)) = word_under_cursor(e) else { return false };
                 let pat = set_word_pattern(e, &ws, &we, true, true);
                 let start = start_of(&e.buf);
-                let found = compile(&pat, false, false).and_then(|re| search_at(&gbuf(e), &re, &start));
+                let found = compile(&pat, false, false).and_then(|re| search_at(gbuf(e), &re, &start));
                 highlight_search(e);
                 let Some((ms, _)) = found else { return false };
                 m.pos = ms;

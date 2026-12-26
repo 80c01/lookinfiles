@@ -7,22 +7,18 @@
 //! Keys go to the key controllers as GTK would send them. Needs a display:
 //! skipped without one.
 
-use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::app::{spin};
+use crate::support::gui::{all_of, capture_key, first, label_text, next, parent, to, visible, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use crate::support::display::no_display;
+use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use lookin::code::code_outline_tree::*;
 use std::rc::Rc;
 use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
-use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "outline_pane",
@@ -44,8 +40,6 @@ use lookin::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_V
 const CODE_SYM_FUNCTION: c_int = 0;
 const CODE_SYM_METHOD: c_int = 1;
 const CODE_SYM_TYPE: c_int = 3;
-/// GTK_INVALID_LIST_POSITION (gtktypes.h)
-const GTK_INVALID_LIST_POSITION: c_uint = u32::MAX;
 
 /// What the callbacks see and record
 struct Shared {
@@ -56,9 +50,7 @@ struct Shared {
 }
 
 struct World {
-    win: *mut GtkWidget,
-    #[allow(dead_code)]
-    outer: *mut GtkWidget,
+    win: gtk4::Window,
     host: gtk4::Box,
     pane: OutlinePane,
     shared: Rc<Shared>,
@@ -69,16 +61,6 @@ impl std::ops::Deref for World {
     type Target = Shared;
     fn deref(&self) -> &Shared {
         &self.shared
-    }
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
     }
 }
 
@@ -117,7 +99,7 @@ fn symbols() -> Rc<Vec<CodeOutlineEntry>> {
     Rc::new(std::mem::take(a))
 }
 
-fn world() -> Box<World> {
+fn world() -> World {
     let shared = Rc::new(Shared {
         width: Cell::new(0),
         cursor: Cell::new(-1),
@@ -135,142 +117,74 @@ fn world() -> Box<World> {
     let entries = symbols();
     pane.set_shown(true);
     pane.set_entries(entries.clone(), false, Some("ctags"));
-    let outer_ptr: *mut GtkWidget = outer.upcast_ref::<gtk4::Widget>().as_ptr();
-    // SAFETY: GTK initialized, a live widget (the window holds it)
-    let win = unsafe { display::window(outer_ptr) };
-    let w = Box::new(World { win, outer: outer_ptr, host, pane, shared, entries });
+    let win = window(&outer);
     spin(50);
-    w
+    World { win, host, pane, shared, entries }
 }
 
-fn world_free(w: Box<World>) {
-    // SAFETY: the world's window
-    unsafe { g::gtk_window_destroy(w.win.cast()) };
+fn world_free(w: World) {
+    w.win.destroy();
     spin(20);
 }
 
-fn selection(w: &World) -> *mut g::GtkSingleSelection {
-    // SAFETY: the pane's list view
-    unsafe { g::gtk_list_view_get_model(list(w).cast()).cast() }
+fn selection(w: &World) -> gtk4::SingleSelection {
+    w.pane.list().model().and_downcast().unwrap()
 }
 
 fn n_rows(w: &World) -> c_uint {
-    // SAFETY: the list's model
-    unsafe { gio::g_list_model_get_n_items(selection(w).cast()) }
+    selection(w).n_items()
 }
 
 fn selected(w: &World) -> c_uint {
-    // SAFETY: the list's model
-    unsafe { g::gtk_single_selection_get_selected(selection(w)) }
+    selection(w).selected()
 }
 
 /// "depth:expandable" of row i
 fn row_name(w: &World, i: c_uint) -> String {
-    // SAFETY: a row of the list's model, released here
-    unsafe {
-        let row = gio::g_list_model_get_item(selection(w).cast(), i) as *mut g::GtkTreeListRow;
-        let item = g::gtk_tree_list_row_get_item(row);
-        let out = format!("{}:{}", g::gtk_tree_list_row_get_depth(row), g::gtk_tree_list_row_is_expandable(row));
-        gobject::g_object_unref(item);
-        gobject::g_object_unref(row.cast());
-        out
-    }
+    let row: gtk4::TreeListRow = selection(w).item(i).and_downcast().unwrap();
+    format!("{}:{}", row.depth(), row.is_expandable() as i32)
 }
 
 /// The text of the selected row's name label, through the widget bound to it
 fn selected_name(w: &World) -> String {
-    // SAFETY: the list's rows and their widgets
-    unsafe {
-        let sel = g::gtk_single_selection_get_selected_item(selection(w));
-        if sel.is_null() {
-            return "-".to_owned();
-        }
-        let list = list(w);
-        let mut c = g::gtk_widget_get_first_child(list);
-        while !c.is_null() {
-            let expander = g::gtk_widget_get_first_child(c);
-            if gobject::g_type_check_instance_is_a(expander.cast(), g::gtk_tree_expander_get_type()) != 0
-                && g::gtk_tree_expander_get_list_row(expander.cast()) as gffi::gpointer == sel as gffi::gpointer
-            {
-                let bx = g::gtk_tree_expander_get_child(expander.cast());
-                return borrowed(g::gtk_label_get_text(g::gtk_widget_get_first_child(bx).cast())).unwrap().to_owned();
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    "?".to_owned()
+    let Some(sel) = selection(w).selected_item() else { return "-".to_owned() };
+    let expanders = all_of::<gtk4::TreeExpander>(w.pane.list());
+    let bound = expanders.iter().find(|e| e.list_row().is_some_and(|r| r.upcast_ref::<glib::Object>() == &sel));
+    bound.map_or("?".to_owned(), |e| label_text(first(e.child().unwrap())))
 }
 
-/// Press a key on the capture-phase key controller of widget
-fn press(widget: *mut GtkWidget, keyval: c_int, state: c_uint) -> bool {
-    let mut handled: gffi::gboolean = 0;
-    // SAFETY: the widget's controllers (kept by it); key-pressed (guint,
-    // guint, GdkModifierType) returns a gboolean
-    unsafe {
-        let controllers = g::gtk_widget_observe_controllers(widget);
-        for i in 0..gio::g_list_model_get_n_items(controllers) {
-            let c = gio::g_list_model_get_item(controllers, i);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0
-                && g::gtk_event_controller_get_propagation_phase(c.cast()) == g::GTK_PHASE_CAPTURE
-            {
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, state, &mut handled as *mut gffi::gboolean);
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(controllers.cast());
-    }
+/// A key sent before the widget's own, then what it changed shown
+fn press(w: impl AsRef<Widget>, keyval: c_int, state: c_uint) -> bool {
+    let handled = capture_key(w, keyval, state);
     spin(20);
-    handled != 0
-}
-
-/// The pane's list (held by the pane)
-fn list(w: &World) -> *mut GtkWidget {
-    w.pane.list().upcast_ref::<gtk4::Widget>().as_ptr()
+    handled
 }
 
 fn list_key(w: &World, keyval: c_int, state: c_uint) -> bool {
-    press(list(w), keyval, state)
+    press(w.pane.list(), keyval, state)
 }
 
 /// The pane's search bar (held by the pane)
-fn bar(w: &World) -> *mut GtkWidget {
-    w.pane.search_bar().upcast_ref::<gtk4::Widget>().as_ptr()
+fn bar(w: &World) -> Widget {
+    w.pane.search_bar().upcast()
 }
 
-fn bar_entry(w: &World) -> *mut GtkWidget {
-    // SAFETY: the bar's widgets
-    unsafe {
-        let row = g::gtk_widget_get_first_child(bar(w));
-        g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(row))
-    }
+fn bar_entry(w: &World) -> Widget {
+    next(first(first(bar(w))))
 }
 
 fn bar_prompt(w: &World) -> String {
-    // SAFETY: the bar's widgets
-    unsafe {
-        let row = g::gtk_widget_get_first_child(bar(w));
-        borrowed(g::gtk_label_get_text(g::gtk_widget_get_first_child(row).cast())).unwrap().to_owned()
-    }
+    label_text(first(first(bar(w))))
 }
 
 fn bar_echo(w: &World) -> String {
-    // SAFETY: the bar's widgets
-    unsafe {
-        let echo = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(bar(w)));
-        if g::gtk_widget_get_visible(echo) != 0 { borrowed(g::gtk_label_get_text(echo.cast())).unwrap().to_owned() } else { String::new() }
-    }
+    let echo = next(first(bar(w)));
+    if echo.get_visible() { label_text(echo) } else { String::new() }
 }
 
 fn type_in_bar(w: &World, text: &str) {
-    let t = cstr(text);
-    // SAFETY: the bar's entry, a C string
-    unsafe { g::gtk_editable_set_text(bar_entry(w).cast(), t.as_ptr()) };
+    to::<gtk4::Entry>(bar_entry(w)).set_text(text);
     spin(20);
-}
-
-fn visible(wid: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(wid) != 0 }
 }
 
 fn focus(w: &World) {
@@ -386,11 +300,9 @@ fn follow_and_go() {
     focus(&w);
     list_key(&w, gdk::GDK_KEY_k, 0);
     assert_eq!(selected_name(&w), "main");
-    // SAFETY: the pane's list view; activate takes a guint
-    unsafe { gobject::g_signal_emit_by_name(list(&w).cast(), c"activate".as_ptr(), selected(&w)) };
+    w.pane.list().emit_by_name::<()>("activate", &[&selected(&w)]);
     assert_eq!(*w.calls.borrow(), "go_to main;");
-    // SAFETY: the list's model
-    unsafe { g::gtk_single_selection_set_selected(selection(&w), GTK_INVALID_LIST_POSITION) };
+    selection(&w).set_selected(gtk4::INVALID_LIST_POSITION);
     follow(&w);
     assert_eq!(selected_name(&w), "main");
     // Before every entry: nothing selected
@@ -431,7 +343,7 @@ fn search() {
         return;
     }
     let w = world();
-    let bar = bar(&w);
+    let bar = &bar(&w);
     // Notepad: Ctrl+F, the match, F3 to the next one with the wrap
     w.style.set(NAV_STYLE_NOTEPAD);
     focus(&w);
@@ -507,20 +419,17 @@ fn search_host() {
         return;
     }
     let w = world();
-    let bar = bar(&w);
-    let host: *mut GtkWidget = w.host.upcast_ref::<gtk4::Widget>().as_ptr();
-    // SAFETY: the world's widgets
-    let parent = || unsafe { g::gtk_widget_get_parent(bar) };
-    let panel = parent();
+    let bar = &bar(&w);
+    let panel = parent(bar);
     w.pane.set_search_host(Some(&w.host));
-    assert!(parent() == host);
+    assert!(parent(bar) == w.host);
     // A search being typed is closed when the bar moves
     focus(&w);
     list_key(&w, gdk::GDK_KEY_slash, 0);
     assert!(visible(bar));
     w.pane.set_search_host(None);
     assert!(!visible(bar));
-    assert!(parent() == panel);
+    assert!(parent(bar) == panel);
     // Left in the host: the pane gives it back when it goes
     w.pane.set_search_host(Some(&w.host));
     world_free(w);

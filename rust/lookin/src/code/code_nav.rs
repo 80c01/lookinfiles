@@ -161,7 +161,7 @@ fn cursor_of(buffer: &gtk4::TextBuffer) -> (c_int, c_int) {
 }
 
 /// Path shown in messages: relative to the project root when inside it
-fn shown_path<'a>(path: &'a CStr, root: Option<&CStr>) -> CString {
+fn shown_path(path: &CStr, root: Option<&CStr>) -> CString {
     let (p, r) = (path.to_bytes(), root.map_or(&[][..], CStr::to_bytes));
     let n = r.len();
     g::cstring(if n > 0 && p.starts_with(r) && p.get(n) == Some(&b'/') { &p[n + 1..] } else { p })

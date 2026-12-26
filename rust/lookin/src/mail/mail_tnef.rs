@@ -203,7 +203,7 @@ fn prop_string(props: &[Prop], id: u16, charset: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn filetime(d: &[u8]) -> i64 {
-    let ft = u32_at(d, 0) as u64 | (u32_at(d, 4) as u64) << 32;
+    let ft = u32_at(d, 0) as u64 | ((u32_at(d, 4) as u64) << 32);
     if ft != 0 {
         (ft / 10_000_000) as i64 - 11_644_473_600
     } else {

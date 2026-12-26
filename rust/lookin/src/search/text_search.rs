@@ -224,7 +224,7 @@ impl Matcher {
                 text[q] == query[0] && text[q..q + n] == query[..]
             } else {
                 // g_ascii_strncasecmp() stops at a NUL of the text: no match there
-                text[q].to_ascii_lowercase() == first_lo && text[q..q + n].iter().zip(&query).all(|(&a, &b)| a != 0 && a.to_ascii_lowercase() == b.to_ascii_lowercase())
+                text[q].to_ascii_lowercase() == first_lo && text[q..q + n].iter().zip(&query).all(|(&a, &b)| a != 0 && a.eq_ignore_ascii_case(&b))
             };
             if hit {
                 c.move_to(text, q);
@@ -313,7 +313,7 @@ impl Matcher {
                 }
                 s -= 1;
             }
-            if best.map_or(true, |(f, t)| off[e].wrapping_sub(off[s]) < off[t].wrapping_sub(off[f])) {
+            if best.is_none_or(|(f, t)| off[e].wrapping_sub(off[s]) < off[t].wrapping_sub(off[f])) {
                 best = Some((s, e));
             }
             i = s + 1;
@@ -439,7 +439,7 @@ pub fn text_search_describe(opts: Option<&TextSearchOptions>) -> Vec<u8> {
 /// g_stat(): the size of a regular file, None for anything else
 fn regular_size(path: &[u8]) -> Option<u64> {
     let meta = std::fs::metadata(glib::path_from_bytes(path)).ok()?;
-    meta.is_file().then(|| meta.len())
+    meta.is_file().then_some(meta.len())
 }
 
 /// The matches of query in files (in path order, up to

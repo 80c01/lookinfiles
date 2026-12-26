@@ -32,7 +32,7 @@ fn html() {
     assert_eq!(out.objects().len(), 1);
     let glyph = &out.objects()[0];
     assert_eq!(glyph.kind, MD_OBJECT_GLYPH);
-    assert!(out.from_char(glyph.offset).starts_with(MD_OUT_OBJECT_CHAR));
+    assert!(out.after_char(glyph.offset).starts_with(MD_OUT_OBJECT_CHAR));
 }
 
 fn parse_org(org: &str, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) -> (Out, Vec<OrgLineInfo>) {
@@ -65,7 +65,7 @@ fn org_lines() {
     // Each file line starts where it is shown (the editor's line in the
     // preview)
     let body = md_source_offset(out.sources(), 5);
-    assert!(out.from_char(body).starts_with("  corps"));
+    assert!(out.after_char(body).starts_with("  corps"));
     assert_eq!(md_source_line(out.sources(), body + 3), 5);
     let heading = &lines[0];
     assert_eq!(heading.heading_level, 1);

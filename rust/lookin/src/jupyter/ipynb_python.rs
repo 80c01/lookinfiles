@@ -380,5 +380,5 @@ pub fn choose(file: &[u8], dir: &[u8], python: Option<&[u8]>) -> Result<(), Opti
         Some(p) => kf.set_string(&group, KEY_PYTHON, &glib::cstring(p)),
         None => kf.remove_group(&group),
     }
-    kf.save_to(&glib::cstring(file))
+    kf.save_to(&glib::cstring(file)).map_err(Some)
 }

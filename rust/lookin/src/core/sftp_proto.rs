@@ -205,7 +205,7 @@ pub fn sftp_get_u64(r: &mut SftpReader, v: &mut u64) -> bool {
     if !sftp_get_u32(r, &mut hi) || !sftp_get_u32(r, &mut lo) {
         return false;
     }
-    *v = (hi as u64) << 32 | lo as u64;
+    *v = ((hi as u64) << 32) | lo as u64;
     true
 }
 

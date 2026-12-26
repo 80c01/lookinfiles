@@ -978,7 +978,7 @@ fn on_cl_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         }
         if let Some((text, _)) = register(&e, k) {
             let one = String::from_utf8_lossy(crate::glib::until_nul(&text)).into_owned();
-            insert_in_entry(tab, one.trim_end_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')));
+            insert_in_entry(tab, one.trim_end_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']));
         }
         return TRUE;
     }
@@ -1303,7 +1303,7 @@ impl VimHost for TabHost {
         let (from, path) = (Rc::downgrade(&tab), path.to_vec());
         gtk4::glib::idle_add_local_once(move || {
             let Some(tab) = from.upgrade() else { return };
-            let Some(app) = tab.app.get().filter(|a| tab_alive(*a, &tab)) else { return };
+            let Some(app) = tab.app.get().filter(|a| tab_alive(a, &tab)) else { return };
             if code_nav_jump(app, Some(&tab), &path, line, index).is_none() {
                 set_echo(&tab, "E20: Mark not set", true);
             }

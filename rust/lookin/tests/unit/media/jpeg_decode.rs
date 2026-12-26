@@ -2,11 +2,13 @@
 //! progressive JPEGs decoded at the size shown.
 
 use crate::support::{cstr, skip, tmp_dir, Suite};
-use gtk4::gdk_pixbuf::ffi as px;
+use crate::support::gui::pixbuf;
+use gtk4::gdk_pixbuf::Pixbuf;
+use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+use gtk4::prelude::*;
 use lookin::capi::jpeg_decode::jpeg_decode_file;
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::sync::OnceLock;
 
 pub const SUITE: Suite = Suite {
@@ -174,26 +176,13 @@ fn make_progressive(path: &Path) {
 /// A JPEG of the four quadrants, progressive unless baseline
 fn write_jpeg_as(name: &str, w: i32, h: i32, baseline: bool) -> PathBuf {
     let path = tmp().join(name);
-    let p = cstr(path.to_str().unwrap());
-    // SAFETY: a new pixbuf, its pixels written within its rows; saved and
-    // released
-    unsafe {
-        let pix = px::gdk_pixbuf_new(px::GDK_COLORSPACE_RGB, 0, 8, w, h);
-        let data = px::gdk_pixbuf_get_pixels(pix);
-        let stride = px::gdk_pixbuf_get_rowstride(pix) as usize;
-        for y in 0..h {
-            for x in 0..w {
-                let c = QUADRANTS[(y >= h / 2) as usize * 2 + (x >= w / 2) as usize];
-                let q = data.add(y as usize * stride + x as usize * 3);
-                *q = c[0];
-                *q.add(1) = c[1];
-                *q.add(2) = c[2];
-            }
-        }
-        assert!(px::gdk_pixbuf_save(pix, p.as_ptr(), c"jpeg".as_ptr(), null_mut(), c"quality".as_ptr(), c"90".as_ptr(),
-                                    std::ptr::null::<std::ffi::c_char>()) != 0);
-        glib::gobject_ffi::g_object_unref(pix.cast());
+    let pix = pixbuf(w, h, false, 0);
+    for (q, [r, g, b]) in QUADRANTS.into_iter().enumerate() {
+        let (x, y) = (if q % 2 != 0 { w / 2 } else { 0 }, if q / 2 != 0 { h / 2 } else { 0 });
+        let part = pixbuf(w - x, h - y, false, u32::from_be_bytes([r, g, b, 255]));
+        part.copy_area(0, 0, w - x, h - y, &pix, x, y);
     }
+    pix.savev(&path, "jpeg", &[("quality", "90")]).unwrap();
     if !baseline {
         make_progressive(&path);
     }
@@ -205,16 +194,14 @@ fn write_jpeg(name: &str, w: i32, h: i32) -> PathBuf {
 }
 
 /// The colour at the middle of quadrant q is close to the one written
-fn assert_quadrant(pix: *mut px::GdkPixbuf, q: usize) {
-    // SAFETY: a live RGB pixbuf; the pixel read is inside it
-    unsafe {
-        let (w, h) = (px::gdk_pixbuf_get_width(pix), px::gdk_pixbuf_get_height(pix));
-        let x = if q % 2 != 0 { w * 3 / 4 } else { w / 4 };
-        let y = if q / 2 != 0 { h * 3 / 4 } else { h / 4 };
-        let p = px::gdk_pixbuf_get_pixels(pix).add(y as usize * px::gdk_pixbuf_get_rowstride(pix) as usize + x as usize * 3);
-        for i in 0..3 {
-            assert!((*p.add(i) as i32 - QUADRANTS[q][i] as i32).abs() < 24);
-        }
+fn assert_quadrant(pix: &Pixbuf, q: usize) {
+    let (w, h) = (pix.width(), pix.height());
+    let x = if q % 2 != 0 { w * 3 / 4 } else { w / 4 };
+    let y = if q / 2 != 0 { h * 3 / 4 } else { h / 4 };
+    let at = (y * pix.rowstride() + x * 3) as usize;
+    let bytes = pix.read_pixel_bytes();
+    for i in 0..3 {
+        assert!((bytes[at + i] as i32 - QUADRANTS[q][i] as i32).abs() < 24);
     }
 }
 
@@ -227,15 +214,10 @@ fn have_decoder() -> bool {
     }
 }
 
-fn decode(path: &Path, w: c_int, h: c_int, cancellable: *mut gio::ffi::GCancellable) -> *mut px::GdkPixbuf {
+fn decode(path: &Path, w: c_int, h: c_int, cancellable: Option<&gio::Cancellable>) -> Option<Pixbuf> {
     let p = cstr(path.to_str().unwrap());
-    // SAFETY: a C string; the pixbuf (or NULL) handed over
-    unsafe { jpeg_decode_file(p.as_ptr(), w, h, cancellable.cast()).cast() }
-}
-
-fn unref(pix: *mut px::GdkPixbuf) {
-    // SAFETY: a pixbuf handed over
-    unsafe { glib::gobject_ffi::g_object_unref(pix.cast()) };
+    // SAFETY: a C string, NULL or a live cancellable; the pixbuf (or NULL) handed over
+    unsafe { from_glib_full(jpeg_decode_file(p.as_ptr(), w, h, cancellable.to_glib_none().0)) }
 }
 
 fn exact_size() {
@@ -246,18 +228,12 @@ fn exact_size() {
     // Scaled while decoding (1/8 .. 8/8), then to the exact size; 1:1 too
     let sizes = [(100, 75), (333, 250), (799, 599), (800, 600), (37, 600)];
     for (w, h) in sizes {
-        let pix = decode(&path, w, h, null_mut());
-        assert!(!pix.is_null());
-        // SAFETY: a live pixbuf
-        unsafe {
-            assert_eq!(px::gdk_pixbuf_get_width(pix), w);
-            assert_eq!(px::gdk_pixbuf_get_height(pix), h);
-            assert!(px::gdk_pixbuf_get_has_alpha(pix) == 0);
-        }
+        let pix = decode(&path, w, h, None).expect("a picture");
+        assert_eq!((pix.width(), pix.height()), (w, h));
+        assert!(!pix.has_alpha());
         for q in 0..4 {
-            assert_quadrant(pix, q);
+            assert_quadrant(&pix, q);
         }
-        unref(pix);
     }
     std::fs::remove_file(&path).unwrap();
 }
@@ -266,15 +242,15 @@ fn not_jpeg() {
     if !have_decoder() {
         return;
     }
-    assert!(decode(&tmp().join("missing.jpg"), 10, 10, null_mut()).is_null());
+    assert!(decode(&tmp().join("missing.jpg"), 10, 10, None).is_none());
 
     let text = tmp().join("text.jpg");
     std::fs::write(&text, "not a JPEG at all\n").unwrap();
-    assert!(decode(&text, 10, 10, null_mut()).is_null());
+    assert!(decode(&text, 10, 10, None).is_none());
     std::fs::remove_file(&text).unwrap();
 
     let path = write_jpeg("size.jpg", 64, 48);
-    assert!(decode(&path, 0, 10, null_mut()).is_null());
+    assert!(decode(&path, 0, 10, None).is_none());
     std::fs::remove_file(&path).unwrap();
 }
 
@@ -284,7 +260,7 @@ fn baseline() {
         return;
     }
     let path = write_jpeg_as("baseline.jpg", 320, 240, true);
-    assert!(decode(&path, 160, 120, null_mut()).is_null());
+    assert!(decode(&path, 160, 120, None).is_none());
     std::fs::remove_file(&path).unwrap();
 }
 
@@ -296,13 +272,10 @@ fn truncated() {
     let data = std::fs::read(&path).unwrap();
     std::fs::write(&path, &data[..data.len() / 2]).unwrap();
     // Decoded as far as it goes: the top half is there
-    let pix = decode(&path, 320, 240, null_mut());
-    assert!(!pix.is_null());
-    // SAFETY: a live pixbuf
-    assert_eq!(unsafe { px::gdk_pixbuf_get_width(pix) }, 320);
-    assert_quadrant(pix, 0);
-    assert_quadrant(pix, 1);
-    unref(pix);
+    let pix = decode(&path, 320, 240, None).expect("a picture");
+    assert_eq!(pix.width(), 320);
+    assert_quadrant(&pix, 0);
+    assert_quadrant(&pix, 1);
     std::fs::remove_file(&path).unwrap();
 }
 
@@ -311,12 +284,8 @@ fn cancelled() {
         return;
     }
     let path = write_jpeg("cancel.jpg", 320, 240);
-    // SAFETY: a new cancellable, released after use
-    unsafe {
-        let cancellable = gio::ffi::g_cancellable_new();
-        gio::ffi::g_cancellable_cancel(cancellable);
-        assert!(decode(&path, 320, 240, cancellable).is_null());
-        glib::gobject_ffi::g_object_unref(cancellable.cast());
-    }
+    let cancellable = gio::Cancellable::new();
+    cancellable.cancel();
+    assert!(decode(&path, 320, 240, Some(&cancellable)).is_none());
     std::fs::remove_file(&path).unwrap();
 }

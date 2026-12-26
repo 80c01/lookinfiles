@@ -317,7 +317,7 @@ fn find_build_id(r: &Reader, notes: &[u8], size: u64) -> Option<Vec<u8>> {
         }
         if kind == NT_GNU_BUILD_ID && namesz == 4 && &notes[name_at as usize..name_at as usize + 4] == b"GNU\0" && descsz > 0 && descsz <= 64 {
             let desc = &notes[desc_at as usize..(desc_at + descsz) as usize];
-            return Some(desc.iter().map(|b| format!("{b:02x}")).collect::<String>().into_bytes());
+            return Some(crate::glib::hex(desc).into_bytes());
         }
         pos = next;
     }
@@ -535,7 +535,7 @@ fn osabi_name(osabi: u8) -> Option<&'static str> {
 fn add_field(out: &mut Vec<u8>, label: &[u8], value: &[u8]) {
     out.extend_from_slice(label);
     let n = label.iter().filter(|&&b| b & 0xc0 != 0x80).count();
-    out.extend(std::iter::repeat(b' ').take(LABEL_WIDTH.saturating_sub(n)));
+    out.extend(std::iter::repeat_n(b' ', LABEL_WIDTH.saturating_sub(n)));
     out.push(b' ');
     out.extend_from_slice(value);
     out.push(b'\n');

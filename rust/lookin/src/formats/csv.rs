@@ -8,7 +8,7 @@ use crate::gettext::nc;
 use crate::glib;
 use std::ffi::CStr;
 
-const CANDIDATES: [u8; 4] = [b',', b';', b'\t', b'|'];
+const CANDIDATES: [u8; 4] = *b",;\t|";
 const LINES: usize = 20;
 
 /// The separator of a CSV text: by the extension of its name, else the one

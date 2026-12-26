@@ -47,7 +47,7 @@ pub fn keep(target: Option<&[u8]>, source: Option<&[u8]>, fstype: Option<&[u8]>)
         }
     }
     let device = source.is_some_and(|s| s.starts_with(b"/dev/") && !s.starts_with(b"/dev/loop"));
-    if fstype.map_or(true, <[u8]>::is_empty) {
+    if fstype.is_none_or(<[u8]>::is_empty) {
         return device || network_source(source); // df: the source only
     }
     in_list(fstype, &NETWORK_FS) || device || in_list(fstype, &POOL_FS)

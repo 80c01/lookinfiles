@@ -5,21 +5,19 @@
 //! opens them in that notebook; a menu of a notebook gone opens nothing.
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use crate::support::display::{self, no_display};
-use crate::support::{borrowed, iterate, setenv, tmp_dir, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::app::{app_new, label_page, notebook, spin, viewer_box};
+use crate::support::display::no_display;
+use crate::support::gui::{child, children, click, has_class, label_text, sensitive, tooltip, window};
+use crate::support::{setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Notebook, Orientation, PackType, Popover, Widget, Window};
 use lookin::chrome::new_tab_menu::{self, new_tab_menu_init};
+use lookin::core::app_types::App;
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
-use lookin::editor::editor_notebooks::editor_set_notebook_hook;
-use crate::support::editor_raw::{editor_notebook_new, nbk};
-use crate::support::dialog::app_dialog_window_overlay_new;
+use lookin::editor::editor_notebooks::{editor_set_notebook_hook, new_notebook};
+use lookin::widgets::dialog::window_overlay_new;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "new_tab_menu",
@@ -39,217 +37,143 @@ fn init() {
     setenv("XDG_DATA_HOME", dir.join("data").to_str().unwrap());
     setenv("XDG_CONFIG_HOME", dir.join("config").to_str().unwrap());
     setenv("LANGUAGE", "C");
-    DIR.with(|d| *d.borrow_mut() = Some(dir));
+    DIR.set(Some(dir));
 }
 
 fn fini() {
-    if let Some(dir) = DIR.with(|d| d.borrow_mut().take()) {
+    if let Some(dir) = DIR.take() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
+    win: Window,
+    editors: gtk4::Box,
 }
 
 fn settle() {
-    let end = std::time::Instant::now() + std::time::Duration::from_millis(100);
-    while std::time::Instant::now() < end {
-        iterate(false);
-    }
+    spin(100);
 }
 
 fn world_new() -> World {
-    // SAFETY: a zeroed AppData (as g_new0) with the widgets the menu uses;
-    // GTK initialized
-    unsafe {
-        let app = crate::support::app::app_new();
-        let a = app;
-        a.num_workspaces.set(1);
-        a.default_editor_mode.set(EDITOR_MODE_EMACS);
-        a.settings_update(|s| s.update_preview = 1);
-        a.text_view.set_ptr(g::gtk_text_view_new());
-        a.buffer.set_ptr(gobject::g_object_ref(g::gtk_text_view_get_buffer(a.text_view.ptr().cast()).cast()).cast());
-        a.notebook.set_ptr(g::gtk_notebook_new());
-        g::gtk_notebook_append_page(a.notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        a.viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_box_append(a.viewer_box.ptr().cast(), a.notebook.ptr());
-        g::gtk_box_append(a.viewer_box.ptr().cast(), a.text_view.ptr());
-        a.editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), a.viewer_box.ptr());
-        g::gtk_box_append(bx.cast(), a.editor_box.ptr());
-        let win = display::window(app_dialog_window_overlay_new(bx.cast()).cast());
-        g::gtk_window_set_default_size(win.cast(), 900, 700);
-        a.window.set_ptr(win.cast());
-        settle();
-        World { app, win }
-    }
+    let app = app_new();
+    app.num_workspaces.set(1);
+    app.default_editor_mode.set(EDITOR_MODE_EMACS);
+    app.settings_update(|s| s.update_preview = 1);
+    let text = gtk4::TextView::new();
+    app.text_view.set(Some(text.upcast_ref()));
+    app.buffer.set(Some(&text.buffer()));
+    let viewer = viewer_box(app);
+    label_page(&notebook(app), "preview", "Preview");
+    viewer.append(&text);
+    let editors = gtk4::Box::new(Orientation::Vertical, 0);
+    app.editor_box.set(Some(editors.upcast_ref()));
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    bx.append(&viewer);
+    bx.append(&editors);
+    let win = window(window_overlay_new(Some(bx.upcast_ref())));
+    win.set_default_size(900, 700);
+    app.window.set(Some(&win));
+    settle();
+    World { app, win, editors }
 }
 
 fn world_free(w: &World) {
-    // SAFETY: the window of the world
-    unsafe {
-        editor_set_notebook_hook(None);
-        g::gtk_window_destroy(w.win.cast());
-    }
+    editor_set_notebook_hook(None);
+    w.win.destroy();
     settle();
-    // app and its editor tabs leak: their views may still be bound
 }
 
-fn plus_of(nb: *mut GtkWidget) -> *mut GtkWidget {
-    // SAFETY: a notebook
-    unsafe { g::gtk_notebook_get_action_widget(nb.cast(), g::GTK_PACK_END) }
-}
-
-fn is_a(w: *mut GtkWidget, t: glib::ffi::GType) -> bool {
-    // SAFETY: a live widget
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
+fn plus_of(nb: &Notebook) -> Option<Widget> {
+    nb.action_widget(PackType::End)
 }
 
 /// The open menu's box of items
-fn menu_of(plus: *mut GtkWidget) -> *mut GtkWidget {
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(plus);
-        while !c.is_null() {
-            if is_a(c, g::gtk_popover_get_type()) {
-                return g::gtk_popover_get_child(c.cast());
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+fn menu_of(plus: &Widget) -> Option<Widget> {
+    children(plus).into_iter().find_map(|c| c.downcast::<Popover>().ok()).and_then(|p| p.child())
 }
 
-fn item_at(menu: *mut GtkWidget, k: i32) -> *mut GtkWidget {
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(menu);
-        for _ in 0..k {
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        c
-    }
-}
-
-/// Click item k of menu (nothing else holds the popover: it must outlive
-/// its gtk_popover_popdown())
-fn click_item(menu: *mut GtkWidget, k: i32) {
-    // SAFETY: a button of the menu
-    unsafe { gobject::g_signal_emit_by_name(item_at(menu, k).cast(), c"clicked".as_ptr()) };
-}
-
-fn click(button: *mut GtkWidget) {
-    // SAFETY: a button
-    unsafe { gobject::g_signal_emit_by_name(button.cast(), c"clicked".as_ptr()) };
-}
-
-fn item_text(item: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a button holding a label
-    unsafe { borrowed(g::gtk_label_get_text(g::gtk_button_get_child(item.cast()).cast())) }
-}
-
-fn name_of(w: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a live widget
-    unsafe { borrowed(g::gtk_widget_get_name(w)) }
-}
-
-fn editors_len(app: App) -> u32 {
-    (*app).editors.borrow().len() as u32
+fn item_text(item: &Widget) -> String {
+    label_text(item.downcast_ref::<gtk4::Button>().unwrap().child().unwrap())
 }
 
 fn menu() {
     if no_display() {
         return;
     }
-    let w = world_new();
+    let w = &world_new();
     let app = w.app;
-    let nb = (*app).notebook.ptr();
-    // SAFETY (the calls of the case): the world's AppData and widgets
-    unsafe {
-        assert!(plus_of(nb).is_null());
-        new_tab_menu::attach(app, &nbk(nb.cast()).unwrap());
-        let plus = plus_of(nb);
-        assert!(!plus.is_null());
-        assert_eq!(name_of(plus), Some("tab-new-btn"));
-        assert!(g::gtk_widget_get_focusable(plus) == 0);
-        assert_eq!(borrowed(g::gtk_widget_get_tooltip_text(plus)), Some("New Tab"));
-        click(plus);
-        settle();
-        let menu = menu_of(plus);
-        assert!(!menu.is_null());
-        const ITEMS: [&str; 4] = ["Applications", "Editor", "Terminal", "Diagnostics"];
-        for (k, want) in ITEMS.iter().enumerate() {
-            let item = item_at(menu, k as i32);
-            assert_eq!(item_text(item), Some(*want));
-            assert_eq!(name_of(item), Some("tab-context-btn"));
-        }
-        assert!(item_at(menu, 4).is_null());
-        #[cfg(have_vte)]
-        assert!(g::gtk_widget_get_sensitive(item_at(menu, 2)) != 0);
-        #[cfg(not(have_vte))]
-        {
-            assert!(g::gtk_widget_get_sensitive(item_at(menu, 2)) == 0);
-            assert_eq!(borrowed(g::gtk_widget_get_tooltip_text(item_at(menu, 2))), Some("Needs VTE for GTK 4"));
-        }
-        // Editor: an editor tab in the mode of the Preferences; the menu goes
-        click_item(menu, 1);
-        settle();
-        assert!(menu_of(plus).is_null());
-        assert_eq!(editors_len(app), 1);
-        let tab = crate::support::editor::list_tabs(&(*app).editors)[0].clone();
-        assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
-        assert!(g::gtk_notebook_page_num(nb.cast(), (*tab).container.ptr()) >= 0);
-        // Applications: the Applications tab in that notebook
-        click(plus);
-        settle();
-        click_item(menu_of(plus), 0);
-        settle();
-        let cur = g::gtk_notebook_get_nth_page(nb.cast(), g::gtk_notebook_get_current_page(nb.cast()));
-        assert!(g::gtk_widget_has_css_class(cur, c"launcher".as_ptr()) != 0);
+    let nb = notebook(app);
+    assert!(plus_of(&nb).is_none());
+    new_tab_menu::attach(app, &nb);
+    let plus = plus_of(&nb).unwrap();
+    assert_eq!(plus.widget_name(), "tab-new-btn");
+    assert!(!plus.is_focusable());
+    assert_eq!(tooltip(&plus).as_deref(), Some("New Tab"));
+    click(&plus);
+    settle();
+    let menu = menu_of(&plus).unwrap();
+    const ITEMS: [&str; 4] = ["Applications", "Editor", "Terminal", "Diagnostics"];
+    for (k, want) in ITEMS.iter().enumerate() {
+        let item = child(&menu, k);
+        assert_eq!(item_text(&item), *want);
+        assert_eq!(item.widget_name(), "tab-context-btn");
     }
-    world_free(&w);
+    assert_eq!(children(&menu).len(), ITEMS.len());
+    #[cfg(have_vte)]
+    assert!(sensitive(child(&menu, 2)));
+    #[cfg(not(have_vte))]
+    {
+        assert!(!sensitive(child(&menu, 2)));
+        assert_eq!(tooltip(child(&menu, 2)).as_deref(), Some("Needs VTE for GTK 4"));
+    }
+    // Editor: an editor tab in the mode of the Preferences; the menu goes
+    click(child(&menu, 1));
+    drop(menu);
+    settle();
+    assert!(menu_of(&plus).is_none());
+    assert_eq!(app.editors.borrow().len(), 1);
+    let tab = app.editors.borrow()[0].clone();
+    assert_eq!(tab.mode.get(), EDITOR_MODE_EMACS);
+    assert!(nb.page_num(&tab.container.get().unwrap()).is_some());
+    // Applications: the Applications tab in that notebook
+    click(&plus);
+    settle();
+    click(child(menu_of(&plus).unwrap(), 0));
+    settle();
+    assert!(has_class(nb.nth_page(nb.current_page()).unwrap(), "launcher"));
+    world_free(w);
 }
 
 fn editor_notebooks() {
     if no_display() {
         return;
     }
-    let w = world_new();
+    let w = &world_new();
     let app = w.app;
-    // SAFETY (the calls of the case): the world's AppData and widgets; the
-    // menu and the notebook referenced while out of the window
-    unsafe {
-        let before = editor_notebook_new(app);
-        g::gtk_box_append((*app).editor_box.ptr().cast(), before);
-        assert!(plus_of(before).is_null());
-        new_tab_menu_init();
-        let enb = editor_notebook_new(app);
-        g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
-        settle();
-        let plus = plus_of(enb);
-        assert!(!plus.is_null());
-        // Applications there
-        click(plus);
-        settle();
-        click_item(menu_of(plus), 0);
-        settle();
-        assert_eq!(g::gtk_notebook_get_n_pages(enb.cast()), 1);
-        assert!(g::gtk_widget_has_css_class(g::gtk_notebook_get_nth_page(enb.cast(), 0), c"launcher".as_ptr()) != 0);
-        // A notebook taken out of the window while its menu is open: nothing
-        click(plus);
-        settle();
-        let menu = menu_of(plus);
-        gobject::g_object_ref(menu.cast());
-        gobject::g_object_ref(enb.cast());
-        g::gtk_box_remove((*app).editor_box.ptr().cast(), enb);
-        click_item(menu, 1);
-        settle();
-        assert_eq!(editors_len(app), 0);
-        gobject::g_object_unref(menu.cast());
-        gobject::g_object_unref(enb.cast());
-    }
-    world_free(&w);
+    let before = new_notebook(app);
+    w.editors.append(&before);
+    assert!(plus_of(&before).is_none());
+    new_tab_menu_init();
+    let enb = new_notebook(app);
+    w.editors.append(&enb);
+    settle();
+    let plus = plus_of(&enb).unwrap();
+    // Applications there
+    click(&plus);
+    settle();
+    click(child(menu_of(&plus).unwrap(), 0));
+    settle();
+    assert_eq!(enb.n_pages(), 1);
+    assert!(has_class(enb.nth_page(Some(0)).unwrap(), "launcher"));
+    // A notebook taken out of the window while its menu is open: nothing
+    click(&plus);
+    settle();
+    let menu = menu_of(&plus).unwrap();
+    w.editors.remove(&enb);
+    click(child(&menu, 1));
+    settle();
+    assert!(app.editors.borrow().is_empty());
+    world_free(w);
 }

@@ -6,8 +6,10 @@
 # Each one checks the code without any build option and with all of them
 # (LOOKIN_HAVE, rust/lookin/build.rs: the cfg branches of both sides).
 # Then, when the target is installed (rustup target add --toolchain stable
-# x86_64-pc-windows-gnu), the same for Windows with the latest stable Rust
-# and all the options: the Windows package builds the Rust code too.
+# x86_64-pc-windows-gnu; it needs x86_64-w64-mingw32-gcc for the C code of
+# the crates), the same for Windows (the program:
+# the tests are for Unix) with the latest stable Rust
+# and all its options: the Windows package builds the Rust code too.
 # Environment: BUILD_DIR (default build): the target folders go under it.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD_DIR=${BUILD_DIR:-build}
@@ -27,21 +29,37 @@ if ! pkg-config --exists gstreamer-1.0 2>/dev/null; then
 fi
 # The features of a list of build options (rust/lookin/Cargo.toml)
 feats() { for o in $1; do printf 'lookin/%s ' "$(echo "$o" | tr A-Z a-z)"; done; }
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+# report <label> <log>: the count of warnings and errors, then the first ones
+report() {
+    n=$(grep -cE '^(warning|error)' "$2")
+    echo "$1: $n warnings/errors"
+    if [ "$n" -ne 0 ]; then
+        grep -A8 -E '^(warning|error)' "$2" | head -60
+        status=1
+    fi
+}
+# The checks run at the same time, each version in a target folder of its own
+# (its two runs share it: one after the other)
 for v in stable "$MSRV"; do
-    for have in "" "$ALL"; do
-        # LOOKIN_C_LIB_DIR: build.rs needs one, cargo check links nothing
-        out=$(env $gst LOOKIN_HAVE="$have" LOOKIN_C_LIB_DIR=/nonexistent cargo +"$v" check --locked --release --workspace --all-targets \
-              --features "$(feats "$have")" \
-              --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-$v" 2>&1)
-        n=$(printf '%s\n' "$out" | grep -cE '^(warning|error)')
-        echo "rust $v, options [${have% }]: $n warnings/errors"
-        if [ "$n" -ne 0 ]; then
-            printf '%s\n' "$out" | grep -A8 -E '^(warning|error)' | head -60
-            status=1
-        fi
-    done
+    (
+        i=0
+        for have in "" "$ALL"; do
+            i=$((i + 1))
+            # LOOKIN_C_LIB_DIR: build.rs needs one, cargo check links nothing
+            env $gst LOOKIN_HAVE="$have" LOOKIN_C_LIB_DIR=/nonexistent cargo +"$v" check --locked --release --workspace --all-targets \
+                --features "$(feats "$have")" \
+                --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-$v" > "$TMP/$v-$i" 2>&1 ||
+                echo "error: cargo check failed" >> "$TMP/$v-$i"
+        done
+    ) &
 done
 WIN=x86_64-pc-windows-gnu
+# WebKitGTK is Unix only; VTE is there the built-in terminal, without the
+# crate of the library (as the Makefile does)
+WINALL=$(echo "$ALL" | sed "s/\bWEBKIT //")
+WINFEATS=$(echo "$WINALL" | sed "s/\bVTE //")
 if rustup +stable target list --installed 2>/dev/null | grep -qx "$WIN"; then
     # The -sys crates of glib, gio and gtk4 ask pkg-config for the libraries,
     # which a cross check has none of (and links nothing): name them instead
@@ -65,14 +83,15 @@ if rustup +stable target list --installed 2>/dev/null | grep -qx "$WIN"; then
     done
     # The -sys crates of the optional libraries: their folder, no pkg-config
     sys="$sys SQLITE3_LIB_DIR=/nonexistent"
-    out=$(env $sys LOOKIN_HAVE="$ALL" LOOKIN_C_LIB_DIR=/nonexistent cargo +stable check --locked --release --workspace --all-targets \
-          --features "$(feats "$ALL")" \
-          --target "$WIN" --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-windows" 2>&1)
-    n=$(printf '%s\n' "$out" | grep -cE '^(warning|error)')
-    echo "rust stable, Windows, options [${ALL% }]: $n warnings/errors"
-    if [ "$n" -ne 0 ]; then
-        printf '%s\n' "$out" | grep -A8 -E '^(warning|error)' | head -60
-        status=1
-    fi
+    env $sys LOOKIN_HAVE="$WINALL" LOOKIN_C_LIB_DIR=/nonexistent cargo +stable check --locked --release --workspace --lib --bins \
+        --features "$(feats "$WINFEATS")" \
+        --target "$WIN" --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-windows" > "$TMP/windows" 2>&1 ||
+        echo "error: cargo check failed" >> "$TMP/windows"
 fi
+wait
+for v in stable "$MSRV"; do
+    report "rust $v, options []" "$TMP/$v-1"
+    report "rust $v, options [${ALL% }]" "$TMP/$v-2"
+done
+[ ! -f "$TMP/windows" ] || report "rust stable, Windows, options [${WINALL% }]" "$TMP/windows"
 exit $status

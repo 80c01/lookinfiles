@@ -6,15 +6,13 @@
 //! maps, and the viewer keys (Tab, Shift+Tab, t, Space; modifiers, a raw
 //! preview and another file ignored).
 
-use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
-use crate::support::{cstr, setenv, tmp_dir, Suite};
-use glib::translate::{from_glib_none, IntoGlib};
+use crate::support::{setenv, tmp_dir, Suite};
+use glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use lookin::gtk_glue::{rust_data, set_rust_data};
 use lookin::org::org_render::OrgLineInfo;
-use gtk4::ffi::gtk_text_buffer_new;
 use gtk4::gdk::ffi::{
     GDK_ALT_MASK, GDK_CONTROL_MASK, GDK_KEY_ISO_Left_Tab, GDK_KEY_Return, GDK_KEY_Tab, GDK_KEY_a, GDK_KEY_space, GDK_KEY_t,
     GDK_SHIFT_MASK,
@@ -26,12 +24,10 @@ use lookin::org::orgmode::{
     ensure_orgmode_tags, orgmode_cycle_todo_at_line, orgmode_handle_click, orgmode_handle_viewer_key, orgmode_heading_level,
     orgmode_install_gtksourceview_spec, orgmode_toggle_checkbox_at_line, render_orgmode_to_buffer, LINE_MAPS_KEY,
 };
-use crate::support::preview_raw::preview_state_set_file;
-use lookin::preview::preview_state::preview_state_set_raw;
+use lookin::preview::preview_state::{preview_state_set_raw, set_file};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
@@ -122,9 +118,7 @@ fn file_edits() {
 }
 
 fn spec() {
-    // SAFETY: a GLib string, kept by GLib
-    let data = unsafe { CStr::from_ptr(glib::ffi::g_get_user_data_dir()) }.to_str().unwrap().to_string();
-    let spec = PathBuf::from(data).join("gtksourceview-5").join("language-specs").join("org.lang");
+    let spec = glib::user_data_dir().join("gtksourceview-5").join("language-specs").join("org.lang");
     orgmode_install_gtksourceview_spec();
     let mut text = read_file(&spec);
     assert!(text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<language id=\"org\""));
@@ -135,15 +129,10 @@ fn spec() {
     text = read_file(&spec);
     assert_eq!(text.len(), len);
     // the current spec is not written again
-    let c = cstr(spec.to_str().unwrap());
-    let old = libc::utimbuf { actime: 1000000, modtime: 1000000 };
-    // SAFETY: a C string; a utimbuf of ours
-    assert_eq!(unsafe { libc::utime(c.as_ptr(), &old) }, 0);
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000000);
+    std::fs::File::options().write(true).open(&spec).unwrap().set_modified(old).unwrap();
     orgmode_install_gtksourceview_spec();
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    // SAFETY: a C string; a stat buffer of ours
-    assert_eq!(unsafe { libc::stat(c.as_ptr(), &mut st) }, 0);
-    assert_eq!(st.st_mtime, 1000000);
+    assert_eq!(std::fs::metadata(&spec).unwrap().modified().unwrap(), old);
     std::fs::remove_file(&spec).unwrap();
 }
 
@@ -198,8 +187,7 @@ fn render() {
 
 /// The buffer of the app
 fn app_buffer(app: App) -> gtk4::TextBuffer {
-    // SAFETY: an AppData of ours, with a live buffer
-    unsafe { from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>()) }
+    app.buffer.get().unwrap()
 }
 
 fn cursor_at(app: App, line: c_int) {
@@ -227,16 +215,12 @@ fn keys() {
         return;
     }
     let path = write_org("* TODO a\n- [ ] x\n* b");
-    let pc = cstr(path.to_str().unwrap());
-    // SAFETY: a zeroed AppData as g_new0() gives, with a buffer, freed at
-    // the end; C strings
-    let app = unsafe {
-        let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        (*app).buffer.set_ptr(gtk_text_buffer_new(null_mut()).cast());
-        preview_state_set_file(app, pc.as_ptr(), c"doc.org".as_ptr());
-        app
-    };
+    let app = crate::support::app::app_new();
+    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    let buffer = gtk4::TextBuffer::new(None);
+    app.buffer.set(Some(&buffer));
+    let file = path.to_str().unwrap().as_bytes();
+    set_file(app, Some(file), Some(b"doc.org"));
     show(app, &path);
     STALE.set(0);
     let mut global;
@@ -280,20 +264,13 @@ fn keys() {
     assert_eq!(global, 0);
     assert!(!key(app, GDK_KEY_a, 0));
 
-    // A raw preview, another file, no app: not handled
-    // SAFETY: the AppData of ours; C strings
-    unsafe {
-        preview_state_set_raw(app, 1);
-        assert!(!key(app, GDK_KEY_Tab, 0));
-        preview_state_set_raw(app, 0);
-        preview_state_set_file(app, pc.as_ptr(), c"doc.md".as_ptr());
-    }
+    // A raw preview, another file: not handled
+    preview_state_set_raw(app, 1);
     assert!(!key(app, GDK_KEY_Tab, 0));
-    // SAFETY: NULL or the AppData of ours
-    unsafe {
-        assert!(orgmode_handle_click(app, 0.0, 0.0) == 0); // no text view
-        org_fold_free(app);
-        glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
-    }
+    preview_state_set_raw(app, 0);
+    set_file(app, Some(file), Some(b"doc.md"));
+    assert!(!key(app, GDK_KEY_Tab, 0));
+    assert!(orgmode_handle_click(app, 0.0, 0.0) == 0); // no text view
+    org_fold_free(app);
     std::fs::remove_file(&path).unwrap();
 }

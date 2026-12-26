@@ -304,7 +304,7 @@ fn viewbox_path(n: &OdpNode, s: &mut SlideShape) {
 
 /// Whether a path is closed: open paths are not filled
 fn path_closed(s: &SlideShape) -> bool {
-    s.path.as_ref().map_or(true, |path| path.iter().any(|st| st.op == PATH_CLOSE))
+    s.path.as_ref().is_none_or(|path| path.iter().any(|st| st.op == PATH_CLOSE))
 }
 
 fn custom_geometry(geo: Option<&OdpNode>, s: &mut SlideShape) {
@@ -783,7 +783,7 @@ fn page_notes(page: &OdpNode) -> Option<Vec<u8>> {
     let notes = page.child(b"presentation:notes")?;
     let mut out = Vec::new();
     for n in &notes.children {
-        if n.is(b"draw:frame") && shape_class(n).map_or(true, |c| c == b"notes") {
+        if n.is(b"draw:frame") && shape_class(n).is_none_or(|c| c == b"notes") {
             if let Some(text) = box_text(n) {
                 if !out.is_empty() {
                     out.push(b'\n');
@@ -830,7 +830,7 @@ fn read_page<'a>(r: &mut Reader<'a>, page: &'a OdpNode) -> Slide {
         }
     }
     add_shapes(r, page, 0);
-    let mut slide = std::mem::replace(&mut r.slide, Slide::new());
+    let mut slide = std::mem::take(&mut r.slide);
     slide.title = page_title(page);
     slide.notes = page_notes(page);
     slide

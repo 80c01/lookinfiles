@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::DateTime;
+use gtk4::glib::DateTime;
 use std::ffi::c_int;
 
 /// DateBinUnit
@@ -49,22 +49,22 @@ fn julian_of(day: c_int) -> u32 {
 
 pub fn date_bins_day_of(t: i64) -> c_int {
     match DateTime::from_unix_local(t) {
-        Some(dt) => {
+        Ok(dt) => {
             let (y, m, d) = dt.ymd();
             y * 10000 + m * 100 + d
         }
-        None => 19700101,
+        Err(_) => 19700101,
     }
 }
 
 /// The day YYYYMMDD of t, with the span [start, end) of that day
 pub fn date_bins_day_span(t: i64) -> (c_int, i64, i64) {
-    let Some(dt) = DateTime::from_unix_local(t) else {
+    let Ok(dt) = DateTime::from_unix_local(t) else {
         return (19700101, t, t + 1);
     };
     let (y, m, d) = dt.ymd();
-    let midnight = DateTime::new_local(y, m, d, 0, 0, 0.0);
-    let next = midnight.as_ref().and_then(|mn| mn.add_days(1));
+    let midnight = DateTime::from_local(y, m, d, 0, 0, 0.0).ok();
+    let next = midnight.as_ref().and_then(|mn| mn.add_days(1).ok());
     let mut start = midnight.as_ref().map_or(t, |mn| mn.to_unix());
     let mut end = next.as_ref().map_or(t + 1, |n| n.to_unix());
     if start > t || end <= t {

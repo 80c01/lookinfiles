@@ -15,8 +15,8 @@ use crate::support::Suite;
 pub const SUITE: Suite = Suite {
     name: "layout_switcher",
     display: true,
-    init: Some(vte::init),
-    fini: Some(vte::fini),
+    init: Some(crate::support::panels_app::init),
+    fini: Some(crate::support::panels_app::fini),
     cases: &[
         ("no_button", vte::no_button),
         ("rows_next", vte::rows_next),
@@ -37,375 +37,114 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
-    use crate::support::raw_slots::SetPtr;
-    use crate::support::terminal_raw::terminal_init;
+    use crate::support::app::{self as fixture, spin};
+    use crate::support::display::no_display;
+    use crate::support::gui::{all_of, click, controllers, emit, find, key_to, last, nth};
+    use crate::support::panels_app::{self, app, win, Panels, SHOWS, SWITCHES};
+    use gtk4::prelude::*;
+    use gtk4::{gdk, glib};
+    use lookin::core::app_events::{app_events_subscribe, APP_EVENT_QUIT};
     use lookin::core::app_types::App;
-    use crate::support::app::{app_new, gstr};
-    use crate::support::display::{no_display, window};
-    use crate::support::widget_tree::is_type;
-    use crate::support::{borrowed, iterate, setenv, tmp_dir};
-    use glib::ffi::{gboolean, gpointer, GType};
-    use glib::gobject_ffi as go;
-    use gtk4::ffi as g;
-    use gtk4::ffi::{GtkListBox, GtkWidget};
-    use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT, APP_EVENT_QUIT};
-    use lookin::core::app_types::VirtualLayout;
-    use gtk4::prelude::ObjectType as _;
-    use lookin::editor::editor::editor_free_tabs;
-    use crate::support::editor_raw::{editor_notebook_new, editor_open_untitled};
+    use lookin::editor::editor::open_untitled;
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
-    use lookin::explorer::tree_nav::tree_nav_tree;
-    use lookin::terminal::terminal::{terminal_free, terminal_workspace_init, terminal_workspace_shown};
-    use lookin::widgets::dialog::app_dialog_is_open;
-    use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
+    use lookin::widgets::dialog::{dismiss_top, is_open};
     use lookin::workspace::editor_layout::editor_layout_file_count;
     use lookin::workspace::layout_store::layout_store_default_path;
     use lookin::workspace::layout_switcher::layout_switcher_show;
-    use std::cell::Cell;
-    use std::ffi::c_int;
-    use std::os::unix::fs::PermissionsExt;
+    use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
-    use std::ptr::null_mut;
-    use std::sync::OnceLock;
-    use std::time::{Duration, Instant};
-
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    use std::time::Duration;
 
     thread_local! {
-        static APP: Cell<Option<App>> = const { Cell::new(None) };
-        static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-        static SHOWS: Cell<i32> = const { Cell::new(0) };
-        static SWITCHES: Cell<i32> = const { Cell::new(0) };
         static QUITS: Cell<i32> = const { Cell::new(0) };
         static DIALOGS: Cell<i32> = const { Cell::new(0) };
-        static DISMISSER: Cell<u32> = const { Cell::new(0) };
-        /// 0, or the call seen: 1 show, 2 switch
-        static PERIOD: Cell<i32> = const { Cell::new(0) };
+        static DISMISSER: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
     }
 
-    pub fn init() {
-        setenv("LANGUAGE", "C");
-        let dir = tmp_dir("test-layout-switcher-XXXXXX");
-        setenv("XDG_CONFIG_HOME", dir.to_str().unwrap());
-        let shell = dir.join("shell");
-        std::fs::write(&shell, "#!/bin/sh\nexec sleep 600\n").unwrap();
-        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
-        setenv("SHELL", shell.to_str().unwrap());
-        DIR.set(dir).unwrap();
-    }
-
-    pub fn fini() {
-        let status = std::process::Command::new("rm").arg("-rf").arg(DIR.get().unwrap()).status().unwrap();
-        assert!(status.success());
-    }
-
-    fn app() -> App {
-        APP.get().expect("the application")
-    }
-
-    // The real workspace: workspace_switch() and workspace_show_panels()
-    // seen by the chrome event each emits while switching_ws is set, one
-    // per call (until an event comes with switching_ws unset; a terminal
-    // spawned for the panel emits one before, the rows selected after). A
-    // switch clears game_mode_just_unlocked before its event, showing the
-    // panels does not: the test keeps it set.
-
-    fn on_any_event(a: App) {
-        assert!(std::ptr::eq(a, app()));
-        if !{ (*app()).switching_ws.get() } {
-            PERIOD.set(0);
-        }
-    }
-
-    fn on_workspace_chrome(a: App) {
-        {
-            on_any_event(a);
-            let app = app();
-            if !(*app).switching_ws.get() {
-                return;
-            }
-            let kind = if (*app).game_mode_just_unlocked.get() { 1 } else { 2 };
-            (*app).game_mode_just_unlocked.set(true);
-            if kind <= PERIOD.get() {
-                return; // (a show seen first was the switch's)
-            }
-            if PERIOD.get() == 1 {
-                SHOWS.set(SHOWS.get() - 1);
-            }
-            if kind == 1 {
-                SHOWS.set(SHOWS.get() + 1);
-            }
-            if kind == 2 {
-                SWITCHES.set(SWITCHES.get() + 1);
-            }
-            PERIOD.set(kind);
-        }
-    }
-
-    fn on_quit(a: App) {
-        assert!(std::ptr::eq(a, app()));
+    fn on_quit(_app: App) {
         QUITS.set(QUITS.get() + 1);
     }
 
-    /// The Edit Layouts dialog runs its own loop: counted and dismissed
-    unsafe extern "C" fn dismiss(_data: gpointer) -> gboolean {
-        // SAFETY: the live test window
-        unsafe {
-            if app_dialog_is_open(WIN.get().cast()) != 0 {
-                DIALOGS.set(DIALOGS.get() + 1);
-                app_dialog_dismiss_top(WIN.get().cast());
-            }
-        }
-        glib::ffi::GTRUE
-    }
-
-    fn spin(ms: u64) {
-        let end = Instant::now() + Duration::from_millis(ms);
-        while Instant::now() < end {
-            if !iterate(false) {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-    }
-
-    fn vbox() -> *mut GtkWidget {
-        // SAFETY: GTK initialized
-        unsafe { g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0) }
-    }
-
     fn setup(button: bool) {
-        let app = app_new();
-        APP.set(Some(app));
-        // SAFETY: GTK initialized; the AppData given the widgets the modules use
-        unsafe {
-            (*app).base_dir.set(lookin::glib::take(gstr(DIR.get().unwrap().to_str().unwrap())).as_deref());
-            (*app).num_workspaces.set(2);
-            (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-            (*app).text_view.set_ptr(g::gtk_text_view_new());
-            (*app).buffer.set_ptr(go::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
-            crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-            (*app).viewer_box.set_ptr(vbox());
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
-            (*app).editor_box.set_ptr(vbox());
-            g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
-            (*app).term_scroll.set_ptr(g::gtk_scrolled_window_new());
-            let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
-            g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
-            let top = vbox();
-            (*app).layouts_btn.set_ptr(g::gtk_button_new_with_label(c"Layouts".as_ptr()));
-            g::gtk_widget_set_visible((*app).layouts_btn.ptr(), button as i32);
-            g::gtk_box_append(top.cast(), (*app).layouts_btn.ptr());
-            g::gtk_box_append(top.cast(), bx);
-            let win = window(app_dialog_window_overlay_new(top));
-            WIN.set(win);
-            g::gtk_window_set_default_size(win.cast(), 900, 500);
-            (*app).window.set_ptr(win.cast());
-            // The explorer the real workspace lists into (outside the window)
-            crate::support::app::new_tree(app);
-            (*app).tree_view.set_ptr(go::g_object_ref_sink(tree_nav_tree(app).expect("a tree").widget().as_ptr().cast()).cast());
-            terminal_init(app, (*app).term_scroll.ptr().cast());
-            for w in 0..2 {
-                let ws: &VirtualLayout = &app.workspaces[w];
-                (*ws).files_vis.set(true);
-                (*ws).preview_vis.set(true);
-                (*ws).right_frac.set(0.7);
-                (*ws).editor_frac.set(0.5);
-                (*ws).editor_dedicated.set(true);
-                terminal_workspace_init(app, &*ws);
+        let app = panels_app::setup(&Panels { tree: true, button: Some(button), ..Panels::BASE });
+        app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
+        QUITS.set(0);
+        DIALOGS.set(0);
+        // The Edit Layouts dialog runs its own loop: counted and dismissed
+        let win = win();
+        DISMISSER.set(Some(glib::timeout_add_local(Duration::from_millis(20), move || {
+            if is_open(&win) {
+                DIALOGS.set(DIALOGS.get() + 1);
+                dismiss_top(&win);
             }
-            terminal_workspace_shown(app, &app.workspaces[0]);
-            (*app).editor_dedicated.set(true);
-            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
-            g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
-            app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
-            for e in 0..APP_EVENT_COUNT as c_int {
-                if e != APP_EVENT_CHROME_CHANGED {
-                    app_events_subscribe(app, e, Some(on_any_event));
-                }
-            }
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_workspace_chrome));
-            SHOWS.set(0);
-            SWITCHES.set(0);
-            QUITS.set(0);
-            DIALOGS.set(0);
-            PERIOD.set(0);
-            (*app).game_mode_just_unlocked.set(true);
-            DISMISSER.set(glib::ffi::g_timeout_add(20, Some(dismiss), null_mut()));
-        }
+            glib::ControlFlow::Continue
+        })));
         spin(50);
     }
 
     fn teardown() {
-        let app = app();
-        // SAFETY: the AppData and window of setup()
-        unsafe {
-            // The listing the real workspace started ends with the window
-            if (*app).dir_cancellable.is_set() {
-                gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
-            }
-            spin(30);
-            glib::ffi::g_source_remove(DISMISSER.get());
-            let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app, tabs, 1);
-            (*app).editors.borrow_mut().clear();
-            (*app).workspaces[0].editors.borrow_mut().clear();
-            g::gtk_window_destroy(WIN.get().cast());
-            (*app).term_scroll.clear();
-            spin(30);
-            terminal_free(app);
-            app_events_free(app);
-            go::g_object_unref((*app).buffer.ptr().cast());
-            // app kept: idle callbacks may still point to it
-        }
+        spin(30);
+        DISMISSER.take().expect("a source").remove();
+        panels_app::teardown();
     }
 
-    fn popover() -> *mut GtkWidget {
-        // SAFETY: the live button and its children
-        unsafe {
-            let mut c = g::gtk_widget_get_first_child((*app()).layouts_btn.ptr());
-            while !c.is_null() {
-                if is_type(c, g::gtk_popover_get_type()) {
-                    return c;
-                }
-                c = g::gtk_widget_get_next_sibling(c);
-            }
-        }
-        null_mut()
+    fn popover() -> Option<gtk4::Popover> {
+        find(app().layouts_btn.get().unwrap())
     }
 
     /// The switcher closed (polled: the workspace re-applied under load)
     fn wait_closed() {
         spin(30);
         for _ in 0..300 {
-            if popover().is_null() {
+            if popover().is_none() {
                 break;
             }
             spin(10);
         }
     }
 
-    fn list() -> *mut GtkListBox {
-        let p = popover();
-        assert!(!p.is_null());
-        // SAFETY: the live popover and its widgets
-        unsafe {
-            let mut l = g::gtk_widget_get_first_child(p);
-            while !l.is_null() && !is_type(l, g::gtk_list_box_get_type()) {
-                let c = g::gtk_widget_get_first_child(l);
-                if c.is_null() {
-                    // back up to the next branch
-                    while l != p && g::gtk_widget_get_next_sibling(l).is_null() {
-                        l = g::gtk_widget_get_parent(l);
-                    }
-                    l = if l == p { null_mut() } else { g::gtk_widget_get_next_sibling(l) };
-                } else {
-                    l = c;
-                }
-            }
-            assert!(!l.is_null());
-            l.cast()
-        }
+    fn list() -> gtk4::ListBox {
+        nth(popover().expect("the switcher"), 0)
     }
 
-    fn row(i: c_int) -> *mut GtkWidget {
-        // SAFETY: the live list
-        unsafe { g::gtk_list_box_get_row_at_index(list(), i).cast() }
+    fn row(i: i32) -> gtk4::ListBoxRow {
+        list().row_at_index(i).expect("a row")
     }
 
-    fn rows() -> c_int {
-        let mut n = 0;
-        while !row(n).is_null() {
-            n += 1;
-        }
-        n
+    fn rows() -> usize {
+        all_of::<gtk4::ListBoxRow>(list()).len()
     }
 
-    fn selected() -> c_int {
-        // SAFETY: the live list
-        unsafe {
-            let r = g::gtk_list_box_get_selected_row(list());
-            if r.is_null() {
-                -1
-            } else {
-                g::gtk_list_box_row_get_index(r)
-            }
-        }
+    fn selected() -> i32 {
+        list().selected_row().map_or(-1, |r| r.index())
     }
 
-    fn row_title(i: c_int) -> Option<String> {
-        // SAFETY: the live row and its widgets
-        unsafe {
-            let mut w = row(i);
-            while !w.is_null() {
-                if is_type(w, g::gtk_label_get_type()) {
-                    return borrowed(g::gtk_label_get_text(w.cast())).map(str::to_string);
-                }
-                let c = g::gtk_widget_get_first_child(w);
-                w = if c.is_null() { g::gtk_widget_get_next_sibling(w) } else { c };
-            }
-        }
-        None
+    fn row_title(i: i32) -> String {
+        nth::<gtk4::Label>(row(i), 0).text().into()
     }
 
-    fn header(i: c_int) -> *mut GtkWidget {
-        // SAFETY: a row of the live list
-        unsafe { g::gtk_list_box_row_get_header(row(i).cast()) }
+    fn header(i: i32) -> Option<gtk4::Widget> {
+        row(i).header()
     }
 
-    fn select(i: c_int) {
-        // SAFETY: the live list
-        unsafe { g::gtk_list_box_select_row(list(), row(i).cast()) };
+    fn select(i: i32) {
+        list().select_row(Some(&row(i)));
     }
 
-    /// The controllers of w of type t
-    fn controllers(w: *mut GtkWidget, t: GType) -> Vec<*mut go::GObject> {
-        let mut out = Vec::new();
-        // SAFETY: a live widget; the controllers stay with it
-        unsafe {
-            let ctls = g::gtk_widget_observe_controllers(w);
-            for i in 0..gio::ffi::g_list_model_get_n_items(ctls) {
-                let c = gio::ffi::g_list_model_get_item(ctls, i) as *mut go::GObject;
-                if go::g_type_check_instance_is_a(c.cast(), t) != 0 {
-                    out.push(c);
-                }
-                go::g_object_unref(c.cast());
-            }
-            go::g_object_unref(ctls.cast());
-        }
-        out
-    }
-
-    fn key(keyval: u32, mods: u32) -> bool {
-        let mut handled = false; // by any of them (the popover has its own)
-        // SAFETY: the popover's key controllers; key-pressed takes (guint,
-        // guint, GdkModifierType) and returns a gboolean
-        unsafe {
-            for c in controllers(popover(), g::gtk_event_controller_key_get_type()) {
-                let mut one: gboolean = 0;
-                go::g_signal_emit_by_name(c, c"key-pressed".as_ptr(), keyval, 0u32, mods, &mut one);
-                handled |= one != 0;
-            }
-        }
-        handled
+    fn key(keyval: i32, mods: u32) -> bool {
+        // by any of them (the popover has its own)
+        let keys = controllers::<gtk4::EventControllerKey>(popover().unwrap());
+        keys.iter().filter(|k| key_to(k, keyval, mods)).count() > 0
     }
 
     fn close_switcher() {
-        // SAFETY: the live popover
-        unsafe { g::gtk_popover_popdown(popover().cast()) };
+        popover().unwrap().popdown();
         wait_closed();
-        assert!(popover().is_null());
-    }
-
-    fn ws() -> &'static VirtualLayout {
-        &app().workspaces[app().current_ws.get() as usize]
+        assert!(popover().is_none());
     }
 
     fn files_vis() -> bool {
-        (*ws()).files_vis.get()
+        app().workspaces[app().current_ws.get() as usize].files_vis.get()
     }
 
     fn write_layouts(contents: Option<&str>) {
@@ -423,23 +162,18 @@ mod vte {
         layout_switcher_show(app());
     }
 
-    fn set_ws(i: c_int) {
-        (*app()).current_ws.set(i);
+    fn set_ws(i: i32) {
+        app().current_ws.set(i);
     }
 
-    fn has_focus(w: *mut GtkWidget) -> bool {
-        // SAFETY: a live widget
-        unsafe { g::gtk_widget_has_focus(w) != 0 }
-    }
-
-    const KEY_L_UPPER: u32 = 0x04c;
-    const KEY_Q_UPPER: u32 = 0x051;
-    const KEY_L: u32 = gtk4::gdk::ffi::GDK_KEY_l as u32;
-    const KEY_Q: u32 = gtk4::gdk::ffi::GDK_KEY_q as u32;
-    const KEY_X: u32 = gtk4::gdk::ffi::GDK_KEY_x as u32;
-    const SHIFT: u32 = gtk4::gdk::ffi::GDK_SHIFT_MASK;
-    const CONTROL: u32 = gtk4::gdk::ffi::GDK_CONTROL_MASK;
-    const ALT: u32 = gtk4::gdk::ffi::GDK_ALT_MASK;
+    const KEY_L_UPPER: i32 = gdk::ffi::GDK_KEY_L;
+    const KEY_Q_UPPER: i32 = gdk::ffi::GDK_KEY_Q;
+    const KEY_L: i32 = gdk::ffi::GDK_KEY_l;
+    const KEY_Q: i32 = gdk::ffi::GDK_KEY_q;
+    const KEY_X: i32 = gdk::ffi::GDK_KEY_x;
+    const SHIFT: u32 = gdk::ffi::GDK_SHIFT_MASK;
+    const CONTROL: u32 = gdk::ffi::GDK_CONTROL_MASK;
+    const ALT: u32 = gdk::ffi::GDK_ALT_MASK;
 
     pub fn no_button() {
         if no_display() {
@@ -457,18 +191,15 @@ mod vte {
         // Hidden button: the dialog instead of the popover
         show();
         wait_closed();
-        assert!(popover().is_null());
+        assert!(popover().is_none());
         assert_eq!(DIALOGS.get(), 1);
         // No button at all
-        // SAFETY: the live AppData
-        unsafe {
-            let keep = (*app()).layouts_btn.ptr();
-            (*app()).layouts_btn.clear();
-            show();
-            spin(30);
-            assert_eq!(DIALOGS.get(), 2);
-            (*app()).layouts_btn.set_ptr(keep);
-        }
+        let button = app().layouts_btn.get();
+        app().layouts_btn.clear();
+        show();
+        spin(30);
+        assert_eq!(DIALOGS.get(), 2);
+        app().layouts_btn.set(button.as_ref());
         teardown();
     }
 
@@ -483,22 +214,21 @@ mod vte {
         show();
         set_ws(0);
         wait_closed();
-        assert!(popover().is_null());
+        assert!(popover().is_none());
         assert_eq!(DIALOGS.get(), 0);
         show();
         spin(30);
-        assert!(!popover().is_null());
-        // SAFETY: the live popover
-        assert!(unsafe { g::gtk_widget_get_visible(popover()) } != 0);
+        assert!(popover().is_some());
+        assert!(popover().unwrap().get_visible());
         // Current, Default, Mine, then the presets Code, Terminal, Focus
         assert_eq!(rows(), 6);
-        assert_eq!(row_title(0).as_deref(), Some("Current Layout"));
-        assert_eq!(row_title(2).as_deref(), Some("Mine"));
-        assert_eq!(row_title(5).as_deref(), Some("Focus (built-in)"));
+        assert_eq!(row_title(0), "Current Layout");
+        assert_eq!(row_title(2), "Mine");
+        assert_eq!(row_title(5), "Focus (built-in)");
         assert_eq!(selected(), 0);
         // The presets separated from the saved ones
-        assert!(!header(3).is_null());
-        assert!(header(2).is_null());
+        assert!(header(3).is_some());
+        assert!(header(2).is_none());
         // A second show and Alt+L: the next row, wrapping after the last
         show();
         assert_eq!(selected(), 1);
@@ -530,30 +260,27 @@ mod vte {
         show();
         spin(30);
         assert_eq!(rows(), 5); // no file open: no Auto
-        assert_ne!(row_title(1).as_deref(), Some("Auto"));
+        assert_ne!(row_title(1), "Auto");
         close_switcher();
         // (the preview notebook: closing put the editor panel back anew)
-        // SAFETY: the live AppData and its preview notebook
-        unsafe {
-            editor_open_untitled(app(), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
-            editor_open_untitled(app(), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
-            spin(30);
-            assert_eq!(editor_layout_file_count(app()), 2);
-        }
+        open_untitled(app(), Some(&fixture::notebook(app())), EDITOR_MODE_NOTEPAD, None);
+        open_untitled(app(), Some(&fixture::notebook(app())), EDITOR_MODE_NOTEPAD, None);
+        spin(30);
+        assert_eq!(editor_layout_file_count(app()), 2);
         show();
         spin(30);
         assert_eq!(rows(), 6);
-        assert_eq!(row_title(2).as_deref(), Some("Auto (built-in)"));
-        assert!(!header(2).is_null());
+        assert_eq!(row_title(2), "Auto (built-in)");
+        assert!(header(2).is_some());
         close_switcher();
         // A saved layout named Auto takes its place
         write_layouts(Some("[Layout 1]\nName=Auto\nExplorer=false\n"));
         show();
         spin(30);
         assert_eq!(rows(), 6);
-        assert_eq!(row_title(2).as_deref(), Some("Auto"));
-        assert!(header(2).is_null());
-        assert!(!header(3).is_null());
+        assert_eq!(row_title(2), "Auto");
+        assert!(header(2).is_none());
+        assert!(header(3).is_some());
         close_switcher();
         teardown();
     }
@@ -574,7 +301,7 @@ mod vte {
         spin(200);
         assert!(!files_vis());
         assert!(SHOWS.get() > before);
-        assert!(has_focus(row(4)));
+        assert!(row(4).has_focus());
         // Back to the current row: the start again
         select(0);
         spin(200);
@@ -607,9 +334,8 @@ mod vte {
         teardown();
     }
 
-    fn activate(i: c_int) {
-        // SAFETY: a row of the live list
-        unsafe { go::g_signal_emit_by_name(row(i).cast(), c"activate".as_ptr()) };
+    fn activate(i: i32) {
+        emit(&row(i), "activate");
     }
 
     pub fn activate_quit_edit() {
@@ -623,7 +349,7 @@ mod vte {
         spin(30);
         activate(4);
         wait_closed();
-        assert!(popover().is_null());
+        assert!(popover().is_none());
         assert!(!files_vis());
         assert_eq!(SWITCHES.get(), 1);
         // Activating the current one changes nothing
@@ -631,7 +357,7 @@ mod vte {
         spin(30);
         activate(0);
         wait_closed();
-        assert!(popover().is_null());
+        assert!(popover().is_none());
         assert!(!files_vis());
         assert_eq!(SWITCHES.get(), 1);
         // Ctrl+Q (any shift): closes and quits
@@ -640,7 +366,7 @@ mod vte {
         assert!(key(KEY_Q_UPPER, CONTROL | SHIFT));
         spin(30);
         assert_eq!(QUITS.get(), 1);
-        assert!(popover().is_null());
+        assert!(popover().is_none());
         show();
         spin(30);
         assert!(key(KEY_Q, CONTROL));
@@ -653,21 +379,10 @@ mod vte {
         select(2);
         spin(200);
         assert!(files_vis()); // Code shows the explorer
-        let mut edit = null_mut();
-        // SAFETY: the live popover and its widgets
-        unsafe {
-            let mut w = g::gtk_widget_get_first_child(g::gtk_popover_get_child(popover().cast()));
-            while !w.is_null() {
-                if is_type(w, g::gtk_button_get_type()) {
-                    edit = w;
-                }
-                w = g::gtk_widget_get_next_sibling(w);
-            }
-            assert!(!edit.is_null());
-            go::g_signal_emit_by_name(edit.cast(), c"clicked".as_ptr());
-        }
+        let content = popover().unwrap().child().unwrap();
+        click(all_of::<gtk4::Button>(content).last().expect("Edit Layouts…"));
         wait_closed();
-        assert!(popover().is_null());
+        assert!(popover().is_none());
         spin(60);
         assert_eq!(DIALOGS.get(), 1);
         assert!(!files_vis());
@@ -683,28 +398,22 @@ mod vte {
         write_layouts(None);
         show();
         spin(60);
-        let l = list();
-        // SAFETY: the live list, its rows and controllers
-        unsafe {
-            let motion = controllers(l.cast(), g::gtk_event_controller_motion_get_type()).last().copied().unwrap_or(null_mut());
-            assert!(!motion.is_null());
-            let mut r: gtk4::graphene::ffi::graphene_rect_t = std::mem::zeroed();
-            assert!(g::gtk_widget_compute_bounds(row(4), l.cast(), &mut r) != 0);
-            let y = (r.origin.y + r.size.height / 2.0) as f64;
-            // Entering over a row selects it, focuses it, previews it
-            go::g_signal_emit_by_name(motion, c"enter".as_ptr(), 5.0f64, y);
-            assert_eq!(selected(), 4);
-            assert!(has_focus(row(4)));
-            spin(200);
-            assert!(!files_vis());
-            // Moving within the selected row keeps the focus where it is
-            g::gtk_widget_grab_focus(g::gtk_widget_get_last_child(g::gtk_popover_get_child(popover().cast())));
-            go::g_signal_emit_by_name(motion, c"motion".as_ptr(), 5.0f64, y);
-            assert!(!has_focus(row(4)));
-            // Below the rows: nothing
-            go::g_signal_emit_by_name(motion, c"motion".as_ptr(), 5.0f64, 5000.0f64);
-            assert_eq!(selected(), 4);
-        }
+        let motion = controllers::<gtk4::EventControllerMotion>(list()).pop().expect("a motion controller");
+        let r = row(4).compute_bounds(&list()).unwrap();
+        let y = (r.y() + r.height() / 2.0) as f64;
+        // Entering over a row selects it, focuses it, previews it
+        motion.emit_by_name::<()>("enter", &[&5.0f64, &y]);
+        assert_eq!(selected(), 4);
+        assert!(row(4).has_focus());
+        spin(200);
+        assert!(!files_vis());
+        // Moving within the selected row keeps the focus where it is
+        last(popover().unwrap().child().unwrap()).grab_focus();
+        motion.emit_by_name::<()>("motion", &[&5.0f64, &y]);
+        assert!(!row(4).has_focus());
+        // Below the rows: nothing
+        motion.emit_by_name::<()>("motion", &[&5.0f64, &5000.0f64]);
+        assert_eq!(selected(), 4);
         close_switcher();
         spin(200);
         assert!(files_vis());

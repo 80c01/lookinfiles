@@ -16,7 +16,7 @@ fn picture(w: i32, h: i32, stride_words: i32) -> Vec<u32> {
     for y in 0..h {
         for x in 0..w {
             p[(y * stride_words + x) as usize] =
-                (((x * 37) & 0xFF) as u32) << 16 | (((y * 53) & 0xFF) as u32) << 8 | ((x * y) & 0xFF) as u32;
+                ((((x * 37) & 0xFF) as u32) << 16) | ((((y * 53) & 0xFF) as u32) << 8) | ((x * y) & 0xFF) as u32;
         }
         p[(y * stride_words + w) as usize] = 0xDEADBEEF; // padding: never read
     }

@@ -47,7 +47,7 @@ fn table_size(buf: &gtk4::TextBuffer) -> i32 {
 }
 
 fn tag(buf: &gtk4::TextBuffer, name: &str) -> gtk4::TextTag {
-    lookup(&buf, name).expect("the tag")
+    lookup(buf, name).expect("the tag")
 }
 
 /// gtk_text_buffer_create_tag(&buf, name, prop, value, NULL)

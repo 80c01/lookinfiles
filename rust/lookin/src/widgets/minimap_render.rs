@@ -205,7 +205,7 @@ fn tag_colors(it: &gtk4::TextIter) -> (Option<gdk::RGBA>, Option<gdk::RGBA>) {
 }
 
 /// The surface pdf_worker put on a texture (MINIMAP_TEXTURE_SOURCE)
-fn texture_source(tex: &gdk::Texture) -> Option<cairo::ImageSurface> {
+pub fn texture_source(tex: &gdk::Texture) -> Option<cairo::ImageSurface> {
     let ptr = get_data_ptr(tex, MINIMAP_TEXTURE_SOURCE);
     if ptr.is_null() {
         return None;

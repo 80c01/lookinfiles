@@ -18,25 +18,24 @@
 // Without poppler, the helpers of its cases are left unused
 #![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
-use crate::support::display::{self, no_display};
-use crate::support::{cstr, owned, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file, render_pdf_preview};
+use crate::support::app::{app_new, text_view};
+use crate::support::display::no_display;
+use crate::support::editor::{list_push, tab_new};
+#[cfg(have_poppler)]
+use crate::support::gui::{buffer_text, controllers};
+use crate::support::gui::{pdf_surface, to, window};
+use crate::support::{setenv, tmp_dir, wait_for, Suite};
+use gtk4::gdk::ModifierType;
+use gtk4::prelude::*;
+use gtk4::{Adjustment, Label, Notebook, Orientation, ScrolledWindow, TextBuffer, TextView, Window};
+use lookin::core::app_types::{App, Tab};
+use lookin::core::file_types::FILE_KIND_PDF;
 use lookin::latex::latex_sync::*;
-use lookin::preview::pdf::pdf_preview_point_align;
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
+use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
+use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_raw};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_double, c_int};
+use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -52,29 +51,21 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-use lookin::core::file_types::FILE_KIND_PDF;
-
-extern "C" {
-    // cairo-pdf.rs (cairo is linked; the crate's binding leaves it out)
-    fn cairo_pdf_surface_create(filename: *const c_char, width: c_double, height: c_double) -> *mut gtk4::cairo::ffi::cairo_surface_t;
-}
-
 thread_local! {
     static DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
     static LOG_PATH: RefCell<PathBuf> = RefCell::new(PathBuf::new());
-    static MODS: Cell<gdk::GdkModifierType> = const { Cell::new(0) };
+    static MODS: Cell<ModifierType> = const { Cell::new(ModifierType::empty()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    /// EditorTab tabs[2] (g_malloc0'd, freed in teardown)
     static TABS: RefCell<Vec<Tab>> = const { RefCell::new(Vec::new()) };
-    static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
+    static WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
 }
 
 fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn event_state() -> gtk4::gdk::ModifierType {
-    gtk4::gdk::ModifierType::from_bits_retain(MODS.get())
+fn event_state() -> ModifierType {
+    MODS.get()
 }
 
 const FAKE: &str = "#!/bin/sh\n\
@@ -124,33 +115,41 @@ fn height_of(page: c_int, y: f64) -> f64 {
     pdf_preview_point_align(app(), page, y)
 }
 
-fn vadj() -> *mut g::GtkAdjustment {
-    // SAFETY: the preview's text view
-    unsafe { g::gtk_scrollable_get_vadjustment((*app()).text_view.ptr().cast()) }
+fn preview() -> TextView {
+    to(app().text_view.get().unwrap())
+}
+
+fn preview_buffer() -> TextBuffer {
+    app().buffer.get().unwrap()
+}
+
+fn tab_view(i: usize) -> TextView {
+    to(tab(i).view.get().unwrap())
+}
+
+fn tab_buffer(i: usize) -> TextBuffer {
+    tab(i).buffer.get().unwrap()
+}
+
+fn vadj() -> Adjustment {
+    preview().vadjustment().unwrap()
 }
 
 /// The preview scrolled to its top (a place shown later moves it)
 fn scroll_top() {
-    // SAFETY: the preview's adjustment
-    unsafe { g::gtk_adjustment_set_value(vadj(), 0.0) };
+    vadj().set_value(0.0);
 }
 
 /// The height in the visible text of a point put at height align of the
 /// scroll range (the view's top margin is in the range, not in the text)
 #[cfg(have_poppler)]
 fn seen_at(align: f64) -> f64 {
-    // SAFETY: the preview's view and adjustment
-    unsafe {
-        let mut visible: gdk::GdkRectangle = std::mem::zeroed();
-        g::gtk_text_view_get_visible_rect((*app()).text_view.ptr().cast(), &mut visible);
-        let page = g::gtk_adjustment_get_page_size(vadj());
-        (g::gtk_adjustment_get_value(vadj()) + align * page - visible.y as f64) / visible.height as f64
-    }
+    let (visible, adj) = (preview().visible_rect(), vadj());
+    (adj.value() + align * adj.page_size() - visible.y() as f64) / visible.height() as f64
 }
 
 fn iterate() {
-    // SAFETY: GTK initialized
-    if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+    if !crate::support::iterate(false) {
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -195,33 +194,21 @@ fn spin(ms: u64) {
 
 /// doc.pdf: ten A4 pages
 fn make_pdf() {
-    use gtk4::cairo::ffi as cairo;
-    let path = cstr(&in_dir("doc.pdf"));
-    // SAFETY: a PDF surface and its context, released here
-    unsafe {
-        let s = cairo_pdf_surface_create(path.as_ptr(), 595.0, 842.0);
-        let cr = cairo::cairo_create(s);
-        for p in 0..10 {
-            cairo::cairo_rectangle(cr, 50.0, 50.0 + p as f64 * 60.0, 200.0, 40.0);
-            cairo::cairo_fill(cr);
-            cairo::cairo_show_page(cr);
-        }
-        cairo::cairo_destroy(cr);
-        cairo::cairo_surface_finish(s);
-        cairo::cairo_surface_destroy(s);
+    let surface = pdf_surface(in_dir("doc.pdf"), 595.0, 842.0);
+    let cr = gtk4::cairo::Context::new(&surface).unwrap();
+    for p in 0..10 {
+        cr.rectangle(50.0, 50.0 + p as f64 * 60.0, 200.0, 40.0);
+        cr.fill().unwrap();
+        cr.show_page().unwrap();
     }
+    drop(cr);
+    surface.finish();
 }
 
 /// The preview's buffer text
 #[cfg(have_poppler)]
 fn preview_text() -> String {
-    // SAFETY: the preview's buffer; the text owned
-    unsafe {
-        let mut a: g::GtkTextIter = std::mem::zeroed();
-        let mut b: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_bounds((*app()).buffer.ptr(), &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*app()).buffer.ptr(), &a, &b, 0)).unwrap()
-    }
+    buffer_text(&preview_buffer(), false)
 }
 
 fn setup() {
@@ -246,56 +233,44 @@ fn setup() {
     write_file("plain.pdf", "x");
     test_hooks_set();
 
-    // SAFETY: a zeroed AppData (as g_new0) and two zeroed tabs, set up as
-    // the C test does; the window shown
-    unsafe {
-        let app = crate::support::app::app_new();
-        APP.set(Some(app));
-        TABS.set(vec![crate::support::editor::tab_new(None, None), crate::support::editor::tab_new(None, None)]);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        const NAMES: [&str; 2] = ["doc.tex", "ch.tex"];
-        for (i, name) in NAMES.iter().enumerate() {
-            let t = tab(i);
-            let p = cstr(&in_dir(name));
-            (*t).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
-            (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-            g::gtk_text_buffer_set_text((*t).buffer.ptr(), c"a\nb\nc\nd\ne\nf\ng\nh\ni\nj".as_ptr(), -1);
-            (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
-            let sw = g::gtk_scrolled_window_new();
-            g::gtk_widget_set_size_request(sw, 100, 300);
-            g::gtk_scrolled_window_set_child(sw.cast(), (*t).view.ptr());
-            // a page of a notebook of its own (editor_open_at() shows it)
-            let nb = g::gtk_notebook_new();
-            g::gtk_notebook_set_show_tabs(nb.cast(), 0);
-            g::gtk_notebook_set_show_border(nb.cast(), 0);
-            g::gtk_notebook_append_page(nb.cast(), sw, null_mut());
-            (*t).nb.set_ptr(nb);
-            (*t).container.set_ptr(sw);
-            g::gtk_box_append(bx.cast(), nb);
-            crate::support::editor::list_push(&(*app).editors, &t);
-        }
-        (*app).text_view.set_ptr(g::gtk_text_view_new());
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-        let preview = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_size_request(preview, 300, 300);
-        g::gtk_scrolled_window_set_child(preview.cast(), (*app).text_view.ptr());
-        g::gtk_box_append(bx.cast(), preview);
-        let win = display::window(bx);
-        WIN.set(win);
-        // Laid out: the views have their height
-        let end = Instant::now() + Duration::from_secs(5);
-        let mut r: gdk::GdkRectangle = std::mem::zeroed();
-        while r.height == 0 && Instant::now() < end {
-            gffi::g_main_context_iteration(null_mut(), 0);
-            g::gtk_text_view_get_visible_rect((*tab(1)).view.ptr().cast(), &mut r);
-        }
-        (*app).window.set_ptr(win.cast());
-        // The PDF previewed, its ten pages shown
-        let pdf = cstr(&in_dir("doc.pdf"));
-        preview_state_set_file(app, pdf.as_ptr(), c"doc.pdf".as_ptr());
-        preview_state_set_detected(app, FILE_KIND_PDF, null(), null());
-        render_pdf_preview(app, c"doc.pdf".as_ptr(), pdf.as_ptr());
+    let app = app_new();
+    APP.set(Some(app));
+    TABS.set(vec![tab_new(None, None), tab_new(None, None)]);
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    for (i, name) in ["doc.tex", "ch.tex"].into_iter().enumerate() {
+        let t = tab(i);
+        t.path.set(Some(in_dir(name).as_bytes()));
+        let buffer = TextBuffer::new(None);
+        buffer.set_text("a\nb\nc\nd\ne\nf\ng\nh\ni\nj");
+        t.buffer.set(Some(&buffer));
+        let view = TextView::with_buffer(&buffer);
+        t.view.set(Some(view.upcast_ref()));
+        let sw = ScrolledWindow::new();
+        sw.set_size_request(100, 300);
+        sw.set_child(Some(&view));
+        // a page of a notebook of its own (editor_open_at() shows it)
+        let nb = Notebook::new();
+        nb.set_show_tabs(false);
+        nb.set_show_border(false);
+        nb.append_page(&sw, None::<&Label>);
+        t.nb.set(Some(nb.upcast_ref()));
+        t.container.set(Some(sw.upcast_ref()));
+        bx.append(&nb);
+        list_push(&app.editors, &t);
     }
+    let sw = ScrolledWindow::new();
+    sw.set_size_request(300, 300);
+    sw.set_child(Some(&text_view(app)));
+    bx.append(&sw);
+    let win = window(&bx);
+    app.window.set(Some(&win));
+    WIN.set(Some(win));
+    // Laid out: the views have their height
+    wait_for(Duration::from_secs(5), || tab_view(1).visible_rect().height() != 0);
+    // The PDF previewed, its ten pages shown
+    set_file("doc.pdf", "doc.pdf");
+    preview_state::set_detected(app, FILE_KIND_PDF, None, None);
+    render_pdf_preview(app, b"doc.pdf", in_dir("doc.pdf").as_bytes());
     #[cfg(have_poppler)]
     {
         let end = Instant::now() + Duration::from_secs(10);
@@ -316,73 +291,39 @@ fn test_hooks_set() {
 
 fn teardown() {
     let app = app();
-    // SAFETY: the suite's AppData, tabs and window, freed here
-    unsafe {
-        latex_sync_free(app);
-        spin(50);
-        if (*app).preview_cancellable.is_set() {
-            gio::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
-        }
-        spin(50);
-        g::gtk_window_destroy(WIN.get().cast());
-        for i in 0..2 {
-            let t = tab(i);
-            if (*t).buffer.is_set() {
-                gobject::g_object_unref((*t).buffer.ptr().cast());
-                (*t).buffer.clear();
-            }
-            (*t).path.clear();
-        }
-        if (*app).preview_cancellable.is_set() {
-            (*app).preview_cancellable.clear();
-            (*app).preview_cancellable.clear();
-        }
-        preview_state_set_file(app, null(), null());
-        preview_state_free(app);
-        (*app).editors.borrow_mut().clear();
-        for t in TABS.with_borrow(Vec::clone) {
-            drop(t);
-        }
+    latex_sync_free(app);
+    spin(50);
+    if let Some(job) = app.preview_cancellable.get() {
+        job.cancel();
     }
+    spin(50);
+    WIN.take().expect("the window").destroy();
+    app.preview_cancellable.clear();
+    preview_state::set_file(app, None, None);
+    preview_state_free(app);
+    app.editors.borrow_mut().clear();
+    TABS.take();
     let status = std::process::Command::new("/bin/sh").arg("-c").arg(format!("rm -rf '{}'", dir())).status();
     assert!(status.is_ok_and(|s| s.success()));
 }
 
 fn move_to(t: usize, line: c_int) {
-    // SAFETY: the tab's buffer
-    unsafe {
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line((*tab(t)).buffer.ptr(), &mut it, line);
-        g::gtk_text_buffer_place_cursor((*tab(t)).buffer.ptr(), &it);
-    }
+    let b = tab_buffer(t);
+    b.place_cursor(&b.iter_at_line(line).unwrap());
 }
 
 fn focus(t: usize) {
-    // SAFETY: the tab's view
-    unsafe {
-        let v = (*tab(t)).view.ptr();
-        g::gtk_widget_grab_focus(v);
-        let end = Instant::now() + Duration::from_secs(2);
-        while g::gtk_widget_has_focus(v) == 0 && Instant::now() < end {
-            gffi::g_main_context_iteration(null_mut(), 0);
-        }
-        assert!(g::gtk_widget_has_focus(v) != 0);
-    }
+    let v = tab_view(t);
+    v.grab_focus();
+    assert!(wait_for(Duration::from_secs(2), || v.has_focus()));
 }
 
 /// The height of line in the tab's view as cursor_align() reckons it
 fn line_align(t: usize, line: c_int) -> f64 {
-    // SAFETY: the tab's buffer and view
-    unsafe {
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line((*tab(t)).buffer.ptr(), &mut it, line);
-        let mut visible: gdk::GdkRectangle = std::mem::zeroed();
-        let mut at: gdk::GdkRectangle = std::mem::zeroed();
-        g::gtk_text_view_get_visible_rect((*tab(t)).view.ptr().cast(), &mut visible);
-        g::gtk_text_view_get_iter_location((*tab(t)).view.ptr().cast(), &it, &mut at);
-        assert!(visible.height > 0);
-        ((at.y - visible.y) as f64 / visible.height as f64).clamp(0.0, 1.0)
-    }
+    let v = tab_view(t);
+    let (visible, at) = (v.visible_rect(), v.iter_location(&tab_buffer(t).iter_at_line(line).unwrap()));
+    assert!(visible.height() > 0);
+    ((at.y() - visible.y()) as f64 / visible.height() as f64).clamp(0.0, 1.0)
 }
 
 /// The place of line (the fake: page line + 1 from 0, y 10 * (line + 1) +
@@ -394,8 +335,7 @@ fn wait_line_shown(t: usize, line: c_int) {
 /// The preview not scrolled for a while (it was at its top)
 fn still_at_top(ms: u64) {
     spin(ms);
-    // SAFETY: the preview's adjustment
-    assert_eq!(unsafe { g::gtk_adjustment_get_value(vadj()) }, 0.0);
+    assert_eq!(vadj().value(), 0.0);
 }
 
 fn cursor_followed() {
@@ -429,10 +369,8 @@ fn cursor_followed() {
     teardown();
 }
 
-fn set_file(name: &str, shown: &std::ffi::CStr) {
-    let p = cstr(&in_dir(name));
-    // SAFETY: the suite's AppData, C strings
-    unsafe { preview_state_set_file(app(), p.as_ptr(), shown.as_ptr()) };
+fn set_file(name: &str, shown: &str) {
+    preview_state::set_file(app(), Some(in_dir(name).as_bytes()), Some(shown.as_bytes()));
 }
 
 fn not_followed() {
@@ -444,21 +382,17 @@ fn not_followed() {
     focus(1);
     focus(0);
     // No SyncTeX data
-    set_file("plain.pdf", c"plain.pdf");
+    set_file("plain.pdf", "plain.pdf");
     move_to(0, 5);
     still_at_top(300);
     // Raw
-    set_file("doc.pdf", c"doc.pdf");
+    set_file("doc.pdf", "doc.pdf");
     preview_state_set_raw(app(), 1);
     move_to(0, 6);
     still_at_top(300);
     preview_state_set_raw(app(), 0);
     // Not a .tex file
-    let p = cstr(&in_dir("notes.txt"));
-    // SAFETY: the tab's path replaced
-    unsafe {
-        (*tab(0)).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
-    }
+    tab(0).path.set(Some(in_dir("notes.txt").as_bytes()));
     focus(1);
     focus(0);
     move_to(0, 2);
@@ -476,7 +410,7 @@ fn after_build() {
     latex_sync_after_build(app()); // nothing followed yet, no tab: no run;
     still_at_top(200);
     assert_eq!(runs(), "");
-    (*app()).set_last_focused(Some(&tab(1)));
+    app().set_last_focused(Some(&tab(1)));
     move_to(1, 1);
     latex_sync_after_build(app()); // follows the last tab, asks at once
     wait_run();
@@ -498,12 +432,7 @@ fn after_build() {
         // The preview's changes are followed: the place shown again
         spin(500); // the settling shows done
         scroll_top();
-        // SAFETY: the preview's buffer
-        unsafe {
-            let mut end: g::GtkTextIter = std::mem::zeroed();
-            g::gtk_text_buffer_get_end_iter((*app()).buffer.ptr(), &mut end);
-            g::gtk_text_buffer_insert((*app()).buffer.ptr(), &mut end, c"page\n".as_ptr(), -1);
-        }
+        preview_buffer().insert(&mut preview_buffer().end_iter(), "page\n");
         wait_shown(2, 20.5, keep);
     }
     teardown();
@@ -511,23 +440,8 @@ fn after_build() {
 
 #[cfg(have_poppler)]
 fn press(x: c_int, y: c_int) {
-    let mut i = 0;
-    loop {
-        // SAFETY: the view's controllers (kept by it); pressed (gint,
-        // gdouble, gdouble)
-        unsafe {
-            let list = g::gtk_widget_observe_controllers((*app()).text_view.ptr());
-            let c = gio::g_list_model_get_item(list, i);
-            gobject::g_object_unref(list.cast());
-            assert!(!c.is_null());
-            gobject::g_object_unref(c.cast());
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0 {
-                gobject::g_signal_emit_by_name(c.cast(), c"pressed".as_ptr(), 1 as c_int, x as f64, y as f64);
-                return;
-            }
-        }
-        i += 1;
-    }
+    let click = controllers::<gtk4::GestureClick>(preview()).swap_remove(0);
+    crate::support::gui::press(&click, 1, x as f64, y as f64);
 }
 
 fn ctrl_click() {
@@ -542,19 +456,13 @@ fn ctrl_click() {
 
 #[cfg(have_poppler)]
 fn insert_line(t: usize) -> (c_int, c_int) {
-    // SAFETY: the tab's buffer
-    unsafe {
-        let mut at: g::GtkTextIter = std::mem::zeroed();
-        let b = (*tab(t)).buffer.ptr();
-        g::gtk_text_buffer_get_iter_at_mark(b, &mut at, g::gtk_text_buffer_get_insert(b));
-        (g::gtk_text_iter_get_line(&at), g::gtk_text_iter_get_line_offset(&at))
-    }
+    let b = tab_buffer(t);
+    let at = b.iter_at_mark(&b.get_insert());
+    (at.line(), at.line_offset())
 }
 
 #[cfg(have_poppler)]
 fn ctrl_click_poppler() {
-    use gtk4::glib::translate::from_glib_none;
-    use gtk4::prelude::*;
     use lookin::preview::pdf_page::PdfPage;
     use lookin::latex::latex_synctex::edit_arg;
     use lookin::preview::pdf::pdf_preview_show_point;
@@ -568,64 +476,36 @@ fn ctrl_click_poppler() {
     focus(0); // doc.tex followed
     // A point of the second page's picture (its left half), in the view's
     // coordinates, and that point in PDF points
-    // SAFETY: the suite's AppData, its buffer and view; the picture's
-    // scale a gdouble kept on it
-    let (x, y, py, want_edit) = unsafe {
-        assert!(pdf_preview_show_point(app, 1, 0.0, 0.1));
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_start_iter((*app).buffer.ptr(), &mut it);
-        let mut n = 0;
-        let mut picture: *mut gdk::GdkPaintable = null_mut();
-        loop {
-            let p = g::gtk_text_iter_get_paintable(&it);
-            let page: Option<gtk4::gdk::Paintable> = from_glib_none(p);
-            if page.is_some_and(|p| p.is::<PdfPage>()) {
-                let hit = n == 1;
-                n += 1;
-                if hit {
-                    picture = p;
-                }
-            }
-            if !picture.is_null() || g::gtk_text_iter_forward_char(&mut it) == 0 {
-                break;
-            }
-        }
-        assert!(!picture.is_null());
-        let page: gtk4::gdk::Paintable = from_glib_none(picture);
-        let scale = page.downcast::<PdfPage>().unwrap().scale();
-        let mut r: gdk::GdkRectangle = std::mem::zeroed();
-        g::gtk_text_view_get_iter_location((*app).text_view.ptr().cast(), &it, &mut r);
-        let bx = r.x + 20;
-        let by = r.y + r.height - gdk::gdk_paintable_get_intrinsic_height(picture) + 30;
-        let (mut x, mut y): (c_int, c_int) = (0, 0);
-        g::gtk_text_view_buffer_to_window_coords((*app).text_view.ptr().cast(), g::GTK_TEXT_WINDOW_WIDGET, bx, by, &mut x, &mut y);
-        let py = 30.0 / scale;
-        let arg = String::from_utf8(edit_arg(1, 20.0 / scale, py, in_dir("doc.pdf").as_bytes())).unwrap();
-        let want_edit = format!("edit -o {arg}\n").replace(&dir(), "D");
-        (x, y, py, want_edit)
-    };
+    assert!(pdf_preview_show_point(app, 1, 0.0, 0.1));
+    let mut it = preview_buffer().start_iter();
+    let mut pages = Vec::new();
+    while pages.len() < 2 {
+        pages.extend(it.paintable().and_downcast::<PdfPage>().map(|p| (p, it)));
+        assert!(it.forward_char());
+    }
+    let (page, it) = pages.remove(1);
+    let scale = page.scale();
+    let r = preview().iter_location(&it);
+    let (bx, by) = (r.x() + 20, r.y() + r.height() - page.intrinsic_height() + 30);
+    let (x, y) = preview().buffer_to_window_coords(gtk4::TextWindowType::Widget, bx, by);
+    let py = 30.0 / scale;
+    let arg = String::from_utf8(edit_arg(1, 20.0 / scale, py, in_dir("doc.pdf").as_bytes())).unwrap();
+    let want_edit = format!("edit -o {arg}\n").replace(&dir(), "D");
 
     // No Ctrl, Ctrl+Shift, outside the pages: nothing
-    MODS.set(0);
+    MODS.set(ModifierType::empty());
     press(x, y);
-    MODS.set(gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK);
+    MODS.set(ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK);
     press(x, y);
-    MODS.set(gdk::GDK_CONTROL_MASK);
+    MODS.set(ModifierType::CONTROL_MASK);
     press(5, 5); // the header
     spin(200);
     assert_eq!(runs(), "");
     press(x, y);
     // ch.tex opened at line 6 (the real editor_open_at())
-    let until = Instant::now() + Duration::from_secs(5);
-    loop {
-        // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
-        if insert_line(1).0 == 6 || Instant::now() >= until {
-            break;
-        }
-    }
+    wait_for(Duration::from_secs(5), || insert_line(1).0 == 6);
     assert_eq!(insert_line(1), (6, 0));
-    assert!(crate::support::editor::is_tab((*app).last_focused(), &tab(1)));
+    assert!(crate::support::editor::is_tab(app.last_focused(), &tab(1)));
     assert_eq!(runs(), want_edit);
     // ch.tex is followed now (doc.tex had the focus): a compilation asks
     // for its cursor's line (7, where the click opened it), at the height
@@ -640,7 +520,7 @@ fn ctrl_click_poppler() {
     // Freed while a click's run is under way: ch.tex not opened again
     spin(500); // the settling shows done
     move_to(1, 0);
-    MODS.set(gdk::GDK_CONTROL_MASK);
+    MODS.set(ModifierType::CONTROL_MASK);
     press(x, y);
     latex_sync_free(app);
     assert!(!latex_sync_exists(app));

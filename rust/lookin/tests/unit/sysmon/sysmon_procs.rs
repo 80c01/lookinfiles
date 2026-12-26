@@ -5,21 +5,18 @@
 //! few readings once its values no longer match, or while it is selected),
 //! the counts; the page size. Needs a display: skipped without one.
 
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use glib::ffi::g_usleep;
-use glib::gobject_ffi::{g_type_check_instance_is_a, g_type_name_from_instance, GTypeInstance};
-use gtk4::ffi as g;
+use crate::support::app::spin;
+use crate::support::gui::{all_of, children, find, to, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use crate::support::display::no_display;
+use crate::support::{cstr, setenv, Suite};
 use lookin::core::sysstat::SysProc;
 use lookin::sysmon::sysmon_procs::{
     sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new, sysmon_procs_set_filter, sysmon_procs_set_page_size, sysmon_procs_update,
     sysmon_procs_view,
 };
-use glib::translate::from_glib_none;
-use gtk4::prelude::*;
 use std::ffi::{c_char, c_uint};
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "sysmon_procs",
@@ -31,16 +28,6 @@ pub const SUITE: Suite = Suite {
 
 fn init() {
     setenv("LANGUAGE", "C");
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain sleep
-            unsafe { g_usleep(1000) };
-        }
-    }
 }
 
 type List = Vec<SysProc>;
@@ -64,130 +51,72 @@ fn list_new() -> List {
     Vec::new()
 }
 
-fn is_label(w: *mut g::GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g_type_check_instance_is_a(w as *mut GTypeInstance, g::gtk_label_get_type()) != 0 }
-}
-
-fn label_text(w: *mut g::GtkWidget) -> String {
-    // SAFETY: a live label; its text copied
-    unsafe { borrowed(g::gtk_label_get_text(w.cast())) }.unwrap_or("").to_string()
-}
-
-fn children(w: *mut g::GtkWidget) -> Vec<*mut g::GtkWidget> {
-    let mut v = Vec::new();
-    // SAFETY: a live widget and its children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            v.push(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    v
-}
-
 /// The rows on screen, "name/pid/cpu" joined by spaces
-fn collect(w: *mut g::GtkWidget, s: &mut String) {
-    // SAFETY: a live widget; its type name is static
-    let type_name = unsafe { borrowed(g_type_name_from_instance(w as *mut GTypeInstance)) };
-    // SAFETY: a live widget
-    if type_name == Some("GtkColumnViewRowWidget") && unsafe { g::gtk_widget_get_child_visible(w) } != 0 {
-        let mut row = String::new();
-        let mut col = 0;
-        for cell in children(w) {
-            // SAFETY: a live cell
-            let mut label = unsafe { g::gtk_widget_get_first_child(cell) };
-            while !label.is_null() && !is_label(label) {
-                // SAFETY: a live widget
-                label = unsafe { g::gtk_widget_get_first_child(label) };
-            }
-            if label.is_null() {
-                continue;
-            }
-            if col == 0 || col == 1 || col == 3 {
-                if !row.is_empty() {
-                    row.push('/');
-                }
-                row.push_str(&label_text(label));
-            }
-            col += 1;
-        }
-        if !row.is_empty() && !row.starts_with("Process/") {
-            if !s.is_empty() {
-                s.push(' ');
-            }
-            s.push_str(&row);
+fn collect(w: &Widget, s: &mut String) {
+    if w.type_().name() != "GtkColumnViewRowWidget" || !w.is_child_visible() {
+        for c in children(w) {
+            collect(&c, s);
         }
         return;
     }
-    for c in children(w) {
-        collect(c, s);
+    let cells: Vec<String> = children(w).iter().filter_map(|cell| Some(find::<gtk4::Label>(cell)?.text().into())).collect();
+    let row: Vec<&str> = [0, 1, 3].iter().filter_map(|&i| cells.get(i)).map(String::as_str).collect();
+    if row.first().is_some_and(|name| *name != "Process") {
+        if !s.is_empty() {
+            s.push(' ');
+        }
+        s.push_str(&row.join("/"));
     }
 }
 
-/// The list as gtk4-rs holds it (NULL: another widget, not a list)
-fn obj(procs: *mut g::GtkWidget) -> gtk4::Widget {
-    if procs.is_null() {
-        return gtk4::Label::new(None).upcast();
-    }
-    // SAFETY: a live process list
-    unsafe { from_glib_none(procs) }
+fn view(procs: &Widget) -> gtk4::ColumnView {
+    to(sysmon_procs_view(procs).expect("a process list"))
 }
 
-fn view(procs: *mut g::GtkWidget) -> *mut g::GtkWidget {
-    sysmon_procs_view(&obj(procs)).map_or(null_mut(), |v| v.as_ptr())
-}
-
-fn rows(procs: *mut g::GtkWidget) -> String {
+fn rows(procs: &Widget) -> String {
     spin(80);
     let mut s = String::new();
-    collect(view(procs), &mut s);
+    collect(view(procs).upcast_ref(), &mut s);
     s
 }
 
-fn counts(procs: *mut g::GtkWidget) -> (c_uint, c_uint) {
-    sysmon_procs_counts(&obj(procs))
+fn counts(procs: &Widget) -> (c_uint, c_uint) {
+    sysmon_procs_counts(procs)
 }
 
-fn shown(procs: *mut g::GtkWidget) -> c_uint {
+fn shown(procs: &Widget) -> c_uint {
     counts(procs).0
 }
 
-fn update(procs: *mut g::GtkWidget, list: Option<List>) {
-    sysmon_procs_update(&obj(procs), list.as_deref());
+fn update(procs: &Widget, list: Option<List>) {
+    sysmon_procs_update(procs, list.as_deref());
 }
 
-fn set_filter(procs: *mut g::GtkWidget, text: Option<&str>) {
-    sysmon_procs_set_filter(&obj(procs), text.map(str::as_bytes));
+fn set_filter(procs: &Widget, text: Option<&str>) {
+    sysmon_procs_set_filter(procs, text.map(str::as_bytes));
 }
 
-fn filtered(procs: *mut g::GtkWidget) -> bool {
-    sysmon_procs_filtered(&obj(procs))
+fn filtered(procs: &Widget) -> bool {
+    sysmon_procs_filtered(procs)
 }
 
-fn page_size_set(procs: *mut g::GtkWidget, size: u64) {
-    sysmon_procs_set_page_size(&obj(procs), size);
+fn page_size_set(procs: &Widget, size: u64) {
+    sysmon_procs_set_page_size(procs, size);
 }
 
 /// A process list in a window of the test
-fn new_procs() -> (*mut g::GtkWidget, *mut g::GtkWidget) {
-    let app = crate::support::app::app_new();
-    let list = sysmon_procs_new(app);
-    let procs = list.as_ptr();
-    // SAFETY: a window holding the list (then its only owner)
-    let win = unsafe { window(procs) };
+fn new_procs() -> (Widget, gtk4::Window) {
+    let procs = sysmon_procs_new(crate::support::app::app_new());
+    let win = window(&procs);
     (procs, win)
 }
 
-fn selection(procs: *mut g::GtkWidget) -> *mut g::GtkSingleSelection {
-    // SAFETY: the list's column view; its model is a GtkSingleSelection
-    unsafe { g::gtk_column_view_get_model(view(procs).cast()).cast() }
+fn selection(procs: &Widget) -> gtk4::SingleSelection {
+    view(procs).model().and_downcast().unwrap()
 }
 
-fn destroy(win: *mut g::GtkWidget) {
-    // SAFETY: the case's window
-    unsafe { g::gtk_window_destroy(win.cast()) };
+fn destroy(win: &gtk4::Window) {
+    win.destroy();
     spin(30);
 }
 
@@ -195,14 +124,9 @@ fn rows_case() {
     if no_display() {
         return;
     }
-    let (procs, win) = new_procs();
-    // SAFETY: the case's window and list
-    unsafe {
-        g::gtk_window_set_default_size(win.cast(), 800, 600);
-        let v = view(procs);
-        assert!(g_type_check_instance_is_a(v as *mut GTypeInstance, g::gtk_column_view_get_type()) != 0);
-        assert!(gtk4::gio::ffi::g_list_model_get_n_items(g::gtk_column_view_get_columns(v.cast())) >= 6);
-    }
+    let (procs, win) = &new_procs();
+    win.set_default_size(800, 600);
+    assert!(view(procs).columns().n_items() >= 6);
     page_size_set(procs, 1000);
     page_size_set(procs, 0); // refused
     let mut list = list_new();
@@ -216,22 +140,17 @@ fn rows_case() {
     assert_eq!(counts(procs), (3, 3));
     // Select cc; the next reading moves it first and drops bash
     let sel = selection(procs);
-    // SAFETY: the list's selection
-    let item = unsafe {
-        g::gtk_single_selection_set_selected(sel, 1);
-        g::gtk_single_selection_get_selected_item(sel)
-    };
+    sel.set_selected(1);
+    let item = sel.selected_item();
+    assert!(item.is_some());
     let mut list = list_new();
     add(&mut list, 20, "make", "bob", 1.0, 1, 4);
     add(&mut list, 30, "cc", "bob", 80.0, 9, 2);
     add(&mut list, 40, "ld", "root", 3.0, 2, 1);
     update(procs, Some(list));
     assert_eq!(rows(procs), "cc/30/80.0 ld/40/3.0 make/20/1.0");
-    // SAFETY: the list's selection
-    unsafe {
-        assert!(g::gtk_single_selection_get_selected_item(sel) == item);
-        assert_eq!(g::gtk_single_selection_get_selected(sel), 0);
-    }
+    assert!(sel.selected_item() == item);
+    assert_eq!(sel.selected(), 0);
     // Memory in bytes of the page size
     assert_eq!(counts(procs).1, 3);
     // An empty reading empties it; NULL changes nothing
@@ -245,10 +164,9 @@ fn filter() {
     if no_display() {
         return;
     }
-    let (procs, win) = new_procs();
+    let (procs, win) = &new_procs();
     // every row on screen, whatever the fonts
-    // SAFETY: the case's window
-    unsafe { g::gtk_window_set_default_size(win.cast(), 800, 600) };
+    win.set_default_size(800, 600);
     let mut list = list_new();
     add(&mut list, 10, "bash", "alice", 5.0, 3, 1);
     add(&mut list, 20, "make", "bob", 50.0, 1, 4);
@@ -291,14 +209,14 @@ fn filter() {
     assert!(!filtered(procs));
     set_filter(procs, None);
     assert_eq!(shown(procs), 1);
-    // NULL refused
-    assert!(view(null_mut()).is_null());
-    assert!(!filtered(null_mut()));
-    let (s, t) = counts(null_mut());
-    assert_eq!(s + t, 0);
-    set_filter(null_mut(), Some("x"));
-    update(null_mut(), None);
-    page_size_set(null_mut(), 1);
+    // Another widget refused
+    let other = gtk4::Label::new(None).upcast::<Widget>();
+    assert!(sysmon_procs_view(&other).is_none());
+    assert!(!filtered(&other));
+    assert_eq!(counts(&other), (0, 0));
+    set_filter(&other, Some("x"));
+    update(&other, None);
+    page_size_set(&other, 1);
     destroy(win);
 }
 
@@ -307,15 +225,14 @@ fn pinned() {
     if no_display() {
         return;
     }
-    let (procs, win) = new_procs();
+    let (procs, win) = &new_procs();
     let sel = selection(procs);
     let mut list = list_new();
     add(&mut list, 10, "bash", "alice", 50.0, 3, 1);
     add(&mut list, 20, "make", "bob", 40.0, 1, 4);
     update(procs, Some(list));
     set_filter(procs, Some("cpu>10"));
-    // SAFETY: the list's selection
-    unsafe { g::gtk_single_selection_set_selected(sel, 1) }; // make
+    sel.set_selected(1); // make
     for _ in 0..5 {
         let mut list = list_new();
         add(&mut list, 10, "bash", "alice", 50.0, 3, 1);
@@ -324,8 +241,7 @@ fn pinned() {
         assert_eq!(shown(procs), 2);
     }
     // Unselected: it goes at the next reading
-    // SAFETY: the list's selection
-    unsafe { g::gtk_single_selection_set_selected(sel, g::GTK_INVALID_LIST_POSITION) };
+    sel.set_selected(gtk4::INVALID_LIST_POSITION);
     let mut list = list_new();
     add(&mut list, 10, "bash", "alice", 50.0, 3, 1);
     add(&mut list, 20, "make", "bob", 1.0, 1, 4);
@@ -338,7 +254,7 @@ fn page_size() {
     if no_display() {
         return;
     }
-    let (procs, win) = new_procs();
+    let (procs, win) = &new_procs();
     page_size_set(procs, 1000);
     let mut list = list_new();
     add(&mut list, 10, "big", "alice", 1.0, 3000, 1);
@@ -350,12 +266,8 @@ fn page_size() {
     destroy(win);
 }
 
-fn has_label(w: *mut g::GtkWidget, text: &str) -> bool {
-    // SAFETY: a live widget
-    if is_label(w) && unsafe { g::gtk_widget_get_child_visible(w) } != 0 && label_text(w) == text {
-        return true;
-    }
-    children(w).into_iter().any(|c| has_label(c, text))
+fn has_label(w: &Widget, text: &str) -> bool {
+    all_of::<gtk4::Label>(w).iter().any(|l| l.is_child_visible() && l.text() == text)
 }
 
 /// Equal CPU: ordered by memory, then by PID (descending, as the CPU);
@@ -364,10 +276,9 @@ fn ties() {
     if no_display() {
         return;
     }
-    let (procs, win) = new_procs();
+    let (procs, win) = &new_procs();
     // every row on screen, whatever the fonts
-    // SAFETY: the case's window
-    unsafe { g::gtk_window_set_default_size(win.cast(), 800, 600) };
+    win.set_default_size(800, 600);
     let mut list = list_new();
     add(&mut list, 30, "a", "alice", 5.0, 10000, 1);
     add(&mut list, 10, "b", "alice", 5.0, 20000, 1);
@@ -379,8 +290,8 @@ fn ties() {
     eprintln!("ties: {r}");
     assert!(r.starts_with("d/40/9.0 c/20/5.0 b/10/5.0"));
     assert_eq!(rows(procs), r);
-    if has_label(view(procs), "Sleeping") {
-        assert!(has_label(view(procs), "Stopped"));
+    if has_label(view(procs).upcast_ref(), "Sleeping") {
+        assert!(has_label(view(procs).upcast_ref(), "Stopped"));
     }
     // A page of 1 byte (set before the reading): the memory is the page count
     set_filter(procs, Some("mem>15K"));

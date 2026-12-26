@@ -5,63 +5,34 @@
 //! notice, no stash and no tag, a folder that is no repository.
 //! Needs a display and git.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
-use crate::support::display::{self, no_display};
+use crate::support::gui::{buffer_text, controllers, key_to, nth, to, window};
+use gtk4::prelude::*;
+use crate::support::app::notice;
+use crate::support::display::no_display;
 use crate::support::git_view as gv;
-use crate::support::{borrowed, owned, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::{wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_events_free;
 use lookin::git::git_stash_view::*;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite { name: "git_stash_view", display: true, cases: &[("view", view)], ..Suite::BASE };
 
-fn key(list: *mut GtkWidget, keyval: u32, mods: u32) -> bool {
-    let mut handled: glib::ffi::gboolean = 0;
-    let mut k = 0;
-    // SAFETY: a live widget; its controllers list is dropped after
-    unsafe {
-        let ctrls = g::gtk_widget_observe_controllers(list);
-        for i in 0..gio::g_list_model_get_n_items(ctrls) {
-            let c = gio::g_list_model_get_item(ctrls, i);
-            if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
-                // after focus_route's
-                if k == 1 {
-                    glib::gobject_ffi::g_signal_emit_by_name(
-                        c.cast(),
-                        c"key-pressed".as_ptr(),
-                        keyval,
-                        0u32,
-                        mods,
-                        &mut handled as *mut glib::ffi::gboolean,
-                    );
-                }
-                k += 1;
-            }
-            glib::gobject_ffi::g_object_unref(c.cast());
-        }
-        glib::gobject_ffi::g_object_unref(ctrls.cast());
-    }
-    handled != 0
+/// A key sent to the list's own controller, after focus_route's
+fn key(list: &gtk4::ListView, keyval: i32, mods: u32) -> bool {
+    key_to(&controllers::<gtk4::EventControllerKey>(list)[1], keyval, mods)
 }
 
 fn set_root(v: &GitStashView, root: &std::path::Path) {
     git_stash_view_set_root(v, Some(root.to_str().unwrap().as_bytes()));
 }
 
-fn n_items(sel: *mut g::GtkSingleSelection) -> u32 {
-    // SAFETY: a live selection model
-    unsafe { gio::g_list_model_get_n_items(sel.cast()) }
+fn n_items(sel: &gtk4::SingleSelection) -> u32 {
+    sel.n_items()
 }
 
-fn selected(sel: *mut g::GtkSingleSelection) -> u32 {
-    // SAFETY: a live selection model
-    unsafe { g::gtk_single_selection_get_selected(sel) }
+fn selected(sel: &gtk4::SingleSelection) -> u32 {
+    sel.selected()
 }
 
 fn view() {
@@ -78,66 +49,53 @@ fn view() {
     gv::commit(&bare, "b.txt", "b\n", "Only");
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
-    // SAFETY: an AppData of the case (zeroed, as `AppData app = {0}`), kept
-    // until the end of the process; GTK initialized
-    unsafe {
-        let app = crate::support::app::app_new();
-        let v = git_stash_view_new(app);
-        let w: *mut GtkWidget = gtk4::prelude::ObjectType::as_ptr(&git_stash_view_widget(&v));
-        g::gtk_widget_set_size_request(w, 700, 600);
-        let win = display::window(w);
-        (*app).window.set_ptr(win.cast());
-        let list = gv::nth(w, g::gtk_list_view_get_type(), 0);
-        let sel: *mut g::GtkSingleSelection = g::gtk_list_view_get_model(list.cast()).cast();
-        set_root(&v, &root);
-        assert!(gv::wait_label(w, "|Stashes (1)|"));
-        assert!(gv::has_label(w, "|Tags (2)|"));
-        assert!(gv::has_label(w, "|stash@{0}|On main: Work kept|"));
-        assert_eq!(n_items(sel), 5);
-        // The first entry selected, its content shown
-        assert_eq!(selected(sel), 1);
-        assert!(gv::wait_label(w, "stash@{0}  •  On main: Work kept  ("));
-        let buf = g::gtk_text_view_get_buffer(gv::nth(w, g::gtk_text_view_get_type(), 0).cast());
-        let end = Instant::now() + Duration::from_secs(5);
-        while g::gtk_text_buffer_get_char_count(buf) == 0 && Instant::now() < end {
-            gv::spin(5);
-        }
-        assert!(g::gtk_text_buffer_get_char_count(buf) > 0);
-        // Ctrl+C copies the name
-        assert!(key(list, gdk::GDK_KEY_c as u32, gdk::GDK_CONTROL_MASK));
-        let mut undo = 0;
-        assert_eq!(borrowed(app_notice_get(app, &mut undo, null_mut())), Some("Copied “stash@{0}”"));
-        assert!(!key(list, gdk::GDK_KEY_x as u32, 0));
-        // Left on an entry: its group; Left again folds it, Right unfolds
-        assert!(key(list, gdk::GDK_KEY_Left as u32, 0));
-        assert_eq!(selected(sel), 0);
-        {
-            let (mut a, mut b) = (std::mem::zeroed(), std::mem::zeroed());
-            g::gtk_text_buffer_get_bounds(buf, &mut a, &mut b);
-            let text = owned(g::gtk_text_buffer_get_text(buf, &a, &b, 0));
-            assert_eq!(text.as_deref(), Some("Enter or a click folds or unfolds the group."));
-        }
-        assert!(key(list, gdk::GDK_KEY_Left as u32, 0));
-        assert_eq!(n_items(sel), 4);
-        assert!(key(list, gdk::GDK_KEY_Right as u32, 0));
-        assert_eq!(n_items(sel), 5);
-        glib::gobject_ffi::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), 0u32); // Enter folds
-        assert_eq!(n_items(sel), 4);
-        // Read again: the groups' rows replaced, whose removal GTK notifies
-        // as folding: the unfolded Tags group comes back folded (as in the C)
-        g::gtk_single_selection_set_selected(sel, 3);
-        set_root(&v, &root);
-        gv::spin(300);
-        assert_eq!(n_items(sel), 2);
-        assert_eq!(selected(sel), 0);
-        set_root(&v, &bare);
-        assert!(gv::wait_label(w, "No stash and no tag in this repository"));
-        set_root(&v, &none);
-        assert!(gv::wait_label(w, "The stashes and tags of this repository cannot be read."));
-        git_stash_view_cancel(&v);
-        g::gtk_window_destroy(win.cast());
-        gv::spin(50);
-        app_events_free(app);
-    }
+    let app = crate::support::app::app_new();
+    let v = git_stash_view_new(app);
+    let w = &git_stash_view_widget(&v);
+    w.set_size_request(700, 600);
+    let win = window(w);
+    app.window.set(Some(win.upcast_ref()));
+    let list = &nth::<gtk4::ListView>(w, 0);
+    let sel: &gtk4::SingleSelection = &to::<gtk4::ListView>(&list).model().and_downcast().unwrap();
+    set_root(&v, &root);
+    assert!(gv::wait_label(w, "|Stashes (1)|"));
+    assert!(gv::has_label(w, "|Tags (2)|"));
+    assert!(gv::has_label(w, "|stash@{0}|On main: Work kept|"));
+    assert_eq!(n_items(sel), 5);
+    // The first entry selected, its content shown
+    assert_eq!(selected(sel), 1);
+    assert!(gv::wait_label(w, "stash@{0}  •  On main: Work kept  ("));
+    let buf = nth::<gtk4::TextView>(w, 0).buffer();
+    wait_for(Duration::from_secs(5), || buf.char_count() > 0);
+    assert!(buf.char_count() > 0);
+    // Ctrl+C copies the name
+    assert!(key(list, gdk::GDK_KEY_c, gdk::GDK_CONTROL_MASK));
+    assert_eq!(notice(app).as_deref(), Some("Copied “stash@{0}”"));
+    assert!(!key(list, gdk::GDK_KEY_x, 0));
+    // Left on an entry: its group; Left again folds it, Right unfolds
+    assert!(key(list, gdk::GDK_KEY_Left, 0));
+    assert_eq!(selected(sel), 0);
+    assert_eq!(buffer_text(&buf, false), "Enter or a click folds or unfolds the group.");
+    assert!(key(list, gdk::GDK_KEY_Left, 0));
+    assert_eq!(n_items(sel), 4);
+    assert!(key(list, gdk::GDK_KEY_Right, 0));
+    assert_eq!(n_items(sel), 5);
+    list.emit_by_name::<()>("activate", &[&0u32]); // Enter folds
+    assert_eq!(n_items(sel), 4);
+    // Read again: the groups' rows replaced, whose removal GTK notifies
+    // as folding: the unfolded Tags group comes back folded (as in the C)
+    sel.set_selected(3);
+    set_root(&v, &root);
+    gv::spin(300);
+    assert_eq!(n_items(sel), 2);
+    assert_eq!(selected(sel), 0);
+    set_root(&v, &bare);
+    assert!(gv::wait_label(w, "No stash and no tag in this repository"));
+    set_root(&v, &none);
+    assert!(gv::wait_label(w, "The stashes and tags of this repository cannot be read."));
+    git_stash_view_cancel(&v);
+    win.destroy();
+    gv::spin(50);
+    app_events_free(app);
     gv::done();
 }

@@ -145,7 +145,7 @@ fn der_string(tag: u32, v: Der) -> Vec<u8> {
         // BMPString: UTF-16 big-endian
         let mut s = Vec::new();
         for pair in v.0.chunks_exact(2) {
-            push_unichar(&mut s, (pair[0] as u32) << 8 | pair[1] as u32);
+            push_unichar(&mut s, ((pair[0] as u32) << 8) | pair[1] as u32);
         }
         return c_part(&s).to_vec();
     }

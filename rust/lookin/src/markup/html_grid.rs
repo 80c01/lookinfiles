@@ -435,7 +435,7 @@ fn append_text(md: &mut Vec<u8>, h: &[u8]) {
             if name.len() == 2 && name[0] == b'h' && (b'1'..=b'6').contains(&name[1]) {
                 end_paragraph(&mut out);
                 if !closing {
-                    out.extend(std::iter::repeat(b'#').take((name[1] - b'0') as usize));
+                    out.extend(std::iter::repeat_n(b'#', (name[1] - b'0') as usize));
                     out.push(b' ');
                 }
                 space = false;

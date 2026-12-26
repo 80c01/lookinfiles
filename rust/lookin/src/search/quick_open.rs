@@ -438,7 +438,7 @@ fn picker_new(app: App, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
     area.append(&note);
 
     let p = Rc::new(Picker {
-        app: app,
+        app,
         dialog: dialog.downgrade(),
         list: list.clone(),
         note,

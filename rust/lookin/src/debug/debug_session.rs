@@ -840,7 +840,7 @@ pub fn debug_init(app: App) {
     }
     let configs = Rc::new(RefCell::new(DebugConfigStore::new(Some(config_file("debug.ini")))));
     let s = Rc::new(DebugSession {
-        app: app,
+        app,
         breakpoints: RefCell::new(Vec::new()),
         configs: configs.clone(),
         pending: RefCell::new(None),

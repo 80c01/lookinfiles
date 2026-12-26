@@ -11,36 +11,36 @@
 //! tests/fake-webkit/ok of the build folder; the terminal real, its shell a
 //! fake, support/terminal_spy.rs; the files opened seen by the editor's open
 //! hook); the mouse's back / forward buttons (the button pressed given by
-//! the hook test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON).
+//! the hook test_hooks::CLICK_BUTTON).
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
-use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
-use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row};
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, keep, label_page, new_window, notebook, notice, spin, text_view, viewer_box, with_tree};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, diff_tab_spy, iterate, setenv, terminal_spy, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::gui::{all_of, children, click as press_button, click_of, controllers, first, label_text, nth, press, visible};
+use crate::support::{diff_tab_spy, setenv, terminal_spy, text, tmp_dir, Suite};
+use gtk4::gdk::ffi::GDK_BUTTON_SECONDARY;
+use gtk4::prelude::*;
+use gtk4::{glib, Button, Entry, GestureClick, Label, Orientation, Popover, ScrolledWindow, Separator, Widget, Window};
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_types::{App, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_FILES,
+                              SIDEBAR_VIEW_REMOTE};
+use lookin::core::file_types::FILE_KIND_TEXT;
 use lookin::core::vfs::{vfs_mount, vfs_unmount, SshTarget};
-use crate::support::editor_raw::{editor_set_open_hook, wid};
+use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::bookmarks_init;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::{file_moves_rename, file_moves_undo};
 use lookin::explorer::files_menu::files_menu_attach;
+use lookin::explorer::tree_nav::{tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
-use lookin::test_hooks::{LaunchDone, GESTURE_SINGLE_GET_CURRENT_BUTTON, LAUNCH_FILE};
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
+use lookin::preview::preview_state;
+use lookin::test_hooks::{LaunchDone, CLICK_BUTTON, LAUNCH_FILE};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "files_menu",
@@ -51,29 +51,15 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView of app_types.rs
-use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
-// EditorMode of app_types.rs
-use lookin::core::app_types::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-// FileKind of core/file_types.rs
-use lookin::core::file_types::FILE_KIND_TEXT;
-// AppResponse of widgets/dialog.h
-use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
-// GDK_BUTTON_SECONDARY of gdk/gdkenums.h
-const BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
-
-type W = *mut g::GtkWidget;
-
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     /// the folder of the test
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
     /// the launcher's answer: 0 done, 1 dismissed, 2 no application
     static LAUNCH_ERROR: Cell<c_int> = const { Cell::new(0) };
-    /// the button pressed, -1: GTK's
-    static BUTTON: Cell<c_int> = const { Cell::new(-1) };
+    /// the button pressed, None: GTK's
+    static BUTTON: Cell<Option<u32>> = const { Cell::new(None) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<W> = const { Cell::new(null_mut()) };
 }
 
 fn init() {
@@ -94,12 +80,12 @@ fn init() {
     #[cfg(have_webkit)]
     setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/ok"));
     LAUNCH_FILE.set(Some(fake_launch));
-    GESTURE_SINGLE_GET_CURRENT_BUTTON.set(Some(fake_button));
+    CLICK_BUTTON.set(Some(fake_button));
 }
 
 fn fini() {
     LAUNCH_FILE.set(None);
-    GESTURE_SINGLE_GET_CURRENT_BUTTON.set(None);
+    CLICK_BUTTON.set(None);
     let root = ROOT.with_borrow(String::clone);
     let _ = std::process::Command::new("rm").args(["-rf", &root]).status();
 }
@@ -136,24 +122,21 @@ fn note(what: &str, path: Option<&str>) {
 
 /// The editor's open hook (a file without a tab): the file opened, as a
 /// page of its own (nothing else done)
-unsafe fn on_open(_a: App, name: *const c_char, full: *const c_char,
-                             dedicated: glib::gboolean) -> glib::gboolean {
-    // SAFETY: C strings
-    let (name, full) = unsafe { (borrowed(name).unwrap_or("(null)").to_string(), borrowed(full)) };
-    if dedicated != 0 {
+fn on_open(_app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool {
+    let name = name.map_or("(null)".into(), String::from_utf8_lossy);
+    if dedicated {
         calls_push(&format!("[side {name}]"));
-        note("at", full);
+        note("at", std::str::from_utf8(full).ok());
     } else {
         calls_push(&format!("[editor {name}]"));
     }
-    glib::GTRUE
+    true
 }
 
 /// The file selected for compare (the real one, no notice)
 fn select_compare(path: Option<&str>) {
-    let p = path.map(cstr);
     // A throwaway app for the notice
-    diff_tab_select_for_compare(crate::support::app::app_new(), p.as_ref().map(|c| c.to_bytes()));
+    diff_tab_select_for_compare(app_new(), path.map(str::as_bytes));
 }
 
 /// In place of the launcher: the file noted, the answer of LAUNCH_ERROR
@@ -162,79 +145,28 @@ fn fake_launch(file: &gtk4::gio::File, done: LaunchDone) {
     use gtk4::prelude::FileExt;
     note("launch", file.path().as_deref().and_then(|p| p.to_str()));
     let answer = match LAUNCH_ERROR.get() {
-        1 => Err(gtk4::glib::Error::new(gtk4::DialogError::Dismissed, "dismissed")),
-        2 => Err(gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::NotSupported, "no application")),
+        1 => Err(glib::Error::new(gtk4::DialogError::Dismissed, "dismissed")),
+        2 => Err(glib::Error::new(gtk4::gio::IOErrorEnum::NotSupported, "no application")),
         _ => Ok(()),
     };
-    gtk4::glib::idle_add_local_once(move || done(answer));
+    glib::idle_add_local_once(move || done(answer));
 }
 
-unsafe fn fake_button(_gesture: *mut c_void) -> u32 {
-    let b = BUTTON.get();
+fn fake_button(gesture: &GestureClick) -> u32 {
     // GTK's: the press emitted by hand has none
-    // SAFETY: a live gesture
-    if b >= 0 { b as u32 } else { unsafe { g::gtk_gesture_single_get_current_button(_gesture.cast()) } }
+    BUTTON.get().unwrap_or_else(|| gesture.current_button())
 }
 
-fn now() -> i64 {
-    // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
-}
-
-fn spin(ms: i64) {
-    let end = now() + ms * 1000;
-    while now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
-        }
-    }
-}
-
-fn on_status(a: App) {
-    // SAFETY: the app; its notice borrowed
-    let text = unsafe { borrowed(app_notice_get(a, null_mut(), null_mut())) }.unwrap_or("(null)").to_string();
-    calls_push(&format!("[notice {text}]"));
-}
-
-fn is_a(w: *mut c_void, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-/// The first label in w (its title in a dialog)
-fn first_label(w: W) -> Option<String> {
-    // SAFETY: a live widget tree
-    unsafe {
-        if is_a(w.cast(), g::gtk_label_get_type()) {
-            return borrowed(g::gtk_label_get_text(w.cast())).map(str::to_string);
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            if let Some(t) = first_label(c) {
-                return Some(t);
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    None
+fn on_status(app: App) {
+    calls_push(&format!("[notice {}]", notice(app).as_deref().unwrap_or("(null)")));
 }
 
 /// A dialog shown: its title noted, cancelled
-unsafe extern "C" fn answer(_data: glib::gpointer) -> glib::gboolean {
-    // SAFETY: the window of the test and its overlay's children
-    unsafe {
-        let overlay = g::gtk_window_get_child(WIN.get().cast());
-        let mut c = g::gtk_widget_get_first_child(overlay);
-        while !c.is_null() {
-            if is_a(c.cast(), app_dialog_get_type()) && g::gtk_widget_get_visible(c) != 0 {
-                calls_push(&format!("[dialog {}]", first_label(c).unwrap_or_else(|| "(null)".to_string())));
-                app_dialog_response(c.cast(), APP_RESPONSE_CANCEL);
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
+fn answer(win: &Window) {
+    for dialog in all_of::<AppDialog>(win).into_iter().filter(|d| visible(d)) {
+        calls_push(&format!("[dialog {}]", nth::<Label>(&dialog, 0).text()));
+        dialog.response(APP_RESPONSE_CANCEL);
     }
-    glib::G_SOURCE_CONTINUE
 }
 
 fn write_file(rel: &str, text: &[u8]) {
@@ -246,11 +178,10 @@ fn write_file(rel: &str, text: &[u8]) {
 }
 
 fn show(rel: &str) {
-    let dir = cstr(&at(rel));
-    reload_directory(app(), dir.to_bytes());
+    reload_directory(app(), at(rel).as_bytes());
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
-    while i < 100 && { (*app()).dir_cancellable.is_set() || (*app()).dir_scan_pending.get() } {
+    while i < 100 && (app().dir_cancellable.is_set() || app().dir_scan_pending.get()) {
         spin(50);
         i += 1;
     }
@@ -259,106 +190,59 @@ fn show(rel: &str) {
 
 fn setup() {
     if APP.get().is_none() {
-        // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-        unsafe {
-            editor_set_open_hook(Some(on_open));
-            let app: App = crate::support::app::app_new();
-            APP.set(Some(app));
-            (*app).num_workspaces.set(1); // the folders' history
-            crate::support::app::with_tree(app);
-            let tree = tree_nav_tree(app).expect("a tree");
-            let a = app;
-            tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
-            crate::support::app::with_viewer(app);
-            crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"p".as_ptr()),
-                                        g::gtk_label_new(c"Preview".as_ptr()));
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            // A hidden editor panel: Diff tabs open in the preview notebook
-            (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-            g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).editor_box.ptr());
-            let scroll = g::gtk_scrolled_window_new();
-            g::gtk_widget_set_size_request(scroll, 300, -1);
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
-            let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_box_append(bx.cast(), scroll);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-            let win = g::gtk_window_new();
-            WIN.set(win);
-            g::gtk_window_set_default_size(win.cast(), 700, 600);
-            g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
-            g::gtk_window_present(win.cast());
-            (*app).window.set_ptr(win.cast());
-            terminal_spy::setup(app);
-            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-            bookmarks_init(app); // Bookmark…: its dialog
-            let view = (*app).tree_view.ptr();
-            (*app).tree_view.clear();
-            files_menu_attach(app); // no tree: nothing
-            (*app).tree_view.set_ptr(view);
-            files_menu_attach(app);
-            glib::g_timeout_add(20, Some(answer), null_mut());
-        }
+        editor_set_open_hook(Some(on_open));
+        let app = app_new();
+        APP.set(Some(app));
+        app.num_workspaces.set(1); // the folders' history
+        with_tree(app);
+        tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+        let viewer = viewer_box(app);
+        keep(text_view(app));
+        label_page(&notebook(app), "p", "Preview");
+        // A hidden editor panel: Diff tabs open in the preview notebook
+        let editor_box = gtk4::Box::new(Orientation::Vertical, 0);
+        editor_box.set_visible(false);
+        app.editor_box.set(Some(editor_box.upcast_ref()));
+        viewer.append(&editor_box);
+        let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+        bx.append(&ScrolledWindow::builder().width_request(300).child(&tree_view()).build());
+        bx.append(&viewer);
+        let win = new_window(app);
+        win.set_default_size(700, 600);
+        win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
+        win.present();
+        terminal_spy::setup(app);
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        bookmarks_init(app); // Bookmark…: its dialog
+        let view = tree_view();
+        app.tree_view.clear();
+        files_menu_attach(app); // no tree: nothing
+        app.tree_view.set(Some(&view));
+        files_menu_attach(app);
+        glib::timeout_add_local(Duration::from_millis(20), move || {
+            answer(&win);
+            glib::ControlFlow::Continue
+        });
     }
-    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
-    (*app()).show_hidden.set(false);
-    (*app()).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().show_hidden.set(false);
+    app().default_editor_mode.set(EDITOR_MODE_NOTEPAD);
     select_compare(None);
     LAUNCH_ERROR.set(0);
     show("");
     calls_clear();
 }
 
-fn tree_view() -> W {
-    (*app()).tree_view.ptr()
+fn tree_view() -> Widget {
+    app().tree_view.get().unwrap()
 }
 
-fn gesture(b: c_uint) -> *mut g::GtkGesture {
-    let mut found = null_mut();
-    // SAFETY: the tree view's controllers
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(tree_view());
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i);
-            if is_a(c.cast(), g::gtk_gesture_click_get_type())
-                && g::gtk_gesture_single_get_button(c.cast()) == b
-            {
-                found = c.cast();
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(list.cast());
-    }
-    found
+fn popovers() -> Vec<Popover> {
+    children(tree_view()).into_iter().filter_map(|c| c.downcast().ok()).collect()
 }
 
-fn popover() -> W {
-    let mut found = null_mut();
-    // SAFETY: the tree view's children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(tree_view());
-        while !c.is_null() {
-            if is_a(c.cast(), g::gtk_popover_get_type()) && g::gtk_widget_get_visible(c) != 0 {
-                found = c;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    found
-}
-
-fn n_popovers() -> c_int {
-    let mut n = 0;
-    // SAFETY: the tree view's children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(tree_view());
-        while !c.is_null() {
-            n += is_a(c.cast(), g::gtk_popover_get_type()) as c_int;
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    n
+fn popover() -> Option<Popover> {
+    popovers().into_iter().rfind(|p| p.is_visible())
 }
 
 /// The y of the row named name in the tree (-1: none), looked for again
@@ -379,32 +263,20 @@ fn row_y(name: &str) -> f64 {
     -1.0
 }
 
-fn label_text(w: W) -> String {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_text(w.cast())) }.unwrap_or("").to_string()
-}
-
-fn collect(w: W, s: &mut String) {
-    // SAFETY: a live widget tree
-    unsafe {
-        if is_a(w.cast(), g::gtk_separator_get_type()) {
-            s.push_str("|-");
+fn collect(w: &Widget, s: &mut String) {
+    if w.is::<Separator>() {
+        s.push_str("|-");
+    }
+    if let Some(button) = w.downcast_ref::<Button>() {
+        let labels = children(button.child().unwrap());
+        s.push_str(&format!("|{}", label_text(&labels[0])));
+        if let Some(key) = labels.get(1) {
+            s.push_str(&format!(" ({})", label_text(key)));
         }
-        if is_a(w.cast(), g::gtk_button_get_type()) {
-            let row = g::gtk_button_get_child(w.cast());
-            let label = g::gtk_widget_get_first_child(row);
-            let key = g::gtk_widget_get_next_sibling(label);
-            s.push_str(&format!("|{}", label_text(label)));
-            if !key.is_null() {
-                s.push_str(&format!(" ({})", label_text(key)));
-            }
-            return;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            collect(c, s);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
+        return;
+    }
+    for c in children(w) {
+        collect(&c, s);
     }
 }
 
@@ -413,23 +285,15 @@ fn collect(w: W, s: &mut String) {
 fn menu_at(name: Option<&str>) -> Option<String> {
     let y = name.map_or(550.0, row_y);
     assert!(y >= 0.0);
-    // SAFETY: a live gesture
-    unsafe {
-        gobject::g_signal_emit_by_name(gesture(BUTTON_SECONDARY).cast(), c"pressed".as_ptr(), 1 as c_int, 30.0f64, y)
-    };
+    press(&click_of(tree_view(), GDK_BUTTON_SECONDARY), 1, 30.0, y);
     spin(30);
-    let pop = popover();
-    if pop.is_null() {
-        return None;
-    }
     let mut s = String::new();
-    collect(pop, &mut s);
+    collect(popover()?.upcast_ref(), &mut s);
     Some(s)
 }
 
 fn popdown() {
-    // SAFETY: the popover shown
-    unsafe { g::gtk_popover_popdown(popover().cast()) };
+    popover().expect("the menu").popdown();
 }
 
 fn assert_menu(name: Option<&str>, expected: &str) {
@@ -438,69 +302,22 @@ fn assert_menu(name: Option<&str>, expected: &str) {
     spin(30);
 }
 
-fn first_entry(w: W) -> W {
-    // SAFETY: a GType getter
-    if is_a(w.cast(), unsafe { g::gtk_entry_get_type() }) {
-        return w;
-    }
-    // SAFETY: a live widget tree
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let e = first_entry(c);
-            if !e.is_null() {
-                return e;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
 /// The folder field of the Deep Search tab (the real deep_search_tab),
 /// relative to the test's folder; "-" without the tab
 fn deep_folder() -> String {
-    // SAFETY: the app; its page and entry
-    unsafe {
-        let page = (*app()).deep_search_page.ptr();
-        if page.is_null() {
-            return "-".to_string();
-        }
-        let text = borrowed(g::gtk_editable_get_text(first_entry(page).cast())).unwrap().to_string();
-        let root = root();
-        text.strip_prefix(root.as_str()).map_or(text.clone(), str::to_string)
-    }
+    let Some(page) = app().deep_search_page.get() else { return "-".to_string() };
+    let text = nth::<Entry>(page, 0).text();
+    text.strip_prefix(root().as_str()).unwrap_or(&text).to_string()
 }
 
 /// The entry label of the menu at name clicked: what it did
 fn click(name: Option<&str>, label: &str) {
     let _ = menu_at(name);
-    let pop = popover();
-    let mut todo = std::collections::VecDeque::from([pop]);
-    let mut found = null_mut();
-    // SAFETY: the popover's widget tree
-    unsafe {
-        while let Some(w) = todo.pop_front() {
-            if is_a(w.cast(), g::gtk_button_get_type())
-                && label_text(g::gtk_widget_get_first_child(g::gtk_button_get_child(w.cast()))) == label
-            {
-                found = w;
-                break;
-            }
-            let mut c = g::gtk_widget_get_first_child(w);
-            while !c.is_null() {
-                todo.push_back(c);
-                c = g::gtk_widget_get_next_sibling(c);
-            }
-        }
-    }
-    assert!(!found.is_null(), "no entry {label}");
+    let pop = popover().expect("the menu");
+    let button = all_of::<Button>(&pop).into_iter().find(|b| label_text(first(b.child().unwrap())) == label);
     calls_clear();
-    // SAFETY: a live button; the popover
-    unsafe {
-        gobject::g_signal_emit_by_name(found.cast(), c"clicked".as_ptr());
-        assert_eq!(g::gtk_widget_get_visible(pop), 0); // closed first, the entry run after
-    }
+    press_button(button.unwrap_or_else(|| panic!("no entry {label}")));
+    assert!(!visible(&pop)); // closed first, the entry run after
     spin(100);
 }
 
@@ -509,16 +326,15 @@ fn selected_name() -> Option<String> {
 }
 
 fn set_mode(mode: c_int) {
-    (*app()).default_editor_mode.set(mode);
+    app().default_editor_mode.set(mode);
 }
 
 fn base_dir() -> String {
-    { crate::support::text(&(*app()).base_dir).as_deref() }.unwrap_or("(null)").to_string()
+    text(&app().base_dir).unwrap_or_else(|| "(null)".to_string())
 }
 
-fn n_pages() -> c_int {
-    // SAFETY: the app's notebook
-    unsafe { g::gtk_notebook_get_n_pages((*app()).notebook.ptr().cast()) }
+fn n_pages() -> u32 {
+    notebook(app()).n_pages()
 }
 
 const FOLDER_MENU: &str = "|New File… (a)|New Folder… (Shift+A)|-|Open Terminal Here|Disk Usage (Shift+S)|\
@@ -537,16 +353,12 @@ fn menus() {
     assert_menu(Some("data.bin"), &binary);
     // The kind the preview read for the file it shows (the real
     // preview_state): a text
-    // SAFETY: the app; the selected row's path
-    unsafe {
-        let path = cstr(&tree_nav_selected_row(app()).expect("a selection").path());
-        preview_state_set_file(app(), path.as_ptr(), c"data.bin".as_ptr());
-        preview_state_set_detected(app(), FILE_KIND_TEXT, null(), null());
-    }
+    let path = tree_nav_selected_row(app()).expect("a selection").path();
+    preview_state::set_file(app(), Some(path.as_bytes()), Some(b"data.bin"));
+    preview_state::set_detected(app(), FILE_KIND_TEXT, None, None);
     let shown = format!("|Open (Enter / e)|Open in Side Panel{TAIL}|-|Select for Compare|-|Bookmark… (Ctrl+D)");
     assert_menu(Some("data.bin"), &shown);
-    // SAFETY: the app
-    unsafe { preview_state_set_file(app(), null(), null()) };
+    preview_state::set_file(app(), None, None);
     // An HTML page: in a browser tab when there are browser tabs
     if browser_available() != 0 {
         assert_menu(Some("page.html"),
@@ -563,7 +375,7 @@ fn menus() {
     // Below the rows, ".": the folder shown's; nothing selected below
     assert_menu(None, FOLDER_MENU);
     assert_eq!(selected_name(), None);
-    (*app()).show_hidden.set(true);
+    app().show_hidden.set(true);
     show("");
     assert_menu(Some("."), FOLDER_MENU);
     assert_eq!(selected_name().as_deref(), Some("."));
@@ -601,9 +413,9 @@ fn menus() {
     drop(file_moves_undo(app()));
     // The popovers closed go away
     spin(50);
-    assert_eq!(n_popovers(), 0);
+    assert_eq!(popovers().len(), 0);
     // Another view: no menu
-    (*app()).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app().sidebar_view.set(SIDEBAR_VIEW_REMOTE);
     assert_eq!(menu_at(Some("r.txt")), None);
 }
 
@@ -634,14 +446,10 @@ fn actions() {
         let n = n_pages();
         click(Some("page.html"), "Open in Browser Tab");
         assert_eq!(n_pages(), n + 1);
-        // SAFETY: the app's notebook and its page
-        unsafe {
-            let nb = (*app()).notebook.ptr().cast::<g::GtkNotebook>();
-            let tab = g::gtk_notebook_get_nth_page(nb, n);
-            let uri = String::from_utf8(browser_page_uri(&wid(tab).unwrap()).unwrap()).unwrap();
-            assert!(uri.starts_with("file:///") && uri.ends_with("/page.html"), "{uri}");
-            g::gtk_notebook_remove_page(nb, n);
-        }
+        let page = notebook(app()).nth_page(Some(n)).unwrap();
+        let uri = String::from_utf8(browser_page_uri(&page).unwrap()).unwrap();
+        assert!(uri.starts_with("file:///") && uri.ends_with("/page.html"), "{uri}");
+        notebook(app()).remove_page(Some(n));
         assert_eq!(calls(), "[notice fake view 1]"); // the stand-in's notice
         calls_clear();
     }
@@ -658,13 +466,12 @@ fn actions() {
     click(Some("a.txt"), "Select for Compare");
     assert_eq!(calls(), "[notice Selected “a.txt” for compare]");
     let this = at("a.txt");
-    // SAFETY: the app; the path borrowed
     assert_eq!(diff_tab_selected_for_compare(app()).as_deref(), Some(this.as_bytes()));
     let other = at("sub/s.txt");
     select_compare(Some(&other));
     click(Some("a.txt"), "Compare with “s.txt”");
     let mut out = calls();
-    assert!(diff_tab_spy::take(WIN.get(), &mut out));
+    assert!(diff_tab_spy::take(&app().window.get().unwrap(), &mut out));
     assert_eq!(out, format!("[diff s.txt ↔ a.txt|{other}|{this}|+1  -1  · 1 hunk|s|text]"));
     click(Some("sub"), "Open Terminal Here");
     assert_eq!(calls(), "");
@@ -704,7 +511,7 @@ fn actions() {
     show("repo");
     click(Some("r.txt"), "Compare with HEAD");
     let mut out = calls();
-    assert!(diff_tab_spy::take(WIN.get(), &mut out));
+    assert!(diff_tab_spy::take(&app().window.get().unwrap(), &mut out));
     assert_eq!(out, "[diff r.txt (HEAD)|r.txt (HEAD)|r.txt (Working Tree)|+1  -0  · 1 hunk||r]");
     click(Some("r.txt"), "Copy Git Relative Path");
     assert_eq!(calls(), "[notice Copied “r.txt”]");
@@ -725,9 +532,8 @@ fn actions() {
     let _ = std::fs::remove_file(&from);
 }
 
-fn press_side(side: *mut g::GtkGesture) {
-    // SAFETY: a live gesture
-    unsafe { gobject::g_signal_emit_by_name(side.cast(), c"pressed".as_ptr(), 1 as c_int, 10.0f64, 10.0f64) };
+fn press_side(side: &GestureClick) {
+    press(side, 1, 10.0, 10.0);
 }
 
 fn side_buttons() {
@@ -736,22 +542,21 @@ fn side_buttons() {
     }
     setup();
     show("sub");
-    let side = gesture(0);
-    assert!(!side.is_null());
-    BUTTON.set(8);
-    press_side(side);
+    let side = controllers::<GestureClick>(tree_view()).into_iter().rfind(|g| g.button() == 0).expect("the side buttons");
+    BUTTON.set(Some(8));
+    press_side(&side);
     assert_eq!(base_dir(), root());
-    BUTTON.set(9);
-    press_side(side);
+    BUTTON.set(Some(9));
+    press_side(&side);
     assert!(base_dir().ends_with("/sub"));
     calls_clear();
-    press_side(side);
+    press_side(&side);
     assert_eq!(calls(), "[notice No later folder]");
     // Another button: left to the others
     calls_clear();
-    BUTTON.set(2);
-    press_side(side);
+    BUTTON.set(Some(2));
+    press_side(&side);
     assert_eq!(calls(), "");
     assert!(base_dir().ends_with("/sub"));
-    BUTTON.set(-1);
+    BUTTON.set(None);
 }

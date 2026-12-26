@@ -1,7 +1,7 @@
 //! spreadsheet: .xlsx and .ods reading, number formats.
 
 use crate::support::utf8::utf8;
-use crate::support::Suite;
+use crate::support::{numeric_locale, Suite};
 use lookin::office::spreadsheet::{spreadsheet_column_index, spreadsheet_column_name, spreadsheet_format_number, spreadsheet_read, Sheet, SheetRequest, Workbook};
 
 pub const SUITE: Suite = Suite {
@@ -68,27 +68,15 @@ fn formats() {
 
 /// A locale with a decimal comma (French, German...) does not change the cells
 fn formats_comma_locale() {
-    // SAFETY: setlocale on the suite's only thread; the saved name copied first
-    unsafe {
-        let saved = std::ffi::CStr::from_ptr(libc::setlocale(libc::LC_NUMERIC, std::ptr::null())).to_owned();
-        let mut set = false;
-        for l in [c"fr_FR.UTF-8", c"fr_FR.utf8", c"de_DE.UTF-8", c"de_DE.utf8"] {
-            if set {
-                break;
-            }
-            set = !libc::setlocale(libc::LC_NUMERIC, l.as_ptr()).is_null();
-        }
-        if !set {
-            crate::support::skip("no locale with a decimal comma");
-            return;
-        }
-        check_format(1234.5, 4, None, "1,234.50");
-        check_format(0.625, 10, None, "62.50%");
-        check_format(0.1 + 0.2, 0, None, "0.3");
-        check_format(-3.456, 166, Some("0.0"), "-3.5");
-        check_format(12345.0, 11, None, "1.23E+04");
-        libc::setlocale(libc::LC_NUMERIC, saved.as_ptr());
-    }
+    let Some(_locale) = numeric_locale(&["fr_FR.UTF-8", "fr_FR.utf8", "de_DE.UTF-8", "de_DE.utf8"]) else {
+        crate::support::skip("no locale with a decimal comma");
+        return;
+    };
+    check_format(1234.5, 4, None, "1,234.50");
+    check_format(0.625, 10, None, "62.50%");
+    check_format(0.1 + 0.2, 0, None, "0.3");
+    check_format(-3.456, 166, Some("0.0"), "-3.5");
+    check_format(12345.0, 11, None, "1.23E+04");
 }
 
 fn xlsx() {

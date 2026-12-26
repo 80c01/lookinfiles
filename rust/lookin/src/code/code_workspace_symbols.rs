@@ -433,7 +433,7 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
                 run_search(&p);
             }
         })));
-        WsPicker { app: app,
+        WsPicker { app,
                    tab: tab.map_or_else(Weak::new, Rc::downgrade),
                    root,
                    lang: tab.and_then(|t| tab_path(t)).map_or(LANG_NONE, |p| code_lang_from_name(&p)),

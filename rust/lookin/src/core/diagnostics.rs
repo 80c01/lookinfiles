@@ -264,6 +264,7 @@ pub fn diagnostics_find_mut<'a>(items: &'a mut [DiagItem], id: &[u8]) -> Option<
 }
 
 /// Whether this build has the library of a built-in item
+#[allow(clippy::match_like_matches_macro)] // the values depend on the build
 fn built_in(id: &[u8]) -> bool {
     match id {
         b"vte" => cfg!(have_vte),

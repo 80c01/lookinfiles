@@ -448,7 +448,7 @@ pub fn deep_search_list_new(app: App, handlers: Handlers) -> DeepSearchList {
         scroll.set_hexpand(true);
         scroll.set_vexpand(true);
         scroll.set_child(Some(&view));
-        Inner { app: app, handlers, store, filtered, filter, range, selection, view, scroll, matches, line,
+        Inner { app, handlers, store, filtered, filter, range, selection, view, scroll, matches, line,
                 root: RefCell::default() }
     });
     let weak = Rc::downgrade(&inner);

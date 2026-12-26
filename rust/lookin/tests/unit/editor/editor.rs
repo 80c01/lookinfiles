@@ -16,35 +16,32 @@
 //! (preview_state, latex_build); no language server (support/fake_lsp.rs
 //! turns them off).
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::diff_gutter_get_line_numbers;
-use lookin::core::app_types::EditorTab;
-use lookin::core::app_types::Tab;
-use lookin::core::app_types::App;
-use crate::support::app::{gstr, notice, spin};
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::app::{app_new, label_page, new_notebook, notebook, notice, spin, text_view};
+use crate::support::display::no_display;
+use crate::support::editor::{buffer, cursor, is_tab, list_tabs, same_tabs, tab_new, view};
+use crate::support::gui::{all_of, buffer_text, focus_in, parent, to, visible, window};
+use crate::support::{fake_lsp, set_contents, setenv, text, tmp_dir, Suite};
+use gtk4::glib::{self, ControlFlow, SourceId};
+use gtk4::prelude::*;
+use gtk4::{Button, Entry, Label, Notebook, Orientation, Paned, TextBuffer, Widget, Window, WrapMode};
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
-                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use crate::support::preview_raw::{preview_state_name, preview_state_path, preview_state_set_detected,
-                                  preview_state_set_file};
-use lookin::latex::latex_build::latex_build_exists;
+                               APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+                               APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_slots::Slot;
+use lookin::core::app_types::{App, EditorMode, Tab};
+use lookin::widgets::diff_gutter;
 use lookin::editor::editor::*;
-use crate::support::editor_raw::{editor_add_view, editor_apply_language, editor_attach_tabs, editor_detach_tabs, editor_find_tab, editor_open_at, editor_open_buffer, editor_open_dedicated, editor_open_file, editor_open_untitled, editor_open_untitled_as, editor_set_open_hook};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
                                   EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use lookin::editor::editor_save::editor_save_all;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
-use lookin::preview::preview_state::*;
-use lookin::widgets::dialog::app_dialog_is_open;
-use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
+use lookin::latex::latex_build::latex_build_exists;
+use lookin::preview::preview_state::{self, *};
+use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
-use std::path::PathBuf;
-use std::ptr::null_mut;
-use lookin::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
+use std::ffi::c_int;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "editor",
@@ -79,7 +76,7 @@ thread_local! {
     /// the status refreshes not logged
     static QUIET_STATUS: Cell<bool> = const { Cell::new(false) };
     static THE_APP: Cell<Option<App>> = const { Cell::new(None) };
-    static THE_WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
+    static THE_WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
     static THE_DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
     static HOOKED: RefCell<String> = const { RefCell::new(String::new()) };
     static HOOK_TAKES: Cell<bool> = const { Cell::new(false) };
@@ -123,24 +120,18 @@ fn on_layout(_app: App) {
 }
 
 fn base_of(path: &str) -> String {
-    let c = cstr(path);
-    // SAFETY: a C string; a new string
-    unsafe { owned(glib::ffi::g_path_get_basename(c.as_ptr())).unwrap_or_default() }
+    Path::new(path).file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
 }
 
-/// The preview (the real preview_state) made stale: its file, when another
-/// than at the last one, with the view the editor gave it
 fn on_stale(app: App) {
-    // SAFETY: the app of the test
-    unsafe {
-        let path = borrowed(preview_state_path(app)).map(str::to_string);
-        if SEEN_PATH.with(|s| *s.borrow() != path) {
-            let base = path.as_deref().map_or("-".to_string(), base_of);
-            push(&format!("[preview {} {} raw {} zoom {:.1}{}]", base,
-                          borrowed(preview_state_name(app)).unwrap_or("(null)"), preview_state_raw(app),
-                          preview_state_zoom(app), if preview_state_from_editor(app) != 0 { " from editor" } else { "" }));
-            SEEN_PATH.with(|s| *s.borrow_mut() = path);
-        }
+    let string = |b: Option<Vec<u8>>| b.map(|b| String::from_utf8(b).expect("UTF-8"));
+    let path = string(preview_state::path(app));
+    if SEEN_PATH.with(|s| *s.borrow() != path) {
+        let base = path.as_deref().map_or("-".to_string(), base_of);
+        push(&format!("[preview {} {} raw {} zoom {:.1}{}]", base,
+                      string(preview_state::name(app)).as_deref().unwrap_or("(null)"), preview_state_raw(app),
+                      preview_state_zoom(app), if preview_state_from_editor(app) != 0 { " from editor" } else { "" }));
+        SEEN_PATH.with(|s| *s.borrow_mut() = path);
     }
     on_event("stale");
 }
@@ -151,7 +142,7 @@ fn on_files(_app: App) {
 
 /// latex_build (Rust) on a save with compile-on-save: the file it keeps
 fn on_latex_saved(app: App) {
-    let base = base_of(crate::support::text(&app.latex_saved_path).as_deref().unwrap_or(""));
+    let base = base_of(text(&app.latex_saved_path).as_deref().unwrap_or(""));
     push(&format!("[latex saved {base}]"));
 }
 
@@ -161,77 +152,29 @@ fn on_status(_app: App) {
     }
 }
 
+fn the_window() -> Window {
+    THE_WIN.with_borrow(Clone::clone).expect("the window")
+}
+
 /// The question asked (a dialog of the window): its message logged,
-/// answered with `answer`
-fn find_button(w: *mut GtkWidget, label: &str) -> *mut GtkWidget {
-    // SAFETY: a widget tree
-    unsafe {
-        if glib::gobject_ffi::g_type_check_instance_is_a(w.cast(), g::gtk_button_get_type()) != 0
-            && borrowed(g::gtk_button_get_label(w.cast())) == Some(label)
-        {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find_button(c, label);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
+/// answered with ANSWER
+fn on_answer() -> ControlFlow {
+    let Some(win) = THE_WIN.with_borrow(Clone::clone).filter(is_open) else { return ControlFlow::Continue };
+    let labels: Vec<String> = all_of::<Label>(&win).iter().map(|l| l.text().into()).collect();
+    let ending = |end: &str| labels.iter().find(|l| l.ends_with(end));
+    push(&format!("[asked {}]", ending("Close anyway?").or_else(|| ending("on Disk")).map_or("?", |l| l)));
+    assert_ne!(ANSWER.get(), -1);
+    if ANSWER.get() == 1 {
+        let close = |b: &Button| b.label().as_deref() == Some("Close _Without Saving");
+        all_of::<Button>(&win).into_iter().find(close).expect("the button").emit_clicked();
+    } else {
+        dismiss_top(&win);
     }
-    null_mut()
+    ControlFlow::Continue
 }
 
-fn find_label_ending(w: *mut GtkWidget, end: &str) -> *mut GtkWidget {
-    // SAFETY: a widget tree
-    unsafe {
-        if glib::gobject_ffi::g_type_check_instance_is_a(w.cast(), g::gtk_label_get_type()) != 0
-            && borrowed(g::gtk_label_get_text(w.cast())).unwrap_or("").ends_with(end)
-        {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find_label_ending(c, end);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-unsafe extern "C" fn on_answer(_data: *mut c_void) -> glib::ffi::gboolean {
-    let win = THE_WIN.get();
-    // SAFETY: the window of the test
-    unsafe {
-        if win.is_null() || app_dialog_is_open(win.cast()) == 0 {
-            return glib::ffi::GTRUE;
-        }
-        let mut l = find_label_ending(win, "Close anyway?");
-        if l.is_null() {
-            l = find_label_ending(win, "on Disk");
-        }
-        let text = if l.is_null() { "?".to_string() } else { borrowed(g::gtk_label_get_text(l.cast())).unwrap_or("").to_string() };
-        push(&format!("[asked {text}]"));
-        assert_ne!(ANSWER.get(), -1);
-        if ANSWER.get() == 1 {
-            let b = find_button(win, "Close _Without Saving");
-            assert!(!b.is_null());
-            glib::gobject_ffi::g_signal_emit_by_name(b.cast(), c"clicked".as_ptr());
-        } else {
-            app_dialog_dismiss_top(win.cast());
-        }
-    }
-    glib::ffi::GTRUE
-}
-
-/// The source answers until it is removed (g_source_remove)
-fn add_answer_timeout() -> u32 {
-    // SAFETY: a timeout calling on_answer
-    unsafe { glib::ffi::g_timeout_add(5, Some(on_answer), null_mut()) }
+fn add_answer_timeout() -> SourceId {
+    glib::timeout_add_local(Duration::from_millis(5), on_answer)
 }
 
 fn dir() -> PathBuf {
@@ -251,106 +194,109 @@ fn file_in(name: &str, text: Option<&str>) -> String {
 }
 
 fn write_bytes(path: &str, bytes: &[u8]) {
-    let c = cstr(path);
-    // SAFETY: a path, bytes of their length
-    unsafe {
-        assert_ne!(glib::ffi::g_file_set_contents(c.as_ptr(), bytes.as_ptr().cast(), bytes.len() as isize, null_mut()), 0)
-    };
+    glib::file_set_contents(path, bytes).expect("written");
 }
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(path).expect("read")
 }
 
-/// The preview shows path (the real preview_state), as kind, raw and zoomed
-/// (an editor's file shown resets both)
 fn shows(app: App, path: Option<&str>, kind: c_int) {
-    let cp = path.map(cstr);
-    let cn = path.map(|p| cstr(&base_of(p)));
-    // SAFETY: the app; paths or NULL
-    unsafe {
-        preview_state_set_file(app, cp.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
-                               cn.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()));
-        preview_state_set_detected(app, kind, std::ptr::null(), std::ptr::null());
-        preview_state_set_raw(app, 1);
-        preview_state_set_zoom(app, 3.0);
-    }
+    let name = path.map(base_of);
+    preview_state::set_file(app, path.map(str::as_bytes), name.as_deref().map(str::as_bytes));
+    preview_state::set_detected(app, kind, None, None);
+    preview_state_set_raw(app, 1);
+    preview_state_set_zoom(app, 3.0);
     SEEN_PATH.with(|s| *s.borrow_mut() = path.map(str::to_string));
 }
 
-fn label_new(text: &std::ffi::CStr) -> *mut GtkWidget {
-    // SAFETY: GTK started
-    unsafe { g::gtk_label_new(text.as_ptr()) }
+/// The widget of a slot of the app or of a tab
+fn slot(s: &Slot<Widget>) -> Widget {
+    s.get().expect("a widget")
+}
+
+/// The notebook of a tab
+fn nb_of(t: &Tab) -> Notebook {
+    to(slot(&t.nb))
+}
+
+fn viewer_box(app: App) -> gtk4::Box {
+    to(slot(&app.viewer_box))
+}
+
+fn numbered(t: &Tab) -> bool {
+    diff_gutter::line_numbers(&view(t))
+}
+
+/// The paned nb is in: its orientation, nb its first child
+fn placed(nb: &Notebook) -> (Orientation, bool) {
+    let paned = to::<Paned>(parent(nb));
+    (paned.orientation(), paned.start_child().as_ref() == Some(nb.upcast_ref()))
+}
+
+fn untitled(app: App, nb: Option<&Notebook>, mode: EditorMode) -> Option<Tab> {
+    open_untitled(app, nb, mode, None)
 }
 
 fn world_new() -> App {
-    // SAFETY: GTK started; a zeroed AppData (valid zeroed)
-    unsafe {
-        let app = crate::support::app::app_new();
-        THE_APP.set(Some(app));
-        (*app).num_workspaces.set(1);
-        (*app).current_ws.set(0);
-        (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-        (*app).settings_update(|s| s.update_preview = 1);
-        (*app).text_view.set_ptr(g::gtk_text_view_new());
-        (*app).buffer.set_ptr(glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), label_new(c"preview"), label_new(c"Preview"));
-        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_widget_set_hexpand((*app).viewer_box.ptr(), 1);
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
-        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
-        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
-        let win = window(app_dialog_window_overlay_new(bx));
-        THE_WIN.set(win);
-        g::gtk_window_set_default_size(win.cast(), 1000, 600);
-        (*app).window.set_ptr(win.cast());
-        let nb: gtk4::Notebook =
-            gtk4::glib::translate::from_glib_none((*app).notebook.ptr().cast::<gtk4::ffi::GtkNotebook>());
-        let a = app;
-        nb.connect_switch_page(move |nb, _, n| on_editor_switch_page_changed(a, nb, n));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_latex_saved));
-        (*app).settings_update(|s| s.latex_on_save = 1);
-        THE_DIR.with(|d| *d.borrow_mut() = tmp_dir("test_editor-XXXXXX"));
-        preview_state_free(app);
-        SEEN_PATH.with(|s| *s.borrow_mut() = None);
-        ANSWER.set(-1);
-        spin(20);
-        events_clear();
-        app
-    }
+    let app = app_new();
+    THE_APP.set(Some(app));
+    app.num_workspaces.set(1);
+    app.current_ws.set(0);
+    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.settings_update(|s| s.update_preview = 1);
+    let text = text_view(app);
+    let nb = new_notebook(app);
+    label_page(&nb, "preview", "Preview");
+    let viewer = gtk4::Box::new(Orientation::Vertical, 0);
+    viewer.set_hexpand(true);
+    viewer.append(&nb);
+    viewer.append(&text);
+    app.viewer_box.set(Some(viewer.upcast_ref()));
+    let panel = gtk4::Box::new(Orientation::Vertical, 0);
+    panel.set_hexpand(true);
+    panel.set_visible(false);
+    app.editor_box.set(Some(panel.upcast_ref()));
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    bx.append(&viewer);
+    bx.append(&panel);
+    let win = window(window_overlay_new(Some(bx.upcast_ref())));
+    win.set_default_size(1000, 600);
+    app.window.set(Some(&win));
+    THE_WIN.set(Some(win));
+    nb.connect_switch_page(move |nb, _, n| on_editor_switch_page_changed(app, nb, n));
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_latex_saved));
+    app.settings_update(|s| s.latex_on_save = 1);
+    THE_DIR.with(|d| *d.borrow_mut() = tmp_dir("test_editor-XXXXXX"));
+    preview_state_free(app);
+    SEEN_PATH.with(|s| *s.borrow_mut() = None);
+    ANSWER.set(-1);
+    spin(20);
+    events_clear();
+    app
 }
 
 fn world_free() {
     let app = THE_APP.get().expect("the application");
-    // SAFETY: the app and window of world_new()
-    unsafe {
-        editor_watch_free(app);
-        editor_set_open_hook(None);
-        let tabs = (*app).editors.borrow().clone();
-        editor_free_tabs(app, tabs, 1);
-        (*app).editors.borrow_mut().clear();
-        app.workspaces[0].editors.borrow_mut().clear();
-        let win = THE_WIN.get();
-        THE_WIN.set(null_mut());
-        g::gtk_window_destroy(win.cast());
-        spin(20);
-        editor_watch_free(app);
-        let _ = std::fs::remove_dir_all(dir());
-        glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
-        preview_state_free(app);
+    editor_watch_free(app);
+    editor_set_open_hook(None);
+    let tabs = app.editors.borrow().clone();
+    editor_free_tabs(app, tabs, 1);
+    app.editors.borrow_mut().clear();
+    app.workspaces[0].editors.borrow_mut().clear();
+    if let Some(win) = THE_WIN.take() {
+        win.destroy();
     }
+    spin(20);
+    editor_watch_free(app);
+    let _ = std::fs::remove_dir_all(dir());
+    preview_state_free(app);
     THE_APP.set(None);
     events_clear();
 }
@@ -373,98 +319,59 @@ fn events_are(expected: &str) {
     events_clear();
 }
 
-fn text_of(b: *mut g::GtkTextBuffer) -> String {
-    // SAFETY: a buffer
-    unsafe {
-        let mut s: g::GtkTextIter = std::mem::zeroed();
-        let mut e: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_bounds(b, &mut s, &mut e);
-        owned(g::gtk_text_buffer_get_text(b, &s, &e, 1)).unwrap_or_default()
-    }
+fn text_of(b: &TextBuffer) -> String {
+    buffer_text(b, true)
 }
 
 #[track_caller]
-fn assert_text(b: *mut g::GtkTextBuffer, expected: &str) {
+fn assert_text(b: &TextBuffer, expected: &str) {
     assert_eq!(text_of(b), expected);
 }
 
-fn page_of(nb: *mut GtkWidget, t: &Tab) -> c_int {
-    // SAFETY: a notebook, a tab
-    unsafe { g::gtk_notebook_page_num(nb.cast(), (*t).container.ptr()) }
+fn page_of(nb: &Notebook, t: &Tab) -> c_int {
+    nb.page_num(&slot(&t.container)).map_or(-1, |n| n as c_int)
 }
 
-fn cursor(t: &Tab) -> (c_int, c_int) {
-    // SAFETY: a tab's buffer
-    unsafe {
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
-        (g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
-    }
-}
-
-fn set_text(b: *mut g::GtkTextBuffer, text: &str) {
-    let c = cstr(text);
-    // SAFETY: a buffer
-    unsafe { g::gtk_text_buffer_set_text(b, c.as_ptr(), -1) };
+fn set_text(b: &TextBuffer, text: &str) {
+    b.set_text(text);
 }
 
 fn open_file(app: App, name: &str, full: &str) {
-    let (n, f) = (cstr(name), cstr(full));
-    // SAFETY: NULL or the app, C strings
-    unsafe { editor_open_file(app, n.as_ptr(), f.as_ptr()) };
+    lookin::editor::editor::open_file(app, Some(name.as_bytes()), Some(full.as_bytes()));
 }
 
-fn find_tab(app: App, path: Option<&str>) -> Option<Tab> {
-    let c = path.map(cstr);
-    // SAFETY: NULL or the app, a path or NULL
-    unsafe { editor_find_tab(app, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) }
+fn find_tab(app: App, path: &str) -> Option<Tab> {
+    editor_tab_of_path(app, path.as_bytes())
 }
 
-fn open_dedicated(app: App, name: &str, full: Option<&str>, keep: *mut GtkWidget) -> Option<Tab> {
-    let n = cstr(name);
-    let f = full.map(cstr);
-    // SAFETY: NULL or the app, C strings or NULL, NULL or a widget
-    unsafe { editor_open_dedicated(app, n.as_ptr(), f.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), keep) }
+fn open_dedicated(app: App, name: &str, full: Option<&str>, keep: Option<&Entry>) -> Option<Tab> {
+    let keep = keep.map(|k| k.clone().upcast());
+    lookin::editor::editor::open_dedicated(app, Some(name.as_bytes()), full.map(str::as_bytes), keep)
 }
 
-fn open_at_path(app: App, path: Option<&str>, line: c_int, index: c_int) -> Option<Tab> {
-    let c = path.map(cstr);
-    // SAFETY: NULL or the app, a path or NULL
-    unsafe { editor_open_at(app, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), line, index) }
+fn open_at_path(app: App, path: &str, line: c_int, index: c_int) -> Option<Tab> {
+    editor_goto(app, path.as_bytes(), line, index)
 }
 
 fn last_tab(app: App) -> Tab {
-    crate::support::editor::list_tabs(&(*app).editors).last().unwrap().clone()
+    list_tabs(&app.editors).last().unwrap().clone()
 }
 
-fn cur_page(nb: *mut GtkWidget) -> c_int {
-    // SAFETY: a notebook
-    unsafe { g::gtk_notebook_get_current_page(nb.cast()) }
+fn cur_page(nb: &Notebook) -> c_int {
+    nb.current_page().map_or(-1, |n| n as c_int)
 }
 
-fn set_page(nb: *mut GtkWidget, i: c_int) {
-    // SAFETY: a notebook
-    unsafe { g::gtk_notebook_set_current_page(nb.cast(), i) };
+fn set_page(nb: &Notebook, i: c_int) {
+    nb.set_current_page(Some(i as u32));
 }
 
-fn visible(w: *mut GtkWidget) -> bool {
-    // SAFETY: a widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
+/// The focus is on entry
+fn focused(entry: &Entry) -> bool {
+    focus_in(&the_window(), entry)
 }
 
-fn is_ancestor(w: *mut GtkWidget, of: *mut GtkWidget) -> bool {
-    // SAFETY: widgets
-    unsafe { g::gtk_widget_is_ancestor(w, of) != 0 }
-}
-
-fn focus() -> *mut GtkWidget {
-    // SAFETY: the window of the test
-    unsafe { g::gtk_root_get_focus(THE_WIN.get().cast()) }
-}
-
-fn modified(b: *mut g::GtkTextBuffer) -> bool {
-    // SAFETY: a buffer
-    unsafe { g::gtk_text_buffer_get_modified(b) != 0 }
+fn modified(b: &TextBuffer) -> bool {
+    b.is_modified()
 }
 
 // ---------------------------------------------------------------------------
@@ -477,134 +384,129 @@ fn open() {
     let a = file_in("a.txt", Some("one\ntwo\n"));
     let dos = file_in("dos.txt", Some("x\r\ny"));
     let org = file_in("plan.org", Some("* TODO\n"));
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        // A text file: a tab of the preview notebook, current and focused
-        open_file(app, "a.txt", &a);
-        assert_eq!((*app).editors.borrow().len(), 1);
-        let t = crate::support::editor::list_tabs(&(*app).editors).remove(0);
-        assert_eq!(crate::support::text(&(*t).name).as_deref(), Some("a.txt"));
-        assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(a.as_str()));
-        assert!((*t).nb.ptr() == (*app).notebook.ptr());
-        assert_text((*t).buffer.ptr(), "one\ntwo"); // the final break kept apart
-        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
-        assert_eq!((*t).line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
-        assert!(!modified((*t).buffer.ptr()));
-        assert!(!(*t).is_buffer.get());
-        assert_eq!((*t).mode.get(), EDITOR_MODE_NOTEPAD);
-        assert_eq!(page_of((*app).notebook.ptr(), &t), 1);
-        assert_eq!(cur_page((*app).notebook.ptr()), 1);
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &t));
-        let (line, index) = cursor(&t);
-        assert_eq!(line, 0);
-        assert_eq!(index, 0);
-        assert!((&(*app).workspaces)[0].editors.borrow().is_empty()); // the shown workspace's tabs are the application's
-        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), 1);
-        assert!(events_now().contains("[chrome]"));
-        events_clear();
-        // Again: the same tab, made current
-        set_page((*app).notebook.ptr(), 0);
-        (*app).set_last_focused(None);
-        open_file(app, "a.txt", &a);
-        assert_eq!((*app).editors.borrow().len(), 1);
-        assert_eq!(cur_page((*app).notebook.ptr()), 1);
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &t));
-        // CRLF, no final break; an Org file in Org mode
-        open_file(app, "dos.txt", &dos);
-        let d = find_tab(app, Some(&dos)).expect("a tab");
-        assert_eq!((*d).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-        assert_eq!((*d).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
-        assert_eq!(page_of((*app).notebook.ptr(), &d), 2);
-        (*app).default_editor_mode.set(EDITOR_MODE_VIM);
-        open_file(app, "plan.org", &org);
-        let o = find_tab(app, Some(&org)).expect("a tab");
-        assert_eq!((*o).mode.get(), EDITOR_MODE_ORGMODE);
-        (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-        // find_tab: any spelling of the path; none
-        let odd = format!("{}/./sub/../a.txt", dir().to_string_lossy());
-        assert!(crate::support::editor::is_tab(find_tab(app, Some(&odd)), &t));
-        assert!(find_tab(app, Some("/nonexistent/a.txt")).is_none());
-        assert!(find_tab(app, None).is_none());
-        // Missing: said in the viewer
-        let gone = path_in("gone.txt");
-        open_file(app, "gone.txt", &gone);
-        assert_text((*app).buffer.ptr(), "[ Cannot read: gone.txt ]");
-        assert_eq!((*app).editors.borrow().len(), 3);
-        // Too large: said
-        let big = file_in("big.txt", None);
-        {
-            use std::io::{Seek, SeekFrom, Write};
-            let mut f = std::fs::File::create(&big).expect("created");
-            assert_eq!(f.seek(SeekFrom::Start(2 * 1024 * 1024)).expect("seek"), 2 * 1024 * 1024);
-            f.write_all(b"x").expect("written");
-        }
-        open_file(app, "big.txt", &big);
-        assert_text((*app).buffer.ptr(), "[ big.txt is too large to edit (2097153 bytes, limit 2097152) ]");
-        assert_eq!((*app).editors.borrow().len(), 3);
-        // Media: the viewer shown on the preview, no tab
-        let png = path_in("pic.png");
-        write_bytes(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
-        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
-        events_clear();
-        open_file(app, "pic.png", &png);
-        assert!(visible((*app).viewer_box.ptr()));
-        assert_eq!(cur_page((*app).notebook.ptr()), 0);
-        assert_eq!((*app).editors.borrow().len(), 3);
-        assert!(events_now().contains("[chrome][rebuilt]"));
-        // The preview's kind when it shows the file: an image kind previews a
-        // text file, a text kind opens
-        let txt = file_in("shown.txt", Some("text\n"));
-        shows(app, Some(&txt), FILE_KIND_IMAGE);
-        set_page((*app).notebook.ptr(), 1);
-        open_file(app, "shown.txt", &txt);
-        assert!(find_tab(app, Some(&txt)).is_none());
-        assert_eq!(cur_page((*app).notebook.ptr()), 0);
-        preview_state_set_detected(app, FILE_KIND_TEXT, std::ptr::null(), std::ptr::null());
-        open_file(app, "shown.txt", &txt);
-        assert!(find_tab(app, Some(&txt)).is_some());
-        shows(app, None, FILE_KIND_TEXT);
-        // A binary file: refused (a notice); another encoding: converted
-        let bin = path_in("data.bin");
-        write_bytes(&bin, b"\x00\x01\x02\xff\x00");
-        open_file(app, "data.bin", &bin);
-        assert!(find_tab(app, Some(&bin)).is_none());
-        assert_eq!(notice(app).as_deref(), Some("data.bin is a binary file: previewed, not edited"));
-        let latin = path_in("latin.txt");
-        write_bytes(&latin, b"caf\xe9\n");
-        open_file(app, "latin.txt", &latin);
-        let l = find_tab(app, Some(&latin)).expect("a tab");
-        let lt = text_of((*l).buffer.ptr()); // valid UTF-8: a Rust String
-        assert!(lt.starts_with("caf") && lt.len() > 3);
-        let n = notice(app).unwrap_or_default();
-        assert!(n.contains("latin.txt read as "));
-        assert!(n.ends_with(": saving writes UTF-8"));
-        // No notebook: nothing
-        let nb = (*app).notebook.ptr();
-        (*app).notebook.clear();
-        (*app).set_last_focused(None);
-        let c = file_in("c.txt", Some("c"));
-        open_file(app, "c.txt", &c);
-        assert!(find_tab(app, Some(&c)).is_none());
-        (*app).notebook.set_ptr(nb);
-        // Just the limit: opened
-        let mut full = String::new();
-        while full.len() < 2 * 1024 * 1024 {
-            full.push_str("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n");
-        }
-        assert_eq!(full.len(), 2 * 1024 * 1024);
-        let limit = file_in("limit.txt", Some(&full));
-        open_file(app, "limit.txt", &limit);
-        assert!(find_tab(app, Some(&limit)).is_some());
+    // A text file: a tab of the preview notebook, current and focused
+    open_file(app, "a.txt", &a);
+    assert_eq!(app.editors.borrow().len(), 1);
+    let t = list_tabs(&app.editors).remove(0);
+    assert_eq!(text(&t.name).as_deref(), Some("a.txt"));
+    assert_eq!(text(&t.path).as_deref(), Some(a.as_str()));
+    assert!(nb_of(&t) == notebook(app));
+    assert_text(&buffer(&t), "one\ntwo"); // the final break kept apart
+    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+    assert_eq!(t.line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
+    assert!(!modified(&buffer(&t)));
+    assert!(!t.is_buffer.get());
+    assert_eq!(t.mode.get(), EDITOR_MODE_NOTEPAD);
+    assert_eq!(page_of(&notebook(app), &t), 1);
+    assert_eq!(cur_page(&notebook(app)), 1);
+    assert!(is_tab(app.last_focused(), &t));
+    let (line, index) = cursor(&t);
+    assert_eq!(line, 0);
+    assert_eq!(index, 0);
+    assert!(app.workspaces[0].editors.borrow().is_empty()); // the shown workspace's tabs are the application's
+    assert_eq!(app.workspaces[0].notebook_page.get(), 1);
+    assert!(events_now().contains("[chrome]"));
+    events_clear();
+    // Again: the same tab, made current
+    set_page(&notebook(app), 0);
+    app.set_last_focused(None);
+    open_file(app, "a.txt", &a);
+    assert_eq!(app.editors.borrow().len(), 1);
+    assert_eq!(cur_page(&notebook(app)), 1);
+    assert!(is_tab(app.last_focused(), &t));
+    // CRLF, no final break; an Org file in Org mode
+    open_file(app, "dos.txt", &dos);
+    let d = find_tab(app, &dos).expect("a tab");
+    assert_eq!(d.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
+    assert_eq!(d.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
+    assert_eq!(page_of(&notebook(app), &d), 2);
+    app.default_editor_mode.set(EDITOR_MODE_VIM);
+    open_file(app, "plan.org", &org);
+    let o = find_tab(app, &org).expect("a tab");
+    assert_eq!(o.mode.get(), EDITOR_MODE_ORGMODE);
+    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    // find_tab: any spelling of the path; none
+    let odd = format!("{}/./sub/../a.txt", dir().to_string_lossy());
+    assert!(is_tab(find_tab(app, &odd), &t));
+    assert!(find_tab(app, "/nonexistent/a.txt").is_none());
+    // Missing: said in the viewer
+    let gone = path_in("gone.txt");
+    open_file(app, "gone.txt", &gone);
+    assert_text(&app.buffer.get().unwrap(), "[ Cannot read: gone.txt ]");
+    assert_eq!(app.editors.borrow().len(), 3);
+    // Too large: said
+    let big = file_in("big.txt", None);
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut f = std::fs::File::create(&big).expect("created");
+        assert_eq!(f.seek(SeekFrom::Start(2 * 1024 * 1024)).expect("seek"), 2 * 1024 * 1024);
+        f.write_all(b"x").expect("written");
     }
+    open_file(app, "big.txt", &big);
+    assert_text(&app.buffer.get().unwrap(), "[ big.txt is too large to edit (2097153 bytes, limit 2097152) ]");
+    assert_eq!(app.editors.borrow().len(), 3);
+    // Media: the viewer shown on the preview, no tab
+    let png = path_in("pic.png");
+    write_bytes(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
+    slot(&app.viewer_box).set_visible(false);
+    events_clear();
+    open_file(app, "pic.png", &png);
+    assert!(visible(slot(&app.viewer_box)));
+    assert_eq!(cur_page(&notebook(app)), 0);
+    assert_eq!(app.editors.borrow().len(), 3);
+    assert!(events_now().contains("[chrome][rebuilt]"));
+    // The preview's kind when it shows the file: an image kind previews a
+    // text file, a text kind opens
+    let txt = file_in("shown.txt", Some("text\n"));
+    shows(app, Some(&txt), FILE_KIND_IMAGE);
+    set_page(&notebook(app), 1);
+    open_file(app, "shown.txt", &txt);
+    assert!(find_tab(app, &txt).is_none());
+    assert_eq!(cur_page(&notebook(app)), 0);
+    preview_state::set_detected(app, FILE_KIND_TEXT, None, None);
+    open_file(app, "shown.txt", &txt);
+    assert!(find_tab(app, &txt).is_some());
+    shows(app, None, FILE_KIND_TEXT);
+    // A binary file: refused (a notice); another encoding: converted
+    let bin = path_in("data.bin");
+    write_bytes(&bin, b"\x00\x01\x02\xff\x00");
+    open_file(app, "data.bin", &bin);
+    assert!(find_tab(app, &bin).is_none());
+    assert_eq!(notice(app).as_deref(), Some("data.bin is a binary file: previewed, not edited"));
+    let latin = path_in("latin.txt");
+    write_bytes(&latin, b"caf\xe9\n");
+    open_file(app, "latin.txt", &latin);
+    let l = find_tab(app, &latin).expect("a tab");
+    let lt = text_of(&buffer(&l)); // valid UTF-8: a Rust String
+    assert!(lt.starts_with("caf") && lt.len() > 3);
+    let n = notice(app).unwrap_or_default();
+    assert!(n.contains("latin.txt read as "));
+    assert!(n.ends_with(": saving writes UTF-8"));
+    // No notebook: nothing
+    let nb = notebook(app);
+    app.notebook.clear();
+    app.set_last_focused(None);
+    let c = file_in("c.txt", Some("c"));
+    open_file(app, "c.txt", &c);
+    assert!(find_tab(app, &c).is_none());
+    app.notebook.set(Some(nb.upcast_ref()));
+    // Just the limit: opened
+    let mut full = String::new();
+    while full.len() < 2 * 1024 * 1024 {
+        full.push_str("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n");
+    }
+    assert_eq!(full.len(), 2 * 1024 * 1024);
+    let limit = file_in("limit.txt", Some(&full));
+    open_file(app, "limit.txt", &limit);
+    assert!(find_tab(app, &limit).is_some());
     world_free();
 }
 
-unsafe fn on_hook(_app: App, name: *const c_char, full: *const c_char, dedicated: c_int) -> c_int {
-    // SAFETY: C strings
-    let (name, full) = unsafe { (borrowed(name).unwrap_or(""), borrowed(full).unwrap_or("")) };
-    let base = base_of(full);
-    HOOKED.with(|h| h.borrow_mut().push_str(&format!("[hook {name} {base} {dedicated}]")));
-    HOOK_TAKES.get() as c_int
+fn on_hook(_app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool {
+    let name = String::from_utf8_lossy(name.unwrap_or_default());
+    let base = base_of(&String::from_utf8_lossy(full));
+    HOOKED.with(|h| h.borrow_mut().push_str(&format!("[hook {name} {base} {}]", dedicated as i32)));
+    HOOK_TAKES.get()
 }
 
 fn hooked_now() -> String {
@@ -619,71 +521,66 @@ fn hook_and_dedicated() {
     HOOKED.with(|h| h.borrow_mut().clear());
     let a = file_in("a.txt", Some("a\n"));
     let b = file_in("b.txt", Some("b\n"));
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        // The hook takes the file: no tab; the focus kept where asked
-        editor_set_open_hook(Some(on_hook));
-        HOOK_TAKES.set(true);
-        let keep = g::gtk_entry_new();
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), keep);
-        open_file(app, "a.txt", &a);
-        assert!((*app).editors.borrow().is_empty());
-        assert!(open_dedicated(app, "b.txt", Some(&b), keep).is_none());
-        assert_eq!(hooked_now(), "[hook a.txt a.txt 0][hook b.txt b.txt 1]");
-        let f = focus();
-        assert!(!f.is_null() && (f == keep || is_ancestor(f, keep)));
-        assert!((*app).editors.borrow().is_empty());
-        // Declined: opened; open: not asked again
-        HOOK_TAKES.set(false);
-        HOOKED.with(|h| h.borrow_mut().clear());
-        open_file(app, "a.txt", &a);
-        let ta = find_tab(app, Some(&a)).expect("a tab");
-        open_file(app, "a.txt", &a);
-        assert_eq!(hooked_now(), "[hook a.txt a.txt 0]");
-        editor_set_open_hook(None);
-        // Dedicated: opened in the panel, its notebook made and shown; the
-        // focus in the tab, or kept
-        events_clear();
-        let tb = open_dedicated(app, "b.txt", Some(&b), null_mut()).expect("a tab");
-        assert!((*tb).nb.ptr() != (*app).notebook.ptr());
-        assert!(is_ancestor((*tb).nb.ptr(), (*app).editor_box.ptr()));
-        assert!(visible((*app).editor_box.ptr()));
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &tb));
-        assert!(open_dedicated(app, "b.txt", None, null_mut()).is_none());
-        let gone = path_in("gone.txt");
-        assert!(open_dedicated(app, "gone.txt", Some(&gone), null_mut()).is_none());
-        // Again from the preview: moved to the panel, the focus kept
-        g::gtk_widget_grab_focus(keep);
-        (*app).set_last_focused(Some(&ta));
-        assert!(crate::support::editor::is_tab(open_dedicated(app, "a.txt", Some(&a), keep), &ta));
-        assert!((*ta).nb.ptr() == (*tb).nb.ptr());
-        let f = focus();
-        assert!(!f.is_null() && (f == keep || is_ancestor(f, keep)));
-        // Docked back: every tab in the preview; then to the panel again
-        (*app).editor_dedicated.set(true);
-        events_clear();
-        editor_toggle_dedicated(app);
-        assert!((*ta).nb.ptr() == (*app).notebook.ptr());
-        assert!((*tb).nb.ptr() == (*app).notebook.ptr());
-        assert!(events_now().starts_with("[layout]"));
-        assert!(events_now().contains("[rebuilt]"));
-        editor_set_dedicated(app, 1);
-        assert!((*ta).nb.ptr() != (*app).notebook.ptr());
-        assert!((*tb).nb.ptr() == (*ta).nb.ptr());
-        // the tab in front kept in front (each move makes the moved one current)
-        set_page((*ta).nb.ptr(), g::gtk_notebook_page_num((*ta).nb.ptr().cast(), (*ta).container.ptr()));
-        g::gtk_widget_grab_focus((*ta).view.ptr());
-        (*app).set_last_focused(Some(&ta));
-        editor_set_dedicated(app, 0);
-        assert!((*ta).nb.ptr() == (*app).notebook.ptr());
-        assert_eq!(cur_page((*app).notebook.ptr()), page_of((*app).notebook.ptr(), &ta));
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &ta));
-        let nb = (*app).notebook.ptr();
-        (*app).notebook.clear();
-        editor_set_dedicated(app, 1); // no preview notebook: nothing
-        (*app).notebook.set_ptr(nb);
-        assert!((*ta).nb.ptr() == (*app).notebook.ptr());
-    }
+    // The hook takes the file: no tab; the focus kept where asked
+    editor_set_open_hook(Some(on_hook));
+    HOOK_TAKES.set(true);
+    let keep = Entry::new();
+    viewer_box(app).append(&keep);
+    open_file(app, "a.txt", &a);
+    assert!(app.editors.borrow().is_empty());
+    assert!(open_dedicated(app, "b.txt", Some(&b), Some(&keep)).is_none());
+    assert_eq!(hooked_now(), "[hook a.txt a.txt 0][hook b.txt b.txt 1]");
+    assert!(focused(&keep));
+    assert!(app.editors.borrow().is_empty());
+    // Declined: opened; open: not asked again
+    HOOK_TAKES.set(false);
+    HOOKED.with(|h| h.borrow_mut().clear());
+    open_file(app, "a.txt", &a);
+    let ta = find_tab(app, &a).expect("a tab");
+    open_file(app, "a.txt", &a);
+    assert_eq!(hooked_now(), "[hook a.txt a.txt 0]");
+    editor_set_open_hook(None);
+    // Dedicated: opened in the panel, its notebook made and shown; the
+    // focus in the tab, or kept
+    events_clear();
+    let tb = open_dedicated(app, "b.txt", Some(&b), None).expect("a tab");
+    assert!(nb_of(&tb) != notebook(app));
+    assert!(nb_of(&tb).is_ancestor(&slot(&app.editor_box)));
+    assert!(visible(slot(&app.editor_box)));
+    assert!(is_tab(app.last_focused(), &tb));
+    assert!(open_dedicated(app, "b.txt", None, None).is_none());
+    let gone = path_in("gone.txt");
+    assert!(open_dedicated(app, "gone.txt", Some(&gone), None).is_none());
+    // Again from the preview: moved to the panel, the focus kept
+    keep.grab_focus();
+    app.set_last_focused(Some(&ta));
+    assert!(is_tab(open_dedicated(app, "a.txt", Some(&a), Some(&keep)), &ta));
+    assert!(nb_of(&ta) == nb_of(&tb));
+    assert!(focused(&keep));
+    // Docked back: every tab in the preview; then to the panel again
+    app.editor_dedicated.set(true);
+    events_clear();
+    editor_toggle_dedicated(app);
+    assert!(nb_of(&ta) == notebook(app));
+    assert!(nb_of(&tb) == notebook(app));
+    assert!(events_now().starts_with("[layout]"));
+    assert!(events_now().contains("[rebuilt]"));
+    editor_set_dedicated(app, 1);
+    assert!(nb_of(&ta) != notebook(app));
+    assert!(nb_of(&tb) == nb_of(&ta));
+    // the tab in front kept in front (each move makes the moved one current)
+    set_page(&nb_of(&ta), page_of(&nb_of(&ta), &ta));
+    view(&ta).grab_focus();
+    app.set_last_focused(Some(&ta));
+    editor_set_dedicated(app, 0);
+    assert!(nb_of(&ta) == notebook(app));
+    assert_eq!(cur_page(&notebook(app)), page_of(&notebook(app), &ta));
+    assert!(is_tab(app.last_focused(), &ta));
+    let nb = notebook(app);
+    app.notebook.clear();
+    editor_set_dedicated(app, 1); // no preview notebook: nothing
+    app.notebook.set(Some(nb.upcast_ref()));
+    assert!(nb_of(&ta) == notebook(app));
     world_free();
 }
 
@@ -692,110 +589,106 @@ fn buffers() {
         return;
     }
     let app = world_new();
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        // Untitled: the first free number, an extension; no notebook: none
-        let u1 = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_EMACS).expect("a tab");
-        assert_eq!(crate::support::text(&(*u1).name).as_deref(), Some("Untitled-1"));
-        assert!(!(*u1).path.is_set());
-        assert_eq!((*u1).mode.get(), EDITOR_MODE_EMACS);
-        assert_eq!((*u1).line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
-        assert_eq!((*u1).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
-        assert!(!(*u1).is_buffer.get());
-        let u2 = editor_open_untitled_as(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD, c".md".as_ptr()).expect("a tab");
-        assert_eq!(crate::support::text(&(*u2).name).as_deref(), Some("Untitled-1.md"));
-        let u3 = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
-        assert_eq!(crate::support::text(&(*u3).name).as_deref(), Some("Untitled-2"));
-        assert!(editor_open_untitled(app, null_mut(), EDITOR_MODE_NOTEPAD).is_none());
-        assert_eq!(page_of((*app).notebook.ptr(), &u3), 3);
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &u3));
-        // In a notebook of its own; the dedicated panel hidden: shown
-        let own = g::gtk_notebook_new();
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), own);
-        (*app).editor_dedicated.set(true);
-        events_clear();
-        let u4 = editor_open_untitled(app, own.cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &u4));
-        assert!(visible((*app).editor_box.ptr()));
-        assert!(events_now().contains("[rebuilt]"));
-        (*app).editor_dedicated.set(false);
-        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
-        (*app).set_last_focused(Some(&u3));
-        // A named buffer: once; its mode
-        let s = editor_open_buffer(app, c"*scratch*".as_ptr(), EDITOR_MODE_EMACS).expect("a tab");
-        assert!((*s).is_buffer.get());
-        assert!(!(*s).path.is_set());
-        assert_eq!((*s).mode.get(), EDITOR_MODE_EMACS);
-        set_page((*app).notebook.ptr(), 0);
-        assert!(crate::support::editor::is_tab(editor_open_buffer(app, c"*scratch*".as_ptr(), EDITOR_MODE_VIM), &s));
-        assert_eq!(cur_page((*app).notebook.ptr()), page_of((*app).notebook.ptr(), &s));
-        assert!(editor_open_buffer(app, std::ptr::null(), EDITOR_MODE_EMACS).is_none());
-        let nb = (*app).notebook.ptr();
-        (*app).notebook.clear();
-        (*app).set_last_focused(None);
-        assert!(editor_open_buffer(app, c"*other*".as_ptr(), EDITOR_MODE_EMACS).is_none());
-        (*app).notebook.set_ptr(nb);
-        // A note: saved as it changes
-        let cfg_dir = lookin::core::app_paths::app_notes_path().to_string_lossy().into_owned();
-        let cfg = format!("{cfg_dir}/test_editor-notes.txt");
-        let _ = std::fs::create_dir_all(&cfg_dir);
-        set_contents(&cfg, "note\n");
-        open_file(app, "notes.txt", &cfg);
-        let n = find_tab(app, Some(&cfg)).expect("a tab");
-        assert!((*n).is_buffer.get());
-        set_text((*n).buffer.ptr(), "changed");
-        assert!(!modified((*n).buffer.ptr())); // written at once
-        assert_eq!(read(&cfg), "changed\n");
-        // save_all_buffers: the buffers with a file written
-        (*n).is_buffer.set(false); // (not at once)
-        set_text((*n).buffer.ptr(), "later");
-        (*n).is_buffer.set(true);
-        editor_save_all_buffers(app);
-        assert!(!modified((*n).buffer.ptr()));
-        assert_eq!(read(&cfg), "later\n");
-        // One that cannot be written (a folder in its place): still modified,
-        // the reason told, asked before it closes
-        std::fs::remove_file(&cfg).unwrap();
-        std::fs::create_dir(&cfg).unwrap();
-        set_text((*n).buffer.ptr(), "unwritten");
-        assert!(modified((*n).buffer.ptr()));
-        assert!(notice(app).unwrap_or_default().starts_with("Cannot save notes.txt: "));
-        editor_save_all_buffers(app);
-        assert!(modified((*n).buffer.ptr()));
-        ANSWER.set(0);
-        let answers = add_answer_timeout();
-        assert!(!editor_confirm_discard(app, &n));
-        glib::ffi::g_source_remove(answers);
-        // Written again once it can be
-        std::fs::remove_dir(&cfg).unwrap();
-        assert!(editor_confirm_discard(app, &n));
-        assert!(!modified((*n).buffer.ptr()));
-        assert_eq!(read(&cfg), "unwritten\n");
-        // Another file of the configuration folder is no note
-        let other = format!("{}/test_editor.ini", borrowed(glib::ffi::g_get_user_config_dir()).unwrap_or(""));
-        set_contents(&other, "a\n");
-        open_file(app, "test_editor.ini", &other);
-        let o = find_tab(app, Some(&other)).expect("a tab");
-        assert!(!(*o).is_buffer.get());
-        set_text((*o).buffer.ptr(), "b");
-        assert!(modified((*o).buffer.ptr()));
-        assert_eq!(read(&other), "a\n");
-        g::gtk_text_buffer_set_modified((*o).buffer.ptr(), 0);
-        editor_close_tab(app, &o);
-        let _ = std::fs::remove_file(&other);
-        // A new tab while dedicated and the panel hidden: the panel shown, the
-        // workspace dedicated too
-        (*app).editor_dedicated.set(true);
-        app.workspaces[0].editor_dedicated.set(false);
-        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
-        assert!(editor_open_buffer(app, c"*new*".as_ptr(), EDITOR_MODE_EMACS).is_some());
-        assert!(visible((*app).editor_box.ptr()));
-        assert!((&(*app).workspaces)[0].editor_dedicated.get());
-        (*app).editor_dedicated.set(false);
-        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
-        // the handler without a tab
-        let _ = std::fs::remove_file(&cfg);
-    }
+    // Untitled: the first free number, an extension; no notebook: none
+    let u1 = untitled(app, Some(&notebook(app)), EDITOR_MODE_EMACS).expect("a tab");
+    assert_eq!(text(&u1.name).as_deref(), Some("Untitled-1"));
+    assert!(!u1.path.is_set());
+    assert_eq!(u1.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(u1.line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
+    assert_eq!(u1.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+    assert!(!u1.is_buffer.get());
+    let u2 = open_untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD, Some(b".md")).expect("a tab");
+    assert_eq!(text(&u2.name).as_deref(), Some("Untitled-1.md"));
+    let u3 = untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD).expect("a tab");
+    assert_eq!(text(&u3.name).as_deref(), Some("Untitled-2"));
+    assert!(untitled(app, None, EDITOR_MODE_NOTEPAD).is_none());
+    assert_eq!(page_of(&notebook(app), &u3), 3);
+    assert!(is_tab(app.last_focused(), &u3));
+    // In a notebook of its own; the dedicated panel hidden: shown
+    let own = Notebook::new();
+    viewer_box(app).append(&own);
+    app.editor_dedicated.set(true);
+    events_clear();
+    let u4 = untitled(app, Some(&own), EDITOR_MODE_NOTEPAD).expect("a tab");
+    assert!(is_tab(app.last_focused(), &u4));
+    assert!(visible(slot(&app.editor_box)));
+    assert!(events_now().contains("[rebuilt]"));
+    app.editor_dedicated.set(false);
+    slot(&app.editor_box).set_visible(false);
+    app.set_last_focused(Some(&u3));
+    // A named buffer: once; its mode
+    let s = open_buffer(app, b"*scratch*", EDITOR_MODE_EMACS).expect("a tab");
+    assert!(s.is_buffer.get());
+    assert!(!s.path.is_set());
+    assert_eq!(s.mode.get(), EDITOR_MODE_EMACS);
+    set_page(&notebook(app), 0);
+    assert!(is_tab(open_buffer(app, b"*scratch*", EDITOR_MODE_VIM), &s));
+    assert_eq!(cur_page(&notebook(app)), page_of(&notebook(app), &s));
+    let nb = notebook(app);
+    app.notebook.clear();
+    app.set_last_focused(None);
+    assert!(open_buffer(app, b"*other*", EDITOR_MODE_EMACS).is_none());
+    app.notebook.set(Some(nb.upcast_ref()));
+    // A note: saved as it changes
+    let cfg_dir = lookin::core::app_paths::app_notes_path().to_string_lossy().into_owned();
+    let cfg = format!("{cfg_dir}/test_editor-notes.txt");
+    let _ = std::fs::create_dir_all(&cfg_dir);
+    set_contents(&cfg, "note\n");
+    open_file(app, "notes.txt", &cfg);
+    let n = find_tab(app, &cfg).expect("a tab");
+    assert!(n.is_buffer.get());
+    set_text(&buffer(&n), "changed");
+    assert!(!modified(&buffer(&n))); // written at once
+    assert_eq!(read(&cfg), "changed\n");
+    // save_all_buffers: the buffers with a file written
+    n.is_buffer.set(false); // (not at once)
+    set_text(&buffer(&n), "later");
+    n.is_buffer.set(true);
+    editor_save_all_buffers(app);
+    assert!(!modified(&buffer(&n)));
+    assert_eq!(read(&cfg), "later\n");
+    // One that cannot be written (a folder in its place): still modified,
+    // the reason told, asked before it closes
+    std::fs::remove_file(&cfg).unwrap();
+    std::fs::create_dir(&cfg).unwrap();
+    set_text(&buffer(&n), "unwritten");
+    assert!(modified(&buffer(&n)));
+    assert!(notice(app).unwrap_or_default().starts_with("Cannot save notes.txt: "));
+    editor_save_all_buffers(app);
+    assert!(modified(&buffer(&n)));
+    ANSWER.set(0);
+    let answers = add_answer_timeout();
+    assert!(!editor_confirm_discard(app, &n));
+    answers.remove();
+    // Written again once it can be
+    std::fs::remove_dir(&cfg).unwrap();
+    assert!(editor_confirm_discard(app, &n));
+    assert!(!modified(&buffer(&n)));
+    assert_eq!(read(&cfg), "unwritten\n");
+    // Another file of the configuration folder is no note
+    let other = glib::user_config_dir().join("test_editor.ini").to_string_lossy().into_owned();
+    set_contents(&other, "a\n");
+    open_file(app, "test_editor.ini", &other);
+    let o = find_tab(app, &other).expect("a tab");
+    assert!(!o.is_buffer.get());
+    set_text(&buffer(&o), "b");
+    assert!(modified(&buffer(&o)));
+    assert_eq!(read(&other), "a\n");
+    buffer(&o).set_modified(false);
+    editor_close_tab(app, &o);
+    let _ = std::fs::remove_file(&other);
+    // A new tab while dedicated and the panel hidden: the panel shown, the
+    // workspace dedicated too
+    app.editor_dedicated.set(true);
+    app.workspaces[0].editor_dedicated.set(false);
+    slot(&app.editor_box).set_visible(false);
+    assert!(open_buffer(app, b"*new*", EDITOR_MODE_EMACS).is_some());
+    assert!(visible(slot(&app.editor_box)));
+    assert!(app.workspaces[0].editor_dedicated.get());
+    app.editor_dedicated.set(false);
+    slot(&app.editor_box).set_visible(false);
+    // the handler without a tab
+    let _ = std::fs::remove_file(&cfg);
     world_free();
 }
 
@@ -805,56 +698,47 @@ fn open_at() {
     }
     let app = world_new();
     let a = file_in("a.txt", Some("first\nsecond é line\nlast\n"));
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        // Not open: opened, the cursor placed and focused
-        let t = open_at_path(app, Some(&a), 1, 3).expect("a tab");
-        let (line, index) = cursor(&t);
-        assert_eq!(line, 1);
-        assert_eq!(index, 3);
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &t));
-        // Clamped: the last line, the line's end; negative: the start
-        assert!(crate::support::editor::is_tab(open_at_path(app, Some(&a), 9, 99), &t));
-        assert_eq!(cursor(&t), (2, 4));
-        open_at_path(app, Some(&a), 1, 99);
-        assert_eq!(cursor(&t), (1, 14));
-        open_at_path(app, Some(&a), -3, -2);
-        assert_eq!(cursor(&t), (0, 0));
-        // Inside "é" (bytes 7 and 8): its start
-        open_at_path(app, Some(&a), 1, 8);
-        assert_eq!(cursor(&t), (1, 7));
-        // Already open elsewhere: switched to
-        set_page((*app).notebook.ptr(), 0);
-        (*app).set_last_focused(None);
-        assert!(crate::support::editor::is_tab(open_at_path(app, Some(&a), 0, 2), &t));
-        assert_eq!(cur_page((*app).notebook.ptr()), 1);
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &t));
-        // Missing, a folder, NULL: nothing
-        let gone = path_in("gone.txt");
-        set_text((*app).buffer.ptr(), "");
-        assert!(open_at_path(app, Some(&gone), 0, 0).is_none());
-        assert!(open_at_path(app, Some(&dir().to_string_lossy()), 0, 0).is_none());
-        assert_text((*app).buffer.ptr(), ""); // not tried: nothing said
-        assert!(open_at_path(app, None, 0, 0).is_none());
-        // A media file: previewed only
-        let png = path_in("pic.png");
-        write_bytes(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
-        assert!(open_at_path(app, Some(&png), 0, 0).is_none());
-        // center_cursor: scrolls a long text to the cursor
-        let mut lines = String::new();
-        for i in 0..400 {
-            lines.push_str(&format!("line {i}\n"));
-        }
-        let longf = file_in("long.txt", Some(&lines));
-        let lt = open_at_path(app, Some(&longf), 300, 0).expect("a tab");
-        let v = g::gtk_scrollable_get_vadjustment((*lt).view.ptr().cast());
-        let mut i = 0;
-        while i < 100 && g::gtk_adjustment_get_value(v) == 0.0 {
-            spin(20);
-            i += 1;
-        }
-        assert!(g::gtk_adjustment_get_value(v) > 0.0);
+    // Not open: opened, the cursor placed and focused
+    let t = open_at_path(app, &a, 1, 3).expect("a tab");
+    let (line, index) = cursor(&t);
+    assert_eq!(line, 1);
+    assert_eq!(index, 3);
+    assert!(is_tab(app.last_focused(), &t));
+    // Clamped: the last line, the line's end; negative: the start
+    assert!(is_tab(open_at_path(app, &a, 9, 99), &t));
+    assert_eq!(cursor(&t), (2, 4));
+    open_at_path(app, &a, 1, 99);
+    assert_eq!(cursor(&t), (1, 14));
+    open_at_path(app, &a, -3, -2);
+    assert_eq!(cursor(&t), (0, 0));
+    // Inside "é" (bytes 7 and 8): its start
+    open_at_path(app, &a, 1, 8);
+    assert_eq!(cursor(&t), (1, 7));
+    // Already open elsewhere: switched to
+    set_page(&notebook(app), 0);
+    app.set_last_focused(None);
+    assert!(is_tab(open_at_path(app, &a, 0, 2), &t));
+    assert_eq!(cur_page(&notebook(app)), 1);
+    assert!(is_tab(app.last_focused(), &t));
+    // Missing, a folder: nothing
+    let gone = path_in("gone.txt");
+    set_text(&app.buffer.get().unwrap(), "");
+    assert!(open_at_path(app, &gone, 0, 0).is_none());
+    assert!(open_at_path(app, &dir().to_string_lossy(), 0, 0).is_none());
+    assert_text(&app.buffer.get().unwrap(), ""); // not tried: nothing said
+    // A media file: previewed only
+    let png = path_in("pic.png");
+    write_bytes(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
+    assert!(open_at_path(app, &png, 0, 0).is_none());
+    // center_cursor: scrolls a long text to the cursor
+    let mut lines = String::new();
+    for i in 0..400 {
+        lines.push_str(&format!("line {i}\n"));
     }
+    let longf = file_in("long.txt", Some(&lines));
+    let lt = open_at_path(app, &longf, 300, 0).expect("a tab");
+    let v = view(&lt).vadjustment().unwrap();
+    assert!(crate::support::wait_for(Duration::from_secs(2), || v.value() > 0.0));
     world_free();
 }
 
@@ -864,75 +748,63 @@ fn views() {
     }
     let app = world_new();
     let a = file_in("a.txt", Some("abc\n"));
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        open_file(app, "a.txt", &a);
-        let t = find_tab(app, Some(&a)).expect("a tab");
-        // Line numbers toggled
-        let numbers = diff_gutter_get_line_numbers((*t).view.ptr());
-        editor_toggle_line_numbers(app, Some(&t));
-        assert_eq!(diff_gutter_get_line_numbers((*t).view.ptr()) != 0, numbers == 0);
-        (*app).set_last_focused(Some(&t));
-        editor_toggle_line_numbers(app, None); // the current tab
-        assert_eq!(diff_gutter_get_line_numbers((*t).view.ptr()), numbers);
-        // Split: the preview tab moved to the panel first, a second view of
-        // the file in a notebook right of it, alike
-        g::gtk_text_view_set_wrap_mode((*t).view.ptr().cast(), g::GTK_WRAP_WORD);
-        editor_split_tab(app, Some(&t), EDITOR_MOVE_RIGHT);
-        assert_eq!((*app).editors.borrow().len(), 2);
-        let v = last_tab(app);
-        assert!((*t).nb.ptr() != (*app).notebook.ptr());
-        assert!((*v).buffer.ptr() == (*t).buffer.ptr());
-        assert_eq!(crate::support::text(&(*v).path).as_deref(), Some(a.as_str()));
-        assert_eq!(crate::support::text(&(*v).name).as_deref(), Some("a.txt"));
-        assert!((*v).nb.ptr() != (*t).nb.ptr());
-        assert_eq!(g::gtk_text_view_get_wrap_mode((*v).view.ptr().cast()), g::GTK_WRAP_WORD);
-        assert_eq!(diff_gutter_get_line_numbers((*v).view.ptr()), diff_gutter_get_line_numbers((*t).view.ptr()));
-        let paned = g::gtk_widget_get_parent((*v).nb.ptr());
-        assert!(glib::gobject_ffi::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
-        assert!(g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL);
-        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*v).nb.ptr());
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &v));
-        // find_tab: the view in use
-        assert!(crate::support::editor::is_tab(find_tab(app, Some(&a)), &v));
-        // Down, left, up
-        editor_split_tab(app, Some(&t), EDITOR_MOVE_DOWN);
-        let w = last_tab(app);
-        let paned = g::gtk_widget_get_parent((*w).nb.ptr());
-        assert!(g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_VERTICAL);
-        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*w).nb.ptr());
-        editor_split_tab(app, Some(&t), EDITOR_MOVE_LEFT);
-        let x = last_tab(app);
-        let paned = g::gtk_widget_get_parent((*x).nb.ptr());
-        assert!(g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL);
-        assert!(g::gtk_paned_get_start_child(paned.cast()) == (*x).nb.ptr());
-        editor_split_tab(app, Some(&t), EDITOR_MOVE_UP);
-        let y = last_tab(app);
-        let paned = g::gtk_widget_get_parent((*y).nb.ptr());
-        assert!(g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_VERTICAL);
-        assert!(g::gtk_paned_get_start_child(paned.cast()) == (*y).nb.ptr());
-        // The others closed: t focused
-        assert_eq!(editor_close_other_views(app, &t), 4);
-        assert_eq!((*app).editors.borrow().len(), 1);
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &t));
-        assert_eq!(editor_close_other_views(app, &t), 0);
-        // add_view into a notebook
-        let z = editor_add_view(app, &t, (*t).nb.ptr().cast()).expect("a tab");
-        assert!((*z).nb.ptr() == (*t).nb.ptr());
-        assert!((*z).buffer.ptr() == (*t).buffer.ptr());
-        assert_eq!(editor_close_other_views(app, &z), 1);
-        // No tab given: the current one
-        (*app).set_last_focused(Some(&z)); // (t closed above)
-        editor_split_tab(app, None, EDITOR_MOVE_RIGHT);
-        assert_eq!((*app).editors.borrow().len(), 2);
-        assert_eq!(editor_close_other_views(app, &z), 1);
-        (*app).set_last_focused(None);
-        let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
-        editor_split_tab(app, None, EDITOR_MOVE_RIGHT);
-        *(*app).editors.borrow_mut() = editors;
-        assert_eq!((*app).editors.borrow().len(), 1);
-        editor_toggle_line_numbers(app, None);
-    }
+    open_file(app, "a.txt", &a);
+    let t = find_tab(app, &a).expect("a tab");
+    // Line numbers toggled
+    let numbers = numbered(&t);
+    editor_toggle_line_numbers(app, Some(&t));
+    assert_eq!(numbered(&t), !numbers);
+    app.set_last_focused(Some(&t));
+    editor_toggle_line_numbers(app, None); // the current tab
+    assert_eq!(numbered(&t), numbers);
+    // Split: the preview tab moved to the panel first, a second view of
+    // the file in a notebook right of it, alike
+    view(&t).set_wrap_mode(WrapMode::Word);
+    editor_split_tab(app, Some(&t), EDITOR_MOVE_RIGHT);
+    assert_eq!(app.editors.borrow().len(), 2);
+    let v = last_tab(app);
+    assert!(nb_of(&t) != notebook(app));
+    assert!(buffer(&v) == buffer(&t));
+    assert_eq!(text(&v.path).as_deref(), Some(a.as_str()));
+    assert_eq!(text(&v.name).as_deref(), Some("a.txt"));
+    assert!(nb_of(&v) != nb_of(&t));
+    assert_eq!(view(&v).wrap_mode(), WrapMode::Word);
+    assert_eq!(numbered(&v), numbered(&t));
+    assert_eq!(placed(&nb_of(&v)), (Orientation::Horizontal, false));
+    assert!(is_tab(app.last_focused(), &v));
+    // find_tab: the view in use
+    assert!(is_tab(find_tab(app, &a), &v));
+    // Down, left, up
+    editor_split_tab(app, Some(&t), EDITOR_MOVE_DOWN);
+    let w = last_tab(app);
+    assert_eq!(placed(&nb_of(&w)), (Orientation::Vertical, false));
+    editor_split_tab(app, Some(&t), EDITOR_MOVE_LEFT);
+    let x = last_tab(app);
+    assert_eq!(placed(&nb_of(&x)), (Orientation::Horizontal, true));
+    editor_split_tab(app, Some(&t), EDITOR_MOVE_UP);
+    let y = last_tab(app);
+    assert_eq!(placed(&nb_of(&y)), (Orientation::Vertical, true));
+    // The others closed: t focused
+    assert_eq!(editor_close_other_views(app, &t), 4);
+    assert_eq!(app.editors.borrow().len(), 1);
+    assert!(is_tab(app.last_focused(), &t));
+    assert_eq!(editor_close_other_views(app, &t), 0);
+    // add_view into a notebook
+    let z = add_view(app, &t, &nb_of(&t)).expect("a tab");
+    assert!(nb_of(&z) == nb_of(&t));
+    assert!(buffer(&z) == buffer(&t));
+    assert_eq!(editor_close_other_views(app, &z), 1);
+    // No tab given: the current one
+    app.set_last_focused(Some(&z)); // (t closed above)
+    editor_split_tab(app, None, EDITOR_MOVE_RIGHT);
+    assert_eq!(app.editors.borrow().len(), 2);
+    assert_eq!(editor_close_other_views(app, &z), 1);
+    app.set_last_focused(None);
+    let editors = std::mem::take(&mut *app.editors.borrow_mut());
+    editor_split_tab(app, None, EDITOR_MOVE_RIGHT);
+    *app.editors.borrow_mut() = editors;
+    assert_eq!(app.editors.borrow().len(), 1);
+    editor_toggle_line_numbers(app, None);
     world_free();
 }
 
@@ -941,87 +813,84 @@ fn current_and_switch() {
         return;
     }
     let app = world_new();
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        assert!(editor_current_tab(app).is_none());
-        let a = file_in("a.txt", Some("a\n"));
-        let b = file_in("b.txt", Some("b\n"));
-        open_file(app, "a.txt", &a);
-        open_file(app, "b.txt", &b);
-        let ta = find_tab(app, Some(&a)).expect("a tab");
-        let tb = find_tab(app, Some(&b)).expect("a tab");
-        // The last focused; a stale one forgotten: the focused view, else the
-        // current page, else the first
-        (*app).set_last_focused(Some(&ta));
-        assert!(crate::support::editor::is_tab(editor_current_tab(app), &ta));
-        (*app).set_last_focused(None); // no tab
-        g::gtk_widget_grab_focus((*tb).view.ptr());
-        assert!(crate::support::editor::is_tab(editor_current_tab(app), &tb));
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &tb));
-        (*app).set_last_focused(None);
-        let other = g::gtk_entry_new();
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), other);
-        g::gtk_widget_grab_focus(other);
-        set_page((*app).notebook.ptr(), 2);
-        (*app).set_last_focused(None);
-        assert!(crate::support::editor::is_tab(editor_current_tab(app), &tb)); // the preview's page
-        set_page((*app).notebook.ptr(), 0);
-        (*app).set_last_focused(None);
-        g::gtk_widget_grab_focus(other);
-        let stale = EditorTab::new_tab();
-        (*app).set_last_focused(Some(&stale));
-        assert!(crate::support::editor::is_tab(editor_current_tab(app), &ta)); // the first
-        assert!((*app).last_focused().is_none()); // the stale one forgotten
-        // The panel's current page first when shown
-        open_dedicated(app, "b.txt", Some(&b), null_mut());
-        g::gtk_widget_grab_focus(other);
-        set_page((*app).notebook.ptr(), 1);
-        (*app).set_last_focused(None);
-        assert!(crate::support::editor::is_tab(editor_current_tab(app), &tb));
-        // switch-page: the workspace's page, the tab last focused, the status
-        // refreshed once
-        editor_set_dedicated(app, 0);
-        set_page((*app).notebook.ptr(), 0);
-        spin(20);
-        (*app).set_last_focused(None);
-        events_clear();
-        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), &tb));
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &tb));
-        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook.ptr(), &tb));
-        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), &ta));
-        spin_events();
-        assert_eq!(events_now(), "[status]");
-        events_clear();
-        // Not while a workspace switches
-        (*app).switching_ws.set(true);
-        set_page((*app).notebook.ptr(), 0);
-        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook.ptr(), &ta));
-        (*app).switching_ws.set(false);
-        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), &ta));
-        // Back to the preview showing a modified tab's file: not written, the
-        // preview made stale; a note: written; paused: not stale
-        shows(app, Some(&a), FILE_KIND_TEXT);
-        set_text((*ta).buffer.ptr(), "edited");
-        events_clear();
-        set_page((*app).notebook.ptr(), 0);
-        assert!(modified((*ta).buffer.ptr()));
-        assert_ne!(read(&a), "edited\n");
-        assert!(events_now().contains("[stale]"));
-        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), &ta));
-        (*ta).is_buffer.set(true);
-        set_page((*app).notebook.ptr(), 0);
-        assert!(!modified((*ta).buffer.ptr()));
-        assert_eq!(read(&a), "edited\n");
-        (*ta).is_buffer.set(false);
-        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), &ta));
-        (*ta).preview_paused.set(true);
-        (*app).file_dirty.set(true);
-        events_clear();
-        set_page((*app).notebook.ptr(), 0);
-        assert!(!(*app).file_dirty.get());
-        assert!(!events_now().contains("[stale]"));
-        (*ta).preview_paused.set(false);
-    }
+    assert!(editor_current_tab(app).is_none());
+    let a = file_in("a.txt", Some("a\n"));
+    let b = file_in("b.txt", Some("b\n"));
+    open_file(app, "a.txt", &a);
+    open_file(app, "b.txt", &b);
+    let ta = find_tab(app, &a).expect("a tab");
+    let tb = find_tab(app, &b).expect("a tab");
+    // The last focused; a stale one forgotten: the focused view, else the
+    // current page, else the first
+    app.set_last_focused(Some(&ta));
+    assert!(is_tab(editor_current_tab(app), &ta));
+    app.set_last_focused(None); // no tab
+    view(&tb).grab_focus();
+    assert!(is_tab(editor_current_tab(app), &tb));
+    assert!(is_tab(app.last_focused(), &tb));
+    app.set_last_focused(None);
+    let other = Entry::new();
+    viewer_box(app).append(&other);
+    other.grab_focus();
+    set_page(&notebook(app), 2);
+    app.set_last_focused(None);
+    assert!(is_tab(editor_current_tab(app), &tb)); // the preview's page
+    set_page(&notebook(app), 0);
+    app.set_last_focused(None);
+    other.grab_focus();
+    let stale = tab_new(None, None);
+    app.set_last_focused(Some(&stale));
+    assert!(is_tab(editor_current_tab(app), &ta)); // the first
+    assert!(app.last_focused().is_none()); // the stale one forgotten
+    // The panel's current page first when shown
+    open_dedicated(app, "b.txt", Some(&b), None);
+    other.grab_focus();
+    set_page(&notebook(app), 1);
+    app.set_last_focused(None);
+    assert!(is_tab(editor_current_tab(app), &tb));
+    // switch-page: the workspace's page, the tab last focused, the status
+    // refreshed once
+    editor_set_dedicated(app, 0);
+    set_page(&notebook(app), 0);
+    spin(20);
+    app.set_last_focused(None);
+    events_clear();
+    set_page(&notebook(app), page_of(&notebook(app), &tb));
+    assert!(is_tab(app.last_focused(), &tb));
+    assert_eq!(app.workspaces[0].notebook_page.get(), page_of(&notebook(app), &tb));
+    set_page(&notebook(app), page_of(&notebook(app), &ta));
+    spin_events();
+    assert_eq!(events_now(), "[status]");
+    events_clear();
+    // Not while a workspace switches
+    app.switching_ws.set(true);
+    set_page(&notebook(app), 0);
+    assert_eq!(app.workspaces[0].notebook_page.get(), page_of(&notebook(app), &ta));
+    app.switching_ws.set(false);
+    set_page(&notebook(app), page_of(&notebook(app), &ta));
+    // Back to the preview showing a modified tab's file: not written, the
+    // preview made stale; a note: written; paused: not stale
+    shows(app, Some(&a), FILE_KIND_TEXT);
+    set_text(&buffer(&ta), "edited");
+    events_clear();
+    set_page(&notebook(app), 0);
+    assert!(modified(&buffer(&ta)));
+    assert_ne!(read(&a), "edited\n");
+    assert!(events_now().contains("[stale]"));
+    set_page(&notebook(app), page_of(&notebook(app), &ta));
+    ta.is_buffer.set(true);
+    set_page(&notebook(app), 0);
+    assert!(!modified(&buffer(&ta)));
+    assert_eq!(read(&a), "edited\n");
+    ta.is_buffer.set(false);
+    set_page(&notebook(app), page_of(&notebook(app), &ta));
+    ta.preview_paused.set(true);
+    app.file_dirty.set(true);
+    events_clear();
+    set_page(&notebook(app), 0);
+    assert!(!app.file_dirty.get());
+    assert!(!events_now().contains("[stale]"));
+    ta.preview_paused.set(false);
     world_free();
 }
 
@@ -1034,81 +903,78 @@ fn close() {
     let a = file_in("a.txt", Some("a\n"));
     let b = file_in("b.txt", Some("b\n"));
     let c = file_in("c.txt", Some("c\n"));
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        open_file(app, "a.txt", &a);
-        open_file(app, "b.txt", &b);
-        open_file(app, "c.txt", &c);
-        let ta = find_tab(app, Some(&a)).expect("a tab");
-        let tb = find_tab(app, Some(&b)).expect("a tab");
-        // Unmodified: closed without a question
-        editor_close_tab(app, &tb);
-        assert!(find_tab(app, Some(&b)).is_none());
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 3);
-        // Modified: asked; Cancel keeps it, OK closes
-        set_text((*ta).buffer.ptr(), "changed");
-        assert!(modified((*ta).buffer.ptr()));
-        ANSWER.set(0);
-        QUIET_STATUS.set(true); // (the status refreshed as the question goes)
-        events_clear();
-        editor_close_tab(app, &ta);
-        events_are("[asked a.txt has unsaved changes. Close anyway?]");
-        assert!(crate::support::editor::is_tab(find_tab(app, Some(&a)), &ta));
-        assert!(!editor_confirm_discard(app, &ta));
-        events_are("[asked a.txt has unsaved changes. Close anyway?]");
-        assert!(!confirm_discard_tabs(app, &app.editors.borrow().clone()));
-        events_are("[asked a.txt has unsaved changes. Close anyway?]");
-        ANSWER.set(1);
-        assert!(confirm_discard_tabs(app, &app.editors.borrow().clone()));
-        events_are("[asked a.txt has unsaved changes. Close anyway?]");
-        // a second view keeps the changes: no question
-        let v = editor_add_view(app, &ta, (*app).notebook.ptr().cast()).expect("a tab");
-        assert!(editor_confirm_discard(app, &ta));
-        let both = [ta.clone(), v.clone()];
-        ANSWER.set(0);
-        events_clear();
-        assert!(confirm_discard_tabs(app, &both)); // the twin keeps them
-        events_are("");
-        editor_close_tab(app, &v);
-        assert!(!events_now().contains("[asked")); // not asked
-        events_clear();
-        ANSWER.set(1);
-        editor_close_tab(app, &ta);
-        assert!(find_tab(app, Some(&a)).is_none());
-        events_clear();
-        // A buffer with a file: written when it closes
-        let tc = find_tab(app, Some(&c)).expect("a tab");
-        (*tc).is_buffer.set(true);
-        set_text((*tc).buffer.ptr(), "kept"); // (written at once too)
-        editor_close_page(app, page_of((*app).notebook.ptr(), &tc));
-        assert!(find_tab(app, Some(&c)).is_none());
-        assert_eq!(read(&c), "kept\n");
-        // The current tab; the preview's file closed: the preview stale
-        open_file(app, "b.txt", &b);
-        shows(app, Some(&b), FILE_KIND_TEXT);
-        (*app).file_dirty.set(true);
-        events_clear();
-        editor_close_current(app);
-        assert!((*app).editors.borrow().is_empty());
-        assert!(!(*app).file_dirty.get());
-        assert!(events_now().contains("[stale]"));
-        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), 0);
-        editor_close_current(app);
-        editor_close_page(app, 0); // the preview: no tab
-        editor_close_page(app, -1);
-        // The panel left empty: hidden
-        open_dedicated(app, "b.txt", Some(&b), null_mut());
-        assert!(visible((*app).editor_box.ptr()));
-        (*app).file_dirty.set(true); // (the preview shows b.txt: made stale)
-        events_clear();
-        editor_close_tab(app, &find_tab(app, Some(&b)).expect("a tab"));
-        assert!(!(*app).file_dirty.get());
-        assert!(events_now().contains("[stale]"));
-        assert!(!visible((*app).editor_box.ptr()));
-        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
-        ANSWER.set(-1);
-        QUIET_STATUS.set(false);
-    }
+    open_file(app, "a.txt", &a);
+    open_file(app, "b.txt", &b);
+    open_file(app, "c.txt", &c);
+    let ta = find_tab(app, &a).expect("a tab");
+    let tb = find_tab(app, &b).expect("a tab");
+    // Unmodified: closed without a question
+    editor_close_tab(app, &tb);
+    assert!(find_tab(app, &b).is_none());
+    assert_eq!(notebook(app).n_pages(), 3);
+    // Modified: asked; Cancel keeps it, OK closes
+    set_text(&buffer(&ta), "changed");
+    assert!(modified(&buffer(&ta)));
+    ANSWER.set(0);
+    QUIET_STATUS.set(true); // (the status refreshed as the question goes)
+    events_clear();
+    editor_close_tab(app, &ta);
+    events_are("[asked a.txt has unsaved changes. Close anyway?]");
+    assert!(is_tab(find_tab(app, &a), &ta));
+    assert!(!editor_confirm_discard(app, &ta));
+    events_are("[asked a.txt has unsaved changes. Close anyway?]");
+    assert!(!confirm_discard_tabs(app, &app.editors.borrow().clone()));
+    events_are("[asked a.txt has unsaved changes. Close anyway?]");
+    ANSWER.set(1);
+    assert!(confirm_discard_tabs(app, &app.editors.borrow().clone()));
+    events_are("[asked a.txt has unsaved changes. Close anyway?]");
+    // a second view keeps the changes: no question
+    let v = add_view(app, &ta, &notebook(app)).expect("a tab");
+    assert!(editor_confirm_discard(app, &ta));
+    let both = [ta.clone(), v.clone()];
+    ANSWER.set(0);
+    events_clear();
+    assert!(confirm_discard_tabs(app, &both)); // the twin keeps them
+    events_are("");
+    editor_close_tab(app, &v);
+    assert!(!events_now().contains("[asked")); // not asked
+    events_clear();
+    ANSWER.set(1);
+    editor_close_tab(app, &ta);
+    assert!(find_tab(app, &a).is_none());
+    events_clear();
+    // A buffer with a file: written when it closes
+    let tc = find_tab(app, &c).expect("a tab");
+    tc.is_buffer.set(true);
+    set_text(&buffer(&tc), "kept"); // (written at once too)
+    editor_close_page(app, page_of(&notebook(app), &tc));
+    assert!(find_tab(app, &c).is_none());
+    assert_eq!(read(&c), "kept\n");
+    // The current tab; the preview's file closed: the preview stale
+    open_file(app, "b.txt", &b);
+    shows(app, Some(&b), FILE_KIND_TEXT);
+    app.file_dirty.set(true);
+    events_clear();
+    editor_close_current(app);
+    assert!(app.editors.borrow().is_empty());
+    assert!(!app.file_dirty.get());
+    assert!(events_now().contains("[stale]"));
+    assert_eq!(app.workspaces[0].notebook_page.get(), 0);
+    editor_close_current(app);
+    editor_close_page(app, 0); // the preview: no tab
+    editor_close_page(app, -1);
+    // The panel left empty: hidden
+    open_dedicated(app, "b.txt", Some(&b), None);
+    assert!(visible(slot(&app.editor_box)));
+    app.file_dirty.set(true); // (the preview shows b.txt: made stale)
+    events_clear();
+    editor_close_tab(app, &find_tab(app, &b).expect("a tab"));
+    assert!(!app.file_dirty.get());
+    assert!(events_now().contains("[stale]"));
+    assert!(!visible(slot(&app.editor_box)));
+    assert!(slot(&app.editor_box).first_child().is_none());
+    ANSWER.set(-1);
+    QUIET_STATUS.set(false);
     world_free();
 }
 
@@ -1119,38 +985,34 @@ fn workspace() {
     let app = world_new();
     let a = file_in("a.txt", Some("a\n"));
     let b = file_in("b.txt", Some("b\n"));
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        open_file(app, "a.txt", &a);
-        open_dedicated(app, "b.txt", Some(&b), null_mut());
-        let ta = find_tab(app, Some(&a)).expect("a tab");
-        let tb = find_tab(app, Some(&b)).expect("a tab");
-        let panel_nb = (*tb).nb.ptr();
-        // Detached: the preview keeps its own page, the panel's content taken
-        let editors = crate::support::editor::list_tabs(&(*app).editors);
-        let panel = editor_detach_tabs(app);
-        assert!(!panel.is_null());
-        assert!((*app).editors.borrow().is_empty());
-        assert!(!(*app).editor_notebook.is_set());
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
-        assert!(is_ancestor(panel_nb, panel) || panel == panel_nb);
-        // Attached back
-        editor_attach_tabs(app, editors.clone(), panel);
-        assert!(crate::support::editor::same_tabs(&crate::support::editor::list_tabs(&(*app).editors), &editors));
-        assert_eq!(page_of((*app).notebook.ptr(), &ta), 1);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()) == panel);
-        assert!((*app).editor_notebook.ptr() == panel_nb);
-        // Freed: the window's pages gone, the last focused forgotten
-        (*app).set_last_focused(Some(&ta));
-        let editors = (*app).editors.borrow().clone();
-        editor_free_tabs(app, editors, 1);
-        (*app).editors.borrow_mut().clear();
-        app.workspaces[0].editors.borrow_mut().clear();
-        assert!((*app).last_focused().is_none());
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
-    }
+    open_file(app, "a.txt", &a);
+    open_dedicated(app, "b.txt", Some(&b), None);
+    let ta = find_tab(app, &a).expect("a tab");
+    let tb = find_tab(app, &b).expect("a tab");
+    let panel_nb = nb_of(&tb);
+    // Detached: the preview keeps its own page, the panel's content taken
+    let editors = list_tabs(&app.editors);
+    let panel = detach_tabs(app).expect("the panel");
+    assert!(app.editors.borrow().is_empty());
+    assert!(!app.editor_notebook.is_set());
+    assert_eq!(notebook(app).n_pages(), 1);
+    assert!(slot(&app.editor_box).first_child().is_none());
+    assert!(panel_nb.is_ancestor(&panel) || panel == panel_nb);
+    // Attached back
+    attach_tabs(app, editors.clone(), Some(panel.clone()));
+    assert!(same_tabs(&list_tabs(&app.editors), &editors));
+    assert_eq!(page_of(&notebook(app), &ta), 1);
+    assert!(slot(&app.editor_box).first_child() == Some(panel));
+    assert!(slot(&app.editor_notebook) == panel_nb);
+    // Freed: the window's pages gone, the last focused forgotten
+    app.set_last_focused(Some(&ta));
+    let editors = app.editors.borrow().clone();
+    editor_free_tabs(app, editors, 1);
+    app.editors.borrow_mut().clear();
+    app.workspaces[0].editors.borrow_mut().clear();
+    assert!(app.last_focused().is_none());
+    assert_eq!(notebook(app).n_pages(), 1);
+    assert!(slot(&app.editor_box).first_child().is_none());
     world_free();
 }
 
@@ -1163,135 +1025,129 @@ fn save() {
     let a = file_in("a.md", Some("old\r\nline\r\n"));
     let tex = file_in("doc.tex", Some("x\n"));
     let c = file_in("code.c", Some("int x;\n"));
-    // SAFETY: the app, its tabs and widgets
-    unsafe {
-        assert_eq!(editor_save_current(app), 0); // no tab
-        open_file(app, "a.md", &a);
-        spin(30); // (the status refreshed after the switch)
-        let t = find_tab(app, Some(&a)).expect("a tab");
-        set_text((*t).buffer.ptr(), "new\nlines");
-        shows(app, None, FILE_KIND_TEXT); // (the preview elsewhere)
-        events_clear();
-        // Written with the file's final break; the preview of
-        // a renderable file updated
-        assert_ne!(editor_save_current(app), 0);
-        assert_eq!(read(&a), "new\nlines\r\n"); // the lines as they are, the final break kept
-        assert!(!modified((*t).buffer.ptr()));
-        events_are("[files][preview a.md a.md raw 0 zoom 1.0 from editor][stale][status]");
-        // Shown already: stale only
-        assert!(editor_save_current_force(app));
-        events_are("[files][stale][status]");
-        // Focused again, its file shown already: nothing; another file shown:
-        // this one shown
-        g::gtk_widget_grab_focus((*app).text_view.ptr());
-        spin(30);
-        events_clear();
-        g::gtk_widget_grab_focus((*t).view.ptr());
-        events_are("[status]"); // (the status follows the focus)
-        g::gtk_widget_grab_focus((*app).text_view.ptr());
-        shows(app, Some(&tex), FILE_KIND_TEXT);
-        g::gtk_widget_grab_focus((*t).view.ptr());
-        events_are("[preview a.md a.md raw 0 zoom 1.0 from editor][stale][status][status]");
-        // Paused: no preview
-        editor_set_preview_paused(app, &t, true);
-        let ca = cstr(&a);
-        assert!(editor_preview_paused(app, Some(ca.to_bytes())));
-        assert_ne!(editor_save_current(app), 0);
-        events_are("[files]");
-        events_clear();
-        editor_set_preview_paused(app, &t, false); // what was saved meanwhile shown
-        events_are("[stale][status]");
-        // Changed on disk: asked (Cancel: not written)
-        set_contents(&a, "other\n");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        set_contents(&a, "other text\n");
-        set_text((*t).buffer.ptr(), "mine");
-        ANSWER.set(0);
-        events_clear();
-        assert_eq!(editor_save_current(app), 0);
-        // (the watch may ask again as it sees the change)
-        assert!(events_now().starts_with("[asked File Changed on Disk]"));
-        events_clear();
-        assert_eq!(read(&a), "other text\n");
-        assert!(editor_save_current_force(app)); // force: written
-        assert_eq!(read(&a), "mine\r\n");
-        // A LaTeX document: its PDF built, not previewed
-        events_clear();
-        assert!(!latex_build_exists(app));
-        open_file(app, "doc.tex", &tex);
-        assert!(latex_build_exists(app)); // its PDF looked for
-        spin(30); // (the status refreshed after the switch)
-        events_clear();
-        assert_ne!(editor_save_current(app), 0);
-        events_are("[files][latex saved doc.tex]");
-        assert_ne!(editor_tab_updates_preview(&find_tab(app, Some(&tex)).expect("a tab")), 0);
-        // Code: no preview update
-        open_file(app, "code.c", &c);
-        spin(30); // (the status refreshed after the switch)
-        let tc = find_tab(app, Some(&c)).expect("a tab");
-        assert_eq!(editor_tab_updates_preview(&tc), 0);
-        assert_ne!(editor_tab_updates_preview(&t), 0);
-        events_clear();
-        assert_ne!(editor_save_current(app), 0);
-        events_are("[files]"); // (not a .tex file: nothing compiled)
-        // Cannot write: a notice
-        let gone = dir().join("no").join("where.c").to_string_lossy().into_owned();
-        (*tc).path.set(lookin::glib::take(gstr(&gone)).as_deref());
-        editor_watch_record(&tc);
-        set_text((*tc).buffer.ptr(), "int y;");
-        events_clear();
-        assert!(editor_save_current_force(app));
-        events_are("[status]"); // (the notice shown)
-        assert!(modified((*tc).buffer.ptr()));
-        assert!(notice(app).unwrap_or_default().starts_with("Cannot save code.c: "));
-        // Save All: one that cannot be written does not stop the others
-        let all = file_in("all.txt", Some("x\n"));
-        open_file(app, "all.txt", &all);
-        let ta = find_tab(app, Some(&all)).expect("a tab");
-        set_text((*ta).buffer.ptr(), "saved with all");
-        editor_save_all(app);
-        assert!(!modified((*ta).buffer.ptr()));
-        assert_eq!(read(&all), "saved with all\n");
-        assert!(modified((*tc).buffer.ptr()));
-        assert!(notice(app).unwrap_or_default().starts_with("Cannot save code.c: "));
-        editor_close_tab(app, &ta);
-        events_clear();
-        // No path: nothing
-        let u = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
-        spin(30);
-        (*app).set_last_focused(Some(&u));
-        assert_eq!(editor_save_current(app), 0);
-        assert_eq!(editor_tab_updates_preview(&u), 0);
-        (*u).is_buffer.set(true);
-        (*u).path.set(lookin::glib::take(gstr(&a)).as_deref());
-        let uname = (*u).name.take();
-        (*u).name.set(lookin::glib::take(gstr("buffer.md")).as_deref());
-        assert_eq!(editor_tab_updates_preview(&u), 0); // a buffer
-        (*u).name.set(uname.as_deref());
-        (*u).path.clear();
-        (*u).path.clear();
-        (*u).is_buffer.set(false);
-        // Paused for every tab; for one file's views
-        editor_set_all_preview_paused(app, 1);
-        assert!((*tc).preview_paused.get() && (*t).preview_paused.get() && (*u).preview_paused.get());
-        editor_set_all_preview_paused(app, 0);
-        assert!(!((*tc).preview_paused.get() || (*t).preview_paused.get()));
-        let tv2 = editor_add_view(app, &t, (*app).notebook.ptr().cast()).expect("a tab");
-        editor_set_preview_paused(app, &tv2, true);
-        assert!((*t).preview_paused.get());
-        assert!(!(*tc).preview_paused.get());
-        let cc = cstr(&c);
-        assert!(!editor_preview_paused(app, Some(cc.to_bytes())));
-        assert!(!editor_preview_paused(app, None));
-        editor_set_preview_paused(app, &u, false); // no path
-        assert!((*t).preview_paused.get());
-        // tab_write to another path: written, the watch not moved
-        let copy = path_in("copy.md");
-        assert!(tab_write(&t, copy.as_bytes()).is_ok());
-        assert_eq!(read(&copy), "mine\r\n");
-        assert!(tab_write(&t, dir().to_string_lossy().as_bytes()).is_err()); // a folder
-        ANSWER.set(-1);
-    }
+    assert_eq!(editor_save_current(app), 0); // no tab
+    open_file(app, "a.md", &a);
+    spin(30); // (the status refreshed after the switch)
+    let t = find_tab(app, &a).expect("a tab");
+    set_text(&buffer(&t), "new\nlines");
+    shows(app, None, FILE_KIND_TEXT); // (the preview elsewhere)
+    events_clear();
+    // Written with the file's final break; the preview of
+    // a renderable file updated
+    assert_ne!(editor_save_current(app), 0);
+    assert_eq!(read(&a), "new\nlines\r\n"); // the lines as they are, the final break kept
+    assert!(!modified(&buffer(&t)));
+    events_are("[files][preview a.md a.md raw 0 zoom 1.0 from editor][stale][status]");
+    // Shown already: stale only
+    assert!(editor_save_current_force(app));
+    events_are("[files][stale][status]");
+    // Focused again, its file shown already: nothing; another file shown:
+    // this one shown
+    slot(&app.text_view).grab_focus();
+    spin(30);
+    events_clear();
+    view(&t).grab_focus();
+    events_are("[status]"); // (the status follows the focus)
+    slot(&app.text_view).grab_focus();
+    shows(app, Some(&tex), FILE_KIND_TEXT);
+    view(&t).grab_focus();
+    events_are("[preview a.md a.md raw 0 zoom 1.0 from editor][stale][status][status]");
+    // Paused: no preview
+    editor_set_preview_paused(app, &t, true);
+    assert!(editor_preview_paused(app, Some(a.as_bytes())));
+    assert_ne!(editor_save_current(app), 0);
+    events_are("[files]");
+    events_clear();
+    editor_set_preview_paused(app, &t, false); // what was saved meanwhile shown
+    events_are("[stale][status]");
+    // Changed on disk: asked (Cancel: not written)
+    set_contents(&a, "other\n");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    set_contents(&a, "other text\n");
+    set_text(&buffer(&t), "mine");
+    ANSWER.set(0);
+    events_clear();
+    assert_eq!(editor_save_current(app), 0);
+    // (the watch may ask again as it sees the change)
+    assert!(events_now().starts_with("[asked File Changed on Disk]"));
+    events_clear();
+    assert_eq!(read(&a), "other text\n");
+    assert!(editor_save_current_force(app)); // force: written
+    assert_eq!(read(&a), "mine\r\n");
+    // A LaTeX document: its PDF built, not previewed
+    events_clear();
+    assert!(!latex_build_exists(app));
+    open_file(app, "doc.tex", &tex);
+    assert!(latex_build_exists(app)); // its PDF looked for
+    spin(30); // (the status refreshed after the switch)
+    events_clear();
+    assert_ne!(editor_save_current(app), 0);
+    events_are("[files][latex saved doc.tex]");
+    assert_ne!(editor_tab_updates_preview(&find_tab(app, &tex).expect("a tab")), 0);
+    // Code: no preview update
+    open_file(app, "code.c", &c);
+    spin(30); // (the status refreshed after the switch)
+    let tc = find_tab(app, &c).expect("a tab");
+    assert_eq!(editor_tab_updates_preview(&tc), 0);
+    assert_ne!(editor_tab_updates_preview(&t), 0);
+    events_clear();
+    assert_ne!(editor_save_current(app), 0);
+    events_are("[files]"); // (not a .tex file: nothing compiled)
+    // Cannot write: a notice
+    let gone = dir().join("no").join("where.c").to_string_lossy().into_owned();
+    tc.path.set(Some(gone.as_bytes()));
+    editor_watch_record(&tc);
+    set_text(&buffer(&tc), "int y;");
+    events_clear();
+    assert!(editor_save_current_force(app));
+    events_are("[status]"); // (the notice shown)
+    assert!(modified(&buffer(&tc)));
+    assert!(notice(app).unwrap_or_default().starts_with("Cannot save code.c: "));
+    // Save All: one that cannot be written does not stop the others
+    let all = file_in("all.txt", Some("x\n"));
+    open_file(app, "all.txt", &all);
+    let ta = find_tab(app, &all).expect("a tab");
+    set_text(&buffer(&ta), "saved with all");
+    editor_save_all(app);
+    assert!(!modified(&buffer(&ta)));
+    assert_eq!(read(&all), "saved with all\n");
+    assert!(modified(&buffer(&tc)));
+    assert!(notice(app).unwrap_or_default().starts_with("Cannot save code.c: "));
+    editor_close_tab(app, &ta);
+    events_clear();
+    // No path: nothing
+    let u = untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD).expect("a tab");
+    spin(30);
+    app.set_last_focused(Some(&u));
+    assert_eq!(editor_save_current(app), 0);
+    assert_eq!(editor_tab_updates_preview(&u), 0);
+    u.is_buffer.set(true);
+    u.path.set(Some(a.as_bytes()));
+    let uname = u.name.take();
+    u.name.set(Some(b"buffer.md"));
+    assert_eq!(editor_tab_updates_preview(&u), 0); // a buffer
+    u.name.set(uname.as_deref());
+    u.path.clear();
+    u.is_buffer.set(false);
+    // Paused for every tab; for one file's views
+    editor_set_all_preview_paused(app, 1);
+    assert!(tc.preview_paused.get() && t.preview_paused.get() && u.preview_paused.get());
+    editor_set_all_preview_paused(app, 0);
+    assert!(!(tc.preview_paused.get() || t.preview_paused.get()));
+    let tv2 = add_view(app, &t, &notebook(app)).expect("a tab");
+    editor_set_preview_paused(app, &tv2, true);
+    assert!(t.preview_paused.get());
+    assert!(!tc.preview_paused.get());
+    assert!(!editor_preview_paused(app, Some(c.as_bytes())));
+    assert!(!editor_preview_paused(app, None));
+    editor_set_preview_paused(app, &u, false); // no path
+    assert!(t.preview_paused.get());
+    // tab_write to another path: written, the watch not moved
+    let copy = path_in("copy.md");
+    assert!(tab_write(&t, copy.as_bytes()).is_ok());
+    assert_eq!(read(&copy), "mine\r\n");
+    assert!(tab_write(&t, dir().to_string_lossy().as_bytes()).is_err()); // a folder
+    ANSWER.set(-1);
     world_free();
 }
 
@@ -1302,31 +1158,23 @@ fn modes_and_language() {
     let app = world_new();
     let a = file_in("a.c", Some("int x;\n"));
     open_file(app, "a.c", &a);
-    let t = find_tab(app, Some(&a)).expect("a tab");
+    let t = find_tab(app, &a).expect("a tab");
     editor_set_tab_mode(app, &t, EDITOR_MODE_EMACS);
-    assert_eq!((*t).mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(t.mode.get(), EDITOR_MODE_EMACS);
     editor_set_tab_mode(app, &t, EDITOR_MODE_VIM);
-    assert_eq!((*t).mode.get(), EDITOR_MODE_VIM);
+    assert_eq!(t.mode.get(), EDITOR_MODE_VIM);
     #[cfg(have_gsv)]
-    // SAFETY: the tab's live buffer, a GtkSourceBuffer
-    unsafe {
-        extern "C" {
-            fn gtk_source_buffer_get_language(buffer: *mut c_void) -> *mut c_void;
-            fn gtk_source_language_get_id(language: *mut c_void) -> *const c_char;
-            fn gtk_source_buffer_get_highlight_syntax(buffer: *mut c_void) -> c_int;
-        }
-        let buf: *mut c_void = (*t).buffer.ptr().cast();
-        let lang = gtk_source_buffer_get_language(buf);
-        assert!(!lang.is_null());
-        assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("c"));
-        editor_apply_language((*t).buffer.ptr(), c"notes.unknownext".as_ptr());
-        assert!(gtk_source_buffer_get_language(buf).is_null());
-        assert_eq!(gtk_source_buffer_get_highlight_syntax(buf), 0);
-        editor_apply_language((*t).buffer.ptr(), c"x.py".as_ptr());
-        assert_ne!(gtk_source_buffer_get_highlight_syntax(buf), 0);
-        assert!(borrowed(gtk_source_language_get_id(gtk_source_buffer_get_language(buf)))
-            .unwrap_or("")
-            .starts_with("python"));
+    {
+        use crate::support::gui::prop;
+        let b = buffer(&t);
+        let language = || prop::<Option<glib::Object>>(&b, "language").map(|l| prop::<String>(&l, "id"));
+        assert_eq!(language().as_deref(), Some("c"));
+        apply_language(&b, Some(b"notes.unknownext"));
+        assert_eq!(language(), None);
+        assert!(!prop::<bool>(&b, "highlight-syntax"));
+        apply_language(&b, Some(b"x.py"));
+        assert!(prop::<bool>(&b, "highlight-syntax"));
+        assert!(language().unwrap().starts_with("python"));
     }
     world_free();
 }

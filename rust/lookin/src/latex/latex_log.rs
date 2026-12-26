@@ -222,7 +222,7 @@ fn badbox_text(line: &[u8]) -> (Vec<u8>, i32) {
     let mut lineno = 0;
     for place in PLACES {
         if let Some(at) = find(place.as_bytes()) {
-            if cut.map_or(true, |c| at < c) {
+            if cut.is_none_or(|c| at < c) {
                 cut = Some(at);
                 lineno = glib::atoi(&line[at + place.len()..]);
             }

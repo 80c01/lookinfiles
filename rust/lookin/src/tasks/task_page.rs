@@ -358,7 +358,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     let label = icon_label(c"applications-engineering", Some(&tr("Build")));
     let page: Widget = page.upcast();
     let bp = Rc::new(BuildPage {
-        app: app,
+        app,
         page: page.downgrade(),
         label,
         header,

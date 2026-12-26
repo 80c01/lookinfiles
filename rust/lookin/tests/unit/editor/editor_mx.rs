@@ -2,22 +2,19 @@
 //! tabs (Notepad mode): their messages in the status label, the tagbar
 //! toggled, the Problems page opened, names that are not theirs refused.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
-use crate::support::app::{app_new, gstr, spin};
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, set_contents, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use crate::support::mode_state::mode_state_ptr;
-use lookin::editor::editor_modes_private::WidgetPtr;
-use crate::support::editor_raw::{editor_find_tab, editor_open_file};
+use crate::support::app::{app_new, label_page, new_notebook, spin};
+use crate::support::display::no_display;
+use crate::support::gui::window;
+use crate::support::{set_contents, setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Label, TextBuffer, Window};
+use lookin::core::app_types::{App, Tab};
+use lookin::editor::editor::{editor_tab_of_path, open_file};
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
+use lookin::editor::editor_modes_private::mode_state;
 use lookin::editor::editor_mx::*;
 use lookin::editor::editor_tagbar::editor_tagbar_shown;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "editor_mx",
@@ -36,11 +33,11 @@ fn mx_is_code(cmd: Option<&str>) -> bool {
 }
 
 fn run_ex(tab: &Tab, name: Option<&str>) -> bool {
-    editor_mx_run_ex(&tab, name.unwrap_or_default().as_bytes())
+    editor_mx_run_ex(tab, name.unwrap_or_default().as_bytes())
 }
 
 fn run_code(tab: &Tab, cmd: Option<&str>) {
-    editor_mx_run_code(&tab, cmd.unwrap_or_default().as_bytes());
+    editor_mx_run_code(tab, cmd.unwrap_or_default().as_bytes());
 }
 
 fn is_code() {
@@ -58,7 +55,8 @@ fn is_code() {
     for y in yes {
         assert!(mx_is_code(Some(y)), "{y}");
     }
-    let no = ["", "imenu", "lsp-find-", "flymake-", "LSP-RENAME", " lsp-rename", "lsp-rename ", "lsp-find-definition", "save-buffer"];
+    let no = ["", "imenu", "lsp-find-", "flymake-", "LSP-RENAME", " lsp-rename", "lsp-rename ", "lsp-find-definition",
+              "save-buffer"];
     for n in no {
         assert!(!mx_is_code(Some(n)), "{n}");
     }
@@ -67,61 +65,53 @@ fn is_code() {
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
+    win: Window,
     dir: PathBuf,
+    /// held for app.buffer
+    _buffer: TextBuffer,
 }
 
 impl World {
     fn new() -> World {
         let app = app_new();
-        // SAFETY: a zeroed AppData, GTK started
-        unsafe {
-            (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-            crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-            g::gtk_widget_set_size_request((*app).notebook.ptr(), 600, 400);
-            let win = window((*app).notebook.ptr());
-            (*app).window.set_ptr(win.cast());
-            let dir = tmp_dir("editor_mx_XXXXXX");
-            (*app).base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
-            World { app, win, dir }
-        }
+        let buffer = TextBuffer::new(None);
+        app.buffer.set(Some(&buffer));
+        let nb = new_notebook(app);
+        label_page(&nb, "preview", "Preview");
+        nb.set_size_request(600, 400);
+        let win = window(&nb);
+        app.window.set(Some(&win));
+        let dir = tmp_dir("editor_mx_XXXXXX");
+        app.base_dir.set(Some(dir.to_str().unwrap().as_bytes()));
+        World { app, win, dir, _buffer: buffer }
     }
 
     fn open_file(&self, name: &str, text: &str) -> Tab {
         let path = self.dir.join(name);
         set_contents(&path, text);
-        let (n, p) = (cstr(name), cstr(path.to_str().unwrap()));
-        // SAFETY: the world's AppData, C strings
-        let tab = unsafe {
-            editor_open_file(self.app, n.as_ptr(), p.as_ptr());
-            spin(50);
-            editor_find_tab(self.app, p.as_ptr()).expect("a tab")
-        };
-        tab
+        let path = path.to_str().unwrap().as_bytes();
+        open_file(self.app, Some(name.as_bytes()), Some(path));
+        spin(50);
+        editor_tab_of_path(self.app, path).expect("a tab")
     }
 
     fn clear(self) {
-        // SAFETY: the world's window
-        unsafe { g::gtk_window_destroy(self.win.cast()) };
+        self.win.destroy();
         spin(20);
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
-fn status_label(tab: &Tab) -> *mut GtkWidget {
-    // SAFETY: a live tab; its mode state is an EditorModeState
-    unsafe { (*mode_state_ptr(tab)).np_status_label.p() }
+fn status_label(tab: &Tab) -> Label {
+    mode_state(tab).and_then(|s| s.borrow().np_status_label.clone()).expect("the status label")
 }
 
 fn status(tab: &Tab) -> String {
-    // SAFETY: the status label of a live tab
-    unsafe { borrowed(g::gtk_label_get_text(status_label(tab).cast())).unwrap().to_string() }
+    status_label(tab).text().into()
 }
 
 fn status_clear(tab: &Tab) {
-    // SAFETY: the status label of a live tab
-    unsafe { g::gtk_label_set_text(status_label(tab).cast(), c"".as_ptr()) };
+    status_label(tab).set_text("");
 }
 
 fn text_file() {
@@ -130,7 +120,7 @@ fn text_file() {
     }
     let w = World::new();
     let tab = w.open_file("plain.txt", "just words\n");
-    assert_eq!((*tab).mode.get(), EDITOR_MODE_NOTEPAD);
+    assert_eq!(tab.mode.get(), EDITOR_MODE_NOTEPAD);
     assert!(run_ex(&tab, Some("TypeDefinition")));
     assert_eq!(status(&tab), "No code navigation for this file type");
     status_clear(&tab);
@@ -145,15 +135,15 @@ fn text_file() {
     run_code(&tab, None);
     assert_eq!(status(&tab), "");
     // The Problems page
-    assert!(!(*w.app).problems_page.is_set());
+    assert!(!w.app.problems_page.is_set());
     assert!(run_ex(&tab, Some("Problems")));
     spin(30);
-    assert!((*w.app).problems_page.is_set());
+    assert!(w.app.problems_page.is_set());
     w.clear();
 }
 
 fn shown(tab: &Tab) -> i32 {
-    editor_tagbar_shown(&tab)
+    editor_tagbar_shown(tab)
 }
 
 fn tagbar() {
@@ -161,7 +151,8 @@ fn tagbar() {
         return;
     }
     let w = World::new();
-    let tab = w.open_file("main.c", "static int helper(int x) {\n    return x;\n}\n\nint main(void) {\n    return helper(1);\n}\n");
+    let tab = w.open_file("main.c",
+                          "static int helper(int x) {\n    return x;\n}\n\nint main(void) {\n    return helper(1);\n}\n");
     let before = shown(&tab);
     run_code(&tab, Some("imenu-list-smart-toggle"));
     spin(30);

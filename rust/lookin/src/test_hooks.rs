@@ -9,7 +9,6 @@
 //! `test_hooks::VOLUME_MONITOR_GET.set(Some(fake))`.
 
 use gtk4::prelude::{EventControllerExt, GtkWindowExt, IsA};
-use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -56,31 +55,17 @@ pub fn volume_monitor() -> gtk4::gio::VolumeMonitor {
     VOLUME_MONITOR_GET.get().map_or_else(gtk4::gio::VolumeMonitor::get, |f| f())
 }
 
-extern "C" {
-    #[link_name = "gtk_gesture_set_state"]
-    fn real_gtk_gesture_set_state(gesture: *mut c_void, state: i32) -> i32;
-}
-
 /// The state set on a gesture: canvas_menu claims its right click; the
 /// test of canvas_menu records it (a press made by hand has no sequence)
-pub static GESTURE_SET_STATE: Hook<unsafe fn(*mut c_void, i32) -> i32> = Hook::new();
+pub static GESTURE_SET_STATE: Hook<fn(&gtk4::Gesture, gtk4::EventSequenceState) -> bool> = Hook::new();
 
-/// # Safety
-/// As gtk_gesture_set_state()
-pub unsafe fn gtk_gesture_set_state(gesture: *mut c_void, state: i32) -> i32 {
-    match GESTURE_SET_STATE.get() {
-        Some(f) => unsafe { f(gesture, state) },
-        None => unsafe { real_gtk_gesture_set_state(gesture, state) },
-    }
-}
-
-/// gtk_gesture_set_state() of a gesture, through the hook
+/// The state of a gesture set, through the hook
 pub fn gesture_set_state(gesture: &impl gtk4::prelude::IsA<gtk4::Gesture>, state: gtk4::EventSequenceState) -> bool {
-    use gtk4::glib::translate::{IntoGlib, ToGlibPtr};
-    let g: &gtk4::Gesture = gesture.as_ref();
-    let ptr: *mut gtk4::ffi::GtkGesture = g.to_glib_none().0;
-    // SAFETY: a live gesture and a state of the enum
-    unsafe { gtk_gesture_set_state(ptr.cast(), state.into_glib()) != 0 }
+    use gtk4::prelude::GestureExt;
+    match GESTURE_SET_STATE.get() {
+        Some(f) => f(gesture.as_ref(), state),
+        None => gesture.set_state(state),
+    }
 }
 
 /// The default application opened on a URI: bookmarks_menu opens a link
@@ -95,29 +80,16 @@ pub fn launch_default_for_uri(uri: &str) -> Result<(), gtk4::glib::Error> {
     }
 }
 
-extern "C" {
-    #[link_name = "gtk_label_set_text"]
-    fn real_gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_char);
-}
-
 /// The text of a message label of the editor modes (message_str(),
 /// emacs_echo(), vim's echo): the tests log the messages
-pub static LABEL_SET_TEXT: Hook<unsafe fn(*mut c_void, *const std::ffi::c_char)> = Hook::new();
+pub static LABEL_SET_TEXT: Hook<fn(&gtk4::Label, &str)> = Hook::new();
 
-/// # Safety
-/// As gtk_label_set_text()
-pub unsafe fn gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_char) {
-    match LABEL_SET_TEXT.get() {
-        Some(f) => unsafe { f(label, text) },
-        None => unsafe { real_gtk_label_set_text(label, text) },
-    }
-}
-
-/// gtk_label_set_text() through the LABEL_SET_TEXT hook, of a label
+/// gtk_label_set_text() through the LABEL_SET_TEXT hook
 pub fn label_set_text(label: &gtk4::Label, text: &str) {
-    let text = crate::glib::cstring(text.as_bytes());
-    // SAFETY: a live label, a C string
-    unsafe { gtk_label_set_text(gtk4::glib::object::ObjectType::as_ptr(label).cast(), text.as_ptr()) }
+    match LABEL_SET_TEXT.get() {
+        Some(f) => f(label, text),
+        None => label.set_text(text),
+    }
 }
 
 /// editor_fold's built-in scan in a worker thread: started (false), its
@@ -131,62 +103,29 @@ pub fn fold_scan_event(done: bool) {
     }
 }
 
-extern "C" {
-    #[link_name = "gtk_uri_launcher_launch"]
-    fn real_gtk_uri_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
-                                    callback: *mut c_void, data: *mut c_void);
-}
-
-/// A URI launched (callback a GAsyncReadyCallback passed as a pointer):
-/// editor_org's links and browser's addresses not for a tab; the tests
-/// of editor_org and browser log them
-pub static URI_LAUNCHER_LAUNCH: Hook<unsafe fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void, *mut c_void)> =
-    Hook::new();
-
-/// # Safety
-/// As gtk_uri_launcher_launch(), callback NULL or a GAsyncReadyCallback
-pub unsafe fn gtk_uri_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
-                                      callback: *mut c_void, data: *mut c_void) {
-    match URI_LAUNCHER_LAUNCH.get() {
-        Some(f) => unsafe { f(launcher, parent, cancellable, callback, data) },
-        None => unsafe { real_gtk_uri_launcher_launch(launcher, parent, cancellable, callback, data) },
-    }
-}
+/// A URI launched (launch_uri()): editor_org's links and browser's addresses
+/// not for a tab; the tests of editor_org and browser log them
+pub static URI_LAUNCHER_LAUNCH: Hook<fn(&str)> = Hook::new();
 
 /// Open uri with the default application (gtk_uri_launcher_launch(), no
 /// answer asked), through the URI_LAUNCHER_LAUNCH hook
 pub fn launch_uri(uri: &str, parent: Option<&gtk4::Window>) {
-    use gtk4::glib::object::ObjectType;
-    let launcher = gtk4::UriLauncher::new(uri);
-    let parent = parent.map_or(std::ptr::null_mut(), |w| w.as_ptr().cast());
-    // SAFETY: a live launcher, its parent NULL or a live window
-    unsafe {
-        gtk_uri_launcher_launch(launcher.as_ptr().cast(), parent, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    match URI_LAUNCHER_LAUNCH.get() {
+        Some(f) => f(uri),
+        None => gtk4::UriLauncher::new(uri).launch(parent, None::<&gtk4::gio::Cancellable>, |_| {}),
     }
 }
 
-extern "C" {
-    #[link_name = "g_date_time_new_now_local"]
-    fn real_g_date_time_new_now_local() -> *mut crate::glib::GDateTime;
-}
+/// The local time now: editor_org's dates and clocks; the test of
+/// editor_org gives a fixed time
+pub static NOW_LOCAL: Hook<fn() -> gtk4::glib::DateTime> = Hook::new();
 
-/// The local time now (a new GDateTime): editor_org's dates and clocks;
-/// the test of editor_org gives a fixed time
-pub static DATE_TIME_NEW_NOW_LOCAL: Hook<unsafe fn() -> *mut c_void> = Hook::new();
-
-/// # Safety
-/// As g_date_time_new_now_local()
-pub unsafe fn g_date_time_new_now_local() -> *mut c_void {
-    match DATE_TIME_NEW_NOW_LOCAL.get() {
-        Some(f) => unsafe { f() },
-        None => unsafe { real_g_date_time_new_now_local().cast() },
-    }
-}
-
-/// g_date_time_new_now_local() through its hook, as a DateTime
+/// g_date_time_new_now_local() through its hook
 pub fn now_local() -> Option<gtk4::glib::DateTime> {
-    // SAFETY: a new GDateTime or NULL, handed over
-    unsafe { gtk4::glib::translate::from_glib_full(g_date_time_new_now_local().cast::<gtk4::glib::ffi::GDateTime>()) }
+    match NOW_LOCAL.get() {
+        Some(f) => Some(f()),
+        None => gtk4::glib::DateTime::now_local().ok(),
+    }
 }
 
 /// The modifiers of the event a controller handles: latex_sync's Ctrl+Click
@@ -235,27 +174,12 @@ pub fn launch_file(file: &gtk4::gio::File, window: Option<&gtk4::Window>,
     }
 }
 
-extern "C" {
-    #[link_name = "gtk_gesture_single_get_current_button"]
-    fn real_gtk_gesture_single_get_current_button(gesture: *mut c_void) -> u32;
-}
-
 /// The button of a click gesture: the back / forward buttons of files_menu
 /// and of browser tabs; the tests give the button pressed (a press emitted by hand has none)
-pub static GESTURE_SINGLE_GET_CURRENT_BUTTON: Hook<unsafe fn(*mut c_void) -> u32> = Hook::new();
+pub static CLICK_BUTTON: Hook<fn(&gtk4::GestureClick) -> u32> = Hook::new();
 
-/// # Safety
-/// As gtk_gesture_single_get_current_button()
-pub unsafe fn gtk_gesture_single_get_current_button(gesture: *mut c_void) -> u32 {
-    match GESTURE_SINGLE_GET_CURRENT_BUTTON.get() {
-        Some(f) => unsafe { f(gesture) },
-        None => unsafe { real_gtk_gesture_single_get_current_button(gesture) },
-    }
-}
-
-/// The button of a click gesture, through its hook
+/// The button of a click gesture
 pub fn click_button(gesture: &gtk4::GestureClick) -> u32 {
-    use gtk4::glib::object::ObjectType;
-    // SAFETY: a live gesture
-    unsafe { gtk_gesture_single_get_current_button(gesture.as_ptr().cast()) }
+    use gtk4::prelude::GestureSingleExt;
+    CLICK_BUTTON.get().map_or_else(|| gesture.current_button(), |f| f(gesture))
 }

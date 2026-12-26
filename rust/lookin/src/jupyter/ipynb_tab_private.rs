@@ -6,14 +6,11 @@
 
 use crate::core::app_types::App;
 use crate::glib::Gboolean;
-use gtk4::ffi::GtkWidget;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::ffi::{c_char, c_uint};
-use std::ptr::null_mut;
+use std::ffi::c_uint;
 
 /// IpynbRunState
 pub type IpynbRunState = std::ffi::c_int;
@@ -187,12 +184,6 @@ impl<T: IsA<gtk4::Widget>> W<T> {
     pub fn put(&self, w: &T) {
         self.0.replace(Some(w.clone()));
     }
-
-    /// The widget for the callers still on raw widgets (NULL before it is
-    /// built), held by the tab
-    pub fn get(&self) -> *mut GtkWidget {
-        self.0.borrow().as_ref().map_or(null_mut(), |w| w.upcast_ref::<gtk4::Widget>().to_glib_none().0)
-    }
 }
 
 /// The page of the tab, not held (it holds the tab)
@@ -202,12 +193,6 @@ pub struct Root(gtk4::glib::WeakRef<gtk4::Widget>);
 impl Root {
     pub fn widget(&self) -> Option<gtk4::Widget> {
         self.0.upgrade()
-    }
-
-    /// The page for the callers still on raw widgets (NULL once disposed),
-    /// alive as long as the tab is used from it
-    pub fn get(&self) -> *mut GtkWidget {
-        self.0.upgrade().map_or(null_mut(), |w| w.to_glib_none().0)
     }
 }
 
@@ -300,12 +285,6 @@ impl DocCell {
 pub struct Str(std::cell::RefCell<Option<std::ffi::CString>>);
 
 impl Str {
-    /// The text for the callers still on C strings: NULL for none, valid
-    /// until the text is set again
-    pub fn get(&self) -> *mut c_char {
-        self.0.borrow().as_ref().map_or(null_mut(), |s| s.as_ptr().cast_mut())
-    }
-
     pub fn string(&self) -> Option<String> {
         self.0.borrow().as_ref().map(|s| s.to_string_lossy().into_owned())
     }
@@ -408,12 +387,6 @@ impl Views {
         if let Some(entry) = self.0.borrow_mut().get_mut(index as usize) {
             entry.2 = parts;
         }
-    }
-
-    /// The view at index for the callers still on raw widgets (held by the
-    /// tab), NULL past the end
-    pub fn raw(&self, index: usize) -> *mut GtkWidget {
-        self.0.borrow().get(index).map_or(null_mut(), |(w, _, _)| w.to_glib_none().0)
     }
 
     /// The index of view, if it is one

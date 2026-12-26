@@ -1011,17 +1011,17 @@ impl Parser {
             return Some(atom_new(&rest, ORD, 0));
         }
         self.depth += 1;
-        let result;
-        if c == b'{' {
+        
+        let result = if c == b'{' {
             self.p += 1;
             let row = self.parse_row();
             if self.c() == b'}' {
                 self.p += 1;
             }
-            result = Some(row);
+            Some(row)
         } else if c == b'\\' {
             let name = self.read_command();
-            result = self.parse_command(&name);
+            self.parse_command(&name)
         } else if c.is_ascii_digit() || (c == b'.' && self.at(p + 1).is_ascii_digit()) {
             let mut s = Vec::new();
             let mut font = 0;
@@ -1029,25 +1029,25 @@ impl Parser {
                 font = styled_char(self.c(), self.variant, &mut s);
                 self.p += 1;
             }
-            result = Some(atom_new(&s, ORD, font));
+            Some(atom_new(&s, ORD, font))
         } else if c.is_ascii_alphabetic() {
             let mut s = Vec::new();
             let font = styled_char(c, self.variant, &mut s);
             self.p += 1;
-            result = Some(atom_new(&s, ORD, font));
+            Some(atom_new(&s, ORD, font))
         } else if c == b'~' {
             self.p += 1;
-            result = Some(space_new(1.0 / 3.0));
+            Some(space_new(1.0 / 3.0))
         } else if c == b'\'' {
             self.p += 1;
-            result = Some(atom_new("′".as_bytes(), ORD, 0));
+            Some(atom_new("′".as_bytes(), ORD, 0))
         } else {
             let ch = char_validated(&self.s[p..]);
             let invalid = ch.is_none();
             let ch = ch.unwrap_or(0);
             let next = if invalid { p + 1 } else { self.next_char(p) };
             self.p = next;
-            result = Some(if invalid {
+            Some(if invalid {
                 atom_new("\u{FFFD}".as_bytes(), ORD, 0)
             } else {
                 let text = self.bytes(p, next);
@@ -1058,8 +1058,8 @@ impl Parser {
                     _ => &text,
                 };
                 atom_new(shown, cls, 0)
-            });
-        }
+            })
+        };
         self.depth -= 1;
         result
     }

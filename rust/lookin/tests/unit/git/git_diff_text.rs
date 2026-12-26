@@ -4,13 +4,11 @@
 //! lines of a commit message plain, the tags made once). Needs a display for
 //! the text buffer.
 
+use gtk4::prelude::*;
+use crate::support::gui::{buffer_text, tags_at};
 use crate::support::display::no_display;
-use crate::support::{owned, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkTextBuffer;
+use crate::support::{setenv, Suite};
 use lookin::git::git_diff_text::{git_diff_text_cut, git_diff_text_show};
-use std::ffi::c_char;
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "git_diff_text",
@@ -40,74 +38,44 @@ fn cut() {
 }
 
 /// The name of the tag on line n ("" for none)
-fn tag_of_line(buf: *mut GtkTextBuffer, n: i32) -> String {
-    // SAFETY: a live buffer; the list is freed, the name handed over
-    unsafe {
-        let mut it = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line(buf, &mut it, n);
-        let tags = g::gtk_text_iter_get_tags(&it);
-        let mut name: *mut c_char = null_mut();
-        if !tags.is_null() {
-            glib::gobject_ffi::g_object_get((*tags).data.cast(), c"name".as_ptr(), &mut name as *mut *mut c_char, null::<c_char>());
-        }
-        assert!(tags.is_null() || (*tags).next.is_null());
-        glib::ffi::g_slist_free(tags);
-        owned(name).unwrap_or_default()
-    }
+fn tag_of_line(buf: &gtk4::TextBuffer, n: i32) -> String {
+    let mut tags = tags_at(buf, buf.iter_at_line(n).unwrap().offset());
+    assert!(tags.len() <= 1);
+    tags.pop().unwrap_or_default()
 }
 
-fn show_text(buf: *mut GtkTextBuffer, text: Option<&str>) {
-    // SAFETY: a live buffer, borrowed for the call
-    let b: glib::translate::Borrowed<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_borrow(buf) };
-    git_diff_text_show(&b, text.unwrap_or_default().as_bytes());
-}
-
-fn chars(buf: *mut GtkTextBuffer) -> i32 {
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_get_char_count(buf) }
+fn show_text(buf: &gtk4::TextBuffer, text: Option<&str>) {
+    git_diff_text_show(buf, text.unwrap_or_default().as_bytes());
 }
 
 fn show() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK initialized; the buffer is dropped at the end
-    unsafe {
-        let buf = g::gtk_text_buffer_new(null_mut());
-        let patch = "commit 123\nAuthor: Ann\nDate:   today\n\n    +not added\n -x\n\
+    let buf = &gtk4::TextBuffer::new(None);
+    let patch = "commit 123\nAuthor: Ann\nDate:   today\n\n    +not added\n -x\n\
 diff --git a/f b/f\nindex 1..2\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n+new\n-old\n same";
-        show_text(buf, Some(patch));
-        const WANT: [&str; 14] = [
-            "diff_header", "diff_header", "diff_header", "", "", "", "diff_dim", "diff_dim", "diff_dim", "diff_dim",
-            "diff_hunk", "diff_add", "diff_del", "",
-        ];
-        for (i, want) in WANT.iter().enumerate() {
-            assert_eq!(tag_of_line(buf, i as i32), *want);
-        }
-        let (mut start, mut end) = (std::mem::zeroed(), std::mem::zeroed());
-        g::gtk_text_buffer_get_bounds(buf, &mut start, &mut end);
-        let text = owned(g::gtk_text_buffer_get_text(buf, &start, &end, 0)).unwrap();
-        assert_eq!(text, format!("{patch}\n"));
-        let table = g::gtk_text_buffer_get_tag_table(buf);
-        assert_eq!(g::gtk_text_tag_table_get_size(table), 5);
-        let mut weight: i32 = 0;
-        glib::gobject_ffi::g_object_get(
-            g::gtk_text_tag_table_lookup(table, c"diff_header".as_ptr()).cast(),
-            c"weight".as_ptr(),
-            &mut weight as *mut i32,
-            null::<c_char>(),
-        );
-        assert_eq!(weight, gtk4::pango::ffi::PANGO_WEIGHT_BOLD);
-        // Again: the same tags, the text replaced
-        show_text(buf, Some("+x"));
-        assert_eq!(g::gtk_text_tag_table_get_size(table), 5);
-        assert_eq!(chars(buf), 3);
-        assert_eq!(tag_of_line(buf, 0), ""); // no diff yet: plain
-        show_text(buf, None);
-        assert_eq!(chars(buf), 0);
-        show_text(buf, Some("x"));
-        show_text(buf, Some(""));
-        assert_eq!(chars(buf), 0);
-        glib::gobject_ffi::g_object_unref(buf.cast());
+    show_text(buf, Some(patch));
+    const WANT: [&str; 14] = [
+        "diff_header", "diff_header", "diff_header", "", "", "", "diff_dim", "diff_dim", "diff_dim", "diff_dim",
+        "diff_hunk", "diff_add", "diff_del", "",
+    ];
+    for (i, want) in WANT.iter().enumerate() {
+        assert_eq!(tag_of_line(buf, i as i32), *want);
     }
+    let text = buffer_text(buf, false);
+    assert_eq!(text, format!("{patch}\n"));
+    let table = buf.tag_table();
+    assert_eq!(table.size(), 5);
+    assert_eq!(table.lookup("diff_header").unwrap().weight(), gtk4::pango::ffi::PANGO_WEIGHT_BOLD);
+    // Again: the same tags, the text replaced
+    show_text(buf, Some("+x"));
+    assert_eq!(table.size(), 5);
+    assert_eq!(buf.char_count(), 3);
+    assert_eq!(tag_of_line(buf, 0), ""); // no diff yet: plain
+    show_text(buf, None);
+    assert_eq!(buf.char_count(), 0);
+    show_text(buf, Some("x"));
+    show_text(buf, Some(""));
+    assert_eq!(buf.char_count(), 0);
 }

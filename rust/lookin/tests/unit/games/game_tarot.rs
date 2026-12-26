@@ -3,10 +3,10 @@
 //! keys left to others and Ctrl+W. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::game_tab::{closed, key_press, on_close, render, set_closed, spin};
+use crate::support::gui::key_to;
+use crate::support::game_tab::{closed, on_close, render, set_closed, spin};
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
 use lookin::core::app_types::App;
@@ -80,7 +80,7 @@ fn world_free(w: World) {
 }
 
 fn press(w: &World, key: c_int, state: u32) -> bool {
-    key_press(w.keys.upcast_ref::<gtk4::EventController>().to_glib_none().0, key, state)
+    key_to(&w.keys, key, state)
 }
 
 fn click(w: &World, x: f64, y: f64) {
@@ -99,7 +99,7 @@ fn buttons(w: &World) -> Vec<String> {
 
 fn shown(w: &World) -> String {
     spin(20);
-    render(w.area.to_glib_none().0)
+    render(&w.area)
 }
 
 /// Enter until the user is asked something with buttons

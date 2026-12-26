@@ -1004,7 +1004,7 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
         });
         list_box.append(&git_commit_box_widget(&commit_box));
         Inner {
-            app: app,
+            app,
             widget: paned.clone(),
             groups,
             tree,

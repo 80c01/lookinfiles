@@ -3,7 +3,6 @@
 //! ones in the mini stream. The sibling trees are degenerate (right links
 //! only), which readers must accept: tests/ole_builder.h.
 
-use glib::ffi::{g_bytes_new, GBytes};
 
 pub const OB_END: u32 = 0xFFFFFFFE;
 pub const OB_FREE: u32 = 0xFFFFFFFF;
@@ -210,10 +209,8 @@ impl OleBuilder {
         out
     }
 
-    /// The compound file as GBytes (the caller unrefs them)
-    pub fn finish(self) -> *mut GBytes {
-        let v = self.finish_vec();
-        // SAFETY: the bytes are copied
-        unsafe { g_bytes_new(v.as_ptr().cast(), v.len()) }
+    /// The compound file
+    pub fn finish(self) -> glib::Bytes {
+        glib::Bytes::from_owned(self.finish_vec())
     }
 }

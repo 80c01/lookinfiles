@@ -259,7 +259,6 @@ fn close_tab(t: &IpynbTab) {
         nb.remove_page(nb.page_num(&root));
     } else {
         // The arrays of its workspaces hold references on their pages
-        let app = app;
         for i in 0..app.num_workspaces.get().max(0) as usize {
             app.workspaces[i].ipynb_pages.remove(&root);
         }
@@ -556,7 +555,6 @@ pub fn ipynb_tab_close_shown(app: App) -> Gboolean {
 }
 
 pub fn ipynb_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let ws = ws;
     let Some(nb) = app_notebook(app) else { return };
     let mut i = nb.n_pages() as c_int - 1;
     while i >= 0 {
@@ -573,7 +571,6 @@ pub fn ipynb_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     if ws.ipynb_pages.is_empty() {
         return;
     }
-    let ws = ws;
     let Some(nb) = app_notebook(app) else { return };
     for root in ws.ipynb_pages.take() {
         let Some(t) = tab_of_widget(&root) else { continue };

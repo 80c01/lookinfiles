@@ -138,7 +138,7 @@ pub fn preview_full_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bar.set_visible(false);
 
     let pf = Rc::new(PreviewFull {
-        app: app,
+        app,
         bar: bar.clone(),
         label,
         button: button.clone(),

@@ -8,26 +8,20 @@
 //! its reply applied) or refusing; workspaces hidden, shown and removed;
 //! close_shown. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
-use lookin::core::app_types::App;
-use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkNotebook, GtkWidget};
-use gtk4::gio::ffi as gio;
+use crate::support::app::{app_new, notebook, notice, spin, viewer_box};
+use crate::support::display::no_display;
+use crate::support::gui::{all, child, click, controllers, find, first, label_text, last, release, sensitive, tooltip,
+                          visible, window};
+use crate::support::{poll, setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Button, DropDown, Label, ListView, Notebook, SingleSelection, StringObject, Widget, Window};
 use lookin::chrome::diagnostics_tab::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_types::VirtualLayout;
+use lookin::core::app_types::{App, VirtualLayout};
 use lookin::core::ssh_session::ssh_session_control_path;
 use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint};
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "diagnostics_tab",
@@ -37,9 +31,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
     ..Suite::BASE
 };
-
-/// GTK_INVALID_LIST_POSITION (gtktypes.h)
-const GTK_INVALID_LIST_POSITION: c_uint = u32::MAX;
 
 thread_local! {
     static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -104,179 +95,95 @@ fn fini() {
     }
 }
 
-fn find_type(root: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(root.cast(), t) != 0 {
-            return root;
-        }
-        let mut c = g::gtk_widget_get_first_child(root);
-        while !c.is_null() {
-            let f = find_type(c, t);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+fn page_of(app: App) -> Widget {
+    app.diagnostics_page.get().expect("the Diagnostics page")
+}
+
+fn header(app: App) -> Widget {
+    first(page_of(app))
 }
 
 /// The header's text (the label after the title)
 fn info_text(app: App) -> String {
-    // SAFETY: the page's header
-    unsafe {
-        let bar = g::gtk_widget_get_first_child((*app).diagnostics_page.ptr());
-        borrowed(g::gtk_label_get_text(g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(bar)).cast())).unwrap().to_owned()
-    }
+    label_text(child(header(app), 1))
 }
 
-fn header_button(app: App, close: bool) -> *mut GtkWidget {
-    // SAFETY: the page's header
-    unsafe {
-        let bar = g::gtk_widget_get_first_child((*app).diagnostics_page.ptr());
-        let last = g::gtk_widget_get_last_child(bar);
-        if close { last } else { g::gtk_widget_get_prev_sibling(last) }
-    }
+fn check_button(app: App) -> Widget {
+    last(header(app)).prev_sibling().unwrap()
 }
 
-fn main_list(app: App) -> *mut GtkWidget {
-    // SAFETY: the page; GTK types
-    unsafe { find_type(g::gtk_widget_get_last_child((*app).diagnostics_page.ptr()), g::gtk_list_view_get_type()) }
+fn close_button(app: App) -> Widget {
+    last(header(app))
 }
 
-fn iterate_for(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
-    }
+fn main_list(app: App) -> ListView {
+    find(last(page_of(app))).expect("the list")
 }
 
 /// Until the checks are done (the header no longer "Checking…")
 fn wait_checked(app: App) {
-    let end = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < end && info_text(app) == "Checking…" {
-        // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
-    }
-    assert_ne!(info_text(app), "Checking…");
-    iterate_for(100);
+    assert!(poll(|| info_text(app) != "Checking…"));
+    spin(100);
 }
 
-fn visible(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
+/// The widgets of w shown, w first
+fn shown(w: &Widget) -> Vec<Widget> {
+    all(w).into_iter().filter(|c| std::iter::successors(Some(c.clone()), |p| p.parent().filter(|p| p != w)).all(visible)).collect()
 }
 
-/// The shown labels and buttons of the list, '|' between them
-fn texts(s: &mut String, w: *mut GtkWidget) {
-    if !visible(w) {
-        return;
-    }
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(w.cast(), g::gtk_label_get_type()) != 0 {
-            s.push_str(&format!("{}|", borrowed(g::gtk_label_get_text(w.cast())).unwrap()));
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            texts(s, c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-}
-
+/// The shown labels of the list, '|' between them
 fn list_text(app: App) -> String {
-    let mut s = String::new();
-    texts(&mut s, main_list(app));
-    s
-}
-
-fn button_label(w: *mut GtkWidget) -> Option<String> {
-    // SAFETY: a live button
-    unsafe { borrowed(g::gtk_button_get_label(w.cast())) }.map(str::to_owned)
+    let shown = shown(main_list(app).upcast_ref());
+    shown.iter().filter_map(|w| w.downcast_ref::<Label>()).map(|l| format!("{}|", l.text())).collect()
 }
 
 /// The shown button of the list whose label starts with prefix
-fn list_button(w: *mut GtkWidget, prefix: &str) -> *mut GtkWidget {
-    if !visible(w) {
-        return null_mut();
-    }
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(w.cast(), g::gtk_button_get_type()) != 0
-            && button_label(w).is_some_and(|l| l.starts_with(prefix))
-        {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = list_button(c, prefix);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+fn list_button(app: App, prefix: &str) -> Option<Button> {
+    let shown = shown(main_list(app).upcast_ref());
+    shown.into_iter().filter_map(|w| w.downcast::<Button>().ok()).find(|b| b.label().is_some_and(|l| l.starts_with(prefix)))
 }
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
-    #[allow(dead_code)]
-    refs: *mut GtkWidget,
-    #[allow(dead_code)]
-    help: *mut GtkWidget,
+    win: Window,
 }
 
 fn world_new() -> World {
-    let proj = cstr(dir().join("proj").to_str().unwrap());
-    // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
-    unsafe {
-        let app = crate::support::app::app_new();
-        (*app).base_dir.set(lookin::glib::cstr(proj.as_ptr()));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        crate::support::app::with_notebook(app);
-        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
-        g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        (*app).help_page.set_ptr(g::gtk_label_new(c"help".as_ptr()));
-        let help = (*app).help_page.ptr();
-        g::gtk_notebook_append_page(nb, (*app).help_page.ptr(), null_mut());
-        g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), null_mut());
-        (*app).refs_page.set_ptr(g::gtk_label_new(c"refs".as_ptr()));
-        let refs = (*app).refs_page.ptr();
-        g::gtk_notebook_insert_page(nb, (*app).refs_page.ptr(), null_mut(), 1);
-        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
-        g::gtk_widget_set_size_request((*app).viewer_box.ptr(), 900, 900);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), g::gtk_entry_new());
-        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        let win = display::window(bx);
-        (*app).window.set_ptr(win.cast());
-        (*app).num_workspaces.set(2);
-        World { app, win, refs, help }
-    }
+    let app = app_new();
+    app.base_dir.set(Some(dir().join("proj").as_os_str().as_encoded_bytes()));
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    let viewer = viewer_box(app);
+    let nb = notebook(app);
+    let page = |text: &str| Label::new(Some(text));
+    nb.append_page(&page("preview"), None::<&Widget>);
+    let refs = page("refs");
+    nb.append_page(&refs, None::<&Widget>);
+    app.refs_page.set(Some(refs.upcast_ref()));
+    let help = page("help");
+    nb.append_page(&help, None::<&Widget>);
+    app.help_page.set(Some(help.upcast_ref()));
+    nb.append_page(&page("other"), None::<&Widget>);
+    viewer.set_visible(false);
+    viewer.set_size_request(900, 900);
+    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    bx.append(&gtk4::Entry::new());
+    bx.append(&viewer);
+    let win = window(&bx);
+    app.window.set(Some(&win));
+    app.num_workspaces.set(2);
+    World { app, win }
 }
 
 fn world_free(w: World) {
     let app = w.app;
-    // SAFETY: the world's AppData and window, freed here
-    unsafe {
-        for k in 0..(*app).num_workspaces.get() as usize {
-            let ws = &app.workspaces[k];
-            ws.diagnostics_page.clear();
-        }
-        g::gtk_window_destroy(w.win.cast());
+    for ws in &app.workspaces[..2] {
+        ws.diagnostics_page.clear();
     }
-    iterate_for(50);
+    w.win.destroy();
+    drop(w);
+    spin(50);
     remote_free(app);
     app_events_free(app);
-    (*app).current_remote_id.clear();
-    (*app).base_dir.clear();
 }
 
 fn show(app: App, id: Option<&str>) {
@@ -291,105 +198,78 @@ fn close_shown(app: App) -> bool {
     diagnostics_tab_close_shown(app)
 }
 
-fn clicked(w: *mut GtkWidget) {
-    // SAFETY: a live button
-    unsafe { gobject::g_signal_emit_by_name(w.cast(), c"clicked".as_ptr()) };
-}
-
 fn local() {
     if no_display() {
         return;
     }
     let w = world_new();
     let app = w.app;
-    // SAFETY (the reads of the case): the world's AppData and widgets
-    unsafe {
-        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
-        assert!(!is_open(app));
-        assert!(!close_shown(app));
-        CHROME_EVENTS.set(0);
-        show(app, Some("c"));
-        assert!(is_open(app));
-        assert!((*app).diagnostics_page.is_set());
-        assert!(visible((*app).viewer_box.ptr()));
-        assert_eq!(CHROME_EVENTS.get(), 2); // inserted, then the viewer shown
-        // After the References and Help pages
-        assert_eq!(g::gtk_notebook_page_num(nb, (*app).diagnostics_page.ptr()), 3);
-        assert_eq!(g::gtk_notebook_get_current_page(nb), 3);
-        assert_eq!(info_text(app), "Checking…");
-        wait_checked(app);
-        // gcc and ctags found, the rest missing; the C compiler asked for
-        let info = info_text(app);
-        assert!(info.ends_with(" missing") || info.contains("nothing missing"));
-        assert!(info.contains(" · "));
-        let t = list_text(app);
-        assert!(t.contains("Programs|"));
-        assert!(t.contains("Code outline and Go to Definition without a language server|"));
-        assert!(t.contains("/bin/ctags|"));
-        assert!(t.contains("Compilers and Build Tools|C and C++|"));
-        assert!(t.contains("gcc 14.1.1"));
-        assert!(t.contains("Language Servers|"));
-        assert!(t.contains("Not found: gs"));
-        let list = main_list(app);
-        let sel = g::gtk_list_view_get_model(list.cast());
-        let selected = g::gtk_single_selection_get_selected(sel.cast());
-        assert_ne!(selected, GTK_INVALID_LIST_POSITION);
+    let nb: Notebook = notebook(app);
+    assert!(!is_open(app));
+    assert!(!close_shown(app));
+    CHROME_EVENTS.set(0);
+    show(app, Some("c"));
+    assert!(is_open(app));
+    assert!(visible(app.viewer_box.get().unwrap()));
+    assert_eq!(CHROME_EVENTS.get(), 2); // inserted, then the viewer shown
+    // After the References and Help pages
+    assert_eq!(nb.page_num(&page_of(app)), Some(3));
+    assert_eq!(nb.current_page(), Some(3));
+    assert_eq!(info_text(app), "Checking…");
+    wait_checked(app);
+    // gcc and ctags found, the rest missing; the C compiler asked for
+    let info = info_text(app);
+    assert!(info.ends_with(" missing") || info.contains("nothing missing"));
+    assert!(info.contains(" · "));
+    let t = list_text(app);
+    assert!(t.contains("Programs|"));
+    assert!(t.contains("Code outline and Go to Definition without a language server|"));
+    assert!(t.contains("/bin/ctags|"));
+    assert!(t.contains("Compilers and Build Tools|C and C++|"));
+    assert!(t.contains("gcc 14.1.1"));
+    assert!(t.contains("Language Servers|"));
+    assert!(t.contains("Not found: gs"));
+    let sel: SingleSelection = main_list(app).model().and_downcast().unwrap();
+    assert_ne!(sel.selected(), gtk4::INVALID_LIST_POSITION);
 
-        // The language servers of other languages are folded; unfolded,
-        // then folded again
-        let more = list_button(list, "Show ");
-        assert!(!more.is_null());
-        let label = button_label(more).unwrap();
-        assert!(label.ends_with(" other languages") || label.ends_with(" other tools"));
-        let rows = gio::g_list_model_get_n_items(sel.cast());
-        clicked(more);
-        assert!(gio::g_list_model_get_n_items(sel.cast()) > rows);
-        iterate_for(100);
-        let hide = list_button(list, "Hide the other");
-        assert!(!hide.is_null());
-        clicked(hide);
-        assert_eq!(gio::g_list_model_get_n_items(sel.cast()), rows);
+    // The language servers of other languages are folded; unfolded,
+    // then folded again
+    let more = list_button(app, "Show ").expect("the servers folded");
+    let label = more.label().unwrap();
+    assert!(label.ends_with(" other languages") || label.ends_with(" other tools"));
+    let rows = sel.n_items();
+    click(more);
+    assert!(sel.n_items() > rows);
+    spin(100);
+    click(list_button(app, "Hide the other").expect("the servers unfolded"));
+    assert_eq!(sel.n_items(), rows);
 
-        // Copy: the install command to the clipboard, a notice
-        iterate_for(100);
-        let copy = list_button(list, "Copy");
-        assert!(!copy.is_null());
-        clicked(copy);
-        let notice = borrowed(app_notice_get(app, null_mut(), null_mut()));
-        assert!(notice.is_some());
-        assert!(notice.unwrap().starts_with("Copied: "));
+    // Copy: the install command to the clipboard, a notice
+    spin(100);
+    click(list_button(app, "Copy").expect("a command to copy"));
+    assert!(notice(app).unwrap().starts_with("Copied: "));
 
-        // A check asked for once open: selected (folded: unfolded)
-        show(app, Some("lsp-haskell"));
-        let sel2 = g::gtk_single_selection_get_selected(sel.cast());
-        assert_ne!(sel2, GTK_INVALID_LIST_POSITION);
-        let item = gio::g_list_model_get_item(sel.cast(), sel2);
-        assert!(!item.is_null());
-        gobject::g_object_unref(item.cast());
-        assert!(!list_button(list, "Hide the other languages").is_null());
+    // A check asked for once open: selected (folded: unfolded)
+    show(app, Some("lsp-haskell"));
+    assert_ne!(sel.selected(), gtk4::INVALID_LIST_POSITION);
+    assert!(sel.selected_item().is_some());
+    assert!(list_button(app, "Hide the other languages").is_some());
 
-        // Check Again
-        clicked(header_button(app, false));
-        assert_eq!(info_text(app), "Checking…");
-        wait_checked(app);
+    // Check Again
+    click(check_button(app));
+    assert_eq!(info_text(app), "Checking…");
+    wait_checked(app);
 
-        // Ctrl+W: only when it is the current page
-        g::gtk_notebook_set_current_page(nb, 0);
-        assert!(!close_shown(app));
-        g::gtk_notebook_set_current_page(nb, 3);
-        iterate_for(100);
-        assert!(close_shown(app));
-        assert!(!(*app).diagnostics_page.is_set());
-        assert!(!is_open(app));
-        assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
-    }
+    // Ctrl+W: only when it is the current page
+    nb.set_current_page(Some(0));
+    assert!(!close_shown(app));
+    nb.set_current_page(Some(3));
+    spin(100);
+    assert!(close_shown(app));
+    assert!(!app.diagnostics_page.is_set());
+    assert!(!is_open(app));
+    assert_eq!(nb.n_pages(), 4);
     world_free(w);
-}
-
-fn dup(s: &str) -> *mut c_char {
-    let c = cstr(s);
-    // SAFETY: a C string
-    unsafe { gffi::g_strdup(c.as_ptr()) }
 }
 
 fn machine(app: App, id: &str, host: &str, connected: bool) {
@@ -400,24 +280,18 @@ fn machine(app: App, id: &str, host: &str, connected: bool) {
     rm.is_connected = connected;
     if connected {
         // its master connection: the control socket's path
-        let t = rm.target();
-        let path = ssh_session_control_path(&t);
-        assert!(path.is_some());
-        let _ = std::fs::write(path.unwrap(), "");
+        let path = ssh_session_control_path(&rm.target()).expect("a control path");
+        let _ = std::fs::write(path, "");
     }
     add_machine(app, rm);
 }
 
 fn set_remote(app: App, id: &str) {
-    // SAFETY: the world's AppData
-    unsafe {
-        (*app).current_remote_id.set(lookin::glib::take(dup(id)).as_deref());
-    }
+    app.current_remote_id.set(Some(id.as_bytes()));
 }
 
-fn drop_down(app: App) -> *mut GtkWidget {
-    // SAFETY: the page's header; GTK types
-    unsafe { find_type(g::gtk_widget_get_first_child((*app).diagnostics_page.ptr()), g::gtk_drop_down_get_type()) }
+fn drop_down(app: App) -> DropDown {
+    find(header(app)).expect("the machines")
 }
 
 fn remote() {
@@ -433,14 +307,11 @@ fn remote() {
     assert_eq!(info_text(app), "Box is not connected: connect to it in the remote view, then Check Again");
     assert_eq!(list_text(app), "Connection|SSH transport|OpenSSH (shared master connection)|");
     let dd = drop_down(app);
-    // SAFETY: the drop down and its model
-    unsafe {
-        assert!(visible(dd));
-        assert_eq!(g::gtk_drop_down_get_selected(dd.cast()), 1);
-        let names = g::gtk_drop_down_get_model(dd.cast());
-        assert_eq!(gio::g_list_model_get_n_items(names), 2);
-        assert_eq!(borrowed(g::gtk_string_list_get_string(names.cast(), 0)), Some("This computer"));
-    }
+    assert!(visible(&dd));
+    assert_eq!(dd.selected(), 1);
+    let names = dd.model().unwrap();
+    assert_eq!(names.n_items(), 2);
+    assert_eq!(names.item(0).and_downcast::<StringObject>().unwrap().string(), "This computer");
     close_shown(app);
 
     // Connected: the reply of its one command
@@ -453,13 +324,9 @@ fn remote() {
     assert!(t.contains("Git tab and Git badges|/usr/bin/git|"));
     assert!(t.contains("C and C++|"));
     // The terminals open on that machine: the command typed as it is
-    let term = list_button(main_list(app), "Open in Terminal");
-    if !term.is_null() {
-        // SAFETY: a live button
-        unsafe {
-            assert!(g::gtk_widget_get_sensitive(term) != 0);
-            assert_eq!(borrowed(g::gtk_widget_get_tooltip_text(term)), Some("Type the Install Command in a New Terminal (Not Run)"));
-        }
+    if let Some(term) = list_button(app, "Open in Terminal") {
+        assert!(sensitive(&term));
+        assert_eq!(tooltip(&term).as_deref(), Some("Type the Install Command in a New Terminal (Not Run)"));
     }
     close_shown(app);
 
@@ -470,9 +337,7 @@ fn remote() {
     wait_checked(app);
     assert_eq!(info_text(app), "Cannot check Box: Permission denied (publickey).");
     // Back to this computer from the dropdown
-    let dd = drop_down(app);
-    // SAFETY: the drop down
-    unsafe { g::gtk_drop_down_set_selected(dd.cast(), 0) };
+    drop_down(app).set_selected(0);
     assert_eq!(info_text(app), "Checking…");
     wait_checked(app);
     assert!(!info_text(app).contains("Box"));
@@ -489,49 +354,40 @@ fn workspaces() {
     }
     let w = world_new();
     let app = w.app;
-    // SAFETY (the calls of the case): the world's AppData and widgets
-    unsafe {
-        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
-        show(app, None);
-        wait_checked(app);
-        let page = (*app).diagnostics_page.ptr();
-        (*app).current_ws.set(0);
-        assert!((*app).diagnostics_page.ptr() == page);
-        diagnostics_tab_workspace_hidden(app, ws(app, 0));
-        assert!(!(*app).diagnostics_page.is_set());
-        assert!(ws(app, 0).diagnostics_page.ptr() == page);
-        assert_eq!(g::gtk_notebook_page_num(nb, page), -1);
-        assert!(!is_open(app));
-        diagnostics_tab_workspace_shown(app, ws(app, 1)); // none there
-        assert!(!(*app).diagnostics_page.is_set());
-        diagnostics_tab_workspace_shown(app, ws(app, 0));
-        assert!((*app).diagnostics_page.ptr() == page);
-        assert!(!ws(app, 0).diagnostics_page.is_set());
-        assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
-        // Another workspace removed: the tab stays; the shown one: it goes
-        diagnostics_tab_workspace_removed(app, ws(app, 1));
-        assert!((*app).diagnostics_page.ptr() == page);
-        diagnostics_tab_workspace_removed(app, ws(app, 0));
-        assert!(!(*app).diagnostics_page.is_set());
-        assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
-        // The close button and the label's middle click
-        show(app, None);
-        wait_checked(app);
-        clicked(header_button(app, true));
-        assert!(!(*app).diagnostics_page.is_set());
-        show(app, None);
-        wait_checked(app);
-        let label = g::gtk_notebook_get_tab_label(nb, (*app).diagnostics_page.ptr());
-        let ctls = g::gtk_widget_observe_controllers(label);
-        for k in 0..gio::g_list_model_get_n_items(ctls) {
-            let c = gio::g_list_model_get_item(ctls, k);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0 {
-                gobject::g_signal_emit_by_name(c.cast(), c"released".as_ptr(), 1 as c_int, 2.0f64, 2.0f64);
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(ctls.cast());
-        assert!(!(*app).diagnostics_page.is_set());
+    let nb = notebook(app);
+    show(app, None);
+    wait_checked(app);
+    let page = page_of(app);
+    app.current_ws.set(0);
+    diagnostics_tab_workspace_hidden(app, ws(app, 0));
+    assert!(!app.diagnostics_page.is_set());
+    assert!(ws(app, 0).diagnostics_page.get().as_ref() == Some(&page));
+    assert_eq!(nb.page_num(&page), None);
+    assert!(!is_open(app));
+    diagnostics_tab_workspace_shown(app, ws(app, 1)); // none there
+    assert!(!app.diagnostics_page.is_set());
+    diagnostics_tab_workspace_shown(app, ws(app, 0));
+    assert!(page_of(app) == page);
+    assert!(!ws(app, 0).diagnostics_page.is_set());
+    assert_eq!(nb.page_num(&page), Some(3));
+    // Another workspace removed: the tab stays; the shown one: it goes
+    diagnostics_tab_workspace_removed(app, ws(app, 1));
+    assert!(page_of(app) == page);
+    drop(page);
+    diagnostics_tab_workspace_removed(app, ws(app, 0));
+    assert!(!app.diagnostics_page.is_set());
+    assert_eq!(nb.n_pages(), 4);
+    // The close button and the label's middle click
+    show(app, None);
+    wait_checked(app);
+    click(close_button(app));
+    assert!(!app.diagnostics_page.is_set());
+    show(app, None);
+    wait_checked(app);
+    let label = nb.tab_label(&page_of(app)).unwrap();
+    for gesture in controllers::<gtk4::GestureClick>(label) {
+        release(&gesture, 1, 2.0, 2.0);
     }
+    assert!(!app.diagnostics_page.is_set());
     world_free(w);
 }

@@ -1077,7 +1077,7 @@ pub fn diff_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 
 pub fn diff_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let cur = app.current_ws.get();
-    if cur >= 0 && cur < app.num_workspaces.get() && (cur as usize) < (&app.workspaces).len()
+    if cur >= 0 && cur < app.num_workspaces.get() && (cur as usize) < app.workspaces.len()
         && std::ptr::eq(ws, &(&app.workspaces)[cur as usize])
     {
         diff_tab_workspace_hidden(app, ws);

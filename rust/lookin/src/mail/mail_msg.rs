@@ -58,7 +58,7 @@ fn decompress(data: &[u8]) -> Option<Vec<u8>> {
                 if p + 2 > end {
                     break;
                 }
-                let r = (data[p] as usize) << 8 | data[p + 1] as usize;
+                let r = ((data[p] as usize) << 8) | data[p + 1] as usize;
                 p += 2;
                 let (offset, length) = (r >> 4, (r & 0xF) + 2);
                 if offset == write {
@@ -133,7 +133,7 @@ fn prop_time(ole: &mut OleReader, prefix: &[u8], id: u32, header: usize) -> i64 
     while p + 16 <= d.len() {
         let tag = u32_at(&d, p);
         if tag & 0xFFFF == PT_SYSTIME && tag >> 16 == id {
-            let ft = u32_at(&d, p + 8) as u64 | (u32_at(&d, p + 12) as u64) << 32;
+            let ft = u32_at(&d, p + 8) as u64 | ((u32_at(&d, p + 12) as u64) << 32);
             if ft != 0 {
                 t = (ft / 10_000_000) as i64 - 11_644_473_600;
             }

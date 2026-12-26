@@ -9,24 +9,20 @@
 //! chosen, Remove) and the folder dialog (a blank name refused, the icon
 //! chosen, no location). Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use crate::support::app::{app_new, gstr};
+use crate::support::app::{app_new, while_ticking};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, owned, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::gui::{all_of, click, has_class, nth};
+use crate::support::{iterate, setenv, Suite};
+use gtk4::prelude::*;
+use gtk4::{glib, Button, DropDown, Entry, Grid, Label, ToggleButton, Window};
 use lookin::core::app_events::app_events_free;
+use lookin::core::app_types::App;
 use lookin::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
                                         bookmark_message, bookmark_normalize_target, BookmarkDialogSpec};
-use std::ffi::CStr;
 use lookin::notes::notebook_icons::NOTEBOOK_ICONS;
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
-use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "bookmark_dialog",
@@ -43,115 +39,52 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// AppResponse of widgets/dialog.h
-use lookin::widgets::dialog::APP_RESPONSE_REJECT;
 const APP_RESPONSE_DELETE_EVENT: c_int = -4;
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 fn init() {
     setenv("LANGUAGE", "C");
 }
 
-type W = *mut g::GtkWidget;
-
 /// What the timeout does with the dialog: texts typed into the entries
 /// (None: as they are), the "Current Directory" button clicked, the folder
-/// and icon chosen (-1: as they are), then the response; a refused OK is
+/// and icon chosen (None: as they are), then the response; a refused OK is
 /// answered by the next one
 #[derive(Clone, Copy)]
 struct Answer {
     name: Option<&'static str>,
     location: Option<&'static str>,
     current_dir: bool,
-    folder: c_int,
-    icon: c_int,
+    folder: Option<u32>,
+    icon: Option<usize>,
     show_after: bool, // the dialog described again once typed
     response: c_int,
 }
 
 const ANSWER: Answer =
-    Answer { name: None, location: None, current_dir: false, folder: -1, icon: -1, show_after: false, response: 0 };
+    Answer { name: None, location: None, current_dir: false, folder: None, icon: None, show_after: false, response: 0 };
 
 thread_local! {
-    static WIN: Cell<W> = const { Cell::new(null_mut()) };
     static ANSWERS: RefCell<Vec<Answer>> = const { RefCell::new(Vec::new()) };
-    static NEXT: Cell<usize> = const { Cell::new(0) };
     static SEEN: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-fn is_a(w: W, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-fn find_dialog(w: W) -> W {
-    let mut found = if is_a(w, app_dialog_get_type()) { w } else { null_mut() };
-    // SAFETY: a live widget tree
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let inner = find_dialog(c);
-            if !inner.is_null() {
-                found = inner;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    found
-}
-
-fn collect(w: W, t: glib::GType, out: &mut Vec<W>) {
-    if is_a(w, t) {
-        out.push(w);
-    }
-    // SAFETY: a live widget tree
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            collect(c, t, out);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-}
-
-fn collected(w: W, t: unsafe extern "C" fn() -> glib::GType) -> Vec<W> {
-    let mut out = Vec::new();
-    // SAFETY: a GType getter
-    collect(w, unsafe { t() }, &mut out);
-    out
-}
-
 fn home() -> String {
-    // SAFETY: a plain GLib call
-    unsafe { borrowed(glib::g_get_home_dir()) }.unwrap().to_string()
+    glib::home_dir().to_str().unwrap().to_string()
 }
 
 /// The dialog's entries: "[text|error|editable]" each, the labels of its
 /// buttons ('*' the default one)
-fn describe(dialog: W) {
-    let mut s = String::new();
-    // SAFETY: the dialog's widgets
-    unsafe {
-        for e in collected(dialog, g::gtk_entry_get_type) {
-            let t = borrowed(g::gtk_editable_get_text(e.cast())).unwrap();
-            s += &format!(
-                "[{}|{}|{}]",
-                if t.starts_with(&home()) { "<home>" } else { t },
-                g::gtk_widget_has_css_class(e, c"error".as_ptr()),
-                g::gtk_editable_get_editable(e.cast())
-            );
-        }
-        for b in collected(dialog, g::gtk_button_get_type) {
-            let label = borrowed(g::gtk_button_get_label(b.cast()));
-            if let Some(label) = label {
-                if !is_a(b, g::gtk_toggle_button_get_type()) {
-                    let star = if g::gtk_widget_has_css_class(b, c"default".as_ptr()) != 0 { "*" } else { "" };
-                    s += &format!(" <{label}{star}>");
-                }
-            }
+fn describe(dialog: &AppDialog) {
+    for e in all_of::<Entry>(dialog) {
+        let t = e.text();
+        let t = if t.starts_with(&home()) { "<home>" } else { t.as_str() };
+        seen_push(&format!("[{t}|{}|{}]", i32::from(has_class(&e, "error")), i32::from(e.is_editable())));
+    }
+    for b in all_of::<Button>(dialog).iter().filter(|b| !b.is::<ToggleButton>()) {
+        if let Some(label) = b.label() {
+            seen_push(&format!(" <{label}{}>", if has_class(b, "default") { "*" } else { "" }));
         }
     }
-    SEEN.with_borrow_mut(|seen| seen.push_str(&s));
 }
 
 fn seen_push(s: &str) {
@@ -162,86 +95,62 @@ fn seen() -> String {
     SEEN.with_borrow(String::clone)
 }
 
-unsafe extern "C" fn drive(_data: *mut c_void) -> glib::gboolean {
-    let win = WIN.get();
-    // SAFETY: the test window
-    let dialog = find_dialog(unsafe { g::gtk_window_get_child(win.cast()) });
-    let n = ANSWERS.with_borrow(Vec::len);
-    if dialog.is_null() || NEXT.get() >= n {
-        return glib::GTRUE;
-    }
-    let a = ANSWERS.with_borrow(|v| v[NEXT.get()]);
-    NEXT.set(NEXT.get() + 1);
+/// The dialog on top answered, if any
+fn drive(win: &Window) {
+    let (Some(dialog), false) = (all_of::<AppDialog>(win).pop(), ANSWERS.with_borrow(Vec::is_empty)) else { return };
+    let a = ANSWERS.with_borrow_mut(|v| v.remove(0));
     seen_push("{");
-    describe(dialog);
+    describe(&dialog);
     seen_push("}");
-    // SAFETY: the dialog's widgets
-    unsafe {
-        let entries = collected(dialog, g::gtk_entry_get_type);
-        if let Some(name) = a.name {
-            let t = cstr(name);
-            g::gtk_editable_set_text(entries[0].cast(), t.as_ptr());
-        }
-        if let Some(location) = a.location {
-            let t = cstr(location);
-            g::gtk_editable_set_text(entries[1].cast(), t.as_ptr());
-        }
-        if a.current_dir {
-            for b in collected(dialog, g::gtk_button_get_type) {
-                if borrowed(g::gtk_button_get_label(b.cast())) == Some("Current Directory") {
-                    gobject::g_signal_emit_by_name(b.cast(), c"clicked".as_ptr());
-                }
-            }
-        }
-        if a.folder >= 0 {
-            let dd = collected(dialog, g::gtk_drop_down_get_type);
-            g::gtk_drop_down_set_selected(dd[0].cast(), a.folder as c_uint);
-        }
-        if a.icon >= 0 {
-            let grids = collected(dialog, g::gtk_grid_get_type);
-            let toggles = collected(grids[0], g::gtk_toggle_button_get_type);
-            g::gtk_toggle_button_set_active(toggles[a.icon as usize].cast(), 1);
-        }
-        if a.show_after {
-            seen_push("=>{");
-            describe(dialog);
-            seen_push("}");
-        }
-        if a.response == APP_RESPONSE_DELETE_EVENT {
-            app_dialog_dismiss_top(win.cast());
-        } else {
-            app_dialog_response(dialog.cast(), a.response);
-        }
+    let entries = all_of::<Entry>(&dialog);
+    if let Some(name) = a.name {
+        entries[0].set_text(name);
     }
-    glib::GTRUE
+    if let Some(location) = a.location {
+        entries[1].set_text(location);
+    }
+    if a.current_dir {
+        click(all_of::<Button>(&dialog).into_iter().find(|b| b.label().as_deref() == Some("Current Directory")).unwrap());
+    }
+    if let Some(folder) = a.folder {
+        nth::<DropDown>(&dialog, 0).set_selected(folder);
+    }
+    if let Some(icon) = a.icon {
+        nth::<ToggleButton>(nth::<Grid>(&dialog, 0), icon).set_active(true);
+    }
+    if a.show_after {
+        seen_push("=>{");
+        describe(&dialog);
+        seen_push("}");
+    }
+    if a.response == APP_RESPONSE_DELETE_EVENT {
+        dismiss_top(win);
+    } else {
+        dialog.response(a.response);
+    }
 }
 
-fn setup(list: &[Answer], base_dir: Option<&str>) -> App {
+struct World {
+    app: App,
+    win: Window,
+}
+
+fn setup(list: &[Answer], base_dir: Option<&str>) -> World {
     ANSWERS.set(list.to_vec());
-    NEXT.set(0);
-    SEEN.with_borrow_mut(String::clear);
+    SEEN.set(String::new());
     let app = app_new();
-    // SAFETY: GTK started; a zeroed AppData
-    unsafe {
-        let win = g::gtk_window_new();
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
-        g::gtk_window_present(win.cast());
-        WIN.set(win);
-        (*app).window.set_ptr(win.cast());
-        (*app).base_dir.set(lookin::glib::take(base_dir.map_or(null_mut(), gstr)).as_deref());
-    }
-    app
+    let win = Window::new();
+    win.set_child(Some(&window_overlay_new(Some(Label::new(Some("x")).upcast_ref()))));
+    win.present();
+    app.window.set(Some(&win));
+    app.base_dir.set(base_dir.map(str::as_bytes));
+    World { app, win }
 }
 
-fn teardown(app: App) {
-    assert_eq!(NEXT.get(), ANSWERS.with_borrow(Vec::len));
-    // SAFETY: the test window and app
-    unsafe {
-        g::gtk_window_destroy(WIN.get().cast());
-        WIN.set(null_mut());
-        (*app).base_dir.clear();
-        app_events_free(app);
-    }
+fn teardown(w: World) {
+    assert!(ANSWERS.with_borrow(Vec::is_empty));
+    w.win.destroy();
+    app_events_free(w.app);
     while iterate(false) {}
 }
 
@@ -285,8 +194,7 @@ fn normalize_target() {
     assert_eq!(normalize(Some("~"), None), Some(home()));
     assert_eq!(normalize(Some("sub/../d"), Some("/srv/base")).as_deref(), Some("/srv/base/d"));
     // "~x" is a name, a relative base_dir is ignored (the current folder)
-    // SAFETY: a plain GLib call; the path handed over
-    let cwd = unsafe { owned(glib::g_get_current_dir()) }.unwrap();
+    let cwd = std::env::current_dir().unwrap().into_os_string().into_string().unwrap();
     assert_eq!(normalize(Some("~x"), Some("rel/dir")), Some(format!("{cwd}/~x")));
     assert_eq!(normalize(Some("/a//b/../c"), None).as_deref(), Some("/a/c"));
 }
@@ -304,43 +212,33 @@ fn default_name() {
     assert_eq!(default_of(Some("/")), "/");
 }
 
-fn add_drive() -> c_uint {
-    // SAFETY: a GLib timeout, removed by the case
-    unsafe { glib::g_timeout_add(10, Some(drive), null_mut()) }
+/// The dialogs of f answered as asked
+fn answering<R>(w: &World, f: impl FnOnce() -> R) -> R {
+    let win = w.win.clone();
+    while_ticking(10, move || drive(&win), f)
 }
 
-fn remove_source(id: c_uint) {
-    // SAFETY: our timeout
-    unsafe { glib::g_source_remove(id) };
-}
-
-fn msg(app: App, ok: &str, cancel: Option<&str>) -> bool {
-    bookmark_message(app, "Title", "Text", ok, cancel)
+fn msg(w: &World, ok: &str, cancel: Option<&str>) -> bool {
+    answering(w, || bookmark_message(w.app, "Title", "Text", ok, cancel))
 }
 
 fn message() {
     if no_display() {
         return;
     }
-    let app = setup(&[Answer { response: APP_RESPONSE_OK, ..ANSWER }], None);
-    let id = add_drive();
-    assert!(msg(app, "_Remove", Some("_Keep")));
-    remove_source(id);
+    let w = setup(&[Answer { response: APP_RESPONSE_OK, ..ANSWER }], None);
+    assert!(msg(&w, "_Remove", Some("_Keep")));
     assert_eq!(seen(), "{ <_Keep*> <_Remove>}");
-    teardown(app);
+    teardown(w);
 
-    let app = setup(&[Answer { response: APP_RESPONSE_DELETE_EVENT, ..ANSWER }], None);
-    let id = add_drive();
-    assert!(!msg(app, "_OK", None));
-    remove_source(id);
+    let w = setup(&[Answer { response: APP_RESPONSE_DELETE_EVENT, ..ANSWER }], None);
+    assert!(!msg(&w, "_OK", None));
     assert_eq!(seen(), "{ <_OK*>}");
-    teardown(app);
+    teardown(w);
 
-    let app = setup(&[Answer { response: APP_RESPONSE_CANCEL, ..ANSWER }], None);
-    let id = add_drive();
-    assert!(!msg(app, "_OK", Some("_Cancel")));
-    remove_source(id);
-    teardown(app);
+    let w = setup(&[Answer { response: APP_RESPONSE_CANCEL, ..ANSWER }], None);
+    assert!(!msg(&w, "_OK", Some("_Cancel")));
+    teardown(w);
 }
 
 /// The FOLDERS of the C test
@@ -360,8 +258,8 @@ struct Out {
     folder: c_uint,
 }
 
-fn item_dialog(app: App, spec: &BookmarkDialogSpec, out: &mut Out) -> c_int {
-    let (resp, o) = bookmark_item_dialog(app, spec);
+fn item_dialog(w: &World, spec: &BookmarkDialogSpec, out: &mut Out) -> c_int {
+    let (resp, o) = answering(w, || bookmark_item_dialog(w.app, spec));
     if let Some(o) = o {
         out.name = Some(String::from_utf8(o.name).unwrap());
         out.target = o.target.map(|t| String::from_utf8(t).unwrap());
@@ -384,9 +282,9 @@ fn link_dialog() {
     // defaults to the file name, the folder chosen
     let answers1 = [
         Answer { location: Some("  "), response: APP_RESPONSE_OK, ..ANSWER },
-        Answer { location: Some("~/projects/lookin/"), folder: 2, show_after: true, response: APP_RESPONSE_OK, ..ANSWER },
+        Answer { location: Some("~/projects/lookin/"), folder: Some(2), show_after: true, response: APP_RESPONSE_OK, ..ANSWER },
     ];
-    let app = setup(&answers1, Some("/tmp"));
+    let w = setup(&answers1, Some("/tmp"));
     let mut spec = BookmarkDialogSpec {
         title: "Add Bookmark",
         ok_label: "_Add",
@@ -399,9 +297,7 @@ fn link_dialog() {
         folder: 1,
     };
     let mut out = Out { name: None, target: None, icon: Some(c"unset"), folder: 99 };
-    let id = add_drive();
-    let resp = item_dialog(app, &spec, &mut out);
-    remove_source(id);
+    let resp = item_dialog(&w, &spec, &mut out);
     assert_eq!(resp, APP_RESPONSE_OK);
     assert_eq!(
         seen(),
@@ -412,7 +308,7 @@ fn link_dialog() {
     assert_eq!(take(&mut out.name).as_deref(), Some("lookin"));
     assert!(out.icon.is_none());
     assert_eq!(out.folder, 2);
-    teardown(app);
+    teardown(w);
 
     // "Current Directory" fills base_dir as shown, a name typed is trimmed
     let answers2 = [Answer {
@@ -423,13 +319,11 @@ fn link_dialog() {
         ..ANSWER
     }];
     let base = under_home("w");
-    let app = setup(&answers2, Some(&base));
+    let w = setup(&answers2, Some(&base));
     spec.target = Some(b"https://example.org/x");
     spec.name = Some(b"Example");
     spec.allow_remove = true;
-    let id = add_drive();
-    let resp = item_dialog(app, &spec, &mut out);
-    remove_source(id);
+    let resp = item_dialog(&w, &spec, &mut out);
     assert_eq!(resp, APP_RESPONSE_OK);
     assert_eq!(
         seen(),
@@ -439,43 +333,37 @@ fn link_dialog() {
     assert_eq!(take(&mut out.target), Some(base.clone()));
     assert_eq!(take(&mut out.name).as_deref(), Some("Mine"));
     assert_eq!(out.folder, 1);
-    teardown(app);
+    teardown(w);
 
     // Remove: the outputs untouched
-    let app = setup(&[Answer { response: APP_RESPONSE_REJECT, ..ANSWER }], None);
+    let w = setup(&[Answer { response: APP_RESPONSE_REJECT, ..ANSWER }], None);
     out.name = Some("unset".to_string());
-    let id = add_drive();
-    let resp = item_dialog(app, &spec, &mut out);
-    remove_source(id);
+    let resp = item_dialog(&w, &spec, &mut out);
     assert_eq!(resp, APP_RESPONSE_REJECT);
     assert_eq!(out.name.as_deref(), Some("unset"));
     out.name = None;
-    teardown(app);
+    teardown(w);
 
     // A saved workspace keeps its target, not editable, no button; a URL
     // name defaults to its host
     let answers4 = [Answer { name: Some(""), location: Some("/elsewhere"), response: APP_RESPONSE_OK, ..ANSWER }];
-    let app = setup(&answers4, None);
+    let w = setup(&answers4, None);
     spec.target = Some(b"lookinfiles-session://00ff");
     spec.allow_remove = false;
-    let id = add_drive();
-    let resp = item_dialog(app, &spec, &mut out);
-    remove_source(id);
+    let resp = item_dialog(&w, &spec, &mut out);
     assert_eq!(resp, APP_RESPONSE_OK);
     assert_eq!(seen(), "{[Example|0|1][Saved workspace|0|0] <_Cancel> <_Add*>}");
     assert_eq!(take(&mut out.target).as_deref(), Some("lookinfiles-session://00ff"));
     assert_eq!(take(&mut out.name).as_deref(), Some("00ff")); // its host
-    teardown(app);
+    teardown(w);
 
     let answers5 = [Answer { name: Some(" "), location: Some("https://www.gnome.org/x"), response: APP_RESPONSE_OK, ..ANSWER }];
-    let app = setup(&answers5, None);
+    let w = setup(&answers5, None);
     spec.target = None;
-    let id = add_drive();
-    item_dialog(app, &spec, &mut out);
-    remove_source(id);
+    item_dialog(&w, &spec, &mut out);
     assert_eq!(take(&mut out.name).as_deref(), Some("www.gnome.org"));
     assert_eq!(take(&mut out.target).as_deref(), Some("https://www.gnome.org/x"));
-    teardown(app);
+    teardown(w);
 }
 
 fn folder_dialog() {
@@ -486,9 +374,9 @@ fn folder_dialog() {
     // A blank name refused, then given; the icon chosen
     let answers1 = [
         Answer { name: Some(" \t"), response: APP_RESPONSE_OK, ..ANSWER },
-        Answer { name: Some("Reading"), folder: 0, icon: 3, response: APP_RESPONSE_OK, ..ANSWER },
+        Answer { name: Some("Reading"), folder: Some(0), icon: Some(3), response: APP_RESPONSE_OK, ..ANSWER },
     ];
-    let app = setup(&answers1, None);
+    let w = setup(&answers1, None);
     let spec = BookmarkDialogSpec {
         title: "New Folder",
         ok_label: "_Create",
@@ -501,24 +389,20 @@ fn folder_dialog() {
         folder: 2,
     };
     let mut out = Out { name: None, target: Some("unset".to_string()), icon: None, folder: 99 };
-    let id = add_drive();
-    let resp = item_dialog(app, &spec, &mut out);
-    remove_source(id);
+    let resp = item_dialog(&w, &spec, &mut out);
     assert_eq!(resp, APP_RESPONSE_OK);
     assert_eq!(seen(), "{[|0|1] <_Cancel> <_Create*>}{[ \t|1|1] <_Cancel> <_Create*>}");
     assert_eq!(take(&mut out.name).as_deref(), Some("Reading"));
     assert!(out.target.is_none());
     assert!(out.icon == notebook_icon(3));
     assert_eq!(out.folder, 0);
-    teardown(app);
+    teardown(w);
 
     // The icon as it was
-    let app = setup(&[Answer { name: Some("x"), response: APP_RESPONSE_OK, ..ANSWER }], None);
-    let id = add_drive();
-    item_dialog(app, &spec, &mut out);
-    remove_source(id);
+    let w = setup(&[Answer { name: Some("x"), response: APP_RESPONSE_OK, ..ANSWER }], None);
+    item_dialog(&w, &spec, &mut out);
     assert!(out.icon == notebook_icon(1));
     assert_eq!(out.folder, 2);
     take(&mut out.name);
-    teardown(app);
+    teardown(w);
 }

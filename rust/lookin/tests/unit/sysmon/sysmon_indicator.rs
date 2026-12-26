@@ -4,14 +4,13 @@
 //! it, sync lighting the pill while the tab is open. Needs a display:
 //! skipped without one.
 
-use crate::support::raw_slots::SetPtr;
+use crate::support::app::{new_notebook, spin};
+use crate::support::gui::{first, click as click_on, has_class, label_text, last, to, tooltip, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, iterate, setenv, skip, unsetenv, Suite};
-use glib::ffi::g_usleep;
-use glib::gobject_ffi::g_signal_emit_by_name;
-use gtk4::prelude::ObjectType;
-use gtk4::ffi as g;
+use crate::support::display::no_display;
+use crate::support::{setenv, skip, unsetenv, Suite};
 use lookin::core::sysstat_host::sysstat_host_available;
 use lookin::sysmon::sysmon_indicator::{sysmon_indicator_new, sysmon_indicator_sync};
 use lookin::sysmon::sysmon_tab::sysmon_tab_is_open;
@@ -29,46 +28,12 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain sleep
-            unsafe { g_usleep(1000) };
-        }
-    }
-}
-
-fn value_label(ind: *mut g::GtkWidget) -> *mut g::GtkWidget {
-    // SAFETY: the indicator, a button holding a box
-    unsafe {
-        let b = g::gtk_button_get_child(ind.cast());
-        g::gtk_widget_get_last_child(b)
-    }
-}
-
-fn label_text(l: *mut g::GtkWidget) -> String {
-    // SAFETY: a live label; its text copied
-    unsafe { borrowed(g::gtk_label_get_text(l.cast())) }.unwrap_or("").to_string()
-}
-
-fn has_class(w: *mut g::GtkWidget, class: &std::ffi::CStr) -> bool {
-    // SAFETY: a live widget; a C string
-    unsafe { g::gtk_widget_has_css_class(w, class.as_ptr()) != 0 }
-}
-
-fn tooltip(w: *mut g::GtkWidget) -> String {
-    // SAFETY: a live widget; its tooltip copied
-    unsafe { borrowed(g::gtk_widget_get_tooltip_text(w)) }.unwrap_or("").to_string()
+fn value_label(ind: &Widget) -> Widget {
+    last(first(ind))
 }
 
 fn new_app() -> App {
     crate::support::app::app_new()
-}
-
-fn emit_clicked(w: *mut g::GtkWidget) {
-    // SAFETY: a live button; "clicked" takes no argument
-    unsafe { g_signal_emit_by_name(w.cast(), c"clicked".as_ptr()) };
 }
 
 fn built() {
@@ -77,26 +42,21 @@ fn built() {
     }
     setenv("LOOKIN_SYSMON_FROZEN", "1");
     let app = new_app();
-    let ind_w = sysmon_indicator_new(app); // ours, dropped at the end
-    let ind = ind_w.as_ptr();
-    assert!(has_class(ind, c"status-pill"));
-    assert!(has_class(ind, c"sysmon-indicator"));
-    // SAFETY: a live widget
-    unsafe {
-        assert!(g::gtk_widget_get_focusable(ind) == 0);
-        assert_eq!(g::gtk_widget_get_visible(ind) != 0, sysstat_host_available());
-    }
-    let value = value_label(ind);
+    let ind = sysmon_indicator_new(app); // ours, dropped at the end
+    assert!(has_class(&ind, "status-pill"));
+    assert!(has_class(&ind, "sysmon-indicator"));
+    assert!(!ind.is_focusable());
+    assert_eq!(ind.get_visible(), sysstat_host_available());
+    let value = &value_label(&ind);
     assert_eq!(label_text(value), "–");
-    assert!(has_class(value, c"sysmon-indicator-value"));
-    // SAFETY: a live label
-    assert_eq!(unsafe { g::gtk_label_get_width_chars(value.cast()) }, 4);
-    assert_eq!(tooltip(ind), "System Monitor: CPU, memory, disks, network and processes");
+    assert!(has_class(value, "sysmon-indicator-value"));
+    assert_eq!(to::<gtk4::Label>(value).width_chars(), 4);
+    assert_eq!(tooltip(&ind).unwrap(), "System Monitor: CPU, memory, disks, network and processes");
     // Frozen: nothing read
     spin(2200);
     assert_eq!(label_text(value), "–");
     sysmon_indicator_sync(None, app);
-    drop(ind_w);
+    drop(ind);
 }
 
 fn reading() {
@@ -109,9 +69,8 @@ fn reading() {
     }
     unsetenv("LOOKIN_SYSMON_FROZEN");
     let app = new_app();
-    let ind_w = sysmon_indicator_new(app); // ours, dropped at the end
-    let ind = ind_w.as_ptr();
-    let value = value_label(ind);
+    let ind = sysmon_indicator_new(app); // ours, dropped at the end
+    let value = &value_label(&ind);
     assert_eq!(label_text(value), "–");
     // The first reading, 2 s after it is made (later on a loaded machine)
     let end = Instant::now() + Duration::from_secs(6);
@@ -119,16 +78,12 @@ fn reading() {
         spin(50);
     }
     assert!(label_text(value).ends_with('%'));
-    let tip = tooltip(ind);
+    let tip = tooltip(&ind).unwrap();
     assert!(tip.starts_with("CPU "));
     assert!(tip.ends_with("\nClick: System Monitor"));
     assert!(tip.contains(" CPUs) · "));
-    drop(ind_w); // its timer goes with it
+    drop(ind); // its timer goes with it
     spin(2100);
-}
-
-fn notebook(app: App) -> *mut g::GtkNotebook {
-    (*app).notebook.ptr().cast()
 }
 
 fn tab_open(app: App) -> bool {
@@ -141,43 +96,38 @@ fn click() {
     }
     setenv("LOOKIN_SYSMON_FROZEN", "1");
     let app = new_app();
-    // SAFETY: widgets of the case's window; the zeroed AppData (kept: the
-    // window's widgets may point at it)
-    unsafe {
-        let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        let ind_w = sysmon_indicator_new(app);
-        let ind = ind_w.as_ptr();
-        g::gtk_box_append(outer.cast(), ind);
-        crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
-        g::gtk_notebook_append_page(notebook(app), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_box_append(outer.cast(), (*app).notebook.ptr());
-        let win = window(outer);
-        (*app).window.set_ptr(win.cast());
-        sysmon_indicator_sync(Some(&ind_w), app);
-        assert!(!has_class(ind, c"pill-active"));
-        emit_clicked(ind);
-        spin(100);
-        assert!(tab_open(app));
-        assert_eq!(g::gtk_notebook_get_n_pages(notebook(app)), 2);
-        sysmon_indicator_sync(Some(&ind_w), app);
-        assert!(has_class(ind, c"pill-active"));
-        // Shown: a click closes it
-        emit_clicked(ind);
-        spin(100);
-        assert!(!tab_open(app));
-        sysmon_indicator_sync(Some(&ind_w), app);
-        assert!(!has_class(ind, c"pill-active"));
-        // Open but not shown: a click shows it
-        emit_clicked(ind);
-        spin(100);
-        g::gtk_notebook_set_current_page(notebook(app), 0);
-        spin(50);
-        emit_clicked(ind);
-        spin(100);
-        assert!(tab_open(app));
-        assert_eq!(g::gtk_notebook_get_current_page(notebook(app)), 1);
-        g::gtk_window_destroy(win.cast());
-        spin(50);
-    }
+    let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let ind = sysmon_indicator_new(app);
+    outer.append(&ind);
+    let nb = new_notebook(app);
+    nb.set_vexpand(true);
+    nb.append_page(&gtk4::Label::new(Some("preview")), Some(&gtk4::Label::new(Some("Preview"))));
+    outer.append(&nb);
+    let win = window(&outer);
+    app.window.set(Some(&win));
+    sysmon_indicator_sync(Some(&ind), app);
+    assert!(!has_class(&ind, "pill-active"));
+    click_on(&ind);
+    spin(100);
+    assert!(tab_open(app));
+    assert_eq!(nb.n_pages(), 2);
+    sysmon_indicator_sync(Some(&ind), app);
+    assert!(has_class(&ind, "pill-active"));
+    // Shown: a click closes it
+    click_on(&ind);
+    spin(100);
+    assert!(!tab_open(app));
+    sysmon_indicator_sync(Some(&ind), app);
+    assert!(!has_class(&ind, "pill-active"));
+    // Open but not shown: a click shows it
+    click_on(&ind);
+    spin(100);
+    nb.set_current_page(Some(0));
+    spin(50);
+    click_on(&ind);
+    spin(100);
+    assert!(tab_open(app));
+    assert_eq!(nb.current_page(), Some(1));
+    win.destroy();
+    spin(50);
 }

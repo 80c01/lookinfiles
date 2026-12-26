@@ -1,7 +1,6 @@
 //! task_detect: the tasks of a project.
 
 use crate::support::{tmp_dir, Suite};
-use glib::ffi::g_get_num_processors;
 use lookin::tasks::task_def::{task_def_equal, TaskDef};
 use lookin::tasks::task_detect;
 use std::ffi::CStr;
@@ -120,8 +119,7 @@ fn projects() {
     assert_eq!(dir, t("c"));
     let s = labels(detect(Path::new(&dir), None));
     // Every processor: make -j<n> (plain make on a single one)
-    // SAFETY: no precondition
-    let n = unsafe { g_get_num_processors() };
+    let n = glib::num_processors();
     let want_labels = if n > 1 { format!("make -j{n},make -j{n} all,make -j{n} test") } else { "make,make all,make test".to_string() };
     assert_eq!(s, want_labels);
 

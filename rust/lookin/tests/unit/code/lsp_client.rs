@@ -1,7 +1,7 @@
 //! lsp_client against tests/fixtures/fake_lsp.py (a minimal language
 //! server in Python; skipped without python3).
 
-use crate::support::{borrowed, owned, skip, tmp_dir, Suite};
+use crate::support::{skip, tmp_dir, Suite};
 use lookin::code::lsp_client::{LspClient, LspResponseFunc};
 use lookin::code::lsp_protocol::{
     lsp_params_completion, lsp_params_position, lsp_params_rename, lsp_params_workspace_symbol, lsp_parse_completions,
@@ -9,10 +9,9 @@ use lookin::code::lsp_protocol::{
 };
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_void};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "lsp_client",
@@ -117,29 +116,12 @@ fn answer(ctx: &C, parse: Parse, destroy: bool) -> LspResponseFunc {
 
 /// Run the main context until cond becomes true (or 10 s pass)
 #[track_caller]
-fn wait_for(mut cond: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(10);
-    let mut timed_out = false;
-    while !cond() && !timed_out {
-        // SAFETY: the default main context (blocking at most 50 ms: a
-        // timeout source wakes it)
-        unsafe {
-            let t = glib::ffi::g_timeout_add(50, Some(wake), null_mut());
-            glib::ffi::g_main_context_iteration(null_mut(), 1);
-            glib::ffi::g_source_remove(t);
-        }
-        timed_out = Instant::now() >= end;
-    }
-    assert!(!timed_out);
-}
-
-unsafe extern "C" fn wake(_data: *mut c_void) -> c_int {
-    glib::ffi::G_SOURCE_CONTINUE // removed by wait_for() (a second removal is fatal)
+fn wait_for(cond: impl FnMut() -> bool) {
+    assert!(crate::support::wait_for(Duration::from_secs(10), cond));
 }
 
 fn python() -> Option<String> {
-    // SAFETY: a C string; the result g_malloc'd or NULL
-    unsafe { owned(glib::ffi::g_find_program_in_path(c"python3".as_ptr())) }
+    gtk4::glib::find_program_in_path("python3").map(|p| p.to_str().unwrap().to_string())
 }
 
 /// The server's command line: python3, the script (absolute: the server
@@ -159,8 +141,7 @@ fn words(argv: &[String]) -> Vec<&[u8]> {
 }
 
 fn tmp() -> String {
-    // SAFETY: a static string of GLib
-    unsafe { borrowed(glib::ffi::g_get_tmp_dir()).unwrap().to_string() }
+    gtk4::glib::tmp_dir().to_str().unwrap().to_string()
 }
 
 fn request(c: &LspClient, method: &str, params: Option<&[u8]>, parse: Parse, ctx: &C, destroy: bool) -> i64 {
@@ -263,7 +244,7 @@ fn requests() {
     // Let the exit / reaping run
     for _ in 0..50 {
         // SAFETY: the default main context
-        unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
 }
 

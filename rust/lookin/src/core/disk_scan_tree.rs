@@ -163,7 +163,7 @@ impl DiskTree {
         let files = node.files.iter().map(|f| DiskEntry { size: f.size, file: Some(f.name.clone()), ..DiskEntry::default() });
         let other = DiskEntry { size: node.other_files_size(), count: node.other_files_count(), ..DiskEntry::default() };
         let mut entries: Vec<DiskEntry> = folders.chain(files).chain([other]).filter(|e| e.size > 0).collect();
-        entries.sort_by(|a, b| b.size.cmp(&a.size));
+        entries.sort_by_key(|a| std::cmp::Reverse(a.size));
         if max > 0 && entries.len() > max {
             let mut rest = DiskEntry::default();
             for e in entries.drain(max - 1..) {

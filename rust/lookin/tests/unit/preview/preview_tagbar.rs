@@ -7,25 +7,22 @@
 //! no tagbar: every call a no-op. Waits poll, up to a few seconds. Needs a
 //! display: skipped without one.
 
-use crate::support::raw_slots::MovePtr;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
-use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
-use gtk4::gdk::ffi as gdk;
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::gui::{find, focus_in};
+use crate::support::{poll, setenv, tmp_dir, Suite};
+use gtk4::gdk::ffi as gd;
+use gtk4::gio::Cancellable;
+use gtk4::prelude::*;
+use gtk4::{ListView, Paned, ScrolledWindow, TextBuffer, TextTag, TextView, Window};
 use lookin::code::code_outline_tree::CodeOutlineEntry;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
+use lookin::core::app_types::App;
 use lookin::core::settings_store::{settings_store_load, settings_store_path};
-use crate::support::preview_raw::{preview_tagbar_list, preview_tagbar_set_outline, preview_tagbar_wrap};
 use lookin::preview::preview_tagbar::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "preview_tagbar",
@@ -56,93 +53,52 @@ fn on_layout(_app: App) {
     LAYOUTS.set(LAYOUTS.get() + 1);
 }
 
-fn wait_for(mut cond: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs(5);
-    while !cond() && Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-    cond()
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-type W = *mut g::GtkWidget;
-
 struct Fixture {
     app: App,
-    win: W,
-    view: W,
-    paned: W,
-    buffer: *mut g::GtkTextBuffer,
-}
-
-fn is_a(w: W, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
+    win: Window,
+    view: TextView,
+    paned: Paned,
+    buffer: TextBuffer,
 }
 
 fn setup(pref: bool) -> Fixture {
     LAYOUTS.set(0);
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    unsafe {
-        let app: App = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        (*app).settings_update(|s| s.preview_tagbar = pref as c_int);
-        (*app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 800, 400);
-        let view = g::gtk_text_view_new();
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), view);
-        let paned = preview_tagbar_wrap(app, sw, view);
-        assert!(is_a(paned, g::gtk_paned_get_type()));
-        g::gtk_window_set_child(win.cast(), paned);
-        let buffer = g::gtk_text_view_get_buffer(view.cast());
-        for t in [c"md_h1", c"md_h2", c"bold"] {
-            g::gtk_text_buffer_create_tag(buffer, t.as_ptr(), null::<c_char>());
-        }
-        g::gtk_window_present(win.cast());
-        Fixture { app, win, view, paned, buffer }
+    let app = app_new();
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app.settings_update(|s| s.preview_tagbar = pref as c_int);
+    app.preview_cancellable.set(Some(Cancellable::new()));
+    let win = Window::new();
+    win.set_default_size(800, 400);
+    let view = TextView::new();
+    let sw = ScrolledWindow::new();
+    sw.set_child(Some(&view));
+    let paned = preview_tagbar_wrap(app, sw.upcast_ref(), &view);
+    win.set_child(Some(&paned));
+    let buffer = view.buffer();
+    for name in ["md_h1", "md_h2", "bold"] {
+        buffer.tag_table().add(&TextTag::new(Some(name)));
     }
+    win.present();
+    Fixture { app, win, view, paned, buffer }
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's window
-    unsafe { g::gtk_window_destroy(f.win.cast()) };
+    let app = f.app;
+    f.win.destroy();
+    drop(f); // (what it holds would keep the widgets)
     spin(20);
-    assert!(!preview_tagbar_made(f.app));
-    (*f.app).preview_cancellable.clear();
-    app_events_free(f.app);
+    assert!(!preview_tagbar_made(app));
+    app.preview_cancellable.clear();
+    app_events_free(app);
 }
 
 fn insert(f: &Fixture, text: &str, tag: Option<&str>) {
-    let t = cstr(text);
-    let tg = tag.map(cstr);
-    // SAFETY: the fixture's buffer; C strings
-    unsafe {
-        let mut end: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_end_iter(f.buffer, &mut end);
-        g::gtk_text_buffer_insert_with_tags_by_name(f.buffer, &mut end, t.as_ptr(), -1,
-                                                    tg.as_ref().map_or(null(), |t| t.as_ptr()), null::<c_char>());
-    }
-}
-
-fn set_empty(f: &Fixture) {
-    // SAFETY: the fixture's buffer
-    unsafe { g::gtk_text_buffer_set_text(f.buffer, c"".as_ptr(), 0) };
+    let tag = tag.map(|t| f.buffer.tag_table().lookup(t).expect("a tag"));
+    f.buffer.insert_with_tags(&mut f.buffer.end_iter(), text, &tag.iter().collect::<Vec<_>>());
 }
 
 fn fill(f: &Fixture) {
-    set_empty(f);
+    f.buffer.set_text("");
     insert(f, "Title\n", Some("md_h1"));
     for _ in 0..40 {
         insert(f, "body line\n", None);
@@ -154,47 +110,16 @@ fn fill(f: &Fixture) {
     }
 }
 
-/// The list view under w
-fn find_list(w: W) -> W {
-    // SAFETY: a plain GType getter
-    if is_a(w, unsafe { g::gtk_list_view_get_type() }) {
-        return w;
-    }
-    // SAFETY: a live widget and its children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let found = find_list(c);
-            if !found.is_null() {
-                return found;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+fn n_items(list: &ListView) -> c_uint {
+    list.model().unwrap().n_items()
 }
 
-/// The focus of the window in w (or w itself)
-fn focus_in(f: &Fixture, w: W) -> bool {
-    // SAFETY: the fixture's window
-    unsafe {
-        let focus = g::gtk_root_get_focus(f.win.cast());
-        !focus.is_null() && (focus == w || g::gtk_widget_is_ancestor(focus, w) != 0)
-    }
-}
-
-fn n_items(list: W) -> c_uint {
-    // SAFETY: a live list view
-    unsafe { gio::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast()) }
+fn list(app: App) -> Option<ListView> {
+    preview_tagbar_list(app).and_downcast()
 }
 
 fn rows(app: App) -> c_uint {
-    let list = preview_tagbar_list(app);
-    if list.is_null() {
-        0
-    } else {
-        n_items(list)
-    }
+    list(app).map_or(0, |l| n_items(&l))
 }
 
 fn shown(app: App) -> bool {
@@ -214,17 +139,11 @@ fn key(app: App, keyval: c_int, mask: c_uint) -> bool {
 }
 
 fn cursor_line(f: &Fixture) -> c_int {
-    // SAFETY: the fixture's buffer
-    unsafe {
-        let mut at: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_mark(f.buffer, &mut at, g::gtk_text_buffer_get_insert(f.buffer));
-        g::gtk_text_iter_get_line(&at)
-    }
+    f.buffer.iter_at_mark(&f.buffer.get_insert()).line()
 }
 
-fn activate(list: W, i: c_uint) {
-    // SAFETY: a live list view
-    unsafe { gobject::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), i) };
+fn activate(list: &ListView, i: c_uint) {
+    list.emit_by_name::<()>("activate", &[&i]);
 }
 
 /// The preference saved in settings.ini, -1 without the file
@@ -242,7 +161,7 @@ fn settings_path() -> String {
 }
 
 fn pref(app: App) -> c_int {
-    (*app).settings.get().preview_tagbar
+    app.settings.get().preview_tagbar
 }
 
 fn headings() {
@@ -258,35 +177,30 @@ fn headings() {
     // Not at once: after the refresh delay
     assert!(!shown(app));
     assert!(available(app));
-    assert!(wait_for(|| shown(app)));
+    assert!(poll(|| shown(app)));
     // "Title", then the two lines of "Part"
     assert_eq!(rows(app), 3);
 
     // Entries handed over, listed while their owner is not cancelled
-    // SAFETY: the app; new entries handed over
-    unsafe {
-        let e = vec![CodeOutlineEntry::heading(b"Bookmark", 3, 20).unwrap()];
-        preview_tagbar_set_outline(app, (*app).preview_cancellable.ptr(), Some(std::rc::Rc::new(e)));
-    }
-    assert!(wait_for(|| rows(app) == 4));
+    let e = vec![CodeOutlineEntry::heading(b"Bookmark", 3, 20).unwrap()];
+    preview_tagbar_set_outline(app, app.preview_cancellable.get().as_ref(), Some(std::rc::Rc::new(e)));
+    assert!(poll(|| rows(app) == 4));
     // In the order of the lines: Title, Bookmark, Part, Two lines
     for (i, line) in [0, 20, 41, 42].into_iter().enumerate() {
-        activate(preview_tagbar_list(app), i as c_uint);
+        activate(&list(app).unwrap(), i as c_uint);
         assert_eq!(cursor_line(&f), line);
     }
-    // SAFETY: the app's cancellable
-    unsafe { gio::g_cancellable_cancel((*app).preview_cancellable.ptr()) };
+    app.preview_cancellable.get().unwrap().cancel();
     fill(&f);
     // Listed again without it, "Title" still open
-    assert!(wait_for(|| rows(app) == 3));
+    assert!(poll(|| rows(app) == 3));
 
     // A row activated: the cursor on its line, the focus in the text
-    let list = preview_tagbar_list(app);
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_grab_focus(list) };
-    activate(list, 1);
+    let rows_list = list(app).unwrap();
+    rows_list.grab_focus();
+    activate(&rows_list, 1);
     assert_eq!(cursor_line(&f), 41);
-    assert!(focus_in(&f, f.view));
+    assert!(focus_in(&f.win, &f.view));
 
     // Toggle: hidden, the focus in the text; not saved
     let path = settings_path();
@@ -299,18 +213,17 @@ fn headings() {
     assert!(!std::path::Path::new(&path).exists());
     // Off: the buffer is not followed (the hidden list keeps its rows),
     // read again when turned on
-    let hidden_list = find_list(f.paned);
-    assert!(!hidden_list.is_null());
-    let before = n_items(hidden_list);
+    let hidden_list: ListView = find(&f.paned).expect("the list");
+    let before = n_items(&hidden_list);
     assert!(before > 0);
-    set_empty(&f);
+    f.buffer.set_text("");
     spin(200);
-    assert_eq!(n_items(hidden_list), before);
+    assert_eq!(n_items(&hidden_list), before);
     preview_tagbar_toggle(app);
     assert!(!shown(app)); // no headings
     assert!(wanted(app));
     assert!(!available(app));
-    assert!(preview_tagbar_list(app).is_null());
+    assert!(preview_tagbar_list(app).is_none());
     teardown(f);
 }
 
@@ -326,35 +239,35 @@ fn keys() {
     let path = settings_path();
     let _ = std::fs::remove_file(&path);
     // o: shown, the focus in the list, saved
-    assert!(key(app, gdk::GDK_KEY_o, 0));
+    assert!(key(app, gd::GDK_KEY_o, 0));
     assert!(shown(app));
-    assert!(focus_in(&f, preview_tagbar_list(app)));
+    assert!(focus_in(&f.win, preview_tagbar_list(app).unwrap()));
     assert_eq!(pref(app), 1);
     assert_eq!(saved_pref(), 1);
     assert_eq!(LAYOUTS.get(), 1);
     // Not with a modifier, not in a nav prefix
-    assert!(!key(app, gdk::GDK_KEY_o, gdk::GDK_ALT_MASK));
-    (*app).nav_prefix.set(1);
-    assert!(!key(app, gdk::GDK_KEY_o, 0));
-    (*app).nav_prefix.set(0);
-    assert!(!key(app, gdk::GDK_KEY_x, 0));
+    assert!(!key(app, gd::GDK_KEY_o, gd::GDK_ALT_MASK));
+    app.nav_prefix.set(1);
+    assert!(!key(app, gd::GDK_KEY_o, 0));
+    app.nav_prefix.set(0);
+    assert!(!key(app, gd::GDK_KEY_x, 0));
     // Ctrl+K, Shift alone, Ctrl+O: hidden, saved
-    assert!(key(app, gdk::GDK_KEY_k, gdk::GDK_CONTROL_MASK));
-    assert!(!key(app, gdk::GDK_KEY_Shift_L, gdk::GDK_CONTROL_MASK));
-    assert!(!key(app, gdk::GDK_KEY_Control_R, gdk::GDK_CONTROL_MASK));
-    assert!(!key(app, gdk::GDK_KEY_Hyper_R, gdk::GDK_CONTROL_MASK));
-    assert_eq!(preview_tagbar_key(app, gdk::GDK_KEY_O as c_uint, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK), 1);
+    assert!(key(app, gd::GDK_KEY_k, gd::GDK_CONTROL_MASK));
+    assert!(!key(app, gd::GDK_KEY_Shift_L, gd::GDK_CONTROL_MASK));
+    assert!(!key(app, gd::GDK_KEY_Control_R, gd::GDK_CONTROL_MASK));
+    assert!(!key(app, gd::GDK_KEY_Hyper_R, gd::GDK_CONTROL_MASK));
+    assert_eq!(preview_tagbar_key(app, gd::GDK_KEY_O as c_uint, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK), 1);
     // Ctrl+Shift+O is not Ctrl+O: the chord ends without a toggle
     assert!(shown(app));
-    assert!(key(app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
-    assert!(key(app, gdk::GDK_KEY_o, gdk::GDK_CONTROL_MASK));
-    assert!(wait_for(|| !shown(app)));
+    assert!(key(app, gd::GDK_KEY_K, gd::GDK_CONTROL_MASK));
+    assert!(key(app, gd::GDK_KEY_o, gd::GDK_CONTROL_MASK));
+    assert!(poll(|| !shown(app)));
     assert_eq!(pref(app), 0);
-    assert!(focus_in(&f, f.view));
+    assert!(focus_in(&f.win, &f.view));
     assert_eq!(saved_pref(), 0);
     // Ctrl+K then another key: taken, nothing
-    assert!(key(app, gdk::GDK_KEY_k, gdk::GDK_CONTROL_MASK));
-    assert!(key(app, gdk::GDK_KEY_x, 0));
+    assert!(key(app, gd::GDK_KEY_k, gd::GDK_CONTROL_MASK));
+    assert!(key(app, gd::GDK_KEY_x, 0));
     assert!(!shown(app));
 
     // set_shown: the preference too, not saved; set_wanted: not it
@@ -374,21 +287,18 @@ fn none() {
     if no_display() {
         return;
     }
-    let app: App = crate::support::app::app_new();
-    assert!(!key(app, gdk::GDK_KEY_o, 0));
-    // SAFETY: the app; NULL owner and entries
-    unsafe {
-        preview_tagbar_set_outline(app, null_mut(), None);
-        preview_tagbar_toggle(app);
-    }
+    let app = app_new();
+    assert!(!key(app, gd::GDK_KEY_o, 0));
+    preview_tagbar_set_outline(app, None, None);
+    preview_tagbar_toggle(app);
     assert!(!available(app));
     assert!(!shown(app));
     assert!(!wanted(app));
-    (*app).settings_update(|s| s.preview_tagbar = 1);
+    app.settings_update(|s| s.preview_tagbar = 1);
     assert!(wanted(app));
     preview_tagbar_set_wanted(app, 0);
     preview_tagbar_set_shown(app, 0);
-    assert_eq!((*app).settings.get().preview_tagbar, 0);
+    assert_eq!(app.settings.get().preview_tagbar, 0);
     preview_tagbar_place(app);
-    assert!(preview_tagbar_list(app).is_null());
+    assert!(preview_tagbar_list(app).is_none());
 }

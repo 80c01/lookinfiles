@@ -437,8 +437,7 @@ pub fn odp_geometry_points(points: Option<&[u8]>, min_x: f64, min_y: f64, close:
     let mut pen = Pen::new(min_x, min_y);
     let mut p = 0;
     let mut n = 0u32;
-    loop {
-        let Some(x) = read_number(t, &mut p) else { break };
+    while let Some(x) = read_number(t, &mut p) {
         let Some(y) = read_number(t, &mut p) else { break };
         if pen.steps.len() >= MAX_STEPS {
             break;

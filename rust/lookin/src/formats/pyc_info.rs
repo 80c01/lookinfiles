@@ -389,7 +389,7 @@ pub fn pyc_info_parse(data: &[u8]) -> Result<PycInfo, Vec<u8>> {
         hash_based = flags & 0x01 != 0;
         check_hash = flags & 0x02 != 0;
         if hash_based {
-            hash_hex = Some(data[8..16].iter().map(|b| format!("{b:02x}")).collect::<String>().into_bytes());
+            hash_hex = Some(crate::glib::hex(&data[8..16]).into_bytes());
         } else {
             source_mtime = le32(&data[8..]) as i32 as i64;
             source_size = le32(&data[12..]);

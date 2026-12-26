@@ -411,9 +411,9 @@ fn dump_views(app: App) {
             .and_then(|s| s.downcast_ref::<gtk4::ScrolledWindow>())
             .is_some_and(|s| a.as_ref() == Some(&s.vadjustment()));
         let adj = |f: fn(&gtk4::Adjustment) -> f64| a.as_ref().map_or(0.0, f);
-        eprint!(
+        eprintln!(
             "view {}: mapped={} view={}x{} scroll={}x{} wrap={} lines={} cursor_line={} cursor_y={}+{} \
-             vadj(v={:.0} lo={:.0} up={:.0} page={:.0}) visible(y={} h={}) vadj_same_as_scroll={}\n",
+             vadj(v={:.0} lo={:.0} up={:.0} page={:.0}) visible(y={} h={}) vadj_same_as_scroll={}",
             String::from_utf8_lossy(t.path.get().as_deref().unwrap_or(b"?")),
             v.is_mapped() as c_int,
             v.width(),
@@ -434,7 +434,7 @@ fn dump_views(app: App) {
             same as c_int
         );
     }
-    eprint!("--\n");
+    eprintln!("--");
 }
 
 /// Reopen files in the current workspace where editor_session_capture()

@@ -11,7 +11,7 @@ use std::ffi::c_int;
 
 
 fn has_selection(start: &It, end: &It) -> bool {
-    start.cmp(end) < 0
+    start < end
 }
 
 /// Extend e over one run of characters of the same class on the line
@@ -280,16 +280,16 @@ fn textobj_block(open_c: u32, close_c: u32, around: bool, mut count: c_int, star
             if on_newline(&s) {
                 let mut after = s;
                 after.fwd();
-                if line_blank_before(&e) && after.cmp(&e) <= 0 {
+                if line_blank_before(&e) && after <= e {
                     let mut close_line = e;
                     close_line.set_line_off(0);
                     s = after;
                     e = close_line;
-                    lw = s.cmp(&e) < 0;
+                    lw = s < e;
                 }
             }
         }
-        if visual && s.cmp(start) >= 0 && e.cmp(end) <= 0 {
+        if visual && s >= *start && e <= *end {
             count += 1; // already selected: take the enclosing block
             continue;
         }
@@ -561,7 +561,7 @@ fn textobj_sentence(around: bool, count: c_int, start: &mut It, end: &mut It) ->
     }
     *start = first;
     *end = cur;
-    first.cmp(&cur) < 0
+    first < cur
 }
 
 /// Text objects (see the header)

@@ -620,7 +620,7 @@ fn not_started(page: Option<Widget>, why: &[u8]) {
 
 fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
     Rc::new(Run {
-        app: app,
+        app,
         def: def.clone(),
         proc_: RefCell::new(None),
         input: RefCell::new(None),

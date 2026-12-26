@@ -5,7 +5,6 @@
 use lookin::debug::debug_launch::*;
 use crate::support::{tmp_dir, Suite};
 use std::cell::Cell;
-use std::ffi::CString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -145,10 +144,8 @@ fn put(path: &Path, data: &[u8], mode: u32, mtime: i64) {
     assert!(std::fs::create_dir_all(path.parent().unwrap()).is_ok());
     assert!(std::fs::write(path, data).is_ok());
     assert!(std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).is_ok());
-    let p = CString::new(path.to_str().unwrap()).unwrap();
-    let t = libc::utimbuf { actime: mtime as libc::time_t, modtime: mtime as libc::time_t };
-    // SAFETY: a C string, a time buffer
-    assert_eq!(unsafe { libc::utime(p.as_ptr(), &t) }, 0);
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(mtime as u64);
+    std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
 }
 
 fn programs_of(root: Option<&Path>, max: u32) -> Vec<String> {

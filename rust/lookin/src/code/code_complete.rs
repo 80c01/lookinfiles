@@ -637,11 +637,7 @@ pub fn code_complete_handle_key(tab: &Tab, keyval: c_uint, state: gdkffi::GdkMod
         let cur = if cur == invalid { 0 } else { cur };
         if key == gdkffi::GDK_KEY_Page_Down {
             cur.wrapping_add(5).min(n - 1)
-        } else if cur > 5 {
-            cur - 5
-        } else {
-            0
-        }
+        } else { cur.saturating_sub(5) }
     } else {
         return false;
     };
@@ -764,7 +760,7 @@ pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFu
     if comp_of_view(&view).is_some() {
         return;
     }
-    let cc: C = Rc::new(CodeComplete { app: app,
+    let cc: C = Rc::new(CodeComplete { app,
                                        tab: Rc::downgrade(tab),
                                        can_auto,
                                        ui: RefCell::new(None),

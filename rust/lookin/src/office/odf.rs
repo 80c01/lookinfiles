@@ -122,7 +122,7 @@ impl StylesParse {
         b"text:list-level-style-number" => {
             if let Some(list) = &p.current_list {
                 let level = attr(attrs, b"level");
-                if level.map_or(true, |l| l == b"1") {
+                if level.is_none_or(|l| l == b"1") {
                     p.numbered.insert(list.clone());
                 }
             }

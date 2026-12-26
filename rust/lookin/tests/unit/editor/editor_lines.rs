@@ -3,17 +3,14 @@
 //! ends, the selection following), duplicating up and down, deleting
 //! (middle, last lines, the whole text), each one undo step.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::Tab;
-use crate::support::app::gstr;
 use crate::support::display::no_display;
-use crate::support::text::{cursor_offset, iter, iter_at, set_text, text};
-use crate::support::widget_tree::unref;
+use crate::support::editor::{buffer as buf, buffer_tab};
+use crate::support::gui::buffer_text;
 use crate::support::{setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkTextBuffer;
+use gtk4::prelude::*;
+use gtk4::TextBuffer;
+use lookin::core::app_types::Tab;
 use lookin::editor::editor_lines::*;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "editor_lines",
@@ -27,76 +24,43 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn check_text(b: *mut GtkTextBuffer, want: &str) {
-    assert_eq!(text(b), want);
+fn check_text(b: &TextBuffer, want: &str) {
+    assert_eq!(buffer_text(b, true), want);
 }
 
-fn cursor(b: *mut GtkTextBuffer) -> i32 {
-    cursor_offset(b)
+fn cursor(b: &TextBuffer) -> i32 {
+    b.iter_at_mark(&b.get_insert()).offset()
 }
 
-fn bound(b: *mut GtkTextBuffer) -> i32 {
-    let mut it = iter();
-    // SAFETY: a live buffer
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_mark(b, &mut it, g::gtk_text_buffer_get_selection_bound(b));
-        g::gtk_text_iter_get_offset(&it)
-    }
+fn bound(b: &TextBuffer) -> i32 {
+    b.iter_at_mark(&b.selection_bound()).offset()
 }
 
-fn place(b: *mut GtkTextBuffer, ins: i32, sel: i32) {
-    let (a, z) = (iter_at(b, ins), iter_at(b, sel));
-    // SAFETY: a live buffer, its iterators
-    unsafe { g::gtk_text_buffer_select_range(b, &a, &z) };
-}
-
-fn can_undo(b: *mut GtkTextBuffer) -> bool {
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_get_can_undo(b) != 0 }
-}
-
-fn undo(b: *mut GtkTextBuffer) {
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_undo(b) };
+fn place(b: &TextBuffer, ins: i32, sel: i32) {
+    b.select_range(&b.iter_at_offset(ins), &b.iter_at_offset(sel));
 }
 
 fn tab_new(path: Option<&str>, name: &str, t: &str) -> Tab {
-    // SAFETY: a zeroed EditorTab, GTK started
-    unsafe {
-        let tab = crate::support::editor::tab_new(None, None);
-        (*tab).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
-        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        set_text((*tab).buffer.ptr(), t);
-        tab
-    }
-}
-
-fn tab_free(tab: Tab) {
-    unref((*tab).buffer.ptr());
-    (*tab).path.clear();
-    (*tab).name.clear();
-    drop(tab);
-}
-
-fn buf(tab: &Tab) -> *mut GtkTextBuffer {
-    (*tab).buffer.ptr()
+    let tab = buffer_tab(None, path.unwrap_or_default(), t);
+    tab.path.set(path.map(str::as_bytes));
+    tab.name.set(Some(name.as_bytes()));
+    tab
 }
 
 fn toggle(tab: &Tab) -> bool {
-    editor_lines_toggle_comment(&tab) != 0
+    editor_lines_toggle_comment(tab) != 0
 }
 
 fn mv(tab: &Tab, dir: i32) -> bool {
-    editor_lines_move(&tab, dir) != 0
+    editor_lines_move(tab, dir) != 0
 }
 
 fn dup(tab: &Tab, dir: i32) {
-    editor_lines_duplicate(&tab, dir);
+    editor_lines_duplicate(tab, dir);
 }
 
 fn del(tab: &Tab) {
-    editor_lines_delete(&tab);
+    editor_lines_delete(tab);
 }
 
 fn comment() {
@@ -104,13 +68,13 @@ fn comment() {
         return;
     }
     let tab = tab_new(Some("/p/main.c"), "main.c", "int a;\n  int b;\nint c;\n");
-    let b = buf(&tab);
+    let b = &buf(&tab);
     place(b, 3, 3); // in "int a;"
     assert!(toggle(&tab));
     check_text(b, "// int a;\n  int b;\nint c;\n");
     assert_eq!(cursor(b), 6); // follows the text
-    assert!(can_undo(b));
-    undo(b);
+    assert!(b.can_undo());
+    b.undo();
     check_text(b, "int a;\n  int b;\nint c;\n");
     // Two lines, the selection ending at a line start leaves that line out
     place(b, 0, 16);
@@ -121,39 +85,33 @@ fn comment() {
     place(b, 0, 22);
     assert!(toggle(&tab));
     check_text(b, "int a;\n  int b;\nint c;\n");
-    tab_free(tab);
     // By name when there is no path; unknown comments: FALSE
     let tab = tab_new(None, "x.py", "a = 1\n");
-    place(buf(&tab), 0, 0);
+    place(&buf(&tab), 0, 0);
     assert!(toggle(&tab));
-    check_text(buf(&tab), "# a = 1\n");
-    tab_free(tab);
+    check_text(&buf(&tab), "# a = 1\n");
     let tab = tab_new(Some("/p/notes.txt"), "notes.txt", "words\n");
     assert!(!toggle(&tab));
-    check_text(buf(&tab), "words\n");
-    assert!(!can_undo(buf(&tab)));
-    tab_free(tab);
+    check_text(&buf(&tab), "words\n");
+    assert!(!buf(&tab).can_undo());
     // The path decides over the name
     let tab = tab_new(Some("/p/tool.py"), "main.c", "a = 1\n");
-    place(buf(&tab), 0, 0);
+    place(&buf(&tab), 0, 0);
     assert!(toggle(&tab));
-    check_text(buf(&tab), "# a = 1\n");
-    tab_free(tab);
+    check_text(&buf(&tab), "# a = 1\n");
     // Nothing to change (blank lines): no edit, no undo step
     let tab = tab_new(Some("/p/main.c"), "main.c", "  \n\t\nx;\n");
-    place(buf(&tab), 1, 4);
+    place(&buf(&tab), 1, 4);
     assert!(toggle(&tab));
-    check_text(buf(&tab), "  \n\t\nx;\n");
-    assert!(!can_undo(buf(&tab)));
-    tab_free(tab);
+    check_text(&buf(&tab), "  \n\t\nx;\n");
+    assert!(!buf(&tab).can_undo());
     // Both ends inside their lines: both follow the text
     let tab = tab_new(Some("/p/main.c"), "main.c", "int a;\nint b;\n");
-    place(buf(&tab), 2, 9); // "in|t a;" to "in|t b;"
+    place(&buf(&tab), 2, 9); // "in|t a;" to "in|t b;"
     assert!(toggle(&tab));
-    check_text(buf(&tab), "// int a;\n// int b;\n");
-    assert_eq!(cursor(buf(&tab)), 5);
-    assert_eq!(bound(buf(&tab)), 15);
-    tab_free(tab);
+    check_text(&buf(&tab), "// int a;\n// int b;\n");
+    assert_eq!(cursor(&buf(&tab)), 5);
+    assert_eq!(bound(&buf(&tab)), 15);
 }
 
 fn move_() {
@@ -161,7 +119,7 @@ fn move_() {
         return;
     }
     let tab = tab_new(Some("/p/a.txt"), "a.txt", "one\ntwo\nthree");
-    let b = buf(&tab);
+    let b = &buf(&tab);
     place(b, 5, 5); // "t|wo"
     assert!(!mv(&tab, 0));
     assert!(mv(&tab, -1));
@@ -179,9 +137,8 @@ fn move_() {
     check_text(b, "two\none\nthree");
     assert_eq!(cursor(b), 4);
     assert_eq!(bound(b), 10);
-    undo(b);
+    b.undo();
     check_text(b, "one\nthree\ntwo");
-    tab_free(tab);
 }
 
 fn duplicate() {
@@ -189,7 +146,7 @@ fn duplicate() {
         return;
     }
     let tab = tab_new(Some("/p/a.txt"), "a.txt", "ab\ncd\n");
-    let b = buf(&tab);
+    let b = &buf(&tab);
     place(b, 1, 1);
     dup(&tab, 1);
     check_text(b, "ab\nab\ncd\n");
@@ -202,7 +159,6 @@ fn duplicate() {
     check_text(b, "ab\nab\nab\ncd\nab\ncd\n");
     assert_eq!(cursor(b), 12);
     assert_eq!(bound(b), 17);
-    tab_free(tab);
 }
 
 fn delete() {
@@ -210,7 +166,7 @@ fn delete() {
         return;
     }
     let tab = tab_new(Some("/p/a.txt"), "a.txt", "alpha\nbeta\ngamma");
-    let b = buf(&tab);
+    let b = &buf(&tab);
     place(b, 8, 8); // "be|ta"
     del(&tab);
     check_text(b, "alpha\ngamma");
@@ -221,7 +177,6 @@ fn delete() {
     assert_eq!(cursor(b), 4);
     del(&tab);
     check_text(b, "");
-    undo(b);
+    b.undo();
     check_text(b, "alpha");
-    tab_free(tab);
 }

@@ -5,7 +5,7 @@
 //! takes it as open.
 
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{cstr, setenv, skip, Suite};
+use crate::support::{cstr, set_mtime, setenv, skip, Suite};
 use gio::IOErrorEnum;
 use gtk4::prelude::CancellableExt;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
@@ -398,10 +398,7 @@ fn date_copies(names: &[&str], dates: &[i64]) -> u64 {
         let dir = sub.unwrap().path();
         for (name, &date) in names.iter().zip(dates) {
             if dir.join(name).exists() {
-                let stamp = c(&dir.join(".stamp"));
-                let t = libc::utimbuf { actime: date as libc::time_t, modtime: date as libc::time_t };
-                // SAFETY: a valid path and time
-                assert_eq!(unsafe { libc::utime(stamp.as_ptr(), &t) }, 0);
+                set_mtime(dir.join(".stamp"), date as u64);
             }
         }
         if let Ok(rd) = std::fs::read_dir(&dir) {

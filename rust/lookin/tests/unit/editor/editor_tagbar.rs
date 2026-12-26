@@ -15,27 +15,28 @@
 //! no symbols: the outline comes from the scanner, each reading seen as a
 //! request of the server.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use crate::support::app::gstr;
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::gdk::ffi as gdk;
+use crate::support::app::{app_new, spin};
+use crate::support::display::no_display;
+use crate::support::editor::{is_tab, list_push, list_remove, tab_new};
+use crate::support::gui::{click, controllers, find, focus, focus_in, has_class, key_to, label_text, last, parent, to,
+                          tooltip, visible, window};
+use crate::support::{fake_lsp, setenv, tmp_dir, Suite};
+use gtk4::gdk::ffi as gd;
+use gtk4::prelude::*;
+use gtk4::{Button, EventControllerKey, Label, ListView, Orientation, Paned, ScrolledWindow, SingleSelection, TextBuffer,
+           TextView, Widget, Window};
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
-use lookin::core::app_types::EditorTab;
+use lookin::core::app_types::{App, Tab as EditorTab};
 use lookin::editor::editor_tagbar::{
-    editor_tagbar_available, editor_tagbar_forget, editor_tagbar_list, editor_tagbar_ptr, editor_tagbar_release, editor_tagbar_set_shown,
-    editor_tagbar_set_vim, editor_tagbar_set_width, editor_tagbar_shown,
+    editor_tagbar_available, editor_tagbar_forget, editor_tagbar_list, editor_tagbar_ptr, editor_tagbar_release,
+    editor_tagbar_set_shown, editor_tagbar_set_vim, editor_tagbar_set_width, editor_tagbar_shown,
     editor_tagbar_states_restore, editor_tagbar_states_same, editor_tagbar_states_take, editor_tagbar_toggle,
     editor_tagbar_wrap,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -76,19 +77,15 @@ fn calls_push(s: &str) {
     CALLS.with(|c| c.borrow_mut().push_str(s));
 }
 
-/// A tab's path: "/p/" is the project folder
-fn path_of(path: Option<&str>) -> *mut c_char {
-    match path {
-        None => null_mut(),
-        Some(p) => match p.strip_prefix("/p/") {
-            None => gstr(p),
-            Some(rest) => gstr(&PROJECT.with(|d| d.borrow().join(rest)).to_string_lossy()),
-        },
+fn path_of(path: &str) -> String {
+    match path.strip_prefix("/p/") {
+        None => path.to_string(),
+        Some(rest) => PROJECT.with(|d| d.borrow().join(rest)).to_string_lossy().into_owned(),
     }
 }
 
-fn message(tab: &lookin::core::app_types::Tab, text: &CStr) {
-    let name = { crate::support::text(&(*tab).name) }.unwrap_or_default();
+fn message(tab: &EditorTab, text: &CStr) {
+    let name = crate::support::text(&tab.name).unwrap_or_default();
     let text = text.to_str().unwrap_or("");
     calls_push(&format!("[message {name}: {text}]"));
 }
@@ -136,32 +133,24 @@ fn check_calls(want: &str) {
     });
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 const C_TEXT: &str = "int alpha(void) {\n    return 1;\n}\n\nstruct beta {\n    int x;\n};\n\nvoid \
                       delta(int a) {\n    alpha();\n}\n";
 const MD_TEXT: &str = "# Title\n\ntext\n\n## Sub part\n\nmore\n";
 
-#[repr(C)]
 struct Tab {
-    tab: lookin::core::app_types::Tab,
-    paned: *mut GtkWidget,
-    statusline: *mut GtkWidget,
-    commandline: *mut GtkWidget,
-    host: *mut GtkWidget,
+    tab: EditorTab,
+    buffer: TextBuffer,
+    view: TextView,
+    paned: Paned,
+    statusline: Label,
+    commandline: Label,
+    host: gtk4::Box,
 }
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
-    bx: *mut GtkWidget,
+    win: Window,
+    bx: gtk4::Box,
 }
 
 fn world_init(pref: bool) -> World {
@@ -169,116 +158,76 @@ fn world_init(pref: bool) -> World {
     fake_lsp::caps("{\"documentSymbolProvider\":true}");
     fake_lsp::auto("textDocument/documentSymbol", Some("[]"));
     SYMBOLS_SEEN.set(0);
-    // SAFETY: a zeroed AppData (valid zeroed), GTK started
-    unsafe {
-        let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        (*app).settings_update(|s| s.tagbar = pref as c_int);
-        (*app).editor_tagbar_width.set(200);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_size_request(bx, 700, 600);
-        let win = window(bx);
-        World { app, win, bx }
-    }
+    let app = app_new();
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app.settings_update(|s| s.tagbar = pref as c_int);
+    app.editor_tagbar_width.set(200);
+    let bx = gtk4::Box::new(Orientation::Vertical, 0);
+    bx.set_size_request(700, 600);
+    let win = window(&bx);
+    World { app, win, bx }
 }
 
-fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
-    // SAFETY: a zeroed Tab (pointers and integers), its widgets made; the
-    // box keeps it in place while it is in the app's tabs
-    unsafe {
-        let mut t = Box::new(Tab {
-            tab: EditorTab::new_tab(),
-            paned: null_mut(),
-            statusline: null_mut(),
-            commandline: null_mut(),
-            host: null_mut(),
-        });
-        t.tab.app.set(Some(w.app));
-        t.tab.path.set(lookin::glib::take(path_of(path)).as_deref());
-        t.tab.name.set(lookin::glib::take(gstr(name)).as_deref());
-        t.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        let c = cstr(text);
-        g::gtk_text_buffer_set_text(t.tab.buffer.ptr(), c.as_ptr(), -1);
-        let mut start = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_start_iter(t.tab.buffer.ptr(), &mut start);
-        g::gtk_text_buffer_place_cursor(t.tab.buffer.ptr(), &start);
-        t.tab.view.set_ptr(g::gtk_text_view_new_with_buffer(t.tab.buffer.ptr()));
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), t.tab.view.ptr());
-        g::gtk_widget_set_hexpand(sw, 1);
-        t.paned = crate::support::raw_slots::to_c(editor_tagbar_wrap(w.app, &t.tab, &crate::support::raw_slots::take_c(sw)));
-        g::gtk_widget_set_vexpand(t.paned, 1);
-        g::gtk_box_append(w.bx.cast(), t.paned);
-        t.statusline = g::gtk_label_new(c"status".as_ptr());
-        g::gtk_box_append(w.bx.cast(), t.statusline);
-        t.host = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        t.commandline = g::gtk_label_new(c"command".as_ptr());
-        g::gtk_box_append(t.host.cast(), t.commandline);
-        g::gtk_box_append(w.bx.cast(), t.host);
-        crate::support::editor::list_push(&(*w.app).editors, &t.tab);
-        t
-    }
+fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Tab {
+    let tab = tab_new(w.app, path.map(path_of).as_deref());
+    tab.name.set(Some(name.as_bytes()));
+    let buffer = TextBuffer::new(None);
+    buffer.set_text(text);
+    buffer.place_cursor(&buffer.start_iter());
+    tab.buffer.set(Some(&buffer));
+    let view = TextView::with_buffer(&buffer);
+    tab.view.set(Some(view.upcast_ref()));
+    let sw = ScrolledWindow::new();
+    sw.set_child(Some(&view));
+    sw.set_hexpand(true);
+    let paned = editor_tagbar_wrap(w.app, &tab, &sw);
+    paned.set_vexpand(true);
+    w.bx.append(&paned);
+    let statusline = Label::new(Some("status"));
+    w.bx.append(&statusline);
+    let host = gtk4::Box::new(Orientation::Horizontal, 0);
+    let commandline = Label::new(Some("command"));
+    host.append(&commandline);
+    w.bx.append(&host);
+    list_push(&w.app.editors, &tab);
+    Tab { tab, buffer, view, paned, statusline, commandline, host }
 }
 
-fn tab_clear(t: &mut Tab) {
-    // SAFETY: a tab of tab_init()
-    unsafe {
-        editor_tagbar_release(&t.tab);
-        glib::gobject_ffi::g_object_unref(t.tab.buffer.ptr().cast());
-        t.tab.path.clear();
-        t.tab.name.clear();
-    }
+fn tab_clear(t: &Tab) {
+    editor_tagbar_release(&t.tab);
+    t.tab.path.clear();
+    t.tab.name.clear();
 }
 
 fn world_clear(w: &World) {
-    // SAFETY: a world of world_init()
-    unsafe {
-        code_intel_shutdown(w.app);
-        g::gtk_window_destroy(w.win.cast());
-        spin(30);
-        (*w.app).editors.borrow_mut().clear();
-        for i in 0..(*w.app).num_workspaces.get() as usize {
-            (&(*w.app).workspaces)[i].editors.borrow_mut().clear();
-        }
+    code_intel_shutdown(w.app);
+    w.win.destroy();
+    spin(30);
+    w.app.editors.borrow_mut().clear();
+    for ws in &w.app.workspaces[..w.app.num_workspaces.get() as usize] {
+        ws.editors.borrow_mut().clear();
     }
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-/// The Vim bars of the test shown in the tagbar
-fn set_vim(t: &mut Tab) {
-    // SAFETY: the test's widgets, alive
-    let bar = |w: *mut GtkWidget| unsafe { crate::support::raw_slots::borrow_c(w).clone() };
-    editor_tagbar_set_vim(&tp(t), Some(bar(t.statusline)), Some(bar(t.commandline)));
+fn set_vim(t: &Tab) {
+    editor_tagbar_set_vim(&t.tab, Some(t.statusline.clone().upcast()), Some(t.commandline.clone().upcast()));
 }
 
-fn tp(t: &mut Tab) -> lookin::core::app_types::Tab {
-    t.tab.clone()
+fn list_of(t: &Tab) -> ListView {
+    to(editor_tagbar_list(&t.tab).expect("the tagbar shown"))
 }
 
-/// The tagbar's list, held by its pane (NULL: not shown)
-fn list_of(t: &mut Tab) -> *mut GtkWidget {
-    editor_tagbar_list(&tp(t)).map_or(null_mut(), |l| gtk4::prelude::ObjectType::as_ptr(&l))
+fn rows(t: &Tab) -> u32 {
+    list_of(t).model().unwrap().n_items()
 }
 
-fn rows(t: &mut Tab) -> c_uint {
-    // SAFETY: a tab with a tagbar
-    unsafe {
-        let list = list_of(t);
-        assert!(!list.is_null());
-        gtk4::gio::ffi::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast())
-    }
-}
-
-fn selected(t: &mut Tab) -> c_uint {
-    // SAFETY: a tab with a tagbar (its model a GtkSingleSelection)
-    unsafe {
-        let list = list_of(t);
-        g::gtk_single_selection_get_selected(g::gtk_list_view_get_model(list.cast()).cast())
-    }
+fn selected(t: &Tab) -> u32 {
+    list_of(t).model().and_downcast::<SingleSelection>().unwrap().selected()
 }
 
 /// Wait until the list of t has n rows (5 s at most)
-fn wait_rows(t: &mut Tab, n: c_uint) {
+fn wait_rows(t: &Tab, n: u32) {
     let end = Instant::now() + Duration::from_secs(5);
     while rows(t) != n && Instant::now() < end {
         spin(10);
@@ -286,153 +235,58 @@ fn wait_rows(t: &mut Tab, n: c_uint) {
     assert_eq!(rows(t), n);
 }
 
-fn focus_of(w: &World) -> *mut GtkWidget {
-    // SAFETY: the world's window
-    unsafe { g::gtk_root_get_focus(w.win.cast()) }
+/// The view has the focus
+fn view_focused(w: &World, t: &Tab) -> bool {
+    focus(&w.win).as_ref() == Some(t.view.upcast_ref())
 }
 
-fn focus_in(w: &World, widget: *mut GtkWidget) -> bool {
-    let f = focus_of(w);
-    // SAFETY: widgets
-    !f.is_null() && (f == widget || unsafe { g::gtk_widget_is_ancestor(f, widget) } != 0)
+fn place_line(t: &Tab, line: i32) {
+    t.buffer.place_cursor(&t.buffer.iter_at_line(line).unwrap());
 }
 
-fn place_line(t: &mut Tab, line: c_int) {
-    // SAFETY: a tab's buffer
-    unsafe {
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line(t.tab.buffer.ptr(), &mut it, line);
-        g::gtk_text_buffer_place_cursor(t.tab.buffer.ptr(), &it);
-    }
+fn key(w: impl IsA<Widget>, keyval: i32) -> bool {
+    std::iter::successors(Some(w.upcast()), Widget::parent)
+        .find_map(|w| controllers::<EventControllerKey>(w).into_iter().next())
+        .is_some_and(|keys| key_to(&keys, keyval, 0))
 }
 
-/// A key typed in the list (its key controller, or an ancestor's)
-fn key(w: *mut GtkWidget, keyval: u32) -> bool {
-    // SAFETY: widgets and their controllers; "key-pressed" takes (guint,
-    // guint, GdkModifierType) and returns a gboolean
-    unsafe {
-        let mut x = w;
-        while !x.is_null() {
-            let ctl = g::gtk_widget_observe_controllers(x);
-            for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(ctl) {
-                let c = gtk4::gio::ffi::g_list_model_get_item(ctl, i);
-                glib::gobject_ffi::g_object_unref(c.cast());
-                if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
-                    glib::gobject_ffi::g_object_unref(ctl.cast());
-                    let mut handled: glib::ffi::gboolean = 0;
-                    glib::gobject_ffi::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0u32,
-                                                             0u32, &mut handled);
-                    return handled != 0;
-                }
-            }
-            glib::gobject_ffi::g_object_unref(ctl.cast());
-            x = g::gtk_widget_get_parent(x);
-        }
-    }
-    false
+fn status_of(t: &Tab) -> Widget {
+    crate::support::gui::all(&t.paned).into_iter().find(|w| w.has_css_class("vim-statusline")).expect("a status line")
 }
 
-/// The first descendant of w of type t
-fn find(w: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
-    // SAFETY: a widget tree
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), ty) != 0 {
-                return c;
-            }
-            let d = find(c, ty);
-            if !d.is_null() {
-                return d;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+fn status_text(status: &Widget, index: usize) -> String {
+    label_text(crate::support::gui::child(status, index))
 }
 
-/// The tagbar's "Tagbar" status line (its first label is the badge)
-fn status_of(t: &Tab) -> *mut GtkWidget {
-    let mut stack: Vec<*mut GtkWidget> = vec![t.paned];
-    // SAFETY: a widget tree
-    unsafe {
-        while let Some(x) = stack.pop() {
-            if g::gtk_widget_has_css_class(x, c"vim-statusline".as_ptr()) != 0 {
-                return x;
-            }
-            let mut c = g::gtk_widget_get_first_child(x);
-            while !c.is_null() && stack.len() < 64 {
-                stack.push(c);
-                c = g::gtk_widget_get_next_sibling(c);
-            }
-        }
-    }
-    null_mut()
+fn grab(w: &impl IsA<Widget>) {
+    w.grab_focus();
 }
 
-fn label_text(status: *mut GtkWidget, index: usize) -> String {
-    // SAFETY: a status line of labels
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(status);
-        for _ in 0..index {
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        borrowed(g::gtk_label_get_text(c.cast())).unwrap_or("").to_string()
-    }
+fn activate_row(t: &Tab, row: u32) {
+    list_of(t).emit_by_name::<()>("activate", &[&row]);
 }
 
-fn visible(w: *mut GtkWidget) -> bool {
-    // SAFETY: a widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
+fn append_end(t: &Tab, text: &str) {
+    t.buffer.insert(&mut t.buffer.end_iter(), text);
 }
 
-fn has_class(w: *mut GtkWidget, class: &std::ffi::CStr) -> bool {
-    // SAFETY: a widget
-    unsafe { g::gtk_widget_has_css_class(w, class.as_ptr()) != 0 }
+fn shown(t: &Tab) -> bool {
+    editor_tagbar_shown(&t.tab) != 0
 }
 
-fn grab(w: *mut GtkWidget) {
-    // SAFETY: a widget
-    unsafe { g::gtk_widget_grab_focus(w) };
+fn available(t: &Tab) -> bool {
+    editor_tagbar_available(&t.tab) != 0
 }
 
-fn emit(w: *mut c_void, signal: &std::ffi::CStr) {
-    // SAFETY: an object with a signal without arguments
-    unsafe { glib::gobject_ffi::g_signal_emit_by_name(w.cast(), signal.as_ptr()) };
+fn toggle(app: App, t: &EditorTab, with_message: bool) {
+    editor_tagbar_toggle(app, t, if with_message { Some(message) } else { None });
 }
 
-fn activate_row(t: &mut Tab, row: c_uint) {
-    // SAFETY: the tagbar's list view ("activate" takes a guint)
-    unsafe { glib::gobject_ffi::g_signal_emit_by_name(list_of(t).cast(), c"activate".as_ptr(), row) };
-}
-
-fn append_end(t: &mut Tab, text: &str) {
-    // SAFETY: a tab's buffer
-    unsafe {
-        let mut end = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_end_iter(t.tab.buffer.ptr(), &mut end);
-        let c = cstr(text);
-        g::gtk_text_buffer_insert(t.tab.buffer.ptr(), &mut end, c.as_ptr(), -1);
-    }
-}
-
-fn shown(t: &mut Tab) -> bool {
-    editor_tagbar_shown(&tp(t)) != 0
-}
-
-fn available(t: &mut Tab) -> bool {
-    editor_tagbar_available(&tp(t)) != 0
-}
-
-fn toggle(app: App, t: &lookin::core::app_types::Tab, with_message: bool) {
-    editor_tagbar_toggle(app, &t, if with_message { Some(message) } else { None });
-}
-
-fn move_to_ws1(w: &World, t: &mut Tab) {
-    (*w.app).num_workspaces.set(2);
-    (*w.app).current_ws.set(0);
-    crate::support::editor::list_remove(&(*w.app).editors, &tp(t));
-    crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, &tp(t));
+fn move_to_ws1(w: &World, t: &Tab) {
+    w.app.num_workspaces.set(2);
+    w.app.current_ws.set(0);
+    list_remove(&w.app.editors, &t.tab);
+    list_push(&w.app.workspaces[1].editors, &t.tab);
 }
 
 fn show() {
@@ -440,66 +294,63 @@ fn show() {
         return;
     }
     let w = world_init(true);
-    let mut c = tab_init(&w, Some("/p/main.c"), "main.c", C_TEXT);
-    let mut md = tab_init(&w, Some("/p/notes.md"), "notes.md", MD_TEXT);
-    let mut txt = tab_init(&w, Some("/p/plain.txt"), "plain.txt", "words\n");
+    let c = tab_init(&w, Some("/p/main.c"), "main.c", C_TEXT);
+    let md = tab_init(&w, Some("/p/notes.md"), "notes.md", MD_TEXT);
+    let txt = tab_init(&w, Some("/p/plain.txt"), "plain.txt", "words\n");
     spin(50);
     // New tabs follow the preference, by file type
-    assert!(available(&mut c));
-    assert!(shown(&mut c));
-    assert!(available(&mut md));
-    assert!(shown(&mut md));
-    assert!(!available(&mut txt));
-    assert!(!shown(&mut txt));
-    assert!(editor_tagbar_list(&tp(&mut txt)).is_none());
-    wait_rows(&mut c, 7);
-    wait_rows(&mut md, 2);
+    assert!(available(&c));
+    assert!(shown(&c));
+    assert!(available(&md));
+    assert!(shown(&md));
+    assert!(!available(&txt));
+    assert!(!shown(&txt));
+    assert!(editor_tagbar_list(&txt.tab).is_none());
+    wait_rows(&c, 7);
+    wait_rows(&md, 2);
     check_calls("[symbols main.c]");
     // Toggle: a message for a text file
-    toggle(w.app, &tp(&mut txt), true);
+    toggle(w.app, &txt.tab, true);
     check_calls("[message plain.txt: No tagbar for this file type (code and Markdown files)]");
-    toggle(w.app, &tp(&mut txt), false);
+    toggle(w.app, &txt.tab, false);
     check_calls("");
-    assert!(shown(&mut c));
+    assert!(shown(&c));
     // Hidden, the focus in the view; shown, the focus in the list
-    toggle(w.app, &tp(&mut c), true);
-    assert!(!shown(&mut c));
-    assert!(focus_of(&w) == c.tab.view.ptr());
-    toggle(w.app, &tp(&mut c), true);
-    assert!(shown(&mut c));
+    toggle(w.app, &c.tab, true);
+    assert!(!shown(&c));
+    assert!(view_focused(&w, &c));
+    toggle(w.app, &c.tab, true);
+    assert!(shown(&c));
     spin(30);
-    assert!(focus_in(&w, list_of(&mut c)));
+    assert!(focus_in(&w.win, list_of(&c)));
     check_calls("[layout][layout]");
-    assert_ne!((*w.app).settings.get().tagbar, 0); // this tab only
+    assert_ne!(w.app.settings.get().tagbar, 0); // this tab only
     // The preference: every tab, here and in another workspace
-    move_to_ws1(&w, &mut md);
+    move_to_ws1(&w, &md);
     editor_tagbar_set_shown(w.app, 0);
-    assert_eq!((*w.app).settings.get().tagbar, 0);
-    assert!(!shown(&mut c));
-    assert!(!shown(&mut md));
+    assert_eq!(w.app.settings.get().tagbar, 0);
+    assert!(!shown(&c));
+    assert!(!shown(&md));
     // A tab opened next: hidden
-    let mut c2 = tab_init(&w, Some("/p/two.c"), "two.c", C_TEXT);
-    assert!(!shown(&mut c2));
+    let c2 = tab_init(&w, Some("/p/two.c"), "two.c", C_TEXT);
+    assert!(!shown(&c2));
     editor_tagbar_set_shown(w.app, 1);
-    assert!(shown(&mut md));
-    assert!(shown(&mut c2));
-    assert!(!shown(&mut txt));
+    assert!(shown(&md));
+    assert!(shown(&c2));
+    assert!(!shown(&txt));
     // The width: the handles moved
     spin(100);
-    // SAFETY: the panes, the world's app
-    unsafe {
-        let before = g::gtk_paned_get_position(c.paned.cast());
-        editor_tagbar_set_width(w.app, 300);
-        spin(100);
-        assert_eq!((*w.app).editor_tagbar_width.get(), 300);
-        assert_eq!(g::gtk_paned_get_position(c.paned.cast()), before - 100);
-        assert_eq!(g::gtk_paned_get_position(md.paned.cast()), before - 100);
-    }
+    let before = c.paned.position();
+    editor_tagbar_set_width(w.app, 300);
+    spin(100);
+    assert_eq!(w.app.editor_tagbar_width.get(), 300);
+    assert_eq!(c.paned.position(), before - 100);
+    assert_eq!(md.paned.position(), before - 100);
     check_calls("[symbols two.c]");
-    tab_clear(&mut c);
-    tab_clear(&mut md);
-    tab_clear(&mut txt);
-    tab_clear(&mut c2);
+    tab_clear(&c);
+    tab_clear(&md);
+    tab_clear(&txt);
+    tab_clear(&c2);
     world_clear(&w);
 }
 
@@ -508,125 +359,105 @@ fn follow() {
         return;
     }
     let w = world_init(true);
-    let mut c = tab_init(&w, Some("/p/main.c"), "main.c", C_TEXT);
-    let mut txt = tab_init(&w, Some("/p/plain.txt"), "plain.txt", "words\n");
-    wait_rows(&mut c, 7);
+    let c = tab_init(&w, Some("/p/main.c"), "main.c", C_TEXT);
+    let txt = tab_init(&w, Some("/p/plain.txt"), "plain.txt", "words\n");
+    wait_rows(&c, 7);
     check_calls("[symbols main.c]");
     // An edit: read again after a pause (that starts again at each edit)
-    append_end(&mut c, "\nint epsilon(void) { return 0; }\n");
+    append_end(&c, "\nint epsilon(void) { return 0; }\n");
     spin(300);
-    append_end(&mut c, "\n");
+    append_end(&c, "\n");
     spin(400);
     check_calls("");
-    wait_rows(&mut c, 8);
+    wait_rows(&c, 8);
     check_calls("[symbols main.c]");
     // The cursor followed
-    grab(c.tab.view.ptr());
-    place_line(&mut c, 8);
+    grab(&c.view);
+    place_line(&c, 8);
     spin(150);
-    assert_eq!(selected(&mut c), 4);
-    place_line(&mut c, 0);
+    assert_eq!(selected(&c), 4);
+    place_line(&c, 0);
     spin(150);
-    assert_eq!(selected(&mut c), 3);
+    assert_eq!(selected(&c), 3);
     // Another mark: not followed (the cursor moved while the list had the
     // focus, then the view focused)
-    grab(list_of(&mut c));
-    place_line(&mut c, 8);
+    grab(&list_of(&c));
+    place_line(&c, 8);
     spin(150);
-    grab(c.tab.view.ptr());
+    grab(&c.view);
     spin(30);
-    assert_eq!(selected(&mut c), 3);
-    // SAFETY: the tab's buffer
-    unsafe {
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line(c.tab.buffer.ptr(), &mut it, 8);
-        g::gtk_text_buffer_create_mark(c.tab.buffer.ptr(), c"other".as_ptr(), &it, 1);
-    }
+    assert_eq!(selected(&c), 3);
+    c.buffer.create_mark(Some("other"), &c.buffer.iter_at_line(8).unwrap(), true);
     spin(150);
-    assert_eq!(selected(&mut c), 3);
+    assert_eq!(selected(&c), 3);
     // A passive view: its own cursor
     c.tab.view_passive.set(true);
-    // SAFETY: the tab's buffer
-    unsafe { c.tab.view_insert.set_ptr(g::gtk_text_buffer_get_mark(c.tab.buffer.ptr(), c"other".as_ptr())) };
-    place_line(&mut c, 1);
+    c.tab.view_insert.set(c.buffer.mark("other").as_ref());
+    place_line(&c, 1);
     spin(150);
-    assert_eq!(selected(&mut c), 4);
+    assert_eq!(selected(&c), 4);
     c.tab.view_passive.set(false);
     c.tab.view_insert.clear();
     // Not while the list has the focus
-    grab(list_of(&mut c));
-    place_line(&mut c, 0);
+    grab(&list_of(&c));
+    place_line(&c, 0);
     spin(150);
-    assert_eq!(selected(&mut c), 4);
+    assert_eq!(selected(&c), 4);
     // Hidden: the cursor not followed
-    grab(c.tab.view.ptr());
-    place_line(&mut c, 0);
+    grab(&c.view);
+    place_line(&c, 0);
     spin(150);
-    assert_eq!(selected(&mut c), 3);
-    toggle(w.app, &tp(&mut c), false);
-    place_line(&mut c, 8);
+    assert_eq!(selected(&c), 3);
+    toggle(w.app, &c.tab, false);
+    place_line(&c, 8);
     spin(150);
-    toggle(w.app, &tp(&mut c), false);
-    assert_eq!(selected(&mut c), 3);
+    toggle(w.app, &c.tab, false);
+    assert_eq!(selected(&c), 3);
     check_calls("[layout][layout]");
     // Hidden: no reading; an edit read when shown again
-    toggle(w.app, &tp(&mut c), false);
-    append_end(&mut c, "int zeta(void) { return 0; }\n");
+    toggle(w.app, &c.tab, false);
+    append_end(&c, "int zeta(void) { return 0; }\n");
     spin(700);
     check_calls("[layout]");
-    toggle(w.app, &tp(&mut c), false);
+    toggle(w.app, &c.tab, false);
     check_calls("[symbols main.c][layout]");
     // Shown again without an edit: not read again
-    toggle(w.app, &tp(&mut c), false);
-    toggle(w.app, &tp(&mut c), false);
+    toggle(w.app, &c.tab, false);
+    toggle(w.app, &c.tab, false);
     check_calls("[layout][layout]");
     // A text file renamed to a C file: shown at its next edit
-    // SAFETY: the tab's strings, buffer and tagbar
-    unsafe {
-        txt.tab.path.set(lookin::glib::take(path_of(Some("/p/plain.c"))).as_deref());
-        txt.tab.name.set(lookin::glib::take(gstr("plain.c")).as_deref());
-        assert!(!shown(&mut txt));
-        g::gtk_text_buffer_set_text(txt.tab.buffer.ptr(), c"int one(void) { return 1; }\n".as_ptr(), -1);
-        assert!(shown(&mut txt));
-        wait_rows(&mut txt, 2);
-        spin(700);
-        check_calls("[symbols plain.c][symbols plain.c]"); // set_text: a deletion (shown), an insertion (later)
-        // Release: nothing followed any more
-        let tb = editor_tagbar_ptr(&txt.tab);
-        assert!(!tb.is_null());
-        editor_tagbar_release(&tp(&mut txt));
-        assert!(editor_tagbar_ptr(&txt.tab).is_null());
-        assert_eq!(
-            glib::gobject_ffi::g_signal_handler_find(txt.tab.buffer.ptr().cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0,
-                                                     0, null_mut(), null_mut(), tb),
-            0
-        );
-    }
-    // The list left in the pane takes no key
-    // SAFETY: the GType of GtkListView
-    let left = find(txt.paned, unsafe { g::gtk_list_view_get_type() });
-    assert!(!left.is_null());
-    assert!(!key(left, gdk::GDK_KEY_Down as u32));
-    assert!(!key(left, gdk::GDK_KEY_Escape as u32));
-    toggle(w.app, &tp(&mut txt), true);
-    // SAFETY: the tab and its widgets
-    set_vim(&mut txt);
-    assert!(!shown(&mut txt));
-    assert!(!available(&mut txt));
-    editor_tagbar_release(&tp(&mut txt));
+    txt.tab.path.set(Some(path_of("/p/plain.c").as_bytes()));
+    txt.tab.name.set(Some(b"plain.c"));
+    assert!(!shown(&txt));
+    txt.buffer.set_text("int one(void) { return 1; }\n");
+    assert!(shown(&txt));
+    wait_rows(&txt, 2);
+    spin(700);
+    check_calls("[symbols plain.c][symbols plain.c]"); // set_text: a deletion (shown), an insertion (later)
+    // Release: nothing followed any more
+    assert!(!editor_tagbar_ptr(&txt.tab).is_null());
+    editor_tagbar_release(&txt.tab);
+    assert!(editor_tagbar_ptr(&txt.tab).is_null());
+    append_end(&txt, "\n");
+    spin(700);
     check_calls("");
-    tab_clear(&mut c);
-    tab_clear(&mut txt);
+    // The list left in the pane takes no key
+    let left = find::<ListView>(&txt.paned).expect("a list");
+    assert!(!key(left.clone(), gd::GDK_KEY_Down));
+    assert!(!key(left, gd::GDK_KEY_Escape));
+    toggle(w.app, &txt.tab, true);
+    set_vim(&txt);
+    assert!(!shown(&txt));
+    assert!(!available(&txt));
+    editor_tagbar_release(&txt.tab);
+    check_calls("");
+    tab_clear(&c);
+    tab_clear(&txt);
     world_clear(&w);
 }
 
-fn insert_line(t: &mut Tab) -> (c_int, c_int) {
-    // SAFETY: a tab's buffer
-    unsafe {
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_mark(t.tab.buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert(t.tab.buffer.ptr()));
-        (g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
-    }
+fn insert_line(t: &Tab) -> (i32, i32) {
+    crate::support::editor::cursor(&t.tab)
 }
 
 fn activate() {
@@ -634,86 +465,77 @@ fn activate() {
         return;
     }
     let w = world_init(true);
-    let mut c = tab_init(&w, Some("/p/main.c"), "main.c", C_TEXT);
+    let c = tab_init(&w, Some("/p/main.c"), "main.c", C_TEXT);
     // A long scratch text: its heading far down, the view scrolled to it
     let mut long_md = String::from("# Title\n");
     for _ in 0..200 {
         long_md.push_str("line\n");
     }
     long_md.push_str("## Sub part\n\nmore\n");
-    let mut md = tab_init(&w, None, "scratch.md", &long_md);
-    wait_rows(&mut c, 7);
-    wait_rows(&mut md, 2);
+    let md = tab_init(&w, None, "scratch.md", &long_md);
+    wait_rows(&c, 7);
+    wait_rows(&md, 2);
     check_calls("[symbols main.c]");
-    // SAFETY: the GType of GtkButton
-    let button_type = unsafe { g::gtk_button_get_type() };
     // Markdown: headings, no sort button
-    assert!(visible(find(c.paned, button_type)));
-    assert!(!visible(find(md.paned, button_type)));
+    assert!(visible(find::<Button>(&c.paned).unwrap()));
+    assert!(!visible(find::<Button>(&md.paned).unwrap()));
     // A file: the jump (the real editor_open_at(): the tab of the file
     // focused, its cursor on the symbol)
-    activate_row(&mut c, 4);
+    activate_row(&c, 4);
     spin(30);
     check_calls("");
-    let (line, index) = insert_line(&mut c);
+    let (line, index) = insert_line(&c);
     assert_eq!(line, 8);
     assert_eq!(index, 5);
-    assert!(crate::support::editor::is_tab((*w.app).last_focused(), &tp(&mut c)));
-    assert!(focus_of(&w) == c.tab.view.ptr());
+    assert!(is_tab(w.app.last_focused(), &c.tab));
+    assert!(view_focused(&w, &c));
     // No file: the cursor placed and centred (the real
     // editor_center_cursor(): the view scrolled down to it)
-    // SAFETY: the view's adjustment
-    unsafe {
-        let vadj = g::gtk_scrollable_get_vadjustment(md.tab.view.ptr().cast());
-        g::gtk_adjustment_set_value(vadj, 0.0);
-        spin(30);
-        assert_eq!(g::gtk_adjustment_get_value(vadj), 0.0);
-        activate_row(&mut md, 1);
-        spin(60);
-        check_calls("");
-        assert_eq!(insert_line(&mut md).0, 201);
-        let mut i = 0;
-        while i < 100 && g::gtk_adjustment_get_value(vadj) == 0.0 {
-            spin(20);
-            i += 1;
-        }
-        assert!(g::gtk_adjustment_get_value(vadj) > 0.0);
-        assert!(focus_of(&w) == md.tab.view.ptr());
-        // An empty path is no file either: back to the top
-        md.tab.path.set(lookin::glib::take(gstr("")).as_deref());
-        activate_row(&mut md, 0);
-        spin(60);
-        check_calls("");
-        assert_eq!(insert_line(&mut md).0, 0);
-        let mut i = 0;
-        while i < 100 && g::gtk_adjustment_get_value(vadj) > 0.0 {
-            spin(20);
-            i += 1;
-        }
-        assert_eq!(g::gtk_adjustment_get_value(vadj), 0.0);
+    let vadj = md.view.vadjustment().unwrap();
+    vadj.set_value(0.0);
+    spin(30);
+    assert_eq!(vadj.value(), 0.0);
+    activate_row(&md, 1);
+    spin(60);
+    check_calls("");
+    assert_eq!(insert_line(&md).0, 201);
+    let mut i = 0;
+    while i < 100 && vadj.value() == 0.0 {
+        spin(20);
+        i += 1;
     }
+    assert!(vadj.value() > 0.0);
+    assert!(view_focused(&w, &md));
+    // An empty path is no file either: back to the top
+    md.tab.path.set(Some(b""));
+    activate_row(&md, 0);
+    spin(60);
+    check_calls("");
+    assert_eq!(insert_line(&md).0, 0);
+    let mut i = 0;
+    while i < 100 && vadj.value() > 0.0 {
+        spin(20);
+        i += 1;
+    }
+    assert_eq!(vadj.value(), 0.0);
     // Escape: back to the view; q: closed
-    grab(list_of(&mut c));
-    assert!(key(focus_of(&w), gdk::GDK_KEY_Escape as u32));
-    assert!(focus_of(&w) == c.tab.view.ptr());
-    assert!(shown(&mut c));
-    grab(list_of(&mut c));
-    assert!(key(focus_of(&w), gdk::GDK_KEY_q as u32));
-    assert!(!shown(&mut c));
-    assert!(focus_of(&w) == c.tab.view.ptr());
+    grab(&list_of(&c));
+    assert!(key(focus(&w.win).unwrap(), gd::GDK_KEY_Escape));
+    assert!(view_focused(&w, &c));
+    assert!(shown(&c));
+    grab(&list_of(&c));
+    assert!(key(focus(&w.win).unwrap(), gd::GDK_KEY_q));
+    assert!(!shown(&c));
+    assert!(view_focused(&w, &c));
     check_calls("[layout]");
     // The close button
-    // SAFETY: the tagbar's widgets
-    unsafe {
-        let button = g::gtk_widget_get_last_child(g::gtk_widget_get_parent(find(md.paned, button_type)));
-        assert_eq!(borrowed(g::gtk_widget_get_tooltip_text(button)), Some("Hide Tagbar (q)"));
-        assert!(!button.is_null());
-        emit(button.cast(), c"clicked");
-    }
-    assert!(!shown(&mut md));
+    let button = last(parent(find::<Button>(&md.paned).unwrap()));
+    assert_eq!(tooltip(&button).as_deref(), Some("Hide Tagbar (q)"));
+    click(button);
+    assert!(!shown(&md));
     check_calls("[layout]");
-    tab_clear(&mut c);
-    tab_clear(&mut md);
+    tab_clear(&c);
+    tab_clear(&md);
     world_clear(&w);
 }
 
@@ -722,70 +544,61 @@ fn vim() {
         return;
     }
     let w = world_init(true);
-    let mut c = tab_init(&w, Some("/p/main.c"), "main.c", C_TEXT);
-    wait_rows(&mut c, 7);
+    let c = tab_init(&w, Some("/p/main.c"), "main.c", C_TEXT);
+    wait_rows(&c, 7);
     let status = status_of(&c);
-    assert!(!status.is_null());
-    assert!(!visible(status));
+    assert!(!visible(&status));
     // Hidden: not filled
-    assert_eq!(label_text(status, 1), "");
-    assert_eq!(label_text(status, 2), "");
-    // SAFETY: the tab and its widgets
-    set_vim(&mut c);
-    assert!(visible(status));
-    assert_eq!(label_text(status, 0), "Tagbar");
-    assert_eq!(label_text(status, 1), "Name");
-    assert_eq!(label_text(status, 2), "main.c");
+    assert_eq!(status_text(&status, 1), "");
+    assert_eq!(status_text(&status, 2), "");
+    set_vim(&c);
+    assert!(visible(&status));
+    assert_eq!(status_text(&status, 0), "Tagbar");
+    assert_eq!(status_text(&status, 1), "Name");
+    assert_eq!(status_text(&status, 2), "main.c");
     // The sort button: "Order" (file order), "Name" again
-    // SAFETY: the GType of GtkButton
-    let sort = find(c.paned, unsafe { g::gtk_button_get_type() });
-    emit(sort.cast(), c"clicked");
-    assert_eq!(label_text(status, 1), "Order");
-    emit(sort.cast(), c"clicked");
-    assert_eq!(label_text(status, 1), "Name");
+    let sort = find::<Button>(&c.paned).unwrap();
+    click(&sort);
+    assert_eq!(status_text(&status, 1), "Order");
+    click(&sort);
+    assert_eq!(status_text(&status, 1), "Name");
     // By the focus: the tagbar's status line or the view's greyed
-    grab(c.tab.view.ptr());
+    grab(&c.view);
     spin(30);
-    assert!(has_class(status, c"vim-statusline-inactive"));
-    assert!(!has_class(c.statusline, c"vim-statusline-inactive"));
-    grab(list_of(&mut c));
+    assert!(has_class(&status, "vim-statusline-inactive"));
+    assert!(!has_class(&c.statusline, "vim-statusline-inactive"));
+    grab(&list_of(&c));
     spin(30);
-    assert!(!has_class(status, c"vim-statusline-inactive"));
-    assert!(has_class(c.statusline, c"vim-statusline-inactive"));
+    assert!(!has_class(&status, "vim-statusline-inactive"));
+    assert!(has_class(&c.statusline, "vim-statusline-inactive"));
     // The search bar in the command line area, in place of the command line
-    // SAFETY: the tab's widgets
-    unsafe {
-        let bar = g::gtk_widget_get_last_child(c.host);
-        assert!(bar != c.commandline);
-        g::gtk_widget_set_visible(bar, 1);
-        assert!(!visible(c.commandline));
-        g::gtk_widget_set_visible(bar, 0);
-        assert!(visible(c.commandline));
-        g::gtk_widget_set_visible(bar, 1);
-        // The file renamed: shown at the next outline
-        c.tab.name.set(lookin::glib::take(gstr("renamed.c")).as_deref());
-    }
-    append_end(&mut c, "int eta(void) { return 0; }\n");
+    let bar = last(&c.host);
+    assert_ne!(bar, c.commandline);
+    bar.set_visible(true);
+    assert!(!visible(&c.commandline));
+    bar.set_visible(false);
+    assert!(visible(&c.commandline));
+    bar.set_visible(true);
+    // The file renamed: shown at the next outline
+    c.tab.name.set(Some(b"renamed.c"));
+    append_end(&c, "int eta(void) { return 0; }\n");
     spin(700);
-    assert_eq!(label_text(status, 2), "renamed.c");
+    assert_eq!(status_text(&status, 2), "renamed.c");
     // Out of Vim: the command line back, the view's status line as it was
-    // SAFETY: the tab and its widgets, NULL
-    unsafe {
-        editor_tagbar_set_vim(&tp(&mut c), None, None);
-        assert!(!visible(status));
-        assert!(visible(c.commandline));
-        assert!(!has_class(c.statusline, c"vim-statusline-inactive"));
-        assert!(g::gtk_widget_get_last_child(c.host) == c.commandline);
-        // Release takes Vim mode away too
-        set_vim(&mut c);
-        g::gtk_widget_set_visible(g::gtk_widget_get_last_child(c.host), 1);
-        grab(list_of(&mut c));
-        spin(30);
-        editor_tagbar_release(&tp(&mut c));
-    }
-    assert!(visible(c.commandline));
-    assert!(!has_class(c.statusline, c"vim-statusline-inactive"));
-    tab_clear(&mut c);
+    editor_tagbar_set_vim(&c.tab, None, None);
+    assert!(!visible(&status));
+    assert!(visible(&c.commandline));
+    assert!(!has_class(&c.statusline, "vim-statusline-inactive"));
+    assert_eq!(last(&c.host), c.commandline);
+    // Release takes Vim mode away too
+    set_vim(&c);
+    last(&c.host).set_visible(true);
+    grab(&list_of(&c));
+    spin(30);
+    editor_tagbar_release(&c.tab);
+    assert!(visible(&c.commandline));
+    assert!(!has_class(&c.statusline, "vim-statusline-inactive"));
+    tab_clear(&c);
     world_clear(&w);
 }
 
@@ -794,58 +607,51 @@ fn states() {
         return;
     }
     let w = world_init(false);
-    let mut a = tab_init(&w, Some("/p/a.c"), "a.c", C_TEXT);
-    let mut b = tab_init(&w, Some("/p/b.md"), "b.md", MD_TEXT);
-    let mut d = tab_init(&w, Some("/p/d.c"), "d.c", C_TEXT);
-    move_to_ws1(&w, &mut d);
-    // SAFETY: the world's app and tabs; the states taken
-    unsafe {
-        let s0 = editor_tagbar_states_take(w.app);
-        assert!(editor_tagbar_states_same(&s0, &s0));
-        // Only the preference differs
-        (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
-        let pref = editor_tagbar_states_take(w.app);
-        assert!(!editor_tagbar_states_same(&s0, &pref));
-        (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
-        toggle(w.app, &tp(&mut b), false);
-        toggle(w.app, &tp(&mut d), false);
-        let s1 = editor_tagbar_states_take(w.app);
-        assert!(!editor_tagbar_states_same(&s0, &s1));
-        // Back: the tabs and the preference
-        editor_tagbar_set_shown(w.app, 1);
-        let s2 = editor_tagbar_states_take(w.app);
-        assert!(!editor_tagbar_states_same(&s1, &s2)); // the preference
-        editor_tagbar_states_restore(w.app, &s0);
-        assert_eq!((*w.app).settings.get().tagbar, 0);
-        assert!(!shown(&mut a));
-        assert!(!shown(&mut b));
-        assert!(!shown(&mut d));
-        let s3 = editor_tagbar_states_take(w.app);
-        assert!(editor_tagbar_states_same(&s0, &s3));
-        editor_tagbar_states_restore(w.app, &s1);
-        assert!(shown(&mut b));
-        assert!(shown(&mut d));
-        assert!(!shown(&mut a));
-        // A tab released or closed meanwhile: skipped
-        editor_tagbar_release(&tp(&mut a));
-        editor_tagbar_states_restore(w.app, &s2);
-        assert!(!shown(&mut a));
-        let gone = editor_tagbar_ptr(&b.tab);
-        g::gtk_box_remove(w.bx.cast(), b.paned);
-        glib::gobject_ffi::g_signal_handlers_disconnect_matched(b.tab.buffer.ptr().cast(),
-                                                                glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
-                                                                null_mut(), null_mut(), gone);
-        editor_tagbar_forget(&b.tab); // the tab closed
-        crate::support::editor::list_remove(&(*w.app).editors, &tp(&mut b));
-        editor_tagbar_states_restore(w.app, &s0);
-        assert!(!editor_tagbar_states_same(&s1, &s0));
-        // Only the panes still alive in both count
-        let s4 = editor_tagbar_states_take(w.app);
-        assert!(!shown(&mut d));
-        assert!(editor_tagbar_states_same(&s3, &s4));
-    }
-    tab_clear(&mut a);
-    tab_clear(&mut b);
-    tab_clear(&mut d);
+    let a = tab_init(&w, Some("/p/a.c"), "a.c", C_TEXT);
+    let b = tab_init(&w, Some("/p/b.md"), "b.md", MD_TEXT);
+    let d = tab_init(&w, Some("/p/d.c"), "d.c", C_TEXT);
+    move_to_ws1(&w, &d);
+    let s0 = editor_tagbar_states_take(w.app);
+    assert!(editor_tagbar_states_same(&s0, &s0));
+    // Only the preference differs
+    w.app.settings_update(|s| s.tagbar = (w.app.settings.get().tagbar == 0) as c_int);
+    let pref = editor_tagbar_states_take(w.app);
+    assert!(!editor_tagbar_states_same(&s0, &pref));
+    w.app.settings_update(|s| s.tagbar = (w.app.settings.get().tagbar == 0) as c_int);
+    toggle(w.app, &b.tab, false);
+    toggle(w.app, &d.tab, false);
+    let s1 = editor_tagbar_states_take(w.app);
+    assert!(!editor_tagbar_states_same(&s0, &s1));
+    // Back: the tabs and the preference
+    editor_tagbar_set_shown(w.app, 1);
+    let s2 = editor_tagbar_states_take(w.app);
+    assert!(!editor_tagbar_states_same(&s1, &s2)); // the preference
+    editor_tagbar_states_restore(w.app, &s0);
+    assert_eq!(w.app.settings.get().tagbar, 0);
+    assert!(!shown(&a));
+    assert!(!shown(&b));
+    assert!(!shown(&d));
+    let s3 = editor_tagbar_states_take(w.app);
+    assert!(editor_tagbar_states_same(&s0, &s3));
+    editor_tagbar_states_restore(w.app, &s1);
+    assert!(shown(&b));
+    assert!(shown(&d));
+    assert!(!shown(&a));
+    // A tab released or closed meanwhile: skipped
+    editor_tagbar_release(&a.tab);
+    editor_tagbar_states_restore(w.app, &s2);
+    assert!(!shown(&a));
+    w.bx.remove(&b.paned);
+    editor_tagbar_forget(&b.tab); // the tab closed
+    list_remove(&w.app.editors, &b.tab);
+    editor_tagbar_states_restore(w.app, &s0);
+    assert!(!editor_tagbar_states_same(&s1, &s0));
+    // Only the panes still alive in both count
+    let s4 = editor_tagbar_states_take(w.app);
+    assert!(!shown(&d));
+    assert!(editor_tagbar_states_same(&s3, &s4));
+    tab_clear(&a);
+    tab_clear(&b);
+    tab_clear(&d);
     world_clear(&w);
 }

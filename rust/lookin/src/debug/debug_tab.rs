@@ -216,7 +216,7 @@ fn take_parked(app: App) -> Option<gtk4::Widget> {
 /// Park a page (the one parked before dropped)
 fn park(app: App, page: gtk4::Widget) {
     drop(take_parked(app));
-    { app.debug_parked_page.set(Some(page)) };
+    app.debug_parked_page.set(Some(page));
 }
 
 /// A workspace's parked page taken out (its reference with it)
@@ -772,7 +772,7 @@ pub fn debug_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 /// Dropped with ws (as debug_tab_workspace_hidden())
 pub fn debug_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let current = {
-        let a = &*app;
+        let a = app;
         a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
     };
     if current {

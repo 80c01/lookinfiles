@@ -5,23 +5,20 @@
 //! without a window nor over another dialog. Needs a display: skipped
 //! without one.
 
-use crate::support::raw_slots::SetPtr;
+use crate::support::app::{spin};
+use crate::support::gui::{click, nth, has_label, emit, key};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::{cstr, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_picker::task_picker_show;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use lookin::widgets::dialog::*;
-use crate::support::dialog::*;
+use lookin::widgets::dialog::{self, AppDialog};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "task_picker",
@@ -51,75 +48,6 @@ fn on_run(_app: App, def: &TaskDef, project: &std::ffi::CStr) {
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
-fn spin(ms: u64) {
-    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-    while std::time::Instant::now() < end {
-        if !crate::support::iterate(false) {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-    }
-}
-
-fn is_a(w: *mut GtkWidget, t: glib::ffi::GType) -> bool {
-    // SAFETY: a live widget
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-fn find(w: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
-    if is_a(w, t) {
-        return w;
-    }
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let found = find(c, t);
-            if !found.is_null() {
-                return found;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn has_label(w: *mut GtkWidget, text: &str) -> bool {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if is_a(w, g::gtk_label_get_type()) && borrowed(g::gtk_label_get_label(w.cast())) == Some(text) {
-            return true;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            if has_label(c, text) {
-                return true;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    false
-}
-
-fn key(w: *mut GtkWidget, keyval: c_int) -> bool {
-    let mut handled: glib::ffi::gboolean = 0;
-    // SAFETY: the controllers of a live widget; key-pressed (guint, guint,
-    // GdkModifierType) returns a gboolean
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(w);
-        let mut i = 0;
-        while i < gio::g_list_model_get_n_items(list) && handled == 0 {
-            let c = gio::g_list_model_get_item(list, i);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, 0 as c_uint, &mut handled);
-            }
-            gobject::g_object_unref(c.cast());
-            i += 1;
-        }
-        gobject::g_object_unref(list.cast());
-    }
-    handled != 0
-}
-
 fn task(label: &str, detail: Option<&str>, dir: &str) -> TaskDef {
     let mut def = TaskDef::new(label.as_bytes(), &["make", label], dir.as_bytes());
     def.detail = detail.map(cstr);
@@ -128,50 +56,41 @@ fn task(label: &str, detail: Option<&str>, dir: &str) -> TaskDef {
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
+    win: gtk4::Window,
     tasks: Vec<TaskDef>,
 }
 
 fn world_new() -> World {
     CALLS.with(|c| c.borrow_mut().clear());
-    // SAFETY: GTK initialized; a zeroed AppData (as memset)
-    unsafe {
-        let app = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
-        g::gtk_window_present(win.cast());
-        (*app).window.set_ptr(win.cast());
-        let mut tasks = vec![task("make", None, "/p/proj"), task("make test", None, "/p/proj/sub"),
-                             task("Fast <b>", Some("./run --fast"), "/p/proj")];
-        for i in 0..20 {
-            tasks.push(task(&format!("target{i:02}"), None, "/p/proj"));
-        }
-        spin(50);
-        World { app, win, tasks }
+    let app = crate::support::app::app_new();
+    let win = gtk4::Window::new();
+    win.set_child(Some(&dialog::window_overlay_new(Some(gtk4::Label::new(Some("x")).upcast_ref()))));
+    win.present();
+    app.window.set(Some(win.upcast_ref()));
+    let mut tasks = vec![task("make", None, "/p/proj"), task("make test", None, "/p/proj/sub"),
+                         task("Fast <b>", Some("./run --fast"), "/p/proj")];
+    for i in 0..20 {
+        tasks.push(task(&format!("target{i:02}"), None, "/p/proj"));
     }
+    spin(50);
+    World { app, win, tasks }
 }
 
 fn world_free(w: &World) {
-    // SAFETY: the world's window and tasks, not used after
-    unsafe {
-        g::gtk_window_destroy(w.win.cast());
-        spin(30);
-    }
+    w.win.destroy();
+    spin(30);
 }
 
-fn selection_of(win: *mut GtkWidget) -> *mut g::GtkSingleSelection {
-    // SAFETY: the list view of a live window
-    unsafe { g::gtk_list_view_get_model(find(win, g::gtk_list_view_get_type()).cast()).cast() }
+fn selection_of(w: &impl AsRef<Widget>) -> gtk4::SingleSelection {
+    nth::<gtk4::ListView>(w, 0).model().and_downcast().unwrap()
 }
 
-fn n_items(sel: *mut g::GtkSingleSelection) -> c_uint {
-    // SAFETY: a live selection model
-    unsafe { gio::g_list_model_get_n_items(sel.cast()) }
+fn n_items(sel: &gtk4::SingleSelection) -> c_uint {
+    sel.n_items()
 }
 
-fn selected(sel: *mut g::GtkSingleSelection) -> c_uint {
-    // SAFETY: a live selection model
-    unsafe { g::gtk_single_selection_get_selected(sel) }
+fn selected(sel: &gtk4::SingleSelection) -> c_uint {
+    sel.selected()
 }
 
 fn picker(w: &World, project: &str, chosen: Option<&TaskDef>) {
@@ -179,22 +98,12 @@ fn picker(w: &World, project: &str, chosen: Option<&TaskDef>) {
 }
 
 fn is_open(w: &World) -> bool {
-    // SAFETY: the world's window
-    unsafe { app_dialog_is_open(w.win.cast()) != 0 }
+    dialog::is_open(&w.win)
 }
 
-fn filter(entry: *mut GtkWidget, text: &str) {
-    let t = cstr(text);
-    // SAFETY: the dialog's search entry
-    unsafe {
-        g::gtk_editable_set_text(entry.cast(), t.as_ptr());
-        gobject::g_signal_emit_by_name(entry.cast(), c"search-changed".as_ptr());
-    }
-}
-
-fn emit(w: *mut GtkWidget, signal: &std::ffi::CStr) {
-    // SAFETY: a widget with that signal, no argument
-    unsafe { gobject::g_signal_emit_by_name(w.cast(), signal.as_ptr()) };
+fn filter(entry: &gtk4::SearchEntry, text: &str) {
+    entry.set_text(text);
+    emit(entry, "search-changed");
 }
 
 fn show() {
@@ -206,16 +115,14 @@ fn show() {
     picker(&w, "/p/proj", Some(&chosen));
     spin(50);
     assert!(is_open(&w));
-    let d = find(w.win, app_dialog_get_type());
+    let d = &nth::<AppDialog>(&w.win, 0);
     assert!(has_label(d, "Run a Task of proj"));
     assert!(has_label(d, "In /p/proj"));
     assert!(has_label(d, "_Run"));
     assert!(has_label(d, "_Cancel"));
-    // SAFETY: a GTK type
-    let entry = find(d, unsafe { g::gtk_search_entry_get_type() });
-    // SAFETY: the dialog's search entry
-    assert_eq!(unsafe { borrowed(g::gtk_search_entry_get_placeholder_text(entry.cast())) }, Some("Filter the tasks"));
-    let sel = selection_of(d);
+    let entry = &nth::<gtk4::SearchEntry>(d, 0);
+    assert_eq!(entry.placeholder_text().as_deref(), Some("Filter the tasks"));
+    let sel = &selection_of(d);
     assert_eq!(n_items(sel), 23);
     assert_eq!(selected(sel), 2); // the one chosen
     // The rows: label in bold, the command, else the folder when not the project's
@@ -229,21 +136,21 @@ fn show() {
     // A second picker over it: not shown
     picker(&w, "/p/proj", None);
     // Keys
-    assert!(key(entry, gdk::GDK_KEY_Down));
+    assert!(key(entry, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(sel), 3);
-    assert!(key(entry, gdk::GDK_KEY_KP_Up));
-    assert!(key(entry, gdk::GDK_KEY_Up));
+    assert!(key(entry, gdk::GDK_KEY_KP_Up, 0));
+    assert!(key(entry, gdk::GDK_KEY_Up, 0));
     assert_eq!(selected(sel), 1);
-    assert!(key(entry, gdk::GDK_KEY_Page_Up));
+    assert!(key(entry, gdk::GDK_KEY_Page_Up, 0));
     assert_eq!(selected(sel), 0);
-    assert!(key(entry, gdk::GDK_KEY_Page_Down));
-    assert!(key(entry, gdk::GDK_KEY_KP_Page_Down));
+    assert!(key(entry, gdk::GDK_KEY_Page_Down, 0));
+    assert!(key(entry, gdk::GDK_KEY_KP_Page_Down, 0));
     assert_eq!(selected(sel), 20);
-    assert!(key(entry, gdk::GDK_KEY_KP_Page_Down));
+    assert!(key(entry, gdk::GDK_KEY_KP_Page_Down, 0));
     assert_eq!(selected(sel), 22);
-    assert!(key(entry, gdk::GDK_KEY_KP_Down));
+    assert!(key(entry, gdk::GDK_KEY_KP_Down, 0));
     assert_eq!(selected(sel), 22);
-    assert!(!key(entry, gdk::GDK_KEY_a));
+    assert!(!key(entry, gdk::GDK_KEY_a, 0));
     // The filter: label or command, case ignored
     filter(entry, "TEST");
     assert_eq!(n_items(sel), 1);
@@ -256,14 +163,14 @@ fn show() {
     assert_eq!(selected(sel), 0);
     filter(entry, "zz");
     assert_eq!(n_items(sel), 0);
-    assert!(key(entry, gdk::GDK_KEY_Down)); // nothing to move
-    emit(entry, c"activate"); // nothing to run
+    assert!(key(entry, gdk::GDK_KEY_Down, 0)); // nothing to move
+    emit(entry, "activate"); // nothing to run
     assert!(is_open(&w));
     filter(entry, "make");
     assert_eq!(n_items(sel), 2);
-    key(entry, gdk::GDK_KEY_Down);
+    key(entry, gdk::GDK_KEY_Down, 0);
     assert_eq!(calls(), "");
-    emit(entry, c"activate");
+    emit(entry, "activate");
     assert_eq!(calls(), "[run 1 make test /p/proj/sub /p/proj]");
     spin(50);
     assert!(!is_open(&w));
@@ -271,38 +178,34 @@ fn show() {
     // A row activated; nothing chosen: the first selected
     CALLS.with(|c| c.borrow_mut().clear());
     picker(&w, "/p/proj", None);
-    let d = find(w.win, app_dialog_get_type());
-    assert_eq!(selected(selection_of(d)), 0);
-    // SAFETY: the dialog's list view; activate (guint)
-    unsafe { gobject::g_signal_emit_by_name(find(d, g::gtk_list_view_get_type()).cast(), c"activate".as_ptr(), 4 as c_uint) };
+    let d = &nth::<AppDialog>(&w.win, 0);
+    assert_eq!(selection_of(d).selected(), 0);
+    nth::<gtk4::ListView>(d, 0).emit_by_name::<()>("activate", &[&4u32]);
     assert_eq!(calls(), "[run 1 target01 /p/proj /p/proj]");
     spin(50);
 
     // The Run button; Escape; Cancel
     CALLS.with(|c| c.borrow_mut().clear());
     picker(&w, "/p/other/proj", None);
-    let d = find(w.win, app_dialog_get_type());
+    let d = &nth::<AppDialog>(&w.win, 0);
     assert!(has_label(d, "In /p/other/proj"));
-    // SAFETY: the dialog
-    emit(unsafe { app_dialog_get_widget_for_response(d.cast(), 1) }, c"clicked");
+    click(d.widget_for_response(1).unwrap());
     assert_eq!(calls(), "[run 1 make /p/proj /p/other/proj]");
     spin(50);
     picker(&w, "/p/proj", None);
-    let d = find(w.win, app_dialog_get_type());
-    // SAFETY: a GTK type
-    assert!(key(find(d, unsafe { g::gtk_search_entry_get_type() }), gdk::GDK_KEY_Escape));
+    let d = &nth::<AppDialog>(&w.win, 0);
+    assert!(key(nth::<gtk4::SearchEntry>(d, 0), gdk::GDK_KEY_Escape, 0));
     spin(50);
     assert!(!is_open(&w));
     picker(&w, "/p/proj", None);
-    let d = find(w.win, app_dialog_get_type());
-    // SAFETY: the dialog
-    emit(unsafe { app_dialog_get_widget_for_response(d.cast(), APP_RESPONSE_CANCEL) }, c"clicked");
+    let d = &nth::<AppDialog>(&w.win, 0);
+    click(d.widget_for_response(APP_RESPONSE_CANCEL).unwrap());
     spin(50);
     assert!(!is_open(&w));
     assert_eq!(calls(), "[run 1 make /p/proj /p/other/proj]");
 
     // No window: nothing
-    (*w.app).window.clear();
+    w.app.window.clear();
     picker(&w, "/p/proj", None);
     assert!(!is_open(&w));
     world_free(&w);

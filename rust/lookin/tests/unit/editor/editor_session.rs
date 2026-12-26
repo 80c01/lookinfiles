@@ -19,27 +19,30 @@
 //! page captured is a label carrying a CanvasPage of its folder; a
 //! restored one is a real page).
 
-use crate::support::raw_slots::{MovePtr, SetPtr};
-use lookin::core::app_types::Tab;
-use lookin::core::app_types::App;
-use crate::support::app::gstr;
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, set_contents, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use lookin::editor::editor_view::editor_view_scroll_watch;
+use crate::support::app::{app_new, new_notebook, notebook};
+use crate::support::display::no_display;
+use crate::support::editor::{list_push, list_tabs, source_buffer};
+use crate::support::gui::{first, window};
+#[cfg(have_vte)]
+use crate::support::vte_terminal::{is_terminal, terminal_new};
+use crate::support::{iterate, set_contents, setenv, text, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Label, Notebook, Orientation, Paned, TextView, Widget, Window};
 use lookin::canvas::canvas_page::{canvas_page_new, canvas_page_of, canvas_page_set_on};
 use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
-use crate::support::editor_raw::{editor_find_tab, editor_get_all_notebooks, editor_page_file, editor_page_set_file, editor_set_open_hook, nbk, raw_of, wid};
+use lookin::core::app_types::{App, Tab};
+use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
+use lookin::editor::editor_notebooks::{page_file, page_set_file, panel_notebooks};
 use lookin::editor::editor_session::{editor_session_capture, editor_session_restore, editor_session_set_page_hook};
+use lookin::editor::editor_view::editor_view_scroll_watch;
+use lookin::gtk_glue::{paned_frac_data, set_paned_frac_data};
 use lookin::preview::browser::{browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
 use lookin::terminal::terminal::{terminal_workspace_hidden, terminal_workspace_init};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -57,9 +60,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
     ..Suite::BASE
 };
-
-#[cfg(have_vte)]
-use crate::support::vte_terminal::{terminal_new, terminal_type};
 
 /// Browser tabs (built with WebKit): the parts of the expected texts that
 /// name them
@@ -140,106 +140,68 @@ fn file_of(name: &str) -> String {
     ROOT.with(|r| PathBuf::from(&*r.borrow()).join(name).to_string_lossy().into_owned())
 }
 
-/// The widget of a C pointer, borrowed: no reference taken, so a floating
-/// widget stays floating (from_glib_none would sink and then free it)
-fn widget(p: *mut GtkWidget) -> glib::translate::Borrowed<gtk4::Widget> {
-    // SAFETY: a live widget, used while the caller holds it
-    unsafe { glib::translate::from_glib_borrow(p) }
+/// A page that is the note folder dir for canvas_view_page_dir_of() (only
+/// its folder set)
+fn canvas_page(dir: &str) -> Label {
+    let page = Label::new(Some(dir));
+    let p = canvas_page_new(app_new());
+    *p.dir.borrow_mut() = Some(PathBuf::from(dir));
+    canvas_page_set_on(&page, p);
+    page
 }
 
-/// A page with key set to value; "dir": a Canvas page of that note for
-/// canvas_view_page_dir_of() (only its folder set)
-fn page_new(key: Option<&str>, value: &str) -> *mut GtkWidget {
-    let v = cstr(value);
-    // SAFETY: GTK started; a page without widgets owned by the label
-    unsafe {
-        let page = g::gtk_label_new(v.as_ptr());
-        match key {
-            Some("dir") => {
-                let p = canvas_page_new(crate::support::app::app_new());
-                *p.dir.borrow_mut() = Some(PathBuf::from(value));
-                canvas_page_set_on(&*widget(page), p);
-            }
-            Some("file") => editor_page_set_file(page, v.as_ptr()),
-            Some(k) => {
-                let k = cstr(k);
-                glib::gobject_ffi::g_object_set_data_full(page.cast(), k.as_ptr(), gstr(value).cast(),
-                                                          Some(glib::ffi::g_free));
-            }
-            None => {}
-        }
-        page
-    }
+/// A page of its own on a file
+fn file_page(path: &str) -> Label {
+    let page = Label::new(Some(path));
+    page_set_file(page.upcast_ref(), Some(path.as_bytes()));
+    page
 }
 
-#[cfg(have_gsv)]
-extern "C" {
-    fn gtk_source_buffer_new(table: *mut std::ffi::c_void) -> *mut g::GtkTextBuffer;
-}
-
-fn tab_new(app: App, path: Option<&str>, nb: *mut GtkWidget) -> Tab {
-    // SAFETY: a zeroed EditorTab (valid zeroed), its widgets made
-    unsafe {
-        let t = crate::support::editor::tab_new(app, None);
-        (*t).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
-        (*t).name.set(lookin::glib::take(match path {
-            Some(p) => glib::ffi::g_path_get_basename(cstr(p).as_ptr()),
-            None => gstr("*scratch*"),
-        }).as_deref());
-        (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        #[cfg(have_gsv)]
-        {
-            (*t).buffer.set_ptr(gtk_source_buffer_new(null_mut())); // a second view shares it
-        }
-        #[cfg(not(have_gsv))]
-        {
-            (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        }
-        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
-        g::gtk_box_append((*t).container.ptr().cast(), (*t).view.ptr());
-        (*t).tab_label.set_ptr(g::gtk_label_new((*t).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
-        (*t).nb.set_ptr(nb);
-        if !nb.is_null() {
-            g::gtk_notebook_append_page(nb.cast(), (*t).container.ptr(), (*t).tab_label.ptr());
-        }
-        TABS.with(|v| v.borrow_mut().push(t.clone()));
-        t
-    }
-}
-
-fn append_editor(app: App, t: &Tab) {
-    crate::support::editor::list_push(&(*app).editors, t);
+/// A tab of path in nb, in no list (None: a buffer in memory)
+fn tab_new(app: App, path: Option<&str>, nb: &Notebook) -> Tab {
+    let t = crate::support::editor::tab_new(app, path);
+    let name = path.map_or("*scratch*", |p| p.rsplit('/').next().unwrap());
+    t.name.set(Some(name.as_bytes()));
+    let container = gtk4::Box::new(Orientation::Vertical, 0);
+    t.container.set(Some(container.upcast_ref()));
+    let buffer = source_buffer(); // a second view shares it
+    t.buffer.set(Some(&buffer));
+    let view = TextView::with_buffer(&buffer);
+    t.view.set(Some(view.upcast_ref()));
+    container.append(&view);
+    let label = Label::new(Some(name));
+    t.tab_label.set(Some(label.upcast_ref()));
+    t.nb.set(Some(nb.upcast_ref()));
+    nb.append_page(&container, Some(&label));
+    TABS.with(|v| v.borrow_mut().push(t.clone()));
+    t
 }
 
 /// A tab of file name (in the test folder) in nb, in app->editors
-fn open_tab(app: App, name: &str, nb: *mut GtkWidget) -> Tab {
+fn open_tab(app: App, name: &str, nb: &Notebook) -> Tab {
     let f = if name.starts_with('/') || !name.contains('/') { file_of(name) } else { name.to_string() };
     let t = tab_new(app, Some(&f), nb);
-    append_editor(app, &t);
+    list_push(&app.editors, &t);
     t
 }
 
 // ---------------------------------------------------------------------------
 // Fakes
 
-/// The editor's open hook (the real editor_open_file() of a file without a
-/// tab): a tab made by hand; a .bin file is not editable, a .ipynb file
-/// opens as a page of its own
-unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, dedicated: c_int) -> c_int {
-    assert_eq!(dedicated, 0);
-    let full_s = borrowed(full).unwrap_or("").to_string();
-    log_path("open", Some(&full_s));
-    calls_push(&format!("[name {}]", borrowed(name).unwrap_or("(null)")));
-    if full_s.ends_with(".bin") {
-        return 1;
+fn on_open(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool {
+    assert!(!dedicated);
+    let full = std::str::from_utf8(full).unwrap();
+    log_path("open", Some(full));
+    calls_push(&format!("[name {}]", name.map_or("(null)", |n| std::str::from_utf8(n).unwrap())));
+    if full.ends_with(".bin") {
+        return true;
     }
-    if full_s.ends_with(".ipynb") {
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page_new(Some("file"), &full_s),
-                                    g::gtk_label_new(c"tab".as_ptr()));
-        return 1;
+    if full.ends_with(".ipynb") {
+        notebook(app).append_page(&file_page(full), Some(&Label::new(Some("tab"))));
+        return true;
     }
-    append_editor(app, &tab_new(app, Some(&full_s), (*app).notebook.ptr()));
-    1
+    list_push(&app.editors, &tab_new(app, Some(full), &notebook(app)));
+    true
 }
 
 /// The tabs whose view is watched (editor_view_watch_scroll()), with
@@ -250,7 +212,7 @@ fn watched() -> String {
         let tabs = v.borrow().clone();
         for t in tabs {
             if let Some(w) = editor_view_scroll_watch(&t) {
-                let name = { crate::support::text(&(*t).name) }.unwrap_or_default();
+                let name = { text(&t.name) }.unwrap_or_default();
                 s.push_str(&format!("{}{}:{}", if s.is_empty() { "" } else { " " }, name, w.follow_cursor.get() as i32));
             }
         }
@@ -262,32 +224,23 @@ fn assert_watched(expected: &str) {
     assert_eq!(watched(), expected);
 }
 
-/// A browser tab on uri out of any notebook (a ref), NULL without WebKit
-fn web_page(app: App, uri: &str) -> *mut GtkWidget {
-    let u = cstr(uri);
-    // SAFETY: GTK started, an app
-    unsafe {
-        let nb = glib::gobject_ffi::g_object_ref_sink(g::gtk_notebook_new().cast()) as *mut GtkWidget;
-        let page = raw_of(browser_open_in(app, u.to_bytes(), &nbk(nb.cast()).unwrap()));
-        if !page.is_null() {
-            glib::gobject_ffi::g_object_ref(page.cast());
-            g::gtk_notebook_remove_page(nb.cast(), 0);
-        }
-        glib::gobject_ffi::g_object_unref(nb.cast());
-        page
-    }
+/// A browser tab on uri out of any notebook, None without WebKit
+fn web_page(app: App, uri: &str) -> Option<Widget> {
+    let nb = Notebook::new();
+    let page = browser_open_in(app, uri.as_bytes(), &nb)?;
+    nb.remove_page(Some(0));
+    Some(page)
 }
 
 /// Takes .mp4 files
-fn video_hook(_app: App, path: &[u8], nb: &gtk4::Notebook) -> Option<gtk4::Widget> {
+fn video_hook(_app: App, path: &[u8], nb: &Notebook) -> Option<Widget> {
     let p = String::from_utf8(path.to_vec()).unwrap();
     log_path("hook", Some(&p));
     if !p.ends_with(".mp4") {
         return None;
     }
-    // SAFETY: a new page
-    let page = unsafe { wid(page_new(Some("file"), &p)) }?;
-    nb.append_page(&page, Some(&gtk4::Label::new(Some("tab"))));
+    let page = file_page(&p).upcast::<Widget>();
+    nb.append_page(&page, Some(&Label::new(Some("tab"))));
     Some(page)
 }
 
@@ -296,54 +249,53 @@ fn video_hook(_app: App, path: &[u8], nb: &gtk4::Notebook) -> Option<gtk4::Widge
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
+    win: Window,
 }
 
 fn world_new(panel: bool) -> World {
-    // SAFETY: a zeroed AppData (valid zeroed), GTK started
-    unsafe {
-        let app = crate::support::app::app_new();
-        (*app).num_workspaces.set(1);
-        crate::support::app::with_notebook(app);
-        g::gtk_widget_set_hexpand((*app).notebook.ptr(), 1);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
-        if panel {
-            (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-            g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
-            g::gtk_widget_set_size_request((*app).editor_box.ptr(), 400, 300);
-            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
-        }
-        let win = window(bx);
-        TABS.with(|v| v.borrow_mut().clear());
-        calls_clear();
-        World { app, win }
+    let app = app_new();
+    app.num_workspaces.set(1);
+    let nb = new_notebook(app);
+    nb.set_hexpand(true);
+    append(&nb, &Label::new(Some("preview")));
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    bx.append(&nb);
+    if panel {
+        let editors = gtk4::Box::new(Orientation::Vertical, 0);
+        app.editor_box.set(Some(editors.upcast_ref()));
+        editors.set_hexpand(true);
+        editors.set_size_request(400, 300);
+        bx.append(&editors);
     }
+    let win = window(&bx);
+    TABS.with(|v| v.borrow_mut().clear());
+    calls_clear();
+    World { app, win }
+}
+
+fn editor_box(app: App) -> gtk4::Box {
+    app.editor_box.get().and_downcast().expect("the editor panel")
 }
 
 fn world_clear(w: &World) {
-    // SAFETY: a world of world_new(), its tabs
-    unsafe {
-        g::gtk_window_destroy(w.win.cast());
-        for i in 1..(*w.app).num_workspaces.get() as usize {
-            let ws = &w.app.workspaces[i];
-            ws.editors.borrow_mut().clear();
-            ws.editor_panel.clear();
-            for a in [&ws.canvas_pages, &ws.browser_pages, &ws.video_pages, &ws.ipynb_pages] {
-                a.clear();
-            }
+    w.win.destroy();
+    for i in 1..w.app.num_workspaces.get() as usize {
+        let ws = &w.app.workspaces[i];
+        ws.editors.borrow_mut().clear();
+        ws.editor_panel.clear();
+        for a in [&ws.canvas_pages, &ws.browser_pages, &ws.video_pages, &ws.ipynb_pages] {
+            a.clear();
         }
-        (*w.app).editors.borrow_mut().clear();
-        app_events_free(w.app);
-        TABS.with(|v| {
-            for t in v.borrow_mut().drain(..) {
-                (*t).path.clear();
-                (*t).name.clear();
-                drop(t);
-            }
-        });
     }
+    w.app.editors.borrow_mut().clear();
+    app_events_free(w.app);
+    TABS.with(|v| {
+        for t in v.borrow_mut().drain(..) {
+            t.path.clear();
+            t.name.clear();
+            drop(t);
+        }
+    });
 }
 
 fn wait_ms(ms: u64) {
@@ -353,81 +305,52 @@ fn wait_ms(ms: u64) {
     }
 }
 
-/// The pages of nb: "tab:<file>" (an editor tab of app, "!" when last
-/// focused), "web:", "canvas:", "file:", "term", or the label; "*" marks
-/// the current page
-fn is_terminal(p: *mut GtkWidget) -> bool {
-    #[cfg(have_vte)]
-    // SAFETY: a widget
-    return unsafe { glib::gobject_ffi::g_type_check_instance_is_a(p.cast(), terminal_type()) != 0 };
-    #[cfg(not(have_vte))]
-    {
-        let _ = p;
-        false
-    }
+#[cfg(not(have_vte))]
+fn is_terminal(_p: &Widget) -> bool {
+    false
 }
 
-fn pages(app: App, nb: *mut GtkWidget) -> String {
-    let mut s = String::from("[");
-    // SAFETY: a notebook and its pages, the app's tabs
-    unsafe {
-        for i in 0..g::gtk_notebook_get_n_pages(nb.cast()) {
-            let p = g::gtk_notebook_get_nth_page(nb.cast(), i);
-            if i > 0 {
-                s.push(',');
-            }
-            if is_terminal(p) {
-                s.push_str("term");
-            } else if let Some(v) = browser_page_uri(&widget(p)).map(|u| String::from_utf8(u).unwrap()) {
-                s.push_str(&format!("web:{v}"));
-            } else if let Some(v) = canvas_view_page_dir_of(&widget(p)) {
-                s.push_str(&format!("canvas:{}", rel(v.to_str())));
-            } else if let Some(v) = editor_page_file(p) {
-                s.push_str(&format!("file:{}", rel(Some(&v))));
-            } else {
-                let mut found = false;
-                for t in crate::support::editor::list_tabs(&(*app).editors) {
-                    if found {
-                        break;
-                    }
-                    if (*t).container.ptr() != p {
-                        continue;
-                    }
-                    assert!((*t).nb.ptr() == nb);
-                    s.push_str(&format!("tab:{}{}", rel(crate::support::text(&(*t).path).as_deref()),
-                                        if crate::support::editor::is_tab((*app).last_focused(), &t) { "!" } else { "" }));
-                    found = true;
-                }
-                if !found {
-                    s.push_str(borrowed(g::gtk_label_get_text(p.cast())).unwrap_or(""));
-                }
-            }
-            if i == g::gtk_notebook_get_current_page(nb.cast()) {
-                s.push('*');
-            }
-        }
+/// A page of nb: "tab:<file>" (an editor tab of app, "!" when last
+/// focused), "web:", "canvas:", "file:", "term", or the label
+fn page_text(app: App, nb: &Notebook, p: &Widget) -> String {
+    if is_terminal(p) {
+        return "term".to_string();
     }
-    s.push(']');
-    s
+    if let Some(v) = browser_page_uri(p) {
+        return format!("web:{}", String::from_utf8(v).unwrap());
+    }
+    if let Some(v) = canvas_view_page_dir_of(p) {
+        return format!("canvas:{}", rel(v.to_str()));
+    }
+    if let Some(v) = page_file(p) {
+        return format!("file:{}", rel(std::str::from_utf8(&v).ok()));
+    }
+    if let Some(t) = list_tabs(&app.editors).iter().find(|t| t.container.get().as_ref() == Some(p)) {
+        assert_eq!(t.nb.get().as_ref(), Some(nb.upcast_ref()));
+        let focused = crate::support::editor::is_tab(app.last_focused(), t);
+        return format!("tab:{}{}", rel(text(&t.path).as_deref()), if focused { "!" } else { "" });
+    }
+    crate::support::gui::label_text(p)
 }
 
-fn assert_pages(app: App, nb: *mut GtkWidget, expected: &str) {
-    assert_eq!(pages(app, nb), expected);
+/// The pages of nb; "*" marks the current page
+fn pages(app: App, nb: &Notebook) -> String {
+    let page = |i| {
+        let current = if Some(i) == nb.current_page() { "*" } else { "" };
+        page_text(app, nb, &nb.nth_page(Some(i)).unwrap()) + current
+    };
+    format!("[{}]", (0..nb.n_pages()).map(page).collect::<Vec<_>>().join(","))
 }
 
-/// The notebooks of the editor panel
-fn n_notebooks(app: App) -> u32 {
-    // SAFETY: an app; the array returned is ours
-    unsafe {
-        let nbs = editor_get_all_notebooks(app);
-        let items = lookin::glib::ptr_array_items::<GtkWidget>(nbs.cast());
-        let n = items.len() as u32;
-        for &nb in items {
-            assert_eq!(borrowed(g::gtk_widget_get_name(nb)), Some("editor-notebook"));
-        }
-        glib::ffi::g_ptr_array_unref(nbs.cast());
-        n
-    }
+#[track_caller]
+fn assert_pages(app: App, nb: Option<Widget>, expected: &str) {
+    assert_eq!(pages(app, &nb.and_downcast().expect("a notebook")), expected);
+}
+
+fn n_notebooks(app: App) -> usize {
+    let nbs = panel_notebooks(app);
+    assert!(nbs.iter().all(|nb| nb.widget_name() == "editor-notebook"));
+    nbs.len()
 }
 
 fn files_text(files: &[Vec<u8>]) -> String {
@@ -453,24 +376,27 @@ fn frac_text(frac: f64) -> String {
     format!("{frac:.3}")
 }
 
-fn append(nb: *mut GtkWidget, page: *mut GtkWidget) {
-    // SAFETY: a notebook and a page
-    unsafe { g::gtk_notebook_append_page(nb.cast(), page, null_mut()) };
+fn append(nb: &Notebook, page: &impl IsA<Widget>) {
+    nb.append_page(page, None::<&Label>);
 }
 
-fn set_current(nb: *mut GtkWidget, n: c_int) {
-    // SAFETY: a notebook
-    unsafe { g::gtk_notebook_set_current_page(nb.cast(), n) };
+fn set_current(nb: &Notebook, n: u32) {
+    nb.set_current_page(Some(n));
 }
 
-fn terminal_or_label() -> *mut GtkWidget {
+fn terminal_or_label() -> Widget {
     #[cfg(have_vte)]
     return terminal_new();
     #[cfg(not(have_vte))]
-    // SAFETY: GTK started
-    unsafe {
-        g::gtk_label_new(c"no terminal".as_ptr())
-    }
+    Label::new(Some("no terminal")).upcast()
+}
+
+/// A split with its two sides
+fn paned(orientation: Orientation, start: &impl IsA<Widget>, end: &impl IsA<Widget>) -> Paned {
+    let paned = Paned::new(orientation);
+    paned.set_start_child(Some(start));
+    paned.set_end_child(Some(end));
+    paned
 }
 
 // ---------------------------------------------------------------------------
@@ -482,109 +408,85 @@ fn capture_shown() {
     }
     let w = world_new(true);
     let app = w.app;
-    // SAFETY: the world's app and widgets
-    unsafe {
-        let pnb = (*app).notebook.ptr();
-        open_tab(app, "a.c", pnb);
-        let web = web_page(app, "https://example.org/x");
-        if !web.is_null() {
-            append(pnb, web);
-            glib::gobject_ffi::g_object_unref(web.cast());
-        }
-        let canvas = file_of("g.canvas");
-        let ipynb = file_of("e.ipynb");
-        append(pnb, page_new(Some("dir"), &canvas));
-        append(pnb, page_new(Some("file"), &ipynb));
-        append(pnb, terminal_or_label());
-        let relative = open_tab(app, "x", pnb); // not saved: a relative path
-        (*relative).path.set(lookin::glib::take(gstr("relative.c")).as_deref());
-        let scratch = open_tab(app, "x", pnb);
-        (*scratch).path.clear();
-        (*scratch).path.clear(); // an in-memory buffer
-        open_tab(app, "b.md", pnb);
-        set_current(pnb, 8);
-
-        // The panel: a.c again and c.txt beside c.txt
-        let paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-        let nb1 = g::gtk_notebook_new();
-        let nb2 = g::gtk_notebook_new();
-        g::gtk_paned_set_start_child(paned.cast(), nb1);
-        g::gtk_paned_set_end_child(paned.cast(), nb2);
-        g::gtk_box_append((*app).editor_box.ptr().cast(), paned);
-        open_tab(app, "a.c", nb1);
-        open_tab(app, "c.txt", nb1);
-        set_current(nb1, 0);
-        (*app).set_last_focused(Some(&open_tab(app, "c.txt", nb2)));
-        g::gtk_paned_set_position(paned.cast(), 150);
-        wait_ms(100);
-        assert!(g::gtk_widget_get_width(paned) > 40);
-        let frac = frac_text(150.0 / g::gtk_widget_get_width(paned) as f64);
-        let preview = if cfg!(have_vte) { "[0,1,2,3,t,4*]" } else { "[0,1,2,3,4*]" };
-        let editor = format!("H:{frac}([0*,5],[5*!])");
-        capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md $D/c.txt", Some(preview),
-                Some(&editor));
-
-        // The preview page current: no current tab; files already there kept
-        set_current(pnb, 0);
-        set_current(nb1, 1);
-        let mut list = vec![file_of("b.md").to_string().into_bytes()];
-        let (p, e) = capture_into(app, 0, &mut list);
-        assert_eq!(files_text(&list), "$D/b.md $D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/c.txt");
-        if cfg!(have_vte) {
-            assert_eq!(p.as_deref(), Some("[1,2,3,4,t,0]"));
-        } else {
-            assert_eq!(p.as_deref(), Some("[1,2,3,4,0]"));
-        }
-        assert!(e.as_deref().expect("a panel tree").ends_with("([1,5*],[5*!])"));
-
-        // A small split: its saved share, or one half
-        g::gtk_widget_set_size_request((*app).editor_box.ptr(), -1, -1);
-        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
-        wait_ms(50);
-        let vpaned = g::gtk_paned_new(g::GTK_ORIENTATION_VERTICAL);
-        glib::gobject_ffi::g_object_ref(paned.cast());
-        g::gtk_box_remove((*app).editor_box.ptr().cast(), paned);
-        g::gtk_paned_set_start_child(vpaned.cast(), paned);
-        glib::gobject_ffi::g_object_unref(paned.cast());
-        let nb3 = g::gtk_notebook_new();
-        g::gtk_paned_set_end_child(vpaned.cast(), nb3);
-        open_tab(app, "b.md", nb3);
-        g::gtk_box_append((*app).editor_box.ptr().cast(), vpaned);
-        let saved = glib::ffi::g_malloc(std::mem::size_of::<f64>()) as *mut f64;
-        *saved = 0.25;
-        glib::gobject_ffi::g_object_set_data_full(vpaned.cast(), c"term-paned-frac".as_ptr(), saved.cast(),
-                                                  Some(glib::ffi::g_free));
-        let mut list = Vec::new();
-        let (_p, e) = capture_into(app, 0, &mut list);
-        assert_eq!(e.as_deref(), Some("V:0.250(H:0.500([0,5*],[5*!]),[4*])"));
-
-        // No panel box: no panel tree
-        let bx = (*app).editor_box.ptr();
-        (*app).editor_box.clear();
-        if cfg!(have_webkit) {
-            capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
-                    Some(&format!("[0,1,2,3{T},4]")), None);
-            // A browser tab current
-            set_current(pnb, 2);
-            capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
-                    Some(&format!("[0,1*,2,3{T},4]")), None);
-        } else {
-            capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", Some(&format!("[0,1,2{T},3]")), None);
-            // A Canvas page current
-            set_current(pnb, 2);
-            capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", Some(&format!("[0,1*,2{T},3]")), None);
-        }
-        (*app).editor_box.set_ptr(bx);
+    let pnb = &notebook(app);
+    open_tab(app, "a.c", pnb);
+    if let Some(web) = web_page(app, "https://example.org/x") {
+        append(pnb, &web);
     }
+    let canvas = file_of("g.canvas");
+    let ipynb = file_of("e.ipynb");
+    append(pnb, &canvas_page(&canvas));
+    append(pnb, &file_page(&ipynb));
+    append(pnb, &terminal_or_label());
+    let relative = open_tab(app, "x", pnb); // not saved: a relative path
+    relative.path.set(Some(b"relative.c"));
+    let scratch = open_tab(app, "x", pnb);
+    scratch.path.clear(); // an in-memory buffer
+    open_tab(app, "b.md", pnb);
+    set_current(pnb, 8);
+
+    // The panel: a.c again and c.txt beside c.txt
+    let (nb1, nb2) = (&Notebook::new(), &Notebook::new());
+    let split = paned(Orientation::Horizontal, nb1, nb2);
+    editor_box(app).append(&split);
+    open_tab(app, "a.c", nb1);
+    open_tab(app, "c.txt", nb1);
+    set_current(nb1, 0);
+    app.set_last_focused(Some(&open_tab(app, "c.txt", nb2)));
+    split.set_position(150);
+    wait_ms(100);
+    assert!(split.width() > 40);
+    let frac = frac_text(150.0 / split.width() as f64);
+    let preview = if cfg!(have_vte) { "[0,1,2,3,t,4*]" } else { "[0,1,2,3,4*]" };
+    let editor = format!("H:{frac}([0*,5],[5*!])");
+    capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md $D/c.txt", Some(preview),
+            Some(&editor));
+
+    // The preview page current: no current tab; files already there kept
+    set_current(pnb, 0);
+    set_current(nb1, 1);
+    let mut list = vec![file_of("b.md").to_string().into_bytes()];
+    let (p, e) = capture_into(app, 0, &mut list);
+    assert_eq!(files_text(&list), "$D/b.md $D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/c.txt");
+    if cfg!(have_vte) {
+        assert_eq!(p.as_deref(), Some("[1,2,3,4,t,0]"));
+    } else {
+        assert_eq!(p.as_deref(), Some("[1,2,3,4,0]"));
+    }
+    assert!(e.as_deref().expect("a panel tree").ends_with("([1,5*],[5*!])"));
+
+    // A small split: its saved share, or one half
+    editor_box(app).set_size_request(-1, -1);
+    editor_box(app).set_visible(false);
+    wait_ms(50);
+    editor_box(app).remove(&split);
+    let nb3 = &Notebook::new();
+    let vsplit = paned(Orientation::Vertical, &split, nb3);
+    open_tab(app, "b.md", nb3);
+    editor_box(app).append(&vsplit);
+    set_paned_frac_data(&vsplit, 0.25);
+    let mut list = Vec::new();
+    let (_p, e) = capture_into(app, 0, &mut list);
+    assert_eq!(e.as_deref(), Some("V:0.250(H:0.500([0,5*],[5*!]),[4*])"));
+
+    // No panel box: no panel tree
+    let bx = editor_box(app);
+    app.editor_box.clear();
+    if cfg!(have_webkit) {
+        capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
+                Some(&format!("[0,1,2,3{T},4]")), None);
+        // A browser tab current
+        set_current(pnb, 2);
+        capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
+                Some(&format!("[0,1*,2,3{T},4]")), None);
+    } else {
+        capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", Some(&format!("[0,1,2{T},3]")), None);
+        // A Canvas page current
+        set_current(pnb, 2);
+        capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", Some(&format!("[0,1*,2{T},3]")), None);
+    }
+    app.editor_box.set(Some(bx.upcast_ref()));
     world_clear(&w);
-}
-
-fn add_ref(a: &lookin::core::app_slots::PageList<gtk4::Widget>, page: *mut GtkWidget) {
-    // SAFETY: a page sunk, then held by the list alone
-    unsafe {
-        let w: gtk4::Widget = gtk4::glib::translate::from_glib_full(glib::gobject_ffi::g_object_ref_sink(page.cast()).cast::<GtkWidget>());
-        a.push_held(&w);
-    }
 }
 
 fn capture_hidden() {
@@ -593,84 +495,72 @@ fn capture_hidden() {
     }
     let w = world_new(true);
     let app = w.app;
-    // SAFETY: the world's app and widgets
-    unsafe {
-        open_tab(app, "a.c", (*app).notebook.ptr()); // of the shown workspace
-        (*app).num_workspaces.set(3);
-        (*app).current_ws.set(0);
-        let ws = &app.workspaces[1];
-        let x = tab_new(app, None, (*app).notebook.ptr());
-        (*x).path.set(lookin::glib::take(gstr(&file_of("x.c"))).as_deref());
-        crate::support::editor::list_push(&(*ws).editors, &x);
-        crate::support::editor::list_push(&(*ws).editors, &tab_new(app, None, (*app).notebook.ptr())); // in memory
-        let canvas = file_of("g.canvas");
-        let mp4 = file_of("f.mp4");
-        let ipynb = file_of("e.ipynb");
-        add_ref(&(*ws).canvas_pages, page_new(Some("dir"), &canvas));
-        let web = web_page(app, "https://example.org/y");
-        if !web.is_null() {
-            (*ws).browser_pages.push_weak(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(web.cast::<gtk4::ffi::GtkWidget>()));
-        }
-        add_ref(&(*ws).video_pages, page_new(Some("file"), &mp4));
-        add_ref(&(*ws).ipynb_pages, page_new(Some("file"), &ipynb));
-        #[cfg(have_vte)]
-        {
-            // Two terminal tabs set aside with it (the real terminal_workspace_hidden())
-            terminal_workspace_init(app, &*ws);
-            for _ in 0..2 {
-                g::gtk_notebook_append_page((*app).notebook.ptr().cast(), terminal_new(), g::gtk_label_new(c"t".as_ptr()));
-            }
-            terminal_workspace_hidden(app, &*ws);
-        }
-        // Its panel, set aside (not allocated): the share kept, or one half
-        let v = g::gtk_paned_new(g::GTK_ORIENTATION_VERTICAL);
-        let h = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-        let nb1 = g::gtk_notebook_new();
-        let nb2 = g::gtk_notebook_new();
-        let nb3 = g::gtk_notebook_new();
-        g::gtk_paned_set_start_child(v.cast(), nb1);
-        g::gtk_paned_set_end_child(v.cast(), h);
-        g::gtk_paned_set_start_child(h.cast(), nb2);
-        g::gtk_paned_set_end_child(h.cast(), nb3);
-        let saved = glib::ffi::g_malloc(std::mem::size_of::<f64>()) as *mut f64;
-        *saved = 0.25;
-        glib::gobject_ffi::g_object_set_data_full(v.cast(), c"term-paned-frac".as_ptr(), saved.cast(),
-                                                  Some(glib::ffi::g_free));
-        (*ws).editor_panel.set_ptr_full(glib::gobject_ffi::g_object_ref_sink(v.cast()).cast());
-        let y = tab_new(app, None, nb1);
-        (*y).path.set(lookin::glib::take(gstr(&file_of("y.c"))).as_deref());
-        crate::support::editor::list_push(&(*ws).editors, &y);
-        let z = tab_new(app, None, nb2);
-        (*z).path.set(lookin::glib::take(gstr(&file_of("z.md"))).as_deref());
-        crate::support::editor::list_push(&(*ws).editors, &z);
-        append(nb3, page_new(Some("file"), &ipynb));
-        (*app).set_last_focused(Some(&y)); // of the shown workspace: not marked
-        if cfg!(have_webkit) {
-            capture(app, 1, "$D/x.c $D/g.canvas https://example.org/y $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
-                    Some(&format!("[0,1,2,3,4{T}{T}]")), Some("V:0.250([5*],H:0.500([6*],[4*]))"));
-        } else {
-            capture(app, 1, "$D/x.c $D/g.canvas $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
-                    Some(&format!("[0,1,2,3{T}{T}]")), Some("V:0.250([4*],H:0.500([5*],[3*]))"));
-        }
-
-        // A workspace with nothing
-        capture(app, 2, "", None, None);
-        // Outside the workspaces, or no app
-        capture(app, -1, "", None, None);
-        capture(app, 3, "", None, None);
-        (*app).num_workspaces.set(1); // the one set aside now past the end
-        capture(app, 1, "", None, None);
-        (*app).num_workspaces.set(3);
-        // The shown one with nothing but the preview, no preview notebook
-        let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
-        g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 1);
-        capture(app, 0, "", None, None);
-        let nb = (*app).notebook.ptr();
-        (*app).notebook.clear();
-        capture(app, 0, "", None, None);
-        (*app).notebook.set_ptr(nb);
-        *(*app).editors.borrow_mut() = editors;
+    open_tab(app, "a.c", &notebook(app)); // of the shown workspace
+    app.num_workspaces.set(3);
+    app.current_ws.set(0);
+    let ws = &app.workspaces[1];
+    let x = tab_new(app, None, &notebook(app));
+    x.path.set(Some(file_of("x.c").as_bytes()));
+    list_push(&ws.editors, &x);
+    list_push(&ws.editors, &tab_new(app, None, &notebook(app))); // in memory
+    let canvas = file_of("g.canvas");
+    let mp4 = file_of("f.mp4");
+    let ipynb = file_of("e.ipynb");
+    ws.canvas_pages.push_held(canvas_page(&canvas).upcast_ref());
+    let web = web_page(app, "https://example.org/y");
+    if let Some(web) = &web {
+        ws.browser_pages.push_weak(web); // (held here)
     }
+    ws.video_pages.push_held(file_page(&mp4).upcast_ref());
+    ws.ipynb_pages.push_held(file_page(&ipynb).upcast_ref());
+    #[cfg(have_vte)]
+    {
+        // Two terminal tabs set aside with it (the real terminal_workspace_hidden())
+        terminal_workspace_init(app, ws);
+        for _ in 0..2 {
+            notebook(app).append_page(&terminal_new(), Some(&Label::new(Some("t"))));
+        }
+        terminal_workspace_hidden(app, ws);
+    }
+    // Its panel, set aside (not allocated): the share kept, or one half
+    let (nb1, nb2, nb3) = (&Notebook::new(), &Notebook::new(), &Notebook::new());
+    let h = paned(Orientation::Horizontal, nb2, nb3);
+    let v = paned(Orientation::Vertical, nb1, &h);
+    set_paned_frac_data(&v, 0.25);
+    ws.editor_panel.set(Some(v.upcast()));
+    let y = tab_new(app, None, nb1);
+    y.path.set(Some(file_of("y.c").as_bytes()));
+    list_push(&ws.editors, &y);
+    let z = tab_new(app, None, nb2);
+    z.path.set(Some(file_of("z.md").as_bytes()));
+    list_push(&ws.editors, &z);
+    append(nb3, &file_page(&ipynb));
+    app.set_last_focused(Some(&y)); // of the shown workspace: not marked
+    if cfg!(have_webkit) {
+        capture(app, 1, "$D/x.c $D/g.canvas https://example.org/y $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
+                Some(&format!("[0,1,2,3,4{T}{T}]")), Some("V:0.250([5*],H:0.500([6*],[4*]))"));
+    } else {
+        capture(app, 1, "$D/x.c $D/g.canvas $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
+                Some(&format!("[0,1,2,3{T}{T}]")), Some("V:0.250([4*],H:0.500([5*],[3*]))"));
+    }
+
+    // A workspace with nothing
+    capture(app, 2, "", None, None);
+    // Outside the workspaces, or no app
+    capture(app, -1, "", None, None);
+    capture(app, 3, "", None, None);
+    app.num_workspaces.set(1); // the one set aside now past the end
+    capture(app, 1, "", None, None);
+    app.num_workspaces.set(3);
+    // The shown one with nothing but the preview, no preview notebook
+    let editors = std::mem::take(&mut *app.editors.borrow_mut());
+    notebook(app).remove_page(Some(1));
+    capture(app, 0, "", None, None);
+    let nb = notebook(app);
+    app.notebook.clear();
+    capture(app, 0, "", None, None);
+    app.notebook.set(Some(nb.upcast_ref()));
+    *app.editors.borrow_mut() = editors;
     world_clear(&w);
 }
 
@@ -695,58 +585,55 @@ fn restore_preview() {
     }
     let w = world_new(true);
     let app = w.app;
-    // SAFETY: the world's app and widgets
-    unsafe {
-        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0); // the editor panel, empty
-        let files = session_files();
-        // No panel box: its tree is left
-        let bx = (*app).editor_box.ptr();
-        (*app).editor_box.clear();
-        restore(app, &files, None, Some("[2]"));
-        assert_eq!(calls(), "");
-        (*app).editor_box.set_ptr(bx);
-        editor_session_set_page_hook(Some(video_hook));
-        restore(app, &files, Some("[0,4,5,6,7,8,9,3,t,40,o,1*!]"), None);
-        wait_ms(30);
-        // a.c and b.md opened in place; the panel stays hidden
-        assert_pages(app, (*app).notebook.ptr(),
-                     &format!("[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
-                              web("web:https://example.org/ok,web:https://example.org/fail,")));
-        assert_eq!(crate::support::text(&(*(*app).last_focused().expect("a tab")).name).as_deref(), Some("b.md"));
-        assert_eq!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
-        // The Canvas page is the real one, titled from its folder (the editor
-        // panel hidden: editor_add_page_like_file() puts it in the preview)
-        let canvas_at = if cfg!(have_webkit) { 4 } else { 2 };
-        let cp = canvas_page_of(&*widget(g::gtk_notebook_get_nth_page((*app).notebook.ptr().cast(), canvas_at)));
-        assert!(cp.is_some());
-        assert_eq!(cp.unwrap().ui().title.text(), "g");
-        assert_eq!(calls(),
-                   "[hook $D/a.c][open $D/a.c][name a.c]\
-                    [hook $D/f.mp4]\
-                    [hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]\
-                    [hook $D/d.bin][open $D/d.bin][name d.bin]\
-                    [hook $D/b.md][open $D/b.md][name b.md]");
-        // The views restored put back on their cursor
-        assert_watched("a.c:1 b.md:1");
-        calls_clear();
+    editor_box(app).set_visible(false); // the editor panel, empty
+    let files = session_files();
+    // No panel box: its tree is left
+    let bx = editor_box(app);
+    app.editor_box.clear();
+    restore(app, &files, None, Some("[2]"));
+    assert_eq!(calls(), "");
+    app.editor_box.set(Some(bx.upcast_ref()));
+    editor_session_set_page_hook(Some(video_hook));
+    restore(app, &files, Some("[0,4,5,6,7,8,9,3,t,40,o,1*!]"), None);
+    wait_ms(30);
+    // a.c and b.md opened in place; the panel stays hidden
+    assert_pages(app, app.notebook.get(),
+                 &format!("[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
+                          web("web:https://example.org/ok,web:https://example.org/fail,")));
+    assert_eq!(text(&app.last_focused().expect("a tab").name).as_deref(), Some("b.md"));
+    assert!(!editor_box(app).get_visible());
+    assert!(editor_box(app).first_child().is_none());
+    // The Canvas page is the real one, titled from its folder (the editor
+    // panel hidden: editor_add_page_like_file() puts it in the preview)
+    let canvas_at = if cfg!(have_webkit) { 4 } else { 2 };
+    let cp = canvas_page_of(&notebook(app).nth_page(Some(canvas_at)).unwrap());
+    assert!(cp.is_some());
+    assert_eq!(cp.unwrap().ui().title.text(), "g");
+    assert_eq!(calls(),
+               "[hook $D/a.c][open $D/a.c][name a.c]\
+                [hook $D/f.mp4]\
+                [hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]\
+                [hook $D/d.bin][open $D/d.bin][name d.bin]\
+                [hook $D/b.md][open $D/b.md][name b.md]");
+    // The views restored put back on their cursor
+    assert_watched("a.c:1 b.md:1");
+    calls_clear();
 
-        // Again: the files already open are found, not opened twice (a web
-        // page is: a tab more); no current page: the preview in front
-        editor_session_set_page_hook(None);
-        restore(app, &files, Some("[1,0,4]"), None);
-        assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.ptr().cast()), 0);
-        assert_eq!(calls(), "");
-        if cfg!(have_webkit) {
-            assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 10);
-        } else {
-            assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 7);
-        }
-
-        // No app or no files: nothing
-        restore(app, &[], Some("[0]"), None);
-        assert_eq!(calls(), "");
+    // Again: the files already open are found, not opened twice (a web
+    // page is: a tab more); no current page: the preview in front
+    editor_session_set_page_hook(None);
+    restore(app, &files, Some("[1,0,4]"), None);
+    assert_eq!(notebook(app).current_page(), Some(0));
+    assert_eq!(calls(), "");
+    if cfg!(have_webkit) {
+        assert_eq!(notebook(app).n_pages(), 10);
+    } else {
+        assert_eq!(notebook(app).n_pages(), 7);
     }
+
+    // No app or no files: nothing
+    restore(app, &[], Some("[0]"), None);
+    assert_eq!(calls(), "");
     world_clear(&w);
 }
 
@@ -756,76 +643,66 @@ fn restore_panel() {
     }
     let w = world_new(true);
     let app = w.app;
-    // SAFETY: the world's app and widgets
-    unsafe {
-        let files = session_files();
-        editor_session_set_page_hook(Some(video_hook));
-        restore(app, &files, Some("[8,2*]"), Some("H:0.300([0!,2*,6],V:0.700([1,2,8,7*],[4,0]))"));
-        wait_ms(30);
-        // The panel's first notebook made, split twice
-        assert_eq!(n_notebooks(app), 3);
-        let h = g::gtk_widget_get_first_child((*app).editor_box.ptr());
-        assert!(glib::gobject_ffi::g_type_check_instance_is_a(h.cast(), g::gtk_paned_get_type()) != 0);
-        assert!((*app).editor_notebook.ptr() == g::gtk_paned_get_start_child(h.cast()));
-        let frac = glib::gobject_ffi::g_object_get_data(h.cast(), c"term-paned-frac".as_ptr()) as *mut f64;
-        assert!(!frac.is_null());
-        assert_eq!(*frac, 0.3);
-        let v = g::gtk_paned_get_end_child(h.cast());
-        assert!(g::gtk_orientable_get_orientation(v.cast()) == g::GTK_ORIENTATION_VERTICAL);
-        let frac = glib::gobject_ffi::g_object_get_data(v.cast(), c"term-paned-frac".as_ptr()) as *mut f64;
-        assert_eq!(*frac, 0.7);
-        // a.c last focused; c.txt and a.c get second views (the real
-        // editor_add_view(): the same buffer, their page made current); the
-        // Jupyter page opened in the preview and moved to the panel, opened
-        // again for the preview's own entry; the real Canvas page goes into
-        // the panel's notebook, the target of editor_add_page_like_file()
-        assert_pages(app, (*app).editor_notebook.ptr(), "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
-        assert_pages(app, g::gtk_paned_get_start_child(v.cast()),
-                     "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
-        if cfg!(have_webkit) {
-            assert_pages(app, g::gtk_paned_get_end_child(v.cast()), "[web:https://example.org/ok,tab:$D/a.c*]");
-        } else {
-            assert_pages(app, g::gtk_paned_get_end_child(v.cast()), "[tab:$D/a.c*]");
-        }
-        assert_pages(app, (*app).notebook.ptr(), "[preview*,file:$D/e.ipynb]");
-        assert!(crate::support::editor::is_tab((*app).last_focused(), &crate::support::editor::list_tabs(&(*app).editors)[0]));
-        for t in crate::support::editor::list_tabs(&(*app).editors) {
-            let first = editor_find_tab(app, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).expect("a tab");
-            assert!((*t).buffer.ptr() == (*first).buffer.ptr());
-        }
-        assert_eq!(calls(),
-                   "[hook $D/a.c][open $D/a.c][name a.c]\
-                    [hook $D/c.txt][open $D/c.txt][name c.txt]\
-                    [hook $D/b.md][open $D/b.md][name b.md]\
-                    [hook $D/c.txt]\
-                    [hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]\
-                    [hook $D/f.mp4]\
-                    [hook $D/a.c]\
-                    [hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]\
-                    [hook $D/c.txt]");
-        // The views moved to the panel; not the second views
-        assert_watched("a.c:1 c.txt:1 b.md:1");
-        calls_clear();
+    let files = session_files();
+    editor_session_set_page_hook(Some(video_hook));
+    restore(app, &files, Some("[8,2*]"), Some("H:0.300([0!,2*,6],V:0.700([1,2,8,7*],[4,0]))"));
+    wait_ms(30);
+    // The panel's first notebook made, split twice
+    assert_eq!(n_notebooks(app), 3);
+    let h = first(editor_box(app)).downcast::<Paned>().expect("a split");
+    assert_eq!(app.editor_notebook.get(), h.start_child());
+    assert_eq!(paned_frac_data(&h), Some(0.3));
+    let v = h.end_child().and_downcast::<Paned>().expect("a split");
+    assert_eq!(v.orientation(), Orientation::Vertical);
+    assert_eq!(paned_frac_data(&v), Some(0.7));
+    // a.c last focused; c.txt and a.c get second views (the real
+    // editor_add_view(): the same buffer, their page made current); the
+    // Jupyter page opened in the preview and moved to the panel, opened
+    // again for the preview's own entry; the real Canvas page goes into
+    // the panel's notebook, the target of editor_add_page_like_file()
+    assert_pages(app, app.editor_notebook.get(), "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
+    assert_pages(app, v.start_child(),
+                 "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
+    if cfg!(have_webkit) {
+        assert_pages(app, v.end_child(), "[web:https://example.org/ok,tab:$D/a.c*]");
+    } else {
+        assert_pages(app, v.end_child(), "[tab:$D/a.c*]");
     }
+    assert_pages(app, app.notebook.get(), "[preview*,file:$D/e.ipynb]");
+    assert!(crate::support::editor::is_tab(app.last_focused(), &list_tabs(&app.editors)[0]));
+    for t in list_tabs(&app.editors) {
+        let first = editor_tab_of_path(app, &t.path.get().unwrap()).expect("a tab");
+        assert_eq!(t.buffer.get(), first.buffer.get());
+    }
+    assert_eq!(calls(),
+               "[hook $D/a.c][open $D/a.c][name a.c]\
+                [hook $D/c.txt][open $D/c.txt][name c.txt]\
+                [hook $D/b.md][open $D/b.md][name b.md]\
+                [hook $D/c.txt]\
+                [hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]\
+                [hook $D/f.mp4]\
+                [hook $D/a.c]\
+                [hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]\
+                [hook $D/c.txt]");
+    // The views moved to the panel; not the second views
+    assert_watched("a.c:1 c.txt:1 b.md:1");
+    calls_clear();
     world_clear(&w);
 
     // A panel there: its first notebook used, a.c moved into it (the tab
     // moved last is the one last focused: the tree marks none)
     let w = world_new(true);
     let app = w.app;
-    // SAFETY: the world's app and widgets
-    unsafe {
-        let files = session_files();
-        restore(app, &files, None, Some("[1]"));
-        assert_pages(app, (*app).editor_notebook.ptr(), "[tab:$D/b.md!*]");
-        calls_clear();
-        restore(app, &files, None, Some("[9,0]"));
-        assert_eq!(n_notebooks(app), 1);
-        assert_eq!(calls(), "[hook $D/d.bin][open $D/d.bin][name d.bin][hook $D/a.c][open $D/a.c][name a.c]");
-        assert_pages(app, (*app).editor_notebook.ptr(), "[tab:$D/b.md,tab:$D/a.c!*]");
-        assert_ne!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
-        editor_session_set_page_hook(None);
-    }
+    let files = session_files();
+    restore(app, &files, None, Some("[1]"));
+    assert_pages(app, app.editor_notebook.get(), "[tab:$D/b.md!*]");
+    calls_clear();
+    restore(app, &files, None, Some("[9,0]"));
+    assert_eq!(n_notebooks(app), 1);
+    assert_eq!(calls(), "[hook $D/d.bin][open $D/d.bin][name d.bin][hook $D/a.c][open $D/a.c][name a.c]");
+    assert_pages(app, app.editor_notebook.get(), "[tab:$D/b.md,tab:$D/a.c!*]");
+    assert!(editor_box(app).get_visible());
+    editor_session_set_page_hook(None);
     world_clear(&w);
 }
 
@@ -833,15 +710,12 @@ fn restore_panel() {
 fn restore_current(preview: &str, expected: &str) {
     let w = world_new(false);
     let app = w.app;
-    // SAFETY: the world's app and widgets
-    unsafe {
-        let files = session_files();
-        append((*app).notebook.ptr(), g::gtk_label_new(c"other".as_ptr()));
-        set_current((*app).notebook.ptr(), 1);
-        restore(app, &files, Some(preview), None);
-        assert_pages(app, (*app).notebook.ptr(), expected);
-        calls_clear();
-    }
+    let files = session_files();
+    append(&notebook(app), &Label::new(Some("other")));
+    set_current(&notebook(app), 1);
+    restore(app, &files, Some(preview), None);
+    assert_pages(app, app.notebook.get(), expected);
+    calls_clear();
     world_clear(&w);
 }
 
@@ -871,17 +745,14 @@ fn restore_old() {
     }
     let w = world_new(true);
     let app = w.app;
-    // SAFETY: the world's app and widgets
-    unsafe {
-        let files = session_files();
-        // No trees (older session files, or text not understood): the
-        // editable files opened in order, no panel
-        restore(app, &files, Some("garbage(("), Some(""));
-        assert_eq!(calls(),
-                   "[open $D/a.c][name a.c][open $D/b.md][name b.md][open $D/c.txt][name c.txt]\
-                    [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]");
-        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
-        assert!((*app).last_focused().is_none());
-    }
+    let files = session_files();
+    // No trees (older session files, or text not understood): the
+    // editable files opened in order, no panel
+    restore(app, &files, Some("garbage(("), Some(""));
+    assert_eq!(calls(),
+               "[open $D/a.c][name a.c][open $D/b.md][name b.md][open $D/c.txt][name c.txt]\
+                [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]");
+    assert!(editor_box(app).first_child().is_none());
+    assert!(app.last_focused().is_none());
     world_clear(&w);
 }

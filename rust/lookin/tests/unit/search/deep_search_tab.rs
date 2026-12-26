@@ -11,23 +11,21 @@
 //! workspaces (put aside, back, removed); a search stopped by Escape right
 //! after its start. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
+use crate::support::gui::{self, all, all_of, click_of, emit, focus_in, has_class, key, nth, release, to, tooltip, visible, window};
+use gtk4::prelude::*;
+use gtk4::glib;
+use gtk4::Widget;
+use crate::support::app::{app_new, label_page, notebook, spin, viewer_box};
 use lookin::core::app_types::App;
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
+use crate::support::display::no_display;
+use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use crate::support::preview_raw::deep_search_tab_show;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_int, c_uint, CString};
 use std::path::Path;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -48,20 +46,9 @@ pub const SUITE: Suite = Suite {
 const FILE_FAMILY_CODE: c_int = 5;
 use lookin::search::deep_query::DEEP_KIND_FILES;
 
-type W = *mut g::GtkWidget;
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 struct World {
     app: App,
-    win: W,
+    win: gtk4::Window,
     dir: String,
 }
 
@@ -73,187 +60,99 @@ fn write_file(dir: &str, rel: &str, text: &str) {
 
 fn world_new() -> World {
     setenv("LANGUAGE", "C");
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    unsafe {
-        let app: App = crate::support::app::app_new();
-        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        let nb = (*app).notebook.ptr().cast();
-        g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        (*app).help_page.set_ptr(g::gtk_label_new(c"help".as_ptr()));
-        g::gtk_notebook_append_page(nb, (*app).help_page.ptr(), g::gtk_label_new(c"Help".as_ptr()));
-        g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Other".as_ptr()));
-        (*app).num_workspaces.set(2);
-        let win = window((*app).viewer_box.ptr());
-        g::gtk_window_set_default_size(win.cast(), 1000, 700);
-        (*app).window.set_ptr(win.cast());
-        let dir = tmp_dir("dstab-XXXXXX").to_str().unwrap().to_owned();
-        write_file(&dir, "a.txt", "hello\n");
-        write_file(&dir, "b.c", "int x;\n");
-        write_file(&dir, "sub/c.txt", "hello world\n");
-        write_file(&dir, ".hidden.txt", "hello\n");
-        let d = cstr(&dir);
-        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
-        World { app, win, dir }
-    }
+    let app = app_new();
+    let bx = viewer_box(app);
+    let nb = &notebook(app);
+    label_page(nb, "preview", "Preview");
+    app.help_page.set(Some(label_page(nb, "help", "Help").upcast_ref()));
+    label_page(nb, "other", "Other");
+    app.num_workspaces.set(2);
+    let win = window(&bx);
+    win.set_default_size(1000, 700);
+    app.window.set(Some(&win));
+    let dir = tmp_dir("dstab-XXXXXX").to_str().unwrap().to_owned();
+    write_file(&dir, "a.txt", "hello\n");
+    write_file(&dir, "b.c", "int x;\n");
+    write_file(&dir, "sub/c.txt", "hello world\n");
+    write_file(&dir, ".hidden.txt", "hello\n");
+    set_base_dir(app, &dir);
+    World { app, win, dir }
 }
 
 fn world_free(w: World) {
     deep_search_tab_close(w.app);
     spin(100);
-    // SAFETY: the world's window
-    unsafe { g::gtk_window_destroy(w.win.cast()) };
+    w.win.destroy();
     spin(50);
     std::fs::remove_dir_all(&w.dir).unwrap();
-    (*w.app).base_dir.clear();
-}
-
-fn is_a(w: *mut c_void, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-/// The n-th widget of type t in w, depth first
-fn nth_of(w: W, t: glib::GType, n: &mut i32) -> W {
-    if is_a(w.cast(), t) {
-        if *n == 0 {
-            return w;
-        }
-        *n -= 1;
-    }
-    // SAFETY: a live widget and its children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = nth_of(c, t, n);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn nth(w: W, t: unsafe extern "C" fn() -> glib::GType, mut n: i32) -> W {
-    // SAFETY: a GType getter
-    nth_of(w, unsafe { t() }, &mut n)
+    w.app.base_dir.clear();
 }
 
 // The fields in order: folder, name, extensions, content, sizes, dates,
 // exclude, depth
-const F_FOLDER: i32 = 0;
-const F_NAME: i32 = 1;
-const F_EXT: i32 = 2;
-const F_CONTENT: i32 = 3;
-const F_MIN: i32 = 4;
-const F_MAX: i32 = 5;
-const F_BEFORE: i32 = 7;
-const F_DEPTH: i32 = 9;
+const F_FOLDER: usize = 0;
+const F_NAME: usize = 1;
+const F_EXT: usize = 2;
+const F_CONTENT: usize = 3;
+const F_MIN: usize = 4;
+const F_MAX: usize = 5;
+const F_BEFORE: usize = 7;
+const F_DEPTH: usize = 9;
 
 /// Whether deep_search_tab_open() gives the page of w
 fn opens_page(w: &World) -> bool {
     let opened = deep_search_tab_open(w.app);
-    opened.is_some_and(|p| gtk4::glib::object::ObjectType::as_ptr(&p) == page(w))
+    opened.is_some() && opened == shown_page(w)
 }
 
-fn page(w: &World) -> W {
-    (*w.app).deep_search_page.ptr()
+/// The page shown, None without one
+fn shown_page(w: &World) -> Option<Widget> {
+    w.app.deep_search_page.get()
 }
 
-fn field(w: &World, f: i32) -> W {
-    nth(page(w), g::gtk_entry_get_type, f)
+fn page(w: &World) -> Widget {
+    shown_page(w).expect("the page")
 }
 
-fn set_field(w: &World, f: i32, text: &str) {
-    let t = cstr(text);
-    // SAFETY: a live entry
-    unsafe { g::gtk_editable_set_text(field(w, f).cast(), t.as_ptr()) };
+fn field(w: &World, f: usize) -> gtk4::Entry {
+    nth(page(w), f)
 }
 
-fn field_text(w: &World, f: i32) -> String {
-    // SAFETY: a live entry
-    unsafe { borrowed(g::gtk_editable_get_text(field(w, f).cast())).unwrap().to_owned() }
+fn set_field(w: &World, f: usize, text: &str) {
+    field(w, f).set_text(text);
 }
 
-/// The widget whose tooltip is tip
-fn by_tip(w: W, tip: &str) -> W {
-    // SAFETY: a live widget and its children
-    unsafe {
-        let t = g::gtk_widget_get_tooltip_text(w);
-        if borrowed(t) == Some(tip) {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = by_tip(c, tip);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+fn field_text(w: &World, f: usize) -> String {
+    field(w, f).text().into()
+}
+
+/// The widget of the page whose tooltip is tip
+#[track_caller]
+fn by_tip(w: &World, tip: &str) -> Widget {
+    all(page(w)).into_iter().find(|c| tooltip(c).as_deref() == Some(tip)).expect(tip)
 }
 
 fn click(w: &World, tip: &str) {
-    let b = by_tip(page(w), tip);
-    assert!(!b.is_null());
-    // SAFETY: a live button
-    unsafe { gobject::g_signal_emit_by_name(b.cast(), c"clicked".as_ptr()) };
+    gui::click(by_tip(w, tip));
 }
 
-/// The label with the CSS class css
-fn by_class(w: W, css: &std::ffi::CStr) -> W {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if is_a(w.cast(), g::gtk_label_get_type()) && g::gtk_widget_has_css_class(w, css.as_ptr()) != 0 {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = by_class(c, css);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+/// The label of the page with the CSS class css
+fn by_class(w: &World, css: &str) -> gtk4::Label {
+    all_of::<gtk4::Label>(page(w)).into_iter().find(|l| has_class(l, css)).expect(css)
 }
 
 fn status(w: &World) -> String {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_text(by_class(page(w), c"ds-status").cast())).unwrap().to_owned() }
+    by_class(w, "ds-status").text().into()
 }
 
 /// The error under the form, None when hidden
 fn error_text(w: &World) -> Option<String> {
-    let e = by_class(page(w), c"ds-error");
-    // SAFETY: a live label
-    unsafe {
-        if g::gtk_widget_get_visible(e) != 0 {
-            borrowed(g::gtk_label_get_text(e.cast())).map(str::to_owned)
-        } else {
-            None
-        }
-    }
+    let e = by_class(w, "ds-error");
+    visible(&e).then(|| e.text().into())
 }
 
-fn visible(w: W) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
-fn has_class(w: W, css: &std::ffi::CStr) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_has_css_class(w, css.as_ptr()) != 0 }
-}
-
-fn stop_button(w: &World) -> W {
-    by_tip(page(w), "Stop the Search (Escape)")
+fn stop_button(w: &World) -> Widget {
+    by_tip(w, "Stop the Search (Escape)")
 }
 
 /// The search's end (up to 10 s)
@@ -269,8 +168,7 @@ fn wait_end(w: &World) {
 }
 
 fn activate_name(w: &World) {
-    // SAFETY: a live entry
-    unsafe { gobject::g_signal_emit_by_name(field(w, F_NAME).cast(), c"activate".as_ptr()) };
+    emit(&field(w, F_NAME), "activate");
 }
 
 /// Enter in the name field, then the search's end
@@ -280,76 +178,31 @@ fn search_and_wait(w: &World) {
 }
 
 fn page_key(w: &World, keyval: c_int, state: c_uint) -> bool {
-    let mut keys: *mut gobject::GObject = null_mut();
-    // SAFETY: the page; the list and items released here (the controller kept by the page)
-    unsafe {
-        let ctl = g::gtk_widget_observe_controllers(page(w));
-        for i in 0..gio::g_list_model_get_n_items(ctl) {
-            let c = gio::g_list_model_get_item(ctl, i);
-            if is_a(c, g::gtk_event_controller_key_get_type()) {
-                keys = c.cast();
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(ctl.cast());
-    }
-    assert!(!keys.is_null());
-    let mut handled: glib::gboolean = 0;
-    // SAFETY: the key controller
-    unsafe {
-        gobject::g_signal_emit_by_name(keys, c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, state, &mut handled)
-    };
-    handled != 0
+    key(page(w), keyval, state)
 }
 
-fn option(w: &World, tip: &str) -> W {
-    by_tip(page(w), tip)
+fn option(w: &World, tip: &str) -> gtk4::ToggleButton {
+    to(by_tip(w, tip))
 }
 
-fn active(b: W) -> bool {
-    // SAFETY: a live toggle button
-    unsafe { g::gtk_toggle_button_get_active(b.cast()) != 0 }
+fn check(w: &World, n: usize) -> gtk4::CheckButton {
+    nth(page(w), n)
 }
 
-fn set_active(b: W, on: bool) {
-    // SAFETY: a live toggle button
-    unsafe { g::gtk_toggle_button_set_active(b.cast(), on as c_int) };
+fn drop_down_select(w: &World, n: usize, item: c_uint) {
+    nth::<gtk4::DropDown>(page(w), n).set_selected(item);
 }
 
-fn check(w: &World, n: i32) -> W {
-    nth(page(w), g::gtk_check_button_get_type, n)
+fn has_focus(w: &World, f: usize) -> bool {
+    focus_in(&w.win, field(w, f))
 }
 
-fn check_active(b: W) -> bool {
-    // SAFETY: a live check button
-    unsafe { g::gtk_check_button_get_active(b.cast()) != 0 }
-}
-
-fn drop_down_select(w: &World, n: i32, item: c_uint) {
-    // SAFETY: a live drop down
-    unsafe { g::gtk_drop_down_set_selected(nth(page(w), g::gtk_drop_down_get_type, n).cast(), item) };
-}
-
-fn has_focus(w: &World, target: W) -> bool {
-    // SAFETY: the world's window
-    unsafe {
-        let f = g::gtk_window_get_focus(w.win.cast());
-        !f.is_null() && (f == target || g::gtk_widget_is_ancestor(f, target) != 0)
-    }
-}
-
-fn show(app: App, path: Option<&str>) {
-    let p = path.map(cstr);
-    // SAFETY: NULL or the app; NULL or a C string
-    unsafe { deep_search_tab_show(app, p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr())) };
+fn show(app: App, path: &str) {
+    deep_search_tab_show(app, path.as_bytes());
 }
 
 fn set_base_dir(app: App, dir: &str) {
-    let d = cstr(dir);
-    // SAFETY: the app
-    unsafe {
-        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
-    }
+    app.base_dir.set(Some(dir.as_bytes()));
 }
 
 const EXPLORER_FOLDER: &str = "Use the Explorer's Folder";
@@ -360,38 +213,32 @@ fn show_and_search() {
     }
     let w = world_new();
     let app = w.app;
-    // SAFETY: the app
-    unsafe { g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0) };
-    show(app, None);
-    assert!(page(&w).is_null());
-    show(app, Some(&w.dir));
+    app.viewer_box.get().unwrap().set_visible(false);
+    assert!(shown_page(&w).is_none());
+    show(app, &w.dir);
     spin(50);
-    assert!(!page(&w).is_null());
-    // SAFETY: the app and its notebook
-    unsafe {
-        assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
-        let nb = (*app).notebook.ptr().cast();
-        assert_eq!(g::gtk_notebook_page_num(nb, page(&w)), 2); // after the help page
-        assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
-    }
+    assert!(shown_page(&w).is_some());
+    assert!(app.viewer_box.get().unwrap().get_visible());
+    let nb = &notebook(app);
+    assert_eq!(nb.page_num(&page(&w)), Some(2)); // after the help page
+    assert_eq!(nb.current_page(), Some(2));
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
-    assert!(has_focus(&w, field(&w, F_NAME)));
+    assert!(has_focus(&w, F_NAME));
     assert_eq!(status(&w), "Fill in the criteria, then press Enter");
-    assert!(check_active(check(&w, 1)));
+    assert!(check(&w, 1).is_active());
     assert!(!page_key(&w, gdk::GDK_KEY_F5, gdk::GDK_CONTROL_MASK)); // with Ctrl: not ours
     assert_eq!(status(&w), "Fill in the criteria, then press Enter");
     // The folder is the explorer's: no button to put it back
-    assert!(!visible(by_tip(page(&w), EXPLORER_FOLDER)));
+    assert!(!visible(by_tip(&w, EXPLORER_FOLDER)));
     // Names with "txt" (not the hidden one)
     set_field(&w, F_NAME, "txt");
     search_and_wait(&w);
     assert!(status(&w).starts_with("2 found · 4 entries in 2 folders · "));
-    let re = glib_regex_match(" · [0-9]+\\.[0-9] s$", &status(&w)); // under a minute
+    let re = regex_match(" · [0-9]+\\.[0-9] s$", &status(&w)); // under a minute
     assert!(re);
-    assert!(visible(by_tip(page(&w), "Search (Enter / F5)")));
+    assert!(visible(by_tip(&w, "Search (Enter / F5)")));
     // Hidden ones too, with a content: "read" counted
-    // SAFETY: a live check button
-    unsafe { g::gtk_check_button_set_active(check(&w, 0).cast(), 1) };
+    check(&w, 0).set_active(true);
     set_field(&w, F_CONTENT, "hello");
     search_and_wait(&w);
     assert!(status(&w).starts_with("3 found · 5 entries in 2 folders · 24 bytes read · "));
@@ -408,57 +255,54 @@ fn show_and_search() {
     assert!(!page_key(&w, gdk::GDK_KEY_Escape, 0)); // nothing running
     // Showing it on another folder keeps the criteria
     let sub = format!("{}/sub", w.dir);
-    show(app, Some(&sub));
+    show(app, &sub);
     assert_eq!(field_text(&w, F_FOLDER), sub);
     assert_eq!(field_text(&w, F_NAME), "txt");
     // Not the explorer's folder any more: the button shows, and puts it back
-    assert!(visible(by_tip(page(&w), EXPLORER_FOLDER)));
+    assert!(visible(by_tip(&w, EXPLORER_FOLDER)));
     click(&w, EXPLORER_FOLDER);
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
-    assert!(!visible(by_tip(page(&w), EXPLORER_FOLDER)));
+    assert!(!visible(by_tip(&w, EXPLORER_FOLDER)));
     set_field(&w, F_FOLDER, &sub);
     click(&w, "Parent Folder");
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     // The explorer moved: the button shows after the sync
     set_base_dir(app, &sub);
     deep_search_tab_sync_folder(app);
-    assert!(visible(by_tip(page(&w), EXPLORER_FOLDER)));
+    assert!(visible(by_tip(&w, EXPLORER_FOLDER)));
     // No explorer folder: no button
     set_base_dir(app, "");
     deep_search_tab_sync_folder(app);
-    assert!(!visible(by_tip(page(&w), EXPLORER_FOLDER)));
+    assert!(!visible(by_tip(&w, EXPLORER_FOLDER)));
     set_base_dir(app, &sub);
     // Opened again: the folder typed kept
     assert!(opens_page(&w));
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     // Reset: the criteria back, the folder kept
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_grab_focus(field(&w, F_DEPTH)) };
+    field(&w, F_DEPTH).grab_focus();
     click(&w, "Reset the Criteria and the Results");
-    assert!(has_focus(&w, field(&w, F_NAME)));
+    assert!(has_focus(&w, F_NAME));
     assert_eq!(field_text(&w, F_NAME), "");
     assert_eq!(field_text(&w, F_DEPTH), "");
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     assert_eq!(status(&w), "Fill in the criteria, then press Enter");
-    assert!(!check_active(check(&w, 0)));
-    assert!(check_active(check(&w, 1)));
+    assert!(!check(&w, 0).is_active());
+    assert!(check(&w, 1).is_active());
     world_free(w);
 }
 
-fn glib_regex_match(pattern: &str, text: &str) -> bool {
-    let (p, t) = (cstr(pattern), cstr(text));
-    // SAFETY: C strings
-    unsafe { glib::g_regex_match_simple(p.as_ptr(), t.as_ptr(), 0, 0) != 0 }
+fn regex_match(pattern: &str, text: &str) -> bool {
+    glib::Regex::match_simple(pattern, text, glib::RegexCompileFlags::empty(), glib::RegexMatchFlags::empty())
 }
 
-fn assert_error(w: &World, f: i32, prefix: &str) {
+fn assert_error(w: &World, f: Option<usize>, prefix: &str) {
     search_and_wait(w);
     let e = error_text(w);
     assert!(e.is_some());
     assert!(e.unwrap().starts_with(prefix));
-    if f >= 0 {
-        assert!(has_class(field(w, f), c"error"));
-        assert!(has_focus(w, field(w, f))); // the field to fix
+    if let Some(f) = f {
+        assert!(has_class(field(w, f), "error"));
+        assert!(has_focus(w, f)); // the field to fix
     }
 }
 
@@ -476,10 +320,6 @@ fn st(p: &Option<CString>) -> Option<&str> {
     p.as_deref().map(|p| p.to_str().unwrap())
 }
 
-fn dup(s: &CStr) -> Option<CString> {
-    Some(s.to_owned())
-}
-
 fn errors() {
     if no_display() {
         return;
@@ -489,35 +329,35 @@ fn errors() {
     assert!(opens_page(&w));
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     set_field(&w, F_FOLDER, "  ");
-    assert_error(&w, F_FOLDER, "Type the folder to search");
+    assert_error(&w, Some(F_FOLDER), "Type the folder to search");
     set_field(&w, F_FOLDER, "/no/such/folder");
-    assert_error(&w, F_FOLDER, "No such folder: /no/such/folder");
+    assert_error(&w, Some(F_FOLDER), "No such folder: /no/such/folder");
     set_field(&w, F_FOLDER, &w.dir);
     set_field(&w, F_MIN, "abc");
-    assert_error(&w, F_MIN, "Not a size: abc (sizes look like");
-    assert!(!has_class(field(&w, F_FOLDER), c"error")); // cleared
+    assert_error(&w, Some(F_MIN), "Not a size: abc (sizes look like");
+    assert!(!has_class(field(&w, F_FOLDER), "error")); // cleared
     set_field(&w, F_MIN, "10M");
     set_field(&w, F_MAX, "1k");
-    assert_error(&w, -1, "The minimum size is over the maximum");
+    assert_error(&w, None, "The minimum size is over the maximum");
     set_field(&w, F_MAX, "");
     set_field(&w, F_BEFORE, "soon");
-    assert_error(&w, F_BEFORE, "Not a date: soon (dates look like");
+    assert_error(&w, Some(F_BEFORE), "Not a date: soon (dates look like");
     set_field(&w, F_BEFORE, "");
     set_field(&w, F_MIN, "");
     set_field(&w, F_DEPTH, "0");
-    assert_error(&w, F_DEPTH, "The depth is a number of levels");
+    assert_error(&w, Some(F_DEPTH), "The depth is a number of levels");
     set_field(&w, F_DEPTH, " 2x");
-    assert_error(&w, F_DEPTH, "The depth is a number of levels");
+    assert_error(&w, Some(F_DEPTH), "The depth is a number of levels");
     set_field(&w, F_DEPTH, "10001");
-    assert_error(&w, F_DEPTH, "The depth is a number of levels");
+    assert_error(&w, Some(F_DEPTH), "The depth is a number of levels");
     set_field(&w, F_DEPTH, "10000");
     search_and_wait(&w);
     assert_eq!(error_text(&w), None);
-    assert!(!has_class(field(&w, F_DEPTH), c"error")); // cleared
+    assert!(!has_class(field(&w, F_DEPTH), "error")); // cleared
     set_field(&w, F_DEPTH, " 3 ");
-    set_active(option(&w, "Regular Expression, PCRE Syntax (Alt+R)"), true);
+    option(&w, "Regular Expression, PCRE Syntax (Alt+R)").set_active(true);
     set_field(&w, F_CONTENT, "(");
-    assert_error(&w, F_CONTENT, "Invalid regular expression: ");
+    assert_error(&w, Some(F_CONTENT), "Invalid regular expression: ");
     let mut s = SavedDeepSearch::default();
     assert!(!read_saved(app, &mut s)); // the error shown
     set_field(&w, F_CONTENT, "hel+o");
@@ -536,14 +376,14 @@ fn saved() {
     let mut s = SavedDeepSearch::default();
     assert!(!read_saved(app, &mut s)); // no tab
     s.use_current_folder = true;
-    s.name = dup(c"c");
+    s.name = Some(cstr("c"));
     s.family = FILE_FAMILY_CODE;
-    s.extensions = dup(c"txt"); // a category wins
+    s.extensions = Some(cstr("txt")); // a category wins
     s.content_opts.regex = 1;
     s.content_opts.fuzzy = 1; // not with a regex
     s.kind = DEEP_KIND_FILES;
-    s.depth = dup(c"4");
-    s.exclude = dup(c"sub");
+    s.depth = Some(cstr("4"));
+    s.exclude = Some(cstr("sub"));
     s.one_filesystem = false;
     deep_search_tab_run_saved(app, &s);
     let end = Instant::now() + Duration::from_secs(10);
@@ -552,7 +392,7 @@ fn saved() {
     }
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     assert!(status(&w).starts_with("1 found · ")); // b.c
-    assert!(has_class(field(&w, F_EXT), c"ds-off"));
+    assert!(has_class(field(&w, F_EXT), "ds-off"));
     let mut back = SavedDeepSearch::default();
     assert!(read_saved(app, &mut back));
     assert_eq!(st(&back.folder), Some(w.dir.as_str()));
@@ -569,7 +409,7 @@ fn saved() {
     assert!(!back.one_filesystem);
     // Typing extensions sets "Any category" back; spaces stripped
     set_field(&w, F_EXT, " txt ");
-    assert!(!has_class(field(&w, F_EXT), c"ds-off"));
+    assert!(!has_class(field(&w, F_EXT), "ds-off"));
     set_field(&w, F_FOLDER, "");
     assert!(read_saved(app, &mut back));
     assert_eq!(back.family, -1);
@@ -595,28 +435,26 @@ fn options() {
         return;
     }
     let w = world_new();
-    show(w.app, Some(&w.dir));
+    show(w.app, &w.dir);
     let regex = option(&w, "Regular Expression, PCRE Syntax (Alt+R)");
     let fuzzy = option(&w, "Letters in Order, Not Next to Each Other: edvim Finds editor_vim (Alt+L)");
     let word = option(&w, "Whole Word (Alt+W)");
     let mc = option(&w, "Match Case (Alt+M)");
     assert!(page_key(&w, gdk::GDK_KEY_r, gdk::GDK_ALT_MASK));
-    assert!(active(regex));
+    assert!(regex.is_active());
     assert!(page_key(&w, gdk::GDK_KEY_L, gdk::GDK_ALT_MASK)); // any case
-    assert!(active(fuzzy));
-    assert!(!active(regex));
-    // SAFETY: a live widget
-    assert!(unsafe { g::gtk_widget_get_sensitive(word) } == 0);
+    assert!(fuzzy.is_active());
+    assert!(!regex.is_active());
+    assert!(!word.get_sensitive());
     assert!(page_key(&w, gdk::GDK_KEY_w, gdk::GDK_ALT_MASK)); // taken, nothing done
-    assert!(!active(word));
+    assert!(!word.is_active());
     assert!(page_key(&w, gdk::GDK_KEY_m, gdk::GDK_ALT_MASK));
-    assert!(active(mc));
+    assert!(mc.is_active());
     assert!(!page_key(&w, gdk::GDK_KEY_x, gdk::GDK_ALT_MASK));
     assert!(!page_key(&w, gdk::GDK_KEY_m, gdk::GDK_ALT_MASK | gdk::GDK_CONTROL_MASK));
-    set_active(regex, true);
-    assert!(!active(fuzzy));
-    // SAFETY: a live widget
-    assert!(unsafe { g::gtk_widget_get_sensitive(word) } != 0);
+    regex.set_active(true);
+    assert!(!fuzzy.is_active());
+    assert!(word.get_sensitive());
     world_free(w);
 }
 
@@ -630,17 +468,17 @@ fn stop() {
     for i in 0..4000 {
         write_file(&w.dir, &format!("many/d{:02}/f{i:04}", i / 100), "");
     }
-    show(w.app, Some(&w.dir));
+    show(w.app, &w.dir);
     set_field(&w, F_NAME, "zzz");
     activate_name(&w);
     assert!(visible(stop_button(&w)));
-    assert!(!visible(by_tip(page(&w), "Search (Enter / F5)")));
+    assert!(!visible(by_tip(&w, "Search (Enter / F5)")));
     assert_eq!(status(&w), "Searching…");
-    assert!(visible(by_class(page(&w), c"ds-current")));
+    assert!(visible(by_class(&w, "ds-current")));
     assert!(page_key(&w, gdk::GDK_KEY_Escape, 0)); // running: stopped
     wait_end(&w);
     assert!(status(&w).ends_with(" · stopped before the end"));
-    assert!(!visible(by_class(page(&w), c"ds-current")));
+    assert!(!visible(by_class(&w, "ds-current")));
     world_free(w);
 }
 
@@ -659,83 +497,64 @@ fn close_and_workspaces() {
     let w = world_new();
     let app = w.app;
     app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
-    show(app, Some(&w.dir));
+    let nb = &notebook(app);
+    show(app, &w.dir);
     spin(30);
-    // SAFETY: the app, its notebook and window throughout
-    unsafe {
-        // Ctrl+W: closed when shown
-        g::gtk_notebook_set_current_page(nb, 0);
-        g::gtk_window_set_focus(w.win.cast(), null_mut());
-        assert!(!deep_search_tab_close_shown(app));
-        assert!(!page(&w).is_null());
-        g::gtk_notebook_set_current_page(nb, g::gtk_notebook_page_num(nb, page(&w)));
-        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0); // current but not shown
-        spin(30);
-        assert!(!deep_search_tab_close_shown(app));
-        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
-        spin(30);
-        CHROME.set(0);
-        assert!(deep_search_tab_close_shown(app));
-        assert!(page(&w).is_null());
-        assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
-        assert_eq!(CHROME.get(), 1);
-        assert!(!deep_search_tab_close_shown(app));
-    }
+    // Ctrl+W: closed when shown
+    nb.set_current_page(Some(0));
+    gtk4::prelude::GtkWindowExt::set_focus(&w.win, None::<&Widget>);
+    assert!(!deep_search_tab_close_shown(app));
+    assert!(shown_page(&w).is_some());
+    nb.set_current_page(nb.page_num(&page(&w)));
+    app.viewer_box.get().unwrap().set_visible(false); // current but not shown
+    spin(30);
+    assert!(!deep_search_tab_close_shown(app));
+    app.viewer_box.get().unwrap().set_visible(true);
+    spin(30);
+    CHROME.set(0);
+    assert!(deep_search_tab_close_shown(app));
+    assert!(shown_page(&w).is_none());
+    assert_eq!(nb.n_pages(), 3);
+    assert_eq!(CHROME.get(), 1);
+    assert!(!deep_search_tab_close_shown(app));
     // The close button
-    show(app, Some(&w.dir));
+    show(app, &w.dir);
     spin(30);
     click(&w, "Close Deep Search");
-    assert!(page(&w).is_null());
+    assert!(shown_page(&w).is_none());
     // A middle click on its tab
-    show(app, Some(&w.dir));
+    show(app, &w.dir);
     spin(30);
-    // SAFETY: the tab label; the list and items released here
-    unsafe {
-        let label = g::gtk_notebook_get_tab_label(nb, page(&w));
-        let ctl = g::gtk_widget_observe_controllers(label);
-        for i in 0..gio::g_list_model_get_n_items(ctl) {
-            let c = gio::g_list_model_get_item(ctl, i);
-            if is_a(c, g::gtk_gesture_click_get_type())
-                && g::gtk_gesture_single_get_button(c.cast()) == gdk::GDK_BUTTON_MIDDLE as c_uint
-            {
-                gobject::g_signal_emit_by_name(c.cast(), c"released".as_ptr(), 1 as c_int, 1.0f64, 1.0f64);
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(ctl.cast());
-    }
-    assert!(page(&w).is_null());
+    let label = nb.tab_label(&page(&w)).unwrap();
+    release(&click_of(&label, gdk::GDK_BUTTON_MIDDLE), 1, 1.0, 1.0);
+    assert!(shown_page(&w).is_none());
     // Workspaces: aside and back, the criteria kept
-    show(app, Some(&w.dir));
+    show(app, &w.dir);
     set_field(&w, F_NAME, "kept");
     let pg = page(&w);
-    // SAFETY: the app, its workspaces and notebook throughout
-    unsafe {
-        let ws = move |k: usize| &app.workspaces[k];
-        deep_search_tab_workspace_hidden(app, ws(0));
-        assert!(page(&w).is_null());
-        assert!((&(*app).workspaces)[0].deep_search_page.ptr() == pg);
-        assert_eq!(g::gtk_notebook_page_num(nb, pg), -1);
-        deep_search_tab_workspace_shown(app, ws(0));
-        assert!(page(&w) == pg);
-        assert!(!(&(*app).workspaces)[0].deep_search_page.is_set());
-        assert_eq!(g::gtk_notebook_page_num(nb, pg), 2);
-        assert_eq!(field_text(&w, F_NAME), "kept");
-        // Removed: the one shown goes, the one aside too
-        (*app).current_ws.set(1);
-        deep_search_tab_workspace_removed(app, ws(0)); // not the one shown
-        assert!(page(&w) == pg);
-        deep_search_tab_workspace_removed(app, ws(1));
-        assert!(page(&w).is_null());
-        assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
-        assert!(deep_search_tab_open(app).is_some());
-        deep_search_tab_workspace_hidden(app, ws(0));
-        deep_search_tab_workspace_removed(app, ws(0));
-        assert!(!(&(*app).workspaces)[0].deep_search_page.is_set());
-        deep_search_tab_workspace_shown(app, ws(0)); // nothing aside
-        assert!(page(&w).is_null());
-        app_events_free(app);
-    }
+    let ws = move |k: usize| &app.workspaces[k];
+    deep_search_tab_workspace_hidden(app, ws(0));
+    assert!(shown_page(&w).is_none());
+    assert!(app.workspaces[0].deep_search_page.get().as_ref() == Some(&pg));
+    assert_eq!(nb.page_num(&pg), None);
+    deep_search_tab_workspace_shown(app, ws(0));
+    assert!(page(&w) == pg);
+    assert!(!app.workspaces[0].deep_search_page.is_set());
+    assert_eq!(nb.page_num(&pg), Some(2));
+    assert_eq!(field_text(&w, F_NAME), "kept");
+    // Removed: the one shown goes, the one aside too
+    app.current_ws.set(1);
+    deep_search_tab_workspace_removed(app, ws(0)); // not the one shown
+    assert!(page(&w) == pg);
+    deep_search_tab_workspace_removed(app, ws(1));
+    assert!(shown_page(&w).is_none());
+    assert_eq!(nb.n_pages(), 3);
+    assert!(deep_search_tab_open(app).is_some());
+    deep_search_tab_workspace_hidden(app, ws(0));
+    deep_search_tab_workspace_removed(app, ws(0));
+    assert!(!app.workspaces[0].deep_search_page.is_set());
+    deep_search_tab_workspace_shown(app, ws(0)); // nothing aside
+    assert!(shown_page(&w).is_none());
+    app_events_free(app);
     world_free(w);
 }

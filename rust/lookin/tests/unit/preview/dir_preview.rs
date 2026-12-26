@@ -11,19 +11,19 @@
 //! Usage tabs opened on the folder). The worker's end is polled (5 s at
 //! most). Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, label_page, notebook, spin, text_view, viewer_box};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::gui::{child, click, has_class, tags_at, tooltip, visible};
+use crate::support::{set_mtime, setenv, tmp_dir, wait_for, Suite};
+use gtk4::prelude::*;
+use gtk4::{Orientation, ScrolledWindow, TextBuffer, TextView, Window, WrapMode};
+use lookin::core::app_types::{App, PREVIEW_BYTES};
+use lookin::explorer::dir_scan::{SORT_DATE, SORT_NAME, SORT_SIZE};
 use lookin::git::git_state::{git_state_make, git_state_put};
-use crate::support::preview_raw::dir_preview_show;
-use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_wrap};
+use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_show, dir_preview_wrap};
 use std::ffi::c_int;
 use std::path::Path;
-use std::ptr::null_mut;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "dir_preview",
@@ -38,105 +38,56 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-use lookin::explorer::dir_scan::{SORT_DATE, SORT_NAME, SORT_SIZE};
-use lookin::core::app_types::PREVIEW_BYTES;
 /// 2000-01-01
 const OLD: i64 = 946684800;
 
 struct World {
-    win: *mut g::GtkWidget,
-    view: *mut g::GtkWidget,
+    win: Window,
+    view: TextView,
     app: App,
     dir: String,
 }
 
-fn now() -> i64 {
-    // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
-}
-
-fn spin(ms: i64) {
-    let end = now() + ms * 1000;
-    while now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
-        }
-    }
-}
-
-/// The reference count of the preview's cancellable, 0 without one
+/// How many hold the preview's cancellable (the application, its job), 0
+/// without one
 fn job_refs(w: &World) -> u32 {
-    // SAFETY: the app; a live cancellable when not NULL
-    unsafe {
-        let c = (*w.app).preview_cancellable.ptr();
-        if c.is_null() {
-            0
-        } else {
-            (*(c as *mut gobject::GObject)).ref_count
-        }
-    }
+    w.app.preview_cancellable.get().map_or(0, |c| c.ref_count() - 1)
 }
 
 /// The job done: no one but the app holds the preview's cancellable
 fn wait_job(w: &World) {
-    let end = now() + 5_000_000;
-    while now() < end {
-        if job_refs(w) <= 1 {
-            break;
-        }
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
-        }
-    }
-    assert!(job_refs(w) <= 1);
-    spin(10);
+    wait_for(Duration::from_secs(5), || job_refs(w) <= 1);
 }
 
 fn world_new() -> World {
     setenv("LANGUAGE", "C");
     let dir = tmp_dir("test-dir-preview-XXXXXX").to_str().unwrap().to_string();
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    let w = unsafe {
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 800, 600);
-        let view = g::gtk_text_view_new();
-        let app: App = crate::support::app::app_new();
-        (*app).text_view.set_ptr(view);
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), view);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        let wrapped = dir_preview_wrap(app, &gtk4::glib::translate::from_glib_none(sw));
-        let wrapped: &gtk4::Widget = gtk4::prelude::Cast::upcast_ref(&wrapped);
-        g::gtk_box_append(bx.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(wrapped).0);
-        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        g::gtk_window_set_child(win.cast(), bx);
-        g::gtk_window_present(win.cast());
-        World { win, view, app, dir }
-    };
+    let app = app_new();
+    let win = Window::new();
+    win.set_default_size(800, 600);
+    let view = text_view(app);
+    let sw = ScrolledWindow::new();
+    sw.set_child(Some(&view));
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    bx.append(&dir_preview_wrap(app, sw.upcast_ref()));
+    bx.append(&viewer_box(app));
+    label_page(&notebook(app), "preview", "Preview");
+    win.set_child(Some(&bx));
+    win.present();
     spin(50);
-    w
+    World { win, view, app, dir }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's app and window; the app freed once
-    unsafe {
-        if (*w.app).preview_cancellable.is_set() {
-            gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.ptr().cast());
-            wait_job(&w);
-            (*w.app).preview_cancellable.clear();
-            (*w.app).preview_cancellable.clear();
-        }
-        g::gtk_window_destroy(w.win.cast());
+    if let Some(job) = w.app.preview_cancellable.get() {
+        job.cancel();
+        drop(job);
+        wait_job(&w);
+        w.app.preview_cancellable.clear();
     }
+    w.win.destroy();
     spin(50);
-    git_state_put(&(*w.app).ext, None);
+    git_state_put(&w.app.ext, None);
     let _ = std::process::Command::new("chmod").args(["-R", "u+rwx", &w.dir]).status();
     let _ = std::process::Command::new("rm").args(["-rf", &w.dir]).status();
 }
@@ -152,50 +103,28 @@ fn make(w: &World, rel: &str, text: Option<&str>, mtime: i64) -> String {
         None => std::fs::create_dir_all(p).unwrap(),
     }
     if mtime > 0 {
-        let c = cstr(&path);
-        let ut = libc::utimbuf { actime: mtime as libc::time_t, modtime: mtime as libc::time_t };
-        // SAFETY: a path and a filled structure
-        unsafe { libc::utime(c.as_ptr(), &ut) };
+        set_mtime(&path, mtime as u64);
     }
     path
 }
 
-fn iter() -> g::GtkTextIter {
-    // SAFETY: a plain structure, filled by GTK before use
-    unsafe { std::mem::zeroed() }
-}
-
-fn buffer(w: &World) -> *mut g::GtkTextBuffer {
-    (*w.app).buffer.ptr()
+fn buffer(w: &World) -> TextBuffer {
+    w.app.buffer.get().unwrap()
 }
 
 /// The text, paintables as U+FFFC: offsets kept
 fn text_of(w: &World) -> String {
-    let (mut a, mut b) = (iter(), iter());
-    // SAFETY: a live buffer; the text handed over
-    unsafe {
-        g::gtk_text_buffer_get_bounds(buffer(w), &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_slice(buffer(w), &a, &b, 1)).unwrap()
-    }
+    let b = buffer(w);
+    b.slice(&b.start_iter(), &b.end_iter(), true).into()
 }
 
 fn show(w: &World, path: &str) {
     let name = Path::new(path).file_name().map_or(path.to_string(), |n| n.to_str().unwrap().to_string());
-    let (n, p) = (cstr(&name), cstr(path));
-    // SAFETY: the app; two strings
-    unsafe { dir_preview_show(w.app, n.as_ptr(), p.as_ptr()) };
+    dir_preview_show(w.app, name.as_bytes(), path.as_bytes());
 }
 
-fn buttons(w: &World) -> *mut g::GtkWidget {
-    // SAFETY: a live view
-    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(w.view.cast::<g::GtkTextView>()) };
-    let (bx, _) = dir_preview_buttons(&view).expect("the buttons");
-    gtk4::glib::translate::ToGlibPtr::<*mut g::GtkWidget>::to_glib_none(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&bx)).0
-}
-
-fn visible(widget: *mut g::GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(widget) != 0 }
+fn buttons(w: &World) -> gtk4::Box {
+    dir_preview_buttons(&w.view).expect("the buttons").0
 }
 
 /// The text of line n (from 0) of the buffer
@@ -205,41 +134,24 @@ fn line(w: &World, n: usize) -> Option<String> {
 
 fn has_tag_at(w: &World, text: &str, tag: &str) -> bool {
     let t = text_of(w);
-    let Some(at) = t.find(text) else {
-        return false;
-    };
-    let offset = t[..at].chars().count() as c_int;
-    let name = cstr(tag);
-    let mut it = iter();
-    // SAFETY: a live buffer
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset(buffer(w), &mut it, offset);
-        let tt = g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buffer(w)), name.as_ptr());
-        !tt.is_null() && g::gtk_text_iter_has_tag(&it, tt) != 0
-    }
+    let Some(at) = t.find(text) else { return false };
+    tags_at(&buffer(w), t[..at].chars().count() as c_int).iter().any(|n| n == tag)
 }
 
-fn append_end(buf: *mut g::GtkTextBuffer, text: &str) {
-    let c = cstr(text);
-    let mut end = iter();
-    // SAFETY: a live buffer
-    unsafe {
-        g::gtk_text_buffer_get_end_iter(buf, &mut end);
-        g::gtk_text_buffer_insert(buf, &mut end, c.as_ptr(), -1);
-    }
+fn append_end(buf: &TextBuffer, text: &str) {
+    buf.insert(&mut buf.end_iter(), text);
 }
 
 fn clear(w: &World) {
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_set_text(buffer(w), c"".as_ptr(), 0) };
+    buffer(w).set_text("");
 }
 
 fn set_hidden(w: &World, on: bool) {
-    (*w.app).show_hidden.set(on as _);
+    w.app.show_hidden.set(on as _);
 }
 
 fn set_sort(w: &World, mode: c_int) {
-    (*w.app).sort_mode.set(mode);
+    w.app.sort_mode.set(mode);
 }
 
 fn overview() {
@@ -255,9 +167,10 @@ fn overview() {
     make(&w, "proj/.git/HEAD", Some("ref: refs/heads/main\n"), 0);
     make(&w, "proj/README.md", Some("# Title\n\nSome *text*.\n"), OLD);
     // The explorer's git status: a.c modified, b.txt untracked
-    let statuses = [("a.c", "M"), ("b.txt", "U")].map(|(name, letter)| (format!("{top}/{name}").into_bytes(), letter.into()));
+    let statuses = [("a.c", "M"), ("b.txt", "U")]
+        .map(|(name, letter)| (format!("{top}/{name}").into_bytes(), letter.into()));
     let git = git_state_make(statuses.into(), Some(top.as_bytes()), false, 0, 0, None);
-    git_state_put(&(*w.app).ext, Some(git.into()));
+    git_state_put(&w.app.ext, Some(git.into()));
     show(&w, &top);
     assert!(job_refs(&w) > 1); // a job pending
     wait_job(&w);
@@ -284,15 +197,10 @@ fn overview() {
     assert!(!readme.contains("*text*"));
     // The buttons on the folder
     assert!(visible(buttons(&w)));
-    // SAFETY: a live view
-    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(w.view.cast::<g::GtkTextView>()) };
-    let folder = dir_preview_buttons(&view).and_then(|(_, f)| f);
+    let folder = dir_preview_buttons(&w.view).and_then(|(_, f)| f);
     assert_eq!(folder.as_deref(), Some(top.as_bytes()));
-    // SAFETY: a live view
-    unsafe {
-        assert_eq!(g::gtk_text_view_get_monospace(w.view.cast()), 0);
-        assert_eq!(g::gtk_text_view_get_wrap_mode(w.view.cast()), g::GTK_WRAP_WORD_CHAR);
-    }
+    assert!(!w.view.is_monospace());
+    assert_eq!(w.view.wrap_mode(), WrapMode::WordChar);
     // Hidden entries shown, sorted by size: b.txt (5) before a.c (7)? by
     // size the biggest first
     set_hidden(&w, true);
@@ -305,27 +213,20 @@ fn overview() {
     let (a, b) = (t.find("a.c "), t.find("b.txt"));
     assert!(a.is_some() && b.is_some() && a < b);
     // Other text: the buttons go; another buffer too
-    append_end(buffer(&w), "x");
+    append_end(&buffer(&w), "x");
     assert!(!visible(buttons(&w)));
     show(&w, &top);
     wait_job(&w);
     assert!(visible(buttons(&w)));
-    // SAFETY: a live view; the new buffer kept by our reference
-    let other = unsafe {
-        let other = g::gtk_text_buffer_new(null_mut());
-        g::gtk_text_view_set_buffer(w.view.cast(), other);
-        other
-    };
+    let other = TextBuffer::new(None);
+    w.view.set_buffer(Some(&other));
     assert!(!visible(buttons(&w)));
-    // SAFETY: the app
-    unsafe { (*w.app).buffer.set_ptr(other) };
+    w.app.buffer.set(Some(&other));
     show(&w, &top);
     wait_job(&w);
     assert!(visible(buttons(&w)));
-    append_end(other, "x");
+    append_end(&other, "x");
     assert!(!visible(buttons(&w)));
-    // SAFETY: our reference
-    unsafe { gobject::g_object_unref(other.cast()) };
     world_free(w);
 }
 
@@ -395,8 +296,7 @@ fn special_folders() {
     assert!(!t.contains("⎇"));
     assert!(visible(buttons(&w)));
     // Missing: unreadable, no totals, no buttons
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_set_visible(buttons(&w), 0) };
+    buttons(&w).set_visible(false);
     let d = format!("{}/missing", w.dir);
     show(&w, &d);
     wait_job(&w);
@@ -426,8 +326,7 @@ fn special_folders() {
     let t = text_of(&w);
     assert!(t.contains("  … and 1 more (showing 200)\n"));
     // A Maildir: its messages (tests run from the top of the tree), no buttons
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_set_visible(buttons(&w), 0) };
+    buttons(&w).set_visible(false);
     show(&w, "tests/fixtures/mail/Maildir");
     wait_job(&w);
     let t = text_of(&w);
@@ -451,13 +350,13 @@ fn cache() {
     clear(&w);
     show(&w, &d);
     assert!(text_of(&w).contains("one.txt"));
-    append_end(buffer(&w), "MARKER");
+    append_end(&buffer(&w), "MARKER");
     wait_job(&w);
     assert!(text_of(&w).contains("MARKER"));
     // Changed: drawn again
     make(&w, "cached/two.txt", Some("22"), OLD);
     show(&w, &d);
-    append_end(buffer(&w), "MARKER");
+    append_end(&buffer(&w), "MARKER");
     wait_job(&w);
     let t = text_of(&w);
     assert!(!t.contains("MARKER"));
@@ -477,7 +376,7 @@ fn cache() {
     wait_job(&w);
     make(&w, "cached/README", Some("bbbb\n"), OLD);
     show(&w, &d);
-    append_end(buffer(&w), "MARKER");
+    append_end(&buffer(&w), "MARKER");
     wait_job(&w);
     let t = text_of(&w);
     assert!(!t.contains("MARKER"));
@@ -489,7 +388,7 @@ fn cache() {
     wait_job(&w);
     make(&w, "cached/.git/HEAD", Some("ref: refs/heads/dev\n"), 0);
     show(&w, &d);
-    append_end(buffer(&w), "MARKER");
+    append_end(&buffer(&w), "MARKER");
     wait_job(&w);
     let t = text_of(&w);
     assert!(!t.contains("MARKER"));
@@ -506,18 +405,14 @@ fn cache() {
     show(&w, &big);
     wait_job(&w);
     spin(100);
-    // SAFETY: a live view
-    let v = unsafe { g::gtk_scrollable_get_vadjustment(w.view.cast()) };
-    // SAFETY: a live adjustment
-    unsafe { g::gtk_adjustment_set_value(v, g::gtk_adjustment_get_upper(v)) };
+    let v = w.view.vadjustment().unwrap();
+    v.set_value(v.upper());
     spin(50);
-    // SAFETY: a live adjustment
-    assert!(unsafe { g::gtk_adjustment_get_value(v) } > 0.0);
+    assert!(v.value() > 0.0);
     show(&w, &big2);
     wait_job(&w);
     spin(100);
-    // SAFETY: a live adjustment
-    unsafe { assert_eq!(g::gtk_adjustment_get_value(v), g::gtk_adjustment_get_lower(v)) };
+    assert_eq!(v.value(), v.lower());
     // Another sort: another overview (not the cached one)
     set_sort(&w, SORT_DATE);
     clear(&w);
@@ -540,14 +435,8 @@ fn cache() {
     world_free(w);
 }
 
-fn tooltip(widget: *mut g::GtkWidget) -> Option<String> {
-    // SAFETY: a live widget; the text stays owned by the widget
-    unsafe { borrowed(g::gtk_widget_get_tooltip_text(widget)).map(str::to_owned) }
-}
-
-fn pages(w: &World) -> c_int {
-    // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()) }
+fn pages(w: &World) -> u32 {
+    notebook(w.app).n_pages()
 }
 
 fn buttons_case() {
@@ -560,25 +449,17 @@ fn buttons_case() {
     show(&w, &d);
     wait_job(&w);
     let bx = buttons(&w);
-    assert!(visible(bx));
-    // SAFETY: a live box
-    let search = unsafe { g::gtk_widget_get_first_child(bx) };
-    // SAFETY: a live button
-    let usage = unsafe { g::gtk_widget_get_next_sibling(search) };
+    assert!(visible(&bx));
+    let (search, usage) = (&child(&bx, 0), &child(&bx, 1));
     assert_eq!(tooltip(search).as_deref(), Some("Search in This Folder (Shift+F)"));
     assert_eq!(tooltip(usage).as_deref(), Some("Disk Usage of This Folder (Shift+S)"));
-    // SAFETY: live buttons
-    unsafe {
-        assert_eq!(g::gtk_widget_get_focusable(search), 0);
-        assert_ne!(g::gtk_widget_has_css_class(usage, c"dir-tool".as_ptr()), 0);
-    }
+    assert!(!search.is_focusable());
+    assert!(has_class(usage, "dir-tool"));
     // Each opens its tab on the folder
     let n = pages(&w);
-    // SAFETY: live buttons
-    unsafe { gobject::g_signal_emit_by_name(search.cast(), c"clicked".as_ptr()) };
+    click(search);
     assert_eq!(pages(&w), n + 1);
-    // SAFETY: as above
-    unsafe { gobject::g_signal_emit_by_name(usage.cast(), c"clicked".as_ptr()) };
+    click(usage);
     assert_eq!(pages(&w), n + 2);
     spin(200);
     world_free(w);

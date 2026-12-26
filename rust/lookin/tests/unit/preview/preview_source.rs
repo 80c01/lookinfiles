@@ -4,9 +4,9 @@
 //! (support/sftp_test_server.rs, as the vfs suite).
 
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{cstr, setenv, skip, tmp_dir, Suite};
+use crate::support::{cstr, set_mtime, setenv, skip, tmp_dir, Suite};
 use gio::ffi as gio_ffi;
-use glib::ffi::{g_main_context_acquire, g_main_context_release};
+use glib::MainContext;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown, vfs_unmount};
 use lookin::preview::preview_cache::FileStamp;
@@ -14,7 +14,6 @@ use lookin::preview::preview_source::*;
 use std::ffi::CString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 
@@ -63,8 +62,7 @@ fn init() {
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /preview_source \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let p = cstr(program.to_str().unwrap());
-        ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(Some(program.to_str().unwrap().as_bytes()));
     ROOT.set(tmp_dir("preview-source-XXXXXX")).unwrap();
     RUNTIME.set(runtime).unwrap();
 }
@@ -88,10 +86,7 @@ fn make_file(name: &str, len: usize, mtime: i64) -> PathBuf {
     let path = root().join(name);
     let body: Vec<u8> = (0..len).map(|i| b'a' + (i % 26) as u8).collect();
     std::fs::write(&path, body).unwrap();
-    let p = cstr(path.to_str().unwrap());
-    let t = libc::utimbuf { actime: mtime as libc::time_t, modtime: mtime as libc::time_t };
-    // SAFETY: a C string and a utimbuf
-    assert_eq!(unsafe { libc::utime(p.as_ptr(), &t) }, 0);
+    set_mtime(&path, mtime as u64);
     path
 }
 
@@ -235,11 +230,10 @@ fn remote() {
 
     // A picture: none on the thread owning the main context (no wait for
     // the network there), a copy elsewhere
-    // SAFETY: the default context, released below
-    unsafe { assert!(g_main_context_acquire(null_mut()) != 0) };
+    let context = MainContext::default();
+    let owned = context.acquire().expect("the main context");
     assert_eq!(image_file(rpath), None);
-    // SAFETY: acquired above
-    unsafe { g_main_context_release(null_mut()) };
+    drop(owned);
     let copy = image_file(rpath).expect("a copy");
     assert!(copy.starts_with(runtime().to_str().unwrap()));
 

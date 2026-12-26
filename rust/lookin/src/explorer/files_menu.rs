@@ -86,7 +86,7 @@ fn open_default_app(app: App, path: &[u8]) {
 
 /// The name of path, for the side panel's tab
 fn side_name(path: &CStr) -> CString {
-    crate::glib::cstring(&crate::glib::basename(path.to_bytes()))
+    crate::glib::cstring(crate::glib::basename(path.to_bytes()))
 }
 
 /// The file: URI of path

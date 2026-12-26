@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::vim::vim_text::push_n;
 use crate::glib::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_engine::*;
 use super::vim_engine_goto::match_range;
@@ -151,9 +152,7 @@ pub fn align_lines(e: &VimEngine, l1: c_int, l2: c_int, how: u8, width: c_int) {
         delete(e, &mut s, &mut t);
         if !trimmed.is_empty() {
             let mut line = Vec::new();
-            for _ in 0..ind {
-                line.push(b' ');
-            }
+            push_n(&mut line, b' ', ind);
             line.extend_from_slice(&trimmed);
             insert_text(e, &mut s, &line);
         }
@@ -629,7 +628,7 @@ fn blanks_between(e: &VimEngine, mut from: c_int, to: c_int) -> Vec<u8> {
 /// Range of an operator from the cursor to a motion
 pub fn motion_range(e: &VimEngine, cmd: &VimCmd, m: &Motion, cursor_it: &It) -> VimRange {
     let (mut a, mut b) = (*cursor_it, m.pos);
-    if a.cmp(&b) > 0 {
+    if a > b {
         std::mem::swap(&mut a, &mut b);
     }
     let mut linewise = m.linewise;
@@ -670,7 +669,7 @@ pub fn motion_range(e: &VimEngine, cmd: &VimCmd, m: &Motion, cursor_it: &It) -> 
             let mut nb = a;
             first_nonblank(&mut nb);
             b.back();
-            if a.cmp(&nb) <= 0 && cmd.key[0] != b'w' as u32 && cmd.key[0] != b'W' as u32 {
+            if a <= nb && cmd.key[0] != b'w' as u32 && cmd.key[0] != b'W' as u32 {
                 linewise = true;
             }
         }
@@ -721,7 +720,7 @@ pub fn operator_range(e: &VimEngine, cmd_in: &VimCmd) -> Option<(VimRange, bool)
     } else if cmd.key[0] == b'i' as u32 || cmd.key[0] == b'a' as u32 {
         let (mut s, mut t) = (cur, cur);
         let mut lw = false;
-        if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(&cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) > 0 {
+        if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(&cmd), &mut s, &mut t, &mut lw) || s > t {
             beep(e);
             return None;
         }
@@ -730,7 +729,7 @@ pub fn operator_range(e: &VimEngine, cmd_in: &VimCmd) -> Option<(VimRange, bool)
         r.cursor = r.start;
         r.line1 = s.line();
         let mut last = t;
-        if t.cmp(&s) > 0 {
+        if t > s {
             last.back();
         }
         r.line2 = last.line();
@@ -739,7 +738,7 @@ pub fn operator_range(e: &VimEngine, cmd_in: &VimCmd) -> Option<(VimRange, bool)
             // As a motion that stops at the start of a line
             let mut nb = s;
             first_nonblank(&mut nb);
-            if s.cmp(&nb) <= 0 {
+            if s <= nb {
                 r.ty = REG_LINE;
             } else {
                 t.back();

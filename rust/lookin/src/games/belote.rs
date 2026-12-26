@@ -233,7 +233,7 @@ impl Belote {
         let mut rand = GameRand::new(seed);
         let mut b = Belote {
             phase: Phase::Over,
-            dealer: rand.next() as usize % PLAYERS,
+            dealer: rand.rand() as usize % PLAYERS,
             turn: 0,
             hands: Default::default(),
             turned: 0,
@@ -263,7 +263,7 @@ impl Belote {
         self.dealer = next(self.dealer);
         let mut deck: Vec<Card> = (0..DECK as u8).collect();
         for i in (1..DECK).rev() {
-            deck.swap(i, self.rand.next() as usize % (i + 1));
+            deck.swap(i, self.rand.rand() as usize % (i + 1));
         }
         self.deal(&deck);
     }

@@ -460,7 +460,7 @@ fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: &Weak<
             f(app, tab, cl.as_ref());
         }
         Func::PrepareRename(f) => {
-            let p = answered.then(|| lsp_parse_prepare_rename(result)).unwrap_or_default();
+            let p = if answered { lsp_parse_prepare_rename(result) } else { Default::default() };
             let ok = answered && p.ok;
             let (sl, mut sc, el, mut ec) =
                 if answered { (p.start_line, p.start_col, p.end_line, p.end_col) } else { (-1, -1, -1, -1) };
@@ -1028,7 +1028,7 @@ pub fn code_intel_attach(app: App, tab: &Tab) {
     if rust_data::<_, SyncState>(&buffer, SYNC_TIMER_KEY).is_some() {
         return;
     }
-    let ss = Rc::new(SyncState { app: app, buffer: buffer.downgrade(), timer: RefCell::new(None),
+    let ss = Rc::new(SyncState { app, buffer: buffer.downgrade(), timer: RefCell::new(None),
                                  lint_canc: RefCell::new(None), lint_serial: Cell::new(0) });
     // the buffer owns the state and drops it with itself
     set_rust_data(&buffer, SYNC_TIMER_KEY, ss.clone());

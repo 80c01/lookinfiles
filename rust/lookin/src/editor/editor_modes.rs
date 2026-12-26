@@ -240,9 +240,9 @@ fn is_word_char(c: char) -> bool {
 fn cursor_word(tab: &Tab) -> Option<String> {
     let buffer = tab_buffer(tab)?;
     let mut start = cursor_iter(tab, &buffer);
-    let mut end = start.clone();
+    let mut end = start;
     while !start.starts_line() {
-        let mut prev = start.clone();
+        let mut prev = start;
         prev.backward_char();
         if !is_word_char(prev.char()) {
             break;
@@ -334,7 +334,7 @@ fn selection_or_cursor(buffer: &TextBuffer) -> (TextIter, TextIter, bool) {
         Some((a, b)) => (a, b, true),
         None => {
             let it = buffer.iter_at_mark(&buffer.get_insert());
-            (it.clone(), it, false)
+            (it, it, false)
         }
     }
 }
@@ -356,7 +356,7 @@ pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_wid
     let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
     start.set_line_offset(0);
     if !has_sel {
-        end = start.clone();
+        end = start;
         end.forward_to_line_end();
     } else if !end.ends_line() {
         end.forward_to_line_end();
@@ -385,7 +385,7 @@ pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_wid
         buffer.begin_user_action();
         for l in start.line()..=end.line() {
             let mut l_start = line_iter(&buffer, l);
-            let mut l_end = l_start.clone();
+            let mut l_end = l_start;
             l_end.forward_to_line_end();
 
             let raw = buffer.text(&l_start, &l_end, false);
@@ -471,7 +471,7 @@ pub fn editor_mode_indent_selection(tab: &Tab, unindent: Gboolean) {
     for l in s_line..=e_line {
         let mut it = line_iter(&buffer, l);
         if unindent != FALSE {
-            let mut cut_end = it.clone();
+            let mut cut_end = it;
             let mut count = 0;
             while count < 4 && !cut_end.ends_line() {
                 let c = cut_end.char();
@@ -499,7 +499,7 @@ pub fn editor_mode_indent_selection(tab: &Tab, unindent: Gboolean) {
 fn show_match(tab: &Tab, buffer: &TextBuffer, ms: &TextIter, me: &TextIter) {
     buffer.select_range(ms, me);
     if let Some(view) = tab_view(tab) {
-        let mut at = ms.clone();
+        let mut at = *ms;
         view.scroll_to_iter(&mut at, 0.1, true, 0.0, 0.5);
     }
 }
@@ -516,12 +516,12 @@ pub fn mode_find_next(tab: &Tab, query: &str, forward: bool, wrap: bool) -> bool
     let insert = || buffer.iter_at_mark(&buffer.get_insert());
 
     let found = if forward {
-        let cursor = sel.as_ref().map_or_else(insert, |(_, e)| e.clone());
+        let cursor = sel.as_ref().map_or_else(insert, |(_, e)| *e);
         cursor.forward_search(query, flags, None).or_else(|| {
             if wrap { buffer.start_iter().forward_search(query, flags, Some(&cursor)) } else { None }
         })
     } else {
-        let cursor = sel.as_ref().map_or_else(insert, |(s, _)| s.clone());
+        let cursor = sel.as_ref().map_or_else(insert, |(s, _)| *s);
         cursor.backward_search(query, flags, None).or_else(|| {
             if wrap { buffer.end_iter().backward_search(query, flags, Some(&cursor)) } else { None }
         })
@@ -677,8 +677,8 @@ fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, 
         text.extend_from_slice(b"   |   ");
         text.extend_from_slice(backend);
         if info.errors > 0 || info.warnings > 0 {
-            let errors = printf_u(&ntr("%u error", "%u errors", info.errors as u64), &[info.errors as u32]);
-            let warnings = printf_u(&ntr("%u warning", "%u warnings", info.warnings as u64), &[info.warnings as u32]);
+            let errors = printf_u(&ntr("%u error", "%u errors", info.errors as u64), &[info.errors]);
+            let warnings = printf_u(&ntr("%u warning", "%u warnings", info.warnings as u64), &[info.warnings]);
             // TRANSLATORS: after the language server name: "1 error, 2 warnings"
             text.extend_from_slice(&printf_strs(&tr(": %1$s, %2$s"), &[&errors, &warnings]));
         }

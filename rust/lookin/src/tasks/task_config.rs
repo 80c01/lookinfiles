@@ -305,7 +305,7 @@ fn set_key(ps: &mut Parser, t: &mut TaskTable, key: &[u8], v: Value) -> bool {
 /// A complete task: a name, one command, a matcher that compiles
 fn check_table(ps: &mut Parser, t: &TaskTable) -> bool {
     ps.line = t.line;
-    if t.name.as_ref().map_or(true, Vec::is_empty) {
+    if t.name.as_ref().is_none_or(Vec::is_empty) {
         return ps.fail(tr("the task has no name"));
     }
     let has_args = t.args.as_ref().is_some_and(|a| !a.is_empty());

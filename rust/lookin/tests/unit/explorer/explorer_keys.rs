@@ -12,40 +12,39 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
-use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
-use lookin::explorer::explorer_row::RowObj;
-use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select, explorer_set_view};
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, keep, label_page, new_window, notebook, notice, spin, text_view, viewer_box, with_tree};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
+use crate::support::gui::{all_of, ancestor, first, focus_in, label_text, named, nth, to, visible};
+use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::prelude::*;
+use gtk4::{glib, Entry, Label, MediaControls, MediaFile, MediaStream, Orientation, ScrolledWindow, Stack, Video, Widget, Window};
 use lookin::chrome::help::create_help_panel;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CLOSE_TAB,
-                               APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::support::editor_raw::editor_set_open_hook;
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED,
+                               APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_types::{App, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
+                              SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
+use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_MARKDOWN, FILE_KIND_TEXT,
+                               FILE_KIND_VIDEO};
+use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
 use lookin::explorer::explorer_keys::on_tree_key_press;
+use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
+use lookin::explorer::nav_keys::NAV_PREFIX_CTRL_W;
+use lookin::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_stop};
 use lookin::notes::notes::notes_init;
-use lookin::preview::preview_state::{preview_state_free, preview_state_raw, preview_state_set_raw,
-                                     preview_state_zoom};
+use lookin::preview::preview_state;
 use lookin::search::search::{hide_search, search_bar_new, search_init};
 use lookin::test_hooks::{WINDOW_IS_FULLSCREEN, WINDOW_SET_FULLSCREEN};
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::{null, null_mut};
-use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
+use std::ffi::c_int;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "explorer_keys",
@@ -61,25 +60,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView of app_types.rs
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES,
-                              SIDEBAR_VIEW_REMOTE};
-// EditorMode of app_types.rs
-use lookin::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-// NavPrefix of explorer/nav_keys.rs
-use lookin::explorer::nav_keys::NAV_PREFIX_CTRL_W;
-// FileKind of core/file_types.rs
-use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_MARKDOWN,
-                               FILE_KIND_TEXT, FILE_KIND_VIDEO};
-// AppEvent of core/app_events.rs
-// AppResponse of widgets/dialog.h
-use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 
-const SHIFT: c_uint = gdk::GDK_SHIFT_MASK;
-const CTRL: c_uint = gdk::GDK_CONTROL_MASK;
-const ALT: c_uint = gdk::GDK_ALT_MASK;
-
-type W = *mut g::GtkWidget;
+const SHIFT: u32 = gdk::GDK_SHIFT_MASK;
+const CTRL: u32 = gdk::GDK_CONTROL_MASK;
+const ALT: u32 = gdk::GDK_ALT_MASK;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -87,15 +71,12 @@ thread_local! {
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
     static FULLSCREEN: Cell<bool> = const { Cell::new(false) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<W> = const { Cell::new(null_mut()) };
     /// the explorer's search bar (search.rs, real)
-    static SEARCH_BAR: Cell<W> = const { Cell::new(null_mut()) };
+    static SEARCH_BAR: RefCell<Option<gtk4::Box>> = const { RefCell::new(None) };
     /// In the side panel, the focus first given to a decoy: key() then
     /// tells whether the editor gave it back to the tree (C-o keeps the
     /// focus) or left it ("focus": the editor takes it)
-    static DECOY: Cell<W> = const { Cell::new(null_mut()) };
     static SIDE_OPEN: Cell<bool> = const { Cell::new(false) };
-    static MEDIA_STACK: Cell<W> = const { Cell::new(null_mut()) };
 }
 
 fn init() {
@@ -169,52 +150,30 @@ fn at(r: &str) -> String {
 
 /// The editor's open hook (a file without a tab): the file opened, as a
 /// page of its own
-unsafe fn on_open(_app: App, name: *const c_char, _full: *const c_char,
-                             dedicated: glib::gboolean) -> glib::gboolean {
-    // SAFETY: a C string
-    let name = unsafe { borrowed(name) }.unwrap_or("(null)").to_string();
-    if dedicated != 0 {
+fn on_open(_app: App, name: Option<&[u8]>, _full: &[u8], dedicated: bool) -> bool {
+    let name = name.map_or("(null)".into(), String::from_utf8_lossy);
+    if dedicated {
         calls_push(&format!("[side {name}"));
-        // SAFETY: the decoy entry
-        unsafe { g::gtk_widget_grab_focus(DECOY.get()) };
+        to::<Entry>(named(win(), "decoy").unwrap()).grab_focus();
         SIDE_OPEN.set(true);
     } else {
         calls_push(&format!("[editor {name}]"));
     }
-    glib::GTRUE
+    true
 }
 
 /// What the preview shows (the real preview_state): path named name, of kind
 fn shows(path: Option<&str>, name: Option<&str>, kind: c_int) {
-    let p = path.map(cstr);
-    let n = name.map(cstr);
-    // SAFETY: the app; NULL or C strings
-    unsafe {
-        preview_state_set_file(app(), p.as_ref().map_or(null(), |c| c.as_ptr()),
-                               n.as_ref().map_or(null(), |c| c.as_ptr()));
-        preview_state_set_detected(app(), kind, null(), null());
-    }
+    preview_state::set_file(app(), path.map(str::as_bytes), name.map(str::as_bytes));
+    set_kind(kind);
 }
 
-fn now() -> i64 {
-    // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+fn set_kind(kind: c_int) {
+    preview_state::set_detected(app(), kind, None, None);
 }
 
-fn spin(ms: i64) {
-    let end = now() + ms * 1000;
-    while now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
-        }
-    }
-}
-
-fn on_status(a: App) {
-    // SAFETY: the app; its notice borrowed
-    let text = unsafe { borrowed(app_notice_get(a, null_mut(), null_mut())) }.unwrap_or("(null)").to_string();
-    calls_push(&format!("[notice {text}]"));
+fn on_status(app: App) {
+    calls_push(&format!("[notice {}]", notice(app).as_deref().unwrap_or("(null)")));
 }
 
 fn on_layout(_a: App) {
@@ -233,44 +192,12 @@ fn on_close(_a: App) {
     calls_push("[close tab]");
 }
 
-fn is_a(w: W, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-/// The first label in w (its title in a dialog)
-fn first_label(w: W) -> Option<String> {
-    // SAFETY: a live widget tree
-    unsafe {
-        if is_a(w, g::gtk_label_get_type()) {
-            return borrowed(g::gtk_label_get_text(w.cast())).map(str::to_string);
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            if let Some(t) = first_label(c) {
-                return Some(t);
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    None
-}
-
 /// A dialog shown: its title noted, cancelled
-unsafe extern "C" fn answer(_data: glib::gpointer) -> glib::gboolean {
-    // SAFETY: the window of the test and its overlay's children
-    unsafe {
-        let overlay = g::gtk_window_get_child(WIN.get().cast());
-        let mut c = g::gtk_widget_get_first_child(overlay);
-        while !c.is_null() {
-            if is_a(c, app_dialog_get_type()) && g::gtk_widget_get_visible(c) != 0 {
-                calls_push(&format!("[dialog {}]", first_label(c).unwrap_or_else(|| "(null)".to_string())));
-                app_dialog_response(c.cast(), APP_RESPONSE_CANCEL);
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
+fn answer(win: &Window) {
+    for dialog in all_of::<AppDialog>(win).into_iter().filter(|d| visible(d)) {
+        calls_push(&format!("[dialog {}]", nth::<Label>(&dialog, 0).text()));
+        dialog.response(APP_RESPONSE_CANCEL);
     }
-    glib::G_SOURCE_CONTINUE
 }
 
 fn write_file(rel: &str, text: &[u8]) {
@@ -282,11 +209,10 @@ fn write_file(rel: &str, text: &[u8]) {
 }
 
 fn show(rel: &str) {
-    let dir = cstr(&at(rel));
-    reload_directory(app(), dir.to_bytes());
+    reload_directory(app(), at(rel).as_bytes());
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
-    while i < 100 && { (*app()).dir_cancellable.is_set() || (*app()).dir_scan_pending.get() } {
+    while i < 100 && (app().dir_cancellable.is_set() || app().dir_scan_pending.get()) {
         spin(50);
         i += 1;
     }
@@ -295,191 +221,117 @@ fn show(rel: &str) {
 
 fn setup() {
     if APP.get().is_none() {
-        // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-        unsafe {
-            let app: App = crate::support::app::app_new();
-            APP.set(Some(app));
-            (*app).num_workspaces.set(1);
-            crate::support::app::with_tree(app);
-            let tree = tree_nav_tree(app).expect("a tree");
-            let a = app;
-            tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
-            crate::support::app::with_viewer(app);
-            crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"p".as_ptr()),
-                                        g::gtk_label_new(c"Preview".as_ptr()));
-            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()),
-                                        g::gtk_label_new(c"Two".as_ptr()));
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            crate::support::raw_slots::to_c(create_help_panel(app)); // the real cheat sheet
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).help_window.ptr());
-            let scroll = g::gtk_scrolled_window_new();
-            g::gtk_widget_set_size_request(scroll, 300, -1);
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
-            g::gtk_widget_set_vexpand(scroll, 1);
-            search_init(app);
-            let search_bar = crate::support::raw_slots::to_c(search_bar_new(app, false));
-            SEARCH_BAR.set(search_bar);
-            let left = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            g::gtk_box_append(left.cast(), scroll);
-            g::gtk_box_append(left.cast(), search_bar);
-            let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_box_append(bx.cast(), left);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-            let decoy = g::gtk_entry_new();
-            DECOY.set(decoy);
-            g::gtk_box_append(bx.cast(), decoy);
-            editor_set_open_hook(Some(on_open));
-            let win = g::gtk_window_new();
-            WIN.set(win);
-            g::gtk_window_set_default_size(win.cast(), 700, 600);
-            g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
-            g::gtk_window_present(win.cast());
-            (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-            app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-            app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-            app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
-            bookmarks_init(app);
-            notes_init(app);
-            glib::g_timeout_add(20, Some(answer), null_mut());
-        }
+        let app = app_new();
+        APP.set(Some(app));
+        app.num_workspaces.set(1);
+        with_tree(app);
+        tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+        let viewer = viewer_box(app);
+        keep(text_view(app));
+        label_page(&notebook(app), "p", "Preview");
+        label_page(&notebook(app), "2", "Two");
+        viewer.append(&create_help_panel(app)); // the real cheat sheet
+        search_init(app);
+        let search_bar = search_bar_new(app, false);
+        let left = gtk4::Box::new(Orientation::Vertical, 0);
+        left.append(&ScrolledWindow::builder().width_request(300).vexpand(true).child(&tree_view()).build());
+        left.append(&search_bar);
+        SEARCH_BAR.set(Some(search_bar));
+        let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+        bx.append(&left);
+        bx.append(&viewer);
+        bx.append(&Entry::builder().name("decoy").build());
+        editor_set_open_hook(Some(on_open));
+        let win = new_window(app);
+        win.set_default_size(700, 600);
+        win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
+        win.present();
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
+        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+        bookmarks_init(app);
+        notes_init(app);
+        glib::timeout_add_local(Duration::from_millis(20), move || {
+            answer(&win);
+            glib::ControlFlow::Continue
+        });
     }
     let app = app();
-    // SAFETY: the app
-    unsafe {
-        explorer_set_view(app, SIDEBAR_VIEW_FILES);
-        (*app).show_hidden.set(false);
-        (*app).sort_mode.set(0);
-        (*app).nav_prefix.set(0);
-        (*app).nav_recenter_step.set(0);
-        (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-        preview_state_free(app); // nothing shown, rendered, zoom 1
-        g::gtk_widget_set_visible((*app).help_window.ptr(), 0);
-    }
+    explorer_set_view(app, SIDEBAR_VIEW_FILES);
+    app.show_hidden.set(false);
+    app.sort_mode.set(0);
+    app.nav_prefix.set(0);
+    app.nav_recenter_step.set(0);
+    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    preview_state::preview_state_free(app); // nothing shown, rendered, zoom 1
+    app.help_window.get().unwrap().set_visible(false);
     show("");
     calls_clear();
-}
-
-fn first_entry(w: W) -> W {
-    // SAFETY: a GType getter
-    if is_a(w, unsafe { g::gtk_entry_get_type() }) {
-        return w;
-    }
-    // SAFETY: a live widget tree
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let e = first_entry(c);
-            if !e.is_null() {
-                return e;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
 }
 
 /// The folder field of the Deep Search tab (the real deep_search_tab),
 /// relative to the test's folder; "-" without the tab
 fn deep_folder() -> String {
-    // SAFETY: the app; its page and entry
-    unsafe {
-        let page = (*app()).deep_search_page.ptr();
-        if page.is_null() {
-            return "-".to_string();
-        }
-        let text = borrowed(g::gtk_editable_get_text(first_entry(page).cast())).unwrap().to_string();
-        let root = root();
-        text.strip_prefix(root.as_str()).map_or(text.clone(), str::to_string)
-    }
-}
-
-fn find_named(w: W, name: &str) -> W {
-    // SAFETY: a live widget tree
-    unsafe {
-        if borrowed(g::gtk_widget_get_name(w)) == Some(name) {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find_named(c, name);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+    let Some(page) = app().deep_search_page.get() else { return "-".to_string() };
+    let text = nth::<Entry>(page, 0).text();
+    text.strip_prefix(root().as_str()).unwrap_or(&text).to_string()
 }
 
 /// The real audio and video players in a preview stack of their own, muted
-fn media_begin() {
-    // SAFETY: the app; widgets made here
-    unsafe {
-        let stack = gobject::g_object_ref_sink(g::gtk_stack_new().cast()).cast::<g::GtkWidget>();
-        MEDIA_STACK.set(stack);
-        g::gtk_stack_add_named(stack.cast(), g::gtk_label_new(c"text".as_ptr()), c"text".as_ptr());
-        (*app()).preview_stack.set_ptr(stack);
-        audio_preview_init(app());
-        video_preview_init(app());
-        g::gtk_media_stream_set_muted(audio_stream(), 1);
-        g::gtk_media_stream_set_muted(video_stream(), 1);
-    }
+struct Media {
+    /// held (a Slot of AppData is weak)
+    _stack: Stack,
+    audio: MediaStream,
+    video: MediaStream,
 }
 
-fn audio_stream() -> *mut g::GtkMediaStream {
-    // SAFETY: the media controls of the stack
-    unsafe { g::gtk_media_controls_get_media_stream(find_named(MEDIA_STACK.get(), "audio-controls").cast()) }
-}
-
-fn video_stream() -> *mut g::GtkMediaStream {
-    // SAFETY: the video of the stack
-    unsafe { g::gtk_video_get_media_stream(find_named(MEDIA_STACK.get(), "video-player").cast()) }
-}
-
-fn media_end() {
+fn media_begin() -> Media {
     let app = app();
-    // SAFETY: the app, its players and the stack
-    unsafe {
-        audio_preview_free(app);
-        let v = video_stream();
-        video_preview_free(app);
-        g::gtk_media_file_clear(v.cast());
-        if (*app).preview_cancellable.is_set() {
-            gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
-        }
+    let stack = Stack::new();
+    stack.add_named(&Label::new(Some("text")), Some("text"));
+    app.preview_stack.set(Some(stack.upcast_ref()));
+    audio_preview_init(app);
+    video_preview_init(app);
+    let controls: MediaControls = to(named(&stack, "audio-controls").unwrap());
+    let player: Video = to(named(&stack, "video-player").unwrap());
+    let (audio, video) = (controls.media_stream().unwrap(), player.media_stream().unwrap());
+    audio.set_muted(true);
+    video.set_muted(true);
+    Media { _stack: stack, audio, video }
+}
+
+fn media_end(media: Media) {
+    let app = app();
+    audio_preview_free(app);
+    video_preview_free(app);
+    media.video.downcast_ref::<MediaFile>().unwrap().clear();
+    if let Some(running) = app.preview_cancellable.get() {
+        running.cancel();
     }
     spin(50);
-    // SAFETY: as above
-    unsafe {
-        if (*app).preview_cancellable.is_set() {
-            (*app).preview_cancellable.clear();
-            (*app).preview_cancellable.clear();
-        }
-        (*app).preview_stack.clear();
-        gobject::g_object_unref(MEDIA_STACK.get().cast());
-        MEDIA_STACK.set(null_mut());
-    }
+    app.preview_cancellable.clear();
+    app.preview_stack.clear();
 }
 
-fn press(keyval: c_uint, state: c_uint) -> bool {
-    on_tree_key_press(app(), keyval, state) != 0
+fn win() -> Window {
+    app().window.get().unwrap()
 }
 
-fn key(keyval: c_uint, state: c_uint) -> bool {
+fn tree_view() -> Widget {
+    app().tree_view.get().unwrap()
+}
+
+fn press(keyval: i32, state: u32) -> bool {
+    on_tree_key_press(app(), keyval as u32, state) != 0
+}
+
+fn key(keyval: i32, state: u32) -> bool {
     let taken = press(keyval, state);
     spin(40);
-    if SIDE_OPEN.get() {
-        // SAFETY: the window and the tree view
-        let tree = unsafe {
-            let focus = g::gtk_root_get_focus(WIN.get().cast());
-            let view = (*app()).tree_view.ptr();
-            !focus.is_null() && (focus == view || g::gtk_widget_is_ancestor(focus, view) != 0)
-        };
-        calls_push(if tree { " tree]" } else { " focus]" });
-        SIDE_OPEN.set(false);
+    if SIDE_OPEN.take() {
+        calls_push(if focus_in(&win(), tree_view()) { " tree]" } else { " focus]" });
     }
     taken
 }
@@ -488,24 +340,13 @@ fn selected() -> String {
     tree_nav_selected_row(app()).map_or("-".to_string(), |row| row.name())
 }
 
-/// The entry and the prompt of the explorer's search bar
-fn search_entry() -> W {
-    // SAFETY: the search bar's widgets
-    unsafe {
-        let mut w = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(SEARCH_BAR.get()));
-        while !w.is_null() && !is_a(w, g::gtk_entry_get_type()) {
-            w = g::gtk_widget_get_next_sibling(w);
-        }
-        w
-    }
+fn search_bar() -> gtk4::Box {
+    SEARCH_BAR.with_borrow(Clone::clone).unwrap()
 }
 
+/// The prompt of the explorer's search bar
 fn search_prompt() -> String {
-    // SAFETY: the search bar's label
-    unsafe {
-        let label = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(SEARCH_BAR.get()));
-        borrowed(g::gtk_label_get_text(label.cast())).unwrap().to_string()
-    }
+    label_text(first(first(search_bar())))
 }
 
 fn root_row() -> RowObj {
@@ -534,11 +375,7 @@ fn wait_children(row: &RowObj) {
 }
 
 fn scroll_value() -> f64 {
-    // SAFETY: the tree view's scrolled window
-    unsafe {
-        let scroll = g::gtk_widget_get_ancestor((*app()).tree_view.ptr(), g::gtk_scrolled_window_get_type());
-        g::gtk_adjustment_get_value(g::gtk_scrolled_window_get_vadjustment(scroll.cast()))
-    }
+    ancestor::<ScrolledWindow>(tree_view()).unwrap().vadjustment().value()
 }
 
 fn sel_expanded() -> bool {
@@ -546,51 +383,44 @@ fn sel_expanded() -> bool {
     tree.selected().is_some_and(|row| tree.is_expanded(&row))
 }
 
-fn visible(w: W) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
 fn help_visible() -> bool {
-    visible((*app()).help_window.ptr())
+    visible(app().help_window.get().unwrap())
 }
 
 fn set_mode(mode: c_int) {
-    (*app()).default_editor_mode.set(mode);
+    app().default_editor_mode.set(mode);
 }
 
 fn nav_prefix() -> c_int {
-    (*app()).nav_prefix.get()
+    app().nav_prefix.get()
 }
 
 fn set_nav_prefix(p: c_int) {
-    (*app()).nav_prefix.set(p);
+    app().nav_prefix.set(p);
 }
 
 fn recenter_step() -> c_int {
-    (*app()).nav_recenter_step.get()
+    app().nav_recenter_step.get()
 }
 
 fn base_dir() -> String {
-    { crate::support::text(&(*app()).base_dir).as_deref() }.unwrap_or("(null)").to_string()
+    text(&app().base_dir).unwrap_or_else(|| "(null)".to_string())
 }
 
 fn show_hidden() -> bool {
-    (*app()).show_hidden.get()
+    app().show_hidden.get()
 }
 
 fn sidebar_view() -> c_int {
-    (*app()).sidebar_view.get()
+    app().sidebar_view.get()
 }
 
 fn set_default_size(w: c_int, h: c_int) {
-    // SAFETY: the window
-    unsafe { g::gtk_window_set_default_size(WIN.get().cast(), w, h) };
+    win().set_default_size(w, h);
 }
 
-fn n_pages() -> c_int {
-    // SAFETY: the app's notebook
-    unsafe { g::gtk_notebook_get_n_pages((*app()).notebook.ptr().cast()) }
+fn n_pages() -> u32 {
+    notebook(app()).n_pages()
 }
 
 fn hide_search_bar() {
@@ -603,120 +433,118 @@ fn navigation() {
     }
     setup();
     // Notepad: Home, Down, Right into a folder, Right to its first child, Left out
-    assert!(key(gdk::GDK_KEY_Home as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Home, 0));
     assert_eq!(selected(), "other");
-    assert!(key(gdk::GDK_KEY_Down as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(), "sub");
-    assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Right, 0));
     assert!(sel_expanded());
     wait_children(&tree_nav_selected_row(app()).expect("a selection")); // its rows read
-    assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Right, 0));
     assert_eq!(selected(), "deep");
-    assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Left, 0));
     assert_eq!(selected(), "sub");
-    assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Left, 0));
     assert!(!sel_expanded());
     // Space: a folder expanded and collapsed
-    assert!(key(gdk::GDK_KEY_space as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_space, 0));
     assert!(sel_expanded());
-    assert!(key(gdk::GDK_KEY_space as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_space, 0));
     assert!(!sel_expanded());
-    assert!(key(gdk::GDK_KEY_End as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_End, 0));
     assert_eq!(selected(), "song.mp3");
     // Vim: j, k, gg, G; t the dedicated editor (focus), C-w w the next panel
     set_mode(EDITOR_MODE_VIM);
-    assert!(key(gdk::GDK_KEY_k as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_k, 0));
     assert_eq!(selected(), "pic.png");
-    assert!(key(gdk::GDK_KEY_g as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_g, 0));
     assert_ne!(nav_prefix(), 0);
-    assert!(key(gdk::GDK_KEY_g as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_g, 0));
     assert_eq!(selected(), "other");
     assert_eq!(nav_prefix(), 0);
-    assert!(key(gdk::GDK_KEY_G as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_G, SHIFT));
     assert_eq!(selected(), "song.mp3");
-    assert!(key(gdk::GDK_KEY_k as c_uint, 0));
-    assert!(key(gdk::GDK_KEY_k as c_uint, 0));
-    assert!(key(gdk::GDK_KEY_k as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_k, 0));
+    assert!(key(gdk::GDK_KEY_k, 0));
+    assert!(key(gdk::GDK_KEY_k, 0));
     assert_eq!(selected(), "f13.txt");
     calls_clear();
-    assert!(key(gdk::GDK_KEY_t as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_t, 0));
     assert_eq!(calls(), "[side f13.txt focus]");
     calls_clear();
-    assert!(key(gdk::GDK_KEY_w as c_uint, CTRL));
-    assert!(key(gdk::GDK_KEY_w as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_w, CTRL));
+    assert!(key(gdk::GDK_KEY_w, 0));
     assert_eq!(calls(), "[next panel]");
     calls_clear();
-    assert!(key(gdk::GDK_KEY_w as c_uint, CTRL));
-    assert!(key(gdk::GDK_KEY_c as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_w, CTRL));
+    assert!(key(gdk::GDK_KEY_c, 0));
     assert_eq!(calls(), "[close tab]");
     // gt: the next tab of the notebook
-    assert!(key(gdk::GDK_KEY_g as c_uint, 0));
-    assert!(key(gdk::GDK_KEY_t as c_uint, 0));
-    // SAFETY: the app's notebook
-    assert_eq!(unsafe { g::gtk_notebook_get_current_page((*app()).notebook.ptr().cast()) }, 1);
+    assert!(key(gdk::GDK_KEY_g, 0));
+    assert!(key(gdk::GDK_KEY_t, 0));
+    assert_eq!(notebook(app()).current_page(), Some(1));
     // / and n: the search bar opens (Vim's), its text selects, n and N move
     calls_clear();
-    assert!(key(gdk::GDK_KEY_slash as c_uint, 0));
-    assert!(visible(SEARCH_BAR.get()));
+    assert!(key(gdk::GDK_KEY_slash, 0));
+    assert!(visible(search_bar()));
     assert_eq!(search_prompt(), "/");
-    // SAFETY: the search entry
-    unsafe { g::gtk_editable_set_text(search_entry().cast(), c"mp".as_ptr()) };
+    nth::<Entry>(search_bar(), 0).set_text("mp");
     assert_eq!(selected(), "movie.mp4");
-    assert!(key(gdk::GDK_KEY_n as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_n, 0));
     assert_eq!(selected(), "song.mp3");
-    assert!(key(gdk::GDK_KEY_N as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_N, SHIFT));
     assert_eq!(selected(), "movie.mp4");
     hide_search_bar();
     select_name("f13.txt");
-    assert!(key(gdk::GDK_KEY_question as c_uint, SHIFT)); // ? the help, not a search
+    assert!(key(gdk::GDK_KEY_question, SHIFT)); // ? the help, not a search
     assert!(help_visible());
-    assert!(!visible(SEARCH_BAR.get()));
-    assert!(key(gdk::GDK_KEY_question as c_uint, SHIFT));
+    assert!(!visible(search_bar()));
+    assert!(key(gdk::GDK_KEY_question, SHIFT));
     // Emacs: C-o the dedicated editor, the focus kept; C-l in turns; C-x o
     set_mode(EDITOR_MODE_EMACS);
     calls_clear();
-    assert!(key(gdk::GDK_KEY_o as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_o, CTRL));
     assert_eq!(calls(), "[side f13.txt tree]");
     calls_clear();
-    assert!(key(gdk::GDK_KEY_r as c_uint, CTRL));
-    assert!(visible(SEARCH_BAR.get()));
+    assert!(key(gdk::GDK_KEY_r, CTRL));
+    assert!(visible(search_bar()));
     assert_eq!(search_prompt(), "I-search backward: ");
     hide_search_bar();
-    assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_l, CTRL));
     assert_eq!(recenter_step(), 1);
-    assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_l, CTRL));
     assert_eq!(recenter_step(), 2);
-    assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_l, CTRL));
     assert_eq!(recenter_step(), 0);
-    assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
-    assert!(key(gdk::GDK_KEY_n as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_l, CTRL));
+    assert!(key(gdk::GDK_KEY_n, CTRL));
     assert_eq!(recenter_step(), 0);
     assert_eq!(selected(), "movie.mp4");
     calls_clear();
-    assert!(key(gdk::GDK_KEY_x as c_uint, CTRL));
-    assert!(key(gdk::GDK_KEY_q as c_uint, 0)); // the key after C-x is the prefix's
+    assert!(key(gdk::GDK_KEY_x, CTRL));
+    assert!(key(gdk::GDK_KEY_q, 0)); // the key after C-x is the prefix's
     assert_eq!(calls(), "");
     assert_eq!(nav_prefix(), 0);
-    assert!(key(gdk::GDK_KEY_x as c_uint, CTRL));
-    assert!(key(gdk::GDK_KEY_o as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_x, CTRL));
+    assert!(key(gdk::GDK_KEY_o, 0));
     assert_eq!(calls(), "[next panel]");
     // C-v / M-v pages, M-g as a prefix
-    assert!(key(gdk::GDK_KEY_less as c_uint, ALT | SHIFT));
+    assert!(key(gdk::GDK_KEY_less, ALT | SHIFT));
     assert_eq!(selected(), "other");
-    assert!(key(gdk::GDK_KEY_v as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_v, CTRL));
     assert_ne!(selected(), "other");
     // C-l's turns where the rows scroll: center, top, bottom
     set_default_size(700, 160);
     spin(300);
     select_name("f05.txt");
-    (*app()).nav_recenter_step.set(0);
-    assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
+    app().nav_recenter_step.set(0);
+    assert!(key(gdk::GDK_KEY_l, CTRL));
     spin(200);
     let center = scroll_value();
-    assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_l, CTRL));
     spin(200);
     let top = scroll_value();
-    assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_l, CTRL));
     spin(200);
     let bottom = scroll_value();
     assert!(top > center, "{top} > {center}");
@@ -731,12 +559,12 @@ fn view_keys() {
     }
     setup();
     // Hidden files, the sort
-    assert!(key(gdk::GDK_KEY_i as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_i, 0));
     assert!(show_hidden());
-    assert!(key(gdk::GDK_KEY_I as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_I, SHIFT));
     assert!(!show_hidden());
-    assert!(key(gdk::GDK_KEY_o as c_uint, 0));
-    assert_eq!((*app()).sort_mode.get(), 1);
+    assert!(key(gdk::GDK_KEY_o, 0));
+    assert_eq!(app().sort_mode.get(), 1);
     // Dialogs: a, A, r, F2, d, Delete, Ctrl+D (cancelled)
     select_name("a.txt");
     calls_clear();
@@ -747,155 +575,154 @@ fn view_keys() {
                                 "[dialog Delete File]"];
     for (k, d) in DIALOG_KEYS.iter().zip(DIALOGS) {
         calls_clear();
-        assert!(key(*k as c_uint, 0));
+        assert!(key(*k, 0));
         spin(60);
         assert_eq!(calls(), d);
     }
     calls_clear();
-    assert!(key(gdk::GDK_KEY_d as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_d, CTRL));
     spin(60);
     assert_eq!(calls(), "[dialog Add Bookmark]");
-    assert!(!key(gdk::GDK_KEY_D as c_uint, SHIFT));
+    assert!(!key(gdk::GDK_KEY_D, SHIFT));
     // R and U: not rename, not undo
     calls_clear();
-    assert!(!key(gdk::GDK_KEY_R as c_uint, SHIFT));
-    assert!(!key(gdk::GDK_KEY_U as c_uint, SHIFT));
+    assert!(!key(gdk::GDK_KEY_R, SHIFT));
+    assert!(!key(gdk::GDK_KEY_U, SHIFT));
     spin(60);
     assert_eq!(calls(), "");
     // Ctrl+Enter on a file: nothing
     let shown = base_dir();
-    assert!(key(gdk::GDK_KEY_Return as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_Return, CTRL));
     spin(100);
     assert_eq!(base_dir(), shown);
     assert_eq!(calls(), "");
-    assert!(key(gdk::GDK_KEY_r as c_uint, CTRL)); // the notes' key: nothing here
+    assert!(key(gdk::GDK_KEY_r, CTRL)); // the notes' key: nothing here
     // e: a text file in the editor; not a picture
     calls_clear();
-    assert!(key(gdk::GDK_KEY_e as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_e, 0));
     assert_eq!(calls(), "[editor a.txt]");
-    assert!(!key(gdk::GDK_KEY_e as c_uint, CTRL));
+    assert!(!key(gdk::GDK_KEY_e, CTRL));
     select_name("pic.png");
-    assert!(!key(gdk::GDK_KEY_e as c_uint, 0));
+    assert!(!key(gdk::GDK_KEY_e, 0));
     // The preview's kind when it shows the row
     let pic = at("pic.png");
     shows(Some(&pic), Some("pic.png"), FILE_KIND_TEXT);
     calls_clear();
-    assert!(key(gdk::GDK_KEY_e as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_e, 0));
     assert_eq!(calls(), "[editor pic.png]"); // no seek: no video shown
     shows(None, None, FILE_KIND_TEXT);
     // Not a folder
     select_name("other");
     calls_clear();
-    assert!(!key(gdk::GDK_KEY_e as c_uint, 0));
+    assert!(!key(gdk::GDK_KEY_e, 0));
     assert_eq!(calls(), "");
     // Space on an archive: its contents
     select_name("arch.zip");
-    assert!(key(gdk::GDK_KEY_space as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_space, 0));
     assert!(sel_expanded());
-    assert!(key(gdk::GDK_KEY_space as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_space, 0));
     // F on a file of a folder expanded: that folder
     select_name("other");
-    assert!(key(gdk::GDK_KEY_space as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_space, 0));
     wait_children(&tree_nav_selected_row(app()).expect("a selection"));
     let o = find_row(&root_row(), "o.txt").expect("the row of o.txt");
     tree_nav_select(app(), &o);
     calls_clear();
-    assert!(key(gdk::GDK_KEY_F as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_F, SHIFT));
     assert_eq!(calls(), "");
     assert_eq!(deep_folder(), "/other");
-    assert!(!key(gdk::GDK_KEY_F as c_uint, SHIFT | ALT));
+    assert!(!key(gdk::GDK_KEY_F, SHIFT | ALT));
     // Enter: open; on a folder Ctrl+Enter shows it
     select_name("sub");
-    assert!(key(gdk::GDK_KEY_Return as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_Return, CTRL));
     assert!(base_dir().ends_with("/sub"));
     // S and F: the selected folder or the file's, else the folder shown
     select_name("s.txt");
     calls_clear();
-    assert!(key(gdk::GDK_KEY_F as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_F, SHIFT));
     assert_eq!(calls(), "");
     assert_eq!(deep_folder(), "/sub");
-    assert!(!key(gdk::GDK_KEY_F as c_uint, SHIFT | CTRL));
+    assert!(!key(gdk::GDK_KEY_F, SHIFT | CTRL));
     let pages = n_pages();
-    assert!(key(gdk::GDK_KEY_S as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_S, SHIFT));
     assert_eq!(n_pages(), pages + 1);
-    assert!(!key(gdk::GDK_KEY_S as c_uint, SHIFT | ALT));
+    assert!(!key(gdk::GDK_KEY_S, SHIFT | ALT));
     select_name("deep");
     calls_clear();
-    assert!(key(gdk::GDK_KEY_F as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_F, SHIFT));
     assert_eq!(calls(), "");
     assert_eq!(deep_folder(), "/sub/deep");
     // BackSpace and Alt+Up: the parent; H and L: the history
-    assert!(key(gdk::GDK_KEY_BackSpace as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_BackSpace, 0));
     assert_eq!(base_dir(), root());
-    assert!(key(gdk::GDK_KEY_H as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_H, SHIFT));
     assert!(base_dir().ends_with("/sub"));
-    assert!(key(gdk::GDK_KEY_L as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_L, SHIFT));
     assert_eq!(base_dir(), root());
-    assert!(!key(gdk::GDK_KEY_L as c_uint, SHIFT | CTRL));
+    assert!(!key(gdk::GDK_KEY_L, SHIFT | CTRL));
     show("sub");
-    assert!(key(gdk::GDK_KEY_Up as c_uint, ALT));
+    assert!(key(gdk::GDK_KEY_Up, ALT));
     assert_eq!(base_dir(), root());
-    assert!(!key(gdk::GDK_KEY_Up as c_uint, ALT | CTRL));
+    assert!(!key(gdk::GDK_KEY_Up, ALT | CTRL));
     // u: undo
     let (from, to) = (at("m1"), at("m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
     assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
     calls_clear();
-    assert!(key(gdk::GDK_KEY_u as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_u, 0));
     assert!(calls().starts_with("[notice Renamed back to “m1”]"), "{}", calls());
     let _ = std::fs::remove_file(&from);
     // ?, Escape: the help; f: fullscreen
-    assert!(key(gdk::GDK_KEY_question as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_question, 0));
     assert!(help_visible());
-    assert!(!key(gdk::GDK_KEY_question as c_uint, CTRL));
-    assert!(key(gdk::GDK_KEY_Escape as c_uint, 0));
+    assert!(!key(gdk::GDK_KEY_question, CTRL));
+    assert!(key(gdk::GDK_KEY_Escape, 0));
     assert!(!help_visible());
-    assert!(!key(gdk::GDK_KEY_Escape as c_uint, 0));
-    assert!(key(gdk::GDK_KEY_f as c_uint, 0));
+    assert!(!key(gdk::GDK_KEY_Escape, 0));
+    assert!(key(gdk::GDK_KEY_f, 0));
     assert!(FULLSCREEN.get());
-    assert!(key(gdk::GDK_KEY_f as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_f, 0));
     assert!(!FULLSCREEN.get());
     // Ctrl+F, Ctrl+Alt+F: never fullscreen, in any mode
     for mode in [EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, EDITOR_MODE_EMACS] {
         set_mode(mode);
-        key(gdk::GDK_KEY_f as c_uint, CTRL);
+        key(gdk::GDK_KEY_f, CTRL);
         set_nav_prefix(0);
         assert!(!FULLSCREEN.get());
-        assert!(!key(gdk::GDK_KEY_f as c_uint, CTRL | ALT)); // no navigation key: let through
+        assert!(!key(gdk::GDK_KEY_f, CTRL | ALT)); // no navigation key: let through
         set_nav_prefix(0);
         assert!(!FULLSCREEN.get());
     }
     set_mode(EDITOR_MODE_NOTEPAD);
     // The key after Vim's Ctrl+W is the prefix's: i does not show the hidden files
     set_nav_prefix(NAV_PREFIX_CTRL_W);
-    assert!(key(gdk::GDK_KEY_i as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_i, 0));
     assert!(!show_hidden());
     // The view switched: Ctrl+A bookmarks, Ctrl+U notes
-    assert!(key(gdk::GDK_KEY_a as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_a, CTRL));
     assert_eq!(sidebar_view(), SIDEBAR_VIEW_BOOKMARKS);
-    assert!(key(gdk::GDK_KEY_a as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_a, CTRL));
     assert_eq!(sidebar_view(), SIDEBAR_VIEW_FILES);
-    assert!(key(gdk::GDK_KEY_u as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_u, CTRL));
     assert_eq!(sidebar_view(), SIDEBAR_VIEW_NOTES);
     // Not the files view: no file keys
-    assert!(key(gdk::GDK_KEY_i as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_i, 0));
     assert!(!show_hidden());
-    assert!(!key(gdk::GDK_KEY_H as c_uint, SHIFT));
-    assert!(!key(gdk::GDK_KEY_S as c_uint, SHIFT));
-    assert!(key(gdk::GDK_KEY_u as c_uint, CTRL));
+    assert!(!key(gdk::GDK_KEY_H, SHIFT));
+    assert!(!key(gdk::GDK_KEY_S, SHIFT));
+    assert!(key(gdk::GDK_KEY_u, CTRL));
     assert_eq!(sidebar_view(), SIDEBAR_VIEW_FILES);
-    assert!(!key(gdk::GDK_KEY_y as c_uint, 0));
+    assert!(!key(gdk::GDK_KEY_y, 0));
 }
 
-fn playing(s: *mut g::GtkMediaStream) -> bool {
-    // SAFETY: a live stream
-    unsafe { g::gtk_media_stream_get_playing(s) != 0 }
+fn playing(s: &MediaStream) -> bool {
+    s.is_playing()
 }
 
 /// The stream plays: only built with GStreamer (the program's own player);
 /// GTK's own streams in the tests (GTK_MEDIA=none) never do
-fn assert_plays(s: *mut g::GtkMediaStream) {
+fn assert_plays(s: &MediaStream) {
     #[cfg(have_gstreamer)]
     assert!(playing(s));
     #[cfg(not(have_gstreamer))]
@@ -909,110 +736,106 @@ fn preview_keys() {
     setup();
     let app = app();
     select_name("movie.mp4");
-    media_begin();
+    let media = media_begin();
     // A video shown: space and p play it and pause it (no main loop in
     // between: the stream's own news, an error on this file, comes later);
     // not raw, not without a name
-    let shown = cstr(&at("movie.mp4"));
+    let shown = at("movie.mp4");
     shows(Some(&at("movie.mp4")), Some("movie.mp4"), FILE_KIND_VIDEO);
     render_video_preview(app, b"movie.mp4", shown.as_bytes());
-    assert!(press(gdk::GDK_KEY_space as c_uint, 0));
-    assert_plays(video_stream());
-    assert!(press(gdk::GDK_KEY_p as c_uint, 0));
-    assert!(!playing(video_stream()));
-    assert!(press(gdk::GDK_KEY_P as c_uint, SHIFT));
-    assert_plays(video_stream());
-    // SAFETY: a live stream
-    unsafe { g::gtk_media_stream_pause(video_stream()) };
+    assert!(press(gdk::GDK_KEY_space, 0));
+    assert_plays(&media.video);
+    assert!(press(gdk::GDK_KEY_p, 0));
+    assert!(!playing(&media.video));
+    assert!(press(gdk::GDK_KEY_P, SHIFT));
+    assert_plays(&media.video);
+    media.video.pause();
     assert_eq!(calls(), "");
-    // SAFETY: the app
-    unsafe { preview_state_set_detected(app, FILE_KIND_AUDIO, null(), null()) };
+    set_kind(FILE_KIND_AUDIO);
     // The audio player: no file loaded, nothing to play
-    let stream = audio_stream();
-    assert!(key(gdk::GDK_KEY_p as c_uint, 0));
-    assert!(!playing(stream));
+    assert!(key(gdk::GDK_KEY_p, 0));
+    assert!(!playing(&media.audio));
     // A file loaded: p plays it, then pauses it (no main loop in between:
     // the stream's own news, an error on this text, comes later)
     let song = at("song.ogg");
     // (the C ignored the result)
     let _ = std::fs::write(&song, "not a song");
     render_audio_preview(app, b"song.ogg", song.as_bytes());
-    assert!(press(gdk::GDK_KEY_p as c_uint, 0));
-    assert_plays(stream);
-    assert!(press(gdk::GDK_KEY_p as c_uint, 0));
-    assert!(!playing(stream));
-    assert!(!playing(video_stream()));
+    assert!(press(gdk::GDK_KEY_p, 0));
+    assert_plays(&media.audio);
+    assert!(press(gdk::GDK_KEY_p, 0));
+    assert!(!playing(&media.audio));
+    assert!(!playing(&media.video));
     assert_eq!(calls(), "");
-    media_end();
+    media_end(media);
     let _ = std::fs::remove_file(&song);
-    preview_state_set_raw(app, 1);
-    assert!(!key(gdk::GDK_KEY_p as c_uint, 0));
-    preview_state_set_raw(app, 0);
+    preview_state::preview_state_set_raw(app, 1);
+    assert!(!key(gdk::GDK_KEY_p, 0));
+    preview_state::preview_state_set_raw(app, 0);
     shows(Some("/x/song.ogg"), None, FILE_KIND_AUDIO); // no name
-    assert!(!key(gdk::GDK_KEY_p as c_uint, 0));
-    assert!(key(gdk::GDK_KEY_space as c_uint, 0)); // taken all the same
+    assert!(!key(gdk::GDK_KEY_p, 0));
+    assert!(key(gdk::GDK_KEY_space, 0)); // taken all the same
     // m: raw, on a renderable kind only, the preview rendered again
     shows(Some("/x/b.md"), Some("b.md"), FILE_KIND_MARKDOWN);
     calls_clear();
-    assert!(key(gdk::GDK_KEY_m as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_m, 0));
     assert_eq!(calls(), "[layout][stale]");
-    assert!(preview_state_raw(app) != 0);
+    assert!(preview_state::preview_state_raw(app) != 0);
     calls_clear();
-    assert!(key(gdk::GDK_KEY_M as c_uint, SHIFT));
+    assert!(key(gdk::GDK_KEY_M, SHIFT));
     assert_eq!(calls(), "[layout][stale]");
-    assert_eq!(preview_state_raw(app), 0);
+    assert_eq!(preview_state::preview_state_raw(app), 0);
     shows(Some("/x/b.md"), None, FILE_KIND_MARKDOWN); // no name
-    assert!(!key(gdk::GDK_KEY_m as c_uint, 0));
+    assert!(!key(gdk::GDK_KEY_m, 0));
     shows(Some("/x/b.bin"), Some("b.bin"), FILE_KIND_BINARY);
-    assert!(!key(gdk::GDK_KEY_m as c_uint, 0));
-    assert_eq!(preview_state_raw(app), 0);
+    assert!(!key(gdk::GDK_KEY_m, 0));
+    assert_eq!(preview_state::preview_state_raw(app), 0);
     // + on a picture: its zoom
-    // SAFETY: the app
-    unsafe { preview_state_set_detected(app, FILE_KIND_IMAGE, null(), null()) };
+    set_kind(FILE_KIND_IMAGE);
     calls_clear();
     set_nav_prefix(1);
-    assert!(key(gdk::GDK_KEY_plus as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_plus, 0));
     assert_eq!(calls(), "[stale]");
-    assert_eq!(preview_state_zoom(app), 1.25);
+    assert_eq!(preview_state::preview_state_zoom(app), 1.25);
     assert_eq!(nav_prefix(), 0);
-    assert!(!key(gdk::GDK_KEY_plus as c_uint, CTRL));
+    assert!(!key(gdk::GDK_KEY_plus, CTRL));
     // After Vim's Ctrl+W, + is the prefix's: no zoom
     set_mode(EDITOR_MODE_VIM);
     set_nav_prefix(NAV_PREFIX_CTRL_W);
     calls_clear();
-    assert!(key(gdk::GDK_KEY_plus as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_plus, 0));
     assert_eq!(calls(), "");
-    assert_eq!(preview_state_zoom(app), 1.25);
+    assert_eq!(preview_state::preview_state_zoom(app), 1.25);
     set_mode(EDITOR_MODE_NOTEPAD);
     // Left on the video shown, the selected row's (sub/s.txt, a video for
     // the preview): a seek, taken by the real player with the file loaded
     // (seekable or not); without it, Left goes up to the folder
     let movie = at("movie.mp4");
     select_name("sub");
-    assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Right, 0));
     wait_children(&tree_nav_selected_row(app).expect("a selection"));
-    assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
-    assert!(key(gdk::GDK_KEY_Down as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Right, 0));
+    assert!(key(gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(), "s.txt");
     let nested = at("sub/s.txt");
     shows(Some(&nested), Some("s.txt"), FILE_KIND_VIDEO);
-    media_begin();
+    let media = media_begin();
     render_video_preview(app, b"s.txt", nested.as_bytes());
     calls_clear();
-    assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Left, 0));
     assert_eq!(selected(), "s.txt");
     video_preview_stop(app); // no file: not taken
-    assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Left, 0));
     assert_eq!(selected(), "sub");
     assert_eq!(calls(), "");
-    assert!(key(gdk::GDK_KEY_Left as c_uint, 0)); // folded again
+    assert!(key(gdk::GDK_KEY_Left, 0)); // folded again
     assert!(!sel_expanded());
-    media_end();
+    media_end(media);
     shows(Some(&movie), Some("movie.mp4"), FILE_KIND_VIDEO);
     // Not the row shown, or a prefix pending: no seek
     select_name("a.txt");
     calls_clear();
-    assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_Right, 0));
     assert_eq!(calls(), "");
     shows(None, None, FILE_KIND_TEXT);
 }
@@ -1025,33 +848,33 @@ fn unlock_and_views() {
     let app = app();
     select_name("sub");
     // After the game mode's unlock, Return or Space is eaten once
-    (*app).game_mode_just_unlocked.set(true);
-    assert!(key(gdk::GDK_KEY_space as c_uint, 0));
-    assert!(!{ (*app).game_mode_just_unlocked.get() });
+    app.game_mode_just_unlocked.set(true);
+    assert!(key(gdk::GDK_KEY_space, 0));
+    assert!(!app.game_mode_just_unlocked.get());
     assert!(!sel_expanded());
-    (*app).game_mode_just_unlocked.set(true);
-    assert!(key(gdk::GDK_KEY_Down as c_uint, 0));
-    assert!(!{ (*app).game_mode_just_unlocked.get() });
+    app.game_mode_just_unlocked.set(true);
+    assert!(key(gdk::GDK_KEY_Down, 0));
+    assert!(!app.game_mode_just_unlocked.get());
     assert_ne!(selected(), "sub");
     // The bookmarks view's keys go to it; o sorts it
     explorer_set_view(app, SIDEBAR_VIEW_BOOKMARKS);
     calls_clear();
-    assert!(key(gdk::GDK_KEY_a as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_a, 0));
     spin(60);
     assert_eq!(calls(), "[dialog Add Bookmark]");
-    assert!(key(gdk::GDK_KEY_o as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_o, 0));
     // Ctrl+Enter on a bookmark of a folder: no folder row, nothing
     bookmarks_add_fixed_at(app, b"Sub", at("sub").as_bytes(), 0);
     assert_eq!(selected(), "Sub");
     let shown = base_dir();
-    assert!(key(gdk::GDK_KEY_Return as c_uint, CTRL));
+    assert!(key(gdk::GDK_KEY_Return, CTRL));
     spin(100);
     assert_eq!(base_dir(), shown);
     // The notes view: r edits the note, F2 too
     explorer_set_view(app, SIDEBAR_VIEW_NOTES);
-    assert!(key(gdk::GDK_KEY_F2 as c_uint, 0));
-    assert!(key(gdk::GDK_KEY_o as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_F2, 0));
+    assert!(key(gdk::GDK_KEY_o, 0));
     // The machines view: t its terminal
     explorer_set_view(app, SIDEBAR_VIEW_REMOTE);
-    assert!(key(gdk::GDK_KEY_F5 as c_uint, 0));
+    assert!(key(gdk::GDK_KEY_F5, 0));
 }

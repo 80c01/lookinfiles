@@ -452,7 +452,7 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
 
 /// (gint) of a double as x86 converts it (out of range and NaN: INT_MIN)
 fn to_int(x: f64) -> c_int {
-    if x.is_nan() || x >= 2147483648.0 || x < -2147483648.0 {
+    if x.is_nan() || !(-2147483648.0..2147483648.0).contains(&x) {
         c_int::MIN
     } else {
         x as c_int
@@ -499,7 +499,7 @@ fn add_run_spans(e: &mut Emit, start: c_int, end: c_int, r: &DocRun, in_table: b
     }
     let size = if r.size > 0.0 { r.size } else { e.default_size };
     let scale = clamp(size / e.default_size, 0.5, 4.0);
-    if r.vert == 0 && (scale < 0.99 || scale > 1.01) {
+    if r.vert == 0 && !(0.99..=1.01).contains(&scale) {
         doc.add_arg_span(start, end, STYLE_SCALE, glib::ascii_formatd(c"%.3f", scale).as_bytes());
     }
 }

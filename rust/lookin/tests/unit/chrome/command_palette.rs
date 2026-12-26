@@ -9,31 +9,24 @@
 //! are the real ones (the editor tab is a fake one). Needs a display:
 //! skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
-use lookin::core::app_types::Tab;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, notice, spin};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::editor::tab_new;
+use crate::support::gui::{all_of, capture_key, children, find, first, is, label_text, last, to, visible};
+use crate::support::{poll, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
+use gtk4::prelude::*;
+use gtk4::{glib, Label, ListView, SearchEntry, SingleSelection, StringObject, Window};
 use lookin::chrome::command_palette::command_palette_show;
 use lookin::chrome::preferences::preferences_show;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_QUIT};
-use lookin::core::app_types::EditorMode;
+use lookin::core::app_types::{App, EditorMode, Tab};
 use lookin::core::settings_store::Settings;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use lookin::widgets::dialog::*;
-use crate::support::dialog::*;
+use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "command_palette",
@@ -44,18 +37,19 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// AppResponse (dialog.h)
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE};
-
 thread_local! {
-    static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-    static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
-    static TAB: RefCell<Option<Tab>> = const { RefCell::new(None) };
+    static WORLD: RefCell<Option<World>> = const { RefCell::new(None) };
+    static QUITS: Cell<i32> = const { Cell::new(0) };
     static PREFS_SECTION: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// The query the entry last reported
-    static REPORTED: RefCell<Option<String>> = const { RefCell::new(None) };
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// The application of the suite, made once
+#[derive(Clone)]
+struct World {
+    app: App,
+    win: Window,
+    tab: Tab,
 }
 
 fn init() {
@@ -64,297 +58,140 @@ fn init() {
     setenv("HOME", root.to_str().unwrap());
     setenv("XDG_CONFIG_HOME", root.to_str().unwrap());
     setenv("XDG_DATA_HOME", root.to_str().unwrap());
-    ROOT.with(|r| *r.borrow_mut() = Some(root));
+    ROOT.set(Some(root));
 }
 
 fn fini() {
-    if let Some(root) = ROOT.with(|r| r.borrow_mut().take()) {
-        let _ = std::process::Command::new("rm").arg("-rf").arg(root).status();
+    if let Some(root) = ROOT.take() {
+        let _ = std::fs::remove_dir_all(root);
     }
 }
 
-fn app() -> App {
-    APP.get().expect("the application")
-}
-
-fn win() -> *mut GtkWidget {
-    WIN.get()
-}
-
-fn events() -> String {
-    EVENTS.with(|e| e.borrow().clone())
-}
-
-fn prefs_section() -> Option<String> {
-    PREFS_SECTION.with(|s| s.borrow().clone())
-}
-
-fn find_nth(w: *mut GtkWidget, t: glib::ffi::GType, n: &mut i32) -> *mut GtkWidget {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(w.cast(), t) != 0 {
-            let hit = *n == 0;
-            *n -= 1;
-            if hit {
-                return w;
-            }
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find_nth(c, t, n);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn nth(w: *mut GtkWidget, t: glib::ffi::GType, mut n: i32) -> *mut GtkWidget {
-    find_nth(w, t, &mut n)
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+fn world() -> World {
+    WORLD.with_borrow(Clone::clone).expect("the application")
 }
 
 fn on_quit(_a: App) {
-    EVENTS.with(|e| e.borrow_mut().push_str("[quit]"));
+    QUITS.set(QUITS.get() + 1);
 }
 
-/// The palette shown on the window, or NULL
-fn palette() -> *mut GtkWidget {
-    // SAFETY: the window and its widgets
-    unsafe {
-        let r = g::gtk_window_get_child(win().cast());
-        let mut found = null_mut();
-        let mut i = 0;
-        loop {
-            let d = nth(r, app_dialog_get_type(), i);
-            if d.is_null() {
-                break;
-            }
-            if g::gtk_widget_get_visible(d) != 0 && !nth(d, g::gtk_search_entry_get_type(), 0).is_null() {
-                found = d;
-            }
-            i += 1;
-        }
-        found
-    }
+/// The dialogs shown on the window
+fn dialogs() -> Vec<AppDialog> {
+    all_of::<AppDialog>(world().win).into_iter().filter(|d| visible(d)).collect()
+}
+
+/// The palette shown on the window
+fn palette() -> Option<AppDialog> {
+    dialogs().into_iter().rfind(|d| find::<SearchEntry>(d).is_some())
 }
 
 /// A Preferences dialog: its section noted, cancelled
-unsafe extern "C" fn drive(_data: gffi::gpointer) -> gffi::gboolean {
-    // SAFETY: the window and its widgets
-    unsafe {
-        let r = g::gtk_window_get_child(win().cast());
-        let mut i = 0;
-        loop {
-            let d = nth(r, app_dialog_get_type(), i);
-            if d.is_null() {
-                break;
-            }
-            i += 1;
-            let stack = nth(d, g::gtk_stack_get_type(), 0);
-            if g::gtk_widget_get_visible(d) == 0 || stack.is_null() {
-                continue;
-            }
-            let name = borrowed(g::gtk_stack_get_visible_child_name(stack.cast())).map(str::to_owned);
-            PREFS_SECTION.with(|s| *s.borrow_mut() = name);
-            app_dialog_response(d.cast(), APP_RESPONSE_CANCEL);
-            break;
+fn drive() {
+    for d in dialogs() {
+        if let Some(stack) = find::<gtk4::Stack>(&d) {
+            PREFS_SECTION.set(stack.visible_child_name().map(Into::into));
+            return d.response(APP_RESPONSE_CANCEL);
         }
     }
-    gffi::G_SOURCE_CONTINUE
 }
 
-fn entry() -> *mut GtkWidget {
-    // SAFETY: GTK types
-    nth(palette(), unsafe { g::gtk_search_entry_get_type() }, 0)
+fn entry() -> SearchEntry {
+    find(palette().expect("the palette")).unwrap()
 }
 
-fn list() -> *mut GtkWidget {
-    // SAFETY: GTK types
-    nth(palette(), unsafe { g::gtk_list_view_get_type() }, 0)
+fn list() -> ListView {
+    find(palette().expect("the palette")).unwrap()
 }
 
-fn selection() -> *mut g::GtkSingleSelection {
-    // SAFETY: the palette's list view
-    unsafe { g::gtk_list_view_get_model(list().cast()).cast() }
+fn selection() -> SingleSelection {
+    list().model().and_downcast().unwrap()
 }
 
-fn n_listed() -> c_uint {
-    // SAFETY: the list's model
-    unsafe { gio::g_list_model_get_n_items(selection().cast()) }
+fn n_listed() -> u32 {
+    selection().n_items()
 }
 
-fn selected() -> c_uint {
-    // SAFETY: the list's model
-    unsafe { g::gtk_single_selection_get_selected(selection()) }
+fn selected() -> u32 {
+    selection().selected()
 }
 
-fn listed(pos: c_uint) -> String {
-    // SAFETY: an item of the list's model, kept by the model
-    unsafe {
-        let o = gio::g_list_model_get_item(selection().cast(), pos);
-        let s = borrowed(g::gtk_string_object_get_string(o.cast())).unwrap().to_owned();
-        gobject::g_object_unref(o.cast());
-        s
-    }
-}
-
-unsafe extern "C" fn on_changed(e: *mut g::GtkSearchEntry, _data: gffi::gpointer) {
-    // SAFETY: the entry
-    let t = unsafe { borrowed(g::gtk_editable_get_text(e.cast())) }.map(str::to_owned);
-    REPORTED.with(|r| *r.borrow_mut() = t);
-}
-
-fn entry_text() -> Option<String> {
-    // SAFETY: the palette's entry
-    unsafe { borrowed(g::gtk_editable_get_text(entry().cast())) }.map(str::to_owned)
+fn listed(pos: u32) -> String {
+    selection().item(pos).and_downcast::<StringObject>().unwrap().string().into()
 }
 
 /// q typed, once the entry reports it (after its search delay; replacing
 /// the text reports the empty text at once on the way)
-fn query(q: &str) {
-    assert_ne!(entry_text().as_deref(), Some(q));
-    REPORTED.with(|r| *r.borrow_mut() = None);
-    let c = cstr(q);
-    // SAFETY: the entry; a handler of search-changed's signature,
-    // disconnected here
-    unsafe {
-        let handler: unsafe extern "C" fn(*mut g::GtkSearchEntry, gffi::gpointer) = on_changed;
-        let id = gobject::g_signal_connect_data(
-            entry().cast(),
-            c"search-changed".as_ptr(),
-            Some(std::mem::transmute::<unsafe extern "C" fn(*mut g::GtkSearchEntry, gffi::gpointer), unsafe extern "C" fn()>(handler)),
-            null_mut(),
-            None,
-            0,
-        );
-        g::gtk_editable_set_text(entry().cast(), c.as_ptr());
-        let end = Instant::now() + Duration::from_secs(5);
-        while REPORTED.with(|r| r.borrow().as_deref() != Some(q)) && Instant::now() < end {
-            if gffi::g_main_context_iteration(null_mut(), 0) == 0 {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-        gobject::g_signal_handler_disconnect(entry().cast(), id);
-    }
-    assert_eq!(REPORTED.with(|r| r.borrow().clone()).as_deref(), Some(q));
+fn query(q: &'static str) {
+    let entry = entry();
+    assert_ne!(entry.text(), q);
+    let reported = std::rc::Rc::new(Cell::new(false));
+    let seen = reported.clone();
+    let id = entry.connect_search_changed(move |e| seen.set(e.text() == q));
+    entry.set_text(q);
+    assert!(poll(|| reported.get()));
+    entry.disconnect(id);
 }
 
-fn key(keyval: c_int, state: c_uint) -> bool {
-    let mut handled: gffi::gboolean = 0;
-    // SAFETY: the entry's controllers (kept by it); key-pressed (guint,
-    // guint, GdkModifierType) returns a gboolean
-    unsafe {
-        let ctl = g::gtk_widget_observe_controllers(entry());
-        // The count read again each time: Escape destroys the entry
-        let mut i = 0;
-        while i < gio::g_list_model_get_n_items(ctl) {
-            let c = gio::g_list_model_get_item(ctl, i);
-            i += 1;
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0
-                && g::gtk_event_controller_get_propagation_phase(c.cast()) == g::GTK_PHASE_CAPTURE
-            {
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, state, &mut handled as *mut gffi::gboolean);
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(ctl.cast());
-    }
-    handled != 0
+fn key(keyval: i32, state: u32) -> bool {
+    capture_key(entry(), keyval, state)
 }
 
 /// The markup and the keys of the row drawn for the command listed first
 /// (the list view's rows are recycled: found by their text)
 fn first_row() -> (String, String) {
     let want = listed(0);
-    let mut markup = None;
-    let mut keys = None;
-    // SAFETY: the list's rows and their labels
-    unsafe {
-        let mut row = g::gtk_widget_get_first_child(list());
-        while !row.is_null() {
-            let bx = g::gtk_widget_get_first_child(row);
-            if !bx.is_null() && g::gtk_widget_get_visible(row) != 0 {
-                let label = g::gtk_widget_get_first_child(bx);
-                if gobject::g_type_check_instance_is_a(label.cast(), g::gtk_label_get_type()) != 0
-                    && borrowed(g::gtk_label_get_text(label.cast())) == Some(want.as_str())
-                {
-                    markup = borrowed(g::gtk_label_get_label(label.cast())).map(str::to_owned);
-                    keys = borrowed(g::gtk_label_get_text(g::gtk_widget_get_last_child(bx).cast())).map(str::to_owned);
-                }
-            }
-            row = g::gtk_widget_get_next_sibling(row);
+    for row in children(list()).into_iter().filter(|r| visible(r)) {
+        let Some(bx) = row.first_child() else { continue };
+        let label = first(&bx);
+        if is::<Label>(&label) && label_text(&label) == want {
+            return (to::<Label>(label).label().into(), label_text(last(&bx)));
         }
     }
-    assert!(markup.is_some());
-    (markup.unwrap(), keys.unwrap())
+    panic!("no row for {want}");
 }
 
 fn setup() {
-    if APP.get().is_some() {
+    if WORLD.with_borrow(Option::is_some) {
         return;
     }
-    EVENTS.with(|e| e.borrow_mut().clear());
-    // SAFETY: a zeroed AppData and EditorTab (as g_new0 and a static),
-    // kept to the end; GTK initialized
-    unsafe {
-        let app = crate::support::app::app_new();
-        (*app).num_workspaces.set(1);
-        (*app).settings.set(Settings::default());
-        let tab = crate::support::editor::tab_new(None, None);
-        (*tab).view.set_ptr(g::gtk_text_view_new());
-        (*tab).name.set(lookin::glib::take(gffi::g_strdup(c"tab.txt".as_ptr())).as_deref());
-        TAB.set(Some(tab.clone()));
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(bx.cast(), (*tab).view.ptr());
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 820, 610);
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
-        g::gtk_window_present(win.cast());
-        (*app).window.set_ptr(win.cast());
-        WIN.set(win);
-        APP.set(Some(app));
-        app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
-        gffi::g_timeout_add(10, Some(drive), null_mut());
-    }
+    let app = app_new();
+    app.num_workspaces.set(1);
+    app.settings.set(Settings::default());
+    let tab = tab_new(None, None);
+    let view = gtk4::TextView::new();
+    tab.view.set(Some(view.upcast_ref()));
+    tab.name.set(Some(b"tab.txt"));
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    bx.append(&view);
+    let win = Window::builder().default_width(820).default_height(610).build();
+    win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
+    win.present();
+    app.window.set(Some(&win));
+    app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
+    WORLD.set(Some(World { app, win, tab }));
+    glib::timeout_add_local(Duration::from_millis(10), || {
+        drive();
+        glib::ControlFlow::Continue
+    });
 }
 
 fn set_tab(present: bool, mode: EditorMode) {
-    let tab = TAB.with_borrow(Clone::clone).expect("the suite's tab");
-    {
-        (*app()).editors.borrow_mut().clear();
-        (*app()).editors.borrow_mut().clear();
-        if present {
-            crate::support::editor::list_push(&(*app()).editors, &tab);
-        }
-        let held = present.then(|| tab.clone());
-        (*app()).set_last_focused(held.as_ref());
-        (*tab).mode.set(mode);
-    }
+    let World { app, tab, .. } = world();
+    app.set_last_focused(present.then_some(&tab));
+    *app.editors.borrow_mut() = if present { vec![tab.clone()] } else { Vec::new() };
+    tab.mode.set(mode);
 }
 
 fn close_palette() {
-    if !palette().is_null() {
-        // SAFETY: a live dialog
-        unsafe { app_dialog_response(palette().cast(), APP_RESPONSE_CANCEL) };
+    if let Some(p) = palette() {
+        p.response(APP_RESPONSE_CANCEL);
     }
     spin(20);
-    assert!(palette().is_null());
+    assert!(palette().is_none());
 }
 
 fn show() {
-    command_palette_show(app());
+    command_palette_show(world().app);
 }
 
 fn not_shown() {
@@ -362,24 +199,14 @@ fn not_shown() {
         return;
     }
     setup();
-    // SAFETY: NULL, a zeroed AppData, the suite's AppData; the dialog
-    // destroyed here
-    unsafe {
-        let bare = crate::support::app::app_new();
-        command_palette_show(bare);
-        assert!(palette().is_null());
-        let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window.ptr());
-        app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
-        app_dialog_present(other.cast());
-        show();
-        assert!(palette().is_null());
-        app_dialog_destroy(other.cast());
-    }
-}
-
-fn placeholder() -> Option<String> {
-    // SAFETY: the palette's entry
-    unsafe { borrowed(g::gtk_search_entry_get_placeholder_text(entry().cast())) }.map(str::to_owned)
+    command_palette_show(app_new());
+    assert!(palette().is_none());
+    let other = AppDialog::new(Some("Other"), Some(&world().win));
+    other.add_button("_Close", APP_RESPONSE_CLOSE);
+    other.present();
+    show();
+    assert!(palette().is_none());
+    other.destroy();
 }
 
 fn listed_case() {
@@ -390,8 +217,8 @@ fn listed_case() {
     // No tab: the commands that need none, in the table's order
     set_tab(false, EDITOR_MODE_NOTEPAD);
     show();
-    assert!(!palette().is_null());
-    assert_eq!(placeholder().as_deref(), Some("Type part of a command"));
+    assert!(palette().is_some());
+    assert_eq!(entry().placeholder_text().as_deref(), Some("Type part of a command"));
     assert_eq!(n_listed(), 12);
     assert_eq!(listed(0), "Stop Debugging");
     assert_eq!(listed(11), "Quit");
@@ -439,7 +266,7 @@ fn query_case() {
     // Nothing to move or run
     assert!(key(gdk::GDK_KEY_Down, 0));
     assert!(key(gdk::GDK_KEY_Return, 0));
-    assert!(!palette().is_null());
+    assert!(palette().is_some());
     query("");
     assert_eq!(n_listed(), 55);
     close_palette();
@@ -474,12 +301,11 @@ fn keys() {
     assert!(!key(gdk::GDK_KEY_q, gdk::GDK_CONTROL_MASK));
     assert!(key(gdk::GDK_KEY_Escape, 0));
     spin(20);
-    assert!(palette().is_null());
+    assert!(palette().is_none());
 }
 
 fn respond_run() {
-    // SAFETY: the palette shown
-    unsafe { app_dialog_response(palette().cast(), 1) };
+    palette().expect("the palette").response(1);
 }
 
 fn run() {
@@ -491,17 +317,16 @@ fn run() {
     // Enter runs the selection
     show();
     query("quit");
-    EVENTS.with(|e| e.borrow_mut().clear());
+    QUITS.set(0);
     assert!(key(gdk::GDK_KEY_Return, 0));
-    assert_eq!(events(), "[quit]");
-    assert!(palette().is_null());
+    assert_eq!(QUITS.get(), 1);
+    assert!(palette().is_none());
     // Run: Stop Task, none running
     show();
     query("stop task");
     respond_run();
-    assert!(palette().is_null());
-    // SAFETY: the suite's AppData
-    assert_eq!(unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())) }, Some("No task is running"));
+    assert!(palette().is_none());
+    assert_eq!(notice(world().app).as_deref(), Some("No task is running"));
     // The last run first, then the one before, then the table
     show();
     assert_eq!(listed(0), "Stop Task");
@@ -509,14 +334,13 @@ fn run() {
     assert_eq!(listed(2), "Stop Debugging");
     close_palette();
     // A row activated: Themes, the Appearance page (another section shown last)
-    preferences_show(app(), Some("clock"));
-    assert_eq!(prefs_section().as_deref(), Some("clock"));
+    preferences_show(world().app, Some("clock"));
+    assert_eq!(PREFS_SECTION.with_borrow(Clone::clone).as_deref(), Some("clock"));
     show();
     query("themes");
-    // SAFETY: the palette's list view; activate takes a guint
-    unsafe { gobject::g_signal_emit_by_name(list().cast(), c"activate".as_ptr(), 0 as c_uint) };
-    assert_eq!(prefs_section().as_deref(), Some("appearance"));
-    assert!(palette().is_null());
+    list().emit_by_name::<()>("activate", &[&0u32]);
+    assert_eq!(PREFS_SECTION.with_borrow(Clone::clone).as_deref(), Some("appearance"));
+    assert!(palette().is_none());
     // A command of a tab closed meanwhile: not run, not remembered
     set_tab(true, EDITOR_MODE_NOTEPAD);
     show();
@@ -524,7 +348,7 @@ fn run() {
     assert_eq!(listed(0), "Toggle Word Wrap");
     set_tab(false, EDITOR_MODE_NOTEPAD);
     respond_run();
-    assert!(palette().is_null());
+    assert!(palette().is_none());
     set_tab(true, EDITOR_MODE_NOTEPAD);
     show();
     assert_eq!(listed(0), "Themes and Fonts…");

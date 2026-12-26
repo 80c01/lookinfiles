@@ -446,7 +446,7 @@ pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: c_int) {
     popover.set_position(gtk4::PositionType::Bottom);
     popover.set_halign(gtk4::Align::Start);
     popover.set_can_focus(false);
-    popover.set_parent(&*entry_w);
+    popover.set_parent(entry_w);
     let focus = gtk4::EventControllerFocus::new();
     let s = Rc::new(Suggest {
         kind,

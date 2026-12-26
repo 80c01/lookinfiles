@@ -553,7 +553,7 @@ fn pair_of(pair: &gtk4::Widget) -> Option<Rc<Pair>> {
 }
 
 fn pair_side_by_side(width: c_int) -> bool {
-    width < 0 || width >= 2 * PAIR_MIN_WIDTH + PAIR_SPACING
+    !(0..2 * PAIR_MIN_WIDTH + PAIR_SPACING).contains(&width)
 }
 
 fn kids(widget: &gtk4::Widget) -> [Option<gtk4::Widget>; 2] {

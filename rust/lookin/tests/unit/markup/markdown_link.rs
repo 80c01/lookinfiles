@@ -5,9 +5,9 @@
 //! not at the end of a selection), the hand cursor over links. Needs a
 //! display: skipped without one.
 
-use crate::support::display::{no_display, window};
+use crate::support::display::no_display;
+use crate::support::gui::window;
 use crate::support::{iterate, setenv, Suite};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use lookin::markup::markdown_link::*;
 use std::cell::RefCell;
@@ -150,9 +150,7 @@ fn click() {
     }
     FOLLOWED.with_borrow_mut(String::clear);
     let view = new_view("plain text then a link");
-    let widget: *mut gtk4::ffi::GtkWidget = view.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    // SAFETY: a new view without a parent
-    let win: gtk4::Window = unsafe { from_glib_none(window(widget).cast::<gtk4::ffi::GtkWindow>()) };
+    let win = window(&view);
     let buf = view.buffer();
     attach(&view, "c");
     add(&buf, 18, 22, "target.md");

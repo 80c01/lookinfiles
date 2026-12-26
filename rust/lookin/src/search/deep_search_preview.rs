@@ -138,7 +138,7 @@ impl DeepSearchPreview {
     /// application's data
     pub fn new(app: App, page: &gtk4::Widget, list: &DeepSearchList) -> Self {
         let inner = Rc::new(Inner {
-            app: app,
+            app,
             page: page.downgrade(),
             list: list.clone(),
             shown_in: RefCell::default(),

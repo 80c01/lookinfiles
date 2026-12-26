@@ -702,7 +702,7 @@ impl ThemesPage {
         b.append(&grid);
 
         let page = Rc::new(Page {
-            app: app,
+            app,
             widget: b,
             list: list.clone(),
             edit_btn,

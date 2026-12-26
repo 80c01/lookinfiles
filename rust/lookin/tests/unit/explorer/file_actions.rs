@@ -13,34 +13,27 @@
 //! delete for good. The files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use gtk4::prelude::ObjectType as _;
-use lookin::core::app_types::App;
-use crate::support::app::{app_new, gstr};
+use crate::support::app::{app_new, new_tree, new_window, spin, while_ticking};
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, children, has_class};
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::{setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Button, Entry, Label, Widget, Window};
 use lookin::core::app_events::app_events_free;
+use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
-use crate::support::editor_raw::editor_set_open_hook;
+use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_actions::*;
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "file_actions",
@@ -50,15 +43,9 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-// APP_RESPONSE_* (widgets/dialog.h)
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-// SidebarView (core/app_types.rs)
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
 const HOST: &str = "file-actions-test-host";
 const REMOTE: &str = "/virtual/fa";
-
-type W = *mut GtkWidget;
 
 static ROOT: OnceLock<String> = OnceLock::new();
 
@@ -69,7 +56,7 @@ type Answer = (Option<&'static str>, Option<&'static str>, i32);
 thread_local! {
     /// The dialogs and the files opened
     static SEEN: RefCell<String> = const { RefCell::new(String::new()) };
-    static WIN: Cell<W> = const { Cell::new(null_mut()) };
+    static WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
     static ANSWERS: RefCell<Vec<Answer>> = const { RefCell::new(Vec::new()) };
     static NEXT: Cell<usize> = const { Cell::new(0) };
 }
@@ -105,8 +92,7 @@ fn init() {
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /file_actions \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let p = cstr(program.to_str().unwrap());
-    ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(Some(program.to_str().unwrap().as_bytes()));
     editor_set_open_hook(Some(on_open));
     ROOT.set(root.to_str().unwrap().to_string()).unwrap();
 }
@@ -122,120 +108,69 @@ fn seen_push(s: &str) {
     SEEN.with_borrow_mut(|seen| seen.push_str(s));
 }
 
-fn s(p: *const c_char) -> &'static str {
-    // SAFETY: NULL or a live C string
-    unsafe { borrowed(p) }.unwrap_or("")
-}
-
 /// The editor's open hook (a file without a tab): the file opened
-unsafe fn on_open(_app: App, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
-    let full = s(full);
-    seen_push(&format!("[open {} {}]", s(name), full.strip_prefix(root()).unwrap_or(full)));
-    1
+fn on_open(_app: App, name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> bool {
+    let full = std::str::from_utf8(full).unwrap();
+    let name = String::from_utf8_lossy(name.unwrap_or_default());
+    seen_push(&format!("[open {name} {}]", full.strip_prefix(root()).unwrap_or(full)));
+    true
 }
 
-fn is_a(w: W, t: gffi::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
+fn find_dialog() -> Option<AppDialog> {
+    all_of(win()).pop()
 }
 
-fn children(w: W) -> Vec<W> {
-    crate::support::widget_tree::children(w)
-}
-
-fn find_dialog(w: W) -> W {
-    let mut found = if is_a(w, app_dialog_get_type()) { w } else { null_mut() };
-    for c in children(w) {
-        let inner = find_dialog(c);
-        if !inner.is_null() {
-            found = inner;
-        }
+fn describe(w: &Widget, out: &mut String) {
+    if w.is::<Entry>() {
+        return;
     }
-    found
-}
-
-fn describe(w: W, out: &mut String, entries: &mut Vec<W>) {
-    // SAFETY: live widgets
-    unsafe {
-        if is_a(w, g::gtk_entry_get_type()) {
-            entries.push(w);
-            return;
-        }
-        if is_a(w, g::gtk_button_get_type()) {
-            let star = if g::gtk_widget_has_css_class(w, c"default".as_ptr()) != 0 { "*" } else { "" };
-            out.push_str(&format!(" <{}{}>", s(g::gtk_button_get_label(w.cast())), star));
-            return;
-        }
-        if is_a(w, g::gtk_label_get_type()) {
-            let t = s(g::gtk_label_get_text(w.cast()));
-            out.push_str(&format!(" '{}'", if t.starts_with(root()) { "<root>" } else { t }));
-        }
+    if let Some(button) = w.downcast_ref::<Button>() {
+        let star = if has_class(button, "default") { "*" } else { "" };
+        out.push_str(&format!(" <{}{star}>", button.label().unwrap_or_default()));
+        return;
+    }
+    if let Some(label) = w.downcast_ref::<Label>() {
+        let t = label.text();
+        out.push_str(&format!(" '{}'", if t.starts_with(root()) { "<root>" } else { &t }));
     }
     for c in children(w) {
-        describe(c, out, entries);
+        describe(&c, out);
     }
 }
 
-fn win_child() -> W {
-    // SAFETY: the test window
-    unsafe { g::gtk_window_get_child(WIN.get().cast()) }
+fn win() -> Window {
+    WIN.with_borrow(Clone::clone).expect("the window")
 }
 
-unsafe extern "C" fn drive(_data: *mut c_void) -> gffi::gboolean {
-    let dialog = find_dialog(win_child());
-    if dialog.is_null() {
-        return gffi::GTRUE;
-    }
+fn drive() {
+    let Some(dialog) = find_dialog() else { return };
     let mut out = String::from("[");
-    let mut entries = Vec::new();
-    describe(dialog, &mut out, &mut entries);
-    // SAFETY: the dialog's entries
-    unsafe {
-        for &e in &entries {
-            let (mut start, mut end) = (0, 0);
-            // The selection as the dialog opens (a focus grabbed again later
-            // selects or not by the focus GTK thinks the entry had)
-            if NEXT.get() == 0 {
-                g::gtk_editable_get_selection_bounds(e.cast(), &mut start, &mut end);
-            }
-            let error = if g::gtk_widget_has_css_class(e, c"error".as_ptr()) != 0 { " error" } else { "" };
-            out.push_str(&format!(" {{{} {}-{}{}}}", s(g::gtk_editable_get_text(e.cast())), start, end, error));
-        }
+    describe(dialog.upcast_ref(), &mut out);
+    let entries = all_of::<Entry>(&dialog);
+    for e in &entries {
+        // The selection as the dialog opens (a focus grabbed again later
+        // selects or not by the focus GTK thinks the entry had)
+        let (start, end) = if NEXT.get() == 0 { e.selection_bounds().unwrap_or_default() } else { (0, 0) };
+        let error = if has_class(e, "error") { " error" } else { "" };
+        out.push_str(&format!(" {{{} {start}-{end}{error}}}", e.text()));
     }
     out.push(']');
     seen_push(&out);
-    let n = ANSWERS.with_borrow(Vec::len);
-    // SAFETY: the dialog and its entries, the test window
-    unsafe {
-        if NEXT.get() >= n {
-            app_dialog_response(dialog.cast(), APP_RESPONSE_CANCEL);
-            return gffi::GTRUE;
-        }
-        let a = ANSWERS.with_borrow(|v| v[NEXT.get()]);
-        NEXT.set(NEXT.get() + 1);
-        if let (Some(name), Some(&e)) = (a.0, entries.first()) {
-            let t = cstr(name);
-            g::gtk_editable_set_text(e.cast(), t.as_ptr());
-        }
-        if let (Some(parent), true) = (a.1, entries.len() >= 2) {
-            let t = cstr(parent);
-            g::gtk_editable_set_text(entries[1].cast(), t.as_ptr());
-        }
-        match a.2 {
-            0 => app_dialog_response(dialog.cast(), APP_RESPONSE_OK),
-            1 => app_dialog_response(dialog.cast(), APP_RESPONSE_CANCEL),
-            _ => app_dialog_dismiss_top(WIN.get().cast()),
-        }
+    let Some((name, parent, how)) = ANSWERS.with_borrow(|v| v.get(NEXT.get()).copied()) else {
+        dialog.response(APP_RESPONSE_CANCEL);
+        return;
+    };
+    NEXT.set(NEXT.get() + 1);
+    if let (Some(name), Some(e)) = (name, entries.first()) {
+        e.set_text(name);
     }
-    gffi::GTRUE
-}
-
-fn settle() {
-    let end = Instant::now() + Duration::from_millis(40);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
+    if let (Some(parent), Some(e)) = (parent, entries.get(1)) {
+        e.set_text(parent);
+    }
+    match how {
+        0 => dialog.response(APP_RESPONSE_OK),
+        1 => dialog.response(APP_RESPONSE_CANCEL),
+        _ => dismiss_top(&win()),
     }
 }
 
@@ -248,22 +183,15 @@ fn act(app: App, action: Action, list: &[Answer]) -> (Option<String>, String) {
     ANSWERS.set(list.to_vec());
     NEXT.set(0);
     SEEN.with_borrow_mut(String::clear);
-    // SAFETY: a callback of a timeout's signature
-    let id = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
-    let path = action(app).map(|p| String::from_utf8(p).unwrap());
-    // SAFETY: the timeout added above
-    unsafe { gffi::g_source_remove(id) };
-    settle();
-    let err = find_dialog(win_child());
-    if !err.is_null() {
+    let path = while_ticking(10, drive, || action(app)).map(|p| String::from_utf8(p).unwrap());
+    spin(40);
+    if let Some(error) = find_dialog() {
         let mut out = String::from("[after");
-        let mut entries = Vec::new();
-        describe(err, &mut out, &mut entries);
+        describe(error.upcast_ref(), &mut out);
         out.push(']');
         seen_push(&out);
-        // SAFETY: the test window
-        unsafe { app_dialog_dismiss_top(WIN.get().cast()) };
-        settle();
+        dismiss_top(&win());
+        spin(40);
     }
     let seen = SEEN.with_borrow(String::clone);
     let rel = path.map(|p| p.strip_prefix(root()).map(str::to_string).unwrap_or(p));
@@ -289,41 +217,28 @@ struct World {
 
 fn world_new() -> World {
     let app = app_new();
-    // SAFETY: GTK started; a zeroed AppData
-    unsafe {
-        let tree = crate::support::app::new_tree(app);
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 600, 500);
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), tree.widget().as_ptr());
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
-        g::gtk_window_present(win.cast());
-        WIN.set(win);
-        (*app).window.set_ptr(win.cast());
-        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        (*app).base_dir.set(lookin::glib::take(gstr(&at("w"))).as_deref());
-        settle();
-        World { app, tree }
-    }
+    let tree = new_tree(app);
+    let win = new_window(app);
+    win.set_default_size(600, 500);
+    let scroll = gtk4::ScrolledWindow::builder().child(&tree.widget()).build();
+    win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
+    win.present();
+    WIN.set(Some(win));
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.base_dir.set(Some(at("w").as_bytes()));
+    spin(40);
+    World { app, tree }
 }
 
 fn world_free(w: &World) {
-    // SAFETY: the world's window, tree and app
-    unsafe {
-        g::gtk_window_destroy(WIN.get().cast());
-        WIN.set(null_mut());
-        gobject::g_object_unref((*w.app).tree.ptr().cast());
-        (*w.app).expanded_paths.borrow_mut().clear();
-        (*w.app).base_dir.clear();
-        app_events_free(w.app);
-    }
+    WIN.take().unwrap().destroy();
+    w.app.expanded_paths.borrow_mut().clear();
+    w.app.base_dir.clear();
+    app_events_free(w.app);
 }
 
 fn set_base_dir(w: &World, dir: &str) {
-    // SAFETY: the world's app
-    unsafe {
-        (*w.app).base_dir.set(lookin::glib::take(gstr(dir)).as_deref());
-    }
+    w.app.base_dir.set(Some(dir.as_bytes()));
 }
 
 fn row(w: &World, ty: &'static str, rel: &str) -> RowObj {
@@ -347,11 +262,11 @@ fn make(rel: &str, dir: bool) {
 }
 
 fn expanded(w: &World, rel: &str) -> bool {
-    (*w.app).expanded_paths.borrow().contains(at(rel).as_bytes())
+    w.app.expanded_paths.borrow().contains(at(rel).as_bytes())
 }
 
 fn expanded_size(w: &World) -> u32 {
-    (*w.app).expanded_paths.borrow().len() as u32
+    w.app.expanded_paths.borrow().len() as u32
 }
 
 fn create() {
@@ -397,7 +312,7 @@ fn create() {
     assert!(expanded(&w, "w/d"));
     assert!(expanded(&w, "w/d/sub"));
     // A file selected: in its folder; "~" alone for HOME
-    (*w.app).expanded_paths.borrow_mut().clear();
+    w.app.expanded_paths.borrow_mut().clear();
     select(&w, &row(&w, "file", "w/d/sub"));
     let (got, dialogs) = act(w.app, file_action_new_file, &[(Some("top.md"), Some("~"), 0)]);
     assert_eq!(got.as_deref(), Some("/top.md"));
@@ -476,10 +391,10 @@ fn rename() {
     let (_, dialogs) = act(w.app, file_action_rename_selected, &[(Some("z"), None, 0)]);
     assert_eq!(dialogs, "");
     select(&w, &row(&w, "file", "r/taken"));
-    (*w.app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    w.app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     let (_, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(dialogs, "");
-    (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    w.app.sidebar_view.set(SIDEBAR_VIEW_FILES);
     world_free(&w);
 }
 

@@ -41,7 +41,7 @@ pub fn search(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int, from: 
     let mut any_wrap = false;
     for _ in 0..count.max(1) {
         let mut wrapped = false;
-        let Some((ms, _)) = regex_search(&gbuf(e), &re, &pos, forward, e.opt.get().wrapscan != 0, &mut wrapped) else {
+        let Some((ms, _)) = regex_search(gbuf(e), &re, &pos, forward, e.opt.get().wrapscan != 0, &mut wrapped) else {
             if !quiet {
                 if e.opt.get().wrapscan != 0 {
                     message(e, true, &vim_cat!(b"E486: Pattern not found: ", pattern));
@@ -62,7 +62,7 @@ pub fn search(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int, from: 
         pos = ms;
     }
     if !quiet {
-        let (total, index) = regex_count(&gbuf(e), &re, Some(&pos));
+        let (total, index) = regex_count(gbuf(e), &re, Some(&pos));
         report_match(e, pattern, forward, any_wrap, index, total);
     }
     drop(re);
@@ -96,7 +96,7 @@ pub fn search_offset(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int,
         return search(e, pattern, forward, count, from, false);
     }
     let re = compile(e, pattern, false)?;
-    let all = match_offsets(&gbuf(e), &re);
+    let all = match_offsets(gbuf(e), &re);
     let len = all.len() as c_int;
     let at = if o.line && again { from.line() } else if again { from.off() - o.n } else { from.off() };
     let place = |m: &(c_int, c_int)| {
@@ -392,7 +392,7 @@ pub fn cmdline_changed(e: &VimEngine, text: &[u8]) {
     let Some(re) = compile(e, text, true) else { return };
     let from = cursor(e);
     let mut wrapped = false;
-    if let Some((ms, me)) = regex_search(&gbuf(e), &re, &from, e.cl_prompt.get() == b'/' as u32, e.opt.get().wrapscan != 0, &mut wrapped) {
+    if let Some((ms, me)) = regex_search(gbuf(e), &re, &from, e.cl_prompt.get() == b'/' as u32, e.opt.get().wrapscan != 0, &mut wrapped) {
         e.buf.apply_tag(&e.tag_incsearch, &ms.0, &me.0);
         place_cursor(e, &ms);
     }
@@ -513,7 +513,7 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: c_int) -> Result<c_int, Vec<u8
                 line_end(&mut from);
             }
             let mut wrapped = false;
-            let found = regex_search(&gbuf(e), &re, &from, fwd, e.opt.get().wrapscan != 0, &mut wrapped);
+            let found = regex_search(gbuf(e), &re, &from, fwd, e.opt.get().wrapscan != 0, &mut wrapped);
             match found {
                 Some((ms, _)) => l = ms.line(),
                 None => return Err(vim_cat!(b"E486: Pattern not found: ", pat)),

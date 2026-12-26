@@ -18,6 +18,10 @@
 //! `g_test_trap_subprocess()` work as in C. A failing assertion (a panic)
 //! ends the process: its suite fails.
 
+// ..Suite::BASE is written whether or not the other fields are all there; a
+// case sets the fields it is about after the default ones
+#![allow(clippy::needless_update, clippy::field_reassign_with_default)]
+
 mod support;
 
 include!(concat!(env!("OUT_DIR"), "/unit_suites.rs"));

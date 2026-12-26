@@ -8,17 +8,17 @@
 //! to their renderers. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::{cstr, iterate, owned, Suite};
-use gtk4::gdk::ffi as gdk;
-use gtk4::gdk_pixbuf::ffi as pixbuf;
-use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::gui::{buffer_text, pixbuf, prop};
+use crate::support::{iterate, Suite};
+use gtk4::gdk::RGBA;
+use gtk4::glib::Bytes;
+use gtk4::prelude::*;
+use gtk4::{Justification, ScrolledWindow, TextBuffer, TextTag, TextView, Window, WrapMode};
+use lookin::gtk_glue::get_data_ptr;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewParagraph};
-use lookin::preview::preview_doc_view::{preview_doc_insert, preview_doc_keep_top, preview_doc_kept_top, preview_doc_set_kept_top, preview_doc_show};
+use lookin::preview::preview_doc_view::*;
 use lookin::theme::palette::{palette_color, ROLES};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "preview_doc_view",
@@ -58,31 +58,24 @@ fn pal(name: &str) -> c_int {
 }
 
 struct Fixture {
-    win: *mut g::GtkWidget,
-    sw: *mut g::GtkWidget,
-    view: *mut g::GtkWidget,
-    buffer: *mut g::GtkTextBuffer,
+    win: Window,
+    sw: ScrolledWindow,
+    view: TextView,
+    buffer: TextBuffer,
 }
 
 fn now() -> i64 {
-    // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn usleep(us: u64) {
-    // SAFETY: a plain GLib call
-    unsafe { glib::g_usleep(us as _) };
+    gtk4::glib::usleep(us as _);
 }
 
-fn width_of(w: *mut g::GtkWidget) -> c_int {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_width(w) }
-}
-
-fn spin_frames(w: *mut g::GtkWidget) {
+fn spin_frames(w: &TextView) {
     for _ in 0..20 {
         while iterate(false) {}
-        if width_of(w) > 0 {
+        if w.width() > 0 {
             break;
         }
         usleep(5000);
@@ -90,22 +83,18 @@ fn spin_frames(w: *mut g::GtkWidget) {
 }
 
 fn setup(width: c_int) -> Fixture {
-    // SAFETY: GTK is started
-    let f = unsafe {
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), width, 300);
-        let view = g::gtk_text_view_new();
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), view);
-        g::gtk_window_set_child(win.cast(), sw);
-        g::gtk_text_view_set_left_margin(view.cast(), 0);
-        g::gtk_text_view_set_right_margin(view.cast(), 0);
-        g::gtk_window_present(win.cast());
-        let buffer = g::gtk_text_view_get_buffer(view.cast());
-        Fixture { win, sw, view, buffer }
-    };
+    let win = Window::new();
+    win.set_default_size(width, 300);
+    let view = TextView::new();
+    let sw = ScrolledWindow::new();
+    sw.set_child(Some(&view));
+    win.set_child(Some(&sw));
+    view.set_left_margin(0);
+    view.set_right_margin(0);
+    win.present();
+    let f = Fixture { win, sw, buffer: view.buffer(), view };
     let cap = now() + 5_000_000;
-    while width_of(f.view) < width - 50 && now() < cap {
+    while f.view.width() < width - 50 && now() < cap {
         iterate(false);
         usleep(1000);
     }
@@ -113,163 +102,64 @@ fn setup(width: c_int) -> Fixture {
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's window
-    unsafe { g::gtk_window_destroy(f.win.cast()) };
+    f.win.destroy();
 }
 
-fn view(f: &Fixture) -> *mut g::GtkTextView {
-    f.view.cast()
+fn lookup(f: &Fixture, name: &str) -> Option<TextTag> {
+    f.buffer.tag_table().lookup(name)
 }
 
-fn iter() -> g::GtkTextIter {
-    // SAFETY: a plain structure, filled by GTK before use
-    unsafe { std::mem::zeroed() }
-}
-
-fn lookup(f: &Fixture, name: &str) -> *mut g::GtkTextTag {
-    let n = cstr(name);
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(f.buffer), n.as_ptr()) }
+#[track_caller]
+fn tag(f: &Fixture, name: &str) -> TextTag {
+    lookup(f, name).expect("a tag")
 }
 
 fn table_size(f: &Fixture) -> c_int {
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table(f.buffer)) }
+    f.buffer.tag_table().size()
 }
 
 fn has_tag(f: &Fixture, offset: c_int, name: &str) -> bool {
-    let mut it = iter();
-    let tag = lookup(f, name);
-    // SAFETY: a live buffer and tag
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset(f.buffer, &mut it, offset);
-        !tag.is_null() && g::gtk_text_iter_has_tag(&it, tag) != 0
-    }
+    lookup(f, name).is_some_and(|t| f.buffer.iter_at_offset(offset).has_tag(&t))
 }
 
 /// The name of a tag
-fn tag_name(t: *mut g::GtkTextTag) -> Option<String> {
-    let mut name: *mut c_char = null_mut();
-    // SAFETY: a live tag; a string property, handed over; NULL-terminated
-    unsafe {
-        gobject::g_object_get(t.cast(), c"name".as_ptr(), &mut name as *mut *mut c_char, null::<c_char>());
-        owned(name)
-    }
+fn tag_name(t: &TextTag) -> String {
+    t.name().map_or(String::new(), String::from)
 }
 
-/// The tag named prefix:arg:<background> on offset, or NULL
-fn arg_tag_at(f: &Fixture, offset: c_int, prefix: &str) -> *mut g::GtkTextTag {
-    let mut it = iter();
-    let mut found = null_mut();
-    // SAFETY: a live buffer; the list freed here, its tags kept by the table
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset(f.buffer, &mut it, offset);
-        let tags = g::gtk_text_iter_get_tags(&it);
-        let mut l = tags;
-        while !l.is_null() {
-            let t = (*l).data as *mut g::GtkTextTag;
-            if tag_name(t).is_some_and(|n| n.starts_with(prefix)) {
-                found = t;
-            }
-            l = (*l).next;
-        }
-        glib::g_slist_free(tags);
-    }
-    found
+/// The tag named prefix:arg:<background> on offset, or None
+fn find_arg_tag(f: &Fixture, offset: c_int, prefix: &str) -> Option<TextTag> {
+    f.buffer.iter_at_offset(offset).tags().into_iter().filter(|t| tag_name(t).starts_with(prefix)).last()
 }
 
-fn get_int(t: *mut g::GtkTextTag, prop: &str) -> c_int {
-    let p = cstr(prop);
-    let mut v: c_int = 0;
-    // SAFETY: a live tag; an int, enum or boolean property; NULL-terminated
-    unsafe { gobject::g_object_get(t.cast(), p.as_ptr(), &mut v as *mut c_int, null::<c_char>()) };
-    v
+#[track_caller]
+fn arg_tag_at(f: &Fixture, offset: c_int, prefix: &str) -> TextTag {
+    find_arg_tag(f, offset, prefix).expect("a tag")
 }
 
-fn get_double(t: *mut g::GtkTextTag, prop: &str) -> f64 {
-    let p = cstr(prop);
-    let mut v: f64 = 0.0;
-    // SAFETY: a live tag; a double property; NULL-terminated
-    unsafe { gobject::g_object_get(t.cast(), p.as_ptr(), &mut v as *mut f64, null::<c_char>()) };
-    v
+fn get_int(t: &TextTag, name: &str) -> c_int {
+    prop(t, name)
 }
 
-fn get_string(t: *mut g::GtkTextTag, prop: &str) -> Option<String> {
-    let p = cstr(prop);
-    let mut v: *mut c_char = null_mut();
-    // SAFETY: a live tag; a string property, handed over; NULL-terminated
-    unsafe {
-        gobject::g_object_get(t.cast(), p.as_ptr(), &mut v as *mut *mut c_char, null::<c_char>());
-        owned(v)
-    }
-}
-
-/// A GdkRGBA property (copied)
-fn get_rgba(t: *mut g::GtkTextTag, prop: &str) -> Option<gdk::GdkRGBA> {
-    let p = cstr(prop);
-    let mut v: *mut gdk::GdkRGBA = null_mut();
-    // SAFETY: a live tag; a boxed property, copied then freed; NULL-terminated
-    unsafe {
-        gobject::g_object_get(t.cast(), p.as_ptr(), &mut v as *mut *mut gdk::GdkRGBA, null::<c_char>());
-        if v.is_null() {
-            return None;
-        }
-        let c = *v;
-        gdk::gdk_rgba_free(v);
-        Some(c)
-    }
+fn get_double(t: &TextTag, name: &str) -> f64 {
+    prop(t, name)
 }
 
 fn cursor(f: &Fixture) -> c_int {
-    let mut it = iter();
-    // SAFETY: a live buffer
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_mark(f.buffer, &mut it, g::gtk_text_buffer_get_insert(f.buffer));
-        g::gtk_text_iter_get_offset(&it)
-    }
+    f.buffer.iter_at_mark(&f.buffer.get_insert()).offset()
 }
 
 fn text(f: &Fixture) -> String {
-    let (mut a, mut b) = (iter(), iter());
-    // SAFETY: a live buffer; the text handed over
-    unsafe {
-        g::gtk_text_buffer_get_bounds(f.buffer, &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text(f.buffer, &a, &b, 1)).unwrap()
-    }
+    buffer_text(&f.buffer, true)
 }
 
-fn png_bytes(w: c_int, h: c_int) -> *mut glib::GBytes {
-    let mut buf: *mut u8 = null_mut();
-    let mut len: usize = 0;
-    // SAFETY: a new pixbuf; its PNG handed over to the bytes
-    unsafe {
-        let pix = pixbuf::gdk_pixbuf_new(pixbuf::GDK_COLORSPACE_RGB, 1, 8, w, h);
-        pixbuf::gdk_pixbuf_fill(pix, 0x336699ff);
-        assert!(pixbuf::gdk_pixbuf_save_to_buffer(pix, &mut buf, &mut len, c"png".as_ptr(), null_mut(),
-                                                  null::<c_char>()) != 0);
-        gobject::g_object_unref(pix.cast());
-        glib::g_bytes_new_take(buf.cast(), len)
-    }
-}
-
-fn unref_bytes(b: *mut glib::GBytes) {
-    // SAFETY: our reference
-    unsafe { glib::g_bytes_unref(b) };
+fn png_bytes(w: c_int, h: c_int) -> Bytes {
+    Bytes::from_owned(pixbuf(w, h, true, 0x336699ff).save_to_bufferv("png", &[]).expect("a PNG"))
 }
 
 /// Width of the paintable at offset, or -1
 fn paintable_width(f: &Fixture, offset: c_int) -> c_int {
-    let mut it = iter();
-    // SAFETY: a live buffer
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset(f.buffer, &mut it, offset);
-        let p = g::gtk_text_iter_get_paintable(&it);
-        if p.is_null() {
-            -1
-        } else {
-            gdk::gdk_paintable_get_intrinsic_width(p)
-        }
-    }
+    f.buffer.iter_at_offset(offset).paintable().map_or(-1, |p| p.intrinsic_width())
 }
 
 fn append(doc: &mut PreviewDoc, style: c_int, t: &str) {
@@ -284,36 +174,17 @@ fn span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: c_int) {
     doc.add_span(start, end, style);
 }
 
-/// The bytes of a GBytes of the case
-fn bytes_of(bytes: *mut glib::GBytes) -> gtk4::glib::Bytes {
-    // SAFETY: a live GBytes, referenced by the result
-    unsafe { gtk4::glib::translate::from_glib_none(bytes) }
-}
-
-fn image(doc: &mut PreviewDoc, bytes: *mut glib::GBytes, max: c_int) {
-    doc.add_image(&bytes_of(bytes), max);
+fn image(doc: &mut PreviewDoc, bytes: &Bytes, max: c_int) {
+    doc.add_image(bytes, max);
 }
 
 fn show(f: &Fixture, doc: &PreviewDoc, path: Option<&str>, name: Option<&str>, size: i64) {
-    // SAFETY: a live view
-    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(view(f)) };
-    preview_doc_show(&view, doc, path.map(str::as_bytes), name.map(str::as_bytes), size);
+    preview_doc_show(&f.view, doc, path.map(str::as_bytes), name.map(str::as_bytes), size);
 }
 
-fn data(f: &Fixture, key: &str) -> *mut c_void {
-    let k = cstr(key);
-    // SAFETY: a live buffer
-    unsafe { gobject::g_object_get_data(f.buffer.cast(), k.as_ptr()) }
-}
-
-fn wrap_mode(f: &Fixture) -> c_int {
-    // SAFETY: a live view
-    unsafe { g::gtk_text_view_get_wrap_mode(view(f)) }
-}
-
-fn monospace(f: &Fixture) -> bool {
-    // SAFETY: a live view
-    unsafe { g::gtk_text_view_get_monospace(view(f)) != 0 }
+/// The minimap draws the buffer as pages
+fn paged(f: &Fixture) -> bool {
+    !get_data_ptr(&f.buffer, c"minimap_paged").is_null()
 }
 
 fn styles() {
@@ -341,27 +212,24 @@ fn styles() {
     assert!(has_tag(&f, 16, "pd_sub"));
     assert!(!has_tag(&f, 17, "pd_sub"));
     // Their looks
-    let title = lookup(&f, "pd_title");
+    let title = &tag(&f, "pd_title");
     assert_eq!(get_int(title, "weight"), 700);
     assert_eq!(get_double(title, "scale"), 1.2);
-    assert_eq!(get_int(lookup(&f, "pd_table"), "wrap-mode"), g::GTK_WRAP_NONE);
-    let sub = lookup(&f, "pd_sub");
+    assert_eq!(tag(&f, "pd_table").wrap_mode(), WrapMode::None);
+    let sub = &tag(&f, "pd_sub");
     assert_eq!(get_int(sub, "rise"), -2 * PANGO_SCALE);
     assert_eq!(get_double(sub, "scale"), 0.75);
-    assert_eq!(get_int(lookup(&f, "pd_indent2"), "left-margin"), 10 + 112);
+    assert_eq!(get_int(&tag(&f, "pd_indent2"), "left-margin"), 10 + 112);
     // (the C read both into one variable: the last one, weight-set, counts)
-    let h6 = lookup(&f, "pd_outline_h6");
-    assert_eq!(get_int(h6, "weight-set"), 0);
-    assert_eq!(wrap_mode(&f), g::GTK_WRAP_WORD_CHAR);
-    assert!(!monospace(&f));
+    let h6 = &tag(&f, "pd_outline_h6");
+    assert!(!h6.is_weight_set());
+    assert_eq!(f.view.wrap_mode(), WrapMode::WordChar);
+    assert!(!f.view.is_monospace());
     // The preview's padding, the scroll bar cleared
-    // SAFETY: a live view
-    unsafe {
-        assert_eq!(g::gtk_text_view_get_left_margin(view(&f)), 10);
-        assert_eq!(g::gtk_text_view_get_right_margin(view(&f)), 10 + 14);
-    }
+    assert_eq!(f.view.left_margin(), 10);
+    assert_eq!(f.view.right_margin(), 10 + 14);
     assert_eq!(cursor(&f), 0);
-    assert_eq!(get_int(lookup(&f, "pd_h1"), "pixels-above-lines"), 8);
+    assert_eq!(get_int(&tag(&f, "pd_h1"), "pixels-above-lines"), 8);
     drop(doc);
 
     // No wrapping, monospace; the end in view
@@ -371,10 +239,10 @@ fn styles() {
     doc.monospace = true;
     doc.scroll_to_end = true;
     show(&f, &doc, None, None, 0);
-    assert_eq!(wrap_mode(&f), g::GTK_WRAP_NONE);
-    assert!(monospace(&f));
+    assert_eq!(f.view.wrap_mode(), WrapMode::None);
+    assert!(f.view.is_monospace());
     assert_eq!(cursor(&f), 8);
-    assert!(data(&f, "minimap_paged").is_null());
+    assert!(!paged(&f));
     drop(doc);
     teardown(f);
 }
@@ -401,40 +269,40 @@ fn args() {
     arg_span(&mut doc, 11, 12, PREVIEW_STYLE_SCALE, "0.21");
     arg_span(&mut doc, 12, 13, PREVIEW_STYLE_SCALE, "9.99");
     show(&f, &doc, None, None, 0);
-    assert_eq!(get_string(arg_tag_at(&f, 0, "pd_font:Serif Bold 9:"), "font").as_deref(), Some("Serif Bold 9"));
+    assert_eq!(prop::<Option<String>>(&arg_tag_at(&f, 0, "pd_font:Serif Bold 9:"), "font").as_deref(), Some("Serif Bold 9"));
     // A document's family is its own (no palette role)
-    assert_eq!(get_string(arg_tag_at(&f, 1, "pd_family:"), "family").as_deref(), Some("@font_code"));
-    assert_eq!(get_double(arg_tag_at(&f, 2, "pd_scale:1.5:"), "scale"), 1.5);
-    assert!(arg_tag_at(&f, 3, "pd_scale").is_null());
-    assert!(arg_tag_at(&f, 4, "pd_scale").is_null());
-    assert!(!arg_tag_at(&f, 11, "pd_scale:0.21").is_null());
-    assert!(!arg_tag_at(&f, 12, "pd_scale:9.99").is_null());
+    assert_eq!(prop::<Option<String>>(&arg_tag_at(&f, 1, "pd_family:"), "family").as_deref(), Some("@font_code"));
+    assert_eq!(get_double(&arg_tag_at(&f, 2, "pd_scale:1.5:"), "scale"), 1.5);
+    assert!(find_arg_tag(&f, 3, "pd_scale").is_none());
+    assert!(find_arg_tag(&f, 4, "pd_scale").is_none());
+    assert!(find_arg_tag(&f, 11, "pd_scale:0.21").is_some());
+    assert!(find_arg_tag(&f, 12, "pd_scale:9.99").is_some());
     // Navy made readable on the dark view: still blue, lighter
     let bg_view = palette_color(pal("bg_view"));
     let color_name = format!("pd_color:#000080:{bg_view}");
-    let color_tag = arg_tag_at(&f, 5, "pd_color:#000080:");
+    let color_tag = &arg_tag_at(&f, 5, "pd_color:#000080:");
     // Named with the background it was made readable on
-    assert_eq!(tag_name(color_tag).as_deref(), Some(color_name.as_str()));
-    let rgba = get_rgba(color_tag, "foreground-rgba").expect("a colour");
-    assert!(rgba.blue > rgba.red);
-    assert!(rgba.blue as f64 > 128.0 / 255.0 + 0.01);
-    assert!(arg_tag_at(&f, 6, "pd_color").is_null());
+    assert_eq!(tag_name(color_tag), color_name);
+    let rgba = prop::<Option<RGBA>>(color_tag, "foreground-rgba").expect("a colour");
+    assert!(rgba.blue() > rgba.red());
+    assert!(rgba.blue() as f64 > 128.0 / 255.0 + 0.01);
+    assert!(find_arg_tag(&f, 6, "pd_color").is_none());
     // Yellow highlight: the dark background colour stands out on it
-    let hl = arg_tag_at(&f, 7, "pd_highlight:#ffff00:");
-    let back = get_rgba(hl, "background-rgba").unwrap();
-    let fore = get_rgba(hl, "foreground-rgba").unwrap();
-    assert_eq!(back.red, 1.0);
-    assert_eq!(back.blue, 0.0);
-    assert!(fore.red < 0.5);
-    let p = arg_tag_at(&f, 8, "pd_para:");
-    assert_eq!(get_int(p, "justification"), g::GTK_JUSTIFY_RIGHT);
+    let hl = &arg_tag_at(&f, 7, "pd_highlight:#ffff00:");
+    let back = prop::<Option<RGBA>>(hl, "background-rgba").unwrap();
+    let fore = prop::<Option<RGBA>>(hl, "foreground-rgba").unwrap();
+    assert_eq!(back.red(), 1.0);
+    assert_eq!(back.blue(), 0.0);
+    assert!(fore.red() < 0.5);
+    let p = &arg_tag_at(&f, 8, "pd_para:");
+    assert_eq!(p.justification(), Justification::Right);
     assert_eq!(get_int(p, "left-margin"), 10 + 10);
     assert_eq!(get_int(p, "right-margin"), 10 + 14);
     assert_eq!(get_int(p, "indent"), 7);
     assert_eq!(get_int(p, "pixels-above-lines"), 3);
     assert_eq!(get_int(p, "pixels-below-lines"), 0);
-    assert!(arg_tag_at(&f, 9, "pd_para").is_null());
-    assert!(arg_tag_at(&f, 10, "pd_").is_null());
+    assert!(find_arg_tag(&f, 9, "pd_para").is_none());
+    assert!(find_arg_tag(&f, 10, "pd_").is_none());
     // Shown again: the same tags (looked up, not made twice)
     let before = table_size(&f);
     show(&f, &doc, None, None, 0);
@@ -449,28 +317,23 @@ fn images() {
     }
     let f = setup(600);
     // 600 - 2 * 10 - 14 = 566 available
-    let avail = width_of(f.view) - 2 * 10 - 14;
+    let avail = f.view.width() - 2 * 10 - 14;
     assert!(avail >= 160);
     let mut doc = PreviewDoc::new();
     let big = png_bytes(2000, 10);
     let small = png_bytes(40, 10);
     append(&mut doc, PREVIEW_STYLE_PLAIN, "a");
-    image(&mut doc, big, 0); // 1: the view's width
-    image(&mut doc, big, 100); // 2: its own limit
-    image(&mut doc, small, 0); // 3: as it is
-    // SAFETY: static data
-    let junk = unsafe { glib::g_bytes_new_static(c"junk".as_ptr().cast(), 4) };
-    image(&mut doc, junk, 0); // 4: left as its placeholder
+    image(&mut doc, &big, 0); // 1: the view's width
+    image(&mut doc, &big, 100); // 2: its own limit
+    image(&mut doc, &small, 0); // 3: as it is
+    let junk = Bytes::from_static(b"junk");
+    image(&mut doc, &junk, 0); // 4: left as its placeholder
     let (pw, ph) = (1000, 4);
     let stride = pw * 4;
-    // SAFETY: a zeroed block handed over to the bytes
-    let pixels = unsafe {
-        let px = glib::g_malloc0((stride * ph) as usize);
-        glib::g_bytes_new_take(px, (stride * ph) as usize)
-    };
-    doc.add_pixels(&bytes_of(pixels), pw, ph, stride, 0); // 5: scaled to the view
-    doc.add_pixels(&bytes_of(pixels), 50, ph, stride, 0); // 6: narrower: as it is
-    image(&mut doc, big, 1500); // 7: its own limit wider than the view's
+    let pixels = Bytes::from_owned(vec![0u8; (stride * ph) as usize]);
+    doc.add_pixels(&pixels, pw, ph, stride, 0); // 5: scaled to the view
+    doc.add_pixels(&pixels, 50, ph, stride, 0); // 6: narrower: as it is
+    image(&mut doc, &big, 1500); // 7: its own limit wider than the view's
     append(&mut doc, PREVIEW_STYLE_PLAIN, "z");
     span(&mut doc, 8, 9, PREVIEW_STYLE_BOLD);
     span(&mut doc, 0, 1, PREVIEW_STYLE_ITALIC);
@@ -484,15 +347,11 @@ fn images() {
     assert_eq!(paintable_width(&f, 5), zoomed);
     assert_eq!(paintable_width(&f, 6), 50);
     assert_eq!(paintable_width(&f, 7), zoomed);
-    // SAFETY: a live buffer
-    assert_eq!(unsafe { g::gtk_text_buffer_get_char_count(f.buffer) }, 9);
+    assert_eq!(f.buffer.char_count(), 9);
     assert!(has_tag(&f, 8, "pd_bold"));
     // Inserted at the end of a buffer: no limit but their own
-    // SAFETY: a live buffer and doc
-    unsafe {
-        g::gtk_text_buffer_set_text(f.buffer, c"xy".as_ptr(), -1);
-        preview_doc_insert(&gtk4::glib::translate::from_glib_none(f.buffer), &doc);
-    }
+    f.buffer.set_text("xy");
+    preview_doc_insert(&f.buffer, &doc);
     assert_eq!(paintable_width(&f, 3), 2000);
     assert_eq!(paintable_width(&f, 4), 100);
     assert_eq!(paintable_width(&f, 7), 1000);
@@ -504,50 +363,40 @@ fn images() {
     assert!(!has_tag(&f, 1, "pd_italic"));
     assert!(!has_tag(&f, 3, "pd_italic"));
     drop(doc);
-    unref_bytes(big);
-    unref_bytes(small);
-    unref_bytes(junk);
-    unref_bytes(pixels);
     teardown(f);
 
     // 160 px available or more: scaled to the view
     let f = setup(300);
-    let avail = width_of(f.view) - 2 * 10 - 14;
+    let avail = f.view.width() - 2 * 10 - 14;
     assert!(avail >= 160);
     assert!(avail < 400);
     let mut doc = PreviewDoc::new();
     let big = png_bytes(1000, 10);
-    image(&mut doc, big, 0);
+    image(&mut doc, &big, 0);
     show(&f, &doc, None, None, 0);
     assert_eq!(paintable_width(&f, 0), avail);
     drop(doc);
-    unref_bytes(big);
     teardown(f);
 
     // A narrow view: images at their own sizes
     let f = setup(150);
     let mut doc = PreviewDoc::new();
     let big = png_bytes(300, 10);
-    image(&mut doc, big, 0);
+    image(&mut doc, &big, 0);
     show(&f, &doc, None, None, 0);
     assert_eq!(paintable_width(&f, 0), 300);
     drop(doc);
-    unref_bytes(big);
     teardown(f);
 }
 
 fn keep_top(f: &Fixture, path: &str) {
-    // SAFETY: a live view
-    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(view(f)) };
-    preview_doc_keep_top(&view, Some(path.as_bytes()));
+    preview_doc_keep_top(&f.view, Some(path.as_bytes()));
 }
 
 /// keep_top(), with the offset kept as after a scroll to it
 fn keep_top_at(f: &Fixture, path: &str, offset: c_int) {
     keep_top(f, path);
-    // SAFETY: a live view
-    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(view(f)) };
-    preview_doc_set_kept_top(&gtk4::prelude::TextViewExt::buffer(&view), path.as_bytes(), offset);
+    preview_doc_set_kept_top(&f.buffer, path.as_bytes(), offset);
 }
 
 fn kept_top() {
@@ -561,49 +410,35 @@ fn kept_top() {
     }
     doc.paged = true;
     show(&f, &doc, Some("/s.pptx"), None, 0);
-    assert!(!data(&f, "minimap_paged").is_null());
+    assert!(paged(&f));
     // Scrolled down: the line at the top kept
-    // SAFETY: a live scrolled window
-    let v = unsafe { g::gtk_scrolled_window_get_vadjustment(f.sw.cast()) };
-    let upper = || {
-        // SAFETY: a live adjustment
-        unsafe { g::gtk_adjustment_get_upper(v) }
-    };
+    let v = f.sw.vadjustment();
     let cap = now() + 5_000_000;
-    while upper() < 2000.0 && now() < cap {
+    while v.upper() < 2000.0 && now() < cap {
         iterate(false);
     }
-    // SAFETY: a live adjustment
-    unsafe { g::gtk_adjustment_set_value(v, upper() / 2.0) };
-    spin_frames(f.view);
-    let mut top = iter();
-    // SAFETY: a live view
-    let kept = unsafe {
-        let mut rect: gdk::GdkRectangle = std::mem::zeroed();
-        g::gtk_text_view_get_visible_rect(view(&f), &mut rect);
-        g::gtk_text_view_get_iter_at_location(view(&f), &mut top, rect.x, rect.y);
-        g::gtk_text_iter_get_offset(&top)
-    };
+    v.set_value(v.upper() / 2.0);
+    spin_frames(&f.view);
+    let rect = f.view.visible_rect();
+    let kept = f.view.line_at_y(rect.y()).0.offset();
     assert!(kept > 0);
     keep_top(&f, "/s.pptx");
-    // SAFETY: a live view
-    let buffer: gtk4::TextBuffer = unsafe { gtk4::glib::translate::from_glib_none(g::gtk_text_view_get_buffer(view(&f))) };
-    assert_eq!(preview_doc_kept_top(&buffer), Some((b"/s.pptx".to_vec(), kept)));
+    assert_eq!(preview_doc_kept_top(&f.buffer), Some((b"/s.pptx".to_vec(), kept)));
     // Another path: forgotten, the cursor at the top
     show(&f, &doc, Some("/other.pptx"), None, 0);
-    assert_eq!(preview_doc_kept_top(&buffer), None);
+    assert_eq!(preview_doc_kept_top(&f.buffer), None);
     assert_eq!(cursor(&f), 0);
     // The same path: the cursor at the kept line
     keep_top_at(&f, "/s.pptx", kept);
     show(&f, &doc, Some("/s.pptx"), None, 0);
     assert_eq!(cursor(&f), kept);
-    assert_eq!(preview_doc_kept_top(&buffer), None);
+    assert_eq!(preview_doc_kept_top(&f.buffer), None);
     // Not paged: forgotten
     keep_top_at(&f, "/s.pptx", kept);
     doc.paged = false;
     show(&f, &doc, Some("/s.pptx"), None, 0);
     assert_eq!(cursor(&f), 0);
-    assert!(data(&f, "minimap_paged").is_null());
+    assert!(!paged(&f));
     drop(doc);
     teardown(f);
 }
@@ -617,23 +452,22 @@ fn sources() {
         return;
     }
     let f = setup(400);
-    // SAFETY: a live view
-    unsafe { g::gtk_text_view_set_monospace(view(&f), 1) };
+    f.view.set_monospace(true);
     let doc = source_doc(PREVIEW_DOC_HTML, "<h1>Big</h1><p>text</p>");
     show(&f, &doc, None, Some("x.html"), 10);
     let t = text(&f);
     assert!(t.contains("Big"));
     assert!(!t.contains("<h1>"));
-    assert!(!monospace(&f));
-    assert_eq!(wrap_mode(&f), g::GTK_WRAP_WORD_CHAR);
-    assert!(!lookup(&f, "html_h1").is_null());
+    assert!(!f.view.is_monospace());
+    assert_eq!(f.view.wrap_mode(), WrapMode::WordChar);
+    assert!(lookup(&f, "html_h1").is_some());
     drop(doc);
     let doc = source_doc(PREVIEW_DOC_MARKDOWN, "# Head\n\n*em*\n");
     show(&f, &doc, None, Some("x.md"), 10);
     let t = text(&f);
     assert!(t.contains("Head"));
     assert!(!t.contains("# Head"));
-    assert_eq!(wrap_mode(&f), g::GTK_WRAP_WORD_CHAR);
+    assert_eq!(f.view.wrap_mode(), WrapMode::WordChar);
     drop(doc);
     teardown(f);
 }

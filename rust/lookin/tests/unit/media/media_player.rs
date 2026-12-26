@@ -13,8 +13,8 @@
 
 use crate::support::display::no_display;
 use crate::support::{setenv, skip, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::prelude::*;
+use gtk4::{glib, MediaFile, MediaStream};
 use lookin::media::media_player::{media_player_connect_tracks_changed, media_player_cycle_track,
                                   media_player_get_track, media_player_new, media_player_set_track,
                                   media_player_subtitle, media_player_track_labels, MEDIA_TRACK_AUDIO,
@@ -37,8 +37,6 @@ thread_local! {
     static DIR: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-type S = *mut g::GtkMediaStream;
-
 fn init() {
     setenv("LANGUAGE", "C");
 }
@@ -52,82 +50,65 @@ fn fini() {
     }
 }
 
-/// The stream of a pointer (a new reference)
-fn ms(s: S) -> gtk4::MediaStream {
-    // SAFETY: a live stream
-    unsafe { gtk4::glib::translate::from_glib_none(s) }
-}
-
-/// A new player, its reference handed over
-fn new_stream() -> S {
-    gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(media_player_new())
-}
-
 /// Count the "tracks changed" calls while watcher lives
-fn connect_changed(s: S, watcher: *mut gobject::GObject) {
-    // SAFETY: a live object
-    let watcher: gtk4::glib::Object = unsafe { gtk4::glib::translate::from_glib_none(watcher) };
-    media_player_connect_tracks_changed(&ms(s), &watcher, |_| CHANGED.set(CHANGED.get() + 1));
+fn connect_changed(s: &MediaStream, watcher: &glib::Object) {
+    media_player_connect_tracks_changed(s, watcher, |_| CHANGED.set(CHANGED.get() + 1));
 }
 
-fn joined(s: S, kind: c_int) -> String {
-    match media_player_track_labels(&ms(s), kind) {
+/// The stream as the file it plays
+fn file(s: &MediaStream) -> &MediaFile {
+    s.downcast_ref().expect("a media file")
+}
+
+fn joined(s: &MediaStream, kind: c_int) -> String {
+    match media_player_track_labels(s, kind) {
         Some(v) => v.join("|"),
         None => "(null)".to_string(),
     }
 }
 
-fn assert_labels(s: S, kind: c_int, expected: &str) {
+fn assert_labels(s: &MediaStream, kind: c_int, expected: &str) {
     assert_eq!(joined(s, kind), expected);
 }
 
-fn width(s: S) -> c_int {
-    // SAFETY: a stream is a paintable
-    unsafe { gtk4::gdk::ffi::gdk_paintable_get_intrinsic_width(s.cast()) }
+fn width(s: &MediaStream) -> c_int {
+    s.intrinsic_width()
 }
 
 fn no_file() {
     if no_display() {
         return;
     }
-    let s = new_stream();
-    // SAFETY: our streams and object, dropped here
-    unsafe {
-        assert!(gobject::g_type_check_instance_is_a(s.cast(), g::gtk_media_file_get_type()) != 0);
-        assert!(g::gtk_media_file_get_file(s.cast()).is_null());
-        #[cfg(have_gstreamer)]
-        {
-            assert_labels(s, MEDIA_TRACK_AUDIO, "");
-            assert_labels(s, MEDIA_TRACK_SUBTITLE, "");
-        }
-        #[cfg(not(have_gstreamer))]
-        assert_labels(s, MEDIA_TRACK_AUDIO, "(null)");
-        assert_eq!(media_player_get_track(&ms(s), MEDIA_TRACK_AUDIO), -1);
-        assert_eq!(media_player_get_track(&ms(s), MEDIA_TRACK_SUBTITLE), -1);
-        assert!(!media_player_cycle_track(&ms(s), MEDIA_TRACK_AUDIO));
-        assert!(!media_player_cycle_track(&ms(s), MEDIA_TRACK_SUBTITLE));
-        media_player_set_track(&ms(s), MEDIA_TRACK_AUDIO, 0);
-        #[cfg(have_gstreamer)] // GTK's own streams assert when played with no file
-        g::gtk_media_stream_play(s);
-        assert!(g::gtk_media_stream_get_playing(s) == 0);
-        assert_eq!(width(s), 0);
-        assert_eq!(media_player_subtitle(&ms(s)), None);
-        // What is not a player: no choice of tracks, nothing connected
-        let plain: *mut g::GtkMediaStream = g::gtk_media_file_new().cast();
-        let object = gobject::g_object_new(gobject::g_object_get_type(), std::ptr::null());
-        assert!(media_player_track_labels(&ms(plain), MEDIA_TRACK_AUDIO).is_none());
-        assert!(media_player_track_labels(&ms(plain), MEDIA_TRACK_SUBTITLE).is_none());
-        assert_eq!(media_player_get_track(&ms(plain), MEDIA_TRACK_SUBTITLE), -1);
-        assert_eq!(media_player_get_track(&ms(plain), MEDIA_TRACK_AUDIO), -1);
-        assert_eq!(media_player_subtitle(&ms(plain)), None);
-        assert!(!media_player_cycle_track(&ms(plain), MEDIA_TRACK_AUDIO));
-        assert!(!media_player_cycle_track(&ms(plain), MEDIA_TRACK_SUBTITLE));
-        media_player_set_track(&ms(plain), MEDIA_TRACK_SUBTITLE, 0);
-        connect_changed(plain, object.cast());
-        gobject::g_object_unref(object);
-        gobject::g_object_unref(plain.cast());
-        gobject::g_object_unref(s.cast());
+    let s = &media_player_new();
+    assert!(file(s).file().is_none());
+    #[cfg(have_gstreamer)]
+    {
+        assert_labels(s, MEDIA_TRACK_AUDIO, "");
+        assert_labels(s, MEDIA_TRACK_SUBTITLE, "");
     }
+    #[cfg(not(have_gstreamer))]
+    assert_labels(s, MEDIA_TRACK_AUDIO, "(null)");
+    assert_eq!(media_player_get_track(s, MEDIA_TRACK_AUDIO), -1);
+    assert_eq!(media_player_get_track(s, MEDIA_TRACK_SUBTITLE), -1);
+    assert!(!media_player_cycle_track(s, MEDIA_TRACK_AUDIO));
+    assert!(!media_player_cycle_track(s, MEDIA_TRACK_SUBTITLE));
+    media_player_set_track(s, MEDIA_TRACK_AUDIO, 0);
+    #[cfg(have_gstreamer)] // GTK's own streams assert when played with no file
+    s.play();
+    assert!(!s.is_playing());
+    assert_eq!(width(s), 0);
+    assert_eq!(media_player_subtitle(s), None);
+    // What is not a player: no choice of tracks, nothing connected
+    let plain: &MediaStream = &MediaFile::new().upcast();
+    assert!(media_player_track_labels(plain, MEDIA_TRACK_AUDIO).is_none());
+    assert!(media_player_track_labels(plain, MEDIA_TRACK_SUBTITLE).is_none());
+    assert_eq!(media_player_get_track(plain, MEDIA_TRACK_SUBTITLE), -1);
+    assert_eq!(media_player_get_track(plain, MEDIA_TRACK_AUDIO), -1);
+    assert_eq!(media_player_subtitle(plain), None);
+    assert!(!media_player_cycle_track(plain, MEDIA_TRACK_AUDIO));
+    assert!(!media_player_cycle_track(plain, MEDIA_TRACK_SUBTITLE));
+    media_player_set_track(plain, MEDIA_TRACK_SUBTITLE, 0);
+    connect_changed(plain, &glib::Object::new::<glib::Object>());
 }
 
 /// The media files made (once), false without GStreamer or its plugins
@@ -159,142 +140,91 @@ fn media_ready() -> bool {
 #[cfg(have_gstreamer)]
 mod played {
     use super::*;
-    use crate::support::{cstr, iterate};
-    use gtk4::gdk::ffi as gdk;
-    use gtk4::glib::ffi as glib;
+    pub use crate::support::app::spin;
+    use crate::support::poll;
+        
 
     pub use lookin::core::countdown::SECOND;
 
-    fn now() -> i64 {
-        // SAFETY: a plain GLib call
-        unsafe { glib::g_get_monotonic_time() }
-    }
-
-    fn idle() {
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
-        }
-    }
-
-    pub fn spin(ms: i64) {
-        let end = now() + ms * 1000;
-        while now() < end {
-            idle();
-        }
-    }
-
     /// Spin until cond(stream) (at most 10 s)
-    pub fn poll_for(s: S, cond: impl Fn(S) -> bool) -> bool {
-        let end = now() + 10 * SECOND;
-        while !cond(s) && now() < end {
-            idle();
-        }
-        cond(s)
+    pub fn poll_for(s: &MediaStream, cond: impl Fn(&MediaStream) -> bool) -> bool {
+        poll(|| cond(s))
     }
 
-    pub fn is_prepared(s: S) -> bool {
-        // SAFETY: a live stream
-        unsafe { g::gtk_media_stream_is_prepared(s) != 0 }
+    pub fn is_prepared(s: &MediaStream) -> bool {
+        s.is_prepared()
     }
 
-    pub fn has_frame(s: S) -> bool {
+    pub fn has_frame(s: &MediaStream) -> bool {
         width(s) > 0
     }
 
-    pub fn not_seeking(s: S) -> bool {
-        // SAFETY: a live stream
-        unsafe { g::gtk_media_stream_is_seeking(s) == 0 }
+    pub fn not_seeking(s: &MediaStream) -> bool {
+        !s.is_seeking()
     }
 
-    pub fn has_error(s: S) -> bool {
-        // SAFETY: a live stream
-        unsafe { !g::gtk_media_stream_get_error(s).is_null() }
+    pub fn has_error(s: &MediaStream) -> bool {
+        s.error().is_some()
     }
 
-    pub fn is_ended(s: S) -> bool {
-        // SAFETY: a live stream
-        unsafe { g::gtk_media_stream_get_ended(s) != 0 }
+    pub fn is_ended(s: &MediaStream) -> bool {
+        s.is_ended()
     }
 
-    pub fn has_played(s: S) -> bool {
-        // SAFETY: a live stream
-        unsafe { g::gtk_media_stream_get_timestamp(s) > 200000 }
+    pub fn has_played(s: &MediaStream) -> bool {
+        s.timestamp() > 200000
     }
 
     pub fn path(name: &str) -> String {
         format!("{}/{name}", DIR.with_borrow(|d| d.clone().unwrap()))
     }
 
-    pub fn set_filename(s: S, path: &str) {
-        let p = cstr(path);
-        // SAFETY: a GtkMediaFile, a path
-        unsafe { g::gtk_media_file_set_filename(s.cast(), p.as_ptr()) };
+    pub fn set_filename(s: &MediaStream, path: &str) {
+        file(s).set_filename(Some(path));
     }
 
-    pub fn open_new(name: &str, watcher: *mut gobject::GObject) -> S {
-        let s = new_stream();
-        // SAFETY: our stream; the watcher is NULL or a live object
-        unsafe {
-            g::gtk_media_stream_set_muted(s, 1);
-            if !watcher.is_null() {
-                connect_changed(s, watcher);
-            }
-        }
-        set_filename(s, &path(name));
-        s
-    }
-
-    /// A new player on the file name, muted (safe: the stream owned)
-    pub fn open_safe(name: &str) -> gtk4::MediaStream {
-        use gtk4::prelude::*;
+    /// A new player on the file name, muted
+    pub fn open_new(name: &str) -> MediaStream {
         let stream = media_player_new();
         stream.set_muted(true);
-        stream.downcast_ref::<gtk4::MediaFile>().unwrap().set_filename(Some(path(name)));
+        set_filename(&stream, &path(name));
         stream
     }
 
-    pub fn height(s: S) -> c_int {
-        // SAFETY: a stream is a paintable
-        unsafe { gdk::gdk_paintable_get_intrinsic_height(s.cast()) }
+    pub fn height(s: &MediaStream) -> c_int {
+        s.intrinsic_height()
     }
 
-    pub fn ratio(s: S) -> f64 {
-        // SAFETY: a stream is a paintable
-        unsafe { gdk::gdk_paintable_get_intrinsic_aspect_ratio(s.cast()) }
+    pub fn ratio(s: &MediaStream) -> f64 {
+        s.intrinsic_aspect_ratio()
     }
 
-    pub fn timestamp(s: S) -> i64 {
-        // SAFETY: a live stream
-        unsafe { g::gtk_media_stream_get_timestamp(s) }
+    pub fn timestamp(s: &MediaStream) -> i64 {
+        s.timestamp()
     }
 
-    pub fn playing(s: S) -> bool {
-        // SAFETY: a live stream
-        unsafe { g::gtk_media_stream_get_playing(s) != 0 }
+    pub fn playing(s: &MediaStream) -> bool {
+        s.is_playing()
     }
 
-    pub fn track(s: S, kind: c_int) -> c_int {
-        // SAFETY: a live stream
-        media_player_get_track(&ms(s), kind)
+    pub fn track(s: &MediaStream, kind: c_int) -> c_int {
+        media_player_get_track(s, kind)
     }
 
-    pub fn set_track(s: S, kind: c_int, index: c_int) {
-        // SAFETY: a live stream
-        media_player_set_track(&ms(s), kind, index)
+    pub fn set_track(s: &MediaStream, kind: c_int, index: c_int) {
+        media_player_set_track(s, kind, index)
     }
 
-    pub fn cycle(s: S, kind: c_int) -> bool {
-        // SAFETY: a live stream
-        media_player_cycle_track(&ms(s), kind)
+    pub fn cycle(s: &MediaStream, kind: c_int) -> bool {
+        media_player_cycle_track(s, kind)
     }
 
-    pub fn subtitle(s: S) -> Option<String> {
-        media_player_subtitle(&ms(s))
+    pub fn subtitle(s: &MediaStream) -> Option<String> {
+        media_player_subtitle(s)
     }
 
     /// Spin until the subtitle shown is text (None: none shown)
-    pub fn poll_subtitle(s: S, text: Option<&str>) -> bool {
+    pub fn poll_subtitle(s: &MediaStream, text: Option<&str>) -> bool {
         poll_for(s, |s| subtitle(s).as_deref() == text)
     }
 
@@ -312,19 +242,18 @@ fn tracks() {
         return;
     }
     #[cfg(have_gstreamer)]
-    // SAFETY: our streams and watcher, on the main thread
-    unsafe {
-        use gtk4::gdk::ffi as gdk;
+    {
         use played::*;
-        let watcher: *mut gobject::GObject = gobject::g_object_new(gobject::g_object_get_type(), std::ptr::null());
+        let watcher = glib::Object::new::<glib::Object>();
         CHANGED.set(0);
-        let mut s = open_new("movie.mkv", watcher);
+        let s = &open_new("movie.mkv");
+        connect_changed(s, &watcher);
         assert!(poll_for(s, is_prepared));
         assert_eq!(CHANGED.get(), 1);
-        assert!(g::gtk_media_stream_has_audio(s) != 0);
-        assert!(g::gtk_media_stream_has_video(s) != 0);
-        assert!(g::gtk_media_stream_is_seekable(s) != 0);
-        assert_eq!(g::gtk_media_stream_get_duration(s), 4 * SECOND);
+        assert!(s.has_audio());
+        assert!(s.has_video());
+        assert!(s.is_seekable());
+        assert_eq!(s.duration(), 4 * SECOND);
         assert_labels(s, MEDIA_TRACK_AUDIO, "English - Main|French - Commentary");
         // The embedded track, then the files beside: "<base>.srt" first, the
         // first file shown from the start
@@ -335,14 +264,12 @@ fn tracks() {
         assert_eq!(width(s), 64);
         assert_eq!(height(s), 48);
         assert_close(ratio(s), 64.0 / 48.0);
-        let image = gdk::gdk_paintable_get_current_image(s.cast());
-        assert!(gobject::g_type_check_instance_is_a(image.cast(), gdk::gdk_texture_get_type()) != 0);
-        assert_eq!(gdk::gdk_texture_get_width(image.cast()), 64);
-        gobject::g_object_unref(image.cast());
+        let image = s.current_image().downcast::<gtk4::gdk::Texture>().expect("a texture");
+        assert_eq!(image.width(), 64);
 
         // A seek while paused
-        g::gtk_media_stream_seek(s, 1500000);
-        assert!(g::gtk_media_stream_is_seeking(s) != 0);
+        s.seek(1500000);
+        assert!(s.is_seeking());
         assert!(poll_for(s, not_seeking));
         assert_eq!(timestamp(s), 1500000);
         // The first file's subtitle of that time
@@ -390,30 +317,30 @@ fn tracks() {
         spin(200);
 
         // A play: the timestamp moves, then paused
-        g::gtk_media_stream_play(s);
+        s.play();
         assert!(playing(s));
-        g::gtk_media_stream_seek(s, 0);
+        s.seek(0);
         assert!(poll_for(s, has_played));
-        g::gtk_media_stream_pause(s);
+        s.pause();
         assert!(!playing(s));
 
         // The audio tracks (the next seek after a play: GStreamer deadlocks
         // on a seek after a change of audio track while paused)
-        g::gtk_media_stream_play(s);
+        s.play();
         set_track(s, MEDIA_TRACK_AUDIO, 1);
         assert_eq!(track(s, MEDIA_TRACK_AUDIO), 1);
         assert!(cycle(s, MEDIA_TRACK_AUDIO));
         assert_eq!(track(s, MEDIA_TRACK_AUDIO), 0);
 
         // To the end
-        g::gtk_media_stream_seek(s, 3600000);
+        s.seek(3600000);
         assert!(poll_for(s, is_ended));
         assert!(!playing(s));
         assert_eq!(timestamp(s), 4 * SECOND);
 
         // Cleared: no tracks, no frame
         before = CHANGED.get();
-        g::gtk_media_file_clear(s.cast());
+        file(s).clear();
         assert_eq!(CHANGED.get(), before + 1);
         assert!(!is_prepared(s));
         assert_labels(s, MEDIA_TRACK_AUDIO, "");
@@ -421,17 +348,16 @@ fn tracks() {
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), -1);
         assert_eq!(width(s), 0);
         assert_eq!(subtitle(s), None);
-        g::gtk_media_stream_play(s);
+        s.play();
         assert!(!playing(s));
-        gobject::g_object_unref(s.cast());
 
         // The watcher gone: not called any more
-        s = open_new("movie.mkv", watcher);
-        gobject::g_object_unref(watcher.cast());
+        let s = &open_new("movie.mkv");
+        connect_changed(s, &watcher);
+        drop(watcher);
         before = CHANGED.get();
         assert!(poll_for(s, is_prepared));
         assert_eq!(CHANGED.get(), before);
-        gobject::g_object_unref(s.cast());
     }
 }
 
@@ -456,8 +382,8 @@ fn cues() {
         std::fs::write(format!("{dir}/clip.srt"),
                        "1\n00:00:00,500 --> 00:00:01,000\n<i>Gap</i> one\n\n\
                         2\n00:00:02,000 --> 00:00:02,500\nTwo & more\n\n").unwrap();
-        let stream = open_safe("gap/clip.mkv");
-        let s = stream.as_ptr();
+        let stream = open_new("gap/clip.mkv");
+        let s = &stream;
         assert!(poll_for(s, is_prepared));
         assert_labels(s, MEDIA_TRACK_SUBTITLE, "clip.srt");
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 0);
@@ -529,8 +455,8 @@ fn switch() {
     {
         use gtk4::prelude::*;
         use played::*;
-        let stream = open_safe("movie.mkv");
-        let s = stream.as_ptr();
+        let stream = open_new("movie.mkv");
+        let s = &stream;
         assert!(poll_for(s, is_prepared));
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 1);
         stream.seek(2 * SECOND);
@@ -591,15 +517,13 @@ fn files() {
         return;
     }
     #[cfg(have_gstreamer)]
-    // SAFETY: our streams, on the main thread
-    unsafe {
-        use gtk4::gdk::ffi as gdk;
+    {
         use played::*;
         // Pixel aspect ratio 2:1: shown twice as wide
-        let mut s = open_new("clip.mkv", std::ptr::null_mut());
+        let s = &open_new("clip.mkv");
         assert!(poll_for(s, is_prepared));
-        assert!(g::gtk_media_stream_has_audio(s) == 0);
-        assert!(g::gtk_media_stream_has_video(s) != 0);
+        assert!(!s.has_audio());
+        assert!(s.has_video());
         assert_labels(s, MEDIA_TRACK_AUDIO, "");
         assert_labels(s, MEDIA_TRACK_SUBTITLE, "");
         assert_eq!(track(s, MEDIA_TRACK_AUDIO), -1);
@@ -612,36 +536,26 @@ fn files() {
         set_filename(s, &path("tone.ogg"));
         assert_eq!(width(s), 0);
         assert!(poll_for(s, is_prepared));
-        assert!(g::gtk_media_stream_has_audio(s) != 0);
-        assert!(g::gtk_media_stream_has_video(s) == 0);
+        assert!(s.has_audio());
+        assert!(!s.has_video());
         // The track named by its title tag
         assert_labels(s, MEDIA_TRACK_AUDIO, "Tone");
         assert_eq!(track(s, MEDIA_TRACK_AUDIO), 0);
         assert!(!cycle(s, MEDIA_TRACK_AUDIO));
-        let image = gdk::gdk_paintable_get_current_image(s.cast());
-        assert_eq!(gdk::gdk_paintable_get_intrinsic_width(image), 0);
-        gobject::g_object_unref(image.cast());
-        gobject::g_object_unref(s.cast());
+        assert_eq!(s.current_image().intrinsic_width(), 0);
 
         // No tags: the track by its number
-        s = open_new("beep.wav", std::ptr::null_mut());
+        let s = &open_new("beep.wav");
         assert!(poll_for(s, is_prepared));
         assert_labels(s, MEDIA_TRACK_AUDIO, "Track 1");
-        gobject::g_object_unref(s.cast());
 
         // Not a video
-        s = open_new("notes.mkv", std::ptr::null_mut());
+        let s = &open_new("notes.mkv");
         assert!(poll_for(s, has_error));
-        gobject::g_object_unref(s.cast());
 
         // Not a local file
-        s = new_stream();
-        let remote = gtk4::gio::ffi::g_file_new_for_uri(c"http://example.invalid/movie.mkv".as_ptr());
-        g::gtk_media_file_set_file(s.cast(), remote);
-        gobject::g_object_unref(remote.cast());
-        let error = g::gtk_media_stream_get_error(s);
-        assert!(!error.is_null());
-        assert_eq!(crate::support::borrowed((*error).message), Some("Only local files can be played"));
-        gobject::g_object_unref(s.cast());
-    }
+        let s = &media_player_new();
+        file(s).set_file(Some(&gtk4::gio::File::for_uri("http://example.invalid/movie.mkv")));
+        assert_eq!(s.error().expect("an error").message(), "Only local files can be played");
+}
 }

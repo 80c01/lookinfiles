@@ -725,13 +725,11 @@ fn read_tags(path: &std::path::Path) -> Option<Tags> {
 /// The tags of a file, None when it has none (nor audio details)
 pub fn media_tags_read_file(path: &[u8]) -> Option<MediaTags> {
     let mut t = read_tags(&glib::path_from_bytes(path))?;
-    for f in [&mut t.title, &mut t.artist, &mut t.album, &mut t.album_artist, &mut t.year, &mut t.track, &mut t.genre,
-              &mut t.comment, &mut t.codec]
+    for v in [&mut t.title, &mut t.artist, &mut t.album, &mut t.album_artist, &mut t.year, &mut t.track, &mut t.genre,
+              &mut t.comment, &mut t.codec].into_iter().flatten()
     {
-        if let Some(v) = f {
-            let n = glib::until_nul(v).len();
-            v.truncate(n);
-        }
+        let n = glib::until_nul(v).len();
+        v.truncate(n);
     }
     Some(t)
 }

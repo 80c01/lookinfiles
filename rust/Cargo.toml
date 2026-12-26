@@ -18,3 +18,32 @@ panic = "abort"
 
 [profile.dev]
 panic = "abort"
+
+# clippy (make clippy, part of make check): every default lint but these,
+# where the code says what it means better than the form clippy asks for
+[workspace.lints.clippy]
+# Modules named as their folder (terminal/terminal.rs), widget code with long
+# argument lists and closure types
+module_inception = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+# Conditions written as the rule they apply, not in their shortest form
+blocks_in_conditions = "allow"
+collapsible_if = "allow"
+collapsible_match = "allow"
+comparison_chain = "allow"
+if_same_then_else = "allow"
+nonminimal_bool = "allow"
+# Comparisons that are false on purpose for a NaN; clamp() panics or keeps it
+manual_clamp = "allow"
+neg_cmp_op_on_partial_ord = "allow"
+# A cast between C types that have the same size here is needed on Windows
+unnecessary_cast = "allow"
+# Grids and tables walked by index, several at once
+needless_range_loop = "allow"
+# drop() marks where a borrow or a source ends
+drop_non_drop = "allow"
+# Short strings built where they are read
+format_collect = "allow"
+# Nodes of parsed trees are boxed: moving one is cheap
+vec_box = "allow"

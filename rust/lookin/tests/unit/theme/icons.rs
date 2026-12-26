@@ -5,7 +5,8 @@
 //! Adwaita names in grey, unknown), the 16 px paintables and the icons put
 //! in a text buffer with a tag. Needs a display: skipped without one.
 
-use crate::support::display::{no_display, painted, render, window};
+use crate::support::display::{no_display, painted};
+use crate::support::gui::{render, window};
 use crate::support::Suite;
 use gtk4::prelude::*;
 use lookin::theme::icons::*;
@@ -149,14 +150,10 @@ fn paintables() {
     // Drawn: some pixels painted
     let image = gtk4::Image::from_paintable(Some(&p));
     image.set_pixel_size(16);
-    // SAFETY: a window of the case holding the image; the image mapped
-    let (win, mut drawn) = unsafe {
-        let win = window(image.upcast_ref::<gtk4::Widget>().as_ptr());
-        (win, render(image.upcast_ref::<gtk4::Widget>().as_ptr()))
-    };
+    let win = window(&image);
+    let mut drawn = render(&image);
     assert!(painted(&mut drawn) > 20);
-    // SAFETY: the case's window
-    unsafe { gtk4::ffi::gtk_window_destroy(win.cast()) };
+    win.destroy();
     // In a text buffer, then a space, both with the tag
     let buffer = gtk4::TextBuffer::new(None);
     let t = gtk4::TextTag::new(Some("t"));

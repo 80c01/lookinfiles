@@ -4,60 +4,27 @@
 //! git_tab_show_history() (a file: the History filtered; outside: a notice),
 //! the cleanup. Needs a display and git.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
-use crate::support::display::{self, no_display};
+use crate::support::gui::{key, nth, window};
+use gtk4::prelude::*;
+use crate::support::app::{new_notebook, notice};
+use crate::support::display::no_display;
 use crate::support::git_view as gv;
-use crate::support::{borrowed, cstr, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::{wait_for, Suite};
 use lookin::core::app_events::app_events_free;
-use crate::support::editor_raw::raw_of;
 use lookin::git::git_tab::*;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite { name: "git_tab", display: true, cases: &[("tab", tab)], ..Suite::BASE };
 
 // core/app_types.rs
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
-fn page_key(page: *mut GtkWidget, keyval: u32, mods: u32) -> bool {
-    let mut handled: glib::ffi::gboolean = 0;
-    // SAFETY: a live widget; its controllers list is dropped after
-    unsafe {
-        let ctrls = g::gtk_widget_observe_controllers(page);
-        for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(ctrls) {
-            let c = gtk4::gio::ffi::g_list_model_get_item(ctrls, i);
-            if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
-                glib::gobject_ffi::g_signal_emit_by_name(
-                    c.cast(),
-                    c"key-pressed".as_ptr(),
-                    keyval,
-                    0u32,
-                    mods,
-                    &mut handled as *mut glib::ffi::gboolean,
-                );
-            }
-            glib::gobject_ffi::g_object_unref(c.cast());
-        }
-        glib::gobject_ffi::g_object_unref(ctrls.cast());
-    }
-    handled != 0
+fn visible_child(stack: &gtk4::Stack) -> String {
+    stack.visible_child_name().unwrap().into()
 }
 
-fn visible_child(stack: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a stack; its child names live while the case checks them
-    unsafe { borrowed(g::gtk_stack_get_visible_child_name(stack.cast())) }
-}
-
-fn label(b: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a button
-    unsafe { borrowed(g::gtk_button_get_label(b.cast())) }
-}
-
-fn path_c(p: &std::path::Path) -> std::ffi::CString {
-    cstr(p.to_str().unwrap())
+fn label(b: &gtk4::ToggleButton) -> String {
+    b.label().unwrap().into()
 }
 
 fn tab() {
@@ -69,77 +36,68 @@ fn tab() {
     gv::write(&root, "src/a.c", "two\n");
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
-    let (root_c, none_c) = (path_c(&root), path_c(&none));
-    // SAFETY: an AppData of the case (zeroed, as `AppData app = {0}`), kept
-    // until the end of the process; GTK initialized
-    unsafe {
-        let app = crate::support::app::app_new();
-        assert!(git_tab_page(app).is_none());
-        git_tab_init(app); // no notebook: nothing
-        assert!(git_tab_page(app).is_none());
-        (*app).notebook.set_ptr(g::gtk_notebook_new().cast());
-        (*app).base_dir.set(lookin::glib::cstr(root_c.as_ptr()));
-        let win = display::window((*app).notebook.ptr().cast());
-        (*app).window.set_ptr(win.cast());
-        git_tab_init(app);
-        let page: *mut GtkWidget = raw_of(git_tab_page(app));
-        assert!(!page.is_null());
-        let notebook: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
-        assert_eq!(g::gtk_notebook_get_n_pages(notebook), 1);
-        assert!(g::gtk_widget_get_visible(page) != 0);
-        let stack = gv::nth(page, g::gtk_stack_get_type(), 0);
-        assert_eq!(visible_child(stack), Some("history"));
-        assert!(gv::has_label(g::gtk_notebook_get_tab_label(notebook, page), "Git"));
+    let bytes = |p: &std::path::Path| p.to_str().unwrap().as_bytes().to_vec();
+    let (root_b, none_b) = (&bytes(&root)[..], &bytes(&none)[..]);
+    let app = crate::support::app::app_new();
+    assert!(git_tab_page(app).is_none());
+    git_tab_init(app); // no notebook: nothing
+    assert!(git_tab_page(app).is_none());
+    let notebook = &new_notebook(app);
+    app.base_dir.set(Some(root_b));
+    let win = window(notebook);
+    app.window.set(Some(win.upcast_ref()));
+    git_tab_init(app);
+    let page = &git_tab_page(app).unwrap();
+    assert_eq!(notebook.n_pages(), 1);
+    assert!(page.get_visible());
+    let stack = &nth::<gtk4::Stack>(page, 0);
+    assert_eq!(visible_child(stack), "history");
+    assert!(gv::has_label(notebook.tab_label(page).unwrap(), "Git"));
 
-        // The Changes count, once the view read them
-        let changes = gv::nth(page, g::gtk_toggle_button_get_type(), 0);
-        g::gtk_toggle_button_set_active(changes.cast(), 1);
-        assert_eq!(visible_child(stack), Some("changes"));
-        let end = Instant::now() + Duration::from_secs(5);
-        while label(changes) != Some("Changes (1)") && Instant::now() < end {
-            gv::spin(5);
-        }
-        assert_eq!(label(changes), Some("Changes (1)"));
+    // The Changes count, once the view read them
+    let changes = &nth::<gtk4::ToggleButton>(page, 0);
+    changes.set_active(true);
+    assert_eq!(visible_child(stack), "changes");
+    wait_for(Duration::from_secs(5), || label(changes) == "Changes (1)");
+    assert_eq!(label(changes), "Changes (1)");
 
-        // v: the next view, round the end
-        g::gtk_widget_grab_focus(changes);
-        assert!(page_key(page, gtk4::gdk::ffi::GDK_KEY_v as u32, 0));
-        assert_eq!(visible_child(stack), Some("history"));
-        assert!(!page_key(page, gtk4::gdk::ffi::GDK_KEY_v as u32, gtk4::gdk::ffi::GDK_CONTROL_MASK));
-        g::gtk_toggle_button_set_active(gv::nth(page, g::gtk_toggle_button_get_type(), 4).cast(), 1);
-        g::gtk_widget_grab_focus(changes);
-        assert!(page_key(page, gtk4::gdk::ffi::GDK_KEY_v as u32, 0));
-        assert_eq!(visible_child(stack), Some("changes"));
+    // v: the next view, round the end
+    changes.grab_focus();
+    assert!(key(page, gtk4::gdk::ffi::GDK_KEY_v, 0));
+    assert_eq!(visible_child(stack), "history");
+    assert!(!key(page, gtk4::gdk::ffi::GDK_KEY_v, gtk4::gdk::ffi::GDK_CONTROL_MASK));
+    nth::<gtk4::ToggleButton>(page, 4).set_active(true);
+    changes.grab_focus();
+    assert!(key(page, gtk4::gdk::ffi::GDK_KEY_v, 0));
+    assert_eq!(visible_child(stack), "changes");
 
-        // The History of a file
-        let file = path_c(&root.join("src").join("a.c"));
-        git_tab_show_history(app, file.to_bytes());
-        assert_eq!(visible_child(stack), Some("history"));
-        assert!(gv::has_label(page, "|History of|src/a.c|"));
-        git_tab_show_history(app, none_c.to_bytes());
-        let mut undo = 0;
-        assert_eq!(borrowed(app_notice_get(app, &mut undo, null_mut())), Some("Not in the repository of the current folder"));
+    // The History of a file
+    let file = bytes(&root.join("src/a.c"));
+    git_tab_show_history(app, &file);
+    assert_eq!(visible_child(stack), "history");
+    assert!(gv::has_label(page, "|History of|src/a.c|"));
+    git_tab_show_history(app, none_b);
+    assert_eq!(notice(app).as_deref(), Some("Not in the repository of the current folder"));
 
-        // Outside a repository, in the Bookmarks view: hidden
-        git_tab_update(app, Some(none_c.to_bytes()));
-        assert!(g::gtk_widget_get_visible(page) == 0);
-        git_tab_update(app, Some(root_c.to_bytes()));
-        assert!(g::gtk_widget_get_visible(page) != 0);
-        (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-        git_tab_reload(app);
-        assert!(g::gtk_widget_get_visible(page) == 0);
-        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        git_tab_reload(app);
-        assert!(g::gtk_widget_get_visible(page) != 0);
-        git_tab_cleanup(app);
-        assert!(!git_tab_made(app));
-        assert!(git_tab_page(app).is_none());
-        git_tab_cleanup(app);
-        git_tab_update(app, Some(root_c.to_bytes())); // after the cleanup: nothing
-        g::gtk_window_destroy(win.cast());
-        gv::spin(50);
-        app_events_free(app);
-        (*app).base_dir.clear();
-    }
+    // Outside a repository, in the Bookmarks view: hidden
+    git_tab_update(app, Some(none_b));
+    assert!(!page.get_visible());
+    git_tab_update(app, Some(root_b));
+    assert!(page.get_visible());
+    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    git_tab_reload(app);
+    assert!(!page.get_visible());
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    git_tab_reload(app);
+    assert!(page.get_visible());
+    git_tab_cleanup(app);
+    assert!(!git_tab_made(app));
+    assert!(git_tab_page(app).is_none());
+    git_tab_cleanup(app);
+    git_tab_update(app, Some(root_b)); // after the cleanup: nothing
+    win.destroy();
+    gv::spin(50);
+    app_events_free(app);
+    app.base_dir.clear();
     gv::done();
 }

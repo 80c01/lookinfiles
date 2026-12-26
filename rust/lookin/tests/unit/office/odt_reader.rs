@@ -139,7 +139,7 @@ fn truncated() {
 }
 
 fn file_pages(path: &str) -> Result<Doc, glib::Error> {
-    odt_file_pages(path.as_bytes(), b"x", None, 100, 1.0).map(|d| Doc::from(d))
+    odt_file_pages(path.as_bytes(), b"x", None, 100, 1.0).map(Doc::from)
 }
 
 fn not_odt() {

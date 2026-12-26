@@ -1,10 +1,11 @@
 //! trash_restore: put back files moved to the trash.
 
-use crate::support::{cstr, Suite};
+use crate::support::{skip, Suite};
+use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use lookin::explorer::trash_restore::{find_item, info_parse as parse_info, restore, win_find_item, win_info_parse};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "trash_restore",
@@ -95,8 +96,7 @@ fn parse() {
 }
 
 fn tmp() -> PathBuf {
-    // SAFETY: GLib's static temporary folder
-    PathBuf::from(unsafe { crate::support::borrowed(glib::ffi::g_get_tmp_dir()) }.unwrap())
+    glib::tmp_dir()
 }
 
 fn find_newest() {
@@ -192,27 +192,19 @@ fn win_find_newest() {
 /// g_file_trash() then trash_restore() (dirs isolated: the home trash is
 /// under the test's XDG_DATA_HOME, on the same disk as the file)
 fn trash_and_restore() {
-    // SAFETY: GLib's static data folder
-    let dir = PathBuf::from(unsafe { crate::support::borrowed(glib::ffi::g_get_user_data_dir()) }.unwrap()).join("work");
+    let dir = glib::user_data_dir().join("work");
     write_file(&dir, "note.txt", b"hello");
     let path = dir.join("note.txt");
-    let p = cstr(path.to_str().unwrap());
-    // SAFETY: GIO on a path; the error is freed
-    unsafe {
-        let file = gio::ffi::g_file_new_for_path(p.as_ptr());
-        let mut err: *mut glib::ffi::GError = null_mut();
-        if gio::ffi::g_file_trash(file, null_mut(), &mut err) == 0 {
-            glib::ffi::g_test_skip((*err).message);
-            glib::ffi::g_clear_error(&mut err);
-        } else {
-            assert!(!path.exists());
-            assert!(restore(p.as_bytes()).is_ok());
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
-            // Nothing left to restore, and an existing file is never
-            // overwritten (G_IO_ERROR_EXISTS)
-            let err = restore(p.as_bytes());
-            assert_eq!(err.map_err(|(code, _)| code), Err(G_IO_ERROR_EXISTS));
-        }
-        glib::gobject_ffi::g_object_unref(file.cast());
+    let p = path.as_os_str().as_encoded_bytes();
+    if let Err(e) = gio::File::for_path(&path).trash(gio::Cancellable::NONE) {
+        skip(e.message());
+        return;
     }
+    assert!(!path.exists());
+    assert!(restore(p).is_ok());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+    // Nothing left to restore, and an existing file is never
+    // overwritten (G_IO_ERROR_EXISTS)
+    let err = restore(p);
+    assert_eq!(err.map_err(|(code, _)| code), Err(G_IO_ERROR_EXISTS));
 }

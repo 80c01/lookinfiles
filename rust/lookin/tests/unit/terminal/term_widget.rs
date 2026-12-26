@@ -34,7 +34,8 @@ fn init() {
 
 #[cfg(have_builtin_term)]
 mod t {
-    use crate::support::display::{no_display, render};
+    use crate::support::display::no_display;
+    use crate::support::gui::render;
     use crate::support::{setenv, tmp_dir};
     use glib::prelude::*;
     use gtk4::gdk::{Key, ModifierType as M};
@@ -287,9 +288,7 @@ mod t {
 
     /// What the terminal draws (mapped)
     fn rendered() -> gtk4::cairo::ImageSurface {
-        let t = tw();
-        // SAFETY: the case's terminal, mapped and held while it renders
-        unsafe { render(t.upcast_ref::<gtk4::Widget>().as_ptr()) }
+        render(tw())
     }
 
     fn render_sum() -> String {

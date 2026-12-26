@@ -8,28 +8,27 @@
 //! buttons, the save and reload dialogs answered, editor_watch_free(). The
 //! comparison is a real Diff tab (support::diff_tab_spy).
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
-use crate::support::app::{gstr, notice};
+use crate::support::app::{app_new, new_notebook, notice};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, diff_tab_spy, iterate, owned, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkTextBuffer, GtkWidget};
+use crate::support::editor::{buffer, list_push, list_remove, tab_text as text_of};
+use crate::support::gui::{all_of, child, children, click, label_text, visible};
+use crate::support::{diff_tab_spy, iterate, setenv, text, tmp_dir, wait_for, Suite};
+use gtk4::glib::{self, ControlFlow};
+use gtk4::prelude::*;
+use gtk4::{Button, Label, Orientation, ScrolledWindow, TextBuffer, TextView, Widget, Window};
 use lookin::core::app_events::app_events_free;
+use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_watch::{
     editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_disk_changed,
     editor_watch_free, editor_watch_is_reloading, editor_watch_record, editor_watch_reload_interactive,
     editor_watch_reload_tab, editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
     EDITOR_WATCH_SAVE_CANCEL, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "editor_watch",
@@ -49,7 +48,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// src/widgets/dialog.h
+// widgets/dialog.rs
 const APP_RESPONSE_DELETE_EVENT: c_int = -4;
 
 thread_local! {
@@ -76,13 +75,12 @@ fn calls_clear() {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-fn hook_auto(_tab: &lookin::core::app_types::Tab) -> bool {
+fn hook_auto(_tab: &Tab) -> bool {
     AUTO_ANSWER.get() != 0
 }
 
-fn hook_notify(tab: &lookin::core::app_types::Tab, msg: &str, is_error: bool) {
-    let tab = tab;
-    let name = crate::support::text(&(*tab).name);
+fn hook_notify(tab: &Tab, msg: &str, is_error: bool) {
+    let name = text(&tab.name);
     calls_push(&format!("[{}: {msg} {}]", name.as_deref().unwrap_or("(null)"), is_error as c_int));
 }
 
@@ -98,12 +96,7 @@ fn path_of(name: &str) -> String {
 
 fn put(name: &str, data: &[u8]) {
     std::thread::sleep(Duration::from_micros(2000));
-    let p = cstr(&path_of(name));
-    // SAFETY: a path, bytes of their length
-    let ok = unsafe {
-        glib::ffi::g_file_set_contents(p.as_ptr(), data.as_ptr().cast(), data.len() as isize, null_mut())
-    };
-    assert_ne!(ok, 0);
+    glib::file_set_contents(path_of(name), data).unwrap();
 }
 
 fn drop_file(name: &str) {
@@ -112,82 +105,54 @@ fn drop_file(name: &str) {
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
-    bx: *mut GtkWidget,
+    win: Window,
+    bx: gtk4::Box,
 }
 
 fn world() -> World {
-    // SAFETY: a zeroed AppData (valid zeroed), GTK started
-    unsafe {
-        let w = World {
-            app: crate::support::app::app_new(),
-            win: g::gtk_window_new(),
-            bx: g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0),
-        };
-        (*w.app).window.set_ptr(w.win.cast());
-        g::gtk_window_set_child(w.win.cast(), app_dialog_window_overlay_new(w.bx));
-        g::gtk_window_present(w.win.cast());
-        w
-    }
+    let (app, win, bx) = (app_new(), Window::new(), gtk4::Box::new(Orientation::Horizontal, 0));
+    app.window.set(Some(&win));
+    win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
+    win.present();
+    World { app, win, bx }
 }
 
-fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>) -> Tab {
-    // SAFETY: a zeroed EditorTab (valid zeroed), its widgets made
-    unsafe {
-        let t = crate::support::editor::tab_new(None, None);
-        (*t).app.set(Some(w.app));
-        (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*t).path.set(lookin::glib::take(gstr(&path_of(name))).as_deref());
-        (*t).buffer.set_ptr(if shared.is_null() {
-            g::gtk_text_buffer_new(null_mut())
-        } else {
-            glib::gobject_ffi::g_object_ref(shared.cast()).cast()
-        });
-        if shared.is_null() {
-            let c = cstr(text.unwrap_or(""));
-            g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1);
-            g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
-        }
-        (*t).final_break.set(Some(c"\n"));
-        (*t).line_ending.set(Some(c"Unix (LF)"));
-        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
-        (*t).scroll.set_ptr(g::gtk_scrolled_window_new());
-        g::gtk_scrolled_window_set_child((*t).scroll.ptr().cast(), (*t).view.ptr());
-        (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_box_append((*t).container.ptr().cast(), (*t).scroll.ptr());
-        g::gtk_box_append(w.bx.cast(), (*t).container.ptr());
-        crate::support::editor::list_push(&(*w.app).editors, &t);
-        t
-    }
+fn tab_new(w: &World, name: &str, text: &str) -> Tab {
+    let buffer = TextBuffer::new(None);
+    buffer.set_text(text);
+    buffer.set_modified(false);
+    tab_on(w, name, &buffer)
+}
+
+/// A tab of file name on buffer (shared: a split)
+fn tab_on(w: &World, name: &str, buffer: &TextBuffer) -> Tab {
+    let t = crate::support::editor::tab_new(w.app, Some(&path_of(name)));
+    t.name.set(Some(name.as_bytes()));
+    t.buffer.set(Some(buffer));
+    t.final_break.set(Some(c"\n"));
+    t.line_ending.set(Some(c"Unix (LF)"));
+    let view = TextView::with_buffer(buffer);
+    t.view.set(Some(view.upcast_ref()));
+    let scroll = ScrolledWindow::new();
+    scroll.set_child(Some(&view));
+    t.scroll.set(Some(scroll.upcast_ref()));
+    let container = gtk4::Box::new(Orientation::Vertical, 0);
+    container.append(&scroll);
+    t.container.set(Some(container.upcast_ref()));
+    w.bx.append(&container);
+    list_push(&w.app.editors, &t);
+    t
 }
 
 fn world_free(w: &World) {
-    // SAFETY: a world of world(), its tabs
-    unsafe {
-        editor_watch_free(w.app);
-        g::gtk_window_destroy(w.win.cast());
-        (*w.app).diff_pages.clear();
-        for t in crate::support::editor::list_tabs(&(*w.app).editors) {
-            glib::gobject_ffi::g_object_unref((*t).buffer.ptr().cast());
-            (*t).name.clear();
-            (*t).path.clear();
-            drop(t);
-        }
-        (*w.app).editors.borrow_mut().clear();
-        app_events_free(w.app);
-    }
+    editor_watch_free(w.app);
+    w.win.destroy();
+    w.app.diff_pages.clear();
+    w.app.editors.borrow_mut().clear();
+    app_events_free(w.app);
     while iterate(false) {}
     use_hooks(-1);
     calls_clear();
-}
-
-fn text_of(t: &Tab) -> String {
-    // SAFETY: a tab's buffer
-    unsafe {
-        let (mut a, mut b) = (std::mem::zeroed::<g::GtkTextIter>(), std::mem::zeroed::<g::GtkTextIter>());
-        g::gtk_text_buffer_get_bounds((*t).buffer.ptr(), &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*t).buffer.ptr(), &a, &b, 1)).unwrap_or_default()
-    }
 }
 
 fn check_text(t: &Tab, want: &str) {
@@ -201,94 +166,43 @@ fn check_calls(want: &str) {
     });
 }
 
-fn banner(t: &Tab) -> *mut GtkWidget {
-    // SAFETY: a tab's container
-    unsafe {
-        let b = g::gtk_widget_get_first_child((*t).container.ptr());
-        if b == (*t).scroll.ptr() {
-            null_mut()
-        } else {
-            b
-        }
-    }
+fn banner(t: &Tab) -> Option<Widget> {
+    t.container.get().unwrap().first_child().filter(|b| Some(b) != t.scroll.get().as_ref())
 }
 
-/// The banner shown: its text, else None; buttons' visibility in shown
 fn banner_text(t: &Tab, shown: &mut String) -> Option<String> {
-    let b = banner(t);
-    // SAFETY: the banner's widgets
-    unsafe {
-        if b.is_null() || g::gtk_widget_get_visible(b) == 0 {
-            return None;
-        }
-        let label = g::gtk_widget_get_first_child(b);
-        shown.clear();
-        let mut c = g::gtk_widget_get_next_sibling(label);
-        while !c.is_null() {
-            shown.push(if g::gtk_widget_get_visible(c) != 0 { '1' } else { '0' });
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        borrowed(g::gtk_label_get_text(label.cast())).map(str::to_string)
-    }
+    let widgets = children(banner(t).filter(|b| visible(b))?);
+    *shown = widgets[1..].iter().map(|b| if visible(b) { '1' } else { '0' }).collect();
+    Some(label_text(&widgets[0]))
 }
 
-fn button(t: &Tab, k: i32) -> *mut GtkWidget {
-    // SAFETY: the banner's widgets
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(banner(t));
-        for _ in 0..=k {
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        c
-    }
-}
-
-fn button_label(b: *mut GtkWidget) -> Option<String> {
-    // SAFETY: a button
-    unsafe { borrowed(g::gtk_button_get_label(b.cast())).map(str::to_string) }
-}
-
-fn click(b: *mut GtkWidget) {
-    // SAFETY: a button
-    unsafe { glib::gobject_ffi::g_signal_emit_by_name(b.cast(), c"clicked".as_ptr()) };
+fn button(t: &Tab, k: usize) -> Button {
+    child(banner(t).expect("a banner"), k + 1).downcast().unwrap()
 }
 
 fn cursor(t: &Tab) -> i32 {
-    // SAFETY: a tab's buffer
-    unsafe {
-        let mut c = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut c, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
-        g::gtk_text_iter_get_offset(&c)
-    }
+    let b = buffer(t);
+    b.iter_at_mark(&b.get_insert()).offset()
 }
 
 fn place(t: &Tab, line: i32, col: i32) {
-    // SAFETY: a tab's buffer
-    unsafe {
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line_offset((*t).buffer.ptr(), &mut it, line, col);
-        g::gtk_text_buffer_place_cursor((*t).buffer.ptr(), &it);
-    }
+    crate::support::editor::cursor_at_line(t, line, col);
 }
 
 fn changed(t: &Tab, removed: Option<&mut bool>) -> bool {
-    editor_watch_disk_changed(&t, removed)
+    editor_watch_disk_changed(t, removed)
 }
 
 fn set_text(t: &Tab, text: &str) {
-    let c = cstr(text);
-    // SAFETY: a tab's buffer
-    unsafe { g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1) };
+    buffer(t).set_text(text);
 }
 
 fn set_modified(t: &Tab, m: bool) {
-    // SAFETY: a tab's buffer
-    unsafe { g::gtk_text_buffer_set_modified((*t).buffer.ptr(), m as c_int) };
+    buffer(t).set_modified(m);
 }
 
 fn modified(t: &Tab) -> bool {
-    // SAFETY: a tab's buffer
-    unsafe { g::gtk_text_buffer_get_modified((*t).buffer.ptr()) != 0 }
+    buffer(t).is_modified()
 }
 
 fn disk_changed() {
@@ -297,80 +211,66 @@ fn disk_changed() {
     }
     let w = world();
     put("a.txt", b"one\ntwo\n");
-    let t = tab_new(&w, "a.txt", null_mut(), Some("one\ntwo"));
+    let t = tab_new(&w, "a.txt", "one\ntwo");
     let mut removed = true;
     assert!(!changed(&t, Some(&mut removed))); // nothing recorded
     assert!(!removed);
-    // SAFETY: the tabs of the world; the big tab's strings outlive it
-    unsafe {
-        editor_watch_record(&t);
-        assert!(!changed(&t, Some(&mut removed)));
-        put("a.txt", b"one\nTWO\n");
-        assert!(changed(&t, Some(&mut removed)));
-        assert!(!removed);
-        assert!(changed(&t, None));
-        put("a.txt", b"one\ntwo\n"); // the buffer's bytes: the stamp taken
-        assert!(!changed(&t, Some(&mut removed)));
-        put("a.txt", b"one\ntwo"); // no final break
-        assert!(changed(&t, Some(&mut removed)));
-        drop_file("a.txt");
-        assert!(changed(&t, Some(&mut removed)));
-        assert!(removed);
-        assert!(changed(&t, None));
-        // Retargeted: the new file is the one watched
-        put("b.txt", b"bee\n");
-        (*t).path.set(lookin::glib::take(gstr(&path_of("b.txt"))).as_deref());
-        editor_watch_retarget(&t);
-        assert!(!changed(&t, Some(&mut removed)));
-        put("a.txt", b"again\n");
-        assert!(!changed(&t, Some(&mut removed)));
-        put("b.txt", b"bee2\n");
-        assert!(changed(&t, Some(&mut removed)));
-        // Over 2 MiB: never compared with the buffer (a tab without a view)
-        let n = 2 * 1024 * 1024 + 1;
-        let big = vec![b'x'; n];
-        put("big.txt", &big);
-        let bt = crate::support::editor::tab_new(w.app, None);
-        bt.name.set(lookin::glib::cstr(c"big.txt".as_ptr() as *mut c_char));
-        bt.final_break.set(Some(c""));
-        bt.path.set(lookin::glib::take(gstr(&path_of("big.txt"))).as_deref());
-        bt.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        g::gtk_text_buffer_set_text(bt.buffer.ptr(), big.as_ptr().cast(), n as c_int);
-        editor_watch_record(&bt);
-        put("big.txt", &big);
-        assert!(changed(&bt.clone(), Some(&mut removed)));
-        put("big.txt", b"x");
-        g::gtk_text_buffer_set_text(bt.buffer.ptr(), c"x".as_ptr(), -1);
-        editor_watch_record(&bt);
-        put("big.txt", b"x");
-        assert!(!changed(&bt.clone(), Some(&mut removed))); // small: compared
-        glib::gobject_ffi::g_object_unref(bt.buffer.ptr().cast());
-        bt.path.clear();
-    }
+    editor_watch_record(&t);
+    assert!(!changed(&t, Some(&mut removed)));
+    put("a.txt", b"one\nTWO\n");
+    assert!(changed(&t, Some(&mut removed)));
+    assert!(!removed);
+    assert!(changed(&t, None));
+    put("a.txt", b"one\ntwo\n"); // the buffer's bytes: the stamp taken
+    assert!(!changed(&t, Some(&mut removed)));
+    put("a.txt", b"one\ntwo"); // no final break
+    assert!(changed(&t, Some(&mut removed)));
+    drop_file("a.txt");
+    assert!(changed(&t, Some(&mut removed)));
+    assert!(removed);
+    assert!(changed(&t, None));
+    // Retargeted: the new file is the one watched
+    put("b.txt", b"bee\n");
+    t.path.set(Some(path_of("b.txt").as_bytes()));
+    editor_watch_retarget(&t);
+    assert!(!changed(&t, Some(&mut removed)));
+    put("a.txt", b"again\n");
+    assert!(!changed(&t, Some(&mut removed)));
+    put("b.txt", b"bee2\n");
+    assert!(changed(&t, Some(&mut removed)));
+    // Over 2 MiB: never compared with the buffer (a tab without a view)
+    let n = 2 * 1024 * 1024 + 1;
+    let big = vec![b'x'; n];
+    put("big.txt", &big);
+    let bt = crate::support::editor::tab_new(w.app, None);
+    bt.name.set(Some(b"big.txt"));
+    bt.final_break.set(Some(c""));
+    bt.path.set(Some(path_of("big.txt").as_bytes()));
+    let bb = TextBuffer::new(None);
+    bt.buffer.set(Some(&bb));
+    bb.set_text(std::str::from_utf8(&big).unwrap());
+    editor_watch_record(&bt);
+    put("big.txt", &big);
+    assert!(changed(&bt, Some(&mut removed)));
+    put("big.txt", b"x");
+    bb.set_text("x");
+    editor_watch_record(&bt);
+    put("big.txt", b"x");
+    assert!(!changed(&bt, Some(&mut removed))); // small: compared
+    bt.path.clear();
     world_free(&w);
-}
-
-/// editor_watch_is_reloading() of a buffer
-fn reloading(b: *mut GtkTextBuffer) -> c_int {
-    // SAFETY: a live buffer, borrowed for the call
-    let b: glib::translate::Borrowed<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_borrow(b) };
-    editor_watch_is_reloading(&*b) as c_int
-}
-
-unsafe extern "C" fn on_changed(b: *mut GtkTextBuffer, _data: *mut c_void) {
-    calls_push(&format!("[changed {}]", reloading(b)));
 }
 
 /// editor_watch_reload_tab(): its result and its error (owned)
 fn reload_err(app: App, t: &Tab, notice: bool) -> (bool, Option<String>) {
-    match editor_watch_reload_tab(app, &t, notice) {
+    match editor_watch_reload_tab(app, t, notice) {
         Ok(()) => (true, None),
         Err(e) => (false, Some(e)),
     }
 }
 
 fn reload_tab(app: App, t: &Tab, notice: bool) -> bool {
-    editor_watch_reload_tab(app, &t, notice).is_ok()
+    editor_watch_reload_tab(app, t, notice).is_ok()
 }
 
 fn reload() {
@@ -380,90 +280,82 @@ fn reload() {
     let w = world();
     use_hooks(0);
     put("r.txt", b"alpha\nbeta\ngamma\n");
-    let t = tab_new(&w, "r.txt", null_mut(), Some("alpha\nbeta\ngamma"));
-    let split = tab_new(&w, "r.txt", (*t).buffer.ptr(), None);
-    // SAFETY: the tabs of the world
-    unsafe {
-        (*t).mode.set(EDITOR_MODE_VIM);
-        editor_watch_record(&t);
-        // Errors
-        put("r.txt", b"\x01\x02\x00\x03\xff\xfe");
-        let (ok, err) = reload_err(w.app, &t, true);
-        assert!(!ok);
-        assert_eq!(err.as_deref(), Some("r.txt is now a binary file: not reloaded"));
-        put("r.txt", &vec![b'x'; 2 * 1024 * 1024 + 1]);
-        let (ok, err) = reload_err(w.app, &t, true);
-        assert!(!ok);
-        assert_eq!(err.as_deref(), Some("r.txt is too large to reload"));
-        drop_file("r.txt");
-        let (ok, err) = reload_err(w.app, &t, true);
-        assert!(!ok);
-        assert_eq!(err.as_deref(), Some("Cannot read r.txt: file does not exist"));
-        assert!(!reload_tab(w.app, &t, true));
-        check_text(&t, "alpha\nbeta\ngamma");
-        check_calls("");
-        // Reloaded: CRLF without a final break, one user action, the cursor kept
-        let handler: unsafe extern "C" fn(*mut GtkTextBuffer, *mut c_void) = on_changed;
-        glib::gobject_ffi::g_signal_connect_data(
-            (*t).buffer.ptr().cast(), c"changed".as_ptr(),
-            Some(std::mem::transmute::<unsafe extern "C" fn(*mut GtkTextBuffer, *mut c_void), unsafe extern "C" fn()>(handler)),
-            null_mut(), None, 0);
-        put("r.txt", b"alpha\r\nBETA!\r\nc");
-        place(&t, 1, 3);
-        set_modified(&t, true);
-        let (ok, err) = reload_err(w.app, &t, true);
-        assert!(ok);
-        assert!(err.is_none());
-        check_text(&t, "alpha\r\nBETA!\r\nc");
-        assert_eq!(cursor(&t), 7 + 3);
-        assert!(!modified(&t));
-        assert_eq!(reloading((*t).buffer.ptr()), 0);
-        assert_eq!((*t).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
-        assert_eq!((*split).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-        assert_eq!((*split).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
-        check_calls("[changed 1][changed 1][r.txt: \"r.txt\" reloaded (changed on disk) 0]");
-        g::gtk_text_buffer_undo((*t).buffer.ptr());
-        check_text(&t, "alpha\nbeta\ngamma");
-        calls_clear();
-        // Latin-1, the cursor clamped to the shorter line then the last line
-        put("r.txt", b"caf\xe9\nab\n");
-        place(&t, 1, 4);
-        (*t).mode.set(EDITOR_MODE_EMACS);
-        assert!(reload_tab(w.app, &t, true));
-        check_text(&t, "café\nab");
-        assert_eq!(cursor(&t), 7);
-        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
-        check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0]");
-        put("r.txt", b"x\nab\ny\n"); // past a middle line's end: at its end
-        set_text(&t, "line zero\nlong line one\nz");
-        place(&t, 1, 9);
-        assert!(reload_tab(w.app, &t, false));
-        assert_eq!(cursor(&t), 4);
-        calls_clear();
-        put("r.txt", b"x\n");
-        place(&t, 1, 1);
-        (*t).mode.set(EDITOR_MODE_ORGMODE);
-        assert!(reload_tab(w.app, &t, true));
-        assert_eq!(cursor(&t), 1);
-        put("r.txt", b"x\n\nlong line\n");
-        place(&t, 0, 0);
-        assert!(reload_tab(w.app, &t, true));
-        assert_eq!(cursor(&t), 0);
-        check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0][changed 1][changed 1]\
-                     [r.txt: Reverted buffer 'r.txt' 0]");
-        // Notepad, without notice; without app: only this tab's fields
-        (*t).mode.set(EDITOR_MODE_NOTEPAD);
-        (*t).name.clear();
-        (*t).name.clear();
-        put("r.txt", b"n\r\n");
-        assert!(reload_tab(w.app, &t, true));
-        assert!(reload_tab(w.app, &t, false));
-        let want = format!("[changed 1][changed 1][(null): Reloaded {} (changed on disk) 0][changed 1][changed 1]",
-                           crate::support::text(&(*t).path).as_deref().unwrap_or(""));
-        check_calls(&want);
-        (*t).name.set(lookin::glib::take(gstr("r.txt")).as_deref());
-    }
+    let t = tab_new(&w, "r.txt", "alpha\nbeta\ngamma");
+    let split = tab_on(&w, "r.txt", &buffer(&t));
+    t.mode.set(EDITOR_MODE_VIM);
+    editor_watch_record(&t);
+    // Errors
+    put("r.txt", b"\x01\x02\x00\x03\xff\xfe");
+    let (ok, err) = reload_err(w.app, &t, true);
+    assert!(!ok);
+    assert_eq!(err.as_deref(), Some("r.txt is now a binary file: not reloaded"));
+    put("r.txt", &vec![b'x'; 2 * 1024 * 1024 + 1]);
+    let (ok, err) = reload_err(w.app, &t, true);
+    assert!(!ok);
+    assert_eq!(err.as_deref(), Some("r.txt is too large to reload"));
+    drop_file("r.txt");
+    let (ok, err) = reload_err(w.app, &t, true);
+    assert!(!ok);
+    assert_eq!(err.as_deref(), Some("Cannot read r.txt: file does not exist"));
+    assert!(!reload_tab(w.app, &t, true));
+    check_text(&t, "alpha\nbeta\ngamma");
+    check_calls("");
+    // Reloaded: CRLF without a final break, one user action, the cursor kept
+    buffer(&t).connect_changed(|b| calls_push(&format!("[changed {}]", editor_watch_is_reloading(b) as c_int)));
+    put("r.txt", b"alpha\r\nBETA!\r\nc");
+    place(&t, 1, 3);
+    set_modified(&t, true);
+    let (ok, err) = reload_err(w.app, &t, true);
+    assert!(ok);
+    assert!(err.is_none());
+    check_text(&t, "alpha\r\nBETA!\r\nc");
+    assert_eq!(cursor(&t), 7 + 3);
+    assert!(!modified(&t));
+    assert!(!editor_watch_is_reloading(&buffer(&t)));
+    assert_eq!(t.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
+    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
+    assert_eq!(split.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
+    assert_eq!(split.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
+    check_calls("[changed 1][changed 1][r.txt: \"r.txt\" reloaded (changed on disk) 0]");
+    buffer(&t).undo();
+    check_text(&t, "alpha\nbeta\ngamma");
+    calls_clear();
+    // Latin-1, the cursor clamped to the shorter line then the last line
+    put("r.txt", b"caf\xe9\nab\n");
+    place(&t, 1, 4);
+    t.mode.set(EDITOR_MODE_EMACS);
+    assert!(reload_tab(w.app, &t, true));
+    check_text(&t, "café\nab");
+    assert_eq!(cursor(&t), 7);
+    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+    check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0]");
+    put("r.txt", b"x\nab\ny\n"); // past a middle line's end: at its end
+    set_text(&t, "line zero\nlong line one\nz");
+    place(&t, 1, 9);
+    assert!(reload_tab(w.app, &t, false));
+    assert_eq!(cursor(&t), 4);
+    calls_clear();
+    put("r.txt", b"x\n");
+    place(&t, 1, 1);
+    t.mode.set(EDITOR_MODE_ORGMODE);
+    assert!(reload_tab(w.app, &t, true));
+    assert_eq!(cursor(&t), 1);
+    put("r.txt", b"x\n\nlong line\n");
+    place(&t, 0, 0);
+    assert!(reload_tab(w.app, &t, true));
+    assert_eq!(cursor(&t), 0);
+    check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0][changed 1][changed 1]\
+                 [r.txt: Reverted buffer 'r.txt' 0]");
+    // Notepad, without notice; without app: only this tab's fields
+    t.mode.set(EDITOR_MODE_NOTEPAD);
+    t.name.clear();
+    put("r.txt", b"n\r\n");
+    assert!(reload_tab(w.app, &t, true));
+    assert!(reload_tab(w.app, &t, false));
+    let want = format!("[changed 1][changed 1][(null): Reloaded {} (changed on disk) 0][changed 1][changed 1]",
+                       text(&t.path).as_deref().unwrap_or(""));
+    check_calls(&want);
+    t.name.set(Some(b"r.txt"));
     world_free(&w);
 }
 
@@ -473,7 +365,7 @@ fn notice_default() {
     }
     let w = world();
     put("d.txt", b"d\n");
-    let t = tab_new(&w, "d.txt", null_mut(), Some("d"));
+    let t = tab_new(&w, "d.txt", "d");
     editor_watch_record(&t);
     put("d.txt", b"dd\n");
     assert!(reload_tab(w.app, &t, true)); // no hooks: app_notice()
@@ -482,7 +374,7 @@ fn notice_default() {
 }
 
 fn check_tab(app: App, t: &Tab, force: bool) {
-    editor_watch_check_tab(app, &t, force);
+    editor_watch_check_tab(app, t, force);
 }
 
 fn check() {
@@ -491,7 +383,7 @@ fn check() {
     }
     let w = world();
     put("c.txt", b"c1\n");
-    let t = tab_new(&w, "c.txt", null_mut(), Some("c1"));
+    let t = tab_new(&w, "c.txt", "c1");
     let mut shown = String::new();
     // Not recorded yet: recorded
     check_tab(w.app, &t, false);
@@ -508,7 +400,7 @@ fn check() {
     check_text(&t, "c2");
     assert_eq!(banner_text(&t, &mut shown).as_deref(), Some("This file changed on disk."));
     assert_eq!(shown, "111");
-    assert_eq!(button_label(button(&t, 2)).as_deref(), Some("Keep Mine"));
+    assert_eq!(button(&t, 2).label().as_deref(), Some("Keep Mine"));
     // Back to the stamp's bytes on disk: the conflict cleared
     put("c.txt", b"c2\n");
     check_tab(w.app, &t, false);
@@ -518,10 +410,10 @@ fn check() {
     check_tab(w.app, &t, false);
     assert_eq!(banner_text(&t, &mut shown).as_deref(), Some("This file was removed from disk."));
     assert_eq!(shown, "001");
-    assert_eq!(button_label(button(&t, 2)).as_deref(), Some("Keep"));
+    assert_eq!(button(&t, 2).label().as_deref(), Some("Keep"));
     // Other modes: no banner; messages once, again when forced
     use_hooks(0);
-    (*t).mode.set(EDITOR_MODE_VIM);
+    t.mode.set(EDITOR_MODE_VIM);
     editor_watch_sync_view(&t);
     assert!(banner_text(&t, &mut shown).is_none());
     check_tab(w.app, &t, false); // this stamp reported already (in Notepad: no message)
@@ -533,12 +425,12 @@ fn check() {
     put("c.txt", b"c4\n");
     check_tab(w.app, &t, false);
     check_calls("[c.txt: W11: Warning: File \"c.txt\" has changed since editing started (use :e! to reload) 1]");
-    (*t).mode.set(EDITOR_MODE_EMACS);
+    t.mode.set(EDITOR_MODE_EMACS);
     put("c.txt", b"c5\n");
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt changed on disk; type M-x revert-buffer to reload 0]");
     drop_file("c.txt");
-    (*t).mode.set(EDITOR_MODE_ORGMODE);
+    t.mode.set(EDITOR_MODE_ORGMODE);
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt no longer exists on disk 0]");
     // The hook's auto reload: a clean Emacs buffer reloaded, or not
@@ -552,7 +444,7 @@ fn check() {
     check_calls("[c.txt: Reverted buffer 'c.txt' 0]");
     // A reload failing: the conflict, the error
     put("c.txt", b"\x01\x00\xff");
-    (*t).mode.set(EDITOR_MODE_NOTEPAD);
+    t.mode.set(EDITOR_MODE_NOTEPAD);
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt is now a binary file: not reloaded 1]");
     assert_eq!(banner_text(&t, &mut shown).as_deref(), Some("This file changed on disk."));
@@ -565,16 +457,14 @@ fn banner_buttons() {
     }
     let w = world();
     // Where Diff tabs open: the preview notebook (the editor panel hidden)
-    // SAFETY: the world's app and widgets
-    unsafe {
-        (*w.app).notebook.set_ptr(g::gtk_notebook_new());
-        g::gtk_box_append(w.bx.cast(), (*w.app).notebook.ptr());
-        (*w.app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_widget_set_visible((*w.app).editor_box.ptr(), 0);
-        g::gtk_box_append(w.bx.cast(), (*w.app).editor_box.ptr());
-    }
+    let nb = new_notebook(w.app);
+    w.bx.append(&nb);
+    let editors = gtk4::Box::new(Orientation::Vertical, 0);
+    editors.set_visible(false);
+    w.app.editor_box.set(Some(editors.upcast_ref()));
+    w.bx.append(&editors);
     put("b.txt", b"disk\n");
-    let t = tab_new(&w, "b.txt", null_mut(), Some("mine"));
+    let t = tab_new(&w, "b.txt", "mine");
     editor_watch_record(&t);
     set_modified(&t, true);
     put("b.txt", b"disk \xe9\n");
@@ -584,7 +474,7 @@ fn banner_buttons() {
     click(button(&t, 0)); // Compare
     // Not UTF-8: converted (too short to tell Latin-1: a replacement character)
     let mut out = String::new();
-    assert!(diff_tab_spy::take(w.win, &mut out));
+    assert!(diff_tab_spy::take(&w.win, &mut out));
     calls_push(&out);
     check_calls("[diff b.txt (Disk ↔ Buffer)|b.txt (On Disk)|b.txt (Current Buffer)|+1  -1  · 1 hunk|\
                  disk \u{fffd}|mine]");
@@ -618,124 +508,66 @@ fn check_all() {
     use_hooks(0);
     put("s.txt", b"s\n");
     put("u.txt", b"u\n");
-    let active = tab_new(&w, "s.txt", null_mut(), Some("s"));
-    let passive = tab_new(&w, "s.txt", (*active).buffer.ptr(), None);
-    let other = tab_new(&w, "u.txt", null_mut(), Some("u"));
-    // SAFETY: the tabs and the app of the world
-    unsafe {
-        (*passive).name.set(lookin::glib::take(gstr("passive")).as_deref());
-        (*passive).view_passive.set(true);
-        (*active).mode.set(EDITOR_MODE_VIM);
-        (*passive).mode.set(EDITOR_MODE_EMACS);
-        (*other).mode.set(EDITOR_MODE_EMACS);
-        editor_watch_check_all(w.app); // records
-        put("s.txt", b"s2\n");
-        editor_watch_check_all(w.app);
-        check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
-        // The passive view first in the list: the active one still checked
-        crate::support::editor::list_remove(&(*w.app).editors, &active);
-        crate::support::editor::list_push(&(*w.app).editors, &active);
-        editor_watch_check_all(w.app);
-        check_calls("");
-        put("s.txt", b"s3\n");
-        editor_watch_check_all(w.app);
-        check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
-    }
+    let active = tab_new(&w, "s.txt", "s");
+    let passive = tab_on(&w, "s.txt", &buffer(&active));
+    let other = tab_new(&w, "u.txt", "u");
+    passive.name.set(Some(b"passive"));
+    passive.view_passive.set(true);
+    active.mode.set(EDITOR_MODE_VIM);
+    passive.mode.set(EDITOR_MODE_EMACS);
+    other.mode.set(EDITOR_MODE_EMACS);
+    editor_watch_check_all(w.app); // records
+    put("s.txt", b"s2\n");
+    editor_watch_check_all(w.app);
+    check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
+    // The passive view first in the list: the active one still checked
+    list_remove(&w.app.editors, &active);
+    list_push(&w.app.editors, &active);
+    editor_watch_check_all(w.app);
+    check_calls("");
+    put("s.txt", b"s3\n");
+    editor_watch_check_all(w.app);
+    check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
     // The monitor: a change seen without a call, after the debounce
     use_hooks(1);
     put("u.txt", b"u2\n");
-    let end = Instant::now() + Duration::from_secs(5);
-    let mut s = String::new();
-    while Instant::now() < end {
-        s = text_of(&other);
-        if s == "u2" {
-            break;
-        }
-        iterate(false);
-        std::thread::sleep(Duration::from_micros(2000));
-    }
-    assert_eq!(s, "u2");
+    wait_for(Duration::from_secs(5), || text_of(&other) == "u2");
+    assert_eq!(text_of(&other), "u2");
     // After editor_watch_free(): no more
     editor_watch_free(w.app);
     put("u.txt", b"u3\n");
-    let end = Instant::now() + Duration::from_millis(400);
-    while Instant::now() < end {
-        iterate(false);
-        std::thread::sleep(Duration::from_micros(2000));
-    }
+    wait_for(Duration::from_millis(400), || false);
     check_text(&other, "u2");
     world_free(&w);
 }
 
-unsafe extern "C" fn answer_dialog(data: *mut c_void) -> c_int {
-    let w = &*(data as *const World);
-    let mut d: *mut GtkWidget = null_mut();
-    let mut stack: Vec<*mut GtkWidget> = vec![w.win];
-    while d.is_null() {
-        let Some(x) = stack.pop() else { break };
-        if glib::gobject_ffi::g_type_check_instance_is_a(x.cast(), app_dialog_get_type()) != 0
-            && g::gtk_widget_get_visible(x) != 0
-        {
-            d = x;
-        }
-        let mut c = g::gtk_widget_get_first_child(x);
-        while !c.is_null() && stack.len() < 64 {
-            stack.push(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
+/// Answer the dialog shown in win as ANSWER says, its message and its
+/// buttons logged
+fn answer_dialog(win: &Window) {
+    let Some(d) = all_of::<AppDialog>(win).into_iter().find(|d| d.get_visible()) else { return };
+    for l in all_of::<Label>(&d).iter().filter(|l| l.wraps()) {
+        calls_push(&format!("{{{}}}", l.text()));
     }
-    if d.is_null() {
-        return glib::ffi::GTRUE; // G_SOURCE_CONTINUE
+    let buttons: Vec<Button> = all_of::<Button>(&d).into_iter().filter(|b| b.label().is_some()).collect();
+    for b in &buttons {
+        calls_push(&format!("<{}>", b.label().unwrap()));
     }
-    // The buttons in their order, the message
-    let mut buttons: Vec<*mut GtkWidget> = Vec::new();
-    let mut stack: Vec<*mut GtkWidget> = vec![d];
-    while let Some(x) = stack.pop() {
-        if glib::gobject_ffi::g_type_check_instance_is_a(x.cast(), g::gtk_button_get_type()) != 0 {
-            buttons.insert(0, x);
-        }
-        if glib::gobject_ffi::g_type_check_instance_is_a(x.cast(), g::gtk_label_get_type()) != 0
-            && g::gtk_label_get_wrap(x.cast()) != 0
-        {
-            calls_push(&format!("{{{}}}", borrowed(g::gtk_label_get_text(x.cast())).unwrap_or("")));
-        }
-        let mut c = g::gtk_widget_get_first_child(x);
-        while !c.is_null() && stack.len() < 64 {
-            stack.push(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
+    match usize::try_from(ANSWER.get()) {
+        Ok(n) => click(&buttons[n]),
+        Err(_) => d.response(APP_RESPONSE_DELETE_EVENT),
     }
-    for &b in &buttons {
-        if let Some(l) = button_label(b) {
-            calls_push(&format!("<{l}>"));
-        }
-    }
-    let answer = ANSWER.get();
-    if answer < 0 {
-        app_dialog_response(d.cast(), APP_RESPONSE_DELETE_EVENT);
-    } else {
-        let mut b: *mut GtkWidget = null_mut();
-        let mut k = 0;
-        for &x in &buttons {
-            if button_label(x).is_some() {
-                if k == answer {
-                    b = x;
-                }
-                k += 1;
-            }
-        }
-        click(b);
-    }
-    glib::ffi::GTRUE // G_SOURCE_CONTINUE
 }
 
-fn answer_source(w: &World) -> u32 {
-    // SAFETY: the world outlives the source (removed before world_free())
-    unsafe { glib::ffi::g_timeout_add(10, Some(answer_dialog), w as *const World as *mut c_void) }
+fn answer_source(w: &World) -> glib::SourceId {
+    let win = w.win.clone();
+    glib::timeout_add_local(Duration::from_millis(10), move || {
+        answer_dialog(&win);
+        ControlFlow::Continue
+    })
 }
 
 fn before(app: App, t: &Tab) -> c_int {
-    editor_watch_before_save(app, &t)
+    editor_watch_before_save(app, t)
 }
 
 fn before_save() {
@@ -745,7 +577,7 @@ fn before_save() {
     let w = world();
     let src = answer_source(&w);
     put("v.txt", b"v\n");
-    let t = tab_new(&w, "v.txt", null_mut(), Some("mine"));
+    let t = tab_new(&w, "v.txt", "mine");
     assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK); // no stamp
     editor_watch_record(&t);
     assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK);
@@ -772,8 +604,7 @@ fn before_save() {
     assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK);
     check_calls("{“v.txt” was removed from disk. Save the current buffer anyway?}<_Cancel><_Save>");
     check_calls("");
-    // SAFETY: the source added here
-    unsafe { glib::ffi::g_source_remove(src) };
+    src.remove();
     world_free(&w);
 }
 
@@ -785,30 +616,27 @@ fn reload_interactive() {
     let src = answer_source(&w);
     use_hooks(0);
     put("i.txt", b"disk\n");
-    let t = tab_new(&w, "i.txt", null_mut(), Some("mine"));
+    let t = tab_new(&w, "i.txt", "mine");
     set_modified(&t, true);
-    // SAFETY: the app and the tab of the world
-    unsafe {
-        ANSWER.set(0);
-        editor_watch_reload_interactive(w.app, &t);
-        check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>");
-        check_text(&t, "mine");
-        ANSWER.set(1);
-        editor_watch_reload_interactive(w.app, &t);
-        check_text(&t, "disk");
-        check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>\
-                     [i.txt: Reloaded i.txt (changed on disk) 0]");
-        // A note, saved by itself: no question
-        set_text(&t, "mine");
-        (*t).is_buffer.set(true);
-        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
-        editor_watch_reload_interactive(w.app, &t);
-        check_text(&t, "disk");
-        check_calls("[i.txt: Reloaded i.txt (changed on disk) 0]");
-        drop_file("i.txt");
-        editor_watch_reload_interactive(w.app, &t);
-        check_calls("[i.txt: Cannot read i.txt: file does not exist 1]");
-        glib::ffi::g_source_remove(src);
-    }
+    ANSWER.set(0);
+    editor_watch_reload_interactive(w.app, &t);
+    check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>");
+    check_text(&t, "mine");
+    ANSWER.set(1);
+    editor_watch_reload_interactive(w.app, &t);
+    check_text(&t, "disk");
+    check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>\
+                 [i.txt: Reloaded i.txt (changed on disk) 0]");
+    // A note, saved by itself: no question
+    set_text(&t, "mine");
+    t.is_buffer.set(true);
+    set_modified(&t, false);
+    editor_watch_reload_interactive(w.app, &t);
+    check_text(&t, "disk");
+    check_calls("[i.txt: Reloaded i.txt (changed on disk) 0]");
+    drop_file("i.txt");
+    editor_watch_reload_interactive(w.app, &t);
+    check_calls("[i.txt: Cannot read i.txt: file does not exist 1]");
+    src.remove();
     world_free(&w);
 }

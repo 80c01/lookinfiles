@@ -599,8 +599,10 @@ fn render_texture(page: &Page, max_w: c_int) -> Option<gdk::Texture> {
         let raw = thumb.to_raw_none();
         // SAFETY: a live surface; the reference taken goes to the texture,
         // which drops it with surface_destroy (the minimap reads it raw)
-        unsafe { cairo::ffi::cairo_surface_reference(raw) };
-        set_data_full(&tex, MINIMAP_TEXTURE_SOURCE, raw.cast(), Some(surface_destroy));
+        unsafe {
+            cairo::ffi::cairo_surface_reference(raw);
+            set_data_full(&tex, MINIMAP_TEXTURE_SOURCE, raw.cast(), Some(surface_destroy));
+        }
     }
     Some(tex.upcast())
 }

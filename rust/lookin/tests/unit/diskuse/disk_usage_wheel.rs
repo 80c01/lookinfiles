@@ -7,20 +7,16 @@
 //! the root); nothing before a folder, nor for an empty one; calls on
 //! another widget. Needs a display: skipped without one.
 
-use crate::support::display::{self, no_display};
+use crate::support::gui::{self, click_of, is, tooltip_at, window, render};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use crate::support::display::no_display;
 use crate::support::disk_tree::{name_of, TestTree, ROOT};
 use crate::support::{cstr, setenv, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::ffi::GtkWidget;
 use lookin::core::disk_scan::{DiskFolder, NodeId};
 use lookin::diskuse::disk_usage_wheel::*;
 use std::cell::RefCell;
-use glib::translate::{from_glib_none, ToGlibPtr};
-use gtk4::prelude::*;
-use std::ffi::{c_int, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -61,38 +57,8 @@ fn handlers() -> DiskUsageWheelHandlers {
     }
 }
 
-fn click_of(w: *mut GtkWidget) -> *mut gobject::GObject {
-    // SAFETY: a live widget; the list and its items are unreferenced here,
-    // the controller lives with the widget
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(w);
-        let mut found = null_mut();
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i) as *mut gobject::GObject;
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0 {
-                found = c;
-            }
-            gobject::g_object_unref(c);
-        }
-        gobject::g_object_unref(list.cast());
-        found
-    }
-}
-
-fn press(wheel: *mut GtkWidget, n: c_int, x: f64, y: f64) {
-    // SAFETY: the click gesture of the wheel
-    unsafe { gobject::g_signal_emit_by_name(click_of(wheel), c"pressed".as_ptr(), n, x, y) };
-}
-
-fn tooltip_at(wheel: *mut GtkWidget, x: c_int, y: c_int) -> bool {
-    // SAFETY: a live widget; the tooltip object is dropped after the signal
-    unsafe {
-        let tooltip = gobject::g_object_new(g::gtk_tooltip_get_type(), null());
-        let mut shown: glib::ffi::gboolean = 0;
-        gobject::g_signal_emit_by_name(wheel.cast(), c"query-tooltip".as_ptr(), x, y, 0 as glib::ffi::gboolean, tooltip, &mut shown as *mut glib::ffi::gboolean);
-        gobject::g_object_unref(tooltip);
-        shown != 0
-    }
+fn press(wheel: &Widget, n: i32, x: f64, y: f64) {
+    gui::press(&click_of(wheel, 0), n, x, y);
 }
 
 /// /r/a: big (600 bytes: in.txt) and f.c (400 bytes); and the node of a
@@ -107,29 +73,21 @@ fn tree_new() -> (TestTree, NodeId) {
     (t, a)
 }
 
-fn render(w: *mut GtkWidget) {
-    // SAFETY: a widget in its window
-    drop(unsafe { display::render(w) });
+fn show(wheel: &Widget, folder: Option<&DiskFolder>) {
+    disk_usage_wheel_show(wheel, folder);
 }
 
-fn show(wheel: *mut GtkWidget, folder: Option<&DiskFolder>) {
-    // SAFETY: a live widget
-    disk_usage_wheel_show(&unsafe { from_glib_none(wheel) }, folder);
-}
-
-fn select(wheel: *mut GtkWidget, name: &str) {
+fn select(wheel: &Widget, name: &str) {
     let n = cstr(name);
-    // SAFETY: a live widget
-    disk_usage_wheel_select(&unsafe { from_glib_none(wheel) }, Some(&n));
+    disk_usage_wheel_select(wheel, Some(&n));
 }
 
 /// A wheel in a window, which keeps it
-fn wheel_new(handlers: DiskUsageWheelHandlers) -> (*mut GtkWidget, *mut GtkWidget) {
-    let w = disk_usage_wheel_new(handlers);
-    w.set_size_request(400, 400);
-    let wheel: *mut GtkWidget = w.to_glib_none().0;
-    // SAFETY: GTK initialized; the window takes the wheel
-    unsafe { (wheel, display::window(wheel)) }
+fn wheel_new(handlers: DiskUsageWheelHandlers) -> (Widget, gtk4::Window) {
+    let wheel = disk_usage_wheel_new(handlers);
+    wheel.set_size_request(400, 400);
+    let win = window(&wheel);
+    (wheel, win)
 }
 
 /// 400 x 400: the hole within 52 px of the centre, the first ring from 53
@@ -140,12 +98,9 @@ fn wheel() {
         return;
     }
     calls_clear();
-    let (wheel, win) = wheel_new(handlers());
-    // SAFETY: live widgets of the case
-    unsafe {
-        assert!(gobject::g_type_check_instance_is_a(wheel.cast(), g::gtk_drawing_area_get_type()) != 0);
-        assert!(g::gtk_widget_get_has_tooltip(wheel) != 0);
-    }
+    let (wheel, win) = &wheel_new(handlers());
+    assert!(is::<gtk4::DrawingArea>(wheel));
+    assert!(wheel.has_tooltip());
     render(wheel);
     // Nothing shown
     press(wheel, 1, 200.0, 200.0);
@@ -158,11 +113,8 @@ fn wheel() {
     show(wheel, Some(&a));
     select(wheel, "big");
     render(wheel);
-    // SAFETY: a live widget
-    unsafe {
-        assert_eq!(g::gtk_widget_get_width(wheel), 400);
-        assert_eq!(g::gtk_widget_get_height(wheel), 400);
-    }
+    assert_eq!(wheel.width(), 400);
+    assert_eq!(wheel.height(), 400);
     press(wheel, 1, 270.0, 200.0);
     press(wheel, 1, 130.0, 200.0);
     press(wheel, 1, 305.0, 200.0); // in big's file: big
@@ -209,15 +161,10 @@ fn wheel() {
     render(wheel);
     press(wheel, 2, 270.0, 200.0);
     assert_eq!(calls(), "");
-
-    // SAFETY: a label of the case, unreferenced after
-    unsafe {
-        let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
-        show(label, Some(&a));
-        select(label, "x");
-        gobject::g_object_unref(label.cast());
-        g::gtk_window_destroy(win.cast());
-    }
+    let label = &gtk4::Label::new(Some("x")).upcast::<Widget>();
+    show(label, Some(&a));
+    select(label, "x");
+    win.destroy();
     calls_clear();
 }
 
@@ -226,7 +173,7 @@ fn no_handlers() {
     if no_display() {
         return;
     }
-    let (wheel, win) = wheel_new(DiskUsageWheelHandlers::default());
+    let (wheel, win) = &wheel_new(DiskUsageWheelHandlers::default());
     let (tree, id) = tree_new();
     let a = tree.folder(id);
     show(wheel, Some(&a));
@@ -236,6 +183,5 @@ fn no_handlers() {
     press(wheel, 2, 270.0, 200.0);
     press(wheel, 2, 130.0, 200.0);
     assert!(tooltip_at(wheel, 270, 200));
-    // SAFETY: the window of the case
-    unsafe { g::gtk_window_destroy(win.cast()) };
+    win.destroy();
 }

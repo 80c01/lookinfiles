@@ -4,22 +4,18 @@
 //! edit applied to an open tab at once and to a closed file on a worker,
 //! done called with the counts, a missing file counted as failed.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
-use crate::support::text::{set_text, text};
-use crate::support::widget_tree::unref;
-use crate::support::{cstr, set_contents, tmp_dir, Suite};
-use glib::ffi as gf;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkTextBuffer;
+use crate::support::editor::{buffer_tab, list_set, tab_text};
+use crate::support::gui::buffer_text;
+use crate::support::{cstr, set_contents, tmp_dir, wait_until, Suite};
+use gtk4::prelude::*;
+use gtk4::TextBuffer;
 use lookin::code::code_edits::*;
 use lookin::code::lsp_protocol::*;
+use lookin::core::app_types::App;
 use std::cell::Cell;
-use gtk4::glib::translate::from_glib_none;
 use std::ffi::c_uint;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "code_edits",
@@ -33,72 +29,51 @@ fn edit_new(sl: i32, sc: i32, el: i32, ec: i32, t: Option<&str>) -> LspTextEdit 
     LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: cstr(t.unwrap_or("")) }
 }
 
-fn buffer_of(buf: *mut GtkTextBuffer) -> gtk4::TextBuffer {
-    // SAFETY: a live buffer
-    unsafe { from_glib_none(buf) }
-}
-
-fn line_of(buf: *mut GtkTextBuffer, l: i32) -> Option<String> {
-    Some(code_edits_line(&buffer_of(buf), l).to_string())
-}
-
-fn apply_buffer(buf: *mut GtkTextBuffer, edits: &[LspTextEdit], utf8: bool) -> c_uint {
-    code_edits_apply_buffer(&buffer_of(buf), edits, utf8)
-}
-
 fn line() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK started
-    let buf = unsafe { g::gtk_text_buffer_new(null_mut()) };
-    set_text(buf, "one\ntwo\n");
-    assert_eq!(line_of(buf, 1).as_deref(), Some("two"));
-    assert_eq!(line_of(buf, 2).as_deref(), Some(""));
-    assert_eq!(line_of(buf, 3).as_deref(), Some(""));
-    assert_eq!(line_of(buf, -1).as_deref(), Some(""));
+    let buf = TextBuffer::new(None);
+    buf.set_text("one\ntwo\n");
+    assert_eq!(code_edits_line(&buf, 1), "two");
+    assert_eq!(code_edits_line(&buf, 2), "");
+    assert_eq!(code_edits_line(&buf, 3), "");
+    assert_eq!(code_edits_line(&buf, -1), "");
     // Before the first line: empty, not the last line
-    set_text(buf, "one\ntwo");
-    assert_eq!(line_of(buf, -1).as_deref(), Some(""));
-    assert_eq!(line_of(buf, 2).as_deref(), Some(""));
-    unref(buf);
+    buf.set_text("one\ntwo");
+    assert_eq!(code_edits_line(&buf, -1), "");
+    assert_eq!(code_edits_line(&buf, 2), "");
 }
 
 fn buffer() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK started
-    let buf = unsafe { g::gtk_text_buffer_new(null_mut()) };
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_set_enable_undo(buf, 1) };
-    set_text(buf, "int a = b;\nint c;\n");
+    let buf = TextBuffer::new(None);
+    buf.set_enable_undo(true);
+    buf.set_text("int a = b;\nint c;\n");
     // Given first to last: applied last first, so the places hold
     let edits = [edit_new(0, 4, 0, 5, Some("alpha")), edit_new(0, 8, 0, 9, Some("beta")), edit_new(1, 4, 1, 5, Some("gamma"))];
-    assert_eq!(apply_buffer(buf, &edits, true), 3);
-    assert_eq!(text(buf), "int alpha = beta;\nint gamma;\n");
+    assert_eq!(code_edits_apply_buffer(&buf, &edits, true), 3);
+    assert_eq!(buffer_text(&buf, true), "int alpha = beta;\nint gamma;\n");
     // One undo takes all back
-    // SAFETY: a live buffer
-    unsafe {
-        assert_ne!(g::gtk_text_buffer_get_can_undo(buf), 0);
-        g::gtk_text_buffer_undo(buf);
-    }
-    assert_eq!(text(buf), "int a = b;\nint c;\n");
+    assert!(buf.can_undo());
+    buf.undo();
+    assert_eq!(buffer_text(&buf, true), "int a = b;\nint c;\n");
 
     // UTF-16 columns: 𝄞 counts two, é one
-    set_text(buf, "𝄞é x\n");
+    buf.set_text("𝄞é x\n");
     let edits = [edit_new(0, 4, 0, 5, Some("y"))];
-    assert_eq!(apply_buffer(buf, &edits, false), 1);
-    assert_eq!(text(buf), "𝄞é y\n");
+    assert_eq!(code_edits_apply_buffer(&buf, &edits, false), 1);
+    assert_eq!(buffer_text(&buf, true), "𝄞é y\n");
 
     // Out of range: clamped to the line ends and the last line (an end line
     // past the buffer reads as empty, its column 0: "cd" goes)
-    set_text(buf, "ab\ncd");
+    buf.set_text("ab\ncd");
     let edits = [edit_new(1, 9, 7, 9, Some("!")), edit_new(0, 1, 0, 1, None)];
-    assert_eq!(apply_buffer(buf, &edits, true), 2);
-    assert_eq!(text(buf), "ab\n!");
-    assert_eq!(apply_buffer(buf, &[], true), 0);
-    unref(buf);
+    assert_eq!(code_edits_apply_buffer(&buf, &edits, true), 2);
+    assert_eq!(buffer_text(&buf, true), "ab\n!");
+    assert_eq!(code_edits_apply_buffer(&buf, &[], true), 0);
 }
 
 thread_local! {
@@ -134,48 +109,34 @@ fn workspace() {
     set_contents(&disk_path, "int old;\nint old2;\n");
 
     let app = app_new();
-    // SAFETY: a zeroed AppData and tab, freed at the end; the edits handed
-    // to their arrays
-    unsafe {
-        let tab = crate::support::editor::tab_new(None, Some(open_path.to_str().unwrap()));
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        set_text((*tab).buffer.ptr(), "in the tab\n");
-        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
+    let tab = buffer_tab(None, open_path.to_str().unwrap(), "in the tab\n");
+    list_set(&app.editors, std::slice::from_ref(&tab));
 
-        // Only the open tab: done at once
-        let mut e = LspWorkspaceEdit::default();
-        e.files.push(file_edits(&open_path, vec![edit_new(0, 0, 0, 2, Some("IN"))]));
-        GOT_CALLS.set(0);
-        apply(app, &e);
-        assert_eq!(GOT_CALLS.get(), 1);
-        assert_eq!(GOT.get(), (1, 1, 0));
-        assert_eq!(text((*tab).buffer.ptr()), "IN the tab\n");
+    // Only the open tab: done at once
+    let mut e = LspWorkspaceEdit::default();
+    e.files.push(file_edits(&open_path, vec![edit_new(0, 0, 0, 2, Some("IN"))]));
+    GOT_CALLS.set(0);
+    apply(app, &e);
+    assert_eq!(GOT_CALLS.get(), 1);
+    assert_eq!(GOT.get(), (1, 1, 0));
+    assert_eq!(tab_text(&tab), "IN the tab\n");
 
-        // A closed file and a missing one: on a worker
-        e.files.push(file_edits(&disk_path, vec![edit_new(0, 4, 0, 7, Some("new")), edit_new(1, 4, 1, 8, Some("new2"))]));
-        e.files.push(file_edits(&missing, vec![edit_new(0, 0, 0, 0, Some("x"))]));
-        e.files.push(file_edits(&disk_path, Vec::new())); // no edits: skipped
-        GOT_CALLS.set(0);
-        apply(app, &e);
-        drop(e);
-        assert_eq!(GOT_CALLS.get(), 0);
-        let deadline = gf::g_get_monotonic_time() + 10 * gf::G_USEC_PER_SEC as i64;
-        while GOT_CALLS.get() == 0 && gf::g_get_monotonic_time() < deadline {
-            if gf::g_main_context_iteration(null_mut(), 0) == 0 {
-                gf::g_usleep(1000);
-            }
-        }
-        assert_eq!(GOT_CALLS.get(), 1);
-        assert_eq!(GOT.get(), (3, 2, 1));
-        assert_eq!(std::fs::read_to_string(&disk_path).unwrap(), "int new;\nint new2;\n");
-        assert_eq!(std::fs::read_to_string(&open_path).unwrap(), "on disk\n"); // the tab was edited, not the file
-        assert!(!missing.exists());
-        assert_eq!(text((*tab).buffer.ptr()), "IN the tab\n"); // edited again
+    // A closed file and a missing one: on a worker
+    e.files.push(file_edits(&disk_path, vec![edit_new(0, 4, 0, 7, Some("new")), edit_new(1, 4, 1, 8, Some("new2"))]));
+    e.files.push(file_edits(&missing, vec![edit_new(0, 0, 0, 0, Some("x"))]));
+    e.files.push(file_edits(&disk_path, Vec::new())); // no edits: skipped
+    GOT_CALLS.set(0);
+    apply(app, &e);
+    drop(e);
+    assert_eq!(GOT_CALLS.get(), 0);
+    wait_until(|| GOT_CALLS.get() != 0);
+    assert_eq!(GOT_CALLS.get(), 1);
+    assert_eq!(GOT.get(), (3, 2, 1));
+    assert_eq!(std::fs::read_to_string(&disk_path).unwrap(), "int new;\nint new2;\n");
+    assert_eq!(std::fs::read_to_string(&open_path).unwrap(), "on disk\n"); // the tab was edited, not the file
+    assert!(!missing.exists());
+    assert_eq!(tab_text(&tab), "IN the tab\n"); // edited again
 
-        (*app).editors.borrow_mut().clear();
-        unref((*tab).buffer.ptr());
-        (*tab).path.clear();
-        drop(tab);
-    }
+    app.editors.borrow_mut().clear();
     let _ = std::fs::remove_dir_all(&dir);
 }

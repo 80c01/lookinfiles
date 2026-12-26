@@ -16,32 +16,28 @@
 //! are real (support/terminal_spy.rs), their ssh this test logging the
 //! command. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{app_notice, app_notice_get};
-use gtk4::prelude::ObjectType as _;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, keep, new_tree, notice, notice_clear, spin, text_view};
 use crate::support::display::no_display;
+use crate::support::gui::markup_text;
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::{iterate, setenv, terminal_spy, text, tmp_dir, Suite};
+use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_types::App;
 use lookin::core::disk_volumes::disk_volume_glyph;
 use lookin::core::remote_disks::Disk;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_is_remote, vfs_mount, vfs_shutdown};
-use crate::support::preview_raw::{preview_state_path, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::machine_disks::*;
 use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
+use lookin::explorer::tree_nav::tree_nav_tree;
+use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, CStr};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -68,7 +64,7 @@ use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 /// The rest of the right pane, not there. reload_directory() forgets the
 /// file shown (the real preview_state): a marker file is put in the
 /// preview, and the next event logs its loss with the folder shown then
-const MARK: &CStr = c"/mdtest-mark";
+const MARK: &[u8] = b"/mdtest-mark";
 
 struct Dirs {
     runtime: String,
@@ -117,11 +113,6 @@ fn calls_push(s: &str) {
     CALLS.with_borrow_mut(|c| c.push_str(s));
 }
 
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a live C string
-    unsafe { borrowed(p) }
-}
-
 /// The fake ssh: logs the host, a terminal's command ("-t" in its
 /// arguments), serves SFTP or prints the output written for the host
 fn fake_ssh(args: &[String]) -> ! {
@@ -167,8 +158,7 @@ fn init() {
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /machine_disks \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let p = cstr(&program);
-        ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(Some(program.as_bytes()));
     let _ = DIRS.set(Dirs { runtime, fake_dir, remote_root });
 }
 
@@ -180,12 +170,9 @@ fn fini() {
 }
 
 fn note_reload(app: App) {
-    // SAFETY: the suite's app
-    unsafe {
-        if preview_state_path(app).is_null() {
-            calls_push(&format!("[reload {}]", crate::support::text(&(*app).base_dir).as_deref().unwrap_or("(null)")));
-            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
-        }
+    if preview_state::path(app).is_none() {
+        calls_push(&format!("[reload {}]", text(&app.base_dir).as_deref().unwrap_or("(null)")));
+        preview_state::set_file(app, Some(MARK), Some(b"mark"));
     }
 }
 
@@ -241,15 +228,6 @@ fn take_log() -> String {
     let text = std::fs::read_to_string(&p).unwrap_or_default();
     let _ = std::fs::remove_file(&p);
     text
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
 }
 
 /// The listings run in the background: up to 10 s for cond (no fixed wait,
@@ -323,73 +301,50 @@ fn moff() -> MachineRef {
 
 fn setup() {
     if APP.get().is_none() {
-        let app = crate::support::app::app_new();
+        let app = app_new();
         APP.set(Some(app));
-        // SAFETY: GTK started; the suite's app, handlers of the events'
-        // signature
-        unsafe {
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-            terminal_spy::setup(app);
-        }
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        terminal_spy::setup(app);
         MA.set(Some(add_machine("rem_a", &format!("{PREFIX}a"), "/virtual/a", true)));
         MB.set(Some(add_machine("rem_b", &format!("{PREFIX}b"), "/virtual/b", true)));
         MOFF.set(Some(add_machine("rem_off", &format!("{PREFIX}off"), "/virtual/off", false)));
-        // SAFETY: as above
-        unsafe {
-            let tree = crate::support::app::new_tree(app);
-            let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), tree.widget().as_ptr().cast());
-            let win = g::gtk_window_new();
-            g::gtk_window_set_child(win.cast(), scroll);
-            g::gtk_window_present(win.cast());
-            (*app).text_view.set_ptr(gobject::g_object_ref_sink(g::gtk_text_view_new().cast()).cast());
-            (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-        }
+        let scroll = gtk4::ScrolledWindow::builder().child(&new_tree(app).widget()).build();
+        keep(gtk4::Window::builder().child(&scroll).build()).present();
+        keep(text_view(app));
     }
     answer(&format!("{PREFIX}a"), &findmnt());
     answer(&format!("{PREFIX}b"), &findmnt());
     set_connected(&ma(), true);
     set_connected(&mb(), true);
     let app = app();
-    // SAFETY: the suite's app and tree
-    unsafe {
-        machine_disks_set_expanded(app, false);
-        machine_disks_forget(None);
-        spin(300); // no listing left running
-        tree().root().remove_children();
-        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        (*app).num_workspaces.set(1);
-        (*app).current_ws.set(0);
-        (*app).current_remote_id.clear();
-        (*app).current_remote_id.clear();
-        (*app).workspaces[0].remote_id.clear();
-        (*app).workspaces[0].remote_id.clear();
-        app_notice(app, std::ptr::null(), 0);
-        preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
-    }
+    machine_disks_set_expanded(app, false);
+    machine_disks_forget(None);
+    spin(300); // no listing left running
+    tree().root().remove_children();
+    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.num_workspaces.set(1);
+    app.current_ws.set(0);
+    app.current_remote_id.clear();
+    app.workspaces[0].remote_id.clear();
+    notice_clear(app);
+    preview_state::set_file(app, Some(MARK), Some(b"mark"));
     calls_clear();
     take_log();
 }
 
 /// The rows of the view: "type name [badge] {" children "}"
 fn rows_text(out: &mut String, row: &RowObj) {
-    // SAFETY: live rows of the suite's tree
-    unsafe {
-        for i in 0..row.n_children() {
-            let c = row.child(i).expect("a child");
-            out.push_str(&format!(" {} {}", c.type_name(), c.name()));
-            if !c.badge().is_empty() {
-                let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
-                let text = owned(plain).unwrap_or_default();
-                out.push_str(&format!(" [{}]", text.replace(&dirs().remote_root, "<u>")));
-            }
-            if c.n_children() > 0 {
-                out.push_str(&format!(" {}{{", if tree().is_expanded(&c) { "+" } else { "-" }));
-                rows_text(out, &c);
-                out.push_str(" }");
-            }
+    for i in 0..row.n_children() {
+        let c = row.child(i).expect("a child");
+        out.push_str(&format!(" {} {}", c.type_name(), c.name()));
+        if !c.badge().is_empty() {
+                        out.push_str(&format!(" [{}]", markup_text(&c.badge()).replace(&dirs().remote_root, "<u>")));
+        }
+        if c.n_children() > 0 {
+            out.push_str(&format!(" {}{{", if tree().is_expanded(&c) { "+" } else { "-" }));
+            rows_text(out, &c);
+            out.push_str(" }");
         }
     }
 }
@@ -493,7 +448,7 @@ fn rows() {
         let target = if i == 0 { "/".to_string() } else { U("/data") };
         let d = find(Some("rem_a"), Some(&target));
         let d = d.expect("disk");
-        assert_eq!(glyph(&find_disk("rem_a", &target)), s(disk_volume_glyph(d.kind).as_ptr()).unwrap_or_default());
+        assert_eq!(glyph(&find_disk("rem_a", &target)), disk_volume_glyph(d.kind).to_str().unwrap());
     }
     // Found by their whole folder only
     assert!(find(Some("rem_a"), Some(&U(""))).is_none());
@@ -547,7 +502,7 @@ fn rows() {
     let d = find(Some("rem_a"), Some("/mnt/nas"));
     let kind = d.expect("disk").kind;
     assert_ne!(kind, 0);
-    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), s(disk_volume_glyph(kind).as_ptr()).unwrap_or_default());
+    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), disk_volume_glyph(kind).to_str().unwrap());
 }
 
 fn disconnected_meanwhile() {
@@ -564,7 +519,7 @@ fn disconnected_meanwhile() {
     assert!(find(Some("rem_b"), Some("/")).is_none());
     // Not shown: no redraw
     set_connected(&mb(), true);
-    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
     rebuild(true);
     wait_until(b_listed);
     assert_eq!(calls(), "");
@@ -634,7 +589,7 @@ fn expanded() {
 }
 
 fn select(row: &RowObj) -> bool {
-    tree().select(&row)
+    tree().select(row)
 }
 
 fn owns(app: App) -> bool {
@@ -686,10 +641,10 @@ fn selection_and_keys() {
     assert!(activate());
     cancel_listing_scans(app);
     assert_eq!(calls(), "[chrome][reload /virtual/a/data][chrome]");
-    assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), Some("/virtual/a/data"));
-    assert_eq!(crate::support::text(&(*app).current_remote_id).as_deref(), Some("rem_a"));
-    assert_eq!(crate::support::text(&(*app).workspaces[0].remote_id).as_deref(), Some("rem_a"));
-    assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
+    assert_eq!(text(&app.base_dir).as_deref(), Some("/virtual/a/data"));
+    assert_eq!(text(&app.current_remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(text(&app.workspaces[0].remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(app.sidebar_view.get(), SIDEBAR_VIEW_FILES);
     // Its terminal: through the machine's ssh, in the disk's folder
     calls_clear();
     machine_disks_terminal_selected(app);
@@ -702,16 +657,15 @@ fn selection_and_keys() {
     // The root disk: a mount of its own
     calls_clear();
     assert!(select(&find_disk("rem_a", "/")));
-    (*app).current_ws.set(5); // out of range: no workspace changed
-    (*app).workspaces[0].remote_id.clear();
-    (*app).workspaces[0].remote_id.clear();
+    app.current_ws.set(5); // out of range: no workspace changed
+    app.workspaces[0].remote_id.clear();
     assert!(activate());
     cancel_listing_scans(app);
     // its private folder mounted (remote_session_files_open())
-    assert!(vfs_is_remote((*app).base_dir.get().as_deref().unwrap_or_default()));
-    assert!(!crate::support::text(&(*app).base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));
-    assert!(!(*app).workspaces[0].remote_id.is_set());
-    (*app).current_ws.set(0);
+    assert!(vfs_is_remote(app.base_dir.get().as_deref().unwrap_or_default()));
+    assert!(!text(&app.base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));
+    assert!(!app.workspaces[0].remote_id.is_set());
+    app.current_ws.set(0);
     #[cfg(have_vte)]
     {
         // Its terminal: at the machine's root
@@ -730,8 +684,7 @@ fn selection_and_keys() {
     ma().borrow_mut().set_mount_point(None);
     assert!(activate());
     assert_eq!(calls(), "");
-    // SAFETY: the suite's app
-    assert_eq!(s(unsafe { app_notice_get(app, null_mut(), null_mut()) }), Some("Could not create a private folder for the disk"));
+    assert_eq!(notice(app).as_deref(), Some("Could not create a private folder for the disk"));
     ma().borrow_mut().set_mount_point(mount.as_deref());
     // A hint row
     machine_disks_forget(Some(b"rem_b"));

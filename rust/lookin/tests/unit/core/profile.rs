@@ -99,9 +99,8 @@ fn output() {
     p::mark("ignored");
 
     // A locale with a decimal comma, when installed: the lines keep a dot
-    // SAFETY: setlocale on the suite's only thread
-    let fr = unsafe { libc::setlocale(libc::LC_NUMERIC, c"fr_FR.UTF-8".as_ptr()) };
-    if fr.is_null() {
+    let fr = crate::support::numeric_locale(&["fr_FR.UTF-8"]);
+    if fr.is_none() {
         eprintln!("fr_FR.UTF-8 not installed: decimal comma not tested");
     }
     p::init_file(Some(path.as_os_str()));

@@ -698,7 +698,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         label.add_controller(rclick);
 
         DeepSearchTab {
-            app: app,
+            app,
             page: page_w.downgrade(),
             label,
             form,

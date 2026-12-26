@@ -582,7 +582,7 @@ pub fn show(app: App) {
     area.append(&scroll);
 
     let p = Rc::new(Palette {
-        app: app,
+        app,
         tab: tab.as_ref().map_or_else(Weak::new, Rc::downgrade),
         dialog: dialog.downgrade(),
         list: list.clone(),

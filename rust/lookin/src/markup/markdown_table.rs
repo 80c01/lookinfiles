@@ -129,9 +129,9 @@ fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: usize, 
                 out.extend_from_slice(b"<span font_family=\"");
                 out.extend_from_slice(&escape(fonts_family(FONT_CODE).as_bytes()));
                 out.extend_from_slice(format!("\" size=\"{size}%\" foreground=\"").as_bytes());
-                out.extend_from_slice(&escape(&color_bytes(PAL_SYN_ESCAPE as usize)));
+                out.extend_from_slice(&escape(&color_bytes(PAL_SYN_ESCAPE)));
                 out.extend_from_slice(b"\" background=\"");
-                out.extend_from_slice(&escape(&color_bytes(PAL_BG_CODE_INLINE as usize)));
+                out.extend_from_slice(&escape(&color_bytes(PAL_BG_CODE_INLINE)));
                 out.extend_from_slice(b"\">");
                 out.extend_from_slice(&esc);
                 out.extend_from_slice(b"</span>");
@@ -185,7 +185,7 @@ fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: usize, 
                             out.extend_from_slice(b"\">");
                         }
                         out.extend_from_slice(b"<span foreground=\"");
-                        out.extend_from_slice(&color_bytes(PAL_LINK as usize));
+                        out.extend_from_slice(&color_bytes(PAL_LINK));
                         out.extend_from_slice(b"\">");
                         cell_markup_append(out, text, p + 1, close, links);
                         out.extend_from_slice(if links { b"</span></a>" } else { b"</span>" });
@@ -385,7 +385,7 @@ pub fn markdown_table_insert_grid(buffer: &gtk4::TextBuffer, view: &gtk4::TextVi
             gtk4::glib::closure_local!(
                 #[watch]
                 frame,
-                move |hadj: gtk4::Adjustment| fit_table_frame(&hadj, &frame)
+                move |hadj: gtk4::Adjustment| fit_table_frame(&hadj, frame)
             ),
         );
         fit_table_later(view, &frame);
@@ -447,7 +447,7 @@ pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], co
             let pad = col_widths[c].saturating_sub(clen);
             row_str.push(b' ');
             row_str.extend_from_slice(cell_text);
-            row_str.extend(std::iter::repeat(b' ').take(pad));
+            row_str.extend(std::iter::repeat_n(b' ', pad));
             row_str.extend_from_slice(" │".as_bytes());
         }
         row_str.push(b'\n');

@@ -8,23 +8,20 @@
 //! itself left out; a type definition among several goes to the first; a
 //! failed answer is said; a stale answer is ignored.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::Tab;
-use lookin::core::app_types::{App};
-use crate::support::app::{app_new, gstr};
+use crate::support::app::{app_new, keep, new_notebook};
 use crate::support::display::no_display;
-use crate::support::text::{iter_at_line, set_text};
-use crate::support::widget_tree::{is_type, sink, unref};
-use crate::support::{borrowed, fake_lsp, set_contents, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::editor::{buffer_tab, cursor, cursor_at_line, list_push, list_set, text_tab};
+use crate::support::gui::{all_of, find};
+use crate::support::{fake_lsp, iterate, set_contents, setenv, text, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Label, ListView};
 use lookin::code::code_goto::code_goto_implementation;
 use lookin::code::code_intel::code_intel_shutdown;
-use crate::support::editor_raw::editor_set_open_hook;
+use lookin::core::app_types::{App, Tab};
+use lookin::editor::editor::editor_set_open_hook;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, CStr};
+use std::ffi::CStr;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "code_goto",
@@ -95,81 +92,26 @@ fn log_path(path: &str) {
 /// The editor's open hook (the real editor_open_at() called by the real
 /// code_nav_jump() for a file without a tab): a tab made by hand on it, its
 /// text read from the file
-unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated: glib::ffi::gboolean)
-                             -> glib::ffi::gboolean {
-    let t = crate::support::editor::tab_new(app, None);
-    (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
-    (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
-    let text = std::fs::read_to_string(borrowed(full).unwrap()).expect("the file read");
-    (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-    set_text((*t).buffer.ptr(), &text);
-    (*t).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr())));
-    crate::support::editor::list_push(&app.editors, &t);
-    1
+fn on_open(app: App, _name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> bool {
+    let full = std::str::from_utf8(full).unwrap();
+    list_push(&app.editors, &text_tab(app, full, &std::fs::read_to_string(full).expect("the file read")));
+    true
 }
 
 /// The place jumped to: the tab editor_open_at() focused, its cursor
 fn log_jump() {
     let Some(app) = THE_APP.get() else { return };
-    // SAFETY: the world's app, its focused tab
-    unsafe {
-        let t = app.last_focused();
-        let Some(t) = t else {
-            return;
-        };
-        let mut it = crate::support::text::iter();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
-        log_push("jump ");
-        log_path(crate::support::text(&(*t).path).as_deref().unwrap());
-        log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
-        (*app).set_last_focused(None);
-    }
+    let Some(t) = app.last_focused() else { return };
+    let (line, index) = cursor(&t);
+    log_push("jump ");
+    log_path(&text(&t.path).unwrap());
+    log_push(&format!(":{line}:{index};"));
+    app.set_last_focused(None);
 }
 
-/// The list view under w
-fn find_list(w: *mut GtkWidget) -> *mut GtkWidget {
-    // SAFETY: a live widget tree
-    unsafe {
-        if is_type(w, g::gtk_list_view_get_type()) {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find_list(c);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-/// The text of the visible labels under w, '|' after each
-fn labels(s: &mut String, w: *mut GtkWidget) {
-    // SAFETY: a live widget tree
-    unsafe {
-        if is_type(w, g::gtk_label_get_type()) && g::gtk_widget_get_visible(w) != 0 {
-            s.push_str(borrowed(g::gtk_label_get_text(w.cast())).unwrap_or(""));
-            s.push('|');
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            labels(s, c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-}
-
-fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
-    let tab = tab;
-    // SAFETY: a live tab; a C string
-    unsafe { on_message_c(tab, message.as_ptr()) }
-}
-
-unsafe fn on_message_c(tab: &Tab, message: *const c_char) {
+fn on_message(tab: &Tab, message: &CStr) {
     log_jump();
-    log_push(&format!("message {}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap()));
+    log_push(&format!("message {}: {};", text(&tab.name).unwrap(), message.to_str().unwrap()));
 }
 
 struct World {
@@ -181,39 +123,20 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
     let app = app_new();
     THE_APP.set(Some(app));
     let path = PathBuf::from(project()).join(name);
-    // SAFETY: a zeroed EditorTab, GTK started
-    unsafe {
-        let tab = crate::support::editor::tab_new(None, Some(path.to_str().unwrap()));
-        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        set_text((*tab).buffer.ptr(), text);
-        let it = iter_at_line((*tab).buffer.ptr(), line, offset);
-        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
-        log_clear();
-        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        fake_lsp::reset();
-        fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"implementationProvider\":true,\"typeDefinitionProvider\":true}");
-        World { app, tab }
-    }
+    let tab = buffer_tab(None, path.to_str().unwrap(), text);
+    cursor_at_line(&tab, line, offset);
+    log_clear();
+    list_set(&app.editors, std::slice::from_ref(&tab));
+    fake_lsp::reset();
+    fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"implementationProvider\":true,\"typeDefinitionProvider\":true}");
+    World { app, tab }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's objects and the tabs opened, freed once
-    unsafe {
-        code_intel_shutdown(w.app);
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        for t in crate::support::editor::list_tabs(&(*w.app).editors) {
-            if (*t).view.is_set() {
-                unref((*t).view.ptr());
-            }
-            unref((*t).buffer.ptr());
-            (*t).path.clear();
-            (*t).name.clear();
-            drop(t);
-        }
-        (*w.app).editors.borrow_mut().clear();
-        THE_APP.set(None);
-    }
+    code_intel_shutdown(w.app);
+    while iterate(false) {}
+    w.app.editors.borrow_mut().clear();
+    THE_APP.set(None);
 }
 
 /// The answer to the nth request of method: JSON (None: the server
@@ -296,8 +219,7 @@ fn several() {
     // The word itself (line 1, bytes 11 to 21) is not a destination
     // Listed in the References tab (the real one, code_refs): a header and
     // a row per file
-    // SAFETY: the world's app
-    unsafe { (*w.app).notebook.set_ptr(sink(g::gtk_notebook_new())) };
+    keep(new_notebook(w.app));
     answer(
         IMPL,
         0,
@@ -305,17 +227,12 @@ fn several() {
         true,
     );
     assert_eq!(log(), "message main.c: 2 implementations of shape_area (References tab);");
-    // SAFETY: the world's app and its References page
-    unsafe {
-        assert!((*w.app).refs_page.is_set());
-        let mut shown = String::new();
-        labels(&mut shown, (*w.app).refs_page.ptr());
-        assert_eq!(shown, "Implementations of shape_area: 2 in 2 files (clangd; Enter opens)|");
-        let list = find_list((*w.app).refs_page.ptr());
-        assert_eq!(gtk4::gio::ffi::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast()), 4);
-        unref((*w.app).notebook.ptr());
-        (*w.app).notebook.clear();
-    }
+    let page = w.app.refs_page.get().expect("the References page");
+    let labels: Vec<Label> = all_of(&page);
+    let shown: Vec<_> = labels.iter().filter(|l| l.get_visible()).map(Label::text).collect();
+    assert_eq!(shown, ["Implementations of shape_area: 2 in 2 files (clangd; Enter opens)"]);
+    assert_eq!(find::<ListView>(&page).and_then(|l| l.model()).unwrap().n_items(), 4);
+    w.app.notebook.clear();
     // Only the word: nothing found
     log_clear();
     goto(&w, false);

@@ -6,21 +6,19 @@
 //! paused, toggled, the playback error of the MP3 without audio. Needs a
 //! display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use crate::support::app::app_new;
-use crate::support::display::{no_display, window};
+use crate::support::app::{app_new, keep, spin};
+use crate::support::display::no_display;
+use crate::support::gui::{buffer_text as text_of, named, next, to, visible, window};
 use crate::support::media_test_files::{media_test_init, media_test_make, media_test_mp3, MediaTestKind};
-use crate::support::{borrowed, iterate, owned, setenv, skip, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::{poll, setenv, skip, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{gio, glib, Widget};
+use lookin::core::app_types::App;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, audio_preview_ready, audio_preview_pause, audio_preview_stop,
                            audio_preview_toggle_play, render_audio_preview};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
 use std::cell::RefCell;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "audio",
@@ -56,108 +54,62 @@ fn fini() {
     }
 }
 
-type W = *mut g::GtkWidget;
-
-fn now() -> i64 {
-    // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
-}
-
-fn idle() {
-    if !iterate(false) {
-        // SAFETY: a plain GLib call
-        unsafe { glib::g_usleep(1000) };
-    }
-}
-
-fn spin(ms: i64) {
-    let end = now() + ms * 1000;
-    while now() < end {
-        idle();
-    }
-}
-
-fn find_named(root: W, name: &str) -> W {
-    if root.is_null() {
-        return null_mut();
-    }
-    // SAFETY: a live widget tree
-    unsafe {
-        if borrowed(g::gtk_widget_get_name(root)) == Some(name) {
-            return root;
-        }
-        let mut c = g::gtk_widget_get_first_child(root);
-        while !c.is_null() {
-            let f = find_named(c, name);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
 struct Fixture {
     app: App,
-    win: W,
-    stack: W,
+    win: gtk4::Window,
+    stack: gtk4::Stack,
 }
 
 fn fixture_init() -> Fixture {
     let app = app_new();
-    // SAFETY: a zeroed AppData given its preview widgets, GTK started
-    unsafe {
-        let stack = g::gtk_stack_new();
-        let view = g::gtk_text_view_new();
-        g::gtk_stack_add_named(stack.cast(), view, c"text".as_ptr());
-        (*app).preview_stack.set_ptr(stack.cast());
-        (*app).text_view.set_ptr(view.cast());
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()).cast());
-        audio_preview_init(app);
-        let win = window(stack);
-        (*app).window.set_ptr(win.cast());
-        let f = Fixture { app, win, stack };
-        g::gtk_media_stream_set_muted(stream_of(&f), 1);
-        f
-    }
+    let stack = gtk4::Stack::new();
+    let view = gtk4::TextView::new();
+    stack.add_named(&view, Some("text"));
+    app.preview_stack.set(Some(stack.upcast_ref()));
+    app.text_view.set(Some(view.upcast_ref()));
+    app.buffer.set(Some(&keep(view.buffer())));
+    audio_preview_init(app);
+    let win = window(&stack);
+    app.window.set(Some(&win));
+    let f = Fixture { app, win, stack };
+    stream_of(&f).set_muted(true);
+    f
+}
+
+/// The widget of the page of that name
+fn part(f: &Fixture, name: &str) -> Widget {
+    named(&f.stack, name).unwrap_or_else(|| panic!("no {name}"))
+}
+
+/// The file of the player
+fn media_file(f: &Fixture) -> Option<gio::File> {
+    stream_of(f).file()
 }
 
 fn fixture_free(f: &Fixture) {
-    // SAFETY: the fixture's app and window
-    unsafe {
-        audio_preview_free(f.app);
-        if (*f.app).preview_cancellable.is_set() {
-            gtk4::gio::ffi::g_cancellable_cancel((*f.app).preview_cancellable.ptr().cast());
-        }
-        spin(50);
-        if (*f.app).preview_cancellable.is_set() {
-            (*f.app).preview_cancellable.clear();
-            (*f.app).preview_cancellable.clear();
-        }
-        preview_state_free(f.app);
-        g::gtk_window_destroy(f.win.cast());
-        spin(20);
+    audio_preview_free(f.app);
+    if let Some(reading) = f.app.preview_cancellable.get() {
+        reading.cancel();
     }
+    spin(50);
+    f.app.preview_cancellable.clear();
+    preview_state_free(f.app);
+    f.win.destroy();
+    spin(20);
 }
 
 fn label_of(f: &Fixture, name: &str) -> String {
-    // SAFETY: a label of the card
-    unsafe { borrowed(g::gtk_label_get_label(find_named(f.stack, name).cast())).unwrap_or("(null)").to_string() }
+    to::<gtk4::Label>(part(f, name)).label().into()
 }
 
-fn stream_of(f: &Fixture) -> *mut g::GtkMediaStream {
-    let controls = find_named(f.stack, "audio-controls");
-    // SAFETY: the card's media controls
-    unsafe { g::gtk_media_controls_get_media_stream(controls.cast()) }
+fn stream_of(f: &Fixture) -> gtk4::MediaFile {
+    let controls: gtk4::MediaControls = to(part(f, "audio-controls"));
+    controls.media_stream().and_downcast().expect("a media file")
 }
 
 /// Spin until the label name is text (at most 10 s)
 fn poll_label(f: &Fixture, name: &str, text: &str) {
-    let end = now() + 10_000_000;
-    while label_of(f, name) != text && now() < end {
-        idle();
-    }
+    poll(|| label_of(f, name) == text);
     assert_eq!(label_of(f, name), text);
 }
 
@@ -166,40 +118,19 @@ fn path_of(name: &str) -> String {
 }
 
 fn buffer_text(f: &Fixture) -> String {
-    // SAFETY: the app's buffer; the text handed over
-    unsafe {
-        let mut a = std::mem::zeroed::<g::GtkTextIter>();
-        let mut b = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_bounds((*f.app).buffer.ptr().cast(), &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*f.app).buffer.ptr().cast(), &a, &b, 0)).unwrap()
-    }
+    text_of(&f.app.buffer.get().unwrap(), false)
 }
 
-fn render(app: App, name: Option<&str>, full: Option<&str>) {
-    // (a NULL name or path: nothing, as the C)
-    if let (Some(n), Some(p)) = (name, full) {
-        render_audio_preview(app, n.as_bytes(), p.as_bytes());
-    }
-}
-
-fn visible(w: W) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
+fn render(app: App, name: &str, full: &str) {
+    render_audio_preview(app, name.as_bytes(), full.as_bytes());
 }
 
 fn stack_page(f: &Fixture) -> Option<String> {
-    // SAFETY: the stack
-    unsafe { borrowed(g::gtk_stack_get_visible_child_name(f.stack.cast())).map(str::to_string) }
-}
-
-fn file_of(f: &Fixture) -> *mut gtk4::gio::ffi::GFile {
-    // SAFETY: the card's stream is a GtkMediaFile
-    unsafe { g::gtk_media_file_get_file(stream_of(f).cast()) }
+    f.stack.visible_child_name().map(Into::into)
 }
 
 fn playing(f: &Fixture) -> bool {
-    // SAFETY: the card's stream
-    unsafe { g::gtk_media_stream_get_playing(stream_of(f)) != 0 }
+    stream_of(f).is_playing()
 }
 
 fn card() {
@@ -207,82 +138,65 @@ fn card() {
         return;
     }
     let f = fixture_init();
-    // SAFETY: the fixture's widgets
-    unsafe {
-        assert!(audio_preview_ready(f.app));
-        let card = find_named(f.stack, "audio-card");
-        assert!(!card.is_null());
-        assert_eq!(label_of(&f, "audio-title"), "Audio Preview");
-        assert!(!visible(find_named(f.stack, "audio-status")));
-        assert!(!visible(find_named(f.stack, "audio-tags")));
-        assert_eq!(g::gtk_image_get_pixel_size(find_named(f.stack, "audio-icon").cast()), 64);
-        assert!(gobject::g_type_check_instance_is_a(stream_of(&f).cast(), g::gtk_media_file_get_type()) != 0);
-    }
+    assert!(audio_preview_ready(f.app));
+    part(&f, "audio-card");
+    assert_eq!(label_of(&f, "audio-title"), "Audio Preview");
+    assert!(!visible(part(&f, "audio-status")));
+    assert!(!visible(part(&f, "audio-tags")));
+    assert_eq!(to::<gtk4::Image>(part(&f, "audio-icon")).pixel_size(), 64);
 
     // Tags and cover read in a thread
     let song = path_of("song.mp3");
-    render(f.app, Some("song.mp3"), Some(&song));
+    render(f.app, "song.mp3", &song);
     assert_eq!(stack_page(&f).as_deref(), Some("audio"));
-    assert!(!{ (*f.app).preview_cancellable.ptr() }.is_null());
+    assert!(f.app.preview_cancellable.is_set());
     assert_eq!(label_of(&f, "audio-title"), "song.mp3");
     poll_label(&f, "audio-title", "Band — Song");
-    let tags = find_named(f.stack, "audio-tags");
-    assert!(visible(tags));
+    let tags = part(&f, "audio-tags");
+    assert!(visible(&tags));
     assert_eq!(label_of(&f, "audio-tags"), "Record · 2024 · Track 3/12 · Jazz");
-    let icon = find_named(f.stack, "audio-icon");
-    // SAFETY: the card's widgets
-    let cover = unsafe { g::gtk_widget_get_next_sibling(icon) };
-    assert!(!visible(icon));
-    assert!(visible(cover));
-    // SAFETY: the cover image and its paintable
-    unsafe {
-        let p = g::gtk_image_get_paintable(cover.cast());
-        assert_eq!(gtk4::gdk::ffi::gdk_paintable_get_intrinsic_width(p), 30);
-        assert_eq!(gtk4::gdk::ffi::gdk_paintable_get_intrinsic_height(p), 20);
-    }
+    let icon = part(&f, "audio-icon");
+    let cover = next(&icon);
+    assert!(!visible(&icon));
+    assert!(visible(&cover));
+    let p = to::<gtk4::Image>(&cover).paintable().unwrap();
+    assert_eq!((p.intrinsic_width(), p.intrinsic_height()), (30, 20));
     let meta = label_of(&f, "audio-meta");
     assert!(meta.ends_with("  •  [press m for details]"));
-    // SAFETY: the stream's file; the path handed over
-    let got = unsafe { owned(gtk4::gio::ffi::g_file_get_path(file_of(&f))) };
-    assert_eq!(got.as_deref(), Some(song.as_str()));
+    let got = media_file(&f).unwrap().path();
+    assert_eq!(got.as_deref(), Some(std::path::Path::new(&song)));
     // Rendered again: nothing changes
-    render(f.app, Some("other name"), Some(&song));
+    render(f.app, "other name", &song);
     assert_eq!(label_of(&f, "audio-title"), "Band — Song");
 
     // No album, no cover: the icon back
     let plain = path_of("plain.mp3");
-    render(f.app, Some("plain.mp3"), Some(&plain));
-    assert!(visible(icon));
-    assert!(!visible(cover));
-    assert!(!visible(tags));
+    render(f.app, "plain.mp3", &plain);
+    assert!(visible(&icon));
+    assert!(!visible(&cover));
+    assert!(!visible(&tags));
     poll_label(&f, "audio-tags", "2024 · Track 3/12 · Jazz");
-    assert!(visible(icon));
+    assert!(visible(&icon));
 
     // Stopped: no file
     audio_preview_stop(f.app);
-    assert!(file_of(&f).is_null());
+    assert!(media_file(&f).is_none());
     audio_preview_toggle_play(f.app);
     assert!(!playing(&f));
 
     // Freed: the API does nothing
     // (the app; NULL and a bare app are allowed)
-    {
-        audio_preview_free(f.app);
-        assert!(!audio_preview_ready(f.app));
-        audio_preview_free(f.app);
-        audio_preview_stop(f.app);
-        audio_preview_pause(f.app);
-        audio_preview_toggle_play(f.app);
-    }
-    render(f.app, Some("song.mp3"), Some(&song));
-    render(f.app, None, Some(&song));
-    render(f.app, Some("song.mp3"), None);
+    audio_preview_free(f.app);
+    assert!(!audio_preview_ready(f.app));
+    audio_preview_free(f.app);
+    audio_preview_stop(f.app);
+    audio_preview_pause(f.app);
+    audio_preview_toggle_play(f.app);
+    render(f.app, "song.mp3", &song);
     // (NULL and a bare app are allowed)
-    {
-        let bare = app_new();
-        audio_preview_init(bare);
-        assert!(!audio_preview_ready(bare));
-    }
+    let bare = app_new();
+    audio_preview_init(bare);
+    assert!(!audio_preview_ready(bare));
     fixture_free(&f);
 }
 
@@ -292,25 +206,22 @@ fn raw() {
     }
     let f = fixture_init();
     let song = path_of("song.mp3");
-    render(f.app, Some("song.mp3"), Some(&song));
+    render(f.app, "song.mp3", &song);
     preview_state_set_raw(f.app, 1);
-    render(f.app, Some("Song.MP3"), Some(&song));
+    render(f.app, "Song.MP3", &song);
     // The player stopped, the text page shown
-    assert!(file_of(&f).is_null());
+    assert!(media_file(&f).is_none());
     assert_eq!(stack_page(&f).as_deref(), Some("text"));
-    // SAFETY: the text view
-    unsafe {
-        assert!(g::gtk_text_view_get_wrap_mode((*f.app).text_view.ptr().cast()) == 0);
-        assert!(g::gtk_text_view_get_monospace((*f.app).text_view.ptr().cast()) != 0);
-    }
+    let view: gtk4::TextView = to(f.app.text_view.get().unwrap());
+    assert_eq!(view.wrap_mode(), gtk4::WrapMode::None);
+    assert!(view.is_monospace());
     let text = buffer_text(&f);
     assert!(text.starts_with("Song.MP3\n═══"));
     assert!(text.contains(&format!("Path:         {song}\n")));
     assert!(text.contains("\nFile:         Song.MP3\n"));
     assert!(text.contains("\nFormat:       MP3\n"));
     let st = std::fs::metadata(&song).unwrap();
-    // SAFETY: a plain GLib call; the text handed over
-    let size = unsafe { owned(glib::g_format_size(st.size())) }.unwrap();
+    let size = glib::format_size(st.size());
     assert!(text.contains(&format!("\nSize:         {size} ({} bytes)\n", st.size() as i64)));
     assert!(text.contains(&format!("\nPermissions:  0{:o}\n", st.mode() & 0o777)));
     assert!(text.contains("\nModified:     "));
@@ -322,7 +233,7 @@ fn raw() {
     assert!(!text.contains("\n00000200  "));
     // A short file: the last line padded
     let notes = path_of("notes.mp3");
-    render(f.app, Some("notes.mp3"), Some(&notes));
+    render(f.app, "notes.mp3", &notes);
     let text = buffer_text(&f);
     assert!(!text.contains("Detected Header"));
     assert!(text.contains(
@@ -336,20 +247,20 @@ fn raw() {
     let wave = path_of("head.wav");
     // (the C ignored a failure here)
     let _ = std::fs::write(&wave, b"RIFF\x24\0\0\0WAVEfmt ");
-    render(f.app, Some("head.wav"), Some(&wave));
+    render(f.app, "head.wav", &wave);
     let text = buffer_text(&f);
     assert!(text.contains("\nDetected Header: RIFF WAVE container\n\n"));
     // A missing file
     let missing = path_of("missing.mp3");
-    render(f.app, Some("missing.mp3"), Some(&missing));
+    render(f.app, "missing.mp3", &missing);
     let text = buffer_text(&f);
     assert!(text.ends_with("[ Cannot open file for reading ]\n"));
     assert!(text.contains("\nSize:         0 bytes (0 bytes)\n"));
     // Back to the player
     preview_state_set_raw(f.app, 0);
-    render(f.app, Some("song.mp3"), Some(&song));
+    render(f.app, "song.mp3", &song);
     assert_eq!(stack_page(&f).as_deref(), Some("audio"));
-    assert!(!file_of(&f).is_null());
+    assert!(media_file(&f).is_some());
     fixture_free(&f);
 }
 
@@ -366,15 +277,9 @@ fn play() {
         return;
     };
     let f = fixture_init();
-    render(f.app, Some("tone.ogg"), Some(&tone));
+    render(f.app, "tone.ogg", &tone);
     let s = stream_of(&f);
-    let end = now() + 10_000_000;
-    // SAFETY: the card's stream
-    let prepared = || unsafe { g::gtk_media_stream_is_prepared(s) != 0 };
-    while !prepared() && now() < end {
-        idle();
-    }
-    assert!(prepared());
+    assert!(poll(|| s.is_prepared()));
     poll_label(&f, "audio-title", "Lookin — Tone");
     poll_label(&f, "audio-tags", "Tests");
     assert!(label_of(&f, "audio-meta").starts_with("Vorbis"));
@@ -391,18 +296,14 @@ fn play() {
 
     // No audio in it: the warning
     let song = path_of("song.mp3");
-    render(f.app, Some("song.mp3"), Some(&song));
-    let status = find_named(f.stack, "audio-status");
-    assert!(!visible(status));
-    let end = now() + 10_000_000;
-    while !visible(status) && now() < end {
-        idle();
-    }
-    assert!(visible(status));
+    render(f.app, "song.mp3", &song);
+    let status = part(&f, "audio-status");
+    assert!(!visible(&status));
+    assert!(poll(|| visible(&status)));
     assert!(label_of(&f, "audio-status").starts_with("Media playback warning: "));
     assert!(label_of(&f, "audio-status").ends_with(" (press 'm' to inspect raw file details)"));
     // Another file: the warning hidden
-    render(f.app, Some("tone.ogg"), Some(&tone));
-    assert!(!visible(status));
+    render(f.app, "tone.ogg", &tone);
+    assert!(!visible(&status));
     fixture_free(&f);
 }

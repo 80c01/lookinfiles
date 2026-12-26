@@ -479,7 +479,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
     bx.append(&grid);
     expander.set_child(Some(&bx));
 
-    let v = Rc::new(View { app: app,
+    let v = Rc::new(View { app,
                            title,
                            empty,
                            grid,

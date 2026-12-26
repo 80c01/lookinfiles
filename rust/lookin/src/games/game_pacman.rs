@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
-use crate::gtk_glue::{set_data_ptr, set_rust_data};
+use crate::gtk_glue::{set_rust_data};
 use crate::core::app_types::App;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_FG_BRIGHT, PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_RED,
                             PAL_ICON_YELLOW, PAL_LINK};
@@ -677,8 +677,10 @@ pub fn game_pacman_create_tab(app: App) -> gtk::Widget {
         }
         glib::ControlFlow::Continue
     });
-    // Its id, for the tests to fire it
-    set_data_ptr(&bx, c"game-timer", timer.as_raw() as usize as *mut std::ffi::c_void);
+    // For the tests to fire it
+    if let Some(source) = glib::MainContext::default().find_source_by_id(&timer) {
+        set_rust_data(&bx, "game-timer", std::rc::Rc::new(source));
+    }
     game.borrow_mut().timer = Some(timer);
     set_rust_data(&bx, "pac-data", game);
     crate::widgets::focus_route::set_page_focus(&bx, &area);

@@ -113,7 +113,7 @@ pub fn index_to_offset(s: &[u8], a: usize, b: usize) -> usize {
 use gtk4::prelude::*;
 
 /// A text iterator (a gtk4-rs TextIter, copied as C copies it)
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
 #[repr(transparent)]
 pub struct It(pub gtk4::TextIter);
 
@@ -164,9 +164,6 @@ impl It {
     pub fn same(&self, o: &It) -> bool {
         self.0 == o.0
     }
-    pub fn cmp(&self, o: &It) -> i32 {
-        Ord::cmp(&self.0, &o.0) as i32
-    }
     pub fn buffer(&self) -> gtk4::TextBuffer {
         self.0.buffer()
     }
@@ -179,14 +176,19 @@ impl It {
         self.0
     }
     /// The iterator of a gtk4-rs TextIter (copied by value, as C copies it)
-    pub fn from_iter(it: &gtk4::TextIter) -> It {
+    pub fn of(it: &gtk4::TextIter) -> It {
         It(*it)
     }
 }
 
+/// n times the byte c after out (none for a negative n)
+pub fn push_n(out: &mut Vec<u8>, c: u8, n: i32) {
+    out.resize(out.len() + n.max(0) as usize, c);
+}
+
 /// The iterator at a character offset of buf
 pub fn iter_at_offset(buf: &gtk4::TextBuffer, off: i32) -> It {
-    It::from_iter(&buf.iter_at_offset(off))
+    It::of(&buf.iter_at_offset(off))
 }
 
 /// A GString of text up to its first NUL (the C strings stop there)

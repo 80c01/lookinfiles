@@ -34,8 +34,6 @@ use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE}
 use crate::core::app_types::SIDEBAR_VIEW_NOTES;
 use crate::notes::notes_store::NOTES_STORE_TRASH;
 
-/// What the selected row of the Notes view is (NotesSelectionType)
-
 const NOTE_ACTION_OPEN: c_int = 1;
 const NOTE_ACTION_NEW_NOTE: c_int = 2;
 const NOTE_ACTION_NEW_NOTEBOOK: c_int = 3;

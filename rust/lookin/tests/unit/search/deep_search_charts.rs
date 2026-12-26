@@ -6,20 +6,16 @@
 //! together; Show All; a reset (the handler not called); folders not
 //! counted. Needs a display: skipped without one.
 
-use crate::support::display::{no_display, window};
-use crate::support::{iterate, setenv, Suite};
+use crate::support::gui::{all_of, click, key, visible, window};
+use gtk4::prelude::*;
+use crate::support::app::spin;
+use crate::support::display::no_display;
+use crate::support::{local_noon, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
 use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_charts::*;
-use std::ffi::{c_int, c_uint};
 use std::cell::RefCell;
 use std::rc::Rc;
-use gtk4::glib::translate::ToGlibPtr;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_charts",
@@ -31,17 +27,6 @@ pub const SUITE: Suite = Suite {
 
 fn init() {
     setenv("LANGUAGE", "C");
-}
-
-type W = *mut g::GtkWidget;
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
 }
 
 #[derive(Default)]
@@ -57,62 +42,26 @@ impl Seen {
     }
 }
 
-fn collect(w: W, t: glib::GType, out: &mut Vec<W>) {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(w.cast(), t) != 0 {
-            out.push(w);
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            collect(c, t, out);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-}
-
-fn key(chart: W, keyval: c_int) -> bool {
-    let mut handled: glib::gboolean = 0;
-    // SAFETY: a live widget; the list and items released here
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(chart);
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint,
-                                               0 as c_uint, &mut handled);
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(list.cast());
-    }
-    handled != 0
-}
-
 /// Bar n of chart activated (Home, Right n times, Enter); false when the chart has no bar
-fn activate(chart: W, n: i32) -> bool {
-    if !key(chart, gdk::GDK_KEY_Home) {
+fn activate(chart: &gtk4::DrawingArea, n: i32) -> bool {
+    if !key(chart, gdk::GDK_KEY_Home, 0) {
         return false;
     }
     for _ in 0..n {
-        key(chart, gdk::GDK_KEY_Right);
+        key(chart, gdk::GDK_KEY_Right, 0);
     }
-    key(chart, gdk::GDK_KEY_Return)
+    key(chart, gdk::GDK_KEY_Return, 0)
 }
 
 fn hit(size: u64, mtime: i64, dir: bool) -> DeepHit {
     DeepHit { path: c"/x".to_owned(), size, mtime, is_dir: dir, ..DeepHit::default() }
 }
 
-fn hits(list: &[DeepHit]) -> Vec<DeepHit> {
-    list.to_vec()
-}
-
 struct World {
-    win: W,
-    sizes: W,
-    dates: W,
-    show_all: W,
+    win: gtk4::Window,
+    sizes: gtk4::DrawingArea,
+    dates: gtk4::DrawingArea,
+    show_all: gtk4::Button,
     seen: Rc<RefCell<Seen>>,
     charts: DeepSearchCharts,
 }
@@ -120,7 +69,7 @@ struct World {
 fn world_new() -> World {
     let seen: Rc<RefCell<Seen>> = Rc::default();
     let s = seen.clone();
-    let handle = deep_search_charts_new(move |range| {
+    let charts = deep_search_charts_new(move |range| {
         let mut s = s.borrow_mut();
         s.calls += 1;
         s.none = range.is_none();
@@ -128,52 +77,23 @@ fn world_new() -> World {
             s.range = Some(*r);
         }
     });
-    let charts: W = handle.widget().to_glib_none().0;
-    // SAFETY: a widget without a parent
-    let win = unsafe { window(charts) };
-    // SAFETY: a live window
-    unsafe { g::gtk_window_set_default_size(win.cast(), 900, 400) };
-    let mut areas = Vec::new();
-    // SAFETY: a GType getter
-    collect(charts, unsafe { g::gtk_drawing_area_get_type() }, &mut areas);
-    assert_eq!(areas.len(), 2);
-    let mut buttons = Vec::new();
-    // SAFETY: a GType getter
-    collect(charts, unsafe { g::gtk_button_get_type() }, &mut buttons);
-    assert_eq!(buttons.len(), 1);
-    World { win, sizes: areas[0], dates: areas[1], show_all: buttons[0], seen, charts: handle }
+    let win = window(charts.widget());
+    win.set_default_size(900, 400);
+    let areas = all_of::<gtk4::DrawingArea>(charts.widget());
+    let buttons = all_of::<gtk4::Button>(charts.widget());
+    assert_eq!((areas.len(), buttons.len()), (2, 1));
+    World { win, sizes: areas[0].clone(), dates: areas[1].clone(), show_all: buttons[0].clone(), seen, charts }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's window
-    unsafe { g::gtk_window_destroy(w.win.cast()) };
+    w.win.destroy();
     spin(20);
     drop(w);
 }
 
-fn add(w: &World, h: Vec<DeepHit>) {
-    w.charts.add(&h);
+fn add(w: &World, h: &[DeepHit]) {
+    w.charts.add(h);
     w.charts.refresh();
-}
-
-fn local_time(y: c_int, m: c_int, d: c_int) -> i64 {
-    // SAFETY: a new date, released here
-    unsafe {
-        let t = glib::g_date_time_new_local(y, m, d, 12, 0, 0.0);
-        let u = glib::g_date_time_to_unix(t);
-        glib::g_date_time_unref(t);
-        u
-    }
-}
-
-fn visible(w: W) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
-fn click(w: W) {
-    // SAFETY: a live button
-    unsafe { gobject::g_signal_emit_by_name(w.cast(), c"clicked".as_ptr()) };
 }
 
 fn sizes() {
@@ -181,41 +101,41 @@ fn sizes() {
         return;
     }
     let w = world_new();
-    assert!(!visible(w.show_all));
-    assert!(!activate(w.sizes, 0)); // nothing counted: no bar
-    add(&w, hits(&[hit(0, local_time(2024, 3, 1), false), hit(500, local_time(2024, 3, 2), false),
-                   hit(5000, local_time(2024, 3, 3), false)]));
+    assert!(!visible(&w.show_all));
+    assert!(!activate(&w.sizes, 0)); // nothing counted: no bar
+    add(&w, &[hit(0, local_noon(2024, 3, 1), false), hit(500, local_noon(2024, 3, 2), false),
+                   hit(5000, local_noon(2024, 3, 3), false)]);
     // Bar 2: 1k to under 10k
-    assert!(activate(w.sizes, 2));
+    assert!(activate(&w.sizes, 2));
     assert_eq!(w.seen.borrow().calls, 1);
     assert!(!w.seen.borrow().none);
     assert_eq!(w.seen.borrow().range().min_size, 1024);
     assert_eq!(w.seen.borrow().range().max_size, 10 * 1024 - 1);
     assert_eq!(w.seen.borrow().range().first_day, 0);
     assert_eq!(w.seen.borrow().range().last_day, 0);
-    assert!(visible(w.show_all));
+    assert!(visible(&w.show_all));
     // The same bar again: none
-    assert!(activate(w.sizes, 2));
+    assert!(activate(&w.sizes, 2));
     assert_eq!(w.seen.borrow().calls, 2);
     assert!(w.seen.borrow().none);
-    assert!(!visible(w.show_all));
+    assert!(!visible(&w.show_all));
     // Bar 0 (empty files), then Show All
-    assert!(activate(w.sizes, 0));
+    assert!(activate(&w.sizes, 0));
     assert_eq!(w.seen.borrow().range().min_size, 0);
     assert_eq!(w.seen.borrow().range().max_size, 0);
-    click(w.show_all);
+    click(&w.show_all);
     assert!(w.seen.borrow().none);
-    assert!(!visible(w.show_all));
+    assert!(!visible(&w.show_all));
     // A reset: the handler not called
-    assert!(activate(w.sizes, 1));
+    assert!(activate(&w.sizes, 1));
     let calls = w.seen.borrow().calls;
     w.charts.reset();
     assert_eq!(w.seen.borrow().calls, calls);
-    assert!(!visible(w.show_all));
-    assert!(!activate(w.sizes, 0));
+    assert!(!visible(&w.show_all));
+    assert!(!activate(&w.sizes, 0));
     // Counted again: the bar chosen before the reset is not chosen
-    add(&w, hits(&[hit(500, local_time(2024, 3, 2), false)]));
-    assert!(activate(w.sizes, 1));
+    add(&w, &[hit(500, local_noon(2024, 3, 2), false)]);
+    assert!(activate(&w.sizes, 1));
     assert!(!w.seen.borrow().none);
     assert_eq!(w.seen.borrow().range().min_size, 1);
     world_free(w);
@@ -227,33 +147,33 @@ fn dates() {
     }
     let w = world_new();
     // Days of one month: a bar a day, from the first to the last
-    add(&w, hits(&[hit(10, local_time(2024, 3, 1), false), hit(10, local_time(2024, 3, 5), false),
-                   hit(10, local_time(2020, 1, 1), true) /* a folder: not counted */]));
-    assert!(activate(w.dates, 4));
+    add(&w, &[hit(10, local_noon(2024, 3, 1), false), hit(10, local_noon(2024, 3, 5), false),
+                   hit(10, local_noon(2020, 1, 1), true) /* a folder: not counted */]);
+    assert!(activate(&w.dates, 4));
     assert_eq!(w.seen.borrow().range().first_day, 20240305);
     assert_eq!(w.seen.borrow().range().last_day, 20240305);
     assert_eq!(w.seen.borrow().range().min_size, -1);
     assert_eq!(w.seen.borrow().range().max_size, -1);
     // A size chosen too: both
-    assert!(activate(w.sizes, 1));
+    assert!(activate(&w.sizes, 1));
     assert_eq!(w.seen.borrow().range().first_day, 20240305);
     assert_eq!(w.seen.borrow().range().min_size, 1);
     // More days: months; the day chosen goes (another unit)
     let calls = w.seen.borrow().calls;
-    add(&w, hits(&[hit(10, local_time(2024, 11, 20), false)]));
+    add(&w, &[hit(10, local_noon(2024, 11, 20), false)]);
     assert_eq!(w.seen.borrow().calls, calls + 1);
     assert_eq!(w.seen.borrow().range().first_day, 0);
     assert_eq!(w.seen.borrow().range().min_size, 1);
-    assert!(activate(w.dates, 0));
+    assert!(activate(&w.dates, 0));
     assert_eq!(w.seen.borrow().range().first_day, 20240301);
     assert_eq!(w.seen.borrow().range().last_day, 20240331);
     // Only a month chosen, then years: nothing chosen any more
-    click(w.show_all);
-    assert!(activate(w.dates, 0));
+    click(&w.show_all);
+    assert!(activate(&w.dates, 0));
     assert!(!w.seen.borrow().none);
-    add(&w, hits(&[hit(10, local_time(1990, 5, 5), false)]));
+    add(&w, &[hit(10, local_noon(1990, 5, 5), false)]);
     assert!(w.seen.borrow().none);
-    assert!(!visible(w.show_all));
+    assert!(!visible(&w.show_all));
     world_free(w);
 }
 
@@ -262,12 +182,12 @@ fn merged_years() {
         return;
     }
     let w = world_new();
-    add(&w, hits(&[hit(10, local_time(1980, 6, 1), false), hit(10, local_time(2024, 6, 1), false)]));
+    add(&w, &[hit(10, local_noon(1980, 6, 1), false), hit(10, local_noon(2024, 6, 1), false)]);
     // 45 years: 24 bars, the first with the years before it
-    assert!(activate(w.dates, 0));
+    assert!(activate(&w.dates, 0));
     assert_eq!(w.seen.borrow().range().first_day, 0);
     assert_eq!(w.seen.borrow().range().last_day, 20011231);
-    assert!(activate(w.dates, 30)); // past the end: the last bar
+    assert!(activate(&w.dates, 30)); // past the end: the last bar
     assert_eq!(w.seen.borrow().range().first_day, 20240101);
     assert_eq!(w.seen.borrow().range().last_day, 20241231);
     world_free(w);

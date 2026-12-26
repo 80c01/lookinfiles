@@ -5,11 +5,11 @@
 //! a NULL app.
 
 use lookin::core::app_types::App;
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::core::app_events::app_events_subscribe;
 
 use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
-use crate::support::preview_raw::preview_state_set_file;
+use lookin::preview::preview_state::set_file;
 use std::cell::Cell;
 use std::ffi::c_int;
 use std::collections::HashSet;
@@ -35,17 +35,13 @@ fn on_stale(_app: App) {
 }
 
 fn new_app(path: Option<&str>) -> App {
-    // SAFETY: a new AppData (never freed)
-    unsafe {
-        let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        if let Some(path) = path {
-            let (p, x) = (cstr(path), cstr("x"));
-            preview_state_set_file(app, p.as_ptr(), x.as_ptr());
-        }
-        STALE.set(0);
-        app
+    let app = crate::support::app::app_new();
+    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    if path.is_some() {
+        set_file(app, path.map(str::as_bytes), Some(b"x"));
     }
+    STALE.set(0);
+    app
 }
 
 type Lines = Option<HashSet<c_int>>;

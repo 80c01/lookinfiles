@@ -5,12 +5,11 @@
 //! directories point to a temporary directory.
 
 use lookin::core::app_types::App;
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::core::app_types::{AppData, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::nav_history::*;
 use lookin::workspace::session_store::{recent_default_path, recent_list_load};
 use std::cell::RefCell;
-use std::ffi::c_char;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -27,7 +26,7 @@ pub const SUITE: Suite = Suite {
 };
 
 thread_local! {
-    static TMP_HOME: RefCell<String> = RefCell::new(String::new());
+    static TMP_HOME: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn tmp_home() -> String {
@@ -54,12 +53,6 @@ fn dir_path(name: &str) -> String {
     PathBuf::from(tmp_home()).join("d").join(name).to_str().unwrap().to_owned()
 }
 
-fn dup(s: &str) -> *mut c_char {
-    let c = cstr(s);
-    // SAFETY: a C string copied with g_malloc
-    unsafe { glib::ffi::g_strdup(c.as_ptr()) }
-}
-
 fn new_app() -> App {
     let app = AppData::new();
     app.num_workspaces.set(2);
@@ -73,9 +66,8 @@ fn free_app(app: App) {
     app.base_dir.clear();
 }
 
-fn set_base(app: App, dir: *mut c_char) {
-    // SAFETY: dir is g_malloc'd or NULL, taken over
-    app.base_dir.set(unsafe { lookin::glib::take(dir) }.as_deref());
+fn set_base(app: App, dir: &str) {
+    app.base_dir.set(Some(dir.as_bytes()));
 }
 
 fn changed(app: App, old: Option<&str>, new: Option<&str>, selected: Option<&str>) {
@@ -91,7 +83,7 @@ fn go_to(app: App, name: &str, selected: Option<&str>) {
     let dir = dir_path(name);
     let old = base(app);
     changed(app, old.as_deref(), Some(&dir), selected);
-    set_base(app, dup(&dir));
+    set_base(app, &dir);
 }
 
 fn assert_base(app: App, name: &str) {
@@ -103,7 +95,7 @@ fn show(app: App, dir: Option<Vec<u8>>) {
     let d = String::from_utf8(dir.unwrap()).unwrap();
     let old = base(app);
     changed(app, old.as_deref(), Some(&d), None);
-    set_base(app, dup(&d));
+    set_base(app, &d);
 }
 
 fn joined(list: Vec<Vec<u8>>) -> String {
@@ -232,15 +224,15 @@ fn shown() {
     let d = back(a);
     show(a, d);
     assert_base(a, "c");
-    set_base(a, dup(&dir_path("b"))); // shown without telling the history
+    set_base(a, &dir_path("b")); // shown without telling the history
     let d = back(a);
     show(a, d);
     assert_base(a, "a"); // b skipped
-    set_base(a, dup(&dir_path("c")));
+    set_base(a, &dir_path("c"));
     let d = go(a, false, 1);
     show(a, d);
     assert_base(a, "b");
-    set_base(a, dup(&dir_path("c")));
+    set_base(a, &dir_path("c"));
     assert!(go(a, false, 1).is_none()); // c: the one shown
     free_app(app);
 }

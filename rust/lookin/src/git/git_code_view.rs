@@ -224,7 +224,7 @@ fn show_table(v: &Inner) {
         return;
     }
     let head = |t: &str, col: c_int, right: bool| {
-        cell(table, &t.to_owned(), "git-code-head", col, 0, right);
+        cell(table, t, "git-code-head", col, 0, right);
     };
     head(&tr("Language").to_string_lossy(), 1, false);
     head(&tr("Files").to_string_lossy(), 2, true);
