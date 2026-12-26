@@ -140,14 +140,6 @@ pub struct VtScreen {
     changes: VtChanges,
 }
 
-fn is_wide(c: u32) -> bool {
-    glib::unichar_iswide(c)
-}
-
-fn is_zero_width(c: u32) -> bool {
-    glib::unichar_iszerowidth(c)
-}
-
 /// g_string_append_unichar()
 fn push_char(out: &mut Vec<u8>, c: u32) {
     out.extend_from_slice(&glib::unichar_to_utf8(c));
@@ -157,21 +149,25 @@ fn line_new(cols: i32, fill: VtCell) -> Line {
     Line { wrapped: false, cells: vec![fill; cols as usize] }
 }
 
-/// A half of a wide character cut off at the end of the cells
-fn cut_wide(cell: &VtCell) -> bool {
-    cell.attrs & ATTR_WIDE_TAIL == 0 && cell.ch != 0 && is_wide(cell.ch)
+impl VtCell {
+    /// A half of a wide character cut off at the end of the cells
+    fn cut_wide(&self) -> bool {
+        self.attrs & ATTR_WIDE_TAIL == 0 && self.ch != 0 && glib::unichar_iswide(self.ch)
+    }
 }
 
-fn line_resize(mut l: Line, cols: i32) -> Line {
-    let old = l.cells.len() as i32;
-    if old == cols {
-        return l;
+impl Line {
+    fn resize(mut self, cols: i32) -> Line {
+        let old = self.cells.len() as i32;
+        if old == cols {
+            return self;
+        }
+        self.cells.resize(cols as usize, BLANK);
+        if cols > 0 && cols < old && (self.cells[cols as usize - 1]).cut_wide() {
+            self.cells[cols as usize - 1] = BLANK; // half of a wide character cut off
+        }
+        self
     }
-    l.cells.resize(cols as usize, BLANK);
-    if cols > 0 && cols < old && cut_wide(&l.cells[cols as usize - 1]) {
-        l.cells[cols as usize - 1] = BLANK; // half of a wide character cut off
-    }
-    l
 }
 
 impl VtScreen {
@@ -271,7 +267,7 @@ impl VtScreen {
             *c = blank;
         }
         // A wide character cut in half loses both halves
-        if x0 > 0 && (x0 as i32) < len && cut_wide(&l.cells[x0 - 1]) {
+        if x0 > 0 && (x0 as i32) < len && l.cells[x0 - 1].cut_wide() {
             l.cells[x0 - 1] = blank;
         }
         if (x1 as i32) < len && l.cells[x1].attrs & ATTR_WIDE_TAIL != 0 {
@@ -292,10 +288,10 @@ impl VtScreen {
         if self.graphics[self.charset] {
             c = dec_graphics(c);
         }
-        if is_zero_width(c) {
+        if glib::unichar_iszerowidth(c) {
             return; // combining marks are not composed
         }
-        let width = if is_wide(c) { 2 } else { 1 };
+        let width = if glib::unichar_iswide(c) { 2 } else { 1 };
         if width > self.cols {
             return;
         }
@@ -1000,7 +996,7 @@ impl VtScreen {
                     self.sb_push(l);
                 }
             } else if (out.len() as i32) < rows {
-                out.push(line_resize(l, cols));
+                out.push(l.resize(cols));
             }
         }
         *cy -= drop_top;
@@ -1009,7 +1005,7 @@ impl VtScreen {
             let Some(l) = self.sb_pop() else {
                 break;
             };
-            out.insert(0, line_resize(l, cols));
+            out.insert(0, l.resize(cols));
             *cy += 1;
         }
         while (out.len() as i32) < rows {
@@ -1080,12 +1076,12 @@ impl VtScreen {
     /// The cells of a row (< 0: a line of the scrollback, -1 the last), None
     /// out of range
     pub fn line(&self, row: i32) -> Option<&[VtCell]> {
-        get_line(self, row).map(|l| l.cells.as_slice())
+        self.full_line(row).map(|l| l.cells.as_slice())
     }
 
     /// Whether the row goes on in the next one (an automatic wrap)
     pub fn line_wrapped(&self, row: i32) -> bool {
-        get_line(self, row).is_some_and(|l| l.wrapped)
+        self.full_line(row).is_some_and(|l| l.wrapped)
     }
 
     /// The cursor: (row, column)
@@ -1113,7 +1109,7 @@ impl VtScreen {
         let s = self;
         let mut out = Vec::new();
         for row in row0..=row1 {
-            let line = get_line(s, row);
+            let line = s.full_line(row);
             let len = line.map_or(0, |l| l.cells.len() as i32);
             let from = if row == row0 { col0.max(0) } else { 0 };
             let to = if row == row1 { col1.min(len) } else { len };
@@ -1137,16 +1133,16 @@ impl VtScreen {
         }
         out
     }
-}
 
-fn get_line(s: &VtScreen, row: i32) -> Option<&Line> {
-    if row >= 0 {
-        return s.lines.get(row as usize).filter(|_| row < s.rows);
+    fn full_line(&self, row: i32) -> Option<&Line> {
+        if row >= 0 {
+            return self.lines.get(row as usize).filter(|_| row < self.rows);
+        }
+        if self.alt || row.unsigned_abs() as usize > self.sb.len() {
+            return None;
+        }
+        self.sb.get((self.sb.len() as i32 + row) as usize)
     }
-    if s.alt || row.unsigned_abs() as usize > s.sb.len() {
-        return None;
-    }
-    s.sb.get((s.sb.len() as i32 + row) as usize)
 }
 
 #[cfg(test)]

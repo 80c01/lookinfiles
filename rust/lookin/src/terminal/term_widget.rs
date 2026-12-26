@@ -261,10 +261,10 @@ mod imp {
                     let line = r - st.scroll;
                     let Some(cells) = st.screen.line(line) else { continue };
                     let y = r as f64 * st.cell_h as f64;
-                    draw_backgrounds(&st, snapshot, cells, line as i64 + scrolled, y);
-                    draw_line_text(&st, snapshot, &layout, cells, line as i64 + scrolled, y);
+                    st.draw_backgrounds(snapshot, cells, line as i64 + scrolled, y);
+                    st.draw_line_text(snapshot, &layout, cells, line as i64 + scrolled, y);
                 }
-                draw_cursor(&st, snapshot, &layout)
+                st.draw_cursor(snapshot, &layout)
             };
             if let (Some(area), Some(im)) = (area, im(&obj)) {
                 im.set_cursor_location(&area);
@@ -317,68 +317,70 @@ fn im(t: &Terminal) -> Option<gtk4::IMMulticontext> {
 // Colours and metrics
 // ---------------------------------------------------------------------------
 
-fn color_of(st: &State, c: u32, foreground: bool) -> Rgba {
-    match c >> 24 {
-        1 => {
-            let mut idx = c & 0xff;
-            if idx < 16 {
-                return st.palette[idx as usize];
+impl State {
+    fn color(&self, c: u32, foreground: bool) -> Rgba {
+        match c >> 24 {
+            1 => {
+                let mut idx = c & 0xff;
+                if idx < 16 {
+                    return self.palette[idx as usize];
+                }
+                if idx < 232 {
+                    idx -= 16;
+                    let lv = [idx / 36, (idx / 6) % 6, idx % 6];
+                    let v = lv.map(|l| if l == 0 { 0.0 } else { (l * 40 + 55) as f64 / 255.0 });
+                    return rgba(v[0], v[1], v[2]);
+                }
+                let gray = (8 + (idx - 232) * 10) as f64 / 255.0;
+                rgba(gray, gray, gray)
             }
-            if idx < 232 {
-                idx -= 16;
-                let lv = [idx / 36, (idx / 6) % 6, idx % 6];
-                let v = lv.map(|l| if l == 0 { 0.0 } else { (l * 40 + 55) as f64 / 255.0 });
-                return rgba(v[0], v[1], v[2]);
+            2 => rgba(((c >> 16) & 0xff) as f64 / 255.0, ((c >> 8) & 0xff) as f64 / 255.0, (c & 0xff) as f64 / 255.0),
+            _ => {
+                if foreground {
+                    self.fg
+                } else {
+                    self.bg
+                }
             }
-            let gray = (8 + (idx - 232) * 10) as f64 / 255.0;
-            rgba(gray, gray, gray)
         }
-        2 => rgba(((c >> 16) & 0xff) as f64 / 255.0, ((c >> 8) & 0xff) as f64 / 255.0, (c & 0xff) as f64 / 255.0),
-        _ => {
-            if foreground {
-                st.fg
-            } else {
-                st.bg
-            }
+    }
+
+    /// The selection with its start first
+    fn ordered_selection(&self) -> (i64, i32, i64, i32) {
+        let (mut r0, mut r1, mut c0, mut c1) = (self.sel_row0, self.sel_row1, self.sel_col0, self.sel_col1);
+        if r0 > r1 || (r0 == r1 && c0 > c1) {
+            std::mem::swap(&mut r0, &mut r1);
+            std::mem::swap(&mut c0, &mut c1);
         }
+        (r0, c0, r1, c1)
     }
-}
 
-/// The selection with its start first
-fn ordered_selection(st: &State) -> (i64, i32, i64, i32) {
-    let (mut r0, mut r1, mut c0, mut c1) = (st.sel_row0, st.sel_row1, st.sel_col0, st.sel_col1);
-    if r0 > r1 || (r0 == r1 && c0 > c1) {
-        std::mem::swap(&mut r0, &mut r1);
-        std::mem::swap(&mut c0, &mut c1);
+    fn is_selected(&self, row: i64, col: i32) -> bool {
+        if !self.has_selection {
+            return false;
+        }
+        let (r0, c0, r1, c1) = self.ordered_selection();
+        (row > r0 || (row == r0 && col >= c0)) && (row < r1 || (row == r1 && col < c1))
     }
-    (r0, c0, r1, c1)
-}
 
-fn is_selected(st: &State, row: i64, col: i32) -> bool {
-    if !st.has_selection {
-        return false;
-    }
-    let (r0, c0, r1, c1) = ordered_selection(st);
-    (row > r0 || (row == r0 && col >= c0)) && (row < r1 || (row == r1 && col < c1))
-}
-
-fn cell_colors(st: &State, cell: &Cell, selected: bool) -> (Rgba, Rgba) {
-    let mut fg = color_of(st, cell.fg, true);
-    let mut bg = color_of(st, cell.bg, false);
-    if cell.attrs & VT_ATTR_INVERSE != 0 {
-        std::mem::swap(&mut fg, &mut bg);
-    }
-    if selected {
-        if st.has_highlight {
-            bg = st.highlight;
-        } else {
+    fn cell_colors(&self, cell: &Cell, selected: bool) -> (Rgba, Rgba) {
+        let mut fg = self.color(cell.fg, true);
+        let mut bg = self.color(cell.bg, false);
+        if cell.attrs & VT_ATTR_INVERSE != 0 {
             std::mem::swap(&mut fg, &mut bg);
         }
+        if selected {
+            if self.has_highlight {
+                bg = self.highlight;
+            } else {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+        }
+        if cell.attrs & VT_ATTR_DIM != 0 {
+            fg.alpha *= 0.5;
+        }
+        (fg, bg)
     }
-    if cell.attrs & VT_ATTR_DIM != 0 {
-        fg.alpha *= 0.5;
-    }
-    (fg, bg)
 }
 
 fn update_metrics(t: &Terminal) {
@@ -689,31 +691,33 @@ fn on_focus_leave(t: &Terminal) {
 // Mouse: selection, wheel, middle-click paste
 // ---------------------------------------------------------------------------
 
-/// Cell boundary nearest to (x, y): row as stored in the selection
-fn point_to_cell(st: &State, x: f64, y: f64) -> (i64, i32) {
-    let mut view_row = (y / st.cell_h as f64) as i32;
-    if y < 0.0 {
-        view_row = -1;
+impl State {
+    /// Cell boundary nearest to (x, y): row as stored in the selection
+    fn point_to_cell(&self, x: f64, y: f64) -> (i64, i32) {
+        let mut view_row = (y / self.cell_h as f64) as i32;
+        if y < 0.0 {
+            view_row = -1;
+        }
+        view_row = view_row.clamp(-1, self.screen.rows().max(-1));
+        let row = view_row as i64 - self.scroll as i64 + self.screen.scrolled();
+        let col = ((x / self.cell_w + 0.5) as i32).clamp(0, self.screen.cols().max(0));
+        (row, col)
     }
-    view_row = view_row.clamp(-1, st.screen.rows().max(-1));
-    let row = view_row as i64 - st.scroll as i64 + st.screen.scrolled();
-    let col = ((x / st.cell_w + 0.5) as i32).clamp(0, st.screen.cols().max(0));
-    (row, col)
-}
 
-fn selection_text(st: &State) -> Option<Vec<u8>> {
-    if !st.has_selection {
-        return None;
+    fn selection_text(&self) -> Option<Vec<u8>> {
+        if !self.has_selection {
+            return None;
+        }
+        let (r0, c0, r1, c1) = self.ordered_selection();
+        let base = self.screen.scrolled();
+        let text = self.screen.text((r0 - base) as i32, c0, (r1 - base) as i32, c1);
+        // Up to a NUL
+        Some(text.split(|&b| b == 0).next().unwrap_or_default().to_vec())
     }
-    let (r0, c0, r1, c1) = ordered_selection(st);
-    let base = st.screen.scrolled();
-    let text = st.screen.text((r0 - base) as i32, c0, (r1 - base) as i32, c1);
-    // Up to a NUL
-    Some(text.split(|&b| b == 0).next().unwrap_or_default().to_vec())
 }
 
 fn selection_to_primary(t: &Terminal) {
-    let text = selection_text(&t.imp().st.borrow());
+    let text = t.imp().st.borrow().selection_text();
     if let Some(text) = text.filter(|s| !s.is_empty()) {
         t.primary_clipboard().set_text(&String::from_utf8_lossy(&text));
     }
@@ -726,13 +730,13 @@ fn on_drag_begin(t: &Terminal, x: f64, y: f64) {
     let mut st = t.imp().st.borrow_mut();
     st.drag_x = x;
     st.drag_y = y;
-    (st.drag_row, st.drag_col) = point_to_cell(&st, x, y);
+    (st.drag_row, st.drag_col) = st.point_to_cell(x, y);
 }
 
 fn on_drag_update(t: &Terminal, dx: f64, dy: f64) {
     {
         let mut st = t.imp().st.borrow_mut();
-        let (row, col) = point_to_cell(&st, st.drag_x + dx, st.drag_y + dy);
+        let (row, col) = st.point_to_cell(st.drag_x + dx, st.drag_y + dy);
         let moved = row != st.drag_row || col != st.drag_col;
         if !moved
             || (st.has_selection
@@ -898,132 +902,134 @@ fn char_text(ch: u32, buf: &mut [u8; 4]) -> &str {
     char::from_u32(ch).unwrap_or(char::REPLACEMENT_CHARACTER).encode_utf8(buf)
 }
 
-/// Backgrounds of one line that differ from the terminal's
-fn draw_backgrounds(st: &State, snapshot: &gtk4::Snapshot, cells: &[Cell], row: i64, y: f64) {
-    let len = cells.len() as i32;
-    let mut start: i32 = -1;
-    let mut run_bg = st.bg;
-    for c in 0..=len {
-        let mut bg = st.bg;
-        let mut colored = false;
-        if c < len {
-            bg = cell_colors(st, &cells[c as usize], is_selected(st, row, c)).1;
-            colored = bg != st.bg;
-        }
-        if start >= 0 && (!colored || bg != run_bg) {
-            let r = graphene::Rect::new(
-                (start as f64 * st.cell_w) as f32,
-                y as f32,
-                ((c - start) as f64 * st.cell_w) as f32,
-                st.cell_h as f32,
-            );
-            snapshot.append_color(&run_bg.gdk(), &r);
-            start = -1;
-        }
-        if colored && start < 0 {
-            start = c;
-            run_bg = bg;
-        }
-    }
-}
-
-/// Text of one line: runs of ASCII cells of one style, other characters one
-/// by one at their cell (fallback fonts may be wider)
-fn draw_line_text(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout, cells: &[Cell], row: i64, y: f64) {
-    let len = cells.len() as i32;
-    let mut run = String::new();
-    let (mut run_start, mut run_end): (i32, i32) = (0, 0);
-    let mut run_style: u16 = 0;
-    let mut run_fg = st.fg;
-    for c in 0..=len {
-        let cell = if c < len { Some(&cells[c as usize]) } else { None };
-        if cell.is_some_and(|cell| cell.attrs & VT_ATTR_WIDE_TAIL != 0) {
-            continue;
-        }
-        let ch = match cell {
-            Some(cell) if cell.ch != 0 => cell.ch,
-            _ => b' ' as u32,
-        };
-        let style =
-            cell.map_or(0, |cell| cell.attrs & (VT_ATTR_BOLD | VT_ATTR_ITALIC | VT_ATTR_UNDERLINE | VT_ATTR_STRIKE));
-        let mut fg = st.fg;
-        if let Some(cell) = cell {
-            fg = cell_colors(st, cell, is_selected(st, row, c)).0;
-        }
-        let blank = match cell {
-            None => true,
-            Some(cell) => {
-                cell.attrs & VT_ATTR_HIDDEN != 0
-                    || (ch == b' ' as u32 && style & (VT_ATTR_UNDERLINE | VT_ATTR_STRIKE) == 0)
+impl State {
+    /// Backgrounds of one line that differ from the terminal's
+    fn draw_backgrounds(&self, snapshot: &gtk4::Snapshot, cells: &[Cell], row: i64, y: f64) {
+        let len = cells.len() as i32;
+        let mut start: i32 = -1;
+        let mut run_bg = self.bg;
+        for c in 0..=len {
+            let mut bg = self.bg;
+            let mut colored = false;
+            if c < len {
+                bg = self.cell_colors(&cells[c as usize], self.is_selected(row, c)).1;
+                colored = bg != self.bg;
             }
-        };
-        let ascii = ch < 0x80;
-        if !run.is_empty() && (blank || !ascii || style != run_style || c != run_end || fg != run_fg) {
-            draw_text(snapshot, layout, &run, run_style, run_fg, run_start as f64 * st.cell_w, y);
-            run.clear();
+            if start >= 0 && (!colored || bg != run_bg) {
+                let r = graphene::Rect::new(
+                    (start as f64 * self.cell_w) as f32,
+                    y as f32,
+                    ((c - start) as f64 * self.cell_w) as f32,
+                    self.cell_h as f32,
+                );
+                snapshot.append_color(&run_bg.gdk(), &r);
+                start = -1;
+            }
+            if colored && start < 0 {
+                start = c;
+                run_bg = bg;
+            }
         }
-        if blank {
-            continue;
-        }
-        if !ascii {
-            let mut buf = [0u8; 4];
-            draw_text(snapshot, layout, char_text(ch, &mut buf), style, fg, c as f64 * st.cell_w, y);
-            continue;
-        }
-        if run.is_empty() {
-            run_start = c;
-            run_style = style;
-            run_fg = fg;
-        }
-        run.push(ch as u8 as char);
-        run_end = c + 1;
     }
-}
 
-/// The cursor; returns its area for the input method (None when not drawn)
-fn draw_cursor(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout) -> Option<gdk::Rectangle> {
-    if st.screen.modes().contains(VtModes::CURSOR_HIDDEN) {
-        return None;
+    /// Text of one line: runs of ASCII cells of one style, other characters one
+    /// by one at their cell (fallback fonts may be wider)
+    fn draw_line_text(&self, snapshot: &gtk4::Snapshot, layout: &pango::Layout, cells: &[Cell], row: i64, y: f64) {
+        let len = cells.len() as i32;
+        let mut run = String::new();
+        let (mut run_start, mut run_end): (i32, i32) = (0, 0);
+        let mut run_style: u16 = 0;
+        let mut run_fg = self.fg;
+        for c in 0..=len {
+            let cell = if c < len { Some(&cells[c as usize]) } else { None };
+            if cell.is_some_and(|cell| cell.attrs & VT_ATTR_WIDE_TAIL != 0) {
+                continue;
+            }
+            let ch = match cell {
+                Some(cell) if cell.ch != 0 => cell.ch,
+                _ => b' ' as u32,
+            };
+            let style = cell
+                .map_or(0, |cell| cell.attrs & (VT_ATTR_BOLD | VT_ATTR_ITALIC | VT_ATTR_UNDERLINE | VT_ATTR_STRIKE));
+            let mut fg = self.fg;
+            if let Some(cell) = cell {
+                fg = self.cell_colors(cell, self.is_selected(row, c)).0;
+            }
+            let blank = match cell {
+                None => true,
+                Some(cell) => {
+                    cell.attrs & VT_ATTR_HIDDEN != 0
+                        || (ch == b' ' as u32 && style & (VT_ATTR_UNDERLINE | VT_ATTR_STRIKE) == 0)
+                }
+            };
+            let ascii = ch < 0x80;
+            if !run.is_empty() && (blank || !ascii || style != run_style || c != run_end || fg != run_fg) {
+                draw_text(snapshot, layout, &run, run_style, run_fg, run_start as f64 * self.cell_w, y);
+                run.clear();
+            }
+            if blank {
+                continue;
+            }
+            if !ascii {
+                let mut buf = [0u8; 4];
+                draw_text(snapshot, layout, char_text(ch, &mut buf), style, fg, c as f64 * self.cell_w, y);
+                continue;
+            }
+            if run.is_empty() {
+                run_start = c;
+                run_style = style;
+                run_fg = fg;
+            }
+            run.push(ch as u8 as char);
+            run_end = c + 1;
+        }
     }
-    let (cy, cx) = st.screen.cursor();
-    let view_row = cy + st.scroll;
-    if view_row >= st.screen.rows() {
-        return None;
-    }
-    let cells = st.screen.line(cy)?;
-    let len = cells.len() as i32;
-    if cx >= len {
-        return None;
-    }
-    let width = if cx + 1 < len && cells[cx as usize + 1].attrs & VT_ATTR_WIDE_TAIL != 0 { 2 } else { 1 };
-    let r = graphene::Rect::new(
-        (cx as f64 * st.cell_w) as f32,
-        (view_row * st.cell_h) as f32,
-        (width as f64 * st.cell_w) as f32,
-        st.cell_h as f32,
-    );
-    let color = if st.has_cursor_color { st.cursor } else { st.fg };
-    let area = gdk::Rectangle::new(r.x() as i32, r.y() as i32, r.width() as i32, r.height() as i32);
-    if !st.focused {
-        let rr = gsk::RoundedRect::from_rect(r, 0.0);
-        snapshot.append_border(&rr, &[1.0; 4], &[color.gdk(), color.gdk(), color.gdk(), color.gdk()]);
-        return Some(area);
-    }
-    snapshot.append_color(&color.gdk(), &r);
-    let ch = cells[cx as usize].ch;
-    if ch != 0 && ch != b' ' as u32 {
-        let mut buf = [0u8; 4];
-        draw_text(
-            snapshot,
-            layout,
-            char_text(ch, &mut buf),
-            cells[cx as usize].attrs,
-            st.bg,
-            r.x() as f64,
-            r.y() as f64,
+
+    /// The cursor; returns its area for the input method (None when not drawn)
+    fn draw_cursor(&self, snapshot: &gtk4::Snapshot, layout: &pango::Layout) -> Option<gdk::Rectangle> {
+        if self.screen.modes().contains(VtModes::CURSOR_HIDDEN) {
+            return None;
+        }
+        let (cy, cx) = self.screen.cursor();
+        let view_row = cy + self.scroll;
+        if view_row >= self.screen.rows() {
+            return None;
+        }
+        let cells = self.screen.line(cy)?;
+        let len = cells.len() as i32;
+        if cx >= len {
+            return None;
+        }
+        let width = if cx + 1 < len && cells[cx as usize + 1].attrs & VT_ATTR_WIDE_TAIL != 0 { 2 } else { 1 };
+        let r = graphene::Rect::new(
+            (cx as f64 * self.cell_w) as f32,
+            (view_row * self.cell_h) as f32,
+            (width as f64 * self.cell_w) as f32,
+            self.cell_h as f32,
         );
+        let color = if self.has_cursor_color { self.cursor } else { self.fg };
+        let area = gdk::Rectangle::new(r.x() as i32, r.y() as i32, r.width() as i32, r.height() as i32);
+        if !self.focused {
+            let rr = gsk::RoundedRect::from_rect(r, 0.0);
+            snapshot.append_border(&rr, &[1.0; 4], &[color.gdk(), color.gdk(), color.gdk(), color.gdk()]);
+            return Some(area);
+        }
+        snapshot.append_color(&color.gdk(), &r);
+        let ch = cells[cx as usize].ch;
+        if ch != 0 && ch != b' ' as u32 {
+            let mut buf = [0u8; 4];
+            draw_text(
+                snapshot,
+                layout,
+                char_text(ch, &mut buf),
+                cells[cx as usize].attrs,
+                self.bg,
+                r.x() as f64,
+                r.y() as f64,
+            );
+        }
+        Some(area)
     }
-    Some(area)
 }
 
 // ---------------------------------------------------------------------------
@@ -1289,7 +1295,7 @@ impl Terminal {
 
     /// The selection to the clipboard
     pub fn copy_clipboard_format(&self, _format: Format) {
-        let text = selection_text(&self.imp().st.borrow()).unwrap_or_default();
+        let text = self.imp().st.borrow().selection_text().unwrap_or_default();
         if !text.is_empty() {
             self.clipboard().set_text(&String::from_utf8_lossy(&text));
         }

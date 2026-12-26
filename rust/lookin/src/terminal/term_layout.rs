@@ -137,7 +137,7 @@ fn empty_box(b: &gtk4::Box) {
 }
 
 /// Take vte out of its notebook; None if in no notebook
-fn detach(vte: &Widget) -> Option<Widget> {
+pub fn terminal_detach_tab(vte: &Widget) -> Option<Widget> {
     let nb = notebook_of(vte)?;
     let vte = vte.clone(); // the reference handed back
     if nb.tab_is_detachable(&vte) {
@@ -151,7 +151,7 @@ fn detach(vte: &Widget) -> Option<Widget> {
 /// Take every terminal of the panel out of its notebook (in order) and
 /// empty the panel
 fn take_all_out(app: App, b: &gtk4::Box) -> Vec<Widget> {
-    let taken = term_all_panes(app).iter().filter_map(detach).collect();
+    let taken = term_all_panes(app).iter().filter_map(terminal_detach_tab).collect();
     empty_box(b);
     taken
 }
@@ -213,11 +213,6 @@ pub fn term_layout_apply(app: App, text: &[u8], mut spare: Option<&mut Vec<Widge
     set_aside(app, existing.split_off(next.max(running)), spare);
 }
 
-/// Take vte out of its notebook; None if in no notebook
-pub fn terminal_detach_tab(vte: &Widget) -> Option<Widget> {
-    detach(vte)
-}
-
 /// Add a detached terminal as the last tab of nb (a new tab label)
 pub fn terminal_attach_tab(vte: &Widget, nb: &Notebook) {
     notebook_add(nb, vte, None, -1);
@@ -267,23 +262,25 @@ pub fn term_snapshot_take(app: App) -> Option<Box<TermSnapshot>> {
     term_current_box(app).and_then(|b| b.first_child()).and_then(|r| snapshot_of(&r))
 }
 
-/// The terminals of snap's panes still alive, with their pane's number
-/// (from 1, in tree order); a terminal in two panes keeps the last
-fn map_term_leaves(snap: &TermSnapshot, map: &mut Vec<(Widget, i32)>, next_pane: &mut i32) {
-    match snap {
-        TermSnapshot::Pane { terms, .. } => {
-            let pane = *next_pane;
-            *next_pane += 1;
-            for vte in terms.iter().filter_map(WeakRef::upgrade) {
-                match map.iter_mut().find(|(k, _)| *k == vte) {
-                    Some(e) => e.1 = pane + 1,
-                    None => map.push((vte, pane + 1)),
+impl TermSnapshot {
+    /// The terminals of snap's panes still alive, with their pane's number
+    /// (from 1, in tree order); a terminal in two panes keeps the last
+    fn map_leaves(&self, map: &mut Vec<(Widget, i32)>, next_pane: &mut i32) {
+        match self {
+            TermSnapshot::Pane { terms, .. } => {
+                let pane = *next_pane;
+                *next_pane += 1;
+                for vte in terms.iter().filter_map(WeakRef::upgrade) {
+                    match map.iter_mut().find(|(k, _)| *k == vte) {
+                        Some(e) => e.1 = pane + 1,
+                        None => map.push((vte, pane + 1)),
+                    }
                 }
             }
-        }
-        TermSnapshot::Split { first, second, .. } => {
-            map_term_leaves(first, map, next_pane);
-            map_term_leaves(second, map, next_pane);
+            TermSnapshot::Split { first, second, .. } => {
+                first.map_leaves(map, next_pane);
+                second.map_leaves(map, next_pane);
+            }
         }
     }
 }
@@ -296,8 +293,8 @@ pub fn term_snapshot_same_panes(a: Option<&TermSnapshot>, b: Option<&TermSnapsho
     };
     let (mut ma, mut mb) = (Vec::new(), Vec::new());
     let (mut pa, mut pb) = (0, 0);
-    map_term_leaves(a, &mut ma, &mut pa);
-    map_term_leaves(b, &mut mb, &mut pb);
+    a.map_leaves(&mut ma, &mut pa);
+    b.map_leaves(&mut mb, &mut pb);
     ma.iter().all(|(k, va)| mb.iter().find(|(kb, _)| kb == k).is_none_or(|(_, vb)| vb == va))
 }
 
@@ -321,7 +318,7 @@ fn rebuild_snapshot(app: App, snap: &TermSnapshot, taken: &mut Vec<Widget>, spar
                     notebook_add(&nb, &vte, None, -1);
                 } else if spare.is_none() && notebook_of(&vte).is_some() {
                     // Moved into an editor or preview notebook since the snapshot: bring it back
-                    if let Some(detached) = detach(&vte) {
+                    if let Some(detached) = terminal_detach_tab(&vte) {
                         notebook_add(&nb, &detached, None, -1);
                     }
                 }
