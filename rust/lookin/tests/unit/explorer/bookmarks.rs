@@ -22,6 +22,7 @@ use crate::support::{assert_expected_messages, expect_message, setenv, tmp_dir, 
 use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{glib, DropDown, Entry, Window};
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
@@ -42,9 +43,7 @@ use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::test_hooks::LAUNCH_DEFAULT_FOR_URI;
-use lookin::widgets::dialog::{
-    window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT,
-};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use lookin::workspace::session_store::session_snapshot_path;
 use std::cell::{Cell, RefCell};
 use std::os::unix::fs::DirBuilderExt;
@@ -152,9 +151,9 @@ fn answer(win: &Window) {
         rest = after;
     }
     let resp = match rest.as_bytes()[0] {
-        b'o' => APP_RESPONSE_OK,
-        b'r' => APP_RESPONSE_REJECT,
-        _ => APP_RESPONSE_CANCEL,
+        b'o' => ResponseType::Ok,
+        b'r' => ResponseType::Reject,
+        _ => ResponseType::Cancel,
     };
     SCRIPT.set(rest[1..].to_string());
     dialog.response(resp);

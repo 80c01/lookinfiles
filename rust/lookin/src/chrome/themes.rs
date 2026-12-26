@@ -37,11 +37,11 @@ use crate::theme::theme_store::{
     theme_store_save_choice, theme_store_save_current, theme_store_save_fonts, theme_store_user_dir, FontChoice, Theme,
 };
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 use crate::widgets::minimap::{minimap_viewer_cache_clear, view_cache_clear};
 use gtk4 as gtk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -57,10 +57,10 @@ const SWATCHES: [i32; 6] = [
     PAL_SYN_FUNCTION as i32,
 ];
 
-pub const THEMES_RESPONSE_SAVE_AS: i32 = 1;
-pub const THEMES_RESPONSE_EDIT: i32 = 2;
-pub const THEMES_RESPONSE_DELETE: i32 = 3;
-pub const THEMES_RESPONSE_FROM_IMAGE: i32 = 4;
+pub const THEMES_RESPONSE_SAVE_AS: ResponseType = ResponseType::Other(1);
+pub const THEMES_RESPONSE_EDIT: ResponseType = ResponseType::Other(2);
+pub const THEMES_RESPONSE_DELETE: ResponseType = ResponseType::Other(3);
+pub const THEMES_RESPONSE_FROM_IMAGE: ResponseType = ResponseType::Other(4);
 
 /// The theme shown: name, interface kind, file (user themes) and its
 /// modification time, and its own fonts (before the user's)
@@ -285,7 +285,7 @@ fn message_label(message: &str) -> gtk::Label {
 }
 
 /// An AppDialog with the title and the buttons (label, response)
-fn dialog_new(title: &str, app: App, buttons: &[(&str, i32)]) -> AppDialog {
+fn dialog_new(title: &str, app: App, buttons: &[(&str, ResponseType)]) -> AppDialog {
     let window = app.window.get();
     let dlg = AppDialog::new(Some(title), window.as_ref());
     for &(label, response) in buttons {
@@ -295,26 +295,26 @@ fn dialog_new(title: &str, app: App, buttons: &[(&str, i32)]) -> AppDialog {
 }
 
 fn notice(app: App, title: &str, message: &str) {
-    let dlg = dialog_new(title, app, &[(s(tr_static("_Close")), APP_RESPONSE_CLOSE)]);
+    let dlg = dialog_new(title, app, &[(s(tr_static("_Close")), ResponseType::Close)]);
     let b = padded_box(0);
     b.append(&message_label(message));
     dlg.content_area().append(&b);
-    dlg.set_default_response(APP_RESPONSE_CLOSE);
+    dlg.set_default_response(ResponseType::Close);
     dlg.run(None::<&gtk::Widget>);
     dlg.destroy();
 }
 
 fn confirm(app: App, title: &str, message: &str, ok_label: &str) -> bool {
-    let dlg = dialog_new(title, app, &[(s(tr_static("_Cancel")), APP_RESPONSE_CANCEL)]);
-    let ok = dlg.add_button(ok_label, APP_RESPONSE_OK);
+    let dlg = dialog_new(title, app, &[(s(tr_static("_Cancel")), ResponseType::Cancel)]);
+    let ok = dlg.add_button(ok_label, ResponseType::Ok);
     ok.add_css_class("destructive-action");
     let b = padded_box(0);
     b.append(&message_label(message));
     dlg.content_area().append(&b);
-    dlg.set_default_response(APP_RESPONSE_CANCEL);
-    let resp = dlg.run(dlg.widget_for_response(APP_RESPONSE_CANCEL).as_ref());
+    dlg.set_default_response(ResponseType::Cancel);
+    let resp = dlg.run(dlg.widget_for_response(ResponseType::Cancel).as_ref());
     dlg.destroy();
-    resp == APP_RESPONSE_OK
+    resp == ResponseType::Ok
 }
 
 fn entry_new(text: &str) -> gtk::Entry {
@@ -334,16 +334,16 @@ fn prompt_name(app: App, initial: &str) -> Option<String> {
     let dlg = dialog_new(
         s(tr_static("Save Theme As")),
         app,
-        &[(s(tr_static("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static("_Save")), APP_RESPONSE_OK)],
+        &[(s(tr_static("_Cancel")), ResponseType::Cancel), (s(tr_static("_Save")), ResponseType::Ok)],
     );
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     let b = padded_box(8);
     b.append(&message_label(s(tr_static("Save the current colours and fonts as a theme named:"))));
     let entry = entry_new(initial);
     b.append(&entry);
     dlg.content_area().append(&b);
     let mut name = None;
-    if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
+    if dlg.run(Some(&entry)) == ResponseType::Ok {
         name = Some(entry_text(&entry)).filter(|n| !n.is_empty());
     }
     dlg.destroy();
@@ -652,7 +652,7 @@ fn fonts_grid() -> (gtk::Grid, [gtk::Entry; FONT_COUNT], [gtk::SpinButton; FONT_
 
 /// The page buttons report their response on the dialog, handled by
 /// ThemesPage::handle() once the dialog's run returns
-fn page_button(dialog: &AppDialog, row: &gtk::Box, label: &str, response: i32, tooltip: &str) -> gtk::Button {
+fn page_button(dialog: &AppDialog, row: &gtk::Box, label: &str, response: ResponseType, tooltip: &str) -> gtk::Button {
     let button = gtk::Button::with_mnemonic(label);
     button.set_tooltip_text(Some(tooltip));
     button.connect_clicked(glib::clone!(
@@ -771,7 +771,7 @@ impl ThemesPage {
         list.connect_row_activated(glib::clone!(
             #[weak]
             dialog,
-            move |_, _| dialog.response(APP_RESPONSE_OK)
+            move |_, _| dialog.response(ResponseType::Ok)
         ));
         fill_list(&page, original_name.as_bytes());
         update_font_fields(&page);
@@ -793,7 +793,7 @@ impl ThemesPage {
 
     /// Act on a response of the dialog: None when it is not one of the
     /// page's, else whether the dialog closes (keeping the changes)
-    pub fn handle(&self, response: i32) -> Option<bool> {
+    pub fn handle(&self, response: ResponseType) -> Option<bool> {
         let p = &*self.0;
         flush_families(p);
         let t = selected_theme(p);
@@ -905,9 +905,9 @@ fn prompt_image(app: App) -> Option<(String, String)> {
     let dlg = dialog_new(
         s(tr_static("Theme from Image")),
         app,
-        &[(s(tr_static("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static("_Create")), APP_RESPONSE_OK)],
+        &[(s(tr_static("_Cancel")), ResponseType::Cancel), (s(tr_static("_Create")), ResponseType::Ok)],
     );
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     let b = padded_box(8);
     b.append(&message_label(s(tr_static("Create a theme from the colours of the image file:"))));
     let path_entry = entry_new(&lossy(&selected));
@@ -923,7 +923,7 @@ fn prompt_image(app: App) -> Option<(String, String)> {
     dlg.content_area().append(&b);
     let focus = if selected.is_empty() { &path_entry } else { &name_entry };
     let mut answer = None;
-    if dlg.run(Some(focus)) == APP_RESPONSE_OK {
+    if dlg.run(Some(focus)) == ResponseType::Ok {
         answer = Some((entry_text(&path_entry), entry_text(&name_entry)));
     }
     dlg.destroy();

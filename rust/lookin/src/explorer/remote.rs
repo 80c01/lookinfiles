@@ -54,11 +54,11 @@ use crate::widgets::dialog::AppDialog;
 use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::rc::Rc;
 
 use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
 use crate::notes::notebook_icons::BOOKMARK_FOLDER_ICON_DEFAULT;
-use crate::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 const REMOTE: &str = "remote";
 const REMOTE_FOLDER: &str = "remote_folder";
@@ -314,7 +314,7 @@ fn app_window(app: App) -> Option<gtk4::Window> {
 }
 
 /// A dialog with its title and buttons (label, response)
-fn dialog_new(app: App, title: &str, buttons: &[(&str, i32)]) -> AppDialog {
+fn dialog_new(app: App, title: &str, buttons: &[(&str, ResponseType)]) -> AppDialog {
     let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
     for &(label, response) in buttons {
         dlg.add_button(label, response);
@@ -323,9 +323,9 @@ fn dialog_new(app: App, title: &str, buttons: &[(&str, i32)]) -> AppDialog {
 }
 
 /// Present the dialog and wait for its answer (`initial` when none)
-fn remote_run_modal(dlg: &AppDialog, initial: i32, focus: Option<&gtk4::Widget>) -> i32 {
+fn remote_run_modal(dlg: &AppDialog, initial: ResponseType, focus: Option<&gtk4::Widget>) -> ResponseType {
     let r = dlg.run(focus);
-    if r == gtk4::ffi::GTK_RESPONSE_NONE {
+    if r == ResponseType::None {
         initial
     } else {
         r
@@ -450,12 +450,12 @@ pub fn remote_add_dialog(app: App) {
         app,
         &tr("Add Remote Machine (SSH)"),
         &[
-            (&tr("_Cancel"), APP_RESPONSE_CANCEL),
-            (&tr("_Save & Connect"), APP_RESPONSE_APPLY),
-            (&tr("_Save"), APP_RESPONSE_OK),
+            (&tr("_Cancel"), ResponseType::Cancel),
+            (&tr("_Save & Connect"), ResponseType::Apply),
+            (&tr("_Save"), ResponseType::Ok),
         ],
     );
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     let bx = remote_dialog_body(&dlg);
     let user = glib::user_name();
     let e = MachineEntries {
@@ -483,8 +483,8 @@ pub fn remote_add_dialog(app: App) {
     };
     let folder_dd = create_folder_dropdown(&bx, app, remote_context_folder(app).as_ref());
 
-    let resp = remote_run_modal(&dlg, APP_RESPONSE_CANCEL, Some(e.host.upcast_ref()));
-    if (resp == APP_RESPONSE_OK || resp == APP_RESPONSE_APPLY) && !e.host.text().is_empty() {
+    let resp = remote_run_modal(&dlg, ResponseType::Cancel, Some(e.host.upcast_ref()));
+    if (resp == ResponseType::Ok || resp == ResponseType::Apply) && !e.host.text().is_empty() {
         let mut m = RemoteMachine::new();
         let f = folder_from_dropdown(app, &folder_dd);
         let id = new_machine_id();
@@ -496,7 +496,7 @@ pub fn remote_add_dialog(app: App) {
         add_machine(app, m);
         save(app);
         remote_refresh_select(app, Some((REMOTE, &id)));
-        if resp == APP_RESPONSE_APPLY {
+        if resp == ResponseType::Apply {
             dlg.destroy();
             remote_connect_machine(app, &id);
             return;
@@ -515,9 +515,9 @@ pub fn remote_edit_dialog(app: App) {
     let dlg = dialog_new(
         app,
         &tr("Edit Remote Machine"),
-        &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Save"), APP_RESPONSE_OK)],
+        &[(&tr("_Cancel"), ResponseType::Cancel), (&tr("_Save"), ResponseType::Ok)],
     );
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     let bx = remote_dialog_body(&dlg);
     let value = |v: Option<Vec<u8>>| v.map(|v| text(&v));
     let e = MachineEntries {
@@ -536,9 +536,9 @@ pub fn remote_edit_dialog(app: App) {
     let folder_dd = create_folder_dropdown(&bx, app, machine_folder(app, &m).as_ref());
     let id = m.id_bytes().unwrap_or_default();
 
-    let resp = remote_run_modal(&dlg, APP_RESPONSE_CANCEL, Some(e.name.upcast_ref()));
+    let resp = remote_run_modal(&dlg, ResponseType::Cancel, Some(e.name.upcast_ref()));
     let rm = find_machine(app, &id); // the interface ran meanwhile: rm may be gone
-    if resp == APP_RESPONSE_OK && !e.host.text().is_empty() {
+    if resp == ResponseType::Ok && !e.host.text().is_empty() {
         if let Some(rm) = rm {
             let f = folder_from_dropdown(app, &folder_dd);
             {
@@ -556,16 +556,16 @@ pub fn remote_edit_dialog(app: App) {
 
 /// A confirmation with Cancel (the default) and Delete; true on Delete
 fn remote_confirm_delete(app: App, title: &str, msg: &str) -> bool {
-    let dlg = dialog_new(app, title, &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Delete"), APP_RESPONSE_OK)]);
-    dlg.set_default_response(APP_RESPONSE_CANCEL);
+    let dlg = dialog_new(app, title, &[(&tr("_Cancel"), ResponseType::Cancel), (&tr("_Delete"), ResponseType::Ok)]);
+    dlg.set_default_response(ResponseType::Cancel);
     let bx = remote_dialog_body(&dlg);
     let lbl = gtk4::Label::new(Some(msg));
     lbl.set_wrap(true);
     lbl.set_xalign(0.0);
     bx.append(&lbl);
-    let resp = remote_run_modal(&dlg, APP_RESPONSE_CANCEL, None);
+    let resp = remote_run_modal(&dlg, ResponseType::Cancel, None);
     dlg.destroy();
-    resp == APP_RESPONSE_OK
+    resp == ResponseType::Ok
 }
 
 pub fn remote_delete_selected(app: App) {
@@ -602,8 +602,8 @@ fn remote_folder_dialog(
     init_name: Option<&str>,
     init_icon: &'static str,
 ) -> Option<(String, &'static str)> {
-    let dlg = dialog_new(app, title, &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (ok_label, APP_RESPONSE_OK)]);
-    dlg.set_default_response(APP_RESPONSE_OK);
+    let dlg = dialog_new(app, title, &[(&tr("_Cancel"), ResponseType::Cancel), (ok_label, ResponseType::Ok)]);
+    dlg.set_default_response(ResponseType::Ok);
     let bx = remote_dialog_body(&dlg);
     let name_ent = create_labeled_entry(&bx, &tr("Name:"), init_name, Some(&tr("e.g. Production")));
     name_ent.set_activates_default(true);
@@ -611,9 +611,9 @@ fn remote_folder_dialog(
     let picker = icon_picker::new(&NOTEBOOK_ICONS, Some(init_icon), None);
     bx.append(&picker);
 
-    let resp = remote_run_modal(&dlg, APP_RESPONSE_CANCEL, Some(name_ent.upcast_ref()));
+    let resp = remote_run_modal(&dlg, ResponseType::Cancel, Some(name_ent.upcast_ref()));
     let mut out = None;
-    if resp == APP_RESPONSE_OK {
+    if resp == ResponseType::Ok {
         let name = name_ent.text().trim_matches(|c: char| c.is_ascii_whitespace()).to_string(); // g_strstrip()
         if !name.is_empty() {
             out = Some((name, icon_picker::icon(&picker).unwrap_or(init_icon)));
@@ -679,13 +679,13 @@ pub fn remote_delete_folder_selected(app: App) {
 
 /// Message dialog with a Close button
 fn remote_show_message(app: App, title: &str, message: &str) {
-    let dlg = dialog_new(app, title, &[(&tr("_Close"), APP_RESPONSE_OK)]);
+    let dlg = dialog_new(app, title, &[(&tr("_Close"), ResponseType::Ok)]);
     let bx = remote_dialog_body(&dlg);
     let lbl = gtk4::Label::new(Some(message));
     lbl.set_wrap(true);
     lbl.set_xalign(0.0);
     bx.append(&lbl);
-    remote_run_modal(&dlg, APP_RESPONSE_OK, None);
+    remote_run_modal(&dlg, ResponseType::Ok, None);
     dlg.destroy();
 }
 

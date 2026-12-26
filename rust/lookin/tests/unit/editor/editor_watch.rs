@@ -15,6 +15,7 @@ use crate::support::gui::{all_of, child, children, click, label_text, visible};
 use crate::support::{diff_tab_spy, iterate, setenv, text, tmp_dir, wait_for, Suite};
 use gtk4::glib::{self, ControlFlow};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{Button, Label, Orientation, ScrolledWindow, TextBuffer, TextView, Widget, Window};
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, Tab};
@@ -49,7 +50,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // widgets/dialog.rs
-const APP_RESPONSE_DELETE_EVENT: i32 = -4;
 
 thread_local! {
     static TMP: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -560,7 +560,7 @@ fn answer_dialog(win: &Window) {
     }
     match usize::try_from(ANSWER.get()) {
         Ok(n) => click(&buttons[n]),
-        Err(_) => d.response(APP_RESPONSE_DELETE_EVENT),
+        Err(_) => d.response(ResponseType::DeleteEvent),
     }
 }
 

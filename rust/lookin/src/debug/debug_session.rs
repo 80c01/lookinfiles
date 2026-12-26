@@ -70,8 +70,6 @@ const TEST_IS_REGULAR: i32 = 1;
 const TEST_IS_DIR: i32 = 4;
 const TEST_IS_EXECUTABLE: i32 = 8;
 
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-
 #[path = "debug_session_start.rs"]
 mod start;
 use start::*;

@@ -14,6 +14,7 @@ use crate::support::gui::{all_of, ancestor, click, find, has_class, label_text, 
 use crate::support::{poll, set_mtime, setenv, tmp_dir, Suite};
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{glib, Button, Entry, Label, ListBox, ListBoxRow, SpinButton, Widget, Window};
 use lookin::chrome::themes::*;
 use lookin::core::app_events::AppEvent;
@@ -24,9 +25,7 @@ use lookin::theme::fonts::FontRole;
 use lookin::theme::fonts::{fonts_family, fonts_size, FONTS_MAX_SIZE};
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_list, theme_store_user_dir};
-use lookin::widgets::dialog::{
-    window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
-};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -124,10 +123,10 @@ fn drive() {
             e.set_text(&t);
         }
     }
-    d.response(match d.widget_for_response(APP_RESPONSE_OK) {
-        None => APP_RESPONSE_CLOSE,
-        Some(_) if ok => APP_RESPONSE_OK,
-        Some(_) => APP_RESPONSE_CANCEL,
+    d.response(match d.widget_for_response(ResponseType::Ok) {
+        None => ResponseType::Close,
+        Some(_) if ok => ResponseType::Ok,
+        Some(_) => ResponseType::Cancel,
     });
 }
 
@@ -312,8 +311,8 @@ fn page_open() {
     clear(&RESPONSES);
     let (app, win) = world();
     let dialog = AppDialog::new(Some("Preferences"), Some(&win));
-    dialog.add_button("_Cancel", APP_RESPONSE_CANCEL);
-    dialog.connect_response(|_, r| push(&RESPONSES, &format!("[{r}]")));
+    dialog.add_button("_Cancel", ResponseType::Cancel);
+    dialog.connect_response(|_, r| push(&RESPONSES, &format!("[{r:?}]")));
     let page = ThemesPage::new(app, &dialog);
     dialog.content_area().append(&page.widget());
     PW.set(Some(page.widget()));
@@ -354,7 +353,7 @@ fn select(r: Option<ListBoxRow>) {
     list().select_row(r.as_ref());
 }
 
-fn handle(response: i32, close: &mut bool) -> bool {
+fn handle(response: ResponseType, close: &mut bool) -> bool {
     match with_page(|p| p.handle(response)) {
         Some(c) => {
             *close = c;
@@ -398,9 +397,9 @@ fn page_case() {
     // A row activated, a page button clicked: responses of the dialog
     list().emit_by_name::<()>("row-activated", &[&row_of("Mine").unwrap()]);
     click(button("_Save As…"));
-    assert_eq!(take(&RESPONSES), "[-5][1]");
+    assert_eq!(take(&RESPONSES), "[Ok][Other(1)]");
     let mut close = true;
-    assert!(!handle(99, &mut close));
+    assert!(!handle(ResponseType::Other(99), &mut close));
     assert!(!close);
     // Cancel: the look before
     page_close(false);
@@ -427,7 +426,7 @@ fn page_fonts() {
     assert!(has_class(family_entry(FontRole::Code), "error"));
     family_entry(FontRole::Code).set_text("Monospace");
     let mut close = false;
-    handle(99, &mut close);
+    handle(ResponseType::Other(99), &mut close);
     assert!(!has_class(family_entry(FontRole::Code), "error"));
     assert_eq!(fonts_family(FontRole::Code), "Monospace");
     // Kept: saved

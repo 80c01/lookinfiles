@@ -42,6 +42,7 @@ mod vte {
     use crate::support::vte_terminal::is_terminal;
     use gtk4::ffi as g;
     use gtk4::prelude::*;
+    use gtk4::ResponseType;
     use gtk4::{Notebook, Widget};
     use lookin::core::app_events::app_events_subscribe;
     use lookin::core::app_events::AppEvent;
@@ -50,7 +51,7 @@ mod vte {
     use lookin::core::view_modes::EditorMode;
     use lookin::editor::editor::open_untitled;
     use lookin::terminal::terminal::workspace_box;
-    use lookin::widgets::dialog::{dismiss_top, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
+    use lookin::widgets::dialog::{dismiss_top, AppDialog};
     use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, SavedLayout};
     use lookin::workspace::layouts::*;
     use std::cell::{Cell, RefCell};
@@ -288,12 +289,12 @@ mod vte {
         /// row to select in the list, -1: keep
         row: i32,
         /// response given
-        response: i32,
+        response: ResponseType,
         /// typed in the entry first (None: none)
         text: Option<&'static str>,
     }
 
-    const fn ans(row: i32, response: i32, text: Option<&'static str>) -> Answer {
+    const fn ans(row: i32, response: ResponseType, text: Option<&'static str>) -> Answer {
         Answer { row, response, text }
     }
 
@@ -328,8 +329,8 @@ mod vte {
         TITLES.with_borrow(|t| t.clone())
     }
 
-    const SAVE: i32 = 1;
-    const DELETE: i32 = 2;
+    const SAVE: ResponseType = ResponseType::Other(1);
+    const DELETE: ResponseType = ResponseType::Other(2);
 
     pub fn dialog() {
         if no_display() {
@@ -345,11 +346,11 @@ mod vte {
                                                   // replaced after the confirmation (Cancel first, then Replace)
             run_dialog(&[
                 ans(0, SAVE, None),
-                ans(-1, APP_RESPONSE_OK, None),
-                ans(-1, APP_RESPONSE_CANCEL, None),
-                ans(-1, APP_RESPONSE_OK, Some("default")),
-                ans(-1, APP_RESPONSE_OK, None),
-                ans(-1, APP_RESPONSE_CLOSE, None),
+                ans(-1, ResponseType::Ok, None),
+                ans(-1, ResponseType::Cancel, None),
+                ans(-1, ResponseType::Ok, Some("default")),
+                ans(-1, ResponseType::Ok, None),
+                ans(-1, ResponseType::Close, None),
             ]);
             assert_eq!(
                 titles(),
@@ -359,12 +360,12 @@ mod vte {
             // A new name (blank names asked again), then the same name: replaced
             run_dialog(&[
                 ans(1, SAVE, None),
-                ans(-1, APP_RESPONSE_OK, Some("  ")),
-                ans(-1, APP_RESPONSE_OK, Some(" Mine ")),
+                ans(-1, ResponseType::Ok, Some("  ")),
+                ans(-1, ResponseType::Ok, Some(" Mine ")),
                 ans(-1, SAVE, None),
-                ans(-1, APP_RESPONSE_OK, Some("Mine")),
-                ans(-1, APP_RESPONSE_OK, None),
-                ans(-1, APP_RESPONSE_CLOSE, None),
+                ans(-1, ResponseType::Ok, Some("Mine")),
+                ans(-1, ResponseType::Ok, None),
+                ans(-1, ResponseType::Close, None),
             ]);
             assert_eq!(
                 titles(),
@@ -374,19 +375,19 @@ mod vte {
             // A preset's name: confirmed as the built-in replaced
             run_dialog(&[
                 ans(-1, SAVE, None),
-                ans(-1, APP_RESPONSE_OK, Some("Code")),
-                ans(-1, APP_RESPONSE_OK, None),
-                ans(-1, APP_RESPONSE_CLOSE, None),
+                ans(-1, ResponseType::Ok, Some("Code")),
+                ans(-1, ResponseType::Ok, None),
+                ans(-1, ResponseType::Close, None),
             ]);
             assert_eq!(titles(), "Workspace Layouts|Save Layout|Replace Layout|Workspace Layouts|");
             assert!(text().contains("Name=Code\n"));
             // Delete Mine (row 1) after its confirmation; Reset the default
             run_dialog(&[
                 ans(1, DELETE, None),
-                ans(-1, APP_RESPONSE_OK, None),
+                ans(-1, ResponseType::Ok, None),
                 ans(0, DELETE, None),
-                ans(-1, APP_RESPONSE_OK, None),
-                ans(-1, APP_RESPONSE_CLOSE, None),
+                ans(-1, ResponseType::Ok, None),
+                ans(-1, ResponseType::Close, None),
             ]);
             assert_eq!(
                 titles(),
@@ -398,7 +399,7 @@ mod vte {
             assert!(t.contains("Name=Code\n"));
             // Apply a preset (the last row: Focus, preview only)
             assert_eq!(SWITCHES.get(), 0);
-            run_dialog(&[ans(3, APP_RESPONSE_OK, None)]);
+            run_dialog(&[ans(3, ResponseType::Ok, None)]);
             assert_eq!(SWITCHES.get(), 1);
             assert!(!app.workspaces[1].files_vis.get());
             assert!(app.workspaces[1].preview_vis.get());

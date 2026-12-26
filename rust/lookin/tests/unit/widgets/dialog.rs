@@ -8,6 +8,7 @@ use crate::support::display::no_display;
 use crate::support::{assert_expected_messages, expect_message, Suite};
 use glib::translate::IntoGlib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use lookin::widgets::dialog::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -19,12 +20,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// AppResponse (dialog.h)
-const APP_RESPONSE_DELETE_EVENT: i32 = -4;
-
 /// The last response of d, kept in the cell returned
-fn last_response(d: &AppDialog) -> Rc<Cell<i32>> {
-    let last = Rc::new(Cell::new(0));
+fn last_response(d: &AppDialog) -> Rc<Cell<ResponseType>> {
+    let last = Rc::new(Cell::new(ResponseType::None));
     let l = last.clone();
     d.connect_response(move |_, r| l.set(r));
     last
@@ -49,7 +47,7 @@ fn make_window() -> Win {
 }
 
 /// A dialog: title, parent, then (label, response) pairs
-fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, buttons: &[(&str, i32)]) -> AppDialog {
+fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, buttons: &[(&str, ResponseType)]) -> AppDialog {
     let d = AppDialog::new(title, parent);
     for (label, response) in buttons {
         d.add_button(label, *response);
@@ -57,7 +55,7 @@ fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, buttons: &[(&s
     d
 }
 
-fn for_response(d: &AppDialog, response: i32) -> gtk4::Widget {
+fn for_response(d: &AppDialog, response: ResponseType) -> gtk4::Widget {
     d.widget_for_response(response).expect("a button")
 }
 
@@ -75,32 +73,35 @@ fn buttons() {
         return;
     }
     let w = make_window();
-    let d =
-        dialog_new(Some("Delete?"), Some(&w.window), &[("_Cancel", APP_RESPONSE_CANCEL), ("_Delete", APP_RESPONSE_OK)]);
+    let d = dialog_new(
+        Some("Delete?"),
+        Some(&w.window),
+        &[("_Cancel", ResponseType::Cancel), ("_Delete", ResponseType::Ok)],
+    );
     assert!(d.has_css_class("dialog-scrim"));
-    let ok = for_response(&d, APP_RESPONSE_OK);
-    let cancel = for_response(&d, APP_RESPONSE_CANCEL);
+    let ok = for_response(&d, ResponseType::Ok);
+    let cancel = for_response(&d, ResponseType::Cancel);
     let okb = ok.downcast_ref::<gtk4::Button>().expect("a button");
     assert_eq!(okb.label().as_deref(), Some("_Delete"));
     assert!(okb.uses_underline());
-    assert!(d.widget_for_response(99).is_none());
+    assert!(d.widget_for_response(ResponseType::Other(99)).is_none());
     // The default is styled as the primary button, unless it dismisses
-    d.set_default_response(APP_RESPONSE_OK);
+    d.set_default_response(ResponseType::Ok);
     assert!(ok.has_css_class("suggested-action"));
-    d.set_default_response(APP_RESPONSE_CANCEL);
+    d.set_default_response(ResponseType::Cancel);
     assert!(!ok.has_css_class("suggested-action"));
     assert!(!cancel.has_css_class("suggested-action"));
     // A destructive button keeps its style
-    let wipe = d.add_button("_Wipe", 5);
+    let wipe = d.add_button("_Wipe", ResponseType::Other(5));
     wipe.add_css_class("destructive-action");
-    d.set_default_response(5);
+    d.set_default_response(ResponseType::Other(5));
     assert!(!wipe.has_css_class("suggested-action"));
     // Clicks and responses
     let last = last_response(&d);
     okb.emit_clicked();
-    assert_eq!(last.get(), APP_RESPONSE_OK);
-    d.response(3);
-    assert_eq!(last.get(), 3);
+    assert_eq!(last.get(), ResponseType::Ok);
+    d.response(ResponseType::Other(3));
+    assert_eq!(last.get(), ResponseType::Other(3));
     let _area: gtk4::Box = d.content_area();
     d.set_width(300);
     // Never shown: destroy() does nothing, dropping it frees it
@@ -118,9 +119,9 @@ fn present() {
     let w = make_window();
     w.entry.grab_focus();
     assert!(!is_open(&w.window));
-    let d = dialog_new(None, Some(&w.window), &[("_OK", APP_RESPONSE_OK)]);
-    let ok = for_response(&d, APP_RESPONSE_OK);
-    d.set_default_response(APP_RESPONSE_OK);
+    let d = dialog_new(None, Some(&w.window), &[("_OK", ResponseType::Ok)]);
+    let ok = for_response(&d, ResponseType::Ok);
+    d.set_default_response(ResponseType::Ok);
     d.present();
     assert!(is_open(&w.window));
     assert!(!w.content.can_target());
@@ -140,7 +141,7 @@ fn present() {
     // Escape answers the top one
     let last = last_response(&d2);
     dismiss_top(&w.window);
-    assert_eq!(last.get(), APP_RESPONSE_DELETE_EVENT);
+    assert_eq!(last.get(), ResponseType::DeleteEvent);
     d2.destroy();
     assert!(d.can_target());
     assert!(w.window.default_widget().as_ref() == Some(&ok));
@@ -173,11 +174,11 @@ fn escape() {
     let handled: bool =
         keys.emit_by_name("key-pressed", &[&gtk4::gdk::Key::a.into_glib(), &0u32, &gtk4::gdk::ModifierType::empty()]);
     assert!(!handled);
-    assert_eq!(last.get(), 0);
+    assert_eq!(last.get(), ResponseType::None);
     let handled: bool = keys
         .emit_by_name("key-pressed", &[&gtk4::gdk::Key::Escape.into_glib(), &0u32, &gtk4::gdk::ModifierType::empty()]);
     assert!(handled);
-    assert_eq!(last.get(), APP_RESPONSE_DELETE_EVENT);
+    assert_eq!(last.get(), ResponseType::DeleteEvent);
     d.destroy();
 }
 
@@ -186,18 +187,18 @@ fn run() {
         return;
     }
     let w = make_window();
-    let d = dialog_new(Some("Run"), Some(&w.window), &[("_Yes", APP_RESPONSE_YES)]);
-    let yes = for_response(&d, APP_RESPONSE_YES).downcast::<gtk4::Button>().expect("a button");
+    let d = dialog_new(Some("Run"), Some(&w.window), &[("_Yes", ResponseType::Yes)]);
+    let yes = for_response(&d, ResponseType::Yes).downcast::<gtk4::Button>().expect("a button");
     glib::idle_add_local_once(move || yes.emit_clicked());
-    assert_eq!(d.run(None::<&gtk4::Widget>), APP_RESPONSE_YES);
+    assert_eq!(d.run(None::<&gtk4::Widget>), ResponseType::Yes);
     assert!(is_open(&w.window));
     d.destroy();
     assert!(!is_open(&w.window));
     // Focus given: it gets the focus once shown
-    let d = dialog_new(Some("Run"), Some(&w.window), &[("_Cancel", APP_RESPONSE_CANCEL)]);
+    let d = dialog_new(Some("Run"), Some(&w.window), &[("_Cancel", ResponseType::Cancel)]);
     let entry = gtk4::Entry::new();
     d.content_area().append(&entry);
-    let cancel = for_response(&d, APP_RESPONSE_CANCEL).downcast::<gtk4::Button>().expect("a button");
+    let cancel = for_response(&d, ResponseType::Cancel).downcast::<gtk4::Button>().expect("a button");
     let (e, win) = (entry.clone(), w.window.clone());
     let focused = Rc::new(Cell::new(false));
     let f = focused.clone();
@@ -205,7 +206,7 @@ fn run() {
         f.set(within(GtkWindowExt::focus(&win).as_ref(), &e));
         cancel.emit_clicked();
     });
-    assert_eq!(d.run(Some(&entry)), APP_RESPONSE_CANCEL);
+    assert_eq!(d.run(Some(&entry)), ResponseType::Cancel);
     assert!(focused.get());
     d.destroy();
     w.window.destroy();

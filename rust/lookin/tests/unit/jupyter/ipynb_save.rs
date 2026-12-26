@@ -14,6 +14,7 @@ use crate::support::ipynb_test_tab::{root, set_watched, spin, tab, take_calls, I
 use crate::support::{assert_expected_messages, expect_message, poll, setenv, tmp_dir, Suite};
 use glib::{ControlFlow, SourceId};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{Button, Entry, Label, Window};
 use lookin::editor::editor_notebooks::{page_file, page_set_file};
 use lookin::jupyter::ipynb_doc::IpynbDoc;
@@ -35,9 +36,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// AppResponse of src/widgets/dialog.h
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK};
-
 fn init() {
     setenv("LANGUAGE", "C");
 }
@@ -46,7 +44,7 @@ thread_local! {
     static OTHER_WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
     static DIALOG_WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
     /// the answers left: (typed in the entry, or None; response, 0: dismissed)
-    static ANSWERS: RefCell<Option<Vec<(Option<&'static str>, i32)>>> = const { RefCell::new(None) };
+    static ANSWERS: RefCell<Option<Vec<(Option<&'static str>, ResponseType)>>> = const { RefCell::new(None) };
     /// "[entry text|error label]" of each dialog
     static SEEN: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -94,14 +92,14 @@ fn drive() {
     }
     s.push(']');
     SEEN.with_borrow_mut(|seen| seen.push_str(&s));
-    if response == 0 {
+    if response == ResponseType::DeleteEvent {
         dismiss_top(&win);
     } else {
         dialog.response(response);
     }
 }
 
-fn drive_with(list: &[(Option<&'static str>, i32)]) -> SourceId {
+fn drive_with(list: &[(Option<&'static str>, ResponseType)]) -> SourceId {
     ANSWERS.set(Some(list.to_vec()));
     SEEN.with_borrow_mut(String::clear);
     glib::timeout_add_local(Duration::from_millis(5), || {
@@ -218,7 +216,7 @@ fn save_as() {
     std::fs::create_dir(&folder).unwrap();
     let (exists_s, folder_s, dir_s) = (exists.to_str().unwrap(), folder.to_str().unwrap(), dir.to_str().unwrap());
     // Cancelled
-    let id = drive_with(&[(Some("Other"), APP_RESPONSE_CANCEL)]);
+    let id = drive_with(&[(Some("Other"), ResponseType::Cancel)]);
     assert!(!ipynb_save_as(&t));
     drive_end(id);
     assert_page_file(&t, "-");
@@ -227,13 +225,13 @@ fn save_as() {
     // Empty, a folder, open elsewhere, a file that exists (not replaced, then
     // replaced): asked again each time with the problem
     let id = drive_with(&[
-        (Some("  "), APP_RESPONSE_OK),
-        (Some("Dir"), APP_RESPONSE_OK),
-        (Some("Open"), APP_RESPONSE_OK),
-        (Some("Exists"), APP_RESPONSE_OK),
-        (None, APP_RESPONSE_CANCEL),
-        (None, APP_RESPONSE_OK),
-        (None, APP_RESPONSE_OK),
+        (Some("  "), ResponseType::Ok),
+        (Some("Dir"), ResponseType::Ok),
+        (Some("Open"), ResponseType::Ok),
+        (Some("Exists"), ResponseType::Ok),
+        (None, ResponseType::Cancel),
+        (None, ResponseType::Ok),
+        (None, ResponseType::Ok),
     ]);
     assert!(ipynb_save_as(&t));
     drive_end(id);
@@ -260,7 +258,7 @@ fn save_as() {
     // Its own file: not open in another tab, replaced once confirmed (the
     // page's file cleared first, to see it set again)
     page_set_file(root(&t).upcast_ref(), None);
-    let id = drive_with(&[(Some("Exists"), APP_RESPONSE_OK), (None, APP_RESPONSE_OK)]);
+    let id = drive_with(&[(Some("Exists"), ResponseType::Ok), (None, ResponseType::Ok)]);
     assert!(ipynb_save_as(&t));
     drive_end(id);
     let want = format!(
@@ -271,7 +269,7 @@ fn save_as() {
     assert_page_file(&t, "Exists.ipynb");
     assert_calls("status(Saved,0)");
     // A long name, .IPYNB kept, the label's width capped
-    let id = drive_with(&[(Some("A notebook with a long name.IPYNB"), APP_RESPONSE_OK)]);
+    let id = drive_with(&[(Some("A notebook with a long name.IPYNB"), ResponseType::Ok)]);
     assert!(ipynb_save_as(&t));
     drive_end(id);
     assert_eq!(t.name.string().as_deref(), Some("A notebook with a long name.IPYNB"));
@@ -279,7 +277,7 @@ fn save_as() {
     assert_page_file(&t, "A notebook with a long name.IPYNB");
     assert_calls("status(Saved,0)");
     // Dismissed (Escape); a closed tab or none: nothing asked
-    let id = drive_with(&[(Some("X"), 0)]);
+    let id = drive_with(&[(Some("X"), ResponseType::DeleteEvent)]);
     assert!(!ipynb_save_as(&t));
     drive_end(id);
     t.closed.set(true);
@@ -302,33 +300,33 @@ fn may_close() {
     assert!(ipynb_save_may_close(&t));
     t.path.put(None);
     // Cancel: stays open
-    let id = drive_with(&[(None, APP_RESPONSE_CANCEL)]);
+    let id = drive_with(&[(None, ResponseType::Cancel)]);
     assert!(!ipynb_save_may_close(&t));
     drive_end(id);
     assert_eq!(seen(), "[Unsaved Notebook;Test.ipynb has never been saved. Save it before closing?;]");
     assert!(t.dirty.get());
     // Dismissed (Escape): stays open
-    let id = drive_with(&[(None, 0)]);
+    let id = drive_with(&[(None, ResponseType::DeleteEvent)]);
     assert!(!ipynb_save_may_close(&t));
     drive_end(id);
     assert!(t.dirty.get());
     // Save…: Save As, cancelled: stays open
-    let id = drive_with(&[(None, APP_RESPONSE_OK), (None, APP_RESPONSE_CANCEL)]);
+    let id = drive_with(&[(None, ResponseType::Ok), (None, ResponseType::Cancel)]);
     assert!(!ipynb_save_may_close(&t));
     drive_end(id);
     // confirm_quit asks the same of every notebook page
-    let id = drive_with(&[(None, APP_RESPONSE_CANCEL)]);
+    let id = drive_with(&[(None, ResponseType::Cancel)]);
     assert!(!ipynb_tab_confirm_quit(&t.app.ipynb_pages));
     drive_end(id);
     assert_eq!(seen(), "[Unsaved Notebook;Test.ipynb has never been saved. Save it before closing?;]");
     // Close Without Saving: given up
-    let id = drive_with(&[(None, APP_RESPONSE_NO)]);
+    let id = drive_with(&[(None, ResponseType::No)]);
     assert!(ipynb_tab_confirm_quit(&t.app.ipynb_pages));
     drive_end(id);
     assert!(!t.dirty.get());
     // Save…: saved where typed
     t.dirty.set(true);
-    let id = drive_with(&[(None, APP_RESPONSE_OK), (Some("Kept"), APP_RESPONSE_OK)]);
+    let id = drive_with(&[(None, ResponseType::Ok), (Some("Kept"), ResponseType::Ok)]);
     assert!(ipynb_save_may_close(&t));
     drive_end(id);
     let kept = dir.join("Kept.ipynb");

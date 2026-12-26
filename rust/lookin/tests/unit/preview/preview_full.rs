@@ -12,6 +12,7 @@ use crate::support::display::no_display;
 use crate::support::gui::{all_of, click, find, first, is, last, next, same, sensitive, to, tooltip, visible};
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{Button, Label, Widget, Window};
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
@@ -19,7 +20,7 @@ use lookin::core::app_types::App;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_full::FullUnit;
 use lookin::preview::preview_full::*;
-use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
@@ -107,8 +108,8 @@ fn drive(app: App, win: &Window, answer: i32) {
     }
     match answer {
         3 => dismiss_top(win),
-        1 => dialog.response(APP_RESPONSE_CANCEL),
-        _ => dialog.response(APP_RESPONSE_OK),
+        1 => dialog.response(ResponseType::Cancel),
+        _ => dialog.response(ResponseType::Ok),
     }
 }
 

@@ -19,15 +19,16 @@ use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{printf, utf8_strdown, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
+use crate::widgets::dialog::{is_open, AppDialog};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};
 
-const RESPONSE_GO: i32 = 1;
+const RESPONSE_GO: ResponseType = ResponseType::Other(1);
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
@@ -153,7 +154,7 @@ fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib:
     // Escape closes the picker (the search entry would only clear its text)
     if keyval == gdk::Key::Escape {
         if let Some(d) = p.dialog.upgrade() {
-            d.response(APP_RESPONSE_CANCEL);
+            d.response(ResponseType::Cancel);
         }
         return glib::Propagation::Stop;
     }
@@ -210,7 +211,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &str) {
     let title = printf(&tr("Symbols of %s"), &[Arg::S(&tab_name(tab).unwrap_or_else(|| b"(null)".to_vec()))]);
     let window = app_window(app);
     let dialog = AppDialog::new(Some(&String::from_utf8_lossy(crate::glib::until_nul(&title))), window.as_ref());
-    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dialog.add_button(&tr("_Go To"), RESPONSE_GO);
     dialog.set_width(560);
     dialog.set_default_response(RESPONSE_GO);

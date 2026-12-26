@@ -18,6 +18,7 @@ use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use lookin::core::app_types::App;
 use lookin::core::nav_keys::NavPrefix;
 use lookin::core::view_modes::SidebarView;
@@ -42,8 +43,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView (app_types.rs)
-// AppResponse (dialog.h)
-use lookin::widgets::dialog::{APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
 thread_local! {
     static CFG: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -165,7 +164,7 @@ fn answer(win: &gtk4::Window) {
     if let (Some(t), Some(e)) = (&text, find::<gtk4::Entry>(&d)) {
         e.set_text(t);
     }
-    d.response(if text.is_some() { APP_RESPONSE_OK } else { APP_RESPONSE_CLOSE });
+    d.response(if text.is_some() { ResponseType::Ok } else { ResponseType::Close });
     ANSWER_TEXT.with(|a| *a.borrow_mut() = None); // then Close / Cancel
 }
 

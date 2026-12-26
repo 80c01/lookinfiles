@@ -14,6 +14,7 @@ use crate::support::display::no_display;
 use crate::support::gui::{all_of, click, has_class, nth};
 use crate::support::{iterate, setenv, Suite};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{glib, Button, DropDown, Entry, Grid, Label, ToggleButton, Window};
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::App;
@@ -22,9 +23,7 @@ use lookin::explorer::bookmark_dialog::{
     bookmark_normalize_target, BookmarkDialogSpec,
 };
 use lookin::notes::notebook_icons::NOTEBOOK_ICONS;
-use lookin::widgets::dialog::{
-    dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT,
-};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::RefCell;
 
 pub const SUITE: Suite = Suite {
@@ -42,8 +41,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-const APP_RESPONSE_DELETE_EVENT: i32 = -4;
-
 fn init() {
     setenv("LANGUAGE", "C");
 }
@@ -60,11 +57,18 @@ struct Answer {
     folder: Option<u32>,
     icon: Option<usize>,
     show_after: bool, // the dialog described again once typed
-    response: i32,
+    response: ResponseType,
 }
 
-const ANSWER: Answer =
-    Answer { name: None, location: None, current_dir: false, folder: None, icon: None, show_after: false, response: 0 };
+const ANSWER: Answer = Answer {
+    name: None,
+    location: None,
+    current_dir: false,
+    folder: None,
+    icon: None,
+    show_after: false,
+    response: ResponseType::None,
+};
 
 thread_local! {
     static ANSWERS: RefCell<Vec<Answer>> = const { RefCell::new(Vec::new()) };
@@ -128,7 +132,7 @@ fn drive(win: &Window) {
         describe(&dialog);
         seen_push("}");
     }
-    if a.response == APP_RESPONSE_DELETE_EVENT {
+    if a.response == ResponseType::DeleteEvent {
         dismiss_top(win);
     } else {
         dialog.response(a.response);
@@ -231,17 +235,17 @@ fn message() {
     if no_display() {
         return;
     }
-    let w = setup(&[Answer { response: APP_RESPONSE_OK, ..ANSWER }], None);
+    let w = setup(&[Answer { response: ResponseType::Ok, ..ANSWER }], None);
     assert!(msg(&w, "_Remove", Some("_Keep")));
     assert_eq!(seen(), "{ <_Keep*> <_Remove>}");
     teardown(w);
 
-    let w = setup(&[Answer { response: APP_RESPONSE_DELETE_EVENT, ..ANSWER }], None);
+    let w = setup(&[Answer { response: ResponseType::DeleteEvent, ..ANSWER }], None);
     assert!(!msg(&w, "_OK", None));
     assert_eq!(seen(), "{ <_OK*>}");
     teardown(w);
 
-    let w = setup(&[Answer { response: APP_RESPONSE_CANCEL, ..ANSWER }], None);
+    let w = setup(&[Answer { response: ResponseType::Cancel, ..ANSWER }], None);
     assert!(!msg(&w, "_OK", Some("_Cancel")));
     teardown(w);
 }
@@ -263,7 +267,7 @@ struct Out {
     folder: u32,
 }
 
-fn item_dialog(w: &World, spec: &BookmarkDialogSpec, out: &mut Out) -> i32 {
+fn item_dialog(w: &World, spec: &BookmarkDialogSpec, out: &mut Out) -> ResponseType {
     let (resp, o) = answering(w, || bookmark_item_dialog(w.app, spec));
     if let Some(o) = o {
         out.name = Some(String::from_utf8(o.name).unwrap());
@@ -286,12 +290,12 @@ fn link_dialog() {
     // A blank location refused (error class), then typed: the name
     // defaults to the file name, the folder chosen
     let answers1 = [
-        Answer { location: Some("  "), response: APP_RESPONSE_OK, ..ANSWER },
+        Answer { location: Some("  "), response: ResponseType::Ok, ..ANSWER },
         Answer {
             location: Some("~/projects/lookin/"),
             folder: Some(2),
             show_after: true,
-            response: APP_RESPONSE_OK,
+            response: ResponseType::Ok,
             ..ANSWER
         },
     ];
@@ -309,7 +313,7 @@ fn link_dialog() {
     };
     let mut out = Out { name: None, target: None, icon: Some("unset"), folder: 99 };
     let resp = item_dialog(&w, &spec, &mut out);
-    assert_eq!(resp, APP_RESPONSE_OK);
+    assert_eq!(resp, ResponseType::Ok);
     assert_eq!(
         seen(),
         "{[|0|1][|0|1] <Current Directory> <_Cancel> <_Add*>}{[|0|1][  |1|1] <Current Directory> <_Cancel> <_Add*>}\
@@ -323,14 +327,14 @@ fn link_dialog() {
 
     // "Current Directory" fills base_dir as shown, a name typed is trimmed
     let answers2 =
-        [Answer { name: Some("  Mine  "), current_dir: true, show_after: true, response: APP_RESPONSE_OK, ..ANSWER }];
+        [Answer { name: Some("  Mine  "), current_dir: true, show_after: true, response: ResponseType::Ok, ..ANSWER }];
     let base = under_home("w");
     let w = setup(&answers2, Some(&base));
     spec.target = Some(b"https://example.org/x");
     spec.name = Some(b"Example");
     spec.allow_remove = true;
     let resp = item_dialog(&w, &spec, &mut out);
-    assert_eq!(resp, APP_RESPONSE_OK);
+    assert_eq!(resp, ResponseType::Ok);
     assert_eq!(
         seen(),
         "{[Example|0|1][https://example.org/x|0|1] <Current Directory> <_Remove Bookmark> <_Cancel> <_Add*>}\
@@ -342,29 +346,29 @@ fn link_dialog() {
     teardown(w);
 
     // Remove: the outputs untouched
-    let w = setup(&[Answer { response: APP_RESPONSE_REJECT, ..ANSWER }], None);
+    let w = setup(&[Answer { response: ResponseType::Reject, ..ANSWER }], None);
     out.name = Some("unset".to_string());
     let resp = item_dialog(&w, &spec, &mut out);
-    assert_eq!(resp, APP_RESPONSE_REJECT);
+    assert_eq!(resp, ResponseType::Reject);
     assert_eq!(out.name.as_deref(), Some("unset"));
     out.name = None;
     teardown(w);
 
     // A saved workspace keeps its target, not editable, no button; a URL
     // name defaults to its host
-    let answers4 = [Answer { name: Some(""), location: Some("/elsewhere"), response: APP_RESPONSE_OK, ..ANSWER }];
+    let answers4 = [Answer { name: Some(""), location: Some("/elsewhere"), response: ResponseType::Ok, ..ANSWER }];
     let w = setup(&answers4, None);
     spec.target = Some(b"lookinfiles-session://00ff");
     spec.allow_remove = false;
     let resp = item_dialog(&w, &spec, &mut out);
-    assert_eq!(resp, APP_RESPONSE_OK);
+    assert_eq!(resp, ResponseType::Ok);
     assert_eq!(seen(), "{[Example|0|1][Saved workspace|0|0] <_Cancel> <_Add*>}");
     assert_eq!(take(&mut out.target).as_deref(), Some("lookinfiles-session://00ff"));
     assert_eq!(take(&mut out.name).as_deref(), Some("00ff")); // its host
     teardown(w);
 
     let answers5 =
-        [Answer { name: Some(" "), location: Some("https://www.gnome.org/x"), response: APP_RESPONSE_OK, ..ANSWER }];
+        [Answer { name: Some(" "), location: Some("https://www.gnome.org/x"), response: ResponseType::Ok, ..ANSWER }];
     let w = setup(&answers5, None);
     spec.target = None;
     item_dialog(&w, &spec, &mut out);
@@ -380,8 +384,8 @@ fn folder_dialog() {
     let fs = folders();
     // A blank name refused, then given; the icon chosen
     let answers1 = [
-        Answer { name: Some(" \t"), response: APP_RESPONSE_OK, ..ANSWER },
-        Answer { name: Some("Reading"), folder: Some(0), icon: Some(3), response: APP_RESPONSE_OK, ..ANSWER },
+        Answer { name: Some(" \t"), response: ResponseType::Ok, ..ANSWER },
+        Answer { name: Some("Reading"), folder: Some(0), icon: Some(3), response: ResponseType::Ok, ..ANSWER },
     ];
     let w = setup(&answers1, None);
     let spec = BookmarkDialogSpec {
@@ -397,7 +401,7 @@ fn folder_dialog() {
     };
     let mut out = Out { name: None, target: Some("unset".to_string()), icon: None, folder: 99 };
     let resp = item_dialog(&w, &spec, &mut out);
-    assert_eq!(resp, APP_RESPONSE_OK);
+    assert_eq!(resp, ResponseType::Ok);
     assert_eq!(seen(), "{[|0|1] <_Cancel> <_Create*>}{[ \t|1|1] <_Cancel> <_Create*>}");
     assert_eq!(take(&mut out.name).as_deref(), Some("Reading"));
     assert!(out.target.is_none());
@@ -406,7 +410,7 @@ fn folder_dialog() {
     teardown(w);
 
     // The icon as it was
-    let w = setup(&[Answer { name: Some("x"), response: APP_RESPONSE_OK, ..ANSWER }], None);
+    let w = setup(&[Answer { name: Some("x"), response: ResponseType::Ok, ..ANSWER }], None);
     item_dialog(&w, &spec, &mut out);
     assert!(out.icon == notebook_icon(1));
     assert_eq!(out.folder, 2);

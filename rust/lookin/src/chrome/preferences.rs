@@ -31,6 +31,7 @@ use crate::workspace::workspace::{workspace_set_preview_minimap, workspace_set_p
 use gtk4 as gtk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::RefCell;
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsExpiry, SettingsSsh
@@ -39,11 +40,9 @@ use crate::core::settings_store::{
 };
 use crate::core::ssh_session::Transport;
 
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-
 /// Responses of the page buttons other than the Appearance ones (themes.rs)
-const RESPONSE_EDIT_LSP: i32 = 20;
-const RESPONSE_CURRENT_SIZE: i32 = 21;
+const RESPONSE_EDIT_LSP: ResponseType = ResponseType::Other(20);
+const RESPONSE_CURRENT_SIZE: ResponseType = ResponseType::Other(21);
 
 pub const PREFERENCES_APPEARANCE: &str = "appearance";
 
@@ -163,7 +162,7 @@ fn hint_label(text: &str) -> gtk::Label {
     label
 }
 
-fn response_button(dialog: &AppDialog, label: &str, response: i32, tooltip: &str) -> gtk::Button {
+fn response_button(dialog: &AppDialog, label: &str, response: ResponseType, tooltip: &str) -> gtk::Button {
     let button = gtk::Button::with_mnemonic(label);
     button.set_tooltip_text(Some(tooltip));
     button.set_halign(gtk::Align::Start);
@@ -667,9 +666,9 @@ pub fn show(app: App, section: Option<&str>) {
         return;
     }
     let dialog = AppDialog::new(Some(s(tr_static("Preferences"))), Some(&window));
-    dialog.add_button(s(tr_static("_Cancel")), APP_RESPONSE_CANCEL);
-    dialog.add_button(s(tr_static("_Apply")), APP_RESPONSE_OK);
-    dialog.set_default_response(APP_RESPONSE_OK);
+    dialog.add_button(s(tr_static("_Cancel")), ResponseType::Cancel);
+    dialog.add_button(s(tr_static("_Apply")), ResponseType::Ok);
+    dialog.set_default_response(ResponseType::Ok);
     dialog.set_width(680);
 
     let st = settings_store_load(&settings_store_path());
@@ -755,7 +754,7 @@ pub fn show(app: App, section: Option<&str>) {
             keep = true;
             break;
         } else {
-            keep = resp == APP_RESPONSE_OK;
+            keep = resp == ResponseType::Ok;
             break;
         }
     }

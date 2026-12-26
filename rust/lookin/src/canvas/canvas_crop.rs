@@ -9,14 +9,13 @@
 use crate::gettext::tr;
 use crate::gtk_glue::adopt;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_FOCUS_RING};
-use crate::widgets::dialog::{
-    AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT,
-};
+use crate::widgets::dialog::AppDialog;
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf::{InterpType, Pixbuf};
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
 use std::path::Path;
@@ -308,8 +307,8 @@ fn with(weak: &Weak<CropState>, f: impl FnOnce(&CropState)) {
 
 // --- Dialog ----------------------------------------------------------------
 
-fn on_response(dialog: &AppDialog, st: &CropState, response: i32) {
-    if response == APP_RESPONSE_REJECT {
+fn on_response(dialog: &AppDialog, st: &CropState, response: ResponseType) {
+    if response == ResponseType::Reject {
         st.cx.set(0.0);
         st.cy.set(0.0);
         st.cw.set(1.0);
@@ -317,7 +316,7 @@ fn on_response(dialog: &AppDialog, st: &CropState, response: i32) {
         st.crop_changed();
         return;
     }
-    if response == APP_RESPONSE_APPLY || response == APP_RESPONSE_OK {
+    if response == ResponseType::Apply || response == ResponseType::Ok {
         (st.on_done)(st.cx.get(), st.cy.get(), st.cw.get(), st.ch.get());
     }
     dialog.destroy();
@@ -327,10 +326,10 @@ fn on_response(dialog: &AppDialog, st: &CropState, response: i32) {
 /// content area
 fn dialog_new(parent: &gtk::Window) -> (AppDialog, gtk::Box) {
     let dlg = AppDialog::new(Some(&tr("Crop Image")), Some(parent));
-    dlg.add_button(&tr("_Reset"), APP_RESPONSE_REJECT);
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Apply"), APP_RESPONSE_APPLY);
-    dlg.set_default_response(APP_RESPONSE_APPLY);
+    dlg.add_button(&tr("_Reset"), ResponseType::Reject);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("_Apply"), ResponseType::Apply);
+    dlg.set_default_response(ResponseType::Apply);
     let content = dlg.content_area();
     (dlg, content)
 }

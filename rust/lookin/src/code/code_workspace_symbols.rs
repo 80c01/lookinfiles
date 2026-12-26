@@ -25,15 +25,16 @@ use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, 
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, canonicalize_filename, path_bytes, printf, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
+use crate::widgets::dialog::{is_open, AppDialog};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};
 
-const RESPONSE_GO: i32 = 1;
+const RESPONSE_GO: ResponseType = ResponseType::Other(1);
 const DEBOUNCE_MS: u64 = 120;
 const MAX_RESULTS: u32 = 200;
 
@@ -348,7 +349,7 @@ fn on_entry_key(p: &WsPicker, keyval: gdk::Key, state: gdk::ModifierType) -> gli
     // Escape closes the picker (the search entry would only clear its text)
     if keyval == gdk::Key::Escape {
         if let Some(d) = p.dialog.upgrade() {
-            d.response(APP_RESPONSE_CANCEL);
+            d.response(ResponseType::Cancel);
         }
         return glib::Propagation::Stop;
     }
@@ -419,7 +420,7 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
     };
 
     let dialog = AppDialog::new(Some(&tr("Workspace Symbols")), Some(&window));
-    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dialog.add_button(&tr("_Go To"), RESPONSE_GO);
     dialog.set_width(620);
     dialog.set_default_response(RESPONSE_GO);

@@ -19,6 +19,7 @@ use crate::support::gui::{all_of, children, has_class};
 use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{Button, Entry, Label, Widget, Window};
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::App;
@@ -29,7 +30,7 @@ use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_actions::*;
-use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
@@ -157,7 +158,7 @@ fn drive() {
     out.push(']');
     seen_push(&out);
     let Some((name, parent, how)) = ANSWERS.with_borrow(|v| v.get(NEXT.get()).copied()) else {
-        dialog.response(APP_RESPONSE_CANCEL);
+        dialog.response(ResponseType::Cancel);
         return;
     };
     NEXT.set(NEXT.get() + 1);
@@ -168,8 +169,8 @@ fn drive() {
         e.set_text(parent);
     }
     match how {
-        0 => dialog.response(APP_RESPONSE_OK),
-        1 => dialog.response(APP_RESPONSE_CANCEL),
+        0 => dialog.response(ResponseType::Ok),
+        1 => dialog.response(ResponseType::Cancel),
         _ => dismiss_top(&win()),
     }
 }

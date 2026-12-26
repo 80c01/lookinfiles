@@ -17,10 +17,9 @@ use crate::widgets::icon_picker;
 use crate::workspace::session_store::session_target_id;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::Cell;
 use std::rc::Rc;
-
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 
 /// What the add / edit dialog shows
 pub struct BookmarkDialogSpec<'a> {
@@ -143,9 +142,9 @@ fn base_dir_shown(app: App) -> Option<String> {
 
 /// Present the dialog, focus `focus` and wait for a response; OK is refused
 /// (error class, focus) while `required` (if any) is blank
-fn run_modal(dlg: &AppDialog, required: Option<&gtk4::Entry>, focus: Option<&gtk4::Entry>) -> i32 {
+fn run_modal(dlg: &AppDialog, required: Option<&gtk4::Entry>, focus: Option<&gtk4::Entry>) -> ResponseType {
     let main_loop = glib::MainLoop::new(None, false);
-    let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
+    let response = Rc::new(Cell::new(ResponseType::Cancel));
     let required = required.map(|e| e.downgrade());
     let id = dlg.connect_response(glib::clone!(
         #[strong]
@@ -153,7 +152,7 @@ fn run_modal(dlg: &AppDialog, required: Option<&gtk4::Entry>, focus: Option<&gtk
         #[strong]
         response,
         move |_, r| {
-            if r == APP_RESPONSE_OK {
+            if r == ResponseType::Ok {
                 if let Some(e) = required
                     .as_ref()
                     .and_then(|w| w.upgrade())
@@ -200,10 +199,10 @@ pub fn bookmark_message(
 ) -> bool {
     let dlg = AppDialog::new(Some(title), window.get().as_ref());
     if let Some(cancel) = cancel_label {
-        dlg.add_button(cancel, APP_RESPONSE_CANCEL);
+        dlg.add_button(cancel, ResponseType::Cancel);
     }
-    dlg.add_button(ok_label, APP_RESPONSE_OK);
-    dlg.set_default_response(if cancel_label.is_none() { APP_RESPONSE_OK } else { APP_RESPONSE_CANCEL });
+    dlg.add_button(ok_label, ResponseType::Ok);
+    dlg.set_default_response(if cancel_label.is_none() { ResponseType::Ok } else { ResponseType::Cancel });
     let bx = dialog_body(&dlg);
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
@@ -212,7 +211,7 @@ pub fn bookmark_message(
     bx.append(&label);
     let resp = run_modal(&dlg, None, None);
     dlg.destroy();
-    resp == APP_RESPONSE_OK
+    resp == ResponseType::Ok
 }
 
 fn field_label(text: &str) -> gtk4::Label {
@@ -226,20 +225,20 @@ fn clear_error_on_change(entry: &gtk4::Entry) {
     entry.connect_changed(|e| e.remove_css_class("error"));
 }
 
-/// Add / edit dialog for a bookmark or a folder. Returns APP_RESPONSE_OK
-/// with the outputs, APP_RESPONSE_REJECT (remove requested) or another
+/// Add / edit dialog for a bookmark or a folder. Returns ResponseType::Ok
+/// with the outputs, ResponseType::Reject (remove requested) or another
 /// response for cancel, without outputs.
-pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (i32, Option<BookmarkDialogOut>) {
+pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (ResponseType, Option<BookmarkDialogOut>) {
     let is_folder = spec.is_folder;
     let dlg = AppDialog::new(Some(spec.title), app.window.get().as_ref());
     if spec.allow_remove {
-        let rm = dlg.add_button(&tr("_Remove Bookmark"), APP_RESPONSE_REJECT);
+        let rm = dlg.add_button(&tr("_Remove Bookmark"), ResponseType::Reject);
         rm.add_css_class("destructive-action");
     }
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(spec.ok_label, APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    let ok = dlg.add_button(spec.ok_label, ResponseType::Ok);
     ok.add_css_class("suggested-action");
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     dlg.set_width(480);
 
     let bx = dialog_body(&dlg);
@@ -317,7 +316,7 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (i32, Option
     let resp = run_modal(&dlg, required, focus);
 
     let mut out = None;
-    if resp == APP_RESPONSE_OK {
+    if resp == ResponseType::Ok {
         let target = if fixed_target {
             spec.target.map(<[u8]>::to_vec)
         } else {

@@ -15,6 +15,7 @@ use crate::support::gui::{
 };
 use crate::support::{poll, setenv, tmp_dir, wait_until, Suite};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{Button, Entry, Label, Orientation, Widget, Window};
 use lookin::chrome::sidebar::*;
 use lookin::core::app_events::AppEvent;
@@ -30,7 +31,7 @@ use lookin::explorer::remote::remote_refresh;
 use lookin::explorer::remote_store::remote_init;
 use lookin::explorer::tree_nav::{explorer_set_view, tree_nav_tree};
 use lookin::notes::notes::{notes_init, notes_refresh};
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -185,7 +186,7 @@ fn icon_of(btn: &Widget) -> String {
 fn cancel_dialog() {
     for d in all_of::<AppDialog>(world().win).into_iter().filter(|d| visible(d)) {
         DIALOG_TITLE.set(all(&d).iter().find_map(|w| w.downcast_ref::<Label>()).map(|l| l.text().into()));
-        d.response(APP_RESPONSE_CANCEL);
+        d.response(ResponseType::Cancel);
     }
 }
 

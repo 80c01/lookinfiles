@@ -21,6 +21,7 @@ use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{
     glib, Entry, Label, MediaControls, MediaFile, MediaStream, Orientation, ScrolledWindow, Stack, Video, Widget,
     Window,
@@ -48,7 +49,7 @@ use lookin::notes::notes::notes_init;
 use lookin::preview::preview_state;
 use lookin::search::search::{hide_search, search_bar_new, search_init};
 use lookin::test_hooks::{WINDOW_IS_FULLSCREEN, WINDOW_SET_FULLSCREEN};
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
@@ -205,7 +206,7 @@ fn on_close(_a: App) {
 fn answer(win: &Window) {
     for dialog in all_of::<AppDialog>(win).into_iter().filter(|d| visible(d)) {
         calls_push(&format!("[dialog {}]", nth::<Label>(&dialog, 0).text()));
-        dialog.response(APP_RESPONSE_CANCEL);
+        dialog.response(ResponseType::Cancel);
     }
 }
 

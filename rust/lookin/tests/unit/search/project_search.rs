@@ -16,6 +16,7 @@ use crate::support::gui::{all_of, capture_key, find, has_class, nth, sensitive, 
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::Widget;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::App;
@@ -31,7 +32,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -156,12 +157,12 @@ fn prompt() {
     assert!(sensitive(option(d, 1)));
     entry.set_text("(");
     assert!(has_class(entry, "error"));
-    d.response(1);
+    d.response(ResponseType::Other(1));
     assert!(dialog_of(&w).as_ref() == Some(d));
     assert!(search_page(&w).is_none());
     entry.set_text("x");
     assert!(!has_class(entry, "error"));
-    d.response(APP_RESPONSE_CANCEL);
+    d.response(ResponseType::Cancel);
     spin(30);
     assert!(dialog_of(&w).is_none());
     assert!(search_page(&w).is_none()); // cancelled: no search
@@ -176,7 +177,7 @@ fn search() {
     let d = &show(&w);
     entry_n(d, 0).set_text("alpha");
     entry_n(d, 2).set_text("docs/");
-    d.response(1);
+    d.response(ResponseType::Other(1));
     spin(30);
     assert!(dialog_of(&w).is_none());
     let t = searched(&w);
@@ -192,7 +193,7 @@ fn search() {
     // Match case, only the .txt files
     assert!(capture_key(d, gdk::GDK_KEY_m, gdk::GDK_ALT_MASK));
     entry_n(d, 1).set_text("*.txt");
-    d.response(1);
+    d.response(ResponseType::Other(1));
     let t = searched(&w);
     assert!(!t.contains("a.c"));
     assert!(t.contains("b.txt"));
@@ -201,7 +202,7 @@ fn search() {
     assert!(option(d, 0).is_active());
     // An empty text: no search
     entry_n(d, 0).set_text("");
-    d.response(1);
+    d.response(ResponseType::Other(1));
     spin(30);
     assert!(dialog_of(&w).is_none());
     // The editor's selection on one line comes first
@@ -215,13 +216,13 @@ fn search() {
     w.app.set_last_focused(Some(&tab));
     let d = &show(&w);
     assert_eq!(entry_n(d, 0).text(), "beta");
-    d.response(APP_RESPONSE_CANCEL);
+    d.response(ResponseType::Cancel);
     spin(30);
     // On two lines: the last search
     select(4, 12);
     let d = &show(&w);
     assert_eq!(entry_n(d, 0).text(), "alpha");
-    d.response(APP_RESPONSE_CANCEL);
+    d.response(ResponseType::Cancel);
     spin(30);
     w.app.set_last_focused(None);
     w.app.editors.borrow_mut().clear();
@@ -244,7 +245,7 @@ fn notes_and_workspaces() {
     assert!(t.contains("In the notes ("));
     assert!(!t.contains("Files to include"));
     entry_n(d, 0).set_text("here");
-    d.response(1);
+    d.response(ResponseType::Other(1));
     let t = searched(&w);
     assert!(!t.contains("c.md")); // excluded by the area
                                   // The workspace left takes its Search tab; shown, it comes back
@@ -262,7 +263,7 @@ fn notes_and_workspaces() {
     let d = &show(&w);
     assert_eq!(entry_n(d, 0).text(), "here");
     assert_eq!(entry_n(d, 2).text(), "");
-    d.response(APP_RESPONSE_CANCEL);
+    d.response(ResponseType::Cancel);
     spin(30);
     // Removed: its tab goes, its state too
     project_search_workspace_removed(w.app, &w.app.workspaces[0]);

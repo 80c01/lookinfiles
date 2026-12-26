@@ -11,6 +11,7 @@ use crate::support::gui::{click, emit, has_label, key, nth};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::Widget;
 use lookin::core::app_types::App;
 use lookin::tasks::task_def::TaskDef;
@@ -21,8 +22,6 @@ use std::cell::RefCell;
 
 pub const SUITE: Suite =
     Suite { name: "task_picker", display: true, cases: &[("show", show)], init: Some(init), ..Suite::BASE };
-
-use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -187,7 +186,7 @@ fn show() {
     picker(&w, "/p/other/proj", None);
     let d = &nth::<AppDialog>(&w.win, 0);
     assert!(has_label(d, "In /p/other/proj"));
-    click(d.widget_for_response(1).unwrap());
+    click(d.widget_for_response(ResponseType::Other(1)).unwrap());
     assert_eq!(calls(), "[run 1 make /p/proj /p/other/proj]");
     spin(50);
     picker(&w, "/p/proj", None);
@@ -197,7 +196,7 @@ fn show() {
     assert!(!is_open(&w));
     picker(&w, "/p/proj", None);
     let d = &nth::<AppDialog>(&w.win, 0);
-    click(d.widget_for_response(APP_RESPONSE_CANCEL).unwrap());
+    click(d.widget_for_response(ResponseType::Cancel).unwrap());
     spin(50);
     assert!(!is_open(&w));
     assert_eq!(calls(), "[run 1 make /p/proj /p/other/proj]");

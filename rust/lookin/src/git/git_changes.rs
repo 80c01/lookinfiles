@@ -37,10 +37,10 @@ use crate::git::git_worktree_remote::{git_remote_change_patch, git_remote_count_
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::widgets::dialog::AppDialog;
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use crate::widgets::focus_route;
 use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
 use std::rc::{Rc, Weak};
@@ -630,16 +630,16 @@ fn confirm_discard(inner: &Inner, paths: &[Vec<u8>]) -> bool {
     };
     let window = inner.widget.root().and_downcast::<gtk4::Window>();
     let dlg = AppDialog::new(Some(&lossy(&title)), window.as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Discard Changes"), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("_Discard Changes"), ResponseType::Ok);
     let text = gtk4::Label::new(Some(&tr("The files go back to what is staged, or committed. This cannot be undone.")));
     text.set_wrap(true);
     text.set_xalign(0.0);
     dlg.content_area().append(&text);
-    dlg.set_default_response(APP_RESPONSE_CANCEL);
-    let resp = dlg.run(dlg.widget_for_response(APP_RESPONSE_CANCEL).as_ref());
+    dlg.set_default_response(ResponseType::Cancel);
+    let resp = dlg.run(dlg.widget_for_response(ResponseType::Cancel).as_ref());
     dlg.destroy();
-    resp == APP_RESPONSE_OK
+    resp == ResponseType::Ok
 }
 
 /// Run op on the selected file or group

@@ -24,6 +24,7 @@ use crate::support::gui::{
 use crate::support::{diff_tab_spy, setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::gdk::ffi::GDK_BUTTON_SECONDARY;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{glib, Button, Entry, GestureClick, Label, Orientation, Popover, ScrolledWindow, Separator, Widget, Window};
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
@@ -43,7 +44,7 @@ use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use lookin::preview::preview_state;
 use lookin::test_hooks::{LaunchDone, CLICK_BUTTON, LAUNCH_FILE};
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
@@ -174,7 +175,7 @@ fn on_status(app: App) {
 fn answer(win: &Window) {
     for dialog in all_of::<AppDialog>(win).into_iter().filter(|d| visible(d)) {
         calls_push(&format!("[dialog {}]", nth::<Label>(&dialog, 0).text()));
-        dialog.response(APP_RESPONSE_CANCEL);
+        dialog.response(ResponseType::Cancel);
     }
 }
 

@@ -14,6 +14,7 @@ use crate::support::utf8::AsUtf8;
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use lookin::core::app_types::App;
 use lookin::core::app_types::DeepSearchRequest;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
@@ -40,7 +41,7 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 
 thread_local! {
     static HOME: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -103,10 +104,10 @@ fn world_free(w: World) {
 /// How the next dialog is answered, and what it showed
 #[derive(Default)]
 struct Answer {
-    name: Option<&'static str>, // typed, None: kept
-    toggle: bool,               // the check toggled
-    response: i32,
-    initial: Option<String>, // the name proposed
+    name: Option<&'static str>,     // typed, None: kept
+    toggle: bool,                   // the check toggled
+    response: Option<ResponseType>, // None: Enter
+    initial: Option<String>,        // the name proposed
     hint_before: Option<String>,
     hint_after: Option<String>,
     message: Option<String>, // a message dialog's text
@@ -115,7 +116,7 @@ struct Answer {
     seen: i32,
 }
 
-fn answer(name: Option<&'static str>, toggle: bool, response: i32) -> Answer {
+fn answer(name: Option<&'static str>, toggle: bool, response: Option<ResponseType>) -> Answer {
     Answer { name, toggle, response, ..Answer::default() }
 }
 
@@ -136,7 +137,7 @@ fn answer_dialog(win: &gtk4::Window, a: &mut Answer) -> bool {
     a.seen += 1;
     let Some(entry) = find::<gtk4::Entry>(&dialog) else {
         a.message = last_label(&dialog);
-        dialog.response(a.response);
+        dialog.response(a.response.unwrap_or(ResponseType::None));
         return true;
     };
     let check = nth::<gtk4::CheckButton>(&dialog, 0);
@@ -151,11 +152,10 @@ fn answer_dialog(win: &gtk4::Window, a: &mut Answer) -> bool {
         check.set_active(!a.check_active);
     }
     a.hint_after = hint_of(&dialog);
-    if a.response == 0 {
+    match a.response {
+        Some(response) => dialog.response(response),
         // Enter in the name
-        emit(&nth::<gtk4::Text>(&entry, 0), "activate");
-    } else {
-        dialog.response(a.response);
+        None => emit(&nth::<gtk4::Text>(&entry, 0), "activate"),
     }
     true
 }
@@ -212,7 +212,7 @@ fn save() {
         return;
     }
     let w = world_new(true);
-    let a = answer(Some("  My search  "), false, 0); // Enter
+    let a = answer(Some("  My search  "), false, None); // Enter
     let a = answering(&w, a, || deep_search_bookmark_save(w.app));
     assert_eq!(a.seen, 1);
     assert!(!a.check_active);
@@ -243,7 +243,7 @@ fn current_folder() {
     }
     let w = world_new(true);
     // The check toggled: the explorer's folder, the name left empty: the default one
-    let a = answer(Some("   "), true, APP_RESPONSE_OK);
+    let a = answer(Some("   "), true, Some(ResponseType::Ok));
     let a = answering(&w, a, || deep_search_bookmark_save(w.app));
     assert_eq!(a.seen, 1);
     assert!(a.hint_after.as_deref().unwrap().contains("current folder"));
@@ -280,7 +280,7 @@ fn cancel() {
     }
     let w = world_new(true);
     let before = bookmarks_xml();
-    let a = answer(Some("Never"), false, APP_RESPONSE_CANCEL);
+    let a = answer(Some("Never"), false, Some(ResponseType::Cancel));
     let a = answering(&w, a, || deep_search_bookmark_save(w.app));
     assert_eq!(a.seen, 1);
     assert_eq!(before, bookmarks_xml());
@@ -294,7 +294,7 @@ fn no_dialog() {
     }
     let w = world_new(false);
     // No Deep Search tab
-    let a = answer(None, false, APP_RESPONSE_OK);
+    let a = answer(None, false, Some(ResponseType::Ok));
     let a = answering(&w, a, || deep_search_bookmark_save(w.app));
     assert_eq!(a.seen, 0);
     world_free(w);
@@ -311,7 +311,7 @@ fn open_missing() {
         return;
     }
     let w = world_new(false);
-    let a = answer(None, false, APP_RESPONSE_OK);
+    let a = answer(None, false, Some(ResponseType::Ok));
     w.app.deep_search_open_target.set(Some(b"lookinfiles-search://0123456789abcdef"));
     let a = answering(&w, a, || deep_search_bookmark_open(w.app));
     assert_eq!(a.seen, 1);

@@ -26,10 +26,11 @@ use crate::gettext::tr;
 use crate::glib::{printf_s, printf_strs};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::preview::diff_tab::diff_tab_open_two_texts;
-use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use crate::widgets::dialog::AppDialog;
 use crate::widgets::diff_gutter;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -37,8 +38,8 @@ use std::rc::{Rc, Weak};
 const WATCH_DEBOUNCE_MS: u64 = 150;
 const BUFFER_WATCH_KEY: &str = "editor-buffer-watch";
 const BANNER_KEY: &str = "editor-watch-banner";
-const RESP_OVERWRITE: i32 = 1;
-const RESP_RELOAD: i32 = 2;
+const RESP_OVERWRITE: ResponseType = ResponseType::Other(1);
+const RESP_RELOAD: ResponseType = ResponseType::Other(2);
 
 /// What becomes of a save over a file changed on disk
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -795,13 +796,13 @@ fn message_label(dlg: &AppDialog, msg: &str) {
 fn new_dialog(app: App, title: String) -> AppDialog {
     let window = app_window(app);
     let dlg = AppDialog::new(Some(title.as_str()), window.as_ref());
-    dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&trs("_Cancel"), ResponseType::Cancel);
     dlg
 }
 
-fn run_dialog(dlg: AppDialog) -> i32 {
-    dlg.set_default_response(APP_RESPONSE_CANCEL);
-    let resp = dlg.run(dlg.widget_for_response(APP_RESPONSE_CANCEL).as_ref());
+fn run_dialog(dlg: AppDialog) -> ResponseType {
+    dlg.set_default_response(ResponseType::Cancel);
+    let resp = dlg.run(dlg.widget_for_response(ResponseType::Cancel).as_ref());
     dlg.destroy();
     resp
 }
@@ -858,9 +859,9 @@ pub fn editor_watch_reload_interactive(app: App, tab: &Tab) {
     }
     if tab_unsaved(tab) {
         let dlg = new_dialog(app, tr("Reload from Disk"));
-        dlg.add_button(&trs("_Reload"), APP_RESPONSE_OK);
+        dlg.add_button(&trs("_Reload"), ResponseType::Ok);
         message_label(&dlg, &named(tr("Discard unsaved changes in “%s” and reload from disk?"), &name_of(tab)));
-        if run_dialog(dlg) != APP_RESPONSE_OK {
+        if run_dialog(dlg) != ResponseType::Ok {
             return;
         }
     }

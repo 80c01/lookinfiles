@@ -16,6 +16,7 @@ use crate::support::gui::{all_of, capture_key, children, find, first, is, label_
 use crate::support::{poll, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{glib, Label, ListView, SearchEntry, SingleSelection, StringObject, Window};
 use lookin::chrome::command_palette::command_palette_show;
 use lookin::chrome::preferences::preferences_show;
@@ -24,7 +25,7 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::settings_store::Settings;
 use lookin::core::view_modes::EditorMode;
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -91,7 +92,7 @@ fn drive() {
     for d in dialogs() {
         if let Some(stack) = find::<gtk4::Stack>(&d) {
             PREFS_SECTION.set(stack.visible_child_name().map(Into::into));
-            return d.response(APP_RESPONSE_CANCEL);
+            return d.response(ResponseType::Cancel);
         }
     }
 }
@@ -185,7 +186,7 @@ fn set_tab(present: bool, mode: EditorMode) {
 
 fn close_palette() {
     if let Some(p) = palette() {
-        p.response(APP_RESPONSE_CANCEL);
+        p.response(ResponseType::Cancel);
     }
     spin(20);
     assert!(palette().is_none());
@@ -203,7 +204,7 @@ fn not_shown() {
     command_palette_show(app_new());
     assert!(palette().is_none());
     let other = AppDialog::new(Some("Other"), Some(&world().win));
-    other.add_button("_Close", APP_RESPONSE_CLOSE);
+    other.add_button("_Close", ResponseType::Close);
     other.present();
     show();
     assert!(palette().is_none());
@@ -306,7 +307,7 @@ fn keys() {
 }
 
 fn respond_run() {
-    palette().expect("the palette").response(1);
+    palette().expect("the palette").response(ResponseType::Other(1));
 }
 
 fn run() {

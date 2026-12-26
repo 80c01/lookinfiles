@@ -18,9 +18,7 @@ use crate::search::deep_search_store::{
 use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
 use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
-
-// AppResponse of dialog.h
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use gtk4::ResponseType;
 
 fn tr_cstr(msgid: &'static str) -> &'static str {
     crate::gettext::tr_static(msgid)
@@ -62,10 +60,10 @@ pub fn deep_search_bookmark_save(app: App) {
 
     let window = app.window.get();
     let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark")), window.as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    let ok = dlg.add_button(&tr("_Save"), ResponseType::Ok);
     ok.add_css_class("suggested-action");
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     dlg.set_width(480);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
@@ -115,7 +113,7 @@ pub fn deep_search_bookmark_save(app: App) {
     let mut name: Option<Vec<u8>> = None;
     let mut folder_idx = def_folder;
     let mut use_current = saved.use_current_folder;
-    if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
+    if dlg.run(Some(&entry)) == ResponseType::Ok {
         let typed = crate::glib::strip(entry.text().as_bytes()).to_vec();
         name = Some(if typed.is_empty() { initial.clone() } else { typed });
         folder_idx = folder_dd.selected();

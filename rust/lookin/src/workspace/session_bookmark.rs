@@ -10,20 +10,21 @@ use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmarks::{bookmarks_add_session, bookmarks_loaded};
 use crate::gettext::tr;
 use crate::glib::{self as g, basename, strip};
-use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use crate::widgets::dialog::AppDialog;
 use crate::workspace::session::{session_open_workspace, session_save_workspace, WorkspaceError};
 use crate::workspace::session_store::{
     session_snapshot_new_id, session_snapshot_path, session_target_id, session_target_make,
 };
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 
 /// Name of the bookmark to create; None when cancelled
 fn ask_name(window: &Slot<gtk4::Window>, initial: &str) -> Option<String> {
     let dlg = AppDialog::new(Some(&tr("Save Workspace as Bookmark")), window.get().as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    let ok = dlg.add_button(&tr("_Save"), ResponseType::Ok);
     ok.add_css_class("suggested-action");
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     dlg.set_width(480);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
@@ -50,7 +51,7 @@ fn ask_name(window: &Slot<gtk4::Window>, initial: &str) -> Option<String> {
     hint.add_css_class("dim-label");
     bx.append(&hint);
 
-    let name = (dlg.run(Some(&entry)) == APP_RESPONSE_OK).then(|| {
+    let name = (dlg.run(Some(&entry)) == ResponseType::Ok).then(|| {
         let text = entry.text();
         let name = String::from_utf8_lossy(strip(text.as_bytes())).into_owned();
         if name.is_empty() {

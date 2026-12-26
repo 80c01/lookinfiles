@@ -10,16 +10,17 @@ use crate::gettext::tr;
 use crate::glib as g;
 use crate::tasks::task_def::{task_def_equal, TaskDef};
 use crate::theme::palette::{color_bytes, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{self, AppDialog, APP_RESPONSE_CANCEL};
+use crate::widgets::dialog::{self, AppDialog};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const RESPONSE_RUN: i32 = 1;
+const RESPONSE_RUN: ResponseType = ResponseType::Other(1);
 
 mod imp {
     use super::*;
@@ -151,7 +152,7 @@ pub fn task_picker_show(
 
     let title = g::printf_strs(&tr("Run a Task of %s"), &[g::basename(&project)]);
     let dlg = AppDialog::new(Some(&text(&title)), Some(&window));
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dlg.add_button(&tr("_Run"), RESPONSE_RUN);
     dlg.set_width(520);
     dlg.set_default_response(RESPONSE_RUN);
@@ -223,7 +224,7 @@ pub fn task_picker_show(
         move |_, keyval, _, _| {
             // Escape closes the picker (the search entry would only clear its text)
             if keyval == gdk::Key::Escape {
-                dlg.response(APP_RESPONSE_CANCEL);
+                dlg.response(ResponseType::Cancel);
                 return glib::Propagation::Stop;
             }
             let delta = match keyval {

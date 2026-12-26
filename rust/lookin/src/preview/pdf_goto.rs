@@ -7,8 +7,9 @@ use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::preview::pdf_pages::{pages_of, Pages};
-use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 
 /// Scroll to the page (from 1; the last one past the end)
 pub(crate) fn goto_page(pages: &Pages, number: usize) {
@@ -22,9 +23,9 @@ pub(crate) fn goto_page(pages: &Pages, number: usize) {
 pub(crate) fn goto_dialog(app: App) {
     let Some(pages) = pages_of(app) else { return };
     let dlg = AppDialog::new(Some(&tr("Go to Page")), app.window.get().as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Go"), APP_RESPONSE_OK).add_css_class("suggested-action");
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("_Go"), ResponseType::Ok).add_css_class("suggested-action");
+    dlg.set_default_response(ResponseType::Ok);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     bx.set_margin_top(14);
@@ -45,7 +46,7 @@ pub(crate) fn goto_dialog(app: App) {
     drop(pages); // the preview may change while the dialog is shown
 
     let number =
-        (dlg.run(Some(&entry)) == APP_RESPONSE_OK).then(|| entry.text().trim().parse::<usize>().ok()).flatten();
+        (dlg.run(Some(&entry)) == ResponseType::Ok).then(|| entry.text().trim().parse::<usize>().ok()).flatten();
     dlg.destroy();
     if let (Some(number), Some(pages)) = (number, pages_of(app)) {
         goto_page(&pages, number);

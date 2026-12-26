@@ -14,11 +14,12 @@ use crate::jupyter::ipynb_save::{dialog_body, dialog_label, path_display};
 use crate::jupyter::ipynb_select::{ipynb_select_clear, ipynb_select_range};
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::icons::{icon_button, icon_button_content};
-use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use crate::widgets::dialog::AppDialog;
 use crate::widgets::path_suggest::PathSuggest;
 use crate::widgets::path_suggest::{self};
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -664,9 +665,9 @@ fn choose_python(t: &IpynbTab) {
     let mut problem: Option<String> = None;
     loop {
         let dlg = AppDialog::new(Some(&tr("Python Interpreter")), t.window().as_ref());
-        dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-        dlg.add_button(&tr("_Use"), APP_RESPONSE_OK);
-        dlg.set_default_response(APP_RESPONSE_OK);
+        dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+        dlg.add_button(&tr("_Use"), ResponseType::Ok);
+        dlg.set_default_response(ResponseType::Ok);
         let bx = dialog_body(&dlg);
         dialog_label(
             &bx,
@@ -697,7 +698,7 @@ fn choose_python(t: &IpynbTab) {
         // As g_strstrip()
         text = entry.text().trim_matches(|c: char| c.is_ascii_whitespace()).to_string();
         dlg.destroy();
-        if response != APP_RESPONSE_OK || t.closed.get() {
+        if response != ResponseType::Ok || t.closed.get() {
             break;
         }
         if text == current {

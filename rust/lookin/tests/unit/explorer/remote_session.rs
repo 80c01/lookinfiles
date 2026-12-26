@@ -19,6 +19,7 @@ use crate::support::gui::{all_of, children, find};
 use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{Button, Label, PasswordEntry, Widget, Window};
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
@@ -28,9 +29,7 @@ use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_sessi
 use lookin::core::vfs::vfs_is_remote;
 use lookin::explorer::remote_session::*;
 use lookin::explorer::remote_store::{add_machine, delete_machine, remote_machines, MachineRef, RemoteMachine};
-use lookin::widgets::dialog::{
-    dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES,
-};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::io::Write;
@@ -328,8 +327,8 @@ fn drive() {
         entry.set_text(PASSWORD.get());
     }
     match ANSWER.get() {
-        0 => dialog.response(if entry.is_none() { APP_RESPONSE_YES } else { APP_RESPONSE_OK }),
-        1 => dialog.response(if entry.is_none() { APP_RESPONSE_NO } else { APP_RESPONSE_CANCEL }),
+        0 => dialog.response(if entry.is_none() { ResponseType::Yes } else { ResponseType::Ok }),
+        1 => dialog.response(if entry.is_none() { ResponseType::No } else { ResponseType::Cancel }),
         _ => dismiss_top(&win()),
     }
     if let Some(entry) = entry {

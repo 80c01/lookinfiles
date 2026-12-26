@@ -9,6 +9,7 @@ use gtk4::cairo::{Context, Format, ImageSurface, Operator};
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use gtk4::glib::Bytes;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{DrawingArea, GestureDrag, Label, Window};
 use lookin::canvas::canvas_crop::*;
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
@@ -22,9 +23,6 @@ pub const SUITE: Suite = Suite {
     init: Some(init),
     ..Suite::BASE
 };
-
-// AppResponse (src/widgets/dialog.h)
-use lookin::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -150,12 +148,12 @@ fn drag(c: &Crop, x: f64, y: f64, dx: f64, dy: f64) {
     c.drag.emit_by_name::<()>("drag-end", &[&dx, &dy]);
 }
 
-fn respond(c: &Crop, r: i32) {
+fn respond(c: &Crop, r: ResponseType) {
     c.dialog.response(r);
 }
 
 /// An answer that closes the dialog, its last references dropped with c
-fn close(c: Crop, r: i32) {
+fn close(c: Crop, r: ResponseType) {
     respond(&c, r);
 }
 
@@ -188,7 +186,7 @@ fn dialog() {
     drag(&c, ox + 0.5 * 40.0 * scale, oy + 0.625 * 20.0 * scale, -400.0, -400.0);
     assert_eq!(size_text(&c), "8 × 8 pixels");
     // Reset: the whole picture, the dialog still open
-    respond(&c, APP_RESPONSE_REJECT);
+    respond(&c, ResponseType::Reject);
     assert_eq!(size_text(&c), "40 × 20 pixels");
     assert!(find::<AppDialog>(&win).is_some());
     assert_eq!(calls(), "");
@@ -211,7 +209,7 @@ fn dialog() {
     // Above the frame, in the picture: nothing either
     drag(&c, ox + 0.7 * 40.0 * scale, oy + 0.1 * 20.0 * scale, -1000.0, 0.0);
     // Apply: the frame given back, the dialog gone
-    close(c, APP_RESPONSE_APPLY);
+    close(c, ResponseType::Apply);
     assert_eq!(calls(), "done 0.500000 0.250000 0.500000 0.750000 4;destroy 4;");
     assert!(find::<AppDialog>(&win).is_none());
     calls_clear();
@@ -219,14 +217,14 @@ fn dialog() {
     // A frame out of the picture: the whole picture; Cancel gives nothing
     let c = show_crop(&win, p, 0.5, 0.5, 0.75, 0.2, 5).expect("the dialog");
     assert_eq!(size_text(&c), "40 × 20 pixels");
-    close(c, APP_RESPONSE_CANCEL);
+    close(c, ResponseType::Cancel);
     assert_eq!(calls(), "destroy 5;");
     calls_clear();
     // OK applies too; a frame inside the picture but for rounding kept,
     // cut at its side
     let c = show_crop(&win, p, 0.5, 0.0, 0.50008, 1.0, 6).expect("the dialog");
     assert_eq!(size_text(&c), "20 × 20 pixels");
-    close(c, APP_RESPONSE_OK);
+    close(c, ResponseType::Ok);
     assert_eq!(calls(), "done 0.500000 0.000000 0.500000 1.000000 6;destroy 6;");
 
     win.destroy();

@@ -47,12 +47,12 @@ use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-const RESPONSE_RUN: i32 = 1;
+const RESPONSE_RUN: ResponseType = ResponseType::Other(1);
 const RECENT_MAX: usize = 8;
-use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 // EditorFoldAction
 // ChangeCase
 
@@ -460,7 +460,7 @@ fn on_entry_key(p: &Palette, keyval: gdk::Key, state: gdk::ModifierType) -> bool
         Key::Return | Key::KP_Enter | Key::ISO_Enter => run_selected(p),
         Key::Escape => {
             if let Some(d) = p.dialog.upgrade() {
-                d.response(APP_RESPONSE_CANCEL);
+                d.response(ResponseType::Cancel);
             }
         }
         _ => {
@@ -549,7 +549,7 @@ pub fn show(app: App) {
     }
     let tab = editor_current_tab(app);
     let dialog = AppDialog::new(Some(&tr("Commands")), Some(&window));
-    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dialog.add_button(&tr("_Run"), RESPONSE_RUN);
     dialog.set_width(560);
     dialog.set_default_response(RESPONSE_RUN);

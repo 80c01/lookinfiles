@@ -22,6 +22,7 @@ use crate::latex::latex_edit;
 use crate::widgets::dialog::AppDialog;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -30,8 +31,6 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 const VIEW_KEY: &str = "editor-latex";
 /// One level of indentation inside a new environment (as Tab indents)
 const INDENT_UNIT: &str = "    ";
-
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 /// The keys typed before a LaTeX command
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -454,10 +453,10 @@ fn dialog_ask(tab: &Tab, env: bool) {
     let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
     let Some(app) = tab.app.get() else { return };
     let dlg = AppDialog::new(Some(title.as_str()), app_window(app).as_ref());
-    dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, APP_RESPONSE_OK);
+    dlg.add_button(&trs("_Cancel"), ResponseType::Cancel);
+    let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, ResponseType::Ok);
     ok.add_css_class("suggested-action");
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     dlg.set_width(380);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     bx.set_margin_top(14);
@@ -478,7 +477,7 @@ fn dialog_ask(tab: &Tab, env: bool) {
     entry.set_activates_default(true);
     bx.append(&entry);
     let mut answer = None;
-    if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
+    if dlg.run(Some(&entry)) == ResponseType::Ok {
         answer = Some(entry.text());
     }
     dlg.destroy();

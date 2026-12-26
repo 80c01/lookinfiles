@@ -10,6 +10,7 @@ use crate::debug::debug_tab::DebugOutput;
 use crate::debug::debug_tab::DebugState;
 use crate::tasks::task_run::TaskOutcome;
 use crate::widgets::dialog::AppDialog;
+use gtk4::ResponseType;
 
 // --- Starting ---
 
@@ -264,10 +265,10 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
     // SAFETY: the session's application; its window NULL or a live window
     let window = s.app.window.get();
     let dlg = AppDialog::new(Some(&tr("Debug a Program")), window.as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Debug"), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("_Debug"), ResponseType::Ok);
     dlg.set_width(520);
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     let grid = gtk4::Grid::new();
     grid.set_row_spacing(8);
     grid.set_column_spacing(10);
@@ -299,7 +300,7 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
     grid.attach(&note, 0, 2, 2, 1);
     dlg.content_area().append(&grid);
     let mut chosen = None;
-    while dlg.run(Some(&e1)) == APP_RESPONSE_OK {
+    while dlg.run(Some(&e1)) == ResponseType::Ok {
         let (p, a) = (e1.text().to_string(), e2.text().to_string());
         let full = debug_config_path(Some(root), &p);
         let mut argv = None;

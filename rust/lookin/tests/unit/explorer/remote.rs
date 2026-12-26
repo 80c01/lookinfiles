@@ -25,6 +25,7 @@ use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{glib, Button, DropDown, Entry, Label, Popover, Window};
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
@@ -40,9 +41,7 @@ use lookin::explorer::remote_store::{
     find_machine, remote_folders, remote_free, remote_init, remote_machines, MachineRef,
 };
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
-use lookin::widgets::dialog::{
-    window_overlay_new, AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK,
-};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::parent_id;
@@ -260,9 +259,9 @@ fn answer(win: &Window) {
         rest = after;
     }
     let resp = match rest.as_bytes()[0] {
-        b'o' => APP_RESPONSE_OK,
-        b'a' => APP_RESPONSE_APPLY,
-        _ => APP_RESPONSE_CANCEL,
+        b'o' => ResponseType::Ok,
+        b'a' => ResponseType::Apply,
+        _ => ResponseType::Cancel,
     };
     SCRIPT.set(rest[1..].to_string());
     dialog.response(resp);

@@ -12,6 +12,7 @@ use crate::support::display::no_display;
 use crate::support::gui::{all, all_of, find, parent, sensitive, tooltip, visible};
 use crate::support::{setenv, tmp_dir, unsetenv, Suite};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{glib, Button, CheckButton, DropDown, Label, Orientation, SpinButton, Stack, TextView, Widget, Window};
 use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
@@ -28,9 +29,7 @@ use lookin::core::ssh_session::{ssh_session_transport, Transport};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::search::search::search_init;
-use lookin::widgets::dialog::{
-    window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
-};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -57,7 +56,7 @@ thread_local! {
     /// What the next dialog run does: a function on the dialog, then a response
     static ACT: Cell<Option<Act>> = const { Cell::new(None) };
     /// The responses of the next dialogs, in turn
-    static ANSWERS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
+    static ANSWERS: RefCell<Vec<ResponseType>> = const { RefCell::new(Vec::new()) };
     static SHOWN_SECTION: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The window's width when Use the current size is clicked
     static WIDTH_AT_CLICK: Cell<i32> = const { Cell::new(0) };
@@ -206,14 +205,14 @@ fn check_clock_sensitivity(d: &AppDialog) {
     }
 }
 
-fn run2(section: Option<&str>, f: Option<Act>, response: i32, then: i32) {
+fn run2(section: Option<&str>, f: Option<Act>, response: ResponseType, then: Option<ResponseType>) {
     ACT.set(f);
-    ANSWERS.set(if then != 0 { vec![response, then] } else { vec![response] });
+    ANSWERS.set(std::iter::once(response).chain(then).collect());
     preferences_show(world().0, section);
 }
 
-fn run(section: Option<&str>, f: Option<Act>, response: i32) {
-    run2(section, f, response, 0);
+fn run(section: Option<&str>, f: Option<Act>, response: ResponseType) {
+    run2(section, f, response, None);
 }
 
 fn load_settings() -> Settings {
@@ -226,18 +225,18 @@ fn dialog() {
     }
     setup();
     // Cancel: nothing saved; the section asked
-    run(Some("clock"), Some(check_clock_sensitivity), APP_RESPONSE_CANCEL);
+    run(Some("clock"), Some(check_clock_sensitivity), ResponseType::Cancel);
     assert_eq!(shown_section().as_deref(), Some("clock"));
     assert_eq!(settings_text(), "");
     // NULL: the last one shown
-    run(None, None, APP_RESPONSE_CANCEL);
+    run(None, None, ResponseType::Cancel);
     assert_eq!(shown_section().as_deref(), Some("clock"));
     // Unknown: the first one
-    run(Some("nowhere"), None, APP_RESPONSE_CANCEL);
+    run(Some("nowhere"), None, ResponseType::Cancel);
     assert_eq!(shown_section().as_deref(), Some(PREFERENCES_APPEARANCE));
     // Apply: saved and applied
     CHROME.set(0);
-    run(Some(PREFERENCES_APPEARANCE), Some(set_fields), APP_RESPONSE_OK);
+    run(Some(PREFERENCES_APPEARANCE), Some(set_fields), ResponseType::Ok);
     let app = world().0;
     assert_eq!(app.default_editor_mode.get(), EditorMode::Vim);
     assert_eq!(app.settings.get().color_column, 100);
@@ -254,10 +253,10 @@ fn dialog() {
     assert_eq!(s.timer_minutes, 25);
     assert!(s.clock_12h);
     // Shown again: the values saved
-    run(None, None, APP_RESPONSE_CANCEL);
+    run(None, None, ResponseType::Cancel);
     assert_eq!(shown_section().as_deref(), Some("clock"));
     // Use the current size, then Apply
-    run2(Some("window"), Some(go_window), 21, APP_RESPONSE_OK); // the loop runs the dialog again
+    run2(Some("window"), Some(go_window), ResponseType::Other(21), Some(ResponseType::Ok)); // the loop runs the dialog again
     let s = load_settings();
     assert_eq!(s.width, WIDTH_AT_CLICK.get().max(SETTINGS_MIN_WIDTH));
 }
@@ -271,7 +270,7 @@ fn lsp() {
     let lsp = PathBuf::from(dir).join("lsp.ini");
     assert!(!lsp.exists());
     OPENED.with_borrow_mut(String::clear);
-    run(Some("code"), None, 20);
+    run(Some("code"), None, ResponseType::Other(20));
     assert!(lsp.exists());
     let want = format!("[lsp.ini {}]", lsp.display());
     assert_eq!(OPENED.with_borrow(Clone::clone), want);
@@ -280,7 +279,7 @@ fn lsp() {
     // An open dialog: not shown again
     let (app, win) = world();
     let other = AppDialog::new(Some("Other"), Some(&win));
-    other.add_button("_Close", APP_RESPONSE_CLOSE);
+    other.add_button("_Close", ResponseType::Close);
     other.present();
     SHOWN_SECTION.set(None);
     preferences_show(app, Some("code"));

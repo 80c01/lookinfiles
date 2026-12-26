@@ -32,11 +32,12 @@ use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use crate::widgets::dialog::AppDialog;
 use gtk4::ffi as gtk;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{Entry, Label, TextBuffer, TextIter, TextSearchFlags, TextTag, TextView, Widget};
 use std::rc::{Rc, Weak};
 
@@ -488,9 +489,9 @@ fn save_as(np: Np, path: &[u8]) {
 fn confirm_replace(np: Np, path: Vec<u8>) {
     let Some(app) = np.tab.app.get() else { return };
     let dlg = AppDialog::new(Some(&tr("Replace File")), app_window(app).as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Replace"), APP_RESPONSE_OK);
-    dlg.set_default_response(APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("_Replace"), ResponseType::Ok);
+    dlg.set_default_response(ResponseType::Cancel);
     let shown = String::from_utf8_lossy(&crate::core::remote_path::display(app, &path)).into_owned();
     let label = Label::new(Some(&tr("%s already exists. Replace it?").replacen("%s", &shown, 1)));
     label.set_wrap(true);
@@ -503,7 +504,7 @@ fn confirm_replace(np: Np, path: Vec<u8>) {
     let held = NpRef::of(np);
     dlg.connect_response(move |dlg, response| {
         dlg.destroy();
-        if response == APP_RESPONSE_OK {
+        if response == ResponseType::Ok {
             held.with(|np| save_as(np, &path));
         }
     });

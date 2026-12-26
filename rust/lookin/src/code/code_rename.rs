@@ -20,14 +20,15 @@ use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib::{printf, strip, Arg};
-use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
+use crate::widgets::dialog::{is_open, AppDialog};
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::rc::Weak;
 
-const RESPONSE_RENAME: i32 = 1;
+const RESPONSE_RENAME: ResponseType = ResponseType::Other(1);
 
 struct RenameCtx {
     app: App,
@@ -127,7 +128,7 @@ fn show_rename_dialog(ctx: RenameCtx) {
         return;
     }
     let dialog = AppDialog::new(Some(&tr("Rename Symbol")), Some(&window));
-    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dialog.add_button(&tr("_Rename"), RESPONSE_RENAME);
     dialog.set_width(420);
     dialog.set_default_response(RESPONSE_RENAME);

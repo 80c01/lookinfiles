@@ -11,11 +11,12 @@ use crate::support::display::no_display;
 use crate::support::gui::{all_of, find, window};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, MAX_VIRTUAL_LAYOUTS};
 use lookin::core::view_modes::SortMode;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use lookin::workspace::session_bookmark::{session_bookmark_open, session_bookmark_save};
 use lookin::workspace::session_store::{session_load, session_save, session_snapshot_path, Session};
 use std::cell::{Cell, RefCell};
@@ -44,8 +45,8 @@ thread_local! {
     static WIN: RefCell<Option<gtk4::Window>> = const { RefCell::new(None) };
     /// text typed in the name entry, None: left
     static TYPED: Cell<Option<&'static str>> = const { Cell::new(None) };
-    /// APP_RESPONSE_* given to the dialog
-    static ANSWER: Cell<i32> = const { Cell::new(0) };
+    /// The response given to the dialog
+    static ANSWER: Cell<ResponseType> = const { Cell::new(ResponseType::None) };
     /// the labels of the last dialog, joined
     static SEEN: RefCell<Option<String>> = const { RefCell::new(None) };
     static DIALOGS: Cell<i32> = const { Cell::new(0) };
@@ -152,7 +153,7 @@ fn save() {
     std::fs::create_dir_all(&dir).unwrap();
     let app = new_app(&dir, true);
     TYPED.set(Some(" \t My work \t "));
-    ANSWER.set(APP_RESPONSE_OK);
+    ANSWER.set(ResponseType::Ok);
     run_save(app);
     assert_eq!(DIALOGS.get(), 1);
     assert!(seen().contains("[Name]"));
@@ -181,7 +182,7 @@ fn save_cancel_and_no_folder() {
     std::fs::create_dir_all(&dir).unwrap();
     let app = new_app(&dir, true);
     TYPED.set(Some("Kept"));
-    ANSWER.set(APP_RESPONSE_CANCEL);
+    ANSWER.set(ResponseType::Cancel);
     run_save(app);
     assert_eq!(DIALOGS.get(), 1);
     let xml = read_bookmarks();
@@ -195,7 +196,7 @@ fn save_cancel_and_no_folder() {
     app.workspaces[1].base_dir.set(Some(path_bytes(&second)));
     app.session_save_ws.set(5);
     TYPED.set(None);
-    ANSWER.set(APP_RESPONSE_OK);
+    ANSWER.set(ResponseType::Ok);
     run_save(app);
     assert_eq!(DIALOGS.get(), 2);
     let xml = read_bookmarks();
@@ -221,7 +222,7 @@ fn open_failures() {
         return;
     }
     let app = new_app(root(), true);
-    ANSWER.set(APP_RESPONSE_OK);
+    ANSWER.set(ResponseType::Ok);
     run_open(app, "/not/a/target");
     assert!(!app.session_open_target.is_set());
     assert_eq!(DIALOGS.get(), 1);

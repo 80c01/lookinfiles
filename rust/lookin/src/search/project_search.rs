@@ -27,13 +27,12 @@ use crate::search::text_search::{
 };
 use crate::widgets::dialog::{is_open, AppDialog};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-const RESPONSE_SEARCH: i32 = 1;
-// AppResponse of dialog.h
-use crate::widgets::dialog::APP_RESPONSE_CANCEL;
+const RESPONSE_SEARCH: ResponseType = ResponseType::Other(1);
 // TextSearchStop
 use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
 // text_search.rs, code_index.rs
@@ -428,7 +427,7 @@ fn on_key_pressed(p: &Prompt, keyval: gdk::Key, state: gdk::ModifierType) -> gli
     glib::Propagation::Proceed
 }
 
-fn on_response(p: &Prompt, response: i32) {
+fn on_response(p: &Prompt, response: ResponseType) {
     if response == RESPONSE_SEARCH && prompt_error(p).is_some() {
         return; // the error stays shown
     }
@@ -493,7 +492,7 @@ fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     let window = app_window(app);
     let title = if notes { tr("Search in Notes") } else { tr("Search in Files") };
     let dialog = AppDialog::new(Some(title.as_str()), window.as_ref());
-    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
     let search: gtk4::Widget = dialog.add_button(&tr("_Search"), RESPONSE_SEARCH).upcast();
     search.add_css_class("suggested-action");
     dialog.set_default_response(RESPONSE_SEARCH);

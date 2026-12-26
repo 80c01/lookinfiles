@@ -16,9 +16,10 @@ use crate::explorer::file_moves::{
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row};
 use crate::gettext::tr;
 use crate::glib::{self as g, basename, build_filename, dirname, path_bytes, path_from_bytes, strip};
-use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
+use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -50,9 +51,13 @@ fn box_with_margins() -> gtk4::Box {
 /// Present dlg, run focus_in (focus and selection), then wait in a nested
 /// main loop until a response that accept takes (true) is chosen; the
 /// response, the dialog destroyed
-fn run_until(dlg: &AppDialog, focus_in: impl FnOnce(), accept: impl Fn(i32) -> bool + 'static) -> i32 {
+fn run_until(
+    dlg: &AppDialog,
+    focus_in: impl FnOnce(),
+    accept: impl Fn(ResponseType) -> bool + 'static,
+) -> ResponseType {
     let main_loop = glib::MainLoop::new(None, false);
-    let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
+    let response = Rc::new(Cell::new(ResponseType::Cancel));
     let id = dlg.connect_response(glib::clone!(
         #[strong]
         main_loop,
@@ -85,12 +90,12 @@ fn run_dialog(
     entry_text: Option<&str>,
     select_stem: bool,
     ok_label: &str,
-) -> (i32, Option<Vec<u8>>) {
+) -> (ResponseType, Option<Vec<u8>>) {
     let dlg = AppDialog::new(Some(title), parent);
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(ok_label, APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(ok_label, ResponseType::Ok);
     // Confirmations (no entry) default to Cancel, like the other delete dialogs
-    dlg.set_default_response(if entry_text.is_none() { APP_RESPONSE_CANCEL } else { APP_RESPONSE_OK });
+    dlg.set_default_response(if entry_text.is_none() { ResponseType::Cancel } else { ResponseType::Ok });
     let bx = box_with_margins();
 
     let label = gtk4::Label::new(Some(message));
@@ -117,20 +122,20 @@ fn run_dialog(
                 entry.select_region(0, end);
             }
             _ => {
-                if let Some(cancel) = dlg.widget_for_response(APP_RESPONSE_CANCEL) {
+                if let Some(cancel) = dlg.widget_for_response(ResponseType::Cancel) {
                     cancel.grab_focus();
                 }
             }
         },
         |_| true,
     );
-    let result = entry.filter(|_| response == APP_RESPONSE_OK).map(|e| stripped(&e)).filter(|t| !t.is_empty());
+    let result = entry.filter(|_| response == ResponseType::Ok).map(|e| stripped(&e)).filter(|t| !t.is_empty());
     (response, result)
 }
 
 fn show_error(parent: Option<&gtk4::Window>, title: &str, message: &str) {
     let dlg = AppDialog::new(Some(title), parent);
-    dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
+    dlg.add_button(&tr("_Close"), ResponseType::Close);
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
     label.set_margin_top(14);
@@ -230,10 +235,10 @@ fn mark_invalid(entry: &gtk4::Entry) {
 fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let title = if is_folder { tr("New Folder") } else { tr("New File") };
     let dlg = AppDialog::new(Some(&title), app.window.get().as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&tr("_Create"), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    let ok = dlg.add_button(&tr("_Create"), ResponseType::Ok);
     ok.add_css_class("suggested-action");
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     dlg.set_width(480);
 
     let bx = box_with_margins();
@@ -261,8 +266,8 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
         made,
         #[upgrade_or]
         true,
-        move |r: i32| {
-            if r != APP_RESPONSE_OK {
+        move |r: ResponseType| {
+            if r != ResponseType::Ok {
                 return true;
             }
             let name = stripped(&name_entry);
@@ -295,7 +300,7 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
         accept,
     );
     let made = made.take();
-    if response != APP_RESPONSE_OK {
+    if response != ResponseType::Ok {
         return None;
     }
     made
@@ -356,7 +361,7 @@ pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
     let title = if is_dir { tr("Rename Folder") } else { tr("Rename File") };
     let (response, new_name) =
         run_dialog(window.as_ref(), &title, &message, Some(&text(&old_name)), !is_dir, &tr("_Rename"));
-    let new_name = new_name.filter(|n| response == APP_RESPONSE_OK && *n != old_name)?;
+    let new_name = new_name.filter(|n| response == ResponseType::Ok && *n != old_name)?;
     let new_path = build_filename(&dirname(&path), &new_name);
     let cannot = tr("Cannot Rename");
     if !is_valid_name(&new_name) {
@@ -400,7 +405,7 @@ pub fn file_action_trash_selected(app: App) -> Option<Vec<u8>> {
     let title = if is_dir { tr("Delete Folder") } else { tr("Delete File") };
     let ok_label = if remote { tr("_Delete") } else { tr("_Move to Trash") };
     let (response, _) = run_dialog(window.as_ref(), &title, &message, None, false, &ok_label);
-    if response != APP_RESPONSE_OK {
+    if response != ResponseType::Ok {
         return None;
     }
     let (result, format) = if remote {

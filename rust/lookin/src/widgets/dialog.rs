@@ -17,25 +17,10 @@ use gtk4::glib;
 use gtk4::glib::translate::from_glib_borrow;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
+use gtk4::ResponseType;
 use std::ffi::c_int;
 
 use gtk4::ffi::GtkWindow;
-
-/// AppResponse
-pub const APP_RESPONSE_REJECT: i32 = -2;
-pub const APP_RESPONSE_OK: i32 = -5;
-pub const APP_RESPONSE_CANCEL: i32 = -6;
-pub const APP_RESPONSE_CLOSE: i32 = -7;
-pub const APP_RESPONSE_YES: i32 = -8;
-pub const APP_RESPONSE_NO: i32 = -9;
-pub const APP_RESPONSE_APPLY: i32 = -10;
-
-use gtk4::ffi::GTK_RESPONSE_CANCEL as RESPONSE_CANCEL;
-use gtk4::ffi::GTK_RESPONSE_DELETE_EVENT as RESPONSE_DELETE_EVENT;
-use gtk4::ffi::GTK_RESPONSE_NO as RESPONSE_NO;
-/// APP_RESPONSE_* of dialog.h
-use gtk4::ffi::GTK_RESPONSE_NONE as RESPONSE_NONE;
-use gtk4::ffi::GTK_RESPONSE_REJECT as RESPONSE_REJECT;
 
 mod imp {
     use super::*;
@@ -52,7 +37,7 @@ mod imp {
         pub content_area: OnceCell<gtk4::Box>,
         pub action_area: OnceCell<gtk4::Box>,
         /// The response of each button added
-        pub responses: RefCell<Vec<(glib::WeakRef<gtk4::Widget>, i32)>>,
+        pub responses: RefCell<Vec<(glib::WeakRef<gtk4::Widget>, ResponseType)>>,
         /// A child of the action area (not referenced)
         pub default_button: glib::WeakRef<gtk4::Widget>,
         /// The default button got "suggested-action" from this dialog
@@ -72,8 +57,9 @@ mod imp {
     impl ObjectImpl for AppDialog {
         fn signals() -> &'static [Signal] {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
-            SIGNALS
-                .get_or_init(|| vec![Signal::builder("response").param_types([i32::static_type()]).run_last().build()])
+            SIGNALS.get_or_init(|| {
+                vec![Signal::builder("response").param_types([ResponseType::static_type()]).run_last().build()]
+            })
         }
 
         fn constructed(&self) {
@@ -122,7 +108,7 @@ mod imp {
             keys.connect_key_pressed(move |_, keyval, _, _| {
                 if keyval == gtk4::gdk::Key::Escape {
                     if let Some(d) = weak.upgrade() {
-                        d.response(RESPONSE_DELETE_EVENT);
+                        d.response(ResponseType::DeleteEvent);
                     }
                     return glib::Propagation::Stop;
                 }
@@ -186,8 +172,8 @@ fn update_interactive_layer(overlay: &gtk4::Overlay) {
 
 /// The default button is the primary one (blue), unless it only dismisses
 /// the dialog (destructive confirmations default to Cancel)
-fn is_dismiss_response(response: i32) -> bool {
-    matches!(response, RESPONSE_CANCEL | RESPONSE_NO | RESPONSE_REJECT | RESPONSE_DELETE_EVENT)
+fn is_dismiss_response(response: ResponseType) -> bool {
+    matches!(response, ResponseType::Cancel | ResponseType::No | ResponseType::Reject | ResponseType::DeleteEvent)
 }
 
 /// Overlay to use as the main window's child, around its content
@@ -203,11 +189,11 @@ pub fn is_open(window: &impl IsA<gtk4::Window>) -> bool {
     window_overlay(window.upcast_ref()).is_some_and(|o| !shown_dialogs(&o).is_empty())
 }
 
-/// Answer the topmost dialog of the window with APP_RESPONSE_DELETE_EVENT
+/// Answer the topmost dialog of the window with ResponseType::DeleteEvent
 pub fn dismiss_top(window: &impl IsA<gtk4::Window>) {
     let top = window_overlay(window.upcast_ref()).and_then(|o| shown_dialogs(&o).pop());
     if let Some(top) = top {
-        top.response(RESPONSE_DELETE_EVENT);
+        top.response(ResponseType::DeleteEvent);
     }
 }
 
@@ -232,7 +218,7 @@ impl AppDialog {
     }
 
     /// Add a button (label with mnemonic) emitting response when clicked
-    pub fn add_button(&self, label: &str, response: i32) -> gtk4::Button {
+    pub fn add_button(&self, label: &str, response: ResponseType) -> gtk4::Button {
         let button = gtk4::Button::with_mnemonic(label);
         self.imp().responses.borrow_mut().push((button.upcast_ref::<gtk4::Widget>().downgrade(), response));
         let weak = self.downgrade();
@@ -246,12 +232,12 @@ impl AppDialog {
     }
 
     /// The response of a button added, None for another widget
-    fn response_of(&self, w: &gtk4::Widget) -> Option<i32> {
+    fn response_of(&self, w: &gtk4::Widget) -> Option<ResponseType> {
         self.imp().responses.borrow().iter().find(|(b, _)| b.upgrade().as_ref() == Some(w)).map(|(_, r)| *r)
     }
 
     /// The button of response, None when none
-    pub fn widget_for_response(&self, response: i32) -> Option<gtk4::Widget> {
+    pub fn widget_for_response(&self, response: ResponseType) -> Option<gtk4::Widget> {
         let mut child = self.imp().action_area.get().unwrap().first_child();
         while let Some(c) = child {
             if self.response_of(&c) == Some(response) {
@@ -263,7 +249,7 @@ impl AppDialog {
     }
 
     /// Button activated by Enter (in entries with activates-default)
-    pub fn set_default_response(&self, response: i32) {
+    pub fn set_default_response(&self, response: ResponseType) {
         let imp = self.imp();
         if let Some(old) = imp.default_button.upgrade() {
             if imp.default_auto_suggested.get() {
@@ -295,15 +281,15 @@ impl AppDialog {
     }
 
     /// Emit "response"
-    pub fn response(&self, response: i32) {
+    pub fn response(&self, response: ResponseType) {
         self.emit_by_name::<()>("response", &[&response]);
     }
 
     /// Call f(dialog, response) on each response
-    pub fn connect_response<F: Fn(&AppDialog, i32) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+    pub fn connect_response<F: Fn(&AppDialog, ResponseType) + 'static>(&self, f: F) -> glib::SignalHandlerId {
         self.connect_local("response", false, move |args| {
             let d = args[0].get::<AppDialog>().ok()?;
-            f(&d, args[1].get::<i32>().unwrap_or(RESPONSE_NONE));
+            f(&d, args[1].get::<ResponseType>().unwrap_or(ResponseType::None));
             None
         })
     }
@@ -389,9 +375,9 @@ impl AppDialog {
     /// Present the dialog, focus `focus` (if any) and wait in a nested main
     /// loop until a response is chosen. Returns it; the caller destroys the
     /// dialog.
-    pub fn run(&self, focus: Option<&impl IsA<gtk4::Widget>>) -> i32 {
+    pub fn run(&self, focus: Option<&impl IsA<gtk4::Widget>>) -> ResponseType {
         let main_loop = glib::MainLoop::new(None, false);
-        let response = std::rc::Rc::new(std::cell::Cell::new(RESPONSE_NONE));
+        let response = std::rc::Rc::new(std::cell::Cell::new(ResponseType::None));
         let id = {
             let (main_loop, response) = (main_loop.clone(), response.clone());
             self.connect_response(move |_, r| {

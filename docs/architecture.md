@@ -1031,7 +1031,7 @@ Layers, from bottom to top
   card over a dimmed layer (window-level `GtkOverlay` made by the entry point with
   `window_overlay_new()`). GtkDialog-like API: `AppDialog::new()`,
   `add_button()`, `connect_response()`, `run()`, `present()`. Escape answers
-  `APP_RESPONSE_DELETE_EVENT`; the caller removes it with `destroy()`.
+  `ResponseType::DeleteEvent`; the caller removes it with `destroy()`.
   While one is open, window shortcuts are off (`is_open()`).
 - `app_events` — event bus (`app_emit()`), see "Notifying the chrome" below;
   `notice()` shows a short message in the explorer bar (with Undo when asked).

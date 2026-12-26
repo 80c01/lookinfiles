@@ -7,7 +7,7 @@ use super::{layouts_apply, layouts_capture};
 use crate::core::app_types::App;
 use crate::gettext::{ctr, tr};
 use crate::glib::{self as g, strip};
-use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
+use crate::widgets::dialog::AppDialog;
 use crate::workspace::layout_store::{
     layout_store_builtin_default, layout_store_default_path, layout_store_find, layout_store_load,
     layout_store_load_default, layout_store_presets, layout_store_put, layout_store_remove, layout_store_save,
@@ -15,11 +15,12 @@ use crate::workspace::layout_store::{
 };
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const RESPONSE_SAVE: i32 = 1;
-const RESPONSE_DELETE: i32 = 2;
+const RESPONSE_SAVE: ResponseType = ResponseType::Other(1);
+const RESPONSE_DELETE: ResponseType = ResponseType::Other(2);
 
 /// Text of bytes (lossy UTF-8)
 fn text(b: &[u8]) -> String {
@@ -35,23 +36,23 @@ fn margins(w: &impl IsA<gtk4::Widget>) {
 
 fn confirm(app: App, title: &str, message: &str, ok_label: &str) -> bool {
     let dlg = AppDialog::new(Some(title), app.window.get().as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(ok_label, APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(ok_label, ResponseType::Ok);
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
     label.set_max_width_chars(50);
     label.set_xalign(0.0);
     margins(&label);
     dlg.content_area().append(&label);
-    dlg.set_default_response(APP_RESPONSE_CANCEL);
-    let resp = dlg.run(dlg.widget_for_response(APP_RESPONSE_CANCEL).as_ref());
+    dlg.set_default_response(ResponseType::Cancel);
+    let resp = dlg.run(dlg.widget_for_response(ResponseType::Cancel).as_ref());
     dlg.destroy();
-    resp == APP_RESPONSE_OK
+    resp == ResponseType::Ok
 }
 
 fn notice(app: App, title: &str, message: &str) {
     let dlg = AppDialog::new(Some(title), app.window.get().as_ref());
-    dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
+    dlg.add_button(&tr("_Close"), ResponseType::Close);
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
     margins(&label);
@@ -90,8 +91,8 @@ fn is_default_name(name: &str) -> bool {
 /// default layout). Returns the list index saved to (0 = default), or -1.
 fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> i32 {
     let dlg = AppDialog::new(Some(&tr("Save Layout")), app.window.get().as_ref());
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("_Save"), ResponseType::Ok);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     margins(&bx);
     let prompt = g::printf_strs(
@@ -108,11 +109,11 @@ fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> i32 {
     entry.set_activates_default(true);
     bx.append(&entry);
     dlg.content_area().append(&bx);
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     dlg.set_width(380);
 
     let mut name: Option<String> = None;
-    while dlg.run(Some(&entry)) == APP_RESPONSE_OK {
+    while dlg.run(Some(&entry)) == ResponseType::Ok {
         let typed = text(strip(entry.text().as_bytes()));
         if typed.is_empty() {
             continue;
@@ -262,7 +263,7 @@ fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: i32) {
         del.set_label(&if index == 0 { tr("_Reset Default") } else { tr("_Delete") });
         del.set_sensitive((index > 0 && !is_preset_index(d, index)) || (index == 0 && d.def.is_customized()));
     }
-    if let Some(ok) = dlg.widget_for_response(APP_RESPONSE_OK) {
+    if let Some(ok) = dlg.widget_for_response(ResponseType::Ok) {
         ok.set_sensitive(index >= 0);
     }
 }
@@ -282,9 +283,9 @@ pub fn layouts_show_dialog(app: App) {
     let dlg = AppDialog::new(Some(&tr("Workspace Layouts")), app.window.get().as_ref());
     dlg.add_button(&tr("_Delete"), RESPONSE_DELETE).add_css_class("destructive-action");
     dlg.add_button(&tr("_Save Current…"), RESPONSE_SAVE);
-    dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
-    dlg.add_button(&tr("_Apply"), APP_RESPONSE_OK).add_css_class("suggested-action");
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Close"), ResponseType::Close);
+    dlg.add_button(&tr("_Apply"), ResponseType::Ok).add_css_class("suggested-action");
+    dlg.set_default_response(ResponseType::Ok);
     dlg.set_width(480);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
@@ -322,7 +323,7 @@ pub fn layouts_show_dialog(app: App) {
     list.connect_row_activated(glib::clone!(
         #[weak]
         dlg,
-        move |_, _| dlg.response(APP_RESPONSE_OK)
+        move |_, _| dlg.response(ResponseType::Ok)
     ));
     fill_list(&list, &d, 0);
 
@@ -366,10 +367,10 @@ pub fn layouts_show_dialog(app: App) {
                 save_store(app, &d.borrow());
                 fill_list(&list, &d, index - 1);
             }
-        } else if let (APP_RESPONSE_OK, Some(l)) = (resp, l) {
+        } else if let (ResponseType::Ok, Some(l)) = (resp, l) {
             to_apply = Some(l);
             break;
-        } else if resp != APP_RESPONSE_OK {
+        } else if resp != ResponseType::Ok {
             break;
         }
     }

@@ -14,11 +14,9 @@ use crate::widgets::dialog::AppDialog;
 use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::Cell;
 use std::rc::Rc;
-
-use crate::widgets::dialog::APP_RESPONSE_CLOSE;
-pub(crate) use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 pub(crate) use crate::notes::note_types::NOTE_TYPE_COUNT;
 
@@ -30,16 +28,16 @@ fn stripped(text: &str) -> &str {
 /// The dialog with Cancel and OK (ok_btn_text, or "_OK")
 fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, ok_btn_text: Option<&str>) -> AppDialog {
     let dlg = AppDialog::new(title, parent);
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&ok_btn_text.map_or_else(|| tr("_OK"), str::to_string), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&ok_btn_text.map_or_else(|| tr("_OK"), str::to_string), ResponseType::Ok);
     dlg
 }
 
 /// Present the dialog, then after (the focus), and wait until a response
 /// is chosen
-fn run(dlg: &AppDialog, after: impl FnOnce()) -> i32 {
+fn run(dlg: &AppDialog, after: impl FnOnce()) -> ResponseType {
     let main_loop = glib::MainLoop::new(None, false);
-    let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
+    let response = Rc::new(Cell::new(ResponseType::Cancel));
     let id = {
         let (main_loop, response) = (main_loop.clone(), response.clone());
         dlg.connect_response(move |_, r| {
@@ -135,7 +133,7 @@ pub(crate) fn notes_prompt_note(
     let init_title = init_title.map(|t| t.to_string());
 
     let dlg = dialog_new(Some(title), parent_win, Some(ok_btn_text));
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     let bx = notes_dialog_body(&dlg);
 
     bx.append(&start_label(&tr("Note Title:")));
@@ -225,7 +223,7 @@ pub(crate) fn notes_prompt_note(
     });
 
     let mut result = None;
-    if response == APP_RESPONSE_OK {
+    if response == ResponseType::Ok {
         let raw = entry.text();
         let trimmed = stripped(&raw);
         if !trimmed.is_empty() && !trimmed.contains('/') && !trimmed.contains('\\') {
@@ -262,7 +260,7 @@ pub(crate) fn notes_prompt_notebook(
     let init_name = init_name.map(|n| n.to_string());
 
     let dlg = dialog_new(Some(title), parent_win, Some(ok_btn_text));
-    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_default_response(ResponseType::Ok);
     let bx = notes_dialog_body(&dlg);
 
     // 1. Notebook Name
@@ -323,7 +321,7 @@ pub(crate) fn notes_prompt_notebook(
     });
 
     let mut result = None;
-    if response == APP_RESPONSE_OK {
+    if response == ResponseType::Ok {
         let raw = name_entry.text();
         let trimmed = stripped(&raw);
         if !trimmed.is_empty() && !trimmed.contains('/') && !trimmed.contains('\\') && trimmed != "." && trimmed != ".."
@@ -348,10 +346,10 @@ fn message_dialog(app: Option<App>, title: &str, message: &[u8]) -> (AppDialog, 
 pub(crate) fn notes_confirm(app: App, title: &str, message: &[u8], ok_label: &str, destructive: bool) -> bool {
     let app = Some(app);
     let (dlg, lbl) = message_dialog(app, title, message);
-    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok_btn = dlg.add_button(ok_label, APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    let ok_btn = dlg.add_button(ok_label, ResponseType::Ok);
     ok_btn.add_css_class(if destructive { "destructive-action" } else { "suggested-action" });
-    dlg.set_default_response(if destructive { APP_RESPONSE_CANCEL } else { APP_RESPONSE_OK });
+    dlg.set_default_response(if destructive { ResponseType::Cancel } else { ResponseType::Ok });
 
     let bx = notes_dialog_body(&dlg);
     lbl.set_max_width_chars(55);
@@ -360,14 +358,14 @@ pub(crate) fn notes_confirm(app: App, title: &str, message: &[u8], ok_label: &st
 
     let response = run(&dlg, || {});
     dlg.destroy();
-    response == APP_RESPONSE_OK
+    response == ResponseType::Ok
 }
 
 /// Information message with a single Close button
 pub(crate) fn notes_notice(app: App, title: &str, message: &[u8]) {
     let app = Some(app);
     let (dlg, lbl) = message_dialog(app, title, message);
-    dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
+    dlg.add_button(&tr("_Close"), ResponseType::Close);
     let bx = notes_dialog_body(&dlg);
     lbl.set_xalign(0.0);
     bx.append(&lbl);

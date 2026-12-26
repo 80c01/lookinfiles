@@ -53,6 +53,7 @@ use crate::widgets::focus_route;
 use crate::widgets::minimap::{self, minimap_update_visibility};
 use crate::widgets::pane_geometry::PaneZone;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -60,7 +61,6 @@ pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_
 
 use crate::core::file_types::FILE_SNIFF_BYTES;
 pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 // PaneZone (pane_geometry.rs)
 
 /// Opens a file in a page of its own; false: not its kind of file
@@ -896,8 +896,8 @@ pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
     }
     let window = app_window(app);
     let dlg = AppDialog::new(Some(&tr("Unsaved Changes")), window.as_ref());
-    let cancel = dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("Close _Without Saving"), APP_RESPONSE_OK);
+    let cancel = dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("Close _Without Saving"), ResponseType::Ok);
     let message =
         crate::glib::printf_s(&tr("%s has unsaved changes. Close anyway?"), or_null(tab_name(tab).as_deref()));
     let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&message)));
@@ -910,11 +910,11 @@ pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
     label.set_margin_end(16);
     dlg.content_area().append(&label);
     // Destructive choice: Enter keeps the changes
-    dlg.set_default_response(APP_RESPONSE_CANCEL);
+    dlg.set_default_response(ResponseType::Cancel);
 
     let response = dlg.run(Some(&cancel));
     dlg.destroy();
-    response == APP_RESPONSE_OK
+    response == ResponseType::Ok
 }
 
 /// Close tab (asked first when it has unsaved changes) and free it

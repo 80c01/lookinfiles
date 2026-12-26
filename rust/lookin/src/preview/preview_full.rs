@@ -15,8 +15,8 @@ use crate::glib::{format_size, printf, Arg};
 use crate::gtk_glue::set_rust_data;
 use crate::preview::preview_doc::PreviewDoc;
 use crate::widgets::dialog::AppDialog;
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_long;
 use std::path::{Path, PathBuf};
@@ -98,13 +98,13 @@ fn confirm_large(pf: &PreviewFull) -> bool {
     label.set_margin_end(16);
     let window = pf.app.window.get();
     let dlg = AppDialog::new(Some(&tr("Load Whole File")), window.as_ref());
-    let cancel = dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Load"), APP_RESPONSE_OK);
+    let cancel = dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("_Load"), ResponseType::Ok);
     dlg.content_area().append(&label);
-    dlg.set_default_response(APP_RESPONSE_CANCEL);
+    dlg.set_default_response(ResponseType::Cancel);
     let response = dlg.run(Some(&cancel));
     dlg.destroy();
-    response == APP_RESPONSE_OK
+    response == ResponseType::Ok
 }
 
 fn on_load_clicked(pf: &PreviewFull) {

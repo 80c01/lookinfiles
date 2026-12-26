@@ -30,17 +30,16 @@ use crate::workspace::session_store::RecentList;
 use gtk4::ffi as gtk;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_char;
 use std::rc::{Rc, Weak};
 
-const RESPONSE_SHOW: i32 = 1;
-const RESPONSE_EDIT: i32 = 2;
+const RESPONSE_SHOW: ResponseType = ResponseType::Other(1);
+const RESPONSE_EDIT: ResponseType = ResponseType::Other(2);
 const MAX_SHOWN: usize = 200;
-// AppResponse of dialog.h
-use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 const G_FILE_TEST_EXISTS: i32 = gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32;
 use crate::code::code_index::CODE_INDEX_MAX_FILES;
 
@@ -361,7 +360,7 @@ fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib:
         }
         Key::Escape => {
             if let Some(d) = p.dialog.upgrade() {
-                d.response(APP_RESPONSE_CANCEL);
+                d.response(ResponseType::Cancel);
             }
             return glib::Propagation::Stop;
         }
@@ -394,7 +393,7 @@ fn destroy_dialog(p: &Picker) {
 fn picker_new(app: App, title: &str, placeholder: &str) -> Rc<Picker> {
     let window = app_window(app);
     let dialog = AppDialog::new(Some(title), window.as_ref());
-    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dialog.add_button(&tr("_Edit"), RESPONSE_EDIT);
     dialog.add_button(&tr("_Open"), RESPONSE_SHOW);
     dialog.set_width(640);

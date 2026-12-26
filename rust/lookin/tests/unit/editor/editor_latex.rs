@@ -26,6 +26,7 @@ use crate::support::{iterate, setenv, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::glib::{self, ControlFlow};
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use gtk4::{Entry, Label, ScrolledWindow, TextBuffer, TextIter, TextView, Window};
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
@@ -66,7 +67,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // src/widgets/dialog.h
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 thread_local! {
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -636,8 +636,8 @@ fn drive(win: &Window) -> ControlFlow {
         entry.set_text(typed);
     }
     match DIALOG_ANSWER.get() {
-        0 => dialog.response(APP_RESPONSE_OK),
-        1 => dialog.response(APP_RESPONSE_CANCEL),
+        0 => dialog.response(ResponseType::Ok),
+        1 => dialog.response(ResponseType::Cancel),
         2 => emit(&find::<gtk4::Text>(&entry).unwrap(), "activate"), // Enter
         3 => dismiss_top(win),
         _ => {}

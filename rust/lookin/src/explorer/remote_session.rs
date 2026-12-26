@@ -19,12 +19,12 @@ use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES};
 /// SSH_ASKPASS_CONFIRM / NOTICE
 const ASK_CONFIRM: c_int = 1;
 const ASK_NOTICE: c_int = 2;
@@ -130,16 +130,16 @@ fn show_prompt_dialog(app: App, notice_only: bool, confirm: bool, prompt: &[u8],
     };
     let dlg = if confirm {
         let d = AppDialog::new(Some(&tr("SSH Confirmation")), Some(&window));
-        d.add_button(&tr("_No"), APP_RESPONSE_NO);
-        d.add_button(&tr("_Yes"), APP_RESPONSE_YES);
+        d.add_button(&tr("_No"), ResponseType::No);
+        d.add_button(&tr("_Yes"), ResponseType::Yes);
         d
     } else {
         let d = AppDialog::new(Some(&tr("SSH Authentication")), Some(&window));
-        d.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
-        d.add_button(&tr("_OK"), APP_RESPONSE_OK);
+        d.add_button(&tr("_Cancel"), ResponseType::Cancel);
+        d.add_button(&tr("_OK"), ResponseType::Ok);
         d
     };
-    dlg.set_default_response(if confirm { APP_RESPONSE_YES } else { APP_RESPONSE_OK });
+    dlg.set_default_response(if confirm { ResponseType::Yes } else { ResponseType::Ok });
     dlg.set_width(440);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     bx.set_margin_top(14);
@@ -167,9 +167,9 @@ fn show_prompt_dialog(app: App, notice_only: bool, confirm: bool, prompt: &[u8],
         move |dlg, response| {
             let Some(reply) = reply.take() else { return };
             match &entry {
-                None => reply.send((response == APP_RESPONSE_YES).then_some(c"yes")),
+                None => reply.send((response == ResponseType::Yes).then_some(c"yes")),
                 Some(e) => {
-                    let secret = (response == APP_RESPONSE_OK).then(|| crate::glib::cstring(e.text().as_bytes()));
+                    let secret = (response == ResponseType::Ok).then(|| crate::glib::cstring(e.text().as_bytes()));
                     reply.send(secret.as_deref());
                     e.set_text(""); // the secret is not kept
                 }

@@ -32,9 +32,9 @@ use crate::glib::{
 use crate::notes::notebook_icons::{bookmark_folder_icon_normalize, BOOKMARK_FOLDER_ICON_DEFAULT};
 use crate::search::deep_search_store::{deep_search_store_remove, deep_search_target_id};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT};
-use crate::widgets::dialog::{APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 use crate::workspace::session_store::{session_snapshot_remove, session_target_id};
 use gtk4::glib;
+use gtk4::ResponseType;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -571,7 +571,7 @@ struct ItemDialog<'a> {
 
 /// bookmark_item_dialog() with the parent folder chosen among the folders
 /// outside `exclude`; icon (folders) is updated with the one chosen
-fn bm_run_item_dialog(app: App, d: &ItemDialog, icon: Option<&mut &'static str>) -> (i32, Option<DialogOut>) {
+fn bm_run_item_dialog(app: App, d: &ItemDialog, icon: Option<&mut &'static str>) -> (ResponseType, Option<DialogOut>) {
     let (ids, labels) = bm_folder_choices(app, d.exclude);
     let selected = ids.iter().position(|&id| id == d.parent).unwrap_or(0) as u32;
     let spec = BookmarkDialogSpec {
@@ -586,7 +586,7 @@ fn bm_run_item_dialog(app: App, d: &ItemDialog, icon: Option<&mut &'static str>)
         folder: selected,
     };
     let (resp, out) = bookmark_item_dialog(app, &spec);
-    let out = out.filter(|_| resp == APP_RESPONSE_OK).map(|o| {
+    let out = out.filter(|_| resp == ResponseType::Ok).map(|o| {
         if let (Some(inout), Some(chosen)) = (icon, o.icon) {
             *inout = chosen;
         }
@@ -761,7 +761,7 @@ fn bm_edit_node(app: App, at: &[usize], allow_remove: bool) {
         exclude: if folder { id } else { 0 },
     };
     let (resp, out) = bm_run_item_dialog(app, &d, Some(&mut icon));
-    if resp == APP_RESPONSE_REJECT {
+    if resp == ResponseType::Reject {
         // The dialog may have changed the tree: the item where it is now
         if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
             bm_delete_node(app, &at, false);

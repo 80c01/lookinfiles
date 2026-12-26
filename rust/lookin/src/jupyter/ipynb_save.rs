@@ -19,13 +19,11 @@ use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
 use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::rc::Rc;
 use std::time::Duration;
 
 const SAVE_DELAY_MS: u64 = 1000;
-
-// AppResponse (dialog.h)
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK};
 
 /// The translated format with its one %s replaced by s
 fn printf_s(format: &str, s: &str) -> String {
@@ -113,7 +111,7 @@ pub fn dialog_body(dlg: &AppDialog) -> gtk4::Box {
 struct Dialog(AppDialog);
 
 impl Dialog {
-    fn new(t: &IpynbTab, title: &str, buttons: &[(&str, i32)], default: i32) -> Dialog {
+    fn new(t: &IpynbTab, title: &str, buttons: &[(&str, ResponseType)], default: ResponseType) -> Dialog {
         let window = t.app().window.get();
         let dlg = AppDialog::new(Some(title), window.as_ref());
         for &(label, response) in buttons {
@@ -129,7 +127,7 @@ impl Dialog {
     }
 
     /// Shown until a response, focus (else the button of response) focused
-    fn run(&self, focus: Option<&gtk4::Widget>, button: i32) -> i32 {
+    fn run(&self, focus: Option<&gtk4::Widget>, button: ResponseType) -> ResponseType {
         let focus = focus.cloned().or_else(|| self.0.widget_for_response(button));
         self.0.run(focus.as_ref())
     }
@@ -173,11 +171,11 @@ fn confirm_replace(t: &IpynbTab, path: &str) -> bool {
     let dlg = Dialog::new(
         t,
         &tr("Replace File"),
-        &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Replace"), APP_RESPONSE_OK)],
-        APP_RESPONSE_CANCEL,
+        &[(&tr("_Cancel"), ResponseType::Cancel), (&tr("_Replace"), ResponseType::Ok)],
+        ResponseType::Cancel,
     );
     dialog_label(&dlg.body(), &printf_s(tr_static("%s already exists. Replace it?"), &path_display(t.app(), path)));
-    dlg.run(None, APP_RESPONSE_CANCEL) == APP_RESPONSE_OK
+    dlg.run(None, ResponseType::Cancel) == ResponseType::Ok
 }
 
 /// The tab edits the file at path from now on
@@ -221,8 +219,8 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
         let dlg = Dialog::new(
             t,
             &tr("Save Notebook"),
-            &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Save"), APP_RESPONSE_OK)],
-            APP_RESPONSE_OK,
+            &[(&tr("_Cancel"), ResponseType::Cancel), (&tr("_Save"), ResponseType::Ok)],
+            ResponseType::Ok,
         );
         let bx = dlg.body();
         dialog_label(&bx, &tr("File name (from the notebook's folder):"));
@@ -234,10 +232,10 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
         if let Some(p) = problem.take() {
             dialog_label(&bx, &p).add_css_class("error");
         }
-        let response = dlg.run(Some(entry.upcast_ref()), APP_RESPONSE_OK);
+        let response = dlg.run(Some(entry.upcast_ref()), ResponseType::Ok);
         text = entry.text().to_string();
         drop(dlg);
-        if response != APP_RESPONSE_OK || t.closed.get() {
+        if response != ResponseType::Ok || t.closed.get() {
             return false;
         }
 
@@ -282,23 +280,23 @@ pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
         t,
         &tr("Unsaved Notebook"),
         &[
-            (&tr("_Cancel"), APP_RESPONSE_CANCEL),
-            (&tr("Close _Without Saving"), APP_RESPONSE_NO),
-            (&tr("_Save…"), APP_RESPONSE_OK),
+            (&tr("_Cancel"), ResponseType::Cancel),
+            (&tr("Close _Without Saving"), ResponseType::No),
+            (&tr("_Save…"), ResponseType::Ok),
         ],
         // Destructive choice: Enter keeps the notebook
-        APP_RESPONSE_CANCEL,
+        ResponseType::Cancel,
     );
     dialog_label(
         &dlg.body(),
         &printf_s(tr_static("%s has never been saved. Save it before closing?"), &t.name.string().unwrap_or_default()),
     );
-    let response = dlg.run(None, APP_RESPONSE_CANCEL);
+    let response = dlg.run(None, ResponseType::Cancel);
     drop(dlg);
-    if response == APP_RESPONSE_OK {
+    if response == ResponseType::Ok {
         return ipynb_save_as(t);
     }
-    if response != APP_RESPONSE_NO {
+    if response != ResponseType::No {
         return false;
     }
     t.dirty.set(false); // given up
