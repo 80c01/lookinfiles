@@ -32,7 +32,7 @@ use lookin::canvas::canvas_page_private::CanvasPage;
 use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
+use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_notebooks::{page_file, page_set_file};
 use lookin::editor::editor_session::{editor_session_capture, editor_session_restore, editor_session_set_page_hook};
 use lookin::gtk_glue::{paned_frac_data, set_paned_frac_data};
@@ -715,7 +715,7 @@ fn restore_panel() {
     assert_pages(app, app.frame.notebook.widget(), "[preview*,file:$D/e.ipynb]");
     assert!(crate::support::editor::is_tab(app.editors.last_focused(), &list_tabs(&app.editors.tabs)[0]));
     for t in list_tabs(&app.editors.tabs) {
-        let first = editor_tab_of_path(app, &t.path.get().unwrap()).expect("a tab");
+        let first = app.editors.tab_of_path(&t.path.get().unwrap()).expect("a tab");
         assert_eq!(t.buffer.get(), first.buffer.get());
     }
     assert_eq!(

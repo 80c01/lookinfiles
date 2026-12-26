@@ -17,7 +17,6 @@ use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_contents;
-use crate::editor::editor::editor_tab_of_path;
 use crate::gettext::tr;
 use crate::glib::{canonicalize_filename, make_valid, printf, utf8_valid, Arg};
 use gtk4::prelude::*;
@@ -98,7 +97,7 @@ fn start_index_lookup(app: App, tab: &Tab, name: &str, message: CodeNavMessageFu
 
 /// Line of path, from its open tab (None: no tab, or past its end)
 fn read_line(app: App, path: &[u8], line: i32) -> Option<Vec<u8>> {
-    let buffer = editor_tab_of_path(app, path).and_then(|t| t.buffer())?;
+    let buffer = app.editors.tab_of_path(path).and_then(|t| t.buffer())?;
     if line >= buffer.line_count() {
         return None;
     }

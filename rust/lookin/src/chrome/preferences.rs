@@ -18,7 +18,7 @@ use crate::core::settings_store::SshChoice;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor::{editor_open, editor_set_all_preview_paused};
+use crate::editor::editor::editor_open;
 use crate::editor::editor_tagbar::editor_tagbar_set_shown;
 use crate::gettext::{tr, tr_static};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
@@ -605,7 +605,7 @@ impl Preferences {
                 ipynb_tab_set_tagbar_shown(app, s.tagbar);
             }
             if s.update_preview != old.update_preview {
-                editor_set_all_preview_paused(app, !s.update_preview);
+                app.editors.set_all_preview_paused(!s.update_preview);
                 // every tab: only when changed
             }
             if s.preview_tagbar != old.preview_tagbar {

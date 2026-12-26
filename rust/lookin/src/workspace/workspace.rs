@@ -72,7 +72,6 @@ use crate::workspace::layout_history::{
 use crate::workspace::layout_store::{
     layout_store_default_path, layout_store_load_default, term_layout_count, term_layout_parse, SavedLayout,
 };
-use crate::workspace::workspace_minimap::ws_minimap_update_size;
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, Paned, Widget};
 use std::cell::{Cell, RefCell};
@@ -756,7 +755,7 @@ pub fn workspace_add(app: App) {
     let def = load_default_layout();
     set_default_panels(app.workspaces.at(new_idx), &def);
     app.workspaces.count.set(app.workspaces.count.get() + 1);
-    ws_minimap_update_size(app);
+    app.workspaces.ws_minimap_update_size();
     workspace_switch(app, new_idx); // opens one terminal if term_vis
     apply_default_terminals(app, &def);
     layout_history_reset_current(app);
@@ -878,7 +877,7 @@ pub fn workspace_remove(app: App, idx: i32) {
     }
     app.workspaces.current.set(-1);
     app.workspaces.switching.set(false);
-    ws_minimap_update_size(app);
+    app.workspaces.ws_minimap_update_size();
     workspace_switch(app, target);
 }
 
@@ -898,23 +897,23 @@ pub fn workspace_set_preview_minimap(app: App, enabled: bool) {
     app.preview.minimap_set_enabled(enabled);
 }
 
-/// Redraw the minimap (a workspace's layout changed)
-pub fn workspace_minimap_redraw(app: App) {
-    if let Some(minimap) = app.workspaces.view_of().and_then(|v| v.minimap.upgrade()) {
-        minimap.queue_draw();
-    }
-}
-
 impl Workspaces {
+    /// Redraw the minimap (a workspace's layout changed)
+    pub fn minimap_redraw(&self) {
+        if let Some(minimap) = self.view_of().and_then(|v| v.minimap.upgrade()) {
+            minimap.queue_draw();
+        }
+    }
+
     /// Forget the minimap and the layout being applied (at exit)
     pub fn view_free(&self) {
         // After the main loop: no frame can run the tick callback any more
         drop(self.ext.take::<WorkspaceView>());
     }
-}
 
-/// The minimap and layout state is made (for the tests: gone after
-/// Workspaces::view_free())
-pub fn workspace_view_has_state(app: App) -> bool {
-    app.workspaces.view_of().is_some()
+    /// The minimap and layout state is made (for the tests: gone after
+    /// Workspaces::view_free())
+    pub fn view_has_state(&self) -> bool {
+        self.view_of().is_some()
+    }
 }

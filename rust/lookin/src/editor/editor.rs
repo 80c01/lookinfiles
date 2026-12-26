@@ -8,7 +8,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_paths::app_is_note;
 use crate::core::app_slots::Slot;
-use crate::core::app_types::{App, EditorTab, Tab, VirtualLayout};
+use crate::core::app_types::{App, EditorTab, Editors, Tab, VirtualLayout};
 use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
@@ -152,10 +152,12 @@ fn new_buffer() -> gtk4::TextBuffer {
     buffer
 }
 
-/// The tab whose container is child, if any
-fn tab_of_child(app: App, child: &impl IsA<gtk4::Widget>) -> Option<Tab> {
-    let child = child.upcast_ref::<gtk4::Widget>();
-    app.editors.open_tabs().into_iter().find(|t| t.container.get().as_ref() == Some(child))
+impl Editors {
+    /// The tab whose container is child, if any
+    fn tab_of_child(&self, child: &impl IsA<gtk4::Widget>) -> Option<Tab> {
+        let child = child.upcast_ref::<gtk4::Widget>();
+        self.open_tabs().into_iter().find(|t| t.container.get().as_ref() == Some(child))
+    }
 }
 
 /// The workspace shown
@@ -249,7 +251,7 @@ pub fn editor_current(app: App) -> Option<Tab> {
 
     let shown_tab = |nb: &gtk4::Notebook| {
         let child = nb.current_page().and_then(|p| nb.nth_page(Some(p)))?;
-        tab_of_child(app, &child)
+        app.editors.tab_of_child(&child)
     };
     if app.editors.panel.get().is_some_and(|b| b.get_visible()) {
         if let Some(t) = app.editors.notebooks().iter().find_map(&shown_tab) {
@@ -340,7 +342,7 @@ pub fn editor_set_open_hook(hook: EditorOpenHook) {
 /// The hook opens full (not open in an editor tab) in a page of its own
 fn open_by_hook(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool {
     let Some(hook) = *OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner()) else { return false };
-    if editor_tab_of_path(app, full).is_some() {
+    if app.editors.tab_of_path(full).is_some() {
         return false;
     }
     hook(app, name, full, dedicated)
@@ -362,7 +364,7 @@ pub fn open_dedicated(
     }
     open_text_file(app, name, Some(full));
     // None: media, too large, unreadable: previewed only
-    let tab = editor_tab_of_path(app, full)?;
+    let tab = app.editors.tab_of_path(full)?;
     if tab_notebook(app, &tab).is_some_and(|n| is_preview(app, &n)) {
         move_tab_dedicated(app, Some(&tab));
     }
@@ -381,7 +383,7 @@ fn show_tab_in_preview(app: App, tab: &Tab) {
     let Some(path) = tab.path() else { return };
     if app.workspaces.switching.get()
         || !tab.updates_preview()
-        || editor_preview_paused(app, Some(&path))
+        || app.editors.preview_paused(Some(&path))
         || preview_path(app).as_deref() == Some(&path)
     {
         return;
@@ -735,16 +737,18 @@ pub fn editor_close_other_views(app: App, tab: &Tab) -> i32 {
     closed
 }
 
-/// The tab of path (split: the view in use), None when not open
-pub fn editor_tab_of_path(app: App, path: &[u8]) -> Option<Tab> {
-    let want = crate::glib::canonicalize_filename(path, None);
-    for t in app.editors.open_tabs() {
-        let Some(have) = t.path() else { continue };
-        if crate::glib::canonicalize_filename(&have, None) == want {
-            return Some(view_active(&t)); // split: the view in use
+impl Editors {
+    /// The tab of path (split: the view in use), None when not open
+    pub fn tab_of_path(&self, path: &[u8]) -> Option<Tab> {
+        let want = crate::glib::canonicalize_filename(path, None);
+        for t in self.open_tabs() {
+            let Some(have) = t.path() else { continue };
+            if crate::glib::canonicalize_filename(&have, None) == want {
+                return Some(view_active(&t)); // split: the view in use
+            }
         }
+        None
     }
-    None
 }
 
 impl EditorTab {
@@ -768,7 +772,7 @@ impl EditorTab {
 /// Open path (when it is not open) with the cursor at line, index (bytes
 /// into the line): the tab, None when it cannot be edited
 pub fn editor_goto(app: App, path: &[u8], line: i32, index: i32) -> Option<Tab> {
-    let tab = match editor_tab_of_path(app, path) {
+    let tab = match app.editors.tab_of_path(path) {
         Some(tab) => {
             open_file(app, tab.name().as_deref(), tab.path().as_deref());
             Some(tab)
@@ -778,7 +782,7 @@ pub fn editor_goto(app: App, path: &[u8], line: i32, index: i32) -> Option<Tab> 
                 return None;
             }
             open_file(app, Some(crate::glib::basename(path)), Some(path));
-            editor_tab_of_path(app, path)
+            app.editors.tab_of_path(path)
         }
     };
     let tab = tab?;
@@ -829,7 +833,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: u32) {
             }
             editor_save_note(app, &t);
             app.preview.file_dirty.set(false);
-            if !editor_preview_paused(app, viewed.as_deref()) {
+            if !app.editors.preview_paused(viewed.as_deref()) {
                 app_emit(app, AppEvent::PreviewStale);
             }
             break;
@@ -837,7 +841,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: u32) {
     }
 
     if let Some(cur_child) = notebook.nth_page(Some(page_num)) {
-        if let Some(t) = tab_of_child(app, &cur_child) {
+        if let Some(t) = app.editors.tab_of_child(&cur_child) {
             set_last_focused(app, Some(&t));
             show_tab_in_preview(app, &t);
             tab_minimap_update(&t);
@@ -975,7 +979,7 @@ pub fn editor_close_page(app: App, page: i32) {
         return;
     }
     let Some(child) = target_notebook(app).and_then(|nb| nb.nth_page(Some(page as u32))) else { return };
-    if let Some(t) = tab_of_child(app, &child) {
+    if let Some(t) = app.editors.tab_of_child(&child) {
         editor_close(app, &t);
     }
 }
@@ -999,7 +1003,7 @@ pub fn detach_tabs(app: App) -> Option<gtk4::Widget> {
     if let Some(nb) = app.frame.notebook.get() {
         // Only the editor tabs leave: Preview, Git and References stay
         for p in (0..nb.n_pages()).rev() {
-            if nb.nth_page(Some(p)).is_some_and(|child| tab_of_child(app, &child).is_some()) {
+            if nb.nth_page(Some(p)).is_some_and(|child| app.editors.tab_of_child(&child).is_some()) {
                 nb.remove_page(Some(p));
             }
         }
@@ -1215,7 +1219,7 @@ pub fn editor_save_all_buffers(app: App) {
 /// its PDF once built).
 pub fn update_preview_after_save(app: App, tab: &Tab) {
     let path = tab.path();
-    if editor_preview_paused(app, path.as_deref()) {
+    if app.editors.preview_paused(path.as_deref()) {
         return;
     }
     if preview_path(app) != path {
@@ -1294,10 +1298,12 @@ impl EditorTab {
     }
 }
 
-/// Whether a tab of path paused its preview updates
-pub fn editor_preview_paused(app: App, path: Option<&[u8]>) -> bool {
-    let Some(path) = path else { return false };
-    app.editors.open_tabs().into_iter().any(|t| t.preview_paused.get() && t.path().as_deref() == Some(path))
+impl Editors {
+    /// Whether a tab of path paused its preview updates
+    pub fn preview_paused(&self, path: Option<&[u8]>) -> bool {
+        let Some(path) = path else { return false };
+        self.open_tabs().into_iter().any(|t| t.preview_paused.get() && t.path().as_deref() == Some(path))
+    }
 }
 
 /// Pause (or not) the preview updates of tab's file
@@ -1315,10 +1321,12 @@ pub fn editor_set_preview_paused(app: App, tab: &Tab, paused: bool) {
     }
 }
 
-/// Pause (or not) the preview updates of every tab
-pub fn editor_set_all_preview_paused(app: App, paused: bool) {
-    for t in app.editors.open_tabs() {
-        t.preview_paused.set(paused);
+impl Editors {
+    /// Pause (or not) the preview updates of every tab
+    pub fn set_all_preview_paused(&self, paused: bool) {
+        for t in self.open_tabs() {
+            t.preview_paused.set(paused);
+        }
     }
 }
 

@@ -16,7 +16,6 @@ use crate::core::app_events::emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::editor::editor::editor_tab_of_path;
 use crate::glib::canonicalize_filename;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
@@ -209,7 +208,7 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
 
 /// Highlight and underline the diagnostics of path in its open tab
 fn apply_diagnostics(app: App, path: &[u8]) {
-    if let Some(buffer) = editor_tab_of_path(app, path).and_then(|t| t.buffer()) {
+    if let Some(buffer) = app.editors.tab_of_path(path).and_then(|t| t.buffer()) {
         code_diag_apply_buffer(app, &buffer, path);
     }
 }
@@ -389,7 +388,7 @@ pub fn code_diag_count(app: App, tab: &Tab) -> (u32, u32) {
 /// The byte index of the 0-based character column in line of path, from
 /// its open tab (a closed file is not read: the column is taken as bytes)
 fn task_column_to_byte(app: App, path: &[u8], line: i32, column: i32) -> i32 {
-    let buf = editor_tab_of_path(app, path).and_then(|t| t.buffer());
+    let buf = app.editors.tab_of_path(path).and_then(|t| t.buffer());
     let Some(buf) = buf.filter(|_| column > 0) else { return column.max(0) };
     if line < 0 || line >= buf.line_count() {
         return column;

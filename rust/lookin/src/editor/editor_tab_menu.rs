@@ -11,8 +11,7 @@ use crate::core::path_copy::{copy_path, has_relative};
 use crate::core::vfs::vfs_is_remote;
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{
-    editor_close, editor_preview_paused, editor_set_mode, editor_set_preview_paused, editor_split_tab,
-    editor_toggle_line_numbers,
+    editor_close, editor_set_mode, editor_set_preview_paused, editor_split_tab, editor_toggle_line_numbers,
 };
 use crate::editor::editor_defs::TabAction;
 use crate::editor::editor_defs::*;
@@ -75,7 +74,7 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: TabAction) {
         TabAction::CopyRelative => copy(PathCopy::Relative),
         TabAction::CopyPath => copy(PathCopy::Absolute),
         TabAction::PreviewUpdates => {
-            editor_set_preview_paused(app, tab, !editor_preview_paused(app, path.as_deref()));
+            editor_set_preview_paused(app, tab, !app.editors.preview_paused(path.as_deref()));
         }
         TabAction::Reload => editor_watch_reload_interactive(app, tab),
         TabAction::CompareSaved => {
@@ -344,7 +343,7 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
         m.toggle_item(
             &trs("Update Preview"),
             None,
-            !editor_preview_paused(app, tab.path().as_deref()),
+            !app.editors.preview_paused(tab.path().as_deref()),
             TabAction::PreviewUpdates,
         );
     }

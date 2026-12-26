@@ -18,7 +18,7 @@ use gtk4::{DropDown, Label, ListView, SearchEntry, SingleSelection, Widget, Wind
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_workspace_symbols::code_workspace_symbols_show;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor::{editor_free_tabs, editor_tab_of_path};
+use lookin::editor::editor::editor_free_tabs;
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -83,7 +83,7 @@ fn server_symbols() -> String {
 /// The file opened by editor_open_at, in a tab of its own: "name
 /// line:index", or ""
 fn jumped(app: App, path: &str) -> String {
-    let Some(tab) = editor_tab_of_path(app, path.as_bytes()) else {
+    let Some(tab) = app.editors.tab_of_path(path.as_bytes()) else {
         return String::new();
     };
     let (line, index) = cursor(&tab);

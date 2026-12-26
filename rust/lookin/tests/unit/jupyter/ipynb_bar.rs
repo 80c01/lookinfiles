@@ -14,7 +14,7 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Label, MenuButton, Notebook, PolicyType, ScrolledWindow, Viewport, Widget};
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor::{editor_free_tabs, editor_tab_of_path};
+use lookin::editor::editor::editor_free_tabs;
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 
 pub const SUITE: Suite = Suite {
@@ -36,7 +36,7 @@ fn init() {
 /// tabs app has
 #[track_caller]
 fn text_tab(app: App, path: &str) -> (Tab, usize) {
-    (editor_tab_of_path(app, path.as_bytes()).expect("a tab"), app.editors.tabs.borrow().len())
+    (app.editors.tab_of_path(path.as_bytes()).expect("a tab"), app.editors.tabs.borrow().len())
 }
 
 fn assert_calls(expected: &str) {

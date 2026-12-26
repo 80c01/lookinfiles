@@ -24,7 +24,7 @@ use crate::core::app_types::{App, EditorTab};
 use crate::core::file_types::FileKind;
 use crate::core::vfs::vfs_file_contents;
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor::{editor_goto, editor_tab_of_path};
+use crate::editor::editor::editor_goto;
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
@@ -705,7 +705,7 @@ fn walk_history(app: App, tab: &Tab, back: bool, message: CodeNavMessageFunc) ->
         };
         // Show the location; false when its file cannot be opened
         if editor_goto(app, &loc.path, loc.line, loc.column).is_some() {
-            let dest = editor_tab_of_path(app, &loc.path);
+            let dest = app.editors.tab_of_path(&loc.path);
             let base = g::basename(&loc.path);
             let format = if back { tr("Back to %1$s:%2$d") } else { tr("Forward to %1$s:%2$d") };
             let msg = g::lossy(&g::printf(&format, &[Arg::S(base), Arg::D(loc.line + 1)]));

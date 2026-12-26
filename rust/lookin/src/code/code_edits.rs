@@ -11,7 +11,6 @@ use crate::code::lsp_protocol::lsp_column_to_byte;
 use crate::code::lsp_protocol::{LspFileEdits, LspTextEdit, LspWorkspaceEdit};
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_contents;
-use crate::editor::editor::editor_tab_of_path;
 use crate::editor::file_save::file_save_text;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -111,7 +110,7 @@ pub fn code_edits_apply(app: App, edit: &LspWorkspaceEdit, utf8: bool, done: Opt
         if fe.edits.is_empty() {
             continue;
         }
-        if let Some(buf) = editor_tab_of_path(app, &fe.path).and_then(|t| t.buffer()) {
+        if let Some(buf) = app.editors.tab_of_path(&fe.path).and_then(|t| t.buffer()) {
             edits += code_edits_apply_buffer(&buf, &fe.edits, utf8);
             done_files += 1;
         } else {

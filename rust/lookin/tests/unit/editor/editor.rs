@@ -343,7 +343,7 @@ fn open_file(app: App, name: &str, full: &str) {
 }
 
 fn find_tab(app: App, path: &str) -> Option<Tab> {
-    editor_tab_of_path(app, path.as_bytes())
+    app.editors.tab_of_path(path.as_bytes())
 }
 
 fn open_dedicated(app: App, name: &str, full: Option<&str>, keep: Option<&Entry>) -> Option<Tab> {
@@ -1056,7 +1056,7 @@ fn save() {
     events_are("[preview a.md a.md raw 0 zoom 1.0 from editor][stale][status][status]");
     // Paused: no preview
     editor_set_preview_paused(app, &t, true);
-    assert!(editor_preview_paused(app, Some(a.as_bytes())));
+    assert!(app.editors.preview_paused(Some(a.as_bytes())));
     assert!(editor_save_current(app));
     events_are("[files]");
     events_clear();
@@ -1132,16 +1132,16 @@ fn save() {
     u.path.clear();
     u.is_buffer.set(false);
     // Paused for every tab; for one file's views
-    editor_set_all_preview_paused(app, true);
+    app.editors.set_all_preview_paused(true);
     assert!(tc.preview_paused.get() && t.preview_paused.get() && u.preview_paused.get());
-    editor_set_all_preview_paused(app, false);
+    app.editors.set_all_preview_paused(false);
     assert!(!(tc.preview_paused.get() || t.preview_paused.get()));
     let tv2 = add_view(app, &t, &notebook(app)).expect("a tab");
     editor_set_preview_paused(app, &tv2, true);
     assert!(t.preview_paused.get());
     assert!(!tc.preview_paused.get());
-    assert!(!editor_preview_paused(app, Some(c.as_bytes())));
-    assert!(!editor_preview_paused(app, None));
+    assert!(!app.editors.preview_paused(Some(c.as_bytes())));
+    assert!(!app.editors.preview_paused(None));
     editor_set_preview_paused(app, &u, false); // no path
     assert!(t.preview_paused.get());
     // EditorTab::write_to to another path: written, the watch not moved

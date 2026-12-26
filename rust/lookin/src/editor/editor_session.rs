@@ -11,7 +11,7 @@
 use crate::canvas::canvas_view::{canvas_view_open_dir, canvas_view_page_dir_of};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor::{add_view, editor_open, editor_tab_of_path};
+use crate::editor::editor::{add_view, editor_open};
 use crate::editor::editor_notebooks::{
     editor_remove_empty_notebooks, move_page, move_tab, new_notebook, page_file, split,
 };
@@ -276,9 +276,9 @@ struct Restore {
 /// already open in another editor notebook. None when it cannot be edited.
 fn place_view(app: App, path: &[u8], nb: &Notebook) -> Option<Tab> {
     let in_nb = |t: &Tab| t.nb.get().as_ref() == Some(nb);
-    let Some(open) = editor_tab_of_path(app, path) else {
+    let Some(open) = app.editors.tab_of_path(path) else {
         editor_open(app, crate::glib::basename(path), path);
-        let tab = editor_tab_of_path(app, path)?;
+        let tab = app.editors.tab_of_path(path)?;
         if !in_nb(&tab) {
             move_tab(app, &tab, nb, -1, false); // the notebooks still empty stay
         }

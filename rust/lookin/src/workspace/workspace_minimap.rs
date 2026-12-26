@@ -36,22 +36,22 @@ impl Workspaces {
     fn minimap(&self) -> Option<gtk4::DrawingArea> {
         self.view_get().minimap.upgrade().and_then(|w| w.downcast().ok())
     }
-}
 
-/// Size the minimap for the number of workspaces
-pub(crate) fn ws_minimap_update_size(app: App) {
-    if app.workspaces.view_of().is_none() {
-        return;
+    /// Size the minimap for the number of workspaces
+    pub(crate) fn ws_minimap_update_size(&self) {
+        if self.view_of().is_none() {
+            return;
+        }
+        let Some(area) = self.minimap() else { return };
+        let (n, _) = self.counts();
+        let has_add = n < MAX_WS;
+        let total_w =
+            WS_PAD_X * 2 + n * WS_CELL_W + (n - 1) * WS_CELL_GAP + if has_add { WS_CELL_GAP + WS_ADD_W } else { 0 };
+        let total_h = WS_CELL_H + WS_PAD_Y * 2;
+        area.set_content_width(total_w);
+        area.set_content_height(total_h);
+        area.queue_draw();
     }
-    let Some(area) = app.workspaces.minimap() else { return };
-    let (n, _) = app.workspaces.counts();
-    let has_add = n < MAX_WS;
-    let total_w =
-        WS_PAD_X * 2 + n * WS_CELL_W + (n - 1) * WS_CELL_GAP + if has_add { WS_CELL_GAP + WS_ADD_W } else { 0 };
-    let total_h = WS_CELL_H + WS_PAD_Y * 2;
-    area.set_content_width(total_w);
-    area.set_content_height(total_h);
-    area.queue_draw();
 }
 
 /// Palette colour a, mixed with t of colour b, at alpha
@@ -306,6 +306,6 @@ pub fn create_workspace_minimap(app: App) -> gtk4::DrawingArea {
     area.add_controller(scroll);
 
     app.workspaces.view_get().minimap.set(Some(area.upcast_ref::<gtk4::Widget>()));
-    ws_minimap_update_size(app);
+    app.workspaces.ws_minimap_update_size();
     area
 }

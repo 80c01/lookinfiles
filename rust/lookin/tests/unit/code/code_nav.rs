@@ -24,7 +24,7 @@ use lookin::code::code_nav::{
 };
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
-use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
+use lookin::editor::editor::editor_set_open_hook;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -353,7 +353,7 @@ fn index() {
     assert_eq!(logged(), "message No identifier under the cursor;message Argument required: the name to look up;");
     // It cannot be opened (its tab closed first)
     log_clear();
-    let list_tab = editor_tab_of_path(app(), format!("{}/src/list.c", project()).as_bytes()).expect("a tab");
+    let list_tab = app().editors.tab_of_path(format!("{}/src/list.c", project()).as_bytes()).expect("a tab");
     list_remove(&app().editors.tabs, &list_tab);
     drop(list_tab);
     OPEN_FAILS.set(true);

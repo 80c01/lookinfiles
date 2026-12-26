@@ -59,7 +59,7 @@ use crate::widgets::panels::{app_nav_style, update_active_panel_highlight, wire_
 use crate::workspace::layout_history::{layout_history_back, layout_history_forward};
 use crate::workspace::layout_switcher::layout_switcher_show;
 use crate::workspace::session::session_save_now;
-use crate::workspace::workspace::{workspace_add, workspace_minimap_redraw, workspace_remove, workspace_switch};
+use crate::workspace::workspace::{workspace_add, workspace_remove, workspace_switch};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 
@@ -749,5 +749,5 @@ pub fn layout_toggle(app: App) {
         app.workspaces.layouts[app.workspaces.current.get() as usize].right_orient.set(next_orient);
     }
     layout_build(app, next_orient);
-    workspace_minimap_redraw(app);
+    app.workspaces.minimap_redraw();
 }

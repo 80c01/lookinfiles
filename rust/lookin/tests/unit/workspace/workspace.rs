@@ -70,7 +70,7 @@ fn free_app(app: App) {
         workspace_remove(app, app.workspaces.count.get() - 1);
     }
     app.workspaces.view_free();
-    assert!(!workspace_view_has_state(app));
+    assert!(!app.workspaces.view_has_state());
     app_events_free(app);
 }
 
@@ -207,7 +207,7 @@ fn default_layout_and_preview() {
     workspace_set_preview_tagbar(app, false);
     assert!(!app.workspaces.layouts[0].preview_tagbar.get());
     assert!(!app.workspaces.layouts[1].preview_tagbar.get());
-    workspace_minimap_redraw(app);
+    app.workspaces.minimap_redraw();
     std::fs::remove_file(&path).unwrap();
     free_app(app);
 }

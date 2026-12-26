@@ -10,7 +10,7 @@ use gtk4::prelude::*;
 use gtk4::{Label, TextBuffer, Window};
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
-use lookin::editor::editor::{editor_tab_of_path, open_file};
+use lookin::editor::editor::open_file;
 use lookin::editor::editor_mx::*;
 use std::path::PathBuf;
 
@@ -99,7 +99,7 @@ impl World {
         let path = path.to_str().unwrap().as_bytes();
         open_file(self.app, Some(name.as_bytes()), Some(path));
         spin(50);
-        editor_tab_of_path(self.app, path).expect("a tab")
+        self.app.editors.tab_of_path(path).expect("a tab")
     }
 
     fn clear(self) {

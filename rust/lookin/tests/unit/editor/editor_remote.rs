@@ -18,7 +18,6 @@ use gtk4::TextBuffer;
 use lookin::core::app_types::App;
 use lookin::core::ssh_session::{ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
-use lookin::editor::editor::editor_tab_of_path;
 use lookin::editor::editor_defs::EDIT_MAX_BYTES;
 use lookin::editor::editor_remote::{editor_remote_get_contents, editor_remote_open};
 use std::os::unix::fs::PermissionsExt;
@@ -159,7 +158,7 @@ fn open() {
     remote_open(app, "open.txt");
     spin_until(buf, "before", app, 1);
     assert_eq!(app.editors.tabs.borrow().len(), 2);
-    let tab = editor_tab_of_path(app, b"/virtual/er/open.txt").expect("a tab");
+    let tab = app.editors.tab_of_path(b"/virtual/er/open.txt").expect("a tab");
     assert_eq!(tab.name.get().as_deref(), Some(&b"open.txt"[..]));
     assert_eq!(text(&tab.buffer.get().unwrap()), "line one\nline two"); // the final newline kept aside
     assert_eq!(text(buf), "before");

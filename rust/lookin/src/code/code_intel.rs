@@ -36,7 +36,6 @@ use crate::core::app_types::{App, EditorTab};
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::{vfs_command_words, vfs_is_remote, vfs_mount_of, vfs_remote_dir};
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor::editor_tab_of_path;
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
@@ -379,7 +378,7 @@ fn sync_documents(app: App, client: &LspClient, origin: &Tab) {
 
 /// Text of a line of path: from its open tab, else from the file
 fn line_text(app: App, path: &[u8], line: i32) -> Vec<u8> {
-    if let Some(buffer) = editor_tab_of_path(app, path).and_then(|t| t.buffer()) {
+    if let Some(buffer) = app.editors.tab_of_path(path).and_then(|t| t.buffer()) {
         if line < 0 || line >= buffer.line_count() {
             return Vec::new();
         }
@@ -1003,7 +1002,7 @@ fn on_server_notify(app: App, client: &LspClient, msg: &LspMessage) {
     }
     let Some((path, mut diags)) = lsp_parse_diagnostics(msg.params()) else { return };
     let canon = canonical(&path);
-    if editor_tab_of_path(app, &canon).is_none() {
+    if app.editors.tab_of_path(&canon).is_none() {
         code_diag_forget(app, &canon);
         return;
     }
