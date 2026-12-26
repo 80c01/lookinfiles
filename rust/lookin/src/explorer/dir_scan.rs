@@ -9,6 +9,7 @@ use crate::core::view_modes::SortMode;
 use crate::glib;
 use gtk4::gio;
 use gtk4::gio::prelude::CancellableExt;
+use std::cmp::Ordering;
 use std::collections::{HashSet, VecDeque};
 
 /// DIR_SCAN_SELF
@@ -64,40 +65,31 @@ fn ext_key_of(name: &[u8]) -> Vec<u8> {
     glib::casefold(ext_of(name))
 }
 
-fn sign(o: std::cmp::Ordering) -> i32 {
-    o as i32
-}
-
-fn compare_ext(a: &DirScanEntry, b: &DirScanEntry) -> i32 {
-    match (&a.ext_key, &b.ext_key) {
-        (Some(x), Some(y)) => sign(x.cmp(y)),
-        _ => sign(ext_key_of(&a.name).cmp(&ext_key_of(&b.name))),
+impl DirScanEntry {
+    fn compare_ext(&self, b: &DirScanEntry) -> Ordering {
+        match (&self.ext_key, &b.ext_key) {
+            (Some(x), Some(y)) => x.cmp(y),
+            _ => ext_key_of(&self.name).cmp(&ext_key_of(&b.name)),
+        }
     }
-}
 
-fn compare_name(a: &DirScanEntry, b: &DirScanEntry) -> i32 {
-    match (&a.name_key, &b.name_key) {
-        (Some(x), Some(y)) => sign(x.cmp(y)),
-        _ => glib::utf8_collate(&a.name, &b.name),
+    fn compare_name(&self, b: &DirScanEntry) -> Ordering {
+        match (&self.name_key, &b.name_key) {
+            (Some(x), Some(y)) => x.cmp(y),
+            _ => glib::utf8_collate(&self.name, &b.name).cmp(&0),
+        }
     }
-}
 
-/// The order of two entries in a listing sorted by sort: folders
-/// first, then by the sort, then by name; < 0 when a comes first
-pub fn dir_scan_compare(a: &DirScanEntry, b: &DirScanEntry, sort: SortMode) -> i32 {
-    if a.is_dir != b.is_dir {
-        return if a.is_dir { -1 } else { 1 };
-    }
-    let res = match sort {
-        SortMode::Date => sign(b.mtime.cmp(&a.mtime)),
-        SortMode::Size => sign(b.size.cmp(&a.size)),
-        SortMode::Ext => compare_ext(a, b),
-        _ => 0,
-    };
-    if res != 0 {
-        res
-    } else {
-        compare_name(a, b)
+    /// The order of two entries in a listing sorted by sort: folders
+    /// first, then by the sort, then by name
+    pub fn compare(&self, b: &DirScanEntry, sort: SortMode) -> Ordering {
+        let by_sort = match sort {
+            SortMode::Date => b.mtime.cmp(&self.mtime),
+            SortMode::Size => b.size.cmp(&self.size),
+            SortMode::Ext if self.is_dir == b.is_dir => self.compare_ext(b),
+            _ => Ordering::Equal,
+        };
+        b.is_dir.cmp(&self.is_dir).then(by_sort).then_with(|| self.compare_name(b))
     }
 }
 
@@ -151,56 +143,58 @@ fn remote_list(path: &[u8], cancellable: Option<&gio::Cancellable>) -> Result<Ve
         .collect())
 }
 
-/// The entries of node.dirname read from the disk (or the mount); false
-/// when cancelled
-fn read_local(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&gio::Cancellable>) -> bool {
-    let Some(names) = dir_names(&node.dirname) else {
-        node.unreadable = true;
-        return true;
-    };
-    for name in names {
-        if cancelled(cancellable) {
-            return false;
-        }
-        if !show_hidden && name.first() == Some(&b'.') {
-            continue;
-        }
-        let meta = stat(&glib::build_filename(&node.dirname, &name));
-        let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
-        let size = match &meta {
-            Some(m) if !is_dir => m.len() as i64,
-            _ => 0,
+impl DirScanNode {
+    /// The entries of node.dirname read from the disk (or the mount); false
+    /// when cancelled
+    fn read_local(&mut self, show_hidden: bool, cancellable: Option<&gio::Cancellable>) -> bool {
+        let Some(names) = dir_names(&self.dirname) else {
+            self.unreadable = true;
+            return true;
         };
-        node.entries.push(DirScanEntry::new(&name, is_dir, meta.as_ref().map_or(0, mtime_seconds), size));
+        for name in names {
+            if cancelled(cancellable) {
+                return false;
+            }
+            if !show_hidden && name.first() == Some(&b'.') {
+                continue;
+            }
+            let meta = stat(&glib::build_filename(&self.dirname, &name));
+            let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
+            let size = match &meta {
+                Some(m) if !is_dir => m.len() as i64,
+                _ => 0,
+            };
+            self.entries.push(DirScanEntry::new(&name, is_dir, meta.as_ref().map_or(0, mtime_seconds), size));
+        }
+        true
     }
-    true
-}
 
-/// The entries of a remote folder over SFTP (vfs.rs); unreadable when the
-/// SFTP session cannot serve them (not open, lost). Always true.
-fn read_remote(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&gio::Cancellable>) -> bool {
-    match remote_list(&node.dirname, cancellable) {
-        Ok(list) => {
-            for v in list {
-                if !show_hidden && v.name.first() == Some(&b'.') {
-                    continue;
+    /// The entries of a remote folder over SFTP (vfs.rs); unreadable when the
+    /// SFTP session cannot serve them (not open, lost). Always true.
+    fn read_remote(&mut self, show_hidden: bool, cancellable: Option<&gio::Cancellable>) -> bool {
+        match remote_list(&self.dirname, cancellable) {
+            Ok(list) => {
+                for v in list {
+                    if !show_hidden && v.name.first() == Some(&b'.') {
+                        continue;
+                    }
+                    self.entries.push(DirScanEntry::new(&v.name, v.is_dir, v.mtime, if v.is_dir { 0 } else { v.size }));
                 }
-                node.entries.push(DirScanEntry::new(&v.name, v.is_dir, v.mtime, if v.is_dir { 0 } else { v.size }));
+            }
+            Err(error) => {
+                if !error.matches(gio::IOErrorEnum::Cancelled) {
+                    gtk4::glib::g_log!(
+                        gtk4::glib::LogLevel::Debug,
+                        "SFTP listing of {}: {}",
+                        String::from_utf8_lossy(&self.dirname),
+                        error.message()
+                    );
+                }
+                self.unreadable = true; // never the empty local folder it is seen at
             }
         }
-        Err(error) => {
-            if !error.matches(gio::IOErrorEnum::Cancelled) {
-                gtk4::glib::g_log!(
-                    gtk4::glib::LogLevel::Debug,
-                    "SFTP listing of {}: {}",
-                    String::from_utf8_lossy(&node.dirname),
-                    error.message()
-                );
-            }
-            node.unreadable = true; // never the empty local folder it is seen at
-        }
+        true
     }
-    true
 }
 
 /// The listing of dirname (made canonical), sorted by sort, with
@@ -217,9 +211,9 @@ pub fn dir_scan_read(
     let mut n = DirScanNode { dirname, unreadable: false, entries: Vec::new(), children: Vec::new() };
     let mut read = false;
     if is_remote(&n.dirname) {
-        read = read_remote(&mut n, show_hidden, cancellable);
+        read = n.read_remote(show_hidden, cancellable);
     }
-    if !read && !n.unreadable && !read_local(&mut n, show_hidden, cancellable) {
+    if !read && !n.unreadable && !n.read_local(show_hidden, cancellable) {
         return n; // cancelled: partial
     }
     if n.unreadable {
@@ -235,7 +229,7 @@ pub fn dir_scan_read(
         }
     }
     // stable, as g_array_sort_with_data()
-    n.entries.sort_by(|a, b| dir_scan_compare(a, b, sort).cmp(&0));
+    n.entries.sort_by(|a, b| a.compare(b, sort));
 
     let dirname = &n.dirname;
     let children = n
@@ -256,16 +250,18 @@ pub fn dir_scan_is_self(name: &[u8]) -> bool {
     name == SELF.as_bytes()
 }
 
-/// A "." entry first in node (once), for the folder itself
-pub fn dir_scan_add_self(node: &mut DirScanNode) {
-    if node.unreadable || node.entries.first().is_some_and(|e| dir_scan_is_self(&e.name)) {
-        return;
+impl DirScanNode {
+    /// A "." entry first in node (once), for the folder itself
+    pub fn add_self(&mut self) {
+        if self.unreadable || self.entries.first().is_some_and(|e| dir_scan_is_self(&e.name)) {
+            return;
+        }
+        let mtime = stat(&self.dirname).as_ref().map_or(0, mtime_seconds);
+        let mut e = DirScanEntry::new(SELF.as_bytes(), true, mtime, 0);
+        e.name_key = Some(glib::utf8_collate_key(SELF.as_bytes()));
+        self.entries.insert(0, e);
+        self.children.insert(0, None);
     }
-    let mtime = stat(&node.dirname).as_ref().map_or(0, mtime_seconds);
-    let mut e = DirScanEntry::new(SELF.as_bytes(), true, mtime, 0);
-    e.name_key = Some(glib::utf8_collate_key(SELF.as_bytes()));
-    node.entries.insert(0, e);
-    node.children.insert(0, None);
 }
 
 /// What dir_scan_read_async() calls back with: the listing (None if the

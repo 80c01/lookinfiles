@@ -17,7 +17,6 @@ use crate::core::vfs::vfs_file_test;
 use crate::core::view_modes::SidebarView;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::editor::editor::open_dedicated;
-use crate::explorer::archive_tree::archive_tree_is_archive;
 use crate::explorer::bookmarks::{bookmarks_add_from_context, bookmarks_toggle_sort};
 use crate::explorer::bookmarks_menu::{bookmarks_activate_selected, bookmarks_handle_key};
 use crate::explorer::explorer_row::RowObj;
@@ -53,13 +52,15 @@ fn selected_is(row: &Option<RowObj>, type_: &str) -> bool {
     row.as_ref().is_some_and(|r| r.is(type_))
 }
 
-/// Rows with children the arrow keys and space expand: directories,
-/// bookmark folders, notebooks, the notes trash, remote folders and game folders
-fn is_container_row(row: &RowObj) -> bool {
-    ["dir", "bm_folder", "notebook", "trash", "remote_folder"].iter().any(|t| row.is(t))
-        || archive_tree_is_archive(row)
-        || row.is("arc_dir")
-        || row.is("game_folder")
+impl RowObj {
+    /// Rows with children the arrow keys and space expand: directories,
+    /// bookmark folders, notebooks, the notes trash, remote folders and game folders
+    fn is_container_kind(&self) -> bool {
+        ["dir", "bm_folder", "notebook", "trash", "remote_folder"].iter().any(|t| self.is(t))
+            || self.is_archive()
+            || self.is("arc_dir")
+            || self.is("game_folder")
+    }
 }
 
 /// Files view (not bookmarks / notes / remote)
@@ -118,7 +119,7 @@ fn step_forward(app: App) {
     let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
     if row.is("bookmark") {
         bookmarks_activate_selected(app);
-    } else if is_container_row(&row) {
+    } else if row.is_container_kind() {
         if !tree.is_expanded(&row) {
             tree.set_expanded(&row, true);
         } else if let Some(first) = row.child(0) {
@@ -130,7 +131,7 @@ fn step_forward(app: App) {
 /// Left / h / C-b: collapse a folder or jump to the parent row
 fn step_backward(app: App) {
     let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
-    if is_container_row(&row) && tree.is_expanded(&row) {
+    if row.is_container_kind() && tree.is_expanded(&row) {
         tree.set_expanded(&row, false);
     } else if let Some(parent) = row.parent() {
         tree_nav_select(app, &parent);
@@ -213,66 +214,12 @@ fn toggle_media(app: App) -> bool {
     false
 }
 
-/// Keys that are not navigation: view actions, the same in every mode
-fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
+/// The keys that act on the entries of the list: sort, create, rename, trash,
+/// search
+fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     let alt = state.contains(ModifierType::ALT_MASK);
     match keyval {
-        Key::space => {
-            match (tree_nav_tree(app), tree_nav_selected_row(app)) {
-                (Some(tree), Some(row)) if is_container_row(&row) => tree.toggle_expanded(&row),
-                (_, Some(_)) => {
-                    toggle_media(app);
-                }
-                _ => {}
-            }
-            true
-        }
-        Key::p | Key::P => toggle_media(app),
-        // Enter selected directory or open editor tab
-        Key::Return | Key::KP_Enter | Key::ISO_Enter => {
-            if ctrl {
-                // Ctrl+Enter: enter directory as root
-                if let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("dir")) {
-                    reload_directory(app, &row.path_bytes());
-                }
-            } else {
-                activate_selected_entry(app);
-            }
-            true
-        }
-        Key::BackSpace => {
-            go_to_parent_directory(app);
-            true
-        }
-        // Alt+Up: parent directory (plain Up is a navigation key)
-        Key::Up | Key::KP_Up => {
-            if alt && !ctrl {
-                go_to_parent_directory(app);
-                return true;
-            }
-            false
-        }
-        // Shift+H / Shift+L: folder shown before / after (files view)
-        Key::H | Key::L => {
-            if is_files_view(app) && !ctrl && !alt {
-                if keyval == Key::H {
-                    go_back_directory(app);
-                } else {
-                    go_forward_directory(app);
-                }
-                return true;
-            }
-            false
-        }
-        // ?: toggle internal keybindings help panel
-        Key::question => {
-            if ctrl {
-                return false;
-            }
-            toggle_help_panel(app);
-            true
-        }
         // Toggle hidden files (files view only)
         Key::I | Key::i => {
             if is_files_view(app) {
@@ -385,6 +332,70 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
             }
             false
         }
+        _ => false,
+    }
+}
+
+/// Keys that are not navigation: view actions, the same in every mode
+fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
+    match keyval {
+        Key::space => {
+            match (tree_nav_tree(app), tree_nav_selected_row(app)) {
+                (Some(tree), Some(row)) if row.is_container_kind() => tree.toggle_expanded(&row),
+                (_, Some(_)) => {
+                    toggle_media(app);
+                }
+                _ => {}
+            }
+            true
+        }
+        Key::p | Key::P => toggle_media(app),
+        // Enter selected directory or open editor tab
+        Key::Return | Key::KP_Enter | Key::ISO_Enter => {
+            if ctrl {
+                // Ctrl+Enter: enter directory as root
+                if let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("dir")) {
+                    reload_directory(app, &row.path_bytes());
+                }
+            } else {
+                activate_selected_entry(app);
+            }
+            true
+        }
+        Key::BackSpace => {
+            go_to_parent_directory(app);
+            true
+        }
+        // Alt+Up: parent directory (plain Up is a navigation key)
+        Key::Up | Key::KP_Up => {
+            if alt && !ctrl {
+                go_to_parent_directory(app);
+                return true;
+            }
+            false
+        }
+        // Shift+H / Shift+L: folder shown before / after (files view)
+        Key::H | Key::L => {
+            if is_files_view(app) && !ctrl && !alt {
+                if keyval == Key::H {
+                    go_back_directory(app);
+                } else {
+                    go_forward_directory(app);
+                }
+                return true;
+            }
+            false
+        }
+        // ?: toggle internal keybindings help panel
+        Key::question => {
+            if ctrl {
+                return false;
+            }
+            toggle_help_panel(app);
+            true
+        }
         // f alone: fullscreen (Ctrl+F is a navigation key)
         Key::f => {
             if ctrl {
@@ -411,7 +422,7 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
             }
             false
         }
-        _ => false,
+        _ => handle_entry_key(app, keyval, state),
     }
 }
 

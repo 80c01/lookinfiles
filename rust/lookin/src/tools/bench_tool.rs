@@ -101,7 +101,7 @@ fn time_scan(dir: &CStr, sort: SortMode) -> (f64, u32) {
     (t[RUNS / 2], entries)
 }
 
-/// The rows file_list makes of a listing (make_entry_row(), without git)
+/// The rows file_list makes of a listing (RowObj::make_entry_row(), without git)
 fn make_rows(root: &RowObj, node: &DirScanNode) {
     let mut rows = Vec::with_capacity(node.entries.len());
     for e in &node.entries {

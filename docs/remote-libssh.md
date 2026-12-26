@@ -214,7 +214,7 @@ The link must never repeat this: one channel's full buffer stops reading
 5. **Switch.** Done: on Windows the link is used when built with libssh,
    Linux keeps the OpenSSH master, `LOOKINFILES_SSH_LIBSSH` selects either
    (`ssh_link_enabled()`); `ssh_session_shares_connection()` (master or
-   link) gates `connect_files()` and the `no_login` guard of `vfs.rs`, the
+   link) gates `RemoteMachine::connect_files()` and the `no_login` guard of `vfs.rs`, the
    fallback for builds without libssh. The Preferences, **Remote
    machines** page, choose the transport (`[Remote] ssh=auto|libssh|openssh`
    in `settings.ini`, applied by `preferences_apply_ssh()` at startup

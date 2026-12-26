@@ -32,7 +32,7 @@ const DISKS_ROW: &str = "machine_disks";
 const DISK_ROW: &str = "disk";
 
 thread_local! {
-    /// The disks listed by the last local_machine_append_row(), the volume
+    /// The disks listed by the last RowObj::append_local_machine(), the volume
     /// monitor whose changes redraw the view, and what is collapsed (for the
     /// session: both start expanded)
     static APP: Cell<Option<App>> = const { Cell::new(None) };
@@ -90,56 +90,58 @@ fn span(color: i32, text: &[u8]) -> Vec<u8> {
     b
 }
 
-fn append_disk_row(parent: &RowObj, v: &DiskVolume) {
-    let Some(row) = parent.append(DISK_ROW, v.name.as_bytes(), v.name.as_bytes(), &v.id) else { return };
-    row.set_glyph(disk_volume_glyph(v.kind).as_bytes());
-    let badge = match &v.path {
-        Some(path) if path != v.name.as_bytes() => Some(span(PAL_FG_SUBTLE as i32, path)),
-        Some(_) => None,
-        None => Some(span(PAL_FG_FAINT as i32, tr("not mounted").as_bytes())),
-    };
-    if let Some(badge) = badge {
-        row.set_badge(badge);
+impl RowObj {
+    fn append_local_disk(&self, v: &DiskVolume) {
+        let Some(row) = self.append(DISK_ROW, v.name.as_bytes(), v.name.as_bytes(), &v.id) else { return };
+        row.set_glyph(disk_volume_glyph(v.kind).as_bytes());
+        let badge = match &v.path {
+            Some(path) if path != v.name.as_bytes() => Some(span(PAL_FG_SUBTLE as i32, path)),
+            Some(_) => None,
+            None => Some(span(PAL_FG_FAINT as i32, tr("not mounted").as_bytes())),
+        };
+        if let Some(badge) = badge {
+            row.set_badge(badge);
+        }
     }
-}
 
-/// Append the local machine row, its disks below, to parent; returns it
-pub fn local_machine_append_row(parent: &RowObj, app: App) -> Option<RowObj> {
-    let monitor = ensure_monitor(app);
-    let disks = Rc::new(disk_volumes_list(Some(&monitor)));
-    // the old list dropped here, out of the borrow
-    let _old = DISKS.replace(Rc::clone(&disks));
+    /// Append the local machine row, its disks below, to parent; returns it
+    pub fn append_local_machine(&self, app: App) -> Option<RowObj> {
+        let monitor = ensure_monitor(app);
+        let disks = Rc::new(disk_volumes_list(Some(&monitor)));
+        // the old list dropped here, out of the borrow
+        let _old = DISKS.replace(Rc::clone(&disks));
 
-    let host = glib::host_name();
-    let row = parent.append_container(MACHINE, host.as_bytes(), host.as_bytes(), b"")?;
-    row.set_glyph(b"computer");
-    let this = glib::markup_escape_text(&tr("This computer"));
-    let user = glib::markup_escape_text(&glib::user_name().to_string_lossy());
-    let subtle = palette_color(PAL_FG_SUBTLE as i32);
-    let badge = if local_machine_is_current(app) {
-        format!(
+        let host = glib::host_name();
+        let row = self.append_container(MACHINE, host.as_bytes(), host.as_bytes(), b"")?;
+        row.set_glyph(b"computer");
+        let this = glib::markup_escape_text(&tr("This computer"));
+        let user = glib::markup_escape_text(&glib::user_name().to_string_lossy());
+        let subtle = palette_color(PAL_FG_SUBTLE as i32);
+        let badge = if local_machine_is_current(app) {
+            format!(
             "<span foreground=\"{}\" weight=\"bold\">\u{25cf} {this}</span>  <span foreground=\"{}\">({user})</span>",
             palette_color(PAL_SUCCESS as i32).as_str(),
             subtle.as_str()
         )
-    } else {
-        format!("<span foreground=\"{}\">{this} ({user})</span>", subtle.as_str())
-    };
-    row.set_badge(badge);
+        } else {
+            format!("<span foreground=\"{}\">{this} ({user})</span>", subtle.as_str())
+        };
+        row.set_badge(badge);
 
-    let label = tr("Disks");
-    if let Some(disks_row) = row.append_container(DISKS_ROW, label.as_bytes(), label.as_bytes(), b"") {
-        disks_row.set_glyph(b"root");
-        disks_row.set_badge(format!(
-            "<span foreground=\"{}\">{}</span>",
-            palette_color(PAL_FG_FAINT as i32).as_str(),
-            disks.len()
-        ));
-        for v in disks.iter() {
-            append_disk_row(&disks_row, v);
+        let label = tr("Disks");
+        if let Some(disks_row) = row.append_container(DISKS_ROW, label.as_bytes(), label.as_bytes(), b"") {
+            disks_row.set_glyph(b"root");
+            disks_row.set_badge(format!(
+                "<span foreground=\"{}\">{}</span>",
+                palette_color(PAL_FG_FAINT as i32).as_str(),
+                disks.len()
+            ));
+            for v in disks.iter() {
+                disks_row.append_local_disk(v);
+            }
         }
+        Some(row)
     }
-    Some(row)
 }
 
 /// Expand the rows of the local machine below root left expanded
@@ -162,18 +164,20 @@ pub fn local_machine_restore_expanded(app: App, root: &RowObj) {
     }
 }
 
-/// Remember that a row of the local machine was expanded or collapsed;
-/// false for other rows
-pub fn local_machine_row_toggled(row: &RowObj, expanded: bool) -> bool {
-    if row.is(MACHINE) {
-        MACHINE_COLLAPSED.set(!expanded);
-        return true;
+impl RowObj {
+    /// Remember that a row of the local machine was expanded or collapsed;
+    /// false for other rows
+    pub fn local_machine_row_toggled(&self, expanded: bool) -> bool {
+        if self.is(MACHINE) {
+            MACHINE_COLLAPSED.set(!expanded);
+            return true;
+        }
+        if self.is(DISKS_ROW) {
+            DISKS_COLLAPSED.set(!expanded);
+            return true;
+        }
+        false
     }
-    if row.is(DISKS_ROW) {
-        DISKS_COLLAPSED.set(!expanded);
-        return true;
-    }
-    false
 }
 
 /// The local machine row is expanded
@@ -263,29 +267,31 @@ fn notice_error(format: &str, name: &[u8], error: &glib::Error) {
     notice(app, &g::printf_strs(format, &[name, error.message().as_bytes()]));
 }
 
-fn mount_disk(v: &DiskVolume) {
-    let Some(volume) = v.volume.as_ref().filter(|_| v.can_mount) else { return };
-    let op = gio::MountOperation::new();
-    let name = v.name.as_bytes().to_vec();
-    volume.mount(
-        gio::MountMountFlags::NONE,
-        Some(&op),
-        None::<&gio::Cancellable>,
-        glib::clone!(
-            #[strong]
-            volume,
-            move |res| {
-                if let Err(error) = res {
-                    notice_error(&tr("Could not mount %1$s: %2$s"), &name, &error);
-                    return;
+impl DiskVolume {
+    fn mount(&self) {
+        let Some(volume) = self.volume.as_ref().filter(|_| self.can_mount) else { return };
+        let op = gio::MountOperation::new();
+        let name = self.name.as_bytes().to_vec();
+        volume.mount(
+            gio::MountMountFlags::NONE,
+            Some(&op),
+            None::<&gio::Cancellable>,
+            glib::clone!(
+                #[strong]
+                volume,
+                move |res| {
+                    if let Err(error) = res {
+                        notice_error(&tr("Could not mount %1$s: %2$s"), &name, &error);
+                        return;
+                    }
+                    let path = volume.get_mount().and_then(|m| m.root().path());
+                    if let (Some(path), Some(app)) = (path, APP.get()) {
+                        local_machine_open_dir(app, &g::path_bytes(&path));
+                    }
                 }
-                let path = volume.get_mount().and_then(|m| m.root().path());
-                if let (Some(path), Some(app)) = (path, APP.get()) {
-                    local_machine_open_dir(app, &g::path_bytes(&path));
-                }
-            }
-        ),
-    );
+            ),
+        );
+    }
 }
 
 /// path is dir or below it
@@ -333,7 +339,7 @@ fn unmount_disk(app: App, v: &DiskVolume) {
 fn open_disk(app: App, v: &DiskVolume) {
     match &v.path {
         Some(path) => local_machine_open_dir(app, path),
-        None => mount_disk(v),
+        None => v.mount(),
     }
 }
 
@@ -356,7 +362,7 @@ pub fn local_machine_toggle_selected(app: App) {
     match local_machine_selected_disk(app) {
         None => local_machine_activate_selected(app),
         Some(v) if v.path.is_some() => unmount_disk(app, &v),
-        Some(v) => mount_disk(&v),
+        Some(v) => v.mount(),
     }
 }
 

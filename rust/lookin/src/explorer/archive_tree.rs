@@ -28,44 +28,46 @@ thread_local! {
     static LOADING: std::cell::RefCell<Vec<glib::WeakRef<RowObj>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn is_loading(row: &RowObj) -> bool {
-    LOADING.with_borrow(|l| l.iter().any(|w| w.upgrade().as_ref() == Some(row)))
-}
-
-fn set_loading(row: &RowObj, loading: bool) {
-    LOADING.with_borrow_mut(|l| {
-        l.retain(|w| w.upgrade().is_some_and(|r| r != *row));
-        if loading {
-            l.push(row.downgrade());
-        }
-    });
-}
-
-/// Whether the archive of row is being listed
-pub fn archive_tree_is_listing(row: &RowObj) -> bool {
-    is_loading(row)
-}
-
-/// An archive file row (a file with children)
-pub fn archive_tree_is_archive(row: &RowObj) -> bool {
-    row.is("file") && row.is_container()
-}
-
-/// A row inside an archive ("arc_dir" or "arc_file")
-pub fn archive_tree_is_entry(row: &RowObj) -> bool {
-    row.is("arc_dir") || row.is("arc_file")
-}
-
-/// The archive row above an entry
-fn archive_of(row: &RowObj) -> Option<RowObj> {
-    let mut r = row.parent();
-    while let Some(p) = r {
-        if archive_tree_is_archive(&p) {
-            return Some(p);
-        }
-        r = p.parent();
+impl RowObj {
+    fn archive_is_loading(&self) -> bool {
+        LOADING.with_borrow(|l| l.iter().any(|w| w.upgrade().as_ref() == Some(self)))
     }
-    None
+
+    fn set_archive_loading(&self, loading: bool) {
+        LOADING.with_borrow_mut(|l| {
+            l.retain(|w| w.upgrade().is_some_and(|r| r != *self));
+            if loading {
+                l.push(self.downgrade());
+            }
+        });
+    }
+
+    /// Whether the archive of row is being listed
+    pub fn is_archive_listing(&self) -> bool {
+        self.archive_is_loading()
+    }
+
+    /// An archive file row (a file with children)
+    pub fn is_archive(&self) -> bool {
+        self.is("file") && self.is_container()
+    }
+
+    /// A row inside an archive ("arc_dir" or "arc_file")
+    pub fn is_archive_entry(&self) -> bool {
+        self.is("arc_dir") || self.is("arc_file")
+    }
+
+    /// The archive row above an entry
+    fn archive_of(&self) -> Option<RowObj> {
+        let mut r = self.parent();
+        while let Some(p) = r {
+            if p.is_archive() {
+                return Some(p);
+            }
+            r = p.parent();
+        }
+        None
+    }
 }
 
 // ---- Listing ----------------------------------------------------------
@@ -91,20 +93,20 @@ impl ArcNode {
             kids: Vec::new(),
         })
     }
-}
 
-fn arc_node_sort(n: &mut ArcNode) {
-    if !n.is_dir {
-        return;
-    }
-    n.kids.sort_by(|x, y| {
-        if x.is_dir != y.is_dir {
-            return if x.is_dir { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
+    fn sort(&mut self) {
+        if !self.is_dir {
+            return;
         }
-        g::utf8_collate(&g::casefold(&x.name), &g::casefold(&y.name)).cmp(&0)
-    });
-    for k in &mut n.kids {
-        arc_node_sort(k);
+        self.kids.sort_by(|x, y| {
+            if x.is_dir != y.is_dir {
+                return if x.is_dir { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
+            }
+            g::utf8_collate(&g::casefold(&x.name), &g::casefold(&y.name)).cmp(&0)
+        });
+        for k in &mut self.kids {
+            k.sort();
+        }
     }
 }
 
@@ -197,13 +199,15 @@ fn list_thread(archive: &[u8]) -> ListData {
         }
     }
     let mut root = b.take(0);
-    arc_node_sort(&mut root);
+    root.sort();
     d.root = Some(root);
     d
 }
 
-fn append_note(parent: &RowObj, label: &[u8]) {
-    parent.append("-", b"", label, b"");
+impl RowObj {
+    fn append_archive_note(&self, label: &[u8]) {
+        self.append("-", b"", label, b"");
+    }
 }
 
 fn entry_path(archive: &[u8], entry: &[u8]) -> Vec<u8> {
@@ -213,29 +217,31 @@ fn entry_path(archive: &[u8], entry: &[u8]) -> Vec<u8> {
     p
 }
 
-fn apply_node(parent: &RowObj, archive: &[u8], node: &ArcNode) {
-    for k in &node.kids {
-        let name = &k.name;
-        if k.is_dir {
-            let path = entry_path(archive, &k.clean);
-            let Some(row) = parent.append_container("arc_dir", name, name, &path) else { continue };
-            row.set_glyph(b"folder");
-            row.set_loaded(true);
-            apply_node(&row, archive, k);
-            if k.kids.is_empty() {
-                append_note(&row, tr("  (empty)").as_bytes());
-            }
-        } else {
-            let path = entry_path(archive, k.orig.as_deref().map_or(&b""[..], |o| o));
-            if let Some(row) = parent.append("arc_file", name, name, &path) {
-                row.set_icon_name(name);
+impl RowObj {
+    fn apply_archive_node(&self, archive: &[u8], node: &ArcNode) {
+        for k in &node.kids {
+            let name = &k.name;
+            if k.is_dir {
+                let path = entry_path(archive, &k.clean);
+                let Some(row) = self.append_container("arc_dir", name, name, &path) else { continue };
+                row.set_glyph(b"folder");
+                row.set_loaded(true);
+                row.apply_archive_node(archive, k);
+                if k.kids.is_empty() {
+                    row.append_archive_note(tr("  (empty)").as_bytes());
+                }
+            } else {
+                let path = entry_path(archive, k.orig.as_deref().map_or(&b""[..], |o| o));
+                if let Some(row) = self.append("arc_file", name, name, &path) {
+                    row.set_icon_name(name);
+                }
             }
         }
     }
 }
 
 fn on_listed(app: App, row: &RowObj, d: ListData) {
-    set_loading(row, false);
+    row.set_archive_loading(false);
     let expanded = tree_nav_tree(app).is_some_and(|t| t.is_expanded(row));
     if row.parent_or_root().is_none() || !expanded {
         return;
@@ -253,10 +259,10 @@ fn on_listed(app: App, row: &RowObj, d: ListData) {
         }
         return;
     };
-    apply_node(row, &row.path_bytes(), root);
+    row.apply_archive_node(&row.path_bytes(), root);
     let mut more = !root.kids.is_empty();
     if d.incomplete {
-        append_note(row, tr("  (more entries not shown)").as_bytes());
+        row.append_archive_note(tr("  (more entries not shown)").as_bytes());
         more = true;
     }
     if let Some(note) = &note {
@@ -270,16 +276,16 @@ fn on_listed(app: App, row: &RowObj, d: ListData) {
 }
 
 fn start_listing(app: App, row: &RowObj) {
-    if is_loading(row) {
+    if row.archive_is_loading() {
         return;
     }
-    set_loading(row, true);
+    row.set_archive_loading(true);
     // Reuse the placeholder: a row emptied while expanded collapses
     let first = if row.n_children() == 1 { row.child(0) } else { None };
     match first.filter(|f| f.is("-")) {
         Some(first) => first.set_label(tr("  (reading...)").as_bytes()),
         None => {
-            append_note(row, tr("  (reading...)").as_bytes());
+            row.append_archive_note(tr("  (reading...)").as_bytes());
             while row.n_children() > 1 {
                 row.remove_at(0);
             }
@@ -300,17 +306,17 @@ pub fn archive_tree_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -
     if row.is("arc_dir") {
         return true;
     }
-    if !archive_tree_is_archive(row) {
+    if !row.is_archive() {
         return false;
     }
     if expanded {
         if !row.loaded() {
             start_listing(app, row);
         }
-    } else if !is_loading(row) {
+    } else if !row.archive_is_loading() {
         // Drop the entries: the next expansion reads the archive again
         row.remove_children();
-        append_note(row, b"...");
+        row.append_archive_note(b"...");
         row.set_loaded(false);
     }
     true
@@ -351,7 +357,7 @@ pub fn archive_tree_resolve(app: App, row: &RowObj) -> Option<Vec<u8>> {
         return None;
     }
     let row = row.clone();
-    let arc = archive_of(&row)?;
+    let arc = row.archive_of()?;
     let archive = arc.path_bytes();
     let path = row.path_bytes();
     let entry = path.get(archive.len() + 2..).unwrap_or_default().to_vec(); // skip "!/"

@@ -19,27 +19,29 @@ pub fn bookmark_target_is_uri(target: &[u8]) -> bool {
     target.windows(3).any(|w| w == b"://") && gtk4::glib::Uri::peek_scheme(&String::from_utf8_lossy(target)).is_some()
 }
 
-/// Icon of a link row from its target's last known kind (no file access)
-pub fn bookmark_icon_apply(row: &RowObj) {
-    let target = row.path_bytes();
-    let is_uri = bookmark_target_is_uri(&target);
-    let kind = if is_uri { PathKind::Unknown } else { path_kind_lookup(&target) };
-    row.set_icon_name(if kind == PathKind::File { crate::glib::basename(&target) } else { b"" });
-    let glyph = if session_target_id(&target).is_some() {
-        "view-dual"
-    } else if deep_search_target_id(&target).is_some() {
-        "edit-find"
-    } else if is_uri {
-        "link"
-    } else if kind == PathKind::Missing {
-        "missing"
-    } else if kind == PathKind::Dir {
-        "folder"
-    } else {
-        "unknown"
-    };
-    row.set_glyph(glyph);
-    row.set_label(row.name_bytes());
+impl RowObj {
+    /// Icon of a link row from its target's last known kind (no file access)
+    pub fn apply_bookmark_icon(&self) {
+        let target = self.path_bytes();
+        let is_uri = bookmark_target_is_uri(&target);
+        let kind = if is_uri { PathKind::Unknown } else { path_kind_lookup(&target) };
+        self.set_icon_name(if kind == PathKind::File { crate::glib::basename(&target) } else { b"" });
+        let glyph = if session_target_id(&target).is_some() {
+            "view-dual"
+        } else if deep_search_target_id(&target).is_some() {
+            "edit-find"
+        } else if is_uri {
+            "link"
+        } else if kind == PathKind::Missing {
+            "missing"
+        } else if kind == PathKind::Dir {
+            "folder"
+        } else {
+            "unknown"
+        };
+        self.set_glyph(glyph);
+        self.set_label(self.name_bytes());
+    }
 }
 
 /// The kind of path read: relabel its rows when it changed
@@ -52,7 +54,7 @@ fn on_checked(path: &[u8], old_kind: PathKind, new_kind: PathKind, app: App) {
     // every row is visited
     tree.root().find(&mut |row| {
         if row.is("bookmark") && row.path_is(path) {
-            bookmark_icon_apply(row);
+            row.apply_bookmark_icon();
         }
         false
     });

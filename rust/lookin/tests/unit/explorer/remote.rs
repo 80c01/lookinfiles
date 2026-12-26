@@ -36,7 +36,7 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::remote::*;
 use lookin::explorer::remote_menu::*;
-use lookin::explorer::remote_session::{remote_session_close, remote_session_shutdown};
+use lookin::explorer::remote_session::remote_session_shutdown;
 use lookin::explorer::remote_store::{
     find_machine, remote_folders, remote_free, remote_init, remote_machines, MachineRef,
 };
@@ -384,7 +384,7 @@ fn setup(sample: bool) {
     for rm in remote_machines(app) {
         let m = rm.borrow().clone();
         if m.is_connected {
-            remote_session_close(&m);
+            m.close_session();
         }
     }
     tree().unselect_all();

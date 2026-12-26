@@ -122,14 +122,16 @@ pub fn nav_history_file_opened(path: Option<&[u8]>) {
     recent_save();
 }
 
-/// Index of the folder shown: the length when not walking the history
-fn current_index(h: &FolderHistory) -> u32 {
-    let len = h.folders.len();
-    let pos = h.folders.position();
-    if pos < len {
-        pos
-    } else {
-        len
+impl FolderHistory {
+    /// Index of the folder shown: the length when not walking the history
+    fn current_index(&self) -> u32 {
+        let len = self.folders.len();
+        let pos = self.folders.position();
+        if pos < len {
+            pos
+        } else {
+            len
+        }
     }
 }
 
@@ -169,7 +171,7 @@ pub fn nav_history_go(app: App, back: bool, steps: u32) -> Option<Vec<u8>> {
     }
     let (index, target) = {
         let h = h.borrow();
-        let cur = current_index(&h);
+        let cur = h.current_index();
         let out_of_range = if back { steps > cur } else { cur.wrapping_add(steps) >= h.folders.len() };
         if out_of_range {
             return None;
@@ -190,7 +192,7 @@ pub fn nav_history_go(app: App, back: bool, steps: u32) -> Option<Vec<u8>> {
 pub fn nav_history_can_go(app: App, back: bool) -> bool {
     let Some(h) = history_of(app) else { return false };
     let h = h.borrow();
-    let cur = current_index(&h);
+    let cur = h.current_index();
     if back {
         cur > 0
     } else {
@@ -202,7 +204,7 @@ pub fn nav_history_can_go(app: App, back: bool) -> bool {
 pub fn nav_history_folders(app: App, back: bool) -> Vec<Vec<u8>> {
     let Some(h) = history_of(app) else { return Vec::new() };
     let h = h.borrow();
-    let cur = current_index(&h);
+    let cur = h.current_index();
     let len = h.folders.len();
     let indexes: Vec<u32> = if back { (0..cur).rev().collect() } else { (cur + 1..len).collect() };
     indexes.into_iter().filter_map(|i| h.folders.nth(i).map(|loc| loc.path.clone())).collect()

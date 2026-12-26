@@ -20,7 +20,7 @@ use crate::core::path_kind::PathKind;
 use crate::core::vfs::vfs_file_test;
 use crate::core::view_modes::SidebarView;
 use crate::editor::editor::{editor_open, editor_save_note, open_dedicated};
-use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve};
+use crate::explorer::archive_tree::archive_tree_resolve;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
 use crate::explorer::explorer_row::RowObj;
@@ -595,7 +595,7 @@ fn show_selected_row(app: App) {
     let type_: &str = &type_;
     // Inside an archive: folders have no preview, files are previewed from
     // their extracted copy (extracted in the background on first selection)
-    let full = if archive_tree_is_entry(&selected) {
+    let full = if selected.is_archive_entry() {
         let Some(cached) = archive_tree_resolve(app, &selected) else {
             app_emit(app, AppEvent::StatusChanged);
             return;

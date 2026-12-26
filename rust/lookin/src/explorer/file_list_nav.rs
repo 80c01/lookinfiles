@@ -13,7 +13,7 @@ use crate::core::file_types::{file_kind_is_media, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
 use crate::core::view_modes::SidebarView;
 use crate::editor::editor::editor_open;
-use crate::explorer::archive_tree::{archive_tree_is_archive, archive_tree_resolve};
+use crate::explorer::archive_tree::archive_tree_resolve;
 use crate::explorer::bookmarks::bookmarks_refresh;
 use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
 use crate::explorer::explorer_row::RowObj;
@@ -45,9 +45,11 @@ use gtk4::prelude::*;
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
-/// The type of row is one of types
-fn type_is(row: &RowObj, types: &[&str]) -> bool {
-    types.iter().any(|t| row.is(t))
+impl RowObj {
+    /// The type of row is one of types
+    fn is_any(&self, types: &[&str]) -> bool {
+        types.iter().any(|t| self.is(t))
+    }
 }
 
 fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option<&[u8]>) {
@@ -239,15 +241,15 @@ pub fn activate_selected_entry(app: App) {
     let Some(tree) = tree_nav_tree(app) else { return };
     let Some(row) = tree.selected() else { return };
     let view = app.sidebar_view.get();
-    if type_is(&row, &["note", "notebook", "trash", "trash_note", "buffer"]) {
+    if row.is_any(&["note", "notebook", "trash", "trash_note", "buffer"]) {
         notes_activate_selected(app);
-    } else if type_is(&row, &["bookmark", "bm_folder"]) {
+    } else if row.is_any(&["bookmark", "bm_folder"]) {
         bookmarks_activate_selected(app);
     } else if row.is("remote") || view == SidebarView::Remote {
         remote_activate_selected(app);
-    } else if type_is(&row, &["game", "game_folder"]) || view == SidebarView::Games {
+    } else if row.is_any(&["game", "game_folder"]) || view == SidebarView::Games {
         games_activate_selected(app); // opens or closes a folder
-    } else if type_is(&row, &["dir", "arc_dir"]) || archive_tree_is_archive(&row) {
+    } else if row.is_any(&["dir", "arc_dir"]) || row.is_archive() {
         tree.toggle_expanded(&row);
     } else if row.is("arc_file") {
         if let Some(cached) = archive_tree_resolve(app, &row) {

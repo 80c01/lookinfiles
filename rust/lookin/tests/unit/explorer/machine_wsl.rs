@@ -132,7 +132,7 @@ fn no_listing() {
 }
 
 fn toggled(row: &RowObj, expanded: bool) -> bool {
-    machine_wsl_row_toggled(row, expanded)
+    row.wsl_row_toggled(expanded)
 }
 
 fn restore(app: App, root: &RowObj) {

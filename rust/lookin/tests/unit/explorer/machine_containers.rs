@@ -28,10 +28,10 @@ use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_containers::{
-    machine_containers_action_selected, machine_containers_activate_selected, machine_containers_append,
-    machine_containers_forget, machine_containers_owns_selected, machine_containers_restore_expanded,
-    machine_containers_row_toggled, machine_containers_selected, machine_containers_selected_machine_row,
-    machine_containers_set_expanded, machine_containers_terminal_selected, machine_containers_toggle_selected,
+    machine_containers_action_selected, machine_containers_activate_selected, machine_containers_forget,
+    machine_containers_owns_selected, machine_containers_restore_expanded, machine_containers_row_toggled,
+    machine_containers_selected, machine_containers_selected_machine_row, machine_containers_set_expanded,
+    machine_containers_terminal_selected, machine_containers_toggle_selected,
 };
 use lookin::explorer::remote_store::{add_machine, MachineRef, RemoteMachine};
 use lookin::explorer::tree_nav::tree_nav_tree;
@@ -277,10 +277,10 @@ fn rebuild(expanded: bool) -> String {
     let root = root();
     root.remove_children();
     let local = root.append_container(LOCAL_MACHINE_ROW, "host", "host", "").expect("a container");
-    machine_containers_append(&local, app(), None, expanded);
+    local.append_containers(app(), None, expanded);
     let remote = root.append_container("remote", "r", "r", "rem_r").expect("a container");
     let m = rm().borrow().clone();
-    machine_containers_append(&remote, app(), Some(&m), expanded);
+    remote.append_containers(app(), Some(&m), expanded);
     if expanded {
         tree().set_expanded(&local, true);
         tree().set_expanded(&remote, true);
@@ -413,7 +413,7 @@ fn listed_once() {
     let local = find_row(LOCAL_MACHINE_ROW, None, 0);
     assert!(!toggled(&local, true));
     assert!(!toggled(&local, true));
-    machine_containers_append(&local, app(), None, true);
+    local.append_containers(app(), None, true);
     settle(600);
     assert_eq!(take_log("local"), ps_line());
     assert_eq!(calls(), "[files]");

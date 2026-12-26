@@ -14,7 +14,6 @@ use crate::core::vfs::vfs_exec_output;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
-use crate::explorer::remote_session::remote_session_files_open;
 use crate::explorer::remote_store::{find_machine, machine_copy, remote_machines, set_current_remote, RemoteMachine};
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_set_view, tree_nav_tree};
 use crate::gettext::tr;
@@ -125,8 +124,10 @@ fn maybe_list(rm: Option<&RemoteMachine>) {
 
 // ---- Rows ---------------------------------------------------------------
 
-fn append_hint(parent: &RowObj, id: &[u8], text: &[u8]) {
-    parent.append(MACHINE_HINT_ROW, text, text, id);
+impl RowObj {
+    fn append_hint(&self, id: &[u8], text: &[u8]) {
+        self.append(MACHINE_HINT_ROW, text, text, id);
+    }
 }
 
 fn span(color: i32, text: &[u8]) -> Vec<u8> {
@@ -136,47 +137,49 @@ fn span(color: i32, text: &[u8]) -> Vec<u8> {
     b
 }
 
-fn append_disk_row(parent: &RowObj, d: &Disk) {
-    let Some(row) = parent.append(DISK, &d.name, &d.name, &d.target) else { return };
-    row.set_glyph(disk_volume_glyph(d.kind).as_bytes());
-    let badge = if d.size > 0 {
-        let avail = g::format_size(d.avail);
-        let text = g::printf_strs(&tr("%1$s, %2$s free"), &[&d.target, &avail]);
-        span(PAL_FG_SUBTLE as i32, &text)
-    } else {
-        span(PAL_FG_SUBTLE as i32, &d.target)
-    };
-    row.set_badge(badge);
-}
+impl RowObj {
+    fn append_remote_disk(&self, d: &Disk) {
+        let Some(row) = self.append(DISK, &d.name, &d.name, &d.target) else { return };
+        row.set_glyph(disk_volume_glyph(d.kind).as_bytes());
+        let badge = if d.size > 0 {
+            let avail = g::format_size(d.avail);
+            let text = g::printf_strs(&tr("%1$s, %2$s free"), &[&d.target, &avail]);
+            span(PAL_FG_SUBTLE as i32, &text)
+        } else {
+            span(PAL_FG_SUBTLE as i32, &d.target)
+        };
+        row.set_badge(badge);
+    }
 
-/// Append the rows below machine_row (a container) for rm
-pub fn machine_disks_append(machine_row: &RowObj, app: App, rm: &RemoteMachine) {
-    APP.set(Some(app));
-    let id = rm.id_bytes().unwrap_or_default();
-    if !rm.is_connected {
-        append_hint(machine_row, &id, tr("Not connected — Enter to connect").as_bytes());
-        return;
-    }
-    if MD.with_borrow(|md| md.expanded.contains(&id)) {
-        maybe_list(Some(rm));
-    }
-    let label = tr("Disks");
-    let Some(group) = machine_row.append_container(DISKS, label.as_bytes(), label.as_bytes(), &id) else { return };
-    group.set_glyph(b"root");
-    let (disks, error) = MD.with_borrow(|md| (md.lists.get(&id).cloned(), md.errors.get(&id).cloned()));
-    if let Some(disks) = disks {
-        group.set_badge(format!(
-            "<span foreground=\"{}\">{}</span>",
-            palette_color(PAL_FG_FAINT as i32).as_str(),
-            disks.len()
-        ));
-        for d in disks.iter() {
-            append_disk_row(&group, d);
+    /// Append the rows below machine_row (a container) for rm
+    pub fn append_machine_disks(&self, app: App, rm: &RemoteMachine) {
+        APP.set(Some(app));
+        let id = rm.id_bytes().unwrap_or_default();
+        if !rm.is_connected {
+            self.append_hint(&id, tr("Not connected — Enter to connect").as_bytes());
+            return;
         }
-    } else if let Some(error) = error {
-        append_hint(&group, &id, &g::printf_s(&tr("Could not list the disks: %s"), &error));
-    } else {
-        append_hint(&group, &id, tr("Loading…").as_bytes());
+        if MD.with_borrow(|md| md.expanded.contains(&id)) {
+            maybe_list(Some(rm));
+        }
+        let label = tr("Disks");
+        let Some(group) = self.append_container(DISKS, label.as_bytes(), label.as_bytes(), &id) else { return };
+        group.set_glyph(b"root");
+        let (disks, error) = MD.with_borrow(|md| (md.lists.get(&id).cloned(), md.errors.get(&id).cloned()));
+        if let Some(disks) = disks {
+            group.set_badge(format!(
+                "<span foreground=\"{}\">{}</span>",
+                palette_color(PAL_FG_FAINT as i32).as_str(),
+                disks.len()
+            ));
+            for d in disks.iter() {
+                group.append_remote_disk(d);
+            }
+        } else if let Some(error) = error {
+            group.append_hint(&id, &g::printf_s(&tr("Could not list the disks: %s"), &error));
+        } else {
+            group.append_hint(&id, tr("Loading…").as_bytes());
+        }
     }
 }
 
@@ -307,7 +310,7 @@ fn selected_disk_local(app: App) -> Option<Vec<u8>> {
         return None;
     };
     let m = rm.borrow().clone();
-    remote_session_files_open(&m); // the disk's own mount, when it has one
+    m.open_files(); // the disk's own mount, when it has one
     set_current_remote(app, m.id_bytes().as_deref());
     Some(local)
 }

@@ -12,7 +12,7 @@
 //! serves SFTP (support/sftp_test_server.rs). The explorer's
 //! reload_directory() is real, the file shown it forgets (preview_state)
 //! logged with the folder shown; the disk's own mount
-//! (remote_session_files_open()) is seen by vfs_is_remote(); the terminals
+//! (RemoteMachine::open_files()) is seen by vfs_is_remote(); the terminals
 //! are real (support/terminal_spy.rs), their ssh this test logging the
 //! command. Needs a display: skipped without one.
 
@@ -362,12 +362,12 @@ fn rebuild(folder_open: bool) -> String {
     let root = tree().root();
     root.remove_children();
     let a = container(&root, "remote", "a", "rem_a");
-    machine_disks_append(&a, app, &ma().borrow().clone());
+    a.append_machine_disks(app, &ma().borrow().clone());
     let off = container(&root, "remote", "off", "rem_off");
-    machine_disks_append(&off, app, &moff().borrow().clone());
+    off.append_machine_disks(app, &moff().borrow().clone());
     let folder = container(&root, "remote_folder", "F", "rfold_1");
     let b = container(&folder, "remote", "b", "rem_b");
-    machine_disks_append(&b, app, &mb().borrow().clone());
+    b.append_machine_disks(app, &mb().borrow().clone());
     if folder_open {
         tree().set_expanded(&folder, true);
     }
@@ -537,7 +537,7 @@ fn disconnected_meanwhile() {
     let nomp = lookin::explorer::remote_store::add_machine(app(), m);
     let row = container(&tree().root(), "remote", "n", "rem_nomp");
     toggled(&row, true);
-    machine_disks_append(&row, app(), &nomp.borrow().clone());
+    row.append_machine_disks(app(), &nomp.borrow().clone());
     spin(300);
     set_connected(&nomp, false); // left out of the next tests
     toggled(&row, false);
@@ -663,7 +663,7 @@ fn selection_and_keys() {
     app.workspaces[0].remote_id.clear();
     assert!(activate());
     cancel_listing_scans(app);
-    // its private folder mounted (remote_session_files_open())
+    // its private folder mounted (RemoteMachine::open_files())
     assert!(vfs_is_remote(app.base_dir.get().as_deref().unwrap_or_default()));
     assert!(!text(&app.base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));
     assert!(!app.workspaces[0].remote_id.is_set());

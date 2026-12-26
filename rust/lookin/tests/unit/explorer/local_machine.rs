@@ -208,7 +208,7 @@ fn rows_text(s: &mut String, row: &RowObj) {
 fn rebuild() -> String {
     let root = tree().root();
     root.remove_children();
-    assert!(local_machine_append_row(&root, app()).is_some());
+    assert!(root.append_local_machine(app()).is_some());
     local_machine_restore_expanded(app(), &root);
     let mut s = String::new();
     rows_text(&mut s, &root);
@@ -263,7 +263,7 @@ fn rows() {
 }
 
 fn toggled(kind: &str, expanded: bool) -> bool {
-    local_machine_row_toggled(&find(kind, None), expanded)
+    find(kind, None).local_machine_row_toggled(expanded)
 }
 
 fn expanded() {

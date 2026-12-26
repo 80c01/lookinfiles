@@ -17,7 +17,7 @@ use crate::core::view_modes::SidebarView;
 use crate::explorer::bookmark_dialog::{
     bookmark_default_name, bookmark_display_location, bookmark_item_dialog, bookmark_message, BookmarkDialogSpec,
 };
-use crate::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check};
+use crate::explorer::bookmark_icons::bookmark_icon_check;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::tree_nav::{
@@ -280,29 +280,31 @@ impl MarkupHandler for BmParser<'_> {
     }
 }
 
-/// Import the pre-v2 flat file: one path per line, "BM::name" for folders
-fn bm_import_legacy(b: &mut Bookmarks) -> bool {
-    let Ok(content) = std::fs::read(bm_config_file("bookmarks")) else { return false };
-    let mut imported = false;
-    for line in content.split(|&c| c == b'\n') {
-        let line = strip(line);
-        if line.is_empty() {
-            continue;
+impl Bookmarks {
+    /// Import the pre-v2 flat file: one path per line, "BM::name" for folders
+    fn import_legacy(&mut self) -> bool {
+        let Ok(content) = std::fs::read(bm_config_file("bookmarks")) else { return false };
+        let mut imported = false;
+        for line in content.split(|&c| c == b'\n') {
+            let line = strip(line);
+            if line.is_empty() {
+                continue;
+            }
+            let item = if let Some(name) = line.strip_prefix(b"BM::") {
+                Some(self.new_item(true, name, b""))
+            } else if self.find_link_by_target(line).is_none() {
+                let name = bookmark_default_name(Some(line));
+                Some(self.new_item(false, &name, line))
+            } else {
+                None
+            };
+            if let Some(item) = item {
+                self.top.push(item);
+                imported = true;
+            }
         }
-        let item = if let Some(name) = line.strip_prefix(b"BM::") {
-            Some(b.new_item(true, name, b""))
-        } else if b.find_link_by_target(line).is_none() {
-            let name = bookmark_default_name(Some(line));
-            Some(b.new_item(false, &name, line))
-        } else {
-            None
-        };
-        if let Some(item) = item {
-            b.top.push(item);
-            imported = true;
-        }
+        imported
     }
-    imported
 }
 
 /// Read the bookmarks file (or import the legacy one)
@@ -324,7 +326,7 @@ pub fn bookmarks_init(app: App) {
             }
             false
         }
-        Err(_) => bm_import_legacy(&mut b),
+        Err(_) => b.import_legacy(),
     };
     // bookmarks_free() takes it back
     let cell = app.ext.get_or_init::<RefCell<Bookmarks>>();
@@ -349,8 +351,10 @@ pub fn bookmarks_free(app: App) {
 
 // ---- Explorer panel rendering --------------------------------------------
 
-fn bm_append_placeholder(parent: &RowObj, label: &str) {
-    parent.append("-", b"", label.as_bytes(), b"");
+impl RowObj {
+    fn append_bookmark_placeholder(&self, label: &str) {
+        self.append("-", b"", label.as_bytes(), b"");
+    }
 }
 
 /// The view shows the bookmarks (with its tree)
@@ -384,7 +388,7 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
             if count > 0 {
                 bm_append_children(app, &row, &at);
             } else {
-                bm_append_placeholder(&row, tr_static("  (empty)"));
+                row.append_bookmark_placeholder(tr_static("  (empty)"));
             }
         } else {
             bookmark_icon_check(app, &target);
@@ -395,21 +399,23 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
                 glib::markup_escape_text(&text(&loc))
             );
             let Some(row) = parent.append("bookmark", &name, &name, &target) else { continue };
-            bookmark_icon_apply(&row);
+            row.apply_bookmark_icon();
             row.set_badge(badge.as_bytes());
             row.set_bm_id(id);
         }
     }
 }
 
-/// The rows of the bookmarks view under root
-pub fn bookmarks_append_rows(root: &RowObj, app: App) {
-    let Some(empty) = bm_with(app, |b| b.top.is_empty()) else { return };
-    if empty {
-        bm_append_placeholder(root, tr_static("No bookmarks yet — press a or Ctrl+D to add one"));
-        return;
+impl RowObj {
+    /// The rows of the bookmarks view under root
+    pub fn append_bookmarks(&self, app: App) {
+        let Some(empty) = bm_with(app, |b| b.top.is_empty()) else { return };
+        if empty {
+            self.append_bookmark_placeholder(tr_static("No bookmarks yet — press a or Ctrl+D to add one"));
+            return;
+        }
+        bm_append_children(app, self, &[]);
     }
-    bm_append_children(app, root, &[]);
 }
 
 fn bm_reexpand_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj) {
@@ -488,7 +494,7 @@ fn bm_refresh_select(app: App, select_id: u32) {
     block_selection_handler(app, true);
     tree.clear();
     let root = tree.root();
-    bookmarks_append_rows(&root, app);
+    root.append_bookmarks(app);
     if bookmarks_loaded(app) {
         bm_reexpand_level(app, &tree, &root);
     }
@@ -616,10 +622,12 @@ fn bm_after_change(app: App, select_id: u32) {
     bm_refresh_select(app, select_id);
 }
 
-/// Mark the folder at pos expanded (not the top level)
-fn bm_expand(b: &mut Bookmarks, pos: &[usize]) {
-    if b.is_folder(pos) {
-        b.item_mut(pos).expanded = true;
+impl Bookmarks {
+    /// Mark the folder at pos expanded (not the top level)
+    fn expand(&mut self, pos: &[usize]) {
+        if self.is_folder(pos) {
+            self.item_mut(pos).expanded = true;
+        }
     }
 }
 
@@ -630,7 +638,7 @@ fn bm_add_into(app: App, parent: &[usize], name: &[u8], target: &[u8]) {
         let item = b.new_item(false, name, target);
         let id = item.id;
         b.append(parent, item);
-        bm_expand(b, parent);
+        b.expand(parent);
         b.last_folder_id = b.folder_id(parent);
         id
     }) else {
@@ -783,7 +791,7 @@ fn bm_edit_node(app: App, at: &[usize], allow_remove: bool) {
                 let item = b.children_mut(up).remove(*last);
                 let into = b.folder_pos(out.parent);
                 b.append(&into, item);
-                bm_expand(b, &into);
+                b.expand(&into);
             }
             true
         });
@@ -930,7 +938,7 @@ pub fn bookmarks_new_folder(app: App) {
         let id = item.id;
         let into = b.folder_pos(out.parent);
         b.append(&into, item);
-        bm_expand(b, &into);
+        b.expand(&into);
         id
     }) else {
         return;

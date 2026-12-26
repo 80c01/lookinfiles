@@ -16,26 +16,22 @@ use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::local_machine::{
-    local_machine_any_expanded, local_machine_append_row, local_machine_owns_selected, local_machine_restore_expanded,
-    local_machine_row_toggled, local_machine_set_expanded,
+    local_machine_any_expanded, local_machine_owns_selected, local_machine_restore_expanded, local_machine_set_expanded,
 };
 use crate::explorer::machine_containers::{
-    machine_containers_append, machine_containers_forget, machine_containers_restore_expanded,
-    machine_containers_row_toggled, machine_containers_selected_machine_row, machine_containers_set_expanded,
+    machine_containers_forget, machine_containers_restore_expanded, machine_containers_row_toggled,
+    machine_containers_selected_machine_row, machine_containers_set_expanded,
 };
 use crate::explorer::machine_disks::{
-    machine_disks_any_expanded, machine_disks_append, machine_disks_forget, machine_disks_is_expanded,
-    machine_disks_restore_expanded, machine_disks_row_toggled, machine_disks_selected_machine,
-    machine_disks_set_expanded,
+    machine_disks_any_expanded, machine_disks_forget, machine_disks_is_expanded, machine_disks_restore_expanded,
+    machine_disks_row_toggled, machine_disks_selected_machine, machine_disks_set_expanded,
 };
 use crate::explorer::machine_wsl::{
     machine_wsl_append, machine_wsl_forget, machine_wsl_owns_selected, machine_wsl_restore_expanded,
-    machine_wsl_row_toggled, machine_wsl_set_expanded,
+    machine_wsl_set_expanded,
 };
 use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
-use crate::explorer::remote_session::{
-    remote_session_close, remote_session_connect, remote_session_files_open, remote_session_open_master,
-};
+use crate::explorer::remote_session::remote_session_connect;
 use crate::explorer::remote_store::{
     add_folder, add_machine, delete_machine, find_folder, find_machine, folder_count, machine_copy, machine_folder,
     remote_folders, remote_machines, remote_reload_ssh_config, remote_save, remove_folder, set_current_remote,
@@ -114,69 +110,74 @@ fn remote_context_folder(app: App) -> Option<FolderRef> {
 
 // ---- Rows ---------------------------------------------------------------
 
-fn remote_append_machine_row(parent: &RowObj, app: App, m: &RemoteMachine) {
-    let host = m.host_bytes().unwrap_or_default();
-    let user = m.user_bytes().unwrap_or_default();
-    let target = if user.is_empty() { text(&host) } else { format!("{}@{}", text(&user), text(&host)) };
-    let target = glib::markup_escape_text(&target);
-    let port = m.port;
-    let connected = m.is_connected;
-    let subtle = palette_color(PAL_FG_SUBTLE as i32);
-    let status_markup = if connected {
-        format!("<span foreground=\"{}\" weight=\"bold\">\u{25cf} {}</span>  <span foreground=\"{}\">({target}:{port})</span>",
+impl RowObj {
+    fn append_machine(&self, app: App, m: &RemoteMachine) {
+        let host = m.host_bytes().unwrap_or_default();
+        let user = m.user_bytes().unwrap_or_default();
+        let target = if user.is_empty() { text(&host) } else { format!("{}@{}", text(&user), text(&host)) };
+        let target = glib::markup_escape_text(&target);
+        let port = m.port;
+        let connected = m.is_connected;
+        let subtle = palette_color(PAL_FG_SUBTLE as i32);
+        let status_markup = if connected {
+            format!("<span foreground=\"{}\" weight=\"bold\">\u{25cf} {}</span>  <span foreground=\"{}\">({target}:{port})</span>",
                 palette_color(PAL_SUCCESS as i32).as_str(), glib::markup_escape_text(&tr("Connected")),
                 subtle.as_str())
-    } else {
-        format!("<span foreground=\"{}\">{target}:{port}</span>", subtle.as_str())
-    };
-    // The row path holds the machine id (see remote_get_selected())
-    let name = m.display_name();
-    let id = m.id_bytes().unwrap_or_default();
-    let Some(row) = parent.append_container(REMOTE, &name, &name, &id) else { return };
-    row.set_glyph(if connected { &b"remote-connected"[..] } else { b"remote" });
-    row.set_badge(status_markup.as_bytes());
-    machine_disks_append(&row, app, m);
-    machine_containers_append(&row, app, Some(m), machine_disks_is_expanded(&id));
-}
-
-/// The local machine, then the folders (their machines inside), then the
-/// remote machines of the top level
-fn append_rows(root: &RowObj, app: App) {
-    let local = local_machine_append_row(root, app);
-    machine_wsl_append(local.as_ref(), app);
-    if let Some(local) = &local {
-        machine_containers_append(local, app, None, local_machine_any_expanded());
-    }
-    let (machines, folders) = (remote_machines(app), remote_folders(app));
-    if machines.is_empty() && folders.is_empty() {
-        root.append("-", b"", tr("No remote machines yet — press a to add one").as_bytes(), b"");
-        return;
-    }
-    // Copies: appending rows emits signals whose handlers may read the store
-    let machines: Vec<RemoteMachine> = machines.iter().map(|m| m.borrow().clone()).collect();
-    for f in &folders {
-        let fo = f.borrow().clone();
-        // The row path holds the folder id (see remote_get_selected_folder())
-        let Some(row) = root.append_container(REMOTE_FOLDER, &fo.name, &fo.name, &fo.id) else {
-            continue;
+        } else {
+            format!("<span foreground=\"{}\">{target}:{port}</span>", subtle.as_str())
         };
-        row.set_glyph(fo.icon.as_bytes());
-        let n = folder_count(app, &fo.id);
-        if n > 0 {
-            row.set_badge(format!("<span foreground=\"{}\">{n}</span>", palette_color(PAL_FG_FAINT as i32).as_str()));
+        // The row path holds the machine id (see remote_get_selected())
+        let name = m.display_name();
+        let id = m.id_bytes().unwrap_or_default();
+        let Some(row) = self.append_container(REMOTE, &name, &name, &id) else { return };
+        row.set_glyph(if connected { &b"remote-connected"[..] } else { b"remote" });
+        row.set_badge(status_markup.as_bytes());
+        row.append_machine_disks(app, m);
+        row.append_containers(app, Some(m), machine_disks_is_expanded(&id));
+    }
+
+    /// The local machine, then the folders (their machines inside), then the
+    /// remote machines of the top level
+    fn append_machines(&self, app: App) {
+        let local = self.append_local_machine(app);
+        machine_wsl_append(local.as_ref(), app);
+        if let Some(local) = &local {
+            local.append_containers(app, None, local_machine_any_expanded());
         }
-        for m in &machines {
-            if machine_folder(app, m).is_some_and(|mf| Rc::ptr_eq(&mf, f)) {
-                remote_append_machine_row(&row, app, m);
+        let (machines, folders) = (remote_machines(app), remote_folders(app));
+        if machines.is_empty() && folders.is_empty() {
+            self.append("-", b"", tr("No remote machines yet — press a to add one").as_bytes(), b"");
+            return;
+        }
+        // Copies: appending rows emits signals whose handlers may read the store
+        let machines: Vec<RemoteMachine> = machines.iter().map(|m| m.borrow().clone()).collect();
+        for f in &folders {
+            let fo = f.borrow().clone();
+            // The row path holds the folder id (see remote_get_selected_folder())
+            let Some(row) = self.append_container(REMOTE_FOLDER, &fo.name, &fo.name, &fo.id) else {
+                continue;
+            };
+            row.set_glyph(fo.icon.as_bytes());
+            let n = folder_count(app, &fo.id);
+            if n > 0 {
+                row.set_badge(format!(
+                    "<span foreground=\"{}\">{n}</span>",
+                    palette_color(PAL_FG_FAINT as i32).as_str()
+                ));
+            }
+            for m in &machines {
+                if machine_folder(app, m).is_some_and(|mf| Rc::ptr_eq(&mf, f)) {
+                    row.append_machine(app, m);
+                }
+            }
+            if n == 0 {
+                row.append("-", b"", tr("  (empty)").as_bytes(), b"");
             }
         }
-        if n == 0 {
-            row.append("-", b"", tr("  (empty)").as_bytes(), b"");
-        }
-    }
-    for m in &machines {
-        if machine_folder(app, m).is_none() {
-            remote_append_machine_row(root, app, m);
+        for m in &machines {
+            if machine_folder(app, m).is_none() {
+                self.append_machine(app, m);
+            }
         }
     }
 }
@@ -204,7 +205,7 @@ pub(crate) fn remote_refresh_select(app: App, select: Option<(&str, &[u8])>) {
     block_selection_handler(app, true);
     tree.clear();
     let root = tree.root();
-    append_rows(&root, app);
+    root.append_machines(app);
     for child in root.children() {
         let expanded =
             child.is(REMOTE_FOLDER) && find_folder(app, &child.path_bytes()).is_some_and(|f| f.borrow().expanded);
@@ -240,8 +241,8 @@ pub fn remote_refresh(app: App) {
 /// Expand / collapse of a folder row (remembered); false for other rows
 pub fn remote_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
     if machine_containers_row_toggled(app, row, expanded)
-        || local_machine_row_toggled(row, expanded)
-        || machine_wsl_row_toggled(row, expanded)
+        || row.local_machine_row_toggled(expanded)
+        || row.wsl_row_toggled(expanded)
         || machine_disks_row_toggled(app, row, expanded)
     {
         return true;
@@ -397,11 +398,13 @@ fn folder_from_dropdown(app: App, dd: &gtk4::DropDown) -> Option<FolderRef> {
     remote_folders(app).get(idx as usize - 1).cloned()
 }
 
-/// Put the machine in the folder (None: top level), the folder then expanded
-fn place_in_folder(m: &mut RemoteMachine, f: Option<&FolderRef>) {
-    m.set_folder(f.map(|f| f.borrow()).as_deref());
-    if let Some(f) = f {
-        f.borrow_mut().expanded = true;
+impl RemoteMachine {
+    /// Put the machine in the folder (None: top level), the folder then expanded
+    fn place_in_folder(&mut self, f: Option<&FolderRef>) {
+        self.set_folder(f.map(|f| f.borrow()).as_deref());
+        if let Some(f) = f {
+            f.borrow_mut().expanded = true;
+        }
     }
 }
 
@@ -419,24 +422,26 @@ fn entry_text(e: &gtk4::Entry) -> Vec<u8> {
     e.text().as_bytes().to_vec()
 }
 
-/// The fields of rm from the entries (host not empty)
-fn fill_machine(m: &mut RemoteMachine, e: &MachineEntries) {
-    let (host, name, user, port, path, key) = (
-        entry_text(&e.host),
-        entry_text(&e.name),
-        entry_text(&e.user),
-        entry_text(&e.port),
-        entry_text(&e.path),
-        entry_text(&e.key),
-    );
-    let or = |v: Vec<u8>, d: &[u8]| if v.is_empty() { d.to_vec() } else { v };
-    m.set_name(Some(&or(name, &host)));
-    m.set_host(Some(&host));
-    m.set_user(Some(&user));
-    let p = g::atoi(&port);
-    m.port = if p > 0 { p } else { 22 };
-    m.set_remote_path(Some(&or(path, b"~")));
-    m.set_identity_file(Some(&key));
+impl RemoteMachine {
+    /// The fields of rm from the entries (host not empty)
+    fn fill(&mut self, e: &MachineEntries) {
+        let (host, name, user, port, path, key) = (
+            entry_text(&e.host),
+            entry_text(&e.name),
+            entry_text(&e.user),
+            entry_text(&e.port),
+            entry_text(&e.path),
+            entry_text(&e.key),
+        );
+        let or = |v: Vec<u8>, d: &[u8]| if v.is_empty() { d.to_vec() } else { v };
+        self.set_name(Some(&or(name, &host)));
+        self.set_host(Some(&host));
+        self.set_user(Some(&user));
+        let p = g::atoi(&port);
+        self.port = if p > 0 { p } else { 22 };
+        self.set_remote_path(Some(&or(path, b"~")));
+        self.set_identity_file(Some(&key));
+    }
 }
 
 /// A new machine id: the time and a random number
@@ -489,10 +494,10 @@ pub fn remote_add_dialog(app: App) {
         let f = folder_from_dropdown(app, &folder_dd);
         let id = new_machine_id();
         m.set_id(Some(&id));
-        fill_machine(&mut m, &e);
+        m.fill(&e);
         m.from_ssh_config = false;
         m.is_connected = false;
-        place_in_folder(&mut m, f.as_ref());
+        m.place_in_folder(f.as_ref());
         add_machine(app, m);
         save(app);
         remote_refresh_select(app, Some((REMOTE, &id)));
@@ -543,9 +548,9 @@ pub fn remote_edit_dialog(app: App) {
             let f = folder_from_dropdown(app, &folder_dd);
             {
                 let mut m = rm.borrow_mut();
-                fill_machine(&mut m, &e);
+                m.fill(&e);
                 m.from_ssh_config = false; // the user explicitly saved this machine
-                place_in_folder(&mut m, f.as_ref());
+                m.place_in_folder(f.as_ref());
             }
             save(app);
             remote_refresh_select(app, Some((REMOTE, &id)));
@@ -709,8 +714,8 @@ pub(crate) fn connect_machine(app: App, id: &[u8], open: bool) -> bool {
 
     // Already connected: simply switch to the files view
     if let Some(mount_point) = m.mount_point_bytes().filter(|_| m.is_connected) {
-        remote_session_files_open(&m);
-        remote_session_open_master(&m); // unless it is open: it may have dropped
+        m.open_files();
+        m.open_session(); // unless it is open: it may have dropped
         set_current_remote(app, Some(&id));
         open_files(app, &mount_point);
         return true;
@@ -738,7 +743,7 @@ pub(crate) fn connect_machine(app: App, id: &[u8], open: bool) -> bool {
     machine_containers_forget(Some(&id));
     rm.borrow_mut().set_mount_point(Some(&mount_dir));
     let m = rm.borrow().clone();
-    remote_session_files_open(&m);
+    m.open_files();
 
     if !open {
         // Stay in the Machines view, the machine now shown connected
@@ -764,7 +769,7 @@ pub fn remote_disconnect_machine(app: App, id: &[u8]) -> bool {
     if let Some(mp) = m.mount_point_bytes() {
         remote_mounts_unmount(&mp);
     }
-    remote_session_close(&m);
+    m.close_session();
     rm.borrow_mut().clear_disk_mounts();
     let id = m.id_bytes();
     machine_disks_forget(id.as_deref());

@@ -154,21 +154,23 @@ pub fn tree_nav_reveal_quietly(app: App, row: &RowObj) -> bool {
     shown
 }
 
-/// The row of this path; regular rows take precedence over bookmarks
-fn find_path(root: &RowObj, full_path: &[u8]) -> Option<RowObj> {
-    root.find(&mut |r| !r.is("bookmark") && r.path_is(full_path)).or_else(|| root.find_by_path(full_path))
+impl RowObj {
+    /// The row of this path; regular rows take precedence over bookmarks
+    fn find_path(&self, full_path: &[u8]) -> Option<RowObj> {
+        self.find(&mut |r| !r.is("bookmark") && r.path_is(full_path)).or_else(|| self.find_by_path(full_path))
+    }
 }
 
 /// Select row matching full path; regular rows take precedence over bookmarks
 pub fn tree_nav_select_by_path(app: App, full_path: &[u8]) -> bool {
     let Some(tree) = tree_nav_tree(app) else { return false };
     let root = tree.root();
-    let Some(mut row) = find_path(&root, full_path) else { return false };
+    let Some(mut row) = root.find_path(full_path) else { return false };
     // Expanding its folders may rebuild rows (bookmarks, notes): the row
     // found may be gone after, its new copy is looked up again
     tree.expand_to(&row);
     if !tree.contains(&row) {
-        match find_path(&root, full_path) {
+        match root.find_path(full_path) {
             Some(r) => row = r,
             None => return false,
         }

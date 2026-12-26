@@ -92,7 +92,7 @@ fn entry(name: &std::ffi::CStr, is_dir: bool, mtime: i64, size: i64) -> DirScanE
 }
 
 fn compare(a: &DirScanEntry, b: &DirScanEntry, sort: SortMode) -> i32 {
-    dir_scan_compare(a, b, sort)
+    a.compare(b, sort) as i32
 }
 
 fn compare_modes() {
@@ -107,7 +107,7 @@ fn compare_modes() {
 }
 
 /// A listing sorted by extension: the keys made once give the order of
-/// dir_scan_compare() without keys
+/// DirScanEntry::compare() without keys
 fn sort_keys() {
     let dir = fixture_dir();
     put(&dir, "b.TXT", Some("x"));
@@ -195,8 +195,8 @@ fn add_self() {
     put(&dir, "a.txt", Some("a"));
 
     let mut node = read(&dir, true, SortMode::Name, None, None);
-    dir_scan_add_self(&mut node);
-    dir_scan_add_self(&mut node); // once only
+    node.add_self();
+    node.add_self(); // once only
     assert_eq!(node.entries.len(), 3);
     assert_eq!(node.children.len(), 3);
     assert!(dir_scan_is_self(&node.entries[0].name));
@@ -207,7 +207,7 @@ fn add_self() {
 
     let missing = join(&dir, "missing");
     let mut node = read(&missing, true, SortMode::Name, None, None);
-    dir_scan_add_self(&mut node);
+    node.add_self();
     assert!(node.entries.is_empty());
 
     remove_tree(&dir);

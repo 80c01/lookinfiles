@@ -9,7 +9,6 @@
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_extension, file_kind_from_name};
-use crate::explorer::archive_tree::archive_tree_is_entry;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::media::image_preview::image_preview_prefetch;
@@ -23,7 +22,7 @@ fn prefetchable(row: &RowObj) -> bool {
         && !row.path_is("")
         && file_kind_from_name(&name) == FileKind::Image
         && !file_extension(&name).eq_ignore_ascii_case(b"gif")
-        && !archive_tree_is_entry(row)
+        && !row.is_archive_entry()
 }
 
 /// Decode ahead the images next to the selected row

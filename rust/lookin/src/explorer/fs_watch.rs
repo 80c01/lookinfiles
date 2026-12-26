@@ -222,9 +222,11 @@ fn watch_git_subdir(app: App, git_dir: &[u8], sub: &[u8]) -> Option<gio::FileMon
     Some(mon)
 }
 
-fn clear_ref_monitors(w: &mut FsWatch) {
-    for m in w.git_ref_monitors.drain(..) {
-        m.cancel();
+impl FsWatch {
+    fn clear_ref_monitors(&mut self) {
+        for m in self.git_ref_monitors.drain(..) {
+            m.cancel();
+        }
     }
 }
 
@@ -234,7 +236,7 @@ fn arm_git_ref_monitors(app: App) {
     let git_dir = {
         let cell = watch_get(app);
         let mut w = cell.borrow_mut();
-        clear_ref_monitors(&mut w);
+        w.clear_ref_monitors();
         w.git_monitored_path.clone()
     };
     let Some(git_dir) = git_dir else { return };
@@ -252,11 +254,13 @@ fn arm_git_ref_monitors(app: App) {
     watch_get(app).borrow_mut().git_ref_monitors = monitors;
 }
 
-fn stop_git_monitor(w: &mut FsWatch) {
-    cancel_monitor(w.git_monitor.take());
-    clear_ref_monitors(w);
-    w.git_refs_stale = false;
-    w.git_monitored_path = None;
+impl FsWatch {
+    fn stop_git_monitor(&mut self) {
+        cancel_monitor(self.git_monitor.take());
+        self.clear_ref_monitors();
+        self.git_refs_stale = false;
+        self.git_monitored_path = None;
+    }
 }
 
 fn sync_git_monitor(app: App) {
@@ -264,7 +268,7 @@ fn sync_git_monitor(app: App) {
     let git_dir = base.and_then(|b| find_git_root(&b)).and_then(|root| git_resolve_dir(&root));
     let cell = watch_get(app);
     let Some(git_dir) = git_dir else {
-        stop_git_monitor(&mut cell.borrow_mut());
+        cell.borrow_mut().stop_git_monitor();
         return;
     };
     {
@@ -272,7 +276,7 @@ fn sync_git_monitor(app: App) {
         if w.git_monitor.is_some() && w.git_monitored_path.as_deref() == Some(git_dir.as_slice()) {
             return;
         }
-        stop_git_monitor(&mut w);
+        w.stop_git_monitor();
         let mon = monitor_dir(&git_dir);
         if let Some(mon) = &mon {
             connect_changed(mon, on_git_dir_changed, app);
@@ -328,7 +332,7 @@ pub fn fs_watch_free(app: App) {
     if let Some(id) = w.refresh_source.take() {
         id.remove();
     }
-    stop_git_monitor(&mut w);
+    w.stop_git_monitor();
     cancel_monitor(w.file_monitor.take());
     w.remote_file = None;
     w.remote_dirs.clear();

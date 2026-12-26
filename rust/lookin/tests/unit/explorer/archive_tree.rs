@@ -81,7 +81,7 @@ fn wait_for(mut cond: impl FnMut() -> bool) {
 }
 
 fn busy(row: &RowObj) -> bool {
-    archive_tree_is_listing(row)
+    row.is_archive_listing()
 }
 
 fn wait_listed(row: &RowObj) {
@@ -225,11 +225,11 @@ fn make_main(name: &str) {
 }
 
 fn is_archive(row: &RowObj) -> bool {
-    archive_tree_is_archive(row)
+    row.is_archive()
 }
 
 fn is_entry(row: &RowObj) -> bool {
-    archive_tree_is_entry(row)
+    row.is_archive_entry()
 }
 
 fn toggled(row: &RowObj, expanded: bool) -> bool {

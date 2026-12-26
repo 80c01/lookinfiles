@@ -379,7 +379,7 @@ fn setup(mux: bool) {
     let app = app();
     for rm in remote_machines(app) {
         let m = rm.borrow().clone();
-        remote_session_close(&m);
+        m.close_session();
         delete_machine(app, &rm);
     }
     set_mux(mux);
@@ -417,19 +417,19 @@ fn remote(p: &[u8]) -> bool {
 
 fn open_master(rm: Option<&MachineRef>) {
     if let Some(rm) = rm {
-        remote_session_open_master(&rm.borrow().clone());
+        rm.borrow().clone().open_session();
     }
 }
 
 fn close(rm: Option<&MachineRef>) {
     if let Some(rm) = rm {
-        remote_session_close(&rm.borrow().clone());
+        rm.borrow().clone().close_session();
     }
 }
 
 fn files_open(rm: Option<&MachineRef>) {
     if let Some(rm) = rm {
-        remote_session_files_open(&rm.borrow().clone());
+        rm.borrow().clone().open_files();
     }
 }
 

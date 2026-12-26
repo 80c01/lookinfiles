@@ -123,21 +123,23 @@ pub fn machine_wsl_forget() {
 
 // ---- Rows ---------------------------------------------------------------
 
-fn append_distro_row(parent: &RowObj, d: &Distro) {
-    let Some(row) = parent.append(WSL_DISTRO, &d.name, &d.name, &d.name) else { return };
-    row.set_glyph(if d.running { "computer-running" } else { "computer" });
-    let state = if d.running { tr("running") } else { tr("stopped") };
-    let mut text = if d.version > 0 {
-        [format!("WSL {} \u{b7} ", d.version).as_bytes(), state.as_bytes()].concat()
-    } else {
-        state.as_bytes().to_vec()
-    };
-    if d.is_default {
-        text = g::printf_s(&tr("%s · default"), &text);
+impl RowObj {
+    fn append_distro_row(&self, d: &Distro) {
+        let Some(row) = self.append(WSL_DISTRO, &d.name, &d.name, &d.name) else { return };
+        row.set_glyph(if d.running { "computer-running" } else { "computer" });
+        let state = if d.running { tr("running") } else { tr("stopped") };
+        let mut text = if d.version > 0 {
+            [format!("WSL {} \u{b7} ", d.version).as_bytes(), state.as_bytes()].concat()
+        } else {
+            state.as_bytes().to_vec()
+        };
+        if d.is_default {
+            text = g::printf_s(&tr("%s · default"), &text);
+        }
+        let color = palette_color(if d.running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as i32);
+        let text = glib::markup_escape_text(&String::from_utf8_lossy(&text));
+        row.set_badge(format!("<span foreground=\"{}\">{}</span>", glib::markup_escape_text(color.as_str()), text));
     }
-    let color = palette_color(if d.running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as i32);
-    let text = glib::markup_escape_text(&String::from_utf8_lossy(&text));
-    row.set_badge(format!("<span foreground=\"{}\">{}</span>", glib::markup_escape_text(color.as_str()), text));
 }
 
 /// Append the WSL row and its distributions below local_row (the local
@@ -158,7 +160,7 @@ pub fn machine_wsl_append(local_row: Option<&RowObj>, app: App) {
         distros.len()
     ));
     for d in &distros {
-        append_distro_row(&group, d);
+        group.append_distro_row(d);
     }
 }
 
@@ -180,13 +182,15 @@ pub fn machine_wsl_restore_expanded(app: App, root: &RowObj) {
     }
 }
 
-/// Remember that the WSL row was expanded or collapsed; false for other rows
-pub fn machine_wsl_row_toggled(row: &RowObj, expanded: bool) -> bool {
-    if !row.is(WSL) {
-        return false;
+impl RowObj {
+    /// Remember that the WSL row was expanded or collapsed; false for other rows
+    pub fn wsl_row_toggled(&self, expanded: bool) -> bool {
+        if !self.is(WSL) {
+            return false;
+        }
+        COLLAPSED.set(!expanded);
+        true
     }
-    COLLAPSED.set(!expanded);
-    true
 }
 
 /// Expand or collapse it (next redraw)

@@ -15,7 +15,7 @@ use lookin::core::app_types::App;
 use lookin::core::path_kind::PathKind;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
 use lookin::core::view_modes::SidebarView;
-use lookin::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check, bookmark_target_is_uri};
+use lookin::explorer::bookmark_icons::{bookmark_icon_check, bookmark_target_is_uri};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::search::deep_search_store::deep_search_target_make;
 use lookin::workspace::session_store::session_target_make;
@@ -95,7 +95,7 @@ fn is_uri() {
 
 #[track_caller]
 fn assert_icon(row: &RowObj, icon: &str, glyph: &str) {
-    bookmark_icon_apply(row);
+    row.apply_bookmark_icon();
     assert_eq!(row.icon_name(), icon);
     assert_eq!(row.glyph(), glyph);
     assert_eq!(row.label(), row.name());

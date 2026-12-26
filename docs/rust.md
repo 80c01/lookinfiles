@@ -50,7 +50,8 @@ raw pointers only in the few functions that call a C library.
   `bitflags!`; a key is a `gdk::Key`, its modifiers a `gdk::ModifierType`.
 - What acts on a type is a method of it (`page.save_now()`, `item.bounds()`),
   written in the module of its feature; a module prefix (`canvas_page_...`)
-  is only for functions of no type. `canvas/`, `editor/` and `vim/` are
+  is only for functions of no type. `canvas/`, `editor/`, `vim/` and
+  `explorer/` are
   done this way, the other folders still have prefixed functions: convert
   them when working there.
 - What fails returns a `Result` with an error that says why:

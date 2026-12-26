@@ -246,7 +246,7 @@ pub fn remote_session_shutdown() {
     vfs_shutdown(); // its SFTP sessions went through the masters
     ssh_session_on_master_missing(None);
     for (_, e) in MASTERS.take() {
-        entry_free(&e);
+        e.free();
     }
     CONNECTING.take();
     #[cfg(have_libssh)]
@@ -259,50 +259,52 @@ pub fn remote_session_shutdown() {
 
 // ---- Connecting ---------------------------------------------------------
 
-fn wake_waiters(e: &MasterEntry) {
-    for l in e.waiters.take() {
-        l.quit();
-    }
-}
-
-fn entry_is_up(e: &MasterEntry) -> bool {
-    #[cfg(have_libssh)]
-    if use_libssh() {
-        return e.link.borrow().as_ref().is_some_and(SshLink::is_up);
-    }
-    e.master.borrow().as_ref().is_some_and(SshMaster::is_up)
-}
-
-fn entry_free(e: &MasterEntry) {
-    e.master.take(); // no ready() after this
-    #[cfg(have_libssh)]
-    e.close_link();
-    wake_waiters(e);
-}
-
-fn entry_finish_ready(e: &MasterEntry, ok: bool, text: &[u8]) {
-    e.starting.set(false);
-    if !ok {
-        e.failed.set(true); // not opened again in the background: that would ask again and again
-        e.error.replace(Some(text.to_vec()));
-        let waited = !e.waiters.borrow().is_empty();
-        if let Some(app) = APP.get().filter(|_| !waited) {
-            // opened in the background
-            let msg = crate::glib::printf_strs(
-                &tr("Cannot open the SSH connection to %s: %s"),
-                &[&e.label.borrow().clone(), text],
-            );
-            notice(app, Some(&msg));
+impl MasterEntry {
+    fn wake_waiters(&self) {
+        for l in self.waiters.take() {
+            l.quit();
         }
     }
-    wake_waiters(e);
-}
 
-fn on_master_ready(e: &MasterEntry, ok: bool, text: &[u8]) {
-    if !ok {
-        e.master.take();
+    fn is_up(&self) -> bool {
+        #[cfg(have_libssh)]
+        if use_libssh() {
+            return self.link.borrow().as_ref().is_some_and(SshLink::is_up);
+        }
+        self.master.borrow().as_ref().is_some_and(SshMaster::is_up)
     }
-    entry_finish_ready(e, ok, text);
+
+    fn free(&self) {
+        self.master.take(); // no ready() after this
+        #[cfg(have_libssh)]
+        self.close_link();
+        self.wake_waiters();
+    }
+
+    fn finish_ready(&self, ok: bool, text: &[u8]) {
+        self.starting.set(false);
+        if !ok {
+            self.failed.set(true); // not opened again in the background: that would ask again and again
+            self.error.replace(Some(text.to_vec()));
+            let waited = !self.waiters.borrow().is_empty();
+            if let Some(app) = APP.get().filter(|_| !waited) {
+                // opened in the background
+                let msg = crate::glib::printf_strs(
+                    &tr("Cannot open the SSH connection to %s: %s"),
+                    &[&self.label.borrow().clone(), text],
+                );
+                notice(app, Some(&msg));
+            }
+        }
+        self.wake_waiters();
+    }
+
+    fn on_ready(&self, ok: bool, text: &[u8]) {
+        if !ok {
+            self.master.take();
+        }
+        self.finish_ready(ok, text);
+    }
 }
 
 #[cfg(have_libssh)]
@@ -321,48 +323,51 @@ fn on_link_ready(id: &[u8], outcome: Result<(), String>) {
         e.close_link();
         maybe_stop_relay();
     }
-    entry_finish_ready(&e, outcome.is_ok(), outcome.err().unwrap_or_default().as_bytes());
+    e.finish_ready(outcome.is_ok(), outcome.err().unwrap_or_default().as_bytes());
 }
 
-/// The name of a machine, else its host
-fn machine_name(rm: &RemoteMachine) -> Vec<u8> {
-    rm.label().unwrap_or_default()
-}
+impl RemoteMachine {
+    /// The name of a machine, else its host
+    fn machine_name(&self) -> Vec<u8> {
+        self.label().unwrap_or_default()
+    }
 
-/// The master connection (or libssh link) of rm, being opened unless it is
-/// open (or, when not explicit, unless its last opening failed); the entry
-/// stays in MASTERS (boxed) until it is removed
-fn open_master(rm: &RemoteMachine, explicit: bool) -> Rc<MasterEntry> {
-    let id = rm.id_bytes().unwrap_or_default();
-    let e = MASTERS.with_borrow_mut(|masters| Rc::clone(masters.entry(id.clone()).or_default()));
-    e.label.replace(machine_name(rm));
-    if e.starting.get() || entry_is_up(&e) || (e.failed.get() && !explicit) {
-        return e;
-    }
-    e.failed.set(false);
-    e.error.replace(None);
-    e.starting.set(true);
-    let t = rm.target();
-    #[cfg(have_libssh)]
-    if use_libssh() {
-        e.close_link(); // it dropped
-        if let Err(err) = ssh_relay_serve() {
-            glib::g_debug!(None::<&str>, "ssh relay not available: {}", err.message());
+    /// The master connection (or libssh link) of rm, being opened unless it is
+    /// open (or, when not explicit, unless its last opening failed); the entry
+    /// stays in MASTERS (boxed) until it is removed
+    fn open_master(&self, explicit: bool) -> Rc<MasterEntry> {
+        let id = self.id_bytes().unwrap_or_default();
+        let e = MASTERS.with_borrow_mut(|masters| Rc::clone(masters.entry(id.clone()).or_default()));
+        e.label.replace(self.machine_name());
+        if e.starting.get() || e.is_up() || (e.failed.get() && !explicit) {
+            return e;
         }
-        let link =
-            SshLink::connect(&t, Some(std::sync::Arc::new(on_link_ask)), move |outcome| on_link_ready(&id, outcome));
-        e.link.replace(link); // on_link_ready() comes from the main loop
-        return e;
-    }
-    e.master.take(); // it dropped
-    let weak = Rc::downgrade(&e);
-    let master = SshMaster::start(&t, move |ok, text| {
-        if let Some(e) = weak.upgrade() {
-            on_master_ready(&e, ok, text);
+        e.failed.set(false);
+        e.error.replace(None);
+        e.starting.set(true);
+        let t = self.target();
+        #[cfg(have_libssh)]
+        if use_libssh() {
+            e.close_link(); // it dropped
+            if let Err(err) = ssh_relay_serve() {
+                glib::g_debug!(None::<&str>, "ssh relay not available: {}", err.message());
+            }
+            let link = SshLink::connect(&t, Some(std::sync::Arc::new(on_link_ask)), move |outcome| {
+                on_link_ready(&id, outcome)
+            });
+            e.link.replace(link); // on_link_ready() comes from the main loop
+            return e;
         }
-    });
-    e.master.replace(Some(master)); // ready() comes from the main loop
-    e
+        e.master.take(); // it dropped
+        let weak = Rc::downgrade(&e);
+        let master = SshMaster::start(&t, move |ok, text| {
+            if let Some(e) = weak.upgrade() {
+                e.on_ready(ok, text);
+            }
+        });
+        e.master.replace(Some(master)); // ready() comes from the main loop
+        e
+    }
 }
 
 /// A background command (kernel, System Monitor) found no master: open it
@@ -375,23 +380,25 @@ fn on_master_missing(t: &SshTarget) {
         if !m.is_connected || mt.host() != t.host() || mt.port() != t.port() || mt.user() != t.user() {
             continue;
         }
-        open_master(&m, false);
+        m.open_master(false);
         return;
     }
 }
 
-/// Open the master connection of rm in the background unless it is open
-pub fn remote_session_open_master(rm: &RemoteMachine) {
-    // Without multiplexing or libssh there is no shared connection: the
-    // files' session opens again by itself (vfs.rs)
-    if rm.id_bytes().is_some() && ssh_session_shares_connection() {
-        open_master(rm, true);
+impl RemoteMachine {
+    /// Open the master connection of rm in the background unless it is open
+    pub fn open_session(&self) {
+        // Without multiplexing or libssh there is no shared connection: the
+        // files' session opens again by itself (vfs.rs)
+        if self.id_bytes().is_some() && ssh_session_shares_connection() {
+            self.open_master(true);
+        }
     }
-}
 
-/// vfs_mount() of local at root of the machine
-fn mount(rm: &RemoteMachine, local: &[u8], root: Option<&[u8]>) {
-    vfs_mount(local, &rm.target(), root);
+    /// vfs_mount() of local at root of the machine
+    fn mount(&self, local: &[u8], root: Option<&[u8]>) {
+        vfs_mount(local, &self.target(), root);
+    }
 }
 
 /// The connection error of a stat of path (worker thread); None when the
@@ -401,35 +408,37 @@ fn probe(path: &[u8]) -> Option<Vec<u8>> {
     Some(error.message().as_bytes().to_vec())
 }
 
-/// The files of rm at mount_dir over a session of their own (without
-/// multiplexing: the session logs in on a worker, the password dialog shown
-/// by the main loop, which runs meanwhile); Ok when it opened, else the
-/// error text
-fn connect_files(rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Vec<u8>> {
-    mount(rm, mount_dir, rm.remote_path_bytes().as_deref());
-    let main_loop = glib::MainLoop::new(None, false);
-    let result = std::rc::Rc::new(RefCell::new(None));
-    let path = mount_dir.to_vec();
-    let worker = gtk4::gio::spawn_blocking(move || probe(&path));
-    glib::MainContext::default().spawn_local(glib::clone!(
-        #[strong]
-        main_loop,
-        #[strong]
-        result,
-        async move {
-            *result.borrow_mut() = Some(worker.await.unwrap_or(None));
-            main_loop.quit();
+impl RemoteMachine {
+    /// The files of rm at mount_dir over a session of their own (without
+    /// multiplexing: the session logs in on a worker, the password dialog shown
+    /// by the main loop, which runs meanwhile); Ok when it opened, else the
+    /// error text
+    fn connect_files(&self, mount_dir: &[u8]) -> Result<(), Vec<u8>> {
+        self.mount(mount_dir, self.remote_path_bytes().as_deref());
+        let main_loop = glib::MainLoop::new(None, false);
+        let result = std::rc::Rc::new(RefCell::new(None));
+        let path = mount_dir.to_vec();
+        let worker = gtk4::gio::spawn_blocking(move || probe(&path));
+        glib::MainContext::default().spawn_local(glib::clone!(
+            #[strong]
+            main_loop,
+            #[strong]
+            result,
+            async move {
+                *result.borrow_mut() = Some(worker.await.unwrap_or(None));
+                main_loop.quit();
+            }
+        ));
+        while result.borrow().is_none() {
+            main_loop.run(); // the vfs call is bounded
         }
-    ));
-    while result.borrow().is_none() {
-        main_loop.run(); // the vfs call is bounded
-    }
-    let error = result.take().flatten();
-    match error {
-        None => Ok(()),
-        Some(error) => {
-            vfs_unmount(mount_dir);
-            Err(error)
+        let error = result.take().flatten();
+        match error {
+            None => Ok(()),
+            Some(error) => {
+                vfs_unmount(mount_dir);
+                Err(error)
+            }
         }
     }
 }
@@ -443,11 +452,11 @@ pub fn remote_session_connect(app: App, rm: &RemoteMachine, mount_dir: &[u8]) ->
     if !CONNECTING.with_borrow_mut(|c| c.insert(id.clone())) {
         return Err(None); // Enter pressed again meanwhile
     }
-    notice(app, Some(&crate::glib::printf_s(&tr("Connecting to %s…"), &machine_name(rm))));
+    notice(app, Some(&crate::glib::printf_s(&tr("Connecting to %s…"), &rm.machine_name())));
 
     let mut result;
     if ssh_session_shares_connection() {
-        let e = open_master(rm, true);
+        let e = rm.open_master(true);
         if e.starting.get() {
             let l = glib::MainLoop::new(None, false);
             e.waiters.borrow_mut().push(l.clone());
@@ -455,7 +464,7 @@ pub fn remote_session_connect(app: App, rm: &RemoteMachine, mount_dir: &[u8]) ->
         }
         // gone if the application quit
         let e = master_of(&id);
-        result = if e.as_ref().is_some_and(|e| entry_is_up(e)) {
+        result = if e.as_ref().is_some_and(|e| e.is_up()) {
             Ok(())
         } else {
             Err(Some(e.and_then(|e| e.error.borrow().clone()).unwrap_or_default()))
@@ -464,7 +473,7 @@ pub fn remote_session_connect(app: App, rm: &RemoteMachine, mount_dir: &[u8]) ->
         // No master to share (Windows): a check of its own would ask for
         // the password once more, and the main thread must never wait for
         // a login (vfs.rs), so the files' session is the connection
-        result = connect_files(rm, mount_dir).map_err(Some);
+        result = rm.connect_files(mount_dir).map_err(Some);
     }
     if result.is_ok() && find_machine(app, &id).is_none() {
         result = Err(None); // deleted while waiting
@@ -474,34 +483,30 @@ pub fn remote_session_connect(app: App, rm: &RemoteMachine, mount_dir: &[u8]) ->
     result
 }
 
-/// The mounts of rm: (local folder, remote root), its own first, then its
-/// disks'
-fn mounts(rm: &RemoteMachine) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
-    rm.mounts()
-}
-
-/// Close the SFTP session and the master connection of rm
-pub fn remote_session_close(rm: &RemoteMachine) {
-    for (local, _) in mounts(rm) {
-        vfs_unmount(&local);
-    }
-    if let Some(id) = rm.id_bytes() {
-        let e = MASTERS.with_borrow_mut(|m| m.remove(&id));
-        if let Some(e) = e {
-            entry_free(&e);
+impl RemoteMachine {
+    /// Close the SFTP session and the master connection of rm
+    pub fn close_session(&self) {
+        for (local, _) in self.mounts() {
+            vfs_unmount(&local);
         }
+        if let Some(id) = self.id_bytes() {
+            let e = MASTERS.with_borrow_mut(|m| m.remove(&id));
+            if let Some(e) = e {
+                e.free();
+            }
+        }
+        #[cfg(have_libssh)]
+        maybe_stop_relay();
     }
-    #[cfg(have_libssh)]
-    maybe_stop_relay();
-}
 
-/// Read the files of rm, seen at rm->mount_point (and its disks at their
-/// mounts), over SFTP through its master connection
-pub fn remote_session_files_open(rm: &RemoteMachine) {
-    if rm.mount_point_bytes().is_none() || rm.host_bytes().is_none() {
-        return;
-    }
-    for (local, root) in mounts(rm) {
-        mount(rm, &local, root.as_deref());
+    /// Read the files of rm, seen at rm->mount_point (and its disks at their
+    /// mounts), over SFTP through its master connection
+    pub fn open_files(&self) {
+        if self.mount_point_bytes().is_none() || self.host_bytes().is_none() {
+            return;
+        }
+        for (local, root) in self.mounts() {
+            self.mount(&local, root.as_deref());
+        }
     }
 }

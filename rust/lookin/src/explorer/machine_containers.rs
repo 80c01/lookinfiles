@@ -234,80 +234,82 @@ fn maybe_list(machine: &[u8], rm: Option<&RemoteMachine>) {
 
 // ---- Rows ---------------------------------------------------------------
 
-fn append_container_row(parent: &RowObj, c: &Container) {
-    let Some(row) = parent.append(CONTAINER, c.name.as_bytes(), c.name.as_bytes(), c.id.as_bytes()) else { return };
-    let running = c.running;
-    row.set_glyph(if running { &b"container-running"[..] } else { b"container" });
-    let state = if running { ctr("container", "running") } else { ctr("container", "stopped") };
-    let mut text = c.image.as_bytes().to_vec();
-    text.extend_from_slice(" \u{b7} ".as_bytes());
-    text.extend_from_slice(state.as_bytes());
-    let mut badge = format!(
-        "<span foreground=\"{}\">",
-        palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as i32).as_str()
-    )
-    .into_bytes();
-    badge.extend_from_slice(&g::markup_escape(&text));
-    badge.extend_from_slice(b"</span>");
-    row.set_badge(badge);
-}
+impl RowObj {
+    fn append_container_row(&self, c: &Container) {
+        let Some(row) = self.append(CONTAINER, c.name.as_bytes(), c.name.as_bytes(), c.id.as_bytes()) else { return };
+        let running = c.running;
+        row.set_glyph(if running { &b"container-running"[..] } else { b"container" });
+        let state = if running { ctr("container", "running") } else { ctr("container", "stopped") };
+        let mut text = c.image.as_bytes().to_vec();
+        text.extend_from_slice(" \u{b7} ".as_bytes());
+        text.extend_from_slice(state.as_bytes());
+        let mut badge = format!(
+            "<span foreground=\"{}\">",
+            palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as i32).as_str()
+        )
+        .into_bytes();
+        badge.extend_from_slice(&g::markup_escape(&text));
+        badge.extend_from_slice(b"</span>");
+        row.set_badge(badge);
+    }
 
-/// Append the Docker and Podman rows below machine_row: the local machine
-/// (rm None) or a connected remote machine. expanded: machine_row is shown
-/// expanded, so its containers are listed if they are not yet.
-pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&RemoteMachine>, expanded: bool) {
-    APP.set(Some(app));
-    let machine: Vec<u8> = rm.map(|m| m.id_bytes().unwrap_or_default()).unwrap_or_default();
-    if rm.is_some_and(|m| !m.is_connected) {
-        return;
+    /// Append the Docker and Podman rows below machine_row: the local machine
+    /// (rm None) or a connected remote machine. expanded: machine_row is shown
+    /// expanded, so its containers are listed if they are not yet.
+    pub fn append_containers(&self, app: App, rm: Option<&RemoteMachine>, expanded: bool) {
+        APP.set(Some(app));
+        let machine: Vec<u8> = rm.map(|m| m.id_bytes().unwrap_or_default()).unwrap_or_default();
+        if rm.is_some_and(|m| !m.is_connected) {
+            return;
+        }
+        if expanded {
+            maybe_list(&machine, rm);
+        }
+        for engine in Engine::ALL {
+            let (list, error) = with_state(&machine, engine, |s| (s.list.clone(), s.error.clone()));
+            if list.is_none() && error.is_none() {
+                continue; // not listed yet, or not installed
+            }
+            let name = engine_name(engine).as_bytes();
+            let program = engine_program(engine).as_bytes();
+            let Some(group) = self.append_container(GROUP, name, name, program) else { continue };
+            group.set_glyph(b"container");
+            if let Some(error) = &error {
+                let text = g::printf_strs(&tr("%1$s does not answer: %2$s"), &[name, error]);
+                group.append(HINT, &text, &text, program);
+                continue;
+            }
+            let list = list.unwrap_or_default();
+            group.set_badge(format!(
+                "<span foreground=\"{}\">{}</span>",
+                palette_color(PAL_FG_FAINT as i32).as_str(),
+                list.len()
+            ));
+            if list.is_empty() {
+                let none = tr("No containers");
+                group.append(HINT, none.as_bytes(), none.as_bytes(), program);
+            }
+            for c in list.iter() {
+                group.append_container_row(c);
+            }
+        }
     }
-    if expanded {
-        maybe_list(&machine, rm);
-    }
-    for engine in Engine::ALL {
-        let (list, error) = with_state(&machine, engine, |s| (s.list.clone(), s.error.clone()));
-        if list.is_none() && error.is_none() {
-            continue; // not listed yet, or not installed
-        }
-        let name = engine_name(engine).as_bytes();
-        let program = engine_program(engine).as_bytes();
-        let Some(group) = machine_row.append_container(GROUP, name, name, program) else { continue };
-        group.set_glyph(b"container");
-        if let Some(error) = &error {
-            let text = g::printf_strs(&tr("%1$s does not answer: %2$s"), &[name, error]);
-            group.append(HINT, &text, &text, program);
-            continue;
-        }
-        let list = list.unwrap_or_default();
-        group.set_badge(format!(
-            "<span foreground=\"{}\">{}</span>",
-            palette_color(PAL_FG_FAINT as i32).as_str(),
-            list.len()
-        ));
-        if list.is_empty() {
-            let none = tr("No containers");
-            group.append(HINT, none.as_bytes(), none.as_bytes(), program);
-        }
-        for c in list.iter() {
-            append_container_row(&group, c);
-        }
-    }
-}
 
-/// The machine key of a machine row: "" here, else the machine id
-fn machine_key(machine_row: &RowObj) -> Vec<u8> {
-    if machine_row.is(LOCAL_MACHINE) {
-        Vec::new()
-    } else {
-        machine_row.path_bytes()
+    /// The machine key of a machine row: "" here, else the machine id
+    fn machine_key(&self) -> Vec<u8> {
+        if self.is(LOCAL_MACHINE) {
+            Vec::new()
+        } else {
+            self.path_bytes()
+        }
     }
-}
 
-fn group_key(machine_row: &RowObj, group: &RowObj) -> Vec<u8> {
-    let mut k = machine_key(machine_row);
-    k.push(b'/');
-    k.extend_from_slice(&group.path_bytes());
-    k
+    fn group_key(&self, group: &RowObj) -> Vec<u8> {
+        let mut k = self.machine_key();
+        k.push(b'/');
+        k.extend_from_slice(&group.path_bytes());
+        k
+    }
 }
 
 fn restore_machine(app: App, machine: &RowObj) {
@@ -318,7 +320,7 @@ fn restore_machine(app: App, machine: &RowObj) {
         if !group.is(GROUP) {
             continue;
         }
-        let key = group_key(machine, &group);
+        let key = machine.group_key(&group);
         if !COLLAPSED.with_borrow(|c| c.contains(&key)) {
             tree.set_expanded(&group, true);
         }
@@ -364,7 +366,7 @@ pub fn machine_containers_row_toggled(app: App, row: &RowObj, expanded: bool) ->
         return false;
     }
     let Some(machine) = row.parent_or_root() else { return true };
-    let key = group_key(&machine, row);
+    let key = machine.group_key(row);
     COLLAPSED.with_borrow_mut(|c| {
         if expanded {
             c.remove(&key);
@@ -425,7 +427,7 @@ fn selected_full(app: App) -> Option<Selected> {
         return None;
     }
     let e = engine_from_program(&group.path_bytes())?;
-    let key = machine_key(&mrow);
+    let key = mrow.machine_key();
     let list = with_state(&key, e, |s| s.list.clone())?;
     let c = containers::find(&list, &row.path_bytes())?.clone();
     Some(Selected { c, engine: e, machine: key })
@@ -455,14 +457,16 @@ pub fn machine_containers_terminal_selected(app: App) {
     let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
     // ssh -t to the machine, docker exec -it there (never through the
     // master connection, as the machine's own terminals)
-    let mut argv = ssh_argv(&rm, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+    let mut argv = rm.ssh_argv(SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
     argv.push(containers::shell_command(sel.engine, c.id.as_bytes()));
     terminal_open_command(app, &argv, None);
 }
 
-/// ssh_session_argv() of the machine
-fn ssh_argv(rm: &RemoteMachine, flags: i32) -> Vec<Vec<u8>> {
-    ssh_session_argv(&rm.target(), flags)
+impl RemoteMachine {
+    /// ssh_session_argv() of the machine
+    fn ssh_argv(&self, flags: i32) -> Vec<Vec<u8>> {
+        ssh_session_argv(&self.target(), flags)
+    }
 }
 
 fn on_action_done(machine: Vec<u8>, engine: Engine, name: Vec<u8>, action: ContainerAction, a: Answer) {
