@@ -19,8 +19,8 @@ use crate::support::{fake_lsp, iterate, set_contents, text, tmp_dir, Suite};
 use gtk4::prelude::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_nav::{
-    code_nav_back, code_nav_backend_label, code_nav_find, code_nav_forward, code_nav_goto_definition,
-    code_nav_goto_symbol, code_nav_is_code, code_nav_jump, code_nav_remember, CodeNavFoundFunc,
+    code_nav_back, code_nav_find, code_nav_forward, code_nav_goto_definition, code_nav_goto_symbol, code_nav_jump,
+    code_nav_remember, CodeNavFoundFunc,
 };
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
@@ -262,7 +262,7 @@ fn buffer_text(text: &str) {
 }
 
 fn is_code_of(t: &Tab) -> bool {
-    code_nav_is_code(t)
+    t.code_nav_is_code()
 }
 
 fn goto_definition(declaration: bool) -> bool {
@@ -285,12 +285,12 @@ fn is_code() {
         out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("Universal Ctags"))
     });
     assert_eq!(
-        code_nav_backend_label(&tab()).as_deref(),
+        tab().code_nav_backend_label().as_deref(),
         Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] })
     );
     tab().mode.set(EditorMode::Orgmode);
     assert!(!is_code_of(&tab()));
-    assert!(code_nav_backend_label(&tab()).is_none());
+    assert!(tab().code_nav_backend_label().is_none());
     tab().mode.set(EditorMode::Notepad);
     set_path(Some("run")); // no extension: the #! line
     buffer_text("echo hi\n");

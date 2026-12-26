@@ -8,17 +8,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::file_types::is_org_file;
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::editor_open;
-use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path, tab_view};
-use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
-use crate::editor::editor_modes::editor_tab_label_update;
-use crate::editor::editor_modes_private::{
-    mode_state, tab_keep_handler, with_state, EmacsPrefix, EmacsPromptFunc, OrgPrefix,
-};
-use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
+use crate::editor::editor_defs::app_window;
+use crate::editor::editor_modes_private::{tab_keep_handler, EmacsPrefix, EmacsPromptFunc, OrgPrefix};
 use crate::glib::{build_filename, dirname, file_test, path_bytes, path_from_bytes, path_is_absolute, until_nul};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::org::org_doc::OrgFold;
@@ -48,12 +44,14 @@ fn echo_bytes(tab: &Tab, msg: &[u8]) {
 // Small helpers
 // ---------------------------------------------------------------------------
 
-/// The tab edits an Org file in Org-mode (tab NULL or an editor tab)
-pub fn orgmode_editor_is_org(tab: &Tab) -> bool {
-    {
-        tab.buffer.is_set()
-            && (tab.mode.get() == EditorMode::Orgmode
-                || (!tab.text_mode.get() && tab_name(tab).is_some_and(|n| is_org_file(&n))))
+impl EditorTab {
+    /// The tab edits an Org file in Org-mode
+    pub fn is_org(self: &Rc<Self>) -> bool {
+        {
+            self.buffer.is_set()
+                && (self.mode.get() == EditorMode::Orgmode
+                    || (!self.text_mode.get() && self.name().is_some_and(|n| is_org_file(&n))))
+        }
     }
 }
 
@@ -68,19 +66,19 @@ fn emacs_like(tab: &Tab) -> bool {
 /// Show a message in the bar of the tab's mode
 fn org_echo_str(tab: &Tab, msg: &str) {
     match tab_mode(tab) {
-        EditorMode::Vim => vim_echo(tab, msg),
+        EditorMode::Vim => tab.vim_echo(msg),
         EditorMode::Notepad => {
-            if let Some(Some(l)) = with_state(tab, |s| s.np_status_label.clone()) {
+            if let Some(Some(l)) = tab.with_mode_state(|s| s.np_status_label.clone()) {
                 l.set_text(msg);
             }
         }
-        _ => emacs_echo(tab, msg),
+        _ => tab.emacs_echo(msg),
     }
 }
 
 /// The tab's buffer (an editor tab has one)
 fn buf(tab: &Tab) -> gtk4::TextBuffer {
-    tab_buffer(tab).expect("an editor tab has its buffer")
+    tab.buffer().expect("an editor tab has its buffer")
 }
 
 fn buffer_lines(tab: &Tab) -> org_doc::Lines {
@@ -117,7 +115,7 @@ fn place_cursor(tab: &Tab, line: i32, col: i32) {
     if let Some(it) = b.iter_at_line_offset(line.max(0), col.max(0)) {
         b.place_cursor(&it);
     }
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab.view() {
         v.scroll_mark_onscreen(&b.get_insert());
     }
 }
@@ -181,7 +179,7 @@ fn show_all(tab: &Tab) {
 
 /// Set the "revealing" flag of the tab's mode state (no state: nothing)
 fn set_revealing(tab: &Tab, on: bool) {
-    with_state(tab, |s| s.org_revealing = on);
+    tab.with_mode_state(|s| s.org_revealing = on);
 }
 
 /// Folding hid the cursor: move it to the visible line above
@@ -222,7 +220,7 @@ fn reveal_cursor(tab: &Tab) {
 /// The cursor moved into a folded heading: reveal it (the tab of the
 /// buffer's handler, disconnected when the tab is released)
 fn on_org_cursor_moved(tab: &Tab, buffer: &gtk4::TextBuffer) {
-    if with_state(tab, |s| s.org_revealing).unwrap_or(true) || !orgmode_editor_is_org(tab) {
+    if tab.with_mode_state(|s| s.org_revealing).unwrap_or(true) || !tab.is_org() {
         return;
     }
     let Some(t) = buffer.tag_table().lookup(FOLD_TAG) else { return };
@@ -234,30 +232,32 @@ fn on_org_cursor_moved(tab: &Tab, buffer: &gtk4::TextBuffer) {
     set_revealing(tab, false);
 }
 
-/// Watch the cursor of tab (an editor tab with a buffer)
-pub fn orgmode_editor_init(tab: &Tab) {
-    if let Some(buffer) = tab_buffer(tab) {
-        let held = Rc::downgrade(tab);
-        let id = buffer.connect_notify_local(Some("cursor-position"), move |b, _| {
-            if let Some(tab) = held.upgrade() {
-                on_org_cursor_moved(&tab, b);
-            }
-        });
-        tab_keep_handler(tab, &buffer, id);
+impl EditorTab {
+    /// Watch the cursor of tab (an editor tab with a buffer)
+    pub fn org_init(self: &Rc<Self>) {
+        if let Some(buffer) = self.buffer() {
+            let held = Rc::downgrade(self);
+            let id = buffer.connect_notify_local(Some("cursor-position"), move |b, _| {
+                if let Some(tab) = held.upgrade() {
+                    on_org_cursor_moved(&tab, b);
+                }
+            });
+            tab_keep_handler(self, &buffer, id);
+        }
+        self.org_reset_visibility();
     }
-    orgmode_editor_reset_visibility(tab);
-}
 
-/// Fold the file as it opens (tab: an editor tab with a buffer)
-pub fn orgmode_editor_reset_visibility(tab: &Tab) {
-    if !orgmode_editor_is_org(tab) {
-        show_all(tab); // text-mode: nothing stays hidden
-        return;
+    /// Fold the file as it opens (tab: an editor tab with a buffer)
+    pub fn org_reset_visibility(self: &Rc<Self>) {
+        if !self.is_org() {
+            show_all(self); // text-mode: nothing stays hidden
+            return;
+        }
+        // Like Emacs: the file opens folded unless #+STARTUP says otherwise
+        let lines = buffer_lines(self);
+        set_global_visibility(self, &lines, org_doc::org_startup_visibility(&lines));
+        fix_cursor(self);
     }
-    // Like Emacs: the file opens folded unless #+STARTUP says otherwise
-    let lines = buffer_lines(tab);
-    set_global_visibility(tab, &lines, org_doc::org_startup_visibility(&lines));
-    fix_cursor(tab);
 }
 
 /// TAB on a heading (FOLDED -> CHILDREN -> SUBTREE), a drawer or a block
@@ -473,7 +473,7 @@ fn org_run(tab: &Tab, cmd: OrgCmd, args: Option<OrgArgs>, remap: bool) -> bool {
         place_cursor(tab, pos.line, pos.col);
         set_revealing(tab, false);
         reveal_cursor(tab);
-        editor_tab_label_update(tab);
+        tab.update_label();
     }
     if let Some(msg) = msg {
         echo_bytes(tab, &msg);
@@ -699,7 +699,7 @@ fn prompt_date(tab: &Tab, what: &str) {
     let w = what.as_bytes();
     let mut with_time = false;
     let prompt: Vec<u8> = if w[0] == b'<' || w[0] == b'[' {
-        with_time = with_state(tab, |s| s.emacs_universal_arg) == Some(true);
+        with_time = tab.with_mode_state(|s| s.emacs_universal_arg) == Some(true);
         if with_time {
             b"Date and time (now, +3, +2w, mon, 2026-11-02 10:00): ".to_vec()
         } else {
@@ -711,7 +711,7 @@ fn prompt_date(tab: &Tab, what: &str) {
         [&low[..], b" (today, +3, +2w, mon, 2026-11-02 10:00, none): "].concat()
     };
     let data = String::from_utf8_lossy(&[if with_time { &b"@"[..] } else { &b""[..] }, w].concat()).into_owned();
-    emacs_prompt(tab, &String::from_utf8_lossy(&prompt), "", prompt_cb(on_date_answer), Some(data));
+    tab.emacs_prompt(&String::from_utf8_lossy(&prompt), "", prompt_cb(on_date_answer), Some(data));
 }
 
 fn on_tags_answer(tab: &Tab, text: Option<&[u8]>, _data: Option<&[u8]>) {
@@ -733,10 +733,10 @@ fn prompt_tags(tab: &Tab) {
     let cfg = org_doc::org_todo_config_new(&lines);
     let tags = org_doc::org_get_tags(&lines, h, Some(&cfg)).unwrap_or_default();
     let initial = String::from_utf8_lossy(if tags.len() >= 2 { &tags[1..tags.len() - 1] } else { b"" }).into_owned();
-    emacs_prompt(tab, "Tags (a:b or a b): ", &initial, prompt_cb(on_tags_answer), None);
+    tab.emacs_prompt("Tags (a:b or a b): ", &initial, prompt_cb(on_tags_answer), None);
     let tag_names =
         org_doc::org_collect_tags(&lines, Some(&cfg)).iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
-    emacs_prompt_set_completions(tab, tag_names, true);
+    tab.emacs_prompt_set_completions(tag_names, true);
 }
 
 fn on_link_desc_answer(tab: &Tab, text: Option<&[u8]>, target: Option<&[u8]>) {
@@ -753,14 +753,14 @@ fn on_link_answer(tab: &Tab, text: Option<&[u8]>, _data: Option<&[u8]>) {
         org_echo_str(tab, "No link inserted");
         return;
     }
-    emacs_prompt(tab, "Description: ", "", prompt_cb(on_link_desc_answer), Some(target.to_string()));
+    tab.emacs_prompt("Description: ", "", prompt_cb(on_link_desc_answer), Some(target.to_string()));
 }
 
 fn prompt_link(tab: &Tab) {
     if !can_prompt(tab) {
         return;
     }
-    emacs_prompt(tab, "Link (URL, file:path, *Heading): ", "", prompt_cb(on_link_answer), None);
+    tab.emacs_prompt("Link (URL, file:path, *Heading): ", "", prompt_cb(on_link_answer), None);
     // Tab completes internal links to the headings of the file
     let lines = buffer_lines(tab);
     let cfg = org_doc::org_todo_config_new(&lines);
@@ -771,7 +771,7 @@ fn prompt_link(tab: &Tab) {
             targets.push(format!("*{}", String::from_utf8_lossy(&title)));
         }
     }
-    emacs_prompt_set_completions(tab, targets, false);
+    tab.emacs_prompt_set_completions(targets, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -792,7 +792,7 @@ fn link_path(tab: &Tab, target: &[u8]) -> Vec<u8> {
     if let Some(rest) = path.strip_prefix(b"~/") {
         return build_filename(&path_bytes(&gtk4::glib::home_dir()), rest);
     }
-    match tab_path(tab) {
+    match tab.path() {
         Some(file) if !path_is_absolute(path) => build_filename(&dirname(&file), path),
         _ => path.to_vec(),
     }
@@ -1218,7 +1218,7 @@ fn do_action(tab: &Tab, act: Act) -> bool {
         }
         Act::RegexpTree => {
             if can_prompt(tab) {
-                emacs_prompt(tab, "Regexp: ", "", prompt_cb(on_regexp_answer), None);
+                tab.emacs_prompt("Regexp: ", "", prompt_cb(on_regexp_answer), None);
             }
             true
         }
@@ -1231,21 +1231,23 @@ fn do_action(tab: &Tab, act: Act) -> bool {
     }
 }
 
-/// Add the Org commands' names to names (M-x completion) in an Org tab
-pub fn orgmode_editor_add_command_names(tab: &Tab, names: &mut Vec<String>) {
-    if !orgmode_editor_is_org(tab) {
-        return;
+impl EditorTab {
+    /// Add the Org commands' names to names (M-x completion) in an Org tab
+    pub fn org_add_command_names(self: &Rc<Self>, names: &mut Vec<String>) {
+        if !self.is_org() {
+            return;
+        }
+        names.extend(COMMANDS.iter().map(|(name, _)| name.to_string()));
     }
-    names.extend(COMMANDS.iter().map(|(name, _)| name.to_string()));
-}
 
-/// Run the Org command name (its M-x name) in an Org tab; false: no such
-/// command, or it did nothing
-pub fn orgmode_editor_command(tab: &Tab, name: &str) -> bool {
-    if !orgmode_editor_is_org(tab) {
-        return false;
+    /// Run the Org command name (its M-x name) in an Org tab; false: no such
+    /// command, or it did nothing
+    pub fn org_command(self: &Rc<Self>, name: &str) -> bool {
+        if !self.is_org() {
+            return false;
+        }
+        COMMANDS.iter().find(|(n, _)| n.as_bytes() == name.as_bytes()).is_some_and(|&(_, act)| do_action(self, act))
     }
-    COMMANDS.iter().find(|(n, _)| n.as_bytes() == name.as_bytes()).is_some_and(|&(_, act)| do_action(tab, act))
 }
 
 // ---------------------------------------------------------------------------
@@ -1262,11 +1264,11 @@ fn undefined_key(tab: &Tab, prefix: &[u8], keyval: Key, ctrl: bool) {
 
 /// The Org prefix waiting for its next key
 fn org_prefix(tab: &Tab) -> OrgPrefix {
-    with_state(tab, |s| s.org_prefix).unwrap_or(OrgPrefix::None)
+    tab.with_mode_state(|s| s.org_prefix).unwrap_or(OrgPrefix::None)
 }
 
 fn set_org_prefix(tab: &Tab, prefix: OrgPrefix) {
-    with_state(tab, |s| s.org_prefix = prefix);
+    tab.with_mode_state(|s| s.org_prefix = prefix);
 }
 
 /// Second key of C-c, C-c C-x, C-c /, C-c ,
@@ -1360,26 +1362,28 @@ fn handle_prefix(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     true
 }
 
-pub fn orgmode_editor_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
-        return false;
-    }
-    if org_prefix(tab) != OrgPrefix::None {
-        return true;
-    }
-    if state.contains(ModifierType::ALT_MASK)
-        && !state.contains(ModifierType::CONTROL_MASK)
-        && (keyval == Key::Left || keyval == Key::Right)
-    {
-        let c = line_ctx(tab);
-        if c.heading || c.table || c.item {
+impl EditorTab {
+    pub fn org_claims_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        if !self.is_org() || self.mode_state().is_none() {
+            return false;
+        }
+        if org_prefix(self) != OrgPrefix::None {
             return true;
         }
-        let lines = buffer_lines(tab);
-        let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0;
-        return in_item;
+        if state.contains(ModifierType::ALT_MASK)
+            && !state.contains(ModifierType::CONTROL_MASK)
+            && (keyval == Key::Left || keyval == Key::Right)
+        {
+            let c = line_ctx(self);
+            if c.heading || c.table || c.item {
+                return true;
+            }
+            let lines = buffer_lines(self);
+            let in_item = org_list::org_item_at(&lines, cursor_pos(self).line) >= 0;
+            return in_item;
+        }
+        false
     }
-    false
 }
 
 /// Alt (+Shift) + arrows: structure editing
@@ -1496,81 +1500,83 @@ fn handle_tab(tab: &Tab, can_insert: bool) -> bool {
     done
 }
 
-pub fn orgmode_editor_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
-        return false;
-    }
-    if with_state(tab, |s| s.emacs_prefix != EmacsPrefix::None) == Some(true) || is_modifier_key(keyval) {
-        return false;
-    }
-
-    let ctrl = state.contains(ModifierType::CONTROL_MASK);
-    let alt = state.contains(ModifierType::ALT_MASK);
-    let shift = state.contains(ModifierType::SHIFT_MASK);
-    let can_insert = !(tab.mode.get() == EditorMode::Vim && !vim_is_inserting(tab));
-
-    if org_prefix(tab) != OrgPrefix::None {
-        return handle_prefix(tab, keyval, state);
-    }
-
-    if emacs_like(tab) && ctrl && !alt && !shift && (keyval == Key::c || keyval == Key::C) {
-        set_org_prefix(tab, OrgPrefix::CtrlC);
-        org_echo_str(tab, "C-c-");
-        return true;
-    }
-
-    // Visibility, tables, templates
-    if keyval == Key::ISO_Left_Tab || (keyval == Key::Tab && shift && !ctrl && !alt) {
-        if line_ctx(tab).table {
-            run_table(tab, org_table::org_table_prev_field);
-        } else {
-            global_cycle(tab);
+impl EditorTab {
+    pub fn org_handle_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        if !self.is_org() || self.mode_state().is_none() {
+            return false;
         }
-        return true;
-    }
-    if keyval == Key::Tab && !ctrl && !alt && !shift {
-        return handle_tab(tab, can_insert);
-    }
-
-    let ret = keyval == Key::Return || keyval == Key::KP_Enter;
-    if ret && !ctrl && !alt && !shift && can_insert && line_ctx(tab).table {
-        run_table(tab, org_table::org_table_next_row);
-        return true;
-    }
-
-    // M-RET / M-S-RET: new heading or item; C-RET / C-S-RET: after the subtree
-    if ret && alt && !ctrl {
-        let lines = buffer_lines(tab);
-        let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0 && !line_ctx(tab).heading;
-        if in_item {
-            run_simple(tab, cmd_insert_item, if shift { 1 } else { 0 }, 0, false);
-        } else {
-            do_action(tab, if shift { Act::InsertTodoHeading } else { Act::InsertHeading });
+        if self.with_mode_state(|s| s.emacs_prefix != EmacsPrefix::None) == Some(true) || is_modifier_key(keyval) {
+            return false;
         }
-        return true;
-    }
-    if ret && ctrl && !alt {
-        do_action(tab, if shift { Act::InsertTodoHeadingAfter } else { Act::InsertHeadingAfter });
-        return true;
-    }
 
-    let arrow = keyval == Key::Left || keyval == Key::Right || keyval == Key::Up || keyval == Key::Down;
-    if arrow && alt && !ctrl {
-        return handle_meta_arrow(tab, keyval, shift);
-    }
-    if arrow && shift && !alt && !ctrl {
-        return handle_shift_arrow(tab, keyval);
-    }
+        let ctrl = state.contains(ModifierType::CONTROL_MASK);
+        let alt = state.contains(ModifierType::ALT_MASK);
+        let shift = state.contains(ModifierType::SHIFT_MASK);
+        let can_insert = !(self.mode.get() == EditorMode::Vim && !self.vim_is_inserting());
 
-    // Ctrl+Space on a checkbox item: toggle it (elsewhere: set the mark)
-    if keyval == Key::space && ctrl && !alt && !shift {
-        let lines = buffer_lines(tab);
-        let item = org_list::org_item_at(&lines, cursor_pos(tab).line);
-        let bx = item_has_checkbox(&lines, item);
-        if bx {
-            run_simple(tab, cmd_checkbox, 0, 0, false);
+        if org_prefix(self) != OrgPrefix::None {
+            return handle_prefix(self, keyval, state);
+        }
+
+        if emacs_like(self) && ctrl && !alt && !shift && (keyval == Key::c || keyval == Key::C) {
+            set_org_prefix(self, OrgPrefix::CtrlC);
+            org_echo_str(self, "C-c-");
             return true;
         }
+
+        // Visibility, tables, templates
+        if keyval == Key::ISO_Left_Tab || (keyval == Key::Tab && shift && !ctrl && !alt) {
+            if line_ctx(self).table {
+                run_table(self, org_table::org_table_prev_field);
+            } else {
+                global_cycle(self);
+            }
+            return true;
+        }
+        if keyval == Key::Tab && !ctrl && !alt && !shift {
+            return handle_tab(self, can_insert);
+        }
+
+        let ret = keyval == Key::Return || keyval == Key::KP_Enter;
+        if ret && !ctrl && !alt && !shift && can_insert && line_ctx(self).table {
+            run_table(self, org_table::org_table_next_row);
+            return true;
+        }
+
+        // M-RET / M-S-RET: new heading or item; C-RET / C-S-RET: after the subtree
+        if ret && alt && !ctrl {
+            let lines = buffer_lines(self);
+            let in_item = org_list::org_item_at(&lines, cursor_pos(self).line) >= 0 && !line_ctx(self).heading;
+            if in_item {
+                run_simple(self, cmd_insert_item, if shift { 1 } else { 0 }, 0, false);
+            } else {
+                do_action(self, if shift { Act::InsertTodoHeading } else { Act::InsertHeading });
+            }
+            return true;
+        }
+        if ret && ctrl && !alt {
+            do_action(self, if shift { Act::InsertTodoHeadingAfter } else { Act::InsertHeadingAfter });
+            return true;
+        }
+
+        let arrow = keyval == Key::Left || keyval == Key::Right || keyval == Key::Up || keyval == Key::Down;
+        if arrow && alt && !ctrl {
+            return handle_meta_arrow(self, keyval, shift);
+        }
+        if arrow && shift && !alt && !ctrl {
+            return handle_shift_arrow(self, keyval);
+        }
+
+        // Ctrl+Space on a checkbox item: toggle it (elsewhere: set the mark)
+        if keyval == Key::space && ctrl && !alt && !shift {
+            let lines = buffer_lines(self);
+            let item = org_list::org_item_at(&lines, cursor_pos(self).line);
+            let bx = item_has_checkbox(&lines, item);
+            if bx {
+                run_simple(self, cmd_checkbox, 0, 0, false);
+                return true;
+            }
+        }
+        false
     }
-    false
 }

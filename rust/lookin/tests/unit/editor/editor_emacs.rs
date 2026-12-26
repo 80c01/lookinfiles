@@ -32,16 +32,9 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_close_tab;
-use lookin::editor::editor_defs::tab_buffer;
-use lookin::editor::editor_emacs::*;
 use lookin::editor::editor_emacs_base::rectangle;
-use lookin::editor::editor_fold::editor_fold_release;
 use lookin::editor::editor_modes_private::*;
-use lookin::editor::editor_notepad::notepad_build_ui;
-use lookin::editor::editor_vim::{vim_build_ui, vim_free};
-use lookin::editor::editor_watch::{
-    editor_watch_free, editor_watch_is_saving, editor_watch_record, editor_watch_set_hooks, EditorWatchHooks,
-};
+use lookin::editor::editor_watch::{editor_watch_free, editor_watch_set_hooks, EditorWatchHooks};
 use lookin::editor::file_save::Turn;
 use lookin::gtk_glue::rust_data;
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
@@ -177,10 +170,10 @@ fn world_new(name: Option<&str>, text: &str) -> Rc<World> {
     st.edit(|s| {
         s.tab = Rc::downgrade(&t);
         s.app = Some(app);
-        emacs_build_ui(&t, s);
+        t.emacs_build_ui(s);
         // the other modes' bars too: the real editor_set_tab_mode() switches
-        notepad_build_ui(&t, s);
-        vim_build_ui(&t, s);
+        t.notepad_build_ui(s);
+        t.vim_build_ui(s);
     });
     for (bar, shown) in [(part!(st.emacs_box), true), (part!(st.np_box), false), (part!(st.vim_box), false)] {
         bx.append(&bar);
@@ -212,9 +205,9 @@ fn world_free(w: &World) {
     editor_watch_free(w.app); // (save watches the file)
                               // The test's own tab: its fold timers stopped, or they would read this
                               // world's app in a later test's loop
-    editor_fold_release(&w.tab);
+    w.tab.fold_release();
     w.app.editors.borrow_mut().clear();
-    vim_free(&w.tab);
+    w.tab.vim_free();
     THE_WORLD.set(None); // (no dialog to answer any more)
     w.win.destroy();
     while iterate(false) {}
@@ -278,7 +271,7 @@ fn buf(w: &World) -> TextBuffer {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    emacs_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(mods))
+    w.tab.emacs_handle_key(gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn mb_key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
@@ -326,7 +319,7 @@ fn mini_mode(w: &World) -> EmacsMiniMode {
 }
 
 fn emacs_echo_(w: &World, msg: Option<&str>) {
-    emacs_echo(&w.tab, msg.unwrap_or_default());
+    w.tab.emacs_echo(msg.unwrap_or_default());
 }
 
 fn note_align(w: &World) {
@@ -502,7 +495,7 @@ fn echo_case() {
     assert!(!w.st.diag_shown);
     w.st.edit(|s| s.emacs_mb_echo = l);
     // no mode state
-    mode_state_take(&w.tab);
+    w.tab.mode_state_take();
     emacs_echo_(w, Some("y"));
     w.st.plant(&w.tab);
     assert_eq!(echo(w), "");
@@ -518,7 +511,7 @@ fn on_answer(tab: &Tab, text: Option<&str>, d: Option<&str>) {
     assert!(w.st.emacs_prompt_data.is_none());
     events_push(&format!("[answer {} '{}' {}]", tab_id(Some(tab)), text.unwrap_or("(null)"), d.unwrap_or("-")));
     if d == Some("again") {
-        emacs_prompt(tab, "Next: ", "", answer_cb(), Some("next".into()));
+        tab.emacs_prompt("Next: ", "", answer_cb(), Some("next".into()));
     }
 }
 
@@ -531,15 +524,15 @@ fn names(items: &[&str]) -> Vec<String> {
 }
 
 fn prompt_(w: &World, prompt: &str, initial: Option<&str>, cb: EmacsPromptFunc, data: Option<&str>) {
-    emacs_prompt(&w.tab, prompt, initial.unwrap_or_default(), cb, data.map(String::from));
+    w.tab.emacs_prompt(prompt, initial.unwrap_or_default(), cb, data.map(String::from));
 }
 
 fn set_completions(w: &World, a: Vec<String>, word: bool) {
-    emacs_prompt_set_completions(&w.tab, a, word);
+    w.tab.emacs_prompt_set_completions(a, word);
 }
 
 fn close_mb(w: &World) {
-    emacs_close_minibuffer(&w.tab);
+    w.tab.emacs_close_minibuffer();
 }
 
 fn prompt() {
@@ -886,7 +879,7 @@ fn notify_hook(tab: &Tab, msg: &str, is_error: bool) {
 }
 
 fn auto_reload_hook(tab: &Tab) -> bool {
-    mode_state(tab).is_some_and(|s| s.borrow().emacs_auto_revert)
+    tab.mode_state().is_some_and(|s| s.borrow().emacs_auto_revert)
 }
 
 static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };
@@ -905,15 +898,15 @@ fn save_busy_disk() {
     write_file(&name, "disk", 1000000);
     let tab = w.tab.clone();
     tab.path.set(Some(name.as_bytes()));
-    editor_watch_record(&tab);
-    let buffer = lookin::editor::editor_defs::tab_buffer(&tab).expect("a buffer");
+    tab.watch_record();
+    let buffer = tab.buffer().expect("a buffer");
     let on_disk = || std::fs::read_to_string(&path).expect("readable");
     let save = || {
         assert!(key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
         assert!(key(w, gd::GDK_KEY_s, gd::GDK_CONTROL_MASK));
     };
     let settle = || {
-        while editor_watch_is_saving(&tab) {
+        while tab.watch_is_saving() {
             glib::MainContext::default().iteration(true);
         }
     };
@@ -921,7 +914,7 @@ fn save_busy_disk() {
     let busy = Turn::take();
     save();
     assert_eq!(echo(w), format!("Saving file {name}..."));
-    assert!(editor_watch_is_saving(&tab) && buffer.is_modified());
+    assert!(tab.watch_is_saving() && buffer.is_modified());
     buffer.insert_at_cursor("two ");
     drop(busy);
     settle();
@@ -950,7 +943,7 @@ fn save_revert() {
     let path = path_in(w, "f.txt");
     write_file(&path, "disk\n", 1000000);
     w.tab.path.set(Some(path.as_bytes()));
-    editor_watch_record(&w.tab);
+    w.tab.watch_record();
     // C-x C-s: saved
     assert!(key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
     assert!(key(w, gd::GDK_KEY_s, gd::GDK_CONTROL_MASK));
@@ -987,7 +980,7 @@ fn save_revert() {
     w.tab.name.set(Some(b"f.txt"));
     // revert: a clean buffer reloads at once
     write_file(&path, "from disk\n", 3000000);
-    editor_watch_record(&w.tab);
+    w.tab.watch_record();
     buf(w).set_modified(false);
     mx(w, "revert-buffer");
     assert_text(w, "from disk");
@@ -1590,7 +1583,7 @@ fn press(keys: &str) {
             }
             continue;
         }
-        let b = tab_buffer(&w.tab).unwrap();
+        let b = w.tab.buffer().unwrap();
         let had = b.delete_selection(false, true);
         if k == "DEL" {
             if !had {
@@ -1645,7 +1638,7 @@ fn commands() {
     // C-t and M-t are the tab's, and every key after a prefix
     let w = &world_new(Some("a.txt"), "ab");
     let (ctrl, alt) = (gd::GDK_CONTROL_MASK, gd::GDK_ALT_MASK);
-    let claims = |k: i32, mods| emacs_claims_key(&w.tab, gdk_key(k as u32), gdk_mods(mods));
+    let claims = |k: i32, mods| w.tab.emacs_claims_key(gdk_key(k as u32), gdk_mods(mods));
     assert!(claims(gd::GDK_KEY_t, ctrl) && claims(gd::GDK_KEY_t, alt));
     assert!(
         !claims(gd::GDK_KEY_T, ctrl | gd::GDK_SHIFT_MASK) && !claims(gd::GDK_KEY_1, alt) && !claims(gd::GDK_KEY_t, 0)
@@ -2001,7 +1994,7 @@ fn rectangle_mode() {
         return;
     }
     let w = &world_new(Some("a.txt"), "abcd\ne\nfghi");
-    let b = lookin::editor::editor_defs::tab_buffer(&w.tab).unwrap();
+    let b = w.tab.buffer().unwrap();
     // the characters tagged, "." the others
     let tagged =
         || -> String {
@@ -2294,7 +2287,7 @@ fn isearch() {
 }
 
 fn isearch_exit_(w: &World, accept: bool) {
-    emacs_isearch_exit(&w.tab, accept);
+    w.tab.emacs_isearch_exit(accept);
 }
 
 fn isearch_exit() {

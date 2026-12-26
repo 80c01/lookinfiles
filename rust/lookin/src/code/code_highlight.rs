@@ -10,14 +10,12 @@ use crate::code::code_intel::IntelState;
 use crate::code::code_intel::{
     code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with, code_intel_server_column,
 };
-use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{tab_buffer, tab_path, tab_view};
 use crate::formats::json_view::JsonValue;
 use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
 use crate::theme::text_tags::{text_tag_create, TagVal};
@@ -52,7 +50,7 @@ type H = Rc<RefCell<Highlight>>;
 
 /// The view of tab, if it has one
 fn view_of(tab: &Tab) -> Option<gtk4::Widget> {
-    tab_view(tab).map(|v| v.upcast())
+    tab.view().map(|v| v.upcast())
 }
 
 /// The Highlight of a view
@@ -122,7 +120,7 @@ fn iter_at(buf: &TextBuffer, line: i32, index: i32) -> Option<TextIter> {
 
 /// The language of the file of tab
 fn lang_of(tab: &Tab) -> CodeLang {
-    code_lang_from_name(&tab_path(tab).unwrap_or_default())
+    code_lang_from_name(&tab.path().unwrap_or_default())
 }
 
 fn on_server_highlights(
@@ -151,7 +149,7 @@ fn on_server_highlights(
     };
     ensure_tag(&buf);
     for p in &places {
-        let path = tab_path(tab).unwrap_or_default();
+        let path = tab.path().unwrap_or_default();
         let byte = |line, column| code_intel_byte_index(app, &path, line, column, utf8);
         let (Some(s), Some(e)) =
             (iter_at(&buf, p.line, byte(p.line, p.column)), iter_at(&buf, p.end_line, byte(p.end_line, p.end_column)))
@@ -171,7 +169,7 @@ fn word_at_cursor(h: &Highlight) -> Option<(i32, i32, i32, String)> {
     let buf = &h.buffer;
     let it = buf.iter_at_mark(&buf.get_insert());
     let tab = h.tab.upgrade()?;
-    if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || !code_nav_is_code(&tab) {
+    if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || !tab.code_nav_is_code() {
         return None;
     }
     let mut s = it;
@@ -283,10 +281,12 @@ fn on_view_destroy(view: &gtk4::Widget) {
     }
 }
 
-/// Stop marking the occurrences in tab (its view is going)
-pub fn code_highlight_detach(tab: &Tab) {
-    if let Some(view) = view_of(tab) {
-        on_view_destroy(&view);
+impl EditorTab {
+    /// Stop marking the occurrences in tab (its view is going)
+    pub fn code_highlight_detach(self: &Rc<Self>) {
+        if let Some(view) = view_of(self) {
+            on_view_destroy(&view);
+        }
     }
 }
 
@@ -294,7 +294,7 @@ pub fn code_highlight_detach(tab: &Tab) {
 /// view)
 pub fn code_highlight_attach(app: App, tab: &Tab) {
     let Some(view) = view_of(tab) else { return };
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     if highlight_of(&view).is_some() {
         return;
     }

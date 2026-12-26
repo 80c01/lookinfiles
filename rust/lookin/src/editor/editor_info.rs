@@ -7,15 +7,12 @@
 
 use crate::code::code_diag::code_diag_line;
 use crate::code::code_intel::code_intel_server_status;
-use crate::code::code_nav::code_nav_backend_label;
 use crate::code::lsp_protocol::Severity;
 use crate::core::app_types::App;
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::file_types::file_extension;
 use crate::core::view_modes::EditorMode;
-#[cfg(have_gsv)]
-use crate::editor::editor_defs::tab_buffer;
-use crate::editor::editor_defs::{tab_name, tab_path, tab_view};
 use crate::gettext::tr;
 use crate::git::git_utils::{find_git_root, git_read_branch};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -62,9 +59,9 @@ fn path_below(path: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
 }
 
 fn file_place_new(app: App, tab: &Tab) -> FilePlace {
-    let path = tab_path(tab);
+    let path = tab.path();
     let Some(p) = path.clone().filter(|_| !tab.is_buffer.get()) else {
-        return FilePlace { path, branch: None, relpath: Some(tab_name(tab).unwrap_or_default()) };
+        return FilePlace { path, branch: None, relpath: Some(tab.name().unwrap_or_default()) };
     };
     let dir = crate::glib::dirname(&p);
     let root = find_git_root(&dir);
@@ -91,7 +88,7 @@ fn file_place(app: App, tab: &Tab, view: &gtk4::TextView) -> Rc<FilePlace> {
     });
     let known = cell.borrow().clone();
     match known {
-        Some(p) if p.path == tab_path(tab) => p,
+        Some(p) if p.path == tab.path() => p,
         _ => {
             let p = Rc::new(file_place_new(app, tab));
             *cell.borrow_mut() = Some(p.clone());
@@ -100,25 +97,27 @@ fn file_place(app: App, tab: &Tab, view: &gtk4::TextView) -> Rc<FilePlace> {
     }
 }
 
-/// Read the branch and path of tab again on the next editor_info_get()
-/// (the repository changed; tab NULL or an editor tab)
-pub fn editor_info_forget(tab: &Tab) {
-    if let Some(view) = tab_view(tab) {
-        if let Some(cell) = rust_data::<_, PlaceCell>(&view, PLACE_KEY) {
-            *cell.borrow_mut() = None;
+impl EditorTab {
+    /// Read the branch and path of tab again on the next editor_info_get()
+    /// (the repository changed; tab NULL or an editor tab)
+    pub fn info_forget(self: &Rc<Self>) {
+        if let Some(view) = self.view() {
+            if let Some(cell) = rust_data::<_, PlaceCell>(&view, PLACE_KEY) {
+                *cell.borrow_mut() = None;
+            }
         }
     }
 }
 
 fn fill_language(tab: &Tab, info: &mut EditorInfo) {
-    let name = tab_name(tab);
+    let name = tab.name();
     if tab.is_buffer.get() && name.as_deref() == Some(b"*dungeon*") {
         info.language = Some(b"Dungeon".to_vec());
         info.language_id = Some(b"dungeon".to_vec());
         return;
     }
     #[cfg(have_gsv)]
-    if let Some(buffer) = tab_buffer(tab) {
+    if let Some(buffer) = tab.buffer() {
         use sourceview5::prelude::*;
         if let Some(lang) = buffer.downcast_ref::<sourceview5::Buffer>().and_then(|b| b.language()) {
             info.language = Some(lang.name().as_bytes().to_vec());
@@ -137,11 +136,11 @@ fn fill_language(tab: &Tab, info: &mut EditorInfo) {
 }
 
 /// What the bar of tab tells (the branch and path are read once per file,
-/// until editor_info_forget(); tab NULL or one of the
+/// until EditorTab::info_forget(); tab NULL or one of the
 /// application's tabs)
 pub fn editor_info_get(app: App, tab: &Tab) -> EditorInfo {
     let mut info = EditorInfo::default();
-    let Some(view) = tab_view(tab) else { return info };
+    let Some(view) = tab.view() else { return info };
     let place = file_place(app, tab, &view);
     info.branch = place.branch.clone();
     info.relpath = place.relpath.clone();
@@ -149,7 +148,7 @@ pub fn editor_info_get(app: App, tab: &Tab) -> EditorInfo {
     (info.backend, info.errors, info.warnings) = code_intel_server_status(app, tab);
     info.server = info.backend.is_some();
     if info.backend.is_none() {
-        info.backend = code_nav_backend_label(tab);
+        info.backend = tab.code_nav_backend_label();
     }
     info
 }

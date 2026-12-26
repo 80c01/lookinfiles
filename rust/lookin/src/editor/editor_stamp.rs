@@ -48,13 +48,15 @@ pub fn editor_stamp_read(path: &[u8]) -> EditorStamp {
     out
 }
 
-/// Both stamps valid and the same
-pub fn editor_stamp_equal(a: &EditorStamp, b: &EditorStamp) -> bool {
-    a.valid && b.valid && a.exists == b.exists && (!a.exists || a.file == b.file)
+impl EditorStamp {
+    /// Both stamps valid and the same
+    pub fn same_as(&self, b: &EditorStamp) -> bool {
+        self.valid && b.valid && self.exists == b.exists && (!self.exists || self.file == b.file)
+    }
 }
 
 /// Whether path changed since recorded (both valid), and its stamp now
 pub fn editor_stamp_changed(path: &[u8], recorded: &EditorStamp) -> (bool, EditorStamp) {
     let now = editor_stamp_read(path);
-    (recorded.valid && now.valid && !editor_stamp_equal(recorded, &now), now)
+    (recorded.valid && now.valid && !recorded.same_as(&now), now)
 }

@@ -7,14 +7,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::code::code_complete::{code_complete_attach, code_complete_handle_key};
-use crate::code::code_help::{code_help_attach, code_help_on_key};
+use crate::code::code_complete::code_complete_attach;
+use crate::code::code_help::code_help_attach;
 use crate::code::code_intel::{code_intel_attach, code_intel_detach};
-use crate::code::code_nav::{code_nav_goto_definition, code_nav_is_code};
+use crate::code::code_nav::code_nav_goto_definition;
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_paths::app_is_note;
 use crate::core::app_types::App;
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::nav_keys::nav_keys_lookup;
 use crate::core::nav_keys::NavAction;
@@ -24,37 +25,15 @@ use crate::core::remote_path;
 use crate::core::text_encoding;
 use crate::core::view_modes::EditorMode;
 use crate::debug::debug_session::debug_handle_key;
-use crate::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_set};
 use crate::editor::editor_defs::CaseChange;
-use crate::editor::editor_defs::{
-    app_base_dir, app_tabs, app_window, tab_buffer, tab_container, tab_name, tab_path, tab_unsaved, tab_view,
-};
-use crate::editor::editor_emacs::{
-    emacs_build_ui, emacs_claims_key, emacs_close_minibuffer, emacs_echo, emacs_handle_key,
-};
+use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window};
 use crate::editor::editor_emacs_base::{argument_end, argument_goes_on, argument_start};
 use crate::editor::editor_emacs_macro::macro_record;
-use crate::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key};
-use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key};
 use crate::editor::editor_info::{
-    editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag, EditorInfo,
+    editor_info_clear_diag_classes, editor_info_get, editor_info_update_line_diag, EditorInfo,
 };
-use crate::editor::editor_latex::{editor_latex_attach, editor_latex_detach, editor_latex_handle_key};
-use crate::editor::editor_modes_private::{
-    mode_state, mode_state_new, mode_state_put, mode_state_take, tab_keep_handler, with_state, EditorModeState,
-    EmacsMiniMode, EmacsPrefix, OrgPrefix,
-};
-use crate::editor::editor_notepad::{notepad_build_ui, notepad_handle_key, notepad_reset};
-use crate::editor::editor_org::{
-    orgmode_editor_claims_key, orgmode_editor_handle_key, orgmode_editor_init, orgmode_editor_is_org,
-};
-use crate::editor::editor_vim::{
-    vim_activate, vim_autoread_enabled, vim_build_ui, vim_cancel_pending, vim_claims_key, vim_cursor, vim_deactivate,
-    vim_echo, vim_echo_error, vim_fixeol_enabled, vim_free, vim_handle_key, vim_is_inserting,
-};
-use crate::editor::editor_watch::{
-    editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
-};
+use crate::editor::editor_modes_private::{tab_keep_handler, EditorModeState, EmacsMiniMode, EmacsPrefix, OrgPrefix};
+use crate::editor::editor_watch::{editor_watch_set_hooks, EditorWatchHooks};
 use crate::editor::file_save::file_save_text;
 use crate::gettext::{ntr, tr};
 use crate::glib::{
@@ -219,7 +198,7 @@ fn cursor_iter(tab: &Tab, buffer: &TextBuffer) -> TextIter {
         }
     }
     if tab.mode.get() == EditorMode::Vim {
-        if let Some(it) = vim_cursor(tab) {
+        if let Some(it) = tab.vim_cursor() {
             return it; // not the selection end in visual mode
         }
     }
@@ -228,7 +207,7 @@ fn cursor_iter(tab: &Tab, buffer: &TextBuffer) -> TextIter {
 
 /// (line, column, percent, total lines) of the cursor
 fn get_cursor_position(tab: &Tab) -> (i32, i32, i32, i32) {
-    let Some(buffer) = tab_buffer(tab) else { return (1, 1, 0, 1) };
+    let Some(buffer) = tab.buffer() else { return (1, 1, 0, 1) };
     let it = cursor_iter(tab, &buffer);
     let line = it.line() + 1;
     let col = it.line_offset() + 1;
@@ -244,7 +223,7 @@ fn is_word_char(c: char) -> bool {
 
 /// The identifier under the cursor
 fn cursor_word(tab: &Tab) -> Option<String> {
-    let buffer = tab_buffer(tab)?;
+    let buffer = tab.buffer()?;
     let mut start = cursor_iter(tab, &buffer);
     let mut end = start;
     while !start.starts_line() {
@@ -277,7 +256,7 @@ fn save_target(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
     if path_is_absolute(name) {
         return Some(name.to_vec());
     }
-    let base = tab_path(tab).filter(|p| !p.is_empty()).or_else(|| app_base_dir(app)).unwrap_or_default();
+    let base = tab.path().filter(|p| !p.is_empty()).or_else(|| app_base_dir(app)).unwrap_or_default();
     Some(build_filename(&dirname(&base), name))
 }
 
@@ -290,11 +269,11 @@ pub fn editor_save_tab_as(app: App, tab: &Tab, new_path: &[u8]) -> bool {
     }
     let Some(full_path) = save_target(app, tab, new_path) else {
         // "server:/etc/x" outside the mounted folder
-        mode_message(tab, &tr("Only the folder opened on the remote machine can be used."));
+        tab.mode_message(&tr("Only the folder opened on the remote machine can be used."));
         return false;
     };
 
-    if let Err(e) = file_save_text(&full_path, &editor_tab_file_text(tab)) {
+    if let Err(e) = file_save_text(&full_path, &tab.file_text()) {
         let shown = remote_path::display(app, &full_path);
         message_bytes(tab, &printf_strs("Cannot save to %s: %s", &[&shown, e.message().as_bytes()]));
         return false;
@@ -305,26 +284,26 @@ pub fn editor_save_tab_as(app: App, tab: &Tab, new_path: &[u8]) -> bool {
     tab.name.set(Some(name));
     // A note saved elsewhere is one no more
     tab.is_buffer.set(app_is_note(&full_path));
-    if let Some(view) = tab_view(tab) {
+    if let Some(view) = tab.view() {
         diff_gutter::set_file(&view, Some(&full_path));
     }
-    let buffer = tab_buffer(tab);
+    let buffer = tab.buffer();
     if let Some(b) = &buffer {
         b.set_modified(false);
     }
-    editor_watch_retarget(tab);
+    tab.watch_retarget();
 
-    editor_tab_label_update(tab);
+    tab.update_label();
     app_emit(app, AppEvent::FilesChanged);
     app_emit(app, AppEvent::StatusChanged);
 
     let (line_count, char_count) = buffer.map_or((0, 0), |b| (b.line_count(), b.end_iter().offset()));
 
-    editor_modes_update_status(tab);
+    tab.update_mode_status();
     if is_emacs_like(tab.mode.get()) {
-        emacs_echo(tab, &text_of(&[b"Wrote ", remote_path::display(app, &full_path).as_slice()].concat()));
+        tab.emacs_echo(&text_of(&[b"Wrote ", remote_path::display(app, &full_path).as_slice()].concat()));
     } else if tab.mode.get() == EditorMode::Vim {
-        vim_echo(tab, &format!("\"{}\" {line_count}L, {char_count}B written", text_of(name)));
+        tab.vim_echo(&format!("\"{}\" {line_count}L, {char_count}B written", text_of(name)));
     } else {
         message_bytes(tab, &printf_strs(&tr("Saved to %s"), &[name]));
     }
@@ -355,70 +334,72 @@ fn line_iter(buffer: &TextBuffer, line: i32) -> TextIter {
     buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
-pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_width: i32) {
-    let Some(buffer) = tab_buffer(tab) else { return };
-    init_buffer_tags(&buffer);
+impl EditorTab {
+    pub fn align_text(self: &Rc<Self>, just: gtk::GtkJustification, target_width: i32) {
+        let Some(buffer) = self.buffer() else { return };
+        init_buffer_tags(&buffer);
 
-    let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
-    start.set_line_offset(0);
-    if !has_sel {
-        end = start;
-        end.forward_to_line_end();
-    } else if !end.ends_line() {
-        end.forward_to_line_end();
-    }
-
-    // Remove previous alignment tags
-    for name in ["align-left", "align-center", "align-right", "align-fill"] {
-        buffer.remove_tag_by_name(name, &start, &end);
-    }
-
-    let tag_name = if just == gtk::GTK_JUSTIFY_CENTER {
-        "align-center"
-    } else if just == gtk::GTK_JUSTIFY_RIGHT {
-        "align-right"
-    } else if just == gtk::GTK_JUSTIFY_FILL {
-        "align-fill"
-    } else {
-        "align-left"
-    };
-    buffer.apply_tag_by_name(tag_name, &start, &end);
-
-    // Text-level formatting for center & right alignment
-    if target_width > 0
-        && (just == gtk::GTK_JUSTIFY_CENTER || just == gtk::GTK_JUSTIFY_RIGHT || just == gtk::GTK_JUSTIFY_LEFT)
-    {
-        buffer.begin_user_action();
-        for l in start.line()..=end.line() {
-            let mut l_start = line_iter(&buffer, l);
-            let mut l_end = l_start;
-            l_end.forward_to_line_end();
-
-            let raw = buffer.text(&l_start, &l_end, false);
-            let text = stripped(&raw);
-            let len = text.chars().count() as i32;
-            if len > 0 {
-                let pad = if just == gtk::GTK_JUSTIFY_CENTER {
-                    if target_width > len {
-                        (target_width - len) / 2
-                    } else {
-                        0
-                    }
-                } else if just == gtk::GTK_JUSTIFY_RIGHT {
-                    if target_width > len {
-                        target_width - len
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                };
-                let line_buf = format!("{}{text}", " ".repeat(pad as usize));
-                buffer.delete(&mut l_start, &mut l_end);
-                buffer.insert(&mut l_start, &line_buf);
-            }
+        let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
+        start.set_line_offset(0);
+        if !has_sel {
+            end = start;
+            end.forward_to_line_end();
+        } else if !end.ends_line() {
+            end.forward_to_line_end();
         }
-        buffer.end_user_action();
+
+        // Remove previous alignment tags
+        for name in ["align-left", "align-center", "align-right", "align-fill"] {
+            buffer.remove_tag_by_name(name, &start, &end);
+        }
+
+        let tag_name = if just == gtk::GTK_JUSTIFY_CENTER {
+            "align-center"
+        } else if just == gtk::GTK_JUSTIFY_RIGHT {
+            "align-right"
+        } else if just == gtk::GTK_JUSTIFY_FILL {
+            "align-fill"
+        } else {
+            "align-left"
+        };
+        buffer.apply_tag_by_name(tag_name, &start, &end);
+
+        // Text-level formatting for center & right alignment
+        if target_width > 0
+            && (just == gtk::GTK_JUSTIFY_CENTER || just == gtk::GTK_JUSTIFY_RIGHT || just == gtk::GTK_JUSTIFY_LEFT)
+        {
+            buffer.begin_user_action();
+            for l in start.line()..=end.line() {
+                let mut l_start = line_iter(&buffer, l);
+                let mut l_end = l_start;
+                l_end.forward_to_line_end();
+
+                let raw = buffer.text(&l_start, &l_end, false);
+                let text = stripped(&raw);
+                let len = text.chars().count() as i32;
+                if len > 0 {
+                    let pad = if just == gtk::GTK_JUSTIFY_CENTER {
+                        if target_width > len {
+                            (target_width - len) / 2
+                        } else {
+                            0
+                        }
+                    } else if just == gtk::GTK_JUSTIFY_RIGHT {
+                        if target_width > len {
+                            target_width - len
+                        } else {
+                            0
+                        }
+                    } else {
+                        0
+                    };
+                    let line_buf = format!("{}{text}", " ".repeat(pad as usize));
+                    buffer.delete(&mut l_start, &mut l_end);
+                    buffer.insert(&mut l_start, &line_buf);
+                }
+            }
+            buffer.end_user_action();
+        }
     }
 }
 
@@ -427,133 +408,137 @@ fn g_case(c: char, f: fn(u32) -> u32) -> char {
     char::from_u32(f(c as u32)).unwrap_or(c)
 }
 
-pub fn editor_mode_change_case(tab: &Tab, mode: CaseChange) {
-    let Some(buffer) = tab_buffer(tab) else { return };
+impl EditorTab {
+    pub fn change_case(self: &Rc<Self>, mode: CaseChange) {
+        let Some(buffer) = self.buffer() else { return };
 
-    let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
-    if !has_sel {
-        end.forward_word_end();
-    }
-
-    let text = buffer.text(&start, &end, true);
-    if text.is_empty() {
-        return;
-    }
-
-    let mut out = String::new();
-    let mut first_word = true;
-    for c in text.chars() {
-        let mut c = c;
-        if mode == CaseChange::Lower {
-            c = g_case(c, unichar_tolower);
-        } else if mode == CaseChange::Upper {
-            c = g_case(c, unichar_toupper);
-        } else if mode == CaseChange::Toggle {
-            if unichar_islower(c as u32) {
-                c = g_case(c, unichar_toupper);
-            } else if unichar_isupper(c as u32) {
-                c = g_case(c, unichar_tolower);
-            }
-        } else if mode == CaseChange::Capitalize {
-            if unichar_isalpha(c as u32) {
-                c = if first_word { g_case(c, unichar_toupper) } else { g_case(c, unichar_tolower) };
-                first_word = false;
-            } else {
-                first_word = true;
-            }
+        let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
+        if !has_sel {
+            end.forward_word_end();
         }
-        out.push(c);
-    }
 
-    buffer.begin_user_action();
-    buffer.delete(&mut start, &mut end);
-    buffer.insert(&mut start, &out);
-    buffer.end_user_action();
-}
+        let text = buffer.text(&start, &end, true);
+        if text.is_empty() {
+            return;
+        }
 
-pub fn editor_mode_indent_selection(tab: &Tab, unindent: bool) {
-    let Some(buffer) = tab_buffer(tab) else { return };
-
-    let (start, end, _) = selection_or_cursor(&buffer);
-    let mut s_line = start.line();
-    let mut e_line = end.line();
-    if e_line < s_line {
-        std::mem::swap(&mut s_line, &mut e_line);
-    }
-
-    buffer.begin_user_action();
-    for l in s_line..=e_line {
-        let mut it = line_iter(&buffer, l);
-        if unindent {
-            let mut cut_end = it;
-            let mut count = 0;
-            while count < 4 && !cut_end.ends_line() {
-                let c = cut_end.char();
-                if c == ' ' {
-                    cut_end.forward_char();
-                    count += 1;
-                } else if c == '\t' {
-                    cut_end.forward_char();
-                    break;
+        let mut out = String::new();
+        let mut first_word = true;
+        for c in text.chars() {
+            let mut c = c;
+            if mode == CaseChange::Lower {
+                c = g_case(c, unichar_tolower);
+            } else if mode == CaseChange::Upper {
+                c = g_case(c, unichar_toupper);
+            } else if mode == CaseChange::Toggle {
+                if unichar_islower(c as u32) {
+                    c = g_case(c, unichar_toupper);
+                } else if unichar_isupper(c as u32) {
+                    c = g_case(c, unichar_tolower);
+                }
+            } else if mode == CaseChange::Capitalize {
+                if unichar_isalpha(c as u32) {
+                    c = if first_word { g_case(c, unichar_toupper) } else { g_case(c, unichar_tolower) };
+                    first_word = false;
                 } else {
-                    break;
+                    first_word = true;
                 }
             }
-            if count > 0 || it != cut_end {
-                buffer.delete(&mut it, &mut cut_end);
-            }
-        } else {
-            buffer.insert(&mut it, "    ");
+            out.push(c);
         }
+
+        buffer.begin_user_action();
+        buffer.delete(&mut start, &mut end);
+        buffer.insert(&mut start, &out);
+        buffer.end_user_action();
     }
-    buffer.end_user_action();
+
+    pub fn indent_selection(self: &Rc<Self>, unindent: bool) {
+        let Some(buffer) = self.buffer() else { return };
+
+        let (start, end, _) = selection_or_cursor(&buffer);
+        let mut s_line = start.line();
+        let mut e_line = end.line();
+        if e_line < s_line {
+            std::mem::swap(&mut s_line, &mut e_line);
+        }
+
+        buffer.begin_user_action();
+        for l in s_line..=e_line {
+            let mut it = line_iter(&buffer, l);
+            if unindent {
+                let mut cut_end = it;
+                let mut count = 0;
+                while count < 4 && !cut_end.ends_line() {
+                    let c = cut_end.char();
+                    if c == ' ' {
+                        cut_end.forward_char();
+                        count += 1;
+                    } else if c == '\t' {
+                        cut_end.forward_char();
+                        break;
+                    } else {
+                        break;
+                    }
+                }
+                if count > 0 || it != cut_end {
+                    buffer.delete(&mut it, &mut cut_end);
+                }
+            } else {
+                buffer.insert(&mut it, "    ");
+            }
+        }
+        buffer.end_user_action();
+    }
 }
 
 /// Select the match and scroll to it
 fn show_match(tab: &Tab, buffer: &TextBuffer, ms: &TextIter, me: &TextIter) {
     buffer.select_range(ms, me);
-    if let Some(view) = tab_view(tab) {
+    if let Some(view) = tab.view() {
         let mut at = *ms;
         view.scroll_to_iter(&mut at, 0.1, true, 0.0, 0.5);
     }
 }
 
-/// Find query from the cursor (forward or backward), wrapping around when
-/// wrap; the match selected
-pub fn mode_find_next(tab: &Tab, query: &str, forward: bool, wrap: bool) -> bool {
-    let Some(buffer) = tab_buffer(tab) else { return false };
-    if query.is_empty() {
-        return false;
-    }
-    let sel = buffer.selection_bounds();
-    let flags = gtk4::TextSearchFlags::TEXT_ONLY;
-    let insert = || buffer.iter_at_mark(&buffer.get_insert());
-
-    let found = if forward {
-        let cursor = sel.as_ref().map_or_else(insert, |(_, e)| *e);
-        cursor.forward_search(query, flags, None).or_else(|| {
-            if wrap {
-                buffer.start_iter().forward_search(query, flags, Some(&cursor))
-            } else {
-                None
-            }
-        })
-    } else {
-        let cursor = sel.as_ref().map_or_else(insert, |(s, _)| *s);
-        cursor.backward_search(query, flags, None).or_else(|| {
-            if wrap {
-                buffer.end_iter().backward_search(query, flags, Some(&cursor))
-            } else {
-                None
-            }
-        })
-    };
-    match found {
-        Some((ms, me)) => {
-            show_match(tab, &buffer, &ms, &me);
-            true
+impl EditorTab {
+    /// Find query from the cursor (forward or backward), wrapping around when
+    /// wrap; the match selected
+    pub fn find_next(self: &Rc<Self>, query: &str, forward: bool, wrap: bool) -> bool {
+        let Some(buffer) = self.buffer() else { return false };
+        if query.is_empty() {
+            return false;
         }
-        None => false,
+        let sel = buffer.selection_bounds();
+        let flags = gtk4::TextSearchFlags::TEXT_ONLY;
+        let insert = || buffer.iter_at_mark(&buffer.get_insert());
+
+        let found = if forward {
+            let cursor = sel.as_ref().map_or_else(insert, |(_, e)| *e);
+            cursor.forward_search(query, flags, None).or_else(|| {
+                if wrap {
+                    buffer.start_iter().forward_search(query, flags, Some(&cursor))
+                } else {
+                    None
+                }
+            })
+        } else {
+            let cursor = sel.as_ref().map_or_else(insert, |(s, _)| *s);
+            cursor.backward_search(query, flags, None).or_else(|| {
+                if wrap {
+                    buffer.end_iter().backward_search(query, flags, Some(&cursor))
+                } else {
+                    None
+                }
+            })
+        };
+        match found {
+            Some((ms, me)) => {
+                show_match(self, &buffer, &ms, &me);
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -565,67 +550,69 @@ fn replace_range(buffer: &TextBuffer, a: &mut TextIter, b: &mut TextIter, replac
     buffer.end_user_action();
 }
 
-/// Replace the match selected (else the next one) and select the one after,
-/// or every match; how many were replaced
-pub fn editor_mode_replace(tab: &Tab, query: &str, replacement: &str, replace_all: bool) -> i32 {
-    let Some(buffer) = tab_buffer(tab).filter(|_| !query.is_empty()) else { return 0 };
+impl EditorTab {
+    /// Replace the match selected (else the next one) and select the one after,
+    /// or every match; how many were replaced
+    pub fn replace_text(self: &Rc<Self>, query: &str, replacement: &str, replace_all: bool) -> i32 {
+        let Some(buffer) = self.buffer().filter(|_| !query.is_empty()) else { return 0 };
 
-    if !replace_all {
-        if let Some((mut a, mut b)) = buffer.selection_bounds() {
-            if buffer.text(&a, &b, false) == query {
-                replace_range(&buffer, &mut a, &mut b, replacement);
-                mode_find_next(tab, query, true, true);
-                return 1;
-            }
-        }
-        if mode_find_next(tab, query, true, true) {
+        if !replace_all {
             if let Some((mut a, mut b)) = buffer.selection_bounds() {
-                replace_range(&buffer, &mut a, &mut b, replacement);
-                mode_find_next(tab, query, true, true);
-                return 1;
+                if buffer.text(&a, &b, false) == query {
+                    replace_range(&buffer, &mut a, &mut b, replacement);
+                    self.find_next(query, true, true);
+                    return 1;
+                }
+            }
+            if self.find_next(query, true, true) {
+                if let Some((mut a, mut b)) = buffer.selection_bounds() {
+                    replace_range(&buffer, &mut a, &mut b, replacement);
+                    self.find_next(query, true, true);
+                    return 1;
+                }
+            }
+            return 0;
+        }
+
+        // Replace all occurrences
+        let mut count = 0;
+        buffer.begin_user_action();
+        let mut it = buffer.start_iter();
+        while let Some((mut m_start, mut m_end)) = it.forward_search(query, gtk4::TextSearchFlags::TEXT_ONLY, None) {
+            buffer.delete(&mut m_start, &mut m_end);
+            buffer.insert(&mut m_start, replacement);
+            count += 1;
+            it = m_start;
+            if it.is_end() {
+                break;
             }
         }
-        return 0;
+        buffer.end_user_action();
+        count
     }
 
-    // Replace all occurrences
-    let mut count = 0;
-    buffer.begin_user_action();
-    let mut it = buffer.start_iter();
-    while let Some((mut m_start, mut m_end)) = it.forward_search(query, gtk4::TextSearchFlags::TEXT_ONLY, None) {
-        buffer.delete(&mut m_start, &mut m_end);
-        buffer.insert(&mut m_start, replacement);
-        count += 1;
-        it = m_start;
-        if it.is_end() {
-            break;
+    pub fn goto_line(self: &Rc<Self>, line: i32) {
+        let Some(buffer) = self.buffer() else { return };
+        let total = buffer.line_count();
+        let line = line.max(1).min(total);
+        let mut it = line_iter(&buffer, line - 1);
+        buffer.place_cursor(&it);
+        if let Some(view) = self.view() {
+            view.scroll_to_iter(&mut it, 0.2, true, 0.0, 0.5);
         }
+        self.update_mode_status();
     }
-    buffer.end_user_action();
-    count
-}
 
-pub fn editor_mode_goto_line(tab: &Tab, line: i32) {
-    let Some(buffer) = tab_buffer(tab) else { return };
-    let total = buffer.line_count();
-    let line = line.max(1).min(total);
-    let mut it = line_iter(&buffer, line - 1);
-    buffer.place_cursor(&it);
-    if let Some(view) = tab_view(tab) {
-        view.scroll_to_iter(&mut it, 0.2, true, 0.0, 0.5);
+    pub fn wraps(self: &Rc<Self>) -> bool {
+        self.view().is_some_and(|v| v.wrap_mode() != WrapMode::None)
     }
-    editor_modes_update_status(tab);
-}
 
-pub fn editor_mode_get_wrap(tab: &Tab) -> bool {
-    tab_view(tab).is_some_and(|v| v.wrap_mode() != WrapMode::None)
-}
-
-pub fn editor_mode_toggle_wrap(tab: &Tab) -> bool {
-    let Some(view) = tab_view(tab) else { return false };
-    let wrap = view.wrap_mode() == WrapMode::None;
-    view.set_wrap_mode(if wrap { WrapMode::WordChar } else { WrapMode::None });
-    wrap
+    pub fn toggle_wrap(self: &Rc<Self>) -> bool {
+        let Some(view) = self.view() else { return false };
+        let wrap = view.wrap_mode() == WrapMode::None;
+        view.set_wrap_mode(if wrap { WrapMode::WordChar } else { WrapMode::None });
+        wrap
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -677,7 +664,7 @@ fn set_text(label: &Option<Label>, text: &[u8]) {
 /// Unix (LF) | UTF-8 | clangd: 1 error" on the right
 fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, modified: bool) {
     let Some((file_label, info_label)) =
-        with_state(tab, |s| (s.np_file_label.clone(), s.np_info_label.clone())).filter(|l| l.1.is_some())
+        tab.with_mode_state(|s| (s.np_file_label.clone(), s.np_info_label.clone())).filter(|l| l.1.is_some())
     else {
         return;
     };
@@ -722,20 +709,22 @@ fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, modi
 
 /// Emacs: "-U:**-  src/main.c   Top (0%)  L3 C7  Git-main  (C clangd Flymake[1 0])"
 fn emacs_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, percent: i32, modified: bool) {
-    let Some([status, bufname_label, pos, linecol, vc_label, modes_label]) = with_state(tab, |s| {
-        s.emacs_modeline.is_some().then(|| {
-            [
-                &s.emacs_ml_status,
-                &s.emacs_ml_bufname,
-                &s.emacs_ml_pos,
-                &s.emacs_ml_linecol,
-                &s.emacs_ml_vc,
-                &s.emacs_ml_modes,
-            ]
-            .map(Clone::clone)
+    let Some([status, bufname_label, pos, linecol, vc_label, modes_label]) = tab
+        .with_mode_state(|s| {
+            s.emacs_modeline.is_some().then(|| {
+                [
+                    &s.emacs_ml_status,
+                    &s.emacs_ml_bufname,
+                    &s.emacs_ml_pos,
+                    &s.emacs_ml_linecol,
+                    &s.emacs_ml_vc,
+                    &s.emacs_ml_modes,
+                ]
+                .map(Clone::clone)
+            })
         })
-    })
-    .flatten() else {
+        .flatten()
+    else {
         return;
     };
     let mut flag = b"-U".to_vec();
@@ -787,10 +776,12 @@ fn emacs_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, percen
 /// Vim, as an airline statusline: "NORMAL  ᚠ main  src/main.c [+]" on the
 /// left, "word  c  utf-8[unix]    42% ☰   42/100 ㏑ :  7" on the right
 fn vim_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, percent: i32, total: i32, modified: bool) {
-    let Some([file_label, info_label, ruler]) = with_state(tab, |s| {
-        s.vim_statusline.is_some().then(|| [&s.vim_sl_file, &s.vim_sl_info, &s.vim_sl_ruler].map(Clone::clone))
-    })
-    .flatten() else {
+    let Some([file_label, info_label, ruler]) = tab
+        .with_mode_state(|s| {
+            s.vim_statusline.is_some().then(|| [&s.vim_sl_file, &s.vim_sl_info, &s.vim_sl_ruler].map(Clone::clone))
+        })
+        .flatten()
+    else {
         return;
     };
     let mut file: Vec<u8> = Vec::new();
@@ -838,17 +829,19 @@ fn vim_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, percent:
 /// line, unless it holds something else (a command being typed)
 fn update_line_diagnostic(tab: &Tab, app: App, line_zero: i32) {
     let mode = tab.mode.get();
-    let Some((label, entry, mut shown)) = with_state(tab, |s| {
-        let (free, label, entry) = if is_emacs_like(mode) {
-            (nothing_pending(s) && s.emacs_mini_mode == EmacsMiniMode::None, &s.emacs_mb_echo, None)
-        } else if mode == EditorMode::Vim {
-            (!s.vim_echo_sticky && !s.vim_ctrl_w, &s.vim_cl_echo, s.vim_cl_entry.clone())
-        } else {
-            (!s.np_chord_k, &s.np_status_label, None)
-        };
-        free.then(|| (label.clone(), entry, s.diag_shown))
-    })
-    .flatten() else {
+    let Some((label, entry, mut shown)) = tab
+        .with_mode_state(|s| {
+            let (free, label, entry) = if is_emacs_like(mode) {
+                (nothing_pending(s) && s.emacs_mini_mode == EmacsMiniMode::None, &s.emacs_mb_echo, None)
+            } else if mode == EditorMode::Vim {
+                (!s.vim_echo_sticky && !s.vim_ctrl_w, &s.vim_cl_echo, s.vim_cl_entry.clone())
+            } else {
+                (!s.np_chord_k, &s.np_status_label, None)
+            };
+            free.then(|| (label.clone(), entry, s.diag_shown))
+        })
+        .flatten()
+    else {
         return;
     };
     if entry.is_some_and(|e| e.get_visible()) {
@@ -857,25 +850,27 @@ fn update_line_diagnostic(tab: &Tab, app: App, line_zero: i32) {
     let notepad = !is_emacs_like(mode) && mode != EditorMode::Vim;
     let clear = if notepad { tr("Ready") } else { String::new() };
     editor_info_update_line_diag(app, tab, label.as_ref(), &clear, line_zero, Some(&mut shown));
-    with_state(tab, |s| s.diag_shown = shown);
+    tab.with_mode_state(|s| s.diag_shown = shown);
 }
 
-pub fn editor_modes_update_status(tab: &Tab) {
-    let Some(app) = with_state(tab, |s| s.app).flatten() else { return };
-    let (line, col, percent, total) = get_cursor_position(tab);
-    let modified = tab_buffer(tab).is_some_and(|b| b.is_modified());
-    let info: EditorInfo = editor_info_get(app, tab);
+impl EditorTab {
+    pub fn update_mode_status(self: &Rc<Self>) {
+        let Some(app) = self.with_mode_state(|s| s.app).flatten() else { return };
+        let (line, col, percent, total) = get_cursor_position(self);
+        let modified = self.buffer().is_some_and(|b| b.is_modified());
+        let info: EditorInfo = editor_info_get(app, self);
 
-    notepad_update_status(tab, &info, line, col, modified);
-    emacs_update_status(tab, &info, line, col, percent, modified);
-    vim_update_status(tab, &info, line, col, percent, total, modified);
-    update_line_diagnostic(tab, app, line - 1);
+        notepad_update_status(self, &info, line, col, modified);
+        emacs_update_status(self, &info, line, col, percent, modified);
+        vim_update_status(self, &info, line, col, percent, total, modified);
+        update_line_diagnostic(self, app, line - 1);
+    }
 }
 
 /// Refresh the bars of every tab (also an application event handler)
 pub fn editor_modes_refresh_bars(app: App) {
     for t in app_tabs(app) {
-        editor_modes_update_status(&t);
+        t.update_mode_status();
     }
 }
 
@@ -883,7 +878,7 @@ pub fn editor_modes_refresh_bars(app: App) {
 /// application event handler)
 pub fn editor_modes_refresh_git(app: App) {
     for t in app_tabs(app) {
-        editor_info_forget(&t);
+        t.info_forget();
     }
     editor_modes_refresh_bars(app);
 }
@@ -897,11 +892,11 @@ fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: i32, x: 
     if n_press != 1
         || !mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK)
         || mods.intersects(gtk4::gdk::ModifierType::SHIFT_MASK | gtk4::gdk::ModifierType::ALT_MASK)
-        || !code_nav_is_code(tab)
+        || !tab.code_nav_is_code()
     {
         return;
     }
-    let (Some(view), Some(buffer)) = (tab_view(tab), tab_buffer(tab)) else { return };
+    let (Some(view), Some(buffer)) = (tab.view(), tab.buffer()) else { return };
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(it) = view.iter_at_location(bx, by) else { return };
     // The text view must not start a selection
@@ -909,14 +904,14 @@ fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: i32, x: 
     buffer.place_cursor(&it);
     view.grab_focus();
     if let Some(app) = tab.app.get() {
-        code_nav_goto_definition(app, tab, false, Some(crate::editor::editor_modes::mode_message));
+        code_nav_goto_definition(app, tab, false, Some(EditorTab::mode_message));
     }
 }
 
 fn can_auto_complete(tab: &Tab) -> bool {
     match tab.mode.get() {
         EditorMode::Orgmode => false,
-        EditorMode::Vim => vim_is_inserting(tab),
+        EditorMode::Vim => tab.vim_is_inserting(),
         _ => true,
     }
 }
@@ -924,21 +919,21 @@ fn can_auto_complete(tab: &Tab) -> bool {
 pub fn editor_modes_init_tab(app: App, tab: &Tab) {
     editor_modes_load_css();
 
-    let state = mode_state_new(tab, app);
-    if let Some(buffer) = tab_buffer(tab) {
+    let state = tab.mode_state_new(app);
+    if let Some(buffer) = tab.buffer() {
         init_buffer_tags(&buffer);
     }
 
     let boxes = {
         let mut st = state.borrow_mut();
-        notepad_build_ui(tab, &mut st);
-        emacs_build_ui(tab, &mut st);
-        vim_build_ui(tab, &mut st);
+        tab.notepad_build_ui(&mut st);
+        tab.emacs_build_ui(&mut st);
+        tab.vim_build_ui(&mut st);
         [st.np_box.clone(), st.emacs_box.clone(), st.vim_box.clone()]
     };
-    mode_state_put(tab, state);
+    tab.mode_state_put(state);
     // Add all 3 boxes to tab container
-    if let Some(container) = tab_container(tab).and_downcast::<gtk4::Box>() {
+    if let Some(container) = tab.container().and_downcast::<gtk4::Box>() {
         for b in boxes.iter().flatten() {
             container.append(b);
         }
@@ -950,12 +945,12 @@ pub fn editor_modes_init_tab(app: App, tab: &Tab) {
     }
 
     // Connect text buffer changes for live status update (disconnected when
-    // the tab is released: editor_view_release())
-    if let Some(buffer) = tab_buffer(tab) {
+    // the tab is released: EditorTab::release_view())
+    if let Some(buffer) = tab.buffer() {
         let held = Rc::downgrade(tab);
         let update = move || {
             if let Some(tab) = held.upgrade() {
-                editor_modes_update_status(&tab);
+                tab.update_mode_status();
             }
         };
         let changed = update.clone();
@@ -967,7 +962,7 @@ pub fn editor_modes_init_tab(app: App, tab: &Tab) {
         let id = buffer.connect_modified_changed(move |_| update());
         tab_keep_handler(tab, &buffer, id);
     }
-    orgmode_editor_init(tab);
+    tab.org_init();
 
     let ctrl_click = gtk4::GestureClick::new();
     ctrl_click.set_button(gtk4::gdk::BUTTON_PRIMARY);
@@ -978,27 +973,29 @@ pub fn editor_modes_init_tab(app: App, tab: &Tab) {
             on_view_ctrl_click(&tab, g, n, x, y);
         }
     });
-    if let Some(view) = tab_view(tab) {
+    if let Some(view) = tab.view() {
         view.add_controller(ctrl_click);
     }
-    code_help_attach(app, tab, Some(crate::editor::editor_modes::mode_message));
+    code_help_attach(app, tab, Some(EditorTab::mode_message));
     code_complete_attach(app, tab, Some(can_auto_complete));
-    editor_latex_attach(tab);
+    tab.latex_attach();
     code_intel_attach(app, tab);
 
     // Apply initial mode
     editor_modes_apply_mode(app, tab, tab.mode.get());
 }
 
-pub fn editor_modes_free_tab(tab: &Tab) {
-    let Some(app) = with_state(tab, |s| s.app) else { return };
-    if let Some(app) = app {
-        code_intel_detach(app, tab);
+impl EditorTab {
+    pub fn free_modes(self: &Rc<Self>) {
+        let Some(app) = self.with_mode_state(|s| s.app) else { return };
+        if let Some(app) = app {
+            code_intel_detach(app, self);
+        }
+        self.latex_detach();
+        self.emacs_block_cursor_free();
+        self.vim_free();
+        drop(self.mode_state_take());
     }
-    editor_latex_detach(tab);
-    emacs_block_cursor_free(tab);
-    vim_free(tab);
-    drop(mode_state_take(tab));
 }
 
 /// Show or hide a bar of the modes
@@ -1010,7 +1007,7 @@ fn show_box(bar: &Option<gtk4::Box>, show: bool) {
 
 pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
     let Some((np_box, emacs_box, vim_box)) =
-        with_state(tab, |s| (s.np_box.clone(), s.emacs_box.clone(), s.vim_box.clone()))
+        tab.with_mode_state(|s| (s.np_box.clone(), s.emacs_box.clone(), s.vim_box.clone()))
     else {
         return;
     };
@@ -1020,24 +1017,24 @@ pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
     }
 
     // Hide all mode boxes initially
-    notepad_reset(tab);
+    tab.notepad_reset();
     show_box(&np_box, false);
     show_box(&emacs_box, false);
     show_box(&vim_box, false);
     if mode != EditorMode::Vim {
-        vim_deactivate(tab);
+        tab.vim_deactivate();
     }
 
-    emacs_block_cursor_set(tab, is_emacs_like(mode));
+    tab.emacs_block_cursor_set(is_emacs_like(mode));
     // Org highlighting follows Org editing (M-x org-mode / text-mode)
-    if let Some(buffer) = tab_buffer(tab) {
-        let name = tab_path(tab).map(|p| basename(&p).to_vec()).or_else(|| tab_name(tab));
-        buffer_language(&buffer, name.as_deref(), orgmode_editor_is_org(tab));
+    if let Some(buffer) = tab.buffer() {
+        let name = tab.path().map(|p| basename(&p).to_vec()).or_else(|| tab.name());
+        buffer_language(&buffer, name.as_deref(), tab.is_org());
     }
-    let view = tab_view(tab);
+    let view = tab.view();
     if is_emacs_like(mode) {
         show_box(&emacs_box, true);
-        emacs_close_minibuffer(tab);
+        tab.emacs_close_minibuffer();
         if let Some(v) = &view {
             view_monospace(v, true);
             v.set_overwrite(false);
@@ -1047,7 +1044,7 @@ pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
         if let Some(v) = &view {
             view_monospace(v, true);
         }
-        vim_activate(tab);
+        tab.vim_activate();
     } else {
         show_box(&np_box, true);
         if let Some(v) = &view {
@@ -1055,42 +1052,44 @@ pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
         }
     }
 
-    editor_modes_update_status(tab);
-    editor_watch_sync_view(tab);
+    tab.update_mode_status();
+    tab.watch_sync_view();
     app_emit(app, AppEvent::StatusChanged);
 }
 
-/// The text written to tab's file (a Vim tab with 'fixeol' ends its last
-/// line with a break the file did not have)
-pub fn editor_tab_file_text(tab: &Tab) -> Vec<u8> {
-    let buffer = tab_buffer(tab);
-    let mut text = buffer.as_ref().map_or(Vec::new(), |b| {
-        let (start, end) = b.bounds();
-        until_nul(b.text(&start, &end, true).as_bytes()).to_vec()
-    });
-    let mut fb: &'static str = tab.final_break.get().unwrap_or("");
-    if fb.is_empty() && !text.is_empty() && tab.mode.get() == EditorMode::Vim && vim_fixeol_enabled(tab) {
-        // From now on the file ends with a break, for every view of it
-        fb = text_encoding::line_break(tab.line_ending.get().map(str::as_bytes));
-        tab.final_break.set(Some(fb));
-        if let Some(app) = tab.app.get() {
-            for t in app_tabs(app) {
-                if tab_buffer(&t) == buffer {
-                    t.final_break.set(Some(fb));
+impl EditorTab {
+    /// The text written to tab's file (a Vim tab with 'fixeol' ends its last
+    /// line with a break the file did not have)
+    pub fn file_text(self: &Rc<Self>) -> Vec<u8> {
+        let buffer = self.buffer();
+        let mut text = buffer.as_ref().map_or(Vec::new(), |b| {
+            let (start, end) = b.bounds();
+            until_nul(b.text(&start, &end, true).as_bytes()).to_vec()
+        });
+        let mut fb: &'static str = self.final_break.get().unwrap_or("");
+        if fb.is_empty() && !text.is_empty() && self.mode.get() == EditorMode::Vim && self.vim_fixeol_enabled() {
+            // From now on the file ends with a break, for every view of it
+            fb = text_encoding::line_break(self.line_ending.get().map(str::as_bytes));
+            self.final_break.set(Some(fb));
+            if let Some(app) = self.app.get() {
+                for t in app_tabs(app) {
+                    if t.buffer() == buffer {
+                        t.final_break.set(Some(fb));
+                    }
                 }
             }
         }
+        text.extend_from_slice(fb.as_bytes());
+        text
     }
-    text.extend_from_slice(fb.as_bytes());
-    text
 }
 
 fn watch_hook_auto_reload(tab: &Tab) -> bool {
     if tab.mode.get() == EditorMode::Vim {
-        return vim_autoread_enabled(tab);
+        return tab.vim_autoread_enabled();
     }
     if is_emacs_like(tab.mode.get()) {
-        return with_state(tab, |s| s.emacs_auto_revert).unwrap_or(false);
+        return tab.with_mode_state(|s| s.emacs_auto_revert).unwrap_or(false);
     }
     true
 }
@@ -1098,12 +1097,12 @@ fn watch_hook_auto_reload(tab: &Tab) -> bool {
 fn watch_hook_notify(tab: &Tab, msg: &str, is_error: bool) {
     if tab.mode.get() == EditorMode::Vim {
         if is_error {
-            vim_echo_error(tab, msg);
+            tab.vim_echo_error(msg);
         } else {
-            vim_echo(tab, msg);
+            tab.vim_echo(msg);
         }
     } else if is_emacs_like(tab.mode.get()) {
-        emacs_echo(tab, msg);
+        tab.emacs_echo(msg);
     } else if let Some(app) = tab.app.get() {
         notice(app, Some(msg.as_bytes()), false);
     }
@@ -1149,7 +1148,7 @@ fn nothing_pending(s: &EditorModeState) -> bool {
 
 fn dispatch_key(app: App, tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
-    with_state(tab, |s| {
+    tab.with_mode_state(|s| {
         // Any other command restarts the C-l cycle (modifier presses do not count)
         if !is_modifier_key(keyval) && !(ctrl && is_key(keyval, Key::l, Key::L)) {
             s.emacs_recenter_step = 0;
@@ -1165,9 +1164,9 @@ fn dispatch_key(app: App, tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         && ctrl
         && !state.contains(ModifierType::ALT_MASK)
         && is_key(keyval, Key::u, Key::U)
-        && with_state(tab, |s| nothing_pending(s)) == Some(true)
+        && tab.with_mode_state(|s| nothing_pending(s)) == Some(true)
     {
-        with_state(tab, |s| s.emacs_universal_arg = true);
+        tab.with_mode_state(|s| s.emacs_universal_arg = true);
         argument_start(tab);
         return true;
     }
@@ -1184,46 +1183,46 @@ fn dispatch_key(app: App, tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         let style = if tab.mode.get() == EditorMode::Vim { NavStyle::Vim } else { NavStyle::Notepad };
         let action = nav_keys_lookup(style, NavPrefix::None, keyval, state, None);
         if action == NavAction::TabNext || action == NavAction::TabPrev {
-            editor_modes_step_tab(tab, if action == NavAction::TabNext { 1 } else { -1 });
+            tab.step_mode(if action == NavAction::TabNext { 1 } else { -1 });
             return true;
         }
     }
 
-    if orgmode_editor_is_org(tab) {
-        if orgmode_editor_handle_key(tab, keyval, state) {
+    if tab.is_org() {
+        if tab.org_handle_key(keyval, state) {
             return true;
         }
         if tab.mode.get() == EditorMode::Vim {
-            return vim_handle_key(tab, keyval, state);
+            return tab.vim_handle_key(keyval, state);
         }
-        return emacs_handle_key(tab, keyval, state);
+        return tab.emacs_handle_key(keyval, state);
     }
 
     if tab.mode.get() == EditorMode::Emacs {
-        return emacs_handle_key(tab, keyval, state);
+        return tab.emacs_handle_key(keyval, state);
     }
     if tab.mode.get() == EditorMode::Vim {
-        return vim_handle_key(tab, keyval, state);
+        return tab.vim_handle_key(keyval, state);
     }
-    notepad_handle_key(tab, keyval, state)
+    tab.notepad_handle_key(keyval, state)
 }
 
 pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: Key, _keycode: u32, state: ModifierType) -> bool {
-    if mode_state(tab).is_none() {
+    if tab.mode_state().is_none() {
         return false;
     }
     if is_emacs_like(tab.mode.get()) {
         macro_record(keyval, state);
     }
-    if code_complete_handle_key(tab, keyval, state)
-        || editor_fold_handle_key(tab, keyval, state)
-        || editor_expand_handle_key(tab, keyval, state)
-        || editor_latex_handle_key(tab, keyval, state)
+    if tab.code_complete_handle_key(keyval, state)
+        || tab.fold_handle_key(keyval, state)
+        || tab.expand_handle_key(keyval, state)
+        || tab.latex_handle_key(keyval, state)
     {
         return true;
     }
-    code_help_on_key(tab, keyval);
-    let was_c_u = with_state(tab, |s| s.emacs_universal_arg).unwrap_or(false);
+    tab.code_help_on_key(keyval);
+    let was_c_u = tab.with_mode_state(|s| s.emacs_universal_arg).unwrap_or(false);
     if !is_modifier_key(keyval) {
         argument_goes_on(tab); // the one of the key before
     }
@@ -1231,10 +1230,10 @@ pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: Key, _keycode: u32, 
     // The prefix argument lasts until a complete command (C-c . is two keys)
     if was_c_u
         && !is_modifier_key(keyval)
-        && with_state(tab, |s| nothing_pending(s)) == Some(true)
+        && tab.with_mode_state(|s| nothing_pending(s)) == Some(true)
         && !argument_goes_on(tab)
     {
-        with_state(tab, |s| s.emacs_universal_arg = false);
+        tab.with_mode_state(|s| s.emacs_universal_arg = false);
         argument_end(tab);
     }
     handled
@@ -1245,81 +1244,85 @@ pub fn editor_modes_claims_key(app: App, keyval: Key, state: ModifierType) -> bo
     let Some(tab) = &app.last_focused() else { return false };
     // Only the tab whose view has the focus
     let focus = GtkWindowExt::focus(&window);
-    if focus.is_none() || focus != tab.view.widget() || mode_state(tab).is_none() {
+    if focus.is_none() || focus != tab.view.widget() || tab.mode_state().is_none() {
         return false;
     }
-    (tab.mode.get() == EditorMode::Vim && vim_claims_key(tab, keyval, state))
-        || (is_emacs_like(tab.mode.get()) && emacs_claims_key(tab, keyval, state))
-        || editor_fold_claims_key(tab, keyval, state)
-        || editor_expand_claims_key(tab, keyval, state)
-        || orgmode_editor_claims_key(tab, keyval, state)
+    (tab.mode.get() == EditorMode::Vim && tab.vim_claims_key(keyval, state))
+        || (is_emacs_like(tab.mode.get()) && tab.emacs_claims_key(keyval, state))
+        || tab.fold_claims_key(keyval, state)
+        || tab.expand_claims_key(keyval, state)
+        || tab.org_claims_key(keyval, state)
 }
 
-pub fn editor_modes_step_tab(tab: &Tab, step: i32) {
-    let Some(container) = tab_container(tab) else { return };
-    // The notebook holding the page now (a dragged tab changed notebook)
-    let nb = container.ancestor(gtk4::Notebook::static_type()).and_downcast().or_else(|| tab.nb.get());
-    if let (Some(app), Some(nb)) = (tab.app.get(), nb) {
-        focus_route::step_tab(app, &nb, step, true);
+impl EditorTab {
+    pub fn step_mode(self: &Rc<Self>, step: i32) {
+        let Some(container) = self.container() else { return };
+        // The notebook holding the page now (a dragged tab changed notebook)
+        let nb = container.ancestor(gtk4::Notebook::static_type()).and_downcast().or_else(|| self.nb.get());
+        if let (Some(app), Some(nb)) = (self.app.get(), nb) {
+            focus_route::step_tab(app, &nb, step, true);
+        }
+    }
+
+    pub fn cancel_pending_keys(self: &Rc<Self>) {
+        let Some(mut had) = self.with_mode_state(|s| {
+            let had = !nothing_pending(s) || s.emacs_universal_arg;
+            s.emacs_prefix = EmacsPrefix::None;
+            s.org_prefix = OrgPrefix::None;
+            s.emacs_universal_arg = false;
+            had
+        }) else {
+            return;
+        };
+        argument_end(self);
+        if self.mode.get() == EditorMode::Vim && self.vim_cancel_pending() {
+            had = false; // the Vim command line is cleared
+        }
+        if had {
+            self.show_message(""); // "C-x-", "C-c-", "C-u-" go away
+        }
+    }
+
+    /// Show msg in the bar of the tab's mode
+    pub fn show_message(self: &Rc<Self>, msg: &str) {
+        let Some(label) = self.with_mode_state(|s| {
+            s.diag_shown = false;
+            s.np_status_label.clone()
+        }) else {
+            return;
+        };
+        let mode = self.mode.get();
+        if is_emacs_like(mode) {
+            self.emacs_echo(msg);
+        } else if mode == EditorMode::Vim {
+            self.vim_echo(msg);
+        } else if let Some(label) = label {
+            editor_info_clear_diag_classes(label.upcast_ref());
+            crate::test_hooks::label_set_text(&label, msg);
+        }
+    }
+
+    /// EditorTab::show_message() of a C string
+    pub fn mode_message(self: &Rc<Self>, msg: &str) {
+        self.show_message(msg);
     }
 }
 
-pub fn editor_modes_cancel_pending(tab: &Tab) {
-    let Some(mut had) = with_state(tab, |s| {
-        let had = !nothing_pending(s) || s.emacs_universal_arg;
-        s.emacs_prefix = EmacsPrefix::None;
-        s.org_prefix = OrgPrefix::None;
-        s.emacs_universal_arg = false;
-        had
-    }) else {
-        return;
-    };
-    argument_end(tab);
-    if tab.mode.get() == EditorMode::Vim && vim_cancel_pending(tab) {
-        had = false; // the Vim command line is cleared
-    }
-    if had {
-        message_str(tab, ""); // "C-x-", "C-c-", "C-u-" go away
-    }
-}
-
-/// Show msg in the bar of the tab's mode
-pub fn message_str(tab: &Tab, msg: &str) {
-    let Some(label) = with_state(tab, |s| {
-        s.diag_shown = false;
-        s.np_status_label.clone()
-    }) else {
-        return;
-    };
-    let mode = tab.mode.get();
-    if is_emacs_like(mode) {
-        emacs_echo(tab, msg);
-    } else if mode == EditorMode::Vim {
-        vim_echo(tab, msg);
-    } else if let Some(label) = label {
-        editor_info_clear_diag_classes(label.upcast_ref());
-        crate::test_hooks::label_set_text(&label, msg);
-    }
-}
-
-/// message_str() of a C string
-pub fn mode_message(tab: &Tab, msg: &str) {
-    message_str(tab, msg);
-}
-
-/// message_str() of text built from bytes
+/// EditorTab::show_message() of text built from bytes
 fn message_bytes(tab: &Tab, msg: &[u8]) {
-    message_str(tab, &text_of(msg));
+    tab.show_message(&text_of(msg));
 }
 
-/// The tab title is file_type_label_new(): the file-type icon, then the name
-pub fn editor_tab_label_update(tab: &Tab) {
-    let Some(title) = tab.tab_label.get() else { return };
-    if let Some(image) = title.first_child().and_downcast::<gtk4::Image>() {
-        file_type_image_update(&image, &tab_name(tab).map(|n| crate::glib::lossy(&n)).unwrap_or_default(), false);
-    }
-    if let Some(label) = title.last_child().and_downcast::<Label>() {
-        let name = tab_name(tab).unwrap_or_default();
-        label.set_text(&format!("{}{}", text_of(&name), if tab_unsaved(tab) { "  •" } else { "" }));
+impl EditorTab {
+    /// The tab title is file_type_label_new(): the file-type icon, then the name
+    pub fn update_label(self: &Rc<Self>) {
+        let Some(title) = self.tab_label.get() else { return };
+        if let Some(image) = title.first_child().and_downcast::<gtk4::Image>() {
+            file_type_image_update(&image, &self.name().map(|n| crate::glib::lossy(&n)).unwrap_or_default(), false);
+        }
+        if let Some(label) = title.last_child().and_downcast::<Label>() {
+            let name = self.name().unwrap_or_default();
+            label.set_text(&format!("{}{}", text_of(&name), if self.is_unsaved() { "  •" } else { "" }));
+        }
     }
 }

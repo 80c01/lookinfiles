@@ -18,7 +18,7 @@ use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
 use crate::editor::editor::editor_current;
-use crate::editor::editor_defs::{app_base_dir, app_window, tab_buffer};
+use crate::editor::editor_defs::{app_base_dir, app_window};
 use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{printf_s, printf_u};
 use crate::search::remote_search::remote_search_files;
@@ -332,7 +332,7 @@ fn start_search(
 /// The selection of the current editor tab when it is on one line
 fn selected_text(app: App) -> Option<Vec<u8>> {
     let tab = editor_current(app)?;
-    let buffer = tab_buffer(&tab)?;
+    let buffer = tab.buffer()?;
     let (a, b) = buffer.selection_bounds()?;
     let text = buffer.text(&a, &b, false).as_bytes().to_vec();
     if text.is_empty() || text.contains(&b'\n') {

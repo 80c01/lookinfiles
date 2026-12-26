@@ -2,11 +2,11 @@
 //! with its margins, minimap, window and status line by mode, the
 //! preferences of new tabs, the mode hook, folding attached), the views of
 //! a split file (one active, the others passive with their own cursor saved
-//! and given back), editor_view_active() / _twin(), the focus taken, the
+//! and given back), EditorTab::active_view() / _twin(), the focus taken, the
 //! key controller (a key claimed by the mode, a stuck drag ended without a
 //! button down), the cursor kept clear of the edges, the revalidation
 //! queued once, the scroll watch (follow_cursor kept),
-//! editor_view_release() (the twin takes the cursor back, marks and
+//! EditorTab::release_view() (the twin takes the cursor back, marks and
 //! handlers gone, NULL and twice). The modes (editor_modes) are real: their
 //! state and bars made, the status refreshed on focus, the keys they take;
 //! no language server (support::fake_lsp turns them off: folds from the
@@ -28,11 +28,9 @@ use lookin::core::app_types::{App, Tab};
 use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_fold::editor_fold_attached;
-use lookin::editor::editor_modes::editor_modes_free_tab;
-use lookin::editor::editor_modes_private::{mode_state, ModeState};
+use lookin::editor::editor_modes_private::ModeState;
 use lookin::editor::editor_view::{
-    active_of, editor_view_activate, editor_view_active, editor_view_build, editor_view_queue_revalidate,
-    editor_view_release, editor_view_scroll_watch, editor_view_twin, editor_view_watch_scroll, set_active, ScrollWatch,
+    active_of, editor_view_build, editor_view_queue_revalidate, editor_view_twin, set_active, ScrollWatch,
 };
 use lookin::gtk_glue::{disconnect_handlers_of, get_data_ptr, set_data_ptr};
 use lookin::widgets::{color_column, diff_gutter};
@@ -92,7 +90,7 @@ fn tab_new(app: App, name: &str, mode: EditorMode, b: &TextBuffer) -> Tab {
 
 fn tab_drop(t: &Tab) {
     HELD.with_borrow_mut(|h| h.retain(|(tab, ..)| !tab.ptr_eq(&Rc::downgrade(t))));
-    editor_modes_free_tab(t);
+    t.free_modes();
     t.name.clear();
 }
 
@@ -102,7 +100,7 @@ fn remove_tab(app: App, t: &Tab) {
 
 fn tab_free(app: App, t: Tab) {
     remove_tab(app, &t);
-    editor_view_release(&t);
+    t.release_view();
     tab_drop(&t);
 }
 
@@ -139,7 +137,7 @@ fn capture<T: IsA<gtk4::EventController> + IsA<gtk4::glib::Object>>(t: &Tab) -> 
 }
 
 fn st(t: &Tab) -> ModeState {
-    mode_state(t).expect("a mode state")
+    t.mode_state().expect("a mode state")
 }
 
 fn np_box(t: &Tab) -> gtk4::Box {
@@ -190,12 +188,12 @@ fn build() {
     // Its own cursor marks, the first view active
     assert!(t.view_insert.is_set());
     assert!(!t.view_passive.get());
-    assert!(Rc::ptr_eq(&editor_view_active(&t), &t));
+    assert!(Rc::ptr_eq(&t.active_view(), &t));
     assert!(editor_view_twin(&app.editors, &t).is_none());
     assert!(capture::<EventControllerKey>(&t).is_some());
     assert!(capture::<EventControllerLegacy>(&t).is_some());
     // A new view watched from the start (not following the cursor)
-    assert!(editor_view_scroll_watch(&t).is_some());
+    assert!(t.view_scroll_watch().is_some());
 
     // Each mode's status line; preferences of new tabs
     app.settings_update(|s| s.wrap = true);
@@ -232,12 +230,12 @@ fn split() {
     assert!(!a.view_passive.get());
     assert_eq!(offset_of(b, &c.view_insert.get().unwrap()), 3);
     assert_eq!(offset_of(b, &c.view_bound.get().unwrap()), 5);
-    assert!(Rc::ptr_eq(&editor_view_active(&c), &a));
+    assert!(Rc::ptr_eq(&c.active_view(), &a));
     assert!(is_tab(editor_view_twin(&app.editors, &a), &c));
     assert!(is_tab(editor_view_twin(&app.editors, &c), &a));
     // No view with the cursor recorded: the tab itself
     set_active(b, None);
-    assert!(Rc::ptr_eq(&editor_view_active(&c), &c));
+    assert!(Rc::ptr_eq(&c.active_view(), &c));
     set_active(b, Some(&a));
 
     // c moves its own cursor while a has it; activated, it gets its own
@@ -245,23 +243,23 @@ fn split() {
     b.move_mark(&c.view_insert.get().unwrap(), &it);
     b.move_mark(&c.view_bound.get().unwrap(), &it);
     select_offsets(b, 7, 2);
-    editor_view_activate(&c);
+    c.activate_view();
     assert!(a.view_passive.get());
     assert!(!c.view_passive.get());
-    assert!(Rc::ptr_eq(&editor_view_active(&a), &c));
+    assert!(Rc::ptr_eq(&a.active_view(), &c));
     assert_eq!(offset_of(b, &a.view_insert.get().unwrap()), 7);
     assert_eq!(offset_of(b, &a.view_bound.get().unwrap()), 2);
     assert_eq!(insert_of(b), 14);
     assert_eq!(bound_of(b), 14);
     // Again: nothing moves (its own marks kept as they were)
     select_offsets(b, 1, 1);
-    editor_view_activate(&c);
+    c.activate_view();
     assert_eq!(offset_of(b, &a.view_insert.get().unwrap()), 7);
     assert_eq!(offset_of(b, &c.view_insert.get().unwrap()), 14);
     assert!(!c.view_passive.get());
     assert_eq!(insert_of(b), 1);
     // Back to a: its selection again
-    editor_view_activate(&a);
+    a.activate_view();
     assert_eq!(insert_of(b), 7);
     assert_eq!(bound_of(b), 2);
     assert_eq!(offset_of(b, &c.view_insert.get().unwrap()), 1);
@@ -277,7 +275,7 @@ fn split() {
     for f in &focus {
         emit(f, "enter");
     }
-    assert!(Rc::ptr_eq(&editor_view_active(&a), &c));
+    assert!(Rc::ptr_eq(&a.active_view(), &c));
     assert!(is_tab(app.last_focused(), &c));
     assert_ne!(label_text(&info), "-"); // the status refreshed
     assert_eq!(insert_of(b), 1);
@@ -285,20 +283,20 @@ fn split() {
     // c closed while active: a takes its cursor back
     info.set_text("-");
     remove_tab(app, &c);
-    editor_view_release(&c);
+    c.release_view();
     assert_eq!(label_text(&info), "-");
-    assert!(Rc::ptr_eq(&editor_view_active(&a), &a));
+    assert!(Rc::ptr_eq(&a.active_view(), &a));
     assert!(!a.view_passive.get());
     assert_eq!(insert_of(b), 7);
     assert_eq!(bound_of(b), 2);
     assert!(!c.view_insert.is_set());
     assert!(!c.view_bound.is_set());
     // Released, it cannot take the cursor
-    editor_view_activate(&c);
-    assert!(Rc::ptr_eq(&editor_view_active(&a), &a));
+    c.activate_view();
+    assert!(Rc::ptr_eq(&a.active_view(), &a));
     assert!(!a.view_passive.get());
     // Twice: nothing more
-    editor_view_release(&c);
+    c.release_view();
     tab_drop(&c);
 
     // The last view closed: no view left with the cursor
@@ -316,7 +314,7 @@ fn handlers_released() {
     let c = tab_new(app, "c", EditorMode::Notepad, b);
     let (view_a, view_c) = (view(&a), view(&c));
     remove_tab(app, &c);
-    editor_view_release(&c);
+    c.release_view();
     // GTK's own handlers for the view closed are gone, a's still there
     assert_eq!(disconnect_handlers_of(b, &view_c), 0);
     // Nothing of the view closed answers an edit any more
@@ -553,7 +551,7 @@ fn revalidate() {
 }
 
 fn watch_of(t: &Tab) -> Option<Rc<ScrollWatch>> {
-    editor_view_scroll_watch(t)
+    t.view_scroll_watch()
 }
 
 fn wait_watch_ended(t: &Tab) {
@@ -583,7 +581,7 @@ fn cursor_in_page(t: &Tab) -> f64 {
 }
 
 fn watch(t: &Tab, follow: bool) {
-    editor_view_watch_scroll(t, follow);
+    t.view_watch_scroll(follow);
 }
 
 fn watch_scroll() {

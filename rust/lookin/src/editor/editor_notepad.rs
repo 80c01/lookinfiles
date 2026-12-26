@@ -6,9 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_actions::{code_actions_format, code_actions_show};
-use crate::code::code_complete::code_complete_trigger;
 use crate::code::code_goto::code_goto_implementation;
-use crate::code::code_help::{code_help_show, code_help_signature};
 use crate::code::code_nav::{code_nav_back, code_nav_forward, code_nav_goto_definition, CodeNavMessageFunc};
 use crate::code::code_problems::{code_problems_show, code_problems_step};
 use crate::code::code_refs_find::code_refs_find;
@@ -17,16 +15,14 @@ use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
+use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_test;
-use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
+use crate::editor::editor_defs::app_window;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
-use crate::editor::editor_lines::{
-    editor_lines_delete, editor_lines_duplicate, editor_lines_move, editor_lines_toggle_comment,
-};
-use crate::editor::editor_modes::{editor_mode_align_text, editor_mode_goto_line, editor_save_tab_as, mode_message};
-use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_state, EditorModeState};
+use crate::editor::editor_modes::editor_save_tab_as;
+use crate::editor::editor_modes_private::{tab_keep_handler, EditorModeState};
 use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
@@ -54,7 +50,7 @@ fn flags() -> TextSearchFlags {
 }
 
 fn message_fn() -> CodeNavMessageFunc {
-    Some(crate::editor::editor_modes::mode_message)
+    Some(EditorTab::mode_message)
 }
 
 /// The Notepad side of a tab that has its mode state
@@ -66,17 +62,17 @@ struct Np<'a> {
 impl<'a> Np<'a> {
     /// The Notepad side of tab (None: no mode state)
     fn of(tab: &'a Tab) -> Option<Np<'a>> {
-        mode_state(tab).map(|_| Np { tab })
+        tab.mode_state().map(|_| Np { tab })
     }
 
     /// A value of the mode state
     fn get<T: Default>(&self, f: impl FnOnce(&EditorModeState) -> T) -> T {
-        with_state(self.tab, |s| f(s)).unwrap_or_default()
+        self.tab.with_mode_state(|s| f(s)).unwrap_or_default()
     }
 
     /// Change the mode state (f calls nothing out of the module)
     fn set(&self, f: impl FnOnce(&mut EditorModeState)) {
-        with_state(self.tab, f);
+        self.tab.with_mode_state(f);
     }
 
     /// A widget of the mode state, None while not built
@@ -85,11 +81,11 @@ impl<'a> Np<'a> {
     }
 
     fn buffer(&self) -> TextBuffer {
-        tab_buffer(self.tab).expect("an editor tab has its buffer")
+        self.tab.buffer().expect("an editor tab has its buffer")
     }
 
     fn view(&self) -> Option<TextView> {
-        tab_view(self.tab)
+        self.tab.view()
     }
 
     fn find_entry(&self) -> Option<Entry> {
@@ -321,9 +317,11 @@ fn on_replace_all(np: Np) {
     }
 }
 
-pub fn notepad_show_find(tab: &Tab, is_replace: bool) {
-    if let Some(np) = Np::of(tab) {
-        show_find(np, is_replace);
+impl EditorTab {
+    pub fn notepad_show_find(self: &Rc<Self>, is_replace: bool) {
+        if let Some(np) = Np::of(self) {
+            show_find(np, is_replace);
+        }
     }
 }
 
@@ -377,9 +375,11 @@ fn close_find(np: Np) {
     np.set_match(-1, -1);
 }
 
-pub fn notepad_hide_find(tab: &Tab) {
-    if let Some(np) = Np::of(tab) {
-        hide_find(np);
+impl EditorTab {
+    pub fn notepad_hide_find(self: &Rc<Self>) {
+        if let Some(np) = Np::of(self) {
+            hide_find(np);
+        }
     }
 }
 
@@ -456,7 +456,7 @@ fn on_goto_confirm(np: Np) {
         return;
     }
     hide_goto(np);
-    editor_mode_goto_line(np.tab, line as i32);
+    np.tab.goto_line(line as i32);
     np.status("");
 }
 
@@ -466,7 +466,7 @@ fn on_save_as_confirm(np: Np) {
     // One this program cannot name (a remote folder not opened): as typed, the save says why
     let path = editor_named_path(app, np.tab, path.as_bytes()).unwrap_or_else(|| path.as_bytes().to_vec());
     let is = |test: i32| vfs_file_test(&path, test);
-    if tab_path(np.tab).as_deref() != Some(&path[..])
+    if np.tab.path().as_deref() != Some(&path[..])
         && is(gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32)
         && !is(gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32)
     {
@@ -511,20 +511,22 @@ fn confirm_replace(np: Np, path: Vec<u8>) {
     dlg.present();
 }
 
-pub fn notepad_show_save_as(tab: &Tab) {
-    let Some(np) = Np::of(tab) else { return };
-    let name = tab.name.get().map_or("untitled.txt".into(), |n| String::from_utf8_lossy(&n).into_owned());
-    let Some(entry) = np.widget::<Entry>(|s| s.np_save_entry.clone().map(Cast::upcast)) else { return };
-    entry.set_text(&name);
-    if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar.clone().map(Cast::upcast)) {
-        bar.set_visible(true);
+impl EditorTab {
+    pub fn notepad_show_save_as(self: &Rc<Self>) {
+        let Some(np) = Np::of(self) else { return };
+        let name = self.name.get().map_or("untitled.txt".into(), |n| String::from_utf8_lossy(&n).into_owned());
+        let Some(entry) = np.widget::<Entry>(|s| s.np_save_entry.clone().map(Cast::upcast)) else { return };
+        entry.set_text(&name);
+        if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar.clone().map(Cast::upcast)) {
+            bar.set_visible(true);
+        }
+        entry.grab_focus();
     }
-    entry.grab_focus();
-}
 
-pub fn notepad_hide_save_as(tab: &Tab) {
-    if let Some(np) = Np::of(tab) {
-        hide_save_as(np);
+    pub fn notepad_hide_save_as(self: &Rc<Self>) {
+        if let Some(np) = Np::of(self) {
+            hide_save_as(np);
+        }
     }
 }
 
@@ -535,20 +537,22 @@ fn hide_save_as(np: Np) {
     np.grab_view();
 }
 
-pub fn notepad_reset(tab: &Tab) {
-    let Some(np) = Np::of(tab) else { return };
-    if np.get(|s| s.np_find_bar.is_none()) {
-        return;
-    }
-    close_find(np);
-    for bar in [
-        np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)),
-        np.widget(|s| s.np_save_bar.clone().map(Cast::upcast)),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        bar.set_visible(false);
+impl EditorTab {
+    pub fn notepad_reset(self: &Rc<Self>) {
+        let Some(np) = Np::of(self) else { return };
+        if np.get(|s| s.np_find_bar.is_none()) {
+            return;
+        }
+        close_find(np);
+        for bar in [
+            np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)),
+            np.widget(|s| s.np_save_bar.clone().map(Cast::upcast)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            bar.set_visible(false);
+        }
     }
 }
 
@@ -619,7 +623,7 @@ fn align_button(label: &str, tooltip: &str, just: gtk::GtkJustification, np: Np)
     let btn = gtk4::Button::with_label(label);
     btn.set_tooltip_text(Some(tooltip));
     let held = NpRef::of(np);
-    btn.connect_clicked(move |_| held.with(|np| editor_mode_align_text(np.tab, just, 80)));
+    btn.connect_clicked(move |_| held.with(|np| np.tab.align_text(just, 80)));
     btn
 }
 
@@ -643,130 +647,132 @@ fn bar(css: bool, orientation: gtk4::Orientation, spacing: i32) -> gtk4::Box {
     bar
 }
 
-/// Build the notepad bars (stored in st) below the editor view
-pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
-    crate::gtk_glue::adopt();
-    let np = Np { tab };
-    st.np_ms = -1;
-    st.np_me = -1;
-    let np_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+impl EditorTab {
+    /// Build the notepad bars (stored in st) below the editor view
+    pub fn notepad_build_ui(self: &Rc<Self>, st: &mut EditorModeState) {
+        crate::gtk_glue::adopt();
+        let np = Np { tab: self };
+        st.np_ms = -1;
+        st.np_me = -1;
+        let np_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
 
-    // Notepad Find & Replace bar
-    let find_bar = bar(true, gtk4::Orientation::Vertical, 4);
+        // Notepad Find & Replace bar
+        let find_bar = bar(true, gtk4::Orientation::Vertical, 4);
 
-    // Row 1: Find
-    let row1 = hbox(6);
-    let find_entry = Entry::new();
-    find_entry.set_hexpand(true);
-    let held = NpRef::of(np);
-    find_entry.connect_changed(move |_| held.with(on_find_changed));
-    add_entry_keys(&find_entry, np, on_entry_key);
-    row1.append(&Label::new(Some(&tr("Find:"))));
-    row1.append(&find_entry);
-    row1.append(&button(&tr("Find Next"), &tr("Find Next (Enter / F3)"), np, |np| {
-        find_again(np, true);
-    }));
-    row1.append(&button(&tr("Find Prev"), &tr("Find Previous (Shift+Enter / Shift+F3)"), np, |np| {
-        find_again(np, false);
-    }));
-    row1.append(&close_button(&tr("Close Find Bar (Esc)"), np, hide_find));
-    find_bar.append(&row1);
-
-    // Row 2: Replace
-    let row2 = hbox(6);
-    let replace_entry = Entry::new();
-    replace_entry.set_hexpand(true);
-    add_entry_keys(&replace_entry, np, on_entry_key);
-    row2.append(&Label::new(Some(&tr("Replace:"))));
-    row2.append(&replace_entry);
-    row2.append(&button(&tr("Replace"), &tr("Replace the match and find the next one (Enter)"), np, on_replace));
-    row2.append(&button(&tr("Replace All"), &tr("Replace every match"), np, on_replace_all));
-
-    // Formatting quick buttons in notepad bar
-    row2.append(&align_button(&tr("Left"), &tr("Align left (Ctrl+L)"), gtk::GTK_JUSTIFY_LEFT, np));
-    row2.append(&align_button(&tr("Center"), &tr("Center (Ctrl+E)"), gtk::GTK_JUSTIFY_CENTER, np));
-    row2.append(&align_button(&tr("Right"), &tr("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
-    find_bar.append(&row2);
-    st.np_find_entry = Some(find_entry);
-    st.np_replace_entry = Some(replace_entry);
-    st.np_replace_box = Some(row2);
-    st.np_find_bar = Some(find_bar.clone());
-    // Disconnected with the tab (on_np_buffer_changed())
-    if let Some(buffer) = tab_buffer(tab) {
+        // Row 1: Find
+        let row1 = hbox(6);
+        let find_entry = Entry::new();
+        find_entry.set_hexpand(true);
         let held = NpRef::of(np);
-        let id = buffer.connect_changed(move |_| held.with(|np| on_np_buffer_changed(np.tab)));
-        tab_keep_handler(tab, &buffer, id);
+        find_entry.connect_changed(move |_| held.with(on_find_changed));
+        add_entry_keys(&find_entry, np, on_entry_key);
+        row1.append(&Label::new(Some(&tr("Find:"))));
+        row1.append(&find_entry);
+        row1.append(&button(&tr("Find Next"), &tr("Find Next (Enter / F3)"), np, |np| {
+            find_again(np, true);
+        }));
+        row1.append(&button(&tr("Find Prev"), &tr("Find Previous (Shift+Enter / Shift+F3)"), np, |np| {
+            find_again(np, false);
+        }));
+        row1.append(&close_button(&tr("Close Find Bar (Esc)"), np, hide_find));
+        find_bar.append(&row1);
+
+        // Row 2: Replace
+        let row2 = hbox(6);
+        let replace_entry = Entry::new();
+        replace_entry.set_hexpand(true);
+        add_entry_keys(&replace_entry, np, on_entry_key);
+        row2.append(&Label::new(Some(&tr("Replace:"))));
+        row2.append(&replace_entry);
+        row2.append(&button(&tr("Replace"), &tr("Replace the match and find the next one (Enter)"), np, on_replace));
+        row2.append(&button(&tr("Replace All"), &tr("Replace every match"), np, on_replace_all));
+
+        // Formatting quick buttons in notepad bar
+        row2.append(&align_button(&tr("Left"), &tr("Align left (Ctrl+L)"), gtk::GTK_JUSTIFY_LEFT, np));
+        row2.append(&align_button(&tr("Center"), &tr("Center (Ctrl+E)"), gtk::GTK_JUSTIFY_CENTER, np));
+        row2.append(&align_button(&tr("Right"), &tr("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
+        find_bar.append(&row2);
+        st.np_find_entry = Some(find_entry);
+        st.np_replace_entry = Some(replace_entry);
+        st.np_replace_box = Some(row2);
+        st.np_find_bar = Some(find_bar.clone());
+        // Disconnected with the tab (on_np_buffer_changed())
+        if let Some(buffer) = self.buffer() {
+            let held = NpRef::of(np);
+            let id = buffer.connect_changed(move |_| held.with(|np| on_np_buffer_changed(np.tab)));
+            tab_keep_handler(self, &buffer, id);
+        }
+
+        // Go to line bar
+        let goto_bar = bar(true, gtk4::Orientation::Horizontal, 6);
+        let goto_entry = Entry::new();
+        goto_entry.set_width_chars(8);
+        goto_entry.set_input_purpose(gtk4::InputPurpose::Digits);
+        let held = NpRef::of(np);
+        goto_entry.connect_activate(move |_| held.with(on_goto_confirm));
+        add_entry_keys(&goto_entry, np, on_bar_entry_escape);
+        goto_bar.append(&Label::new(Some(&tr("Go to line:"))));
+        goto_bar.append(&goto_entry);
+        goto_bar.append(&button(&tr("Go To"), &tr("Go to the line (Enter)"), np, on_goto_confirm));
+        goto_bar.append(&close_button(&tr("Close (Esc)"), np, hide_goto));
+        st.np_goto_entry = Some(goto_entry);
+        st.np_goto_bar = Some(goto_bar.clone());
+
+        // Save As Bar
+        let save_bar = bar(true, gtk4::Orientation::Horizontal, 6);
+        let save_entry = Entry::new();
+        save_entry.set_hexpand(true);
+        let held = NpRef::of(np);
+        save_entry.connect_activate(move |_| held.with(on_save_as_confirm));
+        add_entry_keys(&save_entry, np, on_bar_entry_escape);
+        let save = gtk4::Button::with_label(&tr("Save"));
+        let held = NpRef::of(np);
+        save.connect_clicked(move |_| held.with(on_save_as_confirm));
+        let cancel = gtk4::Button::with_label(&tr("Cancel"));
+        let held = NpRef::of(np);
+        cancel.connect_clicked(move |_| held.with(hide_save_as));
+        save_bar.append(&Label::new(Some(&tr("Save As:"))));
+        save_bar.append(&save_entry);
+        save_bar.append(&save);
+        save_bar.append(&cancel);
+        st.np_save_entry = Some(save_entry);
+        st.np_save_bar = Some(save_bar.clone());
+
+        // Notepad Status Bar
+        let status_box = hbox(8);
+        status_box.add_css_class("notepad-statusbar");
+        let file_label = Label::new(Some(""));
+        shrinkable(&file_label, EllipsizeMode::Start, 0.0);
+        let status_label = Label::new(Some(&tr("Ready")));
+        shrinkable(&status_label, EllipsizeMode::End, 0.0);
+        status_label.set_hexpand(true);
+        let info_label = Label::new(Some("Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8"));
+        shrinkable(&info_label, EllipsizeMode::End, 1.0);
+        info_label.set_cursor_from_name(Some("pointer"));
+        info_label.set_tooltip_text(Some(&tr("Click to open Problems panel (Ctrl+Shift+M)")));
+        let info_click = gtk4::GestureClick::new();
+        let held = NpRef::of(np);
+        info_click.connect_released(move |_, _, _, _| {
+            held.with(|np| {
+                if let Some(app) = np.tab.app.get() {
+                    code_problems_show(app, np.tab);
+                }
+            })
+        });
+        info_label.add_controller(info_click);
+        status_box.append(&file_label);
+        status_box.append(&status_label);
+        status_box.append(&info_label);
+        st.np_file_label = Some(file_label);
+        st.np_status_label = Some(status_label);
+        st.np_info_label = Some(info_label);
+
+        np_box.append(&find_bar);
+        np_box.append(&goto_bar);
+        np_box.append(&save_bar);
+        np_box.append(&status_box);
+        st.np_box = Some(np_box);
     }
-
-    // Go to line bar
-    let goto_bar = bar(true, gtk4::Orientation::Horizontal, 6);
-    let goto_entry = Entry::new();
-    goto_entry.set_width_chars(8);
-    goto_entry.set_input_purpose(gtk4::InputPurpose::Digits);
-    let held = NpRef::of(np);
-    goto_entry.connect_activate(move |_| held.with(on_goto_confirm));
-    add_entry_keys(&goto_entry, np, on_bar_entry_escape);
-    goto_bar.append(&Label::new(Some(&tr("Go to line:"))));
-    goto_bar.append(&goto_entry);
-    goto_bar.append(&button(&tr("Go To"), &tr("Go to the line (Enter)"), np, on_goto_confirm));
-    goto_bar.append(&close_button(&tr("Close (Esc)"), np, hide_goto));
-    st.np_goto_entry = Some(goto_entry);
-    st.np_goto_bar = Some(goto_bar.clone());
-
-    // Save As Bar
-    let save_bar = bar(true, gtk4::Orientation::Horizontal, 6);
-    let save_entry = Entry::new();
-    save_entry.set_hexpand(true);
-    let held = NpRef::of(np);
-    save_entry.connect_activate(move |_| held.with(on_save_as_confirm));
-    add_entry_keys(&save_entry, np, on_bar_entry_escape);
-    let save = gtk4::Button::with_label(&tr("Save"));
-    let held = NpRef::of(np);
-    save.connect_clicked(move |_| held.with(on_save_as_confirm));
-    let cancel = gtk4::Button::with_label(&tr("Cancel"));
-    let held = NpRef::of(np);
-    cancel.connect_clicked(move |_| held.with(hide_save_as));
-    save_bar.append(&Label::new(Some(&tr("Save As:"))));
-    save_bar.append(&save_entry);
-    save_bar.append(&save);
-    save_bar.append(&cancel);
-    st.np_save_entry = Some(save_entry);
-    st.np_save_bar = Some(save_bar.clone());
-
-    // Notepad Status Bar
-    let status_box = hbox(8);
-    status_box.add_css_class("notepad-statusbar");
-    let file_label = Label::new(Some(""));
-    shrinkable(&file_label, EllipsizeMode::Start, 0.0);
-    let status_label = Label::new(Some(&tr("Ready")));
-    shrinkable(&status_label, EllipsizeMode::End, 0.0);
-    status_label.set_hexpand(true);
-    let info_label = Label::new(Some("Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8"));
-    shrinkable(&info_label, EllipsizeMode::End, 1.0);
-    info_label.set_cursor_from_name(Some("pointer"));
-    info_label.set_tooltip_text(Some(&tr("Click to open Problems panel (Ctrl+Shift+M)")));
-    let info_click = gtk4::GestureClick::new();
-    let held = NpRef::of(np);
-    info_click.connect_released(move |_, _, _, _| {
-        held.with(|np| {
-            if let Some(app) = np.tab.app.get() {
-                code_problems_show(app, np.tab);
-            }
-        })
-    });
-    info_label.add_controller(info_click);
-    status_box.append(&file_label);
-    status_box.append(&status_label);
-    status_box.append(&info_label);
-    st.np_file_label = Some(file_label);
-    st.np_status_label = Some(status_label);
-    st.np_info_label = Some(info_label);
-
-    np_box.append(&find_bar);
-    np_box.append(&goto_bar);
-    np_box.append(&save_bar);
-    np_box.append(&status_box);
-    st.np_box = Some(np_box);
 }
 
 fn is_modifier_keyval(keyval: Key) -> bool {
@@ -789,89 +795,29 @@ fn letter(keyval: Key, lower: Key, upper: Key) -> bool {
     keyval == lower || keyval == upper
 }
 
-/// The keys of Notepad mode; true when taken
-pub fn notepad_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
+/// The key after Ctrl+K (Ctrl+I: help card, Ctrl+O: tagbar...)
+fn chord_k_key(app: App, tab: &Tab, keyval: Key, ctrl: bool) {
+    let np = Np { tab };
+    np.set(|s| s.np_chord_k = false);
+    np.status("");
+    if ctrl && letter(keyval, Key::i, Key::I) {
+        tab.code_help_show();
+    } else if ctrl && letter(keyval, Key::o, Key::O) {
+        editor_tagbar_toggle(app, tab, message_fn());
+    } else if ctrl && letter(keyval, Key::r, Key::R) {
+        code_rename_start(app, tab, message_fn());
+    } else if ctrl && letter(keyval, Key::f, Key::F) {
+        code_actions_format(app, tab, false, message_fn()); // the selection
+    } else {
+        np.status("Ctrl+K: no command for this key");
+    }
+}
+
+/// Code navigation, with the keys of VS Code
+fn code_key(app: App, tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let np = Np { tab };
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     let shift = state.contains(ModifierType::SHIFT_MASK);
-    let Some(app) = tab.app.get() else { return false };
-
-    if np.get(|s| s.np_chord_k) && !is_modifier_keyval(keyval) {
-        // Ctrl+K Ctrl+I: help card; Ctrl+K Ctrl+O: tagbar
-        np.set(|s| s.np_chord_k = false);
-        np.status("");
-        if ctrl && letter(keyval, Key::i, Key::I) {
-            code_help_show(tab);
-        } else if ctrl && letter(keyval, Key::o, Key::O) {
-            editor_tagbar_toggle(app, tab, message_fn());
-        } else if ctrl && letter(keyval, Key::r, Key::R) {
-            code_rename_start(app, tab, message_fn());
-        } else if ctrl && letter(keyval, Key::f, Key::F) {
-            code_actions_format(app, tab, false, message_fn()); // the selection
-        } else {
-            np.status("Ctrl+K: no command for this key");
-        }
-        return true;
-    }
-    if ctrl && !shift && letter(keyval, Key::f, Key::F) {
-        show_find(np, false);
-        return true;
-    }
-    if ctrl && !shift && letter(keyval, Key::h, Key::H) {
-        show_find(np, true);
-        return true;
-    }
-    if keyval == Key::F6 && !ctrl {
-        // F6 / Shift+F6: next / previous panel
-        app_emit(app, if shift { AppEvent::FocusPrevPanel } else { AppEvent::FocusNextPanel });
-        return true;
-    }
-    if keyval == Key::F3 && !ctrl {
-        // F3 / Shift+F3: next / previous match; nothing to find yet opens the bar
-        if np.query().is_empty() {
-            show_find(np, false);
-        } else {
-            find_again(np, !shift);
-        }
-        return true;
-    }
-    if ctrl && !shift && letter(keyval, Key::s, Key::S) {
-        if tab.path.with(|p| p.is_some_and(|p| !p.is_empty())) {
-            editor_save_soon(app, true, |_, _| ());
-        } else {
-            notepad_show_save_as(tab);
-        }
-        return true;
-    }
-    if ctrl && shift && letter(keyval, Key::s, Key::S) {
-        notepad_show_save_as(tab);
-        return true;
-    }
-    if ctrl && !shift && letter(keyval, Key::g, Key::G) {
-        show_goto(np);
-        return true;
-    }
-    if ctrl && !shift && letter(keyval, Key::z, Key::Z) {
-        np.buffer().undo();
-        return true;
-    }
-    if (ctrl && !shift && letter(keyval, Key::y, Key::Y)) || (ctrl && shift && letter(keyval, Key::z, Key::Z)) {
-        np.buffer().redo();
-        return true;
-    }
-    let aligns = [
-        (Key::l, Key::L, gtk::GTK_JUSTIFY_LEFT),
-        (Key::e, Key::E, gtk::GTK_JUSTIFY_CENTER),
-        (Key::r, Key::R, gtk::GTK_JUSTIFY_RIGHT),
-        (Key::j, Key::J, gtk::GTK_JUSTIFY_FILL),
-    ];
-    for (lower, upper, just) in aligns {
-        if ctrl && !shift && letter(keyval, lower, upper) {
-            editor_mode_align_text(tab, just, 80);
-            return true;
-        }
-    }
-    // Code navigation (VS Code keys)
     let alt = state.contains(ModifierType::ALT_MASK);
     if ctrl && !shift && !alt && letter(keyval, Key::k, Key::K) {
         np.set(|s| s.np_chord_k = true);
@@ -906,33 +852,12 @@ pub fn notepad_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         code_actions_show(app, tab, message_fn());
         return true;
     }
-    // Whole lines, as in VS Code: Ctrl+/ comment, Alt+Up / Down move,
-    // Shift+Alt+Up / Down copy, Ctrl+Shift+K delete
-    if ctrl && !alt && (keyval == Key::slash || keyval == Key::KP_Divide) {
-        if !editor_lines_toggle_comment(tab) {
-            mode_message(tab, &tr("No comments known for this file type"));
-        }
-        return true;
-    }
-    if alt && !ctrl && (keyval == Key::Up || keyval == Key::Down || keyval == Key::KP_Up || keyval == Key::KP_Down) {
-        let dir = if keyval == Key::Up || keyval == Key::KP_Up { -1 } else { 1 };
-        if shift {
-            editor_lines_duplicate(tab, dir);
-        } else {
-            editor_lines_move(tab, dir);
-        }
-        return true;
-    }
-    if ctrl && shift && !alt && letter(keyval, Key::k, Key::K) {
-        editor_lines_delete(tab);
-        return true;
-    }
     if ctrl && shift && !alt && keyval == Key::space {
-        code_help_signature(tab);
+        tab.code_help_signature();
         return true;
     }
     if ctrl && !shift && !alt && keyval == Key::space {
-        code_complete_trigger(tab);
+        tab.code_complete_trigger();
         return true;
     }
     if keyval == Key::F12 && shift && !ctrl && !alt {
@@ -955,11 +880,116 @@ pub fn notepad_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         code_nav_forward(app, tab, message_fn());
         return true;
     }
-    if keyval == Key::Escape {
-        hide_find(np);
-        hide_goto(np);
-        hide_save_as(np);
+    false
+}
+
+/// Whole lines, as in VS Code: Ctrl+/ comment, Alt+Up / Down move,
+/// Shift+Alt+Up / Down copy, Ctrl+Shift+K delete
+fn line_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let shift = state.contains(ModifierType::SHIFT_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
+    if ctrl && !alt && (keyval == Key::slash || keyval == Key::KP_Divide) {
+        if !tab.lines_toggle_comment() {
+            tab.mode_message(&tr("No comments known for this file type"));
+        }
+        return true;
+    }
+    if alt && !ctrl && (keyval == Key::Up || keyval == Key::Down || keyval == Key::KP_Up || keyval == Key::KP_Down) {
+        let dir = if keyval == Key::Up || keyval == Key::KP_Up { -1 } else { 1 };
+        if shift {
+            tab.lines_duplicate(dir);
+        } else {
+            tab.lines_move(dir);
+        }
+        return true;
+    }
+    if ctrl && shift && !alt && letter(keyval, Key::k, Key::K) {
+        tab.lines_delete();
         return true;
     }
     false
+}
+
+impl EditorTab {
+    /// The keys of Notepad mode; true when taken
+    pub fn notepad_handle_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        let np = Np { tab: self };
+        let ctrl = state.contains(ModifierType::CONTROL_MASK);
+        let shift = state.contains(ModifierType::SHIFT_MASK);
+        let Some(app) = self.app.get() else { return false };
+
+        if np.get(|s| s.np_chord_k) && !is_modifier_keyval(keyval) {
+            chord_k_key(app, self, keyval, ctrl);
+            return true;
+        }
+        if ctrl && !shift && letter(keyval, Key::f, Key::F) {
+            show_find(np, false);
+            return true;
+        }
+        if ctrl && !shift && letter(keyval, Key::h, Key::H) {
+            show_find(np, true);
+            return true;
+        }
+        if keyval == Key::F6 && !ctrl {
+            // F6 / Shift+F6: next / previous panel
+            app_emit(app, if shift { AppEvent::FocusPrevPanel } else { AppEvent::FocusNextPanel });
+            return true;
+        }
+        if keyval == Key::F3 && !ctrl {
+            // F3 / Shift+F3: next / previous match; nothing to find yet opens the bar
+            if np.query().is_empty() {
+                show_find(np, false);
+            } else {
+                find_again(np, !shift);
+            }
+            return true;
+        }
+        if ctrl && !shift && letter(keyval, Key::s, Key::S) {
+            if self.path.with(|p| p.is_some_and(|p| !p.is_empty())) {
+                editor_save_soon(app, true, |_, _| ());
+            } else {
+                self.notepad_show_save_as();
+            }
+            return true;
+        }
+        if ctrl && shift && letter(keyval, Key::s, Key::S) {
+            self.notepad_show_save_as();
+            return true;
+        }
+        if ctrl && !shift && letter(keyval, Key::g, Key::G) {
+            show_goto(np);
+            return true;
+        }
+        if ctrl && !shift && letter(keyval, Key::z, Key::Z) {
+            np.buffer().undo();
+            return true;
+        }
+        if (ctrl && !shift && letter(keyval, Key::y, Key::Y)) || (ctrl && shift && letter(keyval, Key::z, Key::Z)) {
+            np.buffer().redo();
+            return true;
+        }
+        let aligns = [
+            (Key::l, Key::L, gtk::GTK_JUSTIFY_LEFT),
+            (Key::e, Key::E, gtk::GTK_JUSTIFY_CENTER),
+            (Key::r, Key::R, gtk::GTK_JUSTIFY_RIGHT),
+            (Key::j, Key::J, gtk::GTK_JUSTIFY_FILL),
+        ];
+        for (lower, upper, just) in aligns {
+            if ctrl && !shift && letter(keyval, lower, upper) {
+                self.align_text(just, 80);
+                return true;
+            }
+        }
+        if code_key(app, self, keyval, state) || line_key(self, keyval, state) {
+            return true;
+        }
+        if keyval == Key::Escape {
+            hide_find(np);
+            hide_goto(np);
+            hide_save_as(np);
+            return true;
+        }
+        false
+    }
 }

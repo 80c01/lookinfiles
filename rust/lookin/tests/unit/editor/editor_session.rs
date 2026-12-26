@@ -15,7 +15,7 @@
 //! open hook makes plain tabs over plain widgets; the terminals are real
 //! (a terminal available, $SHELL a quiet program: terminals set aside with
 //! a workspace, terminals restored); the editor notebooks,
-//! editor_view_watch_scroll() and canvas_view are the real ones (a Canvas
+//! EditorTab::view_watch_scroll() and canvas_view are the real ones (a Canvas
 //! page captured is a label carrying a CanvasPage of its folder; a
 //! restored one is a real page).
 
@@ -35,7 +35,6 @@ use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
 use lookin::editor::editor_notebooks::{page_file, page_set_file, panel_notebooks};
 use lookin::editor::editor_session::{editor_session_capture, editor_session_restore, editor_session_set_page_hook};
-use lookin::editor::editor_view::editor_view_scroll_watch;
 use lookin::gtk_glue::{paned_frac_data, set_paned_frac_data};
 use lookin::preview::browser::{browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
@@ -203,14 +202,14 @@ fn on_open(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool 
     true
 }
 
-/// The tabs whose view is watched (editor_view_watch_scroll()), with
+/// The tabs whose view is watched (EditorTab::view_watch_scroll()), with
 /// follow_cursor, in the order made
 fn watched() -> String {
     let mut s = String::new();
     TABS.with(|v| {
         let tabs = v.borrow().clone();
         for t in tabs {
-            if let Some(w) = editor_view_scroll_watch(&t) {
+            if let Some(w) = t.view_scroll_watch() {
                 let name = { text(&t.name) }.unwrap_or_default();
                 s.push_str(&format!(
                     "{}{}:{}",

@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::{places, rectangle_rows};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_search::{capital, Search};
@@ -103,34 +102,34 @@ pub fn replace_ask(tab: &Tab, regexp: bool) {
         Some((find, rep)) => format!("{title} (default {find} → {rep}): "),
         None => format!("{title}: "),
     };
-    emacs_open_minibuffer(tab, EmacsMiniMode::QueryReplaceFind, &prompt, "");
+    tab.emacs_open_minibuffer(EmacsMiniMode::QueryReplaceFind, &prompt, "");
 }
 
 /// The text to replace was typed: ask what with
 pub fn replace_find_typed(tab: &Tab, find: &str) {
     let regexp = state(tab, |s| s.regexp);
     if find.is_empty() {
-        emacs_close_minibuffer(tab);
+        tab.emacs_close_minibuffer();
         if let Some((find, rep)) = state(tab, |s| s.last.clone()) {
             start(tab, &find, &rep);
         }
         return;
     }
     if let Err(wrong) = Search::new(find, regexp) {
-        return emacs_minibuffer_hint(tab, &format!("[{wrong}]"));
+        return tab.emacs_minibuffer_hint(&format!("[{wrong}]"));
     }
     set(tab, |s| s.emacs_qr_find = Some(find.to_string()));
-    emacs_open_minibuffer(tab, EmacsMiniMode::QueryReplaceRep, &format!("{} {find} with: ", title(regexp)), "");
+    tab.emacs_open_minibuffer(EmacsMiniMode::QueryReplaceRep, &format!("{} {find} with: ", title(regexp)), "");
 }
 
 /// The replacement was typed: go
 pub fn replace_rep_typed(tab: &Tab, rep: &str) {
     if state(tab, |s| s.regexp) && expand(rep, &[], 0).is_none() {
-        return emacs_minibuffer_hint(tab, "[Invalid use of \\ in replacement text]");
+        return tab.emacs_minibuffer_hint("[Invalid use of \\ in replacement text]");
     }
     let find = get(tab, |s| s.emacs_qr_find.take()).unwrap_or_default();
     state(tab, |s| s.last = Some((find.clone(), rep.to_string())));
-    emacs_close_minibuffer(tab);
+    tab.emacs_close_minibuffer();
     start(tab, &find, rep);
 }
 
@@ -159,9 +158,9 @@ impl Replacement {
 }
 
 fn start(tab: &Tab, find: &str, rep: &str) {
-    let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
+    let (Some(b), Some(view)) = (tab.buffer(), tab.view()) else { return };
     if !view.is_editable() {
-        emacs_echo(tab, "Buffer is read-only");
+        tab.emacs_echo("Buffer is read-only");
         return;
     }
     let regexp = state(tab, |s| s.regexp);
@@ -175,7 +174,7 @@ fn start(tab: &Tab, find: &str, rep: &str) {
     let mark = |it: &TextIter, left| b.create_mark(None, it, left);
     let rows = shown.map(|rows| rows.iter().map(|(s, e)| (mark(s, true), mark(e, false))).collect());
     set_mark(tab, &from);
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
     let query = Query {
         search,
         rep: Replacement {
@@ -199,8 +198,7 @@ fn start(tab: &Tab, find: &str, rep: &str) {
     state(tab, |s| s.running = Some(query));
     if from < to && next(tab, from.offset()) {
         let what = if regexp { "Query replacing regexp" } else { "Query replacing" };
-        emacs_open_minibuffer(
-            tab,
+        tab.emacs_open_minibuffer(
             EmacsMiniMode::Query,
             &format!("{what} {find} with {rep}: (y/n/!/./^/q, ? help) "),
             "",
@@ -212,7 +210,7 @@ fn start(tab: &Tab, find: &str, rep: &str) {
 
 /// Show the next match from an offset; false: none is left
 fn next(tab: &Tab, from: i32) -> bool {
-    let Some(b) = tab_buffer(tab) else { return false };
+    let Some(b) = tab.buffer() else { return false };
     let found = state(tab, |s| {
         let q = s.running.as_mut()?;
         let end = b.iter_at_mark(&q.end).offset();
@@ -240,7 +238,7 @@ fn show(tab: &Tab, b: &TextBuffer, marks: (&TextMark, &TextMark), s: &TextIter, 
     b.move_mark(marks.0, s);
     b.move_mark(marks.1, e);
     b.place_cursor(e);
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab.view() {
         v.scroll_to_mark(&b.get_insert(), 0.15, false, 0.0, 0.0);
     }
 }
@@ -256,7 +254,7 @@ fn current(tab: &Tab, b: &TextBuffer) -> Option<(TextIter, TextIter, Found)> {
 
 /// Replace the match shown, or skip it; where to go on from
 fn answer(tab: &Tab, replaced: bool) -> Option<i32> {
-    let b = tab_buffer(tab)?;
+    let b = tab.buffer()?;
     let (mut s, mut e, found) = current(tab, &b)?;
     let at = b.create_mark(None, &s, true);
     if replaced {
@@ -277,7 +275,7 @@ fn answer(tab: &Tab, replaced: bool) -> Option<i32> {
 
 /// !: this match and all the ones after, one undo step
 fn answer_all(tab: &Tab) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let Some((from, ..)) = current(tab, &b) else { return };
     let found: Vec<(Match, String)> = state(tab, |s| {
         let Some(q) = s.running.as_mut() else { return Vec::new() };
@@ -319,7 +317,7 @@ fn answer_all(tab: &Tab) {
 
 /// ^: the match before this one again, as it is now; u: with the text it had
 fn back(tab: &Tab, undo: bool) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let step = state(tab, |s| {
         let q = s.running.as_mut()?;
         let step = q.steps.pop()?;
@@ -330,7 +328,7 @@ fn back(tab: &Tab, undo: bool) {
         Some((step, q.from.clone(), q.to.clone()))
     });
     let Some((step, from, to)) = step else {
-        emacs_minibuffer_hint(tab, "No previous match");
+        tab.emacs_minibuffer_hint("No previous match");
         return;
     };
     let mut s = b.iter_at_mark(&step.at);
@@ -351,7 +349,7 @@ fn back(tab: &Tab, undo: bool) {
 
 /// The marks of a replacement that is over
 pub fn replace_forget(tab: &Tab) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     if let Some(q) = state(tab, |s| s.running.take()) {
         let rows = q.rows.iter().flatten().flat_map(|(s, e)| [s, e]);
         for m in q.steps.iter().map(|s| &s.at).chain([&q.from, &q.to, &q.end]).chain(rows) {
@@ -364,11 +362,11 @@ pub fn replace_forget(tab: &Tab) {
 fn finish(tab: &Tab) {
     let count = state(tab, |s| s.running.as_ref().map_or(0, Query::count));
     replace_forget(tab);
-    if let Some(b) = tab_buffer(tab) {
+    if let Some(b) = tab.buffer() {
         isearch_clear_highlight(&b);
     }
-    emacs_close_minibuffer(tab);
-    emacs_echo(tab, &format!("Replaced {count} occurrence{}", if count == 1 { "" } else { "s" }));
+    tab.emacs_close_minibuffer();
+    tab.emacs_echo(&format!("Replaced {count} occurrence{}", if count == 1 { "" } else { "s" }));
 }
 
 /// A key while a match is shown. false: a command key, which ended the
@@ -399,7 +397,7 @@ pub fn replace_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     } else if [Key::q, Key::Q, Key::Return, Key::KP_Enter, Key::Escape].into_iter().any(is) {
         finish(tab);
     } else {
-        emacs_minibuffer_hint(tab, HELP);
+        tab.emacs_minibuffer_hint(HELP);
     }
     true
 }

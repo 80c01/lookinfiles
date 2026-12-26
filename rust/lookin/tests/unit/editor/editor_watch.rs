@@ -22,9 +22,9 @@ use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_watch::WatchSave;
 use lookin::editor::editor_watch::{
-    editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_disk_changed,
-    editor_watch_free, editor_watch_is_reloading, editor_watch_record, editor_watch_reload_interactive,
-    editor_watch_reload_tab, editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
+    editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_free,
+    editor_watch_is_reloading, editor_watch_reload_interactive, editor_watch_reload_tab, editor_watch_set_hooks,
+    EditorWatchHooks,
 };
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
@@ -190,7 +190,7 @@ fn place(t: &Tab, line: i32, col: i32) {
 }
 
 fn changed(t: &Tab, removed: Option<&mut bool>) -> bool {
-    editor_watch_disk_changed(t, removed)
+    t.watch_disk_changed(removed)
 }
 
 fn set_text(t: &Tab, text: &str) {
@@ -215,7 +215,7 @@ fn disk_changed() {
     let mut removed = true;
     assert!(!changed(&t, Some(&mut removed))); // nothing recorded
     assert!(!removed);
-    editor_watch_record(&t);
+    t.watch_record();
     assert!(!changed(&t, Some(&mut removed)));
     put("a.txt", b"one\nTWO\n");
     assert!(changed(&t, Some(&mut removed)));
@@ -232,7 +232,7 @@ fn disk_changed() {
     // Retargeted: the new file is the one watched
     put("b.txt", b"bee\n");
     t.path.set(Some(path_of("b.txt").as_bytes()));
-    editor_watch_retarget(&t);
+    t.watch_retarget();
     assert!(!changed(&t, Some(&mut removed)));
     put("a.txt", b"again\n");
     assert!(!changed(&t, Some(&mut removed)));
@@ -249,12 +249,12 @@ fn disk_changed() {
     let bb = TextBuffer::new(None);
     bt.buffer.set(Some(&bb));
     bb.set_text(std::str::from_utf8(&big).unwrap());
-    editor_watch_record(&bt);
+    bt.watch_record();
     put("big.txt", &big);
     assert!(changed(&bt, Some(&mut removed)));
     put("big.txt", b"x");
     bb.set_text("x");
-    editor_watch_record(&bt);
+    bt.watch_record();
     put("big.txt", b"x");
     assert!(!changed(&bt, Some(&mut removed))); // small: compared
     bt.path.clear();
@@ -283,7 +283,7 @@ fn reload() {
     let t = tab_new(&w, "r.txt", "alpha\nbeta\ngamma");
     let split = tab_on(&w, "r.txt", &buffer(&t));
     t.mode.set(EditorMode::Vim);
-    editor_watch_record(&t);
+    t.watch_record();
     // Errors
     put("r.txt", b"\x01\x02\x00\x03\xff\xfe");
     let (ok, err) = reload_err(w.app, &t, true);
@@ -370,7 +370,7 @@ fn notice_default() {
     let w = world();
     put("d.txt", b"d\n");
     let t = tab_new(&w, "d.txt", "d");
-    editor_watch_record(&t);
+    t.watch_record();
     put("d.txt", b"dd\n");
     assert!(reload_tab(w.app, &t, true)); // no hooks: app_notice()
     assert_eq!(notice(w.app).as_deref(), Some("Reloaded d.txt (changed on disk)"));
@@ -418,7 +418,7 @@ fn check() {
     // Other modes: no banner; messages once, again when forced
     use_hooks(0);
     t.mode.set(EditorMode::Vim);
-    editor_watch_sync_view(&t);
+    t.watch_sync_view();
     assert!(banner_text(&t, &mut shown).is_none());
     check_tab(w.app, &t, false); // this stamp reported already (in Notepad: no message)
     check_calls("");
@@ -469,7 +469,7 @@ fn banner_buttons() {
     w.bx.append(&editors);
     put("b.txt", b"disk\n");
     let t = tab_new(&w, "b.txt", "mine");
-    editor_watch_record(&t);
+    t.watch_record();
     set_modified(&t, true);
     put("b.txt", b"disk \xe9\n");
     check_tab(w.app, &t, false);
@@ -585,7 +585,7 @@ fn before_save() {
     put("v.txt", b"v\n");
     let t = tab_new(&w, "v.txt", "mine");
     assert_eq!(before(w.app, &t), WatchSave::Ok); // no stamp
-    editor_watch_record(&t);
+    t.watch_record();
     assert_eq!(before(w.app, &t), WatchSave::Ok);
     check_calls("");
     put("v.txt", b"v2\n");

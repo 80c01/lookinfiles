@@ -15,11 +15,11 @@ use crate::code::fold_ranges::{
 };
 use crate::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
 use crate::core::app_types::App;
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_view};
-use crate::editor::editor_modes::mode_message;
-use crate::editor::editor_modes_private::{mode_state, with_state, EmacsMiniMode, EmacsPrefix};
+use crate::editor::editor_defs::app_tabs;
+use crate::editor::editor_modes_private::{EmacsMiniMode, EmacsPrefix};
 use crate::gettext::tr_static;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
 use crate::widgets::diff_gutter::GutterFold;
@@ -154,14 +154,14 @@ fn folds_of(tab: &Tab) -> Option<F> {
     if tab.mode.get() == EditorMode::Orgmode {
         return None;
     }
-    folds_of_buffer(&tab_buffer(tab)?)
+    folds_of_buffer(&tab.buffer()?)
 }
 
 /// A tab showing the buffer
 fn tab_of(f: &Folds) -> Option<Tab> {
     let b = f.buffer()?;
     // f.app is the application (its list of tabs); the timers of its folds
-    // stop with the buffer's last view (editor_fold_release())
+    // stop with the buffer's last view (EditorTab::fold_release())
     app_tabs(f.app).into_iter().find(|t| t.buffer.ptr() == b.as_ptr())
 }
 
@@ -378,7 +378,7 @@ fn start_scan(f: &Folds, tab: &Tab) {
     let j = job_new(f);
     let (s, e) = b.bounds();
     let text = b.text(&s, &e, true).to_string();
-    let style = fold_style_for_name(tab_path(tab).as_deref());
+    let style = fold_style_for_name(tab.path().as_deref());
     let cancel = gtk4::gio::Cancellable::new();
     *f.cancel.borrow_mut() = Some(cancel.clone());
     crate::test_hooks::fold_scan_event(false);
@@ -505,8 +505,8 @@ fn gutter_click(view: &gtk4::TextView, tab: &Tab, line: i32) {
 /// Fold tab's buffer (once per buffer: the views of a split file share it)
 /// and show the fold column in its gutter
 pub fn editor_fold_attach(app: App, tab: &Tab) {
-    let (Some(buffer), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
-    // (the tab lives until editor_fold_release() takes the functions back)
+    let (Some(buffer), Some(view)) = (tab.buffer(), tab.view()) else { return };
+    // (the tab lives until EditorTab::fold_release() takes the functions back)
     let (state, click) = (Rc::downgrade(tab), Rc::downgrade(tab));
     diff_gutter::set_fold_funcs(
         &view,
@@ -571,21 +571,23 @@ pub fn editor_fold_attach(app: App, tab: &Tab) {
     schedule(&f, FOLD_FIRST_DELAY_MS);
 }
 
-/// The view of tab is closing: its gutter forgets it
-pub fn editor_fold_release(tab: &Tab) {
-    let Some(view) = tab_view(tab) else { return };
-    diff_gutter::set_fold_funcs(&view, None, None);
-    // The last view of the buffer: its timers would find no tab (and do
-    // nothing), but they read f.app, which may be gone by then (the buffer
-    // can outlive it, held by a pending idle of its view)
-    let Some(buffer) = tab_buffer(tab) else { return };
-    let Some(f) = folds_of_buffer(&buffer) else { return };
-    if app_tabs(f.app).into_iter().any(|t| !Rc::ptr_eq(&t, tab) && t.buffer.ptr() == buffer.as_ptr()) {
-        return; // another view (a split) keeps it
-    }
-    for timer in [&f.timer, &f.wait_timer] {
-        if stop(timer) {
-            f.orphaned.set(true);
+impl EditorTab {
+    /// The view of tab is closing: its gutter forgets it
+    pub fn fold_release(self: &Rc<Self>) {
+        let Some(view) = self.view() else { return };
+        diff_gutter::set_fold_funcs(&view, None, None);
+        // The last view of the buffer: its timers would find no tab (and do
+        // nothing), but they read f.app, which may be gone by then (the buffer
+        // can outlive it, held by a pending idle of its view)
+        let Some(buffer) = self.buffer() else { return };
+        let Some(f) = folds_of_buffer(&buffer) else { return };
+        if app_tabs(f.app).into_iter().any(|t| !Rc::ptr_eq(&t, self) && t.buffer.ptr() == buffer.as_ptr()) {
+            return; // another view (a split) keeps it
+        }
+        for timer in [&f.timer, &f.wait_timer] {
+            if stop(timer) {
+                f.orphaned.set(true);
+            }
         }
     }
 }
@@ -674,12 +676,14 @@ fn step(f: &Folds, b: &TextBuffer, line: i32, forward: bool) -> bool {
     true
 }
 
-/// Run action at the cursor line of tab; false when there was nothing to
-/// do (no fold there)
-pub fn editor_fold_run(tab: &Tab, action: FoldAction) -> bool {
-    let Some(f) = folds_of(tab) else { return false };
-    let Some(b) = f.buffer() else { return false };
-    fold_run(&f, &b, action)
+impl EditorTab {
+    /// Run action at the cursor line of tab; false when there was nothing to
+    /// do (no fold there)
+    pub fn fold_run(self: &Rc<Self>, action: FoldAction) -> bool {
+        let Some(f) = folds_of(self) else { return false };
+        let Some(b) = f.buffer() else { return false };
+        fold_run(&f, &b, action)
+    }
 }
 
 fn fold_run(f: &Folds, b: &TextBuffer, action: FoldAction) -> bool {
@@ -735,7 +739,7 @@ enum FoldPrefix {
 
 /// The prefix typed in tab's view (its data PREFIX_KEY, read by the tests)
 fn prefix_of(tab: &Tab) -> FoldPrefix {
-    match tab_view(tab).map_or(0, |v| get_data_ptr(&v, PREFIX_KEY) as usize) {
+    match tab.view().map_or(0, |v| get_data_ptr(&v, PREFIX_KEY) as usize) {
         0 => FoldPrefix::None,
         1 => FoldPrefix::CtrlC,
         _ => FoldPrefix::CtrlCAt,
@@ -743,14 +747,14 @@ fn prefix_of(tab: &Tab) -> FoldPrefix {
 }
 
 fn set_prefix(tab: &Tab, p: FoldPrefix) {
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab.view() {
         set_data_ptr(&v, PREFIX_KEY, p as usize as *mut c_void);
     }
 }
 
 fn run_key(tab: &Tab, action: FoldAction) {
-    if !editor_fold_run(tab, action) {
-        mode_message(tab, tr_static("No fold here"));
+    if !tab.fold_run(action) {
+        tab.mode_message(tr_static("No fold here"));
     }
 }
 
@@ -760,7 +764,7 @@ fn is_letter(keyval: Key, lower: Key) -> bool {
 
 /// LaTeX tabs have their own C-c prefix, which hands C-c @ over
 fn latex_owns_c_c(tab: &Tab) -> bool {
-    let Some(p) = tab_path(tab) else { return false };
+    let Some(p) = tab.path() else { return false };
     let p = &p[..];
     if code_lang_from_name(p) != CodeLang::Latex {
         return false;
@@ -771,19 +775,21 @@ fn latex_owns_c_c(tab: &Tab) -> bool {
     }
 }
 
-/// C-c @ given (by LaTeX's C-c prefix): the next key is a hideshow command
-pub fn editor_fold_emacs_prefix(tab: &Tab) {
-    if tab_view(tab).is_none() {
-        return;
+impl EditorTab {
+    /// C-c @ given (by LaTeX's C-c prefix): the next key is a hideshow command
+    pub fn fold_emacs_prefix(self: &Rc<Self>) {
+        if self.view().is_none() {
+            return;
+        }
+        set_prefix(self, FoldPrefix::CtrlCAt);
+        self.mode_message("C-c @-");
     }
-    set_prefix(tab, FoldPrefix::CtrlCAt);
-    mode_message(tab, "C-c @-");
 }
 
 /// hideshow: C-c @ C-c / C-e toggle, C-h / C-d hide, C-s show, C-M-h / C-t
 /// hide all, C-M-s / C-a show all
 fn emacs_command(tab: &Tab, keyval: Key, ctrl: bool, alt: bool) {
-    mode_message(tab, "");
+    tab.mode_message("");
     if ctrl && alt && is_letter(keyval, Key::h) {
         run_key(tab, FoldAction::CloseEverything);
     } else if ctrl && alt && is_letter(keyval, Key::s) {
@@ -799,9 +805,9 @@ fn emacs_command(tab: &Tab, keyval: Key, ctrl: bool, alt: bool) {
     } else if ctrl && is_letter(keyval, Key::a) {
         run_key(tab, FoldAction::OpenEverything);
     } else if ctrl && is_letter(keyval, Key::g) {
-        mode_message(tab, "Quit");
+        tab.mode_message("Quit");
     } else {
-        mode_message(tab, "C-c @: C-c, C-h, C-s, C-M-h or C-M-s");
+        tab.mode_message("C-c @: C-c, C-h, C-s, C-M-h or C-M-s");
     }
 }
 
@@ -814,21 +820,21 @@ fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         if prefix == FoldPrefix::CtrlCAt {
             emacs_command(tab, keyval, ctrl, alt);
         } else if !ctrl && !alt && keyval == Key::at {
-            editor_fold_emacs_prefix(tab);
+            tab.fold_emacs_prefix();
         } else {
-            mode_message(tab, if ctrl && is_letter(keyval, Key::g) { "Quit" } else { "C-c: C-c @ for folds" });
+            tab.mode_message(if ctrl && is_letter(keyval, Key::g) { "Quit" } else { "C-c: C-c @ for folds" });
         }
         return true;
     }
     if ctrl
         && !alt
         && is_letter(keyval, Key::c)
-        && with_state(tab, |s| s.emacs_prefix == EmacsPrefix::None && s.emacs_mini_mode == EmacsMiniMode::None)
+        && tab.with_mode_state(|s| s.emacs_prefix == EmacsPrefix::None && s.emacs_mini_mode == EmacsMiniMode::None)
             == Some(true)
         && !latex_owns_c_c(tab)
     {
         set_prefix(tab, FoldPrefix::CtrlC);
-        mode_message(tab, "C-c-");
+        tab.mode_message("C-c-");
         return true;
     }
     false
@@ -836,7 +842,7 @@ fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
 
 /// Ctrl+K waits for its second key (Notepad)
 fn chord_waits(tab: &Tab) -> bool {
-    with_state(tab, |s| s.np_chord_k) == Some(true)
+    tab.with_mode_state(|s| s.np_chord_k) == Some(true)
 }
 
 /// Ctrl+Shift+[ / ], and the second key of Ctrl+K: Ctrl+L, Ctrl+[, Ctrl+],
@@ -862,8 +868,8 @@ fn notepad_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         } else {
             return false;
         };
-        with_state(tab, |s| s.np_chord_k = false);
-        mode_message(tab, "");
+        tab.with_mode_state(|s| s.np_chord_k = false);
+        tab.mode_message("");
         run_key(tab, action);
         return true;
     }
@@ -878,42 +884,44 @@ fn notepad_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     false
 }
 
-/// Whether editor_fold_handle_key() takes this key before the mode
-pub fn editor_fold_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    let mode = tab.mode.get();
-    if mode_state(tab).is_none() || folds_of(tab).is_none() {
-        return false;
+impl EditorTab {
+    /// Whether EditorTab::fold_handle_key() takes this key before the mode
+    pub fn fold_claims_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        let mode = self.mode.get();
+        if self.mode_state().is_none() || folds_of(self).is_none() {
+            return false;
+        }
+        let ctrl = state.contains(ModifierType::CONTROL_MASK);
+        if ctrl && is_letter(keyval, Key::q) {
+            return false; // Ctrl+Q always quits
+        }
+        if mode == EditorMode::Emacs {
+            return prefix_of(self) != FoldPrefix::None;
+        }
+        mode == EditorMode::Notepad
+            && chord_waits(self)
+            && ctrl
+            && (keyval == Key::_0
+                || keyval == Key::agrave
+                || is_letter(keyval, Key::j)
+                || is_letter(keyval, Key::l)
+                || keyval == Key::bracketleft
+                || keyval == Key::bracketright)
     }
-    let ctrl = state.contains(ModifierType::CONTROL_MASK);
-    if ctrl && is_letter(keyval, Key::q) {
-        return false; // Ctrl+Q always quits
-    }
-    if mode == EditorMode::Emacs {
-        return prefix_of(tab) != FoldPrefix::None;
-    }
-    mode == EditorMode::Notepad
-        && chord_waits(tab)
-        && ctrl
-        && (keyval == Key::_0
-            || keyval == Key::agrave
-            || is_letter(keyval, Key::j)
-            || is_letter(keyval, Key::l)
-            || keyval == Key::bracketleft
-            || keyval == Key::bracketright)
-}
 
-/// The fold keys of Notepad and Emacs mode; true when taken
-pub fn editor_fold_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    let mode = tab.mode.get();
-    if mode_state(tab).is_none() || folds_of(tab).is_none() {
-        return false;
-    }
-    if (keyval >= Key::Shift_L && keyval <= Key::Hyper_R) || keyval == Key::ISO_Level3_Shift {
-        return false;
-    }
-    match mode {
-        EditorMode::Notepad => notepad_key(tab, keyval, state),
-        EditorMode::Emacs => emacs_key(tab, keyval, state),
-        _ => false,
+    /// The fold keys of Notepad and Emacs mode; true when taken
+    pub fn fold_handle_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        let mode = self.mode.get();
+        if self.mode_state().is_none() || folds_of(self).is_none() {
+            return false;
+        }
+        if (keyval >= Key::Shift_L && keyval <= Key::Hyper_R) || keyval == Key::ISO_Level3_Shift {
+            return false;
+        }
+        match mode {
+            EditorMode::Notepad => notepad_key(self, keyval, state),
+            EditorMode::Emacs => emacs_key(self, keyval, state),
+            _ => false,
+        }
     }
 }

@@ -58,44 +58,46 @@ pub enum CaseChange {
     Capitalize,
 }
 
-/// The name of a tab (its file's base name, a buffer's name)
-pub fn tab_name(tab: &EditorTab) -> Option<Vec<u8>> {
-    tab.name.get()
-}
-
-/// The application of a tab (None for one made without)
-pub fn tab_app(tab: &EditorTab) -> Option<App> {
-    tab.app.get()
-}
-
-/// The path of a tab's file (None for a buffer without one)
-pub fn tab_path(tab: &EditorTab) -> Option<Vec<u8>> {
-    tab.path.get()
-}
-
-/// The path of a tab's file, else its name (a buffer's)
-pub fn tab_path_or_name(tab: &EditorTab) -> Option<Vec<u8>> {
-    if tab.path.is_set() {
-        tab.path.get()
-    } else {
-        tab.name.get()
+impl EditorTab {
+    /// The name of a tab (its file's base name, a buffer's name)
+    pub fn name(&self) -> Option<Vec<u8>> {
+        self.name.get()
     }
-}
 
-/// The text buffer of a tab
-pub fn tab_buffer(tab: &EditorTab) -> Option<gtk4::TextBuffer> {
-    tab.buffer.get()
-}
+    /// The application of a tab (None for one made without)
+    pub fn app(&self) -> Option<App> {
+        self.app.get()
+    }
 
-/// Whether tab has changes its file does not have: not a buffer without a
-/// file (*scratch*); a note only when it could not be saved by itself
-pub fn tab_unsaved(tab: &EditorTab) -> bool {
-    (!tab.is_buffer.get() || tab.path.is_set()) && tab_buffer(tab).is_some_and(|b| b.is_modified())
-}
+    /// The path of a tab's file (None for a buffer without one)
+    pub fn path(&self) -> Option<Vec<u8>> {
+        self.path.get()
+    }
 
-/// The text view of a tab
-pub fn tab_view(tab: &EditorTab) -> Option<gtk4::TextView> {
-    tab.view.get()
+    /// The path of a tab's file, else its name (a buffer's)
+    pub fn path_or_name(&self) -> Option<Vec<u8>> {
+        if self.path.is_set() {
+            self.path.get()
+        } else {
+            self.name.get()
+        }
+    }
+
+    /// The text buffer of a tab
+    pub fn buffer(&self) -> Option<gtk4::TextBuffer> {
+        self.buffer.get()
+    }
+
+    /// Whether tab has changes its file does not have: not a buffer without a
+    /// file (*scratch*); a note only when it could not be saved by itself
+    pub fn is_unsaved(&self) -> bool {
+        (!self.is_buffer.get() || self.path.is_set()) && self.buffer().is_some_and(|b| b.is_modified())
+    }
+
+    /// The text view of a tab
+    pub fn view(&self) -> Option<gtk4::TextView> {
+        self.view.get()
+    }
 }
 
 /// The editor tabs of the application, in app->editors order (a snapshot)
@@ -103,14 +105,16 @@ pub fn app_tabs(app: App) -> Vec<Tab> {
     app.editors.borrow().clone()
 }
 
-/// The minimap of a tab (None without one)
-pub fn tab_minimap(tab: &EditorTab) -> Option<gtk4::Widget> {
-    tab.minimap.get().and_downcast()
-}
+impl EditorTab {
+    /// The minimap of a tab (None without one)
+    pub fn minimap(&self) -> Option<gtk4::Widget> {
+        self.minimap.get().and_downcast()
+    }
 
-/// The container of a tab (its page's widget; None without one)
-pub fn tab_container(tab: &EditorTab) -> Option<gtk4::Widget> {
-    tab.container.get().and_downcast()
+    /// The container of a tab (its page's widget; None without one)
+    pub fn container(&self) -> Option<gtk4::Widget> {
+        self.container.get().and_downcast()
+    }
 }
 
 /// Whether tab is one of the application's open tabs
@@ -137,12 +141,14 @@ pub fn app_base_dir(app: App) -> Option<Vec<u8>> {
     app.base_dir.get()
 }
 
-/// The scrolled window of a tab's view (None without one)
-pub fn tab_scroll(tab: &EditorTab) -> Option<gtk4::ScrolledWindow> {
-    tab.scroll.get()
-}
+impl EditorTab {
+    /// The scrolled window of a tab's view (None without one)
+    pub fn scroll(&self) -> Option<gtk4::ScrolledWindow> {
+        self.scroll.get()
+    }
 
-/// The final line break of a tab's file ("" for none)
-pub fn tab_final_break(tab: &EditorTab) -> Vec<u8> {
-    tab.final_break.get().map_or(Vec::new(), |b| b.as_bytes().to_vec())
+    /// The final line break of a tab's file ("" for none)
+    pub fn final_break(&self) -> Vec<u8> {
+        self.final_break.get().map_or(Vec::new(), |b| b.as_bytes().to_vec())
+    }
 }

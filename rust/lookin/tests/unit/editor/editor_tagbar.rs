@@ -5,7 +5,7 @@
 //! pause in the edits, a hidden tagbar shown when the file gets an outline;
 //! the cursor followed (not while the list has the focus); a row activated
 //! (the jump through the real editor_open_at, or the cursor placed and
-//! centred by the real editor_center_cursor in a buffer without a file),
+//! centred by the real EditorTab::center_cursor in a buffer without a file),
 //! Escape and q in the list, the close button; Vim mode (the status line,
 //! its sort and file, the inactive class by the focus, the command line
 //! hidden while the search bar shows); Markdown headings without a sort
@@ -34,10 +34,8 @@ use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab as EditorTab};
 use lookin::editor::editor_tagbar::{
-    editor_tagbar_available, editor_tagbar_forget, editor_tagbar_list, editor_tagbar_ptr, editor_tagbar_release,
-    editor_tagbar_set_shown, editor_tagbar_set_vim, editor_tagbar_set_width, editor_tagbar_shown,
-    editor_tagbar_states_restore, editor_tagbar_states_same, editor_tagbar_states_take, editor_tagbar_toggle,
-    editor_tagbar_wrap,
+    editor_tagbar_set_shown, editor_tagbar_set_width, editor_tagbar_states_restore, editor_tagbar_states_take,
+    editor_tagbar_toggle, editor_tagbar_wrap,
 };
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -191,7 +189,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Tab {
 }
 
 fn tab_clear(t: &Tab) {
-    editor_tagbar_release(&t.tab);
+    t.tab.tagbar_release();
     t.tab.path.clear();
     t.tab.name.clear();
 }
@@ -208,11 +206,11 @@ fn world_clear(w: &World) {
 }
 
 fn set_vim(t: &Tab) {
-    editor_tagbar_set_vim(&t.tab, Some(t.statusline.clone().upcast()), Some(t.commandline.clone().upcast()));
+    t.tab.tagbar_set_vim(Some(t.statusline.clone().upcast()), Some(t.commandline.clone().upcast()));
 }
 
 fn list_of(t: &Tab) -> ListView {
-    to(editor_tagbar_list(&t.tab).expect("the tagbar shown"))
+    to(t.tab.tagbar_list().expect("the tagbar shown"))
 }
 
 fn rows(t: &Tab) -> u32 {
@@ -268,11 +266,11 @@ fn append_end(t: &Tab, text: &str) {
 }
 
 fn shown(t: &Tab) -> bool {
-    editor_tagbar_shown(&t.tab)
+    t.tab.tagbar_shown()
 }
 
 fn available(t: &Tab) -> bool {
-    editor_tagbar_available(&t.tab)
+    t.tab.tagbar_available()
 }
 
 fn toggle(app: App, t: &EditorTab, with_message: bool) {
@@ -302,7 +300,7 @@ fn show() {
     assert!(shown(&md));
     assert!(!available(&txt));
     assert!(!shown(&txt));
-    assert!(editor_tagbar_list(&txt.tab).is_none());
+    assert!(txt.tab.tagbar_list().is_none());
     wait_rows(&c, 7);
     wait_rows(&md, 2);
     check_calls("[symbols main.c]");
@@ -432,9 +430,9 @@ fn follow() {
     spin(700);
     check_calls("[symbols plain.c][symbols plain.c]"); // set_text: a deletion (shown), an insertion (later)
                                                        // Release: nothing followed any more
-    assert!(!editor_tagbar_ptr(&txt.tab).is_null());
-    editor_tagbar_release(&txt.tab);
-    assert!(editor_tagbar_ptr(&txt.tab).is_null());
+    assert!(!txt.tab.tagbar_ptr().is_null());
+    txt.tab.tagbar_release();
+    assert!(txt.tab.tagbar_ptr().is_null());
     append_end(&txt, "\n");
     spin(700);
     check_calls("");
@@ -446,7 +444,7 @@ fn follow() {
     set_vim(&txt);
     assert!(!shown(&txt));
     assert!(!available(&txt));
-    editor_tagbar_release(&txt.tab);
+    txt.tab.tagbar_release();
     check_calls("");
     tab_clear(&c);
     tab_clear(&txt);
@@ -487,7 +485,7 @@ fn activate() {
     assert!(is_tab(w.app.last_focused(), &c.tab));
     assert!(view_focused(&w, &c));
     // No file: the cursor placed and centred (the real
-    // editor_center_cursor(): the view scrolled down to it)
+    // EditorTab::center_cursor(): the view scrolled down to it)
     let vadj = md.view.vadjustment().unwrap();
     vadj.set_value(0.0);
     spin(30);
@@ -582,7 +580,7 @@ fn vim() {
     spin(700);
     assert_eq!(status_text(&status, 2), "renamed.c");
     // Out of Vim: the command line back, the view's status line as it was
-    editor_tagbar_set_vim(&c.tab, None, None);
+    c.tab.tagbar_set_vim(None, None);
     assert!(!visible(&status));
     assert!(visible(&c.commandline));
     assert!(!has_class(&c.statusline, "vim-statusline-inactive"));
@@ -592,7 +590,7 @@ fn vim() {
     last(&c.host).set_visible(true);
     grab(&list_of(&c));
     spin(30);
-    editor_tagbar_release(&c.tab);
+    c.tab.tagbar_release();
     assert!(visible(&c.commandline));
     assert!(!has_class(&c.statusline, "vim-statusline-inactive"));
     tab_clear(&c);
@@ -609,44 +607,44 @@ fn states() {
     let d = tab_init(&w, Some("/p/d.c"), "d.c", C_TEXT);
     move_to_ws1(&w, &d);
     let s0 = editor_tagbar_states_take(w.app);
-    assert!(editor_tagbar_states_same(&s0, &s0));
+    assert!(s0.same_as(&s0));
     // Only the preference differs
     w.app.settings_update(|s| s.tagbar = !w.app.settings.get().tagbar);
     let pref = editor_tagbar_states_take(w.app);
-    assert!(!editor_tagbar_states_same(&s0, &pref));
+    assert!(!s0.same_as(&pref));
     w.app.settings_update(|s| s.tagbar = !w.app.settings.get().tagbar);
     toggle(w.app, &b.tab, false);
     toggle(w.app, &d.tab, false);
     let s1 = editor_tagbar_states_take(w.app);
-    assert!(!editor_tagbar_states_same(&s0, &s1));
+    assert!(!s0.same_as(&s1));
     // Back: the tabs and the preference
     editor_tagbar_set_shown(w.app, true);
     let s2 = editor_tagbar_states_take(w.app);
-    assert!(!editor_tagbar_states_same(&s1, &s2)); // the preference
+    assert!(!s1.same_as(&s2)); // the preference
     editor_tagbar_states_restore(w.app, &s0);
     assert!(!w.app.settings.get().tagbar);
     assert!(!shown(&a));
     assert!(!shown(&b));
     assert!(!shown(&d));
     let s3 = editor_tagbar_states_take(w.app);
-    assert!(editor_tagbar_states_same(&s0, &s3));
+    assert!(s0.same_as(&s3));
     editor_tagbar_states_restore(w.app, &s1);
     assert!(shown(&b));
     assert!(shown(&d));
     assert!(!shown(&a));
     // A tab released or closed meanwhile: skipped
-    editor_tagbar_release(&a.tab);
+    a.tab.tagbar_release();
     editor_tagbar_states_restore(w.app, &s2);
     assert!(!shown(&a));
     w.bx.remove(&b.paned);
-    editor_tagbar_forget(&b.tab); // the tab closed
+    b.tab.tagbar_forget(); // the tab closed
     list_remove(&w.app.editors, &b.tab);
     editor_tagbar_states_restore(w.app, &s0);
-    assert!(!editor_tagbar_states_same(&s1, &s0));
+    assert!(!s1.same_as(&s0));
     // Only the panes still alive in both count
     let s4 = editor_tagbar_states_take(w.app);
     assert!(!shown(&d));
-    assert!(editor_tagbar_states_same(&s3, &s4));
+    assert!(s3.same_as(&s4));
     tab_clear(&a);
     tab_clear(&b);
     tab_clear(&d);

@@ -4,7 +4,6 @@
 
 use crate::core::app_types::Tab;
 use crate::core::shell_command::{output_shown, output_text, shell_command, Ran};
-use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_edit::writable;
 use crate::editor::editor_emacs_kill::region;
@@ -15,12 +14,12 @@ use std::rc::Rc;
 /// Run command in the folder of the tab's file (not of a remote one). None:
 /// it failed, which is said
 fn run(tab: &Tab, command: &str, input: Option<&[u8]>) -> Option<Vec<u8>> {
-    let dir = tab_path(tab).map(|p| dirname(&p)).filter(|d| path_from_bytes(d).is_dir());
+    let dir = tab.path().map(|p| dirname(&p)).filter(|d| path_from_bytes(d).is_dir());
     match shell_command(command.as_bytes(), dir.as_deref(), input) {
         Ok(Ran { out, error: None }) => Some(out),
         Ok(Ran { error: Some(error), .. }) | Err(error) => {
             fail(tab);
-            emacs_echo(tab, &String::from_utf8_lossy(&error));
+            tab.emacs_echo(&String::from_utf8_lossy(&error));
             None
         }
     }
@@ -28,7 +27,7 @@ fn run(tab: &Tab, command: &str, input: Option<&[u8]>) -> Option<Vec<u8>> {
 
 fn show(tab: &Tab, out: &[u8]) {
     let shown = output_shown(out);
-    emacs_echo(tab, if shown.is_empty() { "(Shell command succeeded with no output)" } else { &shown });
+    tab.emacs_echo(if shown.is_empty() { "(Shell command succeeded with no output)" } else { &shown });
 }
 
 fn text(out: &[u8]) -> String {
@@ -40,7 +39,7 @@ fn on_command(tab: &Tab, command: &str, insert: bool) {
     if command.trim().is_empty() || (insert && writable(tab).is_none()) {
         return;
     }
-    let (Some(out), Some(b)) = (run(tab, command, None), tab_buffer(tab)) else { return };
+    let (Some(out), Some(b)) = (run(tab, command, None), tab.buffer()) else { return };
     if !insert {
         return show(tab, &out);
     }
@@ -59,7 +58,7 @@ fn on_region(tab: &Tab, command: &str, replace: bool) {
     if command.trim().is_empty() || (replace && writable(tab).is_none()) {
         return;
     }
-    let (Some((mut s, mut e)), Some(b)) = (region(tab), tab_buffer(tab)) else { return };
+    let (Some((mut s, mut e)), Some(b)) = (region(tab), tab.buffer()) else { return };
     let old = b.text(&s, &e, true).to_string();
     let Some(out) = run(tab, command, Some(old.as_bytes())) else { return };
     if !replace {
@@ -76,18 +75,18 @@ fn on_region(tab: &Tab, command: &str, replace: bool) {
         b.insert(&mut s, &new);
         b.end_user_action();
     }
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
 }
 
 pub fn ask_command(tab: &Tab, insert: bool) {
     let answered: EmacsAnswer = Rc::new(move |tab, text, _| on_command(tab, text.unwrap_or_default(), insert));
-    emacs_prompt(tab, "Shell command: ", "", Some(answered), None);
+    tab.emacs_prompt("Shell command: ", "", Some(answered), None);
 }
 
 pub fn ask_region(tab: &Tab, replace: bool) {
     if region(tab).is_none() {
-        return emacs_echo(tab, "The mark is not set now, so there is no region");
+        return tab.emacs_echo("The mark is not set now, so there is no region");
     }
     let answered: EmacsAnswer = Rc::new(move |tab, text, _| on_region(tab, text.unwrap_or_default(), replace));
-    emacs_prompt(tab, "Shell command on region: ", "", Some(answered), None);
+    tab.emacs_prompt("Shell command on region: ", "", Some(answered), None);
 }

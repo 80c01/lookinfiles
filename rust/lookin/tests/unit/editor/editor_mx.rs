@@ -11,9 +11,7 @@ use gtk4::{Label, TextBuffer, Window};
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::{editor_tab_of_path, open_file};
-use lookin::editor::editor_modes_private::mode_state;
 use lookin::editor::editor_mx::*;
-use lookin::editor::editor_tagbar::editor_tagbar_shown;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -33,11 +31,11 @@ fn mx_is_code(cmd: Option<&str>) -> bool {
 }
 
 fn run_ex(tab: &Tab, name: Option<&str>) -> bool {
-    editor_mx_run_ex(tab, name.unwrap_or_default().as_bytes())
+    tab.mx_run_ex(name.unwrap_or_default().as_bytes())
 }
 
 fn run_code(tab: &Tab, cmd: Option<&str>) {
-    editor_mx_run_code(tab, cmd.unwrap_or_default().as_bytes());
+    tab.mx_run_code(cmd.unwrap_or_default().as_bytes());
 }
 
 fn is_code() {
@@ -112,7 +110,7 @@ impl World {
 }
 
 fn status_label(tab: &Tab) -> Label {
-    mode_state(tab).and_then(|s| s.borrow().np_status_label.clone()).expect("the status label")
+    tab.mode_state().and_then(|s| s.borrow().np_status_label.clone()).expect("the status label")
 }
 
 fn status(tab: &Tab) -> String {
@@ -152,7 +150,7 @@ fn text_file() {
 }
 
 fn shown(tab: &Tab) -> bool {
-    editor_tagbar_shown(tab)
+    tab.tagbar_shown()
 }
 
 fn tagbar() {

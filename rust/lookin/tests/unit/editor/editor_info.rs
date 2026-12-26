@@ -71,7 +71,7 @@ fn clear(info: &mut EditorInfo) {
 }
 
 fn forget(t: &Tab) {
-    editor_info_forget(t);
+    t.info_forget();
 }
 
 fn s(v: &Option<Vec<u8>>) -> Option<&str> {
@@ -104,7 +104,7 @@ fn place() {
     clear(&mut info);
     assert!(info.branch.is_none());
     assert!(info.backend.is_none());
-    // Read once: a new branch shows after editor_info_forget()
+    // Read once: a new branch shows after EditorTab::info_forget()
     write_file(&head, "ref: refs/heads/other\n");
     get(app, &t, &mut info);
     assert_eq!(s(&info.branch), Some("topic"));

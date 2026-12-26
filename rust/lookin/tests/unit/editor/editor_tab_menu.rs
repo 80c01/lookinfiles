@@ -29,8 +29,8 @@ use lookin::editor::editor::editor_close_tab;
 use lookin::editor::editor_modes::editor_modes_init_tab;
 use lookin::editor::editor_notebooks::{move_page, page_set_movable};
 use lookin::editor::editor_tab_menu::{
-    editor_page_show_context_menu, editor_page_show_context_menu_extra, editor_tab_label_connect,
-    editor_tab_show_context_menu, EditorPageCloseFunc,
+    editor_page_show_context_menu, editor_page_show_context_menu_extra, editor_tab_show_context_menu,
+    EditorPageCloseFunc,
 };
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
@@ -520,7 +520,7 @@ fn tab_menu_actions() {
                 }
             );
         }
-        // Wrap Lines: the view's wrapping toggled (editor_mode_toggle_wrap)
+        // Wrap Lines: the view's wrapping toggled (EditorTab::toggle_wrap)
         assert_eq!(view(&w.tab).wrap_mode(), if i >= 3 { WrapMode::WordChar } else { WrapMode::None });
     }
     // Copies: the notice says what
@@ -757,7 +757,7 @@ fn label_clicks() {
         return;
     }
     let w = world_new(true, EditorMode::Notepad);
-    editor_tab_label_connect(&w.tab);
+    w.tab.connect_label();
     emit_click(&tl(&w), gdk::BUTTON_SECONDARY, "pressed");
     assert!(popover_of(&tl(&w)).is_some());
     close_menu(&tl(&w));

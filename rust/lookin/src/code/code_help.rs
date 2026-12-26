@@ -14,11 +14,11 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_diag::code_diag_at;
-use crate::code::code_highlight::{code_highlight_attach, code_highlight_detach};
+use crate::code::code_highlight::code_highlight_attach;
 use crate::code::code_index::CodeMatch;
 use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel_signature_triggers};
 use crate::code::code_lint::code_lint_source_name;
-use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
+use crate::code::code_nav::{code_nav_find, CodeNavMessageFunc};
 use crate::code::code_scan::{code_scan_call_at, code_scan_parameter_range};
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_name, code_word_at};
@@ -27,7 +27,6 @@ use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
@@ -94,7 +93,7 @@ type H = Rc<CodeHelp>;
 
 /// The view of a tab
 fn view_of(tab: &Tab) -> Option<gtk4::TextView> {
-    tab_view(tab)
+    tab.view()
 }
 
 fn help_of_view(view: &gtk4::TextView) -> Option<H> {
@@ -155,11 +154,11 @@ impl CodeHelp {
 
     /// Whether the tab is code the index knows
     fn is_code(&self) -> bool {
-        self.tab().is_some_and(|t| code_nav_is_code(&t))
+        self.tab().is_some_and(|t| t.code_nav_is_code())
     }
 
     fn lang(&self) -> CodeLang {
-        code_lang_from_name(&self.tab().and_then(|t| tab_path(&t)).unwrap_or_default())
+        code_lang_from_name(&self.tab().and_then(|t| t.path()).unwrap_or_default())
     }
 
     /// The tab's text view
@@ -169,7 +168,7 @@ impl CodeHelp {
 
     /// The cursor of the tab's buffer
     fn cursor(&self) -> Option<gtk4::TextIter> {
-        let buffer = tab_buffer(&*self.tab()?)?;
+        let buffer = (*self.tab()?).buffer()?;
         Some(buffer.iter_at_mark(&buffer.get_insert()))
     }
 
@@ -194,7 +193,7 @@ impl CodeHelp {
         if let Some(c) = self.card.borrow().as_ref() {
             return Some(c.clone());
         }
-        let container = tab_container(&*self.tab()?)?;
+        let container = (*self.tab()?).container()?;
         ensure_css();
         let popover = gtk4::Popover::new();
         popover.add_css_class("code-help");
@@ -264,7 +263,7 @@ impl CodeHelp {
         card.scroll.set_size_request(card_width(&card.text, &buf), -1);
 
         let Some(tab) = self.tab() else { return };
-        let (Some(tbuf), Some(container)) = (tab_buffer(&tab), tab_container(&tab)) else { return };
+        let (Some(tbuf), Some(container)) = (tab.buffer(), tab.container()) else { return };
         let lines = tbuf.line_count();
         let mut it = tbuf.iter_at_line(self.anchor_line.get().clamp(0, lines - 1)).unwrap_or_else(|| tbuf.end_iter());
         let mut eol = it;
@@ -329,10 +328,12 @@ fn card_width(text: &gtk4::TextView, buf: &gtk4::TextBuffer) -> i32 {
     (longest * char_w.max(6) * 13 / 10 + 48).clamp(CARD_MIN_WIDTH, CARD_MAX_WIDTH)
 }
 
-/// Close any card of the tab
-pub fn code_help_hide(tab: &Tab) {
-    if let Some(h) = help_of(tab) {
-        h.hide();
+impl EditorTab {
+    /// Close any card of the tab
+    pub fn code_help_hide(self: &Rc<Self>) {
+        if let Some(h) = help_of(self) {
+            h.hide();
+        }
     }
 }
 
@@ -564,11 +565,13 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
     }
 }
 
-/// Help card for the identifier at the cursor
-pub fn code_help_show(tab: &Tab) {
-    if let Some(h) = help_of(tab) {
-        if let Some(cursor) = h.cursor() {
-            request_help(&h, &cursor, CardKind::Help);
+impl EditorTab {
+    /// Help card for the identifier at the cursor
+    pub fn code_help_show(self: &Rc<Self>) {
+        if let Some(h) = help_of(self) {
+            if let Some(cursor) = h.cursor() {
+                request_help(&h, &cursor, CardKind::Help);
+            }
         }
     }
 }
@@ -645,10 +648,12 @@ fn request_signature(hp: &H, explicit: bool) {
     }
 }
 
-/// Signature help for the call at the cursor
-pub fn code_help_signature(tab: &Tab) {
-    if let Some(h) = help_of(tab) {
-        request_signature(&h, true);
+impl EditorTab {
+    /// Signature help for the call at the cursor
+    pub fn code_help_signature(self: &Rc<Self>) {
+        if let Some(h) = help_of(self) {
+            request_signature(&h, true);
+        }
     }
 }
 
@@ -703,7 +708,7 @@ fn on_cursor_moved(hp: &H) {
 // ---------------------------------------------------------------------------
 
 fn on_hover_timer(hp: &H) {
-    let path = hp.tab().and_then(|t| tab_path(&t)).unwrap_or_default();
+    let path = hp.tab().and_then(|t| t.path()).unwrap_or_default();
     if (!hp.is_code() && code_lint_source_name(&path).is_none()) || hp.showing.get() == CardKind::Signature {
         return;
     }
@@ -762,42 +767,44 @@ fn is_modifier(keyval: Key) -> bool {
     )
 }
 
-/// A key reached the tab (before the mode): help cards close, Escape
-/// closes the signature card too
-pub fn code_help_on_key(tab: &Tab, keyval: Key) {
-    let Some(h) = help_of(tab) else { return };
-    h.cancel_hover();
-    if is_modifier(keyval) {
-        return;
+impl EditorTab {
+    /// A key reached the tab (before the mode): help cards close, Escape
+    /// closes the signature card too
+    pub fn code_help_on_key(self: &Rc<Self>, keyval: Key) {
+        let Some(h) = help_of(self) else { return };
+        h.cancel_hover();
+        if is_modifier(keyval) {
+            return;
+        }
+        let (showing, asked) = (h.showing.get(), h.asked.get());
+        if (keyval == Key::Escape
+            || showing == CardKind::Help
+            || showing == CardKind::Mouse
+            || asked == CardKind::Help
+            || asked == CardKind::Mouse)
+            && (showing != CardKind::None || asked != CardKind::None)
+        {
+            h.hide();
+        }
     }
-    let (showing, asked) = (h.showing.get(), h.asked.get());
-    if (keyval == Key::Escape
-        || showing == CardKind::Help
-        || showing == CardKind::Mouse
-        || asked == CardKind::Help
-        || asked == CardKind::Mouse)
-        && (showing != CardKind::None || asked != CardKind::None)
-    {
-        h.hide();
-    }
-}
 
-/// Stop following tab's buffer (shared by a split view): the tab is closing
-pub fn code_help_detach(tab: &Tab) {
-    let Some(view) = view_of(tab) else { return };
-    let Some(h) = help_of_view(&view) else { return };
-    if let Some(id) = h.destroy_handler.take() {
-        view.disconnect(id);
+    /// Stop following tab's buffer (shared by a split view): the tab is closing
+    pub fn code_help_detach(self: &Rc<Self>) {
+        let Some(view) = view_of(self) else { return };
+        let Some(h) = help_of_view(&view) else { return };
+        if let Some(id) = h.destroy_handler.take() {
+            view.disconnect(id);
+        }
+        h.view_destroyed();
+        self.code_highlight_detach();
     }
-    h.view_destroyed();
-    code_highlight_detach(tab);
 }
 
 /// Install the mouse, key and buffer handlers on a new tab (once); message
 /// shows one-line messages of the tab's mode
 pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     let Some(view) = view_of(tab) else { return };
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     if help_of_view(&view).is_some() {
         return;
     }

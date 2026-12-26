@@ -3,8 +3,8 @@
 //! DEL undoes a step.
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_history::{history_add, history_step};
 use crate::editor::editor_emacs_rect_mode::jump_point;
@@ -14,6 +14,7 @@ use crate::editor::emacs_regex::quote;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
+use std::rc::Rc;
 
 const ISEARCH_MAX_LAZY: usize = 10000;
 const ISEARCH_QUERY_KEY: &str = "isearch-query";
@@ -102,7 +103,7 @@ fn isearch_find(buffer: &gtk4::TextBuffer, search: &Search, from: i32, forward: 
 
 /// Show the search state: prompt, highlighted matches, match count, cursor
 fn isearch_update(tab: &Tab) {
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     let q = isearch_query(tab);
     let is = is_get(tab);
     // "Failing wrapped I-search backward: "
@@ -146,7 +147,7 @@ fn isearch_update(tab: &Tab) {
         buffer.iter_at_offset(is.origin)
     };
     jump_point(tab, &cur);
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab.view() {
         v.scroll_to_iter(&mut cur, 0.15, false, 0.0, 0.0);
     }
 
@@ -209,7 +210,7 @@ fn isearch_query_changed(tab: &Tab) {
         is.wrapped = false;
         is.base = is.origin;
     } else if is.regexp || !is.failing {
-        let Some(buffer) = tab_buffer(tab) else { return };
+        let Some(buffer) = tab.buffer() else { return };
         let Ok(search) = Search::new(&q, is.regexp) else { return isearch_update(tab) };
         let from = if is.regexp {
             is.base // "ab*" may match before "ab" did, and after it failed
@@ -277,7 +278,7 @@ fn isearch_repeat(tab: &Tab, forward: bool) {
         isearch_update(tab);
         return;
     }
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     let Ok(search) = Search::new(&q, is.regexp) else { return isearch_update(tab) };
     let from = if is.failing {
         is.wrapped = true;
@@ -336,7 +337,7 @@ fn isearch_backspace(tab: &Tab) {
 
 /// C-w: add the rest of the word after the cursor to the query
 fn isearch_yank_word(tab: &Tab) {
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     let is = is_get(tab);
     let from = if is.has { is.me } else { is.origin };
     let s = buffer.iter_at_offset(from);
@@ -367,13 +368,12 @@ pub fn isearch_typed(tab: &Tab) {
 pub fn isearch_start(tab: &Tab, forward: bool, regexp: bool) {
     let is = Is { forward, regexp, ..is_get(tab) };
     is_set(tab, is);
-    emacs_open_minibuffer(
-        tab,
+    tab.emacs_open_minibuffer(
         if forward { EmacsMiniMode::IsearchFwd } else { EmacsMiniMode::IsearchBwd },
         history(is),
         "",
     );
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let it = b.iter_at_mark(&b.get_insert());
     set(tab, |s| {
         s.emacs_is_steps.get_or_insert_with(Vec::new).clear();
@@ -387,39 +387,41 @@ pub fn isearch_start(tab: &Tab, forward: bool, regexp: bool) {
     isearch_update(tab);
 }
 
-/// End the incremental search: accept leaves the cursor at the match, else
-/// back where it started (tab: an editor tab whose Emacs widgets are built)
-pub fn emacs_isearch_exit(tab: &Tab, accept: bool) {
-    if !is_isearch(tab) {
-        return;
-    }
-    let Some(b) = tab_buffer(tab) else { return };
-    let q = isearch_query(tab);
-    let origin = b.iter_at_offset(is_get(tab).origin);
-    if accept {
-        if !q.is_empty() {
-            let is = is_get(tab);
-            history_add(history(is), &q);
-            set(tab, |s| {
-                *if is.regexp { &mut s.emacs_last_regexp } else { &mut s.emacs_last_search } = Some(q.clone())
-            });
+impl EditorTab {
+    /// End the incremental search: accept leaves the cursor at the match, else
+    /// back where it started (tab: an editor tab whose Emacs widgets are built)
+    pub fn emacs_isearch_exit(self: &Rc<Self>, accept: bool) {
+        if !is_isearch(self) {
+            return;
         }
-        // The mark stays where the search started (C-x C-x / C-u C-SPC),
-        // that of an active region where it is
-        let active = get(tab, |s| s.emacs_mark_active);
-        let moved = !active && origin != b.iter_at_mark(&b.get_insert());
-        if moved {
-            set_mark(tab, &origin);
+        let Some(b) = self.buffer() else { return };
+        let q = isearch_query(self);
+        let origin = b.iter_at_offset(is_get(self).origin);
+        if accept {
+            if !q.is_empty() {
+                let is = is_get(self);
+                history_add(history(is), &q);
+                set(self, |s| {
+                    *if is.regexp { &mut s.emacs_last_regexp } else { &mut s.emacs_last_search } = Some(q.clone())
+                });
+            }
+            // The mark stays where the search started (C-x C-x / C-u C-SPC),
+            // that of an active region where it is
+            let active = get(self, |s| s.emacs_mark_active);
+            let moved = !active && origin != b.iter_at_mark(&b.get_insert());
+            if moved {
+                set_mark(self, &origin);
+            }
+            self.emacs_close_minibuffer();
+            self.emacs_echo(if moved { "Mark saved where search started" } else { "" });
+        } else {
+            jump_point(self, &origin);
+            self.emacs_close_minibuffer();
+            if let Some(v) = self.view() {
+                v.scroll_mark_onscreen(&b.get_insert());
+            }
+            self.emacs_echo("Quit");
         }
-        emacs_close_minibuffer(tab);
-        emacs_echo(tab, if moved { "Mark saved where search started" } else { "" });
-    } else {
-        jump_point(tab, &origin);
-        emacs_close_minibuffer(tab);
-        if let Some(v) = tab_view(tab) {
-            v.scroll_mark_onscreen(&b.get_insert());
-        }
-        emacs_echo(tab, "Quit");
     }
 }
 
@@ -466,7 +468,7 @@ pub fn isearch_key(tab: &Tab, keyval: Key, state: ModifierType) -> IsearchKey {
                 return IsearchKey::Used;
             }
         }
-        emacs_isearch_exit(tab, false);
+        tab.emacs_isearch_exit(false);
         return IsearchKey::Used;
     }
     if keyval == Key::BackSpace && !ctrl && !alt {
@@ -474,13 +476,13 @@ pub fn isearch_key(tab: &Tab, keyval: Key, state: ModifierType) -> IsearchKey {
         return IsearchKey::Used;
     }
     if keyval == Key::Return || keyval == Key::KP_Enter {
-        emacs_isearch_exit(tab, true);
+        tab.emacs_isearch_exit(true);
         return IsearchKey::Used;
     }
     let motion = MOVES.iter().any(|m| m.0 == keyval) || keyval == Key::Tab || keyval == Key::ISO_Left_Tab;
     if ctrl || alt || motion {
         // Leave the search at the match, then run the key in the buffer
-        emacs_isearch_exit(tab, true);
+        tab.emacs_isearch_exit(true);
         return IsearchKey::Run(motion);
     }
     IsearchKey::Entry // a character: the entry inserts it (one search step)
@@ -491,7 +493,7 @@ pub fn isearch_key(tab: &Tab, keyval: Key, state: ModifierType) -> IsearchKey {
 pub fn run_motion(tab: &Tab, keyval: Key, extend: bool) {
     for (k, step, count) in MOVES {
         if k == keyval {
-            if let Some(v) = tab_view(tab) {
+            if let Some(v) = tab.view() {
                 v.emit_move_cursor(step, count, extend);
             }
         }

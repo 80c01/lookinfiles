@@ -14,7 +14,7 @@ use crate::support::{fake_lsp, setenv, text, tmp_dir, Suite};
 use gtk4::gio::prelude::*;
 use gtk4::gio::Cancellable;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::code::code_outline::{code_outline_collect, code_outline_supported, CodeOutlineFunc};
+use lookin::code::code_outline::{code_outline_collect, CodeOutlineFunc};
 use lookin::code::code_outline_tree::CodeOutlineEntry;
 use lookin::core::app_types::{App, Tab};
 use std::cell::{Cell, RefCell};
@@ -125,7 +125,7 @@ fn collect(w: &World, cancellable: Option<&Cancellable>) {
 }
 
 fn supported(tab: &Tab) -> bool {
-    code_outline_supported(tab)
+    tab.code_outline_supported()
 }
 
 const C_TEXT: &str = "int b(void) {\n}\n#define MAX 3\nint a(void) {\n}\n";

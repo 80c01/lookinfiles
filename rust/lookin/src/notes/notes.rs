@@ -13,7 +13,6 @@ use crate::core::app_types::App;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::view_modes::SidebarView;
 use crate::editor::editor::apply_language;
-use crate::editor::editor_modes::editor_tab_label_update;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::{
     select_first_row, tree_nav_block_selection_handler, tree_nav_reveal, tree_nav_reveal_quietly,
@@ -398,7 +397,7 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &[u8], new_path: &[u
                     if new_name.is_some() {
                         tab.name.set(new_name);
                     }
-                    editor_tab_label_update(tab);
+                    tab.update_label();
                     if let (Some(name), Some(b)) = (new_name, tab.buffer.get()) {
                         apply_language(&b, Some(name));
                     }

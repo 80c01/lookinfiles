@@ -10,7 +10,6 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use lookin::core::app_types::Tab;
-use lookin::editor::editor_lines::*;
 
 pub const SUITE: Suite = Suite {
     name: "editor_lines",
@@ -48,19 +47,19 @@ fn tab_new(path: Option<&str>, name: &str, t: &str) -> Tab {
 }
 
 fn toggle(tab: &Tab) -> bool {
-    editor_lines_toggle_comment(tab)
+    tab.lines_toggle_comment()
 }
 
 fn mv(tab: &Tab, dir: i32) -> bool {
-    editor_lines_move(tab, dir)
+    tab.lines_move(dir)
 }
 
 fn dup(tab: &Tab, dir: i32) {
-    editor_lines_duplicate(tab, dir);
+    tab.lines_duplicate(dir);
 }
 
 fn del(tab: &Tab) {
-    editor_lines_delete(tab);
+    tab.lines_delete();
 }
 
 fn comment() {

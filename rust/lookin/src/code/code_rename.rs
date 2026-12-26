@@ -10,14 +10,14 @@ use crate::code::code_intel::{
     code_intel_prepare_rename, code_intel_rename, code_intel_supports_rename, code_intel_utf8_positions,
     PrepareRenameAnswer,
 };
-use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
+use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspWorkspaceEdit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{emit, notice};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{app_window, tab_alive, tab_buffer, tab_path};
+use crate::editor::editor_defs::{app_window, tab_alive};
 use crate::gettext::{ntr, tr};
 use crate::glib::{printf, strip, Arg};
 use crate::widgets::dialog::{is_open, AppDialog};
@@ -185,7 +185,7 @@ fn on_prepare_done(tab: &Tab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
     if let Some(placeholder) = p.placeholder.filter(|s| !s.is_empty()) {
         ctx.old_name = placeholder.as_bytes().to_vec();
     } else if p.start_line >= 0 && p.start_line == p.end_line && p.end_col > p.start_col && tab_alive(ctx.app, tab) {
-        if let Some(buffer) = tab_buffer(tab) {
+        if let Some(buffer) = tab.buffer() {
             let line = code_edits_line(&buffer, p.start_line);
             let line = line.as_bytes();
             if p.end_col as usize <= line.len() {
@@ -199,13 +199,13 @@ fn on_prepare_done(tab: &Tab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
 /// Start renaming the symbol under the cursor of tab. Requires a running
 /// language server that supports rename; message may be NULL.
 pub fn code_rename_start(app: App, tab: &Tab, message: CodeNavMessageFunc) {
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     let tell = |text: &str| {
         if let Some(message) = message {
             message(tab, text);
         }
     };
-    if !code_nav_is_code(tab) {
+    if !tab.code_nav_is_code() {
         tell(&tr("No code navigation for this file type"));
         return;
     }
@@ -219,7 +219,7 @@ pub fn code_rename_start(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     let col = cur.line_index();
 
     let line_str = code_edits_line(&buffer, line);
-    let lang = code_lang_from_name(&tab_path(tab).unwrap_or_default());
+    let lang = code_lang_from_name(&tab.path().unwrap_or_default());
     let word = code_word_at(line_str.as_bytes(), col, lang)
         .map(|(ws, we)| line_str.as_bytes()[ws as usize..we as usize].to_vec());
     let Some(word) = word.filter(|w| !w.is_empty()) else {

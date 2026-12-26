@@ -5,12 +5,12 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::tab_path_or_name;
-use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::line_comment::{syntax as comment_syntax, toggle_text};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
+use std::rc::Rc;
 
 /// Where the cursor and the other end of the selection are (line, char
 /// offset), to put them back after an edit
@@ -96,120 +96,118 @@ fn line_chars(b: &TextBuffer, line: i32) -> i32 {
 }
 
 fn scroll_to_cursor(tab: &Tab, b: &TextBuffer) {
-    if let Some(view) = tab_view(tab) {
+    if let Some(view) = tab.view() {
         view.scroll_mark_onscreen(&b.get_insert());
     }
 }
 
-/// Comment the lines, or uncomment them when all are commented
-/// (line_comment); false when the file's comments are not known
-/// (tab NULL or an editor tab)
-pub fn editor_lines_toggle_comment(tab: &Tab) -> bool {
-    let Some(b) = tab_buffer(tab) else { return false };
-    let Some(syntax) = tab_path_or_name(tab).as_deref().and_then(comment_syntax) else { return false };
-    let (first, last) = line_span(&b);
-    let m = marks_save(&b);
-    let ins_before = line_chars(&b, m.ins_line);
-    let sel_before = line_chars(&b, m.sel_line);
-    let (mut s, mut e) = span_iters(&b, first, last);
-    let text = b.text(&s, &e, false);
-    let out = toggle_text(text.as_bytes(), &syntax);
-    if text.as_bytes() != out.as_slice() {
+impl EditorTab {
+    /// Comment the lines, or uncomment them when all are commented
+    /// (line_comment); false when the file's comments are not known
+    pub fn lines_toggle_comment(self: &Rc<Self>) -> bool {
+        let Some(b) = self.buffer() else { return false };
+        let Some(syntax) = self.path_or_name().as_deref().and_then(comment_syntax) else { return false };
+        let (first, last) = line_span(&b);
+        let m = marks_save(&b);
+        let ins_before = line_chars(&b, m.ins_line);
+        let sel_before = line_chars(&b, m.sel_line);
+        let (mut s, mut e) = span_iters(&b, first, last);
+        let text = b.text(&s, &e, false);
+        let out = toggle_text(text.as_bytes(), &syntax);
+        if text.as_bytes() != out.as_slice() {
+            b.begin_user_action();
+            b.delete(&mut s, &mut e);
+            b.insert(&mut s, &String::from_utf8_lossy(&out));
+            b.end_user_action();
+            // A cursor at the start of a line stays there; else it follows the text
+            let dins = if m.ins_off == 0 { 0 } else { line_chars(&b, m.ins_line) - ins_before };
+            let dsel = if m.sel_off == 0 { 0 } else { line_chars(&b, m.sel_line) - sel_before };
+            marks_restore(&b, &m, 0, dins, dsel);
+        }
+        true
+    }
+
+    /// Move the lines one line up (dir < 0) or down; false at the top / bottom
+    pub fn lines_move(self: &Rc<Self>, dir: i32) -> bool {
+        if dir == 0 {
+            return false;
+        }
+        let Some(b) = self.buffer() else { return false };
+        let lines = b.line_count();
+        let (first, last) = line_span(&b);
+        if (dir < 0 && first == 0) || (dir > 0 && last >= lines - 1) {
+            return false;
+        }
+        let m = marks_save(&b);
+        // The lines and the one they pass, rotated by one
+        let a = if dir < 0 { first - 1 } else { first };
+        let z = if dir < 0 { last } else { last + 1 };
+        let (mut s, mut e) = span_iters(&b, a, z);
+        let text = b.text(&s, &e, false);
+        let rows: Vec<&str> = text.split('\n').collect();
+        let n = rows.len();
+        let mut out = String::with_capacity(text.len() + 1);
+        if dir < 0 {
+            for row in &rows[1..] {
+                out.push_str(row);
+                out.push('\n');
+            }
+            out.push_str(rows[0]);
+        } else {
+            out.push_str(rows[n - 1]);
+            for row in &rows[..n - 1] {
+                out.push('\n');
+                out.push_str(row);
+            }
+        }
         b.begin_user_action();
         b.delete(&mut s, &mut e);
-        b.insert(&mut s, &String::from_utf8_lossy(&out));
+        b.insert(&mut s, &out);
         b.end_user_action();
-        // A cursor at the start of a line stays there; else it follows the text
-        let dins = if m.ins_off == 0 { 0 } else { line_chars(&b, m.ins_line) - ins_before };
-        let dsel = if m.sel_off == 0 { 0 } else { line_chars(&b, m.sel_line) - sel_before };
-        marks_restore(&b, &m, 0, dins, dsel);
+        marks_restore(&b, &m, if dir < 0 { -1 } else { 1 }, 0, 0);
+        scroll_to_cursor(self, &b);
+        true
     }
-    true
-}
 
-/// Move the lines one line up (dir < 0) or down; false at the top / bottom
-/// (tab NULL or an editor tab)
-pub fn editor_lines_move(tab: &Tab, dir: i32) -> bool {
-    if dir == 0 {
-        return false;
+    /// Copy the lines above (dir < 0: the cursor stays on the upper copy) or
+    /// below them (the cursor goes to the lower copy)
+    pub fn lines_duplicate(self: &Rc<Self>, dir: i32) {
+        let Some(b) = self.buffer() else { return };
+        let (first, last) = line_span(&b);
+        let m = marks_save(&b);
+        let (s, mut e) = span_iters(&b, first, last);
+        let copy = format!("\n{}", b.text(&s, &e, false));
+        b.begin_user_action();
+        b.insert(&mut e, &copy); // below the lines
+        b.end_user_action();
+        // Up: the cursor stays on the upper copy (the lines themselves)
+        marks_restore(&b, &m, if dir < 0 { 0 } else { last - first + 1 }, 0, 0);
+        scroll_to_cursor(self, &b);
     }
-    let Some(b) = tab_buffer(tab) else { return false };
-    let lines = b.line_count();
-    let (first, last) = line_span(&b);
-    if (dir < 0 && first == 0) || (dir > 0 && last >= lines - 1) {
-        return false;
-    }
-    let m = marks_save(&b);
-    // The lines and the one they pass, rotated by one
-    let a = if dir < 0 { first - 1 } else { first };
-    let z = if dir < 0 { last } else { last + 1 };
-    let (mut s, mut e) = span_iters(&b, a, z);
-    let text = b.text(&s, &e, false);
-    let rows: Vec<&str> = text.split('\n').collect();
-    let n = rows.len();
-    let mut out = String::with_capacity(text.len() + 1);
-    if dir < 0 {
-        for row in &rows[1..] {
-            out.push_str(row);
-            out.push('\n');
-        }
-        out.push_str(rows[0]);
-    } else {
-        out.push_str(rows[n - 1]);
-        for row in &rows[..n - 1] {
-            out.push('\n');
-            out.push_str(row);
-        }
-    }
-    b.begin_user_action();
-    b.delete(&mut s, &mut e);
-    b.insert(&mut s, &out);
-    b.end_user_action();
-    marks_restore(&b, &m, if dir < 0 { -1 } else { 1 }, 0, 0);
-    scroll_to_cursor(tab, &b);
-    true
-}
 
-/// Copy the lines above (dir < 0: the cursor stays on the upper copy) or
-/// below them (the cursor goes to the lower copy)
-/// (tab NULL or an editor tab)
-pub fn editor_lines_duplicate(tab: &Tab, dir: i32) {
-    let Some(b) = tab_buffer(tab) else { return };
-    let (first, last) = line_span(&b);
-    let m = marks_save(&b);
-    let (s, mut e) = span_iters(&b, first, last);
-    let copy = format!("\n{}", b.text(&s, &e, false));
-    b.begin_user_action();
-    b.insert(&mut e, &copy); // below the lines
-    b.end_user_action();
-    // Up: the cursor stays on the upper copy (the lines themselves)
-    marks_restore(&b, &m, if dir < 0 { 0 } else { last - first + 1 }, 0, 0);
-    scroll_to_cursor(tab, &b);
-}
-
-/// Delete the lines; the cursor stays in its column on the next line
-/// (tab NULL or an editor tab)
-pub fn editor_lines_delete(tab: &Tab) {
-    let Some(b) = tab_buffer(tab) else { return };
-    let lines = b.line_count();
-    let (first, last) = line_span(&b);
-    let m = marks_save(&b);
-    let (mut s, mut e) = if last + 1 < lines {
-        (line_start(&b, first), line_start(&b, last + 1))
-    } else if first > 0 {
-        // the last lines: the newline before them goes
-        let (mut s, e) = span_iters(&b, first - 1, last);
-        if !s.ends_line() {
-            s.forward_to_line_end();
-        }
-        (s, e)
-    } else {
-        b.bounds()
-    };
-    b.begin_user_action();
-    b.delete(&mut s, &mut e);
-    b.end_user_action();
-    let at = iter_at(&b, if last + 1 < lines { first } else { first - 1 }, m.ins_off);
-    b.place_cursor(&at);
-    scroll_to_cursor(tab, &b);
+    /// Delete the lines; the cursor stays in its column on the next line
+    pub fn lines_delete(self: &Rc<Self>) {
+        let Some(b) = self.buffer() else { return };
+        let lines = b.line_count();
+        let (first, last) = line_span(&b);
+        let m = marks_save(&b);
+        let (mut s, mut e) = if last + 1 < lines {
+            (line_start(&b, first), line_start(&b, last + 1))
+        } else if first > 0 {
+            // the last lines: the newline before them goes
+            let (mut s, e) = span_iters(&b, first - 1, last);
+            if !s.ends_line() {
+                s.forward_to_line_end();
+            }
+            (s, e)
+        } else {
+            b.bounds()
+        };
+        b.begin_user_action();
+        b.delete(&mut s, &mut e);
+        b.end_user_action();
+        let at = iter_at(&b, if last + 1 < lines { first } else { first - 1 }, m.ins_off);
+        b.place_cursor(&at);
+        scroll_to_cursor(self, &b);
+    }
 }

@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::tab_buffer;
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_kill::region;
 use gtk4::prelude::*;
@@ -19,7 +18,7 @@ pub struct Area {
 
 pub fn area(tab: &Tab) -> Option<Area> {
     let Some((s, e)) = region(tab) else {
-        emacs_echo(tab, "The mark is not set now, so there is no region");
+        tab.emacs_echo("The mark is not set now, so there is no region");
         return None;
     };
     let (a, b) = match rectangle(tab) {
@@ -39,7 +38,7 @@ pub fn at(b: &TextBuffer, line: i32, column: i32) -> TextIter {
 /// The parts of the lines the rectangle of C-x SPC covers (None: not in it)
 pub fn rectangle_rows(tab: &Tab) -> Option<Vec<(TextIter, TextIter)>> {
     rectangle(tab)?;
-    let (b, area) = (tab_buffer(tab)?, area(tab)?);
+    let (b, area) = (tab.buffer()?, area(tab)?);
     Some((area.first..=area.last).map(|l| (at(&b, l, area.from), at(&b, l, area.to))).collect())
 }
 
@@ -56,7 +55,7 @@ pub fn width_of(b: &TextBuffer, line: i32) -> i32 {
 
 /// Where point and the mark are
 pub fn places(tab: &Tab) -> (i32, i32) {
-    let Some(b) = tab_buffer(tab) else { return (0, 0) };
+    let Some(b) = tab.buffer() else { return (0, 0) };
     let mark = get(tab, |s| s.emacs_mark.clone());
     (b.iter_at_mark(&b.get_insert()).offset(), mark.map_or(-1, |m| b.iter_at_mark(&m).offset()))
 }

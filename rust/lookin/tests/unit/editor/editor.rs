@@ -33,7 +33,7 @@ use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::*;
 use lookin::editor::editor_defs::EditorMoveDirection;
 use lookin::editor::editor_save::editor_save_all;
-use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
+use lookin::editor::editor_watch::editor_watch_free;
 use lookin::latex::latex_build::latex_build_exists;
 use lookin::preview::preview_state::{self, *};
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
@@ -1086,20 +1086,20 @@ fn save() {
     events_clear();
     assert!(editor_save_current(app));
     events_are("[files][latex saved doc.tex]");
-    assert!(editor_tab_updates_preview(&find_tab(app, &tex).expect("a tab")));
+    assert!(find_tab(app, &tex).expect("a tab").updates_preview());
     // Code: no preview update
     open_file(app, "code.c", &c);
     spin(30); // (the status refreshed after the switch)
     let tc = find_tab(app, &c).expect("a tab");
-    assert!(!editor_tab_updates_preview(&tc));
-    assert!(editor_tab_updates_preview(&t));
+    assert!(!tc.updates_preview());
+    assert!(t.updates_preview());
     events_clear();
     assert!(editor_save_current(app));
     events_are("[files]"); // (not a .tex file: nothing compiled)
                            // Cannot write: a notice
     let gone = dir().join("no").join("where.c").to_string_lossy().into_owned();
     tc.path.set(Some(gone.as_bytes()));
-    editor_watch_record(&tc);
+    tc.watch_record();
     set_text(&buffer(&tc), "int y;");
     events_clear();
     assert!(editor_save_current_force(app));
@@ -1123,12 +1123,12 @@ fn save() {
     spin(30);
     app.set_last_focused(Some(&u));
     assert!(!editor_save_current(app));
-    assert!(!editor_tab_updates_preview(&u));
+    assert!(!u.updates_preview());
     u.is_buffer.set(true);
     u.path.set(Some(a.as_bytes()));
     let uname = u.name.take();
     u.name.set(Some(b"buffer.md"));
-    assert!(!editor_tab_updates_preview(&u)); // a buffer
+    assert!(!u.updates_preview()); // a buffer
     u.name.set(uname.as_deref());
     u.path.clear();
     u.is_buffer.set(false);
@@ -1145,11 +1145,11 @@ fn save() {
     assert!(!editor_preview_paused(app, None));
     editor_set_preview_paused(app, &u, false); // no path
     assert!(t.preview_paused.get());
-    // tab_write to another path: written, the watch not moved
+    // EditorTab::write_to to another path: written, the watch not moved
     let copy = path_in("copy.md");
-    assert!(tab_write(&t, copy.as_bytes()).is_ok());
+    assert!(t.write_to(copy.as_bytes()).is_ok());
     assert_eq!(read(&copy), "mine\r\n");
-    assert!(tab_write(&t, dir().to_string_lossy().as_bytes()).is_err()); // a folder
+    assert!(t.write_to(dir().to_string_lossy().as_bytes()).is_err()); // a folder
     ANSWER.set(-1);
     world_free();
 }

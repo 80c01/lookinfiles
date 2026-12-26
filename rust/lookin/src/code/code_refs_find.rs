@@ -10,7 +10,7 @@ use crate::code::code_index::{
     code_index_project_files, code_index_project_root, code_index_references, CodeReference, CodeTexts,
 };
 use crate::code::code_intel::{code_intel_references, code_intel_server_label};
-use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
+use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
@@ -18,7 +18,7 @@ use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
-use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path};
+use crate::editor::editor_defs::app_tabs;
 use crate::gettext::tr;
 use crate::glib::{canonicalize_filename, make_valid, printf, utf8_valid, Arg};
 use gtk4::prelude::*;
@@ -61,12 +61,12 @@ fn find_in_project(name: &[u8], origin: &[u8], lang: CodeLang, texts: &CodeTexts
 /// edited); the answer is dropped when another lookup started meanwhile
 fn start_index_lookup(app: App, tab: &Tab, name: &str, message: CodeNavMessageFunc) {
     let serial = next_refs_serial();
-    let tab_file = tab_path(tab).unwrap_or_default();
+    let tab_file = tab.path().unwrap_or_default();
     let origin = canonicalize_filename(&tab_file, None);
     let lang = code_lang_from_name(&tab_file);
     let mut texts = CodeTexts::new();
     for t in app_tabs(app) {
-        let (Some(path), Some(buffer)) = (tab_path(&t), tab_buffer(&t)) else { continue };
+        let (Some(path), Some(buffer)) = (t.path(), t.buffer()) else { continue };
         if !Rc::ptr_eq(&t, tab) && !buffer.is_modified() {
             continue;
         }
@@ -99,7 +99,7 @@ fn start_index_lookup(app: App, tab: &Tab, name: &str, message: CodeNavMessageFu
 
 /// Line of path, from its open tab (None: no tab, or past its end)
 fn read_line(app: App, path: &[u8], line: i32) -> Option<Vec<u8>> {
-    let buffer = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t))?;
+    let buffer = editor_tab_of_path(app, path).and_then(|t| t.buffer())?;
     if line >= buffer.line_count() {
         return None;
     }
@@ -161,7 +161,7 @@ fn show_locations(
             text: crate::glib::lossy(&text),
         });
     }
-    let origin = canonicalize_filename(&tab_path(tab).unwrap_or_default(), None);
+    let origin = canonicalize_filename(&tab.path().unwrap_or_default(), None);
     // Same order as the index: this file first, then by path and line
     refs.sort_by(|a, b| compare_refs(a, b, &origin));
     let root = code_index_project_root(&origin);
@@ -178,7 +178,7 @@ pub fn code_refs_show_implementations(
     name: &str,
     locations: &[LspLocation],
 ) {
-    if crate::editor::editor_defs::tab_path(tab).is_none() {
+    if tab.path().is_none() {
         return;
     }
     next_refs_serial(); // a references lookup still running is dropped
@@ -189,8 +189,8 @@ pub fn code_refs_show_implementations(
 /// message) when the tab is not code or the cursor is not on an
 /// identifier.
 pub fn code_refs_find(app: App, tab: &Tab, message: CodeNavMessageFunc) -> bool {
-    let Some(buffer) = tab_buffer(tab) else { return false };
-    if !code_nav_is_code(tab) {
+    let Some(buffer) = tab.buffer() else { return false };
+    if !tab.code_nav_is_code() {
         say(message, tab, &tr("No code navigation for this file type"));
         return false;
     }
@@ -202,7 +202,7 @@ pub fn code_refs_find(app: App, tab: &Tab, message: CodeNavMessageFunc) -> bool 
         e.forward_to_line_end();
     }
     let line = s.slice(&e);
-    let lang = code_lang_from_name(&tab_path(tab).unwrap_or_default());
+    let lang = code_lang_from_name(&tab.path().unwrap_or_default());
     let Some((ws, we)) = code_word_at(line.as_bytes(), it.line_index(), lang) else {
         say(message, tab, &tr("No identifier under the cursor"));
         return false;

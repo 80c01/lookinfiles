@@ -81,7 +81,7 @@ fn world_new(content: &str) -> World {
 }
 
 fn world_free(w: World) {
-    code_complete_detach(&w.tab);
+    w.tab.code_complete_detach();
     code_intel_shutdown(w.app);
     w.win.destroy();
     w.app.editors.borrow_mut().clear();
@@ -115,11 +115,11 @@ fn text_of(w: &World) -> String {
 }
 
 fn key(w: &World, keyval: i32, state: gdk::GdkModifierType) -> bool {
-    code_complete_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(state))
+    w.tab.code_complete_handle_key(gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn trigger(w: &World) {
-    code_complete_trigger(&w.tab);
+    w.tab.code_complete_trigger();
 }
 
 fn insert(w: &World, s: &str) {

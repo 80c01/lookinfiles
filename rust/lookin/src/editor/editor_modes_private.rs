@@ -51,8 +51,8 @@ pub enum OrgPrefix {
     Priority,
 }
 
-/// EmacsPromptFunc: answer of emacs_prompt(): text typed (None: no
-/// answer), data given to emacs_prompt()
+/// EmacsPromptFunc: answer of EditorTab::emacs_prompt(): text typed (None: no
+/// answer), data given to EditorTab::emacs_prompt()
 pub type EmacsPromptFunc = Option<std::rc::Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)>>;
 
 pub use crate::vim::vim_engine::VimEngine;
@@ -70,7 +70,7 @@ pub struct EmacsIsearchStep {
 }
 
 /// EditorModeState: mode-specific data for one EditorTab, owned by the tab
-/// (editor_modes_init_tab() boxes it, editor_modes_free_tab() drops it)
+/// (editor_modes_init_tab() boxes it, EditorTab::free_modes() drops it)
 #[derive(Default)]
 pub struct EditorModeState {
     pub tab: std::rc::Weak<EditorTab>,
@@ -180,57 +180,61 @@ pub struct EditorModeState {
 /// The mode state of a tab, shared by its Ext slot and whoever uses it
 pub type ModeState = Rc<RefCell<EditorModeState>>;
 
-/// A new mode state of tab in app (mode_state_put() gives it to the tab)
-pub fn mode_state_new(tab: &Tab, app: App) -> ModeState {
-    let tab = Rc::downgrade(tab);
-    Rc::new(RefCell::new(EditorModeState { tab, app: Some(app), ..Default::default() }))
+impl EditorTab {
+    /// A new mode state of tab in app (EditorTab::mode_state_put() gives it to the tab)
+    pub fn mode_state_new(self: &Rc<Self>, app: App) -> ModeState {
+        let tab = Rc::downgrade(self);
+        Rc::new(RefCell::new(EditorModeState { tab, app: Some(app), ..Default::default() }))
+    }
 }
 
 /// The mode state of a tab, in its Ext (editor_modes_init_tab() to
-/// editor_modes_free_tab())
+/// EditorTab::free_modes())
 #[derive(Default)]
 struct ModeSlot(RefCell<Option<ModeState>>);
 
-/// The mode state of tab, shared (None: no state). To read or change it,
-/// use with_state()
-pub fn mode_state(tab: &Tab) -> Option<ModeState> {
-    let slot = tab.ext.get::<ModeSlot>();
-    slot.and_then(|s| s.0.borrow().clone())
-}
-
-/// Make st the mode state of tab (the one it replaces is dropped)
-pub fn mode_state_put(tab: &EditorTab, st: ModeState) {
-    let old = tab.ext.get_or_init::<ModeSlot>().0.replace(Some(st));
-    drop(old); // with no borrow of the slot held
-}
-
-/// Take the mode state from tab (None: none)
-pub fn mode_state_take(tab: &EditorTab) -> Option<ModeState> {
-    tab.ext.take::<ModeSlot>().and_then(|s| s.0.take())
-}
-
-/// f with the mode state of tab (None for NULL or no state). f calls
-/// nothing that may reach the state again (no widget call, no signal): a
-/// call made while f runs finds no state
-pub fn with_state<T>(tab: &Tab, f: impl FnOnce(&mut EditorModeState) -> T) -> Option<T> {
-    let state = mode_state(tab)?;
-    let mut st = state.try_borrow_mut().ok()?;
-    Some(f(&mut st))
-}
-
-/// The Vim engine of a tab in Vim mode
-pub fn tab_vim(tab: &Tab) -> Option<std::rc::Rc<VimEngine>> {
-    if tab.mode.get() != EditorMode::Vim {
-        return None;
+impl EditorTab {
+    /// The mode state of tab, shared (None: no state). To read or change it,
+    /// use EditorTab::with_mode_state()
+    pub fn mode_state(self: &Rc<Self>) -> Option<ModeState> {
+        let slot = self.ext.get::<ModeSlot>();
+        slot.and_then(|s| s.0.borrow().clone())
     }
-    with_state(tab, |s| s.vim.clone()).flatten()
+
+    /// Make st the mode state of tab (the one it replaces is dropped)
+    pub fn mode_state_put(&self, st: ModeState) {
+        let old = self.ext.get_or_init::<ModeSlot>().0.replace(Some(st));
+        drop(old); // with no borrow of the slot held
+    }
+
+    /// Take the mode state from tab (None: none)
+    pub fn mode_state_take(&self) -> Option<ModeState> {
+        self.ext.take::<ModeSlot>().and_then(|s| s.0.take())
+    }
+
+    /// f with the mode state of tab (None for NULL or no state). f calls
+    /// nothing that may reach the state again (no widget call, no signal): a
+    /// call made while f runs finds no state
+    pub fn with_mode_state<T>(self: &Rc<Self>, f: impl FnOnce(&mut EditorModeState) -> T) -> Option<T> {
+        let state = self.mode_state()?;
+        let mut st = state.try_borrow_mut().ok()?;
+        Some(f(&mut st))
+    }
+
+    /// The Vim engine of a tab in Vim mode
+    pub fn vim(self: &Rc<Self>) -> Option<std::rc::Rc<VimEngine>> {
+        if self.mode.get() != EditorMode::Vim {
+            return None;
+        }
+        self.with_mode_state(|s| s.vim.clone()).flatten()
+    }
 }
 
 // ---- Helpers of the Rust editor modules ----
 
 thread_local! {
     /// The handlers (closures) of each tab on its buffer and other objects,
-    /// disconnected when the tab is released (editor_view_release())
+    /// disconnected when the tab is released (EditorTab::release_view())
     static TAB_HANDLERS: std::cell::RefCell<Vec<(std::rc::Weak<EditorTab>, gtk4::glib::WeakRef<gtk4::glib::Object>, gtk4::glib::SignalHandlerId)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -245,16 +249,19 @@ pub fn tab_keep_handler<O: gtk4::prelude::IsA<gtk4::glib::Object>>(
     TAB_HANDLERS.with_borrow_mut(|v| v.push((Rc::downgrade(tab), weak, id)));
 }
 
-/// Disconnect the handlers tab_keep_handler() kept for tab
-pub fn tab_release_handlers(tab: &Tab) {
-    let mine: Vec<_> = TAB_HANDLERS.with_borrow_mut(|v| {
-        let (mine, rest) = std::mem::take(v).into_iter().partition(|(t, ..)| std::ptr::eq(t.as_ptr(), Rc::as_ptr(tab)));
-        *v = rest;
-        mine
-    });
-    for (_, weak, id) in mine {
-        if let Some(o) = weak.upgrade() {
-            gtk4::prelude::ObjectExt::disconnect(&o, id);
+impl EditorTab {
+    /// Disconnect the handlers tab_keep_handler() kept for tab
+    pub fn release_handlers(self: &Rc<Self>) {
+        let mine: Vec<_> = TAB_HANDLERS.with_borrow_mut(|v| {
+            let (mine, rest) =
+                std::mem::take(v).into_iter().partition(|(t, ..)| std::ptr::eq(t.as_ptr(), Rc::as_ptr(self)));
+            *v = rest;
+            mine
+        });
+        for (_, weak, id) in mine {
+            if let Some(o) = weak.upgrade() {
+                gtk4::prelude::ObjectExt::disconnect(&o, id);
+            }
         }
     }
 }

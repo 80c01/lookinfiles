@@ -1739,9 +1739,9 @@ Layers, from bottom to top
   after the last terminal tab); `editor_layout_snapshot()` / `_restore()` put
   back the exact tabs of the panel and the preview notebook.
 - `editor_view` — the widgets of an editor tab around its buffer (view,
-  scroll, minimap, mode lines, view controllers); `editor_view_release()`
+  scroll, minimap, mode lines, view controllers); `release_view()`
   disconnects a closing tab from a buffer that another view still shows.
-  The buffer has one cursor: the view in use has it (`editor_view_activate()`
+  The buffer has one cursor: the view in use has it (`activate_view()`
   on focus or click), the others keep theirs in `view_insert` / `view_bound`
   (`view_passive`); `editor_find_tab()` returns the view in use. In Vim mode
   the views share one `VimEngine` (kept on the buffer by `editor_vim`),
@@ -1768,7 +1768,7 @@ Layers, from bottom to top
   revert-buffer` and prompt `y/n` in the minibuffer before overwriting.
 - `editor_info` — what the bar of an editor tab tells about its file
   (`EditorInfo`: git branch and relative path, read once per file until
-  `editor_info_forget()`, language, code navigation backend, diagnostics).
+  `info_forget()`, language, code navigation backend, diagnostics).
 - `editor_modes` — per-tab mode state, shared editing operations (align,
   format, case, indent, find/replace, goto line), tab label, status (the
   `editor_info` of the tab in each mode's style; `editor_modes_refresh_bars()`
@@ -1798,7 +1798,7 @@ Layers, from bottom to top
   typed, from `insert-text` / `delete-range` handlers run after the edit,
   left alone while GTK or the Vim engine undo or redo). `editor_modes_private.rs` (state
   struct, mode enums) is internal to these files. The state of a tab is read
-  and changed inside `with_state()`, in a short closure that calls no widget:
+  and changed inside `with_mode_state()`, in a short closure that calls no widget:
   clone the widgets out of it first (a call that reaches the state while it
   runs finds none).
   Mode bar labels whose text can grow (file names, messages) must have an

@@ -2,7 +2,7 @@
 //! mtime, atomic replace, removal).
 
 use crate::support::{set_contents, set_mtime, tmp_dir, Suite};
-use lookin::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
+use lookin::editor::editor_stamp::{editor_stamp_changed, editor_stamp_read, EditorStamp};
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -35,7 +35,7 @@ fn changed(path: &Path, base: &EditorStamp, cur: Option<&mut EditorStamp>) -> bo
 }
 
 fn equal(a: &EditorStamp, b: &EditorStamp) -> bool {
-    editor_stamp_equal(a, b)
+    a.same_as(b)
 }
 
 fn missing_and_invalid() {

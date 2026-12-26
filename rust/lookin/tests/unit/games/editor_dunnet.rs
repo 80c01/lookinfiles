@@ -80,7 +80,7 @@ fn insert(tab: &Tab, text: &str) {
 }
 
 fn key(tab: &Tab, keyval: i32, state: u32) -> bool {
-    editor_dunnet_handle_key(tab, gdk_key(keyval as u32), gdk_mods(state))
+    tab.dunnet_handle_key(gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn run_command(tab: &Tab, cmd: &str) {
@@ -111,7 +111,7 @@ fn open() {
     }
     let w = world_init();
     let tab = editor_dunnet_open(w.app).expect("a tab");
-    assert!(editor_dunnet_is_dungeon(&tab));
+    assert!(tab.dunnet_is_dungeon());
     assert_eq!(crate::support::text(&tab.name).as_deref(), Some("*dungeon*"));
     assert_eq!(tab.mode.get(), EditorMode::Emacs);
     assert_eq!(to::<gtk4::TextView>(tab.view.get().unwrap()).wrap_mode(), gtk4::WrapMode::WordChar);
@@ -131,7 +131,7 @@ fn open() {
     let other = EditorTab::new_tab();
     let empty = gtk4::TextBuffer::new(None);
     other.buffer.set(Some(&empty));
-    assert!(!editor_dunnet_is_dungeon(&other));
+    assert!(!other.dunnet_is_dungeon());
     assert!(!key(&other.clone(), gdk::GDK_KEY_Return, 0));
     world_free(&w);
 }

@@ -18,6 +18,7 @@ use crate::code::code_nav::code_nav_attach_preview;
 use crate::code::code_problems::{code_problems_folder_changed, code_problems_refresh};
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_events_subscribe, AppEventHandler};
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::{App, AppData};
 use crate::core::profile;
 use crate::core::settings_store::Settings;
@@ -376,7 +377,7 @@ pub(crate) unsafe fn main_window_build(
     profile::mark("tree");
     app.text_view.set(Some(&text_view));
     crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
-    code_nav_attach_preview(app, Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
+    code_nav_attach_preview(app, Some(EditorTab::mode_message)); // Ctrl+Click in source previews
     latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
     let top_row =
         topbar::topbar_new(app, ws_minimap_obj.upcast_ref(), layouts_btn.upcast_ref(), prefs_btn.upcast_ref());

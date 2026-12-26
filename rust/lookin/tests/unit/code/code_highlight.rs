@@ -13,7 +13,7 @@ use crate::support::gui::window;
 use crate::support::{fake_lsp, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::Window;
-use lookin::code::code_highlight::{code_highlight_attach, code_highlight_detach};
+use lookin::code::code_highlight::code_highlight_attach;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{App, Tab};
 use std::cell::RefCell;
@@ -70,7 +70,7 @@ impl World {
     }
 
     fn free(self) {
-        code_highlight_detach(&self.tab);
+        self.tab.code_highlight_detach();
         code_intel_shutdown(self.app);
         self.win.destroy();
         self.app.editors.borrow_mut().clear();
@@ -112,7 +112,7 @@ fn words() {
     spin(400);
     assert_eq!(w.marks(), "");
     // Detached: nothing more
-    code_highlight_detach(&w.tab);
+    w.tab.code_highlight_detach();
     w.cursor_at(17);
     spin(400);
     assert_eq!(w.marks(), "");

@@ -2,14 +2,15 @@
 //! area, the minibuffer opened and closed, point and the mark.
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_buffer, tab_path_or_name, tab_view};
 use crate::editor::editor_emacs_history::history_start;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
-use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPrefix, EmacsPromptFunc};
+use crate::editor::editor_modes_private::{EditorModeState, EmacsMiniMode, EmacsPrefix, EmacsPromptFunc};
 use gtk4::gdk::Key;
 use gtk4::prelude::*;
 use std::cell::RefCell;
+use std::rc::Rc;
 
 pub const ISEARCH_TAG: &str = "emacs_isearch";
 pub const ISEARCH_LAZY_TAG: &str = "emacs_isearch_lazy";
@@ -20,12 +21,12 @@ pub fn is_modifier(keyval: Key) -> bool {
 
 /// A value of the mode state of tab (the default without one)
 pub fn get<T: Default>(tab: &Tab, f: impl FnOnce(&mut EditorModeState) -> T) -> T {
-    with_state(tab, f).unwrap_or_default()
+    tab.with_mode_state(f).unwrap_or_default()
 }
 
 /// Change the mode state of tab (nothing without one)
 pub fn set(tab: &Tab, f: impl FnOnce(&mut EditorModeState)) {
-    with_state(tab, f);
+    tab.with_mode_state(f);
 }
 
 pub fn mb_entry(tab: &Tab) -> Option<gtk4::Entry> {
@@ -66,7 +67,7 @@ pub struct Rectangle {
     pub sideways: bool,
 }
 
-/// What takes the answer of emacs_prompt()
+/// What takes the answer of EditorTab::emacs_prompt()
 pub type EmacsAnswer = std::rc::Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)>;
 
 /// What the character read is for: the tab, it, the argument
@@ -122,7 +123,7 @@ pub fn rectangle_set(tab: &Tab, r: Rectangle) {
 /// The mode ends (nothing when it is not on)
 pub fn rectangle_end(tab: &Tab) {
     let Some((_, watch)) = past(tab, |p| p.rectangle.take()) else { return };
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     b.disconnect(watch);
     if let Some(tag) = b.tag_table().lookup(RECTANGLE_TAG) {
         b.remove_tag(&tag, &b.start_iter(), &b.end_iter());
@@ -173,7 +174,7 @@ pub fn in_prose() -> bool {
 
 /// A command starts
 pub fn next_command(tab: &Tab) {
-    PROSE.set(is_prose(&tab_path_or_name(tab).unwrap_or_default()));
+    PROSE.set(is_prose(&tab.path_or_name().unwrap_or_default()));
     past(tab, |p| p.last = std::mem::take(&mut p.this));
 }
 
@@ -213,7 +214,7 @@ fn argument_text(tab: &Tab) -> String {
 }
 
 fn argument_shown(tab: &Tab) {
-    emacs_echo(tab, &argument_text(tab));
+    tab.emacs_echo(&argument_text(tab));
 }
 
 /// C-u: an argument, four times larger with each
@@ -263,7 +264,7 @@ pub fn argument_end(tab: &Tab) {
     // The command said nothing: the argument no longer shows
     let shown = get(tab, |s| s.emacs_mb_echo.as_ref().map(|l| l.text()));
     if argument(tab).is_some() && shown.is_some_and(|t| t == argument_text(tab)) {
-        emacs_echo(tab, "");
+        tab.emacs_echo("");
     }
     past(tab, |p| p.arg = Argument::default());
 }
@@ -272,13 +273,13 @@ pub fn argument_end(tab: &Tab) {
 pub fn read_char(tab: &Tab, prompt: &str, n: i32, f: ReadFn) {
     past(tab, |p| p.reading = Some((n, f, p.last)));
     set(tab, |s| s.emacs_prefix = EmacsPrefix::Read);
-    emacs_echo(tab, prompt);
+    tab.emacs_echo(prompt);
 }
 
 /// The character read_char() waited for (None: a key that is none)
 pub fn char_read(tab: &Tab, c: Option<char>) {
     set(tab, |s| s.emacs_prefix = EmacsPrefix::None);
-    emacs_echo(tab, "");
+    tab.emacs_echo("");
     if let (Some((n, f, last)), Some(c)) = (past(tab, |p| p.reading.take()), c) {
         past(tab, |p| p.last = last); // its two keys are one command
         f(tab, c, n);
@@ -308,7 +309,7 @@ fn move_mark(tab: &Tab, b: &gtk4::TextBuffer, it: &gtk4::TextIter) {
 /// Set the mark of C-SPC at it (left gravity); C-u C-SPC goes back to the
 /// one before
 pub fn set_mark(tab: &Tab, it: &gtk4::TextIter) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     if let Some(old) = get(tab, |s| s.emacs_mark.clone()) {
         let old = b.create_mark(None, &b.iter_at_mark(&old), true);
         let gone = past(tab, |p| {
@@ -324,16 +325,16 @@ pub fn set_mark(tab: &Tab, it: &gtk4::TextIter) {
 
 /// Move the mark, the one before it staying the same
 pub fn replace_mark(tab: &Tab, it: &gtk4::TextIter) {
-    if let Some(b) = tab_buffer(tab) {
+    if let Some(b) = tab.buffer() {
         move_mark(tab, &b, it);
     }
 }
 
 /// C-u C-SPC: point goes to the mark, the mark to the one before it
 pub fn pop_mark(tab: &Tab) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let Some(mark) = get(tab, |s| s.emacs_mark.clone()) else {
-        emacs_echo(tab, "No mark set in this buffer");
+        tab.emacs_echo("No mark set in this buffer");
         return;
     };
     let to = b.iter_at_mark(&mark);
@@ -350,9 +351,9 @@ pub fn pop_mark(tab: &Tab) {
 
 /// C-x C-x: point and the mark change places, the region active
 pub fn exchange_mark(tab: &Tab) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let Some(mark) = get(tab, |s| s.emacs_mark.clone()) else {
-        emacs_echo(tab, "No mark set in this buffer");
+        tab.emacs_echo("No mark set in this buffer");
         return;
     };
     let (to, point) = (b.iter_at_mark(&mark), b.iter_at_mark(&b.get_insert()));
@@ -361,17 +362,19 @@ pub fn exchange_mark(tab: &Tab) {
     move_point(tab, &to);
 }
 
-/// Show msg in the echo area (tab NULL or an editor tab)
-pub fn emacs_echo(tab: &Tab, msg: &str) {
-    let Some(echo) = with_state(tab, |s| {
-        s.diag_shown = false;
-        s.emacs_mb_echo.clone()
-    }) else {
-        return;
-    };
-    if let Some(echo) = echo {
-        editor_info_clear_diag_classes(echo.upcast_ref());
-        crate::test_hooks::label_set_text(&echo, msg);
+impl EditorTab {
+    /// Show msg in the echo area
+    pub fn emacs_echo(self: &Rc<Self>, msg: &str) {
+        let Some(echo) = self.with_mode_state(|s| {
+            s.diag_shown = false;
+            s.emacs_mb_echo.clone()
+        }) else {
+            return;
+        };
+        if let Some(echo) = echo {
+            editor_info_clear_diag_classes(echo.upcast_ref());
+            crate::test_hooks::label_set_text(&echo, msg);
+        }
     }
 }
 
@@ -411,7 +414,7 @@ pub fn isearch_clear_highlight(buffer: &gtk4::TextBuffer) {
 }
 
 pub fn isearch_end(tab: &Tab) {
-    if let Some(b) = tab_buffer(tab) {
+    if let Some(b) = tab.buffer() {
         isearch_clear_highlight(&b);
     }
     set(tab, |s| {
@@ -421,97 +424,101 @@ pub fn isearch_end(tab: &Tab) {
     });
 }
 
-/// Close the minibuffer (tab: an editor tab whose Emacs widgets are built)
-pub fn emacs_close_minibuffer(tab: &Tab) {
-    if is_isearch(tab) {
-        isearch_end(tab);
-    } else if get(tab, |s| s.emacs_mini_mode) == EmacsMiniMode::Query {
-        if let Some(b) = tab_buffer(tab) {
-            isearch_clear_highlight(&b);
+impl EditorTab {
+    /// Close the minibuffer (tab: an editor tab whose Emacs widgets are built)
+    pub fn emacs_close_minibuffer(self: &Rc<Self>) {
+        if is_isearch(self) {
+            isearch_end(self);
+        } else if get(self, |s| s.emacs_mini_mode) == EmacsMiniMode::Query {
+            if let Some(b) = self.buffer() {
+                isearch_clear_highlight(&b);
+            }
+        }
+        set(self, |s| {
+            s.emacs_mini_mode = EmacsMiniMode::None;
+            s.emacs_prefix = EmacsPrefix::None;
+            s.emacs_prompt_cb = None;
+            s.emacs_prompt_data = None;
+            s.emacs_completions = None;
+        });
+        if let Some(w) = mb_prompt(self) {
+            w.set_visible(false);
+        }
+        if let Some(w) = mb_entry(self) {
+            w.set_visible(false);
+        }
+        if let Some(w) = mb_echo(self) {
+            w.set_visible(true);
+        }
+        if let Some(v) = self.view() {
+            v.grab_focus();
         }
     }
-    set(tab, |s| {
-        s.emacs_mini_mode = EmacsMiniMode::None;
-        s.emacs_prefix = EmacsPrefix::None;
-        s.emacs_prompt_cb = None;
-        s.emacs_prompt_data = None;
-        s.emacs_completions = None;
-    });
-    if let Some(w) = mb_prompt(tab) {
-        w.set_visible(false);
-    }
-    if let Some(w) = mb_entry(tab) {
-        w.set_visible(false);
-    }
-    if let Some(w) = mb_echo(tab) {
-        w.set_visible(true);
-    }
-    if let Some(v) = tab_view(tab) {
-        v.grab_focus();
-    }
-}
 
-/// The candidates Tab completes the minibuffer's text to (of its last word
-/// with last_word; tab an editor tab)
-pub fn emacs_prompt_set_completions(tab: &Tab, candidates: Vec<String>, last_word: bool) {
-    set(tab, |s| {
-        s.emacs_completions = Some(candidates);
-        s.emacs_complete_word = last_word;
-    });
-}
+    /// The candidates Tab completes the minibuffer's text to (of its last word
+    /// with last_word; tab an editor tab)
+    pub fn emacs_prompt_set_completions(self: &Rc<Self>, candidates: Vec<String>, last_word: bool) {
+        set(self, |s| {
+            s.emacs_completions = Some(candidates);
+            s.emacs_complete_word = last_word;
+        });
+    }
 
-pub fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, default_val: &str) {
-    set(tab, |s| {
-        s.emacs_mini_mode = mode;
-        s.emacs_completions = None;
-    });
-    let (Some(p), Some(entry), Some(echo)) = (mb_prompt(tab), mb_entry(tab), mb_echo(tab)) else { return };
-    p.set_text(prompt);
-    history_start(prompt);
-    // The text of the last prompt goes: not a step of the search that starts
-    set(tab, |s| s.emacs_is_setting = true);
-    entry.set_text(default_val);
-    set(tab, |s| s.emacs_is_setting = false);
-    p.set_visible(true);
-    entry.set_visible(true);
-    echo.set_visible(false);
-    entry.grab_focus();
-}
+    pub fn emacs_open_minibuffer(self: &Rc<Self>, mode: EmacsMiniMode, prompt: &str, default_val: &str) {
+        set(self, |s| {
+            s.emacs_mini_mode = mode;
+            s.emacs_completions = None;
+        });
+        let (Some(p), Some(entry), Some(echo)) = (mb_prompt(self), mb_entry(self), mb_echo(self)) else { return };
+        p.set_text(prompt);
+        history_start(prompt);
+        // The text of the last prompt goes: not a step of the search that starts
+        set(self, |s| s.emacs_is_setting = true);
+        entry.set_text(default_val);
+        set(self, |s| s.emacs_is_setting = false);
+        p.set_visible(true);
+        entry.set_visible(true);
+        echo.set_visible(false);
+        entry.grab_focus();
+    }
 
-/// Ask with prompt in the minibuffer (initial: the text it starts with);
-/// cb gets the answer and data (tab: an editor tab whose Emacs widgets are
-/// built)
-pub fn emacs_prompt(tab: &Tab, prompt: &str, initial: &str, cb: EmacsPromptFunc, data: Option<String>) {
-    set(tab, |s| s.emacs_prompt_data = None);
-    emacs_open_minibuffer(tab, EmacsMiniMode::Callback, prompt, initial);
-    set(tab, |s| {
-        s.emacs_prompt_cb = cb;
-        s.emacs_prompt_data = data;
-    });
-    if let Some(e) = mb_entry(tab) {
-        e.set_position(-1);
+    /// Ask with prompt in the minibuffer (initial: the text it starts with);
+    /// cb gets the answer and data (tab: an editor tab whose Emacs widgets are
+    /// built)
+    pub fn emacs_prompt(self: &Rc<Self>, prompt: &str, initial: &str, cb: EmacsPromptFunc, data: Option<String>) {
+        set(self, |s| s.emacs_prompt_data = None);
+        self.emacs_open_minibuffer(EmacsMiniMode::Callback, prompt, initial);
+        set(self, |s| {
+            s.emacs_prompt_cb = cb;
+            s.emacs_prompt_data = data;
+        });
+        if let Some(e) = mb_entry(self) {
+            e.set_position(-1);
+        }
     }
 }
 
 /// Move point; while the mark is active the region between mark and point
 /// is the selection, so only the insert mark moves.
 pub fn move_point(tab: &Tab, it: &gtk4::TextIter) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     match selection_mark(tab) {
         Some(mark) => b.select_range(it, &b.iter_at_mark(&mark)),
         None => b.place_cursor(it),
     }
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab.view() {
         v.scroll_mark_onscreen(&b.get_insert());
     }
 }
 
-/// Deactivate the mark and drop the visible region, keeping point.
-pub fn emacs_deactivate_mark(tab: &Tab) {
-    set(tab, |s| s.emacs_mark_active = false);
-    rectangle_end(tab);
-    if let Some(b) = tab_buffer(tab) {
-        b.place_cursor(&b.iter_at_mark(&b.get_insert()));
+impl EditorTab {
+    /// Deactivate the mark and drop the visible region, keeping point.
+    pub fn emacs_deactivate_mark(self: &Rc<Self>) {
+        set(self, |s| s.emacs_mark_active = false);
+        rectangle_end(self);
+        if let Some(b) = self.buffer() {
+            b.place_cursor(&b.iter_at_mark(&b.get_insert()));
+        }
     }
 }
 
@@ -527,10 +534,12 @@ pub fn changes_text(b: &gtk4::TextBuffer, f: impl FnOnce()) -> bool {
     changed.get()
 }
 
-/// Show a hint (completions, "[No match]") beside the minibuffer entry
-pub fn emacs_minibuffer_hint(tab: &Tab, hint: &str) {
-    if let Some(echo) = mb_echo(tab) {
-        echo.set_text(hint);
-        echo.set_visible(true);
+impl EditorTab {
+    /// Show a hint (completions, "[No match]") beside the minibuffer entry
+    pub fn emacs_minibuffer_hint(self: &Rc<Self>, hint: &str) {
+        if let Some(echo) = mb_echo(self) {
+            echo.set_text(hint);
+            echo.set_visible(true);
+        }
     }
 }

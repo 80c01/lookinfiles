@@ -9,7 +9,6 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_image_file;
 use crate::editor::editor::editor_open;
-use crate::editor::editor_modes::editor_modes_update_status;
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{tr, tr_static};
 use crate::glib::{printf_s, printf_strs};
@@ -194,7 +193,7 @@ fn refresh_editor_tabs(app: App) {
                 if let Some(minimap) = tab.minimap.get() {
                     view_cache_clear(&minimap);
                 }
-                editor_modes_update_status(&tab);
+                tab.update_mode_status();
             }
         }
     }

@@ -6,14 +6,12 @@
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor_defs::CaseChange;
-use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::rectangle_rows;
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_kill::{kill, region};
 use crate::editor::editor_emacs_move::{
     before, char_left, char_right, is_close, is_open, line_blank, moved, to_line_end, word_left, word_right,
 };
-use crate::editor::editor_lines::editor_lines_toggle_comment;
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::text_fill::{fill, follow, is_break, is_item};
 use gtk4::prelude::*;
@@ -38,10 +36,10 @@ fn point(b: &TextBuffer) -> TextIter {
 
 /// The buffer of tab when it can be changed (else said)
 pub fn writable(tab: &Tab) -> Option<TextBuffer> {
-    if tab_view(tab).is_some_and(|v| v.is_editable()) {
-        return tab_buffer(tab);
+    if tab.view().is_some_and(|v| v.is_editable()) {
+        return tab.buffer();
     }
-    emacs_echo(tab, "Text is read-only");
+    tab.emacs_echo("Text is read-only");
     None
 }
 
@@ -56,7 +54,7 @@ fn replace(b: &TextBuffer, start: &TextIter, end: &TextIter, text: &str) -> Text
 }
 
 fn scroll(tab: &Tab, b: &TextBuffer) {
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab.view() {
         v.scroll_mark_onscreen(&b.get_insert());
     }
 }
@@ -75,7 +73,7 @@ pub fn keep_point(b: &TextBuffer, f: impl FnOnce()) {
 }
 
 fn no_region(tab: &Tab) {
-    emacs_echo(tab, "The mark is not set now, so there is no region");
+    tab.emacs_echo("The mark is not set now, so there is no region");
 }
 
 /// C-d: n characters (DEL: negative, before point); a numeric argument kills
@@ -93,7 +91,7 @@ pub fn delete_chars(tab: &Tab, n: i32, kills: bool) {
         }
         if to == from {
             fail(tab);
-            return emacs_echo(tab, if n > 0 { "End of buffer" } else { "Beginning of buffer" });
+            return tab.emacs_echo(if n > 0 { "End of buffer" } else { "Beginning of buffer" });
         }
     }
     if kills {
@@ -170,7 +168,7 @@ pub fn transpose_chars(tab: &Tab, n: i32) {
         if !a.backward_char() || p.is_end() {
             b.place_cursor(&p);
             fail(tab);
-            return emacs_echo(tab, "Beginning of buffer");
+            return tab.emacs_echo("Beginning of buffer");
         }
         z.forward_char();
         swap(&b, (a, p), (p, z));
@@ -193,7 +191,7 @@ pub fn transpose_words(tab: &Tab, n: i32) {
         if s2 < e1 || s1 == e1 {
             b.place_cursor(&s2);
             fail(tab);
-            return emacs_echo(tab, "Don't have two things to transpose");
+            return tab.emacs_echo("Don't have two things to transpose");
         }
         swap(&b, (s1, e1), (s2, e2));
     }
@@ -256,7 +254,7 @@ pub fn join_line(tab: &Tab, arg: Option<i32>) {
         joins = e.line() - s.line();
         p = e;
     }
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
     b.begin_user_action();
     b.place_cursor(&p);
     for _ in 0..joins {
@@ -318,8 +316,8 @@ pub fn delete_blank_lines(tab: &Tab, _n: i32) {
 
 /// M-;: comment or uncomment the lines of the region, else this one
 pub fn comment_lines(tab: &Tab, _n: i32) {
-    if writable(tab).is_some() && !editor_lines_toggle_comment(tab) {
-        emacs_echo(tab, "No comment syntax is known for this file");
+    if writable(tab).is_some() && !tab.lines_toggle_comment() {
+        tab.emacs_echo("No comment syntax is known for this file");
     }
 }
 
@@ -385,13 +383,13 @@ pub fn fill_paragraph(tab: &Tab, _n: i32) {
 
 /// C-x f: the column M-q fills to: the argument, else that of point
 pub fn set_fill_column(tab: &Tab, arg: Option<i32>) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let n = arg.unwrap_or_else(|| point(&b).line_offset());
     if n < 10 {
-        return emacs_echo(tab, "The fill column is 10 at least (C-u 80 C-x f)");
+        return tab.emacs_echo("The fill column is 10 at least (C-u 80 C-x f)");
     }
     tab.ext.get_or_init::<FillColumn>().0.set(n);
-    emacs_echo(tab, &format!("Fill column set to {n}"));
+    tab.emacs_echo(&format!("Fill column set to {n}"));
 }
 
 /// A text in another case
@@ -421,7 +419,7 @@ pub fn change_case(tab: &Tab, case: CaseChange, n: i32) {
     let new = cased(&old, case);
     let end = if new == *old { e } else { replace(&b, &s, &e, &new) };
     if s != e {
-        emacs_deactivate_mark(tab);
+        tab.emacs_deactivate_mark();
     }
     move_point(tab, &end);
 }
@@ -445,7 +443,7 @@ pub fn region_case(tab: &Tab, case: CaseChange) {
     b.end_user_action();
     if !parts.is_empty() {
         b.place_cursor(&b.iter_at_offset(at));
-        emacs_deactivate_mark(tab);
+        tab.emacs_deactivate_mark();
     }
 }
 
@@ -491,7 +489,7 @@ pub fn sort_lines(tab: &Tab, _n: i32) {
     let at = point(&b).offset();
     replace(&b, &s, &e, &(lines.join("\n") + end));
     b.place_cursor(&b.iter_at_offset(at));
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
 }
 
 /// M-x reverse-region: the whole lines in the region
@@ -507,14 +505,14 @@ pub fn reverse_lines(tab: &Tab, _n: i32) {
     }
     if e <= s {
         fail(tab);
-        return emacs_echo(tab, "There are no full lines in the region");
+        return tab.emacs_echo("There are no full lines in the region");
     }
     let old = b.text(&s, &e, true);
     let new = old.split('\n').rev().collect::<Vec<_>>().join("\n");
     keep_point(&b, || {
         replace(&b, &s, &e, &new);
     });
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
 }
 
 /// M-x delete-duplicate-lines: of those the region touches, the first of
@@ -574,7 +572,7 @@ pub fn delete_trailing(tab: &Tab, _n: i32) {
 
 /// M-x count-words: of the region, else of the text
 pub fn count_words(tab: &Tab, _n: i32) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let selected = b.selection_bounds();
     let what = if selected.is_some() { "Region" } else { "Buffer" };
     let (s, e) = selected.unwrap_or_else(|| b.bounds());
@@ -582,20 +580,17 @@ pub fn count_words(tab: &Tab, _n: i32) {
     let lines = text.lines().count();
     let words = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count();
     let some = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    emacs_echo(
-        tab,
-        &format!(
-            "{what} has {}, {}, and {}",
-            some(lines, "line"),
-            some(words, "word"),
-            some(text.chars().count(), "character")
-        ),
-    );
+    tab.emacs_echo(&format!(
+        "{what} has {}, {}, and {}",
+        some(lines, "line"),
+        some(words, "word"),
+        some(text.chars().count(), "character")
+    ));
 }
 
 /// C-x =: what is at point
 pub fn describe_char(tab: &Tab, _n: i32) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let p = point(&b);
     let total = b.char_count();
     let place = format!(
@@ -606,7 +601,7 @@ pub fn describe_char(tab: &Tab, _n: i32) {
         p.line_offset()
     );
     if p.is_end() {
-        return emacs_echo(tab, &format!("{place} (end of buffer)"));
+        return tab.emacs_echo(&format!("{place} (end of buffer)"));
     }
     let c = p.char();
     let shown = match c {
@@ -616,14 +611,14 @@ pub fn describe_char(tab: &Tab, _n: i32) {
         c => c.to_string(),
     };
     let code = c as u32;
-    emacs_echo(tab, &format!("Char: {shown} ({code}, #o{code:o}, #x{code:x}) {place}"));
+    tab.emacs_echo(&format!("Char: {shown} ({code}, #o{code:o}, #x{code:x}) {place}"));
 }
 
 /// C-x i answered: the text of a file, at point
 pub fn insert_file(tab: &Tab, name: &str) {
     let Some(b) = writable(tab).filter(|_| !name.is_empty()) else { return };
     let Some(path) = tab.app.get().and_then(|app| editor_named_path(app, tab, name.as_bytes())) else {
-        return emacs_echo(tab, "Only the folder opened on the remote machine can be used");
+        return tab.emacs_echo("Only the folder opened on the remote machine can be used");
     };
     match vfs_file_contents(&path, INSERT_MAX) {
         Ok(text) => match String::from_utf8(text) {
@@ -633,8 +628,8 @@ pub fn insert_file(tab: &Tab, name: &str) {
                 set_mark(tab, &replace(&b, &at, &at, &text));
                 b.place_cursor(&b.iter_at_offset(offset));
             }
-            _ => emacs_echo(tab, &format!("{name}: not a UTF-8 text")),
+            _ => tab.emacs_echo(&format!("{name}: not a UTF-8 text")),
         },
-        Err(e) => emacs_echo(tab, e.message()),
+        Err(e) => tab.emacs_echo(e.message()),
     }
 }

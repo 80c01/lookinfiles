@@ -7,7 +7,6 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_intel::{code_intel_document_symbols, code_intel_server_label};
-use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_outline_tree::{code_outline_markdown, code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::code_scan_text;
 use crate::code::code_scan_tex::code_outline_tex;
@@ -18,7 +17,7 @@ use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::file_types::is_markdown_file;
-use crate::editor::editor_defs::{tab_buffer, tab_name, tab_open_anywhere, tab_path};
+use crate::editor::editor_defs::tab_open_anywhere;
 use crate::gettext::tr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -51,13 +50,15 @@ struct Request {
 type Req = Rc<RefCell<Request>>;
 
 fn is_markdown(tab: &Tab) -> bool {
-    tab_name(tab).is_some_and(|n| is_markdown_file(&n))
+    tab.name().is_some_and(|n| is_markdown_file(&n))
 }
 
-/// Whether tab has an outline: source code of a known language, or
-/// Markdown
-pub fn code_outline_supported(tab: &Tab) -> bool {
-    tab_buffer(tab).is_some() && (is_markdown(tab) || code_nav_is_code(tab))
+impl EditorTab {
+    /// Whether tab has an outline: source code of a known language, or
+    /// Markdown
+    pub fn code_outline_supported(self: &Rc<Self>) -> bool {
+        self.buffer().is_some() && (is_markdown(self) || self.code_nav_is_code())
+    }
 }
 
 /// The request can still answer: not answered yet nor cancelled, its tab
@@ -127,12 +128,12 @@ fn start_scan(r: Req, check_tab: bool) {
     let tab = r.borrow().tab.upgrade();
     let Some(tab) = tab else { return };
     let tab = &tab;
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     r.borrow_mut().scanning = true;
     let (s, e) = buffer.bounds();
     let text = buffer.text(&s, &e, true).as_bytes().to_vec();
     let markdown = is_markdown(tab);
-    let lang = if markdown { CodeLang::None } else { code_lang_from_name(&tab_path(tab).unwrap_or_default()) };
+    let lang = if markdown { CodeLang::None } else { code_lang_from_name(&tab.path().unwrap_or_default()) };
     // The worker only scans the copy of the text
     glib::MainContext::default().spawn_local(async move {
         let entries = gio::spawn_blocking(move || scan(&text, markdown, lang)).await;
@@ -196,7 +197,7 @@ pub fn code_outline_collect(app: App, tab: &Tab, cancellable: Option<&gio::Cance
         scanning: false,
         answered: false,
     }));
-    if !code_outline_supported(tab) {
+    if !tab.code_outline_supported() {
         return;
     }
     if is_markdown(tab) {

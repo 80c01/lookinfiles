@@ -15,7 +15,6 @@ use crate::editor::editor::{add_view, editor_open, editor_tab_of_path};
 use crate::editor::editor_notebooks::{
     editor_remove_empty_notebooks, move_page, move_tab, new_notebook, page_file, panel_notebooks, split,
 };
-use crate::editor::editor_view::editor_view_watch_scroll;
 use crate::gtk_glue::{paned_frac_data, set_paned_frac_data, widget_array};
 use crate::preview::browser::{browser_available, browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
@@ -284,7 +283,7 @@ fn place_view(app: App, path: &[u8], nb: &Notebook) -> Option<Tab> {
         if !in_nb(&tab) {
             move_tab(app, &tab, nb, -1, false); // the notebooks still empty stay
         }
-        editor_view_watch_scroll(&tab, true); // the layout settles under it
+        tab.view_watch_scroll(true); // the layout settles under it
         return Some(tab);
     };
     if let Some(t) =

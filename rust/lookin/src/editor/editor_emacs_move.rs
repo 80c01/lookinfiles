@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
 use gtk4::prelude::*;
 use gtk4::{MovementStep, TextIter};
@@ -13,7 +12,7 @@ use gtk4::{MovementStep, TextIter};
 /// in a row started from (GtkTextView keeps it), the region extended while
 /// the mark is active
 pub fn move_step(tab: &Tab, step: MovementStep, by: i32) {
-    let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
+    let (Some(b), Some(view)) = (tab.buffer(), tab.view()) else { return };
     let mark = selection_mark(tab);
     if let Some(mark) = &mark {
         // Only the other end of the selection: moving point would lose the column
@@ -39,7 +38,7 @@ pub fn move_step(tab: &Tab, step: MovementStep, by: i32) {
 pub fn leave_mark(tab: &Tab, from: &TextIter) {
     if get(tab, |s| !s.emacs_mark_active) {
         set_mark(tab, from);
-        emacs_echo(tab, "Mark set");
+        tab.emacs_echo("Mark set");
     }
 }
 
@@ -62,7 +61,7 @@ pub fn moved(it: &TextIter, n: i32, forward: fn(&mut TextIter), backward: fn(&mu
 
 /// Move point in its line (already there is no failure)
 pub fn go_in_line(tab: &Tab, to: fn(&mut TextIter)) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let mut it = b.iter_at_mark(&b.get_insert());
     to(&mut it);
     move_point(tab, &it);
@@ -70,7 +69,7 @@ pub fn go_in_line(tab: &Tab, to: fn(&mut TextIter)) {
 
 /// Move point so
 pub fn go(tab: &Tab, n: i32, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let p = b.iter_at_mark(&b.get_insert());
     let to = moved(&p, n, forward, backward);
     if to == p && n != 0 {
@@ -401,7 +400,7 @@ pub fn list_down(it: &mut TextIter) {
 
 /// The blanks the line of point starts with, up to point
 pub fn line_indent(tab: &Tab) -> String {
-    let Some(b) = tab_buffer(tab) else { return String::new() };
+    let Some(b) = tab.buffer() else { return String::new() };
     let p = b.iter_at_mark(&b.get_insert());
     let mut start = p;
     start.set_line_offset(0);

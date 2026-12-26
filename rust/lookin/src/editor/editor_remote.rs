@@ -7,7 +7,7 @@
 use crate::core::app_types::App;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::{editor_open_bytes, editor_open_text};
-use crate::editor::editor_defs::{app_tabs, tab_path, EDIT_MAX_BYTES};
+use crate::editor::editor_defs::{app_tabs, EDIT_MAX_BYTES};
 use gtk4::glib;
 use gtk4::prelude::*;
 
@@ -33,7 +33,7 @@ pub fn editor_remote_get_contents(path: &[u8]) -> Result<Vec<u8>, glib::Error> {
 /// The read is done: the tab, or a message in the preview (app the
 /// application's data)
 fn on_read(app: App, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error>, size: u64) {
-    if app_tabs(app).into_iter().any(|t| tab_path(&t).as_deref() == Some(full)) {
+    if app_tabs(app).into_iter().any(|t| t.path().as_deref() == Some(full)) {
         // opened meanwhile: show that tab
         editor_open_text(app, name, full);
         return;

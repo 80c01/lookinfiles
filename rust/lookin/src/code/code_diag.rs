@@ -17,7 +17,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor::editor_tab_of_path;
-use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_minimap, tab_path};
+use crate::editor::editor_defs::app_tabs;
 use crate::glib::canonicalize_filename;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
@@ -154,7 +154,7 @@ pub fn code_diag_apply_buffer(app: App, buf: &TextBuffer, path: &[u8]) {
     apply_buffer(buf, &code_diag_file(app, path));
     for t in app_tabs(app) {
         if t.buffer.ptr() == buf.as_ptr() {
-            if let Some(minimap) = tab_minimap(&t) {
+            if let Some(minimap) = t.minimap() {
                 minimap.queue_draw();
             }
         }
@@ -208,7 +208,7 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
 
 /// Highlight and underline the diagnostics of path in its open tab
 fn apply_diagnostics(app: App, path: &[u8]) {
-    if let Some(buffer) = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t)) {
+    if let Some(buffer) = editor_tab_of_path(app, path).and_then(|t| t.buffer()) {
         code_diag_apply_buffer(app, &buffer, path);
     }
 }
@@ -244,7 +244,7 @@ pub fn code_diag_all(app: App) -> Vec<CodeDiagEntry> {
 
 /// The diagnostics of the file of tab
 fn tab_diags(app: App, tab: &Tab) -> Vec<LspDiagnostic> {
-    match (tables(app, false), tab_path(tab)) {
+    match (tables(app, false), tab.path()) {
         (Some(cd), Some(path)) => file_of(&cd.borrow(), &canonicalize_filename(&path, None)),
         _ => Vec::new(),
     }
@@ -382,7 +382,7 @@ pub fn code_diag_count(app: App, tab: &Tab) -> (u32, u32) {
 /// The byte index of the 0-based character column in line of path, from
 /// its open tab (a closed file is not read: the column is taken as bytes)
 fn task_column_to_byte(app: App, path: &[u8], line: i32, column: i32) -> i32 {
-    let buf = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t));
+    let buf = editor_tab_of_path(app, path).and_then(|t| t.buffer());
     let Some(buf) = buf.filter(|_| column > 0) else { return column.max(0) };
     if line < 0 || line >= buf.line_count() {
         return column;

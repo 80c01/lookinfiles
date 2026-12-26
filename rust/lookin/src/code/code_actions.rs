@@ -18,7 +18,7 @@ use crate::code::lsp_protocol::LspTextEdit;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_container, tab_view};
+use crate::editor::editor_defs::tab_alive;
 use crate::gettext::{ntr, tr};
 use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
@@ -61,7 +61,7 @@ impl Job {
     /// The buffer and view of the tab (open)
     fn widgets(&self) -> Option<(gtk4::TextBuffer, Option<gtk4::TextView>, Option<gtk4::Widget>)> {
         let tab = self.tab.upgrade()?;
-        Some((tab_buffer(&tab)?, tab_view(&tab), tab_container(&tab)))
+        Some((tab.buffer()?, tab.view(), tab.container()))
     }
 }
 

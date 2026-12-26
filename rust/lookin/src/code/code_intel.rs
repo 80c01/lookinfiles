@@ -37,7 +37,7 @@ use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::{vfs_command_words, vfs_is_remote, vfs_mount_of, vfs_remote_dir};
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::editor_tab_of_path;
-use crate::editor::editor_defs::{app_tabs, tab_alive, tab_buffer, tab_path};
+use crate::editor::editor_defs::{app_tabs, tab_alive};
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
@@ -172,7 +172,7 @@ fn intel(app: App, create: bool) -> Option<Rc<RefCell<CodeIntel>>> {
 }
 
 fn tab_lang(tab: &Tab) -> CodeLang {
-    match tab_path(tab) {
+    match tab.path() {
         Some(path) if tab.mode.get() != EditorMode::Orgmode => code_lang_from_name(&path),
         _ => CodeLang::None,
     }
@@ -208,7 +208,7 @@ fn commands_for(ci: &RefCell<CodeIntel>, tab: &Tab) -> Command {
         return None;
     }
     let mut ci = ci.borrow_mut();
-    if vfs_is_remote(&tab_path(tab).unwrap_or_default()) {
+    if vfs_is_remote(&tab.path().unwrap_or_default()) {
         cached(&mut ci.remote_commands, lang, lsp_config_command_lines)
     } else {
         cached(&mut ci.commands, lang, lsp_config_command)
@@ -218,7 +218,7 @@ fn commands_for(ci: &RefCell<CodeIntel>, tab: &Tab) -> Command {
 /// The project of a remote machine's file: the repository the explorer read
 /// there (git status), else its folder
 fn remote_project_root(tab: &Tab) -> Vec<u8> {
-    let path = tab_path(tab).unwrap_or_default();
+    let path = tab.path().unwrap_or_default();
     let git = tab.app.get().and_then(|a| git_state_in(&a.ext)).filter(|g| g.covers(&path));
     git.and_then(|g| g.root().map(<[u8]>::to_vec)).unwrap_or_else(|| crate::glib::dirname(&path))
 }
@@ -233,7 +233,7 @@ struct ServerKey {
 /// Server key of a tab, None without server
 fn server_key(ci: &RefCell<CodeIntel>, tab: &Tab) -> Option<ServerKey> {
     let argv = commands_for(ci, tab)?;
-    let path = tab_path(tab).unwrap_or_default();
+    let path = tab.path().unwrap_or_default();
     let root = if vfs_is_remote(&path) { remote_project_root(tab) } else { code_index_project_root(&path)? };
     let mut key = root.clone();
     key.push(b'\n');
@@ -290,7 +290,7 @@ fn start_remote(
 fn server_for(app: App, tab: &Tab, start: bool) -> Option<LspClient> {
     let ci = intel(app, true)?;
     let Some(ServerKey { key, argv, root }) = server_key(&ci, tab) else {
-        if start && vfs_is_remote(&tab_path(tab).unwrap_or_default()) {
+        if start && vfs_is_remote(&tab.path().unwrap_or_default()) {
             let lang = tab_lang(tab);
             remote_trace(|| format!("lsp: no server for this remote file (language {lang:?})"));
         }
@@ -316,7 +316,7 @@ fn server_for(app: App, tab: &Tab, start: bool) -> Option<LspClient> {
     let known = ci.borrow().servers.contains_key(&key);
     if !known && start {
         let remote_root = vfs_is_remote(&root);
-        if vfs_is_remote(&tab_path(tab).unwrap_or_default()) && !remote_root {
+        if vfs_is_remote(&tab.path().unwrap_or_default()) && !remote_root {
             remote_trace(|| "lsp: the project of a remote file is not on its machine".into());
         }
         // The status bar shows the server and its state
@@ -364,7 +364,7 @@ fn sync_documents(app: App, client: &LspClient, origin: &Tab) {
         tabs.insert(0, origin.clone());
     }
     for t in tabs {
-        let (Some(path), Some(buffer)) = (tab_path(&t), tab_buffer(&t)) else { continue };
+        let (Some(path), Some(buffer)) = (t.path(), t.buffer()) else { continue };
         if Rc::ptr_eq(&t, origin) || server_key(&ci, &t).map(|k| k.key) == origin_key {
             let path = canonical(&path);
             client.sync_document(&path, crate::glib::until_nul(&buffer_text(&buffer)));
@@ -380,7 +380,7 @@ fn sync_documents(app: App, client: &LspClient, origin: &Tab) {
 
 /// Text of a line of path: from its open tab, else from the file
 fn line_text(app: App, path: &[u8], line: i32) -> Vec<u8> {
-    if let Some(buffer) = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t)) {
+    if let Some(buffer) = editor_tab_of_path(app, path).and_then(|t| t.buffer()) {
         if line < 0 || line >= buffer.line_count() {
             return Vec::new();
         }
@@ -433,7 +433,7 @@ fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: &Weak<
     let utf8 = utf8_positions(client);
     let answered = msg.is_some();
     let result = msg.and_then(LspMessage::result);
-    let tab_canon = || canonical(&tab_path(tab).unwrap_or_default());
+    let tab_canon = || canonical(&tab.path().unwrap_or_default());
     match func {
         Func::Locations(f) => {
             let mut locs = answered.then(|| lsp_parse_locations(result));
@@ -562,7 +562,7 @@ fn has_capability(client: &LspClient, cap: Capability) -> bool {
 /// The server of tab, started or not as when asks (None when none can take
 /// the request now)
 fn usable_server(app: App, tab: &Tab, when: IntelState) -> Option<LspClient> {
-    if tab_path(tab).is_none() || !tab.buffer.is_set() {
+    if tab.path().is_none() || !tab.buffer.is_set() {
         return None;
     }
     let s = server_for(app, tab, when == IntelState::Start)?;
@@ -606,7 +606,7 @@ fn position_request(
     func: Func,
 ) -> bool {
     let Some(s) = server_with(app, tab, when, cap) else { return false };
-    let path = canonical(&tab_path(tab).unwrap_or_default());
+    let path = canonical(&tab.path().unwrap_or_default());
     let column = server_column(app, &s, &path, line, index);
     let params = lsp_params_position(&path, line, column, include_declaration);
     send_to(app, tab, &s, method, &params, func) > 0
@@ -677,7 +677,7 @@ pub fn code_intel_signature(app: App, tab: &Tab, line: i32, index: i32, func: Co
 /// The symbols of tab's file
 pub fn code_intel_document_symbols(app: App, tab: &Tab, func: CodeIntelSymbolsFunc) -> bool {
     let Some(s) = server_with(app, tab, IntelState::Start, Capability::Symbols) else { return false };
-    let params = lsp_params_document(&canonical(&tab_path(tab).unwrap_or_default()));
+    let params = lsp_params_document(&canonical(&tab.path().unwrap_or_default()));
     send_to(app, tab, &s, "textDocument/documentSymbol", &params, Func::Symbols(func)) > 0
 }
 
@@ -699,7 +699,7 @@ pub fn code_intel_completion(
     func: CodeIntelCompletionFunc,
 ) -> i64 {
     let Some(s) = server_with(app, tab, IntelState::Running, Capability::Completion) else { return 0 };
-    let path = canonical(&tab_path(tab).unwrap_or_default());
+    let path = canonical(&tab.path().unwrap_or_default());
     let column = server_column(app, &s, &path, line, index);
     let params = lsp_params_completion(&path, line, column, trigger_char.map(str::as_bytes));
     send_to(app, tab, &s, "textDocument/completion", &params, Func::Completion(func))
@@ -750,7 +750,7 @@ pub fn code_intel_rename(
     func: CodeIntelWorkspaceEditFunc,
 ) -> bool {
     let Some(s) = server_with(app, tab, IntelState::Running, Capability::Rename) else { return false };
-    let path = canonical(&tab_path(tab).unwrap_or_default());
+    let path = canonical(&tab.path().unwrap_or_default());
     let column = server_column(app, &s, &path, line, index);
     let params = lsp_params_rename(&path, line, column, new_name);
     send_to(app, tab, &s, "textDocument/rename", &params, Func::Rename(func)) > 0
@@ -786,7 +786,7 @@ pub fn code_intel_request_with(
         return 0;
     }
     let Some(s) = usable_server(app, tab, when) else { return 0 };
-    let path = canonical(&tab_path(tab).unwrap_or_default());
+    let path = canonical(&tab.path().unwrap_or_default());
     let Some(json) = params(&path, utf8_positions(&s)) else { return 0 };
     send_to(app, tab, &s, method, &json, Func::Result(func))
 }
@@ -831,7 +831,7 @@ pub fn code_intel_format(
     let range = start_line >= 0;
     let cap = if range { Capability::RangeFormatting } else { Capability::Formatting };
     let Some(s) = server_with(app, tab, IntelState::Ready, cap) else { return false };
-    let path = canonical(&tab_path(tab).unwrap_or_default());
+    let path = canonical(&tab.path().unwrap_or_default());
     let params = if range {
         let sc = server_column(app, &s, &path, start_line, start_index);
         let ec = server_column(app, &s, &path, end_line, end_index);
@@ -854,7 +854,7 @@ pub fn code_intel_code_actions(
     func: CodeIntelActionsFunc,
 ) -> bool {
     let Some(s) = server_with(app, tab, IntelState::Ready, Capability::CodeAction) else { return false };
-    let path = canonical(&tab_path(tab).unwrap_or_default());
+    let path = canonical(&tab.path().unwrap_or_default());
     // The diagnostics the range touches, in the server's columns
     let mut diags = Vec::new();
     for d in code_diag_file(app, &path) {
@@ -945,12 +945,12 @@ pub fn code_intel_server_status(app: App, tab: &Tab) -> (Option<Vec<u8>>, u32, u
             _ => {}
         }
     }
-    if tab_path(tab).is_some_and(|p| code_lint_source_name(&p).is_some()) {
+    if tab.path().is_some_and(|p| code_lint_source_name(&p).is_some()) {
         let (e, w) = code_diag_count(app, tab);
         return (Some(tr("built-in").into_bytes()), e, w);
     }
     // A server that could not start or stopped: say so, not nothing
-    let key = if tab_path(tab).is_some() { server_key(&ci, tab) } else { None };
+    let key = if tab.path().is_some() { server_key(&ci, tab) } else { None };
     let Some(name) = key.and_then(|k| ci.borrow().servers.get(&k.key).map(|s| s.name.clone())) else {
         return (None, 0, 0);
     };
@@ -1051,7 +1051,7 @@ impl SyncState {
 /// The built-in checker of tab's text, on a thread; its diagnostics stored
 /// when the buffer still has this check's state and no server started
 fn start_builtin_lint(ss: &Rc<SyncState>, tab: &Tab) {
-    let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return };
+    let (Some(path), Some(buffer)) = (tab.path(), tab.buffer()) else { return };
     if let Some(canc) = ss.lint_canc.take() {
         canc.cancel();
     }
@@ -1101,7 +1101,7 @@ fn on_sync_timer(ss: &Rc<SyncState>) {
     let tab = &tab;
     if let Some(s) = server_for(ss.app, tab, true) {
         sync_documents(ss.app, &s, tab);
-    } else if tab_path(tab).is_some_and(|p| code_lint_source_name(&p).is_some()) {
+    } else if tab.path().is_some_and(|p| code_lint_source_name(&p).is_some()) {
         start_builtin_lint(ss, tab);
     }
 }
@@ -1123,7 +1123,7 @@ fn on_buffer_changed(ss: &Rc<SyncState>) {
     // Only once a server runs for the tab, or for built-in structured formats
     let Some(tab) = tab_of_buffer(ss.app, ss.buffer_ptr()) else { return };
     let tab = &tab;
-    if server_for(ss.app, tab, false).is_some() || tab_path(tab).is_some_and(|p| code_lint_source_name(&p).is_some()) {
+    if server_for(ss.app, tab, false).is_some() || tab.path().is_some_and(|p| code_lint_source_name(&p).is_some()) {
         schedule_sync(ss, SYNC_DELAY_MS);
     }
 }
@@ -1131,7 +1131,7 @@ fn on_buffer_changed(ss: &Rc<SyncState>) {
 /// Follow tab: its edits sent to its server (started), else checked by the
 /// built-in checker; the diagnostics known for its file underlined
 pub fn code_intel_attach(app: App, tab: &Tab) {
-    let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return };
+    let (Some(path), Some(buffer)) = (tab.path(), tab.buffer()) else { return };
     let Some(ci) = intel(app, true) else { return };
     if rust_data::<_, SyncState>(&buffer, SYNC_TIMER_KEY).is_some() {
         return;
@@ -1165,13 +1165,13 @@ pub fn code_intel_attach(app: App, tab: &Tab) {
 /// Stop following tab: its document closed on its server and its
 /// diagnostics forgotten, unless another tab has its file
 pub fn code_intel_detach(app: App, tab: &Tab) {
-    let Some(path) = tab_path(tab) else { return };
+    let Some(path) = tab.path() else { return };
     if intel(app, false).is_none() {
         return;
     }
     let canon = canonical(&path);
     let still_open =
-        app_tabs(app).into_iter().any(|t| !Rc::ptr_eq(&t, tab) && tab_path(&t).is_some_and(|p| canonical(&p) == canon));
+        app_tabs(app).into_iter().any(|t| !Rc::ptr_eq(&t, tab) && t.path().is_some_and(|p| canonical(&p) == canon));
     if !still_open {
         if let Some(s) = server_for(app, tab, false) {
             s.close_document(&canon);

@@ -80,8 +80,8 @@ pub fn launch_default_for_uri(uri: &str) -> Result<(), gtk4::glib::Error> {
     }
 }
 
-/// The text of a message label of the editor modes (message_str(),
-/// emacs_echo(), vim's echo): the tests log the messages
+/// The text of a message label of the editor modes (EditorTab::show_message(),
+/// EditorTab::emacs_echo(), vim's echo): the tests log the messages
 pub static LABEL_SET_TEXT: Hook<fn(&gtk4::Label, &str)> = Hook::new();
 
 /// gtk_label_set_text() through the LABEL_SET_TEXT hook

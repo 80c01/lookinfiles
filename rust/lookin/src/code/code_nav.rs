@@ -7,7 +7,7 @@
 //! Lookups use the built-in index (code_index) in a worker thread: a new
 //! request replaces the previous one, and an answer for a tab closed or
 //! changed meanwhile is dropped. Messages go through the caller's message
-//! function (mode_message()), to the tab of the result.
+//! function (EditorTab::mode_message()), to the tab of the result.
 
 #![forbid(unsafe_code)]
 
@@ -29,7 +29,7 @@ use crate::core::file_types::FileKind;
 use crate::core::vfs::vfs_file_contents;
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{editor_goto, editor_tab_of_path};
-use crate::editor::editor_defs::{app_tabs, tab_alive, tab_buffer, tab_path, tab_path_or_name};
+use crate::editor::editor_defs::{app_tabs, tab_alive};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
@@ -121,10 +121,10 @@ fn buffer_text(buffer: &gtk4::TextBuffer) -> Vec<u8> {
 
 /// The language of a tab's text (CodeLang::None: not code)
 fn tab_lang(tab: &Tab) -> CodeLang {
-    let Some(buffer) = tab_buffer(tab).filter(|_| tab.mode.get() != EditorMode::Orgmode) else {
+    let Some(buffer) = tab.buffer().filter(|_| tab.mode.get() != EditorMode::Orgmode) else {
         return CodeLang::None;
     };
-    let name = tab_path_or_name(tab).unwrap_or_default();
+    let name = tab.path_or_name().unwrap_or_default();
     let lang = code_lang_from_name(&name);
     if lang != CodeLang::None {
         return lang;
@@ -136,22 +136,24 @@ fn tab_lang(tab: &Tab) -> CodeLang {
     code_lang_detect(&name, Some(s.slice(&e).as_bytes()))
 }
 
-/// Backend used for the tab without a language server: "ctags" or
-/// "built-in index"; None when the tab is not code
-pub fn code_nav_backend_label(tab: &Tab) -> Option<Vec<u8>> {
-    if !code_nav_is_code(tab) {
-        return None;
+impl EditorTab {
+    /// Backend used for the tab without a language server: "ctags" or
+    /// "built-in index"; None when the tab is not code
+    pub fn code_nav_backend_label(self: &Rc<Self>) -> Option<Vec<u8>> {
+        if !self.code_nav_is_code() {
+            return None;
+        }
+        Some(if code_tags_program().is_some() && !code_scan_preferred(tab_lang(self)) {
+            b"ctags".to_vec()
+        } else {
+            tr("built-in index").into_bytes()
+        })
     }
-    Some(if code_tags_program().is_some() && !code_scan_preferred(tab_lang(tab)) {
-        b"ctags".to_vec()
-    } else {
-        tr("built-in index").into_bytes()
-    })
-}
 
-/// Whether the tab shows source code of a language the index knows
-pub fn code_nav_is_code(tab: &Tab) -> bool {
-    tab_path(tab).is_some() && tab_lang(tab) != CodeLang::None
+    /// Whether the tab shows source code of a language the index knows
+    pub fn code_nav_is_code(self: &Rc<Self>) -> bool {
+        self.path().is_some() && tab_lang(self) != CodeLang::None
+    }
 }
 
 /// Cursor of a buffer: line and byte index
@@ -169,16 +171,15 @@ fn shown_path(path: &[u8], root: Option<&[u8]>) -> String {
 
 /// The canonical path of a tab's file
 fn canonical(tab: &Tab) -> Vec<u8> {
-    g::canonicalize_filename(&tab_path(tab).unwrap_or_default(), None)
+    g::canonicalize_filename(&tab.path().unwrap_or_default(), None)
 }
 
 /// Jump from the tab's cursor to path:line:index, remembered in the
 /// history; None when the file cannot be opened (too large, unreadable)
 fn jump(app: App, from: Option<&Tab>, path: &[u8], line: i32, index: i32) -> Option<Tab> {
     // A tab without a buffer has no cursor to remember
-    let origin = from.and_then(|from| {
-        tab_buffer(from).filter(|_| tab_path(from).is_some()).map(|b| (canonical(from), cursor_of(&b)))
-    });
+    let origin =
+        from.and_then(|from| from.buffer().filter(|_| from.path().is_some()).map(|b| (canonical(from), cursor_of(&b))));
     let dest = editor_goto(app, path, line, index);
     if let Some((origin, (l, c))) = origin.filter(|_| dest.is_some()) {
         nav(app).borrow_mut().jumps.push(&origin, l, c);
@@ -429,7 +430,7 @@ fn run_lookup(
     message: CodeNavMessageFunc,
     found: Option<CodeNavFoundFunc>,
 ) {
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     let nav_cell = nav(app);
     let (serial, cancel, tags) = {
         let mut nav = nav_cell.borrow_mut();
@@ -455,10 +456,10 @@ fn run_lookup(
     let mut texts = CodeTexts::new();
     texts.insert(origin.clone(), g::until_nul(&text).to_vec());
     for t in app_tabs(app) {
-        if Rc::ptr_eq(&t, tab) || tab_path(&t).is_none() {
+        if Rc::ptr_eq(&t, tab) || t.path().is_none() {
             continue;
         }
-        let Some(b) = tab_buffer(&t) else { continue };
+        let Some(b) = t.buffer() else { continue };
         if b.is_modified() {
             texts.insert(canonical(&t), g::until_nul(&buffer_text(&b)).to_vec());
         }
@@ -525,8 +526,8 @@ fn start_lookup(
 /// signature help); a newer code_nav_find() replaces this one. False when
 /// the tab is not code.
 pub fn code_nav_find(app: App, tab: &Tab, name: &[u8], func: Option<CodeNavFoundFunc>) -> bool {
-    let Some(buffer) = tab_buffer(tab) else { return false };
-    if func.is_none() || !code_nav_is_code(tab) {
+    let Some(buffer) = tab.buffer() else { return false };
+    if func.is_none() || !tab.code_nav_is_code() {
         return false;
     }
     let (line, col) = cursor_of(&buffer);
@@ -620,8 +621,8 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
 /// and jump to it. False (and a message) when the tab is not code or the
 /// cursor is not on an identifier.
 pub fn code_nav_goto_definition(app: App, tab: &Tab, declaration: bool, message: CodeNavMessageFunc) -> bool {
-    let Some(buffer) = tab_buffer(tab) else { return false };
-    if !code_nav_is_code(tab) {
+    let Some(buffer) = tab.buffer() else { return false };
+    if !tab.code_nav_is_code() {
         say(message, tab, &tr("No code navigation for this file type"));
         return false;
     }
@@ -669,13 +670,13 @@ pub fn code_nav_goto_definition(app: App, tab: &Tab, declaration: bool, message:
 
 /// Same for a name typed by the user (Vim :tag)
 pub fn code_nav_goto_symbol(app: App, tab: &Tab, name: &[u8], declaration: bool, message: CodeNavMessageFunc) -> bool {
-    let Some(buffer) = tab_buffer(tab) else { return false };
+    let Some(buffer) = tab.buffer() else { return false };
     let clean = g::lossy(g::strip(name));
     if clean.is_empty() {
         say(message, tab, &tr("Argument required: the name to look up"));
         return false;
     }
-    if !code_nav_is_code(tab) {
+    if !tab.code_nav_is_code() {
         say(message, tab, &tr("No code navigation for this file type"));
         return false;
     }
@@ -688,7 +689,7 @@ fn walk_history(app: App, tab: &Tab, back: bool, message: CodeNavMessageFunc) ->
     let nav_cell = nav(app);
     let mut path: Option<Vec<u8>> = None;
     let (mut line, mut col) = (0, 0);
-    if let Some(buffer) = tab_buffer(tab).filter(|_| tab_path(tab).is_some()) {
+    if let Some(buffer) = tab.buffer().filter(|_| tab.path().is_some()) {
         path = Some(canonical(tab));
         (line, col) = cursor_of(&buffer);
     }

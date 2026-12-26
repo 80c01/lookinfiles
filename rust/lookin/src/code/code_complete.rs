@@ -7,7 +7,6 @@
 //! the tab's view.
 
 use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
-use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
@@ -17,7 +16,6 @@ use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::glib as g;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -110,7 +108,7 @@ type C = Rc<CodeComplete>;
 
 /// The view of a tab
 fn view_of(tab: &Tab) -> Option<gtk4::TextView> {
-    tab_view(tab)
+    tab.view()
 }
 
 fn comp_of_view(view: &gtk4::TextView) -> Option<C> {
@@ -187,7 +185,7 @@ impl CodeComplete {
 
     /// The tab's buffer
     fn buffer(&self) -> Option<gtk4::TextBuffer> {
-        tab_buffer(&*self.tab()?)
+        (*self.tab()?).buffer()
     }
 
     fn view(&self) -> Option<gtk4::TextView> {
@@ -199,7 +197,7 @@ impl CodeComplete {
     }
 
     fn lang(&self) -> CodeLang {
-        let lang = self.tab().and_then(|t| tab_path(&t)).map_or(CodeLang::C, |p| code_lang_from_name(&p));
+        let lang = self.tab().and_then(|t| t.path()).map_or(CodeLang::C, |p| code_lang_from_name(&p));
         if lang == CodeLang::None {
             CodeLang::C
         } else {
@@ -379,7 +377,7 @@ fn ensure_popover(cc: &C) -> Option<Ui> {
     if let Some(ui) = cc.ui() {
         return Some(ui);
     }
-    let container = tab_container(&*cc.tab()?)?;
+    let container = (*cc.tab()?).container()?;
     ensure_css();
 
     let popover = gtk4::Popover::new();
@@ -445,7 +443,7 @@ fn ensure_popover(cc: &C) -> Option<Ui> {
 
 fn position_and_show(cc: &C, ui: &Ui) {
     let (Some(view), Some(buf)) = (cc.view(), cc.buffer()) else { return };
-    let Some(container) = cc.tab().and_then(|t| tab_container(&t)) else { return };
+    let Some(container) = cc.tab().and_then(|t| t.container()) else { return };
     let it = buf.iter_at_mark(&buf.get_insert());
     let r = view.iter_location(&it);
     let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
@@ -606,69 +604,71 @@ fn schedule(cc: &C, delay: u64) {
     cc.timer.replace(Some(id));
 }
 
-/// Dismiss the completion popover if visible
-pub fn code_complete_hide(tab: &Tab) {
-    if let Some(cc) = comp_of(tab) {
-        cc.hide();
-    }
-}
-
-/// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
-pub fn code_complete_trigger(tab: &Tab) {
-    let Some(cc) = comp_of(tab) else { return };
-    if tab_buffer(tab).is_none() || tab.mode.get() == EditorMode::Orgmode {
-        return;
-    }
-    start_completion(&cc, None, true);
-}
-
-/// Handle navigation / accept / dismiss keys while the popover is
-/// visible: true if the key was consumed
-pub fn code_complete_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    let Some(cc) = comp_of(tab).filter(|c| c.visible.get()) else { return false };
-    let Some(ui) = cc.ui() else { return false };
-    let n = ui.store.n_items();
-    if n == 0 {
-        return false;
-    }
-    let ctrl = state.contains(ModifierType::CONTROL_MASK);
-    let key = keyval;
-
-    if key == Key::Escape {
-        cc.hide();
-        return true;
-    }
-    if (key == Key::Tab || key == Key::ISO_Left_Tab || key == Key::Return || key == Key::KP_Enter) && !ctrl {
-        apply_selected(&cc);
-        return true;
-    }
-    let invalid = gtk4::INVALID_LIST_POSITION;
-    let cur = ui.selection.selected();
-    let next = if key == Key::Down || (ctrl && (key == Key::n || key == Key::N)) {
-        if cur == invalid || cur + 1 >= n {
-            0
-        } else {
-            cur + 1
+impl EditorTab {
+    /// Dismiss the completion popover if visible
+    pub fn code_complete_hide(self: &Rc<Self>) {
+        if let Some(cc) = comp_of(self) {
+            cc.hide();
         }
-    } else if key == Key::Up || (ctrl && (key == Key::p || key == Key::P)) {
-        if cur == invalid || cur == 0 {
-            n - 1
-        } else {
-            cur - 1
+    }
+
+    /// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
+    pub fn code_complete_trigger(self: &Rc<Self>) {
+        let Some(cc) = comp_of(self) else { return };
+        if self.buffer().is_none() || self.mode.get() == EditorMode::Orgmode {
+            return;
         }
-    } else if key == Key::Page_Down || key == Key::Page_Up {
-        let cur = if cur == invalid { 0 } else { cur };
-        if key == Key::Page_Down {
-            cur.wrapping_add(5).min(n - 1)
-        } else {
-            cur.saturating_sub(5)
+        start_completion(&cc, None, true);
+    }
+
+    /// Handle navigation / accept / dismiss keys while the popover is
+    /// visible: true if the key was consumed
+    pub fn code_complete_handle_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        let Some(cc) = comp_of(self).filter(|c| c.visible.get()) else { return false };
+        let Some(ui) = cc.ui() else { return false };
+        let n = ui.store.n_items();
+        if n == 0 {
+            return false;
         }
-    } else {
-        return false;
-    };
-    ui.selection.set_selected(next);
-    ui.list.scroll_to(next, gtk4::ListScrollFlags::NONE, None);
-    true
+        let ctrl = state.contains(ModifierType::CONTROL_MASK);
+        let key = keyval;
+
+        if key == Key::Escape {
+            cc.hide();
+            return true;
+        }
+        if (key == Key::Tab || key == Key::ISO_Left_Tab || key == Key::Return || key == Key::KP_Enter) && !ctrl {
+            apply_selected(&cc);
+            return true;
+        }
+        let invalid = gtk4::INVALID_LIST_POSITION;
+        let cur = ui.selection.selected();
+        let next = if key == Key::Down || (ctrl && (key == Key::n || key == Key::N)) {
+            if cur == invalid || cur + 1 >= n {
+                0
+            } else {
+                cur + 1
+            }
+        } else if key == Key::Up || (ctrl && (key == Key::p || key == Key::P)) {
+            if cur == invalid || cur == 0 {
+                n - 1
+            } else {
+                cur - 1
+            }
+        } else if key == Key::Page_Down || key == Key::Page_Up {
+            let cur = if cur == invalid { 0 } else { cur };
+            if key == Key::Page_Down {
+                cur.wrapping_add(5).min(n - 1)
+            } else {
+                cur.saturating_sub(5)
+            }
+        } else {
+            return false;
+        };
+        ui.selection.set_selected(next);
+        ui.list.scroll_to(next, gtk4::ListScrollFlags::NONE, None);
+        true
+    }
 }
 
 fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
@@ -686,7 +686,7 @@ fn on_insert_text_after(cc: &C, text: &[u8]) {
     if cc.applying.get() || passive || !cc.has_focus() {
         return;
     }
-    if mode == EditorMode::Orgmode || !code_nav_is_code(&tab) {
+    if mode == EditorMode::Orgmode || !tab.code_nav_is_code() {
         return;
     }
     if !cc.auto_allowed() {
@@ -770,21 +770,23 @@ impl Drop for CodeComplete {
     }
 }
 
-/// Stop completing in tab (its view is going)
-pub fn code_complete_detach(tab: &Tab) {
-    let Some(view) = view_of(tab) else { return };
-    let Some(cc) = comp_of_view(&view) else { return };
-    if let Some(id) = cc.destroy_handler.take() {
-        view.disconnect(id);
+impl EditorTab {
+    /// Stop completing in tab (its view is going)
+    pub fn code_complete_detach(self: &Rc<Self>) {
+        let Some(view) = view_of(self) else { return };
+        let Some(cc) = comp_of_view(&view) else { return };
+        if let Some(id) = cc.destroy_handler.take() {
+            view.disconnect(id);
+        }
+        cc.view_destroyed();
     }
-    cc.view_destroyed();
 }
 
 /// Complete in tab: as it is typed (when can_auto says so, may be NULL)
 /// and on demand
 pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFunc) {
     let Some(view) = view_of(tab) else { return };
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     if comp_of_view(&view).is_some() {
         return;
     }

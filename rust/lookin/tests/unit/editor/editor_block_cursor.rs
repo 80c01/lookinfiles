@@ -17,9 +17,6 @@ use gtk4::prelude::*;
 use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Widget, Window};
 use lookin::core::app_types::{EditorTab, Tab};
 use lookin::core::view_modes::EditorMode;
-use lookin::editor::editor_block_cursor::{
-    emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set,
-};
 
 pub const SUITE: Suite =
     Suite { name: "editor_block_cursor", display: true, cases: &[("block", block)], init: Some(init), ..Suite::BASE };
@@ -55,7 +52,7 @@ fn world_init(text: &str) -> World {
 }
 
 fn world_clear(w: World) {
-    emacs_block_cursor_free(&w.tab);
+    w.tab.emacs_block_cursor_free();
     w.win.destroy();
     spin(20);
 }
@@ -91,7 +88,7 @@ fn block() {
     let b = &w.buffer;
     b.create_tag(Some("other"), &[("weight", &700i32)]);
     place(b, 1);
-    emacs_block_cursor_set(&w.tab, true);
+    w.tab.emacs_block_cursor_set(true);
     assert!(w.st.emacs_block_on);
     assert!(has_class(&w.view, "emacs-block-cursor"));
     assert!(w.st.emacs_block_view.as_ref().and_then(|v| v.upgrade()).as_ref() == Some(w.view.upcast_ref()));
@@ -155,25 +152,25 @@ fn block() {
     place(b, 4);
     check_tagged(b, "[4 5]");
     // Off: no tag, no class, no box
-    emacs_block_cursor_set(&w.tab, false);
+    w.tab.emacs_block_cursor_set(false);
     check_tagged(b, "");
     assert!(!has_class(&w.view, "emacs-block-cursor"));
     place(b, 5);
     check_tagged(b, "");
     assert!(!visible(self::eol(&w)));
     // Set again: the buffer's handlers connected once
-    emacs_block_cursor_set(&w.tab, true);
-    emacs_block_cursor_set(&w.tab, true);
-    assert_eq!(emacs_block_cursor_handlers(&w.tab), 2);
+    w.tab.emacs_block_cursor_set(true);
+    w.tab.emacs_block_cursor_set(true);
+    assert_eq!(w.tab.emacs_block_cursor_handlers(), 2);
     // Free while placing: the frames stop
     spin(300);
     assert_eq!(w.st.emacs_block_tick, 0);
     place(b, b.char_count());
     assert_ne!(w.st.emacs_block_tick, 0);
-    emacs_block_cursor_free(&w.tab);
+    w.tab.emacs_block_cursor_free();
     assert_eq!(w.st.emacs_block_tick, 0);
     assert!(w.st.emacs_block_view.is_none());
-    assert_eq!(emacs_block_cursor_handlers(&w.tab), 0); // the view forgot the tab
-    emacs_block_cursor_free(&w.tab);
+    assert_eq!(w.tab.emacs_block_cursor_handlers(), 0); // the view forgot the tab
+    w.tab.emacs_block_cursor_free();
     world_clear(w);
 }

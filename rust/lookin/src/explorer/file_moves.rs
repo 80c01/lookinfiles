@@ -8,8 +8,6 @@ use crate::core::app_paths::app_is_note;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
-use crate::editor::editor_modes::editor_tab_label_update;
-use crate::editor::editor_watch::editor_watch_retarget;
 use crate::explorer::trash_restore::restore;
 use crate::gettext::tr;
 use crate::glib::{self as g, basename, dirname, path_from_bytes};
@@ -70,8 +68,8 @@ fn retarget_editor_tabs(editors: &RefCell<Vec<Tab>>, old: &[u8], new_path: &[u8]
         tab.path.set(Some(&moved));
         tab.is_buffer.set(app_is_note(&moved));
         tab.name.set(Some(basename(&moved)));
-        editor_tab_label_update(tab);
-        editor_watch_retarget(tab);
+        tab.update_label();
+        tab.watch_retarget();
     }
 }
 

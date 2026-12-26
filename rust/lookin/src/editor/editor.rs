@@ -16,27 +16,16 @@ use crate::core::file_types::{
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::{
-    app_window, tab_alive, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_unsaved, tab_view,
-    EditorMoveDirection,
-};
-use crate::editor::editor_modes::{
-    editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status, editor_tab_file_text,
-    editor_tab_label_update,
-};
+use crate::editor::editor_defs::{app_window, tab_alive, EditorMoveDirection};
+use crate::editor::editor_modes::editor_modes_apply_mode;
 use crate::editor::editor_notebooks::{
     after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, notebook_of_page, page_is_movable,
     page_set_draggable, panel_notebooks, split, tab_notebook, target_notebook, update_panel_visibilities,
 };
 use crate::editor::editor_remote::editor_remote_open;
-use crate::editor::editor_tab_menu::editor_tab_label_connect;
-use crate::editor::editor_view::{
-    editor_view_active, editor_view_build, editor_view_keep_handler, editor_view_release, editor_view_twin,
-};
+use crate::editor::editor_view::{editor_view_build, editor_view_twin};
 use crate::editor::editor_watch::WatchSave;
-use crate::editor::editor_watch::{
-    editor_watch_before_save, editor_watch_is_reloading, editor_watch_record, editor_watch_sync_view,
-};
+use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_reloading};
 use crate::editor::file_save::file_save_text;
 use crate::explorer::fs_watch;
 use crate::explorer::nav_history::nav_history_file_opened;
@@ -93,14 +82,14 @@ fn viewer_minimap_update(app: App) {
 
 /// The minimap of tab follows its view
 fn tab_minimap_update(tab: &Tab) {
-    if let Some(m) = tab_minimap(tab) {
+    if let Some(m) = tab.minimap() {
         minimap::update_visibility(&m);
     }
 }
 
 /// The view of the tab's file in use (split: the one focused last)
 fn view_active(tab: &Tab) -> Tab {
-    editor_view_active(tab)
+    tab.active_view()
 }
 
 /// Another view of tab's file, if any
@@ -110,12 +99,12 @@ fn view_twin(editors: &RefCell<Vec<Tab>>, tab: &Tab) -> Option<Tab> {
 
 /// The tab's label shows its name and state
 fn label_update(tab: &Tab) {
-    editor_tab_label_update(tab);
+    tab.update_label();
 }
 
 /// The mode line of tab
 fn status_update(tab: &Tab) {
-    editor_modes_update_status(tab);
+    tab.update_mode_status();
 }
 
 /// A new tab, every field NULL or 0, owned by nobody until editors_update()
@@ -131,7 +120,7 @@ fn tab_alloc(app: App) -> Tab {
 /// Close tab's own state (its widgets released): the memory goes with the
 /// last Tab
 fn tab_finish(tab: &Tab) {
-    editor_modes_free_tab(tab);
+    tab.free_modes();
     tab.path.clear();
     tab.name.clear();
 }
@@ -229,12 +218,12 @@ fn switch_to(app: App, t: &Tab) -> Tab {
     } else {
         show_box(app, app.viewer_box.get(), false);
     }
-    if let (Some(nb), Some(c)) = (&t_nb, tab_container(t)) {
+    if let (Some(nb), Some(c)) = (&t_nb, t.container()) {
         if let Some(page) = nb.page_num(&c) {
             nb.set_current_page(Some(page));
         }
     }
-    if let Some(v) = tab_view(t) {
+    if let Some(v) = t.view() {
         v.grab_focus();
     }
     set_last_focused(app, Some(t));
@@ -244,7 +233,7 @@ fn switch_to(app: App, t: &Tab) -> Tab {
 /// Show or hide the line numbers of tab (None: the current editor tab)
 pub fn editor_toggle_line_numbers(app: App, tab: Option<&Tab>) {
     let Some(tab) = tab.cloned().or_else(|| editor_current(app)) else { return };
-    let Some(view) = tab_view(&tab) else { return };
+    let Some(view) = tab.view() else { return };
     let shown = diff_gutter::line_numbers(&view);
     diff_gutter::set_line_numbers(&view, if shown { -1 } else { 0 });
 }
@@ -264,7 +253,7 @@ pub fn editor_current(app: App) -> Option<Tab> {
     }
 
     for t in &all {
-        if tab_view(t).is_some_and(|v| v.has_focus()) {
+        if t.view().is_some_and(|v| v.has_focus()) {
             set_last_focused(app, Some(t));
             return Some(t.clone());
         }
@@ -297,11 +286,11 @@ pub fn editor_current_tab(app: App) -> Option<Tab> {
 /// user); whether it was written. A note that cannot be written stays
 /// modified, and the status bar says why.
 pub fn editor_save_note(app: App, tab: &Tab) -> bool {
-    if !tab.is_buffer.get() || !tab_unsaved(tab) {
+    if !tab.is_buffer.get() || !tab.is_unsaved() {
         return false;
     }
-    let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return false };
-    match tab_write(tab, &path) {
+    let (Some(path), Some(buffer)) = (tab.path(), tab.buffer()) else { return false };
+    match tab.write_to(&path) {
         Ok(()) => {
             buffer.set_modified(false);
             label_update(tab);
@@ -315,28 +304,28 @@ pub fn editor_save_note(app: App, tab: &Tab) -> bool {
 }
 
 fn notice_not_saved(app: App, tab: &Tab, e: &gtk4::glib::Error) {
-    let msg = crate::glib::printf_strs(
-        &tr("Cannot save %s: %s"),
-        &[or_null(tab_name(tab).as_deref()), e.message().as_bytes()],
-    );
+    let msg =
+        crate::glib::printf_strs(&tr("Cannot save %s: %s"), &[or_null(tab.name().as_deref()), e.message().as_bytes()]);
     notice(app, Some(&msg), false);
 }
 
-/// The buffer of tab changed its modified flag: a note is saved at once, the
-/// tab label and mode line follow
-pub fn on_editor_modified_changed(tab: &Tab) {
-    if let Some(buffer) = tab_buffer(tab) {
-        if tab.is_buffer.get() && buffer.is_modified() && !editor_watch_is_reloading(&buffer) {
-            if !tab.path.is_set() {
-                buffer.set_modified(false); // no file to save (*scratch*)
-            } else if let Some(app) = tab.app.get() {
-                editor_save_note(app, tab);
+impl EditorTab {
+    /// The buffer of tab changed its modified flag: a note is saved at once, the
+    /// tab label and mode line follow
+    pub fn modified_changed(self: &Rc<Self>) {
+        if let Some(buffer) = self.buffer() {
+            if self.is_buffer.get() && buffer.is_modified() && !editor_watch_is_reloading(&buffer) {
+                if !self.path.is_set() {
+                    buffer.set_modified(false); // no file to save (*scratch*)
+                } else if let Some(app) = self.app.get() {
+                    editor_save_note(app, self);
+                }
             }
         }
+        label_update(self);
+        // Mode line flags (Emacs -U:**-, Vim [+]) follow saves right away
+        status_update(self);
     }
-    label_update(tab);
-    // Mode line flags (Emacs -U:**-, Vim [+]) follow saves right away
-    status_update(tab);
 }
 
 /// The language of a file named name (its content type guessed from the
@@ -391,7 +380,7 @@ pub fn open_dedicated(
     }
     if let Some(k) = &keep_focus {
         k.grab_focus();
-    } else if let Some(v) = tab_view(&tab) {
+    } else if let Some(v) = tab.view() {
         v.grab_focus();
         set_last_focused(app, Some(&tab));
     }
@@ -401,9 +390,9 @@ pub fn open_dedicated(
 /// The tab of a file whose saves update the preview, selected or focused,
 /// shows its file there (as saved; a LaTeX document: its PDF when built)
 fn show_tab_in_preview(app: App, tab: &Tab) {
-    let Some(path) = tab_path(tab) else { return };
+    let Some(path) = tab.path() else { return };
     if app.switching_ws.get()
-        || !editor_tab_updates_preview(tab)
+        || !tab.updates_preview()
         || editor_preview_paused(app, Some(&path))
         || preview_path(app).as_deref() == Some(&path)
     {
@@ -430,7 +419,7 @@ fn build_view(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
             show_tab_in_preview(app, &tab);
         }
     });
-    if let Some(view) = tab_view(tab) {
+    if let Some(view) = tab.view() {
         view.add_controller(focus);
     }
 }
@@ -438,32 +427,32 @@ fn build_view(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
 /// Give tab (its view built) a page with a title in target_nb, make it
 /// current and focus it
 fn editor_tab_add_page(app: App, tab: &Tab, target_nb: &gtk4::Notebook) {
-    let name = crate::glib::lossy(&tab_name(tab).unwrap_or_default());
+    let name = crate::glib::lossy(&tab.name().unwrap_or_default());
     let label = file_type_label(&name, Some(""));
     tab.tab_label.set(Some(label.upcast_ref()));
     label_update(tab);
 
-    editor_tab_label_connect(tab);
+    tab.connect_label();
 
-    let Some(container) = tab_container(tab) else { return };
+    let Some(container) = tab.container() else { return };
     let page = target_nb.append_page(&container, Some(&label));
     page_set_draggable(target_nb, &container);
     keep(tab, &label);
     target_nb.set_current_page(Some(page));
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab.view() {
         v.grab_focus();
     }
 
     tab_minimap_update(tab);
 
-    if let Some(buffer) = tab_buffer(tab) {
+    if let Some(buffer) = tab.buffer() {
         let held = Rc::downgrade(tab);
         let id = buffer.connect_modified_changed(move |_| {
             if let Some(tab) = held.upgrade() {
-                on_editor_modified_changed(&tab);
+                tab.modified_changed();
             }
         });
-        editor_view_keep_handler(tab, &buffer, id);
+        tab.view_keep_handler(&buffer, id);
     }
 
     editors_update(&app.editors, tab, true);
@@ -533,7 +522,7 @@ pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
 
     // Already open: switch to its existing tab
     for t in tabs(app) {
-        if tab_path(&t).as_deref() == full {
+        if t.path().as_deref() == full {
             switch_to(app, &t);
             return;
         }
@@ -619,7 +608,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
     build_view(app, &tab, &buffer);
     buffer.set_modified(false);
     editor_tab_add_page(app, &tab, &target_nb);
-    editor_watch_record(&tab);
+    tab.watch_record();
 }
 
 /// Open the buffer named name (a tab without a file), or switch to it
@@ -627,7 +616,7 @@ pub fn open_buffer(app: App, name: &[u8], mode: EditorMode) -> Option<Tab> {
     let target_nb = target_notebook(app)?;
 
     for t in tabs(app) {
-        if t.is_buffer.get() && !t.path.is_set() && tab_name(&t).as_deref() == Some(name) {
+        if t.is_buffer.get() && !t.path.is_set() && t.name().as_deref() == Some(name) {
             return Some(switch_to(app, &t));
         }
     }
@@ -654,8 +643,7 @@ pub fn open_untitled(app: App, nb: Option<&gtk4::Notebook>, mode: EditorMode, ex
     let nb = nb?;
     // The first "Untitled-N" no open tab without a file has
     let fmt = tr("Untitled-%d");
-    let taken =
-        |name: &[u8]| tabs(app).into_iter().any(|t| tab_path(&t).is_none() && tab_name(&t).as_deref() == Some(name));
+    let taken = |name: &[u8]| tabs(app).into_iter().any(|t| t.path().is_none() && t.name().as_deref() == Some(name));
     let mut n: i32 = 1;
     let name = loop {
         let mut name = crate::glib::printf(&fmt, &[crate::glib::Arg::D(n)]);
@@ -686,7 +674,7 @@ pub fn open_untitled(app: App, nb: Option<&gtk4::Notebook>, mode: EditorMode, ex
 pub fn editor_split_tab(app: App, tab: Option<&Tab>, dir: EditorMoveDirection) {
     let Some(tab) = tab.cloned().or_else(|| editor_current(app)) else { return };
     let tab = &tab;
-    if tab_buffer(tab).is_none() || tab_view(tab).is_none() {
+    if tab.buffer().is_none() || tab.view().is_none() {
         return;
     }
     // The preview notebook does not split: the dedicated panel does
@@ -710,10 +698,10 @@ pub fn editor_split_tab(app: App, tab: Option<&Tab>, dir: EditorMoveDirection) {
 
 /// A second view of tab's file in nb, an editor notebook: the new tab
 pub fn add_view(app: App, tab: &Tab, nb: &gtk4::Notebook) -> Option<Tab> {
-    let buffer = tab_buffer(tab)?;
+    let buffer = tab.buffer()?;
     let twin = tab_alloc(app);
-    twin.path.set(tab_path(tab).as_deref());
-    twin.name.set(tab_name(tab).as_deref());
+    twin.path.set(tab.path().as_deref());
+    twin.name.set(tab.name().as_deref());
     twin.nb.set(Some(nb));
     twin.is_buffer.set(tab.is_buffer.get());
     twin.line_ending.set(tab.line_ending.get());
@@ -723,18 +711,18 @@ pub fn add_view(app: App, tab: &Tab, nb: &gtk4::Notebook) -> Option<Tab> {
     build_view(app, &twin, &buffer);
     twin.preview_paused.set(tab.preview_paused.get()); // the views of one file share it
                                                        // The view looks like the one it was split from
-    if let (Some(from), Some(to)) = (tab_view(tab), tab_view(&twin)) {
+    if let (Some(from), Some(to)) = (tab.view(), twin.view()) {
         diff_gutter::set_line_numbers(&to, if diff_gutter::line_numbers(&from) { 0 } else { -1 });
         to.set_wrap_mode(from.wrap_mode());
     }
-    if let Some(to) = tab_minimap(&twin) {
-        minimap::set_view_enabled(&to, tab_minimap(tab).is_some_and(|m| minimap::view_enabled(&m)));
+    if let Some(to) = twin.minimap() {
+        minimap::set_view_enabled(&to, tab.minimap().is_some_and(|m| minimap::view_enabled(&m)));
     }
     editor_tab_add_page(app, &twin, nb);
-    editor_watch_sync_view(&twin);
+    twin.watch_sync_view();
     update_panel_visibilities(app);
     // Both views share the cursor: show it
-    if let Some(v) = tab_view(&twin) {
+    if let Some(v) = twin.view() {
         v.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.3);
     }
     status_update(&twin);
@@ -749,7 +737,7 @@ pub fn editor_close_other_views(app: App, tab: &Tab) -> i32 {
         closed += 1;
     }
     if closed > 0 {
-        if let Some(v) = tab_view(tab) {
+        if let Some(v) = tab.view() {
             set_last_focused(app, Some(tab));
             v.grab_focus();
         }
@@ -761,7 +749,7 @@ pub fn editor_close_other_views(app: App, tab: &Tab) -> i32 {
 pub fn editor_tab_of_path(app: App, path: &[u8]) -> Option<Tab> {
     let want = crate::glib::canonicalize_filename(path, None);
     for t in tabs(app) {
-        let Some(have) = tab_path(&t) else { continue };
+        let Some(have) = t.path() else { continue };
         if crate::glib::canonicalize_filename(&have, None) == want {
             return Some(view_active(&t)); // split: the view in use
         }
@@ -769,20 +757,22 @@ pub fn editor_tab_of_path(app: App, path: &[u8]) -> Option<Tab> {
     None
 }
 
-/// Centre tab's view on its cursor
-pub fn editor_center_cursor(tab: &Tab) {
-    let (Some(view), Some(buffer)) = (tab_view(tab), tab_buffer(tab)) else { return };
-    // scroll_to_mark waits for line validation: works for a tab just opened
-    view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.5);
-    // Centre again once the current event is handled: a later
-    // scroll_mark_onscreen() (the Vim mode after a command) would otherwise
-    // replace the pending scroll and leave the line at the bottom. Before
-    // the next layout (GDK_PRIORITY_REDRAW).
-    gtk4::glib::idle_add_local_full(gtk4::glib::Priority::HIGH_IDLE, move || {
-        let buffer = view.buffer();
+impl EditorTab {
+    /// Centre tab's view on its cursor
+    pub fn center_cursor(self: &Rc<Self>) {
+        let (Some(view), Some(buffer)) = (self.view(), self.buffer()) else { return };
+        // scroll_to_mark waits for line validation: works for a tab just opened
         view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.5);
-        gtk4::glib::ControlFlow::Break
-    });
+        // Centre again once the current event is handled: a later
+        // scroll_mark_onscreen() (the Vim mode after a command) would otherwise
+        // replace the pending scroll and leave the line at the bottom. Before
+        // the next layout (GDK_PRIORITY_REDRAW).
+        gtk4::glib::idle_add_local_full(gtk4::glib::Priority::HIGH_IDLE, move || {
+            let buffer = view.buffer();
+            view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.5);
+            gtk4::glib::ControlFlow::Break
+        });
+    }
 }
 
 /// Open path (when it is not open) with the cursor at line, index (bytes
@@ -790,7 +780,7 @@ pub fn editor_center_cursor(tab: &Tab) {
 pub fn editor_goto(app: App, path: &[u8], line: i32, index: i32) -> Option<Tab> {
     let tab = match editor_tab_of_path(app, path) {
         Some(tab) => {
-            open_file(app, tab_name(&tab).as_deref(), tab_path(&tab).as_deref());
+            open_file(app, tab.name().as_deref(), tab.path().as_deref());
             Some(tab)
         }
         None => {
@@ -802,7 +792,7 @@ pub fn editor_goto(app: App, path: &[u8], line: i32, index: i32) -> Option<Tab> 
         }
     };
     let tab = tab?;
-    let buffer = tab_buffer(&tab)?;
+    let buffer = tab.buffer()?;
 
     let lines = buffer.line_count();
     let line = line.max(0).min(lines - 1);
@@ -822,12 +812,12 @@ pub fn editor_goto(app: App, path: &[u8], line: i32, index: i32) -> Option<Tab> 
     }
     it.set_line_index(index);
     buffer.place_cursor(&it);
-    if let Some(v) = tab_view(&tab) {
+    if let Some(v) = tab.view() {
         v.grab_focus();
     }
     set_last_focused(app, Some(&tab));
     status_update(&tab);
-    editor_center_cursor(&tab);
+    tab.center_cursor();
     Some(tab)
 }
 
@@ -844,7 +834,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: u32) {
     let viewed = preview_path(app);
     if is_preview(app, notebook) && page_num == 0 && viewed.is_some() {
         for t in tabs(app) {
-            if tab_path(&t) != viewed {
+            if t.path() != viewed {
                 continue;
             }
             editor_save_note(app, &t);
@@ -886,7 +876,7 @@ pub fn on_editor_switch_page_changed(app: App, notebook: &gtk4::Notebook, page_n
 /// Whether tab may close: no unsaved change, or the user said so
 pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
     editor_save_note(app, tab);
-    if !tab_unsaved(tab) {
+    if !tab.is_unsaved() {
         return true;
     }
     if view_twin(&app.editors, tab).is_some() {
@@ -896,8 +886,7 @@ pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
     let dlg = AppDialog::new(Some(&tr("Unsaved Changes")), window.as_ref());
     let cancel = dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dlg.add_button(&tr("Close _Without Saving"), ResponseType::Ok);
-    let message =
-        crate::glib::printf_s(&tr("%s has unsaved changes. Close anyway?"), or_null(tab_name(tab).as_deref()));
+    let message = crate::glib::printf_s(&tr("%s has unsaved changes. Close anyway?"), or_null(tab.name().as_deref()));
     let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&message)));
     label.set_wrap(true);
     label.set_max_width_chars(60);
@@ -921,12 +910,12 @@ pub fn editor_close(app: App, tab: &Tab) {
         return;
     }
 
-    let closed_path = tab_path(tab);
+    let closed_path = tab.path();
 
-    editor_view_release(tab);
+    tab.release_view();
 
     // The focus goes back to the pane used before this tab
-    let container = tab_container(tab);
+    let container = tab.container();
     let focus_back = container.as_ref().and_then(|c| focus_route::return_target(app, c));
 
     let nb = if tab.nb.is_set() { tab.nb.get() } else { target_notebook(app) };
@@ -1075,7 +1064,7 @@ pub fn attach_tabs(app: App, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
     let preview = app.notebook.ptr();
     for tab in &editors {
         if tab.tab_label.is_set() && tab.nb.ptr() == preview {
-            if let (Some(nb), Some(c)) = (app.notebook.get(), tab_container(tab)) {
+            if let (Some(nb), Some(c)) = (app.notebook.get(), tab.container()) {
                 nb.append_page(&c, tab.tab_label.get().as_ref());
                 page_set_draggable(&nb, &c);
             }
@@ -1093,7 +1082,7 @@ pub fn confirm_discard_tabs(app: App, editors: &[Tab]) -> bool {
         let buffer = tab.buffer.ptr();
         // the file of a split view: asked once
         let seen = editors[..i].iter().any(|p| p.buffer.ptr() == buffer);
-        if !seen && tab_buffer(tab).is_some_and(|b| b.is_modified()) && !editor_confirm_discard(app, tab) {
+        if !seen && tab.buffer().is_some_and(|b| b.is_modified()) && !editor_confirm_discard(app, tab) {
             return false;
         }
     }
@@ -1118,7 +1107,7 @@ pub fn editor_free_tabs(app: App, editors: Vec<Tab>, detach_first: bool) {
         if app.last_focused().is_some_and(|t| Rc::ptr_eq(&t, &tab)) {
             set_last_focused(app, None);
         }
-        editor_view_release(&tab);
+        tab.release_view();
         tab.container.clear();
         tab.tab_label.clear();
         drop_kept(&tab);
@@ -1162,7 +1151,7 @@ fn dock_page_to_keep(app: App, dedicated: bool) -> Option<gtk4::Widget> {
     }
     {
         let cur = editor_current(app)?;
-        tab_container(&cur)
+        cur.container()
     }
 }
 
@@ -1206,7 +1195,7 @@ pub fn set_dedicated(app: App, dedicated: bool) {
         }
         _ => {
             if let Some(cur) = editor_current(app) {
-                if let Some(v) = tab_view(&cur) {
+                if let Some(v) = cur.view() {
                     v.grab_focus();
                     tab_minimap_update(&cur);
                 }
@@ -1234,18 +1223,18 @@ pub fn editor_save_all_buffers(app: App) {
 /// shown there even when the preview showed another file (a LaTeX document:
 /// its PDF once built).
 pub fn update_preview_after_save(app: App, tab: &Tab) {
-    let path = tab_path(tab);
+    let path = tab.path();
     if editor_preview_paused(app, path.as_deref()) {
         return;
     }
     if preview_path(app) != path {
-        if !editor_tab_updates_preview(tab) || path.as_ref().is_some_and(|p| p.ends_with(b".tex")) {
+        if !tab.updates_preview() || path.as_ref().is_some_and(|p| p.ends_with(b".tex")) {
             latex_build_saved(app, path.as_deref());
             return;
         }
         preview_state_set_raw(app, false);
         preview_state_set_zoom(app, 1.0);
-        preview_state::set_file(app, path.as_deref(), tab_name(tab).as_deref());
+        preview_state::set_file(app, path.as_deref(), tab.name().as_deref());
         preview_state_set_from_editor(app);
         fs_watch::watch_file(app, path.as_deref());
     }
@@ -1258,11 +1247,11 @@ pub fn update_preview_after_save(app: App, tab: &Tab) {
 fn save_current_impl(app: App, check_disk: bool) -> bool {
     let Some(tab) = editor_current(app) else { return false };
     let tab = &tab;
-    let Some(path) = tab_path(tab) else { return false };
+    let Some(path) = tab.path() else { return false };
     if check_disk {
         let act = editor_watch_before_save(app, tab);
         if act != WatchSave::Ok {
-            if let Some(v) = tab_view(tab) {
+            if let Some(v) = tab.view() {
                 v.grab_focus();
             }
             return act == WatchSave::Reloaded;
@@ -1271,18 +1260,18 @@ fn save_current_impl(app: App, check_disk: bool) -> bool {
             return false; // closed while the dialog was up
         }
     }
-    match tab_write(tab, &path) {
+    match tab.write_to(&path) {
         Err(e) => {
             notice_not_saved(app, tab, &e);
         }
         Ok(()) => {
-            if let Some(b) = tab_buffer(tab) {
+            if let Some(b) = tab.buffer() {
                 b.set_modified(false);
             }
             label_update(tab);
             app_emit(app, AppEvent::FilesChanged);
             update_preview_after_save(app, tab);
-            if let Some(v) = tab_view(tab) {
+            if let Some(v) = tab.view() {
                 v.grab_focus();
             }
         }
@@ -1305,25 +1294,27 @@ pub fn editor_save_current_force(app: App) -> bool {
     save_current_impl(app, false)
 }
 
-/// Whether saving tab updates the preview (a file the preview renders)
-pub fn editor_tab_updates_preview(tab: &Tab) -> bool {
-    let Some(path) = tab_path(tab).filter(|_| !tab.is_buffer.get()) else { return false };
-    let name = tab_name(tab).unwrap_or_else(|| path.clone());
-    path.ends_with(b".tex") || file_kind_is_renderable(file_kind_from_name(&name))
+impl EditorTab {
+    /// Whether saving tab updates the preview (a file the preview renders)
+    pub fn updates_preview(self: &Rc<Self>) -> bool {
+        let Some(path) = self.path().filter(|_| !self.is_buffer.get()) else { return false };
+        let name = self.name().unwrap_or_else(|| path.clone());
+        path.ends_with(b".tex") || file_kind_is_renderable(file_kind_from_name(&name))
+    }
 }
 
 /// Whether a tab of path paused its preview updates
 pub fn editor_preview_paused(app: App, path: Option<&[u8]>) -> bool {
     let Some(path) = path else { return false };
-    tabs(app).into_iter().any(|t| t.preview_paused.get() && tab_path(&t).as_deref() == Some(path))
+    tabs(app).into_iter().any(|t| t.preview_paused.get() && t.path().as_deref() == Some(path))
 }
 
 /// Pause (or not) the preview updates of tab's file
 pub fn editor_set_preview_paused(app: App, tab: &Tab, paused: bool) {
-    let Some(path) = tab_path(tab) else { return };
+    let Some(path) = tab.path() else { return };
     // The views of one file share the choice
     for t in tabs(app) {
-        if tab_path(&t).as_deref() == Some(&path) {
+        if t.path().as_deref() == Some(&path) {
             t.preview_paused.set(paused);
         }
     }
@@ -1340,18 +1331,20 @@ pub fn editor_set_all_preview_paused(app: App, paused: bool) {
     }
 }
 
-/// The text of tab as its file holds it
-pub fn tab_file_bytes(tab: &Tab) -> Vec<u8> {
-    editor_tab_file_text(tab)
-}
-
-/// Write the text of tab to path (its file: recorded as saved)
-pub fn tab_write(tab: &Tab, path: &[u8]) -> Result<(), gtk4::glib::Error> {
-    file_save_text(path, &tab_file_bytes(tab))?;
-    if tab_path(tab).as_deref() == Some(path) {
-        editor_watch_record(tab);
+impl EditorTab {
+    /// The text of tab as its file holds it
+    pub fn file_bytes(self: &Rc<Self>) -> Vec<u8> {
+        self.file_text()
     }
-    Ok(())
+
+    /// Write the text of tab to path (its file: recorded as saved)
+    pub fn write_to(self: &Rc<Self>, path: &[u8]) -> Result<(), gtk4::glib::Error> {
+        file_save_text(path, &self.file_bytes())?;
+        if self.path().as_deref() == Some(path) {
+            self.watch_record();
+        }
+        Ok(())
+    }
 }
 
 /// Open full (named name): a page of its own (the hook), else a tab

@@ -7,15 +7,15 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
-use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
-use crate::code::code_outline::{code_outline_collect, code_outline_supported};
+use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
+use crate::code::code_outline::code_outline_collect;
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_scan::code_scan_supported;
 use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path};
+use crate::editor::editor_defs::app_window;
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{printf, utf8_strdown, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -126,7 +126,7 @@ impl Picker {
         let (app, tab) = (self.app, self.tab.upgrade());
         // The picker's tab is open while its dialog is; the dialog is
         // destroyed (the picker with it), then the jump made
-        let path = tab.as_ref().and_then(|t| tab_path(t)).unwrap_or_default();
+        let path = tab.as_ref().and_then(|t| t.path()).unwrap_or_default();
         self.destroy_dialog();
         if let Some(tab) = tab {
             code_nav_jump(app, Some(&tab), &path, line, col);
@@ -208,7 +208,7 @@ fn factory() -> gtk4::SignalListItemFactory {
 
 /// The dialog over the symbols of store
 fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &str) {
-    let title = printf(&tr("Symbols of %s"), &[Arg::S(&tab_name(tab).unwrap_or_else(|| b"(null)".to_vec()))]);
+    let title = printf(&tr("Symbols of %s"), &[Arg::S(&tab.name().unwrap_or_else(|| b"(null)".to_vec()))]);
     let window = app_window(app);
     let dialog = AppDialog::new(Some(&String::from_utf8_lossy(crate::glib::until_nul(&title))), window.as_ref());
     dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
@@ -338,7 +338,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &str) {
 
     // The symbol at or before the cursor is selected first (among the kind
     // chosen)
-    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(buffer) = tab.buffer() else { return };
     let cursor_line = buffer.iter_at_mark(&buffer.get_insert()).line();
     let mut best: u32 = 0;
     for (i, obj) in items(&p.filtered).enumerate() {
@@ -373,7 +373,7 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &str, m
     if entries.is_empty() {
         if let Some(message) = message {
             let scanned =
-                code_nav_is_code(tab) && !code_scan_supported(code_lang_from_name(&tab_path(tab).unwrap_or_default()));
+                tab.code_nav_is_code() && !code_scan_supported(code_lang_from_name(&tab.path().unwrap_or_default()));
             let text =
                 if scanned { tr("No symbol scanner for this language") } else { tr("No symbols found in this file") };
             message(tab, &text);
@@ -410,10 +410,10 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &str, m
 }
 
 pub fn code_symbols_show(app: App, tab: &Tab, message: CodeNavMessageFunc) {
-    if tab_buffer(tab).is_none() || app_window(app).is_none() {
+    if tab.buffer().is_none() || app_window(app).is_none() {
         return;
     }
-    if !code_outline_supported(tab) {
+    if !tab.code_outline_supported() {
         if let Some(message) = message {
             message(tab, &tr("No code navigation for this file type"));
         }

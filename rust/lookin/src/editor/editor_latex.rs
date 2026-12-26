@@ -10,12 +10,8 @@ use crate::code::code_symbol::code_lang_from_name;
 use crate::code::code_symbol::CodeLang;
 use crate::core::app_types::{EditorTab, Tab};
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
-use crate::editor::editor_emacs::emacs_prompt;
-use crate::editor::editor_fold::editor_fold_emacs_prefix;
-use crate::editor::editor_modes::mode_message;
-use crate::editor::editor_modes_private::{mode_state, with_state, EmacsMiniMode, EmacsPrefix};
-use crate::editor::editor_vim::vim_is_inserting;
+use crate::editor::editor_defs::app_window;
+use crate::editor::editor_modes_private::{EmacsMiniMode, EmacsPrefix};
 use crate::gettext::tr;
 use crate::gtk_glue::{connect_edited_after, rust_data, set_rust_data, take_rust_data};
 use crate::latex::latex_edit;
@@ -101,7 +97,7 @@ static LAST_ENV: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None)
 static LAST_COMMAND: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
 
 fn is_latex(tab: &Tab) -> bool {
-    let Some(path) = tab_path(tab) else { return false };
+    let Some(path) = tab.path() else { return false };
     if code_lang_from_name(&path) != CodeLang::Latex {
         return false;
     }
@@ -181,7 +177,7 @@ fn blank_after(it: &TextIter) -> bool {
 fn place_cursor(tab: &Tab, it: &TextIter) {
     let b = buffer_of(tab);
     b.place_cursor(it);
-    if let Some(view) = tab_view(tab) {
+    if let Some(view) = tab.view() {
         view.scroll_mark_onscreen(&b.get_insert());
     }
 }
@@ -332,7 +328,7 @@ fn close_env(tab: &Tab) {
     let text = buffer_text(&b);
     let all = text.as_bytes();
     let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(&text, &cur)) else {
-        mode_message(tab, "No open environment here");
+        tab.mode_message("No open environment here");
         return;
     };
     let indent = line_indent(&iter_at_byte(&b, &text, begin.start));
@@ -385,7 +381,7 @@ fn go_to(tab: &Tab, wher: GoTo) {
         Some(dest) => place_cursor(tab, &iter_at_byte(&b, &text, dest)),
         None => {
             let msg = if wher == GoTo::End { "No closed environment here" } else { "No environment here" };
-            mode_message(tab, msg);
+            tab.mode_message(msg);
         }
     }
 }
@@ -413,7 +409,7 @@ fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
     }
     if !latex_edit::valid_name(&name) {
         let msg = if env { "Not an environment name" } else { "Not a command name" };
-        mode_message(tab, msg);
+        tab.mode_message(msg);
         return false;
     }
     if env {
@@ -434,8 +430,7 @@ fn emacs_ask(tab: &Tab, env: bool) {
     let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
     text.extend_from_slice(&default_name(env));
     text.extend_from_slice(b"): ");
-    emacs_prompt(
-        tab,
+    tab.emacs_prompt(
         &String::from_utf8_lossy(&text),
         "",
         Some(std::rc::Rc::new(on_emacs_answer)),
@@ -503,13 +498,13 @@ fn notepad_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     let shift = state.contains(ModifierType::SHIFT_MASK);
     let alt = state.contains(ModifierType::ALT_MASK);
-    if with_state(tab, |s| s.np_chord_k) == Some(true) {
+    if tab.with_mode_state(|s| s.np_chord_k) == Some(true) {
         // Ctrl+K Ctrl+E: environment; Ctrl+K Ctrl+W: command (other second
         // keys stay the chord's)
         if !ctrl || alt || (!is_letter(keyval, Key::e) && !is_letter(keyval, Key::w)) {
             return false;
         }
-        let status = with_state(tab, |s| {
+        let status = tab.with_mode_state(|s| {
             s.np_chord_k = false;
             s.np_status_label.clone()
         });
@@ -536,7 +531,7 @@ fn notepad_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
 fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     let alt = state.contains(ModifierType::ALT_MASK);
-    if with_state(tab, |s| s.emacs_prefix != EmacsPrefix::None || s.emacs_mini_mode != EmacsMiniMode::None)
+    if tab.with_mode_state(|s| s.emacs_prefix != EmacsPrefix::None || s.emacs_mini_mode != EmacsMiniMode::None)
         != Some(false)
     {
         return false;
@@ -555,15 +550,15 @@ fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
             emacs_ask(tab, false);
         } else if ctrl && is_letter(keyval, Key::f) {
             wait_for(LatexPrefix::CtrlCF);
-            mode_message(tab, "C-c C-f-");
+            tab.mode_message("C-c C-f-");
         } else if !ctrl && !alt && keyval == Key::bracketright {
             close_env(tab);
         } else if !ctrl && !alt && keyval == Key::at {
-            editor_fold_emacs_prefix(tab); // C-c @: hideshow
+            tab.fold_emacs_prefix(); // C-c @: hideshow
         } else if ctrl && is_letter(keyval, Key::g) {
-            mode_message(tab, "Quit");
+            tab.mode_message("Quit");
         } else {
-            mode_message(tab, "C-c: this key is not a LaTeX command");
+            tab.mode_message("C-c: this key is not a LaTeX command");
         }
         return true;
     }
@@ -585,7 +580,7 @@ fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
             Some(name) => wrap_command(tab, name),
             None => {
                 let msg = if ctrl && is_letter(keyval, Key::g) { "Quit" } else { "C-c C-f: C-b, C-i, C-e or C-t" };
-                mode_message(tab, msg);
+                tab.mode_message(msg);
             }
         }
         return true;
@@ -595,7 +590,7 @@ fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     }
     if ctrl && !alt && is_letter(keyval, Key::c) && lv.is_some() {
         wait_for(LatexPrefix::CtrlC);
-        mode_message(tab, "C-c-");
+        tab.mode_message("C-c-");
         return true;
     }
     if ctrl && alt && (is_letter(keyval, Key::a) || is_letter(keyval, Key::e)) {
@@ -623,45 +618,48 @@ fn is_modifier(keyval: Key) -> bool {
     .contains(&keyval)
 }
 
-/// LaTeX keys of the tab (false: not one, left to the mode)
-pub fn editor_latex_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_none() || !tab.buffer.is_set() {
-        return false;
+impl EditorTab {
+    /// LaTeX keys of the tab (false: not one, left to the mode)
+    pub fn latex_handle_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        if is_modifier(keyval) || !is_latex(self) || self.mode_state().is_none() || !self.buffer.is_set() {
+            return false;
+        }
+
+        match self.mode.get() {
+            EditorMode::Notepad => notepad_key(self, keyval, state),
+            EditorMode::Emacs => emacs_key(self, keyval, state),
+            EditorMode::Vim => self.vim_is_inserting() && is_enter(keyval, state) && close_on_enter(self),
+            _ => false,
+        }
     }
 
-    match tab.mode.get() {
-        EditorMode::Notepad => notepad_key(tab, keyval, state),
-        EditorMode::Emacs => emacs_key(tab, keyval, state),
-        EditorMode::Vim => vim_is_inserting(tab) && is_enter(keyval, state) && close_on_enter(tab),
-        _ => false,
+    /// Vim %: the partner of the \begin / \end at pos, moved there (true)
+    pub fn latex_match_pair(self: &Rc<Self>, pos: &mut TextIter) -> bool {
+        if !is_latex(self) {
+            return false;
+        }
+        let b = buffer_of(self);
+        let text = buffer_text(&b);
+        let all = text.as_bytes();
+        let other =
+            latex_edit::token_at(all, byte_of(&text, pos), false).and_then(|tok| latex_edit::partner(all, &tok));
+        let found = other.is_some();
+        if let Some(other) = other {
+            *pos = iter_at_byte(&b, &text, other.start);
+        }
+        found
     }
-}
 
-/// Vim %: the partner of the \begin / \end at pos, moved there (true)
-pub fn editor_latex_match_pair(tab: &Tab, pos: &mut TextIter) -> bool {
-    if !is_latex(tab) {
-        return false;
+    /// Vim :Env [name]; the error to show when it cannot
+    pub fn latex_env_command(self: &Rc<Self>, args: &[u8]) -> Result<(), &'static str> {
+        if !is_latex(self) {
+            return Err(":Env works in LaTeX files only");
+        }
+        if !take_answer(self, args, true) {
+            return Err("E474: Invalid argument");
+        }
+        Ok(())
     }
-    let b = buffer_of(tab);
-    let text = buffer_text(&b);
-    let all = text.as_bytes();
-    let other = latex_edit::token_at(all, byte_of(&text, pos), false).and_then(|tok| latex_edit::partner(all, &tok));
-    let found = other.is_some();
-    if let Some(other) = other {
-        *pos = iter_at_byte(&b, &text, other.start);
-    }
-    found
-}
-
-/// Vim :Env [name]; the error to show when it cannot
-pub fn editor_latex_env_command(tab: &Tab, args: &[u8]) -> Result<(), &'static str> {
-    if !is_latex(tab) {
-        return Err(":Env works in LaTeX files only");
-    }
-    if !take_answer(tab, args, true) {
-        return Err("E474: Invalid argument");
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -722,7 +720,7 @@ fn mirror(b: &TextBuffer, lv: &LatexView, at: &mut TextIter) {
         return;
     }
     let Some(tab) = lv.tab.upgrade() else { return };
-    let vim_undoing = || with_state(&tab, |s| s.vim.as_ref().is_some_and(|e| e.undoing.get())) == Some(true);
+    let vim_undoing = || tab.with_mode_state(|s| s.vim.as_ref().is_some_and(|e| e.undoing.get())) == Some(true);
     if REPLAYING.load(Ordering::Relaxed) > 0 || vim_undoing() {
         lv.linked.set(false);
         return;
@@ -760,69 +758,71 @@ thread_local! {
     static VIEWS: RefCell<Vec<(usize, gtk4::glib::WeakRef<gtk4::TextView>)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The tab goes away: its view (which may stay alive a while) forgets the
-/// LaTeX state, which points to the tab
-pub fn editor_latex_detach(tab: &Tab) {
-    let views: Vec<_> = VIEWS.with(|v| {
-        let mut v = v.borrow_mut();
-        let (gone, kept) = v.drain(..).partition(|(t, _)| *t == Rc::as_ptr(tab) as usize);
-        *v = kept;
-        gone
-    });
-    for (_, view) in views {
-        if let Some(view) = view.upgrade() {
-            drop(take_rust_data::<_, LatexView>(&view, VIEW_KEY));
+impl EditorTab {
+    /// The tab goes away: its view (which may stay alive a while) forgets the
+    /// LaTeX state, which points to the tab
+    pub fn latex_detach(self: &Rc<Self>) {
+        let views: Vec<_> = VIEWS.with(|v| {
+            let mut v = v.borrow_mut();
+            let (gone, kept) = v.drain(..).partition(|(t, _)| *t == Rc::as_ptr(self) as usize);
+            *v = kept;
+            gone
+        });
+        for (_, view) in views {
+            if let Some(view) = view.upgrade() {
+                drop(take_rust_data::<_, LatexView>(&view, VIEW_KEY));
+            }
         }
     }
-}
 
-/// The LaTeX state of the tab's view (once per view)
-pub fn editor_latex_attach(tab: &Tab) {
-    let (Some(view), Some(buffer)) = (tab.view.get(), tab_buffer(tab)) else { return };
-    if view_of(tab).is_some() {
-        return;
-    }
-    set_rust_data(
-        &view,
-        VIEW_KEY,
-        Rc::new(LatexView {
-            tab: Rc::downgrade(tab),
-            buffer: buffer.clone(),
-            own: NameMarks::default(),
-            other: NameMarks::default(),
-            linked: Cell::new(false),
-            prefix: Cell::new(LatexPrefix::None),
-        }),
-    );
-    VIEWS.with(|v| v.borrow_mut().push((Rc::as_ptr(tab) as usize, view.downgrade())));
-    // Disconnected once the view is disposed
-    let weak = view.downgrade();
-    let state = move || weak.upgrade().and_then(|view| rust_data::<_, LatexView>(&view, VIEW_KEY));
-    let moved = state.clone();
-    let on_cursor = gtk4::glib::RustClosure::new_local(move |values| {
-        if let (Some(b), Some(lv)) = (values.first().and_then(|v| v.get::<TextBuffer>().ok()), moved()) {
-            on_cursor_moved(&b, &lv);
+    /// The LaTeX state of the tab's view (once per view)
+    pub fn latex_attach(self: &Rc<Self>) {
+        let (Some(view), Some(buffer)) = (self.view.get(), self.buffer()) else { return };
+        if view_of(self).is_some() {
+            return;
         }
-        None
-    });
-    view.watch_closure(&on_cursor);
-    buffer.connect_closure("notify::cursor-position", false, on_cursor);
-    // After the edit (the caller's iterators are made valid again), inside
-    // its user action: one undo step for both names
-    connect_edited_after(&buffer, &view, move |b, at| {
-        if let Some(lv) = state() {
-            mirror(b, &lv, at);
-        }
-    });
-    if rust_data::<_, ()>(&buffer, VIEW_KEY).is_none() {
-        // Once per buffer: around GTK's undo and redo (Notepad, Emacs)
-        set_rust_data(&buffer, VIEW_KEY, Rc::new(()));
-        for signal in ["undo", "redo"] {
-            for (after, step) in [(false, 1), (true, -1)] {
-                buffer.connect_local(signal, after, move |_| {
-                    REPLAYING.fetch_add(step, Ordering::Relaxed);
-                    None
-                });
+        set_rust_data(
+            &view,
+            VIEW_KEY,
+            Rc::new(LatexView {
+                tab: Rc::downgrade(self),
+                buffer: buffer.clone(),
+                own: NameMarks::default(),
+                other: NameMarks::default(),
+                linked: Cell::new(false),
+                prefix: Cell::new(LatexPrefix::None),
+            }),
+        );
+        VIEWS.with(|v| v.borrow_mut().push((Rc::as_ptr(self) as usize, view.downgrade())));
+        // Disconnected once the view is disposed
+        let weak = view.downgrade();
+        let state = move || weak.upgrade().and_then(|view| rust_data::<_, LatexView>(&view, VIEW_KEY));
+        let moved = state.clone();
+        let on_cursor = gtk4::glib::RustClosure::new_local(move |values| {
+            if let (Some(b), Some(lv)) = (values.first().and_then(|v| v.get::<TextBuffer>().ok()), moved()) {
+                on_cursor_moved(&b, &lv);
+            }
+            None
+        });
+        view.watch_closure(&on_cursor);
+        buffer.connect_closure("notify::cursor-position", false, on_cursor);
+        // After the edit (the caller's iterators are made valid again), inside
+        // its user action: one undo step for both names
+        connect_edited_after(&buffer, &view, move |b, at| {
+            if let Some(lv) = state() {
+                mirror(b, &lv, at);
+            }
+        });
+        if rust_data::<_, ()>(&buffer, VIEW_KEY).is_none() {
+            // Once per buffer: around GTK's undo and redo (Notepad, Emacs)
+            set_rust_data(&buffer, VIEW_KEY, Rc::new(()));
+            for signal in ["undo", "redo"] {
+                for (after, step) in [(false, 1), (true, -1)] {
+                    buffer.connect_local(signal, after, move |_| {
+                        REPLAYING.fetch_add(step, Ordering::Relaxed);
+                        None
+                    });
+                }
             }
         }
     }

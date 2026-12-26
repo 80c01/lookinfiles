@@ -30,11 +30,10 @@ use crate::editor::editor::{
     editor_close_tab, editor_confirm_discard_workspace, editor_current_tab, editor_toggle_line_numbers,
 };
 use crate::editor::editor_defs::EditorMoveDirection;
-use crate::editor::editor_modes::{editor_modes_cancel_pending, editor_modes_claims_key};
+use crate::editor::editor_modes::editor_modes_claims_key;
 use crate::editor::editor_notebooks::{editor_move_tab_direction, move_page_direction, panel_notebooks};
 use crate::editor::editor_save::editor_save_soon;
 use crate::editor::editor_swap::editor_swap_active;
-use crate::editor::editor_tagbar::editor_tagbar_list;
 use crate::explorer::file_list_nav::toggle_remote_view;
 use crate::games::games::games_tab_close_shown;
 use crate::gettext::tr;
@@ -85,7 +84,7 @@ fn on_window_notify_focus_widget(app: App) {
     let open = app.editors.borrow().clone(); // no borrow held in the loop
     for t in open {
         if t.container.get().is_some_and(|c| !focus.as_ref().is_some_and(|f| f.is_ancestor(&c))) {
-            editor_modes_cancel_pending(&t);
+            t.cancel_pending_keys();
         }
     }
     // The editor mode shown in the status bar follows the focused panel
@@ -103,7 +102,7 @@ pub fn wire_focus_tracking(app: App) {
 /// The tagbar list on screen in page (editor tab, notebook tab or preview)
 fn page_tagbar(app: App, page: &gtk4::Widget) -> Option<gtk4::Widget> {
     let list = match focus_route::page_tab(app, page) {
-        Some(tab) => editor_tagbar_list(&tab).map(|l| l.upcast()),
+        Some(tab) => tab.tagbar_list().map(|l| l.upcast()),
         None => ipynb_tab_tagbar_list(page).or_else(|| preview_tagbar_list(app).map(|l| l.upcast())),
     };
     list.filter(|l| l.is_mapped() && l.is_ancestor(page))

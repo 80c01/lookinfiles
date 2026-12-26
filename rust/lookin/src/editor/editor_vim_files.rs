@@ -7,16 +7,14 @@ use crate::code::code_index::code_index_project_root;
 use crate::code::code_nav::{code_nav_jump, code_nav_remember};
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::{App, Tab};
 use crate::core::{remote_path, text_encoding, vfs};
-use crate::editor::editor::{editor_close, editor_open, editor_save_current_force, tab_write};
-use crate::editor::editor_defs::{
-    app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path, tab_unsaved,
-};
-use crate::editor::editor_modes::{editor_save_tab_as, editor_tab_label_update};
+use crate::editor::editor::{editor_close, editor_open, editor_save_current_force};
+use crate::editor::editor_defs::{app_base_dir, tab_alive};
+use crate::editor::editor_modes::editor_save_tab_as;
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::editor_view::editor_view_twin;
-use crate::editor::editor_watch::editor_watch_disk_changed;
 use crate::editor::file_save::file_save_text;
 use crate::glib::{basename, dirname, path_bytes, path_from_bytes};
 use crate::vim::vim_error::VimError;
@@ -29,8 +27,10 @@ pub type ExError = VimError;
 /// What to say of a file written (empty: already said)
 type Written = Result<String, ExError>;
 
-pub fn tab_is_modified(tab: &Tab) -> bool {
-    tab_buffer(tab).is_some_and(|b| b.is_modified())
+impl EditorTab {
+    pub fn is_modified(self: &Rc<Self>) -> bool {
+        self.buffer().is_some_and(|b| b.is_modified())
+    }
 }
 
 /// As Vim counts them: the lines and the bytes written, final line break
@@ -61,7 +61,7 @@ fn find_named(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
     if path_from_bytes(name).has_root() {
         return Some(name.to_vec()).filter(|p| is_file(p));
     }
-    let file = tab_path(tab);
+    let file = tab.path();
     let root = file.as_deref().and_then(code_index_project_root);
     let mut dirs = Vec::new();
     if let Some(file) = file {
@@ -95,7 +95,7 @@ pub fn open_named(tab: &Tab, name: &[u8], line: Option<i32>) -> bool {
             code_nav_jump(app, Some(&tab), &path, (line - 1).max(0), 0);
             return;
         }
-        if let (Some(file), Some(b)) = (tab_path(&tab), tab_buffer(&tab)) {
+        if let (Some(file), Some(b)) = (tab.path(), tab.buffer()) {
             let it = b.iter_at_mark(&b.get_insert());
             code_nav_remember(app, &file, it.line(), it.line_index());
         }
@@ -107,7 +107,7 @@ pub fn open_named(tab: &Tab, name: &[u8], line: Option<i32>) -> bool {
 /// E13 when path is another file than the tab's and exists
 fn check_new(tab: &Tab, path: &[u8], force: bool) -> Result<(), ExError> {
     let exists = || vfs::vfs_file_test(path, glib::ffi::G_FILE_TEST_EXISTS as i32);
-    if !force && tab_path(tab).as_deref() != Some(path) && exists() {
+    if !force && tab.path().as_deref() != Some(path) && exists() {
         return Err("E13: File exists (add ! to override)".into());
     }
     Ok(())
@@ -126,30 +126,30 @@ pub fn save_as(tab: &Tab, name: &[u8], force: bool) -> Result<(), ExError> {
 
 /// The tab's own file
 fn save_own(app: App, tab: &Tab, force: bool) -> Written {
-    let Some(file) = tab_path(tab) else { return Err("E32: No file name".into()) };
-    if !force && editor_watch_disk_changed(tab, None) {
+    let Some(file) = tab.path() else { return Err("E32: No file name".into()) };
+    if !force && tab.watch_disk_changed(None) {
         return Err("WARNING: The file has been changed since reading it!!! (use :w! to override)".into());
     }
     app.set_last_focused(Some(tab));
     editor_save_current_force(app);
-    if tab_is_modified(tab) {
+    if tab.is_modified() {
         return Err([b"E212: Cannot open file for writing: ".as_slice(), &file].concat().into());
     }
-    let Some(b) = tab_buffer(tab) else { return Ok(String::new()) };
+    let Some(b) = tab.buffer() else { return Ok(String::new()) };
     let (s, t) = b.bounds();
-    let bytes = b.text(&s, &t, true).len() + tab_final_break(tab).len();
-    Ok(report(&tab_name(tab).unwrap_or_else(|| b"(null)".to_vec()), b.line_count(), bytes))
+    let bytes = b.text(&s, &t, true).len() + tab.final_break().len();
+    Ok(report(&tab.name().unwrap_or_else(|| b"(null)".to_vec()), b.line_count(), bytes))
 }
 
 /// The lines l1 to l2 as the file has them; fixeol: the last one of the
 /// text gets a line break
 fn lines_text(tab: &Tab, l1: i32, l2: i32, fixeol: bool) -> Vec<u8> {
-    let Some(b) = tab_buffer(tab) else { return Vec::new() };
+    let Some(b) = tab.buffer() else { return Vec::new() };
     let start = b.iter_at_line(l1).unwrap_or_else(|| b.start_iter());
     let next = b.iter_at_line(l2 + 1).filter(|_| l2 + 1 < b.line_count());
     let mut text = b.text(&start, &next.unwrap_or_else(|| b.end_iter()), true).as_bytes().to_vec();
     if next.is_none() {
-        let fb = tab_final_break(tab);
+        let fb = tab.final_break();
         if fb.is_empty() && fixeol && b.char_count() > 0 {
             text.extend_from_slice(text_encoding::line_break(tab.line_ending.get().map(str::as_bytes)).as_bytes());
         }
@@ -165,8 +165,8 @@ pub fn write(tab: &Tab, lines: Option<(i32, i32)>, name: &[u8], force: bool, fix
     if name.starts_with(b"!") || name.starts_with(b">>") {
         return Err("E492: :wq !command and :w >>file are not supported".into());
     }
-    let path = if name.is_empty() { tab_path(tab) } else { Some(named_path(app, tab, name)?) };
-    let own = name.is_empty() || path == tab_path(tab);
+    let path = if name.is_empty() { tab.path() } else { Some(named_path(app, tab, name)?) };
+    let own = name.is_empty() || path == tab.path();
     if own {
         if lines.is_some() {
             // The file would lose the other lines, still in the tab
@@ -175,11 +175,11 @@ pub fn write(tab: &Tab, lines: Option<(i32, i32)>, name: &[u8], force: bool, fix
         return save_own(app, tab, force);
     }
     let path = path.unwrap_or_default();
-    if lines.is_none() && tab_path(tab).is_none() {
+    if lines.is_none() && tab.path().is_none() {
         return save_as(tab, name, force).map(|()| String::new()); // the text gets its file
     }
     check_new(tab, &path, force)?;
-    let last = tab_buffer(tab).map_or(0, |b| b.line_count() - 1);
+    let last = tab.buffer().map_or(0, |b| b.line_count() - 1);
     let (l1, l2) = lines.unwrap_or((0, last));
     let text = lines_text(tab, l1, l2, fixeol);
     if let Err(e) = file_save_text(&path, &text) {
@@ -208,11 +208,11 @@ pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
     // A view of a split file closes: the other views keep the changes
     let Some(app) = tab.app.get() else { return Err(ExError::default()) };
     let twin = editor_view_twin(&app.editors, tab).is_some();
-    if !twin && !force && tab_unsaved(tab) {
+    if !twin && !force && tab.is_unsaved() {
         return Err("E37: No write since last change (add ! to override)".into());
     }
     if force && !twin {
-        if let Some(b) = tab_buffer(tab) {
+        if let Some(b) = tab.buffer() {
             b.set_modified(false);
         }
     }
@@ -223,33 +223,33 @@ pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
 /// The tabs of the workspace with unsaved changes (a split file: each view)
 fn unsaved(app: App) -> Vec<Tab> {
     let open = app.editors.borrow().clone();
-    open.into_iter().filter(|t| tab_unsaved(t)).collect()
+    open.into_iter().filter(|t| t.is_unsaved()).collect()
 }
 
 fn shown_name(tab: &Tab) -> Vec<u8> {
-    tab_name(tab).unwrap_or_else(|| b"[No Name]".to_vec())
+    tab.name().unwrap_or_else(|| b"[No Name]".to_vec())
 }
 
 /// The file of a tab that is not the current one: neither the focus nor the
 /// preview moves to it
 fn save_other(tab: &Tab, force: bool) -> Result<(), ExError> {
-    let Some(file) = tab_path(tab) else {
+    let Some(file) = tab.path() else {
         return Err([b"E141: No file name for buffer ".as_slice(), &shown_name(tab)].concat().into());
     };
-    if !force && editor_watch_disk_changed(tab, None) {
+    if !force && tab.watch_disk_changed(None) {
         return Err([b"WARNING: ".as_slice(), &file, b" has been changed since reading it!!! (use :wa! to override)"]
             .concat()
             .into());
     }
-    if let Err(e) = tab_write(tab, &file) {
+    if let Err(e) = tab.write_to(&file) {
         return Err([b"E212: Cannot open file for writing: ".as_slice(), &file, b": ", e.message().as_bytes()]
             .concat()
             .into());
     }
-    if let Some(b) = tab_buffer(tab) {
+    if let Some(b) = tab.buffer() {
         b.set_modified(false);
     }
-    editor_tab_label_update(tab);
+    tab.update_label();
     Ok(())
 }
 
@@ -259,7 +259,7 @@ pub fn write_all(tab: &Tab, force: bool) -> Written {
     let Some(app) = tab.app.get() else { return Err(ExError::default()) };
     let mut error = None;
     let mut written = 0;
-    let own = tab_unsaved(tab);
+    let own = tab.is_unsaved();
     if own {
         // The current one as :w does
         match save_own(app, tab, force) {
@@ -270,7 +270,7 @@ pub fn write_all(tab: &Tab, force: bool) -> Written {
     let mut others = 0;
     for other in unsaved(app) {
         // The views of a file share its buffer: saved once
-        if !tab_is_modified(&other) || other.buffer.ptr() == tab.buffer.ptr() {
+        if !other.is_modified() || other.buffer.ptr() == tab.buffer.ptr() {
             continue;
         }
         match save_other(&other, force) {
@@ -303,7 +303,7 @@ pub fn close_all(tab: &Tab, force: bool) -> Result<(), ExError> {
     }
     let open = app.editors.borrow().clone();
     for t in &open {
-        if let Some(b) = tab_buffer(t).filter(|_| force) {
+        if let Some(b) = t.buffer().filter(|_| force) {
             b.set_modified(false);
         }
         defer_close(t);

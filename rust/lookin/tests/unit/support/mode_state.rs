@@ -2,7 +2,7 @@
 //! in a tab and still read and written by the suite.
 
 use lookin::core::app_types::{EditorTab, Tab};
-use lookin::editor::editor_modes_private::{mode_state, mode_state_put, EditorModeState, ModeState};
+use lookin::editor::editor_modes_private::{EditorModeState, ModeState};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -35,12 +35,12 @@ impl Planted {
 
     /// The mode state of tab, made by the program
     pub fn of(tab: &Tab) -> Planted {
-        Planted(mode_state(tab).expect("a mode state"))
+        Planted(tab.mode_state().expect("a mode state"))
     }
 
     /// Make it the mode state of tab
     pub fn plant(&self, tab: &EditorTab) {
-        mode_state_put(tab, self.0.clone());
+        tab.mode_state_put(self.0.clone());
     }
 
     /// The state itself, shared

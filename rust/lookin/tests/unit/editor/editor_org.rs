@@ -5,7 +5,7 @@
 //! timestamps, templates, the prompts (dates, tags, links, regexps), links
 //! opened, navigation, the C-c prefixes and their messages, the keys
 //! claimed, the M-x names, the tab label updated (the real
-//! editor_tab_label_update()). The files opened are seen by the editor's
+//! EditorTab::update_label()). The files opened are seen by the editor's
 //! open hook, the URI launcher and the clock go through their hooks, the
 //! Emacs minibuffer is real; Vim tabs have a real engine (Insert mode
 //! unless set otherwise).
@@ -23,12 +23,7 @@ use gtk4::{Label, TextBuffer, TextView, Window};
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::editor::editor_emacs::emacs_build_ui;
-use lookin::editor::editor_modes_private::{mode_state_take, EmacsMiniMode, EmacsPrefix, ModeState};
-use lookin::editor::editor_org::{
-    orgmode_editor_add_command_names, orgmode_editor_claims_key, orgmode_editor_command, orgmode_editor_handle_key,
-    orgmode_editor_init, orgmode_editor_is_org, orgmode_editor_reset_visibility,
-};
+use lookin::editor::editor_modes_private::{EmacsMiniMode, EmacsPrefix, ModeState};
 use lookin::test_hooks;
 use lookin::vim::vim_engine::{feed as vim_feed, reset as vim_reset, VimEngine};
 use std::cell::RefCell;
@@ -190,7 +185,7 @@ fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
         s.tab = std::rc::Rc::downgrade(&tab);
         s.np_status_label = Some(Label::new(None));
         s.vim_cl_echo = Some(Label::new(None));
-        emacs_build_ui(&tab, s);
+        tab.emacs_build_ui(s);
     });
     CUR.set(Some(st.state()));
     events_clear();
@@ -240,15 +235,15 @@ fn cursor_is(w: &World, line: i32, col: i32) {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(mods))
+    w.tab.org_handle_key(gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn claims(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_claims_key(&w.tab, gdk_key(keyval as u32), gdk_mods(mods))
+    w.tab.org_claims_key(gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn command(w: &World, name: &str) -> bool {
-    orgmode_editor_command(&w.tab, name)
+    w.tab.org_command(name)
 }
 
 /// C-c then a key (with Ctrl or not)
@@ -291,25 +286,25 @@ fn is_org() {
         return;
     }
     let w = &world_new("a.org", EditorMode::Notepad, "");
-    assert!(orgmode_editor_is_org(&w.tab));
+    assert!(w.tab.is_org());
     w.tab.text_mode.set(true);
-    assert!(!orgmode_editor_is_org(&w.tab));
+    assert!(!w.tab.is_org());
     w.tab.mode.set(EditorMode::Orgmode);
-    assert!(orgmode_editor_is_org(&w.tab));
+    assert!(w.tab.is_org());
     w.tab.mode.set(EditorMode::Emacs);
     w.tab.text_mode.set(false);
     w.tab.name.set(Some(b"a.txt"));
-    assert!(!orgmode_editor_is_org(&w.tab));
+    assert!(!w.tab.is_org());
     w.tab.name.clear();
-    assert!(!orgmode_editor_is_org(&w.tab));
+    assert!(!w.tab.is_org());
     // Not Org: keys, commands and names are not taken
     assert!(!key(w, gd::GDK_KEY_Tab, 0));
     assert!(!command(w, "org-cycle"));
     let mut names: Vec<String> = Vec::new();
-    orgmode_editor_add_command_names(&w.tab, &mut names);
+    w.tab.org_add_command_names(&mut names);
     assert_eq!(names.len(), 0);
     w.tab.mode.set(EditorMode::Orgmode);
-    orgmode_editor_add_command_names(&w.tab, &mut names);
+    w.tab.org_add_command_names(&mut names);
     assert_eq!(names.len(), 44);
     let name = |i: usize| Some(names[i].as_str());
     assert_eq!(name(0), Some("org-cycle"));
@@ -317,7 +312,7 @@ fn is_org() {
     assert_eq!(name(43), Some("org-table-align"));
     assert!(!command(w, "org-nothing"));
     // No mode state: no key
-    mode_state_take(&w.tab);
+    w.tab.mode_state_take();
     assert!(!key(w, gd::GDK_KEY_Tab, 0));
     assert!(!claims(w, gd::GDK_KEY_Left, gd::GDK_ALT_MASK));
     world_free(w);
@@ -342,7 +337,7 @@ fn folding() {
     }
     let w = &world_new("a.org", EditorMode::Orgmode, DOC);
     cursor_at(w, 4, 0);
-    orgmode_editor_init(&w.tab);
+    w.tab.org_init();
     assert_hidden(w, "0011101111");
     cursor_is(w, 1, 0); // the cursor left the hidden lines
                         // TAB on a folded heading: its children, then the subtree, then folded
@@ -395,17 +390,17 @@ fn folding() {
     // Text mode: reset shows everything
     w.tab.text_mode.set(true);
     w.tab.mode.set(EditorMode::Emacs);
-    orgmode_editor_reset_visibility(&w.tab);
+    w.tab.org_reset_visibility();
     assert_hidden(w, "0000000000");
     world_free(w);
 
     // An empty heading, #+STARTUP: content, Vim and Notepad messages
     let w = &world_new("a.org", EditorMode::Vim, "#+STARTUP: content\n* A\n* B\nx\n** C\ny");
-    orgmode_editor_init(&w.tab);
+    w.tab.org_init();
     assert_hidden(w, "000101");
     cursor_at(w, 1, 0);
     assert!(key(w, gd::GDK_KEY_Tab, 0));
-    assert_eq!(label_text(w.st.vim_cl_echo.as_ref().unwrap()), "EMPTY ENTRY"); // vim_echo
+    assert_eq!(label_text(w.st.vim_cl_echo.as_ref().unwrap()), "EMPTY ENTRY"); // EditorTab::vim_echo
     w.tab.mode.set(EditorMode::Notepad);
     cursor_at(w, 2, 0);
     assert!(key(w, gd::GDK_KEY_Tab, 0));
@@ -415,7 +410,7 @@ fn folding() {
     // OVERVIEW folds only the level-1 subtrees; the cursor in a deep fold
     // reveals every parent
     let w = &world_new("a.org", EditorMode::Orgmode, "#+STARTUP: overview\n** X\nx\n* A\n** B\n*** C\nc");
-    orgmode_editor_init(&w.tab);
+    w.tab.org_init();
     assert_hidden(w, "0000111");
     cursor_at(w, 6, 0);
     assert_hidden(w, "0000000");
@@ -430,7 +425,7 @@ fn structure() {
     let shift = gd::GDK_SHIFT_MASK;
     let ctrl = gd::GDK_CONTROL_MASK;
     let w = &world_new("a.org", EditorMode::Orgmode, "* A\na\n** B\n* C\nc");
-    orgmode_editor_reset_visibility(&w.tab);
+    w.tab.org_reset_visibility();
     command(w, "org-show-all");
     // Demote a heading, then its subtree
     cursor_at(w, 0, 2);

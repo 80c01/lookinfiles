@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{app_base_dir, tab_path};
+use crate::editor::editor_defs::app_base_dir;
 use crate::editor::editor_vim_files::ExError;
 use crate::glib::{dirname, path_from_bytes};
 use crate::vim::vim_engine::VimEngine;
@@ -50,7 +50,7 @@ pub fn source_file(tab: &Tab, e: &VimEngine, args: &[u8]) -> Result<(), ExError>
     let path = match name.strip_prefix("~/") {
         Some(rest) => gtk4::glib::home_dir().join(rest),
         None => {
-            let dir = tab_path(tab).map(|p| dirname(&p)).or_else(|| tab.app.get().and_then(app_base_dir));
+            let dir = tab.path().map(|p| dirname(&p)).or_else(|| tab.app.get().and_then(app_base_dir));
             path_from_bytes(&dir.unwrap_or_default()).join(name)
         }
     };

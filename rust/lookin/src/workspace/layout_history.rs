@@ -11,9 +11,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_held};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
-use crate::editor::editor_tagbar::{
-    editor_tagbar_states_restore, editor_tagbar_states_same, editor_tagbar_states_take, EditorTagbarStates,
-};
+use crate::editor::editor_tagbar::{editor_tagbar_states_restore, editor_tagbar_states_take, EditorTagbarStates};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_snapshot_restore, term_snapshot_same_panes, term_snapshot_take, TermSnapshot};
 use crate::widgets::panels::panels_resizing;
@@ -155,7 +153,7 @@ fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
     if !editor_snapshot_same_panes(&a.editor, &b.editor) {
         return false;
     }
-    if !editor_tagbar_states_same(&a.tagbars, &b.tagbars) {
+    if !a.tagbars.same_as(&b.tagbars) {
         return false;
     }
     #[cfg(have_vte)]

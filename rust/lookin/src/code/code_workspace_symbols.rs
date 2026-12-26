@@ -21,7 +21,7 @@ use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, tab_buffer, tab_path};
+use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive};
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, canonicalize_filename, path_bytes, printf, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -227,7 +227,7 @@ fn snapshot_open_buffers(app: App) -> CodeTexts {
         if t.is_buffer.get() {
             continue;
         }
-        let (Some(path), Some(buffer)) = (tab_path(&t), tab_buffer(&t)) else { continue };
+        let (Some(path), Some(buffer)) = (t.path(), t.buffer()) else { continue };
         let (s, e) = buffer.bounds();
         texts.insert(canonicalize_filename(&path, None), buffer.text(&s, &e, true).as_bytes().to_vec());
     }
@@ -293,7 +293,7 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, qu
             break;
         }
         taken += 1;
-        let tab_path = tab_path(tab);
+        let tab_path = tab.path();
         let path = s.path.as_deref().or(tab_path.as_deref()).unwrap_or_default();
         let detail = match (&s.detail, &s.container) {
             (Some(d), Some(c)) => Some(printf(&tr("%1$s · in %2$s"), &[Arg::S(d.as_bytes()), Arg::S(c.as_bytes())])),
@@ -411,7 +411,7 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
         return;
     }
     let Some(root) =
-        code_index_project_root(&tab.and_then(|t| tab_path(t)).or_else(|| app_base_dir(app)).unwrap_or_default())
+        code_index_project_root(&tab.and_then(|t| t.path()).or_else(|| app_base_dir(app)).unwrap_or_default())
     else {
         if let (Some(message), Some(tab)) = (message, tab) {
             message(tab, &tr("No project folder open"));
@@ -457,7 +457,7 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
             app,
             tab: tab.map_or_else(Weak::new, Rc::downgrade),
             root,
-            lang: tab.and_then(|t| tab_path(t)).map_or(CodeLang::None, |p| code_lang_from_name(&p)),
+            lang: tab.and_then(|t| t.path()).map_or(CodeLang::None, |p| code_lang_from_name(&p)),
             dialog: dialog.downgrade(),
             entry: entry.clone(),
             kinds,

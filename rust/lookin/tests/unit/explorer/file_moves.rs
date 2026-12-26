@@ -24,7 +24,6 @@ use lookin::core::app_events::notice_get;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
-use lookin::editor::editor_watch::{editor_watch_disk_changed, editor_watch_record};
 use lookin::explorer::file_moves::*;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
@@ -302,12 +301,12 @@ fn watch() {
     tab.app.set(Some(app));
     let buffer = gtk4::TextBuffer::new(None);
     tab.buffer.set(Some(&buffer));
-    editor_watch_record(&tab);
+    tab.watch_record();
     std::fs::write(&w1, "longer text").unwrap();
-    assert!(editor_watch_disk_changed(&tab, None));
+    assert!(tab.watch_disk_changed(None));
     assert!(rename_p(app, &w1, &w2, &mut Err::new()));
     assert_eq!(path(&tab).as_deref(), Some(w2.as_str()));
-    assert!(!editor_watch_disk_changed(&tab, None)); // read again at the rename
+    assert!(!tab.watch_disk_changed(None)); // read again at the rename
     let _ = std::fs::remove_file(&w2);
 }
 

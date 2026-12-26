@@ -31,10 +31,8 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::{self, editor_close_tab, editor_set_open_hook};
-use lookin::editor::editor_defs::tab_buffer;
-use lookin::editor::editor_modes_private::{mode_state_take, EditorModeState};
-use lookin::editor::editor_vim::*;
-use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record, editor_watch_retarget};
+use lookin::editor::editor_modes_private::EditorModeState;
+use lookin::editor::editor_watch::editor_watch_free;
 use lookin::gtk_glue::get_data_ptr;
 use lookin::vim::vim_engine::{reset as engine_reset, VimEngine, VimOptions};
 use lookin::vim::vim_engine_ex::cmdline_cancel;
@@ -144,7 +142,7 @@ fn tab_id(tab: Option<&Tab>) -> &'static str {
 
 /// The cursor of the tab's engine
 fn vim_cursor_get(t: &Tab) -> TextIter {
-    vim_cursor(t).expect("the tab has its engine")
+    t.vim_cursor().expect("the tab has its engine")
 }
 
 fn add_view(w: &World, window: bool) {
@@ -174,7 +172,7 @@ fn add_view(w: &World, window: bool) {
     st.edit(|s| {
         s.tab = Rc::downgrade(t);
         s.app = Some(w.app);
-        vim_build_ui(t, s);
+        t.vim_build_ui(s);
     });
     w.bx.append(&holder);
     w.bx.append(&part!(st.vim_box));
@@ -252,14 +250,14 @@ fn vimrc() {
     }
     let w = &world_new(None, "abc");
     let t = w.tab[0].clone();
-    vim_activate(&t);
+    t.vim_activate();
     echo_is(w, "vimrc, line 2: not supported: autocmd", true);
     let typed = |keys: &str| {
         for c in keys.chars() {
-            assert!(vim_handle_key(&t, gdk_key(c as u32), gdk_mods(0)), "{c}");
+            assert!(t.vim_handle_key(gdk_key(c as u32), gdk_mods(0)), "{c}");
         }
     };
-    let buffer = tab_buffer(&t).unwrap();
+    let buffer = t.buffer().unwrap();
     let text = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
     typed("\\t");
     assert_eq!(text(), "bc");
@@ -283,7 +281,7 @@ fn world_free(w: &World) {
     editor_watch_free(w.app); // (save as watches the file)
     let made = w.views.borrow().len();
     for t in &w.tab[..made] {
-        vim_free(t);
+        t.vim_free();
     }
     THE_WORLD.set(None); // (no dialog to answer any more)
     w.win.destroy();
@@ -304,7 +302,7 @@ fn saved_as(w: &World, dir: &std::path::Path, name: &str, expected: &str) {
 }
 
 fn key_on(w: &World, i: usize, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    vim_handle_key(&w.tab[i], gdk_key(keyval as u32), gdk_mods(mods))
+    w.tab[i].vim_handle_key(gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
@@ -449,16 +447,16 @@ fn ex(w: &World, cmd: &str) {
 }
 
 fn vecho(t: &Tab, msg: Option<&str>) {
-    vim_echo(t, msg.unwrap_or_default());
+    t.vim_echo(msg.unwrap_or_default());
 }
 
 fn vecho_error(t: &Tab, msg: &str) {
-    vim_echo_error(t, msg);
+    t.vim_echo_error(msg);
 }
 
 /// The tab hosting the engine of t's buffer
 fn host(t: &Tab) -> Tab {
-    vim_host_tab(t).expect("a tab")
+    t.vim_host_tab().expect("a tab")
 }
 
 /// The engine of the tab number i is e
@@ -520,7 +518,7 @@ fn build() {
     // a tab without a name
     w.tab[1].name.clear();
     let mut st2 = EditorModeState { tab: Rc::downgrade(&w.tab[1]), ..Default::default() };
-    vim_build_ui(&w.tab[1], &mut st2);
+    w.tab[1].vim_build_ui(&mut st2);
     assert_eq!(label(part!(st2.vim_sl_file)), "[No Name]");
     world_free(w);
 }
@@ -534,7 +532,7 @@ fn modes() {
     let t = w.tab[0].clone();
     let v = view(&t);
     v.set_overwrite(true);
-    vim_activate(&t);
+    t.vim_activate();
     assert!(st.vim.is_some());
     assert!(Rc::ptr_eq(&host(&t), &t));
     assert!(visible(part!(st.vim_statusline)));
@@ -542,7 +540,7 @@ fn modes() {
     assert!(view_focused(w));
     assert_eq!(badge(w), "NORMAL");
     assert!(st.emacs_block_on);
-    assert!(!vim_is_inserting(&t));
+    assert!(!t.vim_is_inserting());
     // Insert
     assert!(key(w, gd::GDK_KEY_i, 0));
     assert_eq!(badge(w), "INSERT");
@@ -550,13 +548,13 @@ fn modes() {
     assert!(has_class(part!(st.vim_sl_ruler), "vim-mode-insert"));
     assert!(!has_class(part!(st.vim_sl_mode), "vim-mode-normal"));
     assert!(!has_class(part!(st.vim_sl_ruler), "vim-mode-normal"));
-    assert!(vim_is_inserting(&t));
+    assert!(t.vim_is_inserting());
     assert!(!st.emacs_block_on);
     // Ctrl+O: Normal for one command, "(insert)" in the label
     key(w, gd::GDK_KEY_o, gd::GDK_CONTROL_MASK);
     assert_eq!(badge(w), "(INSERT)");
     assert!(has_class(part!(st.vim_sl_mode), "vim-mode-normal"));
-    assert!(!vim_is_inserting(&t));
+    assert!(!t.vim_is_inserting());
     keys(w, "l"); // the command done: Insert again
     assert_eq!(badge(w), "INSERT");
     // Ctrl+O i: Insert mode still labelled "(insert)"
@@ -575,7 +573,7 @@ fn modes() {
     assert_eq!(badge(w), "REPLACE");
     assert!(has_class(part!(st.vim_sl_mode), "vim-mode-replace"));
     assert!(v.overwrites());
-    assert!(vim_is_inserting(&t));
+    assert!(t.vim_is_inserting());
     key(w, gd::GDK_KEY_Escape, 0);
     assert!(!v.overwrites());
     // Visual modes
@@ -621,18 +619,18 @@ fn modes() {
     assert!(!key(w, gd::GDK_KEY_F1, 0));
     // activate again: back to Normal
     key(w, gd::GDK_KEY_i, 0);
-    vim_activate(&t);
+    t.vim_activate();
     assert_eq!(badge(w), "NORMAL");
     // deactivate
     key(w, gd::GDK_KEY_R, gd::GDK_SHIFT_MASK);
-    vim_deactivate(&t);
+    t.vim_deactivate();
     assert!(st.vim.is_none());
     assert!(!visible(part!(st.vim_statusline)));
     assert!(!v.overwrites());
     assert!(!key(w, gd::GDK_KEY_x, 0));
-    assert!(!vim_is_inserting(&t));
+    assert!(!t.vim_is_inserting());
     text_is(w, "one two\nthree");
-    vim_deactivate(&t); // twice: nothing
+    t.vim_deactivate(); // twice: nothing
     world_free(w);
 }
 
@@ -657,7 +655,7 @@ fn echo() {
     vecho(&t, Some("x"));
     assert!(!has_class(part!(st.vim_cl_echo), "editor-diag-error"));
     // a listing (several lines) stays until the next key
-    vim_activate(&t);
+    t.vim_activate();
     vecho(&t, Some("a\nb"));
     assert!(st.vim_echo_sticky);
     key(w, gd::GDK_KEY_l, 0);
@@ -672,7 +670,7 @@ fn echo() {
     keys(w, "n");
     echo_is(w, "E35: No previous regular expression", true);
     // a tab without mode state, a state without widgets
-    mode_state_take(&t);
+    t.mode_state_take();
     vecho(&t, Some("ignored"));
     w.st[0].plant(&t);
     echo_is(w, "E35: No previous regular expression", true);
@@ -692,25 +690,25 @@ fn getters() {
     let w = &world_new(None, "abc def");
     let t = w.tab[0].clone();
     let ctrl = gd::GDK_CONTROL_MASK;
-    assert!(vim_autoread_enabled(&t));
-    assert!(!vim_fixeol_enabled(&t));
-    mode_state_take(&t);
-    assert!(vim_autoread_enabled(&t));
-    assert!(!vim_fixeol_enabled(&t));
-    assert!(!vim_is_inserting(&t));
-    assert!(!vim_claims_key(&t, gdk_key(gd::GDK_KEY_r as u32), gdk_mods(ctrl)));
-    assert!(!vim_cancel_pending(&t));
-    vim_deactivate(&t);
-    vim_free(&t);
+    assert!(t.vim_autoread_enabled());
+    assert!(!t.vim_fixeol_enabled());
+    t.mode_state_take();
+    assert!(t.vim_autoread_enabled());
+    assert!(!t.vim_fixeol_enabled());
+    assert!(!t.vim_is_inserting());
+    assert!(!t.vim_claims_key(gdk_key(gd::GDK_KEY_r as u32), gdk_mods(ctrl)));
+    assert!(!t.vim_cancel_pending());
+    t.vim_deactivate();
+    t.vim_free();
     w.st[0].plant(&t);
     // the cursor: the buffer's without an engine
     w.buffer.place_cursor(&w.buffer.iter_at_offset(7));
-    assert!(vim_cursor(&t).is_none());
-    mode_state_take(&t);
-    assert!(vim_cursor(&t).is_none());
+    assert!(t.vim_cursor().is_none());
+    t.mode_state_take();
+    assert!(t.vim_cursor().is_none());
     w.st[0].plant(&t);
     // the engine's: Normal mode stays on the last character
-    vim_activate(&t);
+    t.vim_activate();
     assert_eq!(vim_cursor_get(&t).offset(), 6);
     keys(w, "0");
     assert_eq!(vim_cursor_get(&t).offset(), 0);
@@ -718,13 +716,13 @@ fn getters() {
     let engine = w.st[0].vim.clone().unwrap();
     let o = &engine.opt;
     o.set(VimOptions { autoread: false, fixendofline: true, ..o.get() });
-    assert!(!vim_autoread_enabled(&t));
-    assert!(vim_fixeol_enabled(&t));
+    assert!(!t.vim_autoread_enabled());
+    assert!(t.vim_fixeol_enabled());
     o.set(VimOptions { autoread: true, fixendofline: false, ..o.get() });
-    assert!(vim_autoread_enabled(&t));
-    assert!(!vim_fixeol_enabled(&t));
+    assert!(t.vim_autoread_enabled());
+    assert!(!t.vim_fixeol_enabled());
     // claimed keys: Ctrl+R always, Ctrl+T in Insert, Ctrl alone
-    let claims = |k: i32, m: gd::GdkModifierType| vim_claims_key(&t, gdk_key(k as u32), gdk_mods(m));
+    let claims = |k: i32, m: gd::GdkModifierType| t.vim_claims_key(gdk_key(k as u32), gdk_mods(m));
     assert!(claims(gd::GDK_KEY_r, ctrl));
     assert!(claims(gd::GDK_KEY_R, ctrl));
     assert!(!claims(gd::GDK_KEY_r, 0));
@@ -741,17 +739,17 @@ fn getters() {
     assert!(claims(gd::GDK_KEY_t, ctrl));
     key(w, gd::GDK_KEY_Escape, 0);
     // cancel pending: the engine's keys, Ctrl+W
-    assert!(!vim_cancel_pending(&t));
+    assert!(!t.vim_cancel_pending());
     keys(w, "d");
     vecho(&t, Some("keep"));
-    assert!(vim_cancel_pending(&t));
+    assert!(t.vim_cancel_pending());
     echo_is(w, "", false);
     assert_eq!(w.st[0].vim_sl_showcmd.as_ref().unwrap().text(), "");
     keys(w, "x");
     text_is(w, "bc def"); // the d was dropped
     key(w, gd::GDK_KEY_w, ctrl);
     assert!(w.st[0].vim_ctrl_w);
-    assert!(vim_cancel_pending(&t));
+    assert!(t.vim_cancel_pending());
     assert!(!w.st[0].vim_ctrl_w);
     echo_is(w, "", false);
     world_free(w);
@@ -765,7 +763,7 @@ fn set() {
     let t = w.tab[0].clone();
     let v = view(&t);
     let numbers = || diff_gutter::line_numbers(&v);
-    vim_activate(&t);
+    t.vim_activate();
     // number: the line numbers are off in the view; toggled by the real
     // editor_toggle_line_numbers()
     diff_gutter::attach(&v, true);
@@ -852,7 +850,7 @@ fn set() {
     assert_eq!(v.wrap_mode(), WrapMode::None);
     // an engine option; an unknown one
     ex(w, "set noautoread");
-    assert!(!vim_autoread_enabled(&t));
+    assert!(!t.vim_autoread_enabled());
     ex(w, "set nosuchoption");
     echo_is(w, "E518: Unknown option: nosuchoption", true);
     // line numbers shown
@@ -891,10 +889,10 @@ fn named_files() {
     let w = &world_new(None, "near.h top.md:1 inc.h");
     let t = w.tab[0].clone();
     set_path(&t, Some(&format!("{d}/src/sub/here.txt")));
-    vim_activate(&t);
+    t.vim_activate();
     let typed = |keys: &str| {
         for c in keys.chars() {
-            assert!(vim_handle_key(&t, gdk_key(c as u32), gdk_mods(0)), "{c}");
+            assert!(t.vim_handle_key(gdk_key(c as u32), gdk_mods(0)), "{c}");
         }
     };
     let run_idles = || while iterate(false) {};
@@ -918,7 +916,7 @@ fn files() {
     }
     let w = &world_new(None, "one\ntwo");
     let t = w.tab[0].clone();
-    vim_activate(&t);
+    t.vim_activate();
     // no file name
     ex(w, "w");
     echo_is(w, "E32: No file name", true);
@@ -936,7 +934,7 @@ fn files() {
     // with a path (the real save writes it)
     let a_path = dir.join("a.txt").to_string_lossy().into_owned();
     set_path(&t, Some(&a_path));
-    editor_watch_retarget(&t); // (save as watched the file written)
+    t.watch_retarget(); // (save as watched the file written)
     t.name.set(Some(b"a.txt"));
     t.final_break.set(None); // (set by the write: Vim's fixeol)
     w.app.set_last_focused(None);
@@ -952,13 +950,13 @@ fn files() {
     t.final_break.set(None);
     // in a folder that does not exist: not written, the buffer still modified
     set_path(&t, Some("/nonexistent/dir/a.txt"));
-    editor_watch_retarget(&t);
+    t.watch_retarget();
     w.buffer.set_modified(true);
     ex(w, "write");
     echo_is(w, "E212: Cannot open file for writing: /nonexistent/dir/a.txt", true);
     events_are("");
     set_path(&t, Some(&a_path));
-    editor_watch_retarget(&t);
+    t.watch_retarget();
     ex(w, "wall");
     events_are("[save t0]");
     echo_is(w, "1 file written", false);
@@ -1031,7 +1029,7 @@ fn files() {
     events_are("[close a.txt]");
     // not written: not closed
     set_path(&t, Some("/nonexistent/dir/a.txt"));
-    editor_watch_retarget(&t);
+    t.watch_retarget();
     w.buffer.set_modified(true);
     ex(w, "wq");
     idle_asking(w);
@@ -1080,7 +1078,7 @@ fn files() {
     let _ = std::fs::remove_file(&a_path);
     let _ = std::fs::remove_dir(&dir);
     set_path(&t, Some("/nonexistent/dir/a.txt"));
-    editor_watch_retarget(&t);
+    t.watch_retarget();
     // split (the real editor_split_tab(): t0's notebook in the editor panel)
     let nb = in_panel(w);
     ex(w, "split");
@@ -1180,9 +1178,9 @@ fn all_tabs() {
     let w = &world_new(None, "one");
     let t = w.tab[0].clone();
     let app = t.app.get().expect("the world's app");
-    let own = tab_buffer(&t).expect("the world's buffer");
+    let own = t.buffer().expect("the world's buffer");
     set_path(&t, Some(&at("a.txt")));
-    vim_activate(&t);
+    t.vim_activate();
     let b = other_tab(app, Some(&at("b.txt")), "b.txt", "two\n");
     ex(w, "wall"); // t0 not modified: not written
     echo_is(w, "1 file written", false);
@@ -1226,7 +1224,7 @@ fn cmdline() {
     let st = &w.st[0];
     let ctrl = gd::GDK_CONTROL_MASK;
     let shift = gd::GDK_SHIFT_MASK;
-    vim_activate(&t);
+    t.vim_activate();
     // the prompt; Escape
     key(w, gd::GDK_KEY_slash, 0);
     assert_eq!(label(part!(st.vim_cl_prompt)), "/");
@@ -1400,7 +1398,7 @@ fn cmdline() {
     assert_eq!(cl_text(w), "x beta"); // from the word start
                                       // without an engine: nothing
     cl_key(w, gd::GDK_KEY_Escape, 0);
-    vim_deactivate(&t);
+    t.vim_deactivate();
     assert!(!cl_key(w, gd::GDK_KEY_Escape, 0));
     cl_type(w, "abc");
     cl_activate(w);
@@ -1417,7 +1415,7 @@ fn window_keys() {
     let ctrl = gd::GDK_CONTROL_MASK;
     let shift = gd::GDK_SHIFT_MASK;
     in_panel(w); // (splits)
-    vim_activate(&t);
+    t.vim_activate();
     // Ctrl+W: only in Normal mode with nothing pending
     keys(w, "d");
     key(w, gd::GDK_KEY_w, ctrl);
@@ -1515,9 +1513,9 @@ fn shared() {
     add_view(w, true);
     let t0 = w.tab[0].clone();
     let t1 = w.tab[1].clone();
-    vim_activate(&t0);
+    t0.vim_activate();
     let e = w.st[0].vim.clone().expect("an engine");
-    vim_activate(&t1);
+    t1.vim_activate();
     assert!(has_engine(w, 1, &e)); // one engine for the buffer
     assert!(Rc::ptr_eq(&host(&t0), &t1));
     // the focused view hosts it, and shows its state
@@ -1543,60 +1541,60 @@ fn shared() {
     idle_asking(w);
     events_are("[close a.txt]");
     // activating a view again keeps the shared engine
-    vim_activate(&t0);
+    t0.vim_activate();
     assert!(has_engine(w, 0, &e));
     // the host view goes: the other one hosts it
-    vim_deactivate(&t1);
+    t1.vim_deactivate();
     assert!(w.st[1].vim.is_none());
     assert!(has_engine(w, 0, &e));
     assert!(Rc::ptr_eq(&host(&t0), &t0));
     keys(w, "x");
     text_is(w, "ne\ntwo");
     // a view that is not the host goes: the host stays
-    vim_activate(&t1);
+    t1.vim_activate();
     assert!(has_engine(w, 1, &e));
     grab(&t0);
     assert!(Rc::ptr_eq(&host(&t0), &t0));
-    vim_free(&t1);
+    t1.vim_free();
     assert!(w.st[1].vim.is_none());
     assert!(Rc::ptr_eq(&host(&t0), &t0));
     // three views, the host not the newest: it stays the host
     add_view(w, true);
     let t2 = w.tab[2].clone();
-    vim_activate(&t1);
-    vim_activate(&t2);
+    t1.vim_activate();
+    t2.vim_activate();
     assert!(has_engine(w, 2, &e));
     grab(&t0);
     assert!(Rc::ptr_eq(&host(&t0), &t0));
-    vim_deactivate(&t2);
+    t2.vim_deactivate();
     assert!(Rc::ptr_eq(&host(&t0), &t0));
     // the host goes: the newest left hosts it
-    vim_activate(&t2);
+    t2.vim_activate();
     grab(&t0);
-    vim_deactivate(&t0);
+    t0.vim_deactivate();
     assert!(Rc::ptr_eq(&host(&t0), &t2));
-    vim_activate(&t0);
-    vim_deactivate(&t2);
-    vim_deactivate(&t1);
+    t0.vim_activate();
+    t2.vim_deactivate();
+    t1.vim_deactivate();
     assert!(Rc::ptr_eq(&host(&t0), &t0));
     // the last one: a new engine afterwards
-    vim_deactivate(&t0);
+    t0.vim_deactivate();
     assert!(w.st[0].vim.is_none());
     assert!(get_data_ptr(&w.buffer, c"vim-shared-engine").is_null());
-    vim_activate(&t1);
+    t1.vim_activate();
     assert!(w.st[1].vim.is_some());
-    vim_activate(&t0);
+    t0.vim_activate();
     assert!(same_engine(w, 0, 1));
-    // vim_free drops the wildmenu and the history prefix
+    // EditorTab::vim_free drops the wildmenu and the history prefix
     key_on(w, 0, gd::GDK_KEY_colon, gd::GDK_SHIFT_MASK);
     cl_type(w, "w");
     cl_key(w, gd::GDK_KEY_Up, 0);
     cl_key(w, gd::GDK_KEY_Tab, 0);
-    vim_free(&t0);
+    t0.vim_free();
     assert!(w.st[0].vim_wild.is_none());
     assert!(w.st[0].vim_wild_orig.is_none());
     assert!(w.st[0].vim_hist_prefix.is_none());
-    vim_free(&t0);
+    t0.vim_free();
     world_free(w);
 }
 
@@ -1636,7 +1634,7 @@ fn scroll() {
     let t = w.tab[0].clone();
     let v = view(&t);
     let adj = &adjustment(w);
-    vim_activate(&t);
+    t.vim_activate();
     if !laid_out(w) {
         skip("the view was not laid out");
         world_free(w);
@@ -1766,7 +1764,7 @@ fn wildmenu() {
     }
     let w = &world_new(None, "abc");
     let st = &w.st[0];
-    vim_activate(&w.tab[0]);
+    w.tab[0].vim_activate();
     let line = part!(st.vim_statusline);
     if !wait_for(Duration::from_secs(5), || line.width() > 0) {
         skip("the status line was not laid out");
@@ -1816,7 +1814,7 @@ fn cmdline_text() {
     let w = &world_new(Some("/nonexistent/dir/a.txt"), "alpha beta\ngamma");
     let t = w.tab[0].clone();
     let st = &w.st[0];
-    vim_activate(&t);
+    t.vim_activate();
     // ':' from Visual mode: the range typed, the cursor after it
     keys(w, "vl");
     key(w, gd::GDK_KEY_colon, gd::GDK_SHIFT_MASK);
@@ -1856,8 +1854,8 @@ fn disk_changed() {
     let w = &world_new(Some(leaked), "one\ntwo");
     let t = w.tab[0].clone();
     t.final_break.set(Some("\n"));
-    vim_activate(&t);
-    editor_watch_record(&t);
+    t.vim_activate();
+    t.watch_record();
     ex(w, "w");
     events_are("[save t0]");
     // changed on disk: :w refuses, :w! writes

@@ -5,8 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::code::code_complete::code_complete_detach;
-use crate::code::code_help::code_help_detach;
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
@@ -14,11 +12,10 @@ use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::file_types::is_org_file;
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::tab_view;
-use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
-use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
-use crate::editor::editor_modes_private::{tab_keep_handler, tab_release_handlers};
-use crate::editor::editor_tagbar::{editor_tagbar_release, editor_tagbar_wrap};
+use crate::editor::editor_fold::editor_fold_attach;
+use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab};
+use crate::editor::editor_modes_private::tab_keep_handler;
+use crate::editor::editor_tagbar::editor_tagbar_wrap;
 use crate::editor::editor_watch::editor_watch_check_tab;
 use crate::gettext::tr;
 use crate::gtk_glue::{clear_rust_data, disconnect_handlers_of, get_data_ptr, rust_data, set_data_ptr, set_rust_data};
@@ -62,10 +59,12 @@ pub fn set_active(buffer: &gtk4::TextBuffer, tab: Option<&Tab>) {
     set_rust_data(buffer, ACTIVE_VIEW_KEY, Rc::new(tab.map_or_else(Weak::new, Rc::downgrade)));
 }
 
-/// The tab whose view has the cursor of tab's buffer (tab itself when it
-/// is the only view)
-pub fn editor_view_active(tab: &Tab) -> Tab {
-    tab.buffer.get().and_then(|b| active_of(&b)).unwrap_or_else(|| tab.clone())
+impl EditorTab {
+    /// The tab whose view has the cursor of tab's buffer (tab itself when it
+    /// is the only view)
+    pub fn active_view(self: &Rc<Self>) -> Tab {
+        self.buffer.get().and_then(|b| active_of(&b)).unwrap_or_else(|| self.clone())
+    }
 }
 
 fn save_cursor(tab: &Tab) {
@@ -83,22 +82,24 @@ fn restore_cursor(tab: &Tab) {
     buf.select_range(&buf.iter_at_mark(&insert), &buf.iter_at_mark(&bound));
 }
 
-/// Give the buffer's cursor to tab's view (the one focused or clicked):
-/// the view that had it keeps its own
-pub fn editor_view_activate(tab: &Tab) {
-    let Some(buffer) = tab.buffer.get().filter(|_| tab.view_insert.is_set()) else { return };
-    let active = active_of(&buffer);
-    if active.as_ref().is_some_and(|a| Rc::ptr_eq(a, tab)) {
-        return;
-    }
-    if let Some(active) = &active {
-        save_cursor(active);
-        active.view_passive.set(true);
-    }
-    tab.view_passive.set(false);
-    set_active(&buffer, Some(tab));
-    if active.is_some() {
-        restore_cursor(tab);
+impl EditorTab {
+    /// Give the buffer's cursor to tab's view (the one focused or clicked):
+    /// the view that had it keeps its own
+    pub fn activate_view(self: &Rc<Self>) {
+        let Some(buffer) = self.buffer.get().filter(|_| self.view_insert.is_set()) else { return };
+        let active = active_of(&buffer);
+        if active.as_ref().is_some_and(|a| Rc::ptr_eq(a, self)) {
+            return;
+        }
+        if let Some(active) = &active {
+            save_cursor(active);
+            active.view_passive.set(true);
+        }
+        self.view_passive.set(false);
+        set_active(&buffer, Some(self));
+        if active.is_some() {
+            restore_cursor(self);
+        }
     }
 }
 
@@ -109,11 +110,11 @@ fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
 
 fn on_editor_focus_enter(tab: &Tab) {
     if let Some(app) = tab.app.get() {
-        editor_view_activate(tab);
+        tab.activate_view();
         app.set_last_focused(Some(tab));
         update_active_panel_highlight(app);
         app_emit(app, AppEvent::StatusChanged);
-        editor_modes_update_status(tab);
+        tab.update_mode_status();
         editor_watch_check_tab(app, tab, false);
     }
 }
@@ -195,7 +196,7 @@ fn on_editor_pointer_event(view: &gtk4::Widget, event: &gtk4::gdk::Event, tab: &
     match event.event_type() {
         E::ButtonPress | E::TouchBegin => {
             // Before the view places the cursor (and takes the focus)
-            editor_view_activate(tab);
+            tab.activate_view();
             set_data_ptr(view, POINTER_DOWN_KEY, 1 as *mut c_void);
         }
         E::ButtonRelease | E::TouchEnd | E::TouchCancel => {
@@ -342,31 +343,33 @@ fn scroll_watch_tick(view: &gtk4::TextView, w: &ScrollWatch) -> gtk4::glib::Cont
     ControlFlow::Continue // the layout may still move for a few frames
 }
 
-/// A handler of tab on object, disconnected when the tab is released
-/// (editor_view_release())
-pub fn editor_view_keep_handler<O: IsA<gtk4::glib::Object>>(tab: &Tab, object: &O, id: gtk4::glib::SignalHandlerId) {
-    tab_keep_handler(tab, object, id);
-}
+impl EditorTab {
+    /// A handler of tab on object, disconnected when the tab is released
+    /// (EditorTab::release_view())
+    pub fn view_keep_handler<O: IsA<gtk4::glib::Object>>(self: &Rc<Self>, object: &O, id: gtk4::glib::SignalHandlerId) {
+        tab_keep_handler(self, object, id);
+    }
 
-/// The scroll watch of tab's view (None: not watched)
-pub fn editor_view_scroll_watch(tab: &Tab) -> Option<Rc<ScrollWatch>> {
-    rust_data::<_, ScrollWatch>(&tab_view(tab)?, SCROLL_WATCH_DATA)
-}
+    /// The scroll watch of tab's view (None: not watched)
+    pub fn view_scroll_watch(self: &Rc<Self>) -> Option<Rc<ScrollWatch>> {
+        rust_data::<_, ScrollWatch>(&self.view()?, SCROLL_WATCH_DATA)
+    }
 
-/// Keep tab's view on its scroll position (and its cursor, with
-/// follow_cursor) for the first frames it is shown
-pub fn editor_view_watch_scroll(tab: &Tab, follow_cursor: bool) {
-    let Some(view) = tab_view(tab) else { return };
-    let w = rust_data::<_, ScrollWatch>(&view, SCROLL_WATCH_DATA).unwrap_or_else(|| {
-        let w = Rc::new(ScrollWatch::default());
-        // The tick holds w: the data only finds it again
-        set_rust_data(&view, SCROLL_WATCH_DATA, w.clone());
-        let held = w.clone();
-        view.add_tick_callback(move |v, _| scroll_watch_tick(v, &held));
-        w
-    });
-    w.frames.set(0);
-    w.follow_cursor.set(w.follow_cursor.get() || follow_cursor);
+    /// Keep tab's view on its scroll position (and its cursor, with
+    /// follow_cursor) for the first frames it is shown
+    pub fn view_watch_scroll(self: &Rc<Self>, follow_cursor: bool) {
+        let Some(view) = self.view() else { return };
+        let w = rust_data::<_, ScrollWatch>(&view, SCROLL_WATCH_DATA).unwrap_or_else(|| {
+            let w = Rc::new(ScrollWatch::default());
+            // The tick holds w: the data only finds it again
+            set_rust_data(&view, SCROLL_WATCH_DATA, w.clone());
+            let held = w.clone();
+            view.add_tick_callback(move |v, _| scroll_watch_tick(v, &held));
+            w
+        });
+        w.frames.set(0);
+        w.follow_cursor.set(w.follow_cursor.get() || follow_cursor);
+    }
 }
 
 /// A new text view on buffer (a GtkSourceBuffer with GtkSourceView)
@@ -419,7 +422,7 @@ fn add_controllers(tab: &Tab, view: &gtk4::TextView) {
 }
 
 /// Keep tab's view following the edits and the cursor of buffer:
-/// disconnected when the tab is released (tab_release_handlers()); the
+/// disconnected when the tab is released (EditorTab::release_handlers()); the
 /// view held weakly
 fn follow_buffer(tab: &Tab, buffer: &gtk4::TextBuffer, view: &gtk4::Widget) {
     let weak = view.downgrade();
@@ -535,36 +538,38 @@ pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4
     editor_modes_init_tab(app, tab);
     editor_fold_attach(app, tab);
     follow_buffer(tab, buffer, view.upcast_ref());
-    editor_view_watch_scroll(tab, false);
+    tab.view_watch_scroll(false);
     container.upcast()
 }
 
-/// The tab is closing: no handler of it or its view may run afterwards
-/// (the buffer stays alive while another view shows it)
-pub fn editor_view_release(tab: &Tab) {
-    let Some(buffer) = tab.buffer.get() else { return };
-    code_help_detach(tab);
-    code_complete_detach(tab);
-    editor_tagbar_release(tab);
-    editor_fold_release(tab);
-    tab_release_handlers(tab);
-    if let Some(view) = tab.view.get() {
-        disconnect_handlers_of(&buffer, &view); // GTK's own
-    }
-    if active_of(&buffer).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
-        // The view left takes its own cursor back
-        let twin = tab.app.get().and_then(|app| editor_view_twin(&app.editors, tab));
-        set_active(&buffer, twin.as_ref());
-        if let Some(twin) = twin {
-            twin.view_passive.set(false);
-            restore_cursor(&twin);
+impl EditorTab {
+    /// The tab is closing: no handler of it or its view may run afterwards
+    /// (the buffer stays alive while another view shows it)
+    pub fn release_view(self: &Rc<Self>) {
+        let Some(buffer) = self.buffer.get() else { return };
+        self.code_help_detach();
+        self.code_complete_detach();
+        self.tagbar_release();
+        self.fold_release();
+        self.release_handlers();
+        if let Some(view) = self.view.get() {
+            disconnect_handlers_of(&buffer, &view); // GTK's own
         }
-    }
-    for mark in [&tab.view_insert, &tab.view_bound] {
-        if let Some(m) = mark.get() {
-            buffer.delete_mark(&m);
+        if active_of(&buffer).is_some_and(|a| Rc::ptr_eq(&a, self)) {
+            // The view left takes its own cursor back
+            let twin = self.app.get().and_then(|app| editor_view_twin(&app.editors, self));
+            set_active(&buffer, twin.as_ref());
+            if let Some(twin) = twin {
+                twin.view_passive.set(false);
+                restore_cursor(&twin);
+            }
         }
-        mark.clear();
+        for mark in [&self.view_insert, &self.view_bound] {
+            if let Some(m) = mark.get() {
+                buffer.delete_mark(&m);
+            }
+            mark.clear();
+        }
     }
 }
 

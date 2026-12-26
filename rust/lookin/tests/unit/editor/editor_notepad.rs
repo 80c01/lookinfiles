@@ -22,11 +22,7 @@ use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
-use lookin::editor::editor_notepad::{
-    notepad_build_ui, notepad_handle_key, notepad_hide_find, notepad_hide_save_as, notepad_reset, notepad_show_find,
-    notepad_show_save_as,
-};
-use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
+use lookin::editor::editor_watch::editor_watch_free;
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -101,7 +97,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> World {
     st.edit(|s| {
         s.tab = Rc::downgrade(&tab);
         s.app = Some(app);
-        notepad_build_ui(&tab, s);
+        tab.notepad_build_ui(s);
     });
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     bx.append(&view);
@@ -120,7 +116,7 @@ fn buf(w: &World) -> &TextBuffer {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    notepad_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(mods))
+    w.tab.notepad_handle_key(gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn events_are(expected: &str) {
@@ -290,11 +286,11 @@ fn build() {
     world_free(w);
     // Tabs without a mode state
     let bare = tab_new(None, None);
-    notepad_show_find(&bare, true);
-    notepad_reset(&bare);
-    notepad_show_save_as(&bare);
+    bare.notepad_show_find(true);
+    bare.notepad_reset();
+    bare.notepad_show_save_as();
     Planted::new().plant(&bare);
-    notepad_reset(&bare); // the bars not built: nothing
+    bare.notepad_reset(); // the bars not built: nothing
 }
 
 fn find() {
@@ -367,7 +363,7 @@ fn find() {
     status_is(w, "");
     cursor_is(w, 0, 0);
     // F3 with nothing to find opens the bar
-    notepad_hide_find(&w.tab);
+    w.tab.notepad_hide_find();
     assert!(key(w, gd::GDK_KEY_F3, 0));
     assert!(visible(part!(st.np_find_bar)));
     // Escape in the entry closes the bar; the match becomes the selection
@@ -388,19 +384,19 @@ fn find() {
     cursor_is(w, 3, 0);
     // Overlapping matches: tagged one after the other
     set_text(w, "aaa");
-    notepad_show_find(&w.tab, false);
+    w.tab.notepad_show_find(false);
     set_entry(part!(st.np_find_entry), "aa");
     assert_tags(w, "[0 2]", "[0 2]");
     // A selection ending where the current match starts: found again
     set_text(w, "xbar bar");
-    notepad_show_find(&w.tab, false);
+    w.tab.notepad_show_find(false);
     set_entry(part!(st.np_find_entry), "zz");
     set_entry(part!(st.np_find_entry), "bar");
     assert_eq!(st.np_ms, 1);
     select_range(w, 0, 1);
     assert!(key(w, gd::GDK_KEY_F3, 0));
     assert_eq!(st.np_ms, 1);
-    notepad_hide_find(&w.tab);
+    w.tab.notepad_hide_find();
     // Ctrl+Shift+F and Ctrl+F6 are not taken
     assert!(!key(w, gd::GDK_KEY_f, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK));
     world_free(w);
@@ -414,7 +410,7 @@ fn selection_query() {
     let st = &w.st;
     // A selection on one line becomes the query, the search from its start
     select_range(w, 4, 7);
-    notepad_show_find(&w.tab, true);
+    w.tab.notepad_show_find(true);
     assert_eq!(entry_text(part!(st.np_find_entry)), "two");
     assert_eq!(st.np_origin, 4);
     assert_eq!(st.np_ms, -1); // set without a search
@@ -423,21 +419,21 @@ fn selection_query() {
     assert_tags(w, "[4 7][14 17]", "");
     // Across lines: kept
     select_range(w, 2, 10);
-    notepad_show_find(&w.tab, false);
+    w.tab.notepad_show_find(false);
     assert_eq!(entry_text(part!(st.np_find_entry)), "two");
     assert!(!visible(part!(st.np_replace_box)));
     assert_eq!(st.np_origin, 2);
     // Longer than 200 characters: kept
     set_text(w, &"a".repeat(201));
     select_range(w, 0, 201);
-    notepad_show_find(&w.tab, false);
+    w.tab.notepad_show_find(false);
     assert_eq!(entry_text(part!(st.np_find_entry)), "two");
     select_range(w, 0, 200);
-    notepad_show_find(&w.tab, false);
+    w.tab.notepad_show_find(false);
     assert_eq!(entry_text(part!(st.np_find_entry)).len(), 200);
     // The go to bar closes when the find bar opens
     part!(st.np_goto_bar).set_visible(true);
-    notepad_show_find(&w.tab, false);
+    w.tab.notepad_show_find(false);
     assert!(!visible(part!(st.np_goto_bar)));
     world_free(w);
 }
@@ -481,9 +477,9 @@ fn replace() {
     assert!(entry_key(part!(st.np_replace_entry), gd::GDK_KEY_Return, gd::GDK_SHIFT_MASK));
     text_is(w, "a lion, a lion, a dog");
     // A selection equal to the query is replaced
-    notepad_hide_find(&w.tab);
+    w.tab.notepad_hide_find();
     set_text(w, "x dog y");
-    notepad_show_find(&w.tab, true);
+    w.tab.notepad_show_find(true);
     set_entry(part!(st.np_find_entry), "zz");
     set_entry(part!(st.np_find_entry), "DOG");
     st.edit(|s| s.np_ms = -1);
@@ -558,7 +554,7 @@ fn goto() {
     let w = &world_new("a.txt", None, "one\ntwo\nthree");
     let st = &w.st;
     place_cursor(w, &buf(w).iter_at_line(1).unwrap());
-    notepad_show_find(&w.tab, false);
+    w.tab.notepad_show_find(false);
     set_entry(part!(st.np_find_entry), "three");
     assert!(key(w, gd::GDK_KEY_g, gd::GDK_CONTROL_MASK));
     assert!(visible(part!(st.np_goto_bar)));
@@ -603,8 +599,8 @@ fn goto() {
     set_entry(part!(st.np_goto_entry), "2");
     activate(part!(st.np_goto_entry));
     status_is(w, "The file has 1 line");
-    // notepad_reset closes it
-    notepad_reset(&w.tab);
+    // EditorTab::notepad_reset closes it
+    w.tab.notepad_reset();
     assert!(!visible(part!(st.np_goto_bar)));
     world_free(w);
 }
@@ -624,7 +620,7 @@ fn save() {
     activate(part!(st.np_save_entry));
     events_are("");
     assert!(!visible(part!(st.np_save_bar)));
-    notepad_show_save_as(&w.tab);
+    w.tab.notepad_show_save_as();
     let dir = tmp_dir("test-notepad-XXXXXX");
     let target = dir.join("new.txt").to_string_lossy().into_owned();
     set_entry(part!(st.np_save_entry), &target);
@@ -639,11 +635,11 @@ fn save() {
     let _ = std::fs::remove_dir(&dir);
     assert!(!visible(part!(st.np_save_bar)));
     // Cancel, Escape
-    notepad_show_save_as(&w.tab);
+    w.tab.notepad_show_save_as();
     click(part!(st.np_save_bar), 1);
     assert!(!visible(part!(st.np_save_bar)));
     events_are("");
-    notepad_show_save_as(&w.tab);
+    w.tab.notepad_show_save_as();
     assert!(entry_key(part!(st.np_save_entry), gd::GDK_KEY_Escape, 0));
     assert!(!visible(part!(st.np_save_bar)));
     // An empty path as no path; no name: untitled.txt
@@ -651,7 +647,7 @@ fn save() {
     w.tab.name.clear();
     assert!(key(w, gd::GDK_KEY_S, gd::GDK_CONTROL_MASK));
     assert_eq!(entry_text(part!(st.np_save_entry)), "untitled.txt");
-    notepad_hide_save_as(&w.tab);
+    w.tab.notepad_hide_save_as();
     // A path: saved (the real editor_save_current(): the current tab
     // written over the file, unmodified); Ctrl+Shift+S asks
     let save_dir = tmp_dir("test_editor_notepad-XXXXXX");
@@ -666,7 +662,7 @@ fn save() {
         "older text
 ",
     );
-    editor_watch_record(&w.tab); // as opened from it: no conflict
+    w.tab.watch_record(); // as opened from it: no conflict
     buf(w).set_modified(true);
     assert!(key(w, gd::GDK_KEY_s, gd::GDK_CONTROL_MASK));
     let want = buffer_text(buf(w), false);
@@ -682,17 +678,17 @@ fn save() {
     assert!(key(w, gd::GDK_KEY_S, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK));
     assert!(visible(part!(st.np_save_bar)));
     events_are("");
-    // notepad_reset closes every bar
+    // EditorTab::notepad_reset closes every bar
     part!(st.np_goto_bar).set_visible(true);
-    notepad_show_find(&w.tab, false);
-    notepad_reset(&w.tab);
+    w.tab.notepad_show_find(false);
+    w.tab.notepad_reset();
     assert!(!visible(part!(st.np_find_bar)));
     assert!(!visible(part!(st.np_goto_bar)));
     assert!(!visible(part!(st.np_save_bar)));
     // Escape closes them too
-    notepad_show_save_as(&w.tab);
+    w.tab.notepad_show_save_as();
     part!(st.np_goto_bar).set_visible(true);
-    notepad_show_find(&w.tab, false);
+    w.tab.notepad_show_find(false);
     part!(st.np_goto_bar).set_visible(true);
     assert!(key(w, gd::GDK_KEY_Escape, 0));
     assert!(!visible(part!(st.np_find_bar)));
@@ -711,7 +707,7 @@ fn save() {
     let win = &w.win;
     let asked = || is_open(win);
     let save = |name: &str| {
-        notepad_show_save_as(&w.tab);
+        w.tab.notepad_show_save_as();
         set_entry(part!(st.np_save_entry), name);
         activate(part!(st.np_save_entry));
     };

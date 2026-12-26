@@ -6,12 +6,12 @@
 //! dialogs (Ctrl+K Ctrl+E / W), with the last names offered again; Enter
 //! after an open \begin; Emacs C-c ] and the other C-c keys (C-g, @,
 //! misses), C-M-a / C-M-e; Notepad Ctrl+Shift+\ and
-//! editor_latex_match_pair(); keys left alone (prefixes, minibuffer,
+//! EditorTab::latex_match_pair(); keys left alone (prefixes, minibuffer,
 //! modifiers, Vim outside Insert mode); the linked names of a \begin and
 //! its \end (renamed while typing, the link ended by an edit elsewhere or
 //! a broken name, one undo step for both, undo and redo not renaming
 //! again, Vim's own undo, two views). The messages are the texts the real
-//! message_str() puts in the mode's message label (the
+//! EditorTab::show_message() puts in the mode's message label (the
 //! gtk_label_set_text hook logs them; not the Notepad chord's "Ctrl+K" and
 //! its clearing); the Emacs minibuffer is real; Vim's Insert mode is the
 //! engine's.
@@ -30,11 +30,7 @@ use gtk4::ResponseType;
 use gtk4::{Entry, Label, ScrolledWindow, TextBuffer, TextIter, TextView, Window};
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
-use lookin::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer};
-use lookin::editor::editor_latex::{
-    editor_latex_attach, editor_latex_env_command, editor_latex_handle_key, editor_latex_match_pair,
-};
-use lookin::editor::editor_modes_private::{mode_state_take, EmacsMiniMode, EmacsPrefix, ModeState};
+use lookin::editor::editor_modes_private::{EmacsMiniMode, EmacsPrefix, ModeState};
 use lookin::gtk_glue::{get_data_ptr, set_data_ptr};
 use lookin::test_hooks;
 use lookin::vim::vim_engine::{feed as vim_feed, feed_internal as vim_feed_keys, reset as vim_reset, VimEngine};
@@ -190,12 +186,12 @@ fn world_new(text: &str, path: Option<&str>, mode: EditorMode) -> World {
         s.tab = Rc::downgrade(&tab);
         s.vim = Some(vim.clone());
         s.np_status_label = Some(status);
-        emacs_build_ui(&tab, s);
+        tab.emacs_build_ui(s);
         s.vim_cl_echo = Some(vim_echo);
         mark(s.emacs_mb_echo.as_ref().unwrap(), c"test-message");
     });
     CUR.set(Some(st.state()));
-    editor_latex_attach(&tab);
+    tab.latex_attach();
     set_text(&buffer, text);
     events_clear();
     World { app, buffer, tab, st, win, main_win, vim }
@@ -215,7 +211,7 @@ fn world_free(w: &World) {
 }
 
 fn key(w: &World, keyval: i32, state: gd::GdkModifierType) -> bool {
-    editor_latex_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(state))
+    w.tab.latex_handle_key(gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn flush_prompt() {
@@ -238,7 +234,7 @@ fn answer_prompt(text: Option<&str>) {
         let cb = st.borrow_mut().emacs_prompt_cb.take().expect("a callback");
         let data = st.borrow_mut().emacs_prompt_data.take();
         let tab = st.borrow().tab.upgrade().expect("the tab");
-        emacs_close_minibuffer(&tab);
+        tab.emacs_close_minibuffer();
         cb(&tab, None, data.as_deref());
         return;
     };
@@ -265,7 +261,7 @@ fn buf(w: &World) -> &TextBuffer {
 }
 
 fn env(w: &World, args: Option<&str>, error: Option<&mut Option<String>>) -> bool {
-    let r = editor_latex_env_command(&w.tab, args.unwrap_or_default().as_bytes());
+    let r = w.tab.latex_env_command(args.unwrap_or_default().as_bytes());
     if let Some(e) = error {
         *e = r.err().map(str::to_string);
     }
@@ -273,7 +269,7 @@ fn env(w: &World, args: Option<&str>, error: Option<&mut Option<String>>) -> boo
 }
 
 fn match_pair(t: &Tab, it: &mut TextIter) -> bool {
-    editor_latex_match_pair(t, it)
+    t.latex_match_pair(it)
 }
 
 fn offset(it: &TextIter) -> i32 {
@@ -333,7 +329,7 @@ fn files() {
     }
     // No mode state, no buffer: nothing
     let w = &world_new("x|", Some("/p/a.tex"), EditorMode::Notepad);
-    mode_state_take(&w.tab);
+    w.tab.mode_state_take();
     assert!(!key(w, gd::GDK_KEY_b, CTL));
     w.st.plant(&w.tab);
     w.tab.buffer.clear();
@@ -775,7 +771,7 @@ fn moves() {
     events_are("[No environment here]");
     assert!(!key(w, gd::GDK_KEY_backslash, CTL));
     assert!(!key(w, gd::GDK_KEY_bar, CTL | SHF | ALT));
-    // editor_latex_match_pair(): the partner of the token at pos, a picture before
+    // EditorTab::latex_match_pair(): the partner of the token at pos, a picture before
     plain_set(buf(w), "x\\begin{ab}\n\\end{ab}");
     buf(w).insert_paintable(&mut buf(w).start_iter(), &gtk4::gdk::Paintable::new_empty(1, 1));
     let mut it = buf(w).iter_at_offset(9);
@@ -968,8 +964,8 @@ fn linked_vim_and_views() {
     // Its own view
     let view2 = TextView::with_buffer(&w.buffer);
     tab2.view.set(Some(&view2));
-    editor_latex_attach(&tab2);
-    editor_latex_attach(&tab2);
+    tab2.latex_attach();
+    tab2.latex_attach();
     cursor_at(w, 8);
     type_text(w, "b");
     assert_text(w, "\\begin{ab|}\n\\end{ab}");

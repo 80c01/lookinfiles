@@ -23,7 +23,7 @@ use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
 use crate::core::remote_path;
 use crate::editor::editor::editor_goto;
-use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_path};
+use crate::editor::editor_defs::tab_alive;
 use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, take_out_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
@@ -578,7 +578,7 @@ pub(crate) fn show_references(
     let (name, source) = (name.as_bytes(), source.as_bytes());
     rp.origin.replace(None);
     let listed = tab.filter(|t| tab_alive(app_raw, t));
-    if let (Some(path), Some(buffer)) = (listed.and_then(|t| tab_path(t)), listed.and_then(|t| tab_buffer(t))) {
+    if let (Some(path), Some(buffer)) = (listed.and_then(|t| t.path()), listed.and_then(|t| t.buffer())) {
         let it = buffer.iter_at_mark(&buffer.get_insert());
         rp.origin.replace(Some(path));
         rp.origin_line.set(it.line());

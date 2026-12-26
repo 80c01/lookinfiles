@@ -7,7 +7,7 @@
 //! positions clamped, asked at a byte index, a failed answer falling back
 //! to the built-in ranges, a server without selection ranges; the buffer
 //! let go with the view; the keys of Notepad and Emacs and their messages
-//! (the texts the real message_str() puts in the mode's message
+//! (the texts the real EditorTab::show_message() puts in the mode's message
 //! label, test_hooks::LABEL_SET_TEXT logging them); Vim selecting in Visual
 //! mode, each step back to the cursor (leaving Visual mode), the engine
 //! left alone in another mode (and holding the buffer's selection in Visual
@@ -26,8 +26,6 @@ use gtk4::{TextBuffer, TextView, Window};
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
-use lookin::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key, editor_expand_run};
-use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::test_hooks;
 use lookin::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, mode as vim_mode, VimEngine};
 use lookin::vim::vim_engine_visual::selection as vim_selection;
@@ -232,7 +230,7 @@ fn check_sel(w: &World, want: &str) {
 }
 
 fn run(w: &World, grow: bool, count: i32) -> bool {
-    editor_expand_run(&w.tab, grow, count)
+    w.tab.expand_run(grow, count)
 }
 
 fn insert_end(w: &World, text: &str) {
@@ -405,11 +403,11 @@ fn server() {
 }
 
 fn claims(w: &World, keyval: u32, state: gd::GdkModifierType) -> bool {
-    editor_expand_claims_key(&w.tab, gdk_key(keyval), gdk_mods(state))
+    w.tab.expand_claims_key(gdk_key(keyval), gdk_mods(state))
 }
 
 fn handle(w: &World, keyval: u32, state: gd::GdkModifierType) -> bool {
-    editor_expand_handle_key(&w.tab, gdk_key(keyval), gdk_mods(state))
+    w.tab.expand_handle_key(gdk_key(keyval), gdk_mods(state))
 }
 
 fn keys() {
@@ -427,7 +425,7 @@ fn keys() {
     assert!(!claims(&w, up, as_));
     assert!(!claims(&w, equal, gd::GDK_CONTROL_MASK));
     // NULL refused
-    mode_state_take(&w.tab);
+    w.tab.mode_state_take();
     assert!(!claims(&w, right, as_));
     assert!(!handle(&w, right, as_));
     w.st.plant(&w.tab);

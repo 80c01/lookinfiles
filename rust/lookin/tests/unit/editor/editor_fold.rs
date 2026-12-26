@@ -1,5 +1,5 @@
 //! editor_fold: the ranges of the built-in scan read after attaching and
-//! again after an edit, each command of editor_fold_run() (toggle, close,
+//! again after an edit, each command of EditorTab::fold_run() (toggle, close,
 //! open, all levels, everything, next and previous; FALSE where there is
 //! nothing), the hidden lines, the cursor (stepping over a fold line by
 //! line, a jump into one opening it, a hidden cursor moved to its fold's
@@ -8,14 +8,14 @@
 //! failed answer, one without folding ranges, a late answer, the request
 //! cancelled by the next reading), the Notepad keys (Ctrl+Shift+[ ],
 //! Ctrl+K chords) and the Emacs ones (C-c @ sequences, C-g, LaTeX keeping
-//! C-c, a .bib file not, editor_fold_emacs_prefix()), keys claimed, Ctrl+Q
+//! C-c, a .bib file not, EditorTab::fold_emacs_prefix()), keys claimed, Ctrl+Q
 //! never, Org-mode and NULL tabs left alone, two views sharing the folds;
 //! the ranges moved by edits at their edges, a closed fold drawn, the
 //! reading's tab and delay, a server answer as the built-in scan starts or
 //! just before the wait ends. The language server is a fake one
 //! (support::fake_lsp) asked by the real code_intel; the built-in scan
 //! tells its hook when it starts and ends; the messages are the
-//! texts the real message_str() puts in the mode's message label
+//! texts the real EditorTab::show_message() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
 use crate::support::app::app_new;
@@ -33,7 +33,7 @@ use lookin::core::app_types::{App, EditorTab, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_fold::FoldAction;
 use lookin::editor::editor_fold::*;
-use lookin::editor::editor_modes_private::{mode_state_take, EmacsMiniMode, EmacsPrefix};
+use lookin::editor::editor_modes_private::{EmacsMiniMode, EmacsPrefix};
 use lookin::gtk_glue::get_data_ptr;
 use lookin::test_hooks;
 use lookin::widgets::diff_gutter::{self, DIFF_GUTTER_WIDTH};
@@ -259,7 +259,7 @@ fn world_new(text: &str, path: &str, mode: EditorMode) -> World {
 
 fn world_free(w: &World) {
     code_intel_shutdown(w.app);
-    editor_fold_release(&w.tab);
+    w.tab.fold_release();
     w.win.destroy();
     w.app.editors.borrow_mut().clear();
     w.tab.path.clear();
@@ -307,7 +307,7 @@ fn put(w: &World, line: i32, offset: i32) {
 }
 
 fn run(w: &World, a: FoldAction) -> bool {
-    editor_fold_run(&w.tab, a)
+    w.tab.fold_run(a)
 }
 
 fn run_at(w: &World, line: i32, a: FoldAction) -> bool {
@@ -576,7 +576,7 @@ fn gutter() {
     assert_hidden(w, "");
     assert_eq!(cursor_line(w), 4);
     // Released: no fold column any more
-    editor_fold_release(&w.tab);
+    w.tab.fold_release();
     put(w, 9, 0);
     click_fold(w, 0);
     assert_hidden(w, "");
@@ -648,11 +648,11 @@ fn server() {
 }
 
 fn key(w: &World, keyval: i32, state: u32) -> bool {
-    editor_fold_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(state))
+    w.tab.fold_handle_key(gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn claims(t: &Tab, keyval: i32, state: u32) -> bool {
-    editor_fold_claims_key(t, gdk_key(keyval as u32), gdk_mods(state))
+    t.fold_claims_key(gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn notepad_keys() {
@@ -727,7 +727,7 @@ fn notepad_keys() {
     w.st.edit(|s| s.np_chord_k = true);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
     w.tab.mode.set(EditorMode::Notepad);
-    mode_state_take(&w.tab);
+    w.tab.mode_state_take();
     assert!(!key(w, gd::GDK_KEY_braceleft, cs));
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
     w.st.plant(&w.tab);
@@ -776,7 +776,7 @@ fn emacs_keys() {
     ];
     for (keyval, state, hid, ev) in cmds {
         put(w, 0, 0);
-        editor_fold_emacs_prefix(&w.tab);
+        w.tab.fold_emacs_prefix();
         assert_events("[C-c @-]");
         assert!(key(w, keyval, state));
         assert_hidden(w, hid);
@@ -784,7 +784,7 @@ fn emacs_keys() {
     }
     // Nothing to do there
     put(w, 6, 0);
-    editor_fold_emacs_prefix(&w.tab);
+    w.tab.fold_emacs_prefix();
     assert!(key(w, gd::GDK_KEY_h, c));
     assert_events("[C-c @-][][No fold here]");
     // C-c then something else, or C-g
@@ -845,27 +845,27 @@ fn split() {
     let tags = w.buffer.tag_table().size();
     run_at(w, 0, FoldAction::Close);
     assert_hidden(w, "1-4");
-    assert!(editor_fold_run(&t2, FoldAction::Open));
+    assert!(t2.fold_run(FoldAction::Open));
     assert_hidden(w, "");
     assert_eq!(w.buffer.tag_table().size(), tags);
     // The first view gone: the other keeps reading the ranges
-    editor_fold_release(&w.tab);
+    w.tab.fold_release();
     list_remove(&w.app.editors, &w.tab);
     set_text(w, "int h(void) {\n    q();\n}\n");
     wait_reading();
     put(w, 0, 0);
-    assert!(editor_fold_run(&t2, FoldAction::Close));
+    assert!(t2.fold_run(FoldAction::Close));
     assert_hidden(w, "1-1");
     // No tab left: the readings stop
     list_remove(&w.app.editors, &t2);
     set_text(w, CODE);
     wait_ms(900);
     assert!(!run_at(w, 7, FoldAction::Close));
-    editor_fold_release(&t2);
+    t2.fold_release();
     // No app, no buffer, no view: nothing attached
     let none = EditorTab::new_tab();
     editor_fold_attach(w.app, &none);
-    editor_fold_release(&none);
+    none.fold_release();
     world_free(w);
 }
 
@@ -885,13 +885,13 @@ fn last_view() {
     editor_fold_attach(w.app, &t2);
     insert_end(w, " ");
     let r0 = readings();
-    editor_fold_release(&t2);
+    t2.fold_release();
     list_remove(&w.app.editors, &t2);
     wait_reading();
     assert!(readings() > r0);
     insert_end(w, " ");
     let r0 = readings();
-    editor_fold_release(&w.tab);
+    w.tab.fold_release();
     wait_ms(900);
     assert_eq!(readings(), r0);
     editor_fold_attach(w.app, &w.tab);

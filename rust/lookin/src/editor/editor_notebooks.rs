@@ -10,7 +10,7 @@ use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor::{editor_current, editor_switch_page};
-use crate::editor::editor_defs::{app_tabs, tab_container, tab_minimap, tab_view, EditorMoveDirection};
+use crate::editor::editor_defs::{app_tabs, EditorMoveDirection};
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
@@ -187,12 +187,12 @@ fn editor_swap_tabs(app: App, target: &Notebook, child: &Widget, do_it: bool) ->
         return true;
     }
 
-    let pos_a = tab_container(a).map_or(-1, |c| num(source.page_num(&c)));
-    let pos_b = tab_container(b).map_or(-1, |c| num(target.page_num(&c)));
+    let pos_a = a.container().map_or(-1, |c| num(source.page_num(&c)));
+    let pos_b = b.container().map_or(-1, |c| num(target.page_num(&c)));
     move_tab(app, a, &target, pos_b, false);
     move_tab(app, b, &source, pos_a, false);
     set_last_focused(app, Some(a));
-    if let Some(v) = tab_view(a) {
+    if let Some(v) = a.view() {
         v.grab_focus();
     }
     true
@@ -427,7 +427,7 @@ pub fn move_tab(app: App, tab: &Tab, new_nb: &Notebook, target_pos: i32, cleanup
     if &old_nb == new_nb {
         return;
     }
-    let (Some(container), label) = (tab_container(tab), tab.tab_label.get()) else { return };
+    let (Some(container), label) = (tab.container(), tab.tab_label.get()) else { return };
 
     let mut old_page = old_nb.page_num(&container);
     if old_page.is_none() && !is_preview(app, &old_nb) {
@@ -459,10 +459,10 @@ pub fn move_tab(app: App, tab: &Tab, new_nb: &Notebook, target_pos: i32, cleanup
 
     update_panel_visibilities(app);
     focus_route::hold_history(&app.window, false);
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab.view() {
         v.grab_focus();
     }
-    if let Some(m) = tab_minimap(tab) {
+    if let Some(m) = tab.minimap() {
         minimap::update_visibility(&m);
     }
     viewer_minimap_update(app);

@@ -8,7 +8,6 @@
 use crate::chrome::preferences::preferences_show;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_goto::code_goto_implementation;
-use crate::code::code_help::{code_help_show, code_help_signature};
 use crate::code::code_nav::{code_nav_back, code_nav_forward, code_nav_goto_definition, CodeNavMessageFunc};
 use crate::code::code_problems::{code_problems_show, code_problems_step};
 use crate::code::code_refs_find::code_refs_find;
@@ -25,13 +24,7 @@ use crate::debug::debug_session::{
 };
 use crate::editor::editor::{editor_close_current, editor_current_tab, editor_toggle_line_numbers};
 use crate::editor::editor_defs::CaseChange;
-use crate::editor::editor_expand::editor_expand_run;
-use crate::editor::editor_fold::editor_fold_run;
 use crate::editor::editor_fold::FoldAction;
-use crate::editor::editor_lines::{
-    editor_lines_delete, editor_lines_duplicate, editor_lines_move, editor_lines_toggle_comment,
-};
-use crate::editor::editor_modes::{editor_mode_change_case, editor_mode_indent_selection, editor_mode_toggle_wrap};
 use crate::editor::editor_save::{editor_save_all, editor_save_soon};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{tr, tr_found, N_};
@@ -73,7 +66,7 @@ struct Command {
 }
 
 fn msg(tab: &Tab, text: &str) {
-    crate::editor::editor_modes::mode_message(tab, text);
+    tab.mode_message(text);
 }
 
 const MSG: CodeNavMessageFunc = Some(msg);
@@ -100,12 +93,12 @@ fn c_references(a: App, t: &Tab) {
     code_refs_find(a, t, MSG);
 }
 fn c_expand(_a: App, t: &Tab) {
-    if !editor_expand_run(t, true, 1) {
+    if !t.expand_run(true, 1) {
         msg(t, &tr("No larger selection"));
     }
 }
 fn c_shrink(_a: App, t: &Tab) {
-    if !editor_expand_run(t, false, 1) {
+    if !t.expand_run(false, 1) {
         msg(t, &tr("No smaller selection"));
     }
 }
@@ -116,7 +109,7 @@ fn c_type_definition(a: App, t: &Tab) {
     code_goto_implementation(a, t, true, MSG);
 }
 fn fold(t: &Tab, action: FoldAction) {
-    if !editor_fold_run(t, action) {
+    if !t.fold_run(action) {
         msg(t, &tr("No fold here"));
     }
 }
@@ -154,48 +147,48 @@ fn c_prev_problem(a: App, t: &Tab) {
     code_problems_step(a, t, false, MSG);
 }
 fn c_help(_app: App, t: &Tab) {
-    code_help_show(t);
+    t.code_help_show();
 }
 fn c_signature(_app: App, t: &Tab) {
-    code_help_signature(t);
+    t.code_help_signature();
 }
 fn c_tagbar(a: App, t: &Tab) {
     editor_tagbar_toggle(a, t, MSG);
 }
 fn c_comment(_a: App, t: &Tab) {
-    if !editor_lines_toggle_comment(t) {
+    if !t.lines_toggle_comment() {
         msg(t, &tr("No comments known for this file type"));
     }
 }
 fn c_move_up(_a: App, t: &Tab) {
-    editor_lines_move(t, -1);
+    t.lines_move(-1);
 }
 fn c_move_down(_a: App, t: &Tab) {
-    editor_lines_move(t, 1);
+    t.lines_move(1);
 }
 fn c_copy_up(_a: App, t: &Tab) {
-    editor_lines_duplicate(t, -1);
+    t.lines_duplicate(-1);
 }
 fn c_copy_down(_a: App, t: &Tab) {
-    editor_lines_duplicate(t, 1);
+    t.lines_duplicate(1);
 }
 fn c_delete_line(_a: App, t: &Tab) {
-    editor_lines_delete(t);
+    t.lines_delete();
 }
 fn c_indent(_a: App, t: &Tab) {
-    editor_mode_indent_selection(t, false);
+    t.indent_selection(false);
 }
 fn c_unindent(_a: App, t: &Tab) {
-    editor_mode_indent_selection(t, true);
+    t.indent_selection(true);
 }
 fn c_upper(_a: App, t: &Tab) {
-    editor_mode_change_case(t, CaseChange::Upper);
+    t.change_case(CaseChange::Upper);
 }
 fn c_lower(_a: App, t: &Tab) {
-    editor_mode_change_case(t, CaseChange::Lower);
+    t.change_case(CaseChange::Lower);
 }
 fn c_wrap(_a: App, t: &Tab) {
-    editor_mode_toggle_wrap(t);
+    t.toggle_wrap();
 }
 fn c_numbers(a: App, t: &Tab) {
     editor_toggle_line_numbers(a, Some(t));

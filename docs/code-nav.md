@@ -102,7 +102,7 @@ Emacs, Vim). The modules are described in
   right arrows on the folds; a click toggles. Lines of no height (folded)
   are skipped by the numbers.
 - **Keys**: Vim through the `fold` callback of `VimHost` (`E490` when
-  there is no fold); Notepad and Emacs in `editor_fold_handle_key()`, the
+  there is no fold); Notepad and Emacs in `fold_handle_key()`, the
   second key of `Ctrl+K` and the keys after `C-c @` claimed before the
   window's (`Ctrl+0` resets the zoom elsewhere; `Ctrl+Q` still quits). In
   a LaTeX tab, whose `C-c` prefix is LaTeX's, `C-c @` is handed over.

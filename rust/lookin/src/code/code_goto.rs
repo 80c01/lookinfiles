@@ -13,13 +13,12 @@ use crate::code::code_intel::{
     code_intel_byte_index, code_intel_provides, code_intel_request_with, code_intel_server_column,
     code_intel_server_label,
 };
-use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
+use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_refs_find::code_refs_show_implementations;
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::{lsp_params_position, lsp_parse_locations, LspLocation};
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
@@ -117,8 +116,8 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
 /// not code; true otherwise, with a message when there is no identifier or
 /// no server to ask.
 pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, message: CodeNavMessageFunc) -> bool {
-    let Some(buffer) = tab_buffer(tab) else { return false };
-    if !code_nav_is_code(tab) {
+    let Some(buffer) = tab.buffer() else { return false };
+    if !tab.code_nav_is_code() {
         tell(message, tab, &tr("No code navigation for this file type"));
         return false;
     }
@@ -130,7 +129,7 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, mess
         e.forward_to_line_end();
     }
     let line = s.slice(&e);
-    let lang = code_lang_from_name(&tab_path(tab).unwrap_or_default());
+    let lang = code_lang_from_name(&tab.path().unwrap_or_default());
     let Some((ws, we)) = code_word_at(line.as_bytes(), it.line_index(), lang) else {
         tell(message, tab, &tr("No identifier under the cursor"));
         return true;
@@ -160,7 +159,7 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, mess
         line: it.line(),
         start: ws,
         end: we,
-        origin: crate::glib::canonicalize_filename(&tab_path(tab).unwrap_or_default(), None),
+        origin: crate::glib::canonicalize_filename(&tab.path().unwrap_or_default(), None),
         message,
     };
     let (word_line, word_start) = (g.line, g.start);

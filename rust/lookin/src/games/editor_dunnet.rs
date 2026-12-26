@@ -6,10 +6,10 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{editor_set_tab_mode, open_buffer};
-use crate::editor::editor_modes::{editor_modes_update_status, mode_message};
 use crate::games::dunnet::DunnetState;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::{color_column, diff_gutter};
@@ -105,17 +105,19 @@ pub fn editor_dunnet_open(app: App) -> Option<Tab> {
         }
     }
 
-    editor_modes_update_status(tab);
-    mode_message(tab, "Dunnet by Ron Schnell (type 'help' for commands)");
+    tab.update_mode_status();
+    tab.mode_message("Dunnet by Ron Schnell (type 'help' for commands)");
     if let Some(view) = view_of(tab) {
         view.grab_focus();
     }
     raw
 }
 
-/// true when tab is a *dungeon* buffer with an active Dunnet session.
-pub fn editor_dunnet_is_dungeon(tab: &Tab) -> bool {
-    dunnet_buffer_get(tab).is_some()
+impl EditorTab {
+    /// true when tab is a *dungeon* buffer with an active Dunnet session.
+    pub fn dunnet_is_dungeon(self: &Rc<Self>) -> bool {
+        dunnet_buffer_get(self).is_some()
+    }
 }
 
 /// The text from the prompt to the end replaced by text
@@ -159,79 +161,82 @@ fn submit_line(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &g
     scroll_to_insert(tab, buf);
 }
 
-/// Handle a key pressed in a *dungeon* buffer tab; true when consumed.
-pub fn editor_dunnet_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return false };
-    let mut db = db.borrow_mut();
-    let Some(mark) = db.prompt_mark.clone() else { return false };
+impl EditorTab {
+    /// Handle a key pressed in a *dungeon* buffer tab; true when consumed.
+    pub fn dunnet_handle_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        let (Some(db), Some(buf)) = (dunnet_buffer_get(self), buffer_of(self)) else { return false };
+        let mut db = db.borrow_mut();
+        let Some(mark) = db.prompt_mark.clone() else { return false };
 
-    let ctrl = state.contains(ModifierType::CONTROL_MASK);
-    let alt = state.contains(ModifierType::ALT_MASK);
-    let k = keyval.to_lower();
+        let ctrl = state.contains(ModifierType::CONTROL_MASK);
+        let alt = state.contains(ModifierType::ALT_MASK);
+        let k = keyval.to_lower();
 
-    // RET executes the command on the prompt line
-    if !ctrl && !alt && [gdk::Key::Return, gdk::Key::KP_Enter, gdk::Key::ISO_Enter].contains(&keyval) {
-        submit_line(tab, &buf, &mut db, &mark);
-        return true;
-    }
-
-    let p_it = buf.iter_at_mark(&mark);
-    let ins_it = buf.iter_at_mark(&buf.get_insert());
-    let sel = buf.selection_bounds();
-    let has_sel = sel.is_some();
-    let prompt_off = p_it.offset();
-    let ins_off = ins_it.offset();
-    let on_prompt_line = ins_it.line() == p_it.line();
-    let sel_before = sel.is_some_and(|(s, _)| s.offset() < prompt_off);
-
-    // C-a / Home on the prompt line stops right after the prompt
-    if (ctrl && !alt && k == gdk::Key::a) || (!ctrl && !alt && keyval == gdk::Key::Home) {
-        if on_prompt_line {
-            buf.place_cursor(&p_it);
+        // RET executes the command on the prompt line
+        if !ctrl && !alt && [gdk::Key::Return, gdk::Key::KP_Enter, gdk::Key::ISO_Enter].contains(&keyval) {
+            submit_line(self, &buf, &mut db, &mark);
             return true;
         }
-        return false;
-    }
 
-    // Command history: M-p / M-n, or Up / Down when on the prompt line
-    if (alt && !ctrl && (k == gdk::Key::p || k == gdk::Key::n))
-        || (!ctrl && !alt && !has_sel && on_prompt_line && (keyval == gdk::Key::Up || keyval == gdk::Key::Down))
-    {
-        let prev = k == gdk::Key::p || keyval == gdk::Key::Up;
-        let len = db.history.len() as i32;
-        if prev {
-            if len > 0 && db.hist_pos > 0 {
-                db.hist_pos -= 1;
+        let p_it = buf.iter_at_mark(&mark);
+        let ins_it = buf.iter_at_mark(&buf.get_insert());
+        let sel = buf.selection_bounds();
+        let has_sel = sel.is_some();
+        let prompt_off = p_it.offset();
+        let ins_off = ins_it.offset();
+        let on_prompt_line = ins_it.line() == p_it.line();
+        let sel_before = sel.is_some_and(|(s, _)| s.offset() < prompt_off);
+
+        // C-a / Home on the prompt line stops right after the prompt
+        if (ctrl && !alt && k == gdk::Key::a) || (!ctrl && !alt && keyval == gdk::Key::Home) {
+            if on_prompt_line {
+                buf.place_cursor(&p_it);
+                return true;
+            }
+            return false;
+        }
+
+        // Command history: M-p / M-n, or Up / Down when on the prompt line
+        if (alt && !ctrl && (k == gdk::Key::p || k == gdk::Key::n))
+            || (!ctrl && !alt && !has_sel && on_prompt_line && (keyval == gdk::Key::Up || keyval == gdk::Key::Down))
+        {
+            let prev = k == gdk::Key::p || keyval == gdk::Key::Up;
+            let len = db.history.len() as i32;
+            if prev {
+                if len > 0 && db.hist_pos > 0 {
+                    db.hist_pos -= 1;
+                    let entry = db.history[db.hist_pos as usize].clone();
+                    replace_input(&buf, &mark, &entry);
+                }
+            } else if db.hist_pos < len - 1 {
+                db.hist_pos += 1;
                 let entry = db.history[db.hist_pos as usize].clone();
                 replace_input(&buf, &mark, &entry);
+            } else if db.hist_pos == len - 1 {
+                db.hist_pos += 1;
+                replace_input(&buf, &mark, b"");
             }
-        } else if db.hist_pos < len - 1 {
-            db.hist_pos += 1;
-            let entry = db.history[db.hist_pos as usize].clone();
-            replace_input(&buf, &mark, &entry);
-        } else if db.hist_pos == len - 1 {
-            db.hist_pos += 1;
-            replace_input(&buf, &mark, b"");
+            return true;
         }
-        return true;
-    }
 
-    // Protect the prompt and earlier output from Backspace / Delete / Kill
-    if keyval == gdk::Key::BackSpace {
-        return sel_before || (!has_sel && ins_off <= prompt_off);
-    }
-    if keyval == gdk::Key::Delete || (ctrl && !alt && k == gdk::Key::d) {
-        return sel_before || (!has_sel && ins_off < prompt_off);
-    }
-    if (ctrl && !alt && (k == gdk::Key::k || k == gdk::Key::w)) || (alt && !ctrl && k == gdk::Key::d) {
-        return sel_before || (!has_sel && ins_off < prompt_off);
-    }
+        // Protect the prompt and earlier output from Backspace / Delete / Kill
+        if keyval == gdk::Key::BackSpace {
+            return sel_before || (!has_sel && ins_off <= prompt_off);
+        }
+        if keyval == gdk::Key::Delete || (ctrl && !alt && k == gdk::Key::d) {
+            return sel_before || (!has_sel && ins_off < prompt_off);
+        }
+        if (ctrl && !alt && (k == gdk::Key::k || k == gdk::Key::w)) || (alt && !ctrl && k == gdk::Key::d) {
+            return sel_before || (!has_sel && ins_off < prompt_off);
+        }
 
-    // Yank (C-y) or printable typing while point is in the transcript jumps to the prompt
-    let printable = keyval.to_unicode().is_some_and(|c| c >= ' ' && c != '\x7f');
-    if ((ctrl && !alt && k == gdk::Key::y) || (!ctrl && !alt && printable)) && (ins_off < prompt_off || sel_before) {
-        buf.place_cursor(&buf.end_iter());
-    }
+        // Yank (C-y) or printable typing while point is in the transcript jumps to the prompt
+        let printable = keyval.to_unicode().is_some_and(|c| c >= ' ' && c != '\x7f');
+        if ((ctrl && !alt && k == gdk::Key::y) || (!ctrl && !alt && printable)) && (ins_off < prompt_off || sel_before)
+        {
+            buf.place_cursor(&buf.end_iter());
+        }
 
-    false
+        false
+    }
 }

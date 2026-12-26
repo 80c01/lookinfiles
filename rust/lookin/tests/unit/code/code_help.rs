@@ -138,7 +138,7 @@ fn set_diag(w: &World, severity: Severity, message: Option<&str>) {
 fn world_free(w: World) {
     code_intel_shutdown(w.app);
     code_diag_shutdown(w.app);
-    code_help_detach(&w.tab);
+    w.tab.code_help_detach();
     w.win.destroy();
     w.app.editors.borrow_mut().clear();
 }
@@ -162,15 +162,15 @@ fn wait_index(w: &World) {
 }
 
 fn show(w: &World) {
-    code_help_show(&w.tab);
+    w.tab.code_help_show();
 }
 
 fn sig(w: &World) {
-    code_help_signature(&w.tab);
+    w.tab.code_help_signature();
 }
 
 fn on_key(w: &World, keyval: i32) {
-    code_help_on_key(&w.tab, gdk_key(keyval as u32));
+    w.tab.code_help_on_key(gdk_key(keyval as u32));
 }
 
 fn help() {

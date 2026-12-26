@@ -5,7 +5,6 @@
 
 use crate::code::code_nav::code_nav_jump;
 use crate::core::app_types::{EditorTab, Tab};
-use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::editor::editor_emacs_area::{area, area_in_text, at, rows, width_of};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_edit::{keep_point, writable};
@@ -49,7 +48,7 @@ fn put_at(b: &TextBuffer, line: i32, (from, to): (i32, i32), text: &str) -> Text
 
 /// C-x r k / d / c / o / M-w; whether the text changed, be it to the same
 fn cut_columns(tab: &Tab, what: Cut) -> Option<bool> {
-    let b = if what == Cut::Copy { tab_buffer(tab) } else { writable(tab) }?;
+    let b = if what == Cut::Copy { tab.buffer() } else { writable(tab) }?;
     let area = area(tab)?;
     if matches!(what, Cut::Copy | Cut::Kill) {
         KILLED.with(|k| *k.borrow_mut() = rows(&b, &area));
@@ -84,14 +83,14 @@ fn cut_columns(tab: &Tab, what: Cut) -> Option<bool> {
 /// The region stays when there was nothing to change
 pub fn cut(tab: &Tab, what: Cut) {
     if cut_columns(tab, what).is_some_and(|changed| changed || what == Cut::Copy) {
-        emacs_deactivate_mark(tab);
+        tab.emacs_deactivate_mark();
     }
 }
 
 /// C-w and M-w on the rectangle of C-x SPC: for C-y too
 pub fn cut_shown(tab: &Tab, what: Cut) {
     if cut_columns(tab, what).is_some() {
-        emacs_deactivate_mark(tab);
+        tab.emacs_deactivate_mark();
         kill_text(tab, KILLED.with(|k| k.borrow().join("\n")));
     }
 }
@@ -101,7 +100,7 @@ pub fn yank_killed(tab: &Tab) -> bool {
     let rows = KILLED.with(|k| k.borrow().clone());
     let last = !rows.is_empty() && last_kill(tab).is_some_and(|t| !t.is_empty() && t == rows.join("\n"));
     if last {
-        emacs_deactivate_mark(tab);
+        tab.emacs_deactivate_mark();
         insert_rows(tab, &rows);
     }
     last
@@ -109,8 +108,7 @@ pub fn yank_killed(tab: &Tab) -> bool {
 
 /// C-x r t: ask what goes in place of the columns
 pub fn ask_text(tab: &Tab) {
-    emacs_prompt(
-        tab,
+    tab.emacs_prompt(
         "String rectangle: ",
         "",
         Some(Rc::new(|t, text, _| replace_with(t, text.unwrap_or_default()))),
@@ -135,7 +133,7 @@ pub fn replace_with(tab: &Tab, text: &str) {
         move_point(tab, &b.iter_at_offset(end));
     }
     if changed {
-        emacs_deactivate_mark(tab);
+        tab.emacs_deactivate_mark();
     }
 }
 
@@ -149,7 +147,7 @@ pub fn number_lines(tab: &Tab) {
             put_at(&b, line, (area.from, area.from), &format!("{:>width$} ", i + 1));
         }
     });
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
 }
 
 /// The rows at point, one on each line below; the mark before them, point
@@ -157,7 +155,7 @@ pub fn number_lines(tab: &Tab) {
 fn insert_rows(tab: &Tab, rows: &[String]) {
     let Some(b) = writable(tab) else { return };
     if rows.is_empty() {
-        return emacs_echo(tab, "No rectangle was killed");
+        return tab.emacs_echo("No rectangle was killed");
     }
     let p = b.iter_at_mark(&b.get_insert());
     set_mark(tab, &p);
@@ -193,15 +191,15 @@ fn put(c: char, r: Register) {
 fn register(tab: &Tab, c: char) -> Option<Rc<Register>> {
     let found = REGISTERS.with(|m| m.borrow().get(&c).cloned());
     if found.is_none() {
-        emacs_echo(tab, &format!("Register {c} is empty"));
+        tab.emacs_echo(&format!("Register {c} is empty"));
     }
     found
 }
 
 /// C-x r s x: the region in register x; C-x r r x: its rectangle
 pub fn copy_to_register(tab: &Tab, c: char, _n: i32) {
-    let (Some(b), Some((s, e))) = (tab_buffer(tab), region(tab)) else {
-        return emacs_echo(tab, "The mark is not set now, so there is no region");
+    let (Some(b), Some((s, e))) = (tab.buffer(), region(tab)) else {
+        return tab.emacs_echo("The mark is not set now, so there is no region");
     };
     put(
         c,
@@ -210,14 +208,14 @@ pub fn copy_to_register(tab: &Tab, c: char, _n: i32) {
             None => Register::Text(b.text(&s, &e, true).to_string()),
         },
     );
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
 }
 
 pub fn rectangle_to_register(tab: &Tab, c: char, _n: i32) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let Some(area) = area_in_text(tab, &b) else { return };
     put(c, Register::Rectangle(rows(&b, &area)));
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
 }
 
 /// C-x r i x
@@ -232,26 +230,26 @@ pub fn insert_register(tab: &Tab, c: char, _n: i32) {
             b.end_user_action();
         }
         Some(Register::Rectangle(rows)) => insert_rows(tab, rows),
-        Some(Register::Place { .. }) => emacs_echo(tab, &format!("Register {c} is a place: C-x r j {c} goes there")),
+        Some(Register::Place { .. }) => tab.emacs_echo(&format!("Register {c} is a place: C-x r j {c} goes there")),
         None => {}
     }
 }
 
 /// C-x r SPC x: point in register x; C-x r j x goes back there
 pub fn point_to_register(tab: &Tab, c: char, _n: i32) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let p = b.iter_at_mark(&b.get_insert());
     let mark = b.create_mark(None, &p, true);
-    put(c, Register::Place { tab: Rc::downgrade(tab), mark, path: tab_path(tab), line: p.line() });
+    put(c, Register::Place { tab: Rc::downgrade(tab), mark, path: tab.path(), line: p.line() });
 }
 
 pub fn jump_to_register(tab: &Tab, c: char, _n: i32) {
     let Some(register) = register(tab, c) else { return };
     let Register::Place { tab: of, mark, path, line } = &*register else {
-        return emacs_echo(tab, &format!("Register {c} is a text: C-x r i {c} inserts it"));
+        return tab.emacs_echo(&format!("Register {c} is a text: C-x r i {c} inserts it"));
     };
     if of.upgrade().is_some_and(|t| Rc::ptr_eq(&t, tab)) {
-        if let Some(b) = tab_buffer(tab).filter(|b| mark.buffer().as_ref() == Some(b)) {
+        if let Some(b) = tab.buffer().filter(|b| mark.buffer().as_ref() == Some(b)) {
             set_mark(tab, &b.iter_at_mark(&b.get_insert()));
             return move_point(tab, &b.iter_at_mark(mark));
         }
@@ -261,6 +259,6 @@ pub fn jump_to_register(tab: &Tab, c: char, _n: i32) {
         (Some(app), Some(path)) => {
             code_nav_jump(app, Some(tab), path, line, 0);
         }
-        _ => emacs_echo(tab, "Its buffer is closed"),
+        _ => tab.emacs_echo("Its buffer is closed"),
     }
 }

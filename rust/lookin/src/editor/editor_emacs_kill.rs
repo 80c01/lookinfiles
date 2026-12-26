@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_view};
+use crate::editor::editor_defs::tab_alive;
 use crate::editor::editor_emacs_base::*;
 use gtk4::gdk::ContentProvider;
 use gtk4::prelude::*;
@@ -40,7 +40,7 @@ fn place<R>(tab: &Tab, f: impl FnOnce(&mut Place) -> R) -> R {
 
 /// The top of the ring goes to the clipboard
 fn publish(tab: &Tab) {
-    let Some(view) = tab_view(tab) else { return };
+    let Some(view) = tab.view() else { return };
     let Some(text) = RING.with(|r| r.borrow().texts.front().cloned()) else { return };
     let clipboard = view.clipboard();
     clipboard.set_text(&text); // may run handlers: nothing borrowed
@@ -64,7 +64,7 @@ pub fn kill_text(tab: &Tab, text: String) {
 
 /// The last kill (None: another program put something on the clipboard since)
 pub fn last_kill(tab: &Tab) -> Option<String> {
-    let content = tab_view(tab)?.clipboard().content()?;
+    let content = tab.view()?.clipboard().content()?;
     RING.with(|r| {
         let r = r.borrow();
         r.texts.front().filter(|_| r.ours.as_ref() == Some(&content)).cloned()
@@ -75,10 +75,10 @@ pub fn last_kill(tab: &Tab) -> Option<String> {
 /// the last kill when it was the command before, else a new one. Of nothing
 /// too, as in Emacs: C-y then inserts nothing (the clipboard keeps its text)
 pub fn kill(tab: &Tab, start: &TextIter, end: &TextIter) {
-    let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
+    let (Some(b), Some(view)) = (tab.buffer(), tab.view()) else { return };
     let (mut s, mut e) = (*start.min(end), *start.max(end));
     if !view.is_editable() {
-        emacs_echo(tab, "Text is read-only");
+        tab.emacs_echo("Text is read-only");
         return;
     }
     let point = b.iter_at_mark(&b.get_insert());
@@ -105,7 +105,7 @@ pub fn kill(tab: &Tab, start: &TextIter, end: &TextIter) {
     set_command(tab, Command::Kill);
     place(tab, |p| p.kill = Some((s.offset(), b.char_count())));
     if nothing {
-        emacs_deactivate_mark(tab);
+        tab.emacs_deactivate_mark();
     } else {
         publish(tab);
     }
@@ -114,7 +114,7 @@ pub fn kill(tab: &Tab, start: &TextIter, end: &TextIter) {
 /// The text between the mark and point (the selection, else the mark even
 /// when it is not active, as in Emacs)
 pub fn region(tab: &Tab) -> Option<(TextIter, TextIter)> {
-    let b = tab_buffer(tab)?;
+    let b = tab.buffer()?;
     b.selection_bounds().or_else(|| {
         let mark = get(tab, |s| s.emacs_mark.clone())?;
         let (m, p) = (b.iter_at_mark(&mark), b.iter_at_mark(&b.get_insert()));
@@ -124,31 +124,31 @@ pub fn region(tab: &Tab) -> Option<(TextIter, TextIter)> {
 
 /// C-w
 pub fn kill_region(tab: &Tab) {
-    let Some((s, e)) = region(tab) else { return emacs_echo(tab, NO_REGION) };
+    let Some((s, e)) = region(tab) else { return tab.emacs_echo(NO_REGION) };
     kill(tab, &s, &e);
     set(tab, |s| s.emacs_mark_active = false);
 }
 
 /// M-w
 pub fn copy_region(tab: &Tab) {
-    let (Some((s, e)), Some(b)) = (region(tab), tab_buffer(tab)) else { return emacs_echo(tab, NO_REGION) };
+    let (Some((s, e)), Some(b)) = (region(tab), tab.buffer()) else { return tab.emacs_echo(NO_REGION) };
     push(b.text(&s, &e, true).to_string());
     if s != e {
         publish(tab);
     }
-    emacs_deactivate_mark(tab);
-    emacs_echo(tab, "Kill ring save");
+    tab.emacs_deactivate_mark();
+    tab.emacs_echo("Kill ring save");
 }
 
 /// Insert text at point as the yank M-y replaces: the mark before it, point
 /// after it
 fn insert_yank(tab: &Tab, text: &str) {
-    let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
+    let (Some(b), Some(view)) = (tab.buffer(), tab.view()) else { return };
     if !view.is_editable() {
-        emacs_echo(tab, "Text is read-only");
+        tab.emacs_echo("Text is read-only");
         return;
     }
-    emacs_deactivate_mark(tab);
+    tab.emacs_deactivate_mark();
     let mut it = b.iter_at_mark(&b.get_insert());
     set_mark(tab, &it);
     let start = b.create_mark(None, &it, true);
@@ -166,7 +166,7 @@ fn insert_yank(tab: &Tab, text: &str) {
 /// C-y: the last kill, or what another program put on the clipboard since;
 /// nth: the one that many kills before (from 1)
 pub fn yank(tab: &Tab, nth: i32) {
-    let Some(view) = tab_view(tab) else { return };
+    let Some(view) = tab.view() else { return };
     let clipboard = view.clipboard();
     let content = clipboard.content();
     let ours = content.is_some() && RING.with(|r| r.borrow().ours == content);
@@ -202,15 +202,15 @@ fn yank_ring(tab: &Tab, by: i32) {
     });
     match text {
         Some(text) => insert_yank(tab, &text),
-        None => emacs_echo(tab, "Kill ring is empty"),
+        None => tab.emacs_echo("Kill ring is empty"),
     }
 }
 
 /// M-y: the kill before, in place of the one just yanked
 pub fn yank_pop(tab: &Tab, by: i32) {
-    let Some(b) = tab_buffer(tab) else { return };
+    let Some(b) = tab.buffer() else { return };
     let yanked = place(tab, |p| p.yank.clone()).filter(|_| last_command(tab) == Command::Yank);
-    let Some((start, end)) = yanked else { return emacs_echo(tab, "Previous command was not a yank") };
+    let Some((start, end)) = yanked else { return tab.emacs_echo("Previous command was not a yank") };
     b.begin_user_action();
     b.delete(&mut b.iter_at_mark(&start), &mut b.iter_at_mark(&end));
     yank_ring(tab, by);

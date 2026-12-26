@@ -16,12 +16,9 @@ use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_view};
-use crate::editor::editor_modes::mode_message;
-use crate::editor::editor_modes_private::{mode_state, tab_vim};
 use crate::gettext::tr_static;
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, VimEngine};
+use crate::vim::vim_engine::{cursor, feed as vim_feed, VimEngine};
 use crate::vim::vim_engine_visual::{select as vim_select, selection as vim_selection};
 use crate::vim::vim_text::It;
 use gtk4::gdk::{Key, ModifierType};
@@ -84,7 +81,7 @@ struct Shown {
 
 /// The view and buffer of tab (None: no view or buffer)
 fn tab_of(tab: &Tab) -> Option<Shown> {
-    Some(Shown { tab: tab.clone(), view: tab_view(tab)?, buffer: tab_buffer(tab)? })
+    Some(Shown { tab: tab.clone(), view: tab.view()?, buffer: tab.buffer()? })
 }
 
 fn expand_of(t: &Shown, create: bool) -> Option<std::rc::Rc<X>> {
@@ -114,7 +111,7 @@ fn expand_of(t: &Shown, create: bool) -> Option<std::rc::Rc<X>> {
 }
 
 fn vim_of(t: &Shown) -> Option<std::rc::Rc<VimEngine>> {
-    tab_vim(&t.tab)
+    t.tab.vim()
 }
 
 /// The selection now (a point when there is none)
@@ -123,7 +120,7 @@ fn current(t: &Shown) -> Span {
         match vim_selection(&vim) {
             Some((s, e)) => (s.0, e.0),
             None => {
-                let c = vim_cursor(&vim).0;
+                let c = cursor(&vim).0;
                 (c, c)
             }
         }
@@ -183,7 +180,7 @@ fn builtin_ranges(t: &Shown, at: i32) -> Vec<Span> {
     let (s, e) = t.buffer.bounds();
     let text = t.buffer.text(&s, &e, true);
     let byte = text.char_indices().nth(at.max(0) as usize).map_or(text.len(), |(i, _)| i);
-    let lang = code_lang_from_name(&tab_path(&t.tab).unwrap_or_default());
+    let lang = code_lang_from_name(&t.tab.path().unwrap_or_default());
     let bytes = selection_ranges_compute(text.as_bytes(), byte, lang);
     spans_of_bytes(&text, &bytes)
 }
@@ -198,7 +195,7 @@ fn offset_at(app: App, t: &Shown, line: i32, column: i32, utf8: bool) -> i32 {
     if !end.ends_line() {
         end.forward_to_line_end();
     }
-    let index = code_intel_byte_index(app, &tab_path(&t.tab).unwrap_or_default(), line, column, utf8);
+    let index = code_intel_byte_index(app, &t.tab.path().unwrap_or_default(), line, column, utf8);
     let index = index.clamp(0, end.line_index().max(0));
     t.buffer.iter_at_line_index(line, index).map_or(it.offset(), |i| i.offset())
 }
@@ -245,19 +242,21 @@ fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_vi
         std::mem::take(&mut x.pending)
     };
     if !grow(&t, &x, count) {
-        mode_message(tab, tr_static("No larger selection"));
+        tab.mode_message(tr_static("No larger selection"));
     }
 }
 
-/// Grow (false: shrink) the selection of tab count times; false when there
-/// is nothing to grow to or to shrink back to (tab: an editor tab)
-pub fn editor_expand_run(tab: &Tab, grow_it: bool, count: i32) -> bool {
-    let Some(t) = tab_of(tab) else { return false };
-    let Some(x) = expand_of(&t, true) else { return false };
-    if tab.mode.get() == EditorMode::Orgmode {
-        return false;
+impl EditorTab {
+    /// Grow (false: shrink) the selection of tab count times; false when there
+    /// is nothing to grow to or to shrink back to (tab: an editor tab)
+    pub fn expand_run(self: &Rc<Self>, grow_it: bool, count: i32) -> bool {
+        let Some(t) = tab_of(self) else { return false };
+        let Some(x) = expand_of(&t, true) else { return false };
+        if self.mode.get() == EditorMode::Orgmode {
+            return false;
+        }
+        expand_run(&t, &x, grow_it, count.max(1))
     }
-    expand_run(&t, &x, grow_it, count.max(1))
 }
 
 fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
@@ -299,7 +298,7 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
     }
     // The ranges around the start of the selection
     let at = t.buffer.iter_at_offset(cur.start);
-    let Some(app) = tab_app(&t.tab) else { return grow(t, x, count) };
+    let Some(app) = t.tab.app() else { return grow(t, x, count) };
     let lookup =
         Lookup { view: t.view.downgrade(), serial: x.borrow().serial, line: at.line(), index: at.line_index() };
     let (line, index) = (lookup.line, lookup.index);
@@ -333,30 +332,36 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
     grow(t, x, count)
 }
 
-/// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
-/// Right, Emacs C-= / C--; tab: an editor tab)
-pub fn editor_expand_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    let Some(mode) = mode_state(tab).map(|_| tab.mode.get()) else { return false };
-    let ctrl = state.contains(ModifierType::CONTROL_MASK);
-    let alt = state.contains(ModifierType::ALT_MASK);
-    let shift = state.contains(ModifierType::SHIFT_MASK);
-    if mode == EditorMode::Notepad {
-        return alt && shift && !ctrl && (keyval == Key::Left || keyval == Key::Right);
+impl EditorTab {
+    /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
+    /// Right, Emacs C-= / C--; tab: an editor tab)
+    pub fn expand_claims_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        let Some(mode) = self.mode_state().map(|_| self.mode.get()) else { return false };
+        let ctrl = state.contains(ModifierType::CONTROL_MASK);
+        let alt = state.contains(ModifierType::ALT_MASK);
+        let shift = state.contains(ModifierType::SHIFT_MASK);
+        if mode == EditorMode::Notepad {
+            return alt && shift && !ctrl && (keyval == Key::Left || keyval == Key::Right);
+        }
+        if mode == EditorMode::Emacs {
+            return ctrl && !alt && !shift && (keyval == Key::equal || keyval == Key::minus);
+        }
+        false
     }
-    if mode == EditorMode::Emacs {
-        return ctrl && !alt && !shift && (keyval == Key::equal || keyval == Key::minus);
-    }
-    false
-}
 
-/// Expand / shrink selection keys (tab: an editor tab)
-pub fn editor_expand_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
-    if !editor_expand_claims_key(tab, keyval, state) {
-        return false;
+    /// Expand / shrink selection keys (tab: an editor tab)
+    pub fn expand_handle_key(self: &Rc<Self>, keyval: Key, state: ModifierType) -> bool {
+        if !self.expand_claims_key(keyval, state) {
+            return false;
+        }
+        let grow_it = keyval == Key::Right || keyval == Key::equal;
+        if !self.expand_run(grow_it, 1) {
+            self.mode_message(if grow_it {
+                tr_static("No larger selection")
+            } else {
+                tr_static("No smaller selection")
+            });
+        }
+        true
     }
-    let grow_it = keyval == Key::Right || keyval == Key::equal;
-    if !editor_expand_run(tab, grow_it, 1) {
-        mode_message(tab, if grow_it { tr_static("No larger selection") } else { tr_static("No smaller selection") });
-    }
-    true
 }

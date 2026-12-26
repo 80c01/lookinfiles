@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::editor_emacs_base::{emacs_echo, is_modifier};
+use crate::editor::editor_emacs_base::is_modifier;
 use gtk4::gdk::{Key, ModifierType};
 use std::cell::RefCell;
 
@@ -40,21 +40,21 @@ pub fn macro_recording() -> bool {
 
 pub fn macro_start(tab: &Tab) {
     if macro_recording() {
-        return emacs_echo(tab, "Already defining kbd macro");
+        return tab.emacs_echo("Already defining kbd macro");
     }
     with(|m| m.recording = Some(Vec::new()));
-    emacs_echo(tab, "Defining kbd macro...");
+    tab.emacs_echo("Defining kbd macro...");
 }
 
 /// End the macro; typed: how many keys said so (they are not in it)
 pub fn macro_stop(tab: &Tab, typed: usize) {
-    let Some(mut keys) = with(|m| m.recording.take()) else { return emacs_echo(tab, "Not defining kbd macro") };
+    let Some(mut keys) = with(|m| m.recording.take()) else { return tab.emacs_echo("Not defining kbd macro") };
     keys.truncate(keys.len().saturating_sub(typed));
     if keys.is_empty() {
-        return emacs_echo(tab, "Ignore empty macro");
+        return tab.emacs_echo("Ignore empty macro");
     }
     with(|m| m.last = keys);
-    emacs_echo(tab, "Keyboard macro defined");
+    tab.emacs_echo("Keyboard macro defined");
 }
 
 /// C-g: the macro being recorded is forgotten, the one before stays

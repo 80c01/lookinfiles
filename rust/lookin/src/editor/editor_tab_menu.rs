@@ -12,17 +12,16 @@ use crate::core::vfs::vfs_is_remote;
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{
     editor_close, editor_preview_paused, editor_set_mode, editor_set_preview_paused, editor_split_tab,
-    editor_tab_updates_preview, editor_toggle_line_numbers,
+    editor_toggle_line_numbers,
 };
 use crate::editor::editor_defs::TabAction;
 use crate::editor::editor_defs::*;
-use crate::editor::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
 use crate::editor::editor_notebooks::{
     editor_move_tab_direction, move_page_direction, neighbor_notebook, notebook_of_page, tab_notebook,
 };
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_swap::editor_swap_preview_side;
-use crate::editor::editor_tagbar::{editor_tagbar_available, editor_tagbar_shown, editor_tagbar_toggle};
+use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::editor::editor_watch::editor_watch_reload_interactive;
 use crate::gettext::{ctr_static, tr};
 use crate::git::git_state::git_state_in;
@@ -53,7 +52,7 @@ fn format1(format: &str, arg: &[u8]) -> String {
 }
 
 fn on_tab_menu_action(app: App, tab: &Tab, action: TabAction) {
-    let path = tab_path(tab);
+    let path = tab.path();
     let copy = |kind| copy_path(app, path.as_deref().unwrap_or_default(), kind);
     match action {
         TabAction::MoveRight => editor_move_tab_direction(app, Some(tab), EditorMoveDirection::Right),
@@ -64,12 +63,12 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: TabAction) {
         TabAction::SplitDown => editor_split_tab(app, Some(tab), EditorMoveDirection::Down),
         TabAction::LineNumbers => editor_toggle_line_numbers(app, Some(tab)),
         TabAction::Wrap => {
-            editor_mode_toggle_wrap(tab);
+            tab.toggle_wrap();
         }
         TabAction::Tagbar => editor_tagbar_toggle(app, tab, None),
         TabAction::Minimap => {
             // This tab only; Preferences → Editor sets every tab
-            if let Some(m) = tab_minimap(tab) {
+            if let Some(m) = tab.minimap() {
                 minimap::set_view_enabled(&m, !minimap::view_enabled(&m));
             }
         }
@@ -82,7 +81,7 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: TabAction) {
         }
         TabAction::Reload => editor_watch_reload_interactive(app, tab),
         TabAction::CompareSaved => {
-            let (Some(path), Some(buffer)) = (path, tab_buffer(tab)) else { return };
+            let (Some(path), Some(buffer)) = (path, tab.buffer()) else { return };
             // over SFTP when remote
             if let Ok(disk) = editor_remote_get_contents(&path) {
                 let name = tab.name.get();
@@ -100,7 +99,7 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: TabAction) {
             }
         }
         TabAction::CompareHead => {
-            let (Some(path), Some(buffer)) = (path, tab_buffer(tab)) else { return };
+            let (Some(path), Some(buffer)) = (path, tab.buffer()) else { return };
             let text = buffer.is_modified().then(|| buffer_text(&buffer));
             diff_tab_open_head(app, &path, text.as_ref().map(|t| t.as_bytes()));
         }
@@ -326,11 +325,11 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
     m.toggle_item(
         &trs("Line Numbers"),
         Some("Ctrl+Alt+N"),
-        tab_view(tab).is_some_and(|v| diff_gutter::line_numbers(&v)),
+        tab.view().is_some_and(|v| diff_gutter::line_numbers(&v)),
         TabAction::LineNumbers,
     );
-    m.toggle_item(&trs("Wrap Lines"), None, editor_mode_get_wrap(tab), TabAction::Wrap);
-    if editor_tagbar_available(tab) {
+    m.toggle_item(&trs("Wrap Lines"), None, tab.wraps(), TabAction::Wrap);
+    if tab.tagbar_available() {
         let key = if vim {
             ":TagbarToggle"
         } else if emacs {
@@ -338,16 +337,16 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
         } else {
             "Ctrl+K Ctrl+O"
         };
-        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab), TabAction::Tagbar);
+        m.toggle_item(&trs("Tagbar"), Some(key), tab.tagbar_shown(), TabAction::Tagbar);
     }
-    if let Some(map) = tab_minimap(tab) {
+    if let Some(map) = tab.minimap() {
         m.toggle_item(&trs("Minimap"), None, minimap::view_enabled(&map), TabAction::Minimap);
     }
-    if editor_tab_updates_preview(tab) {
+    if tab.updates_preview() {
         m.toggle_item(
             &trs("Update Preview"),
             None,
-            !editor_preview_paused(app, tab_path(tab).as_deref()),
+            !editor_preview_paused(app, tab.path().as_deref()),
             TabAction::PreviewUpdates,
         );
     }
@@ -367,11 +366,11 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
     m.item(&trs("Split Down"), split("Ctrl+W s", "C-x 2"), TabAction::SplitDown);
 
     // The file's name and paths (not for a buffer without a file)
-    if let Some(path) = tab_path(tab).filter(|_| !tab.is_buffer.get()) {
+    if let Some(path) = tab.path().filter(|_| !tab.is_buffer.get()) {
         let in_repo = has_relative(&path);
         separator(&m.bx);
         m.item(&trs("Reload from Disk"), split(":e!", "M-x revert-buffer"), TabAction::Reload);
-        if tab_buffer(tab).is_some_and(|b| b.is_modified()) {
+        if tab.buffer().is_some_and(|b| b.is_modified()) {
             m.item(&trs("Compare with Saved"), None, TabAction::CompareSaved);
         }
         // A remote machine's file: in the repository the explorer's git status read there
@@ -435,12 +434,14 @@ fn on_tab_label_middle_click(g: &gtk4::GestureClick, tab: &Tab) {
     }
 }
 
-/// Right click: the tab menu; left click: focus the tab; middle click: close it
-pub fn editor_tab_label_connect(tab: &Tab) {
-    let Some(label) = tab.tab_label.get() else { return };
-    click(&label, gtk4::gdk::BUTTON_SECONDARY as i32, false, tab, on_tab_label_right_click);
-    click(&label, gtk4::gdk::BUTTON_PRIMARY as i32, false, tab, on_tab_label_left_click);
-    click(&label, gtk4::gdk::BUTTON_MIDDLE as i32, true, tab, on_tab_label_middle_click);
+impl EditorTab {
+    /// Right click: the tab menu; left click: focus the tab; middle click: close it
+    pub fn connect_label(self: &Rc<Self>) {
+        let Some(label) = self.tab_label.get() else { return };
+        click(&label, gtk4::gdk::BUTTON_SECONDARY as i32, false, self, on_tab_label_right_click);
+        click(&label, gtk4::gdk::BUTTON_PRIMARY as i32, false, self, on_tab_label_left_click);
+        click(&label, gtk4::gdk::BUTTON_MIDDLE as i32, true, self, on_tab_label_middle_click);
+    }
 }
 
 /// The tab menu of a movable page
