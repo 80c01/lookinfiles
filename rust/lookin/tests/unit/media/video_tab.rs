@@ -34,7 +34,6 @@ use lookin::media::video_tab::{
     video_tab_close_shown, video_tab_open, video_tab_open_in, video_tab_workspace_hidden, video_tab_workspace_removed,
     video_tab_workspace_shown,
 };
-use lookin::preview::preview_state::preview_state_free;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
@@ -204,7 +203,7 @@ fn fixture_free(f: Fixture) {
     video_preview_free(app);
     spin(50);
     app.preview.cancellable.clear();
-    preview_state_free(app);
+    app.preview.state_free();
     f.win.destroy();
     drop(f); // the window goes with its last reference
     spin(20);

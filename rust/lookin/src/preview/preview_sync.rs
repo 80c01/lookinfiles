@@ -9,11 +9,9 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::core::app_types::{App, EditorTab};
+use crate::core::app_types::{App, EditorTab, Preview};
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
-use crate::preview::preview_folding::preview_folding_restoring;
 use crate::preview::preview_state::{self, preview_state_page};
-use crate::preview::preview_table::preview_table_changing;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -22,7 +20,7 @@ use std::rc::Rc;
 const SYNC_MARK: &str = "preview-sync";
 /// Frames the view is kept on the line while the new preview is laid out
 const SETTLE_FRAMES: i32 = 60;
-/// Height in the view of a line asked for (preview_sync_goto_line())
+/// Height in the view of a line asked for (Preview::sync_goto_line())
 const GOTO_ALIGN: f64 = 0.3;
 
 struct PreviewSync {
@@ -125,25 +123,27 @@ impl Default for PreviewSync {
     }
 }
 
-/// The state of app, made on first use
-fn sync_get(app: App) -> Rc<PreviewSync> {
-    app.preview.ext.get_or_init()
-}
+impl Preview {
+    /// The state of app, made on first use
+    fn sync_get(&self) -> Rc<PreviewSync> {
+        self.ext.get_or_init()
+    }
 
-/// The state of app, if made
-fn sync_of(app: App) -> Option<Rc<PreviewSync>> {
-    app.preview.ext.get()
-}
+    /// The state of app, if made
+    fn sync_of(&self) -> Option<Rc<PreviewSync>> {
+        self.ext.get()
+    }
 
-/// true if app has the state of the sync (made on first use, until
-/// preview_sync_free())
-pub fn preview_sync_made(app: App) -> bool {
-    sync_of(app).is_some()
-}
+    /// true if app has the state of the sync (made on first use, until
+    /// Preview::sync_free())
+    pub fn sync_made(&self) -> bool {
+        self.sync_of().is_some()
+    }
 
-/// The preview's text view, None when it has none (tests)
-fn text_view_opt(app: App) -> Option<gtk4::TextView> {
-    (app.preview.text_view.is_set()).then(|| app.preview.shown_view())
+    /// The preview's text view, None when it has none (tests)
+    fn text_view_opt(&self) -> Option<gtk4::TextView> {
+        (self.text_view.is_set()).then(|| self.shown_view())
+    }
 }
 
 /// The iterator at offset, at line, as GTK clamps them
@@ -156,26 +156,28 @@ fn iter_at_line(buffer: &gtk4::TextBuffer, line: i32) -> gtk4::TextIter {
     buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
-/// Offset in the preview of source line line, None if the preview has no lines
-fn line_offset(app: App, s: &PreviewSync, line: i32) -> Option<i32> {
-    if let Some(sources) = &*s.sources.borrow() {
-        return md_source_offset(sources, line);
+impl Preview {
+    /// Offset in the preview of source line line, None if the preview has no lines
+    fn line_offset(&self, s: &PreviewSync, line: i32) -> Option<i32> {
+        if let Some(sources) = &*s.sources.borrow() {
+            return md_source_offset(sources, line);
+        }
+        if s.first_line.get() < 0 || !self.buffer.is_set() {
+            return None;
+        }
+        Some(iter_at_line(&self.shown_buffer(), s.first_line.get().wrapping_add(line)).offset())
     }
-    if s.first_line.get() < 0 || !app.preview.buffer.is_set() {
-        return None;
-    }
-    Some(iter_at_line(&app.preview.shown_buffer(), s.first_line.get().wrapping_add(line)).offset())
-}
 
-/// Source line at offset of the preview, None if the preview has no lines
-fn offset_line(app: App, s: &PreviewSync, offset: i32) -> Option<i32> {
-    if let Some(sources) = &*s.sources.borrow() {
-        return md_source_line(sources, offset);
+    /// Source line at offset of the preview, None if the preview has no lines
+    fn offset_line(&self, s: &PreviewSync, offset: i32) -> Option<i32> {
+        if let Some(sources) = &*s.sources.borrow() {
+            return md_source_line(sources, offset);
+        }
+        if s.first_line.get() < 0 || !self.buffer.is_set() {
+            return None;
+        }
+        Some((iter_at_offset(&self.shown_buffer(), offset).line() - s.first_line.get()).max(0))
     }
-    if s.first_line.get() < 0 || !app.preview.buffer.is_set() {
-        return None;
-    }
-    Some((iter_at_offset(&app.preview.shown_buffer(), offset).line() - s.first_line.get()).max(0))
 }
 
 /// Scroll the view to the mark at once, with the heights of the lines known
@@ -222,47 +224,49 @@ fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64,
     }
 }
 
-/// Show offset of the preview at height align of the view (0: top, 1:
-/// bottom), or delta pixels of its line above the top of the view when
-/// delta >= 0
-fn scroll_to(app: App, offset: i32, align: f64, delta: i32) {
-    if !app.preview.buffer.is_set() || !app.preview.text_view.is_set() {
-        return;
-    }
-    let buffer = app.preview.shown_buffer();
-    let iter = iter_at_offset(&buffer, offset);
-    let mark = match buffer.mark(SYNC_MARK) {
-        Some(mark) => {
-            buffer.move_mark(&mark, &iter);
-            mark
+impl Preview {
+    /// Show offset of the preview at height align of the view (0: top, 1:
+    /// bottom), or delta pixels of its line above the top of the view when
+    /// delta >= 0
+    fn scroll_to(&self, offset: i32, align: f64, delta: i32) {
+        if !self.buffer.is_set() || !self.text_view.is_set() {
+            return;
         }
-        None => buffer.create_mark(Some(SYNC_MARK), &iter, true),
-    };
-    scroll_to_sync_mark(&app.preview.shown_view(), &mark, align, delta);
-}
+        let buffer = self.shown_buffer();
+        let iter = iter_at_offset(&buffer, offset);
+        let mark = match buffer.mark(SYNC_MARK) {
+            Some(mark) => {
+                buffer.move_mark(&mark, &iter);
+                mark
+            }
+            None => buffer.create_mark(Some(SYNC_MARK), &iter, true),
+        };
+        scroll_to_sync_mark(&self.shown_view(), &mark, align, delta);
+    }
 
-/// The lines of a new preview get their real height over a few frames (the
-/// view estimates the lines not laid out yet): scroll to the line again at
-/// each frame until the height of the document stops changing
-fn settle_tick(app: App, view: &gtk4::TextView) -> glib::ControlFlow {
-    let Some(s) = sync_of(app) else { return glib::ControlFlow::Break };
-    let s = &*s;
-    let upper = view.vadjustment().map_or(0.0, |v| v.upper());
-    s.settle_stable.set(if upper == s.settle_upper.get() { s.settle_stable.get() + 1 } else { 0 });
-    s.settle_upper.set(upper);
-    let mark = app.preview.shown_buffer().mark(SYNC_MARK);
-    if let Some(mark) = &mark {
-        scroll_to_sync_mark(view, mark, s.settle_align.get(), s.settle_delta.get());
+    /// The lines of a new preview get their real height over a few frames (the
+    /// view estimates the lines not laid out yet): scroll to the line again at
+    /// each frame until the height of the document stops changing
+    fn settle_tick(&self, view: &gtk4::TextView) -> glib::ControlFlow {
+        let Some(s) = self.sync_of() else { return glib::ControlFlow::Break };
+        let s = &*s;
+        let upper = view.vadjustment().map_or(0.0, |v| v.upper());
+        s.settle_stable.set(if upper == s.settle_upper.get() { s.settle_stable.get() + 1 } else { 0 });
+        s.settle_upper.set(upper);
+        let mark = self.shown_buffer().mark(SYNC_MARK);
+        if let Some(mark) = &mark {
+            scroll_to_sync_mark(view, mark, s.settle_align.get(), s.settle_delta.get());
+        }
+        if mark.is_none() || s.settle_stable.get() >= 3 || {
+            s.settle_frames.set(s.settle_frames.get() - 1);
+            s.settle_frames.get() <= 0
+        } {
+            s.settle_tick.take(); // removed by returning
+            s.stop_settling();
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
     }
-    if mark.is_none() || s.settle_stable.get() >= 3 || {
-        s.settle_frames.set(s.settle_frames.get() - 1);
-        s.settle_frames.get() <= 0
-    } {
-        s.settle_tick.take(); // removed by returning
-        s.stop_settling();
-        return glib::ControlFlow::Break;
-    }
-    glib::ControlFlow::Continue
 }
 
 /// Owned by a handler's closure: clears the flag when GLib drops the
@@ -290,41 +294,43 @@ impl PreviewSync {
     }
 }
 
-/// scroll_to() on a preview just put in the buffer
-fn scroll_settled(app: App, s: &PreviewSync, offset: i32, align: f64, delta: i32) {
-    if !app.preview.buffer.is_set() || !app.preview.text_view.is_set() {
-        return;
-    }
-    scroll_to(app, offset, align, delta);
-    s.settle_align.set(align);
-    s.settle_delta.set(delta);
-    s.settle_upper.set(-1.0);
-    s.settle_stable.set(0);
-    s.settle_frames.set(SETTLE_FRAMES);
-    let view = app.preview.shown_view();
-    if s.settle_tick.borrow().is_none() {
-        let id = view.add_tick_callback(move |view, _| settle_tick(app, view.downcast_ref().expect("a text view")));
-        s.settle_tick.replace(Some(id));
-    }
-    if s.settle_clock.borrow().is_none() {
-        if let Some(clock) = view.frame_clock() {
-            // After the view laid out the lines on screen, before the frame
-            // is painted: the scroll of the tick was made with heights still
-            // estimated
-            let connected = Rc::new(Cell::new(true));
-            let guard = Connected(connected.clone());
-            // Run after the default handlers, as g_signal_connect_after did
-            let handler = clock.connect_local("layout", true, move |_| {
-                let _ = &guard; // dropped with the closure
-                {
-                    let s = sync_of(app)?;
-                    if let Some(mark) = app.preview.shown_buffer().mark(SYNC_MARK) {
-                        place_view(&app.preview.shown_view(), &mark, s.settle_align.get(), s.settle_delta.get());
+impl Preview {
+    /// Preview::scroll_to() on a preview just put in the buffer
+    fn scroll_settled(&'static self, s: &PreviewSync, offset: i32, align: f64, delta: i32) {
+        if !self.buffer.is_set() || !self.text_view.is_set() {
+            return;
+        }
+        self.scroll_to(offset, align, delta);
+        s.settle_align.set(align);
+        s.settle_delta.set(delta);
+        s.settle_upper.set(-1.0);
+        s.settle_stable.set(0);
+        s.settle_frames.set(SETTLE_FRAMES);
+        let view = self.shown_view();
+        if s.settle_tick.borrow().is_none() {
+            let id = view.add_tick_callback(move |view, _| self.settle_tick(view.downcast_ref().expect("a text view")));
+            s.settle_tick.replace(Some(id));
+        }
+        if s.settle_clock.borrow().is_none() {
+            if let Some(clock) = view.frame_clock() {
+                // After the view laid out the lines on screen, before the frame
+                // is painted: the scroll of the tick was made with heights still
+                // estimated
+                let connected = Rc::new(Cell::new(true));
+                let guard = Connected(connected.clone());
+                // Run after the default handlers, as g_signal_connect_after did
+                let handler = clock.connect_local("layout", true, move |_| {
+                    let _ = &guard; // dropped with the closure
+                    {
+                        let s = self.sync_of()?;
+                        if let Some(mark) = self.shown_buffer().mark(SYNC_MARK) {
+                            place_view(&self.shown_view(), &mark, s.settle_align.get(), s.settle_delta.get());
+                        }
                     }
-                }
-                None
-            });
-            s.settle_clock.replace(Some((clock, handler, connected)));
+                    None
+                });
+                s.settle_clock.replace(Some((clock, handler, connected)));
+            }
         }
     }
 }
@@ -362,33 +368,35 @@ fn cursor_tab(editors: &RefCell<Vec<Tab>>, buffer: Option<&gtk4::TextBuffer>) ->
     }
 }
 
-/// Bring the line of the editor's cursor into the preview, at the height of
-/// the cursor in the editor; false if the preview has no lines
-fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &CursorTab, settle: bool) -> bool {
-    let cursor = tab.buffer.iter_at_mark(&tab.buffer.get_insert());
-    let Some(offset) = line_offset(app, s, cursor.line()) else { return false };
-    if offset == s.synced_offset.get() {
-        return true; // same block (a paragraph is one point)
+impl Preview {
+    /// Bring the line of the editor's cursor into the preview, at the height of
+    /// the cursor in the editor; false if the preview has no lines
+    fn scroll_to_cursor(&'static self, s: &PreviewSync, tab: &CursorTab, settle: bool) -> bool {
+        let cursor = tab.buffer.iter_at_mark(&tab.buffer.get_insert());
+        let Some(offset) = self.line_offset(s, cursor.line()) else { return false };
+        if offset == s.synced_offset.get() {
+            return true; // same block (a paragraph is one point)
+        }
+        s.synced_offset.set(offset);
+        let visible = tab.view.visible_rect();
+        let line = tab.view.iter_location(&cursor);
+        let align = if visible.height() > 0 {
+            (f64::from(line.y() - visible.y()) / f64::from(visible.height())).clamp(0.0, 1.0)
+        } else {
+            0.3
+        };
+        if settle {
+            self.scroll_settled(s, offset, align, -1);
+        } else {
+            s.stop_settling();
+            self.scroll_to(offset, align, -1);
+        }
+        true
     }
-    s.synced_offset.set(offset);
-    let visible = tab.view.visible_rect();
-    let line = tab.view.iter_location(&cursor);
-    let align = if visible.height() > 0 {
-        (f64::from(line.y() - visible.y()) / f64::from(visible.height())).clamp(0.0, 1.0)
-    } else {
-        0.3
-    };
-    if settle {
-        scroll_settled(app, s, offset, align, -1);
-    } else {
-        s.stop_settling();
-        scroll_to(app, offset, align, -1);
-    }
-    true
 }
 
 fn on_editor_cursor_moved(app: App, buffer: &gtk4::TextBuffer) {
-    let Some(s) = sync_of(app) else { return };
+    let Some(s) = app.preview.sync_of() else { return };
     let s = &*s;
     let tab = cursor_tab(&app.editors.tabs, Some(buffer));
     // The user moves in the editor while the preview is on screen
@@ -398,11 +406,11 @@ fn on_editor_cursor_moved(app: App, buffer: &gtk4::TextBuffer) {
         || !s.is_path(tab.path.as_deref())
         || !s.is_path(preview_state::path(app).as_deref())
         || !tab.view.has_focus()
-        || !text_view_opt(app).is_some_and(|v| v.is_mapped())
+        || !app.preview.text_view_opt().is_some_and(|v| v.is_mapped())
     {
         return;
     }
-    scroll_to_cursor(app, s, &tab, false);
+    app.preview.scroll_to_cursor(s, &tab, false);
 }
 
 impl PreviewSync {
@@ -445,7 +453,7 @@ fn track_editor(app: App, s: &PreviewSync) {
 /// was shown again (saved: the view does not move), else to the editor's
 /// cursor when the file is being edited
 fn scroll_when_shown(app: App) {
-    let Some(s) = sync_of(app) else { return };
+    let Some(s) = app.preview.sync_of() else { return };
     let s = &*s;
     if let Some(id) = s.idle.take() {
         id.remove();
@@ -457,42 +465,44 @@ fn scroll_when_shown(app: App) {
     if s.goto_scroll.get() {
         s.goto_scroll.set(false);
         s.restore.set(false);
-        if let Some(offset) = line_offset(app, s, s.goto_line.get()) {
-            scroll_settled(app, s, offset, GOTO_ALIGN, -1);
+        if let Some(offset) = app.preview.line_offset(s, s.goto_line.get()) {
+            app.preview.scroll_settled(s, offset, GOTO_ALIGN, -1);
         }
         return;
     }
     let tab = cursor_tab(&app.editors.tabs, s.tracked_buffer().as_ref());
     let editing = tab.as_ref().is_some_and(|tab| {
-        !text_view_opt(app).is_some_and(|v| v.has_focus())
+        !app.preview.text_view_opt().is_some_and(|v| v.has_focus())
             && (tab.view.has_focus() || app.editors.last_focused().is_some_and(|t| Rc::ptr_eq(&t, &tab.tab)))
             && tab.view.is_mapped()
     });
     if s.restore.get() {
-        let offset = s.restore_line.get().and_then(|line| line_offset(app, s, line));
-        scroll_settled(app, s, offset.unwrap_or(s.restore_offset.get()), 0.0, s.restore_delta.get());
+        let offset = s.restore_line.get().and_then(|line| app.preview.line_offset(s, line));
+        app.preview.scroll_settled(s, offset.unwrap_or(s.restore_offset.get()), 0.0, s.restore_delta.get());
     } else if editing {
         if let Some(tab) = &tab {
-            scroll_to_cursor(app, s, tab, true);
+            app.preview.scroll_to_cursor(s, tab, true);
         }
     }
     s.restore.set(false);
 }
 
-/// The next preview of path (the load that follows) opens on its source
-/// line line (0-based), a third down the view; line -1: none asked for
-pub fn preview_sync_goto_line(app: App, path: Option<&[u8]>, line: i32) {
-    let s = sync_get(app);
-    let s = &*s;
-    let goto = path.filter(|_| line >= 0).map(<[u8]>::to_vec);
-    s.goto_line.set(if goto.is_none() { -1 } else { line });
-    s.goto_path.replace(goto);
+impl Preview {
+    /// The next preview of path (the load that follows) opens on its source
+    /// line line (0-based), a third down the view; line -1: none asked for
+    pub fn sync_goto_line(&self, path: Option<&[u8]>, line: i32) {
+        let s = self.sync_get();
+        let s = &*s;
+        let goto = path.filter(|_| line >= 0).map(<[u8]>::to_vec);
+        s.goto_line.set(if goto.is_none() { -1 } else { line });
+        s.goto_path.replace(goto);
+    }
 }
 
 /// The preview starts building the file at path (its old content is still
 /// on screen): remember where the view is when path is the file shown
 pub fn preview_sync_loading(app: App, path: &[u8]) {
-    let s = sync_get(app);
+    let s = app.preview.sync_get();
     let s = &*s;
     s.restore.set(false);
     // The line asked for is for the next load of its file only: a reload
@@ -505,19 +515,19 @@ pub fn preview_sync_loading(app: App, path: &[u8]) {
     if !s.is_path(Some(path))
         || !preview_state::is_path(app, path)
         || preview_state_page(app) != s.page.get()
-        || preview_folding_restoring(app, Some(path))
-        || preview_table_changing(app, Some(path))
+        || app.preview.folding_restoring(Some(path))
+        || app.preview.table_changing(Some(path))
     {
         return; // another file or page, a fold change keeping its own place, a table in a new order
     }
-    let Some(view) = text_view_opt(app).filter(|v| v.is_mapped()) else { return };
+    let Some(view) = app.preview.text_view_opt().filter(|v| v.is_mapped()) else { return };
     let visible = view.visible_rect();
     // Over no text (an empty line): the start of the line at the top
     let top = view.iter_at_location(visible.x(), visible.y()).unwrap_or_else(|| view.line_at_y(visible.y()).0);
     s.restore_offset.set(top.offset());
-    s.restore_line.set(offset_line(app, s, s.restore_offset.get()));
+    s.restore_line.set(app.preview.offset_line(s, s.restore_offset.get()));
     // The place within the line kept (a paragraph, a PDF page)
-    let anchor = s.restore_line.get().and_then(|line| line_offset(app, s, line));
+    let anchor = s.restore_line.get().and_then(|line| app.preview.line_offset(s, line));
     let iter = iter_at_offset(&app.preview.shown_buffer(), anchor.unwrap_or(s.restore_offset.get()));
     let (y, _) = view.line_yrange(&iter);
     s.restore_delta.set((visible.y() - y).max(0));
@@ -529,10 +539,10 @@ pub fn preview_sync_loading(app: App, path: &[u8]) {
 /// rendered document, if any; keep false: the preview opens at its own
 /// place
 pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: bool) {
-    let s = sync_get(app);
+    let s = app.preview.sync_get();
     let s = &*s;
     s.stop_settling();
-    let view = text_view_opt(app);
+    let view = app.preview.text_view_opt();
     if let Some(hadj) = view.as_ref().and_then(|v| v.hadjustment()) {
         hadj.set_value(hadj.lower());
     }
@@ -553,7 +563,7 @@ pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: boo
     if s.window.borrow().is_none() && app.frame.window.is_set() {
         let window: gtk4::Window = app.frame.window.get().and_downcast().expect("the main window");
         let handler = window.connect_notify_local(Some("focus-widget"), move |_, _| {
-            if let Some(s) = sync_of(app) {
+            if let Some(s) = app.preview.sync_of() {
                 track_editor(app, &s);
             }
         });
@@ -563,7 +573,7 @@ pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: boo
     if keep && idle_free {
         // Before the frame: the view is not drawn at the top first
         let idle = glib::idle_add_local_full(glib::Priority::HIGH_IDLE, move || {
-            if let Some(s) = sync_of(app) {
+            if let Some(s) = app.preview.sync_of() {
                 s.idle.take(); // removed by returning
             }
             scroll_when_shown(app);
@@ -574,7 +584,7 @@ pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: boo
         // show the top of the new preview for a frame
         let Some(view) = view else { return };
         let tick = view.add_tick_callback(move |_, _| {
-            if let Some(s) = sync_of(app) {
+            if let Some(s) = app.preview.sync_of() {
                 s.shown_tick.take(); // removed by returning
             }
             scroll_when_shown(app);
@@ -584,26 +594,28 @@ pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: boo
     }
 }
 
-/// The preview shows the file as text, line by line from buffer line
-/// first_line
-pub fn preview_sync_text_lines(app: App, first_line: i32) {
-    sync_get(app).first_line.set(first_line);
-}
+impl Preview {
+    /// The preview shows the file as text, line by line from buffer line
+    /// first_line
+    pub fn sync_text_lines(&self, first_line: i32) {
+        self.sync_get().first_line.set(first_line);
+    }
 
-pub fn preview_sync_free(app: App) {
-    let Some(s) = app.preview.ext.take::<PreviewSync>() else { return };
-    let s = &*s;
-    if let Some(id) = s.idle.take() {
-        id.remove();
-    }
-    if let Some(id) = s.shown_tick.take() {
-        id.remove();
-    }
-    s.stop_settling();
-    if let Some((window, handler)) = s.window.take() {
-        if let Some(window) = window.upgrade() {
-            window.disconnect(handler);
+    pub fn sync_free(&self) {
+        let Some(s) = self.ext.take::<PreviewSync>() else { return };
+        let s = &*s;
+        if let Some(id) = s.idle.take() {
+            id.remove();
         }
+        if let Some(id) = s.shown_tick.take() {
+            id.remove();
+        }
+        s.stop_settling();
+        if let Some((window, handler)) = s.window.take() {
+            if let Some(window) = window.upgrade() {
+                window.disconnect(handler);
+            }
+        }
+        s.untrack();
     }
-    s.untrack();
 }

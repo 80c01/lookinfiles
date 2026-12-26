@@ -9,7 +9,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::gettext::{ntr, tr};
 use crate::glib::{format_size, printf, Arg};
 use crate::gtk_glue::set_rust_data;
@@ -54,14 +54,16 @@ struct PreviewFull {
 #[derive(Default)]
 struct BarRef(Weak<PreviewFull>);
 
-/// The bar of app, if it has one
-fn bar_of(app: App) -> Option<Rc<PreviewFull>> {
-    app.preview.ext.with(|b: &BarRef| b.0.upgrade())
+impl Preview {
+    /// The bar of app, if it has one
+    fn full_bar(&self) -> Option<Rc<PreviewFull>> {
+        self.ext.with(|b: &BarRef| b.0.upgrade())
+    }
 }
 
 /// true if app has a bar (preview_full_wrap(), its box alive)
 pub fn preview_full_has_bar(app: App) -> bool {
-    bar_of(app).is_some()
+    app.preview.full_bar().is_some()
 }
 
 fn size_text(size: i64) -> Vec<u8> {
@@ -190,7 +192,7 @@ pub fn preview_full_update_shown(app: App, path: Option<&Path>, doc: Option<&Pre
 
 /// preview_full_update(), counting unit
 pub fn preview_full_update_count(app: App, path: Option<&Path>, shown: i64, total: i64, unit: FullUnit) {
-    let Some(pf) = bar_of(app) else {
+    let Some(pf) = app.preview.full_bar() else {
         return;
     };
     let Some(path) = path.filter(|_| shown >= 0 && shown < total) else {
@@ -227,7 +229,7 @@ pub fn preview_full_update_count(app: App, path: Option<&Path>, shown: i64, tota
 
 /// true if the whole of path was asked for
 pub fn preview_full_wanted(app: App, path: Option<&Path>) -> bool {
-    match (bar_of(app), path) {
+    match (app.preview.full_bar(), path) {
         (Some(pf), Some(path)) => pf.wanted_path.borrow().as_deref() == Some(path),
         _ => false,
     }
@@ -236,7 +238,7 @@ pub fn preview_full_wanted(app: App, path: Option<&Path>) -> bool {
 /// Another entry is previewed: hide the bar, forget a request for another
 /// file
 pub fn preview_full_reset(app: App, path: Option<&Path>) {
-    let Some(pf) = bar_of(app) else {
+    let Some(pf) = app.preview.full_bar() else {
         return;
     };
     if pf.wanted_path.borrow().as_deref() != path {

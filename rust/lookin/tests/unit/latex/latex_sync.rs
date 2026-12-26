@@ -32,7 +32,7 @@ use lookin::core::app_types::{App, Tab};
 use lookin::core::file_types::FileKind;
 use lookin::latex::latex_sync::*;
 use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
-use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_raw};
+use lookin::preview::preview_state::{self, preview_state_set_raw};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -299,7 +299,7 @@ fn teardown() {
     WIN.take().expect("the window").destroy();
     app.preview.cancellable.clear();
     preview_state::set_file(app, None, None);
-    preview_state_free(app);
+    app.preview.state_free();
     app.editors.tabs.borrow_mut().clear();
     TABS.take();
     let status = std::process::Command::new("/bin/sh").arg("-c").arg(format!("rm -rf '{}'", dir())).status();

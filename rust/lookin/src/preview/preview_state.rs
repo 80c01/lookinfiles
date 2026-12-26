@@ -5,7 +5,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::core::file_types::FileKind;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -45,25 +45,27 @@ impl Default for PreviewState {
 
 type State = Rc<RefCell<PreviewState>>;
 
-/// The state of app, made on first use
-fn state_get(app: App) -> State {
-    app.preview.ext.get_or_init()
-}
+impl Preview {
+    /// The state of app, made on first use
+    fn state_get(&self) -> State {
+        self.ext.get_or_init()
+    }
 
-/// The state of app, None when it has none yet
-fn state_of(app: App) -> Option<State> {
-    app.preview.ext.get()
+    /// The state of app, None when it has none yet
+    fn state_of(&self) -> Option<State> {
+        self.ext.get()
+    }
 }
 
 /// f on the state of app, None when it has none yet
 fn with_state<R>(app: App, f: impl FnOnce(&PreviewState) -> R) -> Option<R> {
-    state_of(app).map(|s| f(&s.borrow()))
+    app.preview.state_of().map(|s| f(&s.borrow()))
 }
 
 /// true if app has a preview state (made on first change, until
-/// preview_state_free())
+/// Preview::state_free())
 pub fn preview_state_made(app: App) -> bool {
-    state_of(app).is_some()
+    app.preview.state_of().is_some()
 }
 
 fn gbool(b: bool) -> bool {
@@ -82,7 +84,7 @@ pub fn is_path(app: App, path: &[u8]) -> bool {
 
 /// Show path (named name) in the preview; None path: no file
 pub fn set_file(app: App, path: Option<&[u8]>, name: Option<&[u8]>) {
-    let s = state_get(app);
+    let s = app.preview.state_get();
     let mut s = s.borrow_mut();
     s.path = path.map(<[u8]>::to_vec);
     s.name = name.filter(|_| path.is_some()).map(<[u8]>::to_vec);
@@ -101,7 +103,7 @@ pub fn preview_state_from_editor(app: App) -> bool {
 }
 
 pub fn preview_state_set_from_editor(app: App) {
-    state_get(app).borrow_mut().from_editor = true;
+    app.preview.state_get().borrow_mut().from_editor = true;
 }
 
 /// Kind of the shown file, detected from its content (from its name until read)
@@ -121,7 +123,7 @@ pub fn encoding(app: App) -> Option<&'static str> {
 
 /// Set the three above; true when one of them changed
 pub fn set_detected(app: App, kind: FileKind, encoding: Option<&'static str>, content_type: Option<&[u8]>) -> bool {
-    let s = state_get(app);
+    let s = app.preview.state_get();
     let mut s = s.borrow_mut();
     if s.kind == kind && s.encoding == encoding && s.content_type.as_deref() == content_type {
         return false;
@@ -138,7 +140,7 @@ pub fn preview_state_raw(app: App) -> bool {
 }
 
 pub fn preview_state_set_raw(app: App, raw: bool) {
-    state_get(app).borrow_mut().raw = raw;
+    app.preview.state_get().borrow_mut().raw = raw;
 }
 
 /// Image, PDF and slide zoom, relative to the fitted size (1.0 by default)
@@ -147,7 +149,7 @@ pub fn preview_state_zoom(app: App) -> f64 {
 }
 
 pub fn preview_state_set_zoom(app: App, zoom: f64) {
-    state_get(app).borrow_mut().zoom = zoom;
+    app.preview.state_get().borrow_mut().zoom = zoom;
 }
 
 /// true when the preview shows the slides of a presentation (zoomable)
@@ -156,7 +158,7 @@ pub fn preview_state_slides(app: App) -> bool {
 }
 
 pub fn preview_state_set_slides(app: App, slides: bool) {
-    state_get(app).borrow_mut().slides = slides;
+    app.preview.state_get().borrow_mut().slides = slides;
 }
 
 /// Paged previews (mailbox messages): the page shown and the number of pages
@@ -170,12 +172,14 @@ pub fn preview_state_pages(app: App) -> u32 {
 }
 
 pub fn preview_state_set_page(app: App, page: u32, pages: u32) {
-    let s = state_get(app);
+    let s = app.preview.state_get();
     let mut s = s.borrow_mut();
     s.pages = pages;
     s.page = page.min(pages);
 }
 
-pub fn preview_state_free(app: App) {
-    drop(app.preview.ext.take::<RefCell<PreviewState>>());
+impl Preview {
+    pub fn state_free(&self) {
+        drop(self.ext.take::<RefCell<PreviewState>>());
+    }
 }

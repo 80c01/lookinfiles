@@ -277,7 +277,7 @@ fn world_new() -> App {
     app_events_subscribe(app, AppEvent::LatexSaved, Some(on_latex_saved));
     app.settings_update(|s| s.latex_on_save = true);
     THE_DIR.with(|d| *d.borrow_mut() = tmp_dir("test_editor-XXXXXX"));
-    preview_state_free(app);
+    app.preview.state_free();
     SEEN_PATH.with(|s| *s.borrow_mut() = None);
     ANSWER.set(-1);
     spin(20);
@@ -299,7 +299,7 @@ fn world_free() {
     spin(20);
     editor_watch_free(app);
     let _ = std::fs::remove_dir_all(dir());
-    preview_state_free(app);
+    app.preview.state_free();
     THE_APP.set(None);
     events_clear();
 }

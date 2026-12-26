@@ -9,7 +9,7 @@ use crate::core::file_types::file_extension;
 use crate::core::file_types::FileKind;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
-use crate::media::audio::{cancel_preview, header_dump, new_preview_cancellable, preview_stack, raw_header, raw_show};
+use crate::media::audio::{header_dump, preview_stack, raw_header, raw_show};
 use crate::media::media_player::media_player_new;
 use crate::media::media_tags::{media_tags_read_file, MediaTags};
 use crate::media::track_menu::track_menu_new;
@@ -311,7 +311,7 @@ fn on_video_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellab
 }
 
 fn read_video_tags(app: App, full: &[u8]) {
-    let cancellable = new_preview_cancellable(app);
+    let cancellable = app.preview.new_cancellable();
     let path = full.to_vec();
     let worker_path = path.clone();
     let work = gtk4::gio::spawn_blocking(move || media_tags_read_file(&worker_path));
@@ -326,7 +326,7 @@ fn read_video_tags(app: App, full: &[u8]) {
 pub fn render_video_preview(app: App, name: &[u8], full: &[u8]) {
     crate::gtk_glue::adopt();
 
-    cancel_preview(app);
+    app.preview.cancel();
 
     if preview_state_raw(app) {
         render_video_raw(app, name, full);

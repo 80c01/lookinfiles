@@ -38,7 +38,7 @@ fn defaults() {
     assert!(!preview_state_raw(app));
     assert_eq!(preview_state_zoom(app), 1.0);
     assert_eq!(preview_state_pages(app), 0);
-    preview_state_free(app);
+    app.preview.state_free();
 }
 
 fn file() {
@@ -58,7 +58,7 @@ fn file() {
     assert_eq!(text(preview_state::path(app)), None);
     assert_eq!(text(preview_state::name(app)), None);
     assert_eq!(preview_state_zoom(app), 1.0);
-    preview_state_free(app);
+    app.preview.state_free();
     assert!(!preview_state_made(app));
 }
 
@@ -78,7 +78,7 @@ fn detected() {
     assert_eq!(text(preview_state::content_type(app)).as_deref(), Some("text/markdown"));
     assert!(set_detected(app, FileKind::Markdown, UTF8, None));
     assert_eq!(text(preview_state::content_type(app)), None);
-    preview_state_free(app);
+    app.preview.state_free();
 }
 
 fn page() {
@@ -92,7 +92,7 @@ fn page() {
     preview_state_set_zoom(app, 2.5);
     assert!(preview_state_raw(app));
     assert_eq!(preview_state_zoom(app), 2.5);
-    preview_state_free(app);
+    app.preview.state_free();
 }
 
 fn flags() {
@@ -141,9 +141,9 @@ fn flags() {
     preview_state_set_zoom(app, 0.25);
     assert_eq!(preview_state_zoom(app), 0.25);
     // Freed: the defaults again
-    preview_state_free(app);
+    app.preview.state_free();
     assert!(!preview_state_made(app));
     assert_eq!(preview_state_kind(app), FileKind::Text);
     assert_eq!(preview_state_zoom(app), 1.0);
-    preview_state_free(app);
+    app.preview.state_free();
 }

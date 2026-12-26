@@ -6,7 +6,7 @@
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
-use crate::preview::pdf_pages::{pages_of, Pages};
+use crate::preview::pdf_pages::Pages;
 use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
 use gtk4::ResponseType;
@@ -23,7 +23,7 @@ impl Pages {
 
 /// Ask for a page and go there
 pub(crate) fn goto_dialog(app: App) {
-    let Some(pages) = pages_of(app) else { return };
+    let Some(pages) = app.preview.pdf_pages() else { return };
     let dlg = AppDialog::new(Some(&tr("Go to Page")), app.frame.window.get().as_ref());
     dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dlg.add_button(&tr("_Go"), ResponseType::Ok).add_css_class("suggested-action");
@@ -50,7 +50,7 @@ pub(crate) fn goto_dialog(app: App) {
     let number =
         (dlg.run(Some(&entry)) == ResponseType::Ok).then(|| entry.text().trim().parse::<usize>().ok()).flatten();
     dlg.destroy();
-    if let (Some(number), Some(pages)) = (number, pages_of(app)) {
+    if let (Some(number), Some(pages)) = (number, app.preview.pdf_pages()) {
         pages.goto_page(number);
     }
     if let Some(view) = app.preview.text_view.get() {

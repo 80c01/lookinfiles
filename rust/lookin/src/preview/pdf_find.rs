@@ -7,11 +7,11 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::notice;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::core::nav_keys::NavStyle;
 use crate::gettext::tr;
 use crate::preview::pdf_pages::{Follower, Pages};
-use crate::preview::pdf_select::{select_range, Place};
+use crate::preview::pdf_select::Place;
 use crate::preview::pdf_text::{find_all, fold, PageText};
 use crate::search::search::{search_pages_report, search_set_pages, PagesSearch, SearchResult};
 use crate::widgets::panels::nav_style;
@@ -58,11 +58,13 @@ struct Find {
 #[derive(Default)]
 struct Slot(RefCell<Weak<Find>>);
 
-/// The search of the pages shown, to keep it for the same document
-pub(crate) fn find_state(app: App) -> Option<State> {
-    let find = app.preview.ext.get::<Slot>().and_then(|s| s.0.borrow().upgrade())?;
-    let state = find.state.borrow().clone();
-    Some(State { looking: None, reveal: None, counting: None, ..state })
+impl Preview {
+    /// The search of the pages shown, to keep it for the same document
+    pub(crate) fn pdf_find(&self) -> Option<State> {
+        let find = self.ext.get::<Slot>().and_then(|s| s.0.borrow().upgrade())?;
+        let state = find.state.borrow().clone();
+        Some(State { looking: None, reveal: None, counting: None, ..state })
+    }
 }
 
 /// Search in the pages just shown, with a search kept from the same document
@@ -169,7 +171,7 @@ impl Find {
         if marked {
             self.paint_all();
         } else {
-            select_range(self.app, at, (at.0, at.1 + len));
+            self.app.preview.pdf_select_range(at, (at.0, at.1 + len));
         }
         if pages.text(at.0).is_some() {
             self.reveal(pages, at.0);
@@ -270,7 +272,7 @@ impl PagesSearch for Find {
         };
         self.paint_all();
         if let Some(at) = at {
-            select_range(self.app, at, (at.0, at.1 + len));
+            self.app.preview.pdf_select_range(at, (at.0, at.1 + len));
         }
     }
 

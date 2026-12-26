@@ -5,7 +5,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{App, PREVIEW_BYTES};
+use crate::core::app_types::{App, Preview, PREVIEW_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read_range};
 use crate::preview::preview_full::preview_full_update;
@@ -35,22 +35,24 @@ struct TextChunks {
     active: bool,
 }
 
-/// The state of app, created on first use
-fn chunks_of(app: App) -> Rc<RefCell<TextChunks>> {
-    app.preview.ext.get_or_init()
-}
+impl Preview {
+    /// The state of app, created on first use
+    fn chunks_of(&self) -> Rc<RefCell<TextChunks>> {
+        self.ext.get_or_init()
+    }
 
-/// Stop loading chunks (a new preview)
-pub fn text_chunks_stop(app: App) {
-    let loading = {
-        let cell = chunks_of(app);
-        let mut c = cell.borrow_mut();
-        c.path = None;
-        c.active = false;
-        c.loading.take()
-    };
-    if let Some(l) = loading {
-        l.cancel();
+    /// Stop loading chunks (a new preview)
+    pub fn text_chunks_stop(&self) {
+        let loading = {
+            let cell = self.chunks_of();
+            let mut c = cell.borrow_mut();
+            c.path = None;
+            c.active = false;
+            c.loading.take()
+        };
+        if let Some(l) = loading {
+            l.cancel();
+        }
     }
 }
 
@@ -109,7 +111,7 @@ fn chunk_text(path: &[u8], offset: i64, cancel: &gio::Cancellable) -> Option<(Ve
 
 /// A chunk read: appended when it is still the file followed
 fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
-    let cell = chunks_of(app);
+    let cell = app.preview.chunks_of();
     let (text, bytes, at_end) = {
         let mut c = cell.borrow_mut();
         c.loading = None;
@@ -155,7 +157,7 @@ fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
 /// Read the next chunk in a worker
 fn load_next(app: App) {
     let (path, offset, cancel) = {
-        let cell = chunks_of(app);
+        let cell = app.preview.chunks_of();
         let mut c = cell.borrow_mut();
         if !c.active || c.loading.is_some() {
             return;
@@ -183,7 +185,7 @@ pub fn text_chunks_attach(app: App) {
     if let Some(vadj) = view.vadjustment() {
         // Near the end of what is shown: load more
         vadj.connect_value_changed(move |adj| {
-            if !chunks_of(app).borrow().active {
+            if !app.preview.chunks_of().borrow().active {
                 return;
             }
             let page = adj.page_size();
@@ -194,17 +196,19 @@ pub fn text_chunks_attach(app: App) {
     }
 }
 
-/// The preview shows path up to byte offset (of size bytes): load the rest
-/// on scroll
-pub fn text_chunks_start(app: App, path: &[u8], offset: i64, size: i64, first_line: i32, line_numbers: bool) {
-    text_chunks_stop(app);
-    let cell = chunks_of(app);
-    let mut c = cell.borrow_mut();
-    c.path = Some(path.to_vec());
-    c.offset = offset;
-    c.size = size;
-    c.loaded = offset;
-    c.first_line = first_line;
-    c.line_numbers = line_numbers;
-    c.active = offset < size;
+impl Preview {
+    /// The preview shows path up to byte offset (of size bytes): load the rest
+    /// on scroll
+    pub fn text_chunks_start(&self, path: &[u8], offset: i64, size: i64, first_line: i32, line_numbers: bool) {
+        self.text_chunks_stop();
+        let cell = self.chunks_of();
+        let mut c = cell.borrow_mut();
+        c.path = Some(path.to_vec());
+        c.offset = offset;
+        c.size = size;
+        c.loaded = offset;
+        c.first_line = first_line;
+        c.line_numbers = line_numbers;
+        c.active = offset < size;
+    }
 }

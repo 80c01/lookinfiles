@@ -15,7 +15,7 @@ use gtk4::prelude::*;
 use gtk4::{Adjustment, Orientation, ScrolledWindow, TextBuffer, TextView, Widget, Window};
 use lookin::core::app_types::{App, Tab};
 use lookin::markup::md_out::md_out_new;
-use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_page};
+use lookin::preview::preview_state::{self, preview_state_set_page};
 use lookin::preview::preview_sync::*;
 use std::time::{Duration, Instant};
 
@@ -75,9 +75,9 @@ fn setup(editor: bool) -> Fixture {
 }
 
 fn teardown(f: Fixture) {
-    preview_sync_free(f.app);
-    assert!(!preview_sync_made(f.app));
-    preview_state_free(f.app);
+    f.app.preview.sync_free();
+    assert!(!f.app.preview.sync_made());
+    f.app.preview.state_free();
     f.win.destroy();
     f.app.editors.tabs.borrow_mut().clear();
 }
@@ -146,7 +146,7 @@ fn show(f: &Fixture, path: &str, text: &str, first_line: i32, keep: bool) {
     set_text(f, text);
     preview_sync_showing(f.app, path.as_bytes(), None, keep);
     if first_line >= 0 {
-        preview_sync_text_lines(f.app, first_line);
+        f.app.preview.sync_text_lines(first_line);
     }
     settle(f);
 }
@@ -158,7 +158,7 @@ fn scroll_to_line(f: &Fixture, line: i32) {
 }
 
 fn goto_line(app: App, path: Option<&str>, line: i32) {
-    preview_sync_goto_line(app, path.map(str::as_bytes), line);
+    app.preview.sync_goto_line(path.map(str::as_bytes), line);
 }
 
 fn kept() {
@@ -328,7 +328,7 @@ fn editor() {
     preview_sync_loading(f.app, b"/tmp/elsewhere");
     set_text(&f, &text);
     preview_sync_showing(f.app, PATH.as_bytes(), None, true);
-    preview_sync_text_lines(f.app, 0);
+    f.app.preview.sync_text_lines(0);
     settle(&f);
     assert!((line_at(&f, 0.5) - 150).abs() <= 2);
     // The focus in the preview: the cursor no longer followed
@@ -346,7 +346,7 @@ fn editor() {
     show(&f, "/tmp/elsewhere2", &text, 0, false);
     preview_sync_loading(f.app, b"/tmp/elsewhere");
     preview_sync_showing(f.app, PATH.as_bytes(), None, true);
-    preview_sync_text_lines(f.app, 0);
+    f.app.preview.sync_text_lines(0);
     settle(&f);
     assert!((top_line(&f) - 20).abs() <= 1);
     teardown(f);

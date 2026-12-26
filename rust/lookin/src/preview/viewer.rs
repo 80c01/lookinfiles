@@ -9,7 +9,7 @@ use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_slots::Slot;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::core::file_types::FileKind;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
@@ -54,10 +54,8 @@ use crate::preview::preview_summary::{
     preview_summary_local_lines, preview_summary_remote_disk_lines, preview_summary_remote_lines,
     preview_summary_to_text, preview_summary_wsl_lines, PreviewSummaryLines,
 };
-use crate::preview::preview_table::{preview_table_key, preview_table_reset};
 use crate::preview::preview_tagbar::preview_tagbar_key;
 use crate::preview::summary_view::summary_view_render;
-use crate::preview::text_chunks::text_chunks_stop;
 use crate::preview::viewer_text::load_file_content;
 use crate::search::search::{do_viewer_search, show_search};
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
@@ -73,27 +71,29 @@ use std::cell::{Cell, RefCell};
 const G_FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
 
-/// Scroll the viewer by lines (of the height of its first line)
-pub fn viewer_scroll_lines(app: App, lines: i32) {
-    let view = app.preview.shown_view();
-    let Some(adj) = view.vadjustment() else { return };
-    let rect = view.iter_location(&view.buffer().start_iter());
-    let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
-    adj.set_value(adj.value() + lines as f64 * line_h);
-}
+impl Preview {
+    /// Scroll the viewer by lines (of the height of its first line)
+    pub fn scroll_lines(&self, lines: i32) {
+        let view = self.shown_view();
+        let Some(adj) = view.vadjustment() else { return };
+        let rect = view.iter_location(&view.buffer().start_iter());
+        let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
+        adj.set_value(adj.value() + lines as f64 * line_h);
+    }
 
-/// Scroll the viewer a page down (direction 1) or up (-1)
-pub fn viewer_scroll_page(app: App, direction: i32) {
-    let Some(adj) = app.preview.shown_view().vadjustment() else { return };
-    adj.set_value(adj.value() + direction as f64 * adj.page_size());
-}
+    /// Scroll the viewer a page down (direction 1) or up (-1)
+    pub fn scroll_page(&self, direction: i32) {
+        let Some(adj) = self.shown_view().vadjustment() else { return };
+        adj.set_value(adj.value() + direction as f64 * adj.page_size());
+    }
 
-/// Scroll the viewer to its top or its end
-pub fn viewer_goto(app: App, top: bool) {
-    let view = app.preview.shown_view();
-    let buffer = view.buffer();
-    let mut it = if top { buffer.start_iter() } else { buffer.end_iter() };
-    view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top { 0.0 } else { 1.0 });
+    /// Scroll the viewer to its top or its end
+    pub fn goto(&self, top: bool) {
+        let view = self.shown_view();
+        let buffer = view.buffer();
+        let mut it = if top { buffer.start_iter() } else { buffer.end_iter() };
+        view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top { 0.0 } else { 1.0 });
+    }
 }
 
 /// The next (1) or previous (-1) tab of the preview notebook, with the focus
@@ -106,12 +106,12 @@ fn step_tab(app: App, step: i32) {
 /// Navigation keys of the global mode (nav_keys.rs) in the viewer
 fn run_viewer_nav(app: App, action: NavAction) {
     match action {
-        NavAction::Down => viewer_scroll_lines(app, 1),
-        NavAction::Up => viewer_scroll_lines(app, -1),
-        NavAction::First => viewer_goto(app, true),
-        NavAction::Last => viewer_goto(app, false),
-        NavAction::PageDown => viewer_scroll_page(app, 1),
-        NavAction::PageUp => viewer_scroll_page(app, -1),
+        NavAction::Down => app.preview.scroll_lines(1),
+        NavAction::Up => app.preview.scroll_lines(-1),
+        NavAction::First => app.preview.goto(true),
+        NavAction::Last => app.preview.goto(false),
+        NavAction::PageDown => app.preview.scroll_page(1),
+        NavAction::PageUp => app.preview.scroll_page(-1),
         NavAction::Search => show_search(app, true, false),
         NavAction::SearchBackward => show_search(app, true, true),
         NavAction::SearchNext => do_viewer_search(app, 1),
@@ -238,7 +238,7 @@ pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
 
     if orgmode_handle_viewer_key(app, keyval, state)
         || preview_folding_key(app, keyval, state)
-        || preview_table_key(app, keyval, state)
+        || app.preview.table_key(keyval, state)
         || preview_location_key(app, keyval, state)
         || pdf_preview_key(app, keyval, state, false)
     {
@@ -484,13 +484,6 @@ pub fn viewer_show_preview_page(app: App) {
     bring_preview_forward(&app.frame.notebook);
 }
 
-/// Cancel the preview's work in progress
-fn cancel_preview(app: App) {
-    if let Some(old) = app.preview.cancellable.take() {
-        old.cancel();
-    }
-}
-
 /// What a row without file content shows
 enum Summary {
     /// Lines drawn by summary_view
@@ -503,7 +496,7 @@ enum Summary {
 /// A row without file content: its summary in the preview
 fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
     preview_media_leave_players(app);
-    cancel_preview(app);
+    app.preview.cancel();
     if let Some(buffer) = app.preview.buffer.get() {
         let view = app.preview.shown_view();
         match summary {
@@ -585,9 +578,9 @@ fn show_selected_row(app: App) {
     bring_preview_forward(&app.frame.notebook);
     let path = selected.path_bytes();
     if !preview_state::is_path(app, &path) {
-        text_chunks_stop(app); // another entry: no more chunks of the previous file
+        app.preview.text_chunks_stop(); // another entry: no more chunks of the previous file
         preview_full_reset(app, Some(&path_from_bytes(&path)));
-        preview_table_reset(app, Some(&path));
+        app.preview.table_reset(Some(&path));
     }
 
     let mut name = selected.name_bytes();

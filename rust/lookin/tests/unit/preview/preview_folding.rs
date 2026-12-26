@@ -95,11 +95,11 @@ fn setup() -> Fixture {
 }
 
 fn teardown(f: Fixture) {
-    preview_folding_free(f.app);
-    assert!(!preview_folding_made(f.app));
+    f.app.preview.folding_free();
+    assert!(!f.app.preview.folding_made());
     // The buffer's cursor no longer followed: no call into the freed state
     cursor_to(&f, 0);
-    assert!(!preview_folding_made(f.app));
+    assert!(!f.app.preview.folding_made());
     f.win.destroy();
     spin();
 }
@@ -119,7 +119,7 @@ fn add_fold(doc: &mut PreviewDoc, start: i32, end: i32, id: &str) {
 }
 
 fn shown(f: &Fixture, doc: Option<&PreviewDoc>, path: Option<&str>) {
-    preview_folding_shown(f.app, doc, path.map(str::as_bytes));
+    f.app.preview.folding_shown(doc, path.map(str::as_bytes));
 }
 
 fn new_doc() -> PreviewDoc {
@@ -184,11 +184,11 @@ impl Fold {
 }
 
 fn state_of(app: App, path: Option<&str>) -> Option<Fold> {
-    preview_folding_state(app, path?.as_bytes()).map(Fold)
+    app.preview.folding_state(path?.as_bytes()).map(Fold)
 }
 
 fn restoring(f: &Fixture, path: &str) -> bool {
-    preview_folding_restoring(f.app, Some(path.as_bytes()))
+    f.app.preview.folding_restoring(Some(path.as_bytes()))
 }
 
 fn char_count(f: &Fixture) -> i32 {

@@ -10,11 +10,9 @@ use crate::core::file_types::FileKind;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::animation::lookin_animation_new;
-use crate::media::audio::new_preview_cancellable;
 use crate::media::image_decode::{
     image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize, ImageDecoded,
 };
-use crate::preview::preview_busy::preview_busy_stop;
 use crate::preview::preview_doc_view::preview_doc_keep_top;
 use crate::preview::preview_state::{
     self, preview_state_kind, preview_state_raw, preview_state_set_zoom, preview_state_slides, preview_state_zoom,
@@ -25,7 +23,6 @@ use crate::theme::text_style::{view_monospace, view_text_padding, viewer_languag
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::gdk::Key;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 
 /// Most zoom in / out, relative to the fitted size (image_preview.rs)
@@ -43,11 +40,6 @@ struct ImageRequest {
     name: Vec<u8>,
     cancellable: gtk4::gio::Cancellable, // the preview's
     size: ImageDecodeSize,
-}
-
-/// Whether c is the preview's current cancellable
-fn is_current(app: App, c: &gtk4::gio::Cancellable) -> bool {
-    app.preview.cancellable.ptr() == c.to_glib_none().0
 }
 
 /// The preview's state (preview_state), read
@@ -155,10 +147,10 @@ fn ensure_image_tags(buffer: &gtk4::TextBuffer) {
 impl ImageRequest {
     fn on_ready(&self, d: ImageDecoded) {
         let app = self.app;
-        if !is_current(app, &self.cancellable) {
+        if !app.preview.is_current(&self.cancellable) {
             return;
         }
-        preview_busy_stop(app); // the picture is ready
+        app.preview.busy_stop(); // the picture is ready
         viewer_language(app.preview.buffer.get().as_ref(), None, None);
         let view = app.preview.shown_view();
         view_monospace(&view, false);
@@ -235,7 +227,7 @@ impl ImageRequest {
 /// Render the image preview of a file (cancels the previous preview;
 /// `app` the AppData with its text view)
 pub fn render_image_preview(app: App, name: &[u8], full: &[u8]) {
-    let cancellable = new_preview_cancellable(app);
+    let cancellable = app.preview.new_cancellable();
 
     let raw = preview_state_raw(app);
     let rq = ImageRequest {

@@ -15,7 +15,7 @@ use gtk4::prelude::*;
 use gtk4::{Adjustment, Orientation, ScrolledWindow, TextView, TextWindowType, Widget, Window};
 use lookin::core::app_types::App;
 use lookin::preview::preview_full::{preview_full_update, preview_full_wrap};
-use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_start, text_chunks_stop};
+use lookin::preview::text_chunks::text_chunks_attach;
 use lookin::widgets::{color_column, diff_gutter};
 use std::time::{Duration, Instant};
 
@@ -69,7 +69,7 @@ fn setup() -> Fixture {
 }
 
 fn teardown(f: Fixture) {
-    text_chunks_stop(f.app);
+    f.app.preview.text_chunks_stop();
     // The scroll handler stays on the adjustment: the view kept
     crate::support::app::keep(f.view.clone());
     f.win.destroy();
@@ -171,11 +171,11 @@ fn bar_text(f: &Fixture) -> Option<String> {
 }
 
 fn start(f: &Fixture, path: &str, offset: i64, size: i64, first_line: i32, numbers: bool) {
-    text_chunks_start(f.app, path.as_bytes(), offset, size, first_line, numbers);
+    f.app.preview.text_chunks_start(path.as_bytes(), offset, size, first_line, numbers);
 }
 
 fn stop(f: &Fixture) {
-    text_chunks_stop(f.app);
+    f.app.preview.text_chunks_stop();
 }
 
 fn chunks() {

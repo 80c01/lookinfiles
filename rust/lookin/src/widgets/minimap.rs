@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use super::minimap_render::{cache_mark_resized, draw_content, geometry, MinimapCache, MINIMAP_WIDTH, SETTLE_MS};
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::diff_gutter::add_companion;
 use gtk4::glib::{self, SignalHandlerId, SourceId};
@@ -535,40 +535,42 @@ pub fn minimap_viewer_new(app: App) -> gtk4::Widget {
     minimap.upcast()
 }
 
-/// true while the preview's minimap exists, is enabled, but is hidden (it
-/// shows once the text is taller than the view)
-pub fn minimap_viewer_is_hidden(app: App) -> bool {
-    app.preview.minimap.get().is_some_and(|m| view_enabled(&m) && !m.get_visible())
-}
-
-/// Show or hide the preview's minimap (its workspace's choice)
-pub fn minimap_viewer_set_enabled(app: App, enabled: bool) {
-    if let Some(m) = app.preview.minimap.get() {
-        set_view_enabled(&m, enabled);
+impl Preview {
+    /// true while the preview's minimap exists, is enabled, but is hidden (it
+    /// shows once the text is taller than the view)
+    pub fn minimap_is_hidden(&self) -> bool {
+        self.minimap.get().is_some_and(|m| view_enabled(&m) && !m.get_visible())
     }
-}
 
-pub fn minimap_viewer_enabled(app: App) -> bool {
-    app.preview.minimap.get().is_some_and(|m| view_enabled(&m))
-}
-
-/// Drop the preview minimap's render (theme changed)
-pub fn minimap_viewer_cache_clear(app: App) {
-    if let Some(m) = app.preview.minimap.get() {
-        view_cache_clear(&m);
+    /// Show or hide the preview's minimap (its workspace's choice)
+    pub fn minimap_set_enabled(&self, enabled: bool) {
+        if let Some(m) = self.minimap.get() {
+            set_view_enabled(&m, enabled);
+        }
     }
-}
 
-/// Redraw the preview's minimap (its pictures changed, not its text)
-pub fn minimap_viewer_redraw(app: App) {
-    if let Some(m) = app.preview.minimap.get() {
-        invalidate(&m);
+    pub fn minimap_enabled(&self) -> bool {
+        self.minimap.get().is_some_and(|m| view_enabled(&m))
     }
-}
 
-/// Hide the minimap when the whole file is visible in the viewer
-pub fn minimap_update_visibility(app: App) {
-    if let Some(m) = app.preview.minimap.get() {
-        update_visibility(&m);
+    /// Drop the preview minimap's render (theme changed)
+    pub fn minimap_cache_clear(&self) {
+        if let Some(m) = self.minimap.get() {
+            view_cache_clear(&m);
+        }
+    }
+
+    /// Redraw the preview's minimap (its pictures changed, not its text)
+    pub fn minimap_redraw(&self) {
+        if let Some(m) = self.minimap.get() {
+            invalidate(&m);
+        }
+    }
+
+    /// Hide the minimap when the whole file is visible in the viewer
+    pub fn minimap_update_visibility(&self) {
+        if let Some(m) = self.minimap.get() {
+            update_visibility(&m);
+        }
     }
 }

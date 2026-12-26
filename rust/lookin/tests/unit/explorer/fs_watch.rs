@@ -119,7 +119,7 @@ fn free_app(app: App) {
     app.explorer.fs_watch_free();
     assert!(!app.explorer.fs_watch_has_state());
     app.explorer.fs_watch_free(); // twice: nothing
-    preview_state::preview_state_free(app);
+    app.preview.state_free();
     app_events_free(app);
     app.explorer.expanded_paths.borrow_mut().clear();
     app.explorer.base_dir.clear();

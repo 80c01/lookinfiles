@@ -57,8 +57,8 @@ fn setup(shown: bool) -> Fixture {
     let notice = next(&content);
     let (spinner, label) = (to(first(&notice)), to(last(&notice)));
     win.set_child(Some(&wrap));
-    preview_busy_attach(app, &wrap);
-    assert!(preview_busy_attached(app));
+    app.preview.busy_attach(&wrap);
+    assert!(app.preview.busy_attached());
     if shown {
         win.present();
         assert!(poll(|| content.is_mapped()));
@@ -67,13 +67,13 @@ fn setup(shown: bool) -> Fixture {
 }
 
 fn teardown(f: Fixture) {
-    preview_busy_stop(f.app);
+    f.app.preview.busy_stop();
     f.win.destroy();
     spin(20);
 }
 
 fn start(app: App, name: Option<&str>, c: Option<&Cancellable>) {
-    preview_busy_start(app, name.map(str::as_bytes), c);
+    app.preview.busy_start(name.map(str::as_bytes), c);
 }
 
 fn built() {
@@ -93,8 +93,8 @@ fn built() {
     let none = app_new();
     let c = Cancellable::new();
     start(none, Some("x"), Some(&c));
-    preview_busy_stop(none);
-    preview_busy_learn(none, DisplayKind::Text, 100000, 0);
+    none.preview.busy_stop();
+    none.preview.busy_learn(DisplayKind::Text, 100000, 0);
     teardown(f);
 }
 
@@ -130,14 +130,14 @@ fn delay() {
     spin(50);
     assert!(visible(&f.notice));
 
-    preview_busy_stop(f.app);
+    f.app.preview.busy_stop();
     assert!(!visible(&f.notice));
     assert!((f.content.opacity() - 1.0).abs() < 0.01);
     assert!(!f.spinner.is_spinning());
     // Stopped before the delay: never shown
     let c3 = Cancellable::new();
     start(f.app, Some("c"), Some(&c3));
-    preview_busy_stop(f.app);
+    f.app.preview.busy_stop();
     spin(250);
     assert!(!visible(&f.notice));
     // A NULL name
@@ -178,7 +178,7 @@ fn show(app: App, name: &str, c: Option<&Cancellable>, data: usize) {
         let _held = &guard;
         THEN_CALLS.set(THEN_CALLS.get() + 1);
     });
-    preview_busy_show_then(app, name.as_bytes(), c, then);
+    app.preview.busy_show_then(name.as_bytes(), c, then);
 }
 
 fn calls() -> (i32, i32) {
@@ -225,7 +225,7 @@ fn show_then() {
     show(f.app, "slow.md", Some(&c), 7);
     show(f.app, "slow.md", Some(&c), 7);
     assert_eq!(DESTROY_CALLS.get(), 3);
-    preview_busy_stop(f.app);
+    f.app.preview.busy_stop();
     assert_eq!(DESTROY_CALLS.get(), 4);
     spin(200);
     assert_eq!(THEN_CALLS.get(), 1);
@@ -268,18 +268,18 @@ fn learn() {
     let hidden = setup(true);
     hidden.win.set_visible(false);
     assert!(!hidden.content.is_mapped());
-    preview_busy_learn(hidden.app, DisplayKind::Rendered, 4096, glib::monotonic_time() - 10_000_000);
+    hidden.app.preview.busy_learn(DisplayKind::Rendered, 4096, glib::monotonic_time() - 10_000_000);
     spin(2300);
     assert!(!slow(DisplayKind::Rendered, 50 * 1024));
     teardown(hidden);
     let f = setup(true);
     // Too small to say anything: nothing learnt
-    preview_busy_learn(f.app, DisplayKind::Rendered, 4095, glib::monotonic_time() - 10_000_000);
+    f.app.preview.busy_learn(DisplayKind::Rendered, 4095, glib::monotonic_time() - 10_000_000);
     spin(100);
     assert!(!slow(DisplayKind::Rendered, 50 * 1024));
     // A display of 4 KB that took 10 s: the cost becomes (2000 + 2.5 s) / 2 per KB
     f.content.queue_draw();
-    preview_busy_learn(f.app, DisplayKind::Rendered, 4096, glib::monotonic_time() - 10_000_000);
+    f.app.preview.busy_learn(DisplayKind::Rendered, 4096, glib::monotonic_time() - 10_000_000);
     poll(|| slow(DisplayKind::Rendered, 1024));
     assert!(slow(DisplayKind::Rendered, 1024));
     assert!(!slow(DisplayKind::Rendered, 0));

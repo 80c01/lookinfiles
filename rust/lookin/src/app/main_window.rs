@@ -56,7 +56,7 @@ use crate::media::video_tab::video_tab_open_in;
 use crate::notes::notes::{notes_attach_context_menu, notes_init};
 use crate::org::orgmode::{orgmode_handle_click, orgmode_install_gtksourceview_spec};
 use crate::preview::dir_preview::dir_preview_wrap;
-use crate::preview::preview_busy::{preview_busy_attach, preview_busy_wrap};
+use crate::preview::preview_busy::preview_busy_wrap;
 use crate::preview::preview_folding::preview_folding_click;
 use crate::preview::preview_full::preview_full_wrap;
 use crate::preview::preview_menu::preview_menu_attach;
@@ -392,7 +392,7 @@ pub(crate) unsafe fn main_window_build(
     app.frame.notebook.set(Some(&notebook));
     focus_route::attach_notebook(app, &notebook);
     app.preview.stack.set(Some(&preview_stack));
-    preview_busy_attach(app, &preview_page);
+    app.preview.busy_attach(&preview_page);
     // Column line over code previews; minimap then headings beside the
     // text, as in editors
     let text_row = gtk4::Box::new(Orientation::Horizontal, 0);

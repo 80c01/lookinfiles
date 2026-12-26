@@ -14,7 +14,7 @@
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_slots::Slot;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::gettext::tr;
 use crate::preview::preview_doc::{PreviewColumn, PreviewDoc, TableSort, TableView};
 use crate::theme::icons::{icon_button, icon_button_content};
@@ -69,8 +69,10 @@ struct PreviewTables {
     filling: Cell<bool>,
 }
 
-fn tables_of(app: App) -> Rc<PreviewTables> {
-    app.preview.ext.get_or_init()
+impl Preview {
+    fn tables_of(&self) -> Rc<PreviewTables> {
+        self.ext.get_or_init()
+    }
 }
 
 impl PreviewTables {
@@ -166,7 +168,7 @@ fn names_drop_down(names: &gtk4::StringList, tooltip: &str) -> gtk4::DropDown {
 
 /// Change the order of the table alone on screen
 fn change_sort(app: App, edit: impl FnOnce(Option<TableSort>) -> Option<TableSort>) {
-    if let Some(sheet) = tables_of(app).single() {
+    if let Some(sheet) = app.preview.tables_of().single() {
         change(app, true, |v| v.set_sort(sheet, edit(v.sort(sheet))));
     }
 }
@@ -174,7 +176,7 @@ fn change_sort(app: App, edit: impl FnOnce(Option<TableSort>) -> Option<TableSor
 /// Change the state of the file on screen and build its preview again, shown
 /// from its first row or (to_top false) where the view is
 fn change(app: App, to_top: bool, edit: impl FnOnce(&mut TableView)) {
-    let t = tables_of(app);
+    let t = app.preview.tables_of();
     let Some(path) = t.shown_path.borrow().clone() else { return };
     let before = t.shown_view();
     let mut view = before.clone();
@@ -225,7 +227,7 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bar.append(&direction);
 
     filter.connect_search_changed(move |f| {
-        if !tables_of(app).filling.get() {
+        if !app.preview.tables_of().filling.get() {
             change(app, true, |v| v.filter = f.text().trim().to_string());
         }
     });
@@ -237,12 +239,12 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     filter.connect_stop_search(move |_| to_table());
     filter.connect_activate(move |_| to_table());
     sheets.connect_selected_notify(move |s| {
-        if !tables_of(app).filling.get() && s.selected() != gtk4::INVALID_LIST_POSITION {
+        if !app.preview.tables_of().filling.get() && s.selected() != gtk4::INVALID_LIST_POSITION {
             change(app, true, |v| v.sheet = s.selected().checked_sub(1));
         }
     });
     order.connect_selected_notify(move |o| {
-        if tables_of(app).filling.get() {
+        if app.preview.tables_of().filling.get() {
             return;
         }
         let column = o.selected().checked_sub(1).filter(|_| o.selected() != gtk4::INVALID_LIST_POSITION);
@@ -267,54 +269,64 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bx.set_vexpand(true);
     bx.append(&bar);
     bx.append(content);
-    tables_of(app).bar.replace(Some(Rc::new(Bar { bar, sheets, sheet_names, filter, order, names, direction })));
+    app.preview.tables_of().bar.replace(Some(Rc::new(Bar {
+        bar,
+        sheets,
+        sheet_names,
+        filter,
+        order,
+        names,
+        direction,
+    })));
     bx.upcast()
 }
 
-/// A copy of the state of the file at path for the preview worker, None
-/// when its table is shown as the file has it
-pub fn preview_table_state(app: App, path: &[u8]) -> Option<TableView> {
-    tables_of(app).files.borrow().get(path).cloned()
-}
-
-/// A change of the table of the file at path is being built: the view goes
-/// to its first row, not back to the line it was on
-pub fn preview_table_changing(app: App, path: Option<&[u8]>) -> bool {
-    tables_of(app).pending.borrow().as_ref().is_some_and(|p| p.to_top && Some(p.path.as_slice()) == path)
-}
-
-/// The preview now shows doc, the preview of the file at path (None:
-/// something without a table that sorts)
-pub fn preview_table_shown(app: App, doc: Option<&PreviewDoc>, path: &[u8]) {
-    let t = tables_of(app);
-    let columns = doc.map(|d| d.columns.clone()).unwrap_or_default();
-    let sheets = doc.map(|d| d.sheets.clone()).unwrap_or_default();
-    let sheet = doc.and_then(|d| d.sheet);
-    // (an empty sheet: the bar stays, to choose another one)
-    let shown = !columns.is_empty() || sheets.len() > 1;
-    let same = t.shown_path.borrow().as_deref() == Some(path);
-    t.shown_path.replace(shown.then(|| path.to_vec()));
-    t.columns.replace(columns);
-    t.sheets.replace(sheets);
-    t.all_sheets.replace(doc.map(|d| d.all_sheets.clone()).unwrap_or_default());
-    t.sheet.set(sheet);
-    let Some(b) = t.bar() else { return };
-    if !shown {
-        leave_bar(&app.preview.text_view, &b);
-        return;
+impl Preview {
+    /// A copy of the state of the file at path for the preview worker, None
+    /// when its table is shown as the file has it
+    pub fn table_state(&self, path: &[u8]) -> Option<TableView> {
+        self.tables_of().files.borrow().get(path).cloned()
     }
-    if !same {
-        // Another file: its own filter, whatever has the focus
-        t.filling.set(true);
-        b.filter.set_text(&t.shown_view().filter);
-        t.filling.set(false);
+
+    /// A change of the table of the file at path is being built: the view goes
+    /// to its first row, not back to the line it was on
+    pub fn table_changing(&self, path: Option<&[u8]>) -> bool {
+        self.tables_of().pending.borrow().as_ref().is_some_and(|p| p.to_top && Some(p.path.as_slice()) == path)
     }
-    t.fill_bar();
-    b.bar.set_visible(true);
-    if t.pending.borrow().as_ref().is_some_and(|p| p.path == path) {
-        let across = t.pending.take().map_or(0.0, |p| p.across);
-        if let Some(adj) = app.preview.text_view.get().and_then(|v| v.hadjustment()) {
-            adj.set_value(across);
+
+    /// The preview now shows doc, the preview of the file at path (None:
+    /// something without a table that sorts)
+    pub fn table_shown(&self, doc: Option<&PreviewDoc>, path: &[u8]) {
+        let t = self.tables_of();
+        let columns = doc.map(|d| d.columns.clone()).unwrap_or_default();
+        let sheets = doc.map(|d| d.sheets.clone()).unwrap_or_default();
+        let sheet = doc.and_then(|d| d.sheet);
+        // (an empty sheet: the bar stays, to choose another one)
+        let shown = !columns.is_empty() || sheets.len() > 1;
+        let same = t.shown_path.borrow().as_deref() == Some(path);
+        t.shown_path.replace(shown.then(|| path.to_vec()));
+        t.columns.replace(columns);
+        t.sheets.replace(sheets);
+        t.all_sheets.replace(doc.map(|d| d.all_sheets.clone()).unwrap_or_default());
+        t.sheet.set(sheet);
+        let Some(b) = t.bar() else { return };
+        if !shown {
+            leave_bar(&self.text_view, &b);
+            return;
+        }
+        if !same {
+            // Another file: its own filter, whatever has the focus
+            t.filling.set(true);
+            b.filter.set_text(&t.shown_view().filter);
+            t.filling.set(false);
+        }
+        t.fill_bar();
+        b.bar.set_visible(true);
+        if t.pending.borrow().as_ref().is_some_and(|p| p.path == path) {
+            let across = t.pending.take().map_or(0.0, |p| p.across);
+            if let Some(adj) = self.text_view.get().and_then(|v| v.hadjustment()) {
+                adj.set_value(across);
+            }
         }
     }
 }
@@ -329,24 +341,26 @@ fn leave_bar(text_view: &Slot<gtk4::TextView>, b: &Bar) {
     b.bar.set_visible(false);
 }
 
-/// Another entry is previewed: hide the bar of the table of another file
-pub fn preview_table_reset(app: App, path: Option<&[u8]>) {
-    let t = tables_of(app);
-    if t.shown_path.borrow().is_none() || t.shown_path.borrow().as_deref() == path {
-        return;
-    }
-    t.shown_path.replace(None);
-    t.columns.replace(Vec::new());
-    t.pending.replace(None);
-    if let Some(b) = t.bar() {
-        leave_bar(&app.preview.text_view, &b);
+impl Preview {
+    /// Another entry is previewed: hide the bar of the table of another file
+    pub fn table_reset(&self, path: Option<&[u8]>) {
+        let t = self.tables_of();
+        if t.shown_path.borrow().is_none() || t.shown_path.borrow().as_deref() == path {
+            return;
+        }
+        t.shown_path.replace(None);
+        t.columns.replace(Vec::new());
+        t.pending.replace(None);
+        if let Some(b) = t.bar() {
+            leave_bar(&self.text_view, &b);
+        }
     }
 }
 
 /// Click at (x, y) in the preview (widget coordinates): on the header of a
 /// column, sorts by it; true when handled
 pub fn preview_table_click(app: App, x: f64, y: f64) -> bool {
-    let t = tables_of(app);
+    let t = app.preview.tables_of();
     if t.shown_path.borrow().is_none() {
         return false;
     }
@@ -360,17 +374,19 @@ pub fn preview_table_click(app: App, x: f64, y: f64) -> bool {
     true
 }
 
-/// Tab in the preview of a table: to its filter; true when handled
-pub fn preview_table_key(app: App, keyval: Key, state: gdk::ModifierType) -> bool {
-    let tab = keyval == gdk::Key::Tab || keyval == gdk::Key::KP_Tab;
-    let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
-    let t = tables_of(app);
-    if !tab || state.intersects(mods) || t.shown_path.borrow().is_none() {
-        return false;
+impl Preview {
+    /// Tab in the preview of a table: to its filter; true when handled
+    pub fn table_key(&self, keyval: Key, state: gdk::ModifierType) -> bool {
+        let tab = keyval == gdk::Key::Tab || keyval == gdk::Key::KP_Tab;
+        let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
+        let t = self.tables_of();
+        if !tab || state.intersects(mods) || t.shown_path.borrow().is_none() {
+            return false;
+        }
+        t.bar().is_some_and(|b| b.filter.grab_focus())
     }
-    t.bar().is_some_and(|b| b.filter.grab_focus())
-}
 
-pub fn preview_table_free(app: App) {
-    drop(app.preview.ext.take::<PreviewTables>());
+    pub fn table_free(&self) {
+        drop(self.ext.take::<PreviewTables>());
+    }
 }

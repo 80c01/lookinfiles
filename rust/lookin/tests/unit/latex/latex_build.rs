@@ -146,7 +146,7 @@ fn teardown() {
     assert!(!app.requests.latex_saved.is_set());
     spin(50);
     watch_file(app, None);
-    preview_state_free(app);
+    app.preview.state_free();
     app.preview.cancellable.clear();
     SEEN_LOAD.take();
     app_events_free(app);

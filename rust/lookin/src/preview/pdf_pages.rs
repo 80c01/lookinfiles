@@ -7,11 +7,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::preview::pdf_page::PdfPage;
 use crate::preview::pdf_text::{PageText, Rect};
 use crate::preview::pdf_worker::{clamp, Done, Job, Mark, Rendered, Session};
-use crate::widgets::minimap::minimap_viewer_redraw;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -76,14 +75,16 @@ pub(crate) struct Opened {
 #[derive(Default)]
 struct Slot(RefCell<Option<Rc<Pages>>>);
 
-/// The pages in the preview now, None when it shows something else
-pub(crate) fn pages_of(app: App) -> Option<Rc<Pages>> {
-    app.preview.ext.get::<Slot>().and_then(|s| s.0.borrow().clone())
-}
+impl Preview {
+    /// The pages in the preview now, None when it shows something else
+    pub(crate) fn pdf_pages(&self) -> Option<Rc<Pages>> {
+        self.ext.get::<Slot>().and_then(|s| s.0.borrow().clone())
+    }
 
-fn set_pages(app: App, pages: Option<Rc<Pages>>) {
-    let old = app.preview.ext.get_or_init::<Slot>().0.replace(pages);
-    drop(old); // out of the borrow
+    fn set_pdf_pages(&self, pages: Option<Rc<Pages>>) {
+        let old = self.ext.get_or_init::<Slot>().0.replace(pages);
+        drop(old); // out of the borrow
+    }
 }
 
 /// The pages just put in the preview's buffer are followed from now on,
@@ -114,7 +115,7 @@ pub(crate) fn pages_show(app: App, view: &gtk4::TextView, o: Opened, first: Vec<
         handlers: RefCell::new(Vec::new()),
     });
     p.connect(view, &buffer);
-    set_pages(app, Some(p.clone()));
+    app.preview.set_pdf_pages(Some(p.clone()));
     for (i, r) in first {
         p.set_rendered(i as usize, r);
     }
@@ -144,8 +145,8 @@ impl Pages {
             buffer.connect_changed(move |_| {
                 // Another preview took the buffer
                 if let Some(p) = weak.upgrade().filter(|p| !p.in_buffer()) {
-                    if pages_of(p.app).is_some_and(|now| Rc::ptr_eq(&now, &p)) {
-                        set_pages(p.app, None);
+                    if p.app.preview.pdf_pages().is_some_and(|now| Rc::ptr_eq(&now, &p)) {
+                        p.app.preview.set_pdf_pages(None);
                     }
                 }
             }),
@@ -383,7 +384,7 @@ impl Pages {
             Done::Page(i, r) => {
                 self.set_rendered(i as usize, r);
                 self.drop_far_pages();
-                minimap_viewer_redraw(self.app);
+                self.app.preview.minimap_redraw();
             }
             Done::Texts(texts) => {
                 self.wanted_texts.borrow_mut().retain(|i| !texts.iter().any(|(t, _)| t == i));

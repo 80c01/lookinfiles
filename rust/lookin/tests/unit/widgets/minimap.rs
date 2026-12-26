@@ -141,8 +141,8 @@ fn viewer() {
         return;
     }
     let app = crate::support::app::app_new();
-    assert!(!minimap_viewer_is_hidden(app));
-    minimap_update_visibility(app); // before it exists: nothing
+    assert!(!app.preview.minimap_is_hidden());
+    app.preview.minimap_update_visibility(); // before it exists: nothing
     let (view, sw, row) = view_row();
     app.preview.text_view.set(Some(&view));
     let nb = gtk4::Notebook::new();
@@ -155,24 +155,24 @@ fn viewer() {
     let w = World { win: window(&nb), view, sw, minimap };
     set_lines(&w, 300);
     assert!(visible_soon(&w.minimap, true));
-    assert!(!minimap_viewer_is_hidden(app));
+    assert!(!app.preview.minimap_is_hidden());
     // Another page: hidden
     nb.set_current_page(Some(1));
-    minimap_update_visibility(app);
+    app.preview.minimap_update_visibility();
     spin(100);
     assert!(!visible_soon(&w.minimap, false));
-    assert!(minimap_viewer_is_hidden(app));
+    assert!(app.preview.minimap_is_hidden());
     nb.set_current_page(Some(0));
-    minimap_update_visibility(app);
+    app.preview.minimap_update_visibility();
     spin(100);
     assert!(visible_soon(&w.minimap, true));
     // Turned off: not "hidden" (it would not show)
-    minimap_viewer_set_enabled(app, false);
+    app.preview.minimap_set_enabled(false);
     spin(50);
-    assert!(!minimap_viewer_enabled(app));
-    assert!(!minimap_viewer_is_hidden(app));
-    minimap_viewer_set_enabled(app, true);
-    minimap_viewer_cache_clear(app);
+    assert!(!app.preview.minimap_enabled());
+    assert!(!app.preview.minimap_is_hidden());
+    app.preview.minimap_set_enabled(true);
+    app.preview.minimap_cache_clear();
     invalidate(&app.preview.minimap.get().unwrap());
     spin(100);
     assert!(visible_soon(&w.minimap, true));

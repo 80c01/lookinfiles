@@ -27,7 +27,7 @@ use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::fs_watch::watch_file;
 use lookin::preview::preview_state::{
-    self, preview_state_free, preview_state_kind, preview_state_page, preview_state_pages, preview_state_raw,
+    self, preview_state_kind, preview_state_page, preview_state_pages, preview_state_raw,
     preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom, preview_state_zoom,
 };
 use lookin::preview::viewer::*;
@@ -137,7 +137,7 @@ fn world_free(w: World) {
     w.win.destroy();
     spin(30);
     // (the AppData kept: a watch's source may still hold it)
-    preview_state_free(w.app);
+    w.app.preview.state_free();
     app_events_free(w.app);
     let _ = std::process::Command::new("chmod").args(["-R", "u+rwx", &w.dir]).status();
     let _ = std::process::Command::new("rm").args(["-rf", &w.dir]).status();
@@ -380,24 +380,24 @@ fn keys() {
     let value = || v.value();
     let upper = || v.upper();
     assert_eq!(value(), 0.0);
-    viewer_scroll_lines(w.app, 3);
+    w.app.preview.scroll_lines(3);
     let three = value();
     assert!(three > 0.0);
-    viewer_scroll_lines(w.app, -3);
+    w.app.preview.scroll_lines(-3);
     assert_eq!(value(), 0.0);
-    viewer_scroll_page(w.app, 1);
+    w.app.preview.scroll_page(1);
     assert_eq!(value(), v.page_size());
-    viewer_scroll_page(w.app, -1);
+    w.app.preview.scroll_page(-1);
     assert_eq!(value(), 0.0);
     assert!(key(&w, gd::GDK_KEY_Down, 0));
     assert_eq!(value(), three / 3.0);
     assert!(key(&w, gd::GDK_KEY_Up, 0));
     assert_eq!(value(), 0.0);
-    viewer_goto(w.app, false);
+    w.app.preview.goto(false);
     wait_for(Duration::from_secs(3), || value() >= upper() / 2.0);
     assert!(value() >= upper() / 2.0);
     spin(200);
-    viewer_goto(w.app, true);
+    w.app.preview.goto(true);
     wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0); // its first line in view (under the padding)
                               // End: the last line; Home: the first

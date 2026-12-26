@@ -26,12 +26,10 @@ use crate::org::org_fold::org_fold_state;
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
 use crate::preview::preview_busy::DisplayKind;
-use crate::preview::preview_busy::{preview_busy_learn, preview_busy_show_then, preview_busy_start, preview_busy_stop};
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::OwnedDoc;
 use crate::preview::preview_doc::{PreviewDoc, PreviewFold, TableView};
 use crate::preview::preview_doc_view::preview_doc_show;
-use crate::preview::preview_folding::{preview_folding_shown, preview_folding_state};
 use crate::preview::preview_formats::{preview_format_hex_dump, PreviewInput};
 use crate::preview::preview_full::{preview_full_reset, preview_full_update_shown, preview_full_wanted};
 use crate::preview::preview_location::preview_location_shown;
@@ -41,11 +39,8 @@ use crate::preview::preview_state::{
     self, preview_state_page, preview_state_raw, preview_state_set_page, preview_state_set_slides, preview_state_zoom,
 };
 use crate::preview::preview_symbols::preview_symbols_start;
-use crate::preview::preview_sync::{preview_sync_loading, preview_sync_showing, preview_sync_text_lines};
-use crate::preview::preview_table::{
-    preview_table_reset, preview_table_shown, preview_table_state, PREVIEW_TABLE_MAX_BYTES,
-};
-use crate::preview::text_chunks::{text_chunks_start, text_chunks_stop};
+use crate::preview::preview_sync::{preview_sync_loading, preview_sync_showing};
+use crate::preview::preview_table::PREVIEW_TABLE_MAX_BYTES;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::text_style::{code_file, view_monospace, view_text_padding, viewer_language};
 use crate::widgets::{color_column, diff_gutter};
@@ -65,7 +60,7 @@ const UTF8_BOM: &str = "UTF-8 BOM";
 type OrgLines = Vec<OrgLineInfo>;
 /// A copy of the Org fold state (the lines folded by hand)
 type OrgFolded = Option<std::collections::HashSet<i32>>;
-/// A copy of the fold state of the file (preview_folding_state())
+/// A copy of the fold state of the file (Preview::folding_state())
 type Fold = Option<PreviewFold>;
 
 struct TextPreviewTaskData {
@@ -470,7 +465,7 @@ fn display_text_preview(app: App, td: &TextPreviewTaskData) {
         let (kind, bytes) = td.display();
         let start_us = gtk4::glib::monotonic_time();
         show_text_preview(app, td);
-        preview_busy_learn(app, kind, bytes, start_us);
+        app.preview.busy_learn(kind, bytes, start_us);
     }
 }
 
@@ -481,23 +476,18 @@ impl FileKind {
     }
 }
 
-/// The cancellable is still the current preview's
-fn is_current(app: App, cancellable: &gtk4::gio::Cancellable) -> bool {
-    !cancellable.is_cancelled() && app.preview.cancellable.get().as_ref() == Some(cancellable)
-}
-
 /// A worker's result, shown now (still the current preview)
 fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gio::Cancellable) {
-    if !is_current(app, cancellable) {
+    if !app.preview.is_current(cancellable) {
         return;
     }
     let ready_us = gtk4::glib::monotonic_time();
     display_text_preview(app, &td);
-    if !is_current(app, cancellable) && td.kind.has_own_worker() {
+    if !app.preview.is_current(cancellable) && td.kind.has_own_worker() {
         // The notice lasts until its own worker is done
-        preview_busy_start(app, Some(td.name.as_bytes()), app.preview.cancellable.get().as_ref());
+        app.preview.busy_start(Some(td.name.as_bytes()), app.preview.cancellable.get().as_ref());
     } else {
-        preview_busy_stop(app);
+        app.preview.busy_stop();
     }
     if debug_preview_timings() {
         let end_us = gtk4::glib::monotonic_time();
@@ -539,7 +529,7 @@ fn show_plain_text(app: App, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, t
         text.truncate(text.len() - brk);
     }
     buffer.set_text(&String::from_utf8_lossy(&text));
-    preview_sync_text_lines(app, first_line);
+    app.preview.sync_text_lines(first_line);
     if code {
         diff_gutter::set_line_numbers(view, first_line);
         color_column::set(view, app.settings.get().color_column);
@@ -549,7 +539,7 @@ fn show_plain_text(app: App, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, t
     if !td.preview {
         diff_gutter::set_file(view, Some(&td.full));
     } else {
-        text_chunks_start(app, &td.full, td.raw_len as i64, td.fsize, first_line, code);
+        app.preview.text_chunks_start(&td.full, td.raw_len as i64, td.fsize, first_line, code);
     }
 }
 
@@ -574,7 +564,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     }
 
     if td.kind.is_media() && !error {
-        preview_table_shown(app, None, &td.full);
+        app.preview.table_shown(None, &td.full);
         preview_media_show(app, td.kind, name, td.local.as_deref().unwrap_or(&td.full));
         return;
     }
@@ -582,9 +572,9 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
 
     preview_sync_showing(app, full, td.md.as_deref(), !error && doc.is_none_or(|d| !d.scroll_to_end));
     search_forget_viewer_match(app);
-    preview_folding_shown(app, None, None);
+    app.preview.folding_shown(None, None);
     preview_location_shown(app, None, None);
-    preview_table_shown(app, if error { None } else { doc }, &td.full);
+    app.preview.table_shown(if error { None } else { doc }, &td.full);
     let (Some(buffer), Some(view)) = (app.preview.buffer.get(), app.preview.text_view.get()) else {
         return;
     };
@@ -598,7 +588,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     if let Some(doc) = doc {
         viewer_language(Some(&buffer), None, None);
         preview_doc_show(&view, doc, Some(full), Some(name), td.fsize);
-        preview_folding_shown(app, Some(doc), Some(full));
+        app.preview.folding_shown(Some(doc), Some(full));
         preview_location_shown(app, Some(doc), Some(full));
         return;
     }
@@ -653,10 +643,10 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
 /// (one read serves detection and text), so the UI thread does no file I/O.
 pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     preview_sync_loading(app, full);
-    text_chunks_stop(app);
+    app.preview.text_chunks_stop();
     let full_path = path_from_bytes(full);
     preview_full_reset(app, Some(&full_path));
-    preview_table_reset(app, Some(full));
+    app.preview.table_reset(Some(full));
     if let Some(old) = app.preview.cancellable.take() {
         old.cancel();
     }
@@ -684,8 +674,8 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         org_lines: Vec::new(),
         org_folded,
         org_global_fold,
-        fold: preview_folding_state(app, full),
-        table: if render_raw { None } else { preview_table_state(app, full) },
+        fold: app.preview.folding_state(full),
+        table: if render_raw { None } else { app.preview.table_state(full) },
         encoding: None,
         error_msg: None,
         start_us: gtk4::glib::monotonic_time(),
@@ -719,13 +709,12 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         if kind.expects_slow(bytes) {
             // A newer preview drops the display first
             let shown = cached.clone();
-            preview_busy_show_then(
-                app,
+            app.preview.busy_show_then(
                 name,
                 app.preview.cancellable.get().as_ref(),
                 Box::new(move || {
                     display_text_preview(app, &shown);
-                    preview_busy_stop(app);
+                    app.preview.busy_stop();
                 }),
             );
         } else {
@@ -748,7 +737,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
 
     // A cached PDF or picture: its own worker is rendering it now
     if cached.as_ref().is_none_or(|c| c.kind.has_own_worker()) {
-        preview_busy_start(app, Some(name), app.preview.cancellable.get().as_ref());
+        app.preview.busy_start(Some(name), app.preview.cancellable.get().as_ref());
     }
 
     let job = SendTd(td);
@@ -761,7 +750,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     gtk4::glib::MainContext::default().spawn_local(async move {
         let Ok(job) = worker.await else { return };
         let td = *job.0;
-        if !is_current(app, &cancellable) || td.unchanged {
+        if !app.preview.is_current(&cancellable) || td.unchanged {
             return; // unchanged: the cached preview shown at the selection is current
         }
         let (kind, bytes) = td.display();
@@ -769,7 +758,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         let display: Box<dyn FnOnce()> = Box::new(move || finish_text_preview(app, td, &cancellable));
         if kind.expects_slow(bytes) {
             // The display freezes the window: with the notice on screen
-            preview_busy_show_then(app, name.as_bytes(), Some(&current), display);
+            app.preview.busy_show_then(name.as_bytes(), Some(&current), display);
         } else {
             display();
         }

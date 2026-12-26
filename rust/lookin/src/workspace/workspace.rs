@@ -65,7 +65,6 @@ use crate::sysmon::sysmon_tab::{
     sysmon_tab_workspace_hidden, sysmon_tab_workspace_removed, sysmon_tab_workspace_shown,
 };
 use crate::tasks::task_page::{task_page_workspace_hidden, task_page_workspace_removed, task_page_workspace_shown};
-use crate::widgets::minimap::{minimap_update_visibility, minimap_viewer_enabled, minimap_viewer_set_enabled};
 use crate::widgets::panels::{explorer_default_width, workspace_width};
 use crate::workspace::layout_history::{
     layout_history_flush, layout_history_reset_current, layout_history_workspace_changed,
@@ -204,7 +203,7 @@ pub fn workspace_save_current(app: App) {
     ws.sort_mode.set(app.explorer.sort_mode.get());
     ws.render_raw.set(preview_state_raw(app));
     ws.preview_tagbar.set(preview_tagbar_wanted(app));
-    ws.preview_minimap.set(minimap_viewer_enabled(app));
+    ws.preview_minimap.set(app.preview.minimap_enabled());
     ws.editor_dedicated.set(app.editors.dedicated.get());
     let nb = if app.editors.dedicated.get() && app.editors.notebook.is_set() {
         app.editors.notebook.get()
@@ -610,7 +609,7 @@ pub fn workspace_switch(app: App, idx: i32) {
         app.preview.file_dirty.set(true);
     }
     preview_tagbar_set_wanted(app, ws.preview_tagbar.get());
-    minimap_viewer_set_enabled(app, ws.preview_minimap.get());
+    app.preview.minimap_set_enabled(ws.preview_minimap.get());
     if let Some(notebook) = app.frame.notebook.get() {
         if app.editors.dedicated.get() {
             // The dedicated panel's notebooks kept their own current tab
@@ -668,7 +667,7 @@ pub fn workspace_switch(app: App, idx: i32) {
         notebook.set_current_page(Some(page as u32));
     }
 
-    minimap_update_visibility(app);
+    app.preview.minimap_update_visibility();
     workspace_apply_positions(app);
     app.workspaces.switching.set(false);
     workspace_save_current(app);
@@ -703,7 +702,7 @@ pub fn workspace_show_panels(app: App) {
     app.workspaces.switching.set(true);
     show_ws_panels(app, ws);
     app_emit(app, AppEvent::ChromeChanged);
-    minimap_update_visibility(app);
+    app.preview.minimap_update_visibility();
     workspace_apply_positions(app);
     app.workspaces.switching.set(false);
     workspace_save_current(app);
@@ -899,7 +898,7 @@ pub fn workspace_set_preview_minimap(app: App, enabled: bool) {
     for i in 0..app.workspaces.count.get() {
         ws_at(app, i).preview_minimap.set(enabled);
     }
-    minimap_viewer_set_enabled(app, enabled);
+    app.preview.minimap_set_enabled(enabled);
 }
 
 /// Redraw the minimap (a workspace's layout changed)

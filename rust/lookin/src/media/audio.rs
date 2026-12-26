@@ -528,23 +528,8 @@ fn on_audio_tags_ready(
     a.update_metadata_label(Some(&a.stream));
 }
 
-/// app.preview.cancellable cancelled and dropped (`app` an AppData)
-pub(crate) fn cancel_preview(app: App) {
-    if let Some(c) = app.preview.cancellable.take() {
-        c.cancel();
-    }
-}
-
-/// A new app.preview.cancellable (the previous one cancelled)
-pub(crate) fn new_preview_cancellable(app: App) -> gtk4::gio::Cancellable {
-    cancel_preview(app);
-    let cancellable = gtk4::gio::Cancellable::new();
-    app.preview.cancellable.set(Some(cancellable.clone())); // it keeps the reference;
-    cancellable
-}
-
 fn read_audio_tags(app: App, path: &[u8]) {
-    let cancellable = new_preview_cancellable(app);
+    let cancellable = app.preview.new_cancellable();
     let path = path.to_vec();
     let worker_path = path.clone();
     let work = gtk4::gio::spawn_blocking(move || audio_tags_read(&worker_path));
@@ -559,7 +544,7 @@ fn read_audio_tags(app: App, path: &[u8]) {
 pub fn render_audio_preview(app: App, name: &[u8], full: &[u8]) {
     crate::gtk_glue::adopt();
 
-    cancel_preview(app);
+    app.preview.cancel();
 
     // SAFETY: app is an AppData
     if preview_state_raw(app) {

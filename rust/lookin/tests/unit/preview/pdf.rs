@@ -34,7 +34,7 @@ use lookin::preview::pdf::{
     render_pdf_preview,
 };
 use lookin::preview::preview_full::{preview_full_reset, preview_full_wrap};
-use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_raw};
+use lookin::preview::preview_state::{self, preview_state_set_raw};
 use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
@@ -253,7 +253,7 @@ fn world_free(w: World) {
     w.app.preview.cancellable.clear();
     w.win.destroy();
     spin(50);
-    preview_state_free(w.app);
+    w.app.preview.state_free();
     app_events_free(w.app);
     let status = std::process::Command::new("rm").args(["-rf", &w.dir]).status().unwrap();
     assert!(status.success());
@@ -269,7 +269,6 @@ mod poppler_cases {
     use gtk4::TextSearchFlags;
     use lookin::preview::pdf::pdf_preview_goto_page;
     use lookin::preview::pdf_page::PdfPage;
-    use lookin::preview::pdf_select::{select_range, selection};
     use lookin::preview::preview_state::preview_state_set_zoom;
     use lookin::search::search::{
         do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search,
@@ -650,8 +649,8 @@ mod poppler_cases {
         assert_eq!(sheets[1].marks().selected.len(), 1);
         assert_eq!(copied(&w), "Text of page 2.");
         // Over pages, those between not loaded: their text is read
-        let (from, _) = selection(w.app).expect("a selection");
-        select_range(w.app, from, (49, 16));
+        let (from, _) = w.app.preview.pdf_selection().expect("a selection");
+        w.app.preview.pdf_select_range(from, (49, 16));
         let text = copied(&w);
         assert!(text.starts_with("Text of page 2."));
         assert!(text.contains("Text of page 30."));
@@ -661,7 +660,7 @@ mod poppler_cases {
         // Another preview: nothing left of the pages
         show(&w, "many.pdf", true);
         wait_text(&w, "--- Page 2 of 60 ---");
-        assert_eq!(selection(w.app), None);
+        assert_eq!(w.app.preview.pdf_selection(), None);
         assert!(!pdf_preview_goto_page(w.app, 3));
         search_free(w.app);
         world_free(w);

@@ -18,7 +18,7 @@ use lookin::media::audio::{
     audio_preview_free, audio_preview_init, audio_preview_pause, audio_preview_ready, audio_preview_stop,
     audio_preview_toggle_play, render_audio_preview,
 };
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
+use lookin::preview::preview_state::preview_state_set_raw;
 use std::cell::RefCell;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
@@ -95,7 +95,7 @@ fn fixture_free(f: &Fixture) {
     }
     spin(50);
     f.app.preview.cancellable.clear();
-    preview_state_free(f.app);
+    f.app.preview.state_free();
     f.win.destroy();
     spin(20);
 }

@@ -17,7 +17,6 @@ use crate::preview::preview_media::preview_media_leave_players;
 use crate::preview::preview_state::{
     self, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
 };
-use crate::preview::preview_sync::preview_sync_goto_line;
 use crate::preview::viewer::viewer_show_preview_page;
 use crate::preview::viewer_text::load_file_content;
 
@@ -39,7 +38,7 @@ pub fn preview_show_path(app: App, path: &[u8], line: i32) {
             preview_state_set_zoom(app, 1.0);
         }
         app.preview.file_dirty.set(false);
-        preview_sync_goto_line(app, Some(path), line);
+        app.preview.sync_goto_line(Some(path), line);
         load_file_content(app, name, path);
         preview_state::set_file(app, Some(path), Some(name));
         watch_file(app, Some(path));

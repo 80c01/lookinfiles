@@ -35,7 +35,7 @@ use crate::theme::icons::file_type_label;
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::diff_gutter;
 use crate::widgets::focus_route;
-use crate::widgets::minimap::{self, minimap_update_visibility};
+use crate::widgets::minimap;
 use crate::widgets::pane_geometry::PaneZone;
 use gtk4::prelude::*;
 use gtk4::ResponseType;
@@ -73,7 +73,7 @@ fn selected_path(app: App) -> Option<Vec<u8>> {
 
 /// The preview's minimap follows the layout
 fn viewer_minimap_update(app: App) {
-    minimap_update_visibility(app);
+    app.preview.minimap_update_visibility();
 }
 
 /// The minimap of tab follows its view

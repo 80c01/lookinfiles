@@ -27,13 +27,12 @@ mod with_poppler {
     use crate::gettext::ntr;
     use crate::glib::{printf, printf_strs, Arg};
     use crate::gtk_glue::{rust_data, set_data_ptr, set_rust_data};
-    use crate::preview::pdf_find::{find_attach, find_state};
+    use crate::preview::pdf_find::find_attach;
     use crate::preview::pdf_goto::goto_dialog;
     use crate::preview::pdf_page::PdfPage;
-    use crate::preview::pdf_pages::{pages_of, pages_show, Opened, Pages};
-    use crate::preview::pdf_select::{copy_selection, select_attach, selection};
+    use crate::preview::pdf_pages::{pages_show, Opened, Pages};
+    use crate::preview::pdf_select::{copy_selection, select_attach};
     use crate::preview::pdf_worker::{page_scale, Mark, Task, MAX_RENDER_PAGES, PREVIEW_BYTES};
-    use crate::preview::preview_busy::preview_busy_stop;
     use crate::preview::preview_full::FullUnit;
     use crate::preview::preview_full::{preview_full_update_count, preview_full_wanted};
     use crate::preview::preview_state::{preview_state_kind, preview_state_raw, preview_state_zoom};
@@ -43,7 +42,6 @@ mod with_poppler {
     use crate::theme::icons::text_insert_file_icon_at;
     use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
     use crate::theme::text_tags::{text_tag_create, TagVal};
-    use crate::widgets::minimap::minimap_viewer_is_hidden;
     use crate::widgets::minimap_render::MINIMAP_WIDTH;
     use crate::widgets::panels::nav_style;
     use gtk4::gdk::{self, Key, ModifierType};
@@ -231,12 +229,12 @@ mod with_poppler {
     }
 
     fn keep(app: App, task: &Task) -> Option<Kept> {
-        let old = pages_of(app).filter(|p| p.path == task.full && !task.render_raw)?;
+        let old = app.preview.pdf_pages().filter(|p| p.path == task.full && !task.render_raw)?;
         let same = old.count() == task.total_pages as usize;
         Some(Kept {
             place: old.top_place(),
-            find: find_state(app).filter(|_| same),
-            selection: selection(app).filter(|_| same),
+            find: app.preview.pdf_find().filter(|_| same),
+            selection: app.preview.pdf_selection().filter(|_| same),
         })
     }
 
@@ -245,7 +243,7 @@ mod with_poppler {
         if cancellable.is_cancelled() || !app.preview.is_current(cancellable) {
             return;
         }
-        preview_busy_stop(app); // the first pages are ready
+        app.preview.busy_stop(); // the first pages are ready
         let (Some(buffer), Some(view)) = (app.preview.buffer.get(), view_of(app)) else { return };
         let kept = keep(app, task);
 
@@ -392,7 +390,7 @@ mod with_poppler {
 
     /// The pages shown in the preview, None when it shows something else
     fn shown_pages(app: App) -> Option<Rc<Pages>> {
-        pages_of(app).filter(|_| preview_state_kind(app) == FileKind::Pdf && !preview_state_raw(app))
+        app.preview.pdf_pages().filter(|_| preview_state_kind(app) == FileKind::Pdf && !preview_state_raw(app))
     }
 
     /// Scroll to a height now, then again while the view is laid out, until
@@ -547,7 +545,7 @@ mod with_poppler {
         click.connect_pressed(move |_, _, _, _| {
             let shown = pdf_preview_shown(app);
             goto.set_enabled(shown);
-            copy.set_enabled(shown && selection(app).is_some());
+            copy.set_enabled(shown && app.preview.pdf_selection().is_some());
         });
         view.add_controller(click);
     }
@@ -566,7 +564,7 @@ mod with_poppler {
             };
             // The minimap appears once the tall content is loaded and then takes its
             // width from the viewport: reserve it up front.
-            if minimap_viewer_is_hidden(app) {
+            if app.preview.minimap_is_hidden() {
                 alloc_w -= MINIMAP_WIDTH;
             }
             if alloc_w > 120 {
@@ -644,7 +642,8 @@ mod with_poppler {
         // Zoomed pages are at most 4096 px wide (memory)
         let zoom = preview_state_zoom(app);
         // Shown again: the pages it will come back to first
-        let first_page = pages_of(app).filter(|p| p.path == full).and_then(|p| p.top_place()).map_or(0, |t| t.0);
+        let first_page =
+            app.preview.pdf_pages().filter(|p| p.path == full).and_then(|p| p.top_place()).map_or(0, |t| t.0);
         let task = Task {
             name: name.to_vec(),
             full: full.to_vec(),

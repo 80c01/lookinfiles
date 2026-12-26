@@ -36,7 +36,6 @@ use crate::sysmon::sysmon_indicator::{sysmon_indicator_new, sysmon_indicator_syn
 #[cfg(have_vte)]
 use crate::terminal::terminal::{term_spawn_pane, terminal_last_focused, visible_panes};
 use crate::theme::icons::{glyph_label, icon_button, icon_button_content};
-use crate::widgets::minimap::minimap_update_visibility;
 use crate::workspace::layout_history::{layout_history_back, layout_history_can_go, layout_history_forward};
 use gtk4 as gtk;
 use gtk4::glib;
@@ -231,7 +230,7 @@ pub fn toggle_preview_pill(app: App) {
     update_path_label(app);
     app_emit(app, AppEvent::LayoutRebuilt);
     if !cur {
-        minimap_update_visibility(app);
+        app.preview.minimap_update_visibility();
         grab(&app.preview.text_view);
     } else if files_vis {
         grab(&app.explorer.tree_view);

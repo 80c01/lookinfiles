@@ -5,8 +5,8 @@
 //! directory. Two buttons over its top right corner open the Deep Search
 //! and Disk Usage tabs on the folder.
 
-use crate::core::app_types::App;
 use crate::core::app_types::PREVIEW_BYTES;
+use crate::core::app_types::{App, Preview};
 use crate::core::file_types::file_kind_from_name;
 use crate::core::file_types::FileKind;
 use crate::core::profile;
@@ -443,33 +443,35 @@ fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, jo
     }
 }
 
-/// Fill the buffer with the README alone (Markdown and Org rendered, other
-/// names as plain text); the overview is inserted above it afterwards.
-fn render_readme(app: App, job: &DirPreviewJob) {
-    {
-        let buffer = app.preview.shown_buffer();
-        let Some(text) = &job.readme_text else {
-            buffer.set_text("");
-            return;
-        };
-        let truncated = job.readme_size > PREVIEW_BYTES as i64;
-        // Not parsed: shown as plain text
-        let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.as_bytes());
-        let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FileKind::Text };
-        match (kind, job.readme_md.as_deref()) {
-            (FileKind::Markdown, Some(md)) => {
-                ensure_markdown_tags(&buffer);
-                md_out_show(&buffer, Some(&app.preview.shown_view()), md);
-            }
-            (FileKind::Org, Some(md)) => {
-                orgmode_show(&buffer, Some(&app.preview.shown_view()), md, &job.readme_lines);
-            }
-            _ => {
+impl Preview {
+    /// Fill the buffer with the README alone (Markdown and Org rendered, other
+    /// names as plain text); the overview is inserted above it afterwards.
+    fn render_readme(&self, job: &DirPreviewJob) {
+        {
+            let buffer = self.shown_buffer();
+            let Some(text) = &job.readme_text else {
                 buffer.set_text("");
-                let mut end = buffer.end_iter();
-                insert_tagged(&buffer, &mut end, text, "dir_plain", None);
-                if truncated {
-                    insert_tagged(&buffer, &mut end, "\n…\n".as_bytes(), "dir_dim", None);
+                return;
+            };
+            let truncated = job.readme_size > PREVIEW_BYTES as i64;
+            // Not parsed: shown as plain text
+            let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.as_bytes());
+            let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FileKind::Text };
+            match (kind, job.readme_md.as_deref()) {
+                (FileKind::Markdown, Some(md)) => {
+                    ensure_markdown_tags(&buffer);
+                    md_out_show(&buffer, Some(&self.shown_view()), md);
+                }
+                (FileKind::Org, Some(md)) => {
+                    orgmode_show(&buffer, Some(&self.shown_view()), md, &job.readme_lines);
+                }
+                _ => {
+                    buffer.set_text("");
+                    let mut end = buffer.end_iter();
+                    insert_tagged(&buffer, &mut end, text, "dir_plain", None);
+                    if truncated {
+                        insert_tagged(&buffer, &mut end, "\n…\n".as_bytes(), "dir_dim", None);
+                    }
                 }
             }
         }
@@ -685,7 +687,7 @@ fn render_job(app: App, job: &DirPreviewJob) {
     view_text_padding(&view);
     search_forget_viewer_match(app);
     ensure_tags(&buffer);
-    render_readme(app, job);
+    app.preview.render_readme(job);
 
     let now = glib::real_time() / 1_000_000;
     let Some(s) = job.summary.as_ref() else { return };

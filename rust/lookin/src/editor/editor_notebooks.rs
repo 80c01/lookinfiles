@@ -15,7 +15,7 @@ use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::focus_route;
-use crate::widgets::minimap::{self, minimap_update_visibility};
+use crate::widgets::minimap;
 use crate::widgets::pane_geometry::PaneDir;
 use crate::widgets::pane_geometry::PaneRect;
 use crate::widgets::pane_geometry::PaneZone;
@@ -470,7 +470,7 @@ pub fn move_tab_to(app: App, tab: &Tab, new_nb: &Notebook, target_pos: i32, clea
 
 /// The preview's minimap follows the layout
 fn viewer_minimap_update(app: App) {
-    minimap_update_visibility(app);
+    app.preview.minimap_update_visibility();
 }
 
 /// The editor panel's notebook of a dedicated tab: the remembered one, the

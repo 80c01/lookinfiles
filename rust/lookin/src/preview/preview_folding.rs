@@ -11,7 +11,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::markup::html_tags::{tag_make, TagVal::S};
 use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
 use crate::preview::preview_doc::{OwnedFold, PreviewDoc, PreviewFold};
@@ -85,28 +85,30 @@ impl PreviewFolding {
 
 type Folding = Rc<RefCell<PreviewFolding>>;
 
-/// The state of app, created on first use
-fn folding_get(app: App) -> Folding {
-    app.preview.ext.get_or_init()
-}
+impl Preview {
+    /// The state of app, created on first use
+    fn folding_get(&self) -> Folding {
+        self.ext.get_or_init()
+    }
 
-/// The state of app, if made
-fn folding_of(app: App) -> Option<Folding> {
-    app.preview.ext.get()
-}
+    /// The state of app, if made
+    fn folding_of(&self) -> Option<Folding> {
+        self.ext.get()
+    }
 
-/// TRUE if app has the state of the folding (made by preview_folding_shown(),
-/// until preview_folding_free())
-pub fn preview_folding_made(app: App) -> bool {
-    folding_of(app).is_some()
-}
+    /// TRUE if app has the state of the folding (made by Preview::folding_shown(),
+    /// until Preview::folding_free())
+    pub fn folding_made(&self) -> bool {
+        self.folding_of().is_some()
+    }
 
-/// A copy of the fold state of a file for the preview worker, None if it
-/// was never changed
-pub fn preview_folding_state(app: App, path: &[u8]) -> Option<PreviewFold> {
-    let f = folding_of(app)?;
-    let f = f.borrow();
-    f.files.get(path).map(|fold| fold.get().clone())
+    /// A copy of the fold state of a file for the preview worker, None if it
+    /// was never changed
+    pub fn folding_state(&self, path: &[u8]) -> Option<PreviewFold> {
+        let f = self.folding_of()?;
+        let f = f.borrow();
+        f.files.get(path).map(|fold| fold.get().clone())
+    }
 }
 
 impl PreviewFolding {
@@ -129,43 +131,45 @@ fn restore_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, start: i32, a
     view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, align);
 }
 
-/// Highlight the line of the cursor and the block Tab acts on from it
-fn update_marks(app: App) {
-    {
-        let Some(cell) = folding_of(app) else { return };
+impl Preview {
+    /// Highlight the line of the cursor and the block Tab acts on from it
+    fn update_marks(&self) {
         {
-            let f = cell.borrow();
-            if f.shown.is_none() && !f.marked {
+            let Some(cell) = self.folding_of() else { return };
+            {
+                let f = cell.borrow();
+                if f.shown.is_none() && !f.marked {
+                    return;
+                }
+            }
+            let buffer = self.shown_buffer();
+            let scope = tag_make(&buffer, "fold_scope", true, &[("paragraph-background", S("@bg_block"))]);
+            let line = tag_make(&buffer, "fold_cursor_line", true, &[("paragraph-background", S("@bg_hover"))]);
+            let (start, end) = buffer.bounds();
+            buffer.remove_tag(&scope, &start, &end);
+            buffer.remove_tag(&line, &start, &end);
+            let shown = {
+                let mut f = cell.borrow_mut();
+                f.marked = false;
+                f.shown.is_some()
+            };
+            if !shown {
                 return;
             }
+            let mut start = buffer.iter_at_mark(&buffer.get_insert());
+            start.set_line_offset(0);
+            let point = cell.borrow().fold_at(start.offset()).map(|p| (p.start, p.end));
+            if let Some((first, last)) = point {
+                let first = buffer.iter_at_offset(first);
+                let last = buffer.iter_at_offset(last);
+                buffer.apply_tag(&scope, &first, &last);
+            }
+            let mut end = start;
+            end.forward_to_line_end();
+            line.set_priority(buffer.tag_table().size() - 1);
+            buffer.apply_tag(&line, &start, &end);
+            cell.borrow_mut().marked = true;
         }
-        let buffer = app.preview.shown_buffer();
-        let scope = tag_make(&buffer, "fold_scope", true, &[("paragraph-background", S("@bg_block"))]);
-        let line = tag_make(&buffer, "fold_cursor_line", true, &[("paragraph-background", S("@bg_hover"))]);
-        let (start, end) = buffer.bounds();
-        buffer.remove_tag(&scope, &start, &end);
-        buffer.remove_tag(&line, &start, &end);
-        let shown = {
-            let mut f = cell.borrow_mut();
-            f.marked = false;
-            f.shown.is_some()
-        };
-        if !shown {
-            return;
-        }
-        let mut start = buffer.iter_at_mark(&buffer.get_insert());
-        start.set_line_offset(0);
-        let point = cell.borrow().fold_at(start.offset()).map(|p| (p.start, p.end));
-        if let Some((first, last)) = point {
-            let first = buffer.iter_at_offset(first);
-            let last = buffer.iter_at_offset(last);
-            buffer.apply_tag(&scope, &first, &last);
-        }
-        let mut end = start;
-        end.forward_to_line_end();
-        line.set_priority(buffer.tag_table().size() - 1);
-        buffer.apply_tag(&line, &start, &end);
-        cell.borrow_mut().marked = true;
     }
 }
 
@@ -174,53 +178,55 @@ fn doc_folds(doc: &PreviewDoc) -> Vec<Point> {
     doc.folds.iter().map(|p| Point { start: p.start, end: p.end, id: p.id.clone().unwrap_or_default() }).collect()
 }
 
-/// The preview now shows doc, the preview of the file at path (None:
-/// something without fold points): its blocks are what Tab acts on; after
-/// a fold change, the cursor goes back to the block it was on
-pub fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&[u8]>) {
-    let cell = folding_get(app);
-    {
-        let mut f = cell.borrow_mut();
-        f.shown = None;
-        f.shown_path = None;
-    }
-    let points = doc.map_or_else(Vec::new, doc_folds);
-    let Some(path) = path.filter(|_| !points.is_empty()) else {
-        if app.preview.buffer.is_set() {
-            update_marks(app);
+impl Preview {
+    /// The preview now shows doc, the preview of the file at path (None:
+    /// something without fold points): its blocks are what Tab acts on; after
+    /// a fold change, the cursor goes back to the block it was on
+    pub fn folding_shown(&'static self, doc: Option<&PreviewDoc>, path: Option<&[u8]>) {
+        let cell = self.folding_get();
+        {
+            let mut f = cell.borrow_mut();
+            f.shown = None;
+            f.shown_path = None;
         }
-        return;
-    };
-    let (buffer, view) = (app.preview.shown_buffer(), app.preview.shown_view());
-    let target = {
-        let mut f = cell.borrow_mut();
-        f.shown_path = Some(path.to_vec());
-        f.shown = Some(points);
-        let target = if f.focus.is_some() && f.focus_path == f.shown_path { f.focus_target() } else { None };
-        f.focus = None;
-        f.focus_path = None;
-        target
-    };
-    // (moving the cursor runs update_marks(): no borrow held)
-    if let Some((start, align)) = target {
-        restore_focus(&buffer, &view, start, align);
+        let points = doc.map_or_else(Vec::new, doc_folds);
+        let Some(path) = path.filter(|_| !points.is_empty()) else {
+            if self.buffer.is_set() {
+                self.update_marks();
+            }
+            return;
+        };
+        let (buffer, view) = (self.shown_buffer(), self.shown_view());
+        let target = {
+            let mut f = cell.borrow_mut();
+            f.shown_path = Some(path.to_vec());
+            f.shown = Some(points);
+            let target = if f.focus.is_some() && f.focus_path == f.shown_path { f.focus_target() } else { None };
+            f.focus = None;
+            f.focus_path = None;
+            target
+        };
+        // (moving the cursor runs Preview::update_marks(): no borrow held)
+        if let Some((start, align)) = target {
+            restore_focus(&buffer, &view, start, align);
+        }
+        let same = cell.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
+        if !same {
+            cell.borrow_mut().untrack();
+            let handler = buffer.connect_cursor_position_notify(move |_| self.update_marks());
+            cell.borrow_mut().tracked = Some((buffer.downgrade(), handler));
+        }
+        self.update_marks();
     }
-    let same = cell.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
-    if !same {
-        cell.borrow_mut().untrack();
-        let handler = buffer.connect_cursor_position_notify(move |_| update_marks(app));
-        cell.borrow_mut().tracked = Some((buffer.downgrade(), handler));
-    }
-    update_marks(app);
-}
 
-/// A fold change of the file at path is being built: the cursor will go
-/// back to its block
-pub fn preview_folding_restoring(app: App, path: Option<&[u8]>) -> bool {
-    folding_of(app).is_some_and(|f| {
-        let f = f.borrow();
-        f.focus.is_some() && f.focus_path.as_deref() == path
-    })
+    /// A fold change of the file at path is being built: the cursor will go
+    /// back to its block
+    pub fn folding_restoring(&self, path: Option<&[u8]>) -> bool {
+        self.folding_of().is_some_and(|f| {
+            let f = f.borrow();
+            f.focus.is_some() && f.focus_path.as_deref() == path
+        })
+    }
 }
 
 /// Remember the blocks at the cursor and its height, for after the rebuild
@@ -263,7 +269,7 @@ fn next_level(level: i32) -> i32 {
 
 /// The fold points of the preview on screen, if it is the file previewed
 fn shown_folding(app: App) -> Option<Folding> {
-    let cell = folding_of(app)?;
+    let cell = app.preview.folding_of()?;
     let previewed = preview_state::path(app);
     let shown = {
         let f = cell.borrow();
@@ -342,7 +348,9 @@ pub fn preview_folding_key(app: App, keyval: Key, state: ModifierType) -> bool {
     true
 }
 
-pub fn preview_folding_free(app: App) {
-    let Some(f) = app.preview.ext.take::<RefCell<PreviewFolding>>() else { return };
-    f.borrow_mut().untrack();
+impl Preview {
+    pub fn folding_free(&self) {
+        let Some(f) = self.ext.take::<RefCell<PreviewFolding>>() else { return };
+        f.borrow_mut().untrack();
+    }
 }

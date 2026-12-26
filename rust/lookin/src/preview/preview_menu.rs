@@ -17,7 +17,6 @@ use crate::preview::preview_location::{preview_location_copy, preview_location_c
 use crate::preview::preview_state;
 use crate::preview::preview_tagbar::{preview_tagbar_available, preview_tagbar_shown, preview_tagbar_toggle};
 use crate::theme::icons::icon_image;
-use crate::widgets::minimap::{minimap_viewer_enabled, minimap_viewer_set_enabled};
 use crate::widgets::panels::nav_style;
 use gtk4::prelude::*;
 
@@ -49,7 +48,7 @@ fn run(app: App, action: Action) {
         Action::CopyPath => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Absolute),
         Action::GoToPage => pdf_preview_goto(app),
         Action::Tagbar => preview_tagbar_toggle(app),
-        Action::Minimap => minimap_viewer_set_enabled(app, !minimap_viewer_enabled(app)),
+        Action::Minimap => app.preview.minimap_set_enabled(!app.preview.minimap_enabled()),
     }
 }
 
@@ -151,7 +150,7 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
         menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app), Action::Tagbar);
     }
     if minimap {
-        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app), Action::Minimap);
+        menu.toggle_item(&trs("Minimap"), None, app.preview.minimap_enabled(), Action::Minimap);
     }
     if menu.bx.first_child().is_none() {
         return;

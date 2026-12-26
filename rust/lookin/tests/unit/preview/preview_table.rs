@@ -80,7 +80,7 @@ fn setup() -> Fixture {
 }
 
 fn teardown(f: Fixture) {
-    preview_table_free(f.app);
+    f.app.preview.table_free();
     f.win.destroy();
     spin();
 }
@@ -92,7 +92,7 @@ fn show(f: &Fixture, path: &str) {
     for (column, (start, end, name)) in [(0, 4, "name"), (7, 10, "qty")].into_iter().enumerate() {
         doc.columns.push(PreviewColumn { start, end, name: name.into(), label: None, sheet: 0, column: column as u32 });
     }
-    preview_table_shown(f.app, Some(&doc), path.as_bytes());
+    f.app.preview.table_shown(Some(&doc), path.as_bytes());
     spin();
 }
 
@@ -103,7 +103,7 @@ fn click_at(f: &Fixture, offset: i32) -> bool {
 }
 
 fn sort_of(f: &Fixture, path: &str) -> Option<(u32, bool)> {
-    preview_table_state(f.app, path.as_bytes()).and_then(|v| v.sort(0)).map(|s| (s.column, s.descending))
+    f.app.preview.table_state(path.as_bytes()).and_then(|v| v.sort(0)).map(|s| (s.column, s.descending))
 }
 
 fn click() {
@@ -127,9 +127,9 @@ fn click() {
     click_at(&f, 1);
     click_at(&f, 1);
     // The file's order again: nothing kept
-    assert!(preview_table_state(f.app, b"/a.csv").is_none());
+    assert!(f.app.preview.table_state(b"/a.csv").is_none());
     assert_eq!(f.order.selected(), 0);
-    preview_table_shown(f.app, None, b"/a.txt");
+    f.app.preview.table_shown(None, b"/a.txt");
     assert!(!f.bar.is_visible());
     teardown(f);
 }
@@ -141,7 +141,7 @@ fn bar() {
     let f = setup();
     let tab = gdk::Key::Tab.into_glib();
     let none = gdk::ModifierType::empty();
-    assert!(!preview_table_key(f.app, gdk_key(tab), none));
+    assert!(!f.app.preview.table_key(gdk_key(tab), none));
     show(&f, "/a.csv");
     assert_eq!(STALE.get(), 0); // filled, not changed
     assert!(!f.direction.is_sensitive());
@@ -151,12 +151,12 @@ fn bar() {
     f.direction.emit_clicked();
     assert_eq!(sort_of(&f, "/a.csv"), Some((1, true)));
     assert_eq!(STALE.get(), 2);
-    assert!(!preview_table_key(f.app, gdk_key(tab), gdk::ModifierType::CONTROL_MASK));
-    assert!(preview_table_key(f.app, gdk_key(tab), none));
+    assert!(!f.app.preview.table_key(gdk_key(tab), gdk::ModifierType::CONTROL_MASK));
+    assert!(f.app.preview.table_key(gdk_key(tab), none));
     assert!(f.filter.focus_child().is_some());
     f.filter.set_text(" bob ");
     wait_until(|| STALE.get() == 3);
-    let v = preview_table_state(f.app, b"/a.csv").expect("a state");
+    let v = f.app.preview.table_state(b"/a.csv").expect("a state");
     assert_eq!((v.filter.as_str(), v.sort(0)), ("bob", Some(TableSort { column: 1, descending: true })));
     // Built again while typing: the text typed stays
     f.filter.set_text(" bob x");
@@ -176,14 +176,14 @@ fn files() {
     f.filter.set_text("bob");
     wait_until(|| STALE.get() == 1);
     // Another file has its own filter and order, a file seen again too
-    preview_table_reset(f.app, Some(b"/b.csv"));
+    f.app.preview.table_reset(Some(b"/b.csv"));
     assert!(!f.bar.is_visible());
     show(&f, "/b.csv");
     assert_eq!(f.filter.text(), "");
-    assert!(preview_table_state(f.app, b"/b.csv").is_none());
+    assert!(f.app.preview.table_state(b"/b.csv").is_none());
     show(&f, "/a.csv");
     assert_eq!(f.filter.text(), "bob");
-    preview_table_reset(f.app, Some(b"/a.csv"));
+    f.app.preview.table_reset(Some(b"/a.csv"));
     assert!(f.bar.is_visible());
     // (longer than the delay of the filter: filling it asked for nothing)
     let end = std::time::Instant::now() + std::time::Duration::from_millis(400);
@@ -191,7 +191,7 @@ fn files() {
         iterate(false);
     }
     assert_eq!(STALE.get(), 1);
-    assert_eq!(preview_table_state(f.app, b"/a.csv").map(|v| v.filter), Some("bob".to_string()));
+    assert_eq!(f.app.preview.table_state(b"/a.csv").map(|v| v.filter), Some("bob".to_string()));
     teardown(f);
 }
 
@@ -208,11 +208,11 @@ fn sideways() {
     });
     adj.set_value(50.0);
     f.order.set_selected(1);
-    assert!(preview_table_changing(f.app, Some(b"/a.csv")));
-    assert!(!preview_table_changing(f.app, Some(b"/b.csv")) && !preview_table_changing(f.app, None));
+    assert!(f.app.preview.table_changing(Some(b"/a.csv")));
+    assert!(!f.app.preview.table_changing(Some(b"/b.csv")) && !f.app.preview.table_changing(None));
     adj.set_value(0.0); // as preview_sync_showing() does
     show(&f, "/a.csv");
-    assert!(!preview_table_changing(f.app, Some(b"/a.csv")));
+    assert!(!f.app.preview.table_changing(Some(b"/a.csv")));
     assert_eq!(adj.value(), 50.0);
     teardown(f);
 }
@@ -234,7 +234,7 @@ fn show_sheet(f: &Fixture, sheet: Option<u32>) {
     doc.sheets = vec![b"One".to_vec(), b"Two".to_vec()];
     doc.sheet = sheet;
     doc.all_sheets = b"All Sheets".to_vec();
-    preview_table_shown(f.app, Some(&doc), b"/a.ods");
+    f.app.preview.table_shown(Some(&doc), b"/a.ods");
     spin();
 }
 
@@ -251,13 +251,13 @@ fn sheets() {
     assert_eq!(f.sheets.selected(), 0);
     assert!(click_at(&f, 3)); // the name, below the letter
     assert_eq!((sort_of(&f, "/a.ods"), STALE.get()), (Some((0, false)), 1));
-    assert!(!preview_table_changing(f.app, Some(b"/a.ods")));
+    assert!(!f.app.preview.table_changing(Some(b"/a.ods")));
     show_sheet(&f, None);
     // One: empty, the bar stays to choose another
     f.sheets.set_selected(2);
     assert_eq!(STALE.get(), 2);
-    assert!(preview_table_changing(f.app, Some(b"/a.ods")));
-    assert_eq!(preview_table_state(f.app, b"/a.ods").expect("a state").sheet, Some(1));
+    assert!(f.app.preview.table_changing(Some(b"/a.ods")));
+    assert_eq!(f.app.preview.table_state(b"/a.ods").expect("a state").sheet, Some(1));
     show_sheet(&f, Some(1));
     assert!(f.bar.is_visible() && f.order.is_visible() && !f.order.is_sensitive());
     assert_eq!((f.sheets.selected(), f.order.selected()), (2, 0));
@@ -267,6 +267,6 @@ fn sheets() {
     assert_eq!(f.order.selected(), 1);
     f.order.set_selected(0);
     f.sheets.set_selected(0);
-    assert!(preview_table_state(f.app, b"/a.ods").is_none());
+    assert!(f.app.preview.table_state(b"/a.ods").is_none());
     teardown(f);
 }

@@ -6,10 +6,10 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::notice;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::preview::pdf_pages::{pages_of, Follower, Pages};
+use crate::preview::pdf_pages::{Follower, Pages};
 use crate::preview::pdf_text::PageText;
 use gtk4::gdk;
 use gtk4::glib;
@@ -49,9 +49,11 @@ pub(crate) struct Select {
 #[derive(Default)]
 struct Slot(RefCell<Weak<Select>>);
 
-/// The selection of the pages shown
-fn select_of(app: App) -> Option<Rc<Select>> {
-    app.preview.ext.get::<Slot>().and_then(|s| s.0.borrow().upgrade())
+impl Preview {
+    /// The selection of the pages shown
+    fn pdf_select(&self) -> Option<Rc<Select>> {
+        self.ext.get::<Slot>().and_then(|s| s.0.borrow().upgrade())
+    }
 }
 
 impl Drop for Select {
@@ -266,74 +268,76 @@ pub(crate) fn select_attach(pages: &Rc<Pages>, kept: Option<(Place, Place)>) {
         s.set(from, to);
     }
     if let Some(view) = pages.view() {
-        attach_view(pages.app, &view);
+        pages.app.preview.pdf_select_attach(&view);
     }
 }
 
-/// The mouse and the copy key of the view, once
-fn attach_view(app: App, view: &gtk4::TextView) {
-    if rust_data::<_, ()>(view, ATTACHED_KEY).is_some() {
-        return;
-    }
-    set_rust_data(view, ATTACHED_KEY, Rc::new(()));
-
-    let click = gtk4::GestureClick::new();
-    click.set_button(gdk::BUTTON_PRIMARY);
-    click.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    click.connect_pressed(move |click, n_press, x, y| {
-        let mods = click.current_event_state();
-        let Some(s) = select_of(app).filter(|_| pages_of(app).is_some()) else { return };
-        // Ctrl+click: the LaTeX source (latex_sync.rs)
-        if mods.contains(gdk::ModifierType::CONTROL_MASK) {
+impl Preview {
+    /// The mouse and the copy key of the view, once
+    fn pdf_select_attach(&'static self, view: &gtk4::TextView) {
+        if rust_data::<_, ()>(view, ATTACHED_KEY).is_some() {
             return;
         }
-        if s.press(n_press, x, y, mods.contains(gdk::ModifierType::SHIFT_MASK)) {
-            if let Some(view) = click.widget() {
-                view.grab_focus();
+        set_rust_data(view, ATTACHED_KEY, Rc::new(()));
+
+        let click = gtk4::GestureClick::new();
+        click.set_button(gdk::BUTTON_PRIMARY);
+        click.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        click.connect_pressed(move |click, n_press, x, y| {
+            let mods = click.current_event_state();
+            let Some(s) = self.pdf_select().filter(|_| self.pdf_pages().is_some()) else { return };
+            // Ctrl+click: the LaTeX source (latex_sync.rs)
+            if mods.contains(gdk::ModifierType::CONTROL_MASK) {
+                return;
             }
-            click.set_state(gtk4::EventSequenceState::Claimed);
-        }
-    });
-    let drag = gtk4::GestureDrag::new();
-    drag.set_button(gdk::BUTTON_PRIMARY);
-    drag.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    drag.connect_drag_update(move |drag, dx, dy| {
-        if let (Some(s), Some((x, y))) = (select_of(app), drag.start_point()) {
-            s.drag_to(x + dx, y + dy);
-        }
-    });
-    drag.connect_drag_end(move |_, _, _| {
-        if let Some(s) = select_of(app) {
-            s.release();
-        }
-    });
-    view.add_controller(click.clone());
-    view.add_controller(drag.clone());
-    drag.group_with(&click);
+            if s.press(n_press, x, y, mods.contains(gdk::ModifierType::SHIFT_MASK)) {
+                if let Some(view) = click.widget() {
+                    view.grab_focus();
+                }
+                click.set_state(gtk4::EventSequenceState::Claimed);
+            }
+        });
+        let drag = gtk4::GestureDrag::new();
+        drag.set_button(gdk::BUTTON_PRIMARY);
+        drag.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        drag.connect_drag_update(move |drag, dx, dy| {
+            if let (Some(s), Some((x, y))) = (self.pdf_select(), drag.start_point()) {
+                s.drag_to(x + dx, y + dy);
+            }
+        });
+        drag.connect_drag_end(move |_, _, _| {
+            if let Some(s) = self.pdf_select() {
+                s.release();
+            }
+        });
+        view.add_controller(click.clone());
+        view.add_controller(drag.clone());
+        drag.group_with(&click);
 
-    // Ctrl+C, Ctrl+Insert: the text of the pages rather than the view's
-    view.connect_copy_clipboard(move |view| {
-        if select_of(app).is_some_and(|s| s.copy(false)) {
-            view.stop_signal_emission_by_name("copy-clipboard");
+        // Ctrl+C, Ctrl+Insert: the text of the pages rather than the view's
+        view.connect_copy_clipboard(move |view| {
+            if self.pdf_select().is_some_and(|s| s.copy(false)) {
+                view.stop_signal_emission_by_name("copy-clipboard");
+            }
+        });
+    }
+
+    /// The selection of the pages shown, in order
+    pub fn pdf_selection(&self) -> Option<(Place, Place)> {
+        self.pdf_select().and_then(|s| s.range())
+    }
+
+    /// Select from a place to another of the pages shown
+    pub fn pdf_select_range(&self, from: Place, to: Place) {
+        if let Some(s) = self.pdf_select() {
+            s.set(from, to);
         }
-    });
-}
-
-/// The selection of the pages shown, in order
-pub fn selection(app: App) -> Option<(Place, Place)> {
-    select_of(app).and_then(|s| s.range())
-}
-
-/// Select from a place to another of the pages shown
-pub fn select_range(app: App, from: Place, to: Place) {
-    if let Some(s) = select_of(app) {
-        s.set(from, to);
     }
 }
 
 /// Copy the selected text, and say so; false without a selection
 pub(crate) fn copy_selection(app: App) -> bool {
-    let copied = select_of(app).is_some_and(|s| s.copy(false));
+    let copied = app.preview.pdf_select().is_some_and(|s| s.copy(false));
     if copied {
         notice(app, Some(tr("Copied the selected text").as_bytes()), false);
     }

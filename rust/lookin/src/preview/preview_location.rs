@@ -7,7 +7,7 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::gettext::tr;
 use crate::preview::preview_doc::PreviewDoc;
 use crate::preview::preview_state;
@@ -50,20 +50,22 @@ impl PreviewLocation {
 
 type Location = Rc<RefCell<PreviewLocation>>;
 
-/// The state of app, made on first use
-fn location_get(app: App) -> Location {
-    app.preview.ext.get_or_init()
-}
+impl Preview {
+    /// The state of app, made on first use
+    fn location_get(&self) -> Location {
+        self.ext.get_or_init()
+    }
 
-/// The state of app, if it has one
-fn location_of(app: App) -> Option<Location> {
-    app.preview.ext.get()
-}
+    /// The state of app, if it has one
+    fn location_of(&self) -> Option<Location> {
+        self.ext.get()
+    }
 
-/// true if app has the state of the paths (made by
-/// preview_location_shown(), until preview_location_free())
-pub fn preview_location_made(app: App) -> bool {
-    location_of(app).is_some()
+    /// true if app has the state of the paths (made by
+    /// preview_location_shown(), until Preview::location_free())
+    pub fn location_made(&self) -> bool {
+        self.location_of().is_some()
+    }
 }
 
 /// Set the path at the cursor; the preview bar follows
@@ -82,7 +84,7 @@ fn set_current(app: App, l: &Location, path: Option<Vec<u8>>) {
 }
 
 fn update_current(app: App) {
-    let Some(l) = location_of(app) else { return };
+    let Some(l) = app.preview.location_of() else { return };
     if l.borrow().shown.is_none() {
         return;
     }
@@ -100,7 +102,7 @@ fn doc_paths(doc: &PreviewDoc) -> Vec<(i32, Vec<u8>)> {
 /// The preview now shows doc, the preview of the file at path (None:
 /// something without paths)
 pub fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&[u8]>) {
-    let l = location_get(app);
+    let l = app.preview.location_get();
     {
         let mut l = l.borrow_mut();
         l.shown = None;
@@ -128,7 +130,7 @@ pub fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&
 
 /// Path at the cursor of the file previewed now
 pub fn preview_location_current(app: App) -> Option<Vec<u8>> {
-    let l = location_of(app)?;
+    let l = app.preview.location_of()?;
     let previewed = preview_state::path(app);
     let l = l.borrow();
     if l.shown.is_none() || l.shown_path != previewed {
@@ -159,7 +161,9 @@ pub fn preview_location_key(app: App, keyval: Key, state: ModifierType) -> bool 
     }
 }
 
-pub fn preview_location_free(app: App) {
-    let Some(l) = app.preview.ext.take::<RefCell<PreviewLocation>>() else { return };
-    l.borrow_mut().untrack();
+impl Preview {
+    pub fn location_free(&self) {
+        let Some(l) = self.ext.take::<RefCell<PreviewLocation>>() else { return };
+        l.borrow_mut().untrack();
+    }
 }

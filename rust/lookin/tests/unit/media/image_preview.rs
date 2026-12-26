@@ -20,7 +20,7 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::core::file_types::FileKind;
 use lookin::media::image_preview::*;
-use lookin::preview::preview_busy::{preview_busy_attach, preview_busy_show_then, preview_busy_wrap};
+use lookin::preview::preview_busy::preview_busy_wrap;
 use lookin::preview::preview_doc_view::preview_doc_kept_top;
 use lookin::preview::preview_state::{self, *};
 use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
@@ -87,7 +87,7 @@ fn world_new() -> World {
     let app = app_new();
     let wrap = preview_busy_wrap(scroller.upcast_ref());
     win.set_child(Some(&wrap));
-    preview_busy_attach(app, &wrap);
+    app.preview.busy_attach(&wrap);
     app.preview.text_view.set(Some(&view));
     app.preview.buffer.set(Some(&keep(view.buffer())));
     app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
@@ -108,7 +108,7 @@ fn world_free(w: World) {
     w.win.destroy();
     spin(50);
     app_events_free(w.app);
-    preview_state_free(w.app);
+    w.app.preview.state_free();
     clear_calls();
     std::fs::remove_dir_all(&w.dir).unwrap();
 }
@@ -125,7 +125,7 @@ fn notice_visible(w: &World) -> bool {
 
 /// The busy notice shown at once
 fn busy_show(w: &World) {
-    preview_busy_show_then(w.app, b"x", Some(&w.busy), Box::new(|| {}));
+    w.app.preview.busy_show_then(b"x", Some(&w.busy), Box::new(|| {}));
     assert!(notice_visible(w));
 }
 

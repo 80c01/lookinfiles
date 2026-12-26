@@ -14,7 +14,7 @@
 use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Preview};
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
@@ -106,14 +106,16 @@ impl Drop for PreviewTagbar {
 #[derive(Default)]
 struct TagbarRef(Weak<PreviewTagbar>);
 
-/// The tagbar of app, if any
-fn state(app: App) -> Option<Rc<PreviewTagbar>> {
-    app.preview.ext.with(|t: &TagbarRef| t.0.upgrade())
+impl Preview {
+    /// The tagbar of app, if any
+    fn tagbar(&self) -> Option<Rc<PreviewTagbar>> {
+        self.ext.with(|t: &TagbarRef| t.0.upgrade())
+    }
 }
 
 /// true if app has a tagbar (preview_tagbar_wrap(), the preview alive)
 pub fn preview_tagbar_made(app: App) -> bool {
-    state(app).is_some()
+    app.preview.tagbar().is_some()
 }
 
 // ---------------------------------------------------------------------------
@@ -429,7 +431,7 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
 /// current workspace, and save it as the preference. true when the key was
 /// taken.
 pub fn preview_tagbar_key(app: App, keyval: Key, state_mask: ModifierType) -> bool {
-    let Some(pt) = state(app) else { return false };
+    let Some(pt) = app.preview.tagbar() else { return false };
     let mods = state_mask
         & (ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SUPER_MASK | ModifierType::SHIFT_MASK);
     if pt.chord_k.get() {
@@ -461,7 +463,7 @@ pub fn preview_tagbar_set_outline(
     owner: Option<&gio::Cancellable>,
     entries: Option<Rc<Vec<CodeOutlineEntry>>>,
 ) {
-    let Some(pt) = state(app) else { return };
+    let Some(pt) = app.preview.tagbar() else { return };
     let entries = entries.filter(|_| owner.is_some());
     pt.outline_owner.replace(owner.filter(|_| entries.is_some()).cloned());
     pt.outline.replace(entries);
@@ -474,14 +476,14 @@ pub fn preview_tagbar_set_outline(
 /// Show the tagbar, the focus in it, or hide it, the focus back in the text,
 /// in the current workspace only (not saved)
 pub fn preview_tagbar_toggle(app: App) {
-    if let Some(pt) = state(app) {
+    if let Some(pt) = app.preview.tagbar() {
         pt.toggle(false);
     }
 }
 
 /// Whether the preview has headings or symbols to list
 pub fn preview_tagbar_available(app: App) -> bool {
-    let Some(pt) = state(app) else { return false };
+    let Some(pt) = app.preview.tagbar() else { return false };
     if pt.pane().shown() {
         return true;
     }
@@ -490,7 +492,7 @@ pub fn preview_tagbar_available(app: App) -> bool {
 
 /// Whether the tagbar shows
 pub fn preview_tagbar_shown(app: App) -> bool {
-    state(app).is_some_and(|pt| pt.pane().shown())
+    app.preview.tagbar().is_some_and(|pt| pt.pane().shown())
 }
 
 /// Turn the tagbar on or off, the preference too (not saved, focus unchanged)
@@ -501,14 +503,14 @@ pub fn preview_tagbar_set_shown(app: App, shown: bool) {
 
 /// Turn it on or off in the current workspace only (preference unchanged)
 pub fn preview_tagbar_set_wanted(app: App, shown: bool) {
-    if let Some(pt) = state(app) {
+    if let Some(pt) = app.preview.tagbar() {
         pt.set_wanted(shown);
     }
 }
 
 /// Whether it is on in the current workspace
 pub fn preview_tagbar_wanted(app: App) -> bool {
-    if let Some(pt) = state(app) {
+    if let Some(pt) = app.preview.tagbar() {
         return pt.wanted.get();
     }
     app.settings.get().preview_tagbar
@@ -516,12 +518,12 @@ pub fn preview_tagbar_wanted(app: App) -> bool {
 
 /// Move the handle to the shared tagbar width (editor_tagbar_set_width())
 pub fn preview_tagbar_place(app: App) {
-    if let Some(pt) = state(app) {
+    if let Some(pt) = app.preview.tagbar() {
         pt.pane().place();
     }
 }
 
 /// The list of the tagbar when it shows, to focus (Alt+Left / Alt+Right)
 pub fn preview_tagbar_list(app: App) -> Option<gtk4::Widget> {
-    state(app).filter(|pt| pt.pane().shown()).map(|pt| pt.pane().list().clone().upcast())
+    app.preview.tagbar().filter(|pt| pt.pane().shown()).map(|pt| pt.pane().list().clone().upcast())
 }

@@ -18,7 +18,7 @@ use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_menu::preview_menu_attach;
 use lookin::preview::preview_state;
 use lookin::preview::preview_tagbar::{preview_tagbar_shown, preview_tagbar_wrap};
-use lookin::widgets::minimap::{minimap_viewer_enabled, minimap_viewer_new};
+use lookin::widgets::minimap::minimap_viewer_new;
 
 pub const SUITE: Suite = Suite {
     name: "preview_menu",
@@ -160,7 +160,7 @@ fn items() {
     buffer.place_cursor(&buffer.start_iter());
     assert!(right_click(&f));
     let rows = rows_of(&f);
-    let minimap_on = minimap_viewer_enabled(f.app);
+    let minimap_on = f.app.preview.minimap_enabled();
     let want = format!(
         "|Copy Name|Copy Git Relative Path|Copy Path|Copy Value Path key y|---|[ ] Tagbar key o|{} Minimap",
         if minimap_on { "[x]" } else { "[ ]" }
@@ -184,7 +184,7 @@ fn items() {
     assert!(preview_tagbar_shown(f.app));
     assert!(right_click(&f));
     click_row(&f, "Minimap");
-    assert_eq!(minimap_viewer_enabled(f.app), !minimap_on);
+    assert_eq!(f.app.preview.minimap_enabled(), !minimap_on);
     // The toggles marked as they are now
     assert!(right_click(&f));
     let rows = rows_of(&f);

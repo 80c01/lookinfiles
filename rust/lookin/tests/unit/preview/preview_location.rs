@@ -17,7 +17,7 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::*;
-use lookin::preview::preview_state::{preview_state_free, set_file as state_set_file};
+use lookin::preview::preview_state::set_file as state_set_file;
 use std::cell::Cell;
 
 pub const SUITE: Suite =
@@ -157,10 +157,10 @@ fn follow() {
     assert!(current(app).is_none());
     drop(doc);
 
-    preview_location_free(app);
-    assert!(!preview_location_made(app));
-    preview_location_free(app);
+    app.preview.location_free();
+    assert!(!app.preview.location_made());
+    app.preview.location_free();
     cursor_at(&next, 0); // disconnected: no call into freed state
-    preview_state_free(app);
+    app.preview.state_free();
     app_events_free(app);
 }

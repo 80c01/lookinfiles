@@ -277,7 +277,7 @@ fn setup() {
     app.nav.prefix.set(NavPrefix::None);
     app.nav.recenter_step.set(0);
     app.editors.default_mode.set(EditorMode::Notepad);
-    preview_state::preview_state_free(app); // nothing shown, rendered, zoom 1
+    app.preview.state_free(); // nothing shown, rendered, zoom 1
     app.frame.help_window.get().unwrap().set_visible(false);
     show("");
     calls_clear();

@@ -35,7 +35,7 @@ use crate::theme::theme_store::{
     theme_store_save_fonts, theme_store_user_dir, FontChoice, Theme,
 };
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
-use crate::widgets::minimap::{minimap_viewer_cache_clear, view_cache_clear};
+use crate::widgets::minimap::view_cache_clear;
 use gtk4 as gtk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
@@ -179,7 +179,7 @@ fn queue_draw_tree(widget: &gtk::Widget) {
 /// Editor tabs of every workspace: minimap caches cleared, status (zoom) updated
 fn refresh_editor_tabs(app: App) {
     let mut seen: HashSet<usize> = HashSet::new(); // the tabs seen, by address
-    minimap_viewer_cache_clear(app);
+    app.preview.minimap_cache_clear();
     for w in -1..app.workspaces.count.get() {
         let editors = if w < 0 {
             app.editors.tabs.borrow().clone()

@@ -22,7 +22,6 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::media::audio::{audio_preview_free, audio_preview_init};
 use lookin::media::video::{video_preview_free, video_preview_init};
 use lookin::preview::preview_media::{preview_media_leave_players, preview_media_show};
-use lookin::preview::preview_state::preview_state_free;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -75,7 +74,7 @@ fn teardown(f: Fixture) {
     let app = f.app;
     audio_preview_free(app);
     video_preview_free(app);
-    preview_state_free(app);
+    app.preview.state_free();
     if let Some(job) = app.preview.cancellable.take() {
         job.cancel();
     }

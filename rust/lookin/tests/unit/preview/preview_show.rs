@@ -25,7 +25,6 @@ use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init};
 use lookin::preview::preview_show::{preview_show_path, preview_show_requested};
 use lookin::preview::preview_state::{self, *};
-use lookin::preview::preview_sync::preview_sync_free;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -131,11 +130,11 @@ fn teardown(f: Fixture) {
     if let Some(job) = app.preview.cancellable.take() {
         job.cancel(); // a folder preview's job: told to stop
     }
-    preview_sync_free(app);
+    app.preview.sync_free();
     watch_file(app, None);
     audio_preview_free(app);
     video_preview_free(app);
-    preview_state_free(app);
+    app.preview.state_free();
     drop(f);
     app_events_free(app);
     clear();

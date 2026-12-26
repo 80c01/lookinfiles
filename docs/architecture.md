@@ -1566,18 +1566,18 @@ Layers, from bottom to top
   selected.
 - `preview_folding` — folding of the previews that record fold points
   (JSON): the fold state of each file for the session, handed to the worker
-  (`preview_folding_state()`, part of the cache key), `Tab` / `Shift+Tab`
+  (`Preview::folding_state()`, part of the cache key), `Tab` / `Shift+Tab`
   (`preview_folding_key()` from `on_viewer_key_press()`), and the cursor put
   back on the block toggled once the new preview is shown
-  (`preview_folding_shown()`).
+  (`Preview::folding_shown()`).
 - `preview_table` — order and filter of the previews whose table sorts
   (CSV, spreadsheets, SQLite: `PreviewDoc.columns`) or that show one table of several
   (`PreviewDoc.sheets`): the state of each file for the session
-  (`TableView`), handed to the worker (`preview_table_state()`, part of the
+  (`TableView`), handed to the worker (`Preview::table_state()`, part of the
   cache key; all of a local text file is then read, up to
   `PREVIEW_TABLE_MAX_BYTES`), the bar above the text
   (`preview_table_wrap()`), the clicks on the headers
-  (`preview_table_click()`) and `Tab` (`preview_table_key()`).
+  (`preview_table_click()`) and `Tab` (`Preview::table_key()`).
 - `preview_location` — the path of the value at the cursor of the previews
   that record value paths (JSON, `PreviewDoc.paths`), followed on the
   buffer's cursor (`AppEvent::PreviewLocation` when it changes, shown by
@@ -1593,7 +1593,7 @@ Layers, from bottom to top
   documents map their
   source lines with `MdOut.sources` (`MdOut::mark_source()`, set by the
   Markdown parser and `org_render`); text previews go line by line.
-  `preview_sync_goto_line()` makes the next load of a file open on a line
+  `Preview::sync_goto_line()` makes the next load of a file open on a line
   (a Deep Search match) instead of its top.
 - `preview_show` — `preview_show_path()`: a file or folder previewed
   without being the explorer's selection (a Deep Search result), marked
@@ -2020,7 +2020,7 @@ Layers, from bottom to top
   popover built on each right click with only the items that apply, Copy
   Path (`preview_location_copy()`), and showing or hiding the tagbar
   (`preview_tagbar_toggle()`) and the preview's minimap
-  (`minimap_viewer_set_enabled()`) in the current workspace. `workspace` keeps both per workspace
+  (`Preview::minimap_set_enabled()`) in the current workspace. `workspace` keeps both per workspace
   (`VirtualLayout.preview_tagbar` / `preview_minimap`).
 - `preview_symbols` — the symbols of a source code preview: the built-in
   scanner (`code_scan`) on the text shown, in a worker, handed to
