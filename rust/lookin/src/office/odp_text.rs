@@ -481,7 +481,7 @@ impl OdpTextContext<'_> {
                 }
             }
             cols = cols.max(count.min(MAX_COLUMNS));
-            for _ in 0..OdpNode::repeat(n, b"table:number-rows-repeated") {
+            for _ in 0..n.repeat(b"table:number-rows-repeated") {
                 rows.push(n);
             }
         }

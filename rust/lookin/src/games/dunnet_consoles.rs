@@ -283,8 +283,7 @@ pub(super) fn handle_rlogin_pass(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
         }
     }
     d.room = RECEIVING_ROOM;
-    DunnetState::describe(
-        d,
+    d.describe(
         b"\nYou feel yourself being disassembled into bits and sent across the\nethernet cable to gamma!\n\n",
         true,
     )

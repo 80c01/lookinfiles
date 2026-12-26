@@ -149,7 +149,7 @@ impl LayoutEntry {
         if !layout_history_same_panels(Some(&self.panels), Some(&b.panels)) {
             return false;
         }
-        if !EditorSnapshot::same_panes(&self.editor, &b.editor) {
+        if !self.editor.same_panes(&b.editor) {
             return false;
         }
         if !self.tagbars.same_as(&b.tagbars) {

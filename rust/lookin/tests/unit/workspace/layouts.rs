@@ -242,10 +242,10 @@ mod vte {
             return;
         }
         let mut def = layout_store_builtin_default();
-        assert_eq!(SavedLayout::default_title(&def), "Default — new workspaces (built-in)");
+        assert_eq!(def.default_title(), "Default — new workspaces (built-in)");
         def.term_vis = true;
-        assert_eq!(SavedLayout::default_title(&def), "Default — new workspaces");
-        assert_eq!(SavedLayout::preset_title(&def), "Default (built-in)");
+        assert_eq!(def.default_title(), "Default — new workspaces");
+        assert_eq!(def.preset_title(), "Default (built-in)");
         let list = &gtk4::ListBox::new();
         for _ in 0..3 {
             let row = layouts_row_new("Name", &def);

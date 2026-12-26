@@ -249,9 +249,9 @@ pub fn layout_switcher_open(app: App) {
         let title = if i == 0 {
             tr("Current Layout")
         } else if i == 1 {
-            SavedLayout::default_title(l)
+            l.default_title()
         } else if i >= first_preset {
-            SavedLayout::preset_title(l)
+            l.preset_title()
         } else {
             l.name.to_string()
         };

@@ -372,7 +372,7 @@ impl Ctx<'_, '_> {
                 if !cell.is(b"table:table-cell") {
                     continue; // table:covered-table-cell: part of a spanned cell
                 }
-                for _ in 0..OdpNode::attr_count(cell, b"table:number-columns-repeated") {
+                for _ in 0..cell.attr_count(b"table:number-columns-repeated") {
                     self.w.cell_start(cell.attr_count(b"table:number-columns-spanned"));
                     let mut none = NO_LIST;
                     write_blocks(self, Some(cell), &mut none, false);

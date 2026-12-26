@@ -45,7 +45,7 @@ fn snapshot_widget(app: Ctx, w: Option<Widget>, pages: &mut Vec<WeakRef<Widget>>
             if !app.is_placeable(&page) {
                 continue;
             }
-            let pos = TabTreeNode::add_tab(&mut node, pages.len() as u32);
+            let pos = node.add_tab(pages.len() as u32);
             if current == Some(p as u32) {
                 node.current = pos as i32;
             }
@@ -89,7 +89,7 @@ fn map_panel_leaves(
     if node.is_notebook {
         let pane = *next_pane;
         *next_pane += 1;
-        for &t in TabTreeNode::tabs_of(node) {
+        for &t in node.tabs_of() {
             if let Some(page) = snap.page(t) {
                 map.insert(page, pane + 2);
             }
@@ -190,7 +190,7 @@ pub fn editor_layout_restore(app: App, snap: &EditorSnapshot, mut spare: Option<
     }
     // Every page of the panel into its first notebook, the editor tabs and
     // terminals of the preview notebook back there
-    let root = if snap.panel.is_some() { Ctx::panel_root(app) } else { None };
+    let root = if snap.panel.is_some() { app.panel_root() } else { None };
     if let Some(root) = &root {
         for i in 0..snap.panel_count {
             if let Some(page) = snap.page(i as u32) {
@@ -249,9 +249,9 @@ pub fn editor_layout_restore(app: App, snap: &EditorSnapshot, mut spare: Option<
         app.remove_empty_notebooks();
         let mut leaves = Vec::new();
         let mut nodes = Vec::new();
-        Ctx::build(app, snap.panel.as_ref(), root, &mut leaves, &mut nodes);
+        app.build(snap.panel.as_ref(), root, &mut leaves, &mut nodes);
         for (nb, node) in leaves.iter().zip(&nodes) {
-            let tabs = TabTreeNode::tabs_of(node);
+            let tabs = node.tabs_of();
             for &t in tabs {
                 if let Some(page) = snap.page(t) {
                     place_page(app, &page, nb, spare.as_deref_mut());
