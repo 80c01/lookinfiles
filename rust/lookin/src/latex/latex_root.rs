@@ -201,12 +201,14 @@ pub fn latex_root_engine(text: &[u8]) -> LatexEngine {
     engine(Some(text))
 }
 
-/// The program of an engine
-pub fn latex_root_engine_name(engine: LatexEngine) -> &'static str {
-    match engine {
-        LatexEngine::XeLatex => "xelatex",
-        LatexEngine::LuaLatex => "lualatex",
-        _ => "pdflatex",
+impl LatexEngine {
+    /// The program of an engine
+    pub fn engine_name(self) -> &'static str {
+        match self {
+            LatexEngine::XeLatex => "xelatex",
+            LatexEngine::LuaLatex => "lualatex",
+            _ => "pdflatex",
+        }
     }
 }
 

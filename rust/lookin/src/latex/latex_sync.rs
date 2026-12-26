@@ -70,11 +70,6 @@ fn tab_path(tab: &Tab) -> Option<Vec<u8>> {
     tab.path.get()
 }
 
-/// The path of the file previewed
-fn preview_path(app: App) -> Option<Vec<u8>> {
-    preview_state::path(app)
-}
-
 /// The editor tab of buffer that has its cursor (a split view shares it)
 fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
     let buffer = buffer?;
@@ -94,7 +89,7 @@ fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
 
 /// The PDF shown in the preview when it has SyncTeX data
 fn synced_pdf(app: App) -> Option<Vec<u8>> {
-    let pdf = preview_path(app)?;
+    let pdf = preview_state::path(app)?;
     if !pdf.ends_with(b".pdf") || preview_state_raw(app) {
         return None;
     }
@@ -159,7 +154,7 @@ impl LatexSync {
     /// Scroll the preview to the place found; false when its page is not shown
     fn show_place(&self) -> bool {
         let Some(place) = self.place_pdf.borrow().clone() else { return false };
-        if preview_path(self.app).as_deref() != Some(&place[..]) {
+        if preview_state::path(self.app).as_deref() != Some(&place[..]) {
             return false;
         }
         let keep = self.keep_align.get();
@@ -476,7 +471,7 @@ pub fn latex_sync_after_build(app: App) {
     // is still shown): saving does not scroll it
     st.keep_align.set(-1.0);
     let place = st.place_pdf.borrow().clone();
-    if place.is_some() && preview_path(app) == place {
+    if place.is_some() && preview_state::path(app) == place {
         st.keep_align.set(pdf_preview_point_align(app, st.place_page.get(), st.place_y.get()));
     }
     // The new PDF and its pages come in over the next moments

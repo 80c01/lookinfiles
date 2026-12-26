@@ -57,8 +57,8 @@ fn engine() {
     assert_eq!(engine_of("\\usepackage{amsmath, unicode-math}\n"), LATEX_ENGINE_XELATEX);
     assert_eq!(engine_of("\\usepackage{luacode}\n"), LATEX_ENGINE_LUALATEX);
     assert_eq!(engine_of("% \\usepackage{fontspec}\n\\usepackage{fontspecx}\n"), LATEX_ENGINE_PDFLATEX);
-    assert_eq!(latex_root_engine_name(LATEX_ENGINE_XELATEX), "xelatex");
-    assert_eq!(latex_root_engine_name(LATEX_ENGINE_PDFLATEX), "pdflatex");
+    assert_eq!(LATEX_ENGINE_XELATEX.engine_name(), "xelatex");
+    assert_eq!(LATEX_ENGINE_PDFLATEX.engine_name(), "pdflatex");
 }
 
 fn choose() {

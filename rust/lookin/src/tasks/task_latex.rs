@@ -5,9 +5,7 @@
 use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
 use crate::glib::{self};
 use crate::latex::latex_root::LatexEngine;
-use crate::latex::latex_root::{
-    latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic,
-};
+use crate::latex::latex_root::{latex_root_choose, latex_root_engine, latex_root_is_main, latex_root_magic};
 use crate::tasks::task_def::TaskDef;
 
 /// Candidate main documents read at most, and their size
@@ -165,7 +163,7 @@ fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &[u8]) {
     let remote = vfs_is_remote(root);
     let latexmk = if remote { Some(b"latexmk".to_vec()) } else { find_program("latexmk") };
     let tectonic = if latexmk.is_none() { find_program("tectonic") } else { None };
-    let engine_name = latex_root_engine_name(engine);
+    let engine_name = engine.engine_name();
     let tex = if latexmk.is_none() && tectonic.is_none() { find_program(engine_name) } else { None };
     let (interaction, file_line, synctex): (&[u8], &[u8], &[u8]) =
         (b"-interaction=nonstopmode", b"-file-line-error", b"-synctex=1");
