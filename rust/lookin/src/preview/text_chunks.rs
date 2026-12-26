@@ -35,7 +35,7 @@ struct TextChunks {
 }
 
 impl Preview {
-    /// The state of app, created on first use
+    /// The state, created on first use
     fn chunks_of(&self) -> Rc<RefCell<TextChunks>> {
         self.ext.get_or_init()
     }

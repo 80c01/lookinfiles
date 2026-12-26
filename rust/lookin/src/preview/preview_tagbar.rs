@@ -107,7 +107,7 @@ impl Drop for PreviewTagbar {
 struct TagbarRef(Weak<PreviewTagbar>);
 
 impl Preview {
-    /// The tagbar of app, if any
+    /// The tagbar, if any
     fn tagbar(&self) -> Option<Rc<PreviewTagbar>> {
         self.ext.with(|t: &TagbarRef| t.0.upgrade())
     }

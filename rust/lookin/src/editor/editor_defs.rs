@@ -101,7 +101,7 @@ impl EditorTab {
 }
 
 impl Editors {
-    /// The editor tabs of the application, in app.editors.tabs order (a snapshot)
+    /// The editor tabs of the application, in tabs order (a snapshot)
     pub fn open_tabs(&self) -> Vec<Tab> {
         self.tabs.borrow().clone()
     }

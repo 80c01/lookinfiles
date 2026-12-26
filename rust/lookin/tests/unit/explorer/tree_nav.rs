@@ -3,7 +3,7 @@
 //! the ends, from the first row when none is selected), lookup by name (top
 //! level, bookmarks skipped) and by path (rows before bookmarks, folders
 //! expanded, a row rebuilt while expanding looked up again), reveal_row and
-//! its quiet form, the handler blocked, explorer_set_view. Needs a display:
+//! its quiet form, the handler blocked, set_view. Needs a display:
 //! skipped without one.
 
 use crate::support::app::{app_new, new_tree, spin};

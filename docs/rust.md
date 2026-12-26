@@ -123,7 +123,7 @@ The whole application runs on the GTK thread and shares these values
 - A `RefCell` borrow (of a list of tabs as of any other) never lasts across a
   call out of the module. `for t in app.editors.tabs.borrow().clone()` keeps the
   borrow for the whole loop, as do the heads of `match`, `if let` and
-  `while let`: take the snapshot with `let` first, or use `app_tabs(app)`.
+  `while let`: take the snapshot with `let` first, or use `app.editors.open_tabs()`.
 - A GTK handler is a closure capturing the `App` (and a `Weak` for a tab).
 
 ## Unsafe code

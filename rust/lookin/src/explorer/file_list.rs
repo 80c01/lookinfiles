@@ -59,7 +59,7 @@ impl Explorer {
         self.scan_pending.set(pending);
     }
 
-    /// The paths of app.explorer.expanded_paths
+    /// The paths of expanded_paths
     fn expanded_paths(&self) -> Option<PathSet> {
         Some(self.expanded_paths.borrow().clone())
     }
@@ -84,7 +84,7 @@ fn git_badge(app: App, path: &[u8]) -> Vec<u8> {
 }
 
 impl Explorer {
-    /// A new app.explorer.cancellable (the previous one cancelled)
+    /// A new cancellable (the previous one cancelled)
     fn new_dir_cancellable(&self) -> gio::Cancellable {
         self.cancel_dir_scan();
         let c = gio::Cancellable::new();

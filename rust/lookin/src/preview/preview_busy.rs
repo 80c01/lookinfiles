@@ -118,7 +118,7 @@ impl DisplayKind {
 struct Attached(Weak<PreviewBusy>);
 
 impl Preview {
-    /// The notice of app, if any
+    /// The notice, if any
     fn busy_of(&self) -> Option<Rc<PreviewBusy>> {
         self.ext.with(|a: &Attached| a.0.upgrade())
     }

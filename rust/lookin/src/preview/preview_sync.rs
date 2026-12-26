@@ -123,12 +123,12 @@ impl Default for PreviewSync {
 }
 
 impl Preview {
-    /// The state of app, made on first use
+    /// The state, made on first use
     fn sync_get(&self) -> Rc<PreviewSync> {
         self.ext.get_or_init()
     }
 
-    /// The state of app, if made
+    /// The state, if made
     fn sync_of(&self) -> Option<Rc<PreviewSync>> {
         self.ext.get()
     }

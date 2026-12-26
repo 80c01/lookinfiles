@@ -67,12 +67,12 @@ struct RemoteStore {
 const REMOTES_XML_FILE: &str = "remotes.xml";
 
 impl Explorer {
-    /// The store of app, None before the first machine or folder
+    /// The store, None before the first machine or folder
     fn remote_store(&self) -> Option<Rc<RemoteStore>> {
         self.ext.get::<RemoteStore>()
     }
 
-    /// The store of app, made if needed (app not NULL)
+    /// The store, made if needed
     fn remote_store_made(&self) -> Rc<RemoteStore> {
         self.ext.get_or_init::<RemoteStore>()
     }
@@ -172,7 +172,7 @@ impl Explorer {
             as u32
     }
 
-    /// Machine of the current workspace connection (app.explorer.remote_id),
+    /// Machine of the current workspace connection (remote_id),
     /// None if local
     pub fn active_machine(&self) -> Option<MachineRef> {
         let id = self.remote_id.get()?;

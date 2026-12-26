@@ -46,17 +46,17 @@ impl Default for PreviewState {
 type State = Rc<RefCell<PreviewState>>;
 
 impl Preview {
-    /// The state of app, made on first use
+    /// The state, made on first use
     fn state_get(&self) -> State {
         self.ext.get_or_init()
     }
 
-    /// The state of app, None when it has none yet
+    /// The state, None when it has none yet
     fn state_of(&self) -> Option<State> {
         self.ext.get()
     }
 
-    /// f on the state of app, None when it has none yet
+    /// f on the state, None when it has none yet
     fn with_state<R>(&self, f: impl FnOnce(&PreviewState) -> R) -> Option<R> {
         self.state_of().map(|s| f(&s.borrow()))
     }
@@ -66,13 +66,7 @@ impl Preview {
     pub fn state_made(&self) -> bool {
         self.state_of().is_some()
     }
-}
 
-fn gbool(b: bool) -> bool {
-    b
-}
-
-impl Preview {
     /// The file shown in the preview, None for a folder, a summary or nothing
     pub fn path(&self) -> Option<Vec<u8>> {
         self.with_state(|s| s.path.clone()).flatten()
@@ -100,7 +94,7 @@ impl Preview {
     /// The shown file was put there by an editor tab, not by the explorer's
     /// selection: set after Preview::set_file(), which clears it
     pub fn from_editor(&self) -> bool {
-        gbool(self.with_state(|s| s.from_editor).unwrap_or(false))
+        self.with_state(|s| s.from_editor).unwrap_or(false)
     }
 
     pub fn set_from_editor(&self) {
@@ -137,7 +131,7 @@ impl Preview {
 
     /// false = rendered preview (default), true = raw text
     pub fn raw(&self) -> bool {
-        gbool(self.with_state(|s| s.raw).unwrap_or(false))
+        self.with_state(|s| s.raw).unwrap_or(false)
     }
 
     pub fn set_raw(&self, raw: bool) {
@@ -155,7 +149,7 @@ impl Preview {
 
     /// true when the preview shows the slides of a presentation (zoomable)
     pub fn slides(&self) -> bool {
-        gbool(self.with_state(|s| s.slides).unwrap_or(false))
+        self.with_state(|s| s.slides).unwrap_or(false)
     }
 
     pub fn set_slides(&self, slides: bool) {

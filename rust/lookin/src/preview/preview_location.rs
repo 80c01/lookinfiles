@@ -50,12 +50,12 @@ impl PreviewLocation {
 type Location = Rc<RefCell<PreviewLocation>>;
 
 impl Preview {
-    /// The state of app, made on first use
+    /// The state, made on first use
     fn location_get(&self) -> Location {
         self.ext.get_or_init()
     }
 
-    /// The state of app, if it has one
+    /// The state, if it has one
     fn location_of(&self) -> Option<Location> {
         self.ext.get()
     }

@@ -55,7 +55,7 @@ struct PreviewFull {
 struct BarRef(Weak<PreviewFull>);
 
 impl Preview {
-    /// The bar of app, if it has one
+    /// The bar, if it has one
     fn full_bar(&self) -> Option<Rc<PreviewFull>> {
         self.ext.with(|b: &BarRef| b.0.upgrade())
     }

@@ -85,12 +85,12 @@ impl PreviewFolding {
 type Folding = Rc<RefCell<PreviewFolding>>;
 
 impl Preview {
-    /// The state of app, created on first use
+    /// The state, created on first use
     fn folding_get(&self) -> Folding {
         self.ext.get_or_init()
     }
 
-    /// The state of app, if made
+    /// The state, if made
     fn folding_of(&self) -> Option<Folding> {
         self.ext.get()
     }

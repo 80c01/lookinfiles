@@ -125,7 +125,7 @@ pub fn map_from_display(text: &[u8], mount: &[u8], name: &[u8], root: Option<&[u
 }
 
 impl Explorer {
-    /// The connected machines of app
+    /// The connected machines
     fn connected_machines(&self) -> Vec<MachineRef> {
         self.remote_machines().into_iter().filter(|m| m.borrow().is_connected).collect()
     }

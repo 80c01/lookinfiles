@@ -16,7 +16,7 @@ impl Explorer {
         self.tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
     }
 
-    /// The explorer's list view widget (app.explorer.tree_view), None without one
+    /// The explorer's list view widget (tree_view), None without one
     pub fn list_view(&self) -> Option<gtk4::Widget> {
         self.tree_view.get()
     }
@@ -211,7 +211,7 @@ impl Explorer {
         true
     }
 
-    /// app.explorer.cancellable cancelled and dropped: the running directory scan's
+    /// cancellable cancelled and dropped: the running directory scan's
     /// result is ignored
     pub fn cancel_dir_scan(&self) {
         let c: Option<gtk4::gio::Cancellable> = self.cancellable.take();
