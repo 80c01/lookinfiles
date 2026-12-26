@@ -51,7 +51,7 @@ raw pointers only in the few functions that call a C library.
 - What acts on a type is a method of it (`page.save_now()`, `item.bounds()`),
   written in the module of its feature; a module prefix (`canvas_page_...`)
   is only for functions of no type. `canvas/`, `editor/`, `vim/`,
-  `explorer/`, `core/` and `preview/` are done this way, the other folders still have
+  `explorer/`, `core/`, `preview/` and `code/` are done this way, the other folders still have
   prefixed functions: convert them when working there.
 - What fails returns a `Result` with an error that says why:
   `glib::Error` for a file or GIO, `ParseError` (`core/parse_error.rs`) for a

@@ -10,9 +10,8 @@ use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, C
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::code_outline_collect;
 use crate::code::code_outline_tree::CodeOutlineEntry;
-use crate::code::code_scan::code_scan_supported;
+use crate::code::code_symbol::code_lang_from_name;
 use crate::code::code_symbol::SymbolKind;
-use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::app_window;
@@ -84,7 +83,7 @@ fn name_matches(needle: &[u8], it: &Item) -> bool {
 impl Picker {
     fn keeps(&self, it: &Item) -> bool {
         name_matches(&self.needle.borrow(), it)
-            && (it.heading || self.kinds.as_ref().is_none_or(|k| code_symbol_kind_in(it.kind_id, k.kinds())))
+            && (it.heading || self.kinds.as_ref().is_none_or(|k| it.kind_id.is_in(k.kinds())))
     }
 
     /// How many symbols of each kind match the filter text, in the drop-down
@@ -146,31 +145,33 @@ fn list_key_delta(keyval: gdk::Key) -> i32 {
     }
 }
 
-fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    // Alt+K / Alt+Shift+K: next / previous kind
-    if p.kinds.as_ref().is_some_and(|k| k.key(keyval, state)) {
-        return glib::Propagation::Stop;
-    }
-    // Escape closes the picker (the search entry would only clear its text)
-    if keyval == gdk::Key::Escape {
-        if let Some(d) = p.dialog.upgrade() {
-            d.response(ResponseType::Cancel);
+impl Picker {
+    fn on_entry_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        // Alt+K / Alt+Shift+K: next / previous kind
+        if self.kinds.as_ref().is_some_and(|k| k.key(keyval, state)) {
+            return glib::Propagation::Stop;
         }
-        return glib::Propagation::Stop;
+        // Escape closes the picker (the search entry would only clear its text)
+        if keyval == gdk::Key::Escape {
+            if let Some(d) = self.dialog.upgrade() {
+                d.response(ResponseType::Cancel);
+            }
+            return glib::Propagation::Stop;
+        }
+        let delta = list_key_delta(keyval);
+        if delta == 0 {
+            return glib::Propagation::Proceed;
+        }
+        let n = self.filtered.n_items();
+        if n == 0 {
+            return glib::Propagation::Stop;
+        }
+        let cur = self.selection.selected();
+        let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
+        self.selection.set_selected(next as u32);
+        self.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
+        glib::Propagation::Stop
     }
-    let delta = list_key_delta(keyval);
-    if delta == 0 {
-        return glib::Propagation::Proceed;
-    }
-    let n = p.filtered.n_items();
-    if n == 0 {
-        return glib::Propagation::Stop;
-    }
-    let cur = p.selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
-    p.selection.set_selected(next as u32);
-    p.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
-    glib::Propagation::Stop
 }
 
 /// The rows: the name in bold, then the kind, the detail and the line
@@ -206,6 +207,52 @@ fn factory() -> gtk4::SignalListItemFactory {
     factory
 }
 
+impl Picker {
+    /// The keys and the changes of its field and its list
+    fn connect_widgets(self: &Rc<Self>, entry: &gtk4::SearchEntry) {
+        let weak = Rc::downgrade(self);
+        entry.connect_search_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |entry| {
+                let Some(p) = weak.upgrade() else { return };
+                p.needle.replace(utf8_strdown(entry.text().as_bytes()));
+                p.update_counts();
+                p.refilter();
+            }
+        ));
+        entry.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(p) = weak.upgrade() {
+                    p.go_to_selected();
+                }
+            }
+        ));
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[strong]
+            weak,
+            move |_, keyval, _, state| {
+                weak.upgrade().map_or(glib::Propagation::Proceed, |p| p.on_entry_key(keyval, state))
+            }
+        ));
+        entry.add_controller(keys);
+        self.list.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |_, position| {
+                if let Some(p) = weak.upgrade() {
+                    p.selection.set_selected(position);
+                    p.go_to_selected();
+                }
+            }
+        ));
+    }
+}
+
 /// The dialog over the symbols of store
 fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &str) {
     let title = printf(&tr("Symbols of %s"), &[Arg::S(&tab.name().unwrap_or_else(|| b"(null)".to_vec()))]);
@@ -225,8 +272,6 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &str) {
 
     let entry = gtk4::SearchEntry::new();
     entry.set_placeholder_text(Some(&tr("Filter the symbols by name")));
-    let keys = gtk4::EventControllerKey::new();
-    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     entry.set_hexpand(true);
 
     // The kinds, unless the file has only headings (Markdown)
@@ -272,44 +317,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &str) {
     }
     area.append(&row);
 
-    let weak = Rc::downgrade(&p);
-    entry.connect_search_changed(glib::clone!(
-        #[strong]
-        weak,
-        move |entry| {
-            let Some(p) = weak.upgrade() else { return };
-            p.needle.replace(utf8_strdown(entry.text().as_bytes()));
-            p.update_counts();
-            p.refilter();
-        }
-    ));
-    entry.connect_activate(glib::clone!(
-        #[strong]
-        weak,
-        move |_| {
-            if let Some(p) = weak.upgrade() {
-                p.go_to_selected();
-            }
-        }
-    ));
-    keys.connect_key_pressed(glib::clone!(
-        #[strong]
-        weak,
-        move |_, keyval, _, state| {
-            weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
-        }
-    ));
-    entry.add_controller(keys);
-    p.list.connect_activate(glib::clone!(
-        #[strong]
-        weak,
-        move |_, position| {
-            if let Some(p) = weak.upgrade() {
-                p.selection.set_selected(position);
-                p.go_to_selected();
-            }
-        }
-    ));
+    p.connect_widgets(&entry);
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scroll.set_size_request(-1, 320);
@@ -372,8 +380,7 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &str, m
     }
     if entries.is_empty() {
         if let Some(message) = message {
-            let scanned =
-                tab.code_nav_is_code() && !code_scan_supported(code_lang_from_name(&tab.path().unwrap_or_default()));
+            let scanned = tab.code_nav_is_code() && !code_lang_from_name(&tab.path().unwrap_or_default()).has_scanner();
             let text =
                 if scanned { tr("No symbol scanner for this language") } else { tr("No symbols found in this file") };
             message(tab, &text);
@@ -399,7 +406,7 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &str, m
         store.append(&glib::BoxedAnyObject::new(Item {
             name: e.name.clone(),
             detail: detail.filter(|d| !d.is_empty()).map(|d| String::from_utf8_lossy(&d).into_owned()),
-            kind: if heading_row { heading.clone() } else { code_symbol_kind_name(e.kind).to_string() },
+            kind: if heading_row { heading.clone() } else { e.kind.name().to_string() },
             kind_id: e.kind,
             heading: heading_row,
             line: e.line,

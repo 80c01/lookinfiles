@@ -664,36 +664,38 @@ pub fn lsp_parse_prepare_rename(result: J) -> LspPrepareRename {
     with(provides(result, "defaultBehavior"), [-1; 4], None)
 }
 
-fn append_edits_for_path(ws: &mut LspWorkspaceEdit, path: &[u8], arr: J) {
-    if arr.is_null() || kind(arr) != jv::ARRAY {
-        return;
-    }
-    if len(arr) == 0 {
-        return;
-    }
-    let path = path.to_vec();
-    let index = match ws.files.iter().position(|f| f.path == path) {
-        Some(i) => i,
-        None => {
-            ws.files.push(LspFileEdits { path, edits: Vec::new() });
-            ws.files.len() - 1
+impl LspWorkspaceEdit {
+    fn append_edits_for_path(&mut self, path: &[u8], arr: J) {
+        if arr.is_null() || kind(arr) != jv::ARRAY {
+            return;
         }
-    };
-    let fe = &mut ws.files[index];
-    for item in items(arr) {
-        if item.is_null() || kind(item) != jv::OBJECT {
-            continue;
+        if len(arr) == 0 {
+            return;
         }
-        let Some([sl, sc, el, ec]) = read_range(member(item, "range")) else { continue };
-        let new_text = member_c(item, "newText").unwrap_or_default();
-        fe.edits.push(LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text });
+        let path = path.to_vec();
+        let index = match self.files.iter().position(|f| f.path == path) {
+            Some(i) => i,
+            None => {
+                self.files.push(LspFileEdits { path, edits: Vec::new() });
+                self.files.len() - 1
+            }
+        };
+        let fe = &mut self.files[index];
+        for item in items(arr) {
+            if item.is_null() || kind(item) != jv::OBJECT {
+                continue;
+            }
+            let Some([sl, sc, el, ec]) = read_range(member(item, "range")) else { continue };
+            let new_text = member_c(item, "newText").unwrap_or_default();
+            fe.edits.push(LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text });
+        }
     }
-}
 
-/// The path of a file URI, appended edits from arr
-fn append_uri_edits(ws: &mut LspWorkspaceEdit, uri: Option<Vec<u8>>, arr: J) {
-    if let Some(path) = uri_path(uri) {
-        append_edits_for_path(ws, &path, arr);
+    /// The path of a file URI, appended edits from arr
+    fn append_uri_edits(&mut self, uri: Option<Vec<u8>>, arr: J) {
+        if let Some(path) = uri_path(uri) {
+            self.append_edits_for_path(&path, arr);
+        }
     }
 }
 
@@ -715,14 +717,14 @@ pub fn lsp_parse_workspace_edit(result: J) -> Option<LspWorkspaceEdit> {
             if td.is_null() || edits.is_null() {
                 continue;
             }
-            append_uri_edits(&mut ws, dup_member(td, "uri"), edits);
+            ws.append_uri_edits(dup_member(td, "uri"), edits);
         }
     } else {
         let changes = member(result, "changes");
         if !changes.is_null() && kind(changes) == jv::OBJECT {
             for i in 0..len(changes) {
                 let arr = item(changes, i);
-                append_uri_edits(&mut ws, dup_key(arr), arr);
+                ws.append_uri_edits(dup_key(arr), arr);
             }
         }
     }

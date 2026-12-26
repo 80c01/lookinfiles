@@ -3,7 +3,7 @@
 
 use crate::support::code_types::*;
 use crate::support::{cstr, set_contents, skip, tmp_dir, Suite};
-use lookin::code::code_index::{code_index_find, CodeQuery, CodeTexts};
+use lookin::code::code_index::{CodeQuery, CodeTexts};
 use lookin::code::code_symbol::CodeLang;
 use lookin::code::code_symbol::SymbolKind;
 use lookin::code::code_tags::{code_tags_parse_line, code_tags_program, CodeTagsHit, CodeTagsIndex};
@@ -165,14 +165,14 @@ fn index_with(program: &CStr) {
         texts: None,
         tags: Some(&idx),
     };
-    let (ms, _) = code_index_find(&q, Some(&files), None);
+    let (ms, _) = q.find(Some(&files), None);
     assert_eq!(ms.len(), 2);
     assert_eq!(std::str::from_utf8(&ms[0].path).ok(), a.to_str());
     assert!(!ms[0].symbol.declaration);
     let mut texts = CodeTexts::new();
     texts.insert(a_c.to_bytes().to_vec(), b"\n\nint total(int n) { return 0; }\n".to_vec());
     q.texts = Some(&texts);
-    let (ms, _) = code_index_find(&q, Some(&files), None);
+    let (ms, _) = q.find(Some(&files), None);
     assert_eq!(ms.len(), 2);
     assert_eq!(ms[0].symbol.line, 2);
 

@@ -177,12 +177,14 @@ pub fn lsp_parse_text_edits(result: Option<&JsonValue>) -> Option<Vec<LspTextEdi
     Some(out)
 }
 
-/// A Command ({title, command, arguments}) into action
-fn read_command(a: &mut LspCodeAction, cmd: J) {
-    let Some(name) = dup_string(cmd, b"command") else { return };
-    a.command = Some(name);
-    let args = get(cmd, b"arguments").filter(|v| v.kind() == jv::ARRAY);
-    a.arguments = args.map(|v| glib::lossy(&v.to_json()));
+impl LspCodeAction {
+    /// A Command ({title, command, arguments}) into action
+    fn read_command(&mut self, cmd: J) {
+        let Some(name) = dup_string(cmd, b"command") else { return };
+        self.command = Some(name);
+        let args = get(cmd, b"arguments").filter(|v| v.kind() == jv::ARRAY);
+        self.arguments = args.map(|v| glib::lossy(&v.to_json()));
+    }
 }
 
 /// A code action (or a bare Command), None without a title
@@ -194,7 +196,7 @@ pub fn lsp_parse_code_action(item: Option<&JsonValue>) -> Option<LspCodeAction> 
     let command = get(item, b"command");
     if is_type(command, jv::STRING) {
         // A bare Command
-        read_command(&mut a, item);
+        a.read_command(item);
         return Some(a);
     }
     a.kind = dup_string(item, b"kind");
@@ -205,22 +207,24 @@ pub fn lsp_parse_code_action(item: Option<&JsonValue>) -> Option<LspCodeAction> 
     }
     a.edit = lsp_parse_workspace_edit(get(item, b"edit"));
     if is_type(command, jv::OBJECT) {
-        read_command(&mut a, command);
+        a.read_command(command);
     }
     Some(a)
 }
 
-/// The group of an action in the list: preferred, quick fix, other, disabled
-fn rank(a: &LspCodeAction) -> usize {
-    if a.disabled.is_some() {
-        return 3;
-    }
-    if a.preferred {
-        return 0;
-    }
-    match a.kind.as_ref().map(|k| k.as_bytes()) {
-        Some(k) if k == b"quickfix" || k.starts_with(b"quickfix.") => 1,
-        _ => 2,
+impl LspCodeAction {
+    /// The group of an action in the list: preferred, quick fix, other, disabled
+    fn rank(&self) -> usize {
+        if self.disabled.is_some() {
+            return 3;
+        }
+        if self.preferred {
+            return 0;
+        }
+        match self.kind.as_ref().map(|k| k.as_bytes()) {
+            Some(k) if k == b"quickfix" || k.starts_with(b"quickfix.") => 1,
+            _ => 2,
+        }
     }
 }
 
@@ -231,7 +235,7 @@ pub fn lsp_parse_code_actions(result: Option<&JsonValue>) -> Option<Vec<LspCodeA
     let mut groups: [Vec<LspCodeAction>; 4] = Default::default();
     for i in 0..result.len() {
         if let Some(a) = lsp_parse_code_action(result.item(i)) {
-            groups[rank(&a)].push(a);
+            groups[a.rank()].push(a);
         }
     }
     let all: Vec<LspCodeAction> = groups.concat();

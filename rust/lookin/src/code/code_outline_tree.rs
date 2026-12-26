@@ -310,21 +310,23 @@ const GROUP_ORDER: [SymbolKind; 12] = [
     SymbolKind::Reference,
 ];
 
-/// The title of a group of symbols of a kind
-pub fn code_outline_group_label(kind: SymbolKind) -> String {
-    match kind {
-        SymbolKind::Function => tr("Functions"),
-        SymbolKind::Method => tr("Methods"),
-        SymbolKind::Macro => tr("Macros"),
-        SymbolKind::Type => tr("Types"),
-        SymbolKind::Class => tr("Classes"),
-        SymbolKind::Variable => tr("Variables"),
-        SymbolKind::Constant => tr("Constants"),
-        SymbolKind::Field => tr("Fields"),
-        SymbolKind::Module => tr("Modules"),
-        SymbolKind::Target => tr("Targets"),
-        SymbolKind::Label => tr("Labels"),
-        SymbolKind::Reference => tr("Bibliography"),
+impl SymbolKind {
+    /// The title of a group of symbols of a kind
+    pub fn group_label(self) -> String {
+        match self {
+            SymbolKind::Function => tr("Functions"),
+            SymbolKind::Method => tr("Methods"),
+            SymbolKind::Macro => tr("Macros"),
+            SymbolKind::Type => tr("Types"),
+            SymbolKind::Class => tr("Classes"),
+            SymbolKind::Variable => tr("Variables"),
+            SymbolKind::Constant => tr("Constants"),
+            SymbolKind::Field => tr("Fields"),
+            SymbolKind::Module => tr("Modules"),
+            SymbolKind::Target => tr("Targets"),
+            SymbolKind::Label => tr("Labels"),
+            SymbolKind::Reference => tr("Bibliography"),
+        }
     }
 }
 

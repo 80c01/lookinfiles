@@ -7,9 +7,7 @@
 use crate::code::code_scan::code_scan_text;
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::SymbolKind;
-use crate::code::code_symbol::{
-    code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_kind_in, code_text_has_word, CodeSymbol,
-};
+use crate::code::code_symbol::{code_lang_from_name, code_text_has_word, CodeSymbol};
 use crate::code::code_tags::CodeTagsIndex;
 use crate::git::git_utils::{find_git_root, list_files_by_kind};
 use crate::glib::{build_filename, canonicalize_filename, dirname, make_valid, path_from_bytes, until_nul, utf8_valid};
@@ -38,7 +36,7 @@ pub struct CodeMatch {
     pub symbol: CodeSymbol,
 }
 
-/// What code_index_find() looks for
+/// What CodeQuery::find() looks for
 #[derive(Clone, Copy, Default)]
 pub struct CodeQuery<'a> {
     pub name: &'a [u8],
@@ -91,14 +89,16 @@ struct Listing<'a> {
     max_files: u32,
 }
 
-fn kept(l: &Listing, rel: &[u8]) -> bool {
-    if l.family != CodeLang::None {
-        let lang = code_lang_from_name(rel);
-        if lang == CodeLang::None || code_lang_family(lang) != l.family {
-            return false;
+impl Listing<'_> {
+    fn kept(&self, rel: &[u8]) -> bool {
+        if self.family != CodeLang::None {
+            let lang = code_lang_from_name(rel);
+            if lang == CodeLang::None || lang.family() != self.family {
+                return false;
+            }
         }
+        self.keep.is_none_or(|keep| keep(rel))
     }
-    l.keep.is_none_or(|keep| keep(rel))
 }
 
 /// What a listing collects
@@ -113,7 +113,7 @@ fn on_git_file(root: &[u8], l: &Listing, out: &mut Out, rel: &[u8]) -> bool {
     if cancelled(out.cancellable) {
         return false;
     }
-    if kept(l, rel) {
+    if l.kept(rel) {
         if out.files.len() >= l.max_files as usize {
             out.truncated = true;
             return false;
@@ -160,7 +160,7 @@ fn walk(root: &[u8], dir: &[u8], depth: i32, l: &Listing, out: &mut Out) -> bool
             while let [b'/' | b'\\', rest @ ..] = rel {
                 rel = rest;
             }
-            if kept(l, rel) {
+            if l.kept(rel) {
                 if out.files.len() >= l.max_files as usize {
                     out.truncated = true;
                     return false;
@@ -227,12 +227,14 @@ struct Ranked {
     locality: i32,
 }
 
-fn compare_ranked(x: &Ranked, y: &Ranked) -> Ordering {
-    x.tier
-        .cmp(&y.tier)
-        .then(x.locality.cmp(&y.locality))
-        .then_with(|| x.m.path.cmp(&y.m.path))
-        .then_with(|| x.m.symbol.line.cmp(&y.m.symbol.line))
+impl Ranked {
+    fn compare(&self, y: &Ranked) -> Ordering {
+        self.tier
+            .cmp(&y.tier)
+            .then(self.locality.cmp(&y.locality))
+            .then_with(|| self.m.path.cmp(&y.m.path))
+            .then_with(|| self.m.symbol.line.cmp(&y.m.symbol.line))
+    }
 }
 
 /// The text of a file: an open buffer (texts), else the file when it is
@@ -258,119 +260,111 @@ fn read_text<'a>(
     Ok(std::fs::read(path_from_bytes(path)).ok().map(Into::into))
 }
 
-fn locality_of(q: &CodeQuery, path: &[u8], origin_dir: Option<&[u8]>) -> i32 {
-    if q.origin_path == Some(path) {
-        return 0;
+impl CodeQuery<'_> {
+    fn locality_of(&self, path: &[u8], origin_dir: Option<&[u8]>) -> i32 {
+        if self.origin_path == Some(path) {
+            return 0;
+        }
+        if origin_dir == Some(&dirname(path)[..]) {
+            1
+        } else {
+            2
+        }
     }
-    if origin_dir == Some(&dirname(path)[..]) {
-        1
-    } else {
-        2
-    }
-}
 
-fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: &[u8], symbol: CodeSymbol, locality: i32) {
-    let tier = if symbol.declaration == q.declaration { 0 } else { 1 };
-    ranked.push(Ranked { m: CodeMatch { path: path.to_vec(), symbol }, tier, locality });
-}
+    fn add_ranked(&self, ranked: &mut Vec<Ranked>, path: &[u8], symbol: CodeSymbol, locality: i32) {
+        let tier = if symbol.declaration == self.declaration { 0 } else { 1 };
+        ranked.push(Ranked { m: CodeMatch { path: path.to_vec(), symbol }, tier, locality });
+    }
 
-/// Scan one file (or its open buffer) for the name; false when the byte
-/// budget is spent
-fn scan_file(
-    q: &CodeQuery,
-    path: &[u8],
-    ranked: &mut Vec<Ranked>,
-    origin_dir: Option<&[u8]>,
-    budget: &mut usize,
-) -> bool {
-    let Ok(text) = read_text(q.texts, path, *budget) else {
-        return false;
-    };
-    let Some(text) = text else {
-        return true;
-    };
-    *budget -= (*budget).min(text.len());
-    let mut lang = code_lang_from_name(path);
-    if lang == CodeLang::None {
-        lang = q.lang;
+    /// Scan one file (or its open buffer) for the name; false when the byte
+    /// budget is spent
+    fn scan_file(&self, path: &[u8], ranked: &mut Vec<Ranked>, origin_dir: Option<&[u8]>, budget: &mut usize) -> bool {
+        let Ok(text) = read_text(self.texts, path, *budget) else {
+            return false;
+        };
+        let Some(text) = text else {
+            return true;
+        };
+        *budget -= (*budget).min(text.len());
+        let mut lang = code_lang_from_name(path);
+        if lang == CodeLang::None {
+            lang = self.lang;
+        }
+        let locality = self.locality_of(path, origin_dir);
+        for sym in code_scan_text(&text, lang, Some(self.name)) {
+            self.add_ranked(ranked, path, sym, locality);
+        }
+        true
     }
-    let locality = locality_of(q, path, origin_dir);
-    for sym in code_scan_text(&text, lang, Some(q.name)) {
-        add_ranked(q, ranked, path, sym, locality);
-    }
-    true
-}
 
-/// The definitions (or declarations) of q.name: the origin file first,
-/// then its folder, then files (None: only the origin file); and whether
-/// the scan stopped at the byte budget
-pub fn code_index_find(
-    q: &CodeQuery,
-    files: Option<&[Vec<u8>]>,
-    cancellable: Option<&Cancellable>,
-) -> (Vec<CodeMatch>, bool) {
-    let mut truncated = false;
-    if q.name.is_empty() {
-        return (Vec::new(), false);
-    }
-    let mut files = files;
-    let mut ranked = Vec::new();
-    let origin_dir = q.origin_path.map(dirname);
-    let origin_dir = origin_dir.as_deref();
-    let mut budget = MAX_BYTES;
-    let in_texts = |path: &[u8]| q.texts.is_some_and(|t| t.contains_key(path));
-    if let (Some(tags), Some(list)) = (q.tags, files) {
-        let paths: Vec<&[u8]> = list.iter().map(|f| until_nul(f)).collect();
-        if tags.update(&paths, cancellable) {
-            // ctags: indexed files from the index, open buffers and the rest scanned
-            let listed: HashSet<&[u8]> = paths.iter().copied().collect();
-            for h in tags.lookup(q.name) {
-                let path = &h.path;
-                if in_texts(path) {
-                    continue;
+    /// The definitions (or declarations) of q.name: the origin file first,
+    /// then its folder, then files (None: only the origin file); and whether
+    /// the scan stopped at the byte budget
+    pub fn find(&self, files: Option<&[Vec<u8>]>, cancellable: Option<&Cancellable>) -> (Vec<CodeMatch>, bool) {
+        let mut truncated = false;
+        if self.name.is_empty() {
+            return (Vec::new(), false);
+        }
+        let mut files = files;
+        let mut ranked = Vec::new();
+        let origin_dir = self.origin_path.map(dirname);
+        let origin_dir = origin_dir.as_deref();
+        let mut budget = MAX_BYTES;
+        let in_texts = |path: &[u8]| self.texts.is_some_and(|t| t.contains_key(path));
+        if let (Some(tags), Some(list)) = (self.tags, files) {
+            let paths: Vec<&[u8]> = list.iter().map(|f| until_nul(f)).collect();
+            if tags.update(&paths, cancellable) {
+                // ctags: indexed files from the index, open buffers and the rest scanned
+                let listed: HashSet<&[u8]> = paths.iter().copied().collect();
+                for h in tags.lookup(self.name) {
+                    let path = &h.path;
+                    if in_texts(path) {
+                        continue;
+                    }
+                    let locality = self.locality_of(path, origin_dir);
+                    self.add_ranked(&mut ranked, path, h.symbol, locality);
                 }
-                let locality = locality_of(q, path, origin_dir);
-                add_ranked(q, &mut ranked, path, h.symbol, locality);
-            }
-            if let Some(texts) = q.texts {
-                for key in texts.keys() {
-                    if q.origin_path == Some(&key[..]) || listed.contains(&key[..]) {
-                        scan_file(q, key, &mut ranked, origin_dir, &mut budget);
+                if let Some(texts) = self.texts {
+                    for key in texts.keys() {
+                        if self.origin_path == Some(&key[..]) || listed.contains(&key[..]) {
+                            self.scan_file(key, &mut ranked, origin_dir, &mut budget);
+                        }
                     }
                 }
-            }
-            if let Some(o) = q.origin_path {
-                if !listed.contains(o) && !in_texts(o) {
-                    scan_file(q, o, &mut ranked, origin_dir, &mut budget);
+                if let Some(o) = self.origin_path {
+                    if !listed.contains(o) && !in_texts(o) {
+                        self.scan_file(o, &mut ranked, origin_dir, &mut budget);
+                    }
                 }
+                files = None; // nothing more to scan
+            } else if let Some(o) = self.origin_path {
+                self.scan_file(o, &mut ranked, origin_dir, &mut budget);
             }
-            files = None; // nothing more to scan
-        } else if let Some(o) = q.origin_path {
-            scan_file(q, o, &mut ranked, origin_dir, &mut budget);
+        } else if let Some(o) = self.origin_path {
+            self.scan_file(o, &mut ranked, origin_dir, &mut budget);
         }
-    } else if let Some(o) = q.origin_path {
-        scan_file(q, o, &mut ranked, origin_dir, &mut budget);
+        for path in files.unwrap_or_default() {
+            if cancelled(cancellable) {
+                break;
+            }
+            if self.origin_path == Some(until_nul(path)) {
+                continue;
+            }
+            if !self.scan_file(until_nul(path), &mut ranked, origin_dir, &mut budget) {
+                truncated = true;
+                break;
+            }
+        }
+        ranked.sort_by(Ranked::compare);
+        (ranked.into_iter().map(|r| r.m).collect(), truncated)
     }
-    for path in files.unwrap_or_default() {
-        if cancelled(cancellable) {
-            break;
-        }
-        if q.origin_path == Some(until_nul(path)) {
-            continue;
-        }
-        if !scan_file(q, until_nul(path), &mut ranked, origin_dir, &mut budget) {
-            truncated = true;
-            break;
-        }
-    }
-    ranked.sort_by(compare_ranked);
-    (ranked.into_iter().map(|r| r.m).collect(), truncated)
 }
 
 // --- References ---
 
 fn word_byte(lang: CodeLang, b: u8) -> bool {
-    b >= 0x80 || code_is_word_char(lang, b as u32)
+    b >= 0x80 || lang.is_word_char(b as u32)
 }
 
 /// The line text of a reference: up to a NUL (g_strndup()), tabs and CR
@@ -424,11 +418,13 @@ fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: CodeLang, out: &mu
     true
 }
 
-fn compare_refs(x: &CodeReference, y: &CodeReference, origin: Option<&[u8]>) -> Ordering {
-    let (xp, yp) = (&x.path, &y.path);
-    let xo = origin == Some(xp);
-    let yo = origin == Some(yp);
-    yo.cmp(&xo).then(xp.cmp(yp)).then(x.line.cmp(&y.line)).then(x.column.cmp(&y.column))
+impl CodeReference {
+    fn compare(&self, y: &CodeReference, origin: Option<&[u8]>) -> Ordering {
+        let (xp, yp) = (&self.path, &y.path);
+        let xo = origin == Some(xp);
+        let yo = origin == Some(yp);
+        yo.cmp(&xo).then(xp.cmp(yp)).then(self.line.cmp(&y.line)).then(self.column.cmp(&y.column))
+    }
 }
 
 /// The whole-word occurrences of name in the origin file then files (the
@@ -473,7 +469,7 @@ pub fn code_index_references(
             break;
         }
     }
-    refs.sort_by(|a, b| compare_refs(a, b, origin));
+    refs.sort_by(|a, b| a.compare(b, origin));
     (refs, truncated)
 }
 
@@ -502,24 +498,26 @@ fn match_query_rank(name: Option<&[u8]>, q_low: &[u8]) -> Option<i32> {
     }
 }
 
-fn cmp_search_ranked(x: &SearchRanked, y: &SearchRanked) -> Ordering {
-    let (xs, ys) = (&x.m.symbol, &y.m.symbol);
-    x.rank
-        .cmp(&y.rank)
-        .then_with(|| {
-            if xs.declaration != ys.declaration {
-                if xs.declaration {
-                    Ordering::Greater
+impl SearchRanked {
+    fn compare(&self, y: &SearchRanked) -> Ordering {
+        let (xs, ys) = (&self.m.symbol, &y.m.symbol);
+        self.rank
+            .cmp(&y.rank)
+            .then_with(|| {
+                if xs.declaration != ys.declaration {
+                    if xs.declaration {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    }
                 } else {
-                    Ordering::Less
+                    Ordering::Equal
                 }
-            } else {
-                Ordering::Equal
-            }
-        })
-        .then_with(|| xs.name.cmp(&ys.name))
-        .then_with(|| x.m.path.cmp(&y.m.path))
-        .then(xs.line.cmp(&ys.line))
+            })
+            .then_with(|| xs.name.cmp(&ys.name))
+            .then_with(|| self.m.path.cmp(&y.m.path))
+            .then(xs.line.cmp(&ys.line))
+    }
 }
 
 fn add_search_hit(
@@ -535,7 +533,7 @@ fn add_search_hit(
     if let Some(counts) = counts {
         counts[kind as usize] += 1;
     }
-    if !code_symbol_kind_in(kind, kinds) {
+    if !kind.is_in(kinds) {
         return;
     }
     ranked.push(SearchRanked { m: CodeMatch { path: path.to_vec(), symbol: sym }, rank });
@@ -632,7 +630,7 @@ pub fn code_index_search_symbols(
         }
     }
 
-    ranked.sort_by(cmp_search_ranked);
+    ranked.sort_by(SearchRanked::compare);
     ranked.truncate(limit as usize);
     (ranked.into_iter().map(|r| r.m).collect(), truncated)
 }

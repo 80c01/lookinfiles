@@ -5,7 +5,7 @@ use crate::support::code_types::{kind_bit, CODE_SYM_KINDS_ALL, CODE_SYM_N_KINDS}
 use crate::support::{set_contents, tmp_dir, Suite};
 use gtk4::gio::prelude::*;
 use lookin::code::code_index::{
-    code_index_all_files, code_index_find, code_index_project_files, code_index_project_root, code_index_references,
+    code_index_all_files, code_index_project_files, code_index_project_root, code_index_references,
     code_index_search_symbols, CodeMatch, CodeQuery, CodeTexts,
 };
 use lookin::code::code_symbol::CodeLang;
@@ -90,7 +90,7 @@ fn project_files(root: &str, lang: CodeLang, truncated: Option<&mut bool>) -> Ve
 }
 
 fn find(q: &CodeQuery, files: &[Vec<u8>]) -> Vec<CodeMatch> {
-    code_index_find(q, Some(files), None).0
+    q.find(Some(files), None).0
 }
 
 fn root_of(path: &str) -> Option<String> {
@@ -197,7 +197,7 @@ fn find_cancelled() {
     let q = query("shop_total", None, None);
     let c = gtk4::gio::Cancellable::new();
     c.cancel();
-    let (m, _) = code_index_find(&q, Some(&files), Some(&c));
+    let (m, _) = q.find(Some(&files), Some(&c));
     assert_eq!(m.len(), 0);
     remove_tree(Path::new(&root));
 }

@@ -13,10 +13,9 @@ use crate::code::code_index::{
 use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_intel_workspace_symbols};
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
-use crate::code::code_scan::code_scan_preferred;
+use crate::code::code_symbol::code_lang_from_name;
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::SymbolKind;
-use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::Tab;
@@ -142,7 +141,7 @@ impl WsPicker {
             let declaration = tr("declaration");
             let detail =
                 if s.declaration { Some(declaration.as_bytes()) } else { s.signature.as_deref().map(str::as_bytes) };
-            self.add_row(&s.name, detail, code_symbol_kind_name(s.kind), &m.path, s.line, s.column);
+            self.add_row(&s.name, detail, s.kind.name(), &m.path, s.line, s.column);
         }
         self.kinds.set_counts(counts);
         self.update_note(source, truncated);
@@ -192,32 +191,35 @@ struct SearchJob {
     cache_path: Vec<u8>,
 }
 
-fn search_worker(j: SearchJob, cancel: &gio::Cancellable) -> Option<Found> {
-    if cancel.is_cancelled() {
-        return None;
+impl SearchJob {
+    fn run(self, cancel: &gio::Cancellable) -> Option<Found> {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let family = self.lang.family();
+        let (files, files_truncated) = if family != CodeLang::None {
+            code_index_project_files(Some(&self.root), family, Some(cancel))
+        } else {
+            code_index_all_files(Some(&self.root), Some(cancel))
+        };
+        let prog = code_tags_program();
+        let tags =
+            (prog.is_some() && !self.lang.prefers_scan()).then(|| CodeTagsIndex::new(prog, Some(&self.cache_path)));
+        let mut counts = [0; SymbolKind::COUNT];
+        let (matches, scan_trunc) = code_index_search_symbols(
+            &self.query,
+            self.kinds,
+            self.lang,
+            tags.as_ref(),
+            Some(&self.texts),
+            Some(&files),
+            MAX_RESULTS,
+            Some(cancel),
+            Some(&mut counts),
+        );
+        let found = Found { matches, counts, tags: tags.is_some(), truncated: files_truncated || scan_trunc };
+        (!cancel.is_cancelled()).then_some(found)
     }
-    let family = code_lang_family(j.lang);
-    let (files, files_truncated) = if family != CodeLang::None {
-        code_index_project_files(Some(&j.root), family, Some(cancel))
-    } else {
-        code_index_all_files(Some(&j.root), Some(cancel))
-    };
-    let prog = code_tags_program();
-    let tags = (prog.is_some() && !code_scan_preferred(j.lang)).then(|| CodeTagsIndex::new(prog, Some(&j.cache_path)));
-    let mut counts = [0; SymbolKind::COUNT];
-    let (matches, scan_trunc) = code_index_search_symbols(
-        &j.query,
-        j.kinds,
-        j.lang,
-        tags.as_ref(),
-        Some(&j.texts),
-        Some(&files),
-        MAX_RESULTS,
-        Some(cancel),
-        Some(&mut counts),
-    );
-    let found = Found { matches, counts, tags: tags.is_some(), truncated: files_truncated || scan_trunc };
-    (!cancel.is_cancelled()).then_some(found)
 }
 
 /// The texts of the open files
@@ -254,7 +256,7 @@ fn start_worker_search(pp: &Rc<WsPicker>, query: &[u8]) {
     let (weak, serial) = (Rc::downgrade(pp), pp.serial.get());
     glib::MainContext::default().spawn_local(async move {
         let worker_cancel = cancel.clone();
-        let found = gio::spawn_blocking(move || search_worker(job, &worker_cancel)).await;
+        let found = gio::spawn_blocking(move || job.run(&worker_cancel)).await;
         // A picker closed or searching again cancelled the job
         if cancel.is_cancelled() {
             return;
@@ -285,7 +287,7 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, qu
     let mut taken: u32 = 0;
     let mut more = false;
     for s in syms {
-        if !code_symbol_kind_in(s.kind, kinds) {
+        if !s.kind.is_in(kinds) {
             continue;
         }
         if taken == MAX_RESULTS {
@@ -300,7 +302,7 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, qu
             (None, Some(c)) => Some(printf(&tr("in %s"), &[Arg::S(c.as_bytes())])),
             (d, None) => d.as_ref().map(|d| d.as_bytes().to_vec()),
         };
-        p.add_row(&s.name, detail.as_deref(), code_symbol_kind_name(s.kind), path, s.line, s.column);
+        p.add_row(&s.name, detail.as_deref(), s.kind.name(), path, s.line, s.column);
     }
     let srv = code_intel_server_label(p.app, tab);
     p.update_note(srv.as_deref().map_or(&b"LSP"[..], str::as_bytes), more);
@@ -341,31 +343,33 @@ fn list_key_delta(keyval: gdk::Key) -> i32 {
     }
 }
 
-fn on_entry_key(p: &WsPicker, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    // Alt+K / Alt+Shift+K: next / previous kind
-    if p.kinds.key(keyval, state) {
-        return glib::Propagation::Stop;
-    }
-    // Escape closes the picker (the search entry would only clear its text)
-    if keyval == gdk::Key::Escape {
-        if let Some(d) = p.dialog.upgrade() {
-            d.response(ResponseType::Cancel);
+impl WsPicker {
+    fn on_entry_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        // Alt+K / Alt+Shift+K: next / previous kind
+        if self.kinds.key(keyval, state) {
+            return glib::Propagation::Stop;
         }
-        return glib::Propagation::Stop;
+        // Escape closes the picker (the search entry would only clear its text)
+        if keyval == gdk::Key::Escape {
+            if let Some(d) = self.dialog.upgrade() {
+                d.response(ResponseType::Cancel);
+            }
+            return glib::Propagation::Stop;
+        }
+        let delta = list_key_delta(keyval);
+        if delta == 0 {
+            return glib::Propagation::Proceed;
+        }
+        let n = self.store.n_items();
+        if n == 0 {
+            return glib::Propagation::Stop;
+        }
+        let cur = self.selection.selected();
+        let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
+        self.selection.set_selected(next as u32);
+        self.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
+        glib::Propagation::Stop
     }
-    let delta = list_key_delta(keyval);
-    if delta == 0 {
-        return glib::Propagation::Proceed;
-    }
-    let n = p.store.n_items();
-    if n == 0 {
-        return glib::Propagation::Stop;
-    }
-    let cur = p.selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
-    p.selection.set_selected(next as u32);
-    p.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
-    glib::Propagation::Stop
 }
 
 /// The rows: the name in bold, then the kind, the detail and the place
@@ -400,6 +404,67 @@ fn factory() -> gtk4::SignalListItemFactory {
         }
     });
     factory
+}
+
+impl WsPicker {
+    /// The keys and the changes of its field and its list
+    fn connect_widgets(self: &Rc<Self>) {
+        let (entry, list, weak) = (&self.entry, &self.list, Rc::downgrade(self));
+        entry.connect_search_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                let Some(p) = weak.upgrade() else { return };
+                if let Some(id) = p.debounce.take() {
+                    id.remove();
+                }
+                let id = glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(DEBOUNCE_MS),
+                    glib::clone!(
+                        #[strong]
+                        weak,
+                        move || {
+                            if let Some(p) = weak.upgrade() {
+                                p.debounce.take();
+                                run_search(&p);
+                            }
+                        }
+                    ),
+                );
+                p.debounce.replace(Some(id));
+            }
+        ));
+        entry.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(p) = weak.upgrade() {
+                    p.go_to_selected();
+                }
+            }
+        ));
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[strong]
+            weak,
+            move |_, keyval, _, state| {
+                weak.upgrade().map_or(glib::Propagation::Proceed, |p| p.on_entry_key(keyval, state))
+            }
+        ));
+        entry.add_controller(keys);
+
+        list.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |_, position| {
+                if let Some(p) = weak.upgrade() {
+                    p.selection.set_selected(position);
+                    p.go_to_selected();
+                }
+            }
+        ));
+    }
 }
 
 /// Open the Workspace Symbols picker for the project (git root, else the
@@ -471,67 +536,13 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
             cancellable: RefCell::new(None),
         }
     });
-    let weak = Rc::downgrade(&pp);
-
-    entry.connect_search_changed(glib::clone!(
-        #[strong]
-        weak,
-        move |_| {
-            let Some(p) = weak.upgrade() else { return };
-            if let Some(id) = p.debounce.take() {
-                id.remove();
-            }
-            let id = glib::timeout_add_local_once(
-                std::time::Duration::from_millis(DEBOUNCE_MS),
-                glib::clone!(
-                    #[strong]
-                    weak,
-                    move || {
-                        if let Some(p) = weak.upgrade() {
-                            p.debounce.take();
-                            run_search(&p);
-                        }
-                    }
-                ),
-            );
-            p.debounce.replace(Some(id));
-        }
-    ));
-    entry.connect_activate(glib::clone!(
-        #[strong]
-        weak,
-        move |_| {
-            if let Some(p) = weak.upgrade() {
-                p.go_to_selected();
-            }
-        }
-    ));
-    let keys = gtk4::EventControllerKey::new();
-    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(
-        #[strong]
-        weak,
-        move |_, keyval, _, state| {
-            weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
-        }
-    ));
-    entry.add_controller(keys);
+    pp.connect_widgets();
 
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     row.append(&entry);
     row.append(pp.kinds.widget());
     area.append(&row);
 
-    list.connect_activate(glib::clone!(
-        #[strong]
-        weak,
-        move |_, position| {
-            if let Some(p) = weak.upgrade() {
-                p.selection.set_selected(position);
-                p.go_to_selected();
-            }
-        }
-    ));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scroll.set_size_request(-1, 340);

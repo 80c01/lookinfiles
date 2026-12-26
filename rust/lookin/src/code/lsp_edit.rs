@@ -1,7 +1,6 @@
 //! Text edits of LSP and the identifiers of a buffer (code/lsp_edit.rs)
 #![forbid(unsafe_code)]
 
-use crate::code::code_symbol::code_is_word_char;
 use crate::code::code_symbol::CodeLang;
 use crate::code::lsp_protocol::{lsp_column_to_byte, LspTextEdit};
 use crate::glib;
@@ -78,7 +77,7 @@ pub fn lsp_edit_buffer_identifiers(text: &[u8], lang: CodeLang, prefix: &[u8], l
     let t = text;
     let prefix = glib::until_nul(prefix);
     let pfx_low = prefix.to_ascii_lowercase();
-    let word_char = |b: u8| code_is_word_char(lang, b as u32);
+    let word_char = |b: u8| lang.is_word_char(b as u32);
     let mut seen: HashSet<&[u8]> = HashSet::new();
     // (rank, word): 0 exact-case prefix, 1 any-case prefix, 2 substring
     let mut hits: Vec<(i32, &[u8])> = Vec::new();

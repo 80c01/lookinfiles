@@ -3,9 +3,7 @@
 
 use crate::support::{tmp_dir, Suite};
 use lookin::code::code_symbol::CodeLang;
-use lookin::code::lsp_config::{
-    lsp_config_command, lsp_config_command_lines, lsp_config_key, lsp_config_launch_script,
-};
+use lookin::code::lsp_config::lsp_config_launch_script;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -16,7 +14,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn key(lang: CodeLang) -> Option<&'static str> {
-    lsp_config_key(lang)
+    lang.server_key()
 }
 
 fn strings(v: Vec<Vec<u8>>) -> Vec<String> {
@@ -24,7 +22,7 @@ fn strings(v: Vec<Vec<u8>>) -> Vec<String> {
 }
 
 fn command(lang: CodeLang, ini: Option<&str>) -> Option<Vec<String>> {
-    lsp_config_command(lang, ini.map(str::as_bytes)).map(strings)
+    lang.server_command(ini.map(str::as_bytes)).map(strings)
 }
 
 fn keys() {
@@ -67,7 +65,7 @@ fn defaults() {
 }
 
 fn remote_lines() {
-    let lines = lsp_config_command_lines(CodeLang::Python, None).expect("command lines");
+    let lines = CodeLang::Python.server_command_lines(None).expect("command lines");
     assert_eq!(lines[0], b"pylsp");
     assert_eq!(lines[1], b"pyright-langserver --stdio");
     let script = String::from_utf8(lsp_config_launch_script(&lines)).unwrap();
@@ -77,5 +75,5 @@ fn remote_lines() {
         "'pyright-langserver' '--stdio'; fi; "
     )));
     assert!(script.ends_with("exit 127"));
-    assert!(lsp_config_command_lines(CodeLang::None, None).is_none());
+    assert!(CodeLang::None.server_command_lines(None).is_none());
 }

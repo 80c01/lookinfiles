@@ -11,7 +11,7 @@ use crate::code::code_intel::{
     code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with, code_intel_server_column,
 };
 use crate::code::code_symbol::CodeLang;
-use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
+use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
 use crate::core::app_types::Tab;
@@ -58,11 +58,13 @@ fn highlight_of(view: &gtk4::Widget) -> Option<H> {
     rust_data::<_, RefCell<Highlight>>(view, HIGHLIGHT_KEY)
 }
 
-fn cancel_request(h: &mut Highlight) {
-    if let Some(tab) = h.tab.upgrade().filter(|_| h.request != 0) {
-        code_intel_cancel(h.app, &tab, h.request);
+impl Highlight {
+    fn cancel_request(&mut self) {
+        if let Some(tab) = self.tab.upgrade().filter(|_| self.request != 0) {
+            code_intel_cancel(self.app, &tab, self.request);
+        }
+        self.request = 0;
     }
-    h.request = 0;
 }
 
 /// Forget the lookup; unmark (without a borrow: the buffer emits signals)
@@ -70,7 +72,7 @@ fn clear(h: &H) {
     let buf = {
         let mut hm = h.borrow_mut();
         hm.serial = hm.serial.wrapping_add(1);
-        cancel_request(&mut hm);
+        hm.cancel_request();
         hm.line = -1;
         if !hm.shown {
             return;
@@ -95,8 +97,8 @@ fn highlight_words(buf: &TextBuffer, lang: CodeLang, word: &str) -> bool {
     let mut from = buf.start_iter();
     while let Some((ms, me)) = from.forward_search(word, gtk4::TextSearchFlags::TEXT_ONLY, None) {
         let mut before = ms;
-        let start_ok = !before.backward_char() || !code_is_word_char(lang, before.char() as u32);
-        let end_ok = me.is_end() || !code_is_word_char(lang, me.char() as u32);
+        let start_ok = !before.backward_char() || !lang.is_word_char(before.char() as u32);
+        let end_ok = me.is_end() || !lang.is_word_char(me.char() as u32);
         if start_ok && end_ok {
             buf.apply_tag_by_name(HIGHLIGHT_TAG, &ms, &me);
             shown = true;
@@ -164,23 +166,25 @@ fn on_server_highlights(
     }
 }
 
-/// The identifier at the cursor: (line, start, end, word)
-fn word_at_cursor(h: &Highlight) -> Option<(i32, i32, i32, String)> {
-    let buf = &h.buffer;
-    let it = buf.iter_at_mark(&buf.get_insert());
-    let tab = h.tab.upgrade()?;
-    if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || !tab.code_nav_is_code() {
-        return None;
+impl Highlight {
+    /// The identifier at the cursor: (line, start, end, word)
+    fn word_at_cursor(&self) -> Option<(i32, i32, i32, String)> {
+        let buf = &self.buffer;
+        let it = buf.iter_at_mark(&buf.get_insert());
+        let tab = self.tab.upgrade()?;
+        if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || !tab.code_nav_is_code() {
+            return None;
+        }
+        let mut s = it;
+        s.set_line_offset(0);
+        let mut e = s;
+        if !e.ends_line() {
+            e.forward_to_line_end();
+        }
+        let text = s.slice(&e);
+        let (ws, we) = code_word_at(text.as_bytes(), it.line_index(), lang_of(&tab))?;
+        Some((it.line(), ws, we, text[ws as usize..we as usize].to_string()))
     }
-    let mut s = it;
-    s.set_line_offset(0);
-    let mut e = s;
-    if !e.ends_line() {
-        e.forward_to_line_end();
-    }
-    let text = s.slice(&e);
-    let (ws, we) = code_word_at(text.as_bytes(), it.line_index(), lang_of(&tab))?;
-    Some((it.line(), ws, we, text[ws as usize..we as usize].to_string()))
 }
 
 fn on_timer(h: &H) {
@@ -188,7 +192,7 @@ fn on_timer(h: &H) {
         let mut hm = h.borrow_mut();
         hm.timer = None;
         let line = hm.buffer.iter_at_mark(&hm.buffer.get_insert()).line();
-        (word_at_cursor(&hm), line)
+        (hm.word_at_cursor(), line)
     };
     // Still in the word looked up, with no edit since: nothing changes
     if let Some((_, ws, we, _)) = &found {
@@ -271,7 +275,7 @@ fn on_view_destroy(view: &gtk4::Widget) {
     if let Some(timer) = hm.timer.take() {
         timer.remove();
     }
-    cancel_request(&mut hm);
+    hm.cancel_request();
     hm.serial = hm.serial.wrapping_add(1);
     for id in std::mem::take(&mut hm.handlers) {
         hm.buffer.disconnect(id);

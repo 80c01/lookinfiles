@@ -1012,135 +1012,137 @@ const ACCESS_LABELS: [&[u8]; 13] = [
     b"private Q_SLOTS",
 ];
 
-fn scan(sc: &mut CScan) {
-    let text = sc.text;
-    let len = text.len();
-    let lang = sc.lang;
-    let mut pp = PpState { skipping: false, nest: 0 };
-    let mut line_blank = true;
-    let mut i = 0;
-    while i < len {
-        let c = text[i];
-        let ctx = sc.ctx_kind();
-        let collect = !pp.skipping && ctx != BlkKind::Body;
-        if c == b'\n' {
-            line_blank = true;
-            if collect {
-                sc.acc_add(b' ', i);
-            }
-        } else if c == b' ' || c == b'\t' || c == b'\r' || c == b'\x0c' || c == b'\x0b' {
-            if collect {
-                sc.acc_add(b' ', i);
-            }
-        } else if c == b'/' && i + 1 < len && text[i + 1] == b'/' {
-            while i + 1 < len && text[i + 1] != b'\n' {
-                i += 1;
-            }
-        } else if c == b'/' && i + 1 < len && text[i + 1] == b'*' {
-            i = comment_end(text, i + 2, len - i - 2).map_or(len, |end| end + 1);
-            if collect {
-                sc.acc_add(b' ', if i < len { i } else { len - 1 });
-            }
-        } else if line_blank && c == b'#' {
-            i = sc.directive(i, &mut pp) - 1;
-        } else {
-            line_blank = false;
-            let separator = c == b'\''
-                && lang == CodeLang::Cpp
-                && i > 0
-                && text[i - 1].is_ascii_hexdigit()
-                && i + 1 < len
-                && text[i + 1].is_ascii_hexdigit();
-            if separator {
-                // digit separator: 1'000'000
-            } else if c == b'"' || c == b'\'' {
-                let start = i;
-                i = sc.skip_literal(i);
+impl CScan<'_> {
+    fn scan(&mut self) {
+        let text = self.text;
+        let len = text.len();
+        let lang = self.lang;
+        let mut pp = PpState { skipping: false, nest: 0 };
+        let mut line_blank = true;
+        let mut i = 0;
+        while i < len {
+            let c = text[i];
+            let ctx = self.ctx_kind();
+            let collect = !pp.skipping && ctx != BlkKind::Body;
+            if c == b'\n' {
+                line_blank = true;
                 if collect {
-                    sc.acc_add(b'"', start);
+                    self.acc_add(b' ', i);
                 }
-            } else if pp.skipping {
-            } else if ctx == BlkKind::Body {
-                if c == b'{' {
-                    sc.push_block(BlkKind::Body, false);
-                } else if c == b'}' {
-                    sc.close_block();
+            } else if c == b' ' || c == b'\t' || c == b'\r' || c == b'\x0c' || c == b'\x0b' {
+                if collect {
+                    self.acc_add(b' ', i);
                 }
+            } else if c == b'/' && i + 1 < len && text[i + 1] == b'/' {
+                while i + 1 < len && text[i + 1] != b'\n' {
+                    i += 1;
+                }
+            } else if c == b'/' && i + 1 < len && text[i + 1] == b'*' {
+                i = comment_end(text, i + 2, len - i - 2).map_or(len, |end| end + 1);
+                if collect {
+                    self.acc_add(b' ', if i < len { i } else { len - 1 });
+                }
+            } else if line_blank && c == b'#' {
+                i = self.directive(i, &mut pp) - 1;
             } else {
-                statement_char(sc, ctx, c, i);
+                line_blank = false;
+                let separator = c == b'\''
+                    && lang == CodeLang::Cpp
+                    && i > 0
+                    && text[i - 1].is_ascii_hexdigit()
+                    && i + 1 < len
+                    && text[i + 1].is_ascii_hexdigit();
+                if separator {
+                    // digit separator: 1'000'000
+                } else if c == b'"' || c == b'\'' {
+                    let start = i;
+                    i = self.skip_literal(i);
+                    if collect {
+                        self.acc_add(b'"', start);
+                    }
+                } else if pp.skipping {
+                } else if ctx == BlkKind::Body {
+                    if c == b'{' {
+                        self.push_block(BlkKind::Body, false);
+                    } else if c == b'}' {
+                        self.close_block();
+                    }
+                } else {
+                    self.statement_char(ctx, c, i);
+                }
             }
+            i += 1;
         }
-        i += 1;
     }
-}
 
-/// A character of a statement outside function bodies
-fn statement_char(sc: &mut CScan, ctx: BlkKind, c: u8, i: usize) {
-    let text = sc.text;
-    match c {
-        b'(' => {
-            sc.paren += 1;
-            sc.acc_add(c, i);
-        }
-        b')' => {
-            if sc.paren > 0 {
-                sc.paren -= 1;
+    /// A character of a statement outside function bodies
+    fn statement_char(&mut self, ctx: BlkKind, c: u8, i: usize) {
+        let text = self.text;
+        match c {
+            b'(' => {
+                self.paren += 1;
+                self.acc_add(c, i);
             }
-            sc.acc_add(c, i);
-        }
-        b'{' => {
-            if sc.paren > 0 {
-                sc.acc_add(c, i);
-            } else if ctx == BlkKind::Enum {
-                // Java enum constant with a body: RED { ... }
-                sc.enum_item();
-                sc.push_block(BlkKind::Body, false);
-            } else {
-                sc.classify(true);
+            b')' => {
+                if self.paren > 0 {
+                    self.paren -= 1;
+                }
+                self.acc_add(c, i);
             }
-        }
-        b'}' => {
-            if sc.paren > 0 {
-                sc.acc_add(c, i);
-            } else {
-                sc.close_block();
-            }
-        }
-        b';' => {
-            if sc.paren > 0 {
-                sc.acc_add(c, i);
-            } else if ctx == BlkKind::Enum {
-                // Java: the constants end, members follow
-                sc.enum_item();
-                let last = sc.blocks.len() - 1;
-                sc.blocks[last].kind = BlkKind::Struct;
-            } else {
-                sc.classify(false);
-            }
-        }
-        b',' => {
-            if ctx == BlkKind::Enum && sc.paren == 0 {
-                sc.enum_item();
-            } else {
-                sc.acc_add(c, i);
-            }
-        }
-        b':' => {
-            if ctx == BlkKind::Struct
-                && sc.paren == 0
-                && (i + 1 >= text.len() || text[i + 1] != b':')
-                && (i == 0 || text[i - 1] != b':')
-            {
-                // Access specifiers: public: protected: private: (Qt: public slots:)
-                let label = &sc.acc[..sc.acc.iter().position(|&b| b == 0).unwrap_or(sc.acc.len())];
-                if ACCESS_LABELS.contains(&label.trim_ascii()) {
-                    sc.acc_clear();
-                    return;
+            b'{' => {
+                if self.paren > 0 {
+                    self.acc_add(c, i);
+                } else if ctx == BlkKind::Enum {
+                    // Java enum constant with a body: RED { ... }
+                    self.enum_item();
+                    self.push_block(BlkKind::Body, false);
+                } else {
+                    self.classify(true);
                 }
             }
-            sc.acc_add(c, i);
+            b'}' => {
+                if self.paren > 0 {
+                    self.acc_add(c, i);
+                } else {
+                    self.close_block();
+                }
+            }
+            b';' => {
+                if self.paren > 0 {
+                    self.acc_add(c, i);
+                } else if ctx == BlkKind::Enum {
+                    // Java: the constants end, members follow
+                    self.enum_item();
+                    let last = self.blocks.len() - 1;
+                    self.blocks[last].kind = BlkKind::Struct;
+                } else {
+                    self.classify(false);
+                }
+            }
+            b',' => {
+                if ctx == BlkKind::Enum && self.paren == 0 {
+                    self.enum_item();
+                } else {
+                    self.acc_add(c, i);
+                }
+            }
+            b':' => {
+                if ctx == BlkKind::Struct
+                    && self.paren == 0
+                    && (i + 1 >= text.len() || text[i + 1] != b':')
+                    && (i == 0 || text[i - 1] != b':')
+                {
+                    // Access specifiers: public: protected: private: (Qt: public slots:)
+                    let label = &self.acc[..self.acc.iter().position(|&b| b == 0).unwrap_or(self.acc.len())];
+                    if ACCESS_LABELS.contains(&label.trim_ascii()) {
+                        self.acc_clear();
+                        return;
+                    }
+                }
+                self.acc_add(c, i);
+            }
+            _ => self.acc_add(c, i),
         }
-        _ => sc.acc_add(c, i),
     }
 }
 
@@ -1166,5 +1168,5 @@ pub fn code_scan_c(text: &[u8], lang: CodeLang, only_name: Option<&[u8]>, out: &
         after_close_typedef: false,
         angles: lang == CodeLang::Cpp || lang == CodeLang::Java || lang == CodeLang::Csharp,
     };
-    scan(&mut sc);
+    sc.scan();
 }

@@ -16,9 +16,8 @@
 use super::outline_keys::{on_list_focus_enter, on_list_key, on_search_changed, on_search_key, search_close};
 use crate::code::code_outline_tree::OutlineSort;
 use crate::code::code_outline_tree::{
-    code_outline_entry_at_line, code_outline_group_label, code_outline_tree, CodeOutlineEntry, CodeOutlineNode,
+    code_outline_entry_at_line, code_outline_tree, CodeOutlineEntry, CodeOutlineNode,
 };
-use crate::code::code_symbol::code_symbol_kind_name;
 use crate::code::code_symbol::SymbolKind;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
@@ -96,7 +95,7 @@ fn store_of(nodes: &[CodeOutlineNode], entries: &[CodeOutlineEntry], parent_key:
         if node.entry < 0 {
             d.group = true;
             d.kind = node.group;
-            d.name = code_outline_group_label(node.group).to_string();
+            d.name = node.group.group_label().to_string();
         } else {
             let e = &entries[node.entry as usize];
             d.name = e.name.clone();
@@ -514,7 +513,7 @@ fn on_setup(weak: &Weak<Inner>, item: &gtk::ListItem) {
 /// The detail of a symbol: its kind in file order, then "declaration" or
 /// its detail
 fn symbol_detail(p: &Inner, d: &ItemData) -> Option<String> {
-    let kind = (p.sort.get() == OutlineSort::Line).then(|| code_symbol_kind_name(d.kind).to_string());
+    let kind = (p.sort.get() == OutlineSort::Line).then(|| d.kind.name().to_string());
     let extra = if d.declaration { Some(tr("declaration")) } else { d.detail.clone() };
     match (kind, extra) {
         (Some(k), Some(e)) => Some(format!("{k} · {e}")),

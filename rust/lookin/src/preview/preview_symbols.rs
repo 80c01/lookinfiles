@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_outline_tree::{code_outline_sort, CodeOutlineEntry};
-use crate::code::code_scan::{code_scan_supported, code_scan_text};
+use crate::code::code_scan::code_scan_text;
 use crate::code::code_symbol::code_lang_detect;
 use crate::code::code_symbol::CodeLang;
 use crate::core::app_types::App;
@@ -40,7 +40,7 @@ pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_l
     let Some(text) = text else { return };
     let Some(owner) = app.preview_cancellable.get() else { return };
     let lang = code_lang_detect(name, Some(text));
-    if !code_scan_supported(lang) {
+    if !lang.has_scanner() {
         return;
     }
     let text = text.to_vec();

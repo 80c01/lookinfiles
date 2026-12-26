@@ -5,7 +5,6 @@
 //!
 #![forbid(unsafe_code)]
 
-use crate::code::code_outline_tree::code_outline_group_label;
 use crate::code::code_symbol::SymbolKind;
 use crate::gettext::{ctr, tr};
 use crate::glib::{printf, Arg};
@@ -52,7 +51,7 @@ struct Inner {
 
 /// Label of a row: the kind, and how many symbols of it match once known
 fn row_label(counts: Option<&[u32; N_KINDS]>, row: u32) -> String {
-    let name = if row == 0 { tr("All kinds") } else { code_outline_group_label(KIND_CHOICES[row as usize - 1]) };
+    let name = if row == 0 { tr("All kinds") } else { (KIND_CHOICES[row as usize - 1]).group_label() };
     let Some(counts) = counts else { return name.to_string() };
     let n: u32 = if row == 0 {
         counts.iter().fold(0u32, |a, &c| a.wrapping_add(c))

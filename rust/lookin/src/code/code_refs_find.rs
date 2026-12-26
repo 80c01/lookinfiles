@@ -12,7 +12,7 @@ use crate::code::code_index::{
 use crate::code::code_intel::{code_intel_references, code_intel_server_label};
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::code_symbol::CodeLang;
-use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
+use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
@@ -52,7 +52,7 @@ struct Found {
 /// Every whole-word occurrence of name in the project of the origin file
 fn find_in_project(name: &[u8], origin: &[u8], lang: CodeLang, texts: &CodeTexts) -> Found {
     let root = code_index_project_root(origin);
-    let (files, t1) = code_index_project_files(root.as_deref(), code_lang_family(lang), None);
+    let (files, t1) = code_index_project_files(root.as_deref(), lang.family(), None);
     let (refs, t2) = code_index_references(name, lang, Some(origin), Some(texts), &files, None);
     Found { root, refs, truncated: t1 || t2 }
 }
@@ -117,14 +117,16 @@ fn file_lines(path: &[u8]) -> Vec<Vec<u8>> {
     crate::glib::until_nul(&data).split(|&c| c == b'\n').map(<[u8]>::to_vec).collect()
 }
 
-fn compare_refs(x: &CodeReference, y: &CodeReference, origin: &[u8]) -> std::cmp::Ordering {
-    let (xp, yp) = (&x.path, &y.path);
-    let xo = xp == origin;
-    let yo = yp == origin;
-    if xo != yo {
-        return if xo { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
+impl CodeReference {
+    fn compare_place(&self, y: &CodeReference, origin: &[u8]) -> std::cmp::Ordering {
+        let (xp, yp) = (&self.path, &y.path);
+        let xo = xp == origin;
+        let yo = yp == origin;
+        if xo != yo {
+            return if xo { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
+        }
+        xp.cmp(yp).then(self.line.wrapping_sub(y.line).cmp(&0)).then(self.column.wrapping_sub(y.column).cmp(&0))
     }
-    xp.cmp(yp).then(x.line.wrapping_sub(y.line).cmp(&0)).then(x.column.wrapping_sub(y.column).cmp(&0))
 }
 
 /// Show server locations as references (implementations: false), this
@@ -163,7 +165,7 @@ fn show_locations(
     }
     let origin = canonicalize_filename(&tab.path().unwrap_or_default(), None);
     // Same order as the index: this file first, then by path and line
-    refs.sort_by(|a, b| compare_refs(a, b, &origin));
+    refs.sort_by(|a, b| a.compare_place(b, &origin));
     let root = code_index_project_root(&origin);
     let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| s.to_string());
     show_references(app, Some(tab), message, name, &refs, root.as_deref(), &source, false, implementations);

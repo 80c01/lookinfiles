@@ -127,18 +127,20 @@ fn iter_at(buf: &TextBuffer, line: i32, index: i32) -> TextIter {
     it
 }
 
-/// The diagnostics of path (canonical) in the tables
-fn file_of(cd: &CodeDiag, path: &[u8]) -> Vec<LspDiagnostic> {
-    let own: &[LspDiagnostic] = cd.diagnostics.get(path).map_or(&[], Vec::as_slice);
-    let task: &[LspDiagnostic] = cd.task_diagnostics.get(path).map_or(&[], Vec::as_slice);
-    let mut out: Vec<LspDiagnostic> = own.to_vec();
-    for t in task {
-        let same = own.iter().any(|d| d.line == t.line && d.severity == t.severity);
-        if !same {
-            out.push(t.clone());
+impl CodeDiag {
+    /// The diagnostics of path (canonical) in the tables
+    fn file_of(&self, path: &[u8]) -> Vec<LspDiagnostic> {
+        let own: &[LspDiagnostic] = self.diagnostics.get(path).map_or(&[], Vec::as_slice);
+        let task: &[LspDiagnostic] = self.task_diagnostics.get(path).map_or(&[], Vec::as_slice);
+        let mut out: Vec<LspDiagnostic> = own.to_vec();
+        for t in task {
+            let same = own.iter().any(|d| d.line == t.line && d.severity == t.severity);
+            if !same {
+                out.push(t.clone());
+            }
         }
+        out
     }
-    out
 }
 
 /// The diagnostics of path (canonical): the server's (or the built-in
@@ -146,7 +148,7 @@ fn file_of(cd: &CodeDiag, path: &[u8]) -> Vec<LspDiagnostic> {
 /// server reports one of the same severity (the compiler and its server
 /// say the same thing twice). Empty when there is none.
 pub fn code_diag_file(app: App, path: &[u8]) -> Vec<LspDiagnostic> {
-    tables(app, false).map_or_else(Vec::new, |cd| file_of(&cd.borrow(), path))
+    tables(app, false).map_or_else(Vec::new, |cd| cd.borrow().file_of(path))
 }
 
 /// Underline the diagnostics of path in buf again
@@ -218,13 +220,15 @@ fn order(c: i32) -> std::cmp::Ordering {
     c.cmp(&0)
 }
 
-fn cmp_diag_entry(da: &CodeDiagEntry, db: &CodeDiagEntry) -> i32 {
-    match da.path.cmp(&db.path) {
-        std::cmp::Ordering::Less => return -1,
-        std::cmp::Ordering::Greater => return 1,
-        std::cmp::Ordering::Equal => {}
+impl CodeDiagEntry {
+    fn compare(&self, db: &CodeDiagEntry) -> i32 {
+        match self.path.cmp(&db.path) {
+            std::cmp::Ordering::Less => return -1,
+            std::cmp::Ordering::Greater => return 1,
+            std::cmp::Ordering::Equal => {}
+        }
+        self.diag.compare_place(&db.diag)
     }
-    cmp_diag_pos(&da.diag, &db.diag)
 }
 
 /// Snapshot of all diagnostics across all files, sorted by path/line/col
@@ -234,30 +238,32 @@ pub fn code_diag_all(app: App) -> Vec<CodeDiagEntry> {
     let paths: BTreeSet<&Vec<u8>> = cd.diagnostics.keys().chain(cd.task_diagnostics.keys()).collect();
     let mut out = Vec::new();
     for path in paths {
-        for d in file_of(&cd, path) {
+        for d in cd.file_of(path) {
             out.push(CodeDiagEntry { path: path.to_vec(), diag: d });
         }
     }
-    out.sort_by(|a, b| order(cmp_diag_entry(a, b)));
+    out.sort_by(|a, b| order(a.compare(b)));
     out
 }
 
 /// The diagnostics of the file of tab
 fn tab_diags(app: App, tab: &Tab) -> Vec<LspDiagnostic> {
     match (tables(app, false), tab.path()) {
-        (Some(cd), Some(path)) => file_of(&cd.borrow(), &canonicalize_filename(&path, None)),
+        (Some(cd), Some(path)) => cd.borrow().file_of(&canonicalize_filename(&path, None)),
         _ => Vec::new(),
     }
 }
 
-fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> i32 {
-    if da.line != db.line {
-        return da.line.wrapping_sub(db.line);
+impl LspDiagnostic {
+    fn compare_place(&self, db: &LspDiagnostic) -> i32 {
+        if self.line != db.line {
+            return self.line.wrapping_sub(db.line);
+        }
+        if self.column != db.column {
+            return self.column.wrapping_sub(db.column);
+        }
+        self.severity as i32 - db.severity as i32
     }
-    if da.column != db.column {
-        return da.column.wrapping_sub(db.column);
-    }
-    da.severity as i32 - db.severity as i32
 }
 
 /// Next (forward) or previous diagnostic in tab, wrapping around: its line,
@@ -267,7 +273,7 @@ pub fn code_diag_step(app: App, tab: &Tab, line: i32, index: i32, forward: bool)
     if list.is_empty() {
         return None;
     }
-    list.sort_by(|a, b| order(cmp_diag_pos(a, b)));
+    list.sort_by(|a, b| order(a.compare_place(b)));
     let chosen: &LspDiagnostic = if forward {
         list.iter().find(|d| d.line > line || (d.line == line && d.column > index)).unwrap_or(&list[0])
     } else {
@@ -279,12 +285,14 @@ pub fn code_diag_step(app: App, tab: &Tab, line: i32, index: i32, forward: bool)
     Some((chosen.line, chosen.column, chosen.clone()))
 }
 
-fn severity_name(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
-        Severity::Info => "info",
-        Severity::Hint => "hint",
+impl Severity {
+    fn name(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Info => "info",
+            Severity::Hint => "hint",
+        }
     }
 }
 
@@ -308,7 +316,7 @@ pub fn code_diag_at(app: App, tab: &Tab, line: i32, index: i32) -> Option<Vec<u8
             }
         };
         o.extend_from_slice(b"**");
-        o.extend_from_slice(severity_name(d.severity).as_bytes());
+        o.extend_from_slice(d.severity.name().as_bytes());
         o.extend_from_slice(b"**");
         if let Some(source) = &d.source {
             o.extend_from_slice(b" (");

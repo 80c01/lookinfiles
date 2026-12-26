@@ -21,7 +21,7 @@ use crate::code::code_lint::code_lint_source_name;
 use crate::code::code_nav::{code_nav_find, CodeNavMessageFunc};
 use crate::code::code_scan::{code_scan_call_at, code_scan_parameter_range};
 use crate::code::code_symbol::CodeLang;
-use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_name, code_word_at};
+use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspSignature;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
@@ -433,135 +433,137 @@ fn shown_path<'a>(path: &'a [u8], root: Option<&[u8]>) -> &'a [u8] {
     path
 }
 
-/// The index's answer: the card (or the echo area line) of the symbol
-fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&str>, root: Option<&[u8]>) {
-    if h.asked.get() == CardKind::Signature {
+impl CodeHelp {
+    /// The index's answer: the card (or the echo area line) of the symbol
+    fn on_found(&self, m: Option<&CodeMatch>, doc: Option<&str>, root: Option<&[u8]>) {
+        if self.asked.get() == CardKind::Signature {
+            let Some(m) = m else {
+                self.hide_kind(CardKind::Signature);
+                return;
+            };
+            let sym = &m.symbol;
+            let sig = match &sym.signature {
+                Some(s) => s.as_bytes().to_vec(),
+                None => clean_declaration(sym.text.as_bytes()),
+            };
+            let range = code_scan_parameter_range(&sig, self.argument.get()).map(|(s, e)| (s as usize, e as usize));
+            if self.is_emacs() {
+                let line = match range {
+                    Some((s, e)) => bracketed(&sig, s, e),
+                    None => sig,
+                };
+                self.say(&g::lossy(&line));
+            } else {
+                let mut md = Vec::new();
+                bold_parameter(&mut md, &sig, range);
+                if let Some(doc) = doc {
+                    md.extend_from_slice(b"\n\n");
+                    append_escaped(&mut md, doc.as_bytes());
+                }
+                self.show_card(CardKind::Signature, &md, false);
+            }
+            return;
+        }
+        let kind = self.asked.get();
         let Some(m) = m else {
-            h.hide_kind(CardKind::Signature);
+            let diagnostics = self.diagnostics.borrow().clone();
+            if let Some(d) = diagnostics {
+                self.show_card(kind, &d, true);
+            } else if kind == CardKind::Help && self.message.is_some() {
+                let word = self.word.borrow().clone();
+                self.say(&g::lossy(&g::printf(&tr("No information found for %s"), &[Arg::S(word.as_bytes())])));
+            }
             return;
         };
+        // Like VS Code: the declaration, its documentation, then what and where
         let sym = &m.symbol;
-        let sig = match &sym.signature {
-            Some(s) => s.as_bytes().to_vec(),
-            None => clean_declaration(sym.text.as_bytes()),
-        };
-        let range = code_scan_parameter_range(&sig, h.argument.get()).map(|(s, e)| (s as usize, e as usize));
-        if h.is_emacs() {
-            let line = match range {
-                Some((s, e)) => bracketed(&sig, s, e),
-                None => sig,
-            };
-            h.say(&g::lossy(&line));
-        } else {
-            let mut md = Vec::new();
-            bold_parameter(&mut md, &sig, range);
-            if let Some(doc) = doc {
-                md.extend_from_slice(b"\n\n");
-                append_escaped(&mut md, doc.as_bytes());
-            }
-            h.show_card(CardKind::Signature, &md, false);
+        let mut md = b"```\n".to_vec();
+        match &sym.signature {
+            Some(s) => md.extend_from_slice(s.as_bytes()),
+            None => md.extend_from_slice(&clean_declaration(sym.text.as_bytes())),
         }
-        return;
-    }
-    let kind = h.asked.get();
-    let Some(m) = m else {
-        let diagnostics = h.diagnostics.borrow().clone();
-        if let Some(d) = diagnostics {
-            h.show_card(kind, &d, true);
-        } else if kind == CardKind::Help && h.message.is_some() {
-            let word = h.word.borrow().clone();
-            h.say(&g::lossy(&g::printf(&tr("No information found for %s"), &[Arg::S(word.as_bytes())])));
+        md.extend_from_slice(b"\n```\n\n");
+        if let Some(doc) = doc {
+            append_escaped(&mut md, doc.as_bytes());
+            md.extend_from_slice(b"\n\n");
         }
-        return;
-    };
-    // Like VS Code: the declaration, its documentation, then what and where
-    let sym = &m.symbol;
-    let mut md = b"```\n".to_vec();
-    match &sym.signature {
-        Some(s) => md.extend_from_slice(s.as_bytes()),
-        None => md.extend_from_slice(&clean_declaration(sym.text.as_bytes())),
-    }
-    md.extend_from_slice(b"\n```\n\n");
-    if let Some(doc) = doc {
-        append_escaped(&mut md, doc.as_bytes());
-        md.extend_from_slice(b"\n\n");
-    }
-    let kind_name = code_symbol_kind_name(sym.kind).as_bytes();
-    let what =
+        let kind_name = sym.kind.name().as_bytes();
+        let what =
         // TRANSLATORS: %s is a symbol kind, e.g. "function"
         if sym.declaration { g::printf(&tr("%s declaration"), &[Arg::S(kind_name)]) } else { kind_name.to_vec() };
-    md.push(b'*');
-    md.extend_from_slice(&what);
-    md.extend_from_slice("* · ".as_bytes());
-    md.extend_from_slice(shown_path(&m.path, root));
-    md.extend_from_slice(format!(":{}", sym.line + 1).as_bytes());
-    h.show_card(kind, &md, false);
-}
-
-fn index_lookup(hp: &H, name: &str) {
-    let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab: &Tab, m: Option<&CodeMatch>, doc: Option<&str>, root: Option<&[u8]>| {
-        if let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) {
-            on_found(&h, m, doc, root);
-        }
-    });
-    let found = hp.tab().is_some_and(|t| code_nav_find(hp.app, &t, name.as_bytes(), Some(func)));
-    if !found && hp.asked.get() == CardKind::Help {
-        hp.say(&tr("No code information for this file type"));
+        md.push(b'*');
+        md.extend_from_slice(&what);
+        md.extend_from_slice("* · ".as_bytes());
+        md.extend_from_slice(shown_path(&m.path, root));
+        md.extend_from_slice(format!(":{}", sym.line + 1).as_bytes());
+        self.show_card(kind, &md, false);
     }
-}
 
-/// Only diagnostics to show at it: the card of them
-fn show_diagnostics(h: &CodeHelp, it: &gtk4::TextIter, kind: CardKind, diagnostics: Vec<u8>) {
-    h.hide();
-    h.diagnostics.replace(Some(diagnostics.clone()));
-    h.asked.set(kind);
-    h.anchor_line.set(it.line());
-    h.anchor_index.set(it.line_index());
-    h.show_card(kind, &diagnostics, true);
-}
-
-/// Help for the identifier at it (from the keyboard, or under the mouse)
-fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
-    let diagnostics = hp.tab().and_then(|t| code_diag_at(hp.app, &t, it.line(), it.line_index()));
-    if !hp.is_code() {
-        if let Some(d) = diagnostics {
-            show_diagnostics(hp, it, kind, d);
-        } else if kind == CardKind::Help {
-            hp.say(&tr("No code information for this file type"));
-        }
-        return;
-    }
-    let line = line_text(it);
-    let Some((ws, we)) = code_word_at(line.as_bytes(), it.line_index(), hp.lang()) else {
-        if let Some(d) = diagnostics {
-            // Only a problem here (punctuation, end of line)
-            show_diagnostics(hp, it, kind, d);
-        } else if kind == CardKind::Help {
-            hp.say(&tr("No identifier under the cursor"));
-        }
-        return;
-    };
-    hp.hide();
-    hp.diagnostics.replace(diagnostics);
-    hp.asked.set(kind);
-    hp.word.replace(g::lossy(&line.as_bytes()[ws as usize..we as usize]));
-    hp.anchor_line.set(it.line());
-    hp.anchor_index.set(ws);
-    let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab: &Tab, markdown: Option<&str>| {
-        let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) else { return };
-        match markdown {
-            Some(md) => h.show_card(h.asked.get(), md.as_bytes(), false),
-            None => {
-                let word = h.word.borrow().clone();
-                index_lookup(&h, &word);
+    fn index_lookup(self: &Rc<Self>, name: &str) {
+        let (weak, serial) = (Rc::downgrade(self), self.serial.get());
+        let func = Box::new(move |_app, _tab: &Tab, m: Option<&CodeMatch>, doc: Option<&str>, root: Option<&[u8]>| {
+            if let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) {
+                h.on_found(m, doc, root);
             }
+        });
+        let found = self.tab().is_some_and(|t| code_nav_find(self.app, &t, name.as_bytes(), Some(func)));
+        if !found && self.asked.get() == CardKind::Help {
+            self.say(&tr("No code information for this file type"));
         }
-    });
-    if !hp.tab().is_some_and(|t| code_intel_hover(hp.app, &t, hp.anchor_line.get(), ws, func)) {
-        let word = hp.word.borrow().clone();
-        index_lookup(hp, &word);
+    }
+
+    /// Only diagnostics to show at it: the card of them
+    fn show_diagnostics(&self, it: &gtk4::TextIter, kind: CardKind, diagnostics: Vec<u8>) {
+        self.hide();
+        self.diagnostics.replace(Some(diagnostics.clone()));
+        self.asked.set(kind);
+        self.anchor_line.set(it.line());
+        self.anchor_index.set(it.line_index());
+        self.show_card(kind, &diagnostics, true);
+    }
+
+    /// Help for the identifier at it (from the keyboard, or under the mouse)
+    fn request_help(self: &Rc<Self>, it: &gtk4::TextIter, kind: CardKind) {
+        let diagnostics = self.tab().and_then(|t| code_diag_at(self.app, &t, it.line(), it.line_index()));
+        if !self.is_code() {
+            if let Some(d) = diagnostics {
+                self.show_diagnostics(it, kind, d);
+            } else if kind == CardKind::Help {
+                self.say(&tr("No code information for this file type"));
+            }
+            return;
+        }
+        let line = line_text(it);
+        let Some((ws, we)) = code_word_at(line.as_bytes(), it.line_index(), self.lang()) else {
+            if let Some(d) = diagnostics {
+                // Only a problem here (punctuation, end of line)
+                self.show_diagnostics(it, kind, d);
+            } else if kind == CardKind::Help {
+                self.say(&tr("No identifier under the cursor"));
+            }
+            return;
+        };
+        self.hide();
+        self.diagnostics.replace(diagnostics);
+        self.asked.set(kind);
+        self.word.replace(g::lossy(&line.as_bytes()[ws as usize..we as usize]));
+        self.anchor_line.set(it.line());
+        self.anchor_index.set(ws);
+        let (weak, serial) = (Rc::downgrade(self), self.serial.get());
+        let func = Box::new(move |_app, _tab: &Tab, markdown: Option<&str>| {
+            let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) else { return };
+            match markdown {
+                Some(md) => h.show_card(h.asked.get(), md.as_bytes(), false),
+                None => {
+                    let word = h.word.borrow().clone();
+                    h.index_lookup(&word);
+                }
+            }
+        });
+        if !self.tab().is_some_and(|t| code_intel_hover(self.app, &t, self.anchor_line.get(), ws, func)) {
+            let word = self.word.borrow().clone();
+            self.index_lookup(&word);
+        }
     }
 }
 
@@ -570,7 +572,7 @@ impl EditorTab {
     pub fn code_help_show(self: &Rc<Self>) {
         if let Some(h) = help_of(self) {
             if let Some(cursor) = h.cursor() {
-                request_help(&h, &cursor, CardKind::Help);
+                h.request_help(&cursor, CardKind::Help);
             }
         }
     }
@@ -580,71 +582,73 @@ impl EditorTab {
 // Signature help
 // ---------------------------------------------------------------------------
 
-fn on_signature(hp: &H, sig: Option<&LspSignature>) {
-    let Some(sig) = sig.filter(|s| !s.label.is_empty()) else {
-        let call = hp.call.borrow().clone();
-        index_lookup(hp, &call);
-        return;
-    };
-    let label = sig.label.as_bytes();
-    let (s, e) = (sig.param_start, sig.param_end);
-    let range = if s >= 0 && e >= s && e as usize <= label.len() { Some((s as usize, e as usize)) } else { None };
-    if hp.is_emacs() {
-        let line = match range {
-            Some((s, e)) => bracketed(label, s, e),
-            None => label.to_vec(),
+impl CodeHelp {
+    fn on_signature(self: &Rc<Self>, sig: Option<&LspSignature>) {
+        let Some(sig) = sig.filter(|s| !s.label.is_empty()) else {
+            let call = self.call.borrow().clone();
+            self.index_lookup(&call);
+            return;
         };
-        hp.say(&g::lossy(&line));
-        return;
+        let label = sig.label.as_bytes();
+        let (s, e) = (sig.param_start, sig.param_end);
+        let range = if s >= 0 && e >= s && e as usize <= label.len() { Some((s as usize, e as usize)) } else { None };
+        if self.is_emacs() {
+            let line = match range {
+                Some((s, e)) => bracketed(label, s, e),
+                None => label.to_vec(),
+            };
+            self.say(&g::lossy(&line));
+            return;
+        }
+        let mut md = Vec::new();
+        bold_parameter(&mut md, label, range);
+        if sig.count > 1 {
+            md.extend_from_slice(format!("  (1 of {})", sig.count).as_bytes());
+        }
+        if let Some(documentation) = &sig.documentation {
+            md.extend_from_slice(b"\n\n");
+            md.extend_from_slice(documentation.as_bytes());
+        }
+        self.show_card(CardKind::Signature, &md, false);
     }
-    let mut md = Vec::new();
-    bold_parameter(&mut md, label, range);
-    if sig.count > 1 {
-        md.extend_from_slice(format!("  (1 of {})", sig.count).as_bytes());
-    }
-    if let Some(documentation) = &sig.documentation {
-        md.extend_from_slice(b"\n\n");
-        md.extend_from_slice(documentation.as_bytes());
-    }
-    hp.show_card(CardKind::Signature, &md, false);
-}
 
-/// Signature of the call at the cursor; explicit: asked by a key
-fn request_signature(hp: &H, explicit: bool) {
-    if !hp.is_code() {
-        if explicit {
-            hp.say(&tr("No code information for this file type"));
+    /// Signature of the call at the cursor; explicit: asked by a key
+    fn request_signature(self: &Rc<Self>, explicit: bool) {
+        if !self.is_code() {
+            if explicit {
+                self.say(&tr("No code information for this file type"));
+            }
+            return;
         }
-        return;
-    }
-    let Some(it) = hp.cursor() else { return };
-    let line = line_text(&it);
-    let index = it.line_index();
-    let Some((ns, ne, arg)) = code_scan_call_at(line.as_bytes(), index, hp.lang()) else {
-        hp.hide_kind(CardKind::Signature);
-        if explicit {
-            hp.say(&tr("The cursor is not in a function call"));
+        let Some(it) = self.cursor() else { return };
+        let line = line_text(&it);
+        let index = it.line_index();
+        let Some((ns, ne, arg)) = code_scan_call_at(line.as_bytes(), index, self.lang()) else {
+            self.hide_kind(CardKind::Signature);
+            if explicit {
+                self.say(&tr("The cursor is not in a function call"));
+            }
+            return;
+        };
+        if self.showing.get() != CardKind::Signature {
+            self.hide();
         }
-        return;
-    };
-    if hp.showing.get() != CardKind::Signature {
-        hp.hide();
-    }
-    hp.serial.set(hp.serial.get().wrapping_add(1));
-    hp.asked.set(CardKind::Signature);
-    hp.call.replace(g::lossy(&line.as_bytes()[ns as usize..ne as usize]));
-    hp.argument.set(arg);
-    hp.anchor_line.set(it.line());
-    hp.anchor_index.set(ns);
-    let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab: &Tab, sig: Option<&LspSignature>| {
-        if let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) {
-            on_signature(&h, sig);
+        self.serial.set(self.serial.get().wrapping_add(1));
+        self.asked.set(CardKind::Signature);
+        self.call.replace(g::lossy(&line.as_bytes()[ns as usize..ne as usize]));
+        self.argument.set(arg);
+        self.anchor_line.set(it.line());
+        self.anchor_index.set(ns);
+        let (weak, serial) = (Rc::downgrade(self), self.serial.get());
+        let func = Box::new(move |_app, _tab: &Tab, sig: Option<&LspSignature>| {
+            if let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) {
+                h.on_signature(sig);
+            }
+        });
+        if !self.tab().is_some_and(|t| code_intel_signature(self.app, &t, self.anchor_line.get(), index, func)) {
+            let call = self.call.borrow().clone();
+            self.index_lookup(&call);
         }
-    });
-    if !hp.tab().is_some_and(|t| code_intel_signature(hp.app, &t, hp.anchor_line.get(), index, func)) {
-        let call = hp.call.borrow().clone();
-        index_lookup(hp, &call);
     }
 }
 
@@ -652,53 +656,55 @@ impl EditorTab {
     /// Signature help for the call at the cursor
     pub fn code_help_signature(self: &Rc<Self>) {
         if let Some(h) = help_of(self) {
-            request_signature(&h, true);
+            h.request_signature(true);
         }
     }
 }
 
-fn schedule_signature(hp: &H) {
-    if let Some(id) = hp.signature_timer.take() {
-        id.remove();
-    }
-    let weak = Rc::downgrade(hp);
-    let id = glib::timeout_add_local_once(Duration::from_millis(SIGNATURE_DELAY_MS), move || {
-        if let Some(h) = weak.upgrade() {
-            h.signature_timer.take();
-            request_signature(&h, false);
+impl CodeHelp {
+    fn schedule_signature(self: &Rc<Self>) {
+        if let Some(id) = self.signature_timer.take() {
+            id.remove();
         }
-    });
-    hp.signature_timer.replace(Some(id));
-}
-
-fn on_insert_text(hp: &H, text: &[u8], len: i32) {
-    if !hp.view().is_some_and(|v| v.has_focus()) {
-        return;
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(Duration::from_millis(SIGNATURE_DELAY_MS), move || {
+            if let Some(h) = weak.upgrade() {
+                h.signature_timer.take();
+                h.request_signature(false);
+            }
+        });
+        self.signature_timer.replace(Some(id));
     }
-    let open_card = hp.showing.get() == CardKind::Signature || hp.asked.get() == CardKind::Signature;
-    let c = text.first().copied().unwrap_or(0);
-    let triggers = hp.tab().map(|t| code_intel_signature_triggers(hp.app, &t)).unwrap_or_default();
-    // strchr() finds the terminating NUL too
-    let trigger = len == 1 && (c == 0 || triggers.contains(&c) || c == b')');
-    if trigger {
-        if c != b')' || open_card {
-            schedule_signature(hp);
+
+    fn on_insert_text(self: &Rc<Self>, text: &[u8], len: i32) {
+        if !self.view().is_some_and(|v| v.has_focus()) {
+            return;
         }
-    } else if open_card {
-        schedule_signature(hp);
+        let open_card = self.showing.get() == CardKind::Signature || self.asked.get() == CardKind::Signature;
+        let c = text.first().copied().unwrap_or(0);
+        let triggers = self.tab().map(|t| code_intel_signature_triggers(self.app, &t)).unwrap_or_default();
+        // strchr() finds the terminating NUL too
+        let trigger = len == 1 && (c == 0 || triggers.contains(&c) || c == b')');
+        if trigger {
+            if c != b')' || open_card {
+                self.schedule_signature();
+            }
+        } else if open_card {
+            self.schedule_signature();
+        }
     }
-}
 
-fn on_cursor_moved(hp: &H) {
-    if hp.tab().is_some_and(|t| t.view_passive.get()) {
-        return; // another view of the split file moved it
-    }
-    if hp.showing.get() == CardKind::Signature {
-        schedule_signature(hp);
-    } else if hp.showing.get() == CardKind::Help {
-        // The keyboard card belongs to the place it was asked
-        if hp.cursor().is_some_and(|c| c.line() != hp.anchor_line.get()) {
-            hp.hide();
+    fn on_cursor_moved(self: &Rc<Self>) {
+        if self.tab().is_some_and(|t| t.view_passive.get()) {
+            return; // another view of the split file moved it
+        }
+        if self.showing.get() == CardKind::Signature {
+            self.schedule_signature();
+        } else if self.showing.get() == CardKind::Help {
+            // The keyboard card belongs to the place it was asked
+            if self.cursor().is_some_and(|c| c.line() != self.anchor_line.get()) {
+                self.hide();
+            }
         }
     }
 }
@@ -707,45 +713,51 @@ fn on_cursor_moved(hp: &H) {
 // Mouse, keys, focus
 // ---------------------------------------------------------------------------
 
-fn on_hover_timer(hp: &H) {
-    let path = hp.tab().and_then(|t| t.path()).unwrap_or_default();
-    if (!hp.is_code() && code_lint_source_name(&path).is_none()) || hp.showing.get() == CardKind::Signature {
-        return;
-    }
-    let Some(view) = hp.view() else { return };
-    let (bx, by) =
-        view.window_to_buffer_coords(gtk4::TextWindowType::Widget, hp.mouse_x.get() as i32, hp.mouse_y.get() as i32);
-    let Some(it) = view.iter_at_location(bx, by) else { return };
-    // Only over the text itself, not the empty space after a line
-    let r = view.iter_location(&it);
-    if bx < r.x() - 1 || bx > r.x() + r.width().max(8) + 1 {
-        return;
-    }
-    let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
-    hp.mouse_rect.set((wx - 40, wy - 4, r.width() + 80, r.height() + 8));
-    request_help(hp, &it, CardKind::Mouse);
-}
-
-fn on_motion(hp: &H, mods: gdk::ModifierType, x: f64, y: f64) {
-    if hp.showing.get() == CardKind::Mouse || hp.asked.get() == CardKind::Mouse {
-        let (rx, ry, rw, rh) = hp.mouse_rect.get();
-        if x < rx as f64 || x > (rx + rw) as f64 || y < ry as f64 || y > (ry + rh) as f64 {
-            hp.hide();
+impl CodeHelp {
+    fn on_hover_timer(self: &Rc<Self>) {
+        let path = self.tab().and_then(|t| t.path()).unwrap_or_default();
+        if (!self.is_code() && code_lint_source_name(&path).is_none()) || self.showing.get() == CardKind::Signature {
+            return;
         }
+        let Some(view) = self.view() else { return };
+        let (bx, by) = view.window_to_buffer_coords(
+            gtk4::TextWindowType::Widget,
+            self.mouse_x.get() as i32,
+            self.mouse_y.get() as i32,
+        );
+        let Some(it) = view.iter_at_location(bx, by) else { return };
+        // Only over the text itself, not the empty space after a line
+        let r = view.iter_location(&it);
+        if bx < r.x() - 1 || bx > r.x() + r.width().max(8) + 1 {
+            return;
+        }
+        let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
+        self.mouse_rect.set((wx - 40, wy - 4, r.width() + 80, r.height() + 8));
+        self.request_help(&it, CardKind::Mouse);
     }
-    hp.cancel_hover();
-    hp.mouse_x.set(x);
-    hp.mouse_y.set(y);
-    let buttons = gdk::ModifierType::BUTTON1_MASK | gdk::ModifierType::BUTTON2_MASK | gdk::ModifierType::BUTTON3_MASK;
-    if !mods.intersects(buttons) && hp.showing.get() != CardKind::Mouse {
-        let weak = Rc::downgrade(hp);
-        let id = glib::timeout_add_local_once(Duration::from_millis(HOVER_DELAY_MS), move || {
-            if let Some(h) = weak.upgrade() {
-                h.hover_timer.take();
-                on_hover_timer(&h);
+
+    fn on_motion(self: &Rc<Self>, mods: gdk::ModifierType, x: f64, y: f64) {
+        if self.showing.get() == CardKind::Mouse || self.asked.get() == CardKind::Mouse {
+            let (rx, ry, rw, rh) = self.mouse_rect.get();
+            if x < rx as f64 || x > (rx + rw) as f64 || y < ry as f64 || y > (ry + rh) as f64 {
+                self.hide();
             }
-        });
-        hp.hover_timer.replace(Some(id));
+        }
+        self.cancel_hover();
+        self.mouse_x.set(x);
+        self.mouse_y.set(y);
+        let buttons =
+            gdk::ModifierType::BUTTON1_MASK | gdk::ModifierType::BUTTON2_MASK | gdk::ModifierType::BUTTON3_MASK;
+        if !mods.intersects(buttons) && self.showing.get() != CardKind::Mouse {
+            let weak = Rc::downgrade(self);
+            let id = glib::timeout_add_local_once(Duration::from_millis(HOVER_DELAY_MS), move || {
+                if let Some(h) = weak.upgrade() {
+                    h.hover_timer.take();
+                    h.on_hover_timer();
+                }
+            });
+            self.hover_timer.replace(Some(id));
+        }
     }
 }
 
@@ -850,7 +862,7 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
         weak,
         move |ctrl, x, y| {
             if let Some(h) = weak.upgrade() {
-                on_motion(&h, ctrl.current_event_state(), x, y);
+                h.on_motion(ctrl.current_event_state(), x, y);
             }
         }
     ));
@@ -918,7 +930,7 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
         weak,
         move |_, _, text| {
             if let Some(h) = weak.upgrade() {
-                on_insert_text(&h, text.as_bytes(), text.len() as i32);
+                h.on_insert_text(text.as_bytes(), text.len() as i32);
             }
         }
     ));
@@ -930,7 +942,7 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
             weak,
             move |_| {
                 if let Some(h) = weak.upgrade().filter(|h| h.showing.get() == CardKind::Signature) {
-                    schedule_signature(&h);
+                    h.schedule_signature();
                 }
                 None
             }
@@ -941,7 +953,7 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
         weak,
         move |_| {
             if let Some(h) = weak.upgrade() {
-                on_cursor_moved(&h);
+                h.on_cursor_moved();
             }
         }
     ));

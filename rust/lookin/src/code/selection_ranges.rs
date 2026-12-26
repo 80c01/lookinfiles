@@ -2,7 +2,6 @@
 //! (code/selection_ranges.rs)
 #![forbid(unsafe_code)]
 
-use crate::code::code_symbol::code_is_word_char;
 use crate::code::code_symbol::CodeLang;
 
 /// SelectionRange: byte offsets, end excluded
@@ -58,7 +57,7 @@ struct Text<'a> {
 impl Text<'_> {
     fn word_char_at(&self, i: usize) -> bool {
         // g_utf8_get_char(): past the end reads as NUL
-        code_is_word_char(self.lang, get_char(self.bytes, i))
+        self.lang.is_word_char(get_char(self.bytes, i))
     }
 }
 
@@ -131,93 +130,95 @@ fn matching_closer(text: &[u8], open: usize) -> usize {
     }
 }
 
-/// The ranges around at, smallest first, each containing the one before
-fn compute(t: &Text, at: usize) -> Vec<SelectionRange> {
-    let text = t.bytes;
-    let len = text.len();
-    let at = at.min(len);
-    let mut all = Vec::new();
-    // The word
-    let (mut ws, mut we) = (at, at);
-    while ws > 0 {
-        // g_utf8_find_prev_char: back over continuation bytes
-        let mut p = ws - 1;
-        while p > 0 && text[p] & 0xC0 == 0x80 {
-            p -= 1;
-        }
-        if text[p] & 0xC0 == 0x80 || !t.word_char_at(p) {
-            break;
-        }
-        ws = p;
-    }
-    while we < len && t.word_char_at(we) {
-        we += utf8_skip(text[we]);
-    }
-    add(&mut all, ws, we, at);
-    // The line, without its indentation
-    let (mut ls, mut le) = (at, at);
-    while ls > 0 && text[ls - 1] != b'\n' {
-        ls -= 1;
-    }
-    while le < len && text[le] != b'\n' {
-        le += 1;
-    }
-    let mut indent = ls;
-    while indent < le && matches!(text[indent], b' ' | b'\t') {
-        indent += 1;
-    }
-    add(&mut all, indent, le, at);
-    // Brackets open at at, outermost first; strings skipped
-    let mut opens: Vec<usize> = Vec::new();
-    let mut i = 0;
-    while i < at {
-        let c = text[i];
-        if is_quote(c) {
-            let e = string_end(text, i);
-            if e > 0 && e < at {
-                i = e;
-            } else if e >= at {
-                add(&mut all, i + 1, e, at); // at is in this string
-                add(&mut all, i, e + 1, at);
+impl Text<'_> {
+    /// The ranges around at, smallest first, each containing the one before
+    fn compute(&self, at: usize) -> Vec<SelectionRange> {
+        let text = self.bytes;
+        let len = text.len();
+        let at = at.min(len);
+        let mut all = Vec::new();
+        // The word
+        let (mut ws, mut we) = (at, at);
+        while ws > 0 {
+            // g_utf8_find_prev_char: back over continuation bytes
+            let mut p = ws - 1;
+            while p > 0 && text[p] & 0xC0 == 0x80 {
+                p -= 1;
+            }
+            if text[p] & 0xC0 == 0x80 || !self.word_char_at(p) {
                 break;
             }
-        } else if closer_of(c) != 0 {
-            opens.push(i);
-        } else if matches!(c, b')' | b']' | b'}') {
-            if let Some(&o) = opens.last() {
-                if closer_of(text[o]) == c {
-                    opens.pop();
+            ws = p;
+        }
+        while we < len && self.word_char_at(we) {
+            we += utf8_skip(text[we]);
+        }
+        add(&mut all, ws, we, at);
+        // The line, without its indentation
+        let (mut ls, mut le) = (at, at);
+        while ls > 0 && text[ls - 1] != b'\n' {
+            ls -= 1;
+        }
+        while le < len && text[le] != b'\n' {
+            le += 1;
+        }
+        let mut indent = ls;
+        while indent < le && matches!(text[indent], b' ' | b'\t') {
+            indent += 1;
+        }
+        add(&mut all, indent, le, at);
+        // Brackets open at at, outermost first; strings skipped
+        let mut opens: Vec<usize> = Vec::new();
+        let mut i = 0;
+        while i < at {
+            let c = text[i];
+            if is_quote(c) {
+                let e = string_end(text, i);
+                if e > 0 && e < at {
+                    i = e;
+                } else if e >= at {
+                    add(&mut all, i + 1, e, at); // at is in this string
+                    add(&mut all, i, e + 1, at);
+                    break;
+                }
+            } else if closer_of(c) != 0 {
+                opens.push(i);
+            } else if matches!(c, b')' | b']' | b'}') {
+                if let Some(&o) = opens.last() {
+                    if closer_of(text[o]) == c {
+                        opens.pop();
+                    }
                 }
             }
+            i += 1;
         }
-        i += 1;
-    }
-    for &o in &opens {
-        let c = matching_closer(text, o);
-        if c < len {
-            add(&mut all, o + 1, c, at);
-            add(&mut all, o, c + 1, at);
-        }
-    }
-    add(&mut all, 0, len, at);
-    // Smallest first (then the later start), each containing the one before
-    all.sort_by(|x, y| (x.end - x.start).cmp(&(y.end - y.start)).then(y.start.cmp(&x.start)));
-    let mut out: Vec<SelectionRange> = Vec::new();
-    for r in all {
-        if let Some(last) = out.last() {
-            if r.start > last.start || r.end < last.end || r == *last {
-                continue;
+        for &o in &opens {
+            let c = matching_closer(text, o);
+            if c < len {
+                add(&mut all, o + 1, c, at);
+                add(&mut all, o, c + 1, at);
             }
         }
-        out.push(r);
+        add(&mut all, 0, len, at);
+        // Smallest first (then the later start), each containing the one before
+        all.sort_by(|x, y| (x.end - x.start).cmp(&(y.end - y.start)).then(y.start.cmp(&x.start)));
+        let mut out: Vec<SelectionRange> = Vec::new();
+        for r in all {
+            if let Some(last) = out.last() {
+                if r.start > last.start || r.end < last.end || r == *last {
+                    continue;
+                }
+            }
+            out.push(r);
+        }
+        out
     }
-    out
 }
 
 /// The ranges around byte at of a text in a language (CodeLang), smallest
 /// first
 pub fn selection_ranges_compute(text: &[u8], at: usize, lang: CodeLang) -> Vec<SelectionRange> {
-    compute(&Text { bytes: text, lang }, at)
+    (Text { bytes: text, lang }).compute(at)
 }
 
 /// The first range strictly holding start..end

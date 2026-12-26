@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 const CACHE_HEADER: &[u8] = b"LOOKIN-TAGS 1";
 
-use super::code_symbol::code_symbol_kind_in;
 pub use super::code_symbol::CodeSymbol;
 
 /// A symbol found by the index, with its file
@@ -365,42 +364,44 @@ fn atoi(s: &[u8]) -> i32 {
     glib::strtol(s).0 as i32
 }
 
-fn load_cache(index: &CodeTagsIndex, inner: &mut Inner) {
-    let Some(cache) = &index.cache_path else {
-        return;
-    };
-    let Ok(data) = std::fs::read(glib::path_from_bytes(cache)) else {
-        return;
-    };
-    // g_strsplit() of a C string: the text stops at a NUL, "" has no line
-    let text = glib::until_nul(&data);
-    if text.is_empty() {
-        return;
-    }
-    let mut lines = text.split(|&c| c == b'\n');
-    if lines.next() != Some(CACHE_HEADER) {
-        return;
-    }
-    let mut current: Option<Vec<u8>> = None;
-    for line in lines {
-        let f: Vec<&[u8]> = if line.is_empty() { Vec::new() } else { line.splitn(8, |&c| c == b'\t').collect() };
-        if f.len() == 4 && f[0] == b"F" {
-            let (mtime, size) = (glib::ascii_strtoll(f[1]).0, glib::ascii_strtoll(f[2]).0);
-            inner.files.insert(f[3], TagFile::new(f[3], mtime, size));
-            current = Some(f[3].to_vec());
-        } else if f.len() == 8 && f[0] == b"S" {
-            let Some(file) = current.as_deref().and_then(|c| inner.files.get_mut(c)) else {
-                continue;
-            };
-            let Some(kind) = SymbolKind::from_index(atoi(f[1])) else { continue };
-            let mut sym = CodeSymbol::new(f[5], kind, atoi(f[2]) != 0, atoi(f[3]), atoi(f[4]), f[6]);
-            if !f[7].is_empty() {
-                sym.signature = Some(glib::lossy(f[7]));
-            }
-            file.symbols.push(Arc::new(sym));
+impl CodeTagsIndex {
+    fn load_cache(&self, inner: &mut Inner) {
+        let Some(cache) = &self.cache_path else {
+            return;
+        };
+        let Ok(data) = std::fs::read(glib::path_from_bytes(cache)) else {
+            return;
+        };
+        // g_strsplit() of a C string: the text stops at a NUL, "" has no line
+        let text = glib::until_nul(&data);
+        if text.is_empty() {
+            return;
         }
+        let mut lines = text.split(|&c| c == b'\n');
+        if lines.next() != Some(CACHE_HEADER) {
+            return;
+        }
+        let mut current: Option<Vec<u8>> = None;
+        for line in lines {
+            let f: Vec<&[u8]> = if line.is_empty() { Vec::new() } else { line.splitn(8, |&c| c == b'\t').collect() };
+            if f.len() == 4 && f[0] == b"F" {
+                let (mtime, size) = (glib::ascii_strtoll(f[1]).0, glib::ascii_strtoll(f[2]).0);
+                inner.files.insert(f[3], TagFile::new(f[3], mtime, size));
+                current = Some(f[3].to_vec());
+            } else if f.len() == 8 && f[0] == b"S" {
+                let Some(file) = current.as_deref().and_then(|c| inner.files.get_mut(c)) else {
+                    continue;
+                };
+                let Some(kind) = SymbolKind::from_index(atoi(f[1])) else { continue };
+                let mut sym = CodeSymbol::new(f[5], kind, atoi(f[2]) != 0, atoi(f[3]), atoi(f[4]), f[6]);
+                if !f[7].is_empty() {
+                    sym.signature = Some(glib::lossy(f[7]));
+                }
+                file.symbols.push(Arc::new(sym));
+            }
+        }
+        inner.names_dirty = true;
     }
-    inner.names_dirty = true;
 }
 
 /// g_mkdir_with_parents(path, mode)
@@ -414,38 +415,38 @@ fn mkdirs(path: &std::path::Path, mode: u32) {
     let _ = b.create(path);
 }
 
-fn save_cache(index: &CodeTagsIndex, inner: &Inner) {
-    let Some(cache) = &index.cache_path else {
-        return;
-    };
-    let mut out = CACHE_HEADER.to_vec();
-    out.push(b'\n');
-    for (key, f) in inner.files.entries() {
-        out.extend_from_slice(format!("F\t{}\t{}\t", f.mtime, f.size).as_bytes());
-        out.extend_from_slice(&cache_field(&key));
-        out.push(b'\n');
-        for s in &f.symbols {
-            out.extend_from_slice(
-                format!("S\t{}\t{}\t{}\t{}\t", s.kind as i32, s.declaration as u8, s.line, s.column).as_bytes(),
-            );
-            // %s: a field stops at a NUL
-            for (k, field) in [Some(&s.name), Some(&s.text), s.signature.as_ref()].into_iter().enumerate() {
-                if k > 0 {
-                    out.push(b'\t');
-                }
-                out.extend_from_slice(&cache_field(field.map_or(&b""[..], |c| c.as_bytes())));
-            }
-            out.push(b'\n');
-        }
-    }
-    let cache = glib::path_from_bytes(cache);
-    if let Some(dir) = cache.parent() {
-        mkdirs(dir, 0o700);
-    }
-    let _ = gtk4::glib::file_set_contents(&cache, &out);
-}
-
 impl CodeTagsIndex {
+    fn save_cache(&self, inner: &Inner) {
+        let Some(cache) = &self.cache_path else {
+            return;
+        };
+        let mut out = CACHE_HEADER.to_vec();
+        out.push(b'\n');
+        for (key, f) in inner.files.entries() {
+            out.extend_from_slice(format!("F\t{}\t{}\t", f.mtime, f.size).as_bytes());
+            out.extend_from_slice(&cache_field(&key));
+            out.push(b'\n');
+            for s in &f.symbols {
+                out.extend_from_slice(
+                    format!("S\t{}\t{}\t{}\t{}\t", s.kind as i32, s.declaration as u8, s.line, s.column).as_bytes(),
+                );
+                // %s: a field stops at a NUL
+                for (k, field) in [Some(&s.name), Some(&s.text), s.signature.as_ref()].into_iter().enumerate() {
+                    if k > 0 {
+                        out.push(b'\t');
+                    }
+                    out.extend_from_slice(&cache_field(field.map_or(&b""[..], |c| c.as_bytes())));
+                }
+                out.push(b'\n');
+            }
+        }
+        let cache = glib::path_from_bytes(cache);
+        if let Some(dir) = cache.parent() {
+            mkdirs(dir, 0o700);
+        }
+        let _ = gtk4::glib::file_set_contents(&cache, &out);
+    }
+
     /// An index tagging with program (None: it cannot update), its tags
     /// kept in cache_path (read here)
     pub fn new(program: Option<&[u8]>, cache_path: Option<&[u8]>) -> CodeTagsIndex {
@@ -456,7 +457,7 @@ impl CodeTagsIndex {
         };
         {
             let mut inner = index.inner.lock().unwrap_or_else(|e| e.into_inner());
-            load_cache(&index, &mut inner);
+            index.load_cache(&mut inner);
         }
         index
     }
@@ -506,7 +507,7 @@ impl CodeTagsIndex {
         }
         if changed {
             inner.names_dirty = true;
-            save_cache(self, &inner);
+            self.save_cache(&inner);
         }
         ok
     }
@@ -514,8 +515,8 @@ impl CodeTagsIndex {
     /// The symbols named name
     pub fn lookup(&self, name: &[u8]) -> Vec<CodeTagsHit> {
         let mut inner = self.lock();
-        rebuild_names(&mut inner);
-        inner.names.get(name).map_or_else(Vec::new, |refs| refs.iter().map(hit).collect())
+        inner.rebuild_names();
+        inner.names.get(name).map_or_else(Vec::new, |refs| refs.iter().map(TagRef::hit).collect())
     }
 
     /// Up to limit symbols of the kinds (bits) whose name starts with
@@ -523,7 +524,7 @@ impl CodeTagsIndex {
     pub fn search(&self, prefix: &[u8], kinds: u32, limit: u32) -> Vec<CodeTagsHit> {
         let mut out = Vec::new();
         let mut inner = self.lock();
-        rebuild_names(&mut inner);
+        inner.rebuild_names();
         'names: for (key, refs) in inner.names.entries() {
             if out.len() as u32 >= limit {
                 break;
@@ -535,8 +536,8 @@ impl CodeTagsIndex {
                 if out.len() as u32 >= limit {
                     break 'names;
                 }
-                if code_symbol_kind_in(r.symbol.kind, kinds) {
-                    out.push(hit(r));
+                if r.symbol.kind.is_in(kinds) {
+                    out.push(r.hit());
                 }
             }
         }
@@ -549,7 +550,7 @@ impl CodeTagsIndex {
     pub fn count(&self, prefix: &[u8], skip: &dyn Fn(&[u8]) -> bool, counts: &mut [u32]) -> u32 {
         let mut total = 0;
         let mut inner = self.lock();
-        rebuild_names(&mut inner);
+        inner.rebuild_names();
         for (key, refs) in inner.names.entries() {
             if !has_prefix_nocase(&key, prefix) {
                 continue;
@@ -643,27 +644,31 @@ fn mtime_seconds(meta: &std::fs::Metadata) -> i64 {
     }
 }
 
-fn rebuild_names(inner: &mut Inner) {
-    if !inner.names_dirty {
-        return;
-    }
-    let Inner { files, names, .. } = inner;
-    names.clear();
-    for (_, file) in files.entries() {
-        for s in &file.symbols {
-            let r = TagRef { path: file.path.clone(), symbol: s.clone() };
-            let name = s.name.as_bytes();
-            match names.get_mut(name) {
-                Some(refs) => refs.push(r),
-                None => names.insert(name, vec![r]),
+impl Inner {
+    fn rebuild_names(&mut self) {
+        if !self.names_dirty {
+            return;
+        }
+        let Inner { files, names, .. } = self;
+        names.clear();
+        for (_, file) in files.entries() {
+            for s in &file.symbols {
+                let r = TagRef { path: file.path.clone(), symbol: s.clone() };
+                let name = s.name.as_bytes();
+                match names.get_mut(name) {
+                    Some(refs) => refs.push(r),
+                    None => names.insert(name, vec![r]),
+                }
             }
         }
+        self.names_dirty = false;
     }
-    inner.names_dirty = false;
 }
 
-fn hit(r: &TagRef) -> CodeTagsHit {
-    CodeTagsHit { path: r.path.as_ref().to_owned(), symbol: (*r.symbol).clone() }
+impl TagRef {
+    fn hit(&self) -> CodeTagsHit {
+        CodeTagsHit { path: self.path.as_ref().to_owned(), symbol: (*self.symbol).clone() }
+    }
 }
 
 /// g_ascii_strncasecmp(key, low, strlen(low)) == 0

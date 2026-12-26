@@ -2,7 +2,6 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_symbol::CodeLang;
-use crate::code::code_symbol::*;
 use crate::glib::{self, path_bytes, path_from_bytes};
 
 /// A language's key in lsp.ini and its candidate command lines, best first
@@ -41,13 +40,15 @@ const SERVERS: [ServerDefaults; 22] = [
     ServerDefaults { lang: CodeLang::Latex, key: "latex", defaults: &["texlab"] },
 ];
 
-fn defaults_of(lang: CodeLang) -> Option<&'static ServerDefaults> {
-    SERVERS.iter().find(|d| d.lang == lang)
-}
+impl CodeLang {
+    fn server_defaults(self) -> Option<&'static ServerDefaults> {
+        SERVERS.iter().find(|d| d.lang == self)
+    }
 
-/// The key of lang in lsp.ini ("", "python"...), None without a server
-pub fn lsp_config_key(lang: CodeLang) -> Option<&'static str> {
-    defaults_of(lang).map(|d| d.key)
+    /// The key of lang in lsp.ini ("", "python"...), None without a server
+    pub fn server_key(self) -> Option<&'static str> {
+        self.server_defaults().map(|d| d.key)
+    }
 }
 
 /// The argv of a shell command line (g_shell_parse_argv), up to a NUL byte
@@ -79,38 +80,42 @@ fn configured(config_path: Option<&[u8]>, key: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// The configured line for lang (C++ and Objective-C fall back to "")
-fn configured_line(d: &ServerDefaults, lang: CodeLang, config_path: Option<&[u8]>) -> Option<Vec<u8>> {
-    configured(config_path, d.key).or_else(|| {
-        let c_family = code_lang_family(lang) == CodeLang::C && lang != CodeLang::C;
-        if c_family {
-            configured(config_path, "c")
-        } else {
-            None
-        }
-    })
-}
-
-/// The command lines to try for lang, best first (for a remote machine):
-/// the configured one, else the defaults; None when there is no server or
-/// it is disabled
-pub fn lsp_config_command_lines(lang: CodeLang, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
-    let d = defaults_of(lang)?;
-    match configured_line(d, lang, config_path) {
-        Some(line) if line.is_empty() => None,
-        Some(line) => Some(vec![line]),
-        None => Some(d.defaults.iter().map(|s| s.as_bytes().to_vec()).collect()),
+impl ServerDefaults {
+    /// The configured line for lang (C++ and Objective-C fall back to "")
+    fn configured_line(&self, lang: CodeLang, config_path: Option<&[u8]>) -> Option<Vec<u8>> {
+        configured(config_path, self.key).or_else(|| {
+            let c_family = lang.family() == CodeLang::C && lang != CodeLang::C;
+            if c_family {
+                configured(config_path, "c")
+            } else {
+                None
+            }
+        })
     }
 }
 
-/// The argv of the server of lang: the configured command line, else the
-/// first default installed, its program as a full path; None when none is
-pub fn lsp_config_command(lang: CodeLang, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
-    let d = defaults_of(lang)?;
-    match configured_line(d, lang, config_path) {
-        Some(line) if line.is_empty() => None,
-        Some(line) => installed(&line),
-        None => d.defaults.iter().find_map(|l| installed(l.as_bytes())),
+impl CodeLang {
+    /// The command lines to try for lang, best first (for a remote machine):
+    /// the configured one, else the defaults; None when there is no server or
+    /// it is disabled
+    pub fn server_command_lines(self, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
+        let d = self.server_defaults()?;
+        match d.configured_line(self, config_path) {
+            Some(line) if line.is_empty() => None,
+            Some(line) => Some(vec![line]),
+            None => Some(d.defaults.iter().map(|s| s.as_bytes().to_vec()).collect()),
+        }
+    }
+
+    /// The argv of the server of lang: the configured command line, else the
+    /// first default installed, its program as a full path; None when none is
+    pub fn server_command(self, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
+        let d = self.server_defaults()?;
+        match d.configured_line(self, config_path) {
+            Some(line) if line.is_empty() => None,
+            Some(line) => installed(&line),
+            None => d.defaults.iter().find_map(|l| installed(l.as_bytes())),
+        }
     }
 }
 

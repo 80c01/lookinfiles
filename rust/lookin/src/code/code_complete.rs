@@ -7,9 +7,9 @@
 //! the tab's view.
 
 use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
+use crate::code::code_symbol::code_lang_from_name;
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::SymbolKind;
-use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;
 use crate::code::lsp_protocol::LspCompletionList;
 use crate::core::app_types::App;
@@ -120,20 +120,22 @@ fn comp_of(tab: &Tab) -> Option<C> {
     view_of(tab).and_then(|v| comp_of_view(&v))
 }
 
-fn kind_short(k: SymbolKind) -> &'static str {
-    match k {
-        SymbolKind::Function => "fn",
-        SymbolKind::Method => "mtd",
-        SymbolKind::Macro => "mac",
-        SymbolKind::Type => "typ",
-        SymbolKind::Class => "cls",
-        SymbolKind::Variable => "var",
-        SymbolKind::Constant => "cst",
-        SymbolKind::Field => "fld",
-        SymbolKind::Module => "mod",
-        SymbolKind::Target => "tgt",
-        SymbolKind::Label => "lbl",
-        SymbolKind::Reference => "bib",
+impl SymbolKind {
+    fn short_name(self) -> &'static str {
+        match self {
+            SymbolKind::Function => "fn",
+            SymbolKind::Method => "mtd",
+            SymbolKind::Macro => "mac",
+            SymbolKind::Type => "typ",
+            SymbolKind::Class => "cls",
+            SymbolKind::Variable => "var",
+            SymbolKind::Constant => "cst",
+            SymbolKind::Field => "fld",
+            SymbolKind::Module => "mod",
+            SymbolKind::Target => "tgt",
+            SymbolKind::Label => "lbl",
+            SymbolKind::Reference => "bib",
+        }
     }
 }
 
@@ -220,7 +222,7 @@ impl CodeComplete {
         let text = text.as_bytes();
         let lang = self.lang();
         let mut start = col.min(text.len() as i32);
-        while start > 0 && code_is_word_char(lang, u32::from(text[start as usize - 1])) {
+        while start > 0 && lang.is_word_char(u32::from(text[start as usize - 1])) {
             start -= 1;
         }
         Prefix { text: text[start as usize..].to_vec(), line, start_col: start, cur_col: col }
@@ -278,49 +280,51 @@ fn clamped_iter(buf: &gtk4::TextBuffer, line: i32, col: i32, lines: i32) -> gtk4
     it
 }
 
-fn apply_selected(cc: &C) {
-    if !cc.visible.get() {
-        return;
-    }
-    let Some(buf) = cc.buffer() else { return };
-    let Some(obj) = cc.ui().and_then(|ui| ui.selection.selected_item()) else {
-        cc.hide();
-        return;
-    };
-    let (edit, text) = {
-        let it = item_of(&obj);
-        match (&it.edit_text, it.has_edit) {
-            (Some(t), true) => {
-                (Some((it.edit_start_line, it.edit_start_col, it.edit_end_line, it.edit_end_col)), t.clone())
+impl CodeComplete {
+    fn apply_selected(self: &Rc<Self>) {
+        if !self.visible.get() {
+            return;
+        }
+        let Some(buf) = self.buffer() else { return };
+        let Some(obj) = self.ui().and_then(|ui| ui.selection.selected_item()) else {
+            self.hide();
+            return;
+        };
+        let (edit, text) = {
+            let it = item_of(&obj);
+            match (&it.edit_text, it.has_edit) {
+                (Some(t), true) => {
+                    (Some((it.edit_start_line, it.edit_start_col, it.edit_end_line, it.edit_end_col)), t.clone())
+                }
+                _ => (None, nonempty(&it.insert_text).unwrap_or(&it.label).to_owned()),
             }
-            _ => (None, nonempty(&it.insert_text).unwrap_or(&it.label).to_owned()),
+        };
+        let text = String::from_utf8_lossy(text.as_bytes()).into_owned();
+        self.applying.set(true);
+        buf.begin_user_action();
+        if let Some((sl, sc, el, ec)) = edit {
+            let lines = buf.line_count();
+            let mut s = clamped_iter(&buf, sl, sc, lines);
+            // Extend end to current cursor if user typed extra characters since request
+            let cur = buf.iter_at_mark(&buf.get_insert());
+            let mut e = clamped_iter(&buf, el, ec, lines);
+            if cur.line() == e.line() && cur > e {
+                e = cur;
+            }
+            buf.delete(&mut s, &mut e);
+            buf.insert(&mut s, &text);
+        } else {
+            let p = self.current_prefix(&buf);
+            let mut s = buf.iter_at_line(p.line).unwrap_or_else(|| buf.end_iter());
+            s.set_line_index(p.start_col);
+            let mut e = buf.iter_at_mark(&buf.get_insert());
+            buf.delete(&mut s, &mut e);
+            buf.insert(&mut s, &text);
         }
-    };
-    let text = String::from_utf8_lossy(text.as_bytes()).into_owned();
-    cc.applying.set(true);
-    buf.begin_user_action();
-    if let Some((sl, sc, el, ec)) = edit {
-        let lines = buf.line_count();
-        let mut s = clamped_iter(&buf, sl, sc, lines);
-        // Extend end to current cursor if user typed extra characters since request
-        let cur = buf.iter_at_mark(&buf.get_insert());
-        let mut e = clamped_iter(&buf, el, ec, lines);
-        if cur.line() == e.line() && cur > e {
-            e = cur;
-        }
-        buf.delete(&mut s, &mut e);
-        buf.insert(&mut s, &text);
-    } else {
-        let p = cc.current_prefix(&buf);
-        let mut s = buf.iter_at_line(p.line).unwrap_or_else(|| buf.end_iter());
-        s.set_line_index(p.start_col);
-        let mut e = buf.iter_at_mark(&buf.get_insert());
-        buf.delete(&mut s, &mut e);
-        buf.insert(&mut s, &text);
+        buf.end_user_action();
+        self.applying.set(false);
+        self.hide();
     }
-    buf.end_user_action();
-    cc.applying.set(false);
-    cc.hide();
 }
 
 /// The rows: kind, label, detail
@@ -355,7 +359,7 @@ fn factory() -> gtk4::SignalListItemFactory {
         let Some(label) = kind.next_sibling().and_downcast::<gtk4::Label>() else { return };
         let Some(detail) = bx.last_child().and_downcast::<gtk4::Label>() else { return };
         let it = item_of(&obj);
-        kind.set_text(kind_short(it.kind));
+        kind.set_text(it.kind.short_name());
         label.set_text(it.label.as_str());
         match nonempty(&it.detail) {
             Some(d) => {
@@ -373,235 +377,237 @@ fn factory() -> gtk4::SignalListItemFactory {
     factory
 }
 
-fn ensure_popover(cc: &C) -> Option<Ui> {
-    if let Some(ui) = cc.ui() {
-        return Some(ui);
-    }
-    let container = (*cc.tab()?).container()?;
-    ensure_css();
-
-    let popover = gtk4::Popover::new();
-    popover.add_css_class("code-complete-popover");
-    popover.set_autohide(false);
-    popover.set_has_arrow(false);
-    popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_can_focus(false);
-    popover.set_parent(&container);
-
-    let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let store = gio::ListStore::new::<glib::BoxedAnyObject>();
-    let selection = gtk4::SingleSelection::new(Some(store.clone()));
-    let weak = Rc::downgrade(cc);
-    selection.connect_selected_item_notify(glib::clone!(
-        #[strong]
-        weak,
-        move |_| {
-            if let Some(cc) = weak.upgrade() {
-                cc.update_doc_footer();
-            }
+impl CodeComplete {
+    fn ensure_popover(self: &Rc<Self>) -> Option<Ui> {
+        if let Some(ui) = self.ui() {
+            return Some(ui);
         }
-    ));
+        let container = (*self.tab()?).container()?;
+        ensure_css();
 
-    let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
-    list.set_can_focus(false);
-    list.connect_activate(glib::clone!(
-        #[strong]
-        weak,
-        move |_, pos| {
-            if let Some(cc) = weak.upgrade() {
-                if let Some(ui) = cc.ui() {
-                    ui.selection.set_selected(pos);
+        let popover = gtk4::Popover::new();
+        popover.add_css_class("code-complete-popover");
+        popover.set_autohide(false);
+        popover.set_has_arrow(false);
+        popover.set_position(gtk4::PositionType::Bottom);
+        popover.set_can_focus(false);
+        popover.set_parent(&container);
+
+        let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let selection = gtk4::SingleSelection::new(Some(store.clone()));
+        let weak = Rc::downgrade(self);
+        selection.connect_selected_item_notify(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(cc) = weak.upgrade() {
+                    cc.update_doc_footer();
                 }
-                apply_selected(&cc);
             }
-        }
-    ));
+        ));
 
-    let scroll = gtk4::ScrolledWindow::new();
-    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
-    scroll.set_propagate_natural_height(true);
-    scroll.set_max_content_height(240);
-    scroll.set_size_request(360, -1);
-    scroll.set_child(Some(&list));
-    vbox.append(&scroll);
-
-    let doc_label = gtk4::Label::new(None);
-    doc_label.add_css_class("code-complete-doc");
-    doc_label.set_xalign(0.0);
-    doc_label.set_wrap(true);
-    doc_label.set_lines(2);
-    doc_label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    doc_label.set_max_width_chars(50);
-    doc_label.set_visible(false);
-    vbox.append(&doc_label);
-
-    popover.set_child(Some(&vbox));
-    let ui = Ui { popover, list, doc_label, store, selection };
-    cc.ui.replace(Some(ui.clone()));
-    Some(ui)
-}
-
-fn position_and_show(cc: &C, ui: &Ui) {
-    let (Some(view), Some(buf)) = (cc.view(), cc.buffer()) else { return };
-    let Some(container) = cc.tab().and_then(|t| t.container()) else { return };
-    let it = buf.iter_at_mark(&buf.get_insert());
-    let r = view.iter_location(&it);
-    let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
-    let Some(at) = view.compute_point(&container, &graphene::Point::new(wx as f32, wy as f32)) else {
-        cc.hide();
-        return;
-    };
-    ui.popover.set_pointing_to(Some(&gdk::Rectangle::new(
-        at.x() as i32,
-        at.y() as i32,
-        r.width().max(1),
-        r.height().max(1),
-    )));
-    if !cc.visible.get() {
-        cc.visible.set(true);
-        ui.popover.popup();
-    }
-}
-
-fn refilter_and_present(cc: &C, prefix: &[u8]) {
-    if cc.all_items.borrow().is_empty() {
-        cc.hide();
-        return;
-    }
-    let Some(ui) = ensure_popover(cc) else { return };
-    let plow = prefix.to_ascii_lowercase();
-    let mut ranked: Vec<(glib::BoxedAnyObject, i32)> = Vec::new();
-    for obj in cc.all_items.borrow().iter() {
-        let it = item_of(obj.upcast_ref());
-        let f = nonempty(&it.filter_text).unwrap_or(&it.label).as_bytes();
-        let rank = if prefix.is_empty() || f.starts_with(prefix) {
-            0
-        } else {
-            let flow = f.to_ascii_lowercase();
-            if flow.starts_with(&plow) {
-                1
-            } else if flow.windows(plow.len()).any(|w| w == &plow[..]) {
-                2
-            } else {
-                -1
+        let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
+        list.set_can_focus(false);
+        list.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |_, pos| {
+                if let Some(cc) = weak.upgrade() {
+                    if let Some(ui) = cc.ui() {
+                        ui.selection.set_selected(pos);
+                    }
+                    cc.apply_selected();
+                }
             }
+        ));
+
+        let scroll = gtk4::ScrolledWindow::new();
+        scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+        scroll.set_propagate_natural_height(true);
+        scroll.set_max_content_height(240);
+        scroll.set_size_request(360, -1);
+        scroll.set_child(Some(&list));
+        vbox.append(&scroll);
+
+        let doc_label = gtk4::Label::new(None);
+        doc_label.add_css_class("code-complete-doc");
+        doc_label.set_xalign(0.0);
+        doc_label.set_wrap(true);
+        doc_label.set_lines(2);
+        doc_label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        doc_label.set_max_width_chars(50);
+        doc_label.set_visible(false);
+        vbox.append(&doc_label);
+
+        popover.set_child(Some(&vbox));
+        let ui = Ui { popover, list, doc_label, store, selection };
+        self.ui.replace(Some(ui.clone()));
+        Some(ui)
+    }
+
+    fn position_and_show(self: &Rc<Self>, ui: &Ui) {
+        let (Some(view), Some(buf)) = (self.view(), self.buffer()) else { return };
+        let Some(container) = self.tab().and_then(|t| t.container()) else { return };
+        let it = buf.iter_at_mark(&buf.get_insert());
+        let r = view.iter_location(&it);
+        let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
+        let Some(at) = view.compute_point(&container, &graphene::Point::new(wx as f32, wy as f32)) else {
+            self.hide();
+            return;
         };
-        drop(it);
-        if rank >= 0 {
-            ranked.push((obj.clone(), rank));
+        ui.popover.set_pointing_to(Some(&gdk::Rectangle::new(
+            at.x() as i32,
+            at.y() as i32,
+            r.width().max(1),
+            r.height().max(1),
+        )));
+        if !self.visible.get() {
+            self.visible.set(true);
+            ui.popover.popup();
         }
     }
-    if ranked.is_empty() {
-        cc.hide();
-        return;
-    }
-    ranked.sort_by(|x, y| {
-        x.1.cmp(&y.1).then_with(|| item_of(x.0.upcast_ref()).sort_key().cmp(item_of(y.0.upcast_ref()).sort_key()))
-    });
-    ui.store.remove_all();
-    for (obj, _) in ranked.iter().take(MAX_COMP_ITEMS as usize) {
-        ui.store.append(obj);
-    }
-    ui.selection.set_selected(0);
-    cc.update_doc_footer();
-    position_and_show(cc, &ui);
-}
 
-fn show_buffer_fallback(cc: &C, prefix: &[u8]) {
-    let Some(buf) = cc.buffer() else { return };
-    let (s, e) = buf.bounds();
-    let text = buf.text(&s, &e, true);
-    let words = lsp_edit_buffer_identifiers(text.as_bytes(), cc.lang(), prefix, MAX_COMP_ITEMS);
-    cc.incomplete.set(false);
-    let items = words
-        .iter()
-        .map(|w| {
-            glib::BoxedAnyObject::new(Item { label: g::lossy(w), kind: SymbolKind::Variable, ..Default::default() })
-        })
-        .collect();
-    cc.all_items.replace(items);
-    refilter_and_present(cc, prefix);
-}
-
-fn on_lsp_completions(cc: &C, list: Option<&LspCompletionList>, manual: bool) {
-    cc.lsp_req_id.set(0);
-    if !cc.has_focus() {
-        return;
-    }
-    let Some(buf) = cc.buffer() else { return };
-    let p = cc.current_prefix(&buf);
-    if p.line != cc.anchor_line.get() {
-        cc.hide();
-        return;
-    }
-    let Some(list) = list.filter(|l| !l.items.is_empty()) else {
-        if manual && !p.text.is_empty() {
-            show_buffer_fallback(cc, &p.text);
-        } else {
-            cc.hide();
+    fn refilter_and_present(self: &Rc<Self>, prefix: &[u8]) {
+        if self.all_items.borrow().is_empty() {
+            self.hide();
+            return;
         }
-        return;
-    };
-    cc.incomplete.set(list.incomplete);
-    let items = list
-        .items
-        .iter()
-        .map(|src| {
-            glib::BoxedAnyObject::new(Item {
-                label: src.label.clone(),
-                detail: src.detail.clone(),
-                documentation: src.documentation.clone(),
-                insert_text: src.insert_text.clone(),
-                filter_text: src.filter_text.clone(),
-                sort_text: src.sort_text.clone(),
-                kind: src.kind,
-                has_edit: src.has_edit,
-                edit_start_line: src.edit_start_line,
-                edit_start_col: src.edit_start_col,
-                edit_end_line: src.edit_end_line,
-                edit_end_col: src.edit_end_col,
-                edit_text: src.edit_text.clone(),
+        let Some(ui) = self.ensure_popover() else { return };
+        let plow = prefix.to_ascii_lowercase();
+        let mut ranked: Vec<(glib::BoxedAnyObject, i32)> = Vec::new();
+        for obj in self.all_items.borrow().iter() {
+            let it = item_of(obj.upcast_ref());
+            let f = nonempty(&it.filter_text).unwrap_or(&it.label).as_bytes();
+            let rank = if prefix.is_empty() || f.starts_with(prefix) {
+                0
+            } else {
+                let flow = f.to_ascii_lowercase();
+                if flow.starts_with(&plow) {
+                    1
+                } else if flow.windows(plow.len()).any(|w| w == &plow[..]) {
+                    2
+                } else {
+                    -1
+                }
+            };
+            drop(it);
+            if rank >= 0 {
+                ranked.push((obj.clone(), rank));
+            }
+        }
+        if ranked.is_empty() {
+            self.hide();
+            return;
+        }
+        ranked.sort_by(|x, y| {
+            x.1.cmp(&y.1).then_with(|| item_of(x.0.upcast_ref()).sort_key().cmp(item_of(y.0.upcast_ref()).sort_key()))
+        });
+        ui.store.remove_all();
+        for (obj, _) in ranked.iter().take(MAX_COMP_ITEMS as usize) {
+            ui.store.append(obj);
+        }
+        ui.selection.set_selected(0);
+        self.update_doc_footer();
+        self.position_and_show(&ui);
+    }
+
+    fn show_buffer_fallback(self: &Rc<Self>, prefix: &[u8]) {
+        let Some(buf) = self.buffer() else { return };
+        let (s, e) = buf.bounds();
+        let text = buf.text(&s, &e, true);
+        let words = lsp_edit_buffer_identifiers(text.as_bytes(), self.lang(), prefix, MAX_COMP_ITEMS);
+        self.incomplete.set(false);
+        let items = words
+            .iter()
+            .map(|w| {
+                glib::BoxedAnyObject::new(Item { label: g::lossy(w), kind: SymbolKind::Variable, ..Default::default() })
             })
-        })
-        .collect();
-    cc.all_items.replace(items);
-    refilter_and_present(cc, &p.text);
-}
-
-fn start_completion(cc: &C, trigger_char: Option<&str>, manual: bool) {
-    let Some(buf) = cc.buffer() else { return };
-    cc.cancel_pending();
-    cc.serial.set(cc.serial.get().wrapping_add(1));
-
-    let p = cc.current_prefix(&buf);
-    cc.anchor_line.set(p.line);
-    cc.prefix_start_col.set(p.start_col);
-
-    let (weak, serial) = (Rc::downgrade(cc), cc.serial.get());
-    let func = Box::new(move |_app, _tab: &Tab, list: Option<&LspCompletionList>| {
-        if let Some(cc) = weak.upgrade().filter(|c| c.serial.get() == serial) {
-            on_lsp_completions(&cc, list, manual);
-        }
-    });
-    let id = cc.tab().map_or(0, |t| code_intel_completion(cc.app, &t, p.line, p.cur_col, trigger_char, func));
-    if id > 0 {
-        cc.lsp_req_id.set(id);
-    } else if trigger_char.is_none() && (manual || p.text.len() >= 2) {
-        show_buffer_fallback(cc, &p.text);
+            .collect();
+        self.all_items.replace(items);
+        self.refilter_and_present(prefix);
     }
-}
 
-fn schedule(cc: &C, delay: u64) {
-    let weak = Rc::downgrade(cc);
-    let id = glib::timeout_add_local_once(Duration::from_millis(delay), move || {
-        let Some(cc) = weak.upgrade() else { return };
-        cc.timer.take();
-        let trig = cc.pending_trigger.take();
-        if cc.has_focus() {
-            start_completion(&cc, trig.as_deref(), false);
+    fn on_lsp_completions(self: &Rc<Self>, list: Option<&LspCompletionList>, manual: bool) {
+        self.lsp_req_id.set(0);
+        if !self.has_focus() {
+            return;
         }
-    });
-    cc.timer.replace(Some(id));
+        let Some(buf) = self.buffer() else { return };
+        let p = self.current_prefix(&buf);
+        if p.line != self.anchor_line.get() {
+            self.hide();
+            return;
+        }
+        let Some(list) = list.filter(|l| !l.items.is_empty()) else {
+            if manual && !p.text.is_empty() {
+                self.show_buffer_fallback(&p.text);
+            } else {
+                self.hide();
+            }
+            return;
+        };
+        self.incomplete.set(list.incomplete);
+        let items = list
+            .items
+            .iter()
+            .map(|src| {
+                glib::BoxedAnyObject::new(Item {
+                    label: src.label.clone(),
+                    detail: src.detail.clone(),
+                    documentation: src.documentation.clone(),
+                    insert_text: src.insert_text.clone(),
+                    filter_text: src.filter_text.clone(),
+                    sort_text: src.sort_text.clone(),
+                    kind: src.kind,
+                    has_edit: src.has_edit,
+                    edit_start_line: src.edit_start_line,
+                    edit_start_col: src.edit_start_col,
+                    edit_end_line: src.edit_end_line,
+                    edit_end_col: src.edit_end_col,
+                    edit_text: src.edit_text.clone(),
+                })
+            })
+            .collect();
+        self.all_items.replace(items);
+        self.refilter_and_present(&p.text);
+    }
+
+    fn start(self: &Rc<Self>, trigger_char: Option<&str>, manual: bool) {
+        let Some(buf) = self.buffer() else { return };
+        self.cancel_pending();
+        self.serial.set(self.serial.get().wrapping_add(1));
+
+        let p = self.current_prefix(&buf);
+        self.anchor_line.set(p.line);
+        self.prefix_start_col.set(p.start_col);
+
+        let (weak, serial) = (Rc::downgrade(self), self.serial.get());
+        let func = Box::new(move |_app, _tab: &Tab, list: Option<&LspCompletionList>| {
+            if let Some(cc) = weak.upgrade().filter(|c| c.serial.get() == serial) {
+                cc.on_lsp_completions(list, manual);
+            }
+        });
+        let id = self.tab().map_or(0, |t| code_intel_completion(self.app, &t, p.line, p.cur_col, trigger_char, func));
+        if id > 0 {
+            self.lsp_req_id.set(id);
+        } else if trigger_char.is_none() && (manual || p.text.len() >= 2) {
+            self.show_buffer_fallback(&p.text);
+        }
+    }
+
+    fn schedule(self: &Rc<Self>, delay: u64) {
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(Duration::from_millis(delay), move || {
+            let Some(cc) = weak.upgrade() else { return };
+            cc.timer.take();
+            let trig = cc.pending_trigger.take();
+            if cc.has_focus() {
+                cc.start(trig.as_deref(), false);
+            }
+        });
+        self.timer.replace(Some(id));
+    }
 }
 
 impl EditorTab {
@@ -618,7 +624,7 @@ impl EditorTab {
         if self.buffer().is_none() || self.mode.get() == EditorMode::Orgmode {
             return;
         }
-        start_completion(&cc, None, true);
+        cc.start(None, true);
     }
 
     /// Handle navigation / accept / dismiss keys while the popover is
@@ -638,7 +644,7 @@ impl EditorTab {
             return true;
         }
         if (key == Key::Tab || key == Key::ISO_Left_Tab || key == Key::Return || key == Key::KP_Enter) && !ctrl {
-            apply_selected(&cc);
+            cc.apply_selected();
             return true;
         }
         let invalid = gtk4::INVALID_LIST_POSITION;
@@ -671,84 +677,84 @@ impl EditorTab {
     }
 }
 
-fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
-    if text.len() != 1 {
-        return false;
-    }
-    let Some(srv) = cc.tab().and_then(|t| code_intel_completion_triggers(cc.app, &t)) else { return false };
-    // strchr() finds the terminating NUL too
-    text[0] == 0 || srv.contains(&text[0])
-}
-
-fn on_insert_text_after(cc: &C, text: &[u8]) {
-    let Some(tab) = cc.tab() else { return };
-    let (passive, mode) = (tab.view_passive.get(), tab.mode.get());
-    if cc.applying.get() || passive || !cc.has_focus() {
-        return;
-    }
-    if mode == EditorMode::Orgmode || !tab.code_nav_is_code() {
-        return;
-    }
-    if !cc.auto_allowed() {
-        return;
-    }
-    if text.is_empty() || text.len() > 4 || text.contains(&b'\n') {
-        cc.hide();
-        return;
-    }
-
-    if is_trigger_char(cc, text) {
-        cc.cancel_pending();
-        cc.pending_trigger.replace(Some(g::lossy(text)));
-        schedule(cc, TRIGGER_DELAY_MS);
-        return;
-    }
-
-    let Some(buf) = cc.buffer() else { return };
-    let p = cc.current_prefix(&buf);
-    if cc.visible.get()
-        && !cc.incomplete.get()
-        && p.line == cc.anchor_line.get()
-        && p.start_col == cc.prefix_start_col.get()
-        && !p.text.is_empty()
-    {
-        refilter_and_present(cc, &p.text);
-    } else if p.text.len() >= 2 {
-        cc.cancel_pending();
-        schedule(cc, AUTO_DELAY_MS);
-    } else if cc.visible.get() {
-        cc.hide();
-    }
-}
-
-fn on_delete_range_after(cc: &C) {
-    if cc.applying.get() || !cc.visible.get() {
-        return;
-    }
-    let Some(buf) = cc.buffer() else { return };
-    let p = cc.current_prefix(&buf);
-    if p.line != cc.anchor_line.get() || p.start_col != cc.prefix_start_col.get() || p.text.is_empty() {
-        cc.hide();
-    } else {
-        refilter_and_present(cc, &p.text);
-    }
-}
-
-fn on_cursor_moved(cc: &C) {
-    if cc.applying.get() || !cc.visible.get() {
-        return;
-    }
-    if !cc.auto_allowed() {
-        cc.hide();
-        return;
-    }
-    let Some(buf) = cc.buffer() else { return };
-    if buf.iter_at_mark(&buf.get_insert()).line() != cc.anchor_line.get() {
-        cc.hide();
-    }
-}
-
 impl CodeComplete {
+    fn is_trigger_char(&self, text: &[u8]) -> bool {
+        if text.len() != 1 {
+            return false;
+        }
+        let Some(srv) = self.tab().and_then(|t| code_intel_completion_triggers(self.app, &t)) else { return false };
+        // strchr() finds the terminating NUL too
+        text[0] == 0 || srv.contains(&text[0])
+    }
+
+    fn on_insert_text_after(self: &Rc<Self>, text: &[u8]) {
+        let Some(tab) = self.tab() else { return };
+        let (passive, mode) = (tab.view_passive.get(), tab.mode.get());
+        if self.applying.get() || passive || !self.has_focus() {
+            return;
+        }
+        if mode == EditorMode::Orgmode || !tab.code_nav_is_code() {
+            return;
+        }
+        if !self.auto_allowed() {
+            return;
+        }
+        if text.is_empty() || text.len() > 4 || text.contains(&b'\n') {
+            self.hide();
+            return;
+        }
+
+        if self.is_trigger_char(text) {
+            self.cancel_pending();
+            self.pending_trigger.replace(Some(g::lossy(text)));
+            self.schedule(TRIGGER_DELAY_MS);
+            return;
+        }
+
+        let Some(buf) = self.buffer() else { return };
+        let p = self.current_prefix(&buf);
+        if self.visible.get()
+            && !self.incomplete.get()
+            && p.line == self.anchor_line.get()
+            && p.start_col == self.prefix_start_col.get()
+            && !p.text.is_empty()
+        {
+            self.refilter_and_present(&p.text);
+        } else if p.text.len() >= 2 {
+            self.cancel_pending();
+            self.schedule(AUTO_DELAY_MS);
+        } else if self.visible.get() {
+            self.hide();
+        }
+    }
+
+    fn on_delete_range_after(self: &Rc<Self>) {
+        if self.applying.get() || !self.visible.get() {
+            return;
+        }
+        let Some(buf) = self.buffer() else { return };
+        let p = self.current_prefix(&buf);
+        if p.line != self.anchor_line.get() || p.start_col != self.prefix_start_col.get() || p.text.is_empty() {
+            self.hide();
+        } else {
+            self.refilter_and_present(&p.text);
+        }
+    }
+
+    fn on_cursor_moved(self: &Rc<Self>) {
+        if self.applying.get() || !self.visible.get() {
+            return;
+        }
+        if !self.auto_allowed() {
+            self.hide();
+            return;
+        }
+        let Some(buf) = self.buffer() else { return };
+        if buf.iter_at_mark(&buf.get_insert()).line() != self.anchor_line.get() {
+            self.hide();
+        }
+    }
+
     /// The view is going: no popover nor buffer handlers
     fn view_destroyed(&self) {
         self.cancel_pending();
@@ -871,7 +877,7 @@ pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFu
                     None => &[],
                 };
                 if let Some(cc) = weak.upgrade() {
-                    on_insert_text_after(&cc, text);
+                    cc.on_insert_text_after(text);
                 }
                 None
             }
@@ -885,7 +891,7 @@ pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFu
             weak,
             move |_| {
                 if let Some(cc) = weak.upgrade() {
-                    on_delete_range_after(&cc);
+                    cc.on_delete_range_after();
                 }
                 None
             }
@@ -896,7 +902,7 @@ pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFu
         weak,
         move |_| {
             if let Some(cc) = weak.upgrade() {
-                on_cursor_moved(&cc);
+                cc.on_cursor_moved();
             }
         }
     ));

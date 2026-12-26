@@ -21,7 +21,7 @@ use crate::code::lsp_actions::{
 };
 use crate::code::lsp_client::ClientState;
 use crate::code::lsp_client::LspClient;
-use crate::code::lsp_config::{lsp_config_command, lsp_config_command_lines, lsp_config_launch_script};
+use crate::code::lsp_config::lsp_config_launch_script;
 use crate::code::lsp_protocol::{
     lsp_byte_to_column, lsp_column_to_byte, lsp_params_completion, lsp_params_document, lsp_params_position,
     lsp_params_rename, lsp_params_workspace_symbol, lsp_parse_completions, lsp_parse_diagnostics, lsp_parse_hover,
@@ -209,9 +209,9 @@ fn commands_for(ci: &RefCell<CodeIntel>, tab: &Tab) -> Command {
     }
     let mut ci = ci.borrow_mut();
     if vfs_is_remote(&tab.path().unwrap_or_default()) {
-        cached(&mut ci.remote_commands, lang, lsp_config_command_lines)
+        cached(&mut ci.remote_commands, lang, CodeLang::server_command_lines)
     } else {
-        cached(&mut ci.commands, lang, lsp_config_command)
+        cached(&mut ci.commands, lang, CodeLang::server_command)
     }
 }
 
@@ -419,99 +419,101 @@ fn to_byte(app: App, path: &[u8], line: i32, column: i32, utf8: bool) -> i32 {
     index
 }
 
-fn utf8_positions(client: &LspClient) -> bool {
-    client.capabilities().is_some_and(|c| c.utf8_positions)
-}
-
-fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: &Weak<EditorTab>, func: Func) {
-    // Closed while the server answered: the answer is dropped
-    let Some(tab) = tab.upgrade() else { return };
-    let tab = &tab;
-    if !tab_alive(app, tab) {
-        return;
+impl LspClient {
+    fn utf8_positions(&self) -> bool {
+        self.capabilities().is_some_and(|c| c.utf8_positions)
     }
-    let utf8 = utf8_positions(client);
-    let answered = msg.is_some();
-    let result = msg.and_then(LspMessage::result);
-    let tab_canon = || canonical(&tab.path().unwrap_or_default());
-    match func {
-        Func::Locations(f) => {
-            let mut locs = answered.then(|| lsp_parse_locations(result));
-            for loc in locs.iter_mut().flatten() {
-                loc.column = to_byte(app, &loc.path, loc.line, loc.column, utf8);
-            }
-            f(app, tab, locs.as_deref());
+
+    fn on_answer(&self, msg: Option<&LspMessage>, app: App, tab: &Weak<EditorTab>, func: Func) {
+        // Closed while the server answered: the answer is dropped
+        let Some(tab) = tab.upgrade() else { return };
+        let tab = &tab;
+        if !tab_alive(app, tab) {
+            return;
         }
-        Func::Hover(f) => {
-            let text = if answered { lsp_parse_hover(result) } else { None };
-            f(app, tab, text.as_deref());
-        }
-        Func::Signature(f) => {
-            let sig = if answered { lsp_parse_signature_help(result) } else { None };
-            f(app, tab, sig.as_ref());
-        }
-        Func::Symbols(f) => {
-            let mut syms = answered.then(|| lsp_parse_symbols(result));
-            let path = tab_canon();
-            for s in syms.iter_mut().flatten() {
-                let p = s.path.as_ref().map_or(&path[..], |p| p);
-                s.column = to_byte(app, p, s.line, s.column, utf8);
-            }
-            f(app, tab, syms.as_deref());
-        }
-        Func::Completion(f) => {
-            let mut cl = answered.then(|| lsp_parse_completions(result));
-            let path = tab_canon();
-            for it in cl.iter_mut().flat_map(|cl| cl.items.iter_mut()) {
-                if !it.has_edit {
-                    continue;
+        let utf8 = self.utf8_positions();
+        let answered = msg.is_some();
+        let result = msg.and_then(LspMessage::result);
+        let tab_canon = || canonical(&tab.path().unwrap_or_default());
+        match func {
+            Func::Locations(f) => {
+                let mut locs = answered.then(|| lsp_parse_locations(result));
+                for loc in locs.iter_mut().flatten() {
+                    loc.column = to_byte(app, &loc.path, loc.line, loc.column, utf8);
                 }
-                it.edit_start_col = to_byte(app, &path, it.edit_start_line, it.edit_start_col, utf8);
-                it.edit_end_col = to_byte(app, &path, it.edit_end_line, it.edit_end_col, utf8);
+                f(app, tab, locs.as_deref());
             }
-            f(app, tab, cl.as_ref());
-        }
-        Func::PrepareRename(f) => {
-            let p = if answered { lsp_parse_prepare_rename(result) } else { Default::default() };
-            let ok = answered && p.ok;
-            let (sl, mut sc, el, mut ec) =
-                if answered { (p.start_line, p.start_col, p.end_line, p.end_col) } else { (-1, -1, -1, -1) };
-            if ok && sl >= 0 {
+            Func::Hover(f) => {
+                let text = if answered { lsp_parse_hover(result) } else { None };
+                f(app, tab, text.as_deref());
+            }
+            Func::Signature(f) => {
+                let sig = if answered { lsp_parse_signature_help(result) } else { None };
+                f(app, tab, sig.as_ref());
+            }
+            Func::Symbols(f) => {
+                let mut syms = answered.then(|| lsp_parse_symbols(result));
                 let path = tab_canon();
-                sc = to_byte(app, &path, sl, sc, utf8);
-                ec = to_byte(app, &path, el, ec, utf8);
+                for s in syms.iter_mut().flatten() {
+                    let p = s.path.as_ref().map_or(&path[..], |p| p);
+                    s.column = to_byte(app, p, s.line, s.column, utf8);
+                }
+                f(app, tab, syms.as_deref());
             }
-            f(
-                app,
-                tab,
-                PrepareRenameAnswer {
-                    ok,
-                    placeholder: p.placeholder.as_deref(),
-                    start_line: sl,
-                    start_col: sc,
-                    end_line: el,
-                    end_col: ec,
-                },
-            );
+            Func::Completion(f) => {
+                let mut cl = answered.then(|| lsp_parse_completions(result));
+                let path = tab_canon();
+                for it in cl.iter_mut().flat_map(|cl| cl.items.iter_mut()) {
+                    if !it.has_edit {
+                        continue;
+                    }
+                    it.edit_start_col = to_byte(app, &path, it.edit_start_line, it.edit_start_col, utf8);
+                    it.edit_end_col = to_byte(app, &path, it.edit_end_line, it.edit_end_col, utf8);
+                }
+                f(app, tab, cl.as_ref());
+            }
+            Func::PrepareRename(f) => {
+                let p = if answered { lsp_parse_prepare_rename(result) } else { Default::default() };
+                let ok = answered && p.ok;
+                let (sl, mut sc, el, mut ec) =
+                    if answered { (p.start_line, p.start_col, p.end_line, p.end_col) } else { (-1, -1, -1, -1) };
+                if ok && sl >= 0 {
+                    let path = tab_canon();
+                    sc = to_byte(app, &path, sl, sc, utf8);
+                    ec = to_byte(app, &path, el, ec, utf8);
+                }
+                f(
+                    app,
+                    tab,
+                    PrepareRenameAnswer {
+                        ok,
+                        placeholder: p.placeholder.as_deref(),
+                        start_line: sl,
+                        start_col: sc,
+                        end_line: el,
+                        end_col: ec,
+                    },
+                );
+            }
+            Func::Rename(f) => {
+                let edit = if answered { lsp_parse_workspace_edit(result) } else { None };
+                f(app, tab, edit.as_ref());
+            }
+            Func::TextEdits(f) => {
+                let edits = if answered { lsp_parse_text_edits(result) } else { None };
+                f(app, tab, answered, edits.as_deref(), utf8);
+            }
+            Func::CodeActions(f) => {
+                let actions = if answered { lsp_parse_code_actions(result) } else { None };
+                f(app, tab, actions.as_deref(), utf8);
+            }
+            Func::CodeAction(f) => {
+                let action = if answered { lsp_parse_code_action(result) } else { None };
+                f(app, tab, action.as_ref(), utf8);
+            }
+            Func::Result(f) => f(app, tab, result, utf8),
+            Func::None => {}
         }
-        Func::Rename(f) => {
-            let edit = if answered { lsp_parse_workspace_edit(result) } else { None };
-            f(app, tab, edit.as_ref());
-        }
-        Func::TextEdits(f) => {
-            let edits = if answered { lsp_parse_text_edits(result) } else { None };
-            f(app, tab, answered, edits.as_deref(), utf8);
-        }
-        Func::CodeActions(f) => {
-            let actions = if answered { lsp_parse_code_actions(result) } else { None };
-            f(app, tab, actions.as_deref(), utf8);
-        }
-        Func::CodeAction(f) => {
-            let action = if answered { lsp_parse_code_action(result) } else { None };
-            f(app, tab, action.as_ref(), utf8);
-        }
-        Func::Result(f) => f(app, tab, result, utf8),
-        Func::None => {}
     }
 }
 
@@ -535,27 +537,29 @@ enum Capability {
     ExecuteCommand,
 }
 
-fn has_capability(client: &LspClient, cap: Capability) -> bool {
-    if client.state() == ClientState::Starting {
-        return true;
-    }
-    let Some(c) = client.capabilities() else { return false };
-    match cap {
-        Capability::Definition => c.definition,
-        Capability::Declaration => c.declaration,
-        Capability::References => c.references,
-        Capability::Hover => c.hover,
-        Capability::Signature => c.signature_help,
-        Capability::Symbols => c.document_symbol,
-        Capability::WorkspaceSymbols => c.workspace_symbol,
-        Capability::Completion => c.completion,
-        Capability::Rename => c.rename,
-        Capability::PrepareRename => c.prepare_rename,
-        Capability::Formatting => c.formatting,
-        Capability::RangeFormatting => c.range_formatting,
-        Capability::CodeAction => c.code_action,
-        Capability::CodeActionResolve => c.code_action_resolve,
-        Capability::ExecuteCommand => c.execute_command,
+impl LspClient {
+    fn has_capability(&self, cap: Capability) -> bool {
+        if self.state() == ClientState::Starting {
+            return true;
+        }
+        let Some(c) = self.capabilities() else { return false };
+        match cap {
+            Capability::Definition => c.definition,
+            Capability::Declaration => c.declaration,
+            Capability::References => c.references,
+            Capability::Hover => c.hover,
+            Capability::Signature => c.signature_help,
+            Capability::Symbols => c.document_symbol,
+            Capability::WorkspaceSymbols => c.workspace_symbol,
+            Capability::Completion => c.completion,
+            Capability::Rename => c.rename,
+            Capability::PrepareRename => c.prepare_rename,
+            Capability::Formatting => c.formatting,
+            Capability::RangeFormatting => c.range_formatting,
+            Capability::CodeAction => c.code_action,
+            Capability::CodeActionResolve => c.code_action_resolve,
+            Capability::ExecuteCommand => c.execute_command,
+        }
     }
 }
 
@@ -574,7 +578,7 @@ fn usable_server(app: App, tab: &Tab, when: IntelState) -> Option<LspClient> {
 
 /// A server of tab with cap, as when asks
 fn server_with(app: App, tab: &Tab, when: IntelState, cap: Capability) -> Option<LspClient> {
-    usable_server(app, tab, when).filter(|s| has_capability(s, cap))
+    usable_server(app, tab, when).filter(|s| s.has_capability(cap))
 }
 
 /// The one way requests go out: the open tabs first, then method with
@@ -583,13 +587,13 @@ fn server_with(app: App, tab: &Tab, when: IntelState, cap: Capability) -> Option
 fn send_to(app: App, tab: &Tab, s: &LspClient, method: &str, params: &[u8], func: Func) -> i64 {
     sync_documents(app, s, tab);
     let weak = Rc::downgrade(tab);
-    let answer = Box::new(move |client: &LspClient, msg: Option<&LspMessage>| on_answer(client, msg, app, &weak, func));
+    let answer = Box::new(move |client: &LspClient, msg: Option<&LspMessage>| client.on_answer(msg, app, &weak, func));
     s.request(method, Some(crate::glib::until_nul(params)), Some(answer))
 }
 
 /// The server column of a byte index in line of path
 fn server_column(app: App, s: &LspClient, path: &[u8], line: i32, index: i32) -> i32 {
-    lsp_byte_to_column(&line_text(app, path, line), index, utf8_positions(s))
+    lsp_byte_to_column(&line_text(app, path, line), index, s.utf8_positions())
 }
 
 /// A request on a position of tab (line, byte index)
@@ -722,7 +726,7 @@ pub fn code_intel_supports_rename(app: App, tab: &Tab) -> bool {
 
 /// Whether tab's server counts bytes
 pub fn code_intel_utf8_positions(app: App, tab: &Tab) -> bool {
-    server_for(app, tab, false).is_some_and(|s| utf8_positions(&s))
+    server_for(app, tab, false).is_some_and(|s| s.utf8_positions())
 }
 
 /// Whether the symbol at line, byte index of tab can be renamed
@@ -787,7 +791,7 @@ pub fn code_intel_request_with(
     }
     let Some(s) = usable_server(app, tab, when) else { return 0 };
     let path = canonical(&tab.path().unwrap_or_default());
-    let Some(json) = params(&path, utf8_positions(&s)) else { return 0 };
+    let Some(json) = params(&path, s.utf8_positions()) else { return 0 };
     send_to(app, tab, &s, method, &json, Func::Result(func))
 }
 
@@ -904,7 +908,7 @@ fn on_server_request(app: App, client: &LspClient, msg: &LspMessage) -> Option<V
         return None;
     }
     let Some(edit) = lsp_parse_apply_edit(msg.params()) else { return Some(b"{\"applied\":false}".to_vec()) };
-    code_edits_apply(app, &edit, utf8_positions(client), None);
+    code_edits_apply(app, &edit, client.utf8_positions(), None);
     Some(b"{\"applied\":true}".to_vec())
 }
 
@@ -1004,7 +1008,7 @@ fn on_server_notify(app: App, client: &LspClient, msg: &LspMessage) {
         code_diag_forget(app, &canon);
         return;
     }
-    let utf8 = utf8_positions(client);
+    let utf8 = client.utf8_positions();
     for d in &mut diags {
         d.column = to_byte(app, &canon, d.line, d.column, utf8);
         d.end_column = to_byte(app, &canon, d.end_line, d.end_column, utf8);

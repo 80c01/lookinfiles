@@ -184,61 +184,64 @@ fn continuation(b: u8) -> bool {
     b & 0xC0 == 0x80
 }
 
-/// The markup of a row
-fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
-    if it.header {
-        let base = g::basename(&it.path).to_vec();
-        let icon_name = it.icon_name.clone().unwrap_or_else(|| g::lossy(&base));
-        if let Some(image) = icon.downcast_ref::<gtk4::Image>() {
-            file_type_image_update(image, &icon_name, false);
+impl Row {
+    /// The markup of a row
+    fn markup(&self, icon: &gtk4::Widget) -> Vec<u8> {
+        if self.header {
+            let base = g::basename(&self.path).to_vec();
+            let icon_name = self.icon_name.clone().unwrap_or_else(|| g::lossy(&base));
+            if let Some(image) = icon.downcast_ref::<gtk4::Image>() {
+                file_type_image_update(image, &icon_name, false);
+            }
+            let mut detail = self.shown.clone();
+            detail.extend_from_slice(format!(" · {}", self.count).as_bytes());
+            return [bold(self.title.as_deref().unwrap_or(&base)), b"  ".to_vec(), colored(PAL_FG_SUBTLE, &detail)]
+                .concat();
         }
-        let mut detail = it.shown.clone();
-        detail.extend_from_slice(format!(" · {}", it.count).as_bytes());
-        return [bold(it.title.as_deref().unwrap_or(&base)), b"  ".to_vec(), colored(PAL_FG_SUBTLE, &detail)].concat();
+        // Leading spaces dropped, the name in bold on a highlight; a long
+        // line (minified code) cut around it: a label lays out all it holds
+        let t = &self.text[..];
+        let mut skip = 0usize;
+        while skip < t.len() && t[skip] == b' ' && (skip as i32) < self.column {
+            skip += 1;
+        }
+        let line = &t[skip..];
+        let line_len = line.len() as i32;
+        let col = (self.column - skip as i32).clamp(0, line_len);
+        let len = self.length.clamp(0, line_len - col).min(SHOWN_MATCH_BYTES);
+        let mut from = (col - SHOWN_BEFORE_BYTES).max(0) as usize;
+        while from > 0 && from < line.len() && continuation(line[from]) {
+            from -= 1; // a character's start
+        }
+        let hit = col as usize;
+        let mut hit_end = hit + len as usize;
+        while hit_end < line.len() && continuation(line[hit_end]) {
+            hit_end += 1; // whole characters
+        }
+        let mut to = hit_end + (line_len - hit_end as i32).min(SHOWN_AFTER_BYTES) as usize;
+        while to < line.len() && continuation(line[to]) {
+            to += 1;
+        }
+        let before = &line[from.min(hit)..hit];
+        let name = &line[hit..hit_end];
+        let after = &line[hit_end..to];
+        let mut m = colored(PAL_FG_SUBTLE, format!("{:5}", self.line + 1).as_bytes());
+        m.extend_from_slice(b"  ");
+        if from > 0 {
+            m.extend_from_slice("…".as_bytes());
+        }
+        m.extend_from_slice(&g::markup_escape(before));
+        m.extend_from_slice(b"<span background=\"");
+        m.extend_from_slice(&g::markup_escape(palette_color(PAL_EDITOR_MATCH as i32).as_bytes()));
+        m.extend_from_slice(b"\">");
+        m.extend_from_slice(&bold(name));
+        m.extend_from_slice(b"</span>");
+        m.extend_from_slice(&g::markup_escape(after));
+        if to < line.len() {
+            m.extend_from_slice("…".as_bytes());
+        }
+        m
     }
-    // Leading spaces dropped, the name in bold on a highlight; a long
-    // line (minified code) cut around it: a label lays out all it holds
-    let t = &it.text[..];
-    let mut skip = 0usize;
-    while skip < t.len() && t[skip] == b' ' && (skip as i32) < it.column {
-        skip += 1;
-    }
-    let line = &t[skip..];
-    let line_len = line.len() as i32;
-    let col = (it.column - skip as i32).clamp(0, line_len);
-    let len = it.length.clamp(0, line_len - col).min(SHOWN_MATCH_BYTES);
-    let mut from = (col - SHOWN_BEFORE_BYTES).max(0) as usize;
-    while from > 0 && from < line.len() && continuation(line[from]) {
-        from -= 1; // a character's start
-    }
-    let hit = col as usize;
-    let mut hit_end = hit + len as usize;
-    while hit_end < line.len() && continuation(line[hit_end]) {
-        hit_end += 1; // whole characters
-    }
-    let mut to = hit_end + (line_len - hit_end as i32).min(SHOWN_AFTER_BYTES) as usize;
-    while to < line.len() && continuation(line[to]) {
-        to += 1;
-    }
-    let before = &line[from.min(hit)..hit];
-    let name = &line[hit..hit_end];
-    let after = &line[hit_end..to];
-    let mut m = colored(PAL_FG_SUBTLE, format!("{:5}", it.line + 1).as_bytes());
-    m.extend_from_slice(b"  ");
-    if from > 0 {
-        m.extend_from_slice("…".as_bytes());
-    }
-    m.extend_from_slice(&g::markup_escape(before));
-    m.extend_from_slice(b"<span background=\"");
-    m.extend_from_slice(&g::markup_escape(palette_color(PAL_EDITOR_MATCH as i32).as_bytes()));
-    m.extend_from_slice(b"\">");
-    m.extend_from_slice(&bold(name));
-    m.extend_from_slice(b"</span>");
-    m.extend_from_slice(&g::markup_escape(after));
-    if to < line.len() {
-        m.extend_from_slice("…".as_bytes());
-    }
-    m
 }
 
 /// The rows: a file-type icon (file headers only), then the text
@@ -266,7 +269,7 @@ fn factory() -> gtk4::SignalListItemFactory {
         bx.remove_css_class(if it.header { "ref-line" } else { "ref-file" });
         bx.add_css_class(if it.header { "ref-file" } else { "ref-line" });
         icon.set_visible(it.header);
-        set_markup(&label, &row_markup(&it, &icon));
+        set_markup(&label, &it.markup(&icon));
     });
     factory
 }
@@ -309,14 +312,19 @@ impl RefsPage {
     }
 }
 
-/// The back key of the global mode: Vim Ctrl-O, Emacs M-, Notepad Ctrl+Alt+-
-fn is_back_key(style: NavStyle, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
-    use gdk::ModifierType as M;
-    let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
-    match style {
-        NavStyle::Vim => mods == M::CONTROL_MASK && (keyval == gdk::Key::o || keyval == gdk::Key::O),
-        NavStyle::Emacs => mods == M::ALT_MASK && keyval == gdk::Key::comma,
-        _ => mods == (M::CONTROL_MASK | M::ALT_MASK) && (keyval == gdk::Key::minus || keyval == gdk::Key::KP_Subtract),
+impl NavStyle {
+    /// The back key of the global mode: Vim Ctrl-O, Emacs M-, Notepad Ctrl+Alt+-
+    fn is_back_key(self, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+        use gdk::ModifierType as M;
+        let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
+        match self {
+            NavStyle::Vim => mods == M::CONTROL_MASK && (keyval == gdk::Key::o || keyval == gdk::Key::O),
+            NavStyle::Emacs => mods == M::ALT_MASK && keyval == gdk::Key::comma,
+            _ => {
+                mods == (M::CONTROL_MASK | M::ALT_MASK)
+                    && (keyval == gdk::Key::minus || keyval == gdk::Key::KP_Subtract)
+            }
+        }
     }
 }
 
@@ -449,7 +457,7 @@ fn ensure_page(app: App, slot: Slot, title: &str) -> Option<Rc<RefsPage>> {
             let Some(rp) = weak.upgrade() else { return glib::Propagation::Proceed };
             let origin = rp.origin.borrow().clone();
             let back = app_nav_style(rp.app);
-            let Some(origin) = origin.filter(|_| is_back_key(back, keyval, state)) else {
+            let Some(origin) = origin.filter(|_| back.is_back_key(keyval, state)) else {
                 return glib::Propagation::Proceed;
             };
             rp.app.nav_prefix.set(NavPrefix::None);
@@ -489,45 +497,41 @@ fn ensure_page(app: App, slot: Slot, title: &str) -> Option<Rc<RefsPage>> {
     Some(rp)
 }
 
-/// Fill the page: a header row per file then the occurrences (grouped by
-/// file), their length (else length) bytes highlighted. Returns the files.
-fn fill_page(
-    rp: &RefsPage,
-    list: &[CodeReference],
-    root: Option<&[u8]>,
-    length: usize,
-    area: Option<SearchArea>,
-) -> u32 {
-    rp.store.remove_all();
-    *rp.area.borrow_mut() = area.clone();
-    let mut files = 0;
-    let mut header_path: Option<&[u8]> = None;
-    for (i, r) in list.iter().enumerate() {
-        if header_path != Some(&r.path) {
-            // Count first: rows are drawn as soon as they are added
-            let count = list[i..].iter().take_while(|x| x.path == r.path).count() as u32;
-            let mut d = Row { header: true, path: r.path.clone(), count, ..Default::default() };
-            if !describe(area.as_ref(), &r.path, &mut d) {
-                let path = &r.path;
-                let root = root.unwrap_or_default();
-                let n = root.len();
-                let rel = n > 0 && path.starts_with(root) && path.get(n) == Some(&b'/');
-                d.shown = if rel { &path[n + 1..] } else { path }.to_vec();
+impl RefsPage {
+    /// Fill the page: a header row per file then the occurrences (grouped by
+    /// file), their length (else length) bytes highlighted. Returns the files.
+    fn fill(&self, list: &[CodeReference], root: Option<&[u8]>, length: usize, area: Option<SearchArea>) -> u32 {
+        self.store.remove_all();
+        *self.area.borrow_mut() = area.clone();
+        let mut files = 0;
+        let mut header_path: Option<&[u8]> = None;
+        for (i, r) in list.iter().enumerate() {
+            if header_path != Some(&r.path) {
+                // Count first: rows are drawn as soon as they are added
+                let count = list[i..].iter().take_while(|x| x.path == r.path).count() as u32;
+                let mut d = Row { header: true, path: r.path.clone(), count, ..Default::default() };
+                if !describe(area.as_ref(), &r.path, &mut d) {
+                    let path = &r.path;
+                    let root = root.unwrap_or_default();
+                    let n = root.len();
+                    let rel = n > 0 && path.starts_with(root) && path.get(n) == Some(&b'/');
+                    d.shown = if rel { &path[n + 1..] } else { path }.to_vec();
+                }
+                self.store.append(&glib::BoxedAnyObject::new(d));
+                header_path = Some(&r.path);
+                files += 1;
             }
-            rp.store.append(&glib::BoxedAnyObject::new(d));
-            header_path = Some(&r.path);
-            files += 1;
+            self.store.append(&glib::BoxedAnyObject::new(Row {
+                path: r.path.clone(),
+                line: r.line,
+                column: r.column,
+                length: if r.length > 0 { r.length } else { length as i32 },
+                text: r.text.as_bytes().to_vec(),
+                ..Default::default()
+            }));
         }
-        rp.store.append(&glib::BoxedAnyObject::new(Row {
-            path: r.path.clone(),
-            line: r.line,
-            column: r.column,
-            length: if r.length > 0 { r.length } else { length as i32 },
-            text: r.text.as_bytes().to_vec(),
-            ..Default::default()
-        }));
+        files
     }
-    files
 }
 
 /// The area's title, detail and icon of a file header; false when it has
@@ -584,7 +588,7 @@ pub(crate) fn show_references(
         rp.origin_line.set(it.line());
         rp.origin_column.set(it.line_index());
     }
-    let files = fill_page(&rp, refs, root, name.len(), None);
+    let files = rp.fill(refs, root, name.len(), None);
     let n = refs.len() as u32;
     let b = bold(name);
     let (mut sentence, hint);
@@ -638,37 +642,39 @@ pub fn code_refs_show_searching(app: App, query: &[u8], root: Option<&[u8]>) {
     present_page(app, &rp, false);
 }
 
-/// Fill the Search page with the results, without showing it
-fn set_search(
-    rp: &RefsPage,
-    query: &[u8],
-    refs: &[CodeReference],
-    root: Option<&[u8]>,
-    how: &[u8],
-    note: Option<&[u8]>,
-    area: Option<SearchArea>,
-) {
-    let files = fill_page(rp, refs, root, query.len(), area);
-    let n = refs.len() as u32;
-    let b = bold(query);
-    let mut all = if n == 0 {
-        markup_sentence(&tr("No results for %s"), &[Arg::S(&b)])
-    } else {
-        let in_files = count_markup(&ntr("%u file", "%u files", files as u64), files);
-        // TRANSLATORS: "QUERY: 12 results in 3 files"
-        let format = ntr("%1$s: %2$u result in %3$s", "%1$s: %2$u results in %3$s", n as u64);
-        markup_sentence(&format, &[Arg::S(&b), Arg::U(n), Arg::S(&in_files)])
-    };
-    // Why the search stopped early first: the header is ellipsized
-    if let Some(note) = note {
+impl RefsPage {
+    /// Fill the Search page with the results, without showing it
+    fn set_search(
+        &self,
+        query: &[u8],
+        refs: &[CodeReference],
+        root: Option<&[u8]>,
+        how: &[u8],
+        note: Option<&[u8]>,
+        area: Option<SearchArea>,
+    ) {
+        let files = self.fill(refs, root, query.len(), area);
+        let n = refs.len() as u32;
+        let b = bold(query);
+        let mut all = if n == 0 {
+            markup_sentence(&tr("No results for %s"), &[Arg::S(&b)])
+        } else {
+            let in_files = count_markup(&ntr("%u file", "%u files", files as u64), files);
+            // TRANSLATORS: "QUERY: 12 results in 3 files"
+            let format = ntr("%1$s: %2$u result in %3$s", "%1$s: %2$u results in %3$s", n as u64);
+            markup_sentence(&format, &[Arg::S(&b), Arg::U(n), Arg::S(&in_files)])
+        };
+        // Why the search stopped early first: the header is ellipsized
+        if let Some(note) = note {
+            all.push(b' ');
+            all.extend_from_slice(&colored(PAL_WARNING, &["· ".as_bytes(), note].concat()));
+        }
+        let hint = if n > 0 { g::printf(&tr("%s; Enter opens"), &[Arg::S(how)]) } else { how.to_vec() };
         all.push(b' ');
-        all.extend_from_slice(&colored(PAL_WARNING, &["· ".as_bytes(), note].concat()));
+        all.extend_from_slice(&colored(PAL_FG_SUBTLE, &[&b"("[..], &hint, b")"].concat()));
+        set_markup(&self.header, &all);
+        self.header.set_tooltip_markup(Some(&String::from_utf8_lossy(&all)));
     }
-    let hint = if n > 0 { g::printf(&tr("%s; Enter opens"), &[Arg::S(how)]) } else { how.to_vec() };
-    all.push(b' ');
-    all.extend_from_slice(&colored(PAL_FG_SUBTLE, &[&b"("[..], &hint, b")"].concat()));
-    set_markup(&rp.header, &all);
-    rp.header.set_tooltip_markup(Some(&String::from_utf8_lossy(&all)));
 }
 
 /// Show the occurrences of query (grouped by file)
@@ -682,7 +688,7 @@ pub fn code_refs_show_search(
     area: Option<SearchArea>,
 ) {
     let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
-    set_search(&rp, query, refs, root, how, note, area);
+    rp.set_search(query, refs, root, how, note, area);
     present_page(app, &rp, !refs.is_empty());
 }
 
@@ -697,7 +703,7 @@ pub fn code_refs_set_search(
     area: Option<SearchArea>,
 ) {
     if let Some(rp) = page_state(Some(page)) {
-        set_search(&rp, query, refs, root, how, note, area);
+        rp.set_search(query, refs, root, how, note, area);
     }
 }
 

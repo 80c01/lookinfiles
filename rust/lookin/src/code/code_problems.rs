@@ -225,86 +225,90 @@ fn count_text(singular: &str, plural: &str, n: u32) -> String {
     String::from_utf8_lossy(&g::printf(&ntr(singular, plural, n as u64), &[Arg::U(n)])).into_owned()
 }
 
-fn populate(pp: &ProblemsPage) {
-    let (all, base_dir, open) = (code_diag_all(pp.app), app_base_dir(pp.app), workspace_open_paths(pp.app));
-    let (mut total_err, mut total_warn, mut total_info, mut total) = (0u32, 0u32, 0u32, 0u32);
-    let mut kept: Vec<&CodeDiagEntry> = Vec::new();
+impl ProblemsPage {
+    fn populate(&self) {
+        let (all, base_dir, open) = (code_diag_all(self.app), app_base_dir(self.app), workspace_open_paths(self.app));
+        let (mut total_err, mut total_warn, mut total_info, mut total) = (0u32, 0u32, 0u32, 0u32);
+        let mut kept: Vec<&CodeDiagEntry> = Vec::new();
 
-    let base =
-        base_dir.as_deref().filter(|b| g::path_from_bytes(b).has_root()).map(|b| g::canonicalize_filename(b, None));
-    pp.base_dir.replace(base_dir.clone());
+        let base =
+            base_dir.as_deref().filter(|b| g::path_from_bytes(b).has_root()).map(|b| g::canonicalize_filename(b, None));
+        self.base_dir.replace(base_dir.clone());
 
-    for e in &all {
-        if !in_workspace(base.as_deref(), &open, &e.path) {
-            continue;
+        for e in &all {
+            if !in_workspace(base.as_deref(), &open, &e.path) {
+                continue;
+            }
+            total += 1;
+            if e.diag.severity == Severity::Error {
+                total_err += 1;
+            } else if e.diag.severity == Severity::Warning {
+                total_warn += 1;
+            } else {
+                total_info += 1;
+            }
+            if self.matches_filter(e) {
+                kept.push(e);
+            }
         }
-        total += 1;
-        if e.diag.severity == Severity::Error {
-            total_err += 1;
-        } else if e.diag.severity == Severity::Warning {
-            total_warn += 1;
-        } else {
-            total_info += 1;
-        }
-        if pp.matches_filter(e) {
-            kept.push(e);
-        }
-    }
 
-    pp.store.remove_all();
-    let mut rows: Vec<glib::BoxedAnyObject> = Vec::new();
-    let mut cur_path: Option<&Vec<u8>> = None;
-    for (i, &e) in kept.iter().enumerate() {
-        if cur_path != Some(&e.path) {
-            let count = kept[i..].iter().take_while(|k| k.path == e.path).count() as u32;
+        self.store.remove_all();
+        let mut rows: Vec<glib::BoxedAnyObject> = Vec::new();
+        let mut cur_path: Option<&Vec<u8>> = None;
+        for (i, &e) in kept.iter().enumerate() {
+            if cur_path != Some(&e.path) {
+                let count = kept[i..].iter().take_while(|k| k.path == e.path).count() as u32;
+                rows.push(glib::BoxedAnyObject::new(Prob {
+                    header: true,
+                    path: e.path.clone(),
+                    shown: rel_path_for(base_dir.as_deref(), &e.path),
+                    count,
+                    ..Default::default()
+                }));
+                cur_path = Some(&e.path);
+            }
             rows.push(glib::BoxedAnyObject::new(Prob {
-                header: true,
                 path: e.path.clone(),
-                shown: rel_path_for(base_dir.as_deref(), &e.path),
-                count,
+                message: one_line_message(e.diag.message.as_bytes()),
+                source: e.diag.source.as_ref().map(|s| s.to_string()),
+                severity: e.diag.severity,
+                line: e.diag.line,
+                column: e.diag.column,
                 ..Default::default()
             }));
-            cur_path = Some(&e.path);
         }
-        rows.push(glib::BoxedAnyObject::new(Prob {
-            path: e.path.clone(),
-            message: one_line_message(e.diag.message.as_bytes()),
-            source: e.diag.source.as_ref().map(|s| s.to_string()),
-            severity: e.diag.severity,
-            line: e.diag.line,
-            column: e.diag.column,
-            ..Default::default()
-        }));
-    }
-    for row in &rows {
-        pp.store.append(row);
-    }
+        for row in &rows {
+            self.store.append(row);
+        }
 
-    let m = if total == 0 {
-        span(PAL_FG_SUBTLE, &tr("No problems detected in this workspace's files"), false)
-    } else {
-        let es = count_text("%u error", "%u errors", total_err);
-        let ws = count_text("%u warning", "%u warnings", total_warn);
-        let err_role = if total_err > 0 { PAL_ERROR } else { PAL_FG_SUBTLE };
-        let warn_role = if total_warn > 0 { PAL_WARNING } else { PAL_FG_SUBTLE };
-        let mut m = format!("{} · {}", span(err_role, &es, true), span(warn_role, &ws, true));
-        if total_info > 0 {
-            m = format!("{m} · {}", span(PAL_LINK, &count_text("%u info", "%u infos", total_info), false));
-        }
-        m
-    };
-    pp.summary.set_markup(&m);
+        let m = if total == 0 {
+            span(PAL_FG_SUBTLE, &tr("No problems detected in this workspace's files"), false)
+        } else {
+            let es = count_text("%u error", "%u errors", total_err);
+            let ws = count_text("%u warning", "%u warnings", total_warn);
+            let err_role = if total_err > 0 { PAL_ERROR } else { PAL_FG_SUBTLE };
+            let warn_role = if total_warn > 0 { PAL_WARNING } else { PAL_FG_SUBTLE };
+            let mut m = format!("{} · {}", span(err_role, &es, true), span(warn_role, &ws, true));
+            if total_info > 0 {
+                m = format!("{m} · {}", span(PAL_LINK, &count_text("%u info", "%u infos", total_info), false));
+            }
+            m
+        };
+        self.summary.set_markup(&m);
+    }
 }
 
-/// The name and the palette role of a severity
-fn sev_tag(sev: Severity) -> (String, usize) {
-    let (name, role) = match sev {
-        Severity::Error => (tr("error"), PAL_ERROR),
-        Severity::Warning => (tr("warning"), PAL_WARNING),
-        Severity::Info => (tr("info"), PAL_LINK),
-        Severity::Hint => (tr("hint"), PAL_FG_MUTED),
-    };
-    (name.to_string(), role)
+impl Severity {
+    /// The name and the palette role of a severity
+    fn tag(self) -> (String, usize) {
+        let (name, role) = match self {
+            Severity::Error => (tr("error"), PAL_ERROR),
+            Severity::Warning => (tr("warning"), PAL_WARNING),
+            Severity::Info => (tr("info"), PAL_LINK),
+            Severity::Hint => (tr("hint"), PAL_FG_MUTED),
+        };
+        (name.to_string(), role)
+    }
 }
 
 /// The rows: a file icon and its path, or a diagnostic
@@ -341,7 +345,7 @@ fn factory() -> gtk4::SignalListItemFactory {
             bx.set_margin_start(22);
             bx.set_margin_end(6);
             icon.set_visible(false);
-            let (tag, role) = sev_tag(it.severity);
+            let (tag, role) = it.severity.tag();
             let src = it.source.as_deref().filter(|s| !s.is_empty()).map_or(String::new(), |s| format!(" [{s}]"));
             format!(
                 "{}  {}  {}",
@@ -406,7 +410,7 @@ fn filter_button(weak: &Weak<ProblemsPage>, bar: &gtk4::Box, label: &str) -> gtk
                 p.show_errors.set(p.btn_err.is_active());
                 p.show_warnings.set(p.btn_warn.is_active());
                 p.show_info.set(p.btn_info.is_active());
-                populate(&p);
+                p.populate();
             }
         }
     ));
@@ -473,7 +477,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
         move |entry| {
             if let Some(p) = weak.upgrade() {
                 p.needle.replace(g::utf8_strdown(entry.text().as_bytes()));
-                populate(&p);
+                p.populate();
             }
         }
     ));
@@ -544,7 +548,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
 /// Open and focus the Problems tab in the preview notebook
 pub fn code_problems_show(app: App, _tab: &Tab) {
     let Some(pp) = ensure_page(app) else { return };
-    populate(&pp);
+    pp.populate();
     let Some(page) = pp.page.upgrade() else { return };
     let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
@@ -565,7 +569,7 @@ pub fn code_problems_show(app: App, _tab: &Tab) {
 /// Refresh the Problems tab if it is open
 pub fn code_problems_refresh(app: App) {
     if let Some(pp) = app_page(app) {
-        populate(&pp);
+        pp.populate();
     }
 }
 
@@ -574,7 +578,7 @@ pub fn code_problems_refresh(app: App) {
 pub fn code_problems_folder_changed(app: App) {
     if let Some(pp) = app_page(app) {
         if *pp.base_dir.borrow() != app_base_dir(app) {
-            populate(&pp);
+            pp.populate();
         }
     }
 }
@@ -612,7 +616,7 @@ pub fn code_problems_workspace_shown(app: App, ws: &VirtualLayout) {
         } else {
             insert_page(app, &pp);
         }
-        populate(&pp);
+        pp.populate();
     }
 }
 
@@ -672,7 +676,7 @@ pub fn code_problems_step(app: App, tab: &Tab, forward: bool, message: CodeNavMe
     view.scroll_to_mark(&buffer.get_insert(), 0.15, false, 0.0, 0.3);
 
     if let Some(m) = message {
-        let (tag, _) = sev_tag(diag.severity);
+        let (tag, _) = diag.severity.tag();
         let flat = one_line_message(diag.message.as_bytes());
         let msg = format!("[{tag}] {flat} ({}:{})", target_line + 1, target_idx + 1);
         m(tab, &msg);
@@ -684,7 +688,7 @@ pub fn code_problems_step(app: App, tab: &Tab, forward: bool, message: CodeNavMe
 /// closed, not shown nor focused; None without a preview
 pub fn code_problems_open(app: App) -> Option<gtk4::Widget> {
     let pp = ensure_page(app)?;
-    populate(&pp);
+    pp.populate();
     pp.page.upgrade()
 }
 

@@ -147,23 +147,25 @@ fn add_range(out: &mut Vec<FoldRange>, start: i32, end: i32, kind: FoldKind) {
 
 // --- Indentation ---
 
-fn indent_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
-    let mut stack: Vec<i32> = Vec::new(); // lines opening a block
-    let n = l.count();
-    let mut prev = -1; // last non-blank line
-    for i in 0..=n {
-        let Some(d) = (if i < n { l.indent(i) } else { Some(0) }) else { continue };
-        while let Some(&top) = stack.last() {
-            if i < n && l.indent(top) < Some(d) {
-                break;
+impl Lines<'_> {
+    fn indent_ranges(&self, out: &mut Vec<FoldRange>) {
+        let mut stack: Vec<i32> = Vec::new(); // lines opening a block
+        let n = self.count();
+        let mut prev = -1; // last non-blank line
+        for i in 0..=n {
+            let Some(d) = (if i < n { self.indent(i) } else { Some(0) }) else { continue };
+            while let Some(&top) = stack.last() {
+                if i < n && self.indent(top) < Some(d) {
+                    break;
+                }
+                add_range(out, top, prev, FoldKind::Region);
+                stack.pop();
             }
-            add_range(out, top, prev, FoldKind::Region);
-            stack.pop();
+            if i < n {
+                stack.push(i);
+            }
+            prev = i;
         }
-        if i < n {
-            stack.push(i);
-        }
-        prev = i;
     }
 }
 
@@ -198,146 +200,148 @@ fn is_import(p: &[u8]) -> bool {
         .any(|w| p.starts_with(w))
 }
 
-/// Runs of at least two lines that all match: comments, imports
-fn line_runs(l: &Lines, out: &mut Vec<FoldRange>, hash: bool) {
-    let n = l.count();
-    let (mut comment_from, mut import_from, mut last_import) = (-1, -1, -1);
-    for i in 0..=n {
-        let p: &[u8] = if i < n { l.trimmed(i).1 } else { b"" };
-        let marker = i < n && region_marker(p) != 0;
-        let comment = i < n && !marker && p.starts_with(if hash { b"#" } else { b"//" });
-        if comment && comment_from < 0 {
-            comment_from = i;
-        }
-        if !comment && comment_from >= 0 {
-            add_range(out, comment_from, i - 1, FoldKind::Comment);
-            comment_from = -1;
-        }
-        if hash {
-            continue;
-        }
-        if i < n && is_import(p) {
-            if import_from < 0 {
-                import_from = i;
+impl Lines<'_> {
+    /// Runs of at least two lines that all match: comments, imports
+    fn line_runs(&self, out: &mut Vec<FoldRange>, hash: bool) {
+        let n = self.count();
+        let (mut comment_from, mut import_from, mut last_import) = (-1, -1, -1);
+        for i in 0..=n {
+            let p: &[u8] = if i < n { self.trimmed(i).1 } else { b"" };
+            let marker = i < n && region_marker(p) != 0;
+            let comment = i < n && !marker && p.starts_with(if hash { b"#" } else { b"//" });
+            if comment && comment_from < 0 {
+                comment_from = i;
             }
-            last_import = i;
-        } else if import_from >= 0 && (i == n || !p.is_empty()) {
-            // Blank lines between imports keep the run
-            add_range(out, import_from, last_import, FoldKind::Imports);
-            import_from = -1;
+            if !comment && comment_from >= 0 {
+                add_range(out, comment_from, i - 1, FoldKind::Comment);
+                comment_from = -1;
+            }
+            if hash {
+                continue;
+            }
+            if i < n && is_import(p) {
+                if import_from < 0 {
+                    import_from = i;
+                }
+                last_import = i;
+            } else if import_from >= 0 && (i == n || !p.is_empty()) {
+                // Blank lines between imports keep the run
+                add_range(out, import_from, last_import, FoldKind::Imports);
+                import_from = -1;
+            }
         }
     }
-}
 
-fn brace_ranges(l: &Lines, out: &mut Vec<FoldRange>, hash: bool) {
-    let mut stack: Vec<(i32, u8)> = Vec::new();
-    let mut regions: Vec<i32> = Vec::new();
-    let t = l.text;
-    let len = t.len();
-    let mut line = 0;
-    let mut comment_start = -1; // line of an open block comment
-    let mut quote = 0u8; // open string
-    let mut line_start = true;
-    let mut i = 0;
-    while i < len {
-        let c = t[i];
-        if c == b'\n' {
-            line += 1;
-            line_start = true;
-            if quote != b'`' {
-                quote = 0; // strings end with their line (but templates)
-            }
-            i += 1;
-            continue;
-        }
-        if comment_start >= 0 {
-            if c == b'*' && i + 1 < len && t[i + 1] == b'/' {
-                add_range(out, comment_start, line, FoldKind::Comment);
-                comment_start = -1;
+    fn brace_ranges(&self, out: &mut Vec<FoldRange>, hash: bool) {
+        let mut stack: Vec<(i32, u8)> = Vec::new();
+        let mut regions: Vec<i32> = Vec::new();
+        let t = self.text;
+        let len = t.len();
+        let mut line = 0;
+        let mut comment_start = -1; // line of an open block comment
+        let mut quote = 0u8; // open string
+        let mut line_start = true;
+        let mut i = 0;
+        while i < len {
+            let c = t[i];
+            if c == b'\n' {
+                line += 1;
+                line_start = true;
+                if quote != b'`' {
+                    quote = 0; // strings end with their line (but templates)
+                }
                 i += 1;
+                continue;
             }
-            i += 1;
-            continue;
-        }
-        if quote != 0 {
-            if c == b'\\' {
+            if comment_start >= 0 {
+                if c == b'*' && i + 1 < len && t[i + 1] == b'/' {
+                    add_range(out, comment_start, line, FoldKind::Comment);
+                    comment_start = -1;
+                    i += 1;
+                }
                 i += 1;
-            } else if c == quote {
-                quote = 0;
+                continue;
             }
-            i += 1;
-            continue;
-        }
-        if line_start && c != b' ' && c != b'\t' {
-            line_start = false;
-            let marker = region_marker(l.trimmed(line).1);
-            if marker > 0 {
-                regions.push(line);
-            } else if marker < 0 {
-                if let Some(r) = regions.pop() {
-                    add_range(out, r, line, FoldKind::Region);
+            if quote != 0 {
+                if c == b'\\' {
+                    i += 1;
+                } else if c == quote {
+                    quote = 0;
+                }
+                i += 1;
+                continue;
+            }
+            if line_start && c != b' ' && c != b'\t' {
+                line_start = false;
+                let marker = region_marker(self.trimmed(line).1);
+                if marker > 0 {
+                    regions.push(line);
+                } else if marker < 0 {
+                    if let Some(r) = regions.pop() {
+                        add_range(out, r, line, FoldKind::Region);
+                    }
+                }
+                if c == b'#' && !hash {
+                    // A preprocessor line: its braces do not count
+                    while i + 1 < len && t[i + 1] != b'\n' {
+                        i += 1;
+                    }
+                    i += 1;
+                    continue;
                 }
             }
-            if c == b'#' && !hash {
-                // A preprocessor line: its braces do not count
+            if if hash { c == b'#' } else { c == b'/' && i + 1 < len && t[i + 1] == b'/' } {
                 while i + 1 < len && t[i + 1] != b'\n' {
                     i += 1;
                 }
                 i += 1;
                 continue;
             }
-        }
-        if if hash { c == b'#' } else { c == b'/' && i + 1 < len && t[i + 1] == b'/' } {
-            while i + 1 < len && t[i + 1] != b'\n' {
-                i += 1;
-            }
-            i += 1;
-            continue;
-        }
-        if !hash && c == b'/' && i + 1 < len && t[i + 1] == b'*' {
-            comment_start = line;
-            i += 2;
-            continue;
-        }
-        if c == b'"' || c == b'`' {
-            quote = c;
-            i += 1;
-            continue;
-        }
-        if c == b'\'' {
-            // A character literal ('a', '\n'), else a lifetime or an apostrophe
-            if i + 2 < len && t[i + 1] == b'\\' {
-                quote = b'\'';
-                i += 1;
-            } else if i + 2 < len && t[i + 2] == b'\'' {
+            if !hash && c == b'/' && i + 1 < len && t[i + 1] == b'*' {
+                comment_start = line;
                 i += 2;
-            } else if hash {
-                quote = b'\'';
+                continue;
+            }
+            if c == b'"' || c == b'`' {
+                quote = c;
+                i += 1;
+                continue;
+            }
+            if c == b'\'' {
+                // A character literal ('a', '\n'), else a lifetime or an apostrophe
+                if i + 2 < len && t[i + 1] == b'\\' {
+                    quote = b'\'';
+                    i += 1;
+                } else if i + 2 < len && t[i + 2] == b'\'' {
+                    i += 2;
+                } else if hash {
+                    quote = b'\'';
+                }
+                i += 1;
+                continue;
+            }
+            if c == b'{' || c == b'[' || c == b'(' {
+                stack.push((line, c));
+            } else if c == b'}' || c == b']' || c == b')' {
+                let want = match c {
+                    b'}' => b'{',
+                    b']' => b'[',
+                    _ => b'(',
+                };
+                // Unbalanced: drop the opens the close skips
+                if let Some(k) = stack.iter().rposition(|&(_, o)| o == want) {
+                    let open_line = stack[k].0;
+                    stack.truncate(k);
+                    // The closing line stays shown when it starts with the close
+                    let (at, p) = self.trimmed(line);
+                    let end = if !p.is_empty() && at == i { line - 1 } else { line };
+                    add_range(out, open_line, end, FoldKind::Region);
+                }
             }
             i += 1;
-            continue;
         }
-        if c == b'{' || c == b'[' || c == b'(' {
-            stack.push((line, c));
-        } else if c == b'}' || c == b']' || c == b')' {
-            let want = match c {
-                b'}' => b'{',
-                b']' => b'[',
-                _ => b'(',
-            };
-            // Unbalanced: drop the opens the close skips
-            if let Some(k) = stack.iter().rposition(|&(_, o)| o == want) {
-                let open_line = stack[k].0;
-                stack.truncate(k);
-                // The closing line stays shown when it starts with the close
-                let (at, p) = l.trimmed(line);
-                let end = if !p.is_empty() && at == i { line - 1 } else { line };
-                add_range(out, open_line, end, FoldKind::Region);
-            }
-        }
-        i += 1;
+        self.line_runs(out, hash);
     }
-    line_runs(l, out, hash);
 }
 
 // --- Markdown ---
@@ -354,44 +358,46 @@ fn markdown_heading(p: &[u8]) -> i32 {
     }
 }
 
-fn close_sections(l: &Lines, out: &mut Vec<FoldRange>, open: &mut Vec<i32>, level: i32, before: i32) {
-    while let Some(&top) = open.last() {
-        if markdown_heading(l.at(top).1) < level {
-            break;
-        }
-        add_range(out, top, l.last_filled(top, before), FoldKind::Region);
-        open.pop();
-    }
-}
-
-fn markdown_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
-    let mut open = Vec::new();
-    let n = l.count();
-    let mut fence = -1;
-    let mut fence_char = 0u8;
-    for i in 0..n {
-        let p = l.trimmed(i).1;
-        let is_fence = p.len() >= 3 && (p[0] == b'`' || p[0] == b'~') && p[1] == p[0] && p[2] == p[0];
-        if fence >= 0 {
-            if is_fence && p[0] == fence_char {
-                add_range(out, fence, i, FoldKind::Region);
-                fence = -1;
+impl Lines<'_> {
+    fn close_sections(&self, out: &mut Vec<FoldRange>, open: &mut Vec<i32>, level: i32, before: i32) {
+        while let Some(&top) = open.last() {
+            if markdown_heading(self.at(top).1) < level {
+                break;
             }
-            continue;
+            add_range(out, top, self.last_filled(top, before), FoldKind::Region);
+            open.pop();
         }
-        if is_fence {
-            fence = i;
-            fence_char = p[0];
-            continue;
-        }
-        let level = markdown_heading(l.at(i).1);
-        if level == 0 {
-            continue;
-        }
-        close_sections(l, out, &mut open, level, i);
-        open.push(i);
     }
-    close_sections(l, out, &mut open, 0, n);
+
+    fn markdown_ranges(&self, out: &mut Vec<FoldRange>) {
+        let mut open = Vec::new();
+        let n = self.count();
+        let mut fence = -1;
+        let mut fence_char = 0u8;
+        for i in 0..n {
+            let p = self.trimmed(i).1;
+            let is_fence = p.len() >= 3 && (p[0] == b'`' || p[0] == b'~') && p[1] == p[0] && p[2] == p[0];
+            if fence >= 0 {
+                if is_fence && p[0] == fence_char {
+                    add_range(out, fence, i, FoldKind::Region);
+                    fence = -1;
+                }
+                continue;
+            }
+            if is_fence {
+                fence = i;
+                fence_char = p[0];
+                continue;
+            }
+            let level = markdown_heading(self.at(i).1);
+            if level == 0 {
+                continue;
+            }
+            self.close_sections(out, &mut open, level, i);
+            open.push(i);
+        }
+        self.close_sections(out, &mut open, 0, n);
+    }
 }
 
 // --- LaTeX ---
@@ -420,45 +426,47 @@ fn latex_env<'a>(p: &'a [u8], cmd: &[u8]) -> Option<&'a [u8]> {
     Some(&name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())])
 }
 
-fn latex_close(l: &Lines, out: &mut Vec<FoldRange>, sections: &mut Vec<(i32, i32)>, level: i32, before: i32) {
-    while let Some(&(line, s_level)) = sections.last() {
-        if s_level < level {
-            break;
+impl Lines<'_> {
+    fn latex_close(&self, out: &mut Vec<FoldRange>, sections: &mut Vec<(i32, i32)>, level: i32, before: i32) {
+        while let Some(&(line, s_level)) = sections.last() {
+            if s_level < level {
+                break;
+            }
+            add_range(out, line, self.last_filled(line, before), FoldKind::Region);
+            sections.pop();
         }
-        add_range(out, line, l.last_filled(line, before), FoldKind::Region);
-        sections.pop();
     }
-}
 
-fn latex_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
-    let mut sections: Vec<(i32, i32)> = Vec::new();
-    let mut envs: Vec<(&[u8], i32)> = Vec::new();
-    let n = l.count();
-    for i in 0..n {
-        let p = l.trimmed(i).1;
-        if p.is_empty() || p[0] == b'%' {
-            continue;
+    fn latex_ranges(&self, out: &mut Vec<FoldRange>) {
+        let mut sections: Vec<(i32, i32)> = Vec::new();
+        let mut envs: Vec<(&[u8], i32)> = Vec::new();
+        let n = self.count();
+        for i in 0..n {
+            let p = self.trimmed(i).1;
+            if p.is_empty() || p[0] == b'%' {
+                continue;
+            }
+            let level = latex_level(p);
+            if level > 0 {
+                self.latex_close(out, &mut sections, level, i);
+                sections.push((i, level));
+                continue;
+            }
+            if let Some(name) = latex_env(p, b"\\begin") {
+                envs.push((name, i));
+                continue;
+            }
+            let Some(name) = latex_env(p, b"\\end") else { continue };
+            if name == b"document" {
+                self.latex_close(out, &mut sections, 0, i);
+            }
+            if let Some(k) = envs.iter().rposition(|&(e, _)| e == name) {
+                add_range(out, envs[k].1, i - 1, FoldKind::Region);
+                envs.truncate(k);
+            }
         }
-        let level = latex_level(p);
-        if level > 0 {
-            latex_close(l, out, &mut sections, level, i);
-            sections.push((i, level));
-            continue;
-        }
-        if let Some(name) = latex_env(p, b"\\begin") {
-            envs.push((name, i));
-            continue;
-        }
-        let Some(name) = latex_env(p, b"\\end") else { continue };
-        if name == b"document" {
-            latex_close(l, out, &mut sections, 0, i);
-        }
-        if let Some(k) = envs.iter().rposition(|&(e, _)| e == name) {
-            add_range(out, envs[k].1, i - 1, FoldKind::Region);
-            envs.truncate(k);
-        }
+        self.latex_close(out, &mut sections, 0, n);
     }
-    latex_close(l, out, &mut sections, 0, n);
 }
 
 // --- Results ---
@@ -468,11 +476,11 @@ pub fn fold_ranges_compute(bytes: &[u8], style: FoldStyle) -> Vec<FoldRange> {
     let l = Lines::new(bytes);
     let mut out = Vec::new();
     match style {
-        FoldStyle::Braces => brace_ranges(&l, &mut out, false),
-        FoldStyle::BracesHash => brace_ranges(&l, &mut out, true),
-        FoldStyle::Markdown => markdown_ranges(&l, &mut out),
-        FoldStyle::Latex => latex_ranges(&l, &mut out),
-        FoldStyle::Indent => indent_ranges(&l, &mut out),
+        FoldStyle::Braces => l.brace_ranges(&mut out, false),
+        FoldStyle::BracesHash => l.brace_ranges(&mut out, true),
+        FoldStyle::Markdown => l.markdown_ranges(&mut out),
+        FoldStyle::Latex => l.latex_ranges(&mut out),
+        FoldStyle::Indent => l.indent_ranges(&mut out),
     }
     fold_ranges_normalize(&mut out, l.count());
     out

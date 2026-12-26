@@ -3,7 +3,7 @@
 use crate::support::Suite;
 use lookin::code::code_outline_tree::OutlineSort;
 use lookin::code::code_outline_tree::{code_outline_tree, CodeOutlineNode};
-use lookin::code::code_scan::{code_scan_doc_comment, code_scan_preferred, code_scan_supported, code_scan_text};
+use lookin::code::code_scan::{code_scan_doc_comment, code_scan_text};
 use lookin::code::code_scan_tex::{code_outline_tex, code_scan_tex};
 use lookin::code::code_symbol::code_word_at;
 use lookin::code::code_symbol::CodeLang;
@@ -165,9 +165,9 @@ fn robustness() {
 
 fn through_code_scan() {
     let text = "\\label{sec:x}\n";
-    assert!(code_scan_supported(CodeLang::Latex));
-    assert!(code_scan_preferred(CodeLang::Latex));
-    assert!(!code_scan_preferred(CodeLang::C));
+    assert!(CodeLang::Latex.has_scanner());
+    assert!(CodeLang::Latex.prefers_scan());
+    assert!(!CodeLang::C.prefers_scan());
     let syms = code_scan_text(text.as_bytes(), CodeLang::Latex, Some(b"sec:x"));
     assert_eq!(syms.len(), 1);
     // \ref{sec:x}: the label is the word under the cursor

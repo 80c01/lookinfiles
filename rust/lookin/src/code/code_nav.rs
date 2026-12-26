@@ -11,15 +11,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::code::code_index::{
-    code_index_find, code_index_project_files, code_index_project_root, CodeMatch, CodeQuery, CodeTexts,
-};
+use crate::code::code_index::{code_index_project_files, code_index_project_root, CodeMatch, CodeQuery, CodeTexts};
 use crate::code::code_intel::{code_intel_definition, code_intel_server_label};
-use crate::code::code_scan::{code_scan_doc_comment, code_scan_local_definition, code_scan_preferred};
+use crate::code::code_scan::{code_scan_doc_comment, code_scan_local_definition};
 use crate::code::code_symbol::CodeLang;
-use crate::code::code_symbol::{
-    code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name, code_word_at,
-};
+use crate::code::code_symbol::{code_lang_detect, code_lang_from_name, code_word_at};
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::jump_list::{JumpList, JumpLocation};
 use crate::code::lsp_protocol::LspLocation;
@@ -143,7 +139,7 @@ impl EditorTab {
         if !self.code_nav_is_code() {
             return None;
         }
-        Some(if code_tags_program().is_some() && !code_scan_preferred(tab_lang(self)) {
+        Some(if code_tags_program().is_some() && !tab_lang(self).prefers_scan() {
             b"ctags".to_vec()
         } else {
             tr("built-in index").into_bytes()
@@ -215,38 +211,43 @@ fn file_text<'a>(texts: &'a CodeTexts, path: &[u8]) -> Option<std::borrow::Cow<'
     vfs_file_contents(path, 64 * 1024 * 1024).ok().map(Into::into)
 }
 
-/// The worker of a lookup
-fn lookup_thread(lk: Lookup, cancel: &gio::Cancellable) -> Answer {
-    let root = code_index_project_root(&lk.origin);
-    let (files, files_truncated) = code_index_project_files(root.as_deref(), code_lang_family(lk.lang), Some(cancel));
-    let tags = if code_scan_preferred(lk.lang) { None } else { tags_for(&lk.tags, root.as_deref()) };
-    let q = CodeQuery {
-        name: &lk.name,
-        lang: lk.lang,
-        declaration: lk.declaration,
-        origin_path: Some(&lk.origin),
-        texts: Some(&lk.texts),
-        tags: tags.as_deref(),
-    };
-    let (matches, find_truncated) = code_index_find(&q, Some(&files), Some(cancel));
-    let mut doc = None;
-    if lk.want_doc {
-        if let Some(best) = matches.first() {
-            // Documentation comment of the best match, from its buffer or file
-            if let Some(text) = file_text(&lk.texts, &best.path) {
-                let lang = code_lang_from_name(&best.path);
-                doc =
-                    code_scan_doc_comment(&text, if lang != CodeLang::None { lang } else { lk.lang }, best.symbol.line)
-                        .map(|d| g::lossy(&d));
+impl Lookup {
+    /// The worker of a lookup
+    fn run(self, cancel: &gio::Cancellable) -> Answer {
+        let root = code_index_project_root(&self.origin);
+        let (files, files_truncated) = code_index_project_files(root.as_deref(), self.lang.family(), Some(cancel));
+        let tags = if self.lang.prefers_scan() { None } else { tags_for(&self.tags, root.as_deref()) };
+        let q = CodeQuery {
+            name: &self.name,
+            lang: self.lang,
+            declaration: self.declaration,
+            origin_path: Some(&self.origin),
+            texts: Some(&self.texts),
+            tags: tags.as_deref(),
+        };
+        let (matches, find_truncated) = q.find(Some(&files), Some(cancel));
+        let mut doc = None;
+        if self.want_doc {
+            if let Some(best) = matches.first() {
+                // Documentation comment of the best match, from its buffer or file
+                if let Some(text) = file_text(&self.texts, &best.path) {
+                    let lang = code_lang_from_name(&best.path);
+                    doc = code_scan_doc_comment(
+                        &text,
+                        if lang != CodeLang::None { lang } else { self.lang },
+                        best.symbol.line,
+                    )
+                    .map(|d| g::lossy(&d));
+                }
             }
         }
+        let local = if self.at_cursor {
+            code_scan_local_definition(g::until_nul(&self.text), self.lang, &self.name, self.line, self.column)
+        } else {
+            None
+        };
+        Answer { root, matches, truncated: files_truncated || find_truncated, local, doc }
     }
-    let local = if lk.at_cursor {
-        code_scan_local_definition(g::until_nul(&lk.text), lk.lang, &lk.name, lk.line, lk.column)
-    } else {
-        None
-    };
-    Answer { root, matches, truncated: files_truncated || find_truncated, local, doc }
 }
 
 /// Ctrl+Click in the preview: the file opened at the place, then its
@@ -317,95 +318,97 @@ struct Asker {
     found: Option<CodeNavFoundFunc>, // code_nav_find(): report instead of jumping
 }
 
-/// The answer of a lookup: the jump to the best definition, or a message
-fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
-    let app = k.app;
-    let root = a.root.as_deref();
-    let name = &lk.name;
-    // The symbol under the cursor itself is not a destination
-    let mut target: Option<&CodeMatch> = None;
-    let mut count: u32 = 0;
-    let mut on_symbol = false;
-    for m in &a.matches {
-        if lk.at_cursor && m.path == lk.origin[..] && m.symbol.line == lk.line && m.symbol.column == lk.column {
-            on_symbol = true;
-            continue;
+impl Asker {
+    /// The answer of a lookup: the jump to the best definition, or a message
+    fn lookup_done(&self, tab: &Tab, lk: &LookupInfo, a: &Answer) {
+        let app = self.app;
+        let root = a.root.as_deref();
+        let name = &lk.name;
+        // The symbol under the cursor itself is not a destination
+        let mut target: Option<&CodeMatch> = None;
+        let mut count: u32 = 0;
+        let mut on_symbol = false;
+        for m in &a.matches {
+            if lk.at_cursor && m.path == lk.origin[..] && m.symbol.line == lk.line && m.symbol.column == lk.column {
+                on_symbol = true;
+                continue;
+            }
+            if target.is_none() {
+                target = Some(m);
+            }
+            count += 1;
         }
-        if target.is_none() {
-            target = Some(m);
-        }
-        count += 1;
-    }
 
-    if let Some(target) = target {
-        let sym = &target.symbol;
-        let dest = jump(app, Some(tab), &target.path, sym.line, sym.column);
-        let decl = sym.declaration;
-        let path = shown_path(&target.path, root);
-        let kind = code_symbol_kind_name(sym.kind);
-        let line = sym.line + 1;
-        let mut msg = if dest.is_none() {
-            let format = if decl {
-                tr("Declaration of %1$s is in %2$s:%3$d, which cannot be opened in an editor tab")
+        if let Some(target) = target {
+            let sym = &target.symbol;
+            let dest = jump(app, Some(tab), &target.path, sym.line, sym.column);
+            let decl = sym.declaration;
+            let path = shown_path(&target.path, root);
+            let kind = sym.kind.name();
+            let line = sym.line + 1;
+            let mut msg = if dest.is_none() {
+                let format = if decl {
+                    tr("Declaration of %1$s is in %2$s:%3$d, which cannot be opened in an editor tab")
+                } else {
+                    tr("Definition of %1$s is in %2$s:%3$d, which cannot be opened in an editor tab")
+                };
+                g::printf(&format, &[Arg::S(name.as_bytes()), Arg::S(path.as_bytes()), Arg::D(line)])
+            } else if count > 1 {
+                let format = if decl {
+                    tr("Declaration of %1$s (%2$s): %3$s:%4$d, 1 of %5$u")
+                } else {
+                    tr("Definition of %1$s (%2$s): %3$s:%4$d, 1 of %5$u")
+                };
+                g::printf(
+                    &format,
+                    &[
+                        Arg::S(name.as_bytes()),
+                        Arg::S(kind.as_bytes()),
+                        Arg::S(path.as_bytes()),
+                        Arg::D(line),
+                        Arg::U(count),
+                    ],
+                )
             } else {
-                tr("Definition of %1$s is in %2$s:%3$d, which cannot be opened in an editor tab")
+                let format = if decl {
+                    tr("Declaration of %1$s (%2$s): %3$s:%4$d")
+                } else {
+                    tr("Definition of %1$s (%2$s): %3$s:%4$d")
+                };
+                g::printf(
+                    &format,
+                    &[Arg::S(name.as_bytes()), Arg::S(kind.as_bytes()), Arg::S(path.as_bytes()), Arg::D(line)],
+                )
             };
-            g::printf(&format, &[Arg::S(name.as_bytes()), Arg::S(path.as_bytes()), Arg::D(line)])
-        } else if count > 1 {
-            let format = if decl {
-                tr("Declaration of %1$s (%2$s): %3$s:%4$d, 1 of %5$u")
+            if dest.is_some() && a.truncated {
+                // TRANSLATORS: appended to a "Definition of ..." message
+                msg.extend_from_slice(tr(" (partial search)").as_bytes());
+            }
+            say(self.message, dest.as_ref().unwrap_or(tab), &g::lossy(&msg));
+            return;
+        }
+        let format = if on_symbol {
+            if lk.declaration {
+                tr("%s is defined here (no other declaration found)")
             } else {
-                tr("Definition of %1$s (%2$s): %3$s:%4$d, 1 of %5$u")
-            };
-            g::printf(
-                &format,
-                &[
-                    Arg::S(name.as_bytes()),
-                    Arg::S(kind.as_bytes()),
-                    Arg::S(path.as_bytes()),
-                    Arg::D(line),
-                    Arg::U(count),
-                ],
-            )
+                tr("%s is defined here (no other definition found)")
+            }
+        } else if let Some((l, c)) = a.local {
+            let dest = jump(app, Some(tab), &lk.origin, l, c);
+            let msg = g::lossy(&g::printf(
+                &tr("No definition of %s found: first use in this scope"),
+                &[Arg::S(lk.name.as_bytes())],
+            ));
+            say(self.message, dest.as_ref().unwrap_or(tab), &msg);
+            return;
+        } else if a.truncated {
+            tr("No definition found for %s (partial search: project too large)")
         } else {
-            let format = if decl {
-                tr("Declaration of %1$s (%2$s): %3$s:%4$d")
-            } else {
-                tr("Definition of %1$s (%2$s): %3$s:%4$d")
-            };
-            g::printf(
-                &format,
-                &[Arg::S(name.as_bytes()), Arg::S(kind.as_bytes()), Arg::S(path.as_bytes()), Arg::D(line)],
-            )
+            tr("No definition found for %s")
         };
-        if dest.is_some() && a.truncated {
-            // TRANSLATORS: appended to a "Definition of ..." message
-            msg.extend_from_slice(tr(" (partial search)").as_bytes());
-        }
-        say(k.message, dest.as_ref().unwrap_or(tab), &g::lossy(&msg));
-        return;
+        let msg = g::lossy(&g::printf(&format, &[Arg::S(lk.name.as_bytes())]));
+        say(self.message, tab, &msg);
     }
-    let format = if on_symbol {
-        if lk.declaration {
-            tr("%s is defined here (no other declaration found)")
-        } else {
-            tr("%s is defined here (no other definition found)")
-        }
-    } else if let Some((l, c)) = a.local {
-        let dest = jump(app, Some(tab), &lk.origin, l, c);
-        let msg = g::lossy(&g::printf(
-            &tr("No definition of %s found: first use in this scope"),
-            &[Arg::S(lk.name.as_bytes())],
-        ));
-        say(k.message, dest.as_ref().unwrap_or(tab), &msg);
-        return;
-    } else if a.truncated {
-        tr("No definition found for %s (partial search: project too large)")
-    } else {
-        tr("No definition found for %s")
-    };
-    let msg = g::lossy(&g::printf(&format, &[Arg::S(lk.name.as_bytes())]));
-    say(k.message, tab, &msg);
 }
 
 /// What the answer needs of the request
@@ -481,7 +484,7 @@ fn run_lookup(
     let mut k = Asker { app, tab: Rc::downgrade(tab), serial, message, found };
     gtk4::glib::MainContext::default().spawn_local(async move {
         let worker_cancel = cancel.clone();
-        let answer = gio::spawn_blocking(move || lookup_thread(lk, &worker_cancel)).await;
+        let answer = gio::spawn_blocking(move || lk.run(&worker_cancel)).await;
         let Ok(answer) = answer else { return };
         let app = k.app;
         let nav_cell = nav(app);
@@ -504,7 +507,7 @@ fn run_lookup(
             return;
         }
         nav_cell.borrow_mut().cancellable = None;
-        lookup_done(&k, &tab, &info, &answer);
+        k.lookup_done(&tab, &info, &answer);
     });
 }
 

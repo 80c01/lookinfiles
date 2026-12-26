@@ -50,7 +50,7 @@ Emacs, Vim). The modules are described in
   TypeScript, Go, Rust, Lua, Ruby, Makefile (line regexes), LaTeX and
   BibTeX (`code_scan_tex`: labels, macros, environments, bibliography
   entries; `:` and `-` are word characters so `\ref{sec:a-b}` is one key).
-  LaTeX does not use ctags (`code_scan_preferred()`): ctags skips its
+  LaTeX does not use ctags (`CodeLang::prefers_scan()`): ctags skips its
   labels. Its outline without a server is headings (`\part` 1 to
   `\subparagraph` 7, beamer frames 8) with the symbols under the nearest
   heading.

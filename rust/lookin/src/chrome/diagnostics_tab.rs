@@ -3,9 +3,8 @@
 
 #![forbid(unsafe_code)]
 
+use crate::code::code_symbol::code_lang_from_name;
 use crate::code::code_symbol::CodeLang;
-use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_lang_name};
-use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
@@ -536,12 +535,12 @@ fn fill_store(tab: &DiagTab) {
 /// The language servers of every language (the C family once)
 fn add_lang_servers(items: &mut Vec<DiagItem>, ini: &[u8]) {
     for lang in CodeLang::ALL.into_iter().filter(|&l| l != CodeLang::None) {
-        if code_lang_family(lang) == CodeLang::C && lang != CodeLang::C {
+        if lang.family() == CodeLang::C && lang != CodeLang::C {
             continue;
         }
-        let Some(key) = lsp_config_key(lang) else { continue };
-        let commands = lsp_config_command_lines(lang, Some(ini)).unwrap_or_default();
-        diagnostics_add_lang_server(items, key.as_bytes(), code_lang_name(lang), &commands);
+        let Some(key) = lang.server_key() else { continue };
+        let commands = lang.server_command_lines(Some(ini)).unwrap_or_default();
+        diagnostics_add_lang_server(items, key.as_bytes(), lang.name(), &commands);
     }
 }
 
@@ -576,8 +575,8 @@ fn folder_languages(dir: Option<&[u8]>) -> HashSet<Vec<u8>> {
                     continue;
                 }
             }
-            let lang = code_lang_family(code_lang_from_name(&name));
-            let key = if lang != CodeLang::None { lsp_config_key(lang) } else { None };
+            let lang = code_lang_from_name(&name).family();
+            let key = if lang != CodeLang::None { lang.server_key() } else { None };
             if let Some(key) = key {
                 ids.insert([&b"lsp-"[..], key.as_bytes()].concat());
             }

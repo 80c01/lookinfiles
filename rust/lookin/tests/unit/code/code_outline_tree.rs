@@ -69,7 +69,7 @@ fn print_nodes(s: &mut String, nodes: &[CodeOutlineNode], entries: &[CodeOutline
             s.push(' ');
         }
         if n.entry < 0 {
-            s.push_str(&format!("[{}]", code_outline_group_label(n.group).as_str()));
+            s.push_str(&format!("[{}]", n.group.group_label().as_str()));
         } else {
             s.push_str(&entries[n.entry as usize].name);
         }

@@ -92,10 +92,12 @@ pub struct LspClient(Rc<Inner>);
 
 // --- Writing ---
 
-/// Close the server's stdin: the writer is done
-fn writer_close(w: &Writer) {
-    let _ = w.input.close(None::<&gio::Cancellable>);
-    w.writes.borrow_mut().clear();
+impl Writer {
+    /// Close the server's stdin: the writer is done
+    fn close(&self) {
+        let _ = self.input.close(None::<&gio::Cancellable>);
+        self.writes.borrow_mut().clear();
+    }
 }
 
 fn on_written(w: Rc<Writer>, res: Result<isize, gl::Error>) {
@@ -103,8 +105,8 @@ fn on_written(w: Rc<Writer>, res: Result<isize, gl::Error>) {
     let client = w.client.borrow().upgrade();
     let Ok(n) = res else {
         match client {
-            None => writer_close(&w),
-            Some(c) => fail(&LspClient(c)), // (nothing when it failed already, the write cancelled)
+            None => w.close(),
+            Some(c) => LspClient(c).fail(), // (nothing when it failed already, the write cancelled)
         }
         return;
     };
@@ -117,7 +119,7 @@ fn on_written(w: Rc<Writer>, res: Result<isize, gl::Error>) {
         }
     }
     if client.is_none() && w.writes.borrow().is_empty() {
-        writer_close(&w);
+        w.close();
     } else {
         drop(client);
         write_next(&w);
@@ -165,107 +167,109 @@ impl LspClient {
 
 // --- Reading ---
 
-fn fail(c: &LspClient) {
-    let inner = &c.0;
-    if inner.state.get() == ClientState::Failed {
-        return;
-    }
-    // Failed first: the answers below must not fail it again
-    inner.state.set(ClientState::Failed);
-    inner.cancellable.cancel();
-    inner.writer.cancellable.cancel();
-    // Pending answers will never come
-    let pending = std::mem::take(&mut *inner.pending.borrow_mut());
-    for func in pending.into_values().flatten() {
-        func(c, None);
-    }
-    inner.queued.borrow_mut().clear();
-    if let Some(on_state) = &inner.on_state {
-        on_state(c, ClientState::Failed);
-    }
-}
-
-fn on_initialized(c: &LspClient, msg: Option<&LspMessage>) {
-    let Some(msg) = msg.filter(|m| m.error().is_none()) else {
-        fail(c);
-        return;
-    };
-    let _ = c.0.caps.set(lsp_parse_capabilities(msg.result()));
-    c.send_now(lsp_notification("initialized", Some(b"{}")));
-    // Push an empty configuration so servers that wait for it (e.g. pyright)
-    // finish workspace initialization and publish diagnostics
-    c.send_now(lsp_notification("workspace/didChangeConfiguration", Some(b"{\"settings\":{}}")));
-    c.0.state.set(ClientState::Ready);
-    loop {
-        let body = c.0.queued.borrow_mut().pop_front();
-        let Some(body) = body else { break };
-        c.send_now(body);
-    }
-    if let Some(on_state) = &c.0.on_state {
-        on_state(c, ClientState::Ready);
-    }
-}
-
-fn handle(c: &LspClient, m: &LspMessage) {
-    if let Some(method) = &m.method {
-        if let Some(id_json) = &m.id_json {
-            // A server request: answer it so the server does not wait
-            let mut result = None;
-            if method == b"workspace/configuration" {
-                let n = m.params().and_then(|p| p.get(b"items")).map_or(0, JsonValue::len);
-                let mut arr = b"[".to_vec();
-                for i in 0..n {
-                    arr.extend_from_slice(if i > 0 { b",{}" } else { b"{}" });
-                }
-                arr.push(b']');
-                result = Some(arr);
-            } else {
-                let on_request = c.0.on_request.borrow().clone();
-                if let Some(on_request) = on_request {
-                    result = on_request(c, m);
-                }
-            }
-            c.send_now(lsp_reply(Some(id_json), result.as_deref()));
-        }
-        let on_notify = c.0.on_notify.borrow().clone();
-        if let Some(on_notify) = on_notify {
-            on_notify(c, m);
-        }
-        return;
-    }
-    if m.id < 0 {
-        return;
-    }
-    let func = c.0.pending.borrow_mut().remove(&m.id);
-    if let Some(Some(func)) = func {
-        func(c, if m.error().is_none() { Some(m) } else { None });
-    }
-}
-
-/// A chunk read (or the end, or an error)
-fn on_read(c: &LspClient, res: Result<gl::Bytes, gl::Error>) {
-    let bytes = match res {
-        Ok(b) if !b.is_empty() => b,
-        _ => {
-            fail(c);
+impl LspClient {
+    fn fail(&self) {
+        let inner = &self.0;
+        if inner.state.get() == ClientState::Failed {
             return;
         }
-    };
-    c.0.reader.borrow_mut().feed(&bytes);
-    drop(bytes);
-    while c.0.state.get() != ClientState::Failed {
-        let next = c.0.reader.borrow_mut().next_message();
-        let Some((mut body, _)) = next else { break };
-        if let Some((local, remote)) = &c.0.map {
-            // the remote machine's paths as seen here
-            body = lsp_map_paths(&body, Some(remote), Some(local));
+        // Failed first: the answers below must not fail it again
+        inner.state.set(ClientState::Failed);
+        inner.cancellable.cancel();
+        inner.writer.cancellable.cancel();
+        // Pending answers will never come
+        let pending = std::mem::take(&mut *inner.pending.borrow_mut());
+        for func in pending.into_values().flatten() {
+            func(self, None);
         }
-        if let Some(msg) = lsp_message_parse(&body) {
-            handle(c, &msg);
+        inner.queued.borrow_mut().clear();
+        if let Some(on_state) = &inner.on_state {
+            on_state(self, ClientState::Failed);
         }
     }
-    if c.0.state.get() != ClientState::Failed {
-        read_next(&c.0);
+
+    fn on_initialized(&self, msg: Option<&LspMessage>) {
+        let Some(msg) = msg.filter(|m| m.error().is_none()) else {
+            self.fail();
+            return;
+        };
+        let _ = self.0.caps.set(lsp_parse_capabilities(msg.result()));
+        self.send_now(lsp_notification("initialized", Some(b"{}")));
+        // Push an empty configuration so servers that wait for it (e.g. pyright)
+        // finish workspace initialization and publish diagnostics
+        self.send_now(lsp_notification("workspace/didChangeConfiguration", Some(b"{\"settings\":{}}")));
+        self.0.state.set(ClientState::Ready);
+        loop {
+            let body = self.0.queued.borrow_mut().pop_front();
+            let Some(body) = body else { break };
+            self.send_now(body);
+        }
+        if let Some(on_state) = &self.0.on_state {
+            on_state(self, ClientState::Ready);
+        }
+    }
+
+    fn handle(&self, m: &LspMessage) {
+        if let Some(method) = &m.method {
+            if let Some(id_json) = &m.id_json {
+                // A server request: answer it so the server does not wait
+                let mut result = None;
+                if method == b"workspace/configuration" {
+                    let n = m.params().and_then(|p| p.get(b"items")).map_or(0, JsonValue::len);
+                    let mut arr = b"[".to_vec();
+                    for i in 0..n {
+                        arr.extend_from_slice(if i > 0 { b",{}" } else { b"{}" });
+                    }
+                    arr.push(b']');
+                    result = Some(arr);
+                } else {
+                    let on_request = self.0.on_request.borrow().clone();
+                    if let Some(on_request) = on_request {
+                        result = on_request(self, m);
+                    }
+                }
+                self.send_now(lsp_reply(Some(id_json), result.as_deref()));
+            }
+            let on_notify = self.0.on_notify.borrow().clone();
+            if let Some(on_notify) = on_notify {
+                on_notify(self, m);
+            }
+            return;
+        }
+        if m.id < 0 {
+            return;
+        }
+        let func = self.0.pending.borrow_mut().remove(&m.id);
+        if let Some(Some(func)) = func {
+            func(self, if m.error().is_none() { Some(m) } else { None });
+        }
+    }
+
+    /// A chunk read (or the end, or an error)
+    fn on_read(&self, res: Result<gl::Bytes, gl::Error>) {
+        let bytes = match res {
+            Ok(b) if !b.is_empty() => b,
+            _ => {
+                self.fail();
+                return;
+            }
+        };
+        self.0.reader.borrow_mut().feed(&bytes);
+        drop(bytes);
+        while self.0.state.get() != ClientState::Failed {
+            let next = self.0.reader.borrow_mut().next_message();
+            let Some((mut body, _)) = next else { break };
+            if let Some((local, remote)) = &self.0.map {
+                // the remote machine's paths as seen here
+                body = lsp_map_paths(&body, Some(remote), Some(local));
+            }
+            if let Some(msg) = lsp_message_parse(&body) {
+                self.handle(&msg);
+            }
+        }
+        if self.0.state.get() != ClientState::Failed {
+            read_next(&self.0);
+        }
     }
 }
 
@@ -276,7 +280,7 @@ fn read_next(inner: &Rc<Inner>) {
             return; // the client is gone
         }
         if let Some(inner) = weak.upgrade() {
-            on_read(&LspClient(inner), res);
+            LspClient(inner).on_read(res);
         }
     });
 }
@@ -352,7 +356,7 @@ impl LspClient {
         // No pid for a server on another machine: it is not one of its processes
         let pid = if map.is_some() { 0 } else { std::process::id() as i32 };
         let params = lsp_params_initialize(pid, root.unwrap_or(b"/"));
-        let id = c.add_pending(Some(Box::new(on_initialized)));
+        let id = c.add_pending(Some(Box::new(LspClient::on_initialized)));
         c.send_now(lsp_request(id, "initialize", Some(&params)));
         read_next(&c.0);
         Ok(c)
@@ -486,7 +490,7 @@ impl Drop for Inner {
             w.cancellable.cancel();
         }
         if !w.writing.get() {
-            writer_close(&w); // else on_written() does
+            w.close(); // else on_written() does
         }
         // Reap the process; kill it if it does not exit by itself
         let timeout: Rc<Cell<Option<gl::SourceId>>> = Rc::default();

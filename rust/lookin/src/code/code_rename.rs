@@ -49,38 +49,40 @@ fn say(app: App, tab: &Tab, message: CodeNavMessageFunc, msg: &str) {
     }
 }
 
-fn report_msg(ctx: &RenameCtx, msg: &str) {
-    if let Some(tab) = ctx.tab.upgrade() {
-        say(ctx.app, &tab, ctx.message, msg);
+impl RenameCtx {
+    fn report(&self, msg: &str) {
+        if let Some(tab) = self.tab.upgrade() {
+            say(self.app, &tab, self.message, msg);
+        }
     }
-}
 
-/// After the edits: the summary
-fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: u32, total_files: u32, failed: u32) {
-    let e_str = printf(&ntr("%u edit", "%u edits", total_edits as u64), &[Arg::U(total_edits)]);
-    let f_str = printf(&ntr("%u file", "%u files", total_files as u64), &[Arg::U(total_files)]);
-    let (old, new) = (&ctx.old_name, new_name);
-    let summary = if failed > 0 {
-        let args = [Arg::S(old), Arg::S(new), Arg::S(&e_str), Arg::S(&f_str), Arg::U(failed)];
-        crate::glib::lossy(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)"), &args))
-    } else {
-        let args = [Arg::S(old), Arg::S(new), Arg::S(&e_str), Arg::S(&f_str)];
-        crate::glib::lossy(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))
-    };
-    notice(ctx.app, Some(summary.as_bytes()), false);
-    report_msg(ctx, &summary);
-    emit(ctx.app, AppEvent::FilesChanged);
-    emit(ctx.app, AppEvent::StatusChanged);
+    /// After the edits: the summary
+    fn finish_summary(&self, new_name: &[u8], total_edits: u32, total_files: u32, failed: u32) {
+        let e_str = printf(&ntr("%u edit", "%u edits", total_edits as u64), &[Arg::U(total_edits)]);
+        let f_str = printf(&ntr("%u file", "%u files", total_files as u64), &[Arg::U(total_files)]);
+        let (old, new) = (&self.old_name, new_name);
+        let summary = if failed > 0 {
+            let args = [Arg::S(old), Arg::S(new), Arg::S(&e_str), Arg::S(&f_str), Arg::U(failed)];
+            crate::glib::lossy(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)"), &args))
+        } else {
+            let args = [Arg::S(old), Arg::S(new), Arg::S(&e_str), Arg::S(&f_str)];
+            crate::glib::lossy(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))
+        };
+        notice(self.app, Some(summary.as_bytes()), false);
+        self.report(&summary);
+        emit(self.app, AppEvent::FilesChanged);
+        emit(self.app, AppEvent::StatusChanged);
+    }
 }
 
 /// The edit of the server: applied, then the summary
 fn on_rename_edits(app: App, ctx: RenameCtx, new_name: Vec<u8>, edit: Option<&LspWorkspaceEdit>) {
     let Some(edit) = edit.filter(|e| !e.files.is_empty()) else {
-        report_msg(&ctx, &tr("No rename edits returned by language server"));
+        ctx.report(&tr("No rename edits returned by language server"));
         return;
     };
     let utf8 = ctx.utf8;
-    let done = Box::new(move |_app, edits, files, failed| finish_rename_summary(&ctx, &new_name, edits, files, failed));
+    let done = Box::new(move |_app, edits, files, failed| ctx.finish_summary(&new_name, edits, files, failed));
     code_edits_apply(app, edit, utf8, Some(done));
 }
 
@@ -95,7 +97,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
     dialog.destroy();
     let app = ctx.app;
     let Some(tab) = ctx.tab.upgrade().filter(|t| tab_alive(app, t)) else {
-        report_msg(&ctx, &tr("Could not send rename request to language server"));
+        ctx.report(&tr("Could not send rename request to language server"));
         return;
     };
     let name = next.clone();
@@ -115,71 +117,73 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
         answer,
     ) {
         if let Some(ctx) = ctx.take() {
-            report_msg(&ctx, &tr("Could not send rename request to language server"));
+            ctx.report(&tr("Could not send rename request to language server"));
         }
     }
 }
 
-/// The dialog asking the new name
-fn show_rename_dialog(ctx: RenameCtx) {
-    let app = ctx.app;
-    let Some(window) = app_window(app) else { return };
-    if !ctx.tab.upgrade().is_some_and(|t| tab_alive(app, &t)) || is_open(&window) {
-        return;
-    }
-    let dialog = AppDialog::new(Some(&tr("Rename Symbol")), Some(&window));
-    dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
-    dialog.add_button(&tr("_Rename"), RESPONSE_RENAME);
-    dialog.set_width(420);
-    dialog.set_default_response(RESPONSE_RENAME);
-
-    let area = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-    area.set_margin_top(14);
-    area.set_margin_bottom(14);
-    area.set_margin_start(16);
-    area.set_margin_end(16);
-    dialog.content_area().append(&area);
-
-    let prompt = printf(&tr("New name for “%s”:"), &[Arg::S(&ctx.old_name)]);
-    let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(&prompt)));
-    lbl.set_xalign(0.0);
-    area.append(&lbl);
-
-    let entry = gtk4::Entry::new();
-    entry.set_text(&String::from_utf8_lossy(&ctx.old_name));
-    entry.select_region(0, -1);
-    let slot = Rc::new(RefCell::new(Some(ctx)));
-    entry.connect_activate(glib::clone!(
-        #[strong]
-        slot,
-        #[weak]
-        dialog,
-        move |entry| {
-            submit_rename(&dialog, entry, &slot);
+impl RenameCtx {
+    /// The dialog asking the new name
+    fn show_dialog(self) {
+        let app = self.app;
+        let Some(window) = app_window(app) else { return };
+        if !self.tab.upgrade().is_some_and(|t| tab_alive(app, &t)) || is_open(&window) {
+            return;
         }
-    ));
-    area.append(&entry);
+        let dialog = AppDialog::new(Some(&tr("Rename Symbol")), Some(&window));
+        dialog.add_button(&tr("_Cancel"), ResponseType::Cancel);
+        dialog.add_button(&tr("_Rename"), RESPONSE_RENAME);
+        dialog.set_width(420);
+        dialog.set_default_response(RESPONSE_RENAME);
 
-    dialog.connect_response(glib::clone!(
-        #[weak]
-        entry,
-        move |dialog, response| {
-            if response == RESPONSE_RENAME {
-                submit_rename(dialog, &entry, &slot);
-            } else {
-                dialog.destroy();
+        let area = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        area.set_margin_top(14);
+        area.set_margin_bottom(14);
+        area.set_margin_start(16);
+        area.set_margin_end(16);
+        dialog.content_area().append(&area);
+
+        let prompt = printf(&tr("New name for “%s”:"), &[Arg::S(&self.old_name)]);
+        let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(&prompt)));
+        lbl.set_xalign(0.0);
+        area.append(&lbl);
+
+        let entry = gtk4::Entry::new();
+        entry.set_text(&String::from_utf8_lossy(&self.old_name));
+        entry.select_region(0, -1);
+        let slot = Rc::new(RefCell::new(Some(self)));
+        entry.connect_activate(glib::clone!(
+            #[strong]
+            slot,
+            #[weak]
+            dialog,
+            move |entry| {
+                submit_rename(&dialog, entry, &slot);
             }
-        }
-    ));
-    dialog.present();
-    entry.grab_focus();
+        ));
+        area.append(&entry);
+
+        dialog.connect_response(glib::clone!(
+            #[weak]
+            entry,
+            move |dialog, response| {
+                if response == RESPONSE_RENAME {
+                    submit_rename(dialog, &entry, &slot);
+                } else {
+                    dialog.destroy();
+                }
+            }
+        ));
+        dialog.present();
+        entry.grab_focus();
+    }
 }
 
 /// The answer to prepareRename: the dialog, with the server's name of the
 /// symbol when it gave one
 fn on_prepare_done(tab: &Tab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
     if !p.ok {
-        report_msg(&ctx, &tr("Cannot rename the symbol at the cursor"));
+        ctx.report(&tr("Cannot rename the symbol at the cursor"));
         return;
     }
     if let Some(placeholder) = p.placeholder.filter(|s| !s.is_empty()) {
@@ -193,7 +197,7 @@ fn on_prepare_done(tab: &Tab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
             }
         }
     }
-    show_rename_dialog(ctx);
+    ctx.show_dialog();
 }
 
 /// Start renaming the symbol under the cursor of tab. Requires a running
@@ -246,7 +250,7 @@ pub fn code_rename_start(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     });
     if !code_intel_prepare_rename(app, tab, line, col, answer) {
         if let Some(ctx) = slot.take() {
-            show_rename_dialog(ctx);
+            ctx.show_dialog();
         }
     }
 }

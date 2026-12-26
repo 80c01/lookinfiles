@@ -304,90 +304,96 @@ pub fn code_lang_detect(name: &[u8], text: Option<&[u8]>) -> CodeLang {
     lang_of_interpreter(line)
 }
 
-/// Languages whose files see each other's symbols: C, C++ and
-/// Objective-C share CodeLang::C
-pub fn code_lang_family(lang: CodeLang) -> CodeLang {
-    if lang == CodeLang::Cpp || lang == CodeLang::Objc {
-        CodeLang::C
-    } else {
-        lang
+impl CodeLang {
+    /// Languages whose files see each other's symbols: C, C++ and
+    /// Objective-C share CodeLang::C
+    pub fn family(self) -> CodeLang {
+        if self == CodeLang::Cpp || self == CodeLang::Objc {
+            CodeLang::C
+        } else {
+            self
+        }
+    }
+
+    /// Short name for messages ("C", "Python"...)
+    pub fn name(self) -> &'static str {
+        let name: &'static str = match self {
+            CodeLang::C => "C",
+            CodeLang::Cpp => "C++",
+            CodeLang::Java => "Java",
+            CodeLang::Csharp => "C#",
+            CodeLang::Python => "Python",
+            CodeLang::Shell => "Shell",
+            CodeLang::Js => "JavaScript",
+            CodeLang::Go => "Go",
+            CodeLang::Rust => "Rust",
+            CodeLang::Lua => "Lua",
+            CodeLang::Ruby => "Ruby",
+            CodeLang::Make => "Makefile",
+            CodeLang::Objc => "Objective-C",
+            CodeLang::Php => "PHP",
+            CodeLang::Perl => "Perl",
+            CodeLang::Kotlin => "Kotlin",
+            CodeLang::Swift => "Swift",
+            CodeLang::Scala => "Scala",
+            CodeLang::Dart => "Dart",
+            CodeLang::Haskell => "Haskell",
+            CodeLang::Elixir => "Elixir",
+            CodeLang::Erlang => "Erlang",
+            CodeLang::Julia => "Julia",
+            CodeLang::R => "R",
+            CodeLang::Tcl => "Tcl",
+            CodeLang::Latex => "LaTeX",
+            _ => "text",
+        };
+        name
     }
 }
 
-/// Short name for messages ("C", "Python"...)
-pub fn code_lang_name(lang: CodeLang) -> &'static str {
-    let name: &'static str = match lang {
-        CodeLang::C => "C",
-        CodeLang::Cpp => "C++",
-        CodeLang::Java => "Java",
-        CodeLang::Csharp => "C#",
-        CodeLang::Python => "Python",
-        CodeLang::Shell => "Shell",
-        CodeLang::Js => "JavaScript",
-        CodeLang::Go => "Go",
-        CodeLang::Rust => "Rust",
-        CodeLang::Lua => "Lua",
-        CodeLang::Ruby => "Ruby",
-        CodeLang::Make => "Makefile",
-        CodeLang::Objc => "Objective-C",
-        CodeLang::Php => "PHP",
-        CodeLang::Perl => "Perl",
-        CodeLang::Kotlin => "Kotlin",
-        CodeLang::Swift => "Swift",
-        CodeLang::Scala => "Scala",
-        CodeLang::Dart => "Dart",
-        CodeLang::Haskell => "Haskell",
-        CodeLang::Elixir => "Elixir",
-        CodeLang::Erlang => "Erlang",
-        CodeLang::Julia => "Julia",
-        CodeLang::R => "R",
-        CodeLang::Tcl => "Tcl",
-        CodeLang::Latex => "LaTeX",
-        _ => "text",
-    };
-    name
-}
+impl SymbolKind {
+    /// "function", "macro", "field"...
+    pub fn name(self) -> &'static str {
+        match self {
+            SymbolKind::Function => ctr_static("symbol kind", "function"),
+            SymbolKind::Method => ctr_static("symbol kind", "method"),
+            SymbolKind::Macro => ctr_static("symbol kind", "macro"),
+            SymbolKind::Type => ctr_static("symbol kind", "type"),
+            SymbolKind::Class => ctr_static("symbol kind", "class"),
+            SymbolKind::Variable => ctr_static("symbol kind", "variable"),
+            SymbolKind::Constant => ctr_static("symbol kind", "constant"),
+            SymbolKind::Field => ctr_static("symbol kind", "field"),
+            SymbolKind::Module => ctr_static("symbol kind", "module"),
+            SymbolKind::Target => ctr_static("symbol kind", "target"),
+            SymbolKind::Label => ctr_static("symbol kind", "label"),
+            SymbolKind::Reference => ctr_static("symbol kind", "bibliography entry"),
+        }
+    }
 
-/// "function", "macro", "field"...
-pub fn code_symbol_kind_name(kind: SymbolKind) -> &'static str {
-    match kind {
-        SymbolKind::Function => ctr_static("symbol kind", "function"),
-        SymbolKind::Method => ctr_static("symbol kind", "method"),
-        SymbolKind::Macro => ctr_static("symbol kind", "macro"),
-        SymbolKind::Type => ctr_static("symbol kind", "type"),
-        SymbolKind::Class => ctr_static("symbol kind", "class"),
-        SymbolKind::Variable => ctr_static("symbol kind", "variable"),
-        SymbolKind::Constant => ctr_static("symbol kind", "constant"),
-        SymbolKind::Field => ctr_static("symbol kind", "field"),
-        SymbolKind::Module => ctr_static("symbol kind", "module"),
-        SymbolKind::Target => ctr_static("symbol kind", "target"),
-        SymbolKind::Label => ctr_static("symbol kind", "label"),
-        SymbolKind::Reference => ctr_static("symbol kind", "bibliography entry"),
+    /// kind is in the set kinds (one bit each; 0: every kind)
+    pub fn is_in(self, kinds: u32) -> bool {
+        kinds == 0 || kinds & (1 << self as u32) != 0
     }
 }
 
-/// kind is in the set kinds (one bit each; 0: every kind)
-pub fn code_symbol_kind_in(kind: SymbolKind, kinds: u32) -> bool {
-    kinds == 0 || kinds & (1 << kind as u32) != 0
-}
-
-/// true when c can be part of an identifier in lang
-pub fn code_is_word_char(lang: CodeLang, c: u32) -> bool {
-    if c == u32::from(b'_') || glib::unichar_isalnum(c) {
-        true
-    } else if c == u32::from(b'$') {
-        lang == CodeLang::Js
-    } else if c == u32::from(b'-') {
-        lang == CodeLang::Make || lang == CodeLang::Latex
-    } else if c == u32::from(b':') {
-        lang == CodeLang::Latex // \label{sec:intro}
-    } else {
-        false
+impl CodeLang {
+    /// true when c can be part of an identifier in lang
+    pub fn is_word_char(self, c: u32) -> bool {
+        if c == u32::from(b'_') || glib::unichar_isalnum(c) {
+            true
+        } else if c == u32::from(b'$') {
+            self == CodeLang::Js
+        } else if c == u32::from(b'-') {
+            self == CodeLang::Make || self == CodeLang::Latex
+        } else if c == u32::from(b':') {
+            self == CodeLang::Latex // \label{sec:intro}
+        } else {
+            false
+        }
     }
 }
 
 fn word_char(lang: CodeLang, c: u32) -> bool {
-    code_is_word_char(lang, c)
+    lang.is_word_char(c)
 }
 
 fn ascii_word_byte(lang: CodeLang, b: u8) -> bool {

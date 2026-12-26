@@ -8,9 +8,7 @@ use lookin::code::code_scan::{
 };
 use lookin::code::code_symbol::CodeLang;
 use lookin::code::code_symbol::SymbolKind;
-use lookin::code::code_symbol::{
-    code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name, code_text_has_word, code_word_at,
-};
+use lookin::code::code_symbol::{code_lang_detect, code_lang_from_name, code_text_has_word, code_word_at};
 
 pub const SUITE: Suite = Suite {
     name: "code_scan",
@@ -59,7 +57,7 @@ fn scan(text: &str, lang: CodeLang, only: Option<&str>) -> String {
         }
         s.push_str(&format!(
             "{}:{}@{}{}",
-            code_symbol_kind_name(sym.kind),
+            sym.kind.name(),
             sym.name.as_str(),
             sym.line + 1,
             if sym.declaration { "!" } else { "" }
@@ -96,8 +94,8 @@ fn lang() {
     assert_eq!(from_name("rules.mk"), CodeLang::Make);
     assert_eq!(from_name("notes.txt"), CodeLang::None);
     assert_eq!(from_name(".hidden"), CodeLang::None);
-    assert_eq!(code_lang_family(CodeLang::Cpp), CodeLang::C);
-    assert_eq!(code_lang_family(CodeLang::Java), CodeLang::Java);
+    assert_eq!(CodeLang::Cpp.family(), CodeLang::C);
+    assert_eq!(CodeLang::Java.family(), CodeLang::Java);
     let script = b"#!/usr/bin/env python3\nprint(1)\n";
     assert_eq!(detect("tool", script, -1), CodeLang::Python);
     assert_eq!(detect("run", b"#!/bin/bash -e\n", -1), CodeLang::Shell);

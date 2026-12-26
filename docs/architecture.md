@@ -749,11 +749,11 @@ Layers, from bottom to top
   that also gives the LaTeX outline (`code_outline_tex()`), line regexes
   for the other languages; no parser, locals not listed), the project's files (`git_list_files()`,
   else a bounded walk) and the ranked definition lookup
-  (`code_index_find()`, blocking: worker thread only).
+  (`CodeQuery::find()`, blocking: worker thread only).
 - `code_tags` — ctags backend: finds Universal Ctags (`code_tags_program()`),
   parses its JSON output, and keeps a per-project index (`CodeTagsIndex`,
   with a lock) that re-tags only changed files and is cached in
-  `app_cache_dir()/tags/`; `code_index_find()` uses it through
+  `app_cache_dir()/tags/`; `CodeQuery::find()` uses it through
   `CodeQuery.tags`, open buffers are still scanned.
 - `web_address` — what is typed in the address bar of a browser tab turned
   into a URI (`web_address_to_uri()`: URIs as is, paths as file URIs, hosts
@@ -929,7 +929,7 @@ Layers, from bottom to top
   and server commands (defaults + `lsp.ini`). `tests/fixtures/fake_lsp.py`
   is a fake server for the client tests. On a remote machine the server
   runs there (`lsp_client_new_mapped()`: through ssh, `vfs_command_words()`,
-  the first of `lsp_config_command_lines()` installed there), the paths of
+  the first of `CodeLang::server_command_lines()` installed there), the paths of
   the messages mapped between the machine's folder here and its path there
   (`lsp_map_paths()`).
 - `explorer_row` — `RowObj`, one row of the explorer tree (type, name,

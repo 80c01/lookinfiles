@@ -4,7 +4,7 @@
 use crate::code::code_scan_c::code_scan_c;
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::SymbolKind;
-use crate::code::code_symbol::{code_is_word_char, code_text_has_word, CodeSymbol};
+use crate::code::code_symbol::{code_text_has_word, CodeSymbol};
 use crate::glib;
 use gtk4::glib::{Regex, RegexCompileFlags, RegexMatchFlags};
 use std::cell::RefCell;
@@ -149,16 +149,18 @@ fn match_name(re: &Regex, line: &[u8]) -> Option<(i32, i32)> {
 }
 
 fn is_word_char(lang: CodeLang, c: u8) -> bool {
-    code_is_word_char(lang, c as u32)
+    lang.is_word_char(c as u32)
 }
 
-pub fn code_scan_supported(lang: CodeLang) -> bool {
-    // An enum without negative values: unsigned
-    (lang != CodeLang::None && lang as u32 <= CodeLang::Objc as u32) || lang == CodeLang::Latex
-}
+impl CodeLang {
+    pub fn has_scanner(self) -> bool {
+        // An enum without negative values: unsigned
+        (self != CodeLang::None && self as u32 <= CodeLang::Objc as u32) || self == CodeLang::Latex
+    }
 
-pub fn code_scan_preferred(lang: CodeLang) -> bool {
-    lang == CodeLang::Latex
+    pub fn prefers_scan(self) -> bool {
+        self == CodeLang::Latex
+    }
 }
 
 struct Sink<'a> {
@@ -190,29 +192,31 @@ fn is_control_word(s: &[u8]) -> bool {
     WORDS.contains(&s)
 }
 
-fn add(sink: &Sink, line: &[u8], line_no: i32, s: usize, e: usize, kind: SymbolKind, decl: bool) {
-    if e <= s || is_control_word(&line[s..e]) {
-        return;
+impl Sink<'_> {
+    fn add(&self, line: &[u8], line_no: i32, s: usize, e: usize, kind: SymbolKind, decl: bool) {
+        if e <= s || is_control_word(&line[s..e]) {
+            return;
+        }
+        if self.only.is_some_and(|o| o != &line[s..e]) {
+            return;
+        }
+        self.out.borrow_mut().push(CodeSymbol::new(&line[s..e], kind, decl, line_no, s as i32, line));
     }
-    if sink.only.is_some_and(|o| o != &line[s..e]) {
-        return;
-    }
-    sink.out.borrow_mut().push(CodeSymbol::new(&line[s..e], kind, decl, line_no, s as i32, line));
-}
 
-/// Makefile targets "a b: deps": each name, special and pattern targets excluded
-fn add_targets(sink: &Sink, line: &[u8], line_no: i32, s: usize, e: usize) {
-    let mut i = s;
-    while i < e {
-        while i < e && glib::is_space(line[i]) {
-            i += 1;
-        }
-        let w = i;
-        while i < e && !glib::is_space(line[i]) {
-            i += 1;
-        }
-        if i > w && line[w] != b'.' && !line[w..i].contains(&b'$') && !line[w..i].contains(&b'%') {
-            add(sink, line, line_no, w, i, SymbolKind::Target, false);
+    /// Makefile targets "a b: deps": each name, special and pattern targets excluded
+    fn add_targets(&self, line: &[u8], line_no: i32, s: usize, e: usize) {
+        let mut i = s;
+        while i < e {
+            while i < e && glib::is_space(line[i]) {
+                i += 1;
+            }
+            let w = i;
+            while i < e && !glib::is_space(line[i]) {
+                i += 1;
+            }
+            if i > w && line[w] != b'.' && !line[w..i].contains(&b'$') && !line[w..i].contains(&b'%') {
+                self.add(line, line_no, w, i, SymbolKind::Target, false);
+            }
         }
     }
 }
@@ -362,9 +366,9 @@ fn scan_lines_with(text: &[u8], lang: CodeLang, sink: &Sink, compiled: &[Option<
             }
             let kind = if ind > 0 { rule.indented } else { rule.top };
             if rule.flags & RULE_TARGETS != 0 {
-                add_targets(sink, line, this_line, s as usize, e as usize);
+                sink.add_targets(line, this_line, s as usize, e as usize);
             } else {
-                add(sink, line, this_line, s as usize, e as usize, kind, rule.flags & RULE_DECL != 0);
+                sink.add(line, this_line, s as usize, e as usize, kind, rule.flags & RULE_DECL != 0);
             }
             if rule.opens != Block::None {
                 block = rule.opens;
@@ -389,7 +393,7 @@ fn scan_lines_with(text: &[u8], lang: CodeLang, sink: &Sink, compiled: &[Option<
 /// The symbols of text: all of them, or those named only_name
 pub fn code_scan_text(text: &[u8], lang: CodeLang, only_name: Option<&[u8]>) -> Vec<CodeSymbol> {
     let mut out = Vec::new();
-    if !code_scan_supported(lang) {
+    if !lang.has_scanner() {
         return out;
     }
     // The name up to a NUL
@@ -505,20 +509,22 @@ fn trimmed(s: &[u8]) -> Vec<u8> {
     glib::strip(glib::until_nul(s)).to_vec()
 }
 
-/// '#' starts a comment in lang
-fn hash_comments(lang: CodeLang) -> bool {
-    matches!(
-        lang,
-        CodeLang::Python
-            | CodeLang::Shell
-            | CodeLang::Ruby
-            | CodeLang::Make
-            | CodeLang::Perl
-            | CodeLang::R
-            | CodeLang::Tcl
-            | CodeLang::Elixir
-            | CodeLang::Julia
-    )
+impl CodeLang {
+    /// '#' starts a comment in lang
+    fn hash_comments(self) -> bool {
+        matches!(
+            self,
+            CodeLang::Python
+                | CodeLang::Shell
+                | CodeLang::Ruby
+                | CodeLang::Make
+                | CodeLang::Perl
+                | CodeLang::R
+                | CodeLang::Tcl
+                | CodeLang::Elixir
+                | CodeLang::Julia
+        )
+    }
 }
 
 /// Remove comment markers of one line of a comment block
@@ -532,7 +538,7 @@ fn strip_marker(line: &[u8], lang: CodeLang) -> Vec<u8> {
     for prefix in PREFIXES {
         if t.starts_with(prefix) {
             // '#' and '--' only in their languages
-            if prefix == b"#" && !hash_comments(lang) {
+            if prefix == b"#" && !lang.hash_comments() {
                 continue;
             }
             if prefix == b"--" && !(lang == CodeLang::Lua || lang == CodeLang::Haskell) {
@@ -564,7 +570,7 @@ fn is_comment_line(t: &[u8], lang: CodeLang) -> bool {
         && !t.starts_with(b"#if")
         && !t.starts_with(b"#!")
     {
-        return hash_comments(lang);
+        return lang.hash_comments();
     }
     if t.starts_with(b"--") {
         return lang == CodeLang::Lua || lang == CodeLang::Haskell;
