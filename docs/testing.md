@@ -110,7 +110,9 @@ make clean        # remove binary, build/ and build-asan/
 `make test-asan` runs the unit tests with the Rust code built for
 AddressSanitizer, in `build/cargo-asan`: a read or a write out of bounds or
 after the memory was freed ends the suite with both stacks. Run it after a
-change to unsafe code. Miri cannot stand in for it: nearly every suite calls
+change to unsafe code. It needs the latest stable Rust (1.85 leaves dead code
+that does not link): with an older default,
+`make test-asan CARGO='cargo +stable'`. Miri cannot stand in for it: nearly every suite calls
 GLib or GTK.
 
 The "Weekly checks" workflow runs it with 20 minutes of fuzzing, every Monday
