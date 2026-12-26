@@ -4,7 +4,7 @@
 //! section; the hidden files toggle; the games switch shown after the
 //! unlock; the view switches (a click on the shown view focuses its list);
 //! the collapse toggle following the rows at idle and after a model swap;
-//! an action's dialog; sidebar_free(). Needs a display: skipped without
+//! an action's dialog; Frame::sidebar_free(). Needs a display: skipped without
 //! one.
 
 use crate::support::app::{app_new, label_page, notebook, spin, text_view, viewer_box, while_ticking, with_tree};
@@ -402,7 +402,7 @@ fn free() {
     show_view(SidebarView::Notes);
     assert_eq!(title_text(), "NOTES");
     show_view(SidebarView::Files);
-    sidebar_free(app());
-    assert!(!sidebar_has_header(app()));
+    app().frame.sidebar_free();
+    assert!(!app().frame.sidebar_has_header());
     assert!(!update(app()));
 }

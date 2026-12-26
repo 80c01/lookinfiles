@@ -65,7 +65,7 @@ use crate::sysmon::sysmon_tab::{
     sysmon_tab_workspace_hidden, sysmon_tab_workspace_removed, sysmon_tab_workspace_shown,
 };
 use crate::tasks::task_page::{task_page_workspace_hidden, task_page_workspace_removed, task_page_workspace_shown};
-use crate::widgets::panels::{explorer_default_width, workspace_width};
+use crate::widgets::panels::explorer_default_width;
 use crate::workspace::layout_history::{
     layout_history_flush, layout_history_reset_current, layout_history_workspace_changed,
     layout_history_workspace_removed,
@@ -277,7 +277,7 @@ fn apply_ws_positions_now(app: App) -> bool {
     let main_paned = app.frame.main_paned.get();
     let mut ready = true;
     let (mut mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
-    let mut total_w = workspace_width(app);
+    let mut total_w = app.frame.workspace_width();
     if total_w <= 0 {
         total_w = mw;
     }

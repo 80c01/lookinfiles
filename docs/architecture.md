@@ -1527,8 +1527,8 @@ Layers, from bottom to top
   files only, hidden entries included, then searched).
 - `clock_pill` — the clock and three timers (`countdown`; the time format
   and timer 1 from `settings.ini`, changed by the Clock page of the
-  Preferences through `topbar_set_clock()`, `topbar_set_timer()` and
-  `topbar_set_timer_expiry()`; a hidden time leaves an icon while no timer
+  Preferences through `Frame::topbar_set_clock()`, `Frame::topbar_set_timer()` and
+  `Frame::topbar_set_timer_expiry()`; a hidden time leaves an icon while no timer
   shows), before the CPU chart. A click on a timer or the
   clock opens a popover with a stack page per timer (state, durations,
   Start, a time of day and Until, which counts down to it and re-arms for
@@ -2142,14 +2142,14 @@ Layers, from bottom to top
   `editor_open_untitled()` in Org-mode / Vim / Emacs / Notepad,
   `editor_open_untitled_as()` with `.md` for Markdown), moved to the launcher's position,
   then the launcher goes (`editor_remove_page()`). `Ctrl+W`
-  (`launcher_tab_close_shown()`, first in `close_shown_tab()`) and a middle
+  (`Frame::launcher_tab_close_shown()`, first in `close_shown_tab()`) and a middle
   click close it. A new application is one more row of `APPS` and a case
   of `LauncherTab::open_app()`.
 - `status_bar` — panel status bars (no window-wide bar: editor tabs have
   their own, `editor_modes`): explorer bar (`create_explorer_bar()`: Git branch of the files
   view with modification `*` and ahead/behind `↑` / `↓` indicators, `notice()` message with Undo, sort order of the files view (click cycles it, like `o`); the message moves to the top bar,
   `create_topbar_notice()`, while the explorer is hidden), preview bar
-  (`create_preview_bar()`, under the preview page only: name, size, modification
+  (`Frame::create_preview_bar()`, under the preview page only: name, size, modification
   date, type, encoding); `update_status_bar()` refreshes both. Their widgets are private
   (`struct StatusBars`).
 - `sidebar` — explorer header: view switcher and per-view action toolbars;

@@ -6,7 +6,7 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice, notice_get};
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Frame};
 use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_extension, file_kind_from_name};
 use crate::core::vfs::{vfs_is_remote, vfs_peek};
@@ -52,32 +52,34 @@ struct Bars {
 
 type BarsCell = RefCell<Bars>;
 
-/// The bars of the application, None before the first create_*() (or for
-/// a NULL app)
-fn bars_cell(app: App) -> Option<Rc<BarsCell>> {
-    app.frame.ext.get::<BarsCell>()
-}
+impl Frame {
+    /// The bars of the application, None before the first create_*() (or for
+    /// a NULL app)
+    fn status_bars_cell(&self) -> Option<Rc<BarsCell>> {
+        self.ext.get::<BarsCell>()
+    }
 
-/// A copy of the bars' widgets (no borrow held while they are changed)
-fn bars_of(app: App) -> Option<Bars> {
-    bars_cell(app).map(|c| c.borrow().clone())
-}
+    /// A copy of the bars' widgets (no borrow held while they are changed)
+    fn status_bars(&self) -> Option<Bars> {
+        self.status_bars_cell().map(|c| c.borrow().clone())
+    }
 
-/// Change the bars, made on first use
-fn bars_edit(app: App, f: impl FnOnce(&mut Bars)) {
-    let cell = app.frame.ext.get_or_init::<BarsCell>();
-    f(&mut cell.borrow_mut());
-}
+    /// Change the bars, made on first use
+    fn status_bars_edit(&self, f: impl FnOnce(&mut Bars)) {
+        let cell = self.ext.get_or_init::<BarsCell>();
+        f(&mut cell.borrow_mut());
+    }
 
-/// Forget the bars' widgets (at exit); `app` is the application
-pub fn status_bar_free(app: App) {
-    drop(app.frame.ext.take::<BarsCell>());
-}
+    /// Forget the bars' widgets (at exit); `app` is the application
+    pub fn status_bar_free(&self) {
+        drop(self.ext.take::<BarsCell>());
+    }
 
-/// The bars' state is made (for the tests: made by the first create_*(),
-/// gone after status_bar_free())
-pub fn status_bar_has_state(app: App) -> bool {
-    app.frame.ext.has::<BarsCell>()
+    /// The bars' state is made (for the tests: made by the first create_*(),
+    /// gone after Frame::status_bar_free())
+    pub fn status_bar_has_state(&self) -> bool {
+        self.ext.has::<BarsCell>()
+    }
 }
 
 /// How long an app_notice() message stays
@@ -245,7 +247,7 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
 
 /// The branches popover, over the branch of the status bar
 fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
-    let Some(anchor) = bars_of(app).and_then(|b| b.branch) else { return };
+    let Some(anchor) = app.frame.status_bars().and_then(|b| b.branch) else { return };
     let popover = gtk::Popover::new();
     GIT_BRANCHES_POPOVER.replace(Some(popover.clone()));
     popover.set_parent(&anchor);
@@ -329,7 +331,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
 
 fn show_git_branches_popover(app: App) {
     let Some(dir) = app.explorer.base_dir.get() else { return };
-    if bars_of(app).and_then(|b| b.branch).is_none() {
+    if app.frame.status_bars().and_then(|b| b.branch).is_none() {
         return;
     }
     let shown = GIT_BRANCHES_POPOVER.with_borrow(Clone::clone);
@@ -404,7 +406,7 @@ pub fn create_explorer_bar(app: App) -> gtk::Widget {
     add_click(&status_sort, move || cycle_sort_mode(app));
     bar.append(&status_sort);
 
-    bars_edit(app, |b| {
+    app.frame.status_bars_edit(|b| {
         b.branch = Some(status_branch);
         b.notice_label = Some(status_notice);
         b.undo_btn = Some(status_undo);
@@ -431,7 +433,7 @@ pub fn create_topbar_notice(app: App) -> gtk::Widget {
     bx.append(&undo);
 
     let b2 = bx.clone();
-    bars_edit(app, |b| {
+    app.frame.status_bars_edit(|b| {
         b.topbar_notice = Some(b2);
         b.topbar_notice_label = Some(label);
         b.topbar_undo_btn = Some(undo);
@@ -439,44 +441,46 @@ pub fn create_topbar_notice(app: App) -> gtk::Widget {
     bx.upcast()
 }
 
-/// Preview bar: name of the previewed entry on the left; size,
-/// modification date, type and encoding on the right (`app` the application)
-pub fn create_preview_bar(app: App) -> gtk::Widget {
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    bar.add_css_class("panel-statusbar");
+impl Frame {
+    /// Preview bar: name of the previewed entry on the left; size,
+    /// modification date, type and encoding on the right (`app` the application)
+    pub fn create_preview_bar(&self) -> gtk::Widget {
+        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        bar.add_css_class("panel-statusbar");
 
-    let status_selection = status_item_new();
-    status_selection.add_css_class("status-dim");
-    bar.append(&status_selection);
+        let status_selection = status_item_new();
+        status_selection.add_css_class("status-dim");
+        bar.append(&status_selection);
 
-    let status_location = status_item_new();
-    status_location.set_tooltip_text(Some(s(tr_static("Path of the value at the cursor (y copies it)"))));
-    bar.append(&status_location);
+        let status_location = status_item_new();
+        status_location.set_tooltip_text(Some(s(tr_static("Path of the value at the cursor (y copies it)"))));
+        bar.append(&status_location);
 
-    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    bar.append(&spacer);
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        bar.append(&spacer);
 
-    let status_size = status_item_new();
-    bar.append(&status_size);
-    let status_mtime = status_item_new();
-    bar.append(&status_mtime);
-    let status_type = status_item_new();
-    bar.append(&status_type);
-    let status_encoding = status_item_new();
-    bar.append(&status_encoding);
+        let status_size = status_item_new();
+        bar.append(&status_size);
+        let status_mtime = status_item_new();
+        bar.append(&status_mtime);
+        let status_type = status_item_new();
+        bar.append(&status_type);
+        let status_encoding = status_item_new();
+        bar.append(&status_encoding);
 
-    let b2 = bar.clone();
-    bars_edit(app, |b| {
-        b.preview_bar = Some(b2);
-        b.selection = Some(status_selection);
-        b.size = Some(status_size);
-        b.mtime = Some(status_mtime);
-        b.type_ = Some(status_type);
-        b.encoding = Some(status_encoding);
-        b.location = Some(status_location);
-    });
-    bar.upcast()
+        let b2 = bar.clone();
+        self.status_bars_edit(|b| {
+            b.preview_bar = Some(b2);
+            b.selection = Some(status_selection);
+            b.size = Some(status_size);
+            b.mtime = Some(status_mtime);
+            b.type_ = Some(status_type);
+            b.encoding = Some(status_encoding);
+            b.location = Some(status_location);
+        });
+        bar.upcast()
+    }
 }
 
 fn show_location(app: App, b: &Bars) {
@@ -490,7 +494,7 @@ fn show_location(app: App, b: &Bars) {
 /// (AppEvent::PreviewLocation); the event handler's C signature, `app`
 /// the application
 pub fn status_bar_show_location(app: App) {
-    if let Some(b) = bars_of(app) {
+    if let Some(b) = app.frame.status_bars() {
         show_location(app, &b);
     }
 }
@@ -644,7 +648,7 @@ fn stat(path: &[u8]) -> Option<(i64, i64)> {
 /// Refresh the explorer and preview bars (AppEvent::StatusChanged); the event
 /// handler's C signature
 pub fn update_status_bar(app: App) {
-    let Some(b) = bars_of(app) else { return };
+    let Some(b) = app.frame.status_bars() else { return };
     let Some(selection) = &b.selection else { return };
 
     // The branch only makes sense for the files view (like the Git tab)

@@ -65,31 +65,31 @@ fn width() {
         return;
     }
     let app = crate::support::app::app_new();
-    assert_eq!(workspace_width(app), 0);
+    assert_eq!(app.frame.workspace_width(), 0);
     // Not laid out: the main paned (0) and a help panel shown but not
     // measured yet (400)
     let main_paned = gtk4::Paned::new(gtk4::Orientation::Horizontal);
     let help = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     app.frame.main_paned.set(Some(&main_paned));
     app.frame.help_window.set(Some(help.upcast_ref()));
-    assert_eq!(workspace_width(app), 400);
+    assert_eq!(app.frame.workspace_width(), 400);
     help.set_visible(false);
-    assert_eq!(workspace_width(app), 0);
+    assert_eq!(app.frame.workspace_width(), 0);
     // Laid out: the workspace box first
     let workspace_hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     app.frame.hbox.set(Some(workspace_hbox.upcast_ref()));
     workspace_hbox.set_size_request(500, 100);
     let win = window(&workspace_hbox);
     render(&workspace_hbox);
-    assert_eq!(workspace_width(app), workspace_hbox.width());
-    assert!(workspace_width(app) >= 500);
+    assert_eq!(app.frame.workspace_width(), workspace_hbox.width());
+    assert!(app.frame.workspace_width() >= 500);
     // Too narrow: the window
     workspace_hbox.set_size_request(40, 100);
     win.set_default_size(40, 100);
     render(&workspace_hbox);
     app.frame.window.set(Some(win.upcast_ref()));
     if workspace_hbox.width() <= 60 && win.width() > 60 {
-        assert_eq!(workspace_width(app), win.width());
+        assert_eq!(app.frame.workspace_width(), win.width());
     }
     win.destroy();
 }
@@ -253,7 +253,7 @@ fn drag() {
     assert!(text.contains("  |  "));
     // Moved: the share recorded, a layout event
     main_paned.set_position(300);
-    let total = workspace_width(app);
+    let total = app.frame.workspace_width();
     assert!((ws.main_frac.get() - 300.0 / total as f64).abs() <= 1e-9);
     assert_eq!(emits(), 1);
     // Kept 5 % from the edges

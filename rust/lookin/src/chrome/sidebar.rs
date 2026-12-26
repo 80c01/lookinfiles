@@ -6,7 +6,7 @@
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_slots::Held;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Frame};
 use crate::core::view_modes::SidebarView;
 use crate::explorer::bookmarks::{
     bookmarks_add, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_new_folder,
@@ -510,13 +510,15 @@ pub fn sidebar_header_update(app: App) -> bool {
     true
 }
 
-/// Forget the header's widgets (at exit)
-pub fn sidebar_free(app: App) {
-    drop(app.frame.ext.take::<HeaderSlot>());
-}
+impl Frame {
+    /// Forget the header's widgets (at exit)
+    pub fn sidebar_free(&self) {
+        drop(self.ext.take::<HeaderSlot>());
+    }
 
-/// The header's state is made (for the tests: made by
-/// create_sidebar_header(), gone after sidebar_free())
-pub fn sidebar_has_header(app: App) -> bool {
-    app.frame.ext.get::<HeaderSlot>().is_some_and(|slot| slot.is_set())
+    /// The header's state is made (for the tests: made by
+    /// create_sidebar_header(), gone after Frame::sidebar_free())
+    pub fn sidebar_has_header(&self) -> bool {
+        self.ext.get::<HeaderSlot>().is_some_and(|slot| slot.is_set())
+    }
 }

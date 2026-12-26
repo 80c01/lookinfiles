@@ -13,7 +13,7 @@ use crate::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pil
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_slots::Slot;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Frame};
 use crate::core::countdown::TimerExpiry;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::settings_store::Settings;
@@ -73,20 +73,22 @@ struct Bar {
 
 type BarCell = RefCell<Bar>;
 
-/// The bar of the application (None: a NULL app or no bar yet)
-fn bar_cell(app: App) -> Option<Rc<BarCell>> {
-    app.frame.ext.get::<BarCell>()
-}
+impl Frame {
+    /// The bar of the application (None: a NULL app or no bar yet)
+    fn topbar_cell(&self) -> Option<Rc<BarCell>> {
+        self.ext.get::<BarCell>()
+    }
 
-/// A copy of the bar's widgets (no borrow held while they are changed)
-fn bar_of(app: App) -> Bar {
-    bar_cell(app).map(|c| c.borrow().clone()).unwrap_or_default()
-}
+    /// A copy of the bar's widgets (no borrow held while they are changed)
+    fn topbar(&self) -> Bar {
+        self.topbar_cell().map(|c| c.borrow().clone()).unwrap_or_default()
+    }
 
-/// Change the bar, made on first use
-fn bar_edit(app: App, f: impl FnOnce(&mut Bar)) {
-    let cell = app.frame.ext.get_or_init::<BarCell>();
-    f(&mut cell.borrow_mut());
+    /// Change the bar, made on first use
+    fn topbar_edit(&self, f: impl FnOnce(&mut Bar)) {
+        let cell = self.ext.get_or_init::<BarCell>();
+        f(&mut cell.borrow_mut());
+    }
 }
 
 fn s(text: &'static str) -> &'static str {
@@ -420,7 +422,7 @@ fn history_buttons_new(app: App) -> gtk::Box {
     let fwd = history_button_new(app, "go-next", tr_static("Forward (Shift+L) — Right-Click: Folders After"), false);
     b.append(&back);
     b.append(&fwd);
-    bar_edit(app, |t| {
+    app.frame.topbar_edit(|t| {
         t.history_back_btn = Some(back);
         t.history_fwd_btn = Some(fwd);
     });
@@ -451,7 +453,7 @@ fn layout_controls_new(app: App, layouts_btn: &gtk::Widget) -> gtk::Box {
     b.append(&back);
     b.append(layouts_btn);
     b.append(&fwd);
-    bar_edit(app, |t| {
+    app.frame.topbar_edit(|t| {
         t.layout_back_btn = Some(back);
         t.layout_fwd_btn = Some(fwd);
     });
@@ -517,7 +519,7 @@ fn mode_button_new(app: App) -> gtk::Button {
     let mode = app.editors.default_mode.get();
     icon_button_content(&btn, "input-keyboard", Some(mode_name(mode)));
     let b2 = btn.clone();
-    bar_edit(app, |t| {
+    app.frame.topbar_edit(|t| {
         t.mode_btn = Some(b2);
         t.mode_state = Some(mode);
     });
@@ -681,7 +683,7 @@ fn build_breadcrumbs(app: App, crumbs: &gtk::Box, base: &[u8]) {
 /// signature, `app` the application
 pub fn update_path_label(app: App) {
     const SORT_NAMES: [&str; SortMode::ALL.len()] = ["name", "date", "size", "ext"];
-    let t = bar_of(app);
+    let t = app.frame.topbar();
     let base = app.explorer.base_dir.get();
     let a = app;
 
@@ -717,7 +719,7 @@ pub fn update_path_label(app: App) {
         let mode = app.editors.default_mode.get();
         if t.mode_state != Some(mode) {
             icon_button_content(mode_btn, "input-keyboard", Some(mode_name(mode)));
-            bar_edit(app, |t| t.mode_state = Some(mode));
+            app.frame.topbar_edit(|t| t.mode_state = Some(mode));
         }
     }
 
@@ -843,7 +845,7 @@ pub fn topbar_new(
     spacer.set_halign(gtk::Align::Start);
     spacer.set_hexpand(true);
 
-    bar_edit(app, |t| {
+    app.frame.topbar_edit(|t| {
         t.path_label = Some(path_label.clone());
         t.breadcrumb_box = Some(breadcrumb_box.clone());
         t.files_btn = Some(files_btn.clone());
@@ -903,45 +905,47 @@ pub fn topbar_split_button_new(app: App) -> gtk::Widget {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.append(&split_btn);
     b.append(&swap_btn);
-    bar_edit(app, |t| {
+    app.frame.topbar_edit(|t| {
         t.split_btn = Some(split_btn);
         t.swap_btn = Some(swap_btn);
     });
     b.upcast()
 }
 
-fn clock_of(app: App) -> Option<gtk::Widget> {
-    bar_of(app).clock
-}
-
-/// The timer of the clock (`app` the application)
-pub fn topbar_set_timer(app: App, minutes: c_int) {
-    if let Some(clock) = clock_of(app) {
-        clock_pill_set_timer(&clock, minutes);
+impl Frame {
+    fn clock_of(&self) -> Option<gtk::Widget> {
+        self.topbar().clock
     }
-}
 
-/// What the timer does when it ends (`app` the application)
-pub fn topbar_set_timer_expiry(app: App, expiry: TimerExpiry) {
-    if let Some(clock) = clock_of(app) {
-        clock_pill_set_expiry(&clock, expiry);
+    /// The timer of the clock (`app` the application)
+    pub fn topbar_set_timer(&self, minutes: c_int) {
+        if let Some(clock) = self.clock_of() {
+            clock_pill_set_timer(&clock, minutes);
+        }
     }
-}
 
-/// The clock as the settings show it (`app` the application)
-pub fn topbar_set_clock(app: App, settings: &Settings) {
-    if let Some(clock) = clock_of(app) {
-        clock_pill_set_display(&clock, settings);
+    /// What the timer does when it ends (`app` the application)
+    pub fn topbar_set_timer_expiry(&self, expiry: TimerExpiry) {
+        if let Some(clock) = self.clock_of() {
+            clock_pill_set_expiry(&clock, expiry);
+        }
     }
-}
 
-/// Forget the bar's widgets (at exit); `app` the application
-pub fn topbar_free(app: App) {
-    drop(app.frame.ext.take::<BarCell>());
-}
+    /// The clock as the settings show it (`app` the application)
+    pub fn topbar_set_clock(&self, settings: &Settings) {
+        if let Some(clock) = self.clock_of() {
+            clock_pill_set_display(&clock, settings);
+        }
+    }
 
-/// The bar's state is made (for the tests: made on first use, gone after
-/// topbar_free())
-pub fn topbar_has_state(app: App) -> bool {
-    app.frame.ext.has::<BarCell>()
+    /// Forget the bar's widgets (at exit); `app` the application
+    pub fn topbar_free(&self) {
+        drop(self.ext.take::<BarCell>());
+    }
+
+    /// The bar's state is made (for the tests: made on first use, gone after
+    /// Frame::topbar_free())
+    pub fn topbar_has_state(&self) -> bool {
+        self.ext.has::<BarCell>()
+    }
 }

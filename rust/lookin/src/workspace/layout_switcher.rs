@@ -12,7 +12,7 @@ use crate::core::app_types::App;
 use crate::core::settings_store::PanelRule;
 use crate::core::settings_store::PlaceRule;
 use crate::gettext::tr;
-use crate::widgets::panels::{explorer_natural_width, workspace_width};
+use crate::widgets::panels::explorer_natural_width;
 use crate::workspace::editor_layout::editor_layout_file_count;
 use crate::workspace::layout_store::{
     layout_store_default_path, layout_store_find, layout_store_load, layout_store_load_default, layout_store_presets,
@@ -165,7 +165,7 @@ impl Switcher {
 /// Share of the window the explorer needs for its widest visible row and its
 /// bars (0 when hidden or not laid out yet), rounded up
 fn explorer_fit_frac(app: App) -> f64 {
-    let (total, natural) = (workspace_width(app), explorer_natural_width(&app.explorer.panel));
+    let (total, natural) = (app.frame.workspace_width(), explorer_natural_width(&app.explorer.panel));
     if natural > 0 && total > 0 {
         (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0
     } else {

@@ -7,7 +7,6 @@ use crate::canvas::canvas_view::{canvas_view_claims_key, canvas_view_close_shown
 use crate::chrome::command_palette::command_palette_show;
 use crate::chrome::diagnostics_tab::diagnostics_tab_close_shown;
 use crate::chrome::help_guide::{help_guide_close_shown, help_guide_show};
-use crate::chrome::launcher_tab::launcher_tab_close_shown;
 use crate::chrome::preferences::preferences_show;
 use crate::chrome::themes::themes_zoom;
 use crate::chrome::welcome_tab::welcome_tab_close_shown;
@@ -71,15 +70,10 @@ const CONTROL: ModifierType = ModifierType::CONTROL_MASK;
 const ALT: ModifierType = ModifierType::ALT_MASK;
 const SHIFT: ModifierType = ModifierType::SHIFT_MASK;
 
-/// The focused widget of the window
-fn window_focus(app: App) -> Option<gtk4::Widget> {
-    app.frame.window.get().and_then(|w| GtkWindowExt::focus(&w))
-}
-
 fn on_window_notify_focus_widget(app: App) {
     // A key sequence started elsewhere does not carry over (g, C-x, Ctrl+W)
     focus_route::focus_changed(app);
-    let focus = window_focus(app);
+    let focus = app.frame.focus();
     let open = app.editors.tabs.borrow().clone(); // no borrow held in the loop
     for t in open {
         if t.container.get().is_some_and(|c| !focus.as_ref().is_some_and(|f| f.is_ancestor(&c))) {
@@ -186,7 +180,7 @@ pub fn close_shown_tab(app: App) {
     let info = focus_route::get(app);
     let focused = info.tab.filter(|_| info.area == FocusArea::Editor);
     if focused.is_none() {
-        if launcher_tab_close_shown(app)
+        if app.frame.launcher_tab_close_shown()
             || canvas_view_close_shown(app)
             || video_tab_close_shown(app)
             || ipynb_tab_close_shown(app)
@@ -222,7 +216,7 @@ fn focus_in_terminal(app: App) -> bool {
     {
         // No VteTerminal type registered: no terminal was made
         let vte = gtk4::glib::Type::from_name("VteTerminal");
-        let focus = window_focus(app);
+        let focus = app.frame.focus();
         vte.is_some_and(|vte| focus.is_some_and(|f| f.ancestor(vte).is_some()))
     }
     #[cfg(not(have_vte))]
@@ -405,7 +399,7 @@ fn alt_key(app: App, keyval: Key, state: ModifierType, is_emacs_tab: bool) -> bo
 fn open_key(app: App, keyval: Key, state: ModifierType, area: FocusArea, is_modal_tab: bool) -> bool {
     // The debugger's keys in the Debug and Build tabs (editor tabs take them
     // themselves)
-    let focused = window_focus(app);
+    let focused = app.frame.focus();
     let in_build = app.pages.build.get().is_some_and(|b| focused.is_some_and(|f| f.is_ancestor(&b)));
     if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app).as_ref(), keyval, state)
     {

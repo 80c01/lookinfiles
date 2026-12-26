@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_slots::Slot;
-use crate::core::app_types::{App, VirtualLayout};
+use crate::core::app_types::{App, Frame, VirtualLayout};
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::open_untitled;
 use crate::editor::editor_notebooks::{move_page, take_out_page};
@@ -504,23 +504,25 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     entry.grab_focus();
 }
 
-pub fn launcher_tab_close_shown(app: App) -> bool {
-    let mut w = app.frame.window.get().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
-    let mut lt = None;
-    while let (Some(cur), None) = (w.clone(), &lt) {
-        lt = tab_of(&cur);
-        w = cur.parent();
-    }
-    if lt.is_none() {
-        if let Some(nb) = app.frame.notebook.get() {
-            if let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) {
-                lt = tab_of(&page).filter(|_| page.is_mapped());
+impl Frame {
+    pub fn launcher_tab_close_shown(&self) -> bool {
+        let mut w = self.window.get().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
+        let mut lt = None;
+        while let (Some(cur), None) = (w.clone(), &lt) {
+            lt = tab_of(&cur);
+            w = cur.parent();
+        }
+        if lt.is_none() {
+            if let Some(nb) = self.notebook.get() {
+                if let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) {
+                    lt = tab_of(&page).filter(|_| page.is_mapped());
+                }
             }
         }
+        let Some(lt) = lt else { return false };
+        lt.close_page(true);
+        true
     }
-    let Some(lt) = lt else { return false };
-    lt.close_page(true);
-    true
 }
 
 /// The Applications tabs of the preview notebook, in their order

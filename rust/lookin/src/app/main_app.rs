@@ -9,8 +9,6 @@
 
 use super::main_window::{main_window_build, APP_NAME, APP_VERSION};
 use crate::canvas::canvas_view::canvas_view_open_dir;
-use crate::chrome::sidebar::sidebar_free;
-use crate::chrome::status_bar::status_bar_free;
 use crate::chrome::ui;
 use crate::chrome::welcome_tab::welcome_tab_show;
 use crate::chrome::{preferences, topbar};
@@ -471,11 +469,11 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     app.preview.location_free();
     app.preview.sync_free();
     app.preview.state_free();
-    sidebar_free(app);
-    topbar::topbar_free(app);
+    app.frame.sidebar_free();
+    app.frame.topbar_free();
     app.workspaces.layout_history_free();
     app.workspaces.view_free();
-    status_bar_free(app);
+    app.frame.status_bar_free();
     if app.explorer.cancellable.is_set() {
         gtk4::gio::ffi::g_cancellable_cancel(app.explorer.cancellable.ptr());
         app.explorer.cancellable.clear();

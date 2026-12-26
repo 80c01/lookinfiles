@@ -6,14 +6,14 @@
 use crate::chrome::user_guide_search::user_guide_matches_all;
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_hold};
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Frame};
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::games::games::games_check_help_key;
 use crate::gettext::{ctr, nc, tr, tr_found, N_};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{icon_button, icon_label};
-use crate::widgets::panels::{nav_style, workspace_width};
+use crate::widgets::panels::nav_style;
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib::{self, SignalHandlerId};
@@ -516,11 +516,13 @@ struct HelpPanel {
     filter_changed: std::cell::RefCell<Option<SignalHandlerId>>,
 }
 
-/// The help panel and its widgets, once made
-fn help_panel(app: App) -> Option<(gtk::Widget, Rc<HelpPanel>)> {
-    let panel = app.frame.help_window.get()?;
-    let st = rust_data::<_, HelpPanel>(&panel, PANEL_KEY)?;
-    Some((panel, st))
+impl Frame {
+    /// The help panel and its widgets, once made
+    fn help_panel(&self) -> Option<(gtk::Widget, Rc<HelpPanel>)> {
+        let panel = self.help_window.get()?;
+        let st = rust_data::<_, HelpPanel>(&panel, PANEL_KEY)?;
+        Some((panel, st))
+    }
 }
 
 /// Fill the cheat sheet with the keys of the global mode that match the
@@ -599,12 +601,12 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
 }
 
 pub fn toggle_help_panel(app: App) {
-    let Some((panel, st)) = help_panel(app) else { return };
+    let Some((panel, st)) = app.frame.help_panel() else { return };
     let a = app;
     if let Some(paned) = a.frame.main_paned.get() {
         if a.workspaces.current.get() >= 0 && a.workspaces.current.get() < a.workspaces.count.get() {
             let cur_pos = paned.position();
-            let total_w = workspace_width(app);
+            let total_w = app.frame.workspace_width();
             if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
                 let ws = &app.workspaces.layouts[app.workspaces.current.get() as usize];
                 ws.main_frac.set((cur_pos as f64 / total_w as f64).clamp(0.05, 0.95));
@@ -654,7 +656,7 @@ fn filter_focused(panel: &gtk::Widget, st: &HelpPanel) -> bool {
 /// the explorer panel; the search key of the global mode goes to the filter
 /// field, where Escape or Enter goes back to the panel
 fn on_help_key_press(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
-    let Some((panel, st)) = help_panel(app) else { return false };
+    let Some((panel, st)) = app.frame.help_panel() else { return false };
     if filter_focused(&panel, &st) {
         if keyval == gdk::Key::Escape || keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter {
             panel.grab_focus();

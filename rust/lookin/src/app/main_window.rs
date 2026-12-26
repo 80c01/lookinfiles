@@ -9,7 +9,7 @@
 use crate::chrome::help::create_help_panel;
 use crate::chrome::new_tab_menu::{self, new_tab_menu_init};
 use crate::chrome::sidebar::create_sidebar_header;
-use crate::chrome::status_bar::{create_explorer_bar, create_preview_bar, status_bar_show_location, update_status_bar};
+use crate::chrome::status_bar::{create_explorer_bar, status_bar_show_location, update_status_bar};
 use crate::chrome::themes::themes_on_files_changed;
 use crate::chrome::topbar;
 use crate::chrome::ui;
@@ -488,7 +488,7 @@ pub(crate) unsafe fn main_window_build(
 
     // Search bars at the bottom of the explorer and of the preview
     viewer_box.append(&search_bar_new(app, true));
-    viewer_box.append(&create_preview_bar(app));
+    viewer_box.append(&app.frame.create_preview_bar());
 
     let left_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     left_vbox.set_widget_name("left-sidebar");

@@ -6,7 +6,7 @@
 //! top bar, with or without Undo; the preview bar of a selected file,
 //! folder and bookmark (size, type, encoding, date), of an editor tab's
 //! file, and only under the preview page; the location at the cursor; the
-//! branches popover (rows, Ctrl+Q, a checkout); status_bar_free(). Needs a
+//! branches popover (rows, Ctrl+Q, a checkout); Frame::status_bar_free(). Needs a
 //! display: skipped without one.
 
 use crate::support::app::{app_new, label_page, notebook, spin, text_view, viewer_box, with_tree};
@@ -167,7 +167,7 @@ fn setup() {
     let nb = notebook(app);
     nb.append_page(&text_view(app), Some(&Label::new(Some("Preview"))));
     label_page(&nb, "2", "Two");
-    let preview_bar = create_preview_bar(app);
+    let preview_bar = app.frame.create_preview_bar();
     viewer.append(&preview_bar);
     let left = gtk4::Box::new(Orientation::Vertical, 0);
     app.explorer.panel.set(Some(left.upcast_ref()));
@@ -481,8 +481,8 @@ fn free_case() {
         return;
     }
     setup();
-    status_bar_free(app());
-    assert!(!status_bar_has_state(app()));
+    app().frame.status_bar_free();
+    assert!(!app().frame.status_bar_has_state());
     update_status_bar(app());
     status_bar_show_location(app());
 }

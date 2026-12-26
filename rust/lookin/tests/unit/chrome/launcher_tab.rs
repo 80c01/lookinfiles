@@ -241,7 +241,7 @@ fn no_pages(app: App) -> bool {
 }
 
 fn close_shown(app: App) -> bool {
-    launcher_tab_close_shown(app)
+    app.frame.launcher_tab_close_shown()
 }
 
 fn workspaces() {

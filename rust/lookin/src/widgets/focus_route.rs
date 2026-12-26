@@ -16,8 +16,8 @@
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_held};
 use crate::core::app_slots::Slot;
-use crate::core::app_types::App;
 use crate::core::app_types::Tab;
+use crate::core::app_types::{App, Frame, NavKeys};
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
@@ -75,12 +75,14 @@ fn tab_view(tab: &Tab) -> Option<gtk::Widget> {
     tab.view.widget()
 }
 
-fn set_nav_prefix(app: App, prefix: NavPrefix) {
-    app.nav.prefix.set(prefix)
-}
+impl NavKeys {
+    fn set_prefix(&self, prefix: NavPrefix) {
+        self.prefix.set(prefix)
+    }
 
-fn set_recenter_step(app: App, step: i32) {
-    app.nav.recenter_step.set(step)
+    fn set_recenter_step(&self, step: i32) {
+        self.recenter_step.set(step)
+    }
 }
 
 fn emit(app: App, event: AppEvent) {
@@ -156,10 +158,6 @@ fn notebook_of_page(page: &gtk::Widget) -> Option<gtk::Notebook> {
 
 fn current_page(nb: &gtk::Notebook) -> Option<gtk::Widget> {
     nb.current_page().and_then(|cur| nb.nth_page(Some(cur)))
-}
-
-fn window_focus(app: App) -> Option<gtk::Widget> {
-    app.frame.window.get().and_then(|w| GtkWindowExt::focus(&w))
 }
 
 fn classify_page(app: App, info: &mut Focus, nb: gtk::Notebook, page: Option<gtk::Widget>) {
@@ -352,7 +350,7 @@ fn is_tab_notebook(notebook: &Slot<gtk4::Notebook>, w: &gtk::Widget) -> Option<g
 /// After a click on a tab, GTK leaves the focus on the notebook: give it to
 /// the page, where the keys of its mode work
 fn redirect_idle(app: App) {
-    if let Some(nb) = window_focus(app).and_then(|f| is_tab_notebook(&app.frame.notebook, &f)) {
+    if let Some(nb) = app.frame.focus().and_then(|f| is_tab_notebook(&app.frame.notebook, &f)) {
         if let Some(page) = current_page(&nb) {
             focus_page(app, &page);
         }
@@ -533,15 +531,17 @@ fn history_held(window: &Slot<gtk::Window>) -> bool {
 
 /// The focused widget went away (its tab closed...): back to the last pane
 fn lost_focus_idle(app: App) {
-    if app.frame.window.get().is_some() && window_focus(app).is_none() && !layout_busy(app) {
+    if app.frame.window.get().is_some() && app.frame.focus().is_none() && !layout_busy(app) {
         focus_recent(app, 0);
     }
 }
 
 // --- Escape in the Preview page: back to the widget that sent the focus there
 
-fn preview_page(app: App) -> Option<gtk::Widget> {
-    app.frame.notebook.get().and_then(|nb| nb.nth_page(Some(0)))
+impl Frame {
+    fn preview_page(&self) -> Option<gtk::Widget> {
+        self.notebook.get().and_then(|nb| nb.nth_page(Some(0)))
+    }
 }
 
 fn set_back(window: &Slot<gtk::Window>, from: Option<&gtk::Widget>) {
@@ -553,7 +553,7 @@ fn set_back(window: &Slot<gtk::Window>, from: Option<&gtk::Widget>) {
 /// Show the Preview page in front and focus it; Escape there gives the
 /// focus back to from, until the focus leaves the Preview page
 pub fn preview_from(app: App, from: Option<&gtk::Widget>) {
-    let (Some(nb), Some(page)) = (app.frame.notebook.get(), preview_page(app)) else {
+    let (Some(nb), Some(page)) = (app.frame.notebook.get(), app.frame.preview_page()) else {
         return;
     };
     nb.set_current_page(Some(0));
@@ -586,9 +586,9 @@ pub fn preview_back(app: App) -> bool {
 /// The focus moved: drop the prefix key, move the focus from a notebook's
 /// tab bar into its current page, record the pane
 pub fn focus_changed(app: App) {
-    set_nav_prefix(app, NavPrefix::None);
-    set_recenter_step(app, 0);
-    match window_focus(app) {
+    app.nav.set_prefix(NavPrefix::None);
+    app.nav.set_recenter_step(0);
+    match app.frame.focus() {
         None => {
             glib::idle_add_local_once(move || lost_focus_idle(app));
         }
@@ -598,7 +598,7 @@ pub fn focus_changed(app: App) {
         Some(focus) => {
             if !history_held(&app.frame.window) {
                 let pane = pane_of(&app.explorer.tree_view, &focus);
-                let left_preview = pane != preview_page(app);
+                let left_preview = pane != app.frame.preview_page();
                 history_push(&app.frame.window, pane);
                 if left_preview {
                     set_back(&app.frame.window, None); // left the preview: Escape no longer goes back
@@ -655,7 +655,7 @@ fn notebook_key(app: App, ctrl: &gtk::EventControllerKey, keyval: gdk::Key, stat
     }
     let mut next = NavPrefix::None;
     let action = nav_style(app).lookup(app.nav.prefix.get(), keyval, state, Some(&mut next));
-    set_nav_prefix(app, next);
+    app.nav.set_prefix(next);
     match action {
         NavAction::Pending => true,
         NavAction::PanelNext | NavAction::PanelPrev | NavAction::TabClose | NavAction::TabNext | NavAction::TabPrev => {
@@ -737,9 +737,9 @@ fn list_key(
 ) -> bool {
     let mut next = NavPrefix::None;
     let action = nav_style(app).lookup(app.nav.prefix.get(), keyval, state, Some(&mut next));
-    set_nav_prefix(app, next);
+    app.nav.set_prefix(next);
     if action != NavAction::Recenter && action != NavAction::Pending && !is_modifier_key(keyval) {
-        set_recenter_step(app, 0);
+        app.nav.set_recenter_step(0);
     }
 
     let n = selection.n_items();
@@ -805,7 +805,7 @@ fn list_key(
             if !none {
                 list_scroll(list, cur, n, ALIGN[(step % 3) as usize]);
             }
-            set_recenter_step(app, (step + 1) % 3);
+            app.nav.set_recenter_step((step + 1) % 3);
             true
         }
         NavAction::PanelNext | NavAction::PanelPrev | NavAction::TabClose | NavAction::TabNext | NavAction::TabPrev => {

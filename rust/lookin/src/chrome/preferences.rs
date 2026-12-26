@@ -6,7 +6,6 @@
 #![forbid(unsafe_code)]
 
 use crate::chrome::themes::ThemesPage;
-use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, AppData};
@@ -617,17 +616,17 @@ impl Preferences {
                 workspace_set_preview_minimap(app, s.minimap);
             }
             if s.timer_expiry != old.timer_expiry {
-                topbar_set_timer_expiry(app, s.timer_expiry); // before a restart, which keeps it
+                app.frame.topbar_set_timer_expiry(s.timer_expiry); // before a restart, which keeps it
             }
             if s.timer_minutes != old.timer_minutes {
-                topbar_set_timer(app, s.timer_minutes); // restarts it: only when changed
+                app.frame.topbar_set_timer(s.timer_minutes); // restarts it: only when changed
             }
             if s.clock_shown != old.clock_shown
                 || s.clock_12h != old.clock_12h
                 || s.clock_seconds != old.clock_seconds
                 || s.timers_shown != old.timers_shown
             {
-                topbar_set_clock(app, &s);
+                app.frame.topbar_set_clock(&s);
             }
             let column_changed = s.color_column != old.color_column;
             let editor = s.editor;

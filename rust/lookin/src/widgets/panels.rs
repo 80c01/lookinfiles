@@ -15,7 +15,7 @@ use crate::cmacros::clamp;
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_held};
 use crate::core::app_slots::Slot;
-use crate::core::app_types::{App, VirtualLayout};
+use crate::core::app_types::{App, Frame, VirtualLayout};
 use crate::core::nav_keys::NavStyle;
 use crate::core::view_modes::EditorMode;
 use crate::gtk_glue::{adopt, set_paned_frac_data};
@@ -141,25 +141,27 @@ pub fn fullscreen_toggle(window: &Slot<gtk4::Window>) {
     crate::test_hooks::window_set_fullscreen(&window, !full);
 }
 
-/// Usable width of the workspace area: the workspace box, else the window,
-/// else the main paned and the help panel beside it
-pub fn workspace_width(app: App) -> i32 {
-    adopt();
-    if let Some(w) = app.frame.hbox.get().map(|w| w.width()).filter(|&w| w > 60) {
-        return w;
-    }
-    if let Some(w) = app.frame.window.get().map(|w| w.width()).filter(|&w| w > 60) {
-        return w;
-    }
-    if let Some(main) = app.frame.main_paned.get() {
-        let help = app.frame.help_window.get().filter(|h| h.get_visible());
-        let mut help_w = help.as_ref().map_or(0, |h| h.width());
-        if help.is_some() && help_w <= 0 {
-            help_w = 400;
+impl Frame {
+    /// Usable width of the workspace area: the workspace box, else the window,
+    /// else the main paned and the help panel beside it
+    pub fn workspace_width(&self) -> i32 {
+        adopt();
+        if let Some(w) = self.hbox.get().map(|w| w.width()).filter(|&w| w > 60) {
+            return w;
         }
-        return main.width() + help_w;
+        if let Some(w) = self.window.get().map(|w| w.width()).filter(|&w| w > 60) {
+            return w;
+        }
+        if let Some(main) = self.main_paned.get() {
+            let help = self.help_window.get().filter(|h| h.get_visible());
+            let mut help_w = help.as_ref().map_or(0, |h| h.width());
+            if help.is_some() && help_w <= 0 {
+                help_w = 400;
+            }
+            return main.width() + help_w;
+        }
+        0
     }
-    0
 }
 
 /// The first notebook under w, depth first
@@ -347,7 +349,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
         if files && (preview || dedicated || term) {
             let mw = paned.width();
             let pos = paned.position();
-            let mut total_w = workspace_width(app);
+            let mut total_w = app.frame.workspace_width();
             if total_w <= 0 {
                 total_w = mw;
             }
@@ -435,7 +437,7 @@ fn split_menu_fit(paned: &gtk4::Paned, app: App) -> Option<i32> {
     if !app.frame.main_paned.is(paned) {
         return None;
     }
-    split_ratio_fit(explorer_natural_width(&app.explorer.panel), workspace_width(app), SIDE_MAX_SHARE)
+    split_ratio_fit(explorer_natural_width(&app.explorer.panel), app.frame.workspace_width(), SIDE_MAX_SHARE)
 }
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)

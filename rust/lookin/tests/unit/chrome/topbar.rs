@@ -4,7 +4,7 @@
 //! bookmarks), the panel pills (shown / hidden, at least one panel kept,
 //! their pill-active class), the global mode pill and its menu, the folder
 //! history arrows and their menu, the split and swap buttons, the timer and
-//! clock setters, topbar_free(). The explorer and the clock are the real
+//! clock setters, Frame::topbar_free(). The explorer and the clock are the real
 //! ones. Needs a display: skipped without one.
 
 use crate::support::app::{app_new, spin, text_view, viewer_box, with_tree};
@@ -388,12 +388,12 @@ fn free() {
     }
     setup();
     let app = app();
-    topbar_set_timer(app, 5);
-    topbar_set_timer_expiry(app, TimerExpiry::Stop);
-    topbar_set_clock(app, &app.settings.get());
-    assert!(topbar_has_state(app));
-    topbar_free(app);
-    assert!(!topbar_has_state(app));
+    app.frame.topbar_set_timer(5);
+    app.frame.topbar_set_timer_expiry(TimerExpiry::Stop);
+    app.frame.topbar_set_clock(&app.settings.get());
+    assert!(app.frame.topbar_has_state());
+    app.frame.topbar_free();
+    assert!(!app.frame.topbar_has_state());
     // A new bar state: nothing to update but the events
     clear_events();
     update();

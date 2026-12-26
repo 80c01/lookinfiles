@@ -203,11 +203,6 @@ fn term_remove_leaf(w: &Widget) {
     }
 }
 
-/// The focus of the main window
-fn window_focus(app: App) -> Option<Widget> {
-    gtk4::prelude::GtkWindowExt::focus(&app.frame.window.get()?)
-}
-
 fn visible(w: Option<Widget>) -> bool {
     w.is_some_and(|w| w.get_visible())
 }
@@ -216,7 +211,7 @@ fn visible(w: Option<Widget>) -> bool {
 fn term_panel_closed(app: App) {
     // The focus moves only if it was in the panel (not on a terminal that
     // went to the editor area)
-    let focus = window_focus(app);
+    let focus = app.frame.focus();
     let term_scroll = app.frame.terminal.get();
     let move_focus = match &focus {
         None => true,
@@ -542,7 +537,7 @@ pub fn terminal_move_tab(vte: &Widget, nb: &Notebook) {
 /// Focus in a terminal: show and focus the next (step 1) or previous (-1)
 /// tab of its pane. false if the focus is not in a pane with two tabs.
 pub fn terminal_step_tab(app: App, step: i32) -> bool {
-    let focus = window_focus(app);
+    let focus = app.frame.focus();
     let nb = focus.and_then(|f| f.ancestor(Term::static_type())).and_then(|v| notebook_of(&v));
     // In the editor area too: the next tab may be an editor tab
     nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app, &nb, step, true))
