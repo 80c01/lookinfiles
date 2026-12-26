@@ -20,7 +20,6 @@ use gtk4::glib;
 use gtk4::glib::subclass::prelude::*;
 use gtk4::glib::subclass::Signal;
 use gtk4::prelude::*;
-use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_char;
@@ -128,44 +127,46 @@ fn state_name(state: c_char) -> String {
     name.to_string()
 }
 
-/// Width of a column's cells in characters: a fixed natural width, so the
-/// columns keep their place whatever the rows show
-fn cell_chars(col: Column) -> i32 {
-    match col {
-        Column::Name => 20,
-        Column::Pid => 7,
-        Column::User => 10,
-        Column::Cpu => 6,
-        Column::Mem => 9,
-        Column::Threads => 5,
-        Column::State => 9,
+impl Column {
+    /// Width of a column's cells in characters: a fixed natural width, so the
+    /// columns keep their place whatever the rows show
+    fn cell_chars(self) -> i32 {
+        match self {
+            Column::Name => 20,
+            Column::Pid => 7,
+            Column::User => 10,
+            Column::Cpu => 6,
+            Column::Mem => 9,
+            Column::Threads => 5,
+            Column::State => 9,
+        }
     }
 }
 
-fn lossy(b: &[u8]) -> Cow<'_, str> {
-    String::from_utf8_lossy(b)
-}
-
-/// Text of a cell
-fn cell_text(p: &ProcData, col: Column) -> String {
-    match col {
-        Column::Name => lossy(&p.name).into_owned(),
-        Column::Pid => p.pid.to_string(),
-        Column::User => lossy(&p.user).into_owned(),
-        Column::Cpu => lossy(&crate::glib::printf_f("%.1f", &[p.cpu])).into_owned(),
-        Column::Mem => lossy(&crate::glib::format_size(p.rss)).into_owned(),
-        Column::Threads => p.threads.to_string(),
-        Column::State => state_name(p.state),
+impl ProcData {
+    /// Text of a cell
+    fn cell_text(&self, col: Column) -> String {
+        match col {
+            Column::Name => String::from_utf8_lossy(&self.name).into_owned(),
+            Column::Pid => self.pid.to_string(),
+            Column::User => String::from_utf8_lossy(&self.user).into_owned(),
+            Column::Cpu => String::from_utf8_lossy(&crate::glib::printf_f("%.1f", &[self.cpu])).into_owned(),
+            Column::Mem => String::from_utf8_lossy(&crate::glib::format_size(self.rss)).into_owned(),
+            Column::Threads => self.threads.to_string(),
+            Column::State => state_name(self.state),
+        }
     }
 }
 
-fn numeric(col: Column) -> bool {
-    matches!(col, Column::Pid | Column::Cpu | Column::Mem | Column::Threads)
+impl Column {
+    fn is_numeric(self) -> bool {
+        matches!(self, Column::Pid | Column::Cpu | Column::Mem | Column::Threads)
+    }
 }
 
 /// The text of a cell, set only when it differs (no relayout otherwise)
 fn show_cell(p: &SysmonProc, label: &gtk::Label, col: Column) {
-    let text = cell_text(&p.d().borrow(), col);
+    let text = p.d().borrow().cell_text(col);
     if label.text() != text {
         label.set_text(&text);
     }
@@ -174,46 +175,48 @@ fn show_cell(p: &SysmonProc, label: &gtk::Label, col: Column) {
 /// The "changed" handler of the row a cell shows
 type Handler = RefCell<Option<(SysmonProc, glib::SignalHandlerId)>>;
 
-fn cell_factory(col: Column) -> gtk::SignalListItemFactory {
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(move |_, item| {
-        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
-        let label = gtk::Label::new(None);
-        label.set_xalign(if numeric(col) { 1.0 } else { 0.0 });
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        label.set_width_chars(cell_chars(col));
-        label.set_max_width_chars(cell_chars(col));
-        if numeric(col) {
-            label.add_css_class("sysmon-num");
-        }
-        set_rust_data(&label, HANDLER_KEY, Rc::new(Handler::default()));
-        item.set_child(Some(&label));
-    });
-    factory.connect_bind(move |_, item| {
-        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
-        let Some(label) = item.child().and_downcast::<gtk::Label>() else { return };
-        let Some(p) = item.item().and_downcast::<SysmonProc>() else { return };
-        show_cell(&p, &label, col);
-        let weak = label.downgrade();
-        let id = p.connect_local("changed", false, move |args| {
-            let p = args[0].get::<SysmonProc>().ok()?;
-            if let Some(label) = weak.upgrade() {
-                show_cell(&p, &label, col);
+impl Column {
+    fn factory(self) -> gtk::SignalListItemFactory {
+        let factory = gtk::SignalListItemFactory::new();
+        factory.connect_setup(move |_, item| {
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+            let label = gtk::Label::new(None);
+            label.set_xalign(if self.is_numeric() { 1.0 } else { 0.0 });
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            label.set_width_chars(self.cell_chars());
+            label.set_max_width_chars(self.cell_chars());
+            if self.is_numeric() {
+                label.add_css_class("sysmon-num");
             }
-            None
+            set_rust_data(&label, HANDLER_KEY, Rc::new(Handler::default()));
+            item.set_child(Some(&label));
         });
-        if let Some(h) = rust_data::<_, Handler>(&label, HANDLER_KEY) {
-            h.replace(Some((p, id)));
-        }
-    });
-    factory.connect_unbind(move |_, item| {
-        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
-        let Some(label) = item.child() else { return };
-        if let Some((p, id)) = rust_data::<_, Handler>(&label, HANDLER_KEY).and_then(|h| h.take()) {
-            p.disconnect(id);
-        }
-    });
-    factory
+        factory.connect_bind(move |_, item| {
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+            let Some(label) = item.child().and_downcast::<gtk::Label>() else { return };
+            let Some(p) = item.item().and_downcast::<SysmonProc>() else { return };
+            show_cell(&p, &label, self);
+            let weak = label.downgrade();
+            let id = p.connect_local("changed", false, move |args| {
+                let p = args[0].get::<SysmonProc>().ok()?;
+                if let Some(label) = weak.upgrade() {
+                    show_cell(&p, &label, self);
+                }
+                None
+            });
+            if let Some(h) = rust_data::<_, Handler>(&label, HANDLER_KEY) {
+                h.replace(Some((p, id)));
+            }
+        });
+        factory.connect_unbind(move |_, item| {
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+            let Some(label) = item.child() else { return };
+            if let Some((p, id)) = rust_data::<_, Handler>(&label, HANDLER_KEY).and_then(|h| h.take()) {
+                p.disconnect(id);
+            }
+        });
+        factory
+    }
 }
 
 fn cmp_num(a: f64, b: f64) -> i32 {
@@ -226,22 +229,24 @@ fn cmp_num(a: f64, b: f64) -> i32 {
     }
 }
 
-fn compare_column(p: &ProcData, q: &ProcData, col: Column) -> i32 {
-    match col {
-        Column::Name => crate::glib::utf8_collate(&p.name, &q.name),
-        Column::Pid => cmp_num(p.pid as f64, q.pid as f64),
-        Column::User => crate::glib::utf8_collate(&p.user, &q.user),
-        Column::Cpu => {
-            let c = cmp_num(p.cpu, q.cpu);
-            if c != 0 {
-                c
-            } else {
-                cmp_num(p.rss as f64, q.rss as f64)
+impl ProcData {
+    fn compare_by(&self, q: &ProcData, col: Column) -> i32 {
+        match col {
+            Column::Name => crate::glib::utf8_collate(&self.name, &q.name),
+            Column::Pid => cmp_num(self.pid as f64, q.pid as f64),
+            Column::User => crate::glib::utf8_collate(&self.user, &q.user),
+            Column::Cpu => {
+                let c = cmp_num(self.cpu, q.cpu);
+                if c != 0 {
+                    c
+                } else {
+                    cmp_num(self.rss as f64, q.rss as f64)
+                }
             }
+            Column::Mem => cmp_num(self.rss as f64, q.rss as f64),
+            Column::Threads => cmp_num(self.threads as f64, q.threads as f64),
+            Column::State => cmp_num(self.state as f64, q.state as f64),
         }
-        Column::Mem => cmp_num(p.rss as f64, q.rss as f64),
-        Column::Threads => cmp_num(p.threads as f64, q.threads as f64),
-        Column::State => cmp_num(p.state as f64, q.state as f64),
     }
 }
 
@@ -249,13 +254,13 @@ fn compare_column(p: &ProcData, q: &ProcData, col: Column) -> i32 {
 fn compare(a: &glib::Object, b: &glib::Object, col: Column) -> gtk::Ordering {
     let (Some(a), Some(b)) = (proc_of(a), proc_of(b)) else { return gtk::Ordering::Equal };
     let (p, q) = (a.d().borrow(), b.d().borrow());
-    let c = compare_column(&p, &q, col);
+    let c = p.compare_by(&q, col);
     let c = if c != 0 { c } else { cmp_num(p.pid as f64, q.pid as f64) };
     gtk::Ordering::from(c.cmp(&0))
 }
 
 fn add_column(view: &gtk::ColumnView, title: &str, col: Column, expand: bool) -> gtk::ColumnViewColumn {
-    let c = gtk::ColumnViewColumn::new(Some(title), Some(cell_factory(col)));
+    let c = gtk::ColumnViewColumn::new(Some(title), Some(col.factory()));
     c.set_expand(expand);
     c.set_resizable(true);
     c.set_sorter(Some(&gtk::CustomSorter::new(move |a, b| compare(a, b, col))));
@@ -263,15 +268,24 @@ fn add_column(view: &gtk::ColumnView, title: &str, col: Column, expand: bool) ->
     c
 }
 
-fn query_row(p: &ProcData) -> ProcQueryRow<'_> {
-    ProcQueryRow { name: &p.name, user: &p.user, pid: p.pid, cpu: p.cpu, rss: p.rss, threads: p.threads }
+impl ProcData {
+    fn query_row(&self) -> ProcQueryRow<'_> {
+        ProcQueryRow {
+            name: &self.name,
+            user: &self.user,
+            pid: self.pid,
+            cpu: self.cpu,
+            rss: self.rss,
+            threads: self.threads,
+        }
+    }
 }
 
 /// After a reading (or a new filter): the values of the row against the
 /// filter. True when that shows or hides it.
 fn rate_values(query: Option<&ProcQuery>, p: &mut ProcData, reset: bool) -> bool {
     let was = p.grace > 0;
-    let r = query_row(p);
+    let r = p.query_row();
     if query.is_none_or(|q| !q.has_conditions() || q.match_values(&r)) {
         p.grace = GRACE;
     } else if reset {
@@ -282,25 +296,27 @@ fn rate_values(query: Option<&ProcQuery>, p: &mut ProcData, reset: bool) -> bool
     was != (p.grace > 0)
 }
 
-/// Every word in the name, the user or the PID, and the values matching
-/// (or matched in the last readings); the selected row stays shown when its
-/// values no longer match
-fn proc_matches(ps: &Procs, item: &glib::Object) -> bool {
-    let Some(proc_) = proc_of(item) else { return true };
-    let mut p = proc_.d().borrow_mut();
-    p.pinned = false;
-    let query = ps.query.borrow();
-    let Some(query) = query.as_ref() else { return true };
-    if !query.match_words(&query_row(&p)) {
-        return false;
+impl Procs {
+    /// Every word in the name, the user or the PID, and the values matching
+    /// (or matched in the last readings); the selected row stays shown when its
+    /// values no longer match
+    fn matches(&self, item: &glib::Object) -> bool {
+        let Some(proc_) = proc_of(item) else { return true };
+        let mut p = proc_.d().borrow_mut();
+        p.pinned = false;
+        let query = self.query.borrow();
+        let Some(query) = query.as_ref() else { return true };
+        if !query.match_words(&p.query_row()) {
+            return false;
+        }
+        if p.grace > 0 {
+            p.pinnable = true;
+            return true;
+        }
+        let selected = self.selection.selected_item();
+        p.pinned = p.pinnable && selected.as_ref() == Some(item);
+        p.pinned
     }
-    if p.grace > 0 {
-        p.pinnable = true;
-        return true;
-    }
-    let selected = ps.selection.selected_item();
-    p.pinned = p.pinnable && selected.as_ref() == Some(item);
-    p.pinned
 }
 
 fn procs_of(procs: &gtk::Widget) -> Option<Rc<Procs>> {
@@ -328,7 +344,7 @@ pub fn sysmon_procs_new(app: App) -> gtk::Widget {
     let store = gio::ListStore::new::<SysmonProc>();
     let ps = Rc::new_cyclic(|weak: &Weak<Procs>| {
         let weak = weak.clone();
-        let filter = gtk::CustomFilter::new(move |item| weak.upgrade().is_none_or(|ps| proc_matches(&ps, item)));
+        let filter = gtk::CustomFilter::new(move |item| weak.upgrade().is_none_or(|ps| ps.matches(item)));
         let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
         let sorted = gtk::SortListModel::new(Some(filtered), view.sorter());
         let selection = gtk::SingleSelection::new(Some(sorted));
@@ -390,31 +406,33 @@ pub fn sysmon_procs_filtered(procs: &gtk::Widget) -> bool {
     procs_of(procs).is_some_and(|ps| ps.query.borrow().is_some())
 }
 
-/// Copy a reading into a row: true when a value changed; *renamed set when
-/// the name or the user changed (the filter looks at them)
-fn fill_proc(p: &mut ProcData, sp: &SysProc, page_size: u64, renamed: &mut bool) -> bool {
-    let name = sp.name.as_bytes();
-    let user = sp.user.as_bytes();
-    let rss = sp.rss_pages.wrapping_mul(page_size);
-    let mut changed = false;
-    if p.name != name {
-        p.name = name.to_vec();
-        changed = true;
-        *renamed = true;
+impl ProcData {
+    /// Copy a reading into a row: true when a value changed; *renamed set when
+    /// the name or the user changed (the filter looks at them)
+    fn fill_proc(&mut self, sp: &SysProc, page_size: u64, renamed: &mut bool) -> bool {
+        let name = sp.name.as_bytes();
+        let user = sp.user.as_bytes();
+        let rss = sp.rss_pages.wrapping_mul(page_size);
+        let mut changed = false;
+        if self.name != name {
+            self.name = name.to_vec();
+            changed = true;
+            *renamed = true;
+        }
+        if self.user != user {
+            self.user = user.to_vec();
+            changed = true;
+            *renamed = true;
+        }
+        if self.cpu != sp.cpu_percent || self.rss != rss || self.threads != sp.threads || self.state != sp.state {
+            self.cpu = sp.cpu_percent;
+            self.rss = rss;
+            self.threads = sp.threads;
+            self.state = sp.state;
+            changed = true;
+        }
+        changed
     }
-    if p.user != user {
-        p.user = user.to_vec();
-        changed = true;
-        *renamed = true;
-    }
-    if p.cpu != sp.cpu_percent || p.rss != rss || p.threads != sp.threads || p.state != sp.state {
-        p.cpu = sp.cpu_percent;
-        p.rss = rss;
-        p.threads = sp.threads;
-        p.state = sp.state;
-        changed = true;
-    }
-    changed
 }
 
 /// Is the row at pos of the sorted list in order with its neighbours?
@@ -441,39 +459,41 @@ fn replace_itself(store: &gio::ListStore, item: &SysmonProc) {
     }
 }
 
-/// Move the changed rows whose place changed, and only them: each one is
-/// replaced by itself in the store, which the sorted list inserts at its
-/// new place (a resort of the whole list would rebuild every row widget,
-/// the rows that did not move too). Unchanged rows stay in order between
-/// them, so the list is sorted once every changed row is in order with its
-/// neighbours; a few passes, then a resort if it still is not.
-fn reorder(ps: &Procs, updated: &[SysmonProc]) {
-    if updated.is_empty() {
-        return;
-    }
-    let Some(sorter) = ps.view.sorter() else { return };
-    let Some(sorted) = ps.selection.model() else { return };
-    let changed: HashSet<SysmonProc> = updated.iter().cloned().collect();
-    let mut moving: Vec<SysmonProc> = Vec::new();
-    for _pass in 0..4 {
-        moving.clear();
-        for pos in 0..sorted.n_items() {
-            let Some(item) = sorted.item(pos) else { continue };
-            if let Some(p) = proc_of(&item) {
-                if changed.contains(p) && !in_order(&sorted, &sorter, pos, &item) {
-                    moving.push(p.clone());
+impl Procs {
+    /// Move the changed rows whose place changed, and only them: each one is
+    /// replaced by itself in the store, which the sorted list inserts at its
+    /// new place (a resort of the whole list would rebuild every row widget,
+    /// the rows that did not move too). Unchanged rows stay in order between
+    /// them, so the list is sorted once every changed row is in order with its
+    /// neighbours; a few passes, then a resort if it still is not.
+    fn reorder(&self, updated: &[SysmonProc]) {
+        if updated.is_empty() {
+            return;
+        }
+        let Some(sorter) = self.view.sorter() else { return };
+        let Some(sorted) = self.selection.model() else { return };
+        let changed: HashSet<SysmonProc> = updated.iter().cloned().collect();
+        let mut moving: Vec<SysmonProc> = Vec::new();
+        for _pass in 0..4 {
+            moving.clear();
+            for pos in 0..sorted.n_items() {
+                let Some(item) = sorted.item(pos) else { continue };
+                if let Some(p) = proc_of(&item) {
+                    if changed.contains(p) && !in_order(&sorted, &sorter, pos, &item) {
+                        moving.push(p.clone());
+                    }
                 }
             }
+            for item in &moving {
+                replace_itself(&self.store, item);
+            }
+            if moving.is_empty() {
+                break;
+            }
         }
-        for item in &moving {
-            replace_itself(&ps.store, item);
+        if !moving.is_empty() {
+            sorter.changed(gtk::SorterChange::Different);
         }
-        if moving.is_empty() {
-            break;
-        }
-    }
-    if !moving.is_empty() {
-        sorter.changed(gtk::SorterChange::Different);
     }
 }
 
@@ -517,7 +537,7 @@ pub fn sysmon_procs_update(procs: &gtk::Widget, list: Option<&[SysProc]>) {
                         let mut d = p.d().borrow_mut();
                         d.pid = sp.pid;
                         let mut unused = false;
-                        fill_proc(&mut d, sp, page_size, &mut unused);
+                        d.fill_proc(sp, page_size, &mut unused);
                         rate_values(query.as_ref(), &mut d, true);
                     }
                     by_pid.insert(sp.pid, p.clone());
@@ -526,7 +546,7 @@ pub fn sysmon_procs_update(procs: &gtk::Widget, list: Option<&[SysProc]>) {
                 }
                 Some(p) => {
                     let mut d = p.d().borrow_mut();
-                    if fill_proc(&mut d, sp, page_size, &mut renamed) {
+                    if d.fill_proc(sp, page_size, &mut renamed) {
                         updated.push(p.clone());
                     }
                     // Shown or hidden by its values, or kept only while it was selected
@@ -585,5 +605,5 @@ pub fn sysmon_procs_update(procs: &gtk::Widget, list: Option<&[SysProc]>) {
     for p in &updated {
         p.emit_by_name::<()>("changed", &[]);
     }
-    reorder(&ps, &updated);
+    ps.reorder(&updated);
 }

@@ -72,23 +72,25 @@ fn tooltip_text(percent: f64, ncpu: u32, load: Option<[c_double; 3]>, used: &[u8
     }
 }
 
-/// Quick readings (tiny procfs files on Linux): on the main loop
-fn on_tick(ind: &Indicator) {
-    let Some((cur, ncpu)) = sysstat_host_cpu() else { return };
-    let Some(prev) = ind.prev.replace(Some(cur)) else { return };
-    let percent = prev.percent_to(&cur);
-    sparkline::push(&ind.chart, 0, percent);
-    ind.value.set_text(&String::from_utf8_lossy(&printf_f("%.0f%%", &[percent])));
+impl Indicator {
+    /// Quick readings (tiny procfs files on Linux): on the main loop
+    fn on_tick(&self) {
+        let Some((cur, ncpu)) = sysstat_host_cpu() else { return };
+        let Some(prev) = self.prev.replace(Some(cur)) else { return };
+        let percent = prev.percent_to(&cur);
+        sparkline::push(&self.chart, 0, percent);
+        self.value.set_text(&String::from_utf8_lossy(&printf_f("%.0f%%", &[percent])));
 
-    let mut mem = SysMemInfo::default();
-    let have_mem = sysstat_host_mem(&mut mem);
-    let used = format_size(if have_mem { mem.used() } else { 0 });
-    let total = format_size(if have_mem { mem.total } else { 0 });
-    let mut load = [0.0f64; 3];
-    let load = sysstat_host_load(&mut load).then_some(load);
-    let tip = tooltip_text(percent, ncpu, load, &used, &total);
-    if let Some(button) = ind.button.upgrade() {
-        button.set_tooltip_text(Some(&String::from_utf8_lossy(&tip)));
+        let mut mem = SysMemInfo::default();
+        let have_mem = sysstat_host_mem(&mut mem);
+        let used = format_size(if have_mem { mem.used() } else { 0 });
+        let total = format_size(if have_mem { mem.total } else { 0 });
+        let mut load = [0.0f64; 3];
+        let load = sysstat_host_load(&mut load).then_some(load);
+        let tip = tooltip_text(percent, ncpu, load, &used, &total);
+        if let Some(button) = self.button.upgrade() {
+            button.set_tooltip_text(Some(&String::from_utf8_lossy(&tip)));
+        }
     }
 }
 
@@ -129,12 +131,12 @@ pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
 
     btn.set_visible(sysstat_host_available());
     if sysstat_host_available() && std::env::var_os("LOOKIN_SYSMON_FROZEN").is_none() {
-        on_tick(&ind);
+        ind.on_tick();
         let weak = Rc::downgrade(&ind);
         // Removed with the indicator (its Drop): the callback never stops it
         let timer = glib::timeout_add_seconds_local(PERIOD_SECONDS, move || {
             if let Some(ind) = weak.upgrade() {
-                on_tick(&ind);
+                ind.on_tick();
             }
             glib::ControlFlow::Continue
         });
