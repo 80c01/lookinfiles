@@ -56,28 +56,28 @@ fn world_new() -> World {
     put(&dir, "src/b.txt", "Alpha and alphabet\n");
     put(&dir, "docs/c.md", "nothing here\n");
     let app = app_new();
-    app.base_dir.set(Some(dir.as_bytes()));
-    app.num_workspaces.set(2);
-    app.current_ws.set(0);
+    app.explorer.base_dir.set(Some(dir.as_bytes()));
+    app.workspaces.count.set(2);
+    app.workspaces.current.set(0);
     let bx = viewer_box(app);
     notebook(app).set_show_tabs(false); // its tabs' gizmo warns, unthemed
     let win = window(window_overlay_new(Some(bx.upcast_ref())));
     win.set_default_size(900, 600);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     spin(30);
     World { app, win, dir }
 }
 
 fn world_free(w: World) {
     dismiss_top(&w.win);
-    for k in 0..w.app.num_workspaces.get() as usize {
-        project_search_workspace_removed(w.app, &w.app.workspaces[k]);
+    for k in 0..w.app.workspaces.count.get() as usize {
+        project_search_workspace_removed(w.app, &w.app.workspaces.layouts[k]);
     }
     spin(30);
     w.win.destroy();
     spin(50);
     app_events_free(w.app);
-    w.app.base_dir.clear();
+    w.app.explorer.base_dir.clear();
     let _ = std::fs::remove_dir_all(&w.dir);
 }
 
@@ -109,7 +109,7 @@ fn entry_n(d: &AppDialog, k: usize) -> gtk4::Entry {
 }
 
 fn search_page(w: &World) -> Option<Widget> {
-    w.app.search_page.get()
+    w.app.pages.search.get()
 }
 
 /// The header of the Search tab once the search ended (at most 10 s)
@@ -212,7 +212,7 @@ fn search() {
     tab.buffer.set(Some(&buffer));
     let select = |from, to| buffer.select_range(&buffer.iter_at_offset(from), &buffer.iter_at_offset(to));
     select(4, 8);
-    crate::support::editor::list_set(&w.app.editors, std::slice::from_ref(&tab));
+    crate::support::editor::list_set(&w.app.editors.tabs, std::slice::from_ref(&tab));
     w.app.set_last_focused(Some(&tab));
     let d = &show(&w);
     assert_eq!(entry_n(d, 0).text(), "beta");
@@ -225,7 +225,7 @@ fn search() {
     d.response(ResponseType::Cancel);
     spin(30);
     w.app.set_last_focused(None);
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     world_free(w);
 }
 
@@ -251,12 +251,12 @@ fn notes_and_workspaces() {
                                   // The workspace left takes its Search tab; shown, it comes back
     let page = search_page(&w).unwrap();
     let app = w.app;
-    let ws = move |k: usize| &app.workspaces[k];
+    let ws = move |k: usize| &app.workspaces.layouts[k];
     project_search_workspace_hidden(app, ws(0));
     assert_eq!(notebook(app).page_num(&page), None);
-    app.current_ws.set(1);
+    app.workspaces.current.set(1);
     project_search_workspace_shown(app, ws(1)); // none
-    app.current_ws.set(0);
+    app.workspaces.current.set(0);
     project_search_workspace_shown(app, ws(0));
     assert!(notebook(app).page_num(&page).is_some());
     // The notes' search does not change the project's filters
@@ -266,8 +266,8 @@ fn notes_and_workspaces() {
     d.response(ResponseType::Cancel);
     spin(30);
     // Removed: its tab goes, its state too
-    project_search_workspace_removed(w.app, &w.app.workspaces[0]);
-    assert!(!project_search_workspace_has_state(&w.app.workspaces[0]));
+    project_search_workspace_removed(w.app, &w.app.workspaces.layouts[0]);
+    assert!(!project_search_workspace_has_state(&w.app.workspaces.layouts[0]));
     assert_eq!(notebook(w.app).n_pages(), 0);
     world_free(w);
 }

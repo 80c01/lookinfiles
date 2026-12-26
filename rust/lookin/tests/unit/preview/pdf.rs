@@ -196,7 +196,7 @@ fn world_new() -> World {
     let dir = tmp_dir("test-pdf-XXXXXX").to_str().unwrap().to_string();
     let app = app_new();
     app.settings_update(|s| s.preview_tagbar = true);
-    app.editor_tagbar_width.set(200);
+    app.editors.tagbar_width.set(200);
     let win = Window::new();
     win.set_default_size(900, 600);
     let view = text_view(app);
@@ -238,19 +238,19 @@ fn world_free(w: World) {
         // the preview of a missing file (its error resets the outline), the
         // old cancellable held by this test and the tagbar (its outline's
         // owner) only
-        let old = w.app.preview_cancellable.get();
+        let old = w.app.preview.cancellable.get();
         show(&w, "gone.pdf", false);
         wait_text(&w, "Cannot open PDF: gone.pdf");
         let old_done = || old.as_ref().is_none_or(|c| c.ref_count() <= 2);
-        let current_done = || w.app.preview_cancellable.get().is_none_or(|c| c.ref_count() <= 2); // the app's, ours
+        let current_done = || w.app.preview.cancellable.get().is_none_or(|c| c.ref_count() <= 2); // the app's, ours
         wait_until(Duration::from_secs(10), || old_done() && current_done());
         assert!(old_done());
         spin(100);
     }
-    if let Some(job) = w.app.preview_cancellable.get() {
+    if let Some(job) = w.app.preview.cancellable.get() {
         job.cancel();
     }
-    w.app.preview_cancellable.clear();
+    w.app.preview.cancellable.clear();
     w.win.destroy();
     spin(50);
     preview_state_free(w.app);
@@ -785,10 +785,10 @@ fn disabled() {
     setenv("LANGUAGE", "C");
     let w = world_new();
     let old = gtk4::gio::Cancellable::new();
-    w.app.preview_cancellable.set(Some(old.clone()));
+    w.app.preview.cancellable.set(Some(old.clone()));
     show(&w, "doc.pdf", false);
     assert!(old.is_cancelled());
-    assert!(!w.app.preview_cancellable.is_set());
+    assert!(!w.app.preview.cancellable.is_set());
     assert_eq!(
         buffer_text(&w),
         "[ PDF preview disabled for doc.pdf:\n  install libpoppler-glib-dev then rebuild (make). ]"

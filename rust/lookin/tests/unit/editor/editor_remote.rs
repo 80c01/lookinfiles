@@ -86,7 +86,7 @@ fn fini() {
 
 /// Until the preview's text is not before any more, or a tab opened
 fn spin_until(buffer: &TextBuffer, before: &str, app: App, tabs: usize) {
-    wait_for(Duration::from_secs(10), || text(buffer) != before || app.editors.borrow().len() != tabs);
+    wait_for(Duration::from_secs(10), || text(buffer) != before || app.editors.tabs.borrow().len() != tabs);
     spin(50);
 }
 
@@ -124,11 +124,11 @@ fn open() {
     }
     let app = app_new();
     let buf = &TextBuffer::new(None);
-    app.buffer.set(Some(buf));
+    app.preview.buffer.set(Some(buf));
     let nb = new_notebook(app);
     label_page(&nb, "preview", "Preview");
     let win = window(&nb);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     put("open.txt", b"line one\nline two\n");
     // Missing, dead machine: the message in the preview buffer
     buf.set_text("before");
@@ -147,18 +147,18 @@ fn open() {
     spin_until(buf, "before", app, 0);
     let want = format!("[ over.txt is too large to edit ({} bytes, limit {}) ]", EDIT_MAX_BYTES + 1, EDIT_MAX_BYTES);
     assert_eq!(text(buf), want);
-    assert!(app.editors.borrow().is_empty());
+    assert!(app.editors.tabs.borrow().is_empty());
     put("cap.txt", &big[..EDIT_MAX_BYTES as usize]);
     remote_open(app, "cap.txt");
     spin_until(buf, "before", app, 0);
-    assert_eq!(app.editors.borrow().len(), 1);
-    let cap = list_tabs(&app.editors).remove(0);
+    assert_eq!(app.editors.tabs.borrow().len(), 1);
+    let cap = list_tabs(&app.editors.tabs).remove(0);
     assert_eq!(cap.buffer.get().unwrap().char_count() as i64, EDIT_MAX_BYTES);
     // A text file: a tab with its text, named and with the remote path
     buf.set_text("before");
     remote_open(app, "open.txt");
     spin_until(buf, "before", app, 1);
-    assert_eq!(app.editors.borrow().len(), 2);
+    assert_eq!(app.editors.tabs.borrow().len(), 2);
     let tab = editor_tab_of_path(app, b"/virtual/er/open.txt").expect("a tab");
     assert_eq!(tab.name.get().as_deref(), Some(&b"open.txt"[..]));
     assert_eq!(text(&tab.buffer.get().unwrap()), "line one\nline two"); // the final newline kept aside
@@ -167,7 +167,7 @@ fn open() {
     nb.set_current_page(Some(0));
     remote_open(app, "open.txt");
     wait_for(Duration::from_secs(5), || nb.current_page() != Some(0));
-    assert_eq!(app.editors.borrow().len(), 2);
+    assert_eq!(app.editors.tabs.borrow().len(), 2);
     assert_eq!(nb.nth_page(nb.current_page()), tab.container.get());
     win.destroy();
     spin(20);

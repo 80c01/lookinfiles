@@ -518,7 +518,7 @@ struct HelpPanel {
 
 /// The help panel and its widgets, once made
 fn help_panel(app: App) -> Option<(gtk::Widget, Rc<HelpPanel>)> {
-    let panel = app.help_window.get()?;
+    let panel = app.frame.help_window.get()?;
     let st = rust_data::<_, HelpPanel>(&panel, PANEL_KEY)?;
     Some((panel, st))
 }
@@ -601,12 +601,12 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
 pub fn toggle_help_panel(app: App) {
     let Some((panel, st)) = help_panel(app) else { return };
     let a = app;
-    if let Some(paned) = a.main_paned.get() {
-        if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
+    if let Some(paned) = a.frame.main_paned.get() {
+        if a.workspaces.current.get() >= 0 && a.workspaces.current.get() < a.workspaces.count.get() {
             let cur_pos = paned.position();
             let total_w = workspace_width(app);
             if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
-                let ws = &app.workspaces[app.current_ws.get() as usize];
+                let ws = &app.workspaces.layouts[app.workspaces.current.get() as usize];
                 ws.main_frac.set((cur_pos as f64 / total_w as f64).clamp(0.05, 0.95));
             }
         }
@@ -630,12 +630,12 @@ pub fn toggle_help_panel(app: App) {
     app_emit(app, AppEvent::ChromeChanged);
     app_emit(app, AppEvent::LayoutRebuilt);
     if vis {
-        if app.left_vbox.get().is_none_or(|l| l.get_visible()) {
-            if let Some(tree) = app.tree_view.get() {
+        if app.explorer.panel.get().is_none_or(|l| l.get_visible()) {
+            if let Some(tree) = app.explorer.tree_view.get() {
                 tree.grab_focus();
             }
-        } else if app.viewer_box.get().is_some_and(|v| v.get_visible()) {
-            if let Some(text) = app.text_view.get() {
+        } else if app.preview.panel.get().is_some_and(|v| v.get_visible()) {
+            if let Some(text) = app.preview.text_view.get() {
                 text.grab_focus();
             }
         }
@@ -752,6 +752,6 @@ pub fn create_help_panel(app: App) -> gtk::Widget {
     panel.add_controller(key_ctrl);
 
     // The caller packs it in the window (main_window.rs)
-    app.help_window.set(Some(panel.upcast_ref()));
+    app.frame.help_window.set(Some(panel.upcast_ref()));
     panel.upcast()
 }

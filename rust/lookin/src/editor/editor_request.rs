@@ -10,10 +10,10 @@ use crate::editor::editor::editor_goto;
 use crate::gettext::tr;
 use crate::glib::{basename, printf_strs};
 
-/// AppEvent::EditPath: open app->edit_request_path (taken) in an editor
+/// AppEvent::EditPath: open app.requests.edit_path (taken) in an editor
 /// tab, or switch to its tab; a notice when it cannot be edited
 pub fn editor_edit_requested(app: App) {
-    let path = app.edit_request_path.take();
+    let path = app.requests.edit_path.take();
     let Some(path) = path else { return };
     if editor_goto(app, &path, 0, 0).is_none() {
         let msg = printf_strs(&tr("Cannot edit “%s”"), &[basename(&path)]);

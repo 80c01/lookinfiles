@@ -109,7 +109,7 @@ fn update_video_metadata_label(app: App, stream: Option<&gtk4::MediaStream>) {
     }
 }
 
-/// Initialize video preview widgets inside app->preview_stack
+/// Initialize video preview widgets inside app.preview.stack
 pub fn video_preview_init(app: App) {
     let Some(stack) = preview_stack(app) else { return };
     crate::gtk_glue::adopt();

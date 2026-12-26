@@ -225,21 +225,21 @@ fn world_new() -> World {
     win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
     win.present();
     WIN.set(Some(win));
-    app.sidebar_view.set(SidebarView::Files);
-    app.base_dir.set(Some(at("w").as_bytes()));
+    app.explorer.view.set(SidebarView::Files);
+    app.explorer.base_dir.set(Some(at("w").as_bytes()));
     spin(40);
     World { app, tree }
 }
 
 fn world_free(w: &World) {
     WIN.take().unwrap().destroy();
-    w.app.expanded_paths.borrow_mut().clear();
-    w.app.base_dir.clear();
+    w.app.explorer.expanded_paths.borrow_mut().clear();
+    w.app.explorer.base_dir.clear();
     app_events_free(w.app);
 }
 
 fn set_base_dir(w: &World, dir: &str) {
-    w.app.base_dir.set(Some(dir.as_bytes()));
+    w.app.explorer.base_dir.set(Some(dir.as_bytes()));
 }
 
 fn row(w: &World, ty: &'static str, rel: &str) -> RowObj {
@@ -263,11 +263,11 @@ fn make(rel: &str, dir: bool) {
 }
 
 fn expanded(w: &World, rel: &str) -> bool {
-    w.app.expanded_paths.borrow().contains(at(rel).as_bytes())
+    w.app.explorer.expanded_paths.borrow().contains(at(rel).as_bytes())
 }
 
 fn expanded_size(w: &World) -> u32 {
-    w.app.expanded_paths.borrow().len() as u32
+    w.app.explorer.expanded_paths.borrow().len() as u32
 }
 
 fn create() {
@@ -322,7 +322,7 @@ fn create() {
     assert!(expanded(&w, "w/d"));
     assert!(expanded(&w, "w/d/sub"));
     // A file selected: in its folder; "~" alone for HOME
-    w.app.expanded_paths.borrow_mut().clear();
+    w.app.explorer.expanded_paths.borrow_mut().clear();
     select(&w, &row(&w, "file", "w/d/sub"));
     let (got, dialogs) = act(w.app, file_action_new_file, &[(Some("top.md"), Some("~"), 0)]);
     assert_eq!(got.as_deref(), Some("/top.md"));
@@ -416,10 +416,10 @@ fn rename() {
     let (_, dialogs) = act(w.app, file_action_rename_selected, &[(Some("z"), None, 0)]);
     assert_eq!(dialogs, "");
     select(&w, &row(&w, "file", "r/taken"));
-    w.app.sidebar_view.set(SidebarView::Bookmarks);
+    w.app.explorer.view.set(SidebarView::Bookmarks);
     let (_, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(dialogs, "");
-    w.app.sidebar_view.set(SidebarView::Files);
+    w.app.explorer.view.set(SidebarView::Files);
     world_free(&w);
 }
 

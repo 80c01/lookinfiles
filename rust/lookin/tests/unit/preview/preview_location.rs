@@ -136,7 +136,7 @@ fn follow() {
     next.set_text("[1, 2, 3]\n");
     cursor_at(&next, 0);
     view.set_buffer(Some(&next));
-    app.buffer.set(Some(&next));
+    app.preview.buffer.set(Some(&next));
     let mut doc = PreviewDoc::new();
     add_path(&mut doc, 0, "$");
     add_path(&mut doc, 4, "$[1]");

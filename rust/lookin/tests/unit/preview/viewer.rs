@@ -81,7 +81,7 @@ struct World {
 /// How many hold the preview's cancellable (the application, its job), 0
 /// without one
 fn job_refs(w: &World) -> u32 {
-    w.app.preview_cancellable.get().map_or(0, |c| c.ref_count() - 1)
+    w.app.preview.cancellable.get().map_or(0, |c| c.ref_count() - 1)
 }
 
 /// The job done: no one but the app holds the preview's cancellable
@@ -96,7 +96,7 @@ fn world_new() -> World {
     let app = app_new();
     let win = Window::new();
     win.set_default_size(700, 400);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let view = text_view(app);
     let sw = ScrolledWindow::new();
     sw.set_hexpand(true);
@@ -109,7 +109,7 @@ fn world_new() -> World {
     with_tree(app);
     let tsw = ScrolledWindow::new();
     tsw.set_size_request(150, 200);
-    tsw.set_child(app.tree_view.get().as_ref());
+    tsw.set_child(app.explorer.tree_view.get().as_ref());
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     bx.append(&tsw);
     bx.append(&nb);
@@ -120,18 +120,18 @@ fn world_new() -> World {
     app_events_subscribe(app, AppEvent::CloseTab, Some(on_close_tab));
     let tree = tree_nav_tree(app).expect("a tree");
     let id = tree.connect_selection_changed(move |t| on_selection_changed(app, t));
-    app.selection_changed_id.replace(Some(id));
+    app.explorer.selection_changed_id.replace(Some(id));
     spin(50);
     World { win, view, nb, app, dir }
 }
 
 fn world_free(w: World) {
-    w.app.tree.get().unwrap().disconnect(w.app.selection_changed_id.take().unwrap());
-    if let Some(job) = w.app.preview_cancellable.get() {
+    w.app.explorer.tree.get().unwrap().disconnect(w.app.explorer.selection_changed_id.take().unwrap());
+    if let Some(job) = w.app.preview.cancellable.get() {
         job.cancel();
         drop(job);
         wait_job(&w);
-        w.app.preview_cancellable.clear();
+        w.app.preview.cancellable.clear();
     }
     spin(80); // a pending selection's frame wait
     watch_file(w.app, None);
@@ -151,7 +151,7 @@ fn make(w: &World, name: &str, data: &[u8]) -> String {
 }
 
 fn buffer(w: &World) -> TextBuffer {
-    w.app.buffer.get().unwrap()
+    w.app.preview.buffer.get().unwrap()
 }
 
 /// The text, paintables as U+FFFC: offsets kept
@@ -410,12 +410,12 @@ fn keys() {
     wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0);
     // Vim keys: Ctrl+W c closes the tab
-    w.app.default_editor_mode.set(EditorMode::Vim);
+    w.app.editors.default_mode.set(EditorMode::Vim);
     clear_events();
     assert!(key(&w, gd::GDK_KEY_w, gd::GDK_CONTROL_MASK));
     assert!(key(&w, gd::GDK_KEY_c, 0));
     assert_eq!(events(), "[close]");
-    w.app.default_editor_mode.set(EditorMode::Notepad);
+    w.app.editors.default_mode.set(EditorMode::Notepad);
     // Left / Right: the text view's own
     assert!(!key(&w, gd::GDK_KEY_Left, 0));
     // An unknown key: not the viewer's
@@ -558,12 +558,12 @@ fn selection() {
     let tab = crate::support::editor::tab_new(app, Some(&a));
     tab.buffer.set(Some(&buffer));
     buffer.set_text("mine");
-    crate::support::editor::list_push(&app.editors, &tab);
+    crate::support::editor::list_push(&app.editors.tabs, &tab);
     select_row_now(&w, &ra);
     assert_text(&w, "alpha");
     assert_eq!(std::fs::read(&a).unwrap(), b"alpha\n");
     assert!(buffer.is_modified());
-    crate::support::editor::list_remove(&app.editors, &tab);
+    crate::support::editor::list_remove(&app.editors.tabs, &tab);
     select_row_now(&w, &rb);
     // Shown from the editor: the explorer's row comes back when it has the
     // focus, the page in front left alone

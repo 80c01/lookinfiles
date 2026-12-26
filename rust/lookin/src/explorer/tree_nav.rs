@@ -12,12 +12,12 @@ use gtk4::prelude::{Cast, ObjectExt};
 
 /// The explorer tree of the application
 pub fn tree_nav_tree(app: App) -> Option<ExplorerTreeObj> {
-    app.tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
+    app.explorer.tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
 }
 
-/// The explorer's list view widget (app.tree_view), None without one
+/// The explorer's list view widget (app.explorer.tree_view), None without one
 pub fn tree_nav_view(app: App) -> Option<gtk4::Widget> {
-    app.tree_view.get()
+    app.explorer.tree_view.get()
 }
 
 /// The selected row
@@ -181,8 +181,8 @@ pub fn tree_nav_select_by_path(app: App, full_path: &[u8]) -> bool {
 /// Block (or unblock) the preview update on selection changes (while the
 /// tree is rebuilt). No-op until main_window.rs has connected the handler.
 pub fn block_selection_handler(app: App, block: bool) {
-    let id = app.selection_changed_id.borrow();
-    let (Some(tree), Some(id)) = (app.tree.get(), &*id) else { return };
+    let id = app.explorer.selection_changed_id.borrow();
+    let (Some(tree), Some(id)) = (app.explorer.tree.get(), &*id) else { return };
     if block {
         tree.block_signal(id);
     } else {
@@ -200,7 +200,7 @@ pub fn tree_nav_unblock_selection_handler(app: App) {
 
 /// The view of the explorer panel
 pub fn explorer_view(app: App) -> SidebarView {
-    app.sidebar_view.get()
+    app.explorer.view.get()
 }
 
 /// Switch the explorer panel to view; true when it changed
@@ -213,14 +213,14 @@ pub fn tree_nav_set_view(app: App, view: SidebarView) -> bool {
     if explorer_view(app) == view {
         return false;
     }
-    app.sidebar_view.set(view);
+    app.explorer.view.set(view);
     true
 }
 
-/// app.dir_cancellable cancelled and dropped: the running directory scan's
+/// app.explorer.cancellable cancelled and dropped: the running directory scan's
 /// result is ignored
 pub fn cancel_dir_scan(app: App) {
-    let c: Option<gtk4::gio::Cancellable> = app.dir_cancellable.take();
+    let c: Option<gtk4::gio::Cancellable> = app.explorer.cancellable.take();
     if let Some(c) = c {
         gtk4::gio::prelude::CancellableExt::cancel(&c);
     }

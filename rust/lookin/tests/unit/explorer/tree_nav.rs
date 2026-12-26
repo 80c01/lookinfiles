@@ -88,7 +88,7 @@ fn setup() -> Fixture {
     HANDLED.set(0);
     REBUILD.set(false);
     let id = tree.connect_selection_changed(|_| HANDLED.set(HANDLED.get() + 1));
-    app.selection_changed_id.replace(Some(id)); // kept to block it
+    app.explorer.selection_changed_id.replace(Some(id)); // kept to block it
     tree.connect_row_toggled(|_, row, open| on_toggled(row, open));
     let scroll = gtk4::ScrolledWindow::builder().child(&tree.widget()).width_request(200).height_request(150).build();
     let win = window(&scroll);
@@ -239,6 +239,6 @@ fn view() {
     tree_nav_unblock_selection_handler(app);
     assert!(!explorer_set_view(app, SidebarView::Files));
     assert!(explorer_set_view(app, SidebarView::Notes));
-    assert_eq!(app.sidebar_view.get(), SidebarView::Notes);
+    assert_eq!(app.explorer.view.get(), SidebarView::Notes);
     assert!(!explorer_set_view(app, SidebarView::Notes));
 }

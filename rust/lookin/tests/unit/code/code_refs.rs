@@ -94,7 +94,7 @@ fn loc(name: &str, line: i32, column: i32) -> String {
 /// without a tab): a tab made by hand on it, its text read from the file
 fn on_open(app: App, _name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> bool {
     let full = std::str::from_utf8(full).unwrap();
-    list_push(&app.editors, &text_tab(app, full, &std::fs::read_to_string(full).expect("the file read")));
+    list_push(&app.editors.tabs, &text_tab(app, full, &std::fs::read_to_string(full).expect("the file read")));
     true
 }
 
@@ -161,7 +161,7 @@ fn world_new(server: bool) -> World {
     let tab = text_tab(None, r.join("a.c").to_str().unwrap(), "int count;\nint f(void) { return count + 1; }\n");
     buffer(&tab).set_modified(true); // not saved: its text is searched
     cursor_at_line(&tab, 1, 23);
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     THE_APP.set(Some(app));
     let viewer = keep(viewer_box(app));
     let nb = notebook(app);
@@ -174,7 +174,7 @@ fn world_new(server: bool) -> World {
     bx.append(&view(&tab));
     bx.append(&viewer);
     let win = window(&bx);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     log_clear();
     World { app, tab, win }
 }
@@ -398,9 +398,9 @@ fn pages() {
     assert!(code_refs_search_page(w.app).is_none());
     assert_eq!(nb.n_pages(), 4);
     // Workspaces: set aside, back, dropped
-    w.app.num_workspaces.set(2);
-    w.app.current_ws.set(0);
-    let ws0 = &w.app.workspaces[0];
+    w.app.workspaces.count.set(2);
+    w.app.workspaces.current.set(0);
+    let ws0 = &w.app.workspaces.layouts[0];
     code_refs_workspace_hidden(w.app, ws0);
     assert!(code_refs_page(w.app).is_none());
     assert!(ws0.refs_page.get().as_ref() == Some(&refs));

@@ -38,7 +38,7 @@ fn set_keys(set: &RefCell<HashSet<Vec<u8>>>) -> Vec<Vec<u8>> {
 
 /// The application's number of workspaces and current one
 fn counts(app: App) -> (i32, i32) {
-    (app.num_workspaces.get(), app.current_ws.get())
+    (app.workspaces.count.get(), app.workspaces.current.get())
 }
 
 /// workspace_add(), or workspace_switch() to idx when Some
@@ -73,7 +73,7 @@ fn capture_panels(w: &VirtualLayout, #[allow(unused_variables)] terms: Option<Ve
 fn restore_panels(app: App, l: &SavedLayout) {
     let (_, current) = counts(app);
     {
-        let ws = &app.workspaces[current as usize];
+        let ws = &app.workspaces.layouts[current as usize];
         ws.files_vis.set(l.files_vis);
         ws.preview_vis.set(l.preview_vis);
         ws.term_vis.set(l.term_vis);
@@ -101,7 +101,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
 /// Add workspace i to s with everything the session keeps of it; false when
 /// it has no folder
 fn capture_workspace(app: App, s: &mut Session, i: i32) -> bool {
-    let ws: &VirtualLayout = &app.workspaces[i as usize];
+    let ws: &VirtualLayout = &app.workspaces.layouts[i as usize];
     let Some(base_dir) = ws.base_dir.get() else { return false };
     let mut tab_list = Vec::new();
     let (preview_tabs, editor_tabs) = editor_session_capture(app, i, &mut tab_list);
@@ -149,10 +149,10 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
     if !is_dir(&sw.dir) {
         return false;
     }
-    let current = app.current_ws.get();
+    let current = app.workspaces.current.get();
     workspace_restore_state(app, current, &sw.dir, &expanded, selected, sw.show_hidden, sw.sort_mode, sw.view);
     if let Some(id) = &sw.remote_id {
-        app.workspaces[app.current_ws.get() as usize].remote_id.set(Some(id));
+        app.workspaces.layouts[app.workspaces.current.get() as usize].remote_id.set(Some(id));
     }
     let tabs: Vec<&[u8]> = sw.tabs.iter().map(Vec::as_slice).collect();
     editor_session_restore(app, &tabs, sw.preview_tabs.as_deref(), sw.editor_tabs.as_deref());
@@ -284,7 +284,7 @@ pub fn session_restore(app: App) -> bool {
     }
     if current != counts(app).1 {
         add_or_switch(app, Some(current));
-    } else if let (Some(tree_view), Some(left_vbox)) = (app.tree_view.get(), app.left_vbox.get()) {
+    } else if let (Some(tree_view), Some(left_vbox)) = (app.explorer.tree_view.get(), app.explorer.panel.get()) {
         if left_vbox.get_visible() {
             tree_view.grab_focus(); // the tabs took it
         }

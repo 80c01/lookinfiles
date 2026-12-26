@@ -121,7 +121,7 @@ struct TabState {
 
 struct DiagTab {
     app: App,
-    page: glib::WeakRef<gtk::Widget>, // the notebook page (app->diagnostics_page)
+    page: glib::WeakRef<gtk::Widget>, // the notebook page (app.pages.diagnostics)
     label: gtk::Widget,               // tab label (kept while the page is detached)
     info: gtk::Label,                 // header: the system and its package manager
     machines: gtk::DropDown,          // this computer, then the remote machines
@@ -174,11 +174,11 @@ fn ensure_css() {
 // --- The application's data ---
 
 fn set_diag_page(app: App, page: Option<&gtk::Widget>) {
-    app.diagnostics_page.set(page.as_ref().map(|p| p.upcast_ref()));
+    app.pages.diagnostics.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
 fn tab_state(app: App) -> Option<Rc<DiagTab>> {
-    app.diagnostics_page.get().and_then(|p| rust_data::<_, DiagTab>(&p, PAGE_KEY))
+    app.pages.diagnostics.get().and_then(|p| rust_data::<_, DiagTab>(&p, PAGE_KEY))
 }
 
 /// The id of the machine of the workspace's terminals, None: this computer
@@ -801,7 +801,7 @@ impl DiagTab {
             return;
         }
         let config_ini = config_ini();
-        let base = self.app.base_dir.get();
+        let base = self.app.explorer.base_dir.get();
         let folder = base.filter(|b| crate::glib::path_is_absolute(b) && !vfs_is_remote(b));
         let weak = Rc::downgrade(self);
         let handle = gio::spawn_blocking(move || check_local(&config_ini, folder.as_deref()));
@@ -878,7 +878,7 @@ impl DiagTab {
 // --- The page ---
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (app.diagnostics_page.get(), app.notebook.get()) else { return };
+    let (Some(closed), Some(nb)) = (app.pages.diagnostics.get(), app.frame.notebook.get()) else { return };
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_diag_page(app, None);
@@ -892,11 +892,11 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, tab: &DiagTab) {
-    let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.frame.notebook.get(), tab.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
     let git_page = git_tab_page(app);
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
-    let pages = [&app.refs_page, &app.search_page, &app.help_page, &app.sysmon_page];
+    let pages = [&app.pages.refs, &app.pages.search, &app.pages.help, &app.pages.sysmon];
     for p in pages.into_iter().filter_map(|p| p.get()) {
         after = after.max(num(Some(p)));
     }
@@ -907,8 +907,8 @@ fn insert_page(app: App, tab: &DiagTab) {
 
 /// Take the page out of the notebook with its tab (held by the value)
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let page = app.diagnostics_page.get()?;
-    let nb = app.notebook.get()?;
+    let page = app.pages.diagnostics.get()?;
+    let nb = app.frame.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -928,7 +928,7 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     if tab.is_some() {
         return tab;
     }
-    app.notebook.get()?;
+    app.frame.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1042,13 +1042,13 @@ pub fn diagnostics_tab_show(app: App, id: Option<&[u8]>) {
         }
     }
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+    if let Some(viewer) = app.preview.panel.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) {
+    if let (Some(nb), Some(page)) = (app.frame.notebook.get(), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
     }
     tab.list.grab_focus();
@@ -1061,7 +1061,7 @@ pub fn diagnostics_tab_is_open(app: App) -> bool {
 
 /// Close the Diagnostics tab when it is the page shown
 pub fn diagnostics_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (app.diagnostics_page.get(), app.notebook.get()) else { return false };
+    let (Some(page), Some(nb)) = (app.pages.diagnostics.get(), app.frame.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -1082,16 +1082,16 @@ pub fn diagnostics_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.diagnostics_page.take().expect("a page held");
     if let Some(tab) = rust_data::<_, DiagTab>(&page, PAGE_KEY) {
-        if app.notebook.get().is_some() && !app.diagnostics_page.is_set() {
+        if app.frame.notebook.get().is_some() && !app.pages.diagnostics.is_set() {
             insert_page(app, &tab);
         }
     }
 }
 
 pub fn diagnostics_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
         drop(detach_page(app));
     }

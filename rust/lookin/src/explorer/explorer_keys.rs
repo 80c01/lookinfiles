@@ -94,7 +94,7 @@ fn selected_folder(app: App) -> Option<Vec<u8>> {
     } else if selected_is(&row, "file") && !path.is_empty() {
         crate::glib::dirname(&path)
     } else {
-        app.base_dir.get()?
+        app.explorer.base_dir.get()?
     };
     vfs_file_test(&path, FILE_TEST_IS_DIR).then_some(path)
 }
@@ -142,12 +142,12 @@ fn open_selected_dedicated(app: App, focus_editor: bool) {
     let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file") && !r.path_bytes().is_empty()) else { return };
     // copies: the row may go away while opening
     let (name, full) = (row.name_bytes().to_vec(), row.path_bytes().to_vec());
-    open_dedicated(app, Some(&name), Some(&full), app.tree_view.get().filter(|_| !focus_editor));
+    open_dedicated(app, Some(&name), Some(&full), app.explorer.tree_view.get().filter(|_| !focus_editor));
 }
 
 /// The next / previous tab of the preview notebook; the focus stays
 fn step_preview_tab(app: App, step: i32) {
-    if let Some(nb) = app.notebook.get() {
+    if let Some(nb) = app.frame.notebook.get() {
         focus_route::step_tab(app, &nb, step, false);
     }
 }
@@ -167,12 +167,12 @@ fn run_nav(app: App, action: NavAction) {
         NavAction::Bottom => bottom_selected_row(app),
         NavAction::Recenter => {
             // Emacs C-l: center, top, bottom in turn
-            match app.nav_recenter_step.get() {
+            match app.nav.recenter_step.get() {
                 1 => top_selected_row(app),
                 2 => bottom_selected_row(app),
                 _ => center_selected_row(app),
             }
-            app.nav_recenter_step.set((app.nav_recenter_step.get() + 1) % 3);
+            app.nav.recenter_step.set((app.nav.recenter_step.get() + 1) % 3);
         }
         NavAction::Search => show_search(app, false, false),
         NavAction::SearchBackward => show_search(app, false, true),
@@ -193,7 +193,7 @@ fn run_nav(app: App, action: NavAction) {
         _ => {} // NavAction::Pending, NavAction::Cancel
     }
     if action != NavAction::Recenter {
-        app.nav_recenter_step.set(0);
+        app.nav.recenter_step.set(0);
     }
 }
 
@@ -228,9 +228,9 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
         }
         // Cycle the sort of the current view
         Key::o => {
-            if app.sidebar_view.get() == SidebarView::Bookmarks {
+            if app.explorer.view.get() == SidebarView::Bookmarks {
                 bookmarks_toggle_sort(app);
-            } else if app.sidebar_view.get() == SidebarView::Notes {
+            } else if app.explorer.view.get() == SidebarView::Notes {
                 notes_toggle_sort(app);
             } else if is_files_view(app) {
                 cycle_sort_mode(app); // name -> date -> size -> ext
@@ -295,8 +295,8 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
         }
         // r / F2: rename the selected file (Ctrl+R / r: edit the note)
         Key::r | Key::R => {
-            if ctrl || app.sidebar_view.get() == SidebarView::Notes {
-                if app.sidebar_view.get() == SidebarView::Notes {
+            if ctrl || app.explorer.view.get() == SidebarView::Notes {
+                if app.explorer.view.get() == SidebarView::Notes {
                     notes_edit_selected(app);
                 }
                 return true;
@@ -308,7 +308,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
             false
         }
         Key::F2 => {
-            if app.sidebar_view.get() == SidebarView::Notes {
+            if app.explorer.view.get() == SidebarView::Notes {
                 notes_edit_selected(app);
             } else if is_files_view(app) {
                 rename_selected_in_tree(app);
@@ -400,7 +400,7 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
             if ctrl {
                 return false;
             }
-            fullscreen_toggle(&app.window);
+            fullscreen_toggle(&app.frame.window);
             true
         }
         Key::m | Key::M => {
@@ -415,7 +415,7 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
             false
         }
         Key::Escape => {
-            if app.help_window.get().is_some_and(|w| w.get_visible()) {
+            if app.frame.help_window.get().is_some_and(|w| w.get_visible()) {
                 toggle_help_panel(app);
                 return true;
             }
@@ -428,28 +428,28 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
 /// A key pressed in the explorer's list; true when taken
 pub fn on_tree_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     // Consume trailing Return/Space immediately following secret unlock
-    if app.game_mode_just_unlocked.get() {
-        app.game_mode_just_unlocked.set(false);
+    if app.games.just_unlocked.get() {
+        app.games.just_unlocked.set(false);
         if matches!(keyval, Key::Return | Key::KP_Enter | Key::ISO_Enter | Key::space) {
             return true;
         }
     }
 
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
-    if app.nav_prefix.get() == NavPrefix::None
+    if app.nav.prefix.get() == NavPrefix::None
         && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
         && video_preview_seek_key(app, keyval, state)
     {
         return true;
     }
 
-    let prefix = app.nav_prefix.get();
+    let prefix = app.nav.prefix.get();
     let mut next = NavPrefix::None;
     let action = app_nav_style(app).lookup(prefix, keyval, state, Some(&mut next));
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == NavPrefix::CtrlX || prefix == NavPrefix::CtrlW || prefix == NavPrefix::MetaG {
-        app.nav_prefix.set(next);
+        app.nav.prefix.set(next);
         run_nav(app, action);
         return true;
     }
@@ -471,15 +471,15 @@ pub fn on_tree_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
 
     // Zoom of the previewed image, PDF or slides (+ / - / 0)
     if !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) && image_preview_zoom_key(app, keyval) {
-        app.nav_prefix.set(NavPrefix::None);
+        app.nav.prefix.set(NavPrefix::None);
         return true;
     }
 
-    app.nav_prefix.set(next);
+    app.nav.prefix.set(next);
     if action != NavAction::None {
         run_nav(app, action);
         return true;
     }
-    app.nav_recenter_step.set(0);
+    app.nav.recenter_step.set(0);
     handle_action_key(app, keyval, state)
 }

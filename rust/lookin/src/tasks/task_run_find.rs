@@ -190,7 +190,7 @@ fn start_dir(app: App) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
             return (Some(dirname(path)), tex);
         }
     }
-    (app.base_dir.get(), None)
+    (app.explorer.base_dir.get(), None)
 }
 
 /// Find the tasks from the folder start and the .tex file tex (may be
@@ -245,7 +245,7 @@ fn ensure_actions() {
 
 /// The focus is in the Build page
 fn in_build_page(app: App) -> bool {
-    let (Some(window), Some(page)) = (app.window.get(), app.build_page.get()) else { return false };
+    let (Some(window), Some(page)) = (app.frame.window.get(), app.pages.build.get()) else { return false };
     GtkWindowExt::focus(&window).is_some_and(|f| f.is_ancestor(&page))
 }
 
@@ -280,11 +280,11 @@ pub fn task_run_build_then(app: App, done: impl FnOnce(TaskOutcome) + 'static) {
 
 /// A .tex file was saved while compiling on save is on: compile its document
 pub fn task_run_latex_saved(app: App) {
-    if !app.latex_saved_path.is_set() {
+    if !app.requests.latex_saved.is_set() {
         return;
     }
     ensure_actions();
-    let Some(path) = app.latex_saved_path.take() else { return };
+    let Some(path) = app.requests.latex_saved.take() else { return };
     find_tasks_from(app, Some(dirname(&path)), Some(path), false, true);
 }
 

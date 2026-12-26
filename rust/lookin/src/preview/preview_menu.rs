@@ -143,7 +143,7 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
         menu.item(&trs("Go to Page…"), Some(key), Action::GoToPage);
     }
     let tagbar = preview_tagbar_available(app);
-    let minimap = app.viewer_minimap.is_set();
+    let minimap = app.preview.minimap.is_set();
     if tagbar || minimap {
         menu.separator();
     }
@@ -170,10 +170,10 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
     popover.popup();
 }
 
-/// Connect the menu to the title of the Preview tab (page 0 of app->notebook)
+/// Connect the menu to the title of the Preview tab (page 0 of app.frame.notebook)
 pub fn preview_menu_attach(app: App) {
     {
-        let nb: gtk4::Notebook = app.notebook.get().expect("the preview notebook");
+        let nb: gtk4::Notebook = app.frame.notebook.get().expect("the preview notebook");
         let Some(label) = nb.nth_page(Some(0)).and_then(|page| nb.tab_label(&page)) else { return };
         let click = gtk4::GestureClick::new();
         click.set_button(gtk4::gdk::BUTTON_SECONDARY);

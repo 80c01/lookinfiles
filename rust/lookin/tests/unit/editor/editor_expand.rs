@@ -163,7 +163,7 @@ fn world_init(mode: EditorMode, path: &str, text: &str) -> World {
     // "/p/": the project
     let path = PROJECT.with_borrow(|p| p.join(&path[3..]));
     let (tab, st) = (tab_new(app, path.to_str()), Planted::new());
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     let buffer = TextBuffer::new(None);
     buffer.set_text(text);
     tab.buffer.set(Some(&buffer));
@@ -194,7 +194,7 @@ fn drain() {
 
 fn world_clear(mut w: World) {
     code_intel_shutdown(w.app);
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     w.tab.path.clear();
     drop(vim_take(&w)); // the engine goes
     view_close(&mut w);

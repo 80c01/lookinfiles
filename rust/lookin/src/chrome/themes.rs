@@ -181,9 +181,12 @@ fn queue_draw_tree(widget: &gtk::Widget) {
 fn refresh_editor_tabs(app: App) {
     let mut seen: HashSet<usize> = HashSet::new(); // the tabs seen, by address
     minimap_viewer_cache_clear(app);
-    for w in -1..app.num_workspaces.get() {
-        let editors =
-            if w < 0 { app.editors.borrow().clone() } else { app.workspaces[w as usize].editors.borrow().clone() };
+    for w in -1..app.workspaces.count.get() {
+        let editors = if w < 0 {
+            app.editors.tabs.borrow().clone()
+        } else {
+            app.workspaces.layouts[w as usize].editors.borrow().clone()
+        };
         for tab in editors {
             if seen.insert(std::rc::Rc::as_ptr(&tab) as usize) {
                 if let Some(minimap) = tab.minimap.get() {
@@ -210,7 +213,7 @@ pub fn themes_refresh(app: App, dark: bool) {
     #[cfg(have_vte)]
     terminal_refresh_theme();
     refresh_editor_tabs(app);
-    if let Some(window) = app.window.get() {
+    if let Some(window) = app.frame.window.get() {
         queue_draw_tree(window.upcast_ref());
     }
     // Rows and previews written with colours: rebuilt
@@ -281,7 +284,7 @@ fn message_label(message: &str) -> gtk::Label {
 
 /// An AppDialog with the title and the buttons (label, response)
 fn dialog_new(title: &str, app: App, buttons: &[(&str, ResponseType)]) -> AppDialog {
-    let window = app.window.get();
+    let window = app.frame.window.get();
     let dlg = AppDialog::new(Some(title), window.as_ref());
     for &(label, response) in buttons {
         dlg.add_button(label, response);
@@ -351,7 +354,7 @@ fn prompt_name(app: App, initial: &str) -> Option<String> {
 
 fn show_theme_error(app: App) {
     let message = THEME_ERROR.take();
-    let Some(window) = app.window.get() else { return };
+    let Some(window) = app.frame.window.get() else { return };
     if let Some(message) = message {
         if !app_dialog::is_open(&window) {
             notice(app, s(tr_static("Theme Not Applied")), &message);

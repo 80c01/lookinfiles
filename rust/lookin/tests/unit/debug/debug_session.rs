@@ -68,7 +68,7 @@ fn put(rel: &str, text: &str) -> PathBuf {
 }
 
 fn console_text(app: App) -> String {
-    app.debug_page.get().map_or(String::new(), |page| buffer_text(&nth::<gtk4::TextView>(page, 0).buffer(), false))
+    app.pages.debug.get().map_or(String::new(), |page| buffer_text(&nth::<gtk4::TextView>(page, 0).buffer(), false))
 }
 
 /// Spin until the console holds text (5 s at most)
@@ -85,11 +85,11 @@ fn wait_console(app: App, text: &str) -> bool {
 }
 
 fn status_text(app: App) -> String {
-    nth::<gtk4::Label>(app.debug_page.get().unwrap(), 0).text().into()
+    nth::<gtk4::Label>(app.pages.debug.get().unwrap(), 0).text().into()
 }
 
 fn has_page(app: App) -> bool {
-    app.debug_page.is_set()
+    app.pages.debug.is_set()
 }
 
 fn wait_status(app: App, prefix: &str) -> bool {
@@ -119,18 +119,18 @@ fn tab_init(app: App, rel: &str, text: &str) -> Tab {
     buffer.set_modified(false);
     tab.view.set(Some(&crate::support::app::keep(gtk4::TextView::with_buffer(&buffer).upcast())));
     tab.buffer.set(Some(&buffer));
-    crate::support::editor::list_push(&app.editors, &tab);
+    crate::support::editor::list_push(&app.editors.tabs, &tab);
     tab
 }
 
 fn setup() -> Fixture {
     let app = crate::support::app::app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     let nb = new_notebook(app);
     nb.append_page(&gtk4::Label::new(Some("preview")), None::<&Widget>);
     let win = window(&nb);
     win.set_default_size(900, 700);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     put("proj/.git/HEAD", "ref: refs/heads/main\n");
     let py = tab_init(app, "proj/app.py", "a = 1\nb = 2\nc = 3\n");
     let c = tab_init(app, "proj/main.c", "int main(void) {\n    return 0;\n}\n");
@@ -150,8 +150,8 @@ fn teardown(f: &Fixture) {
     spin(100);
     f.win.destroy();
     spin(20);
-    f.app.debug_parked_page.clear();
-    f.app.editors.borrow_mut().clear();
+    f.app.pages.debug_parked.clear();
+    f.app.editors.tabs.borrow_mut().clear();
 }
 
 fn key(app: App, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
@@ -209,7 +209,7 @@ fn session() {
     // Stopped on the breakpoint: the call stack, the status
     assert!(wait_status(app, "Paused  main  main.c:7"));
     assert_eq!(status_text(app), "Paused  main  main.c:7 (breakpoint)");
-    let page = &app.debug_page.get().unwrap();
+    let page = &app.pages.debug.get().unwrap();
     assert_eq!(strings(&nth::<gtk4::ListView>(page, 0).model().unwrap()), ["main  main.c:7", "_start"]);
     // The scopes: Locals unfolded and read
     let vars = nth::<gtk4::ListView>(page, 1).model().unwrap();

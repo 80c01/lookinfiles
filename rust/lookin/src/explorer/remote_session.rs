@@ -106,7 +106,7 @@ impl Reply {
 /// The main window of the application
 fn app_window(app: App) -> Option<gtk4::Window> {
     // SAFETY: NULL or the window of the application
-    let w: Option<gtk4::Widget> = unsafe { from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
+    let w: Option<gtk4::Widget> = unsafe { from_glib_none(app.frame.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
     w.and_then(|w| w.downcast().ok())
 }
 

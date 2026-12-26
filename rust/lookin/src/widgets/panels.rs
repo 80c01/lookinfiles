@@ -76,7 +76,7 @@ fn panels_get(app: App) -> Rc<Panels> {
     let hooks = SplitMenuHooks {
         sides: Some(Box::new(move |p| split_menu_sides(p, app))),
         apply: Some(Box::new(move |p, pos| split_menu_apply(p, pos, app))),
-        shares: Some(Box::new(move |p| split_menu_shares(p, &app.main_paned))),
+        shares: Some(Box::new(move |p| split_menu_shares(p, &app.frame.main_paned))),
         default_pos: Some(Box::new(move |p| split_menu_default(p, app))),
         fit: Some(Box::new(move |p| split_menu_fit(p, app))),
     };
@@ -104,7 +104,7 @@ pub fn panels_has_state(app: App) -> bool {
 
 /// A workspace switch or a held layout: the paneds move on their own
 fn layout_busy(app: App) -> bool {
-    app.switching_ws.get() || app_layout_held(app)
+    app.workspaces.switching.get() || app_layout_held(app)
 }
 
 fn emit_layout_changed(app: App) {
@@ -113,16 +113,16 @@ fn emit_layout_changed(app: App) {
 
 /// The workspace shown, or None outside the range
 fn current_layout(app: App) -> Option<&'static VirtualLayout> {
-    let (ws, n) = (app.current_ws.get(), app.num_workspaces.get());
+    let (ws, n) = (app.workspaces.current.get(), app.workspaces.count.get());
     if ws < 0 || ws >= n {
         return None;
     }
-    Some(&app.workspaces[ws as usize])
+    Some(&app.workspaces.layouts[ws as usize])
 }
 
 /// NavStyle of the global mode
 pub fn nav_style(app: App) -> NavStyle {
-    match app.default_editor_mode.get() {
+    match app.editors.default_mode.get() {
         EditorMode::Vim => NavStyle::Vim,
         EditorMode::Emacs | EditorMode::Orgmode => NavStyle::Emacs,
         EditorMode::Notepad => NavStyle::Notepad,
@@ -145,14 +145,14 @@ pub fn fullscreen_toggle(window: &Slot<gtk4::Window>) {
 /// else the main paned and the help panel beside it
 pub fn workspace_width(app: App) -> i32 {
     adopt();
-    if let Some(w) = app.workspace_hbox.get().map(|w| w.width()).filter(|&w| w > 60) {
+    if let Some(w) = app.frame.hbox.get().map(|w| w.width()).filter(|&w| w > 60) {
         return w;
     }
-    if let Some(w) = app.window.get().map(|w| w.width()).filter(|&w| w > 60) {
+    if let Some(w) = app.frame.window.get().map(|w| w.width()).filter(|&w| w > 60) {
         return w;
     }
-    if let Some(main) = app.main_paned.get() {
-        let help = app.help_window.get().filter(|h| h.get_visible());
+    if let Some(main) = app.frame.main_paned.get() {
+        let help = app.frame.help_window.get().filter(|h| h.get_visible());
         let mut help_w = help.as_ref().map_or(0, |h| h.width());
         if help.is_some() && help_w <= 0 {
             help_w = 400;
@@ -181,7 +181,7 @@ fn first_notebook(w: &gtk4::Widget) -> Option<gtk4::Widget> {
 fn last_editor_container(app: App) -> Option<gtk4::Widget> {
     {
         let last = app.last_focused()?;
-        if !app.editors.borrow().iter().any(|t| std::rc::Rc::ptr_eq(t, &last)) {
+        if !app.editors.tabs.borrow().iter().any(|t| std::rc::Rc::ptr_eq(t, &last)) {
             return None;
         }
         last.container.get()
@@ -218,12 +218,13 @@ fn focused_notebook(app: App, panel: Option<&gtk4::Widget>, focus: Option<gtk4::
 /// focus (and "notebook-focused" to its notebook); true when the panel
 /// changed
 pub fn update_active_panel_highlight(app: App) -> bool {
-    let Some(window) = app.window.get() else {
+    let Some(window) = app.frame.window.get() else {
         return false;
     };
     adopt();
     let focused = GtkWindowExt::focus(&window);
-    let panels = [&app.left_vbox, &app.viewer_box, &app.editor_box, &app.term_scroll, &app.help_window];
+    let panels =
+        [&app.explorer.panel, &app.preview.panel, &app.editors.panel, &app.frame.terminal, &app.frame.help_window];
     let panels: Vec<gtk4::Widget> = panels.iter().filter_map(|p| p.get()).collect();
     let mut target = None;
     let mut w = focused.clone();
@@ -340,7 +341,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
     }
     let Some(ws) = current_layout(app) else { return };
 
-    if app.main_paned.is(paned) {
+    if app.frame.main_paned.is(paned) {
         let (files, preview, dedicated, term) =
             (ws.files_vis.get(), ws.preview_vis.get(), ws.editor_dedicated.get(), ws.term_vis.get());
         if files && (preview || dedicated || term) {
@@ -355,7 +356,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                     ws.main_frac.set(clamp(pos as f64 / total_w as f64, lo, hi));
                     (ws.right_orient.get() == gtk4::Orientation::Horizontal, ws.right_frac.get())
                 };
-                let right = app.right_paned.get();
+                let right = app.frame.right_paned.get();
                 if let Some(right) = right.filter(|_| (preview || dedicated) && term && horizontal) {
                     let rw = mw - pos;
                     if rw > 40 {
@@ -367,7 +368,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                 }
             }
         }
-    } else if app.editor_paned.is(paned) {
+    } else if app.editors.paned.is(paned) {
         if ws.preview_vis.get() && ws.editor_dedicated.get() {
             let (len, pos) = length_and_position(paned, false);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
@@ -376,7 +377,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                 ws.editor_frac.set(clamp(if ws.editor_first.get() { 1.0 - start } else { start }, lo, hi));
             }
         }
-    } else if app.right_paned.is(paned) {
+    } else if app.frame.right_paned.is(paned) {
         let (shown, vertical) = (
             (ws.preview_vis.get() || ws.editor_dedicated.get()) && ws.term_vis.get(),
             ws.right_orient.get() == gtk4::Orientation::Vertical,
@@ -406,14 +407,14 @@ fn split_menu_sides(paned: &gtk4::Paned, app: App) -> Option<Sides> {
     if panels_resizing(app) {
         return None;
     }
-    if app.editor_paned.is(paned) {
+    if app.editors.paned.is(paned) {
         let editor_first = current_layout(app).is_some_and(|ws| ws.editor_first.get());
         return Some(if editor_first { Sides::START } else { Sides::END });
     }
-    if app.main_paned.is(paned) {
+    if app.frame.main_paned.is(paned) {
         return Some(Sides::END); // the explorer is the start side
     }
-    if app.right_paned.is(paned) {
+    if app.frame.right_paned.is(paned) {
         return Some(Sides::START); // the terminal panel is the end side
     }
     Some(Sides::START | Sides::END)
@@ -431,15 +432,15 @@ fn split_menu_shares(paned: &gtk4::Paned, main_paned: &Slot<gtk4::Paned>) -> Sha
 /// The explorer fits its widest visible row, at most as wide as the Auto
 /// layout lets it be
 fn split_menu_fit(paned: &gtk4::Paned, app: App) -> Option<i32> {
-    if !app.main_paned.is(paned) {
+    if !app.frame.main_paned.is(paned) {
         return None;
     }
-    split_ratio_fit(explorer_natural_width(&app.left_vbox), workspace_width(app), SIDE_MAX_SHARE)
+    split_ratio_fit(explorer_natural_width(&app.explorer.panel), workspace_width(app), SIDE_MAX_SHARE)
 }
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)
 fn split_menu_default(paned: &gtk4::Paned, app: App) -> Option<i32> {
-    app.main_paned.is(paned).then(|| explorer_default_width(&app.left_vbox))
+    app.frame.main_paned.is(paned).then(|| explorer_default_width(&app.explorer.panel))
 }
 
 fn split_menu_apply(paned: &gtk4::Paned, pos: i32, app: App) {

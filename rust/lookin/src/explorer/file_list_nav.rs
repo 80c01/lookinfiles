@@ -56,22 +56,25 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
     if !vfs_file_test(new_dir, FILE_TEST_IS_DIR) {
         return;
     }
-    if let Some(cancellable) = app.preview_cancellable.take() {
+    if let Some(cancellable) = app.preview.cancellable.take() {
         cancellable.cancel();
     }
 
-    // A copy: new_dir may be app->base_dir (or a string the reload frees,
+    // A copy: new_dir may be app.explorer.base_dir (or a string the reload frees,
     // such as a row's path), which is freed below before the scan reads it
     let new_dir = new_dir.to_vec();
-    let old_dir = app.base_dir.get();
-    app.base_dir.set(Some(&g::canonicalize_filename(&new_dir, None)));
-    if !app.switching_ws.get() {
+    let old_dir = app.explorer.base_dir.get();
+    app.explorer.base_dir.set(Some(&g::canonicalize_filename(&new_dir, None)));
+    if !app.workspaces.switching.get() {
         let sel = tree_nav_selected_row(app).map(|r| r.path_bytes());
-        nav_history_folder_changed(app, old_dir.as_deref(), app.base_dir.get().as_deref(), sel.as_deref());
+        nav_history_folder_changed(app, old_dir.as_deref(), app.explorer.base_dir.get().as_deref(), sel.as_deref());
     }
-    app.dir_scan_pending.set(true);
-    if !app.switching_ws.get() && app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-        if let Some(ws) = app.workspaces.get(app.current_ws.get() as usize) {
+    app.explorer.scan_pending.set(true);
+    if !app.workspaces.switching.get()
+        && app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+    {
+        if let Some(ws) = app.workspaces.layouts.get(app.workspaces.current.get() as usize) {
             ws.selected_path.clear();
         }
     }
@@ -80,29 +83,29 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
     search_clear_explorer(app);
 
     // Reset expanded paths when changing root directory
-    app.expanded_paths.borrow_mut().clear();
+    app.explorer.expanded_paths.borrow_mut().clear();
 
     app_emit(app, AppEvent::ChromeChanged);
 
     // Clear right pane
     audio_preview_stop(app);
     video_preview_stop(app);
-    if let Some(stack) = app.preview_stack.get() {
+    if let Some(stack) = app.preview.stack.get() {
         stack.set_visible_child_name("text");
     }
-    if let Some(view) = app.text_view.get() {
+    if let Some(view) = app.preview.text_view.get() {
         view.set_wrap_mode(gtk4::WrapMode::None);
         view_text_padding(&view);
         view_monospace(&view, false);
     }
-    if let Some(buffer) = app.buffer.get() {
+    if let Some(buffer) = app.preview.buffer.get() {
         buffer.set_text("");
     }
     search_forget_viewer_match(app);
 
     // Stop monitoring previous viewed file
     preview_state::set_file(app, None, None);
-    app.file_dirty.set(false);
+    app.preview.file_dirty.set(false);
     fs_watch_forget_dir_changes(app);
     watch_file(app, None);
     monitor_directory(app);
@@ -128,7 +131,7 @@ pub fn navigate_to_path(app: App, path: &[u8]) {
 
 /// Refresh the list while preserving selected entry and open expansions
 pub fn refresh_listing_with_path(app: App, select_path: Option<&[u8]>) {
-    match app.sidebar_view.get() {
+    match app.explorer.view.get() {
         // Bookmarks live in memory: rebuild synchronously, keeping the selected item
         SidebarView::Bookmarks => bookmarks_refresh(app),
         // Notes live in memory & manifest: rebuild synchronously, keeping selected item
@@ -139,7 +142,7 @@ pub fn refresh_listing_with_path(app: App, select_path: Option<&[u8]>) {
         _ => {
             start_async_dir_scan(
                 app,
-                app.base_dir.get().as_deref().unwrap_or_default(),
+                app.explorer.base_dir.get().as_deref().unwrap_or_default(),
                 select_path,
                 None,
                 false,
@@ -154,15 +157,15 @@ pub fn refresh_listing_with_path(app: App, select_path: Option<&[u8]>) {
 /// Show path in the files view and select it: its folders are expanded
 /// when it is under the current directory, else its folder becomes the root
 pub fn reveal_path_in_tree(app: App, path: &[u8]) {
-    if !app.base_dir.is_set() {
+    if !app.explorer.base_dir.is_set() {
         return;
     }
-    if let Some(left) = app.left_vbox.get().filter(|w| !w.get_visible()) {
+    if let Some(left) = app.explorer.panel.get().filter(|w| !w.get_visible()) {
         left.set_visible(true);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
     explorer_set_view(app, SidebarView::Files);
-    let base = app.base_dir.get().unwrap_or_default();
+    let base = app.explorer.base_dir.get().unwrap_or_default();
     let base = base.as_slice();
     let n = base.len();
     let sep = |c: u8| c == b'/' || c == b'\\';
@@ -174,7 +177,7 @@ pub fn reveal_path_in_tree(app: App, path: &[u8]) {
     // Expand every folder between the root and the entry
     let mut dir = g::dirname(path);
     while dir.len() > n && dir.starts_with(base) {
-        app.expanded_paths.borrow_mut().insert(dir.clone());
+        app.explorer.expanded_paths.borrow_mut().insert(dir.clone());
         dir = g::dirname(&dir);
     }
     // Unlike a plain refresh, the revealed entry is previewed
@@ -186,7 +189,7 @@ pub fn reveal_path_in_tree(app: App, path: &[u8]) {
 /// aside)
 pub fn cancel_listing_scans(app: App) {
     cancel_dir_scan(app);
-    app.dir_scan_pending.set(false);
+    app.explorer.scan_pending.set(false);
     cancel_git_status_scan(app);
 }
 
@@ -194,10 +197,10 @@ pub fn cancel_listing_scans(app: App) {
 /// the directory changed, keeping the selection (rows restored by a
 /// workspace switch)
 pub fn check_listing(app: App) {
-    if app.sidebar_view.get() != SidebarView::Files || !app.base_dir.is_set() {
+    if app.explorer.view.get() != SidebarView::Files || !app.explorer.base_dir.is_set() {
         return;
     }
-    start_async_dir_scan(app, &app.base_dir.get().unwrap_or_default(), None, None, true, false, false);
+    start_async_dir_scan(app, &app.explorer.base_dir.get().unwrap_or_default(), None, None, true, false, false);
 }
 
 /// Refresh the list, its selection kept
@@ -208,13 +211,13 @@ pub fn refresh_listing(app: App) {
 
 /// Toggle visibility of hidden files (dot-prefixed)
 pub fn toggle_hidden_files(app: App) {
-    app.show_hidden.set(!app.show_hidden.get());
+    app.explorer.show_hidden.set(!app.explorer.show_hidden.get());
     refresh_listing(app);
 }
 
 /// Cycle sort mode: name -> date -> size -> extension
 pub fn cycle_sort_mode(app: App) {
-    app.sort_mode.set(app.sort_mode.get().next());
+    app.explorer.sort_mode.set(app.explorer.sort_mode.get().next());
     refresh_listing(app);
     app_emit(app, AppEvent::StatusChanged);
 }
@@ -240,7 +243,7 @@ pub fn toggle_games_view(app: App) {
 pub fn activate_selected_entry(app: App) {
     let Some(tree) = tree_nav_tree(app) else { return };
     let Some(row) = tree.selected() else { return };
-    let view = app.sidebar_view.get();
+    let view = app.explorer.view.get();
     if row.is_any(&["note", "notebook", "trash", "trash_note", "buffer"]) {
         notes_activate_selected(app);
     } else if row.is_any(&["bookmark", "bm_folder"]) {
@@ -268,13 +271,13 @@ fn activate_file(app: App, name: &[u8], path: &[u8]) {
         // A tab of its own, moved like an editor tab (Space plays it in the preview)
         video_tab_open(app, name, path);
     } else if kind.is_media() {
-        if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+        if let Some(viewer) = app.preview.panel.get().filter(|v| !v.get_visible()) {
             app_layout_begin(app);
             viewer.set_visible(true);
             app_emit(app, AppEvent::ChromeChanged);
             app_emit(app, AppEvent::LayoutRebuilt);
         }
-        if let Some(notebook) = app.notebook.get() {
+        if let Some(notebook) = app.frame.notebook.get() {
             notebook.set_current_page(Some(0));
         }
     } else {
@@ -342,7 +345,7 @@ fn walk_history(app: App, back: bool, steps: u32) {
     explorer_set_view(app, SidebarView::Files);
     // The entry selected when the folder was left; else, coming back to a
     // folder from one of its subfolders, that subfolder
-    let base = app.base_dir.get().unwrap_or_default();
+    let base = app.explorer.base_dir.get().unwrap_or_default();
     let select = nav_history_selection(app, Some(dir.as_slice()))
         .or_else(|| (g::dirname(&base) == dir).then(|| g::basename(&base).to_vec()));
     reload_directory_with_selection(app, &dir, select.as_deref());
@@ -378,7 +381,7 @@ pub fn go_to_parent_directory(app: App) {
             refresh_listing(app);
             return;
         }
-        let Some(base) = app.base_dir.get() else { return };
+        let Some(base) = app.explorer.base_dir.get() else { return };
         let parent = g::dirname(&base);
         if parent != base {
             // Remember directory left to highlight it again in parent

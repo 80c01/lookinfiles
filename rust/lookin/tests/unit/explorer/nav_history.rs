@@ -50,19 +50,19 @@ fn dir_path(name: &str) -> String {
 
 fn new_app() -> App {
     let app = AppData::new();
-    app.num_workspaces.set(2);
+    app.workspaces.count.set(2);
     app
 }
 
 fn free_app(app: App) {
     for i in 0..MAX_VIRTUAL_LAYOUTS {
-        nav_history_workspace_removed(Some(&app.workspaces[i]));
+        nav_history_workspace_removed(Some(&app.workspaces.layouts[i]));
     }
-    app.base_dir.clear();
+    app.explorer.base_dir.clear();
 }
 
 fn set_base(app: App, dir: &str) {
-    app.base_dir.set(Some(dir.as_bytes()));
+    app.explorer.base_dir.set(Some(dir.as_bytes()));
 }
 
 fn changed(app: App, old: Option<&str>, new: Option<&str>, selected: Option<&str>) {
@@ -70,7 +70,7 @@ fn changed(app: App, old: Option<&str>, new: Option<&str>, selected: Option<&str
 }
 
 fn base(app: App) -> Option<String> {
-    crate::support::text(&app.base_dir)
+    crate::support::text(&app.explorer.base_dir)
 }
 
 /// The explorer showing dir (as file_list does): base_dir follows
@@ -190,21 +190,21 @@ fn back_forward() {
     assert!(std::fs::create_dir_all(&b).is_ok());
 
     // Each workspace its own history; one out of range has none
-    a.current_ws.set(1);
+    a.workspaces.current.set(1);
     assert_folders(a, true, "");
-    a.current_ws.set(5);
+    a.workspaces.current.set(5);
     assert!(!can_go(a, true));
     assert!(go(a, true, 1).is_none());
-    a.num_workspaces.set(1); // workspace 1 out of range: no history
-    a.current_ws.set(1);
+    a.workspaces.count.set(1); // workspace 1 out of range: no history
+    a.workspaces.current.set(1);
     go_to(a, "a", None);
     go_to(a, "b", None);
     assert!(!can_go(a, true));
-    a.num_workspaces.set(2);
-    a.current_ws.set(0);
+    a.workspaces.count.set(2);
+    a.workspaces.current.set(0);
     assert_folders(a, false, "b a/x"); // the folder skipped is kept
-    nav_history_workspace_removed(Some(&a.workspaces[0]));
-    assert!(!nav_history_is_made(&a.workspaces[0]));
+    nav_history_workspace_removed(Some(&a.workspaces.layouts[0]));
+    assert!(!nav_history_is_made(&a.workspaces.layouts[0]));
     assert_folders(a, false, "");
     nav_history_workspace_removed(None);
     free_app(app);

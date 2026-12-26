@@ -125,12 +125,12 @@ fn setup() {
         return;
     }
     let app = app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     search_init(app);
     app.settings.set(Settings::default());
     let text = TextView::new();
-    app.text_view.set(Some(&text));
-    app.buffer.set(Some(&text.buffer()));
+    app.preview.text_view.set(Some(&text));
+    app.preview.buffer.set(Some(&text.buffer()));
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     bx.append(&topbar_new(
         app,
@@ -142,7 +142,7 @@ fn setup() {
     let win = Window::builder().default_width(820).default_height(610).build();
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     win.present();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     editor_set_open_hook(Some(open_hook));
     WORLD.set(Some((app, win)));
@@ -238,7 +238,7 @@ fn dialog() {
     CHROME.set(0);
     run(Some(PREFERENCES_APPEARANCE), Some(set_fields), ResponseType::Ok);
     let app = world().0;
-    assert_eq!(app.default_editor_mode.get(), EditorMode::Vim);
+    assert_eq!(app.editors.default_mode.get(), EditorMode::Vim);
     assert_eq!(app.settings.get().color_column, 100);
     assert_eq!(app.settings.get().timer_minutes, 25);
     assert_eq!(app.settings.get().timer_expiry, TimerExpiry::CountOn);

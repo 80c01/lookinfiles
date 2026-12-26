@@ -165,7 +165,7 @@ fn world_new(text: &str, path: Option<&str>, mode: EditorMode) -> World {
     main_win.set_default_size(500, 300);
     main_win.set_child(Some(&window_overlay_new(Some(Label::new(Some("main")).upcast_ref()))));
     main_win.present();
-    app.window.set(Some(&main_win));
+    app.frame.window.set(Some(&main_win));
     let buffer = TextBuffer::new(None);
     let vim = VimEngine::new(&buffer, None);
     let (tab, st) = (tab_new(app, path), Planted::new());

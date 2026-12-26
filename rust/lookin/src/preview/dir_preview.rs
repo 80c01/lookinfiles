@@ -574,7 +574,7 @@ fn hide_on_change(buffer: &gtk4::TextBuffer, bx: &gtk4::Box) {
 }
 
 /// Put the Search and Disk Usage buttons over content (the preview's text
-/// area, after app.text_view is set): framed buttons in the top right
+/// area, after app.preview.text_view is set): framed buttons in the top right
 /// corner, shown while a folder overview is the text shown; returns the
 /// overlay to put in place of content
 pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
@@ -602,7 +602,7 @@ pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
     bx.set_margin_top(8);
     bx.set_margin_end(20); // clear of the overlay scrollbar
     bx.set_visible(false);
-    if app.text_view.is_set() {
+    if app.preview.text_view.is_set() {
         let view = app.preview_view();
         BUTTONS.with(|b| b.borrow_mut().push(FolderButtons { view: view.downgrade(), bx: bx.downgrade(), folder }));
         hide_on_change(&view.buffer(), &bx);
@@ -641,7 +641,7 @@ fn show_folder_buttons(view: &gtk4::TextView, full: &[u8]) {
 fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
     {
         if cancellable.is_cancelled()
-            || app.preview_cancellable.get().as_ref() != Some(cancellable)
+            || app.preview.cancellable.get().as_ref() != Some(cancellable)
             || job.summary.is_none()
         {
             return;
@@ -758,20 +758,20 @@ fn job_start(app: App, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
     });
 }
 
-/// Show the overview of directory full (display name name) in app.buffer.
-/// Cancels the current preview task and replaces app.preview_cancellable.
+/// Show the overview of directory full (display name name) in app.preview.buffer.
+/// Cancels the current preview task and replaces app.preview.cancellable.
 pub fn dir_preview_show(app: App, name: &[u8], full: &[u8]) {
-    if let Some(old) = app.preview_cancellable.take() {
+    if let Some(old) = app.preview.cancellable.take() {
         old.cancel();
     }
     let cancellable = gio::Cancellable::new();
-    app.preview_cancellable.set(Some(cancellable.clone()));
+    app.preview.cancellable.set(Some(cancellable.clone()));
 
     let mut job = Box::new(DirPreviewJob {
         name: name.to_vec(),
         full: full.to_vec(),
-        show_hidden: app.show_hidden.get(),
-        sort: app.sort_mode.get(),
+        show_hidden: app.explorer.show_hidden.get(),
+        sort: app.explorer.sort_mode.get(),
         summary: None,
         unreadable: false,
         branch: None,

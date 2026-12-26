@@ -73,14 +73,14 @@ const SHIFT: ModifierType = ModifierType::SHIFT_MASK;
 
 /// The focused widget of the window
 fn window_focus(app: App) -> Option<gtk4::Widget> {
-    app.window.get().and_then(|w| GtkWindowExt::focus(&w))
+    app.frame.window.get().and_then(|w| GtkWindowExt::focus(&w))
 }
 
 fn on_window_notify_focus_widget(app: App) {
     // A key sequence started elsewhere does not carry over (g, C-x, Ctrl+W)
     focus_route::focus_changed(app);
     let focus = window_focus(app);
-    let open = app.editors.borrow().clone(); // no borrow held in the loop
+    let open = app.editors.tabs.borrow().clone(); // no borrow held in the loop
     for t in open {
         if t.container.get().is_some_and(|c| !focus.as_ref().is_some_and(|f| f.is_ancestor(&c))) {
             t.cancel_pending_keys();
@@ -93,7 +93,7 @@ fn on_window_notify_focus_widget(app: App) {
 }
 
 pub fn wire_focus_tracking(app: App) {
-    let Some(window) = app.window.get() else { return };
+    let Some(window) = app.frame.window.get() else { return };
     window.connect_notify_local(Some("focus-widget"), move |_, _| on_window_notify_focus_widget(app));
     update_active_panel_highlight(app);
 }
@@ -117,15 +117,15 @@ pub fn focus_adjacent_panel(step: i32, app: App) {
     let mut panels: Vec<gtk4::Widget> = Vec::new();
     let mut pages: Vec<gtk4::Widget> = Vec::new(); // the panels that are notebook pages
 
-    if shown(app.left_vbox.get()) {
-        panels.extend(app.tree_view.get());
+    if shown(app.explorer.panel.get()) {
+        panels.extend(app.explorer.tree_view.get());
     }
     let mut nbs: Vec<gtk4::Notebook> = Vec::new();
-    if app.editor_box.get().is_some_and(|b| b.get_visible()) {
+    if app.editors.panel.get().is_some_and(|b| b.get_visible()) {
         nbs.extend(panel_notebooks(app));
     }
-    if shown(app.viewer_box.get()) {
-        if let Some(nb) = app.notebook.get() {
+    if shown(app.preview.panel.get()) {
+        if let Some(nb) = app.frame.notebook.get() {
             let at = if editor_swap_active(app) { nbs.len() } else { 0 };
             nbs.insert(at, nb);
         }
@@ -139,7 +139,7 @@ pub fn focus_adjacent_panel(step: i32, app: App) {
         }
     }
     #[cfg(have_vte)]
-    if app.term_scroll.get().is_some_and(|w| w.get_visible()) {
+    if app.frame.terminal.get().is_some_and(|w| w.get_visible()) {
         panels.extend(crate::terminal::terminal::visible_panes(app).into_iter().map(|p| p.upcast()));
     }
     let count = panels.len() as i32;
@@ -198,7 +198,7 @@ pub fn close_shown_tab(app: App) {
             || disk_usage_tab_close_shown(app)
             || deep_search_tab_close_shown(app)
             || browser_close_shown(app)
-            || games_tab_close_shown(&app.notebook)
+            || games_tab_close_shown(&app.frame.notebook)
         {
             return;
         }
@@ -235,12 +235,12 @@ fn focus_in_terminal(app: App) -> bool {
 /// Before quitting (Ctrl+Q, window closed): confirm unsaved changes of every
 /// workspace, then save canvases and the session. false when the user cancels.
 pub fn ui_confirm_quit(app: App) -> bool {
-    for i in 0..app.num_workspaces.get() as usize {
+    for i in 0..app.workspaces.count.get() as usize {
         if !editor_confirm_discard_workspace(app, i) {
             return false;
         }
     }
-    if !ipynb_tab_confirm_quit(&app.ipynb_pages) {
+    if !ipynb_tab_confirm_quit(&app.pages.ipynb) {
         return false;
     }
     if !canvas_view_confirm_close(app) {
@@ -254,7 +254,7 @@ pub fn ui_confirm_quit(app: App) -> bool {
 /// Ctrl+Q: ui_confirm_quit(), then leave the main loop (AppEvent::Quit subscriber)
 pub fn ui_quit(app: App) {
     if ui_confirm_quit(app) {
-        if let Some(main_loop) = app.main_loop.get().filter(|l| l.is_running()) {
+        if let Some(main_loop) = app.frame.main_loop.get().filter(|l| l.is_running()) {
             main_loop.quit();
         }
     }
@@ -273,10 +273,10 @@ fn vim_window_key(app: App, keyval: Key, state: ModifierType, info: &focus_route
     // closing the tab at once, and that key never reaches the widget
     if info.area == FocusArea::Page && !info.nav_keys && app_nav_style(app) == NavStyle::Vim {
         let ctrl_w = state & (CONTROL | ALT | SHIFT) == CONTROL && is_key(keyval, &[Key::w, Key::W]);
-        if ctrl_w || app.nav_prefix.get() == NavPrefix::CtrlW {
+        if ctrl_w || app.nav.prefix.get() == NavPrefix::CtrlW {
             let mut next = NavPrefix::None;
-            let action = NavStyle::Vim.lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
-            app.nav_prefix.set(next);
+            let action = NavStyle::Vim.lookup(app.nav.prefix.get(), keyval, state, Some(&mut next));
+            app.nav.prefix.set(next);
             match action {
                 NavAction::PanelNext
                 | NavAction::PanelPrev
@@ -368,7 +368,7 @@ fn alt_key(app: App, keyval: Key, state: ModifierType, is_emacs_tab: bool) -> bo
     if state.contains(ALT) && !state.contains(CONTROL) {
         if let Some(digit) = crate::gdk::ascii(keyval).filter(|c| (b'1'..=b'8').contains(c)) {
             let idx = i32::from(digit - b'1');
-            if idx < app.num_workspaces.get() {
+            if idx < app.workspaces.count.get() {
                 workspace_switch(app, idx);
             }
             return true;
@@ -378,7 +378,7 @@ fn alt_key(app: App, keyval: Key, state: ModifierType, is_emacs_tab: bool) -> bo
             return true;
         }
         if is_key(keyval, &[Key::minus, Key::KP_Subtract]) {
-            workspace_remove(app, app.current_ws.get());
+            workspace_remove(app, app.workspaces.current.get());
             return true;
         }
         // Alt+T: Preferences on Appearance (themes and fonts)
@@ -406,7 +406,7 @@ fn open_key(app: App, keyval: Key, state: ModifierType, area: FocusArea, is_moda
     // The debugger's keys in the Debug and Build tabs (editor tabs take them
     // themselves)
     let focused = window_focus(app);
-    let in_build = app.build_page.get().is_some_and(|b| focused.is_some_and(|f| f.is_ancestor(&b)));
+    let in_build = app.pages.build.get().is_some_and(|b| focused.is_some_and(|f| f.is_ancestor(&b)));
     if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app).as_ref(), keyval, state)
     {
         return true;
@@ -514,7 +514,7 @@ fn search_key(app: App, keyval: Key, state: ModifierType, info: &focus_route::Fo
         && !state.contains(ALT)
         && is_key(keyval, &[Key::f, Key::F])
     {
-        if app.sidebar_view.get() == SidebarView::Notes {
+        if app.explorer.view.get() == SidebarView::Notes {
             project_search_show_notes(app, Some(&notes_root_dir()), notes_search_area(app));
         } else {
             project_search_show(app);
@@ -523,17 +523,17 @@ fn search_key(app: App, keyval: Key, state: ModifierType, info: &focus_route::Fo
     }
 
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
-    if info.nav_keys && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) == NavAction::QuickOpen {
-        app.nav_prefix.set(NavPrefix::None);
+    if info.nav_keys && app_nav_style(app).lookup(app.nav.prefix.get(), keyval, state, None) == NavAction::QuickOpen {
+        app.nav.prefix.set(NavPrefix::None);
         quick_open_show(app);
         return true;
     }
 
     // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
     if info.nav_keys
-        && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) == NavAction::WorkspaceSymbols
+        && app_nav_style(app).lookup(app.nav.prefix.get(), keyval, state, None) == NavAction::WorkspaceSymbols
     {
-        app.nav_prefix.set(NavPrefix::None);
+        app.nav.prefix.set(NavPrefix::None);
         code_workspace_symbols_show(app, None, None);
         return true;
     }
@@ -543,7 +543,7 @@ fn search_key(app: App, keyval: Key, state: ModifierType, info: &focus_route::Fo
 /// A key pressed in the window, before its widgets; true when taken
 pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     // A dialog is open: its keys only (window shortcuts would act behind it)
-    if app.window.get().is_some_and(|w| dialog::is_open(&w)) {
+    if app.frame.window.get().is_some_and(|w| dialog::is_open(&w)) {
         return false;
     }
 
@@ -604,7 +604,7 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     // Navigation keys of the global mode go to the explorer, the viewer and
     // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
     // window command)
-    if info.nav_keys && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) != NavAction::None {
+    if info.nav_keys && app_nav_style(app).lookup(app.nav.prefix.get(), keyval, state, None) != NavAction::None {
         return false;
     }
 
@@ -673,7 +673,7 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     if (!is_emacs_tab && state.contains(CONTROL) && !state.contains(SHIFT) && is_key(keyval, &[Key::r, Key::R]))
         || (keyval == Key::F2 && !state.contains(SHIFT) && !state.contains(CONTROL))
     {
-        if app.sidebar_view.get() == SidebarView::Notes {
+        if app.explorer.view.get() == SidebarView::Notes {
             notes_edit_selected(app);
             return true;
         }
@@ -706,7 +706,7 @@ fn sync_viewer_shrink(right_paned: &gtk4::Paned) {
 
 /// Assemble viewer and terminal into a pane pair with given orientation
 pub fn layout_build(app: App, orientation: gtk4::Orientation) {
-    if let Some(paned) = app.right_paned.get() {
+    if let Some(paned) = app.frame.right_paned.get() {
         paned.set_orientation(orientation);
         app_emit(app, AppEvent::LayoutRebuilt);
         return;
@@ -715,12 +715,12 @@ pub fn layout_build(app: App, orientation: gtk4::Orientation) {
     let paned = gtk4::Paned::new(orientation);
     paned.set_hexpand(true);
     paned.set_vexpand(true);
-    let center_child = app.editor_paned.widget().or_else(|| app.viewer_box.get());
+    let center_child = app.editors.paned.widget().or_else(|| app.preview.panel.get());
     paned.set_start_child(center_child.as_ref());
     paned.set_resize_start_child(false);
     sync_viewer_shrink(&paned);
     paned.connect_orientation_notify(sync_viewer_shrink);
-    let term_scroll = app.term_scroll.get();
+    let term_scroll = app.frame.terminal.get();
     paned.set_end_child(term_scroll.as_ref());
     paned.set_resize_end_child(true);
     paned.set_shrink_end_child(true);
@@ -730,11 +730,11 @@ pub fn layout_build(app: App, orientation: gtk4::Orientation) {
         term_scroll.set_size_request(120, 80);
     }
 
-    app.right_paned.set(Some(&paned)); // held by main_paned below
+    app.frame.right_paned.set(Some(&paned)); // held by main_paned below
 
     wire_paned_controllers(&paned, app);
 
-    if let Some(main_paned) = app.main_paned.get() {
+    if let Some(main_paned) = app.frame.main_paned.get() {
         main_paned.set_end_child(Some(&paned));
         main_paned.set_resize_end_child(true);
         main_paned.set_shrink_end_child(true);
@@ -747,13 +747,13 @@ pub fn layout_build(app: App, orientation: gtk4::Orientation) {
 /// Ctrl+Shift+L: stack terminal pane under viewer or place it beside it
 pub fn layout_toggle(app: App) {
     app_emit(app, AppEvent::LayoutChanged);
-    let next_orient = if app.right_paned.get().is_some_and(|p| p.orientation() == gtk4::Orientation::Horizontal) {
+    let next_orient = if app.frame.right_paned.get().is_some_and(|p| p.orientation() == gtk4::Orientation::Horizontal) {
         gtk4::Orientation::Vertical
     } else {
         gtk4::Orientation::Horizontal
     };
-    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-        app.workspaces[app.current_ws.get() as usize].right_orient.set(next_orient);
+    if app.workspaces.current.get() >= 0 && app.workspaces.current.get() < app.workspaces.count.get() {
+        app.workspaces.layouts[app.workspaces.current.get() as usize].right_orient.set(next_orient);
     }
     layout_build(app, next_orient);
     workspace_minimap_redraw(app);

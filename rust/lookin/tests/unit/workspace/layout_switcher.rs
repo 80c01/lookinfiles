@@ -90,7 +90,7 @@ mod vte {
     }
 
     fn popover() -> Option<gtk4::Popover> {
-        find(app().layouts_btn.get().unwrap())
+        find(app().workspaces.button.get().unwrap())
     }
 
     /// The switcher closed (polled: the workspace re-applied under load)
@@ -145,7 +145,7 @@ mod vte {
     }
 
     fn files_vis() -> bool {
-        app().workspaces[app().current_ws.get() as usize].files_vis.get()
+        app().workspaces.layouts[app().workspaces.current.get() as usize].files_vis.get()
     }
 
     fn write_layouts(contents: Option<&str>) {
@@ -164,7 +164,7 @@ mod vte {
     }
 
     fn set_ws(i: i32) {
-        app().current_ws.set(i);
+        app().workspaces.current.set(i);
     }
 
     const KEY_L_UPPER: i32 = gdk::ffi::GDK_KEY_L;
@@ -195,12 +195,12 @@ mod vte {
         assert!(popover().is_none());
         assert_eq!(DIALOGS.get(), 1);
         // No button at all
-        let button = app().layouts_btn.get();
-        app().layouts_btn.clear();
+        let button = app().workspaces.button.get();
+        app().workspaces.button.clear();
         show();
         spin(30);
         assert_eq!(DIALOGS.get(), 2);
-        app().layouts_btn.set(button.as_ref());
+        app().workspaces.button.set(button.as_ref());
         teardown();
     }
 

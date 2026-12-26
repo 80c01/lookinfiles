@@ -40,36 +40,36 @@ pub enum AppEvent {
     /// it is on screen (Vim Ctrl+W c from the explorer, viewer or a list page)
     CloseTab,
     /// The bookmarks view or the workspace map asked to save workspace
-    /// app.session_save_ws as a bookmark / the bookmarks view to open the
-    /// saved workspace in app.session_open_target (taken by the handler)
+    /// app.requests.session_save as a bookmark / the bookmarks view to open the
+    /// saved workspace in app.requests.session_open (taken by the handler)
     SaveWorkspaceBookmark,
     OpenWorkspaceBookmark,
     /// Deep Search asked to save its criteria as a bookmark / the bookmarks
-    /// view asked to run the saved search in app.deep_search_open_target
+    /// view asked to run the saved search in app.requests.deep_search_open
     /// (taken by the handler)
     SaveSearchBookmark,
     OpenSearchBookmark,
     /// The Disk Usage tab asked to list the files of a group in the Deep
-    /// Search tab: app.deep_search_request (borrowed while it runs)
+    /// Search tab: app.requests.deep_search (borrowed while it runs)
     RunDeepSearch,
-    /// A browser tab asked to bookmark app.bookmark_add_target, named
-    /// app.bookmark_add_name (both taken by the handler)
+    /// A browser tab asked to bookmark app.requests.bookmark_target, named
+    /// app.requests.bookmark_name (both taken by the handler)
     AddBookmark,
     /// The path of the value at the preview cursor changed (JSON): show it
     PreviewLocation,
-    /// A Deep Search result asked to be previewed: app.preview_request_path
-    /// (taken by the handler) at app.preview_request_line, the Preview tab
+    /// A Deep Search result asked to be previewed: app.requests.preview_path
+    /// (taken by the handler) at app.requests.preview_line, the Preview tab
     /// in front of its notebook
     PreviewPath,
     /// A file asked to be opened in an editor tab by a module that does not
     /// depend on the editor (the Repository view of the Git tab):
-    /// app.edit_request_path (taken by the handler)
+    /// app.requests.edit_path (taken by the handler)
     EditPath,
     /// Ctrl+Q pressed where the window does not see it (a popover): quit,
     /// after confirming unsaved changes
     Quit,
     /// A .tex file was saved while compiling on save is on:
-    /// app.latex_saved_path (taken by the handler)
+    /// app.requests.latex_saved (taken by the handler)
     LatexSaved,
     /// A lookinfiles:welcome link of the user guide was followed: open the
     /// Welcome tab (which itself opens the guide)
@@ -192,20 +192,20 @@ pub fn emit(app: App, event: AppEvent) {
 }
 
 /// Ask for path to be previewed at line (-1: none): AppEvent::PreviewPath
-/// with app.preview_request_path, cleared after when nothing took it
+/// with app.requests.preview_path, cleared after when nothing took it
 pub fn emit_preview_path(app: App, path: &[u8], line: i32) {
-    app.preview_request_path.set(Some(path));
-    app.preview_request_line.set(line);
+    app.requests.preview_path.set(Some(path));
+    app.requests.preview_line.set(line);
     app_emit(app, AppEvent::PreviewPath);
-    app.preview_request_path.clear();
+    app.requests.preview_path.clear();
 }
 
 /// Ask for path to be opened in an editor tab: AppEvent::EditPath with
-/// app.edit_request_path, cleared after when nothing took it
+/// app.requests.edit_path, cleared after when nothing took it
 pub fn emit_edit_path(app: App, path: &[u8]) {
-    app.edit_request_path.set(Some(path));
+    app.requests.edit_path.set(Some(path));
     app_emit(app, AppEvent::EditPath);
-    app.edit_request_path.clear();
+    app.requests.edit_path.clear();
 }
 
 /// app_layout_begin() for Rust callers

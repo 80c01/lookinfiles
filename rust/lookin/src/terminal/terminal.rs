@@ -24,15 +24,15 @@ pub use vte_panel::*;
 /// The panel shown with a new terminal (its shell in cwd); returns it
 #[cfg(have_vte)]
 fn open_terminal(app: App, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Widget> {
-    let was_term_vis = app.term_scroll.get().is_some_and(|w| w.get_visible());
+    let was_term_vis = app.frame.terminal.get().is_some_and(|w| w.get_visible());
     if !was_term_vis {
         app_layout_begin(app);
     }
-    if let Some(rp) = app.right_paned.get() {
+    if let Some(rp) = app.frame.right_paned.get() {
         rp.set_visible(true);
     }
     if !was_term_vis {
-        if let Some(ts) = app.term_scroll.get() {
+        if let Some(ts) = app.frame.terminal.get() {
             ts.set_visible(true);
         }
     }
@@ -111,14 +111,14 @@ pub fn terminal_open(app: App, new_row: bool, cwd: Option<&[u8]>) {
     {
         let _ = (new_row, cwd);
         // No VTE installed: the panel is a notice instead of a terminal
-        let was_term_vis = app.term_scroll.get().is_some_and(|w| w.get_visible());
+        let was_term_vis = app.frame.terminal.get().is_some_and(|w| w.get_visible());
         app_layout_begin(app);
-        if let Some(ts) = app.term_scroll.get() {
+        if let Some(ts) = app.frame.terminal.get() {
             ts.set_visible(!was_term_vis);
         }
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
-        if let Some(tv) = app.tree_view.get() {
+        if let Some(tv) = app.explorer.tree_view.get() {
             tv.grab_focus();
         }
     }

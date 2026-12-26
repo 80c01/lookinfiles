@@ -59,7 +59,7 @@ mod vte_cases {
 
     /// The editor's first notebook, the preview's
     fn root() -> Notebook {
-        to(app().editor_notebook.get().unwrap())
+        to(app().editors.notebook.get().unwrap())
     }
 
     fn preview() -> Notebook {
@@ -127,7 +127,7 @@ mod vte_cases {
 
     /// What the editor's box holds: a notebook, or the outer split
     fn top() -> Widget {
-        first(app().editor_box.get().unwrap())
+        first(app().editors.panel.get().unwrap())
     }
 
     /// The outer split and its two sides
@@ -138,7 +138,7 @@ mod vte_cases {
     }
 
     fn n_editors() -> usize {
-        app().editors.borrow().len()
+        app().editors.tabs.borrow().len()
     }
 
     pub fn capture() {
@@ -162,7 +162,7 @@ mod vte_cases {
         nbs::page_set_movable(label_page(&preview(), "canvas", "Canvas").upcast_ref());
         label_page(&right, "fixed", "Fixed");
         assert_eq!(editor_layout_file_count(app()), 3);
-        app().editor_dedicated.set(false);
+        app().editors.dedicated.set(false);
         assert_eq!(capture_panel(), "");
         assert_eq!(capture_tools(), "problems=p"); // the panel is not shown
         assert_eq!(editor_layout_wanted_terminals(b"H:0.500([t,t],V:0.300([0,t],[o]))"), 3);

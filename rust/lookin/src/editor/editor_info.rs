@@ -68,7 +68,7 @@ fn file_place_new(app: App, tab: &Tab) -> FilePlace {
     let branch = git_read_branch(&dir);
     let mut relpath = path_below(&p, root.as_deref());
     if relpath.is_none() {
-        relpath = path_below(&p, app.base_dir.get().as_deref());
+        relpath = path_below(&p, app.explorer.base_dir.get().as_deref());
     }
     if relpath.is_none() {
         let home = crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned();

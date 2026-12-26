@@ -58,7 +58,7 @@ fn world_new() -> World {
     LAYOUT_EVENTS.set(0);
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_layout));
-    app.num_workspaces.set(2);
+    app.workspaces.count.set(2);
     let viewer = viewer_box(app);
     let nb = notebook(app);
     for name in ["preview", "other"] {
@@ -71,13 +71,13 @@ fn world_new() -> World {
     // Wide enough for the page's wrapped texts
     let win = Window::builder().default_width(1100).default_height(900).child(&bx).build();
     win.present();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     settle();
     World { app, win }
 }
 
 fn world_free(w: &World) {
-    for ws in &w.app.workspaces[..2] {
+    for ws in &w.app.workspaces.layouts[..2] {
         ws.welcome_page.clear();
     }
     w.win.destroy();
@@ -86,7 +86,7 @@ fn world_free(w: &World) {
 }
 
 fn page_of(app: App) -> Widget {
-    app.welcome_page.get().expect("the Welcome page")
+    app.pages.welcome.get().expect("the Welcome page")
 }
 
 /// Whether a label of the page holds text
@@ -108,11 +108,11 @@ fn show() {
     let w = &world_new();
     let app = w.app;
     let nb = notebook(app);
-    app.default_editor_mode.set(EditorMode::Vim);
+    app.editors.default_mode.set(EditorMode::Vim);
     welcome_tab_show(app);
     settle();
-    assert!(app.welcome_page.is_set());
-    assert!(app.viewer_box.get().unwrap().is_visible());
+    assert!(app.pages.welcome.is_set());
+    assert!(app.preview.panel.get().unwrap().is_visible());
     assert_eq!(LAYOUT_EVENTS.get(), 1);
     assert_eq!(CHROME_EVENTS.get(), 2);
     // No Git tab: after the first page
@@ -132,7 +132,7 @@ fn show() {
     assert_eq!(nb.n_pages(), 3);
     assert_eq!(nb.current_page(), Some(1));
     // Org-mode: the Emacs keys, once mapped again
-    app.default_editor_mode.set(EditorMode::Orgmode);
+    app.editors.default_mode.set(EditorMode::Orgmode);
     nb.set_current_page(Some(0));
     settle();
     nb.set_current_page(Some(1));
@@ -140,7 +140,7 @@ fn show() {
     assert!(has_text(app, "Essential shortcuts (Emacs)"));
     assert!(has_text(app, "C-x C-f"));
     assert!(!has_text(app, "j / k"));
-    app.default_editor_mode.set(EditorMode::Notepad);
+    app.editors.default_mode.set(EditorMode::Notepad);
     nb.set_current_page(Some(0));
     settle();
     nb.set_current_page(Some(1));
@@ -154,13 +154,13 @@ fn show() {
     nb.set_current_page(Some(1));
     settle();
     // Nor when the page is current but not mapped (viewer hidden)
-    app.viewer_box.get().unwrap().set_visible(false);
+    app.preview.panel.get().unwrap().set_visible(false);
     settle();
     assert!(!welcome_tab_close_shown(app));
-    app.viewer_box.get().unwrap().set_visible(true);
+    app.preview.panel.get().unwrap().set_visible(true);
     settle();
     assert!(welcome_tab_close_shown(app));
-    assert!(!app.welcome_page.is_set());
+    assert!(!app.pages.welcome.is_set());
     assert_eq!(nb.n_pages(), 2);
     assert!(!welcome_tab_close_shown(app));
     world_free(w);
@@ -178,14 +178,14 @@ fn close() {
     // The Close button of the header
     click(last(first(page_of(app))));
     settle();
-    assert!(!app.welcome_page.is_set());
+    assert!(!app.pages.welcome.is_set());
     assert_eq!(nb.n_pages(), 2);
     // A middle click on the tab label
     welcome_tab_show(app);
     settle();
     middle_click(nb.tab_label(&page_of(app)).unwrap());
     settle();
-    assert!(!app.welcome_page.is_set());
+    assert!(!app.pages.welcome.is_set());
     world_free(w);
 }
 
@@ -199,24 +199,24 @@ fn workspaces() {
     welcome_tab_show(app);
     settle();
     let page = page_of(app);
-    let ws0 = &app.workspaces[0];
-    let ws1 = &app.workspaces[1];
+    let ws0 = &app.workspaces.layouts[0];
+    let ws1 = &app.workspaces.layouts[1];
     welcome_tab_workspace_hidden(app, ws0);
-    assert!(!app.welcome_page.is_set());
+    assert!(!app.pages.welcome.is_set());
     assert!(ws0.welcome_page.get().as_ref() == Some(&page));
     assert_eq!(nb.n_pages(), 2);
     welcome_tab_workspace_shown(app, ws1);
-    assert!(!app.welcome_page.is_set());
+    assert!(!app.pages.welcome.is_set());
     welcome_tab_workspace_shown(app, ws0);
     assert!(page_of(app) == page);
     assert!(!ws0.welcome_page.is_set());
     assert_eq!(nb.page_num(&page), Some(1));
     // Another workspace removed: the tab stays; the current one: it goes
-    app.current_ws.set(0);
+    app.workspaces.current.set(0);
     welcome_tab_workspace_removed(app, ws1);
     assert!(page_of(app) == page);
     welcome_tab_workspace_removed(app, ws0);
-    assert!(!app.welcome_page.is_set());
+    assert!(!app.pages.welcome.is_set());
     assert_eq!(nb.n_pages(), 2);
     world_free(w);
 }

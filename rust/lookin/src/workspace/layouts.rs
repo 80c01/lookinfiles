@@ -49,7 +49,7 @@ pub use dialog::*;
 pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     let raw = app;
     app_emit(raw, AppEvent::LayoutChanged); // store the live state in the workspace
-    let ws = &app.workspaces[app.current_ws.get() as usize];
+    let ws = &app.workspaces.layouts[app.workspaces.current.get() as usize];
     let mut l = SavedLayout::new(name);
     let lr = &mut l;
     lr.files_vis = ws.files_vis.get();
@@ -71,14 +71,14 @@ pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     lr.editor_tagbar = app.settings.get().tagbar; // the preference
     lr.editor_tagbar_as_is = true;
     lr.preview_tagbar = preview_tagbar_wanted(raw); // this workspace's
-    lr.tagbar_width = app.editor_tagbar_width.get().max(0);
+    lr.tagbar_width = app.editors.tagbar_width.get().max(0);
     l
 }
 
 /// Record the panels of a layout in the current workspace (shown by the caller)
 fn set_panels(app: App, l: &SavedLayout) {
-    let editor_dedicated = app.editor_dedicated.get();
-    let ws = &app.workspaces[app.current_ws.get() as usize];
+    let editor_dedicated = app.editors.dedicated.get();
+    let ws = &app.workspaces.layouts[app.workspaces.current.get() as usize];
     ws.files_vis.set(l.files_vis);
     ws.preview_vis.set(l.preview_vis);
     ws.term_vis.set(l.term_vis);
@@ -132,12 +132,12 @@ const TOOL_TABS: [&str; 6] = ["problems", "references", "search", "build", "deep
 /// Whether tool tab i has an open page in AppData
 fn tool_is_open(app: App, i: usize) -> bool {
     match i {
-        0 => app.problems_page.is_set(),
-        1 => app.refs_page.is_set(),
-        2 => app.search_page.is_set(),
-        3 => app.build_page.is_set(),
-        4 => app.deep_search_page.is_set(),
-        _ => app.debug_page.is_set(),
+        0 => app.pages.problems.is_set(),
+        1 => app.pages.refs.is_set(),
+        2 => app.pages.search.is_set(),
+        3 => app.pages.build.is_set(),
+        4 => app.pages.deep_search.is_set(),
+        _ => app.pages.debug.is_set(),
     }
 }
 
@@ -203,7 +203,7 @@ fn arrange(
     open_tools(app, l, opened);
     // The editor panel's shape, when the layout saved one
     let splits = l.editor_dedicated && !l.editor_splits.is_empty();
-    if (l.editor_dedicated) != app.editor_dedicated.get() {
+    if (l.editor_dedicated) != app.editors.dedicated.get() {
         editor_set_dedicated(app, l.editor_dedicated); // moves the open tabs
     }
     if splits {
@@ -226,7 +226,7 @@ fn arrange(
 /// Apply a layout to the current workspace. Nothing closes.
 pub fn layouts_apply(app: App, l: &SavedLayout) {
     arrange(app, l, None, None, None);
-    workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
+    workspace_switch(app, app.workspaces.current.get()); // re-applies the current workspace
     save_tagbars(app, l);
     app_emit(app, AppEvent::LayoutChanged);
 }
@@ -321,7 +321,7 @@ pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) 
     p.editor_spare.clear();
     if let Some(l) = l {
         arrange(app, l, None, None, None);
-        workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
+        workspace_switch(app, app.workspaces.current.get()); // re-applies the current workspace
         save_tagbars(app, l);
     } else {
         workspace_show_panels(app);

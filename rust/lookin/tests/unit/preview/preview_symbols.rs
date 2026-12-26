@@ -34,7 +34,7 @@ struct Fixture {
 fn setup() -> Fixture {
     let app = app_new();
     app.settings_update(|s| s.preview_tagbar = true);
-    app.preview_cancellable.set(Some(Cancellable::new()));
+    app.preview.cancellable.set(Some(Cancellable::new()));
     let win = Window::new();
     win.set_default_size(800, 400);
     let view = TextView::new();
@@ -50,9 +50,9 @@ fn setup() -> Fixture {
 }
 
 fn teardown(f: Fixture) {
-    f.app.preview_cancellable.get().expect("a cancellable").cancel();
+    f.app.preview.cancellable.get().expect("a cancellable").cancel();
     f.win.destroy();
-    f.app.preview_cancellable.clear();
+    f.app.preview.cancellable.clear();
     // app kept (leaked): a scan cancelled meanwhile still reads it when it returns
 }
 
@@ -89,7 +89,7 @@ fn start(app: App, name: &str, text: Option<&str>, first_line: i32) {
 
 /// A new preview: its cancellable replaces the old one
 fn new_preview(f: &Fixture, cancel: bool) {
-    let old = f.app.preview_cancellable.replace(Some(Cancellable::new()));
+    let old = f.app.preview.cancellable.replace(Some(Cancellable::new()));
     if cancel {
         old.expect("a cancellable").cancel();
     }
@@ -140,14 +140,14 @@ fn dropped() {
     // Not a scanned format, NULL text, NULL app: nothing started
     start(f.app, "e.md", Some("# Title\n"), 0);
     start(f.app, "a.c", None, 0);
-    let keep = f.app.preview_cancellable.take();
+    let keep = f.app.preview.cancellable.take();
     start(f.app, "a.c", Some(C_TEXT), 0);
     // A scan holds a reference to its preview's cancellable: none
     assert_eq!(keep.expect("a cancellable").ref_count(), 1);
-    f.app.preview_cancellable.set(Some(Cancellable::new()));
+    f.app.preview.cancellable.set(Some(Cancellable::new()));
 
     // The preview replaced (not cancelled) while it scans: dropped
-    let old = f.app.preview_cancellable.get().unwrap();
+    let old = f.app.preview.cancellable.get().unwrap();
     start(f.app, "a.c", Some(C_TEXT), 0);
     new_preview(&f, false);
     wait_scan_end(old);

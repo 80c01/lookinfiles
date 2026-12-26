@@ -113,13 +113,13 @@ fn world_new(in_repo: bool, mode: EditorMode) -> World {
     set_contents(&outside, "notes\n");
     let app = app_new();
     let win = Window::new();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let root = gtk4::Box::new(Orientation::Horizontal, 0);
     let preview = new_notebook(app);
     append(&preview, &label_new("preview"), None);
     root.append(&preview);
     let editors = gtk4::Box::new(Orientation::Vertical, 0);
-    app.editor_box.set(Some(editors.upcast_ref()));
+    app.editors.panel.set(Some(editors.upcast_ref()));
     root.append(&editors);
     let ed_nb = Notebook::new();
     editors.append(&ed_nb);
@@ -150,7 +150,7 @@ fn world_new(in_repo: bool, mode: EditorMode) -> World {
     append(&ed_nb, &page, Some(&label));
     t.container.set(Some(page.upcast_ref()));
     t.nb.set(Some(&ed_nb));
-    list_set(&app.editors, std::slice::from_ref(&t));
+    list_set(&app.editors.tabs, std::slice::from_ref(&t));
     win.set_child(Some(&root));
     win.present();
     wait_ms(50);
@@ -176,7 +176,7 @@ fn wait_allocated(w: &impl IsA<Widget>) {
 }
 
 fn editor_box(w: &World) -> gtk4::Box {
-    w.app.editor_box.get().and_downcast().expect("the editor panel")
+    w.app.editors.panel.get().and_downcast().expect("the editor panel")
 }
 
 fn add_up_neighbor(w: &mut World) {
@@ -204,7 +204,7 @@ fn assert_current_in(child: &impl IsA<Widget>, nb: &Notebook) {
 
 fn world_free(w: World) {
     // (a watch timer may still walk the tabs once the window is gone)
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     w.win.destroy();
     wait_ms(10);
     let _ = std::fs::remove_dir_all(&w.dir);
@@ -300,7 +300,7 @@ fn set_path(w: &World, path: &str) {
 }
 
 fn editors_len(app: App) -> usize {
-    app.editors.borrow().len()
+    app.editors.tabs.borrow().len()
 }
 
 // ---------------------------------------------------------------------------
@@ -354,7 +354,7 @@ fn tab_menu_items() {
     close_menu(&tl(&w));
 
     // The preview notebook: every move but toward the preview's side; Org-mode
-    w.tab.nb.set(w.app.notebook.get().as_ref());
+    w.tab.nb.set(w.app.frame.notebook.get().as_ref());
     w.tab.mode.set(EditorMode::Orgmode);
     w.tab.preview_paused.set(true);
     let own = text(&w.tab.path);
@@ -371,9 +371,9 @@ fn tab_menu_items() {
     );
     close_menu(&tl(&w));
     // The editor panel left of the preview: the preview is right
-    w.app.num_workspaces.set(1);
-    w.app.current_ws.set(0);
-    w.app.workspaces[0].editor_first.set(true);
+    w.app.workspaces.count.set(1);
+    w.app.workspaces.current.set(0);
+    w.app.workspaces.layouts[0].editor_first.set(true);
     w.tab.mode.set(EditorMode::Emacs);
     SHOW(&w);
     let t = menu_text(&tl(&w));
@@ -391,13 +391,13 @@ fn tab_menu_items() {
     close_menu(&tl(&w));
     // No notebook at all: no moves
     let preview = notebook(w.app);
-    w.app.notebook.clear();
+    w.app.frame.notebook.clear();
     editor_box(&w).set_visible(false);
     SHOW(&w);
     let t = menu_text(&tl(&w));
     assert!(t.starts_with("(Tab Mode);Notepad;*Emacs;Vim;-;"));
     close_menu(&tl(&w));
-    w.app.notebook.set(Some(&preview));
+    w.app.frame.notebook.set(Some(&preview));
     editor_box(&w).set_visible(true);
     // A lone page of an editor notebook moving away from the preview, no neighbour: not offered
     w.tab.nb.set(Some(&w.ed_nb));
@@ -494,7 +494,7 @@ fn tab_menu_actions() {
             // A split (the real editor_split_tab()): a second view of the
             // file in a notebook of its own, right of or below ed_nb; closed
             assert_eq!(editors_len(w.app), 2);
-            let twin = list_tabs(&w.app.editors).last().unwrap().clone();
+            let twin = list_tabs(&w.app.editors.tabs).last().unwrap().clone();
             assert_eq!(text(&twin.path).as_deref(), text(&w.tab.path).as_deref());
             assert_eq!(twin.buffer.get(), w.tab.buffer.get());
             let paned = parent(twin.nb.get().unwrap()).downcast::<Paned>().expect("a split");
@@ -598,7 +598,7 @@ fn tab_menu_actions() {
     assert!(w.ed_nb.page_num(&page).is_some());
     SHOW(&w);
     click(&tl(&w), "Close Tab");
-    assert!(w.app.editors.borrow().is_empty());
+    assert!(w.app.editors.tabs.borrow().is_empty());
     assert!(w.ed_nb.page_num(&page).is_none());
     events_are("");
     world_free(w);
@@ -683,7 +683,7 @@ fn page_menu() {
     page_set_movable(child.upcast_ref());
     append(&w.ed_nb, &child, Some(&label_new("p")));
     w.ed_nb.remove_page(Some(0));
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     let target = label_new("target");
     parent(editor_box(&w)).downcast::<gtk4::Box>().unwrap().append(&target);
     wait_allocated(&target);
@@ -733,7 +733,7 @@ fn page_menu() {
             "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]",
         );
         click(target, mv);
-        let nb = w.app.editor_notebook.get().expect("a notebook");
+        let nb = w.app.editors.notebook.get().expect("a notebook");
         assert_eq!(panel_nb.get_or_insert_with(|| nb.clone()), &nb); // made once
         assert_eq!(parent(&nb), editor_box(&w));
         assert_current_in(child, &nb);
@@ -772,13 +772,13 @@ fn label_clicks() {
     emit_click(&tl(&w), gdk::BUTTON_MIDDLE, "released");
     emit_click(&tl(&w), gdk::BUTTON_SECONDARY, "pressed");
     assert!(popover_of(&tl(&w)).is_none());
-    assert!(!w.app.editors.borrow().is_empty());
+    assert!(!w.app.editors.tabs.borrow().is_empty());
     w.tab.app.set(Some(w.app));
     // The middle button released: closed (the real editor_close_tab())
     emit_click(&tl(&w), gdk::BUTTON_MIDDLE, "pressed");
-    assert!(!w.app.editors.borrow().is_empty());
+    assert!(!w.app.editors.tabs.borrow().is_empty());
     emit_click(&tl(&w), gdk::BUTTON_MIDDLE, "released");
-    assert!(w.app.editors.borrow().is_empty());
+    assert!(w.app.editors.tabs.borrow().is_empty());
     events_are("");
     world_free(w);
 }

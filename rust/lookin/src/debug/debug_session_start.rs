@@ -263,7 +263,7 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
         String::from_utf8_lossy(found.first().map_or(&b""[..], |p| p)).into_owned()
     };
     // SAFETY: the session's application; its window NULL or a live window
-    let window = s.app.window.get();
+    let window = s.app.frame.window.get();
     let dlg = AppDialog::new(Some(&tr("Debug a Program")), window.as_ref());
     dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dlg.add_button(&tr("_Debug"), ResponseType::Ok);

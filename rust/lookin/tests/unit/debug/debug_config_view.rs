@@ -115,9 +115,9 @@ fn new_tab(path: &Path) -> Tab {
 }
 
 fn set_editors(app: App, tab: Option<&Tab>) {
-    app.editors.borrow_mut().clear();
+    app.editors.tabs.borrow_mut().clear();
     if let Some(tab) = tab {
-        crate::support::editor::list_push(&app.editors, tab);
+        crate::support::editor::list_push(&app.editors.tabs, tab);
     }
 }
 

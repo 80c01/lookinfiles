@@ -137,7 +137,7 @@ pub fn bookmark_default_name(target: Option<&[u8]>) -> Vec<u8> {
 
 /// remote_path_display() of base_dir
 fn base_dir_shown(app: App) -> Option<String> {
-    app.base_dir.get().map(|b| text(&remote_path::display(app, &b)))
+    app.explorer.base_dir.get().map(|b| text(&remote_path::display(app, &b)))
 }
 
 /// Present the dialog, focus `focus` and wait for a response; OK is refused
@@ -230,7 +230,7 @@ fn clear_error_on_change(entry: &gtk4::Entry) {
 /// response for cancel, without outputs.
 pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (ResponseType, Option<BookmarkDialogOut>) {
     let is_folder = spec.is_folder;
-    let dlg = AppDialog::new(Some(spec.title), app.window.get().as_ref());
+    let dlg = AppDialog::new(Some(spec.title), app.frame.window.get().as_ref());
     if spec.allow_remove {
         let rm = dlg.add_button(&tr("_Remove Bookmark"), ResponseType::Reject);
         rm.add_css_class("destructive-action");
@@ -288,7 +288,7 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (ResponseTyp
         } else {
             let cur_btn = gtk4::Button::with_label(&tr("Current Directory"));
             cur_btn.set_tooltip_text(base_dir_shown(app).as_deref());
-            let dir = app.base_dir.get();
+            let dir = app.explorer.base_dir.get();
             cur_btn.connect_clicked(glib::clone!(
                 #[weak]
                 entry,
@@ -320,9 +320,9 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (ResponseTyp
         let target = if fixed_target {
             spec.target.map(<[u8]>::to_vec)
         } else {
-            target_entry
-                .as_ref()
-                .and_then(|e| bookmark_normalize_target(Some(e.text().as_bytes()), app.base_dir.get().as_deref()))
+            target_entry.as_ref().and_then(|e| {
+                bookmark_normalize_target(Some(e.text().as_bytes()), app.explorer.base_dir.get().as_deref())
+            })
         };
         let mut name = strip(name_entry.text().as_bytes()).to_vec();
         if name.is_empty() {

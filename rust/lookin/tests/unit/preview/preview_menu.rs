@@ -48,7 +48,7 @@ fn spin() {
 fn setup(minimap: bool) -> Fixture {
     let app = app_new();
     let win = Window::new();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     win.set_default_size(600, 400);
     let nb = new_notebook(app);
     let view = text_view(app);
@@ -133,7 +133,7 @@ fn click_row(f: &Fixture, name: &str) {
 }
 
 fn set_headings(f: &Fixture) {
-    let b = f.app.buffer.get().unwrap();
+    let b = f.app.preview.buffer.get().unwrap();
     let heading = TextTag::new(Some("md_h1"));
     b.tag_table().add(&heading);
     b.insert_with_tags(&mut b.end_iter(), "Heading\n", &[&heading]);
@@ -156,7 +156,7 @@ fn items() {
     let mut doc = PreviewDoc::new();
     doc.add_path(0, b"$.a");
     preview_location_shown(f.app, Some(&doc), Some(repo_file.as_bytes()));
-    let buffer = f.app.buffer.get().unwrap();
+    let buffer = f.app.preview.buffer.get().unwrap();
     buffer.place_cursor(&buffer.start_iter());
     assert!(right_click(&f));
     let rows = rows_of(&f);

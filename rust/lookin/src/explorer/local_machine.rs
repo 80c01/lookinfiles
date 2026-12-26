@@ -214,7 +214,7 @@ pub fn local_machine_selected_disk(app: App) -> Option<DiskVolume> {
 
 /// The current workspace browses the local machine (no remote machine)
 pub fn local_machine_is_current(app: App) -> bool {
-    !app.current_remote_id.is_set()
+    !app.explorer.remote_id.is_set()
 }
 
 /// Make the current workspace local (no remote machine)
@@ -224,7 +224,7 @@ pub fn local_machine_make_current(app: App) {
 
 /// The folder shown when it is local, else the home folder
 fn local_folder(app: App) -> Vec<u8> {
-    if let Some(base) = app.base_dir.get().as_deref() {
+    if let Some(base) = app.explorer.base_dir.get().as_deref() {
         if remote_path::locate(app, base).is_none() {
             return base.to_vec();
         }
@@ -309,7 +309,7 @@ fn unmount_disk(app: App, v: &DiskVolume) {
         return;
     };
     // The explorer would keep the disk busy: leave it first
-    let base = app.base_dir.get();
+    let base = app.explorer.base_dir.get();
     let base = base.as_deref();
     if path_under(base, v.path.as_deref().unwrap_or_default()) {
         reload_directory(app, &g::path_bytes(&glib::home_dir()));

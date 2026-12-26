@@ -168,18 +168,18 @@ pub fn folder_count(app: App, folder_id: &[u8]) -> u32 {
     remote_machines(app).iter().filter(|m| m.borrow().folder_id_bytes().as_deref() == Some(folder_id)).count() as u32
 }
 
-/// Machine of the current workspace connection (app->current_remote_id),
+/// Machine of the current workspace connection (app.explorer.remote_id),
 /// None if local
 pub fn active_machine(app: App) -> Option<MachineRef> {
-    let id = app.current_remote_id.get()?;
+    let id = app.explorer.remote_id.get()?;
     find_machine(app, &id)
 }
 
 /// The workspace shown and the application on machine id (None: local)
 pub fn set_current_remote(app: App, id: Option<&[u8]>) {
-    app.current_remote_id.set(id);
-    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-        let cur = &app.workspaces[app.current_ws.get() as usize];
+    app.explorer.remote_id.set(id);
+    if app.workspaces.current.get() >= 0 && app.workspaces.current.get() < app.workspaces.count.get() {
+        let cur = &app.workspaces.layouts[app.workspaces.current.get() as usize];
         cur.remote_id.set(id);
     }
 }
@@ -498,7 +498,7 @@ pub fn remote_reload_ssh_config(app: App) {
 
 /// Load remotes.xml then merge ~/.ssh/config hosts into the machine list
 pub fn remote_init(app: App) {
-    app.current_remote_id.clear();
+    app.explorer.remote_id.clear();
     parse_remotes_xml(app, &remote_config_path());
     parse_ssh_config(app);
 }
@@ -514,8 +514,8 @@ pub fn remote_free(app: App) {
     }
     // No borrow of the store left
     drop(app.ext.take::<RemoteStore>());
-    app.current_remote_id.clear();
-    app.current_remote_id.clear();
+    app.explorer.remote_id.clear();
+    app.explorer.remote_id.clear();
 }
 
 fn escape(s: &[u8]) -> Vec<u8> {

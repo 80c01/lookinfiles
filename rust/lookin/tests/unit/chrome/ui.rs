@@ -74,29 +74,29 @@ fn setup() -> App {
     let dir = dir.as_os_str().as_encoded_bytes();
     let app = app_new();
     APP.set(Some(app));
-    app.base_dir.set(Some(dir));
-    app.num_workspaces.set(1);
-    let ws = &app.workspaces[0];
+    app.explorer.base_dir.set(Some(dir));
+    app.workspaces.count.set(1);
+    let ws = &app.workspaces.layouts[0];
     ws.files_vis.set(true);
     ws.preview_vis.set(true);
     ws.base_dir.set(Some(dir));
     let tree = Entry::new();
-    app.tree_view.set(Some(tree.upcast_ref()));
+    app.explorer.tree_view.set(Some(tree.upcast_ref()));
     let left = gtk4::Box::new(Orientation::Vertical, 0);
     left.append(&tree);
-    app.left_vbox.set(Some(left.upcast_ref()));
+    app.explorer.panel.set(Some(left.upcast_ref()));
     let viewer = viewer_box(app);
     notebook(app).append_page(&text_view(app), Some(&Label::new(Some("Preview"))));
     // Out of the window until layout_build() places them
     let terminal = gtk4::Box::new(Orientation::Vertical, 0);
     terminal.set_visible(false);
-    app.term_scroll.set(Some(terminal.upcast_ref()));
+    app.frame.terminal.set(Some(terminal.upcast_ref()));
     PANELS.set([Some(viewer), Some(terminal)]);
     let paned = Paned::builder().start_child(&left).position(200).build();
-    app.main_paned.set(Some(&paned));
+    app.frame.main_paned.set(Some(&paned));
     let win = window(window_overlay_new(Some(paned.upcast_ref())));
     win.set_default_size(800, 500);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     WIN.set(Some(win));
     app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_changed));
@@ -125,32 +125,32 @@ fn layout() {
     }
     let app = setup();
     layout_build(app, Orientation::Horizontal);
-    let rp: Paned = app.right_paned.get().unwrap();
-    assert!(app.main_paned.get().unwrap().end_child().as_ref() == Some(rp.upcast_ref()));
-    assert!(rp.start_child() == app.viewer_box.get());
-    assert!(rp.end_child() == app.term_scroll.get());
+    let rp: Paned = app.frame.right_paned.get().unwrap();
+    assert!(app.frame.main_paned.get().unwrap().end_child().as_ref() == Some(rp.upcast_ref()));
+    assert!(rp.start_child() == app.preview.panel.get());
+    assert!(rp.end_child() == app.frame.terminal.get());
     assert!(!rp.resizes_start_child());
     assert!(rp.resizes_end_child());
     assert!(rp.shrinks_start_child()); // beside: the viewer shrinks
     assert!(rp.shrinks_end_child());
-    assert_eq!(app.term_scroll.get().unwrap().size_request(), (120, 80));
+    assert_eq!(app.frame.terminal.get().unwrap().size_request(), (120, 80));
     assert_eq!(REBUILT.get(), 1);
     // Built again: the same pair, stacked; the viewer no longer shrinks
     layout_build(app, Orientation::Vertical);
-    assert!(app.right_paned.get().as_ref() == Some(rp.upcast_ref()));
+    assert!(app.frame.right_paned.get().as_ref() == Some(rp.upcast_ref()));
     assert_eq!(rp.orientation(), Orientation::Vertical);
     assert!(!rp.shrinks_start_child());
     assert_eq!(REBUILT.get(), 2);
     // Toggled: beside again, the workspace records it
     layout_toggle(app);
     assert_eq!(rp.orientation(), Orientation::Horizontal);
-    assert_eq!(app.workspaces[0].right_orient.get(), gtk4::Orientation::Horizontal);
+    assert_eq!(app.workspaces.layouts[0].right_orient.get(), gtk4::Orientation::Horizontal);
     assert!(rp.shrinks_start_child());
     assert_eq!(CHANGED.get(), 1);
     assert_eq!(REBUILT.get(), 3);
     // Ctrl+Shift+L toggles too; a plain key is not the window's
     assert!(key(app, gdk::GDK_KEY_L, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
-    assert_eq!(app.workspaces[0].right_orient.get(), gtk4::Orientation::Vertical);
+    assert_eq!(app.workspaces.layouts[0].right_orient.get(), gtk4::Orientation::Vertical);
     assert_eq!(CHANGED.get(), 2);
     assert!(!key(app, gdk::GDK_KEY_a, 0));
     assert!(!key(app, gdk::GDK_KEY_L, gdk::GDK_SHIFT_MASK));
@@ -173,28 +173,28 @@ fn focus_case() {
     let app = setup();
     layout_build(app, Orientation::Horizontal);
     spin(100);
-    app.tree_view.get().unwrap().grab_focus();
+    app.explorer.tree_view.get().unwrap().grab_focus();
     focus_next_panel(app);
     spin(30);
-    assert!(focus_of() == app.text_view.widget());
+    assert!(focus_of() == app.preview.text_view.widget());
     focus_next_panel(app); // two panels: back to the explorer
     spin(30);
-    assert!(focus_in(&win(), app.tree_view.get().unwrap()));
+    assert!(focus_in(&win(), app.explorer.tree_view.get().unwrap()));
     focus_prev_panel(app);
     spin(30);
-    assert!(focus_of() == app.text_view.widget());
+    assert!(focus_of() == app.preview.text_view.widget());
     // Alt+Left / Alt+Right: the same cycle
     assert!(key(app, gdk::GDK_KEY_Left, gdk::GDK_ALT_MASK));
     spin(30);
-    assert!(focus_in(&win(), app.tree_view.get().unwrap()));
+    assert!(focus_in(&win(), app.explorer.tree_view.get().unwrap()));
     // The explorer hidden: only the preview
-    app.left_vbox.get().unwrap().set_visible(false);
+    app.explorer.panel.get().unwrap().set_visible(false);
     focus_adjacent_panel(1, app);
     spin(30);
-    assert!(focus_of() == app.text_view.widget());
+    assert!(focus_of() == app.preview.text_view.widget());
     focus_adjacent_panel(-1, app);
     spin(30);
-    assert!(focus_of() == app.text_view.widget());
+    assert!(focus_of() == app.preview.text_view.widget());
     // Nothing to close
     close_shown_tab(app);
     assert_eq!(notebook(app).n_pages(), 1);
@@ -215,7 +215,7 @@ fn quit() {
     assert!(session.exists());
     // Ctrl+Q: taken; a loop that does not run is left alone
     let main_loop = glib::MainLoop::new(None, false);
-    app.main_loop.set(Some(main_loop.clone()));
+    app.frame.main_loop.set(Some(main_loop.clone()));
     let _ = std::fs::remove_file(session);
     assert!(key(app, gdk::GDK_KEY_q, gdk::GDK_CONTROL_MASK));
     assert!(session.exists()); // confirmed first
@@ -224,14 +224,14 @@ fn quit() {
     glib::idle_add_local_once(move || ui_quit(app));
     main_loop.run(); // returns once ui_quit() leaves it
     assert!(!main_loop.is_running());
-    app.main_loop.clear();
+    app.frame.main_loop.clear();
     ui_quit(app); // no loop: nothing
     teardown();
 }
 
 /// Run f with every question answered Cancel: its result and how many there were
 fn cancelling<R>(app: App, f: impl FnOnce() -> R) -> (R, i32) {
-    let window: Window = app.window.get().and_downcast().expect("the window");
+    let window: Window = app.frame.window.get().and_downcast().expect("the window");
     let asked = std::rc::Rc::new(Cell::new(0));
     let count = asked.clone();
     let answer = glib::timeout_add_local(std::time::Duration::from_millis(5), move || {
@@ -247,19 +247,19 @@ fn cancelling<R>(app: App, f: impl FnOnce() -> R) -> (R, i32) {
 }
 
 /// Unsaved changes are asked about in the workspace shown (its tabs are in
-/// AppData.editors) as in the others (parked in their own list)
+/// AppData.editors.tabs) as in the others (parked in their own list)
 fn unsaved() {
     if no_display() {
         return;
     }
     let app = setup();
     layout_build(app, Orientation::Horizontal);
-    app.num_workspaces.set(2);
+    app.workspaces.count.set(2);
     let buffer = gtk4::TextBuffer::new(None);
     let tab = crate::support::editor::tab_new(app, Some("/nowhere/a.txt"));
     tab.name.set(Some(b"a.txt"));
     tab.buffer.set(Some(&buffer));
-    app.editors.borrow_mut().push(tab.clone());
+    app.editors.tabs.borrow_mut().push(tab.clone());
     assert_eq!(app.workspace_tabs(0).len(), 1);
     assert!(app.workspace_tabs(1).is_empty());
 
@@ -270,16 +270,16 @@ fn unsaved() {
     buffer.set_modified(true);
     assert_eq!(cancelling(app, || ui_confirm_quit(app)), (false, 1));
     assert_eq!(cancelling(app, || workspace_remove(app, 0)).1, 1);
-    assert_eq!(app.num_workspaces.get(), 2);
+    assert_eq!(app.workspaces.count.get(), 2);
     // The same in a workspace not shown
-    app.editors.borrow_mut().clear();
-    app.workspaces[1].editors.borrow_mut().push(tab.clone());
+    app.editors.tabs.borrow_mut().clear();
+    app.workspaces.layouts[1].editors.borrow_mut().push(tab.clone());
     assert_eq!(app.workspace_tabs(1).len(), 1);
     assert_eq!(cancelling(app, || ui_confirm_quit(app)), (false, 1));
     assert_eq!(cancelling(app, || workspace_remove(app, 1)).1, 1);
-    assert_eq!(app.num_workspaces.get(), 2);
+    assert_eq!(app.workspaces.count.get(), 2);
 
-    app.workspaces[1].editors.borrow_mut().clear();
-    app.num_workspaces.set(1);
+    app.workspaces.layouts[1].editors.borrow_mut().clear();
+    app.workspaces.count.set(1);
     teardown();
 }

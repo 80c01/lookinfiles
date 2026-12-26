@@ -172,7 +172,7 @@ fn fini() {
 
 fn note_reload(app: App) {
     if preview_state::path(app).is_none() {
-        calls_push(&format!("[reload {}]", text(&app.base_dir).as_deref().unwrap_or("(null)")));
+        calls_push(&format!("[reload {}]", text(&app.explorer.base_dir).as_deref().unwrap_or("(null)")));
         preview_state::set_file(app, Some(MARK), Some(b"mark"));
     }
 }
@@ -323,11 +323,11 @@ fn setup() {
     machine_disks_forget(None);
     spin(300); // no listing left running
     tree().root().remove_children();
-    app.sidebar_view.set(SidebarView::Remote);
-    app.num_workspaces.set(1);
-    app.current_ws.set(0);
-    app.current_remote_id.clear();
-    app.workspaces[0].remote_id.clear();
+    app.explorer.view.set(SidebarView::Remote);
+    app.workspaces.count.set(1);
+    app.workspaces.current.set(0);
+    app.explorer.remote_id.clear();
+    app.workspaces.layouts[0].remote_id.clear();
     notice_clear(app);
     preview_state::set_file(app, Some(MARK), Some(b"mark"));
     calls_clear();
@@ -520,7 +520,7 @@ fn disconnected_meanwhile() {
     assert!(find(Some("rem_b"), Some("/")).is_none());
     // Not shown: no redraw
     set_connected(&mb(), true);
-    app().sidebar_view.set(SidebarView::Files);
+    app().explorer.view.set(SidebarView::Files);
     rebuild(true);
     wait_until(b_listed);
     assert_eq!(calls(), "");
@@ -642,10 +642,10 @@ fn selection_and_keys() {
     assert!(activate());
     cancel_listing_scans(app);
     assert_eq!(calls(), "[chrome][reload /virtual/a/data][chrome]");
-    assert_eq!(text(&app.base_dir).as_deref(), Some("/virtual/a/data"));
-    assert_eq!(text(&app.current_remote_id).as_deref(), Some("rem_a"));
-    assert_eq!(text(&app.workspaces[0].remote_id).as_deref(), Some("rem_a"));
-    assert_eq!(app.sidebar_view.get(), SidebarView::Files);
+    assert_eq!(text(&app.explorer.base_dir).as_deref(), Some("/virtual/a/data"));
+    assert_eq!(text(&app.explorer.remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(text(&app.workspaces.layouts[0].remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(app.explorer.view.get(), SidebarView::Files);
     // Its terminal: through the machine's ssh, in the disk's folder
     calls_clear();
     machine_disks_terminal_selected(app);
@@ -658,15 +658,15 @@ fn selection_and_keys() {
     // The root disk: a mount of its own
     calls_clear();
     assert!(select(&find_disk("rem_a", "/")));
-    app.current_ws.set(5); // out of range: no workspace changed
-    app.workspaces[0].remote_id.clear();
+    app.workspaces.current.set(5); // out of range: no workspace changed
+    app.workspaces.layouts[0].remote_id.clear();
     assert!(activate());
     cancel_listing_scans(app);
     // its private folder mounted (RemoteMachine::open_files())
-    assert!(vfs_is_remote(app.base_dir.get().as_deref().unwrap_or_default()));
-    assert!(!text(&app.base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));
-    assert!(!app.workspaces[0].remote_id.is_set());
-    app.current_ws.set(0);
+    assert!(vfs_is_remote(app.explorer.base_dir.get().as_deref().unwrap_or_default()));
+    assert!(!text(&app.explorer.base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));
+    assert!(!app.workspaces.layouts[0].remote_id.is_set());
+    app.workspaces.current.set(0);
     #[cfg(have_vte)]
     {
         // Its terminal: at the machine's root

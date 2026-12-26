@@ -62,7 +62,7 @@ pub fn bookmarks_activate_selected(app: App) {
 
     // A saved workspace opens in a new workspace (session_bookmark.rs)
     if session_target_id(&target).is_some() {
-        app.session_open_target.set(Some(&target));
+        app.requests.session_open.set(Some(&target));
         emit(app, AppEvent::OpenWorkspaceBookmark);
         return;
     }
@@ -70,7 +70,7 @@ pub fn bookmarks_activate_selected(app: App) {
     // A saved deep search opens the Deep Search tab and runs it
     // (deep_search_bookmark.rs)
     if deep_search_target_id(&target).is_some() {
-        app.deep_search_open_target.set(Some(&target));
+        app.requests.deep_search_open.set(Some(&target));
         emit(app, AppEvent::OpenSearchBookmark);
         return;
     }
@@ -84,7 +84,7 @@ pub fn bookmarks_activate_selected(app: App) {
         if let Err(e) = crate::test_hooks::launch_default_for_uri(&text(&target)) {
             let reason = e.message();
             let msg = crate::glib::printf_strs(tr_static("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
-            bookmark_message(&app.window, &tr("Open Bookmark"), &text(&msg), &tr("_Close"), None);
+            bookmark_message(&app.frame.window, &tr("Open Bookmark"), &text(&msg), &tr("_Close"), None);
         }
         return;
     }
@@ -95,7 +95,8 @@ pub fn bookmarks_activate_selected(app: App) {
             tr_static("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"),
             &[&name, &target],
         );
-        if bookmark_message(&app.window, &tr("Missing Location"), &text(&msg), &tr("_Remove"), Some(&tr("_Keep"))) {
+        if bookmark_message(&app.frame.window, &tr("Missing Location"), &text(&msg), &tr("_Remove"), Some(&tr("_Keep")))
+        {
             // The item where it is now (the dialog's main loop may have
             // changed the tree)
             if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
@@ -154,7 +155,7 @@ pub fn bookmarks_handle_key(app: App, keyval: Key, state: ModifierType) -> bool 
         }
         _ => return false,
     }
-    app.nav_prefix.set(NavPrefix::None);
+    app.nav.prefix.set(NavPrefix::None);
     true
 }
 
@@ -174,7 +175,7 @@ fn run_menu_action(app: App, action: BookmarkAction) {
         BookmarkAction::Sort => bookmarks_toggle_sort(app),
         BookmarkAction::Collapse => bookmarks_toggle_collapse_expand(app),
         BookmarkAction::SaveWorkspace => {
-            app.session_save_ws.set(app.current_ws.get());
+            app.requests.session_save.set(app.workspaces.current.get());
             emit(app, AppEvent::SaveWorkspaceBookmark);
         }
     }

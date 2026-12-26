@@ -119,7 +119,7 @@ fn save_tab() -> (Rc<IpynbTab>, Window, PathBuf) {
     let dialog_win = Window::new();
     dialog_win.set_child(Some(&window_overlay_new(Some(Label::new(Some("explorer")).upcast_ref()))));
     dialog_win.present();
-    t.app.window.set(Some(&dialog_win));
+    t.app.frame.window.set(Some(&dialog_win));
     DIALOG_WIN.set(Some(dialog_win));
     // The tabs open: this one, another on Open.ipynb
     let (other, other_win) = tab(Some(IPYNB_TEST_DOC));
@@ -127,7 +127,7 @@ fn save_tab() -> (Rc<IpynbTab>, Window, PathBuf) {
     other.path.put(dir.join("Open.ipynb").to_str());
     set_watched(&t);
     for tab in [&t, &other] {
-        t.app.ipynb_pages.push_weak(&tab.root.widget().unwrap());
+        t.app.pages.ipynb.push_weak(&tab.root.widget().unwrap());
     }
     take_calls();
     (t, win, dir)
@@ -314,12 +314,12 @@ fn may_close() {
     drive_end(id);
     // confirm_quit asks the same of every notebook page
     let id = drive_with(&[(None, ResponseType::Cancel)]);
-    assert!(!ipynb_tab_confirm_quit(&t.app.ipynb_pages));
+    assert!(!ipynb_tab_confirm_quit(&t.app.pages.ipynb));
     drive_end(id);
     assert_eq!(seen(), "[Unsaved Notebook;Test.ipynb has never been saved. Save it before closing?;]");
     // Close Without Saving: given up
     let id = drive_with(&[(None, ResponseType::No)]);
-    assert!(ipynb_tab_confirm_quit(&t.app.ipynb_pages));
+    assert!(ipynb_tab_confirm_quit(&t.app.pages.ipynb));
     drive_end(id);
     assert!(!t.dirty.get());
     // Save…: saved where typed

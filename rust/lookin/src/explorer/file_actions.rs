@@ -160,13 +160,15 @@ fn selected_entry_path(app: App) -> Option<Vec<u8>> {
     }
     let row = tree_nav_selected_row(app)?;
     let path = row.path_bytes();
-    let ok = (row.is("dir") || row.is("file")) && !path.is_empty() && app.base_dir.get().as_deref() != Some(&path[..]);
+    let ok = (row.is("dir") || row.is("file"))
+        && !path.is_empty()
+        && app.explorer.base_dir.get().as_deref() != Some(&path[..]);
     ok.then_some(path)
 }
 
 fn get_target_files_dir(app: App) -> Vec<u8> {
     let Some(row) = tree_nav_selected_row(app).filter(|r| !r.path_bytes().is_empty()) else {
-        return app.base_dir.get().unwrap_or_else(home_dir);
+        return app.explorer.base_dir.get().unwrap_or_else(home_dir);
     };
     let path = row.path_bytes();
     if row.is("dir") && vfs_file_test(&path, G_FILE_TEST_IS_DIR) {
@@ -234,7 +236,7 @@ fn mark_invalid(entry: &gtk4::Entry) {
 /// the new bookmark folder dialog). Some((name, dir)) on OK.
 fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let title = if is_folder { tr("New Folder") } else { tr("New File") };
-    let dlg = AppDialog::new(Some(&title), app.window.get().as_ref());
+    let dlg = AppDialog::new(Some(&title), app.frame.window.get().as_ref());
     dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
     let ok = dlg.add_button(&tr("_Create"), ResponseType::Ok);
     ok.add_css_class("suggested-action");
@@ -256,7 +258,7 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
     bx.append(&dir_entry);
 
     let made: Rc<RefCell<Option<(Vec<u8>, Vec<u8>)>>> = Rc::default();
-    let base = app.base_dir.get();
+    let base = app.explorer.base_dir.get();
     let accept = glib::clone!(
         #[weak]
         name_entry,
@@ -318,7 +320,7 @@ pub fn file_action_new_file(app: App) -> Option<Vec<u8>> {
             let _ = std::fs::write(path_from_bytes(&full_path), b"");
         }
     }
-    if app.base_dir.get().as_deref() != Some(&target_dir[..]) {
+    if app.explorer.base_dir.get().as_deref() != Some(&target_dir[..]) {
         expand_folder(app, &target_dir);
     }
     editor_open(app, &filename, &full_path);
@@ -344,7 +346,7 @@ pub fn file_action_new_folder(app: App) -> Option<Vec<u8>> {
     } else {
         mkdir_local(&new_path);
     }
-    if app.base_dir.get().as_deref() != Some(&target_dir[..]) {
+    if app.explorer.base_dir.get().as_deref() != Some(&target_dir[..]) {
         expand_folder(app, &target_dir);
     }
     expand_folder(app, &new_path);
@@ -354,7 +356,7 @@ pub fn file_action_new_folder(app: App) -> Option<Vec<u8>> {
 /// Rename the selected file or folder (open editor tabs follow)
 pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
     let path = selected_entry_path(app)?;
-    let window = app.window.get();
+    let window = app.frame.window.get();
     let old_name = basename(&path).to_vec();
     let message = text(&g::printf_strs(&tr("Rename “%s” to:"), &[&old_name]));
     let is_dir = vfs_file_test(&path, G_FILE_TEST_IS_DIR);
@@ -386,7 +388,7 @@ pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
 /// Move the selected file or folder to the trash, after confirmation
 pub fn file_action_trash_selected(app: App) -> Option<Vec<u8>> {
     let path = selected_entry_path(app)?;
-    let window = app.window.get();
+    let window = app.frame.window.get();
     let name = basename(&path).to_vec();
     let is_dir = vfs_file_test(&path, G_FILE_TEST_IS_DIR);
     let remote = vfs_is_remote(&path); // no trash there: deleted for good

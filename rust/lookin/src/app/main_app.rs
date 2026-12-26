@@ -102,13 +102,13 @@ fn open_start_file(app: App, path: &[u8]) {
     editor_open(app, crate::glib::basename(path), path);
     // None: not editable (media, too large...): keep the preview
     let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
-    if !app.editor_dedicated.get() {
+    if !app.editors.dedicated.get() {
         editor_set_dedicated(app, true);
     }
-    if app.left_vbox.get().is_some_and(|w| w.get_visible()) {
+    if app.explorer.panel.get().is_some_and(|w| w.get_visible()) {
         topbar::toggle_files_pill(app);
     }
-    if app.viewer_box.get().is_some_and(|w| w.get_visible()) {
+    if app.preview.panel.get().is_some_and(|w| w.get_visible()) {
         topbar::toggle_preview_pill(app);
     }
     if let Some(view) = tab.view.get() {
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     );
     let app = built.app;
     let window = built.window;
-    let main_loop = app.main_loop.get().expect("the main loop of main_window_build()");
+    let main_loop = app.frame.main_loop.get().expect("the main loop of main_window_build()");
 
     if start_fullscreen {
         window.fullscreen();
@@ -415,7 +415,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     if let Some(target) = target.filter(|_| target_is_note) {
         match notes_find_or_create(app, target) {
             Some(note_path) => {
-                if app.sidebar_view.get() != SidebarView::Notes {
+                if app.explorer.view.get() != SidebarView::Notes {
                     toggle_notes_view(app);
                 }
                 if note_type_from_filename(&note_path) == NoteType::Canvas {
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     git_tab_cleanup(app);
     panels_free(app);
     drop(git_state_take(&app.ext));
-    app.expanded_paths.borrow_mut().clear();
+    app.explorer.expanded_paths.borrow_mut().clear();
     search_free(app);
     bookmarks_free(app);
     notes_free(app);
@@ -485,22 +485,22 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     layout_history::layout_history_free(app);
     workspace::workspace_view_free(app);
     status_bar_free(app);
-    if app.dir_cancellable.is_set() {
-        gtk4::gio::ffi::g_cancellable_cancel(app.dir_cancellable.ptr());
-        app.dir_cancellable.clear();
+    if app.explorer.cancellable.is_set() {
+        gtk4::gio::ffi::g_cancellable_cancel(app.explorer.cancellable.ptr());
+        app.explorer.cancellable.clear();
     }
     cancel_git_status_scan(app);
-    if app.preview_cancellable.is_set() {
-        gtk4::gio::ffi::g_cancellable_cancel(app.preview_cancellable.ptr());
-        app.preview_cancellable.clear();
+    if app.preview.cancellable.is_set() {
+        gtk4::gio::ffi::g_cancellable_cancel(app.preview.cancellable.ptr());
+        app.preview.cancellable.clear();
     }
-    for i in 0..app.num_workspaces.get() {
-        let ws = &app.workspaces[i as usize];
+    for i in 0..app.workspaces.count.get() {
+        let ws = &app.workspaces.layouts[i as usize];
         // Not detached first: the window is destroyed (its "destroy" ended
         // the main loop), the notebooks AppData points to are freed
         let mut tabs = std::mem::take(&mut *ws.editors.borrow_mut());
-        if i == app.current_ws.get() {
-            tabs.extend(app.editors.borrow().iter().cloned()); // the shown workspace's
+        if i == app.workspaces.current.get() {
+            tabs.extend(app.editors.tabs.borrow().iter().cloned()); // the shown workspace's
         }
         editor_free_tabs(app, tabs, false);
         if ws.editor_panel.is_set() {

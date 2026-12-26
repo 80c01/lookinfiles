@@ -144,13 +144,13 @@ fn viewer() {
     assert!(!minimap_viewer_is_hidden(app));
     minimap_update_visibility(app); // before it exists: nothing
     let (view, sw, row) = view_row();
-    app.text_view.set(Some(&view));
+    app.preview.text_view.set(Some(&view));
     let nb = gtk4::Notebook::new();
     nb.append_page(&row, Some(&gtk4::Label::new(Some("Preview"))));
     nb.append_page(&gtk4::Label::new(Some("other")), Some(&gtk4::Label::new(Some("Git"))));
-    app.notebook.set(Some(&nb));
+    app.frame.notebook.set(Some(&nb));
     let minimap = minimap_viewer_new(app);
-    assert!(app.viewer_minimap.get().as_ref() == Some(&minimap));
+    assert!(app.preview.minimap.get().as_ref() == Some(&minimap));
     row.append(&minimap);
     let w = World { win: window(&nb), view, sw, minimap };
     set_lines(&w, 300);
@@ -173,7 +173,7 @@ fn viewer() {
     assert!(!minimap_viewer_is_hidden(app));
     minimap_viewer_set_enabled(app, true);
     minimap_viewer_cache_clear(app);
-    invalidate(&app.viewer_minimap.get().unwrap());
+    invalidate(&app.preview.minimap.get().unwrap());
     spin(100);
     assert!(visible_soon(&w.minimap, true));
     w.win.destroy();

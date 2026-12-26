@@ -1,7 +1,7 @@
 //! workspace_menu: the popover built on the map (items, the Alt+- hint on
 //! the current workspace only, Close Workspace insensitive with one
 //! workspace), nothing for an index out of range, Save as Bookmark…
-//! emitting AppEvent::SaveWorkspaceBookmark with session_save_ws set,
+//! emitting AppEvent::SaveWorkspaceBookmark with requests.session_save set,
 //! Close Workspace calling close after the popover is gone (not when the
 //! workspace went meanwhile), the popover unparented once closed. Needs a
 //! display: skipped without one.
@@ -78,9 +78,9 @@ fn setup(workspaces: i32, current: i32) -> Fixture {
     CLOSES.set(0);
     CLOSED_IDX.set(-1);
     let app = app_new();
-    app.num_workspaces.set(workspaces);
-    app.current_ws.set(current);
-    app.session_save_ws.set(-1);
+    app.workspaces.count.set(workspaces);
+    app.workspaces.current.set(current);
+    app.requests.session_save.set(-1);
     app_events_subscribe(app, AppEvent::SaveWorkspaceBookmark, Some(on_save));
     let map = gtk4::DrawingArea::new();
     map.set_size_request(200, 30);
@@ -166,7 +166,7 @@ fn save() {
     assert_eq!(SAVES.get(), 0); // after the popover is gone
     spin(100);
     assert_eq!(SAVES.get(), 1);
-    assert_eq!(f.app.session_save_ws.get(), 2);
+    assert_eq!(f.app.requests.session_save.get(), 2);
     assert_eq!(CLOSES.get(), 0);
     assert!(popover_of(&f).is_none()); // unparented once closed
     teardown(&f);
@@ -184,16 +184,16 @@ fn close() {
     assert_eq!(CLOSES.get(), 1);
     assert_eq!(CLOSED_IDX.get(), 1);
     assert_eq!(SAVES.get(), 0);
-    assert_eq!(f.app.session_save_ws.get(), -1);
+    assert_eq!(f.app.requests.session_save.get(), -1);
     // The workspace went before the action ran: nothing
     popup(&f, 5.0, 5.0, 2);
     click(item(&f, 1));
-    f.app.num_workspaces.set(2);
+    f.app.workspaces.count.set(2);
     spin(100);
     assert_eq!(CLOSES.get(), 1);
     popup(&f, 5.0, 5.0, 1);
     click(item(&f, 0));
-    f.app.num_workspaces.set(1);
+    f.app.workspaces.count.set(1);
     spin(100);
     assert_eq!(SAVES.get(), 0);
     teardown(&f);

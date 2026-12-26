@@ -106,16 +106,16 @@ fn notebook_of(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 
 /// The application's preview notebook
 fn preview_notebook(app: App) -> gtk4::Notebook {
-    app.notebook.get().expect("the preview notebook")
+    app.frame.notebook.get().expect("the preview notebook")
 }
 
 /// The tab holding the keyboard focus
 fn focused_tab(app: App) -> Option<Rc<BrowserTab>> {
     {
-        if !app.window.is_set() {
+        if !app.frame.window.is_set() {
             return None;
         }
-        let window: gtk4::Window = app.window.get().and_downcast().expect("the main window");
+        let window: gtk4::Window = app.frame.window.get().and_downcast().expect("the main window");
         let mut w = gtk4::prelude::GtkWindowExt::focus(&window);
         while let Some(widget) = w {
             if let Some(bt) = tab_of(&widget) {
@@ -130,7 +130,7 @@ fn focused_tab(app: App) -> Option<Rc<BrowserTab>> {
 /// The browser pages of the preview notebook, in order
 fn notebook_pages(app: App) -> Vec<gtk4::Widget> {
     {
-        if !app.notebook.is_set() {
+        if !app.frame.notebook.is_set() {
             return Vec::new();
         }
         let nb = preview_notebook(app);
@@ -204,7 +204,7 @@ impl BrowserTab {
 /// The preview panel holds the tabs: show it when hidden
 fn show_preview_panel(app: App) {
     {
-        let Some(viewer) = app.viewer_box.get() else { return };
+        let Some(viewer) = app.preview.panel.get() else { return };
         if viewer.get_visible() {
             return;
         }
@@ -220,7 +220,7 @@ impl BrowserTab {
         let app = self.app;
         let Some(page) = self.page() else { return };
         let Some(nb) = notebook_of(page.upcast_ref()) else { return };
-        if app.notebook.get().as_ref() == Some(nb.upcast_ref()) {
+        if app.frame.notebook.get().as_ref() == Some(nb.upcast_ref()) {
             show_preview_panel(app);
         }
         nb.set_current_page(nb.page_num(&page));
@@ -272,7 +272,7 @@ impl BrowserTab {
         let Some(closed) = self.page() else { return };
         let closed: gtk4::Widget = closed.upcast();
         let nb = notebook_of(&closed);
-        let shown = app.window.get().is_some_and(|w| closed.root().as_ref() == Some(w.upcast_ref()));
+        let shown = app.frame.window.get().is_some_and(|w| closed.root().as_ref() == Some(w.upcast_ref()));
         if nb.is_some() && shown {
             let focus_back = focus_route::return_target(app, &closed);
             take_out_page(app, &closed); // an editor notebook left empty goes
@@ -282,9 +282,9 @@ impl BrowserTab {
             // goes when the workspace shows again
             nb.remove_page(nb.page_num(&closed));
         } else {
-            let n = app.num_workspaces.get().clamp(0, app.workspaces.len() as i32);
+            let n = app.workspaces.count.get().clamp(0, app.workspaces.layouts.len() as i32);
             for i in 0..n as usize {
-                app.workspaces[i].browser_pages.remove(&closed);
+                app.workspaces.layouts[i].browser_pages.remove(&closed);
             }
         }
     }
@@ -336,7 +336,7 @@ impl WebViewEvents for BrowserTab {
             let msg = printf_s(&tr("Not shown in the tab, opened with the default application: %s"), uri);
             notice(self.app, Some(&msg), false);
         }
-        launch_external(&self.app.window, uri);
+        launch_external(&self.app.frame.window, uri);
     }
 
     fn notice(&self, message: &[u8]) {
@@ -389,8 +389,8 @@ fn on_menu_bookmark(page: &gtk4::Widget) {
     let app = bt.app;
     // After the context menu is gone: the bookmark dialog is modal
     glib::idle_add_local_once(move || {
-        app.bookmark_add_target.set(Some(&uri));
-        app.bookmark_add_name.set(title.as_deref());
+        app.requests.bookmark_target.set(Some(&uri));
+        app.requests.bookmark_name.set(title.as_deref());
         app_emit(app, AppEvent::AddBookmark);
     });
 }
@@ -595,7 +595,7 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
 /// No engine: an address goes to the default browser, an empty tab says why
 fn open_without_engine(app: App, uri: Option<&[u8]>) {
     if let Some(uri) = uri {
-        launch_external(&app.window, uri);
+        launch_external(&app.frame.window, uri);
         return;
     }
     #[cfg(windows)]
@@ -622,7 +622,7 @@ pub fn browser_open(app: App, uri: Option<&[u8]>) {
         open_without_engine(app, uri);
         return;
     }
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return;
     }
     let (bt, _page) = tab_new(app, None);
@@ -639,7 +639,7 @@ pub fn browser_new_tab_in(app: App, nb: Option<&gtk4::Notebook>) {
         open_without_engine(app, None);
         return;
     }
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return;
     }
     let (bt, _page) = tab_new(app, None);
@@ -656,7 +656,7 @@ pub fn browser_page_uri(page: &gtk4::Widget) -> Option<Vec<u8>> {
 /// A new browser tab loading uri, last page of nb, not shown (None without
 /// a web engine)
 pub fn browser_open_in(app: App, uri: &[u8], nb: &gtk4::Notebook) -> Option<gtk4::Widget> {
-    if !app.notebook.is_set() || !web_view_available() {
+    if !app.frame.notebook.is_set() || !web_view_available() {
         return None;
     }
     let (bt, page) = tab_new(app, None);
@@ -669,7 +669,7 @@ pub fn browser_open_in(app: App, uri: &[u8], nb: &gtk4::Notebook) -> Option<gtk4
 /// page of the preview notebook (Ctrl+W); true if it was closed
 pub fn browser_close_shown(app: App) -> bool {
     let mut bt = focused_tab(app);
-    if bt.is_none() && app.notebook.is_set() {
+    if bt.is_none() && app.frame.notebook.is_set() {
         // Else the current page of the preview notebook
         let nb = preview_notebook(app);
         let page = nb.current_page().and_then(|i| nb.nth_page(Some(i)));
@@ -693,7 +693,7 @@ pub fn browser_workspace_hidden(app: App, ws: &VirtualLayout) {
 pub fn browser_workspace_shown(app: App, ws: &VirtualLayout) {
     for page in ws.browser_pages.take() {
         if let Some(bt) = tab_of(&page) {
-            if app.notebook.is_set() {
+            if app.frame.notebook.is_set() {
                 insert_page(app, &bt, None, None);
             }
         }
@@ -702,11 +702,11 @@ pub fn browser_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// A workspace is removed: its browser tabs go
 pub fn browser_workspace_removed(app: App, ws: &VirtualLayout) {
-    let cur = app.current_ws.get();
+    let cur = app.workspaces.current.get();
     if cur >= 0
-        && cur < app.num_workspaces.get()
-        && (cur as usize) < app.workspaces.len()
-        && std::ptr::eq(ws, &app.workspaces[cur as usize])
+        && cur < app.workspaces.count.get()
+        && (cur as usize) < app.workspaces.layouts.len()
+        && std::ptr::eq(ws, &app.workspaces.layouts[cur as usize])
     {
         for page in notebook_pages(app) {
             detach_page(&page);

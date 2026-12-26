@@ -150,7 +150,7 @@ mod t {
 
         let app = app_new();
         APP.set(Some(app));
-        app.base_dir.set(Some(d.to_str().unwrap().as_bytes()));
+        app.explorer.base_dir.set(Some(d.to_str().unwrap().as_bytes()));
         app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
         app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
         LAYOUT_CHANGES.set(0);
@@ -158,46 +158,46 @@ mod t {
         let bx = gtk4::Box::new(Orientation::Horizontal, 0);
         let nb = new_notebook(app);
         nb.append_page(&text_view(app), Some(&Label::new(Some("Preview"))));
-        app.viewer_box.set(Some(nb.upcast_ref()));
+        app.preview.panel.set(Some(nb.upcast_ref()));
         bx.append(&nb);
         let panel = ScrolledWindow::new();
-        app.term_scroll.set(Some(panel.upcast_ref()));
+        app.frame.terminal.set(Some(panel.upcast_ref()));
         panel.set_hexpand(true);
         panel.set_visible(false);
         bx.append(&panel);
         terminal_init(app, Some(&panel));
-        app.num_workspaces.set(2);
+        app.workspaces.count.set(2);
         terminal_workspace_init(app, ws(0));
         terminal_workspace_init(app, ws(1));
         terminal_workspace_shown(app, ws(0));
         let win = window(&bx);
         win.set_default_size(800, 400);
-        app.window.set(Some(&win));
+        app.frame.window.set(Some(&win));
         WIN.set(Some(win));
     }
 
     /// The workspace i of the app
     fn ws(i: usize) -> &'static VirtualLayout {
-        &app().workspaces[i]
+        &app().workspaces.layouts[i]
     }
 
     fn preview() -> TextView {
-        to(app().text_view.get().unwrap())
+        to(app().preview.text_view.get().unwrap())
     }
 
     fn panel() -> Widget {
-        app().term_scroll.get().expect("the panel")
+        app().frame.terminal.get().expect("the panel")
     }
 
     fn teardown() {
         let app = app();
         WIN.take().expect("the window").destroy();
-        app.term_scroll.clear(); // the panel's "close when empty" idle comes after
+        app.frame.terminal.clear(); // the panel's "close when empty" idle comes after
         spin(30);
         terminal_free(app);
         remote_free(app);
         app_events_free(app);
-        app.base_dir.clear();
+        app.explorer.base_dir.clear();
         APP.set(None);
         let cmd = format!("rm -rf '{}'", dir().display());
         assert_eq!(std::process::Command::new("sh").arg("-c").arg(cmd).status().unwrap().code(), Some(0));
@@ -361,13 +361,13 @@ mod t {
         assert_eq!(REBUILDS.get(), 1);
         assert!(preview().has_focus());
         // Nothing else shown: the preview comes back
-        app.viewer_box.get().unwrap().set_visible(false);
+        app.preview.panel.get().unwrap().set_visible(false);
         terminal_open(app, false, None);
         let a = last_pane();
         assert!(wait_for(|| spawned(&a)));
         feed(&a, "exit 0\r");
         assert!(wait_for(no_terminal));
-        assert!(app.viewer_box.get().unwrap().get_visible());
+        assert!(app.preview.panel.get().unwrap().get_visible());
         teardown();
     }
 
@@ -460,9 +460,9 @@ mod t {
         // The active machine for terminal_open(), its folder "~": no cd
         rm.borrow_mut().set_remote_path(Some(b"~"));
         let _ = std::fs::remove_file(ssh_log());
-        app.current_remote_id.set(Some(b"m1"));
+        app.explorer.remote_id.set(Some(b"m1"));
         terminal_open(app, false, None);
-        app.current_remote_id.clear();
+        app.explorer.remote_id.clear();
         assert!(wait_for(|| ssh_log().exists()));
         let last = last_pane();
         assert!(wait_for(|| exited(&last)));
@@ -500,17 +500,17 @@ mod t {
         assert!(pnb.tab_label(&b) == label);
         assert_eq!(pane_count(), 1);
         // The workspace hidden: its preview terminals leave with it, in order
-        terminal_workspace_hidden(&app.notebook, ws(0));
+        terminal_workspace_hidden(&app.frame.notebook, ws(0));
         assert_eq!(pnb.n_pages(), 1);
         assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 2);
-        app.current_ws.set(1);
+        app.workspaces.current.set(1);
         terminal_workspace_shown(app, ws(1));
         assert!(terminal_last_focused(app).is_none());
         let box1 = workspace_box(ws(1)).unwrap();
         assert!(to::<gtk4::Stack>(box1.parent().unwrap()).visible_child().as_ref() == Some(box1.upcast_ref()));
         assert_eq!(term_all_panes(app).len(), 0);
-        terminal_workspace_hidden(&app.notebook, ws(1));
-        app.current_ws.set(0);
+        terminal_workspace_hidden(&app.frame.notebook, ws(1));
+        app.workspaces.current.set(0);
         terminal_workspace_shown(app, ws(0));
         assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 0);
         assert_eq!(pnb.n_pages(), 3);
@@ -569,7 +569,7 @@ mod t {
         assert_eq!(pnb.n_pages(), 1);
         assert!(workspace_box(ws(0)).is_none());
         assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 0);
-        app.current_ws.set(1);
+        app.workspaces.current.set(1);
         terminal_workspace_shown(app, ws(1));
         teardown();
     }
@@ -589,8 +589,8 @@ mod t {
         c.grab_focus();
         spin(20);
         assert!(terminal_last_focused(app).as_ref() == Some(&c));
-        terminal_workspace_hidden(&app.notebook, ws(0));
-        app.current_ws.set(1);
+        terminal_workspace_hidden(&app.frame.notebook, ws(0));
+        app.workspaces.current.set(1);
         terminal_workspace_shown(app, ws(1));
         terminal_open(app, false, None);
         let x = last_pane();
@@ -609,8 +609,8 @@ mod t {
         assert!(panel().get_visible());
         assert_eq!(pane_count(), 1);
         // Back to it: one pane left, the closed one forgotten
-        terminal_workspace_hidden(&app.notebook, ws(1));
-        app.current_ws.set(0);
+        terminal_workspace_hidden(&app.frame.notebook, ws(1));
+        app.workspaces.current.set(0);
         terminal_workspace_shown(app, ws(0));
         assert_eq!(pane_count(), 1);
         assert!(last_pane() == a);

@@ -106,7 +106,7 @@ fn tab_on(app: App, path: &str) -> Tab {
     label.append(&gtk4::Image::new());
     label.append(&gtk4::Label::new(Some(name)));
     tab.tab_label.set(Some(label.upcast_ref()));
-    list_push(&app.editors, &tab);
+    list_push(&app.editors.tabs, &tab);
     tab
 }
 
@@ -170,21 +170,21 @@ fn can_undo(app: App) -> bool {
 }
 
 fn expanded_has(app: App, p: &str) -> bool {
-    app.expanded_paths.borrow().contains(p.as_bytes())
+    app.explorer.expanded_paths.borrow().contains(p.as_bytes())
 }
 
 fn expanded_size(app: App) -> u32 {
-    app.expanded_paths.borrow().len() as u32
+    app.explorer.expanded_paths.borrow().len() as u32
 }
 
 fn free_app(app: App) {
-    for tab in list_tabs(&app.editors) {
+    for tab in list_tabs(&app.editors.tabs) {
         tab.path.clear();
         tab.name.clear();
     }
-    app.editors.borrow_mut().clear();
-    app.expanded_paths.borrow_mut().clear();
-    app.base_dir.clear();
+    app.editors.tabs.borrow_mut().clear();
+    app.explorer.expanded_paths.borrow_mut().clear();
+    app.explorer.base_dir.clear();
 }
 
 fn rename() {
@@ -192,7 +192,7 @@ fn rename() {
         return;
     }
     let app = app_new();
-    app.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
+    app.explorer.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
     let dir = at("dir");
     let moved = at("moved");
     let inner = at("dir/sub/f.c");
@@ -201,7 +201,7 @@ fn rename() {
     std::fs::create_dir(&dir).unwrap();
     let sub = at("dir/sub");
     std::fs::create_dir(&sub).unwrap();
-    app.expanded_paths.borrow_mut().insert(dir.clone().into_bytes());
+    app.explorer.expanded_paths.borrow_mut().insert(dir.clone().into_bytes());
     let on_dir = tab_on(app, &dir);
     let below = tab_on(app, &inner);
     let other = tab_on(app, &longer);
@@ -251,7 +251,7 @@ fn rename() {
     assert!(exists(&link)); // a broken link exists
 
     // Undo: back, the tabs too, the top folder not added to the expanded
-    app.expanded_paths.borrow_mut().clear();
+    app.explorer.expanded_paths.borrow_mut().clear();
     assert_eq!(undo(app).as_deref(), Some(dir.as_str()));
     assert!(there("dir/sub"));
     assert_eq!(path(&on_dir).as_deref(), Some(dir.as_str()));
@@ -293,7 +293,7 @@ fn watch() {
         return;
     }
     let app = app_new();
-    app.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
+    app.explorer.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
     touch("w1.txt");
     let w1 = at("w1.txt");
     let w2 = at("w2.txt");
@@ -324,7 +324,7 @@ fn remote() {
     touch("rmt/b");
     vfs_mount(REMOTE.as_bytes(), &target, Some(real.as_bytes()));
     let app = app_new();
-    app.base_dir.set(Some(REMOTE.as_bytes()));
+    app.explorer.base_dir.set(Some(REMOTE.as_bytes()));
     let r = |n: &str| format!("{REMOTE}/{n}");
     assert!(exists(&r("a")));
     assert!(!exists(&r("none")));
@@ -360,7 +360,7 @@ fn trash() {
         return;
     }
     let app = app_new();
-    app.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
+    app.explorer.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
     touch("bin.txt");
     let p = at("bin.txt");
     let mut err = Err::new();

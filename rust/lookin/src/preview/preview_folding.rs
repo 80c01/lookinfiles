@@ -186,7 +186,7 @@ pub fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&[
     }
     let points = doc.map_or_else(Vec::new, doc_folds);
     let Some(path) = path.filter(|_| !points.is_empty()) else {
-        if app.buffer.is_set() {
+        if app.preview.buffer.is_set() {
             update_marks(app);
         }
         return;

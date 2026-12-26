@@ -42,7 +42,7 @@ pub fn deep_search_page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> 
 
 /// Show the preview panel when hidden
 pub fn deep_search_show_preview_panel(app: App) {
-    let viewer = app.viewer_box.get();
+    let viewer = app.preview.panel.get();
     if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
@@ -53,11 +53,11 @@ pub fn deep_search_show_preview_panel(app: App) {
 
 impl Inner {
     fn preview_notebook(&self) -> Option<gtk4::Notebook> {
-        self.app.notebook.get()
+        self.app.frame.notebook.get()
     }
 
     fn viewer_box(&self) -> Option<gtk4::Widget> {
-        self.app.viewer_box.get()
+        self.app.preview.panel.get()
     }
 
     /// Out of the preview notebook: a preview does not hide the results

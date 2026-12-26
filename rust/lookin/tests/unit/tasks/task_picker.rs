@@ -60,7 +60,7 @@ fn world_new() -> World {
     let win = gtk4::Window::new();
     win.set_child(Some(&dialog::window_overlay_new(Some(gtk4::Label::new(Some("x")).upcast_ref()))));
     win.present();
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     let mut tasks = vec![
         task("make", None, "/p/proj"),
         task("make test", None, "/p/proj/sub"),
@@ -202,7 +202,7 @@ fn show() {
     assert_eq!(calls(), "[run 1 make /p/proj /p/other/proj]");
 
     // No window: nothing
-    w.app.window.clear();
+    w.app.frame.window.clear();
     picker(&w, "/p/proj", None);
     assert!(!is_open(&w));
     world_free(&w);

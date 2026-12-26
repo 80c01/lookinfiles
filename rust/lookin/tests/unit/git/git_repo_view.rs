@@ -43,7 +43,7 @@ fn fini() {
 }
 
 fn on_edit(app: App) {
-    let path = crate::support::text(&app.edit_request_path).as_deref().map(str::to_string);
+    let path = crate::support::text(&app.requests.edit_path).as_deref().map(str::to_string);
     ASKED.set(path);
 }
 
@@ -100,7 +100,7 @@ fn view() {
     let asked = ASKED.with_borrow(Clone::clone);
     assert!(asked.is_some());
     assert!(asked.unwrap().ends_with(".git/config"));
-    assert!(!app.edit_request_path.is_set());
+    assert!(!app.requests.edit_path.is_set());
     let global = &nth::<gtk4::Button>(w, 1);
     assert!(!global.get_sensitive()); // no global config
 

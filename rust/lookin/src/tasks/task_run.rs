@@ -803,7 +803,7 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
         st.current = Some(r);
     }
 
-    let unsaved = unsaved_under(&app.editors, project);
+    let unsaved = unsaved_under(&app.editors.tabs, project);
     let label = &def.label;
     let msg = if unsaved > 0 {
         printf_su(

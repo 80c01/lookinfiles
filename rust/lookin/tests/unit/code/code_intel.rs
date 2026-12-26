@@ -100,7 +100,7 @@ struct World {
 
 fn tab_new(app: App, name: &str, content: &str) -> Tab {
     let t = buffer_tab(app, &in_project(name), content);
-    list_push(&app.editors, &t);
+    list_push(&app.editors.tabs, &t);
     t
 }
 
@@ -114,7 +114,7 @@ fn world_new(name: &str, content: &str) -> World {
 
 fn world_free(w: World) {
     code_intel_shutdown(w.app);
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     code_diag_shutdown(w.app);
 }
 
@@ -326,7 +326,7 @@ fn server() {
     let id = fake_lsp::wait("x/gone", 0).0;
     let (_, params) = fake_lsp::wait("textDocument/didOpen", 1);
     assert!(params.contains("util.c"));
-    list_remove(&w.app.editors, &second);
+    list_remove(&w.app.editors.tabs, &second);
     drop(second);
     fake_lsp::reply(id, Some("1"));
     fake_lsp::spin_until(|| !calls().is_empty());
@@ -416,5 +416,5 @@ fn columns() {
     // An open tab's text, not the file's
     let t = tab_new(app, "cols.c", "a\nxyz\n");
     assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 3, false), 3);
-    list_remove(&app.editors, &t);
+    list_remove(&app.editors.tabs, &t);
 }

@@ -74,7 +74,7 @@ fn open_default_app(app: App, path: &[u8]) {
         return;
     }
     let file = gtk4::gio::File::for_path(crate::glib::path_from_bytes(path));
-    crate::test_hooks::launch_file(&file, app.window.get().as_ref(), move |done| {
+    crate::test_hooks::launch_file(&file, app.frame.window.get().as_ref(), move |done| {
         let Err(e) = done else { return };
         if !e.matches(gtk4::DialogError::Dismissed) {
             let text =
@@ -272,12 +272,12 @@ fn fill_folder_menu(m: &Menu, base_dir: &[u8]) {
 }
 
 fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    if app.sidebar_view.get() != SidebarView::Files {
+    if app.explorer.view.get() != SidebarView::Files {
         return;
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-    let base_dir = app.base_dir.get().unwrap_or_default();
+    let base_dir = app.explorer.base_dir.get().unwrap_or_default();
     let tree = tree_nav_tree(app);
     let row = tree
         .as_ref()
@@ -297,7 +297,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     };
 
     let popover = gtk4::Popover::new();
-    let tree_view = app.tree_view.get().expect("the explorer's view");
+    let tree_view = app.explorer.tree_view.get().expect("the explorer's view");
     popover.set_parent(&tree_view);
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
@@ -338,10 +338,10 @@ fn on_side_button(app: App, gesture: &gtk4::GestureClick) {
 
 pub fn files_menu_attach(app: App) {
     {
-        if !app.tree_view.is_set() {
+        if !app.explorer.tree_view.is_set() {
             return;
         }
-        let tree_view = app.tree_view.get().expect("the explorer's view");
+        let tree_view = app.explorer.tree_view.get().expect("the explorer's view");
         let click = gtk4::GestureClick::new();
         click.set_button(GDK_BUTTON_SECONDARY);
         click.connect_pressed(move |gesture, _n_press, x, y| on_right_click(app, gesture, x, y));

@@ -207,7 +207,7 @@ fn notebook_can_move_tab(app: App, cur_nb: &Notebook, dir: EditorMoveDirection) 
 
 /// Whether nb is the preview notebook
 fn is_preview(app: App, nb: &Notebook) -> bool {
-    app.notebook.get().as_ref() == Some(nb.upcast_ref())
+    app.frame.notebook.get().as_ref() == Some(nb.upcast_ref())
 }
 
 /// The move items of a tab menu, by direction
@@ -526,7 +526,7 @@ fn page_show_menu(
 
     // Only the moves that would do something (none in the terminal panel)
     let cur_nb = notebook_of_page(child)
-        .filter(|nb| is_preview(app, nb) || app.editor_box.get().is_some_and(|b| nb.is_ancestor(&b)));
+        .filter(|nb| is_preview(app, nb) || app.editors.panel.get().is_some_and(|b| nb.is_ancestor(&b)));
     let mut any_move = false;
     for (i, &(_, key, dir, action)) in TAB_MOVES.iter().enumerate() {
         if !cur_nb.as_ref().is_some_and(|nb| notebook_can_move_tab(app, nb, dir)) {

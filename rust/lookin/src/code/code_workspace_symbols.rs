@@ -468,7 +468,7 @@ impl WsPicker {
 }
 
 /// Open the Workspace Symbols picker for the project (git root, else the
-/// folder) of tab's file, or of app->base_dir when tab is NULL or has no
+/// folder) of tab's file, or of app.explorer.base_dir when tab is NULL or has no
 /// file. message may be NULL.
 pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNavMessageFunc) {
     let Some(window) = app_window(app) else { return };

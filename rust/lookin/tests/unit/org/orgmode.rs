@@ -208,7 +208,7 @@ fn render() {
 
 /// The buffer of the app
 fn app_buffer(app: App) -> gtk4::TextBuffer {
-    app.buffer.get().unwrap()
+    app.preview.buffer.get().unwrap()
 }
 
 fn cursor_at(app: App, line: i32) {
@@ -239,7 +239,7 @@ fn keys() {
     let app = crate::support::app::app_new();
     app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     let buffer = gtk4::TextBuffer::new(None);
-    app.buffer.set(Some(&buffer));
+    app.preview.buffer.set(Some(&buffer));
     let file = path.to_str().unwrap().as_bytes();
     set_file(app, Some(file), Some(b"doc.org"));
     show(app, &path);

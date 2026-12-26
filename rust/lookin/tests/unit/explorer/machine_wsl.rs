@@ -88,7 +88,7 @@ fn fixture_new() -> Fixture {
     app_events_subscribe(app, AppEvent::FilesChanged, Some(on_event));
     let tree = new_tree(app);
     let win = window(gtk4::ScrolledWindow::builder().child(&tree.widget()).build());
-    app.sidebar_view.set(SidebarView::Remote);
+    app.explorer.view.set(SidebarView::Remote);
     let root = tree.root();
     let local = append(&root, LOCAL_MACHINE_ROW, "host", "", true);
     let wsl = append(&local, MACHINE_WSL_ROW, "WSL", "", true);

@@ -71,12 +71,12 @@ fn fixture_init() -> Fixture {
     let stack = gtk4::Stack::new();
     let view = gtk4::TextView::new();
     stack.add_named(&view, Some("text"));
-    app.preview_stack.set(Some(&stack));
-    app.text_view.set(Some(&view));
-    app.buffer.set(Some(&keep(view.buffer())));
+    app.preview.stack.set(Some(&stack));
+    app.preview.text_view.set(Some(&view));
+    app.preview.buffer.set(Some(&keep(view.buffer())));
     video_preview_init(app);
     let win = window(&stack);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let f = Fixture { app, win, stack };
     stream_of(&f).set_muted(true);
     f
@@ -94,11 +94,11 @@ fn media_file(f: &Fixture) -> Option<gio::File> {
 
 fn fixture_free(f: &Fixture) {
     video_preview_free(f.app);
-    if let Some(reading) = f.app.preview_cancellable.get() {
+    if let Some(reading) = f.app.preview.cancellable.get() {
         reading.cancel();
     }
     spin(50);
-    f.app.preview_cancellable.clear();
+    f.app.preview.cancellable.clear();
     preview_state_free(f.app);
     f.win.destroy();
     spin(20);
@@ -118,7 +118,7 @@ fn path_of(name: &str) -> String {
 }
 
 fn buffer_text(f: &Fixture) -> String {
-    text_of(&f.app.buffer.get().unwrap(), false)
+    text_of(&f.app.preview.buffer.get().unwrap(), false)
 }
 
 fn render(app: App, name: &str, full: &str) {
@@ -164,7 +164,7 @@ fn page() {
     let notes = path_of("notes.mkv");
     render(f.app, "notes.mkv", &notes);
     assert_eq!(stack_page(&f).as_deref(), Some("video"));
-    assert!(f.app.preview_cancellable.is_set());
+    assert!(f.app.preview.cancellable.is_set());
     assert_eq!(label_of(&f, "video-title"), "notes.mkv");
     assert!(label_of(&f, "video-meta").starts_with("MKV  •  "));
     assert!(label_of(&f, "video-meta").ends_with("  •  [press m for details]"));
@@ -204,7 +204,7 @@ fn raw() {
     render(f.app, "Notes.MKV", &notes);
     assert!(media_file(&f).is_none());
     assert_eq!(stack_page(&f).as_deref(), Some("text"));
-    assert!(f.app.text_view.get().unwrap().is_monospace());
+    assert!(f.app.preview.text_view.get().unwrap().is_monospace());
     let text = buffer_text(&f);
     assert!(text.starts_with("Notes.MKV\n═══"));
     assert!(text.contains(&format!("\nPath:         {notes}\n")));

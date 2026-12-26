@@ -105,8 +105,8 @@ fn world_new() -> World {
     for _ in 0..4 {
         nb.append_page(&gtk4::Label::new(Some("p")), Some(&gtk4::Label::new(Some("t"))));
     }
-    app.refs_page.set(nb.nth_page(Some(2)).as_ref());
-    app.num_workspaces.set(2);
+    app.pages.refs.set(nb.nth_page(Some(2)).as_ref());
+    app.workspaces.count.set(2);
     win.set_child(Some(&nb));
     win.present();
     spin(50);
@@ -179,7 +179,7 @@ fn run() {
     task_page_set_actions(Some(act_again), Some(act_stop));
     // Opened empty
     let page = &open(app).unwrap();
-    assert!(app.build_page.get().as_ref() == Some(page));
+    assert!(app.pages.build.get().as_ref() == Some(page));
     assert!(page.has_css_class("task-build"));
     assert_eq!(nb.page_num(page), Some(3)); // after the references
     assert_eq!(nb.current_page(), Some(0));
@@ -328,7 +328,7 @@ fn run() {
     nb.set_current_page(Some(3));
     spin(30);
     assert!(close_shown(app));
-    assert!(!app.build_page.is_set());
+    assert!(!app.pages.build.is_set());
     assert_eq!(nb.n_pages(), 4);
     assert!(!close_shown(app));
     assert!(!step(app, true));
@@ -349,25 +349,25 @@ fn run() {
     spin(30);
     assert!(page.is_mapped());
     assert!(!close_shown(app));
-    assert!(app.build_page.get().as_ref() == Some(page));
+    assert!(app.pages.build.get().as_ref() == Some(page));
     other.remove_page(Some(0));
     nb.append_page(page, Some(&gtk4::Label::new(Some("b"))));
     task_page_close(app);
-    assert!(!app.build_page.is_set());
+    assert!(!app.pages.build.is_set());
 
     // The close button; the middle click on the tab
     let page = &open(app).unwrap();
     click(button(page, 2));
-    assert!(!app.build_page.is_set());
+    assert!(!app.pages.build.is_set());
     let page = &open(app).unwrap();
     middle_release(nb.tab_label(page));
-    assert!(!app.build_page.is_set());
+    assert!(!app.pages.build.is_set());
     task_page_close(app);
     world_free(&w);
 }
 
 fn ws(app: App, i: usize) -> &'static VirtualLayout {
-    &app.workspaces[i]
+    &app.workspaces.layouts[i]
 }
 
 fn workspaces() {
@@ -379,28 +379,28 @@ fn workspaces() {
     let nb = &notebook(app);
     let page = &open(app).unwrap();
     task_page_workspace_hidden(app, ws(app, 0));
-    assert!(!app.build_page.is_set());
+    assert!(!app.pages.build.is_set());
     assert!(ws(app, 0).build_page.get().as_ref() == Some(page));
     assert_eq!(nb.n_pages(), 4);
     task_page_workspace_shown(app, ws(app, 1)); // none there
-    assert!(!app.build_page.is_set());
+    assert!(!app.pages.build.is_set());
     task_page_workspace_shown(app, ws(app, 0));
-    assert!(app.build_page.get().as_ref() == Some(page));
+    assert!(app.pages.build.get().as_ref() == Some(page));
     assert!(!ws(app, 0).build_page.is_set());
     assert_eq!(nb.page_num(page), Some(3));
     // Removed: the one shown takes its page away
-    app.current_ws.set(1);
+    app.workspaces.current.set(1);
     task_page_workspace_removed(app, ws(app, 0));
-    assert!(app.build_page.get().as_ref() == Some(page));
+    assert!(app.pages.build.get().as_ref() == Some(page));
     task_page_workspace_removed(app, ws(app, 1));
-    assert!(!app.build_page.is_set());
+    assert!(!app.pages.build.is_set());
     assert_eq!(nb.n_pages(), 4);
     open(app).unwrap();
     task_page_workspace_hidden(app, ws(app, 0));
     task_page_workspace_removed(app, ws(app, 0));
     assert!(!ws(app, 0).build_page.is_set());
     // No notebook
-    app.notebook.clear();
+    app.frame.notebook.clear();
     assert!(open(app).is_none());
     assert!(begin(app, Some("x"), "/x", true).is_none());
     world_free(&w);

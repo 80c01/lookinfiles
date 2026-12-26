@@ -74,7 +74,7 @@ mod vte {
     /// Terminals of the current workspace's terminal panel
     fn terminals() -> usize {
         let app = app();
-        let bx = workspace_box(&app.workspaces[app.current_ws.get() as usize]);
+        let bx = workspace_box(&app.workspaces.layouts[app.workspaces.current.get() as usize]);
         bx.map_or(0, |b| all_of::<Widget>(b).iter().filter(|w| is_terminal(w)).count())
     }
 
@@ -93,7 +93,7 @@ mod vte {
         setup();
         let app = app();
         {
-            let ws = &app.workspaces[1];
+            let ws = &app.workspaces.layouts[1];
             ws.files_vis.set(false);
             ws.term_vis.set(true);
             ws.right_orient.set(gtk4::Orientation::Vertical);
@@ -101,7 +101,7 @@ mod vte {
             ws.right_frac.set(0.4);
             ws.editor_first.set(true);
             app.settings_update(|s| s.tagbar = true);
-            app.editor_tagbar_width.set(-3);
+            app.editors.tagbar_width.set(-3);
             let mut l = layouts_capture(app, b"Mine");
             assert_eq!(CHANGED.get(), 1);
             let lf = &mut l;
@@ -130,7 +130,7 @@ mod vte {
             layouts_apply_panels(app, None);
             assert_eq!(SHOWS.get(), 1);
             // With the dedicated editor panel, the window is not empty
-            app.editor_dedicated.set(true);
+            app.editors.dedicated.set(true);
             layouts_apply_panels(app, Some(&l));
             assert!(ws.editor_dedicated.get());
             assert!(!ws.preview_vis.get());
@@ -165,13 +165,13 @@ mod vte {
         spin(30);
         assert_eq!(SWITCHES.get(), 1);
         assert!(CHANGED.get() >= 1); // (editor_set_dedicated() emits it too)
-        assert!(app.editor_dedicated.get());
-        assert!(app.workspaces[1].editor_dedicated.get() && app.workspaces[1].term_vis.get());
-        assert!(!app.workspaces[0].term_vis.get());
-        let top: gtk4::Paned = to(first(app.editor_box.get().unwrap()));
+        assert!(app.editors.dedicated.get());
+        assert!(app.workspaces.layouts[1].editor_dedicated.get() && app.workspaces.layouts[1].term_vis.get());
+        assert!(!app.workspaces.layouts[0].term_vis.get());
+        let top: gtk4::Paned = to(first(app.editors.panel.get().unwrap()));
         let right: Notebook = to(top.end_child().unwrap());
-        assert!(app.problems_page.is_set());
-        assert!(notebook_of(app.problems_page.get()) == right);
+        assert!(app.pages.problems.is_set());
+        assert!(notebook_of(app.pages.problems.get()) == right);
         assert!(notebook_of(a.container.get()) != notebook(app));
         assert!(notebook_of(b.container.get()) != notebook(app));
         assert_eq!(terminals(), 2);
@@ -206,16 +206,16 @@ mod vte {
             p.show(Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);
-            assert!(app.build_page.is_set());
-            assert!(app.problems_page.is_set());
-            assert!(app.workspaces[1].term_vis.get());
-            assert!(!app.workspaces[1].files_vis.get());
+            assert!(app.pages.build.is_set());
+            assert!(app.pages.problems.is_set());
+            assert!(app.workspaces.layouts[1].term_vis.get());
+            assert!(!app.workspaces.layouts[1].files_vis.get());
             // The start again: the tool tabs it opened close
             p.show(None);
-            assert!(!app.build_page.is_set());
-            assert!(!app.problems_page.is_set());
-            assert!(!app.workspaces[1].term_vis.get());
-            assert!(app.workspaces[1].files_vis.get());
+            assert!(!app.pages.build.is_set());
+            assert!(!app.pages.problems.is_set());
+            assert!(!app.workspaces.layouts[1].term_vis.get());
+            assert!(app.workspaces.layouts[1].files_vis.get());
             assert!(!layouts_preview_end(p, None));
             assert!(!layouts_preview_active());
             assert_eq!(SWITCHES.get(), 0);
@@ -228,7 +228,7 @@ mod vte {
             assert_eq!(SWITCHES.get(), 1);
             assert_eq!(CHANGED.get(), 3);
             assert_eq!(terminals(), 3);
-            assert!(app.build_page.is_set());
+            assert!(app.pages.build.is_set());
         }
         teardown();
     }
@@ -340,9 +340,9 @@ mod vte {
         {
             let path = String::from_utf8(layout_store_default_path()).unwrap();
             let text = || std::fs::read_to_string(&path).unwrap_or_default();
-            app.workspaces[1].term_vis.set(true); // not the built-in default
-                                                  // Save Current… on the default's row: "Default" suggested,
-                                                  // replaced after the confirmation (Cancel first, then Replace)
+            app.workspaces.layouts[1].term_vis.set(true); // not the built-in default
+                                                          // Save Current… on the default's row: "Default" suggested,
+                                                          // replaced after the confirmation (Cancel first, then Replace)
             run_dialog(&[
                 ans(0, SAVE, None),
                 ans(-1, ResponseType::Ok, None),
@@ -400,13 +400,13 @@ mod vte {
             assert_eq!(SWITCHES.get(), 0);
             run_dialog(&[ans(3, ResponseType::Ok, None)]);
             assert_eq!(SWITCHES.get(), 1);
-            assert!(!app.workspaces[1].files_vis.get());
-            assert!(app.workspaces[1].preview_vis.get());
+            assert!(!app.workspaces.layouts[1].files_vis.get());
+            assert!(app.workspaces.layouts[1].preview_vis.get());
             // Dismissed, NULL, out of range: nothing
             run_dialog(&[]);
-            app.current_ws.set(2);
+            app.workspaces.current.set(2);
             layouts_show_dialog(app);
-            app.current_ws.set(1);
+            app.workspaces.current.set(1);
             assert_eq!(SWITCHES.get(), 1);
         }
         teardown();

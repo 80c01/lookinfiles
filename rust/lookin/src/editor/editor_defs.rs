@@ -100,9 +100,9 @@ impl EditorTab {
     }
 }
 
-/// The editor tabs of the application, in app->editors order (a snapshot)
+/// The editor tabs of the application, in app.editors.tabs order (a snapshot)
 pub fn app_tabs(app: App) -> Vec<Tab> {
-    app.editors.borrow().clone()
+    app.editors.tabs.borrow().clone()
 }
 
 impl EditorTab {
@@ -119,7 +119,7 @@ impl EditorTab {
 
 /// Whether tab is one of the application's open tabs
 pub fn tab_alive(app: App, tab: &EditorTab) -> bool {
-    app.editors.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab))
+    app.editors.tabs.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab))
 }
 
 /// Whether tab is open in the current workspace or another one
@@ -127,18 +127,19 @@ pub fn tab_open_anywhere(app: App, tab: &EditorTab) -> bool {
     let a: &AppData = app;
     let listed =
         |l: &std::cell::RefCell<Vec<Tab>>| l.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab));
-    listed(&a.editors)
-        || (0..a.num_workspaces.get()).any(|i| i != a.current_ws.get() && listed(&a.workspaces[i as usize].editors))
+    listed(&a.editors.tabs)
+        || (0..a.workspaces.count.get())
+            .any(|i| i != a.workspaces.current.get() && listed(&a.workspaces.layouts[i as usize].editors))
 }
 
 /// The window of the application app (None: none)
 pub fn app_window(app: App) -> Option<gtk4::Window> {
-    app.window.get()
+    app.frame.window.get()
 }
 
-/// The application's current folder (app->base_dir; None: none)
+/// The application's current folder (app.explorer.base_dir; None: none)
 pub fn app_base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
+    app.explorer.base_dir.get()
 }
 
 impl EditorTab {

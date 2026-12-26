@@ -71,12 +71,12 @@ struct Fixture {
 
 fn setup() -> Fixture {
     let app = crate::support::app::app_new();
-    app.num_workspaces.set(2);
+    app.workspaces.count.set(2);
     let nb = new_notebook(app);
     nb.append_page(&gtk4::Label::new(Some("preview")), None::<&Widget>);
     let win = window(&nb);
     win.set_default_size(900, 700);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     let a = DebugTabActions {
         act: Some(act),
         select_frame: Some(select_frame),
@@ -92,9 +92,9 @@ fn teardown(f: &Fixture) {
     debug_tab_set_actions(None);
     f.win.destroy();
     spin(20);
-    f.app.debug_parked_page.clear();
-    for i in 0..f.app.num_workspaces.get() as usize {
-        let ws = &f.app.workspaces[i];
+    f.app.pages.debug_parked.clear();
+    for i in 0..f.app.workspaces.count.get() as usize {
+        let ws = &f.app.workspaces.layouts[i];
         ws.debug_page.clear();
     }
     // f.app kept: the page freed later may still point to it
@@ -105,7 +105,7 @@ fn status(page: &Widget) -> gtk4::Label {
 }
 
 fn page_of(f: &Fixture) -> Widget {
-    f.app.debug_page.get().expect("the tab")
+    f.app.pages.debug.get().expect("the tab")
 }
 
 fn state() {
@@ -115,7 +115,7 @@ fn state() {
     let f = setup();
     debug_tab_show(f.app, true);
     let page = &page_of(&f);
-    assert!(f.app.debug_session_page.get().as_ref() == Some(page));
+    assert!(f.app.pages.debug_session.get().as_ref() == Some(page));
     let nb = &notebook(f.app);
     assert_eq!(nb.n_pages(), 2);
     assert_eq!(nb.current_page(), Some(1));
@@ -248,7 +248,7 @@ fn frames_scopes() {
 }
 
 fn ws(app: App, i: usize) -> &'static VirtualLayout {
-    &app.workspaces[i]
+    &app.workspaces.layouts[i]
 }
 
 fn close_reopen() {
@@ -258,38 +258,38 @@ fn close_reopen() {
     let f = setup();
     let app = f.app;
     debug_tab_show(app, true);
-    let page = &app.debug_page.get().unwrap();
+    let page = &app.pages.debug.get().unwrap();
     debug_tab_append(app, b"kept\n", DebugOutput::Info);
     spin(30);
     assert!(debug_tab_close_shown(app));
-    assert!(!app.debug_page.is_set());
-    assert!(app.debug_parked_page.get().as_ref() == Some(page));
+    assert!(!app.pages.debug.is_set());
+    assert!(app.pages.debug_parked.get().as_ref() == Some(page));
     assert_eq!(notebook(app).n_pages(), 1);
     assert!(!debug_tab_close_shown(app));
     debug_tab_append(app, b"more\n", DebugOutput::Info); // still written to
     debug_tab_reopen_closed(app);
-    assert!(app.debug_page.get().as_ref() == Some(page));
-    assert!(!app.debug_parked_page.is_set());
+    assert!(app.pages.debug.get().as_ref() == Some(page));
+    assert!(!app.pages.debug_parked.is_set());
     assert_eq!(buffer_text(&console_buffer(page), false), "kept\nmore\n");
     // Another workspace: the page parked with the one left, back with it
     debug_tab_workspace_hidden(app, ws(app, 0));
-    assert!(!app.debug_page.is_set());
+    assert!(!app.pages.debug.is_set());
     assert!(ws(app, 0).debug_page.get().as_ref() == Some(page));
     assert_eq!(notebook(app).n_pages(), 1);
-    app.current_ws.set(1);
+    app.workspaces.current.set(1);
     debug_tab_show(app, false); // a tab of its own takes the session
-    let other = &app.debug_page.get().unwrap();
+    let other = &app.pages.debug.get().unwrap();
     assert!(other != page);
-    assert!(app.debug_session_page.get().as_ref() == Some(other));
+    assert!(app.pages.debug_session.get().as_ref() == Some(other));
     debug_tab_workspace_hidden(app, ws(app, 1));
-    app.current_ws.set(0);
+    app.workspaces.current.set(0);
     debug_tab_workspace_shown(app, ws(app, 0));
-    assert!(app.debug_page.get().as_ref() == Some(page));
+    assert!(app.pages.debug.get().as_ref() == Some(page));
     assert!(!ws(app, 0).debug_page.is_set());
     debug_tab_workspace_removed(app, ws(app, 1));
     assert!(!ws(app, 1).debug_page.is_set());
     debug_tab_close(app);
-    assert!(!app.debug_page.is_set());
-    assert!(!app.debug_parked_page.is_set()); // not the session's: gone
+    assert!(!app.pages.debug.is_set());
+    assert!(!app.pages.debug_parked.is_set()); // not the session's: gone
     teardown(&f);
 }

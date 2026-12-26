@@ -112,7 +112,7 @@ fn rel(path: &str) -> String {
 /// the folder shown then
 fn note_reload(app: App) {
     if preview_state::path(app).is_none() {
-        let base = text(&app.base_dir).as_deref().map(rel).unwrap_or_else(|| "(null)".into());
+        let base = text(&app.explorer.base_dir).as_deref().map(rel).unwrap_or_else(|| "(null)".into());
         push(&format!("[reload {base}]"));
         preview_state::set_file(app, Some(MARK), Some(b"mark"));
     }
@@ -169,18 +169,18 @@ fn setup() {
         let scroll = gtk4::ScrolledWindow::builder().child(&new_tree(app).widget()).build();
         keep(gtk4::Window::builder().child(&scroll).build()).present();
         keep(text_view(app));
-        app.num_workspaces.set(1);
+        app.workspaces.count.set(1);
         terminal_spy::setup(app);
     }
     let app = app();
     fake::disk_clear();
     tree().root().remove_children();
-    app.base_dir.set(None);
-    app.current_remote_id.set(None);
-    app.sidebar_view.set(SidebarView::Remote);
-    app.num_workspaces.set(1);
-    app.current_ws.set(0);
-    app.workspaces[0].remote_id.set(None);
+    app.explorer.base_dir.set(None);
+    app.explorer.remote_id.set(None);
+    app.explorer.view.set(SidebarView::Remote);
+    app.workspaces.count.set(1);
+    app.workspaces.current.set(0);
+    app.workspaces.layouts[0].remote_id.set(None);
     notice_clear(app);
     local_machine_set_expanded(true);
     clear_calls();
@@ -252,7 +252,7 @@ fn rows() {
         " local_machine <host> [● This computer  (<user>)] +{ machine_disks Disks [3] +{ disk File System [/] disk Data [/media/data] disk KEY [not mounted] } }"
     );
     // A remote workspace: the badge without the dot
-    app().current_remote_id.set(Some(b"rem_1"));
+    app().explorer.remote_id.set(Some(b"rem_1"));
     assert!(!local_machine_is_current(app()));
     assert!(rebuild().starts_with(" local_machine <host> [This computer (<user>)] +{"));
     // The disks found by id
@@ -324,36 +324,36 @@ fn open() {
     setup();
     let app = app();
     // A remote folder shown: the home folder opened, the workspace made local
-    app.base_dir.set(Some(b"/virtual/m1/src"));
-    app.current_remote_id.set(Some(b"rem_1"));
-    app.workspaces[0].remote_id.set(Some(b"rem_1"));
-    app.sidebar_view.set(SidebarView::Remote);
+    app.explorer.base_dir.set(Some(b"/virtual/m1/src"));
+    app.explorer.remote_id.set(Some(b"rem_1"));
+    app.workspaces.layouts[0].remote_id.set(Some(b"rem_1"));
+    app.explorer.view.set(SidebarView::Remote);
     local_machine_open(app);
     cancel_listing_scans(app);
     assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
-    assert!(!app.current_remote_id.is_set());
-    assert!(!app.workspaces[0].remote_id.is_set());
-    assert_eq!(app.sidebar_view.get(), SidebarView::Files);
+    assert!(!app.explorer.remote_id.is_set());
+    assert!(!app.workspaces.layouts[0].remote_id.is_set());
+    assert_eq!(app.explorer.view.get(), SidebarView::Files);
     // A local folder shown: kept
     clear_calls();
-    app.base_dir.set(Some(format!("{}/work", home_dir()).as_bytes()));
+    app.explorer.base_dir.set(Some(format!("{}/work", home_dir()).as_bytes()));
     local_machine_open_terminal(app);
     took_terminal();
     assert_eq!(calls(), "[chrome][chrome][terminal /work]"); // the module's, the terminal's
     clear_calls();
     assert_eq!(calls(), "");
     // A workspace index out of range is left alone
-    app.current_ws.set(3);
-    app.current_remote_id.set(Some(b"rem_1"));
+    app.workspaces.current.set(3);
+    app.explorer.remote_id.set(Some(b"rem_1"));
     local_machine_make_current(app);
-    assert!(!app.current_remote_id.is_set());
+    assert!(!app.explorer.remote_id.is_set());
     // The keys on the machine row: its files, its terminal
     rebuild();
     select_row_of(LOCAL_MACHINE_ROW, None);
     local_machine_activate_selected(app);
-    app.current_ws.set(0); // (a terminal goes to the workspace shown)
+    app.workspaces.current.set(0); // (a terminal goes to the workspace shown)
     local_machine_terminal_selected(app);
-    app.current_ws.set(3);
+    app.workspaces.current.set(3);
     local_machine_toggle_selected(app); // not a disk: as Enter
     cancel_listing_scans(app);
     took_terminal();
@@ -386,8 +386,8 @@ fn disks() {
     assert_eq!(calls(), "[chrome][reload /media/data][chrome][chrome][chrome][terminal /media/data]");
     // Unmounted: the explorer leaves it first
     clear_calls();
-    app.base_dir.set(Some(format!("{data}/sub").as_bytes()));
-    app.sidebar_view.set(SidebarView::Remote); // the Machines view: redrawn once it is gone
+    app.explorer.base_dir.set(Some(format!("{data}/sub").as_bytes()));
+    app.explorer.view.set(SidebarView::Remote); // the Machines view: redrawn once it is gone
     local_machine_toggle_selected(app);
     cancel_listing_scans(app);
     wait_for(|| calls() == "[chrome][reload ][files]" && fake::log_text() == "[unmount Data op 1]");
@@ -411,7 +411,7 @@ fn disks() {
     clear_calls();
     fake::log_clear();
     select_row_of(LOCAL_DISK_ROW, Some("CD"));
-    app.base_dir.set(Some(format!("{cd}x").as_bytes())); // a sibling: not left
+    app.explorer.base_dir.set(Some(format!("{cd}x").as_bytes())); // a sibling: not left
     local_machine_toggle_selected(app);
     wait_for(|| notice(app).as_deref() == Some("CD can be removed safely") && fake::log_text() == "[eject CD op 1]");
     assert_eq!(fake::log_text(), "[eject CD op 1]");
@@ -479,7 +479,7 @@ fn monitor() {
     assert_eq!(calls(), "[files]");
     // Not shown: no redraw
     clear_calls();
-    app().sidebar_view.set(SidebarView::Files);
+    app().explorer.view.set(SidebarView::Files);
     fake::emit(c"volume-removed", v.cast());
     spin(400);
     assert_eq!(calls(), "");

@@ -68,10 +68,10 @@ fn state_of(app: App) -> Option<Rc<LayoutHistoryState>> {
 /// The history of the current workspace, made on first use (None: no
 /// current workspace)
 fn current_history(app: App) -> Option<Rc<LayoutHistory>> {
-    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
+    if app.workspaces.current.get() < 0 || app.workspaces.current.get() >= app.workspaces.count.get() {
         return None;
     }
-    Some(app.workspaces[app.current_ws.get() as usize].ext.get_or_init::<LayoutHistory>())
+    Some(app.workspaces.layouts[app.workspaces.current.get() as usize].ext.get_or_init::<LayoutHistory>())
 }
 
 /// The current workspace's history is empty (None: no current workspace)
@@ -183,7 +183,11 @@ fn record_now(app: App, notify: bool) -> bool {
 
 /// Not now: disabled, busy, switching, resizing or previewing
 fn quiet(app: App, st: &LayoutHistoryState) -> bool {
-    !st.enabled.get() || st.busy.get() || app.switching_ws.get() || panels_resizing(app) || layouts_preview_active()
+    !st.enabled.get()
+        || st.busy.get()
+        || app.workspaces.switching.get()
+        || panels_resizing(app)
+        || layouts_preview_active()
 }
 
 /// The settle timeout (`app` the application's data)
@@ -214,8 +218,8 @@ pub fn layout_history_init(app: App) {
 /// Stop any pending timer and free every workspace's history (at exit)
 pub fn layout_history_free(app: App) {
     cancel_settle(app);
-    for i in 0..app.num_workspaces.get().max(0) as usize {
-        layout_history_workspace_removed(&app.workspaces[i]);
+    for i in 0..app.workspaces.count.get().max(0) as usize {
+        layout_history_workspace_removed(&app.workspaces.layouts[i]);
     }
     drop(app.ext.take::<LayoutHistoryState>());
 }
@@ -284,7 +288,7 @@ fn step(app: App, back: bool) {
     let Some(st) = state_of(app) else {
         return;
     };
-    if !st.enabled.get() || st.busy.get() || app.switching_ws.get() || layouts_preview_active() {
+    if !st.enabled.get() || st.busy.get() || app.workspaces.switching.get() || layouts_preview_active() {
         return;
     }
     layout_history_flush(app);
@@ -324,10 +328,12 @@ pub fn layout_history_forward(app: App) {
 
 /// Whether the current workspace can step back (back == true) or forward
 pub fn layout_history_can_go(app: App, back: bool) -> bool {
-    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
+    if app.workspaces.current.get() < 0 || app.workspaces.current.get() >= app.workspaces.count.get() {
         return false;
     }
-    let Some(h) = app.workspaces[app.current_ws.get() as usize].ext.get::<LayoutHistory>() else { return false };
+    let Some(h) = app.workspaces.layouts[app.workspaces.current.get() as usize].ext.get::<LayoutHistory>() else {
+        return false;
+    };
     let stack = h.stack.borrow();
     if back {
         stack.can_back()

@@ -125,7 +125,7 @@ fn grab<W: IsA<gtk::Widget>>(w: &Slot<W>) {
 }
 
 fn editor_shown(app: App) -> bool {
-    app.editor_dedicated.get() && visible(&app.editor_box)
+    app.editors.dedicated.get() && visible(&app.editors.panel)
 }
 
 /// remote_path_display() of path (machine:path, not the mount)
@@ -172,7 +172,7 @@ fn is_drive_root(b: &[u8]) -> bool {
 }
 
 fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
-    let current = app.base_dir.get();
+    let current = app.explorer.base_dir.get();
     #[cfg(windows)]
     if current.as_deref() == Some(target) && is_drive_root(target) {
         show_drive_switcher(btn.upcast_ref(), app);
@@ -180,7 +180,7 @@ fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
     }
     #[cfg(not(windows))]
     let _ = btn;
-    let bookmarks = app.sidebar_view.get() == SidebarView::Bookmarks;
+    let bookmarks = app.explorer.view.get() == SidebarView::Bookmarks;
     if bookmarks || current.as_deref() != Some(target) {
         if bookmarks {
             explorer_set_view(app, SidebarView::Files);
@@ -192,24 +192,24 @@ fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
 /// The Explorer pill: show or hide the explorer panel (`app` the application)
 pub fn toggle_files_pill(app: App) {
     let a = app;
-    if !a.left_vbox.is_set() {
+    if !a.explorer.panel.is_set() {
         return;
     }
-    let cur = visible(&a.left_vbox);
-    let preview_vis = visible(&a.viewer_box);
-    let term_vis = visible(&a.term_scroll);
+    let cur = visible(&a.explorer.panel);
+    let preview_vis = visible(&a.preview.panel);
+    let term_vis = visible(&a.frame.terminal);
     let editor_vis = editor_shown(app);
     if cur && !preview_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
     app_layout_begin(app);
-    set_visible(&app.left_vbox, !cur);
+    set_visible(&app.explorer.panel, !cur);
     update_path_label(app);
     app_emit(app, AppEvent::LayoutRebuilt);
     if !cur {
-        grab(&app.tree_view);
+        grab(&app.explorer.tree_view);
     } else if preview_vis {
-        grab(&app.text_view);
+        grab(&app.preview.text_view);
     } else if editor_vis {
         if let Some(tab) = editor_current_tab(app) {
             grab(&tab.view);
@@ -219,53 +219,53 @@ pub fn toggle_files_pill(app: App) {
 
 /// The Preview pill: show or hide the preview panel (`app` the application)
 pub fn toggle_preview_pill(app: App) {
-    if !app.viewer_box.is_set() {
+    if !app.preview.panel.is_set() {
         return;
     }
-    let cur = visible(&app.viewer_box);
-    let files_vis = visible(&app.left_vbox);
+    let cur = visible(&app.preview.panel);
+    let files_vis = visible(&app.explorer.panel);
     let editor_vis = editor_shown(app);
-    let term_vis = visible(&app.term_scroll);
+    let term_vis = visible(&app.frame.terminal);
     if cur && !files_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
     app_layout_begin(app);
-    set_visible(&app.viewer_box, !cur);
+    set_visible(&app.preview.panel, !cur);
     update_path_label(app);
     app_emit(app, AppEvent::LayoutRebuilt);
     if !cur {
         minimap_update_visibility(app);
-        grab(&app.text_view);
+        grab(&app.preview.text_view);
     } else if files_vis {
-        grab(&app.tree_view);
+        grab(&app.explorer.tree_view);
     }
 }
 
 fn on_term_pill_clicked(app: App) {
-    if !app.term_scroll.is_set() {
+    if !app.frame.terminal.is_set() {
         return;
     }
-    let cur = visible(&app.term_scroll);
-    let files_vis = visible(&app.left_vbox);
-    let preview_vis = visible(&app.viewer_box);
+    let cur = visible(&app.frame.terminal);
+    let files_vis = visible(&app.explorer.panel);
+    let preview_vis = visible(&app.preview.panel);
     let editor_vis = editor_shown(app);
     if cur {
         if !files_vis && !preview_vis && !editor_vis {
             return; // keep at least one panel visible
         }
         app_layout_begin(app);
-        set_visible(&app.term_scroll, false);
+        set_visible(&app.frame.terminal, false);
         update_path_label(app);
         app_emit(app, AppEvent::LayoutRebuilt);
         if files_vis {
-            grab(&app.tree_view);
+            grab(&app.explorer.tree_view);
         } else if preview_vis {
-            grab(&app.text_view);
+            grab(&app.preview.text_view);
         }
     } else {
         app_layout_begin(app);
-        set_visible(&app.right_paned, true);
-        set_visible(&app.term_scroll, true);
+        set_visible(&app.frame.right_paned, true);
+        set_visible(&app.frame.terminal, true);
         #[cfg(have_vte)]
         {
             let panes = visible_panes(app);
@@ -472,13 +472,13 @@ fn mode_name(mode: EditorMode) -> &'static str {
 
 /// The global mode only: an editor tab's own mode is set from its tab menu
 fn set_global_mode(app: App, mode: EditorMode) {
-    if mode == app.default_editor_mode.get() {
+    if mode == app.editors.default_mode.get() {
         return;
     }
     {
-        app.default_editor_mode.set(mode);
-        app.nav_prefix.set(NavPrefix::None); // a prefix of the old mode (g, C-x)
-        app.nav_recenter_step.set(0);
+        app.editors.default_mode.set(mode);
+        app.nav.prefix.set(NavPrefix::None); // a prefix of the old mode (g, C-x)
+        app.nav.recenter_step.set(0);
         search_mode_changed(app);
     }
     update_path_label(app);
@@ -495,7 +495,7 @@ fn on_mode_pill_clicked(app: App, btn: &gtk::Button) {
     for mode in [EditorMode::Notepad, EditorMode::Emacs, EditorMode::Vim] {
         let item = gtk::Button::with_label(s(mode_name(mode)));
         item.set_has_frame(false);
-        if mode == app.default_editor_mode.get() {
+        if mode == app.editors.default_mode.get() {
             item.add_css_class("menu-item-current");
         }
         item.connect_clicked(glib::clone!(
@@ -518,7 +518,7 @@ fn mode_button_new(app: App) -> gtk::Button {
     btn.add_css_class("status-pill");
     btn.set_tooltip_text(Some(s(tr_static("Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs"))));
     btn.connect_clicked(move |btn| on_mode_pill_clicked(app, btn));
-    let mode = app.default_editor_mode.get();
+    let mode = app.editors.default_mode.get();
     icon_button_content(&btn, "input-keyboard", Some(mode_name(mode)));
     let b2 = btn.clone();
     bar_edit(app, |t| {
@@ -686,16 +686,16 @@ fn build_breadcrumbs(app: App, crumbs: &gtk::Box, base: &[u8]) {
 pub fn update_path_label(app: App) {
     const SORT_NAMES: [&str; SortMode::ALL.len()] = ["name", "date", "size", "ext"];
     let t = bar_of(app);
-    let base = app.base_dir.get();
+    let base = app.explorer.base_dir.get();
     let a = app;
 
     if let Some(label) = &t.path_label {
         let text = format!(
             "Directory: {}   [sort: {}] [hidden: {}] [view: {}]",
             base.as_deref().map_or_else(|| "(null)".to_owned(), lossy),
-            SORT_NAMES.get(a.sort_mode.get() as usize).copied().unwrap_or("name"),
-            if a.show_hidden.get() { "on" } else { "off" },
-            if a.sidebar_view.get() == SidebarView::Bookmarks { "bookmarks" } else { "files" }
+            SORT_NAMES.get(a.explorer.sort_mode.get() as usize).copied().unwrap_or("name"),
+            if a.explorer.show_hidden.get() { "on" } else { "off" },
+            if a.explorer.view.get() == SidebarView::Bookmarks { "bookmarks" } else { "files" }
         );
         label.set_text(&text);
     }
@@ -718,27 +718,27 @@ pub fn update_path_label(app: App) {
 
     if let Some(mode_btn) = &t.mode_btn {
         // Rebuilt only when the mode changes (stored as mode + 1)
-        let mode = app.default_editor_mode.get();
+        let mode = app.editors.default_mode.get();
         if t.mode_state != Some(mode) {
             icon_button_content(mode_btn, "input-keyboard", Some(mode_name(mode)));
             bar_edit(app, |t| t.mode_state = Some(mode));
         }
     }
 
-    let files_vis = visible_or_none(&app.left_vbox);
-    let preview_vis = visible_or_none(&app.viewer_box);
+    let files_vis = visible_or_none(&app.explorer.panel);
+    let preview_vis = visible_or_none(&app.preview.panel);
     let editor_vis = editor_shown(app);
-    let term_vis = visible(&app.term_scroll);
+    let term_vis = visible(&app.frame.terminal);
 
-    set_visible(&app.editor_paned, preview_vis || editor_vis);
-    set_visible(&app.right_paned, preview_vis || editor_vis || term_vis);
+    set_visible(&app.editors.paned, preview_vis || editor_vis);
+    set_visible(&app.frame.right_paned, preview_vis || editor_vis || term_vis);
 
     if let Some(b) = &t.files_btn {
         set_class(b, "pill-active", files_vis);
     }
     if let Some(b) = &t.preview_btn {
         // Editor tabs sharing the panel make it more than a preview
-        if !app.editor_dedicated.get() && editor_has_dockable_tabs(app) {
+        if !app.editors.dedicated.get() && editor_has_dockable_tabs(app) {
             icon_button_content(b, "document-print-preview", Some(tr_static("Main")));
             b.set_tooltip_text(Some(s(tr_static("Show / Hide Main Panel (Preview and Editor Tabs)"))));
         } else {
@@ -750,7 +750,7 @@ pub fn update_path_label(app: App) {
     if let Some(b) = &t.split_btn {
         // Nothing to move or dock without a tab
         b.set_visible(editor_has_dockable_tabs(app));
-        if app.editor_dedicated.get() {
+        if app.editors.dedicated.get() {
             b.add_css_class("tab-action-active");
             icon_button_content(b, "view-paged", None);
             b.set_tooltip_text(Some(s(tr_static("Merge Tabs into Main Panel"))));
@@ -785,7 +785,7 @@ pub fn update_path_label(app: App) {
     }
     if let Some(b) = &t.help_btn {
         // Lit while the cheat sheet or the Help tab is open
-        let help_vis = visible(&app.help_window) || help_guide_is_open(app);
+        let help_vis = visible(&app.frame.help_window) || help_guide_is_open(app);
         set_class(b, "pill-active", help_vis);
     }
 
@@ -793,7 +793,7 @@ pub fn update_path_label(app: App) {
 
     // Explorer panel header (VS Code style): view title + current folder section
     if sidebar_header_update(app) {
-        git_tab_update(app, app.base_dir.get().as_deref());
+        git_tab_update(app, app.explorer.base_dir.get().as_deref());
     }
 
     app_emit(app, AppEvent::StatusChanged);

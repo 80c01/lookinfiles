@@ -49,19 +49,19 @@ struct Fixture {
 fn setup(mode: EditorMode, text: &str) -> Fixture {
     setenv("LANGUAGE", "C");
     let app = app_new();
-    app.default_editor_mode.set(mode);
+    app.editors.default_mode.set(mode);
     with_tree(app);
     let root = tree_nav_tree(app).expect("a tree").root();
     let rows = ["alpha", "Beta", "gamma", "ALPHABET", "delta"]
         .map(|name| root.append("file", name, name, format!("/{name}")).expect("a container"));
     let buffer = gtk4::TextBuffer::new(None);
     buffer.set_text(text);
-    app.buffer.set(Some(&buffer));
+    app.preview.buffer.set(Some(&buffer));
     let view = gtk4::TextView::with_buffer(&buffer);
-    app.text_view.set(Some(&view));
+    app.preview.text_view.set(Some(&view));
     search_init(app);
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    let bars = [app.tree_view.get().unwrap(), view.clone().upcast()].map(|content| {
+    let bars = [app.explorer.tree_view.get().unwrap(), view.clone().upcast()].map(|content| {
         let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         let scroll = gtk4::ScrolledWindow::new();
         scroll.set_size_request(200, 120);
@@ -147,7 +147,7 @@ fn show(f: &Fixture, from_viewer: bool, backward: bool) {
 }
 
 fn set_mode(f: &Fixture, mode: EditorMode) {
-    f.app.default_editor_mode.set(mode);
+    f.app.editors.default_mode.set(mode);
     search_mode_changed(f.app);
 }
 
@@ -208,7 +208,7 @@ fn explorer_notepad() {
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
     assert!(key(&f, 0, gdk::GDK_KEY_Escape, 0));
     assert!(!visible(&f.bars[0]));
-    assert!(has_focus(&f, &f.app.tree_view.get().unwrap()));
+    assert!(has_focus(&f, &f.app.explorer.tree_view.get().unwrap()));
     // n / N (do_search) after the bar closed
     do_search(f.app, 1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));

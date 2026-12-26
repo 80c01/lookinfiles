@@ -224,7 +224,7 @@ fn took_terminal(remote: bool) {
     }
     let _ = std::fs::remove_file(&log);
     // its ssh ended (no command here): the terminal closed with the panel
-    while visible(app().term_scroll.get().unwrap()) && Instant::now() < end {
+    while visible(app().frame.terminal.get().unwrap()) && Instant::now() < end {
         if !iterate(false) {
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -360,8 +360,8 @@ fn setup(sample: bool) {
     if APP.get().is_none() {
         let app = app_new();
         APP.set(Some(app));
-        app.num_workspaces.set(2);
-        app.current_ws.set(1);
+        app.workspaces.count.set(2);
+        app.workspaces.current.set(1);
         with_tree(app);
         tree().connect_row_toggled(move |_, row, open| {
             remote_handle_row_toggled(app, row, open);
@@ -396,8 +396,8 @@ fn setup(sample: bool) {
         let _ = std::fs::remove_file(&p);
     }
     let _ = std::fs::remove_file(format!("{}/.ssh/config", root()));
-    app.base_dir.set(Some(root().as_bytes()));
-    app.sidebar_view.set(SidebarView::Remote);
+    app.explorer.base_dir.set(Some(root().as_bytes()));
+    app.explorer.view.set(SidebarView::Remote);
     remote_init(app);
     remote_refresh(app);
     spin(50);
@@ -421,11 +421,11 @@ fn refresh() {
 }
 
 fn set_view(view: SidebarView) {
-    app().sidebar_view.set(view);
+    app().explorer.view.set(view);
 }
 
 fn view() -> SidebarView {
-    app().sidebar_view.get()
+    app().explorer.view.get()
 }
 
 fn sel_machine() -> MachineRef {
@@ -620,21 +620,21 @@ fn connect() {
     assert!(sel_machine().borrow().is_connected);
     assert!(row_of("Alpha").badge().contains("Connected"));
     assert_eq!(glyph(&row_of("Alpha")), "remote-connected");
-    assert!(!app.current_remote_id.is_set());
+    assert!(!app.explorer.remote_id.is_set());
     // Enter: its files opened, the workspace on it
     let rm = sel_machine();
     call(remote_activate_selected);
     spin(300);
     assert_eq!(view(), SidebarView::Files);
-    assert_eq!(text(&app.current_remote_id).as_deref(), Some("rem_a"));
-    assert_eq!(text(&app.workspaces[1].remote_id).as_deref(), Some("rem_a"));
-    assert_eq!(text(&app.base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
+    assert_eq!(text(&app.explorer.remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(text(&app.workspaces.layouts[1].remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(text(&app.explorer.base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
     // Disconnected: back home
     assert!(remote_disconnect_machine(app, b"rem_a"));
     assert!(!rm.borrow().is_connected);
-    assert!(!app.current_remote_id.is_set());
-    assert!(!app.workspaces[1].remote_id.is_set());
-    assert_eq!(text(&app.base_dir).as_deref(), glib::home_dir().to_str());
+    assert!(!app.explorer.remote_id.is_set());
+    assert!(!app.workspaces.layouts[1].remote_id.is_set());
+    assert_eq!(text(&app.explorer.base_dir).as_deref(), glib::home_dir().to_str());
     assert!(!remote_disconnect_machine(app, b"rem_none"));
     // Refused: its message
     set_view(SidebarView::Remote);
@@ -653,15 +653,15 @@ fn connect() {
     call(remote_add_dialog);
     spin(300);
     assert_eq!(view(), SidebarView::Files);
-    let id = text(&app.current_remote_id).as_deref().unwrap().to_owned();
+    let id = text(&app.explorer.remote_id).as_deref().unwrap().to_owned();
     let rm = find_machine(app, id.as_bytes()).unwrap();
     assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
     assert!(rm.borrow().is_connected);
     // Already connected: opened again
     set_view(SidebarView::Remote);
-    app.base_dir.set(Some(root().as_bytes()));
+    app.explorer.base_dir.set(Some(root().as_bytes()));
     assert!(remote_connect_machine(app, id.as_bytes()));
-    assert_eq!(text(&app.base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
+    assert_eq!(text(&app.explorer.base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
     assert!(!remote_connect_machine(app, b"rem_none"));
     // c on a connected machine: disconnected
     set_view(SidebarView::Remote);
@@ -673,7 +673,7 @@ fn connect() {
 }
 
 fn popovers() -> Vec<Popover> {
-    children(app().tree_view.get().unwrap()).into_iter().filter_map(|c| c.downcast().ok()).collect()
+    children(app().explorer.tree_view.get().unwrap()).into_iter().filter_map(|c| c.downcast().ok()).collect()
 }
 
 fn find_popover() -> Popover {
@@ -683,7 +683,7 @@ fn find_popover() -> Popover {
 /// The menu (a click below the rows) and its entries "label (key)", the
 /// menu left open
 fn menu_text() -> String {
-    press(&click_of(app().tree_view.get().unwrap(), gdk::GDK_BUTTON_SECONDARY), 1, 10.0, 880.0); // below the rows
+    press(&click_of(app().explorer.tree_view.get().unwrap(), gdk::GDK_BUTTON_SECONDARY), 1, 10.0, 880.0); // below the rows
     spin(30);
     let entries = all_of::<Button>(find_popover()).into_iter().map(|b| {
         let labels = all_of::<Label>(b);

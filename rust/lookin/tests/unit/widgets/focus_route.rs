@@ -101,14 +101,14 @@ fn world() -> World {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
 
     let (explorer, _) = new_list(5);
-    app.tree_view.set(Some(explorer.upcast_ref()));
+    app.explorer.tree_view.set(Some(explorer.upcast_ref()));
     row.append(&explorer);
 
     let preview_nb = gtk4::Notebook::new();
-    app.notebook.set(Some(&preview_nb));
+    app.frame.notebook.set(Some(&preview_nb));
     let preview = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let text_view = gtk4::TextView::new();
-    app.text_view.set(Some(&text_view));
+    app.preview.text_view.set(Some(&text_view));
     mark_nav(&text_view);
     preview.append(&text_view);
     preview_nb.append_page(&preview, None::<&Widget>);
@@ -144,7 +144,7 @@ fn world() -> World {
         editor_nb.append_page(&container, None::<&Widget>);
         t.container.set(Some(container.upcast_ref()));
         t.view.set(Some(&view));
-        crate::support::editor::list_push(&app.editors, t);
+        crate::support::editor::list_push(&app.editors.tabs, t);
     }
     row.append(&editor_nb);
 
@@ -156,7 +156,7 @@ fn world() -> World {
     row.append(&terms);
 
     let win = window(&row);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     let moved = win.connect_focus_widget_notify(move |_| focus_changed(app));
     spin(50);
     World { app, win, moved, explorer, preview_nb, list_page, list, filter, sel, marked, editor_nb, tabs, terms, term }
@@ -165,10 +165,10 @@ fn world() -> World {
 fn world_free(w: World) {
     w.win.disconnect(w.moved);
     // The program's window outlives its idles; this one does not
-    w.app.window.clear();
+    w.app.frame.window.clear();
     w.win.destroy();
     spin(30);
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     // app (and the tabs) leaked: an idle of the module may still name it
 }
 
@@ -185,7 +185,7 @@ fn container(w: &World, i: usize) -> Widget {
 }
 
 fn text_view(w: &World) -> Widget {
-    w.app.text_view.widget().unwrap()
+    w.app.preview.text_view.widget().unwrap()
 }
 
 fn focus_in(w: &World, wid: &impl AsRef<Widget>) -> bool {
@@ -298,23 +298,23 @@ fn return_case() {
     assert!(return_target(&w, 1).is_none()); // not focused there
     let closed = container(&w, 0);
     w.editor_nb.remove_page(Some(0));
-    crate::support::editor::list_remove(&w.app.editors, &tab(&w, 0));
+    crate::support::editor::list_remove(&w.app.editors.tabs, &tab(&w, 0));
     return_focus(w.app, target, &closed);
     assert!(focus_in(&w, &w.explorer)); // a row of the list, or the list
 
     // Held (calls nest): the preview focused is not recorded; the pane
     // before the tab is then still the explorer
-    hold_history(&w.app.window, true);
-    hold_history(&w.app.window, true);
-    hold_history(&w.app.window, false);
+    hold_history(&w.app.frame.window, true);
+    hold_history(&w.app.frame.window, true);
+    hold_history(&w.app.frame.window, false);
     text_view(&w).grab_focus();
     spin(10);
-    hold_history(&w.app.window, false);
-    hold_history(&w.app.window, false); // never below 0:
-    hold_history(&w.app.window, true); // held again
+    hold_history(&w.app.frame.window, false);
+    hold_history(&w.app.frame.window, false); // never below 0:
+    hold_history(&w.app.frame.window, true); // held again
     w.term.grab_focus(); // not recorded
     spin(10);
-    hold_history(&w.app.window, false);
+    hold_history(&w.app.frame.window, false);
     view(&w, 1).grab_focus();
     spin(10);
     let t2 = return_target(&w, 1);
@@ -385,7 +385,7 @@ fn list_keys() {
     let w = world();
     set_current(&w.preview_nb, 1);
     spin(30);
-    w.app.default_editor_mode.set(EditorMode::Notepad); // Notepad
+    w.app.editors.default_mode.set(EditorMode::Notepad); // Notepad
     assert!(capture_key(&w.list, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(&w), 0); // none: the first
     capture_key(&w.list, gdk::GDK_KEY_Down, 0);
@@ -427,7 +427,7 @@ fn list_keys() {
 }
 
 fn nav_prefix(w: &World) -> NavPrefix {
-    w.app.nav_prefix.get()
+    w.app.nav.prefix.get()
 }
 
 fn vim_prefix() {
@@ -437,7 +437,7 @@ fn vim_prefix() {
     let w = world();
     set_current(&w.preview_nb, 1);
     spin(30);
-    w.app.default_editor_mode.set(EditorMode::Vim); // Vim
+    w.app.editors.default_mode.set(EditorMode::Vim); // Vim
     w.list.grab_focus();
     spin(10);
     capture_key(&w.list, gdk::GDK_KEY_G, gdk::GDK_SHIFT_MASK);

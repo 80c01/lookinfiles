@@ -74,16 +74,16 @@ fn ensure_css() {
 
 /// The tabs of the application, closed ones too
 fn tabs(app: App) -> Vec<Rc<IpynbTab>> {
-    app.ipynb_pages.snapshot().iter().filter_map(tab_of_widget).collect()
+    app.pages.ipynb.snapshot().iter().filter_map(tab_of_widget).collect()
 }
 
-/// page (a tab's) added to app.ipynb_pages, not held
+/// page (a tab's) added to app.pages.ipynb, not held
 fn pages_add(app: App, page: &gtk4::Widget) {
-    app.ipynb_pages.push_weak(page);
+    app.pages.ipynb.push_weak(page);
 }
 
 fn pages_remove(app: App, page: &gtk4::Widget) {
-    app.ipynb_pages.remove(page);
+    app.pages.ipynb.remove(page);
 }
 
 /// The notebook holding page, if any
@@ -108,7 +108,8 @@ pub fn ipynb_tab_find_path(app: App, path: &[u8]) -> Option<Rc<IpynbTab>> {
 /// The tab holding the keyboard focus
 fn focused_tab(app: App) -> Option<Rc<IpynbTab>> {
     let focus = app_window(app).and_then(|w| GtkWindowExt::focus(&w))?;
-    app.ipynb_pages
+    app.pages
+        .ipynb
         .snapshot()
         .into_iter()
         .find(|root| &focus == root || focus.is_ancestor(root))
@@ -241,8 +242,8 @@ impl IpynbTab {
             nb.remove_page(nb.page_num(&root));
         } else {
             // The arrays of its workspaces hold references on their pages
-            for i in 0..app.num_workspaces.get().max(0) as usize {
-                app.workspaces[i].ipynb_pages.remove(&root);
+            for i in 0..app.workspaces.count.get().max(0) as usize {
+                app.workspaces.layouts[i].ipynb_pages.remove(&root);
             }
         }
     }
@@ -453,7 +454,7 @@ impl IpynbTab {
 /// Open the notebook at full in a tab (false: not a notebook the tab can
 /// edit, open it as text)
 pub fn ipynb_tab_open(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool {
-    if !app.notebook.is_set() || !full.to_ascii_lowercase().ends_with(b".ipynb") {
+    if !app.frame.notebook.is_set() || !full.to_ascii_lowercase().ends_with(b".ipynb") {
         return false;
     }
 
@@ -487,7 +488,7 @@ pub fn ipynb_tab_open(app: App, name: Option<&[u8]>, full: &[u8], dedicated: boo
 
 /// A new notebook in memory, in the notebook nb
 pub fn ipynb_tab_new_untitled(app: App, nb: &gtk4::Notebook) {
-    let dir = match app.base_dir.get().as_deref() {
+    let dir = match app.explorer.base_dir.get().as_deref() {
         Some(d) => d.to_vec(),
         None => crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned(),
     };
@@ -539,6 +540,7 @@ pub fn ipynb_tab_close_shown(app: App) -> bool {
     if t.is_none() {
         // Else the current page of the preview notebook
         t = app
+            .frame
             .notebook
             .get()
             .and_then(|nb| nb.nth_page(nb.current_page()))
@@ -581,9 +583,9 @@ pub fn ipynb_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLa
 pub fn ipynb_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     // Its tabs close with it: every change saved first
     ipynb_tab_save_all(app);
-    let cur = app.current_ws.get();
-    if cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize]) {
-        ipynb_tab_workspace_hidden(&app.notebook, ws);
+    let cur = app.workspaces.current.get();
+    if cur >= 0 && cur < app.workspaces.count.get() && std::ptr::eq(ws, &app.workspaces.layouts[cur as usize]) {
+        ipynb_tab_workspace_hidden(&app.frame.notebook, ws);
     }
     ws.ipynb_pages.clear();
 }

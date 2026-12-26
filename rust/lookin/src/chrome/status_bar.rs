@@ -115,7 +115,7 @@ fn update_notice(app: App, b: &Bars) {
     let (message, undo, serial) = notice_get(app);
     let message = message.map(|m| lossy(&m));
     let shown = message.is_some();
-    let in_explorer = app.left_vbox.get().is_none_or(|left| left.get_visible());
+    let in_explorer = app.explorer.panel.get().is_none_or(|left| left.get_visible());
     let m = message.as_deref();
     set_notice(b.notice_label.as_ref(), b.undo_btn.as_ref(), if in_explorer { m } else { None }, undo);
     set_notice(b.topbar_notice_label.as_ref(), b.topbar_undo_btn.as_ref(), if in_explorer { None } else { m }, undo);
@@ -155,7 +155,7 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ch
             notice(app, Some(&printf_s(&tr("Switched to branch “%s”"), branch)), false);
             // The explorer may have moved elsewhere meanwhile: only reload the
             // listing that showed the repository
-            if app.base_dir.get().as_deref() == Some(dir) {
+            if app.explorer.base_dir.get().as_deref() == Some(dir) {
                 reload_directory(app, dir);
             }
             app_emit(app, AppEvent::GitStatusChanged);
@@ -237,7 +237,7 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
             if is_head {
                 return;
             }
-            if let Some(dir) = app.base_dir.get() {
+            if let Some(dir) = app.explorer.base_dir.get() {
                 start_branch_switch(app, dir, name.clone());
             }
         }
@@ -330,7 +330,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
 }
 
 fn show_git_branches_popover(app: App) {
-    let Some(dir) = app.base_dir.get() else { return };
+    let Some(dir) = app.explorer.base_dir.get() else { return };
     if bars_of(app).and_then(|b| b.branch).is_none() {
         return;
     }
@@ -347,7 +347,9 @@ fn show_git_branches_popover(app: App) {
             let branches = gio::spawn_blocking(move || git_remote_list_branches(&d, None)).await.ok().flatten();
             // Still the folder shown, and no popover opened meanwhile
             let Some(branches) = branches else { return };
-            if GIT_BRANCHES_POPOVER.with_borrow(Option::is_some) || app.base_dir.get().as_deref() != Some(&dir[..]) {
+            if GIT_BRANCHES_POPOVER.with_borrow(Option::is_some)
+                || app.explorer.base_dir.get().as_deref() != Some(&dir[..])
+            {
                 return;
             }
             popup_branches(app, branches);
@@ -560,7 +562,7 @@ fn sort_tip(mode: SortMode) -> &'static str {
 
 /// The branch of the explorer bar (files view only, like the Git tab)
 fn update_branch(app: App, label: &gtk::Label, files_view: bool) {
-    let dir = app.base_dir.get();
+    let dir = app.explorer.base_dir.get();
     let remote = files_view && dir.as_deref().is_some_and(vfs_is_remote);
     let git = git_state_in(&app.ext);
     // A remote machine's branch comes with its scan (git ran there)
@@ -648,7 +650,7 @@ pub fn update_status_bar(app: App) {
     let Some(selection) = &b.selection else { return };
 
     // The branch only makes sense for the files view (like the Git tab)
-    let (sidebar_view, sort_mode) = (app.sidebar_view.get(), app.sort_mode.get());
+    let (sidebar_view, sort_mode) = (app.explorer.view.get(), app.explorer.sort_mode.get());
     let files_view = sidebar_view == SidebarView::Files;
     if let Some(branch) = &b.branch {
         update_branch(app, branch, files_view);
@@ -668,7 +670,7 @@ pub fn update_status_bar(app: App) {
     let shown = preview_state::path(app);
     if let Some(shown) = &shown {
         if entry.as_ref().map(|e| &e.2) != Some(shown) {
-            let open = app.editors.borrow().clone(); // no borrow held in the loop
+            let open = app.editors.tabs.borrow().clone(); // no borrow held in the loop
             for t in open {
                 if t.path.get().as_ref() != Some(shown) {
                     continue;
@@ -749,7 +751,7 @@ pub fn update_status_bar(app: App) {
     }
     show_location(app, &b);
     // Only under the preview page: editor, Git and Help tabs have their own bars
-    if let (Some(bar), Some(nb)) = (&b.preview_bar, app.notebook.get()) {
+    if let (Some(bar), Some(nb)) = (&b.preview_bar, app.frame.notebook.get()) {
         bar.set_visible(nb.current_page() == Some(0));
     }
 

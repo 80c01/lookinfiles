@@ -59,15 +59,15 @@ fn fini() {
 
 fn new_app() -> App {
     let app = app_new();
-    app.base_dir.set(Some(r().as_bytes()));
-    app.start_dir.set(Some(r().as_bytes()));
+    app.explorer.base_dir.set(Some(r().as_bytes()));
+    app.explorer.start_dir.set(Some(r().as_bytes()));
     with_workspaces(app);
     app
 }
 
 fn free_app(app: App) {
-    while app.num_workspaces.get() > 1 {
-        workspace_remove(app, app.num_workspaces.get() - 1);
+    while app.workspaces.count.get() > 1 {
+        workspace_remove(app, app.workspaces.count.get() - 1);
     }
     workspace_view_free(app);
     assert!(!workspace_view_has_state(app));
@@ -79,9 +79,9 @@ fn init_case() {
         return;
     }
     let app = new_app();
-    assert_eq!(app.num_workspaces.get(), 1);
-    assert_eq!(app.current_ws.get(), 0);
-    let ws = &app.workspaces[0];
+    assert_eq!(app.workspaces.count.get(), 1);
+    assert_eq!(app.workspaces.current.get(), 0);
+    let ws = &app.workspaces.layouts[0];
     assert!(ws.files_vis.get());
     assert!(ws.preview_vis.get());
     assert!(!ws.term_vis.get());
@@ -106,27 +106,27 @@ fn add_switch_remove() {
     std::fs::create_dir_all(&other).unwrap();
     let app = new_app();
     let m = create_workspace_minimap(app);
-    app.show_hidden.set(true);
-    app.sort_mode.set(SortMode::Size);
+    app.explorer.show_hidden.set(true);
+    app.explorer.sort_mode.set(SortMode::Size);
     workspace_add(app);
-    assert_eq!(app.num_workspaces.get(), 2);
-    assert_eq!(app.current_ws.get(), 1);
+    assert_eq!(app.workspaces.count.get(), 2);
+    assert_eq!(app.workspaces.current.get(), 1);
     assert_eq!(m.content_width(), 100);
     // A new workspace starts from the default view
-    assert!(!app.show_hidden.get());
-    assert_eq!(app.sort_mode.get(), SortMode::Name);
-    assert_eq!(text(&app.workspaces[1].base_dir).as_deref(), Some(r()));
+    assert!(!app.explorer.show_hidden.get());
+    assert_eq!(app.explorer.sort_mode.get(), SortMode::Name);
+    assert_eq!(text(&app.workspaces.layouts[1].base_dir).as_deref(), Some(r()));
     // The first one kept its state
-    assert!(app.workspaces[0].show_hidden.get());
-    assert_eq!(app.workspaces[0].sort_mode.get(), SortMode::Size);
+    assert!(app.workspaces.layouts[0].show_hidden.get());
+    assert_eq!(app.workspaces.layouts[0].sort_mode.get(), SortMode::Size);
 
     workspace_switch(app, 5);
     workspace_switch(app, -1);
-    assert_eq!(app.current_ws.get(), 1);
+    assert_eq!(app.workspaces.current.get(), 1);
     workspace_switch(app, 0);
-    assert_eq!(app.current_ws.get(), 0);
-    assert!(app.show_hidden.get());
-    assert_eq!(app.sort_mode.get(), SortMode::Size);
+    assert_eq!(app.workspaces.current.get(), 0);
+    assert!(app.explorer.show_hidden.get());
+    assert_eq!(app.explorer.sort_mode.get(), SortMode::Size);
 
     // Restore into workspace 1: shown with that state
     let inside = other.join("a");
@@ -136,44 +136,44 @@ fn add_switch_remove() {
     let expanded = [inside.to_str().unwrap().as_bytes(), outside.to_str().unwrap().as_bytes()];
     let o = other.to_str().unwrap().as_bytes();
     workspace_restore_state(app, 1, o, &expanded, None, true, SortMode::Name, SidebarView::Games);
-    assert_eq!(app.current_ws.get(), 1);
-    assert_eq!(text(&app.base_dir).as_deref(), other.to_str());
-    assert_eq!(app.workspaces[1].sort_mode.get(), SortMode::Name);
-    assert_eq!(app.workspaces[1].sidebar_view.get(), SidebarView::Files); // the games: the files
-    assert_eq!(app.workspaces[1].expanded_paths.borrow().len(), 1);
-    assert!(app.expanded_paths.borrow().contains(inside.to_str().unwrap().as_bytes()));
+    assert_eq!(app.workspaces.current.get(), 1);
+    assert_eq!(text(&app.explorer.base_dir).as_deref(), other.to_str());
+    assert_eq!(app.workspaces.layouts[1].sort_mode.get(), SortMode::Name);
+    assert_eq!(app.workspaces.layouts[1].sidebar_view.get(), SidebarView::Files); // the games: the files
+    assert_eq!(app.workspaces.layouts[1].expanded_paths.borrow().len(), 1);
+    assert!(app.explorer.expanded_paths.borrow().contains(inside.to_str().unwrap().as_bytes()));
     workspace_restore_state(app, 1, o, &[], None, false, SortMode::Ext, SidebarView::Notes);
-    assert_eq!(app.workspaces[1].sort_mode.get(), SortMode::Ext);
-    assert_eq!(app.workspaces[1].sidebar_view.get(), SidebarView::Notes); // the notes
+    assert_eq!(app.workspaces.layouts[1].sort_mode.get(), SortMode::Ext);
+    assert_eq!(app.workspaces.layouts[1].sidebar_view.get(), SidebarView::Notes); // the notes
     workspace_restore_state(app, 8, o, &[], None, false, SortMode::Date, SidebarView::Files); // no such workspace: nothing
-    assert_eq!(app.workspaces[1].sort_mode.get(), SortMode::Ext);
+    assert_eq!(app.workspaces.layouts[1].sort_mode.get(), SortMode::Ext);
 
     // Up to 8: no '+' then
-    while app.num_workspaces.get() < 8 {
+    while app.workspaces.count.get() < 8 {
         workspace_add(app);
     }
     workspace_add(app);
-    assert_eq!(app.num_workspaces.get(), 8);
+    assert_eq!(app.workspaces.count.get(), 8);
     assert_eq!(m.content_width(), 2 * 2 + 8 * 32 + 7 * 5);
 
     // Removing one before the current: the current one follows
     workspace_switch(app, 5);
     workspace_remove(app, 2);
-    assert_eq!(app.num_workspaces.get(), 7);
-    assert_eq!(app.current_ws.get(), 4);
+    assert_eq!(app.workspaces.count.get(), 7);
+    assert_eq!(app.workspaces.current.get(), 4);
     // The current last one: the one before
     workspace_switch(app, 6);
     workspace_remove(app, 6);
-    assert_eq!(app.current_ws.get(), 5);
-    assert!(!app.workspaces[6].base_dir.is_set());
+    assert_eq!(app.workspaces.current.get(), 5);
+    assert!(!app.workspaces.layouts[6].base_dir.is_set());
     workspace_remove(app, 9);
-    assert_eq!(app.num_workspaces.get(), 6);
-    while app.num_workspaces.get() > 1 {
+    assert_eq!(app.workspaces.count.get(), 6);
+    while app.workspaces.count.get() > 1 {
         workspace_remove(app, 0);
     }
     workspace_remove(app, 0); // never the last one
-    assert_eq!(app.num_workspaces.get(), 1);
-    assert_eq!(app.current_ws.get(), 0);
+    assert_eq!(app.workspaces.count.get(), 1);
+    assert_eq!(app.workspaces.current.get(), 0);
     free_app(app);
 }
 
@@ -191,22 +191,22 @@ fn default_layout_and_preview() {
     assert!(layout_store_save(path.to_str().unwrap().as_bytes(), &[], Some(&l)).is_ok());
     let app = new_app();
     workspace_apply_default_layout(app);
-    assert!(!app.workspaces[0].files_vis.get());
-    assert_eq!(app.workspaces[0].right_orient.get(), gtk4::Orientation::Vertical);
-    assert!((app.workspaces[0].right_frac.get() - 0.4).abs() <= 1e-9);
+    assert!(!app.workspaces.layouts[0].files_vis.get());
+    assert_eq!(app.workspaces.layouts[0].right_orient.get(), gtk4::Orientation::Vertical);
+    assert!((app.workspaces.layouts[0].right_frac.get() - 0.4).abs() <= 1e-9);
     workspace_add(app);
-    assert!(!app.workspaces[1].files_vis.get());
-    assert_eq!(app.workspaces[1].right_orient.get(), gtk4::Orientation::Vertical);
+    assert!(!app.workspaces.layouts[1].files_vis.get());
+    assert_eq!(app.workspaces.layouts[1].right_orient.get(), gtk4::Orientation::Vertical);
 
     workspace_set_preview_tagbar(app, true);
     workspace_set_preview_minimap(app, false);
     for i in 0..2 {
-        assert!(app.workspaces[i].preview_tagbar.get());
-        assert!(!app.workspaces[i].preview_minimap.get());
+        assert!(app.workspaces.layouts[i].preview_tagbar.get());
+        assert!(!app.workspaces.layouts[i].preview_minimap.get());
     }
     workspace_set_preview_tagbar(app, false);
-    assert!(!app.workspaces[0].preview_tagbar.get());
-    assert!(!app.workspaces[1].preview_tagbar.get());
+    assert!(!app.workspaces.layouts[0].preview_tagbar.get());
+    assert!(!app.workspaces.layouts[1].preview_tagbar.get());
     workspace_minimap_redraw(app);
     std::fs::remove_file(&path).unwrap();
     free_app(app);
@@ -225,10 +225,10 @@ fn positions_before_shown() {
     let right = gtk4::Paned::new(gtk4::Orientation::Horizontal);
     main.set_end_child(Some(&right));
     window.set_child(Some(&main));
-    app.window.set(Some(window.upcast_ref()));
-    app.main_paned.set(Some(&main));
-    app.right_paned.set(Some(&right));
-    let ws = &app.workspaces[0];
+    app.frame.window.set(Some(window.upcast_ref()));
+    app.frame.main_paned.set(Some(&main));
+    app.frame.right_paned.set(Some(&right));
+    let ws = &app.workspaces.layouts[0];
     ws.term_vis.set(true);
     ws.right_orient.set(gtk4::Orientation::Horizontal);
     ws.main_frac.set(0.2);
@@ -245,9 +245,9 @@ fn positions_before_shown() {
     assert!(main.position() > 100);
     assert_eq!(ws.main_frac.get(), 0.0);
 
-    app.right_paned.set(None);
-    app.main_paned.set(None);
-    app.window.set(None);
+    app.frame.right_paned.set(None);
+    app.frame.main_paned.set(None);
+    app.frame.window.set(None);
     window.destroy();
     free_app(app);
 }

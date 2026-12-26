@@ -84,8 +84,8 @@ pub fn project_search_workspace_has_state(ws: &VirtualLayout) -> bool {
 
 /// The workspace shown (None: none)
 fn current_ws(app: App) -> Option<&'static VirtualLayout> {
-    let i = app.current_ws.get();
-    (i >= 0 && i < app.num_workspaces.get()).then(|| &app.workspaces[i as usize])
+    let i = app.workspaces.current.get();
+    (i >= 0 && i < app.workspaces.count.get()).then(|| &app.workspaces.layouts[i as usize])
 }
 
 /// What the worker searches

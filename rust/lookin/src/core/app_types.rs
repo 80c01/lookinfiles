@@ -38,6 +38,7 @@ pub const TEXT_SCROLLBAR_CLEARANCE: i32 = 14;
 pub const MAX_VIRTUAL_LAYOUTS: usize = 8;
 
 /// EditorTab: one file open for editing, a notebook tab
+#[derive(Default)]
 pub struct EditorTab {
     pub path: Bytes,
     pub name: Bytes,
@@ -124,123 +125,140 @@ pub struct DeepSearchRequest {
     pub exclude: Option<String>,
 }
 
-/// AppData: the shared application state
-pub struct AppData {
-    pub buffer: Slot<TextBuffer>,
+/// The explorer panel: the folder shown and how
+#[derive(Default)]
+pub struct Explorer {
     pub base_dir: Bytes,
     pub start_dir: Bytes,
-    pub tree: Slot<Object>, // the ExplorerTree
+    /// the ExplorerTree
+    pub tree: Slot<Object>,
     pub tree_view: Slot<Widget>,
-    pub text_view: Slot<gtk4::TextView>,
     pub selection_changed_id: RefCell<Option<gtk4::glib::SignalHandlerId>>,
-    pub left_vbox: Slot<Widget>,
+    pub panel: Slot<Widget>,
     pub show_hidden: Cell<bool>,
-    pub sidebar_view: Cell<SidebarView>,
-    pub session_save_ws: Cell<i32>,
-    pub session_open_target: Bytes,
-    pub deep_search_open_target: Bytes,
-    pub deep_search_request: RefCell<Option<DeepSearchRequest>>,
-    pub bookmark_add_target: Bytes,
-    pub bookmark_add_name: Bytes,
-    pub preview_request_path: Bytes,
-    pub preview_request_line: Cell<i32>,
-    pub edit_request_path: Bytes,
+    pub view: Cell<SidebarView>,
     pub sort_mode: Cell<SortMode>,
-    pub nav_prefix: Cell<NavPrefix>,
-    pub nav_recenter_step: Cell<i32>,
     pub expanded_paths: ExpandedPaths,
-
-    pub dir_cancellable: Held<Cancellable>,
-    pub preview_cancellable: Held<Cancellable>,
-    pub file_dirty: Cell<bool>,
-
-    pub term_scroll: Slot<Widget>,
-
-    pub notebook: Slot<gtk4::Notebook>,
-    pub editor_notebook: Slot<gtk4::Notebook>,
-    pub editor_box: Slot<Widget>,
-    pub editor_paned: Slot<gtk4::Paned>,
-    pub editor_dedicated: Cell<bool>,
-    pub editors: RefCell<Vec<Tab>>,
-    /// The tab focused last (dead once closed)
-    pub last_focused_editor: RefCell<Weak<EditorTab>>,
-    pub debug_page: Slot<Widget>,
-    pub debug_session_page: Slot<Widget>,
-    pub debug_parked_page: Held<Widget>,
-    pub refs_page: Slot<Widget>,
-    pub search_page: Slot<Widget>,
-    pub problems_page: Slot<Widget>,
-    pub latex_saved_path: Bytes,
-    pub build_page: Slot<Widget>,
-    pub canvas_pages: PageList<Widget>,
-    pub video_pages: PageList<Widget>,
-    pub ipynb_pages: PageList<Widget>,
-    pub diff_pages: PageList<Widget>,
-    pub help_page: Slot<Widget>,
-    pub sysmon_page: Slot<Widget>,
-    pub diagnostics_page: Slot<Widget>,
-    pub welcome_page: Slot<Widget>,
-    pub disk_usage_page: Slot<Widget>,
-    pub deep_search_page: Slot<Widget>,
-
-    pub preview_stack: Slot<gtk4::Stack>,
-
-    pub help_window: Slot<Widget>,
-    pub workspace_hbox: Slot<Widget>,
-
-    pub window: Slot<Window>,
-    pub main_loop: Held<MainLoop>,
-
-    pub viewer_minimap: Slot<Widget>,
-
-    pub viewer_box: Slot<Widget>,
-    pub main_paned: Slot<gtk4::Paned>,
-    pub right_paned: Slot<gtk4::Paned>,
-
-    pub workspaces: [VirtualLayout; MAX_VIRTUAL_LAYOUTS],
-    pub num_workspaces: Cell<i32>,
-    pub current_ws: Cell<i32>,
-    pub switching_ws: Cell<bool>,
-    pub dir_scan_pending: Cell<bool>,
-    pub layouts_btn: Slot<Widget>,
-
-    pub game_mode_unlocked: Cell<bool>,
-    pub game_mode_just_unlocked: Cell<bool>,
-    pub current_remote_id: Bytes,
-    pub default_editor_mode: Cell<EditorMode>,
-    pub settings: Cell<Settings>,
-    pub editor_tagbar_width: Cell<i32>,
-    /// The states of modules
-    pub ext: Ext,
+    pub cancellable: Held<Cancellable>,
+    pub scan_pending: Cell<bool>,
+    pub remote_id: Bytes,
 }
 
-impl Default for EditorTab {
-    fn default() -> Self {
-        EditorTab {
-            path: Bytes::default(),
-            name: Bytes::default(),
-            is_buffer: Cell::new(false),
-            container: Default::default(),
-            scroll: Default::default(),
-            view: Default::default(),
-            window: Default::default(),
-            buffer: Default::default(),
-            tab_label: Default::default(),
-            minimap: Default::default(),
-            nb: Default::default(),
-            app: Cell::new(None),
-            mode: Cell::new(EditorMode::Notepad),
-            text_mode: Cell::new(false),
-            status_bar: Default::default(),
-            line_ending: Cell::new(None),
-            final_break: Cell::new(None),
-            view_insert: Default::default(),
-            view_bound: Default::default(),
-            view_passive: Cell::new(false),
-            preview_paused: Cell::new(false),
-            ext: Ext::default(),
-        }
-    }
+/// The preview panel
+#[derive(Default)]
+pub struct Preview {
+    pub panel: Slot<Widget>,
+    pub stack: Slot<gtk4::Stack>,
+    pub buffer: Slot<TextBuffer>,
+    pub text_view: Slot<gtk4::TextView>,
+    pub minimap: Slot<Widget>,
+    pub cancellable: Held<Cancellable>,
+    pub file_dirty: Cell<bool>,
+}
+
+/// The editor panel and the files open for editing in the workspace shown
+#[derive(Default)]
+pub struct Editors {
+    pub panel: Slot<Widget>,
+    pub paned: Slot<gtk4::Paned>,
+    pub notebook: Slot<gtk4::Notebook>,
+    pub dedicated: Cell<bool>,
+    pub tabs: RefCell<Vec<Tab>>,
+    /// The tab focused last (dead once closed)
+    pub last_focused_tab: RefCell<Weak<EditorTab>>,
+    pub default_mode: Cell<EditorMode>,
+    pub tagbar_width: Cell<i32>,
+}
+
+/// The workspaces; what the one shown holds is in the other domains
+#[derive(Default)]
+pub struct Workspaces {
+    pub layouts: [VirtualLayout; MAX_VIRTUAL_LAYOUTS],
+    pub count: Cell<i32>,
+    pub current: Cell<i32>,
+    pub switching: Cell<bool>,
+    pub button: Slot<Widget>,
+}
+
+/// The window and its large parts
+#[derive(Default)]
+pub struct Frame {
+    pub window: Slot<Window>,
+    pub main_loop: Held<MainLoop>,
+    pub hbox: Slot<Widget>,
+    pub main_paned: Slot<gtk4::Paned>,
+    pub right_paned: Slot<gtk4::Paned>,
+    pub notebook: Slot<gtk4::Notebook>,
+    pub terminal: Slot<Widget>,
+    pub help_window: Slot<Widget>,
+}
+
+/// The pages of the notebook made once, and the lists of the others
+#[derive(Default)]
+pub struct Pages {
+    pub debug: Slot<Widget>,
+    pub debug_session: Slot<Widget>,
+    pub debug_parked: Held<Widget>,
+    pub refs: Slot<Widget>,
+    pub search: Slot<Widget>,
+    pub problems: Slot<Widget>,
+    pub build: Slot<Widget>,
+    pub help: Slot<Widget>,
+    pub sysmon: Slot<Widget>,
+    pub diagnostics: Slot<Widget>,
+    pub welcome: Slot<Widget>,
+    pub disk_usage: Slot<Widget>,
+    pub deep_search: Slot<Widget>,
+    pub canvas: PageList<Widget>,
+    pub video: PageList<Widget>,
+    pub ipynb: PageList<Widget>,
+    pub diff: PageList<Widget>,
+}
+
+/// What an event asks for (app_events), set by who emits it and taken by who answers
+#[derive(Default)]
+pub struct Requests {
+    pub session_save: Cell<i32>,
+    pub session_open: Bytes,
+    pub deep_search_open: Bytes,
+    pub deep_search: RefCell<Option<DeepSearchRequest>>,
+    pub bookmark_target: Bytes,
+    pub bookmark_name: Bytes,
+    pub preview_path: Bytes,
+    pub preview_line: Cell<i32>,
+    pub edit_path: Bytes,
+    pub latex_saved: Bytes,
+}
+
+/// The keys of a sequence typed in a list or a panel
+#[derive(Default)]
+pub struct NavKeys {
+    pub prefix: Cell<NavPrefix>,
+    pub recenter_step: Cell<i32>,
+}
+
+/// The hidden games
+#[derive(Default)]
+pub struct GameMode {
+    pub unlocked: Cell<bool>,
+    pub just_unlocked: Cell<bool>,
+}
+
+/// AppData: the shared application state, by domain. A function that needs one
+/// domain is a method of it, or takes it, rather than the whole App
+pub struct AppData {
+    pub explorer: Explorer,
+    pub preview: Preview,
+    pub editors: Editors,
+    pub workspaces: Workspaces,
+    pub frame: Frame,
+    pub pages: Pages,
+    pub requests: Requests,
+    pub nav: NavKeys,
+    pub games: GameMode,
+    pub settings: Cell<Settings>,
+    /// The states of modules
+    pub ext: Ext,
 }
 
 impl VirtualLayout {
@@ -394,79 +412,16 @@ impl Default for VirtualLayout {
 impl Default for AppData {
     fn default() -> Self {
         AppData {
-            buffer: Default::default(),
-            base_dir: Bytes::default(),
-            start_dir: Bytes::default(),
-            tree: Default::default(),
-            tree_view: Default::default(),
-            text_view: Default::default(),
-            selection_changed_id: RefCell::new(None),
-            left_vbox: Default::default(),
-            show_hidden: Cell::new(false),
-            sidebar_view: Cell::new(SidebarView::Files),
-            session_save_ws: Cell::new(0),
-            session_open_target: Bytes::default(),
-            deep_search_open_target: Bytes::default(),
-            deep_search_request: RefCell::new(None),
-            bookmark_add_target: Bytes::default(),
-            bookmark_add_name: Bytes::default(),
-            preview_request_path: Bytes::default(),
-            preview_request_line: Cell::new(0),
-            edit_request_path: Bytes::default(),
-            sort_mode: Cell::new(SortMode::Name),
-            nav_prefix: Cell::new(NavPrefix::None),
-            nav_recenter_step: Cell::new(0),
-            expanded_paths: Default::default(),
-            dir_cancellable: Default::default(),
-            preview_cancellable: Default::default(),
-            file_dirty: Cell::new(false),
-            term_scroll: Default::default(),
-            notebook: Default::default(),
-            editor_notebook: Default::default(),
-            editor_box: Default::default(),
-            editor_paned: Default::default(),
-            editor_dedicated: Cell::new(false),
+            explorer: Default::default(),
+            preview: Default::default(),
             editors: Default::default(),
-            last_focused_editor: Default::default(),
-            debug_page: Default::default(),
-            debug_session_page: Default::default(),
-            debug_parked_page: Default::default(),
-            refs_page: Default::default(),
-            search_page: Default::default(),
-            problems_page: Default::default(),
-            latex_saved_path: Bytes::default(),
-            build_page: Default::default(),
-            canvas_pages: Default::default(),
-            video_pages: Default::default(),
-            ipynb_pages: Default::default(),
-            diff_pages: Default::default(),
-            help_page: Default::default(),
-            sysmon_page: Default::default(),
-            diagnostics_page: Default::default(),
-            welcome_page: Default::default(),
-            disk_usage_page: Default::default(),
-            deep_search_page: Default::default(),
-            preview_stack: Default::default(),
-            help_window: Default::default(),
-            workspace_hbox: Default::default(),
-            window: Default::default(),
-            main_loop: Default::default(),
-            viewer_minimap: Default::default(),
-            viewer_box: Default::default(),
-            main_paned: Default::default(),
-            right_paned: Default::default(),
-            workspaces: std::array::from_fn(|_| VirtualLayout::default()),
-            num_workspaces: Cell::new(0),
-            current_ws: Cell::new(0),
-            switching_ws: Cell::new(false),
-            dir_scan_pending: Cell::new(false),
-            layouts_btn: Default::default(),
-            game_mode_unlocked: Cell::new(false),
-            game_mode_just_unlocked: Cell::new(false),
-            current_remote_id: Bytes::default(),
-            default_editor_mode: Cell::new(EditorMode::Notepad),
+            workspaces: Default::default(),
+            frame: Default::default(),
+            pages: Default::default(),
+            requests: Default::default(),
+            nav: Default::default(),
+            games: Default::default(),
             settings: Cell::new(Settings::ZERO),
-            editor_tagbar_width: Cell::new(0),
             ext: Ext::default(),
         }
     }
@@ -499,26 +454,26 @@ impl EditorTab {
 impl AppData {
     /// The tab focused last, None when none or closed
     pub fn last_focused(&self) -> Option<Tab> {
-        self.last_focused_editor.borrow().upgrade()
+        self.editors.last_focused_tab.borrow().upgrade()
     }
 
     /// The buffer of the preview's text view, there as long as the window
     pub fn preview_buffer(&self) -> TextBuffer {
-        self.buffer.get().expect("the preview's buffer")
+        self.preview.buffer.get().expect("the preview's buffer")
     }
 
     /// The preview's text view, there as long as the window
     pub fn preview_view(&self) -> gtk4::TextView {
-        self.text_view.get().expect("the preview's text view")
+        self.preview.text_view.get().expect("the preview's text view")
     }
 
     /// The tabs of workspace i (a snapshot). Those of the workspace shown are
-    /// in `editors`, its own list is empty until it is left: never read
-    /// `workspaces[i].editors` alone to reach every open tab
+    /// in `editors.tabs`, its own list is empty until it is left: never read
+    /// `workspaces.layouts[i].editors` alone to reach every open tab
     pub fn workspace_tabs(&self, i: usize) -> Vec<Tab> {
-        let mut tabs = self.workspaces.get(i).map_or_else(Vec::new, |w| w.editors.borrow().clone());
-        if usize::try_from(self.current_ws.get()) == Ok(i) {
-            tabs.extend(self.editors.borrow().iter().cloned());
+        let mut tabs = self.workspaces.layouts.get(i).map_or_else(Vec::new, |w| w.editors.borrow().clone());
+        if usize::try_from(self.workspaces.current.get()) == Ok(i) {
+            tabs.extend(self.editors.tabs.borrow().iter().cloned());
         }
         tabs
     }
@@ -526,12 +481,13 @@ impl AppData {
     /// Whether a list of the application owns tab
     fn owns(&self, tab: &Tab) -> bool {
         let open = |l: &RefCell<Vec<Tab>>| l.borrow().iter().any(|t| Rc::ptr_eq(t, tab));
-        open(&self.editors) || self.workspaces.iter().any(|w| open(&w.editors))
+        open(&self.editors.tabs) || self.workspaces.layouts.iter().any(|w| open(&w.editors))
     }
 
     /// The tab focused last (None, or a tab no list owns: none)
     pub fn set_last_focused(&self, tab: Option<&Tab>) {
-        *self.last_focused_editor.borrow_mut() = tab.filter(|t| self.owns(t)).map_or_else(Weak::new, Rc::downgrade);
+        *self.editors.last_focused_tab.borrow_mut() =
+            tab.filter(|t| self.owns(t)).map_or_else(Weak::new, Rc::downgrade);
     }
 }
 
@@ -567,6 +523,6 @@ impl AppData {
 
     /// The current folder (base_dir; None: none)
     pub fn base_dir_bytes(&self) -> Option<Vec<u8>> {
-        self.base_dir.get()
+        self.explorer.base_dir.get()
     }
 }

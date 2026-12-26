@@ -38,7 +38,7 @@ fn scan(text: &[u8], lang: CodeLang, first_line: i32, cancel: &gio::Cancellable)
 /// listed by the tag bar while the preview's cancellable is the same
 pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_line: i32) {
     let Some(text) = text else { return };
-    let Some(owner) = app.preview_cancellable.get() else { return };
+    let Some(owner) = app.preview.cancellable.get() else { return };
     let lang = code_lang_detect(name, Some(text));
     if !lang.has_scanner() {
         return;
@@ -48,7 +48,7 @@ pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_l
     let worker = gio::spawn_blocking(move || scan(&text, lang, first_line, &cancel));
     glib::MainContext::default().spawn_local(async move {
         let Ok(Some(entries)) = worker.await else { return };
-        if app.preview_cancellable.get().as_ref() == Some(&owner) && !owner.is_cancelled() {
+        if app.preview.cancellable.get().as_ref() == Some(&owner) && !owner.is_cancelled() {
             preview_tagbar_set_outline(app, Some(&owner), Some(Rc::new(entries)));
         }
     });

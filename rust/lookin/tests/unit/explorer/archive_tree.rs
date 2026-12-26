@@ -396,7 +396,7 @@ fn errors() {
 }
 
 fn buffer() -> gtk4::TextBuffer {
-    app().buffer.get().expect("the buffer")
+    app().preview.buffer.get().expect("the buffer")
 }
 
 fn buffer_text() -> String {
@@ -423,7 +423,7 @@ fn resolve() {
     }
     setup();
     let shown = gtk4::TextBuffer::new(None);
-    app().buffer.set(Some(&shown));
+    app().preview.buffer.set(Some(&shown));
     make_main("r.zip");
     let arc = add_archive("r.zip");
     expand(&arc, true);
@@ -490,7 +490,7 @@ fn resolve() {
     assert!(resolve_row(&find(&arc, "x")).is_none());
     wait_ms(300);
     assert_eq!(buffer_text(), "kept");
-    app().buffer.clear();
+    app().preview.buffer.clear();
     drop(shown);
     let za = find(&arc, "a");
     assert!(select(&za));

@@ -63,33 +63,33 @@ fn world_new(mode: EditorMode) -> World {
     REBUILT_EVENTS.set(0);
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
-    app.num_workspaces.set(1);
-    app.workspaces[0].main_frac.set(0.3);
-    app.default_editor_mode.set(mode);
+    app.workspaces.count.set(1);
+    app.workspaces.layouts[0].main_frac.set(0.3);
+    app.editors.default_mode.set(mode);
     let rows = gtk4::SingleSelection::new(Some(gtk4::StringList::new(&["a", "b"])));
     let tree = gtk4::ListView::new(Some(rows), Some(gtk4::SignalListItemFactory::new()));
     tree.set_focusable(true);
-    app.tree_view.set(Some(tree.upcast_ref()));
+    app.explorer.tree_view.set(Some(tree.upcast_ref()));
     let left = gtk4::Box::new(Orientation::Vertical, 0);
     left.set_size_request(100, -1);
     left.append(&tree);
-    app.left_vbox.set(Some(left.upcast_ref()));
+    app.explorer.panel.set(Some(left.upcast_ref()));
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(&text));
+    app.preview.text_view.set(Some(&text));
     let viewer = gtk4::Box::new(Orientation::Vertical, 0);
     viewer.append(&text);
-    app.viewer_box.set(Some(viewer.upcast_ref()));
+    app.preview.panel.set(Some(viewer.upcast_ref()));
     let paned = gtk4::Paned::builder().start_child(&left).end_child(&viewer).hexpand(true).build();
-    app.main_paned.set(Some(&paned));
+    app.frame.main_paned.set(Some(&paned));
     let hbox = gtk4::Box::new(Orientation::Horizontal, 0);
-    app.workspace_hbox.set(Some(hbox.upcast_ref()));
+    app.frame.hbox.set(Some(hbox.upcast_ref()));
     // A field first: where GTK would put the focus left by the panel
     hbox.append(&gtk4::Entry::new());
     hbox.append(&paned);
     hbox.append(&create_help_panel(app));
     let win = window(&hbox);
     win.set_default_size(1000, 700);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     paned.set_position(400);
     settle();
     World { app, win }
@@ -102,7 +102,7 @@ fn world_free(w: &World) {
 }
 
 fn help(app: App) -> Widget {
-    app.help_window.get().expect("the panel")
+    app.frame.help_window.get().expect("the panel")
 }
 
 fn field(app: App) -> SearchEntry {
@@ -160,7 +160,7 @@ fn sheet_case() {
     let none = sheet(app);
     assert_eq!(none, "No shortcut holds every word of the filter\n");
     // Emacs: its keys, the title says so once shown again
-    app.default_editor_mode.set(EditorMode::Orgmode);
+    app.editors.default_mode.set(EditorMode::Orgmode);
     toggle_help_panel(app);
     settle();
     assert!(visible(help(app)));
@@ -185,7 +185,7 @@ fn toggle() {
     assert!(visible(help(app)));
     assert_eq!(LAYOUT_EVENTS.get(), 1);
     assert_eq!(REBUILT_EVENTS.get(), 1);
-    assert!((app.workspaces[0].main_frac.get() - 0.4).abs() <= 0.01);
+    assert!((app.workspaces.layouts[0].main_frac.get() - 0.4).abs() <= 0.01);
     assert!(focus(w) == Some(help(app)));
     // Ctrl+F: the filter field; Enter there: back to the panel
     assert!(press(app, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK));
@@ -199,14 +199,14 @@ fn toggle() {
     // ?: closed, the focus to the explorer
     assert!(press(app, gdk::GDK_KEY_question, 0));
     assert!(!visible(help(app)));
-    assert!(focus_in(&w.win, app.tree_view.get().unwrap()));
+    assert!(focus_in(&w.win, app.explorer.tree_view.get().unwrap()));
     // Explorer hidden: the focus to the viewer, on Escape
-    app.left_vbox.get().unwrap().set_visible(false);
+    app.explorer.panel.get().unwrap().set_visible(false);
     toggle_help_panel(app);
     settle();
     assert!(press(app, gdk::GDK_KEY_Escape, 0));
     assert!(!visible(help(app)));
-    assert!(focus(w) == app.text_view.widget());
+    assert!(focus(w) == app.preview.text_view.widget());
     // The close button
     toggle_help_panel(app);
     settle();

@@ -62,32 +62,32 @@ fn settle() {
 
 fn world_new() -> World {
     let app = app_new();
-    app.num_workspaces.set(2);
-    app.current_ws.set(0);
-    app.default_editor_mode.set(EditorMode::Notepad);
+    app.workspaces.count.set(2);
+    app.workspaces.current.set(0);
+    app.editors.default_mode.set(EditorMode::Notepad);
     app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(&text));
-    app.buffer.set(Some(&text.buffer()));
+    app.preview.text_view.set(Some(&text));
+    app.preview.buffer.set(Some(&text.buffer()));
     let viewer = viewer_box(app);
     let nb = notebook(app);
     label_page(&nb, "preview", "Preview");
     label_page(&nb, "other", "Other");
     viewer.append(&text);
     let editors = gtk4::Box::new(Orientation::Vertical, 0);
-    app.editor_box.set(Some(editors.upcast_ref()));
+    app.editors.panel.set(Some(editors.upcast_ref()));
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     bx.append(&viewer);
     bx.append(&editors);
     let win = window(window_overlay_new(Some(bx.upcast_ref())));
     win.set_default_size(900, 700);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     settle();
     World { app, win }
 }
 
 fn world_free(w: &World) {
-    for ws in &w.app.workspaces[..2] {
+    for ws in &w.app.workspaces.layouts[..2] {
         ws.launcher_pages.clear();
     }
     w.win.destroy();
@@ -193,8 +193,8 @@ fn open() {
     settle();
     assert_eq!(nb.n_pages(), 3);
     assert!(launcher_at(app, 1).is_none());
-    assert_eq!(app.editors.borrow().len(), 1);
-    let tab = app.editors.borrow()[0].clone();
+    assert_eq!(app.editors.tabs.borrow().len(), 1);
+    let tab = app.editors.tabs.borrow()[0].clone();
     assert_eq!(tab.mode.get(), EditorMode::Vim);
     assert_eq!(nb.page_num(&tab.container.get().unwrap()), Some(1));
     assert_eq!(nb.current_page(), Some(1));
@@ -210,13 +210,13 @@ fn open() {
     if !browser_available() {
         list.emit_by_name::<()>("activate", &[&7u32]);
         settle();
-        assert_eq!(app.editors.borrow().len(), 2);
+        assert_eq!(app.editors.tabs.borrow().len(), 2);
         assert!(launcher_at(app, 3).is_none());
         assert_eq!(nb.current_page(), Some(3));
     }
     // An editor notebook: the tab goes there
     let enb = new_notebook(app);
-    app.editor_box.get().and_downcast::<gtk4::Box>().unwrap().append(&enb);
+    app.editors.panel.get().and_downcast::<gtk4::Box>().unwrap().append(&enb);
     settle();
     launcher_tab_open_in(app, &enb);
     settle();
@@ -226,7 +226,7 @@ fn open() {
 }
 
 fn ws(app: App, i: usize) -> &'static VirtualLayout {
-    &app.workspaces[i]
+    &app.workspaces.layouts[i]
 }
 
 /// A middle click released on a tab label
@@ -256,7 +256,7 @@ fn workspaces() {
     settle();
     assert_eq!(nb.n_pages(), 4);
     // close_shown: the current one only, when the focus is in it or not
-    app.text_view.get().unwrap().grab_focus();
+    app.preview.text_view.get().unwrap().grab_focus();
     nb.set_current_page(Some(0));
     settle();
     assert!(!close_shown(app));
@@ -267,11 +267,11 @@ fn workspaces() {
     launcher_tab_open_in(app, &nb);
     settle();
     // Hidden: both go aside; shown: back at their places
-    launcher_tab_workspace_hidden(&app.notebook, ws(app, 0));
+    launcher_tab_workspace_hidden(&app.frame.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 2);
     assert_eq!(ws(app, 0).launcher_pages.len(), 2);
-    launcher_tab_workspace_shown(&app.notebook, ws(app, 0));
+    launcher_tab_workspace_shown(&app.frame.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 4);
     assert!(launcher_at(app, 2).is_some());
@@ -280,10 +280,10 @@ fn workspaces() {
     // Removed: another workspace's tabs only; the current workspace's tabs go
     launcher_tab_workspace_removed(app, ws(app, 1));
     assert_eq!(nb.n_pages(), 4);
-    launcher_tab_workspace_hidden(&app.notebook, ws(app, 0));
+    launcher_tab_workspace_hidden(&app.frame.notebook, ws(app, 0));
     launcher_tab_workspace_removed(app, ws(app, 0));
     assert!(no_pages(app));
-    launcher_tab_workspace_shown(&app.notebook, ws(app, 0));
+    launcher_tab_workspace_shown(&app.frame.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 2);
     // A middle click on the label closes it

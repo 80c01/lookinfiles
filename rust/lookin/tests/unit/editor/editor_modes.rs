@@ -120,12 +120,12 @@ fn wait_ms(ms: u64) {
 fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
     let dir = tmp_dir("test-editor-modes-XXXXXX");
     let app = app_new();
-    app.base_dir.set(dir.to_str().map(str::as_bytes));
+    app.explorer.base_dir.set(dir.to_str().map(str::as_bytes));
     app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
     app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     let win = Window::new();
     win.set_default_size(600, 300);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let nb = Notebook::new();
     win.set_child(Some(&nb));
     let t = crate::support::editor::tab_new(app, None);
@@ -156,7 +156,7 @@ fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
     nb.append_page(&container, Some(&tab_label));
     nb.append_page(&Label::new(Some("third")), None::<&Widget>);
     t.nb.set(Some(&nb));
-    list_set(&app.editors, std::slice::from_ref(&t));
+    list_set(&app.editors.tabs, std::slice::from_ref(&t));
     editor_modes_init_watch_hooks();
     editor_modes_init_tab(app, &t);
     win.present();
@@ -173,8 +173,8 @@ fn world_free(w: World) {
     wait_ms(10);
     w.tab.path.clear();
     w.tab.name.clear();
-    w.app.editors.borrow_mut().clear();
-    w.app.base_dir.clear();
+    w.app.editors.tabs.borrow_mut().clear();
+    w.app.explorer.base_dir.clear();
     let _ = std::fs::remove_dir_all(&w.dir);
 }
 
@@ -573,7 +573,7 @@ fn save_as_case() {
     buffer(&t).set_modified(true);
     // Relative without a path: as the C did, by the base folder taken as a
     // file (in its parent folder)
-    w.app.base_dir.set(Some(d(&["base"]).as_bytes()));
+    w.app.explorer.base_dir.set(Some(d(&["base"]).as_bytes()));
     assert!(save_as(w.app, &t, "a.txt"));
     let a = d(&["a.txt"]);
     assert_eq!(file_text(&a).as_deref(), Some("body"));
@@ -634,8 +634,8 @@ fn file_text_case() {
     stranger.buffer.set(Some(&strange));
     let po: Tab = other.clone();
     let ps: Tab = stranger.clone();
-    list_push(&w.app.editors, &po);
-    list_push(&w.app.editors, &ps);
+    list_push(&w.app.editors.tabs, &po);
+    list_push(&w.app.editors.tabs, &ps);
     editor_modes_apply_mode(no_events(), &t, EditorMode::Vim);
     t.final_break.set(Some(""));
     t.line_ending.set(Some("Windows (CRLF)"));
@@ -648,8 +648,8 @@ fn file_text_case() {
     set_text(&w, "");
     assert_eq!(file_text_of(&t), "");
     assert!(t.final_break.get().is_none());
-    list_remove(&w.app.editors, &po);
-    list_remove(&w.app.editors, &ps);
+    list_remove(&w.app.editors.tabs, &po);
+    list_remove(&w.app.editors.tabs, &ps);
     world_free(w);
 }
 
@@ -949,9 +949,9 @@ fn claims_cancel() {
     let taken = t.mode_state_take().expect("a state");
     assert!(!claims(&w, gd::GDK_KEY_Right, alt));
     t.mode_state_put(taken);
-    w.app.window.clear();
+    w.app.frame.window.clear();
     assert!(!claims(&w, gd::GDK_KEY_Right, alt));
-    w.app.window.set(Some(&w.win));
+    w.app.frame.window.set(Some(&w.win));
     // Vim's keys (Ctrl+R: redo): claimed in Vim only
     editor_modes_apply_mode(no_events(), &t, EditorMode::Vim);
     assert!(claims(&w, gd::GDK_KEY_r, gd::GDK_CONTROL_MASK));

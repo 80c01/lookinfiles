@@ -157,7 +157,7 @@ fn setup() {
         return;
     }
     let app = app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     app.settings.set(Settings::default());
     let tab = tab_new(None, None);
     let view = gtk4::TextView::new();
@@ -168,7 +168,7 @@ fn setup() {
     let win = Window::builder().default_width(820).default_height(610).build();
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     win.present();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     app_events_subscribe(app, AppEvent::Quit, Some(on_quit));
     WORLD.set(Some(World { app, win, tab }));
     glib::timeout_add_local(Duration::from_millis(10), || {
@@ -180,7 +180,7 @@ fn setup() {
 fn set_tab(present: bool, mode: EditorMode) {
     let World { app, tab, .. } = world();
     app.set_last_focused(present.then_some(&tab));
-    *app.editors.borrow_mut() = if present { vec![tab.clone()] } else { Vec::new() };
+    *app.editors.tabs.borrow_mut() = if present { vec![tab.clone()] } else { Vec::new() };
     tab.mode.set(mode);
 }
 

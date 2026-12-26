@@ -161,21 +161,21 @@ fn setup() {
     }
     clear_events();
     let app = app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     search_init(app);
     with_tree(app);
     tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
     let viewer = viewer_box(app);
     viewer.append(&text_view(app));
     let left = gtk4::Box::new(Orientation::Vertical, 0);
-    app.left_vbox.set(Some(left.upcast_ref()));
+    app.explorer.panel.set(Some(left.upcast_ref()));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_size_request(200, 200);
-    scroll.set_child(app.tree_view.get().as_ref());
+    scroll.set_child(app.explorer.tree_view.get().as_ref());
     left.append(&scroll);
     let terminal = Label::new(Some("terminal"));
     terminal.set_visible(false);
-    app.term_scroll.set(Some(terminal.upcast_ref()));
+    app.frame.terminal.set(Some(terminal.upcast_ref()));
     let panels = gtk4::Box::new(Orientation::Horizontal, 0);
     panels.append(&left);
     panels.append(&viewer);
@@ -190,12 +190,12 @@ fn setup() {
     let win = Window::builder().default_width(1200).default_height(400).build();
     win.set_child(Some(&window_overlay_new(Some(outer.upcast_ref()))));
     win.present();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(update_path_label));
-    app.sidebar_view.set(SidebarView::Files);
+    app.explorer.view.set(SidebarView::Files);
     WORLD.set(Some(World { app, win, bar, split }));
     go(&home());
     spin(50);
@@ -206,7 +206,7 @@ fn update() {
 }
 
 fn base_dir() -> Option<String> {
-    text(&app().base_dir)
+    text(&app().explorer.base_dir)
 }
 
 fn label() {
@@ -215,20 +215,20 @@ fn label() {
     }
     setup();
     go(&home());
-    app().sort_mode.set(SortMode::Size);
-    app().show_hidden.set(true);
+    app().explorer.sort_mode.set(SortMode::Size);
+    app().explorer.show_hidden.set(true);
     clear_events();
     update();
     let want = format!("Directory: {}   [sort: size] [hidden: on] [view: files]", home());
     assert_eq!(label_text(path_label()), want);
     assert!(!visible(path_label()));
     assert_eq!(events(), "[status][layout]");
-    app().sidebar_view.set(SidebarView::Bookmarks);
-    app().sort_mode.set(SortMode::Name);
-    app().show_hidden.set(false);
+    app().explorer.view.set(SidebarView::Bookmarks);
+    app().explorer.sort_mode.set(SortMode::Name);
+    app().explorer.show_hidden.set(false);
     update();
     assert!(label_text(path_label()).ends_with("[sort: name] [hidden: off] [view: bookmarks]"));
-    app().sidebar_view.set(SidebarView::Files);
+    app().explorer.view.set(SidebarView::Files);
     update();
 }
 
@@ -253,9 +253,9 @@ fn breadcrumbs() {
     click(home_crumb);
     assert_eq!(base_dir(), Some(home()));
     // From bookmarks: back to the files view, even on the same folder
-    app().sidebar_view.set(SidebarView::Bookmarks);
+    app().explorer.view.set(SidebarView::Bookmarks);
     click(last(crumbs()));
-    assert_eq!(app().sidebar_view.get(), SidebarView::Files);
+    assert_eq!(app().explorer.view.get(), SidebarView::Files);
     // Outside home: from /, a deep one collapsed
     let outside = root().join("o1/o2/o3/o4/o5/o6");
     go(outside.to_str().unwrap());
@@ -281,25 +281,25 @@ fn pills() {
     // Explorer hidden, the preview focused
     clear_events();
     click(&files);
-    assert!(!visible(app.left_vbox.get().unwrap()));
+    assert!(!visible(app.explorer.panel.get().unwrap()));
     assert!(!has_class(&files, "pill-active"));
-    assert!(focus(&world().win) == app.text_view.widget());
+    assert!(focus(&world().win) == app.preview.text_view.widget());
     assert!(events().contains("[rebuilt]"));
     // The preview is the last panel: kept
     click(&preview);
-    assert!(visible(app.viewer_box.get().unwrap()));
+    assert!(visible(app.preview.panel.get().unwrap()));
     // Explorer back, focused; then the preview hidden
     click(&files);
-    assert!(visible(app.left_vbox.get().unwrap()));
-    assert!(focus_in(&world().win, app.tree_view.get().unwrap()));
+    assert!(visible(app.explorer.panel.get().unwrap()));
+    assert!(focus_in(&world().win, app.explorer.tree_view.get().unwrap()));
     click(&preview);
-    assert!(!visible(app.viewer_box.get().unwrap()));
+    assert!(!visible(app.preview.panel.get().unwrap()));
     assert!(!has_class(&preview, "pill-active"));
     // The explorer is the last panel: kept
     click(&files);
-    assert!(visible(app.left_vbox.get().unwrap()));
+    assert!(visible(app.explorer.panel.get().unwrap()));
     click(&preview);
-    assert!(visible(app.viewer_box.get().unwrap()));
+    assert!(visible(app.preview.panel.get().unwrap()));
     // Split and swap: no tab, hidden
     update();
     let split = world().split;
@@ -324,19 +324,19 @@ fn mode() {
     let pop = popover_of(&mode).expect("the menu");
     assert_eq!(texts(&pop), "Global Mode Notepad Emacs Vim");
     assert!(has_class(nth::<Button>(&pop, 0), "menu-item-current"));
-    app.nav_prefix.set(NavPrefix::CtrlW);
+    app.nav.prefix.set(NavPrefix::CtrlW);
     click(nth::<Button>(&pop, 2));
-    assert_eq!(app.default_editor_mode.get(), EditorMode::Vim);
-    assert_eq!(app.nav_prefix.get(), NavPrefix::None);
+    assert_eq!(app.editors.default_mode.get(), EditorMode::Vim);
+    assert_eq!(app.nav.prefix.get(), NavPrefix::None);
     drop(pop);
     spin(100); // unparented at idle once closed
     assert!(popover_of(&mode).is_none());
     assert_eq!(texts(&mode), "Vim");
     // Changed elsewhere: the pill follows
-    app.default_editor_mode.set(EditorMode::Emacs);
+    app.editors.default_mode.set(EditorMode::Emacs);
     update();
     assert_eq!(texts(&mode), "Emacs");
-    app.default_editor_mode.set(EditorMode::Notepad);
+    app.editors.default_mode.set(EditorMode::Notepad);
     update();
 }
 

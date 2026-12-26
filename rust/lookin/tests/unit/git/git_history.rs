@@ -53,7 +53,7 @@ fn view() {
     let w = &h.widget();
     w.set_size_request(900, 600);
     let win = window(w);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     let cv = &nth::<gtk4::ColumnView>(w, 0);
     let sel: &gtk4::SingleSelection = &to::<gtk4::ColumnView>(&cv).model().and_downcast().unwrap();
     assert!(gv::has_label(w, "Select a commit to view diff"));

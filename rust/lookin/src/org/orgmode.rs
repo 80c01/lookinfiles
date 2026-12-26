@@ -194,8 +194,8 @@ fn org_preview(app: App) -> bool {
 /// The preview's text view and buffer, None if not built
 fn preview_view(app: App) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
     {
-        let view = app.text_view.get()?.downcast().ok()?;
-        Some((view, app.buffer.get()?))
+        let view = app.preview.text_view.get()?.downcast().ok()?;
+        Some((view, app.preview.buffer.get()?))
     }
 }
 
@@ -226,7 +226,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
     if let Some(target) = &info.link_target {
         if target.contains("://") {
             let launcher = gtk4::UriLauncher::new(target);
-            let window: Option<gtk4::Window> = app.window.get().and_downcast();
+            let window: Option<gtk4::Window> = app.frame.window.get().and_downcast();
             launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
             return true;
         } else if std::path::Path::new(target).exists() {
@@ -269,7 +269,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: Key, state: ModifierType) -> 
         return false;
     }
     let plain = !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK);
-    let cursor_info = || app.buffer.get().and_then(|buffer| cursor_line_info(&buffer));
+    let cursor_info = || app.preview.buffer.get().and_then(|buffer| cursor_line_info(&buffer));
 
     // Shift+Tab: Global Visibility Cycling
     if keyval == Key::ISO_Left_Tab || (keyval == Key::Tab && state.contains(ModifierType::SHIFT_MASK)) {

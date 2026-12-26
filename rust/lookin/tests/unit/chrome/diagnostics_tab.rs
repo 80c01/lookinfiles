@@ -101,7 +101,7 @@ fn fini() {
 }
 
 fn page_of(app: App) -> Widget {
-    app.diagnostics_page.get().expect("the Diagnostics page")
+    app.pages.diagnostics.get().expect("the Diagnostics page")
 }
 
 fn header(app: App) -> Widget {
@@ -161,7 +161,7 @@ struct World {
 
 fn world_new() -> World {
     let app = app_new();
-    app.base_dir.set(Some(dir().join("proj").as_os_str().as_encoded_bytes()));
+    app.explorer.base_dir.set(Some(dir().join("proj").as_os_str().as_encoded_bytes()));
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     let viewer = viewer_box(app);
     let nb = notebook(app);
@@ -169,10 +169,10 @@ fn world_new() -> World {
     nb.append_page(&page("preview"), None::<&Widget>);
     let refs = page("refs");
     nb.append_page(&refs, None::<&Widget>);
-    app.refs_page.set(Some(refs.upcast_ref()));
+    app.pages.refs.set(Some(refs.upcast_ref()));
     let help = page("help");
     nb.append_page(&help, None::<&Widget>);
-    app.help_page.set(Some(help.upcast_ref()));
+    app.pages.help.set(Some(help.upcast_ref()));
     nb.append_page(&page("other"), None::<&Widget>);
     viewer.set_visible(false);
     viewer.set_size_request(900, 900);
@@ -180,14 +180,14 @@ fn world_new() -> World {
     bx.append(&gtk4::Entry::new());
     bx.append(&viewer);
     let win = window(&bx);
-    app.window.set(Some(&win));
-    app.num_workspaces.set(2);
+    app.frame.window.set(Some(&win));
+    app.workspaces.count.set(2);
     World { app, win }
 }
 
 fn world_free(w: World) {
     let app = w.app;
-    for ws in &app.workspaces[..2] {
+    for ws in &app.workspaces.layouts[..2] {
         ws.diagnostics_page.clear();
     }
     w.win.destroy();
@@ -221,7 +221,7 @@ fn local() {
     CHROME_EVENTS.set(0);
     show(app, Some("c"));
     assert!(is_open(app));
-    assert!(visible(app.viewer_box.get().unwrap()));
+    assert!(visible(app.preview.panel.get().unwrap()));
     assert_eq!(CHROME_EVENTS.get(), 2); // inserted, then the viewer shown
                                         // After the References and Help pages
     assert_eq!(nb.page_num(&page_of(app)), Some(3));
@@ -277,7 +277,7 @@ fn local() {
     nb.set_current_page(Some(3));
     spin(100);
     assert!(close_shown(app));
-    assert!(!app.diagnostics_page.is_set());
+    assert!(!app.pages.diagnostics.is_set());
     assert!(!is_open(app));
     assert_eq!(nb.n_pages(), 4);
     world_free(w);
@@ -298,7 +298,7 @@ fn machine(app: App, id: &str, host: &str, connected: bool) {
 }
 
 fn set_remote(app: App, id: &str) {
-    app.current_remote_id.set(Some(id.as_bytes()));
+    app.explorer.remote_id.set(Some(id.as_bytes()));
 }
 
 fn drop_down(app: App) -> DropDown {
@@ -356,7 +356,7 @@ fn remote() {
 }
 
 fn ws(app: App, i: usize) -> &'static VirtualLayout {
-    &app.workspaces[i]
+    &app.workspaces.layouts[i]
 }
 
 fn workspaces() {
@@ -369,14 +369,14 @@ fn workspaces() {
     show(app, None);
     wait_checked(app);
     let page = page_of(app);
-    app.current_ws.set(0);
+    app.workspaces.current.set(0);
     diagnostics_tab_workspace_hidden(app, ws(app, 0));
-    assert!(!app.diagnostics_page.is_set());
+    assert!(!app.pages.diagnostics.is_set());
     assert!(ws(app, 0).diagnostics_page.get().as_ref() == Some(&page));
     assert_eq!(nb.page_num(&page), None);
     assert!(!is_open(app));
     diagnostics_tab_workspace_shown(app, ws(app, 1)); // none there
-    assert!(!app.diagnostics_page.is_set());
+    assert!(!app.pages.diagnostics.is_set());
     diagnostics_tab_workspace_shown(app, ws(app, 0));
     assert!(page_of(app) == page);
     assert!(!ws(app, 0).diagnostics_page.is_set());
@@ -386,19 +386,19 @@ fn workspaces() {
     assert!(page_of(app) == page);
     drop(page);
     diagnostics_tab_workspace_removed(app, ws(app, 0));
-    assert!(!app.diagnostics_page.is_set());
+    assert!(!app.pages.diagnostics.is_set());
     assert_eq!(nb.n_pages(), 4);
     // The close button and the label's middle click
     show(app, None);
     wait_checked(app);
     click(close_button(app));
-    assert!(!app.diagnostics_page.is_set());
+    assert!(!app.pages.diagnostics.is_set());
     show(app, None);
     wait_checked(app);
     let label = nb.tab_label(&page_of(app)).unwrap();
     for gesture in controllers::<gtk4::GestureClick>(label) {
         release(&gesture, 1, 2.0, 2.0);
     }
-    assert!(!app.diagnostics_page.is_set());
+    assert!(!app.pages.diagnostics.is_set());
     world_free(w);
 }

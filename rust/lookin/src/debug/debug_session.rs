@@ -231,7 +231,7 @@ fn on_buffer_changed(app: App, buffer: &gtk4::TextBuffer) {
 impl DebugSession {
     fn buffer_path(&self, buffer: &gtk4::TextBuffer) -> Option<Vec<u8>> {
         let want: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
-        let open = self.app.editors.borrow().clone(); // no borrow held in the loop
+        let open = self.app.editors.tabs.borrow().clone(); // no borrow held in the loop
         for t in open {
             if t.buffer.ptr() == want {
                 return t.path.get();

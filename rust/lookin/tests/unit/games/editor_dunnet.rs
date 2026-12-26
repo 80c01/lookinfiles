@@ -43,7 +43,7 @@ fn world_init() -> World {
     nb.set_size_request(600, 400);
     nb.append_page(&gtk4::Label::new(Some("preview")), Some(&gtk4::Label::new(Some("Preview"))));
     let win = window(&nb);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     World { app, win }
 }
 

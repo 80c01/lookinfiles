@@ -108,7 +108,7 @@ fn open() {
     let p: &CanvasPage = &t.page;
     let ui = p.ui();
     let app = t.app;
-    assert_eq!(app.canvas_pages.len() as u32, 1);
+    assert_eq!(app.pages.canvas.len() as u32, 1);
     assert_eq!(label_text(&ui.title), "Note");
     assert_eq!(label_text(&ui.tab_text), "Note");
     assert_eq!(ui.tab_text.width_chars(), 4);
@@ -122,7 +122,7 @@ fn open() {
     let long_title = "A canvas note with a very long name";
     let again = open_note(app, &t.dir, Some(long_title));
     assert!(again == root(p));
-    assert_eq!(app.canvas_pages.len() as u32, 1);
+    assert_eq!(app.pages.canvas.len() as u32, 1);
     assert_eq!(label_text(&ui.title), long_title);
     assert_eq!(ui.tab_text.width_chars(), 24);
     assert_eq!(tooltip(&ui.tab_label).as_deref(), Some(long_title));
@@ -137,7 +137,7 @@ fn open() {
     let other = note(&t, "other", 5);
     let r2 = open_note(app, &other, Some("Other"));
     assert!(r2 != root(p));
-    assert_eq!(app.canvas_pages.len() as u32, 2);
+    assert_eq!(app.pages.canvas.len() as u32, 2);
     // The empty page grabs the focus on its surface
     assert!(CanvasPage::of(&r2).is_some());
     page_test_close(t);
@@ -199,7 +199,7 @@ fn save_close() {
     // close_path of the folder holding it: saved and closed
     p.move_selected(8, 0);
     assert!(canvas_view_close_path(app, b));
-    assert_eq!(app.canvas_pages.len() as u32, 0);
+    assert_eq!(app.pages.canvas.len() as u32, 0);
     assert_eq!(notebook(app).n_pages(), 0);
     assert!(!canvas_view_close_path(app, b));
     page_test_close(t);
@@ -214,7 +214,7 @@ fn close_shown() {
     // The focus nowhere: the notebook's current page
     RootExt::set_focus(&t.win, None::<&Widget>);
     assert!(canvas_view_close_shown(app));
-    assert_eq!(app.canvas_pages.len() as u32, 0);
+    assert_eq!(app.pages.canvas.len() as u32, 0);
     assert!(!canvas_view_close_shown(app));
     page_test_close(t);
 }
@@ -249,7 +249,7 @@ fn close_unsaved() {
     assert!(!canvas_view_confirm_close(app));
     source.remove();
     assert_eq!(ASKED.get(), 2);
-    assert_eq!(app.canvas_pages.len(), 1);
+    assert_eq!(app.pages.canvas.len(), 1);
     assert!(t.page.dirty.get() && !t.page.closed.get());
     // Close Without Saving
     let source = answer(&t, ResponseType::Ok);
@@ -259,7 +259,7 @@ fn close_unsaved() {
     assert_expected_messages();
     source.remove();
     assert_eq!(ASKED.get(), 4);
-    assert_eq!(app.canvas_pages.len(), 0);
+    assert_eq!(app.pages.canvas.len(), 0);
     page_test_close(t);
 }
 
@@ -270,9 +270,9 @@ fn workspaces() {
     let mut t = open_page();
     let p = t.page.clone();
     let app = t.app;
-    app.num_workspaces.set(2);
-    app.current_ws.set(0);
-    let ws = &app.workspaces[0];
+    app.workspaces.count.set(2);
+    app.workspaces.current.set(0);
+    let ws = &app.workspaces.layouts[0];
     // Hidden: out of the notebook, kept by the workspace in tab order
     let second = note(&t, "second", 5);
     let root2 = open_note(app, &second, Some("Second"));
@@ -283,7 +283,7 @@ fn workspaces() {
     }
     drop(q);
     page_test_run(30);
-    canvas_view_workspace_hidden(&app.notebook, ws);
+    canvas_view_workspace_hidden(&app.frame.notebook, ws);
     assert_eq!(nb.n_pages(), 0);
     assert!(!ws.canvas_pages.is_empty());
     assert!(ws.canvas_pages.snapshot() == [root(&p), root2]);
@@ -292,7 +292,7 @@ fn workspaces() {
     assert!(canvas_view_close_path(app, second.to_str().unwrap().as_bytes()));
     assert_eq!(ws.canvas_pages.len() as u32, 1);
     // Shown: back, with its tab
-    canvas_view_workspace_shown(&app.notebook, ws);
+    canvas_view_workspace_shown(&app.frame.notebook, ws);
     assert!(ws.canvas_pages.is_empty());
     assert_eq!(nb.n_pages(), 1);
     let r = root(&p);
@@ -301,7 +301,7 @@ fn workspaces() {
     assert!(nb.tab_is_detachable(&r));
     // Opened from another workspace: the hidden page closes, a new one
     // opens
-    canvas_view_workspace_hidden(&app.notebook, ws);
+    canvas_view_workspace_hidden(&app.frame.notebook, ws);
     let it = item(&t, 0);
     it.borrow_mut().x += 8;
     p.dirty.set(true);
@@ -398,7 +398,7 @@ fn actions() {
     label_page(&notebook(t.app), "other", "other");
     release(&middle, 1, 1.0, 1.0);
     page_test_run(30);
-    assert_eq!(t.app.canvas_pages.len() as u32, 0);
+    assert_eq!(t.app.pages.canvas.len() as u32, 0);
     assert_eq!(notebook(t.app).n_pages(), 1);
     page_test_close(t);
 }

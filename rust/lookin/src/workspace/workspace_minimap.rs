@@ -35,12 +35,12 @@ const MAX_WS: i32 = MAX_VIRTUAL_LAYOUTS as i32;
 
 /// The number of workspaces and the current one
 fn counts(app: App) -> (i32, i32) {
-    (app.num_workspaces.get(), app.current_ws.get())
+    (app.workspaces.count.get(), app.workspaces.current.get())
 }
 
 /// Workspace idx of the application
 fn ws_at(app: App, idx: i32) -> &'static VirtualLayout {
-    &app.workspaces[idx as usize]
+    &app.workspaces.layouts[idx as usize]
 }
 
 /// The minimap of the application, None before create_workspace_minimap()
@@ -213,7 +213,7 @@ fn draw_minimap(app: App, cr: &cairo::Context, height: i32) {
     }
 }
 
-/// Returns 0..num_workspaces-1 for a workspace cell, num_workspaces for '+', if any
+/// Returns 0..num_workspaces-1 for a workspace cell, workspaces.count for '+', if any
 fn ws_index_at_x(app: App, x: f64) -> Option<i32> {
     let (num, _) = counts(app);
     for i in 0..num {

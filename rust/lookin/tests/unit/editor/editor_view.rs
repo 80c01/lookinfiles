@@ -84,7 +84,7 @@ fn tab_new(app: App, name: &str, mode: EditorMode, b: &TextBuffer) -> Tab {
     t.mode.set(mode);
     let container = editor_view_build(app, &t, b);
     HELD.with_borrow_mut(|h| h.push((Rc::downgrade(&t), container, b.clone())));
-    list_push(&app.editors, &t);
+    list_push(&app.editors.tabs, &t);
     t
 }
 
@@ -95,7 +95,7 @@ fn tab_drop(t: &Tab) {
 }
 
 fn remove_tab(app: App, t: &Tab) {
-    list_remove(&app.editors, t);
+    list_remove(&app.editors.tabs, t);
 }
 
 fn tab_free(app: App, t: Tab) {
@@ -189,7 +189,7 @@ fn build() {
     assert!(t.view_insert.is_set());
     assert!(!t.view_passive.get());
     assert!(Rc::ptr_eq(&t.active_view(), &t));
-    assert!(editor_view_twin(&app.editors, &t).is_none());
+    assert!(editor_view_twin(&app.editors.tabs, &t).is_none());
     assert!(capture::<EventControllerKey>(&t).is_some());
     assert!(capture::<EventControllerLegacy>(&t).is_some());
     // A new view watched from the start (not following the cursor)
@@ -231,8 +231,8 @@ fn split() {
     assert_eq!(offset_of(b, &c.view_insert.get().unwrap()), 3);
     assert_eq!(offset_of(b, &c.view_bound.get().unwrap()), 5);
     assert!(Rc::ptr_eq(&c.active_view(), &a));
-    assert!(is_tab(editor_view_twin(&app.editors, &a), &c));
-    assert!(is_tab(editor_view_twin(&app.editors, &c), &a));
+    assert!(is_tab(editor_view_twin(&app.editors.tabs, &a), &c));
+    assert!(is_tab(editor_view_twin(&app.editors.tabs, &c), &a));
     // No view with the cursor recorded: the tab itself
     set_active(b, None);
     assert!(Rc::ptr_eq(&c.active_view(), &c));

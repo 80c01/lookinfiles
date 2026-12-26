@@ -195,12 +195,12 @@ pub fn remote_rescan(app: App) {
 /// the given type ("remote" or "remote_folder") and id, else the first row
 pub(crate) fn remote_refresh_select(app: App, select: Option<(&str, &[u8])>) {
     let Some(tree) = tree_nav_tree(app) else { return };
-    if app.sidebar_view.get() != SidebarView::Remote {
+    if app.explorer.view.get() != SidebarView::Remote {
         return;
     }
     // A pending directory scan would overwrite the remote listing
     cancel_dir_scan(app);
-    app.dir_scan_pending.set(false);
+    app.explorer.scan_pending.set(false);
 
     block_selection_handler(app, true);
     tree.clear();
@@ -227,7 +227,7 @@ pub(crate) fn remote_refresh_select(app: App, select: Option<(&str, &[u8])>) {
 }
 
 fn refresh(app: App) {
-    if tree_nav_tree(app).is_none() || app.sidebar_view.get() != SidebarView::Remote {
+    if tree_nav_tree(app).is_none() || app.explorer.view.get() != SidebarView::Remote {
         return;
     }
     let sel = tree_nav_selected_row(app).map(|s| (s.type_name(), s.path_bytes()));
@@ -311,7 +311,7 @@ pub fn remote_toggle_collapse_expand(app: App) {
 
 /// The main window of the application
 fn app_window(app: App) -> Option<gtk4::Window> {
-    app.window.get().and_then(|w| w.downcast().ok())
+    app.frame.window.get().and_then(|w| w.downcast().ok())
 }
 
 /// A dialog with its title and buttons (label, response)
@@ -776,7 +776,7 @@ pub fn remote_disconnect_machine(app: App, id: &[u8]) -> bool {
     machine_containers_forget(id.as_deref());
     rm.borrow_mut().is_connected = false;
 
-    let current = app.current_remote_id.get();
+    let current = app.explorer.remote_id.get();
     if current == id {
         set_current_remote(app, None);
         // Fall back to home directory

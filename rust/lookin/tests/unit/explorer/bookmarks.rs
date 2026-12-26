@@ -105,7 +105,7 @@ fn on_chrome(_app: App) {
 }
 
 fn on_open_ws(app: App) {
-    let target = crate::support::text(&app.session_open_target).as_deref().unwrap_or("(null)").to_string();
+    let target = crate::support::text(&app.requests.session_open).as_deref().unwrap_or("(null)").to_string();
     calls_push(&format!("[open ws {target}]"));
 }
 
@@ -262,7 +262,7 @@ fn setup(xml: Option<&str>) {
     if APP.get().is_none() {
         let app = app_new();
         APP.set(Some(app));
-        app.num_workspaces.set(1);
+        app.workspaces.count.set(1);
         with_tree(app);
         tree().connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
         keep(text_view(app));
@@ -271,7 +271,7 @@ fn setup(xml: Option<&str>) {
         let win = Window::builder().default_width(600).default_height(900).build();
         win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
         win.present();
-        app.window.set(Some(&win));
+        app.frame.window.set(Some(&win));
         app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
         app_events_subscribe(app, AppEvent::OpenWorkspaceBookmark, Some(on_open_ws));
         glib::timeout_add_local(Duration::from_millis(20), move || {
@@ -284,8 +284,8 @@ fn setup(xml: Option<&str>) {
     bookmarks_free(app);
     write_config("bookmarks", None);
     write_config("bookmarks.xml", xml);
-    app.base_dir.set(Some(ROOT.with_borrow(String::clone).as_bytes()));
-    app.sidebar_view.set(SidebarView::Bookmarks);
+    app.explorer.base_dir.set(Some(ROOT.with_borrow(String::clone).as_bytes()));
+    app.explorer.view.set(SidebarView::Bookmarks);
     bookmarks_init(app);
     bookmarks_refresh(app);
     spin(50);
@@ -376,10 +376,10 @@ fn add() {
     assert_eq!(selected(), "Search");
     // From another view: in the folder last used (expanded then)
     set_expanded(&find_label("Shut"), false);
-    app.sidebar_view.set(SidebarView::Files);
+    app.explorer.view.set(SidebarView::Files);
     bookmarks_add_session(app, b"Desk", b"lookinfiles-session://0a0b0c0d");
     assert_eq!(folder_names().1, 3);
-    app.sidebar_view.set(SidebarView::Bookmarks);
+    app.explorer.view.set(SidebarView::Bookmarks);
     bookmarks_refresh(app);
     assert_rows(
         " Work/(2)+{ Docs<~/docs> Inner/ } Shut/(3)+{ Web<https://example.org/> Search<Saved search> \
@@ -398,19 +398,19 @@ fn add() {
     );
     // Ctrl+D on a location already bookmarked: its edit dialog
     set_script("nYours;o");
-    app.sidebar_view.set(SidebarView::Files);
+    app.explorer.view.set(SidebarView::Files);
     bookmarks_add_from_context(app);
-    app.sidebar_view.set(SidebarView::Bookmarks);
+    app.explorer.view.set(SidebarView::Bookmarks);
     bookmarks_refresh(app);
     assert!(has_label("Yours"));
     assert!(!has_label("Mine"));
     // The request of AppEvent::AddBookmark: cancelled
     set_script("c");
-    app.bookmark_add_target.set(Some(b"https://new.example/"));
-    app.bookmark_add_name.set(Some(b"New"));
+    app.requests.bookmark_target.set(Some(b"https://new.example/"));
+    app.requests.bookmark_name.set(Some(b"New"));
     bookmarks_add_requested(app);
-    assert!(!app.bookmark_add_target.is_set());
-    assert!(!app.bookmark_add_name.is_set());
+    assert!(!app.requests.bookmark_target.is_set());
+    assert!(!app.requests.bookmark_name.is_set());
     assert!(!has_label("New"));
     // A saved workspace from the bookmarks view: in the folder of the
     // selection
@@ -512,20 +512,20 @@ fn keys_and_activate() {
     }
     setup_sample();
     let app = app();
-    app.nav_prefix.set(NavPrefix::Z);
+    app.nav.prefix.set(NavPrefix::Z);
     assert!(!handle_key(gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(gdk::GDK_KEY_K, gdk::GDK_ALT_MASK));
     assert!(!handle_key(gdk::GDK_KEY_x, 0));
-    assert_eq!(app.nav_prefix.get(), NavPrefix::Z);
+    assert_eq!(app.nav.prefix.get(), NavPrefix::Z);
     select_label("notes.txt");
     assert!(handle_key(gdk::GDK_KEY_K, 0));
-    assert_eq!(app.nav_prefix.get(), NavPrefix::None);
+    assert_eq!(app.nav.prefix.get(), NavPrefix::None);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } notes.txt<~/notes.txt> Shut/(1) Saved<Saved workspace>");
     set_script("c");
     assert!(handle_key(gdk::GDK_KEY_Delete, 0));
-    app.sidebar_view.set(SidebarView::Files);
+    app.explorer.view.set(SidebarView::Files);
     assert!(!handle_key(gdk::GDK_KEY_K, 0));
-    app.sidebar_view.set(SidebarView::Bookmarks);
+    app.explorer.view.set(SidebarView::Bookmarks);
     // Enter: a folder expanded, a saved workspace opened, a web page in the
     // browser
     calls_clear();
@@ -556,8 +556,8 @@ fn keys_and_activate() {
     let _ = std::fs::write(at("notes.txt"), "n");
     select_label("notes.txt");
     bookmarks_activate_selected(app);
-    assert_eq!(app.sidebar_view.get(), SidebarView::Files);
-    assert_eq!(crate::support::text(&app.base_dir).as_deref(), Some(ROOT.with_borrow(String::clone).as_str()));
+    assert_eq!(app.explorer.view.get(), SidebarView::Files);
+    assert_eq!(crate::support::text(&app.explorer.base_dir).as_deref(), Some(ROOT.with_borrow(String::clone).as_str()));
     spin(300);
     cancel_listing_scans(app);
 }

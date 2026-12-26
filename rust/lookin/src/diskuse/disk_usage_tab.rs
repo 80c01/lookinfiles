@@ -70,7 +70,7 @@ struct ScanJob {
 }
 
 struct Widgets {
-    /// the notebook page (app.disk_usage_page)
+    /// the notebook page (app.pages.disk_usage)
     page: glib::WeakRef<gtk4::Box>,
     /// tab label (kept while the page is detached)
     label: gtk4::Widget,
@@ -493,7 +493,7 @@ impl DiskUsageTab {
     /// A file shown in the explorer, which takes the focus
     fn reveal(&self, path: &[u8]) {
         reveal_path_in_tree(self.app, path);
-        if let Some(tree) = self.app.tree_view.get() {
+        if let Some(tree) = self.app.explorer.tree_view.get() {
             tree.grab_focus();
         }
     }
@@ -590,9 +590,9 @@ impl DiskUsageTab {
     fn on_group_search(&self, mut request: DeepSearchRequest) {
         let Some(folder) = &request.folder else { return };
         request.exclude = self.excluded_patterns(folder);
-        self.app.deep_search_request.replace(Some(request));
+        self.app.requests.deep_search.replace(Some(request));
         app_emit(self.app, AppEvent::RunDeepSearch);
-        self.app.deep_search_request.replace(None);
+        self.app.requests.deep_search.replace(None);
     }
 }
 
@@ -646,18 +646,18 @@ fn page_state(page: &gtk4::Widget) -> Option<Tab> {
 
 /// The state of the tab shown in the notebook, None without one
 fn tab_state(app: App) -> Option<Tab> {
-    page_state(&app.disk_usage_page.get()?)
+    page_state(&app.pages.disk_usage.get()?)
 }
 
 fn close_page(app: App) {
-    let Some(nb) = app.notebook.get() else { return };
-    let Some(closed) = app.disk_usage_page.get() else { return };
+    let Some(nb) = app.frame.notebook.get() else { return };
+    let Some(closed) = app.pages.disk_usage.get() else { return };
     if let Some(dt) = page_state(&closed) {
         dt.stop_scan();
     }
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
-    app.disk_usage_page.clear();
+    app.pages.disk_usage.clear();
     if num.is_some() {
         nb.remove_page(num);
     }
@@ -668,28 +668,30 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
-    let Some(nb) = app.notebook.get() else { return };
+    let Some(nb) = app.frame.notebook.get() else { return };
     let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
-    for p in [&app.refs_page, &app.search_page, &app.help_page, &app.sysmon_page].into_iter().filter_map(|p| p.get()) {
+    for p in
+        [&app.pages.refs, &app.pages.search, &app.pages.help, &app.pages.sysmon].into_iter().filter_map(|p| p.get())
+    {
         after = after.max(num(p));
     }
     nb.insert_page(page, Some(label), Some((after + 1) as u32));
-    app.disk_usage_page.set(Some(page));
+    app.pages.disk_usage.set(Some(page));
     emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab
 fn detach_page(app: App) -> Option<gtk4::Widget> {
-    let page = app.disk_usage_page.get()?;
-    let nb = app.notebook.get()?;
+    let page = app.pages.disk_usage.get()?;
+    let nb = app.frame.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk4::Widget>);
         }
     }
     let n = nb.page_num(&page);
-    app.disk_usage_page.clear();
+    app.pages.disk_usage.clear();
     if n.is_some() {
         nb.remove_page(n);
     }
@@ -802,7 +804,7 @@ fn ensure_page(app: App) -> Option<Tab> {
     if let Some(dt) = tab_state(app) {
         return Some(dt);
     }
-    app.notebook.get()?;
+    app.frame.notebook.get()?;
     ensure_css();
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let tab = Rc::new_cyclic(|me: &Weak<DiskUsageTab>| {
@@ -947,13 +949,13 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
     dt.root.replace(path.to_vec());
     start_scan(&dt, false);
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+    if let Some(viewer) = app.preview.panel.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(page)) = (app.notebook.get(), dt.w.page.upgrade()) {
+    if let (Some(nb), Some(page)) = (app.frame.notebook.get(), dt.w.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
     }
     if let Some(view) = disk_usage_list_view(&dt.w.list) {
@@ -964,7 +966,7 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
 /// Close the tab if it is the current page of the preview notebook
 /// (Ctrl+W). Returns true if it was closed.
 pub fn disk_usage_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (app.disk_usage_page.get(), app.notebook.get()) else { return false };
+    let (Some(page), Some(nb)) = (app.pages.disk_usage.get(), app.frame.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -986,7 +988,7 @@ pub fn disk_usage_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     }
     let page: gtk4::Widget = ws.disk_usage_page.take().expect("a page held");
     if let Some(dt) = page_state(&page) {
-        if app.notebook.is_set() && !app.disk_usage_page.is_set() {
+        if app.frame.notebook.is_set() && !app.pages.disk_usage.is_set() {
             insert_page(app, &page, &dt.w.label);
         }
     }
@@ -994,9 +996,9 @@ pub fn disk_usage_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// A workspace is removed: its tab goes
 pub fn disk_usage_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
         if let Some(page) = detach_page(app) {
             if let Some(dt) = page_state(&page) {

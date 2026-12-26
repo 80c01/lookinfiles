@@ -62,7 +62,7 @@ fn world_new() -> World {
     let list = DeepSearchList::new(app, h);
     let win = window(list.widget());
     win.set_default_size(1000, 500);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     World { win, list, calls }
 }
 

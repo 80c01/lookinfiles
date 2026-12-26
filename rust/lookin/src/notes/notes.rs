@@ -192,7 +192,7 @@ fn esc(s: &str) -> String {
 /// The notebooks with their notes, then the trash, below root (the Notes
 /// view only)
 pub fn notes_append_rows(root: &RowObj, app: App) {
-    if app.sidebar_view.get() != SidebarView::Notes {
+    if app.explorer.view.get() != SidebarView::Notes {
         return;
     }
     let Some(mgr) = notes_snapshot(app) else { return };
@@ -256,7 +256,7 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
 }
 
 pub fn notes_reexpand(app: App) {
-    if app.sidebar_view.get() != SidebarView::Notes {
+    if app.explorer.view.get() != SidebarView::Notes {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -278,7 +278,7 @@ pub fn notes_reexpand(app: App) {
 /// Expand / collapse of a notebook or the trash (remembered); false for
 /// other rows
 pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
-    if app.sidebar_view.get() != SidebarView::Notes || notes_mgr_with(app, |_| ()).is_none() {
+    if app.explorer.view.get() != SidebarView::Notes || notes_mgr_with(app, |_| ()).is_none() {
         return false;
     }
 
@@ -312,7 +312,7 @@ pub(crate) fn notes_select_path(app: App, path: &[u8]) {
 }
 
 pub fn notes_refresh(app: App) {
-    if app.sidebar_view.get() != SidebarView::Notes {
+    if app.explorer.view.get() != SidebarView::Notes {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -351,7 +351,7 @@ pub(crate) enum Selected {
 
 /// The selected row of the Notes view
 pub(crate) fn notes_selected(app: App) -> Selected {
-    if app.sidebar_view.get() != SidebarView::Notes {
+    if app.explorer.view.get() != SidebarView::Notes {
         return Selected::None;
     }
     let Some(row) = tree_nav_selected_row(app) else { return Selected::None };
@@ -381,7 +381,7 @@ pub(crate) fn notes_selected(app: App) -> Selected {
 
 /// Editor tabs of every workspace on old_path follow the note to new_path
 pub(crate) fn notes_update_open_editors(app: App, old_path: &[u8], new_path: &[u8], new_name: Option<&[u8]>) {
-    for w in 0..app.num_workspaces.get().max(0) as usize {
+    for w in 0..app.workspaces.count.get().max(0) as usize {
         for tab in &app.workspace_tabs(w) {
             let Some(path) = tab.path.get() else { continue };
             match path.strip_prefix(old_path) {
@@ -409,7 +409,7 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &[u8], new_path: &[u
 /* ------------------------------------------------------------------------- */
 
 pub fn notes_handle_key(app: App, keyval: Key, state: ModifierType) -> bool {
-    if app.sidebar_view.get() != SidebarView::Notes {
+    if app.explorer.view.get() != SidebarView::Notes {
         return false;
     }
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
@@ -461,7 +461,7 @@ pub fn notes_handle_key(app: App, keyval: Key, state: ModifierType) -> bool {
         _ => return false,
     }
 
-    app.nav_prefix.set(NavPrefix::None);
+    app.nav.prefix.set(NavPrefix::None);
     true
 }
 
@@ -531,7 +531,7 @@ fn note_menu_separator(bx: &gtk4::Box) {
 }
 
 fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: c_double) {
-    if app.sidebar_view.get() != SidebarView::Notes {
+    if app.explorer.view.get() != SidebarView::Notes {
         return;
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -546,7 +546,7 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
     }
 
     let sel = notes_selected(app);
-    let Some(tree_view) = app.tree_view.get() else { return };
+    let Some(tree_view) = app.explorer.tree_view.get() else { return };
     let note_type = match &sel {
         Selected::Note { path, .. } => notes_mgr_with(app, |m| {
             m.notebooks.iter().flat_map(|nb| nb.notes.iter()).find(|n| n.path == *path).map(|n| n.type_)
@@ -627,7 +627,7 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
 }
 
 pub fn notes_attach_context_menu(app: App) {
-    let Some(tree_view) = app.tree_view.get() else { return };
+    let Some(tree_view) = app.explorer.tree_view.get() else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_SECONDARY);
     click.connect_pressed(move |gesture, _, x, y| notes_on_right_click(app, gesture, x, y));

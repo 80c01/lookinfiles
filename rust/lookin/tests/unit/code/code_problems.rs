@@ -67,7 +67,7 @@ fn forget(app: App, path: &str) {
 #[track_caller]
 fn assert_page(app: App, expected: &str) {
     spin(150);
-    let labels = all_of::<Label>(app.problems_page.get().expect("the page"));
+    let labels = all_of::<Label>(app.pages.problems.get().expect("the page"));
     let text: String = labels.iter().filter(|l| l.get_visible()).map(|l| format!("{}|", l.text())).collect();
     assert_eq!(text, expected);
 }
@@ -83,9 +83,9 @@ fn page() {
     }
     log_clear();
     let app = app_new();
-    app.base_dir.set(Some(b"/p"));
+    app.explorer.base_dir.set(Some(b"/p"));
     let tab = text_tab(None, "/q/open.c", "int x;\nint y\nint z\n");
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     let viewer = keep(viewer_box(app));
     let nb = &notebook(app);
     label_page(nb, "preview", "preview");
@@ -97,7 +97,7 @@ fn page() {
     bx.append(&view(&tab));
     bx.append(&viewer);
     let win = window(&bx);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
 
     store(
         app,
@@ -111,7 +111,7 @@ fn page() {
     store(app, "/z/far.c", vec![diag(0, 0, Severity::Error, "elsewhere", None)]); // neither
 
     code_problems_show(app, &tab);
-    let page = keep(app.problems_page.get().expect("the page"));
+    let page = keep(app.pages.problems.get().expect("the page"));
     assert!(visible(&viewer));
     assert_eq!(nb.page_num(&page), Some(2)); // after Git
     assert_eq!(nb.current_page(), Some(2));
@@ -166,7 +166,7 @@ fn page() {
     warn.set_active(true);
 
     // Another folder: what is under it
-    app.base_dir.set(Some("/z".as_bytes()));
+    app.explorer.base_dir.set(Some("/z".as_bytes()));
     code_problems_folder_changed(app);
     assert_page(
         app,
@@ -204,15 +204,15 @@ fn page() {
     assert_page(app, "No problems detected in this workspace's files|Errors|Warnings|Info|Filter…|");
 
     // A workspace hidden keeps the tab aside, shown puts it back
-    app.num_workspaces.set(2);
-    app.current_ws.set(0);
-    let ws = &app.workspaces[0];
+    app.workspaces.count.set(2);
+    app.workspaces.current.set(0);
+    let ws = &app.workspaces.layouts[0];
     code_problems_workspace_hidden(app, ws);
-    assert!(!app.problems_page.is_set());
+    assert!(!app.pages.problems.is_set());
     assert!(ws.problems_page.get().as_ref() == Some(&page));
     assert_eq!(nb.page_num(&page), None);
     code_problems_workspace_shown(app, ws);
-    assert!(app.problems_page.get().as_ref() == Some(&page));
+    assert!(app.pages.problems.get().as_ref() == Some(&page));
     assert!(!ws.problems_page.is_set());
     assert_eq!(nb.page_num(&page), Some(2));
 
@@ -223,7 +223,7 @@ fn page() {
     nb.set_current_page(nb.page_num(&page));
     spin(150);
     assert!(code_problems_close_shown(app));
-    assert!(!app.problems_page.is_set());
+    assert!(!app.pages.problems.is_set());
     assert_eq!(nb.n_pages(), 3);
     assert!(!code_problems_close_shown(app));
 
@@ -231,16 +231,16 @@ fn page() {
     assert!(code_problems_open(app).is_some());
     nb.set_current_page(Some(0));
     code_problems_close(app);
-    assert!(!app.problems_page.is_set());
+    assert!(!app.pages.problems.is_set());
     code_problems_open(app);
     code_problems_workspace_removed(app, ws);
-    assert!(!app.problems_page.is_set());
+    assert!(!app.pages.problems.is_set());
     assert_eq!(nb.n_pages(), 3);
 
     // In an editor notebook (the real editor_remove_page): closed, the
     // notebook left empty goes and the editor panel hides
     let editor_box = gtk4::Box::new(Orientation::Horizontal, 0);
-    app.editor_box.set(Some(editor_box.upcast_ref()));
+    app.editors.panel.set(Some(editor_box.upcast_ref()));
     bx.append(&editor_box);
     let enb = Notebook::new();
     editor_box.append(&enb);
@@ -249,7 +249,7 @@ fn page() {
     assert!(page_notebook(&page) == Some(enb));
     assert_eq!(nb.n_pages(), 3);
     code_problems_close(app);
-    assert!(!app.problems_page.is_set());
+    assert!(!app.pages.problems.is_set());
     assert!(children(&editor_box).is_empty());
     assert!(!visible(&editor_box));
     assert_eq!(nb.n_pages(), 3);

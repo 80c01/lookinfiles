@@ -221,7 +221,7 @@ fn view_init(app: App, buffer: &TextBuffer, path: &str, mode: EditorMode) -> (Ta
     let view = TextView::with_buffer(buffer);
     t.view.set(Some(&view));
     diff_gutter::attach(&view, true);
-    list_push(&app.editors, &t);
+    list_push(&app.editors.tabs, &t);
     (t, st, view)
 }
 
@@ -261,7 +261,7 @@ fn world_free(w: &World) {
     code_intel_shutdown(w.app);
     w.tab.fold_release();
     w.win.destroy();
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     w.tab.path.clear();
     w.tab.name.clear();
     wait_ms(20);
@@ -850,14 +850,14 @@ fn split() {
     assert_eq!(w.buffer.tag_table().size(), tags);
     // The first view gone: the other keeps reading the ranges
     w.tab.fold_release();
-    list_remove(&w.app.editors, &w.tab);
+    list_remove(&w.app.editors.tabs, &w.tab);
     set_text(w, "int h(void) {\n    q();\n}\n");
     wait_reading();
     put(w, 0, 0);
     assert!(t2.fold_run(FoldAction::Close));
     assert_hidden(w, "1-1");
     // No tab left: the readings stop
-    list_remove(&w.app.editors, &t2);
+    list_remove(&w.app.editors.tabs, &t2);
     set_text(w, CODE);
     wait_ms(900);
     assert!(!run_at(w, 7, FoldAction::Close));
@@ -886,7 +886,7 @@ fn last_view() {
     insert_end(w, " ");
     let r0 = readings();
     t2.fold_release();
-    list_remove(&w.app.editors, &t2);
+    list_remove(&w.app.editors.tabs, &t2);
     wait_reading();
     assert!(readings() > r0);
     insert_end(w, " ");
@@ -1047,11 +1047,11 @@ fn reading_more() {
     let decoy = EditorTab::new_tab();
     decoy.path.set(Some(b"/p/notes.md"));
     decoy.buffer.set(Some(&other));
-    w.app.editors.borrow_mut().insert(0, decoy.clone());
+    w.app.editors.tabs.borrow_mut().insert(0, decoy.clone());
     insert_at_cursor(w, " ");
     wait_reading();
     assert!(run_at(w, 0, FoldAction::Close));
-    list_remove(&w.app.editors, &decoy);
+    list_remove(&w.app.editors.tabs, &decoy);
     world_free(w);
 }
 

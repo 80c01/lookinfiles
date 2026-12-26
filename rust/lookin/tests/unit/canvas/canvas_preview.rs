@@ -46,7 +46,7 @@ fn shown_page(stack: &Stack) -> (Widget, Fixed, (i32, i32)) {
 }
 
 fn show_note(app: App, dir: Option<&Path>) -> bool {
-    canvas_preview_show(&app.preview_stack, dir.map(|d| d.to_str().unwrap().as_bytes()))
+    canvas_preview_show(&app.preview.stack, dir.map(|d| d.to_str().unwrap().as_bytes()))
 }
 
 fn show() {
@@ -75,7 +75,7 @@ fn show() {
     let win = window(stack);
     // No stack, no folder, no app: nothing
     assert!(!show_note(app, Some(&a)));
-    app.preview_stack.set(Some(stack));
+    app.preview.stack.set(Some(stack));
     assert!(!show_note(app, None));
     // An empty, broken or missing note: no page
     assert!(!show_note(app, Some(&empty)));

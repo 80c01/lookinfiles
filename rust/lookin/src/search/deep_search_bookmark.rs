@@ -54,7 +54,7 @@ pub fn deep_search_bookmark_save(app: App) {
     let initial = saved_deep_search_default_name(Some(saved));
     let (folders, def_folder) = bookmarks_folder_names(app);
 
-    let window = app.window.get();
+    let window = app.frame.window.get();
     let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark")), window.as_ref());
     dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
     let ok = dlg.add_button(&tr("_Save"), ResponseType::Ok);
@@ -136,15 +136,21 @@ pub fn deep_search_bookmark_save(app: App) {
         } else {
             let reason = saved_ok.err().unwrap_or_default();
             let msg = printf_s(crate::gettext::tr_static("Could not save the search:\n%s"), reason.as_bytes());
-            bookmark_message(&app.window, &tr("Save Search"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
+            bookmark_message(
+                &app.frame.window,
+                &tr("Save Search"),
+                &String::from_utf8_lossy(&msg),
+                &tr("_Close"),
+                None,
+            );
         }
     }
 }
 
-/// AppEvent::OpenSearchBookmark: load app->deep_search_open_target
+/// AppEvent::OpenSearchBookmark: load app.requests.deep_search_open
 /// (taken), fill the Deep Search tab and start the search.
 pub fn deep_search_bookmark_open(app: App) {
-    let target = app.deep_search_open_target.take();
+    let target = app.requests.deep_search_open.take();
     let saved = target
         .as_deref()
         .and_then(deep_search_target_id)
@@ -153,7 +159,7 @@ pub fn deep_search_bookmark_open(app: App) {
     match saved {
         None => {
             bookmark_message(
-                &app.window,
+                &app.frame.window,
                 &tr("Open Search"),
                 &tr("Could not open this saved search."),
                 &tr("_Close"),

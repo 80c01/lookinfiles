@@ -55,7 +55,7 @@ struct MsgData {
 // ---------------------------------------------------------------------------
 
 fn is_preview(app: App, nb: &Notebook) -> bool {
-    app.notebook.get().as_ref() == Some(nb.upcast_ref())
+    app.frame.notebook.get().as_ref() == Some(nb.upcast_ref())
 }
 
 // ---------------------------------------------------------------------------
@@ -114,9 +114,9 @@ fn page_state(page: &Widget) -> Option<Rc<BuildPage>> {
     rust_data(page, PAGE_KEY)
 }
 
-/// The page of app.build_page
+/// The page of app.pages.build
 fn app_page(app: App) -> Option<(Widget, Rc<BuildPage>)> {
-    let page = app.build_page.get()?;
+    let page = app.pages.build.get()?;
     let bp = page_state(&page)?;
     Some((page, bp))
 }
@@ -244,12 +244,12 @@ fn remove_page(app: App, page: &Widget) {
 impl BuildPage {
     fn close(&self) {
         let app = self.app;
-        let Some(closed) = app.build_page.get().filter(|p| self.page.upgrade().as_ref() == Some(p)) else { return };
-        if !app.notebook.is_set() {
+        let Some(closed) = app.pages.build.get().filter(|p| self.page.upgrade().as_ref() == Some(p)) else { return };
+        if !app.frame.notebook.is_set() {
             return;
         }
         let focus_back = focus_route::return_target(app, &closed);
-        app.build_page.clear();
+        app.pages.build.clear();
         remove_page(app, &closed);
         focus_route::return_focus(app, focus_back, &closed);
         drop(closed); // frees bp unless a run still writes to it
@@ -266,16 +266,16 @@ fn on_menu_close(page: &Widget) {
 /// Put the page in the preview notebook, after the Git tab and the result
 /// pages; it moves from there like an editor tab
 fn insert_page(app: App, bp: &BuildPage, page: &Widget) {
-    let Some(nb) = app.notebook.get() else { return };
+    let Some(nb) = app.frame.notebook.get() else { return };
     let num = |p: Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
-    for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
+    for p in [&app.pages.refs, &app.pages.search].into_iter().filter_map(|p| p.get()) {
         after = after.max(num(p));
     }
     nb.insert_page(page, Some(&bp.label), Some((after + 1) as u32));
     nb.set_tab_reorderable(page, true);
     nb.set_tab_detachable(page, true);
-    app.build_page.set(Some(page));
+    app.pages.build.set(Some(page));
 }
 
 fn scrolled(child: &impl IsA<Widget>) -> gtk4::ScrolledWindow {
@@ -302,7 +302,7 @@ fn action_button(app: App, icon: &str, tooltip: &str, second: bool) -> gtk4::But
 /// is false
 fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     let found = app_page(app);
-    if found.is_some() || !create || !app.notebook.is_set() {
+    if found.is_some() || !create || !app.frame.notebook.is_set() {
         return found;
     }
     ensure_css();
@@ -655,13 +655,13 @@ pub fn task_page_step(app: App, forward: bool) -> bool {
 /// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<Widget> {
     let (page, _) = app_page(app)?;
-    let nb = app.notebook.get()?;
+    let nb = app.frame.notebook.get()?;
     if let Some(root) = page.root() {
         if RootExt::focus(&root).is_some_and(|focus| focus.is_ancestor(&page)) {
             root.set_focus(None::<&Widget>);
         }
     }
-    app.build_page.clear();
+    app.pages.build.clear();
     if notebook_of_page(&page).is_some_and(|holder| holder == nb) {
         nb.remove_page(nb.page_num(&page));
     }
@@ -677,9 +677,9 @@ pub fn task_page_workspace_hidden(app: App, ws: &VirtualLayout) {
 /// The Build page of ws put back
 pub fn task_page_workspace_shown(app: App, ws: &VirtualLayout) {
     let Some(page) = ws.build_page.take() else { return };
-    if let Some(bp) = page_state(&page).filter(|_| app.notebook.is_set() && !app.build_page.is_set()) {
+    if let Some(bp) = page_state(&page).filter(|_| app.frame.notebook.is_set() && !app.pages.build.is_set()) {
         if notebook_of_page(&page).is_some() {
-            app.build_page.set(Some(&page)); // back with the editor panel or the terminal panes
+            app.pages.build.set(Some(&page)); // back with the editor panel or the terminal panes
         } else {
             insert_page(app, &bp, &page);
         }
@@ -688,9 +688,9 @@ pub fn task_page_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// The Build page of ws dropped with it
 pub fn task_page_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
         if let Some(page) = detach_page(app) {
             remove_page(app, &page); // still in the editor panel shown
@@ -701,8 +701,8 @@ pub fn task_page_workspace_removed(app: App, ws: &VirtualLayout) {
 
 /// page has the focus, or is the current page of the preview notebook, and shows
 fn page_shown(app: App, page: &Widget) -> bool {
-    let Some(nb) = app.notebook.get() else { return false };
-    let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
+    let Some(nb) = app.frame.notebook.get() else { return false };
+    let focus = app.frame.window.get().and_then(|w| GtkWindowExt::focus(&w));
     let focused = focus.is_some_and(|f| &f == page || f.is_ancestor(page));
     if !focused && nb.current_page() != nb.page_num(page) {
         return false;
@@ -711,7 +711,7 @@ fn page_shown(app: App, page: &Widget) -> bool {
 }
 
 /// Close the Build tab if it has the focus or is the current page of
-/// app.notebook (Ctrl+W); true when closed
+/// app.frame.notebook (Ctrl+W); true when closed
 pub fn task_page_close_shown(app: App) -> bool {
     let Some((page, bp)) = app_page(app) else { return false };
     if !page_shown(app, &page) {
@@ -724,7 +724,7 @@ pub fn task_page_close_shown(app: App) -> bool {
 /// The Build page, opened empty where it goes when closed, not shown nor
 /// focused; None without a preview
 pub fn task_page_open(app: App) -> Option<Widget> {
-    let fresh = !app.build_page.is_set();
+    let fresh = !app.pages.build.is_set();
     let (page, bp) = ensure_page(app, true)?;
     if fresh {
         let empty = tr("No task run yet — press F7 to build the project");

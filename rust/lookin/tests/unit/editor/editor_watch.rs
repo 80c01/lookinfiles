@@ -111,7 +111,7 @@ struct World {
 
 fn world() -> World {
     let (app, win, bx) = (app_new(), Window::new(), gtk4::Box::new(Orientation::Horizontal, 0));
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     win.present();
     World { app, win, bx }
@@ -140,15 +140,15 @@ fn tab_on(w: &World, name: &str, buffer: &TextBuffer) -> Tab {
     container.append(&scroll);
     t.container.set(Some(container.upcast_ref()));
     w.bx.append(&container);
-    list_push(&w.app.editors, &t);
+    list_push(&w.app.editors.tabs, &t);
     t
 }
 
 fn world_free(w: &World) {
     editor_watch_free(w.app);
     w.win.destroy();
-    w.app.diff_pages.clear();
-    w.app.editors.borrow_mut().clear();
+    w.app.pages.diff.clear();
+    w.app.editors.tabs.borrow_mut().clear();
     app_events_free(w.app);
     while iterate(false) {}
     use_hooks(-1);
@@ -465,7 +465,7 @@ fn banner_buttons() {
     w.bx.append(&nb);
     let editors = gtk4::Box::new(Orientation::Vertical, 0);
     editors.set_visible(false);
-    w.app.editor_box.set(Some(editors.upcast_ref()));
+    w.app.editors.panel.set(Some(editors.upcast_ref()));
     w.bx.append(&editors);
     put("b.txt", b"disk\n");
     let t = tab_new(&w, "b.txt", "mine");
@@ -527,8 +527,8 @@ fn check_all() {
     editor_watch_check_all(w.app);
     check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
     // The passive view first in the list: the active one still checked
-    list_remove(&w.app.editors, &active);
-    list_push(&w.app.editors, &active);
+    list_remove(&w.app.editors.tabs, &active);
+    list_push(&w.app.editors.tabs, &active);
     editor_watch_check_all(w.app);
     check_calls("");
     put("s.txt", b"s3\n");

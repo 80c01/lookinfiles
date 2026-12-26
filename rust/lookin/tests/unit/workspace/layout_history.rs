@@ -56,8 +56,8 @@ mod vte {
         let app = app();
         layout_history_free(app);
         assert!(!layout_history_has_state(app));
-        assert!(!layout_history_is_made(&app.workspaces[0]));
-        assert!(!layout_history_is_made(&app.workspaces[1]));
+        assert!(!layout_history_is_made(&app.workspaces.layouts[0]));
+        assert!(!layout_history_is_made(&app.workspaces.layouts[1]));
         panels_app::teardown();
     }
 
@@ -68,11 +68,11 @@ mod vte {
     /// Entries in a workspace's history (struct LayoutHistory starts with
     /// its stack)
     fn length(w: usize) -> u32 {
-        layout_history_length(&app().workspaces[w]).0 as u32
+        layout_history_length(&app().workspaces.layouts[w]).0 as u32
     }
 
     fn position(w: usize) -> u32 {
-        layout_history_length(&app().workspaces[w]).1 as u32
+        layout_history_length(&app().workspaces.layouts[w]).1 as u32
     }
 
     /// Wait for the debounced recording (however loaded the machine):
@@ -109,7 +109,7 @@ mod vte {
     fn toggle_files() {
         let app = app();
         {
-            let ws = &app.workspaces[app.current_ws.get() as usize];
+            let ws = &app.workspaces.layouts[app.workspaces.current.get() as usize];
             ws.files_vis.set(!ws.files_vis.get());
             app_emit(app, AppEvent::LayoutChanged);
         }
@@ -125,7 +125,7 @@ mod vte {
 
     /// The panel split, or its only notebook
     fn is_split() -> bool {
-        let top = first(app().editor_box.get().unwrap());
+        let top = first(app().editors.panel.get().unwrap());
         assert!(is::<Paned>(&top) || is::<Notebook>(&top));
         is::<Paned>(&top)
     }
@@ -160,7 +160,7 @@ mod vte {
         assert!(!can_go(false));
         // An editor split is a step
         let plain = length(0);
-        let enb: Notebook = to(app.editor_notebook.get().unwrap());
+        let enb: Notebook = to(app.editors.notebook.get().unwrap());
         let a = tab_in(&enb);
         let b = tab_in(&enb);
         app_emit(app, AppEvent::LayoutChanged); // the tabs in the panel: a step
@@ -217,7 +217,7 @@ mod vte {
             layout_history_back(app);
         }
         assert_eq!(position(0), 0);
-        assert!(app.workspaces[0].files_vis.get());
+        assert!(app.workspaces.layouts[0].files_vis.get());
         layout_history_back(app);
         assert_eq!(position(0), 0);
         // A change after stepping back drops the forward entries
@@ -237,12 +237,12 @@ mod vte {
         {
             layout_history_init(app);
             // Switching workspace: ignored
-            app.switching_ws.set(true);
+            app.workspaces.switching.set(true);
             toggle_files();
             spin(250);
             assert_eq!(length(0), 1);
             toggle_files(); // back as recorded
-            app.switching_ws.set(false);
+            app.workspaces.switching.set(false);
             // A held layout: recorded once released
             app_layout_hold(app);
             toggle_files();
@@ -269,9 +269,9 @@ mod vte {
             assert_eq!(length(0), 3);
             // Flush while switching: the pending change dropped
             toggle_files();
-            app.switching_ws.set(true);
+            app.workspaces.switching.set(true);
             layout_history_flush(app);
-            app.switching_ws.set(false);
+            app.workspaces.switching.set(false);
             spin(250);
             assert_eq!(length(0), 3);
         }
@@ -288,14 +288,14 @@ mod vte {
             // Before init: nothing
             layout_history_workspace_changed(app);
             layout_history_reset_current(app);
-            assert!(!layout_history_is_made(&app.workspaces[0]));
+            assert!(!layout_history_is_made(&app.workspaces.layouts[0]));
             layout_history_init(app);
             toggle_files();
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             // Another workspace: seeded once
-            app.current_ws.set(1);
-            terminal_workspace_shown(app, &app.workspaces[1]);
+            app.workspaces.current.set(1);
+            terminal_workspace_shown(app, &app.workspaces.layouts[1]);
             let c = CHROME.get();
             layout_history_workspace_changed(app);
             assert_eq!(length(1), 1);
@@ -309,16 +309,16 @@ mod vte {
             assert_eq!(length(1), 1);
             assert_eq!(length(0), 2);
             // Removed: freed; NULL ignored
-            layout_history_workspace_removed(&app.workspaces[1]);
-            assert!(!layout_history_is_made(&app.workspaces[1]));
-            layout_history_workspace_removed(&app.workspaces[1]);
+            layout_history_workspace_removed(&app.workspaces.layouts[1]);
+            assert!(!layout_history_is_made(&app.workspaces.layouts[1]));
+            layout_history_workspace_removed(&app.workspaces.layouts[1]);
             // can_go out of range or NULL
-            app.current_ws.set(2);
+            app.workspaces.current.set(2);
             assert!(!can_go(true));
-            app.current_ws.set(-1);
+            app.workspaces.current.set(-1);
             assert!(!can_go(true));
             layout_history_back(app);
-            app.current_ws.set(0);
+            app.workspaces.current.set(0);
             assert!(can_go(true));
         }
         teardown();

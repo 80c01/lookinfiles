@@ -24,7 +24,7 @@ use crate::preview::viewer_text::load_file_content;
 /// Preview path; a text file opens on its line line (0-based, -1: at the
 /// top)
 pub fn preview_show_path(app: App, path: &[u8], line: i32) {
-    if !app.buffer.is_set() {
+    if !app.preview.buffer.is_set() {
         return;
     }
     let name = basename(path);
@@ -38,7 +38,7 @@ pub fn preview_show_path(app: App, path: &[u8], line: i32) {
             preview_state_set_raw(app, false);
             preview_state_set_zoom(app, 1.0);
         }
-        app.file_dirty.set(false);
+        app.preview.file_dirty.set(false);
         preview_sync_goto_line(app, Some(path), line);
         load_file_content(app, name, path);
         preview_state::set_file(app, Some(path), Some(name));
@@ -51,10 +51,10 @@ pub fn preview_show_path(app: App, path: &[u8], line: i32) {
     app_emit(app, AppEvent::StatusChanged);
 }
 
-/// AppEvent::PreviewPath: preview app->preview_request_path (taken) at
-/// app->preview_request_line, the Preview tab in front of its notebook
+/// AppEvent::PreviewPath: preview app.requests.preview_path (taken) at
+/// app.requests.preview_line, the Preview tab in front of its notebook
 pub fn preview_show_requested(app: App) {
-    let Some(path) = app.preview_request_path.take() else { return };
-    preview_show_path(app, &path, app.preview_request_line.get());
+    let Some(path) = app.requests.preview_path.take() else { return };
+    preview_show_path(app, &path, app.requests.preview_line.get());
     viewer_show_preview_page(app);
 }

@@ -115,7 +115,7 @@ struct Dialog(AppDialog);
 
 impl Dialog {
     fn new(t: &IpynbTab, title: &str, buttons: &[(&str, ResponseType)], default: ResponseType) -> Dialog {
-        let window = t.app().window.get();
+        let window = t.app().frame.window.get();
         let dlg = AppDialog::new(Some(title), window.as_ref());
         for &(label, response) in buttons {
             dlg.add_button(label, response);

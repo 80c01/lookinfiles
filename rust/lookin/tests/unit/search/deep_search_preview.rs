@@ -52,9 +52,9 @@ fn seen_clear() {
 }
 
 fn on_preview_path(app: App) {
-    let p = crate::support::text(&app.preview_request_path);
+    let p = crate::support::text(&app.requests.preview_path);
     let p = p.as_deref().unwrap_or("(null)");
-    let line = app.preview_request_line.get();
+    let line = app.requests.preview_line.get();
     SEEN.with_borrow_mut(|s| s.push_str(&format!("[{p} {line}]")));
 }
 
@@ -101,7 +101,7 @@ fn world_new() -> World {
     hbox.append(&bx);
     let win = window(&hbox);
     win.set_default_size(1000, 600);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     app_events_subscribe(app, AppEvent::PreviewPath, Some(on_preview_path));
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -163,9 +163,9 @@ fn notebook() {
     assert!(page_notebook(&w).is_none());
     holder.remove(&w.page);
     // show_preview_panel
-    app.viewer_box.get().unwrap().set_visible(false);
+    app.preview.panel.get().unwrap().set_visible(false);
     deep_search_show_preview_panel(app);
-    assert!(app.viewer_box.get().unwrap().get_visible());
+    assert!(app.preview.panel.get().unwrap().get_visible());
     assert_eq!(seen(), "[chrome]");
     deep_search_show_preview_panel(app); // already shown: nothing
     assert_eq!(seen(), "[chrome]");
@@ -181,12 +181,12 @@ fn asked() {
     put_in(&w, &app::notebook(app));
     add_hits(&w);
     spin(30);
-    app.viewer_box.get().unwrap().set_visible(false);
+    app.preview.panel.get().unwrap().set_visible(false);
     seen_clear();
     result(&w.dp, "/r/a.txt", 4, true);
     assert_eq!(seen(), "[chrome][/r/a.txt 4]");
-    assert!(!app.preview_request_path.is_set());
-    assert!(app.viewer_box.get().unwrap().get_visible());
+    assert!(!app.requests.preview_path.is_set());
+    assert!(app.preview.panel.get().unwrap().get_visible());
     // In the preview notebook: the Preview page in front
     assert_eq!(app::notebook(app).current_page(), Some(0));
     world_free(w);
@@ -222,7 +222,7 @@ fn moved_to() {
     assert_eq!(seen(), "");
     // The preview panel hidden: nothing
     w.list.view().grab_focus();
-    w.app.viewer_box.get().unwrap().set_visible(false);
+    w.app.preview.panel.get().unwrap().set_visible(false);
     spin(20);
     result(&w.dp, "/r/c.txt", -1, false);
     spin(150);

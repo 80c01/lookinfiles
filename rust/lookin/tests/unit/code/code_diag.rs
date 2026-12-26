@@ -132,7 +132,7 @@ fn store() {
     app_events_subscribe(app, AppEvent::DiagnosticsChanged, Some(on_diags));
     let tab = buffer_tab(None, "/p/a.c", TEXT);
     let buf = &buffer(&tab);
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
 
     assert!(!known(app, "/p/a.c"));
     assert!(code_diag_file(app, b"/p/a.c").is_empty());
@@ -236,5 +236,5 @@ fn store() {
 
     code_diag_shutdown(app);
     assert!(!code_diag_exists(app));
-    app.editors.borrow_mut().clear();
+    app.editors.tabs.borrow_mut().clear();
 }

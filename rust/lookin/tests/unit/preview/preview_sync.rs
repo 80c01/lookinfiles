@@ -52,7 +52,7 @@ fn setup(editor: bool) -> Fixture {
     let app = app_new();
     let win = Window::new();
     win.set_default_size(500, 300);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     win.set_child(Some(&bx));
     let view = text_view(app);
@@ -66,7 +66,7 @@ fn setup(editor: bool) -> Fixture {
         let eview = TextView::with_buffer(&ebuf);
         tab.view.set(Some(&eview));
         bx.append(&scrolled(&eview));
-        list_set(&app.editors, std::slice::from_ref(&tab));
+        list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     }
     win.present();
     assert!(wait_for(Duration::from_secs(5), || view.is_mapped()));
@@ -79,7 +79,7 @@ fn teardown(f: Fixture) {
     assert!(!preview_sync_made(f.app));
     preview_state_free(f.app);
     f.win.destroy();
-    f.app.editors.borrow_mut().clear();
+    f.app.editors.tabs.borrow_mut().clear();
 }
 
 fn set_file(app: App, path: &str, name: &str) {
@@ -137,7 +137,7 @@ fn settle(f: &Fixture) {
 }
 
 fn set_text(f: &Fixture, text: &str) {
-    f.app.buffer.get().unwrap().set_text(text);
+    f.app.preview.buffer.get().unwrap().set_text(text);
 }
 
 /// The preview built as the viewer does: text lines from first_line
@@ -152,7 +152,7 @@ fn show(f: &Fixture, path: &str, text: &str, first_line: i32, keep: bool) {
 }
 
 fn scroll_to_line(f: &Fixture, line: i32) {
-    let it = f.app.buffer.get().unwrap().iter_at_line(line).unwrap();
+    let it = f.app.preview.buffer.get().unwrap().iter_at_line(line).unwrap();
     vadj(f).set_value(f.view.line_yrange(&it).0 as f64);
     settle(f);
 }

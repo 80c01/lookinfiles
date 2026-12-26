@@ -101,7 +101,7 @@ pub fn viewer_goto(app: App, top: bool) {
 
 /// The next (1) or previous (-1) tab of the preview notebook, with the focus
 fn step_tab(app: App, step: i32) {
-    if let Some(nb) = app.notebook.get() {
+    if let Some(nb) = app.frame.notebook.get() {
         focus_route::step_tab(app, &nb, step, true);
     }
 }
@@ -125,7 +125,7 @@ fn run_viewer_nav(app: App, action: NavAction) {
         NavAction::OpenDedicated | NavAction::DisplayDedicated => {
             // The previewed file, in the dedicated editor panel
             if let (Some(name), Some(full)) = (preview_state::name(app), preview_state::path(app)) {
-                let keep = app.text_view.get().filter(|_| action == NavAction::DisplayDedicated);
+                let keep = app.preview.text_view.get().filter(|_| action == NavAction::DisplayDedicated);
                 open_dedicated(app, Some(&name), Some(&full), keep.and_upcast());
             }
         }
@@ -164,7 +164,7 @@ fn viewer_letter_key(app: App, keyval: Key, state: ModifierType) -> bool {
             if ctrl {
                 return false;
             }
-            fullscreen_toggle(&app.window);
+            fullscreen_toggle(&app.frame.window);
             true
         }
         Key::p | Key::P | Key::space => {
@@ -208,7 +208,7 @@ fn viewer_letter_key(app: App, keyval: Key, state: ModifierType) -> bool {
             false
         }
         Key::Escape => {
-            if app.help_window.get().is_some_and(|w| w.get_visible()) {
+            if app.frame.help_window.get().is_some_and(|w| w.get_visible()) {
                 toggle_help_panel(app);
                 return true;
             }
@@ -220,17 +220,17 @@ fn viewer_letter_key(app: App, keyval: Key, state: ModifierType) -> bool {
 
 /// The viewer's keys
 pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
-    let prefix = app.nav_prefix.get();
+    let prefix = app.nav.prefix.get();
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == NavPrefix::CtrlX || prefix == NavPrefix::CtrlW || prefix == NavPrefix::MetaG {
         if prefix == NavPrefix::MetaG && pdf_preview_key(app, keyval, state, true) {
-            app.nav_prefix.set(NavPrefix::None);
+            app.nav.prefix.set(NavPrefix::None);
             return true;
         }
         let mut next = NavPrefix::None;
         let action = app_nav_style(app).lookup(prefix, keyval, state, Some(&mut next));
-        app.nav_prefix.set(next);
+        app.nav.prefix.set(next);
         run_viewer_nav(app, action);
         return true;
     }
@@ -275,13 +275,13 @@ pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     }
 
     // Video preview: Left / Right seek 5 s
-    if app.nav_prefix.get() == NavPrefix::None && video_preview_seek_key(app, keyval, state) {
+    if app.nav.prefix.get() == NavPrefix::None && video_preview_seek_key(app, keyval, state) {
         return true;
     }
 
     let mut next = NavPrefix::None;
-    let action = app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
-    app.nav_prefix.set(next);
+    let action = app_nav_style(app).lookup(app.nav.prefix.get(), keyval, state, Some(&mut next));
+    app.nav.prefix.set(next);
     match action {
         NavAction::None => {}
         NavAction::Forward | NavAction::Backward => return false, // the text view's own Left / Right
@@ -432,8 +432,8 @@ pub fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
     let row = tree.selected();
     crate::core::memory_trim::soon(); // the previous previews' memory, once browsing stops
                                       // A workspace switch previews its selection at once (it sets
-                                      // switching_ws around it)
-    let Some(row) = row.filter(|_| !app.switching_ws.get()) else {
+                                      // workspaces.switching around it)
+    let Some(row) = row.filter(|_| !app.workspaces.switching.get()) else {
         pending_selection_clear();
         show_selected_row(app);
         return;
@@ -447,7 +447,7 @@ pub fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
     if waiting {
         return; // already waiting: the latest row is previewed
     }
-    let tree_view = app.tree_view.get().expect("the explorer's view");
+    let tree_view = app.explorer.tree_view.get().expect("the explorer's view");
     let wait = after_frame(&tree_view, SELECTION_FRAME_WAIT_MS, run_pending_selection);
     match wait {
         Some(wait) => PENDING.with(|p| p.borrow_mut().wait = Some(wait)),
@@ -484,12 +484,12 @@ fn bring_preview_forward(notebook: &Slot<gtk4::Notebook>) {
 
 /// Bring the Preview page in front (unless the selected row is re-rendered)
 pub fn viewer_show_preview_page(app: App) {
-    bring_preview_forward(&app.notebook);
+    bring_preview_forward(&app.frame.notebook);
 }
 
 /// Cancel the preview's work in progress
 fn cancel_preview(app: App) {
-    if let Some(old) = app.preview_cancellable.take() {
+    if let Some(old) = app.preview.cancellable.take() {
         old.cancel();
     }
 }
@@ -507,7 +507,7 @@ enum Summary {
 fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
     preview_media_leave_players(app);
     cancel_preview(app);
-    if let Some(buffer) = app.buffer.get() {
+    if let Some(buffer) = app.preview.buffer.get() {
         let view = app.preview_view();
         match summary {
             Summary::Lines(lines) => {
@@ -524,7 +524,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
                 view_monospace(&view, true); // summary columns are space-aligned
                                              // A canvas: the page as the Canvas tab draws it; else the
                                              // text summary with its pictures
-                if canvas && !canvas_preview_show(&app.preview_stack, Some(full)) {
+                if canvas && !canvas_preview_show(&app.preview.stack, Some(full)) {
                     render_canvas_summary(&buffer, &view, text, Some(full));
                 } else {
                     buffer.set_text(&String::from_utf8_lossy(text));
@@ -554,7 +554,7 @@ fn local_machine_lines(app: App) -> PreviewSummaryLines {
 /// The summary of a row without file content (games, remote machine,
 /// notebook, bookmark folder, notes trash...), None for other rows
 fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], canvas: bool) -> Option<Summary> {
-    if matches!(type_, "game" | "game_folder") || app.sidebar_view.get() == SidebarView::Games {
+    if matches!(type_, "game" | "game_folder") || app.explorer.view.get() == SidebarView::Games {
         return Some(Summary::Text(games_preview_summary(row).as_bytes().to_vec()));
     }
     let lines = match type_ {
@@ -585,7 +585,7 @@ fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], ca
 /// Preview the selected row now
 fn show_selected_row(app: App) {
     let Some(selected) = tree_nav_selected_row(app) else { return };
-    bring_preview_forward(&app.notebook);
+    bring_preview_forward(&app.frame.notebook);
     let path = selected.path_bytes();
     if !preview_state::is_path(app, &path) {
         text_chunks_stop(app); // another entry: no more chunks of the previous file
@@ -655,36 +655,36 @@ fn show_selected_row(app: App) {
         }
         // A note being edited is saved first; the changes of another file
         // wait for the user
-        let tabs = app.editors.borrow().clone();
+        let tabs = app.editors.tabs.borrow().clone();
         if let Some(t) = tabs.iter().find(|t| t.path.get().as_deref() == Some(&full[..])) {
             if editor_save_note(app, t) {
-                app.file_dirty.set(true);
+                app.preview.file_dirty.set(true);
             }
         }
 
         let kind = preview_state_kind(app);
         if preview_state::is_path(app, &full)
-            && !app.file_dirty.get()
+            && !app.preview.file_dirty.get()
             && (kind == FileKind::Video
                 || kind == FileKind::Audio
-                || app.buffer.get().is_some_and(|b| b.char_count() > 0))
+                || app.preview.buffer.get().is_some_and(|b| b.char_count() > 0))
         {
-            if !app.switching_ws.get() {
+            if !app.workspaces.switching.get() {
                 app_emit(app, AppEvent::LayoutChanged);
             }
             return;
         }
-        if !app.switching_ws.get() && preview_state::name(app).as_ref() != Some(&name) {
+        if !app.workspaces.switching.get() && preview_state::name(app).as_ref() != Some(&name) {
             preview_state_set_raw(app, false);
             preview_state_set_zoom(app, 1.0);
         }
-        app.file_dirty.set(false);
+        app.preview.file_dirty.set(false);
         load_file_content(app, &name, &full);
         preview_state::set_file(app, Some(&full), Some(&name));
         watch_file(app, Some(&full));
     }
 
-    if !app.switching_ws.get() {
+    if !app.workspaces.switching.get() {
         app_emit(app, AppEvent::LayoutChanged);
     }
     app_emit(app, AppEvent::StatusChanged);

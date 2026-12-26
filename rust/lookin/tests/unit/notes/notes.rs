@@ -82,12 +82,12 @@ fn remove_tree(path: &std::path::Path) {
 fn world_new() -> World {
     remove_tree(&root());
     let app = crate::support::app::app_new();
-    app.sidebar_view.set(SidebarView::Notes);
+    app.explorer.view.set(SidebarView::Notes);
     let win = new_window(app);
     win.set_default_size(400, 600);
     crate::support::app::with_tree(app);
     let scroll = gtk4::ScrolledWindow::new();
-    scroll.set_child(app.tree_view.get().as_ref());
+    scroll.set_child(app.explorer.tree_view.get().as_ref());
     win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
     win.present();
     notes_init(app);
@@ -255,11 +255,11 @@ fn rows() {
 
     // Rows only for the Notes view
     let other = RowObj::new_root();
-    w.app.sidebar_view.set(SidebarView::Files);
+    w.app.explorer.view.set(SidebarView::Files);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 0);
     assert!(!notes_handle_key(w.app, gdk_key(gdk::GDK_KEY_a as u32), gdk_mods(0)));
-    w.app.sidebar_view.set(SidebarView::Notes);
+    w.app.explorer.view.set(SidebarView::Notes);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 3);
     world_free(w);
@@ -383,10 +383,10 @@ fn keys() {
     }
     let w = world_new();
     let answering = start_answering(&w);
-    w.app.nav_prefix.set(NavPrefix::Z);
+    w.app.nav.prefix.set(NavPrefix::Z);
     set_answer(Some("  Ideas  "));
     assert!(handle_key(w.app, gdk::GDK_KEY_A, gdk::GDK_SHIFT_MASK));
-    assert_eq!(w.app.nav_prefix.get(), NavPrefix::None);
+    assert_eq!(w.app.nav.prefix.get(), NavPrefix::None);
     assert!(exists("Ideas"));
     assert_eq!(selected_name(&w).as_deref(), Some("Ideas"));
     // The same name again: a notice
@@ -404,13 +404,13 @@ fn keys() {
     assert_eq!(DIALOGS_SEEN.get(), 1);
     assert_eq!(mgr(&w).notebooks.len(), 2);
     // Left to others
-    w.app.nav_prefix.set(NavPrefix::Z);
+    w.app.nav.prefix.set(NavPrefix::Z);
     assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_ALT_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_x, 0));
-    assert_eq!(w.app.nav_prefix.get(), NavPrefix::Z);
+    assert_eq!(w.app.nav.prefix.get(), NavPrefix::Z);
     stop_answering(answering);
     world_free(w);
 }
@@ -421,7 +421,7 @@ fn menu() {
     }
     let w = world_new();
     notes_attach_context_menu(w.app);
-    let view = &w.app.tree_view.get().unwrap();
+    let view = &w.app.explorer.tree_view.get().unwrap();
     let menu = click_of(view, gdk::GDK_BUTTON_SECONDARY);
     // Below the rows: none selected, the menu to make notes
     press(&menu, 1, 10.0, 500.0);

@@ -69,24 +69,24 @@ fn world_new(with_tab: bool) -> World {
     let app = app_new();
     let bx = viewer_box(app);
     label_page(&notebook(app), "preview", "Preview");
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     let win = window(window_overlay_new(Some(bx.upcast_ref())));
     win.set_default_size(1000, 700);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let dir = tmp_dir("dsbm-XXXXXX").to_str().unwrap().to_owned();
-    app.base_dir.set(Some(b"/"));
+    app.explorer.base_dir.set(Some(b"/"));
     bookmarks_init(app);
     if with_tab {
-        app.deep_search_request.replace(Some(DeepSearchRequest {
+        app.requests.deep_search.replace(Some(DeepSearchRequest {
             folder: Some(dir.clone().into()),
             extensions: Some(String::from("c, h")),
             min_size: Some(String::from("1024")),
             ..Default::default()
         }));
         deep_search_request_run(app);
-        app.deep_search_request.replace(None);
+        app.requests.deep_search.replace(None);
         spin(100);
-        assert!(app.deep_search_page.is_set());
+        assert!(app.pages.deep_search.is_set());
     }
     World { app, win, dir }
 }
@@ -97,7 +97,7 @@ fn world_free(w: World) {
     w.win.destroy();
     spin(50);
     bookmarks_free(w.app);
-    w.app.base_dir.clear();
+    w.app.explorer.base_dir.clear();
     let _ = std::fs::remove_dir(&w.dir);
 }
 
@@ -260,12 +260,12 @@ fn current_folder() {
     // Opened: the search runs in the tab, the target taken
     deep_search_tab_close(w.app);
     spin(50);
-    w.app.deep_search_open_target.set(deep_search_target_make(id.as_bytes()).as_deref());
+    w.app.requests.deep_search_open.set(deep_search_target_make(id.as_bytes()).as_deref());
     deep_search_bookmark_open(w.app);
     spin(100);
     {
-        assert!(!w.app.deep_search_open_target.is_set());
-        assert!(w.app.deep_search_page.is_set());
+        assert!(!w.app.requests.deep_search_open.is_set());
+        assert!(w.app.pages.deep_search.is_set());
         let back = deep_search_tab_read_saved(w.app).expect("criteria");
         assert_eq!(st(&back.extensions), Some("c, h"));
         assert_eq!(st(&back.min_size), Some("1024"));
@@ -312,11 +312,11 @@ fn open_missing() {
     }
     let w = world_new(false);
     let a = answer(None, false, Some(ResponseType::Ok));
-    w.app.deep_search_open_target.set(Some(b"lookinfiles-search://0123456789abcdef"));
+    w.app.requests.deep_search_open.set(Some(b"lookinfiles-search://0123456789abcdef"));
     let a = answering(&w, a, || deep_search_bookmark_open(w.app));
     assert_eq!(a.seen, 1);
     assert_eq!(a.message.as_deref(), Some("Could not open this saved search."));
-    assert!(!w.app.deep_search_open_target.is_set());
-    assert!(!w.app.deep_search_page.is_set());
+    assert!(!w.app.requests.deep_search_open.is_set());
+    assert!(!w.app.pages.deep_search.is_set());
     world_free(w);
 }

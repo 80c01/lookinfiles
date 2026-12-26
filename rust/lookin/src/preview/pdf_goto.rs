@@ -24,7 +24,7 @@ impl Pages {
 /// Ask for a page and go there
 pub(crate) fn goto_dialog(app: App) {
     let Some(pages) = pages_of(app) else { return };
-    let dlg = AppDialog::new(Some(&tr("Go to Page")), app.window.get().as_ref());
+    let dlg = AppDialog::new(Some(&tr("Go to Page")), app.frame.window.get().as_ref());
     dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dlg.add_button(&tr("_Go"), ResponseType::Ok).add_css_class("suggested-action");
     dlg.set_default_response(ResponseType::Ok);
@@ -53,7 +53,7 @@ pub(crate) fn goto_dialog(app: App) {
     if let (Some(number), Some(pages)) = (number, pages_of(app)) {
         pages.goto_page(number);
     }
-    if let Some(view) = app.text_view.get() {
+    if let Some(view) = app.preview.text_view.get() {
         view.grab_focus();
     }
 }

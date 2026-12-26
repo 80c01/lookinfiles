@@ -65,7 +65,7 @@ fn setup() -> Fixture {
     assert!(same(&next(&bar), &content));
     let (label, button) = (to(first(&bar)), to(last(&bar)));
     win.set_child(Some(&window_overlay_new(Some(&wrap))));
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     win.present();
     Fixture { app, win, bar, label, button }
 }

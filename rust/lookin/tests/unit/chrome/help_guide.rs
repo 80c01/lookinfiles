@@ -60,8 +60,8 @@ fn world_new() -> World {
     let app = app_new();
     CHROME_EVENTS.set(0);
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
-    app.num_workspaces.set(2);
-    app.default_editor_mode.set(EditorMode::Vim);
+    app.workspaces.count.set(2);
+    app.editors.default_mode.set(EditorMode::Vim);
     let viewer = viewer_box(app);
     viewer.set_hexpand(true);
     let nb = notebook(app);
@@ -70,20 +70,20 @@ fn world_new() -> World {
     for page in [&Label::new(Some("preview")), &refs, &Label::new(Some("other"))] {
         nb.append_page(page, None::<&Widget>);
     }
-    app.refs_page.set(Some(refs.upcast_ref()));
+    app.pages.refs.set(Some(refs.upcast_ref()));
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     bx.append(&Entry::new());
     bx.append(&viewer);
     bx.append(&create_help_panel(app));
     let win = window(&bx);
     win.set_default_size(1000, 800);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     settle();
     World { app, win }
 }
 
 fn world_free(w: &World) {
-    for ws in &w.app.workspaces[..2] {
+    for ws in &w.app.workspaces.layouts[..2] {
         ws.help_page.clear();
     }
     w.win.destroy();
@@ -92,7 +92,7 @@ fn world_free(w: &World) {
 }
 
 fn page_of(app: App) -> Widget {
-    app.help_page.get().expect("the Help page")
+    app.pages.help.get().expect("the Help page")
 }
 
 fn header_child(app: App, n: usize) -> Widget {
@@ -285,12 +285,12 @@ fn search() {
     assert_eq!(tag_count(app, "help-search-current"), 1);
     // ?: the cheat sheet
     assert!(press(app, gdk::GDK_KEY_question, gdk::GDK_SHIFT_MASK));
-    assert!(app.help_window.get().unwrap().is_visible());
+    assert!(app.frame.help_window.get().unwrap().is_visible());
     world_free(w);
 }
 
 fn ws(app: App, i: usize) -> &'static VirtualLayout {
-    &app.workspaces[i]
+    &app.workspaces.layouts[i]
 }
 
 /// A middle click released on a tab label
@@ -315,10 +315,10 @@ fn close() {
     show(app, None);
     settle();
     // Current but not shown (viewer hidden): not closed
-    app.viewer_box.get().unwrap().set_visible(false);
+    app.preview.panel.get().unwrap().set_visible(false);
     settle();
     assert!(!help_guide_close_shown(app));
-    app.viewer_box.get().unwrap().set_visible(true);
+    app.preview.panel.get().unwrap().set_visible(true);
     settle();
     assert!(help_guide_close_shown(app));
     assert!(!is_open(app));
@@ -345,7 +345,7 @@ fn close() {
     help_guide_workspace_shown(app, ws(app, 0));
     assert!(page_of(app) == page);
     assert_eq!(title_of(app), title);
-    app.current_ws.set(0);
+    app.workspaces.current.set(0);
     help_guide_workspace_removed(app, ws(app, 1));
     assert!(is_open(app));
     help_guide_workspace_removed(app, ws(app, 0));

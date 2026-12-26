@@ -15,7 +15,7 @@ use gtk4::prelude::*;
 
 /// Cancel the preview's task, if any, and forget its cancellable
 fn cancel_preview(app: App) {
-    if let Some(old) = app.preview_cancellable.take() {
+    if let Some(old) = app.preview.cancellable.take() {
         old.cancel();
     }
 }
@@ -92,7 +92,7 @@ mod with_poppler {
     /// The preview's text view (borrowed: it may be floating in a test),
     /// None without one (tests)
     fn view_of(app: App) -> Option<gtk4::TextView> {
-        app.text_view.get()
+        app.preview.text_view.get()
     }
 
     /// c is the preview's cancellable now
@@ -100,7 +100,7 @@ mod with_poppler {
     /// # Safety
     /// `app` the application's data.
     fn is_current(app: App, c: &gio::Cancellable) -> bool {
-        app.preview_cancellable.get().as_ref() == Some(c)
+        app.preview.cancellable.get().as_ref() == Some(c)
     }
 
     /// The text of bytes known to be UTF-8 (or made so)
@@ -261,7 +261,7 @@ mod with_poppler {
             return;
         }
         preview_busy_stop(app); // the first pages are ready
-        let (Some(buffer), Some(view)) = (app.buffer.get(), view_of(app)) else { return };
+        let (Some(buffer), Some(view)) = (app.preview.buffer.get(), view_of(app)) else { return };
         let kept = keep(app, task);
 
         viewer_language(Some(&buffer), None, None); // taken off
@@ -636,7 +636,7 @@ mod with_poppler {
     /// Re-render the shown PDF if the viewport width changed since it was fitted.
     pub fn pdf_preview_refit(app: App) {
         let shown = preview_state_kind(app) == FileKind::Pdf && !preview_state_raw(app);
-        if !shown || !app.text_view.is_set() {
+        if !shown || !app.preview.text_view.is_set() {
             return;
         }
         let w = pdf_fit_width(app);
@@ -649,7 +649,7 @@ mod with_poppler {
     pub fn render_pdf_preview(app: App, name: &[u8], full: &[u8]) {
         cancel_preview(app);
         let cancellable = gio::Cancellable::new();
-        app.preview_cancellable.set(Some(cancellable.clone()));
+        app.preview.cancellable.set(Some(cancellable.clone()));
 
         watch_viewport(app);
         let max_w = pdf_fit_width(app);
@@ -716,7 +716,7 @@ mod without_poppler {
             &tr("[ PDF preview disabled for %s:\n  install libpoppler-glib-dev then rebuild (make). ]"),
             name,
         );
-        if let Some(buffer) = app.buffer.get() {
+        if let Some(buffer) = app.preview.buffer.get() {
             buffer.set_text(&String::from_utf8_lossy(&msg));
         }
     }

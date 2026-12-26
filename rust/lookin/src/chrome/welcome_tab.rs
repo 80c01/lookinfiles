@@ -62,7 +62,7 @@ const KEYS: [WelcomeKey; 11] = [
 /// The state of the page (held by it)
 struct WelcomeTab {
     app: App,
-    page: glib::WeakRef<gtk::Widget>, // the notebook page (app->welcome_page)
+    page: glib::WeakRef<gtk::Widget>, // the notebook page (app.pages.welcome)
     label: gtk::Widget,               // tab label (kept while the page is detached)
     mode_pill: gtk::Button,           // picture of the top-bar mode pill
     keys_title: gtk::Label,
@@ -87,11 +87,11 @@ fn ensure_css() {
 // --- The application's raw widgets ---
 
 fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
-    app.welcome_page.set(page.as_ref().map(|p| p.upcast_ref()));
+    app.pages.welcome.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
 fn tab_state(app: App) -> Option<Rc<WelcomeTab>> {
-    app.welcome_page.get().and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
+    app.pages.welcome.get().and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
 }
 
 /// The keys listed for the global mode (Org-mode: Emacs)
@@ -151,7 +151,7 @@ impl WelcomeTab {
 
     /// The page shows the global mode of now (also when changed since)
     fn sync_values(&self) {
-        let mode = keys_index(self.app.default_editor_mode.get());
+        let mode = keys_index(self.app.editors.default_mode.get());
         icon_button_content(&self.mode_pill, "input-keyboard", Some(MODE_NAMES[mode]));
         let title = tr("Essential shortcuts (%s)").replacen("%s", MODE_NAMES[mode], 1);
         self.keys_title.set_text(&title);
@@ -163,7 +163,7 @@ impl WelcomeTab {
 // --- The page ---
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (app.welcome_page.get(), app.notebook.get()) else { return };
+    let (Some(closed), Some(nb)) = (app.pages.welcome.get(), app.frame.notebook.get()) else { return };
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_welcome_page(app, None);
@@ -176,7 +176,7 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook, right after the Git tab
 fn insert_page(app: App, st: &WelcomeTab) {
-    let (Some(nb), Some(page)) = (app.notebook.get(), st.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.frame.notebook.get(), st.page.upgrade()) else { return };
     let git_page = git_tab_page(app);
     let after = match git_page {
         Some(g) => nb.page_num(&g).map_or(-1, |n| n as i32),
@@ -189,8 +189,8 @@ fn insert_page(app: App, st: &WelcomeTab) {
 
 /// Take the page out of the notebook with its tab (held by the value)
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let page = app.welcome_page.get()?;
-    let nb = app.notebook.get()?;
+    let page = app.pages.welcome.get()?;
+    let nb = app.frame.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -292,7 +292,7 @@ fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
     if st.is_some() {
         return st;
     }
-    app.notebook.get()?;
+    app.frame.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -366,19 +366,19 @@ pub fn welcome_tab_show(app: App) {
     crate::gtk_glue::adopt();
     let Some(st) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+    if let Some(viewer) = app.preview.panel.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    let (Some(nb), Some(page)) = (app.notebook.get(), st.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.frame.notebook.get(), st.page.upgrade()) else { return };
     nb.set_current_page(nb.page_num(&page));
     focus_route::focus_page(app, &page);
 }
 
 pub fn welcome_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (app.welcome_page.get(), app.notebook.get()) else { return false };
+    let (Some(page), Some(nb)) = (app.pages.welcome.get(), app.frame.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -399,16 +399,16 @@ pub fn welcome_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.welcome_page.take().expect("a page held");
     if let Some(st) = rust_data::<_, WelcomeTab>(&page, PAGE_KEY) {
-        if app.notebook.get().is_some() && !app.welcome_page.is_set() {
+        if app.frame.notebook.get().is_some() && !app.pages.welcome.is_set() {
             insert_page(app, &st);
         }
     }
 }
 
 pub fn welcome_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
         drop(detach_page(app));
     }

@@ -74,7 +74,7 @@ fn tab_path(tab: &Tab) -> Option<Vec<u8>> {
 fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
     let buffer = buffer?;
     let mut found: Option<Tab> = None;
-    for t in app.editors.borrow().clone() {
+    for t in app.editors.tabs.borrow().clone() {
         if t.buffer.get().as_ref() == Some(buffer) && t.view.is_set() && is_tex(tab_path(&t).as_deref()) {
             if !t.view_passive.get() {
                 return Some(t);
@@ -307,7 +307,7 @@ impl LatexSync {
     /// The focus went into a .tex editor tab: follow its cursor
     fn on_focus_changed(&self, window: &gtk4::Window) {
         let Some(focus) = gtk4::prelude::GtkWindowExt::focus(window) else { return };
-        for t in self.app.editors.borrow().clone() {
+        for t in self.app.editors.tabs.borrow().clone() {
             if t.view.is(&focus) && is_tex(tab_path(&t).as_deref()) {
                 self.track_tab(&t);
                 return;
@@ -409,7 +409,7 @@ pub fn latex_sync_init(app: App) {
     if state(app).is_some() {
         return;
     }
-    let Some(window) = app.window.get().and_downcast::<gtk4::Window>() else { return };
+    let Some(window) = app.frame.window.get().and_downcast::<gtk4::Window>() else { return };
     let st = Rc::new(LatexSync {
         app,
         me: RefCell::new(Weak::new()),
@@ -441,10 +441,10 @@ pub fn latex_sync_init(app: App) {
     drop(app.ext.get_or_init::<SyncSlot>().0.replace(Some(st)));
 }
 
-/// Follow the Ctrl+Clicks on the preview (app->text_view, once set)
+/// Follow the Ctrl+Clicks on the preview (app.preview.text_view, once set)
 pub fn latex_sync_attach_preview(app: App) {
     let Some(st) = state(app) else { return };
-    let Some(view) = app.text_view.get() else { return };
+    let Some(view) = app.preview.text_view.get() else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(gdk::GDK_BUTTON_PRIMARY as u32);
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -461,7 +461,7 @@ pub fn latex_sync_attach_preview(app: App) {
 /// pages are in the preview
 pub fn latex_sync_after_build(app: App) {
     let Some(st) = state(app) else { return };
-    let last = app.last_focused_editor.borrow().upgrade();
+    let last = app.editors.last_focused_tab.borrow().upgrade();
     if let Some(last) =
         last.filter(|l| buffer_tab(app, st.tracked_buffer().as_ref()).is_none() && is_tex(tab_path(l).as_deref()))
     {
@@ -477,7 +477,7 @@ pub fn latex_sync_after_build(app: App) {
     // The new PDF and its pages come in over the next moments
     st.follow_until.set(glib::monotonic_time() + BUILD_FOLLOW_US);
     let following = st.buffer_handler.borrow().is_some();
-    if let Some(buffer) = app.buffer.get().filter(|_| !following) {
+    if let Some(buffer) = app.preview.buffer.get().filter(|_| !following) {
         let weak = Rc::downgrade(&st);
         let id = buffer.connect_changed(move |_| {
             if let Some(st) = weak.upgrade() {

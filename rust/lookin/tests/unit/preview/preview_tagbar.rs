@@ -68,7 +68,7 @@ fn setup(pref: bool) -> Fixture {
     let app = app_new();
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app.settings_update(|s| s.preview_tagbar = pref);
-    app.preview_cancellable.set(Some(Cancellable::new()));
+    app.preview.cancellable.set(Some(Cancellable::new()));
     let win = Window::new();
     win.set_default_size(800, 400);
     let view = TextView::new();
@@ -90,7 +90,7 @@ fn teardown(f: Fixture) {
     drop(f); // (what it holds would keep the widgets)
     spin(20);
     assert!(!preview_tagbar_made(app));
-    app.preview_cancellable.clear();
+    app.preview.cancellable.clear();
     app_events_free(app);
 }
 
@@ -185,14 +185,14 @@ fn headings() {
 
     // Entries handed over, listed while their owner is not cancelled
     let e = vec![CodeOutlineEntry::heading(b"Bookmark", 3, 20).unwrap()];
-    preview_tagbar_set_outline(app, app.preview_cancellable.get().as_ref(), Some(std::rc::Rc::new(e)));
+    preview_tagbar_set_outline(app, app.preview.cancellable.get().as_ref(), Some(std::rc::Rc::new(e)));
     assert!(poll(|| rows(app) == 4));
     // In the order of the lines: Title, Bookmark, Part, Two lines
     for (i, line) in [0, 20, 41, 42].into_iter().enumerate() {
         activate(&list(app).unwrap(), i as u32);
         assert_eq!(cursor_line(&f), line);
     }
-    app.preview_cancellable.get().unwrap().cancel();
+    app.preview.cancellable.get().unwrap().cancel();
     fill(&f);
     // Listed again without it, "Title" still open
     assert!(poll(|| rows(app) == 3));
@@ -249,9 +249,9 @@ fn keys() {
     assert_eq!(LAYOUTS.get(), 1);
     // Not with a modifier, not in a nav prefix
     assert!(!key(app, gd::GDK_KEY_o, gd::GDK_ALT_MASK));
-    app.nav_prefix.set(NavPrefix::G);
+    app.nav.prefix.set(NavPrefix::G);
     assert!(!key(app, gd::GDK_KEY_o, 0));
-    app.nav_prefix.set(NavPrefix::None);
+    app.nav.prefix.set(NavPrefix::None);
     assert!(!key(app, gd::GDK_KEY_x, 0));
     // Ctrl+K, Shift alone, Ctrl+O: hidden, saved
     assert!(key(app, gd::GDK_KEY_k, gd::GDK_CONTROL_MASK));

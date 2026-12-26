@@ -57,8 +57,12 @@ raw pointers only in the few functions that call a C library.
   reader of a format, `BuildError` for a preview, `VimError`,
   `WorkspaceError`, `CheckoutError`. A new domain gets its own type, with
   `Display` and `std::error::Error`; never an `Option` of an error.
-- A function takes what it uses (`&app.notebook`, a `&Tab`), not the whole
-  `App`, unless it calls out to other modules with it.
+- The state of the application is split by domain (`core/app_types.rs`):
+  `app.explorer`, `app.preview`, `app.editors`, `app.workspaces`,
+  `app.frame` (the window), `app.pages`, `app.requests` (what an event asks
+  for). A function that needs one domain is a method of it
+  (`app.explorer.selected_row()`); the others take what they use (a `&Tab`),
+  and the whole `App` only to emit an event or to act on several domains.
 - Memory given to C and freed there with `g_free()` is allocated with
   `glib::strdup()` / `g_malloc()`; never hand it a `Box` or a `CString`.
 - User-visible strings are translated with `gettext::tr("...")`
@@ -117,7 +121,7 @@ The whole application runs on the GTK thread and shares these values
   that still call the C API of GTK; new code uses `get()`, `set()` and
   `is_set()`.
 - A `RefCell` borrow (of a list of tabs as of any other) never lasts across a
-  call out of the module. `for t in app.editors.borrow().clone()` keeps the
+  call out of the module. `for t in app.editors.tabs.borrow().clone()` keeps the
   borrow for the whole loop, as do the heads of `match`, `if let` and
   `while let`: take the snapshot with `let` first, or use `app_tabs(app)`.
 - A GTK handler is a closure capturing the `App` (and a `Weak` for a tab).

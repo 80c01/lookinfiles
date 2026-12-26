@@ -43,9 +43,9 @@ fn tab() {
     git_tab_init(app); // no notebook: nothing
     assert!(git_tab_page(app).is_none());
     let notebook = &new_notebook(app);
-    app.base_dir.set(Some(root_b));
+    app.explorer.base_dir.set(Some(root_b));
     let win = window(notebook);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     git_tab_init(app);
     let page = &git_tab_page(app).unwrap();
     assert_eq!(notebook.n_pages(), 1);
@@ -84,10 +84,10 @@ fn tab() {
     assert!(!page.get_visible());
     git_tab_update(app, Some(root_b));
     assert!(page.get_visible());
-    app.sidebar_view.set(SidebarView::Bookmarks);
+    app.explorer.view.set(SidebarView::Bookmarks);
     git_tab_reload(app);
     assert!(!page.get_visible());
-    app.sidebar_view.set(SidebarView::Files);
+    app.explorer.view.set(SidebarView::Files);
     git_tab_reload(app);
     assert!(page.get_visible());
     git_tab_cleanup(app);
@@ -98,6 +98,6 @@ fn tab() {
     win.destroy();
     gv::spin(50);
     app_events_free(app);
-    app.base_dir.clear();
+    app.explorer.base_dir.clear();
     gv::done();
 }

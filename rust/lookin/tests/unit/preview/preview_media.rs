@@ -30,7 +30,8 @@ pub const SUITE: Suite =
     Suite { name: "preview_media", display: true, cases: &[("players", players), ("image", image)], ..Suite::BASE };
 
 fn page(app: App) -> String {
-    app.preview_stack
+    app.preview
+        .stack
         .get()
         .map_or("-".into(), |s| to::<Stack>(s).visible_child_name().map_or("(null)".into(), String::from))
 }
@@ -42,7 +43,7 @@ struct Fixture {
 
 /// The file a player's stream holds ("-": none)
 fn playing_file(f: &Fixture, video: bool) -> String {
-    let stack = f.app.preview_stack.get().unwrap();
+    let stack = f.app.preview.stack.get().unwrap();
     let w = named(stack, if video { "video-player" } else { "audio-controls" }).expect("the player");
     let stream = if video { to::<Video>(w).media_stream() } else { to::<MediaControls>(w).media_stream() };
     let file = stream.and_downcast::<MediaFile>().and_then(|m| m.file());
@@ -62,8 +63,8 @@ fn setup() -> Fixture {
     let stack = Stack::new();
     stack.add_named(&text_view(app), Some("text"));
     win.set_child(Some(&stack));
-    app.preview_stack.set(Some(&stack));
-    app.window.set(Some(&win));
+    app.preview.stack.set(Some(&stack));
+    app.frame.window.set(Some(&win));
     audio_preview_init(app);
     video_preview_init(app);
     win.present();
@@ -75,18 +76,18 @@ fn teardown(f: Fixture) {
     audio_preview_free(app);
     video_preview_free(app);
     preview_state_free(app);
-    if let Some(job) = app.preview_cancellable.take() {
+    if let Some(job) = app.preview.cancellable.take() {
         job.cancel();
     }
     f.win.destroy();
 }
 
 fn label(f: &Fixture, name: &str) -> String {
-    label_text(named(f.app.preview_stack.get().unwrap(), name).expect("a label"))
+    label_text(named(f.app.preview.stack.get().unwrap(), name).expect("a label"))
 }
 
 fn text_of(app: App) -> String {
-    buffer_text(&app.buffer.get().unwrap(), false)
+    buffer_text(&app.preview.buffer.get().unwrap(), false)
 }
 
 /// The PDF preview's message about name: cannot open it (a missing file),
@@ -154,7 +155,7 @@ fn players() {
     assert_eq!(page(f.app), "text");
     assert_files(&f, "-", "-");
     assert!(pdf_message(f.app, "Doc.pdf"));
-    f.app.buffer.get().unwrap().set_text("");
+    f.app.preview.buffer.get().unwrap().set_text("");
     // Leaving: the text page, both stopped
     show(&f, FileKind::Video, "v.mkv", &v);
     leave(&f);
@@ -167,10 +168,10 @@ fn players() {
     no_pdf_message(f.app, "Doc.pdf"); // the PDF not previewed again
                                       // Without a stack: the players stop all the same
     show(&f, FileKind::Video, "v.mkv", &v);
-    let stack = f.app.preview_stack.get();
-    f.app.preview_stack.clear();
+    let stack = f.app.preview.stack.get();
+    f.app.preview.stack.clear();
     preview_media_leave_players(f.app);
-    f.app.preview_stack.set(stack.as_ref());
+    f.app.preview.stack.set(stack.as_ref());
     assert_files(&f, "-", "-");
     assert_eq!(page(f.app), "video");
     let _ = std::fs::remove_file(&a);
@@ -251,7 +252,7 @@ fn image() {
     for p in &paths {
         let _ = std::fs::remove_file(p);
     }
-    f.app.tree.clear();
+    f.app.explorer.tree.clear();
     teardown(f);
     let _ = std::fs::remove_dir(&dir);
 }

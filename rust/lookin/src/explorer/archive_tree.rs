@@ -338,7 +338,7 @@ fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), String>)
     match result {
         Ok(()) => tree.emit_by_name::<()>("selection-changed", &[]),
         Err(reason) => {
-            if let Some(buffer) = app.buffer.get() {
+            if let Some(buffer) = app.preview.buffer.get() {
                 let text = g::printf_strs(
                     &tr("%1$s\n\nCannot show this entry: %2$s\n"),
                     &[&row.name_bytes(), reason.as_bytes()],

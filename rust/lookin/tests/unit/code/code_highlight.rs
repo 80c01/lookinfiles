@@ -52,7 +52,7 @@ impl World {
         let app = app_new();
         let path = PROJECT.with_borrow(|p| p.join(name));
         let tab = text_tab(None, path.to_str().unwrap(), text);
-        list_set(&app.editors, std::slice::from_ref(&tab));
+        list_set(&app.editors.tabs, std::slice::from_ref(&tab));
         let win = window(view(&tab));
         fake_lsp::reset();
         fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
@@ -73,7 +73,7 @@ impl World {
         self.tab.code_highlight_detach();
         code_intel_shutdown(self.app);
         self.win.destroy();
-        self.app.editors.borrow_mut().clear();
+        self.app.editors.tabs.borrow_mut().clear();
     }
 }
 

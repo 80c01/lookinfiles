@@ -14,11 +14,11 @@ use std::rc::Rc;
 
 /// Run an item's action: Save as Bookmark (save) or Close Workspace
 fn run_action(app: App, idx: i32, save: bool, close: &dyn Fn(App, i32)) {
-    if idx >= app.num_workspaces.get() {
+    if idx >= app.workspaces.count.get() {
         return;
     }
     if save {
-        app.session_save_ws.set(idx);
+        app.requests.session_save.set(idx);
         app_emit(app, AppEvent::SaveWorkspaceBookmark);
     } else {
         close(app, idx);
@@ -71,10 +71,10 @@ pub fn workspace_menu_popup(
     idx: i32,
     close: impl Fn(App, i32) + 'static,
 ) {
-    if idx < 0 || idx >= app.num_workspaces.get() {
+    if idx < 0 || idx >= app.workspaces.count.get() {
         return;
     }
-    let current = app.current_ws.get();
+    let current = app.workspaces.current.get();
     let popover = gtk4::Popover::new();
     popover.set_parent(map);
     popover.set_has_arrow(false);
@@ -95,7 +95,7 @@ pub fn workspace_menu_popup(
         &popover,
         &tr("Close Workspace"),
         (idx == current).then_some("Alt+-"),
-        app.num_workspaces.get() > 1,
+        app.workspaces.count.get() > 1,
         move || run_action(app, idx, false, &*close),
     );
 

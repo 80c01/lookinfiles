@@ -156,7 +156,7 @@ fn world_init(pref: bool) -> World {
     let app = app_new();
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app.settings_update(|s| s.tagbar = pref);
-    app.editor_tagbar_width.set(200);
+    app.editors.tagbar_width.set(200);
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     bx.set_size_request(700, 600);
     let win = window(&bx);
@@ -184,7 +184,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Tab {
     let commandline = Label::new(Some("command"));
     host.append(&commandline);
     w.bx.append(&host);
-    list_push(&w.app.editors, &tab);
+    list_push(&w.app.editors.tabs, &tab);
     Tab { tab, buffer, view, paned, statusline, commandline, host }
 }
 
@@ -198,8 +198,8 @@ fn world_clear(w: &World) {
     code_intel_shutdown(w.app);
     w.win.destroy();
     spin(30);
-    w.app.editors.borrow_mut().clear();
-    for ws in &w.app.workspaces[..w.app.num_workspaces.get() as usize] {
+    w.app.editors.tabs.borrow_mut().clear();
+    for ws in &w.app.workspaces.layouts[..w.app.workspaces.count.get() as usize] {
         ws.editors.borrow_mut().clear();
     }
     CALLS.with(|c| c.borrow_mut().clear());
@@ -278,10 +278,10 @@ fn toggle(app: App, t: &EditorTab, with_message: bool) {
 }
 
 fn move_to_ws1(w: &World, t: &Tab) {
-    w.app.num_workspaces.set(2);
-    w.app.current_ws.set(0);
-    list_remove(&w.app.editors, &t.tab);
-    list_push(&w.app.workspaces[1].editors, &t.tab);
+    w.app.workspaces.count.set(2);
+    w.app.workspaces.current.set(0);
+    list_remove(&w.app.editors.tabs, &t.tab);
+    list_push(&w.app.workspaces.layouts[1].editors, &t.tab);
 }
 
 fn show() {
@@ -338,7 +338,7 @@ fn show() {
     let before = c.paned.position();
     editor_tagbar_set_width(w.app, 300);
     spin(100);
-    assert_eq!(w.app.editor_tagbar_width.get(), 300);
+    assert_eq!(w.app.editors.tagbar_width.get(), 300);
     assert_eq!(c.paned.position(), before - 100);
     assert_eq!(md.paned.position(), before - 100);
     check_calls("[symbols two.c]");
@@ -638,7 +638,7 @@ fn states() {
     assert!(!shown(&a));
     w.bx.remove(&b.paned);
     b.tab.tagbar_forget(); // the tab closed
-    list_remove(&w.app.editors, &b.tab);
+    list_remove(&w.app.editors.tabs, &b.tab);
     editor_tagbar_states_restore(w.app, &s0);
     assert!(!s1.same_as(&s0));
     // Only the panes still alive in both count

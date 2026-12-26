@@ -86,7 +86,7 @@ fn update_current(app: App) {
     if l.borrow().shown.is_none() {
         return;
     }
-    let Some(buffer) = app.buffer.get() else { return };
+    let Some(buffer) = app.preview.buffer.get() else { return };
     let offset = buffer.iter_at_mark(&buffer.get_insert()).offset();
     let path = l.borrow().path_at(offset).cloned();
     set_current(app, &l, path);
@@ -116,7 +116,7 @@ pub fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&
         l.shown_path = Some(path.to_vec());
         l.shown = Some(points);
     }
-    let Some(buffer) = app.buffer.get() else { return };
+    let Some(buffer) = app.preview.buffer.get() else { return };
     let same = l.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
     if !same {
         l.borrow_mut().untrack();
@@ -141,7 +141,7 @@ pub fn preview_location_current(app: App) -> Option<Vec<u8>> {
 /// there is none
 pub fn preview_location_copy(app: App) -> bool {
     let Some(path) = preview_location_current(app) else { return false };
-    let Some(view) = app.text_view.get() else { return false };
+    let Some(view) = app.preview.text_view.get() else { return false };
     view.clipboard().set_text(&String::from_utf8_lossy(&path));
     // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
     notice(app, Some(&crate::glib::printf_s(&tr("Copied %s"), &path)), false);

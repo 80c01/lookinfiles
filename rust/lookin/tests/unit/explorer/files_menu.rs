@@ -191,7 +191,7 @@ fn show(rel: &str) {
     reload_directory(app(), at(rel).as_bytes());
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
-    while i < 100 && (app().dir_cancellable.is_set() || app().dir_scan_pending.get()) {
+    while i < 100 && (app().explorer.cancellable.is_set() || app().explorer.scan_pending.get()) {
         spin(50);
         i += 1;
     }
@@ -203,7 +203,7 @@ fn setup() {
         editor_set_open_hook(Some(on_open));
         let app = app_new();
         APP.set(Some(app));
-        app.num_workspaces.set(1); // the folders' history
+        app.workspaces.count.set(1); // the folders' history
         with_tree(app);
         tree_nav_tree(app)
             .expect("a tree")
@@ -214,7 +214,7 @@ fn setup() {
         // A hidden editor panel: Diff tabs open in the preview notebook
         let editor_box = gtk4::Box::new(Orientation::Vertical, 0);
         editor_box.set_visible(false);
-        app.editor_box.set(Some(editor_box.upcast_ref()));
+        app.editors.panel.set(Some(editor_box.upcast_ref()));
         viewer.append(&editor_box);
         let bx = gtk4::Box::new(Orientation::Horizontal, 0);
         bx.append(&ScrolledWindow::builder().width_request(300).child(&tree_view()).build());
@@ -227,18 +227,18 @@ fn setup() {
         app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
         bookmarks_init(app); // Bookmark…: its dialog
         let view = tree_view();
-        app.tree_view.clear();
+        app.explorer.tree_view.clear();
         files_menu_attach(app); // no tree: nothing
-        app.tree_view.set(Some(&view));
+        app.explorer.tree_view.set(Some(&view));
         files_menu_attach(app);
         glib::timeout_add_local(Duration::from_millis(20), move || {
             answer(&win);
             glib::ControlFlow::Continue
         });
     }
-    app().sidebar_view.set(SidebarView::Files);
-    app().show_hidden.set(false);
-    app().default_editor_mode.set(EditorMode::Notepad);
+    app().explorer.view.set(SidebarView::Files);
+    app().explorer.show_hidden.set(false);
+    app().editors.default_mode.set(EditorMode::Notepad);
     select_compare(None);
     LAUNCH_ERROR.set(0);
     show("");
@@ -246,7 +246,7 @@ fn setup() {
 }
 
 fn tree_view() -> Widget {
-    app().tree_view.get().unwrap()
+    app().explorer.tree_view.get().unwrap()
 }
 
 fn popovers() -> Vec<Popover> {
@@ -317,7 +317,7 @@ fn assert_menu(name: Option<&str>, expected: &str) {
 /// The folder field of the Deep Search tab (the real deep_search_tab),
 /// relative to the test's folder; "-" without the tab
 fn deep_folder() -> String {
-    let Some(page) = app().deep_search_page.get() else { return "-".to_string() };
+    let Some(page) = app().pages.deep_search.get() else { return "-".to_string() };
     let text = nth::<Entry>(page, 0).text();
     text.strip_prefix(root().as_str()).unwrap_or(&text).to_string()
 }
@@ -338,11 +338,11 @@ fn selected_name() -> Option<String> {
 }
 
 fn set_mode(mode: EditorMode) {
-    app().default_editor_mode.set(mode);
+    app().editors.default_mode.set(mode);
 }
 
 fn base_dir() -> String {
-    text(&app().base_dir).unwrap_or_else(|| "(null)".to_string())
+    text(&app().explorer.base_dir).unwrap_or_else(|| "(null)".to_string())
 }
 
 fn n_pages() -> u32 {
@@ -394,7 +394,7 @@ fn menus() {
     // Below the rows, ".": the folder shown's; nothing selected below
     assert_menu(None, FOLDER_MENU);
     assert_eq!(selected_name(), None);
-    app().show_hidden.set(true);
+    app().explorer.show_hidden.set(true);
     show("");
     assert_menu(Some("."), FOLDER_MENU);
     assert_eq!(selected_name().as_deref(), Some("."));
@@ -440,7 +440,7 @@ fn menus() {
     spin(50);
     assert_eq!(popovers().len(), 0);
     // Another view: no menu
-    app().sidebar_view.set(SidebarView::Remote);
+    app().explorer.view.set(SidebarView::Remote);
     assert_eq!(menu_at(Some("r.txt")), None);
 }
 
@@ -496,7 +496,7 @@ fn actions() {
     select_compare(Some(&other));
     click(Some("a.txt"), "Compare with “s.txt”");
     let mut out = calls();
-    assert!(diff_tab_spy::take(&app().window.get().unwrap(), &mut out));
+    assert!(diff_tab_spy::take(&app().frame.window.get().unwrap(), &mut out));
     assert_eq!(out, format!("[diff s.txt ↔ a.txt|{other}|{this}|+1  -1  · 1 hunk|s|text]"));
     click(Some("sub"), "Open Terminal Here");
     assert_eq!(calls(), "");
@@ -536,7 +536,7 @@ fn actions() {
     show("repo");
     click(Some("r.txt"), "Compare with HEAD");
     let mut out = calls();
-    assert!(diff_tab_spy::take(&app().window.get().unwrap(), &mut out));
+    assert!(diff_tab_spy::take(&app().frame.window.get().unwrap(), &mut out));
     assert_eq!(out, "[diff r.txt (HEAD)|r.txt (HEAD)|r.txt (Working Tree)|+1  -0  · 1 hunk||r]");
     click(Some("r.txt"), "Copy Git Relative Path");
     assert_eq!(calls(), "[notice Copied “r.txt”]");

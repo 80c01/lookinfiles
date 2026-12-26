@@ -109,7 +109,7 @@ fn world_new(name: &str, text: &str) -> World {
     let app = app_new();
     let path = PROJECT.with_borrow(|p| p.join(name));
     let tab = buffer_tab(None, path.to_str().unwrap(), text);
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     ANSWERS.with_borrow_mut(String::clear);
     DESTROYED.set(0);
     World { app, tab }
@@ -117,7 +117,7 @@ fn world_new(name: &str, text: &str) -> World {
 
 fn world_free(w: World) {
     code_intel_shutdown(w.app);
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
 }
 
 fn collect(w: &World, cancellable: Option<&Cancellable>) {
@@ -257,18 +257,18 @@ fn cancelled() {
     assert_eq!(DESTROYED.get(), 1);
     // A tab closed while the scanner runs: no answer either
     collect(&w, None);
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     spin(100);
     assert_eq!(answers(), "");
     assert_eq!(DESTROYED.get(), 2);
     // Open in another workspace: it answers
-    w.app.num_workspaces.set(2);
-    w.app.current_ws.set(0);
-    list_push(&w.app.workspaces[1].editors, &w.tab);
+    w.app.workspaces.count.set(2);
+    w.app.workspaces.current.set(0);
+    list_push(&w.app.workspaces.layouts[1].editors, &w.tab);
     collect(&w, None);
     spin(100);
     assert_eq!(answers(), "built-in scanner: b@0 MAX@2 a@3;");
-    w.app.workspaces[1].editors.borrow_mut().clear();
+    w.app.workspaces.layouts[1].editors.borrow_mut().clear();
     world_free(w);
 }
 

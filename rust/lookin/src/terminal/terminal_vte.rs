@@ -89,12 +89,12 @@ fn ws_term(ws: &VirtualLayout) -> Option<TermWs> {
 
 /// The workspaces of the application in use
 fn workspaces<'a>(app: App) -> &'a [VirtualLayout] {
-    &app.workspaces[..(app.num_workspaces.get().max(0) as usize).min(app.workspaces.len())]
+    &app.workspaces.layouts[..(app.workspaces.count.get().max(0) as usize).min(app.workspaces.layouts.len())]
 }
 
 /// The shown workspace
 fn cur_ws<'a>(app: App) -> Option<&'a VirtualLayout> {
-    usize::try_from(app.current_ws.get()).ok().and_then(|i| workspaces(app).get(i))
+    usize::try_from(app.workspaces.current.get()).ok().and_then(|i| workspaces(app).get(i))
 }
 
 fn cur_term(app: App) -> Option<TermWs> {
@@ -349,7 +349,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
 
     let dir = match cwd {
         Some(c) => Some(c.to_vec()),
-        None => app.base_dir.get(),
+        None => app.explorer.base_dir.get(),
     };
     spawn_in(app, term, dir.as_deref(), &[user_shell()]);
 }

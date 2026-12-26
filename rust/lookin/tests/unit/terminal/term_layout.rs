@@ -89,20 +89,20 @@ mod vte {
         }
         setenv("SHELL", shell.to_str().unwrap());
         let app = app_new();
-        app.base_dir.set(Some(dir.to_str().unwrap().as_bytes()));
+        app.explorer.base_dir.set(Some(dir.to_str().unwrap().as_bytes()));
         let bx = gtk4::Box::new(Orientation::Horizontal, 0);
         let panel = ScrolledWindow::new();
-        app.term_scroll.set(Some(panel.upcast_ref()));
+        app.frame.terminal.set(Some(panel.upcast_ref()));
         panel.set_hexpand(true);
         bx.append(&panel);
         let other = Notebook::new();
         bx.append(&other);
         terminal_init(app, Some(&panel));
-        app.num_workspaces.set(2);
-        terminal_workspace_init(app, &app.workspaces[0]);
-        terminal_workspace_init(app, &app.workspaces[1]);
+        app.workspaces.count.set(2);
+        terminal_workspace_init(app, &app.workspaces.layouts[0]);
+        terminal_workspace_init(app, &app.workspaces.layouts[1]);
         let win = window(&bx);
-        app.window.set(Some(&win));
+        app.frame.window.set(Some(&win));
         APP.set(Some(app));
         WIN.set(Some(win));
         OTHER_NB.set(Some(other));
@@ -113,10 +113,10 @@ mod vte {
         let app = app();
         OTHER_NB.set(None);
         WIN.take().expect("the window").destroy();
-        app.term_scroll.clear(); // the panel's "close when empty" idle comes after
+        app.frame.terminal.clear(); // the panel's "close when empty" idle comes after
         spin(20);
         terminal_free(app);
-        app.base_dir.clear();
+        app.explorer.base_dir.clear();
         APP.set(None);
         if let Some(dir) = DIR.take() {
             std::fs::remove_dir_all(dir).unwrap();
@@ -193,7 +193,7 @@ mod vte {
         assert_eq!(nb_of(&first[0]).current_page(), Some(0));
         // Not laid out yet: the fractions saved, clamped
         check_capture("H:0.300(T2,V:0.950(T,T))");
-        let ws_box = workspace_box(&app().workspaces[0]);
+        let ws_box = workspace_box(&app().workspaces.layouts[0]);
         assert_eq!(capture_box(ws_box.as_ref()), "H:0.300(T2,V:0.950(T,T))");
         // Laid out: from the positions
         win().set_default_size(800, 600);
@@ -208,9 +208,9 @@ mod vte {
         apply("H:(T");
         check_capture("T4");
         // No box (no workspace shown): nothing
-        app().current_ws.set(-1);
+        app().workspaces.current.set(-1);
         apply("T2");
-        app().current_ws.set(0);
+        app().workspaces.current.set(0);
         check_capture("T4");
         teardown();
     }
@@ -384,7 +384,7 @@ mod vte {
         spare.push(terminal_detach_tab(&a).unwrap());
         spare.push(terminal_detach_tab(&b).unwrap());
         assert!(term_snapshot_take(app).is_none());
-        let panel = app.term_scroll.get().unwrap();
+        let panel = app.frame.terminal.get().unwrap();
         // The last focused terminal set aside (it was in spare): forgotten (the
         // panel hidden: a, put back, does not take the focus)
         assert!(terminal_last_focused(app).as_ref() == Some(&b));

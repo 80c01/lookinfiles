@@ -55,8 +55,8 @@ fn history_reset() {
 }
 
 pub fn games_init(app: App) {
-    app.game_mode_unlocked.set(false);
-    app.game_mode_just_unlocked.set(false);
+    app.games.unlocked.set(false);
+    app.games.just_unlocked.set(false);
 }
 
 /// The token of a key of the sequence: U, D, L, R, A, B, E (Enter), X (other)
@@ -144,12 +144,12 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     let (help_window, left_vbox) = {
-        app.game_mode_unlocked.set(true);
-        app.game_mode_just_unlocked.set(true);
-        if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-            app.workspaces[app.current_ws.get() as usize].games_unlocked.set(true);
+        app.games.unlocked.set(true);
+        app.games.just_unlocked.set(true);
+        if app.workspaces.current.get() >= 0 && app.workspaces.current.get() < app.workspaces.count.get() {
+            app.workspaces.layouts[app.workspaces.current.get() as usize].games_unlocked.set(true);
         }
-        (app.help_window.get(), app.left_vbox.get())
+        (app.frame.help_window.get(), app.explorer.panel.get())
     };
 
     // The keyboard shortcuts cheat sheet closed if open
@@ -165,7 +165,7 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     // The notebook back from the user guide to page 0 (Preview) for the game details
-    if let Some(nb) = app.notebook.get() {
+    if let Some(nb) = app.frame.notebook.get() {
         nb.set_current_page(Some(0));
     }
 
@@ -174,7 +174,7 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     app_emit(app, AppEvent::ChromeChanged);
     games_refresh(app);
 
-    if let Some(tree_view) = app.tree_view.get() {
+    if let Some(tree_view) = app.explorer.tree_view.get() {
         tree_view.grab_focus();
     }
 
@@ -515,7 +515,7 @@ pub fn games_append_rows(root: &RowObj) {
 
 /// The Games view filled again, the selection kept when it still is there
 pub fn games_refresh(app: App) {
-    if app.sidebar_view.get() != SidebarView::Games {
+    if app.explorer.view.get() != SidebarView::Games {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -609,18 +609,18 @@ pub fn games_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout
 
 /// A workspace removed: its game tabs too
 pub fn games_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
-        games_workspace_hidden(&app.notebook, ws);
+        games_workspace_hidden(&app.frame.notebook, ws);
     }
     ws.game_pages.clear();
 }
 
 /// A game launched in a tab, or its tab shown when it is open
 pub fn games_launch(app: App, game_id: &[u8]) {
-    let Some(nb) = app.notebook.get() else { return };
+    let Some(nb) = app.frame.notebook.get() else { return };
     let id = String::from_utf8_lossy(game_id).into_owned();
 
     // Already open in a tab: shown
@@ -663,7 +663,7 @@ pub fn games_launch(app: App, game_id: &[u8]) {
     mclick.connect_released(move |gesture, _, _, _| {
         gesture.set_state(gtk::EventSequenceState::Claimed);
         if let Some(page) = page.upgrade() {
-            games_close_tab(&app.notebook, &page);
+            games_close_tab(&app.frame.notebook, &page);
         }
     });
     tab_header.add_controller(mclick);

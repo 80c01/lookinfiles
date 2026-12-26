@@ -336,7 +336,7 @@ pub(crate) fn notes_prompt_notebook(
 
 /// The dialog of a message, on the window of the application
 fn message_dialog(app: Option<App>, title: &str, message: &[u8]) -> (AppDialog, gtk4::Label) {
-    let window = app.and_then(|a| a.window.get());
+    let window = app.and_then(|a| a.frame.window.get());
     let dlg = AppDialog::new(Some(title), window.as_ref());
     let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(message)));
     lbl.set_wrap(true);

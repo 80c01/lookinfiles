@@ -184,7 +184,8 @@ fn change(app: App, to_top: bool, edit: impl FnOnce(&mut TableView)) {
     }
     // (another sheet has other columns)
     let same_sheet = view.sheet == before.sheet;
-    let across = app.text_view.get().filter(|_| same_sheet).and_then(|v| v.hadjustment()).map_or(0.0, |a| a.value());
+    let across =
+        app.preview.text_view.get().filter(|_| same_sheet).and_then(|v| v.hadjustment()).map_or(0.0, |a| a.value());
     t.pending.replace(Some(Pending { path: path.clone(), across, to_top }));
     if view == TableView::default() {
         t.files.borrow_mut().remove(&path);
@@ -229,7 +230,7 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
         }
     });
     let to_table = move || {
-        if let Some(view) = app.text_view.get() {
+        if let Some(view) = app.preview.text_view.get() {
             view.grab_focus();
         }
     };
@@ -299,7 +300,7 @@ pub fn preview_table_shown(app: App, doc: Option<&PreviewDoc>, path: &[u8]) {
     t.sheet.set(sheet);
     let Some(b) = t.bar() else { return };
     if !shown {
-        leave_bar(&app.text_view, &b);
+        leave_bar(&app.preview.text_view, &b);
         return;
     }
     if !same {
@@ -312,7 +313,7 @@ pub fn preview_table_shown(app: App, doc: Option<&PreviewDoc>, path: &[u8]) {
     b.bar.set_visible(true);
     if t.pending.borrow().as_ref().is_some_and(|p| p.path == path) {
         let across = t.pending.take().map_or(0.0, |p| p.across);
-        if let Some(adj) = app.text_view.get().and_then(|v| v.hadjustment()) {
+        if let Some(adj) = app.preview.text_view.get().and_then(|v| v.hadjustment()) {
             adj.set_value(across);
         }
     }
@@ -338,7 +339,7 @@ pub fn preview_table_reset(app: App, path: Option<&[u8]>) {
     t.columns.replace(Vec::new());
     t.pending.replace(None);
     if let Some(b) = t.bar() {
-        leave_bar(&app.text_view, &b);
+        leave_bar(&app.preview.text_view, &b);
     }
 }
 
@@ -349,7 +350,7 @@ pub fn preview_table_click(app: App, x: f64, y: f64) -> bool {
     if t.shown_path.borrow().is_none() {
         return false;
     }
-    let Some(view) = app.text_view.get() else { return false };
+    let Some(view) = app.preview.text_view.get() else { return false };
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(iter) = view.iter_at_location(bx, by) else { return false };
     let offset = iter.offset();

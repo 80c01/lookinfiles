@@ -72,11 +72,11 @@ fn spin_n(n: usize) {
 }
 
 fn view(f: &Fixture) -> TextView {
-    to(f.app.text_view.get().expect("the view"))
+    to(f.app.preview.text_view.get().expect("the view"))
 }
 
 fn buffer(f: &Fixture) -> TextBuffer {
-    f.app.buffer.get().expect("the buffer")
+    f.app.preview.buffer.get().expect("the buffer")
 }
 
 /// The app is kept (leaked), as the C test did
@@ -452,7 +452,7 @@ fn buffer_replaced() {
     let old = buffer(&f);
     let new = TextBuffer::new(None);
     view(&f).set_buffer(Some(&new));
-    f.app.buffer.set(Some(&new));
+    f.app.preview.buffer.set(Some(&new));
     show(&f, Some("/a.json"));
     cursor_to(&f, 12);
     assert!(tagged(&f, "fold_cursor_line", 11));

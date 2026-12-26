@@ -842,7 +842,7 @@ Layers, from bottom to top
   and wrap of new editor tabs, column line of the editors, tagbars, window
   size at startup, terminal, its place, preview and editor tagbar of the Auto layout), defaults for missing or invalid values, other keys kept
   on save. `app->settings` holds the values in use; the live editor mode is
-  `app->default_editor_mode` (top bar, `-e`).
+  `app.editors.default_mode` (top bar, `-e`).
 - `trash_restore` — puts back a file moved to the trash: finds its newest
   `.trashinfo` (home trash, then the mount's `.Trash-$uid` / `.Trash/$uid`)
   and moves it back.
@@ -970,7 +970,7 @@ Layers, from bottom to top
   held or weak), `Ext` (the state of a module, one value per type, made on
   demand and taken back by the module's `*_free`). No accessor returns a
   borrow: getters return clones.
-- `explorer_tree` — the explorer widget (`app->tree`): root row, selection,
+- `explorer_tree` — the explorer widget (`app.explorer.tree`): root row, selection,
   expansion, scrolling and row drawing (git colours, badges). Signals
   `"selection-changed"`, `"row-toggled"` (expanded / collapsed, by the user or
   `set_expanded()`), `"row-activated"` (double click). Rows are
@@ -1100,7 +1100,7 @@ Layers, from bottom to top
   `tree_nav_select_by_path()`), and suspending the preview handler while the tree is
   rebuilt (`tree_nav_block_selection_handler()`). `explorer_set_view()` is
   the only way to change the explorer view (`make check` rejects other writes
-  of `app->sidebar_view` outside the workspace switch).
+  of `app.explorer.view` outside the workspace switch).
 - `remote_store` — the machines (`RemoteMachine`, shared as `MachineRef`,
   an `Rc<RefCell<..>>`) and `RemoteFolder`s in a list owned by Rust,
   `remotes.xml`, `~/.ssh/config` discovery, lookups by id (unit-tested).
@@ -1264,13 +1264,13 @@ Layers, from bottom to top
   `notes_new_canvas()` makes and opens a Canvas note without a dialog (the
   **+** button of `new_tab_menu`). `notes_search` is the `SearchArea` of
   Ctrl+Shift+F on the Notes page (results by note, opened as notes).
-- `canvas_view` — the **Canvas** tabs (`app->canvas_pages`, every workspace):
+- `canvas_view` — the **Canvas** tabs (`app.pages.canvas`, every workspace):
   each edits one Canvas note (`canvas_doc`), one tab per note, text boxes and pictures on a
   `GtkFixed`; move / resize by dragging, pictures pasted (`Ctrl+V`) or dropped
   into `media/`; saved automatically, on close and at quit (never while the page
   is being destroyed). Undo / redo restore a page state from `canvas_history`;
   unused pictures are pruned only when a note is loaded or closed, so an undo
-  can bring a deleted picture back. Not an editor tab: `app->editors` stays text only;
+  can bring a deleted picture back. Not an editor tab: `app.editors.tabs` stays text only;
   it opens in the editor panel (`editor_add_page()`) and moves like a terminal tab
   (`editor_page_set_movable()`: drag, splits, layouts with the files). It belongs to
   its workspace: in the editor panel it goes with the panel, in the preview notebook
@@ -1311,7 +1311,7 @@ Layers, from bottom to top
   the curve through the points of a line; unit-tested), `canvas_preview`
   (the preview of a Canvas note: the same block widgets, read-only, in the
   "canvas" page of the preview stack).
-- `video_tab` — the **Video** tabs (`app->video_pages`, every workspace): a
+- `video_tab` — the **Video** tabs (`app.pages.video`, every workspace): a
   video opened with `Enter` in the explorer plays in a tab of the editor panel,
   one per file, with its own `media_player` stream (cleared on close: GStreamer frees
   its pipeline only then); separate from the preview player (`video`). Opened
@@ -1320,7 +1320,7 @@ Layers, from bottom to top
   file is the page's `editor_page_file()`, saved with the session and
   workspace bookmarks; `video_tab_open_in()` (the `editor_session` page
   hook, wired by the entry point) reopens it paused.
-- `ipynb_tab` — the Jupyter notebook tabs (`app->ipynb_pages`, every
+- `ipynb_tab` — the Jupyter notebook tabs (`app.pages.ipynb`, every
   workspace): `ipynb_tab_open()` is the `EditorOpenHook` of `editor`
   (`editor_set_open_hook()`, set by the entry point), so a `.ipynb` file opened as
   an editor file gets this tab instead (an nbformat 3 or broken one stays
@@ -1485,7 +1485,7 @@ Layers, from bottom to top
   the Deep Search tab: the tab turns the group into criteria
   (`disk_size_criteria()` / `disk_age_criteria()`, plus its excluded
   entries as patterns) and emits `AppEvent::RunDeepSearch` with
-  `app->deep_search_request` (`diskuse` may not include `search`); not
+  `app.requests.deep_search` (`diskuse` may not include `search`); not
   for a tree read with a git filter. `disk_usage_views` — the three
   in a `GtkStack` under the list, chosen by linked toggle buttons or `v`.
   The statistics start 380 px wide and give way down to 200 in a narrow
@@ -1523,7 +1523,7 @@ Layers, from bottom to top
   current folder" option) and replaying a saved search
   (`AppEvent::OpenSearchBookmark`, fills the form and starts searching).
   `deep_search_request` — a search asked by the Disk Usage tab
-  (`AppEvent::RunDeepSearch`: `app->deep_search_request` into the form,
+  (`AppEvent::RunDeepSearch`: `app.requests.deep_search` into the form,
   files only, hidden entries included, then searched).
 - `clock_pill` — the clock and three timers (`countdown`; the time format
   and timer 1 from `settings.ini`, changed by the Clock page of the
@@ -1869,7 +1869,7 @@ Layers, from bottom to top
 - `task_picker` — Shift+F7: the project's tasks in an `AppDialog`, filtered
   by label and command; the one chosen goes back to `task_run` (kept in
   `task_choice`, then run).
-- `task_page` — the Build page of the preview notebook (`app->build_page`,
+- `task_page` — the Build page of the preview notebook (`app.pages.build`,
   after the LaTeX page): a header (task, folder, counts, time, Run Again /
   Stop / Close), the messages in a `GtkListView` above (`Enter` opens one
   with `editor_open_at()` and scrolls the output to its line) and the
@@ -1888,7 +1888,7 @@ Layers, from bottom to top
 - `code_refs` — the References page of the preview notebook (after the Git
   tab; `editor_detach_tabs()` and `editor_current_tab()` only touch editor
   pages, wherever they are), from the server or `code_index_references()`;
-  also the Search page (`app->search_page`) of `project_search`, next to it.
+  also the Search page (`app.pages.search`) of `project_search`, next to it.
   Both are per workspace (`VirtualLayout.refs_page`, `WsSearch`; a lookup
   still running when the workspace is left is dropped) and movable pages
   (drag, tab menu), like editor tabs.
@@ -1914,7 +1914,7 @@ Layers, from bottom to top
   kind kept for the next picker).
 - `code_workspace_symbols` — project-wide symbol search `AppDialog` (`workspace/symbol`
   with fallback to `ctags` / `code_index_search_symbols()` in a worker).
-- `code_problems` — **Problems** tab in `app->notebook` (severity filters,
+- `code_problems` — **Problems** tab in `app.frame.notebook` (severity filters,
   text filter, live updates via `AppEvent::DiagnosticsChanged`) and next /
   previous diagnostic stepping. One tab per workspace (set aside in
   `VirtualLayout.problems_page`), listing the diagnostics of the files under
@@ -2088,7 +2088,7 @@ Layers, from bottom to top
   `WebViewEvents`, what the engine tells its owner (changes, new window,
   close...); the engine knows the owner by a number, so nothing reaches one
   that is gone.
-- `diff_tab` — side-by-side and unified **Diff** tabs (`app->diff_pages`,
+- `diff_tab` — side-by-side and unified **Diff** tabs (`app.pages.diff`,
   `VirtualLayout.diff_pages`, movable like Video / Canvas tabs): reads files
   or Git `HEAD` (`git_read_head_blob()`) and runs `side_diff` in a `GTask`
   worker; synchronized scrolling across two syntax-highlighted `GtkSourceView`s
@@ -2127,7 +2127,7 @@ Layers, from bottom to top
   then `editor_set_notebook_hook()`): its popover opens, in the notebook of
   the button, the Applications tab (`launcher_tab_open()`), an empty editor
   tab in the global mode (`editor_open_untitled()` with
-  `app->default_editor_mode`) or a terminal (`terminal_add_tab()`, greyed
+  `app.editors.default_mode`) or a terminal (`terminal_add_tab()`, greyed
   out without VTE).
 - `launcher_tab` — the **Applications** tab (not an editor tab, not saved
   with the session; in the preview notebook, put aside with its workspace by
@@ -2156,7 +2156,7 @@ Layers, from bottom to top
   `sidebar_header_update()` (called by `update_path_label()`) shows the
   current view. Its widgets are private (`struct SidebarHeader`).
 - `help` — cheat sheet (`?`, right click on the Help button), with a filter field (search key of the global mode; `user_guide_matches_all()` on the section, key and description); `KEY_HELP` must stay in sync with `docs/keyboard.md`.
-- `help_guide` — the **Help** page of the preview notebook (`app->help_page`, after
+- `help_guide` — the **Help** page of the preview notebook (`app.pages.help`, after
   the Git and result pages): a `user_guide` page rendered by `markdown`,
   scrolled with the navigation keys of the global mode; links followed through
   `markdown_link` (`user_guide_resolve_link()`: guide pages and anchors, web pages
@@ -2205,9 +2205,9 @@ Layers, from bottom to top
   to it, so the two modules do not include each other.
 - `session_bookmark` — workspace bookmarks: the bookmarks view and the
   workspace map emit `AppEvent::SaveWorkspaceBookmark` for workspace
-  `app->session_save_ws` (asks a name, saves it with `session_save_workspace()`, adds the link with
+  `app.requests.session_save` (asks a name, saves it with `session_save_workspace()`, adds the link with
   `bookmarks_add_session()`) and, on a link whose target is a saved workspace,
-  `AppEvent::OpenWorkspaceBookmark` with `app->session_open_target`
+  `AppEvent::OpenWorkspaceBookmark` with `app.requests.session_open`
   (`session_open_workspace()` into a new workspace, or a message saying why not).
   Deleting such a link deletes its file (`bookmarks`).
 - `preferences` — the Preferences dialog (`Ctrl+,`, top-bar gear button;
@@ -2269,13 +2269,13 @@ Lower layers never call the chrome or the workspace directly. They emit:
 | `AppEvent::FilesChanged`        | files created/renamed/saved                  | `refresh_listing()`            |
 | `AppEvent::PreviewStale`        | previewed file changed                       | `viewer_reload_preview()`      |
 | `AppEvent::PreviewLocation`     | path of the value at the preview cursor changed | `status_bar_show_location()` |
-| `AppEvent::PreviewPath`         | Deep Search: preview `app->preview_request_path` at `app->preview_request_line` | `preview_show_requested()` |
-| `AppEvent::EditPath`            | Git tab, Repository view: open `app->edit_request_path` in an editor tab | `editor_edit_requested()` |
+| `AppEvent::PreviewPath`         | Deep Search: preview `app.requests.preview_path` at `app.requests.preview_line` | `preview_show_requested()` |
+| `AppEvent::EditPath`            | Git tab, Repository view: open `app.requests.edit_path` in an editor tab | `editor_edit_requested()` |
 | `AppEvent::GitStatusChanged`   | `.git` changed                               | `refresh_git_status_in_place()`, `refresh_diff_gutters()`, `editor_modes_refresh_git()` |
 | `AppEvent::SaveWorkspaceBookmark` / `AppEvent::OpenWorkspaceBookmark` | bookmarks view: save the workspace / open a saved one | `session_bookmark_save()` / `session_bookmark_open()` |
 | `AppEvent::SaveSearchBookmark` / `AppEvent::OpenSearchBookmark` | Deep Search / bookmarks view: save criteria as a bookmark / run a saved search | `deep_search_bookmark_save()` / `deep_search_bookmark_open()` |
-| `AppEvent::RunDeepSearch` | Disk Usage: list the files of a group in the Deep Search tab (`app->deep_search_request`) | `deep_search_request_run()` |
-| `AppEvent::AddBookmark`         | browser tab: bookmark `app->bookmark_add_target` (name `app->bookmark_add_name`) | `bookmarks_add_requested()` |
+| `AppEvent::RunDeepSearch` | Disk Usage: list the files of a group in the Deep Search tab (`app.requests.deep_search`) | `deep_search_request_run()` |
+| `AppEvent::AddBookmark`         | browser tab: bookmark `app.requests.bookmark_target` (name `app.requests.bookmark_name`) | `bookmarks_add_requested()` |
 | `AppEvent::FocusNextPanel` / `FocusPrevPanel` | `C-x o`, `Ctrl+W w` / `W`, `F6` / `Shift+F6` | `focus_next_panel()` / `focus_prev_panel()` |
 | `AppEvent::Quit`                 | `Ctrl+Q` in a popover (branches, layout switcher) | `ui_quit()`               |
 | `AppEvent::ShowWelcome`         | Help tab: a `lookinfiles:welcome` link | `welcome_tab_show()` |

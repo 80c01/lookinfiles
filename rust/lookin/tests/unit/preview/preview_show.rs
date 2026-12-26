@@ -1,6 +1,6 @@
 //! Unit tests of preview_show (rust/lookin/src/preview/preview_show.rs): a
 //! file previewed on its line (raw and zoom reset for another name, kept
-//! for the same one, file_dirty cleared, the state set from the editor, the
+//! for the same one, preview.file_dirty cleared, the state set from the editor, the
 //! file watched), a folder previewed with the players stopped after the
 //! text page is shown and no file watched, the layout and status events, a
 //! request taken and shown with the Preview page in front, nothing without
@@ -64,7 +64,8 @@ fn clear() {
 }
 
 fn page(app: App) -> String {
-    app.preview_stack
+    app.preview
+        .stack
         .get()
         .map_or("-".into(), |s| to::<Stack>(s).visible_child_name().map_or("(null)".into(), String::from))
 }
@@ -72,7 +73,7 @@ fn page(app: App) -> String {
 /// The line the last load opened on, -1: its top (no line asked for)
 fn goto_seen(app: App) -> i32 {
     while iterate(false) {}
-    let buffer = app.buffer.get().unwrap();
+    let buffer = app.preview.buffer.get().unwrap();
     buffer.mark("preview-sync").map_or(-1, |m| buffer.iter_at_mark(&m).line())
 }
 
@@ -92,7 +93,7 @@ fn on_status(_app: App) {
 
 /// The file a player's stream holds ("-": none)
 fn player_file(app: App, video: bool) -> String {
-    let stack = app.preview_stack.get().unwrap();
+    let stack = app.preview.stack.get().unwrap();
     let w = named(stack, if video { "video-player" } else { "audio-controls" }).expect("the player");
     let stream = if video { to::<Video>(w).media_stream() } else { to::<MediaControls>(w).media_stream() };
     let file = stream.and_downcast::<MediaFile>().and_then(|m| m.file());
@@ -116,7 +117,7 @@ fn setup() -> Fixture {
     let stack = Stack::new();
     let view = text_view(app);
     stack.add_named(&view, Some("text"));
-    app.preview_stack.set(Some(&stack));
+    app.preview.stack.set(Some(&stack));
     audio_preview_init(app);
     video_preview_init(app);
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
@@ -127,7 +128,7 @@ fn setup() -> Fixture {
 
 fn teardown(f: Fixture) {
     let app = f.app;
-    if let Some(job) = app.preview_cancellable.take() {
+    if let Some(job) = app.preview.cancellable.take() {
         job.cancel(); // a folder preview's job: told to stop
     }
     preview_sync_free(app);
@@ -148,7 +149,7 @@ fn buffer_text(f: &Fixture) -> String {
 /// The preview's job is running (its cancellable held by it, besides the
 /// application and this function)
 fn job_running(f: &Fixture) -> bool {
-    f.app.preview_cancellable.get().is_some_and(|c| c.ref_count() > 2)
+    f.app.preview.cancellable.get().is_some_and(|c| c.ref_count() > 2)
 }
 
 /// The folder preview's overview of name in the buffer, its job done (5 s
@@ -182,14 +183,14 @@ fn loaded(f: &Fixture, text: &str) -> bool {
 }
 
 fn dirty(f: &Fixture) -> bool {
-    f.app.file_dirty.get()
+    f.app.preview.file_dirty.get()
 }
 
 fn set_dirty(f: &Fixture, on: bool) {
-    f.app.file_dirty.set(on);
+    f.app.preview.file_dirty.set(on);
 }
 
-/// True once the watched file's change set file_dirty (5 s at most)
+/// True once the watched file's change set preview.file_dirty (5 s at most)
 fn watched(f: &Fixture, path: &str) -> bool {
     set_dirty(f, false);
     let _ = std::fs::write(path, "changed\n");
@@ -268,13 +269,13 @@ fn file() {
     assert_eq!(preview_state_zoom(app), 2.0);
     // Nothing: no buffer, no path, no app (no new job)
     clear();
-    let job = app.preview_cancellable.get();
-    app.buffer.clear();
+    let job = app.preview.cancellable.get();
+    app.preview.buffer.clear();
     show_path(app, Some(&path), 1);
-    app.buffer.set(Some(&f.buffer));
+    app.preview.buffer.set(Some(&f.buffer));
     show_path(app, None, 1);
     preview_show_requested(app);
-    assert!(app.preview_cancellable.get() == job);
+    assert!(app.preview.cancellable.get() == job);
     assert_eq!(events(), "");
     teardown(f);
     let _ = std::fs::remove_file(&song);
@@ -309,7 +310,7 @@ fn folder() {
     set_file(app, &path, "a.txt");
     set_dirty(&f, false);
     std::fs::write(&path, "again\n").unwrap();
-    // An absence: a bounded wait, file_dirty looked at each turn (the
+    // An absence: a bounded wait, preview.file_dirty looked at each turn (the
     // refresh that follows a change clears it)
     let end = Instant::now() + Duration::from_secs(1);
     while Instant::now() < end {
@@ -320,11 +321,11 @@ fn folder() {
     // Without a stack: the players stop all the same
     render(app, false, "movie.mkv", &movie);
     assert_players(app, "movie.mkv", "-");
-    app.preview_stack.clear();
+    app.preview.stack.clear();
     f.buffer.set_text("");
     show_path(app, Some(&dir), 3);
     assert!(overview_of(&f, &base));
-    app.preview_stack.set(Some(&f.stack));
+    app.preview.stack.set(Some(&f.stack));
     assert_players(app, "-", "-");
     let _ = std::fs::remove_file(&movie);
     teardown(f);
@@ -344,10 +345,10 @@ fn requested() {
     label_page(&nb, "preview", "preview");
     label_page(&nb, "other", "other");
     nb.set_current_page(Some(1));
-    app.preview_request_path.set(Some(path.as_bytes()));
-    app.preview_request_line.set(4);
+    app.requests.preview_path.set(Some(path.as_bytes()));
+    app.requests.preview_line.set(4);
     preview_show_requested(app);
-    assert!(!app.preview_request_path.is_set());
+    assert!(!app.requests.preview_path.is_set());
     assert_eq!(nb.current_page(), Some(0));
     assert!(loaded(&f, "r 0\nr 1\n"));
     assert_eq!(goto_seen(app), 4);
@@ -356,7 +357,7 @@ fn requested() {
     nb.set_current_page(Some(1));
     show_path(app, Some(&path), 2);
     assert_eq!(nb.current_page(), Some(1));
-    app.notebook.clear();
+    app.frame.notebook.clear();
     teardown(f);
     let _ = std::fs::remove_file(&path);
 }

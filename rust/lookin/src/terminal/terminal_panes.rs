@@ -205,7 +205,7 @@ fn term_remove_leaf(w: &Widget) {
 
 /// The focus of the main window
 fn window_focus(app: App) -> Option<Widget> {
-    gtk4::prelude::GtkWindowExt::focus(&app.window.get()?)
+    gtk4::prelude::GtkWindowExt::focus(&app.frame.window.get()?)
 }
 
 fn visible(w: Option<Widget>) -> bool {
@@ -217,7 +217,7 @@ fn term_panel_closed(app: App) {
     // The focus moves only if it was in the panel (not on a terminal that
     // went to the editor area)
     let focus = window_focus(app);
-    let term_scroll = app.term_scroll.get();
+    let term_scroll = app.frame.terminal.get();
     let move_focus = match &focus {
         None => true,
         Some(f) => term_scroll.as_ref().is_some_and(|ts| f.is_ancestor(ts)),
@@ -226,10 +226,10 @@ fn term_panel_closed(app: App) {
     if let Some(ts) = &term_scroll {
         ts.set_visible(false);
     }
-    let files_vis = visible(app.left_vbox.get());
-    let viewer_box = app.viewer_box.get();
+    let files_vis = visible(app.explorer.panel.get());
+    let viewer_box = app.preview.panel.get();
     let mut preview_vis = visible(viewer_box.clone());
-    let editor_vis = app.editor_dedicated.get() && visible(app.editor_box.get());
+    let editor_vis = app.editors.dedicated.get() && visible(app.editors.panel.get());
     if !files_vis && !preview_vis && !editor_vis {
         if let Some(vb) = &viewer_box {
             vb.set_visible(true);
@@ -242,11 +242,11 @@ fn term_panel_closed(app: App) {
         return;
     }
     if files_vis {
-        if let Some(tv) = app.tree_view.get() {
+        if let Some(tv) = app.explorer.tree_view.get() {
             tv.grab_focus();
         }
     } else if preview_vis {
-        if let Some(tv) = app.text_view.get() {
+        if let Some(tv) = app.preview.text_view.get() {
             tv.grab_focus();
         }
     }
@@ -256,7 +256,7 @@ fn term_panel_closed(app: App) {
 /// went to the editor area)
 fn term_close_panel_if_empty(app: App) {
     let Some(b) = term_current_box(app) else { return };
-    if !visible(app.term_scroll.get()) {
+    if !visible(app.frame.terminal.get()) {
         return;
     }
     if panes_in(Some(&b)).is_empty() {
@@ -627,7 +627,7 @@ pub fn terminal_workspace_shown(app: App, ws: &VirtualLayout) {
     if let (Some(stack), Some(b)) = (term_stack(app), &box_) {
         stack.set_visible_child(b);
     }
-    let Some(nb) = app.notebook.get() else { return };
+    let Some(nb) = app.frame.notebook.get() else { return };
     let Some(tabs) = t.borrow_mut().preview_tabs.take() else { return };
     for (vte, label) in &tabs {
         nb.append_page(vte, Some(label));
@@ -651,7 +651,7 @@ pub fn terminal_workspace_removed(app: App, ws: &VirtualLayout) {
         return;
     }
     if cur_ws(app).is_some_and(|c| std::ptr::eq(ws, c)) {
-        terminal_workspace_hidden(&app.notebook, ws);
+        terminal_workspace_hidden(&app.frame.notebook, ws);
     }
     let box_ = ws_term(ws).and_then(|t| t.borrow().box_.clone());
     if let (Some(stack), Some(b)) = (term_stack(app), box_) {
@@ -660,7 +660,7 @@ pub fn terminal_workspace_removed(app: App, ws: &VirtualLayout) {
     term_workspace_free(ws);
 }
 
-/// Build the terminal panel's stack into panel (app.term_scroll)
+/// Build the terminal panel's stack into panel (app.frame.terminal)
 pub fn terminal_init(app: App, panel: Option<&gtk4::ScrolledWindow>) {
     adopt();
     let stack = gtk4::Stack::new();
@@ -676,8 +676,8 @@ pub fn terminal_init(app: App, panel: Option<&gtk4::ScrolledWindow>) {
 
 /// Free the terminal state of every workspace (at exit)
 pub fn terminal_free(app: App) {
-    let n = (app.num_workspaces.get().max(0) as usize).min(app.workspaces.len());
-    for ws in &app.workspaces[..n] {
+    let n = (app.workspaces.count.get().max(0) as usize).min(app.workspaces.layouts.len());
+    for ws in &app.workspaces.layouts[..n] {
         term_workspace_free(ws);
     }
     drop(app.ext.take::<RefCell<Terminal>>());

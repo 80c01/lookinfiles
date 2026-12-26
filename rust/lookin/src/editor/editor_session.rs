@@ -161,12 +161,12 @@ fn tree_text(node: Option<TabTreeNode>) -> Option<Vec<u8>> {
 /// notebook and those of the dedicated editor panel as tree texts, None
 /// when there are none.
 pub fn editor_session_capture(app: App, ws: i32, files: &mut Vec<Vec<u8>>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
-    if ws < 0 || ws >= app.num_workspaces.get() {
+    if ws < 0 || ws >= app.workspaces.count.get() {
         return (None, None);
     }
-    let shown = ws == app.current_ws.get();
-    let w = &app.workspaces[ws as usize];
-    let editors = tabs_of(if shown { &app.editors } else { &w.editors });
+    let shown = ws == app.workspaces.current.get();
+    let w = &app.workspaces.layouts[ws as usize];
+    let editors = tabs_of(if shown { &app.editors.tabs } else { &w.editors });
     let focused = if shown { app.last_focused() } else { None };
     let info = |t: &Tab| TabInfo {
         container: t.container.get(),
@@ -177,7 +177,7 @@ pub fn editor_session_capture(app: App, ws: i32, files: &mut Vec<Vec<u8>>) -> (O
 
     // The preview notebook: its pages when shown; otherwise its editor
     // tabs, taken out in order, are those of the workspace's list
-    let notebook = app.notebook.get();
+    let notebook = app.frame.notebook.get();
     let preview = if shown {
         notebook.and_then(|nb| capture_notebook(&c, &nb))
     } else {
@@ -208,7 +208,7 @@ pub fn editor_session_capture(app: App, ws: i32, files: &mut Vec<Vec<u8>>) -> (O
         finish_notebook(nb)
     };
 
-    let panel = if shown { app.editor_box.get().and_then(|b| b.first_child()) } else { w.editor_panel.get() };
+    let panel = if shown { app.editors.panel.get().and_then(|b| b.first_child()) } else { w.editor_panel.get() };
     let panel = capture_widget(&c, panel);
     *files = c.files.into_inner(); // with those added, in order
     (tree_text(preview), tree_text(panel))
@@ -252,6 +252,7 @@ fn notebook_file_page(nb: &Notebook, path: &[u8]) -> Option<Widget> {
 /// notebook), moved to nb; None when there is none
 fn place_file_page(app: App, path: &[u8], nb: &Notebook) -> Option<Widget> {
     let page = app
+        .frame
         .notebook
         .get()
         .and_then(|p| notebook_file_page(&p, path))
@@ -284,13 +285,14 @@ fn place_view(app: App, path: &[u8], nb: &Notebook) -> Option<Tab> {
         tab.view_watch_scroll(true); // the layout settles under it
         return Some(tab);
     };
-    if let Some(t) =
-        tabs_of(&app.editors).into_iter().find(|t| in_nb(t) && t.path.get().as_deref() == open.path.get().as_deref())
+    if let Some(t) = tabs_of(&app.editors.tabs)
+        .into_iter()
+        .find(|t| in_nb(t) && t.path.get().as_deref() == open.path.get().as_deref())
     {
         return Some(t); // one view of a file per notebook
     }
     // The preview notebook has no split views
-    if app.notebook.get().as_ref() != Some(nb) {
+    if app.frame.notebook.get().as_ref() != Some(nb) {
         add_view(app, &open, nb)
     } else {
         None
@@ -375,13 +377,13 @@ fn restore_tree(r: &mut Restore, node: Option<&TabTreeNode>, nb: &Notebook) {
 
 /// The notebook the dedicated panel starts from
 fn panel_notebook(app: App) -> Option<Notebook> {
-    let editor_box = app.editor_box.get()?;
+    let editor_box = app.editors.panel.get()?;
     if editor_box.first_child().is_none() {
         let nb = new_notebook(app);
         if let Some(b) = editor_box.downcast_ref::<gtk4::Box>() {
             b.append(&nb);
         }
-        app.editor_notebook.set(Some(&nb));
+        app.editors.notebook.set(Some(&nb));
     }
     panel_notebooks(app).into_iter().next()
 }
@@ -458,7 +460,7 @@ pub fn editor_session_restore(app: App, files: &[&[u8]], preview_tabs: Option<&[
         restore_tree(&mut r, panel.as_ref(), &first);
         editor_remove_empty_notebooks(app);
     }
-    if let (Some(preview), Some(nb)) = (preview.as_ref(), app.notebook.get()) {
+    if let (Some(preview), Some(nb)) = (preview.as_ref(), app.frame.notebook.get()) {
         restore_notebook(&mut r, preview, &nb);
         if preview.current < 0 {
             nb.set_current_page(Some(0)); // the preview
@@ -474,7 +476,9 @@ pub fn editor_session_restore(app: App, files: &[&[u8]], preview_tabs: Option<&[
     }
     if std::env::var_os("LOOKIN_DEBUG_VIEWS").is_some() {
         for ms in [1500, 5000] {
-            gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || dump_views(&app.editors));
+            gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+                dump_views(&app.editors.tabs)
+            });
         }
     }
 }

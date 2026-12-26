@@ -143,7 +143,7 @@ pub fn preview_sync_made(app: App) -> bool {
 
 /// The preview's text view, None when it has none (tests)
 fn text_view_opt(app: App) -> Option<gtk4::TextView> {
-    (app.text_view.is_set()).then(|| app.preview_view())
+    (app.preview.text_view.is_set()).then(|| app.preview_view())
 }
 
 /// The iterator at offset, at line, as GTK clamps them
@@ -161,7 +161,7 @@ fn line_offset(app: App, s: &PreviewSync, line: i32) -> Option<i32> {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_offset(sources, line);
     }
-    if s.first_line.get() < 0 || !app.buffer.is_set() {
+    if s.first_line.get() < 0 || !app.preview.buffer.is_set() {
         return None;
     }
     Some(iter_at_line(&app.preview_buffer(), s.first_line.get().wrapping_add(line)).offset())
@@ -172,7 +172,7 @@ fn offset_line(app: App, s: &PreviewSync, offset: i32) -> Option<i32> {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_line(sources, offset);
     }
-    if s.first_line.get() < 0 || !app.buffer.is_set() {
+    if s.first_line.get() < 0 || !app.preview.buffer.is_set() {
         return None;
     }
     Some((iter_at_offset(&app.preview_buffer(), offset).line() - s.first_line.get()).max(0))
@@ -226,7 +226,7 @@ fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64,
 /// bottom), or delta pixels of its line above the top of the view when
 /// delta >= 0
 fn scroll_to(app: App, offset: i32, align: f64, delta: i32) {
-    if !app.buffer.is_set() || !app.text_view.is_set() {
+    if !app.preview.buffer.is_set() || !app.preview.text_view.is_set() {
         return;
     }
     let buffer = app.preview_buffer();
@@ -292,7 +292,7 @@ impl PreviewSync {
 
 /// scroll_to() on a preview just put in the buffer
 fn scroll_settled(app: App, s: &PreviewSync, offset: i32, align: f64, delta: i32) {
-    if !app.buffer.is_set() || !app.text_view.is_set() {
+    if !app.preview.buffer.is_set() || !app.preview.text_view.is_set() {
         return;
     }
     scroll_to(app, offset, align, delta);
@@ -390,7 +390,7 @@ fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &CursorTab, settle: bool) ->
 fn on_editor_cursor_moved(app: App, buffer: &gtk4::TextBuffer) {
     let Some(s) = sync_of(app) else { return };
     let s = &*s;
-    let tab = cursor_tab(&app.editors, Some(buffer));
+    let tab = cursor_tab(&app.editors.tabs, Some(buffer));
     // The user moves in the editor while the preview is on screen
     let Some(tab) = tab else { return };
     if s.idle.borrow().is_some()
@@ -421,7 +421,7 @@ fn track_editor(app: App, s: &PreviewSync) {
         let mut buffer: Option<gtk4::TextBuffer> = None;
         let path = s.path.borrow().clone();
         if path.is_some() {
-            for t in app.editors.borrow().clone() {
+            for t in app.editors.tabs.borrow().clone() {
                 if t.buffer.is_set() && t.path.get().as_deref() == path.as_deref() {
                     buffer = t.buffer.get();
                     break;
@@ -462,7 +462,7 @@ fn scroll_when_shown(app: App) {
         }
         return;
     }
-    let tab = cursor_tab(&app.editors, s.tracked_buffer().as_ref());
+    let tab = cursor_tab(&app.editors.tabs, s.tracked_buffer().as_ref());
     let editing = tab.as_ref().is_some_and(|tab| {
         !text_view_opt(app).is_some_and(|v| v.has_focus())
             && (tab.view.has_focus() || app.last_focused().is_some_and(|t| Rc::ptr_eq(&t, &tab.tab)))
@@ -550,8 +550,8 @@ pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: boo
     s.first_line.set(-1);
     s.synced_offset.set(-1);
     s.keep.set(keep);
-    if s.window.borrow().is_none() && app.window.is_set() {
-        let window: gtk4::Window = app.window.get().and_downcast().expect("the main window");
+    if s.window.borrow().is_none() && app.frame.window.is_set() {
+        let window: gtk4::Window = app.frame.window.get().and_downcast().expect("the main window");
         let handler = window.connect_notify_local(Some("focus-widget"), move |_, _| {
             if let Some(s) = sync_of(app) {
                 track_editor(app, &s);

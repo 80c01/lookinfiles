@@ -882,8 +882,8 @@ fn detach(bw: &Bw) {
 pub fn editor_watch_free(app: App) {
     let a = app;
     let mut tabs = app_tabs(app);
-    for i in 0..a.num_workspaces.get().max(0) as usize {
-        tabs.extend(a.workspaces[i].editors.borrow().iter().cloned());
+    for i in 0..a.workspaces.count.get().max(0) as usize {
+        tabs.extend(a.workspaces.layouts[i].editors.borrow().iter().cloned());
     }
     for t in tabs {
         if let Some(bw) = tab_watch(&t) {

@@ -335,7 +335,7 @@ fn page_shown(p: &CanvasPage) -> bool {
 
 /// The page roots of the application
 fn pages(app: App) -> Vec<gtk::Widget> {
-    widget_array(&app.canvas_pages)
+    widget_array(&app.pages.canvas)
 }
 
 /// The open pages
@@ -376,8 +376,8 @@ fn close_page(p: &CanvasPage) {
     let Some(root) = p.root() else {
         return;
     };
-    widget_array_remove(&app.canvas_pages, &root);
-    let n_ws = app.num_workspaces.get().max(0) as usize;
+    widget_array_remove(&app.pages.canvas, &root);
+    let n_ws = app.workspaces.count.get().max(0) as usize;
     let nb = notebook_of(&root);
     if nb.is_some() && page_shown(p) {
         remove_page(app, &root);
@@ -387,7 +387,7 @@ fn close_page(p: &CanvasPage) {
         nb.remove_page(nb.page_num(&root));
     } else {
         for i in 0..n_ws {
-            widget_array_remove(&app.workspaces[i].canvas_pages, &root);
+            widget_array_remove(&app.workspaces.layouts[i].canvas_pages, &root);
         }
     }
 }
@@ -457,7 +457,7 @@ fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
     if let Some(id) = p.save_source.borrow_mut().take() {
         id.remove();
     }
-    widget_array_remove(&p.app.canvas_pages, root);
+    widget_array_remove(&p.app.pages.canvas, root);
 }
 
 /// The tab label: the icon and the canvas name; its text label
@@ -670,7 +670,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     root.connect_destroy(move |r| with(&a, |p| on_root_destroy(r.upcast_ref(), p)));
     let a = w.clone();
     root.connect_map(move |r| with(&a, |p| on_root_map(r.upcast_ref(), p)));
-    widget_array_add(&app.canvas_pages, &root_widget); // it holds no reference;
+    widget_array_add(&app.pages.canvas, &root_widget); // it holds no reference;
     (p, root_widget)
 }
 
@@ -678,7 +678,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
 /// notebook when the application has no editor panel: the caller puts it in one)
 pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option<gtk::Widget> {
     adopt();
-    app.notebook.get()?;
+    app.frame.notebook.get()?;
     let mut p = find_page(app, dir);
     if let Some(found) = p.as_ref().filter(|p| !page_shown(p)) {
         // Open in another workspace: it moves to this one
@@ -773,6 +773,7 @@ pub fn canvas_view_close_shown(app: App) -> bool {
     if p.is_none() {
         // Else the current page of the preview notebook
         p = app
+            .frame
             .notebook
             .get()
             .and_then(|nb| nb.nth_page(nb.current_page()))
@@ -837,11 +838,11 @@ pub fn canvas_view_workspace_removed(app: App, ws: &VirtualLayout) {
     // Its tabs close with it: every change saved first
     canvas_view_save(app);
     let current = {
-        let cur = app.current_ws.get();
-        cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize])
+        let cur = app.workspaces.current.get();
+        cur >= 0 && cur < app.workspaces.count.get() && std::ptr::eq(ws, &app.workspaces.layouts[cur as usize])
     };
     if current {
-        canvas_view_workspace_hidden(&app.notebook, ws);
+        canvas_view_workspace_hidden(&app.frame.notebook, ws);
     }
     {
         let w = ws;

@@ -74,7 +74,7 @@ struct World {
     app: App,
     win: Window,
     dir: PathBuf,
-    /// held for app.buffer
+    /// held for app.preview.buffer
     _buffer: TextBuffer,
 }
 
@@ -82,14 +82,14 @@ impl World {
     fn new() -> World {
         let app = app_new();
         let buffer = TextBuffer::new(None);
-        app.buffer.set(Some(&buffer));
+        app.preview.buffer.set(Some(&buffer));
         let nb = new_notebook(app);
         label_page(&nb, "preview", "Preview");
         nb.set_size_request(600, 400);
         let win = window(&nb);
-        app.window.set(Some(&win));
+        app.frame.window.set(Some(&win));
         let dir = tmp_dir("editor_mx_XXXXXX");
-        app.base_dir.set(Some(dir.to_str().unwrap().as_bytes()));
+        app.explorer.base_dir.set(Some(dir.to_str().unwrap().as_bytes()));
         World { app, win, dir, _buffer: buffer }
     }
 
@@ -142,10 +142,10 @@ fn text_file() {
     run_code(&tab, None);
     assert_eq!(status(&tab), "");
     // The Problems page
-    assert!(!w.app.problems_page.is_set());
+    assert!(!w.app.pages.problems.is_set());
     assert!(run_ex(&tab, Some("Problems")));
     spin(30);
-    assert!(w.app.problems_page.is_set());
+    assert!(w.app.pages.problems.is_set());
     w.clear();
 }
 

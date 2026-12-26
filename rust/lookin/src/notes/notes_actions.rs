@@ -200,7 +200,7 @@ pub fn notes_new_note(app: App) {
     let Some(target_nb) = selected_notebook(app, &notes_selected(app)) else { return };
     let Some(default_title) = notes_mgr_with(app, |mgr| crate::glib::lossy(&mgr.untitled())) else { return };
     let Some((title, type_)) = notes_prompt_note(
-        app.window.get().as_ref(),
+        app.frame.window.get().as_ref(),
         tr_static("New Note"),
         tr_static("_Create"),
         Some(&default_title),
@@ -322,7 +322,7 @@ pub fn notes_new_notebook(app: App) {
     }
 
     let Some((name, icon)) = notes_prompt_notebook(
-        app.window.get().as_ref(),
+        app.frame.window.get().as_ref(),
         tr_static("New Notebook"),
         tr_static("_Create"),
         Some(tr_static("Notebook")),
@@ -438,7 +438,7 @@ fn notes_edit_note(app: App, note_path: &[u8], focus_notebook: bool) {
     let current = paths.iter().position(|p| *p == nb_path).unwrap_or(0);
     let mut dest = current;
     let Some((new_title, new_type)) = notes_prompt_note(
-        app.window.get().as_ref(),
+        app.frame.window.get().as_ref(),
         tr_static("Edit Note"),
         tr_static("_Save"),
         Some(&String::from_utf8_lossy(&note.title)),
@@ -510,7 +510,7 @@ fn notes_edit_note(app: App, note_path: &[u8], focus_notebook: bool) {
 fn notes_edit_notebook(app: App, nb_path: &[u8]) {
     let Some(nb) = notebook_copy(app, nb_path) else { return };
     let Some((new_name, new_icon)) = notes_prompt_notebook(
-        app.window.get().as_ref(),
+        app.frame.window.get().as_ref(),
         tr_static("Edit Notebook"),
         tr_static("_Save"),
         Some(&String::from_utf8_lossy(&nb.name)),

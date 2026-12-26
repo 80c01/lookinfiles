@@ -31,7 +31,7 @@ fn open_new_tab(app: App, nb: &gtk::Notebook, kind: NewTab) {
         NewTab::Application => launcher_tab_open_in(app, nb),
         NewTab::Editor => {
             // In the mode of the Preferences; the other modes are in Applications
-            open_untitled(app, Some(nb), app.default_editor_mode.get(), None);
+            open_untitled(app, Some(nb), app.editors.default_mode.get(), None);
         }
         NewTab::Terminal => {
             #[cfg(have_vte)]

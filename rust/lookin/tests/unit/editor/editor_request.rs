@@ -25,15 +25,15 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// An application with a preview, its window, and app.buffer (held)
+/// An application with a preview, its window, and app.preview.buffer (held)
 fn world() -> (App, Window, TextBuffer) {
     let app = app_new();
     let buffer = TextBuffer::new(None);
-    app.buffer.set(Some(&buffer));
+    app.preview.buffer.set(Some(&buffer));
     let nb = new_notebook(app);
     label_page(&nb, "preview", "Preview");
     let win = window(&nb);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     (app, win, buffer)
 }
 
@@ -42,7 +42,7 @@ fn request(app: App) {
 }
 
 fn n_editors(app: App) -> usize {
-    app.editors.borrow().len()
+    app.editors.tabs.borrow().len()
 }
 
 fn destroy(win: Window) {
@@ -56,16 +56,16 @@ fn missing() {
     }
     let (app, win, _buffer) = world();
     let dir = tmp_dir("editor_request_XXXXXX");
-    app.edit_request_path.set(Some(dir.join("gone.txt").to_str().unwrap().as_bytes()));
+    app.requests.edit_path.set(Some(dir.join("gone.txt").to_str().unwrap().as_bytes()));
     request(app);
-    assert!(!app.edit_request_path.is_set());
+    assert!(!app.requests.edit_path.is_set());
     assert_eq!(notice(app).as_deref(), Some("Cannot edit “gone.txt”"));
-    assert!(app.editors.borrow().is_empty());
+    assert!(app.editors.tabs.borrow().is_empty());
     // A folder cannot be edited either
     notice_clear(app);
-    app.edit_request_path.set(Some(dir.to_str().unwrap().as_bytes()));
+    app.requests.edit_path.set(Some(dir.to_str().unwrap().as_bytes()));
     request(app);
-    assert!(!app.edit_request_path.is_set());
+    assert!(!app.requests.edit_path.is_set());
     let base = dir.file_name().unwrap().to_str().unwrap();
     let want = format!("Cannot edit “{base}”");
     assert_eq!(notice(app).as_deref(), Some(want.as_str()));
@@ -87,16 +87,16 @@ fn open() {
     let path = dir.join("notes.txt");
     let p = path.to_str().unwrap();
     set_contents(&path, "one\ntwo\n");
-    app.edit_request_path.set(Some(p.as_bytes()));
+    app.requests.edit_path.set(Some(p.as_bytes()));
     request(app);
     spin(50);
-    assert!(!app.edit_request_path.is_set());
+    assert!(!app.requests.edit_path.is_set());
     assert_eq!(notice(app), None);
     assert_eq!(n_editors(app), 1);
-    let tab = list_tabs(&app.editors)[0].clone();
+    let tab = list_tabs(&app.editors.tabs)[0].clone();
     assert_eq!(text(&tab.path).as_deref(), Some(p));
     // Asked again: its tab, no second one
-    app.edit_request_path.set(Some(p.as_bytes()));
+    app.requests.edit_path.set(Some(p.as_bytes()));
     request(app);
     spin(50);
     assert_eq!(n_editors(app), 1);

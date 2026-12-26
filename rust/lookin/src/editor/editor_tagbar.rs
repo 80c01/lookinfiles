@@ -399,8 +399,8 @@ pub fn editor_tagbar_wrap(app: App, tab: &Tab, content: &impl IsA<Widget>) -> gt
     *tab.ext.get_or_init::<TagbarSlot>().0.borrow_mut() = Some(tb.clone());
     let (pane, paned) = OutlinePane::new(
         content.upcast_ref(),
-        move || app.editor_tagbar_width.get(),
-        move |w| app.editor_tagbar_width.set(w),
+        move || app.editors.tagbar_width.get(),
+        move |w| app.editors.tagbar_width.set(w),
         &tr("Reading the symbols…"),
         callbacks(&tb),
     );
@@ -466,8 +466,8 @@ impl EditorTab {
 
 /// The editor tabs of the other workspaces than the current one
 fn other_workspaces(app: App) -> Vec<Vec<Tab>> {
-    let (n, cur) = (app.num_workspaces.get(), app.current_ws.get());
-    (0..n.max(0)).filter(|&i| i != cur).map(|i| app.workspaces[i as usize].editors.borrow().clone()).collect()
+    let (n, cur) = (app.workspaces.count.get(), app.workspaces.current.get());
+    (0..n.max(0)).filter(|&i| i != cur).map(|i| app.workspaces.layouts[i as usize].editors.borrow().clone()).collect()
 }
 
 fn update_tabs(tabs: &[Tab], shown: bool) {
@@ -483,7 +483,7 @@ fn update_tabs(tabs: &[Tab], shown: bool) {
 /// opened next (not saved, focus unchanged)
 pub fn editor_tagbar_set_shown(app: App, shown: bool) {
     app.settings_update(|s| s.tagbar = shown);
-    let tabs = app.editors.borrow().clone();
+    let tabs = app.editors.tabs.borrow().clone();
     update_tabs(&tabs, shown);
     for tabs in other_workspaces(app) {
         update_tabs(&tabs, shown);
@@ -501,11 +501,11 @@ fn place_tabs(tabs: &[Tab]) {
 /// Set the tagbar width (pixels, 0 = default) shared by the tabs and the
 /// preview, and move the handles of the editor tabs to it (not saved)
 pub fn editor_tagbar_set_width(app: App, width: i32) {
-    if app.editor_tagbar_width.get() == width {
+    if app.editors.tagbar_width.get() == width {
         return;
     }
-    app.editor_tagbar_width.set(width);
-    let tabs = app.editors.borrow().clone();
+    app.editors.tagbar_width.set(width);
+    let tabs = app.editors.tabs.borrow().clone();
     place_tabs(&tabs);
     for tabs in other_workspaces(app) {
         place_tabs(&tabs);
@@ -622,7 +622,7 @@ fn take_tabs(st: &mut EditorTagbarStates, tabs: &[Tab]) {
 /// The states now
 pub fn editor_tagbar_states_take(app: App) -> EditorTagbarStates {
     let mut st = EditorTagbarStates { panes: Vec::new(), last: app.settings.get().tagbar };
-    let tabs = app.editors.borrow().clone();
+    let tabs = app.editors.tabs.borrow().clone();
     take_tabs(&mut st, &tabs);
     for tabs in other_workspaces(app) {
         take_tabs(&mut st, &tabs);

@@ -50,7 +50,7 @@ struct World {
 /// How many hold the preview's cancellable (the application, its job), 0
 /// without one
 fn job_refs(w: &World) -> u32 {
-    w.app.preview_cancellable.get().map_or(0, |c| c.ref_count() - 1)
+    w.app.preview.cancellable.get().map_or(0, |c| c.ref_count() - 1)
 }
 
 /// The job done: no one but the app holds the preview's cancellable
@@ -78,11 +78,11 @@ fn world_new() -> World {
 }
 
 fn world_free(w: World) {
-    if let Some(job) = w.app.preview_cancellable.get() {
+    if let Some(job) = w.app.preview.cancellable.get() {
         job.cancel();
         drop(job);
         wait_job(&w);
-        w.app.preview_cancellable.clear();
+        w.app.preview.cancellable.clear();
     }
     w.win.destroy();
     spin(50);
@@ -108,7 +108,7 @@ fn make(w: &World, rel: &str, text: Option<&str>, mtime: i64) -> String {
 }
 
 fn buffer(w: &World) -> TextBuffer {
-    w.app.buffer.get().unwrap()
+    w.app.preview.buffer.get().unwrap()
 }
 
 /// The text, paintables as U+FFFC: offsets kept
@@ -146,11 +146,11 @@ fn clear(w: &World) {
 }
 
 fn set_hidden(w: &World, on: bool) {
-    w.app.show_hidden.set(on as _);
+    w.app.explorer.show_hidden.set(on as _);
 }
 
 fn set_sort(w: &World, mode: SortMode) {
-    w.app.sort_mode.set(mode);
+    w.app.explorer.sort_mode.set(mode);
 }
 
 fn overview() {
@@ -220,7 +220,7 @@ fn overview() {
     let other = TextBuffer::new(None);
     w.view.set_buffer(Some(&other));
     assert!(!visible(buttons(&w)));
-    w.app.buffer.set(Some(&other));
+    w.app.preview.buffer.set(Some(&other));
     show(&w, &top);
     wait_job(&w);
     assert!(visible(buttons(&w)));

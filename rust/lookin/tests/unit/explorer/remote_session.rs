@@ -384,7 +384,7 @@ fn setup(mux: bool) {
         delete_machine(app, &rm);
     }
     set_mux(mux);
-    app.window.set(Some(&win()));
+    app.frame.window.set(Some(&win()));
     notice_clear(app);
     ANSWER.set(0);
     PASSWORD.set("secret");
@@ -566,11 +566,11 @@ fn password() {
     }
     // No window: refused without a dialog
     seen_clear();
-    app().window.clear();
+    app().frame.window.clear();
     ANSWER.set(0);
     assert!(!connect_rm(Some(&rm)).0);
     assert_eq!(seen(), "");
-    app().window.set(Some(&win()));
+    app().frame.window.set(Some(&win()));
     close(Some(&rm));
 }
 

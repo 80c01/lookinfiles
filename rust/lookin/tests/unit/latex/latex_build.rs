@@ -1,5 +1,5 @@
 //! latex_build: a saved .tex file asks for a compilation
-//! (AppEvent::LatexSaved with latex_saved_path) only when compiling on
+//! (AppEvent::LatexSaved with requests.latex_saved) only when compiling on
 //! save is on, not for other files; a built PDF shown in the preview as a
 //! selected file (raw off, zoom 1, from the editor, the status updated) or
 //! reloaded when it is shown already (AppEvent::PreviewStale); a selected
@@ -68,7 +68,7 @@ fn base(path: Option<Vec<u8>>) -> String {
 /// names it then), its job cancelled (its result dropped, there is no
 /// viewer)
 fn note_load(a: App) {
-    let job = a.preview_cancellable.get();
+    let job = a.preview.cancellable.get();
     if job.is_none() || SEEN_LOAD.with_borrow(|seen| *seen == job) {
         return;
     }
@@ -78,7 +78,7 @@ fn note_load(a: App) {
 }
 
 fn on_saved(a: App) {
-    push(&format!("[saved {}]", base(a.latex_saved_path.get())));
+    push(&format!("[saved {}]", base(a.requests.latex_saved.get())));
 }
 
 fn on_stale(_a: App) {
@@ -135,7 +135,7 @@ fn setup() -> App {
     for (i, name) in ["intro.tex", "notes.txt"].into_iter().enumerate() {
         tab(i).path.set(Some(in_dir(name).to_str().unwrap().as_bytes()));
     }
-    list_set(&app.editors, &[tab(0), tab(1)]);
+    list_set(&app.editors.tabs, &[tab(0), tab(1)]);
     app
 }
 
@@ -143,11 +143,11 @@ fn teardown() {
     let app = APP.get().expect("the application");
     latex_build_free(app);
     assert!(!latex_build_exists(app));
-    assert!(!app.latex_saved_path.is_set());
+    assert!(!app.requests.latex_saved.is_set());
     spin(50);
     watch_file(app, None);
     preview_state_free(app);
-    app.preview_cancellable.clear();
+    app.preview.cancellable.clear();
     SEEN_LOAD.take();
     app_events_free(app);
     for i in 0..2 {
@@ -174,7 +174,7 @@ fn saved() {
     app.settings_update(|s| s.latex_on_save = false);
     latex_build_saved(app, Some(&tab_path(0)));
     check_calls("");
-    assert!(crate::support::text(&app.latex_saved_path).as_deref().unwrap().ends_with("intro.tex"));
+    assert!(crate::support::text(&app.requests.latex_saved).as_deref().unwrap().ends_with("intro.tex"));
     teardown();
 }
 
@@ -188,7 +188,7 @@ fn show_built() {
     let pdf = pdf_path.to_str().unwrap().as_bytes();
     preview_state_set_raw(app, true);
     preview_state_set_zoom(app, 3.0);
-    app.file_dirty.set(true);
+    app.preview.file_dirty.set(true);
     latex_build_show_built(app, pdf);
     check_calls("[load main.pdf main.pdf][status]");
     assert_eq!(path(app).as_deref(), Some(pdf));
@@ -196,7 +196,7 @@ fn show_built() {
     assert!(!preview_state_raw(app));
     assert!(preview_state_zoom(app) == 1.0);
     assert!(preview_state_from_editor(app));
-    assert!(!app.file_dirty.get());
+    assert!(!app.preview.file_dirty.get());
     // Shown already: reloaded where it is
     preview_state_set_zoom(app, 2.0);
     latex_build_show_built(app, pdf);
@@ -204,9 +204,9 @@ fn show_built() {
     assert!(preview_state_zoom(app) == 2.0);
     // latex_sync told: it follows the preview's changes from then on
     let win = Window::new();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let buffer = TextBuffer::new(None);
-    app.buffer.set(Some(&buffer));
+    app.preview.buffer.set(Some(&buffer));
     latex_sync_init(app);
     let changed = SignalId::lookup("changed", TextBuffer::static_type()).unwrap();
     let followed = || signal_has_handler_pending(&buffer, changed, None, false);
@@ -215,9 +215,9 @@ fn show_built() {
     check_calls("[stale]");
     assert!(followed());
     latex_sync_free(app);
-    app.buffer.clear();
+    app.preview.buffer.clear();
     win.destroy();
-    app.window.clear();
+    app.frame.window.clear();
     teardown();
 }
 

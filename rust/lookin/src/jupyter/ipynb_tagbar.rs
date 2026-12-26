@@ -258,8 +258,8 @@ impl IpynbTab {
         let app = self.app();
         let (pane, paned) = OutlinePane::new(
             content,
-            move || app.editor_tagbar_width.get(),
-            move |w| app.editor_tagbar_width.set(w),
+            move || app.editors.tagbar_width.get(),
+            move |w| app.editors.tagbar_width.set(w),
             &tr("Reading the headings…"),
             tb.callbacks(),
         );

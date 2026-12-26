@@ -196,7 +196,7 @@ front when it should not, the selection was a refresh that does not say so
    in afterwards; it never delays the first paint. `make bench-preview`
    checks these budgets.
 2. **Never block the UI thread.** Reading, parsing and decoding run in a
-   `GTask` worker using `app->preview_cancellable`; moving to another row
+   `GTask` worker using `app.preview.cancellable`; moving to another row
    cancels it. The UI thread only builds widgets from a finished result.
 3. **Bounded.** Never read a whole huge file: a byte limit per format
    (`PREVIEW_BYTES` for text), a row limit for tables, an entry limit for

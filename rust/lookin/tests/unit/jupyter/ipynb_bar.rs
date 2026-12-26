@@ -36,7 +36,7 @@ fn init() {
 /// tabs app has
 #[track_caller]
 fn text_tab(app: App, path: &str) -> (Tab, usize) {
-    (editor_tab_of_path(app, path.as_bytes()).expect("a tab"), app.editors.borrow().len())
+    (editor_tab_of_path(app, path.as_bytes()).expect("a tab"), app.editors.tabs.borrow().len())
 }
 
 fn assert_calls(expected: &str) {
@@ -173,7 +173,7 @@ fn menu() {
     // tab
     let preview_nb = Notebook::new();
     preview_nb.append_page(&Label::new(Some("preview")), None::<&Widget>);
-    t.app.notebook.set(Some(&preview_nb));
+    t.app.frame.notebook.set(Some(&preview_nb));
     let dir = tmp_dir("test_ipynb_bar-XXXXXX");
     let path = dir.join("Saved.ipynb");
     t.path.put(path.to_str());
@@ -193,10 +193,10 @@ fn menu() {
     assert!(std::rc::Rc::ptr_eq(&again, &text));
     assert_eq!(n_tabs, 1);
     assert_eq!(preview_nb.current_page(), Some(1));
-    let tabs = t.app.editors.borrow().clone();
+    let tabs = t.app.editors.tabs.borrow().clone();
     editor_free_tabs(t.app, tabs, true);
-    t.app.editors.borrow_mut().clear();
-    t.app.notebook.clear();
+    t.app.editors.tabs.borrow_mut().clear();
+    t.app.frame.notebook.clear();
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&dir);
     // The items: flat, their text on the left

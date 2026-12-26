@@ -483,7 +483,7 @@ impl FileKind {
 
 /// The cancellable is still the current preview's
 fn is_current(app: App, cancellable: &gtk4::gio::Cancellable) -> bool {
-    !cancellable.is_cancelled() && app.preview_cancellable.get().as_ref() == Some(cancellable)
+    !cancellable.is_cancelled() && app.preview.cancellable.get().as_ref() == Some(cancellable)
 }
 
 /// A worker's result, shown now (still the current preview)
@@ -495,7 +495,7 @@ fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gi
     display_text_preview(app, &td);
     if !is_current(app, cancellable) && td.kind.has_own_worker() {
         // The notice lasts until its own worker is done
-        preview_busy_start(app, Some(td.name.as_bytes()), app.preview_cancellable.get().as_ref());
+        preview_busy_start(app, Some(td.name.as_bytes()), app.preview.cancellable.get().as_ref());
     } else {
         preview_busy_stop(app);
     }
@@ -585,7 +585,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     preview_folding_shown(app, None, None);
     preview_location_shown(app, None, None);
     preview_table_shown(app, if error { None } else { doc }, &td.full);
-    let (Some(buffer), Some(view)) = (app.buffer.get(), app.text_view.get()) else {
+    let (Some(buffer), Some(view)) = (app.preview.buffer.get(), app.preview.text_view.get()) else {
         return;
     };
     set_data_ptr(&buffer, c"minimap_paged", std::ptr::null_mut());
@@ -657,11 +657,11 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     let full_path = path_from_bytes(full);
     preview_full_reset(app, Some(&full_path));
     preview_table_reset(app, Some(full));
-    if let Some(old) = app.preview_cancellable.take() {
+    if let Some(old) = app.preview.cancellable.take() {
         old.cancel();
     }
     let cancellable = gtk4::gio::Cancellable::new();
-    app.preview_cancellable.set(Some(cancellable.clone()));
+    app.preview.cancellable.set(Some(cancellable.clone()));
 
     let render_raw = preview_state_raw(app);
     let (org_folded, org_global_fold) = org_fold_state(app); // a copy for the worker
@@ -722,7 +722,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
             preview_busy_show_then(
                 app,
                 name,
-                app.preview_cancellable.get().as_ref(),
+                app.preview.cancellable.get().as_ref(),
                 Box::new(move || {
                     display_text_preview(app, &shown);
                     preview_busy_stop(app);
@@ -748,7 +748,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
 
     // A cached PDF or picture: its own worker is rendering it now
     if cached.as_ref().is_none_or(|c| c.kind.has_own_worker()) {
-        preview_busy_start(app, Some(name), app.preview_cancellable.get().as_ref());
+        preview_busy_start(app, Some(name), app.preview.cancellable.get().as_ref());
     }
 
     let job = SendTd(td);

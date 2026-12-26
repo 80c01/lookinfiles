@@ -488,7 +488,7 @@ fn bm_refresh_select(app: App, select_id: u32) {
     };
     // A pending directory scan would overwrite the bookmarks listing
     cancel_dir_scan(app);
-    app.dir_scan_pending.set(false);
+    app.explorer.scan_pending.set(false);
 
     let prev_path = tree_nav_selected_row(app).filter(|p| p.bm_id() == select_id).map(|p| p.path_bytes());
     block_selection_handler(app, true);
@@ -716,7 +716,7 @@ pub(crate) fn bm_delete_node(app: App, at: &[usize], confirm: bool) {
             printf_s(tr_static("Delete the bookmark “%s”?"), &name)
         };
         let title = if folder { tr("Delete Folder") } else { tr("Delete Bookmark") };
-        if !bookmark_message(&app.window, &title, &text(&msg), &tr("_Delete"), Some(&tr("_Cancel"))) {
+        if !bookmark_message(&app.frame.window, &title, &text(&msg), &tr("_Delete"), Some(&tr("_Cancel"))) {
             return;
         }
     }
@@ -807,7 +807,7 @@ pub fn bookmarks_add(app: App) {
         return;
     }
     let parent = bm_context_folder(app);
-    bm_add_dialog(app, app.base_dir.get().as_deref(), None, &parent);
+    bm_add_dialog(app, app.explorer.base_dir.get().as_deref(), None, &parent);
 }
 
 /// The folder a new internal link goes to: the folder of the selection in
@@ -899,16 +899,16 @@ pub fn bookmarks_add_from_context(app: App) {
             .map(|r| r.path_bytes())
             .filter(|p| !p.is_empty());
     }
-    let target = target.or_else(|| app.base_dir.get());
+    let target = target.or_else(|| app.explorer.base_dir.get());
     bm_add_link(app, target.as_deref(), None);
 }
 
-/// AppEvent::AddBookmark: add a bookmark to app->bookmark_add_target,
-/// named app->bookmark_add_name in the dialog, or edit the one already
+/// AppEvent::AddBookmark: add a bookmark to app.requests.bookmark_target,
+/// named app.requests.bookmark_name in the dialog, or edit the one already
 /// linking there
 pub fn bookmarks_add_requested(app: App) {
-    let target = app.bookmark_add_target.take();
-    let name = app.bookmark_add_name.take();
+    let target = app.requests.bookmark_target.take();
+    let name = app.requests.bookmark_name.take();
     bm_add_link(app, target.as_deref(), name.as_deref());
 }
 

@@ -143,7 +143,7 @@ fn reply_locations(id: i64, a: String, b: Option<String>, c: Option<String>) {
 /// A tab made by hand on path (its text read from the file, a view)
 fn tab_on(path: &str, text: &str) -> Tab {
     let t = text_tab(app(), path, text);
-    list_push(&app().editors, &t);
+    list_push(&app().editors.tabs, &t);
     t
 }
 
@@ -179,7 +179,7 @@ fn logged() -> String {
 }
 
 fn on_message(tab: &Tab, message: &str) {
-    assert!(list_tabs(&app().editors).into_iter().any(|t| is_tab(Some(t), tab)));
+    assert!(list_tabs(&app().editors.tabs).into_iter().any(|t| is_tab(Some(t), tab)));
     log_opened();
     log_push("message ");
     log_rooted(message);
@@ -249,7 +249,7 @@ fn cursor_at(line: i32, index: i32) {
 fn world_free() {
     code_intel_shutdown(app());
     while iterate(false) {}
-    app().editors.borrow_mut().clear();
+    app().editors.tabs.borrow_mut().clear();
     log_clear();
 }
 
@@ -354,7 +354,7 @@ fn index() {
     // It cannot be opened (its tab closed first)
     log_clear();
     let list_tab = editor_tab_of_path(app(), format!("{}/src/list.c", project()).as_bytes()).expect("a tab");
-    list_remove(&app().editors, &list_tab);
+    list_remove(&app().editors.tabs, &list_tab);
     drop(list_tab);
     OPEN_FAILS.set(true);
     assert!(goto_symbol("list_count"));

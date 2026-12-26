@@ -67,12 +67,12 @@ fn fixture_init() -> Fixture {
     let stack = gtk4::Stack::new();
     let view = gtk4::TextView::new();
     stack.add_named(&view, Some("text"));
-    app.preview_stack.set(Some(&stack));
-    app.text_view.set(Some(&view));
-    app.buffer.set(Some(&keep(view.buffer())));
+    app.preview.stack.set(Some(&stack));
+    app.preview.text_view.set(Some(&view));
+    app.preview.buffer.set(Some(&keep(view.buffer())));
     audio_preview_init(app);
     let win = window(&stack);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let f = Fixture { app, win, stack };
     stream_of(&f).set_muted(true);
     f
@@ -90,11 +90,11 @@ fn media_file(f: &Fixture) -> Option<gio::File> {
 
 fn fixture_free(f: &Fixture) {
     audio_preview_free(f.app);
-    if let Some(reading) = f.app.preview_cancellable.get() {
+    if let Some(reading) = f.app.preview.cancellable.get() {
         reading.cancel();
     }
     spin(50);
-    f.app.preview_cancellable.clear();
+    f.app.preview.cancellable.clear();
     preview_state_free(f.app);
     f.win.destroy();
     spin(20);
@@ -120,7 +120,7 @@ fn path_of(name: &str) -> String {
 }
 
 fn buffer_text(f: &Fixture) -> String {
-    text_of(&f.app.buffer.get().unwrap(), false)
+    text_of(&f.app.preview.buffer.get().unwrap(), false)
 }
 
 fn render(app: App, name: &str, full: &str) {
@@ -151,7 +151,7 @@ fn card() {
     let song = path_of("song.mp3");
     render(f.app, "song.mp3", &song);
     assert_eq!(stack_page(&f).as_deref(), Some("audio"));
-    assert!(f.app.preview_cancellable.is_set());
+    assert!(f.app.preview.cancellable.is_set());
     assert_eq!(label_of(&f, "audio-title"), "song.mp3");
     poll_label(&f, "audio-title", "Band — Song");
     let tags = part(&f, "audio-tags");
@@ -214,7 +214,7 @@ fn raw() {
     // The player stopped, the text page shown
     assert!(media_file(&f).is_none());
     assert_eq!(stack_page(&f).as_deref(), Some("text"));
-    let view: gtk4::TextView = to(f.app.text_view.get().unwrap());
+    let view: gtk4::TextView = to(f.app.preview.text_view.get().unwrap());
     assert_eq!(view.wrap_mode(), gtk4::WrapMode::None);
     assert!(view.is_monospace());
     let text = buffer_text(&f);

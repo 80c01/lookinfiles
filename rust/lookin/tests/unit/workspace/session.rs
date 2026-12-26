@@ -94,7 +94,7 @@ fn base_name(p: Option<String>) -> String {
 /// Workspace i as restored: folder (base name), expanded folders,
 /// selection (base name), hidden files, sort, view
 fn ws_state(i: usize) -> String {
-    let ws = &app().workspaces[i];
+    let ws = &app().workspaces.layouts[i];
     format!(
         "{} {} {} {} {} {}",
         base_name(text(&ws.base_dir)),
@@ -133,24 +133,24 @@ fn default_path() -> PathBuf {
 fn setup(n: i32) {
     let app = app_new();
     APP.set(Some(app));
-    app.num_workspaces.set(n);
-    app.base_dir.set(Some(d().as_bytes()));
-    app.start_dir.set(Some(d().as_bytes()));
+    app.workspaces.count.set(n);
+    app.explorer.base_dir.set(Some(d().as_bytes()));
+    app.explorer.start_dir.set(Some(d().as_bytes()));
     with_tree(app);
     let left = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    left.append(&app.tree_view.get().unwrap());
-    app.left_vbox.set(Some(left.upcast_ref()));
+    left.append(&app.explorer.tree_view.get().unwrap());
+    app.explorer.panel.set(Some(left.upcast_ref()));
     let view = gtk4::TextView::new();
-    app.text_view.set(Some(&view));
-    app.buffer.set(Some(&hold(view.buffer())));
+    app.preview.text_view.set(Some(&view));
+    app.preview.buffer.set(Some(&hold(view.buffer())));
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     bx.append(&left);
     bx.append(&new_notebook(app));
     bx.append(&view);
     let win = window(window_overlay_new(Some(bx.upcast_ref())));
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     WIN.set(Some(win));
-    for ws in &app.workspaces[..n as usize] {
+    for ws in &app.workspaces.layouts[..n as usize] {
         init_workspace(ws);
     }
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_changed));
@@ -161,7 +161,7 @@ fn setup(n: i32) {
 fn teardown() {
     let app = app();
     // A listing the real workspace started ends with the window
-    if let Some(listing) = app.dir_cancellable.get() {
+    if let Some(listing) = app.explorer.cancellable.get() {
         listing.cancel();
     }
     WIN.take().expect("the window").destroy();
@@ -182,7 +182,7 @@ fn save_now() {
     session_save_now(app);
     assert!(session_text().is_none());
     assert_eq!(CHANGED.get(), 1);
-    let a = &app.workspaces[0];
+    let a = &app.workspaces.layouts[0];
     a.base_dir.set(Some(&bytes("a")));
     for rel in ["a/z", "a/b"] {
         a.expanded_paths.borrow_mut().insert(path_in(rel).to_str().unwrap().as_bytes().to_vec());
@@ -194,11 +194,11 @@ fn save_now() {
     a.files_vis.set(false);
     a.right_orient.set(gtk4::Orientation::Vertical);
     a.main_frac.set(0.25);
-    let b = &app.workspaces[2];
+    let b = &app.workspaces.layouts[2];
     b.base_dir.set(Some(&bytes("b")));
     b.selected_path.set(Some(&bytes("b/two.c")));
     b.sidebar_view.set(SidebarView::Bookmarks); // bookmarks: no selection kept
-    app.current_ws.set(2);
+    app.workspaces.current.set(2);
     session_save_now(app);
     let text = session_text().expect("the session saved");
     assert!(text.contains("workspaces=2\n"));
@@ -218,7 +218,7 @@ fn save_now() {
     assert!(!text[second..].contains("TerminalBelow=true\n"));
     assert!(text.contains("ExplorerWidth=0.25"));
     // The current workspace without a folder: the first saved one
-    app.current_ws.set(1);
+    app.workspaces.current.set(1);
     session_save_now(app);
     assert!(session_text().unwrap().contains("current=1\n"));
     // Not written: said
@@ -234,11 +234,11 @@ fn save_now() {
     assert!(printed.ends_with(" ]\n"));
     std::fs::remove_dir(&p).unwrap();
     // No workspace at all
-    app.num_workspaces.set(0);
+    app.workspaces.count.set(0);
     CHANGED.set(0);
     session_save_now(app);
     assert_eq!(CHANGED.get(), 0);
-    app.num_workspaces.set(3);
+    app.workspaces.count.set(3);
     teardown();
 }
 
@@ -278,7 +278,7 @@ fn save_workspace() {
     assert_eq!(message(&err), "This workspace has no folder");
     err = None;
     assert!(session_save_workspace(app, 1, &out).is_err());
-    app.workspaces[1].base_dir.set(Some(&bytes("b")));
+    app.workspaces.layouts[1].base_dir.set(Some(&bytes("b")));
     assert!(keep(&mut err, session_save_workspace(app, 1, &out)));
     assert!(err.is_none());
     assert_eq!(CHANGED.get(), 3);
@@ -311,7 +311,7 @@ fn open_workspace() {
     }
     setup(1);
     let app = app();
-    app.workspaces[0].base_dir.set(Some(&bytes("a")));
+    app.workspaces.layouts[0].base_dir.set(Some(&bytes("a")));
     let missing = path_in("missing.ini");
     let mut err: Option<WorkspaceError> = None;
     assert!(!open(app, None, &mut err));
@@ -327,8 +327,8 @@ fn open_workspace() {
     assert!(matches!(err, Some(WorkspaceError::FolderNotFound(_))));
     assert_eq!(message(&err), format!("Folder not found: {}/gone", d()));
     err = None;
-    let num = || app.num_workspaces.get();
-    let current = || app.current_ws.get();
+    let num = || app.workspaces.count.get();
+    let current = || app.workspaces.current.get();
     assert_eq!(num(), 1);
     // Everything hidden in the file: the preview shown
     write_file(
@@ -343,7 +343,7 @@ fn open_workspace() {
     assert_eq!(num(), 2);
     assert_eq!(current(), 1);
     assert_ws(1, "b 1 two.c 1 3 2");
-    let ws = &app.workspaces[1];
+    let ws = &app.workspaces.layouts[1];
     assert!(!ws.files_vis.get());
     assert!(ws.preview_vis.get());
     assert!((ws.right_frac.get() - 0.4).abs() <= 1e-9);
@@ -359,7 +359,7 @@ fn open_workspace() {
     assert!(!open(app, Some(&path_in("remote.ini")), &mut err));
     assert!(matches!(err.take(), Some(WorkspaceError::NotConnected)));
     assert_eq!(num(), 4); // added in the start folder
-    assert_eq!(text(&app.workspaces[3].base_dir).as_deref(), Some(d().as_str()));
+    assert_eq!(text(&app.workspaces.layouts[3].base_dir).as_deref(), Some(d().as_str()));
     // All in use
     while num() < MAX_VIRTUAL_LAYOUTS as i32 {
         workspace_add(app);
@@ -380,8 +380,8 @@ fn write_session(fmt: &str) {
 }
 
 fn hide_explorer_focus_text() {
-    app().left_vbox.get().unwrap().set_visible(false);
-    app().text_view.get().unwrap().grab_focus();
+    app().explorer.panel.get().unwrap().set_visible(false);
+    app().preview.text_view.get().unwrap().grab_focus();
 }
 
 fn restore() {
@@ -389,8 +389,8 @@ fn restore() {
         return;
     }
     setup(1);
-    let num = || app().num_workspaces.get();
-    let current = || app().current_ws.get();
+    let num = || app().workspaces.count.get();
+    let current = || app().workspaces.current.get();
     assert!(!session_restore(app()));
     write_session("[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/gone\n");
     assert!(!session_restore(app()));
@@ -405,7 +405,7 @@ fn restore() {
     assert_eq!(current(), 1);
     assert_ws(0, "a 0 - 0 0 0");
     assert_ws(1, "b 0 - 0 0 0");
-    assert!(focus(&win()) == app().tree_view.get());
+    assert!(focus(&win()) == app().explorer.tree_view.get());
     teardown();
     // The first current: shown again; the explorer hidden keeps the focus
     setup(1);
@@ -419,7 +419,7 @@ fn restore() {
     assert_eq!(current(), 0);
     assert_ws(0, "a 0 - 0 0 0");
     assert_ws(1, "b 0 - 0 0 0");
-    assert!(focus(&win()) == app().text_view.widget());
+    assert!(focus(&win()) == app().preview.text_view.widget());
     teardown();
     // A machine unknown counts as shown
     setup(1);
@@ -432,7 +432,7 @@ fn restore() {
     assert_eq!(num(), 2);
     assert_eq!(current(), 1);
     assert_ws(1, "b 0 - 0 0 0");
-    assert!(focus(&win()) == app().text_view.widget());
+    assert!(focus(&win()) == app().preview.text_view.widget());
     teardown();
     // At most MAX_VIRTUAL_LAYOUTS
     setup(1);

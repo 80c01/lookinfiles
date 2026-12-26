@@ -64,7 +64,7 @@ fn on_rebuilt(app: App) {
 }
 
 fn on_search(app: App) {
-    let r = app.deep_search_request.borrow().clone().expect("a request");
+    let r = app.requests.deep_search.borrow().clone().expect("a request");
     let exclude = r.exclude.as_ref().map_or("-", |e| e.as_str());
     let s = format!("[search {} exclude {exclude}]", std::str::from_utf8(r.folder.as_ref().unwrap()).unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
@@ -91,7 +91,7 @@ fn world_new(viewer_hidden: bool) -> World {
     let win = new_window(app);
     win.set_default_size(1000, 700);
     let viewer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    app.viewer_box.set(Some(viewer.upcast_ref()));
+    app.preview.panel.set(Some(viewer.upcast_ref()));
     let nb = new_notebook(app);
     nb.set_vexpand(true);
     viewer.append(&nb);
@@ -100,13 +100,13 @@ fn world_new(viewer_hidden: bool) -> World {
         let p = gtk4::Label::new(Some("page"));
         nb.append_page(&p, Some(&gtk4::Label::new(Some("page"))));
         if i == 1 {
-            app.help_page.set(Some(p.upcast_ref()));
+            app.pages.help.set(Some(p.upcast_ref()));
         }
     }
     viewer.set_visible(!viewer_hidden);
     win.set_child(Some(&viewer));
     win.present();
-    app.num_workspaces.set(2);
+    app.workspaces.count.set(2);
     let root = tmp_dir("test_du_tab_XXXXXX");
     write_file(&root, "a.c", 3000);
     let sub = root.join("sub");
@@ -257,7 +257,7 @@ fn tab() {
     let split = Rc::new(Placed { pos: Cell::new(-1), max: Cell::new(-1) });
     let nb = &notebook(app);
     show(app, &root);
-    let page = &app.disk_usage_page.get().unwrap();
+    let page = &app.pages.disk_usage.get().unwrap();
     watch_placed(&paned_of(page, 0), &body);
     watch_placed(&paned_of(page, 1), &split);
     assert!(page.has_css_class("disk-usage"));
@@ -344,7 +344,7 @@ fn tab() {
     let stats = paned_of(page, 0).end_child().unwrap();
     click_label(&stats, "Less than a day");
     assert_eq!(calls(), format!("[search {root} exclude /sub]"));
-    assert!(app.deep_search_request.borrow().is_none());
+    assert!(app.requests.deep_search.borrow().is_none());
     // Included again
     click(include);
     wait_read(page);
@@ -379,27 +379,27 @@ fn tab() {
     spin(50);
     clear_calls();
     assert!(close_shown(app));
-    assert!(!app.disk_usage_page.is_set());
+    assert!(!app.pages.disk_usage.is_set());
     assert_eq!(nb.n_pages(), 3);
     assert_eq!(calls(), "[chrome]");
     assert!(!close_shown(app));
 
     // The close button, the middle click on the tab
     show(app, &root);
-    let page = &app.disk_usage_page.get().unwrap();
+    let page = &app.pages.disk_usage.get().unwrap();
     wait_read(page);
     click(header_button(page, 4));
-    assert!(!app.disk_usage_page.is_set());
+    assert!(!app.pages.disk_usage.is_set());
     show(app, &root);
-    let page = &app.disk_usage_page.get().unwrap();
+    let page = &app.pages.disk_usage.get().unwrap();
     wait_read(page);
     middle_release(nb.tab_label(page));
-    assert!(!app.disk_usage_page.is_set());
+    assert!(!app.pages.disk_usage.is_set());
     world_free(&w);
 }
 
 fn ws(app: App, i: usize) -> &'static VirtualLayout {
-    &app.workspaces[i]
+    &app.workspaces.layouts[i]
 }
 
 fn workspaces() {
@@ -412,36 +412,36 @@ fn workspaces() {
     let nb = &notebook(app);
     show(app, &root);
     assert_eq!(calls(), "[chrome]"); // the panel was shown
-    let page = &app.disk_usage_page.get().unwrap();
+    let page = &app.pages.disk_usage.get().unwrap();
     wait_read(page);
     // Put aside with workspace 0, back
     disk_usage_tab_workspace_hidden(app, ws(app, 0));
-    assert!(!app.disk_usage_page.is_set());
+    assert!(!app.pages.disk_usage.is_set());
     assert!(ws(app, 0).disk_usage_page.get().as_ref() == Some(page));
     assert_eq!(nb.n_pages(), 3);
     disk_usage_tab_workspace_shown(app, ws(app, 1)); // none there
-    assert!(!app.disk_usage_page.is_set());
+    assert!(!app.pages.disk_usage.is_set());
     disk_usage_tab_workspace_shown(app, ws(app, 0));
-    assert!(app.disk_usage_page.get().as_ref() == Some(page));
+    assert!(app.pages.disk_usage.get().as_ref() == Some(page));
     assert!(!ws(app, 0).disk_usage_page.is_set());
     assert_eq!(nb.page_num(page), Some(2));
     assert!(find_label(nb.tab_label(page).unwrap(), "Disk Usage").is_some());
     // Removed: the workspace shown takes its page away, another its own
-    app.current_ws.set(1);
+    app.workspaces.current.set(1);
     disk_usage_tab_workspace_removed(app, ws(app, 0));
-    assert!(app.disk_usage_page.get().as_ref() == Some(page));
+    assert!(app.pages.disk_usage.get().as_ref() == Some(page));
     disk_usage_tab_workspace_removed(app, ws(app, 1));
-    assert!(!app.disk_usage_page.is_set());
+    assert!(!app.pages.disk_usage.is_set());
     assert_eq!(nb.n_pages(), 3);
     show(app, &root);
     disk_usage_tab_workspace_hidden(app, ws(app, 0));
     disk_usage_tab_workspace_removed(app, ws(app, 0));
     assert!(!ws(app, 0).disk_usage_page.is_set());
-    assert!(!app.disk_usage_page.is_set());
+    assert!(!app.pages.disk_usage.is_set());
     spin(300); // the reading stopped ends
                // No notebook: no page
-    app.notebook.clear();
+    app.frame.notebook.clear();
     show(app, &root);
-    assert!(!app.disk_usage_page.is_set());
+    assert!(!app.pages.disk_usage.is_set());
     world_free(&w);
 }

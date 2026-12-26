@@ -69,13 +69,17 @@ pub fn session_bookmark_save(app: App) {
     if !bookmarks_loaded(app) {
         return;
     }
-    let ws = app.session_save_ws.get().clamp(0, (app.num_workspaces.get() - 1).max(0));
-    // The current workspace keeps its folder in app->base_dir until it is left
-    let dir = if ws == app.current_ws.get() { app.base_dir.get() } else { app.workspaces[ws as usize].base_dir.get() }
-        .unwrap_or_default();
+    let ws = app.requests.session_save.get().clamp(0, (app.workspaces.count.get() - 1).max(0));
+    // The current workspace keeps its folder in app.explorer.base_dir until it is left
+    let dir = if ws == app.workspaces.current.get() {
+        app.explorer.base_dir.get()
+    } else {
+        app.workspaces.layouts[ws as usize].base_dir.get()
+    }
+    .unwrap_or_default();
     if dir.is_empty() {
         bookmark_message(
-            &app.window,
+            &app.frame.window,
             &tr("Save Workspace"),
             &tr("This workspace has no folder to save."),
             &tr("_Close"),
@@ -84,7 +88,7 @@ pub fn session_bookmark_save(app: App) {
         return;
     }
     let initial = String::from_utf8_lossy(basename(&dir)).into_owned();
-    let Some(name) = ask_name(&app.window, &initial) else { return };
+    let Some(name) = ask_name(&app.frame.window, &initial) else { return };
 
     let id = session_snapshot_new_id();
     let result = match (session_snapshot_path(&id), session_target_make(&id)) {
@@ -96,20 +100,26 @@ pub fn session_bookmark_save(app: App) {
         Err(e) => {
             let reason = e.to_string();
             let msg = g::printf_strs(&tr("Could not save the workspace:\n%s"), &[reason.as_bytes()]);
-            bookmark_message(&app.window, &tr("Save Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
+            bookmark_message(
+                &app.frame.window,
+                &tr("Save Workspace"),
+                &String::from_utf8_lossy(&msg),
+                &tr("_Close"),
+                None,
+            );
         }
     }
 }
 
-/// Open the workspace of app->session_open_target in a new workspace (the
+/// Open the workspace of app.requests.session_open in a new workspace (the
 /// target is taken); a message says why when it cannot be opened
 pub fn session_bookmark_open(app: App) {
-    let target = app.session_open_target.take();
+    let target = app.requests.session_open.take();
     let path = target.as_deref().and_then(session_target_id).and_then(session_snapshot_path);
     let result = path.map_or(Err(WorkspaceError::Unknown), |p| session_open_workspace(app, &p));
     if let Err(e) = result {
         let reason = e.to_string();
         let msg = g::printf_strs(&tr("Could not open this workspace:\n%s"), &[reason.as_bytes()]);
-        bookmark_message(&app.window, &tr("Open Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
+        bookmark_message(&app.frame.window, &tr("Open Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
     }
 }

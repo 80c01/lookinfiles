@@ -135,7 +135,7 @@ fn node(n: &DiskFolder, i: usize) -> DiskNode {
 fn app_new() -> (App, gtk4::Window) {
     let app = crate::support::app::app_new();
     let win = gtk4::Window::new();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     win.set_default_size(700, 400);
     (app, win)
 }
@@ -263,12 +263,12 @@ fn rows() {
     assert!(key(view, gdk::GDK_KEY_Right, 0));
     assert_eq!(calls(), "[selected a][activate a /r/a]");
     clear_calls();
-    app.default_editor_mode.set(EditorMode::Vim);
+    app.editors.default_mode.set(EditorMode::Vim);
     assert!(key(view, gdk::GDK_KEY_h, 0));
     assert!(key(view, gdk::GDK_KEY_l, 0));
     assert_eq!(calls(), "[up][activate a /r/a]");
     clear_calls();
-    app.default_editor_mode.set(EditorMode::Notepad);
+    app.editors.default_mode.set(EditorMode::Notepad);
 
     // Cleared
     clear(list);

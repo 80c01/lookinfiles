@@ -60,13 +60,13 @@ struct SidebarHeader {
 type HeaderSlot = Held<Rc<SidebarHeader>>;
 
 fn grab_tree(app: App) {
-    if let Some(tree) = app.tree_view.get() {
+    if let Some(tree) = app.explorer.tree_view.get() {
         tree.grab_focus();
     }
 }
 
 fn view_is(app: App, view: SidebarView) -> bool {
-    app.sidebar_view.get() == view
+    app.explorer.view.get() == view
 }
 
 fn on_files_clicked(app: App) {
@@ -351,7 +351,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     let games_btn = action_button(&title_row, "applications-games", &t(tr("Games (Game Mode)")), app, |app| {
         switch_to(app, SidebarView::Games, toggle_games_view)
     });
-    games_btn.set_visible(app.game_mode_unlocked.get());
+    games_btn.set_visible(app.games.unlocked.get());
 
     let active = "sidebar-icon-active";
     if view_is(app, SidebarView::Games) {
@@ -374,14 +374,14 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     action_button(&files_toolbar, "document-new", &t(tr("New File (a)")), app, create_new_file_in_tree);
     action_button(&files_toolbar, "folder-new", &t(tr("New Folder (Shift+A)")), app, create_new_folder_in_tree);
     let files_hidden_btn = header_button("view-reveal");
-    if app.show_hidden.get() {
+    if app.explorer.show_hidden.get() {
         files_hidden_btn.add_css_class(active);
     }
     files_hidden_btn.set_tooltip_text(Some(&t(tr("Toggle Hidden Files (i / I)"))));
     files_hidden_btn.connect_clicked(move |_| toggle_hidden_files(app));
     files_toolbar.append(&files_hidden_btn);
     files_toolbar.append(&cb.new_button(toggle_collapse_expand_files));
-    files_toolbar.set_visible(app.sidebar_view.get() == SidebarView::Files);
+    files_toolbar.set_visible(app.explorer.view.get() == SidebarView::Files);
     header.append(&files_toolbar);
 
     let bm_toolbar = bookmarks_toolbar(app, &cb);
@@ -419,7 +419,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     // The header of an earlier call replaced
     app.ext.get_or_init::<HeaderSlot>().set(Some(h));
     set_rust_data(&header, "collapse-buttons", cb.clone());
-    if let Some(tree) = app.tree_view.get() {
+    if let Some(tree) = app.explorer.tree_view.get() {
         // Disconnected when the header goes (it holds cb)
         let weak_header = header.downgrade();
         let id = tree.connect_notify_local(Some("model"), move |view, _| {
@@ -470,7 +470,7 @@ fn section_texts(app: App, base_dir: Option<&[u8]>) -> (String, String) {
 /// bar, hidden files toggle, folder section); false before create_sidebar_header()
 pub fn sidebar_header_update(app: App) -> bool {
     let Some(h) = app.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return false };
-    let view = app.sidebar_view.get();
+    let view = app.explorer.view.get();
     let files = view == SidebarView::Files;
     let bookmarks = view == SidebarView::Bookmarks;
     let notes = view == SidebarView::Notes;
@@ -494,17 +494,17 @@ pub fn sidebar_header_update(app: App) -> bool {
     set_active(&h.bm_btn, bookmarks);
     set_active(&h.notes_btn, notes);
     set_active(&h.remote_btn, remote);
-    h.games_btn.set_visible(app.game_mode_unlocked.get());
+    h.games_btn.set_visible(app.games.unlocked.get());
     set_active(&h.games_btn, games);
     h.files_toolbar.set_visible(files);
     h.bm_toolbar.set_visible(bookmarks);
     h.notes_toolbar.set_visible(notes);
     h.remote_toolbar.set_visible(remote);
     h.games_toolbar.set_visible(games);
-    set_active(&h.files_hidden_btn, app.show_hidden.get());
+    set_active(&h.files_hidden_btn, app.explorer.show_hidden.get());
 
-    if app.base_dir.is_set() {
-        let base_dir = app.base_dir.get();
+    if app.explorer.base_dir.is_set() {
+        let base_dir = app.explorer.base_dir.get();
         let (section, shown) = section_texts(app, base_dir.as_deref());
         h.section.set_text(&section);
         h.section.set_tooltip_text(Some(&shown));

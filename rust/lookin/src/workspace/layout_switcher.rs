@@ -137,7 +137,7 @@ impl Switcher {
         let applied = self.preview.take().is_some_and(|p| layouts_preview_end(p, chosen));
         if !applied {
             if let Some(focus) = &self.focus {
-                let window = app.window.get().map(|w| w.upcast::<gtk4::Widget>());
+                let window = app.frame.window.get().map(|w| w.upcast::<gtk4::Widget>());
                 if window.is_some() && focus.root().map(|r| r.upcast::<gtk4::Widget>()) == window {
                     focus.grab_focus();
                 }
@@ -165,7 +165,7 @@ impl Switcher {
 /// Share of the window the explorer needs for its widest visible row and its
 /// bars (0 when hidden or not laid out yet), rounded up
 fn explorer_fit_frac(app: App) -> f64 {
-    let (total, natural) = (workspace_width(app), explorer_natural_width(&app.left_vbox));
+    let (total, natural) = (workspace_width(app), explorer_natural_width(&app.explorer.panel));
     if natural > 0 && total > 0 {
         (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0
     } else {
@@ -195,7 +195,7 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
     layouts.extend(named.iter().cloned());
     let first_preset = layouts.len();
     // Auto: the open files in a grid fitted to the window
-    let area = app.main_paned.widget().or_else(|| app.window.get().map(|w| w.upcast::<gtk4::Widget>()));
+    let area = app.frame.main_paned.widget().or_else(|| app.frame.window.get().map(|w| w.upcast::<gtk4::Widget>()));
     let files = editor_layout_file_count(app);
     let st = &app.settings.get();
     let place = st.auto_terminal_place;
@@ -224,20 +224,20 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
 /// Open the switcher (Alt+L), or select the next layout when open; without the
 /// top-bar button shown, the Edit Layouts dialog
 pub fn layout_switcher_open(app: App) {
-    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
+    if app.workspaces.current.get() < 0 || app.workspaces.current.get() >= app.workspaces.count.get() {
         return;
     }
     if let Some(open) = open_switcher() {
         open.select_next(); // Alt+L again (from the top-bar button)
         return;
     }
-    let button = app.layouts_btn.get().filter(|b| b.is_mapped());
+    let button = app.workspaces.button.get().filter(|b| b.is_mapped());
     let Some(button) = button else {
         layouts_show_dialog(app);
         return;
     };
 
-    let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
+    let focus = app.frame.window.get().and_then(|w| GtkWindowExt::focus(&w));
     let preview = layouts_preview_begin(app);
     let (layouts, first_preset) = rows(app);
 

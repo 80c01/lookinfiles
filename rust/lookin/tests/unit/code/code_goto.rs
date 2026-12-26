@@ -88,7 +88,7 @@ fn log_path(path: &str) {
 /// text read from the file
 fn on_open(app: App, _name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> bool {
     let full = std::str::from_utf8(full).unwrap();
-    list_push(&app.editors, &text_tab(app, full, &std::fs::read_to_string(full).expect("the file read")));
+    list_push(&app.editors.tabs, &text_tab(app, full, &std::fs::read_to_string(full).expect("the file read")));
     true
 }
 
@@ -120,7 +120,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
     let tab = buffer_tab(None, path.to_str().unwrap(), text);
     cursor_at_line(&tab, line, offset);
     log_clear();
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     fake_lsp::reset();
     fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"implementationProvider\":true,\"typeDefinitionProvider\":true}");
     World { app, tab }
@@ -129,7 +129,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
 fn world_free(w: World) {
     code_intel_shutdown(w.app);
     while iterate(false) {}
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     THE_APP.set(None);
 }
 
@@ -224,12 +224,12 @@ fn several() {
         true,
     );
     assert_eq!(log(), "message main.c: 2 implementations of shape_area (References tab);");
-    let page = w.app.refs_page.get().expect("the References page");
+    let page = w.app.pages.refs.get().expect("the References page");
     let labels: Vec<Label> = all_of(&page);
     let shown: Vec<_> = labels.iter().filter(|l| l.get_visible()).map(Label::text).collect();
     assert_eq!(shown, ["Implementations of shape_area: 2 in 2 files (clangd; Enter opens)"]);
     assert_eq!(find::<ListView>(&page).and_then(|l| l.model()).unwrap().n_items(), 4);
-    w.app.notebook.clear();
+    w.app.frame.notebook.clear();
     // Only the word: nothing found
     log_clear();
     goto(&w, false);

@@ -241,7 +241,7 @@ fn setup() {
     machine_containers_forget(None);
     machine_containers_set_expanded(true);
     tree().root().remove_children();
-    app().sidebar_view.set(SidebarView::Remote);
+    app().explorer.view.set(SidebarView::Remote);
     notice_clear(app());
     spin(50);
     calls_clear();
@@ -397,7 +397,7 @@ fn disconnected_meanwhile() {
                                         // Asked again when expanded: listed then
     assert!(!toggled(&find_row(LOCAL_MACHINE_ROW, None, 0), true));
     assert!(!toggled(&find_row("remote", Some("rem_r"), 0), true));
-    app().sidebar_view.set(SidebarView::Files); // not shown: no redraw
+    app().explorer.view.set(SidebarView::Files); // not shown: no redraw
     settle(600);
     assert_eq!(calls(), "");
     assert_eq!(rebuild(true), ROWS);

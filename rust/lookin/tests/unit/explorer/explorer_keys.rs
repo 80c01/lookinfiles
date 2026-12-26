@@ -222,7 +222,7 @@ fn show(rel: &str) {
     reload_directory(app(), at(rel).as_bytes());
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
-    while i < 100 && (app().dir_cancellable.is_set() || app().dir_scan_pending.get()) {
+    while i < 100 && (app().explorer.cancellable.is_set() || app().explorer.scan_pending.get()) {
         spin(50);
         i += 1;
     }
@@ -233,7 +233,7 @@ fn setup() {
     if APP.get().is_none() {
         let app = app_new();
         APP.set(Some(app));
-        app.num_workspaces.set(1);
+        app.workspaces.count.set(1);
         with_tree(app);
         tree_nav_tree(app)
             .expect("a tree")
@@ -272,13 +272,13 @@ fn setup() {
     }
     let app = app();
     explorer_set_view(app, SidebarView::Files);
-    app.show_hidden.set(false);
-    app.sort_mode.set(SortMode::Name);
-    app.nav_prefix.set(NavPrefix::None);
-    app.nav_recenter_step.set(0);
-    app.default_editor_mode.set(EditorMode::Notepad);
+    app.explorer.show_hidden.set(false);
+    app.explorer.sort_mode.set(SortMode::Name);
+    app.nav.prefix.set(NavPrefix::None);
+    app.nav.recenter_step.set(0);
+    app.editors.default_mode.set(EditorMode::Notepad);
     preview_state::preview_state_free(app); // nothing shown, rendered, zoom 1
-    app.help_window.get().unwrap().set_visible(false);
+    app.frame.help_window.get().unwrap().set_visible(false);
     show("");
     calls_clear();
 }
@@ -286,7 +286,7 @@ fn setup() {
 /// The folder field of the Deep Search tab (the real deep_search_tab),
 /// relative to the test's folder; "-" without the tab
 fn deep_folder() -> String {
-    let Some(page) = app().deep_search_page.get() else { return "-".to_string() };
+    let Some(page) = app().pages.deep_search.get() else { return "-".to_string() };
     let text = nth::<Entry>(page, 0).text();
     text.strip_prefix(root().as_str()).unwrap_or(&text).to_string()
 }
@@ -303,7 +303,7 @@ fn media_begin() -> Media {
     let app = app();
     let stack = Stack::new();
     stack.add_named(&Label::new(Some("text")), Some("text"));
-    app.preview_stack.set(Some(&stack));
+    app.preview.stack.set(Some(&stack));
     audio_preview_init(app);
     video_preview_init(app);
     let controls: MediaControls = to(named(&stack, "audio-controls").unwrap());
@@ -319,20 +319,20 @@ fn media_end(media: Media) {
     audio_preview_free(app);
     video_preview_free(app);
     media.video.downcast_ref::<MediaFile>().unwrap().clear();
-    if let Some(running) = app.preview_cancellable.get() {
+    if let Some(running) = app.preview.cancellable.get() {
         running.cancel();
     }
     spin(50);
-    app.preview_cancellable.clear();
-    app.preview_stack.clear();
+    app.preview.cancellable.clear();
+    app.preview.stack.clear();
 }
 
 fn win() -> Window {
-    app().window.get().unwrap()
+    app().frame.window.get().unwrap()
 }
 
 fn tree_view() -> Widget {
-    app().tree_view.get().unwrap()
+    app().explorer.tree_view.get().unwrap()
 }
 
 fn press(keyval: i32, state: u32) -> bool {
@@ -396,35 +396,35 @@ fn sel_expanded() -> bool {
 }
 
 fn help_visible() -> bool {
-    visible(app().help_window.get().unwrap())
+    visible(app().frame.help_window.get().unwrap())
 }
 
 fn set_mode(mode: EditorMode) {
-    app().default_editor_mode.set(mode);
+    app().editors.default_mode.set(mode);
 }
 
 fn nav_prefix() -> NavPrefix {
-    app().nav_prefix.get()
+    app().nav.prefix.get()
 }
 
 fn set_nav_prefix(p: NavPrefix) {
-    app().nav_prefix.set(p);
+    app().nav.prefix.set(p);
 }
 
 fn recenter_step() -> i32 {
-    app().nav_recenter_step.get()
+    app().nav.recenter_step.get()
 }
 
 fn base_dir() -> String {
-    text(&app().base_dir).unwrap_or_else(|| "(null)".to_string())
+    text(&app().explorer.base_dir).unwrap_or_else(|| "(null)".to_string())
 }
 
 fn show_hidden() -> bool {
-    app().show_hidden.get()
+    app().explorer.show_hidden.get()
 }
 
 fn sidebar_view() -> SidebarView {
-    app().sidebar_view.get()
+    app().explorer.view.get()
 }
 
 fn set_default_size(w: i32, h: i32) {
@@ -549,7 +549,7 @@ fn navigation() {
     set_default_size(700, 160);
     spin(300);
     select_name("f05.txt");
-    app().nav_recenter_step.set(0);
+    app().nav.recenter_step.set(0);
     assert!(key(gdk::GDK_KEY_l, CTRL));
     spin(200);
     let center = scroll_value();
@@ -576,7 +576,7 @@ fn view_keys() {
     assert!(key(gdk::GDK_KEY_I, SHIFT));
     assert!(!show_hidden());
     assert!(key(gdk::GDK_KEY_o, 0));
-    assert_eq!(app().sort_mode.get(), SortMode::Date);
+    assert_eq!(app().explorer.sort_mode.get(), SortMode::Date);
     // Dialogs: a, A, r, F2, d, Delete, Ctrl+D (cancelled)
     select_name("a.txt");
     calls_clear();
@@ -873,13 +873,13 @@ fn unlock_and_views() {
     let app = app();
     select_name("sub");
     // After the game mode's unlock, Return or Space is eaten once
-    app.game_mode_just_unlocked.set(true);
+    app.games.just_unlocked.set(true);
     assert!(key(gdk::GDK_KEY_space, 0));
-    assert!(!app.game_mode_just_unlocked.get());
+    assert!(!app.games.just_unlocked.get());
     assert!(!sel_expanded());
-    app.game_mode_just_unlocked.set(true);
+    app.games.just_unlocked.set(true);
     assert!(key(gdk::GDK_KEY_Down, 0));
-    assert!(!app.game_mode_just_unlocked.get());
+    assert!(!app.games.just_unlocked.get());
     assert_ne!(selected(), "sub");
     // The bookmarks view's keys go to it; o sorts it
     explorer_set_view(app, SidebarView::Bookmarks);

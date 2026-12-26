@@ -70,8 +70,8 @@ fn world_new() -> World {
     label_page(&notebook(app), "preview", "Preview");
     let win = window(window_overlay_new(Some(bx.upcast_ref())));
     win.set_default_size(1000, 700);
-    app.window.set(Some(&win));
-    app.base_dir.set(Some(dir.as_bytes()));
+    app.frame.window.set(Some(&win));
+    app.explorer.base_dir.set(Some(dir.as_bytes()));
     World { app, win, dir }
 }
 
@@ -82,7 +82,7 @@ fn world_free(w: World) {
     spin(50);
     let _ = std::fs::remove_dir_all(&w.dir);
     app_events_free(w.app);
-    w.app.base_dir.clear();
+    w.app.explorer.base_dir.clear();
 }
 
 fn dialog_of(w: &World) -> Option<AppDialog> {

@@ -78,7 +78,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> World {
     gtk4::Settings::default().expect("the settings").set_property("gtk-entry-select-on-focus", false);
     let app = app_new();
     let win = Window::new();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let tab = tab_new(app, path);
     tab.name.set(Some(name.as_bytes()));
     tab.mode.set(EditorMode::Notepad);
@@ -656,7 +656,7 @@ fn save() {
     w.tab.path.set(path.to_str().map(str::as_bytes));
     w.tab.final_break.set(Some("\n"));
     w.tab.line_ending.set(Some("Unix (LF)"));
-    list_set(&w.app.editors, std::slice::from_ref(&w.tab));
+    list_set(&w.app.editors.tabs, std::slice::from_ref(&w.tab));
     set_contents(
         &path,
         "older text
@@ -670,7 +670,7 @@ fn save() {
     assert_eq!(std::fs::read_to_string(&path).expect("saved"), want_file);
     assert!(!buf(w).is_modified());
     editor_watch_free(w.app);
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&save_dir);
     events_are("");
@@ -737,7 +737,7 @@ fn save() {
     assert!(said.starts_with("Cannot save to "), "{said}");
     // No file yet: the name is taken from the application's folder
     w.tab.path.clear();
-    w.app.base_dir.set(Some(dir.to_string_lossy().as_bytes()));
+    w.app.explorer.base_dir.set(Some(dir.to_string_lossy().as_bytes()));
     save("new.txt");
     assert_eq!(std::fs::read_to_string(dir.join("new.txt")).unwrap(), "x");
     let _ = std::fs::remove_dir_all(&dir);

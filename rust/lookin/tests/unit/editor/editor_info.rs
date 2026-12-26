@@ -118,7 +118,7 @@ fn place() {
     let base = tmp.join("base");
     let tool = base.join("lib").join("tool.PY");
     write_file(&tool, "x = 1\n");
-    app.base_dir.set(Some(format!("{}//", p(&base)).as_bytes()));
+    app.explorer.base_dir.set(Some(format!("{}//", p(&base)).as_bytes()));
     t.path.set(Some(p(&tool).as_bytes()));
     t.name.set(Some(b"tool.PY"));
     get(app, &t, &mut info); // another path: read again
@@ -127,7 +127,7 @@ fn place() {
     assert_eq!(s(&info.language), Some("PY"));
     assert_eq!(s(&info.language_id), Some("py"));
     clear(&mut info);
-    app.base_dir.set(Some(b"/nowhere"));
+    app.explorer.base_dir.set(Some(b"/nowhere"));
     let home = glib::home_dir();
     let home_file = home.join("editor_info_test_file");
     t.path.set(Some(p(&home_file).as_bytes()));
@@ -142,7 +142,7 @@ fn place() {
     assert_eq!(s(&info.relpath), Some("/etc/hostname.d/x"));
     clear(&mut info);
     // Not below a folder only sharing its start: from home or in full
-    app.base_dir.set(Some(format!("{}/li", p(&base)).as_bytes()));
+    app.explorer.base_dir.set(Some(format!("{}/li", p(&base)).as_bytes()));
     t.path.set(Some(p(&tool).as_bytes()));
     get(app, &t, &mut info);
     assert_eq!(s(&info.relpath), Some(p(&tool)));
@@ -170,7 +170,7 @@ fn place() {
     assert!(info.language.is_none());
     forget(&t);
     t.view.set(view.as_ref());
-    app.base_dir.clear();
+    app.explorer.base_dir.clear();
 }
 
 fn store(app: App, path: &str, line: i32, sev: Severity, msg: &str) {

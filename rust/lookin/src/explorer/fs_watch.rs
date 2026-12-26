@@ -59,7 +59,7 @@ fn emit(app: App, event: AppEvent) {
 }
 
 fn set_file_dirty(app: App) {
-    app.file_dirty.set(true);
+    app.preview.file_dirty.set(true);
 }
 
 fn cancel_monitor(monitor: Option<gio::FileMonitor>) {
@@ -98,17 +98,17 @@ fn deferred_refresh(app: App) {
     if git_changed {
         git_tab_reload(app); // .git changed: commits may have been added
     } else if dir_changed {
-        git_tab_update(app, app.base_dir.get().as_deref());
+        git_tab_update(app, app.explorer.base_dir.get().as_deref());
     }
-    let file_dirty = app.file_dirty.replace(false);
+    let file_dirty = app.preview.file_dirty.replace(false);
     if file_dirty {
         let Some(shown) = preview_path(app) else { return };
         // Do not overwrite preview if the viewed file is an open buffer being
         // edited, nor when its editor tab keeps it (tab menu: Update Preview
         // unchecked)
-        let mut keep_preview = editor_has(&app.editors, &shown, true);
+        let mut keep_preview = editor_has(&app.editors.tabs, &shown, true);
         if !keep_preview && shown.starts_with(&path_bytes(&glib::user_config_dir())) {
-            keep_preview = editor_has(&app.editors, &shown, false);
+            keep_preview = editor_has(&app.editors.tabs, &shown, false);
         }
         if !keep_preview {
             emit(app, AppEvent::PreviewStale);
@@ -264,7 +264,7 @@ impl FsWatch {
 }
 
 fn sync_git_monitor(app: App) {
-    let base = app.base_dir.get();
+    let base = app.explorer.base_dir.get();
     let git_dir = base.and_then(|b| find_git_root(&b)).and_then(|root| git_resolve_dir(&root));
     let cell = watch_get(app);
     let Some(git_dir) = git_dir else {
@@ -356,7 +356,7 @@ fn is_dir_or_remote(p: &[u8]) -> bool {
     vfs_is_remote(p) || path_from_bytes(p).is_dir()
 }
 
-/// The expanded directories (app->expanded_paths) still there; the others
+/// The expanded directories (app.explorer.expanded_paths) still there; the others
 /// are pruned from it
 fn expanded_dirs(expanded_paths: &ExpandedPaths) -> Vec<Vec<u8>> {
     let set = expanded_paths.clone();
@@ -370,16 +370,16 @@ fn expanded_dirs(expanded_paths: &ExpandedPaths) -> Vec<Vec<u8>> {
     out
 }
 
-/// Watch base_dir and every expanded directory (app->expanded_paths)
+/// Watch base_dir and every expanded directory (app.explorer.expanded_paths)
 pub fn sync_directory_monitors(app: App) {
     // Collect all paths that should currently be monitored:
     // base_dir and all existing expanded subdirectories
     let mut needed: Vec<Vec<u8>> = Vec::new();
     // A remote folder is taken as there: no wait per folder (its watch tells)
-    if let Some(base) = app.base_dir.get().as_deref().filter(|b| is_dir_or_remote(b)) {
+    if let Some(base) = app.explorer.base_dir.get().as_deref().filter(|b| is_dir_or_remote(b)) {
         needed.push(base.to_vec());
     }
-    for p in expanded_dirs(&app.expanded_paths) {
+    for p in expanded_dirs(&app.explorer.expanded_paths) {
         if !needed.contains(&p) {
             needed.push(p);
         }

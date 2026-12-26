@@ -180,7 +180,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
     let Some(g) = tab_of(app) else { return };
 
     // No Git tab in the Bookmarks, Notes or Remote view
-    let Some(view) = Some(app.sidebar_view.get()) else { return };
+    let Some(view) = Some(app.explorer.view.get()) else { return };
     if view == SidebarView::Bookmarks || view == SidebarView::Notes || view == SidebarView::Remote {
         g.page.set_visible(false);
         return;
@@ -237,7 +237,7 @@ fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::Modi
 
 /// Initialize the Git tab in the preview panel notebook
 pub fn git_tab_init(app: App) {
-    let Some(notebook) = app.notebook.get() else { return };
+    let Some(notebook) = app.frame.notebook.get() else { return };
     theme_add_css_str(".git-switcher { margin: 4px 8px 2px 8px; }");
 
     let switcher = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);

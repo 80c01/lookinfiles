@@ -280,7 +280,7 @@ impl Picker {
 
 /// Show the preview panel if hidden, switch to its Preview tab and focus it
 fn focus_preview_tab(app: App) {
-    if let Some(viewer) = app.viewer_box.get() {
+    if let Some(viewer) = app.preview.panel.get() {
         if !viewer.get_visible() {
             app_layout_begin(app);
             viewer.set_visible(true);
@@ -288,7 +288,7 @@ fn focus_preview_tab(app: App) {
             app_emit(app, AppEvent::LayoutRebuilt);
         }
     }
-    let Some(nb) = app.notebook.get() else { return };
+    let Some(nb) = app.frame.notebook.get() else { return };
     nb.set_current_page(Some(0));
     let page = nb.nth_page(Some(0));
     if let Some(page) = page {
@@ -319,7 +319,7 @@ impl Picker {
             // A recent folder becomes the explorer's folder
             tree_nav_set_view(app, SidebarView::Files);
             reload_directory(app, &path);
-            if let Some(tree) = app.tree_view.get() {
+            if let Some(tree) = app.explorer.tree_view.get() {
                 tree.grab_focus();
             }
             return;

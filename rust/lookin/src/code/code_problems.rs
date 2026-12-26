@@ -83,7 +83,7 @@ fn state_of(page: &gtk4::Widget) -> Option<Rc<ProblemsPage>> {
 
 /// The state of the application's Problems page
 fn app_page(app: App) -> Option<Rc<ProblemsPage>> {
-    state_of(&app.problems_page.get()?)
+    state_of(&app.pages.problems.get()?)
 }
 
 /// The notebook holding page (the preview notebook, an editor notebook or a
@@ -95,7 +95,7 @@ fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 
 /// Whether nb is app's preview notebook
 fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
-    app.notebook.get().as_ref() == Some(nb.upcast_ref())
+    app.frame.notebook.get().as_ref() == Some(nb.upcast_ref())
 }
 
 /// Take page out of the notebook holding it (an editor notebook left empty
@@ -115,8 +115,8 @@ fn close_page(w: &gtk4::Widget) {
     let app = pp.app;
     let focus_back = focus_route::return_target(app, w);
     let keep = w.clone();
-    if app.problems_page.get().as_ref() == Some(w) {
-        app.problems_page.clear();
+    if app.pages.problems.get().as_ref() == Some(w) {
+        app.pages.problems.clear();
     }
     remove_page(app, w);
     focus_route::return_focus(app, focus_back, w);
@@ -382,20 +382,20 @@ fn ensure_css() {
     );
 }
 
-/// Put the page in app.notebook, after the Git, References and Search
+/// Put the page in app.frame.notebook, after the Git, References and Search
 /// tabs; it moves from there like an editor tab (drag, tab menu)
 fn insert_page(app: App, pp: &ProblemsPage) {
-    let Some(nb) = app.notebook.get() else { return };
+    let Some(nb) = app.frame.notebook.get() else { return };
     let Some(page) = pp.page.upgrade() else { return };
     let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
-    for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
+    for p in [&app.pages.refs, &app.pages.search].into_iter().filter_map(|p| p.get()) {
         after = after.max(num(p));
     }
     nb.insert_page(&page, Some(&pp.label), Some((after + 1) as u32));
     nb.set_tab_reorderable(&page, true);
     nb.set_tab_detachable(&page, true);
-    app.problems_page.set(Some(&page));
+    app.pages.problems.set(Some(&page));
 }
 
 fn filter_button(weak: &Weak<ProblemsPage>, bar: &gtk4::Box, label: &str) -> gtk4::ToggleButton {
@@ -423,7 +423,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     if let Some(found) = app_page(app) {
         return Some(found);
     }
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return None;
     }
     ensure_css();
@@ -553,7 +553,7 @@ pub fn code_problems_show(app: App, _tab: &Tab) {
     let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
     if is_preview(app, &nb) {
-        if let Some(viewer) = app.viewer_box.get() {
+        if let Some(viewer) = app.preview.panel.get() {
             if !viewer.get_visible() {
                 viewer.set_visible(true);
             }
@@ -587,13 +587,13 @@ pub fn code_problems_folder_changed(app: App) {
 /// the preview notebook with its tab; in the editor panel or a terminal
 /// pane, it already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<gtk4::Widget> {
-    let w = app.problems_page.get()?;
+    let w = app.pages.problems.get()?;
     if let Some(root) = w.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&w)) {
             root.set_focus(None::<&gtk4::Widget>);
         }
     }
-    app.problems_page.clear();
+    app.pages.problems.clear();
     if let Some(nb) = page_notebook(&w).filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&w));
     }
@@ -610,9 +610,9 @@ pub fn code_problems_workspace_hidden(app: App, ws: &VirtualLayout) {
 /// The Problems tab of ws put back (refreshed)
 pub fn code_problems_workspace_shown(app: App, ws: &VirtualLayout) {
     let Some(w) = ws.problems_page.take() else { return };
-    if let Some(pp) = state_of(&w).filter(|_| app.notebook.is_set() && !app.problems_page.is_set()) {
+    if let Some(pp) = state_of(&w).filter(|_| app.frame.notebook.is_set() && !app.pages.problems.is_set()) {
         if page_notebook(&w).is_some() {
-            app.problems_page.set(Some(&w)); // back with the editor panel or the terminal panes
+            app.pages.problems.set(Some(&w)); // back with the editor panel or the terminal panes
         } else {
             insert_page(app, &pp);
         }
@@ -622,9 +622,9 @@ pub fn code_problems_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// The Problems tab of ws dropped with it
 pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
         if let Some(page) = detach_page(app) {
             remove_page(app, &page); // still in the editor panel shown
@@ -634,9 +634,9 @@ pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
 }
 
 /// Close the Problems tab if it has the focus or is the current page of
-/// app.notebook (Ctrl+W); true when closed
+/// app.frame.notebook (Ctrl+W); true when closed
 pub fn code_problems_close_shown(app: App) -> bool {
-    let (Some(nb), Some(w)) = (app.notebook.get(), app.problems_page.get()) else {
+    let (Some(nb), Some(w)) = (app.frame.notebook.get(), app.pages.problems.get()) else {
         return false;
     };
     let focus = app_window(app).and_then(|win| GtkWindowExt::focus(&win));
@@ -694,7 +694,7 @@ pub fn code_problems_open(app: App) -> Option<gtk4::Widget> {
 
 /// Close the Problems tab if it is open
 pub fn code_problems_close(app: App) {
-    if let Some(w) = app.problems_page.get() {
+    if let Some(w) = app.pages.problems.get() {
         close_page(&w);
     }
 }

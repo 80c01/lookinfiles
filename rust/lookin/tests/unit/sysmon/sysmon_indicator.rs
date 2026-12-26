@@ -104,7 +104,7 @@ fn click() {
     nb.append_page(&gtk4::Label::new(Some("preview")), Some(&gtk4::Label::new(Some("Preview"))));
     outer.append(&nb);
     let win = window(&outer);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     sysmon_indicator_sync(Some(&ind), app);
     assert!(!has_class(&ind, "pill-active"));
     click_on(&ind);

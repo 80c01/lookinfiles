@@ -36,13 +36,13 @@ fn is_tex(path: &[u8]) -> bool {
 }
 
 /// The file at path was saved from an editor tab: when it is a .tex file
-/// and compiling on save is on, app->latex_saved_path = path and
+/// and compiling on save is on, app.requests.latex_saved = path and
 /// AppEvent::LatexSaved (task_run compiles it)
 pub fn latex_build_saved(app: App, path: Option<&[u8]>) {
     if !path.is_some_and(is_tex) || !app.settings.get().latex_on_save {
         return;
     }
-    app.latex_saved_path.set(path);
+    app.requests.latex_saved.set(path);
     app_emit(app, AppEvent::LatexSaved);
 }
 
@@ -57,7 +57,7 @@ pub fn latex_build_show_built(app: App, pdf: &[u8]) {
         let name = basename(pdf);
         preview_state_set_raw(app, false);
         preview_state_set_zoom(app, 1.0);
-        app.file_dirty.set(false);
+        app.preview.file_dirty.set(false);
         load_file_content(app, name, pdf);
         preview_state::set_file(app, Some(pdf), Some(name));
         preview_state_set_from_editor(app); // the PDF of an editor tab's document
@@ -118,5 +118,5 @@ pub fn latex_build_free(app: App) {
             finding.cancel();
         }
     }
-    app.latex_saved_path.clear();
+    app.requests.latex_saved.clear();
 }

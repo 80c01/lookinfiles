@@ -234,15 +234,15 @@ fn ext_reentrant_default() {
 /// AppData::new(): every field NULL, 0 or FALSE (as g_malloc0 gave)
 fn app_data() {
     let app = AppData::new();
-    assert!(app.buffer.ptr().is_null() && !app.base_dir.is_set() && app.window.ptr().is_null());
-    assert!(app.editors.borrow().is_empty() && app.last_focused().is_none());
-    assert!(!app.show_hidden.get());
-    assert_eq!(app.num_workspaces.get(), 0);
-    assert_eq!(app.current_ws.get(), 0);
+    assert!(app.preview.buffer.ptr().is_null() && !app.explorer.base_dir.is_set() && app.frame.window.ptr().is_null());
+    assert!(app.editors.tabs.borrow().is_empty() && app.last_focused().is_none());
+    assert!(!app.explorer.show_hidden.get());
+    assert_eq!(app.workspaces.count.get(), 0);
+    assert_eq!(app.workspaces.current.get(), 0);
     assert_eq!(app.settings.get().color_column, 0); // not Settings::default()
     assert!(!app.settings.get().minimap);
     assert_eq!(app.settings.get().width, 0);
-    for ws in &app.workspaces[..MAX_VIRTUAL_LAYOUTS] {
+    for ws in &app.workspaces.layouts[..MAX_VIRTUAL_LAYOUTS] {
         assert!(!ws.base_dir.is_set() && ws.editors.borrow().is_empty());
         assert!(!ws.files_vis.get());
         assert_eq!(ws.main_frac.get(), 0.0);

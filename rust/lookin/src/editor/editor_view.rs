@@ -557,7 +557,7 @@ impl EditorTab {
         }
         if active_of(&buffer).is_some_and(|a| Rc::ptr_eq(&a, self)) {
             // The view left takes its own cursor back
-            let twin = self.app.get().and_then(|app| editor_view_twin(&app.editors, self));
+            let twin = self.app.get().and_then(|app| editor_view_twin(&app.editors.tabs, self));
             set_active(&buffer, twin.as_ref());
             if let Some(twin) = twin {
                 twin.view_passive.set(false);

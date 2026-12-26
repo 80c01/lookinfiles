@@ -56,7 +56,7 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
     let app = app_new();
     let win = Window::new();
     win.set_default_size(800, 600);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let nb = new_notebook(app);
     // (dialogs on the window's overlay, as in main.c)
     win.set_child(Some(&window_overlay_new(Some(nb.upcast_ref()))));
@@ -81,7 +81,7 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
 pub fn page_test_close(t: PageTest) {
     t.win.destroy();
     page_test_run(30);
-    t.app.canvas_pages.clear();
+    t.app.pages.canvas.clear();
     let _ = std::fs::remove_dir_all(&t.base);
 }
 

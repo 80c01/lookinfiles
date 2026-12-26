@@ -65,12 +65,12 @@ fn world_new() -> World {
     let bx = viewer_box(app);
     let nb = &notebook(app);
     label_page(nb, "preview", "Preview");
-    app.help_page.set(Some(label_page(nb, "help", "Help").upcast_ref()));
+    app.pages.help.set(Some(label_page(nb, "help", "Help").upcast_ref()));
     label_page(nb, "other", "Other");
-    app.num_workspaces.set(2);
+    app.workspaces.count.set(2);
     let win = window(&bx);
     win.set_default_size(1000, 700);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let dir = tmp_dir("dstab-XXXXXX").to_str().unwrap().to_owned();
     write_file(&dir, "a.txt", "hello\n");
     write_file(&dir, "b.c", "int x;\n");
@@ -86,7 +86,7 @@ fn world_free(w: World) {
     w.win.destroy();
     spin(50);
     std::fs::remove_dir_all(&w.dir).unwrap();
-    w.app.base_dir.clear();
+    w.app.explorer.base_dir.clear();
 }
 
 // The fields in order: folder, name, extensions, content, sizes, dates,
@@ -108,7 +108,7 @@ fn opens_page(w: &World) -> bool {
 
 /// The page shown, None without one
 fn shown_page(w: &World) -> Option<Widget> {
-    w.app.deep_search_page.get()
+    w.app.pages.deep_search.get()
 }
 
 fn page(w: &World) -> Widget {
@@ -203,7 +203,7 @@ fn show(app: App, path: &str) {
 }
 
 fn set_base_dir(app: App, dir: &str) {
-    app.base_dir.set(Some(dir.as_bytes()));
+    app.explorer.base_dir.set(Some(dir.as_bytes()));
 }
 
 const EXPLORER_FOLDER: &str = "Use the Explorer's Folder";
@@ -214,12 +214,12 @@ fn show_and_search() {
     }
     let w = world_new();
     let app = w.app;
-    app.viewer_box.get().unwrap().set_visible(false);
+    app.preview.panel.get().unwrap().set_visible(false);
     assert!(shown_page(&w).is_none());
     show(app, &w.dir);
     spin(50);
     assert!(shown_page(&w).is_some());
-    assert!(app.viewer_box.get().unwrap().get_visible());
+    assert!(app.preview.panel.get().unwrap().get_visible());
     let nb = &notebook(app);
     assert_eq!(nb.page_num(&page(&w)), Some(2)); // after the help page
     assert_eq!(nb.current_page(), Some(2));
@@ -507,10 +507,10 @@ fn close_and_workspaces() {
     assert!(!deep_search_tab_close_shown(app));
     assert!(shown_page(&w).is_some());
     nb.set_current_page(nb.page_num(&page(&w)));
-    app.viewer_box.get().unwrap().set_visible(false); // current but not shown
+    app.preview.panel.get().unwrap().set_visible(false); // current but not shown
     spin(30);
     assert!(!deep_search_tab_close_shown(app));
-    app.viewer_box.get().unwrap().set_visible(true);
+    app.preview.panel.get().unwrap().set_visible(true);
     spin(30);
     CHROME.set(0);
     assert!(deep_search_tab_close_shown(app));
@@ -533,18 +533,18 @@ fn close_and_workspaces() {
     show(app, &w.dir);
     set_field(&w, F_NAME, "kept");
     let pg = page(&w);
-    let ws = move |k: usize| &app.workspaces[k];
+    let ws = move |k: usize| &app.workspaces.layouts[k];
     deep_search_tab_workspace_hidden(app, ws(0));
     assert!(shown_page(&w).is_none());
-    assert!(app.workspaces[0].deep_search_page.get().as_ref() == Some(&pg));
+    assert!(app.workspaces.layouts[0].deep_search_page.get().as_ref() == Some(&pg));
     assert_eq!(nb.page_num(&pg), None);
     deep_search_tab_workspace_shown(app, ws(0));
     assert!(page(&w) == pg);
-    assert!(!app.workspaces[0].deep_search_page.is_set());
+    assert!(!app.workspaces.layouts[0].deep_search_page.is_set());
     assert_eq!(nb.page_num(&pg), Some(2));
     assert_eq!(field_text(&w, F_NAME), "kept");
     // Removed: the one shown goes, the one aside too
-    app.current_ws.set(1);
+    app.workspaces.current.set(1);
     deep_search_tab_workspace_removed(app, ws(0)); // not the one shown
     assert!(page(&w) == pg);
     deep_search_tab_workspace_removed(app, ws(1));
@@ -553,7 +553,7 @@ fn close_and_workspaces() {
     assert!(deep_search_tab_open(app).is_some());
     deep_search_tab_workspace_hidden(app, ws(0));
     deep_search_tab_workspace_removed(app, ws(0));
-    assert!(!app.workspaces[0].deep_search_page.is_set());
+    assert!(!app.workspaces.layouts[0].deep_search_page.is_set());
     deep_search_tab_workspace_shown(app, ws(0)); // nothing aside
     assert!(shown_page(&w).is_none());
     app_events_free(app);

@@ -117,7 +117,7 @@ fn recent_case() {
         return;
     }
     let app: App = crate::support::app::app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     // Most recent last
     recent(app, "other");
     recent(app, "/srv/proj");

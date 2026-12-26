@@ -83,7 +83,7 @@ struct State {
 
 struct Tab {
     app: App,
-    page: glib::WeakRef<gtk::Box>, // the notebook page (app->sysmon_page), which holds the tab
+    page: glib::WeakRef<gtk::Box>, // the notebook page (app.pages.sysmon), which holds the tab
     label: gtk::Widget,            // tab label (kept while the page is detached)
     info: gtk::Label,              // header: uptime, CPUs, tasks
     cpu: Card,
@@ -122,9 +122,9 @@ fn ensure_css() {
     theme_add_css_str(".sysmon { background-color: @bg_view; }.sysmon .sysmon-header { padding: 4px 10px; color: @fg; }.sysmon .sysmon-info { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-card { background-color: @bg_block; border: 1px solid @border;  border-radius: 6px; padding: 8px 10px; }.sysmon .sysmon-card-title { color: @fg_muted; font-size: @size_small; font-weight: bold; }.sysmon .sysmon-card-value { color: @fg_strong; font-size: @size_title; }.sysmon .sysmon-detail { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-section { color: @fg_strong; font-weight: bold; padding: 10px 12px 4px 12px; }.sysmon .sysmon-mount { color: @fg_text; }.sysmon .sysmon-num { font-feature-settings: \"tnum\"; }.sysmon flowbox, .sysmon flowboxchild { background: none; padding: 0; }.sysmon levelbar trough { background-color: @bg_input; border: none; border-radius: 3px;  min-height: 6px; padding: 0; }.sysmon levelbar block { min-height: 6px; border: none; border-radius: 3px; }.sysmon levelbar block.filled { background-color: @accent; }.sysmon levelbar block.empty { background-color: transparent; }.sysmon levelbar.sysmon-warn block.filled { background-color: @warning; }.sysmon levelbar.sysmon-crit block.filled { background-color: @error; }");
 }
 
-/// app.sysmon_page = page (no reference: the notebook holds it)
+/// app.pages.sysmon = page (no reference: the notebook holds it)
 fn set_sysmon_page(app: App, page: Option<&gtk::Widget>) {
-    app.sysmon_page.set(page);
+    app.pages.sysmon.set(page);
 }
 
 fn tab_of(page: &impl IsA<glib::Object>) -> Option<Rc<Tab>> {
@@ -132,7 +132,7 @@ fn tab_of(page: &impl IsA<glib::Object>) -> Option<Rc<Tab>> {
 }
 
 fn tab_state(app: App) -> Option<Rc<Tab>> {
-    app.sysmon_page.get().and_then(|p| tab_of(&p))
+    app.pages.sysmon.get().and_then(|p| tab_of(&p))
 }
 
 /// "12.3 MB/s"
@@ -691,7 +691,7 @@ impl Tab {
 }
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (app.sysmon_page.get(), app.notebook.get()) else { return };
+    let (Some(closed), Some(nb)) = (app.pages.sysmon.get(), app.frame.notebook.get()) else { return };
     if let Some(tab) = tab_of(&closed) {
         tab.stop();
     }
@@ -708,10 +708,10 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, tab: &Tab) {
-    let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.frame.notebook.get(), tab.page.upgrade()) else { return };
     let num = |p: gtk::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
-    for p in [&app.refs_page, &app.search_page, &app.help_page].into_iter().filter_map(|p| p.get()) {
+    for p in [&app.pages.refs, &app.pages.search, &app.pages.help].into_iter().filter_map(|p| p.get()) {
         after = after.max(num(p));
     }
     nb.insert_page(&page, Some(&tab.label), u32::try_from(after + 1).ok());
@@ -721,7 +721,7 @@ fn insert_page(app: App, tab: &Tab) {
 
 /// Take the page out of the notebook with its tab
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let (page, nb) = (app.sysmon_page.get()?, app.notebook.get()?);
+    let (page, nb) = (app.pages.sysmon.get()?, app.frame.notebook.get()?);
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -831,7 +831,7 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
     if let Some(tab) = tab_state(app) {
         return Some(tab);
     }
-    app.notebook.get()?;
+    app.frame.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -976,13 +976,13 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
 pub fn sysmon_tab_show(app: App) {
     let Some(tab) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+    if let Some(viewer) = app.preview.panel.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) {
+    if let (Some(nb), Some(page)) = (app.frame.notebook.get(), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
     }
     if let Some(view) = sysmon_procs_view(&tab.procs) {
@@ -999,7 +999,7 @@ pub fn sysmon_tab_is_open(app: App) -> bool {
 /// the top bar chart). Returns true if it was closed.
 ///
 pub fn sysmon_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (app.sysmon_page.get(), app.notebook.get()) else { return false };
+    let (Some(page), Some(nb)) = (app.pages.sysmon.get(), app.frame.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -1020,7 +1020,7 @@ pub fn sysmon_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     }
     let page = ws.sysmon_page.take().expect("a page held");
     if let Some(tab) = tab_of(&page) {
-        if app.notebook.get().is_some() && !app.sysmon_page.is_set() {
+        if app.frame.notebook.get().is_some() && !app.pages.sysmon.is_set() {
             insert_page(app, &tab);
         }
     }
@@ -1028,9 +1028,9 @@ pub fn sysmon_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// A workspace is removed: its tab goes
 pub fn sysmon_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
         if let Some(tab) = detach_page(app).and_then(|p| tab_of(&p)) {
             tab.stop();

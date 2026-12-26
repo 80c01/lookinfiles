@@ -49,8 +49,9 @@ impl SortMode {
 }
 
 /// The keys an editor follows
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EditorMode {
+    #[default]
     Notepad,
     Vim,
     Emacs,

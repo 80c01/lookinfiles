@@ -88,8 +88,8 @@ fn world_new() -> World {
     let wrap = preview_busy_wrap(scroller.upcast_ref());
     win.set_child(Some(&wrap));
     preview_busy_attach(app, &wrap);
-    app.text_view.set(Some(&view));
-    app.buffer.set(Some(&keep(view.buffer())));
+    app.preview.text_view.set(Some(&view));
+    app.preview.buffer.set(Some(&keep(view.buffer())));
     app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     win.present();
     let dir = tmp_dir("test-image-preview-XXXXXX");
@@ -101,9 +101,9 @@ fn world_new() -> World {
 }
 
 fn world_free(w: World) {
-    if let Some(rendering) = w.app.preview_cancellable.get() {
+    if let Some(rendering) = w.app.preview.cancellable.get() {
         rendering.cancel();
-        w.app.preview_cancellable.clear();
+        w.app.preview.cancellable.clear();
     }
     w.win.destroy();
     spin(50);
@@ -243,7 +243,7 @@ fn render() {
     // cancelled): the picture is not shown
     busy_show(&w);
     render_start(&w, "big.png", &big);
-    app.preview_cancellable.set(Some(gio::Cancellable::new()));
+    app.preview.cancellable.set(Some(gio::Cancellable::new()));
     w.view.buffer().set_text("other");
     spin(1500);
     assert!(notice_visible(&w));

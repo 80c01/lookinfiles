@@ -175,11 +175,11 @@ fn tab_new(app: App, path: Option<&str>, nb: &Notebook) -> Tab {
     t
 }
 
-/// A tab of file name (in the test folder) in nb, in app->editors
+/// A tab of file name (in the test folder) in nb, in app.editors.tabs
 fn open_tab(app: App, name: &str, nb: &Notebook) -> Tab {
     let f = if name.starts_with('/') || !name.contains('/') { file_of(name) } else { name.to_string() };
     let t = tab_new(app, Some(&f), nb);
-    list_push(&app.editors, &t);
+    list_push(&app.editors.tabs, &t);
     t
 }
 
@@ -198,7 +198,7 @@ fn on_open(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool 
         notebook(app).append_page(&file_page(full), Some(&Label::new(Some("tab"))));
         return true;
     }
-    list_push(&app.editors, &tab_new(app, Some(full), &notebook(app)));
+    list_push(&app.editors.tabs, &tab_new(app, Some(full), &notebook(app)));
     true
 }
 
@@ -257,7 +257,7 @@ struct World {
 
 fn world_new(panel: bool) -> World {
     let app = app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     let nb = new_notebook(app);
     nb.set_hexpand(true);
     append(&nb, &Label::new(Some("preview")));
@@ -265,7 +265,7 @@ fn world_new(panel: bool) -> World {
     bx.append(&nb);
     if panel {
         let editors = gtk4::Box::new(Orientation::Vertical, 0);
-        app.editor_box.set(Some(editors.upcast_ref()));
+        app.editors.panel.set(Some(editors.upcast_ref()));
         editors.set_hexpand(true);
         editors.set_size_request(400, 300);
         bx.append(&editors);
@@ -277,20 +277,20 @@ fn world_new(panel: bool) -> World {
 }
 
 fn editor_box(app: App) -> gtk4::Box {
-    app.editor_box.get().and_downcast().expect("the editor panel")
+    app.editors.panel.get().and_downcast().expect("the editor panel")
 }
 
 fn world_clear(w: &World) {
     w.win.destroy();
-    for i in 1..w.app.num_workspaces.get() as usize {
-        let ws = &w.app.workspaces[i];
+    for i in 1..w.app.workspaces.count.get() as usize {
+        let ws = &w.app.workspaces.layouts[i];
         ws.editors.borrow_mut().clear();
         ws.editor_panel.clear();
         for a in [&ws.canvas_pages, &ws.browser_pages, &ws.video_pages, &ws.ipynb_pages] {
             a.clear();
         }
     }
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     app_events_free(w.app);
     TABS.with(|v| {
         for t in v.borrow_mut().drain(..) {
@@ -328,7 +328,7 @@ fn page_text(app: App, nb: &Notebook, p: &Widget) -> String {
     if let Some(v) = page_file(p) {
         return format!("file:{}", rel(std::str::from_utf8(&v).ok()));
     }
-    if let Some(t) = list_tabs(&app.editors).iter().find(|t| t.container.get().as_ref() == Some(p)) {
+    if let Some(t) = list_tabs(&app.editors.tabs).iter().find(|t| t.container.get().as_ref() == Some(p)) {
         assert_eq!(t.nb.get().as_ref(), Some(nb.upcast_ref()));
         let focused = crate::support::editor::is_tab(app.last_focused(), t);
         return format!("tab:{}{}", rel(text(&t.path).as_deref()), if focused { "!" } else { "" });
@@ -479,7 +479,7 @@ fn capture_shown() {
 
     // No panel box: no panel tree
     let bx = editor_box(app);
-    app.editor_box.clear();
+    app.editors.panel.clear();
     if cfg!(have_webkit) {
         capture(
             app,
@@ -503,7 +503,7 @@ fn capture_shown() {
         set_current(pnb, 2);
         capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", Some(&format!("[0,1*,2{T},3]")), None);
     }
-    app.editor_box.set(Some(bx.upcast_ref()));
+    app.editors.panel.set(Some(bx.upcast_ref()));
     world_clear(&w);
 }
 
@@ -514,9 +514,9 @@ fn capture_hidden() {
     let w = world_new(true);
     let app = w.app;
     open_tab(app, "a.c", &notebook(app)); // of the shown workspace
-    app.num_workspaces.set(3);
-    app.current_ws.set(0);
-    let ws = &app.workspaces[1];
+    app.workspaces.count.set(3);
+    app.workspaces.current.set(0);
+    let ws = &app.workspaces.layouts[1];
     let x = tab_new(app, None, &notebook(app));
     x.path.set(Some(file_of("x.c").as_bytes()));
     list_push(&ws.editors, &x);
@@ -538,7 +538,7 @@ fn capture_hidden() {
         for _ in 0..2 {
             notebook(app).append_page(&terminal_new(), Some(&Label::new(Some("t"))));
         }
-        terminal_workspace_hidden(&app.notebook, ws);
+        terminal_workspace_hidden(&app.frame.notebook, ws);
     }
     // Its panel, set aside (not allocated): the share kept, or one half
     let (nb1, nb2, nb3) = (&Notebook::new(), &Notebook::new(), &Notebook::new());
@@ -577,18 +577,18 @@ fn capture_hidden() {
     // Outside the workspaces, or no app
     capture(app, -1, "", None, None);
     capture(app, 3, "", None, None);
-    app.num_workspaces.set(1); // the one set aside now past the end
+    app.workspaces.count.set(1); // the one set aside now past the end
     capture(app, 1, "", None, None);
-    app.num_workspaces.set(3);
+    app.workspaces.count.set(3);
     // The shown one with nothing but the preview, no preview notebook
-    let editors = std::mem::take(&mut *app.editors.borrow_mut());
+    let editors = std::mem::take(&mut *app.editors.tabs.borrow_mut());
     notebook(app).remove_page(Some(1));
     capture(app, 0, "", None, None);
     let nb = notebook(app);
-    app.notebook.clear();
+    app.frame.notebook.clear();
     capture(app, 0, "", None, None);
-    app.notebook.set(Some(&nb));
-    *app.editors.borrow_mut() = editors;
+    app.frame.notebook.set(Some(&nb));
+    *app.editors.tabs.borrow_mut() = editors;
     world_clear(&w);
 }
 
@@ -627,17 +627,17 @@ fn restore_preview() {
     let files = session_files();
     // No panel box: its tree is left
     let bx = editor_box(app);
-    app.editor_box.clear();
+    app.editors.panel.clear();
     restore(app, &files, None, Some("[2]"));
     assert_eq!(calls(), "");
-    app.editor_box.set(Some(bx.upcast_ref()));
+    app.editors.panel.set(Some(bx.upcast_ref()));
     editor_session_set_page_hook(Some(video_hook));
     restore(app, &files, Some("[0,4,5,6,7,8,9,3,t,40,o,1*!]"), None);
     wait_ms(30);
     // a.c and b.md opened in place; the panel stays hidden
     assert_pages(
         app,
-        app.notebook.widget(),
+        app.frame.notebook.widget(),
         &format!(
             "[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
             web("web:https://example.org/ok,web:https://example.org/fail,")
@@ -695,7 +695,7 @@ fn restore_panel() {
     // The panel's first notebook made, split twice
     assert_eq!(n_notebooks(app), 3);
     let h = first(editor_box(app)).downcast::<Paned>().expect("a split");
-    assert_eq!(app.editor_notebook.widget(), h.start_child());
+    assert_eq!(app.editors.notebook.widget(), h.start_child());
     assert_eq!(paned_frac_data(&h), Some(0.3));
     let v = h.end_child().and_downcast::<Paned>().expect("a split");
     assert_eq!(v.orientation(), Orientation::Vertical);
@@ -705,16 +705,16 @@ fn restore_panel() {
     // Jupyter page opened in the preview and moved to the panel, opened
     // again for the preview's own entry; the real Canvas page goes into
     // the panel's notebook, the target of editor_add_page_like_file()
-    assert_pages(app, app.editor_notebook.widget(), "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
+    assert_pages(app, app.editors.notebook.widget(), "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
     assert_pages(app, v.start_child(), "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
     if cfg!(have_webkit) {
         assert_pages(app, v.end_child(), "[web:https://example.org/ok,tab:$D/a.c*]");
     } else {
         assert_pages(app, v.end_child(), "[tab:$D/a.c*]");
     }
-    assert_pages(app, app.notebook.widget(), "[preview*,file:$D/e.ipynb]");
-    assert!(crate::support::editor::is_tab(app.last_focused(), &list_tabs(&app.editors)[0]));
-    for t in list_tabs(&app.editors) {
+    assert_pages(app, app.frame.notebook.widget(), "[preview*,file:$D/e.ipynb]");
+    assert!(crate::support::editor::is_tab(app.last_focused(), &list_tabs(&app.editors.tabs)[0]));
+    for t in list_tabs(&app.editors.tabs) {
         let first = editor_tab_of_path(app, &t.path.get().unwrap()).expect("a tab");
         assert_eq!(t.buffer.get(), first.buffer.get());
     }
@@ -741,12 +741,12 @@ fn restore_panel() {
     let app = w.app;
     let files = session_files();
     restore(app, &files, None, Some("[1]"));
-    assert_pages(app, app.editor_notebook.widget(), "[tab:$D/b.md!*]");
+    assert_pages(app, app.editors.notebook.widget(), "[tab:$D/b.md!*]");
     calls_clear();
     restore(app, &files, None, Some("[9,0]"));
     assert_eq!(n_notebooks(app), 1);
     assert_eq!(calls(), "[hook $D/d.bin][open $D/d.bin][name d.bin][hook $D/a.c][open $D/a.c][name a.c]");
-    assert_pages(app, app.editor_notebook.widget(), "[tab:$D/b.md,tab:$D/a.c!*]");
+    assert_pages(app, app.editors.notebook.widget(), "[tab:$D/b.md,tab:$D/a.c!*]");
     assert!(editor_box(app).get_visible());
     editor_session_set_page_hook(None);
     world_clear(&w);
@@ -760,7 +760,7 @@ fn restore_current(preview: &str, expected: &str) {
     append(&notebook(app), &Label::new(Some("other")));
     set_current(&notebook(app), 1);
     restore(app, &files, Some(preview), None);
-    assert_pages(app, app.notebook.widget(), expected);
+    assert_pages(app, app.frame.notebook.widget(), expected);
     calls_clear();
     world_clear(&w);
 }

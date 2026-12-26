@@ -161,7 +161,7 @@ fn setup() {
     }
     clear_events();
     let app = app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     with_tree(app);
     tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
     let viewer = viewer_box(app);
@@ -171,10 +171,10 @@ fn setup() {
     let preview_bar = create_preview_bar(app);
     viewer.append(&preview_bar);
     let left = gtk4::Box::new(Orientation::Vertical, 0);
-    app.left_vbox.set(Some(left.upcast_ref()));
+    app.explorer.panel.set(Some(left.upcast_ref()));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_size_request(300, 300);
-    scroll.set_child(app.tree_view.get().as_ref());
+    scroll.set_child(app.explorer.tree_view.get().as_ref());
     left.append(&scroll);
     let explorer_bar = create_explorer_bar(app);
     left.append(&explorer_bar);
@@ -188,13 +188,13 @@ fn setup() {
     let win = Window::builder().default_width(800).default_height(500).build();
     win.set_child(Some(&window_overlay_new(Some(outer.upcast_ref()))));
     win.present();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     app_events_subscribe(app, AppEvent::Quit, Some(on_quit));
     app_events_subscribe(app, AppEvent::GitStatusChanged, Some(on_git));
     app_events_subscribe(app, AppEvent::PreviewLocation, Some(on_location));
-    app.sidebar_view.set(SidebarView::Files);
-    app.base_dir.set(Some(root().as_bytes()));
+    app.explorer.view.set(SidebarView::Files);
+    app.explorer.base_dir.set(Some(root().as_bytes()));
     WORLD.set(Some(World { app, _win: win, explorer_bar, notice_box, preview_bar }));
     reload();
 }
@@ -259,11 +259,11 @@ fn branch_case() {
         Some("Git Branch: main\nUp to date with upstream\nClick to view branches")
     );
     // Another view: no branch, no sort
-    app().sidebar_view.set(SidebarView::Bookmarks);
+    app().explorer.view.set(SidebarView::Bookmarks);
     update();
     assert!(!visible(branch()));
     assert!(!visible(sort()));
-    app().sidebar_view.set(SidebarView::Files);
+    app().explorer.view.set(SidebarView::Files);
     update();
 }
 
@@ -284,17 +284,17 @@ fn sort_case() {
         (SortMode::Ext, "⇅ Ext", "Sorted by Extension — Click to Change (o)"),
     ];
     for (mode, label, tip) in SORTS {
-        app().sort_mode.set(mode);
+        app().explorer.sort_mode.set(mode);
         update();
         assert!(visible(sort()));
         assert_eq!(text(sort()), label);
         assert_eq!(tooltip(sort()).as_deref(), Some(tip));
     }
     // Its click: the next mode
-    app().sort_mode.set(SortMode::Date);
+    app().explorer.sort_mode.set(SortMode::Date);
     click_on(sort());
-    assert_eq!(app().sort_mode.get(), SortMode::Size);
-    app().sort_mode.set(SortMode::Name);
+    assert_eq!(app().explorer.sort_mode.get(), SortMode::Size);
+    app().explorer.sort_mode.set(SortMode::Name);
     reload();
 }
 
@@ -315,13 +315,13 @@ fn notice_case() {
     show_notice(Some("Done"), false);
     assert!(!visible(undo()));
     // The explorer hidden: in the top bar
-    app().left_vbox.get().unwrap().set_visible(false);
+    app().explorer.panel.get().unwrap().set_visible(false);
     show_notice(Some("Renamed"), true);
     assert!(visible(&world().notice_box));
     assert_eq!(text(first(&world().notice_box)), "Renamed");
     assert!(visible(last(&world().notice_box)));
     assert!(!visible(notice()));
-    app().left_vbox.get().unwrap().set_visible(true);
+    app().explorer.panel.get().unwrap().set_visible(true);
     show_notice(None, false);
     assert!(!visible(notice()));
     assert!(!visible(&world().notice_box));
@@ -383,18 +383,18 @@ fn preview_bar_case() {
     let tab = EditorTab::new_tab();
     tab.path.set(Some(full.as_bytes()));
     tab.name.set(Some(b"tab-name"));
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     preview_state::set_file(app, Some(full.as_bytes()), None);
     update();
     assert_eq!(text(pv(0)), "tab-name");
     preview_state::set_file(app, Some(full.as_bytes()), Some(b"shown"));
     update();
     assert_eq!(text(pv(0)), "shown");
-    app.editors.borrow_mut().clear();
+    app.editors.tabs.borrow_mut().clear();
     // The location at the cursor
     let mut doc = PreviewDoc::new();
     doc.add_path(0, b"$.a");
-    app.buffer.get().unwrap().set_text("{\"a\": 1}\n");
+    app.preview.buffer.get().unwrap().set_text("{\"a\": 1}\n");
     preview_location_shown(app, Some(&doc), Some(full.as_bytes()));
     assert!(visible(pv(1)));
     assert_eq!(text(pv(1)), "$.a");

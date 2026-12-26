@@ -181,8 +181,8 @@ pub fn build_cells(t: &IpynbTab) {
 pub fn tab(json: Option<&str>) -> (Rc<IpynbTab>, Window) {
     let t = Rc::new(IpynbTab::new(app_new()));
     let win = Window::new();
-    t.app.window.set(Some(&win));
-    t.app.editor_tagbar_width.set(180);
+    t.app.frame.window.set(Some(&win));
+    t.app.editors.tagbar_width.set(180);
     t.doc.put(match json {
         Some(j) => IpynbDoc::parse(j.as_bytes()).expect("a notebook"),
         None => {

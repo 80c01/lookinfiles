@@ -161,7 +161,7 @@ fn check() {
     let other = c_path(root().join("notes.md"));
     let app = app_new();
     let tree = new_tree(app);
-    app.sidebar_view.set(SidebarView::Bookmarks);
+    app.explorer.view.set(SidebarView::Bookmarks);
     let win = window(tree.widget());
     let top = tree.root();
     let group = top.append_container("folder", "g", "g", "").expect("a container");
@@ -209,13 +209,13 @@ fn check() {
     assert_eq!(EMITTED.get(), 1);
     // Another view shown: relabelled on the bookmarks view only
     let _ = std::fs::remove_dir(&target_path);
-    app.sidebar_view.set(SidebarView::Files);
+    app.explorer.view.set(SidebarView::Files);
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
     assert_eq!(link.label(), "again");
     // Another link selected: relabelled, not selected again
-    app.sidebar_view.set(SidebarView::Bookmarks);
+    app.explorer.view.set(SidebarView::Bookmarks);
     tree.select(&to_other);
     EMITTED.set(0);
     std::fs::create_dir(&target_path).unwrap();
@@ -240,11 +240,11 @@ fn check() {
     set_label(&link, "kept");
     let _ = std::fs::remove_dir(&target_path);
     path_kind_clear();
-    app.tree.clear();
+    app.explorer.tree.clear();
     icon_check(app, &target);
     wait_kind(&target);
     assert_eq!(link.label(), "kept");
-    app.tree.set(Some(tree.upcast_ref()));
+    app.explorer.tree.set(Some(tree.upcast_ref()));
     std::fs::create_dir(&target_path).unwrap();
     win.destroy();
 }

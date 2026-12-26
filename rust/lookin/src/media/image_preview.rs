@@ -47,7 +47,7 @@ struct ImageRequest {
 
 /// Whether c is the preview's current cancellable
 fn is_current(app: App, c: &gtk4::gio::Cancellable) -> bool {
-    app.preview_cancellable.ptr() == c.to_glib_none().0
+    app.preview.cancellable.ptr() == c.to_glib_none().0
 }
 
 /// The preview's state (preview_state), read
@@ -159,7 +159,7 @@ impl ImageRequest {
             return;
         }
         preview_busy_stop(app); // the picture is ready
-        viewer_language(app.buffer.get().as_ref(), None, None);
+        viewer_language(app.preview.buffer.get().as_ref(), None, None);
         let view = app.preview_view();
         view_monospace(&view, false);
         view.set_wrap_mode(gtk4::WrapMode::None);
@@ -279,7 +279,7 @@ fn set_zoom(app: App, zoom: f64) {
     if zoom == state_zoom(app) {
         return;
     }
-    if state(app).slides && app.text_view.is_set() {
+    if state(app).slides && app.preview.text_view.is_set() {
         preview_doc_keep_top(&app.preview_view(), state(app).path.as_deref());
     }
     preview_state_set_zoom(app, zoom);

@@ -36,7 +36,7 @@ pub fn copy_path(app: App, path: &[u8], kind: PathCopy) {
         },
         PathCopy::Absolute => path.to_vec(),
     };
-    if let Some(window) = app.window.get() {
+    if let Some(window) = app.frame.window.get() {
         window.clipboard().set_text(&String::from_utf8_lossy(&text));
     }
     notice(app, Some(&crate::glib::printf_s(&tr("Copied “%s”"), &text)), false);

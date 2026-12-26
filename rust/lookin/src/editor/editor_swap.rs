@@ -13,13 +13,15 @@ use crate::editor::editor_defs::EditorMoveDirection;
 
 /// The current workspace's layout
 fn current_ws(app: App) -> Option<&'static VirtualLayout> {
-    let i = usize::try_from(app.current_ws.get()).ok().filter(|_| app.current_ws.get() < app.num_workspaces.get())?;
-    app.workspaces.get(i)
+    let i = usize::try_from(app.workspaces.current.get())
+        .ok()
+        .filter(|_| app.workspaces.current.get() < app.workspaces.count.get())?;
+    app.workspaces.layouts.get(i)
 }
 
 /// The paned holding the preview and the editor panel, with both
 fn panes(app: App) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)> {
-    Some((app.editor_paned.get()?, app.viewer_box.get()?, app.editor_box.get()?))
+    Some((app.editors.paned.get()?, app.preview.panel.get()?, app.editors.panel.get()?))
 }
 
 /// The editor panel is left of the preview in the current workspace

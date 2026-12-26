@@ -210,7 +210,7 @@ fn on_root_destroy(root: &gtk::Widget, app: App, dt: &Weak<DiffTab>) {
     if let Some(c) = dt.upgrade().and_then(|dt| dt.cancellable.borrow().clone()) {
         c.cancel();
     }
-    app.diff_pages.remove(root);
+    app.pages.diff.remove(root);
 }
 
 // ---------------------------------------------------------------------------
@@ -570,7 +570,7 @@ impl DiffTab {
                 line = (sl - 1).max(0);
             }
         } else if let Some(rows) = rows.filter(|r| !r.is_empty()) {
-            let focus = self.app.window.get().and_then(|w| GtkWindowExt::focus(&w));
+            let focus = self.app.frame.window.get().and_then(|w| GtkWindowExt::focus(&w));
             let on_left = focus.as_ref() == Some(self.left_view.upcast_ref());
             let buf = if on_left { &self.left_buf } else { &self.right_buf };
             let row_idx = cursor_line(buf).min(rows.len() - 1);
@@ -849,7 +849,7 @@ impl DiffTab {
             move |root| on_root_destroy(root, app, &weak)
         ));
 
-        app.diff_pages.push_weak(root_w);
+        app.pages.diff.push_weak(root_w);
         add_page_like_file(app, root_w, Some(&self.tab_label));
         if let Some(nb) = notebook_of(root_w) {
             nb.set_current_page(nb.page_num(root_w));
@@ -1001,7 +1001,7 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
 
 /// A Diff tab of two files
 pub fn diff_tab_open_files(app: App, lpath: &[u8], rpath: &[u8]) {
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return;
     }
     let (lbase, rbase) = (basename(lpath), basename(rpath));
@@ -1023,7 +1023,7 @@ pub fn diff_tab_open_files(app: App, lpath: &[u8], rpath: &[u8]) {
 
 /// A Diff tab of the file path in HEAD and right_text (None: the file)
 pub fn diff_tab_open_head(app: App, path: &[u8], right_text: Option<&[u8]>) {
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return;
     }
     let base = basename(path);
@@ -1060,7 +1060,7 @@ pub fn diff_tab_open_two_texts(
     path: Option<&[u8]>,
     lang_hint: Option<&[u8]>,
 ) {
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return;
     }
     let src = DiffSource {
@@ -1088,8 +1088,8 @@ fn focused_diff_tab(window: &Slot<gtk::Window>) -> Option<Rc<DiffTab>> {
 }
 
 pub fn diff_tab_close_shown(app: App) -> bool {
-    let dt = focused_diff_tab(&app.window).or_else(|| {
-        let nb = app.notebook.get()?;
+    let dt = focused_diff_tab(&app.frame.window).or_else(|| {
+        let nb = app.frame.notebook.get()?;
         let dt = tab_of(&nb.nth_page(nb.current_page())?)?;
         dt.root.upgrade().is_some_and(|r| r.is_mapped()).then_some(dt)
     });
@@ -1135,13 +1135,13 @@ pub fn diff_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLay
 }
 
 pub fn diff_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    let cur = app.current_ws.get();
+    let cur = app.workspaces.current.get();
     if cur >= 0
-        && cur < app.num_workspaces.get()
-        && (cur as usize) < app.workspaces.len()
-        && std::ptr::eq(ws, &(&app.workspaces)[cur as usize])
+        && cur < app.workspaces.count.get()
+        && (cur as usize) < app.workspaces.layouts.len()
+        && std::ptr::eq(ws, &(&app.workspaces.layouts)[cur as usize])
     {
-        diff_tab_workspace_hidden(&app.notebook, ws);
+        diff_tab_workspace_hidden(&app.frame.notebook, ws);
     }
     ws.diff_pages.clear();
 }

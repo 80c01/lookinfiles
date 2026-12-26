@@ -121,7 +121,7 @@ fn setup() {
         return;
     }
     let app = app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     with_tree(app);
     tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
     let viewer = viewer_box(app);
@@ -130,10 +130,10 @@ fn setup() {
     viewer.prepend(&entry);
     label_page(&notebook(app), "p", "Preview");
     let left = gtk4::Box::new(Orientation::Vertical, 0);
-    app.left_vbox.set(Some(left.upcast_ref()));
+    app.explorer.panel.set(Some(left.upcast_ref()));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_size_request(300, 300);
-    scroll.set_child(app.tree_view.get().as_ref());
+    scroll.set_child(app.explorer.tree_view.get().as_ref());
     left.append(&scroll);
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     bx.append(&left);
@@ -141,14 +141,14 @@ fn setup() {
     let win = Window::builder().default_width(700).default_height(500).build();
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     win.present();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
     bookmarks_init(app);
     notes_init(app);
     remote_init(app);
-    app.sidebar_view.set(SidebarView::Files);
-    app.base_dir.set(Some(root().as_bytes()));
+    app.explorer.view.set(SidebarView::Files);
+    app.explorer.base_dir.set(Some(root().as_bytes()));
     reload_directory(app, root().as_bytes());
     let header = create_sidebar_header(app);
     left.prepend(&header);
@@ -174,7 +174,7 @@ fn title_text() -> String {
 }
 
 fn tree_focused() -> bool {
-    focus_in(&world().win, app().tree_view.get().unwrap())
+    focus_in(&world().win, app().explorer.tree_view.get().unwrap())
 }
 
 fn icon_of(btn: &Widget) -> String {
@@ -258,13 +258,13 @@ fn views() {
     }
     // Hidden files, the games switch
     let hidden = button("Toggle Hidden Files (i / I)");
-    app().show_hidden.set(true);
-    app().game_mode_unlocked.set(true);
+    app().explorer.show_hidden.set(true);
+    app().games.unlocked.set(true);
     assert!(update(app()));
     assert!(active(&hidden));
     assert!(visible(button("Games (Game Mode)")));
-    app().show_hidden.set(false);
-    app().game_mode_unlocked.set(false);
+    app().explorer.show_hidden.set(false);
+    app().games.unlocked.set(false);
     assert!(update(app()));
     assert!(!active(&hidden));
     assert!(!visible(button("Games (Game Mode)")));
@@ -275,7 +275,7 @@ fn grab_entry() {
 }
 
 fn view() -> SidebarView {
-    app().sidebar_view.get()
+    app().explorer.view.get()
 }
 
 fn dialog_title() -> Option<String> {
@@ -321,11 +321,11 @@ fn clicks() {
     press(&controller(of("sidebar-title")), 1, 1.0, 1.0);
     assert!(tree_focused());
     // Hidden files toggled by its button
-    let hidden = app().show_hidden.get();
+    let hidden = app().explorer.show_hidden.get();
     click(button("Toggle Hidden Files (i / I)"));
-    assert_eq!(app().show_hidden.get(), !hidden);
+    assert_eq!(app().explorer.show_hidden.get(), !hidden);
     click(button("Toggle Hidden Files (i / I)"));
-    assert_eq!(app().show_hidden.get(), hidden);
+    assert_eq!(app().explorer.show_hidden.get(), hidden);
     // New Folder: its dialog (run by the click, cancelled from a timeout)
     click_cancelled("New Folder (Shift+A)");
     assert_eq!(dialog_title().as_deref(), Some("New Folder"));

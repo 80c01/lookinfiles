@@ -165,7 +165,7 @@ fn events_now() -> String {
 fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
     let app = app_new();
     let win = Window::new();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let (tab, st) = (tab_new(app, None), Planted::new());
     tab.name.set(Some(name.as_bytes()));
     tab.mode.set(mode);

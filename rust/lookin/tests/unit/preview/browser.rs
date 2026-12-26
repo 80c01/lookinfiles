@@ -102,7 +102,7 @@ fn on_status(a: App) {
     push(&format!("[notice {}]", notice(a).unwrap_or("NULL".to_string())));
 }
 fn on_bookmark(a: App) {
-    let (t, n) = (crate::support::text(&a.bookmark_add_target), crate::support::text(&a.bookmark_add_name));
+    let (t, n) = (crate::support::text(&a.requests.bookmark_target), crate::support::text(&a.requests.bookmark_name));
     push(&format!("[bookmark {} {}]", t.as_deref().unwrap_or("(null)"), n.as_deref().unwrap_or("(null)")));
 }
 
@@ -117,10 +117,10 @@ struct Fixture {
 fn setup() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
     let app = app_new();
-    app.num_workspaces.set(2);
+    app.workspaces.count.set(2);
     let win = Window::new();
     win.set_default_size(800, 400);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     win.set_child(Some(&bx));
     let viewer = viewer_box(app);
@@ -153,14 +153,14 @@ fn spin() {
 }
 
 fn teardown(f: Fixture) {
-    for ws in &f.app.workspaces[..2] {
+    for ws in &f.app.workspaces.layouts[..2] {
         ws.browser_pages.clear();
     }
     f.win.destroy();
     spin();
     app_events_free(f.app);
-    f.app.bookmark_add_target.clear();
-    f.app.bookmark_add_name.clear();
+    f.app.requests.bookmark_target.clear();
+    f.app.requests.bookmark_name.clear();
 }
 
 fn expect(want: &str) {
@@ -324,10 +324,10 @@ fn open() {
     let (app, nb) = (f.app, &f.nb);
     assert!(browser_available());
     // An address: the panel shown, the page current with the focus
-    app.viewer_box.get().unwrap().set_visible(false);
+    app.preview.panel.get().unwrap().set_visible(false);
     open_uri(app, Some("https://example.org/a"));
     expect("[notice fake view 1][chrome][layout][chrome][rebuilt]");
-    assert!(app.viewer_box.get().unwrap().get_visible());
+    assert!(app.preview.panel.get().unwrap().get_visible());
     assert_eq!(n_pages(nb), 2);
     let a = &nth(nb, 1);
     assert_eq!(current(nb), Some(1));
@@ -550,9 +550,9 @@ fn close() {
     assert!(browser_close_shown(app));
     assert_eq!(n_pages(nb), 2);
     f.other.grab_focus();
-    app.viewer_box.get().unwrap().set_visible(false);
+    app.preview.panel.get().unwrap().set_visible(false);
     assert!(!browser_close_shown(app));
-    app.viewer_box.get().unwrap().set_visible(true);
+    app.preview.panel.get().unwrap().set_visible(true);
     set_page(nb, 0);
     assert!(!browser_close_shown(app));
     // A middle click on the tab
@@ -604,8 +604,8 @@ fn workspaces() {
     open_uri(app, Some("https://example.org/b"));
     browser_new_tab_in(app, Some(&f.nb2));
     let a = &nth(nb, 1);
-    let ws = &app.workspaces[0];
-    let ws1 = &app.workspaces[1];
+    let ws = &app.workspaces.layouts[0];
+    let ws1 = &app.workspaces.layouts[1];
     // Hidden: the preview notebook's tabs put aside, the others stay
     browser_workspace_hidden(app, ws);
     assert_eq!(n_pages(nb), 1);
@@ -626,14 +626,14 @@ fn workspaces() {
     expect("[chrome]");
     browser_workspace_shown(app, ws);
     // Removed, the current one: its tabs go; another: its kept tabs go
-    app.current_ws.set(0);
+    app.workspaces.current.set(0);
     browser_workspace_removed(app, ws);
     assert_eq!(n_pages(nb), 1);
     open_uri(app, Some("https://example.org/c"));
     browser_workspace_hidden(app, ws);
     browser_workspace_removed(app, ws1);
     assert!(!ws.browser_pages.is_empty());
-    app.current_ws.set(1);
+    app.workspaces.current.set(1);
     browser_workspace_removed(app, ws);
     assert!(ws.browser_pages.is_empty());
     teardown(f);

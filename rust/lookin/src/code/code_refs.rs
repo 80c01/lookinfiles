@@ -79,8 +79,8 @@ enum Slot {
 /// The application's field of a page
 fn slot_of(app: App, slot: Slot) -> &'static crate::core::app_slots::Slot<gtk4::Widget> {
     match slot {
-        Slot::Refs => &app.refs_page,
-        Slot::Search => &app.search_page,
+        Slot::Refs => &app.pages.refs,
+        Slot::Search => &app.pages.search,
     }
 }
 
@@ -116,12 +116,12 @@ fn page_state(page: Option<&gtk4::Widget>) -> Option<Rc<RefsPage>> {
 
 /// The References page, or None when it is not open
 pub fn code_refs_page(app: App) -> Option<gtk4::Widget> {
-    app.refs_page.get()
+    app.pages.refs.get()
 }
 
 /// The Search page, or None when it is not open
 pub fn code_refs_search_page(app: App) -> Option<gtk4::Widget> {
-    app.search_page.get()
+    app.pages.search.get()
 }
 
 /// A translated sentence with %s and %u arguments put in Pango markup: the
@@ -337,7 +337,7 @@ fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 
 /// Whether nb is app's preview notebook
 fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
-    app.notebook.get().is_some_and(|n| n == *nb.upcast_ref::<gtk4::Widget>())
+    app.frame.notebook.get().is_some_and(|n| n == *nb.upcast_ref::<gtk4::Widget>())
 }
 
 /// Take page out of the notebook holding it (an editor notebook left
@@ -355,7 +355,7 @@ fn remove_page(app: App, page: &gtk4::Widget) {
 fn close_slot(app: App, slot: Slot) {
     let s = slot_of(app, slot);
     let Some(closed) = s.get() else { return };
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return;
     }
     let focus_back = focus_route::return_target(app, &closed);
@@ -376,11 +376,11 @@ fn on_menu_close(page: &gtk4::Widget) {
 /// Put the page in the notebook, right after the Git tab and the other
 /// result page (editor tabs follow); it moves from there like an editor tab
 fn insert_page(app: App, rp: &RefsPage) {
-    let Some(nb) = app.notebook.get() else { return };
+    let Some(nb) = app.frame.notebook.get() else { return };
     let num = |p: &gtk4::Widget| nb.page_num(p).map_or(-1, |n| n as i32);
     let git_page = git_tab_page(app);
     let mut after = git_page.as_ref().map_or(0, num);
-    let other = if rp.slot == Slot::Refs { app.search_page.get() } else { app.refs_page.get() };
+    let other = if rp.slot == Slot::Refs { app.pages.search.get() } else { app.pages.refs.get() };
     if let Some(other) = other {
         after = after.max(num(&other));
     }
@@ -397,7 +397,7 @@ fn ensure_page(app: App, slot: Slot, title: &str) -> Option<Rc<RefsPage>> {
     if let Some(found) = page_state(slot_of(app, slot).get().as_ref()) {
         return Some(found);
     }
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return None;
     }
     ensure_css();
@@ -460,7 +460,7 @@ fn ensure_page(app: App, slot: Slot, title: &str) -> Option<Rc<RefsPage>> {
             let Some(origin) = origin.filter(|_| back.is_back_key(keyval, state)) else {
                 return glib::Propagation::Proceed;
             };
-            rp.app.nav_prefix.set(NavPrefix::None);
+            rp.app.nav.prefix.set(NavPrefix::None);
             editor_goto(rp.app, &origin, rp.origin_line.get(), rp.origin_column.get());
             glib::Propagation::Stop
         }
@@ -551,7 +551,7 @@ fn present_page(app: App, rp: &RefsPage, any: bool) {
     let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
     if is_preview(app, &nb) {
-        if let Some(viewer) = app.viewer_box.get() {
+        if let Some(viewer) = app.preview.panel.get() {
             if !viewer.get_visible() {
                 viewer.set_visible(true);
             }
@@ -712,7 +712,7 @@ pub fn code_refs_set_search(
 /// terminal pane, it already left with them (detach_tabs())
 fn detach_slot(app: App, slot: Slot) -> Option<gtk4::Widget> {
     let s = slot_of(app, slot);
-    let w = s.get().filter(|p| page_state(Some(p)).is_some() && app.notebook.is_set())?;
+    let w = s.get().filter(|p| page_state(Some(p)).is_some() && app.frame.notebook.is_set())?;
     if let Some(root) = w.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&w)) {
             root.set_focus(None::<&gtk4::Widget>);
@@ -727,7 +727,7 @@ fn detach_slot(app: App, slot: Slot) -> Option<gtk4::Widget> {
 
 /// Put back a page taken by detach_slot()
 fn attach_slot(app: App, slot: Slot, w: &gtk4::Widget) {
-    if let Some(rp) = page_state(Some(w)).filter(|_| app.notebook.is_set() && !slot_of(app, slot).is_set()) {
+    if let Some(rp) = page_state(Some(w)).filter(|_| app.frame.notebook.is_set() && !slot_of(app, slot).is_set()) {
         if page_notebook(w).is_some() {
             slot_of(app, slot).set(Some(w)); // back with the editor panel or the terminal panes
         } else {
@@ -763,8 +763,11 @@ pub fn code_refs_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// The References page of ws dropped with it
 pub fn code_refs_workspace_removed(app: App, ws: &VirtualLayout) {
-    let current = app.current_ws.get();
-    if current >= 0 && current < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[current as usize]) {
+    let current = app.workspaces.current.get();
+    if current >= 0
+        && current < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[current as usize])
+    {
         if let Some(page) = detach_slot(app, Slot::Refs) {
             remove_page(app, &page); // still in the editor panel shown
         }
@@ -775,8 +778,8 @@ pub fn code_refs_workspace_removed(app: App, ws: &VirtualLayout) {
 /// page has the focus, or is the current page of the preview notebook,
 /// and shows
 fn page_shown(app: App, w: &gtk4::Widget) -> bool {
-    let Some(nb) = app.notebook.get() else { return false };
-    let focus = app.window.get().and_downcast::<gtk4::Window>().and_then(|win| GtkWindowExt::focus(&win));
+    let Some(nb) = app.frame.notebook.get() else { return false };
+    let focus = app.frame.window.get().and_downcast::<gtk4::Window>().and_then(|win| GtkWindowExt::focus(&win));
     let focused = focus.is_some_and(|f| f == *w || f.is_ancestor(w));
     if !focused && (nb.current_page().is_none() || nb.current_page() != nb.page_num(w)) {
         return false;
@@ -785,7 +788,7 @@ fn page_shown(app: App, w: &gtk4::Widget) -> bool {
 }
 
 /// Close the References or Search tab if it has the focus or is the
-/// current page of app.notebook (Ctrl+W); true when closed
+/// current page of app.frame.notebook (Ctrl+W); true when closed
 pub fn code_refs_close_shown(app: App) -> bool {
     for slot in [Slot::Refs, Slot::Search] {
         let page = slot_of(app, slot).get();

@@ -138,7 +138,7 @@ fn on_poll(check: CheckFunc) -> glib::ControlFlow {
         std::process::exit(3);
     }
     let found = gtk4::Window::list_toplevels().iter().filter(|w| w.is_mapped()).find_map(find_app);
-    let Some(app) = found.filter(|a| a.main_loop.get().is_some_and(|l| l.is_running())) else {
+    let Some(app) = found.filter(|a| a.frame.main_loop.get().is_some_and(|l| l.is_running())) else {
         return glib::ControlFlow::Continue;
     };
     // What arrives at idle (the listing, the preview) first
@@ -167,42 +167,45 @@ fn config_dir() -> PathBuf {
 
 fn check_folder_run(app: App) {
     let a = app;
-    print(&format!("title {}\n", s(a.window.get().unwrap().title())));
-    let (w, h) = a.window.get().unwrap().default_size(); // the width grows to the panels' minimum
+    print(&format!("title {}\n", s(a.frame.window.get().unwrap().title())));
+    let (w, h) = a.frame.window.get().unwrap().default_size(); // the width grows to the panels' minimum
     print(&format!("size {w}x{h}\n"));
     let work = root().join("work");
     let work = work.to_str().unwrap();
     print(&format!(
         "base {} start {}\n",
-        (crate::support::text(&a.base_dir).as_deref() == Some(work)) as i32,
-        (crate::support::text(&a.start_dir).as_deref() == Some(work)) as i32
+        (crate::support::text(&a.explorer.base_dir).as_deref() == Some(work)) as i32,
+        (crate::support::text(&a.explorer.start_dir).as_deref() == Some(work)) as i32
     ));
     print(&format!(
         "panels {} {} {} {}\n",
-        a.left_vbox.get().unwrap().get_visible() as i32,
-        a.viewer_box.get().unwrap().get_visible() as i32,
-        a.editor_box.get().unwrap().get_visible() as i32,
-        a.term_scroll.get().unwrap().get_visible() as i32
+        a.explorer.panel.get().unwrap().get_visible() as i32,
+        a.preview.panel.get().unwrap().get_visible() as i32,
+        a.editors.panel.get().unwrap().get_visible() as i32,
+        a.frame.terminal.get().unwrap().get_visible() as i32
     ));
     print(&format!(
         "names {} {} {} {}\n",
-        a.tree_view.get().unwrap().widget_name(),
-        a.left_vbox.get().unwrap().widget_name(),
-        a.editor_paned.get().unwrap().widget_name(),
-        a.preview_stack.get().unwrap().widget_name()
+        a.explorer.tree_view.get().unwrap().widget_name(),
+        a.explorer.panel.get().unwrap().widget_name(),
+        a.editors.paned.get().unwrap().widget_name(),
+        a.preview.stack.get().unwrap().widget_name()
     ));
     // Preview first, then the Welcome tab of a first launch
-    print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.widget()) >= 2) as i32));
+    print(&format!(
+        "welcome {}\n",
+        (a.pages.welcome.is_set() && notebook_pages(a.frame.notebook.widget()) >= 2) as i32
+    ));
     print(&format!(
         "wired {} {} {}\n",
-        a.selection_changed_id.borrow().is_some() as i32,
-        (a.help_window.is_set()) as i32,
-        (a.workspace_hbox.is_set()
-            && a.help_window.get().unwrap().parent() == a.workspace_hbox.get().map(|b| b.upcast())) as i32
+        a.explorer.selection_changed_id.borrow().is_some() as i32,
+        (a.frame.help_window.is_set()) as i32,
+        (a.frame.hbox.is_set() && a.frame.help_window.get().unwrap().parent() == a.frame.hbox.get().map(|b| b.upcast()))
+            as i32
     ));
     print(&format!(
         "buffer {}\n",
-        (a.buffer.get() == Some(to::<gtk4::TextView>(a.text_view.get().unwrap()).buffer())) as i32
+        (a.preview.buffer.get() == Some(to::<gtk4::TextView>(a.preview.text_view.get().unwrap()).buffer())) as i32
     ));
     print(&format!(
         "prgname {} app {} theme {}\n",
@@ -243,14 +246,14 @@ fn check_file_run(app: App) {
     let a = app;
     print(&format!(
         "dedicated {} panels {} {} {}\n",
-        a.editor_dedicated.get() as i32,
-        a.left_vbox.get().unwrap().get_visible() as i32,
-        a.viewer_box.get().unwrap().get_visible() as i32,
-        a.editor_box.get().unwrap().get_visible() as i32
+        a.editors.dedicated.get() as i32,
+        a.explorer.panel.get().unwrap().get_visible() as i32,
+        a.preview.panel.get().unwrap().get_visible() as i32,
+        a.editors.panel.get().unwrap().get_visible() as i32
     ));
-    print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.widget())));
-    print(&format!("welcome {}\n", (a.welcome_page.is_set()) as i32));
-    a.window.get().unwrap().close();
+    print(&format!("editor tabs {}\n", notebook_pages(a.editors.notebook.widget())));
+    print(&format!("welcome {}\n", (a.pages.welcome.is_set()) as i32));
+    a.frame.window.get().unwrap().close();
 }
 
 fn file() {
@@ -271,7 +274,7 @@ fn file() {
 }
 
 fn check_note_run(app: App) {
-    print(&format!("view {} dedicated {}\n", app.sidebar_view.get() as i32, app.editor_dedicated.get() as i32));
+    print(&format!("view {} dedicated {}\n", app.explorer.view.get() as i32, app.editors.dedicated.get() as i32));
     app_emit(app, AppEvent::Quit);
 }
 

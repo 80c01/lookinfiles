@@ -150,12 +150,12 @@ fn setup() {
     }
     UDIR.set(String::from_utf8(theme_store_user_dir()).unwrap());
     let app = app_new();
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     let text = text_view(app);
     let win = Window::builder().default_width(700).default_height(500).build();
     win.set_child(Some(&window_overlay_new(Some(text.upcast_ref()))));
     win.present();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     app_events_subscribe(app, AppEvent::GitStatusChanged, Some(on_git));
     app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
     app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));

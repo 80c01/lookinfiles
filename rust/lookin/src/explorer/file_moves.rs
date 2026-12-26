@@ -46,12 +46,12 @@ fn remember(app: App, kind: UndoKind, from: &[u8], to: &[u8]) {
 /// Add a copy of path to the expanded folders (when the table exists;
 /// `app` the application)
 pub fn expand_folder(app: App, path: &[u8]) {
-    app.expanded_paths.borrow_mut().insert(path.to_vec());
+    app.explorer.expanded_paths.borrow_mut().insert(path.to_vec());
 }
 
 /// path is an expanded folder
 fn is_expanded(app: App, path: &[u8]) -> bool {
-    app.expanded_paths.borrow().contains(path)
+    app.explorer.expanded_paths.borrow().contains(path)
 }
 
 /// old_path became new_path: retarget the editor tabs on it (or inside it)
@@ -108,7 +108,7 @@ fn move_path(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
     } else {
         rename_local(from, to)?;
     }
-    retarget_editor_tabs(&app.editors, from, to);
+    retarget_editor_tabs(&app.editors.tabs, from, to);
     if is_expanded(app, from) {
         expand_folder(app, to);
     }
@@ -177,7 +177,7 @@ pub fn file_moves_undo(app: App) -> Option<Vec<u8>> {
     if result.is_ok() {
         // Show the restored entry even if its folder was collapsed
         let parent = dirname(&u.from);
-        if app.base_dir.get().as_deref() != Some(&parent[..]) {
+        if app.explorer.base_dir.get().as_deref() != Some(&parent[..]) {
             expand_folder(app, &parent);
         }
     }

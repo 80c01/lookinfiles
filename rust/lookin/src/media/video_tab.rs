@@ -56,9 +56,9 @@ thread_local! {
     static TABS: RefCell<Vec<Rc<VideoTab>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The video pages open (app.video_pages), in order
+/// The video pages open (app.pages.video), in order
 fn app_pages(app: App) -> Vec<gtk4::Widget> {
-    widget_array(&app.video_pages)
+    widget_array(&app.pages.video)
 }
 
 fn ensure_css() {
@@ -91,7 +91,7 @@ impl VideoTab {
 
     /// In the window: a tab of the workspace shown
     fn shown(&self) -> bool {
-        let Some(window) = Some(self.app.window.ptr()).filter(|w| !w.is_null()) else { return false };
+        let Some(window) = Some(self.app.frame.window.ptr()).filter(|w| !w.is_null()) else { return false };
         self.root().and_then(|r| r.root()).is_some_and(|r| r.as_ptr().cast() == window)
     }
 
@@ -111,9 +111,9 @@ impl VideoTab {
         self.closed.set(true);
         self.stop_stream();
         let Some(root) = self.root() else { return }; // a reference while it goes
-        widget_array_remove(&app.video_pages, &root);
+        widget_array_remove(&app.pages.video, &root);
         let nb = notebook_of(&root);
-        let n_ws = app.num_workspaces.get().max(0) as usize;
+        let n_ws = app.workspaces.count.get().max(0) as usize;
         if nb.is_some() && self.shown() {
             remove_page(app, &root);
         } else if let Some(nb) = nb {
@@ -122,7 +122,7 @@ impl VideoTab {
             nb.remove_page(nb.page_num(&root));
         } else {
             for i in 0..n_ws {
-                widget_array_remove(&app.workspaces[i].video_pages, &root);
+                widget_array_remove(&app.workspaces.layouts[i].video_pages, &root);
             }
         }
     }
@@ -384,7 +384,7 @@ fn tab_new(app: App, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
             let Some(vt) = weak.upgrade() else { return };
             vt.closed.set(true);
             vt.stop_stream();
-            widget_array_remove(&vt.app.video_pages, widget);
+            widget_array_remove(&vt.app.pages.video, widget);
         }
     ));
     // Out of sight (another tab, another workspace): pause
@@ -397,14 +397,14 @@ fn tab_new(app: App, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
             }
         }
     ));
-    widget_array_add(&app.video_pages, &root);
+    widget_array_add(&app.pages.video, &root);
     (vt, root)
 }
 
 /// Show the tab of the video at path, opened in the editor panel and played
 /// when it is not open; a tab of another workspace moves to this one
 pub fn video_tab_open(app: App, name: &[u8], path: &[u8]) {
-    if !app.notebook.is_set() {
+    if !app.frame.notebook.is_set() {
         return;
     }
     crate::gtk_glue::adopt();
@@ -466,7 +466,7 @@ pub fn video_tab_close_shown(app: App) -> bool {
     let mut vt = focused_tab(app);
     if vt.is_none() {
         // Else the current page of the preview notebook
-        vt = app.notebook.get().and_then(|nb| nb.nth_page(nb.current_page())).and_then(|page| tab_of(&page));
+        vt = app.frame.notebook.get().and_then(|nb| nb.nth_page(nb.current_page())).and_then(|page| tab_of(&page));
         if vt.as_ref().is_some_and(|t| !t.root().is_some_and(|r| r.is_mapped())) {
             vt = None;
         }
@@ -511,9 +511,9 @@ pub fn video_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLa
 
 /// Video tabs close with their workspace (as video_tab_workspace_hidden())
 pub fn video_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    let cur = app.current_ws.get();
-    if cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize]) {
-        video_tab_workspace_hidden(&app.notebook, ws);
+    let cur = app.workspaces.current.get();
+    if cur >= 0 && cur < app.workspaces.count.get() && std::ptr::eq(ws, &app.workspaces.layouts[cur as usize]) {
+        video_tab_workspace_hidden(&app.frame.notebook, ws);
     }
     widget_array_free(&ws.video_pages);
 }

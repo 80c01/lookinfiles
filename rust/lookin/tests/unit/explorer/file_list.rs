@@ -161,7 +161,7 @@ fn on_selection(t: &ExplorerTreeObj) {
 fn settle() {
     spin(300);
     let mut i = 0;
-    while i < 100 && app().dir_scan_pending.get() {
+    while i < 100 && app().explorer.scan_pending.get() {
         spin(50);
         i += 1;
     }
@@ -261,7 +261,7 @@ fn selected() -> String {
 
 fn expanded_text() -> String {
     let mut keys: Vec<String> =
-        app().expanded_paths.borrow().iter().map(|k| rel(&String::from_utf8_lossy(k))).collect();
+        app().explorer.expanded_paths.borrow().iter().map(|k| rel(&String::from_utf8_lossy(k))).collect();
     keys.sort();
     keys.iter().map(|k| format!(" {k}")).collect()
 }
@@ -297,7 +297,7 @@ fn make_tree() {
 /// editor_notebooks): its name and path, read from its label (icon, name;
 /// the path as tooltip)
 fn video_tab_shown() -> String {
-    let nb = app().editor_box.get().unwrap().first_child().and_downcast::<Notebook>();
+    let nb = app().editors.panel.get().unwrap().first_child().and_downcast::<Notebook>();
     let Some(nb) = nb else { return "none".to_string() };
     let label = nb.tab_label(&nb.nth_page(nb.current_page()).unwrap()).unwrap();
     format!(
@@ -314,21 +314,21 @@ fn setup(dir: &str) {
         editor_set_open_hook(Some(on_open));
         let app = app_new();
         APP.set(Some(app));
-        app.num_workspaces.set(1);
+        app.workspaces.count.set(1);
         with_tree(app);
         tree().connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
         tree().connect_row_activated(move |_, row| on_row_activated(app, row));
         let viewer = viewer_box(app);
         let stack = gtk4::Stack::new();
         stack.add_named(&text_view(app), Some("text"));
-        app.preview_stack.set(Some(&stack));
+        app.preview.stack.set(Some(&stack));
         notebook(app).append_page(&stack, None::<&Label>);
         notebook(app).append_page(&Label::new(Some("x")), None::<&Label>);
         let bx = gtk4::Box::new(Orientation::Horizontal, 0);
         bx.append(&gtk4::ScrolledWindow::builder().child(&tree().widget()).build());
         bx.append(&viewer);
         let editor_box = gtk4::Box::new(Orientation::Vertical, 0); // video tabs
-        app.editor_box.set(Some(editor_box.upcast_ref()));
+        app.editors.panel.set(Some(editor_box.upcast_ref()));
         bx.append(&editor_box);
         let win = new_window(app);
         win.set_default_size(600, 900);
@@ -342,11 +342,11 @@ fn setup(dir: &str) {
     let app = app();
     cancel_listing_scans(app);
     settle();
-    app.expanded_paths.borrow_mut().clear();
-    app.sidebar_view.set(SidebarView::Files);
-    app.show_hidden.set(false);
-    app.sort_mode.set(SortMode::Name);
-    app.base_dir.set(Some(at(dir).as_bytes())); // first: the git scan that follows reads it
+    app.explorer.expanded_paths.borrow_mut().clear();
+    app.explorer.view.set(SidebarView::Files);
+    app.explorer.show_hidden.set(false);
+    app.explorer.sort_mode.set(SortMode::Name);
+    app.explorer.base_dir.set(Some(at(dir).as_bytes())); // first: the git scan that follows reads it
     populate_tree(app, at(dir).as_bytes(), false, SortMode::Name);
     settle();
     notice_clear(app);
@@ -369,7 +369,7 @@ fn refresh_with(path: &str) {
 }
 
 fn base_dir() -> String {
-    text(&app().base_dir).map_or("(null)".to_string(), |dir| rel(&dir))
+    text(&app().explorer.base_dir).map_or("(null)".to_string(), |dir| rel(&dir))
 }
 
 fn call(f: fn(App)) {
@@ -420,7 +420,7 @@ fn listing() {
     // every folder forgotten, one not shown too (no row collapsed then)
     set_expanded(&find("d/b"), false);
     set_expanded(&find("d/locked"), false);
-    app().expanded_paths.borrow_mut().insert(at("d/gone").into_bytes());
+    app().explorer.expanded_paths.borrow_mut().insert(at("d/gone").into_bytes());
     assert!(any_expanded());
     call(toggle_collapse_expand_files);
     settle();
@@ -451,7 +451,7 @@ fn hidden_and_sort() {
     setup("d");
     call(toggle_hidden_files);
     settle();
-    assert!(app().show_hidden.get());
+    assert!(app().explorer.show_hidden.get());
     assert_rows(" ./ a/ b/ locked/ .hid.txt f.txt movie.mp4 pic.png z.zip"); // the folder itself too
     assert!(!child(&root_row(), 0).is_container()); // not expandable
     assert!(calls().contains("[chrome]"));
@@ -459,10 +459,10 @@ fn hidden_and_sort() {
     settle();
     assert_rows(" a/ b/ locked/ f.txt movie.mp4 pic.png z.zip");
     reset_calls();
-    let before = app().sort_mode.get();
+    let before = app().explorer.sort_mode.get();
     call(cycle_sort_mode);
     settle();
-    assert_ne!(app().sort_mode.get(), before);
+    assert_ne!(app().explorer.sort_mode.get(), before);
     assert!(calls().contains("[status"));
 }
 
@@ -513,9 +513,9 @@ fn merge() {
     write_file("d/n.txt", "");
     let id = tree().connect_selection_changed(on_selection);
     reset_calls();
-    app().switching_ws.set(true);
+    app().workspaces.switching.set(true);
     refresh_with("d/a/x.txt");
-    app().switching_ws.set(false);
+    app().workspaces.switching.set(false);
     settle();
     unlink("d/n.txt");
     tree().disconnect(id);
@@ -551,10 +551,10 @@ fn navigation() {
     assert!(calls().starts_with("[chrome][reload /d/a]"));
     assert_rows(" sub/ x.txt");
     assert_eq!(selected(), "/d/a/sub");
-    // The folder shown, given as app->base_dir (which the reload frees):
+    // The folder shown, given as app.explorer.base_dir (which the reload frees):
     // read again
     write_file("d/a/y.txt", "y\n");
-    reload_directory(app(), &app().base_dir.get().unwrap_or_default());
+    reload_directory(app(), &app().explorer.base_dir.get().unwrap_or_default());
     settle();
     assert_eq!(base_dir(), "/d/a");
     assert_rows(" sub/ x.txt y.txt");
@@ -671,11 +671,11 @@ fn activate() {
     preview_state::set_detected(app(), FileKind::Text, None, None);
     // An image: the viewer shown, the preview in front
     reset_calls();
-    app().viewer_box.get().unwrap().set_visible(false);
+    app().preview.panel.get().unwrap().set_visible(false);
     notebook(app()).set_current_page(Some(1));
     select(&find("d/pic.png"));
     call(activate_selected_entry);
-    assert!(visible(app().viewer_box.get().unwrap()));
+    assert!(visible(app().preview.panel.get().unwrap()));
     assert_eq!(notebook(app()).current_page(), Some(0));
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     // A text: the editor (a double click as Enter)
@@ -691,7 +691,7 @@ fn activate() {
 }
 
 fn sidebar_view() -> SidebarView {
-    app().sidebar_view.get()
+    app().explorer.view.get()
 }
 
 fn views() {

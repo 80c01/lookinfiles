@@ -60,8 +60,8 @@ fn setup() -> Fixture {
     let app: App = crate::support::app::app_new();
     app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     let view = gtk4::TextView::new();
-    app.text_view.set(Some(&view));
-    app.buffer.set(Some(view.buffer().upcast_ref()));
+    app.preview.text_view.set(Some(&view));
+    app.preview.buffer.set(Some(view.buffer().upcast_ref()));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_vexpand(true);
     scroll.set_child(Some(&view));

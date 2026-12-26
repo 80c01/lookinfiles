@@ -47,15 +47,15 @@ fn css(w: &impl IsA<Widget>, class: &str) -> bool {
 
 fn nav_style() {
     let app = crate::support::app::app_new();
-    app.default_editor_mode.set(EditorMode::Vim);
+    app.editors.default_mode.set(EditorMode::Vim);
     assert_eq!(app_nav_style(app), NavStyle::Vim);
-    app.default_editor_mode.set(EditorMode::Emacs);
+    app.editors.default_mode.set(EditorMode::Emacs);
     assert_eq!(app_nav_style(app), NavStyle::Emacs);
-    app.default_editor_mode.set(EditorMode::Orgmode);
+    app.editors.default_mode.set(EditorMode::Orgmode);
     assert_eq!(app_nav_style(app), NavStyle::Emacs);
-    app.default_editor_mode.set(EditorMode::Notepad);
+    app.editors.default_mode.set(EditorMode::Notepad);
     assert_eq!(app_nav_style(app), NavStyle::Notepad);
-    assert_eq!(explorer_default_width(&app.left_vbox), 0);
+    assert_eq!(explorer_default_width(&app.explorer.panel), 0);
     assert!(!panels_resizing(app));
     panels_free(app);
 }
@@ -70,14 +70,14 @@ fn width() {
     // measured yet (400)
     let main_paned = gtk4::Paned::new(gtk4::Orientation::Horizontal);
     let help = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    app.main_paned.set(Some(&main_paned));
-    app.help_window.set(Some(help.upcast_ref()));
+    app.frame.main_paned.set(Some(&main_paned));
+    app.frame.help_window.set(Some(help.upcast_ref()));
     assert_eq!(workspace_width(app), 400);
     help.set_visible(false);
     assert_eq!(workspace_width(app), 0);
     // Laid out: the workspace box first
     let workspace_hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    app.workspace_hbox.set(Some(workspace_hbox.upcast_ref()));
+    app.frame.hbox.set(Some(workspace_hbox.upcast_ref()));
     workspace_hbox.set_size_request(500, 100);
     let win = window(&workspace_hbox);
     render(&workspace_hbox);
@@ -87,7 +87,7 @@ fn width() {
     workspace_hbox.set_size_request(40, 100);
     win.set_default_size(40, 100);
     render(&workspace_hbox);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     if workspace_hbox.width() <= 60 && win.width() > 60 {
         assert_eq!(workspace_width(app), win.width());
     }
@@ -111,11 +111,11 @@ fn highlight() {
     }
     let app = crate::support::app::app_new();
     let left_vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    app.left_vbox.set(Some(left_vbox.upcast_ref()));
+    app.explorer.panel.set(Some(left_vbox.upcast_ref()));
     let left_field = gtk4::Entry::new();
     left_vbox.append(&left_field);
     let editor_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    app.editor_box.set(Some(editor_box.upcast_ref()));
+    app.editors.panel.set(Some(editor_box.upcast_ref()));
     let editor_button = gtk4::Button::with_label("x");
     editor_box.append(&editor_button);
     let nb_a = gtk4::Notebook::new();
@@ -130,7 +130,7 @@ fn highlight() {
     let outside = gtk4::Entry::new();
     top.append(&outside);
     let win = window(&top);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
 
     field_b.grab_focus();
     assert!(highlighted(app));
@@ -157,7 +157,7 @@ fn highlight() {
     assert!(highlighted(app));
     assert!(css(&nb_a, "notebook-focused"));
     assert!(!css(&nb_b, "notebook-focused"));
-    crate::support::editor::list_set(&app.editors, std::slice::from_ref(&tab));
+    crate::support::editor::list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     app.set_last_focused(Some(&tab));
     assert!(!highlighted(app));
     assert!(css(&nb_b, "notebook-focused"));
@@ -181,7 +181,7 @@ fn highlight() {
     assert!(!css(&editor_box, "panel-focused"));
     assert!(!css(&nb_b, "notebook-focused"));
     assert!(!highlighted(app));
-    app.editors.borrow_mut().clear();
+    app.editors.tabs.borrow_mut().clear();
     win.destroy();
     panels_free(app);
     assert!(!panels_has_state(app));
@@ -207,22 +207,22 @@ fn drag() {
     let app = crate::support::app::app_new();
     EMITS.with(|e| e.set(0));
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
-    app.num_workspaces.set(1);
-    app.current_ws.set(0);
-    let ws = &app.workspaces[0];
+    app.workspaces.count.set(1);
+    app.workspaces.current.set(0);
+    let ws = &app.workspaces.layouts[0];
     ws.files_vis.set(true);
     ws.preview_vis.set(true);
     let left_vbox = sized(100);
-    app.left_vbox.set(Some(left_vbox.upcast_ref()));
+    app.explorer.panel.set(Some(left_vbox.upcast_ref()));
     let main_paned = gtk4::Paned::new(gtk4::Orientation::Horizontal);
-    app.main_paned.set(Some(&main_paned));
+    app.frame.main_paned.set(Some(&main_paned));
     let other = gtk4::Paned::new(gtk4::Orientation::Horizontal);
     other.set_start_child(Some(&sized(50)));
     other.set_end_child(Some(&sized(50)));
     main_paned.set_start_child(Some(&left_vbox));
     main_paned.set_end_child(Some(&other));
     let workspace_hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    app.workspace_hbox.set(Some(workspace_hbox.upcast_ref()));
+    app.frame.hbox.set(Some(workspace_hbox.upcast_ref()));
     workspace_hbox.append(&main_paned);
     main_paned.set_hexpand(true);
     workspace_hbox.set_size_request(600, 200);
@@ -234,7 +234,7 @@ fn drag() {
     }
     assert!(main_paned.is_wide_handle());
     let win = window(&overlay);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     main_paned.set_position(200);
     render(&overlay);
     // Not dragging: a position set by the program is not recorded

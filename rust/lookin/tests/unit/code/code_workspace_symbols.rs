@@ -127,16 +127,16 @@ fn world_new(file: &str) -> World {
     }
     let app = app_new();
     let project = PROJECT.with_borrow(PathBuf::clone);
-    app.base_dir.set(project.to_str().map(str::as_bytes));
+    app.explorer.base_dir.set(project.to_str().map(str::as_bytes));
     let tab = buffer_tab(None, project.join(file).to_str().unwrap(), "");
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     // The preview notebook: where editor_open_at opens a file
     let nb = new_notebook(app);
     label_page(&nb, "preview", "preview");
     let win = keep(Window::new());
     win.set_default_size(900, 700);
     win.set_child(Some(&window_overlay_new(Some(nb.upcast_ref()))));
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     win.present();
     World { app, tab, win }
 }
@@ -146,14 +146,14 @@ fn world_free(w: World) {
     spin(20);
     code_intel_shutdown(w.app);
     // The tabs editor_open_at opened
-    list_remove(&w.app.editors, &w.tab);
-    let tabs = w.app.editors.borrow().clone();
+    list_remove(&w.app.editors.tabs, &w.tab);
+    let tabs = w.app.editors.tabs.borrow().clone();
     editor_free_tabs(w.app, tabs, true);
-    list_set(&w.app.editors, std::slice::from_ref(&w.tab));
+    list_set(&w.app.editors.tabs, std::slice::from_ref(&w.tab));
     w.win.destroy();
     spin(20);
-    w.app.editors.borrow_mut().clear();
-    w.app.base_dir.clear();
+    w.app.editors.tabs.borrow_mut().clear();
+    w.app.explorer.base_dir.clear();
 }
 
 fn dialog_of(w: &World) -> Option<AppDialog> {
@@ -187,7 +187,7 @@ fn show(w: &World) {
 }
 
 fn n_editors(w: &World) -> u32 {
-    w.app.editors.borrow().len() as u32
+    w.app.editors.tabs.borrow().len() as u32
 }
 
 fn index() {

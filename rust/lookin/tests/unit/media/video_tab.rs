@@ -151,30 +151,30 @@ struct Fixture {
 /// paned, an entry; the preview's player set up
 fn fixture_init() -> Fixture {
     let app = app_new();
-    app.num_workspaces.set(2);
+    app.workspaces.count.set(2);
     let root = gtk4::Box::new(Orientation::Horizontal, 0);
     let left = gtk4::Box::new(Orientation::Vertical, 0);
     let tree = gtk4::Button::with_label("tree");
     left.append(&tree);
     root.append(&left);
-    app.left_vbox.set(Some(left.upcast_ref()));
-    app.tree_view.set(Some(tree.upcast_ref()));
+    app.explorer.panel.set(Some(left.upcast_ref()));
+    app.explorer.tree_view.set(Some(tree.upcast_ref()));
     let viewer = gtk4::Box::new(Orientation::Vertical, 0);
     let nb = new_notebook(app);
     nb.set_scrollable(true);
     nb.set_vexpand(true);
     viewer.append(&nb);
-    app.viewer_box.set(Some(viewer.upcast_ref()));
+    app.preview.panel.set(Some(viewer.upcast_ref()));
     let stack = gtk4::Stack::new();
     let view = gtk4::TextView::new();
     stack.add_named(&view, Some("text"));
     nb.append_page(&stack, Some(&Label::new(Some("Preview"))));
-    app.preview_stack.set(Some(&stack));
-    app.text_view.set(Some(&view));
-    app.buffer.set(Some(&keep(view.buffer())));
+    app.preview.stack.set(Some(&stack));
+    app.preview.text_view.set(Some(&view));
+    app.preview.buffer.set(Some(&keep(view.buffer())));
     let editor = gtk4::Box::new(Orientation::Vertical, 0);
     editor.set_hexpand(true);
-    app.editor_box.set(Some(editor.upcast_ref()));
+    app.editors.panel.set(Some(editor.upcast_ref()));
     let paned = gtk4::Paned::builder()
         .start_child(&viewer)
         .end_child(&editor)
@@ -184,33 +184,33 @@ fn fixture_init() -> Fixture {
         .hexpand(true)
         .build();
     root.append(&paned);
-    app.editor_paned.set(Some(&paned));
+    app.editors.paned.set(Some(&paned));
     let entry = Entry::new();
     root.append(&entry);
     video_preview_init(app);
     root.set_size_request(1000, 400);
     let win = window(&root);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     spin(50);
     Fixture { app, win, entry }
 }
 
 fn fixture_free(f: Fixture) {
     let app = f.app;
-    for ws in &app.workspaces[..2] {
+    for ws in &app.workspaces.layouts[..2] {
         ws.video_pages.clear();
         ws.editor_panel.clear();
     }
     video_preview_free(app);
     spin(50);
-    app.preview_cancellable.clear();
+    app.preview.cancellable.clear();
     preview_state_free(app);
     f.win.destroy();
     drop(f); // the window goes with its last reference
     spin(20);
     // Every tab gone with its page (app is kept: an idle of the editor panel
     // may still hold it)
-    assert!(app.video_pages.is_empty());
+    assert!(app.pages.video.is_empty());
 }
 
 /// key to the tab (its capture controller); TRUE if taken
@@ -264,7 +264,7 @@ fn close_shown(app: App) -> bool {
 
 /// The video pages of the app, or of its workspace k
 fn video_pages(app: App) -> Vec<Widget> {
-    app.video_pages.snapshot()
+    app.pages.video.snapshot()
 }
 
 fn open(f: &Fixture) {
@@ -272,7 +272,7 @@ fn open(f: &Fixture) {
     // The preview's player playing: paused by the tab
     let clip = path_of("clip.mkv");
     render_video_preview(app, b"clip.mkv", clip.as_bytes());
-    let player = named(app.preview_stack.get().unwrap(), "video-player").unwrap();
+    let player = named(app.preview.stack.get().unwrap(), "video-player").unwrap();
     let pv: &MediaFile = &to::<gtk4::Video>(player).media_stream().and_downcast().unwrap();
     assert!(poll_until(is_prepared, pv));
     video_preview_toggle_play(app);
@@ -479,7 +479,7 @@ fn close(f: &Fixture) {
     spin(50);
     assert!(!close_shown(app)); // not the page shown
     pnb.set_current_page(Some(1));
-    let viewer = app.viewer_box.get().unwrap();
+    let viewer = app.preview.panel.get().unwrap();
     viewer.set_visible(false);
     assert!(!close_shown(app)); // shown, but out of sight
     viewer.set_visible(true);
@@ -510,20 +510,20 @@ fn close(f: &Fixture) {
 }
 
 fn ws(app: App, i: usize) -> &'static VirtualLayout {
-    &app.workspaces[i]
+    &app.workspaces.layouts[i]
 }
 
 /// The other workspace shown, as workspace.c does
 fn switch_ws(f: &Fixture) {
     let app = f.app;
-    let cur = app.current_ws.get() as usize;
-    video_tab_workspace_hidden(&app.notebook, ws(app, cur));
+    let cur = app.workspaces.current.get() as usize;
+    video_tab_workspace_hidden(&app.frame.notebook, ws(app, cur));
     ws(app, cur).editor_panel.set(detach_tabs(app));
-    app.current_ws.set((1 - cur) as i32);
+    app.workspaces.current.set((1 - cur) as i32);
     let panel = ws(app, 1 - cur).editor_panel.get();
     ws(app, 1 - cur).editor_panel.clear();
     attach_tabs(app, Vec::new(), panel);
-    video_tab_workspace_shown(&app.notebook, ws(app, 1 - cur));
+    video_tab_workspace_shown(&app.frame.notebook, ws(app, 1 - cur));
 }
 
 fn workspaces(f: &Fixture) {
@@ -619,8 +619,8 @@ fn null_case() {
     tab_open(bare, "a.mkv", "/a.mkv");
     assert!(video_pages(bare).is_empty());
     assert!(!close_shown(bare));
-    video_tab_workspace_hidden(&bare.notebook, ws(bare, 0));
-    video_tab_workspace_shown(&bare.notebook, ws(bare, 0));
+    video_tab_workspace_hidden(&bare.frame.notebook, ws(bare, 0));
+    video_tab_workspace_shown(&bare.frame.notebook, ws(bare, 0));
     video_tab_workspace_removed(bare, ws(bare, 0));
     assert!(ws(bare, 0).video_pages.is_empty());
 }

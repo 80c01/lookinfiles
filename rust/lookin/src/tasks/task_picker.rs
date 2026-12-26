@@ -168,7 +168,7 @@ pub fn task_picker_show(
     chosen: Option<&TaskDef>,
     run: impl Fn(App, &TaskDef, &[u8]) + 'static,
 ) {
-    let Some(window) = app.window.get() else { return };
+    let Some(window) = app.frame.window.get() else { return };
     if dialog::is_open(&window) {
         return;
     }

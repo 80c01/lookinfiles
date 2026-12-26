@@ -41,13 +41,13 @@ struct Ctx(App);
 impl Ctx {
     /// The editor tabs, in the order of the application's list
     fn editors(self) -> Vec<Tab> {
-        self.0.editors.borrow().iter().cloned().map(Tab).collect()
+        self.0.editors.tabs.borrow().iter().cloned().map(Tab).collect()
     }
 
-    /// The widgets of AppData: (editor_box, notebook) and editor_dedicated
+    /// The widgets of AppData: (editors.panel, frame.notebook) and editors.dedicated
     fn fields(self) -> (Option<gtk4::Box>, Option<Notebook>, bool) {
-        let (b, nb) = (self.0.editor_box.get(), self.0.notebook.get());
-        (b.and_then(|w| w.downcast().ok()), nb.and_then(|w| w.downcast().ok()), self.0.editor_dedicated.get())
+        let (b, nb) = (self.0.editors.panel.get(), self.0.frame.notebook.get());
+        (b.and_then(|w| w.downcast().ok()), nb.and_then(|w| w.downcast().ok()), self.0.editors.dedicated.get())
     }
 
     fn editor_box(self) -> Option<gtk4::Box> {
@@ -61,7 +61,7 @@ impl Ctx {
 
     /// The editor tab focused last, when still open
     fn focused(self) -> Option<Tab> {
-        let last = Tab(self.0.last_focused_editor.borrow().upgrade()?);
+        let last = Tab(self.0.editors.last_focused_tab.borrow().upgrade()?);
         self.editors().contains(&last).then_some(last)
     }
 
@@ -70,7 +70,7 @@ impl Ctx {
     }
 
     fn set_editor_notebook(self, nb: &Notebook) {
-        self.0.editor_notebook.set(Some(nb));
+        self.0.editors.notebook.set(Some(nb));
     }
 
     fn notebooks(self) -> Vec<Notebook> {

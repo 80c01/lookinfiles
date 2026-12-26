@@ -139,7 +139,7 @@ fn world_new(name: Option<&str>, text: &str) -> Rc<World> {
     app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files_changed));
     let win = Window::new();
     win.set_default_size(400, 300);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let t = tab_new(app, None);
     t.name.set(name.map(str::as_bytes));
     t.mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EditorMode::Orgmode } else { EditorMode::Emacs });
@@ -180,7 +180,7 @@ fn world_new(name: Option<&str>, text: &str) -> Rc<World> {
         bar.set_visible(shown);
     }
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
-    list_set(&app.editors, std::slice::from_ref(&t));
+    list_set(&app.editors.tabs, std::slice::from_ref(&t));
     win.present();
     events_clear();
     let w = Rc::new(World { app, tab: t, st, win, bx, _tab_label: tab_label, dir: RefCell::new(None) });
@@ -195,7 +195,7 @@ fn path_in(w: &World, name: &str) -> String {
 }
 
 fn made_view(w: &World) -> Option<Tab> {
-    list_tabs(&w.app.editors).into_iter().find(|t| !Rc::ptr_eq(t, &w.tab))
+    list_tabs(&w.app.editors.tabs).into_iter().find(|t| !Rc::ptr_eq(t, &w.tab))
 }
 
 fn world_free(w: &World) {
@@ -206,7 +206,7 @@ fn world_free(w: &World) {
                               // The test's own tab: its fold timers stopped, or they would read this
                               // world's app in a later test's loop
     w.tab.fold_release();
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     w.tab.vim_free();
     THE_WORLD.set(None); // (no dialog to answer any more)
     w.win.destroy();
@@ -797,7 +797,7 @@ fn mx_case() {
     assert_eq!(dungeon.nb.get().as_ref(), Some(nb.upcast_ref()));
     editor_close_tab(w.app, &dungeon);
     assert!(made_view(w).is_none());
-    w.app.notebook.clear();
+    w.app.frame.notebook.clear();
     w.app.set_last_focused(Some(&w.tab));
     view(&w.tab).grab_focus();
     assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
@@ -1113,7 +1113,7 @@ fn prefixes() {
     // made modified; splits make a second view, closed; C-x 1 has no other
     // view to close)
     let panel = gtk4::Box::new(Orientation::Vertical, 0);
-    w.app.editor_box.set(Some(panel.upcast_ref()));
+    w.app.editors.panel.set(Some(panel.upcast_ref()));
     w.bx.append(&panel);
     w.win.set_default_size(1000, 700);
     let nb = Notebook::new();

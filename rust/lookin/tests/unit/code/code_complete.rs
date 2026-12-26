@@ -64,7 +64,7 @@ fn world_new(content: &str) -> World {
     let path = PROJECT.with_borrow(|p| p.join("main.c"));
     let tab = text_tab(None, path.to_str().unwrap(), content);
     buffer(&tab).place_cursor(&buffer(&tab).end_iter());
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     let win = window(overlay(&tab));
     let view = view(&tab);
     view.grab_focus();
@@ -84,7 +84,7 @@ fn world_free(w: World) {
     w.tab.code_complete_detach();
     code_intel_shutdown(w.app);
     w.win.destroy();
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
 }
 
 fn shown(w: &World) -> bool {

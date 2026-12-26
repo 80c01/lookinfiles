@@ -148,7 +148,7 @@ fn neighbours() {
     image_prefetch_neighbours(app);
 
     let tree = ExplorerTreeObj::new();
-    app.tree.set(Some(tree.upcast_ref()));
+    app.explorer.tree.set(Some(tree.upcast_ref()));
     let root = tree.root();
     add(&root, "file", "x.txt", true); // 0
     add(&root, "file", "a.png", true); // 1
@@ -178,7 +178,7 @@ fn neighbours() {
     assert_eq!(prefetch(app, &root, Some(4), "c.jpg f.png"), "c.jpg f.png");
 
     drop(tree);
-    app.tree.clear();
+    app.explorer.tree.clear();
     image_prefetch_neighbours(app);
     serve_until_quiet("");
     win.destroy();

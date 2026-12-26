@@ -75,7 +75,7 @@ fn write_text(dir: &Path, rel: &str, text: &str) {
 }
 
 fn build_page(app: App) -> Widget {
-    app.build_page.get().expect("the Build page")
+    app.pages.build.get().expect("the Build page")
 }
 
 fn header(app: App) -> String {
@@ -121,7 +121,7 @@ struct World {
 }
 
 fn base_dir(app: App) -> PathBuf {
-    PathBuf::from(crate::support::text(&app.base_dir).unwrap())
+    PathBuf::from(crate::support::text(&app.explorer.base_dir).unwrap())
 }
 
 fn world_new(base: &str) -> World {
@@ -134,7 +134,7 @@ fn world_new(base: &str) -> World {
     win.set_child(Some(&dialog::window_overlay_new(Some(nb.upcast_ref()))));
     win.present();
     let dir = TMP.with(|t| t.borrow().clone()).unwrap().join(base);
-    app.base_dir.set(Some(dir.as_os_str().as_bytes()));
+    app.explorer.base_dir.set(Some(dir.as_os_str().as_bytes()));
     let _ = std::fs::create_dir_all(&dir);
     spin(50);
     World { app, win }
@@ -144,7 +144,7 @@ fn world_free(w: &World) {
     task_run_free(w.app);
     w.win.destroy();
     spin(30);
-    w.app.base_dir.clear();
+    w.app.explorer.base_dir.clear();
     TOLD.with(|t| t.borrow_mut().clear());
 }
 
@@ -166,7 +166,7 @@ fn no_task() {
     let want = format!("No build file in {} or above (Makefile, Cargo.toml, package.json, go.mod…)", base.display());
     assert_ne!(notice_serial(app), before);
     assert_eq!(notice(app).as_deref(), Some(want.as_str()));
-    assert!(!app.build_page.is_set());
+    assert!(!app.pages.build.is_set());
     assert!(!task_run_stop(app));
     // A broken tasks file: said
     write_text(&base, ".lookinfiles/tasks.toml", "[[task]]\nname = broken\n");
@@ -181,10 +181,10 @@ fn no_task() {
     assert!(!dialog_open(&w));
     // A document saved without a main one
     write_text(&base, "loose.tex", "just text\n");
-    app.latex_saved_path.set(Some(base.join("loose.tex").as_os_str().as_bytes()));
+    app.requests.latex_saved.set(Some(base.join("loose.tex").as_os_str().as_bytes()));
     let before = notice_serial(app);
     task_run_latex_saved(app);
-    assert!(!app.latex_saved_path.is_set());
+    assert!(!app.requests.latex_saved.is_set());
     wait_notice(app, before);
     assert_eq!(notice(app).as_deref(), Some("loose.tex: no main document found (add a “% !TEX root = main.tex” line)"));
     task_run_latex_saved(app); // nothing saved: nothing
@@ -222,7 +222,7 @@ fn run() {
     let sub = base_dir(app).join("sub");
     let _ = std::fs::create_dir_all(&sub);
     // F7 from a folder below: the default task, its output and messages
-    app.base_dir.set(Some(sub.as_os_str().as_bytes()));
+    app.explorer.base_dir.set(Some(sub.as_os_str().as_bytes()));
     let proj = sub.parent().unwrap().to_path_buf();
     // An unsaved file of the project, one of a folder of a longer name, a buffer
     let paths = [Some("src/a.c"), None, Some("src/c.c")];
@@ -239,14 +239,14 @@ fn run() {
         buffer.set_modified(true);
         tab.buffer.set(Some(&buffer));
         tab.is_buffer.set(i == 2);
-        crate::support::editor::list_push(&app.editors, &tab);
+        crate::support::editor::list_push(&app.editors.tabs, &tab);
         tabs.push(tab);
     }
     let before = notice_serial(app);
     task_run_build_then(app, on_done("a"));
     wait_notice(app, before);
     assert_eq!(notice(app).as_deref(), Some("Running first <b>… (1 unsaved file)"));
-    assert!(app.build_page.is_set());
+    assert!(app.pages.build.is_set());
     let nb = notebook(app);
     assert_eq!(nb.current_page(), nb.page_num(&build_page(app)));
     wait_told(1);
@@ -256,8 +256,8 @@ fn run() {
     assert_eq!(rows(app), 2);
     assert!(header(app).contains("1 error, 1 warning, failed (exit status 3) · "));
     assert!(header(app).contains("<b>first &lt;b&gt;</b>"));
-    app.editors.borrow_mut().clear();
-    app.editors.borrow_mut().clear();
+    app.editors.tabs.borrow_mut().clear();
+    app.editors.tabs.borrow_mut().clear();
 
     // Shift+F7: the second one, kept
     TOLD.with(|t| t.borrow_mut().clear());

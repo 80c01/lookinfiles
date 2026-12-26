@@ -207,7 +207,7 @@ pub fn defer_close(tab: &Tab) {
 pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
     // A view of a split file closes: the other views keep the changes
     let Some(app) = tab.app.get() else { return Err(ExError::default()) };
-    let twin = editor_view_twin(&app.editors, tab).is_some();
+    let twin = editor_view_twin(&app.editors.tabs, tab).is_some();
     if !twin && !force && tab.is_unsaved() {
         return Err("E37: No write since last change (add ! to override)".into());
     }
@@ -222,7 +222,7 @@ pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
 
 /// The tabs of the workspace with unsaved changes (a split file: each view)
 fn unsaved(app: App) -> Vec<Tab> {
-    let open = app.editors.borrow().clone();
+    let open = app.editors.tabs.borrow().clone();
     open.into_iter().filter(|t| t.is_unsaved()).collect()
 }
 
@@ -301,7 +301,7 @@ pub fn close_all(tab: &Tab, force: bool) -> Result<(), ExError> {
         .concat()
         .into());
     }
-    let open = app.editors.borrow().clone();
+    let open = app.editors.tabs.borrow().clone();
     for t in &open {
         if let Some(b) = t.buffer().filter(|_| force) {
             b.set_modified(false);

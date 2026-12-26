@@ -54,7 +54,7 @@ fn view() {
     let w = &v.widget();
     w.set_size_request(700, 600);
     let win = window(w);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     let list = &nth::<gtk4::ListView>(w, 0);
     let sel: &gtk4::SingleSelection = &to::<gtk4::ListView>(&list).model().and_downcast().unwrap();
     set_root(&v, &root);

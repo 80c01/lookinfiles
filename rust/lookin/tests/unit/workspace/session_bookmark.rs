@@ -92,11 +92,11 @@ fn drive() {
 fn new_app(dir: &Path, load: bool) -> App {
     let app = app_new();
     let win = window(window_overlay_new(Some(gtk4::Label::new(Some("x")).upcast_ref())));
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     WIN.set(Some(win));
-    app.num_workspaces.set(1);
-    app.workspaces[0].base_dir.set(Some(path_bytes(dir)));
-    app.base_dir.set(Some(path_bytes(dir)));
+    app.workspaces.count.set(1);
+    app.workspaces.layouts[0].base_dir.set(Some(path_bytes(dir)));
+    app.explorer.base_dir.set(Some(path_bytes(dir)));
     if load {
         bookmarks_init(app);
     }
@@ -122,7 +122,7 @@ fn run_save(app: App) {
 }
 
 fn run_open(app: App, target: &str) {
-    app.session_open_target.set(Some(target.as_bytes()));
+    app.requests.session_open.set(Some(target.as_bytes()));
     while_ticking(10, drive, || session_bookmark_open(app));
 }
 
@@ -192,9 +192,9 @@ fn save_cancel_and_no_folder() {
     // current one (its own folder)
     let second = root().join("Second");
     std::fs::create_dir_all(&second).unwrap();
-    app.num_workspaces.set(2);
-    app.workspaces[1].base_dir.set(Some(path_bytes(&second)));
-    app.session_save_ws.set(5);
+    app.workspaces.count.set(2);
+    app.workspaces.layouts[1].base_dir.set(Some(path_bytes(&second)));
+    app.requests.session_save.set(5);
     TYPED.set(None);
     ANSWER.set(ResponseType::Ok);
     run_save(app);
@@ -203,8 +203,8 @@ fn save_cancel_and_no_folder() {
     assert!(xml.contains("name=\"Second\""));
 
     // A workspace without a folder
-    app.workspaces[1].base_dir.clear();
-    app.session_save_ws.set(1);
+    app.workspaces.layouts[1].base_dir.clear();
+    app.requests.session_save.set(1);
     run_save(app);
     assert_eq!(DIALOGS.get(), 3);
     assert!(seen().contains("[This workspace has no folder to save.]"));
@@ -224,13 +224,13 @@ fn open_failures() {
     let app = new_app(root(), true);
     ANSWER.set(ResponseType::Ok);
     run_open(app, "/not/a/target");
-    assert!(!app.session_open_target.is_set());
+    assert!(!app.requests.session_open.is_set());
     assert_eq!(DIALOGS.get(), 1);
     assert!(seen().contains("[Open Workspace]"));
     assert!(seen().contains("[Could not open this workspace:\nunknown error]"));
 
     run_open(app, &format!("{SESSION_TARGET_PREFIX}0123456789abcdef"));
-    assert!(!app.session_open_target.is_set());
+    assert!(!app.requests.session_open.is_set());
     assert!(seen().contains("The saved workspace is missing or unreadable"));
 
     // A saved workspace whose folder exists, all workspaces in use
@@ -239,10 +239,10 @@ fn open_failures() {
     let mut s = Session::new();
     s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, false, SortMode::Name, &[]);
     assert!(s.save(&path).is_ok());
-    app.num_workspaces.set(MAX_VIRTUAL_LAYOUTS as i32);
+    app.workspaces.count.set(MAX_VIRTUAL_LAYOUTS as i32);
     run_open(app, &format!("{SESSION_TARGET_PREFIX}00ff"));
     assert_eq!(DIALOGS.get(), 3);
     assert!(seen().contains(&format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use")));
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     free_app(app);
 }

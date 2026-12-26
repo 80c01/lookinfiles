@@ -203,7 +203,7 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
     let mode = gtk::DropDown::from_strings(&["Notepad", "Vim", "Emacs"]);
     label.set_mnemonic_widget(Some(&mode));
     mode.set_tooltip_text(Some(s(tr_static("Keys of new editor tabs, and of the explorer and preview (the global mode of the status bar; -e on the command line)"))));
-    let current = settings_editor_of(app.default_editor_mode.get());
+    let current = settings_editor_of(app.editors.default_mode.get());
     for (i, &m) in MODES.iter().enumerate() {
         if m == current {
             mode.set_selected(i as u32);
@@ -254,7 +254,7 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 /// workspace (the preview shows line numbers for code only)
 fn apply_color_column(app: App) {
     let column = app.settings.get().color_column;
-    if let Some(view) = app.text_view.get().filter(diff_gutter::line_numbers) {
+    if let Some(view) = app.preview.text_view.get().filter(diff_gutter::line_numbers) {
         color_column::set(&view, column);
     }
     let set_all = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| {
@@ -265,12 +265,12 @@ fn apply_color_column(app: App) {
             }
         }
     };
-    set_all(&app.editors);
-    for i in 0..app.num_workspaces.get() {
-        if i == app.current_ws.get() {
+    set_all(&app.editors.tabs);
+    for i in 0..app.workspaces.count.get() {
+        if i == app.workspaces.current.get() {
             continue;
         }
-        set_all(&app.workspaces[i as usize].editors);
+        set_all(&app.workspaces.layouts[i as usize].editors);
     }
 }
 
@@ -553,13 +553,13 @@ fn ensure_lsp_ini() -> std::path::PathBuf {
 
 /// The global mode and the mode of new editor tabs become mode
 fn apply_editor_mode(app: App, mode: EditorMode) {
-    if mode == app.default_editor_mode.get() {
+    if mode == app.editors.default_mode.get() {
         return;
     }
     // Same as picking the global mode in the top bar
-    app.default_editor_mode.set(mode);
-    app.nav_prefix.set(NavPrefix::None);
-    app.nav_recenter_step.set(0);
+    app.editors.default_mode.set(mode);
+    app.nav.prefix.set(NavPrefix::None);
+    app.nav.recenter_step.set(0);
     search_mode_changed(app);
     app_emit(app, AppEvent::ChromeChanged);
 }
@@ -663,7 +663,7 @@ impl Preferences {
 /// Show the dialog (section: the page shown, None: the last one) and wait
 /// for its answer
 pub fn show(app: App, section: Option<&str>) {
-    let Some(window) = app.window.get() else { return };
+    let Some(window) = app.frame.window.get() else { return };
     if app_dialog::is_open(&window) {
         return;
     }

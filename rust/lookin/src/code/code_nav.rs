@@ -284,7 +284,7 @@ fn on_preview_click(
 /// Ctrl+Click in the read-only preview of a source file: open the file in
 /// an editor tab at the place clicked, then go to the definition there
 pub fn code_nav_attach_preview(app: App, message: CodeNavMessageFunc) {
-    let Some(view) = app.text_view.get() else { return };
+    let Some(view) = app.preview.text_view.get() else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(gdk::BUTTON_PRIMARY);
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);

@@ -51,12 +51,12 @@ fn folder() -> PathBuf {
 
 /// The preview notebook
 fn preview() -> Notebook {
-    to(app().notebook.get().unwrap())
+    to(app().frame.notebook.get().unwrap())
 }
 
 /// The notebook of the editor panel
 fn panel() -> Notebook {
-    to(app().editor_notebook.get().expect("the editor panel"))
+    to(app().editors.notebook.get().expect("the editor panel"))
 }
 
 /// t's page is the current, movable page of nb (the real editor notebooks)
@@ -90,18 +90,18 @@ fn setup() {
     write_file("notebook.json", IPYNB_TEST_DOC);
     let app = app_new();
     APP.set(Some(app));
-    app.base_dir.set(Some(folder().to_str().unwrap().as_bytes()));
-    app.editor_tagbar_width.set(180);
-    app.num_workspaces.set(2);
+    app.explorer.base_dir.set(Some(folder().to_str().unwrap().as_bytes()));
+    app.editors.tagbar_width.set(180);
+    app.workspaces.count.set(2);
     let win = Window::new();
     win.set_default_size(800, 600);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let nb = new_notebook(app);
     // (its tabs left empty warn under Xvfb: GtkGizmo's min height -3)
     nb.set_show_tabs(false);
     let editor_box = gtk4::Box::new(Orientation::Horizontal, 0);
     editor_box.set_visible(false);
-    app.editor_box.set(Some(editor_box.upcast_ref()));
+    app.editors.panel.set(Some(editor_box.upcast_ref()));
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     bx.append(&nb);
     bx.append(&editor_box);
@@ -216,9 +216,9 @@ fn open() {
     let e = open_tab("empty.ipynb", Some("Given.ipynb"), true);
     assert_calls("");
     assert_page_in(&e, &panel()); // in the editor panel, then shown
-    assert!(Some(parent(panel())) == app.editor_box.get());
-    assert!(visible(app.editor_box.get().unwrap()));
-    assert!(app.editor_dedicated.get());
+    assert!(Some(parent(panel())) == app.editors.panel.get());
+    assert!(visible(app.editors.panel.get().unwrap()));
+    assert!(app.editors.dedicated.get());
     assert_eq!(e.views.len(), 1); // one empty code cell
     assert_eq!(label_text(e.info.w()), "1 cell");
     assert_eq!(preview().n_pages(), 1);
@@ -227,7 +227,7 @@ fn open() {
     let e2 = open_tab("empty2.ipynb", None, false);
     assert_page_in(&e2, &panel());
     assert_eq!(panel().n_pages(), 2);
-    assert_eq!(app.ipynb_pages.len(), 3);
+    assert_eq!(app.pages.ipynb.len(), 3);
     teardown();
 }
 
@@ -368,7 +368,7 @@ fn untitled() {
         assert!(page_is_movable(root(&u).upcast_ref()));
     }
     assert_eq!(nb.current_page(), Some(2));
-    assert!(!visible(app.editor_box.get().unwrap())); // the preview notebook's: no panel
+    assert!(!visible(app.editors.panel.get().unwrap())); // the preview notebook's: no panel
     let t = tab_at(nb, 0);
     assert!(t.path.is_none());
     assert_eq!(t.dir.string().as_deref(), folder().to_str());
@@ -376,12 +376,12 @@ fn untitled() {
     assert!(tooltip(t.tab_label.w()).is_none());
     assert_eq!(t.views.len(), 1);
     // Workspaces: the tabs kept while another shows
-    let ws = &app.workspaces[0];
-    ipynb_tab_workspace_hidden(&app.notebook, ws);
+    let ws = &app.workspaces.layouts[0];
+    ipynb_tab_workspace_hidden(&app.frame.notebook, ws);
     assert_eq!(nb.n_pages(), 0);
     assert_eq!(ws.ipynb_pages.len(), 3);
     assert!(tab_of_widget(&ws.ipynb_pages.snapshot()[0]).is_some_and(|p| Rc::ptr_eq(&p, &t)));
-    ipynb_tab_workspace_shown(&app.notebook, ws);
+    ipynb_tab_workspace_shown(&app.frame.notebook, ws);
     assert!(ws.ipynb_pages.is_empty());
     assert_eq!(nb.n_pages(), 3);
     assert!(Rc::ptr_eq(&tab_at(nb, 0), &t));
@@ -389,7 +389,7 @@ fn untitled() {
     ipynb_tab_set_tagbar_shown(app, true);
     assert!(t.tagbar_shown());
     assert!(ipynb_tab_tagbar_list(root(&t).upcast_ref()).is_some());
-    assert!(ipynb_tab_tagbar_list(&app.notebook.widget().unwrap()).is_none());
+    assert!(ipynb_tab_tagbar_list(&app.frame.notebook.widget().unwrap()).is_none());
     ipynb_tab_set_tagbar_shown(app, false);
     assert!(!t.tagbar_shown());
     // Closing the page shown (nothing to save)
@@ -400,13 +400,13 @@ fn untitled() {
     assert_eq!(nb.n_pages(), 2);
     assert_eq!(tab_at(nb, 0).name.string().as_deref(), Some("Untitled.ipynb"));
     assert_eq!(tab_at(nb, 1).name.string().as_deref(), Some("Untitled3.ipynb"));
-    assert_eq!(app.ipynb_pages.len(), 2);
+    assert_eq!(app.pages.ipynb.len(), 2);
     // A workspace removed: its tabs go
     ipynb_tab_workspace_removed(app, ws);
     assert_eq!(nb.n_pages(), 0);
     assert!(ws.ipynb_pages.is_empty());
     spin(30);
-    assert_eq!(app.ipynb_pages.len(), 0);
+    assert_eq!(app.pages.ipynb.len(), 0);
     assert!(!ipynb_tab_close_shown(app));
     teardown();
 }

@@ -151,8 +151,8 @@ fn setup(list: &[Answer], base_dir: Option<&str>) -> World {
     let win = Window::new();
     win.set_child(Some(&window_overlay_new(Some(Label::new(Some("x")).upcast_ref()))));
     win.present();
-    app.window.set(Some(&win));
-    app.base_dir.set(base_dir.map(str::as_bytes));
+    app.frame.window.set(Some(&win));
+    app.explorer.base_dir.set(base_dir.map(str::as_bytes));
     World { app, win }
 }
 
@@ -228,7 +228,7 @@ fn answering<R>(w: &World, f: impl FnOnce() -> R) -> R {
 }
 
 fn msg(w: &World, ok: &str, cancel: Option<&str>) -> bool {
-    answering(w, || bookmark_message(&w.app.window, "Title", "Text", ok, cancel))
+    answering(w, || bookmark_message(&w.app.frame.window, "Title", "Text", ok, cancel))
 }
 
 fn message() {

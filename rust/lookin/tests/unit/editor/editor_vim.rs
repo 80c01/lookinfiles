@@ -176,7 +176,7 @@ fn add_view(w: &World, window: bool) {
     w.bx.append(&holder);
     w.bx.append(&part!(st.vim_box));
     w.views.borrow_mut().push((holder, tab_label));
-    list_push(&w.app.editors, t);
+    list_push(&w.app.editors.tabs, t);
 }
 
 /// The label of a tab: its icon, its name
@@ -194,12 +194,12 @@ fn holder(w: &World, i: usize) -> gtk4::Box {
 
 fn world_new(path: Option<&'static str>, text: &str) -> Rc<World> {
     let app = app_new();
-    app.base_dir.set(Some(b"/base"));
+    app.explorer.base_dir.set(Some(b"/base"));
     app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next_panel));
     app_events_subscribe(app, AppEvent::FocusPrevPanel, Some(on_prev_panel));
     app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files_changed));
     let win = Window::new();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     let buffer = source_buffer(); // a split's view shares it
@@ -226,7 +226,7 @@ fn world_new(path: Option<&'static str>, text: &str) -> Rc<World> {
 fn in_panel(w: &World) -> Notebook {
     w.win.set_default_size(1000, 700);
     let panel = gtk4::Box::new(Orientation::Vertical, 0);
-    w.app.editor_box.set(Some(panel.upcast_ref()));
+    w.app.editors.panel.set(Some(panel.upcast_ref()));
     w.bx.prepend(&panel);
     let nb = Notebook::new();
     panel.append(&nb);
@@ -239,7 +239,7 @@ fn in_panel(w: &World) -> Notebook {
 }
 
 fn made_view(w: &World) -> Option<Tab> {
-    list_tabs(&w.app.editors).into_iter().find(|t| !w.tab.iter().any(|own| Rc::ptr_eq(own, t)))
+    list_tabs(&w.app.editors.tabs).into_iter().find(|t| !w.tab.iter().any(|own| Rc::ptr_eq(own, t)))
 }
 
 /// The mappings of the vimrc; a key that may start one waits, then is typed
@@ -285,8 +285,8 @@ fn world_free(w: &World) {
     THE_WORLD.set(None); // (no dialog to answer any more)
     w.win.destroy();
     while iterate(false) {}
-    w.app.editors.borrow_mut().clear();
-    w.app.base_dir.clear();
+    w.app.editors.tabs.borrow_mut().clear();
+    w.app.explorer.base_dir.clear();
 }
 
 /// The tab now dir/name, written with text and not modified; the file removed
@@ -344,15 +344,15 @@ fn idle_asking(w: &World) {
     let t = &w.tab[0];
     let modified = w.buffer.is_modified();
     let is_buffer = t.is_buffer.get();
-    let editors = w.app.editors.take();
+    let editors = w.app.editors.tabs.take();
     if editors.iter().any(|e| Rc::ptr_eq(e, t)) {
-        list_push(&w.app.editors, t);
+        list_push(&w.app.editors.tabs, t);
     }
     w.buffer.set_modified(true);
     t.is_buffer.set(false);
     wait_for(Duration::from_secs(2), || EVENTS.with(|e| e.borrow().contains("[close ")));
     while iterate(false) {}
-    *w.app.editors.borrow_mut() = editors;
+    *w.app.editors.tabs.borrow_mut() = editors;
     t.is_buffer.set(is_buffer);
     w.buffer.set_modified(modified);
 }
@@ -1004,10 +1004,10 @@ fn files() {
     events_are("[close a.txt]");
     // closed in the meantime: nothing
     ex(w, "q");
-    list_remove(&w.app.editors, &t);
+    list_remove(&w.app.editors.tabs, &t);
     idle();
     events_are("");
-    list_push(&w.app.editors, &t);
+    list_push(&w.app.editors.tabs, &t);
     // wq / x
     ex(w, "x");
     idle_asking(w);
@@ -1092,10 +1092,10 @@ fn files() {
     idle();
     events_are("");
     ex(w, "split");
-    list_remove(&w.app.editors, &t);
+    list_remove(&w.app.editors.tabs, &t);
     idle();
     events_are("");
-    list_push(&w.app.editors, &t);
+    list_push(&w.app.editors.tabs, &t);
     // only (the real editor_close_other_views()): none; two views made by
     // the editor, closed
     vecho(&t, Some(""));
@@ -1104,7 +1104,7 @@ fn files() {
     echo_is(w, "Already only one window", false);
     editor::add_view(w.app, &t, &nb);
     editor::add_view(w.app, &t, &nb);
-    assert_eq!(w.app.editors.borrow().len() as u32, 3);
+    assert_eq!(w.app.editors.tabs.borrow().len() as u32, 3);
     grab(&t); // (the engine back in t0's view)
     w.app.set_last_focused(Some(&t));
     vecho(&t, Some(""));
@@ -1162,7 +1162,7 @@ fn other_tab(app: App, path: Option<&str>, name: &str, text: &str) -> (Tab, Text
     let l = tab_label_new();
     t.buffer.set(Some(&b));
     t.tab_label.set(Some(l.upcast_ref()));
-    list_push(&app.editors, &t);
+    list_push(&app.editors.tabs, &t);
     (t, b, l)
 }
 
@@ -1196,9 +1196,9 @@ fn all_tabs() {
     ex(w, "qall");
     echo_is(w, "E162: No write since last change for buffer \"c.txt\" (add ! to override)", true);
     while iterate(false) {}
-    assert_eq!(app.editors.borrow().len(), 3);
-    list_remove(&app.editors, &b.0);
-    list_remove(&app.editors, &c.0);
+    assert_eq!(app.editors.tabs.borrow().len(), 3);
+    list_remove(&app.editors.tabs, &b.0);
+    list_remove(&app.editors.tabs, &c.0);
     events_clear();
     world_free(w);
     let _ = std::fs::remove_file(dir.join("a.txt"));

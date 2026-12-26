@@ -14,8 +14,9 @@ pub enum NavStyle {
 }
 
 /// The keys typed so far of a sequence
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum NavPrefix {
+    #[default]
     None,
     G,
     Z,

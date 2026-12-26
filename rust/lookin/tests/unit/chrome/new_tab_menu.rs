@@ -58,23 +58,23 @@ fn settle() {
 
 fn world_new() -> World {
     let app = app_new();
-    app.num_workspaces.set(1);
-    app.default_editor_mode.set(EditorMode::Emacs);
+    app.workspaces.count.set(1);
+    app.editors.default_mode.set(EditorMode::Emacs);
     app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(&text));
-    app.buffer.set(Some(&text.buffer()));
+    app.preview.text_view.set(Some(&text));
+    app.preview.buffer.set(Some(&text.buffer()));
     let viewer = viewer_box(app);
     label_page(&notebook(app), "preview", "Preview");
     viewer.append(&text);
     let editors = gtk4::Box::new(Orientation::Vertical, 0);
-    app.editor_box.set(Some(editors.upcast_ref()));
+    app.editors.panel.set(Some(editors.upcast_ref()));
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     bx.append(&viewer);
     bx.append(&editors);
     let win = window(window_overlay_new(Some(bx.upcast_ref())));
     win.set_default_size(900, 700);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     settle();
     World { app, win, editors }
 }
@@ -133,8 +133,8 @@ fn menu() {
     drop(menu);
     settle();
     assert!(menu_of(&plus).is_none());
-    assert_eq!(app.editors.borrow().len(), 1);
-    let tab = app.editors.borrow()[0].clone();
+    assert_eq!(app.editors.tabs.borrow().len(), 1);
+    let tab = app.editors.tabs.borrow()[0].clone();
     assert_eq!(tab.mode.get(), EditorMode::Emacs);
     assert!(nb.page_num(&tab.container.get().unwrap()).is_some());
     // Applications: the Applications tab in that notebook
@@ -174,6 +174,6 @@ fn editor_notebooks() {
     w.editors.remove(&enb);
     click(child(&menu, 1));
     settle();
-    assert!(app.editors.borrow().is_empty());
+    assert!(app.editors.tabs.borrow().is_empty());
     world_free(w);
 }

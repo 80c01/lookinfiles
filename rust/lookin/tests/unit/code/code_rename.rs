@@ -82,11 +82,11 @@ fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&st
     app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
     let tab = buffer_tab(None, path.to_str().unwrap(), content);
     cursor_at_line(&tab, line, offset);
-    list_set(&app.editors, std::slice::from_ref(&tab));
+    list_set(&app.editors.tabs, std::slice::from_ref(&tab));
     let win = keep(Window::new());
     win.set_default_size(800, 600);
     win.set_child(Some(&window_overlay_new(Some(Label::new(Some("editor")).upcast_ref()))));
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     win.present();
     log_clear();
     fake_lsp::reset();
@@ -103,7 +103,7 @@ fn world_free(w: World) {
     spin(20);
     w.win.destroy();
     spin(20);
-    w.app.editors.borrow_mut().clear();
+    w.app.editors.tabs.borrow_mut().clear();
     notice_clear(w.app);
     app_events_free(w.app);
 }

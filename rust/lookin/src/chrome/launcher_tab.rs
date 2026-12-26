@@ -227,7 +227,7 @@ impl LauncherTab {
                 open_untitled(app, Some(&nb), EditorMode::Orgmode, None);
             }
             LaunchKind::Markdown => {
-                open_untitled(app, Some(&nb), app.default_editor_mode.get(), Some(b".md"));
+                open_untitled(app, Some(&nb), app.editors.default_mode.get(), Some(b".md"));
             }
             LaunchKind::Vim => {
                 open_untitled(app, Some(&nb), EditorMode::Vim, None);
@@ -505,14 +505,14 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
 }
 
 pub fn launcher_tab_close_shown(app: App) -> bool {
-    let mut w = app.window.get().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
+    let mut w = app.frame.window.get().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
     let mut lt = None;
     while let (Some(cur), None) = (w.clone(), &lt) {
         lt = tab_of(&cur);
         w = cur.parent();
     }
     if lt.is_none() {
-        if let Some(nb) = app.notebook.get() {
+        if let Some(nb) = app.frame.notebook.get() {
             if let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) {
                 lt = tab_of(&page).filter(|_| page.is_mapped());
             }
@@ -567,11 +567,11 @@ pub fn launcher_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &Virtua
 }
 
 pub fn launcher_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
-        for page in preview_pages(&app.notebook) {
+        for page in preview_pages(&app.frame.notebook) {
             drop(detach_page(page));
         }
     }

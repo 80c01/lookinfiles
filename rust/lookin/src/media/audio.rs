@@ -49,7 +49,7 @@ pub fn audio_preview_ready(app: App) -> bool {
 
 /// The preview pane's stack
 pub(crate) fn preview_stack(app: App) -> Option<gtk4::Stack> {
-    app.preview_stack.get()
+    app.preview.stack.get()
 }
 
 /// The viewer's text view and buffer
@@ -160,7 +160,7 @@ fn label_new(text: &str, name: &str) -> gtk4::Label {
     label
 }
 
-/// Initialize audio preview widgets inside app->preview_stack
+/// Initialize audio preview widgets inside app.preview.stack
 pub fn audio_preview_init(app: App) {
     let Some(stack) = preview_stack(app) else { return };
     crate::gtk_glue::adopt();
@@ -405,7 +405,7 @@ pub(crate) fn raw_header(
         stack.set_visible_child_name("text");
     }
 
-    viewer_language(app.buffer.get().as_ref(), None, None);
+    viewer_language(app.preview.buffer.get().as_ref(), None, None);
     let (view, _) = viewer_text(app);
     view_monospace(&view, true);
     view.set_wrap_mode(gtk4::WrapMode::None);
@@ -528,18 +528,18 @@ fn on_audio_tags_ready(
     a.update_metadata_label(Some(&a.stream));
 }
 
-/// app->preview_cancellable cancelled and dropped (`app` an AppData)
+/// app.preview.cancellable cancelled and dropped (`app` an AppData)
 pub(crate) fn cancel_preview(app: App) {
-    if let Some(c) = app.preview_cancellable.take() {
+    if let Some(c) = app.preview.cancellable.take() {
         c.cancel();
     }
 }
 
-/// A new app->preview_cancellable (the previous one cancelled)
+/// A new app.preview.cancellable (the previous one cancelled)
 pub(crate) fn new_preview_cancellable(app: App) -> gtk4::gio::Cancellable {
     cancel_preview(app);
     let cancellable = gtk4::gio::Cancellable::new();
-    app.preview_cancellable.set(Some(cancellable.clone())); // it keeps the reference;
+    app.preview.cancellable.set(Some(cancellable.clone())); // it keeps the reference;
     cancellable
 }
 

@@ -322,17 +322,17 @@ pub(crate) unsafe fn main_window_build(
     subscribe(app, AppEvent::ShowWelcome, welcome_tab_show);
     subscribe(app, AppEvent::RunDeepSearch, deep_search_request_run);
     subscribe(app, AppEvent::AddBookmark, bookmarks_add_requested);
-    app.window.set(Some(window.upcast_ref()));
-    app.main_loop.set(Some(main_loop));
-    app.buffer.set(Some(&text_view.buffer())); // held by the text view
+    app.frame.window.set(Some(window.upcast_ref()));
+    app.frame.main_loop.set(Some(main_loop));
+    app.preview.buffer.set(Some(&text_view.buffer())); // held by the text view
     latex_sync_init(app);
     #[cfg(have_gsv)]
     crate::theme::text_style::vscode_scheme(&text_view.buffer(), &text_view);
-    app.default_editor_mode.set(default_editor_mode);
+    app.editors.default_mode.set(default_editor_mode);
     crate::chrome::preferences::preferences_apply_startup(app, prefs);
-    app.base_dir.set(Some(start_dir));
-    app.start_dir.set(Some(&crate::glib::canonicalize_filename(start_dir, None)));
-    app.term_scroll.set(Some(term_scroll.upcast_ref()));
+    app.explorer.base_dir.set(Some(start_dir));
+    app.explorer.start_dir.set(Some(&crate::glib::canonicalize_filename(start_dir, None)));
+    app.frame.terminal.set(Some(term_scroll.upcast_ref()));
     #[cfg(have_vte)]
     {
         terminal_init(app, Some(&term_scroll));
@@ -345,15 +345,15 @@ pub(crate) unsafe fn main_window_build(
     layouts_btn.add_css_class("status-pill");
     // SAFETY (both buttons): the application, alive as long as its widgets
     layouts_btn.connect_clicked(move |_| layout_switcher::layout_switcher_show(app));
-    app.layouts_btn.set(Some(layouts_btn.upcast_ref()));
+    app.workspaces.button.set(Some(layouts_btn.upcast_ref()));
     // Top-bar gear button
     let prefs_btn = icon_button("applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
     prefs_btn.add_css_class("status-pill");
     prefs_btn.connect_clicked(move |_| crate::chrome::preferences::preferences_show(app, None));
     // The tree lives as long as the program: the application only points at it
     std::mem::forget(explorer.clone());
-    app.tree.set(Some(explorer.upcast_ref()));
-    app.tree_view.set(Some(tree_view.upcast_ref()));
+    app.explorer.tree.set(Some(explorer.upcast_ref()));
+    app.explorer.tree_view.set(Some(tree_view.upcast_ref()));
     window.connect_is_active_notify(move |w| {
         if w.is_active() {
             fs_watch_git_changed(app);
@@ -375,7 +375,7 @@ pub(crate) unsafe fn main_window_build(
     profile::mark("explorer views");
     populate_tree(app, start_dir, false, SortMode::Name);
     profile::mark("tree");
-    app.text_view.set(Some(&text_view));
+    app.preview.text_view.set(Some(&text_view));
     crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
     code_nav_attach_preview(app, Some(EditorTab::mode_message)); // Ctrl+Click in source previews
     latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
@@ -390,9 +390,9 @@ pub(crate) unsafe fn main_window_build(
     app_emit(app, AppEvent::ChromeChanged);
     profile::mark("top bar");
 
-    app.notebook.set(Some(&notebook));
+    app.frame.notebook.set(Some(&notebook));
     focus_route::attach_notebook(app, &notebook);
-    app.preview_stack.set(Some(&preview_stack));
+    app.preview.stack.set(Some(&preview_stack));
     preview_busy_attach(app, &preview_page);
     // Column line over code previews; minimap then headings beside the
     // text, as in editors
@@ -429,7 +429,7 @@ pub(crate) unsafe fn main_window_build(
     monitor_directory(app);
 
     let id = explorer.connect_selection_changed(move |tree| on_selection_changed(app, tree));
-    app.selection_changed_id.replace(Some(id)); // kept to block it
+    app.explorer.selection_changed_id.replace(Some(id)); // kept to block it
     explorer.connect_row_toggled(move |_, row, expanded| on_tree_row_toggled(app, row, expanded));
     explorer.connect_row_activated(move |_, row| on_row_activated(app, row));
 
@@ -450,10 +450,10 @@ pub(crate) unsafe fn main_window_build(
         #[strong]
         pressed_row,
         move |_, _, _, _| {
-            if let Some(tree_view) = app.tree_view.get() {
+            if let Some(tree_view) = app.explorer.tree_view.get() {
                 tree_view.grab_focus();
             }
-            if app.tree.is_set() {
+            if app.explorer.tree.is_set() {
                 pressed_row.set(tree_nav_selected_row(app).as_ref());
             }
         }
@@ -462,7 +462,7 @@ pub(crate) unsafe fn main_window_build(
     // preview back in front all the same
     tree_click_ctrl.connect_released(move |_, n_press, _, _| {
         let pressed = pressed_row.upgrade();
-        if n_press != 1 || !app.tree.is_set() || pressed.is_none() {
+        if n_press != 1 || !app.explorer.tree.is_set() || pressed.is_none() {
             return;
         }
         if tree_nav_selected_row(app) == pressed {
@@ -511,14 +511,14 @@ pub(crate) unsafe fn main_window_build(
     }
     ui::wire_focus_tracking(app);
 
-    app.left_vbox.set(Some(left_vbox.upcast_ref()));
-    app.main_paned.set(Some(&main_paned));
-    app.viewer_box.set(Some(viewer_box.upcast_ref()));
-    app.editor_paned.set(Some(&editor_paned));
-    app.editor_box.set(Some(editor_box.upcast_ref()));
-    app.editor_notebook.set(Some(&editor_notebook));
+    app.explorer.panel.set(Some(left_vbox.upcast_ref()));
+    app.frame.main_paned.set(Some(&main_paned));
+    app.preview.panel.set(Some(viewer_box.upcast_ref()));
+    app.editors.paned.set(Some(&editor_paned));
+    app.editors.panel.set(Some(editor_box.upcast_ref()));
+    app.editors.notebook.set(Some(&editor_notebook));
     focus_route::attach_notebook(app, &editor_notebook);
-    app.editor_dedicated.set(false);
+    app.editors.dedicated.set(false);
     ui::layout_build(app, gtk4::Orientation::Horizontal);
     app_emit(app, AppEvent::ChromeChanged);
 
@@ -533,7 +533,7 @@ pub(crate) unsafe fn main_window_build(
     expand(&workspace_hbox);
     workspace_hbox.append(&overlay);
     workspace_hbox.append(&help_panel);
-    app.workspace_hbox.set(Some(workspace_hbox.upcast_ref()));
+    app.frame.hbox.set(Some(workspace_hbox.upcast_ref()));
 
     let outer_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     outer_vbox.append(&top_row);

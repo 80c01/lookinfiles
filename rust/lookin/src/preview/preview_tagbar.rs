@@ -243,7 +243,7 @@ impl PreviewTagbar {
         let rect = view.visible_rect();
         let (it, _) = view.line_at_y(rect.y() + 1);
         let top = it.line();
-        let current = self.app.preview_cancellable.get();
+        let current = self.app.preview.cancellable.get();
         if *self.jump_owner.borrow() != current {
             self.jump_line.set(-1); // another preview
         }
@@ -261,7 +261,7 @@ impl PreviewTagbar {
 
     fn go_to(&self, entry: &CodeOutlineEntry) {
         self.jump_line.set(entry.line);
-        self.jump_owner.replace(self.app.preview_cancellable.get());
+        self.jump_owner.replace(self.app.preview.cancellable.get());
         let Some(view) = self.view() else { return };
         let buffer = view.buffer();
         let it = buffer.iter_at_line(entry.line).unwrap_or_else(|| buffer.end_iter());
@@ -398,8 +398,8 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
     app.ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
     let (pane, paned) = OutlinePane::new(
         content,
-        move || app.editor_tagbar_width.get(),
-        move |w| app.editor_tagbar_width.set(w),
+        move || app.editors.tagbar_width.get(),
+        move |w| app.editors.tagbar_width.set(w),
         &tr("Reading the headings…"),
         callbacks(&pt.me, app),
     );
@@ -447,7 +447,7 @@ pub fn preview_tagbar_key(app: App, keyval: Key, state_mask: ModifierType) -> bo
         pt.chord_k.set(true);
         return true;
     }
-    if mods.is_empty() && keyval == Key::o && app.nav_prefix.get() == NavPrefix::None {
+    if mods.is_empty() && keyval == Key::o && app.nav.prefix.get() == NavPrefix::None {
         pt.toggle(true);
         return true;
     }

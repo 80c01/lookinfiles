@@ -40,12 +40,12 @@ struct World {
 }
 
 fn page(app: App) -> Widget {
-    app.sysmon_page.get().expect("the tab")
+    app.pages.sysmon.get().expect("the tab")
 }
 
 /// Workspace k of the AppData
 fn ws(app: App, k: usize) -> &'static VirtualLayout {
-    &app.workspaces[k]
+    &app.workspaces.layouts[k]
 }
 
 fn ws_page(app: App, k: usize) -> Option<Widget> {
@@ -55,21 +55,21 @@ fn ws_page(app: App, k: usize) -> Option<Widget> {
 fn world_new() -> World {
     let app = crate::support::app::app_new();
     let viewer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    app.viewer_box.set(Some(viewer.upcast_ref()));
+    app.preview.panel.set(Some(viewer.upcast_ref()));
     let nb = new_notebook(app);
     nb.set_vexpand(true);
     viewer.append(&nb);
     let label = |text| gtk4::Label::new(Some(text)).upcast::<Widget>();
     let help = label("help");
-    app.help_page.set(Some(&help));
+    app.pages.help.set(Some(&help));
     for (page, title) in [(label("preview"), "Preview"), (help, "Help"), (label("other"), "Other")] {
         nb.append_page(&page, Some(&label(title)));
     }
-    app.num_workspaces.set(2);
-    app.current_ws.set(0);
+    app.workspaces.count.set(2);
+    app.workspaces.current.set(0);
     let win = window(&viewer);
     win.set_default_size(1100, 800);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     World { app, win }
 }
 
@@ -115,7 +115,7 @@ fn open() {
     let w = world_new();
     let app = w.app;
     let n = &notebook(app);
-    let viewer = app.viewer_box.get().unwrap();
+    let viewer = app.preview.panel.get().unwrap();
     viewer.set_visible(false);
     assert!(!is_open(app));
     assert!(!close_shown(app)); // nothing to close
@@ -177,7 +177,7 @@ fn close() {
     n.set_current_page(Some(2));
     assert!(close_shown(app));
     assert!(!is_open(app));
-    assert!(app.sysmon_page.get().is_none());
+    assert!(app.pages.sysmon.get().is_none());
     assert_eq!(n.n_pages(), 3);
     // The close button: the header's last child
     show(app);

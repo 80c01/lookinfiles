@@ -121,20 +121,20 @@ fn free_app(app: App) {
     fs_watch_free(app); // twice: nothing
     preview_state::preview_state_free(app);
     app_events_free(app);
-    app.expanded_paths.borrow_mut().clear();
-    app.base_dir.clear();
+    app.explorer.expanded_paths.borrow_mut().clear();
+    app.explorer.base_dir.clear();
 }
 
 fn set_base(app: App, rel: Option<&str>) {
-    app.base_dir.set(rel.map(bytes).as_deref());
+    app.explorer.base_dir.set(rel.map(bytes).as_deref());
 }
 
 fn expand(app: App, rel: &str) {
-    app.expanded_paths.borrow_mut().insert(bytes(rel));
+    app.explorer.expanded_paths.borrow_mut().insert(bytes(rel));
 }
 
 fn remove_all_expanded(app: App) {
-    app.expanded_paths.borrow_mut().clear();
+    app.explorer.expanded_paths.borrow_mut().clear();
 }
 
 fn show(app: App, rel: Option<&str>, name: Option<&str>) {
@@ -154,7 +154,7 @@ fn folders() {
     expand(app, "w/a");
     expand(app, "w/gone"); // missing: pruned
     sync_directory_monitors(app);
-    assert_eq!(app.expanded_paths.borrow().len(), 1);
+    assert_eq!(app.explorer.expanded_paths.borrow().len(), 1);
     assert_events("");
     // An entry made: the files changed, once for several
     put("w/new.txt", "x");
@@ -216,12 +216,12 @@ fn preview() {
     watch(app, Some("p/shown.md"));
     put("p/shown.md", "changed");
     assert_events("GP");
-    assert!(!app.file_dirty.get());
+    assert!(!app.preview.file_dirty.get());
     // Its editor tab keeps the preview (Update Preview unchecked)
     let tab = tab_new(None, None);
     tab.path.set(Some(&bytes("p/shown.md")));
     tab.preview_paused.set(true);
-    list_push(&app.editors, &tab);
+    list_push(&app.editors.tabs, &tab);
     put("p/shown.md", "again");
     assert_events("G");
     tab.preview_paused.set(false);
@@ -271,7 +271,7 @@ fn preview() {
     show(app, Some("p/shown.md"), Some("shown.md"));
     put("p/shown.md", "z");
     assert_events("GP");
-    app.editors.borrow_mut().clear();
+    app.editors.tabs.borrow_mut().clear();
     tab.path.clear();
     drop(tab);
     free_app(app);
@@ -316,7 +316,7 @@ fn git() {
     schedule_refresh(app);
     assert_events("");
     // Asked twice, then freed: nothing runs later
-    app.file_dirty.set(true);
+    app.preview.file_dirty.set(true);
     show(app, Some("plain"), Some("plain"));
     fs_watch_git_changed(app);
     schedule_refresh(app);
@@ -324,6 +324,6 @@ fn git() {
     fs_watch_free(app);
     assert_events("");
     assert!(!fs_watch_has_state(app));
-    assert!(app.file_dirty.get());
+    assert!(app.preview.file_dirty.get());
     free_app(app);
 }

@@ -390,7 +390,7 @@ impl Palette {
 
 /// True when tab is still one of the application's editor tabs
 fn tab_alive(app: App, tab: &Tab) -> bool {
-    app.editors.borrow().iter().any(|t| Rc::ptr_eq(t, tab))
+    app.editors.tabs.borrow().iter().any(|t| Rc::ptr_eq(t, tab))
 }
 
 impl Palette {
@@ -523,7 +523,7 @@ fn palette_of(dialog: &AppDialog) -> Option<Rc<Palette>> {
 
 /// Show the palette over the application's window
 pub fn show(app: App) {
-    let Some(window) = app.window.get() else { return };
+    let Some(window) = app.frame.window.get() else { return };
     if app_dialog::is_open(&window) {
         return;
     }

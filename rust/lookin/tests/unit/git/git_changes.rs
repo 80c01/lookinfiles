@@ -43,7 +43,7 @@ fn on_status(_app: App) {
 }
 
 fn on_preview(app: App) {
-    let p = crate::support::text(&app.preview_request_path).as_deref().map(str::to_string);
+    let p = crate::support::text(&app.requests.preview_path).as_deref().map(str::to_string);
     PREVIEW.set(p);
 }
 
@@ -83,7 +83,7 @@ fn view() {
     let w = &c.widget();
     w.set_size_request(700, 700);
     let win = window(w);
-    app.window.set(Some(win.upcast_ref()));
+    app.frame.window.set(Some(win.upcast_ref()));
     let list = &nth::<gtk4::ListView>(w, 0);
     let sel: &gtk4::SingleSelection = &to::<gtk4::ListView>(&list).model().and_downcast().unwrap();
     set_root(&c, &root);
@@ -117,7 +117,7 @@ fn view() {
     let preview = PREVIEW.with_borrow(Clone::clone);
     assert!(preview.is_some());
     assert!(preview.unwrap().ends_with("new.txt"));
-    assert!(!app.preview_request_path.is_set());
+    assert!(!app.requests.preview_path.is_set());
     // Left on a file: its group selected
     sel.set_selected(3);
     assert!(key(list, gdk::GDK_KEY_Left, 0));

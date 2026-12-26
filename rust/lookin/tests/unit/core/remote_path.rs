@@ -176,13 +176,13 @@ fn connected_machines() {
     assert_eq!(display_parent(app, &m("/a")).as_deref(), Some("srv.example:~"));
 
     assert!(rp::active(app).is_none()); // no workspace machine
-    app.current_remote_id.set(Some(b"rem_1"));
+    app.explorer.remote_id.set(Some(b"rem_1"));
     let (am, name) = rp::active(app).expect("the workspace machine");
     assert_eq!(name.as_deref(), Some(&b"srv.example"[..]));
     assert_eq!(am.host_bytes().as_deref(), Some(&b"srv.example"[..]));
-    app.current_remote_id.set(Some(b"rem_0")); // not connected
+    app.explorer.remote_id.set(Some(b"rem_0")); // not connected
     assert!(rp::active(app).is_none());
-    app.current_remote_id.set(None);
+    app.explorer.remote_id.set(None);
     on.borrow_mut().is_connected = false; // remote_free() would unmount it
     remote_free(app);
 }
@@ -267,7 +267,7 @@ fn edges() {
     let disk = disk_local(&blank, "/mnt/data").unwrap();
     assert_eq!(display_parent(app, &disk).as_deref(), Some("h.example:/mnt"));
     // The workspace machine needs a host
-    app.current_remote_id.set(Some(b"rem_b"));
+    app.explorer.remote_id.set(Some(b"rem_b"));
     blank.borrow_mut().set_host(Some(b""));
     assert!(rp::active(app).is_none());
 

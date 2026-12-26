@@ -40,12 +40,12 @@ fn world_new() -> World {
     let app = app_new();
     let bx = viewer_box(app);
     label_page(&notebook(app), "preview", "Preview");
-    app.num_workspaces.set(1);
+    app.workspaces.count.set(1);
     let win = window(&bx);
     win.set_default_size(1000, 700);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     let dir = tmp_dir("dsreq-XXXXXX");
-    app.base_dir.set(Some(b"/"));
+    app.explorer.base_dir.set(Some(b"/"));
     World { app, win, dir }
 }
 
@@ -55,7 +55,7 @@ fn world_free(w: World) {
     w.win.destroy();
     spin(50);
     let _ = std::fs::remove_dir(&w.dir);
-    w.app.base_dir.clear();
+    w.app.explorer.base_dir.clear();
 }
 
 fn s<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
@@ -72,7 +72,7 @@ fn run() {
     }
     let w = world_new();
     let app = w.app;
-    app.viewer_box.get().unwrap().set_visible(false);
+    app.preview.panel.get().unwrap().set_visible(false);
     let dir: Vec<u8> = w.dir.to_str().unwrap().into();
     let r = DeepSearchRequest {
         folder: Some(dir.clone()),
@@ -83,13 +83,13 @@ fn run() {
         before: Some(String::from("2030-01-01")),
         exclude: Some(String::from("/build")),
     };
-    app.deep_search_request.replace(Some(r));
+    app.requests.deep_search.replace(Some(r));
     deep_search_request_run(app);
     spin(100);
-    assert!(app.deep_search_page.is_set());
-    assert!(app.viewer_box.get().unwrap().get_visible());
+    assert!(app.pages.deep_search.is_set());
+    assert!(app.preview.panel.get().unwrap().get_visible());
     let nb = notebook(app);
-    assert_eq!(nb.current_page(), nb.page_num(&app.deep_search_page.get().unwrap()));
+    assert_eq!(nb.current_page(), nb.page_num(&app.pages.deep_search.get().unwrap()));
     let sv = read_saved(app);
     assert_eq!(s(&sv.folder), w.dir.to_str());
     assert!(!sv.use_current_folder);
@@ -108,7 +108,7 @@ fn run() {
     assert!(sv.one_filesystem);
     // Only a folder: the other criteria empty
     let bare = DeepSearchRequest { folder: Some(dir), ..Default::default() };
-    app.deep_search_request.replace(Some(bare.clone()));
+    app.requests.deep_search.replace(Some(bare.clone()));
     deep_search_request_run(app);
     spin(100);
     let sv = read_saved(app);
@@ -122,7 +122,7 @@ fn run() {
     assert_eq!(sv.kind, EntryFilter::Files);
     assert!(sv.hidden);
     // The request is left as it was
-    assert_eq!(*app.deep_search_request.borrow(), Some(bare));
+    assert_eq!(*app.requests.deep_search.borrow(), Some(bare));
     world_free(w);
 }
 
@@ -142,10 +142,10 @@ fn nothing() {
         exclude: Some(String::from("x")),
     };
     deep_search_request_run(app); // no request
-    assert!(!app.deep_search_page.is_set());
-    app.deep_search_request.replace(Some(r));
+    assert!(!app.pages.deep_search.is_set());
+    app.requests.deep_search.replace(Some(r));
     deep_search_request_run(app); // no folder;
     spin(30);
-    assert!(!app.deep_search_page.is_set());
+    assert!(!app.pages.deep_search.is_set());
     world_free(w);
 }

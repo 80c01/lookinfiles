@@ -66,7 +66,7 @@ struct GuideState {
 
 struct HelpGuide {
     app: App,
-    page: glib::WeakRef<gtk::Widget>, // the notebook page (app->help_page)
+    page: glib::WeakRef<gtk::Widget>, // the notebook page (app.pages.help)
     title: gtk::Label,                // header label: the title of the page shown
     back_btn: gtk::Button,
     forward_btn: gtk::Button,
@@ -103,11 +103,11 @@ fn lossy(b: &[u8]) -> String {
 // --- The application's raw widgets ---
 
 fn set_help_page(app: App, page: Option<&gtk::Widget>) {
-    app.help_page.set(page.as_ref().map(|p| p.upcast_ref()));
+    app.pages.help.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
 fn guide_state(app: App) -> Option<Rc<HelpGuide>> {
-    app.help_page.get().and_then(|p| rust_data::<_, HelpGuide>(&p, PAGE_KEY))
+    app.pages.help.get().and_then(|p| rust_data::<_, HelpGuide>(&p, PAGE_KEY))
 }
 
 fn is_results(page: Option<&[u8]>) -> bool {
@@ -473,7 +473,7 @@ impl HelpGuide {
 }
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (app.help_page.get(), app.notebook.get()) else { return };
+    let (Some(closed), Some(nb)) = (app.pages.help.get(), app.frame.notebook.get()) else { return };
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_help_page(app, None);
@@ -497,8 +497,8 @@ impl HelpGuide {
         }
         let mut next = NavPrefix::None;
         let action = {
-            let action = app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
-            app.nav_prefix.set(next);
+            let action = app_nav_style(app).lookup(app.nav.prefix.get(), keyval, state, Some(&mut next));
+            app.nav.prefix.set(next);
             action
         };
         match action {
@@ -514,7 +514,7 @@ impl HelpGuide {
             NavAction::PanelPrev => app_emit(app, AppEvent::FocusPrevPanel),
             NavAction::TabClose => app_emit(app, AppEvent::CloseTab),
             NavAction::TabNext | NavAction::TabPrev => {
-                if let Some(nb) = app.notebook.get() {
+                if let Some(nb) = app.frame.notebook.get() {
                     focus_route::step_tab(app, &nb, if action == NavAction::TabNext { 1 } else { -1 }, true);
                 }
             }
@@ -548,7 +548,7 @@ impl HelpGuide {
             gdk::Key::L => self.step_history(1),
             gdk::Key::question => toggle_help_panel(app),
             gdk::Key::Escape => {
-                if app.help_window.get().is_some_and(|w| w.get_visible()) {
+                if app.frame.help_window.get().is_some_and(|w| w.get_visible()) {
                     toggle_help_panel(app);
                     return Stop;
                 }
@@ -582,11 +582,11 @@ fn header_button(
 /// Put the page in the notebook: after the Git tab and the result pages,
 /// before the editor tabs
 fn insert_page(app: App, hg: &HelpGuide) {
-    let (Some(nb), Some(page)) = (app.notebook.get(), hg.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.frame.notebook.get(), hg.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
     let git_page = git_tab_page(app);
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
-    let (refs, search) = (app.refs_page.get(), app.search_page.get());
+    let (refs, search) = (app.pages.refs.get(), app.pages.search.get());
     if refs.is_some() {
         after = after.max(num(refs));
     }
@@ -600,8 +600,8 @@ fn insert_page(app: App, hg: &HelpGuide) {
 
 /// Take the page out of the notebook with its tab (held by the value)
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let page = app.help_page.get()?;
-    let nb = app.notebook.get()?;
+    let page = app.pages.help.get()?;
+    let nb = app.frame.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -713,7 +713,7 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     if hg.is_some() {
         return hg;
     }
-    app.notebook.get()?;
+    app.frame.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -818,13 +818,13 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
         }
     }
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+    if let Some(viewer) = app.preview.panel.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(p)) = (app.notebook.get(), hg.page.upgrade()) {
+    if let (Some(nb), Some(p)) = (app.frame.notebook.get(), hg.page.upgrade()) {
         nb.set_current_page(nb.page_num(&p));
     }
     hg.view.grab_focus();
@@ -837,7 +837,7 @@ pub fn help_guide_is_open(app: App) -> bool {
 
 /// Close the Help tab when it is the page shown: whether it was
 pub fn help_guide_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (app.help_page.get(), app.notebook.get()) else { return false };
+    let (Some(page), Some(nb)) = (app.pages.help.get(), app.frame.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -858,16 +858,16 @@ pub fn help_guide_workspace_shown(app: App, ws: &VirtualLayout) {
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.help_page.take().expect("a page held");
     if let Some(hg) = rust_data::<_, HelpGuide>(&page, PAGE_KEY) {
-        if app.notebook.get().is_some() && !app.help_page.is_set() {
+        if app.frame.notebook.get().is_some() && !app.pages.help.is_set() {
             insert_page(app, &hg);
         }
     }
 }
 
 pub fn help_guide_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.workspaces.current.get() >= 0
+        && app.workspaces.current.get() < app.workspaces.count.get()
+        && std::ptr::eq(ws, &app.workspaces.layouts[app.workspaces.current.get() as usize])
     {
         drop(detach_page(app));
     }

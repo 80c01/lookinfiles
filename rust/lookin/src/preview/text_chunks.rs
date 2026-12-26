@@ -120,7 +120,7 @@ fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
         let at_end = c.offset + bytes as i64 >= c.size;
         (text, bytes, at_end)
     };
-    let (Some(buffer), Some(view)) = (app.buffer.get(), app.text_view.get()) else { return };
+    let (Some(buffer), Some(view)) = (app.preview.buffer.get(), app.preview.text_view.get()) else { return };
     let mut len = text.len();
     // The file's final line break ends its last line (no empty line after)
     if at_end {
@@ -179,7 +179,7 @@ fn load_next(app: App) {
 
 /// Watch the preview's scrolling (once, at startup)
 pub fn text_chunks_attach(app: App) {
-    let Some(view) = app.text_view.get() else { return };
+    let Some(view) = app.preview.text_view.get() else { return };
     if let Some(vadj) = view.vadjustment() {
         // Near the end of what is shown: load more
         vadj.connect_value_changed(move |adj| {

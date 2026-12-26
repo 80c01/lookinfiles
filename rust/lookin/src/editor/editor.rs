@@ -137,7 +137,7 @@ fn drop_kept(tab: &Tab) {
     drop(tab.ext.take::<KeptWidgets>());
 }
 
-/// app->editors with tab appended (add) or removed
+/// app.editors.tabs with tab appended (add) or removed
 fn editors_update(editors: &RefCell<Vec<Tab>>, tab: &Tab, add: bool) {
     if add {
         editors.borrow_mut().push(tab.clone());
@@ -156,7 +156,7 @@ fn new_buffer() -> gtk4::TextBuffer {
     buffer
 }
 
-/// The tabs of app->editors
+/// The tabs of app.editors.tabs
 fn tabs(app: App) -> Vec<Tab> {
     crate::editor::editor_defs::app_tabs(app)
 }
@@ -169,8 +169,8 @@ fn tab_of_child(app: App, child: &impl IsA<gtk4::Widget>) -> Option<Tab> {
 
 /// The workspace shown
 fn current_ws(app: App) -> Option<&'static VirtualLayout> {
-    let shown = app.current_ws.get();
-    (shown >= 0 && shown < app.num_workspaces.get()).then(|| &app.workspaces[shown as usize])
+    let shown = app.workspaces.current.get();
+    (shown >= 0 && shown < app.workspaces.count.get()).then(|| &app.workspaces.layouts[shown as usize])
 }
 
 fn set_last_focused(app: App, tab: Option<&Tab>) {
@@ -179,7 +179,7 @@ fn set_last_focused(app: App, tab: Option<&Tab>) {
 
 /// Whether nb is the preview notebook
 fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
-    app.notebook.get().as_ref() == Some(nb.upcast_ref())
+    app.frame.notebook.get().as_ref() == Some(nb.upcast_ref())
 }
 
 /// Show box (the editor panel or the viewer) when hidden
@@ -188,7 +188,7 @@ fn show_box(app: App, b: Option<gtk4::Widget>, dedicated: bool) {
     app_layout_begin(app);
     b.set_visible(true);
     if dedicated {
-        app.editor_dedicated.set(true);
+        app.editors.dedicated.set(true);
         if let Some(ws) = current_ws(app) {
             ws.editor_dedicated.set(true);
         }
@@ -199,10 +199,10 @@ fn show_box(app: App, b: Option<gtk4::Widget>, dedicated: bool) {
 
 /// The panel a new tab goes to shows
 fn show_target_panel(app: App) {
-    if app.editor_dedicated.get() {
-        show_box(app, app.editor_box.get(), true);
+    if app.editors.dedicated.get() {
+        show_box(app, app.editors.panel.get(), true);
     } else {
-        show_box(app, app.viewer_box.get(), false);
+        show_box(app, app.preview.panel.get(), false);
     }
 }
 
@@ -211,9 +211,9 @@ fn switch_to(app: App, t: &Tab) -> Tab {
     let t = &view_active(t); // split: the view in use
     let t_nb = tab_notebook(app, t);
     if !t_nb.as_ref().is_some_and(|nb| is_preview(app, nb)) {
-        show_box(app, app.editor_box.get(), false);
+        show_box(app, app.editors.panel.get(), false);
     } else {
-        show_box(app, app.viewer_box.get(), false);
+        show_box(app, app.preview.panel.get(), false);
     }
     if let (Some(nb), Some(c)) = (&t_nb, t.container()) {
         if let Some(page) = nb.page_num(&c) {
@@ -238,7 +238,7 @@ pub fn editor_toggle_line_numbers(app: App, tab: Option<&Tab>) {
 /// The current editor tab: the one focused last, else the one shown in the
 /// editor panel or the preview notebook, else the first one (None: none)
 pub fn editor_current(app: App) -> Option<Tab> {
-    if app.editors.borrow().is_empty() {
+    if app.editors.tabs.borrow().is_empty() {
         return None;
     }
     let all = tabs(app);
@@ -260,14 +260,14 @@ pub fn editor_current(app: App) -> Option<Tab> {
         let child = nb.current_page().and_then(|p| nb.nth_page(Some(p)))?;
         tab_of_child(app, &child)
     };
-    if app.editor_box.get().is_some_and(|b| b.get_visible()) {
+    if app.editors.panel.get().is_some_and(|b| b.get_visible()) {
         if let Some(t) = panel_notebooks(app).iter().find_map(&shown_tab) {
             return Some(t);
         }
     }
 
     // Pages other than editor tabs (Preview, Git, References) match no tab
-    if let Some(t) = app.notebook.get().as_ref().and_then(shown_tab) {
+    if let Some(t) = app.frame.notebook.get().as_ref().and_then(shown_tab) {
         return Some(t);
     }
 
@@ -388,7 +388,7 @@ pub fn open_dedicated(
 /// shows its file there (as saved; a LaTeX document: its PDF when built)
 fn show_tab_in_preview(app: App, tab: &Tab) {
     let Some(path) = tab.path() else { return };
-    if app.switching_ws.get()
+    if app.workspaces.switching.get()
         || !tab.updates_preview()
         || editor_preview_paused(app, Some(&path))
         || preview_path(app).as_deref() == Some(&path)
@@ -452,9 +452,9 @@ fn editor_tab_add_page(app: App, tab: &Tab, target_nb: &gtk4::Notebook) {
         tab.view_keep_handler(&buffer, id);
     }
 
-    editors_update(&app.editors, tab, true);
+    editors_update(&app.editors.tabs, tab, true);
     set_last_focused(app, Some(tab));
-    if let Some(b) = app.editor_box.get().filter(|_| app.editor_dedicated.get()) {
+    if let Some(b) = app.editors.panel.get().filter(|_| app.editors.dedicated.get()) {
         b.set_visible(true);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
@@ -500,13 +500,13 @@ pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
     };
     if kind.is_media() {
         // Images, PDFs, Videos, and Audio are previewed in the main viewer tab
-        if let Some(v) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+        if let Some(v) = app.preview.panel.get().filter(|v| !v.get_visible()) {
             app_layout_begin(app);
             v.set_visible(true);
             app_emit(app, AppEvent::ChromeChanged);
             app_emit(app, AppEvent::LayoutRebuilt);
         }
-        if let Some(nb) = app.notebook.get() {
+        if let Some(nb) = app.frame.notebook.get() {
             nb.set_current_page(Some(0));
         }
         return;
@@ -531,7 +531,7 @@ pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
         return;
     }
     let Some(meta) = full.and_then(|f| std::fs::metadata(crate::glib::path_from_bytes(f)).ok()) else {
-        viewer_cannot_read(&app.buffer, name);
+        viewer_cannot_read(&app.preview.buffer, name);
         return;
     };
     if meta.len() as i64 > EDIT_MAX_BYTES {
@@ -540,14 +540,14 @@ pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
         m.extend_from_slice(
             format!(" is too large to edit ({} bytes, limit {}) ]", meta.len() as i64, EDIT_MAX_BYTES).as_bytes(),
         );
-        viewer_message(&app.buffer, &m);
+        viewer_message(&app.preview.buffer, &m);
         return;
     }
 
     let full = full.unwrap_or_default();
     match gtk4::glib::file_get_contents(crate::glib::path_from_bytes(full)) {
         Ok(contents) => open_contents(app, name, full, &contents),
-        Err(_) => viewer_cannot_read(&app.buffer, name),
+        Err(_) => viewer_cannot_read(&app.preview.buffer, name),
     }
 }
 
@@ -583,7 +583,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
     // show it as one more, empty, line
     let final_break = text_encoding::final_break(text);
     let is_buffer = app_is_note(full);
-    let mode = if is_org_file(name.unwrap_or_default()) { EditorMode::Orgmode } else { app.default_editor_mode.get() };
+    let mode = if is_org_file(name.unwrap_or_default()) { EditorMode::Orgmode } else { app.editors.default_mode.get() };
     {
         let t = &tab;
         t.path.set(Some(full));
@@ -729,7 +729,7 @@ pub fn add_view(app: App, tab: &Tab, nb: &gtk4::Notebook) -> Option<Tab> {
 /// Close the other views of tab's file: how many closed
 pub fn editor_close_other_views(app: App, tab: &Tab) -> i32 {
     let mut closed = 0;
-    while let Some(t) = view_twin(&app.editors, tab) {
+    while let Some(t) = view_twin(&app.editors.tabs, tab) {
         editor_close(app, &t); // no question: tab keeps the changes
         closed += 1;
     }
@@ -820,7 +820,7 @@ pub fn editor_goto(app: App, path: &[u8], line: i32, index: i32) -> Option<Tab> 
 
 /// A page of notebook (an editor notebook or the preview) is shown
 pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: u32) {
-    let switching = app.switching_ws.get();
+    let switching = app.workspaces.switching.get();
 
     if !switching {
         if let Some(ws) = current_ws(app) {
@@ -835,7 +835,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: u32) {
                 continue;
             }
             editor_save_note(app, &t);
-            app.file_dirty.set(false);
+            app.preview.file_dirty.set(false);
             if !editor_preview_paused(app, viewed.as_deref()) {
                 app_emit(app, AppEvent::PreviewStale);
             }
@@ -876,7 +876,7 @@ pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
     if !tab.is_unsaved() {
         return true;
     }
-    if view_twin(&app.editors, tab).is_some() {
+    if view_twin(&app.editors.tabs, tab).is_some() {
         return true; // another view of the file keeps the changes
     }
     let window = app_window(app);
@@ -924,7 +924,7 @@ pub fn editor_close(app: App, tab: &Tab) {
         }
     }
 
-    editors_update(&app.editors, tab, false);
+    editors_update(&app.editors.tabs, tab, false);
     if app.last_focused().is_some_and(|t| Rc::ptr_eq(&t, tab)) {
         set_last_focused(app, None);
     }
@@ -939,10 +939,10 @@ pub fn editor_close(app: App, tab: &Tab) {
     }
 
     if current_ws(app).is_some() {
-        let editor_nb = app.editor_notebook.get();
+        let editor_nb = app.editors.notebook.get();
         let cur = match editor_nb {
-            Some(enb) if app.editor_box.get().is_some_and(|b| b.get_visible()) => num(enb.current_page()),
-            _ => app.notebook.get().map_or(0, |p| num(p.current_page())),
+            Some(enb) if app.editors.panel.get().is_some_and(|b| b.get_visible()) => num(enb.current_page()),
+            _ => app.frame.notebook.get().map_or(0, |p| num(p.current_page())),
         };
         if let Some(ws) = current_ws(app) {
             ws.notebook_page.set(cur.max(0));
@@ -961,7 +961,7 @@ pub fn editor_close(app: App, tab: &Tab) {
             if !is_viewed {
                 preview_state::set_file(app, Some(&closed_path), Some(crate::glib::basename(&closed_path)));
             }
-            app.file_dirty.set(false);
+            app.preview.file_dirty.set(false);
             app_emit(app, AppEvent::PreviewStale);
         }
     }
@@ -996,14 +996,14 @@ pub fn editor_close_current(app: App) {
 /// The editor tabs leave the window (their workspace is hidden): the
 /// content of the editor panel, returned
 pub fn detach_tabs(app: App) -> Option<gtk4::Widget> {
-    let window = app.window.ptr();
+    let window = app.frame.window.ptr();
     // At exit the window is gone with the panels AppData still points to
     let alive = window.is_null() || gtk4::Window::list_toplevels().iter().any(|w| w.as_ptr().cast() == window);
     if !alive {
         park_tabs(app);
         return None;
     }
-    if let Some(nb) = app.notebook.get() {
+    if let Some(nb) = app.frame.notebook.get() {
         // Only the editor tabs leave: Preview, Git and References stay
         for p in (0..nb.n_pages()).rev() {
             if nb.nth_page(Some(p)).is_some_and(|child| tab_of_child(app, &child).is_some()) {
@@ -1014,7 +1014,7 @@ pub fn detach_tabs(app: App) -> Option<gtk4::Widget> {
     // The dedicated panel keeps its notebooks, splits and tabs: the whole
     // content leaves the panel and belongs to the workspace until it returns
     let mut panel = None;
-    if let Some(editor_box) = app.editor_box.get().and_downcast::<gtk4::Box>() {
+    if let Some(editor_box) = app.editors.panel.get().and_downcast::<gtk4::Box>() {
         if let Some(child) = editor_box.first_child() {
             if let Some(root) = child.root() {
                 if root.focus().is_some_and(|f| f.is_ancestor(&child)) {
@@ -1032,10 +1032,10 @@ pub fn detach_tabs(app: App) -> Option<gtk4::Widget> {
 /// The tabs of the application leave it for the workspace shown, which owns
 /// them while it is hidden
 fn park_tabs(app: App) {
-    app.editor_notebook.clear();
-    let tabs = std::mem::take(&mut *app.editors.borrow_mut());
-    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-        *app.workspaces[app.current_ws.get() as usize].editors.borrow_mut() = tabs;
+    app.editors.notebook.clear();
+    let tabs = std::mem::take(&mut *app.editors.tabs.borrow_mut());
+    if app.workspaces.current.get() >= 0 && app.workspaces.current.get() < app.workspaces.count.get() {
+        *app.workspaces.layouts[app.workspaces.current.get() as usize].editors.borrow_mut() = tabs;
     }
 }
 
@@ -1043,7 +1043,7 @@ fn park_tabs(app: App) {
 /// content come back
 pub fn attach_tabs(app: App, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
     if let Some(panel) = &panel {
-        if let Some(b) = app.editor_box.get().and_downcast::<gtk4::Box>() {
+        if let Some(b) = app.editors.panel.get().and_downcast::<gtk4::Box>() {
             b.append(panel);
         }
         // A page closed while the workspace was hidden (a canvas) may have
@@ -1056,19 +1056,19 @@ pub fn attach_tabs(app: App, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
     }
     drop(panel);
     let first = panel_notebooks(app).into_iter().next();
-    app.editor_notebook.set(first.as_ref().map(|n| n.upcast_ref()));
+    app.editors.notebook.set(first.as_ref().map(|n| n.upcast_ref()));
 
-    let preview = app.notebook.ptr();
+    let preview = app.frame.notebook.ptr();
     for tab in &editors {
         if tab.tab_label.is_set() && tab.nb.ptr() == preview {
-            if let (Some(nb), Some(c)) = (app.notebook.get(), tab.container()) {
+            if let (Some(nb), Some(c)) = (app.frame.notebook.get(), tab.container()) {
                 nb.append_page(&c, tab.tab_label.get().as_ref());
                 page_set_draggable(&nb, &c);
             }
         }
         tab_minimap_update(tab);
     }
-    *app.editors.borrow_mut() = editors;
+    *app.editors.tabs.borrow_mut() = editors;
     update_panel_visibilities(app);
 }
 
@@ -1108,7 +1108,7 @@ pub fn editor_free_tabs(app: App, editors: Vec<Tab>, detach_first: bool) {
         tab.container.clear();
         tab.tab_label.clear();
         drop_kept(&tab);
-        editors_update(&app.editors, &tab, false);
+        editors_update(&app.editors.tabs, &tab, false);
         tab_finish(&tab);
     }
 }
@@ -1134,7 +1134,7 @@ fn movable_current_page(nb: Option<&gtk4::Notebook>) -> Option<gtk4::Widget> {
 fn dock_page_to_keep(app: App, dedicated: bool) -> Option<gtk4::Widget> {
     let nb = focus_route::get(app).notebook;
     if let Some(nb) = &nb {
-        let from_panel = app.editor_box.get().is_some_and(|b| nb.is_ancestor(&b));
+        let from_panel = app.editors.panel.get().is_some_and(|b| nb.is_ancestor(&b));
         if if dedicated { is_preview(app, nb) } else { from_panel } {
             if let Some(page) = movable_current_page(Some(nb)) {
                 return Some(page);
@@ -1142,7 +1142,7 @@ fn dock_page_to_keep(app: App, dedicated: bool) -> Option<gtk4::Widget> {
         }
     }
     if dedicated {
-        if let Some(page) = movable_current_page(app.notebook.get().as_ref()) {
+        if let Some(page) = movable_current_page(app.frame.notebook.get().as_ref()) {
             return Some(page);
         }
     }
@@ -1155,7 +1155,7 @@ fn dock_page_to_keep(app: App, dedicated: bool) -> Option<gtk4::Widget> {
 /// Move the editor tabs and movable pages to the editor panel (dedicated)
 /// or to the preview notebook
 pub fn set_dedicated(app: App, dedicated: bool) {
-    let Some(preview) = app.notebook.get() else { return };
+    let Some(preview) = app.frame.notebook.get() else { return };
     app_emit(app, AppEvent::LayoutChanged);
     // Each move makes the moved tab current: keep the current one instead
     let keep_page = dock_page_to_keep(app, dedicated);
@@ -1206,7 +1206,7 @@ pub fn editor_set_dedicated(app: App, dedicated: bool) {
 }
 
 pub fn editor_toggle_dedicated(app: App) {
-    set_dedicated(app, !app.editor_dedicated.get());
+    set_dedicated(app, !app.editors.dedicated.get());
 }
 
 pub fn editor_save_all_buffers(app: App) {
@@ -1235,7 +1235,7 @@ pub fn update_preview_after_save(app: App, tab: &Tab) {
         preview_state_set_from_editor(app);
         fs_watch::watch_file(app, path.as_deref());
     }
-    app.file_dirty.set(false);
+    app.preview.file_dirty.set(false);
     app_emit(app, AppEvent::PreviewStale);
     app_emit(app, AppEvent::StatusChanged);
     latex_build_saved(app, path.as_deref());

@@ -36,22 +36,22 @@ pub fn setup(app: App) {
     setenv("TERM_SPY_LOG", log.to_str().unwrap());
     script(&dir, "shell", "#!/bin/sh\nprintf '%s\\n' \"$PWD\" >> \"$TERM_SPY_LOG\"\nexec cat > /dev/null\n");
     setenv("SHELL", dir.join("shell").to_str().unwrap());
-    let own = (!app.term_scroll.is_set()).then(gtk4::ScrolledWindow::new);
+    let own = (!app.frame.terminal.is_set()).then(gtk4::ScrolledWindow::new);
     if let Some(panel) = &own {
-        app.term_scroll.set(Some(panel.upcast_ref()));
+        app.frame.terminal.set(Some(panel.upcast_ref()));
     }
-    if app.num_workspaces.get() < 1 {
-        app.num_workspaces.set(1);
+    if app.workspaces.count.get() < 1 {
+        app.workspaces.count.set(1);
     }
     // The panel exists with VTE only (terminal/terminal.rs)
     #[cfg(have_vte)]
     {
-        terminal_init(app, app.term_scroll.get().and_downcast_ref());
-        for ws in &app.workspaces[..app.num_workspaces.get() as usize] {
+        terminal_init(app, app.frame.terminal.get().and_downcast_ref());
+        for ws in &app.workspaces.layouts[..app.workspaces.count.get() as usize] {
             terminal_workspace_init(app, ws);
         }
-        if (0..app.num_workspaces.get()).contains(&app.current_ws.get()) {
-            terminal_workspace_shown(app, &app.workspaces[app.current_ws.get() as usize]);
+        if (0..app.workspaces.count.get()).contains(&app.workspaces.current.get()) {
+            terminal_workspace_shown(app, &app.workspaces.layouts[app.workspaces.current.get() as usize]);
         }
     }
     SPY.set(Spy { dir: Some(dir), log: Some(log), own_panel: own });
@@ -84,7 +84,7 @@ pub fn next() -> Option<String> {
 pub fn teardown(app: App) {
     let spy = SPY.take();
     if spy.own_panel.is_some() {
-        app.term_scroll.clear();
+        app.frame.terminal.clear();
     }
     #[cfg(have_vte)]
     terminal_free(app);

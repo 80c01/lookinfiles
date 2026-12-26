@@ -60,16 +60,16 @@ struct Fixture {
 impl Fixture {
     fn new() -> Fixture {
         let app = app_new();
-        app.num_workspaces.set(2);
-        app.current_ws.set(0);
+        app.workspaces.count.set(2);
+        app.workspaces.current.set(0);
         let paned = Paned::new(Orientation::Horizontal);
         let side = || Some(gtk4::Box::new(Orientation::Vertical, 0).upcast::<Widget>());
         let (viewer, editor) = (side(), side());
         paned.set_start_child(viewer.as_ref());
         paned.set_end_child(editor.as_ref());
-        app.editor_paned.set(Some(&paned));
-        app.viewer_box.set(viewer.as_ref());
-        app.editor_box.set(editor.as_ref());
+        app.editors.paned.set(Some(&paned));
+        app.preview.panel.set(viewer.as_ref());
+        app.editors.panel.set(editor.as_ref());
         Fixture { app, paned, viewer, editor }
     }
 
@@ -109,16 +109,16 @@ fn active() {
     let f = Fixture::new();
     let app = f.app;
     assert!(!is_active(app));
-    app.workspaces[1].editor_first.set(true);
+    app.workspaces.layouts[1].editor_first.set(true);
     assert!(!is_active(app));
-    app.current_ws.set(1);
+    app.workspaces.current.set(1);
     assert!(is_active(app));
     assert_eq!(side(app), EditorMoveDirection::Right);
-    app.workspaces[2].editor_first.set(true); // past the last one
-    app.current_ws.set(2); // out of range
+    app.workspaces.layouts[2].editor_first.set(true); // past the last one
+    app.workspaces.current.set(2); // out of range
     assert!(!is_active(app));
     assert_eq!(side(app), EditorMoveDirection::Left);
-    app.current_ws.set(-1);
+    app.workspaces.current.set(-1);
     assert!(!is_active(app));
 }
 
@@ -128,20 +128,20 @@ fn place() {
     }
     let f = Fixture::new();
     let app = f.app;
-    app.workspaces[0].editor_first.set(true);
+    app.workspaces.layouts[0].editor_first.set(true);
     place_(app);
     assert_eq!(f.start(), f.editor);
     assert_eq!(f.end(), f.viewer);
     // Already in order: kept
     place_(app);
     assert_eq!(f.start(), f.editor);
-    app.workspaces[0].editor_first.set(false);
+    app.workspaces.layouts[0].editor_first.set(false);
     place_(app);
     assert_eq!(f.start(), f.viewer);
     assert_eq!(f.end(), f.editor);
     // Without the editor box: nothing moves
-    app.workspaces[0].editor_first.set(true);
-    app.editor_box.clear();
+    app.workspaces.layouts[0].editor_first.set(true);
+    app.editors.panel.clear();
     place_(app);
     assert_eq!(f.start(), f.viewer);
 }
@@ -157,21 +157,21 @@ fn toggle() {
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     toggle_(app);
-    assert!(app.workspaces[0].editor_first.get());
-    assert!(!app.workspaces[1].editor_first.get());
+    assert!(app.workspaces.layouts[0].editor_first.get());
+    assert!(!app.workspaces.layouts[1].editor_first.get());
     assert_eq!(f.start(), f.editor);
     assert_eq!(events(), "layout chrome rebuilt ");
     assert!(held(app));
     app_layout_release(app);
     events_clear();
     toggle_(app);
-    assert!(!app.workspaces[0].editor_first.get());
+    assert!(!app.workspaces.layouts[0].editor_first.get());
     assert_eq!(f.start(), f.viewer);
     assert_eq!(events(), "layout chrome rebuilt ");
     // No current workspace: nothing
     events_clear();
     app_layout_release(app);
-    app.current_ws.set(5);
+    app.workspaces.current.set(5);
     toggle_(app);
     assert_eq!(events(), "");
     assert!(!held(app));

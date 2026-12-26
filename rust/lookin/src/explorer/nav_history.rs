@@ -60,10 +60,10 @@ fn recent_save() {
 /// The history of the current workspace (made on first use), None without
 /// one; borrowed briefly, never across a call out of this file
 fn history_of(app: App) -> Option<Rc<HistoryCell>> {
-    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
+    if app.workspaces.current.get() < 0 || app.workspaces.current.get() >= app.workspaces.count.get() {
         return None;
     }
-    Some(app.workspaces[app.current_ws.get() as usize].ext.get_or_init::<HistoryCell>())
+    Some(app.workspaces.layouts[app.workspaces.current.get() as usize].ext.get_or_init::<HistoryCell>())
 }
 
 /// The entry of dir holding path (dir/a/b -> "a"), or None
@@ -136,7 +136,7 @@ impl FolderHistory {
 /// Step until an existing folder (deleted ones are skipped)
 fn walk(app: App, back: bool) -> Option<Vec<u8>> {
     let h = history_of(app)?;
-    let base = app.base_dir.get()?;
+    let base = app.explorer.base_dir.get()?;
     loop {
         let path = {
             let folders = &mut h.borrow_mut().folders;
@@ -163,7 +163,7 @@ pub fn nav_history_forward(app: App) -> Option<Vec<u8>> {
 /// Several folders back / forward at once: the folder to show
 pub fn nav_history_go(app: App, back: bool, steps: u32) -> Option<Vec<u8>> {
     let h = history_of(app)?;
-    let base = app.base_dir.get()?;
+    let base = app.explorer.base_dir.get()?;
     if steps == 0 {
         return None;
     }

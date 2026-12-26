@@ -188,8 +188,8 @@ enum Slot {
 /// The field of AppData of s
 fn slot_of(app: App, s: Slot) -> &'static crate::core::app_slots::Slot<gtk4::Widget> {
     match s {
-        Slot::Page => &app.debug_page,
-        Slot::Session => &app.debug_session_page,
+        Slot::Page => &app.pages.debug,
+        Slot::Session => &app.pages.debug_session,
     }
 }
 
@@ -213,8 +213,8 @@ fn forget_page(app: App, page: &gtk4::Widget) {
 
 /// Park a page (the one parked before dropped)
 fn park(app: App, page: gtk4::Widget) {
-    drop(app.debug_parked_page.take());
-    app.debug_parked_page.set(Some(page));
+    drop(app.pages.debug_parked.take());
+    app.pages.debug_parked.set(Some(page));
 }
 
 /// A workspace's parked page taken out (its reference with it)
@@ -231,7 +231,7 @@ fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 
 /// Whether nb is app's preview notebook
 fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
-    app.notebook.get().as_ref() == Some(nb)
+    app.frame.notebook.get().as_ref() == Some(nb)
 }
 
 /// The state of a Debug page
@@ -384,7 +384,7 @@ fn ensure_tags(buf: &gtk4::TextBuffer) {
 /// Put the page at the end of the preview notebook; it moves from there like
 /// an editor tab
 fn insert_page(app: App, t: &DebugTab) {
-    let (Some(nb), Some(page)) = (app.notebook.get(), t.page()) else { return };
+    let (Some(nb), Some(page)) = (app.frame.notebook.get(), t.page()) else { return };
     nb.append_page(&page, Some(&t.label));
     nb.set_tab_reorderable(&page, true);
     nb.set_tab_detachable(&page, true);
@@ -444,12 +444,12 @@ fn connect_label(app: App, page: &gtk4::Box, label: &gtk4::Widget) {
 
 fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     let t = tab_of(app);
-    if t.is_some() || app.notebook.get().is_none() {
+    if t.is_some() || app.frame.notebook.get().is_none() {
         return t;
     }
-    if app.debug_parked_page.is_set() {
+    if app.pages.debug_parked.is_set() {
         // The session's tab closed: back as it was (console, call stack)
-        let page = app.debug_parked_page.take();
+        let page = app.pages.debug_parked.take();
         let t = page_tab(page.as_ref());
         if let Some(t) = &t {
             insert_page(app, t);
@@ -595,7 +595,7 @@ pub fn debug_tab_show(app: App, front: bool) {
             old.set_state(DebugState::Idle, None);
         }
         set_slot(app, Slot::Session, t.page().as_ref());
-        drop(app.debug_parked_page.take()); // the old one, closed, goes
+        drop(app.pages.debug_parked.take()); // the old one, closed, goes
     }
     debug_config_view_refresh(&t.config);
     if !front {
@@ -752,7 +752,7 @@ pub fn debug_tab_close_shown(app: App) -> bool {
 /// The session's tab back in the current workspace when it was closed (not
 /// in front); nothing otherwise
 pub fn debug_tab_reopen_closed(app: App) {
-    if app.debug_parked_page.is_set() && tab_of(app).is_none() {
+    if app.pages.debug_parked.is_set() && tab_of(app).is_none() {
         ensure_tab(app);
     }
 }
@@ -769,7 +769,7 @@ pub fn debug_tab_open(app: App) -> Option<gtk4::Widget> {
 fn detach_page(app: App) -> Option<gtk4::Widget> {
     let w = slot(app, Slot::Page)?;
     page_tab(Some(&w))?;
-    app.notebook.get()?;
+    app.frame.notebook.get()?;
     if let Some(root) = w.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&w)) {
             root.set_focus(None::<&gtk4::Widget>);
@@ -792,7 +792,7 @@ pub fn debug_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
 /// Put back when ws is shown (as debug_tab_workspace_hidden())
 pub fn debug_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     let Some(w) = ws_take(ws) else { return }; // the workspace's reference
-    let fits = app.notebook.get().is_some() && slot(app, Slot::Page).is_none();
+    let fits = app.frame.notebook.get().is_some() && slot(app, Slot::Page).is_none();
     if let Some(t) = page_tab(Some(&w)).filter(|_| fits) {
         if page_notebook(&w).is_some() {
             set_slot(app, Slot::Page, Some(&w)); // back with the editor panel or the terminal panes
@@ -806,9 +806,9 @@ pub fn debug_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 pub fn debug_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let current = {
         let a = app;
-        a.current_ws.get() >= 0
-            && a.current_ws.get() < a.num_workspaces.get()
-            && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
+        a.workspaces.current.get() >= 0
+            && a.workspaces.current.get() < a.workspaces.count.get()
+            && std::ptr::eq(ws, &a.workspaces.layouts[a.workspaces.current.get() as usize])
     };
     if current {
         if let Some(w) = detach_page(app) {

@@ -18,24 +18,24 @@ pub fn app_new() -> App {
     AppData::new()
 }
 
-/// app.notebook: a new preview notebook, held by the case (the Slot is weak)
+/// app.frame.notebook: a new preview notebook, held by the case (the Slot is weak)
 pub fn new_notebook(app: App) -> gtk4::Notebook {
     let nb = gtk4::Notebook::new();
-    app.notebook.set(Some(&nb));
+    app.frame.notebook.set(Some(&nb));
     nb
 }
 
 /// The preview notebook of the application
 #[track_caller]
 pub fn notebook(app: App) -> gtk4::Notebook {
-    crate::support::gui::to(app.notebook.get().expect("app.notebook"))
+    crate::support::gui::to(app.frame.notebook.get().expect("app.notebook"))
 }
 
-/// The preview panel (app.viewer_box, app.notebook), held by the case: the
+/// The preview panel (app.preview.panel, app.frame.notebook), held by the case: the
 /// notebook in its box
 pub fn viewer_box(app: App) -> gtk4::Box {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    app.viewer_box.set(Some(bx.upcast_ref()));
+    app.preview.panel.set(Some(bx.upcast_ref()));
     let nb = new_notebook(app);
     nb.set_vexpand(true);
     bx.append(&nb);
@@ -49,49 +49,49 @@ pub fn label_page(nb: &gtk4::Notebook, text: &str, title: &str) -> gtk4::Label {
     page
 }
 
-/// A new window as app.window, not shown
+/// A new window as app.frame.window, not shown
 pub fn new_window(app: App) -> gtk4::Window {
     let win = gtk4::Window::new();
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     win
 }
 
-/// A new text view as app.text_view, its buffer app.buffer: hold it until it
+/// A new text view as app.preview.text_view, its buffer app.preview.buffer: hold it until it
 /// has a parent
 pub fn text_view(app: App) -> gtk4::TextView {
     let view = gtk4::TextView::new();
-    app.text_view.set(Some(&view));
-    app.buffer.set(Some(&view.buffer()));
+    app.preview.text_view.set(Some(&view));
+    app.preview.buffer.set(Some(&view.buffer()));
     view
 }
 
-/// A new explorer tree as app->tree, holding one reference never dropped (a
+/// A new explorer tree as app.explorer.tree, holding one reference never dropped (a
 /// Slot of AppData is weak)
 pub fn new_tree(app: App) -> ExplorerTreeObj {
     let tree = keep(ExplorerTreeObj::new());
-    app.tree.set(Some(tree.upcast_ref()));
+    app.explorer.tree.set(Some(tree.upcast_ref()));
     tree
 }
 
-/// The explorer: app->tree, its widget app->tree_view
+/// The explorer: app.explorer.tree, its widget app.explorer.tree_view
 pub fn with_tree(app: App) {
     let tree = new_tree(app);
-    app.tree_view.set(Some(&tree.widget()));
+    app.explorer.tree_view.set(Some(&tree.widget()));
 }
 
-/// The workspaces of an application without its window (app->base_dir set
+/// The workspaces of an application without its window (app.explorer.base_dir set
 /// first): an explorer, the expanded folders, the panels
 /// workspace_save_current() reads (boxes; the terminal hidden), then
 /// workspaces_init()
 pub fn with_workspaces(app: App) {
     with_tree(app);
-    keep(app.tree_view.get().unwrap());
+    keep(app.explorer.tree_view.get().unwrap());
     let vbox = || keep(gtk4::Box::new(gtk4::Orientation::Vertical, 0));
-    app.left_vbox.set(Some(vbox().upcast_ref()));
-    app.viewer_box.set(Some(vbox().upcast_ref()));
+    app.explorer.panel.set(Some(vbox().upcast_ref()));
+    app.preview.panel.set(Some(vbox().upcast_ref()));
     let term = vbox();
     term.set_visible(false);
-    app.term_scroll.set(Some(term.upcast_ref()));
+    app.frame.terminal.set(Some(term.upcast_ref()));
     workspaces_init(app);
 }
 

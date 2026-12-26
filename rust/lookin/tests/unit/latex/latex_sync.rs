@@ -115,11 +115,11 @@ fn height_of(page: i32, y: f64) -> f64 {
 }
 
 fn preview() -> TextView {
-    to(app().text_view.get().unwrap())
+    to(app().preview.text_view.get().unwrap())
 }
 
 fn preview_buffer() -> TextBuffer {
-    app().buffer.get().unwrap()
+    app().preview.buffer.get().unwrap()
 }
 
 fn tab_view(i: usize) -> TextView {
@@ -255,14 +255,14 @@ fn setup() {
         t.nb.set(Some(&nb));
         t.container.set(Some(sw.upcast_ref()));
         bx.append(&nb);
-        list_push(&app.editors, &t);
+        list_push(&app.editors.tabs, &t);
     }
     let sw = ScrolledWindow::new();
     sw.set_size_request(300, 300);
     sw.set_child(Some(&text_view(app)));
     bx.append(&sw);
     let win = window(&bx);
-    app.window.set(Some(&win));
+    app.frame.window.set(Some(&win));
     WIN.set(Some(win));
     // Laid out: the views have their height
     wait_for(Duration::from_secs(5), || tab_view(1).visible_rect().height() != 0);
@@ -292,15 +292,15 @@ fn teardown() {
     let app = app();
     latex_sync_free(app);
     spin(50);
-    if let Some(job) = app.preview_cancellable.get() {
+    if let Some(job) = app.preview.cancellable.get() {
         job.cancel();
     }
     spin(50);
     WIN.take().expect("the window").destroy();
-    app.preview_cancellable.clear();
+    app.preview.cancellable.clear();
     preview_state::set_file(app, None, None);
     preview_state_free(app);
-    app.editors.borrow_mut().clear();
+    app.editors.tabs.borrow_mut().clear();
     TABS.take();
     let status = std::process::Command::new("/bin/sh").arg("-c").arg(format!("rm -rf '{}'", dir())).status();
     assert!(status.is_ok_and(|s| s.success()));

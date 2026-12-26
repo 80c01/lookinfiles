@@ -97,7 +97,7 @@ impl PreviewFull {
         label.set_margin_bottom(14);
         label.set_margin_start(16);
         label.set_margin_end(16);
-        let window = self.app.window.get();
+        let window = self.app.frame.window.get();
         let dlg = AppDialog::new(Some(&tr("Load Whole File")), window.as_ref());
         let cancel = dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
         dlg.add_button(&tr("_Load"), ResponseType::Ok);

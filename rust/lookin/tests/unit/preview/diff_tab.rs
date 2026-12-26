@@ -94,18 +94,18 @@ const ALT: u32 = gd::GDK_ALT_MASK;
 fn on_open(app: App, name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> bool {
     let name = name.unwrap();
     OPENED.with_borrow_mut(|o| o.push_str(&format!("[open {}]", std::str::from_utf8(name).unwrap())));
-    if !list_tabs(&app.editors).iter().any(|t| t.path.get().as_deref() == Some(full)) {
+    if !list_tabs(&app.editors.tabs).iter().any(|t| t.path.get().as_deref() == Some(full)) {
         let lines: String = (0..300).map(|i| format!("line {i}\n")).collect();
         let t = buffer_tab(app, std::str::from_utf8(full).unwrap(), &lines);
         t.name.set(Some(name));
-        list_push(&app.editors, &t);
+        list_push(&app.editors.tabs, &t);
     }
     true
 }
 
 /// The stand-in tabs of the app
 fn editor_tabs(w: &World) -> Vec<Tab> {
-    crate::support::editor::list_tabs(&w.app.editors)
+    crate::support::editor::list_tabs(&w.app.editors.tabs)
 }
 
 fn tab_name(t: &Tab) -> Option<String> {
@@ -136,8 +136,8 @@ struct World {
 fn world() -> World {
     let app = app_new();
     let (win, other) = (Window::new(), Entry::new());
-    app.window.set(Some(&win));
-    app.num_workspaces.set(2);
+    app.frame.window.set(Some(&win));
+    app.workspaces.count.set(2);
     win.set_default_size(900, 500);
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
     let viewer = viewer_box(app);
@@ -147,7 +147,7 @@ fn world() -> World {
     // hidden: the tabs go to the preview
     let editors = gtk4::Box::new(Orientation::Vertical, 0);
     editors.set_visible(false);
-    app.editor_box.set(Some(editors.upcast_ref()));
+    app.editors.panel.set(Some(editors.upcast_ref()));
     bx.append(&editors);
     bx.append(&other);
     win.set_child(Some(&bx));
@@ -158,7 +158,7 @@ fn world() -> World {
 }
 
 fn diff_pages(w: &World) -> Vec<gtk4::Widget> {
-    w.app.diff_pages.snapshot()
+    w.app.pages.diff.snapshot()
 }
 
 fn diff_pages_len(w: &World) -> usize {
@@ -166,7 +166,7 @@ fn diff_pages_len(w: &World) -> usize {
 }
 
 fn ws(w: &World, k: usize) -> &'static VirtualLayout {
-    &w.app.workspaces[k]
+    &w.app.workspaces.layouts[k]
 }
 
 fn ws_pages(w: &World, k: usize) -> Vec<gtk4::Widget> {
@@ -181,9 +181,9 @@ fn world_free(w: World) {
     win.destroy();
     drop((win, other)); // (held, the window keeps its widgets)
     spin(20);
-    assert!(app.diff_pages.snapshot().iter().all(|p| p.parent().is_none())); // closed
-    app.diff_pages.clear();
-    app.editors.borrow_mut().clear();
+    assert!(app.pages.diff.snapshot().iter().all(|p| p.parent().is_none())); // closed
+    app.pages.diff.clear();
+    app.editors.tabs.borrow_mut().clear();
     app_events_free(app);
 }
 
@@ -365,9 +365,9 @@ fn texts() {
     let w = world();
     // No app, no notebook: nothing
     let nb = notebook(&w);
-    w.app.notebook.clear();
+    w.app.frame.notebook.clear();
     open_texts(w.app, Some("t"), None, Some(LEFT), None, Some(RIGHT), None);
-    w.app.notebook.set(Some(&nb));
+    w.app.frame.notebook.set(Some(&nb));
     assert_eq!(n_pages(&w), 1);
 
     open_texts(
@@ -798,14 +798,14 @@ fn workspaces() {
     open_texts(w.app, Some("two"), None, Some("a\n"), None, Some("c\n"), None);
     let two = last_tab(&w);
     assert_eq!(n_pages(&w), 3);
-    diff_tab_workspace_hidden(&w.app.notebook, ws(&w, 0));
+    diff_tab_workspace_hidden(&w.app.frame.notebook, ws(&w, 0));
     assert_eq!(n_pages(&w), 1);
     assert_eq!(ws_pages(&w, 0).len(), 2);
     assert!(ws_page(&w, 0, 0) == one);
     assert!(ws_page(&w, 0, 1) == two);
     assert_eq!(diff_pages_len(&w), 2); // still alive
-    diff_tab_workspace_shown(&w.app.notebook, ws(&w, 1)); // nothing kept there
-    diff_tab_workspace_shown(&w.app.notebook, ws(&w, 0));
+    diff_tab_workspace_shown(&w.app.frame.notebook, ws(&w, 1)); // nothing kept there
+    diff_tab_workspace_shown(&w.app.frame.notebook, ws(&w, 0));
     assert!(ws_pages(&w, 0).is_empty());
     assert_eq!(n_pages(&w), 3);
     let nb = notebook(&w);
@@ -815,7 +815,7 @@ fn workspaces() {
     assert!(nb.tab_is_detachable(&two));
     assert_eq!(title(&w, &two).as_deref(), Some("two"));
     // Another workspace removed: the shown tabs stay
-    w.app.current_ws.set(0);
+    w.app.workspaces.current.set(0);
     diff_tab_workspace_removed(w.app, ws(&w, 1));
     assert_eq!(n_pages(&w), 3);
     assert_eq!(n_pages(&w), 3);
@@ -829,8 +829,8 @@ fn workspaces() {
     // Hidden tabs removed with their workspace
     open_texts(w.app, Some("three"), None, Some("a\n"), None, Some("b\n"), None);
     last_tab(&w);
-    diff_tab_workspace_hidden(&w.app.notebook, ws(&w, 0));
-    w.app.current_ws.set(1);
+    diff_tab_workspace_hidden(&w.app.frame.notebook, ws(&w, 0));
+    w.app.workspaces.current.set(1);
     diff_tab_workspace_removed(w.app, ws(&w, 0));
     assert!(ws_pages(&w, 0).is_empty());
     assert_eq!(diff_pages_len(&w), 0);
