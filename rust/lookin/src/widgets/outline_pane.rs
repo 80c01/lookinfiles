@@ -29,7 +29,7 @@ use crate::theme::icons::{icon_button, icon_button_content};
 use crate::widgets::panels::use_thin_handle;
 use gtk4 as gtk;
 use gtk4::gio;
-use gtk4::glib::{self, translate::IntoGlib, SourceId};
+use gtk4::glib::{self, SourceId};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -632,12 +632,16 @@ pub(super) fn row_of(p: &Inner, item: Option<&OutlineItem>) -> u32 {
 // --- Public ----------------------------------------------------------------
 
 /// A capture-phase key controller on widget calling handler(pane, keyval, state)
-fn add_keys(widget: &impl IsA<gtk::Widget>, weak: &Weak<Inner>, handler: fn(&Rc<Inner>, u32, u32) -> bool) {
+fn add_keys(
+    widget: &impl IsA<gtk::Widget>,
+    weak: &Weak<Inner>,
+    handler: fn(&Rc<Inner>, gtk::gdk::Key, gtk::gdk::ModifierType) -> bool,
+) {
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = weak.clone();
     keys.connect_key_pressed(move |_, keyval, _, state| {
-        let handled = weak.upgrade().is_some_and(|p| handler(&p, keyval.into_glib(), state.bits()));
+        let handled = weak.upgrade().is_some_and(|p| handler(&p, keyval, state));
         if handled {
             glib::Propagation::Stop
         } else {

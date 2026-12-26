@@ -55,7 +55,6 @@ mod with_poppler {
     use crate::widgets::panels::nav_style;
     use gtk4::gdk::{self, Key, ModifierType};
     use gtk4::glib;
-    use gtk4::glib::translate::IntoGlib;
 
     use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
     use std::cell::RefCell;
@@ -507,13 +506,12 @@ mod with_poppler {
 
     /// Keys of the rendered pages: Ctrl+G (Emacs: M-g g, prefixed) asks for a
     /// page, y copies the selected text. True if the key was used.
-    pub fn pdf_preview_key(app: App, keyval: u32, state: u32, meta_g: bool) -> bool {
+    pub fn pdf_preview_key(app: App, keyval: Key, state: ModifierType, meta_g: bool) -> bool {
         if shown_pages(app).is_none() {
             return false;
         }
-        let mods = ModifierType::from_bits_truncate(state)
-            & (ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK);
-        let is = |key: Key| key.into_glib() == keyval;
+        let mods = state & (ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK);
+        let is = |key: Key| key == keyval;
         let g = is(Key::g) || is(Key::G);
         if meta_g || (g && mods == ModifierType::CONTROL_MASK && nav_style(app) != NavStyle::Emacs) {
             if !g {
@@ -703,7 +701,7 @@ mod without_poppler {
 
     pub fn pdf_preview_goto(_app: App) {}
 
-    pub fn pdf_preview_key(_app: App, _keyval: u32, _state: u32, _meta_g: bool) -> bool {
+    pub fn pdf_preview_key(_app: App, _keyval: gtk4::gdk::Key, _state: gtk4::gdk::ModifierType, _meta_g: bool) -> bool {
         false
     }
 

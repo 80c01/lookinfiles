@@ -42,48 +42,12 @@ use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::search::search::{do_search, show_search};
 use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, fullscreen_toggle};
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
-use gtk4::gdk::ffi::GDK_ALT_MASK;
 /// GDK modifiers
-use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-/// GDK keys
-const KEY_SPACE: u32 = 0x020;
-const KEY_QUESTION: u32 = 0x03f;
-const KEY_A_UPPER: u32 = 0x041;
-const KEY_D_UPPER: u32 = 0x044;
-const KEY_F_UPPER: u32 = 0x046;
-const KEY_H_UPPER: u32 = 0x048;
-const KEY_I_UPPER: u32 = 0x049;
-const KEY_L_UPPER: u32 = 0x04c;
-const KEY_M_UPPER: u32 = 0x04d;
-const KEY_P_UPPER: u32 = 0x050;
-const KEY_R_UPPER: u32 = 0x052;
-const KEY_S_UPPER: u32 = 0x053;
-const KEY_U_UPPER: u32 = 0x055;
-const KEY_A: u32 = gtk4::gdk::ffi::GDK_KEY_a as u32;
-const KEY_D: u32 = gtk4::gdk::ffi::GDK_KEY_d as u32;
-const KEY_E: u32 = gtk4::gdk::ffi::GDK_KEY_e as u32;
-const KEY_F: u32 = gtk4::gdk::ffi::GDK_KEY_f as u32;
-const KEY_I: u32 = gtk4::gdk::ffi::GDK_KEY_i as u32;
-const KEY_M: u32 = gtk4::gdk::ffi::GDK_KEY_m as u32;
-const KEY_O: u32 = gtk4::gdk::ffi::GDK_KEY_o as u32;
-const KEY_P: u32 = gtk4::gdk::ffi::GDK_KEY_p as u32;
-const KEY_R: u32 = gtk4::gdk::ffi::GDK_KEY_r as u32;
-const KEY_U: u32 = gtk4::gdk::ffi::GDK_KEY_u as u32;
-const KEY_BACKSPACE: u32 = 0xff08;
-const KEY_RETURN: u32 = 0xff0d;
-const KEY_ESCAPE: u32 = 0xff1b;
-const KEY_UP: u32 = 0xff52;
-const KEY_KP_ENTER: u32 = 0xff8d;
-const KEY_KP_UP: u32 = 0xff97;
-const KEY_KP_DELETE: u32 = 0xff9f;
-const KEY_F2: u32 = gtk4::gdk::ffi::GDK_KEY_F2 as u32;
-const KEY_DELETE: u32 = 0xffff;
-const KEY_ISO_ENTER: u32 = 0xfe34;
-
 /// The selected row's type is `type_`
 fn selected_is(row: &Option<RowObj>, type_: &str) -> bool {
     row.as_ref().is_some_and(|r| r.is(type_))
@@ -250,11 +214,11 @@ fn toggle_media(app: App) -> bool {
 }
 
 /// Keys that are not navigation: view actions, the same in every mode
-fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
-    let ctrl = state & GDK_CONTROL_MASK != 0;
-    let alt = state & GDK_ALT_MASK != 0;
+fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
     match keyval {
-        KEY_SPACE => {
+        Key::space => {
             match (tree_nav_tree(app), tree_nav_selected_row(app)) {
                 (Some(tree), Some(row)) if is_container_row(&row) => tree.toggle_expanded(&row),
                 (_, Some(_)) => {
@@ -264,9 +228,9 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             }
             true
         }
-        KEY_P | KEY_P_UPPER => toggle_media(app),
+        Key::p | Key::P => toggle_media(app),
         // Enter selected directory or open editor tab
-        KEY_RETURN | KEY_KP_ENTER | KEY_ISO_ENTER => {
+        Key::Return | Key::KP_Enter | Key::ISO_Enter => {
             if ctrl {
                 // Ctrl+Enter: enter directory as root
                 if let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("dir")) {
@@ -277,12 +241,12 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             }
             true
         }
-        KEY_BACKSPACE => {
+        Key::BackSpace => {
             go_to_parent_directory(app);
             true
         }
         // Alt+Up: parent directory (plain Up is a navigation key)
-        KEY_UP | KEY_KP_UP => {
+        Key::Up | Key::KP_Up => {
             if alt && !ctrl {
                 go_to_parent_directory(app);
                 return true;
@@ -290,9 +254,9 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             false
         }
         // Shift+H / Shift+L: folder shown before / after (files view)
-        KEY_H_UPPER | KEY_L_UPPER => {
+        Key::H | Key::L => {
             if is_files_view(app) && !ctrl && !alt {
-                if keyval == KEY_H_UPPER {
+                if keyval == Key::H {
                     go_back_directory(app);
                 } else {
                     go_forward_directory(app);
@@ -302,7 +266,7 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             false
         }
         // ?: toggle internal keybindings help panel
-        KEY_QUESTION => {
+        Key::question => {
             if ctrl {
                 return false;
             }
@@ -310,14 +274,14 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             true
         }
         // Toggle hidden files (files view only)
-        KEY_I_UPPER | KEY_I => {
+        Key::I | Key::i => {
             if is_files_view(app) {
                 toggle_hidden_files(app);
             }
             true
         }
         // Cycle the sort of the current view
-        KEY_O => {
+        Key::o => {
             if app.sidebar_view.get() == SidebarView::Bookmarks {
                 bookmarks_toggle_sort(app);
             } else if app.sidebar_view.get() == SidebarView::Notes {
@@ -328,19 +292,19 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             true
         }
         // Ctrl+D: bookmark selected entry; d: move selected file to trash
-        KEY_D | KEY_D_UPPER => {
+        Key::d | Key::D => {
             if ctrl {
                 bookmarks_add_from_context(app);
                 return true;
             }
-            if keyval == KEY_D && is_files_view(app) {
+            if keyval == Key::d && is_files_view(app) {
                 trash_selected_in_tree(app);
                 return true;
             }
             false
         }
         // Delete: move selected file or folder to trash
-        KEY_DELETE | KEY_KP_DELETE => {
+        Key::Delete | Key::KP_Delete => {
             if is_files_view(app) {
                 trash_selected_in_tree(app);
                 return true;
@@ -348,13 +312,13 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             false
         }
         // Ctrl+A: switch files / bookmarks views; a / Shift+A: new file / folder
-        KEY_A | KEY_A_UPPER => {
+        Key::a | Key::A => {
             if ctrl {
                 toggle_bookmarks_view(app);
                 return true;
             }
             if is_files_view(app) {
-                if keyval == KEY_A_UPPER {
+                if keyval == Key::A {
                     create_new_folder_in_tree(app);
                 } else {
                     create_new_file_in_tree(app);
@@ -364,7 +328,7 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             false
         }
         // e: open the selected text file in the editor (like the preview's e)
-        KEY_E => {
+        Key::e => {
             if is_files_view(app) && !ctrl && selected_is_text_file(app) {
                 activate_selected_entry(app);
                 return true;
@@ -372,32 +336,32 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             false
         }
         // Ctrl+U: toggle notes view in explorer panel; u: undo trash / rename
-        KEY_U | KEY_U_UPPER => {
+        Key::u | Key::U => {
             if ctrl {
                 toggle_notes_view(app);
                 return true;
             }
-            if keyval == KEY_U && is_files_view(app) {
+            if keyval == Key::u && is_files_view(app) {
                 undo_last_file_move(app);
                 return true;
             }
             false
         }
         // r / F2: rename the selected file (Ctrl+R / r: edit the note)
-        KEY_R | KEY_R_UPPER => {
+        Key::r | Key::R => {
             if ctrl || app.sidebar_view.get() == SidebarView::Notes {
                 if app.sidebar_view.get() == SidebarView::Notes {
                     notes_edit_selected(app);
                 }
                 return true;
             }
-            if keyval == KEY_R && is_files_view(app) {
+            if keyval == Key::r && is_files_view(app) {
                 rename_selected_in_tree(app);
                 return true;
             }
             false
         }
-        KEY_F2 => {
+        Key::F2 => {
             if app.sidebar_view.get() == SidebarView::Notes {
                 notes_edit_selected(app);
             } else if is_files_view(app) {
@@ -406,7 +370,7 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             true
         }
         // Shift+S: disk usage of the selected folder (files view)
-        KEY_S_UPPER => {
+        Key::S => {
             if is_files_view(app) && !ctrl && !alt {
                 show_disk_usage(app);
                 return true;
@@ -414,7 +378,7 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             false
         }
         // Shift+F: deep search in the selected folder (files view)
-        KEY_F_UPPER => {
+        Key::F => {
             if is_files_view(app) && !ctrl && !alt {
                 show_deep_search(app);
                 return true;
@@ -422,14 +386,14 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             false
         }
         // f alone: fullscreen (Ctrl+F is a navigation key)
-        KEY_F => {
+        Key::f => {
             if ctrl {
                 return false;
             }
             fullscreen_toggle(&app.window);
             true
         }
-        KEY_M | KEY_M_UPPER => {
+        Key::m | Key::M => {
             if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
                 preview_state_set_raw(app, !preview_state_raw(app));
                 app_emit(app, AppEvent::LayoutChanged);
@@ -440,7 +404,7 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             }
             false
         }
-        KEY_ESCAPE => {
+        Key::Escape => {
             if app.help_window.get().is_some_and(|w| w.get_visible()) {
                 toggle_help_panel(app);
                 return true;
@@ -452,11 +416,11 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
 }
 
 /// A key pressed in the explorer's list; true when taken
-pub fn on_tree_key_press(app: App, keyval: u32, state: u32) -> bool {
+pub fn on_tree_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     // Consume trailing Return/Space immediately following secret unlock
     if app.game_mode_just_unlocked.get() {
         app.game_mode_just_unlocked.set(false);
-        if matches!(keyval, KEY_RETURN | KEY_KP_ENTER | KEY_ISO_ENTER | KEY_SPACE) {
+        if matches!(keyval, Key::Return | Key::KP_Enter | Key::ISO_Enter | Key::space) {
             return true;
         }
     }
@@ -496,7 +460,7 @@ pub fn on_tree_key_press(app: App, keyval: u32, state: u32) -> bool {
     }
 
     // Zoom of the previewed image, PDF or slides (+ / - / 0)
-    if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app, keyval) {
+    if !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) && image_preview_zoom_key(app, keyval) {
         app.nav_prefix.set(NavPrefix::None);
         return true;
     }

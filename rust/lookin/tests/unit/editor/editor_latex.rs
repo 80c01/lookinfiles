@@ -21,6 +21,7 @@ use crate::support::display::no_display;
 use crate::support::editor::tab_new;
 use crate::support::gui::{all_of, buffer_text, emit, find, visible, window};
 use crate::support::mode_state::Planted;
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{iterate, setenv, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::glib::{self, ControlFlow};
@@ -216,7 +217,7 @@ fn world_free(w: &World) {
 }
 
 fn key(w: &World, keyval: i32, state: gd::GdkModifierType) -> bool {
-    editor_latex_handle_key(&w.tab, keyval as u32, state)
+    editor_latex_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn flush_prompt() {

@@ -10,7 +10,7 @@ use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image;
 use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::Key;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -58,17 +58,17 @@ pub struct CanvasToolbar {
 pub type CanvasToolbarImpl = CanvasToolbar;
 
 /// Icon, tooltip and key of each tool
-const TOOLS: [(&str, &str, u32); CANVAS_TOOL_COUNT as usize] = [
-    ("canvas-select", N_("Select and Move (V)"), gdk::GDK_KEY_v as u32),
-    ("canvas-rectangle", N_("Rectangle (R)"), gdk::GDK_KEY_r as u32),
-    ("canvas-diamond", N_("Diamond (D)"), gdk::GDK_KEY_d as u32),
-    ("canvas-ellipse", N_("Ellipse (O)"), gdk::GDK_KEY_o as u32),
-    ("canvas-arrow", N_("Arrow (A)"), gdk::GDK_KEY_a as u32),
-    ("canvas-line", N_("Line (L)"), gdk::GDK_KEY_l as u32),
-    ("document-edit", N_("Pencil (P)"), gdk::GDK_KEY_p as u32),
-    ("insert-text", N_("Text Box (T)"), gdk::GDK_KEY_t as u32),
-    ("canvas-table", N_("Table (B)"), gdk::GDK_KEY_b as u32),
-    ("edit-clear", N_("Eraser (E)"), gdk::GDK_KEY_e as u32),
+const TOOLS: [(&str, &str, Key); CANVAS_TOOL_COUNT as usize] = [
+    ("canvas-select", N_("Select and Move (V)"), Key::v),
+    ("canvas-rectangle", N_("Rectangle (R)"), Key::r),
+    ("canvas-diamond", N_("Diamond (D)"), Key::d),
+    ("canvas-ellipse", N_("Ellipse (O)"), Key::o),
+    ("canvas-arrow", N_("Arrow (A)"), Key::a),
+    ("canvas-line", N_("Line (L)"), Key::l),
+    ("document-edit", N_("Pencil (P)"), Key::p),
+    ("insert-text", N_("Text Box (T)"), Key::t),
+    ("canvas-table", N_("Table (B)"), Key::b),
+    ("edit-clear", N_("Eraser (E)"), Key::e),
 ];
 
 thread_local! {
@@ -87,17 +87,9 @@ fn gettext(msgid: &str) -> String {
 }
 
 /// Tool of a key typed on the page (no modifier), if any
-pub fn canvas_tool_for_key(keyval: u32) -> Option<i32> {
-    use gtk4::glib::translate::IntoGlib;
-    // (any key value is a Key: read as one from a value holding it)
-    let key = gtk4::glib::Value::from(keyval).get::<gtk::gdk::Key>().ok();
-    let lower = key.map_or(keyval, |k| k.to_lower().into_glib());
-    for (i, t) in TOOLS.iter().enumerate() {
-        if t.2 == lower {
-            return Some(i as i32);
-        }
-    }
-    None
+pub fn canvas_tool_for_key(keyval: Key) -> Option<i32> {
+    let lower = keyval.to_lower();
+    TOOLS.iter().position(|t| t.2 == lower).map(|i| i as i32)
 }
 
 /// The tool draws a shape (shape tools and the pencil)

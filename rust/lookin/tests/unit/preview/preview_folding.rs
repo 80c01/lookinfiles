@@ -9,6 +9,7 @@
 use crate::support::app::{app_new, text_view};
 use crate::support::display::no_display;
 use crate::support::gui::{tags_at, to};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{iterate, Suite};
 use gtk4::gdk::{ffi as gd, Rectangle, RGBA};
 use gtk4::prelude::*;
@@ -164,7 +165,7 @@ fn tag_background(f: &Fixture, tag: &str) -> String {
 }
 
 fn key(f: &Fixture, keyval: i32, state: gd::GdkModifierType) -> bool {
-    preview_folding_key(f.app, keyval as u32, state)
+    preview_folding_key(f.app, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 /// The fold state of path (a copy), None when never changed

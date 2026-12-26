@@ -23,7 +23,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
-use gtk4::gdk::ffi as gdkffi;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::glib::translate::ToGlibPtr;
@@ -624,46 +624,41 @@ pub fn code_complete_trigger(tab: &Tab) {
 
 /// Handle navigation / accept / dismiss keys while the popover is
 /// visible: true if the key was consumed
-pub fn code_complete_handle_key(tab: &Tab, keyval: u32, state: gdkffi::GdkModifierType) -> bool {
+pub fn code_complete_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let Some(cc) = comp_of(tab).filter(|c| c.visible.get()) else { return false };
     let Some(ui) = cc.ui() else { return false };
     let n = ui.store.n_items();
     if n == 0 {
         return false;
     }
-    let ctrl = (state & gdkffi::GDK_CONTROL_MASK) != 0;
-    let key = keyval as i32;
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let key = keyval;
 
-    if key == gdkffi::GDK_KEY_Escape {
+    if key == Key::Escape {
         cc.hide();
         return true;
     }
-    if (key == gdkffi::GDK_KEY_Tab
-        || key == gdkffi::GDK_KEY_ISO_Left_Tab
-        || key == gdkffi::GDK_KEY_Return
-        || key == gdkffi::GDK_KEY_KP_Enter)
-        && !ctrl
-    {
+    if (key == Key::Tab || key == Key::ISO_Left_Tab || key == Key::Return || key == Key::KP_Enter) && !ctrl {
         apply_selected(&cc);
         return true;
     }
     let invalid = gtk4::INVALID_LIST_POSITION;
     let cur = ui.selection.selected();
-    let next = if key == gdkffi::GDK_KEY_Down || (ctrl && (key == gdkffi::GDK_KEY_n || key == gdkffi::GDK_KEY_N)) {
+    let next = if key == Key::Down || (ctrl && (key == Key::n || key == Key::N)) {
         if cur == invalid || cur + 1 >= n {
             0
         } else {
             cur + 1
         }
-    } else if key == gdkffi::GDK_KEY_Up || (ctrl && (key == gdkffi::GDK_KEY_p || key == gdkffi::GDK_KEY_P)) {
+    } else if key == Key::Up || (ctrl && (key == Key::p || key == Key::P)) {
         if cur == invalid || cur == 0 {
             n - 1
         } else {
             cur - 1
         }
-    } else if key == gdkffi::GDK_KEY_Page_Down || key == gdkffi::GDK_KEY_Page_Up {
+    } else if key == Key::Page_Down || key == Key::Page_Up {
         let cur = if cur == invalid { 0 } else { cur };
-        if key == gdkffi::GDK_KEY_Page_Down {
+        if key == Key::Page_Down {
             cur.wrapping_add(5).min(n - 1)
         } else {
             cur.saturating_sub(5)

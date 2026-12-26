@@ -12,7 +12,7 @@ use crate::gettext::tr;
 use crate::preview::preview_doc::PreviewDoc;
 use crate::preview::preview_state;
 use gtk4::gdk;
-use gtk4::glib::translate::IntoGlib;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -149,10 +149,10 @@ pub fn preview_location_copy(app: App) -> bool {
 }
 
 /// y in the preview; true when handled (a path was copied)
-pub fn preview_location_key(app: App, keyval: u32, state: u32) -> bool {
+pub fn preview_location_key(app: App, keyval: Key, state: ModifierType) -> bool {
     {
         let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
-        if keyval != gdk::Key::y.into_glib() || (state & mods.bits()) != 0 {
+        if keyval != gdk::Key::y || state.intersects(mods) {
             return false;
         }
         preview_location_copy(app)

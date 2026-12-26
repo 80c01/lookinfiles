@@ -57,8 +57,7 @@ use crate::vim::vim_shared::VimShared;
 use crate::widgets::color_column;
 use crate::widgets::diff_gutter::{self, line_numbers, Relative};
 use crate::widgets::filler_lines;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::IntoGlib;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -73,10 +72,6 @@ use std::rc::{Rc, Weak};
 const SHARED_ENGINE_KEY: &str = "vim-shared-engine";
 /// The width of the pending keys
 const SHOWCMD_CHARS: i32 = 10;
-
-fn key(k: i32) -> u32 {
-    k as u32
-}
 
 fn message_fn() -> CodeNavMessageFunc {
     Some(crate::editor::editor_modes::mode_message)
@@ -971,9 +966,9 @@ fn insert_in_entry(tab: &Tab, text: &str) {
     entry.set_position(pos);
 }
 
-fn on_cl_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+fn on_cl_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let Some(e) = engine(tab) else { return false };
-    let ctrl_down = state & gdk::GDK_CONTROL_MASK != 0;
+    let ctrl_down = state.contains(ModifierType::CONTROL_MASK);
     let text = cl_entry(tab).map(|w| w.text().to_string()).unwrap_or_default();
     if get(tab, |s| std::mem::replace(&mut s.vim_cl_ctrl_r, false)) {
         // Ctrl-R {register}: insert the register text
@@ -997,44 +992,39 @@ fn on_cl_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         }
         return true;
     }
-    if keyval == key(gdk::GDK_KEY_Escape)
-        || (ctrl_down && (keyval == key(gdk::GDK_KEY_c) || keyval == key(gdk::GDK_KEY_bracketleft)))
-    {
+    if keyval == Key::Escape || (ctrl_down && (keyval == Key::c || keyval == Key::bracketleft)) {
         cmdline_done(tab, false);
         return true;
     }
-    if keyval == key(gdk::GDK_KEY_BackSpace) && text.is_empty() {
+    if keyval == Key::BackSpace && text.is_empty() {
         cmdline_done(tab, false);
         return true;
     }
-    if ctrl_down && keyval == key(gdk::GDK_KEY_r) {
+    if ctrl_down && keyval == Key::r {
         set(tab, |s| s.vim_cl_ctrl_r = true);
         return true;
     }
-    if ctrl_down && keyval == key(gdk::GDK_KEY_u) {
+    if ctrl_down && keyval == Key::u {
         wild_clear(tab);
         set_entry_text(tab, b"");
         cmdline_changed(&e, b"");
         return true;
     }
-    if keyval == key(gdk::GDK_KEY_Up)
-        || keyval == key(gdk::GDK_KEY_Down)
-        || (ctrl_down && (keyval == key(gdk::GDK_KEY_p) || keyval == key(gdk::GDK_KEY_n)))
-    {
+    if keyval == Key::Up || keyval == Key::Down || (ctrl_down && (keyval == Key::p || keyval == Key::n)) {
         wild_clear(tab);
         let prefix = get(tab, |s| s.vim_hist_prefix.get_or_insert_with(|| text.clone()).clone());
-        let older = keyval == key(gdk::GDK_KEY_Up) || keyval == key(gdk::GDK_KEY_p);
+        let older = keyval == Key::Up || keyval == Key::p;
         if let Some(h) = cmdline_history(&e, if older { -1 } else { 1 }, prefix.as_bytes()) {
             set_entry_text(tab, &h);
         }
         return true;
     }
-    if keyval == key(gdk::GDK_KEY_Tab) || keyval == key(gdk::GDK_KEY_ISO_Left_Tab) {
+    if keyval == Key::Tab || keyval == Key::ISO_Left_Tab {
         if cl_prompt(tab).is_some_and(|p| p.text() == ":") {
             wild_complete(
                 tab,
                 text.as_bytes(),
-                keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || state & gdk::GDK_SHIFT_MASK != 0,
+                keyval == Key::ISO_Left_Tab || state.contains(ModifierType::SHIFT_MASK),
             );
         }
         return true;
@@ -1177,7 +1167,7 @@ pub fn vim_build_ui(tab: &Tab, st: &mut EditorModeState) {
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let held = Rc::downgrade(tab);
     keys.connect_key_pressed(move |_, keyval, _, state| {
-        if held.upgrade().is_some_and(|tab| on_cl_key(&tab, keyval.into_glib(), state.bits())) {
+        if held.upgrade().is_some_and(|tab| on_cl_key(&tab, keyval, state)) {
             gtk4::glib::Propagation::Stop
         } else {
             gtk4::glib::Propagation::Proceed
@@ -1520,16 +1510,18 @@ pub fn vim_free(tab: &Tab) {
 }
 
 /// Whether Vim mode takes keyval before the window's shortcuts
-pub fn vim_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn vim_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     if tab_engine(tab).is_none() {
         return false;
     }
-    if state & gdk::GDK_CONTROL_MASK == 0 || state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) != 0 {
+    if !state.contains(ModifierType::CONTROL_MASK)
+        || state.intersects(ModifierType::SHIFT_MASK | ModifierType::ALT_MASK)
+    {
         return false;
     }
-    let k = crate::gdk::to_lower(keyval);
+    let k = keyval.to_lower();
     // Ctrl-R redoes, Ctrl-T indents in Insert (the window binds them otherwise)
-    k == key(gdk::GDK_KEY_r) || (k == key(gdk::GDK_KEY_t) && vim_is_inserting(tab))
+    k == Key::r || (k == Key::t && vim_is_inserting(tab))
 }
 
 fn set_ctrl_w(tab: &Tab, on: bool) {
@@ -1538,23 +1530,22 @@ fn set_ctrl_w(tab: &Tab, on: bool) {
 
 /// Ctrl+W w / W / h / l...: focus another panel; Ctrl+W c: close the tab,
 /// asking first when it has unsaved changes (nav_keys.rs)
-fn handle_window_command(tab: &Tab, keyval: u32, state: u32) -> bool {
+fn handle_window_command(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     // Split view keys (Ctrl held or not): s / S split below, v to the
     // right, o keeps only this view, q quits it (like :q)
-    if state & gdk::GDK_ALT_MASK == 0 {
-        let k = crate::gdk::to_lower(keyval);
-        if k == key(gdk::GDK_KEY_s) || k == key(gdk::GDK_KEY_v) || k == key(gdk::GDK_KEY_o) || k == key(gdk::GDK_KEY_q)
-        {
+    if !state.contains(ModifierType::ALT_MASK) {
+        let k = keyval.to_lower();
+        if k == Key::s || k == Key::v || k == Key::o || k == Key::q {
             set_ctrl_w(tab, false);
             set_echo(tab, "", false);
-            if k == key(gdk::GDK_KEY_o) {
+            if k == Key::o {
                 only_view(tab);
-            } else if k == key(gdk::GDK_KEY_q) {
+            } else if k == Key::q {
                 if let Err(err) = close_tab(tab, false) {
                     set_echo(tab, err.message(), true);
                 }
             } else {
-                defer_split(tab, if k == key(gdk::GDK_KEY_v) { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
+                defer_split(tab, if k == Key::v { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
             }
             return true;
         }
@@ -1600,15 +1591,15 @@ fn engine_idle(e: &VimEngine) -> bool {
 }
 
 /// A key pressed in tab's view, in Vim mode: whether the engine took it
-pub fn vim_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn vim_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let Some(e) = tab_engine(tab) else { return false };
     if with_state(tab, |st| st.vim_ctrl_w).unwrap_or(false) {
         return handle_window_command(tab, keyval, state);
     }
     if vim_is_inserting(tab)
-        && state & gdk::GDK_CONTROL_MASK != 0
-        && state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) == 0
-        && keyval == key(gdk::GDK_KEY_space)
+        && state.contains(ModifierType::CONTROL_MASK)
+        && !state.intersects(ModifierType::SHIFT_MASK | ModifierType::ALT_MASK)
+        && keyval == Key::space
     {
         code_complete_trigger(tab);
         return true;

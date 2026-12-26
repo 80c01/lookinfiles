@@ -23,6 +23,7 @@ use crate::support::display::no_display;
 use crate::support::editor::{buffer, list_push, list_remove, list_set, source_buffer, tag_ranges, view};
 use crate::support::gui::{buffer_text, first, has_class, label_text, last, visible};
 use crate::support::mode_state::Planted;
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{set_contents, set_mtime, setenv, text, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gdk::ffi as gd;
@@ -246,7 +247,7 @@ fn file_text(path: &str) -> Option<String> {
 }
 
 fn key(w: &World, keyval: i32, state: gd::GdkModifierType) -> bool {
-    editor_modes_handle_key(w.app, &w.tab, keyval as u32, 0, state)
+    editor_modes_handle_key(w.app, &w.tab, gdk_key(keyval as u32), 0, gdk_mods(state))
 }
 
 fn find(w: &World, q: &str, forward: bool, wrap: bool) -> bool {
@@ -924,7 +925,7 @@ fn attached_keys() {
 }
 
 fn claims(w: &World, keyval: i32, state: gd::GdkModifierType) -> bool {
-    editor_modes_claims_key(w.app, keyval as u32, state)
+    editor_modes_claims_key(w.app, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn claims_cancel() {

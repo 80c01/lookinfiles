@@ -1,6 +1,7 @@
 //! web_keys: keys a native web view hands back.
 
 use crate::support::Suite;
+use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi::*;
 use lookin::preview::web_keys::web_keys_for_app;
 
@@ -12,7 +13,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn app(key: u32, mods: u32) -> bool {
-    web_keys_for_app(key, mods)
+    web_keys_for_app(gdk_key(key), gdk_mods(mods))
 }
 
 const CTRL: u32 = GDK_CONTROL_MASK;

@@ -105,6 +105,16 @@ pub fn iterate(may_block: bool) -> bool {
     glib::MainContext::default().iteration(may_block)
 }
 
+/// The key of a GDK_KEY_ value
+pub fn gdk_key(keyval: u32) -> gtk4::gdk::Key {
+    glib::Value::from(keyval).get().expect("a key is a number")
+}
+
+/// The modifiers of a GDK_..._MASK value
+pub fn gdk_mods(mask: u32) -> gtk4::gdk::ModifierType {
+    gtk4::gdk::ModifierType::from_bits_truncate(mask)
+}
+
 /// Iterate the main context (blocking) until done() holds
 pub fn wait_until(mut done: impl FnMut() -> bool) {
     while !done() {

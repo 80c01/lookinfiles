@@ -11,6 +11,7 @@
 use crate::support::app::{new_notebook, notice, spin};
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, buffer_text, emit, nth, strings, tags_at, window};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -154,7 +155,7 @@ fn teardown(f: &Fixture) {
 }
 
 fn key(app: App, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
-    debug_handle_key(app, tab, keyval, state)
+    debug_handle_key(app, tab, gdk_key(keyval), gdk_mods(state))
 }
 
 fn active(app: App) -> bool {

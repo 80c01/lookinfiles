@@ -12,6 +12,7 @@
 use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::editor::{buffer, cursor_at, list_set, overlay, popover, popover_shown, text_tab, view};
+use crate::support::gdk_key;
 use crate::support::gui::{buffer_text, find, window};
 use crate::support::{fake_lsp, set_contents, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -169,7 +170,7 @@ fn sig(w: &World) {
 }
 
 fn on_key(w: &World, keyval: i32) {
-    code_help_on_key(&w.tab, keyval as u32);
+    code_help_on_key(&w.tab, gdk_key(keyval as u32));
 }
 
 fn help() {

@@ -17,7 +17,7 @@ use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
 use crate::preview::preview_doc::{OwnedFold, PreviewDoc, PreviewFold};
 use crate::preview::preview_state;
 use gtk4::gdk;
-use gtk4::glib::translate::IntoGlib;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -306,14 +306,13 @@ pub fn preview_folding_click(app: App, x: f64, y: f64) -> bool {
 
 /// Tab / Shift+Tab in the preview; true when handled (the preview shows fold
 /// points)
-pub fn preview_folding_key(app: App, keyval: u32, state: gdk::ffi::GdkModifierType) -> bool {
+pub fn preview_folding_key(app: App, keyval: Key, state: ModifierType) -> bool {
     let Some(f) = shown_folding(app) else { return false };
-    let state = gdk::ModifierType::from_bits_truncate(state);
     if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
         return false;
     }
-    let tab = keyval == gdk::Key::Tab.into_glib() || keyval == gdk::Key::KP_Tab.into_glib();
-    let back = keyval == gdk::Key::ISO_Left_Tab.into_glib() || (tab && state.contains(gdk::ModifierType::SHIFT_MASK));
+    let tab = keyval == gdk::Key::Tab || keyval == gdk::Key::KP_Tab;
+    let back = keyval == gdk::Key::ISO_Left_Tab || (tab && state.contains(gdk::ModifierType::SHIFT_MASK));
     if !back && !tab {
         return false;
     }

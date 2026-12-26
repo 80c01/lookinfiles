@@ -15,6 +15,7 @@ use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, 
 use crate::media::track_menu::track_menu_new;
 use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use gtk4::gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -251,21 +252,19 @@ pub fn video_preview_toggle_play(app: App) {
 
 /// Video preview shown (not raw) and keyval Left / Right without
 /// modifiers: seek 5 s back / forward. True when the key was used.
-pub fn video_preview_seek_key(app: App, keyval: u32, state: gdk::ffi::GdkModifierType) -> bool {
+pub fn video_preview_seek_key(app: App, keyval: Key, state: ModifierType) -> bool {
     let Some(v) = video_of(app) else { return false };
     let plain = gdk::ModifierType::CONTROL_MASK
         | gdk::ModifierType::ALT_MASK
         | gdk::ModifierType::SHIFT_MASK
         | gdk::ModifierType::SUPER_MASK;
-    use gtk4::glib::translate::IntoGlib;
-    let (left, right) = (keyval == gdk::Key::Left.into_glib(), keyval == gdk::Key::Right.into_glib());
-    // SAFETY: app is an AppData
+    let (left, right) = (keyval == gdk::Key::Left, keyval == gdk::Key::Right);
     let (raw, kind) = (preview_state_raw(app), preview_state_kind(app));
     if v.current_path.borrow().is_none()
         || raw
         || kind != FileKind::Video
         || (!left && !right)
-        || (state & plain.bits()) != 0
+        || state.intersects(plain)
     {
         return false;
     }
@@ -329,7 +328,6 @@ pub fn render_video_preview(app: App, name: &[u8], full: &[u8]) {
 
     cancel_preview(app);
 
-    // SAFETY: app is an AppData
     if preview_state_raw(app) {
         render_video_raw(app, name, full);
         return;

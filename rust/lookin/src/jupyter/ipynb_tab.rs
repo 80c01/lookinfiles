@@ -25,7 +25,7 @@ use crate::jupyter::ipynb_tagbar::{
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::IntoGlib;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::rc::Rc;
 
@@ -147,10 +147,6 @@ pub fn ipynb_tab_update_info(t: &IpynbTab) {
 
 // --- Keys ---
 
-fn key(k: i32) -> u32 {
-    k as u32
-}
-
 fn tagbar_has_focus(t: &IpynbTab) -> bool {
     ipynb_tagbar_has_focus(t)
 }
@@ -168,8 +164,7 @@ fn on_key(
     if t.closed.get() {
         return false;
     }
-    let keyval_raw = keyval.into_glib();
-    let mods = key_mods(state.bits());
+    let mods = key_mods(state);
     // Ctrl+K Ctrl+O: tagbar, as in the editor tabs (from the tagbar too);
     // another key after Ctrl+K does what it does alone
     let is_modifier =
@@ -179,12 +174,11 @@ fn on_key(
     }
     if t.chord_k.get() {
         t.chord_k.set(false);
-        if mods == gdk::GDK_CONTROL_MASK && (keyval_raw == key(gdk::GDK_KEY_o) || keyval_raw == key(gdk::GDK_KEY_O)) {
+        if mods == ModifierType::CONTROL_MASK && (keyval == Key::o || keyval == Key::O) {
             tagbar_toggle(t);
             return true;
         }
-    } else if mods == gdk::GDK_CONTROL_MASK && (keyval_raw == key(gdk::GDK_KEY_k) || keyval_raw == key(gdk::GDK_KEY_K))
-    {
+    } else if mods == ModifierType::CONTROL_MASK && (keyval == Key::k || keyval == Key::K) {
         t.chord_k.set(true);
         return true;
     }
@@ -192,51 +186,47 @@ fn on_key(
     if tagbar_has_focus(t) {
         return false;
     }
-    let modifiers = gtk4::gdk::ModifierType::from_bits_truncate(mods);
-    if ipynb_complete_key(t, keyval, modifiers) {
+    if ipynb_complete_key(t, keyval, mods) {
         return true;
     }
-    if mods == gdk::GDK_CONTROL_MASK && (keyval_raw == key(gdk::GDK_KEY_Up) || keyval_raw == key(gdk::GDK_KEY_Down)) {
+    if mods == ModifierType::CONTROL_MASK && (keyval == Key::Up || keyval == Key::Down) {
         ipynb_select_clear(t);
-        ipynb_tab_focus_cell(
-            t,
-            ipynb_fold_step(t, t.current.get(), if keyval_raw == key(gdk::GDK_KEY_Up) { -1 } else { 1 }),
-        );
+        ipynb_tab_focus_cell(t, ipynb_fold_step(t, t.current.get(), if keyval == Key::Up { -1 } else { 1 }));
         return true;
     }
-    if ipynb_select_key(t, keyval, modifiers) {
+    if ipynb_select_key(t, keyval, mods) {
         return true;
     }
-    let enter = keyval_raw == key(gdk::GDK_KEY_Return) || keyval_raw == key(gdk::GDK_KEY_KP_Enter);
-    if enter && (mods == gdk::GDK_SHIFT_MASK || mods == gdk::GDK_CONTROL_MASK) {
-        if mods == gdk::GDK_SHIFT_MASK {
+    let enter = keyval == Key::Return || keyval == Key::KP_Enter;
+    if enter && (mods == ModifierType::SHIFT_MASK || mods == ModifierType::CONTROL_MASK) {
+        if mods == ModifierType::SHIFT_MASK {
             ipynb_run_advance(t);
         } else {
             ipynb_run_range(t, t.current.get());
         }
         return true;
     }
-    if enter && mods == (gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK) {
+    if enter && mods == (ModifierType::ALT_MASK | ModifierType::SHIFT_MASK) {
         ipynb_tab_insert_cell(t, t.current.get(), CellKind::Code);
         return true;
     }
-    if mods != gdk::GDK_ALT_MASK {
+    if mods != ModifierType::ALT_MASK {
         return false;
     }
-    match keyval_raw {
-        k if k == key(gdk::GDK_KEY_Up) => {
+    match keyval {
+        Key::Up => {
             ipynb_select_move(t, t.current.get(), -1);
             true
         }
-        k if k == key(gdk::GDK_KEY_Down) => {
+        Key::Down => {
             ipynb_select_move(t, t.current.get(), 1);
             true
         }
-        k if k == key(gdk::GDK_KEY_Return) || k == key(gdk::GDK_KEY_KP_Enter) => {
+        Key::Return | Key::KP_Enter => {
             ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Code);
             true
         }
-        k if k == key(gdk::GDK_KEY_Delete) || k == key(gdk::GDK_KEY_KP_Delete) => {
+        Key::Delete | Key::KP_Delete => {
             ipynb_select_delete(t, t.current.get());
             true
         }

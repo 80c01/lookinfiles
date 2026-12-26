@@ -24,6 +24,7 @@ use crate::theme::icons::text_insert_file_icon_at;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
+use gtk4::gdk::Key;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 
@@ -285,13 +286,12 @@ fn set_zoom(app: App, zoom: f64) {
 
 /// Zoom keys for images and PDFs: + / = zoom in, - zoom out, 0 back to the
 /// fitted size. True if the key was used (`app` the AppData).
-pub fn image_preview_zoom_key(app: App, keyval: u32) -> bool {
+pub fn image_preview_zoom_key(app: App, keyval: Key) -> bool {
     use gtk4::gdk::Key;
     if !zoomable(app) {
         return false;
     }
-    use gtk4::glib::translate::IntoGlib;
-    let is = |keys: &[Key]| keys.iter().any(|k| k.into_glib() == keyval);
+    let is = |keys: &[Key]| keys.contains(&keyval);
     if is(&[Key::plus, Key::equal, Key::KP_Add]) {
         set_zoom(app, state_zoom(app) * 1.25);
     } else if is(&[Key::minus, Key::KP_Subtract]) {

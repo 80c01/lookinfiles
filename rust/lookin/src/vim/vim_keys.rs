@@ -3,8 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::vim_text::{byte, get_char, next, push_char};
-use crate::gdk::{to_lower, to_unicode};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 
 pub const VIM_KEY_ESC: u32 = 0xE001;
 
@@ -39,77 +38,56 @@ pub const fn is_special(k: u32) -> bool {
     k >= 0xE000 && k < 0xE200
 }
 
-const fn key(k: i32) -> u32 {
-    k as u32
-}
-
 /// Key of a GDK key press, 0 when Vim has no use for it
-pub fn vim_key_from_gdk(keyval: u32, state: gdk::GdkModifierType) -> u32 {
-    let ctrl_on = state & gdk::GDK_CONTROL_MASK != 0;
-    let alt = state & (gdk::GDK_ALT_MASK | gdk::GDK_SUPER_MASK | gdk::GDK_META_MASK) != 0;
-    let shift = state & gdk::GDK_SHIFT_MASK != 0;
+pub fn vim_key_from_gdk(keyval: Key, state: ModifierType) -> u32 {
+    let ctrl_on = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.intersects(ModifierType::ALT_MASK | ModifierType::SUPER_MASK | ModifierType::META_MASK);
+    let shift = state.contains(ModifierType::SHIFT_MASK);
     if alt {
         return 0;
     }
     let either = ctrl_on || shift;
     match keyval {
-        v if v == key(gdk::GDK_KEY_Escape) => return KEY_ESC,
-        v if v == key(gdk::GDK_KEY_Return) || v == key(gdk::GDK_KEY_KP_Enter) || v == key(gdk::GDK_KEY_ISO_Enter) => {
+        Key::Escape => return KEY_ESC,
+        Key::Return | Key::KP_Enter | Key::ISO_Enter => {
             return if ctrl_on { 0 } else { KEY_CR };
         }
-        v if v == key(gdk::GDK_KEY_BackSpace) => return if ctrl_on { 0 } else { KEY_BS },
-        v if v == key(gdk::GDK_KEY_Tab) || v == key(gdk::GDK_KEY_KP_Tab) => return if either { 0 } else { KEY_TAB },
-        v if v == key(gdk::GDK_KEY_ISO_Left_Tab) => return 0,
-        v if v == key(gdk::GDK_KEY_Delete) || v == key(gdk::GDK_KEY_KP_Delete) => {
-            return if ctrl_on { 0 } else { KEY_DEL }
-        }
-        v if v == key(gdk::GDK_KEY_Left) || v == key(gdk::GDK_KEY_KP_Left) => return if either { 0 } else { KEY_LEFT },
-        v if v == key(gdk::GDK_KEY_Right) || v == key(gdk::GDK_KEY_KP_Right) => {
-            return if either { 0 } else { KEY_RIGHT }
-        }
-        v if v == key(gdk::GDK_KEY_Up) || v == key(gdk::GDK_KEY_KP_Up) => return if either { 0 } else { KEY_UP },
-        v if v == key(gdk::GDK_KEY_Down) || v == key(gdk::GDK_KEY_KP_Down) => return if either { 0 } else { KEY_DOWN },
-        v if v == key(gdk::GDK_KEY_Home) || v == key(gdk::GDK_KEY_KP_Home) => return if either { 0 } else { KEY_HOME },
-        v if v == key(gdk::GDK_KEY_End) || v == key(gdk::GDK_KEY_KP_End) => return if either { 0 } else { KEY_END },
-        v if v == key(gdk::GDK_KEY_Page_Up) || v == key(gdk::GDK_KEY_KP_Page_Up) => {
-            return if either { 0 } else { KEY_PAGEUP }
-        }
-        v if v == key(gdk::GDK_KEY_Page_Down) || v == key(gdk::GDK_KEY_KP_Page_Down) => {
+        Key::BackSpace => return if ctrl_on { 0 } else { KEY_BS },
+        Key::Tab | Key::KP_Tab => return if either { 0 } else { KEY_TAB },
+        Key::ISO_Left_Tab => return 0,
+        Key::Delete | Key::KP_Delete => return if ctrl_on { 0 } else { KEY_DEL },
+        Key::Left | Key::KP_Left => return if either { 0 } else { KEY_LEFT },
+        Key::Right | Key::KP_Right => return if either { 0 } else { KEY_RIGHT },
+        Key::Up | Key::KP_Up => return if either { 0 } else { KEY_UP },
+        Key::Down | Key::KP_Down => return if either { 0 } else { KEY_DOWN },
+        Key::Home | Key::KP_Home => return if either { 0 } else { KEY_HOME },
+        Key::End | Key::KP_End => return if either { 0 } else { KEY_END },
+        Key::Page_Up | Key::KP_Page_Up => return if either { 0 } else { KEY_PAGEUP },
+        Key::Page_Down | Key::KP_Page_Down => {
             return if either { 0 } else { KEY_PAGEDOWN };
         }
-        v if v == key(gdk::GDK_KEY_Insert) || v == key(gdk::GDK_KEY_KP_Insert) => {
-            return if either { 0 } else { KEY_INSERT }
-        }
+        Key::Insert | Key::KP_Insert => return if either { 0 } else { KEY_INSERT },
         _ => {}
     }
     if ctrl_on {
-        if shift
-            && keyval != key(gdk::GDK_KEY_asciicircum)
-            && keyval != key(gdk::GDK_KEY_underscore)
-            && keyval != key(gdk::GDK_KEY_at)
-        {
+        if shift && keyval != Key::asciicircum && keyval != Key::underscore && keyval != Key::at {
             return 0; // Ctrl+Shift+V and friends stay with GTK
         }
-        let lower = to_lower(keyval);
-        if lower >= key(gdk::GDK_KEY_a) && lower <= key(gdk::GDK_KEY_z) {
-            return vim_key_normalize(ctrl(b'a' + (lower - key(gdk::GDK_KEY_a)) as u8));
+        let lower = keyval.to_lower();
+        if let Some(letter) = crate::gdk::ascii(lower).filter(u8::is_ascii_lowercase) {
+            return vim_key_normalize(ctrl(letter));
         }
         return match keyval {
-            v if v == key(gdk::GDK_KEY_bracketleft) => KEY_ESC,
-            v if v == key(gdk::GDK_KEY_bracketright) => ctrl(b']'),
-            v if v == key(gdk::GDK_KEY_backslash) => ctrl(b'\\'),
-            v if v == key(gdk::GDK_KEY_asciicircum) || v == key(gdk::GDK_KEY_6) => ctrl(b'^'),
-            v if v == key(gdk::GDK_KEY_underscore) || v == key(gdk::GDK_KEY_minus) => ctrl(b'_'),
-            v if v == key(gdk::GDK_KEY_at) || v == key(gdk::GDK_KEY_2) || v == key(gdk::GDK_KEY_space) => ctrl(b'@'),
+            Key::bracketleft => KEY_ESC,
+            Key::bracketright => ctrl(b']'),
+            Key::backslash => ctrl(b'\\'),
+            Key::asciicircum | Key::_6 => ctrl(b'^'),
+            Key::underscore | Key::minus => ctrl(b'_'),
+            Key::at | Key::_2 | Key::space => ctrl(b'@'),
             _ => 0,
         };
     }
-    let uc = to_unicode(keyval);
-    // g_unichar_iscntrl(): the general category Cc
-    if uc == 0 || char::from_u32(uc).is_some_and(char::is_control) {
-        return 0;
-    }
-    uc
+    keyval.to_unicode().filter(|c| !c.is_control()).map_or(0, u32::from)
 }
 
 /// Canonical form of a key

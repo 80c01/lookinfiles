@@ -5,6 +5,7 @@
 //! matches, and the keys it leaves alone.
 
 use crate::support::display::no_display;
+use crate::support::gdk_key;
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ModifierType;
 use gtk4::prelude::*;
@@ -57,7 +58,7 @@ fn select(kd: &CodeKindDrop, row: u32) {
 }
 
 fn key(kd: &CodeKindDrop, keyval: u32, state: ModifierType) -> bool {
-    kd.key(keyval, state)
+    kd.key(gdk_key(keyval), state)
 }
 
 fn rows() {

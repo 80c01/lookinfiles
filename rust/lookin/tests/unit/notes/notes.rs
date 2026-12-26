@@ -14,6 +14,7 @@ use crate::support::app::new_window;
 use crate::support::app::spin;
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, click_of, find, nth, press, visible};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -258,7 +259,7 @@ fn rows() {
     w.app.sidebar_view.set(SidebarView::Files);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 0);
-    assert!(!notes_handle_key(w.app, gdk::GDK_KEY_a as u32, 0));
+    assert!(!notes_handle_key(w.app, gdk_key(gdk::GDK_KEY_a as u32), gdk_mods(0)));
     w.app.sidebar_view.set(SidebarView::Notes);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 3);
@@ -374,7 +375,7 @@ fn trash() {
 }
 
 fn handle_key(app: App, keyval: i32, state: u32) -> bool {
-    notes_handle_key(app, keyval as u32, state)
+    notes_handle_key(app, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn keys() {

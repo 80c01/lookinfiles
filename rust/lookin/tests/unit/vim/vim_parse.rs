@@ -1,6 +1,7 @@
 //! vim_parse: the Normal / Visual command grammar.
 
 use crate::support::Suite;
+use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi as gdk;
 use lookin::vim::vim_keys::{ctrl, from_notation, to_display, vim_key_from_gdk, vim_key_normalize, KEY_ESC};
 use lookin::vim::vim_parse::CmdKind;
@@ -165,9 +166,12 @@ fn notation() {
     assert_eq!(vim_key_normalize(ctrl(b'[')), KEY_ESC);
     assert_eq!(vim_key_normalize(0x01), ctrl(b'a'));
     let key = |k: i32| k as u32;
-    assert_eq!(vim_key_from_gdk(key(gdk::GDK_KEY_a), gdk::GDK_CONTROL_MASK), ctrl(b'a'));
-    assert_eq!(vim_key_from_gdk(key(gdk::GDK_KEY_A), gdk::GDK_SHIFT_MASK), b'A' as u32);
-    assert_eq!(vim_key_from_gdk(key(gdk::GDK_KEY_x), gdk::GDK_ALT_MASK), 0);
-    assert_eq!(vim_key_from_gdk(key(gdk::GDK_KEY_V), gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK), 0);
-    assert_eq!(vim_key_from_gdk(key(gdk::GDK_KEY_Shift_L), 0), 0);
+    assert_eq!(vim_key_from_gdk(gdk_key(key(gdk::GDK_KEY_a)), gdk_mods(gdk::GDK_CONTROL_MASK)), ctrl(b'a'));
+    assert_eq!(vim_key_from_gdk(gdk_key(key(gdk::GDK_KEY_A)), gdk_mods(gdk::GDK_SHIFT_MASK)), b'A' as u32);
+    assert_eq!(vim_key_from_gdk(gdk_key(key(gdk::GDK_KEY_x)), gdk_mods(gdk::GDK_ALT_MASK)), 0);
+    assert_eq!(
+        vim_key_from_gdk(gdk_key(key(gdk::GDK_KEY_V)), gdk_mods(gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK)),
+        0
+    );
+    assert_eq!(vim_key_from_gdk(gdk_key(key(gdk::GDK_KEY_Shift_L)), gdk_mods(0)), 0);
 }

@@ -26,7 +26,7 @@ use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::panels::nav_style;
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::IntoGlib, Propagation};
+use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -653,8 +653,7 @@ fn notebook_key(app: App, ctrl: &gtk::EventControllerKey, keyval: gdk::Key, stat
         return false;
     }
     let mut next = NavPrefix::None;
-    let action =
-        nav_keys_lookup(nav_style(app), app.nav_prefix.get(), keyval.into_glib(), state.bits(), Some(&mut next));
+    let action = nav_keys_lookup(nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
     set_nav_prefix(app, next);
     match action {
         NavAction::Pending => true,
@@ -722,8 +721,8 @@ fn list_scroll(list: &gtk::Widget, pos: u32, n: u32, align: f64) {
 }
 
 fn is_modifier_key(keyval: gdk::Key) -> bool {
-    let k = keyval.into_glib();
-    (gdk::Key::Shift_L.into_glib()..=gdk::Key::Hyper_R.into_glib()).contains(&k)
+    let k = keyval;
+    (gdk::Key::Shift_L..=gdk::Key::Hyper_R).contains(&k)
         || keyval == gdk::Key::ISO_Level3_Shift
         || keyval == gdk::Key::ISO_Level5_Shift
 }
@@ -736,8 +735,7 @@ fn list_key(
     state: gdk::ModifierType,
 ) -> bool {
     let mut next = NavPrefix::None;
-    let action =
-        nav_keys_lookup(nav_style(app), app.nav_prefix.get(), keyval.into_glib(), state.bits(), Some(&mut next));
+    let action = nav_keys_lookup(nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
     set_nav_prefix(app, next);
     if action != NavAction::Recenter && action != NavAction::Pending && !is_modifier_key(keyval) {
         set_recenter_step(app, 0);

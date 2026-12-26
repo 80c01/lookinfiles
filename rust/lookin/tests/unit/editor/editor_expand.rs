@@ -19,6 +19,7 @@ use crate::support::editor::{list_set, tab_new};
 use crate::support::gui::window;
 use crate::support::mode_state::{message_label, Planted};
 use crate::support::{fake_lsp, setenv, tmp_dir, Suite};
+use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextView, Window};
@@ -404,11 +405,11 @@ fn server() {
 }
 
 fn claims(w: &World, keyval: u32, state: gd::GdkModifierType) -> bool {
-    editor_expand_claims_key(&w.tab, keyval, state)
+    editor_expand_claims_key(&w.tab, gdk_key(keyval), gdk_mods(state))
 }
 
 fn handle(w: &World, keyval: u32, state: gd::GdkModifierType) -> bool {
-    editor_expand_handle_key(&w.tab, keyval, state)
+    editor_expand_handle_key(&w.tab, gdk_key(keyval), gdk_mods(state))
 }
 
 fn keys() {

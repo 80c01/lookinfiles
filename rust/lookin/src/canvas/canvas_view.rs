@@ -46,7 +46,7 @@ use crate::gtk_glue::{
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
@@ -721,7 +721,7 @@ pub fn canvas_view_close_shown(app: App) -> bool {
 }
 
 /// A zoom key of the Canvas tab with the focus
-pub fn canvas_view_claims_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
+pub fn canvas_view_claims_key(app: App, keyval: Key, state: ModifierType) -> bool {
     let p = focused_page(app);
     p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != i32::MIN
 }

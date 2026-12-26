@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::markup::html_tags::{tag_make, TagVal};
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextTag, TextView};
 
@@ -431,28 +432,27 @@ pub fn canvas_text_handle_enter(view: &TextView) -> bool {
 /// (checkbox), Ctrl+Alt+1 / 2 / 0 / Q (paragraph style), Ctrl+B / I / U / E
 /// / H, Ctrl+Shift+S (text styles; pending: the styles of the text typed
 /// next). Returns true if the key was used.
-pub fn canvas_text_key(view: &TextView, pending: Option<&mut u32>, keyval: u32, state: u32) -> bool {
-    use gtk4::gdk::ffi::*;
+pub fn canvas_text_key(view: &TextView, pending: Option<&mut u32>, keyval: Key, state: ModifierType) -> bool {
     let buffer = view.buffer();
-    let ctrl = state & GDK_CONTROL_MASK != 0;
-    let shift = state & GDK_SHIFT_MASK != 0;
-    let alt = state & GDK_ALT_MASK != 0;
-    let k = keyval as i32;
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let shift = state.contains(ModifierType::SHIFT_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
+    let k = keyval;
 
-    if (k == GDK_KEY_Return || k == GDK_KEY_KP_Enter) && !ctrl && !alt {
+    if (k == Key::Return || k == Key::KP_Enter) && !ctrl && !alt {
         return canvas_text_handle_enter(view);
     }
     // Ctrl+Space (as in the Org editor) or Ctrl+Shift+C: toggle the checkbox
-    if (ctrl && !shift && !alt && k == GDK_KEY_space) || (ctrl && shift && (k == GDK_KEY_c || k == GDK_KEY_C)) {
+    if (ctrl && !shift && !alt && k == Key::space) || (ctrl && shift && (k == Key::c || k == Key::C)) {
         canvas_text_toggle_checkbox(&buffer);
         return true;
     }
     if ctrl && alt {
         let presets = [
-            (GDK_KEY_1, GDK_KEY_KP_1, TextPreset::H1),
-            (GDK_KEY_2, GDK_KEY_KP_2, TextPreset::H2),
-            (GDK_KEY_0, GDK_KEY_KP_0, TextPreset::Body),
-            (GDK_KEY_q, GDK_KEY_Q, TextPreset::Quote),
+            (Key::_1, Key::KP_1, TextPreset::H1),
+            (Key::_2, Key::KP_2, TextPreset::H2),
+            (Key::_0, Key::KP_0, TextPreset::Body),
+            (Key::q, Key::Q, TextPreset::Quote),
         ];
         for (key, kp_key, preset) in presets {
             if k == key || k == kp_key {
@@ -464,38 +464,38 @@ pub fn canvas_text_key(view: &TextView, pending: Option<&mut u32>, keyval: u32, 
     if !ctrl {
         return false;
     }
-    let either = |a: i32, b: i32| k == a || k == b;
-    let style = if either(GDK_KEY_b, GDK_KEY_B) {
+    let either = |a: Key, b: Key| k == a || k == b;
+    let style = if either(Key::b, Key::B) {
         if shift || alt {
             0
         } else {
             STYLE_BOLD
         }
-    } else if either(GDK_KEY_i, GDK_KEY_I) {
+    } else if either(Key::i, Key::I) {
         if shift || alt {
             0
         } else {
             STYLE_ITALIC
         }
-    } else if either(GDK_KEY_u, GDK_KEY_U) {
+    } else if either(Key::u, Key::U) {
         if shift || alt {
             0
         } else {
             STYLE_UNDERLINE
         }
-    } else if either(GDK_KEY_s, GDK_KEY_S) {
+    } else if either(Key::s, Key::S) {
         if shift && !alt {
             STYLE_STRIKE
         } else {
             0
         }
-    } else if either(GDK_KEY_e, GDK_KEY_E) {
+    } else if either(Key::e, Key::E) {
         if shift || alt {
             0
         } else {
             STYLE_CODE
         }
-    } else if either(GDK_KEY_h, GDK_KEY_H) {
+    } else if either(Key::h, Key::H) {
         STYLE_HIGHLIGHT
     } else {
         0

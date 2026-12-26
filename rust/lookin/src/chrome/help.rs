@@ -17,7 +17,7 @@ use crate::theme::icons::{icon_button, icon_label};
 use crate::widgets::panels::{nav_style, workspace_width};
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::IntoGlib, SignalHandlerId};
+use gtk4::glib::{self, SignalHandlerId};
 use gtk4::prelude::*;
 use std::rc::Rc;
 
@@ -663,7 +663,7 @@ fn on_help_key_press(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bo
         }
         return false; // typed into the field
     }
-    let action = nav_keys_lookup(nav_style(app), NavPrefix::None, keyval.into_glib(), state.bits(), None);
+    let action = nav_keys_lookup(nav_style(app), NavPrefix::None, keyval, state, None);
     if action == NavAction::Search || action == NavAction::SearchBackward {
         st.filter.grab_focus();
         st.filter.select_region(0, -1);

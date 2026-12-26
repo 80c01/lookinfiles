@@ -24,7 +24,7 @@ use crate::gettext::tr_static;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
 use crate::widgets::diff_gutter::GutterFold;
 use crate::widgets::diff_gutter::{self};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark, TextTag};
@@ -746,8 +746,8 @@ fn run_key(tab: &Tab, action: FoldAction) {
     }
 }
 
-fn is_letter(keyval: u32, lower: u32) -> bool {
-    crate::gdk::to_lower(keyval) == lower
+fn is_letter(keyval: Key, lower: Key) -> bool {
+    keyval.to_lower() == lower
 }
 
 /// LaTeX tabs have their own C-c prefix, which hands C-c @ over
@@ -774,50 +774,47 @@ pub fn editor_fold_emacs_prefix(tab: &Tab) {
 
 /// hideshow: C-c @ C-c / C-e toggle, C-h / C-d hide, C-s show, C-M-h / C-t
 /// hide all, C-M-s / C-a show all
-fn emacs_command(tab: &Tab, keyval: u32, ctrl: bool, alt: bool) {
+fn emacs_command(tab: &Tab, keyval: Key, ctrl: bool, alt: bool) {
     mode_message(tab, "");
-    if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_h as u32) {
+    if ctrl && alt && is_letter(keyval, Key::h) {
         run_key(tab, FoldAction::CloseEverything);
-    } else if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_s as u32) {
+    } else if ctrl && alt && is_letter(keyval, Key::s) {
         run_key(tab, FoldAction::OpenEverything);
-    } else if ctrl && (is_letter(keyval, gdk::GDK_KEY_c as u32) || is_letter(keyval, gdk::GDK_KEY_e as u32)) {
+    } else if ctrl && (is_letter(keyval, Key::c) || is_letter(keyval, Key::e)) {
         run_key(tab, FoldAction::Toggle);
-    } else if ctrl && (is_letter(keyval, gdk::GDK_KEY_h as u32) || is_letter(keyval, gdk::GDK_KEY_d as u32)) {
+    } else if ctrl && (is_letter(keyval, Key::h) || is_letter(keyval, Key::d)) {
         run_key(tab, FoldAction::Close);
-    } else if ctrl && is_letter(keyval, gdk::GDK_KEY_s as u32) {
+    } else if ctrl && is_letter(keyval, Key::s) {
         run_key(tab, FoldAction::Open);
-    } else if ctrl && is_letter(keyval, gdk::GDK_KEY_t as u32) {
+    } else if ctrl && is_letter(keyval, Key::t) {
         run_key(tab, FoldAction::CloseEverything);
-    } else if ctrl && is_letter(keyval, gdk::GDK_KEY_a as u32) {
+    } else if ctrl && is_letter(keyval, Key::a) {
         run_key(tab, FoldAction::OpenEverything);
-    } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g as u32) {
+    } else if ctrl && is_letter(keyval, Key::g) {
         mode_message(tab, "Quit");
     } else {
         mode_message(tab, "C-c @: C-c, C-h, C-s, C-M-h or C-M-s");
     }
 }
 
-fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
+fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
     let prefix = prefix_of(tab);
     if prefix != PREFIX_NONE {
         set_prefix(tab, PREFIX_NONE);
         if prefix == PREFIX_C_C_AT {
             emacs_command(tab, keyval, ctrl, alt);
-        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as u32 {
+        } else if !ctrl && !alt && keyval == Key::at {
             editor_fold_emacs_prefix(tab);
         } else {
-            mode_message(
-                tab,
-                if ctrl && is_letter(keyval, gdk::GDK_KEY_g as u32) { "Quit" } else { "C-c: C-c @ for folds" },
-            );
+            mode_message(tab, if ctrl && is_letter(keyval, Key::g) { "Quit" } else { "C-c: C-c @ for folds" });
         }
         return true;
     }
     if ctrl
         && !alt
-        && is_letter(keyval, gdk::GDK_KEY_c as u32)
+        && is_letter(keyval, Key::c)
         && with_state(tab, |s| s.emacs_prefix == EMACS_PREFIX_NONE && s.emacs_mini_mode == EMACS_MINI_NONE)
             == Some(true)
         && !latex_owns_c_c(tab)
@@ -836,23 +833,23 @@ fn chord_waits(tab: &Tab) -> bool {
 
 /// Ctrl+Shift+[ / ], and the second key of Ctrl+K: Ctrl+L, Ctrl+[, Ctrl+],
 /// Ctrl+0, Ctrl+J
-fn notepad_key(tab: &Tab, keyval: u32, state: u32) -> bool {
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
+fn notepad_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let shift = state.contains(ModifierType::SHIFT_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
     if !ctrl || alt {
         return false;
     }
     if chord_waits(tab) {
-        let action = if is_letter(keyval, gdk::GDK_KEY_l as u32) {
+        let action = if is_letter(keyval, Key::l) {
             FoldAction::Toggle
-        } else if keyval == gdk::GDK_KEY_bracketleft as u32 {
+        } else if keyval == Key::bracketleft {
             FoldAction::CloseAllLevels
-        } else if keyval == gdk::GDK_KEY_bracketright as u32 {
+        } else if keyval == Key::bracketright {
             FoldAction::OpenAllLevels
-        } else if keyval == gdk::GDK_KEY_0 as u32 || keyval == gdk::GDK_KEY_agrave as u32 {
+        } else if keyval == Key::_0 || keyval == Key::agrave {
             FoldAction::CloseEverything
-        } else if is_letter(keyval, gdk::GDK_KEY_j as u32) {
+        } else if is_letter(keyval, Key::j) {
             FoldAction::OpenEverything
         } else {
             return false;
@@ -862,11 +859,11 @@ fn notepad_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         run_key(tab, action);
         return true;
     }
-    if shift && (keyval == gdk::GDK_KEY_braceleft as u32 || keyval == gdk::GDK_KEY_bracketleft as u32) {
+    if shift && (keyval == Key::braceleft || keyval == Key::bracketleft) {
         run_key(tab, FoldAction::Close);
         return true;
     }
-    if shift && (keyval == gdk::GDK_KEY_braceright as u32 || keyval == gdk::GDK_KEY_bracketright as u32) {
+    if shift && (keyval == Key::braceright || keyval == Key::bracketright) {
         run_key(tab, FoldAction::Open);
         return true;
     }
@@ -874,13 +871,13 @@ fn notepad_key(tab: &Tab, keyval: u32, state: u32) -> bool {
 }
 
 /// Whether editor_fold_handle_key() takes this key before the mode
-pub fn editor_fold_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn editor_fold_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let mode = tab.mode.get();
     if mode_state(tab).is_none() || folds_of(tab).is_none() {
         return false;
     }
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    if ctrl && is_letter(keyval, gdk::GDK_KEY_q as u32) {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    if ctrl && is_letter(keyval, Key::q) {
         return false; // Ctrl+Q always quits
     }
     if mode == EditorMode::Emacs {
@@ -889,23 +886,21 @@ pub fn editor_fold_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     mode == EditorMode::Notepad
         && chord_waits(tab)
         && ctrl
-        && (keyval == gdk::GDK_KEY_0 as u32
-            || keyval == gdk::GDK_KEY_agrave as u32
-            || is_letter(keyval, gdk::GDK_KEY_j as u32)
-            || is_letter(keyval, gdk::GDK_KEY_l as u32)
-            || keyval == gdk::GDK_KEY_bracketleft as u32
-            || keyval == gdk::GDK_KEY_bracketright as u32)
+        && (keyval == Key::_0
+            || keyval == Key::agrave
+            || is_letter(keyval, Key::j)
+            || is_letter(keyval, Key::l)
+            || keyval == Key::bracketleft
+            || keyval == Key::bracketright)
 }
 
 /// The fold keys of Notepad and Emacs mode; true when taken
-pub fn editor_fold_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn editor_fold_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let mode = tab.mode.get();
     if mode_state(tab).is_none() || folds_of(tab).is_none() {
         return false;
     }
-    if (keyval >= gdk::GDK_KEY_Shift_L as u32 && keyval <= gdk::GDK_KEY_Hyper_R as u32)
-        || keyval == gdk::GDK_KEY_ISO_Level3_Shift as u32
-    {
+    if (keyval >= Key::Shift_L && keyval <= Key::Hyper_R) || keyval == Key::ISO_Level3_Shift {
         return false;
     }
     match mode {

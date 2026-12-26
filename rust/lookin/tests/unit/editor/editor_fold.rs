@@ -24,6 +24,7 @@ use crate::support::editor::{list_push, list_remove, tab_new};
 use crate::support::gui::{click_of, draw, find, press, window};
 use crate::support::mode_state::{message_label, Planted};
 use crate::support::{fake_lsp, iterate, setenv, tmp_dir, Suite};
+use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
 use gtk4::{DrawingArea, ScrolledWindow, TextBuffer, TextIter, TextView, TextWindowType, Window};
@@ -647,11 +648,11 @@ fn server() {
 }
 
 fn key(w: &World, keyval: i32, state: u32) -> bool {
-    editor_fold_handle_key(&w.tab, keyval as u32, state)
+    editor_fold_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn claims(t: &Tab, keyval: i32, state: u32) -> bool {
-    editor_fold_claims_key(t, keyval as u32, state)
+    editor_fold_claims_key(t, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn notepad_keys() {

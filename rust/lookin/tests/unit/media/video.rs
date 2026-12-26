@@ -14,6 +14,7 @@ use crate::support::app::{app_new, keep, spin};
 use crate::support::display::no_display;
 use crate::support::gui::{buffer_text as text_of, named, to, visible, window};
 use crate::support::media_test_files::{media_test_init, media_test_make, MediaTestKind};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{poll, setenv, skip, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, Widget};
@@ -142,7 +143,7 @@ fn detected(f: &Fixture, kind: FileKind) {
 }
 
 fn seek_key(app: App, key: i32, state: gdk::ffi::GdkModifierType) -> bool {
-    video_preview_seek_key(app, key as u32, state)
+    video_preview_seek_key(app, gdk_key(key as u32), gdk_mods(state))
 }
 
 fn page() {

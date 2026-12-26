@@ -6,6 +6,7 @@
 //! sheets or one, each with its own order. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
+use crate::support::gdk_key;
 use crate::support::{iterate, setenv, wait_until, Suite};
 use gtk4::gdk;
 use gtk4::glib::translate::IntoGlib;
@@ -140,7 +141,7 @@ fn bar() {
     let f = setup();
     let tab = gdk::Key::Tab.into_glib();
     let none = gdk::ModifierType::empty();
-    assert!(!preview_table_key(f.app, tab, none));
+    assert!(!preview_table_key(f.app, gdk_key(tab), none));
     show(&f, "/a.csv");
     assert_eq!(STALE.get(), 0); // filled, not changed
     assert!(!f.direction.is_sensitive());
@@ -150,8 +151,8 @@ fn bar() {
     f.direction.emit_clicked();
     assert_eq!(sort_of(&f, "/a.csv"), Some((1, true)));
     assert_eq!(STALE.get(), 2);
-    assert!(!preview_table_key(f.app, tab, gdk::ModifierType::CONTROL_MASK));
-    assert!(preview_table_key(f.app, tab, none));
+    assert!(!preview_table_key(f.app, gdk_key(tab), gdk::ModifierType::CONTROL_MASK));
+    assert!(preview_table_key(f.app, gdk_key(tab), none));
     assert!(f.filter.focus_child().is_some());
     f.filter.set_text(" bob ");
     wait_until(|| STALE.get() == 3);

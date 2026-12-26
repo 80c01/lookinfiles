@@ -33,7 +33,7 @@ use crate::widgets::minimap;
 use crate::widgets::panels::app_nav_style;
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::IntoGlib};
+use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -494,13 +494,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
     }
     let mut next = NavPrefix::None;
     let action = {
-        let action = nav::nav_keys_lookup(
-            app_nav_style(app),
-            app.nav_prefix.get(),
-            keyval.into_glib(),
-            state.bits(),
-            Some(&mut next),
-        );
+        let action = nav::nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
         app.nav_prefix.set(next);
         action
     };

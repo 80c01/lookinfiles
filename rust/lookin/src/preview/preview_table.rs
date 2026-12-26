@@ -18,7 +18,7 @@ use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::preview::preview_doc::{PreviewColumn, PreviewDoc, TableSort, TableView};
 use crate::theme::icons::{icon_button, icon_button_content};
-use gtk4::glib::translate::IntoGlib;
+use gtk4::gdk::Key;
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::{Cell, RefCell};
@@ -360,8 +360,8 @@ pub fn preview_table_click(app: App, x: f64, y: f64) -> bool {
 }
 
 /// Tab in the preview of a table: to its filter; true when handled
-pub fn preview_table_key(app: App, keyval: u32, state: gdk::ModifierType) -> bool {
-    let tab = keyval == gdk::Key::Tab.into_glib() || keyval == gdk::Key::KP_Tab.into_glib();
+pub fn preview_table_key(app: App, keyval: Key, state: gdk::ModifierType) -> bool {
+    let tab = keyval == gdk::Key::Tab || keyval == gdk::Key::KP_Tab;
     let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
     let t = tables_of(app);
     if !tab || state.intersects(mods) || t.shown_path.borrow().is_none() {

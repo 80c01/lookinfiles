@@ -17,6 +17,7 @@ use crate::support::gui::{
     all_of, buffer_text, capture_key, children, click_of, focus_in, label_text, next, parent, prop, to,
 };
 use crate::support::mode_state::{part, Planted};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{iterate, set_contents, set_mtime, setenv, text, tmp_dir, Suite};
 use glib::{self, ControlFlow};
 use gtk4::gdk::ffi as gd;
@@ -277,7 +278,7 @@ fn buf(w: &World) -> TextBuffer {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    emacs_handle_key(&w.tab, keyval as u32, mods)
+    emacs_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn mb_key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
@@ -1563,7 +1564,13 @@ fn press(keys: &str) {
         let used = if mini_mode(w) != EMACS_MINI_NONE {
             mb_key(w, keyval, mods)
         } else {
-            lookin::editor::editor_modes::editor_modes_handle_key(app, &w.tab, keyval as u32, 0, mods)
+            lookin::editor::editor_modes::editor_modes_handle_key(
+                app,
+                &w.tab,
+                gdk_key(keyval as u32),
+                0,
+                gdk_mods(mods),
+            )
         };
         if used {
             continue;
@@ -1638,7 +1645,7 @@ fn commands() {
     // C-t and M-t are the tab's, and every key after a prefix
     let w = &world_new(Some("a.txt"), "ab");
     let (ctrl, alt) = (gd::GDK_CONTROL_MASK, gd::GDK_ALT_MASK);
-    let claims = |k: i32, mods| emacs_claims_key(&w.tab, k as u32, mods);
+    let claims = |k: i32, mods| emacs_claims_key(&w.tab, gdk_key(k as u32), gdk_mods(mods));
     assert!(claims(gd::GDK_KEY_t, ctrl) && claims(gd::GDK_KEY_t, alt));
     assert!(
         !claims(gd::GDK_KEY_T, ctrl | gd::GDK_SHIFT_MASK) && !claims(gd::GDK_KEY_1, alt) && !claims(gd::GDK_KEY_t, 0)

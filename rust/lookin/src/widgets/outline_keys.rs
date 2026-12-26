@@ -17,8 +17,9 @@ use crate::core::nav_keys::{nav_keys_lookup, nav_keys_search_lookup};
 use crate::gettext::tr;
 use gtk4 as gtk;
 use gtk4::gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::gio;
-use gtk4::glib::{self, translate::IntoGlib};
+use gtk4::glib;
 use gtk4::prelude::*;
 use std::rc::Rc;
 
@@ -270,7 +271,7 @@ pub(super) fn on_search_changed(p: &Rc<Inner>, entry: &gtk::Entry) {
 /// Keys of the mode in the bar (nav_keys_search_lookup()): next / previous
 /// match (Emacs C-s / C-r, Notepad Enter / F3 / Shift+F3; on an empty bar,
 /// the last text), Enter / Escape close it on the match, C-g goes back
-pub(super) fn on_search_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
+pub(super) fn on_search_key(p: &Rc<Inner>, keyval: Key, state: ModifierType) -> bool {
     if p.detached.get() {
         return false;
     }
@@ -409,7 +410,7 @@ pub(super) fn on_list_focus_enter(p: &Inner) {
 /// The navigation keys of the owner's mode (moving, searching, panel
 /// keys); Escape: back to the content; s: sort; c: collapse / expand all;
 /// q: hide (Enter goes to the entry)
-pub(super) fn on_list_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
+pub(super) fn on_list_key(p: &Rc<Inner>, keyval: Key, state: ModifierType) -> bool {
     if p.detached.get() {
         return false;
     }
@@ -454,24 +455,24 @@ pub(super) fn on_list_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
         }
         _ => return true, // prefixes, and keys with no use here
     }
-    let mods = gdk::ModifierType::from_bits_truncate(state);
+    let mods = state;
     if mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK) {
         return false;
     }
-    if keyval == gdk::Key::Escape.into_glib() {
+    if keyval == gdk::Key::Escape {
         if let Some(f) = cb.as_ref().and_then(|cb| cb.escape.as_ref()) {
             f();
         }
         true
-    } else if keyval == gdk::Key::s.into_glib() {
+    } else if keyval == gdk::Key::s {
         if p.entries.borrow().is_some() && p.sort_button.get_visible() {
             toggle_sort(p);
         }
         true
-    } else if keyval == gdk::Key::c.into_glib() {
+    } else if keyval == gdk::Key::c {
         toggle_collapse_all(p);
         true
-    } else if keyval == gdk::Key::q.into_glib() {
+    } else if keyval == gdk::Key::q {
         call_close(p);
         true
     } else {

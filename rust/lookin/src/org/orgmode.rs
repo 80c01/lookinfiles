@@ -22,7 +22,7 @@ use crate::org::org_list::{org_toggle_checkbox, org_update_statistics};
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::org_time::Now;
 use crate::preview::preview_state::{self, preview_state_raw};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::rc::Rc;
 
@@ -270,23 +270,21 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
 
 /// Org-mode keys in the viewer panel (Tab: fold heading, Shift+Tab: global
 /// fold cycle, t: cycle TODO, Space: toggle checkbox)
-pub fn orgmode_handle_viewer_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
+pub fn orgmode_handle_viewer_key(app: App, keyval: Key, state: ModifierType) -> bool {
     if !org_preview(app) {
         return false;
     }
-    let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
+    let plain = !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK);
     let cursor_info = || app.buffer.get().and_then(|buffer| cursor_line_info(&buffer));
 
     // Shift+Tab: Global Visibility Cycling
-    if keyval == gdk::GDK_KEY_ISO_Left_Tab as u32
-        || (keyval == gdk::GDK_KEY_Tab as u32 && state & gdk::GDK_SHIFT_MASK != 0)
-    {
+    if keyval == Key::ISO_Left_Tab || (keyval == Key::Tab && state.contains(ModifierType::SHIFT_MASK)) {
         orgmode_cycle_global_fold(app);
         return true;
     }
 
     // Tab: Fold / Unfold heading at the cursor
-    if keyval == gdk::GDK_KEY_Tab as u32 {
+    if keyval == Key::Tab {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_toggle_heading_fold(app, info.file_line);
             return true;
@@ -297,7 +295,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: u32, state: gdk::GdkModifierT
     }
 
     // 't': Cycle TODO state of current heading
-    if keyval == gdk::GDK_KEY_t as u32 && plain {
+    if keyval == Key::t && plain {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
             app_emit(app, AppEvent::PreviewStale);
@@ -306,7 +304,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: u32, state: gdk::GdkModifierT
     }
 
     // Space or Return on checkbox: toggle
-    if (keyval == gdk::GDK_KEY_space as u32 || keyval == gdk::GDK_KEY_Return as u32) && plain {
+    if (keyval == Key::space || keyval == Key::Return) && plain {
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
             orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
             app_emit(app, AppEvent::PreviewStale);

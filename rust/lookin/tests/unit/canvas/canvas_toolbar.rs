@@ -4,6 +4,7 @@
 //! on_tool, the menu's grid check and export items.
 
 use crate::support::display::no_display;
+use crate::support::gdk_key;
 use crate::support::gui::{children, click, find, has_class, is, nth, tooltip};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -48,7 +49,7 @@ fn cbs(tag: isize) -> CanvasToolbarCallbacks {
 }
 
 fn key(k: i32) -> Option<i32> {
-    canvas_tool_for_key(k as u32)
+    canvas_tool_for_key(gdk_key(k as u32))
 }
 
 fn keys() {

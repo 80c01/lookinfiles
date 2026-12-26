@@ -24,7 +24,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, VimEngine};
 use crate::vim::vim_engine_visual::{select as vim_select, selection as vim_selection};
 use crate::vim::vim_text::It;
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextView};
@@ -335,26 +335,26 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
 
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
 /// Right, Emacs C-= / C--; tab: an editor tab)
-pub fn editor_expand_claims_key(tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
+pub fn editor_expand_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let Some(mode) = mode_state(tab).map(|_| tab.mode.get()) else { return false };
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
-    let shift = state & gdk::GDK_SHIFT_MASK != 0;
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
+    let shift = state.contains(ModifierType::SHIFT_MASK);
     if mode == EditorMode::Notepad {
-        return alt && shift && !ctrl && (keyval == gdk::GDK_KEY_Left as u32 || keyval == gdk::GDK_KEY_Right as u32);
+        return alt && shift && !ctrl && (keyval == Key::Left || keyval == Key::Right);
     }
     if mode == EditorMode::Emacs {
-        return ctrl && !alt && !shift && (keyval == gdk::GDK_KEY_equal as u32 || keyval == gdk::GDK_KEY_minus as u32);
+        return ctrl && !alt && !shift && (keyval == Key::equal || keyval == Key::minus);
     }
     false
 }
 
 /// Expand / shrink selection keys (tab: an editor tab)
-pub fn editor_expand_handle_key(tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
+pub fn editor_expand_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     if !editor_expand_claims_key(tab, keyval, state) {
         return false;
     }
-    let grow_it = keyval == gdk::GDK_KEY_Right as u32 || keyval == gdk::GDK_KEY_equal as u32;
+    let grow_it = keyval == Key::Right || keyval == Key::equal;
     if !editor_expand_run(tab, grow_it, 1) {
         mode_message(tab, if grow_it { tr_static("No larger selection") } else { tr_static("No smaller selection") });
     }

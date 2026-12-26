@@ -12,6 +12,7 @@ use crate::support::display::no_display;
 use crate::support::editor::{list_set, tab_new};
 use crate::support::gui::{all_of, buffer_text, capture_key, click_of, label_text, last};
 use crate::support::mode_state::{part, Planted};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::pango::EllipsizeMode;
@@ -119,7 +120,7 @@ fn buf(w: &World) -> &TextBuffer {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    notepad_handle_key(&w.tab, keyval as u32, mods)
+    notepad_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn events_are(expected: &str) {

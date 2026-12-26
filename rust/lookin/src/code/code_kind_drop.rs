@@ -11,7 +11,6 @@ use crate::gettext::{ctr, tr};
 use crate::glib::{printf, Arg};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
-use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -118,9 +117,9 @@ impl CodeKindDrop {
     }
 
     /// Alt+K / Alt+Shift+K: true when the key was taken
-    pub fn key(&self, keyval: u32, state: ModifierType) -> bool {
+    pub fn key(&self, keyval: Key, state: ModifierType) -> bool {
         if state & (ModifierType::ALT_MASK | ModifierType::CONTROL_MASK) != ModifierType::ALT_MASK
-            || (keyval != Key::k.into_glib() && keyval != Key::K.into_glib())
+            || (keyval != Key::k && keyval != Key::K)
         {
             return false;
         }

@@ -17,6 +17,7 @@ use crate::support::display::no_display;
 use crate::support::editor::{is_tab, list_push, list_remove, list_tabs, source_buffer, tab_new, view};
 use crate::support::gui::{all_of, buffer_text, children, first, focus, focus_in, label_text, parent, to};
 use crate::support::mode_state::{part, Planted};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{iterate, set_contents, setenv, skip, text, tmp_dir, wait_for, Suite};
 use glib::{self, ControlFlow};
 use gtk4::gdk::ffi as gd;
@@ -255,7 +256,7 @@ fn vimrc() {
     echo_is(w, "vimrc, line 2: not supported: autocmd", true);
     let typed = |keys: &str| {
         for c in keys.chars() {
-            assert!(vim_handle_key(&t, c as u32, 0), "{c}");
+            assert!(vim_handle_key(&t, gdk_key(c as u32), gdk_mods(0)), "{c}");
         }
     };
     let buffer = tab_buffer(&t).unwrap();
@@ -303,7 +304,7 @@ fn saved_as(w: &World, dir: &std::path::Path, name: &str, expected: &str) {
 }
 
 fn key_on(w: &World, i: usize, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    vim_handle_key(&w.tab[i], keyval as u32, mods)
+    vim_handle_key(&w.tab[i], gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
@@ -697,7 +698,7 @@ fn getters() {
     assert!(vim_autoread_enabled(&t));
     assert!(!vim_fixeol_enabled(&t));
     assert!(!vim_is_inserting(&t));
-    assert!(!vim_claims_key(&t, gd::GDK_KEY_r as u32, ctrl));
+    assert!(!vim_claims_key(&t, gdk_key(gd::GDK_KEY_r as u32), gdk_mods(ctrl)));
     assert!(!vim_cancel_pending(&t));
     vim_deactivate(&t);
     vim_free(&t);
@@ -723,7 +724,7 @@ fn getters() {
     assert!(vim_autoread_enabled(&t));
     assert!(!vim_fixeol_enabled(&t));
     // claimed keys: Ctrl+R always, Ctrl+T in Insert, Ctrl alone
-    let claims = |k: i32, m: gd::GdkModifierType| vim_claims_key(&t, k as u32, m);
+    let claims = |k: i32, m: gd::GdkModifierType| vim_claims_key(&t, gdk_key(k as u32), gdk_mods(m));
     assert!(claims(gd::GDK_KEY_r, ctrl));
     assert!(claims(gd::GDK_KEY_R, ctrl));
     assert!(!claims(gd::GDK_KEY_r, 0));
@@ -893,7 +894,7 @@ fn named_files() {
     vim_activate(&t);
     let typed = |keys: &str| {
         for c in keys.chars() {
-            assert!(vim_handle_key(&t, c as u32, 0), "{c}");
+            assert!(vim_handle_key(&t, gdk_key(c as u32), gdk_mods(0)), "{c}");
         }
     };
     let run_idles = || while iterate(false) {};

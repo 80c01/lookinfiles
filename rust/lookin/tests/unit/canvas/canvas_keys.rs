@@ -11,6 +11,7 @@
 
 use crate::support::canvas_page_test::{page_test_close, page_test_items, page_test_open, page_test_run, PageTest};
 use crate::support::display::no_display;
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gdk::ffi::GdkModifierType;
@@ -130,20 +131,20 @@ fn open_page() -> PageTest {
 fn zoom_step() {
     const SUPER: GdkModifierType = gdk::GDK_SUPER_MASK;
     let z = canvas_keys_zoom_step;
-    assert_eq!(z(GDK_KEY_equal as u32, CTRL), 1);
-    assert_eq!(z(gdk::GDK_KEY_plus as u32, CTRL | SHIFT), 1);
-    assert_eq!(z(gdk::GDK_KEY_KP_Add as u32, CTRL), 1);
-    assert_eq!(z(GDK_KEY_minus as u32, CTRL), -1);
-    assert_eq!(z(gdk::GDK_KEY_KP_Subtract as u32, CTRL), -1);
-    assert_eq!(z(GDK_KEY_minus as u32, CTRL | SHIFT), i32::MIN);
-    assert_eq!(z(GDK_KEY_0 as u32, CTRL), 0);
-    assert_eq!(z(gdk::GDK_KEY_KP_0 as u32, CTRL), 0);
-    assert_eq!(z(GDK_KEY_0 as u32, CTRL | SHIFT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as u32, 0), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as u32, CTRL | ALT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as u32, ALT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as u32, CTRL | SUPER), 1);
-    assert_eq!(z(gdk::GDK_KEY_1 as u32, CTRL), i32::MIN);
+    assert_eq!(z(gdk_key(GDK_KEY_equal as u32), gdk_mods(CTRL)), 1);
+    assert_eq!(z(gdk_key(gdk::GDK_KEY_plus as u32), gdk_mods(CTRL | SHIFT)), 1);
+    assert_eq!(z(gdk_key(gdk::GDK_KEY_KP_Add as u32), gdk_mods(CTRL)), 1);
+    assert_eq!(z(gdk_key(GDK_KEY_minus as u32), gdk_mods(CTRL)), -1);
+    assert_eq!(z(gdk_key(gdk::GDK_KEY_KP_Subtract as u32), gdk_mods(CTRL)), -1);
+    assert_eq!(z(gdk_key(GDK_KEY_minus as u32), gdk_mods(CTRL | SHIFT)), i32::MIN);
+    assert_eq!(z(gdk_key(GDK_KEY_0 as u32), gdk_mods(CTRL)), 0);
+    assert_eq!(z(gdk_key(gdk::GDK_KEY_KP_0 as u32), gdk_mods(CTRL)), 0);
+    assert_eq!(z(gdk_key(GDK_KEY_0 as u32), gdk_mods(CTRL | SHIFT)), i32::MIN);
+    assert_eq!(z(gdk_key(GDK_KEY_equal as u32), gdk_mods(0)), i32::MIN);
+    assert_eq!(z(gdk_key(GDK_KEY_equal as u32), gdk_mods(CTRL | ALT)), i32::MIN);
+    assert_eq!(z(gdk_key(GDK_KEY_equal as u32), gdk_mods(ALT)), i32::MIN);
+    assert_eq!(z(gdk_key(GDK_KEY_equal as u32), gdk_mods(CTRL | SUPER)), 1);
+    assert_eq!(z(gdk_key(gdk::GDK_KEY_1 as u32), gdk_mods(CTRL)), i32::MIN);
 }
 
 macro_rules! k {

@@ -20,7 +20,6 @@ use crate::editor::editor_modes_private::{
     ORG_PREFIX_C_C_C_X, ORG_PREFIX_NONE, ORG_PREFIX_PRIORITY, ORG_PREFIX_SPARSE,
 };
 use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
-use crate::gdk::{keyval_name, to_lower};
 use crate::glib::{build_filename, dirname, file_test, path_bytes, path_from_bytes, path_is_absolute, until_nul};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::org::org_doc::OrgFold;
@@ -29,7 +28,7 @@ use crate::org::org_doc::{self, OrgPos, OrgSwap, OrgTodoConfig};
 use crate::org::org_list;
 use crate::org::org_table;
 use crate::org::org_time::{self, Now, OrgTimestamp};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib::ffi::{G_FILE_TEST_IS_DIR, G_FILE_TEST_IS_REGULAR};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
@@ -40,10 +39,6 @@ const FOLD_TAG: &str = "org_folded";
 const GLOBAL_STATE_KEY: &str = "org_editor_global_fold";
 
 use crate::org::org_time::StampField;
-
-fn key(k: i32) -> u32 {
-    k as u32
-}
 
 /// Echo a message built in Rust (up to a NUL byte, as C read it)
 fn echo_bytes(tab: &Tab, msg: &[u8]) {
@@ -128,12 +123,12 @@ fn place_cursor(tab: &Tab, line: i32, col: i32) {
     }
 }
 
-fn is_modifier_key(keyval: u32) -> bool {
-    (keyval >= key(gdk::GDK_KEY_Shift_L) && keyval <= key(gdk::GDK_KEY_Hyper_R))
-        || keyval == key(gdk::GDK_KEY_ISO_Level3_Shift)
-        || keyval == key(gdk::GDK_KEY_ISO_Level5_Shift)
-        || keyval == key(gdk::GDK_KEY_Mode_switch)
-        || keyval == key(gdk::GDK_KEY_Num_Lock)
+fn is_modifier_key(keyval: Key) -> bool {
+    (keyval >= Key::Shift_L && keyval <= Key::Hyper_R)
+        || keyval == Key::ISO_Level3_Shift
+        || keyval == Key::ISO_Level5_Shift
+        || keyval == Key::Mode_switch
+        || keyval == Key::Num_Lock
 }
 
 // ---------------------------------------------------------------------------
@@ -1258,8 +1253,8 @@ pub fn orgmode_editor_command(tab: &Tab, name: &str) -> bool {
 // Keys
 // ---------------------------------------------------------------------------
 
-fn undefined_key(tab: &Tab, prefix: &[u8], keyval: u32, ctrl: bool) {
-    let name = keyval_name(keyval).unwrap_or_else(|| "?".into());
+fn undefined_key(tab: &Tab, prefix: &[u8], keyval: Key, ctrl: bool) {
+    let name = keyval.name().unwrap_or_else(|| "?".into());
     echo_bytes(
         tab,
         &[prefix, b" ", if ctrl { &b"C-"[..] } else { &b""[..] }, name.as_bytes(), b" is undefined"].concat(),
@@ -1276,30 +1271,30 @@ fn set_org_prefix(tab: &Tab, prefix: OrgPrefix) {
 }
 
 /// Second key of C-c, C-c C-x, C-c /, C-c ,
-fn handle_prefix(tab: &Tab, keyval: u32, state: u32) -> bool {
+fn handle_prefix(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let prefix = org_prefix(tab);
     set_org_prefix(tab, ORG_PREFIX_NONE);
     org_echo_str(tab, ""); // commands below may echo their own message
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let k = to_lower(keyval);
-    if (ctrl && k == key(gdk::GDK_KEY_g)) || keyval == key(gdk::GDK_KEY_Escape) {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let k = keyval.to_lower();
+    if (ctrl && k == Key::g) || keyval == Key::Escape {
         org_echo_str(tab, "Quit");
         return true;
     }
     if prefix == ORG_PREFIX_PRIORITY {
-        if keyval == key(gdk::GDK_KEY_space) {
+        if keyval == Key::space {
             run_simple(tab, cmd_priority, 0, b' ', false);
-        } else if k >= key(gdk::GDK_KEY_a) && k <= key(gdk::GDK_KEY_z) {
-            run_simple(tab, cmd_priority, 0, b'A' + (k - key(gdk::GDK_KEY_a)) as u8, false);
+        } else if let Some(letter) = crate::gdk::ascii(k).filter(u8::is_ascii_lowercase) {
+            run_simple(tab, cmd_priority, 0, letter.to_ascii_uppercase(), false);
         } else {
             org_echo_str(tab, "Priority must be a letter (SPC removes it)");
         }
         return true;
     }
     if prefix == ORG_PREFIX_SPARSE {
-        if k == key(gdk::GDK_KEY_t) {
+        if k == Key::t {
             do_action(tab, Act::TodoTree);
-        } else if k == key(gdk::GDK_KEY_slash) || k == key(gdk::GDK_KEY_r) {
+        } else if k == Key::slash || k == Key::r {
             do_action(tab, Act::RegexpTree);
         } else {
             undefined_key(tab, b"C-c /", keyval, ctrl);
@@ -1307,9 +1302,9 @@ fn handle_prefix(tab: &Tab, keyval: u32, state: u32) -> bool {
         return true;
     }
     if prefix == ORG_PREFIX_C_C_C_X {
-        if k == key(gdk::GDK_KEY_i) {
+        if k == Key::i {
             do_action(tab, Act::ClockIn);
-        } else if k == key(gdk::GDK_KEY_o) {
+        } else if k == Key::o {
             do_action(tab, Act::ClockOut);
         } else {
             undefined_key(tab, b"C-c C-x", keyval, ctrl);
@@ -1317,8 +1312,8 @@ fn handle_prefix(tab: &Tab, keyval: u32, state: u32) -> bool {
         return true;
     }
     // C-c <key>
-    let act = match k as i32 {
-        gdk::GDK_KEY_c => {
+    let act = match k {
+        Key::c => {
             if ctrl {
                 do_action(tab, Act::CtrlCCtrlC);
             } else {
@@ -1326,33 +1321,33 @@ fn handle_prefix(tab: &Tab, keyval: u32, state: u32) -> bool {
             }
             return true;
         }
-        gdk::GDK_KEY_t => Act::Todo,
-        gdk::GDK_KEY_s => Act::Schedule,
-        gdk::GDK_KEY_d => Act::Deadline,
-        gdk::GDK_KEY_period => Act::Timestamp,
-        gdk::GDK_KEY_exclam => Act::TimestampInactive,
-        gdk::GDK_KEY_l => Act::InsertLink,
-        gdk::GDK_KEY_o => Act::OpenLink,
-        gdk::GDK_KEY_n => Act::NextHeading,
-        gdk::GDK_KEY_p => Act::PrevHeading,
-        gdk::GDK_KEY_f => Act::ForwardSame,
-        gdk::GDK_KEY_b => Act::BackwardSame,
-        gdk::GDK_KEY_u => Act::UpHeading,
-        gdk::GDK_KEY_q => Act::Tags,
-        gdk::GDK_KEY_minus => Act::CtrlCMinus,
-        gdk::GDK_KEY_asterisk => Act::ToggleHeading,
-        gdk::GDK_KEY_numbersign => Act::Statistics,
-        gdk::GDK_KEY_comma => {
+        Key::t => Act::Todo,
+        Key::s => Act::Schedule,
+        Key::d => Act::Deadline,
+        Key::period => Act::Timestamp,
+        Key::exclam => Act::TimestampInactive,
+        Key::l => Act::InsertLink,
+        Key::o => Act::OpenLink,
+        Key::n => Act::NextHeading,
+        Key::p => Act::PrevHeading,
+        Key::f => Act::ForwardSame,
+        Key::b => Act::BackwardSame,
+        Key::u => Act::UpHeading,
+        Key::q => Act::Tags,
+        Key::minus => Act::CtrlCMinus,
+        Key::asterisk => Act::ToggleHeading,
+        Key::numbersign => Act::Statistics,
+        Key::comma => {
             set_org_prefix(tab, ORG_PREFIX_PRIORITY);
             org_echo_str(tab, "Priority A-C (SPC removes it): ");
             return true;
         }
-        gdk::GDK_KEY_slash => {
+        Key::slash => {
             set_org_prefix(tab, ORG_PREFIX_SPARSE);
             org_echo_str(tab, "Sparse tree: [t]odo entries, [/] regexp");
             return true;
         }
-        gdk::GDK_KEY_x => {
+        Key::x => {
             set_org_prefix(tab, ORG_PREFIX_C_C_C_X);
             org_echo_str(tab, "C-c C-x-");
             return true;
@@ -1366,16 +1361,16 @@ fn handle_prefix(tab: &Tab, keyval: u32, state: u32) -> bool {
     true
 }
 
-pub fn orgmode_editor_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn orgmode_editor_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
         return false;
     }
     if org_prefix(tab) != ORG_PREFIX_NONE {
         return true;
     }
-    if state & gdk::GDK_ALT_MASK != 0
-        && state & gdk::GDK_CONTROL_MASK == 0
-        && (keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right))
+    if state.contains(ModifierType::ALT_MASK)
+        && !state.contains(ModifierType::CONTROL_MASK)
+        && (keyval == Key::Left || keyval == Key::Right)
     {
         let c = line_ctx(tab);
         if c.heading || c.table || c.item {
@@ -1389,10 +1384,10 @@ pub fn orgmode_editor_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
 }
 
 /// Alt (+Shift) + arrows: structure editing
-fn handle_meta_arrow(tab: &Tab, keyval: u32, shift: bool) -> bool {
+fn handle_meta_arrow(tab: &Tab, keyval: Key, shift: bool) -> bool {
     let c = line_ctx(tab);
-    let horizontal = keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right);
-    let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Down) { 1 } else { -1 };
+    let horizontal = keyval == Key::Left || keyval == Key::Right;
+    let dir = if keyval == Key::Right || keyval == Key::Down { 1 } else { -1 };
     if c.table {
         if horizontal {
             if !shift {
@@ -1448,12 +1443,12 @@ fn handle_meta_arrow(tab: &Tab, keyval: u32, shift: bool) -> bool {
 }
 
 /// Shift + arrows: timestamps, TODO keywords, priorities, bullets
-fn handle_shift_arrow(tab: &Tab, keyval: u32) -> bool {
+fn handle_shift_arrow(tab: &Tab, keyval: Key) -> bool {
     if has_selection(tab) {
         return false;
     }
-    let horizontal = keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right);
-    let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Up) { 1 } else { -1 };
+    let horizontal = keyval == Key::Left || keyval == Key::Right;
+    let dir = if keyval == Key::Right || keyval == Key::Up { 1 } else { -1 };
     let pos = cursor_pos(tab);
     let l = line_text(tab, pos.line);
     let on_ts = org_time::org_timestamp_find(&l, org_doc::col_to_byte(&l, pos.col) as i32).is_some();
@@ -1502,7 +1497,7 @@ fn handle_tab(tab: &Tab, can_insert: bool) -> bool {
     done
 }
 
-pub fn orgmode_editor_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn orgmode_editor_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
         return false;
     }
@@ -1510,23 +1505,23 @@ pub fn orgmode_editor_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         return false;
     }
 
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
-    let shift = state & gdk::GDK_SHIFT_MASK != 0;
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
+    let shift = state.contains(ModifierType::SHIFT_MASK);
     let can_insert = !(tab.mode.get() == EditorMode::Vim && !vim_is_inserting(tab));
 
     if org_prefix(tab) != ORG_PREFIX_NONE {
         return handle_prefix(tab, keyval, state);
     }
 
-    if emacs_like(tab) && ctrl && !alt && !shift && (keyval == key(gdk::GDK_KEY_c) || keyval == key(gdk::GDK_KEY_C)) {
+    if emacs_like(tab) && ctrl && !alt && !shift && (keyval == Key::c || keyval == Key::C) {
         set_org_prefix(tab, ORG_PREFIX_C_C);
         org_echo_str(tab, "C-c-");
         return true;
     }
 
     // Visibility, tables, templates
-    if keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || (keyval == key(gdk::GDK_KEY_Tab) && shift && !ctrl && !alt) {
+    if keyval == Key::ISO_Left_Tab || (keyval == Key::Tab && shift && !ctrl && !alt) {
         if line_ctx(tab).table {
             run_table(tab, org_table::org_table_prev_field);
         } else {
@@ -1534,11 +1529,11 @@ pub fn orgmode_editor_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         }
         return true;
     }
-    if keyval == key(gdk::GDK_KEY_Tab) && !ctrl && !alt && !shift {
+    if keyval == Key::Tab && !ctrl && !alt && !shift {
         return handle_tab(tab, can_insert);
     }
 
-    let ret = keyval == key(gdk::GDK_KEY_Return) || keyval == key(gdk::GDK_KEY_KP_Enter);
+    let ret = keyval == Key::Return || keyval == Key::KP_Enter;
     if ret && !ctrl && !alt && !shift && can_insert && line_ctx(tab).table {
         run_table(tab, org_table::org_table_next_row);
         return true;
@@ -1560,10 +1555,7 @@ pub fn orgmode_editor_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         return true;
     }
 
-    let arrow = keyval == key(gdk::GDK_KEY_Left)
-        || keyval == key(gdk::GDK_KEY_Right)
-        || keyval == key(gdk::GDK_KEY_Up)
-        || keyval == key(gdk::GDK_KEY_Down);
+    let arrow = keyval == Key::Left || keyval == Key::Right || keyval == Key::Up || keyval == Key::Down;
     if arrow && alt && !ctrl {
         return handle_meta_arrow(tab, keyval, shift);
     }
@@ -1572,7 +1564,7 @@ pub fn orgmode_editor_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     }
 
     // Ctrl+Space on a checkbox item: toggle it (elsewhere: set the mark)
-    if keyval == key(gdk::GDK_KEY_space) && ctrl && !alt && !shift {
+    if keyval == Key::space && ctrl && !alt && !shift {
         let lines = buffer_lines(tab);
         let item = org_list::org_item_at(&lines, cursor_pos(tab).line);
         let bx = item_has_checkbox(&lines, item);

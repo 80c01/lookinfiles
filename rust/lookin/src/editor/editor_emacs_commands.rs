@@ -12,7 +12,7 @@ use crate::editor::editor_emacs_move::*;
 use crate::editor::editor_emacs_rect::{self as rect, Cut};
 use crate::editor::editor_emacs_rect_mode::{rectangle_exchange, rectangle_toggle};
 use crate::editor::editor_emacs_shell::{ask_command, ask_region};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use gtk4::{MovementStep, TextIter};
 use std::rc::Rc;
@@ -312,33 +312,33 @@ const COMMANDS: &[Command] = &[
 ];
 
 /// A key as Emacs writes it ("C-M-f", "M-DEL", "C-t")
-pub fn key_name(keyval: u32, state: u32) -> String {
+pub fn key_name(keyval: Key, state: ModifierType) -> String {
     let mut name = String::new();
-    if state & gdk::GDK_CONTROL_MASK != 0 {
+    if state.contains(ModifierType::CONTROL_MASK) {
         name.push_str("C-");
     }
-    if state & gdk::GDK_ALT_MASK != 0 {
+    if state.contains(ModifierType::ALT_MASK) {
         name.push_str("M-");
     }
-    let is = |k: i32| keyval == key(k);
-    let special = if is(gdk::GDK_KEY_space) {
+    let is = |k: Key| keyval == k;
+    let special = if is(Key::space) {
         "SPC"
-    } else if is(gdk::GDK_KEY_BackSpace) || is(gdk::GDK_KEY_Delete) && state & gdk::GDK_ALT_MASK != 0 {
+    } else if is(Key::BackSpace) || is(Key::Delete) && state.contains(ModifierType::ALT_MASK) {
         "DEL"
-    } else if is(gdk::GDK_KEY_Tab) {
+    } else if is(Key::Tab) {
         "TAB"
     } else {
         ""
     };
     if special.is_empty() {
         // Shift tells letters apart only without Ctrl and Alt (C-x r N)
-        let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
-        match key_char(if plain { keyval } else { lower(keyval) }) {
+        let plain = !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK);
+        match key_char(if plain { keyval } else { keyval.to_lower() }) {
             Some(c) => name.push(c),
             None => name.push_str("that key"),
         }
     } else {
-        if state & gdk::GDK_SHIFT_MASK != 0 {
+        if state.contains(ModifierType::SHIFT_MASK) {
             name.push_str("S-");
         }
         name.push_str(special);

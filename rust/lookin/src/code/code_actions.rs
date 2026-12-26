@@ -24,7 +24,6 @@ use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -293,17 +292,11 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
             if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
                 return glib::Propagation::Proceed;
             }
-            let keyval = keyval.into_glib();
-            let (k1, k9) = (gdk::Key::_1.into_glib(), gdk::Key::_9.into_glib());
-            let (p1, p9) = (gdk::Key::KP_1.into_glib(), gdk::Key::KP_9.into_glib());
-            let n = if (k1..=k9).contains(&keyval) {
-                keyval - k1
-            } else if (p1..=p9).contains(&keyval) {
-                keyval - p1
-            } else {
+            // (1-9 of the keypad too)
+            let Some(digit) = keyval.to_unicode().and_then(|c| c.to_digit(10)).filter(|&d| d > 0) else {
                 return glib::Propagation::Proceed;
             };
-            choose(&m, n);
+            choose(&m, digit - 1);
             glib::Propagation::Stop
         }
     ));

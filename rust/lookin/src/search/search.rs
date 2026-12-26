@@ -18,7 +18,6 @@ use crate::gettext::tr;
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::panels::nav_style;
-use gtk4::glib::translate::IntoGlib;
 use gtk4::glib::Propagation;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -749,7 +748,7 @@ fn on_search_changed(app: App, entry: &gtk4::Entry) {
 /// Keys of the global mode (nav_keys.rs): Emacs C-s / C-r / C-g, Notepad
 /// Enter / F3 / Shift+F3; Escape closes the bar in every mode
 fn on_search_key_press(app: App, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
-    match nav_keys_search_lookup(nav_style(app), keyval.into_glib(), state.bits()) {
+    match nav_keys_search_lookup(nav_style(app), keyval, state) {
         SearchKey::Next => search_again(app, 1),
         SearchKey::Prev => search_again(app, -1),
         SearchKey::Accept => hide_search(app),

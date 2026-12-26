@@ -12,6 +12,7 @@
 use crate::support::app::{app_new, notebook, spin, text_view, viewer_box};
 use crate::support::display::no_display;
 use crate::support::gui::{focus, focus_in, window};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gdk::ffi as gdk;
@@ -116,7 +117,7 @@ fn teardown() {
 }
 
 fn key(app: App, keyval: i32, state: u32) -> bool {
-    on_window_key_press(app, keyval as u32, state)
+    on_window_key_press(app, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn layout() {

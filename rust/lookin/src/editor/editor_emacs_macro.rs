@@ -4,15 +4,16 @@
 
 use crate::core::app_types::Tab;
 use crate::editor::editor_emacs_base::{emacs_echo, is_modifier};
+use gtk4::gdk::{Key, ModifierType};
 use std::cell::RefCell;
 
 /// A key pressed: its value and modifiers
-pub type Key = (u32, u32);
+pub type KeyPress = (Key, ModifierType);
 
 #[derive(Default)]
 struct Macro {
-    recording: Option<Vec<Key>>,
-    last: Vec<Key>,
+    recording: Option<Vec<KeyPress>>,
+    last: Vec<KeyPress>,
     playing: bool,
 }
 
@@ -25,7 +26,7 @@ fn with<R>(f: impl FnOnce(&mut Macro) -> R) -> R {
 }
 
 /// A key pressed in the text or the minibuffer
-pub fn macro_record(keyval: u32, state: u32) {
+pub fn macro_record(keyval: Key, state: ModifierType) {
     with(|m| {
         if let Some(keys) = m.recording.as_mut().filter(|_| !m.playing && !is_modifier(keyval)) {
             keys.push((keyval, state));
@@ -67,7 +68,7 @@ pub fn macro_abort() {
 
 /// The keys to play; None: none, or it is playing (a macro does not call
 /// itself). macro_played() ends it
-pub fn macro_play() -> Option<Vec<Key>> {
+pub fn macro_play() -> Option<Vec<KeyPress>> {
     with(|m| {
         if m.playing || m.last.is_empty() {
             return None;

@@ -56,6 +56,7 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::diff_gutter::{
     self, DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT, DIFF_GUTTER_MARK_UNVERIFIED,
 };
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -794,63 +795,54 @@ pub fn debug_active(app: App) -> bool {
     session_of(app).is_some_and(|s| s.running())
 }
 
-const KEY_F5: u32 = gtk4::gdk::ffi::GDK_KEY_F5 as u32;
-const KEY_F6: u32 = gtk4::gdk::ffi::GDK_KEY_F6 as u32;
-const KEY_F9: u32 = gtk4::gdk::ffi::GDK_KEY_F9 as u32;
-const KEY_F10: u32 = gtk4::gdk::ffi::GDK_KEY_F10 as u32;
-const KEY_F11: u32 = gtk4::gdk::ffi::GDK_KEY_F11 as u32;
-use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
-use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
-use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
-
 /// The keys of debug_session.rs; true when taken (`tab`: the current one,
 /// if any)
-pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
+pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: Key, state: ModifierType) -> bool {
     let Some(s) = session_of(app) else { return false };
-    let mods = state & (CONTROL_MASK | SHIFT_MASK | ALT_MASK);
+    let mods = state & (ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK | ModifierType::ALT_MASK);
     match keyval {
-        KEY_F5 => {
-            if mods == 0 {
+        Key::F5 => {
+            if mods.is_empty() {
                 debug_start_or_continue(app, tab);
-            } else if mods == CONTROL_MASK {
+            } else if mods == ModifierType::CONTROL_MASK {
                 debug_choose_and_start(app, tab);
-            } else if mods == SHIFT_MASK {
+            } else if mods == ModifierType::SHIFT_MASK {
                 debug_stop(app);
-            } else if mods == (CONTROL_MASK | SHIFT_MASK) {
+            } else if mods == (ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK) {
                 act(DebugAction::Restart);
             } else {
                 return false;
             }
             true
         }
-        KEY_F6 => {
-            if mods != 0 || !s.running() {
+        Key::F6 => {
+            if !mods.is_empty() || !s.running() {
                 return false;
             }
             pause_program(&s);
             true
         }
-        KEY_F9 => {
-            if mods != 0 || tab.is_none() {
+        Key::F9 => {
+            if !mods.is_empty() || tab.is_none() {
                 return false;
             }
             debug_toggle_breakpoint(app, tab);
             true
         }
-        KEY_F10 => {
-            if mods != 0 || !s.running() {
+        Key::F10 => {
+            if !mods.is_empty() || !s.running() {
                 return false;
             }
             resume(&s, "next");
             true
         }
-        KEY_F11 => {
+        Key::F11 => {
             if !s.running() {
                 return false;
             }
-            if mods == 0 {
+            if mods.is_empty() {
                 resume(&s, "stepIn");
-            } else if mods == SHIFT_MASK {
+            } else if mods == ModifierType::SHIFT_MASK {
                 resume(&s, "stepOut");
             } else {
                 return false;

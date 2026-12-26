@@ -68,7 +68,7 @@ use crate::theme::theme::theme_add_css_str;
 use crate::widgets::diff_gutter;
 use crate::widgets::focus_route;
 use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use gtk4::{Justification, Label, TextBuffer, TextIter, WrapMode};
 use std::rc::Rc;
@@ -1117,27 +1117,26 @@ pub fn editor_modes_init_watch_hooks() {
 // ---------------------------------------------------------------------------
 // Key Handlers for Each Mode
 
-fn is_modifier_key(keyval: u32) -> bool {
+fn is_modifier_key(keyval: Key) -> bool {
     [
-        gdk::GDK_KEY_Control_L,
-        gdk::GDK_KEY_Control_R,
-        gdk::GDK_KEY_Shift_L,
-        gdk::GDK_KEY_Shift_R,
-        gdk::GDK_KEY_Alt_L,
-        gdk::GDK_KEY_Alt_R,
-        gdk::GDK_KEY_Meta_L,
-        gdk::GDK_KEY_Meta_R,
-        gdk::GDK_KEY_Super_L,
-        gdk::GDK_KEY_Super_R,
-        gdk::GDK_KEY_ISO_Level3_Shift,
-        gdk::GDK_KEY_Caps_Lock,
+        Key::Control_L,
+        Key::Control_R,
+        Key::Shift_L,
+        Key::Shift_R,
+        Key::Alt_L,
+        Key::Alt_R,
+        Key::Meta_L,
+        Key::Meta_R,
+        Key::Super_L,
+        Key::Super_R,
+        Key::ISO_Level3_Shift,
+        Key::Caps_Lock,
     ]
-    .iter()
-    .any(|&k| k as u32 == keyval)
+    .contains(&keyval)
 }
 
-fn is_key(keyval: u32, a: i32, b: i32) -> bool {
-    keyval == a as u32 || keyval == b as u32
+fn is_key(keyval: Key, a: Key, b: Key) -> bool {
+    keyval == a || keyval == b
 }
 
 /// No Emacs prefix (C-x, C-c...) waits for its next key
@@ -1145,15 +1144,15 @@ fn nothing_pending(s: &EditorModeState) -> bool {
     s.emacs_prefix == EMACS_PREFIX_NONE && s.org_prefix == ORG_PREFIX_NONE
 }
 
-fn dispatch_key(app: App, tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    let ctrl = (state & gdk::GDK_CONTROL_MASK) != 0;
+fn dispatch_key(app: App, tab: &Tab, keyval: Key, state: ModifierType) -> bool {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
     with_state(tab, |s| {
         // Any other command restarts the C-l cycle (modifier presses do not count)
-        if !is_modifier_key(keyval) && !(ctrl && is_key(keyval, gdk::GDK_KEY_l, gdk::GDK_KEY_L)) {
+        if !is_modifier_key(keyval) && !(ctrl && is_key(keyval, Key::l, Key::L)) {
             s.emacs_recenter_step = 0;
         }
         // Likewise, C-SPC C-SPC only toggles the mark when pressed in a row
-        if !is_modifier_key(keyval) && !(ctrl && is_key(keyval, gdk::GDK_KEY_space, gdk::GDK_KEY_at)) {
+        if !is_modifier_key(keyval) && !(ctrl && is_key(keyval, Key::space, Key::at)) {
             s.emacs_last_set_mark = false;
         }
     });
@@ -1161,8 +1160,8 @@ fn dispatch_key(app: App, tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -
     // C-u (universal-argument) in Emacs-like modes; vim keeps C-u for scrolling
     if is_emacs_like(tab.mode.get())
         && ctrl
-        && (state & gdk::GDK_ALT_MASK) == 0
-        && is_key(keyval, gdk::GDK_KEY_u, gdk::GDK_KEY_U)
+        && !state.contains(ModifierType::ALT_MASK)
+        && is_key(keyval, Key::u, Key::U)
         && with_state(tab, |s| nothing_pending(s)) == Some(true)
     {
         with_state(tab, |s| s.emacs_universal_arg = true);
@@ -1206,7 +1205,7 @@ fn dispatch_key(app: App, tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -
     notepad_handle_key(tab, keyval, state)
 }
 
-pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: u32, _keycode: u32, state: gdk::GdkModifierType) -> bool {
+pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: Key, _keycode: u32, state: ModifierType) -> bool {
     if mode_state(tab).is_none() {
         return false;
     }
@@ -1238,7 +1237,7 @@ pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: u32, _keycode: u32, 
     handled
 }
 
-pub fn editor_modes_claims_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
+pub fn editor_modes_claims_key(app: App, keyval: Key, state: ModifierType) -> bool {
     let Some(window) = app_window(app) else { return false };
     let Some(tab) = &app.last_focused() else { return false };
     // Only the tab whose view has the focus

@@ -8,7 +8,7 @@ use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::{at, places};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_rect::{ask_text, cut, cut_shown, Cut};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::Key;
 use gtk4::prelude::*;
 use std::rc::Rc;
 
@@ -52,9 +52,9 @@ fn place(tab: &Tab, line: i32, r: Rectangle) {
 }
 
 /// The keys the mode changes; false: the key does what it always does
-pub fn rectangle_key(tab: &Tab, keyval: u32, name: &str) -> bool {
+pub fn rectangle_key(tab: &Tab, keyval: Key, name: &str) -> bool {
     let (Some(mut r), Some(b)) = (rectangle(tab), tab_buffer(tab)) else { return false };
-    let is = |k: i32| keyval == key(k);
+    let is = |k: Key| keyval == k;
     let line = b.iter_at_mark(&b.get_insert()).line();
     let n = argument(tab).unwrap_or(1);
     let plain = name == "that key" || name == "DEL"; // neither C- nor M-
@@ -69,13 +69,13 @@ pub fn rectangle_key(tab: &Tab, keyval: u32, name: &str) -> bool {
         "C-o" => cut(tab, Cut::Open),
         "C-t" => ask_text(tab),
         _ if !plain => return false,
-        _ if is(gdk::GDK_KEY_Right) => right = n,
-        _ if is(gdk::GDK_KEY_Left) => right = -n,
-        _ if is(gdk::GDK_KEY_Down) => down = n,
-        _ if is(gdk::GDK_KEY_Up) => down = -n,
+        _ if is(Key::Right) => right = n,
+        _ if is(Key::Left) => right = -n,
+        _ if is(Key::Down) => down = n,
+        _ if is(Key::Up) => down = -n,
         // Of no size: the character before
-        _ if (is(gdk::GDK_KEY_BackSpace) || is(gdk::GDK_KEY_Delete)) && places(tab).0 == places(tab).1 => return false,
-        _ if is(gdk::GDK_KEY_BackSpace) || is(gdk::GDK_KEY_Delete) => {
+        _ if (is(Key::BackSpace) || is(Key::Delete)) && places(tab).0 == places(tab).1 => return false,
+        _ if is(Key::BackSpace) || is(Key::Delete) => {
             cut(tab, Cut::Delete);
             emacs_deactivate_mark(tab);
         }
@@ -95,7 +95,7 @@ pub fn rectangle_key(tab: &Tab, keyval: u32, name: &str) -> bool {
 
 /// A key ran: other moves give point the column where they went, pages keep it
 /// (was_on: the mode was on before it)
-pub fn rectangle_after_key(tab: &Tab, was_on: bool, name: &str, keyval: u32, before: (i32, i32)) {
+pub fn rectangle_after_key(tab: &Tab, was_on: bool, name: &str, keyval: Key, before: (i32, i32)) {
     if get(tab, |s| !s.emacs_mark_active) {
         return rectangle_end(tab);
     }
@@ -109,8 +109,7 @@ pub fn rectangle_after_key(tab: &Tab, was_on: bool, name: &str, keyval: u32, bef
         r.mark_column = b.iter_at_offset(mark).line_offset();
     }
     if point != before.0 {
-        let page = matches!(name, "C-v" | "M-v")
-            || [gdk::GDK_KEY_Page_Up, gdk::GDK_KEY_Page_Down].iter().any(|&k| key(k) == keyval);
+        let page = matches!(name, "C-v" | "M-v") || [Key::Page_Up, Key::Page_Down].contains(&keyval);
         if page {
             place(tab, p.line(), r);
         } else {

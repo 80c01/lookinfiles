@@ -10,22 +10,15 @@ use crate::editor::editor_modes_private::{
     with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK, EMACS_MINI_ISEARCH_BWD,
     EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE, EMACS_MINI_QUERY, EMACS_PREFIX_NONE, EMACS_PREFIX_READ,
 };
-pub use crate::gdk::to_lower as lower;
-use crate::gdk::to_unicode;
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::Key;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 
 pub const ISEARCH_TAG: &str = "emacs_isearch";
 pub const ISEARCH_LAZY_TAG: &str = "emacs_isearch_lazy";
 
-pub fn key(k: i32) -> u32 {
-    k as u32
-}
-
-pub fn is_modifier(keyval: u32) -> bool {
-    (keyval >= key(gdk::GDK_KEY_Shift_L) && keyval <= key(gdk::GDK_KEY_Hyper_R))
-        || keyval == key(gdk::GDK_KEY_ISO_Level3_Shift)
+pub fn is_modifier(keyval: Key) -> bool {
+    (keyval >= Key::Shift_L && keyval <= Key::Hyper_R) || keyval == Key::ISO_Level3_Shift
 }
 
 /// A value of the mode state of tab (the default without one)
@@ -296,11 +289,11 @@ pub fn char_read(tab: &Tab, c: Option<char>) {
 }
 
 /// The character a key types
-pub fn key_char(keyval: u32) -> Option<char> {
-    let c = match keyval as i32 {
-        gdk::GDK_KEY_Return | gdk::GDK_KEY_KP_Enter => return Some('\n'),
-        gdk::GDK_KEY_Tab => return Some('\t'),
-        _ => char::from_u32(to_unicode(keyval)),
+pub fn key_char(keyval: Key) -> Option<char> {
+    let c = match keyval {
+        Key::Return | Key::KP_Enter => return Some('\n'),
+        Key::Tab => return Some('\t'),
+        _ => keyval.to_unicode(),
     };
     c.filter(|c| !c.is_control())
 }

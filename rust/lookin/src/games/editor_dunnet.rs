@@ -15,6 +15,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::{color_column, diff_gutter};
 use gtk4 as gtk;
 use gtk4::gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -158,23 +159,18 @@ fn submit_line(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &g
     scroll_to_insert(tab, buf);
 }
 
-fn key(k: gdk::Key) -> u32 {
-    use gtk4::glib::translate::IntoGlib;
-    k.into_glib()
-}
-
 /// Handle a key pressed in a *dungeon* buffer tab; true when consumed.
-pub fn editor_dunnet_handle_key(tab: &Tab, keyval: u32, state: gdk::ffi::GdkModifierType) -> bool {
+pub fn editor_dunnet_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return false };
     let mut db = db.borrow_mut();
     let Some(mark) = db.prompt_mark.clone() else { return false };
 
-    let ctrl = state & gdk::ffi::GDK_CONTROL_MASK != 0;
-    let alt = state & gdk::ffi::GDK_ALT_MASK != 0;
-    let k = crate::gdk::to_lower(keyval);
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
+    let k = keyval.to_lower();
 
     // RET executes the command on the prompt line
-    if !ctrl && !alt && [gdk::Key::Return, gdk::Key::KP_Enter, gdk::Key::ISO_Enter].map(key).contains(&keyval) {
+    if !ctrl && !alt && [gdk::Key::Return, gdk::Key::KP_Enter, gdk::Key::ISO_Enter].contains(&keyval) {
         submit_line(tab, &buf, &mut db, &mark);
         return true;
     }
@@ -189,7 +185,7 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: u32, state: gdk::ffi::GdkModi
     let sel_before = sel.is_some_and(|(s, _)| s.offset() < prompt_off);
 
     // C-a / Home on the prompt line stops right after the prompt
-    if (ctrl && !alt && k == key(gdk::Key::a)) || (!ctrl && !alt && keyval == key(gdk::Key::Home)) {
+    if (ctrl && !alt && k == gdk::Key::a) || (!ctrl && !alt && keyval == gdk::Key::Home) {
         if on_prompt_line {
             buf.place_cursor(&p_it);
             return true;
@@ -198,14 +194,10 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: u32, state: gdk::ffi::GdkModi
     }
 
     // Command history: M-p / M-n, or Up / Down when on the prompt line
-    if (alt && !ctrl && (k == key(gdk::Key::p) || k == key(gdk::Key::n)))
-        || (!ctrl
-            && !alt
-            && !has_sel
-            && on_prompt_line
-            && (keyval == key(gdk::Key::Up) || keyval == key(gdk::Key::Down)))
+    if (alt && !ctrl && (k == gdk::Key::p || k == gdk::Key::n))
+        || (!ctrl && !alt && !has_sel && on_prompt_line && (keyval == gdk::Key::Up || keyval == gdk::Key::Down))
     {
-        let prev = k == key(gdk::Key::p) || keyval == key(gdk::Key::Up);
+        let prev = k == gdk::Key::p || keyval == gdk::Key::Up;
         let len = db.history.len() as i32;
         if prev {
             if len > 0 && db.hist_pos > 0 {
@@ -225,21 +217,19 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: u32, state: gdk::ffi::GdkModi
     }
 
     // Protect the prompt and earlier output from Backspace / Delete / Kill
-    if keyval == key(gdk::Key::BackSpace) {
+    if keyval == gdk::Key::BackSpace {
         return sel_before || (!has_sel && ins_off <= prompt_off);
     }
-    if keyval == key(gdk::Key::Delete) || (ctrl && !alt && k == key(gdk::Key::d)) {
+    if keyval == gdk::Key::Delete || (ctrl && !alt && k == gdk::Key::d) {
         return sel_before || (!has_sel && ins_off < prompt_off);
     }
-    if (ctrl && !alt && (k == key(gdk::Key::k) || k == key(gdk::Key::w))) || (alt && !ctrl && k == key(gdk::Key::d)) {
+    if (ctrl && !alt && (k == gdk::Key::k || k == gdk::Key::w)) || (alt && !ctrl && k == gdk::Key::d) {
         return sel_before || (!has_sel && ins_off < prompt_off);
     }
 
     // Yank (C-y) or printable typing while point is in the transcript jumps to the prompt
-    let ch = crate::gdk::to_unicode(keyval);
-    if ((ctrl && !alt && k == key(gdk::Key::y)) || (!ctrl && !alt && ch >= 0x20 && ch != 0x7f))
-        && (ins_off < prompt_off || sel_before)
-    {
+    let printable = keyval.to_unicode().is_some_and(|c| c >= ' ' && c != '\x7f');
+    if ((ctrl && !alt && k == gdk::Key::y) || (!ctrl && !alt && printable)) && (ins_off < prompt_off || sel_before) {
         buf.place_cursor(&buf.end_iter());
     }
 

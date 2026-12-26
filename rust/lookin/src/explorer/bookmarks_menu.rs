@@ -21,22 +21,9 @@ use crate::preview::browser::{browser_available, browser_open};
 use crate::preview::web_address::web_address_is_web;
 use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
-
-use gtk4::gdk::ffi::GDK_ALT_MASK;
-/// GDK keys and modifiers
-use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-const KEY_A_UPPER: u32 = 0x041;
-const KEY_D_UPPER: u32 = 0x044;
-const KEY_J_UPPER: u32 = 0x04a;
-const KEY_K_UPPER: u32 = 0x04b;
-const KEY_A: u32 = gtk4::gdk::ffi::GDK_KEY_a as u32;
-const KEY_D: u32 = gtk4::gdk::ffi::GDK_KEY_d as u32;
-const KEY_R: u32 = gtk4::gdk::ffi::GDK_KEY_r as u32;
-const KEY_F2: u32 = gtk4::gdk::ffi::GDK_KEY_F2 as u32;
-const KEY_DELETE: u32 = 0xffff;
-const KEY_KP_DELETE: u32 = 0xff9f;
 
 /// What a command of the menu of a bookmark does
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -123,43 +110,43 @@ pub fn bookmarks_activate_selected(app: App) {
 }
 
 /// Keys specific to the bookmarks view; returns true when consumed
-pub fn bookmarks_handle_key(app: App, keyval: u32, state: u32) -> bool {
+pub fn bookmarks_handle_key(app: App, keyval: Key, state: ModifierType) -> bool {
     if explorer_view(app) != SidebarView::Bookmarks {
         return false;
     }
-    let ctrl = state & GDK_CONTROL_MASK != 0;
-    if state & GDK_ALT_MASK != 0 {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    if state.contains(ModifierType::ALT_MASK) {
         return false;
     }
     match keyval {
-        KEY_A => {
+        Key::a => {
             if ctrl {
                 return false; // Ctrl+A: switch view
             }
             bookmarks_add(app);
         }
-        KEY_A_UPPER => {
+        Key::A => {
             if ctrl {
                 return false;
             }
             bookmarks_new_folder(app);
         }
-        KEY_R | KEY_F2 => bookmarks_edit_selected(app),
-        KEY_D | KEY_D_UPPER => {
+        Key::r | Key::F2 => bookmarks_edit_selected(app),
+        Key::d | Key::D => {
             if ctrl {
                 bookmarks_add(app);
             } else {
                 bookmarks_delete_selected(app);
             }
         }
-        KEY_DELETE | KEY_KP_DELETE => bookmarks_delete_selected(app),
-        KEY_J_UPPER => {
+        Key::Delete | Key::KP_Delete => bookmarks_delete_selected(app),
+        Key::J => {
             if ctrl {
                 return false;
             }
             bookmarks_move_selected(app, 1);
         }
-        KEY_K_UPPER => {
+        Key::K => {
             if ctrl {
                 return false;
             }

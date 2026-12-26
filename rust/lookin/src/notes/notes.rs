@@ -29,7 +29,7 @@ use crate::notes::notes_actions::{
 };
 use crate::notes::notes_store::{notes_store_load, notes_store_save, NotebookItem, NotesManager};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SYN_FUNCTION, PAL_SYN_TYPE};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::c_double;
@@ -416,51 +416,51 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &[u8], new_path: &[u
 /* Keyboard Handler                                                          */
 /* ------------------------------------------------------------------------- */
 
-pub fn notes_handle_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
+pub fn notes_handle_key(app: App, keyval: Key, state: ModifierType) -> bool {
     if app.sidebar_view.get() != SidebarView::Notes {
         return false;
     }
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    if state & gdk::GDK_ALT_MASK != 0 {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    if state.contains(ModifierType::ALT_MASK) {
         return false;
     }
 
-    match keyval as i32 {
-        gdk::GDK_KEY_a => {
+    match keyval {
+        Key::a => {
             if ctrl {
                 return false; // Ctrl+A: toggle bookmarks
             }
             notes_new_note(app);
         }
-        gdk::GDK_KEY_A => {
+        Key::A => {
             if ctrl {
                 return false;
             }
             notes_new_notebook(app);
         }
-        gdk::GDK_KEY_r | gdk::GDK_KEY_R => {
-            if !ctrl && keyval as i32 == gdk::GDK_KEY_R {
+        Key::r | Key::R => {
+            if !ctrl && keyval == Key::R {
                 notes_restore_selected(app);
             } else {
                 notes_edit_selected(app);
             }
         }
-        gdk::GDK_KEY_F2 => notes_edit_selected(app),
-        gdk::GDK_KEY_m => notes_move_selected(app),
-        gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
+        Key::F2 => notes_edit_selected(app),
+        Key::m => notes_move_selected(app),
+        Key::d | Key::D => {
             if ctrl {
                 return false;
             }
             notes_delete_selected(app);
         }
-        gdk::GDK_KEY_Delete | gdk::GDK_KEY_KP_Delete => notes_delete_selected(app),
-        gdk::GDK_KEY_J => {
+        Key::Delete | Key::KP_Delete => notes_delete_selected(app),
+        Key::J => {
             if ctrl {
                 return false;
             }
             notes_move_reorder(app, 1);
         }
-        gdk::GDK_KEY_K => {
+        Key::K => {
             if ctrl {
                 return false;
             }

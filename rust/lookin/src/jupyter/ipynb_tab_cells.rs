@@ -29,6 +29,7 @@ use crate::theme::icons::icon_button;
 use crate::theme::text_style::{buffer_language, view_monospace};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::gdk;
+use gtk4::gdk::ModifierType;
 use gtk4::glib;
 use gtk4::prelude::*;
 
@@ -135,8 +136,8 @@ pub fn ipynb_tab_render_cell(t: &IpynbTab, index: u32) {
 }
 
 /// The modifiers of the keys of the tab
-pub(crate) fn key_mods(state: gdk::ffi::GdkModifierType) -> gdk::ffi::GdkModifierType {
-    state & (gdk::ffi::GDK_CONTROL_MASK | gdk::ffi::GDK_ALT_MASK | gdk::ffi::GDK_SHIFT_MASK | gdk::ffi::GDK_SUPER_MASK)
+pub(crate) fn key_mods(state: ModifierType) -> ModifierType {
+    state & (ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK | ModifierType::SUPER_MASK)
 }
 
 /// Enter on a rendered cell: edit its source; Tab: fold its section,

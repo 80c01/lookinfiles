@@ -69,7 +69,7 @@ use crate::theme::text_style::{view_monospace, view_text_padding, viewer_languag
 use crate::widgets::after_frame::{after_frame, FrameWait};
 use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, fullscreen_toggle};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -138,7 +138,7 @@ fn run_viewer_nav(app: App, action: NavAction) {
 }
 
 /// The viewer's keys
-pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
+pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     let prefix = app.nav_prefix.get();
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
@@ -160,30 +160,30 @@ pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -
 
     if orgmode_handle_viewer_key(app, keyval, state)
         || preview_folding_key(app, keyval, state)
-        || preview_table_key(app, keyval, ::gtk4::gdk::ModifierType::from_bits_truncate(state))
+        || preview_table_key(app, keyval, state)
         || preview_location_key(app, keyval, state)
         || pdf_preview_key(app, keyval, state, false)
     {
         return true;
     }
 
-    let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
+    let plain = !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK);
     if plain && image_preview_zoom_key(app, keyval) {
         return true;
     }
 
-    let paging = keyval == gdk::GDK_KEY_Page_Down as u32 || keyval == gdk::GDK_KEY_Page_Up as u32;
+    let paging = keyval == Key::Page_Down || keyval == Key::Page_Up;
     // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
-    if paging && plain && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as u32 { 1 } else { -1 }) {
+    if paging && plain && pdf_preview_jump(app, if keyval == Key::Page_Down { 1 } else { -1 }) {
         return true;
     }
     // Paged previews (mailbox messages): PgDn / PgUp step through the pages
     let pages = preview_state_pages(app);
     if paging && pages > 0 && !preview_state_raw(app) && plain {
         let mut page = preview_state_page(app);
-        if keyval == gdk::GDK_KEY_Page_Down as u32 && page < pages {
+        if keyval == Key::Page_Down && page < pages {
             page += 1;
-        } else if keyval == gdk::GDK_KEY_Page_Up as u32 && page > 0 {
+        } else if keyval == Key::Page_Up && page > 0 {
             page -= 1;
         }
         if page != preview_state_page(app) {
@@ -210,37 +210,37 @@ pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -
         }
     }
 
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    match keyval as i32 {
-        gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    match keyval {
+        Key::d | Key::D => {
             if ctrl {
                 bookmarks_add_from_context(app);
                 return true;
             }
             false
         }
-        gdk::GDK_KEY_a | gdk::GDK_KEY_A => {
+        Key::a | Key::A => {
             if ctrl {
                 toggle_bookmarks_view(app);
                 return true;
             }
             false
         }
-        gdk::GDK_KEY_u | gdk::GDK_KEY_U => {
+        Key::u | Key::U => {
             if ctrl {
                 toggle_notes_view(app);
                 return true;
             }
             false
         }
-        gdk::GDK_KEY_f => {
+        Key::f => {
             if ctrl {
                 return false;
             }
             fullscreen_toggle(&app.window);
             true
         }
-        gdk::GDK_KEY_p | gdk::GDK_KEY_P | gdk::GDK_KEY_space => {
+        Key::p | Key::P | Key::space => {
             if preview_state::name(app).is_some() && !preview_state_raw(app) {
                 if preview_state_kind(app) == FileKind::Video {
                     video_preview_toggle_play(app);
@@ -252,7 +252,7 @@ pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -
             }
             false
         }
-        gdk::GDK_KEY_m | gdk::GDK_KEY_M => {
+        Key::m | Key::M => {
             if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
                 preview_state_set_raw(app, !preview_state_raw(app));
                 app_emit(app, AppEvent::LayoutChanged);
@@ -263,7 +263,7 @@ pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -
             }
             false
         }
-        gdk::GDK_KEY_e | gdk::GDK_KEY_E => {
+        Key::e | Key::E => {
             if let (Some(name), Some(path)) = (preview_state::name(app), preview_state::path(app)) {
                 if vfs_file_test(&path, G_FILE_TEST_IS_DIR) || file_kind_is_media(preview_state_kind(app)) {
                     return false;
@@ -273,14 +273,14 @@ pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -
             }
             false
         }
-        gdk::GDK_KEY_question => {
+        Key::question => {
             if !ctrl {
                 toggle_help_panel(app);
                 return true;
             }
             false
         }
-        gdk::GDK_KEY_Escape => {
+        Key::Escape => {
             if app.help_window.get().is_some_and(|w| w.get_visible()) {
                 toggle_help_panel(app);
                 return true;

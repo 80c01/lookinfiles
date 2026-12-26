@@ -35,7 +35,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
-use gtk4::gdk::ffi as gdkffi;
+use gtk4::gdk::Key;
 use gtk4::glib;
 use gtk4::graphene;
 use gtk4::prelude::*;
@@ -744,34 +744,34 @@ fn on_motion(hp: &H, mods: gdk::ModifierType, x: f64, y: f64) {
     }
 }
 
-fn is_modifier(keyval: u32) -> bool {
+fn is_modifier(keyval: Key) -> bool {
     matches!(
-        keyval as i32,
-        gdkffi::GDK_KEY_Shift_L
-            | gdkffi::GDK_KEY_Shift_R
-            | gdkffi::GDK_KEY_Control_L
-            | gdkffi::GDK_KEY_Control_R
-            | gdkffi::GDK_KEY_Alt_L
-            | gdkffi::GDK_KEY_Alt_R
-            | gdkffi::GDK_KEY_Meta_L
-            | gdkffi::GDK_KEY_Meta_R
-            | gdkffi::GDK_KEY_Super_L
-            | gdkffi::GDK_KEY_Super_R
-            | gdkffi::GDK_KEY_ISO_Level3_Shift
-            | gdkffi::GDK_KEY_Caps_Lock
+        keyval,
+        Key::Shift_L
+            | Key::Shift_R
+            | Key::Control_L
+            | Key::Control_R
+            | Key::Alt_L
+            | Key::Alt_R
+            | Key::Meta_L
+            | Key::Meta_R
+            | Key::Super_L
+            | Key::Super_R
+            | Key::ISO_Level3_Shift
+            | Key::Caps_Lock
     )
 }
 
 /// A key reached the tab (before the mode): help cards close, Escape
 /// closes the signature card too
-pub fn code_help_on_key(tab: &Tab, keyval: u32) {
+pub fn code_help_on_key(tab: &Tab, keyval: Key) {
     let Some(h) = help_of(tab) else { return };
     h.cancel_hover();
     if is_modifier(keyval) {
         return;
     }
     let (showing, asked) = (h.showing.get(), h.asked.get());
-    if (keyval as i32 == gdkffi::GDK_KEY_Escape
+    if (keyval == Key::Escape
         || showing == CardKind::Help
         || showing == CardKind::Mouse
         || asked == CardKind::Help

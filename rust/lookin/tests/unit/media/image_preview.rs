@@ -10,6 +10,7 @@
 
 use crate::support::app::{app_new, keep, notice, notice_serial, spin};
 use crate::support::display::no_display;
+use crate::support::gdk_key;
 use crate::support::gui::{all_of, buffer_text as text_of, click_of, last, pixbuf, press, tags_at, visible};
 use crate::support::{poll, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
@@ -251,7 +252,7 @@ fn render() {
 }
 
 fn key(app: App, keyval: i32) -> bool {
-    image_preview_zoom_key(app, keyval as u32)
+    image_preview_zoom_key(app, gdk_key(keyval as u32))
 }
 
 fn zoom(app: App) -> f64 {

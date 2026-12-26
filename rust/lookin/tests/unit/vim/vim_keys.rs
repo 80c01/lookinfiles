@@ -1,6 +1,7 @@
 //! vim_keys: key codes, GDK conversion, notation.
 
 use crate::support::Suite;
+use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi as gdk;
 use lookin::vim::vim_keys::{
     ctrl, from_notation, to_display, vim_key_from_gdk, vim_key_normalize, vim_keys_append, KEY_BS, KEY_CR, KEY_DEL,
@@ -21,7 +22,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn from_gdk(keyval: i32, state: gdk::GdkModifierType) -> u32 {
-    vim_key_from_gdk(keyval as u32, state)
+    vim_key_from_gdk(gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn from_gdk_special() {

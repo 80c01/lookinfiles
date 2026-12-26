@@ -10,6 +10,7 @@
 use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
 use crate::support::gui::{find, focus_in};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{poll, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::gio::Cancellable;
@@ -136,7 +137,7 @@ fn available(app: App) -> bool {
 }
 
 fn key(app: App, keyval: i32, mask: u32) -> bool {
-    preview_tagbar_key(app, keyval as u32, mask)
+    preview_tagbar_key(app, gdk_key(keyval as u32), gdk_mods(mask))
 }
 
 fn cursor_line(f: &Fixture) -> i32 {
@@ -257,7 +258,11 @@ fn keys() {
     assert!(!key(app, gd::GDK_KEY_Shift_L, gd::GDK_CONTROL_MASK));
     assert!(!key(app, gd::GDK_KEY_Control_R, gd::GDK_CONTROL_MASK));
     assert!(!key(app, gd::GDK_KEY_Hyper_R, gd::GDK_CONTROL_MASK));
-    assert!(preview_tagbar_key(app, gd::GDK_KEY_O as u32, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK));
+    assert!(preview_tagbar_key(
+        app,
+        gdk_key(gd::GDK_KEY_O as u32),
+        gdk_mods(gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK)
+    ));
     // Ctrl+Shift+O is not Ctrl+O: the chord ends without a toggle
     assert!(shown(app));
     assert!(key(app, gd::GDK_KEY_K, gd::GDK_CONTROL_MASK));

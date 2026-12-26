@@ -23,7 +23,6 @@ use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::IntoGlib;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -334,7 +333,7 @@ fn on_key(dl: &DuList, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Prop
     }
     let mut next = NavPrefix::None;
     let style = app_nav_style(dl.app);
-    match nav_keys_lookup(style, NavPrefix::None, keyval.into_glib(), state.bits(), Some(&mut next)) {
+    match nav_keys_lookup(style, NavPrefix::None, keyval, state, Some(&mut next)) {
         NavAction::Forward => {
             if let Some(r) = selected_row(dl).filter(|r| r.data().kind == RowKind::Dir) {
                 activate_row(dl, &r);

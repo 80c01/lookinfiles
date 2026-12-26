@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gdk::{key, to_lower, ALT_MASK, CONTROL_MASK, SHIFT_MASK};
+use gtk4::gdk::{Key, ModifierType};
 
 /// The keys the lists follow
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -67,29 +67,25 @@ pub enum SearchKey {
     Cancel,
 }
 
-const CTRL_ALT: u32 = CONTROL_MASK | ALT_MASK;
+const CTRL_ALT: ModifierType = ModifierType::CONTROL_MASK.union(ModifierType::ALT_MASK);
 
 /// The ASCII character of a key value, 0 for other keys
-fn ascii(keyval: u32) -> u8 {
-    if keyval < 0x80 {
-        keyval as u8
-    } else {
-        0
-    }
+fn ascii(keyval: Key) -> u8 {
+    crate::gdk::ascii(keyval).unwrap_or(0)
 }
 
 /// Shift, Control, Alt... pressed alone: keeps a pending prefix
-fn is_modifier_key(keyval: u32) -> bool {
-    (key::SHIFT_L..=key::HYPER_R).contains(&keyval)
-        || keyval == key::ISO_LEVEL3_SHIFT
-        || keyval == key::ISO_LEVEL5_SHIFT
+fn is_modifier_key(keyval: Key) -> bool {
+    (Key::Shift_L..=Key::Hyper_R).contains(&keyval)
+        || keyval == Key::ISO_Level3_Shift
+        || keyval == Key::ISO_Level5_Shift
 }
 
 /// Second key of Vim Ctrl+W: next panel, previous panel, c closes the tab
-fn vim_window_key(keyval: u32) -> NavAction {
+fn vim_window_key(keyval: Key) -> NavAction {
     match keyval {
-        key::RIGHT | key::DOWN => return NavAction::PanelNext,
-        key::LEFT | key::UP => return NavAction::PanelPrev,
+        Key::Right | Key::Down => return NavAction::PanelNext,
+        Key::Left | Key::Up => return NavAction::PanelPrev,
         _ => {}
     }
     match ascii(keyval) {
@@ -101,34 +97,34 @@ fn vim_window_key(keyval: u32) -> NavAction {
 }
 
 /// Arrows, Home / End, Page Up / Down: the same in every mode
-fn universal_key(keyval: u32) -> NavAction {
+fn universal_key(keyval: Key) -> NavAction {
     match keyval {
-        key::DOWN | key::KP_DOWN => NavAction::Down,
-        key::UP | key::KP_UP => NavAction::Up,
-        key::RIGHT | key::KP_RIGHT => NavAction::Forward,
-        key::LEFT | key::KP_LEFT => NavAction::Backward,
-        key::HOME | key::KP_HOME => NavAction::First,
-        key::END | key::KP_END => NavAction::Last,
-        key::PAGE_DOWN | key::KP_PAGE_DOWN => NavAction::PageDown,
-        key::PAGE_UP | key::KP_PAGE_UP => NavAction::PageUp,
+        Key::Down | Key::KP_Down => NavAction::Down,
+        Key::Up | Key::KP_Up => NavAction::Up,
+        Key::Right | Key::KP_Right => NavAction::Forward,
+        Key::Left | Key::KP_Left => NavAction::Backward,
+        Key::Home | Key::KP_Home => NavAction::First,
+        Key::End | Key::KP_End => NavAction::Last,
+        Key::Page_Down | Key::KP_Page_Down => NavAction::PageDown,
+        Key::Page_Up | Key::KP_Page_Up => NavAction::PageUp,
         _ => NavAction::None,
     }
 }
 
 /// Ctrl+PgDn / Ctrl+PgUp: next / previous tab (Vim and Notepad)
-fn ctrl_page_key(keyval: u32, state: u32) -> NavAction {
-    if state & (CTRL_ALT | SHIFT_MASK) != CONTROL_MASK {
+fn ctrl_page_key(keyval: Key, state: ModifierType) -> NavAction {
+    if state & (CTRL_ALT | ModifierType::SHIFT_MASK) != ModifierType::CONTROL_MASK {
         return NavAction::None;
     }
     match keyval {
-        key::PAGE_DOWN | key::KP_PAGE_DOWN => NavAction::TabNext,
-        key::PAGE_UP | key::KP_PAGE_UP => NavAction::TabPrev,
+        Key::Page_Down | Key::KP_Page_Down => NavAction::TabNext,
+        Key::Page_Up | Key::KP_Page_Up => NavAction::TabPrev,
         _ => NavAction::None,
     }
 }
 
 /// Vim letter keys without Ctrl / Alt (Vim mode only)
-fn vim_plain_key(prefix: NavPrefix, keyval: u32, next: &mut NavPrefix) -> NavAction {
+fn vim_plain_key(prefix: NavPrefix, keyval: Key, next: &mut NavPrefix) -> NavAction {
     match ascii(keyval) {
         b'j' => NavAction::Down,
         b'k' => NavAction::Up,
@@ -157,15 +153,15 @@ fn vim_plain_key(prefix: NavPrefix, keyval: u32, next: &mut NavPrefix) -> NavAct
     }
 }
 
-fn vim_key(keyval: u32, state: u32, next: &mut NavPrefix) -> NavAction {
-    if state & CTRL_ALT != CONTROL_MASK {
+fn vim_key(keyval: Key, state: ModifierType, next: &mut NavPrefix) -> NavAction {
+    if state & CTRL_ALT != ModifierType::CONTROL_MASK {
         return NavAction::None;
     }
     let tab = ctrl_page_key(keyval, state);
     if tab != NavAction::None {
         return tab;
     }
-    match ascii(to_lower(keyval)) {
+    match ascii(keyval.to_lower()) {
         b'f' => NavAction::PageDown,
         b'b' => NavAction::PageUp,
         b'w' => {
@@ -176,9 +172,9 @@ fn vim_key(keyval: u32, state: u32, next: &mut NavPrefix) -> NavAction {
     }
 }
 
-fn emacs_key(keyval: u32, state: u32, next: &mut NavPrefix) -> NavAction {
+fn emacs_key(keyval: Key, state: ModifierType, next: &mut NavPrefix) -> NavAction {
     let mods = state & CTRL_ALT;
-    if mods == ALT_MASK {
+    if mods == ModifierType::ALT_MASK {
         return match ascii(keyval) {
             b'<' => NavAction::First,
             b'>' => NavAction::Last,
@@ -190,10 +186,10 @@ fn emacs_key(keyval: u32, state: u32, next: &mut NavPrefix) -> NavAction {
             _ => NavAction::None,
         };
     }
-    if mods != CONTROL_MASK || state & SHIFT_MASK != 0 {
+    if mods != ModifierType::CONTROL_MASK || state.contains(ModifierType::SHIFT_MASK) {
         return NavAction::None;
     }
-    match ascii(to_lower(keyval)) {
+    match ascii(keyval.to_lower()) {
         b'n' => NavAction::Down,
         b'p' => NavAction::Up,
         b'f' => NavAction::Forward,
@@ -212,43 +208,43 @@ fn emacs_key(keyval: u32, state: u32, next: &mut NavPrefix) -> NavAction {
     }
 }
 
-fn notepad_key(keyval: u32, state: u32) -> NavAction {
+fn notepad_key(keyval: Key, state: ModifierType) -> NavAction {
     let mods = state & CTRL_ALT;
-    let shift = state & SHIFT_MASK != 0;
-    if mods == 0 && keyval == key::F3 {
+    let shift = state.contains(ModifierType::SHIFT_MASK);
+    if mods.is_empty() && keyval == Key::F3 {
         return if shift { NavAction::SearchPrev } else { NavAction::SearchNext };
     }
-    if mods == 0 && keyval == key::F6 {
+    if mods.is_empty() && keyval == Key::F6 {
         return if shift { NavAction::PanelPrev } else { NavAction::PanelNext };
     }
-    if mods == CONTROL_MASK && matches!(keyval, key::TAB | key::KP_TAB | key::ISO_LEFT_TAB) {
-        return if shift || keyval == key::ISO_LEFT_TAB { NavAction::TabPrev } else { NavAction::TabNext };
+    if mods == ModifierType::CONTROL_MASK && matches!(keyval, Key::Tab | Key::KP_Tab | Key::ISO_Left_Tab) {
+        return if shift || keyval == Key::ISO_Left_Tab { NavAction::TabPrev } else { NavAction::TabNext };
     }
     let tab = ctrl_page_key(keyval, state);
     if tab != NavAction::None {
         return tab;
     }
-    if mods != CONTROL_MASK || shift {
+    if mods != ModifierType::CONTROL_MASK || shift {
         return NavAction::None;
     }
     match keyval {
         k if ascii(k) == b'f' || ascii(k) == b'F' => NavAction::Search,
-        key::HOME | key::KP_HOME => NavAction::First,
-        key::END | key::KP_END => NavAction::Last,
+        Key::Home | Key::KP_Home => NavAction::First,
+        Key::End | Key::KP_End => NavAction::Last,
         _ => NavAction::None,
     }
 }
 
 /// The second key of C-x in Emacs mode
-pub fn nav_keys_ctrl_x(keyval: u32, state: u32) -> NavAction {
-    if state & ALT_MASK != 0 {
+pub fn nav_keys_ctrl_x(keyval: Key, state: ModifierType) -> NavAction {
+    if state.contains(ModifierType::ALT_MASK) {
         return NavAction::Cancel;
     }
-    let ctrl = state & CONTROL_MASK != 0;
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
     match keyval {
         // next-buffer / previous-buffer, Ctrl held or not (C-x C-<right>)
-        key::RIGHT | key::KP_RIGHT => NavAction::TabNext,
-        key::LEFT | key::KP_LEFT => NavAction::TabPrev,
+        Key::Right | Key::KP_Right => NavAction::TabNext,
+        Key::Left | Key::KP_Left => NavAction::TabPrev,
         k if ascii(k) == b'o' => {
             if ctrl {
                 NavAction::Cancel
@@ -267,7 +263,7 @@ pub fn nav_keys_ctrl_x(keyval: u32, state: u32) -> NavAction {
     }
 }
 
-pub fn lookup(style: NavStyle, prefix: NavPrefix, keyval: u32, state: u32, next: &mut NavPrefix) -> NavAction {
+pub fn lookup(style: NavStyle, prefix: NavPrefix, keyval: Key, state: ModifierType, next: &mut NavPrefix) -> NavAction {
     *next = NavPrefix::None;
     if is_modifier_key(keyval) {
         *next = prefix;
@@ -279,22 +275,22 @@ pub fn lookup(style: NavStyle, prefix: NavPrefix, keyval: u32, state: u32, next:
     }
     // M-g s: the symbols of the project; anything else drops the prefix
     if prefix == NavPrefix::MetaG {
-        return if state & CTRL_ALT == 0 && ascii(to_lower(keyval)) == b's' {
+        return if !state.intersects(CTRL_ALT) && ascii(keyval.to_lower()) == b's' {
             NavAction::WorkspaceSymbols
         } else {
             NavAction::Cancel
         };
     }
     if prefix == NavPrefix::CtrlW {
-        if state & ALT_MASK != 0 {
+        if state.contains(ModifierType::ALT_MASK) {
             return NavAction::Cancel;
         }
-        if state & CONTROL_MASK != 0 {
-            return if ascii(to_lower(keyval)) == b'w' { NavAction::PanelNext } else { NavAction::Cancel };
+        if state.contains(ModifierType::CONTROL_MASK) {
+            return if ascii(keyval.to_lower()) == b'w' { NavAction::PanelNext } else { NavAction::Cancel };
         }
         return vim_window_key(keyval);
     }
-    if state & CTRL_ALT == 0 {
+    if !state.intersects(CTRL_ALT) {
         let a = universal_key(keyval);
         return if a != NavAction::None {
             a
@@ -318,8 +314,8 @@ pub fn lookup(style: NavStyle, prefix: NavPrefix, keyval: u32, state: u32, next:
 pub fn nav_keys_lookup(
     style: NavStyle,
     prefix: NavPrefix,
-    keyval: u32,
-    state: u32,
+    keyval: Key,
+    state: ModifierType,
     next_prefix: Option<&mut NavPrefix>,
 ) -> NavAction {
     let mut next = NavPrefix::None;
@@ -331,25 +327,25 @@ pub fn nav_keys_lookup(
 }
 
 /// The search bar key of a navigation style
-pub fn nav_keys_search_lookup(style: NavStyle, keyval: u32, state: u32) -> SearchKey {
+pub fn nav_keys_search_lookup(style: NavStyle, keyval: Key, state: ModifierType) -> SearchKey {
     let mods = state & CTRL_ALT;
-    let shift = state & SHIFT_MASK != 0;
-    let enter = matches!(keyval, key::RETURN | key::KP_ENTER | key::ISO_ENTER);
-    if mods == 0 && keyval == key::ESCAPE {
+    let shift = state.contains(ModifierType::SHIFT_MASK);
+    let enter = matches!(keyval, Key::Return | Key::KP_Enter | Key::ISO_Enter);
+    if mods.is_empty() && keyval == Key::Escape {
         return SearchKey::Accept;
     }
-    if style == NavStyle::Emacs && mods == CONTROL_MASK && !shift {
-        match ascii(to_lower(keyval)) {
+    if style == NavStyle::Emacs && mods == ModifierType::CONTROL_MASK && !shift {
+        match ascii(keyval.to_lower()) {
             b's' => return SearchKey::Next,
             b'r' => return SearchKey::Prev,
             b'g' => return SearchKey::Cancel,
             _ => {}
         }
-    } else if style == NavStyle::Notepad && mods == 0 && (enter || keyval == key::F3) {
+    } else if style == NavStyle::Notepad && mods.is_empty() && (enter || keyval == Key::F3) {
         // Notepad: Enter finds the next match, like a Find box; Escape closes it
         return if shift { SearchKey::Prev } else { SearchKey::Next };
     }
-    if enter && mods == 0 {
+    if enter && mods.is_empty() {
         SearchKey::Accept
     } else {
         SearchKey::None

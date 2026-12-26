@@ -1,6 +1,7 @@
 //! nav_keys: navigation keys of each global mode.
 
 use crate::support::Suite;
+use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi::*;
 use lookin::core::nav_keys::NavAction;
 use lookin::core::nav_keys::NavPrefix;
@@ -27,7 +28,7 @@ pub const SUITE: Suite = Suite {
 // NavStyle, NavPrefix, NavAction, NavSearchKey (explorer/nav_keys.rs)
 
 fn lk(style: NavStyle, prefix: NavPrefix, keyval: i32, state: u32, next: Option<&mut NavPrefix>) -> NavAction {
-    nav_keys_lookup(style, prefix, keyval as u32, state, next)
+    nav_keys_lookup(style, prefix, gdk_key(keyval as u32), gdk_mods(state), next)
 }
 
 fn look(style: NavStyle, keyval: i32, state: u32) -> NavAction {
@@ -35,11 +36,11 @@ fn look(style: NavStyle, keyval: i32, state: u32) -> NavAction {
 }
 
 fn sk(style: NavStyle, keyval: i32, state: u32) -> SearchKey {
-    nav_keys_search_lookup(style, keyval as u32, state)
+    nav_keys_search_lookup(style, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn cx(keyval: i32, state: u32) -> NavAction {
-    nav_keys_ctrl_x(keyval as u32, state)
+    nav_keys_ctrl_x(gdk_key(keyval as u32), gdk_mods(state))
 }
 
 /// Arrows, Home / End and Page Up / Down work in every mode

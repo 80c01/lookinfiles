@@ -11,7 +11,7 @@ use crate::editor::editor_modes_private::{
     EMACS_MINI_QUERY, EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
 };
 use crate::editor::emacs_regex::{expand, Match};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::cell::RefCell;
@@ -370,33 +370,30 @@ fn finish(tab: &Tab) {
 
 /// A key while a match is shown. false: a command key, which ended the
 /// replacement and is still to run
-pub fn replace_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn replace_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     if is_modifier(keyval) {
         return true;
     }
-    let is = |k: i32| keyval == key(k);
-    if state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) != 0 {
+    let is = |k: Key| keyval == k;
+    if state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
         finish(tab);
-        return lower(keyval) == key(gdk::GDK_KEY_g);
+        return keyval.to_lower() == Key::g;
     }
-    let yes = is(gdk::GDK_KEY_y) || is(gdk::GDK_KEY_Y) || is(gdk::GDK_KEY_space);
-    let no = [gdk::GDK_KEY_n, gdk::GDK_KEY_N, gdk::GDK_KEY_BackSpace, gdk::GDK_KEY_Delete].into_iter().any(is);
+    let yes = is(Key::y) || is(Key::Y) || is(Key::space);
+    let no = [Key::n, Key::N, Key::BackSpace, Key::Delete].into_iter().any(is);
     if yes || no {
         if !answer(tab, yes).is_some_and(|from| next(tab, from)) {
             finish(tab);
         }
-    } else if is(gdk::GDK_KEY_exclam) {
+    } else if is(Key::exclam) {
         answer_all(tab);
         finish(tab);
-    } else if is(gdk::GDK_KEY_period) {
+    } else if is(Key::period) {
         answer(tab, true);
         finish(tab);
-    } else if is(gdk::GDK_KEY_asciicircum) || is(gdk::GDK_KEY_u) {
-        back(tab, is(gdk::GDK_KEY_u));
-    } else if [gdk::GDK_KEY_q, gdk::GDK_KEY_Q, gdk::GDK_KEY_Return, gdk::GDK_KEY_KP_Enter, gdk::GDK_KEY_Escape]
-        .into_iter()
-        .any(is)
-    {
+    } else if is(Key::asciicircum) || is(Key::u) {
+        back(tab, is(Key::u));
+    } else if [Key::q, Key::Q, Key::Return, Key::KP_Enter, Key::Escape].into_iter().any(is) {
         finish(tab);
     } else {
         emacs_minibuffer_hint(tab, HELP);

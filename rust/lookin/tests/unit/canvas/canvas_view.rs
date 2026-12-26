@@ -11,6 +11,7 @@ use crate::support::canvas_page_test::{
 };
 use crate::support::display::no_display;
 use crate::support::gui::{self, all_of, click, click_of, release};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -157,11 +158,11 @@ fn save_close() {
     // claims_key: zoom keys with the focus in the page
     p.surface().grab_focus();
     let ctrl = gdk::GDK_CONTROL_MASK;
-    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as u32, ctrl));
-    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_0 as u32, ctrl));
-    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_a as u32, ctrl));
+    assert!(canvas_view_claims_key(app, gdk_key(gdk::GDK_KEY_equal as u32), gdk_mods(ctrl)));
+    assert!(canvas_view_claims_key(app, gdk_key(gdk::GDK_KEY_0 as u32), gdk_mods(ctrl)));
+    assert!(!canvas_view_claims_key(app, gdk_key(gdk::GDK_KEY_a as u32), gdk_mods(ctrl)));
     RootExt::set_focus(&t.win, None::<&Widget>);
-    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_equal as u32, ctrl));
+    assert!(!canvas_view_claims_key(app, gdk_key(gdk::GDK_KEY_equal as u32), gdk_mods(ctrl)));
     // path_moved: the note renamed, then its parent
     let moved = format!("{dir_s}-moved");
     rename(&dir_s, &moved);

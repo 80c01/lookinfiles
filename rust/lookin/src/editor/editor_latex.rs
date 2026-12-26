@@ -16,12 +16,11 @@ use crate::editor::editor_fold::editor_fold_emacs_prefix;
 use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::editor::editor_vim::vim_is_inserting;
-use crate::gdk::to_lower;
 use crate::gettext::tr;
 use crate::gtk_glue::{connect_edited_after, rust_data, set_rust_data, take_rust_data};
 use crate::latex::latex_edit;
 use crate::widgets::dialog::AppDialog;
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::cell::{Cell, RefCell};
@@ -492,23 +491,23 @@ fn dialog_ask(tab: &Tab, env: bool) {
 // Keys
 // ---------------------------------------------------------------------------
 
-fn is_enter(keyval: u32, state: u32) -> bool {
-    (keyval == gdk::GDK_KEY_Return as u32 || keyval == gdk::GDK_KEY_KP_Enter as u32)
-        && state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK) == 0
+fn is_enter(keyval: Key, state: ModifierType) -> bool {
+    (keyval == Key::Return || keyval == Key::KP_Enter)
+        && !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK)
 }
 
-fn is_letter(keyval: u32, lower: i32) -> bool {
-    to_lower(keyval) == lower as u32
+fn is_letter(keyval: Key, lower: Key) -> bool {
+    keyval.to_lower() == lower
 }
 
-fn notepad_key(tab: &Tab, keyval: u32, state: u32) -> bool {
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
+fn notepad_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let shift = state.contains(ModifierType::SHIFT_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
     if with_state(tab, |s| s.np_chord_k) == Some(true) {
         // Ctrl+K Ctrl+E: environment; Ctrl+K Ctrl+W: command (other second
         // keys stay the chord's)
-        if !ctrl || alt || (!is_letter(keyval, gdk::GDK_KEY_e) && !is_letter(keyval, gdk::GDK_KEY_w)) {
+        if !ctrl || alt || (!is_letter(keyval, Key::e) && !is_letter(keyval, Key::w)) {
             return false;
         }
         let status = with_state(tab, |s| {
@@ -518,26 +517,26 @@ fn notepad_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         if let Some(l) = status.flatten() {
             l.set_text("");
         }
-        dialog_ask(tab, is_letter(keyval, gdk::GDK_KEY_e));
+        dialog_ask(tab, is_letter(keyval, Key::e));
         return true;
     }
     if is_enter(keyval, state) {
         return close_on_enter(tab);
     }
-    if ctrl && !shift && !alt && (is_letter(keyval, gdk::GDK_KEY_b) || is_letter(keyval, gdk::GDK_KEY_i)) {
-        wrap_command(tab, if is_letter(keyval, gdk::GDK_KEY_b) { b"textbf" } else { b"textit" });
+    if ctrl && !shift && !alt && (is_letter(keyval, Key::b) || is_letter(keyval, Key::i)) {
+        wrap_command(tab, if is_letter(keyval, Key::b) { b"textbf" } else { b"textit" });
         return true;
     }
-    if ctrl && shift && !alt && (keyval == gdk::GDK_KEY_backslash as u32 || keyval == gdk::GDK_KEY_bar as u32) {
+    if ctrl && shift && !alt && (keyval == Key::backslash || keyval == Key::bar) {
         go_to(tab, GoTo::Match);
         return true;
     }
     false
 }
 
-fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
+fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
     if with_state(tab, |s| s.emacs_prefix != EMACS_PREFIX_NONE || s.emacs_mini_mode != EMACS_MINI_NONE) != Some(false) {
         return false;
     }
@@ -549,18 +548,18 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         }
     };
     if prefix == LatexPrefix::CtrlC {
-        if ctrl && is_letter(keyval, gdk::GDK_KEY_e) {
+        if ctrl && is_letter(keyval, Key::e) {
             emacs_ask(tab, true);
-        } else if ctrl && is_letter(keyval, gdk::GDK_KEY_m) {
+        } else if ctrl && is_letter(keyval, Key::m) {
             emacs_ask(tab, false);
-        } else if ctrl && is_letter(keyval, gdk::GDK_KEY_f) {
+        } else if ctrl && is_letter(keyval, Key::f) {
             wait_for(LatexPrefix::CtrlCF);
             mode_message(tab, "C-c C-f-");
-        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as u32 {
+        } else if !ctrl && !alt && keyval == Key::bracketright {
             close_env(tab);
-        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as u32 {
+        } else if !ctrl && !alt && keyval == Key::at {
             editor_fold_emacs_prefix(tab); // C-c @: hideshow
-        } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g) {
+        } else if ctrl && is_letter(keyval, Key::g) {
             mode_message(tab, "Quit");
         } else {
             mode_message(tab, "C-c: this key is not a LaTeX command");
@@ -570,13 +569,13 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if prefix == LatexPrefix::CtrlCF {
         let name: Option<&[u8]> = if !ctrl {
             None
-        } else if is_letter(keyval, gdk::GDK_KEY_b) {
+        } else if is_letter(keyval, Key::b) {
             Some(b"textbf")
-        } else if is_letter(keyval, gdk::GDK_KEY_i) {
+        } else if is_letter(keyval, Key::i) {
             Some(b"textit")
-        } else if is_letter(keyval, gdk::GDK_KEY_e) {
+        } else if is_letter(keyval, Key::e) {
             Some(b"emph")
-        } else if is_letter(keyval, gdk::GDK_KEY_t) {
+        } else if is_letter(keyval, Key::t) {
             Some(b"texttt")
         } else {
             None
@@ -584,8 +583,7 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         match name {
             Some(name) => wrap_command(tab, name),
             None => {
-                let msg =
-                    if ctrl && is_letter(keyval, gdk::GDK_KEY_g) { "Quit" } else { "C-c C-f: C-b, C-i, C-e or C-t" };
+                let msg = if ctrl && is_letter(keyval, Key::g) { "Quit" } else { "C-c C-f: C-b, C-i, C-e or C-t" };
                 mode_message(tab, msg);
             }
         }
@@ -594,39 +592,38 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if is_enter(keyval, state) {
         return close_on_enter(tab);
     }
-    if ctrl && !alt && is_letter(keyval, gdk::GDK_KEY_c) && lv.is_some() {
+    if ctrl && !alt && is_letter(keyval, Key::c) && lv.is_some() {
         wait_for(LatexPrefix::CtrlC);
         mode_message(tab, "C-c-");
         return true;
     }
-    if ctrl && alt && (is_letter(keyval, gdk::GDK_KEY_a) || is_letter(keyval, gdk::GDK_KEY_e)) {
-        go_to(tab, if is_letter(keyval, gdk::GDK_KEY_a) { GoTo::Begin } else { GoTo::End });
+    if ctrl && alt && (is_letter(keyval, Key::a) || is_letter(keyval, Key::e)) {
+        go_to(tab, if is_letter(keyval, Key::a) { GoTo::Begin } else { GoTo::End });
         return true;
     }
     false
 }
 
-fn is_modifier(keyval: u32) -> bool {
+fn is_modifier(keyval: Key) -> bool {
     [
-        gdk::GDK_KEY_Control_L,
-        gdk::GDK_KEY_Control_R,
-        gdk::GDK_KEY_Shift_L,
-        gdk::GDK_KEY_Shift_R,
-        gdk::GDK_KEY_Alt_L,
-        gdk::GDK_KEY_Alt_R,
-        gdk::GDK_KEY_Meta_L,
-        gdk::GDK_KEY_Meta_R,
-        gdk::GDK_KEY_Super_L,
-        gdk::GDK_KEY_Super_R,
-        gdk::GDK_KEY_ISO_Level3_Shift,
-        gdk::GDK_KEY_Caps_Lock,
+        Key::Control_L,
+        Key::Control_R,
+        Key::Shift_L,
+        Key::Shift_R,
+        Key::Alt_L,
+        Key::Alt_R,
+        Key::Meta_L,
+        Key::Meta_R,
+        Key::Super_L,
+        Key::Super_R,
+        Key::ISO_Level3_Shift,
+        Key::Caps_Lock,
     ]
-    .iter()
-    .any(|&k| k as u32 == keyval)
+    .contains(&keyval)
 }
 
 /// LaTeX keys of the tab (false: not one, left to the mode)
-pub fn editor_latex_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn editor_latex_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_none() || !tab.buffer.is_set() {
         return false;
     }

@@ -13,6 +13,7 @@ use crate::support::display::no_display;
 use crate::support::editor::{buffer, list_set, overlay, popover, popover_shown, tab_text, text_tab, view};
 use crate::support::gui::{children, find, is, label_text, last, visible, window};
 use crate::support::{fake_lsp, tmp_dir, wait_for, Suite};
+use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{ListView, SingleSelection, Window};
@@ -114,7 +115,7 @@ fn text_of(w: &World) -> String {
 }
 
 fn key(w: &World, keyval: i32, state: gdk::GdkModifierType) -> bool {
-    code_complete_handle_key(&w.tab, keyval as u32, state)
+    code_complete_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn trigger(w: &World) {

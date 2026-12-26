@@ -12,21 +12,21 @@ use crate::editor::editor_emacs_search::Search;
 use crate::editor::editor_modes_private::{EmacsIsearchStep, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD};
 use crate::editor::emacs_regex::quote;
 use crate::gtk_glue::{rust_data, set_rust_data};
-use gtk4::gdk::ffi as gdk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 
 const ISEARCH_MAX_LAZY: usize = 10000;
 const ISEARCH_QUERY_KEY: &str = "isearch-query";
 
-const MOVES: [(i32, gtk4::MovementStep, i32); 8] = [
-    (gdk::GDK_KEY_Left, gtk4::MovementStep::VisualPositions, -1),
-    (gdk::GDK_KEY_Right, gtk4::MovementStep::VisualPositions, 1),
-    (gdk::GDK_KEY_Up, gtk4::MovementStep::DisplayLines, -1),
-    (gdk::GDK_KEY_Down, gtk4::MovementStep::DisplayLines, 1),
-    (gdk::GDK_KEY_Home, gtk4::MovementStep::DisplayLineEnds, -1),
-    (gdk::GDK_KEY_End, gtk4::MovementStep::DisplayLineEnds, 1),
-    (gdk::GDK_KEY_Page_Up, gtk4::MovementStep::Pages, -1),
-    (gdk::GDK_KEY_Page_Down, gtk4::MovementStep::Pages, 1),
+const MOVES: [(Key, gtk4::MovementStep, i32); 8] = [
+    (Key::Left, gtk4::MovementStep::VisualPositions, -1),
+    (Key::Right, gtk4::MovementStep::VisualPositions, 1),
+    (Key::Up, gtk4::MovementStep::DisplayLines, -1),
+    (Key::Down, gtk4::MovementStep::DisplayLines, 1),
+    (Key::Home, gtk4::MovementStep::DisplayLineEnds, -1),
+    (Key::End, gtk4::MovementStep::DisplayLineEnds, 1),
+    (Key::Page_Up, gtk4::MovementStep::Pages, -1),
+    (Key::Page_Down, gtk4::MovementStep::Pages, 1),
 ];
 
 /// What isearch_key() did with a key
@@ -421,27 +421,27 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: bool) {
 /// Keys while searching. Editing keys of the entry stay; C-s / C-r repeat,
 /// DEL undoes a step, C-w adds a word, RET accepts, C-g cancels, and any
 /// other command key ends the search and runs.
-pub fn isearch_key(tab: &Tab, keyval: u32, state: u32) -> IsearchKey {
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
-    let k = lower(keyval);
+pub fn isearch_key(tab: &Tab, keyval: Key, state: ModifierType) -> IsearchKey {
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+    let alt = state.contains(ModifierType::ALT_MASK);
+    let k = keyval.to_lower();
     if is_modifier(keyval) {
         return IsearchKey::Entry;
     }
-    if ctrl && k == key(gdk::GDK_KEY_s) {
+    if ctrl && k == Key::s {
         isearch_repeat(tab, true);
         return IsearchKey::Used;
     }
-    if ctrl && k == key(gdk::GDK_KEY_r) {
+    if ctrl && k == Key::r {
         isearch_repeat(tab, false);
         return IsearchKey::Used;
     }
-    if ctrl && k == key(gdk::GDK_KEY_w) {
+    if ctrl && k == Key::w {
         isearch_yank_word(tab);
         return IsearchKey::Used;
     }
-    if alt && !ctrl && (k == key(gdk::GDK_KEY_p) || k == key(gdk::GDK_KEY_n)) {
-        if let Some(q) = history_step(history(is_get(tab)), &isearch_query(tab), k == key(gdk::GDK_KEY_p)) {
+    if alt && !ctrl && (k == Key::p || k == Key::n) {
+        if let Some(q) = history_step(history(is_get(tab)), &isearch_query(tab), k == Key::p) {
             isearch_push(tab);
             // Another search: from where this one started
             let is = is_get(tab);
@@ -451,7 +451,7 @@ pub fn isearch_key(tab: &Tab, keyval: u32, state: u32) -> IsearchKey {
         }
         return IsearchKey::Used;
     }
-    if (ctrl && k == key(gdk::GDK_KEY_g)) || keyval == key(gdk::GDK_KEY_Escape) {
+    if (ctrl && k == Key::g) || keyval == Key::Escape {
         // C-g first drops the part that fails, then cancels
         if is_get(tab).failing && !isearch_query(tab).is_empty() {
             while steps_len(tab) > 0 && is_get(tab).failing {
@@ -464,17 +464,15 @@ pub fn isearch_key(tab: &Tab, keyval: u32, state: u32) -> IsearchKey {
         emacs_isearch_exit(tab, false);
         return IsearchKey::Used;
     }
-    if keyval == key(gdk::GDK_KEY_BackSpace) && !ctrl && !alt {
+    if keyval == Key::BackSpace && !ctrl && !alt {
         isearch_backspace(tab);
         return IsearchKey::Used;
     }
-    if keyval == key(gdk::GDK_KEY_Return) || keyval == key(gdk::GDK_KEY_KP_Enter) {
+    if keyval == Key::Return || keyval == Key::KP_Enter {
         emacs_isearch_exit(tab, true);
         return IsearchKey::Used;
     }
-    let motion = MOVES.iter().any(|m| key(m.0) == keyval)
-        || keyval == key(gdk::GDK_KEY_Tab)
-        || keyval == key(gdk::GDK_KEY_ISO_Left_Tab);
+    let motion = MOVES.iter().any(|m| m.0 == keyval) || keyval == Key::Tab || keyval == Key::ISO_Left_Tab;
     if ctrl || alt || motion {
         // Leave the search at the match, then run the key in the buffer
         emacs_isearch_exit(tab, true);
@@ -485,9 +483,9 @@ pub fn isearch_key(tab: &Tab, keyval: u32, state: u32) -> IsearchKey {
 
 /// The move of a motion key that ended the search (the view has no key press
 /// to answer)
-pub fn run_motion(tab: &Tab, keyval: u32, extend: bool) {
+pub fn run_motion(tab: &Tab, keyval: Key, extend: bool) {
     for (k, step, count) in MOVES {
-        if key(k) == keyval {
+        if k == keyval {
             if let Some(v) = tab_view(tab) {
                 v.emit_move_cursor(step, count, extend);
             }

@@ -15,6 +15,7 @@ use crate::support::display::no_display;
 use crate::support::editor::tab_new;
 use crate::support::gui::{buffer_text, emit, first, label_text, last, tags_at};
 use crate::support::mode_state::Planted;
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
@@ -241,11 +242,11 @@ fn cursor_is(w: &World, line: i32, col: i32) {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_handle_key(&w.tab, keyval as u32, mods)
+    orgmode_editor_handle_key(&w.tab, gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn claims(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_claims_key(&w.tab, keyval as u32, mods)
+    orgmode_editor_claims_key(&w.tab, gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn command(w: &World, name: &str) -> bool {

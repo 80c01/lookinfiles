@@ -7,6 +7,7 @@
 use crate::support::app::{app_new, notice, text_view};
 use crate::support::display::no_display;
 use crate::support::gui::clipboard_text;
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
@@ -47,7 +48,7 @@ fn current(app: App) -> Option<String> {
 }
 
 fn key(app: App, keyval: u32, state: u32) -> bool {
-    preview_location_key(app, keyval, state)
+    preview_location_key(app, gdk_key(keyval), gdk_mods(state))
 }
 
 fn set_file(app: App, path: &str, name: &str) {

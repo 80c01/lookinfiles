@@ -23,7 +23,6 @@ use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};
@@ -148,7 +147,7 @@ fn list_key_delta(keyval: gdk::Key) -> i32 {
 
 fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     // Alt+K / Alt+Shift+K: next / previous kind
-    if p.kinds.as_ref().is_some_and(|k| k.key(keyval.into_glib(), state)) {
+    if p.kinds.as_ref().is_some_and(|k| k.key(keyval, state)) {
         return glib::Propagation::Stop;
     }
     // Escape closes the picker (the search entry would only clear its text)

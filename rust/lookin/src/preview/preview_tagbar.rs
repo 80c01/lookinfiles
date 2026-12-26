@@ -23,7 +23,7 @@ use crate::gtk_glue::set_rust_data;
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
 use crate::widgets::panels::app_nav_style;
-use gtk4::gdk::ffi::{GDK_ALT_MASK, GDK_CONTROL_MASK, GDK_SHIFT_MASK, GDK_SUPER_MASK};
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -35,14 +35,6 @@ use std::time::Duration;
 const REFRESH_DELAY_MS: u64 = 120;
 /// Scrolling is followed after this pause
 const SCROLL_DELAY_MS: u64 = 80;
-
-/// GDK keys and modifiers
-const KEY_SHIFT_L: u32 = 0xffe1;
-const KEY_HYPER_R: u32 = 0xffee;
-const KEY_K_UPPER: u32 = 0x04b;
-const KEY_O_UPPER: u32 = 0x04f;
-const KEY_K: u32 = gtk4::gdk::ffi::GDK_KEY_k as u32;
-const KEY_O: u32 = gtk4::gdk::ffi::GDK_KEY_o as u32;
 
 const TAGBAR_KEY: &str = "preview-tagbar";
 
@@ -436,25 +428,26 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
 /// o, or Ctrl+K Ctrl+O, in the preview: show / hide the tagbar in the
 /// current workspace, and save it as the preference. true when the key was
 /// taken.
-pub fn preview_tagbar_key(app: App, keyval: u32, state_mask: u32) -> bool {
+pub fn preview_tagbar_key(app: App, keyval: Key, state_mask: ModifierType) -> bool {
     let Some(pt) = state(app) else { return false };
-    let mods = state_mask & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_SHIFT_MASK);
+    let mods = state_mask
+        & (ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SUPER_MASK | ModifierType::SHIFT_MASK);
     if pt.chord_k.get() {
         // Shift, Control... alone keep the chord waiting
-        if (KEY_SHIFT_L..=KEY_HYPER_R).contains(&keyval) {
+        if (Key::Shift_L..=Key::Hyper_R).contains(&keyval) {
             return false;
         }
         pt.chord_k.set(false);
-        if mods == GDK_CONTROL_MASK && (keyval == KEY_O || keyval == KEY_O_UPPER) {
+        if mods == ModifierType::CONTROL_MASK && (keyval == Key::o || keyval == Key::O) {
             pt.toggle(true);
         }
         return true;
     }
-    if mods == GDK_CONTROL_MASK && (keyval == KEY_K || keyval == KEY_K_UPPER) {
+    if mods == ModifierType::CONTROL_MASK && (keyval == Key::k || keyval == Key::K) {
         pt.chord_k.set(true);
         return true;
     }
-    if mods == 0 && keyval == KEY_O && app.nav_prefix.get() == NavPrefix::None {
+    if mods.is_empty() && keyval == Key::o && app.nav_prefix.get() == NavPrefix::None {
         pt.toggle(true);
         return true;
     }

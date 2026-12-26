@@ -21,6 +21,7 @@ use crate::support::display::no_display;
 use crate::support::fake_volumes as fake;
 use crate::support::gui::{all_of, children, click, click_of, markup_text, nth, press, visible};
 use crate::support::sftp_test_server::{server_main, Server};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -603,7 +604,7 @@ fn dialogs() {
 }
 
 fn key(app: App, keyval: i32, state: u32) -> bool {
-    remote_handle_key(app, keyval as u32, state)
+    remote_handle_key(app, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn connect() {

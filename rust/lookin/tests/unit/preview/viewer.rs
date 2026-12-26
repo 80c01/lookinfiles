@@ -14,6 +14,7 @@
 use crate::support::app::{app_new, label_page, new_notebook, spin, text_view, with_tree};
 use crate::support::display::no_display;
 use crate::support::gui::tags_at;
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
@@ -315,7 +316,7 @@ fn files() {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    on_viewer_key_press(w.app, keyval as u32, mods)
+    on_viewer_key_press(w.app, gdk_key(keyval as u32), gdk_mods(mods))
 }
 
 fn page(w: &World) -> u32 {

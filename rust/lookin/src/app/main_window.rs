@@ -83,7 +83,6 @@ use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
 use crate::workspace::workspace;
 use crate::workspace::{layout_history, layout_switcher, session_bookmark};
-use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
 use std::rc::Rc;
@@ -131,11 +130,15 @@ fn editor_tabs_notebook() -> gtk4::Notebook {
 }
 
 /// A key controller of the capture phase calling handler with app
-fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: fn(App, u32, u32) -> bool) {
+fn capture_keys(
+    widget: &impl IsA<gtk4::Widget>,
+    app: App,
+    handler: fn(App, gtk4::gdk::Key, gtk4::gdk::ModifierType) -> bool,
+) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     keys.connect_key_pressed(move |_, keyval, _, state| {
-        let taken = handler(app, keyval.into_glib(), state.into_glib());
+        let taken = handler(app, keyval, state);
         if taken {
             glib::Propagation::Stop
         } else {

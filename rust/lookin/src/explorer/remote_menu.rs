@@ -30,6 +30,7 @@ use crate::explorer::remote::{
 };
 use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree, tree_nav_view};
 use crate::gettext::tr;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
 
@@ -37,19 +38,6 @@ use crate::explorer::local_machine::LOCAL_DISKS_ROW;
 use crate::explorer::machine_containers::CONTAINERS_ROW;
 use crate::explorer::machine_disks::{MACHINE_DISKS_ROW, MACHINE_DISK_ROW};
 use crate::explorer::machine_wsl::MACHINE_WSL_ROW;
-use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-const KEY_RETURN: u32 = 0xff0d;
-const KEY_KP_ENTER: u32 = 0xff8d;
-const KEY_A_UPPER: u32 = 0x041;
-const KEY_A: u32 = gtk4::gdk::ffi::GDK_KEY_a as u32;
-const KEY_C: u32 = gtk4::gdk::ffi::GDK_KEY_c as u32;
-const KEY_D: u32 = gtk4::gdk::ffi::GDK_KEY_d as u32;
-const KEY_R: u32 = gtk4::gdk::ffi::GDK_KEY_r as u32;
-const KEY_T: u32 = gtk4::gdk::ffi::GDK_KEY_t as u32;
-const KEY_F2: u32 = gtk4::gdk::ffi::GDK_KEY_F2 as u32;
-const KEY_F5: u32 = gtk4::gdk::ffi::GDK_KEY_F5 as u32;
-const KEY_DELETE: u32 = 0xffff;
-const KEY_KP_DELETE: u32 = 0xff9f;
 
 fn selected_is(app: App, type_: &str) -> bool {
     tree_nav_selected_row(app).is_some_and(|r| r.is(type_))
@@ -156,21 +144,21 @@ pub fn remote_open_terminal_selected(app: App) {
 
 // ---- Keys and context menu ----------------------------------------------
 
-pub fn remote_handle_key(app: App, keyval: u32, state: u32) -> bool {
+pub fn remote_handle_key(app: App, keyval: Key, state: ModifierType) -> bool {
     if explorer_view(app) != SidebarView::Remote {
         return false;
     }
-    let ctrl = state & GDK_CONTROL_MASK != 0;
+    let ctrl = state.contains(ModifierType::CONTROL_MASK);
     match keyval {
-        KEY_RETURN | KEY_KP_ENTER => remote_activate_selected(app),
-        KEY_F5 => remote_rescan(app),
+        Key::Return | Key::KP_Enter => remote_activate_selected(app),
+        Key::F5 => remote_rescan(app),
         _ if ctrl => return false,
-        KEY_A => remote_add_dialog(app),
-        KEY_A_UPPER => remote_new_folder_dialog(app),
-        KEY_R | KEY_F2 => remote_edit_dialog(app),
-        KEY_D | KEY_DELETE | KEY_KP_DELETE => remote_delete_selected(app),
-        KEY_C => remote_toggle_connect_selected(app),
-        KEY_T => remote_open_terminal_selected(app),
+        Key::a => remote_add_dialog(app),
+        Key::A => remote_new_folder_dialog(app),
+        Key::r | Key::F2 => remote_edit_dialog(app),
+        Key::d | Key::Delete | Key::KP_Delete => remote_delete_selected(app),
+        Key::c => remote_toggle_connect_selected(app),
+        Key::t => remote_open_terminal_selected(app),
         _ => return false,
     }
     true

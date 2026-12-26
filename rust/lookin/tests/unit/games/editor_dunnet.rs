@@ -10,6 +10,7 @@
 use crate::support::app::{new_notebook, spin};
 use crate::support::display::no_display;
 use crate::support::gui::{buffer_text, to, window};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -79,7 +80,7 @@ fn insert(tab: &Tab, text: &str) {
 }
 
 fn key(tab: &Tab, keyval: i32, state: u32) -> bool {
-    editor_dunnet_handle_key(tab, keyval as u32, state)
+    editor_dunnet_handle_key(tab, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn run_command(tab: &Tab, cmd: &str) {

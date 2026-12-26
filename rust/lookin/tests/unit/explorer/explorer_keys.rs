@@ -17,6 +17,7 @@ use crate::support::app::{
 };
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, ancestor, first, focus_in, label_text, named, nth, to, visible};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -334,7 +335,7 @@ fn tree_view() -> Widget {
 }
 
 fn press(keyval: i32, state: u32) -> bool {
-    on_tree_key_press(app(), keyval as u32, state)
+    on_tree_key_press(app(), gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn key(keyval: i32, state: u32) -> bool {

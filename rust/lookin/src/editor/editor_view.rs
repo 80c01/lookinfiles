@@ -28,7 +28,7 @@ use crate::theme::text_style::vscode_scheme;
 use crate::widgets::panels::update_active_panel_highlight;
 use crate::widgets::{color_column, diff_gutter, filler_lines, minimap};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::IntoGlib;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -49,7 +49,8 @@ const POINTER_DOWN_KEY: &CStr = c"editor-pointer-down";
 const REVALIDATE_KEY: &CStr = c"editor-revalidate";
 const SCROLL_WATCH_DATA: &str = "editor-scroll-watch";
 const SCROLL_WATCH_FRAMES: u32 = 60;
-const BUTTONS_MASK: u32 = gdk::GDK_BUTTON1_MASK | gdk::GDK_BUTTON2_MASK | gdk::GDK_BUTTON3_MASK;
+const BUTTONS_MASK: ModifierType =
+    ModifierType::BUTTON1_MASK.union(ModifierType::BUTTON2_MASK).union(ModifierType::BUTTON3_MASK);
 
 /// The tab whose view has the cursor of buffer
 pub fn active_of(buffer: &gtk4::TextBuffer) -> Option<Tab> {
@@ -134,8 +135,8 @@ fn remember_drag_gestures(view: &gtk4::Widget) {
 /// change...) leaves its selection drag running: GtkTextView then ignores
 /// the cursor keys until the mouse moves the cursor. A key pressed with no
 /// button down ends such a drag.
-fn end_stuck_drag(view: &gtk4::Widget, state: u32) {
-    if state & BUTTONS_MASK != 0 {
+fn end_stuck_drag(view: &gtk4::Widget, state: ModifierType) {
+    if state.intersects(BUTTONS_MASK) {
         return;
     }
     set_data_ptr(view, POINTER_DOWN_KEY, null_mut());
@@ -150,9 +151,9 @@ fn end_stuck_drag(view: &gtk4::Widget, state: u32) {
 fn on_editor_view_key_press(
     view: Option<&gtk4::Widget>,
     tab: &Tab,
-    keyval: u32,
+    keyval: Key,
     keycode: u32,
-    state: u32,
+    state: ModifierType,
 ) -> gtk4::glib::Propagation {
     if let Some(view) = view {
         end_stuck_drag(view, state);
@@ -402,7 +403,7 @@ fn add_controllers(tab: &Tab, view: &gtk4::TextView) {
     key_ctrl.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let weak = Rc::downgrade(tab);
     key_ctrl.connect_key_pressed(move |c, keyval, keycode, state| match weak.upgrade() {
-        Some(tab) => on_editor_view_key_press(c.widget().as_ref(), &tab, keyval.into_glib(), keycode, state.bits()),
+        Some(tab) => on_editor_view_key_press(c.widget().as_ref(), &tab, keyval, keycode, state),
         None => gtk4::glib::Propagation::Proceed,
     });
     view.add_controller(key_ctrl);

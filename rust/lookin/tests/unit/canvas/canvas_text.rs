@@ -6,6 +6,7 @@
 
 use crate::support::display::no_display;
 use crate::support::gui::{buffer_text, window};
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -238,7 +239,8 @@ fn enter_keys() {
     // The keys
     let mut pending: u32 = 0;
     b.set_text("x");
-    let key = |p: &mut u32, k: i32, m: gdk::GdkModifierType| canvas_text_key(view, Some(p), k as u32, m);
+    let key =
+        |p: &mut u32, k: i32, m: gdk::GdkModifierType| canvas_text_key(view, Some(p), gdk_key(k as u32), gdk_mods(m));
     assert!(key(&mut pending, gdk::GDK_KEY_b, gdk::GDK_CONTROL_MASK));
     assert_eq!(pending, 1 << 0);
     assert!(!key(&mut pending, gdk::GDK_KEY_b, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));

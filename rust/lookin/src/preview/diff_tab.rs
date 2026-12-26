@@ -38,8 +38,8 @@ use crate::widgets::focus_route;
 use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4 as gtk;
 use gtk4::gdk;
+use gtk4::gdk::Key;
 use gtk4::glib;
-use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -60,16 +60,6 @@ enum SourceKind {
 }
 
 // GDK key values (gdkkeysyms.h)
-const KEY_C: u32 = gdk::ffi::GDK_KEY_c as u32;
-const KEY_N: u32 = gdk::ffi::GDK_KEY_n as u32;
-const KEY_P: u32 = gdk::ffi::GDK_KEY_p as u32;
-const KEY_BRACKETLEFT: u32 = 0x05b;
-const KEY_BRACKETRIGHT: u32 = 0x05d;
-const KEY_UP: u32 = 0xff52;
-const KEY_DOWN: u32 = 0xff54;
-const KEY_F5: u32 = gdk::ffi::GDK_KEY_F5 as u32;
-const KEY_RETURN: u32 = 0xff0d;
-const KEY_KP_ENTER: u32 = 0xff8d;
 
 struct DiffTab {
     app: App,
@@ -114,7 +104,7 @@ struct DiffTab {
     cancellable: RefCell<Option<gtk::gio::Cancellable>>,
     closed: Cell<bool>,
     /// '[' or ']' for Vim [c / ]c
-    pending_key: Cell<u32>,
+    pending_key: Cell<Option<Key>>,
     nav_prefix: Cell<NavPrefix>,
 }
 
@@ -583,40 +573,39 @@ fn open_current_in_editor(dt: &DiffTab) {
 }
 
 fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    let keyval: u32 = keyval.into_glib();
     let ctrl_m = state.contains(gdk::ModifierType::CONTROL_MASK);
     let alt_m = state.contains(gdk::ModifierType::ALT_MASK);
     let shift_m = state.contains(gdk::ModifierType::SHIFT_MASK);
 
     // Vim ]c / [c hunk navigation
-    let prev = dt.pending_key.replace(0);
-    if prev != 0 && !ctrl_m && !alt_m && keyval == KEY_C {
-        step_hunk(dt, if prev == KEY_BRACKETRIGHT { 1 } else { -1 });
+    let prev = dt.pending_key.take();
+    if let (Some(prev), false, false, Key::c) = (prev, ctrl_m, alt_m, keyval) {
+        step_hunk(dt, if prev == Key::bracketright { 1 } else { -1 });
         return glib::Propagation::Stop;
     }
-    if !ctrl_m && !alt_m && (keyval == KEY_BRACKETRIGHT || keyval == KEY_BRACKETLEFT) {
-        dt.pending_key.set(keyval);
+    if !ctrl_m && !alt_m && (keyval == Key::bracketright || keyval == Key::bracketleft) {
+        dt.pending_key.set(Some(keyval));
         return glib::Propagation::Stop;
     }
 
     // Alt+Down / Alt+Up (every mode), Emacs M-n / M-p
     if alt_m && !ctrl_m && !shift_m {
-        if keyval == KEY_DOWN || keyval == KEY_N {
+        if keyval == Key::Down || keyval == Key::n {
             step_hunk(dt, 1);
             return glib::Propagation::Stop;
         }
-        if keyval == KEY_UP || keyval == KEY_P {
+        if keyval == Key::Up || keyval == Key::p {
             step_hunk(dt, -1);
             return glib::Propagation::Stop;
         }
     }
 
     if !ctrl_m && !alt_m && !shift_m {
-        if keyval == KEY_F5 && dt.src.kind != SourceKind::Texts {
+        if keyval == Key::F5 && dt.src.kind != SourceKind::Texts {
             start_diff_load(dt);
             return glib::Propagation::Stop;
         }
-        if keyval == KEY_RETURN || keyval == KEY_KP_ENTER {
+        if keyval == Key::Return || keyval == Key::KP_Enter {
             open_current_in_editor(dt);
             return glib::Propagation::Stop;
         }
@@ -625,7 +614,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     // Panel/tab navigation keys from the global mode
     let style = nav_style(dt.app);
     let mut next_pref = NavPrefix::None;
-    let act = nav_keys_lookup(style, dt.nav_prefix.get(), keyval, state.bits(), Some(&mut next_pref));
+    let act = nav_keys_lookup(style, dt.nav_prefix.get(), keyval, state, Some(&mut next_pref));
     dt.nav_prefix.set(next_pref);
     if act == NavAction::Pending {
         return glib::Propagation::Stop;
@@ -896,7 +885,7 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
         current_hunk: Cell::new(-1),
         cancellable: RefCell::new(None),
         closed: Cell::new(false),
-        pending_key: Cell::new(0),
+        pending_key: Cell::new(None),
         nav_prefix: Cell::new(NavPrefix::None),
     });
     let weak = Rc::downgrade(&dt);

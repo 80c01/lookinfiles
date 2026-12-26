@@ -7,6 +7,7 @@
 //! preview and another file ignored).
 
 use crate::support::display::no_display;
+use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, tmp_dir, Suite};
 use glib::translate::IntoGlib;
 use gtk4::gdk::ffi::{
@@ -227,7 +228,7 @@ fn show(app: App, path: &PathBuf) {
 }
 
 fn key(app: App, keyval: i32, state: u32) -> bool {
-    orgmode_handle_viewer_key(app, keyval as u32, state)
+    orgmode_handle_viewer_key(app, gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn keys() {

@@ -19,6 +19,7 @@ use crate::support::app::{app_new, keep, new_notebook, notebook, spin, text_view
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, markup_text, nth, visible};
 use crate::support::{assert_expected_messages, expect_message, setenv, tmp_dir, Suite};
+use crate::support::{gdk_key, gdk_mods};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, DropDown, Entry, Window};
@@ -503,7 +504,7 @@ fn delete() {
 }
 
 fn handle_key(keyval: i32, state: u32) -> bool {
-    bookmarks_handle_key(app(), keyval as u32, state)
+    bookmarks_handle_key(app(), gdk_key(keyval as u32), gdk_mods(state))
 }
 
 fn keys_and_activate() {
