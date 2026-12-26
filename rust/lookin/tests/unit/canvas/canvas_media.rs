@@ -66,20 +66,18 @@ fn save() {
     }
     let dir = tmp_dir("canvas-media-XXXXXX");
     let t = texture_new(5, 7);
-    let t = Some(&t);
-    assert_eq!(canvas_media_save_texture(None, Some(&dir)), None);
-    assert_eq!(canvas_media_save_texture(t, None), None);
     // media/ made, numbered after the highest there
-    let src = canvas_media_save_texture(t, Some(&dir));
-    assert_eq!(src.as_deref(), Some("media/0001.png"));
-    let back = Texture::from_filename(dir.join(src.unwrap())).expect("a picture");
+    let src = canvas_media_save_texture(&t, &dir).unwrap();
+    assert_eq!(src, "media/0001.png");
+    let back = Texture::from_filename(dir.join(src)).expect("a picture");
     assert_eq!((back.width(), back.height()), (5, 7));
-    assert_eq!(canvas_media_save_texture(t, Some(&dir)).as_deref(), Some("media/0002.png"));
-    // media/ cannot be made (a file in its way): NULL
+    assert_eq!(canvas_media_save_texture(&t, &dir).unwrap(), "media/0002.png");
+    // media/ cannot be made (a file in its way): the error says where
     let other = dir.join("other");
     std::fs::create_dir(&other).unwrap();
     set_contents(other.join("media"), "x");
-    assert_eq!(canvas_media_save_texture(t, Some(&other)), None);
+    let error = canvas_media_save_texture(&t, &other).unwrap_err();
+    assert!(error.message().contains("media/0001.png"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -526,22 +526,27 @@ fn row_is(app: App, dir: &Path) -> bool {
 }
 
 impl CanvasPage {
-    /// false when the page cannot be saved
-    pub fn save_now(&self) -> bool {
+    /// Save the page if it changed; a failure is logged, the page stays to
+    /// be saved
+    pub fn save_now(&self) {
+        if let Err(error) = self.try_save() {
+            let dir = self.dir().unwrap_or_default();
+            warn(&format!("canvas: cannot save {}: {}", dir.display(), error.message()));
+        }
+    }
+
+    /// save_now(), telling why the page cannot be saved
+    pub fn try_save(&self) -> Result<(), glib::Error> {
         if let Some(id) = self.save_source.borrow_mut().take() {
             id.remove();
         }
         let Some(dir) = self.dir() else {
-            return true;
+            return Ok(());
         };
         if !self.dirty.get() || self.closed.get() {
-            return true;
+            return Ok(());
         }
-        let doc = canvas_items_doc(self.surface().upcast_ref());
-        if let Err(error) = doc.save(&dir) {
-            warn(&format!("canvas: cannot save {}: {}", dir.display(), error.message()));
-            return false;
-        }
+        canvas_items_doc(self.surface().upcast_ref()).save(&dir)?;
         self.dirty.set(false);
         self.update_extent();
         // The preview of this note shows the saved page (the file watcher only
@@ -549,7 +554,7 @@ impl CanvasPage {
         if row_is(self.app, &dir) {
             app_emit(self.app, AppEvent::PreviewStale);
         }
-        true
+        Ok(())
     }
 
     pub fn schedule_save(&self) {
@@ -575,7 +580,8 @@ impl CanvasPage {
         let Some(dir) = self.dir() else {
             return;
         };
-        if self.closed.get() {
+        // Not saved: the note on the disk may still show them
+        if self.closed.get() || self.dirty.get() {
             return;
         }
         canvas_items_doc(self.surface().upcast_ref()).prune_media(&dir);

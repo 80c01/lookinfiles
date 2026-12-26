@@ -354,9 +354,26 @@ fn changes() {
     assert_eq!(item(&t, 0).borrow().x, 0);
     p.drag.borrow_mut().band = None;
     // save_now: written at once
-    assert!(p.save_now());
+    assert!(p.try_save().is_ok());
     assert!(!p.dirty.get());
     assert!(p.save_source.borrow().is_none());
+    // It cannot be saved: the pictures of the note on the disk stay
+    let (page, kept) = (t.dir.join("page.xml"), t.dir.join("page.kept"));
+    let unused = t.dir.join("media/0099.png");
+    std::fs::create_dir_all(t.dir.join("media")).unwrap();
+    std::fs::write(&unused, "x").unwrap();
+    std::fs::rename(&page, &kept).unwrap();
+    std::fs::create_dir(&page).unwrap();
+    p.dirty.set(true);
+    assert!(p.try_save().is_err());
+    p.prune_media();
+    assert!(p.dirty.get());
+    assert!(unused.exists());
+    std::fs::remove_dir(&page).unwrap();
+    std::fs::rename(&kept, &page).unwrap();
+    assert!(p.try_save().is_ok());
+    p.prune_media();
+    assert!(!unused.exists());
     // remember: a state pushed; state: the page as XML
     p.remember();
     let state = p.state();

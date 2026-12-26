@@ -164,11 +164,11 @@ impl CanvasPage {
                 return;
             };
             let dir = p.dir().unwrap_or_default();
-            match canvas_media_save_texture(Some(&texture), Some(&dir)) {
-                Some(src) => {
+            match canvas_media_save_texture(&texture, &dir) {
+                Ok(src) => {
                     p.new_picture(&src, x, y, texture.width(), texture.height());
                 }
-                None => warn(&format!("canvas: cannot save the pasted picture in {}", dir.display())),
+                Err(error) => warn(&format!("canvas: cannot save the pasted picture: {}", error.message())),
             }
         });
         true

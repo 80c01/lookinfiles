@@ -64,14 +64,15 @@ pub fn canvas_media_clipboard_has_text(clipboard: Option<&gdk::Clipboard>) -> bo
 }
 
 /// Save a picture as a new "media/NNNN.png" of the note in dir: its path
-/// relative to dir, or None if it cannot be written
-pub fn canvas_media_save_texture(texture: Option<&gdk::Texture>, dir: Option<&Path>) -> Option<String> {
-    let (texture, dir) = (texture?, dir?);
+/// relative to dir, or why it cannot be written
+pub fn canvas_media_save_texture(texture: &gdk::Texture, dir: &Path) -> Result<String, glib::Error> {
     let src = CanvasDoc::new_media_path(dir, "png");
     let full = dir.join(&src);
     make_media_dir(&full);
-    texture.save_to_png(&full).ok()?;
-    Some(src)
+    texture
+        .save_to_png(&full)
+        .map_err(|_| glib::Error::new(glib::FileError::Failed, &format!("cannot write {}", full.display())))?;
+    Ok(src)
 }
 
 /// Process dropped image files (a GdkFileList in value), save them to
