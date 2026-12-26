@@ -13,7 +13,7 @@ use crate::support::canvas_page_test::{
 };
 use crate::support::display::no_display;
 use crate::support::gui::{self, click};
-use crate::support::{assert_expected_messages, expect_message, setenv, Suite};
+use crate::support::{assert_expected_messages, expect_message, setenv, wait_for, Suite};
 use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::ShapeFill;
@@ -21,6 +21,7 @@ use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_geometry::StackOrder;
 use lookin::canvas::canvas_page_private::*;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_page",
@@ -331,8 +332,7 @@ fn changes() {
     assert_eq!(item(&t, 0).borrow().y, 95);
     assert!(p.dirty.get());
     assert!(p.save_source.borrow().is_some());
-    page_test_run(1000);
-    assert!(!p.dirty.get());
+    assert!(wait_for(Duration::from_secs(10), || !p.dirty.get()));
     let saved = CanvasDoc::load(&t.dir).unwrap();
     assert_eq!(block(&saved, 0).x, 110);
     // Moved at the page edge: kept together

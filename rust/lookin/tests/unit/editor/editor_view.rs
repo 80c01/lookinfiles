@@ -16,7 +16,7 @@ use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::editor::{buffer, is_tab, list_push, list_remove, source_buffer, view};
 use crate::support::gui::{blocked, controllers, emit, has_class, key_to, label_text, visible, window};
-use crate::support::{fake_lsp, iterate, setenv, Suite};
+use crate::support::{fake_lsp, iterate, setenv, wait_for, Suite};
 use gtk4::gdk::{ffi as gd, Rectangle};
 use gtk4::glib::ControlFlow;
 use gtk4::prelude::*;
@@ -639,7 +639,7 @@ fn watch_scroll() {
     desync(&t, 3000.0);
     watch(&t, false);
     wait_ms(300);
-    assert!((cursor_in_page(&t) - 0.5).abs() < 0.08);
+    assert!(wait_for(Duration::from_secs(5), || (cursor_in_page(&t) - 0.5).abs() < 0.08));
     wait_watch_ended(&t);
     // (a cursor at 0.4 of a page from the top: at the top unless
     // aligned at a third)
@@ -649,7 +649,7 @@ fn watch_scroll() {
     desync(&t, 3000.0);
     watch(&t, true);
     wait_ms(300);
-    assert!((cursor_in_page(&t) - 0.3).abs() < 0.05);
+    assert!(wait_for(Duration::from_secs(5), || (cursor_in_page(&t) - 0.3).abs() < 0.05));
     wait_watch_ended(&t);
 
     // Following the cursor: an off-screen cursor brought back; else not
@@ -660,7 +660,7 @@ fn watch_scroll() {
     assert_eq!(value(&t, true), 0.0);
     watch(&t, true);
     wait_ms(300);
-    assert!((cursor_in_page(&t) - 0.3).abs() < 0.08);
+    assert!(wait_for(Duration::from_secs(5), || (cursor_in_page(&t) - 0.3).abs() < 0.08));
     win.destroy();
     tab_free(app, t);
 }

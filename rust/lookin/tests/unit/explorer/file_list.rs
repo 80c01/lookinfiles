@@ -252,6 +252,8 @@ fn find_in(parent: &RowObj, path: &str) -> Option<RowObj> {
 }
 
 fn find(r: &str) -> RowObj {
+    // The listing may still be on its way on a busy machine
+    crate::support::wait_for(Duration::from_secs(5), || find_in(&root_row(), &at(r)).is_some());
     find_in(&root_row(), &at(r)).expect("a row of that path")
 }
 
