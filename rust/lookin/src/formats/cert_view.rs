@@ -95,30 +95,32 @@ impl<'a> Der<'a> {
     }
 }
 
-fn oid_string(oid: Der) -> String {
-    let mut s = String::new();
-    let mut value: u64 = 0;
-    let mut first = true;
-    for &b in oid.0 {
-        value = (value << 7) | (b & 0x7f) as u64;
-        if b & 0x80 == 0 {
-            if first {
-                let a = if value < 40 {
-                    0
-                } else if value < 80 {
-                    1
+impl Der<'_> {
+    fn oid_string(self) -> String {
+        let mut s = String::new();
+        let mut value: u64 = 0;
+        let mut first = true;
+        for &b in self.0 {
+            value = (value << 7) | (b & 0x7f) as u64;
+            if b & 0x80 == 0 {
+                if first {
+                    let a = if value < 40 {
+                        0
+                    } else if value < 80 {
+                        1
+                    } else {
+                        2
+                    };
+                    s.push_str(&format!("{a}.{}", value - a * 40));
+                    first = false;
                 } else {
-                    2
-                };
-                s.push_str(&format!("{a}.{}", value - a * 40));
-                first = false;
-            } else {
-                s.push_str(&format!(".{value}"));
+                    s.push_str(&format!(".{value}"));
+                }
+                value = 0;
             }
-            value = 0;
         }
+        s
     }
-    s
 }
 
 fn hex_colon(p: &[u8]) -> Vec<u8> {
@@ -182,25 +184,27 @@ const NAME_ATTRS: [(&str, &str); 18] = [
     ("2.5.4.15", "businessCategory"),
 ];
 
-/// "CN=x, O=y", the order of the certificate reversed (as OpenSSL
-/// -nameopt RFC2253 does), and the first common name
-fn parse_name(mut name: Der) -> (Vec<u8>, Option<Vec<u8>>) {
-    let mut parts: Vec<Vec<u8>> = Vec::new();
-    let mut cn = None;
-    while let Some((_, mut set)) = name.next() {
-        while let Some(mut atv) = set.expect(TAG_SEQUENCE) {
-            let Some(oid) = atv.expect(TAG_OID) else { continue };
-            let Some((vtag, value)) = atv.next() else { continue };
-            let id = oid_string(oid);
-            let text = der_string(vtag, value);
-            let label = NAME_ATTRS.iter().find(|a| a.0 == id).map_or(id.as_str(), |a| a.1);
-            if cn.is_none() && id == "2.5.4.3" {
-                cn = Some(text.clone());
+impl Der<'_> {
+    /// "CN=x, O=y", the order of the certificate reversed (as OpenSSL
+    /// -nameopt RFC2253 does), and the first common name
+    fn parse_name(mut self) -> (Vec<u8>, Option<Vec<u8>>) {
+        let mut parts: Vec<Vec<u8>> = Vec::new();
+        let mut cn = None;
+        while let Some((_, mut set)) = self.next() {
+            while let Some(mut atv) = set.expect(TAG_SEQUENCE) {
+                let Some(oid) = atv.expect(TAG_OID) else { continue };
+                let Some((vtag, value)) = atv.next() else { continue };
+                let id = oid.oid_string();
+                let text = der_string(vtag, value);
+                let label = NAME_ATTRS.iter().find(|a| a.0 == id).map_or(id.as_str(), |a| a.1);
+                if cn.is_none() && id == "2.5.4.3" {
+                    cn = Some(text.clone());
+                }
+                parts.insert(0, [label.as_bytes(), b"=", &text].concat());
             }
-            parts.insert(0, [label.as_bytes(), b"=", &text].concat());
         }
+        (parts.join(&b", "[..]), cn)
     }
-    (parts.join(&b", "[..]), cn)
 }
 
 fn parse_time(tag: u32, t: Der) -> Option<i64> {
@@ -259,42 +263,44 @@ const CURVES: [(&str, &str); 5] = [
     ("1.3.36.3.3.2.8.1.1.7", "brainpoolP256r1"),
 ];
 
-fn algorithm_name(mut alg_id: Der) -> String {
-    let Some(oid) = alg_id.expect(TAG_OID) else { return "unknown".into() };
-    let id = oid_string(oid);
-    ALGORITHMS.iter().find(|a| a.0 == id).map_or(id, |a| a.1.to_string())
-}
-
-/// Bits of a big-endian unsigned INTEGER
-fn integer_bits(n: Der) -> u32 {
-    let n = &n.0[n.0.iter().take_while(|&&b| b == 0).count()..];
-    match n.first() {
-        None => 0,
-        Some(&top) => (n.len() as u32 - 1) * 8 + (8 - top.leading_zeros()),
+impl Der<'_> {
+    fn algorithm_name(mut self) -> String {
+        let Some(oid) = self.expect(TAG_OID) else { return "unknown".into() };
+        let id = oid.oid_string();
+        ALGORITHMS.iter().find(|a| a.0 == id).map_or(id, |a| a.1.to_string())
     }
-}
 
-/// "RSA 2048 bits", "EC P-256"... of a SubjectPublicKeyInfo
-fn describe_key(mut spki: Der) -> Vec<u8> {
-    let (Some(mut alg), Some(key)) = (spki.expect(TAG_SEQUENCE), spki.expect(TAG_BIT_STRING)) else {
-        return b"unknown".to_vec();
-    };
-    let name = algorithm_name(alg);
-    alg.expect(TAG_OID);
-    if name == "RSA" && key.0.len() > 1 {
-        // Skip the unused-bits byte
-        let mut bits = Der(&key.0[1..]);
-        if let Some(modulus) = bits.expect(TAG_SEQUENCE).and_then(|mut seq| seq.expect(TAG_INTEGER)) {
-            return glib::printf_u(&tr("RSA %u bits"), &[integer_bits(modulus)]);
-        }
-    } else if name == "EC" {
-        if let Some(curve) = alg.expect(TAG_OID) {
-            let id = oid_string(curve);
-            let curve_name = CURVES.iter().find(|c| c.0 == id).map_or(id.as_str(), |c| c.1);
-            return format!("EC {curve_name}").into_bytes();
+    /// Bits of a big-endian unsigned INTEGER
+    fn integer_bits(self) -> u32 {
+        let n = &self.0[self.0.iter().take_while(|&&b| b == 0).count()..];
+        match n.first() {
+            None => 0,
+            Some(&top) => (n.len() as u32 - 1) * 8 + (8 - top.leading_zeros()),
         }
     }
-    name.into_bytes()
+
+    /// "RSA 2048 bits", "EC P-256"... of a SubjectPublicKeyInfo
+    fn describe_key(mut self) -> Vec<u8> {
+        let (Some(mut alg), Some(key)) = (self.expect(TAG_SEQUENCE), self.expect(TAG_BIT_STRING)) else {
+            return b"unknown".to_vec();
+        };
+        let name = alg.algorithm_name();
+        alg.expect(TAG_OID);
+        if name == "RSA" && key.0.len() > 1 {
+            // Skip the unused-bits byte
+            let mut bits = Der(&key.0[1..]);
+            if let Some(modulus) = bits.expect(TAG_SEQUENCE).and_then(|mut seq| seq.expect(TAG_INTEGER)) {
+                return glib::printf_u(&tr("RSA %u bits"), &[modulus.integer_bits()]);
+            }
+        } else if name == "EC" {
+            if let Some(curve) = alg.expect(TAG_OID) {
+                let id = curve.oid_string();
+                let curve_name = CURVES.iter().find(|c| c.0 == id).map_or(id.as_str(), |c| c.1);
+                return format!("EC {curve_name}").into_bytes();
+            }
+        }
+        name.into_bytes()
+    }
 }
 
 fn parse_alt_names(names: &mut Vec<Vec<u8>>, mut value: Der) {
@@ -347,13 +353,15 @@ fn join_nonempty(names: Vec<Vec<u8>>) -> Option<Vec<u8>> {
     (!joined.is_empty()).then_some(joined)
 }
 
-fn parse_key_usage(mut value: Der) -> Option<Vec<u8>> {
-    let bits = value.expect(TAG_BIT_STRING).filter(|b| b.0.len() >= 2)?;
-    let names = (0..9)
-        .filter(|&i| bits.0.get(1 + i / 8).is_some_and(|&b| b & (0x80 >> (i % 8)) != 0))
-        .map(|i| key_usage_name(i).into_bytes())
-        .collect();
-    join_nonempty(names)
+impl Der<'_> {
+    fn parse_key_usage(mut self) -> Option<Vec<u8>> {
+        let bits = self.expect(TAG_BIT_STRING).filter(|b| b.0.len() >= 2)?;
+        let names = (0..9)
+            .filter(|&i| bits.0.get(1 + i / 8).is_some_and(|&b| b & (0x80 >> (i % 8)) != 0))
+            .map(|i| key_usage_name(i).into_bytes())
+            .collect();
+        join_nonempty(names)
+    }
 }
 
 fn ext_key_usage_name(oid: &str) -> Option<String> {
@@ -369,31 +377,35 @@ fn ext_key_usage_name(oid: &str) -> Option<String> {
     })
 }
 
-fn parse_ext_key_usage(mut value: Der) -> Option<Vec<u8>> {
-    let mut seq = value.expect(TAG_SEQUENCE)?;
-    let mut names = Vec::new();
-    while let Some(oid) = seq.expect(TAG_OID) {
-        let id = oid_string(oid);
-        names.push(ext_key_usage_name(&id).map_or(id.into_bytes(), String::into_bytes));
+impl Der<'_> {
+    fn parse_ext_key_usage(mut self) -> Option<Vec<u8>> {
+        let mut seq = self.expect(TAG_SEQUENCE)?;
+        let mut names = Vec::new();
+        while let Some(oid) = seq.expect(TAG_OID) {
+            let id = oid.oid_string();
+            names.push(ext_key_usage_name(&id).map_or(id.into_bytes(), String::into_bytes));
+        }
+        join_nonempty(names)
     }
-    join_nonempty(names)
 }
 
-fn parse_extensions(info: &mut X509Info, mut exts: Der) {
-    let Some(mut seq) = exts.expect(TAG_SEQUENCE) else { return };
-    while let Some(mut ext) = seq.expect(TAG_SEQUENCE) {
-        let Some(oid) = ext.expect(TAG_OID) else { continue };
-        ext.expect(TAG_BOOLEAN);
-        let Some(mut value) = ext.expect(TAG_OCTET_STRING) else { continue };
-        match oid_string(oid).as_str() {
-            "2.5.29.17" => parse_alt_names(&mut info.alt_names, value),
-            "2.5.29.19" => {
-                let ca = value.expect(TAG_SEQUENCE).and_then(|mut bc| bc.expect(TAG_BOOLEAN));
-                info.is_ca = ca.is_some_and(|ca| ca.0.len() == 1 && ca.0[0] != 0) as i32;
+impl X509Info {
+    fn read_extensions(&mut self, mut exts: Der) {
+        let Some(mut seq) = exts.expect(TAG_SEQUENCE) else { return };
+        while let Some(mut ext) = seq.expect(TAG_SEQUENCE) {
+            let Some(oid) = ext.expect(TAG_OID) else { continue };
+            ext.expect(TAG_BOOLEAN);
+            let Some(mut value) = ext.expect(TAG_OCTET_STRING) else { continue };
+            match oid.oid_string().as_str() {
+                "2.5.29.17" => parse_alt_names(&mut self.alt_names, value),
+                "2.5.29.19" => {
+                    let ca = value.expect(TAG_SEQUENCE).and_then(|mut bc| bc.expect(TAG_BOOLEAN));
+                    self.is_ca = ca.is_some_and(|ca| ca.0.len() == 1 && ca.0[0] != 0) as i32;
+                }
+                "2.5.29.15" => self.key_usage = value.parse_key_usage(),
+                "2.5.29.37" => self.ext_key_usage = value.parse_ext_key_usage(),
+                _ => {}
             }
-            "2.5.29.15" => info.key_usage = parse_key_usage(value),
-            "2.5.29.37" => info.ext_key_usage = parse_ext_key_usage(value),
-            _ => {}
         }
     }
 }
@@ -423,19 +435,19 @@ pub fn x509_parse(der: &[u8]) -> Option<X509Info> {
     let subject = tbs.expect(TAG_SEQUENCE)?;
     let spki = tbs.expect(TAG_SEQUENCE)?;
     info.serial = hex_colon(serial.0);
-    info.signature = algorithm_name(sig_alg).into_bytes();
-    info.issuer = parse_name(issuer).0;
-    (info.subject, info.subject_cn) = parse_name(subject);
+    info.signature = sig_alg.algorithm_name().into_bytes();
+    info.issuer = issuer.parse_name().0;
+    (info.subject, info.subject_cn) = subject.parse_name();
     if let Some((tag, t)) = validity.next() {
         info.not_before = parse_time(tag, t);
     }
     if let Some((tag, t)) = validity.next() {
         info.not_after = parse_time(tag, t);
     }
-    info.key = describe_key(spki);
+    info.key = spki.describe_key();
     while let Some((tag, ext)) = tbs.next() {
         if tag == 0xa3 {
-            parse_extensions(&mut info, ext);
+            info.read_extensions(ext);
         }
     }
     let cert_len = der.len() - all.0.len();
@@ -585,7 +597,7 @@ fn key_kind(label: &[u8]) -> Option<&'static [u8]> {
 fn pkcs8_algorithm(der: &[u8]) -> Option<Vec<u8>> {
     let mut seq = Der(der).expect(TAG_SEQUENCE)?;
     seq.expect(TAG_INTEGER)?;
-    seq.expect(TAG_SEQUENCE).map(|alg| algorithm_name(alg).into_bytes())
+    seq.expect(TAG_SEQUENCE).map(|alg| alg.algorithm_name().into_bytes())
 }
 
 /// PKCS #10 request: SEQUENCE { info SEQUENCE { version, subject, spki, ... }, ... }
@@ -596,8 +608,8 @@ fn append_request(doc: &mut DocWriter, der: &[u8]) {
         Some((info.expect(TAG_SEQUENCE)?, info.expect(TAG_SEQUENCE)?))
     })();
     if let Some((subject, spki)) = parts {
-        let name = parse_name(subject).0;
-        let key = describe_key(spki);
+        let name = subject.parse_name().0;
+        let key = spki.describe_key();
         field_styled(doc, &tr("Subject"), &name, PreviewStyle::Bold);
         field(doc, &tr("Public key"), Some(&key));
     }
@@ -682,7 +694,7 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
         if b.label == b"PUBLIC KEY" {
             doc.section(tr("Public key").as_bytes());
             if let Some(spki) = Der(&b.der).expect(TAG_SEQUENCE) {
-                field(doc, &tr("Algorithm"), Some(&describe_key(spki)));
+                field(doc, &tr("Algorithm"), Some(&spki.describe_key()));
             }
             any = true;
             continue;
@@ -708,11 +720,11 @@ mod tests {
 
     #[test]
     fn der() {
-        assert_eq!(oid_string(Der(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b])), "1.2.840.113549.1.1.11");
-        assert_eq!(oid_string(Der(&[0x55, 0x04, 0x03])), "2.5.4.3");
+        assert_eq!(Der(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]).oid_string(), "1.2.840.113549.1.1.11");
+        assert_eq!(Der(&[0x55, 0x04, 0x03]).oid_string(), "2.5.4.3");
         assert_eq!(hex_colon(&[0x0a, 0xff]), b"0A:FF");
-        assert_eq!(integer_bits(Der(&[0x00, 0x80, 0x00])), 16);
-        assert_eq!(integer_bits(Der(&[0x00])), 0);
+        assert_eq!(Der(&[0x00, 0x80, 0x00]).integer_bits(), 16);
+        assert_eq!(Der(&[0x00]).integer_bits(), 0);
         let mut d = Der(&[0x30, 0x03, 0x02, 0x01, 0x05, 0xff]);
         let (tag, mut inner) = d.next().unwrap();
         assert_eq!((tag, d.0), (0x30, &[0xff][..]));

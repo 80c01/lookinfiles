@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read};
+use crate::formats::zip_xml::{xml_attr, xml_local};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::pptx_build::{BodyProps, LevelStyle, PptxTheme, C_COUNT};
 use crate::preview::preview_doc::color_parse;
@@ -170,7 +170,7 @@ impl MarkupHandler for ThemeParse {
 pub fn pptx_theme_read(zip: &ZipReader, part: Option<&[u8]>) -> PptxTheme {
     let mut tp = ThemeParse { colors: OFFICE_COLORS, major: None, minor: None, scheme: None, font: 0 };
     if let Some(part) = part {
-        let _ = zip_xml_read(zip, glib::until_nul(part), MAX_PART, true, &mut tp);
+        let _ = zip.read_xml(glib::until_nul(part), MAX_PART, true, &mut tp);
     }
     PptxTheme {
         colors: tp.colors,

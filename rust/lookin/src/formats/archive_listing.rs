@@ -69,18 +69,13 @@ pub struct ArchiveListing {
     pub manifest: Option<Vec<u8>>,
 }
 
-/// The bytes before the first NUL
-fn until_nul(b: &[u8]) -> &[u8] {
-    glib::until_nul(b)
-}
-
 fn has(head: &[u8], off: usize, magic: &[u8]) -> bool {
     head.len() >= off + magic.len() && &head[off..off + magic.len()] == magic
 }
 
 /// strtol(field, &end, 8) of a NUL-terminated field: none when no digit
 fn strtol_octal(field: &[u8]) -> Option<i64> {
-    let field = until_nul(field);
+    let field = glib::until_nul(field);
     let mut i = 0;
     while i < field.len() && glib::c_isspace(field[i]) {
         i += 1;
@@ -113,7 +108,9 @@ fn is_tar(head: &[u8]) -> bool {
     head.len() >= TAR_BLOCK && (has(head, 257, b"ustar") || tar_checksum_ok(head))
 }
 
-fn format_name(head: &[u8]) -> Option<&'static str> {
+/// The format of the first bytes of a file ("ZIP archive", untranslated),
+/// none when it is not an archive
+pub fn archive_listing_format_name(head: &[u8]) -> Option<&'static str> {
     let h = |m: &[u8]| has(head, 0, m);
     Some(if h(b"PK\x03\x04") || h(b"PK\x05\x06") {
         N_("ZIP archive")
@@ -144,16 +141,10 @@ fn format_name(head: &[u8]) -> Option<&'static str> {
     })
 }
 
-/// The format of the first bytes of a file ("ZIP archive", untranslated),
-/// none when it is not an archive
-pub fn archive_listing_format_name(head: &[u8]) -> Option<&'static str> {
-    format_name(head)
-}
-
 /// The first bytes are of an archive archive_list() reads
 pub fn archive_listing_can_list(head: &[u8]) -> bool {
     let h = |m: &[u8]| has(head, 0, m);
-    if cfg!(have_libarchive) && (format_name(head).is_some() || h(b"\xED\xAB\xEE\xDB") || h(b"MSCF")) {
+    if cfg!(have_libarchive) && (archive_listing_format_name(head).is_some() || h(b"\xED\xAB\xEE\xDB") || h(b"MSCF")) {
         return true;
     }
     h(b"PK\x03\x04") || h(b"PK\x05\x06") || h(b"\x1F\x8B") || h(b"!<arch>\n") || is_tar(head)
@@ -202,7 +193,7 @@ impl ArchiveListing {
 fn manifest_attributes(data: &[u8]) -> Option<Vec<u8>> {
     let text = glib::make_valid(data);
     let mut out: Vec<u8> = Vec::new();
-    for line in until_nul(&text).split(|&c| c == b'\n') {
+    for line in glib::until_nul(&text).split(|&c| c == b'\n') {
         let line = &line[..line.iter().rposition(|&c| !glib::is_space(c)).map_or(0, |i| i + 1)];
         if line.is_empty() {
             break;
@@ -258,7 +249,7 @@ fn tar_number(field: &[u8]) -> u64 {
 }
 
 fn tar_string(field: &[u8]) -> Vec<u8> {
-    glib::make_valid(until_nul(field))
+    glib::make_valid(glib::until_nul(field))
 }
 
 /// Value of a pax extended header record ("27 path=dir/name\n"); `data`
@@ -269,7 +260,7 @@ fn pax_value(data: &[u8], len: usize, key: &[u8]) -> Option<Vec<u8>> {
     let mut pos = 0usize;
     while pos < len {
         // strtoul(data + pos, &end, 10)
-        let (rec, read) = glib::ascii_strtoull(until_nul(&data[pos..]), 10);
+        let (rec, read) = glib::ascii_strtoull(glib::until_nul(&data[pos..]), 10);
         let rec = rec as usize;
         if read == 0 || rec == 0 || rec > len - pos {
             return None;
@@ -355,91 +346,93 @@ fn read_entry_data(input: &gio::InputStream, size: u64, cancellable: Option<&Can
     Some(data)
 }
 
-fn list_tar_stream(
-    l: &mut ArchiveListing,
-    input: &gio::InputStream,
-    max_entries: u32,
-    bounded: bool,
-    cancellable: Option<&Cancellable>,
-) {
-    let mut block = [0u8; TAR_BLOCK];
-    let mut long_name: Option<Vec<u8>> = None;
-    let mut long_link: Option<Vec<u8>> = None;
-    let mut pax_path: Option<Vec<u8>> = None;
-    let start = gtk4::glib::monotonic_time();
-    let mut read: u64 = 0;
-    let mut zero_blocks = 0;
-    while read_block(input, &mut block, cancellable) {
-        read = read.wrapping_add(TAR_BLOCK as u64);
-        if block[0] == 0 {
-            zero_blocks += 1;
-            if zero_blocks == 2 {
-                break; // end of archive
-            }
-            continue;
-        }
-        zero_blocks = 0;
-        if !tar_checksum_ok(&block) {
-            break; // damaged or not a tar header
-        }
-        let size = tar_number(&block[124..136]);
-        let padded = padded(size);
-        let flag = block[156];
-        if matches!(flag, b'L' | b'K' | b'x' | b'g') {
-            let data = read_entry_data(input, size, cancellable);
-            read = read.wrapping_add(padded);
-            let valid = |d: &Option<Vec<u8>>| d.as_ref().map(|d| glib::make_valid(until_nul(d)));
-            if flag == b'L' {
-                long_name = valid(&data);
-            } else if flag == b'K' {
-                long_link = valid(&data);
-            } else if flag == b'x' {
-                if let Some(d) = &data {
-                    pax_path = pax_value(d, size as usize, b"path");
+impl ArchiveListing {
+    fn list_tar_stream(
+        &mut self,
+        input: &gio::InputStream,
+        max_entries: u32,
+        bounded: bool,
+        cancellable: Option<&Cancellable>,
+    ) {
+        let mut block = [0u8; TAR_BLOCK];
+        let mut long_name: Option<Vec<u8>> = None;
+        let mut long_link: Option<Vec<u8>> = None;
+        let mut pax_path: Option<Vec<u8>> = None;
+        let start = gtk4::glib::monotonic_time();
+        let mut read: u64 = 0;
+        let mut zero_blocks = 0;
+        while read_block(input, &mut block, cancellable) {
+            read = read.wrapping_add(TAR_BLOCK as u64);
+            if block[0] == 0 {
+                zero_blocks += 1;
+                if zero_blocks == 2 {
+                    break; // end of archive
                 }
+                continue;
             }
-            continue;
-        }
+            zero_blocks = 0;
+            if !tar_checksum_ok(&block) {
+                break; // damaged or not a tar header
+            }
+            let size = tar_number(&block[124..136]);
+            let padded = padded(size);
+            let flag = block[156];
+            if matches!(flag, b'L' | b'K' | b'x' | b'g') {
+                let data = read_entry_data(input, size, cancellable);
+                read = read.wrapping_add(padded);
+                let valid = |d: &Option<Vec<u8>>| d.as_ref().map(|d| glib::make_valid(glib::until_nul(d)));
+                if flag == b'L' {
+                    long_name = valid(&data);
+                } else if flag == b'K' {
+                    long_link = valid(&data);
+                } else if flag == b'x' {
+                    if let Some(d) = &data {
+                        pax_path = pax_value(d, size as usize, b"path");
+                    }
+                }
+                continue;
+            }
 
-        let path = if let Some(p) = pax_path.take() {
-            p
-        } else if let Some(p) = long_name.take() {
-            p
-        } else {
-            let name = tar_string(&block[..100]);
-            let prefix = if has(&block, 257, b"ustar") { tar_string(&block[345..500]) } else { Vec::new() };
-            if prefix.is_empty() {
-                name
+            let path = if let Some(p) = pax_path.take() {
+                p
+            } else if let Some(p) = long_name.take() {
+                p
             } else {
-                [&prefix[..], b"/", &name].concat()
+                let name = tar_string(&block[..100]);
+                let prefix = if has(&block, 257, b"ustar") { tar_string(&block[345..500]) } else { Vec::new() };
+                if prefix.is_empty() {
+                    name
+                } else {
+                    [&prefix[..], b"/", &name].concat()
+                }
+            };
+            let mut link = long_link.take();
+            let mut kind = EntryKind::File;
+            // The path was a C string
+            if flag == b'5' || glib::until_nul(&path).ends_with(b"/") {
+                kind = EntryKind::Dir;
+            } else if flag == b'2' || flag == b'1' {
+                kind = if flag == b'2' { EntryKind::Symlink } else { EntryKind::Hardlink };
+                if link.is_none() {
+                    link = Some(tar_string(&block[157..257]));
+                }
+            } else if matches!(flag, b'3' | b'4' | b'6') {
+                kind = EntryKind::Other;
             }
-        };
-        let mut link = long_link.take();
-        let mut kind = EntryKind::File;
-        // The path was a C string
-        if flag == b'5' || until_nul(&path).ends_with(b"/") {
-            kind = EntryKind::Dir;
-        } else if flag == b'2' || flag == b'1' {
-            kind = if flag == b'2' { EntryKind::Symlink } else { EntryKind::Hardlink };
-            if link.is_none() {
-                link = Some(tar_string(&block[157..257]));
+            let mtime = tar_number(&block[136..148]) as i64;
+            let size = if kind == EntryKind::File { size } else { 0 };
+            self.add(max_entries, ArchiveEntry { path, kind, size, packed: -1, mtime, link, encrypted: false });
+            if padded > 0 && !skip_bytes(input, padded, cancellable) {
+                break;
             }
-        } else if matches!(flag, b'3' | b'4' | b'6') {
-            kind = EntryKind::Other;
-        }
-        let mtime = tar_number(&block[136..148]) as i64;
-        let size = if kind == EntryKind::File { size } else { 0 };
-        l.add(max_entries, ArchiveEntry { path, kind, size, packed: -1, mtime, link, encrypted: false });
-        if padded > 0 && !skip_bytes(input, padded, cancellable) {
-            break;
-        }
-        read = read.wrapping_add(padded);
-        if bounded && (gtk4::glib::monotonic_time() - start > GZIP_TAR_MAX_US || read > GZIP_TAR_MAX_BYTES) {
-            l.incomplete = true;
-            break;
-        }
-        if is_cancelled(cancellable) {
-            break;
+            read = read.wrapping_add(padded);
+            if bounded && (gtk4::glib::monotonic_time() - start > GZIP_TAR_MAX_US || read > GZIP_TAR_MAX_BYTES) {
+                self.incomplete = true;
+                break;
+            }
+            if is_cancelled(cancellable) {
+                break;
+            }
         }
     }
 }
@@ -463,7 +456,7 @@ fn gzip_name(head: &[u8]) -> Option<Vec<u8>> {
     if pos >= len {
         return None;
     }
-    let n = until_nul(&head[pos..]).len();
+    let n = glib::until_nul(&head[pos..]).len();
     (pos + n < len).then(|| glib::make_valid(&head[pos..pos + n]))
 }
 
@@ -511,7 +504,7 @@ fn list_gzip(
         drop(input);
         let _ = file.seek(0, SeekType::Set, Cancellable::NONE);
         let input = gunzip(file);
-        list_tar_stream(&mut l, input.upcast_ref(), max_entries, true, cancellable);
+        l.list_tar_stream(input.upcast_ref(), max_entries, true, cancellable);
     } else {
         l = ArchiveListing::new(N_("gzip-compressed file"));
         l.single = true;
@@ -558,11 +551,11 @@ fn list_ar(input: &gio::InputStream, max_entries: u32, cancellable: Option<&Canc
             break;
         }
         let size_field = field::<11>(&h[48..]);
-        let mut size = glib::ascii_strtoull(until_nul(&size_field), 10).0;
+        let mut size = glib::ascii_strtoull(glib::until_nul(&size_field), 10).0;
         let mtime_field = field::<13>(&h[16..]);
-        let mtime = glib::ascii_strtoll(until_nul(&mtime_field)).0;
+        let mtime = glib::ascii_strtoll(glib::until_nul(&mtime_field)).0;
         let name_field = field::<17>(&h[..]);
-        let mut name_bytes = until_nul(&name_field);
+        let mut name_bytes = glib::until_nul(&name_field);
         name_bytes = &name_bytes[..name_bytes.iter().rposition(|&c| !glib::is_space(c)).map_or(0, |i| i + 1)];
         let mut data_size = size.wrapping_add(size & 1);
         let mut name: Option<Vec<u8>> = None;
@@ -590,7 +583,7 @@ fn list_ar(input: &gio::InputStream, max_entries: u32, cancellable: Option<&Canc
             // BSD: the name is at the start of the data
             let n = glib::ascii_strtoull(&name_bytes[3..], 10).0;
             let buf = read_up_to(input, n, cancellable);
-            name = Some(glib::make_valid(until_nul(&buf)));
+            name = Some(glib::make_valid(glib::until_nul(&buf)));
             size -= size.min(n);
             data_size -= data_size.min(n);
         }
@@ -599,7 +592,7 @@ fn list_ar(input: &gio::InputStream, max_entries: u32, cancellable: Option<&Canc
             if n.len() > 1 && n.ends_with(b"/") {
                 n = &n[..n.len() - 1];
             }
-            glib::make_valid(until_nul(n))
+            glib::make_valid(glib::until_nul(n))
         });
         l.add(
             max_entries,
@@ -658,7 +651,7 @@ pub fn archive_list(path: &[u8], max_entries: u32, cancellable: Option<&Cancella
         Ok(list_ar(stream.upcast_ref(), max_entries, cancellable))
     } else if is_tar(head) {
         let mut l = ArchiveListing::new(N_("tar archive"));
-        list_tar_stream(&mut l, stream.upcast_ref(), max_entries, false, cancellable);
+        l.list_tar_stream(stream.upcast_ref(), max_entries, false, cancellable);
         Ok(l)
     } else {
         #[cfg(have_libarchive)]
@@ -668,7 +661,7 @@ pub fn archive_list(path: &[u8], max_entries: u32, cancellable: Option<&Cancella
         }
         #[cfg(not(have_libarchive))]
         {
-            let message = match format_name(head) {
+            let message = match archive_listing_format_name(head) {
                 Some(f) => tr_found(f).unwrap_or_else(|| f.to_owned()),
                 None => tr("unknown archive format"),
             };

@@ -64,71 +64,73 @@ fn parse_hunk(line: &[u8]) -> Option<(i32, i32)> {
     Some((old, new))
 }
 
-fn classify(st: &mut State, line: &[u8]) -> Line {
-    let first = line.first().copied().unwrap_or(0);
-    if st.old_left > 0 || st.new_left > 0 {
-        match first {
-            b'+' => {
-                st.new_left -= 1;
-                return Line::Added;
-            }
-            b'-' => {
-                st.old_left -= 1;
-                return Line::Removed;
-            }
-            b' ' | 0 => {
-                st.old_left -= 1;
-                st.new_left -= 1;
-                return Line::Context;
-            }
-            b'\\' => return Line::NoNewline,
-            _ => {
-                // hunk shorter than announced
-                st.old_left = 0;
-                st.new_left = 0;
+impl State {
+    fn classify(&mut self, line: &[u8]) -> Line {
+        let first = line.first().copied().unwrap_or(0);
+        if self.old_left > 0 || self.new_left > 0 {
+            match first {
+                b'+' => {
+                    self.new_left -= 1;
+                    return Line::Added;
+                }
+                b'-' => {
+                    self.old_left -= 1;
+                    return Line::Removed;
+                }
+                b' ' | 0 => {
+                    self.old_left -= 1;
+                    self.new_left -= 1;
+                    return Line::Context;
+                }
+                b'\\' => return Line::NoNewline,
+                _ => {
+                    // hunk shorter than announced
+                    self.old_left = 0;
+                    self.new_left = 0;
+                }
             }
         }
+        if let Some((old, new)) = parse_hunk(line) {
+            self.old_left = old;
+            self.new_left = new;
+            self.in_file = true;
+            return Line::Hunk;
+        }
+        if first == b'\\' {
+            return Line::NoNewline;
+        }
+        let has = |p: &str| line.starts_with(p.as_bytes());
+        if has("diff ") || has("Index: ") {
+            self.in_file = true;
+            return Line::File;
+        }
+        if has("--- ") || has("+++ ") {
+            self.in_file = true;
+            return Line::Meta;
+        }
+        if has("Binary files ") || has("GIT binary patch") {
+            return Line::Binary;
+        }
+        const META: [&str; 10] = [
+            "index ",
+            "new file mode",
+            "deleted file mode",
+            "old mode",
+            "new mode",
+            "similarity index",
+            "dissimilarity index",
+            "rename ",
+            "copy ",
+            "====",
+        ];
+        if self.in_file && META.iter().any(|p| has(p)) {
+            return Line::Meta;
+        }
+        if has("From ") || has("-- ") {
+            self.in_file = false; // next patch of a series, or the signature
+        }
+        Line::Text
     }
-    if let Some((old, new)) = parse_hunk(line) {
-        st.old_left = old;
-        st.new_left = new;
-        st.in_file = true;
-        return Line::Hunk;
-    }
-    if first == b'\\' {
-        return Line::NoNewline;
-    }
-    let has = |p: &str| line.starts_with(p.as_bytes());
-    if has("diff ") || has("Index: ") {
-        st.in_file = true;
-        return Line::File;
-    }
-    if has("--- ") || has("+++ ") {
-        st.in_file = true;
-        return Line::Meta;
-    }
-    if has("Binary files ") || has("GIT binary patch") {
-        return Line::Binary;
-    }
-    const META: [&str; 10] = [
-        "index ",
-        "new file mode",
-        "deleted file mode",
-        "old mode",
-        "new mode",
-        "similarity index",
-        "dissimilarity index",
-        "rename ",
-        "copy ",
-        "====",
-    ];
-    if st.in_file && META.iter().any(|p| has(p)) {
-        return Line::Meta;
-    }
-    if has("From ") || has("-- ") {
-        st.in_file = false; // next patch of a series, or the signature
-    }
-    Line::Text
 }
 
 /// Path of a "--- a/x" / "+++ b/x" line: prefix stripped, date after a tab dropped
@@ -167,7 +169,7 @@ pub fn diff_summarize(text: &[u8]) -> Option<DiffSummary> {
     let mut st = State::default();
     let (mut hunks, mut file_from_header) = (false, false); // current file came from diff/Index:
     for line in lines(text) {
-        let ty = classify(&mut st, line);
+        let ty = st.classify(line);
         match ty {
             Line::File => {
                 s.files.push(DiffFileStat { path: file_line_path(line), ..Default::default() });
@@ -270,7 +272,7 @@ pub fn diff_view_append(doc: &mut DocWriter, text: &[u8]) -> bool {
         ls.pop(); // text ends with a line break
     }
     for (i, &line) in ls.iter().enumerate() {
-        let style = match classify(&mut st, line) {
+        let style = match st.classify(line) {
             Line::File => {
                 if i > 0 && !ls[i - 1].is_empty() {
                     doc.append(b"\n");

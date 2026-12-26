@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read};
+use crate::formats::zip_xml::{xml_attr, xml_local};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::doc_writer::{DocPara, DocRun};
 use crate::preview::preview_doc::Align;
@@ -609,7 +609,7 @@ pub fn docx_styles_read(zip: &ZipReader, styles_part: Option<&[u8]>, theme_part:
     };
     if let Some(part) = theme_part {
         let mut tp = ThemeParse { styles: &mut s, in_major: 0 };
-        let _ = zip_xml_read(zip, part, MAX_PART, true, &mut tp);
+        let _ = zip.read_xml(part, MAX_PART, true, &mut tp);
     }
     if let Some(part) = styles_part {
         let mut sp = StylesParse {
@@ -621,7 +621,7 @@ pub fn docx_styles_read(zip: &ZipReader, styles_part: Option<&[u8]>, theme_part:
             in_rpr: false,
             skip: 0,
         };
-        let _ = zip_xml_read(zip, part, MAX_PART, true, &mut sp);
+        let _ = zip.read_xml(part, MAX_PART, true, &mut sp);
     }
     if !s.rpr.set.contains(RunSet::FONT) {
         if let Some(f) = &s.minor_font {
@@ -831,7 +831,7 @@ pub fn docx_numbering_read(zip: &ZipReader, part: Option<&[u8]>, styles: Option<
             in_ppr: false,
             in_rpr: false,
         };
-        let _ = zip_xml_read(zip, part, MAX_PART, true, &mut np);
+        let _ = zip.read_xml(part, MAX_PART, true, &mut np);
     }
     num
 }

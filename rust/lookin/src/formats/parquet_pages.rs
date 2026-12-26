@@ -257,84 +257,86 @@ impl Values {
     }
 }
 
-/// Bytes of a fixed-width value, 0 for BYTE_ARRAY
-fn type_width(node: &ParquetNode) -> usize {
-    match node.kind {
-        BOOLEAN => 1,
-        INT32 | FLOAT => 4,
-        INT64 | DOUBLE => 8,
-        INT96 => 12,
-        FIXED_LEN_BYTE_ARRAY if node.type_length > 0 => node.type_length as usize,
-        _ => 0,
+impl ParquetNode {
+    /// Bytes of a fixed-width value, 0 for BYTE_ARRAY
+    fn type_width(&self) -> usize {
+        match self.kind {
+            BOOLEAN => 1,
+            INT32 | FLOAT => 4,
+            INT64 | DOUBLE => 8,
+            INT96 => 12,
+            FIXED_LEN_BYTE_ARRAY if self.type_length > 0 => self.type_length as usize,
+            _ => 0,
+        }
     }
-}
 
-fn decode_plain(node: &ParquetNode, mut p: &[u8], n: usize, out: &mut Values) -> bool {
-    if node.kind == BOOLEAN {
-        if n > p.len() * 8 {
+    fn decode_plain(&self, mut p: &[u8], n: usize, out: &mut Values) -> bool {
+        if self.kind == BOOLEAN {
+            if n > p.len() * 8 {
+                return false;
+            }
+            for i in 0..n {
+                out.add(&[(p[i / 8] >> (i % 8)) & 1]);
+            }
+            return true;
+        }
+        if self.kind == BYTE_ARRAY {
+            for _ in 0..n {
+                if p.len() < 4 {
+                    return false;
+                }
+                let l = le32(p) as usize;
+                p = &p[4..];
+                if l > p.len() {
+                    return false;
+                }
+                out.add(&p[..l]);
+                p = &p[l..];
+            }
+            return true;
+        }
+        let w = self.type_width();
+        if w == 0 || n > p.len() / w {
             return false;
         }
         for i in 0..n {
-            out.add(&[(p[i / 8] >> (i % 8)) & 1]);
+            out.add(&p[i * w..(i + 1) * w]);
         }
-        return true;
+        true
     }
-    if node.kind == BYTE_ARRAY {
-        for _ in 0..n {
-            if p.len() < 4 {
-                return false;
-            }
-            let l = le32(p) as usize;
-            p = &p[4..];
-            if l > p.len() {
-                return false;
-            }
-            out.add(&p[..l]);
-            p = &p[l..];
-        }
-        return true;
-    }
-    let w = type_width(node);
-    if w == 0 || n > p.len() / w {
-        return false;
-    }
-    for i in 0..n {
-        out.add(&p[i * w..(i + 1) * w]);
-    }
-    true
-}
 
-fn decode_byte_stream_split(node: &ParquetNode, p: &[u8], n: usize, out: &mut Values) -> bool {
-    let w = type_width(node);
-    if w == 0 || node.kind == BOOLEAN || w > 32 {
-        return false;
-    }
-    let total = p.len() / w;
-    if n > total {
-        return false;
-    }
-    let mut value = [0u8; 32];
-    for i in 0..n {
-        for (b, v) in value[..w].iter_mut().enumerate() {
-            *v = p[b * total + i];
+    fn decode_byte_stream_split(&self, p: &[u8], n: usize, out: &mut Values) -> bool {
+        let w = self.type_width();
+        if w == 0 || self.kind == BOOLEAN || w > 32 {
+            return false;
         }
-        out.add(&value[..w]);
+        let total = p.len() / w;
+        if n > total {
+            return false;
+        }
+        let mut value = [0u8; 32];
+        for i in 0..n {
+            for (b, v) in value[..w].iter_mut().enumerate() {
+                *v = p[b * total + i];
+            }
+            out.add(&value[..w]);
+        }
+        true
     }
-    true
-}
 
-fn decode_delta(node: &ParquetNode, p: &[u8], n: usize, out: &mut Values) -> bool {
-    if node.kind != INT32 && node.kind != INT64 {
-        return false;
-    }
-    let mut v = vec![0i64; n];
-    let ok = matches!(delta_decode(p, &mut v), Some((_, total)) if total >= n);
-    if ok {
-        for x in v {
-            out.add(&x.to_le_bytes()[..if node.kind == INT32 { 4 } else { 8 }]);
+    fn decode_delta(&self, p: &[u8], n: usize, out: &mut Values) -> bool {
+        if self.kind != INT32 && self.kind != INT64 {
+            return false;
         }
+        let mut v = vec![0i64; n];
+        let ok = matches!(delta_decode(p, &mut v), Some((_, total)) if total >= n);
+        if ok {
+            for x in v {
+                out.add(&x.to_le_bytes()[..if self.kind == INT32 { 4 } else { 8 }]);
+            }
+        }
+        ok
     }
-    ok
 }
 
 fn decode_delta_length(p: &[u8], n: usize, out: &mut Values) -> bool {
@@ -375,34 +377,36 @@ fn decode_delta_strings(p: &[u8], n: usize, out: &mut Values) -> bool {
     true
 }
 
-/// The values of a page section in an encoding (not the dictionary ones)
-fn decode_values(node: &ParquetNode, encoding: i32, p: &[u8], n: usize, out: &mut Values) -> Result<(), Error> {
-    let ok = match encoding {
-        PLAIN => decode_plain(node, p, n, out),
-        BYTE_STREAM_SPLIT => decode_byte_stream_split(node, p, n, out),
-        DELTA_BINARY_PACKED => decode_delta(node, p, n, out),
-        DELTA_LENGTH_BYTE_ARRAY => decode_delta_length(p, n, out),
-        DELTA_BYTE_ARRAY => decode_delta_strings(p, n, out),
-        RLE => {
-            // Booleans: a length, then a hybrid run of 1-bit values
-            if node.kind != BOOLEAN || p.len() < 4 || le32(p) as usize > p.len() - 4 {
-                return corrupt();
-            }
-            let mut bits = vec![0u32; n];
-            let ok = hybrid_decode(&p[4..4 + le32(p) as usize], 1, &mut bits, n) == n;
-            if ok {
-                for b in bits {
-                    out.add(&[(b != 0) as u8]);
+impl ParquetNode {
+    /// The values of a page section in an encoding (not the dictionary ones)
+    fn decode_values(&self, encoding: i32, p: &[u8], n: usize, out: &mut Values) -> Result<(), Error> {
+        let ok = match encoding {
+            PLAIN => self.decode_plain(p, n, out),
+            BYTE_STREAM_SPLIT => self.decode_byte_stream_split(p, n, out),
+            DELTA_BINARY_PACKED => self.decode_delta(p, n, out),
+            DELTA_LENGTH_BYTE_ARRAY => decode_delta_length(p, n, out),
+            DELTA_BYTE_ARRAY => decode_delta_strings(p, n, out),
+            RLE => {
+                // Booleans: a length, then a hybrid run of 1-bit values
+                if self.kind != BOOLEAN || p.len() < 4 || le32(p) as usize > p.len() - 4 {
+                    return corrupt();
                 }
+                let mut bits = vec![0u32; n];
+                let ok = hybrid_decode(&p[4..4 + le32(p) as usize], 1, &mut bits, n) == n;
+                if ok {
+                    for b in bits {
+                        out.add(&[(b != 0) as u8]);
+                    }
+                }
+                ok
             }
-            ok
+            _ => return encoding_unsupported(encoding),
+        };
+        if ok {
+            Ok(())
+        } else {
+            corrupt()
         }
-        _ => return encoding_unsupported(encoding),
-    };
-    if ok {
-        Ok(())
-    } else {
-        corrupt()
     }
 }
 
@@ -593,73 +597,71 @@ fn format_be_decimal(b: &[u8], scale: i32) -> Vec<u8> {
     format_signed_decimal(v as i64, scale)
 }
 
-fn format_bytes(node: &ParquetNode, b: &[u8]) -> Vec<u8> {
-    match node.logical {
-        L_DECIMAL => return format_be_decimal(b, node.scale),
-        L_UUID if b.len() == 16 => {
-            let h = |r: std::ops::Range<usize>| crate::glib::hex(&b[r]);
-            return format!("{}-{}-{}-{}-{}", h(0..4), h(4..6), h(6..8), h(8..10), h(10..16)).into_bytes();
-        }
-        L_FLOAT16 if b.len() == 2 => {
-            let f = half_to_float(u16::from_le_bytes([b[0], b[1]]));
-            if f.is_nan() || f.is_infinite() {
-                return format_float(f);
+impl ParquetNode {
+    fn format_bytes(&self, b: &[u8]) -> Vec<u8> {
+        match self.logical {
+            L_DECIMAL => return format_be_decimal(b, self.scale),
+            L_UUID if b.len() == 16 => {
+                let h = |r: std::ops::Range<usize>| crate::glib::hex(&b[r]);
+                return format!("{}-{}-{}-{}-{}", h(0..4), h(4..6), h(6..8), h(8..10), h(10..16)).into_bytes();
             }
-            return glib::ascii_formatd("%.4g", f as f64).into_bytes(); // a half has ~3.3 digits
-        }
-        L_STRING | L_ENUM | L_JSON => return format_text(b),
-        _ => {}
-    }
-    // Plain binary: text when it is text
-    if node.logical == L_NONE
-        && !b.is_empty()
-        && !b.contains(&0)
-        && glib::utf8_valid(&b[..b.len().min(CELL_MAX_CHARS * 4)])
-    {
-        return format_text(b);
-    }
-    format_hex(b)
-}
-
-fn format_integer(node: &ParquetNode, v: i64, is64: bool) -> Vec<u8> {
-    match node.logical {
-        L_DATE => return format_date(v),
-        L_DECIMAL => return format_signed_decimal(v, node.scale),
-        L_TIME => return format_time(v, node.unit),
-        L_TIMESTAMP => return format_timestamp(v, node.unit),
-        L_INTEGER if !node.int_signed => {
-            return if is64 { (v as u64).to_string() } else { (v as u32).to_string() }.into_bytes();
-        }
-        _ => {}
-    }
-    v.to_string().into_bytes()
-}
-
-fn format_value(node: &ParquetNode, b: &[u8]) -> Vec<u8> {
-    let len = b.len();
-    match node.kind {
-        BOOLEAN => return if len > 0 && b[0] != 0 { b"true".to_vec() } else { b"false".to_vec() },
-        INT32 if len >= 4 => return format_integer(node, le32(b) as i32 as i64, false),
-        INT64 if len >= 8 => return format_integer(node, le64(b) as i64, true),
-        INT96 if len >= 12 => {
-            // Impala timestamps: nanoseconds of the day, then the Julian day
-            let nanos = le64(b) as i64;
-            let days = le32(&b[8..]) as i64 - 2440588;
-            if (-1_000_000..=1_000_000).contains(&days) && (0..86400 * 1_000_000_000).contains(&nanos) {
-                return format_timestamp(days * 86400 * 1_000_000_000 + nanos, NANOS);
+            L_FLOAT16 if b.len() == 2 => {
+                let f = half_to_float(u16::from_le_bytes([b[0], b[1]]));
+                if f.is_nan() || f.is_infinite() {
+                    return format_float(f);
+                }
+                return glib::ascii_formatd("%.4g", f as f64).into_bytes(); // a half has ~3.3 digits
             }
+            L_STRING | L_ENUM | L_JSON => return format_text(b),
+            _ => {}
         }
-        FLOAT if len >= 4 => return format_float(f32::from_bits(le32(b))),
-        DOUBLE if len >= 8 => return format_double(f64::from_bits(le64(b))),
-        BYTE_ARRAY | FIXED_LEN_BYTE_ARRAY => return format_bytes(node, b),
-        _ => {}
+        // Plain binary: text when it is text
+        if self.logical == L_NONE
+            && !b.is_empty()
+            && !b.contains(&0)
+            && glib::utf8_valid(&b[..b.len().min(CELL_MAX_CHARS * 4)])
+        {
+            return format_text(b);
+        }
+        format_hex(b)
     }
-    format_hex(b)
-}
 
-/// The text of a value (bytes in the PLAIN layout) of a node's type
-pub fn parquet_format_value(node: &ParquetNode, bytes: &[u8]) -> Vec<u8> {
-    format_value(node, bytes)
+    fn format_integer(&self, v: i64, is64: bool) -> Vec<u8> {
+        match self.logical {
+            L_DATE => return format_date(v),
+            L_DECIMAL => return format_signed_decimal(v, self.scale),
+            L_TIME => return format_time(v, self.unit),
+            L_TIMESTAMP => return format_timestamp(v, self.unit),
+            L_INTEGER if !self.int_signed => {
+                return if is64 { (v as u64).to_string() } else { (v as u32).to_string() }.into_bytes();
+            }
+            _ => {}
+        }
+        v.to_string().into_bytes()
+    }
+
+    /// The text of a value (bytes in the PLAIN layout) of a node's type
+    pub fn format_value(&self, b: &[u8]) -> Vec<u8> {
+        let len = b.len();
+        match self.kind {
+            BOOLEAN => return if len > 0 && b[0] != 0 { b"true".to_vec() } else { b"false".to_vec() },
+            INT32 if len >= 4 => return self.format_integer(le32(b) as i32 as i64, false),
+            INT64 if len >= 8 => return self.format_integer(le64(b) as i64, true),
+            INT96 if len >= 12 => {
+                // Impala timestamps: nanoseconds of the day, then the Julian day
+                let nanos = le64(b) as i64;
+                let days = le32(&b[8..]) as i64 - 2440588;
+                if (-1_000_000..=1_000_000).contains(&days) && (0..86400 * 1_000_000_000).contains(&nanos) {
+                    return format_timestamp(days * 86400 * 1_000_000_000 + nanos, NANOS);
+                }
+            }
+            FLOAT if len >= 4 => return format_float(f32::from_bits(le32(b))),
+            DOUBLE if len >= 8 => return format_double(f64::from_bits(le64(b))),
+            BYTE_ARRAY | FIXED_LEN_BYTE_ARRAY => return self.format_bytes(b),
+            _ => {}
+        }
+        format_hex(b)
+    }
 }
 
 // --- Columns ---
@@ -761,9 +763,9 @@ impl Column<'_> {
                 if i >= self.dict.spans.len() {
                     return b"?".to_vec();
                 }
-                format_value(self.node, self.dict.get(i))
+                self.node.format_value(self.dict.get(i))
             }
-            None => format_value(self.node, vals.get(k)),
+            None => self.node.format_value(vals.get(k)),
         }
     }
 
@@ -837,189 +839,195 @@ fn read_levels(p: &mut &[u8], prefixed: bool, section: usize, max: i32, n: usize
     Ok(Some(out))
 }
 
-fn data_page(c: &mut Column, h: &ParquetPageHeader, mut p: &[u8]) -> Result<(), Error> {
-    let v2 = h.kind == PAGE_DATA_V2;
-    if !v2 && ((c.leaf.max_rep > 0 && h.rep_encoding != RLE) || (c.leaf.max_def > 0 && h.def_encoding != RLE)) {
-        return encoding_unsupported(BIT_PACKED);
-    }
-    let mut n = h.num_values as usize;
-    if c.leaf.max_rep == 0 {
-        n = n.min(c.max_rows.wrapping_sub(c.len()) as usize);
-    }
-    if n > LEVELS_MAX {
-        return corrupt();
-    }
-    let rep = read_levels(&mut p, !v2, h.rep_length as usize, c.leaf.max_rep, n)?;
-    let def = read_levels(&mut p, !v2, h.def_length as usize, c.leaf.max_def, n)?;
-    // The values of the entries kept
-    let n_values = def.as_ref().map_or(n, |d| d.iter().filter(|&&v| v as i32 == c.leaf.max_def).count());
-    let mut vals = Values::default();
-    let mut indices = None;
-    if h.encoding == PLAIN_DICTIONARY || h.encoding == RLE_DICTIONARY {
-        if !c.has_dict {
+impl Column<'_> {
+    fn data_page(&mut self, h: &ParquetPageHeader, mut p: &[u8]) -> Result<(), Error> {
+        let v2 = h.kind == PAGE_DATA_V2;
+        if !v2 && ((self.leaf.max_rep > 0 && h.rep_encoding != RLE) || (self.leaf.max_def > 0 && h.def_encoding != RLE))
+        {
+            return encoding_unsupported(BIT_PACKED);
+        }
+        let mut n = h.num_values as usize;
+        if self.leaf.max_rep == 0 {
+            n = n.min(self.max_rows.wrapping_sub(self.len()) as usize);
+        }
+        if n > LEVELS_MAX {
             return corrupt();
         }
-        if n_values > 0 {
-            let mut ix = vec![0u32; n_values];
-            if p.is_empty() || hybrid_decode(&p[1..], p[0] as u32, &mut ix, n_values) != n_values {
+        let rep = read_levels(&mut p, !v2, h.rep_length as usize, self.leaf.max_rep, n)?;
+        let def = read_levels(&mut p, !v2, h.def_length as usize, self.leaf.max_def, n)?;
+        // The values of the entries kept
+        let n_values = def.as_ref().map_or(n, |d| d.iter().filter(|&&v| v as i32 == self.leaf.max_def).count());
+        let mut vals = Values::default();
+        let mut indices = None;
+        if h.encoding == PLAIN_DICTIONARY || h.encoding == RLE_DICTIONARY {
+            if !self.has_dict {
                 return corrupt();
             }
-            indices = Some(ix);
+            if n_values > 0 {
+                let mut ix = vec![0u32; n_values];
+                if p.is_empty() || hybrid_decode(&p[1..], p[0] as u32, &mut ix, n_values) != n_values {
+                    return corrupt();
+                }
+                indices = Some(ix);
+            }
+        } else {
+            self.node.decode_values(h.encoding, p, n_values, &mut vals)?;
         }
-    } else {
-        decode_values(c.node, h.encoding, p, n_values, &mut vals)?;
-    }
-    c.emit(rep.as_deref(), def.as_deref(), n, &vals, indices.as_deref());
-    Ok(())
-}
-
-fn dictionary_page(c: &mut Column, h: &ParquetPageHeader, p: &[u8]) -> Result<(), Error> {
-    if h.encoding != PLAIN && h.encoding != PLAIN_DICTIONARY {
-        return encoding_unsupported(h.encoding);
-    }
-    c.dict = Values::default();
-    c.has_dict = decode_plain(c.node, p, h.num_values as usize, &mut c.dict);
-    if c.has_dict {
+        self.emit(rep.as_deref(), def.as_deref(), n, &vals, indices.as_deref());
         Ok(())
-    } else {
-        corrupt()
     }
-}
 
-/// One page after its header: decompressed and decoded
-fn read_page(c: &mut Column, chunk: &ParquetChunk, h: &ParquetPageHeader, raw: Vec<u8>) -> Result<(), Error> {
-    // v2 levels come first, never compressed
-    let levels = if h.kind == PAGE_DATA_V2 { (h.rep_length as usize).wrapping_add(h.def_length as usize) } else { 0 };
-    if levels > h.compressed_size as usize || levels > h.uncompressed_size as usize {
-        return corrupt();
-    }
-    let compressed = chunk.codec != UNCOMPRESSED && (h.kind != PAGE_DATA_V2 || h.is_compressed);
-    let page = if compressed {
-        if h.uncompressed_size < 0 {
-            // Not from parquet_page_header_parse(), which refuses negative
-            // sizes
-            return Err(if parquet_codec_supported(chunk.codec) {
-                corrupt_codec(chunk.codec)
-            } else {
-                unsupported(chunk.codec)
-            });
+    fn dictionary_page(&mut self, h: &ParquetPageHeader, p: &[u8]) -> Result<(), Error> {
+        if h.encoding != PLAIN && h.encoding != PLAIN_DICTIONARY {
+            return encoding_unsupported(h.encoding);
         }
-        let mut page = vec![0u8; h.uncompressed_size as usize];
-        page[..levels].copy_from_slice(&raw[..levels]);
-        parquet_decompress(chunk.codec, &raw[levels..], &mut page[levels..])?;
-        page
-    } else {
-        raw
-    };
-    if h.kind == PAGE_DICTIONARY {
-        dictionary_page(c, h, &page)
-    } else {
-        data_page(c, h, &page)
+        self.dict = Values::default();
+        self.has_dict = self.node.decode_plain(p, h.num_values as usize, &mut self.dict);
+        if self.has_dict {
+            Ok(())
+        } else {
+            corrupt()
+        }
     }
-}
 
-/// Read the pages of a chunk until the column has its rows
-fn read_chunk(c: &mut Column, chunk: &ParquetChunk, read: &mut ParquetRead, file_size: u64) -> Result<(), Error> {
-    if chunk.external {
-        return Err(io_error(IOErrorEnum::NotSupported, tr("the column is in another file").as_bytes()));
-    }
-    let mut start = chunk.data_page_offset;
-    if chunk.dictionary_page_offset > 0 && chunk.dictionary_page_offset < start {
-        start = chunk.dictionary_page_offset;
-    }
-    if start < 4 || chunk.compressed_size <= 0 || start as u64 >= file_size {
-        return corrupt();
-    }
-    let end = (start as u64 + chunk.compressed_size as u64).min(file_size);
-    let mut off = start as u64;
-    let mut head = vec![0u8; 64 * 1024];
-    let mut ok = Ok(());
-    c.has_dict = false;
-    while ok.is_ok() && off < end && !c.full() {
-        let n = (head.len() as u64).min(end - off) as usize;
-        if !read(off, &mut head[..n]) {
-            ok = corrupt();
-            break;
-        }
-        let mut h = ParquetPageHeader::default();
-        let hlen = parquet_page_header_parse(&head[..n], &mut h);
-        if hlen == 0 && n == head.len() && head.len() < HEADER_MAX {
-            head.resize(HEADER_MAX, 0); // large statistics: try again with more
-            continue;
-        }
-        if hlen == 0
-            || h.compressed_size > PAGE_MAX
-            || h.uncompressed_size > PAGE_MAX
-            || h.compressed_size as u64 > end - off - hlen as u64
-        {
-            ok = corrupt();
-            break;
-        }
-        off += hlen as u64;
-        if h.kind != PAGE_DATA && h.kind != PAGE_DATA_V2 && h.kind != PAGE_DICTIONARY {
-            off += h.compressed_size as u64; // index pages
-            continue;
-        }
-        let mut raw = vec![0u8; h.compressed_size as usize];
-        if !read(off, &mut raw) {
-            ok = corrupt();
-            break;
-        }
-        off += h.compressed_size as u64;
-        ok = read_page(c, chunk, &h, raw);
-    }
-    c.finish_row();
-    ok
-}
-
-/// Reads the first max_rows cells of a column more into cells (None for a
-/// null), its pages read through read from a file of file_size bytes
-pub fn parquet_column_read(
-    meta: &ParquetMeta,
-    leaf: u32,
-    read: &mut ParquetRead,
-    file_size: u64,
-    max_rows: u32,
-    cells: &mut Vec<Option<Vec<u8>>>,
-) -> Result<(), Error> {
-    let Some(lf) = meta.leaves.get(leaf as usize) else {
-        glib::return_if_fail_warning("parquet_column_read", "leaf < meta->n_leaves");
-        return corrupt();
-    };
-    let node = &meta.nodes[lf.node as usize];
-    let max_rows = (cells.len() as u32).wrapping_add(max_rows);
-    let mut c = Column {
-        leaf: lf,
-        node,
-        dict: Values::default(),
-        has_dict: false,
-        cells,
-        max_rows,
-        row: None,
-        row_null: false,
-        row_depth: 0,
-        row_cut: false,
-    };
-    if node.kind == FIXED_LEN_BYTE_ARRAY && node.type_length <= 0 {
-        return corrupt();
-    }
-    for rg in &meta.row_groups {
-        if c.full() {
-            break;
-        }
-        if rg.num_rows == 0 {
-            continue;
-        }
-        if rg.chunks.is_empty() {
+    /// One page after its header: decompressed and decoded
+    fn read_page(&mut self, chunk: &ParquetChunk, h: &ParquetPageHeader, raw: Vec<u8>) -> Result<(), Error> {
+        // v2 levels come first, never compressed
+        let levels =
+            if h.kind == PAGE_DATA_V2 { (h.rep_length as usize).wrapping_add(h.def_length as usize) } else { 0 };
+        if levels > h.compressed_size as usize || levels > h.uncompressed_size as usize {
             return corrupt();
         }
-        let before = c.len();
-        read_chunk(&mut c, &rg.chunks[leaf as usize], read, file_size)?;
-        // A chunk with fewer rows than its row group: keep the columns aligned
-        let rows = rg.num_rows.min(u32::MAX as i64) as u32;
-        while c.len().wrapping_sub(before) < rows && !c.full() {
-            c.push(None);
+        let compressed = chunk.codec != UNCOMPRESSED && (h.kind != PAGE_DATA_V2 || h.is_compressed);
+        let page = if compressed {
+            if h.uncompressed_size < 0 {
+                // Not from parquet_page_header_parse(), which refuses negative
+                // sizes
+                return Err(if parquet_codec_supported(chunk.codec) {
+                    corrupt_codec(chunk.codec)
+                } else {
+                    unsupported(chunk.codec)
+                });
+            }
+            let mut page = vec![0u8; h.uncompressed_size as usize];
+            page[..levels].copy_from_slice(&raw[..levels]);
+            parquet_decompress(chunk.codec, &raw[levels..], &mut page[levels..])?;
+            page
+        } else {
+            raw
+        };
+        if h.kind == PAGE_DICTIONARY {
+            self.dictionary_page(h, &page)
+        } else {
+            self.data_page(h, &page)
         }
     }
-    Ok(())
+
+    /// Read the pages of a chunk until the column has its rows
+    fn read_chunk(&mut self, chunk: &ParquetChunk, read: &mut ParquetRead, file_size: u64) -> Result<(), Error> {
+        if chunk.external {
+            return Err(io_error(IOErrorEnum::NotSupported, tr("the column is in another file").as_bytes()));
+        }
+        let mut start = chunk.data_page_offset;
+        if chunk.dictionary_page_offset > 0 && chunk.dictionary_page_offset < start {
+            start = chunk.dictionary_page_offset;
+        }
+        if start < 4 || chunk.compressed_size <= 0 || start as u64 >= file_size {
+            return corrupt();
+        }
+        let end = (start as u64 + chunk.compressed_size as u64).min(file_size);
+        let mut off = start as u64;
+        let mut head = vec![0u8; 64 * 1024];
+        let mut ok = Ok(());
+        self.has_dict = false;
+        while ok.is_ok() && off < end && !self.full() {
+            let n = (head.len() as u64).min(end - off) as usize;
+            if !read(off, &mut head[..n]) {
+                ok = corrupt();
+                break;
+            }
+            let mut h = ParquetPageHeader::default();
+            let hlen = parquet_page_header_parse(&head[..n], &mut h);
+            if hlen == 0 && n == head.len() && head.len() < HEADER_MAX {
+                head.resize(HEADER_MAX, 0); // large statistics: try again with more
+                continue;
+            }
+            if hlen == 0
+                || h.compressed_size > PAGE_MAX
+                || h.uncompressed_size > PAGE_MAX
+                || h.compressed_size as u64 > end - off - hlen as u64
+            {
+                ok = corrupt();
+                break;
+            }
+            off += hlen as u64;
+            if h.kind != PAGE_DATA && h.kind != PAGE_DATA_V2 && h.kind != PAGE_DICTIONARY {
+                off += h.compressed_size as u64; // index pages
+                continue;
+            }
+            let mut raw = vec![0u8; h.compressed_size as usize];
+            if !read(off, &mut raw) {
+                ok = corrupt();
+                break;
+            }
+            off += h.compressed_size as u64;
+            ok = self.read_page(chunk, &h, raw);
+        }
+        self.finish_row();
+        ok
+    }
+}
+
+impl ParquetMeta {
+    /// Reads the first max_rows cells of a column more into cells (None for a
+    /// null), its pages read through read from a file of file_size bytes
+    pub fn read_column(
+        &self,
+        leaf: u32,
+        read: &mut ParquetRead,
+        file_size: u64,
+        max_rows: u32,
+        cells: &mut Vec<Option<Vec<u8>>>,
+    ) -> Result<(), Error> {
+        let Some(lf) = self.leaves.get(leaf as usize) else {
+            glib::return_if_fail_warning("parquet_column_read", "leaf < meta->n_leaves");
+            return corrupt();
+        };
+        let node = &self.nodes[lf.node as usize];
+        let max_rows = (cells.len() as u32).wrapping_add(max_rows);
+        let mut c = Column {
+            leaf: lf,
+            node,
+            dict: Values::default(),
+            has_dict: false,
+            cells,
+            max_rows,
+            row: None,
+            row_null: false,
+            row_depth: 0,
+            row_cut: false,
+        };
+        if node.kind == FIXED_LEN_BYTE_ARRAY && node.type_length <= 0 {
+            return corrupt();
+        }
+        for rg in &self.row_groups {
+            if c.full() {
+                break;
+            }
+            if rg.num_rows == 0 {
+                continue;
+            }
+            if rg.chunks.is_empty() {
+                return corrupt();
+            }
+            let before = c.len();
+            c.read_chunk(&rg.chunks[leaf as usize], read, file_size)?;
+            // A chunk with fewer rows than its row group: keep the columns aligned
+            let rows = rg.num_rows.min(u32::MAX as i64) as u32;
+            while c.len().wrapping_sub(before) < rows && !c.full() {
+                c.push(None);
+            }
+        }
+        Ok(())
+    }
 }

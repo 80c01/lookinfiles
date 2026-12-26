@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{xml_attr, xml_resolve, zip_xml_read};
+use crate::formats::zip_xml::{xml_attr, xml_resolve};
 use crate::gettext::tr;
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use std::collections::{HashMap, HashSet};
@@ -437,9 +437,9 @@ pub fn odf_file_to_html(path: &[u8], max_text: usize) -> Result<Vec<u8>, ::glib:
         ));
     }
     let mut sp = StylesParse::default();
-    let _ = zip_xml_read(&zip, b"styles.xml", MAX_PART, true, &mut sp);
+    let _ = zip.read_xml(b"styles.xml", MAX_PART, true, &mut sp);
     // Automatic styles of content.xml override the named ones
-    let _ = zip_xml_read(&zip, b"content.xml", MAX_PART, false, &mut sp);
+    let _ = zip.read_xml(b"content.xml", MAX_PART, false, &mut sp);
     let mut b = BodyParse {
         zip: &zip,
         styles: &sp,
@@ -454,9 +454,9 @@ pub fn odf_file_to_html(path: &[u8], max_text: usize) -> Result<Vec<u8>, ::glib:
         in_header_rows: false,
         cell_depth: 0,
     };
-    zip_xml_read(&zip, b"content.xml", MAX_PART, false, &mut b)?;
+    zip.read_xml(b"content.xml", MAX_PART, false, &mut b)?;
     let mut m = MetaParse::default();
-    let _ = zip_xml_read(&zip, b"meta.xml", 1024 * 1024, true, &mut m);
+    let _ = zip.read_xml(b"meta.xml", 1024 * 1024, true, &mut m);
     let mut doc = b"<html><head>".to_vec();
     let title = glib::strip(glib::until_nul(&m.title));
     let creator = glib::strip(glib::until_nul(&m.creator));

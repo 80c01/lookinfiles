@@ -321,12 +321,12 @@ pub(super) fn build_elf(input: &Input, _cancellable: Option<&gio::Cancellable>) 
     let mut w = doc.writer();
     w.set_label_width(ELF_INFO_LABEL_WIDTH as i32);
     let size = size_text(input.size);
-    let subtitle = [elf_info::elf_info_type_name(&info).as_bytes(), " · ".as_bytes(), &size].concat();
+    let subtitle = [info.type_name().as_bytes(), " · ".as_bytes(), &size].concat();
     w.title(input.name, Some(&subtitle));
 
     // Field lines: label padded to ELF_INFO_LABEL_WIDTH; list items start with
     // two spaces; any other non-empty line is a section title
-    let summary = elf_info::elf_info_format(&info);
+    let summary = info.format_text();
     let lines: Vec<&[u8]> = summary.split(|&c| c == b'\n').collect();
     for (i, line) in lines.iter().enumerate() {
         if i + 1 == lines.len() && line.is_empty() {

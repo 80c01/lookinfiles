@@ -2,9 +2,7 @@
 
 use crate::support::utf8::utf8;
 use crate::support::Suite;
-use lookin::formats::csv::{
-    csv_has_header, csv_parse, csv_select, csv_separator_name, csv_sniff_separator, CsvData, CsvSelection,
-};
+use lookin::formats::csv::{csv_parse, csv_select, csv_separator_name, csv_sniff_separator, CsvData, CsvSelection};
 use lookin::preview::preview_doc::{TableSort, TableView};
 
 pub const SUITE: Suite = Suite {
@@ -38,7 +36,7 @@ impl Data {
         self.0.rows[r].get(c).and_then(|v| utf8(v))
     }
     fn has_header(&self) -> bool {
-        csv_has_header(&self.0)
+        self.0.has_header()
     }
 }
 

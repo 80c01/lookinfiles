@@ -221,53 +221,55 @@ fn fail(message: String) -> Result<ClassInfo, ParseError> {
     Err(message.into())
 }
 
-/// The constant pool, None when it is corrupted
-fn read_pool(r: &mut Reader, count: u16) -> Option<Vec<CpEntry>> {
-    let mut cp = vec![CpEntry::default(); count as usize];
-    // u16: a long entry in the last slot can wrap the index
-    let mut i: u16 = 1;
-    while i < count {
-        let tag = r.u8()?;
-        cp[i as usize].tag = tag;
-        let ok = match tag {
-            1 => {
-                let ulen = r.u16()? as usize;
-                if !r.has(ulen) {
-                    return None;
-                }
-                // g_strndup(): up to a NUL
-                cp[i as usize].str = Some(glib::until_nul(&r.data[r.pos..r.pos + ulen]).to_vec());
-                r.pos += ulen;
-                true
-            }
-            3 | 4 => r.skip(4),
-            5 | 6 => {
-                // 8-byte entries take two slots
-                i = i.wrapping_add(1);
-                r.skip(8)
-            }
-            7 | 8 | 16 | 19 | 20 => r.u16().map(|v| cp[i as usize].idx1 = v).is_some(),
-            9..=12 | 17 | 18 => match (r.u16(), r.u16()) {
-                (Some(a), Some(b)) => {
-                    cp[i as usize].idx1 = a;
-                    cp[i as usize].idx2 = b;
+impl Reader<'_> {
+    /// The constant pool, None when it is corrupted
+    fn read_pool(&mut self, count: u16) -> Option<Vec<CpEntry>> {
+        let mut cp = vec![CpEntry::default(); count as usize];
+        // u16: a long entry in the last slot can wrap the index
+        let mut i: u16 = 1;
+        while i < count {
+            let tag = self.u8()?;
+            cp[i as usize].tag = tag;
+            let ok = match tag {
+                1 => {
+                    let ulen = self.u16()? as usize;
+                    if !self.has(ulen) {
+                        return None;
+                    }
+                    // g_strndup(): up to a NUL
+                    cp[i as usize].str = Some(glib::until_nul(&self.data[self.pos..self.pos + ulen]).to_vec());
+                    self.pos += ulen;
                     true
                 }
-                (Some(a), None) => {
-                    cp[i as usize].idx1 = a;
-                    false
+                3 | 4 => self.skip(4),
+                5 | 6 => {
+                    // 8-byte entries take two slots
+                    i = i.wrapping_add(1);
+                    self.skip(8)
                 }
+                7 | 8 | 16 | 19 | 20 => self.u16().map(|v| cp[i as usize].idx1 = v).is_some(),
+                9..=12 | 17 | 18 => match (self.u16(), self.u16()) {
+                    (Some(a), Some(b)) => {
+                        cp[i as usize].idx1 = a;
+                        cp[i as usize].idx2 = b;
+                        true
+                    }
+                    (Some(a), None) => {
+                        cp[i as usize].idx1 = a;
+                        false
+                    }
+                    _ => false,
+                },
+                15 => self.skip(3),
                 _ => false,
-            },
-            15 => r.skip(3),
-            _ => false,
-        };
-        if !ok {
-            return None;
+            };
+            if !ok {
+                return None;
+            }
+            i = i.wrapping_add(1);
         }
-        i = i.wrapping_add(1);
+        Some(cp)
     }
-    Some(cp)
 }
 
 /// The class file data, or why it cannot be read
@@ -285,7 +287,7 @@ pub fn class_info_parse(data: &[u8]) -> Result<ClassInfo, ParseError> {
     if cp_count == 0 {
         return fail(tr("invalid constant pool count"));
     }
-    let Some(cp) = read_pool(&mut r, cp_count) else { return fail(tr("corrupted constant pool")) };
+    let Some(cp) = r.read_pool(cp_count) else { return fail(tr("corrupted constant pool")) };
     let (Some(access_flags), Some(this_idx), Some(super_idx), Some(interfaces_count)) =
         (r.u16(), r.u16(), r.u16(), r.u16())
     else {

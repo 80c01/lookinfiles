@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{xml_local, zip_xml_read};
+use crate::formats::zip_xml::xml_local;
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -270,7 +270,7 @@ pub fn odp_node_parse(
         return Ok(None);
     }
     let mut t = TreeParse { stack: Vec::new(), too_deep: false };
-    zip_xml_read(zip, part, max_size, optional, &mut t)?;
+    zip.read_xml(part, max_size, optional, &mut t)?;
     if t.too_deep {
         return Err(too_deep());
     }

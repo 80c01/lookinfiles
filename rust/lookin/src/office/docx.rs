@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{xml_dirname, xml_resolve, zip_xml_read};
+use crate::formats::zip_xml::{xml_dirname, xml_resolve};
 use crate::gettext::tr;
 use crate::glib::{self, MarkupFlow, MarkupHandler, StrHashOrder};
 use crate::office::doc_pages::doc_pages_or_text;
@@ -77,7 +77,7 @@ impl MarkupHandler for Rels {
 impl Rels {
     fn read(zip: &ZipReader, rels_name: &[u8]) -> Rels {
         let mut rels = Rels { list: Vec::new(), order: StrHashOrder::new() };
-        let _ = zip_xml_read(zip, rels_name, MAX_PART, true, &mut rels);
+        let _ = zip.read_xml(rels_name, MAX_PART, true, &mut rels);
         rels
     }
 
@@ -649,7 +649,7 @@ fn read_story(
 ) -> DocModel {
     let w = DocBuilder::new(font, size);
     let mut d = DocParse::new(zip, part, styles, num, w, MAX_HEADER_TEXT, *image_bytes);
-    let _ = zip_xml_read(zip, part, MAX_PART, true, &mut d);
+    let _ = zip.read_xml(part, MAX_PART, true, &mut d);
     *image_bytes = d.image_bytes;
     d.w.finish_model()
 }
@@ -722,7 +722,7 @@ pub fn docx_to_preview(
 
     let w = DocBuilder::new(normal.font.as_deref(), size);
     let mut d = DocParse::new(zip, &main, &styles, &mut num, w, max_text, 0);
-    zip_xml_read(zip, &main, MAX_XML, false, &mut d)?;
+    zip.read_xml(&main, MAX_XML, false, &mut d)?;
     let body = d.w.finish_model();
     let (doc_rels, header_rid, footer_rid, page, truncated) = (
         std::mem::replace(&mut d.rels, Rels { list: Vec::new(), order: StrHashOrder::new() }),
@@ -749,7 +749,7 @@ pub fn docx_to_preview(
     let footer = story(&footer_rid);
 
     let mut cp = CoreParse::default();
-    let _ = zip_xml_read(zip, b"docProps/core.xml", MAX_PART, true, &mut cp);
+    let _ = zip.read_xml(b"docProps/core.xml", MAX_PART, true, &mut cp);
     let title = stripped_or_null(&cp.title);
     let author = stripped_or_null(&cp.creator);
     let mut subtitle = tr("Word document").into_bytes();

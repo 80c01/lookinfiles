@@ -145,7 +145,8 @@ pub struct TorrentInfo {
     pub files: Vec<(Vec<u8>, u64)>,
 }
 
-fn parse(data: &[u8]) -> Result<TorrentInfo, ParseError> {
+/// The torrent's metainfo, or why it cannot be read
+pub fn torrent_info_parse(data: &[u8]) -> Result<TorrentInfo, ParseError> {
     if data.len() < 10 {
         return Err(tr("file too small for torrent").into());
     }
@@ -213,11 +214,6 @@ fn parse(data: &[u8]) -> Result<TorrentInfo, ParseError> {
         trackers,
         files,
     })
-}
-
-/// The torrent's metainfo, or why it cannot be read
-pub fn torrent_info_parse(data: &[u8]) -> Result<TorrentInfo, ParseError> {
-    parse(data)
 }
 
 /// The preview of a torrent, or why it cannot be read

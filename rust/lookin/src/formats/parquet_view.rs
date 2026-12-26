@@ -3,10 +3,8 @@
 #![forbid(unsafe_code)]
 
 use super::parquet_codec::io_error;
-use super::parquet_meta::{
-    parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_parse, ParquetMeta,
-};
-use super::parquet_pages::{parquet_column_read, ParquetRead};
+use super::parquet_meta::{parquet_codec_name, parquet_encoding_name, parquet_meta_parse, ParquetMeta};
+use super::parquet_pages::ParquetRead;
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{self, printf_strs};
 use crate::preview::preview_doc::PreviewStyle;
@@ -44,24 +42,26 @@ impl Source<'_, '_> {
 
 // --- Parts of the preview ---
 
-/// The codecs used, by name ("SNAPPY", "GZIP, ZSTD")
-fn codecs_text(meta: &ParquetMeta) -> Vec<u8> {
-    let mut seen = 0u32;
-    for g in &meta.row_groups {
-        for c in &g.chunks {
-            if (0..32).contains(&c.codec) {
-                seen |= 1 << c.codec;
+impl ParquetMeta {
+    /// The codecs used, by name ("SNAPPY", "GZIP, ZSTD")
+    fn codecs_text(&self) -> Vec<u8> {
+        let mut seen = 0u32;
+        for g in &self.row_groups {
+            for c in &g.chunks {
+                if (0..32).contains(&c.codec) {
+                    seen |= 1 << c.codec;
+                }
             }
         }
-    }
-    let mut s = Vec::new();
-    for codec in (0..32).filter(|c| seen & (1u32 << c) != 0) {
-        if !s.is_empty() {
-            s.extend_from_slice(b", ");
+        let mut s = Vec::new();
+        for codec in (0..32).filter(|c| seen & (1u32 << c) != 0) {
+            if !s.is_empty() {
+                s.extend_from_slice(b", ");
+            }
+            s.extend_from_slice(parquet_codec_name(codec).as_bytes());
         }
-        s.extend_from_slice(parquet_codec_name(codec).as_bytes());
+        s
     }
-    s
 }
 
 fn append_summary(doc: &mut DocWriter, meta: &ParquetMeta) {
@@ -70,7 +70,7 @@ fn append_summary(doc: &mut DocWriter, meta: &ParquetMeta) {
     let rows = printf_strs(&ntr("%s row", "%s rows", num_rows), &[&count_text(num_rows)]);
     let cols = printf_strs(&ntr("%s column", "%s columns", n_leaves), &[&count_text(n_leaves)]);
     let groups = printf_strs(&ntr("%s row group", "%s row groups", n_groups), &[&count_text(n_groups)]);
-    let codecs = codecs_text(meta);
+    let codecs = meta.codecs_text();
     // TRANSLATORS: "1,000 rows × 9 columns · 2 row groups · SNAPPY"
     let line = if codecs.is_empty() {
         printf_strs(&tr("%1$s × %2$s · %3$s\n\n"), &[&rows, &cols, &groups])
@@ -92,7 +92,7 @@ fn append_rows(doc: &mut DocWriter, m: &ParquetMeta, src: &mut Source) {
     for c in 0..n_cols {
         let mut cells = Vec::new();
         if !src.cancelled() {
-            if let Err(error) = parquet_column_read(m, c, &mut *src.read, size, n_rows, &mut cells) {
+            if let Err(error) = m.read_column(c, &mut *src.read, size, n_rows, &mut cells) {
                 let label = &m.leaves[c as usize].label;
                 // TRANSLATORS: "Column city: SNAPPY compression is not supported."
                 problems.push(printf_strs(&tr("Column %1$s: %2$s."), &[label, error.message().as_bytes()]));
@@ -164,7 +164,7 @@ fn append_schema(doc: &mut DocWriter, m: &ParquetMeta) {
             }
             enc.extend_from_slice(parquet_encoding_name(e).as_bytes());
         }
-        let kind = parquet_leaf_type(m, leaf);
+        let kind = m.leaf_type(leaf);
         let size_text = glib::format_size(size.max(0) as u64);
         let repetition = m.nodes[leaf.node as usize].repetition;
         let codec_name: &str = if codec >= 0 { parquet_codec_name(codec) } else { "" };

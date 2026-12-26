@@ -391,24 +391,26 @@ struct Printer<'d, 'w, 'f> {
     outline: bool,
 }
 
-/// Arrays of a few short scalars stay on one line
-fn fits_inline(node: &JsonValue) -> bool {
-    if node.kind != Kind::Array || node.items().is_empty() || node.cut {
-        return false;
-    }
-    let mut width = 0usize;
-    for child in node.items() {
-        if !child.is_scalar() {
+impl JsonValue {
+    /// Arrays of a few short scalars stay on one line
+    fn fits_inline(&self) -> bool {
+        if self.kind != Kind::Array || self.items().is_empty() || self.cut {
             return false;
         }
-        width += child.token.1 + 2;
+        let mut width = 0usize;
+        for child in self.items() {
+            if !child.is_scalar() {
+                return false;
+            }
+            width += child.token.1 + 2;
+        }
+        width <= 72
     }
-    width <= 72
-}
 
-/// A container written on several lines (the ones that fold)
-fn is_block(node: &JsonValue) -> bool {
-    !node.is_scalar() && !node.items().is_empty() && !fits_inline(node)
+    /// A container written on several lines (the ones that fold)
+    fn is_block(&self) -> bool {
+        !self.is_scalar() && !self.items().is_empty() && !self.fits_inline()
+    }
 }
 
 fn is_identifier(name: &[u8]) -> bool {
@@ -447,11 +449,13 @@ fn path_push(path: &mut Vec<u8>, child: &JsonValue, index: usize) {
     }
 }
 
-fn scalar_style(node: &JsonValue) -> PreviewStyle {
-    match node.kind {
-        Kind::String => PreviewStyle::String,
-        Kind::Number => PreviewStyle::Number,
-        _ => PreviewStyle::Keyword,
+impl JsonValue {
+    fn scalar_style(&self) -> PreviewStyle {
+        match self.kind {
+            Kind::String => PreviewStyle::String,
+            Kind::Number => PreviewStyle::Number,
+            _ => PreviewStyle::Keyword,
+        }
     }
 }
 
@@ -472,7 +476,7 @@ impl Printer<'_, '_, '_> {
         let start = self.doc.offset();
         self.doc.append(node.token());
         let end = self.doc.offset();
-        self.doc.add_span(start, end, scalar_style(node));
+        self.doc.add_span(start, end, node.scalar_style());
     }
 
     fn print_folded(&mut self, node: &JsonValue) {
@@ -522,7 +526,7 @@ impl Printer<'_, '_, '_> {
             }
             return;
         }
-        if fits_inline(node) {
+        if node.fits_inline() {
             self.doc.append(b"[");
             for (i, child) in items.iter().enumerate() {
                 if i > 0 {
@@ -567,17 +571,19 @@ impl Printer<'_, '_, '_> {
     }
 }
 
-/// Lines added by the blocks at each depth when they are open
-fn count_block_lines(node: &JsonValue, depth: usize, per_depth: &mut Vec<u64>) {
-    if !is_block(node) {
-        return;
-    }
-    if per_depth.len() <= depth {
-        per_depth.resize(depth + 1, 0);
-    }
-    per_depth[depth] += node.items().len() as u64 + 1;
-    for child in node.items() {
-        count_block_lines(child, depth + 1, per_depth);
+impl JsonValue {
+    /// Lines added by the blocks at each depth when they are open
+    fn count_block_lines(&self, depth: usize, per_depth: &mut Vec<u64>) {
+        if !self.is_block() {
+            return;
+        }
+        if per_depth.len() <= depth {
+            per_depth.resize(depth + 1, 0);
+        }
+        per_depth[depth] += self.items().len() as u64 + 1;
+        for child in self.items() {
+            child.count_block_lines(depth + 1, per_depth);
+        }
     }
 }
 
@@ -589,7 +595,7 @@ fn resolve_level(values: &[Box<JsonValue>], fold: Option<&PreviewFold>) -> i32 {
     }
     let mut per_depth = Vec::new();
     for v in values {
-        count_block_lines(v, 0, &mut per_depth);
+        v.count_block_lines(0, &mut per_depth);
     }
     let base = 2 * values.len() as u64 - 1; // a line per value, blank lines between
     let total = base + per_depth.iter().sum::<u64>();
@@ -731,32 +737,34 @@ pub fn json_view_build(
 
 // --- Tree ---
 
-/// The row of node under parent, named key, at path
-fn add_row(tree: &mut DataTree, parent: DataTreeNode, node: &JsonValue, key: Option<&[u8]>, path: &mut Vec<u8>) {
-    let kind = match node.kind {
-        Kind::Object => DataKind::Object,
-        Kind::Array => DataKind::Array,
-        _ => DataKind::Value,
-    };
-    let row = tree.add(parent, kind, key, Some(path));
-    if kind == DataKind::Value {
-        tree.set_value(row, node.token(), scalar_style(node));
-        return;
+impl DataTree {
+    /// The row of node under parent, named key, at path
+    fn add_row(&mut self, parent: DataTreeNode, node: &JsonValue, key: Option<&[u8]>, path: &mut Vec<u8>) {
+        let kind = match node.kind {
+            Kind::Object => DataKind::Object,
+            Kind::Array => DataKind::Array,
+            _ => DataKind::Value,
+        };
+        let row = self.add(parent, kind, key, Some(path));
+        if kind == DataKind::Value {
+            self.set_value(row, node.token(), node.scalar_style());
+            return;
+        }
+        if node.cut {
+            self.set_cut(row);
+        }
+        self.add_children(row, node, path);
     }
-    if node.cut {
-        tree.set_cut(row);
-    }
-    add_children(tree, row, node, path);
-}
 
-/// Members by name, items by index
-fn add_children(tree: &mut DataTree, row: DataTreeNode, node: &JsonValue, path: &mut Vec<u8>) {
-    let path_len = path.len();
-    for (i, child) in node.items().iter().enumerate() {
-        let key = if child.key.is_none() { i.to_string().into_bytes() } else { dup_key(child) };
-        path_push(path, child, i);
-        add_row(tree, row, child, Some(&key), path);
-        path.truncate(path_len);
+    /// Members by name, items by index
+    fn add_children(&mut self, row: DataTreeNode, node: &JsonValue, path: &mut Vec<u8>) {
+        let path_len = path.len();
+        for (i, child) in node.items().iter().enumerate() {
+            let key = if child.key.is_none() { i.to_string().into_bytes() } else { child.dup_key() };
+            path_push(path, child, i);
+            self.add_row(row, child, Some(&key), path);
+            path.truncate(path_len);
+        }
     }
 }
 
@@ -776,17 +784,17 @@ pub fn json_view_build_tree(
     if info.lines {
         for (i, v) in values.iter().enumerate() {
             path = format!("$[{i}]").into_bytes();
-            add_row(&mut tree, root, v, Some(i.to_string().as_bytes()), &mut path);
+            tree.add_row(root, v, Some(i.to_string().as_bytes()), &mut path);
         }
     } else {
         let value = &values[0];
         if value.children.is_some() {
-            add_children(&mut tree, root, value, &mut path); // the members of the document are the first level
+            tree.add_children(root, value, &mut path); // the members of the document are the first level
             if value.cut {
                 tree.set_cut(root);
             }
         } else {
-            add_row(&mut tree, root, value, None, &mut path);
+            tree.add_row(root, value, None, &mut path);
         }
     }
     drop(values);
@@ -852,31 +860,33 @@ fn unescape_string(text: &[u8]) -> Vec<u8> {
     out
 }
 
-fn key_equals(node: &JsonValue, key: &[u8]) -> bool {
-    match node.key() {
-        None => false,
-        Some(k) if k[0] == b'"' || k[0] == b'\'' => k.len() == key.len() + 2 && &k[1..key.len() + 1] == key,
-        Some(k) => k == key,
+impl JsonValue {
+    fn has_key(&self, key: &[u8]) -> bool {
+        match self.key() {
+            None => false,
+            Some(k) if k[0] == b'"' || k[0] == b'\'' => k.len() == key.len() + 2 && &k[1..key.len() + 1] == key,
+            Some(k) => k == key,
+        }
     }
-}
 
-fn dup_key(member: &JsonValue) -> Vec<u8> {
-    match member.key() {
-        Some(k) if k[0] == b'"' || k[0] == b'\'' => unescape_string(k),
-        Some(k) => glib::until_nul(k).to_vec(),
-        None => Vec::new(),
+    fn dup_key(&self) -> Vec<u8> {
+        match self.key() {
+            Some(k) if k[0] == b'"' || k[0] == b'\'' => unescape_string(k),
+            Some(k) => glib::until_nul(k).to_vec(),
+            None => Vec::new(),
+        }
     }
-}
 
-fn dup_string(value: &JsonValue) -> Option<Vec<u8>> {
-    if !value.is_scalar() {
-        return None;
+    fn dup_string(&self) -> Option<Vec<u8>> {
+        if !self.is_scalar() {
+            return None;
+        }
+        Some(if self.kind == Kind::String {
+            unescape_string(self.token())
+        } else {
+            glib::until_nul(self.token()).to_vec()
+        })
     }
-    Some(if value.kind == Kind::String {
-        unescape_string(value.token())
-    } else {
-        glib::until_nul(value.token()).to_vec()
-    })
 }
 
 /// json_value_get_type() values (JsonValueType)
@@ -912,7 +922,7 @@ impl JsonValue {
         if self.kind != Kind::Object {
             return None;
         }
-        self.items().iter().find(|c| key_equals(c, key)).map(|c| &**c)
+        self.items().iter().find(|c| c.has_key(key)).map(|c| &**c)
     }
 
     /// Members of an object, items of an array (0 for a scalar)
@@ -931,12 +941,12 @@ impl JsonValue {
 
     /// The name of a member, unescaped (none for an item)
     pub fn key_text(&self) -> Option<Vec<u8>> {
-        self.key.is_some().then(|| dup_key(self))
+        self.key.is_some().then(|| self.dup_key())
     }
 
     /// A scalar as text: a string unescaped, other tokens as written
     pub fn string(&self) -> Option<Vec<u8>> {
-        dup_string(self)
+        self.dup_string()
     }
 
     /// A string, or the strings of an array joined (as Jupyter writes
@@ -946,7 +956,7 @@ impl JsonValue {
             Kind::String => self.string(),
             Kind::Array => {
                 let mut out = Vec::new();
-                for part in self.items().iter().filter_map(|c| dup_string(c)) {
+                for part in self.items().iter().filter_map(|c| c.dup_string()) {
                     out.extend_from_slice(glib::until_nul(&part));
                 }
                 Some(out)
@@ -1010,7 +1020,7 @@ fn append_json(out: &mut Vec<u8>, v: &JsonValue) {
                     out.push(b',');
                 }
                 if object {
-                    append_quoted(out, &dup_key(c));
+                    append_quoted(out, &c.dup_key());
                     out.push(b':');
                 }
                 append_json(out, c);
@@ -1022,7 +1032,7 @@ fn append_json(out: &mut Vec<u8>, v: &JsonValue) {
             if t.len() >= 2 && t[0] == b'"' {
                 out.extend_from_slice(t);
             } else {
-                append_quoted(out, &dup_string(v).unwrap_or_default());
+                append_quoted(out, &v.dup_string().unwrap_or_default());
             }
         }
         Kind::Number | Kind::Keyword => {

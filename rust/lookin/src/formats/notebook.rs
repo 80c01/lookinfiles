@@ -143,21 +143,23 @@ fn image_data(v: Option<&JsonValue>) -> Option<Vec<u8>> {
     Some(data)
 }
 
-/// The data: URI of attachment `name` of the cell's `attachments` object
-fn json_attachment(attachments: &JsonValue, name: &[u8]) -> Option<Vec<u8>> {
-    let bundle = attachments.get(glib::until_nul(name))?;
-    for i in 0..bundle.len() {
-        let member = bundle.item(i)?;
-        let Some(mime) = member.key_text().map(|k| glib::until_nul(&k).to_vec()) else { continue };
-        if mime.starts_with(b"image/") {
-            if let Some(b64) = text_of(Some(member)) {
-                if b64.len() <= MAX_IMAGE {
-                    return Some(notebook_data_uri(&mime, &b64));
+impl JsonValue {
+    /// The data: URI of attachment `name` of the cell's `attachments` object
+    fn attachment(&self, name: &[u8]) -> Option<Vec<u8>> {
+        let bundle = self.get(glib::until_nul(name))?;
+        for i in 0..bundle.len() {
+            let member = bundle.item(i)?;
+            let Some(mime) = member.key_text().map(|k| glib::until_nul(&k).to_vec()) else { continue };
+            if mime.starts_with(b"image/") {
+                if let Some(b64) = text_of(Some(member)) {
+                    if b64.len() <= MAX_IMAGE {
+                        return Some(notebook_data_uri(&mime, &b64));
+                    }
                 }
             }
         }
+        None
     }
-    None
 }
 
 fn append_html(md: &mut Vec<u8>, data: Option<&JsonValue>, label: Option<&[u8]>) -> bool {
@@ -349,9 +351,9 @@ pub fn notebook_to_markdown(text: &[u8]) -> Result<(Vec<u8>, NotebookInfo), Pars
         match kind.as_deref() {
             Some(b"markdown") | Some(b"heading") => {
                 let shown = match get(cell, b"attachments") {
-                    Some(attachments) => source
-                        .as_deref()
-                        .map(|s| notebook_inline_attachments(s, |name| json_attachment(attachments, name))),
+                    Some(attachments) => {
+                        source.as_deref().map(|s| notebook_inline_attachments(s, |name| attachments.attachment(name)))
+                    }
                     None => None,
                 };
                 if let Some(t) = shown.as_deref().or(source.as_deref()) {

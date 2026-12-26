@@ -83,99 +83,102 @@ pub struct WasmInfo {
     pub exports: Vec<Vec<u8>>,
 }
 
-fn parse_imports(r: &mut Reader, end: usize, info: &mut WasmInfo) {
-    let Some(count) = r.leb128_u32() else { return };
-    let mut i = 0;
-    while i < count && r.pos < end {
-        i += 1;
-        let (Some(module), Some(name)) = (r.string(), r.string()) else { break };
-        let Some(kind) = r.u8() else { break };
-        let kind_name: &[u8] = match kind {
-            0 => {
-                r.leb128_u32();
-                info.n_imported_funcs += 1;
-                b"func"
-            }
-            1 => {
-                r.u8();
-                let flags = r.u8().unwrap_or(0);
-                r.leb128_u32();
-                if flags & 1 != 0 {
-                    r.leb128_u32();
+impl Reader<'_> {
+    fn parse_imports(&mut self, end: usize, info: &mut WasmInfo) {
+        let Some(count) = self.leb128_u32() else { return };
+        let mut i = 0;
+        while i < count && self.pos < end {
+            i += 1;
+            let (Some(module), Some(name)) = (self.string(), self.string()) else { break };
+            let Some(kind) = self.u8() else { break };
+            let kind_name: &[u8] = match kind {
+                0 => {
+                    self.leb128_u32();
+                    info.n_imported_funcs += 1;
+                    b"func"
                 }
-                info.n_imported_tables += 1;
-                b"table"
-            }
-            2 => {
-                let flags = r.u8().unwrap_or(0);
-                r.leb128_u32();
-                if flags & 1 != 0 {
-                    r.leb128_u32();
+                1 => {
+                    self.u8();
+                    let flags = self.u8().unwrap_or(0);
+                    self.leb128_u32();
+                    if flags & 1 != 0 {
+                        self.leb128_u32();
+                    }
+                    info.n_imported_tables += 1;
+                    b"table"
                 }
-                info.n_imported_mems += 1;
-                b"memory"
-            }
-            3 => {
-                r.u8();
-                r.u8();
-                info.n_imported_globals += 1;
-                b"global"
-            }
-            _ => b"unknown",
-        };
-        if info.imports.len() < MAX_IMPORTS {
-            info.imports.push([&module[..], b".", &name, b" (", kind_name, b")"].concat());
-        }
-    }
-}
-
-fn parse_exports(r: &mut Reader, end: usize, info: &mut WasmInfo) {
-    let Some(count) = r.leb128_u32() else { return };
-    info.n_exports = count;
-    let mut i = 0;
-    while i < count && r.pos < end {
-        i += 1;
-        let Some(name) = r.string() else { break };
-        let Some(kind) = r.u8() else { break };
-        let Some(idx) = r.leb128_u32() else { break };
-        if info.exports.len() < MAX_EXPORTS {
-            let entry = if kind == 0 {
-                glib::printf_su(&tr("%1$s (func #%2$u)"), &name, &[idx])
-            } else {
-                let desc: &[u8] = match kind {
-                    1 => b"table",
-                    2 => b"memory",
-                    3 => b"global",
-                    _ => b"unknown",
-                };
-                [&name[..], b" (", desc, b")"].concat()
+                2 => {
+                    let flags = self.u8().unwrap_or(0);
+                    self.leb128_u32();
+                    if flags & 1 != 0 {
+                        self.leb128_u32();
+                    }
+                    info.n_imported_mems += 1;
+                    b"memory"
+                }
+                3 => {
+                    self.u8();
+                    self.u8();
+                    info.n_imported_globals += 1;
+                    b"global"
+                }
+                _ => b"unknown",
             };
-            info.exports.push(entry);
+            if info.imports.len() < MAX_IMPORTS {
+                info.imports.push([&module[..], b".", &name, b" (", kind_name, b")"].concat());
+            }
         }
     }
-}
 
-fn parse_memory(r: &mut Reader, info: &mut WasmInfo) {
-    let Some(count) = r.leb128_u32() else { return };
-    info.n_mems = count;
-    for i in 0..count {
-        let Some(flags) = r.u8() else { break };
-        let Some(min) = r.leb128_u32() else { break };
-        if i == 0 {
-            info.mem_initial_pages = min as u64;
+    fn parse_exports(&mut self, end: usize, info: &mut WasmInfo) {
+        let Some(count) = self.leb128_u32() else { return };
+        info.n_exports = count;
+        let mut i = 0;
+        while i < count && self.pos < end {
+            i += 1;
+            let Some(name) = self.string() else { break };
+            let Some(kind) = self.u8() else { break };
+            let Some(idx) = self.leb128_u32() else { break };
+            if info.exports.len() < MAX_EXPORTS {
+                let entry = if kind == 0 {
+                    glib::printf_su(&tr("%1$s (func #%2$u)"), &name, &[idx])
+                } else {
+                    let desc: &[u8] = match kind {
+                        1 => b"table",
+                        2 => b"memory",
+                        3 => b"global",
+                        _ => b"unknown",
+                    };
+                    [&name[..], b" (", desc, b")"].concat()
+                };
+                info.exports.push(entry);
+            }
         }
-        if flags & 1 != 0 {
-            if let Some(max) = r.leb128_u32() {
-                if i == 0 {
-                    info.mem_max_pages = max as u64;
-                    info.has_mem_max = true;
+    }
+
+    fn parse_memory(&mut self, info: &mut WasmInfo) {
+        let Some(count) = self.leb128_u32() else { return };
+        info.n_mems = count;
+        for i in 0..count {
+            let Some(flags) = self.u8() else { break };
+            let Some(min) = self.leb128_u32() else { break };
+            if i == 0 {
+                info.mem_initial_pages = min as u64;
+            }
+            if flags & 1 != 0 {
+                if let Some(max) = self.leb128_u32() {
+                    if i == 0 {
+                        info.mem_max_pages = max as u64;
+                        info.has_mem_max = true;
+                    }
                 }
             }
         }
     }
 }
 
-fn parse(data: &[u8]) -> Result<WasmInfo, ParseError> {
+/// The module's declarations, or why it cannot be read
+pub fn wasm_info_parse(data: &[u8]) -> Result<WasmInfo, ParseError> {
     if data.len() < 8 {
         return Err(tr("file too small for WebAssembly binary").into());
     }
@@ -191,23 +194,18 @@ fn parse(data: &[u8]) -> Result<WasmInfo, ParseError> {
         let end = (r.pos + len as usize).min(data.len());
         match id {
             1 => info.n_types = r.leb128_u32().unwrap_or(info.n_types),
-            2 => parse_imports(&mut r, end, &mut info),
+            2 => r.parse_imports(end, &mut info),
             3 => info.n_defined_funcs = r.leb128_u32().unwrap_or(info.n_defined_funcs),
             4 => info.n_tables = r.leb128_u32().unwrap_or(info.n_tables),
-            5 => parse_memory(&mut r, &mut info),
+            5 => r.parse_memory(&mut info),
             6 => info.n_globals = r.leb128_u32().unwrap_or(info.n_globals),
-            7 => parse_exports(&mut r, end, &mut info),
+            7 => r.parse_exports(end, &mut info),
             11 => info.n_data_segments = r.leb128_u32().unwrap_or(info.n_data_segments),
             _ => {}
         }
         r.pos = end;
     }
     Ok(info)
-}
-
-/// The module's declarations, or why it cannot be read
-pub fn wasm_info_parse(data: &[u8]) -> Result<WasmInfo, ParseError> {
-    parse(data)
 }
 
 fn list(doc: &mut DocWriter, title: &str, items: &[Vec<u8>]) {

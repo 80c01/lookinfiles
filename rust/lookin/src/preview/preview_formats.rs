@@ -279,7 +279,7 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
     if data.n_rows == 0 {
         return Err(invalid(tr("no rows").as_bytes()));
     }
-    let header = csv::csv_has_header(data);
+    let header = data.has_header();
     let n_cols = data.n_cols.min(TABLE_MAX_COLS);
     let body_rows = data.n_rows - header as u32;
     let view = input.table.filter(|v| !v.is_plain());

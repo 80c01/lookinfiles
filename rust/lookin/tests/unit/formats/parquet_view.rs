@@ -8,10 +8,9 @@ use gtk4::gio::IOErrorEnum;
 use gtk4::glib::Error;
 use lookin::formats::parquet_codec::{parquet_codec_supported, parquet_decompress};
 use lookin::formats::parquet_meta::{
-    parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_parse, parquet_page_header_parse,
-    ParquetChunk, ParquetLeaf, ParquetMeta, ParquetNode, ParquetPageHeader, ParquetRowGroup,
+    parquet_codec_name, parquet_encoding_name, parquet_meta_parse, parquet_page_header_parse, ParquetChunk,
+    ParquetLeaf, ParquetMeta, ParquetNode, ParquetPageHeader, ParquetRowGroup,
 };
-use lookin::formats::parquet_pages::{parquet_column_read, parquet_format_value};
 use lookin::formats::parquet_view::{parquet_view_append_bytes, parquet_view_append_file};
 use lookin::preview::preview_doc::OwnedDoc;
 
@@ -105,7 +104,7 @@ impl Meta {
         &self.0.row_groups[i]
     }
     fn leaf_type(&self, i: usize) -> Option<String> {
-        String::from_utf8(parquet_leaf_type(&self.0, self.leaf(i))).ok()
+        String::from_utf8(self.0.leaf_type(self.leaf(i))).ok()
     }
 }
 
@@ -181,7 +180,7 @@ fn column_read(
     error: Option<&mut Option<Error>>,
 ) -> bool {
     let mut read = |offset: u64, buf: &mut [u8]| b.read(offset, buf);
-    match parquet_column_read(meta, leaf, &mut read, file_size as u64, max_rows, &mut cells.0) {
+    match meta.read_column(leaf, &mut read, file_size as u64, max_rows, &mut cells.0) {
         Ok(()) => true,
         Err(e) => {
             if let Some(slot) = error {
@@ -638,7 +637,7 @@ fn decompress() {
 }
 
 fn value_text(node: &ParquetNode, bytes: &[u8]) -> Option<String> {
-    String::from_utf8(parquet_format_value(node, bytes)).ok()
+    String::from_utf8(node.format_value(bytes)).ok()
 }
 
 fn check_value(node: &ParquetNode, bytes: &[u8], expected: &str) {

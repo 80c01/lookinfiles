@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{xml_attr, xml_dirname, xml_local, xml_resolve, zip_xml_read, zip_xml_rels};
+use crate::formats::zip_xml::{xml_attr, xml_dirname, xml_local, xml_resolve};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::pptx_build::{PptxTheme, PptxTree};
@@ -111,8 +111,8 @@ pub fn pptx_read_deck(path: &[u8]) -> Result<SlideDeck, ::glib::Error> {
     let zip = ZipReader::open(path)?;
     let mut pres = PresParse { ids: Vec::new(), width: 720.0, height: 540.0 };
     let presentation = b"ppt/presentation.xml";
-    zip_xml_read(&zip, presentation, MAX_PART, false, &mut pres)?;
-    let rels = zip_xml_rels(&zip, presentation);
+    zip.read_xml(presentation, MAX_PART, false, &mut pres)?;
+    let rels = zip.read_rels(presentation);
     let mut c = Cache { zip: &zip, theme: None, masters: HashMap::new(), layouts: HashMap::new() };
     let mut deck = SlideDeck::new(pres.width, pres.height);
     for id in &pres.ids {

@@ -6,7 +6,6 @@
 #![forbid(unsafe_code)]
 
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{zip_xml_read, zip_xml_rels};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::pptx_build::PlaceKind;
 use crate::office::pptx_build::{
@@ -1109,7 +1108,7 @@ pub fn pptx_tree_read(zip: &ZipReader, part: &[u8], theme: &PptxTheme, master: O
     };
     let mut p = Parse {
         zip,
-        rels: zip_xml_rels(zip, part),
+        rels: zip.read_rels(part),
         theme,
         tree,
         stack: Vec::new(),
@@ -1131,7 +1130,7 @@ pub fn pptx_tree_read(zip: &ZipReader, part: &[u8], theme: &PptxTheme, master: O
         row: None,
         bez_filled: 0,
     };
-    let _ = zip_xml_read(zip, part, MAX_PART, true, &mut p);
+    let _ = zip.read_xml(part, MAX_PART, true, &mut p);
     p.end_shape();
     p.tree
 }

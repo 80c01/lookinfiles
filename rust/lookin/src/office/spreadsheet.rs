@@ -8,7 +8,7 @@ use crate::formats::table_order::{
     first_row_is_header, is_blank, matches_text, shown_rows, RowOrder, SortKey, SHOWN_ROWS,
 };
 use crate::formats::zip_reader::{ZipError, ZipReader};
-use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read, zip_xml_rels};
+use crate::formats::zip_xml::{xml_attr, xml_local};
 use crate::gettext::tr;
 use crate::glib::{self, io_error, MarkupFlow, MarkupHandler};
 use crate::preview::preview_doc::{DocTable, DocWriter, TableView};
@@ -591,12 +591,12 @@ impl MarkupHandler for WorkbookParse {
 
 fn read_xlsx(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipError> {
     let mut w = WorkbookParse::default();
-    zip_xml_read(zip, b"xl/workbook.xml", MAX_PART, false, &mut w)?;
-    let rels = zip_xml_rels(zip, b"xl/workbook.xml");
+    zip.read_xml(b"xl/workbook.xml", MAX_PART, false, &mut w)?;
+    let rels = zip.read_rels(b"xl/workbook.xml");
     let mut ss = SharedStrings::default();
-    let _ = zip_xml_read(zip, b"xl/sharedStrings.xml", MAX_PART, true, &mut ss);
+    let _ = zip.read_xml(b"xl/sharedStrings.xml", MAX_PART, true, &mut ss);
     let mut styles = Styles::default();
-    let _ = zip_xml_read(zip, b"xl/styles.xml", MAX_PART, true, &mut styles);
+    let _ = zip.read_xml(b"xl/styles.xml", MAX_PART, true, &mut styles);
 
     let mut book = Workbook::new(tr("Excel workbook"));
     let mut cells = 0;
@@ -619,7 +619,7 @@ fn read_xlsx(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipErr
             in_value: false,
             next_col: 0,
         };
-        if matches!(zip_xml_read(zip, part, MAX_PART, true, &mut p), Ok(true)) {
+        if matches!(zip.read_xml(part, MAX_PART, true, &mut p), Ok(true)) {
             p.b.finish(p.sheet);
         }
         cells = p.b.cells;
@@ -799,7 +799,7 @@ fn read_ods(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipErro
         paragraphs: 0,
         row_repeat: 1,
     };
-    zip_xml_read(zip, b"content.xml", MAX_PART * 4, false, &mut p)?;
+    zip.read_xml(b"content.xml", MAX_PART * 4, false, &mut p)?;
     Ok(p.book)
 }
 

@@ -6,8 +6,7 @@ use crate::support::utf8::utf8;
 use crate::support::{skip, Suite};
 use lookin::core::parse_error::ParseError;
 use lookin::formats::elf_info::{
-    elf_info_format, elf_info_is_elf, elf_info_machine_name, elf_info_read_data, elf_info_read_file,
-    elf_info_type_name, ElfInfo,
+    elf_info_is_elf, elf_info_machine_name, elf_info_read_data, elf_info_read_file, ElfInfo,
 };
 
 pub const SUITE: Suite = Suite {
@@ -314,10 +313,10 @@ impl Info {
         self.0.as_mut().expect("ELF details")
     }
     fn format(&self) -> String {
-        String::from_utf8(elf_info_format(self.get())).unwrap()
+        String::from_utf8(self.get().format_text()).unwrap()
     }
     fn type_name(&self) -> Option<String> {
-        Some(elf_info_type_name(self.get()))
+        Some(self.get().type_name())
     }
 }
 

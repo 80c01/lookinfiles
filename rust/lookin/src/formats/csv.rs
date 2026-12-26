@@ -240,9 +240,11 @@ pub fn csv_select(
     Some(CsvSelection { rows, matched })
 }
 
-/// Whether the first row names the columns
-pub fn csv_has_header(data: &CsvData) -> bool {
-    first_row_is_header(&data.rows)
+impl CsvData {
+    /// Whether the first row names the columns
+    pub fn has_header(&self) -> bool {
+        first_row_is_header(&self.rows)
+    }
 }
 
 /// The name of a separator (translated with the context "csv separator")

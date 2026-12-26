@@ -222,9 +222,11 @@ struct CalItem {
     start: i64,
 }
 
-/// Events by start, then the to-dos by due date
-fn compare_items(x: &CalItem, y: &CalItem) -> std::cmp::Ordering {
-    x.todo.cmp(&y.todo).then(x.start.cmp(&y.start))
+impl CalItem {
+    /// Events by start, then the to-dos by due date
+    fn compare(&self, y: &CalItem) -> std::cmp::Ordering {
+        self.todo.cmp(&y.todo).then(self.start.cmp(&y.start))
+    }
 }
 
 /// A time formatted in the local time zone, with its year and day of the
@@ -353,7 +355,7 @@ pub fn card_view_append_calendar(doc: &mut DocWriter, text: &[u8]) -> bool {
         return false;
     }
     // Stable, as g_array_sort()
-    items.sort_by(compare_items);
+    items.sort_by(CalItem::compare);
 
     let events = items.iter().filter(|it| !it.todo).count() as u32;
     let todos = items.len() as u32 - events;

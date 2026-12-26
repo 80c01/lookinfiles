@@ -180,7 +180,7 @@ impl ZipReader {
                 dos_date: u16_at(h, 14),
             };
             let extra = &h[CENTRAL_HEADER_SIZE + name_len..CENTRAL_HEADER_SIZE + name_len + extra_len];
-            apply_zip64_extra(&mut e, extra);
+            e.apply_zip64_extra(extra);
             self.by_name.entry(name).or_insert(self.entries.len());
             self.entries.push(e);
             pos += total;
@@ -348,34 +348,36 @@ fn inflate_raw(input: &[u8], out: &mut [u8], size: usize, name: &[u8]) -> Result
     }
 }
 
-/// ZIP64 extended information extra field: 64-bit values for the fields
-/// set to 0xFFFFFFFF
-fn apply_zip64_extra(e: &mut Entry, extra: &[u8]) {
-    let (need_size, need_comp, need_offset) =
-        (e.size == 0xFFFF_FFFF, e.comp_size == 0xFFFF_FFFF, e.local_offset == 0xFFFF_FFFF);
-    let mut i = 0;
-    while i + 4 <= extra.len() {
-        let id = u16_at(extra, i);
-        let dlen = u16_at(extra, i + 2) as usize;
-        if dlen > extra.len() - i - 4 {
-            return;
+impl Entry {
+    /// ZIP64 extended information extra field: 64-bit values for the fields
+    /// set to 0xFFFFFFFF
+    fn apply_zip64_extra(&mut self, extra: &[u8]) {
+        let (need_size, need_comp, need_offset) =
+            (self.size == 0xFFFF_FFFF, self.comp_size == 0xFFFF_FFFF, self.local_offset == 0xFFFF_FFFF);
+        let mut i = 0;
+        while i + 4 <= extra.len() {
+            let id = u16_at(extra, i);
+            let dlen = u16_at(extra, i + 2) as usize;
+            if dlen > extra.len() - i - 4 {
+                return;
+            }
+            let d = &extra[i + 4..i + 4 + dlen];
+            if id == 0x0001 {
+                let mut k = 0;
+                if need_size && k + 8 <= dlen {
+                    self.size = u64_at(d, k);
+                    k += 8;
+                }
+                if need_comp && k + 8 <= dlen {
+                    self.comp_size = u64_at(d, k);
+                    k += 8;
+                }
+                if need_offset && k + 8 <= dlen {
+                    self.local_offset = u64_at(d, k);
+                }
+                return;
+            }
+            i += 4 + dlen;
         }
-        let d = &extra[i + 4..i + 4 + dlen];
-        if id == 0x0001 {
-            let mut k = 0;
-            if need_size && k + 8 <= dlen {
-                e.size = u64_at(d, k);
-                k += 8;
-            }
-            if need_comp && k + 8 <= dlen {
-                e.comp_size = u64_at(d, k);
-                k += 8;
-            }
-            if need_offset && k + 8 <= dlen {
-                e.local_offset = u64_at(d, k);
-            }
-            return;
-        }
-        i += 4 + dlen;
     }
 }

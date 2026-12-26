@@ -89,8 +89,10 @@ fn split_lines<'a>(text: &'a [u8], truncated: &mut bool) -> Vec<Line<'a>> {
     lines
 }
 
-fn line_eq(a: &Line, b: &Line) -> bool {
-    a.hash == b.hash && a.s == b.s
+impl Line<'_> {
+    fn same_as(&self, b: &Line) -> bool {
+        self.hash == b.hash && self.s == b.s
+    }
 }
 
 fn dup_valid_utf8(s: &[u8]) -> Vec<u8> {
@@ -234,7 +236,7 @@ fn myers(a: &[Line], b: &[Line], ins: &mut [u8], del_at: &mut [u32]) -> bool {
             let mut x =
                 if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { v[at(k + 1)] } else { v[at(k - 1)] + 1 };
             let mut y = x - k;
-            while x < n && y < m && line_eq(&a[x as usize], &b[y as usize]) {
+            while x < n && y < m && (a[x as usize]).same_as(&b[y as usize]) {
                 x += 1;
                 y += 1;
             }
@@ -278,11 +280,11 @@ pub fn side_diff_compute(left: &[u8], right: &[u8]) -> SideDiffDoc {
     let (n, m) = (a.len(), b.len());
     // Common prefix & suffix trimmed before running Myers
     let mut pre = 0;
-    while pre < n && pre < m && line_eq(&a[pre], &b[pre]) {
+    while pre < n && pre < m && a[pre].same_as(&b[pre]) {
         pre += 1;
     }
     let mut suf = 0;
-    while suf < n - pre && suf < m - pre && line_eq(&a[n - 1 - suf], &b[m - 1 - suf]) {
+    while suf < n - pre && suf < m - pre && a[n - 1 - suf].same_as(&b[m - 1 - suf]) {
         suf += 1;
     }
     for i in 0..pre {

@@ -49,19 +49,19 @@ fn copy(s: Option<&[u8]>) -> Option<Vec<u8>> {
     s.map(|s| glib::until_nul(s).to_vec())
 }
 
-fn node_new(kind: DataKind, key: Option<&[u8]>, path: Option<&[u8]>) -> Node {
-    Node {
-        kind,
-        key: copy(key),
-        path: copy(path),
-        value: None,
-        style: PreviewStyle::Plain,
-        children: (kind != DataKind::Value).then(Vec::new),
-        cut: false,
-    }
-}
-
 impl Node {
+    fn new(kind: DataKind, key: Option<&[u8]>, path: Option<&[u8]>) -> Node {
+        Node {
+            kind,
+            key: copy(key),
+            path: copy(path),
+            value: None,
+            style: PreviewStyle::Plain,
+            children: (kind != DataKind::Value).then(Vec::new),
+            cut: false,
+        }
+    }
+
     fn n_children(&self) -> u32 {
         self.children.as_ref().map_or(0, |c| c.len() as u32)
     }
@@ -104,13 +104,15 @@ pub fn shown_value(text: &[u8]) -> Vec<u8> {
     glib::until_nul(&out).to_vec()
 }
 
-fn count_depths(tree: &DataTree, node: &Node, depth: usize, per_depth: &mut Vec<u64>) {
-    for &child in node.kids() {
-        if per_depth.len() <= depth {
-            per_depth.resize(depth + 1, 0);
+impl DataTree {
+    fn count_depths(&self, node: &Node, depth: usize, per_depth: &mut Vec<u64>) {
+        for &child in node.kids() {
+            if per_depth.len() <= depth {
+                per_depth.resize(depth + 1, 0);
+            }
+            per_depth[depth] += 1;
+            self.count_depths(&self.nodes[child], depth + 1, per_depth);
         }
-        per_depth[depth] += 1;
-        count_depths(tree, &tree.nodes[child], depth + 1, per_depth);
     }
 }
 
@@ -122,7 +124,7 @@ impl Default for DataTree {
 
 impl DataTree {
     pub fn new() -> Self {
-        DataTree { nodes: vec![node_new(DataKind::Object, None, None)] }
+        DataTree { nodes: vec![Node::new(DataKind::Object, None, None)] }
     }
 
     /// The root: an object without key
@@ -140,7 +142,7 @@ impl DataTree {
         path: Option<&[u8]>,
     ) -> DataTreeNode {
         let id = self.nodes.len();
-        self.nodes.push(node_new(kind, key, path));
+        self.nodes.push(Node::new(kind, key, path));
         match self.nodes[parent].children.as_mut() {
             Some(children) => children.push(id),
             None => glib::return_if_fail_warning("data_tree_add", "parent != NULL && parent->children != NULL"),
@@ -177,7 +179,7 @@ impl DataTree {
         }
         // per_depth[d]: rows at depth d + 1, shown when the level is above d
         let mut per_depth = Vec::new();
-        count_depths(self, &self.nodes[0], 0, &mut per_depth);
+        self.count_depths(&self.nodes[0], 0, &mut per_depth);
         if per_depth.iter().sum::<u64>() < MAX_LINES as u64 {
             return FOLD_OPEN;
         }
@@ -228,9 +230,11 @@ struct Printer<'t, 'd, 'w> {
     stopped: bool,
 }
 
-/// Indent and twisty: two columns per level, the twisty in the last two
-fn row_width(node: &Node, depth: i32) -> u32 {
-    (2 * depth as u32).wrapping_add(node.key.as_deref().map_or(0, text_width))
+impl Node {
+    /// Indent and twisty: two columns per level, the twisty in the last two
+    fn row_width(&self, depth: i32) -> u32 {
+        (2 * depth as u32).wrapping_add(self.key.as_deref().map_or(0, text_width))
+    }
 }
 
 impl Printer<'_, '_, '_> {
@@ -246,7 +250,7 @@ impl Printer<'_, '_, '_> {
             }
             let child = &self.tree.nodes[child];
             *rows += 1;
-            *width = (*width).max(row_width(child, depth + 1).min(KEY_COLUMN_MAX));
+            *width = (*width).max(child.row_width(depth + 1).min(KEY_COLUMN_MAX));
             if !self.is_folded(child, depth + 1) {
                 self.measure(child, depth + 1, width, rows);
             }
@@ -303,7 +307,7 @@ impl Printer<'_, '_, '_> {
                 let end = self.doc.offset();
                 self.doc.add_span(key_start, end, PreviewStyle::Outline1);
             }
-            let width = row_width(node, depth);
+            let width = node.row_width(depth);
             for _ in width..self.key_column.wrapping_add(2) {
                 self.doc.append(b" ");
             }

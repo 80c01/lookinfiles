@@ -338,116 +338,118 @@ impl TReader<'_> {
 
 // --- Schema ---
 
-fn parse_time_unit(r: &mut TReader, n: &mut ParquetNode) {
-    let (mut id, mut kind) = (0, 0);
-    while r.field(&mut id, &mut kind) {
-        if kind == TC_STRUCT && (1..=3).contains(&id) {
-            n.unit = id - 1;
+impl TReader<'_> {
+    fn parse_time_unit(&mut self, n: &mut ParquetNode) {
+        let (mut id, mut kind) = (0, 0);
+        while self.field(&mut id, &mut kind) {
+            if kind == TC_STRUCT && (1..=3).contains(&id) {
+                n.unit = id - 1;
+            }
+            self.skip(kind);
         }
-        r.skip(kind);
     }
-}
 
-/// DecimalType, TimeType, TimestampType, IntType
-fn parse_logical_params(r: &mut TReader, n: &mut ParquetNode) {
-    let (mut id, mut kind) = (0, 0);
-    let boolean = |k: i32| k == TC_TRUE || k == TC_FALSE;
-    while r.field(&mut id, &mut kind) {
-        let time = n.logical == L_TIME || n.logical == L_TIMESTAMP;
-        if n.logical == L_DECIMAL && kind == TC_I32 && id <= 2 {
-            let v = r.i32();
-            if id == 1 {
-                n.scale = v;
+    /// DecimalType, TimeType, TimestampType, IntType
+    fn read_logical_params(&mut self, n: &mut ParquetNode) {
+        let (mut id, mut kind) = (0, 0);
+        let boolean = |k: i32| k == TC_TRUE || k == TC_FALSE;
+        while self.field(&mut id, &mut kind) {
+            let time = n.logical == L_TIME || n.logical == L_TIMESTAMP;
+            if n.logical == L_DECIMAL && kind == TC_I32 && id <= 2 {
+                let v = self.i32();
+                if id == 1 {
+                    n.scale = v;
+                } else {
+                    n.precision = v;
+                }
+            } else if time && id == 1 && boolean(kind) {
+                n.utc = kind == TC_TRUE;
+            } else if time && id == 2 && kind == TC_STRUCT {
+                self.parse_time_unit(n);
+            } else if n.logical == L_INTEGER && id == 1 && kind == TC_BYTE && self.p < self.d.len() {
+                n.int_bits = self.byte() as i8 as i32;
+            } else if n.logical == L_INTEGER && id == 2 && boolean(kind) {
+                n.int_signed = kind == TC_TRUE;
             } else {
-                n.precision = v;
+                self.skip(kind);
             }
-        } else if time && id == 1 && boolean(kind) {
-            n.utc = kind == TC_TRUE;
-        } else if time && id == 2 && kind == TC_STRUCT {
-            parse_time_unit(r, n);
-        } else if n.logical == L_INTEGER && id == 1 && kind == TC_BYTE && r.p < r.d.len() {
-            n.int_bits = r.byte() as i8 as i32;
-        } else if n.logical == L_INTEGER && id == 2 && boolean(kind) {
-            n.int_signed = kind == TC_TRUE;
-        } else {
-            r.skip(kind);
         }
     }
-}
 
-fn parse_logical(r: &mut TReader, n: &mut ParquetNode) {
-    let (mut id, mut kind) = (0, 0);
-    while r.field(&mut id, &mut kind) {
-        if kind == TC_STRUCT && n.logical == L_NONE {
-            n.logical = id;
-            parse_logical_params(r, n);
-        } else {
-            r.skip(kind);
+    fn parse_logical(&mut self, n: &mut ParquetNode) {
+        let (mut id, mut kind) = (0, 0);
+        while self.field(&mut id, &mut kind) {
+            if kind == TC_STRUCT && n.logical == L_NONE {
+                n.logical = id;
+                self.read_logical_params(n);
+            } else {
+                self.skip(kind);
+            }
         }
     }
-}
 
-fn parse_node(r: &mut TReader, n: &mut ParquetNode) {
-    n.kind = -1;
-    n.repetition = REQUIRED;
-    n.converted = -1;
-    n.int_signed = true;
-    let mut name = None;
-    let (mut id, mut kind) = (0, 0);
-    while r.field(&mut id, &mut kind) {
-        if id == 4 && kind == TC_BINARY {
-            name = r.string();
-            continue;
-        }
-        if id == 10 && kind == TC_STRUCT {
-            parse_logical(r, n);
-            continue;
-        }
-        if kind != TC_I32 {
-            r.skip(kind);
-            continue;
-        }
-        let v = r.i32();
-        match id {
-            1 => n.kind = v,
-            2 => n.type_length = v,
-            3 => n.repetition = v,
-            5 => n.num_children = v,
-            6 => n.converted = v,
-            7 => n.scale = v,
-            8 => n.precision = v,
-            _ => {}
-        }
-    }
-    n.name = name.unwrap_or_default();
-    // Old files: the converted type stands for the logical type
-    if n.logical == L_NONE {
-        match n.converted {
-            0 => n.logical = L_STRING,
-            1 => n.logical = L_MAP,
-            3 => n.logical = L_LIST,
-            4 => n.logical = L_ENUM,
-            5 => n.logical = L_DECIMAL,
-            6 => n.logical = L_DATE,
-            7 | 8 => {
-                n.logical = L_TIME;
-                n.unit = if n.converted == 7 { 0 } else { 1 };
-                n.utc = true;
+    fn parse_node(&mut self, n: &mut ParquetNode) {
+        n.kind = -1;
+        n.repetition = REQUIRED;
+        n.converted = -1;
+        n.int_signed = true;
+        let mut name = None;
+        let (mut id, mut kind) = (0, 0);
+        while self.field(&mut id, &mut kind) {
+            if id == 4 && kind == TC_BINARY {
+                name = self.string();
+                continue;
             }
-            9 | 10 => {
-                n.logical = L_TIMESTAMP;
-                n.unit = if n.converted == 9 { 0 } else { 1 };
-                n.utc = true;
+            if id == 10 && kind == TC_STRUCT {
+                self.parse_logical(n);
+                continue;
             }
-            19 => n.logical = L_JSON,
-            20 => n.logical = L_BSON,
-            11..=18 => {
-                let k = n.converted - 11;
-                n.logical = L_INTEGER;
-                n.int_signed = k >= 4;
-                n.int_bits = 8 << (k % 4);
+            if kind != TC_I32 {
+                self.skip(kind);
+                continue;
             }
-            _ => {}
+            let v = self.i32();
+            match id {
+                1 => n.kind = v,
+                2 => n.type_length = v,
+                3 => n.repetition = v,
+                5 => n.num_children = v,
+                6 => n.converted = v,
+                7 => n.scale = v,
+                8 => n.precision = v,
+                _ => {}
+            }
+        }
+        n.name = name.unwrap_or_default();
+        // Old files: the converted type stands for the logical type
+        if n.logical == L_NONE {
+            match n.converted {
+                0 => n.logical = L_STRING,
+                1 => n.logical = L_MAP,
+                3 => n.logical = L_LIST,
+                4 => n.logical = L_ENUM,
+                5 => n.logical = L_DECIMAL,
+                6 => n.logical = L_DATE,
+                7 | 8 => {
+                    n.logical = L_TIME;
+                    n.unit = if n.converted == 7 { 0 } else { 1 };
+                    n.utc = true;
+                }
+                9 | 10 => {
+                    n.logical = L_TIMESTAMP;
+                    n.unit = if n.converted == 9 { 0 } else { 1 };
+                    n.utc = true;
+                }
+                19 => n.logical = L_JSON,
+                20 => n.logical = L_BSON,
+                11..=18 => {
+                    let k = n.converted - 11;
+                    n.logical = L_INTEGER;
+                    n.int_signed = k >= 4;
+                    n.int_bits = 8 << (k % 4);
+                }
+                _ => {}
+            }
         }
     }
 }
@@ -470,8 +472,10 @@ struct SchemaWalk<'a> {
     next: usize,
 }
 
-fn is_list_group(n: &ParquetNode) -> bool {
-    n.kind < 0 && (n.logical == L_LIST || n.logical == L_MAP)
+impl ParquetNode {
+    fn is_list_group(&self) -> bool {
+        self.kind < 0 && (self.logical == L_LIST || self.logical == L_MAP)
+    }
 }
 
 fn join_names(nodes: &[ParquetNode], names: impl Iterator<Item = Option<usize>>) -> Vec<u8> {
@@ -485,198 +489,206 @@ fn join_names(nodes: &[ParquetNode], names: impl Iterator<Item = Option<usize>>)
     s
 }
 
-/// Visit node w.next and its children. hidden: the node is a wrapper level
-/// of a list or map; parent: the logical type of its parent.
-fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: i32, depth: i32) -> bool {
-    if w.next >= w.nodes.len() || depth > TC_MAX_DEPTH {
-        return false;
-    }
-    let index = w.next;
-    w.next += 1;
-    let nodes = w.nodes;
-    let n = &nodes[index];
-    if index > 0 {
-        if n.repetition == OPTIONAL {
-            lv.def += 1;
+impl SchemaWalk<'_> {
+    /// Visit node w.next and its children. hidden: the node is a wrapper level
+    /// of a list or map; parent: the logical type of its parent.
+    fn walk_node(&mut self, mut lv: Levels, hidden: bool, parent: i32, depth: i32) -> bool {
+        if self.next >= self.nodes.len() || depth > TC_MAX_DEPTH {
+            return false;
         }
-        if n.repetition == REPEATED {
-            lv.def += 1;
-            if (lv.rep as usize) < MAX_REP {
-                lv.rep_def[lv.rep as usize] = lv.def;
-                lv.rep_map[lv.rep as usize] = parent == L_MAP;
+        let index = self.next;
+        self.next += 1;
+        let nodes = self.nodes;
+        let n = &nodes[index];
+        if index > 0 {
+            if n.repetition == OPTIONAL {
+                lv.def += 1;
             }
-            lv.rep += 1;
+            if n.repetition == REPEATED {
+                lv.def += 1;
+                if (lv.rep as usize) < MAX_REP {
+                    lv.rep_def[lv.rep as usize] = lv.def;
+                    lv.rep_map[lv.rep as usize] = parent == L_MAP;
+                }
+                lv.rep += 1;
+            }
+            self.names.push(index);
+            self.labels.push(if hidden { None } else { Some(index) });
         }
-        w.names.push(index);
-        w.labels.push(if hidden { None } else { Some(index) });
-    }
-    let mut ok = true;
-    if n.kind < 0 || (index == 0 && n.num_children > 0) {
-        // The repeated level of a LIST or MAP, and the single element under
-        // a list's repeated level, are wrappers
-        let child_hidden =
-            is_list_group(n) || (hidden && n.repetition == REPEATED && parent == L_LIST && n.num_children == 1);
-        let (num_children, logical) = (n.num_children, if n.kind < 0 { n.logical } else { L_NONE });
-        let mut i = 0;
-        while i < num_children && ok {
-            ok = walk_node(w, lv, child_hidden, logical, depth + 1);
-            i += 1;
+        let mut ok = true;
+        if n.kind < 0 || (index == 0 && n.num_children > 0) {
+            // The repeated level of a LIST or MAP, and the single element under
+            // a list's repeated level, are wrappers
+            let child_hidden =
+                n.is_list_group() || (hidden && n.repetition == REPEATED && parent == L_LIST && n.num_children == 1);
+            let (num_children, logical) = (n.num_children, if n.kind < 0 { n.logical } else { L_NONE });
+            let mut i = 0;
+            while i < num_children && ok {
+                ok = self.walk_node(lv, child_hidden, logical, depth + 1);
+                i += 1;
+            }
+        } else if index > 0 {
+            let path = join_names(self.nodes, self.names.iter().map(|&i| Some(i)));
+            let mut label = join_names(self.nodes, self.labels.iter().copied());
+            if label.is_empty() {
+                label = path.clone();
+            }
+            self.leaves.push(ParquetLeaf {
+                path,
+                label,
+                node: index as u32,
+                max_def: lv.def,
+                max_rep: lv.rep,
+                rep_def: lv.rep_def,
+                rep_map: lv.rep_map,
+            });
         }
-    } else if index > 0 {
-        let path = join_names(w.nodes, w.names.iter().map(|&i| Some(i)));
-        let mut label = join_names(w.nodes, w.labels.iter().copied());
-        if label.is_empty() {
-            label = path.clone();
+        if index > 0 {
+            self.names.pop();
+            self.labels.pop();
         }
-        w.leaves.push(ParquetLeaf {
-            path,
-            label,
-            node: index as u32,
-            max_def: lv.def,
-            max_rep: lv.rep,
-            rep_def: lv.rep_def,
-            rep_map: lv.rep_map,
-        });
+        ok
     }
-    if index > 0 {
-        w.names.pop();
-        w.labels.pop();
-    }
-    ok
 }
 
-fn build_leaves(m: &mut ParquetMeta) -> bool {
-    let nodes = &m.nodes[..];
-    let mut w = SchemaWalk { nodes, leaves: Vec::new(), names: Vec::new(), labels: Vec::new(), next: 0 };
-    let lv = Levels { def: 0, rep: 0, rep_def: [0; MAX_REP], rep_map: [false; MAX_REP] };
-    let ok = !nodes.is_empty() && walk_node(&mut w, lv, false, L_NONE, 0);
-    m.leaves = w.leaves;
-    ok && !m.leaves.is_empty()
+impl ParquetMeta {
+    fn build_leaves(&mut self) -> bool {
+        let nodes = &self.nodes[..];
+        let mut w = SchemaWalk { nodes, leaves: Vec::new(), names: Vec::new(), labels: Vec::new(), next: 0 };
+        let lv = Levels { def: 0, rep: 0, rep_def: [0; MAX_REP], rep_map: [false; MAX_REP] };
+        let ok = !nodes.is_empty() && w.walk_node(lv, false, L_NONE, 0);
+        self.leaves = w.leaves;
+        ok && !self.leaves.is_empty()
+    }
 }
 
 // --- Row groups ---
 
-fn parse_chunk_meta(r: &mut TReader, c: &mut ParquetChunk) {
-    let (mut id, mut kind) = (0, 0);
-    while r.field(&mut id, &mut kind) {
-        if id == 2 && kind == TC_LIST {
-            let mut elem = 0;
-            let n = r.list(&mut elem);
-            let mut i = 0;
-            while i < n && !r.bad {
-                i += 1;
-                if elem != TC_I32 {
-                    r.skip(elem);
-                    continue;
+impl TReader<'_> {
+    fn parse_chunk_meta(&mut self, c: &mut ParquetChunk) {
+        let (mut id, mut kind) = (0, 0);
+        while self.field(&mut id, &mut kind) {
+            if id == 2 && kind == TC_LIST {
+                let mut elem = 0;
+                let n = self.list(&mut elem);
+                let mut i = 0;
+                while i < n && !self.bad {
+                    i += 1;
+                    if elem != TC_I32 {
+                        self.skip(elem);
+                        continue;
+                    }
+                    let e = self.i32();
+                    if (0..ENCODING_COUNT).contains(&e) {
+                        c.encodings |= 1 << e;
+                    }
                 }
-                let e = r.i32();
-                if (0..ENCODING_COUNT).contains(&e) {
-                    c.encodings |= 1 << e;
+                continue;
+            }
+            if kind == TC_I32 && (id == 1 || id == 4) {
+                let v = self.i32();
+                if id == 1 {
+                    c.kind = v;
+                } else {
+                    c.codec = v;
                 }
+                continue;
             }
-            continue;
-        }
-        if kind == TC_I32 && (id == 1 || id == 4) {
-            let v = r.i32();
-            if id == 1 {
-                c.kind = v;
-            } else {
-                c.codec = v;
+            if kind != TC_I64 {
+                self.skip(kind);
+                continue;
             }
-            continue;
-        }
-        if kind != TC_I64 {
-            r.skip(kind);
-            continue;
-        }
-        let v = r.zigzag();
-        match id {
-            5 => c.num_values = v,
-            6 => c.uncompressed_size = v,
-            7 => c.compressed_size = v,
-            9 => c.data_page_offset = v,
-            11 => c.dictionary_page_offset = v,
-            _ => {}
+            let v = self.zigzag();
+            match id {
+                5 => c.num_values = v,
+                6 => c.uncompressed_size = v,
+                7 => c.compressed_size = v,
+                9 => c.data_page_offset = v,
+                11 => c.dictionary_page_offset = v,
+                _ => {}
+            }
         }
     }
-}
 
-fn parse_chunk(r: &mut TReader, c: &mut ParquetChunk) {
-    let mut has_meta = false;
-    let (mut id, mut kind) = (0, 0);
-    while r.field(&mut id, &mut kind) {
-        if id == 1 && kind == TC_BINARY {
-            if r.binary().is_some_and(|b| !b.is_empty()) {
-                c.external = true;
+    fn parse_chunk(&mut self, c: &mut ParquetChunk) {
+        let mut has_meta = false;
+        let (mut id, mut kind) = (0, 0);
+        while self.field(&mut id, &mut kind) {
+            if id == 1 && kind == TC_BINARY {
+                if self.binary().is_some_and(|b| !b.is_empty()) {
+                    c.external = true;
+                }
+            } else if id == 3 && kind == TC_STRUCT {
+                self.parse_chunk_meta(c);
+                has_meta = true;
+            } else {
+                self.skip(kind);
             }
-        } else if id == 3 && kind == TC_STRUCT {
-            parse_chunk_meta(r, c);
-            has_meta = true;
-        } else {
-            r.skip(kind);
+        }
+        if !has_meta {
+            c.external = true;
         }
     }
-    if !has_meta {
-        c.external = true;
-    }
-}
 
-fn parse_row_group(r: &mut TReader, g: &mut ParquetRowGroup) {
-    let (mut id, mut kind) = (0, 0);
-    while r.field(&mut id, &mut kind) {
-        if id == 1 && kind == TC_LIST {
-            let mut elem = 0;
-            let n = r.list(&mut elem);
-            if elem != TC_STRUCT {
-                r.bad = true;
-                return;
-            }
-            g.chunks = vec![ParquetChunk::default(); n as usize];
-            let mut i = 0;
-            while i < n && !r.bad {
-                let c = &mut g.chunks[i as usize];
-                parse_chunk(r, c);
-                g.compressed_size = g.compressed_size.wrapping_add(c.compressed_size);
-                i += 1;
-            }
-        } else if kind == TC_I64 && (id == 2 || id == 3) {
-            let v = r.zigzag();
-            if id == 2 {
-                g.total_byte_size = v;
+    fn parse_row_group(&mut self, g: &mut ParquetRowGroup) {
+        let (mut id, mut kind) = (0, 0);
+        while self.field(&mut id, &mut kind) {
+            if id == 1 && kind == TC_LIST {
+                let mut elem = 0;
+                let n = self.list(&mut elem);
+                if elem != TC_STRUCT {
+                    self.bad = true;
+                    return;
+                }
+                g.chunks = vec![ParquetChunk::default(); n as usize];
+                let mut i = 0;
+                while i < n && !self.bad {
+                    let c = &mut g.chunks[i as usize];
+                    self.parse_chunk(c);
+                    g.compressed_size = g.compressed_size.wrapping_add(c.compressed_size);
+                    i += 1;
+                }
+            } else if kind == TC_I64 && (id == 2 || id == 3) {
+                let v = self.zigzag();
+                if id == 2 {
+                    g.total_byte_size = v;
+                } else {
+                    g.num_rows = v;
+                }
             } else {
-                g.num_rows = v;
+                self.skip(kind);
             }
-        } else {
-            r.skip(kind);
         }
     }
 }
 
 // --- FileMetaData ---
 
-fn parse_key_values(r: &mut TReader, m: &mut ParquetMeta) {
-    let mut elem = 0;
-    let n = r.list(&mut elem);
-    if elem != TC_STRUCT {
-        r.bad = true;
-        return;
-    }
-    let mut i = 0;
-    while i < n && !r.bad {
-        let (mut id, mut kind) = (0, 0);
-        let (mut key, mut value) = (None, None);
-        while r.field(&mut id, &mut kind) {
-            if kind == TC_BINARY && id == 1 {
-                key = r.string();
-            } else if kind == TC_BINARY && id == 2 {
-                value = r.string();
-            } else {
-                r.skip(kind);
-            }
+impl TReader<'_> {
+    fn parse_key_values(&mut self, m: &mut ParquetMeta) {
+        let mut elem = 0;
+        let n = self.list(&mut elem);
+        if elem != TC_STRUCT {
+            self.bad = true;
+            return;
         }
-        m.keys.push(key.unwrap_or_default());
-        m.values.push(value);
-        i += 1;
+        let mut i = 0;
+        while i < n && !self.bad {
+            let (mut id, mut kind) = (0, 0);
+            let (mut key, mut value) = (None, None);
+            while self.field(&mut id, &mut kind) {
+                if kind == TC_BINARY && id == 1 {
+                    key = self.string();
+                } else if kind == TC_BINARY && id == 2 {
+                    value = self.string();
+                } else {
+                    self.skip(kind);
+                }
+            }
+            m.keys.push(key.unwrap_or_default());
+            m.values.push(value);
+            i += 1;
+        }
     }
 }
 
@@ -699,7 +711,7 @@ pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, ParseError> {
             let mut i = 0;
             while i < n && !r.bad {
                 let mut node = ParquetNode::default();
-                parse_node(&mut r, &mut node);
+                r.parse_node(&mut node);
                 m.nodes.push(node);
                 i += 1;
             }
@@ -717,12 +729,12 @@ pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, ParseError> {
             let mut i = 0;
             while i < n && !r.bad {
                 let mut g = ParquetRowGroup::default();
-                parse_row_group(&mut r, &mut g);
+                r.parse_row_group(&mut g);
                 m.row_groups.push(g);
                 i += 1;
             }
         } else if id == 5 && kind == TC_LIST && !have_keys {
-            parse_key_values(&mut r, &mut m);
+            r.parse_key_values(&mut m);
             have_keys = true;
         } else if id == 6 && kind == TC_BINARY {
             m.created_by = r.string();
@@ -730,7 +742,7 @@ pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, ParseError> {
             r.skip(kind);
         }
     }
-    if r.bad || !have_schema || !build_leaves(&mut m) {
+    if r.bad || !have_schema || !m.build_leaves() {
         return Err(tr("invalid Parquet footer").into());
     }
     // Chunks are matched to leaves by position: a row group that does not
@@ -746,35 +758,37 @@ pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, ParseError> {
 
 // --- Page headers ---
 
-fn parse_data_header(r: &mut TReader, h: &mut ParquetPageHeader, v2: bool) {
-    let (mut id, mut kind) = (0, 0);
-    while r.field(&mut id, &mut kind) {
-        if v2 && id == 7 && (kind == TC_TRUE || kind == TC_FALSE) {
-            h.is_compressed = kind == TC_TRUE;
-            continue;
-        }
-        if kind != TC_I32 {
-            r.skip(kind);
-            continue;
-        }
-        let v = r.i32();
-        if !v2 {
-            match id {
-                1 => h.num_values = v,
-                2 => h.encoding = v,
-                3 => h.def_encoding = v,
-                4 => h.rep_encoding = v,
-                _ => {}
+impl TReader<'_> {
+    fn parse_data_header(&mut self, h: &mut ParquetPageHeader, v2: bool) {
+        let (mut id, mut kind) = (0, 0);
+        while self.field(&mut id, &mut kind) {
+            if v2 && id == 7 && (kind == TC_TRUE || kind == TC_FALSE) {
+                h.is_compressed = kind == TC_TRUE;
+                continue;
             }
-        } else {
-            match id {
-                1 => h.num_values = v,
-                2 => h.num_nulls = v,
-                3 => h.num_rows = v,
-                4 => h.encoding = v,
-                5 => h.def_length = v,
-                6 => h.rep_length = v,
-                _ => {}
+            if kind != TC_I32 {
+                self.skip(kind);
+                continue;
+            }
+            let v = self.i32();
+            if !v2 {
+                match id {
+                    1 => h.num_values = v,
+                    2 => h.encoding = v,
+                    3 => h.def_encoding = v,
+                    4 => h.rep_encoding = v,
+                    _ => {}
+                }
+            } else {
+                match id {
+                    1 => h.num_values = v,
+                    2 => h.num_nulls = v,
+                    3 => h.num_rows = v,
+                    4 => h.encoding = v,
+                    5 => h.def_length = v,
+                    6 => h.rep_length = v,
+                    _ => {}
+                }
             }
         }
     }
@@ -794,7 +808,7 @@ pub fn parquet_page_header_parse(d: &[u8], h: &mut ParquetPageHeader) -> usize {
                 _ => h.compressed_size = v,
             }
         } else if kind == TC_STRUCT && (id == 5 || id == 8) {
-            parse_data_header(&mut r, h, id == 8);
+            r.parse_data_header(h, id == 8);
         } else if kind == TC_STRUCT && id == 7 {
             let (mut did, mut dkind) = (0, 0);
             while r.field(&mut did, &mut dkind) {
@@ -849,54 +863,60 @@ pub fn parquet_encoding_name(e: i32) -> &'static str {
     usize::try_from(e).ok().and_then(|i| NAMES.get(i)).unwrap_or(&"?")
 }
 
-fn node_type(n: &ParquetNode) -> String {
-    const UNITS: [&str; 3] = ["ms", "us", "ns"];
-    let unit = UNITS[if (0..=2).contains(&n.unit) { n.unit as usize } else { 0 }];
-    let fixed = match n.logical {
-        L_STRING => "string",
-        L_ENUM => "enum",
-        L_JSON => "json",
-        L_BSON => "bson",
-        L_UUID => "uuid",
-        L_FLOAT16 => "float16",
-        L_DATE => "date",
-        L_VARIANT => "variant",
-        L_GEOMETRY => "geometry",
-        L_GEOGRAPHY => "geography",
-        L_DECIMAL => return format!("decimal({}, {})", n.precision, n.scale),
-        L_TIME => return format!("time[{unit}]"),
-        L_TIMESTAMP => return if n.utc { format!("timestamp[{unit}, UTC]") } else { format!("timestamp[{unit}]") },
-        L_INTEGER => {
-            return format!(
-                "{}int{}",
-                if n.int_signed { "" } else { "u" },
-                if n.int_bits > 0 { n.int_bits } else { 32 }
-            )
-        }
-        _ => match n.kind {
-            0 => "bool",
-            1 => "int32",
-            2 => "int64",
-            3 => "int96",
-            4 => "float",
-            5 => "double",
-            6 => "binary",
-            7 => return format!("fixed[{}]", n.type_length),
-            _ => "?",
-        },
-    };
-    fixed.to_string()
+impl ParquetNode {
+    fn node_type(&self) -> String {
+        const UNITS: [&str; 3] = ["ms", "us", "ns"];
+        let unit = UNITS[if (0..=2).contains(&self.unit) { self.unit as usize } else { 0 }];
+        let fixed = match self.logical {
+            L_STRING => "string",
+            L_ENUM => "enum",
+            L_JSON => "json",
+            L_BSON => "bson",
+            L_UUID => "uuid",
+            L_FLOAT16 => "float16",
+            L_DATE => "date",
+            L_VARIANT => "variant",
+            L_GEOMETRY => "geometry",
+            L_GEOGRAPHY => "geography",
+            L_DECIMAL => return format!("decimal({}, {})", self.precision, self.scale),
+            L_TIME => return format!("time[{unit}]"),
+            L_TIMESTAMP => {
+                return if self.utc { format!("timestamp[{unit}, UTC]") } else { format!("timestamp[{unit}]") }
+            }
+            L_INTEGER => {
+                return format!(
+                    "{}int{}",
+                    if self.int_signed { "" } else { "u" },
+                    if self.int_bits > 0 { self.int_bits } else { 32 }
+                )
+            }
+            _ => match self.kind {
+                0 => "bool",
+                1 => "int32",
+                2 => "int64",
+                3 => "int96",
+                4 => "float",
+                5 => "double",
+                6 => "binary",
+                7 => return format!("fixed[{}]", self.type_length),
+                _ => "?",
+            },
+        };
+        fixed.to_string()
+    }
 }
 
-/// The type of a leaf of meta: "list<string>", "decimal(10, 2)"...
-pub fn parquet_leaf_type(meta: &ParquetMeta, leaf: &ParquetLeaf) -> Vec<u8> {
-    let n = &meta.nodes[leaf.node as usize];
-    let mut t = if n.kind == INT96 { "timestamp[ns] (int96)".to_string() } else { node_type(n) };
-    if leaf.max_rep > MAX_REP as i32 {
-        t = format!("list<…<{t}>>");
+impl ParquetMeta {
+    /// The type of a leaf of meta: "list<string>", "decimal(10, 2)"...
+    pub fn leaf_type(&self, leaf: &ParquetLeaf) -> Vec<u8> {
+        let n = &self.nodes[leaf.node as usize];
+        let mut t = if n.kind == INT96 { "timestamp[ns] (int96)".to_string() } else { n.node_type() };
+        if leaf.max_rep > MAX_REP as i32 {
+            t = format!("list<…<{t}>>");
+        }
+        for k in (0..leaf.max_rep.min(MAX_REP as i32)).rev() {
+            t = if leaf.rep_map[k as usize] { format!("map<{t}>") } else { format!("list<{t}>") };
+        }
+        t.into_bytes()
     }
-    for k in (0..leaf.max_rep.min(MAX_REP as i32)).rev() {
-        t = if leaf.rep_map[k as usize] { format!("map<{t}>") } else { format!("list<{t}>") };
-    }
-    t.into_bytes()
 }

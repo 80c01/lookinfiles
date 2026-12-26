@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::formats::zip_reader::ZipReader;
-use crate::formats::zip_xml::{xml_attr, xml_dirname, xml_local, xml_resolve, zip_xml_read};
+use crate::formats::zip_xml::{xml_attr, xml_dirname, xml_local, xml_resolve};
 use crate::gettext::tr;
 use crate::glib::{self, MarkupFlow, MarkupHandler, StrHashOrder};
 use std::collections::HashMap;
@@ -349,12 +349,12 @@ fn book_html(zip: &ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     let mut toc = Toc::default();
     let ncx = o.toc_id.as_deref().and_then(|id| o.item(id));
     if let Some(n) = nav {
-        let _ = zip_xml_read(zip, glib::until_nul(&o.items[n].href), MAX_PART, true, &mut toc);
+        let _ = zip.read_xml(glib::until_nul(&o.items[n].href), MAX_PART, true, &mut toc);
     }
     if toc.entries.is_empty() {
         if let Some(n) = ncx {
             toc.depth = 0;
-            let _ = zip_xml_read(zip, glib::until_nul(&o.items[n].href), MAX_PART, true, &mut toc);
+            let _ = zip.read_xml(glib::until_nul(&o.items[n].href), MAX_PART, true, &mut toc);
         }
     }
     if !toc.entries.is_empty() {
@@ -401,7 +401,7 @@ fn book_html(zip: &ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
 pub fn epub_file_to_html(path: &[u8], max_text: usize) -> Result<(Vec<u8>, EpubInfo), ::glib::Error> {
     let zip = ZipReader::open(path)?;
     let mut container = Container { opf: None };
-    zip_xml_read(&zip, b"META-INF/container.xml", 1024 * 1024, false, &mut container)?;
+    zip.read_xml(b"META-INF/container.xml", 1024 * 1024, false, &mut container)?;
     let Some(opf_part) = container.opf else {
         return Err(glib::io_error(
             ::gio::IOErrorEnum::InvalidData,
@@ -420,7 +420,7 @@ pub fn epub_file_to_html(path: &[u8], max_text: usize) -> Result<(Vec<u8>, EpubI
         text: Vec::new(),
         current: None,
     };
-    zip_xml_read(&zip, opf_part, MAX_PART, false, &mut o)?;
+    zip.read_xml(opf_part, MAX_PART, false, &mut o)?;
     let html = book_html(&zip, &o, max_text);
     let info = EpubInfo {
         title: o.meta.get(&b"title"[..]).map(|v| glib::until_nul(v).to_vec()),

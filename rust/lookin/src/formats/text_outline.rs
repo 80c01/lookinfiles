@@ -208,76 +208,76 @@ impl TextOutline {
     /// Writes the text, its blocks folded at level (or as toggled); true
     /// when it stopped at MAX_LINES lines
     pub fn print(&mut self, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) -> bool {
-        print(self, doc, fold, level)
+        self.print_entries(doc, fold, level)
     }
-}
 
-fn print(o: &mut TextOutline, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) -> bool {
-    o.blocks.sort_by(|x, y| x.first.cmp(&y.first).then(x.depth.cmp(&y.depth)));
-    o.headings.sort_by_key(|x| x.start);
-    let text = &o.text[..];
-    let mut pending: Vec<(usize, i32)> = Vec::new(); // open blocks shown: index, start
-    let (mut next_token, mut next_heading, mut b, mut shown) = (0usize, 0usize, 0usize, 0usize);
-    let mut stopped = false;
-    let n_lines = o.line_starts.len();
-    let mut i = 0;
-    while i < n_lines {
-        if shown >= MAX_LINES {
-            stopped = true;
-            break;
-        }
-        shown += 1;
-        let line_start = doc.offset();
-        if let Some(path) = &o.line_paths[i] {
-            doc.add_path(line_start, path);
-        }
-        let mut folded: Option<usize> = None;
-        while b < o.blocks.len() && o.blocks[b].first as usize == i {
-            let block = &o.blocks[b];
-            if folded.is_none() && block.last > block.first {
-                if fold_is_folded(fold, block.id.as_deref(), block.depth, level) {
-                    folded = Some(b);
-                } else {
-                    pending.push((b, line_start));
+    fn print_entries(&mut self, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) -> bool {
+        self.blocks.sort_by(|x, y| x.first.cmp(&y.first).then(x.depth.cmp(&y.depth)));
+        self.headings.sort_by_key(|x| x.start);
+        let text = &self.text[..];
+        let mut pending: Vec<(usize, i32)> = Vec::new(); // open blocks shown: index, start
+        let (mut next_token, mut next_heading, mut b, mut shown) = (0usize, 0usize, 0usize, 0usize);
+        let mut stopped = false;
+        let n_lines = self.line_starts.len();
+        let mut i = 0;
+        while i < n_lines {
+            if shown >= MAX_LINES {
+                stopped = true;
+                break;
+            }
+            shown += 1;
+            let line_start = doc.offset();
+            if let Some(path) = &self.line_paths[i] {
+                doc.add_path(line_start, path);
+            }
+            let mut folded: Option<usize> = None;
+            while b < self.blocks.len() && self.blocks[b].first as usize == i {
+                let block = &self.blocks[b];
+                if folded.is_none() && block.last > block.first {
+                    if fold_is_folded(fold, block.id.as_deref(), block.depth, level) {
+                        folded = Some(b);
+                    } else {
+                        pending.push((b, line_start));
+                    }
+                }
+                b += 1;
+            }
+            let start = self.line_starts[i];
+            let mut end = if i + 1 < n_lines { self.line_starts[i + 1] } else { text.len() };
+            while end > start && (text[end - 1] == b'\n' || text[end - 1] == b'\r') {
+                end -= 1;
+            }
+            doc.append(&text[start..end]);
+            apply_ranges(doc, text, &self.tokens, &mut next_token, start, end, line_start);
+            apply_ranges(doc, text, &self.headings, &mut next_heading, start, end, line_start);
+            match folded {
+                Some(f) => {
+                    let block = &self.blocks[f];
+                    print_folded(doc, block);
+                    let end = doc.offset();
+                    doc.add_fold(line_start, end, block.id.as_deref(), true);
+                    i = block.last as usize + 1;
+                    while b < self.blocks.len() && (self.blocks[b].first as usize) < i {
+                        b += 1;
+                    }
+                }
+                None => i += 1,
+            }
+            let mut k = pending.len();
+            while k > 0 {
+                k -= 1;
+                let (index, open_start) = pending[k];
+                if (self.blocks[index].last as usize) < i {
+                    let end = doc.offset();
+                    doc.add_fold(open_start, end, self.blocks[index].id.as_deref(), false);
+                    pending.remove(k);
                 }
             }
-            b += 1;
+            doc.append(b"\n");
         }
-        let start = o.line_starts[i];
-        let mut end = if i + 1 < n_lines { o.line_starts[i + 1] } else { text.len() };
-        while end > start && (text[end - 1] == b'\n' || text[end - 1] == b'\r') {
-            end -= 1;
+        if stopped {
+            doc.note(&glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES as u32]));
         }
-        doc.append(&text[start..end]);
-        apply_ranges(doc, text, &o.tokens, &mut next_token, start, end, line_start);
-        apply_ranges(doc, text, &o.headings, &mut next_heading, start, end, line_start);
-        match folded {
-            Some(f) => {
-                let block = &o.blocks[f];
-                print_folded(doc, block);
-                let end = doc.offset();
-                doc.add_fold(line_start, end, block.id.as_deref(), true);
-                i = block.last as usize + 1;
-                while b < o.blocks.len() && (o.blocks[b].first as usize) < i {
-                    b += 1;
-                }
-            }
-            None => i += 1,
-        }
-        let mut k = pending.len();
-        while k > 0 {
-            k -= 1;
-            let (index, open_start) = pending[k];
-            if (o.blocks[index].last as usize) < i {
-                let end = doc.offset();
-                doc.add_fold(open_start, end, o.blocks[index].id.as_deref(), false);
-                pending.remove(k);
-            }
-        }
-        doc.append(b"\n");
+        stopped
     }
-    if stopped {
-        doc.note(&glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES as u32]));
-    }
-    stopped
 }

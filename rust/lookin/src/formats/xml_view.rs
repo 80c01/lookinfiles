@@ -805,115 +805,121 @@ pub fn xml_view_build(
 
 // --- Tree ---
 
-fn add_attributes(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize, path: &mut Vec<u8>) -> u32 {
-    let s = p.node_slice(idx);
-    let mut i = 1 + p.nodes[idx].name_len;
-    let path_len = path.len();
-    let mut n = 0u32;
-    loop {
+impl DataTree {
+    fn add_attributes(&mut self, p: &Parser, row: DataTreeNode, idx: usize, path: &mut Vec<u8>) -> u32 {
+        let s = p.node_slice(idx);
+        let mut i = 1 + p.nodes[idx].name_len;
+        let path_len = path.len();
+        let mut n = 0u32;
+        loop {
+            while i < s.len() && is_space(s[i]) {
+                i += 1;
+            }
+            if i >= s.len() || s[i] == b'>' || s[i] == b'/' {
+                return n;
+            }
+            let name_start = i;
+            while i < s.len() && is_name_char(s[i]) {
+                i += 1;
+            }
+            let mut key = Vec::with_capacity(1 + (i - name_start));
+            key.push(b'@');
+            key.extend_from_slice(&s[name_start..i]);
+            while i < s.len() && s[i] != b'"' && s[i] != b'\'' {
+                i += 1;
+            }
+            if i >= s.len() {
+                return n;
+            }
+            let val_start = i;
+            if let Some(rel) = s[i + 1..].iter().position(|&b| b == s[i]) {
+                i = i + 1 + rel + 1;
+            } else {
+                i = s.len();
+            }
+            path.push(b'/');
+            path.extend_from_slice(&key);
+            let attr_row = self.add(row, DataKind::Value, Some(&key), Some(path));
+            self.set_value(attr_row, &s[val_start..i], PreviewStyle::String);
+            path.truncate(path_len);
+            n += 1;
+        }
+    }
+
+    fn set_text_value(&mut self, p: &Parser, row: DataTreeNode, idx: usize) {
+        let mut slice = p.node_slice(idx);
+        let is_cdata = p.nodes[idx].kind == XmlType::Cdata;
+        if is_cdata && slice.len() >= 12 {
+            slice = &slice[9..slice.len() - 3];
+        }
+        self.set_value(row, slice, if is_cdata { PreviewStyle::String } else { PreviewStyle::Plain });
+    }
+}
+
+impl Parser<'_> {
+    fn has_attributes(&self, idx: usize) -> bool {
+        let s = self.node_slice(idx);
+        let mut i = 1 + self.nodes[idx].name_len;
         while i < s.len() && is_space(s[i]) {
             i += 1;
         }
-        if i >= s.len() || s[i] == b'>' || s[i] == b'/' {
-            return n;
+        s.get(i).is_some_and(|&c| c != b'>' && c != b'/')
+    }
+}
+
+impl DataTree {
+    fn add_element(&mut self, p: &Parser, parent: DataTreeNode, idx: usize, step: &[u8], path: &mut Vec<u8>) {
+        let key = &step[1..];
+        let attributes = p.has_attributes(idx);
+        let children = &p.nodes[idx].children;
+        let only = (children.len() == 1).then(|| children[0]);
+        let text = only.is_some_and(|c| matches!(p.nodes[c].kind, XmlType::Text | XmlType::Cdata));
+        if !attributes && !p.nodes[idx].cut && (children.is_empty() || text) {
+            let row = self.add(parent, DataKind::Value, Some(key), Some(path));
+            if let Some(only_idx) = only.filter(|_| text) {
+                self.set_text_value(p, row, only_idx);
+            }
+            return;
         }
-        let name_start = i;
-        while i < s.len() && is_name_char(s[i]) {
-            i += 1;
+        let row = self.add(parent, DataKind::Object, Some(key), Some(path));
+        if p.nodes[idx].cut {
+            self.set_cut(row);
         }
-        let mut key = Vec::with_capacity(1 + (i - name_start));
-        key.push(b'@');
-        key.extend_from_slice(&s[name_start..i]);
-        while i < s.len() && s[i] != b'"' && s[i] != b'\'' {
-            i += 1;
-        }
-        if i >= s.len() {
-            return n;
-        }
-        let val_start = i;
-        if let Some(rel) = s[i + 1..].iter().position(|&b| b == s[i]) {
-            i = i + 1 + rel + 1;
+        let n_attributes = self.add_attributes(p, row, idx, path);
+        self.add_nodes(p, row, children, path);
+        let n = p.count_elements(idx);
+        let summary = if n > 0 {
+            glib::printf_u(&ntr("%u element", "%u elements", n as u64), &[n])
+        } else if n_attributes > 0 {
+            glib::printf_u(&ntr("%u attribute", "%u attributes", n_attributes as u64), &[n_attributes])
         } else {
-            i = s.len();
-        }
-        path.push(b'/');
-        path.extend_from_slice(&key);
-        let attr_row = tree.add(row, DataKind::Value, Some(&key), Some(path));
-        tree.set_value(attr_row, &s[val_start..i], PreviewStyle::String);
-        path.truncate(path_len);
-        n += 1;
+            Vec::new()
+        };
+        self.set_summary(row, Some(&summary));
     }
-}
 
-fn set_text_value(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize) {
-    let mut slice = p.node_slice(idx);
-    let is_cdata = p.nodes[idx].kind == XmlType::Cdata;
-    if is_cdata && slice.len() >= 12 {
-        slice = &slice[9..slice.len() - 3];
-    }
-    tree.set_value(row, slice, if is_cdata { PreviewStyle::String } else { PreviewStyle::Plain });
-}
-
-fn has_attributes(p: &Parser, idx: usize) -> bool {
-    let s = p.node_slice(idx);
-    let mut i = 1 + p.nodes[idx].name_len;
-    while i < s.len() && is_space(s[i]) {
-        i += 1;
-    }
-    s.get(i).is_some_and(|&c| c != b'>' && c != b'/')
-}
-
-fn add_element(tree: &mut DataTree, p: &Parser, parent: DataTreeNode, idx: usize, step: &[u8], path: &mut Vec<u8>) {
-    let key = &step[1..];
-    let attributes = has_attributes(p, idx);
-    let children = &p.nodes[idx].children;
-    let only = (children.len() == 1).then(|| children[0]);
-    let text = only.is_some_and(|c| matches!(p.nodes[c].kind, XmlType::Text | XmlType::Cdata));
-    if !attributes && !p.nodes[idx].cut && (children.is_empty() || text) {
-        let row = tree.add(parent, DataKind::Value, Some(key), Some(path));
-        if let Some(only_idx) = only.filter(|_| text) {
-            set_text_value(tree, p, row, only_idx);
-        }
-        return;
-    }
-    let row = tree.add(parent, DataKind::Object, Some(key), Some(path));
-    if p.nodes[idx].cut {
-        tree.set_cut(row);
-    }
-    let n_attributes = add_attributes(tree, p, row, idx, path);
-    add_nodes(tree, p, row, children, path);
-    let n = p.count_elements(idx);
-    let summary = if n > 0 {
-        glib::printf_u(&ntr("%u element", "%u elements", n as u64), &[n])
-    } else if n_attributes > 0 {
-        glib::printf_u(&ntr("%u attribute", "%u attributes", n_attributes as u64), &[n_attributes])
-    } else {
-        Vec::new()
-    };
-    tree.set_summary(row, Some(&summary));
-}
-
-fn add_nodes(tree: &mut DataTree, p: &Parser, parent: DataTreeNode, nodes: &[usize], path: &mut Vec<u8>) {
-    let steps = p.path_steps(nodes);
-    let path_len = path.len();
-    for (i, &child) in nodes.iter().enumerate() {
-        match p.nodes[child].kind {
-            XmlType::Element => {
-                let step = steps[i].as_deref().unwrap_or_default();
-                path.extend_from_slice(step);
-                add_element(tree, p, parent, child, step, path);
-                path.truncate(path_len);
+    fn add_nodes(&mut self, p: &Parser, parent: DataTreeNode, nodes: &[usize], path: &mut Vec<u8>) {
+        let steps = p.path_steps(nodes);
+        let path_len = path.len();
+        for (i, &child) in nodes.iter().enumerate() {
+            match p.nodes[child].kind {
+                XmlType::Element => {
+                    let step = steps[i].as_deref().unwrap_or_default();
+                    path.extend_from_slice(step);
+                    self.add_element(p, parent, child, step, path);
+                    path.truncate(path_len);
+                }
+                XmlType::Text | XmlType::Cdata => {
+                    let key: &[u8] = if p.nodes[child].kind == XmlType::Text { b"#text" } else { b"#cdata" };
+                    let row = self.add(parent, DataKind::Value, Some(key), Some(path));
+                    self.set_text_value(p, row, child);
+                }
+                XmlType::Comment => {
+                    let row = self.add(parent, DataKind::Value, Some(b"#comment"), Some(path));
+                    self.set_value(row, p.node_slice(child), PreviewStyle::Comment);
+                }
+                _ => {}
             }
-            XmlType::Text | XmlType::Cdata => {
-                let key: &[u8] = if p.nodes[child].kind == XmlType::Text { b"#text" } else { b"#cdata" };
-                let row = tree.add(parent, DataKind::Value, Some(key), Some(path));
-                set_text_value(tree, p, row, child);
-            }
-            XmlType::Comment => {
-                let row = tree.add(parent, DataKind::Value, Some(b"#comment"), Some(path));
-                tree.set_value(row, p.node_slice(child), PreviewStyle::Comment);
-            }
-            _ => {}
         }
     }
 }
@@ -941,8 +947,8 @@ pub fn xml_view_build_tree(
         let mut path = Vec::with_capacity(1 + name.len());
         path.push(b'/');
         path.extend_from_slice(name);
-        add_attributes(&mut tree, &p, root, idx, &mut path);
-        add_nodes(&mut tree, &p, root, &p.nodes[idx].children, &mut path);
+        tree.add_attributes(&p, root, idx, &mut path);
+        tree.add_nodes(&p, root, &p.nodes[idx].children, &mut path);
         if p.nodes[idx].cut {
             tree.set_cut(root);
         }

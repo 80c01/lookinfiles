@@ -6,14 +6,17 @@ use crate::formats::zip_reader::ZipReader;
 use crate::glib;
 use std::collections::HashMap;
 
-fn local(name: &[u8]) -> &[u8] {
+/// The local part of an element or attribute name ("w:p" -> "p")
+pub fn xml_local(name: &[u8]) -> &[u8] {
     match name.iter().rposition(|&c| c == b':') {
         Some(i) => &name[i + 1..],
         None => name,
     }
 }
 
-fn resolve(base_dir: &[u8], target: &[u8]) -> Vec<u8> {
+/// A target relative to a directory of the archive, "." and ".." resolved
+/// and %-escapes decoded
+pub fn xml_resolve(base_dir: &[u8], target: &[u8]) -> Vec<u8> {
     let joined = if target.first() == Some(&b'/') {
         target[1..].to_vec()
     } else if base_dir.is_empty() {
@@ -59,76 +62,66 @@ fn uri_unescape(s: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn dirname(part: &[u8]) -> &[u8] {
+/// The directory of a part ("" at the top)
+pub fn xml_dirname(part: &[u8]) -> &[u8] {
     match part.iter().rposition(|&c| c == b'/') {
         Some(i) => &part[..i],
         None => b"",
     }
 }
 
-/// The local part of an element or attribute name ("w:p" -> "p")
-pub fn xml_local(name: &[u8]) -> &[u8] {
-    local(name)
-}
-
 /// The value of the attribute whose local name is want
 pub fn xml_attr<'a>(attrs: &[(&'a [u8], &'a [u8])], want: &[u8]) -> Option<&'a [u8]> {
-    attrs.iter().find(|(n, _)| local(n) == want).map(|&(_, v)| v)
+    attrs.iter().find(|(n, _)| xml_local(n) == want).map(|&(_, v)| v)
 }
 
-/// A target relative to a directory of the archive, "." and ".." resolved
-/// and %-escapes decoded
-pub fn xml_resolve(base_dir: &[u8], target: &[u8]) -> Vec<u8> {
-    resolve(base_dir, target)
-}
-
-/// The directory of a part ("" at the top)
-pub fn xml_dirname(part: &[u8]) -> &[u8] {
-    dirname(part)
-}
-
-/// Parses an XML part of an archive (a UTF-8 BOM skipped) through a
-/// handler: Ok(false) when the part is optional and absent
-pub fn zip_xml_read(
-    zip: &ZipReader,
-    part: &[u8],
-    max_size: usize,
-    optional: bool,
-    handler: &mut dyn glib::MarkupHandler,
-) -> Result<bool, ::glib::Error> {
-    if optional && !zip.has(part) {
-        return Ok(false);
+impl ZipReader {
+    /// Parses an XML part of an archive (a UTF-8 BOM skipped) through a
+    /// handler: Ok(false) when the part is optional and absent
+    pub fn read_xml(
+        &self,
+        part: &[u8],
+        max_size: usize,
+        optional: bool,
+        handler: &mut dyn glib::MarkupHandler,
+    ) -> Result<bool, ::glib::Error> {
+        if optional && !self.has(part) {
+            return Ok(false);
+        }
+        let data = self.read(part, max_size)?;
+        let xml = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data);
+        glib::markup_parse(xml, 0, handler)?;
+        Ok(true)
     }
-    let data = zip.read(part, max_size)?;
-    let xml = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data);
-    glib::markup_parse(xml, 0, handler)?;
-    Ok(true)
-}
 
-/// The relationships of a part (its _rels/<file>.rels): Id -> target part,
-/// the external ones left out
-pub fn zip_xml_rels(zip: &ZipReader, part: &[u8]) -> HashMap<Vec<u8>, Vec<u8>> {
-    struct Rels<'a> {
-        rels: HashMap<Vec<u8>, Vec<u8>>,
-        dir: &'a [u8],
-    }
-    impl glib::MarkupHandler for Rels<'_> {
-        fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> glib::MarkupFlow {
-            if local(name) == b"Relationship" {
-                if let (Some(id), Some(target)) = (xml_attr(attrs, b"Id"), xml_attr(attrs, b"Target")) {
-                    if xml_attr(attrs, b"TargetMode") != Some(b"External") {
-                        self.rels.insert(id.to_vec(), resolve(self.dir, target));
+    /// The relationships of a part (its _rels/<file>.rels): Id -> target part,
+    /// the external ones left out
+    pub fn read_rels(&self, part: &[u8]) -> HashMap<Vec<u8>, Vec<u8>> {
+        struct Rels<'a> {
+            rels: HashMap<Vec<u8>, Vec<u8>>,
+            dir: &'a [u8],
+        }
+        impl glib::MarkupHandler for Rels<'_> {
+            fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> glib::MarkupFlow {
+                if xml_local(name) == b"Relationship" {
+                    if let (Some(id), Some(target)) = (xml_attr(attrs, b"Id"), xml_attr(attrs, b"Target")) {
+                        if xml_attr(attrs, b"TargetMode") != Some(b"External") {
+                            self.rels.insert(id.to_vec(), xml_resolve(self.dir, target));
+                        }
                     }
                 }
+                glib::MarkupFlow::Go
             }
-            glib::MarkupFlow::Go
         }
+        let dir = xml_dirname(part);
+        let file = &part[dir.len() + !dir.is_empty() as usize..];
+        let rels_part = if dir.is_empty() {
+            [b"_rels/", file, b".rels"].concat()
+        } else {
+            [dir, b"/_rels/", file, b".rels"].concat()
+        };
+        let mut r = Rels { rels: HashMap::new(), dir };
+        let _ = self.read_xml(&rels_part, 4 * 1024 * 1024, true, &mut r);
+        r.rels
     }
-    let dir = dirname(part);
-    let file = &part[dir.len() + !dir.is_empty() as usize..];
-    let rels_part =
-        if dir.is_empty() { [b"_rels/", file, b".rels"].concat() } else { [dir, b"/_rels/", file, b".rels"].concat() };
-    let mut r = Rels { rels: HashMap::new(), dir };
-    let _ = zip_xml_read(zip, &rels_part, 4 * 1024 * 1024, true, &mut r);
-    r.rels
 }
