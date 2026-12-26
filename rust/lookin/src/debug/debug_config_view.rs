@@ -116,79 +116,87 @@ fn save_pending() {
     save_now();
 }
 
-/// Change the configuration of the project shown (none: nothing done);
-/// whether there was one
-fn with_config(v: &View, change: impl FnOnce(&mut DebugConfig)) -> bool {
-    let Some(s) = store() else { return false };
-    let Some(root) = v.root.borrow().clone() else { return false };
-    change(s.borrow_mut().get(&String::from_utf8_lossy(&root)));
-    true
-}
-
-fn field_slot(c: &mut DebugConfig, f: Field) -> &mut String {
-    match f {
-        Field::Program => &mut c.program,
-        Field::Module => &mut c.module,
-        Field::Args => &mut c.args,
-        Field::Cwd => &mut c.cwd,
-        Field::Env => &mut c.env,
-        Field::Python => &mut c.python,
+impl View {
+    /// Change the configuration of the project shown (none: nothing done);
+    /// whether there was one
+    fn with_config(&self, change: impl FnOnce(&mut DebugConfig)) -> bool {
+        let Some(s) = store() else { return false };
+        let Some(root) = self.root.borrow().clone() else { return false };
+        change(s.borrow_mut().get(&String::from_utf8_lossy(&root)));
+        true
     }
 }
 
-/// The field's text can be used (its quotes close, its pairs are pairs)
-fn field_valid(f: Field, text: &str) -> bool {
-    match f {
-        Field::Args => debug_config_split_args(text).is_ok(),
-        Field::Env => debug_config_split_env(text).is_ok(),
-        _ => true,
-    }
-}
-
-fn on_entry_changed(v: &View, f: Field, entry: &gtk4::Entry) {
-    let value = entry.text().to_string();
-    if field_valid(f, &value) {
-        entry.remove_css_class("error");
-    } else {
-        entry.add_css_class("error");
-    }
-    if v.loading.get() {
-        return;
-    }
-    let mut changed = false;
-    with_config(v, |c| {
-        let slot = field_slot(c, f);
-        if *slot != value {
-            *slot = value.clone();
-            changed = true;
+impl DebugConfig {
+    fn slot(&mut self, f: Field) -> &mut String {
+        match f {
+            Field::Program => &mut self.program,
+            Field::Module => &mut self.module,
+            Field::Args => &mut self.args,
+            Field::Cwd => &mut self.cwd,
+            Field::Env => &mut self.env,
+            Field::Python => &mut self.python,
         }
-    });
-    if !changed {
-        return;
     }
-    if f == Field::Module {
-        // A module is run instead of the script
-        v.entries[Field::Program as usize].set_sensitive(value.is_empty());
-    }
-    save_soon(v.app);
 }
 
-fn on_check_toggled(v: &View, check: &gtk4::CheckButton) {
-    if v.loading.get() {
-        return;
-    }
-    let on = check.is_active();
-    let known = with_config(v, |c| {
-        if check == &v.stop_on_entry {
-            c.stop_on_entry = on;
-        } else if check == &v.build_first {
-            c.build_first = on;
-        } else if check == &v.just_my_code {
-            c.just_my_code = on;
+impl Field {
+    /// The field's text can be used (its quotes close, its pairs are pairs)
+    fn is_valid(self, text: &str) -> bool {
+        match self {
+            Field::Args => debug_config_split_args(text).is_ok(),
+            Field::Env => debug_config_split_env(text).is_ok(),
+            _ => true,
         }
-    });
-    if known {
-        save_soon(v.app);
+    }
+}
+
+impl View {
+    fn on_entry_changed(&self, f: Field, entry: &gtk4::Entry) {
+        let value = entry.text().to_string();
+        if f.is_valid(&value) {
+            entry.remove_css_class("error");
+        } else {
+            entry.add_css_class("error");
+        }
+        if self.loading.get() {
+            return;
+        }
+        let mut changed = false;
+        self.with_config(|c| {
+            let slot = c.slot(f);
+            if *slot != value {
+                *slot = value.clone();
+                changed = true;
+            }
+        });
+        if !changed {
+            return;
+        }
+        if f == Field::Module {
+            // A module is run instead of the script
+            self.entries[Field::Program as usize].set_sensitive(value.is_empty());
+        }
+        save_soon(self.app);
+    }
+
+    fn on_check_toggled(&self, check: &gtk4::CheckButton) {
+        if self.loading.get() {
+            return;
+        }
+        let on = check.is_active();
+        let known = self.with_config(|c| {
+            if check == &self.stop_on_entry {
+                c.stop_on_entry = on;
+            } else if check == &self.build_first {
+                c.build_first = on;
+            } else if check == &self.just_my_code {
+                c.just_my_code = on;
+            }
+        });
+        if known {
+            save_soon(self.app);
+        }
     }
 }
 
@@ -247,35 +255,39 @@ fn python_scripts(root: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-fn on_program_extra(v: &View, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    let Some(root) = v.root.borrow().clone() else { return out };
-    if v.programs.borrow().is_none() {
-        let programs = if v.kind.get() == DebugKind::Python {
-            python_scripts(&root)
-        } else {
-            debug_launch_programs(Some(&root), MAX_FOUND).iter().map(|p| shown_path(&root, p)).collect()
-        };
-        v.programs.replace(Some(programs));
+impl View {
+    fn on_program_extra(&self, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        let Some(root) = self.root.borrow().clone() else { return out };
+        if self.programs.borrow().is_none() {
+            let programs = if self.kind.get() == DebugKind::Python {
+                python_scripts(&root)
+            } else {
+                debug_launch_programs(Some(&root), MAX_FOUND).iter().map(|p| shown_path(&root, p)).collect()
+            };
+            self.programs.replace(Some(programs));
+        }
+        add_found(text, is_path, &mut out, self.programs.borrow().as_deref().unwrap_or_default());
+        out
     }
-    add_found(text, is_path, &mut out, v.programs.borrow().as_deref().unwrap_or_default());
-    out
 }
 
 fn choices_file() -> Vec<u8> {
     g::build_filename(&g::path_bytes(&crate::core::app_paths::app_config_path()), b"jupyter.ini")
 }
 
-fn on_python_extra(v: &View, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    let Some(root) = v.root.borrow().clone() else { return out };
-    if v.pythons.borrow().is_none() {
-        let path = std::env::var_os("PATH").map(|p| g::path_bytes(std::path::Path::new(&p)).into_owned());
-        let found = ipynb_python::found(Some(&root), Some(&home()), path.as_deref());
-        v.pythons.replace(Some(found.iter().map(|p| shown_path(&root, p)).collect()));
+impl View {
+    fn on_python_extra(&self, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        let Some(root) = self.root.borrow().clone() else { return out };
+        if self.pythons.borrow().is_none() {
+            let path = std::env::var_os("PATH").map(|p| g::path_bytes(std::path::Path::new(&p)).into_owned());
+            let found = ipynb_python::found(Some(&root), Some(&home()), path.as_deref());
+            self.pythons.replace(Some(found.iter().map(|p| shown_path(&root, p)).collect()));
+        }
+        add_found(text, is_path, &mut out, self.pythons.borrow().as_deref().unwrap_or_default());
+        out
     }
-    add_found(text, is_path, &mut out, v.pythons.borrow().as_deref().unwrap_or_default());
-    out
 }
 
 // --- Showing a project ---
@@ -286,9 +298,11 @@ fn set_text(entry: &gtk4::Entry, text: &str) {
     }
 }
 
-fn show_field(v: &View, f: Field, shown: bool) {
-    v.labels[f as usize].set_visible(shown);
-    v.entries[f as usize].set_visible(shown);
+impl View {
+    fn show_field(&self, f: Field, shown: bool) {
+        self.labels[f as usize].set_visible(shown);
+        self.entries[f as usize].set_visible(shown);
+    }
 }
 
 /// The Python a Python program would get with no Python configured
@@ -301,85 +315,87 @@ fn automatic_python(root: &[u8], file: &[u8]) -> Vec<u8> {
     }
 }
 
-fn set_title(v: &View, extra: Option<&[u8]>) {
-    let mut m = format!("<b>{}</b>", glib::markup_escape_text(&tr("Configuration")));
-    if let Some(extra) = extra {
-        m.push_str("  ");
-        m.push_str(&glib::markup_escape_text(&String::from_utf8_lossy(extra)));
+impl View {
+    fn set_title(&self, extra: Option<&[u8]>) {
+        let mut m = format!("<b>{}</b>", glib::markup_escape_text(&tr("Configuration")));
+        if let Some(extra) = extra {
+            m.push_str("  ");
+            m.push_str(&glib::markup_escape_text(&String::from_utf8_lossy(extra)));
+        }
+        self.title.set_markup(&m);
     }
-    v.title.set_markup(&m);
-}
 
-fn show_empty(v: &View, why: &str) {
-    save_pending();
-    v.root.replace(None);
-    v.empty.set_text(why);
-    v.empty.set_visible(true);
-    v.grid.set_visible(false);
-    set_title(v, None);
-}
-
-fn refresh(v: &View) {
-    let path = editor_current_tab(v.app).and_then(|t| t.path.get());
-    let Some(path) = path else {
-        show_empty(v, &tr("Open a file of the program to debug: its project's configuration shows here."));
-        return;
-    };
-    if vfs_is_remote(&path) {
-        show_empty(v, &tr("Debugging on a remote machine is not supported yet"));
-        return;
-    }
-    let kind = debug_launch_kind(&path);
-    if kind == DebugKind::None {
-        show_empty(v, &tr("No debugger for this kind of file"));
-        return;
-    }
-    let (Some(root), Some(s)) = (code_index_project_root(&path), store()) else {
-        show_empty(v, &tr("Open a file of the program to debug: its project's configuration shows here."));
-        return;
-    };
-    if v.root.borrow().as_deref() != Some(&root[..]) || kind != v.kind.get() {
+    fn show_empty(&self, why: &str) {
         save_pending();
-        v.programs.replace(None);
-        v.pythons.replace(None);
+        self.root.replace(None);
+        self.empty.set_text(why);
+        self.empty.set_visible(true);
+        self.grid.set_visible(false);
+        self.set_title(None);
     }
-    v.root.replace(Some(root.clone()));
-    v.kind.set(kind);
-    let python = kind == DebugKind::Python;
-    let mut c = s.borrow_mut().get(&String::from_utf8_lossy(&root)).clone();
 
-    set_title(v, Some(g::basename(&root)));
-    v.title.set_tooltip_text(Some(&String::from_utf8_lossy(&root)));
+    fn refresh(&self) {
+        let path = editor_current_tab(self.app).and_then(|t| t.path.get());
+        let Some(path) = path else {
+            self.show_empty(&tr("Open a file of the program to debug: its project's configuration shows here."));
+            return;
+        };
+        if vfs_is_remote(&path) {
+            self.show_empty(&tr("Debugging on a remote machine is not supported yet"));
+            return;
+        }
+        let kind = debug_launch_kind(&path);
+        if kind == DebugKind::None {
+            self.show_empty(&tr("No debugger for this kind of file"));
+            return;
+        }
+        let (Some(root), Some(s)) = (code_index_project_root(&path), store()) else {
+            self.show_empty(&tr("Open a file of the program to debug: its project's configuration shows here."));
+            return;
+        };
+        if self.root.borrow().as_deref() != Some(&root[..]) || kind != self.kind.get() {
+            save_pending();
+            self.programs.replace(None);
+            self.pythons.replace(None);
+        }
+        self.root.replace(Some(root.clone()));
+        self.kind.set(kind);
+        let python = kind == DebugKind::Python;
+        let mut c = s.borrow_mut().get(&String::from_utf8_lossy(&root)).clone();
 
-    v.loading.set(true);
-    for f in FIELDS {
-        set_text(&v.entries[f as usize], field_slot(&mut c, f));
+        self.set_title(Some(g::basename(&root)));
+        self.title.set_tooltip_text(Some(&String::from_utf8_lossy(&root)));
+
+        self.loading.set(true);
+        for f in FIELDS {
+            set_text(&self.entries[f as usize], c.slot(f));
+        }
+        self.stop_on_entry.set_active(c.stop_on_entry);
+        self.build_first.set_active(c.build_first);
+        self.just_my_code.set_active(c.just_my_code);
+        self.loading.set(false);
+
+        self.labels[Field::Program as usize].set_text(if python { tr("Script") } else { tr("Program") }.as_str());
+        let file = g::basename(&path);
+        let placeholder = if python {
+            g::printf(&tr("The file of the tab (%s)"), &[Arg::S(file)])
+        } else {
+            tr("Asked at the first F5").as_bytes().to_vec()
+        };
+        let program = &self.entries[Field::Program as usize];
+        program.set_placeholder_text(Some(&String::from_utf8_lossy(&placeholder)));
+        program.set_sensitive(!python || c.module.is_empty());
+        if python {
+            let text = g::printf(&tr("Automatic (%s)"), &[Arg::S(&automatic_python(&root, &path))]);
+            self.entries[Field::Python as usize].set_placeholder_text(Some(&String::from_utf8_lossy(&text)));
+        }
+        self.show_field(Field::Module, python);
+        self.show_field(Field::Python, python);
+        self.build_first.set_visible(!python);
+        self.just_my_code.set_visible(python);
+        self.empty.set_visible(false);
+        self.grid.set_visible(true);
     }
-    v.stop_on_entry.set_active(c.stop_on_entry);
-    v.build_first.set_active(c.build_first);
-    v.just_my_code.set_active(c.just_my_code);
-    v.loading.set(false);
-
-    v.labels[Field::Program as usize].set_text(if python { tr("Script") } else { tr("Program") }.as_str());
-    let file = g::basename(&path);
-    let placeholder = if python {
-        g::printf(&tr("The file of the tab (%s)"), &[Arg::S(file)])
-    } else {
-        tr("Asked at the first F5").as_bytes().to_vec()
-    };
-    let program = &v.entries[Field::Program as usize];
-    program.set_placeholder_text(Some(&String::from_utf8_lossy(&placeholder)));
-    program.set_sensitive(!python || c.module.is_empty());
-    if python {
-        let text = g::printf(&tr("Automatic (%s)"), &[Arg::S(&automatic_python(&root, &path))]);
-        v.entries[Field::Python as usize].set_placeholder_text(Some(&String::from_utf8_lossy(&text)));
-    }
-    show_field(v, Field::Module, python);
-    show_field(v, Field::Python, python);
-    v.build_first.set_visible(!python);
-    v.just_my_code.set_visible(python);
-    v.empty.set_visible(false);
-    v.grid.set_visible(true);
 }
 
 fn view_of(widget: &gtk4::Widget) -> Option<Rc<View>> {
@@ -394,7 +410,7 @@ fn view_of(widget: &gtk4::Widget) -> Option<Rc<View>> {
 /// section also does it when it is shown or unfolded)
 pub fn debug_config_view_refresh(view: &gtk4::Widget) {
     if let Some(v) = view_of(view) {
-        refresh(&v);
+        v.refresh();
     }
 }
 
@@ -511,7 +527,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
             weak,
             move |e| {
                 if let Some(v) = weak.upgrade() {
-                    on_entry_changed(&v, f, e);
+                    v.on_entry_changed(f, e);
                 }
             }
         ));
@@ -522,7 +538,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
             weak,
             move |c| {
                 if let Some(v) = weak.upgrade() {
-                    on_check_toggled(&v, c);
+                    v.on_check_toggled(c);
                 }
             }
         ));
@@ -534,17 +550,17 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         Rc::new(move |text, is_path| weak.upgrade().map_or_else(Vec::new, |v| f(&v, text, is_path)))
     };
     path_suggest::attach(entry(Field::Program), PathSuggest::Programs);
-    path_suggest::set_extra(entry(Field::Program), Some(extra(on_program_extra)));
+    path_suggest::set_extra(entry(Field::Program), Some(extra(View::on_program_extra)));
     path_suggest::attach(entry(Field::Cwd), PathSuggest::Folders);
     path_suggest::attach(entry(Field::Python), PathSuggest::Programs);
-    path_suggest::set_extra(entry(Field::Python), Some(extra(on_python_extra)));
+    path_suggest::set_extra(entry(Field::Python), Some(extra(View::on_python_extra)));
 
     VIEWS.with(|views| views.borrow_mut().push((expander.upcast_ref::<gtk4::Widget>().downgrade(), weak.clone())));
     // The section owns its state: this handler holds it, dropped with the
     // section's handlers
     expander.connect_expanded_notify(move |e| {
         if e.is_expanded() {
-            refresh(&v);
+            v.refresh();
         }
     });
     expander.connect_map(glib::clone!(
@@ -552,12 +568,12 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         weak,
         move |_| {
             if let Some(v) = weak.upgrade() {
-                refresh(&v);
+                v.refresh();
             }
         }
     ));
     if let Some(v) = weak.upgrade() {
-        show_empty(&v, "");
+        v.show_empty("");
     }
     expander.upcast()
 }

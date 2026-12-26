@@ -108,37 +108,39 @@ fn found(args: &[&[u8]], label: &[u8], adapter: DebugAdapter) -> DebugAdapterFou
     }
 }
 
-/// The adapter of a kind of file (DebugAdapter::None when none is found)
-pub fn debug_launch_adapter(kind: DebugKind, find: DebugFindFunc) -> DebugAdapterFound {
-    if kind == DebugKind::Python {
-        for python in [b"python3".as_slice(), b"python"] {
-            if let Some(py) = find(python) {
-                return found(&[&py, b"-m", b"debugpy.adapter"], b"debugpy", DebugAdapter::Debugpy);
+impl DebugKind {
+    /// The adapter of a kind of file (DebugAdapter::None when none is found)
+    pub fn adapter(self, find: DebugFindFunc) -> DebugAdapterFound {
+        if self == DebugKind::Python {
+            for python in [b"python3".as_slice(), b"python"] {
+                if let Some(py) = find(python) {
+                    return found(&[&py, b"-m", b"debugpy.adapter"], b"debugpy", DebugAdapter::Debugpy);
+                }
             }
+            return DebugAdapterFound::default();
         }
-        return DebugAdapterFound::default();
-    }
-    if kind != DebugKind::Native {
-        return DebugAdapterFound::default();
-    }
-    const LLDBS: [&[u8]; 2] = [b"lldb-dap", b"lldb-vscode"];
-    for lldb in LLDBS {
-        if let Some(p) = find(lldb) {
-            return found(&[&p], lldb, DebugAdapter::Lldb);
+        if self != DebugKind::Native {
+            return DebugAdapterFound::default();
         }
-    }
-    // Debian and Ubuntu name it after its LLVM version only
-    for v in (14..=30).rev() {
+        const LLDBS: [&[u8]; 2] = [b"lldb-dap", b"lldb-vscode"];
         for lldb in LLDBS {
-            let versioned = [lldb, format!("-{v}").as_bytes()].concat();
-            if let Some(p) = find(&versioned) {
-                return found(&[&p], &versioned, DebugAdapter::Lldb);
+            if let Some(p) = find(lldb) {
+                return found(&[&p], lldb, DebugAdapter::Lldb);
             }
         }
-    }
-    match find(b"gdb") {
-        Some(gdb) => found(&[&gdb, b"-i", b"dap", b"-q"], b"gdb", DebugAdapter::Gdb),
-        None => DebugAdapterFound::default(),
+        // Debian and Ubuntu name it after its LLVM version only
+        for v in (14..=30).rev() {
+            for lldb in LLDBS {
+                let versioned = [lldb, format!("-{v}").as_bytes()].concat();
+                if let Some(p) = find(&versioned) {
+                    return found(&[&p], &versioned, DebugAdapter::Lldb);
+                }
+            }
+        }
+        match find(b"gdb") {
+            Some(gdb) => found(&[&gdb, b"-i", b"dap", b"-q"], b"gdb", DebugAdapter::Gdb),
+            None => DebugAdapterFound::default(),
+        }
     }
 }
 
@@ -202,39 +204,42 @@ fn append_env(s: &mut Vec<u8>, adapter: DebugAdapter, env: &[Vec<u8>]) {
     s.push(b'}');
 }
 
-/// The arguments of the launch request of an adapter
-pub fn debug_launch_arguments(adapter: DebugAdapter, l: &DebugLaunch) -> Vec<u8> {
-    let mut s = b"{".to_vec();
-    match adapter {
-        DebugAdapter::Lldb => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\","),
-        DebugAdapter::Debugpy => {
-            s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\",")
+impl DebugAdapter {
+    /// The arguments of the launch request of an adapter
+    pub fn arguments(self, l: &DebugLaunch) -> Vec<u8> {
+        let mut s = b"{".to_vec();
+        match self {
+            DebugAdapter::Lldb => {
+                s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\",")
+            }
+            DebugAdapter::Debugpy => {
+                s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\",")
+            }
+            _ => {}
         }
-        _ => {}
-    }
-    match l.module {
-        Some(module) if adapter == DebugAdapter::Debugpy && !module.is_empty() => {
-            s.extend_from_slice(b"\"module\":");
-            s.extend(json_string(module.as_bytes()));
+        match l.module {
+            Some(module) if self == DebugAdapter::Debugpy && !module.is_empty() => {
+                s.extend_from_slice(b"\"module\":");
+                s.extend(json_string(module.as_bytes()));
+            }
+            _ => {
+                s.extend_from_slice(b"\"program\":");
+                s.extend(json_string(l.program));
+            }
         }
-        _ => {
-            s.extend_from_slice(b"\"program\":");
-            s.extend(json_string(l.program));
+        s.extend_from_slice(b",\"args\":");
+        append_strings(&mut s, l.args);
+        if let Some(cwd) = l.cwd {
+            s.extend_from_slice(b",\"cwd\":");
+            s.extend(json_string(cwd));
         }
-    }
-    s.extend_from_slice(b",\"args\":");
-    append_strings(&mut s, l.args);
-    if let Some(cwd) = l.cwd {
-        s.extend_from_slice(b",\"cwd\":");
-        s.extend(json_string(cwd));
-    }
-    append_env(&mut s, adapter, l.env);
-    if let (DebugAdapter::Debugpy, Some(python)) = (adapter, l.python) {
-        s.extend_from_slice(b",\"python\":");
-        s.extend(json_string(python));
-    }
-    let stop = if l.stop_on_entry { "true" } else { "false" };
-    let tail = match adapter {
+        append_env(&mut s, self, l.env);
+        if let (DebugAdapter::Debugpy, Some(python)) = (self, l.python) {
+            s.extend_from_slice(b",\"python\":");
+            s.extend(json_string(python));
+        }
+        let stop = if l.stop_on_entry { "true" } else { "false" };
+        let tail = match self {
         DebugAdapter::Gdb => format!(",\"stopAtBeginningOfMainSubprogram\":{stop}"),
         DebugAdapter::Debugpy => format!(
             ",\"stopOnEntry\":{stop},\"console\":\"internalConsole\",\"justMyCode\":{},\"redirectOutput\":true",
@@ -247,9 +252,10 @@ pub fn debug_launch_arguments(adapter: DebugAdapter, l: &DebugLaunch) -> Vec<u8>
         ),
         _ => format!(",\"stopOnEntry\":{stop}"),
     };
-    s.extend_from_slice(tail.as_bytes());
-    s.push(b'}');
-    s
+        s.extend_from_slice(tail.as_bytes());
+        s.push(b'}');
+        s
+    }
 }
 
 /// A configured Python made a program's path: a virtual environment's folder
@@ -311,7 +317,7 @@ pub fn debug_launch_python_adapter(python: Option<&[u8]>, find: DebugFindFunc) -
             debuggee: None,
         },
         None => {
-            let mut a = debug_launch_adapter(DebugKind::Python, find);
+            let mut a = DebugKind::Python.adapter(find);
             if a.adapter != DebugAdapter::None {
                 a.debuggee = python.map(<[u8]>::to_vec);
             }

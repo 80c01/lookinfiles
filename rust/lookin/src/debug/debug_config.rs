@@ -57,8 +57,10 @@ pub type DebugConfigShared = Rc<RefCell<DebugConfigStore>>;
 
 const STRING_KEYS: [&str; 6] = ["program", "args", "cwd", "env", "python", "module"];
 
-fn strings_mut(c: &mut DebugConfig) -> [&mut String; 6] {
-    [&mut c.program, &mut c.args, &mut c.cwd, &mut c.env, &mut c.python, &mut c.module]
+impl DebugConfig {
+    fn strings_mut(&mut self) -> [&mut String; 6] {
+        [&mut self.program, &mut self.args, &mut self.cwd, &mut self.env, &mut self.python, &mut self.module]
+    }
 }
 
 impl DebugConfigStore {
@@ -69,7 +71,7 @@ impl DebugConfigStore {
         if file.as_ref().is_some_and(|f| kf.load_from_file(f, glib::KeyFileFlags::NONE).is_ok()) {
             for root in kf.groups().iter() {
                 let mut c = DebugConfig::default();
-                for (field, key) in strings_mut(&mut c).into_iter().zip(STRING_KEYS) {
+                for (field, key) in c.strings_mut().into_iter().zip(STRING_KEYS) {
                     *field = kf.string(root, key).map(|v| v.to_string()).unwrap_or_default();
                 }
                 let get_bool = |key: &str, fallback: bool| kf.boolean(root, key).unwrap_or(fallback);

@@ -19,7 +19,7 @@ use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_is_remote;
-use crate::debug::dap_client::{dap_client_new, dap_client_request, DapClient};
+use crate::debug::dap_client::{dap_client_new, DapClient};
 use crate::debug::dap_protocol::{
     dap_args_disconnect, dap_args_evaluate, dap_args_initialize, dap_args_scopes, dap_args_set_breakpoints,
     dap_args_stack_trace, dap_args_thread, dap_args_variables, dap_parse_breakpoint_event, dap_parse_breakpoints,
@@ -35,8 +35,8 @@ use crate::debug::debug_config_view::debug_config_view_set_store;
 use crate::debug::debug_launch::DebugAdapter;
 use crate::debug::debug_launch::DebugKind;
 use crate::debug::debug_launch::{
-    debug_find_in_path, debug_launch_adapter, debug_launch_arguments, debug_launch_kind, debug_launch_programs,
-    debug_launch_python, debug_launch_python_adapter, DebugLaunch,
+    debug_find_in_path, debug_launch_kind, debug_launch_programs, debug_launch_python, debug_launch_python_adapter,
+    DebugLaunch,
 };
 use crate::debug::debug_tab::DebugAction;
 use crate::debug::debug_tab::DebugOutput;
@@ -181,34 +181,22 @@ fn root_text(root: Option<&[u8]>) -> String {
     String::from_utf8_lossy(root.unwrap_or_default()).into_owned()
 }
 
-/// g_file_test() of a path
-fn file_test(path: &[u8], test: i32) -> bool {
-    ipynb_python::file_test(path, test)
-}
-
 /// A message of the debugger (the window's notice: the editor modes call
 /// the debugger, it does not call them back)
 fn msg_tab(app: App, text: &str) {
     notice(app, Some(text.as_bytes()), false);
 }
 
-/// debug_tab_append() of the session
-fn append(s: &DebugSession, text: &[u8], kind: DebugOutput) {
-    debug_tab_append(s.app, text, kind);
-}
-
-fn tr_cstr(msgid: &'static str) -> &'static str {
-    tr_static(msgid)
+impl DebugSession {
+    /// debug_tab_append() of the session
+    fn append(&self, text: &[u8], kind: DebugOutput) {
+        debug_tab_append(self.app, text, kind);
+    }
 }
 
 /// The path and the buffer of an editor tab
 fn tab_info(tab: &Tab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) {
     (tab.path.get(), tab.buffer.get())
-}
-
-/// The current editor tab
-fn current_tab(app: App) -> Option<Tab> {
-    editor_current_tab(app)
 }
 
 fn clamp(v: i32, low: i32, high: i32) -> i32 {
@@ -240,72 +228,74 @@ fn on_buffer_changed(app: App, buffer: &gtk4::TextBuffer) {
     }
 }
 
-fn buffer_path(s: &DebugSession, buffer: &gtk4::TextBuffer) -> Option<Vec<u8>> {
-    let want: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
-    let open = s.app.editors.borrow().clone(); // no borrow held in the loop
-    for t in open {
-        if t.buffer.ptr() == want {
-            return t.path.get();
+impl DebugSession {
+    fn buffer_path(&self, buffer: &gtk4::TextBuffer) -> Option<Vec<u8>> {
+        let want: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
+        let open = self.app.editors.borrow().clone(); // no borrow held in the loop
+        for t in open {
+            if t.buffer.ptr() == want {
+                return t.path.get();
+            }
         }
+        None
     }
-    None
-}
 
-/// Put the marks of the breakpoints of buffer's file in it (once)
-fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
-    let attached = ATTACHED.with(|a| {
-        let mut a = a.borrow_mut();
-        a.retain(|w| w.upgrade().is_some());
-        a.iter().any(|w| w.upgrade().as_ref() == Some(buffer))
-    });
-    if attached {
-        return;
-    }
-    let Some(path) = buffer_path(s, buffer) else { return };
-    ATTACHED.with(|a| a.borrow_mut().push(buffer.downgrade()));
-    let app = s.app;
-    buffer.connect_changed(move |b| on_buffer_changed(app, b));
-    let canon = crate::glib::canonicalize_filename(&path, None);
-    let lines: Vec<(usize, i32)> = s
-        .breakpoints
-        .borrow()
-        .iter()
-        .enumerate()
-        .filter(|(_, bp)| bp.buffer.upgrade().is_none() && bp.path == canon)
-        .map(|(i, bp)| (i, bp.line))
-        .collect();
-    for (i, line) in lines {
-        let mark = line_mark(buffer, line);
-        if let Some(bp) = s.breakpoints.borrow_mut().get_mut(i) {
-            bp.buffer.set(Some(buffer));
-            bp.mark = Some(mark);
+    /// Put the marks of the breakpoints of buffer's file in it (once)
+    fn attach_buffer(&self, buffer: &gtk4::TextBuffer) {
+        let attached = ATTACHED.with(|a| {
+            let mut a = a.borrow_mut();
+            a.retain(|w| w.upgrade().is_some());
+            a.iter().any(|w| w.upgrade().as_ref() == Some(buffer))
+        });
+        if attached {
+            return;
+        }
+        let Some(path) = self.buffer_path(buffer) else { return };
+        ATTACHED.with(|a| a.borrow_mut().push(buffer.downgrade()));
+        let app = self.app;
+        buffer.connect_changed(move |b| on_buffer_changed(app, b));
+        let canon = crate::glib::canonicalize_filename(&path, None);
+        let lines: Vec<(usize, i32)> = self
+            .breakpoints
+            .borrow()
+            .iter()
+            .enumerate()
+            .filter(|(_, bp)| bp.buffer.upgrade().is_none() && bp.path == canon)
+            .map(|(i, bp)| (i, bp.line))
+            .collect();
+        for (i, line) in lines {
+            let mark = line_mark(buffer, line);
+            if let Some(bp) = self.breakpoints.borrow_mut().get_mut(i) {
+                bp.buffer.set(Some(buffer));
+                bp.mark = Some(mark);
+            }
         }
     }
-}
 
-fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: i32) -> DebugMarks {
-    let buffer = view.buffer();
-    attach_buffer(s, &buffer);
-    let mut marks = DebugMarks::empty();
-    for bp in s.breakpoints.borrow().iter() {
-        if !bp.in_buffer(&buffer) || bp.line_now() != line + 1 {
-            continue;
+    fn gutter_marks(&self, view: &gtk4::TextView, line: i32) -> DebugMarks {
+        let buffer = view.buffer();
+        self.attach_buffer(&buffer);
+        let mut marks = DebugMarks::empty();
+        for bp in self.breakpoints.borrow().iter() {
+            if !bp.in_buffer(&buffer) || bp.line_now() != line + 1 {
+                continue;
+            }
+            marks |= DebugMarks::BREAKPOINT;
+            if !bp.verified {
+                marks |= DebugMarks::UNVERIFIED;
+            }
         }
-        marks |= DebugMarks::BREAKPOINT;
-        if !bp.verified {
-            marks |= DebugMarks::UNVERIFIED;
+        if self.cur_buffer.upgrade().as_ref() == Some(&buffer) && self.cur_line.get() == line + 1 {
+            marks |= DebugMarks::CURRENT;
         }
+        marks
     }
-    if s.cur_buffer.upgrade().as_ref() == Some(&buffer) && s.cur_line.get() == line + 1 {
-        marks |= DebugMarks::CURRENT;
-    }
-    marks
 }
 
 fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: i32) {
     let canon = crate::glib::canonicalize_filename(path, None);
     if let Some(buffer) = buffer {
-        attach_buffer(s, buffer);
+        s.attach_buffer(buffer);
     }
     let found = s.breakpoints.borrow().iter().position(|bp| bp.path == canon && bp.line_now() == line);
     match found {
@@ -336,7 +326,7 @@ fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: i32) {
 
 fn on_gutter_click(s: &S, view: &gtk4::TextView, line: i32) {
     let buffer = view.buffer();
-    if let Some(path) = buffer_path(s, &buffer) {
+    if let Some(path) = s.buffer_path(&buffer) {
         toggle_at(s, &path, Some(&buffer), line + 1);
     }
 }
@@ -352,38 +342,45 @@ pub fn debug_toggle_breakpoint(app: App, tab: Option<&Tab>) {
 
 // --- The current line ---
 
-fn clear_current(s: &DebugSession) {
-    if let Some(buffer) = s.cur_buffer.upgrade() {
-        let (a, b) = buffer.bounds();
-        buffer.remove_tag_by_name(CURRENT_TAG, &a, &b);
+impl DebugSession {
+    fn clear_current(&self) {
+        if let Some(buffer) = self.cur_buffer.upgrade() {
+            let (a, b) = buffer.bounds();
+            buffer.remove_tag_by_name(CURRENT_TAG, &a, &b);
+        }
+        self.cur_buffer.set(None);
+        self.cur_line.set(0);
+        diff_gutter::queue_draw_all();
     }
-    s.cur_buffer.set(None);
-    s.cur_line.set(0);
-    diff_gutter::queue_draw_all();
-}
 
-fn show_current(s: &DebugSession, tab: &Tab, line: i32) {
-    clear_current(s);
-    let (_, Some(buf)) = tab_info(tab) else { return };
-    if line <= 0 {
-        return;
+    fn show_current(&self, tab: &Tab, line: i32) {
+        self.clear_current();
+        let (_, Some(buf)) = tab_info(tab) else { return };
+        if line <= 0 {
+            return;
+        }
+        if buf.tag_table().lookup(CURRENT_TAG).is_none() {
+            text_tag_create(
+                &buf,
+                Some("debug-current-line"),
+                false,
+                &[("paragraph-background", TagVal::S("@highlight"))],
+            );
+        }
+        let lines = buf.line_count();
+        let a = buf.iter_at_line(clamp(line - 1, 0, lines - 1)).unwrap_or_else(|| buf.end_iter());
+        let mut b = a;
+        if !b.ends_line() {
+            b.forward_to_line_end();
+        }
+        if !b.is_end() {
+            b.forward_char();
+        }
+        buf.apply_tag_by_name(CURRENT_TAG, &a, &b);
+        self.cur_buffer.set(Some(&buf));
+        self.cur_line.set(line);
+        diff_gutter::queue_draw_all();
     }
-    if buf.tag_table().lookup(CURRENT_TAG).is_none() {
-        text_tag_create(&buf, Some("debug-current-line"), false, &[("paragraph-background", TagVal::S("@highlight"))]);
-    }
-    let lines = buf.line_count();
-    let a = buf.iter_at_line(clamp(line - 1, 0, lines - 1)).unwrap_or_else(|| buf.end_iter());
-    let mut b = a;
-    if !b.ends_line() {
-        b.forward_to_line_end();
-    }
-    if !b.is_end() {
-        b.forward_char();
-    }
-    buf.apply_tag_by_name(CURRENT_TAG, &a, &b);
-    s.cur_buffer.set(Some(&buf));
-    s.cur_line.set(line);
-    diff_gutter::queue_draw_all();
 }
 
 // --- Requests ---
@@ -409,10 +406,10 @@ impl Req {
             _ => None,
         }
     }
-}
 
-fn req_current(r: &Req) -> bool {
-    r.s.running() && r.generation == r.s.generation.get()
+    fn is_current(&self) -> bool {
+        self.s.running() && self.generation == self.s.generation.get()
+    }
 }
 
 /// A request's answer handler: the answer (None: the adapter went), its Req
@@ -422,8 +419,7 @@ fn request(s: &S, command: &str, args: Option<String>, func: Answer, data: ReqDa
     let Some(client) = s.client.borrow().clone() else { return };
     let weak = Rc::downgrade(s);
     let generation = s.generation.get();
-    dap_client_request(
-        &client,
+    client.request(
         command,
         args.as_deref(),
         Some(Box::new(move |_c: &DapClient, msg: Option<&DapMessage>| {
@@ -434,25 +430,27 @@ fn request(s: &S, command: &str, args: Option<String>, func: Answer, data: ReqDa
     );
 }
 
-fn set_state(s: &DebugSession, state: DebugState, text: Option<&[u8]>) {
-    s.state.set(state);
-    debug_tab_set_state(s.app, state, text);
-}
+impl DebugSession {
+    fn set_state(&self, state: DebugState, text: Option<&[u8]>) {
+        self.state.set(state);
+        debug_tab_set_state(self.app, state, text);
+    }
 
-/// Inner::set_state() with the program as text
-fn set_state_program(s: &DebugSession, state: DebugState) {
-    let program = s.program.borrow().clone();
-    set_state(s, state, program.as_deref());
-}
+    /// Inner::set_state() with the program as text
+    fn set_program_state(&self, state: DebugState) {
+        let program = self.program.borrow().clone();
+        self.set_state(state, program.as_deref());
+    }
 
-fn report_failure(s: &DebugSession, msg: Option<&DapMessage>, what: &str) {
-    let message = msg.and_then(|m| m.message.as_deref()).filter(|m| !m.is_empty());
-    let why = match (msg, message) {
-        (None, _) => tr("the debug adapter ended"),
-        (_, Some(m)) => m.to_string(),
-        _ => tr("failed"),
-    };
-    append(s, format!("{}: {why}\n", what).as_bytes(), DebugOutput::Error);
+    fn report_failure(&self, msg: Option<&DapMessage>, what: &str) {
+        let message = msg.and_then(|m| m.message.as_deref()).filter(|m| !m.is_empty());
+        let why = match (msg, message) {
+            (None, _) => tr("the debug adapter ended"),
+            (_, Some(m)) => m.to_string(),
+            _ => tr("failed"),
+        };
+        self.append(format!("{}: {why}\n", what).as_bytes(), DebugOutput::Error);
+    }
 }
 
 // --- Ending ---
@@ -464,7 +462,7 @@ fn end_session(s: &S, why: Option<&str>) {
     if let Some(timeout) = s.stop_timeout.borrow_mut().take() {
         timeout.remove();
     }
-    clear_current(s);
+    s.clear_current();
     s.frames.borrow_mut().clear();
     s.thread_id.set(0);
     for bp in s.breakpoints.borrow_mut().iter_mut() {
@@ -472,17 +470,17 @@ fn end_session(s: &S, why: Option<&str>) {
     }
     diff_gutter::queue_draw_all();
     if let Some(why) = why {
-        append(s, format!("{}\n", why).as_bytes(), DebugOutput::Info);
+        s.append(format!("{}\n", why).as_bytes(), DebugOutput::Info);
     }
-    set_state(s, DebugState::Idle, None);
+    s.set_state(DebugState::Idle, None);
     if s.restart.replace(false) {
         launch(s);
     }
 }
 
 fn on_disconnected(_msg: Option<&DapMessage>, r: &Req) {
-    if req_current(r) {
-        end_session(&r.s, Some(tr_cstr("The debug session ended")));
+    if r.is_current() {
+        end_session(&r.s, Some(tr_static("The debug session ended")));
     }
 }
 
@@ -498,7 +496,7 @@ pub fn debug_stop(app: App) {
         let id = glib::timeout_add_local_once(Duration::from_millis(STOP_WAIT_MS), move || {
             let Some(s) = weak.upgrade() else { return };
             s.stop_timeout.borrow_mut().take(); // this one, done
-            end_session(&s, Some(tr_cstr("The debug session ended")));
+            end_session(&s, Some(tr_static("The debug session ended")));
         });
         s.stop_timeout.replace(Some(id));
     }
@@ -507,7 +505,7 @@ pub fn debug_stop(app: App) {
 // --- Stops: frames, scopes, variables ---
 
 fn on_variables(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     let ReqData::Store(store) = &r.data else { return };
@@ -522,7 +520,7 @@ fn on_variables(msg: Option<&DapMessage>, r: &Req) {
         ));
     }
     if vars.is_empty() {
-        let text = if msg.is_some_and(|m| !m.success) { tr_cstr("(not available)") } else { tr_cstr("(empty)") };
+        let text = if msg.is_some_and(|m| !m.success) { tr_static("(not available)") } else { tr_static("(empty)") };
         store.append(&DebugVar::new(text.as_bytes(), None, None, 0));
     }
 }
@@ -536,7 +534,7 @@ fn fetch(reference: i64, store: &gio::ListStore) {
 }
 
 fn on_scopes(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     let scopes = msg.filter(|m| m.success).and_then(|m| dap_parse_scopes(m.body())).unwrap_or_default();
@@ -549,22 +547,24 @@ fn on_scopes(msg: Option<&DapMessage>, r: &Req) {
     debug_tab_set_scopes(r.s.app, Some(&store));
 }
 
-/// A frame's file when it has one that exists
-fn frame_file(f: &DapFrame) -> Option<&str> {
-    f.path.as_deref().filter(|p| std::path::Path::new(p).exists())
+impl DapFrame {
+    /// A frame's file when it has one that exists
+    fn file(&self) -> Option<&str> {
+        self.path.as_deref().filter(|p| std::path::Path::new(p).exists())
+    }
 }
 
 fn show_frame(s: &S, index: u32) {
     let Some(f) = s.frames.borrow().get(index as usize).cloned() else { return };
     s.frame.set(index);
-    match frame_file(&f).filter(|_| f.line > 0) {
+    match f.file().filter(|_| f.line > 0) {
         Some(path) => {
             match editor_goto(s.app, path.as_bytes(), f.line - 1, 0) {
-                Some(tab) => show_current(s, &tab, f.line),
-                None => clear_current(s), // the file cannot be opened
+                Some(tab) => s.show_current(&tab, f.line),
+                None => s.clear_current(), // the file cannot be opened
             }
         }
-        None => clear_current(s),
+        None => s.clear_current(),
     }
     request(s, "scopes", Some(dap_args_scopes(f.id)), on_scopes, ReqData::None);
 }
@@ -575,40 +575,42 @@ fn select_frame(index: u32) {
     }
 }
 
-/// "name  file:line", or the name for a frame without a source
-fn frame_text(f: &DapFrame) -> String {
-    match &f.path {
-        None => f.name.clone(),
-        Some(path) => {
-            format!("{}  {}:{}", f.name, dap_path_basename(path), f.line)
+impl DapFrame {
+    /// "name  file:line", or the name for a frame without a source
+    fn text(&self) -> String {
+        match &self.path {
+            None => self.name.clone(),
+            Some(path) => {
+                format!("{}  {}:{}", self.name, dap_path_basename(path), self.line)
+            }
         }
     }
 }
 
 fn on_stack(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     let s = &r.s;
     let frames = msg.filter(|m| m.success).and_then(|m| dap_parse_stack(m.body())).unwrap_or_default();
     s.frames.replace(frames.clone());
     if frames.is_empty() {
-        report_failure(s, msg, tr_cstr("The call stack could not be read"));
+        s.report_failure(msg, tr_static("The call stack could not be read"));
         debug_tab_set_frames(s.app, &[], 0);
         return;
     }
-    let rows: Vec<String> = frames.iter().map(frame_text).collect();
+    let rows: Vec<String> = frames.iter().map(DapFrame::text).collect();
     // the first frame with a source shown (not a library)
-    let shown = frames.iter().position(|f| frame_file(f).is_some()).unwrap_or(0) as u32;
+    let shown = frames.iter().position(|f| f.file().is_some()).unwrap_or(0) as u32;
     let strs: Vec<&str> = rows.iter().map(String::as_str).collect();
     debug_tab_set_frames(s.app, &strs, shown);
     show_frame(s, shown);
-    let where_ = s.frames.borrow().get(shown as usize).map(frame_text).unwrap_or_default();
+    let where_ = s.frames.borrow().get(shown as usize).map(DapFrame::text).unwrap_or_default();
     let reason = match r.text() {
         None => where_,
         Some(why) => format!("{where_} ({})", String::from_utf8_lossy(why)),
     };
-    set_state(s, DebugState::Stopped, Some(reason.as_bytes()));
+    s.set_state(DebugState::Stopped, Some(reason.as_bytes()));
 }
 
 fn ask_stack(s: &S, reason: Option<&[u8]>) {
@@ -617,7 +619,7 @@ fn ask_stack(s: &S, reason: Option<&[u8]>) {
 }
 
 fn on_threads(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     let threads = msg.filter(|m| m.success).and_then(|m| dap_parse_threads(m.body())).unwrap_or_default();
@@ -643,11 +645,11 @@ fn on_stopped(s: &S, body: Option<&JsonValue>) {
 // --- Running ---
 
 fn on_resumed(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     if !msg.is_some_and(|m| m.success) {
-        report_failure(&r.s, msg, tr_cstr("The program could not go on"));
+        r.s.report_failure(msg, tr_static("The program could not go on"));
     }
 }
 
@@ -656,13 +658,9 @@ fn resume(s: &S, command: &str) {
         return;
     }
     request(s, command, Some(dap_args_thread(s.thread_id.get())), on_resumed, ReqData::None);
-    set_state_program(s, DebugState::Running);
-    clear_current(s);
+    s.set_program_state(DebugState::Running);
+    s.clear_current();
     debug_tab_set_scopes(s.app, None);
-}
-
-fn on_paused(msg: Option<&DapMessage>, r: &Req) {
-    on_resumed(msg, r);
 }
 
 fn pause_program(s: &S) {
@@ -670,19 +668,19 @@ fn pause_program(s: &S) {
         return;
     }
     let thread = if s.thread_id.get() > 0 { s.thread_id.get() } else { 1 };
-    request(s, "pause", Some(dap_args_thread(thread)), on_paused, ReqData::None);
+    request(s, "pause", Some(dap_args_thread(thread)), on_resumed, ReqData::None);
 }
 
 fn on_evaluated(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     let Some(msg) = msg.filter(|m| m.success) else {
-        report_failure(&r.s, msg, tr_cstr("Not evaluated"));
+        r.s.report_failure(msg, tr_static("Not evaluated"));
         return;
     };
     let (result, _) = dap_parse_evaluate(msg.body());
-    append(&r.s, format!("{}\n", result.unwrap_or_default()).as_bytes(), DebugOutput::Result);
+    r.s.append(format!("{}\n", result.unwrap_or_default()).as_bytes(), DebugOutput::Result);
 }
 
 fn evaluate(expression: &str) {
@@ -709,20 +707,20 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
         return;
     }
     if s.pending.borrow().is_some() {
-        msg_tab(app, tr_cstr("Building before debugging…"));
+        msg_tab(app, tr_static("Building before debugging…"));
         return;
     }
     let Some((tab, path)) = tab.and_then(|t| Some((t, tab_info(t).0?))) else {
-        msg_tab(app, tr_cstr("Open a file of the program to debug, then F5"));
+        msg_tab(app, tr_static("Open a file of the program to debug, then F5"));
         return;
     };
     if vfs_is_remote(&path) {
-        msg_tab(app, tr_cstr("Debugging on a remote machine is not supported yet"));
+        msg_tab(app, tr_static("Debugging on a remote machine is not supported yet"));
         return;
     }
     let kind = debug_launch_kind(&path);
     if kind == DebugKind::None {
-        msg_tab(app, tr_cstr("No debugger for this kind of file"));
+        msg_tab(app, tr_static("No debugger for this kind of file"));
         return;
     }
     let root = code_index_project_root(&path);
@@ -730,9 +728,9 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
         start_python(&s, tab, &path, root);
         return;
     }
-    let found = debug_launch_adapter(kind, &debug_find_in_path);
+    let found = kind.adapter(&debug_find_in_path);
     if found.adapter == DebugAdapter::None {
-        msg_tab(app, tr_cstr("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
+        msg_tab(app, tr_static("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
         return;
     }
     // Compiled: built first (the project's task, as F7), then debugged
@@ -749,7 +747,7 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
         built(app, TaskOutcome::NoTask);
         return;
     }
-    msg_tab(app, tr_cstr("Building before debugging…"));
+    msg_tab(app, tr_static("Building before debugging…"));
     // After the task module's own end of the task: the dialog may run a loop
     task_run_build_then(app, move |result| {
         glib::idle_add_local_once(move || built(app, result));
@@ -767,22 +765,24 @@ pub fn debug_choose_and_start(app: App, tab: Option<&Tab>) {
     start(app, tab, true);
 }
 
-fn act(action: DebugAction) {
-    let Some(s) = current() else { return };
-    let app = s.app;
-    match action {
-        DebugAction::Continue => debug_start_or_continue(app, current_tab(app).as_ref()),
-        DebugAction::Pause => pause_program(&s),
-        DebugAction::StepOver => resume(&s, "next"),
-        DebugAction::StepInto => resume(&s, "stepIn"),
-        DebugAction::StepOut => resume(&s, "stepOut"),
-        DebugAction::Restart => {
-            if s.running() {
-                s.restart.set(true);
-                debug_stop(app);
+impl DebugAction {
+    fn run(self) {
+        let Some(s) = current() else { return };
+        let app = s.app;
+        match self {
+            DebugAction::Continue => debug_start_or_continue(app, editor_current_tab(app).as_ref()),
+            DebugAction::Pause => pause_program(&s),
+            DebugAction::StepOver => resume(&s, "next"),
+            DebugAction::StepInto => resume(&s, "stepIn"),
+            DebugAction::StepOut => resume(&s, "stepOut"),
+            DebugAction::Restart => {
+                if s.running() {
+                    s.restart.set(true);
+                    debug_stop(app);
+                }
             }
+            DebugAction::Stop => debug_stop(app),
         }
-        DebugAction::Stop => debug_stop(app),
     }
 }
 
@@ -805,7 +805,7 @@ pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: Key, state: Modifie
             } else if mods == ModifierType::SHIFT_MASK {
                 debug_stop(app);
             } else if mods == (ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK) {
-                act(DebugAction::Restart);
+                DebugAction::Restart.run();
             } else {
                 return false;
             }
@@ -885,7 +885,7 @@ pub fn debug_init(app: App) {
     let marks: diff_gutter::LineFunc = Rc::new(glib::clone!(
         #[strong]
         weak,
-        move |view, line| weak.upgrade().map_or(DebugMarks::empty(), |s| gutter_marks(&s, view, line))
+        move |view, line| weak.upgrade().map_or(DebugMarks::empty(), |s| s.gutter_marks(view, line))
     ));
     let click: diff_gutter::ClickFunc = Rc::new(move |view, line| {
         if let Some(s) = weak.upgrade() {
@@ -894,7 +894,7 @@ pub fn debug_init(app: App) {
     });
     diff_gutter::set_mark_funcs(Some(marks), Some(click));
     let a = DebugTabActions {
-        act: Some(act),
+        act: Some(DebugAction::run),
         select_frame: Some(select_frame),
         fetch: Some(fetch),
         evaluate: Some(evaluate),

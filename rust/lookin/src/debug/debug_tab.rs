@@ -276,11 +276,6 @@ fn titled(title: &str, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
     bx
 }
 
-/// The translation of msgid, kept for the program
-fn tr_cstr(msgid: &'static str) -> &'static str {
-    tr_static(msgid)
-}
-
 fn frame_factory() -> gtk4::SignalListItemFactory {
     let f = gtk4::SignalListItemFactory::new();
     f.connect_setup(|_, item| {
@@ -396,6 +391,57 @@ fn insert_page(app: App, t: &DebugTab) {
     set_slot(app, Slot::Page, Some(&page));
 }
 
+/// The buttons of the actions, in the bar
+fn action_buttons(bar: &gtk4::Box) -> Vec<gtk4::Widget> {
+    let mut buttons = Vec::with_capacity(N_ACTIONS);
+    for (a, icon, tip) in [
+        (DebugAction::Continue, "media-playback-start", tr_static("Start or Continue (F5)")),
+        (DebugAction::Pause, "media-playback-pause", tr_static("Pause (F6)")),
+        (DebugAction::StepOver, "go-next", tr_static("Step Over (F10)")),
+        (DebugAction::StepInto, "pan-down", tr_static("Step Into (F11)")),
+        (DebugAction::StepOut, "pan-up", tr_static("Step Out (Shift+F11)")),
+        (DebugAction::Restart, "view-refresh", tr_static("Restart (Ctrl+Shift+F5)")),
+        (DebugAction::Stop, "process-stop", tr_static("Stop (Shift+F5)")),
+    ] {
+        let b = icon_button(icon, Some(tip));
+        b.connect_clicked(move |_| {
+            if let Some(act) = actions().act {
+                act(a);
+            }
+        });
+        bar.append(&b);
+        buttons.push(b.upcast::<gtk4::Widget>());
+    }
+    buttons
+}
+
+/// The clicks on the label of the tab: the middle one closes it, the right one
+/// opens its menu
+fn connect_label(app: App, page: &gtk4::Box, label: &gtk4::Widget) {
+    let mclick = gtk4::GestureClick::new();
+    mclick.set_button(gdk::BUTTON_MIDDLE);
+    mclick.connect_released(move |_, _, _, _| debug_tab_close(app));
+    label.add_controller(mclick);
+    let rclick = gtk4::GestureClick::new();
+    rclick.set_button(gdk::BUTTON_SECONDARY);
+    rclick.connect_pressed(glib::clone!(
+        #[weak]
+        page,
+        move |g, _, _, _| {
+            g.set_state(gtk4::EventSequenceState::Claimed);
+            let Some(label) = g.widget() else { return };
+            // The tab menu, as for an editor tab: move, close
+            editor_page_show_context_menu(
+                app,
+                page.upcast_ref(),
+                &label,
+                Some(std::rc::Rc::new(move |_| debug_tab_close(app))),
+            );
+        }
+    ));
+    label.add_controller(rclick);
+}
+
 fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     let t = tab_of(app);
     if t.is_some() || app.notebook.get().is_none() {
@@ -426,25 +472,8 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     status.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     status.set_hexpand(true);
     bar.append(&status);
-    let mut buttons = Vec::with_capacity(N_ACTIONS);
-    for (a, icon, tip) in [
-        (DebugAction::Continue, "media-playback-start", tr_static("Start or Continue (F5)")),
-        (DebugAction::Pause, "media-playback-pause", tr_static("Pause (F6)")),
-        (DebugAction::StepOver, "go-next", tr_static("Step Over (F10)")),
-        (DebugAction::StepInto, "pan-down", tr_static("Step Into (F11)")),
-        (DebugAction::StepOut, "pan-up", tr_static("Step Out (Shift+F11)")),
-        (DebugAction::Restart, "view-refresh", tr_static("Restart (Ctrl+Shift+F5)")),
-        (DebugAction::Stop, "process-stop", tr_static("Stop (Shift+F5)")),
-    ] {
-        let b = icon_button(icon, Some(tip));
-        b.connect_clicked(move |_| {
-            if let Some(act) = actions().act {
-                act(a);
-            }
-        });
-        bar.append(&b);
-        buttons.push(b.upcast::<gtk4::Widget>());
-    }
+    let buttons = action_buttons(&bar);
+
     let close = icon_button("window-close", Some(tr_static("Close Debug")));
     close.connect_clicked(move |_| debug_tab_close(app));
     bar.append(&close);
@@ -470,8 +499,8 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
 
     let left = gtk4::Paned::new(gtk4::Orientation::Vertical);
     use_thin_handle(&left);
-    left.set_start_child(Some(&titled(tr_cstr("Call Stack"), &scrolled(&frame_list))));
-    left.set_end_child(Some(&titled(tr_cstr("Variables"), &scrolled(&var_list))));
+    left.set_start_child(Some(&titled(tr_static("Call Stack"), &scrolled(&frame_list))));
+    left.set_end_child(Some(&titled(tr_static("Variables"), &scrolled(&var_list))));
     left.set_shrink_start_child(false);
     left.set_shrink_end_child(false);
     left.set_position(140);
@@ -496,7 +525,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     use_thin_handle(&paned);
     paned.set_vexpand(true);
     paned.set_start_child(Some(&left));
-    paned.set_end_child(Some(&titled(tr_cstr("Console"), &right)));
+    paned.set_end_child(Some(&titled(tr_static("Console"), &right)));
     paned.set_shrink_start_child(false);
     paned.set_shrink_end_child(false);
     paned.set_position(320);
@@ -546,32 +575,12 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     // AppData's pointers to the page cleared when it goes
     page.connect_destroy(move |page| forget_page(app, page.upcast_ref()));
 
-    let mclick = gtk4::GestureClick::new();
-    mclick.set_button(gdk::BUTTON_MIDDLE);
-    mclick.connect_released(move |_, _, _, _| debug_tab_close(app));
-    label.add_controller(mclick);
-    let rclick = gtk4::GestureClick::new();
-    rclick.set_button(gdk::BUTTON_SECONDARY);
-    rclick.connect_pressed(glib::clone!(
-        #[weak]
-        page,
-        move |g, _, _, _| {
-            g.set_state(gtk4::EventSequenceState::Claimed);
-            let Some(label) = g.widget() else { return };
-            // The tab menu, as for an editor tab: move, close
-            editor_page_show_context_menu(
-                app,
-                page.upcast_ref(),
-                &label,
-                Some(std::rc::Rc::new(move |_| debug_tab_close(app))),
-            );
-        }
-    ));
-    label.add_controller(rclick);
+    connect_label(app, &page, &label);
+
     page_set_movable(page.upcast_ref()); // tab drops move it to an editor pane or a terminal pane
     page_set_layout_key(page.upcast_ref(), "debug");
     insert_page(app, &t);
-    tab_set_state(&t, DebugState::Idle, None);
+    t.set_state(DebugState::Idle, None);
     Some(t)
 }
 
@@ -583,7 +592,7 @@ pub fn debug_tab_show(app: App, front: bool) {
     if !old.as_ref().is_some_and(|o| Rc::ptr_eq(o, &t)) {
         // The session moves to this workspace's tab: the other one rests
         if let Some(old) = &old {
-            tab_set_state(old, DebugState::Idle, None);
+            old.set_state(DebugState::Idle, None);
         }
         set_slot(app, Slot::Session, t.page().as_ref());
         drop(app.debug_parked_page.take()); // the old one, closed, goes
@@ -608,34 +617,36 @@ pub fn debug_tab_show(app: App, front: bool) {
 /// The state, and the text after it ("main.c:12, breakpoint")
 pub fn debug_tab_set_state(app: App, state: DebugState, text: Option<&[u8]>) {
     if let Some(t) = session_tab(app) {
-        tab_set_state(&t, state, text);
+        t.set_state(state, text);
     }
 }
 
-fn tab_set_state(t: &DebugTab, state: DebugState, text: Option<&[u8]>) {
-    let word = match state {
-        DebugState::Starting => tr("Starting…"),
-        DebugState::Running => tr("Running"),
-        DebugState::Stopped => tr("Paused"),
-        _ => tr("Not debugging (F5 starts)"),
-    };
-    let word = glib::markup_escape_text(word.as_str());
-    let markup = match text.filter(|t| !t.is_empty()) {
-        Some(text) => format!("<b>{word}</b>  {}", glib::markup_escape_text(&String::from_utf8_lossy(text))),
-        None => format!("<b>{word}</b>"),
-    };
-    t.status.set_markup(&markup);
-    let on = state != DebugState::Idle;
-    let stopped = state == DebugState::Stopped;
-    let b = &t.buttons;
-    b[DebugAction::Continue as usize].set_sensitive(!on || stopped);
-    b[DebugAction::Pause as usize].set_sensitive(state == DebugState::Running);
-    b[DebugAction::StepOver as usize].set_sensitive(stopped);
-    b[DebugAction::StepInto as usize].set_sensitive(stopped);
-    b[DebugAction::StepOut as usize].set_sensitive(stopped);
-    b[DebugAction::Restart as usize].set_sensitive(on);
-    b[DebugAction::Stop as usize].set_sensitive(on);
-    t.entry.set_sensitive(stopped);
+impl DebugTab {
+    fn set_state(&self, state: DebugState, text: Option<&[u8]>) {
+        let word = match state {
+            DebugState::Starting => tr("Starting…"),
+            DebugState::Running => tr("Running"),
+            DebugState::Stopped => tr("Paused"),
+            _ => tr("Not debugging (F5 starts)"),
+        };
+        let word = glib::markup_escape_text(word.as_str());
+        let markup = match text.filter(|t| !t.is_empty()) {
+            Some(text) => format!("<b>{word}</b>  {}", glib::markup_escape_text(&String::from_utf8_lossy(text))),
+            None => format!("<b>{word}</b>"),
+        };
+        self.status.set_markup(&markup);
+        let on = state != DebugState::Idle;
+        let stopped = state == DebugState::Stopped;
+        let b = &self.buttons;
+        b[DebugAction::Continue as usize].set_sensitive(!on || stopped);
+        b[DebugAction::Pause as usize].set_sensitive(state == DebugState::Running);
+        b[DebugAction::StepOver as usize].set_sensitive(stopped);
+        b[DebugAction::StepInto as usize].set_sensitive(stopped);
+        b[DebugAction::StepOut as usize].set_sensitive(stopped);
+        b[DebugAction::Restart as usize].set_sensitive(on);
+        b[DebugAction::Stop as usize].set_sensitive(on);
+        self.entry.set_sensitive(stopped);
+    }
 }
 
 /// Empty the console, the frames and the variables (a new session)

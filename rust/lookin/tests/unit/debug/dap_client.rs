@@ -103,38 +103,38 @@ fn session() {
     let get = || ctx.borrow();
 
     let init = dap_args_initialize("fake");
-    assert!(dap_client_request(&c, "initialize", Some(&init), Some(on_answer(&ctx))) > 0);
+    assert!(c.request("initialize", Some(&init), Some(on_answer(&ctx))) > 0);
     wait_for(|| get().answers == 1);
     assert_eq!(get().last.as_deref(), Some("initialize:ok"));
-    dap_client_request(&c, "launch", Some("{\"program\":\"/p/a.out\"}"), Some(on_answer(&ctx)));
+    c.request("launch", Some("{\"program\":\"/p/a.out\"}"), Some(on_answer(&ctx)));
     wait_for(|| get().events.contains("initialized"));
     // The reverse request was refused
     wait_for(|| get().output.contains("reverse request refused"));
 
     let bp = dap_args_set_breakpoints("/p/main.c", &[7], &[]);
-    dap_client_request(&c, "setBreakpoints", Some(&bp), Some(on_answer(&ctx)));
-    dap_client_request(&c, "configurationDone", None, Some(on_answer(&ctx)));
+    c.request("setBreakpoints", Some(&bp), Some(on_answer(&ctx)));
+    c.request("configurationDone", None, Some(on_answer(&ctx)));
     wait_for(|| get().events.contains("stopped"));
 
     let st = dap_args_stack_trace(1, 20);
     let before = get().answers;
-    dap_client_request(&c, "stackTrace", Some(&st), Some(on_frames(&ctx)));
+    c.request("stackTrace", Some(&st), Some(on_frames(&ctx)));
     wait_for(|| get().answers == before + 1);
     assert_eq!(get().last.as_deref(), Some("main /p/main.c:7"));
 
     let ev = dap_args_evaluate("abc", 100, Some("repl"));
     let before = get().answers;
-    dap_client_request(&c, "evaluate", Some(&ev), Some(on_evaluated(&ctx)));
+    c.request("evaluate", Some(&ev), Some(on_evaluated(&ctx)));
     wait_for(|| get().answers == before + 1);
     assert_eq!(get().last.as_deref(), Some("cba"));
 
     let before = get().answers;
-    dap_client_request(&c, "frobnicate", None, Some(on_answer(&ctx)));
+    c.request("frobnicate", None, Some(on_answer(&ctx)));
     wait_for(|| get().answers == before + 1);
     assert_eq!(get().last.as_deref(), Some("frobnicate:unknown command frobnicate"));
 
     let th = dap_args_thread(1);
-    dap_client_request(&c, "continue", Some(&th), Some(on_answer(&ctx)));
+    c.request("continue", Some(&th), Some(on_answer(&ctx)));
     wait_for(|| get().events.contains("terminated"));
     assert_eq!(get().exit_code, 3);
     assert!(get().output.contains("hello\n"));
@@ -143,12 +143,12 @@ fn session() {
     // Disconnect: the adapter exits, the client says it is gone; a later
     // request is refused and its handler dropped
     let dc = dap_args_disconnect(true);
-    dap_client_request(&c, "disconnect", Some(&dc), Some(on_answer(&ctx)));
+    c.request("disconnect", Some(&dc), Some(on_answer(&ctx)));
     wait_for(|| get().gone);
     assert!(!c.alive());
     let dropped = Rc::new(());
     let witness = dropped.clone();
-    assert_eq!(dap_client_request(&c, "threads", None, Some(Box::new(move |_c, _m| drop(witness)))), 0);
+    assert_eq!(c.request("threads", None, Some(Box::new(move |_c, _m| drop(witness)))), 0);
     assert_eq!(Rc::strong_count(&dropped), 1);
     assert_eq!(get().failures, 0);
     drop(c);

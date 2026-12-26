@@ -68,8 +68,10 @@ impl DapClient {
     }
 }
 
-fn handle(inner: &Rc<Inner>) -> DapClient {
-    DapClient { inner: inner.clone() }
+impl Inner {
+    fn handle(self: &Rc<Self>) -> DapClient {
+        DapClient { inner: self.clone() }
+    }
 }
 
 impl Drop for Inner {
@@ -91,25 +93,27 @@ impl Drop for Inner {
     }
 }
 
-/// The adapter is gone: the pending answers get None, then on_gone
-fn go(inner: &Rc<Inner>) {
-    let pending = {
-        let mut st = inner.state.borrow_mut();
-        if st.gone {
-            return;
+impl Inner {
+    /// The adapter is gone: the pending answers get None, then on_gone
+    fn go(self: &Rc<Self>) {
+        let pending = {
+            let mut st = self.state.borrow_mut();
+            if st.gone {
+                return;
+            }
+            st.gone = true;
+            std::mem::take(&mut st.pending)
+        };
+        self.cancellable.cancel();
+        let c = self.handle();
+        for (_, func) in pending {
+            if let Some(func) = func {
+                func(&c, None);
+            }
         }
-        st.gone = true;
-        std::mem::take(&mut st.pending)
-    };
-    inner.cancellable.cancel();
-    let c = handle(inner);
-    for (_, func) in pending {
-        if let Some(func) = func {
-            func(&c, None);
+        if let Some(on_gone) = &self.on_gone {
+            on_gone(&c);
         }
-    }
-    if let Some(on_gone) = &inner.on_gone {
-        on_gone(&c);
     }
 }
 
@@ -117,130 +121,132 @@ fn is_cancelled(err: &glib::Error) -> bool {
     err.matches(gio::IOErrorEnum::Cancelled)
 }
 
-fn write_next(inner: &Rc<Inner>) {
-    let head = {
-        let mut st = inner.state.borrow_mut();
-        if st.writing || st.gone {
-            return;
-        }
-        let Some(head) = st.writes.front().cloned() else { return };
-        st.writing = true;
-        head
-    };
-    let weak = Rc::downgrade(inner);
-    inner.input.write_bytes_async(&head, glib::Priority::DEFAULT, Some(&inner.cancellable), move |res| {
-        if res.as_ref().is_err_and(is_cancelled) {
-            return; // the client is gone
-        }
-        let Some(inner) = weak.upgrade() else { return };
-        inner.state.borrow_mut().writing = false;
-        let Ok(n) = res else {
-            go(&inner);
-            return;
-        };
-        {
-            let mut st = inner.state.borrow_mut();
-            if let Some(head) = st.writes.pop_front() {
-                let size = head.len();
-                if (n as usize) < size {
-                    st.writes.push_front(glib::Bytes::from_bytes(&head, n as usize..size));
-                }
-            }
-        }
-        write_next(&inner);
-    });
-}
-
-/// Frame and write a message
-fn send(inner: &Rc<Inner>, body: &str) {
-    {
-        let mut st = inner.state.borrow_mut();
-        if st.gone {
-            return;
-        }
-        st.writes.push_back(glib::Bytes::from_owned(lsp_frame_bytes(body.as_bytes())));
-    }
-    write_next(inner);
-}
-
-fn dispatch(inner: &Rc<Inner>, msg: &DapMessage) {
-    match msg.kind {
-        DapMessageKind::Response => {
-            let func = inner.state.borrow_mut().pending.remove(&msg.request_seq);
-            if let Some(Some(func)) = func {
-                func(&handle(inner), Some(msg));
-            }
-        }
-        DapMessageKind::Event => {
-            if let Some(on_event) = &inner.on_event {
-                on_event(&handle(inner), msg);
-            }
-        }
-        DapMessageKind::Request => {
-            // runInTerminal, startDebugging: not done here
-            let seq = {
-                let mut st = inner.state.borrow_mut();
-                st.next_seq += 1;
-                st.next_seq - 1
-            };
-            let command = msg.command.as_deref().unwrap_or("");
-            send(inner, &dap_response_error(seq, msg.seq, command, "not supported by LookinFiles"));
-        }
-    }
-}
-
-fn read_next(inner: &Rc<Inner>) {
-    let weak = Rc::downgrade(inner);
-    inner.output.read_bytes_async(READ_CHUNK, glib::Priority::DEFAULT, Some(&inner.cancellable), move |res| {
-        if res.as_ref().is_err_and(is_cancelled) {
-            return;
-        }
-        let Some(inner) = weak.upgrade() else { return };
-        let bytes = match res {
-            Ok(b) if !b.is_empty() => b,
-            _ => {
-                go(&inner);
+impl Inner {
+    fn write_next(self: &Rc<Self>) {
+        let head = {
+            let mut st = self.state.borrow_mut();
+            if st.writing || st.gone {
                 return;
             }
+            let Some(head) = st.writes.front().cloned() else { return };
+            st.writing = true;
+            head
         };
-        inner.state.borrow_mut().reader.feed(&bytes);
-        loop {
-            let next = {
-                let mut st = inner.state.borrow_mut();
-                if st.gone {
-                    break;
-                }
-                st.reader.next_message()
+        let weak = Rc::downgrade(self);
+        self.input.write_bytes_async(&head, glib::Priority::DEFAULT, Some(&self.cancellable), move |res| {
+            if res.as_ref().is_err_and(is_cancelled) {
+                return; // the client is gone
+            }
+            let Some(inner) = weak.upgrade() else { return };
+            inner.state.borrow_mut().writing = false;
+            let Ok(n) = res else {
+                inner.go();
+                return;
             };
-            let Some((body, _)) = next else { break };
-            if let Some(msg) = dap_message_parse(&body) {
-                dispatch(&inner, &msg);
+            {
+                let mut st = inner.state.borrow_mut();
+                if let Some(head) = st.writes.pop_front() {
+                    let size = head.len();
+                    if (n as usize) < size {
+                        st.writes.push_front(glib::Bytes::from_bytes(&head, n as usize..size));
+                    }
+                }
+            }
+            inner.write_next();
+        });
+    }
+
+    /// Frame and write a message
+    fn send(self: &Rc<Self>, body: &str) {
+        {
+            let mut st = self.state.borrow_mut();
+            if st.gone {
+                return;
+            }
+            st.writes.push_back(glib::Bytes::from_owned(lsp_frame_bytes(body.as_bytes())));
+        }
+        self.write_next();
+    }
+
+    fn dispatch(self: &Rc<Self>, msg: &DapMessage) {
+        match msg.kind {
+            DapMessageKind::Response => {
+                let func = self.state.borrow_mut().pending.remove(&msg.request_seq);
+                if let Some(Some(func)) = func {
+                    func(&self.handle(), Some(msg));
+                }
+            }
+            DapMessageKind::Event => {
+                if let Some(on_event) = &self.on_event {
+                    on_event(&self.handle(), msg);
+                }
+            }
+            DapMessageKind::Request => {
+                // runInTerminal, startDebugging: not done here
+                let seq = {
+                    let mut st = self.state.borrow_mut();
+                    st.next_seq += 1;
+                    st.next_seq - 1
+                };
+                let command = msg.command.as_deref().unwrap_or("");
+                self.send(&dap_response_error(seq, msg.seq, command, "not supported by LookinFiles"));
             }
         }
-        if !inner.state.borrow().gone {
-            read_next(&inner);
-        }
-    });
-}
+    }
 
-fn read_err_next(inner: &Rc<Inner>) {
-    let weak = Rc::downgrade(inner);
-    inner.err.read_bytes_async(READ_CHUNK, glib::Priority::DEFAULT, Some(&inner.cancellable), move |res| {
-        if res.as_ref().is_err_and(is_cancelled) {
-            return;
-        }
-        let Some(inner) = weak.upgrade() else { return };
-        let bytes = match res {
-            Ok(b) if !b.is_empty() => b,
-            _ => return, // stdout's end says when the adapter is gone
-        };
-        let valid = crate::glib::make_valid(&bytes);
-        let text = String::from_utf8_lossy(crate::glib::until_nul(&valid));
-        if let Some(on_error_text) = &inner.on_error_text {
-            on_error_text(&handle(&inner), &text);
-        }
-        read_err_next(&inner);
-    });
+    fn read_next(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.output.read_bytes_async(READ_CHUNK, glib::Priority::DEFAULT, Some(&self.cancellable), move |res| {
+            if res.as_ref().is_err_and(is_cancelled) {
+                return;
+            }
+            let Some(inner) = weak.upgrade() else { return };
+            let bytes = match res {
+                Ok(b) if !b.is_empty() => b,
+                _ => {
+                    inner.go();
+                    return;
+                }
+            };
+            inner.state.borrow_mut().reader.feed(&bytes);
+            loop {
+                let next = {
+                    let mut st = inner.state.borrow_mut();
+                    if st.gone {
+                        break;
+                    }
+                    st.reader.next_message()
+                };
+                let Some((body, _)) = next else { break };
+                if let Some(msg) = dap_message_parse(&body) {
+                    inner.dispatch(&msg);
+                }
+            }
+            if !inner.state.borrow().gone {
+                inner.read_next();
+            }
+        });
+    }
+
+    fn read_err_next(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.err.read_bytes_async(READ_CHUNK, glib::Priority::DEFAULT, Some(&self.cancellable), move |res| {
+            if res.as_ref().is_err_and(is_cancelled) {
+                return;
+            }
+            let Some(inner) = weak.upgrade() else { return };
+            let bytes = match res {
+                Ok(b) if !b.is_empty() => b,
+                _ => return, // stdout's end says when the adapter is gone
+            };
+            let valid = crate::glib::make_valid(&bytes);
+            let text = String::from_utf8_lossy(crate::glib::until_nul(&valid));
+            if let Some(on_error_text) = &inner.on_error_text {
+                on_error_text(&inner.handle(), &text);
+            }
+            inner.read_err_next();
+        });
+    }
 }
 
 /// Start an adapter: argv in cwd (None: here)
@@ -282,30 +288,27 @@ pub fn dap_client_new(
         on_error_text,
         on_gone,
     });
-    read_next(&inner);
-    read_err_next(&inner);
+    inner.read_next();
+    inner.read_err_next();
     Ok(DapClient { inner })
 }
 
-/// Send a request; func gets its answer. Returns its seq, 0 when the
-/// adapter is gone (func is then dropped)
-pub fn dap_client_request(
-    client: &DapClient,
-    command: &str,
-    arguments: Option<&str>,
-    func: Option<DapResponseFunc>,
-) -> i64 {
-    let inner = &client.inner;
-    let seq = {
-        let mut st = inner.state.borrow_mut();
-        if st.gone {
-            return 0;
-        }
-        let seq = st.next_seq;
-        st.next_seq += 1;
-        st.pending.insert(seq, func);
+impl DapClient {
+    /// Send a request; func gets its answer. Returns its seq, 0 when the
+    /// adapter is gone (func is then dropped)
+    pub fn request(&self, command: &str, arguments: Option<&str>, func: Option<DapResponseFunc>) -> i64 {
+        let inner = &self.inner;
+        let seq = {
+            let mut st = inner.state.borrow_mut();
+            if st.gone {
+                return 0;
+            }
+            let seq = st.next_seq;
+            st.next_seq += 1;
+            st.pending.insert(seq, func);
+            seq
+        };
+        inner.send(&dap_request(seq, command, arguments));
         seq
-    };
-    send(inner, &dap_request(seq, command, arguments));
-    seq
+    }
 }

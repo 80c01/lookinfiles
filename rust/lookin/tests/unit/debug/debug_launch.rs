@@ -57,38 +57,38 @@ fn nth(argv: &[Vec<u8>], i: usize) -> Option<&str> {
 
 fn adapter() {
     set_installed(Some(&["gdb", "lldb-dap", "python3"]));
-    let a = debug_launch_adapter(DebugKind::Native, &fake_find);
+    let a = DebugKind::Native.adapter(&fake_find);
     assert_eq!(a.adapter, DebugAdapter::Lldb);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/lldb-dap"));
     assert!(nth(&a.argv, 1).is_none());
     assert_eq!(a.name, "lldb-dap");
-    let a = debug_launch_adapter(DebugKind::Python, &fake_find);
+    let a = DebugKind::Python.adapter(&fake_find);
     assert_eq!(a.adapter, DebugAdapter::Debugpy);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/python3"));
     assert_eq!(nth(&a.argv, 2), Some("debugpy.adapter"));
     set_installed(Some(&["gdb", "python"]));
-    let a = debug_launch_adapter(DebugKind::Native, &fake_find);
+    let a = DebugKind::Native.adapter(&fake_find);
     assert_eq!(a.adapter, DebugAdapter::Gdb);
     assert_eq!(nth(&a.argv, 1), Some("-i"));
     assert_eq!(nth(&a.argv, 2), Some("dap"));
-    let a = debug_launch_adapter(DebugKind::Python, &fake_find);
+    let a = DebugKind::Python.adapter(&fake_find);
     assert_eq!(a.adapter, DebugAdapter::Debugpy);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/python"));
     set_installed(Some(&["gdb", "lldb-dap-19"]));
-    let a = debug_launch_adapter(DebugKind::Native, &fake_find);
+    let a = DebugKind::Native.adapter(&fake_find);
     assert_eq!(a.adapter, DebugAdapter::Lldb);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/lldb-dap-19"));
     assert_eq!(a.name, "lldb-dap-19");
     set_installed(None);
-    let a = debug_launch_adapter(DebugKind::Native, &fake_find);
+    let a = DebugKind::Native.adapter(&fake_find);
     assert_eq!(a.adapter, DebugAdapter::None);
     assert!(a.argv.is_empty());
     assert!(a.name.is_empty());
-    assert_eq!(debug_launch_adapter(DebugKind::None, &fake_find).adapter, DebugAdapter::None);
+    assert_eq!(DebugKind::None.adapter(&fake_find).adapter, DebugAdapter::None);
 }
 
 fn args_of(adapter: DebugAdapter, l: &DebugLaunch) -> String {
-    String::from_utf8(debug_launch_arguments(adapter, l)).unwrap()
+    String::from_utf8(adapter.arguments(l)).unwrap()
 }
 
 fn v(items: &[&str]) -> Vec<Vec<u8>> {

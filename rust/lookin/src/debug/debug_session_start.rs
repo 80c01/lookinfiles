@@ -15,13 +15,13 @@ use gtk4::ResponseType;
 // --- Starting ---
 
 pub(super) fn on_breakpoints_set(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     let s = &r.s;
     let path = r.text().unwrap_or_default();
     if !msg.is_some_and(|m| m.success) {
-        report_failure(s, msg, tr_cstr("The breakpoints could not be set"));
+        s.report_failure(msg, tr_static("The breakpoints could not be set"));
         return;
     }
     let flags = dap_parse_breakpoints(msg.and_then(|m| m.body()));
@@ -58,11 +58,11 @@ pub(super) fn send_breakpoints(s: &S, path: &[u8]) {
 }
 
 pub(super) fn on_configured(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     if !msg.is_some_and(|m| m.success) {
-        report_failure(&r.s, msg, tr_cstr("The debug adapter refused the configuration"));
+        r.s.report_failure(msg, tr_static("The debug adapter refused the configuration"));
     }
 }
 
@@ -80,7 +80,7 @@ pub(super) fn configure(s: &S) {
         request(s, "configurationDone", None, on_configured, ReqData::None);
     }
     if s.state.get() == DebugState::Starting {
-        set_state_program(s, DebugState::Running);
+        s.set_program_state(DebugState::Running);
     }
 }
 
@@ -100,8 +100,8 @@ pub(super) fn on_event(s: &S, c: &DapClient, msg: &DapMessage) {
         on_stopped(s, msg.body());
     } else if is(ev, b"continued") {
         if s.state.get() == DebugState::Stopped {
-            set_state_program(s, DebugState::Running);
-            clear_current(s);
+            s.set_program_state(DebugState::Running);
+            s.clear_current();
         }
     } else if is(ev, b"output") {
         let (text, category) = dap_parse_output(msg.body());
@@ -112,11 +112,11 @@ pub(super) fn on_event(s: &S, c: &DapClient, msg: &DapMessage) {
                 Some("console" | "important") => DebugOutput::Info,
                 _ => DebugOutput::Program,
             };
-            append(s, text.as_bytes(), kind);
+            s.append(text.as_bytes(), kind);
         }
     } else if is(ev, b"exited") {
         let text = printf(&tr("The program exited with code %d\n"), &[Arg::D(dap_parse_exited(msg.body()))]);
-        append(s, &text, DebugOutput::Info);
+        s.append(&text, DebugOutput::Info);
     } else if is(ev, b"breakpoint") {
         // A breakpoint resolved later (GDB: once the program's symbols load)
         if let Some(ev) = dap_parse_breakpoint_event(msg.body()).filter(|e| e.line > 0) {
@@ -131,39 +131,39 @@ pub(super) fn on_event(s: &S, c: &DapClient, msg: &DapMessage) {
             }
         }
     } else if is(ev, b"terminated") {
-        end_session(s, Some(tr_cstr("The debug session ended")));
+        end_session(s, Some(tr_static("The debug session ended")));
     }
 }
 
 pub(super) fn on_error_text(s: &S, c: &DapClient, text: &str) {
     if s.owns(c) {
-        append(s, text.as_bytes(), DebugOutput::Error);
+        s.append(text.as_bytes(), DebugOutput::Error);
     }
 }
 
 pub(super) fn on_gone(s: &S, c: &DapClient) {
     if s.owns(c) {
-        end_session(s, Some(tr_cstr("The debug adapter ended")));
+        end_session(s, Some(tr_static("The debug adapter ended")));
     }
 }
 
 pub(super) fn on_launched(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     if !msg.is_some_and(|m| m.success) {
-        report_failure(&r.s, msg, tr_cstr("The program could not be started"));
+        r.s.report_failure(msg, tr_static("The program could not be started"));
         debug_stop(r.s.app);
     }
 }
 
 pub(super) fn on_initialized(msg: Option<&DapMessage>, r: &Req) {
-    if !req_current(r) {
+    if !r.is_current() {
         return;
     }
     let s = &r.s;
     if !msg.is_some_and(|m| m.success) {
-        report_failure(s, msg, tr_cstr("The debug adapter did not start"));
+        s.report_failure(msg, tr_static("The debug adapter did not start"));
         debug_stop(s.app);
         return;
     }
@@ -210,8 +210,8 @@ pub(super) fn launch(s: &S) {
         Err(err) => {
             let name = s.adapter_name.borrow().clone();
             let text = printf_strs(&tr("%s could not start: %s\n"), &[name.as_bytes(), err.message().as_bytes()]);
-            append(s, &text, DebugOutput::Error);
-            set_state(s, DebugState::Idle, None);
+            s.append(&text, DebugOutput::Error);
+            s.set_state(DebugState::Idle, None);
             return;
         }
     }
@@ -220,8 +220,8 @@ pub(super) fn launch(s: &S) {
     let program = s.program.borrow().clone().unwrap_or_else(|| b"(null)".to_vec());
     let name = s.adapter_name.borrow().clone();
     let text = printf_strs(&tr("Debugging %s with %s\n"), &[&program, name.as_bytes()]);
-    append(s, &text, DebugOutput::Info);
-    set_state_program(s, DebugState::Starting);
+    s.append(&text, DebugOutput::Info);
+    s.set_program_state(DebugState::Starting);
     request(s, "initialize", Some(dap_args_initialize(&name)), on_initialized, ReqData::None);
 }
 
@@ -240,7 +240,7 @@ pub(super) fn save_configs(s: &S) {
 }
 
 pub(super) fn is_program(full: Option<&[u8]>) -> bool {
-    full.is_some_and(|f| file_test(f, TEST_IS_EXECUTABLE) && !file_test(f, TEST_IS_DIR))
+    full.is_some_and(|f| ipynb_python::file_test(f, TEST_IS_EXECUTABLE) && !ipynb_python::file_test(f, TEST_IS_DIR))
 }
 
 /// A program and its arguments
@@ -390,7 +390,7 @@ pub(super) fn launch_program(
 ) {
     let cwd = debug_config_path(root.as_deref(), &cfg.cwd);
     let env = match &cwd {
-        Some(cwd) if !file_test(cwd, TEST_IS_DIR) => {
+        Some(cwd) if !ipynb_python::file_test(cwd, TEST_IS_DIR) => {
             let text = printf_strs(&tr("The folder of the debug configuration is not there: %s"), &[cwd]);
             notice(s.app, Some(&text), false);
             None
@@ -412,7 +412,7 @@ pub(super) fn launch_program(
         stop_on_entry: cfg.stop_on_entry,
         all_code: !cfg.just_my_code,
     };
-    s.launch_args.replace(Some(String::from_utf8_lossy(&debug_launch_arguments(adapter.adapter, &l)).into_owned()));
+    s.launch_args.replace(Some(String::from_utf8_lossy(&adapter.adapter.arguments(&l)).into_owned()));
     s.cwd.replace(root);
     s.program.replace(Some(if module {
         format!("-m {}", cfg.module).into_bytes()
@@ -437,7 +437,7 @@ pub(super) fn built(app: App, result: TaskOutcome) {
     let Some(s) = session_of(app) else { return }; // gone at exit
     let Some(p) = s.pending.take() else { return };
     if result == TaskOutcome::Failed {
-        msg_tab(app, tr_cstr("The build failed or was stopped: not debugging (Build tab)"));
+        msg_tab(app, tr_static("The build failed or was stopped: not debugging (Build tab)"));
         return;
     }
     let chosen = if p.ask { None } else { remembered_program(&s, &p.root) };
@@ -451,7 +451,7 @@ pub(super) fn built(app: App, result: TaskOutcome) {
 /// the tab, run by the configuration's Python (else the one found)
 pub(super) fn start_python(s: &S, tab: &Tab, path: &[u8], root: Option<Vec<u8>>) {
     let (_, buffer) = tab_info(tab);
-    if buffer.is_some_and(|b| b.is_modified()) && current_tab(s.app).is_some_and(|c| Rc::ptr_eq(&c, tab)) {
+    if buffer.is_some_and(|b| b.is_modified()) && editor_current_tab(s.app).is_some_and(|c| Rc::ptr_eq(&c, tab)) {
         editor_save_current(s.app);
     }
     let cfg = s.configs.borrow_mut().get(&root_text(root.as_deref())).clone();
@@ -473,11 +473,11 @@ pub(super) fn start_python(s: &S, tab: &Tab, path: &[u8], root: Option<Vec<u8>>)
     }
     let args = debug_config_split_args(&cfg.args).ok().map(args_bytes);
     let problem = if found.adapter == DebugAdapter::None {
-        Some(tr_cstr("Debugging Python needs python3 with debugpy (pip install debugpy)"))
-    } else if program.as_deref().is_some_and(|p| !file_test(p, TEST_IS_REGULAR)) {
-        Some(tr_cstr("The script of the debug configuration is not there"))
+        Some(tr_static("Debugging Python needs python3 with debugpy (pip install debugpy)"))
+    } else if program.as_deref().is_some_and(|p| !ipynb_python::file_test(p, TEST_IS_REGULAR)) {
+        Some(tr_static("The script of the debug configuration is not there"))
     } else if args.is_none() {
-        Some(tr_cstr("The arguments of the debug configuration have an open quote"))
+        Some(tr_static("The arguments of the debug configuration have an open quote"))
     } else {
         None
     };
