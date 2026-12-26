@@ -165,18 +165,20 @@ fn lay_out(
     }
 }
 
-fn ensure_layout(w: &mut Wheel) {
-    if w.laid {
-        return;
-    }
-    w.laid = true;
-    w.arcs.clear();
-    let Some(folder) = &w.folder else { return };
-    folder.read(|tree, node| {
-        if node.size > 0 {
-            lay_out(&mut w.arcs, tree, folder.id(), (0.0, 2.0 * PI), 0, None);
+impl Wheel {
+    fn ensure_layout(&mut self) {
+        if self.laid {
+            return;
         }
-    });
+        self.laid = true;
+        self.arcs.clear();
+        let Some(folder) = &self.folder else { return };
+        folder.read(|tree, node| {
+            if node.size > 0 {
+                lay_out(&mut self.arcs, tree, folder.id(), (0.0, 2.0 * PI), 0, None);
+            }
+        });
+    }
 }
 
 fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
@@ -194,11 +196,16 @@ fn arc_path(cr: &cairo::Context, f: &SunburstFrame, a: &Arc) {
     cr.close_path();
 }
 
-/// "12 other files", or "34 more" for the smallest entries summed up
-fn other_text(a: &Arc) -> String {
-    let format =
-        if a.others { ntr("%s other file", "%s other files", a.count) } else { ntr("%s more", "%s more", a.count) };
-    format.as_str().replacen("%s", &a.count.to_string(), 1)
+impl Arc {
+    /// "12 other files", or "34 more" for the smallest entries summed up
+    fn other_text(&self) -> String {
+        let format = if self.others {
+            ntr("%s other file", "%s other files", self.count)
+        } else {
+            ntr("%s more", "%s more", self.count)
+        };
+        format.as_str().replacen("%s", &self.count.to_string(), 1)
+    }
 }
 
 /// text centred on (x, y), cut to width
@@ -239,7 +246,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, 
         pangocairo::functions::show_layout(cr, &layout);
         return;
     };
-    ensure_layout(w);
+    w.ensure_layout();
     let f = sunburst_frame(width as f64, height as f64, RINGS, MARGIN);
     for a in &w.arcs {
         arc_path(cr, &f, a);
@@ -278,21 +285,23 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, 
     draw_hole(cr, &layout, &f, &node);
 }
 
-/// The arc under (x, y) of an area of that size, None if none; the bool
-/// true in the hole
-fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, bool) {
-    if w.folder.as_ref().is_none_or(|f| f.read(|_, n| n.size == 0)) {
-        return (None, false);
+impl Wheel {
+    /// The arc under (x, y) of an area of that size, None if none; the bool
+    /// true in the hole
+    fn arc_at(&self, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, bool) {
+        if self.folder.as_ref().is_none_or(|f| f.read(|_, n| n.size == 0)) {
+            return (None, false);
+        }
+        let f = sunburst_frame(area.width() as f64, area.height() as f64, RINGS, MARGIN);
+        let Some((ring, angle)) = f.locate(x, y) else {
+            return (None, false);
+        };
+        if ring < 0 {
+            return (None, true);
+        }
+        let found = self.arcs.iter().find(|a| a.ring as i32 == ring && angle >= a.a0 && angle < a.a1).cloned();
+        (found, false)
     }
-    let f = sunburst_frame(area.width() as f64, area.height() as f64, RINGS, MARGIN);
-    let Some((ring, angle)) = f.locate(x, y) else {
-        return (None, false);
-    };
-    if ring < 0 {
-        return (None, true);
-    }
-    let found = w.arcs.iter().find(|a| a.ring as i32 == ring && angle >= a.a0 && angle < a.a1).cloned();
-    (found, false)
 }
 
 /// Full path of an arc of folder, None for ArcKind::Other
@@ -303,57 +312,61 @@ fn arc_path_name(folder: &DiskFolder, a: &Arc) -> Option<Vec<u8>> {
     }
 }
 
-/// The folder shown has a parent
-fn has_parent(w: &Wheel) -> bool {
-    w.folder.as_ref().is_some_and(|f| f.parent().is_some())
-}
-
-fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
-    let (a, hole) = arc_at(w, area, x as f64, y as f64);
-    if hole && has_parent(w) {
-        tooltip.set_text(Some(&tr("Parent Folder")));
-        return true;
+impl Wheel {
+    /// The folder shown has a parent
+    fn has_parent(&self) -> bool {
+        self.folder.as_ref().is_some_and(|f| f.parent().is_some())
     }
-    let (Some(a), Some(folder)) = (a, &w.folder) else { return false };
-    let what = match arc_path_name(folder, &a) {
-        Some(path) => String::from_utf8_lossy(&path).into_owned(),
-        None => format!("{} ({})", other_text(&a), String::from_utf8_lossy(&folder.at(a.parent).path())),
-    };
-    let pct = disk_format_percent(a.size, folder.read(|_, n| n.size));
-    tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(a.size), pct)));
-    true
+
+    fn query_tooltip(&self, area: &gtk4::DrawingArea, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
+        let (a, hole) = self.arc_at(area, x as f64, y as f64);
+        if hole && self.has_parent() {
+            tooltip.set_text(Some(&tr("Parent Folder")));
+            return true;
+        }
+        let (Some(a), Some(folder)) = (a, &self.folder) else { return false };
+        let what = match arc_path_name(folder, &a) {
+            Some(path) => String::from_utf8_lossy(&path).into_owned(),
+            None => format!("{} ({})", a.other_text(), String::from_utf8_lossy(&folder.at(a.parent).path())),
+        };
+        let pct = disk_format_percent(a.size, folder.read(|_, n| n.size));
+        tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(a.size), pct)));
+        true
+    }
 }
 
-fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
-    let h = &st.handlers;
-    let ((a, hole), parent, folder) = {
-        let w = st.wheel.borrow();
-        (arc_at(&w, area, x, y), has_parent(&w), w.folder.clone())
-    };
-    if hole {
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-        if n_press == 1 && parent {
-            if let Some(up) = &h.up {
-                up();
+impl WheelState {
+    fn pressed(&self, area: &gtk4::DrawingArea, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
+        let h = &self.handlers;
+        let ((a, hole), parent, folder) = {
+            let w = self.wheel.borrow();
+            (w.arc_at(area, x, y), w.has_parent(), w.folder.clone())
+        };
+        if hole {
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+            if n_press == 1 && parent {
+                if let Some(up) = &h.up {
+                    up();
+                }
             }
+            return;
         }
-        return;
-    }
-    let (Some(a), Some(folder)) = (a, folder) else { return };
-    gesture.set_state(gtk4::EventSequenceState::Claimed);
-    if n_press == 1 {
-        if let (Some(top), Some(selected)) = (&a.top, &h.selected) {
-            selected(top);
+        let (Some(a), Some(folder)) = (a, folder) else { return };
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        if n_press == 1 {
+            if let (Some(top), Some(selected)) = (&a.top, &h.selected) {
+                selected(top);
+            }
+            return;
         }
-        return;
-    }
-    if n_press != 2 {
-        return;
-    }
-    if let (Some(dir), Some(open)) = (a.dir, &h.open) {
-        open(&folder.at(dir));
-    } else if let (ArcKind::File, Some(reveal)) = (a.kind, &h.reveal) {
-        reveal(&arc_path_name(&folder, &a).unwrap_or_default());
+        if n_press != 2 {
+            return;
+        }
+        if let (Some(dir), Some(open)) = (a.dir, &h.open) {
+            open(&folder.at(dir));
+        } else if let (ArcKind::File, Some(reveal)) = (a.kind, &h.reveal) {
+            reveal(&arc_path_name(&folder, &a).unwrap_or_default());
+        }
     }
 }
 
@@ -379,7 +392,7 @@ pub fn disk_usage_wheel_new(handlers: DiskUsageWheelHandlers) -> gtk4::Widget {
     let weak = Rc::downgrade(&st);
     area.connect_query_tooltip(move |widget, x, y, _, tooltip| {
         let Some(area) = widget.downcast_ref::<gtk4::DrawingArea>() else { return false };
-        weak.upgrade().is_some_and(|st| query_tooltip(&st.wheel.borrow(), area, x, y, tooltip))
+        weak.upgrade().is_some_and(|st| st.wheel.borrow().query_tooltip(area, x, y, tooltip))
     });
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_PRIMARY);
@@ -387,7 +400,7 @@ pub fn disk_usage_wheel_new(handlers: DiskUsageWheelHandlers) -> gtk4::Widget {
     click.connect_pressed(move |gesture, n_press, x, y| {
         let Some(st) = weak.upgrade() else { return };
         let Some(area) = st.area.upgrade() else { return };
-        pressed(&st, &area, gesture, n_press, x, y);
+        st.pressed(&area, gesture, n_press, x, y);
     });
     area.add_controller(click);
     set_rust_data(&area, WHEEL_KEY, st);

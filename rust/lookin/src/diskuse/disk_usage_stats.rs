@@ -79,18 +79,20 @@ fn number(text: &str, css: &str) -> gtk4::Label {
     l
 }
 
-fn section_title(ds: &DuStats, title: &str) {
-    ds.bx.append(&label_new(title, Some("du-section"), 0.0));
-}
+impl DuStats {
+    fn section_title(&self, title: &str) {
+        self.bx.append(&label_new(title, Some("du-section"), 0.0));
+    }
 
-fn section(ds: &DuStats, title: &str) -> gtk4::Grid {
-    section_title(ds, title);
-    let grid = gtk4::Grid::new();
-    grid.set_row_spacing(3);
-    grid.set_column_spacing(10);
-    grid.add_css_class("du-grid");
-    ds.bx.append(&grid);
-    grid
+    fn section(&self, title: &str) -> gtk4::Grid {
+        self.section_title(title);
+        let grid = gtk4::Grid::new();
+        grid.set_row_spacing(3);
+        grid.set_column_spacing(10);
+        grid.add_css_class("du-grid");
+        self.bx.append(&grid);
+        grid
+    }
 }
 
 /// "Name   value"
@@ -145,95 +147,100 @@ fn inside<'a>(path: &'a [u8], root: &[u8]) -> &'a [u8] {
     &rest[skip..]
 }
 
-/// The overview: sizes, counts and what was left out
-fn show_overview(ds: &DuStats, st: &DiskStats, root: &[u8]) {
-    let g = section(ds, &tr("Overview"));
-    let mut row = 0;
-    let mut add = |name: String, value: String| {
-        fact(&g, row, &name, &value);
-        row += 1;
-    };
-    let size = |n: u64| gtk4::glib::format_size(n).to_string();
-    add(tr("Size"), size(st.size));
-    add(tr("On disk"), size(st.disk));
-    add(tr("Files"), st.n_files.to_string());
-    add(tr("Folders"), st.n_dirs.to_string());
-    if let Some(average) = st.size.checked_div(st.n_files) {
-        add(tr("Average file"), size(average));
-    }
-    if st.n_empty_files > 0 {
-        add(tr("Empty files"), st.n_empty_files.to_string());
-    }
-    if st.n_empty_dirs > 0 {
-        add(tr("Empty folders"), st.n_empty_dirs.to_string());
-    }
-    if st.n_symlinks > 0 {
-        add(tr("Symbolic links"), st.n_symlinks.to_string());
-    }
-    if st.n_hardlinks > 0 {
-        // TRANSLATORS: links to files already counted, left out of the sizes
-        add(tr("Hard links left out"), st.n_hardlinks.to_string());
-    }
-    if st.n_special > 0 {
-        add(tr("Devices, pipes, sockets"), st.n_special.to_string());
-    }
-    if st.n_mounts > 0 {
-        add(tr("Other filesystems left out"), st.n_mounts.to_string());
-    }
-    // TRANSLATORS: files and folders excluded from the calculation on request
-    if st.n_excluded > 0 {
-        add(tr("Excluded"), st.n_excluded.to_string());
-    }
-    if st.n_files > 0 {
-        add(tr("Oldest change"), date_text(st.oldest));
-        add(tr("Newest change"), date_text(st.newest));
-    }
-    if let Some(deepest) = &st.deepest {
-        // TRANSLATORS: depth of the deepest folder, and its path
-        let format = ntr("%1$u level: %2$s", "%1$u levels: %2$s", st.max_depth as u64);
-        let value =
-            format.replacen("%1$u", &st.max_depth.to_string(), 1).replacen("%2$s", &lossy(inside(deepest, root)), 1);
-        add(tr("Deepest folder"), value);
-    }
-}
-
-fn show_kinds(ds: &DuStats, st: &DiskStats) {
-    let kinds = st.kinds();
-    // Largest first
-    let mut order: [usize; KIND_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7];
-    for i in 1..KIND_COUNT {
-        let mut j = i;
-        while j > 0 && kinds[order[j]].size > kinds[order[j - 1]].size {
-            order.swap(j, j - 1);
-            j -= 1;
-        }
-    }
-    let g = section(ds, &tr("By Kind"));
-    let mut row = 0;
-    for &k in &order {
-        let t = &kinds[k];
-        if t.count > 0 {
-            tally_row(&g, row, FileFamily::ALL[k].name(), t, st.size);
+impl DuStats {
+    /// The overview: sizes, counts and what was left out
+    fn show_overview(&self, st: &DiskStats, root: &[u8]) {
+        let g = self.section(&tr("Overview"));
+        let mut row = 0;
+        let mut add = |name: String, value: String| {
+            fact(&g, row, &name, &value);
             row += 1;
+        };
+        let size = |n: u64| gtk4::glib::format_size(n).to_string();
+        add(tr("Size"), size(st.size));
+        add(tr("On disk"), size(st.disk));
+        add(tr("Files"), st.n_files.to_string());
+        add(tr("Folders"), st.n_dirs.to_string());
+        if let Some(average) = st.size.checked_div(st.n_files) {
+            add(tr("Average file"), size(average));
+        }
+        if st.n_empty_files > 0 {
+            add(tr("Empty files"), st.n_empty_files.to_string());
+        }
+        if st.n_empty_dirs > 0 {
+            add(tr("Empty folders"), st.n_empty_dirs.to_string());
+        }
+        if st.n_symlinks > 0 {
+            add(tr("Symbolic links"), st.n_symlinks.to_string());
+        }
+        if st.n_hardlinks > 0 {
+            // TRANSLATORS: links to files already counted, left out of the sizes
+            add(tr("Hard links left out"), st.n_hardlinks.to_string());
+        }
+        if st.n_special > 0 {
+            add(tr("Devices, pipes, sockets"), st.n_special.to_string());
+        }
+        if st.n_mounts > 0 {
+            add(tr("Other filesystems left out"), st.n_mounts.to_string());
+        }
+        // TRANSLATORS: files and folders excluded from the calculation on request
+        if st.n_excluded > 0 {
+            add(tr("Excluded"), st.n_excluded.to_string());
+        }
+        if st.n_files > 0 {
+            add(tr("Oldest change"), date_text(st.oldest));
+            add(tr("Newest change"), date_text(st.newest));
+        }
+        if let Some(deepest) = &st.deepest {
+            // TRANSLATORS: depth of the deepest folder, and its path
+            let format = ntr("%1$u level: %2$s", "%1$u levels: %2$s", st.max_depth as u64);
+            let value = format.replacen("%1$u", &st.max_depth.to_string(), 1).replacen(
+                "%2$s",
+                &lossy(inside(deepest, root)),
+                1,
+            );
+            add(tr("Deepest folder"), value);
         }
     }
-}
 
-/// The files of the scan within criteria, in the Deep Search tab
-fn search(ds: &DuStats, criteria: DeepSearchRequest) {
-    let Some(search) = &ds.search else { return };
-    let folder = ds.root.borrow().clone();
-    if folder.is_some() {
-        search(DeepSearchRequest { folder, ..criteria });
+    fn show_kinds(&self, st: &DiskStats) {
+        let kinds = st.kinds();
+        // Largest first
+        let mut order: [usize; KIND_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7];
+        for i in 1..KIND_COUNT {
+            let mut j = i;
+            while j > 0 && kinds[order[j]].size > kinds[order[j - 1]].size {
+                order.swap(j, j - 1);
+                j -= 1;
+            }
+        }
+        let g = self.section(&tr("By Kind"));
+        let mut row = 0;
+        for &k in &order {
+            let t = &kinds[k];
+            if t.count > 0 {
+                tally_row(&g, row, FileFamily::ALL[k].name(), t, st.size);
+                row += 1;
+            }
+        }
     }
-}
 
-fn on_size_bar(ds: &DuStats, bin: u32) {
-    if bin as usize >= SIZE_COUNT || ds.sizes.get()[bin as usize].count == 0 {
-        return;
+    /// The files of the scan within criteria, in the Deep Search tab
+    fn search(&self, criteria: DeepSearchRequest) {
+        let Some(search) = &self.search else { return };
+        let folder = self.root.borrow().clone();
+        if folder.is_some() {
+            search(DeepSearchRequest { folder, ..criteria });
+        }
     }
-    let (min_size, max_size) = disk_size_criteria(bin as i32);
-    search(ds, DeepSearchRequest { min_size, max_size, ..Default::default() });
+
+    fn on_size_bar(&self, bin: u32) {
+        if bin as usize >= SIZE_COUNT || self.sizes.get()[bin as usize].count == 0 {
+            return;
+        }
+        let (min_size, max_size) = disk_size_criteria(bin as i32);
+        self.search(DeepSearchRequest { min_size, max_size, ..Default::default() });
+    }
 }
 
 /// What a row of a group of files holds when it lists them
@@ -272,9 +279,9 @@ fn group_row(ds: &Stats, grid: &gtk4::Grid, row: i32, name: &str, t: &DiskTally,
         match &group {
             Group::Age(a) => {
                 let (after, before) = disk_age_criteria(*a);
-                search(&ds, DeepSearchRequest { after, before, ..Default::default() });
+                ds.search(DeepSearchRequest { after, before, ..Default::default() });
             }
-            Group::Ext(ext) => search(&ds, DeepSearchRequest { extensions: ext.clone(), ..Default::default() }),
+            Group::Ext(ext) => ds.search(DeepSearchRequest { extensions: ext.clone(), ..Default::default() }),
         }
     });
     tally_row_with(grid, row, &button, t, whole);
@@ -282,7 +289,7 @@ fn group_row(ds: &Stats, grid: &gtk4::Grid, row: i32, name: &str, t: &DiskTally,
 
 /// The files by size: a histogram of their number and of their room
 fn show_sizes(ds: &Stats, st: &DiskStats) {
-    section_title(ds, &tr("By Size"));
+    ds.section_title(&tr("By Size"));
     let searchable = ds.root.borrow().is_some();
     let groups = (0..SIZE_COUNT).map(|g| {
         let (label, name) = disk_size_texts(g as i32);
@@ -305,7 +312,7 @@ fn show_sizes(ds: &Stats, st: &DiskStats) {
         let weak = Rc::downgrade(ds);
         histogram_on_activate(&chart, move |bin| {
             if let Some(ds) = weak.upgrade() {
-                on_size_bar(&ds, bin);
+                ds.on_size_bar(bin);
             }
         });
     }
@@ -313,7 +320,7 @@ fn show_sizes(ds: &Stats, st: &DiskStats) {
 }
 
 fn show_ages(ds: &Stats, st: &DiskStats) {
-    let g = section(ds, &tr("By Last Change"));
+    let g = ds.section(&tr("By Last Change"));
     for a in 0..AGE_COUNT {
         group_row(ds, &g, a as i32, disk_age_name(a as i32), &st.ages[a], st.size, Group::Age(a as i32));
     }
@@ -321,7 +328,7 @@ fn show_ages(ds: &Stats, st: &DiskStats) {
 
 fn show_extensions(ds: &Stats, st: &DiskStats) {
     let top = st.top_extensions(TOP_EXTENSIONS as usize);
-    let g = section(ds, &tr("By Extension"));
+    let g = ds.section(&tr("By Extension"));
     for (i, (ext, tally)) in top.into_iter().enumerate() {
         let any = !ext.is_empty(); // "(none)": the Deep Search has no criterion for it
         let name = if any { format!(".{}", lossy(&ext)) } else { tr("(none)") };
@@ -376,7 +383,7 @@ fn show_largest(ds: &Stats, st: &DiskStats, root: &[u8]) {
     if st.largest.is_empty() {
         return;
     }
-    let g = section(ds, &tr("Largest Files"));
+    let g = ds.section(&tr("Largest Files"));
     for (i, f) in st.largest.iter().take(TOP_FILES).enumerate() {
         path_row(ds, &g, i as i32, &f.path.clone(), false, f.size, root);
     }
@@ -407,7 +414,7 @@ fn git_row(ds: &Stats, grid: &gtk4::Grid, row: i32, name: &str, mode: FilterMode
 
 /// A tree read with a git filter: what it holds, and the way back
 fn show_git_filter(ds: &Stats, mode: FilterMode) {
-    let g = section(ds, &tr("Git Repository"));
+    let g = ds.section(&tr("Git Repository"));
     // TRANSLATORS: the files counted in the Disk Usage tab
     let counted = if mode == FilterMode::Repo {
         tr("The repository files (tracked and untracked)")
@@ -422,7 +429,7 @@ fn show_git_filter(ds: &Stats, mode: FilterMode) {
 
 /// The room of the work tree: tracked, untracked, ignored, history, nested
 fn show_git(ds: &Stats, git: &GitSpace, st: &DiskStats) {
-    let g = section(ds, &tr("Git Repository"));
+    let g = ds.section(&tr("Git Repository"));
     let mut row = 0;
     if git.inside {
         // TRANSLATORS: the top of the git work tree holding the folder analysed
@@ -455,26 +462,28 @@ fn show_git_entries(ds: &Stats, title: &str, entries: &[GitSpaceEntry], root: &[
     if entries.is_empty() {
         return;
     }
-    let g = section(ds, title);
+    let g = ds.section(title);
     for (i, e) in entries.iter().enumerate() {
         path_row(ds, &g, i as i32, &e.path, e.dir, e.size, root);
     }
 }
 
-fn show_errors(ds: &DuStats, st: &DiskStats) {
-    if st.n_errors == 0 {
-        return;
-    }
-    // TRANSLATORS: %s is a number of entries
-    let format = ntr("Unreadable (%s entry)", "Unreadable (%s entries)", st.n_errors);
-    let g = section(ds, &format.as_str().replacen("%s", &st.n_errors.to_string(), 1));
-    for (i, e) in st.errors.iter().take(ERRORS_SHOWN).enumerate() {
-        let (path, message) = (lossy(&e.path), lossy(&e.message));
-        let l = label_new(&path, None, 0.0);
-        l.set_hexpand(true);
-        l.set_tooltip_text(Some(&format!("{path}\n{message}")));
-        g.attach(&l, 0, i as i32, 1, 1);
-        g.attach(&label_new(&message, Some("du-muted"), 1.0), 1, i as i32, 1, 1);
+impl DuStats {
+    fn show_errors(&self, st: &DiskStats) {
+        if st.n_errors == 0 {
+            return;
+        }
+        // TRANSLATORS: %s is a number of entries
+        let format = ntr("Unreadable (%s entry)", "Unreadable (%s entries)", st.n_errors);
+        let g = self.section(&format.as_str().replacen("%s", &st.n_errors.to_string(), 1));
+        for (i, e) in st.errors.iter().take(ERRORS_SHOWN).enumerate() {
+            let (path, message) = (lossy(&e.path), lossy(&e.message));
+            let l = label_new(&path, None, 0.0);
+            l.set_hexpand(true);
+            l.set_tooltip_text(Some(&format!("{path}\n{message}")));
+            g.attach(&l, 0, i as i32, 1, 1);
+            g.attach(&label_new(&message, Some("du-muted"), 1.0), 1, i as i32, 1, 1);
+        }
     }
 }
 
@@ -499,14 +508,14 @@ pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git:
     let searchable = mode == FilterMode::None && ds.search.is_some();
     ds.root.replace(searchable.then(|| root.to_vec()));
     ds.sizes.set(st.sizes);
-    show_overview(&ds, st, root);
+    ds.show_overview(st, root);
     if let Some(git) = git {
         show_git(&ds, git, st);
     } else if mode != FilterMode::None {
         show_git_filter(&ds, mode);
     }
     if st.n_files > 0 {
-        show_kinds(&ds, st);
+        ds.show_kinds(st);
         show_sizes(&ds, st);
         show_ages(&ds, st);
         show_extensions(&ds, st);
@@ -516,7 +525,7 @@ pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git:
         show_git_entries(&ds, &tr("Largest Ignored Entries"), &git.ignored_top, root);
         show_git_entries(&ds, &tr("Largest Tracked Files"), &git.tracked_top, root);
     }
-    show_errors(&ds, st);
+    ds.show_errors(st);
 }
 
 /// The panel in its scrolled window; reveal(path): a largest file clicked;

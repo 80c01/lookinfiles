@@ -78,22 +78,24 @@ fn fill(
     histogram_show(chart, groups.collect());
 }
 
-/// The files of a group of the folder shown, in the Deep Search tab
-fn search_group(c: &Charts, size: bool, group: u32) {
-    let Some(search) = &c.search else { return };
-    let Some(folder) = c.folder.borrow().clone() else { return };
-    let n = folder.values();
-    let tallies = if size { &n.sizes[..] } else { &n.ages[..] };
-    if tallies.get(group as usize).is_none_or(|t| t.count == 0) {
-        return;
+impl Charts {
+    /// The files of a group of the folder shown, in the Deep Search tab
+    fn search_group(&self, size: bool, group: u32) {
+        let Some(search) = &self.search else { return };
+        let Some(folder) = self.folder.borrow().clone() else { return };
+        let n = folder.values();
+        let tallies = if size { &n.sizes[..] } else { &n.ages[..] };
+        if tallies.get(group as usize).is_none_or(|t| t.count == 0) {
+            return;
+        }
+        let folder = Some(folder.path());
+        let (a, b) = if size { disk_size_criteria(group as i32) } else { disk_age_criteria(group as i32) };
+        search(if size {
+            DeepSearchRequest { folder, min_size: a, max_size: b, ..Default::default() }
+        } else {
+            DeepSearchRequest { folder, after: a, before: b, ..Default::default() }
+        });
     }
-    let folder = Some(folder.path());
-    let (a, b) = if size { disk_size_criteria(group as i32) } else { disk_age_criteria(group as i32) };
-    search(if size {
-        DeepSearchRequest { folder, min_size: a, max_size: b, ..Default::default() }
-    } else {
-        DeepSearchRequest { folder, after: a, before: b, ..Default::default() }
-    });
 }
 
 /// The histograms; search: a group chosen
@@ -136,7 +138,7 @@ pub fn disk_usage_charts_show(charts: &gtk4::Widget, folder: Option<&DiskFolder>
             let weak = Rc::downgrade(&c);
             histogram_on_activate(chart, move |bin| {
                 if let Some(c) = weak.upgrade() {
-                    search_group(&c, size, bin);
+                    c.search_group(size, bin);
                 }
             });
         } else {

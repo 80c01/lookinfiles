@@ -127,13 +127,15 @@ struct DuList {
     shown_files: Cell<bool>,
 }
 
-fn cell_chars(col: Column) -> i32 {
-    match col {
-        Column::Name => 24,
-        Column::Share => 7,
-        Column::Size => 10,
-        Column::Files => 8,
-        Column::Date => 10,
+impl Column {
+    fn cell_chars(self) -> i32 {
+        match self {
+            Column::Name => 24,
+            Column::Share => 7,
+            Column::Size => 10,
+            Column::Files => 8,
+            Column::Date => 10,
+        }
     }
 }
 
@@ -147,16 +149,18 @@ fn date_text(mtime: i64) -> String {
         .map_or_else(String::new, |s| s.to_string())
 }
 
-/// Text of a cell (not the name or the share)
-fn cell_text(r: &RowData, col: Column) -> String {
-    match col {
-        Column::Size if r.unreadable => "?".to_string(),
-        Column::Size => glib::format_size(r.size).to_string(),
-        Column::Files if r.kind == RowKind::File => String::new(),
-        Column::Files if r.unreadable => "?".to_string(),
-        Column::Files => r.files.to_string(),
-        Column::Date => date_text(r.mtime),
-        _ => String::new(),
+impl RowData {
+    /// Text of a cell (not the name or the share)
+    fn cell_text(&self, col: Column) -> String {
+        match col {
+            Column::Size if self.unreadable => "?".to_string(),
+            Column::Size => glib::format_size(self.size).to_string(),
+            Column::Files if self.kind == RowKind::File => String::new(),
+            Column::Files if self.unreadable => "?".to_string(),
+            Column::Files => self.files.to_string(),
+            Column::Date => date_text(self.mtime),
+            _ => String::new(),
+        }
     }
 }
 
@@ -171,7 +175,7 @@ fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: Column) {
         let label = gtk4::Label::new(None);
         label.set_xalign(0.0);
         label.set_ellipsize(EllipsizeMode::Middle);
-        label.set_width_chars(cell_chars(col));
+        label.set_width_chars(col.cell_chars());
         label.set_hexpand(true);
         bx.append(&label);
         bx.upcast()
@@ -187,14 +191,14 @@ fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: Column) {
         bx.append(&bar);
         let label = gtk4::Label::new(None);
         label.set_xalign(1.0);
-        label.set_width_chars(cell_chars(col));
+        label.set_width_chars(col.cell_chars());
         label.add_css_class("du-num");
         bx.append(&label);
         bx.upcast()
     } else {
         let label = gtk4::Label::new(None);
         label.set_xalign(if col == Column::Date { 0.0 } else { 1.0 });
-        label.set_width_chars(cell_chars(col));
+        label.set_width_chars(col.cell_chars());
         label.add_css_class("du-num");
         label.upcast()
     };
@@ -204,7 +208,7 @@ fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: Column) {
     menu.connect_pressed(move |gesture, _, x, y| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         if let (Some(dl), Some(item)) = (dl.upgrade(), item_ref.upgrade()) {
-            cell_menu(&dl, &item, gesture, x, y);
+            dl.cell_menu(&item, gesture, x, y);
         }
     });
     child.add_controller(menu);
@@ -243,7 +247,7 @@ fn bind(item: &gtk4::ListItem, col: Column) {
         bar.set_value((disk_percent(r.size, r.total) / 100.0).clamp(0.0, 1.0));
         label.set_text(&disk_format_percent(r.size, r.total));
     } else if let Some(label) = child.downcast_ref::<gtk4::Label>() {
-        label.set_text(&cell_text(&r, col));
+        label.set_text(&r.cell_text(col));
     }
 }
 
@@ -252,12 +256,14 @@ fn collate(a: &[u8], b: &[u8]) -> Ordering {
     glib::GString::from(String::from_utf8_lossy(a).as_ref()).as_gstr().collate(String::from_utf8_lossy(b).as_ref())
 }
 
-fn compare_column(a: &RowData, b: &RowData, col: Column) -> Ordering {
-    match col {
-        Column::Name => collate(&a.name, &b.name),
-        Column::Share | Column::Size => a.size.cmp(&b.size),
-        Column::Files => a.files.cmp(&b.files),
-        Column::Date => a.mtime.cmp(&b.mtime),
+impl RowData {
+    fn compare_by(&self, b: &RowData, col: Column) -> Ordering {
+        match col {
+            Column::Name => collate(&self.name, &b.name),
+            Column::Share | Column::Size => self.size.cmp(&b.size),
+            Column::Files => self.files.cmp(&b.files),
+            Column::Date => self.mtime.cmp(&b.mtime),
+        }
     }
 }
 
@@ -265,7 +271,7 @@ fn compare_column(a: &RowData, b: &RowData, col: Column) -> Ordering {
 fn compare(a: &glib::Object, b: &glib::Object, col: Column) -> Ordering {
     let (Some(a), Some(b)) = (a.downcast_ref::<DuRow>(), b.downcast_ref::<DuRow>()) else { return Ordering::Equal };
     let (a, b) = (a.data(), b.data());
-    compare_column(&a, &b, col).then_with(|| collate(&a.name, &b.name))
+    a.compare_by(&b, col).then_with(|| collate(&a.name, &b.name))
 }
 
 fn add_column(
@@ -296,54 +302,57 @@ fn add_column(
     c
 }
 
-fn selected_row(dl: &DuList) -> Option<DuRow> {
-    dl.selection.selected_item().and_downcast::<DuRow>()
-}
+impl DuList {
+    fn selected_row(&self) -> Option<DuRow> {
+        self.selection.selected_item().and_downcast::<DuRow>()
+    }
 
-fn activate_row(dl: &DuList, r: &DuRow) {
-    let Some(activate) = &dl.handlers.activate else { return };
-    let (kind, folder, path) = {
-        let d = r.data();
-        (d.kind, d.folder.clone(), d.path.clone())
-    };
-    if kind == RowKind::Other {
-        return;
+    fn activate_row(&self, r: &DuRow) {
+        let Some(activate) = &self.handlers.activate else { return };
+        let (kind, folder, path) = {
+            let d = r.data();
+            (d.kind, d.folder.clone(), d.path.clone())
+        };
+        if kind == RowKind::Other {
+            return;
+        }
+        activate(folder.as_ref(), path.as_deref());
     }
-    activate(folder.as_ref(), path.as_deref());
-}
 
-fn go_up(dl: &DuList) {
-    if let Some(up) = &dl.handlers.up {
-        up();
+    fn go_up(&self) {
+        if let Some(up) = &self.handlers.up {
+            up();
+        }
     }
-}
 
-/// After the list's navigation keys (attach_list()), which leave Left /
-/// Right and Enter: into the folder, back to its parent
-fn on_key(dl: &DuList, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    let mods = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
-    if keyval == gdk::Key::BackSpace && mods.is_empty() {
-        go_up(dl);
-        return glib::Propagation::Stop;
-    }
-    if (keyval == gdk::Key::Up || keyval == gdk::Key::KP_Up) && mods == gdk::ModifierType::ALT_MASK {
-        go_up(dl);
-        return glib::Propagation::Stop;
-    }
-    let mut next = NavPrefix::None;
-    let style = app_nav_style(dl.app);
-    match style.lookup(NavPrefix::None, keyval, state, Some(&mut next)) {
-        NavAction::Forward => {
-            if let Some(r) = selected_row(dl).filter(|r| r.data().kind == RowKind::Dir) {
-                activate_row(dl, &r);
+    /// After the list's navigation keys (attach_list()), which leave Left /
+    /// Right and Enter: into the folder, back to its parent
+    fn on_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        let mods =
+            state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
+        if keyval == gdk::Key::BackSpace && mods.is_empty() {
+            self.go_up();
+            return glib::Propagation::Stop;
+        }
+        if (keyval == gdk::Key::Up || keyval == gdk::Key::KP_Up) && mods == gdk::ModifierType::ALT_MASK {
+            self.go_up();
+            return glib::Propagation::Stop;
+        }
+        let mut next = NavPrefix::None;
+        let style = app_nav_style(self.app);
+        match style.lookup(NavPrefix::None, keyval, state, Some(&mut next)) {
+            NavAction::Forward => {
+                if let Some(r) = self.selected_row().filter(|r| r.data().kind == RowKind::Dir) {
+                    self.activate_row(&r);
+                }
+                glib::Propagation::Stop
             }
-            glib::Propagation::Stop
+            NavAction::Backward => {
+                self.go_up();
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
         }
-        NavAction::Backward => {
-            go_up(dl);
-            glib::Propagation::Stop
-        }
-        _ => glib::Propagation::Proceed,
     }
 }
 
@@ -357,109 +366,110 @@ enum MenuAction {
     Exclude,
 }
 
-fn run_menu_action(dl: &DuList, row: &DuRow, action: MenuAction) {
-    let path = row.data().path.clone();
-    match action {
-        MenuAction::Open => activate_row(dl, row),
-        MenuAction::Reveal => {
-            if let Some(reveal) = &dl.handlers.reveal {
-                reveal(path.as_deref());
+impl DuList {
+    fn run_menu_action(&self, row: &DuRow, action: MenuAction) {
+        let path = row.data().path.clone();
+        match action {
+            MenuAction::Open => self.activate_row(row),
+            MenuAction::Reveal => {
+                if let Some(reveal) = &self.handlers.reveal {
+                    reveal(path.as_deref());
+                }
             }
-        }
-        MenuAction::CopyPath => copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p), PathCopy::Absolute),
-        MenuAction::Exclude => {
-            if let Some(exclude) = &dl.handlers.exclude {
-                exclude(path.as_deref());
+            MenuAction::CopyPath => copy_path(self.app, path.as_deref().map_or(&[][..], |p| p), PathCopy::Absolute),
+            MenuAction::Exclude => {
+                if let Some(exclude) = &self.handlers.exclude {
+                    exclude(path.as_deref());
+                }
             }
         }
     }
-}
 
-fn menu_item(
-    dl: &Rc<DuList>,
-    bx: &gtk4::Box,
-    popover: &gtk4::Popover,
-    row: &DuRow,
-    text: &str,
-    hint: Option<&str>,
-    action: MenuAction,
-) {
-    let btn = gtk4::Button::new();
-    btn.set_has_frame(false);
-    let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
-    let label = gtk4::Label::new(Some(text));
-    label.set_xalign(0.0);
-    label.set_hexpand(true);
-    line.append(&label);
-    if let Some(hint) = hint {
-        let key = gtk4::Label::new(Some(hint));
-        key.add_css_class("dim-label");
-        line.append(&key);
-    }
-    btn.set_child(Some(&line));
-    let (weak, popover, row) = (Rc::downgrade(dl), popover.downgrade(), row.clone());
-    btn.connect_clicked(move |_| {
-        if let Some(p) = popover.upgrade() {
-            p.popdown();
+    fn menu_item(
+        self: &Rc<Self>,
+        bx: &gtk4::Box,
+        popover: &gtk4::Popover,
+        row: &DuRow,
+        text: &str,
+        hint: Option<&str>,
+        action: MenuAction,
+    ) {
+        let btn = gtk4::Button::new();
+        btn.set_has_frame(false);
+        let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
+        let label = gtk4::Label::new(Some(text));
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        line.append(&label);
+        if let Some(hint) = hint {
+            let key = gtk4::Label::new(Some(hint));
+            key.add_css_class("dim-label");
+            line.append(&key);
         }
-        let (weak, row) = (weak.clone(), row.clone());
-        glib::idle_add_local_once(move || {
-            if let Some(dl) = weak.upgrade() {
-                run_menu_action(&dl, &row, action);
+        btn.set_child(Some(&line));
+        let (weak, popover, row) = (Rc::downgrade(self), popover.downgrade(), row.clone());
+        btn.connect_clicked(move |_| {
+            if let Some(p) = popover.upgrade() {
+                p.popdown();
             }
+            let (weak, row) = (weak.clone(), row.clone());
+            glib::idle_add_local_once(move || {
+                if let Some(dl) = weak.upgrade() {
+                    dl.run_menu_action(&row, action);
+                }
+            });
         });
-    });
-    bx.append(&btn);
-}
-
-fn cell_menu(dl: &Rc<DuList>, item: &gtk4::ListItem, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    let Some(r) = item.item().and_downcast::<DuRow>() else { return };
-    let (kind, open) = {
-        let d = r.data();
-        (d.kind, d.folder.is_some())
-    };
-    if kind == RowKind::Other {
-        return;
+        bx.append(&btn);
     }
-    let Some(cell) = gesture.widget() else { return };
-    let view = &dl.view;
-    dl.selection.set_selected(item.position());
-    view.grab_focus();
 
-    let at = cell
-        .compute_point(view, &gtk4::graphene::Point::new(x as f32, y as f32))
-        .unwrap_or_else(|| gtk4::graphene::Point::new(0.0, 0.0));
-    let popover = gtk4::Popover::new();
-    popover.set_parent(view);
-    popover.set_has_arrow(false);
-    popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
-    popover.set_halign(gtk4::Align::Start);
+    fn cell_menu(self: &Rc<Self>, item: &gtk4::ListItem, gesture: &gtk4::GestureClick, x: f64, y: f64) {
+        let Some(r) = item.item().and_downcast::<DuRow>() else { return };
+        let (kind, open) = {
+            let d = r.data();
+            (d.kind, d.folder.is_some())
+        };
+        if kind == RowKind::Other {
+            return;
+        }
+        let Some(cell) = gesture.widget() else { return };
+        let view = &self.view;
+        self.selection.set_selected(item.position());
+        view.grab_focus();
 
-    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    if open {
-        menu_item(dl, &bx, &popover, &r, &tr("Open Folder"), Some("Enter"), MenuAction::Open);
+        let at = cell
+            .compute_point(view, &gtk4::graphene::Point::new(x as f32, y as f32))
+            .unwrap_or_else(|| gtk4::graphene::Point::new(0.0, 0.0));
+        let popover = gtk4::Popover::new();
+        popover.set_parent(view);
+        popover.set_has_arrow(false);
+        popover.set_position(gtk4::PositionType::Bottom);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
+        popover.set_halign(gtk4::Align::Start);
+
+        let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        if open {
+            self.menu_item(&bx, &popover, &r, &tr("Open Folder"), Some("Enter"), MenuAction::Open);
+        }
+        self.menu_item(
+            &bx,
+            &popover,
+            &r,
+            &tr("Show in Explorer"),
+            (kind == RowKind::File).then_some("Enter"),
+            MenuAction::Reveal,
+        );
+        self.menu_item(&bx, &popover, &r, &tr("Copy Path"), None, MenuAction::CopyPath);
+        if self.handlers.exclude.is_some() {
+            bx.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+            self.menu_item(&bx, &popover, &r, &tr("Exclude from the Calculation"), None, MenuAction::Exclude);
+        }
+        popover.set_child(Some(&bx));
+        popover.connect_closed(|p| {
+            let p = p.clone();
+            glib::idle_add_local_once(move || p.unparent());
+        });
+        popover.popup();
     }
-    menu_item(
-        dl,
-        &bx,
-        &popover,
-        &r,
-        &tr("Show in Explorer"),
-        (kind == RowKind::File).then_some("Enter"),
-        MenuAction::Reveal,
-    );
-    menu_item(dl, &bx, &popover, &r, &tr("Copy Path"), None, MenuAction::CopyPath);
-    if dl.handlers.exclude.is_some() {
-        bx.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-        menu_item(dl, &bx, &popover, &r, &tr("Exclude from the Calculation"), None, MenuAction::Exclude);
-    }
-    popover.set_child(Some(&bx));
-    popover.connect_closed(|p| {
-        let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
-    });
-    popover.popup();
 }
 
 fn state(list: &gtk4::Widget) -> Option<Rc<DuList>> {
@@ -499,14 +509,14 @@ pub fn disk_usage_list_new(app: App, handlers: DiskUsageListFns) -> gtk4::Widget
     view.connect_activate(move |_, position| {
         let Some(dl) = w.upgrade() else { return };
         if let Some(r) = dl.selection.item(position).and_downcast::<DuRow>() {
-            activate_row(&dl, &r);
+            dl.activate_row(&r);
         }
     });
     let w = weak.clone();
     selection.connect_selected_notify(move |_| {
         let Some(dl) = w.upgrade() else { return };
         let Some(selected) = &dl.handlers.selected else { return };
-        let name = selected_row(&dl).map(|r| r.data().name.clone());
+        let name = dl.selected_row().map(|r| r.data().name.clone());
         selected(name.as_deref());
     });
     set_rust_data(&view, LIST_KEY, dl.clone());
@@ -515,7 +525,7 @@ pub fn disk_usage_list_new(app: App, handlers: DiskUsageListFns) -> gtk4::Widget
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let w = weak.clone();
     keys.connect_key_pressed(move |_, keyval, _, state| {
-        w.upgrade().map_or(glib::Propagation::Proceed, |dl| on_key(&dl, keyval, state))
+        w.upgrade().map_or(glib::Propagation::Proceed, |dl| dl.on_key(keyval, state))
     });
     view.add_controller(keys);
 
@@ -533,14 +543,16 @@ pub fn disk_usage_list_view(list: &gtk4::Widget) -> Option<gtk4::Widget> {
     state(list).map(|dl| dl.view.clone().upcast())
 }
 
-fn row_new(data: RowData) -> DuRow {
-    let obj: DuRow = glib::Object::new();
-    obj.imp().d.replace(data);
-    obj
+impl DuRow {
+    fn new(data: RowData) -> DuRow {
+        let obj: DuRow = glib::Object::new();
+        obj.imp().d.replace(data);
+        obj
+    }
 }
 
 fn folder_row(n: &DiskNode, folder: Option<DiskFolder>, parent_path: &[u8], total: u64) -> DuRow {
-    row_new(RowData {
+    DuRow::new(RowData {
         kind: RowKind::Dir,
         name: n.name.clone(),
         path: Some(build_filename(parent_path, &n.name)),
@@ -559,7 +571,7 @@ fn other_row(count: u64, size: u64, total: u64, all: bool) -> DuRow {
     // TRANSLATORS: %s is a number of files
     let format = if all { ntr("%s file", "%s files", count) } else { ntr("%s other file", "%s other files", count) };
     let name = format.as_str().replacen("%s", &count.to_string(), 1);
-    row_new(RowData {
+    DuRow::new(RowData {
         kind: RowKind::Other,
         name: name.as_bytes().to_vec(),
         size,
@@ -569,33 +581,35 @@ fn other_row(count: u64, size: u64, total: u64, all: bool) -> DuRow {
     })
 }
 
-/// Select the row named select (else the first)
-fn select_name(dl: &DuList, select: Option<&[u8]>) {
-    let n = dl.selection.n_items();
-    let mut pos = 0;
-    if let Some(select) = select {
-        if let Some(i) =
-            (0..n).find(|&i| dl.selection.item(i).and_downcast::<DuRow>().is_some_and(|r| r.data().name == select))
-        {
-            pos = i;
+impl DuList {
+    /// Select the row named select (else the first)
+    fn select_name(&self, select: Option<&[u8]>) {
+        let n = self.selection.n_items();
+        let mut pos = 0;
+        if let Some(select) = select {
+            if let Some(i) = (0..n)
+                .find(|&i| self.selection.item(i).and_downcast::<DuRow>().is_some_and(|r| r.data().name == select))
+            {
+                pos = i;
+            }
+        }
+        if n > 0 {
+            self.selection.set_selected(pos);
+            self.view.scroll_to(pos, None, gtk4::ListScrollFlags::FOCUS | gtk4::ListScrollFlags::SELECT, None);
         }
     }
-    if n > 0 {
-        dl.selection.set_selected(pos);
-        dl.view.scroll_to(pos, None, gtk4::ListScrollFlags::FOCUS | gtk4::ListScrollFlags::SELECT, None);
-    }
-}
 
-/// Put the rows in the list, the one named select selected (else the first)
-fn set_rows(dl: &DuList, rows: Vec<DuRow>, select: Option<&[u8]>) {
-    dl.store.splice(0, dl.store.n_items(), &rows);
-    select_name(dl, select);
+    /// Put the rows in the list, the one named select selected (else the first)
+    fn set_rows(&self, rows: Vec<DuRow>, select: Option<&[u8]>) {
+        self.store.splice(0, self.store.n_items(), &rows);
+        self.select_name(select);
+    }
 }
 
 /// Select the row named name (scrolled to)
 pub fn disk_usage_list_select(list: &gtk4::Widget, name: Option<&[u8]>) {
     if let (Some(dl), Some(name)) = (state(list), name) {
-        select_name(&dl, Some(name));
+        dl.select_name(Some(name));
     }
 }
 
@@ -609,7 +623,7 @@ pub fn disk_usage_list_show_folder(list: &gtk4::Widget, folder: &DiskFolder, sel
     let rows = folder.read(|tree, n| {
         let folders = tree.children(folder.id()).map(|(id, c)| folder_row(c, Some(folder.at(id)), &path, n.size));
         let files = n.files.iter().map(|f| {
-            row_new(RowData {
+            DuRow::new(RowData {
                 kind: RowKind::File,
                 name: f.name.clone(),
                 path: Some(build_filename(&path, &f.name)),
@@ -623,7 +637,7 @@ pub fn disk_usage_list_show_folder(list: &gtk4::Widget, folder: &DiskFolder, sel
         let others = (other > 0).then(|| other_row(other, n.other_files_size(), n.size, false));
         folders.chain(files).chain(others).collect()
     });
-    set_rows(&dl, rows, select);
+    dl.set_rows(rows, select);
 }
 
 /// While the scan runs: the folders of the root done so far and its files
@@ -633,12 +647,12 @@ pub fn disk_usage_list_show_progress(list: &gtk4::Widget, root: &[u8], snap: &Di
     if snap.top.len() == dl.shown_top.get() && files == dl.shown_files.get() {
         return; // nothing new
     }
-    let selected = selected_row(&dl).map(|r| r.data().name.clone());
+    let selected = dl.selected_row().map(|r| r.data().name.clone());
     let mut rows: Vec<DuRow> = snap.top.iter().map(|n| folder_row(n, None, root, snap.size)).collect();
     if snap.root_files_count > 0 {
         rows.push(other_row(snap.root_files_count, snap.root_files_size, snap.size, true));
     }
-    set_rows(&dl, rows, selected.as_deref());
+    dl.set_rows(rows, selected.as_deref());
     dl.shown_top.set(snap.top.len());
     dl.shown_files.set(files);
 }
@@ -653,5 +667,5 @@ pub fn disk_usage_list_clear(list: &gtk4::Widget) {
 
 /// Name of the selected row, None if none
 pub fn disk_usage_list_selected_name(list: &gtk4::Widget) -> Option<Vec<u8>> {
-    state(list).and_then(|dl| selected_row(&dl)).map(|r| r.data().name.clone())
+    state(list).and_then(|dl| dl.selected_row()).map(|r| r.data().name.clone())
 }

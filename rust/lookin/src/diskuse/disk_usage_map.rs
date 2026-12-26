@@ -163,20 +163,22 @@ fn lay_out(
     }
 }
 
-fn ensure_layout(m: &mut Map, width: i32, height: i32) {
-    if m.laid_w == width && m.laid_h == height {
-        return;
-    }
-    m.tiles.clear();
-    m.laid_w = width;
-    m.laid_h = height;
-    let Some(folder) = &m.folder else { return };
-    let area = TreemapRect { x: 0.0, y: 0.0, w: width as f64, h: height as f64 };
-    folder.read(|tree, node| {
-        if node.size > 0 {
-            lay_out(&mut m.tiles, tree, folder.id(), area, 0, None);
+impl Map {
+    fn ensure_layout(&mut self, width: i32, height: i32) {
+        if self.laid_w == width && self.laid_h == height {
+            return;
         }
-    });
+        self.tiles.clear();
+        self.laid_w = width;
+        self.laid_h = height;
+        let Some(folder) = &self.folder else { return };
+        let area = TreemapRect { x: 0.0, y: 0.0, w: width as f64, h: height as f64 };
+        folder.read(|tree, node| {
+            if node.size > 0 {
+                lay_out(&mut self.tiles, tree, folder.id(), area, 0, None);
+            }
+        });
+    }
 }
 
 fn kind_role(kind: FileFamily) -> usize {
@@ -197,11 +199,16 @@ fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
     cr.set_source_rgba(r, g, b, alpha);
 }
 
-/// "12 other files", or "34 more" for the smallest entries summed up
-fn other_text(t: &Tile) -> String {
-    let format =
-        if t.others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
-    format.as_str().replacen("%s", &t.count.to_string(), 1)
+impl Tile {
+    /// "12 other files", or "34 more" for the smallest entries summed up
+    fn other_text(&self) -> String {
+        let format = if self.others {
+            ntr("%s other file", "%s other files", self.count)
+        } else {
+            ntr("%s more", "%s more", self.count)
+        };
+        format.as_str().replacen("%s", &self.count.to_string(), 1)
+    }
 }
 
 /// text in one line from (x, y), cut to width
@@ -219,7 +226,7 @@ fn draw_label(cr: &cairo::Context, layout: &pango::Layout, t: &Tile, role: usize
         return;
     }
     let name = if t.kind == TileKind::Other {
-        other_text(t)
+        t.other_text()
     } else {
         t.name.as_ref().map_or_else(String::new, |n| String::from_utf8_lossy(n).into_owned())
     };
@@ -239,7 +246,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, 
         draw_text(cr, &layout, text.as_str(), 12.0, 10.0, width as f64 - 24.0, PAL_FG_SUBTLE);
         return;
     }
-    ensure_layout(m, width, height);
+    m.ensure_layout(width, height);
     cr.set_line_width(1.0);
     for t in &m.tiles {
         // A pixel between neighbours
@@ -293,9 +300,11 @@ fn contains(r: &TreemapRect, x: f64, y: f64) -> bool {
     x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
 }
 
-/// The deepest rectangle under (x, y), None if none
-fn tile_at(m: &Map, x: f64, y: f64) -> Option<Tile> {
-    m.tiles.iter().rev().find(|t| contains(&t.r, x, y)).cloned()
+impl Map {
+    /// The deepest rectangle under (x, y), None if none
+    fn tile_at(&self, x: f64, y: f64) -> Option<Tile> {
+        self.tiles.iter().rev().find(|t| contains(&t.r, x, y)).cloned()
+    }
 }
 
 /// Full path of a rectangle of folder, None for TileKind::Other
@@ -306,40 +315,44 @@ fn tile_path(folder: &DiskFolder, t: &Tile) -> Option<Vec<u8>> {
     }
 }
 
-fn query_tooltip(m: &Map, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
-    let Some(t) = tile_at(m, x as f64, y as f64) else { return false };
-    let Some(folder) = &m.folder else { return false };
-    let what = match tile_path(folder, &t) {
-        Some(path) => String::from_utf8_lossy(&path).into_owned(),
-        None => format!("{} ({})", other_text(&t), String::from_utf8_lossy(&folder.at(t.parent).path())),
-    };
-    let pct = disk_format_percent(t.size, folder.read(|_, n| n.size));
-    tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(t.size), pct)));
-    true
+impl Map {
+    fn query_tooltip(&self, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
+        let Some(t) = self.tile_at(x as f64, y as f64) else { return false };
+        let Some(folder) = &self.folder else { return false };
+        let what = match tile_path(folder, &t) {
+            Some(path) => String::from_utf8_lossy(&path).into_owned(),
+            None => format!("{} ({})", t.other_text(), String::from_utf8_lossy(&folder.at(t.parent).path())),
+        };
+        let pct = disk_format_percent(t.size, folder.read(|_, n| n.size));
+        tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(t.size), pct)));
+        true
+    }
 }
 
-fn pressed(st: &MapState, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
-    let (tile, folder) = {
-        let m = st.map.borrow();
-        (tile_at(&m, x, y), m.folder.clone())
-    };
-    let (Some(t), Some(folder)) = (tile, folder) else { return };
-    gesture.set_state(gtk4::EventSequenceState::Claimed);
-    let h = &st.handlers;
-    if n_press == 1 {
-        if let (Some(top), Some(selected)) = (&t.top, &h.selected) {
-            selected(top);
+impl MapState {
+    fn pressed(&self, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
+        let (tile, folder) = {
+            let m = self.map.borrow();
+            (m.tile_at(x, y), m.folder.clone())
+        };
+        let (Some(t), Some(folder)) = (tile, folder) else { return };
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        let h = &self.handlers;
+        if n_press == 1 {
+            if let (Some(top), Some(selected)) = (&t.top, &h.selected) {
+                selected(top);
+            }
+            return;
         }
-        return;
-    }
-    if n_press != 2 {
-        return;
-    }
-    if let (Some(dir), Some(open)) = (t.dir, &h.open) {
-        open(&folder.at(dir));
-    } else if let (TileKind::File, Some(reveal)) = (t.kind, &h.reveal) {
-        let path = tile_path(&folder, &t).unwrap_or_default();
-        reveal(&path);
+        if n_press != 2 {
+            return;
+        }
+        if let (Some(dir), Some(open)) = (t.dir, &h.open) {
+            open(&folder.at(dir));
+        } else if let (TileKind::File, Some(reveal)) = (t.kind, &h.reveal) {
+            let path = tile_path(&folder, &t).unwrap_or_default();
+            reveal(&path);
+        }
     }
 }
 
@@ -370,14 +383,14 @@ pub fn disk_usage_map_new(handlers: DiskUsageMapHandlers) -> gtk4::Widget {
     area.set_has_tooltip(true);
     let weak = Rc::downgrade(&st);
     area.connect_query_tooltip(move |_, x, y, _, tooltip| {
-        weak.upgrade().is_some_and(|st| query_tooltip(&st.map.borrow(), x, y, tooltip))
+        weak.upgrade().is_some_and(|st| st.map.borrow().query_tooltip(x, y, tooltip))
     });
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_PRIMARY);
     let weak = Rc::downgrade(&st);
     click.connect_pressed(move |gesture, n_press, x, y| {
         if let Some(st) = weak.upgrade() {
-            pressed(&st, gesture, n_press, x, y);
+            st.pressed(gesture, n_press, x, y);
         }
     });
     area.add_controller(click);
