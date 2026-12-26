@@ -78,250 +78,262 @@ fn clear_source(source: &RefCell<Option<SourceId>>) {
     }
 }
 
-fn tagbar_of(t: &IpynbTab) -> Option<Rc<IpynbTagbar>> {
-    let weak = t.tagbar.borrow().clone();
-    weak.and_then(|w| w.upgrade()).and_then(|tb| tb.downcast::<IpynbTagbar>().ok())
+impl IpynbTab {
+    fn tagbar(&self) -> Option<Rc<IpynbTagbar>> {
+        let weak = self.tagbar.borrow().clone();
+        weak.and_then(|w| w.upgrade()).and_then(|tb| tb.downcast::<IpynbTagbar>().ok())
+    }
 }
 
 // --- Pane callbacks ---
 
-/// The cell gone to at the top of the view, once laid out: the viewport
-/// has scrolled it into view when it got the focus (only just in view, and
-/// maybe still animating), which setting the value ends
-fn on_scroll_idle(tb: &IpynbTagbar) {
-    tb.scroll_source.take();
-    let Some(t) = tb.tab() else { return };
-    let Some(index) = t.doc.borrow().find_cell(tb.scroll_key.get()) else {
-        return;
-    };
-    let (Some(view), Some(cells_box), Some(scroll)) = (t.views.at(index as usize), t.cells_box.opt(), t.scroll.opt())
-    else {
-        return;
-    };
-    if let Some(top) = view.parent().and_then(|cell| cell.compute_point(&cells_box, &gtk4::graphene::Point::zero())) {
-        scroll.vadjustment().set_value(top.y() as f64);
-    }
-}
-
-/// Focus the heading's cell, then scroll it to the top of the view
-fn go_to(tb: &IpynbTagbar, entry: &CodeOutlineEntry) {
-    let line = entry.line;
-    let Some(t) = tb.tab() else { return };
-    if line < 0 || line as u32 >= t.views.len() {
-        return;
-    }
-    ipynb_tab_focus_cell(&t, line as u32);
-    tb.scroll_key.set(t.doc.borrow().cell_key(line as u32));
-    clear_source(&tb.scroll_source);
-    let weak = t.weak();
-    // Gone with the tagbar (its Drop)
-    let id = glib::idle_add_local(move || {
-        if let Some(tb) = weak.upgrade().and_then(|t| tagbar_of(&t)) {
-            on_scroll_idle(&tb);
+impl IpynbTagbar {
+    /// The cell gone to at the top of the view, once laid out: the viewport
+    /// has scrolled it into view when it got the focus (only just in view, and
+    /// maybe still animating), which setting the value ends
+    fn on_scroll_idle(&self) {
+        self.scroll_source.take();
+        let Some(t) = self.tab() else { return };
+        let Some(index) = t.doc.borrow().find_cell(self.scroll_key.get()) else {
+            return;
+        };
+        let (Some(view), Some(cells_box), Some(scroll)) =
+            (t.views.at(index as usize), t.cells_box.opt(), t.scroll.opt())
+        else {
+            return;
+        };
+        if let Some(top) = view.parent().and_then(|cell| cell.compute_point(&cells_box, &gtk4::graphene::Point::zero()))
+        {
+            scroll.vadjustment().set_value(top.y() as f64);
         }
-        ControlFlow::Break
-    });
-    tb.scroll_source.replace(Some(id));
-}
-
-fn panel_action(tb: &IpynbTagbar, action: NavAction) {
-    if let (Some(t), Some(p)) = (tb.tab(), tb.pane()) {
-        let list = p.list().upcast::<gtk4::Widget>();
-        focus_route::panel_action(t.app(), Some(&list), action);
     }
-}
 
-/// The pane's callbacks on the tagbar (held weakly: the pane's widget owns both)
-fn callbacks(tb: &Rc<IpynbTagbar>) -> OutlinePaneCallbacks {
-    let tab = |w: &Weak<IpynbTagbar>| w.upgrade().and_then(|tb| tb.tab());
-    let (w1, w2, w3, w4, w5, w6) = (
-        Rc::downgrade(tb),
-        Rc::downgrade(tb),
-        Rc::downgrade(tb),
-        Rc::downgrade(tb),
-        Rc::downgrade(tb),
-        Rc::downgrade(tb),
-    );
-    OutlinePaneCallbacks {
-        go_to: Some(Box::new(move |e| {
-            if let Some(tb) = w1.upgrade() {
-                go_to(&tb, e);
+    /// Focus the heading's cell, then scroll it to the top of the view
+    fn go_to(&self, entry: &CodeOutlineEntry) {
+        let line = entry.line;
+        let Some(t) = self.tab() else { return };
+        if line < 0 || line as u32 >= t.views.len() {
+            return;
+        }
+        t.focus_cell(line as u32);
+        self.scroll_key.set(t.doc.borrow().cell_key(line as u32));
+        clear_source(&self.scroll_source);
+        let weak = t.weak();
+        // Gone with the tagbar (its Drop)
+        let id = glib::idle_add_local(move || {
+            if let Some(tb) = weak.upgrade().and_then(|t| t.tagbar()) {
+                tb.on_scroll_idle();
             }
-        })),
-        cursor_line: Some(Box::new(move || tab(&w2).map_or(-1, |t| t.current.get() as i32))),
-        escape: Some(Box::new(move || {
-            if let Some(t) = tab(&w3) {
-                ipynb_tab_focus_cell(&t, t.current.get());
-            }
-        })),
-        close: Some(Box::new(move || {
-            if let Some(t) = tab(&w4) {
-                ipynb_tagbar_toggle(&t);
-            }
-        })),
-        // The cells have no editing mode: the keys of the global mode
-        nav_style: Some(Box::new(move || tab(&w5).map_or(NavStyle::Notepad, |t| nav_style(t.app())))),
-        panel_action: Some(Box::new(move |action| {
-            if let Some(tb) = w6.upgrade() {
-                panel_action(&tb, action);
-            }
-        })),
-        sort_changed: None,
+            ControlFlow::Break
+        });
+        self.scroll_source.replace(Some(id));
+    }
+
+    fn panel_action(&self, action: NavAction) {
+        if let (Some(t), Some(p)) = (self.tab(), self.pane()) {
+            let list = p.list().upcast::<gtk4::Widget>();
+            focus_route::panel_action(t.app(), Some(&list), action);
+        }
+    }
+
+    /// The pane's callbacks on the tagbar (held weakly: the pane's widget owns both)
+    fn callbacks(self: &Rc<Self>) -> OutlinePaneCallbacks {
+        let tab = |w: &Weak<IpynbTagbar>| w.upgrade().and_then(|tb| tb.tab());
+        let (w1, w2, w3, w4, w5, w6) = (
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+        );
+        OutlinePaneCallbacks {
+            go_to: Some(Box::new(move |e| {
+                if let Some(tb) = w1.upgrade() {
+                    tb.go_to(e);
+                }
+            })),
+            cursor_line: Some(Box::new(move || tab(&w2).map_or(-1, |t| t.current.get() as i32))),
+            escape: Some(Box::new(move || {
+                if let Some(t) = tab(&w3) {
+                    t.focus_cell(t.current.get());
+                }
+            })),
+            close: Some(Box::new(move || {
+                if let Some(t) = tab(&w4) {
+                    t.toggle_tagbar();
+                }
+            })),
+            // The cells have no editing mode: the keys of the global mode
+            nav_style: Some(Box::new(move || tab(&w5).map_or(NavStyle::Notepad, |t| nav_style(t.app())))),
+            panel_action: Some(Box::new(move |action| {
+                if let Some(tb) = w6.upgrade() {
+                    tb.panel_action(action);
+                }
+            })),
+            sort_changed: None,
+        }
     }
 }
 
 // --- Headings and cursor ---
 
-fn refresh_now(tb: &IpynbTagbar) {
-    clear_source(&tb.refresh_source);
-    let (Some(t), Some(pane)) = (tb.tab(), tb.pane()) else { return };
-    tb.stale.set(false);
-    let entries = ipynb_outline_headings(Some(&*t.doc.borrow()));
-    // Outputs coming in change the notebook, not its headings
-    if tb.entries.borrow().as_ref().is_some_and(|old| ipynb_outline_same(&entries, old)) {
-        return;
-    }
-    let entries = Rc::new(entries);
-    tb.entries.replace(Some(entries.clone()));
-    pane.set_entries(entries, true, None);
-}
-
-/// The notebook changed: the headings are read again after a pause
-pub fn ipynb_tagbar_changed(t: &IpynbTab) {
-    let Some(tb) = tagbar_of(t) else { return };
-    if !tb.shown() {
-        tb.stale.set(true);
-        return;
-    }
-    clear_source(&tb.refresh_source);
-    let weak = Rc::downgrade(&tb);
-    // Gone with the tagbar (its Drop)
-    let id = glib::timeout_add_local(Duration::from_millis(REFRESH_DELAY_MS), move || {
-        if let Some(tb) = weak.upgrade() {
-            tb.refresh_source.take();
-            refresh_now(&tb);
+impl IpynbTagbar {
+    fn refresh_now(&self) {
+        clear_source(&self.refresh_source);
+        let (Some(t), Some(pane)) = (self.tab(), self.pane()) else { return };
+        self.stale.set(false);
+        let entries = ipynb_outline_headings(Some(&*t.doc.borrow()));
+        // Outputs coming in change the notebook, not its headings
+        if self.entries.borrow().as_ref().is_some_and(|old| ipynb_outline_same(&entries, old)) {
+            return;
         }
-        ControlFlow::Break
-    });
-    tb.refresh_source.replace(Some(id));
+        let entries = Rc::new(entries);
+        self.entries.replace(Some(entries.clone()));
+        pane.set_entries(entries, true, None);
+    }
 }
 
-/// The current cell changed: its heading is selected after a pause
-pub fn ipynb_tagbar_cursor_moved(t: &IpynbTab) {
-    let Some(tb) = tagbar_of(t) else { return };
-    if !tb.shown() || tb.cursor_source.borrow().is_some() {
-        return;
+impl IpynbTab {
+    /// The notebook changed: the headings are read again after a pause
+    pub fn tagbar_changed(&self) {
+        let Some(tb) = self.tagbar() else { return };
+        if !tb.shown() {
+            tb.stale.set(true);
+            return;
+        }
+        clear_source(&tb.refresh_source);
+        let weak = Rc::downgrade(&tb);
+        // Gone with the tagbar (its Drop)
+        let id = glib::timeout_add_local(Duration::from_millis(REFRESH_DELAY_MS), move || {
+            if let Some(tb) = weak.upgrade() {
+                tb.refresh_source.take();
+                tb.refresh_now();
+            }
+            ControlFlow::Break
+        });
+        tb.refresh_source.replace(Some(id));
     }
-    let weak = Rc::downgrade(&tb);
-    // Gone with the tagbar (its Drop)
-    let id = glib::timeout_add_local(Duration::from_millis(CURSOR_DELAY_MS), move || {
-        if let Some(tb) = weak.upgrade() {
-            tb.cursor_source.take();
-            if let (Some(_), Some(p)) = (tb.tab(), tb.pane()) {
-                if !p.has_focus() {
-                    p.follow_cursor();
+
+    /// The current cell changed: its heading is selected after a pause
+    pub fn tagbar_cursor_moved(&self) {
+        let Some(tb) = self.tagbar() else { return };
+        if !tb.shown() || tb.cursor_source.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(&tb);
+        // Gone with the tagbar (its Drop)
+        let id = glib::timeout_add_local(Duration::from_millis(CURSOR_DELAY_MS), move || {
+            if let Some(tb) = weak.upgrade() {
+                tb.cursor_source.take();
+                if let (Some(_), Some(p)) = (tb.tab(), tb.pane()) {
+                    if !p.has_focus() {
+                        p.follow_cursor();
+                    }
                 }
             }
-        }
-        ControlFlow::Break
-    });
-    tb.cursor_source.replace(Some(id));
+            ControlFlow::Break
+        });
+        tb.cursor_source.replace(Some(id));
+    }
 }
 
 // --- Public ---
 
-/// Put content (the scrolled cells) and the tagbar side by side; returns
-/// the GtkPaned to add to the tab
-pub fn ipynb_tagbar_wrap(t: &IpynbTab, content: &gtk4::Widget) -> gtk4::Widget {
-    let tb = Rc::new(IpynbTagbar {
-        tab: RefCell::new(t.weak()),
-        pane: RefCell::new(None),
-        paned: glib::WeakRef::new(),
-        entries: RefCell::new(None),
-        refresh_source: RefCell::new(None),
-        cursor_source: RefCell::new(None),
-        scroll_source: RefCell::new(None),
-        scroll_key: Cell::new(0),
-        stale: Cell::new(true),
-    });
-    let app = t.app();
-    let (pane, paned) = OutlinePane::new(
-        content,
-        move || app.editor_tagbar_width.get(),
-        move |w| app.editor_tagbar_width.set(w),
-        &tr("Reading the headings…"),
-        callbacks(&tb),
-    );
-    tb.pane.replace(Some(pane));
-    let paned = paned.upcast::<gtk4::Widget>();
-    tb.paned.set(Some(&paned));
-    let any: Rc<dyn std::any::Any> = tb.clone();
-    t.tagbar.replace(Some(Rc::downgrade(&any)));
-    crate::gtk_glue::set_rust_data(&paned, TAGBAR_KEY, tb);
-    paned
-}
-
-/// Stop following the tab (it is closing)
-pub fn ipynb_tagbar_release(t: &IpynbTab) {
-    let Some(tb) = tagbar_of(t) else { return };
-    tb.clear_sources();
-    if let Some(p) = tb.pane() {
-        p.detach();
+impl IpynbTab {
+    /// Put content (the scrolled cells) and the tagbar side by side; returns
+    /// the GtkPaned to add to the tab
+    pub fn wrap_tagbar(&self, content: &gtk4::Widget) -> gtk4::Widget {
+        let tb = Rc::new(IpynbTagbar {
+            tab: RefCell::new(self.weak()),
+            pane: RefCell::new(None),
+            paned: glib::WeakRef::new(),
+            entries: RefCell::new(None),
+            refresh_source: RefCell::new(None),
+            cursor_source: RefCell::new(None),
+            scroll_source: RefCell::new(None),
+            scroll_key: Cell::new(0),
+            stale: Cell::new(true),
+        });
+        let app = self.app();
+        let (pane, paned) = OutlinePane::new(
+            content,
+            move || app.editor_tagbar_width.get(),
+            move |w| app.editor_tagbar_width.set(w),
+            &tr("Reading the headings…"),
+            tb.callbacks(),
+        );
+        tb.pane.replace(Some(pane));
+        let paned = paned.upcast::<gtk4::Widget>();
+        tb.paned.set(Some(&paned));
+        let any: Rc<dyn std::any::Any> = tb.clone();
+        self.tagbar.replace(Some(Rc::downgrade(&any)));
+        crate::gtk_glue::set_rust_data(&paned, TAGBAR_KEY, tb);
+        paned
     }
-    tb.tab.replace(Weak::new());
-    t.tagbar.replace(None);
-}
 
-/// Show or hide the tagbar (focus unchanged)
-pub fn ipynb_tagbar_set_shown(t: &IpynbTab, shown: bool) {
-    let Some(tb) = tagbar_of(t) else { return };
-    let Some(p) = tb.pane() else { return };
-    let on = shown;
-    if on == tb.shown() {
-        return;
-    }
-    p.set_shown(on);
-    if on && (tb.entries.borrow().is_none() || tb.stale.get()) {
-        refresh_now(&tb);
-    }
-    if on {
-        p.follow_cursor();
-    }
-}
-
-/// Whether the tagbar is shown
-pub fn ipynb_tagbar_shown(t: &IpynbTab) -> bool {
-    tagbar_of(t).is_some_and(|tb| tb.shown())
-}
-
-/// Show the tagbar, the focus in it, or hide it, the focus back in the
-/// current cell (this tab only, not saved)
-pub fn ipynb_tagbar_toggle(t: &IpynbTab) {
-    let Some(tb) = tagbar_of(t) else { return };
-    let show = !tb.shown();
-    ipynb_tagbar_set_shown(t, show);
-    if show {
-        if let Some(p) = tagbar_of(t).and_then(|tb| tb.pane()) {
-            p.focus();
+    /// Stop following the tab (it is closing)
+    pub fn release_tagbar(&self) {
+        let Some(tb) = self.tagbar() else { return };
+        tb.clear_sources();
+        if let Some(p) = tb.pane() {
+            p.detach();
         }
-    } else {
-        ipynb_tab_focus_cell(t, t.current.get());
+        tb.tab.replace(Weak::new());
+        self.tagbar.replace(None);
     }
-}
 
-/// The tagbar's list, when the tagbar is shown
-pub fn ipynb_tagbar_list(t: &IpynbTab) -> Option<gtk4::Widget> {
-    let pane = tagbar_of(t).filter(|tb| tb.shown()).and_then(|tb| tb.pane())?;
-    Some(pane.list().clone().upcast())
-}
+    /// Show or hide the tagbar (focus unchanged)
+    pub fn set_tagbar_shown(&self, shown: bool) {
+        let Some(tb) = self.tagbar() else { return };
+        let Some(p) = tb.pane() else { return };
+        let on = shown;
+        if on == tb.shown() {
+            return;
+        }
+        p.set_shown(on);
+        if on && (tb.entries.borrow().is_none() || tb.stale.get()) {
+            tb.refresh_now();
+        }
+        if on {
+            p.follow_cursor();
+        }
+    }
 
-/// Whether the focus is in the tagbar (its list or search bar)
-pub fn ipynb_tagbar_has_focus(t: &IpynbTab) -> bool {
-    let Some(tb) = tagbar_of(t).filter(|tb| tb.shown()) else { return false };
-    let Some(paned) = tb.paned.upgrade().and_downcast::<gtk4::Paned>() else { return false };
-    let Some(panel) = paned.end_child() else { return false };
-    let focus = panel.root().and_then(|root| root.focus());
-    focus.is_some_and(|f| f.is_ancestor(&panel))
+    /// Whether the tagbar is shown
+    pub fn tagbar_shown(&self) -> bool {
+        self.tagbar().is_some_and(|tb| tb.shown())
+    }
+
+    /// Show the tagbar, the focus in it, or hide it, the focus back in the
+    /// current cell (this tab only, not saved)
+    pub fn toggle_tagbar(&self) {
+        let Some(tb) = self.tagbar() else { return };
+        let show = !tb.shown();
+        self.set_tagbar_shown(show);
+        if show {
+            if let Some(p) = self.tagbar().and_then(|tb| tb.pane()) {
+                p.focus();
+            }
+        } else {
+            self.focus_cell(self.current.get());
+        }
+    }
+
+    /// The tagbar's list, when the tagbar is shown
+    pub fn tagbar_list(&self) -> Option<gtk4::Widget> {
+        let pane = self.tagbar().filter(|tb| tb.shown()).and_then(|tb| tb.pane())?;
+        Some(pane.list().clone().upcast())
+    }
+
+    /// Whether the focus is in the tagbar (its list or search bar)
+    pub fn tagbar_has_focus(&self) -> bool {
+        let Some(tb) = self.tagbar().filter(|tb| tb.shown()) else { return false };
+        let Some(paned) = tb.paned.upgrade().and_downcast::<gtk4::Paned>() else { return false };
+        let Some(panel) = paned.end_child() else { return false };
+        let focus = panel.root().and_then(|root| root.focus());
+        focus.is_some_and(|f| f.is_ancestor(&panel))
+    }
 }
 
 /// Whether a timer of the tagbar (t->tagbar, upgraded) is pending (tests)

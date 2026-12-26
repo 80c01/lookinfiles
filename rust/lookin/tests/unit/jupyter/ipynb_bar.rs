@@ -15,10 +15,7 @@ use gtk4::prelude::*;
 use gtk4::{Button, Label, MenuButton, Notebook, PolicyType, ScrolledWindow, Viewport, Widget};
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::{editor_free_tabs, editor_tab_of_path};
-use lookin::jupyter::ipynb_bar::ipynb_bar_new;
-use lookin::jupyter::ipynb_doc_outputs::ipynb_doc_cell_outputs;
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
-use lookin::jupyter::ipynb_tagbar::{ipynb_tagbar_release, ipynb_tagbar_shown, ipynb_tagbar_wrap};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_bar",
@@ -58,7 +55,7 @@ fn click(bar: &Widget, tip: &str) {
 }
 
 fn make_bar(t: &IpynbTab) -> Widget {
-    let bar = ipynb_bar_new(t);
+    let bar = t.bar_new();
     root(t).append(&bar);
     assert_calls("");
     bar
@@ -134,13 +131,13 @@ fn buttons() {
                             // The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden
     let scroll = t.scroll.w();
     root(&t).remove(&scroll);
-    root(&t).prepend(&ipynb_tagbar_wrap(&t, scroll.upcast_ref()));
+    root(&t).prepend(&t.wrap_tagbar(scroll.upcast_ref()));
     click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
-    assert!(ipynb_tagbar_shown(&t));
+    assert!(t.tagbar_shown());
     click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
-    assert!(!ipynb_tagbar_shown(&t));
+    assert!(!t.tagbar_shown());
     assert_calls("");
-    ipynb_tagbar_release(&t);
+    t.release_tagbar();
     win.destroy();
 }
 
@@ -161,7 +158,7 @@ fn menu() {
     click(popover, "Clear the Outputs of Every Cell");
     assert_calls("status(Modified,0) rebuild(0)");
     assert!(!visible(popover));
-    assert_eq!(ipynb_doc_cell_outputs(&t.doc.borrow(), 1, 0).len(), 0);
+    assert_eq!(t.doc.borrow().cell_outputs(1, 0).len(), 0);
     assert!(t.dirty.get());
     assert_ne!(t.save_source.get(), 0);
     click(popover, "Clear the Outputs of Every Cell");

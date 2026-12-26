@@ -402,22 +402,10 @@ impl Views {
     }
 }
 
-pub use crate::jupyter::ipynb_fold::ipynb_fold_step;
 use crate::jupyter::ipynb_fold::CellFold;
-pub use crate::jupyter::ipynb_save::{ipynb_save_as, ipynb_tab_mark_changed, ipynb_tab_save_now};
-pub use crate::jupyter::ipynb_select::{
-    ipynb_select_clear, ipynb_select_copy, ipynb_select_count_at, ipynb_select_cut, ipynb_select_delete,
-    ipynb_select_merge, ipynb_select_move, ipynb_select_paste, ipynb_select_undo_delete,
-};
 use crate::jupyter::ipynb_tab_cells::CellParts;
 
-pub use crate::jupyter::ipynb_tab::{ipynb_tab_find_path, ipynb_tab_set_status, ipynb_tab_update_info};
-pub use crate::jupyter::ipynb_tab_cells::{
-    ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_queue_rebuild, ipynb_tab_rebuild_cells,
-    ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell, ipynb_tab_track_focus,
-};
-
-pub use crate::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_from, ipynb_run_range};
+pub use crate::jupyter::ipynb_tab::ipynb_tab_find_path;
 
 mod imp {
     use super::IpynbTab;
@@ -475,6 +463,6 @@ pub fn tab_of_widget(page: &gtk4::Widget) -> Option<Rc<IpynbTab>> {
 
 impl Drop for IpynbTab {
     fn drop(&mut self) {
-        crate::jupyter::ipynb_tab::tab_free(self)
+        self.free()
     }
 }

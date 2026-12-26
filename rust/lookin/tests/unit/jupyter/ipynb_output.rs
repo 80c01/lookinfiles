@@ -18,7 +18,7 @@ use gtk4::{
     PolicyType, PropagationPhase, ScrolledWindow, TextView, Viewport, Widget, Window,
 };
 use lookin::jupyter::ipynb_doc::OutputKind;
-use lookin::jupyter::ipynb_output::{ipynb_output_new, IpynbOutput};
+use lookin::jupyter::ipynb_output::IpynbOutput;
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_output",
@@ -48,7 +48,7 @@ fn window_box() -> (Window, ScrolledWindow, gtk4::Box) {
 /// The widget of an output of kind, with text or an image, not packed
 fn output(bx: &gtk4::Box, kind: OutputKind, text: Option<&[u8]>, image: Option<Bytes>) -> Widget {
     let o = IpynbOutput { kind, result: false, text: text.map(<[u8]>::to_vec), image, mime: None };
-    ipynb_output_new(&o, bx.upcast_ref(), None)
+    o.widget(bx.upcast_ref(), None)
 }
 
 fn make(bx: &gtk4::Box, kind: OutputKind, text: &str) -> Widget {

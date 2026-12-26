@@ -18,8 +18,6 @@ use gtk4::gdk::BUTTON_SECONDARY;
 use gtk4::prelude::*;
 use gtk4::{Button, Popover, PositionType, Separator, TextView, Widget};
 use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
-use lookin::jupyter::ipynb_menu::{ipynb_menu_add_text, ipynb_menu_attach};
-use lookin::jupyter::ipynb_run::ipynb_run_stop;
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 
 pub const SUITE: Suite = Suite {
@@ -44,8 +42,8 @@ fn assert_calls(expected: &str) {
 /// The cells made again (support/ipynb_test_tab.rs): their menu and extra menu
 fn attach_menus(t: &IpynbTab) {
     for i in 0..t.views.len() {
-        ipynb_menu_attach(t, i, &head_of(t, i));
-        ipynb_menu_add_text(t, i, &view_of(t, i));
+        t.attach_menu(i, &head_of(t, i));
+        t.add_text_menu(i, &view_of(t, i));
     }
 }
 
@@ -170,7 +168,7 @@ fn cell_menu() {
     choose(&t, 0, "Run This Cell and the Ones Below");
     assert_eq!(t.running.len(), 2);
     assert!(t.running.contains(key(&t, 1)));
-    ipynb_run_stop(&t);
+    t.stop_kernel();
     take_calls(); // the cells marked changed
                   // The commands of ipynb_select.rs on the cell clicked
     choose(&t, 3, "Copy Cell");

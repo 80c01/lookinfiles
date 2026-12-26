@@ -7,7 +7,7 @@
 //! Rust API: `mark_nav()`, `mark_focus()`, `get()`, `focus_page()`,
 //! `step_tab()`, `return_target()` / `return_focus()`, `hold_history()`,
 //! `preview_from()` / `preview_back()`, `focus_changed()`,
-//! `panel_action()`, `attach_notebook()`, `attach_list()`,
+//! `IpynbTagbar::panel_action()`, `attach_notebook()`, `attach_list()`,
 //! `list_search()`. The application's state is read in the few `app_*`
 //! helpers below.
 

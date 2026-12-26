@@ -9,7 +9,6 @@
 use crate::editor::editor::open_text_file;
 use crate::gettext::tr;
 use crate::jupyter::ipynb_tab_private::*;
-use crate::jupyter::ipynb_tagbar::ipynb_tagbar_toggle;
 use crate::theme::icons::{icon_button, icon_button_content, icon_image};
 use gtk4::prelude::*;
 use std::rc::Weak;
@@ -17,20 +16,22 @@ use std::rc::Weak;
 /// The tab the bar's handlers act on (the bar lives inside the tab's root)
 type Tab = Weak<IpynbTab>;
 
-fn on_clear_outputs(t: &IpynbTab) {
-    if !t.doc.borrow_mut().clear_outputs(u32::MAX) {
-        return;
+impl IpynbTab {
+    fn on_clear_outputs(&self) {
+        if !self.doc.borrow_mut().clear_outputs(u32::MAX) {
+            return;
+        }
+        self.mark_changed();
+        self.rebuild_cells();
     }
-    ipynb_tab_mark_changed(t);
-    ipynb_tab_rebuild_cells(t);
-}
 
-fn on_edit_json(t: &IpynbTab) {
-    if t.path.is_none() && !ipynb_save_as(t) {
-        return; // a file to open first
+    fn on_edit_json(&self) {
+        if self.path.is_none() && !self.save_as() {
+            return; // a file to open first
+        }
+        self.save_now();
+        open_text_file(self.app(), self.name.bytes().as_deref(), self.path.bytes().as_deref());
     }
-    ipynb_tab_save_now(t);
-    open_text_file(t.app(), t.name.bytes().as_deref(), t.path.bytes().as_deref());
 }
 
 /// The tab of a handler, while it lives
@@ -79,51 +80,53 @@ fn more_menu_new(t: &Tab) -> gtk4::MenuButton {
     let popover = gtk4::Popover::new();
     popover.set_has_arrow(false);
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
-    add_item(&menu, t, &tr("Clear Outputs"), &tr("Clear the Outputs of Every Cell"), on_clear_outputs);
-    add_item(&menu, t, &tr("Edit as JSON"), &tr("Open the File as Text in an Editor Tab"), on_edit_json);
+    add_item(&menu, t, &tr("Clear Outputs"), &tr("Clear the Outputs of Every Cell"), IpynbTab::on_clear_outputs);
+    add_item(&menu, t, &tr("Edit as JSON"), &tr("Open the File as Text in an Editor Tab"), IpynbTab::on_edit_json);
     popover.set_child(Some(&menu));
     button.set_popover(Some(&popover));
     button
 }
 
-/// The bar at the top of the tab: run buttons, new cells, Undo (creates
-/// t->undo_button), kernel menu, headings and a menu of the rarer actions
-pub fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
-    let tab = t.weak();
-    let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
-    let kernel_button = ipynb_run_bar(t, &actions);
-    actions.append(&bar_button(&tab, "cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"), |t| {
-        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Code)
-    }));
-    actions.append(&bar_button(&tab, "cell-markdown", None, &tr("Insert Markdown Cell Below"), |t| {
-        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Markdown)
-    }));
-    let undo = bar_button(
-        &tab,
-        "edit-undo",
-        Some(&tr("Undo")),
-        &tr("Undo the Last Delete, Cut or Merge"),
-        ipynb_select_undo_delete,
-    );
-    undo.set_visible(false);
-    actions.append(&undo);
-    t.undo_button.put(&undo);
-    // In a narrow pane only the actions are cut on the right, instead of
-    // widening the tab past the pane: the kernel menu, the headings button
-    // and the menu stay in sight at the right end
-    let actions_clip = gtk4::ScrolledWindow::new();
-    actions_clip.set_policy(gtk4::PolicyType::External, gtk4::PolicyType::Never);
-    actions_clip.set_propagate_natural_height(true);
-    actions_clip.set_child(Some(&actions));
-    actions_clip.set_hexpand(true);
-    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
-    bar.add_css_class("ipynb-bar");
-    bar.append(&actions_clip);
-    bar.append(&kernel_button);
-    let tagbar = icon_button("view-list-bullet", Some(&tr("Show / Hide the Headings (Ctrl+K Ctrl+O)")));
-    let weak = tab.clone();
-    tagbar.connect_clicked(move |_| with_tab(&weak, ipynb_tagbar_toggle));
-    bar.append(&tagbar);
-    bar.append(&more_menu_new(&tab));
-    bar.upcast()
+impl IpynbTab {
+    /// The bar at the top of the tab: run buttons, new cells, Undo (creates
+    /// t->undo_button), kernel menu, headings and a menu of the rarer actions
+    pub fn bar_new(&self) -> gtk4::Widget {
+        let tab = self.weak();
+        let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+        let kernel_button = self.run_bar(&actions);
+        actions.append(&bar_button(&tab, "cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"), |t| {
+            t.insert_cell(t.current.get().wrapping_add(1), CellKind::Code)
+        }));
+        actions.append(&bar_button(&tab, "cell-markdown", None, &tr("Insert Markdown Cell Below"), |t| {
+            t.insert_cell(t.current.get().wrapping_add(1), CellKind::Markdown)
+        }));
+        let undo = bar_button(
+            &tab,
+            "edit-undo",
+            Some(&tr("Undo")),
+            &tr("Undo the Last Delete, Cut or Merge"),
+            IpynbTab::undo_delete,
+        );
+        undo.set_visible(false);
+        actions.append(&undo);
+        self.undo_button.put(&undo);
+        // In a narrow pane only the actions are cut on the right, instead of
+        // widening the tab past the pane: the kernel menu, the headings button
+        // and the menu stay in sight at the right end
+        let actions_clip = gtk4::ScrolledWindow::new();
+        actions_clip.set_policy(gtk4::PolicyType::External, gtk4::PolicyType::Never);
+        actions_clip.set_propagate_natural_height(true);
+        actions_clip.set_child(Some(&actions));
+        actions_clip.set_hexpand(true);
+        let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+        bar.add_css_class("ipynb-bar");
+        bar.append(&actions_clip);
+        bar.append(&kernel_button);
+        let tagbar = icon_button("view-list-bullet", Some(&tr("Show / Hide the Headings (Ctrl+K Ctrl+O)")));
+        let weak = tab.clone();
+        tagbar.connect_clicked(move |_| with_tab(&weak, IpynbTab::toggle_tagbar));
+        bar.append(&tagbar);
+        bar.append(&more_menu_new(&tab));
+        bar.upcast()
+    }
 }

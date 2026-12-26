@@ -6,7 +6,6 @@
 
 use crate::gettext::{ntr, tr};
 use crate::jupyter::ipynb_doc::CellFlag;
-use crate::jupyter::ipynb_menu::ipynb_menu_attach;
 use crate::jupyter::ipynb_outline::{ipynb_outline_cell_level, ipynb_outline_hidden, ipynb_outline_section_end};
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::theme::theme_add_css_str;
@@ -89,12 +88,14 @@ fn counted(one: &str, more: &str, n: u32) -> String {
     String::from_utf8_lossy(&crate::glib::printf_u(&format, &[n])).into_owned()
 }
 
-fn heading_level(t: &IpynbTab, index: u32) -> u32 {
-    ipynb_outline_cell_level(Some(&t.doc.borrow()), index)
-}
+impl IpynbTab {
+    fn heading_level(&self, index: u32) -> u32 {
+        ipynb_outline_cell_level(Some(&self.doc.borrow()), index)
+    }
 
-fn flag(t: &IpynbTab, index: u32, which: CellFlag) -> bool {
-    t.doc.borrow().cell_flag(index, which)
+    fn fold_flag(&self, index: u32, which: CellFlag) -> bool {
+        self.doc.borrow().cell_flag(index, which)
+    }
 }
 
 /// A flat button for the cell at index: a note (text), or an arrow when
@@ -128,157 +129,155 @@ fn point_button(arrow: &gtk4::Button, folded: bool) {
 
 // --- Sections ---
 
-/// The level of each cell and which cells are hidden (n_cells of each)
-fn section_state(t: &IpynbTab) -> (Vec<u32>, Vec<bool>) {
-    let doc = t.doc.borrow();
-    let n = doc.n_cells();
-    let levels: Vec<u32> = (0..n as u32).map(|i| ipynb_outline_cell_level(Some(&doc), i)).collect();
-    let collapsed: Vec<bool> = (0..n as u32).map(|i| doc.cell_flag(i, CellFlag::HeadingCollapsed)).collect();
-    let mut hidden = vec![false; n];
-    ipynb_outline_hidden(&levels, &collapsed, &mut hidden);
-    (levels, hidden)
-}
-
-/// Show or hide the cells of the folded sections, the arrows and notes
-/// (once every cell is built)
-pub fn ipynb_fold_apply(t: &IpynbTab) {
-    let n = t.doc.borrow().n_cells() as u32;
-    if t.views.len() != n {
-        return; // being built
+impl IpynbTab {
+    /// The level of each cell and which cells are hidden (n_cells of each)
+    fn section_state(&self) -> (Vec<u32>, Vec<bool>) {
+        let doc = self.doc.borrow();
+        let n = doc.n_cells();
+        let levels: Vec<u32> = (0..n as u32).map(|i| ipynb_outline_cell_level(Some(&doc), i)).collect();
+        let collapsed: Vec<bool> = (0..n as u32).map(|i| doc.cell_flag(i, CellFlag::HeadingCollapsed)).collect();
+        let mut hidden = vec![false; n];
+        ipynb_outline_hidden(&levels, &collapsed, &mut hidden);
+        (levels, hidden)
     }
-    let (levels, hidden) = section_state(t);
-    for i in 0..n {
-        let Some(view) = t.views.at(i as usize) else { continue };
-        if let Some(cell) = view.parent() {
-            cell.set_visible(!hidden[i as usize]);
+
+    /// Show or hide the cells of the folded sections, the arrows and notes
+    /// (once every cell is built)
+    pub fn apply_fold(&self) {
+        let n = self.doc.borrow().n_cells() as u32;
+        if self.views.len() != n {
+            return; // being built
         }
-        let Some(parts) = t.views.fold(i).and_then(|f| f.heading.borrow().clone()) else { continue };
-        let level = levels[i as usize];
-        let folded = level > 0 && flag(t, i, CellFlag::HeadingCollapsed);
-        parts.arrow.set_visible(level > 0);
-        point_button(&parts.arrow, folded);
-        parts.arrow.set_tooltip_text(Some(&s(if folded {
-            tr("Unfold Section (Tab)")
-        } else {
-            tr("Fold Section (Tab)")
-        })));
-        let count = if folded { ipynb_outline_section_end(&levels, i).wrapping_sub(i).wrapping_sub(1) } else { 0 };
-        parts.note.set_visible(count > 0);
-        if count > 0 {
-            parts.note.set_label(&counted("%u cell hidden", "%u cells hidden", count));
-        }
-    }
-}
-
-fn cell_hidden(t: &IpynbTab, index: u32) -> bool {
-    t.views.at(index as usize).and_then(|v| v.parent()).is_some_and(|cell| !cell.get_visible())
-}
-
-fn set_collapsed(t: &IpynbTab, index: u32, on: bool) {
-    let changed = t.doc.borrow_mut().set_cell_flag(index, CellFlag::HeadingCollapsed, on);
-    if changed {
-        ipynb_tab_mark_changed(t);
-    }
-}
-
-fn focus_cell(t: &IpynbTab, index: u32) {
-    ipynb_tab_focus_cell(t, index);
-}
-
-/// Fold or unfold the section of the Markdown cell at index (Tab)
-pub fn ipynb_fold_toggle_section(t: &IpynbTab, index: u32) {
-    if heading_level(t, index) == 0 {
-        return;
-    }
-    let collapsed = flag(t, index, CellFlag::HeadingCollapsed);
-    set_collapsed(t, index, !collapsed);
-    ipynb_fold_apply(t);
-    // The current cell folded away: the heading takes the focus
-    if cell_hidden(t, t.current.get()) {
-        focus_cell(t, index);
-    }
-}
-
-/// Fold every section, or unfold them all when all are folded (Shift+Tab)
-pub fn ipynb_fold_cycle_all(t: &IpynbTab) {
-    let n = t.doc.borrow().n_cells() as u32;
-    let headings: Vec<u32> = (0..n).filter(|&i| heading_level(t, i) > 0).collect();
-    if headings.is_empty() {
-        return;
-    }
-    let all = headings.iter().all(|&i| flag(t, i, CellFlag::HeadingCollapsed));
-    for i in headings {
-        set_collapsed(t, i, !all);
-    }
-    ipynb_fold_apply(t);
-    // Folded: the current cell goes to the heading still shown above it
-    let mut at = t.current.get();
-    while at > 0 && cell_hidden(t, at) {
-        at -= 1;
-    }
-    if at != t.current.get() {
-        focus_cell(t, at);
-    }
-}
-
-/// Unfold the sections hiding the cell at index; true if it was hidden
-pub fn ipynb_fold_reveal(t: &IpynbTab, index: u32) -> bool {
-    let n = t.doc.borrow().n_cells() as u32;
-    if index >= n || !cell_hidden(t, index) {
-        return false;
-    }
-    let (levels, _hidden) = section_state(t);
-    for i in 0..index {
-        if levels[i as usize] > 0 && ipynb_outline_section_end(&levels, i) > index {
-            set_collapsed(t, i, false);
+        let (levels, hidden) = self.section_state();
+        for i in 0..n {
+            let Some(view) = self.views.at(i as usize) else { continue };
+            if let Some(cell) = view.parent() {
+                cell.set_visible(!hidden[i as usize]);
+            }
+            let Some(parts) = self.views.fold(i).and_then(|f| f.heading.borrow().clone()) else { continue };
+            let level = levels[i as usize];
+            let folded = level > 0 && self.fold_flag(i, CellFlag::HeadingCollapsed);
+            parts.arrow.set_visible(level > 0);
+            point_button(&parts.arrow, folded);
+            parts.arrow.set_tooltip_text(Some(&s(if folded {
+                tr("Unfold Section (Tab)")
+            } else {
+                tr("Fold Section (Tab)")
+            })));
+            let count = if folded { ipynb_outline_section_end(&levels, i).wrapping_sub(i).wrapping_sub(1) } else { 0 };
+            parts.note.set_visible(count > 0);
+            if count > 0 {
+                parts.note.set_label(&counted("%u cell hidden", "%u cells hidden", count));
+            }
         }
     }
-    ipynb_fold_apply(t);
-    true
-}
 
-/// The next cell shown after index (step 1) or before it (step -1), or
-/// index when there is none
-pub fn ipynb_fold_step(t: &IpynbTab, index: u32, step: i32) -> u32 {
-    let n = t.views.len() as i32;
-    let mut i = (index as i32).wrapping_add(step);
-    while i >= 0 && i < n {
-        if !cell_hidden(t, i as u32) {
-            return i as u32;
-        }
-        i = i.wrapping_add(step);
+    fn cell_hidden(&self, index: u32) -> bool {
+        self.views.at(index as usize).and_then(|v| v.parent()).is_some_and(|cell| !cell.get_visible())
     }
-    index
-}
 
-/// A click toggles the section of the cell at index
-fn on_section_click(t: &IpynbTab, button: &gtk4::Button, index: u32) {
-    let weak = t.weak();
-    button.connect_clicked(move |_| {
-        if let Some(t) = weak.upgrade() {
-            ipynb_fold_toggle_section(&t, index);
+    fn set_collapsed(&self, index: u32, on: bool) {
+        let changed = self.doc.borrow_mut().set_cell_flag(index, CellFlag::HeadingCollapsed, on);
+        if changed {
+            self.mark_changed();
         }
-    });
-}
+    }
 
-/// The fold arrow of a Markdown cell (shown while it has headings), first in
-/// its head, and the note of the cells its folded section hides, at the
-/// bottom of the cell; the parts kept with the cell's view
-pub fn ipynb_fold_add_heading(t: &IpynbTab, index: u32, head: &gtk4::Box, cell: &gtk4::Box) {
-    ensure_css();
-    let arrow = fold_button(None, "ipynb-fold");
-    arrow.set_valign(gtk4::Align::Center);
-    arrow.set_visible(false);
-    on_section_click(t, &arrow, index);
-    head.prepend(&arrow);
-    let note = fold_button(Some(""), "ipynb-fold-note");
-    note.set_halign(gtk4::Align::Start);
-    note.set_tooltip_text(Some(&s(tr("Unfold Section (Tab)"))));
-    note.set_visible(false);
-    on_section_click(t, &note, index);
-    cell.append(&note);
-    if let Some(fold) = t.views.fold(index) {
-        fold.heading.replace(Some(Heading { arrow, note }));
+    /// Fold or unfold the section of the Markdown cell at index (Tab)
+    pub fn toggle_section(&self, index: u32) {
+        if self.heading_level(index) == 0 {
+            return;
+        }
+        let collapsed = self.fold_flag(index, CellFlag::HeadingCollapsed);
+        self.set_collapsed(index, !collapsed);
+        self.apply_fold();
+        // The current cell folded away: the heading takes the focus
+        if self.cell_hidden(self.current.get()) {
+            self.focus_cell(index);
+        }
+    }
+
+    /// Fold every section, or unfold them all when all are folded (Shift+Tab)
+    pub fn cycle_folds(&self) {
+        let n = self.doc.borrow().n_cells() as u32;
+        let headings: Vec<u32> = (0..n).filter(|&i| self.heading_level(i) > 0).collect();
+        if headings.is_empty() {
+            return;
+        }
+        let all = headings.iter().all(|&i| self.fold_flag(i, CellFlag::HeadingCollapsed));
+        for i in headings {
+            self.set_collapsed(i, !all);
+        }
+        self.apply_fold();
+        // Folded: the current cell goes to the heading still shown above it
+        let mut at = self.current.get();
+        while at > 0 && self.cell_hidden(at) {
+            at -= 1;
+        }
+        if at != self.current.get() {
+            self.focus_cell(at);
+        }
+    }
+
+    /// Unfold the sections hiding the cell at index; true if it was hidden
+    pub fn reveal_cell(&self, index: u32) -> bool {
+        let n = self.doc.borrow().n_cells() as u32;
+        if index >= n || !self.cell_hidden(index) {
+            return false;
+        }
+        let (levels, _hidden) = self.section_state();
+        for i in 0..index {
+            if levels[i as usize] > 0 && ipynb_outline_section_end(&levels, i) > index {
+                self.set_collapsed(i, false);
+            }
+        }
+        self.apply_fold();
+        true
+    }
+
+    /// The next cell shown after index (step 1) or before it (step -1), or
+    /// index when there is none
+    pub fn step_section(&self, index: u32, step: i32) -> u32 {
+        let n = self.views.len() as i32;
+        let mut i = (index as i32).wrapping_add(step);
+        while i >= 0 && i < n {
+            if !self.cell_hidden(i as u32) {
+                return i as u32;
+            }
+            i = i.wrapping_add(step);
+        }
+        index
+    }
+
+    /// A click toggles the section of the cell at index
+    fn on_section_click(&self, button: &gtk4::Button, index: u32) {
+        let weak = self.weak();
+        button.connect_clicked(move |_| {
+            if let Some(t) = weak.upgrade() {
+                t.toggle_section(index);
+            }
+        });
+    }
+
+    /// The fold arrow of a Markdown cell (shown while it has headings), first in
+    /// its head, and the note of the cells its folded section hides, at the
+    /// bottom of the cell; the parts kept with the cell's view
+    pub fn add_heading_fold(&self, index: u32, head: &gtk4::Box, cell: &gtk4::Box) {
+        ensure_css();
+        let arrow = fold_button(None, "ipynb-fold");
+        arrow.set_valign(gtk4::Align::Center);
+        arrow.set_visible(false);
+        self.on_section_click(&arrow, index);
+        head.prepend(&arrow);
+        let note = fold_button(Some(""), "ipynb-fold-note");
+        note.set_halign(gtk4::Align::Start);
+        note.set_tooltip_text(Some(&s(tr("Unfold Section (Tab)"))));
+        note.set_visible(false);
+        self.on_section_click(&note, index);
+        cell.append(&note);
+        if let Some(fold) = self.views.fold(index) {
+            fold.heading.replace(Some(Heading { arrow, note }));
+        }
     }
 }
 
@@ -301,172 +300,176 @@ fn first_line(source: &[u8]) -> Option<(String, u32)> {
     Some((lines[first].to_owned(), (lines.len() - first - 1) as u32))
 }
 
-/// Show the code of the code cell at index, or its note when folded
-pub fn ipynb_fold_refresh_source(t: &IpynbTab, index: u32) {
-    let Some(view) = t.views.at(index as usize) else { return };
-    let Some(parts) = t.views.fold(index).and_then(|f| f.source.borrow().clone()) else { return };
-    let folded = flag(t, index, CellFlag::SourceHidden);
-    point_button(&parts.arrow, folded);
-    parts.arrow.set_tooltip_text(Some(&s(if folded { tr("Show Code") } else { tr("Hide Code") })));
-    let had_focus = view.has_focus();
-    view.set_visible(!folded);
-    parts.note.set_visible(folded);
-    if had_focus && folded {
-        parts.note.grab_focus();
-    }
-    if !folded {
-        return;
-    }
-    let source = t.doc.borrow().source(index);
-    match first_line(&source) {
-        Some((first, rest)) => {
-            parts.first.set_text(&first);
-            if rest > 0 {
-                parts.more.set_text(&counted("… %u more line", "… %u more lines", rest));
-            } else {
-                parts.more.set_text("…");
-            }
+impl IpynbTab {
+    /// Show the code of the code cell at index, or its note when folded
+    pub fn refresh_source_fold(&self, index: u32) {
+        let Some(view) = self.views.at(index as usize) else { return };
+        let Some(parts) = self.views.fold(index).and_then(|f| f.source.borrow().clone()) else { return };
+        let folded = self.fold_flag(index, CellFlag::SourceHidden);
+        point_button(&parts.arrow, folded);
+        parts.arrow.set_tooltip_text(Some(&s(if folded { tr("Show Code") } else { tr("Hide Code") })));
+        let had_focus = view.has_focus();
+        view.set_visible(!folded);
+        parts.note.set_visible(folded);
+        if had_focus && folded {
+            parts.note.grab_focus();
         }
-        None => {
-            parts.first.set_text("");
-            parts.more.set_text(&s(tr("(empty)")));
-        }
-    }
-}
-
-/// The note of the code cell at index while its code is folded (it takes
-/// the focus in place of the code), else None
-pub fn ipynb_fold_source_note(t: &IpynbTab, index: u32) -> Option<gtk4::Widget> {
-    let note = t.views.fold(index)?.source.borrow().as_ref()?.note.clone();
-    note.get_visible().then(|| note.upcast())
-}
-
-/// A click (or Enter) on the arrow or the note folds or unfolds the code
-fn on_source_click(t: &IpynbTab, button: &gtk4::Button, index: u32) {
-    let weak = t.weak();
-    button.connect_clicked(move |button| {
-        let Some(t) = weak.upgrade() else { return };
-        let Some(view) = t.views.at(index as usize) else { return };
-        let Some(parts) = t.views.fold(index).and_then(|f| f.source.borrow().clone()) else { return };
-        let folded = flag(&t, index, CellFlag::SourceHidden);
-        let changed = t.doc.borrow_mut().set_cell_flag(index, CellFlag::SourceHidden, !folded);
-        if !changed {
+        if !folded {
             return;
         }
-        ipynb_tab_mark_changed(&t);
-        let to_code = folded && (*button == parts.note || parts.note.has_focus());
-        ipynb_fold_refresh_source(&t, index);
-        // Unfolded from its note (a click, Enter): typing goes on in the code
-        if to_code {
-            view.grab_focus();
+        let source = self.doc.borrow().source(index);
+        match first_line(&source) {
+            Some((first, rest)) => {
+                parts.first.set_text(&first);
+                if rest > 0 {
+                    parts.more.set_text(&counted("… %u more line", "… %u more lines", rest));
+                } else {
+                    parts.more.set_text("…");
+                }
+            }
+            None => {
+                parts.first.set_text("");
+                parts.more.set_text(&s(tr("(empty)")));
+            }
         }
-    });
-}
-
-/// The arrow folding the code of a code cell, first in its head, and the
-/// note shown in place of the folded code (its first line), after view
-pub fn ipynb_fold_add_source(t: &IpynbTab, index: u32, view: &gtk4::Widget, head: &gtk4::Box, cell: &gtk4::Box) {
-    ensure_css();
-    let arrow = fold_button(None, "ipynb-fold");
-    arrow.set_valign(gtk4::Align::Center);
-    on_source_click(t, &arrow, index);
-    head.prepend(&arrow);
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    let first = gtk4::Label::new(None);
-    first.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    first.set_xalign(0.0);
-    first.add_css_class("ipynb-src-first");
-    row.append(&first);
-    let more = gtk4::Label::new(None);
-    more.add_css_class("ipynb-src-more");
-    row.append(&more);
-    let note = fold_button(None, "ipynb-src-note");
-    note.set_child(Some(&row));
-    note.set_tooltip_text(Some(&s(tr("Show Code"))));
-    note.set_visible(false);
-    on_source_click(t, &note, index);
-    cell.insert_child_after(&note, Some(view));
-    ipynb_tab_track_focus(t, &note, index);
-    ipynb_menu_attach(t, index, &note);
-    if let Some(fold) = t.views.fold(index) {
-        fold.source.replace(Some(SourceFold { arrow, note, first, more }));
     }
-    ipynb_fold_refresh_source(t, index);
+
+    /// The note of the code cell at index while its code is folded (it takes
+    /// the focus in place of the code), else None
+    pub fn source_fold_note(&self, index: u32) -> Option<gtk4::Widget> {
+        let note = self.views.fold(index)?.source.borrow().as_ref()?.note.clone();
+        note.get_visible().then(|| note.upcast())
+    }
+
+    /// A click (or Enter) on the arrow or the note folds or unfolds the code
+    fn on_source_click(&self, button: &gtk4::Button, index: u32) {
+        let weak = self.weak();
+        button.connect_clicked(move |button| {
+            let Some(t) = weak.upgrade() else { return };
+            let Some(view) = t.views.at(index as usize) else { return };
+            let Some(parts) = t.views.fold(index).and_then(|f| f.source.borrow().clone()) else { return };
+            let folded = t.fold_flag(index, CellFlag::SourceHidden);
+            let changed = t.doc.borrow_mut().set_cell_flag(index, CellFlag::SourceHidden, !folded);
+            if !changed {
+                return;
+            }
+            t.mark_changed();
+            let to_code = folded && (*button == parts.note || parts.note.has_focus());
+            t.refresh_source_fold(index);
+            // Unfolded from its note (a click, Enter): typing goes on in the code
+            if to_code {
+                view.grab_focus();
+            }
+        });
+    }
+
+    /// The arrow folding the code of a code cell, first in its head, and the
+    /// note shown in place of the folded code (its first line), after view
+    pub fn add_source_fold(&self, index: u32, view: &gtk4::Widget, head: &gtk4::Box, cell: &gtk4::Box) {
+        ensure_css();
+        let arrow = fold_button(None, "ipynb-fold");
+        arrow.set_valign(gtk4::Align::Center);
+        self.on_source_click(&arrow, index);
+        head.prepend(&arrow);
+        let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        let first = gtk4::Label::new(None);
+        first.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        first.set_xalign(0.0);
+        first.add_css_class("ipynb-src-first");
+        row.append(&first);
+        let more = gtk4::Label::new(None);
+        more.add_css_class("ipynb-src-more");
+        row.append(&more);
+        let note = fold_button(None, "ipynb-src-note");
+        note.set_child(Some(&row));
+        note.set_tooltip_text(Some(&s(tr("Show Code"))));
+        note.set_visible(false);
+        self.on_source_click(&note, index);
+        cell.insert_child_after(&note, Some(view));
+        self.track_focus(&note, index);
+        self.attach_menu(index, &note);
+        if let Some(fold) = self.views.fold(index) {
+            fold.source.replace(Some(SourceFold { arrow, note, first, more }));
+        }
+        self.refresh_source_fold(index);
+    }
 }
 
 // --- Outputs ---
 // A head over the outputs of a code cell, "▾ Out [n]:", folds them: then
 // it reads "▸ Out [n]: 3 outputs hidden" and the outputs are hidden.
 
-/// The code cell at index shows n_outputs outputs: shown, folded, or
-/// nothing at all without outputs
-pub fn ipynb_fold_refresh_outputs(t: &IpynbTab, index: u32, n_outputs: u32) {
-    let Some(fold) = t.views.fold(index) else { return };
-    let Some(parts) = fold.outputs.borrow().clone() else { return };
-    let folded = flag(t, index, CellFlag::OutputsHidden);
-    parts.area.set_visible(n_outputs > 0);
-    parts.outputs.set_visible(!folded);
-    parts.note.set_visible(folded);
-    if folded {
-        parts.head.add_css_class("ipynb-folded");
-    } else {
-        parts.head.remove_css_class("ipynb-folded");
-    }
-    point(&parts.arrow, folded);
-    parts.head.set_tooltip_text(Some(&s(if folded { tr("Show Outputs") } else { tr("Hide Outputs") })));
-    let count = t.doc.borrow().execution_count(index);
-    parts.prompt.set_text(&count.map_or_else(|| "Out:".to_owned(), |n| format!("Out [{n}]:")));
-    if folded {
-        parts.note.set_text(&counted("%u output hidden", "%u outputs hidden", n_outputs));
-    }
-    fold.out_count.set(n_outputs);
-}
-
-/// Put the outputs box of a code cell beside an arrow that hides them (a
-/// note in their place); returns the widget to add to the cell
-pub fn ipynb_fold_outputs_wrap(t: &IpynbTab, index: u32, outputs: &gtk4::Widget) -> gtk4::Box {
-    ensure_css();
-    let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    area.add_css_class("ipynb-outputs");
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-    row.set_halign(gtk4::Align::Start);
-    row.set_valign(gtk4::Align::Center);
-    let arrow = gtk4::Image::new();
-    arrow.add_css_class("ipynb-fold-arrow");
-    row.append(&arrow);
-    let prompt = gtk4::Label::new(None);
-    prompt.add_css_class("ipynb-out-prompt");
-    row.append(&prompt);
-    let note = gtk4::Label::new(None);
-    note.add_css_class("ipynb-out-note");
-    row.append(&note);
-    let head = fold_button(None, "ipynb-out-head");
-    head.set_child(Some(&row));
-    let weak = t.weak();
-    head.connect_clicked(move |_| {
-        let Some(t) = weak.upgrade() else { return };
-        let folded = flag(&t, index, CellFlag::OutputsHidden);
-        let changed = t.doc.borrow_mut().set_cell_flag(index, CellFlag::OutputsHidden, !folded);
-        if !changed {
-            return;
+impl IpynbTab {
+    /// The code cell at index shows n_outputs outputs: shown, folded, or
+    /// nothing at all without outputs
+    pub fn refresh_outputs_fold(&self, index: u32, n_outputs: u32) {
+        let Some(fold) = self.views.fold(index) else { return };
+        let Some(parts) = fold.outputs.borrow().clone() else { return };
+        let folded = self.fold_flag(index, CellFlag::OutputsHidden);
+        parts.area.set_visible(n_outputs > 0);
+        parts.outputs.set_visible(!folded);
+        parts.note.set_visible(folded);
+        if folded {
+            parts.head.add_css_class("ipynb-folded");
+        } else {
+            parts.head.remove_css_class("ipynb-folded");
         }
-        ipynb_tab_mark_changed(&t);
-        let count = t.views.fold(index).map_or(0, |f| f.out_count.get());
-        ipynb_fold_refresh_outputs(&t, index, count);
-    });
-    area.append(&head);
-    outputs.add_css_class("ipynb-out-box");
-    area.append(outputs);
-    ipynb_menu_attach(t, index, &head);
-    if let Some(fold) = t.views.fold(index) {
-        fold.outputs.replace(Some(OutputsFold {
-            area: area.clone(),
-            head,
-            arrow,
-            prompt,
-            note,
-            outputs: outputs.clone(),
-        }));
+        point(&parts.arrow, folded);
+        parts.head.set_tooltip_text(Some(&s(if folded { tr("Show Outputs") } else { tr("Hide Outputs") })));
+        let count = self.doc.borrow().execution_count(index);
+        parts.prompt.set_text(&count.map_or_else(|| "Out:".to_owned(), |n| format!("Out [{n}]:")));
+        if folded {
+            parts.note.set_text(&counted("%u output hidden", "%u outputs hidden", n_outputs));
+        }
+        fold.out_count.set(n_outputs);
     }
-    area
+
+    /// Put the outputs box of a code cell beside an arrow that hides them (a
+    /// note in their place); returns the widget to add to the cell
+    pub fn wrap_outputs(&self, index: u32, outputs: &gtk4::Widget) -> gtk4::Box {
+        ensure_css();
+        let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        area.add_css_class("ipynb-outputs");
+        let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        row.set_halign(gtk4::Align::Start);
+        row.set_valign(gtk4::Align::Center);
+        let arrow = gtk4::Image::new();
+        arrow.add_css_class("ipynb-fold-arrow");
+        row.append(&arrow);
+        let prompt = gtk4::Label::new(None);
+        prompt.add_css_class("ipynb-out-prompt");
+        row.append(&prompt);
+        let note = gtk4::Label::new(None);
+        note.add_css_class("ipynb-out-note");
+        row.append(&note);
+        let head = fold_button(None, "ipynb-out-head");
+        head.set_child(Some(&row));
+        let weak = self.weak();
+        head.connect_clicked(move |_| {
+            let Some(t) = weak.upgrade() else { return };
+            let folded = t.fold_flag(index, CellFlag::OutputsHidden);
+            let changed = t.doc.borrow_mut().set_cell_flag(index, CellFlag::OutputsHidden, !folded);
+            if !changed {
+                return;
+            }
+            t.mark_changed();
+            let count = t.views.fold(index).map_or(0, |f| f.out_count.get());
+            t.refresh_outputs_fold(index, count);
+        });
+        area.append(&head);
+        outputs.add_css_class("ipynb-out-box");
+        area.append(outputs);
+        self.attach_menu(index, &head);
+        if let Some(fold) = self.views.fold(index) {
+            fold.outputs.replace(Some(OutputsFold {
+                area: area.clone(),
+                head,
+                arrow,
+                prompt,
+                note,
+                outputs: outputs.clone(),
+            }));
+        }
+        area
+    }
 }

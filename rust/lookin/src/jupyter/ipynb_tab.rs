@@ -10,18 +10,10 @@ use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_read};
 use crate::editor::editor_notebooks::{add_like_file, add_page_to, page_set_file, panel_add_page, take_out_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
-use crate::jupyter::ipynb_bar::ipynb_bar_new;
-use crate::jupyter::ipynb_complete::{ipynb_complete_key, ipynb_complete_release};
 use crate::jupyter::ipynb_doc::*;
-use crate::jupyter::ipynb_run::{ipynb_run_advance, ipynb_run_input_row_new, ipynb_run_range, ipynb_run_stop};
-use crate::jupyter::ipynb_save::{ipynb_save_may_close, path_display};
-use crate::jupyter::ipynb_select::{ipynb_select_count, ipynb_select_drop_deleted, ipynb_select_key};
-use crate::jupyter::ipynb_tab_cells::{key_mods, rebuild, stop_keeping_scroll};
+use crate::jupyter::ipynb_save::path_display;
+use crate::jupyter::ipynb_tab_cells::key_mods;
 use crate::jupyter::ipynb_tab_private::*;
-use crate::jupyter::ipynb_tagbar::{
-    ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release, ipynb_tagbar_set_shown, ipynb_tagbar_toggle,
-    ipynb_tagbar_wrap,
-};
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk::ffi as gdk;
@@ -100,10 +92,12 @@ fn notebook_of(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
     nb.page_num(page).is_some().then_some(nb)
 }
 
-/// In the window: a tab of the workspace shown
-pub(crate) fn tab_shown(t: &IpynbTab) -> bool {
-    let (Some(window), Some(root)) = (t.window(), t.root.widget()) else { return false };
-    root.root().is_some_and(|r| r.upcast_ref::<gtk4::Widget>() == window.upcast_ref::<gtk4::Widget>())
+impl IpynbTab {
+    /// In the window: a tab of the workspace shown
+    pub(crate) fn on_shown(&self) -> bool {
+        let (Some(window), Some(root)) = (self.window(), self.root.widget()) else { return false };
+        root.root().is_some_and(|r| r.upcast_ref::<gtk4::Widget>() == window.upcast_ref::<gtk4::Widget>())
+    }
 }
 
 /// The open tab of the notebook at path (any workspace)
@@ -123,217 +117,213 @@ fn focused_tab(app: App) -> Option<Rc<IpynbTab>> {
 
 // --- The status bar ---
 
-pub fn ipynb_tab_set_status(t: &IpynbTab, text: &str, error: bool) {
-    t.set_status(text, error);
-}
-
-/// The count of cells (and of those selected) and the kernel's name shown
-pub fn ipynb_tab_update_info(t: &IpynbTab) {
-    let n = t.doc.borrow().n_cells() as u32;
-    let selected = ipynb_select_count(t);
-    let mut cells = crate::glib::printf_u(&ntr("%u cell", "%u cells", n as u64), &[n]);
-    if selected > 1 {
-        cells =
-            crate::glib::printf_su(&ntr("%s, %u selected", "%s, %u selected", selected as u64), &cells, &[selected]);
-    }
-    if let Some(info) = t.info.opt() {
-        info.set_text(&String::from_utf8_lossy(&cells));
-    }
-    let kernel = t.doc.borrow().kernel().map(|k| k.to_string());
-    if let Some(button) = t.kernel_button.opt() {
-        button.set_label(&kernel.unwrap_or_else(|| tr("Choose a Kernel")));
+impl IpynbTab {
+    /// The count of cells (and of those selected) and the kernel's name shown
+    pub fn update_info(&self) {
+        let n = self.doc.borrow().n_cells() as u32;
+        let selected = self.selected_count();
+        let mut cells = crate::glib::printf_u(&ntr("%u cell", "%u cells", n as u64), &[n]);
+        if selected > 1 {
+            cells = crate::glib::printf_su(
+                &ntr("%s, %u selected", "%s, %u selected", selected as u64),
+                &cells,
+                &[selected],
+            );
+        }
+        if let Some(info) = self.info.opt() {
+            info.set_text(&String::from_utf8_lossy(&cells));
+        }
+        let kernel = self.doc.borrow().kernel().map(|k| k.to_string());
+        if let Some(button) = self.kernel_button.opt() {
+            button.set_label(&kernel.unwrap_or_else(|| tr("Choose a Kernel")));
+        }
     }
 }
 
 // --- Keys ---
 
-fn tagbar_has_focus(t: &IpynbTab) -> bool {
-    ipynb_tagbar_has_focus(t)
-}
-
-fn tagbar_toggle(t: &IpynbTab) {
-    ipynb_tagbar_toggle(t)
-}
-
-fn on_key(
-    t: &IpynbTab,
-    ctrl: &gtk4::EventControllerKey,
-    keyval: gtk4::gdk::Key,
-    state: gtk4::gdk::ModifierType,
-) -> bool {
-    if t.closed.get() {
-        return false;
-    }
-    let mods = key_mods(state);
-    // Ctrl+K Ctrl+O: tagbar, as in the editor tabs (from the tagbar too);
-    // another key after Ctrl+K does what it does alone
-    let is_modifier =
-        ctrl.current_event().and_then(|e| e.downcast::<gtk4::gdk::KeyEvent>().ok()).is_some_and(|e| e.is_modifier());
-    if t.chord_k.get() && is_modifier {
-        return false;
-    }
-    if t.chord_k.get() {
-        t.chord_k.set(false);
-        if mods == ModifierType::CONTROL_MASK && (keyval == Key::o || keyval == Key::O) {
-            tagbar_toggle(t);
+impl IpynbTab {
+    fn on_key(&self, ctrl: &gtk4::EventControllerKey, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> bool {
+        if self.closed.get() {
+            return false;
+        }
+        let mods = key_mods(state);
+        // Ctrl+K Ctrl+O: tagbar, as in the editor tabs (from the tagbar too);
+        // another key after Ctrl+K does what it does alone
+        let is_modifier = ctrl
+            .current_event()
+            .and_then(|e| e.downcast::<gtk4::gdk::KeyEvent>().ok())
+            .is_some_and(|e| e.is_modifier());
+        if self.chord_k.get() && is_modifier {
+            return false;
+        }
+        if self.chord_k.get() {
+            self.chord_k.set(false);
+            if mods == ModifierType::CONTROL_MASK && (keyval == Key::o || keyval == Key::O) {
+                self.toggle_tagbar();
+                return true;
+            }
+        } else if mods == ModifierType::CONTROL_MASK && (keyval == Key::k || keyval == Key::K) {
+            self.chord_k.set(true);
             return true;
         }
-    } else if mods == ModifierType::CONTROL_MASK && (keyval == Key::k || keyval == Key::K) {
-        t.chord_k.set(true);
-        return true;
-    }
-    // The tagbar takes its other keys (Alt+Up would move a cell)
-    if tagbar_has_focus(t) {
-        return false;
-    }
-    if ipynb_complete_key(t, keyval, mods) {
-        return true;
-    }
-    if mods == ModifierType::CONTROL_MASK && (keyval == Key::Up || keyval == Key::Down) {
-        ipynb_select_clear(t);
-        ipynb_tab_focus_cell(t, ipynb_fold_step(t, t.current.get(), if keyval == Key::Up { -1 } else { 1 }));
-        return true;
-    }
-    if ipynb_select_key(t, keyval, mods) {
-        return true;
-    }
-    let enter = keyval == Key::Return || keyval == Key::KP_Enter;
-    if enter && (mods == ModifierType::SHIFT_MASK || mods == ModifierType::CONTROL_MASK) {
-        if mods == ModifierType::SHIFT_MASK {
-            ipynb_run_advance(t);
-        } else {
-            ipynb_run_range(t, t.current.get());
+        // The tagbar takes its other keys (Alt+Up would move a cell)
+        if self.tagbar_has_focus() {
+            return false;
         }
-        return true;
-    }
-    if enter && mods == (ModifierType::ALT_MASK | ModifierType::SHIFT_MASK) {
-        ipynb_tab_insert_cell(t, t.current.get(), CellKind::Code);
-        return true;
-    }
-    if mods != ModifierType::ALT_MASK {
-        return false;
-    }
-    match keyval {
-        Key::Up => {
-            ipynb_select_move(t, t.current.get(), -1);
-            true
+        if self.complete_key(keyval, mods) {
+            return true;
         }
-        Key::Down => {
-            ipynb_select_move(t, t.current.get(), 1);
-            true
+        if mods == ModifierType::CONTROL_MASK && (keyval == Key::Up || keyval == Key::Down) {
+            self.clear_selection();
+            self.focus_cell(self.step_section(self.current.get(), if keyval == Key::Up { -1 } else { 1 }));
+            return true;
         }
-        Key::Return | Key::KP_Enter => {
-            ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Code);
-            true
+        if self.select_key(keyval, mods) {
+            return true;
         }
-        Key::Delete | Key::KP_Delete => {
-            ipynb_select_delete(t, t.current.get());
-            true
+        let enter = keyval == Key::Return || keyval == Key::KP_Enter;
+        if enter && (mods == ModifierType::SHIFT_MASK || mods == ModifierType::CONTROL_MASK) {
+            if mods == ModifierType::SHIFT_MASK {
+                self.run_advance();
+            } else {
+                self.run_range(self.current.get());
+            }
+            return true;
         }
-        _ => false,
+        if enter && mods == (ModifierType::ALT_MASK | ModifierType::SHIFT_MASK) {
+            self.insert_cell(self.current.get(), CellKind::Code);
+            return true;
+        }
+        if mods != ModifierType::ALT_MASK {
+            return false;
+        }
+        match keyval {
+            Key::Up => {
+                self.move_selected(self.current.get(), -1);
+                true
+            }
+            Key::Down => {
+                self.move_selected(self.current.get(), 1);
+                true
+            }
+            Key::Return | Key::KP_Enter => {
+                self.insert_cell(self.current.get().wrapping_add(1), CellKind::Code);
+                true
+            }
+            Key::Delete | Key::KP_Delete => {
+                self.delete_selected(self.current.get());
+                true
+            }
+            _ => false,
+        }
     }
 }
 
 // --- The tab ---
 
-/// Take the tab out of its notebook, or of the hidden workspace keeping it
-fn close_tab(t: &IpynbTab) {
-    let app = t.app();
-    ipynb_run_stop(t);
-    ipynb_tagbar_release(t);
-    ipynb_tab_save_now(t);
-    t.closed.set(true);
-    let Some(root) = t.root.widget() else { return }; // held to the end
-    pages_remove(app, &root);
-    let nb = notebook_of(&root);
-    if nb.is_some() && tab_shown(t) {
-        take_out_page(app, &root);
-    } else if let Some(nb) = nb {
-        // In the editor panel of a hidden workspace: a notebook left empty
-        // goes when the workspace shows again
-        nb.remove_page(nb.page_num(&root));
-    } else {
-        // The arrays of its workspaces hold references on their pages
-        for i in 0..app.num_workspaces.get().max(0) as usize {
-            app.workspaces[i].ipynb_pages.remove(&root);
+impl IpynbTab {
+    /// Take the tab out of its notebook, or of the hidden workspace keeping it
+    fn close(&self) {
+        let app = self.app();
+        self.stop_kernel();
+        self.release_tagbar();
+        self.save_now();
+        self.closed.set(true);
+        let Some(root) = self.root.widget() else { return }; // held to the end
+        pages_remove(app, &root);
+        let nb = notebook_of(&root);
+        if nb.is_some() && self.on_shown() {
+            take_out_page(app, &root);
+        } else if let Some(nb) = nb {
+            // In the editor panel of a hidden workspace: a notebook left empty
+            // goes when the workspace shows again
+            nb.remove_page(nb.page_num(&root));
+        } else {
+            // The arrays of its workspaces hold references on their pages
+            for i in 0..app.num_workspaces.get().max(0) as usize {
+                app.workspaces[i].ipynb_pages.remove(&root);
+            }
         }
     }
 }
 
 fn on_menu_close(page: &gtk4::Widget) {
     if let Some(t) = tab_of_widget(page) {
-        if !t.closed.get() && ipynb_save_may_close(&t) {
-            close_tab(&t);
+        if !t.closed.get() && t.may_close() {
+            t.close();
         }
     }
 }
 
 fn on_root_destroy(widget: &gtk4::Widget, t: &IpynbTab) {
-    ipynb_run_stop(t);
-    ipynb_complete_release(t);
-    ipynb_tagbar_release(t);
+    t.stop_kernel();
+    t.release_complete();
+    t.release_tagbar();
     // Closed first: its bar and labels may be gone already (a root destroyed
     // after its children), nothing shown
     t.closed.set(true);
-    ipynb_tab_save_now(t); // destroyed with its window or workspace: the last changes
+    t.save_now(); // destroyed with its window or workspace: the last changes
     t.rebuild_source.remove();
     pages_remove(t.app(), widget);
 }
 
-/// The tab's resources let go (its Drop)
-pub(crate) fn tab_free(t: &IpynbTab) {
-    t.save_source.remove();
-    t.rebuild_source.remove();
-    stop_keeping_scroll(t);
-    ipynb_select_drop_deleted(t);
-}
+impl IpynbTab {
+    /// The tab's resources let go (its Drop)
+    pub(crate) fn free(&self) {
+        self.save_source.remove();
+        self.rebuild_source.remove();
+        self.stop_keeping_scroll();
+        self.drop_deleted();
+    }
 
-fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
-    let name = t.name.string().unwrap_or_default();
-    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    let image = file_type_image();
-    file_type_image_update(&image, &name, false);
-    bx.append(&image);
-    let text = gtk4::Label::new(Some(&name));
-    t.label_text.put(&text);
-    text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    text.set_max_width_chars(IPYNB_TAB_MAX_CHARS as i32);
-    // As wide as the name (up to IPYNB_TAB_MAX_CHARS) even when tabs are crowded
-    text.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as i32);
-    bx.append(&text);
-    let shown = t.path.string().map(|p| path_display(t.app(), &p));
-    bx.set_tooltip_text(shown.as_deref());
+    fn label_new(&self) -> gtk4::Box {
+        let name = self.name.string().unwrap_or_default();
+        let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        let image = file_type_image();
+        file_type_image_update(&image, &name, false);
+        bx.append(&image);
+        let text = gtk4::Label::new(Some(&name));
+        self.label_text.put(&text);
+        text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        text.set_max_width_chars(IPYNB_TAB_MAX_CHARS as i32);
+        // As wide as the name (up to IPYNB_TAB_MAX_CHARS) even when tabs are crowded
+        text.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as i32);
+        bx.append(&text);
+        let shown = self.path.string().map(|p| path_display(self.app(), &p));
+        bx.set_tooltip_text(shown.as_deref());
 
-    let mclick = gtk4::GestureClick::new();
-    mclick.set_button(gdk::GDK_BUTTON_MIDDLE as u32);
-    let weak = t.weak();
-    mclick.connect_released(move |gesture, _, _, _| {
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-        let Some(t) = weak.upgrade() else { return };
-        if !t.closed.get() && ipynb_save_may_close(&t) {
-            close_tab(&t);
-        }
-    });
-    bx.add_controller(mclick);
-    let rclick = gtk4::GestureClick::new();
-    rclick.set_button(gdk::GDK_BUTTON_SECONDARY as u32);
-    let weak = t.weak();
-    rclick.connect_pressed(move |gesture, _, _, _| {
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-        let Some(t) = weak.upgrade() else { return };
-        if !t.closed.get() {
-            if let (Some(root), Some(label)) = (t.root.widget(), t.tab_label.opt()) {
-                editor_page_show_context_menu(
-                    t.app(),
-                    &root,
-                    label.upcast_ref(),
-                    Some(std::rc::Rc::new(on_menu_close)),
-                );
+        let mclick = gtk4::GestureClick::new();
+        mclick.set_button(gdk::GDK_BUTTON_MIDDLE as u32);
+        let weak = self.weak();
+        mclick.connect_released(move |gesture, _, _, _| {
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+            let Some(t) = weak.upgrade() else { return };
+            if !t.closed.get() && t.may_close() {
+                t.close();
             }
-        }
-    });
-    bx.add_controller(rclick);
-    bx
+        });
+        bx.add_controller(mclick);
+        let rclick = gtk4::GestureClick::new();
+        rclick.set_button(gdk::GDK_BUTTON_SECONDARY as u32);
+        let weak = self.weak();
+        rclick.connect_pressed(move |gesture, _, _, _| {
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+            let Some(t) = weak.upgrade() else { return };
+            if !t.closed.get() {
+                if let (Some(root), Some(label)) = (t.root.widget(), t.tab_label.opt()) {
+                    editor_page_show_context_menu(
+                        t.app(),
+                        &root,
+                        label.upcast_ref(),
+                        Some(std::rc::Rc::new(on_menu_close)),
+                    );
+                }
+            }
+        });
+        bx.add_controller(rclick);
+        bx
+    }
 }
 
 /// A new tab editing doc, in no notebook yet: the file at path, or (None)
@@ -356,8 +346,8 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     page.set_hexpand(true);
     page.set_vexpand(true);
 
-    page.append(&ipynb_bar_new(t)); // top: actions, kernel, headings
-    page.append(&ipynb_run_input_row_new(t));
+    page.append(&t.bar_new()); // top: actions, kernel, headings
+    page.append(&t.input_row_new());
 
     let cells = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
     cells.add_css_class("ipynb-cells");
@@ -368,7 +358,7 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     scroll.set_child(Some(&cells));
     scroll.set_hexpand(true);
     t.scroll.put(&scroll);
-    let paned = ipynb_tagbar_wrap(t, scroll.upcast_ref());
+    let paned = t.wrap_tagbar(scroll.upcast_ref());
     paned.set_vexpand(true);
     page.append(&paned);
 
@@ -394,7 +384,7 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let weak = t.weak();
     keys.connect_key_pressed(move |ctrl, keyval, _keycode, state| {
-        let stop = weak.upgrade().is_some_and(|t| on_key(&t, ctrl, keyval, state));
+        let stop = weak.upgrade().is_some_and(|t| t.on_key(ctrl, keyval, state));
         if stop {
             gtk4::glib::Propagation::Stop
         } else {
@@ -403,7 +393,7 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     });
     page.add_controller(keys);
 
-    t.tab_label.put(&tab_label_new(t));
+    t.tab_label.put(&t.label_new());
     let weak = t.weak();
     page.connect_destroy(move |w| {
         if let Some(t) = weak.upgrade() {
@@ -414,9 +404,9 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     page_set_file(page.upcast_ref(), path);
 
     t.focus_after.set(0);
-    rebuild(t);
+    t.rebuild();
     // Shown as in a new editor tab (Preferences → Editor)
-    ipynb_tagbar_set_shown(t, app.settings.get().tagbar);
+    t.set_tagbar_shown(app.settings.get().tagbar);
     t.set_status(
         if path.is_some() { tr("Saved") } else { tr("Not saved yet (Ctrl+S to choose a file)") }.as_str(),
         false,
@@ -449,11 +439,13 @@ fn load(path: &[u8]) -> Option<Box<IpynbDoc>> {
     }
 }
 
-/// The page shown in its notebook, and its current cell focused
-fn present(t: &IpynbTab) {
-    if let Some(root) = t.root.widget() {
-        if let Some(nb) = notebook_of(&root) {
-            nb.set_current_page(nb.page_num(&root));
+impl IpynbTab {
+    /// The page shown in its notebook, and its current cell focused
+    fn present(&self) {
+        if let Some(root) = self.root.widget() {
+            if let Some(nb) = notebook_of(&root) {
+                nb.set_current_page(nb.page_num(&root));
+            }
         }
     }
 }
@@ -466,9 +458,9 @@ pub fn ipynb_tab_open(app: App, name: Option<&[u8]>, full: &[u8], dedicated: boo
     }
 
     let mut t = ipynb_tab_find_path(app, full);
-    if let Some(open) = t.as_ref().filter(|t| !tab_shown(t)) {
+    if let Some(open) = t.as_ref().filter(|t| !t.on_shown()) {
         // Open in another workspace: it moves to this one
-        close_tab(open);
+        open.close();
         t = None;
     }
     let t = match t {
@@ -488,8 +480,8 @@ pub fn ipynb_tab_open(app: App, name: Option<&[u8]>, full: &[u8], dedicated: boo
             t
         }
     };
-    present(&t);
-    ipynb_tab_focus_cell(&t, t.current.get());
+    t.present();
+    t.focus_cell(t.current.get());
     true
 }
 
@@ -514,7 +506,7 @@ pub fn ipynb_tab_new_untitled(app: App, nb: &gtk4::Notebook) {
     };
     let (t, page) = tab_new(app, name.as_bytes(), None, &dir, IpynbDoc::new());
     add_page_to(app, nb, page.upcast_ref(), t.tab_label.opt().map(|l| l.upcast()).as_ref());
-    ipynb_tab_focus_cell(&t, 0);
+    t.focus_cell(0);
 }
 
 /// Ctrl+S in a notebook tab: false when the focus is not in one
@@ -523,21 +515,21 @@ pub fn ipynb_tab_save_focused(app: App) -> bool {
         return false;
     };
     if t.path.is_none() {
-        ipynb_save_as(&t);
+        t.save_as();
         return true;
     }
     if !t.dirty.get() {
         // Nothing new: written again all the same, as editors do
         t.dirty.set(true);
     }
-    ipynb_tab_save_now(&t);
+    t.save_now();
     true
 }
 
 pub fn ipynb_tab_save_all(app: App) {
     for t in tabs(app) {
         if !t.closed.get() {
-            ipynb_tab_save_now(&t);
+            t.save_now();
         }
     }
 }
@@ -554,8 +546,8 @@ pub fn ipynb_tab_close_shown(app: App) -> bool {
             .filter(|t| t.root.widget().is_some_and(|r| r.is_mapped()));
     }
     let Some(t) = t.filter(|t| !t.closed.get()) else { return false };
-    if ipynb_save_may_close(&t) {
-        close_tab(&t);
+    if t.may_close() {
+        t.close();
     }
     true
 }
@@ -599,7 +591,7 @@ pub fn ipynb_tab_workspace_removed(app: App, ws: &VirtualLayout) {
 pub fn ipynb_tab_set_tagbar_shown(app: App, shown: bool) {
     for t in tabs(app) {
         if !t.closed.get() {
-            ipynb_tagbar_set_shown(&t, shown);
+            t.set_tagbar_shown(shown);
         }
     }
 }
@@ -607,5 +599,5 @@ pub fn ipynb_tab_set_tagbar_shown(app: App, shown: bool) {
 /// The tagbar's list of the notebook tab page, when shown
 pub fn ipynb_tab_tagbar_list(page: &gtk4::Widget) -> Option<gtk4::Widget> {
     let t = tab_of_widget(page).filter(|t| !t.closed.get())?;
-    ipynb_tagbar_list(&t)
+    t.tagbar_list()
 }

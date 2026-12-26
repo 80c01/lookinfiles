@@ -439,7 +439,7 @@ fn set_state(s: &DebugSession, state: DebugState, text: Option<&[u8]>) {
     debug_tab_set_state(s.app, state, text);
 }
 
-/// set_state() with the program as text
+/// Inner::set_state() with the program as text
 fn set_state_program(s: &DebugSession, state: DebugState) {
     let program = s.program.borrow().clone();
     set_state(s, state, program.as_deref());

@@ -12,7 +12,6 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::{Key, ModifierType, BUTTON_PRIMARY};
 use gtk4::prelude::*;
 use gtk4::Window;
-use lookin::jupyter::ipynb_select::*;
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use std::rc::Rc;
 
@@ -83,7 +82,7 @@ fn select_tab() -> (Rc<IpynbTab>, Window) {
 
 fn done(t: &IpynbTab, win: &Window) {
     t.save_source.remove();
-    ipynb_select_drop_deleted(t);
+    t.drop_deleted();
     win.destroy();
 }
 
@@ -96,37 +95,37 @@ fn run() {
         return;
     }
     let (t, win) = select_tab();
-    assert_eq!(ipynb_select_count(&t), 1);
-    assert_eq!(ipynb_select_count_at(&t, 2), 1);
+    assert_eq!(t.selected_count(), 1);
+    assert_eq!(t.selected_count_at(2), 1);
     // From cell 3 (the anchor) up to cell 1 (the current one)
     t.anchor.set(key(&t, 3));
     t.current.set(1);
-    assert_eq!(ipynb_select_count(&t), 3);
-    assert_eq!(ipynb_select_count_at(&t, 2), 3);
-    assert_eq!(ipynb_select_count_at(&t, 0), 1);
-    ipynb_select_show(&t);
+    assert_eq!(t.selected_count(), 3);
+    assert_eq!(t.selected_count_at(2), 3);
+    assert_eq!(t.selected_count_at(0), 1);
+    t.show_selection();
     assert_calls("info");
     assert_selected(&t, "0111");
-    let (first, last) = ipynb_select_range(&t, 3);
+    let (first, last) = t.selected_range(3);
     assert_eq!(first, 1);
     assert_eq!(last, 3);
     assert_calls("");
     // An action on another cell: the selection dropped
-    let (first, last) = ipynb_select_range(&t, 0);
+    let (first, last) = t.selected_range(0);
     assert_eq!(first, 0);
     assert_eq!(last, 0);
     assert_eq!(t.anchor.get(), 0);
     assert_calls("info");
     assert_selected(&t, "0000");
-    ipynb_select_clear(&t);
+    t.clear_selection();
     assert_calls("");
     // The anchor's cell gone: no run
     t.anchor.set(123456);
-    assert_eq!(ipynb_select_count(&t), 1);
+    assert_eq!(t.selected_count(), 1);
     assert_eq!(t.anchor.get(), 0);
     // One cell selected: not shown as a run
     t.anchor.set(key(&t, 1));
-    ipynb_select_show(&t);
+    t.show_selection();
     assert_selected(&t, "0000");
     take_calls();
     done(&t, &win);
@@ -138,29 +137,29 @@ fn extend() {
     }
     let (t, win) = select_tab();
     t.current.set(1);
-    ipynb_select_extend(&t, 1);
+    t.extend_selection(1);
     assert_calls("focus(2,1) info");
     assert!(!t.extending.get());
     assert_eq!(t.anchor.get(), key(&t, 1));
     assert_selected(&t, "0110");
-    ipynb_select_extend_to(&t, 0);
+    t.extend_selection_to(0);
     assert_calls("focus(0,1) info");
     assert_selected(&t, "1100");
-    ipynb_select_extend_to(&t, 4); // past the end
+    t.extend_selection_to(4); // past the end
     assert_calls("");
     // Escape drops a run, else is not taken
-    assert!(ipynb_select_key(&t, Key::Escape, NONE));
+    assert!(t.select_key(Key::Escape, NONE));
     assert_calls("info");
     assert_selected(&t, "0000");
-    assert!(!ipynb_select_key(&t, Key::Escape, NONE));
+    assert!(!t.select_key(Key::Escape, NONE));
     // Ctrl+Shift+Up / Down
     t.current.set(2);
-    assert!(ipynb_select_key(&t, Key::Up, CTRL_SHIFT));
+    assert!(t.select_key(Key::Up, CTRL_SHIFT));
     assert_calls("focus(1,1) info");
-    assert!(ipynb_select_key(&t, Key::Down, CTRL_SHIFT));
+    assert!(t.select_key(Key::Down, CTRL_SHIFT));
     assert_calls("focus(2,1) info");
-    assert!(!ipynb_select_key(&t, Key::Down, ModifierType::CONTROL_MASK));
-    assert!(!ipynb_select_key(&t, Key::a, CTRL_SHIFT));
+    assert!(!t.select_key(Key::Down, ModifierType::CONTROL_MASK));
+    assert!(!t.select_key(Key::a, CTRL_SHIFT));
     assert_calls("");
     done(&t, &win);
 }
@@ -170,15 +169,15 @@ fn delete_undo() {
         return;
     }
     let (t, win) = select_tab();
-    ipynb_select_undo_delete(&t); // nothing deleted
+    t.undo_delete(); // nothing deleted
     assert_calls("");
-    ipynb_select_delete(&t, 1);
+    t.delete_selected(1);
     assert_calls("status(Modified,0) rebuild(1)");
     assert_sources(&t, "a|c|d");
     assert!(t.dirty.get());
     assert!(visible(t.undo_button.w()));
     assert_eq!(t.deleted.borrow().len(), 1);
-    ipynb_select_undo_delete(&t);
+    t.undo_delete();
     assert_calls("status(Modified,0) rebuild(1)");
     assert_sources(&t, "a|b|c|d");
     assert!(!visible(t.undo_button.w()));
@@ -186,20 +185,20 @@ fn delete_undo() {
     // A run deleted: the last cells, the focus on the cell before
     t.anchor.set(key(&t, 2));
     t.current.set(3);
-    ipynb_select_delete(&t, 3);
+    t.delete_selected(3);
     assert_calls("status(Modified,0) rebuild(1)");
     assert_sources(&t, "a|b");
     assert_eq!(t.anchor.get(), 0);
     // Every cell deleted: one empty cell left
     t.anchor.set(key(&t, 0));
     t.current.set(1);
-    ipynb_select_delete(&t, 0);
+    t.delete_selected(0);
     assert_calls("status(Modified,0) rebuild(0)");
     assert_sources(&t, "");
     assert_eq!(t.deleted.borrow().len(), 2);
-    ipynb_select_delete(&t, 5); // no such cell
+    t.delete_selected(5); // no such cell
     assert_calls("");
-    ipynb_select_undo_delete(&t);
+    t.undo_delete();
     take_calls();
     assert_sources(&t, "a|b|");
     done(&t, &win);
@@ -210,23 +209,23 @@ fn move_type() {
         return;
     }
     let (t, win) = select_tab();
-    ipynb_select_move(&t, 0, -1);
-    ipynb_select_move(&t, 3, 1);
+    t.move_selected(0, -1);
+    t.move_selected(3, 1);
     assert_calls("");
-    ipynb_select_move(&t, 0, 1);
+    t.move_selected(0, 1);
     assert_calls("status(Modified,0) rebuild(1)");
     assert_sources(&t, "b|a|c|d");
     // A run moved up: kept as it is
     t.anchor.set(key(&t, 2));
     t.current.set(3);
-    ipynb_select_move(&t, 2, -1);
+    t.move_selected(2, -1);
     assert_calls("status(Modified,0) rebuild(2)");
     assert_sources(&t, "b|c|d|a");
     // The type: only the cells of another type, made Markdown still edited
     t.anchor.set(0);
-    ipynb_select_set_type(&t, 0, CellKind::Code);
+    t.set_selected_type(0, CellKind::Code);
     assert_calls("");
-    ipynb_select_set_type(&t, 0, CellKind::Markdown);
+    t.set_selected_type(0, CellKind::Markdown);
     assert_calls("status(Modified,0) rebuild(0)");
     assert_eq!(t.doc.borrow().cell_type(0), { CellKind::Markdown });
     assert!(t.editing.contains(key(&t, 0)));
@@ -238,11 +237,11 @@ fn clipboard() {
         return;
     }
     let (t, win) = select_tab();
-    ipynb_select_paste(&t, 0);
+    t.paste_cells(0);
     assert_calls("status(No cells to paste: copy some first,0)");
-    ipynb_select_copy(&t, 1);
+    t.copy_selected(1);
     assert_calls("status(1 cell copied,0)");
-    ipynb_select_paste(&t, 3);
+    t.paste_cells(3);
     assert_calls("status(Modified,0) rebuild(4)");
     assert_sources(&t, "a|b|c|d|b");
     // The pasted cells selected
@@ -250,14 +249,14 @@ fn clipboard() {
     // Ctrl+Shift+C on a run of two, Ctrl+Shift+V
     t.anchor.set(key(&t, 0));
     t.current.set(1);
-    assert!(ipynb_select_key(&t, Key::C, CTRL_SHIFT));
+    assert!(t.select_key(Key::C, CTRL_SHIFT));
     assert_calls("status(2 cells copied,0)");
-    assert!(ipynb_select_key(&t, Key::v, CTRL_SHIFT));
+    assert!(t.select_key(Key::v, CTRL_SHIFT));
     assert_calls("status(Modified,0) rebuild(3)");
     assert_sources(&t, "a|b|a|b|c|d|b");
     // Cut: copied, then deleted
     t.anchor.set(0);
-    assert!(ipynb_select_key(&t, Key::x, CTRL_SHIFT));
+    assert!(t.select_key(Key::x, CTRL_SHIFT));
     assert_calls("status(1 cell copied,0) status(Modified,0) rebuild(3)");
     assert_sources(&t, "a|b|a|c|d|b");
     done(&t, &win);
@@ -268,21 +267,21 @@ fn merge() {
         return;
     }
     let (t, win) = select_tab();
-    ipynb_select_merge(&t, 3);
+    t.merge_selected(3);
     assert_calls("status(No cell below to merge with,0)");
-    assert!(ipynb_select_key(&t, Key::m, CTRL_SHIFT)); // cell 0 with cell 1
+    assert!(t.select_key(Key::m, CTRL_SHIFT)); // cell 0 with cell 1
     assert_calls("status(2 cells merged,0) status(Modified,0) rebuild(0)");
     assert_eq!(t.doc.borrow().n_cells(), 3);
     assert!(visible(t.undo_button.w()));
     // A run of three
     t.anchor.set(key(&t, 0));
     t.current.set(2);
-    ipynb_select_merge(&t, 1);
+    t.merge_selected(1);
     assert_calls("status(3 cells merged,0) status(Modified,0) rebuild(0)");
     assert_eq!(t.doc.borrow().n_cells(), 1);
     assert_eq!(t.anchor.get(), 0);
     // Undo: the merged cell gives way to the cells it was made of
-    ipynb_select_undo_delete(&t);
+    t.undo_delete();
     assert_calls("status(Modified,0) rebuild(0)");
     assert_eq!(t.doc.borrow().n_cells(), 3);
     assert_eq!(t.doc.borrow().source(2)[..], b"d"[..]);
@@ -295,7 +294,7 @@ fn head() {
     }
     let (t, win) = select_tab();
     let head = head_of(&t, 2);
-    ipynb_select_add_head(&t, 2, head.upcast_ref());
+    t.add_select_head(2, head.upcast_ref());
     press(&click_of(&head, BUTTON_PRIMARY as i32), 1, 2.0, 2.0);
     assert_calls("focus(2,0)");
     done(&t, &win);

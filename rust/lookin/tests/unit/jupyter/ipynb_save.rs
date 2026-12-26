@@ -18,9 +18,7 @@ use gtk4::ResponseType;
 use gtk4::{Button, Entry, Label, Window};
 use lookin::editor::editor_notebooks::{page_file, page_set_file};
 use lookin::jupyter::ipynb_doc::IpynbDoc;
-use lookin::jupyter::ipynb_save::{
-    ipynb_save_as, ipynb_save_may_close, ipynb_tab_confirm_quit, ipynb_tab_mark_changed, ipynb_tab_save_now,
-};
+use lookin::jupyter::ipynb_save::ipynb_tab_confirm_quit;
 use lookin::jupyter::ipynb_tab_private::{IpynbTab, IPYNB_TAB_MAX_CHARS};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::RefCell;
@@ -157,19 +155,19 @@ fn save_now() {
     }
     let (t, win, dir) = save_tab();
     // Not changed: nothing
-    ipynb_tab_save_now(&t);
+    t.save_now();
     assert_calls("");
     // No file yet: only said (not once closed)
     t.dirty.set(true);
-    ipynb_tab_save_now(&t);
+    t.save_now();
     assert_calls("status(Not saved yet (Ctrl+S to choose a file),0)");
     t.closed.set(true);
-    ipynb_tab_save_now(&t);
+    t.save_now();
     assert_calls("");
     t.closed.set(false);
     // Written
     set_path(&t, &dir.join("A.ipynb"));
-    ipynb_tab_save_now(&t);
+    t.save_now();
     assert_calls("status(Saved,0)");
     assert!(!t.dirty.get());
     assert!(file_is_notebook(&dir.join("A.ipynb")));
@@ -177,7 +175,7 @@ fn save_now() {
     set_path(&t, &dir.join("missing").join("B.ipynb"));
     t.dirty.set(true);
     expect_message(None, glib::ffi::G_LOG_LEVEL_WARNING, "*missing/B.ipynb: Not saved: *");
-    ipynb_tab_save_now(&t);
+    t.save_now();
     assert_expected_messages();
     let calls = take_calls();
     assert!(calls.starts_with("status(Not saved: "), "{calls}");
@@ -186,7 +184,7 @@ fn save_now() {
     // Changed: Modified, saved after a pause
     let c_path = dir.join("C.ipynb");
     set_path(&t, &c_path);
-    ipynb_tab_mark_changed(&t);
+    t.mark_changed();
     assert!(t.dirty.get());
     assert_ne!(t.save_source.get(), 0);
     assert_calls("status(Modified,0)");
@@ -197,9 +195,9 @@ fn save_now() {
     assert!(file_is_notebook(&c_path));
     assert_calls("status(Saved,0)");
     // Saved now: the timer dropped
-    ipynb_tab_mark_changed(&t);
+    t.mark_changed();
     assert_calls("status(Modified,0)");
-    ipynb_tab_save_now(&t);
+    t.save_now();
     assert_eq!(t.save_source.get(), 0);
     assert_calls("status(Saved,0)");
     close_all(&win, &dir);
@@ -217,7 +215,7 @@ fn save_as() {
     let (exists_s, folder_s, dir_s) = (exists.to_str().unwrap(), folder.to_str().unwrap(), dir.to_str().unwrap());
     // Cancelled
     let id = drive_with(&[(Some("Other"), ResponseType::Cancel)]);
-    assert!(!ipynb_save_as(&t));
+    assert!(!t.save_as());
     drive_end(id);
     assert_page_file(&t, "-");
     assert_eq!(seen(), "[Save Notebook;File name (from the notebook's folder):;entry Test.ipynb]");
@@ -233,7 +231,7 @@ fn save_as() {
         (None, ResponseType::Ok),
         (None, ResponseType::Ok),
     ]);
-    assert!(ipynb_save_as(&t));
+    assert!(t.save_as());
     drive_end(id);
     let want = format!(
         "[Save Notebook;File name (from the notebook's folder):;entry Test.ipynb]\
@@ -259,7 +257,7 @@ fn save_as() {
     // page's file cleared first, to see it set again)
     page_set_file(root(&t).upcast_ref(), None);
     let id = drive_with(&[(Some("Exists"), ResponseType::Ok), (None, ResponseType::Ok)]);
-    assert!(ipynb_save_as(&t));
+    assert!(t.save_as());
     drive_end(id);
     let want = format!(
         "[Save Notebook;File name (from the notebook's folder):;entry Exists.ipynb]\
@@ -270,7 +268,7 @@ fn save_as() {
     assert_calls("status(Saved,0)");
     // A long name, .IPYNB kept, the label's width capped
     let id = drive_with(&[(Some("A notebook with a long name.IPYNB"), ResponseType::Ok)]);
-    assert!(ipynb_save_as(&t));
+    assert!(t.save_as());
     drive_end(id);
     assert_eq!(t.name.string().as_deref(), Some("A notebook with a long name.IPYNB"));
     assert_eq!(t.label_text.w().width_chars(), IPYNB_TAB_MAX_CHARS as i32);
@@ -278,10 +276,10 @@ fn save_as() {
     assert_calls("status(Saved,0)");
     // Dismissed (Escape); a closed tab or none: nothing asked
     let id = drive_with(&[(Some("X"), ResponseType::DeleteEvent)]);
-    assert!(!ipynb_save_as(&t));
+    assert!(!t.save_as());
     drive_end(id);
     t.closed.set(true);
-    assert!(!ipynb_save_as(&t));
+    assert!(!t.save_as());
     t.closed.set(false);
     assert_calls("");
     assert_page_file(&t, "A notebook with a long name.IPYNB");
@@ -294,25 +292,25 @@ fn may_close() {
     }
     let (t, win, dir) = save_tab();
     // Not changed, or with a file: closes without asking
-    assert!(ipynb_save_may_close(&t));
+    assert!(t.may_close());
     t.dirty.set(true);
     set_path(&t, &dir.join("Test.ipynb"));
-    assert!(ipynb_save_may_close(&t));
+    assert!(t.may_close());
     t.path.put(None);
     // Cancel: stays open
     let id = drive_with(&[(None, ResponseType::Cancel)]);
-    assert!(!ipynb_save_may_close(&t));
+    assert!(!t.may_close());
     drive_end(id);
     assert_eq!(seen(), "[Unsaved Notebook;Test.ipynb has never been saved. Save it before closing?;]");
     assert!(t.dirty.get());
     // Dismissed (Escape): stays open
     let id = drive_with(&[(None, ResponseType::DeleteEvent)]);
-    assert!(!ipynb_save_may_close(&t));
+    assert!(!t.may_close());
     drive_end(id);
     assert!(t.dirty.get());
     // Save…: Save As, cancelled: stays open
     let id = drive_with(&[(None, ResponseType::Ok), (None, ResponseType::Cancel)]);
-    assert!(!ipynb_save_may_close(&t));
+    assert!(!t.may_close());
     drive_end(id);
     // confirm_quit asks the same of every notebook page
     let id = drive_with(&[(None, ResponseType::Cancel)]);
@@ -327,7 +325,7 @@ fn may_close() {
     // Save…: saved where typed
     t.dirty.set(true);
     let id = drive_with(&[(None, ResponseType::Ok), (Some("Kept"), ResponseType::Ok)]);
-    assert!(ipynb_save_may_close(&t));
+    assert!(t.may_close());
     drive_end(id);
     let kept = dir.join("Kept.ipynb");
     assert_eq!(t.path.string().as_deref(), kept.to_str());

@@ -19,11 +19,7 @@ use gtk4::{EventControllerKey, Label, Notebook, Orientation, PropagationPhase, W
 use lookin::core::app_types::App;
 use lookin::editor::editor_notebooks::{notebook_of_page, page_is_movable};
 use lookin::jupyter::ipynb_tab::*;
-use lookin::jupyter::ipynb_tab_cells::{
-    ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell,
-};
 use lookin::jupyter::ipynb_tab_private::{tab_of_widget, IpynbTab};
-use lookin::jupyter::ipynb_tagbar::ipynb_tagbar_shown;
 use lookin::widgets::dialog::window_overlay_new;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -243,21 +239,21 @@ fn cells() {
     let t = open_tab("doc.ipynb", None, false);
     // Shown again after a run: count, running
     t.doc.borrow_mut().set_execution_count(3, Some(7));
-    ipynb_tab_refresh_cell(&t, 3);
+    t.refresh_cell(3);
     assert_eq!(prompt_of(&t, 3).as_deref(), Some("In [7]:"));
     t.running.add(key_of(&t, 3));
-    ipynb_tab_refresh_cell(&t, 3);
+    t.refresh_cell(3);
     assert_eq!(prompt_of(&t, 3).as_deref(), Some("In [*]:"));
     let time = time_of(&t, 3);
     assert!(visible(&time));
     assert_eq!(time.text(), "waiting");
     assert!(has_class(&time, "ipynb-run-waiting"));
     t.running.clear();
-    ipynb_tab_refresh_time(&t, 3);
+    t.refresh_time(3);
     assert!(!visible(&time));
     assert!(!has_class(&time, "ipynb-run-waiting"));
-    ipynb_tab_refresh_cell(&t, 9); // out of range: nothing
-                                   // Enter on a rendered cell: its source, focused; rendered again
+    t.refresh_cell(9); // out of range: nothing
+                       // Enter on a rendered cell: its source, focused; rendered again
     assert!(send_key(markdown_of(&t, 2), false, gd::GDK_KEY_Return, 0));
     assert!(visible(view_of(&t, 2)));
     assert!(!visible(markdown_of(&t, 2)));
@@ -266,7 +262,7 @@ fn cells() {
     assert!(view_of(&t, 2).has_focus());
     assert_eq!(t.current.get(), 2);
     assert!(!send_key(markdown_of(&t, 2), false, gd::GDK_KEY_a, 0));
-    ipynb_tab_render_cell(&t, 2);
+    t.render_cell(2);
     assert!(!visible(view_of(&t, 2)));
     assert!(visible(markdown_of(&t, 2)));
     assert_eq!(t.editing.len(), 0);
@@ -277,7 +273,7 @@ fn cells() {
     assert!(t.dirty.get());
     assert_eq!(label_text(t.status.w()), "Modified");
     // A cell inserted: built again once idle, the new cell current
-    ipynb_tab_insert_cell(&t, 1, CellKind::Markdown);
+    t.insert_cell(1, CellKind::Markdown);
     assert_eq!(t.doc.borrow().n_cells(), 5);
     assert_ne!(t.rebuild_source.get(), 0);
     assert_eq!(t.views.len(), 4);
@@ -291,7 +287,7 @@ fn cells() {
     assert!(!visible(markdown_of(&t, 1)));
     assert!(view_of(&t, 1).has_focus());
     // focus_cell: past the last, the last
-    ipynb_tab_focus_cell(&t, 99);
+    t.focus_cell(99);
     spin(30);
     assert!(view_of(&t, 4).has_focus());
     assert_eq!(t.current.get(), 4);
@@ -304,7 +300,7 @@ fn keys() {
     }
     setup();
     let t = open_tab("doc.ipynb", None, false);
-    ipynb_tab_focus_cell(&t, 1);
+    t.focus_cell(1);
     spin(30);
     // Alt+Enter: a code cell below
     assert!(send_key(root(&t), true, gd::GDK_KEY_Return, gd::GDK_ALT_MASK));
@@ -322,22 +318,22 @@ fn keys() {
     spin(60);
     assert_eq!(t.views.len(), 5);
     // Ctrl+Down: the next cell
-    ipynb_tab_focus_cell(&t, 0);
+    t.focus_cell(0);
     spin(30);
     assert!(send_key(root(&t), true, gd::GDK_KEY_Down, gd::GDK_CONTROL_MASK));
     spin(30);
     assert_eq!(t.current.get(), 1);
     // Ctrl+K Ctrl+O: the headings; Ctrl+K then another key: that key
-    assert!(!ipynb_tagbar_shown(&t));
+    assert!(!t.tagbar_shown());
     assert!(send_key(root(&t), true, gd::GDK_KEY_k, gd::GDK_CONTROL_MASK));
     assert!(t.chord_k.get());
     assert!(send_key(root(&t), true, gd::GDK_KEY_O, gd::GDK_CONTROL_MASK));
     assert!(!t.chord_k.get());
-    assert!(ipynb_tagbar_shown(&t));
+    assert!(t.tagbar_shown());
     assert!(send_key(root(&t), true, gd::GDK_KEY_K, gd::GDK_CONTROL_MASK));
     assert!(!send_key(root(&t), true, gd::GDK_KEY_x, 0));
     assert!(!t.chord_k.get());
-    assert!(ipynb_tagbar_shown(&t));
+    assert!(t.tagbar_shown());
     // Other keys go on; a closed tab takes none
     assert!(!send_key(root(&t), true, gd::GDK_KEY_a, gd::GDK_ALT_MASK));
     t.closed.set(true);
@@ -391,11 +387,11 @@ fn untitled() {
     assert!(Rc::ptr_eq(&tab_at(nb, 0), &t));
     // The tagbars
     ipynb_tab_set_tagbar_shown(app, true);
-    assert!(ipynb_tagbar_shown(&t));
+    assert!(t.tagbar_shown());
     assert!(ipynb_tab_tagbar_list(root(&t).upcast_ref()).is_some());
     assert!(ipynb_tab_tagbar_list(&app.notebook.widget().unwrap()).is_none());
     ipynb_tab_set_tagbar_shown(app, false);
-    assert!(!ipynb_tagbar_shown(&t));
+    assert!(!t.tagbar_shown());
     // Closing the page shown (nothing to save)
     nb.set_current_page(Some(1));
     spin(30);

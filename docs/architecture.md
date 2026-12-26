@@ -855,7 +855,7 @@ Layers, from bottom to top
   `html_grid_markdown()`: the same as Markdown, each table a pipe table
   (the notebook preview, `notebook_to_markdown()`);
   `html_grid_is_static()`: no script, iframe, canvas or object (those
-  outputs fall back to their plain text, as `ipynb_doc_cell_outputs()`
+  outputs fall back to their plain text, as `IpynbDoc::cell_outputs()`
   chooses among the data of an output as JupyterLab does).
 - `html_text` — text helpers of the HTML preview: entities (names are
   case-sensitive), attributes, tag stripping, code language, `<meta>`.
@@ -1326,7 +1326,7 @@ Layers, from bottom to top
   an editor file gets this tab instead (an nbformat 3 or broken one stays
   text; `editor_open_text_file()` skips the hook: **Edit as JSON**). One box
   per cell (type menu, source view highlighted with the kernel's language,
-  outputs drawn by `ipynb_output` (`ipynb_output_new()`); a Markdown cell also has a rendered view, `render_markdown_to_buffer()`,
+  outputs drawn by `ipynb_output` (`IpynbOutput::new()`); a Markdown cell also has a rendered view, `render_markdown_to_buffer()`,
   shown instead of its source unless its key is in `editing`: run renders it,
   `Enter` / double click edits it; the rendered view sits in a scrolled window
   of its own, horizontal only, so its tables follow the cell's width and
@@ -1338,14 +1338,14 @@ Layers, from bottom to top
   the page's `editor_page_file()`, which `editor_session` saves and reopens.
   `ipynb_tab_new_untitled()` makes a notebook in memory (`path` NULL, `dir`
   its folder: kernel and Save As), not saved by the session; `ipynb_save.rs`
-  holds the saving (`ipynb_tab_save_now()`, the Save As dialog
-  `ipynb_save_as()` on `Ctrl+S` and **Edit as JSON**, `ipynb_save_may_close()`
+  holds the saving (`IpynbTab::save_now()`, the Save As dialog
+  `IpynbTab::save_as()` on `Ctrl+S` and **Edit as JSON**, `IpynbTab::may_close()`
   before a close and `ipynb_tab_confirm_quit()` from `ui_confirm_quit()`).
   `ipynb_run.rs` runs the cells (it shares `ipynb_tab_private.rs` with
   `ipynb_tab.rs` and `ipynb_save.rs`): an `ipynb_kernel` started at the first run, the bridge
   script from the GResource (run over ssh, through the master connection, for
   a notebook of a connected remote machine: `remote_path::locate()`), outputs added to the `IpynbDoc` by cell key
-  and drawn once per main loop turn (`ipynb_tab_refresh_cell()`: the other
+  and drawn once per main loop turn (`IpynbTab::refresh_cell()`: the other
   cells and the source are left alone), the input row, interrupt, restart,
   the kernel menu (labelled with the notebook's kernel;
   `ipynb_kernel_list()` each time it opens; a choice sets the notebook's
@@ -1354,7 +1354,7 @@ Layers, from bottom to top
   restarts the kernel with it), the kernel state in the tab's
   status bar with the Python of the kernel (its environment, else its
   path: `python` / `env` of the bridge's `started` event) and the run state in each code cell's head
-  (`ipynb_run_state()`: waiting, running, ok or error, coloured
+  (`IpynbTab::run_state()`: waiting, running, ok or error, coloured
   `@fg_faint` / `@warning` / `@success` / `@error` on the prompt and the
   run time; the time from the kernel's `execute_input` to the end of the
   run, ticking every tenth of a second while it runs; in memory only,
@@ -1367,35 +1367,35 @@ Layers, from bottom to top
   `ipynb_fold.rs` (also on `ipynb_tab_private.rs`) folds: an arrow in the
   head of each Markdown cell with headings (the `pan-end` / `pan-down`
   icons of GTK's tree expanders, as in the explorer) and a "n cells
-  hidden" note under it, the cells of folded sections hidden (`ipynb_fold_apply()`,
+  hidden" note under it, the cells of folded sections hidden (`IpynbTab::apply_fold()`,
   after each rebuild and each render of a Markdown cell), the
   arrow and `Out [n]:` head over each code cell's outputs (all of them, not only
   the execute_result: a strip like the cell head, a line under it) that
   folds them, an arrow first in a code cell's head that folds its source
   (`jupyter.source_hidden`; a note shows its first line and takes the
-  focus in its place, `ipynb_fold_source_note()`);
-  `ipynb_tab_focus_cell()` unfolds
+  focus in its place, `IpynbTab::source_fold_note()`);
+  `IpynbTab::focus_cell()` unfolds
   the sections hiding the cell it goes to, `Ctrl+Up` / `Ctrl+Down` and
-  `Shift+Enter` step over them (`ipynb_fold_step()`).
+  `Shift+Enter` step over them (`IpynbTab::step_section()`).
   `ipynb_select.rs` (also on `ipynb_tab_private.rs`) selects a run of cells:
   an anchor (a cell key, `t->anchor`) to the current cell, extended by
   `Ctrl+Shift+Up` / `Ctrl+Shift+Down` and `Shift`+click on a head;
-  `ipynb_select_range()` gives the cells an action on a cell takes (the
+  `IpynbTab::selected_range()` gives the cells an action on a cell takes (the
   run when the cell is in it), used by moving, deleting (Undo puts
   the whole run back), running, setting the type, copying, cutting,
   pasting (a clipboard of `ipynb_doc_copy_cell()` copies shared by the
   tabs, pasted with `ipynb_doc_paste_cell()`: new keys and ids) and merging
   (`ipynb_doc_merge_cells()`; Undo puts copies of the cells back in place
   of the merged one, found by its key); focusing another cell, otherwise
-  than to extend, drops it; `ipynb_select_key()` holds their keys.
+  than to extend, drops it; `IpynbTab::select_key()` holds their keys.
   `ipynb_menu.rs` (also on `ipynb_tab_private.rs`) holds the cell menu, a
   popover on the tab's root (the commands rebuild the cells) opened by a
   right click on a cell's head, `Out` head or folded-code note
-  (`ipynb_menu_attach()`), and the Split Cell entry of the source views'
-  text menu (`ipynb_menu_add_text()`).
+  (`IpynbTab::attach_menu()`), and the Split Cell entry of the source views'
+  text menu (`IpynbTab::add_text_menu()`).
   `ipynb_complete.rs` (also on `ipynb_tab_private.rs`) completes in the code
   cells by the kernel: `Tab` after a word or `Ctrl+Space` (in the tab's
-  key handler, `ipynb_complete_key()`, before its other keys) sends a
+  key handler, `IpynbTab::complete_key()`, before its other keys) sends a
   request numbered by a serial, an answer for an older one is dropped;
   one match goes in at once, several fill a `GtkStringList` in a popover
   on the tab's root that never takes the focus (the source view keeps it
@@ -1413,7 +1413,7 @@ Layers, from bottom to top
   on to the cells' scrolled window.
   `ipynb_tagbar.rs` (also on `ipynb_tab_private.rs`) puts an `outline_pane`
   beside the cells (the editor tagbar's width), filled by `ipynb_outline`
-  600 ms after the last change (`ipynb_tab_mark_changed()`), set again only
+  600 ms after the last change (`IpynbTab::mark_changed()`), set again only
   when the headings changed (`ipynb_outline_same()`: outputs coming in
   leave it alone), following `IpynbTab.current`; `ui.rs` finds its list for
   `Alt+Left` / `Alt+Right` with `ipynb_tab_tagbar_list()`.

@@ -1,5 +1,5 @@
 //! The outputs of a notebook's code cells (jupyter/ipynb_output.rs): the
-//! widget showing an output (ipynb_doc_cell_outputs()): text or an error,
+//! widget showing an output (IpynbDoc::cell_outputs()): text or an error,
 //! an image, a formula, HTML (its tables as grids of cells, as JupyterLab
 //! shows a DataFrame, the rest rendered as rich text) or Markdown. Wide
 //! tables scroll sideways; the vertical wheel goes on to the cells'
@@ -265,17 +265,19 @@ fn output_html(html: &[u8], doc_path: Option<&[u8]>) -> gtk4::Widget {
     shown.upcast()
 }
 
-/// The widget showing an output of a notebook's code cell; pictures with a
-/// relative path are read next to doc_path (the notebook, or None)
-pub fn ipynb_output_new(o: &IpynbOutput, context: &gtk4::Widget, doc_path: Option<&[u8]>) -> gtk4::Widget {
-    ensure_css();
-    let text = o.text.as_deref().unwrap_or(b"");
-    match o.kind {
-        OutputKind::Image => output_image(o.image.as_ref()),
-        OutputKind::Math => output_math(text, context),
-        OutputKind::Html => output_html(text, doc_path),
-        OutputKind::Markdown => output_rich(text, false, doc_path),
-        OutputKind::Error => output_label(text, true),
-        _ => output_label(text, false),
+impl IpynbOutput {
+    /// The widget showing an output of a notebook's code cell; pictures with a
+    /// relative path are read next to doc_path (the notebook, or None)
+    pub fn widget(&self, context: &gtk4::Widget, doc_path: Option<&[u8]>) -> gtk4::Widget {
+        ensure_css();
+        let text = self.text.as_deref().unwrap_or(b"");
+        match self.kind {
+            OutputKind::Image => output_image(self.image.as_ref()),
+            OutputKind::Math => output_math(text, context),
+            OutputKind::Html => output_html(text, doc_path),
+            OutputKind::Markdown => output_rich(text, false, doc_path),
+            OutputKind::Error => output_label(text, true),
+            _ => output_label(text, false),
+        }
     }
 }

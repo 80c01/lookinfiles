@@ -50,12 +50,14 @@ fn chomp(mut text: Vec<u8>) -> Vec<u8> {
     text
 }
 
-fn output(kind: OutputKind, text: &[u8]) -> IpynbOutput {
-    IpynbOutput { kind, result: false, text: Some(glib::until_nul(text).to_vec()), image: None, mime: None }
-}
+impl IpynbOutput {
+    fn new(kind: OutputKind, text: &[u8]) -> IpynbOutput {
+        IpynbOutput { kind, result: false, text: Some(glib::until_nul(text).to_vec()), image: None, mime: None }
+    }
 
-fn output_text(kind: OutputKind, text: &[u8], max_lines: u32) -> IpynbOutput {
-    output(kind, &chomp(cut_lines(text, max_lines)))
+    fn cut(kind: OutputKind, text: &[u8], max_lines: u32) -> IpynbOutput {
+        IpynbOutput::new(kind, &chomp(cut_lines(text, max_lines)))
+    }
 }
 
 /// An image of a rich output's data, or None
@@ -107,84 +109,88 @@ fn latex_formula(latex: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-fn rich_output(out: &Node, max_lines: u32) -> IpynbOutput {
-    let data = out.get(b"data");
-    let html = text_of(get(data, b"text/html"));
-    let markdown = text_of(get(data, b"text/markdown"));
-    let live = html.as_ref().is_some_and(|h| !html_grid_is_static(h));
-    let mut o = match (html, markdown) {
-        (Some(h), _) if !live => Some(output(OutputKind::Html, glib::until_nul(&h))),
-        (_, Some(m)) => Some(output(OutputKind::Markdown, glib::until_nul(&m))),
-        _ => None,
-    };
-    if o.is_none() {
-        o = output_image(data);
-    }
-    if o.is_none() {
-        if let Some(tex) = text_of(get(data, b"text/latex")).and_then(|l| latex_formula(&l)) {
-            o = Some(output(OutputKind::Math, &tex));
+impl Node {
+    fn rich_output(&self, max_lines: u32) -> IpynbOutput {
+        let data = self.get(b"data");
+        let html = text_of(get(data, b"text/html"));
+        let markdown = text_of(get(data, b"text/markdown"));
+        let live = html.as_ref().is_some_and(|h| !html_grid_is_static(h));
+        let mut o = match (html, markdown) {
+            (Some(h), _) if !live => Some(IpynbOutput::new(OutputKind::Html, glib::until_nul(&h))),
+            (_, Some(m)) => Some(IpynbOutput::new(OutputKind::Markdown, glib::until_nul(&m))),
+            _ => None,
+        };
+        if o.is_none() {
+            o = output_image(data);
         }
-    }
-    match o {
-        Some(o) => o,
-        None => match text_of(get(data, b"text/plain")) {
-            Some(plain) => output_text(OutputKind::Text, glib::until_nul(&plain), max_lines),
-            None => {
-                let note = if live { tr("(interactive HTML output, not shown)") } else { tr("(output not shown)") };
-                output_text(OutputKind::Text, note.as_bytes(), 0)
+        if o.is_none() {
+            if let Some(tex) = text_of(get(data, b"text/latex")).and_then(|l| latex_formula(&l)) {
+                o = Some(IpynbOutput::new(OutputKind::Math, &tex));
             }
-        },
+        }
+        match o {
+            Some(o) => o,
+            None => match text_of(get(data, b"text/plain")) {
+                Some(plain) => IpynbOutput::cut(OutputKind::Text, glib::until_nul(&plain), max_lines),
+                None => {
+                    let note = if live { tr("(interactive HTML output, not shown)") } else { tr("(output not shown)") };
+                    IpynbOutput::cut(OutputKind::Text, note.as_bytes(), 0)
+                }
+            },
+        }
     }
 }
 
-/// The outputs of the cell at index as they are shown, their text cut to
-/// max_lines lines (0: all)
-pub fn ipynb_doc_cell_outputs(doc: &IpynbDoc, index: u32, max_lines: u32) -> Vec<IpynbOutput> {
-    let mut list = Vec::new();
-    let outputs = get(doc.cell(index), b"outputs").filter(|o| o.kind == NodeType::Array);
-    for out in outputs.map_or(&[][..], |o| &o.children[..]) {
-        let t = out.get_string(b"output_type");
-        let o = match t {
-            Some(b"stream") => {
-                let err = out.get_string(b"name") == Some(b"stderr");
-                text_of(out.get(b"text")).map(|text| {
-                    output_text(
-                        if err { OutputKind::Error } else { OutputKind::Text },
-                        glib::until_nul(&text),
-                        max_lines,
-                    )
-                })
-            }
-            Some(b"error") => {
-                let mut text = Vec::new();
-                let tb = out.get(b"traceback").filter(|t| t.kind == NodeType::Array);
-                for line in tb.map_or(&[][..], |t| &t.children[..]).iter().filter(|l| l.kind == NodeType::String) {
-                    let line = glib::until_nul(line.text.as_deref().unwrap_or_default());
-                    if !text.is_empty() {
-                        text.push(b'\n');
+impl IpynbDoc {
+    /// The outputs of the cell at index as they are shown, their text cut to
+    /// max_lines lines (0: all)
+    pub fn cell_outputs(&self, index: u32, max_lines: u32) -> Vec<IpynbOutput> {
+        let mut list = Vec::new();
+        let outputs = get(self.cell(index), b"outputs").filter(|o| o.kind == NodeType::Array);
+        for out in outputs.map_or(&[][..], |o| &o.children[..]) {
+            let t = out.get_string(b"output_type");
+            let o = match t {
+                Some(b"stream") => {
+                    let err = out.get_string(b"name") == Some(b"stderr");
+                    text_of(out.get(b"text")).map(|text| {
+                        IpynbOutput::cut(
+                            if err { OutputKind::Error } else { OutputKind::Text },
+                            glib::until_nul(&text),
+                            max_lines,
+                        )
+                    })
+                }
+                Some(b"error") => {
+                    let mut text = Vec::new();
+                    let tb = out.get(b"traceback").filter(|t| t.kind == NodeType::Array);
+                    for line in tb.map_or(&[][..], |t| &t.children[..]).iter().filter(|l| l.kind == NodeType::String) {
+                        let line = glib::until_nul(line.text.as_deref().unwrap_or_default());
+                        if !text.is_empty() {
+                            text.push(b'\n');
+                        }
+                        text.extend_from_slice(line);
                     }
-                    text.extend_from_slice(line);
+                    if text.is_empty() {
+                        text = [
+                            out.get_string(b"ename").unwrap_or(b"Error"),
+                            b": ",
+                            out.get_string(b"evalue").unwrap_or_default(),
+                        ]
+                        .concat();
+                    }
+                    Some(IpynbOutput::cut(OutputKind::Error, &text, max_lines))
                 }
-                if text.is_empty() {
-                    text = [
-                        out.get_string(b"ename").unwrap_or(b"Error"),
-                        b": ",
-                        out.get_string(b"evalue").unwrap_or_default(),
-                    ]
-                    .concat();
+                Some(b"execute_result" | b"display_data") => {
+                    let mut o = out.rich_output(max_lines);
+                    o.result = t == Some(b"execute_result");
+                    Some(o)
                 }
-                Some(output_text(OutputKind::Error, &text, max_lines))
-            }
-            Some(b"execute_result" | b"display_data") => {
-                let mut o = rich_output(out, max_lines);
-                o.result = t == Some(b"execute_result");
-                Some(o)
-            }
-            _ => None,
-        };
-        list.extend(o);
+                _ => None,
+            };
+            list.extend(o);
+        }
+        list
     }
-    list
 }
 
 #[cfg(test)]

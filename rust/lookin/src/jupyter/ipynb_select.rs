@@ -23,231 +23,235 @@ fn ensure_css() {
     theme_add_css_str(".ipynb-tab .ipynb-cell.ipynb-selected { border-left-color: @accent; }.ipynb-tab .ipynb-cell.ipynb-selected > .ipynb-cell-head { background-color: @bg_selected; border-radius: 3px 3px 0 0; }");
 }
 
-fn n_cells(t: &IpynbTab) -> u32 {
-    t.doc.borrow().n_cells() as u32
-}
-
-/// The selected run, first..last (Some), or None without one (no anchor,
-/// or its cell deleted)
-fn selected_run(t: &IpynbTab) -> Option<(u32, u32)> {
-    if t.anchor.get() == 0 {
-        return None;
+impl IpynbTab {
+    fn n_cells(&self) -> u32 {
+        self.doc.borrow().n_cells() as u32
     }
-    let anchor = t.doc.borrow().find_cell(t.anchor.get());
-    let Some(anchor) = anchor else {
-        t.anchor.set(0);
-        return None;
-    };
-    Some((anchor.min(t.current.get()), anchor.max(t.current.get())))
-}
 
-/// How many cells an action on the cell at index takes
-pub fn ipynb_select_count_at(t: &IpynbTab, index: u32) -> u32 {
-    match selected_run(t) {
-        Some((first, last)) if index >= first && index <= last => last - first + 1,
-        _ => 1,
+    /// The selected run, first..last (Some), or None without one (no anchor,
+    /// or its cell deleted)
+    fn selected_run(&self) -> Option<(u32, u32)> {
+        if self.anchor.get() == 0 {
+            return None;
+        }
+        let anchor = self.doc.borrow().find_cell(self.anchor.get());
+        let Some(anchor) = anchor else {
+            self.anchor.set(0);
+            return None;
+        };
+        Some((anchor.min(self.current.get()), anchor.max(self.current.get())))
     }
-}
 
-/// How many cells are selected (1 without a selection)
-pub fn ipynb_select_count(t: &IpynbTab) -> u32 {
-    match selected_run(t) {
-        Some((first, last)) => last - first + 1,
-        None => 1,
-    }
-}
-
-/// The cells an action on the cell at index takes: the selected run when
-/// the cell is in it, else that cell alone (the selection dropped)
-pub fn ipynb_select_range(t: &IpynbTab, index: u32) -> (u32, u32) {
-    if let Some((first, last)) = selected_run(t) {
-        if index >= first && index <= last {
-            return (first, last);
+    /// How many cells an action on the cell at index takes
+    pub fn selected_count_at(&self, index: u32) -> u32 {
+        match self.selected_run() {
+            Some((first, last)) if index >= first && index <= last => last - first + 1,
+            _ => 1,
         }
     }
-    if t.anchor.get() != 0 {
-        ipynb_select_clear(t); // an action on another cell
-    }
-    (index, index)
-}
 
-/// Show which cells are selected (and their count in the status bar)
-pub fn ipynb_select_show(t: &IpynbTab) {
-    ensure_css();
-    let (first, last) = match selected_run(t) {
-        Some((f, l)) if f != l => (f, l),
-        _ => (1, 0),
-    };
-    for i in 0..t.views.len() {
-        let Some(cell) = t.views.at(i as usize).and_then(|v| v.parent()) else { continue };
-        if i >= first && i <= last {
-            cell.add_css_class("ipynb-selected");
-        } else {
-            cell.remove_css_class("ipynb-selected");
+    /// How many cells are selected (1 without a selection)
+    pub fn selected_count(&self) -> u32 {
+        match self.selected_run() {
+            Some((first, last)) => last - first + 1,
+            None => 1,
         }
     }
-    ipynb_tab_update_info(t);
-}
 
-/// Drop the selection
-pub fn ipynb_select_clear(t: &IpynbTab) {
-    if t.anchor.get() == 0 {
-        return;
-    }
-    t.anchor.set(0);
-    ipynb_select_show(t);
-}
-
-/// Select from the current cell (or the start of the selected run) to
-/// index; the focus goes there
-pub fn ipynb_select_extend_to(t: &IpynbTab, index: u32) {
-    if index >= t.views.len() {
-        return;
-    }
-    if t.anchor.get() == 0 {
-        let key = t.doc.borrow().cell_key(t.current.get());
-        t.anchor.set(key);
-    }
-    t.extending.set(true);
-    ipynb_tab_focus_cell(t, index);
-    t.extending.set(false);
-    ipynb_select_show(t);
-}
-
-/// Select to the next cell shown after the current one (step 1) or before
-/// it (step -1)
-pub fn ipynb_select_extend(t: &IpynbTab, step: i32) {
-    let to = ipynb_fold_step(t, t.current.get(), step);
-    ipynb_select_extend_to(t, to);
-}
-
-/// A click on head (of the cell at index) focuses its cell, Shift+click
-/// selects the cells from the current one up to it (not on its buttons)
-pub fn ipynb_select_add_head(t: &IpynbTab, index: u32, head: &gtk4::Widget) {
-    let click = gtk4::GestureClick::new();
-    click.set_button(gdk::BUTTON_PRIMARY);
-    let weak = t.weak();
-    click.connect_pressed(move |gesture, _, _, _| {
-        let Some(t) = weak.upgrade() else { return };
-        if gesture.current_event_state().contains(gdk::ModifierType::SHIFT_MASK) {
-            ipynb_select_extend_to(&t, index);
-        } else {
-            ipynb_tab_focus_cell(&t, index);
+    /// The cells an action on the cell at index takes: the selected run when
+    /// the cell is in it, else that cell alone (the selection dropped)
+    pub fn selected_range(&self, index: u32) -> (u32, u32) {
+        if let Some((first, last)) = self.selected_run() {
+            if index >= first && index <= last {
+                return (first, last);
+            }
         }
-    });
-    head.add_controller(click);
-}
+        if self.anchor.get() != 0 {
+            self.clear_selection(); // an action on another cell
+        }
+        (index, index)
+    }
 
-/// The notebook changed: saved soon, its cells built again with the focus
-/// on the cell at focus
-fn changed(t: &IpynbTab, focus: u32) {
-    ipynb_tab_mark_changed(t);
-    ipynb_tab_queue_rebuild(t, focus);
+    /// Show which cells are selected (and their count in the status bar)
+    pub fn show_selection(&self) {
+        ensure_css();
+        let (first, last) = match self.selected_run() {
+            Some((f, l)) if f != l => (f, l),
+            _ => (1, 0),
+        };
+        for i in 0..self.views.len() {
+            let Some(cell) = self.views.at(i as usize).and_then(|v| v.parent()) else { continue };
+            if i >= first && i <= last {
+                cell.add_css_class("ipynb-selected");
+            } else {
+                cell.remove_css_class("ipynb-selected");
+            }
+        }
+        self.update_info();
+    }
+
+    /// Drop the selection
+    pub fn clear_selection(&self) {
+        if self.anchor.get() == 0 {
+            return;
+        }
+        self.anchor.set(0);
+        self.show_selection();
+    }
+
+    /// Select from the current cell (or the start of the selected run) to
+    /// index; the focus goes there
+    pub fn extend_selection_to(&self, index: u32) {
+        if index >= self.views.len() {
+            return;
+        }
+        if self.anchor.get() == 0 {
+            let key = self.doc.borrow().cell_key(self.current.get());
+            self.anchor.set(key);
+        }
+        self.extending.set(true);
+        self.focus_cell(index);
+        self.extending.set(false);
+        self.show_selection();
+    }
+
+    /// Select to the next cell shown after the current one (step 1) or before
+    /// it (step -1)
+    pub fn extend_selection(&self, step: i32) {
+        let to = self.step_section(self.current.get(), step);
+        self.extend_selection_to(to);
+    }
+
+    /// A click on head (of the cell at index) focuses its cell, Shift+click
+    /// selects the cells from the current one up to it (not on its buttons)
+    pub fn add_select_head(&self, index: u32, head: &gtk4::Widget) {
+        let click = gtk4::GestureClick::new();
+        click.set_button(gdk::BUTTON_PRIMARY);
+        let weak = self.weak();
+        click.connect_pressed(move |gesture, _, _, _| {
+            let Some(t) = weak.upgrade() else { return };
+            if gesture.current_event_state().contains(gdk::ModifierType::SHIFT_MASK) {
+                t.extend_selection_to(index);
+            } else {
+                t.focus_cell(index);
+            }
+        });
+        head.add_controller(click);
+    }
+
+    /// The notebook changed: saved soon, its cells built again with the focus
+    /// on the cell at focus
+    fn cells_changed(&self, focus: u32) {
+        self.mark_changed();
+        self.queue_rebuild(focus);
+    }
 }
 
 // --- Actions on the selected run ---
 
-/// Move the cells of index's range up (by -1) or down (1)
-pub fn ipynb_select_move(t: &IpynbTab, index: u32, by: i32) {
-    let n = n_cells(t);
-    let (first, last) = ipynb_select_range(t, index);
-    if last >= n || (by < 0 && first == 0) || (by > 0 && last.wrapping_add(1) >= n) {
-        return;
-    }
-    // The cell next to the run goes to its other side
-    if by < 0 {
-        t.doc.borrow_mut().move_cell(first - 1, last);
-    } else {
-        t.doc.borrow_mut().move_cell(last + 1, first);
-    }
-    let focus = if first < last { t.current.get() } else { index }; // the run kept as it is
-    changed(t, if by < 0 { focus.wrapping_sub(1) } else { focus.wrapping_add(1) });
-}
-
-/// Forget the cells kept by the last delete
-pub fn ipynb_select_drop_deleted(t: &IpynbTab) {
-    let cells = std::mem::take(&mut *t.deleted.borrow_mut());
-    drop(cells);
-}
-
-fn show_undo(t: &IpynbTab, shown: bool) {
-    if let Some(undo) = t.undo_button.opt() {
-        undo.set_visible(shown);
-    }
-}
-
-/// Delete the cells of index's range, kept for ipynb_select_undo_delete()
-pub fn ipynb_select_delete(t: &IpynbTab, index: u32) {
-    let (first, last) = ipynb_select_range(t, index);
-    if last >= n_cells(t) {
-        return;
-    }
-    let taken: Vec<IpynbCell> = {
-        let mut doc = t.doc.borrow_mut();
-        (first..=last).filter_map(|_| doc.take_cell(first)).collect()
-    };
-    t.deleted.replace(taken);
-    t.deleted_at.set(first);
-    t.deleted_merged.set(0);
-    t.anchor.set(0);
-    show_undo(t, true);
-    // A notebook keeps one cell to type in
-    if n_cells(t) == 0 {
-        t.doc.borrow_mut().insert_cell(0, CellKind::Code);
-    }
-    let n = n_cells(t);
-    changed(t, if first > 0 && first >= n { first - 1 } else { first });
-}
-
-/// Put back the cells deleted, cut or merged last and hide t->undo_button
-pub fn ipynb_select_undo_delete(t: &IpynbTab) {
-    if t.deleted.borrow().is_empty() {
-        return;
-    }
-    let mut at = t.deleted_at.get();
-    if t.deleted_merged.get() != 0 {
-        // The merged cell gives way to the cells it was made of
-        let merged = t.doc.borrow().find_cell(t.deleted_merged.get());
-        if let Some(merged) = merged {
-            at = merged;
-            t.doc.borrow_mut().remove_cell(at);
+impl IpynbTab {
+    /// Move the cells of index's range up (by -1) or down (1)
+    pub fn move_selected(&self, index: u32, by: i32) {
+        let n = self.n_cells();
+        let (first, last) = self.selected_range(index);
+        if last >= n || (by < 0 && first == 0) || (by > 0 && last.wrapping_add(1) >= n) {
+            return;
         }
-        t.deleted_merged.set(0);
+        // The cell next to the run goes to its other side
+        if by < 0 {
+            self.doc.borrow_mut().move_cell(first - 1, last);
+        } else {
+            self.doc.borrow_mut().move_cell(last + 1, first);
+        }
+        let focus = if first < last { self.current.get() } else { index }; // the run kept as it is
+        self.cells_changed(if by < 0 { focus.wrapping_sub(1) } else { focus.wrapping_add(1) });
     }
-    let cells = std::mem::take(&mut *t.deleted.borrow_mut()); // the notebook's again
-    let mut focus = at;
-    {
-        let mut doc = t.doc.borrow_mut();
-        for (i, cell) in cells.into_iter().enumerate() {
-            let put = doc.put_cell(at.wrapping_add(i as u32), cell);
-            if i == 0 {
-                focus = put;
+
+    /// Forget the cells kept by the last delete
+    pub fn drop_deleted(&self) {
+        let cells = std::mem::take(&mut *self.deleted.borrow_mut());
+        drop(cells);
+    }
+
+    fn show_undo(&self, shown: bool) {
+        if let Some(undo) = self.undo_button.opt() {
+            undo.set_visible(shown);
+        }
+    }
+
+    /// Delete the cells of index's range, kept for IpynbTab::undo_delete()
+    pub fn delete_selected(&self, index: u32) {
+        let (first, last) = self.selected_range(index);
+        if last >= self.n_cells() {
+            return;
+        }
+        let taken: Vec<IpynbCell> = {
+            let mut doc = self.doc.borrow_mut();
+            (first..=last).filter_map(|_| doc.take_cell(first)).collect()
+        };
+        self.deleted.replace(taken);
+        self.deleted_at.set(first);
+        self.deleted_merged.set(0);
+        self.anchor.set(0);
+        self.show_undo(true);
+        // A notebook keeps one cell to type in
+        if self.n_cells() == 0 {
+            self.doc.borrow_mut().insert_cell(0, CellKind::Code);
+        }
+        let n = self.n_cells();
+        self.cells_changed(if first > 0 && first >= n { first - 1 } else { first });
+    }
+
+    /// Put back the cells deleted, cut or merged last and hide t->undo_button
+    pub fn undo_delete(&self) {
+        if self.deleted.borrow().is_empty() {
+            return;
+        }
+        let mut at = self.deleted_at.get();
+        if self.deleted_merged.get() != 0 {
+            // The merged cell gives way to the cells it was made of
+            let merged = self.doc.borrow().find_cell(self.deleted_merged.get());
+            if let Some(merged) = merged {
+                at = merged;
+                self.doc.borrow_mut().remove_cell(at);
+            }
+            self.deleted_merged.set(0);
+        }
+        let cells = std::mem::take(&mut *self.deleted.borrow_mut()); // the notebook's again
+        let mut focus = at;
+        {
+            let mut doc = self.doc.borrow_mut();
+            for (i, cell) in cells.into_iter().enumerate() {
+                let put = doc.put_cell(at.wrapping_add(i as u32), cell);
+                if i == 0 {
+                    focus = put;
+                }
             }
         }
+        self.show_undo(false);
+        self.cells_changed(focus);
     }
-    show_undo(t, false);
-    changed(t, focus);
-}
 
-/// Give the cells of index's range that type
-pub fn ipynb_select_set_type(t: &IpynbTab, index: u32, kind: CellKind) {
-    let (first, last) = ipynb_select_range(t, index);
-    let mut any = false;
-    let mut i = first;
-    while i <= last && i < n_cells(t) {
-        let mut doc = t.doc.borrow_mut();
-        if doc.cell_type(i) != kind {
-            doc.set_type(i, kind);
-            // Made Markdown: still edited until run
-            t.editing.add(doc.cell_key(i));
-            any = true;
+    /// Give the cells of index's range that type
+    pub fn set_selected_type(&self, index: u32, kind: CellKind) {
+        let (first, last) = self.selected_range(index);
+        let mut any = false;
+        let mut i = first;
+        while i <= last && i < self.n_cells() {
+            let mut doc = self.doc.borrow_mut();
+            if doc.cell_type(i) != kind {
+                doc.set_type(i, kind);
+                // Made Markdown: still edited until run
+                self.editing.add(doc.cell_key(i));
+                any = true;
+            }
+            i += 1;
         }
-        i += 1;
+        if !any {
+            return;
+        }
+        self.cells_changed(if first < last { self.current.get() } else { index });
     }
-    if !any {
-        return;
-    }
-    changed(t, if first < last { t.current.get() } else { index });
 }
 
 // --- Copy, cut, paste, merge ---
@@ -257,96 +261,98 @@ thread_local! {
     static CLIPBOARD: RefCell<Vec<IpynbCell>> = const { RefCell::new(Vec::new()) };
 }
 
-fn status_count(t: &IpynbTab, format: String, n: u32) {
-    t.set_status(&String::from_utf8_lossy(&crate::glib::printf_u(&format, &[n])), false);
-}
-
-/// Copy the cells of index's range (for every notebook tab)
-pub fn ipynb_select_copy(t: &IpynbTab, index: u32) {
-    let (first, last) = ipynb_select_range(t, index);
-    if last >= n_cells(t) {
-        return;
+impl IpynbTab {
+    fn status_count(&self, format: String, n: u32) {
+        self.set_status(&String::from_utf8_lossy(&crate::glib::printf_u(&format, &[n])), false);
     }
-    let copied: Vec<IpynbCell> = {
-        let doc = t.doc.borrow();
-        (first..=last).filter_map(|i| doc.copy_cell(i)).collect()
-    };
-    let n = copied.len() as u32;
-    CLIPBOARD.with_borrow_mut(|c| *c = copied);
-    status_count(t, ntr("%u cell copied", "%u cells copied", n as u64), n);
-}
 
-/// Copy and delete the cells of index's range
-pub fn ipynb_select_cut(t: &IpynbTab, index: u32) {
-    ipynb_select_copy(t, index);
-    ipynb_select_delete(t, index);
-}
-
-/// Paste the cells copied below index's range (then selected)
-pub fn ipynb_select_paste(t: &IpynbTab, index: u32) {
-    let n = CLIPBOARD.with_borrow(Vec::len) as u32;
-    if n == 0 {
-        t.set_status(&tr("No cells to paste: copy some first"), false);
-        return;
-    }
-    let (_, last) = ipynb_select_range(t, index);
-    let at = last.wrapping_add(1).min(n_cells(t));
-    CLIPBOARD.with_borrow(|cells| {
-        let mut doc = t.doc.borrow_mut();
-        for (i, cell) in cells.iter().enumerate() {
-            doc.paste_cell(at.wrapping_add(i as u32), cell);
+    /// Copy the cells of index's range (for every notebook tab)
+    pub fn copy_selected(&self, index: u32) {
+        let (first, last) = self.selected_range(index);
+        if last >= self.n_cells() {
+            return;
         }
-    });
-    // The pasted cells selected, the focus on the last
-    let key = t.doc.borrow().cell_key(at);
-    t.anchor.set(key);
-    changed(t, at.wrapping_add(n).wrapping_sub(1));
-}
+        let copied: Vec<IpynbCell> = {
+            let doc = self.doc.borrow();
+            (first..=last).filter_map(|i| doc.copy_cell(i)).collect()
+        };
+        let n = copied.len() as u32;
+        CLIPBOARD.with_borrow_mut(|c| *c = copied);
+        self.status_count(ntr("%u cell copied", "%u cells copied", n as u64), n);
+    }
 
-/// Merge index's range into its first cell (a cell alone: with the next
-/// one; Undo splits them again)
-pub fn ipynb_select_merge(t: &IpynbTab, index: u32) {
-    let (first, mut last) = ipynb_select_range(t, index);
-    if first == last {
-        last = first.wrapping_add(1); // a cell alone: with the next one
+    /// Copy and delete the cells of index's range
+    pub fn cut_selected(&self, index: u32) {
+        self.copy_selected(index);
+        self.delete_selected(index);
     }
-    if last >= n_cells(t) {
-        t.set_status(&tr("No cell below to merge with"), false);
-        return;
-    }
-    // Kept for Undo, which puts them back in place of the merged cell
-    let kept: Vec<IpynbCell> = {
-        let doc = t.doc.borrow();
-        (first..=last).filter_map(|i| doc.copy_cell(i)).collect()
-    };
-    t.deleted.replace(kept);
-    t.deleted_at.set(first);
-    let key = t.doc.borrow().cell_key(first);
-    t.deleted_merged.set(key);
-    t.doc.borrow_mut().merge_cells(first, last);
-    show_undo(t, true);
-    t.anchor.set(0);
-    status_count(t, ntr("%u cell merged", "%u cells merged", (last - first + 1) as u64), last - first + 1);
-    changed(t, first);
-}
 
-/// The selection keys (Ctrl+Shift+Up / Down, Esc) and those of the actions
-/// (Ctrl+Shift+C / X / V / M); true when key is one of them
-pub fn ipynb_select_key(t: &IpynbTab, keyval: gdk::Key, mods: gdk::ModifierType) -> bool {
-    if keyval == gdk::Key::Escape && mods.is_empty() && ipynb_select_count(t) > 1 {
-        ipynb_select_clear(t);
-        return true;
+    /// Paste the cells copied below index's range (then selected)
+    pub fn paste_cells(&self, index: u32) {
+        let n = CLIPBOARD.with_borrow(Vec::len) as u32;
+        if n == 0 {
+            self.set_status(&tr("No cells to paste: copy some first"), false);
+            return;
+        }
+        let (_, last) = self.selected_range(index);
+        let at = last.wrapping_add(1).min(self.n_cells());
+        CLIPBOARD.with_borrow(|cells| {
+            let mut doc = self.doc.borrow_mut();
+            for (i, cell) in cells.iter().enumerate() {
+                doc.paste_cell(at.wrapping_add(i as u32), cell);
+            }
+        });
+        // The pasted cells selected, the focus on the last
+        let key = self.doc.borrow().cell_key(at);
+        self.anchor.set(key);
+        self.cells_changed(at.wrapping_add(n).wrapping_sub(1));
     }
-    if mods != gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK {
-        return false;
+
+    /// Merge index's range into its first cell (a cell alone: with the next
+    /// one; Undo splits them again)
+    pub fn merge_selected(&self, index: u32) {
+        let (first, mut last) = self.selected_range(index);
+        if first == last {
+            last = first.wrapping_add(1); // a cell alone: with the next one
+        }
+        if last >= self.n_cells() {
+            self.set_status(&tr("No cell below to merge with"), false);
+            return;
+        }
+        // Kept for Undo, which puts them back in place of the merged cell
+        let kept: Vec<IpynbCell> = {
+            let doc = self.doc.borrow();
+            (first..=last).filter_map(|i| doc.copy_cell(i)).collect()
+        };
+        self.deleted.replace(kept);
+        self.deleted_at.set(first);
+        let key = self.doc.borrow().cell_key(first);
+        self.deleted_merged.set(key);
+        self.doc.borrow_mut().merge_cells(first, last);
+        self.show_undo(true);
+        self.anchor.set(0);
+        self.status_count(ntr("%u cell merged", "%u cells merged", (last - first + 1) as u64), last - first + 1);
+        self.cells_changed(first);
     }
-    match keyval.to_lower() {
-        gdk::Key::Up | gdk::Key::Down => ipynb_select_extend(t, if keyval == gdk::Key::Up { -1 } else { 1 }),
-        gdk::Key::c => ipynb_select_copy(t, t.current.get()),
-        gdk::Key::x => ipynb_select_cut(t, t.current.get()),
-        gdk::Key::v => ipynb_select_paste(t, t.current.get()),
-        gdk::Key::m => ipynb_select_merge(t, t.current.get()),
-        _ => return false,
+
+    /// The selection keys (Ctrl+Shift+Up / Down, Esc) and those of the actions
+    /// (Ctrl+Shift+C / X / V / M); true when key is one of them
+    pub fn select_key(&self, keyval: gdk::Key, mods: gdk::ModifierType) -> bool {
+        if keyval == gdk::Key::Escape && mods.is_empty() && self.selected_count() > 1 {
+            self.clear_selection();
+            return true;
+        }
+        if mods != gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK {
+            return false;
+        }
+        match keyval.to_lower() {
+            gdk::Key::Up | gdk::Key::Down => self.extend_selection(if keyval == gdk::Key::Up { -1 } else { 1 }),
+            gdk::Key::c => self.copy_selected(self.current.get()),
+            gdk::Key::x => self.cut_selected(self.current.get()),
+            gdk::Key::v => self.paste_cells(self.current.get()),
+            gdk::Key::m => self.merge_selected(self.current.get()),
+            _ => return false,
+        }
+        true
     }
-    true
 }

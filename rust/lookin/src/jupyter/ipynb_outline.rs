@@ -7,9 +7,11 @@ use crate::code::code_outline_tree::{code_outline_markdown, CodeOutlineEntry};
 use crate::jupyter::ipynb_doc::CellKind;
 use crate::jupyter::ipynb_doc::IpynbDoc;
 
-/// The headings of the Markdown cell at index
-fn cell_headings(doc: &IpynbDoc, index: u32) -> Vec<CodeOutlineEntry> {
-    code_outline_markdown(crate::glib::until_nul(&doc.source(index)))
+impl IpynbDoc {
+    /// The headings of the Markdown cell at index
+    fn cell_headings(&self, index: u32) -> Vec<CodeOutlineEntry> {
+        code_outline_markdown(crate::glib::until_nul(&self.source(index)))
+    }
 }
 
 /// The headings of the Markdown cells: line is the cell, column the line in
@@ -21,7 +23,7 @@ pub fn ipynb_outline_headings(doc: Option<&IpynbDoc>) -> Vec<CodeOutlineEntry> {
         if doc.cell_type(i) != CellKind::Markdown {
             continue;
         }
-        for mut e in cell_headings(doc, i) {
+        for mut e in doc.cell_headings(i) {
             e.column = e.line;
             e.line = i as i32;
             out.push(e);
@@ -42,7 +44,7 @@ pub fn ipynb_outline_same(a: &[CodeOutlineEntry], b: &[CodeOutlineEntry]) -> boo
 /// a Markdown cell)
 pub fn ipynb_outline_cell_level(doc: Option<&IpynbDoc>, index: u32) -> u32 {
     let Some(doc) = doc.filter(|d| d.cell_type(index) == CellKind::Markdown) else { return 0 };
-    let level = cell_headings(doc, index).iter().map(|e| e.level).filter(|&l| l > 0).min().unwrap_or(0);
+    let level = doc.cell_headings(index).iter().map(|e| e.level).filter(|&l| l > 0).min().unwrap_or(0);
     level as u32
 }
 

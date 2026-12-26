@@ -110,19 +110,21 @@ impl Drop for IpynbKernel {
     }
 }
 
-fn set_state(k: &Inner, state: KernelState) {
-    if k.state.get() == state {
-        return;
+impl Inner {
+    fn set_state(&self, state: KernelState) {
+        if self.state.get() == state {
+            return;
+        }
+        self.state.set(state);
+        if let (false, Some(f)) = (self.freed.get(), &self.cb.state_changed) {
+            f(state);
+        }
     }
-    k.state.set(state);
-    if let (false, Some(f)) = (k.freed.get(), &k.cb.state_changed) {
-        f(state);
-    }
-}
 
-fn failed(k: &Inner, code: &[u8], message: Option<&[u8]>) {
-    if let (false, Some(f)) = (k.freed.get(), &k.cb.failed) {
-        f(glib::until_nul(code), glib::until_nul(message.unwrap_or_default()));
+    fn failed(&self, code: &[u8], message: Option<&[u8]>) {
+        if let (false, Some(f)) = (self.freed.get(), &self.cb.failed) {
+            f(glib::until_nul(code), glib::until_nul(message.unwrap_or_default()));
+        }
     }
 }
 
@@ -145,32 +147,34 @@ fn append_string(out: &mut Vec<u8>, s: &[u8]) {
     out.push(b'"');
 }
 
-fn write_next(k: &Rc<Inner>) {
-    let (input, line) = {
-        let mut io = k.io.borrow_mut();
-        if io.writing {
-            return;
-        }
-        let Some(input) = io.input.clone() else { return };
-        let Some(line) = io.writes.pop_front() else { return };
-        io.writing = true;
-        (input, line)
-    };
-    let kr = k.clone();
-    input.write_all_async(line, g::Priority::DEFAULT, Some(&k.cancel), move |res| {
-        let ok = matches!(res, Ok((_, _, None)));
-        {
-            let mut io = kr.io.borrow_mut();
-            io.writing = false;
-            if !ok {
-                // The bridge is gone (its end of stdout says so) or we are freed
-                io.writes.clear();
+impl Inner {
+    fn write_next(self: &Rc<Self>) {
+        let (input, line) = {
+            let mut io = self.io.borrow_mut();
+            if io.writing {
+                return;
             }
-        }
-        if ok && !kr.freed.get() {
-            write_next(&kr);
-        }
-    });
+            let Some(input) = io.input.clone() else { return };
+            let Some(line) = io.writes.pop_front() else { return };
+            io.writing = true;
+            (input, line)
+        };
+        let kr = self.clone();
+        input.write_all_async(line, g::Priority::DEFAULT, Some(&self.cancel), move |res| {
+            let ok = matches!(res, Ok((_, _, None)));
+            {
+                let mut io = kr.io.borrow_mut();
+                io.writing = false;
+                if !ok {
+                    // The bridge is gone (its end of stdout says so) or we are freed
+                    io.writes.clear();
+                }
+            }
+            if ok && !kr.freed.get() {
+                kr.write_next();
+            }
+        });
+    }
 }
 
 /// A value of a command: a number ("id", "pos") or a string
@@ -179,25 +183,27 @@ enum Arg<'a> {
     Str(&'a [u8]),
 }
 
-/// Send {"op": op, then the key / value pairs}
-fn send(k: &Rc<Inner>, op: &[u8], args: &[(&[u8], Arg)]) {
-    if k.io.borrow().input.is_none() {
-        return;
-    }
-    let mut line = b"{\"op\": ".to_vec();
-    append_string(&mut line, op);
-    for (key, value) in args {
-        line.extend_from_slice(b", ");
-        append_string(&mut line, key);
-        line.extend_from_slice(b": ");
-        match value {
-            Arg::Num(n) => line.extend_from_slice(n.to_string().as_bytes()),
-            Arg::Str(s) => append_string(&mut line, glib::until_nul(s)),
+impl Inner {
+    /// Send {"op": op, then the key / value pairs}
+    fn send(self: &Rc<Self>, op: &[u8], args: &[(&[u8], Arg)]) {
+        if self.io.borrow().input.is_none() {
+            return;
         }
+        let mut line = b"{\"op\": ".to_vec();
+        append_string(&mut line, op);
+        for (key, value) in args {
+            line.extend_from_slice(b", ");
+            append_string(&mut line, key);
+            line.extend_from_slice(b": ");
+            match value {
+                Arg::Num(n) => line.extend_from_slice(n.to_string().as_bytes()),
+                Arg::Str(s) => append_string(&mut line, glib::until_nul(s)),
+            }
+        }
+        line.extend_from_slice(b"}\n");
+        self.io.borrow_mut().writes.push_back(line);
+        self.write_next();
     }
-    line.extend_from_slice(b"}\n");
-    k.io.borrow_mut().writes.push_back(line);
-    write_next(k);
 }
 
 // --- Events ---
@@ -250,76 +256,78 @@ fn member_strv(v: &JsonValue, key: &[u8], n: usize) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn handle_event(k: &Inner, line: &[u8]) {
-    let Ok(v) = JsonValue::parse(line) else { return };
-    if v.kind() != jv::OBJECT {
-        return;
-    }
-    let ev = member_string(&v, b"ev");
-    let cell = member_uint(&v, b"id");
-    let live = !k.freed.get();
-    match ev.as_deref() {
-        Some(b"status") => match member_string(&v, b"state").as_deref() {
-            Some(b"starting") => set_state(k, KernelState::Starting),
-            Some(b"idle") => set_state(k, KernelState::Idle),
-            Some(b"busy") => set_state(k, KernelState::Busy),
-            Some(b"dead") => set_state(k, KernelState::Dead),
+impl Inner {
+    fn handle_event(&self, line: &[u8]) {
+        let Ok(v) = JsonValue::parse(line) else { return };
+        if v.kind() != jv::OBJECT {
+            return;
+        }
+        let ev = member_string(&v, b"ev");
+        let cell = member_uint(&v, b"id");
+        let live = !self.freed.get();
+        match ev.as_deref() {
+            Some(b"status") => match member_string(&v, b"state").as_deref() {
+                Some(b"starting") => self.set_state(KernelState::Starting),
+                Some(b"idle") => self.set_state(KernelState::Idle),
+                Some(b"busy") => self.set_state(KernelState::Busy),
+                Some(b"dead") => self.set_state(KernelState::Dead),
+                _ => {}
+            },
+            Some(b"started") => {
+                let spec = member_string(&v, b"kernelspec");
+                let info = member_string(&v, b"language_info");
+                let display = member_string(&v, b"display");
+                let python = member_string(&v, b"python").unwrap_or_default();
+                let env = member_string(&v, b"env").unwrap_or_default();
+                if let (true, Some(f)) = (live, &self.cb.started) {
+                    f(spec.as_deref(), info.as_deref(), display.as_deref(), &python, &env);
+                }
+            }
+            Some(b"error") => {
+                let code = member_string(&v, b"code");
+                let message = member_string(&v, b"message");
+                if code.as_deref() != Some(b"command") {
+                    self.set_state(KernelState::Off);
+                }
+                self.failed(code.as_deref().unwrap_or(b"start"), message.as_deref());
+            }
+            Some(b"execute_input") => {
+                let n = v.get(b"count").filter(|c| c.kind() == jv::NUMBER).map_or(-1, |c| c_int_of(c.number()));
+                if let (true, Some(f)) = (live, &self.cb.execute_input) {
+                    f(cell, n);
+                }
+            }
+            Some(b"output") => {
+                if let (Some(json), true, Some(f)) = (member_string(&v, b"json"), live, &self.cb.output) {
+                    f(cell, &json);
+                }
+            }
+            Some(b"clear_output") => {
+                if let (true, Some(f)) = (live, &self.cb.clear_output) {
+                    f(cell, member_true(&v, b"wait"));
+                }
+            }
+            Some(b"done") => {
+                let status = member_string(&v, b"status").unwrap_or_else(|| b"ok".to_vec());
+                if let (true, Some(f)) = (live, &self.cb.done) {
+                    f(cell, &status);
+                }
+            }
+            Some(b"complete") => {
+                let matches = member_strv(&v, b"matches", 0);
+                let kinds = member_strv(&v, b"kinds", matches.len());
+                if let (true, Some(f)) = (live, &self.cb.complete) {
+                    f(cell, &matches, &kinds, member_int(&v, b"start"), member_int(&v, b"end"));
+                }
+            }
+            Some(b"input_request") => {
+                let prompt = member_string(&v, b"prompt").unwrap_or_default();
+                if let (true, Some(f)) = (live, &self.cb.input_request) {
+                    f(&prompt, member_true(&v, b"password"));
+                }
+            }
             _ => {}
-        },
-        Some(b"started") => {
-            let spec = member_string(&v, b"kernelspec");
-            let info = member_string(&v, b"language_info");
-            let display = member_string(&v, b"display");
-            let python = member_string(&v, b"python").unwrap_or_default();
-            let env = member_string(&v, b"env").unwrap_or_default();
-            if let (true, Some(f)) = (live, &k.cb.started) {
-                f(spec.as_deref(), info.as_deref(), display.as_deref(), &python, &env);
-            }
         }
-        Some(b"error") => {
-            let code = member_string(&v, b"code");
-            let message = member_string(&v, b"message");
-            if code.as_deref() != Some(b"command") {
-                set_state(k, KernelState::Off);
-            }
-            failed(k, code.as_deref().unwrap_or(b"start"), message.as_deref());
-        }
-        Some(b"execute_input") => {
-            let n = v.get(b"count").filter(|c| c.kind() == jv::NUMBER).map_or(-1, |c| c_int_of(c.number()));
-            if let (true, Some(f)) = (live, &k.cb.execute_input) {
-                f(cell, n);
-            }
-        }
-        Some(b"output") => {
-            if let (Some(json), true, Some(f)) = (member_string(&v, b"json"), live, &k.cb.output) {
-                f(cell, &json);
-            }
-        }
-        Some(b"clear_output") => {
-            if let (true, Some(f)) = (live, &k.cb.clear_output) {
-                f(cell, member_true(&v, b"wait"));
-            }
-        }
-        Some(b"done") => {
-            let status = member_string(&v, b"status").unwrap_or_else(|| b"ok".to_vec());
-            if let (true, Some(f)) = (live, &k.cb.done) {
-                f(cell, &status);
-            }
-        }
-        Some(b"complete") => {
-            let matches = member_strv(&v, b"matches", 0);
-            let kinds = member_strv(&v, b"kinds", matches.len());
-            if let (true, Some(f)) = (live, &k.cb.complete) {
-                f(cell, &matches, &kinds, member_int(&v, b"start"), member_int(&v, b"end"));
-            }
-        }
-        Some(b"input_request") => {
-            let prompt = member_string(&v, b"prompt").unwrap_or_default();
-            if let (true, Some(f)) = (live, &k.cb.input_request) {
-                f(&prompt, member_true(&v, b"password"));
-            }
-        }
-        _ => {}
     }
 }
 
@@ -341,96 +349,98 @@ fn err_message(text: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// The bridge exited, and its stderr is read (or took too long)
-fn exited(k: &Inner) {
-    let wait = k.io.borrow_mut().err_wait.take();
-    if let Some(wait) = wait {
-        wait.remove(); // its reference goes with it (the caller holds one)
-    }
-    let was_on = k.state.get() != KernelState::Off;
-    set_state(k, KernelState::Off);
-    k.io.borrow_mut().input = None;
-    if !was_on {
-        return;
-    }
-    let why = err_message(&k.io.borrow().err_tail);
-    failed(k, b"exited", why.as_deref());
-}
-
-fn read_err(k: &Rc<Inner>) {
-    let Some(err) = k.io.borrow().err.clone() else { return };
-    let kr = k.clone();
-    err.read_async(vec![0u8; ERR_CHUNK], g::Priority::DEFAULT, Some(&k.cancel), move |res| {
-        if kr.freed.get() {
+impl Inner {
+    /// The bridge exited, and its stderr is read (or took too long)
+    fn exited(&self) {
+        let wait = self.io.borrow_mut().err_wait.take();
+        if let Some(wait) = wait {
+            wait.remove(); // its reference goes with it (the caller holds one)
+        }
+        let was_on = self.state.get() != KernelState::Off;
+        self.set_state(KernelState::Off);
+        self.io.borrow_mut().input = None;
+        if !was_on {
             return;
         }
-        if let Ok((buf, n @ 1..)) = res {
-            {
-                let mut io = kr.io.borrow_mut();
-                io.err_tail.extend_from_slice(&buf[..n]);
-                // Keep the end only
-                if io.err_tail.len() > 2 * ERR_TAIL_BYTES {
-                    let cut = io.err_tail.len() - ERR_TAIL_BYTES;
-                    io.err_tail.drain(..cut);
-                }
+        let why = err_message(&self.io.borrow().err_tail);
+        self.failed(b"exited", why.as_deref());
+    }
+
+    fn read_err(self: &Rc<Self>) {
+        let Some(err) = self.io.borrow().err.clone() else { return };
+        let kr = self.clone();
+        err.read_async(vec![0u8; ERR_CHUNK], g::Priority::DEFAULT, Some(&self.cancel), move |res| {
+            if kr.freed.get() {
+                return;
             }
-            read_err(&kr);
-            return;
-        }
-        let out_ended = {
-            let mut io = kr.io.borrow_mut();
-            io.err_ended = true;
-            io.out_ended
-        };
-        if out_ended {
-            exited(&kr);
-        }
-    });
-}
-
-/// The end of the bridge's stdout: it exited (or crashed)
-fn out_ended(k: &Rc<Inner>, error: Option<g::Error>) {
-    let err_ended = {
-        let mut io = k.io.borrow_mut();
-        if let (Some(e), true) = (error, io.err_tail.is_empty()) {
-            io.err_tail.extend_from_slice(e.message().as_bytes());
-        }
-        io.out_ended = true;
-        io.err_ended
-    };
-    if err_ended {
-        exited(k);
-        return;
+            if let Ok((buf, n @ 1..)) = res {
+                {
+                    let mut io = kr.io.borrow_mut();
+                    io.err_tail.extend_from_slice(&buf[..n]);
+                    // Keep the end only
+                    if io.err_tail.len() > 2 * ERR_TAIL_BYTES {
+                        let cut = io.err_tail.len() - ERR_TAIL_BYTES;
+                        io.err_tail.drain(..cut);
+                    }
+                }
+                kr.read_err();
+                return;
+            }
+            let out_ended = {
+                let mut io = kr.io.borrow_mut();
+                io.err_ended = true;
+                io.out_ended
+            };
+            if out_ended {
+                kr.exited();
+            }
+        });
     }
-    let kw = k.clone();
-    let id = g::timeout_add_local_once(Duration::from_millis(ERR_WAIT_MS), move || {
-        kw.io.borrow_mut().err_wait = None;
-        if !kw.freed.get() {
-            exited(&kw);
-        }
-    });
-    k.io.borrow_mut().err_wait = Some(id);
-}
 
-fn read_line(k: &Rc<Inner>) {
-    let Some(out) = k.io.borrow().out.clone() else { return };
-    let kr = k.clone();
-    out.read_line_utf8_async(g::Priority::DEFAULT, Some(&k.cancel), move |res| {
-        if kr.freed.get() {
-            return;
-        }
-        let line = match res {
-            Ok(Some(line)) => line,
-            Ok(None) => return out_ended(&kr, None),
-            Err(e) => return out_ended(&kr, Some(e)),
+    /// The end of the bridge's stdout: it exited (or crashed)
+    fn out_ended(self: &Rc<Self>, error: Option<g::Error>) {
+        let err_ended = {
+            let mut io = self.io.borrow_mut();
+            if let (Some(e), true) = (error, io.err_tail.is_empty()) {
+                io.err_tail.extend_from_slice(e.message().as_bytes());
+            }
+            io.out_ended = true;
+            io.err_ended
         };
-        handle_event(&kr, line.as_bytes());
-        if kr.freed.get() || kr.io.borrow().out.is_none() {
+        if err_ended {
+            self.exited();
             return;
         }
-        // The next line
-        read_line(&kr);
-    });
+        let kw = self.clone();
+        let id = g::timeout_add_local_once(Duration::from_millis(ERR_WAIT_MS), move || {
+            kw.io.borrow_mut().err_wait = None;
+            if !kw.freed.get() {
+                kw.exited();
+            }
+        });
+        self.io.borrow_mut().err_wait = Some(id);
+    }
+
+    fn read_line(self: &Rc<Self>) {
+        let Some(out) = self.io.borrow().out.clone() else { return };
+        let kr = self.clone();
+        out.read_line_utf8_async(g::Priority::DEFAULT, Some(&self.cancel), move |res| {
+            if kr.freed.get() {
+                return;
+            }
+            let line = match res {
+                Ok(Some(line)) => line,
+                Ok(None) => return kr.out_ended(None),
+                Err(e) => return kr.out_ended(Some(e)),
+            };
+            kr.handle_event(line.as_bytes());
+            if kr.freed.get() || kr.io.borrow().out.is_none() {
+                return;
+            }
+            // The next line
+            kr.read_line();
+        });
+    }
 }
 
 /// Arguments or environment entries as the OS takes them
@@ -492,38 +502,37 @@ impl IpynbKernel {
             io.err = proc_.stderr_pipe();
             io.proc_ = Some(proc_);
         }
-        set_state(k, KernelState::Starting);
-        send(k, b"start", &[(b"kernel", Arg::Str(kernel_name)), (b"cwd", Arg::Str(cwd))]);
-        read_line(k);
-        read_err(k);
+        k.set_state(KernelState::Starting);
+        k.send(b"start", &[(b"kernel", Arg::Str(kernel_name)), (b"cwd", Arg::Str(cwd))]);
+        k.read_line();
+        k.read_err();
         Ok(())
     }
 
     /// Run code as the cell's
     pub fn execute(&self, cell: u32, code: &[u8]) {
-        send(&self.0, b"execute", &[(b"id", Arg::Num(cell)), (b"code", Arg::Str(code))]);
+        self.0.send(b"execute", &[(b"id", Arg::Num(cell)), (b"code", Arg::Str(code))]);
     }
 
     /// Answer an input request
     pub fn input(&self, value: &[u8]) {
-        send(&self.0, b"input", &[(b"value", Arg::Str(value))]);
+        self.0.send(b"input", &[(b"value", Arg::Str(value))]);
     }
 
     /// Ask for the completions of code at cursor (in characters)
     pub fn complete(&self, request: u32, code: &[u8], cursor: i32) {
-        send(
-            &self.0,
+        self.0.send(
             b"complete",
             &[(b"id", Arg::Num(request)), (b"code", Arg::Str(code)), (b"pos", Arg::Num(cursor.max(0) as u32))],
         );
     }
 
     pub fn interrupt(&self) {
-        send(&self.0, b"interrupt", &[]);
+        self.0.send(b"interrupt", &[]);
     }
 
     pub fn restart(&self) {
-        send(&self.0, b"restart", &[]);
+        self.0.send(b"restart", &[]);
     }
 }
 

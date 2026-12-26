@@ -72,28 +72,28 @@ pub struct IpynbDoc {
     kernel: Option<String>,
 }
 
-fn node_new(kind: NodeType, text: Option<&[u8]>) -> Node {
-    Node { kind, key: None, text: text.map(<[u8]>::to_vec), children: Vec::new(), cell_key: 0 }
-}
-
-fn node_from_json(v: &JsonValue, key: Option<Vec<u8>>) -> Node {
-    let t = v.kind();
-    let mut n = node_new(NodeType::Raw, None);
-    n.key = key;
-    if t == JSON_OBJECT || t == JSON_ARRAY {
-        let object = t == JSON_OBJECT;
-        n.kind = if object { NodeType::Object } else { NodeType::Array };
-        for item in (0..v.len()).filter_map(|i| v.item(i)) {
-            n.children.push(node_from_json(item, if object { item.key_text() } else { None }));
-        }
-    } else {
-        n.kind = if t == JSON_STRING { NodeType::String } else { NodeType::Raw };
-        n.text = v.string();
-    }
-    n
-}
-
 impl Node {
+    fn new(kind: NodeType, text: Option<&[u8]>) -> Node {
+        Node { kind, key: None, text: text.map(<[u8]>::to_vec), children: Vec::new(), cell_key: 0 }
+    }
+
+    fn from_json(v: &JsonValue, key: Option<Vec<u8>>) -> Node {
+        let t = v.kind();
+        let mut n = Node::new(NodeType::Raw, None);
+        n.key = key;
+        if t == JSON_OBJECT || t == JSON_ARRAY {
+            let object = t == JSON_OBJECT;
+            n.kind = if object { NodeType::Object } else { NodeType::Array };
+            for item in (0..v.len()).filter_map(|i| v.item(i)) {
+                n.children.push(Node::from_json(item, if object { item.key_text() } else { None }));
+            }
+        } else {
+            n.kind = if t == JSON_STRING { NodeType::String } else { NodeType::Raw };
+            n.text = v.string();
+        }
+        n
+    }
+
     fn is_object(&self) -> bool {
         self.kind == NodeType::Object
     }
@@ -172,9 +172,9 @@ pub(crate) fn text_of(n: Option<&Node>) -> Option<Vec<u8>> {
 /// Multiline text as Jupyter stores it: an array of lines, each with its
 /// line break
 fn node_lines(text: &[u8]) -> Node {
-    let mut arr = node_new(NodeType::Array, None);
+    let mut arr = Node::new(NodeType::Array, None);
     for line in text.split_inclusive(|&c| c == b'\n') {
-        arr.children.push(node_new(NodeType::String, Some(line)));
+        arr.children.push(Node::new(NodeType::String, Some(line)));
     }
     arr
 }
@@ -281,17 +281,17 @@ impl IpynbDoc {
     /// A new empty cell of type t at index (clamped): its index
     pub fn insert_cell(&mut self, index: u32, t: CellKind) -> u32 {
         let index = (index as usize).min(self.n_cells());
-        let mut cell = node_new(NodeType::Object, None);
-        cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
+        let mut cell = Node::new(NodeType::Object, None);
+        cell.set(b"cell_type", Node::new(NodeType::String, Some(t.type_name())));
         if self.has_cell_ids() {
             let id = self.new_cell_id();
-            cell.set(b"id", node_new(NodeType::String, Some(&id)));
+            cell.set(b"id", Node::new(NodeType::String, Some(&id)));
         }
-        cell.set(b"metadata", node_new(NodeType::Object, None));
+        cell.set(b"metadata", Node::new(NodeType::Object, None));
         if t == CellKind::Code {
-            ensure_code_members(&mut cell);
+            cell.ensure_code_members();
         }
-        cell.set(b"source", node_new(NodeType::Array, None));
+        cell.set(b"source", Node::new(NodeType::Array, None));
         self.next_key = self.next_key.wrapping_add(1);
         cell.cell_key = self.next_key;
         self.cells_mut().children.insert(index, cell);
@@ -338,7 +338,7 @@ impl IpynbDoc {
             ));
         }
         let mut doc =
-            IpynbDoc { root: node_from_json(&json, None), next_key: 0, language: None, extension: None, kernel: None };
+            IpynbDoc { root: Node::from_json(&json, None), next_key: 0, language: None, extension: None, kernel: None };
         // Cells that are not objects cannot be edited: dropped
         let list = doc.cells_mut();
         list.children.retain(Node::is_object);
@@ -356,11 +356,11 @@ impl IpynbDoc {
 impl IpynbDoc {
     /// A new notebook: one empty code cell
     pub fn new() -> Box<IpynbDoc> {
-        let mut root = node_new(NodeType::Object, None);
-        root.set(b"cells", node_new(NodeType::Array, None));
-        root.set(b"metadata", node_new(NodeType::Object, None));
-        root.set(b"nbformat", node_new(NodeType::Raw, Some(b"4")));
-        root.set(b"nbformat_minor", node_new(NodeType::Raw, Some(b"5")));
+        let mut root = Node::new(NodeType::Object, None);
+        root.set(b"cells", Node::new(NodeType::Array, None));
+        root.set(b"metadata", Node::new(NodeType::Object, None));
+        root.set(b"nbformat", Node::new(NodeType::Raw, Some(b"4")));
+        root.set(b"nbformat_minor", Node::new(NodeType::Raw, Some(b"5")));
         let mut doc = Box::new(IpynbDoc { root, next_key: 0, language: None, extension: None, kernel: None });
         doc.insert_cell(0, CellKind::Code);
         doc
@@ -396,7 +396,7 @@ impl IpynbDoc {
         let Some(attachments) = get(self.cell(index), b"attachments") else {
             return source.to_vec();
         };
-        notebook_inline_attachments(source, |name| node_attachment(attachments, name))
+        notebook_inline_attachments(source, |name| attachments.attachment(name))
     }
 
     /// Give the cell at index type t
@@ -405,9 +405,9 @@ impl IpynbDoc {
             return;
         }
         let cell = self.cell_mut(index).expect("checked above");
-        cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
+        cell.set(b"cell_type", Node::new(NodeType::String, Some(t.type_name())));
         if t == CellKind::Code {
-            ensure_code_members(cell);
+            cell.ensure_code_members();
         } else {
             cell.remove(b"execution_count");
             cell.remove(b"outputs");
@@ -428,54 +428,55 @@ impl IpynbDoc {
     }
 }
 
-fn type_name(t: CellKind) -> &'static [u8] {
-    match t {
-        CellKind::Code => b"code",
-        CellKind::Markdown => b"markdown",
-        _ => b"raw",
-    }
-}
-
-/// The data: URI of attachment name of a cell's attachments
-fn node_attachment(attachments: &Node, name: &[u8]) -> Option<Vec<u8>> {
-    let bundle = attachments.get(glib::until_nul(name)).filter(|b| b.is_object())?;
-    for c in &bundle.children {
-        let Some(mime) = c.key.as_deref().filter(|k| k.starts_with(b"image/")) else {
-            continue;
-        };
-        if let Some(b64) = c.text_of() {
-            return Some(notebook_data_uri(glib::until_nul(mime), glib::until_nul(&b64)));
+impl CellKind {
+    fn type_name(self) -> &'static [u8] {
+        match self {
+            CellKind::Code => b"code",
+            CellKind::Markdown => b"markdown",
+            _ => b"raw",
         }
     }
-    None
 }
 
-/// Give a code cell the members Jupyter expects of it
-fn ensure_code_members(cell: &mut Node) {
-    if cell.get(b"execution_count").is_none() {
-        cell.set(b"execution_count", node_new(NodeType::Raw, Some(b"null")));
+impl Node {
+    /// The data: URI of attachment name of a cell's attachments
+    fn attachment(&self, name: &[u8]) -> Option<Vec<u8>> {
+        let bundle = self.get(glib::until_nul(name)).filter(|b| b.is_object())?;
+        for c in &bundle.children {
+            let Some(mime) = c.key.as_deref().filter(|k| k.starts_with(b"image/")) else {
+                continue;
+            };
+            if let Some(b64) = c.text_of() {
+                return Some(notebook_data_uri(glib::until_nul(mime), glib::until_nul(&b64)));
+            }
+        }
+        None
     }
-    if cell.get(b"outputs").is_none_or(|o| o.kind != NodeType::Array) {
-        cell.set(b"outputs", node_new(NodeType::Array, None));
-    }
-}
 
-/// g_ascii_isspace() (and g_strstrip()): not \v
-fn is_space(c: u8) -> bool {
-    glib::is_space(c)
+    /// Give a code cell the members Jupyter expects of it
+    fn ensure_code_members(&mut self) {
+        if self.get(b"execution_count").is_none() {
+            self.set(b"execution_count", Node::new(NodeType::Raw, Some(b"null")));
+        }
+        if self.get(b"outputs").is_none_or(|o| o.kind != NodeType::Array) {
+            self.set(b"outputs", Node::new(NodeType::Array, None));
+        }
+    }
 }
 
 // ---- Folding flags ----
 
-/// The metadata object of a cell, if it has one
-fn cell_metadata(cell: &Node) -> Option<&Node> {
-    cell.get(b"metadata").filter(|m| m.is_object())
+impl Node {
+    /// The metadata object of a cell, if it has one
+    fn cell_metadata(&self) -> Option<&Node> {
+        self.get(b"metadata").filter(|m| m.is_object())
+    }
 }
 
 impl IpynbDoc {
     /// Whether flag is set on the cell at index
     pub fn cell_flag(&self, index: u32, flag: CellFlag) -> bool {
-        let Some(meta) = self.cell(index).and_then(cell_metadata) else {
+        let Some(meta) = self.cell(index).and_then(Node::cell_metadata) else {
             return false;
         };
         let is_true = |n: Option<&Node>| n.is_some_and(Node::is_true);
@@ -503,13 +504,13 @@ impl IpynbDoc {
             return false;
         }
         let cell = self.cell_mut(index).expect("checked above");
-        if on && cell_metadata(cell).is_none() {
-            cell.set(b"metadata", node_new(NodeType::Object, None));
+        if on && cell.cell_metadata().is_none() {
+            cell.set(b"metadata", Node::new(NodeType::Object, None));
         }
         let meta = cell.get_mut(b"metadata").expect("a flag is in the metadata");
         if flag == CellFlag::HeadingCollapsed {
             if on {
-                meta.set(HEADING_COLLAPSED, node_new(NodeType::Raw, Some(b"true")));
+                meta.set(HEADING_COLLAPSED, Node::new(NodeType::Raw, Some(b"true")));
             } else {
                 meta.remove(HEADING_COLLAPSED);
             }
@@ -518,11 +519,11 @@ impl IpynbDoc {
         let member: &[u8] = if flag == CellFlag::SourceHidden { b"source_hidden" } else { b"outputs_hidden" };
         if on {
             if meta.get(b"jupyter").is_none_or(|j| !j.is_object()) {
-                meta.set(b"jupyter", node_new(NodeType::Object, None));
+                meta.set(b"jupyter", Node::new(NodeType::Object, None));
             }
-            meta.get_mut(b"jupyter").expect("just set").set(member, node_new(NodeType::Raw, Some(b"true")));
+            meta.get_mut(b"jupyter").expect("just set").set(member, Node::new(NodeType::Raw, Some(b"true")));
             if flag == CellFlag::OutputsHidden {
-                meta.set(b"collapsed", node_new(NodeType::Raw, Some(b"true")));
+                meta.set(b"collapsed", Node::new(NodeType::Raw, Some(b"true")));
             }
             return true;
         }
@@ -539,17 +540,19 @@ impl IpynbDoc {
     }
 }
 
-fn clear_cell(cell: &mut Node) -> bool {
-    if cell.get_string(b"cell_type") != Some(b"code") {
-        return false;
+impl Node {
+    fn clear_cell(&mut self) -> bool {
+        if self.get_string(b"cell_type") != Some(b"code") {
+            return false;
+        }
+        let had = self.get(b"outputs").is_some_and(|o| !o.children.is_empty())
+            || self.get(b"execution_count").is_some_and(|c| c.text.as_deref() != Some(b"null"));
+        if had {
+            self.set(b"outputs", Node::new(NodeType::Array, None));
+            self.set(b"execution_count", Node::new(NodeType::Raw, Some(b"null")));
+        }
+        had
     }
-    let had = cell.get(b"outputs").is_some_and(|o| !o.children.is_empty())
-        || cell.get(b"execution_count").is_some_and(|c| c.text.as_deref() != Some(b"null"));
-    if had {
-        cell.set(b"outputs", node_new(NodeType::Array, None));
-        cell.set(b"execution_count", node_new(NodeType::Raw, Some(b"null")));
-    }
-    had
 }
 
 impl IpynbDoc {
@@ -578,11 +581,11 @@ impl IpynbDoc {
     /// (c_uint::MAX: of every cell): whether it had any
     pub fn clear_outputs(&mut self, index: u32) -> bool {
         if index != u32::MAX {
-            return self.cell_mut(index).is_some_and(clear_cell);
+            return self.cell_mut(index).is_some_and(Node::clear_cell);
         }
         let mut any = false;
         for i in 0..self.n_cells() {
-            any = clear_cell(self.cell_mut(i as u32).expect("in range")) || any;
+            any = (self.cell_mut(i as u32).expect("in range")).clear_cell() || any;
         }
         any
     }
@@ -620,7 +623,7 @@ impl IpynbDoc {
         copy.cell_key = self.next_key;
         if self.has_cell_ids() {
             let id = self.new_cell_id();
-            copy.set(b"id", node_new(NodeType::String, Some(&id)));
+            copy.set(b"id", Node::new(NodeType::String, Some(&id)));
         } else {
             copy.remove(b"id");
         }
@@ -656,7 +659,7 @@ impl IpynbDoc {
             return;
         }
         let text = count.map_or_else(|| b"null".to_vec(), |n| n.to_string().into_bytes());
-        self.cell_mut(index).expect("checked above").set(b"execution_count", node_new(NodeType::Raw, Some(&text)));
+        self.cell_mut(index).expect("checked above").set(b"execution_count", Node::new(NodeType::Raw, Some(&text)));
     }
 }
 
@@ -675,7 +678,7 @@ impl IpynbDoc {
             let part = glib::until_nul(&part);
             let n = part.iter().rposition(|&c| c != b'\n' && c != b'\r').map_or(0, |p| p + 1);
             let part = &part[..n];
-            if !part.iter().all(|&c| is_space(c)) {
+            if !part.iter().all(|&c| glib::is_space(c)) {
                 if !source.is_empty() {
                     source.extend_from_slice(b"\n\n");
                 }
@@ -693,7 +696,7 @@ impl IpynbDoc {
         let into = self.cell_mut(first).expect("in range");
         if let Some(pictures) = pictures {
             if into.get(b"attachments").is_none_or(|t| !t.is_object()) {
-                into.set(b"attachments", node_new(NodeType::Object, None));
+                into.set(b"attachments", Node::new(NodeType::Object, None));
             }
             let to = into.get_mut(b"attachments").expect("just set");
             for a in pictures {
@@ -704,7 +707,7 @@ impl IpynbDoc {
             }
         }
         into.set(b"source", node_lines(&source));
-        clear_cell(into);
+        into.clear_cell();
         for i in (first + 1..=last).rev() {
             self.cells_mut().children.remove(i as usize);
         }
@@ -749,14 +752,16 @@ pub fn split_source(src: &[u8], start: i64, end: i64) -> Option<Vec<Vec<u8>>> {
     (parts.len() >= 2).then_some(parts)
 }
 
-/// A string member as lines, as nbformat stores multiline text
-fn split_member(obj: &mut Node, key: &[u8]) {
-    let lines = obj
-        .get(key)
-        .filter(|n| n.kind == NodeType::String)
-        .map(|n| node_lines(glib::until_nul(n.text.as_deref().unwrap_or_default())));
-    if let Some(lines) = lines {
-        obj.set(key, lines);
+impl Node {
+    /// A string member as lines, as nbformat stores multiline text
+    fn split_member(&mut self, key: &[u8]) {
+        let lines = self
+            .get(key)
+            .filter(|n| n.kind == NodeType::String)
+            .map(|n| node_lines(glib::until_nul(n.text.as_deref().unwrap_or_default())));
+        if let Some(lines) = lines {
+            self.set(key, lines);
+        }
     }
 }
 
@@ -766,7 +771,7 @@ fn object_parse(json: &[u8]) -> Result<Node, gtk4::glib::Error> {
     if v.kind() != JSON_OBJECT {
         return Err(gtk4::glib::Error::new(gtk4::glib::FileError::Inval, "not a JSON object"));
     }
-    Ok(node_from_json(&v, None))
+    Ok(Node::from_json(&v, None))
 }
 
 impl IpynbDoc {
@@ -778,7 +783,7 @@ impl IpynbDoc {
         }
         let mut out = object_parse(json)?;
         let cell = self.cell_mut(index).expect("checked above");
-        ensure_code_members(cell);
+        cell.ensure_code_members();
         let outputs = cell.get_mut(b"outputs").expect("a code cell has outputs");
         let t = out.get_string(b"output_type").map(<[u8]>::to_vec);
         match t.as_deref() {
@@ -795,14 +800,14 @@ impl IpynbDoc {
                         return Ok(());
                     }
                 }
-                split_member(&mut out, b"text");
+                out.split_member(b"text");
             }
             Some(b"execute_result" | b"display_data") => {
                 if let Some(data) = out.get_mut(b"data").filter(|d| d.is_object()) {
                     let keys: Vec<Vec<u8>> = data.children.iter().filter_map(|c| c.key.clone()).collect();
                     for key in keys {
                         if key.starts_with(b"text/") || key == b"application/javascript" || key == b"image/svg+xml" {
-                            split_member(data, &key);
+                            data.split_member(&key);
                         }
                     }
                 }
@@ -824,7 +829,7 @@ impl IpynbDoc {
     /// notebook changed
     pub fn set_kernel_info(&mut self, kernelspec: Option<&[u8]>, language_info: Option<&[u8]>) -> bool {
         if self.root.get(b"metadata").is_none_or(|m| !m.is_object()) {
-            self.root.set(b"metadata", node_new(NodeType::Object, None));
+            self.root.set(b"metadata", Node::new(NodeType::Object, None));
         }
         let meta = self.root.get_mut(b"metadata").expect("just set");
         let mut changed = false;
@@ -832,9 +837,9 @@ impl IpynbDoc {
             let Some(n) = value.and_then(|v| object_parse(glib::until_nul(v)).ok()) else {
                 continue;
             };
-            let before = member_json(meta, key);
+            let before = meta.member_json(key);
             meta.set(key, n);
-            changed = changed || before != member_json(meta, key);
+            changed = changed || before != meta.member_json(key);
         }
         if changed {
             self.read_kernel();
@@ -843,13 +848,15 @@ impl IpynbDoc {
     }
 }
 
-/// Text of member key of obj, "" when missing
-fn member_json(obj: &Node, key: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    if let Some(n) = obj.get(key) {
-        write_node(&mut out, n, 0);
+impl Node {
+    /// Text of member key of obj, "" when missing
+    fn member_json(&self, key: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        if let Some(n) = self.get(key) {
+            write_node(&mut out, n, 0);
+        }
+        out
     }
-    out
 }
 
 #[cfg(test)]

@@ -13,9 +13,6 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use gtk4::{Label, Popover, TextBuffer, Window};
-use lookin::jupyter::ipynb_complete::{
-    ipynb_complete_attach, ipynb_complete_hide, ipynb_complete_key, ipynb_complete_release, ipynb_complete_reply,
-};
 use lookin::jupyter::ipynb_kernel::KernelState;
 use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
@@ -71,7 +68,7 @@ const SHIFT: ModifierType = ModifierType::SHIFT_MASK;
 fn setup(kernel: bool) -> (Rc<IpynbTab>, Window) {
     setenv("LANGUAGE", "C");
     let (t, win) = tab(Some(DOC));
-    ipynb_complete_attach(&t, &view_of(&t, 0));
+    t.attach_complete(&view_of(&t, 0));
     if kernel {
         t.kernel.replace(kernel_new(true));
         assert_eq!(kernel_state(&t), KernelState::Idle);
@@ -81,7 +78,7 @@ fn setup(kernel: bool) -> (Rc<IpynbTab>, Window) {
 }
 
 fn teardown(t: &IpynbTab, win: &Window) {
-    ipynb_complete_release(t);
+    t.release_complete();
     assert!(t.complete.borrow().is_none());
     spin(10);
     t.kernel.take();
@@ -147,11 +144,11 @@ fn kinds() -> Vec<Vec<u8>> {
 }
 
 fn reply(t: &IpynbTab, request: u32, m: &[Vec<u8>], k: &[Vec<u8>], start: i32, end: i32) {
-    ipynb_complete_reply(t, request, m, k, start, end);
+    t.complete_reply(request, m, k, start, end);
 }
 
 fn key(t: &IpynbTab, key: Key, mods: ModifierType) -> bool {
-    ipynb_complete_key(t, key, mods)
+    t.complete_key(key, mods)
 }
 
 fn status(t: &IpynbTab) -> String {
@@ -340,7 +337,7 @@ fn answers_dropped() {
     // Hidden while waiting: dropped
     focus_at(&t, 0, -1);
     assert!(key(&t, Key::Tab, NONE));
-    ipynb_complete_hide(&t);
+    t.hide_complete();
     reply(&t, 5, &m, &k, 6, 7);
     assert!(!list_shown(&t));
     // The list goes when the view loses the focus

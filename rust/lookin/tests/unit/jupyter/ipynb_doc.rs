@@ -86,7 +86,7 @@ impl Nb {
         self.doc_mut().set_execution_count(i, Some(n).filter(|&n| n >= 0));
     }
     fn outputs(&self, i: u32, max_lines: u32) -> Outputs {
-        Outputs(ipynb_doc_cell_outputs(&self.doc(), i, max_lines))
+        Outputs(self.doc().cell_outputs(i, max_lines))
     }
     fn insert(&self, i: u32, t: CellKind) -> u32 {
         self.doc_mut().insert_cell(i, t)
