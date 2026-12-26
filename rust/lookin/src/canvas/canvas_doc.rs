@@ -22,24 +22,29 @@ pub enum BlockKind {
     Table,
 }
 
-/// CanvasStyle
-pub const CANVAS_STYLE_BOLD: u32 = 1 << 0;
-pub const CANVAS_STYLE_ITALIC: u32 = 1 << 1;
-pub const CANVAS_STYLE_UNDERLINE: u32 = 1 << 2;
-pub const CANVAS_STYLE_STRIKE: u32 = 1 << 3;
-pub const CANVAS_STYLE_CODE: u32 = 1 << 4;
-pub const CANVAS_STYLE_HEADING: u32 = 1 << 5;
-pub const CANVAS_STYLE_SUBHEADING: u32 = 1 << 6;
-pub const CANVAS_STYLE_HIGHLIGHT: u32 = 1 << 7;
-pub const CANVAS_STYLE_SERIF: u32 = 1 << 8;
-pub const CANVAS_STYLE_MONO: u32 = 1 << 9;
-pub const CANVAS_STYLE_SMALL: u32 = 1 << 10;
-pub const CANVAS_STYLE_LARGE: u32 = 1 << 11;
-pub const CANVAS_STYLE_MUTED: u32 = 1 << 12;
-pub const CANVAS_STYLE_ACCENT: u32 = 1 << 13;
-pub const CANVAS_STYLE_DANGER: u32 = 1 << 14;
-pub const CANVAS_STYLE_SUCCESS: u32 = 1 << 15;
-pub const CANVAS_STYLE_WARNING: u32 = 1 << 16;
+bitflags::bitflags! {
+    /// Styles of a run of text
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CanvasStyles: u32 {
+        const BOLD = 1 << 0;
+        const ITALIC = 1 << 1;
+        const UNDERLINE = 1 << 2;
+        const STRIKE = 1 << 3;
+        const CODE = 1 << 4;
+        const HEADING = 1 << 5;
+        const SUBHEADING = 1 << 6;
+        const HIGHLIGHT = 1 << 7;
+        const SERIF = 1 << 8;
+        const MONO = 1 << 9;
+        const SMALL = 1 << 10;
+        const LARGE = 1 << 11;
+        const MUTED = 1 << 12;
+        const ACCENT = 1 << 13;
+        const DANGER = 1 << 14;
+        const SUCCESS = 1 << 15;
+        const WARNING = 1 << 16;
+    }
+}
 
 /// The form of a drawn shape
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -156,7 +161,7 @@ pub fn canvas_points_xy(pts: &[CanvasPoint]) -> Vec<f64> {
 pub struct CanvasRun {
     pub start: i32,
     pub end: i32,
-    pub styles: u32,
+    pub styles: CanvasStyles,
 }
 
 /// CanvasBlock (canvas_doc.rs): a block of the page; the fields of the
@@ -339,18 +344,18 @@ impl CanvasBlock {
 
     /// Adds styles to the characters [start, end) of a text box, its runs
     /// merged again
-    pub fn add_run(&mut self, start: i32, end: i32, styles: u32) {
+    pub fn add_run(&mut self, start: i32, end: i32, styles: CanvasStyles) {
         if self.kind != BlockKind::Text {
             return;
         }
         let len = char_len(&self.text);
         let start = clamp(start, 0, len);
         let end = clamp(end, 0, len);
-        if start >= end || styles == 0 {
+        if start >= end || styles.is_empty() {
             return;
         }
         // Styles of each character, then runs of equal styles again
-        let mut flags = vec![0u32; len as usize];
+        let mut flags = vec![CanvasStyles::empty(); len as usize];
         for r in &self.runs {
             for c in r.start.max(0)..r.end.min(len) {
                 flags[c as usize] |= r.styles;
@@ -366,7 +371,7 @@ impl CanvasBlock {
             while c < flags.len() && flags[c] == flags[s] {
                 c += 1;
             }
-            if flags[s] != 0 {
+            if !flags[s].is_empty() {
                 out.push(CanvasRun { start: s as i32, end: c as i32, styles: flags[s] });
             }
         }
@@ -515,16 +520,14 @@ fn parse_numbers(s: &[u8], out: &mut [f64]) -> bool {
     true
 }
 
-fn parse_styles(s: Option<&[u8]>) -> u32 {
+fn parse_styles(s: Option<&[u8]>) -> CanvasStyles {
     let Some(s) = s.filter(|s| !s.is_empty()) else {
-        return 0;
+        return CanvasStyles::empty();
     };
-    let mut styles = 0;
+    let mut styles = CanvasStyles::empty();
     for word in s.split(|&c| c == b' ' || c == b',') {
-        for (k, name) in STYLE_NAMES.iter().enumerate() {
-            if word == name.as_bytes() {
-                styles |= 1 << k;
-            }
+        for (style, name) in CanvasStyles::all().iter().zip(STYLE_NAMES) {
+            styles.set(style, styles.contains(style) || word == name.as_bytes());
         }
     }
     styles
@@ -724,18 +727,10 @@ impl CanvasDoc {
     }
 }
 
-fn append_styles(out: &mut String, styles: u32) {
-    let mut first = true;
-    for (k, name) in STYLE_NAMES.iter().enumerate() {
-        if styles & (1 << k) == 0 {
-            continue;
-        }
-        if !first {
-            out.push(' ');
-        }
-        out.push_str(name);
-        first = false;
-    }
+fn append_styles(out: &mut String, styles: CanvasStyles) {
+    let names = CanvasStyles::all().iter().zip(STYLE_NAMES);
+    let names: Vec<&str> = names.filter(|(style, _)| styles.contains(*style)).map(|(_, name)| name).collect();
+    out.push_str(&names.join(" "));
 }
 
 fn append_text_body(out: &mut String, b: &CanvasBlock) {
@@ -915,7 +910,7 @@ pub fn canvas_doc_create(dir: &Path, title: Option<&str>) -> Result<(), Error> {
     if let Some(title) = title.filter(|t| !t.is_empty()) {
         let b = doc.add_text(STARTER_X, STARTER_Y, STARTER_WIDTH, title);
         let n = char_len(&b.text);
-        b.add_run(0, n, CANVAS_STYLE_HEADING);
+        b.add_run(0, n, CanvasStyles::HEADING);
     }
     doc.save(dir)
 }
@@ -975,7 +970,7 @@ mod tests {
 
     #[test]
     fn styles_and_angles() {
-        assert_eq!(parse_styles(Some(b"b i,code  x")), 1 | 2 | 16);
+        assert_eq!(parse_styles(Some(b"b i,code  x")), CanvasStyles::BOLD | CanvasStyles::ITALIC | CanvasStyles::CODE);
         assert_eq!(canvas_doc_angle(-30.0), 330.0);
         assert_eq!(canvas_doc_angle(359.97), 0.0);
         assert_eq!(canvas_doc_angle(f64::NAN), 0.0);

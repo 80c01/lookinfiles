@@ -40,9 +40,15 @@ const MARKS_WIDTH: i32 = 14;
 /// The fold column, between the numbers and the change bar
 const FOLDS_WIDTH: i32 = 14;
 
-pub const DIFF_GUTTER_MARK_BREAKPOINT: u32 = 1 << 0;
-pub const DIFF_GUTTER_MARK_UNVERIFIED: u32 = 1 << 1;
-pub const DIFF_GUTTER_MARK_CURRENT: u32 = 1 << 2;
+bitflags::bitflags! {
+    /// The debugger's marks of a line
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DebugMarks: u32 {
+        const BREAKPOINT = 1 << 0;
+        const UNVERIFIED = 1 << 1;
+        const CURRENT = 1 << 2;
+    }
+}
 /// The fold mark of a line
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GutterFold {
@@ -51,11 +57,10 @@ pub enum GutterFold {
     Closed,
 }
 
-/// The marks (or fold state) of a 0-based line of a view
 /// The fold mark of a line
 pub type FoldFunc = Rc<dyn Fn(&gtk4::TextView, i32) -> GutterFold>;
-/// The flags of a line
-pub type LineFunc = Rc<dyn Fn(&gtk4::TextView, i32) -> u32>;
+/// The debugger's marks of a 0-based line
+pub type LineFunc = Rc<dyn Fn(&gtk4::TextView, i32) -> DebugMarks>;
 /// A click on a 0-based line of a view
 pub type ClickFunc = Rc<dyn Fn(&gtk4::TextView, i32)>;
 
@@ -392,20 +397,20 @@ fn draw_number(
 }
 
 /// The debugger's marks of a line at y (height h) in the mark column
-fn draw_debug_marks(cr: &cairo::Context, marks: u32, y: f64, h: f64) {
+fn draw_debug_marks(cr: &cairo::Context, marks: DebugMarks, y: f64, h: f64) {
     let cx = MARKS_WIDTH as f64 / 2.0;
     let cy = y + h.min(18.0) / 2.0;
-    if marks & DIFF_GUTTER_MARK_BREAKPOINT != 0 {
+    if marks.contains(DebugMarks::BREAKPOINT) {
         set_source_role(cr, PAL_ERROR);
         cr.arc(cx, cy, 4.5, 0.0, 2.0 * std::f64::consts::PI);
-        if marks & DIFF_GUTTER_MARK_UNVERIFIED != 0 {
+        if marks.contains(DebugMarks::UNVERIFIED) {
             cr.set_line_width(1.5);
             let _ = cr.stroke();
         } else {
             let _ = cr.fill();
         }
     }
-    if marks & DIFF_GUTTER_MARK_CURRENT != 0 {
+    if marks.contains(DebugMarks::CURRENT) {
         set_source_role(cr, PAL_WARNING);
         cr.move_to(2.0, cy - 5.0);
         cr.line_to((MARKS_WIDTH - 2) as f64, cy);

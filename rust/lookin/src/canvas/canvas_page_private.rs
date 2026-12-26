@@ -19,12 +19,7 @@ use std::rc::{Rc, Weak};
 // canvas_doc.rs: BlockKind
 
 // CanvasStyle
-pub use crate::canvas::canvas_doc::{
-    CANVAS_STYLE_ACCENT, CANVAS_STYLE_BOLD, CANVAS_STYLE_CODE, CANVAS_STYLE_DANGER, CANVAS_STYLE_HEADING,
-    CANVAS_STYLE_HIGHLIGHT, CANVAS_STYLE_ITALIC, CANVAS_STYLE_LARGE, CANVAS_STYLE_MONO, CANVAS_STYLE_MUTED,
-    CANVAS_STYLE_SERIF, CANVAS_STYLE_SMALL, CANVAS_STYLE_STRIKE, CANVAS_STYLE_SUBHEADING, CANVAS_STYLE_SUCCESS,
-    CANVAS_STYLE_UNDERLINE, CANVAS_STYLE_WARNING,
-};
+pub use crate::canvas::canvas_doc::CanvasStyles;
 
 // ShapeKind
 
@@ -56,8 +51,6 @@ pub use crate::canvas::canvas_toolbar::{
     CANVAS_TOOL_ELLIPSE, CANVAS_TOOL_ERASER, CANVAS_TOOL_LINE, CANVAS_TOOL_PENCIL, CANVAS_TOOL_RECT,
     CANVAS_TOOL_SELECT, CANVAS_TOOL_TABLE, CANVAS_TOOL_TEXT,
 };
-
-pub use crate::canvas::canvas_text::CANVAS_TEXT_STYLE_COUNT;
 
 // The page's parts
 pub use crate::canvas::canvas_format_bar::CanvasFormatBar;
@@ -110,8 +103,8 @@ pub struct CanvasItem {
     pub h: i32,
     pub angle: f64,
     pub aspect: f64,
-    pub pending: u32,
-    pub insert_styles: u32,
+    pub pending: CanvasStyles,
+    pub insert_styles: CanvasStyles,
     /// The note's directory, where a picture is read
     pub dir: Option<PathBuf>,
     /// Called when the block's content changes
@@ -151,8 +144,8 @@ impl CanvasItem {
             h: 0,
             angle: 0.0,
             aspect: 0.0,
-            pending: 0,
-            insert_styles: 0,
+            pending: CanvasStyles::empty(),
+            insert_styles: CanvasStyles::empty(),
             dir: None,
             on_change: None,
         }

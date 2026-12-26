@@ -7,8 +7,7 @@ use lookin::formats::zip_reader::ZipReader;
 use lookin::office::docx::{docx_file_preview, docx_is_document, docx_to_preview};
 use lookin::office::docx_styles::{
     docx_numbering_label, docx_numbering_read, docx_para_property, docx_run_property, docx_styles_para,
-    docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, DocxStyles, RP_BOLD as DOCX_RP_BOLD,
-    RP_SIZE as DOCX_RP_SIZE,
+    docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, DocxStyles, RunSet,
 };
 use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::PreviewStyle;
@@ -734,9 +733,9 @@ fn styles_api() {
     assert!(!rp.underline);
     assert!(run_property(&mut rp, "w:b", &[("w:val", "0")]));
     assert!(!rp.bold);
-    assert!(rp.set & DOCX_RP_BOLD != 0);
+    assert!(rp.set.contains(RunSet::BOLD));
     assert!(!run_property(&mut rp, "w:sz", &[("w:val", "0")])); // not a size
-    assert!(rp.set & DOCX_RP_SIZE == 0);
+    assert!(!rp.set.contains(RunSet::SIZE));
 }
 
 fn numbering_api() {

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
+use crate::office::pptx_theme::BodySet;
 use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_merge, pptx_tint};
 use crate::office::slide_render::Anchor;
 use crate::office::slide_render::{Slide, SlideParagraph, SlideShape, SlideTable};
@@ -25,7 +26,7 @@ pub const C_ACCENT3: usize = 6;
 pub const C_COUNT: usize = 12;
 
 // LevelStyle.set
-use crate::office::pptx_theme::{LS_BULLET_COLOR, LS_BULLET_SCALE, LS_SIZE};
+use crate::office::pptx_theme::LevelSet;
 
 /// What a placeholder holds
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,7 +49,7 @@ pub struct PptxTheme {
 /// LevelStyle: paragraph and character properties of one list level
 #[derive(Clone, Debug, Default)]
 pub struct LevelStyle {
-    pub set: u32,
+    pub set: LevelSet,
     pub marl: f64,
     pub indent: f64,
     pub align: Align,
@@ -86,7 +87,7 @@ pub struct RawPara {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BodyProps {
-    pub set: u32,
+    pub set: BodySet,
     pub anchor: Anchor,
     pub left: f64,
     pub top: f64,
@@ -327,7 +328,7 @@ fn build_paragraphs(
         sp.left = eff.marl;
         sp.indent = eff.indent;
         sp.line_spacing = eff.line;
-        sp.size = if rp.end.set & LS_SIZE != 0 { rp.end.size } else { eff.size };
+        sp.size = if rp.end.set.contains(LevelSet::SIZE) { rp.end.size } else { eff.size };
         sp.space_before = if eff.before >= 0.0 { eff.before } else { -eff.before * eff.size * 1.2 };
         sp.space_after = if eff.after >= 0.0 { eff.after } else { -eff.after * eff.size * 1.2 };
         let mut has_text = false;
@@ -354,10 +355,10 @@ fn build_paragraphs(
                 sp.bullet = Some(symbol_text(Some(bullet), eff.bullet_font.as_deref()));
                 sp.bullet_font = None;
             }
-            if eff.set & LS_BULLET_COLOR != 0 {
+            if eff.set.contains(LevelSet::BULLET_COLOR) {
                 sp.bullet_color = eff.bullet_color;
             }
-            sp.bullet_scale = if eff.set & LS_BULLET_SCALE != 0 { eff.bullet_scale } else { 0.0 };
+            sp.bullet_scale = if eff.set.contains(LevelSet::BULLET_SCALE) { eff.bullet_scale } else { 0.0 };
         }
         for c in counters.iter_mut().skip(lvl + 1) {
             *c = 0;
@@ -496,7 +497,7 @@ fn build_shape(
 
     let kind = kind_of(s);
     let mut body = BodyProps {
-        set: 0,
+        set: BodySet::empty(),
         anchor: if kind == PlaceKind::Title { Anchor::Middle } else { Anchor::Top },
         left: 7.2,
         top: 3.6,

@@ -38,10 +38,7 @@ const fn vt_color_indexed(i: u32) -> u32 {
 const fn vt_color_rgb(r: u32, g: u32, b: u32) -> u32 {
     0x02000000 | (r << 16) | (g << 8) | b
 }
-use lookin::terminal::vt_screen::{
-    VT_ATTR_BOLD, VT_ATTR_INVERSE, VT_ATTR_WIDE_TAIL, VT_CHANGE_TITLE, VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR,
-    VT_MODE_BRACKETED_PASTE, VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS,
-};
+use lookin::terminal::vt_screen::{VtChanges, VtModes, VT_ATTR_BOLD, VT_ATTR_INVERSE, VT_ATTR_WIDE_TAIL};
 
 /// A screen of a case
 struct Screen(RefCell<VtScreen>);
@@ -50,7 +47,7 @@ fn new(cols: i32, rows: i32, scrollback: i32) -> Screen {
     Screen(RefCell::new(VtScreen::new(cols, rows, scrollback)))
 }
 
-fn feed_bytes(s: &Screen, data: &[u8]) -> u32 {
+fn feed_bytes(s: &Screen, data: &[u8]) -> VtChanges {
     s.0.borrow_mut().feed(data)
 }
 
@@ -88,7 +85,7 @@ fn scrollback(s: &Screen) -> i32 {
     s.0.borrow().scrollback()
 }
 
-fn modes_of(s: &Screen) -> u32 {
+fn modes_of(s: &Screen) -> VtModes {
     s.0.borrow().modes()
 }
 
@@ -207,12 +204,12 @@ fn insert_delete_lines() {
 fn alternate_screen() {
     let s = new(10, 3, 100);
     feed(&s, "shell\x1b[?1049h");
-    assert!(modes_of(&s) & VT_MODE_ALT_SCREEN != 0);
+    assert!(modes_of(&s).contains(VtModes::ALT_SCREEN));
     assert_row(&s, 0, "");
     feed(&s, "\x1b[Hvim");
     assert_row(&s, 0, "vim");
     feed(&s, "\x1b[?1049l");
-    assert!(modes_of(&s) & VT_MODE_ALT_SCREEN == 0);
+    assert!(!modes_of(&s).contains(VtModes::ALT_SCREEN));
     assert_row(&s, 0, "shell");
     assert_cursor(&s, 0, 5);
 }
@@ -221,24 +218,24 @@ fn modes() {
     let s = new(10, 3, 0);
     feed(&s, "\x1b[?1h\x1b[?2004h\x1b[?25l");
     let m = modes_of(&s);
-    assert!(m & VT_MODE_APP_CURSOR != 0);
-    assert!(m & VT_MODE_BRACKETED_PASTE != 0);
-    assert!(m & VT_MODE_CURSOR_HIDDEN != 0);
+    assert!(m.contains(VtModes::APP_CURSOR));
+    assert!(m.contains(VtModes::BRACKETED_PASTE));
+    assert!(m.contains(VtModes::CURSOR_HIDDEN));
     feed(&s, "\x1b[?1l\x1b[?25h");
     let m = modes_of(&s);
-    assert!(m & VT_MODE_APP_CURSOR == 0);
-    assert!(m & VT_MODE_CURSOR_HIDDEN == 0);
+    assert!(!m.contains(VtModes::APP_CURSOR));
+    assert!(!m.contains(VtModes::CURSOR_HIDDEN));
 }
 
 fn title() {
     let s = new(10, 3, 0);
     let changes = feed_bytes(&s, &b"\x1b]0;my title\x07x"[..14]);
-    assert!(changes & VT_CHANGE_TITLE != 0);
+    assert!(changes.contains(VtChanges::TITLE));
     assert_eq!(title_of(&s).as_deref(), Some("my title"));
     feed(&s, "\x1b]2;other\x1b\\");
     assert_eq!(title_of(&s).as_deref(), Some("other"));
     assert_row(&s, 0, "x");
-    assert!(feed_bytes(&s, &b"\x1b]2;other\x07"[..10]) & VT_CHANGE_TITLE == 0);
+    assert!(!feed_bytes(&s, &b"\x1b]2;other\x07"[..10]).contains(VtChanges::TITLE));
 }
 
 fn replies() {
@@ -311,5 +308,5 @@ fn unknown_sequences_ignored() {
     let s = new(10, 2, 0);
     feed(&s, "\x1b[?9001h\x1b[?1004h\x1bP1$r\x1b\\\x1b[2 qok\x1b[>4;1m");
     assert_row(&s, 0, "ok");
-    assert!(modes_of(&s) & VT_MODE_FOCUS_EVENTS != 0);
+    assert!(modes_of(&s).contains(VtModes::FOCUS_EVENTS));
 }

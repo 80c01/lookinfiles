@@ -16,13 +16,25 @@ pub const VT_ATTR_INVERSE: u16 = 1 << 5;
 pub const VT_ATTR_HIDDEN: u16 = 1 << 6;
 pub const VT_ATTR_STRIKE: u16 = 1 << 7;
 pub const VT_ATTR_WIDE_TAIL: u16 = 1 << 8;
-pub const VT_MODE_APP_CURSOR: u32 = 1 << 0;
-pub const VT_MODE_BRACKETED_PASTE: u32 = 1 << 1;
-pub const VT_MODE_ALT_SCREEN: u32 = 1 << 2;
-pub const VT_MODE_CURSOR_HIDDEN: u32 = 1 << 3;
-pub const VT_MODE_FOCUS_EVENTS: u32 = 1 << 4;
-pub const VT_CHANGE_TITLE: u32 = 1 << 0;
-pub const VT_CHANGE_BELL: u32 = 1 << 1;
+bitflags::bitflags! {
+    /// The modes a program sets
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct VtModes: u32 {
+        const APP_CURSOR = 1 << 0;
+        const BRACKETED_PASTE = 1 << 1;
+        const ALT_SCREEN = 1 << 2;
+        const CURSOR_HIDDEN = 1 << 3;
+        const FOCUS_EVENTS = 1 << 4;
+    }
+}
+bitflags::bitflags! {
+    /// What the output of the program changed
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct VtChanges: u32 {
+        const TITLE = 1 << 0;
+        const BELL = 1 << 1;
+    }
+}
 
 const MAX_PARAMS: usize = 16;
 const MAX_STRING: usize = 4096; // OSC text kept (titles)
@@ -44,15 +56,6 @@ const ATTR_INVERSE: u16 = 1 << 5;
 const ATTR_HIDDEN: u16 = 1 << 6;
 const ATTR_STRIKE: u16 = 1 << 7;
 const ATTR_WIDE_TAIL: u16 = 1 << 8; // right half of a double-width character
-
-const MODE_APP_CURSOR: u32 = 1 << 0;
-const MODE_BRACKETED_PASTE: u32 = 1 << 1;
-const MODE_ALT_SCREEN: u32 = 1 << 2;
-const MODE_CURSOR_HIDDEN: u32 = 1 << 3;
-const MODE_FOCUS_EVENTS: u32 = 1 << 4;
-
-const CHANGE_TITLE: u32 = 1 << 0;
-const CHANGE_BELL: u32 = 1 << 1;
 
 /// A cell of the screen
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -116,7 +119,7 @@ pub struct VtScreen {
     graphics: [bool; 2], // G0 / G1 hold the DEC line-drawing set
     charset: usize,      // 0: G0, 1: G1 (SO / SI)
     tabs: Vec<bool>,
-    modes: u32,
+    modes: VtModes,
     saved: SavedCursor,
     saved_alt: SavedCursor,
     last_char: u32,
@@ -134,7 +137,7 @@ pub struct VtScreen {
 
     title: String,
     reply: Vec<u8>,
-    changes: u32,
+    changes: VtChanges,
 }
 
 fn is_wide(c: u32) -> bool {
@@ -371,10 +374,10 @@ impl VtScreen {
         self.other = Some(std::mem::replace(&mut self.lines, other));
         self.alt = on;
         if on {
-            self.modes |= MODE_ALT_SCREEN;
+            self.modes |= VtModes::ALT_SCREEN;
             self.erase_lines(0, self.rows);
         } else {
-            self.modes &= !MODE_ALT_SCREEN;
+            self.modes &= !VtModes::ALT_SCREEN;
         }
         self.top = 0;
         self.bottom = self.rows - 1;
@@ -388,7 +391,7 @@ impl VtScreen {
         self.origin = false;
         self.graphics = [false; 2];
         self.charset = 0;
-        self.modes = 0;
+        self.modes = VtModes::empty();
         self.top = 0;
         self.bottom = self.rows - 1;
         self.erase_lines(0, self.rows);
@@ -471,7 +474,6 @@ impl VtScreen {
     }
 
     fn set_mode(&mut self, on: bool) {
-        let flag = |modes: u32, bit: u32, set: bool| if set { modes | bit } else { modes & !bit };
         for i in 0..self.nparams.max(1) {
             let p = if i < self.nparams { self.params[i] } else { 0 };
             if self.private == 0 {
@@ -482,13 +484,13 @@ impl VtScreen {
             }
             if self.private_is(b'?') {
                 match p {
-                    1 => self.modes = flag(self.modes, MODE_APP_CURSOR, on),
+                    1 => self.modes.set(VtModes::APP_CURSOR, on),
                     6 => {
                         self.origin = on;
                         self.move_to(0, if on { self.top } else { 0 });
                     }
                     7 => self.autowrap = on,
-                    25 => self.modes = flag(self.modes, MODE_CURSOR_HIDDEN, !on),
+                    25 => self.modes.set(VtModes::CURSOR_HIDDEN, !on),
                     47 | 1047 => self.set_alt_screen(on),
                     1048 => {
                         if on {
@@ -506,8 +508,8 @@ impl VtScreen {
                             self.restore_cursor(self.saved_alt);
                         }
                     }
-                    1004 => self.modes = flag(self.modes, MODE_FOCUS_EVENTS, on),
-                    2004 => self.modes = flag(self.modes, MODE_BRACKETED_PASTE, on),
+                    1004 => self.modes.set(VtModes::FOCUS_EVENTS, on),
+                    2004 => self.modes.set(VtModes::BRACKETED_PASTE, on),
                     _ => {} // mouse reporting, win32-input-mode...: not supported
                 }
             }
@@ -673,7 +675,7 @@ impl VtScreen {
             let title = &text[semi + 1..];
             if self.title.as_bytes() != title {
                 self.title = glib::lossy(title);
-                self.changes |= CHANGE_TITLE;
+                self.changes |= VtChanges::TITLE;
             }
         }
     }
@@ -750,7 +752,7 @@ impl VtScreen {
 
     fn control(&mut self, c: u32) {
         match c {
-            0x07 => self.changes |= CHANGE_BELL,
+            0x07 => self.changes |= VtChanges::BELL,
             0x08 => {
                 if self.x > 0 {
                     self.x -= 1;
@@ -897,10 +899,10 @@ fn valid_char(c: u32) -> bool {
 }
 
 impl VtScreen {
-    /// Interpret output of the program: the VT_CHANGE_* that happened
-    pub fn feed(&mut self, bytes: &[u8]) -> u32 {
+    /// Interpret output of the program: what it changed
+    pub fn feed(&mut self, bytes: &[u8]) -> VtChanges {
         let s = self;
-        s.changes = 0;
+        s.changes = VtChanges::empty();
         for &b in bytes {
             if s.utf8_need > 0 {
                 if b & 0xc0 == 0x80 {
@@ -957,7 +959,7 @@ impl VtScreen {
             graphics: [false; 2],
             charset: 0,
             tabs: Vec::new(),
-            modes: 0,
+            modes: VtModes::empty(),
             saved: SavedCursor::default(),
             saved_alt: SavedCursor::default(),
             last_char: 0,
@@ -972,7 +974,7 @@ impl VtScreen {
             utf8_need: 0,
             title: String::default(),
             reply: Vec::new(),
-            changes: 0,
+            changes: VtChanges::empty(),
         };
         s.lines = s.new_lines();
         s.full_reset();
@@ -1091,8 +1093,8 @@ impl VtScreen {
         (self.y, self.x)
     }
 
-    /// The VT_MODE_* set
-    pub fn modes(&self) -> u32 {
+    /// The modes set
+    pub fn modes(&self) -> VtModes {
         self.modes
     }
 

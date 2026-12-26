@@ -19,35 +19,47 @@ const MAX_STYLE_CHAIN: usize = 16;
 const TWIPS_PER_PT: f64 = 20.0;
 const COLOR_NONE: u32 = 0xFFFF_FFFF; // DOC_COLOR_NONE
 
-pub const RP_BOLD: u32 = 1 << 0;
-const RP_ITALIC: u32 = 1 << 1;
-const RP_UNDERLINE: u32 = 1 << 2;
-const RP_STRIKE: u32 = 1 << 3;
-const RP_CAPS: u32 = 1 << 4;
-const RP_HIDDEN: u32 = 1 << 5;
-const RP_VERT: u32 = 1 << 6;
-pub const RP_SIZE: u32 = 1 << 7;
-const RP_COLOR: u32 = 1 << 8;
-const RP_HIGHLIGHT: u32 = 1 << 9;
-const RP_FONT: u32 = 1 << 10;
+bitflags::bitflags! {
+    /// The run properties set
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RunSet: u32 {
+        const BOLD = 1 << 0;
+        const ITALIC = 1 << 1;
+        const UNDERLINE = 1 << 2;
+        const STRIKE = 1 << 3;
+        const CAPS = 1 << 4;
+        const HIDDEN = 1 << 5;
+        const VERT = 1 << 6;
+        const SIZE = 1 << 7;
+        const COLOR = 1 << 8;
+        const HIGHLIGHT = 1 << 9;
+        const FONT = 1 << 10;
+    }
+}
 
-const PP_ALIGN: u32 = 1 << 0;
-const PP_LEFT: u32 = 1 << 1;
-const PP_RIGHT: u32 = 1 << 2;
-const PP_FIRST: u32 = 1 << 3;
-const PP_BEFORE: u32 = 1 << 4;
-const PP_AFTER: u32 = 1 << 5;
-pub const PP_NUM: u32 = 1 << 6;
-pub const PP_LEVEL: u32 = 1 << 7;
-const PP_PAGE_BREAK: u32 = 1 << 8;
-const PP_OUTLINE: u32 = 1 << 9;
+bitflags::bitflags! {
+    /// The paragraph properties set
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ParaSet: u32 {
+        const ALIGN = 1 << 0;
+        const LEFT = 1 << 1;
+        const RIGHT = 1 << 2;
+        const FIRST = 1 << 3;
+        const BEFORE = 1 << 4;
+        const AFTER = 1 << 5;
+        const NUM = 1 << 6;
+        const LEVEL = 1 << 7;
+        const PAGE_BREAK = 1 << 8;
+        const OUTLINE = 1 << 9;
+    }
+}
 
 // PreviewAlign
 
-/// Run properties: the set ones are flagged in set (RP_*)
+/// Run properties: the set ones are flagged in set
 #[derive(Clone, Debug)]
 pub struct DocxRunProps {
-    pub set: u32,
+    pub set: RunSet,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
@@ -65,7 +77,7 @@ impl Default for DocxRunProps {
     /// Cleared properties (docx_run_props_clear())
     fn default() -> DocxRunProps {
         DocxRunProps {
-            set: 0,
+            set: RunSet::empty(),
             bold: false,
             italic: false,
             underline: false,
@@ -84,7 +96,7 @@ impl Default for DocxRunProps {
 /// Paragraph properties: the set ones are flagged in set (PP_*)
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DocxParaProps {
-    pub set: u32,
+    pub set: ParaSet,
     pub align: Align,
     pub left: f64,
     pub right: f64,
@@ -141,37 +153,37 @@ fn attr_twips(attrs: Attrs, key: &[u8]) -> Option<f64> {
 /// The properties src sets, over d
 pub fn docx_run_props_merge(d: &mut DocxRunProps, src: &DocxRunProps) {
     let s = src.set;
-    if s & RP_BOLD != 0 {
+    if s.contains(RunSet::BOLD) {
         d.bold = src.bold;
     }
-    if s & RP_ITALIC != 0 {
+    if s.contains(RunSet::ITALIC) {
         d.italic = src.italic;
     }
-    if s & RP_UNDERLINE != 0 {
+    if s.contains(RunSet::UNDERLINE) {
         d.underline = src.underline;
     }
-    if s & RP_STRIKE != 0 {
+    if s.contains(RunSet::STRIKE) {
         d.strike = src.strike;
     }
-    if s & RP_CAPS != 0 {
+    if s.contains(RunSet::CAPS) {
         d.caps = src.caps;
     }
-    if s & RP_HIDDEN != 0 {
+    if s.contains(RunSet::HIDDEN) {
         d.hidden = src.hidden;
     }
-    if s & RP_VERT != 0 {
+    if s.contains(RunSet::VERT) {
         d.vert = src.vert;
     }
-    if s & RP_SIZE != 0 {
+    if s.contains(RunSet::SIZE) {
         d.size = src.size;
     }
-    if s & RP_COLOR != 0 {
+    if s.contains(RunSet::COLOR) {
         d.color = src.color;
     }
-    if s & RP_HIGHLIGHT != 0 {
+    if s.contains(RunSet::HIGHLIGHT) {
         d.highlight = src.highlight;
     }
-    if s & RP_FONT != 0 {
+    if s.contains(RunSet::FONT) {
         d.font = src.font.clone();
     }
     d.set |= s;
@@ -180,34 +192,34 @@ pub fn docx_run_props_merge(d: &mut DocxRunProps, src: &DocxRunProps) {
 /// The properties src sets, over d
 pub fn docx_para_props_merge(d: &mut DocxParaProps, src: &DocxParaProps) {
     let s = src.set;
-    if s & PP_ALIGN != 0 {
+    if s.contains(ParaSet::ALIGN) {
         d.align = src.align;
     }
-    if s & PP_LEFT != 0 {
+    if s.contains(ParaSet::LEFT) {
         d.left = src.left;
     }
-    if s & PP_RIGHT != 0 {
+    if s.contains(ParaSet::RIGHT) {
         d.right = src.right;
     }
-    if s & PP_FIRST != 0 {
+    if s.contains(ParaSet::FIRST) {
         d.first = src.first;
     }
-    if s & PP_BEFORE != 0 {
+    if s.contains(ParaSet::BEFORE) {
         d.before = src.before;
     }
-    if s & PP_AFTER != 0 {
+    if s.contains(ParaSet::AFTER) {
         d.after = src.after;
     }
-    if s & PP_NUM != 0 {
+    if s.contains(ParaSet::NUM) {
         d.num_id = src.num_id;
     }
-    if s & PP_LEVEL != 0 {
+    if s.contains(ParaSet::LEVEL) {
         d.ilvl = src.ilvl;
     }
-    if s & PP_PAGE_BREAK != 0 {
+    if s.contains(ParaSet::PAGE_BREAK) {
         d.page_break_before = src.page_break_before;
     }
-    if s & PP_OUTLINE != 0 {
+    if s.contains(ParaSet::OUTLINE) {
         d.outline = src.outline;
     }
     d.set |= s;
@@ -298,27 +310,27 @@ fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], attrs: Attrs) -
     match name {
         b"w:b" => {
             p.bold = on;
-            p.set |= RP_BOLD;
+            p.set |= RunSet::BOLD;
         }
         b"w:i" => {
             p.italic = on;
-            p.set |= RP_ITALIC;
+            p.set |= RunSet::ITALIC;
         }
         b"w:u" => {
             p.underline = val != Some(b"none");
-            p.set |= RP_UNDERLINE;
+            p.set |= RunSet::UNDERLINE;
         }
         b"w:strike" | b"w:dstrike" => {
             p.strike = on;
-            p.set |= RP_STRIKE;
+            p.set |= RunSet::STRIKE;
         }
         b"w:caps" | b"w:smallCaps" => {
             p.caps = on;
-            p.set |= RP_CAPS;
+            p.set |= RunSet::CAPS;
         }
         b"w:vanish" | b"w:webHidden" => {
             p.hidden = on;
-            p.set |= RP_HIDDEN;
+            p.set |= RunSet::HIDDEN;
         }
         b"w:vertAlign" => {
             p.vert = match val {
@@ -326,25 +338,25 @@ fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], attrs: Attrs) -
                 Some(b"subscript") => -1,
                 _ => 0,
             };
-            p.set |= RP_VERT;
+            p.set |= RunSet::VERT;
         }
         b"w:sz" if attr_number(attrs, b"w:val").is_some_and(|n| n > 0.0) => {
             p.size = attr_number(attrs, b"w:val").unwrap_or_default() / 2.0;
-            p.set |= RP_SIZE;
+            p.set |= RunSet::SIZE;
         }
         b"w:color" if val.is_some() => {
             p.color = val.and_then(color_parse).unwrap_or(COLOR_NONE);
-            p.set |= RP_COLOR;
+            p.set |= RunSet::COLOR;
         }
         b"w:highlight" if val.is_some() => {
             p.highlight = val.and_then(highlight_color).unwrap_or(COLOR_NONE);
-            p.set |= RP_HIGHLIGHT;
+            p.set |= RunSet::HIGHLIGHT;
         }
         b"w:shd" => {
             if let Some(rgb) = attr(attrs, b"w:fill").and_then(color_parse) {
-                if p.set & RP_HIGHLIGHT == 0 {
+                if !p.set.contains(RunSet::HIGHLIGHT) {
                     p.highlight = rgb;
-                    p.set |= RP_HIGHLIGHT;
+                    p.set |= RunSet::HIGHLIGHT;
                 }
             }
         }
@@ -356,7 +368,7 @@ fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], attrs: Attrs) -
             }
             if let Some(f) = font.filter(|f| !f.is_empty()) {
                 p.font = Some(f.to_vec());
-                p.set |= RP_FONT;
+                p.set |= RunSet::FONT;
             }
         }
         _ => return false,
@@ -375,54 +387,54 @@ fn para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
                 b"both" | b"distribute" | b"justify" => Align::Justify,
                 _ => Align::Left,
             };
-            p.set |= PP_ALIGN;
+            p.set |= ParaSet::ALIGN;
         }
         b"w:ind" => {
             if let Some(n) = attr_twips(attrs, b"w:left").or_else(|| attr_twips(attrs, b"w:start")) {
                 p.left = n;
-                p.set |= PP_LEFT;
+                p.set |= ParaSet::LEFT;
             }
             if let Some(n) = attr_twips(attrs, b"w:right").or_else(|| attr_twips(attrs, b"w:end")) {
                 p.right = n;
-                p.set |= PP_RIGHT;
+                p.set |= ParaSet::RIGHT;
             }
             if let Some(n) = attr_twips(attrs, b"w:hanging") {
                 // black_box: LLVM would fold -(x / 20) into x / -20, which keeps
                 // the sign of a NaN (C flips it)
                 p.first = -std::hint::black_box(n);
-                p.set |= PP_FIRST;
+                p.set |= ParaSet::FIRST;
             } else if let Some(n) = attr_twips(attrs, b"w:firstLine") {
                 p.first = n;
-                p.set |= PP_FIRST;
+                p.set |= ParaSet::FIRST;
             }
         }
         b"w:spacing" => {
             if let Some(n) = attr_twips(attrs, b"w:before") {
                 p.before = n;
-                p.set |= PP_BEFORE;
+                p.set |= ParaSet::BEFORE;
             }
             if let Some(n) = attr_twips(attrs, b"w:after") {
                 p.after = n;
-                p.set |= PP_AFTER;
+                p.set |= ParaSet::AFTER;
             }
         }
         b"w:numId" if number().is_some() => {
             p.num_id = glib::c_int_of(number().unwrap_or_default());
-            p.set |= PP_NUM;
+            p.set |= ParaSet::NUM;
         }
         b"w:ilvl" if number().is_some() => {
             p.ilvl = glib::c_int_of(number().unwrap_or_default()).clamp(0, MAX_LEVELS as i32 - 1);
-            p.set |= PP_LEVEL;
+            p.set |= ParaSet::LEVEL;
         }
         b"w:pageBreakBefore" => {
             p.page_break_before = attr_on(attrs);
-            p.set |= PP_PAGE_BREAK;
+            p.set |= ParaSet::PAGE_BREAK;
         }
         b"w:outlineLvl" if number().is_some() => {
             // 0-8: Heading 1-9, 9: body text
             let n = number().unwrap_or_default();
             p.outline = if (0.0..9.0).contains(&n) { glib::c_int_of(n) + 1 } else { 0 };
-            p.set |= PP_OUTLINE;
+            p.set |= ParaSet::OUTLINE;
         }
         _ => return false,
     }
@@ -605,10 +617,10 @@ pub fn docx_styles_read(zip: &ZipReader, styles_part: Option<&[u8]>, theme_part:
         };
         let _ = zip_xml_read(zip, part, MAX_PART, true, &mut sp);
     }
-    if s.rpr.set & RP_FONT == 0 {
+    if !s.rpr.set.contains(RunSet::FONT) {
         if let Some(f) = &s.minor_font {
             s.rpr.font = Some(f.clone());
-            s.rpr.set |= RP_FONT;
+            s.rpr.set |= RunSet::FONT;
         }
     }
     s
@@ -640,7 +652,7 @@ pub fn docx_styles_para(s: &DocxStyles, para_style: Option<&[u8]>) -> DocxParaPr
     // Title (10) is no outline level in Word
     if heading > 0 && heading <= 9 {
         out.outline = heading;
-        out.set |= PP_OUTLINE;
+        out.set |= ParaSet::OUTLINE;
     }
     out
 }
@@ -653,7 +665,7 @@ pub fn docx_styles_run(s: &DocxStyles, para_style: Option<&[u8]>, run_style: Opt
     docx_run_props_merge(&mut out, &s.rpr);
     let ids = [para_style.or(s.default_para.as_deref()), run_style];
     for (k, id) in ids.into_iter().enumerate() {
-        let mut styled = 0;
+        let mut styled = RunSet::empty();
         let mut heading = 0;
         for st in style_chain(s, id) {
             docx_run_props_merge(&mut out, &st.rpr);
@@ -663,11 +675,11 @@ pub fn docx_styles_run(s: &DocxStyles, para_style: Option<&[u8]>, run_style: Opt
             }
         }
         // A heading style without formatting of its own: Word's default look
-        if k == 0 && heading > 0 && styled & (RP_SIZE | RP_BOLD) == 0 {
+        if k == 0 && heading > 0 && !styled.intersects(RunSet::SIZE | RunSet::BOLD) {
             let size = SIZES[heading as usize];
             out.size = if size > out.size { size } else { out.size };
             out.bold = heading <= 9;
-            out.set |= RP_SIZE | RP_BOLD;
+            out.set |= RunSet::SIZE | RunSet::BOLD;
         }
     }
     out

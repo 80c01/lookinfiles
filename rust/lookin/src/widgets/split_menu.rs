@@ -19,7 +19,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_FG_BRIGHT, PAL_FG_MUTED};
 use crate::widgets::split_ratio::{
     split_ratio_collapsed, split_ratio_expand, split_ratio_matches, split_ratio_position, split_ratio_reachable,
-    split_ratio_shares, split_ratio_width, Shares, SIDE_END, SIDE_START,
+    split_ratio_shares, split_ratio_width, Shares, Sides,
 };
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -36,8 +36,6 @@ const BEFORE_KEY: &str = "lookin-split-before"; // f64: the share before a colla
 /// SPLIT_RATIO_COUNT, SPLIT_RATIO_SLACK
 const RATIO_COUNT: usize = 3;
 const RATIO_SLACK: i32 = 3;
-/// SplitSide
-const SIDE_NONE: i32 = 0;
 
 /// ButtonKind
 const BTN_START: usize = 0; // collapse (or expand) the start side
@@ -47,16 +45,16 @@ const BTN_RATIO: usize = 3; // + index into the shares of the paned shown
 const BTN_END: usize = BTN_RATIO + RATIO_COUNT;
 const BTN_COUNT: usize = BTN_END + 1;
 
-/// A hook on a paned giving a number
-pub type PanedHook = Box<dyn Fn(&gtk::Paned) -> i32>;
+/// The sides of a paned that may collapse (None: no bar for that paned)
+pub type SidesHook = Box<dyn Fn(&gtk::Paned) -> Option<Sides>>;
 /// A position of a paned, if it has one
 pub type PositionHook = Box<dyn Fn(&gtk::Paned) -> Option<i32>>;
 
 /// What the owner of the menu decides (None: the default)
 #[derive(Default)]
 pub struct SplitMenuHooks {
-    /// SIDE_* that may collapse; negative: no bar for that paned (default 0)
-    pub sides: Option<PanedHook>,
+    /// The sides that may collapse (none by default)
+    pub sides: Option<SidesHook>,
     /// Put the handle at a position (default: set the position)
     pub apply: Option<Box<dyn Fn(&gtk::Paned, i32)>>,
     /// The shares offered (even ones by default)
@@ -319,8 +317,8 @@ fn queue_draw_child(button: &gtk::Button) {
 }
 
 impl Inner {
-    fn hook_sides(&self, paned: &gtk::Paned) -> i32 {
-        self.hooks.sides.as_ref().map_or(0, |f| f(paned))
+    fn hook_sides(&self, paned: &gtk::Paned) -> Option<Sides> {
+        self.hooks.sides.as_ref().map_or(Some(Sides::empty()), |f| f(paned))
     }
 
     fn hook_shares(&self, paned: &gtk::Paned) -> Shares {
@@ -348,20 +346,20 @@ impl Inner {
         let collapsed = split_ratio_collapsed(pos, max);
         let near = |p: Option<i32>| p.is_some_and(|p| (pos - p).abs() <= RATIO_SLACK);
         if kind == BTN_START {
-            draw_edge(cr, true, collapsed == SIDE_START, lit);
+            draw_edge(cr, true, collapsed == Sides::START, lit);
         } else if kind == BTN_END {
-            draw_edge(cr, false, collapsed == SIDE_END, lit);
+            draw_edge(cr, false, collapsed == Sides::END, lit);
         } else if kind == BTN_DEFAULT {
-            draw_default(cr, lit, collapsed == SIDE_NONE && near(self.def.get()));
+            draw_default(cr, lit, collapsed.is_empty() && near(self.def.get()));
         } else if kind == BTN_FIT {
-            draw_fit(cr, lit, collapsed == SIDE_NONE && near(self.fit.get()));
+            draw_fit(cr, lit, collapsed.is_empty() && near(self.fit.get()));
         } else {
             if (kind - BTN_RATIO) as i32 >= self.n_shares.get() {
                 return;
             }
             let share = shares_of(self.shares.get())[kind - BTN_RATIO];
             let current =
-                collapsed == SIDE_NONE && split_ratio_matches(pos, max, share, start_min(&paned), end_min(&paned));
+                collapsed.is_empty() && split_ratio_matches(pos, max, share, start_min(&paned), end_min(&paned));
             draw_ratio(cr, share, lit, current);
         }
         if insensitive {
@@ -386,7 +384,7 @@ impl Inner {
     }
 
     /// Buttons for the paned shown: which ones, their tooltips and sensitivity
-    fn update_buttons(&self, paned: &gtk::Paned, sides: i32) {
+    fn update_buttons(&self, paned: &gtk::Paned, sides: Sides) {
         let Some(buttons) = self.buttons.get() else {
             return;
         };
@@ -397,12 +395,12 @@ impl Inner {
 
         // A side collapses only if the paned lets it shrink to nothing; the
         // collapsed side can always expand
-        let start_ok = collapsed == SIDE_START || (sides & SIDE_START != 0 && paned.shrinks_start_child());
-        let end_ok = collapsed == SIDE_END || (sides & SIDE_END != 0 && paned.shrinks_end_child());
+        let start_ok = collapsed == Sides::START || (sides.contains(Sides::START) && paned.shrinks_start_child());
+        let end_ok = collapsed == Sides::END || (sides.contains(Sides::END) && paned.shrinks_end_child());
         buttons[BTN_START].set_visible(start_ok);
         buttons[BTN_END].set_visible(end_ok);
-        buttons[BTN_START].set_tooltip_text(Some(text(side_tooltip(paned, true, collapsed == SIDE_START))));
-        buttons[BTN_END].set_tooltip_text(Some(text(side_tooltip(paned, false, collapsed == SIDE_END))));
+        buttons[BTN_START].set_tooltip_text(Some(text(side_tooltip(paned, true, collapsed == Sides::START))));
+        buttons[BTN_END].set_tooltip_text(Some(text(side_tooltip(paned, false, collapsed == Sides::END))));
 
         let vertical = paned_vertical(paned);
         let side = self.shares.get() == Shares::Side;
@@ -512,10 +510,9 @@ impl Inner {
         if !paned.is_mapped() || !both_sides_shown(paned) {
             return;
         }
-        let sides = self.hook_sides(paned);
-        if sides < 0 {
+        let Some(sides) = self.hook_sides(paned) else {
             return;
-        }
+        };
         self.shown.set(Some(paned));
         self.shares.set(self.hook_shares(paned));
         self.def.set(self.paned_default(paned));
@@ -532,7 +529,7 @@ impl Inner {
         let max = paned_room(paned);
         let pos = clamp_position(paned, pos);
         // Remember the share before a collapse, to expand back to it
-        if split_ratio_collapsed(cur, max) == SIDE_NONE && split_ratio_collapsed(pos, max) != SIDE_NONE && max > 0 {
+        if split_ratio_collapsed(cur, max).is_empty() && !split_ratio_collapsed(pos, max).is_empty() && max > 0 {
             set_rust_data(paned, BEFORE_KEY, Rc::new(cur as f64 / max as f64));
         }
         match &self.hooks.apply {
@@ -556,7 +553,8 @@ impl Inner {
         let (smin, emin) = (start_min(&paned), end_min(&paned));
         let collapsed = split_ratio_collapsed(pos, max);
         self.hide(); // the handle moves away from the bar
-        let target = if (kind == BTN_START && collapsed == SIDE_START) || (kind == BTN_END && collapsed == SIDE_END) {
+        let target = if (kind == BTN_START && collapsed == Sides::START) || (kind == BTN_END && collapsed == Sides::END)
+        {
             self.expand_collapsed(&paned);
             None
         } else if kind == BTN_START {
@@ -622,15 +620,15 @@ fn handle_pointer(inner: &Rc<Inner>, ctrl: &gtk::EventControllerMotion) {
 // --- A collapsed side ------------------------------------------------------
 
 /// The side of paned collapsed at its border, with both sides shown
-fn paned_collapsed(paned: &gtk::Paned) -> i32 {
+fn paned_collapsed(paned: &gtk::Paned) -> Sides {
     if !both_sides_shown(paned) {
-        return SIDE_NONE;
+        return Sides::empty();
     }
     split_ratio_collapsed(paned.position(), paned_room(paned))
 }
 
-fn collapsed_tooltip(paned: &gtk::Paned, side: i32) -> &'static str {
-    let start = side == SIDE_START;
+fn collapsed_tooltip(paned: &gtk::Paned, side: Sides) -> &'static str {
+    let start = side == Sides::START;
     if paned_vertical(paned) {
         return if start {
             tr_static("Top Side Collapsed: Click to Expand")
@@ -652,7 +650,7 @@ fn update_collapsed_mark(paned: &gtk::Paned) {
         return;
     };
     let side = paned_collapsed(paned);
-    if side == SIDE_NONE {
+    if side.is_empty() {
         handle.remove_css_class("collapsed");
         handle.set_tooltip_text(None);
     } else {
@@ -718,10 +716,10 @@ fn paned_event(inner: &Inner, paned: &gtk::Paned, watch: &PanedWatch, event: &gd
         return;
     }
     let pressed = watch.press.replace(0);
-    if pressed == 0 || pressed - 1 != pos || paned_collapsed(paned) == SIDE_NONE {
+    if pressed == 0 || pressed - 1 != pos || paned_collapsed(paned).is_empty() {
         return;
     }
-    if inner.hook_sides(paned) < 0 {
+    if inner.hook_sides(paned).is_none() {
         return;
     }
     inner.hide();
@@ -823,7 +821,7 @@ impl SplitMenu {
             return;
         };
         let inner = &self.0;
-        if !both_sides_shown(paned) || inner.hook_sides(paned) < 0 {
+        if !both_sides_shown(paned) || inner.hook_sides(paned).is_none() {
             return;
         }
         inner.hide();

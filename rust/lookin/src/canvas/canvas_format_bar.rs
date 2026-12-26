@@ -6,11 +6,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{
-    CANVAS_STYLE_ACCENT, CANVAS_STYLE_BOLD, CANVAS_STYLE_CODE, CANVAS_STYLE_DANGER, CANVAS_STYLE_HIGHLIGHT,
-    CANVAS_STYLE_ITALIC, CANVAS_STYLE_LARGE, CANVAS_STYLE_MONO, CANVAS_STYLE_MUTED, CANVAS_STYLE_SERIF,
-    CANVAS_STYLE_SMALL, CANVAS_STYLE_STRIKE, CANVAS_STYLE_SUCCESS, CANVAS_STYLE_UNDERLINE, CANVAS_STYLE_WARNING,
-};
+use crate::canvas::canvas_doc::CanvasStyles;
 use crate::canvas::canvas_float::{canvas_float_add_separator, canvas_float_button, CanvasFloat};
 use crate::canvas::canvas_text::TextPreset;
 use crate::gettext::{tr, N_};
@@ -23,18 +19,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// Text colours: style flags, and the palette role showing them
-const TEXT_COLORS: [(u32, &str, &str); 5] = [
-    (CANVAS_STYLE_MUTED, "fg_subtle", N_("Grey Text")),
-    (CANVAS_STYLE_ACCENT, "accent", N_("Accent Text")),
-    (CANVAS_STYLE_DANGER, "error", N_("Red Text")),
-    (CANVAS_STYLE_SUCCESS, "success", N_("Green Text")),
-    (CANVAS_STYLE_WARNING, "warning", N_("Yellow Text")),
+const TEXT_COLORS: [(CanvasStyles, &str, &str); 5] = [
+    (CanvasStyles::MUTED, "fg_subtle", N_("Grey Text")),
+    (CanvasStyles::ACCENT, "accent", N_("Accent Text")),
+    (CanvasStyles::DANGER, "error", N_("Red Text")),
+    (CanvasStyles::SUCCESS, "success", N_("Green Text")),
+    (CanvasStyles::WARNING, "warning", N_("Yellow Text")),
 ];
 
 /// What the buttons call: a style flag toggled, a paragraph preset, a list
 /// prefix, an indent step, the checkbox, centred lines
 pub struct CanvasFormatBarCallbacks {
-    pub on_style: Box<dyn Fn(u32)>,
+    pub on_style: Box<dyn Fn(CanvasStyles)>,
     pub on_preset: Box<dyn Fn(TextPreset)>,
     pub on_list: Box<dyn Fn(&str)>,
     pub on_indent: Box<dyn Fn(i32)>,
@@ -62,7 +58,7 @@ type Cbs = Rc<CanvasFormatBarCallbacks>;
 pub struct CanvasFormatBar {
     bx: gtk::Box,
     floating: CanvasFloat,
-    style_buttons: Vec<(gtk::Widget, u32)>, // the buttons toggling one style flag
+    style_buttons: Vec<(gtk::Widget, CanvasStyles)>, // the buttons toggling one style flag
     center_button: Option<gtk::Widget>,
 }
 
@@ -158,11 +154,11 @@ impl CanvasFormatBar {
         }
         row.append(&presets);
         canvas_float_add_separator(&row);
-        let styles: [(&str, &str, u32); 4] = [
-            ("format-text-bold", N_("Bold (Ctrl+B)"), CANVAS_STYLE_BOLD),
-            ("format-text-italic", N_("Italic (Ctrl+I)"), CANVAS_STYLE_ITALIC),
-            ("format-text-underline", N_("Underline (Ctrl+U)"), CANVAS_STYLE_UNDERLINE),
-            ("format-text-strikethrough", N_("Strikethrough (Ctrl+Shift+S)"), CANVAS_STYLE_STRIKE),
+        let styles: [(&str, &str, CanvasStyles); 4] = [
+            ("format-text-bold", N_("Bold (Ctrl+B)"), CanvasStyles::BOLD),
+            ("format-text-italic", N_("Italic (Ctrl+I)"), CanvasStyles::ITALIC),
+            ("format-text-underline", N_("Underline (Ctrl+U)"), CanvasStyles::UNDERLINE),
+            ("format-text-strikethrough", N_("Strikethrough (Ctrl+Shift+S)"), CanvasStyles::STRIKE),
         ];
         for (icon, tip, flag) in styles {
             let c = c.clone();
@@ -183,13 +179,13 @@ impl CanvasFormatBar {
         row.append(&colors);
 
         let (more, pop_box) = menu_button(&icon_image("view-more"), N_("More Styles"), gtk::Orientation::Vertical);
-        let more_items: [(&str, u32); 6] = [
-            (N_("Highlight (Ctrl+H)"), CANVAS_STYLE_HIGHLIGHT),
-            (N_("Code (Ctrl+E)"), CANVAS_STYLE_CODE),
-            (N_("Serif Font"), CANVAS_STYLE_SERIF),
-            (N_("Monospace Font"), CANVAS_STYLE_MONO),
-            (N_("Small Size"), CANVAS_STYLE_SMALL),
-            (N_("Large Size"), CANVAS_STYLE_LARGE),
+        let more_items: [(&str, CanvasStyles); 6] = [
+            (N_("Highlight (Ctrl+H)"), CanvasStyles::HIGHLIGHT),
+            (N_("Code (Ctrl+E)"), CanvasStyles::CODE),
+            (N_("Serif Font"), CanvasStyles::SERIF),
+            (N_("Monospace Font"), CanvasStyles::MONO),
+            (N_("Small Size"), CanvasStyles::SMALL),
+            (N_("Large Size"), CanvasStyles::LARGE),
         ];
         for (name, flag) in more_items {
             let c = c.clone();
@@ -252,9 +248,9 @@ impl CanvasFormatBar {
     }
 
     /// Show the style buttons whose flag is in styles as pressed
-    pub fn set_styles(&self, styles: u32) {
+    pub fn set_styles(&self, styles: CanvasStyles) {
         for (b, flag) in &self.style_buttons {
-            set_pressed(b, styles & flag != 0);
+            set_pressed(b, styles.contains(*flag));
         }
     }
 

@@ -366,7 +366,7 @@ fn typing() {
     assert_eq!(n_items(&t), 4);
     // Ctrl+B with no selection: bold pending
     assert!(k!(&t, GDK_KEY_b, CTRL));
-    assert_ne!(text.borrow().pending, 0);
+    assert!(!text.borrow().pending.is_empty());
     // Tab: the next block; back to the text, Esc selects it
     assert!(k!(&t, GDK_KEY_Tab, 0));
     assert_eq!(focus(&t), frame(&item(&t, 3)));

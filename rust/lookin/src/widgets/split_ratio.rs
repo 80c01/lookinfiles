@@ -19,10 +19,14 @@ pub enum Shares {
     Side,
 }
 
-/// SplitSide
-pub const SIDE_NONE: i32 = 0;
-pub const SIDE_START: i32 = 1 << 0;
-pub const SIDE_END: i32 = 1 << 1;
+bitflags::bitflags! {
+    /// Sides of a split
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Sides: u32 {
+        const START = 1 << 0;
+        const END = 1 << 1;
+    }
+}
 
 /// SPLIT_SIDE_DEFAULT_WIDTH: the explorer's default width, in pixels
 pub const SIDE_DEFAULT_WIDTH: i32 = 260;
@@ -84,15 +88,15 @@ pub fn split_ratio_matches(pos: i32, max: i32, share: f64, min_start: i32, min_e
     (pos as i64 - want).abs() <= RATIO_SLACK
 }
 
-pub fn split_ratio_collapsed(pos: i32, max: i32) -> i32 {
+pub fn split_ratio_collapsed(pos: i32, max: i32) -> Sides {
     if max <= 4 * COLLAPSE_SLACK {
-        SIDE_NONE
+        Sides::empty()
     } else if pos <= COLLAPSE_SLACK {
-        SIDE_START
+        Sides::START
     } else if pos >= max - COLLAPSE_SLACK {
-        SIDE_END
+        Sides::END
     } else {
-        SIDE_NONE
+        Sides::empty()
     }
 }
 
@@ -101,7 +105,7 @@ pub fn split_ratio_expand(max: i32, before_share: f64, min_start: i32, min_end: 
         return 0;
     }
     let mut share = 0.5;
-    if before_share >= 0.0 && split_ratio_collapsed(exact(max, before_share), max) == SIDE_NONE {
+    if before_share >= 0.0 && split_ratio_collapsed(exact(max, before_share), max).is_empty() {
         share = before_share;
     }
     split_ratio_position(max, share, min_start, min_end)
@@ -123,7 +127,7 @@ mod tests {
         assert_eq!(split_ratio_position(100, f64::NAN, 0, 0), 0);
         assert_eq!(split_ratio_position(10, 0.5, 8, 8), 5);
         assert_eq!(split_ratio_width(50, 100, 80, 80), Some(50));
-        assert_eq!(split_ratio_collapsed(i32::MIN, 100), SIDE_START);
+        assert_eq!(split_ratio_collapsed(i32::MIN, 100), Sides::START);
         assert!(!split_ratio_matches(i32::MIN, i32::MAX, 1.0, 0, 0));
     }
 }

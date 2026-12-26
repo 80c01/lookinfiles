@@ -46,7 +46,8 @@ raw pointers only in the few functions that call a C library.
 - `CString` / `CStr` stay at the call of the C function, made there with
   `glib::cstring()` (it cuts at a NUL). A secret of ssh is the exception.
 - An index, a date or a match that may be missing is an `Option`, never -1;
-  a choice is an enum, never a number.
+  a choice is an enum, never a number. A set of flags is a type of
+  `bitflags!`; a key is a `gdk::Key`, its modifiers a `gdk::ModifierType`.
 - What fails returns a `Result` with an error that says why:
   `glib::Error` for a file or GIO, `ParseError` (`core/parse_error.rs`) for a
   reader of a format, `BuildError` for a preview, `VimError`,
@@ -153,6 +154,7 @@ The crates of crates.io are allowed (since 2026-12-04). In use: `glib` and
 `libc` (`statvfs`, `getpwuid`, `struct stat`...) and `gtk4` (0.10, the one
 of glib 0.21, feature `v4_12`: the widgets of stage 3; it brings gdk4,
 gsk4, pango, cairo-rs, gdk-pixbuf and graphene).
+`bitflags` (2, the one glib brings): sets of flags as types.
 `git2` (0.20, without its default features, with `vendored-libgit2`):
 libgit2 is built into the program, so every package gets the same version
 (each `git2` takes one libgit2 version, and the distributions ship 1.7 to

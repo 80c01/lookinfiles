@@ -13,7 +13,7 @@ use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::widgets::split_menu::*;
 use lookin::widgets::split_ratio::Shares;
-use lookin::widgets::split_ratio::{SIDE_END, SIDE_START};
+use lookin::widgets::split_ratio::Sides;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -26,7 +26,7 @@ pub const SUITE: Suite = Suite {
 
 /// What the hooks answer, changed by the cases
 struct Hooks {
-    sides: Cell<i32>,
+    sides: Cell<Option<Sides>>,
     shares: Cell<Shares>,
     def: Cell<i32>,
     fit: Cell<i32>,
@@ -41,9 +41,9 @@ struct World {
     paned: gtk4::Paned,
 }
 
-fn world(sides: i32, def: i32, fit: i32) -> World {
+fn world(sides: Sides, def: i32, fit: i32) -> World {
     let h = Rc::new(Hooks {
-        sides: Cell::new(sides),
+        sides: Cell::new(Some(sides)),
         shares: Cell::new(Shares::Even),
         def: Cell::new(def),
         fit: Cell::new(fit),
@@ -121,7 +121,7 @@ fn bar() {
     if no_display() {
         return;
     }
-    let w = world(SIDE_START | SIDE_END, 120, -1);
+    let w = world(Sides::START | Sides::END, 120, -1);
     let bar = &bar_of(&w);
     assert!(!visible(bar));
     pointer(&w, "enter");
@@ -151,7 +151,7 @@ fn bar() {
     w.menu.hide();
 
     // No bar where the hook says so
-    w.h.sides.set(-1);
+    w.h.sides.set(None);
     pointer(&w, "enter");
     assert!(!visible(bar));
     world_free(w);
@@ -161,7 +161,7 @@ fn shares() {
     if no_display() {
         return;
     }
-    let w = world(SIDE_START | SIDE_END, -1, -1);
+    let w = world(Sides::START | Sides::END, -1, -1);
     let max = max_position(&w);
     pointer(&w, "enter");
     click(button(&w, 3));
@@ -177,7 +177,7 @@ fn collapse() {
     if no_display() {
         return;
     }
-    let w = world(SIDE_START | SIDE_END, -1, -1);
+    let w = world(Sides::START | Sides::END, -1, -1);
     let before = position(&w);
     pointer(&w, "enter");
     click(button(&w, 0));
@@ -221,7 +221,7 @@ fn reset() {
     if no_display() {
         return;
     }
-    let w = world(0, 120, 200);
+    let w = world(Sides::empty(), 120, 200);
     w.menu.reset(w.paned.upcast_ref());
     assert_eq!(position(&w), 120); // the default width first
     w.h.def.set(-1);
@@ -240,7 +240,7 @@ fn reset() {
     // Not on a paned, nor where the hook says no
     w.h.calls.borrow_mut().clear();
     w.menu.reset(w.overlay.upcast_ref());
-    w.h.sides.set(-1);
+    w.h.sides.set(None);
     w.menu.reset(w.paned.upcast_ref());
     assert_eq!(*w.h.calls.borrow(), "");
     world_free(w);
@@ -250,7 +250,7 @@ fn hide_timer() {
     if no_display() {
         return;
     }
-    let w = world(SIDE_START, -1, -1);
+    let w = world(Sides::START, -1, -1);
     pointer(&w, "enter");
     let bar = &bar_of(&w);
     assert!(visible(bar));

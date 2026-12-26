@@ -26,9 +26,8 @@ const WHEEL_LINES: f64 = 3.0;
 
 // vt_screen.rs
 use crate::terminal::vt_screen::{
-    VT_ATTR_BOLD, VT_ATTR_DIM, VT_ATTR_HIDDEN, VT_ATTR_INVERSE, VT_ATTR_ITALIC, VT_ATTR_STRIKE, VT_ATTR_UNDERLINE,
-    VT_ATTR_WIDE_TAIL, VT_CHANGE_BELL, VT_CHANGE_TITLE, VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR,
-    VT_MODE_BRACKETED_PASTE, VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS,
+    VtChanges, VtModes, VT_ATTR_BOLD, VT_ATTR_DIM, VT_ATTR_HIDDEN, VT_ATTR_INVERSE, VT_ATTR_ITALIC, VT_ATTR_STRIKE,
+    VT_ATTR_UNDERLINE, VT_ATTR_WIDE_TAIL,
 };
 
 /// VTE_PROPERTY_ID_XTERM_TITLE
@@ -437,20 +436,20 @@ fn on_output(t: &Terminal, bytes: &[u8]) {
     if !reply.is_empty() {
         pty_write(t, &reply);
     }
-    if changes & VT_CHANGE_TITLE != 0 {
+    if changes.contains(VtChanges::TITLE) {
         t.emit_by_name_with_details::<()>(
             "termprop-changed",
             glib::Quark::from_str(VTE_TERMPROP_XTERM_TITLE),
             &[&VTE_TERMPROP_XTERM_TITLE],
         );
     }
-    if changes & VT_CHANGE_BELL != 0 {
+    if changes.contains(VtChanges::BELL) {
         t.error_bell();
     }
     t.queue_draw();
 }
 
-fn modes(t: &Terminal) -> u32 {
+fn modes(t: &Terminal) -> VtModes {
     t.imp().st.borrow().screen.modes()
 }
 
@@ -462,7 +461,7 @@ fn paste_text(t: &Terminal, bytes: &[u8]) {
     if bytes.is_empty() {
         return;
     }
-    let bracketed = modes(t) & VT_MODE_BRACKETED_PASTE != 0;
+    let bracketed = modes(t).contains(VtModes::BRACKETED_PASTE);
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + 12);
     if bracketed {
         out.extend_from_slice(b"\x1b[200~");
@@ -612,7 +611,7 @@ fn on_key_pressed(
         return glib::Propagation::Proceed;
     }
     let mut out: Vec<u8> = Vec::new();
-    let app_cursor = modes(t) & VT_MODE_APP_CURSOR != 0;
+    let app_cursor = modes(t).contains(VtModes::APP_CURSOR);
     let mut handled = special_key(app_cursor, keyval, mods, &mut out);
     let control = mods.contains(M::CONTROL_MASK);
     let alt = mods.contains(M::ALT_MASK);
@@ -671,7 +670,7 @@ fn im_focus_out(t: &Terminal) {
 fn on_focus_enter(t: &Terminal) {
     t.imp().st.borrow_mut().focused = true;
     im_focus_in(t);
-    if modes(t) & VT_MODE_FOCUS_EVENTS != 0 {
+    if modes(t).contains(VtModes::FOCUS_EVENTS) {
         pty_write(t, b"\x1b[I");
     }
     t.queue_draw();
@@ -680,7 +679,7 @@ fn on_focus_enter(t: &Terminal) {
 fn on_focus_leave(t: &Terminal) {
     im_focus_out(t);
     t.imp().st.borrow_mut().focused = false;
-    if modes(t) & VT_MODE_FOCUS_EVENTS != 0 {
+    if modes(t).contains(VtModes::FOCUS_EVENTS) {
         pty_write(t, b"\x1b[O");
     }
     t.queue_draw();
@@ -845,9 +844,9 @@ fn on_scroll(t: &Terminal, ctrl: &gtk4::EventControllerScroll, dy: f64) -> glib:
         return glib::Propagation::Stop;
     }
     let m = modes(t);
-    if m & VT_MODE_ALT_SCREEN != 0 {
+    if m.contains(VtModes::ALT_SCREEN) {
         // Full-screen programs (less, vim): the wheel moves their cursor
-        let app = m & VT_MODE_APP_CURSOR != 0;
+        let app = m.contains(VtModes::APP_CURSOR);
         let key: &[u8] = if lines < 0 {
             if app {
                 b"\x1bOA"
@@ -983,7 +982,7 @@ fn draw_line_text(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout,
 
 /// The cursor; returns its area for the input method (None when not drawn)
 fn draw_cursor(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout) -> Option<gdk::Rectangle> {
-    if st.screen.modes() & VT_MODE_CURSOR_HIDDEN != 0 {
+    if st.screen.modes().contains(VtModes::CURSOR_HIDDEN) {
         return None;
     }
     let (cy, cx) = st.screen.cursor();

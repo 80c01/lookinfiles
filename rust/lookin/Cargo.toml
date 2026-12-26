@@ -24,6 +24,8 @@ glib = "0.21"
 gtk4 = { version = "0.10", features = ["v4_12"] }
 gio = "0.21"
 libc = "0.2"
+# Sets of flags as types (already in the tree through glib)
+bitflags = "2"
 # libgit2 built in (no HTTPS or SSH: fetch and push run the git command), so
 # every distribution gets the same version (docs/rust.md)
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }

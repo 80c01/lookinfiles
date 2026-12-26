@@ -11,8 +11,8 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextTag, TextView, TextWindowType};
+use lookin::canvas::canvas_doc::CanvasStyles;
 use lookin::canvas::canvas_text::TextPreset;
-use lookin::canvas::canvas_text::CANVAS_TEXT_STYLE_COUNT;
 use lookin::canvas::canvas_text::*;
 
 pub const SUITE: Suite = Suite {
@@ -40,7 +40,7 @@ fn text_of(b: &TextBuffer) -> String {
     buffer_text(b, false)
 }
 
-fn styles_at(b: &TextBuffer, offset: i32) -> u32 {
+fn styles_at(b: &TextBuffer, offset: i32) -> CanvasStyles {
     canvas_text_styles_at(b, &b.iter_at_offset(offset))
 }
 
@@ -59,7 +59,7 @@ fn margin_of_line(b: &TextBuffer, line: i32) -> i32 {
 }
 
 fn style_tag(b: &TextBuffer, k: u32) -> TextTag {
-    canvas_text_style_tag(b, k).expect("a tag")
+    canvas_text_style_tag(b, CanvasStyles::from_bits_retain(1 << k)).expect("a tag")
 }
 
 fn tag_name(k: usize) -> &'static str {
@@ -71,8 +71,8 @@ fn tags() {
         return;
     }
     let b = &TextBuffer::new(None);
-    assert!(canvas_text_style_tag(b, CANVAS_TEXT_STYLE_COUNT).is_none());
-    for k in 0..CANVAS_TEXT_STYLE_COUNT {
+    assert!(canvas_text_style_tag(b, CanvasStyles::empty()).is_none());
+    for k in 0..CANVAS_TEXT_STYLE_TAGS.len() as u32 {
         let tag = style_tag(b, k);
         assert_eq!(tag.name().as_deref(), Some(tag_name(k as usize)));
         assert!(style_tag(b, k) == tag); // made once
@@ -87,7 +87,7 @@ fn tags() {
         let tag = table.lookup(&format!("indent_{level}")).expect("a tag");
         assert_eq!(tag.left_margin(), level * 24);
     }
-    assert_eq!(table.size(), CANVAS_TEXT_STYLE_COUNT as i32 + 6);
+    assert_eq!(table.size(), CANVAS_TEXT_STYLE_TAGS.len() as i32 + 6);
 }
 
 fn styles() {
@@ -96,25 +96,25 @@ fn styles() {
     }
     let b = &TextBuffer::new(None);
     b.set_text("hello world\nnext");
-    canvas_text_apply_styles(b, 0, 5, (1 << 0) | (1 << 16));
-    assert_eq!(styles_at(b, 0), (1 << 0) | (1 << 16));
-    assert_eq!(styles_at(b, 4), (1 << 0) | (1 << 16));
-    assert_eq!(styles_at(b, 5), 0);
+    canvas_text_apply_styles(b, 0, 5, CanvasStyles::BOLD | CanvasStyles::WARNING);
+    assert_eq!(styles_at(b, 0), CanvasStyles::BOLD | CanvasStyles::WARNING);
+    assert_eq!(styles_at(b, 4), CanvasStyles::BOLD | CanvasStyles::WARNING);
+    assert_eq!(styles_at(b, 5), CanvasStyles::empty());
     // Over a selection: the styles of all of it
     select_range(b, 0, 5);
-    assert_eq!(canvas_text_active_styles(b, 0), (1 << 0) | (1 << 16));
+    assert_eq!(canvas_text_active_styles(b, CanvasStyles::empty()), CanvasStyles::BOLD | CanvasStyles::WARNING);
     select_range(b, 0, 6);
-    assert_eq!(canvas_text_active_styles(b, 0), 0);
+    assert_eq!(canvas_text_active_styles(b, CanvasStyles::empty()), CanvasStyles::empty());
     // At the cursor: the previous character's, pending toggling them
     cursor_at(b, 5);
-    assert_eq!(canvas_text_active_styles(b, 0), (1 << 0) | (1 << 16));
-    assert_eq!(canvas_text_active_styles(b, 1 << 0), 1 << 16);
+    assert_eq!(canvas_text_active_styles(b, CanvasStyles::empty()), CanvasStyles::BOLD | CanvasStyles::WARNING);
+    assert_eq!(canvas_text_active_styles(b, CanvasStyles::BOLD), CanvasStyles::WARNING);
     cursor_at(b, 0);
-    assert_eq!(canvas_text_active_styles(b, 1 << 2), 1 << 2);
+    assert_eq!(canvas_text_active_styles(b, CanvasStyles::UNDERLINE), CanvasStyles::UNDERLINE);
     // Not across a line break
-    canvas_text_apply_styles(b, 11, 12, 1 << 1);
+    canvas_text_apply_styles(b, 11, 12, CanvasStyles::ITALIC);
     cursor_at(b, 12);
-    assert_eq!(canvas_text_active_styles(b, 0), 0);
+    assert_eq!(canvas_text_active_styles(b, CanvasStyles::empty()), CanvasStyles::empty());
 }
 
 fn toggle() {
@@ -123,30 +123,30 @@ fn toggle() {
     }
     let b = &TextBuffer::new(None);
     b.set_text("abcdef");
-    let mut pending: u32 = 0;
+    let mut pending = CanvasStyles::empty();
     cursor_at(b, 2);
-    canvas_text_toggle_style(b, Some(&mut pending), 1 << 1);
-    assert_eq!(pending, 1 << 1);
-    canvas_text_toggle_style(b, Some(&mut pending), 1 << 1);
-    assert_eq!(pending, 0);
-    canvas_text_toggle_style(b, None, 1 << 1); // no pending: nothing
+    canvas_text_toggle_style(b, Some(&mut pending), CanvasStyles::ITALIC);
+    assert_eq!(pending, CanvasStyles::ITALIC);
+    canvas_text_toggle_style(b, Some(&mut pending), CanvasStyles::ITALIC);
+    assert_eq!(pending, CanvasStyles::empty());
+    canvas_text_toggle_style(b, None, CanvasStyles::ITALIC); // no pending: nothing
     select_range(b, 1, 4);
-    canvas_text_toggle_style(b, Some(&mut pending), 1 << 2);
-    assert_eq!(pending, 0);
-    assert_ne!(styles_at(b, 1) & (1 << 2), 0);
-    assert_ne!(styles_at(b, 3) & (1 << 2), 0);
-    assert_eq!(styles_at(b, 4) & (1 << 2), 0);
+    canvas_text_toggle_style(b, Some(&mut pending), CanvasStyles::UNDERLINE);
+    assert_eq!(pending, CanvasStyles::empty());
+    assert!(styles_at(b, 1).contains(CanvasStyles::UNDERLINE));
+    assert!(styles_at(b, 3).contains(CanvasStyles::UNDERLINE));
+    assert!(!styles_at(b, 4).contains(CanvasStyles::UNDERLINE));
     // All of it styled: the style goes
-    canvas_text_toggle_style(b, Some(&mut pending), 1 << 2);
-    assert_eq!(styles_at(b, 1) & (1 << 2), 0);
+    canvas_text_toggle_style(b, Some(&mut pending), CanvasStyles::UNDERLINE);
+    assert!(!styles_at(b, 1).contains(CanvasStyles::UNDERLINE));
     // Partly styled: all of it gets the style
-    canvas_text_apply_styles(b, 1, 2, 1 << 3);
-    canvas_text_toggle_style(b, Some(&mut pending), 1 << 3);
-    assert_ne!(styles_at(b, 3) & (1 << 3), 0);
+    canvas_text_apply_styles(b, 1, 2, CanvasStyles::STRIKE);
+    canvas_text_toggle_style(b, Some(&mut pending), CanvasStyles::STRIKE);
+    assert!(styles_at(b, 3).contains(CanvasStyles::STRIKE));
     // Two bits: the lowest one
     select_range(b, 0, 1);
-    canvas_text_toggle_style(b, Some(&mut pending), (1 << 0) | (1 << 4));
-    assert_eq!(styles_at(b, 0), 1 << 0);
+    canvas_text_toggle_style(b, Some(&mut pending), CanvasStyles::BOLD | CanvasStyles::CODE);
+    assert_eq!(styles_at(b, 0), CanvasStyles::BOLD);
 }
 
 fn presets_indent() {
@@ -162,16 +162,16 @@ fn presets_indent() {
     canvas_text_ensure_tags(b);
     cursor_at(b, 2);
     canvas_text_apply_preset(b, TextPreset::H1);
-    assert_eq!(styles_at(b, 0), 1 << 5);
-    assert_eq!(styles_at(b, 4), 1 << 5);
-    assert_eq!(styles_at(b, 6), 0);
+    assert_eq!(styles_at(b, 0), CanvasStyles::HEADING);
+    assert_eq!(styles_at(b, 4), CanvasStyles::HEADING);
+    assert_eq!(styles_at(b, 6), CanvasStyles::empty());
     canvas_text_apply_preset(b, TextPreset::H2);
-    assert_eq!(styles_at(b, 4), 1 << 6);
+    assert_eq!(styles_at(b, 4), CanvasStyles::SUBHEADING);
     canvas_text_apply_preset(b, TextPreset::Body);
-    assert_eq!(styles_at(b, 4), 0);
+    assert_eq!(styles_at(b, 4), CanvasStyles::empty());
     cursor_at(b, 8);
     canvas_text_apply_preset(b, TextPreset::Quote);
-    assert_eq!(styles_at(b, 7), (1 << 1) | (1 << 12));
+    assert_eq!(styles_at(b, 7), CanvasStyles::ITALIC | CanvasStyles::MUTED);
     assert_eq!(margin_of_line(b, 1), 24);
     assert_eq!(margin_of_line(b, 0), 0);
     // Indent up to 6 levels and back to none
@@ -237,23 +237,24 @@ fn enter_keys() {
         assert_eq!(text_of(b), after);
     }
     // The keys
-    let mut pending: u32 = 0;
+    let mut pending = CanvasStyles::empty();
     b.set_text("x");
-    let key =
-        |p: &mut u32, k: i32, m: gdk::GdkModifierType| canvas_text_key(view, Some(p), gdk_key(k as u32), gdk_mods(m));
+    let key = |p: &mut CanvasStyles, k: i32, m: gdk::GdkModifierType| {
+        canvas_text_key(view, Some(p), gdk_key(k as u32), gdk_mods(m))
+    };
     assert!(key(&mut pending, gdk::GDK_KEY_b, gdk::GDK_CONTROL_MASK));
-    assert_eq!(pending, 1 << 0);
+    assert_eq!(pending, CanvasStyles::BOLD);
     assert!(!key(&mut pending, gdk::GDK_KEY_b, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
     assert!(!key(&mut pending, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
     assert!(key(&mut pending, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
-    assert_eq!(pending, (1 << 0) | (1 << 3));
+    assert_eq!(pending, CanvasStyles::BOLD | CanvasStyles::STRIKE);
     assert!(key(&mut pending, gdk::GDK_KEY_H, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
-    assert_eq!(pending, (1 << 0) | (1 << 3) | (1 << 7));
+    assert_eq!(pending, CanvasStyles::BOLD | CanvasStyles::STRIKE | CanvasStyles::HIGHLIGHT);
     assert!(!key(&mut pending, gdk::GDK_KEY_b, 0));
     assert!(key(&mut pending, gdk::GDK_KEY_space, gdk::GDK_CONTROL_MASK));
     assert_eq!(text_of(b), "- [ ] x");
     assert!(key(&mut pending, gdk::GDK_KEY_1, gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK));
-    assert_ne!(styles_at(b, 0) & (1 << 5), 0);
+    assert!(styles_at(b, 0).contains(CanvasStyles::HEADING));
     assert!(!key(&mut pending, gdk::GDK_KEY_Return, gdk::GDK_CONTROL_MASK));
 }
 

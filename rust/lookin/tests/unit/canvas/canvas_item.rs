@@ -160,7 +160,7 @@ fn cursor_name(w: &gtk4::Widget) -> Option<String> {
     w.cursor().and_then(|c| c.name()).map(|n| n.to_string())
 }
 
-fn styles_at(b: &gtk4::TextBuffer, offset: i32) -> u32 {
+fn styles_at(b: &gtk4::TextBuffer, offset: i32) -> CanvasStyles {
     canvas_text_styles_at(b, &b.iter_at_offset(offset))
 }
 
@@ -191,7 +191,7 @@ fn text() {
     b.centered = true;
     b.id = 7;
     b.group = 2;
-    b.add_run(0, 5, CANVAS_STYLE_BOLD);
+    b.add_run(0, 5, CanvasStyles::BOLD);
     let it = add(&p, b, 1);
     let fr = frame(&it);
     let ct = content(&it);
@@ -237,26 +237,26 @@ fn text() {
     buf.place_cursor(&buf.iter_at_offset(5));
     buf.insert_at_cursor("XY");
     assert_eq!(calls(), "change 1;change 1;"); // the text, then its style
-    assert_eq!(styles_at(&buf, 6), CANVAS_STYLE_BOLD);
+    assert_eq!(styles_at(&buf, 6), CanvasStyles::BOLD);
     // Pending styles toggle the ones of the text before
-    it.borrow_mut().pending = CANVAS_STYLE_BOLD | CANVAS_STYLE_ITALIC;
+    it.borrow_mut().pending = CanvasStyles::BOLD | CanvasStyles::ITALIC;
     buf.insert_at_cursor("z");
-    assert_eq!(styles_at(&buf, 7), CANVAS_STYLE_ITALIC);
-    assert_eq!(it.borrow().pending, 0);
-    assert_eq!(it.borrow().insert_styles, 0);
+    assert_eq!(styles_at(&buf, 7), CanvasStyles::ITALIC);
+    assert_eq!(it.borrow().pending, CanvasStyles::empty());
+    assert_eq!(it.borrow().insert_styles, CanvasStyles::empty());
     // The cursor moved: pending styles dropped
-    it.borrow_mut().pending = CANVAS_STYLE_CODE;
+    it.borrow_mut().pending = CanvasStyles::CODE;
     buf.place_cursor(&buf.iter_at_offset(0));
-    assert_eq!(it.borrow().pending, 0);
+    assert_eq!(it.borrow().pending, CanvasStyles::empty());
     // At a line start: not the style of the line before
-    canvas_text_apply_styles(&buf, 12, 15, CANVAS_STYLE_STRIKE);
+    canvas_text_apply_styles(&buf, 12, 15, CanvasStyles::STRIKE);
     let mut at = buf.iter_at_line_offset(1, 0).expect("line 1");
     buf.insert(&mut at, "q");
     let at = buf.iter_at_line_offset(1, 0).expect("line 1");
-    assert_eq!(canvas_text_styles_at(&buf, &at), 0);
+    assert_eq!(canvas_text_styles_at(&buf, &at), CanvasStyles::empty());
     // A style applied: the change called
     calls_clear();
-    canvas_text_apply_styles(&buf, 0, 2, CANVAS_STYLE_UNDERLINE);
+    canvas_text_apply_styles(&buf, 0, 2, CanvasStyles::UNDERLINE);
     assert_ne!(calls(), "");
 
     // Back as a document: the runs and the centring
@@ -274,7 +274,7 @@ fn text() {
     let r0 = back.runs[0];
     assert_eq!(r0.start, 0);
     assert_eq!(r0.end, 2);
-    assert_eq!(r0.styles, CANVAS_STYLE_BOLD | CANVAS_STYLE_UNDERLINE);
+    assert_eq!(r0.styles, CanvasStyles::BOLD | CanvasStyles::UNDERLINE);
 
     // A selection cleared
     buf.select_range(&buf.iter_at_offset(4), &buf.iter_at_offset(1));

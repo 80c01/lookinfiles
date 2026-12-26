@@ -13,10 +13,8 @@ use crate::office::pptx_build::{
     LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, MAX_LEVELS,
 };
 use crate::office::pptx_theme::{
-    add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_tint, shade, sub_c, u32_of, Attrs, B_ANCHOR,
-    B_BOTTOM, B_LEFT, B_RIGHT, B_SCALE, B_TOP, B_WRAP, LS_AFTER, LS_ALIGN, LS_BASELINE, LS_BEFORE, LS_BOLD, LS_BULLET,
-    LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL,
-    LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES,
+    add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_tint, shade, sub_c, u32_of, Attrs, BodySet,
+    LevelSet, SCHEME_NAMES,
 };
 use crate::office::slide_render::Anchor;
 use crate::office::slide_render::Geom;
@@ -328,14 +326,16 @@ impl Parse<'_> {
     }
 
     /// The colour at a place, and the flags with the bit to set
-    fn color_slot(&mut self, at: ColorAt) -> Option<(&mut u32, Option<(&mut u32, u32)>)> {
+    fn color_slot(&mut self, at: ColorAt) -> Option<(&mut u32, Option<(&mut LevelSet, LevelSet)>)> {
         let (tree, cur) = (&mut self.tree, &mut self.cur);
         match at {
             ColorAt::Bg => Some((&mut tree.bg, None)),
             ColorAt::BgEnd => Some((&mut tree.bg_end, None)),
-            ColorAt::LsColor(sh, ls) => ls_of(tree, cur, sh, ls).map(|l| (&mut l.color, Some((&mut l.set, LS_COLOR)))),
+            ColorAt::LsColor(sh, ls) => {
+                ls_of(tree, cur, sh, ls).map(|l| (&mut l.color, Some((&mut l.set, LevelSet::COLOR))))
+            }
             ColorAt::LsBullet(sh, ls) => {
-                ls_of(tree, cur, sh, ls).map(|l| (&mut l.bullet_color, Some((&mut l.set, LS_BULLET_COLOR))))
+                ls_of(tree, cur, sh, ls).map(|l| (&mut l.bullet_color, Some((&mut l.set, LevelSet::BULLET_COLOR))))
             }
             ColorAt::Fill(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.fill, None)),
             ColorAt::FillEnd(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.fill_end, None)),
@@ -420,29 +420,29 @@ impl Parse<'_> {
             b"latin" => {
                 if let Some(font) = theme_font(theme, a.get(b"typeface")) {
                     ls.font = Some(font);
-                    ls.set |= LS_FONT;
+                    ls.set |= LevelSet::FONT;
                 }
             }
             b"buNone" => {
                 ls.bullet = None;
-                ls.set |= LS_BULLET;
+                ls.set |= LevelSet::BULLET;
             }
             b"buChar" => {
                 ls.bullet = a.get(b"char").map(<[u8]>::to_vec);
-                ls.set |= LS_BULLET;
+                ls.set |= LevelSet::BULLET;
             }
             b"buAutoNum" => {
                 let ty = a.get(b"type").unwrap_or(b"arabicPeriod");
                 ls.bullet = Some([b"#", ty].concat());
-                ls.set |= LS_BULLET;
+                ls.set |= LevelSet::BULLET;
             }
             b"buFont" => {
                 ls.bullet_font = theme_font(theme, a.get(b"typeface"));
-                ls.set |= LS_BULLET_FONT;
+                ls.set |= LevelSet::BULLET_FONT;
             }
             b"buSzPct" => {
                 ls.bullet_scale = a.num(b"val", 100000.0) / 100000.0;
-                ls.set |= LS_BULLET_SCALE;
+                ls.set |= LevelSet::BULLET_SCALE;
             }
             b"spcPts" | b"spcPct" => {
                 let pts = local == b"spcPts";
@@ -450,15 +450,15 @@ impl Parse<'_> {
                 match &up1[..] {
                     b"spcBef" => {
                         ls.before = if pts { v } else { -v };
-                        ls.set |= LS_BEFORE;
+                        ls.set |= LevelSet::BEFORE;
                     }
                     b"spcAft" => {
                         ls.after = if pts { v } else { -v };
-                        ls.set |= LS_AFTER;
+                        ls.set |= LevelSet::AFTER;
                     }
                     b"lnSpc" if !pts => {
                         ls.line = v;
-                        ls.set |= LS_LINE;
+                        ls.set |= LevelSet::LINE;
                     }
                     _ => {}
                 }
@@ -518,13 +518,13 @@ impl Parse<'_> {
                 b"b" => Anchor::Bottom,
                 _ => Anchor::Top,
             };
-            b.set |= B_ANCHOR;
+            b.set |= BodySet::ANCHOR;
         }
         for (key, bit, field) in [
-            (&b"lIns"[..], B_LEFT, &mut b.left),
-            (b"tIns", B_TOP, &mut b.top),
-            (b"rIns", B_RIGHT, &mut b.right),
-            (b"bIns", B_BOTTOM, &mut b.bottom),
+            (&b"lIns"[..], BodySet::LEFT, &mut b.left),
+            (b"tIns", BodySet::TOP, &mut b.top),
+            (b"rIns", BodySet::RIGHT, &mut b.right),
+            (b"bIns", BodySet::BOTTOM, &mut b.bottom),
         ] {
             if let Some(v) = a.strtod(key) {
                 *field = v / EMU_PER_PT;
@@ -533,7 +533,7 @@ impl Parse<'_> {
         }
         if let Some(v) = a.get(b"wrap") {
             b.no_wrap = v == b"none";
-            b.set |= B_WRAP;
+            b.set |= BodySet::WRAP;
         }
     }
 
@@ -791,7 +791,7 @@ impl Parse<'_> {
             b"normAutofit" if self.cell.is_none() => {
                 let b = &mut self.cur().body;
                 b.font_scale = a.num(b"fontScale", 100000.0) / 100000.0;
-                b.set |= B_SCALE;
+                b.set |= BodySet::SCALE;
             }
             b"p" if self.up(1) == b"txBody" => {
                 let para = self.push_para();
@@ -886,11 +886,11 @@ fn decodable_picture(part: &[u8]) -> bool {
 fn start_paragraph_props(ls: &mut LevelStyle, a: Attrs) {
     if let Some(v) = a.strtod(b"marL") {
         ls.marl = v / EMU_PER_PT;
-        ls.set |= LS_MARL;
+        ls.set |= LevelSet::MARL;
     }
     if let Some(v) = a.strtod(b"indent") {
         ls.indent = v / EMU_PER_PT;
-        ls.set |= LS_INDENT;
+        ls.set |= LevelSet::INDENT;
     }
     if let Some(v) = a.get(b"algn") {
         ls.align = match v {
@@ -899,7 +899,7 @@ fn start_paragraph_props(ls: &mut LevelStyle, a: Attrs) {
             b"just" | b"dist" => Align::Justify,
             _ => Align::Left,
         };
-        ls.set |= LS_ALIGN;
+        ls.set |= LevelSet::ALIGN;
     }
 }
 
@@ -907,23 +907,23 @@ fn start_paragraph_props(ls: &mut LevelStyle, a: Attrs) {
 fn start_run_props(ls: &mut LevelStyle, a: Attrs) {
     if let Some(v) = a.strtod(b"sz") {
         ls.size = v / 100.0;
-        ls.set |= LS_SIZE;
+        ls.set |= LevelSet::SIZE;
     }
     if let Some(v) = a.get(b"b") {
         ls.bold = matches!(v, b"1" | b"true");
-        ls.set |= LS_BOLD;
+        ls.set |= LevelSet::BOLD;
     }
     if let Some(v) = a.get(b"i") {
         ls.italic = matches!(v, b"1" | b"true");
-        ls.set |= LS_ITALIC;
+        ls.set |= LevelSet::ITALIC;
     }
     if let Some(v) = a.get(b"u") {
         ls.underline = v != b"none";
-        ls.set |= LS_UNDERLINE;
+        ls.set |= LevelSet::UNDERLINE;
     }
     if let Some(v) = a.get(b"strike") {
         ls.strike = v != b"noStrike";
-        ls.set |= LS_STRIKE;
+        ls.set |= LevelSet::STRIKE;
     }
     if let Some(b) = a.strtod(b"baseline") {
         ls.baseline = if b > 0.0 {
@@ -933,7 +933,7 @@ fn start_run_props(ls: &mut LevelStyle, a: Attrs) {
         } else {
             0
         };
-        ls.set |= LS_BASELINE;
+        ls.set |= LevelSet::BASELINE;
     }
 }
 

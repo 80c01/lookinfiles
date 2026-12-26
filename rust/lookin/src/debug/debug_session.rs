@@ -53,9 +53,7 @@ use crate::jupyter::ipynb_python;
 use crate::tasks::task_run::task_run_build_then;
 use crate::tasks::task_run::TaskOutcome;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use crate::widgets::diff_gutter::{
-    self, DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT, DIFF_GUTTER_MARK_UNVERIFIED,
-};
+use crate::widgets::diff_gutter::{self, DebugMarks};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
@@ -287,21 +285,21 @@ fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
     }
 }
 
-fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: i32) -> u32 {
+fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: i32) -> DebugMarks {
     let buffer = view.buffer();
     attach_buffer(s, &buffer);
-    let mut marks: u32 = 0;
+    let mut marks = DebugMarks::empty();
     for bp in s.breakpoints.borrow().iter() {
         if !bp.in_buffer(&buffer) || bp.line_now() != line + 1 {
             continue;
         }
-        marks |= DIFF_GUTTER_MARK_BREAKPOINT;
+        marks |= DebugMarks::BREAKPOINT;
         if !bp.verified {
-            marks |= DIFF_GUTTER_MARK_UNVERIFIED;
+            marks |= DebugMarks::UNVERIFIED;
         }
     }
     if s.cur_buffer.upgrade().as_ref() == Some(&buffer) && s.cur_line.get() == line + 1 {
-        marks |= DIFF_GUTTER_MARK_CURRENT;
+        marks |= DebugMarks::CURRENT;
     }
     marks
 }
@@ -889,7 +887,7 @@ pub fn debug_init(app: App) {
     let marks: diff_gutter::LineFunc = Rc::new(glib::clone!(
         #[strong]
         weak,
-        move |view, line| weak.upgrade().map_or(0, |s| gutter_marks(&s, view, line))
+        move |view, line| weak.upgrade().map_or(DebugMarks::empty(), |s| gutter_marks(&s, view, line))
     ));
     let click: diff_gutter::ClickFunc = Rc::new(move |view, line| {
         if let Some(s) = weak.upgrade() {

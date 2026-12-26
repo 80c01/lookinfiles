@@ -165,7 +165,7 @@ fn current_text(p: &CanvasPage) -> Option<(CanvasItemRef, gtk::TextBuffer)> {
     Some((it, buffer))
 }
 
-fn on_format_style(p: &CanvasPage, style_flag: u32) {
+fn on_format_style(p: &CanvasPage, style_flag: CanvasStyles) {
     if let Some((it, buffer)) = current_text(p) {
         // (the pending styles kept apart: the buffer emits signals)
         let before = it.borrow().pending;

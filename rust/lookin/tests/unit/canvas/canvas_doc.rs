@@ -65,15 +65,15 @@ fn runs_merge() {
     let mut doc = Doc::new();
     let b = doc.add_text(0, 0, 0, "héllo world");
     assert!(b.w > 0);
-    b.add_run(0, 5, CANVAS_STYLE_BOLD);
-    b.add_run(3, 8, CANVAS_STYLE_ITALIC);
-    b.add_run(20, 30, CANVAS_STYLE_BOLD); // out of the text: ignored
-    b.add_run(2, 2, CANVAS_STYLE_BOLD); // empty: ignored
+    b.add_run(0, 5, CanvasStyles::BOLD);
+    b.add_run(3, 8, CanvasStyles::ITALIC);
+    b.add_run(20, 30, CanvasStyles::BOLD); // out of the text: ignored
+    b.add_run(2, 2, CanvasStyles::BOLD); // empty: ignored
     assert_eq!(b.runs.len(), 3);
     assert_eq!(run_at(b, 0).start, 0);
     assert_eq!(run_at(b, 0).end, 3);
-    assert_eq!(run_at(b, 0).styles, CANVAS_STYLE_BOLD);
-    assert_eq!(run_at(b, 1).styles, CANVAS_STYLE_BOLD | CANVAS_STYLE_ITALIC);
+    assert_eq!(run_at(b, 0).styles, CanvasStyles::BOLD);
+    assert_eq!(run_at(b, 1).styles, CanvasStyles::BOLD | CanvasStyles::ITALIC);
     assert_eq!(run_at(b, 2).start, 5);
     assert_eq!(run_at(b, 2).end, 8);
 }
@@ -81,8 +81,8 @@ fn runs_merge() {
 fn xml_round_trip() {
     let mut doc = Doc::new();
     let t = doc.add_text(40, 60, 320, "Agenda <today> & é\nline 2");
-    t.add_run(0, 6, CANVAS_STYLE_HEADING | CANVAS_STYLE_BOLD);
-    t.add_run(17, 18, CANVAS_STYLE_CODE);
+    t.add_run(0, 6, CanvasStyles::HEADING | CanvasStyles::BOLD);
+    t.add_run(17, 18, CanvasStyles::CODE);
     t.centered = true;
     doc.add_image(400, 60, 480, 300, "media/0001.png");
 
@@ -103,7 +103,7 @@ fn xml_round_trip() {
     assert!(bt.centered);
     assert_eq!(bt.runs.len(), 2);
     assert_eq!(run_at(bt, 1).start, 17);
-    assert_eq!(run_at(bt, 1).styles, CANVAS_STYLE_CODE);
+    assert_eq!(run_at(bt, 1).styles, CanvasStyles::CODE);
     let bi = &back.blocks[1];
     assert_eq!(bi.kind, BlockKind::Image);
     assert_eq!(bi.h, 300);
@@ -281,7 +281,7 @@ fn create_delete() {
     assert_eq!(doc.blocks.len(), 1);
     let b = &doc.blocks[0];
     assert_eq!(Some(b.text.as_str()), Some("Plan"));
-    assert_eq!(run_at(b, 0).styles, CANVAS_STYLE_HEADING);
+    assert_eq!(run_at(b, 0).styles, CanvasStyles::HEADING);
 
     let media = dir.join(media_dir());
     std::fs::create_dir_all(&media).unwrap();
@@ -338,9 +338,9 @@ fn markdown() {
     let mut doc = Doc::new();
     doc.add_image(0, 200, 10, 10, "media/0001.png");
     let t = doc.add_text(300, 0, 100, "Title\nsome bold and code");
-    t.add_run(0, 5, CANVAS_STYLE_HEADING);
-    t.add_run(11, 15, CANVAS_STYLE_BOLD | CANVAS_STYLE_ITALIC);
-    t.add_run(20, 24, CANVAS_STYLE_CODE);
+    t.add_run(0, 5, CanvasStyles::HEADING);
+    t.add_run(11, 15, CanvasStyles::BOLD | CanvasStyles::ITALIC);
+    t.add_run(20, 24, CanvasStyles::CODE);
     doc.add_text(0, 0, 100, "left");
     doc.add_text(0, 100, 100, ""); // empty box: skipped
 

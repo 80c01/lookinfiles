@@ -3,35 +3,34 @@
 
 #![forbid(unsafe_code)]
 
+use super::CanvasStyles;
 use super::{at_char, char_len, clamp, CanvasBlock, CanvasDoc, CANVAS_EXT};
-use super::{
-    CANVAS_STYLE_BOLD as STYLE_BOLD, CANVAS_STYLE_CODE as STYLE_CODE, CANVAS_STYLE_HEADING as STYLE_HEADING,
-    CANVAS_STYLE_HIGHLIGHT as STYLE_HIGHLIGHT, CANVAS_STYLE_ITALIC as STYLE_ITALIC,
-    CANVAS_STYLE_STRIKE as STYLE_STRIKE, CANVAS_STYLE_SUBHEADING as STYLE_SUBHEADING,
-};
 use crate::canvas::canvas_doc::BlockKind;
 use gtk4::glib::Error;
 use std::path::{Path, PathBuf};
 
 /// One line of a styled segment, wrapped in the Markdown markers of its styles
-fn append_md_line(out: &mut Vec<u8>, line: &[u8], styles: u32, line_start: bool) {
+fn append_md_line(out: &mut Vec<u8>, line: &[u8], styles: CanvasStyles, line_start: bool) {
     if line.is_empty() {
         return;
     }
     if line_start {
-        if styles & STYLE_HEADING != 0 {
+        if styles.contains(CanvasStyles::HEADING) {
             out.extend_from_slice(b"# ");
-        } else if styles & STYLE_SUBHEADING != 0 {
+        } else if styles.contains(CanvasStyles::SUBHEADING) {
             out.extend_from_slice(b"## ");
         }
     }
-    let code = styles & STYLE_CODE != 0;
+    let code = styles.contains(CanvasStyles::CODE);
     let mut marks = Vec::new();
     if !code {
-        for (bit, mark) in
-            [(STYLE_BOLD, &b"**"[..]), (STYLE_ITALIC, b"*"), (STYLE_STRIKE, b"~~"), (STYLE_HIGHLIGHT, b"==")]
-        {
-            if styles & bit != 0 {
+        for (bit, mark) in [
+            (CanvasStyles::BOLD, &b"**"[..]),
+            (CanvasStyles::ITALIC, b"*"),
+            (CanvasStyles::STRIKE, b"~~"),
+            (CanvasStyles::HIGHLIGHT, b"=="),
+        ] {
+            if styles.contains(bit) {
                 marks.extend_from_slice(mark);
             }
         }
@@ -45,7 +44,7 @@ fn append_md_line(out: &mut Vec<u8>, line: &[u8], styles: u32, line_start: bool)
     out.extend_from_slice(open);
 }
 
-fn append_md_segment(out: &mut Vec<u8>, seg: &[u8], styles: u32) {
+fn append_md_segment(out: &mut Vec<u8>, seg: &[u8], styles: CanvasStyles) {
     let mut p = 0;
     while p < seg.len() {
         let nl = seg[p..].iter().position(|&c| c == b'\n').map(|i| p + i);
@@ -73,7 +72,7 @@ fn append_md_text(out: &mut Vec<u8>, b: &CanvasBlock) {
         let r = runs.get(i);
         let start = r.map_or(len, |r| clamp(r.start, pos, len));
         let end = r.map_or(len, |r| clamp(r.end, start, len));
-        append_md_segment(out, seg(pos, start), 0);
+        append_md_segment(out, seg(pos, start), CanvasStyles::empty());
         if let Some(r) = r {
             append_md_segment(out, seg(start, end), r.styles);
         }
@@ -178,7 +177,7 @@ mod tests {
     #[test]
     fn heading_lines() {
         let mut md = Vec::new();
-        append_md_segment(&mut md, b"a\nb", STYLE_BOLD | STYLE_HEADING);
+        append_md_segment(&mut md, b"a\nb", CanvasStyles::BOLD | CanvasStyles::HEADING);
         assert_eq!(md, b"# **a**\n# **b**");
     }
 }

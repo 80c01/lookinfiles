@@ -3,6 +3,7 @@
 //! checkboxes, and the keys of a text box.
 #![forbid(unsafe_code)]
 
+use crate::canvas::canvas_doc::CanvasStyles;
 use crate::markup::html_tags::{tag_make, TagVal};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
@@ -19,28 +20,15 @@ pub enum TextPreset {
     Quote,
 }
 
-/// Number of style tags recognized in CanvasStyle bit order
-pub const CANVAS_TEXT_STYLE_COUNT: u32 = 17;
-
-// CanvasStyle bits of the keys
-const STYLE_BOLD: u32 = 1 << 0;
-const STYLE_ITALIC: u32 = 1 << 1;
-const STYLE_UNDERLINE: u32 = 1 << 2;
-const STYLE_STRIKE: u32 = 1 << 3;
-const STYLE_CODE: u32 = 1 << 4;
-const STYLE_HIGHLIGHT: u32 = 1 << 7;
-
-// TextPreset
-
 // fonts.rs
 use crate::theme::fonts::{FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_SMALL};
 
 // Pango values
 use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
-const STYLE_ITALIC_P: i32 = 2;
+const STYLE_ITALIC: i32 = 2;
 use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 
-/// Tag names in bit order
+/// Tag names, in the order of CanvasStyles
 pub const CANVAS_TEXT_STYLE_TAGS: [&str; 17] = [
     "b",
     "i",
@@ -85,37 +73,35 @@ fn line_end_of(iter: &TextIter) -> TextIter {
     end
 }
 
-/// Get the GtkTextTag for the given bit index (0..CANVAS_TEXT_STYLE_COUNT-1)
-pub fn canvas_text_style_tag(buffer: &TextBuffer, bit_index: u32) -> Option<TextTag> {
-    if bit_index >= CANVAS_TEXT_STYLE_COUNT {
-        return None;
-    }
-    let name = CANVAS_TEXT_STYLE_TAGS[bit_index as usize];
+/// The tag of a style (None: not one style)
+pub fn canvas_text_style_tag(buffer: &TextBuffer, style: CanvasStyles) -> Option<TextTag> {
+    let index = CanvasStyles::all().iter().position(|s| s == style)?;
+    let name = CANVAS_TEXT_STYLE_TAGS[index];
     // text_tag_ensure(): the tag of the table when there is one
     if let Some(tag) = lookup(buffer, name) {
         return Some(tag);
     }
     let ensure = |props: &[(&str, TagVal)]| Some(tag_make(buffer, name, true, props));
-    match bit_index {
-        0 => ensure(&[("weight", I(WEIGHT_BOLD))]),
-        1 => ensure(&[("style", I(STYLE_ITALIC_P))]),
-        2 => ensure(&[("underline", I(UNDERLINE_SINGLE))]),
-        3 => ensure(&[("strikethrough", I(1))]),
-        4 => {
+    match style {
+        CanvasStyles::BOLD => ensure(&[("weight", I(WEIGHT_BOLD))]),
+        CanvasStyles::ITALIC => ensure(&[("style", I(STYLE_ITALIC))]),
+        CanvasStyles::UNDERLINE => ensure(&[("underline", I(UNDERLINE_SINGLE))]),
+        CanvasStyles::STRIKE => ensure(&[("strikethrough", I(1))]),
+        CanvasStyles::CODE => {
             ensure(&[("family", S("@font_code")), ("background", S("@bg_code_inline")), ("scale", D(FONT_SCALE_CODE))])
         }
-        5 => ensure(&[("weight", I(WEIGHT_BOLD)), ("scale", D(FONT_SCALE_H1))]),
-        6 => ensure(&[("weight", I(WEIGHT_BOLD)), ("scale", D(FONT_SCALE_H2))]),
-        7 => ensure(&[("background", S("@highlight")), ("foreground", S("@highlight_fg"))]),
-        8 => ensure(&[("family", S("@font_serif"))]),
-        9 => ensure(&[("family", S("@font_code"))]),
-        10 => ensure(&[("scale", D(FONT_SCALE_SMALL))]),
-        11 => ensure(&[("scale", D(FONT_SCALE_H3))]),
-        12 => ensure(&[("foreground", S("@fg_subtle"))]),
-        13 => ensure(&[("foreground", S("@accent"))]),
-        14 => ensure(&[("foreground", S("@error"))]),
-        15 => ensure(&[("foreground", S("@success"))]),
-        16 => ensure(&[("foreground", S("@warning"))]),
+        CanvasStyles::HEADING => ensure(&[("weight", I(WEIGHT_BOLD)), ("scale", D(FONT_SCALE_H1))]),
+        CanvasStyles::SUBHEADING => ensure(&[("weight", I(WEIGHT_BOLD)), ("scale", D(FONT_SCALE_H2))]),
+        CanvasStyles::HIGHLIGHT => ensure(&[("background", S("@highlight")), ("foreground", S("@highlight_fg"))]),
+        CanvasStyles::SERIF => ensure(&[("family", S("@font_serif"))]),
+        CanvasStyles::MONO => ensure(&[("family", S("@font_code"))]),
+        CanvasStyles::SMALL => ensure(&[("scale", D(FONT_SCALE_SMALL))]),
+        CanvasStyles::LARGE => ensure(&[("scale", D(FONT_SCALE_H3))]),
+        CanvasStyles::MUTED => ensure(&[("foreground", S("@fg_subtle"))]),
+        CanvasStyles::ACCENT => ensure(&[("foreground", S("@accent"))]),
+        CanvasStyles::DANGER => ensure(&[("foreground", S("@error"))]),
+        CanvasStyles::SUCCESS => ensure(&[("foreground", S("@success"))]),
+        CanvasStyles::WARNING => ensure(&[("foreground", S("@warning"))]),
         _ => None,
     }
 }
@@ -126,8 +112,8 @@ fn indent_name(level: i32) -> String {
 
 /// Ensure all font/color/weight tags exist on the buffer
 pub fn canvas_text_ensure_tags(buffer: &TextBuffer) {
-    for k in 0..CANVAS_TEXT_STYLE_COUNT {
-        canvas_text_style_tag(buffer, k);
+    for style in CanvasStyles::all() {
+        canvas_text_style_tag(buffer, style);
     }
     for level in 1..=6 {
         let name = indent_name(level);
@@ -137,26 +123,23 @@ pub fn canvas_text_ensure_tags(buffer: &TextBuffer) {
     }
 }
 
-/// Bitmask of CanvasStyle flags active at iter
-pub fn canvas_text_styles_at(buffer: &TextBuffer, iter: &TextIter) -> u32 {
-    let mut styles = 0;
-    for k in 0..CANVAS_TEXT_STYLE_COUNT {
-        if canvas_text_style_tag(buffer, k).is_some_and(|tag| iter.has_tag(&tag)) {
-            styles |= 1 << k;
+/// The styles at iter
+pub fn canvas_text_styles_at(buffer: &TextBuffer, iter: &TextIter) -> CanvasStyles {
+    let mut styles = CanvasStyles::empty();
+    for style in CanvasStyles::all() {
+        if canvas_text_style_tag(buffer, style).is_some_and(|tag| iter.has_tag(&tag)) {
+            styles |= style;
         }
     }
     styles
 }
 
-/// Apply styles bitmask to range [start, end)
-pub fn canvas_text_apply_styles(buffer: &TextBuffer, start: i32, end: i32, styles: u32) {
-    for k in 0..CANVAS_TEXT_STYLE_COUNT {
-        if styles & (1 << k) == 0 {
-            continue;
-        }
+/// Apply styles to the range [start, end)
+pub fn canvas_text_apply_styles(buffer: &TextBuffer, start: i32, end: i32, styles: CanvasStyles) {
+    for style in styles {
         let s = buffer.iter_at_offset(start);
         let e = buffer.iter_at_offset(end);
-        if let Some(tag) = canvas_text_style_tag(buffer, k) {
+        if let Some(tag) = canvas_text_style_tag(buffer, style) {
             buffer.apply_tag(&tag, &s, &e);
         }
     }
@@ -164,17 +147,17 @@ pub fn canvas_text_apply_styles(buffer: &TextBuffer, start: i32, end: i32, style
 
 /// Styles the format bar shows as on: those over the whole selection, or
 /// those of the text typed next at the cursor (pending toggles them)
-pub fn canvas_text_active_styles(buffer: &TextBuffer, pending: u32) -> u32 {
-    let mut styles = 0;
+pub fn canvas_text_active_styles(buffer: &TextBuffer, pending: CanvasStyles) -> CanvasStyles {
+    let mut styles = CanvasStyles::empty();
     if let Some((s, e)) = buffer.selection_bounds() {
-        for k in 0..CANVAS_TEXT_STYLE_COUNT {
-            let Some(tag) = canvas_text_style_tag(buffer, k) else { continue };
+        for style in CanvasStyles::all() {
+            let Some(tag) = canvas_text_style_tag(buffer, style) else { continue };
             if !s.has_tag(&tag) {
                 continue;
             }
             let mut t = s;
             if !t.forward_to_tag_toggle(Some(&tag)) || t >= e {
-                styles |= 1 << k;
+                styles |= style;
             }
         }
         return styles;
@@ -188,16 +171,15 @@ pub fn canvas_text_active_styles(buffer: &TextBuffer, pending: u32) -> u32 {
 }
 
 /// Toggle a style bit on the current selection or update pending styles
-pub fn canvas_text_toggle_style(buffer: &TextBuffer, pending: Option<&mut u32>, style: u32) {
-    // g_bit_nth_lsf(style, -1): the lowest bit set, -1 when none
-    let k = if style == 0 { u32::MAX } else { style.trailing_zeros() };
+pub fn canvas_text_toggle_style(buffer: &TextBuffer, pending: Option<&mut CanvasStyles>, style: CanvasStyles) {
     let Some((s, e)) = buffer.selection_bounds() else {
         if let Some(pending) = pending {
             *pending ^= style;
         }
         return;
     };
-    let Some(tag) = canvas_text_style_tag(buffer, k) else { return };
+    // (the first one of several)
+    let Some(tag) = style.iter().next().and_then(|style| canvas_text_style_tag(buffer, style)) else { return };
     let mut all = true;
     let mut i = s;
     while i < e {
@@ -223,12 +205,12 @@ pub fn canvas_text_apply_preset(buffer: &TextBuffer, preset: TextPreset) {
         let e = line_end_of(&s);
         (s, e)
     });
-    let h1 = canvas_text_style_tag(buffer, 5);
-    let h2 = canvas_text_style_tag(buffer, 6);
-    let mark = canvas_text_style_tag(buffer, 7);
-    let code = canvas_text_style_tag(buffer, 4);
-    let muted = canvas_text_style_tag(buffer, 12);
-    let italic = canvas_text_style_tag(buffer, 1);
+    let h1 = canvas_text_style_tag(buffer, CanvasStyles::HEADING);
+    let h2 = canvas_text_style_tag(buffer, CanvasStyles::SUBHEADING);
+    let mark = canvas_text_style_tag(buffer, CanvasStyles::HIGHLIGHT);
+    let code = canvas_text_style_tag(buffer, CanvasStyles::CODE);
+    let muted = canvas_text_style_tag(buffer, CanvasStyles::MUTED);
+    let italic = canvas_text_style_tag(buffer, CanvasStyles::ITALIC);
     for t in [&h1, &h2, &mark, &code, &muted, &italic].into_iter().flatten() {
         buffer.remove_tag(t, &s, &e);
     }
@@ -432,7 +414,7 @@ pub fn canvas_text_handle_enter(view: &TextView) -> bool {
 /// (checkbox), Ctrl+Alt+1 / 2 / 0 / Q (paragraph style), Ctrl+B / I / U / E
 /// / H, Ctrl+Shift+S (text styles; pending: the styles of the text typed
 /// next). Returns true if the key was used.
-pub fn canvas_text_key(view: &TextView, pending: Option<&mut u32>, keyval: Key, state: ModifierType) -> bool {
+pub fn canvas_text_key(view: &TextView, pending: Option<&mut CanvasStyles>, keyval: Key, state: ModifierType) -> bool {
     let buffer = view.buffer();
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     let shift = state.contains(ModifierType::SHIFT_MASK);
@@ -464,45 +446,16 @@ pub fn canvas_text_key(view: &TextView, pending: Option<&mut u32>, keyval: Key, 
     if !ctrl {
         return false;
     }
-    let either = |a: Key, b: Key| k == a || k == b;
-    let style = if either(Key::b, Key::B) {
-        if shift || alt {
-            0
-        } else {
-            STYLE_BOLD
-        }
-    } else if either(Key::i, Key::I) {
-        if shift || alt {
-            0
-        } else {
-            STYLE_ITALIC
-        }
-    } else if either(Key::u, Key::U) {
-        if shift || alt {
-            0
-        } else {
-            STYLE_UNDERLINE
-        }
-    } else if either(Key::s, Key::S) {
-        if shift && !alt {
-            STYLE_STRIKE
-        } else {
-            0
-        }
-    } else if either(Key::e, Key::E) {
-        if shift || alt {
-            0
-        } else {
-            STYLE_CODE
-        }
-    } else if either(Key::h, Key::H) {
-        STYLE_HIGHLIGHT
-    } else {
-        0
+    let plain = !shift && !alt;
+    let style = match k {
+        Key::b | Key::B if plain => CanvasStyles::BOLD,
+        Key::i | Key::I if plain => CanvasStyles::ITALIC,
+        Key::u | Key::U if plain => CanvasStyles::UNDERLINE,
+        Key::s | Key::S if shift && !alt => CanvasStyles::STRIKE,
+        Key::e | Key::E if plain => CanvasStyles::CODE,
+        Key::h | Key::H => CanvasStyles::HIGHLIGHT,
+        _ => return false,
     };
-    if style == 0 {
-        return false;
-    }
     canvas_text_toggle_style(&buffer, pending, style);
     true
 }

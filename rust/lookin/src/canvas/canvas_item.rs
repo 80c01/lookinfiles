@@ -364,8 +364,7 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
     let w = it.clone();
     buf.connect_insert_text(move |_, _, _| {
         if let Some(mut i) = w.upgrade().as_ref().and_then(|it| it.try_borrow_mut().ok()) {
-            i.insert_styles = i.pending;
-            i.pending = 0;
+            i.insert_styles = std::mem::take(&mut i.pending);
         }
     });
     let w = it.clone();
@@ -377,7 +376,7 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
         let end = location.offset();
         let inserted = if len < 0 { text } else { text.get(..len as usize).unwrap_or(text) };
         let start = end - inserted.chars().count() as i32;
-        let mut styles = 0;
+        let mut styles = CanvasStyles::empty();
         if start > 0 {
             let prev = buffer.iter_at_offset(start - 1);
             if prev.char() != '\n' {
@@ -385,10 +384,9 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
             }
         }
         if let Some(mut i) = w.upgrade().as_ref().and_then(|it| it.try_borrow_mut().ok()) {
-            styles ^= i.insert_styles;
-            i.insert_styles = 0;
+            styles ^= std::mem::take(&mut i.insert_styles);
         }
-        if styles != 0 {
+        if !styles.is_empty() {
             canvas_text_apply_styles(&buffer, start, end, styles);
         }
         // The caller's iterator made valid again, at the end of the text
@@ -407,7 +405,7 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
     buf.connect_mark_set(move |buffer, _, mark| {
         if *mark == buffer.get_insert() {
             if let Some(mut i) = w.upgrade().as_ref().and_then(|it| it.try_borrow_mut().ok()) {
-                i.pending = 0;
+                i.pending = CanvasStyles::empty();
             }
         }
     });

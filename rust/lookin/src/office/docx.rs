@@ -12,7 +12,7 @@ use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup};
 use crate::office::docx_styles::{
     docx_numbering_label, docx_numbering_read, docx_para_property, docx_para_props_merge, docx_para_props_to_para,
     docx_run_property, docx_run_props_merge, docx_run_props_to_run, docx_styles_para, docx_styles_read,
-    docx_styles_run, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles, PP_LEVEL, PP_NUM,
+    docx_styles_run, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles, ParaSet,
 };
 use crate::preview::preview_doc::{symbol_text, OwnedDoc};
 
@@ -259,8 +259,8 @@ impl<'a> DocParse<'a> {
     fn end_paragraph(&mut self) {
         self.in_p = false;
         let mut eff = docx_styles_para(self.styles, self.p_style.as_deref());
-        let num_id = if self.p_direct.set & PP_NUM != 0 { self.p_direct.num_id } else { eff.num_id };
-        let ilvl = if self.p_direct.set & PP_LEVEL != 0 { self.p_direct.ilvl } else { eff.ilvl };
+        let num_id = if self.p_direct.set.contains(ParaSet::NUM) { self.p_direct.num_id } else { eff.num_id };
+        let ilvl = if self.p_direct.set.contains(ParaSet::LEVEL) { self.p_direct.ilvl } else { eff.ilvl };
         let mut label_props = docx_styles_run(self.styles, self.p_style.as_deref(), None);
         let label =
             if num_id > 0 { docx_numbering_label(self.num, num_id, ilvl, &mut eff, &mut label_props) } else { None };

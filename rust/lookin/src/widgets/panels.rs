@@ -20,7 +20,7 @@ use crate::core::nav_keys::NavStyle;
 use crate::core::view_modes::EditorMode;
 use crate::gtk_glue::{adopt, set_paned_frac_data};
 use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
-use crate::widgets::split_ratio::{split_ratio_fit, Shares, SIDE_DEFAULT_WIDTH, SIDE_END, SIDE_MAX_SHARE, SIDE_START};
+use crate::widgets::split_ratio::{split_ratio_fit, Shares, Sides, SIDE_DEFAULT_WIDTH, SIDE_MAX_SHARE};
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::{Cell, RefCell};
@@ -404,21 +404,21 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
 /// panel): the preview / editor split collapses the editor only, the
 /// explorer split the right side only, the terminal split the top (or
 /// left) side only
-fn split_menu_sides(paned: &gtk4::Paned, app: App) -> i32 {
+fn split_menu_sides(paned: &gtk4::Paned, app: App) -> Option<Sides> {
     if panels_resizing(app) {
-        return -1;
+        return None;
     }
     if app.editor_paned.is(paned) {
         let editor_first = current_layout(app).is_some_and(|ws| ws.editor_first.get());
-        return if editor_first { SIDE_START } else { SIDE_END };
+        return Some(if editor_first { Sides::START } else { Sides::END });
     }
     if app.main_paned.is(paned) {
-        return SIDE_END; // the explorer is the start side
+        return Some(Sides::END); // the explorer is the start side
     }
     if app.right_paned.is(paned) {
-        return SIDE_START; // the terminal panel is the end side
+        return Some(Sides::START); // the terminal panel is the end side
     }
-    SIDE_START | SIDE_END
+    Some(Sides::START | Sides::END)
 }
 
 /// The explorer is a side panel: an absolute default width, fitted, or a half

@@ -44,7 +44,7 @@ fn log(s: String) {
 /// Callbacks logging what they get and tag
 fn cbs(tag: isize) -> CanvasFormatBarCallbacks {
     CanvasFormatBarCallbacks {
-        on_style: Box::new(move |flag| log(format!("style {flag} {tag};"))),
+        on_style: Box::new(move |flag| log(format!("style {} {tag};", flag.bits()))),
         on_preset: Box::new(move |preset| log(format!("preset {preset:?} {tag};"))),
         on_list: Box::new(move |p| log(format!("list [{p}] {tag};"))),
         on_indent: Box::new(move |step| log(format!("indent {step} {tag};"))),
@@ -152,29 +152,29 @@ fn callbacks() {
     click(by_tip(w, "Strikethrough (Ctrl+Shift+S)"));
     assert_eq!(calls(), "style 1 7;style 2 7;style 4 7;style 8 7;");
     calls_clear();
-    const COLORS: [(&str, u32); 5] = [
-        ("Grey Text", CANVAS_STYLE_MUTED),
-        ("Accent Text", CANVAS_STYLE_ACCENT),
-        ("Red Text", CANVAS_STYLE_DANGER),
-        ("Green Text", CANVAS_STYLE_SUCCESS),
-        ("Yellow Text", CANVAS_STYLE_WARNING),
+    const COLORS: [(&str, CanvasStyles); 5] = [
+        ("Grey Text", CanvasStyles::MUTED),
+        ("Accent Text", CanvasStyles::ACCENT),
+        ("Red Text", CanvasStyles::DANGER),
+        ("Green Text", CanvasStyles::SUCCESS),
+        ("Yellow Text", CanvasStyles::WARNING),
     ];
     for (tip, flag) in COLORS {
         click(by_tip(w, tip));
-        assert_eq!(calls(), format!("style {flag} 7;"));
+        assert_eq!(calls(), format!("style {} 7;", flag.bits()));
         calls_clear();
     }
-    const MORE: [(&str, u32); 6] = [
-        ("Highlight (Ctrl+H)", CANVAS_STYLE_HIGHLIGHT),
-        ("Code (Ctrl+E)", CANVAS_STYLE_CODE),
-        ("Serif Font", CANVAS_STYLE_SERIF),
-        ("Monospace Font", CANVAS_STYLE_MONO),
-        ("Small Size", CANVAS_STYLE_SMALL),
-        ("Large Size", CANVAS_STYLE_LARGE),
+    const MORE: [(&str, CanvasStyles); 6] = [
+        ("Highlight (Ctrl+H)", CanvasStyles::HIGHLIGHT),
+        ("Code (Ctrl+E)", CanvasStyles::CODE),
+        ("Serif Font", CanvasStyles::SERIF),
+        ("Monospace Font", CanvasStyles::MONO),
+        ("Small Size", CanvasStyles::SMALL),
+        ("Large Size", CanvasStyles::LARGE),
     ];
     for (label, flag) in MORE {
         click(item(w, "More Styles", label));
-        assert_eq!(calls(), format!("style {flag} 7;"));
+        assert_eq!(calls(), format!("style {} 7;", flag.bits()));
         calls_clear();
     }
     const PRESETS: [(&str, TextPreset); 4] = [
@@ -232,14 +232,14 @@ fn pressed_case() {
     let s = by_tip(w, "Strikethrough (Ctrl+Shift+S)");
     let red = by_tip(w, "Red Text");
     let center = by_tip(w, "Center Text");
-    bar.set_styles(CANVAS_STYLE_BOLD | CANVAS_STYLE_STRIKE | CANVAS_STYLE_DANGER);
+    bar.set_styles(CanvasStyles::BOLD | CanvasStyles::STRIKE | CanvasStyles::DANGER);
     assert!(pressed(&b));
     assert!(!pressed(&i));
     assert!(!pressed(&u));
     assert!(pressed(&s));
     assert!(!pressed(&red)); // colours are not shown pressed
     assert!(!pressed(&center));
-    bar.set_styles(CANVAS_STYLE_ITALIC | CANVAS_STYLE_UNDERLINE);
+    bar.set_styles(CanvasStyles::ITALIC | CanvasStyles::UNDERLINE);
     assert!(!pressed(&b));
     assert!(pressed(&i));
     assert!(pressed(&u));

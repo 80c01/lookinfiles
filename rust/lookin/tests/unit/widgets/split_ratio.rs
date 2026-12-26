@@ -49,12 +49,12 @@ fn reachable_and_matches() {
 }
 
 fn collapsed_sides() {
-    assert_eq!(split_ratio_collapsed(0, 900), SIDE_START);
-    assert_eq!(split_ratio_collapsed(2, 900), SIDE_START);
-    assert_eq!(split_ratio_collapsed(900, 900), SIDE_END);
-    assert_eq!(split_ratio_collapsed(898, 900), SIDE_END);
-    assert_eq!(split_ratio_collapsed(450, 900), SIDE_NONE);
-    assert_eq!(split_ratio_collapsed(0, 4), SIDE_NONE);
+    assert_eq!(split_ratio_collapsed(0, 900), Sides::START);
+    assert_eq!(split_ratio_collapsed(2, 900), Sides::START);
+    assert_eq!(split_ratio_collapsed(900, 900), Sides::END);
+    assert_eq!(split_ratio_collapsed(898, 900), Sides::END);
+    assert_eq!(split_ratio_collapsed(450, 900), Sides::empty());
+    assert_eq!(split_ratio_collapsed(0, 4), Sides::empty());
 }
 
 fn expand() {

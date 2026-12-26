@@ -15,33 +15,45 @@ use crate::preview::preview_doc::color_parse;
 const MAX_PART: usize = 32 * 1024 * 1024;
 
 // LevelStyle.set
-pub const LS_MARL: u32 = 1 << 0;
-pub const LS_INDENT: u32 = 1 << 1;
-pub const LS_ALIGN: u32 = 1 << 2;
-pub const LS_SIZE: u32 = 1 << 3;
-pub const LS_BOLD: u32 = 1 << 4;
-pub const LS_ITALIC: u32 = 1 << 5;
-pub const LS_UNDERLINE: u32 = 1 << 6;
-pub const LS_STRIKE: u32 = 1 << 7;
-pub const LS_COLOR: u32 = 1 << 8;
-pub const LS_FONT: u32 = 1 << 9;
-pub const LS_BULLET: u32 = 1 << 10;
-pub const LS_BULLET_FONT: u32 = 1 << 11;
-pub const LS_BULLET_COLOR: u32 = 1 << 12;
-pub const LS_BULLET_SCALE: u32 = 1 << 13;
-pub const LS_BEFORE: u32 = 1 << 14;
-pub const LS_AFTER: u32 = 1 << 15;
-pub const LS_LINE: u32 = 1 << 16;
-pub const LS_BASELINE: u32 = 1 << 17;
+bitflags::bitflags! {
+    /// The properties a LevelStyle sets
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LevelSet: u32 {
+        const MARL = 1 << 0;
+        const INDENT = 1 << 1;
+        const ALIGN = 1 << 2;
+        const SIZE = 1 << 3;
+        const BOLD = 1 << 4;
+        const ITALIC = 1 << 5;
+        const UNDERLINE = 1 << 6;
+        const STRIKE = 1 << 7;
+        const COLOR = 1 << 8;
+        const FONT = 1 << 9;
+        const BULLET = 1 << 10;
+        const BULLET_FONT = 1 << 11;
+        const BULLET_COLOR = 1 << 12;
+        const BULLET_SCALE = 1 << 13;
+        const BEFORE = 1 << 14;
+        const AFTER = 1 << 15;
+        const LINE = 1 << 16;
+        const BASELINE = 1 << 17;
+    }
+}
 
 // BodyProps.set
-pub(crate) const B_ANCHOR: u32 = 1;
-pub(crate) const B_LEFT: u32 = 2;
-pub(crate) const B_TOP: u32 = 4;
-pub(crate) const B_RIGHT: u32 = 8;
-pub(crate) const B_BOTTOM: u32 = 16;
-pub(crate) const B_WRAP: u32 = 32;
-pub(crate) const B_SCALE: u32 = 64;
+bitflags::bitflags! {
+    /// The properties a BodyProps sets
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BodySet: u32 {
+        const ANCHOR = 1;
+        const LEFT = 2;
+        const TOP = 4;
+        const RIGHT = 8;
+        const BOTTOM = 16;
+        const WRAP = 32;
+        const SCALE = 64;
+    }
+}
 
 // ---- Theme and colours ----
 
@@ -298,58 +310,58 @@ pub(crate) fn shade(rgb: u32, v: f64) -> u32 {
 /// The properties s sets, over d
 pub fn pptx_ls_merge(d: &mut LevelStyle, s: &LevelStyle) {
     let f = s.set;
-    if f & LS_MARL != 0 {
+    if f.contains(LevelSet::MARL) {
         d.marl = s.marl;
     }
-    if f & LS_INDENT != 0 {
+    if f.contains(LevelSet::INDENT) {
         d.indent = s.indent;
     }
-    if f & LS_ALIGN != 0 {
+    if f.contains(LevelSet::ALIGN) {
         d.align = s.align;
     }
-    if f & LS_SIZE != 0 {
+    if f.contains(LevelSet::SIZE) {
         d.size = s.size;
     }
-    if f & LS_BOLD != 0 {
+    if f.contains(LevelSet::BOLD) {
         d.bold = s.bold;
     }
-    if f & LS_ITALIC != 0 {
+    if f.contains(LevelSet::ITALIC) {
         d.italic = s.italic;
     }
-    if f & LS_UNDERLINE != 0 {
+    if f.contains(LevelSet::UNDERLINE) {
         d.underline = s.underline;
     }
-    if f & LS_STRIKE != 0 {
+    if f.contains(LevelSet::STRIKE) {
         d.strike = s.strike;
     }
-    if f & LS_BASELINE != 0 {
+    if f.contains(LevelSet::BASELINE) {
         d.baseline = s.baseline;
     }
-    if f & LS_COLOR != 0 {
+    if f.contains(LevelSet::COLOR) {
         d.color = s.color;
     }
-    if f & LS_FONT != 0 {
+    if f.contains(LevelSet::FONT) {
         d.font = s.font.clone();
     }
-    if f & LS_BULLET != 0 {
+    if f.contains(LevelSet::BULLET) {
         d.bullet = s.bullet.clone();
     }
-    if f & LS_BULLET_FONT != 0 {
+    if f.contains(LevelSet::BULLET_FONT) {
         d.bullet_font = s.bullet_font.clone();
     }
-    if f & LS_BULLET_COLOR != 0 {
+    if f.contains(LevelSet::BULLET_COLOR) {
         d.bullet_color = s.bullet_color;
     }
-    if f & LS_BULLET_SCALE != 0 {
+    if f.contains(LevelSet::BULLET_SCALE) {
         d.bullet_scale = s.bullet_scale;
     }
-    if f & LS_BEFORE != 0 {
+    if f.contains(LevelSet::BEFORE) {
         d.before = s.before;
     }
-    if f & LS_AFTER != 0 {
+    if f.contains(LevelSet::AFTER) {
         d.after = s.after;
     }
-    if f & LS_LINE != 0 {
+    if f.contains(LevelSet::LINE) {
         d.line = s.line;
     }
     d.set |= f;
@@ -357,25 +369,25 @@ pub fn pptx_ls_merge(d: &mut LevelStyle, s: &LevelStyle) {
 
 /// The body properties s sets, over d
 pub fn pptx_body_merge(d: &mut BodyProps, s: &BodyProps) {
-    if s.set & B_ANCHOR != 0 {
+    if s.set.contains(BodySet::ANCHOR) {
         d.anchor = s.anchor;
     }
-    if s.set & B_LEFT != 0 {
+    if s.set.contains(BodySet::LEFT) {
         d.left = s.left;
     }
-    if s.set & B_TOP != 0 {
+    if s.set.contains(BodySet::TOP) {
         d.top = s.top;
     }
-    if s.set & B_RIGHT != 0 {
+    if s.set.contains(BodySet::RIGHT) {
         d.right = s.right;
     }
-    if s.set & B_BOTTOM != 0 {
+    if s.set.contains(BodySet::BOTTOM) {
         d.bottom = s.bottom;
     }
-    if s.set & B_WRAP != 0 {
+    if s.set.contains(BodySet::WRAP) {
         d.no_wrap = s.no_wrap;
     }
-    if s.set & B_SCALE != 0 {
+    if s.set.contains(BodySet::SCALE) {
         d.font_scale = s.font_scale;
     }
     d.set |= s.set;

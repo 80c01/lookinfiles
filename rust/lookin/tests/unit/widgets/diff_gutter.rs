@@ -132,7 +132,7 @@ fn numbers() {
 }
 
 fn some_mark() -> Option<LineFunc> {
-    Some(Rc::new(|_, line| if line == 0 { DIFF_GUTTER_MARK_BREAKPOINT } else { 0 }))
+    Some(Rc::new(|_, line| if line == 0 { DebugMarks::BREAKPOINT } else { DebugMarks::empty() }))
 }
 
 fn some_fold() -> Option<FoldFunc> {

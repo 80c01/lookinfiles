@@ -8,7 +8,7 @@ use lookin::formats::zip_reader::ZipReader;
 use lookin::office::pptx::{pptx_file_preview, pptx_read_deck};
 use lookin::office::pptx_build::{PShape, PptxTheme, PptxTree, C_ACCENT1, C_DK1, MAX_LEVELS};
 use lookin::office::pptx_shapes::pptx_tree_read;
-use lookin::office::pptx_theme::{pptx_theme_font, pptx_theme_read, pptx_tint, LS_LINE};
+use lookin::office::pptx_theme::{pptx_theme_font, pptx_theme_read, pptx_tint, LevelSet};
 use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
 use lookin::office::slide_render::PathOp;
@@ -388,7 +388,7 @@ fn tree_text_tables() {
     assert_eq!(p.lvl, MAX_LEVELS as i32 - 1);
     assert_eq!(p.ppr.align, Align::Justify);
     assert_eq!(p.ppr.before, -0.5);
-    assert!(p.ppr.set & LS_LINE == 0); // points do not set the line spacing
+    assert!(!p.ppr.set.contains(LevelSet::LINE)); // points do not set the line spacing
     assert_eq!(p.runs.len(), 3);
     let r = &p.runs[0];
     assert_eq!(s(r.text.as_deref()), Some("a&bc"));
