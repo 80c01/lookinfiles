@@ -11,16 +11,25 @@ use crate::support::canvas_page_test::{
 };
 use crate::support::display::no_display;
 use crate::support::gui::{self, all_of, click, click_of, release};
+use crate::support::{assert_expected_messages, expect_message, setenv, Suite};
 use crate::support::{gdk_key, gdk_mods};
-use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::glib::{self, SourceId};
 use gtk4::prelude::*;
-use gtk4::{Button, Widget};
+use gtk4::{Button, ResponseType, Widget};
 use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_view::*;
+use lookin::widgets::dialog::AppDialog;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+thread_local! {
+    /// Dialogs answered
+    static ASKED: Cell<i32> = const { Cell::new(0) };
+}
 
 pub const SUITE: Suite = Suite {
     name: "canvas_view",
@@ -29,6 +38,7 @@ pub const SUITE: Suite = Suite {
         ("open", open),
         ("save_close", save_close),
         ("close_shown", close_shown),
+        ("close_unsaved", close_unsaved),
         ("workspaces", workspaces),
         ("actions", actions),
     ],
@@ -206,6 +216,50 @@ fn close_shown() {
     assert!(canvas_view_close_shown(app));
     assert_eq!(app.canvas_pages.len() as u32, 0);
     assert!(!canvas_view_close_shown(app));
+    page_test_close(t);
+}
+
+/// The button of response of the dialog that opens is clicked
+fn answer(t: &PageTest, response: ResponseType) -> SourceId {
+    let win = t.win.clone();
+    glib::timeout_add_local(Duration::from_millis(5), move || {
+        if let Some(d) = all_of::<AppDialog>(&win).pop() {
+            ASKED.set(ASKED.get() + 1);
+            click(d.widget_for_response(response).expect("a button"));
+        }
+        glib::ControlFlow::Continue
+    })
+}
+
+fn close_unsaved() {
+    if no_display() {
+        return;
+    }
+    let t = open_page();
+    let app = t.app;
+    // page.xml cannot be written: a folder is in its place
+    let file = t.dir.join("page.xml");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    t.page.dirty.set(true);
+    // Cancel: the page stays, its changes too
+    ASKED.set(0);
+    let source = answer(&t, ResponseType::Cancel);
+    assert!(canvas_view_close_shown(app));
+    assert!(!canvas_view_confirm_close(app));
+    source.remove();
+    assert_eq!(ASKED.get(), 2);
+    assert_eq!(app.canvas_pages.len(), 1);
+    assert!(t.page.dirty.get() && !t.page.closed.get());
+    // Close Without Saving
+    let source = answer(&t, ResponseType::Ok);
+    assert!(canvas_view_confirm_close(app));
+    expect_message(None, glib::ffi::G_LOG_LEVEL_WARNING, "canvas: cannot save *");
+    assert!(canvas_view_close_shown(app));
+    assert_expected_messages();
+    source.remove();
+    assert_eq!(ASKED.get(), 4);
+    assert_eq!(app.canvas_pages.len(), 0);
     page_test_close(t);
 }
 

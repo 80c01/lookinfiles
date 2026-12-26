@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_view::{
-    canvas_view_workspace_hidden, canvas_view_workspace_removed, canvas_view_workspace_shown,
+    canvas_view_confirm_close, canvas_view_workspace_hidden, canvas_view_workspace_removed, canvas_view_workspace_shown,
 };
 use crate::chrome::diagnostics_tab::{
     diagnostics_tab_workspace_hidden, diagnostics_tab_workspace_removed, diagnostics_tab_workspace_shown,
@@ -817,7 +817,7 @@ pub fn workspace_remove(app: App, idx: i32) {
         return;
     }
     let rm = ws_at(app, idx);
-    if !editor_confirm_discard_workspace(app, idx as usize) {
+    if !editor_confirm_discard_workspace(app, idx as usize) || !canvas_view_confirm_close(app) {
         return;
     }
 

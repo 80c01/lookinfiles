@@ -6462,6 +6462,13 @@ msgstr "Fermer _sans enregistrer"
 msgid "%s has unsaved changes. Close anyway?"
 msgstr "%s contient des modifications non enregistrées. Fermer quand même ?"
 
+msgid "Canvas Not Saved"
+msgstr "Canvas non enregistré"
+
+#, c-format
+msgid "%s cannot be saved. Close it and lose its last changes?"
+msgstr "Impossible d'enregistrer %s. Le fermer et perdre ses dernières modifications ?"
+
 #: src/editor/editor.c:1131 src/tasks/task_run.c:505
 #, c-format
 msgid "Cannot save %s: %s"

@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_view::{canvas_view_claims_key, canvas_view_close_shown, canvas_view_save};
+use crate::canvas::canvas_view::{canvas_view_claims_key, canvas_view_close_shown, canvas_view_confirm_close};
 use crate::chrome::command_palette::command_palette_show;
 use crate::chrome::diagnostics_tab::diagnostics_tab_close_shown;
 use crate::chrome::help_guide::{help_guide_close_shown, help_guide_show};
@@ -245,7 +245,9 @@ pub fn ui_confirm_quit(app: App) -> bool {
     if !ipynb_tab_confirm_quit(&app.ipynb_pages) {
         return false;
     }
-    canvas_view_save(app);
+    if !canvas_view_confirm_close(app) {
+        return false;
+    }
     ipynb_tab_save_all(app);
     session_save_now(app);
     true

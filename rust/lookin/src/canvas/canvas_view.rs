@@ -32,15 +32,18 @@ use crate::editor::editor_defs::app_window;
 use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
+use crate::glib::printf_s;
 use crate::gtk_glue::{
     adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove,
 };
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
+use crate::widgets::dialog::AppDialog;
 use gtk4 as gtk;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
@@ -389,10 +392,54 @@ fn close_page(p: &CanvasPage) {
     }
 }
 
+/// Whether p may close: saved, or the user gives up its last changes
+fn confirm_close(p: &CanvasPage) -> bool {
+    let Err(error) = p.try_save() else { return true };
+    let dlg = AppDialog::new(Some(&tr("Canvas Not Saved")), app_window(p.app).as_ref());
+    let cancel = dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+    dlg.add_button(&tr("Close _Without Saving"), ResponseType::Ok);
+    let question =
+        printf_s(&tr("%s cannot be saved. Close it and lose its last changes?"), p.ui().title.text().as_bytes());
+    for text in [&*String::from_utf8_lossy(&question), error.message()] {
+        let label = gtk::Label::new(Some(text));
+        label.set_wrap(true);
+        label.set_max_width_chars(60);
+        label.set_xalign(0.0);
+        label.set_margin_top(14);
+        label.set_margin_bottom(14);
+        label.set_margin_start(16);
+        label.set_margin_end(16);
+        dlg.content_area().append(&label);
+    }
+    // Destructive choice: Enter keeps the changes
+    dlg.set_default_response(ResponseType::Cancel);
+    let response = dlg.run(Some(&cancel));
+    dlg.destroy();
+    response == ResponseType::Ok
+}
+
+/// Close a page the user asked to close; false when it stays open
+fn close_asked(p: &CanvasPage) -> bool {
+    if !confirm_close(p) {
+        return false;
+    }
+    // (it may have closed while the dialog was open)
+    if !p.closed.get() {
+        close_page(p);
+    }
+    true
+}
+
+/// Save every open note, before they all close: false when one cannot be
+/// saved and the user keeps it open
+pub fn canvas_view_confirm_close(app: App) -> bool {
+    open_pages(app).iter().all(|p| confirm_close(p))
+}
+
 /// The tab menu closes a page
 fn on_menu_close(page: &gtk::Widget) {
     if let Some(p) = CanvasPage::of(page).filter(|p| !p.closed.get()) {
-        close_page(&p);
+        close_asked(&p);
     }
 }
 
@@ -521,7 +568,7 @@ fn page_tab_new(w: &Weak<CanvasPage>) -> (gtk::Widget, gtk::Label) {
         g.set_state(gtk::EventSequenceState::Claimed);
         with(&a, |p| {
             if !p.closed.get() {
-                close_page(p);
+                close_asked(p);
             }
         });
     });
@@ -635,7 +682,9 @@ pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option
     let mut p = find_page(app, dir);
     if let Some(found) = p.as_ref().filter(|p| !page_shown(p)) {
         // Open in another workspace: it moves to this one
-        close_page(found);
+        if !close_asked(found) {
+            return None;
+        }
         p = None;
     }
     let (p, root) = match p {
@@ -732,7 +781,7 @@ pub fn canvas_view_close_shown(app: App) -> bool {
     }
     match p.filter(|p| !p.closed.get()) {
         Some(p) => {
-            close_page(&p);
+            close_asked(&p);
             true
         }
         None => false,
