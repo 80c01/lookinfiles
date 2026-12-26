@@ -17,12 +17,12 @@ use crate::formats::{
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
-use crate::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBoxEntry};
+use crate::mail::mail_box::{mail_box_looks_like, mail_box_scan, MailBoxEntry};
 use crate::mail::mail_message::mail_message_parse;
 use crate::mail::mail_store;
 use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
-use crate::mail::mail_view::{mail_view_format_date, mail_view_message, MAIL_VIEW_MAX_PART};
+use crate::mail::mail_view::{mail_view_format_date, MAIL_VIEW_MAX_PART};
 use crate::office::office97::office97_preview;
 use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use crate::preview::preview_doc::PreviewStyle;
@@ -413,7 +413,7 @@ fn build_mailbox(input: &Input, bytes: &[u8]) -> OwnedDoc {
     let mut doc;
     if input.page > 0 && input.page <= n {
         let mailbox = mailbox.as_ref().expect("entries come from a scan");
-        let msg = mail_box_message(mailbox, input.page - 1, bytes, MAIL_VIEW_MAX_PART);
+        let msg = mailbox.message(input.page - 1, bytes, MAIL_VIEW_MAX_PART);
         let more: &[u8] = if mailbox.complete { b"" } else { b"+" };
         // TRANSLATORS: %3$s is "+" when the mailbox was not read to the end
         let format = tr("Message %1$u of %2$u%3$s · %4$s · PgUp / PgDn");
@@ -422,8 +422,8 @@ fn build_mailbox(input: &Input, bytes: &[u8]) -> OwnedDoc {
         let subtitle = glib::printf(&format, &[Arg::U(input.page), Arg::U(n), Arg::S(more)]);
         // A message past the data: an empty one
         doc = match msg {
-            Some(msg) => mail_view_message(&msg, Some(&subtitle)),
-            None => mail_view_message(&Default::default(), Some(&subtitle)),
+            Some(msg) => msg.show(Some(&subtitle)),
+            None => crate::mail::mail_view::MailMessage::default().show(Some(&subtitle)),
         };
     } else {
         doc = new_mono();
@@ -500,7 +500,7 @@ pub(super) fn build_mail(input: &Input, _cancellable: Option<&gio::Cancellable>)
     let kind = if tnef { "Outlook TNEF (winmail.dat)".to_owned() } else { tr("Mail message") };
     let subtitle = [kind.as_bytes(), " · ".as_bytes(), &size].concat();
     Ok(match msg {
-        Some(msg) => mail_view_message(&msg, Some(&subtitle)),
+        Some(msg) => msg.show(Some(&subtitle)),
         None => OwnedDoc::new(), // never: TNEF was checked
     })
 }

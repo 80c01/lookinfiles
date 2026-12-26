@@ -10,17 +10,14 @@ use crate::support::Suite;
 use lookin::core::file_types::FileKind;
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
 use lookin::core::parse_error::ParseError;
-use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
+use lookin::mail::mail_box::{mail_box_looks_like, mail_box_scan, MailBox, MailBoxEntry};
 use lookin::mail::mail_dir::MailDir;
 use lookin::mail::mail_dir::{mail_dir_kind, mail_dir_preview};
-use lookin::mail::mail_message::{
-    mail_decode_header, mail_message_attachments, mail_message_body, mail_message_find_cid, mail_message_header,
-    mail_message_parse, mail_parse_date, mail_part_text, mail_to_utf8,
-};
+use lookin::mail::mail_message::{mail_decode_header, mail_message_parse, mail_parse_date, mail_to_utf8};
 use lookin::mail::mail_msg::{mail_msg_decompress_rtf, mail_msg_read};
 use lookin::mail::mail_store::mail_store_preview;
 use lookin::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
-use lookin::mail::mail_view::{mail_view_message, MailMessage, MailPart};
+use lookin::mail::mail_view::{MailMessage, MailPart};
 use lookin::office::ole_reader::OleReader;
 use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::OwnedDoc;
@@ -81,11 +78,11 @@ fn date(text: &str) -> Option<i64> {
 }
 
 fn part_text(p: Option<&MailPart>) -> Option<String> {
-    p.and_then(mail_part_text).map(|t| utf8(&t).unwrap().to_string())
+    p.and_then(lookin::mail::mail_view::MailPart::text).map(|t| utf8(&t).unwrap().to_string())
 }
 
 fn body(m: &Msg, html: bool) -> Option<&MailPart> {
-    mail_message_body(m, html)
+    m.body(html)
 }
 
 fn data_of(p: &MailPart) -> &[u8] {
@@ -153,7 +150,7 @@ fn mime_edges() {
     let m = parse(text);
     assert_eq!(s(&m.subject), Some("été"));
     assert!(!m.encrypted);
-    let find = |cid: &str| mail_message_find_cid(&m, cid.as_bytes());
+    let find = |cid: &str| m.find_cid(cid.as_bytes());
     let img = find("img1").unwrap();
     assert_eq!(utf8(&img.content_type), Some("image/png"));
     assert_eq!(s(&img.content_id), Some("img1"));
@@ -162,7 +159,7 @@ fn mime_edges() {
     assert!(find("").is_none());
     assert!(body(&m, false).is_none());
     assert_eq!(part_text(body(&m, true)).as_deref(), Some("<img src=\"cid:img1\">"));
-    let att = mail_message_attachments(&m);
+    let att = m.attachments();
     assert_eq!(att.len(), 1);
     let fwd = att[0];
     assert_eq!(s(&fwd.message.as_ref().unwrap().subject), Some("inner"));
@@ -229,13 +226,13 @@ fn mime() {
     assert_eq!(utf8(&m.root.content_type), Some("multipart/mixed"));
     assert_eq!(children_len(&m.root), 2);
     assert_eq!(part_text(body(&m, false)).as_deref(), Some("Hello été!"));
-    let att = mail_message_attachments(&m);
+    let att = m.attachments();
     assert_eq!(att.len(), 1);
     let p = att[0];
     assert_eq!(s(&p.filename), Some("long-name.bin"));
     assert_eq!(p.size, 9);
     drop(att);
-    assert_eq!(mail_message_header(&m, b"to").and_then(|v| utf8(v)), Some("c@d"));
+    assert_eq!(m.header(b"to").and_then(|v| utf8(v)), Some("c@d"));
     drop(m);
     // No headers at all: a text body
     let m = parse("just text\n");
@@ -399,7 +396,7 @@ impl Box_ {
         &self.get().entries[i]
     }
     fn message(&self, i: u32, data: &[u8]) -> Msg {
-        mail_box_message(self.get(), i, data, 1 << 20).unwrap()
+        self.get().message(i, data, 1 << 20).unwrap()
     }
 }
 
@@ -535,7 +532,7 @@ fn msg_read(ole: &mut OleReader) -> Result<Msg, ParseError> {
 }
 
 fn view(m: &Msg, subtitle: &str) -> Doc {
-    Doc::from(mail_view_message(m, Some(subtitle.as_bytes())))
+    Doc::from(m.show(Some(subtitle.as_bytes())))
 }
 
 fn msg_doc(bytes: &glib::Bytes) -> Doc {
@@ -658,7 +655,7 @@ fn tnef() {
     assert_eq!(s(&m.subject), Some("Café menu"));
     assert_eq!(s(&m.from), Some("Chef Léon <leon@example.org>"));
     assert_eq!(m.date, Some(1793179800)); // 2026-10-28 09:30
-    let att = mail_message_attachments(&m);
+    let att = m.attachments();
     assert_eq!(att.len(), 2);
     let (p0, p1) = (att[0], att[1]);
     assert_eq!(s(&p0.filename), Some("menu de la semaine.txt"));
@@ -677,7 +674,7 @@ fn tnef() {
 
     // Attachments over the part limit: listed with their size
     let m = tnef_read(&d, 100).unwrap();
-    let att = mail_message_attachments(&m);
+    let att = m.attachments();
     let p1 = att[1];
     assert!(p1.data.is_none());
     assert_eq!(p1.size, 300);

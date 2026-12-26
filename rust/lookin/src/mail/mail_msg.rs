@@ -31,7 +31,9 @@ const RTF_PREBUF: &[u8] =
 \\fdecor MS Sans SerifSymbolArialTimes New RomanCourier{\\colortbl\\red0\\green0\\blue0\r\n\\par \
 \\pard\\plain\\f0\\fs20\\b\\i\\u\\tab\\tx";
 
-fn decompress(data: &[u8]) -> Option<Vec<u8>> {
+/// The RTF of a compressed RTF stream (LZFu or stored); None when it is
+/// not one
+pub fn mail_msg_decompress_rtf(data: &[u8]) -> Option<Vec<u8>> {
     let len = data.len();
     if len < 16 {
         return None;
@@ -87,12 +89,6 @@ fn decompress(data: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(out)
-}
-
-/// The RTF of a compressed RTF stream (LZFu or stored); None when it is
-/// not one
-pub fn mail_msg_decompress_rtf(data: &[u8]) -> Option<Vec<u8>> {
-    decompress(data)
 }
 
 // --- Properties ---
@@ -169,7 +165,7 @@ pub fn mail_msg_message_new(headers: Option<&[u8]>) -> MailMessage {
 
 /// The text/html part of a compressed RTF stream, None when it cannot be read
 pub fn mail_msg_rtf_part(data: &[u8]) -> Option<MailPart> {
-    let raw = decompress(data)?;
+    let raw = mail_msg_decompress_rtf(data)?;
     let html = crate::office::rtf::rtf_to_html(&raw, 256 * 1024).ok()?;
     Some(mail_msg_part_new(Some(b"text/html"), Some(b"utf-8"), Some(glib::until_nul(&html).to_vec())))
 }

@@ -7,7 +7,7 @@
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
 use crate::mail::mail_msg::mail_msg_read;
-use crate::mail::mail_view::{mail_view_message, MAIL_VIEW_MAX_PART};
+use crate::mail::mail_view::MAIL_VIEW_MAX_PART;
 use crate::office::ole_props::{ole_properties_card, ole_properties_subtitle, OleProperties};
 use crate::office::ole_reader::OleReader;
 use crate::office::spreadsheet::{spreadsheet_append_sheets, SheetRequest};
@@ -183,7 +183,7 @@ impl OleReader {
     /// The Outlook message of a compound file as mail_view shows it
     fn outlook_message(&mut self, subtitle: &[u8]) -> Result<OwnedDoc, ::glib::Error> {
         let msg = mail_msg_read(self, MAIL_VIEW_MAX_PART)?;
-        Ok(mail_view_message(&msg, Some(subtitle)))
+        Ok(msg.show(Some(subtitle)))
     }
 }
 

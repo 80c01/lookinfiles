@@ -57,11 +57,6 @@ pub fn mail_to_utf8(data: &[u8], charset: Option<&[u8]>) -> Vec<u8> {
     glib::until_nul(&out).to_vec()
 }
 
-/// mail_to_utf8() of bytes
-fn to_utf8(data: &[u8], charset: Option<&[u8]>) -> Vec<u8> {
-    mail_to_utf8(data, charset)
-}
-
 // --- Transfer encodings ---
 
 fn hexval(c: u8) -> Option<u8> {
@@ -130,7 +125,8 @@ fn decode_b64(s: &[u8]) -> Vec<u8> {
 
 // --- Headers ---
 
-fn decode_header(raw: &[u8]) -> Vec<u8> {
+/// A header value decoded: encoded words, folding, raw 8-bit text
+pub fn mail_decode_header(raw: &[u8]) -> Vec<u8> {
     let raw = glib::until_nul(raw);
     let mut out = Vec::new();
     let mut pending_ws: Vec<u8> = Vec::new();
@@ -154,7 +150,7 @@ fn decode_header(raw: &[u8]) -> Vec<u8> {
                         } else {
                             decode_qp(&raw[text..end], true)
                         };
-                        let utf8 = to_utf8(&bytes, Some(charset));
+                        let utf8 = mail_to_utf8(&bytes, Some(charset));
                         // White space between encoded words is dropped
                         if !last_encoded {
                             out.extend_from_slice(&pending_ws);
@@ -184,14 +180,9 @@ fn decode_header(raw: &[u8]) -> Vec<u8> {
     }
     // Raw 8-bit headers (not allowed, common): UTF-8 or Windows-1252
     if std::str::from_utf8(&out).is_err() {
-        out = to_utf8(&out, None);
+        out = mail_to_utf8(&out, None);
     }
     glib::strip(&out).to_vec()
-}
-
-/// A header value decoded: encoded words, folding, raw 8-bit text
-pub fn mail_decode_header(raw: &[u8]) -> Vec<u8> {
-    decode_header(raw)
 }
 
 const MONTHS: [&[u8]; 12] =
@@ -299,9 +290,11 @@ fn header_in<'a>(headers: &'a [Vec<u8>], name: &[u8]) -> Option<&'a [u8]> {
     None
 }
 
-/// The value of the first header named so (not decoded)
-pub fn mail_message_header<'a>(msg: &'a MailMessage, name: &[u8]) -> Option<&'a [u8]> {
-    header_in(&msg.headers, name)
+impl MailMessage {
+    /// The value of the first header named so (not decoded)
+    pub fn header(&self, name: &[u8]) -> Option<&[u8]> {
+        header_in(&self.headers, name)
+    }
 }
 
 /// Header lines of s up to the blank line and the offset of the body
@@ -429,9 +422,9 @@ fn header_param(value: Option<&[u8]>, name: &[u8]) -> Option<Vec<u8>> {
         p = next;
     }
     if !parts.is_empty() {
-        Some(if encoded { to_utf8(&parts, charset.as_deref()) } else { glib::until_nul(&parts).to_vec() })
+        Some(if encoded { mail_to_utf8(&parts, charset.as_deref()) } else { glib::until_nul(&parts).to_vec() })
     } else {
-        plain.map(|pl| decode_header(&pl))
+        plain.map(|pl| mail_decode_header(&pl))
     }
 }
 
@@ -532,7 +525,7 @@ fn parse_part(headers: &[Vec<u8>], body: &[u8], max_part: usize, depth: i32, cou
 
 fn parse_message(data: &[u8], max_part: usize, depth: i32, count: &mut u32) -> MailMessage {
     let (headers, body) = read_headers(data);
-    let decoded = |name: &[u8]| header_in(&headers, name).map(|v| glib::until_nul(&decode_header(v)).to_vec());
+    let decoded = |name: &[u8]| header_in(&headers, name).map(|v| glib::until_nul(&mail_decode_header(v)).to_vec());
     let date = header_in(&headers, b"Date");
     let mut msg = MailMessage {
         from: decoded(b"From"),
@@ -574,76 +567,94 @@ pub fn mail_message_parse(data: &[u8], max_part: usize) -> MailMessage {
 
 // --- Queries ---
 
-fn find_body<'a>(p: &'a MailPart, kind: &[u8], depth: i32) -> Option<&'a MailPart> {
-    if depth > MAX_DEPTH {
-        return None;
-    }
-    if let Some(children) = &p.children {
-        // message/rfc822 children are attachments: not searched
-        return children.iter().find_map(|c| find_body(c, kind, depth + 1));
-    }
-    if !p.attachment && p.content_type == kind && p.data.is_some() {
-        Some(p)
-    } else {
-        None
-    }
-}
-
-/// The plain text (or HTML) body
-pub fn mail_message_body(msg: &MailMessage, html: bool) -> Option<&MailPart> {
-    find_body(&msg.root, if html { b"text/html" } else { b"text/plain" }, 0)
-}
-
-fn collect_attachments<'a>(
-    p: &'a MailPart,
-    plain: Option<&MailPart>,
-    html: Option<&MailPart>,
-    out: &mut Vec<&'a MailPart>,
-    depth: i32,
-) {
-    if depth > MAX_DEPTH {
-        return;
-    }
-    if let Some(children) = &p.children {
-        for c in children {
-            collect_attachments(c, plain, html, out, depth + 1);
+impl MailPart {
+    fn find_body(&self, kind: &[u8], depth: i32) -> Option<&MailPart> {
+        if depth > MAX_DEPTH {
+            return None;
         }
-        return;
-    }
-    let is = |b: Option<&MailPart>| b.is_some_and(|b| std::ptr::eq(b, p));
-    if is(plain) || is(html) {
-        return;
-    }
-    let text_body = p.content_type.starts_with(b"text/") && p.filename.is_none() && !p.attachment;
-    if p.filename.is_some() || p.attachment || p.message.is_some() || (!text_body && p.content_id.is_none()) {
-        out.push(p);
+        if let Some(children) = &self.children {
+            // message/rfc822 children are attachments: not searched
+            return children.iter().find_map(|c| c.find_body(kind, depth + 1));
+        }
+        if !self.attachment && self.content_type == kind && self.data.is_some() {
+            Some(self)
+        } else {
+            None
+        }
     }
 }
 
-/// The attachments (forwarded messages too), in order
-pub fn mail_message_attachments(msg: &MailMessage) -> Vec<&MailPart> {
-    let mut out = Vec::new();
-    collect_attachments(&msg.root, mail_message_body(msg, false), mail_message_body(msg, true), &mut out, 0);
-    out
-}
-
-fn find_cid<'a>(p: &'a MailPart, cid: &[u8], depth: i32) -> Option<&'a MailPart> {
-    if depth > MAX_DEPTH {
-        return None;
+impl MailMessage {
+    /// The plain text (or HTML) body
+    pub fn body(&self, html: bool) -> Option<&MailPart> {
+        self.root.find_body(if html { b"text/html" } else { b"text/plain" }, 0)
     }
-    if p.content_id.as_deref() == Some(cid) {
-        return Some(p);
+}
+
+impl MailPart {
+    fn collect_attachments<'a>(
+        &'a self,
+        plain: Option<&MailPart>,
+        html: Option<&MailPart>,
+        out: &mut Vec<&'a MailPart>,
+        depth: i32,
+    ) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        if let Some(children) = &self.children {
+            for c in children {
+                c.collect_attachments(plain, html, out, depth + 1);
+            }
+            return;
+        }
+        let is = |b: Option<&MailPart>| b.is_some_and(|b| std::ptr::eq(b, self));
+        if is(plain) || is(html) {
+            return;
+        }
+        let text_body = self.content_type.starts_with(b"text/") && self.filename.is_none() && !self.attachment;
+        if self.filename.is_some()
+            || self.attachment
+            || self.message.is_some()
+            || (!text_body && self.content_id.is_none())
+        {
+            out.push(self);
+        }
     }
-    p.children.as_deref().unwrap_or_default().iter().find_map(|c| find_cid(c, cid, depth + 1))
 }
 
-/// The part of a Content-ID (a cid: URL without its scheme)
-pub fn mail_message_find_cid<'a>(msg: &'a MailMessage, cid: &[u8]) -> Option<&'a MailPart> {
-    find_cid(&msg.root, glib::until_nul(cid), 0)
+impl MailMessage {
+    /// The attachments (forwarded messages too), in order
+    pub fn attachments(&self) -> Vec<&MailPart> {
+        let mut out = Vec::new();
+        self.root.collect_attachments(self.body(false), self.body(true), &mut out, 0);
+        out
+    }
 }
 
-/// The text of a part as UTF-8, None when it was not read
-pub fn mail_part_text(part: &MailPart) -> Option<Vec<u8>> {
-    let data = part.data.as_deref()?;
-    Some(mail_to_utf8(data, part.charset.as_deref()))
+impl MailPart {
+    fn find_cid(&self, cid: &[u8], depth: i32) -> Option<&MailPart> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        if self.content_id.as_deref() == Some(cid) {
+            return Some(self);
+        }
+        self.children.as_deref().unwrap_or_default().iter().find_map(|c| c.find_cid(cid, depth + 1))
+    }
+}
+
+impl MailMessage {
+    /// The part of a Content-ID (a cid: URL without its scheme)
+    pub fn find_cid(&self, cid: &[u8]) -> Option<&MailPart> {
+        self.root.find_cid(glib::until_nul(cid), 0)
+    }
+}
+
+impl MailPart {
+    /// The text of a part as UTF-8, None when it was not read
+    pub fn text(&self) -> Option<Vec<u8>> {
+        let data = self.data.as_deref()?;
+        Some(mail_to_utf8(data, self.charset.as_deref()))
+    }
 }

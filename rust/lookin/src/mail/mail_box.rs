@@ -7,7 +7,7 @@
 
 use super::mail_view::MailMessage;
 use crate::glib;
-use crate::mail::mail_message::{mail_message_header, mail_message_parse, mail_parse_date};
+use crate::mail::mail_message::{mail_message_parse, mail_parse_date};
 
 /// Files up to this size are scanned whole
 const FULL_SCAN: usize = 16 * 1024 * 1024;
@@ -60,7 +60,8 @@ fn from_line(data: &[u8], p: usize) -> bool {
     le <= 512 && s[5..le].iter().any(u8::is_ascii_digit)
 }
 
-fn looks_like(data: &[u8]) -> bool {
+/// Whether data is an mbox
+pub fn mail_box_looks_like(data: &[u8]) -> bool {
     if !from_line(data, 0) {
         return false;
     }
@@ -69,11 +70,6 @@ fn looks_like(data: &[u8]) -> bool {
     let p = &data[nl + 1..];
     let Some(colon) = find_byte(&p[..p.len().min(80)], b':') else { return false };
     colon != 0 && p[..colon].iter().all(|&c| c > b' ' && c <= b'~')
-}
-
-/// Whether data is an mbox
-pub fn mail_box_looks_like(data: &[u8]) -> bool {
-    looks_like(data)
 }
 
 /// The entry of the message whose From line is at p; returns it, the start
@@ -109,9 +105,9 @@ fn read_entry(data: &[u8], p: usize) -> (MailBoxEntry, usize, i64) {
         let line = glib::until_nul(&data[p + 5..nl]);
         e.date = find_byte(line, b' ').and_then(|sp| mail_parse_date(&line[sp + 1..]));
     }
-    let ct = mail_message_header(&m, b"Content-Type");
+    let ct = m.header(b"Content-Type");
     e.attachments = ct.is_some_and(|ct| ct.len() >= 15 && ct[..15].eq_ignore_ascii_case(b"multipart/mixed"));
-    let cl = mail_message_header(&m, b"Content-Length");
+    let cl = m.header(b"Content-Length");
     let content_length = cl.map_or(-1, |cl| glib::ascii_strtoll(cl).0);
     (e, he, content_length)
 }
@@ -186,7 +182,7 @@ fn scan_range(data: &[u8], from: usize, to: usize, out: &mut Vec<MailBoxEntry>, 
 
 /// The messages of an mbox; None when it is not one
 pub fn mail_box_scan(data: &[u8]) -> Option<MailBox> {
-    if !looks_like(data) {
+    if !mail_box_looks_like(data) {
         return None;
     }
     let len = data.len();
@@ -218,29 +214,31 @@ pub fn mail_box_scan(data: &[u8]) -> Option<MailBox> {
     Some(mailbox)
 }
 
-/// Message i of a mailbox scanned from data
-pub fn mail_box_message(mailbox: &MailBox, i: u32, data: &[u8], max_part: usize) -> Option<MailMessage> {
-    let e = mailbox.entries.get(i as usize)?;
-    let len = data.len();
-    if e.offset >= len {
-        return None;
-    }
-    let n = e.length.min(len - e.offset);
-    let msg = &data[e.offset..e.offset + n];
-    // Skip the From line, unquote ">From " lines (mboxo / mboxrd)
-    let mut s = find_byte(msg, b'\n').map_or(n, |nl| nl + 1);
-    let mut text = Vec::with_capacity(n - s);
-    while s < n {
-        let le = find_byte(&msg[s..], b'\n').map_or(n, |l| s + l + 1);
-        let mut q = s;
-        while q < le && msg[q] == b'>' {
-            q += 1;
+impl MailBox {
+    /// Message i of a mailbox scanned from data
+    pub fn message(&self, i: u32, data: &[u8], max_part: usize) -> Option<MailMessage> {
+        let e = self.entries.get(i as usize)?;
+        let len = data.len();
+        if e.offset >= len {
+            return None;
         }
-        if q > s && le - q >= 5 && msg[q..].starts_with(b"From ") {
-            s += 1;
+        let n = e.length.min(len - e.offset);
+        let msg = &data[e.offset..e.offset + n];
+        // Skip the From line, unquote ">From " lines (mboxo / mboxrd)
+        let mut s = find_byte(msg, b'\n').map_or(n, |nl| nl + 1);
+        let mut text = Vec::with_capacity(n - s);
+        while s < n {
+            let le = find_byte(&msg[s..], b'\n').map_or(n, |l| s + l + 1);
+            let mut q = s;
+            while q < le && msg[q] == b'>' {
+                q += 1;
+            }
+            if q > s && le - q >= 5 && msg[q..].starts_with(b"From ") {
+                s += 1;
+            }
+            text.extend_from_slice(&msg[s..le]);
+            s = le;
         }
-        text.extend_from_slice(&msg[s..le]);
-        s = le;
+        Some(mail_message_parse(&text, max_part))
     }
-    Some(mail_message_parse(&text, max_part))
 }

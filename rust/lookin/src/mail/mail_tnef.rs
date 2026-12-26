@@ -47,13 +47,9 @@ fn u32_at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]])
 }
 
-fn looks_like(data: &[u8]) -> bool {
-    data.len() >= 6 && u32_at(data, 0) == MAIL_TNEF_SIGNATURE
-}
-
 /// Whether data is a TNEF stream
 pub fn mail_tnef_looks_like(data: &[u8]) -> bool {
-    looks_like(data)
+    data.len() >= 6 && u32_at(data, 0) == MAIL_TNEF_SIGNATURE
 }
 
 // --- MAPI property blocks ---
@@ -271,7 +267,7 @@ fn add_part(msg: &mut MailMessage, part: MailPart) {
 
 /// The message of a TNEF stream, or why it cannot be read
 pub fn mail_tnef_read(data: &[u8], max_part: usize) -> Result<MailMessage, ParseError> {
-    if !looks_like(data) {
+    if !mail_tnef_looks_like(data) {
         return Err(tr("not a TNEF stream").into());
     }
     let len = data.len();

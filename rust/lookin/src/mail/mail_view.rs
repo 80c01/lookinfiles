@@ -5,7 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-use super::mail_message::{mail_message_attachments, mail_message_body, mail_message_find_cid, mail_part_text};
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::DocFormat;
@@ -59,17 +58,19 @@ pub fn mail_view_format_date(t: Option<i64>) -> Option<Vec<u8>> {
     glib::format_local_time(t?, "%Y-%m-%d %H:%M")
 }
 
-fn attachment_label(p: &MailPart) -> Vec<u8> {
-    let size = glib::format_size(p.size as u64);
-    let unnamed = tr("(unnamed)");
-    let name = if let Some(f) = &p.filename {
-        glib::until_nul(f)
-    } else if let Some(subject) = p.message.as_ref().and_then(|m| m.subject.as_deref()) {
-        glib::until_nul(subject)
-    } else {
-        unnamed.as_bytes()
-    };
-    [name, " · ".as_bytes(), glib::until_nul(&p.content_type), " · ".as_bytes(), &size].concat()
+impl MailPart {
+    fn attachment_label(&self) -> Vec<u8> {
+        let size = glib::format_size(self.size as u64);
+        let unnamed = tr("(unnamed)");
+        let name = if let Some(f) = &self.filename {
+            glib::until_nul(f)
+        } else if let Some(subject) = self.message.as_ref().and_then(|m| m.subject.as_deref()) {
+            glib::until_nul(subject)
+        } else {
+            unnamed.as_bytes()
+        };
+        [name, " · ".as_bytes(), glib::until_nul(&self.content_type), " · ".as_bytes(), &size].concat()
+    }
 }
 
 fn header_fields(doc: &mut DocWriter, msg: &MailMessage) {
@@ -123,7 +124,7 @@ fn attachments_section(doc: &mut DocWriter, parts: &[&MailPart]) {
     let title = if parts.len() == 1 { tr("Attachment") } else { tr("Attachments") };
     doc.section(title.as_bytes());
     for p in parts {
-        doc.item(&attachment_label(p));
+        doc.item(&p.attachment_label());
     }
 }
 
@@ -150,12 +151,12 @@ fn text_message(doc: &mut DocWriter, msg: &MailMessage, depth: i32) {
         doc.note(tr("Encrypted message: the body needs the recipient's key.").as_bytes());
         return;
     }
-    let plain = mail_message_body(msg, false);
-    let html = mail_message_body(msg, true);
-    let mut text = plain.and_then(mail_part_text);
+    let plain = msg.body(false);
+    let html = msg.body(true);
+    let mut text = plain.and_then(MailPart::text);
     if let (None, Some(html)) = (&text, html) {
         // A nested HTML-only message: its text without the tags
-        let h = mail_part_text(html).unwrap_or_default();
+        let h = html.text().unwrap_or_default();
         let mut s = Vec::new();
         let mut tag = false;
         for &c in &h {
@@ -172,7 +173,7 @@ fn text_message(doc: &mut DocWriter, msg: &MailMessage, depth: i32) {
     if let Some(t) = text {
         plain_body(doc, &t);
     }
-    let parts = mail_message_attachments(msg);
+    let parts = msg.attachments();
     attachments_section(doc, &parts);
     forwarded(doc, &parts, depth);
 }
@@ -187,104 +188,110 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// The body's inner HTML, cid: images replaced by data: URIs
-fn html_inner(msg: &MailMessage, html: &[u8]) -> Vec<u8> {
-    let mut start = 0;
-    if let Some(body) = find(html, b"<body").or_else(|| find(html, b"<BODY")) {
-        if let Some(gt) = html[body..].iter().position(|&c| c == b'>') {
-            start = body + gt + 1;
-        }
-    }
-    let mut copy = &html[start..];
-    if let Some(close) = find(copy, b"</body>").or_else(|| find(copy, b"</BODY>")) {
-        copy = &copy[..close];
-    }
-    let mut out = Vec::new();
-    let mut p = 0;
-    while let Some(hit) = find(&copy[p..], b"cid:").map(|i| p + i) {
-        out.extend_from_slice(&copy[p..hit]);
-        let mut e = hit + 4;
-        while e < copy.len() && !matches!(copy[e], b'"' | b'\'' | b' ' | b'>' | b')') {
-            e += 1;
-        }
-        let cid = glib::until_nul(&copy[hit + 4..e]);
-        match mail_message_find_cid(msg, cid) {
-            Some(part) if part.data.is_some() && glib::until_nul(&part.content_type).starts_with(b"image/") => {
-                let data = part.data.as_deref().unwrap_or_default();
-                let b64 = glib::base64_encode(data);
-                out.extend_from_slice(&[b"data:", glib::until_nul(&part.content_type), b";base64,", &b64].concat());
+impl MailMessage {
+    /// The body's inner HTML, cid: images replaced by data: URIs
+    fn html_inner(&self, html: &[u8]) -> Vec<u8> {
+        let mut start = 0;
+        if let Some(body) = find(html, b"<body").or_else(|| find(html, b"<BODY")) {
+            if let Some(gt) = html[body..].iter().position(|&c| c == b'>') {
+                start = body + gt + 1;
             }
-            _ => out.extend_from_slice(&copy[hit..e]),
         }
-        p = e;
-    }
-    out.extend_from_slice(&copy[p..]);
-    out
-}
-
-fn html_message(msg: &MailMessage, html: &MailPart, subtitle: Option<&[u8]>) -> OwnedDoc {
-    let mut out = b"<html><head><title>".to_vec();
-    let no_subject = tr("(no subject)");
-    out.extend(escaped(msg.subject.as_deref().unwrap_or(no_subject.as_bytes())));
-    out.extend_from_slice(b"</title>");
-    if let Some(from) = &msg.from {
-        out.extend_from_slice(b"<meta name=\"author\" content=\"");
-        out.extend(escaped(from));
-        out.extend_from_slice(b"\">");
-    }
-    if let Some(sub) = subtitle {
-        out.extend_from_slice(b"<meta name=\"description\" content=\"");
-        out.extend(escaped(sub));
-        out.extend_from_slice(b"\">");
-    }
-    out.extend_from_slice(b"</head><body>\n<p>");
-    let date = mail_view_format_date(msg.date);
-    let labels = [tr("From"), tr("To"), tr("Cc"), tr("Date")];
-    let values =
-        [msg.from.as_deref(), msg.to.as_deref(), msg.cc.as_deref(), date.as_deref().or(msg.date_raw.as_deref())];
-    for (label, value) in labels.iter().zip(values) {
-        let Some(value) = value else { continue };
-        out.extend_from_slice(&[b"<b>", label.as_bytes(), b":</b> "].concat());
-        out.extend(escaped(value));
-        out.extend_from_slice(b"<br>\n");
-    }
-    out.extend_from_slice(b"</p>\n<hr>\n");
-    let text = mail_part_text(html).unwrap_or_default();
-    let mut inner = html_inner(msg, &text);
-    let inner_len = glib::until_nul(&inner).len();
-    inner.truncate(inner_len.min(MAX_BODY_CHARS * 4));
-    out.extend(inner);
-    let parts = mail_message_attachments(msg);
-    if !parts.is_empty() {
-        out.extend_from_slice(&[b"\n<hr>\n<p><b>", tr("Attachments").as_bytes(), b"</b></p>\n<ul>\n"].concat());
-        for p in &parts {
-            out.extend_from_slice(b"<li>");
-            out.extend(escaped(&attachment_label(p)));
-            out.extend_from_slice(b"</li>\n");
+        let mut copy = &html[start..];
+        if let Some(close) = find(copy, b"</body>").or_else(|| find(copy, b"</BODY>")) {
+            copy = &copy[..close];
         }
-        out.extend_from_slice(b"</ul>\n");
+        let mut out = Vec::new();
+        let mut p = 0;
+        while let Some(hit) = find(&copy[p..], b"cid:").map(|i| p + i) {
+            out.extend_from_slice(&copy[p..hit]);
+            let mut e = hit + 4;
+            while e < copy.len() && !matches!(copy[e], b'"' | b'\'' | b' ' | b'>' | b')') {
+                e += 1;
+            }
+            let cid = glib::until_nul(&copy[hit + 4..e]);
+            match self.find_cid(cid) {
+                Some(part) if part.data.is_some() && glib::until_nul(&part.content_type).starts_with(b"image/") => {
+                    let data = part.data.as_deref().unwrap_or_default();
+                    let b64 = glib::base64_encode(data);
+                    out.extend_from_slice(&[b"data:", glib::until_nul(&part.content_type), b";base64,", &b64].concat());
+                }
+                _ => out.extend_from_slice(&copy[hit..e]),
+            }
+            p = e;
+        }
+        out.extend_from_slice(&copy[p..]);
+        out
     }
-    out.extend_from_slice(b"</body></html>");
-    OwnedDoc::new_source(DocFormat::Html, &out)
-}
 
-/// The preview of a message, under its subject, subtitle below
-pub fn mail_view_message(msg: &MailMessage, subtitle: Option<&[u8]>) -> OwnedDoc {
-    let plain = mail_message_body(msg, false);
-    let html = mail_message_body(msg, true);
-    if let (None, Some(html), false) = (plain, html, msg.encrypted) {
-        return html_message(msg, html, subtitle);
+    fn html_message(&self, html: &MailPart, subtitle: Option<&[u8]>) -> OwnedDoc {
+        let mut out = b"<html><head><title>".to_vec();
+        let no_subject = tr("(no subject)");
+        out.extend(escaped(self.subject.as_deref().unwrap_or(no_subject.as_bytes())));
+        out.extend_from_slice(b"</title>");
+        if let Some(from) = &self.from {
+            out.extend_from_slice(b"<meta name=\"author\" content=\"");
+            out.extend(escaped(from));
+            out.extend_from_slice(b"\">");
+        }
+        if let Some(sub) = subtitle {
+            out.extend_from_slice(b"<meta name=\"description\" content=\"");
+            out.extend(escaped(sub));
+            out.extend_from_slice(b"\">");
+        }
+        out.extend_from_slice(b"</head><body>\n<p>");
+        let date = mail_view_format_date(self.date);
+        let labels = [tr("From"), tr("To"), tr("Cc"), tr("Date")];
+        let values = [
+            self.from.as_deref(),
+            self.to.as_deref(),
+            self.cc.as_deref(),
+            date.as_deref().or(self.date_raw.as_deref()),
+        ];
+        for (label, value) in labels.iter().zip(values) {
+            let Some(value) = value else { continue };
+            out.extend_from_slice(&[b"<b>", label.as_bytes(), b":</b> "].concat());
+            out.extend(escaped(value));
+            out.extend_from_slice(b"<br>\n");
+        }
+        out.extend_from_slice(b"</p>\n<hr>\n");
+        let text = html.text().unwrap_or_default();
+        let mut inner = self.html_inner(&text);
+        let inner_len = glib::until_nul(&inner).len();
+        inner.truncate(inner_len.min(MAX_BODY_CHARS * 4));
+        out.extend(inner);
+        let parts = self.attachments();
+        if !parts.is_empty() {
+            out.extend_from_slice(&[b"\n<hr>\n<p><b>", tr("Attachments").as_bytes(), b"</b></p>\n<ul>\n"].concat());
+            for p in &parts {
+                out.extend_from_slice(b"<li>");
+                out.extend(escaped(&p.attachment_label()));
+                out.extend_from_slice(b"</li>\n");
+            }
+            out.extend_from_slice(b"</ul>\n");
+        }
+        out.extend_from_slice(b"</body></html>");
+        OwnedDoc::new_source(DocFormat::Html, &out)
     }
-    let mut doc = OwnedDoc::new();
-    let mut w = doc.writer();
-    w.set_monospace(); // aligned header fields, plain text as mail clients show it
-    let no_subject = tr("(no subject)");
-    let title = match msg.subject.as_deref() {
-        Some(s) if !glib::until_nul(s).is_empty() => s,
-        _ => no_subject.as_bytes(),
-    };
-    w.title(title, subtitle);
-    text_message(&mut w, msg, 0);
-    drop(w);
-    doc
+
+    /// The preview of a message, under its subject, subtitle below
+    pub fn show(&self, subtitle: Option<&[u8]>) -> OwnedDoc {
+        let plain = self.body(false);
+        let html = self.body(true);
+        if let (None, Some(html), false) = (plain, html, self.encrypted) {
+            return self.html_message(html, subtitle);
+        }
+        let mut doc = OwnedDoc::new();
+        let mut w = doc.writer();
+        w.set_monospace(); // aligned header fields, plain text as mail clients show it
+        let no_subject = tr("(no subject)");
+        let title = match self.subject.as_deref() {
+            Some(s) if !glib::until_nul(s).is_empty() => s,
+            _ => no_subject.as_bytes(),
+        };
+        w.title(title, subtitle);
+        text_message(&mut w, self, 0);
+        drop(w);
+        doc
+    }
 }

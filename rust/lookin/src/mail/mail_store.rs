@@ -27,13 +27,9 @@ fn u64le(p: &[u8]) -> u64 {
     u32le(p) as u64 | ((u32le(&p[4..]) as u64) << 32)
 }
 
-fn looks_like(h: &[u8]) -> bool {
-    h.len() >= 4 && (&h[..4] == b"!BDN" || &h[..4] == DBX_MAGIC)
-}
-
 /// Whether the file start h is an Outlook or Outlook Express store
 pub fn mail_store_looks_like(h: &[u8]) -> bool {
-    looks_like(h)
+    h.len() >= 4 && (&h[..4] == b"!BDN" || &h[..4] == DBX_MAGIC)
 }
 
 /// "1.2 MB (1234567 bytes)"
@@ -133,7 +129,7 @@ fn dbx_card(doc: &mut DocWriter, h: &[u8], name: &[u8], file_size: i64) {
 /// The card of a store from its first bytes h (MAIL_STORE_HEADER_BYTES
 /// are enough), None when it is not one
 pub fn mail_store_preview(h: &[u8], name: &[u8], file_size: i64) -> Option<OwnedDoc> {
-    if !looks_like(h) {
+    if !mail_store_looks_like(h) {
         return None;
     }
     let mut doc = OwnedDoc::new();

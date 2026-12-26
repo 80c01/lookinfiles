@@ -47,7 +47,8 @@ fn is_dir(dir: &[u8], child: &[u8]) -> bool {
     metadata(&join(dir, child)).is_some_and(|m| m.is_dir())
 }
 
-fn kind(path: &[u8]) -> MailDir {
+/// MailDir::Maildir, MailDir::Mh or MailDir::None
+pub fn mail_dir_kind(path: &[u8]) -> MailDir {
     if is_dir(path, b"cur") && is_dir(path, b"new") {
         return MailDir::Maildir;
     }
@@ -57,11 +58,6 @@ fn kind(path: &[u8]) -> MailDir {
     } else {
         MailDir::None
     }
-}
-
-/// MailDir::Maildir, MailDir::Mh or MailDir::None
-pub fn mail_dir_kind(path: &[u8]) -> MailDir {
-    kind(path)
 }
 
 #[cfg(unix)]
@@ -136,27 +132,29 @@ fn list_files(dir: &[u8], maildir_new: bool, mh: bool, out: &mut Vec<Item>) {
     }
 }
 
-fn read_headers(it: &mut Item) {
-    use std::io::Read;
-    let Ok(f) = std::fs::File::open(glib::path_from_bytes(&it.path)) else { return };
-    let mut buf = Vec::with_capacity(HEADER_BYTES);
-    // What was read before an error is kept, as fread() does
-    let _ = f.take(HEADER_BYTES as u64).read_to_end(&mut buf);
-    // The header block only (g_strstr_len stops at a NUL byte)
-    let text = glib::until_nul(&buf);
-    let n = buf.len();
-    let end = find(text, b"\n\n");
-    let end_crlf = find(text, b"\r\n\r\n");
-    let mut len = end.map_or(n, |e| e + 1);
-    if let Some(e) = end_crlf {
-        if e + 2 < len {
-            len = e + 2;
+impl Item {
+    fn read_headers(&mut self) {
+        use std::io::Read;
+        let Ok(f) = std::fs::File::open(glib::path_from_bytes(&self.path)) else { return };
+        let mut buf = Vec::with_capacity(HEADER_BYTES);
+        // What was read before an error is kept, as fread() does
+        let _ = f.take(HEADER_BYTES as u64).read_to_end(&mut buf);
+        // The header block only (g_strstr_len stops at a NUL byte)
+        let text = glib::until_nul(&buf);
+        let n = buf.len();
+        let end = find(text, b"\n\n");
+        let end_crlf = find(text, b"\r\n\r\n");
+        let mut len = end.map_or(n, |e| e + 1);
+        if let Some(e) = end_crlf {
+            if e + 2 < len {
+                len = e + 2;
+            }
         }
+        let msg = mail_message_parse(&buf[..len], 0);
+        self.from = msg.from;
+        self.subject = msg.subject;
+        self.date = msg.date.or(Some(self.mtime));
     }
-    let msg = mail_message_parse(&buf[..len], 0);
-    it.from = msg.from;
-    it.subject = msg.subject;
-    it.date = msg.date.or(Some(it.mtime));
 }
 
 /// MH "unseen: 1-3 7" sequence marks
@@ -223,7 +221,7 @@ pub fn mail_dir_preview(
         if cancellable.is_some_and(|c| c.is_cancelled()) {
             break;
         }
-        read_headers(it);
+        it.read_headers();
     }
     for it in items.iter_mut() {
         it.mtime = it.date.unwrap_or(-1); // sort by the message dates read
