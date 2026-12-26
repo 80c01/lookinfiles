@@ -479,7 +479,7 @@ impl OrgHeading {
         out
     }
 
-    /// Column where the title starts in the line heading_build() makes
+    /// Column where the title starts in the line build() makes
     fn title_col(&self) -> i32 {
         let mut col = self.level + 1;
         if let Some(k) = &self.keyword {
@@ -612,21 +612,6 @@ fn heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: Opt
 /// none
 pub fn org_heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: &[u8]) -> i32 {
     heading_find_title(lines, cfg, Some(title))
-}
-
-/// heading_parent() of the lines of the safe modules
-pub fn lines_heading_parent(lines: &[Vec<u8>], h: i32) -> i32 {
-    org_heading_parent(lines, h)
-}
-
-/// subtree_end() of the lines of the safe modules
-pub fn lines_subtree_end(lines: &[Vec<u8>], h: i32) -> i32 {
-    org_subtree_end(lines, h)
-}
-
-/// entry_end() of the lines of the safe modules
-pub fn lines_entry_end(lines: &[Vec<u8>], h: i32) -> i32 {
-    org_entry_end(lines, h)
 }
 
 /// The TODO keyword of a heading line and whether it means done (None:

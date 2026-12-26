@@ -6,8 +6,8 @@
 #![forbid(unsafe_code)]
 
 use crate::org::org_doc::{
-    col_to_byte, heading_level, heading_rebuilt_with_tags, heading_todo_state, lines_entry_end, lines_heading_parent,
-    lines_subtree_end, Lines, OrgPos, OrgSwap, OrgTodoConfig,
+    col_to_byte, heading_level, heading_rebuilt_with_tags, heading_todo_state, org_entry_end, org_heading_parent,
+    org_subtree_end, Lines, OrgPos, OrgSwap, OrgTodoConfig,
 };
 
 /// OrgItem (org_doc.rs)
@@ -639,7 +639,7 @@ fn find_cookie(s: &[u8], from: usize) -> Option<(usize, usize, bool)> {
 /// (done, total) of a heading: its first level of checkboxes, else its
 /// child headings with a TODO keyword
 fn heading_stats(lines: &[Vec<u8>], h: i32, cfg: Option<&OrgTodoConfig>) -> (i32, i32) {
-    let ee = lines_entry_end(lines, h);
+    let ee = org_entry_end(lines, h);
     let boxes = |j: i32| parse_at(lines, j).filter(|it| it.checkbox != 0);
     if let Some(min_ind) = (h + 1..ee).filter_map(boxes).map(|it| it.indent).min() {
         let at_min: Vec<OrgItem> = (h + 1..ee).filter_map(boxes).filter(|it| it.indent == min_ind).collect();
@@ -647,9 +647,9 @@ fn heading_stats(lines: &[Vec<u8>], h: i32, cfg: Option<&OrgTodoConfig>) -> (i32
         return (done as i32, at_min.len() as i32);
     }
     let (mut done, mut total) = (0, 0);
-    let se = lines_subtree_end(lines, h);
+    let se = org_subtree_end(lines, h);
     for j in h + 1..se {
-        if heading_level(ln(lines, j)) == 0 || lines_heading_parent(lines, j) != h {
+        if heading_level(ln(lines, j)) == 0 || org_heading_parent(lines, j) != h {
             continue;
         }
         if let Some(is_done) = heading_todo_state(ln(lines, j), cfg) {
