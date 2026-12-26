@@ -213,7 +213,7 @@ fn other_files() {
     assert_eq!(root.other_files_count(), 5);
     assert_eq!(root.other_files_size(), 1 + 2 + 3 + 4 + 5);
     assert_eq!(root.size, total);
-    let ext = lookin::core::disk_stats::disk_stats_top_extensions(s_.stats(), 10);
+    let ext = s_.stats().top_extensions(10);
     assert_eq!(ext.len(), 1);
     assert_eq!(ext[0].0, b"bin");
     assert_eq!(ext[0].1.count, DISK_SCAN_DIR_FILES as u64 + 5);

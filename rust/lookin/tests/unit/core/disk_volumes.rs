@@ -3,10 +3,7 @@
 
 use crate::support::Suite;
 use lookin::core::disk_volumes::VolumeKind;
-use lookin::core::disk_volumes::{
-    disk_volume_compare, disk_volume_glyph, disk_volume_kind_guess, disk_volume_kind_name, disk_volumes_find,
-    disk_volumes_list, DiskVolume,
-};
+use lookin::core::disk_volumes::{disk_volume_kind_guess, disk_volumes_find, disk_volumes_list, DiskVolume};
 
 pub const SUITE: Suite = Suite {
     name: "disk_volumes",
@@ -67,7 +64,7 @@ fn compare_and_find() {
         make("data2", Some("/data2"), VolumeKind::Fixed),
         make("File System", Some("/"), VolumeKind::System),
     ];
-    a.sort_by(disk_volume_compare);
+    a.sort_by(DiskVolume::compare);
     let order = ["File System", "data2", "Data10", "backup", "key"];
     for (i, o) in order.iter().enumerate() {
         assert_eq!(name(&a[i]), Some(*o));
@@ -89,7 +86,7 @@ fn list() {
     }
     for v in &list {
         assert!(v.path.is_none() == v.mount.is_none() || v.path.as_deref() == Some(b"/"));
-        assert!(!disk_volume_glyph(v.kind).is_empty());
-        assert!(!disk_volume_kind_name(v.kind).is_empty());
+        assert!(!v.kind.glyph().is_empty());
+        assert!(!v.kind.name().is_empty());
     }
 }

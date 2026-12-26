@@ -13,7 +13,6 @@ use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
 use crate::core::nav_keys::SearchKey;
-use crate::core::nav_keys::{nav_keys_lookup, nav_keys_search_lookup};
 use crate::gettext::tr;
 use gtk4 as gtk;
 use gtk4::gdk;
@@ -268,14 +267,14 @@ pub(super) fn on_search_changed(p: &Rc<Inner>, entry: &gtk::Entry) {
     search_report(p, result);
 }
 
-/// Keys of the mode in the bar (nav_keys_search_lookup()): next / previous
+/// Keys of the mode in the bar (NavStyle::search_lookup()): next / previous
 /// match (Emacs C-s / C-r, Notepad Enter / F3 / Shift+F3; on an empty bar,
 /// the last text), Enter / Escape close it on the match, C-g goes back
 pub(super) fn on_search_key(p: &Rc<Inner>, keyval: Key, state: ModifierType) -> bool {
     if p.detached.get() {
         return false;
     }
-    let key = nav_keys_search_lookup(p.search_style.get(), keyval, state);
+    let key = p.search_style.get().search_lookup(keyval, state);
     match key {
         SearchKey::Next | SearchKey::Prev => {
             p.search_backward.set(key == SearchKey::Prev);
@@ -417,7 +416,7 @@ pub(super) fn on_list_key(p: &Rc<Inner>, keyval: Key, state: ModifierType) -> bo
     let cb = p.callbacks();
     let style = cb.as_ref().and_then(|cb| cb.nav_style.as_ref()).map_or(NavStyle::Notepad, |f| f());
     let mut next = NavPrefix::None;
-    let action = nav_keys_lookup(style, p.prefix.get(), keyval, state, Some(&mut next));
+    let action = style.lookup(p.prefix.get(), keyval, state, Some(&mut next));
     p.prefix.set(next);
     if action != NavAction::Recenter && action != NavAction::Pending {
         p.recenter_step.set(0);

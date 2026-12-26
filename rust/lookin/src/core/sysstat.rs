@@ -183,36 +183,38 @@ pub fn sysstat_parse_cpu(text: &[u8], out: &mut Vec<SysCpuTimes>) -> bool {
     found
 }
 
-fn cpu_total(t: &SysCpuTimes) -> u64 {
-    t.user
-        .wrapping_add(t.nice)
-        .wrapping_add(t.system)
-        .wrapping_add(t.idle)
-        .wrapping_add(t.iowait)
-        .wrapping_add(t.irq)
-        .wrapping_add(t.softirq)
-        .wrapping_add(t.steal)
-}
-
-fn cpu_idle(t: &SysCpuTimes) -> u64 {
-    t.idle.wrapping_add(t.iowait)
-}
-
-/// The ticks from prev to cur
-pub fn sysstat_cpu_elapsed(prev: &SysCpuTimes, cur: &SysCpuTimes) -> u64 {
-    let (a, b) = (cpu_total(prev), cpu_total(cur));
-    b.saturating_sub(a)
-}
-
-/// The busy share of the ticks from prev to cur, in percent
-pub fn sysstat_cpu_percent(prev: &SysCpuTimes, cur: &SysCpuTimes) -> c_double {
-    let elapsed = sysstat_cpu_elapsed(prev, cur);
-    if elapsed == 0 {
-        return 0.0;
+impl SysCpuTimes {
+    fn total(&self) -> u64 {
+        self.user
+            .wrapping_add(self.nice)
+            .wrapping_add(self.system)
+            .wrapping_add(self.idle)
+            .wrapping_add(self.iowait)
+            .wrapping_add(self.irq)
+            .wrapping_add(self.softirq)
+            .wrapping_add(self.steal)
     }
-    let (i0, i1) = (cpu_idle(prev), cpu_idle(cur));
-    let idle = i1.saturating_sub(i0).min(elapsed);
-    100.0 * (elapsed - idle) as f64 / elapsed as f64
+
+    fn idle(&self) -> u64 {
+        self.idle.wrapping_add(self.iowait)
+    }
+
+    /// The ticks from prev to cur
+    pub fn elapsed_to(&self, cur: &SysCpuTimes) -> u64 {
+        let (a, b) = (self.total(), cur.total());
+        b.saturating_sub(a)
+    }
+
+    /// The busy share of the ticks from prev to cur, in percent
+    pub fn percent_to(&self, cur: &SysCpuTimes) -> c_double {
+        let elapsed = self.elapsed_to(cur);
+        if elapsed == 0 {
+            return 0.0;
+        }
+        let (i0, i1) = (self.idle(), cur.idle());
+        let idle = i1.saturating_sub(i0).min(elapsed);
+        100.0 * (elapsed - idle) as f64 / elapsed as f64
+    }
 }
 
 /// /proc/meminfo into out (reset first): false without MemTotal
@@ -250,12 +252,14 @@ pub fn sysstat_parse_meminfo(text: &[u8], out: &mut SysMemInfo) -> bool {
     have_total
 }
 
-/// The memory in use
-pub fn sysstat_mem_used(mem: &SysMemInfo) -> u64 {
-    if mem.available > mem.total {
-        return 0;
+impl SysMemInfo {
+    /// The memory in use
+    pub fn used(&self) -> u64 {
+        if self.available > self.total {
+            return 0;
+        }
+        self.total - self.available
     }
-    mem.total - mem.available
 }
 
 /// /proc/loadavg: the three loads (each set once read: some may be set
@@ -414,22 +418,24 @@ pub fn sysstat_parse_mounts(text: &[u8]) -> Vec<SysMount> {
     out
 }
 
-/// The sizes of a mount (statvfs()): false when they cannot be read
-pub fn sysstat_mount_fill(mount: &mut SysMount) -> bool {
-    #[cfg(unix)]
-    {
-        let Ok(st) = nix::sys::statvfs::statvfs(mount.mount_point.as_c_str()) else { return false };
-        let unit = if st.fragment_size() != 0 { st.fragment_size() as u64 } else { st.block_size() as u64 };
-        mount.total = (st.blocks() as u64).wrapping_mul(unit);
-        mount.avail = (st.blocks_available() as u64).wrapping_mul(unit);
-        let free_bytes = (st.blocks_free() as u64).wrapping_mul(unit);
-        mount.used = mount.total.saturating_sub(free_bytes);
-        true
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = mount;
-        false
+impl SysMount {
+    /// The sizes of a mount (statvfs()): false when they cannot be read
+    pub fn fill(&mut self) -> bool {
+        #[cfg(unix)]
+        {
+            let Ok(st) = nix::sys::statvfs::statvfs(self.mount_point.as_c_str()) else { return false };
+            let unit = if st.fragment_size() != 0 { st.fragment_size() as u64 } else { st.block_size() as u64 };
+            self.total = (st.blocks() as u64).wrapping_mul(unit);
+            self.avail = (st.blocks_available() as u64).wrapping_mul(unit);
+            let free_bytes = (st.blocks_free() as u64).wrapping_mul(unit);
+            self.used = self.total.saturating_sub(free_bytes);
+            true
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = self;
+            false
+        }
     }
 }
 
@@ -651,7 +657,7 @@ pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: SysParts) -> SysSample {
     if flags.contains(SysParts::MOUNTS) {
         let text = read_file(&root, b"self/mounts");
         let mut mounts = text.map(|t| sysstat_parse_mounts(&t)).unwrap_or_default();
-        mounts.retain_mut(|m| !real || (sysstat_mount_fill(m) && m.total > 0));
+        mounts.retain_mut(|m| !real || (m.fill() && m.total > 0));
         s.mounts = Some(mounts);
     }
     if flags.contains(SysParts::PROCS) {
@@ -685,57 +691,59 @@ fn gmax(a: f64, b: f64) -> f64 {
     }
 }
 
-/// The rates of cur since prev (None: the per-core array sized only)
-pub fn sysstat_sample_rates(cur: &mut SysSample, prev: Option<&SysSample>) {
-    let c = cur;
-    let ncur = c.cpu.len();
-    c.core_percent.resize(ncur.saturating_sub(1), 0.0);
-    let Some(pv) = prev.filter(|p| !p.cpu.is_empty() && ncur > 0) else { return };
-    let seconds = c.time_us.wrapping_sub(pv.time_us) as f64 / USEC_PER_SEC;
+impl SysSample {
+    /// The rates of cur since prev (None: the per-core array sized only)
+    pub fn set_rates(&mut self, prev: Option<&SysSample>) {
+        let c = self;
+        let ncur = c.cpu.len();
+        c.core_percent.resize(ncur.saturating_sub(1), 0.0);
+        let Some(pv) = prev.filter(|p| !p.cpu.is_empty() && ncur > 0) else { return };
+        let seconds = c.time_us.wrapping_sub(pv.time_us) as f64 / USEC_PER_SEC;
 
-    let (cpu0, cpu1) = (&pv.cpu, &c.cpu);
-    let (all0, all1) = (&cpu0[0], &cpu1[0]);
-    c.cpu_percent = sysstat_cpu_percent(all0, all1);
-    for i in 1..cpu1.len().min(cpu0.len()) {
-        c.core_percent[i - 1] = sysstat_cpu_percent(&cpu0[i], &cpu1[i]);
-    }
-
-    c.net_rx_rate = 0.0;
-    c.net_tx_rate = 0.0;
-    for d in &c.net {
-        if let Some(o) = pv.net.iter().find(|o| o.name == d.name) {
-            c.net_rx_rate += rate(o.rx_bytes, d.rx_bytes, seconds);
-            c.net_tx_rate += rate(o.tx_bytes, d.tx_bytes, seconds);
+        let (cpu0, cpu1) = (&pv.cpu, &c.cpu);
+        let (all0, all1) = (&cpu0[0], &cpu1[0]);
+        c.cpu_percent = all0.percent_to(all1);
+        for i in 1..cpu1.len().min(cpu0.len()) {
+            c.core_percent[i - 1] = cpu0[i].percent_to(&cpu1[i]);
         }
-    }
 
-    c.disk_read_rate = 0.0;
-    c.disk_write_rate = 0.0;
-    c.disk_busy = 0.0;
-    for d in &c.disks {
-        if let Some(o) = pv.disks.iter().find(|o| o.name == d.name) {
-            c.disk_read_rate += rate(o.read_sectors, d.read_sectors, seconds) * SECTOR_BYTES;
-            c.disk_write_rate += rate(o.write_sectors, d.write_sectors, seconds) * SECTOR_BYTES;
-            let busy = rate(o.io_ms, d.io_ms, seconds) / 10.0; // ms per s -> %
-            c.disk_busy = gmax(c.disk_busy, gmin(busy, 100.0));
-        }
-    }
-
-    // Processes: their share of one CPU over the time all CPUs ran
-    if let (Some(procs), Some(prev_procs)) = (c.procs.as_mut(), pv.procs.as_ref()) {
-        let ncpu = if ncur > 1 { ncur - 1 } else { 1 };
-        let elapsed = sysstat_cpu_elapsed(&pv.cpu[0], &c.cpu[0]);
-        let mut before: HashMap<i32, &SysProc> = HashMap::new();
-        for p in prev_procs {
-            before.insert(p.pid, p);
-        }
-        for p in procs.iter_mut() {
-            p.cpu_percent = 0.0;
-            let Some(&o) = before.get(&p.pid) else { continue };
-            if elapsed == 0 || p.cpu_ticks < o.cpu_ticks {
-                continue;
+        c.net_rx_rate = 0.0;
+        c.net_tx_rate = 0.0;
+        for d in &c.net {
+            if let Some(o) = pv.net.iter().find(|o| o.name == d.name) {
+                c.net_rx_rate += rate(o.rx_bytes, d.rx_bytes, seconds);
+                c.net_tx_rate += rate(o.tx_bytes, d.tx_bytes, seconds);
             }
-            p.cpu_percent = 100.0 * (p.cpu_ticks - o.cpu_ticks) as f64 * ncpu as f64 / elapsed as f64;
+        }
+
+        c.disk_read_rate = 0.0;
+        c.disk_write_rate = 0.0;
+        c.disk_busy = 0.0;
+        for d in &c.disks {
+            if let Some(o) = pv.disks.iter().find(|o| o.name == d.name) {
+                c.disk_read_rate += rate(o.read_sectors, d.read_sectors, seconds) * SECTOR_BYTES;
+                c.disk_write_rate += rate(o.write_sectors, d.write_sectors, seconds) * SECTOR_BYTES;
+                let busy = rate(o.io_ms, d.io_ms, seconds) / 10.0; // ms per s -> %
+                c.disk_busy = gmax(c.disk_busy, gmin(busy, 100.0));
+            }
+        }
+
+        // Processes: their share of one CPU over the time all CPUs ran
+        if let (Some(procs), Some(prev_procs)) = (c.procs.as_mut(), pv.procs.as_ref()) {
+            let ncpu = if ncur > 1 { ncur - 1 } else { 1 };
+            let elapsed = pv.cpu[0].elapsed_to(&c.cpu[0]);
+            let mut before: HashMap<i32, &SysProc> = HashMap::new();
+            for p in prev_procs {
+                before.insert(p.pid, p);
+            }
+            for p in procs.iter_mut() {
+                p.cpu_percent = 0.0;
+                let Some(&o) = before.get(&p.pid) else { continue };
+                if elapsed == 0 || p.cpu_ticks < o.cpu_ticks {
+                    continue;
+                }
+                p.cpu_percent = 100.0 * (p.cpu_ticks - o.cpu_ticks) as f64 * ncpu as f64 / elapsed as f64;
+            }
         }
     }
 }

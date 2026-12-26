@@ -83,7 +83,12 @@ pub struct SftpReader<'a> {
     ok: bool,
 }
 
-impl SftpReader<'_> {
+impl<'a> SftpReader<'a> {
+    /// A reader of the fields of a packet
+    pub fn new(data: &'a [u8]) -> SftpReader<'a> {
+        SftpReader { data, ok: true }
+    }
+
     /// No read failed
     pub fn ok(&self) -> bool {
         self.ok
@@ -93,168 +98,149 @@ impl SftpReader<'_> {
     pub fn left(&self) -> usize {
         self.data.len()
     }
+
+    /// The next n bytes; a failure past the end, and for every later read
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        if !self.ok || self.data.len() < n {
+            self.ok = false;
+            return None;
+        }
+        let (head, rest) = self.data.split_at(n);
+        self.data = rest;
+        Some(head)
+    }
+
+    pub fn get_u8(&mut self) -> Option<u8> {
+        self.take(1).map(|x| x[0])
+    }
+
+    pub fn get_u32(&mut self) -> Option<u32> {
+        self.take(4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]))
+    }
+
+    pub fn get_u64(&mut self) -> Option<u64> {
+        let (hi, lo) = (self.get_u32()?, self.get_u32()?);
+        Some(((hi as u64) << 32) | lo as u64)
+    }
+
+    /// A string, in the packet
+    pub fn get_data(&mut self) -> Option<&'a [u8]> {
+        let n = self.get_u32()?;
+        self.take(n as usize)
+    }
+
+    /// A string as a new UTF-8 text (invalid bytes replaced, cut at a NUL)
+    pub fn get_str(&mut self) -> Option<CString> {
+        self.get_data().map(|d| glib::cstring(&glib::make_valid(d)))
+    }
+
+    pub fn get_attrs(&mut self) -> Option<SftpAttrs> {
+        let mut a = SftpAttrs { flags: self.get_u32()?, ..Default::default() };
+        if a.flags & ATTR_SIZE != 0 {
+            a.size = self.get_u64()?;
+        }
+        if a.flags & ATTR_UIDGID != 0 {
+            (a.uid, a.gid) = (self.get_u32()?, self.get_u32()?);
+        }
+        if a.flags & ATTR_PERMISSIONS != 0 {
+            a.permissions = self.get_u32()?;
+        }
+        if a.flags & ATTR_ACMODTIME != 0 {
+            (a.atime, a.mtime) = (self.get_u32()?, self.get_u32()?);
+        }
+        if a.flags & ATTR_EXTENDED != 0 {
+            // name, value pairs: skipped
+            for _ in 0..self.get_u32()? {
+                self.get_data()?;
+                self.get_data()?;
+            }
+            a.flags &= !ATTR_EXTENDED;
+        }
+        Some(a)
+    }
 }
 
-fn has_type(a: &SftpAttrs, kind: u32) -> bool {
-    a.flags & ATTR_PERMISSIONS != 0 && a.permissions & S_IFMT == kind
+impl SftpAttrs {
+    fn has_type(&self, kind: u32) -> bool {
+        self.flags & ATTR_PERMISSIONS != 0 && self.permissions & S_IFMT == kind
+    }
+
+    pub fn is_dir(&self) -> bool {
+        self.has_type(S_IFDIR)
+    }
+
+    pub fn is_reg(&self) -> bool {
+        self.has_type(S_IFREG)
+    }
+
+    pub fn is_link(&self) -> bool {
+        self.has_type(S_IFLNK)
+    }
 }
 
-pub fn sftp_attrs_is_dir(a: &SftpAttrs) -> bool {
-    has_type(a, S_IFDIR)
-}
-
-pub fn sftp_attrs_is_reg(a: &SftpAttrs) -> bool {
-    has_type(a, S_IFREG)
-}
-
-pub fn sftp_attrs_is_link(a: &SftpAttrs) -> bool {
-    has_type(a, S_IFLNK)
-}
-
-/// A packet being written: its length (set by sftp_packet_finish()), its
+/// A packet being written: its length (set by SftpPacket::finish()), its
 /// type, then the fields
 pub struct SftpPacket(Vec<u8>);
 
-pub fn sftp_packet_begin(kind: u8) -> SftpPacket {
-    let mut b = Vec::with_capacity(64);
-    b.extend_from_slice(&[0, 0, 0, 0, kind]);
-    SftpPacket(b)
-}
-
-pub fn sftp_put_u32(b: &mut SftpPacket, v: u32) {
-    b.0.extend_from_slice(&v.to_be_bytes());
-}
-
-pub fn sftp_put_u64(b: &mut SftpPacket, v: u64) {
-    sftp_put_u32(b, (v >> 32) as u32);
-    sftp_put_u32(b, v as u32);
-}
-
-/// A string: its length then its bytes
-pub fn sftp_put_data(b: &mut SftpPacket, data: &[u8]) {
-    sftp_put_u32(b, data.len() as u32);
-    b.0.extend_from_slice(data);
-}
-
-/// A string (cut at a NUL, as a C string)
-pub fn sftp_put_str(b: &mut SftpPacket, s: &[u8]) {
-    sftp_put_data(b, glib::until_nul(s));
-}
-
-/// Attributes; None: none
-pub fn sftp_put_attrs(b: &mut SftpPacket, a: Option<&SftpAttrs>) {
-    let Some(a) = a else {
-        sftp_put_u32(b, 0);
-        return;
-    };
-    let flags = a.flags & !ATTR_EXTENDED;
-    sftp_put_u32(b, flags);
-    if flags & ATTR_SIZE != 0 {
-        sftp_put_u64(b, a.size);
+impl SftpPacket {
+    /// A packet of type kind, without fields yet
+    pub fn new(kind: u8) -> SftpPacket {
+        let mut b = Vec::with_capacity(64);
+        b.extend_from_slice(&[0, 0, 0, 0, kind]);
+        SftpPacket(b)
     }
-    if flags & ATTR_UIDGID != 0 {
-        sftp_put_u32(b, a.uid);
-        sftp_put_u32(b, a.gid);
-    }
-    if flags & ATTR_PERMISSIONS != 0 {
-        sftp_put_u32(b, a.permissions);
-    }
-    if flags & ATTR_ACMODTIME != 0 {
-        sftp_put_u32(b, a.atime);
-        sftp_put_u32(b, a.mtime);
-    }
-}
 
-/// Sets the length: the packet's bytes
-pub fn sftp_packet_finish(b: SftpPacket) -> Bytes {
-    let mut v = b.0;
-    let len = (v.len() as u32).wrapping_sub(4);
-    v[..4].copy_from_slice(&len.to_be_bytes());
-    Bytes::from_owned(v)
-}
-
-pub fn sftp_reader_init(data: &[u8]) -> SftpReader<'_> {
-    SftpReader { data, ok: true }
-}
-
-/// The next n bytes; a failure past the end, and for every later read
-fn take<'a>(r: &mut SftpReader<'a>, n: usize) -> Option<&'a [u8]> {
-    if !r.ok || r.data.len() < n {
-        r.ok = false;
-        return None;
+    pub fn put_u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_be_bytes());
     }
-    let (head, rest) = r.data.split_at(n);
-    r.data = rest;
-    Some(head)
-}
 
-pub fn sftp_get_u8(r: &mut SftpReader, v: &mut u8) -> bool {
-    let Some(x) = take(r, 1) else { return false };
-    *v = x[0];
-    true
-}
+    pub fn put_u64(&mut self, v: u64) {
+        self.put_u32((v >> 32) as u32);
+        self.put_u32(v as u32);
+    }
 
-pub fn sftp_get_u32(r: &mut SftpReader, v: &mut u32) -> bool {
-    let Some(x) = take(r, 4) else { return false };
-    *v = u32::from_be_bytes([x[0], x[1], x[2], x[3]]);
-    true
-}
+    /// A string: its length then its bytes
+    pub fn put_data(&mut self, data: &[u8]) {
+        self.put_u32(data.len() as u32);
+        self.0.extend_from_slice(data);
+    }
 
-pub fn sftp_get_u64(r: &mut SftpReader, v: &mut u64) -> bool {
-    let (mut hi, mut lo) = (0u32, 0u32);
-    if !sftp_get_u32(r, &mut hi) || !sftp_get_u32(r, &mut lo) {
-        return false;
+    /// A string (cut at a NUL, as a C string)
+    pub fn put_str(&mut self, s: &[u8]) {
+        self.put_data(glib::until_nul(s));
     }
-    *v = ((hi as u64) << 32) | lo as u64;
-    true
-}
 
-/// A string, in the packet
-pub fn sftp_get_data<'a>(r: &mut SftpReader<'a>) -> Option<&'a [u8]> {
-    let mut n = 0u32;
-    if !sftp_get_u32(r, &mut n) {
-        return None;
-    }
-    take(r, n as usize)
-}
-
-/// A string as a new UTF-8 text (invalid bytes replaced, cut at a NUL)
-pub fn sftp_get_str(r: &mut SftpReader) -> Option<CString> {
-    sftp_get_data(r).map(|d| glib::cstring(&glib::make_valid(d)))
-}
-
-pub fn sftp_get_attrs(r: &mut SftpReader, a: &mut SftpAttrs) -> bool {
-    *a = SftpAttrs::default();
-    if !sftp_get_u32(r, &mut a.flags) {
-        return false;
-    }
-    if a.flags & ATTR_SIZE != 0 {
-        sftp_get_u64(r, &mut a.size);
-    }
-    if a.flags & ATTR_UIDGID != 0 {
-        sftp_get_u32(r, &mut a.uid);
-        sftp_get_u32(r, &mut a.gid);
-    }
-    if a.flags & ATTR_PERMISSIONS != 0 {
-        sftp_get_u32(r, &mut a.permissions);
-    }
-    if a.flags & ATTR_ACMODTIME != 0 {
-        sftp_get_u32(r, &mut a.atime);
-        sftp_get_u32(r, &mut a.mtime);
-    }
-    if a.flags & ATTR_EXTENDED != 0 {
-        // name, value pairs: skipped
-        let mut count = 0u32;
-        sftp_get_u32(r, &mut count);
-        let mut i = 0u32;
-        while i < count && r.ok {
-            sftp_get_data(r);
-            sftp_get_data(r);
-            i += 1;
+    /// Attributes; None: none
+    pub fn put_attrs(&mut self, a: Option<&SftpAttrs>) {
+        let Some(a) = a else {
+            self.put_u32(0);
+            return;
+        };
+        let flags = a.flags & !ATTR_EXTENDED;
+        self.put_u32(flags);
+        if flags & ATTR_SIZE != 0 {
+            self.put_u64(a.size);
         }
-        a.flags &= !ATTR_EXTENDED;
+        if flags & ATTR_UIDGID != 0 {
+            self.put_u32(a.uid);
+            self.put_u32(a.gid);
+        }
+        if flags & ATTR_PERMISSIONS != 0 {
+            self.put_u32(a.permissions);
+        }
+        if flags & ATTR_ACMODTIME != 0 {
+            self.put_u32(a.atime);
+            self.put_u32(a.mtime);
+        }
     }
-    r.ok
+
+    /// Sets the length: the packet's bytes
+    pub fn finish(self) -> Bytes {
+        let mut v = self.0;
+        let len = (v.len() as u32).wrapping_sub(4);
+        v[..4].copy_from_slice(&len.to_be_bytes());
+        Bytes::from_owned(v)
+    }
 }
 
 /// The error of a status reply that is not SFTP_OK (message: the server's)

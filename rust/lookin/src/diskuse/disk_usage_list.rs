@@ -8,7 +8,6 @@
 use crate::core::app_types::App;
 use crate::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use crate::core::disk_stats::{disk_format_percent, disk_percent};
-use crate::core::nav_keys::nav_keys_lookup;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::path_copy::copy_path;
@@ -333,7 +332,7 @@ fn on_key(dl: &DuList, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Prop
     }
     let mut next = NavPrefix::None;
     let style = app_nav_style(dl.app);
-    match nav_keys_lookup(style, NavPrefix::None, keyval, state, Some(&mut next)) {
+    match style.lookup(NavPrefix::None, keyval, state, Some(&mut next)) {
         NavAction::Forward => {
             if let Some(r) = selected_row(dl).filter(|r| r.data().kind == RowKind::Dir) {
                 activate_row(dl, &r);

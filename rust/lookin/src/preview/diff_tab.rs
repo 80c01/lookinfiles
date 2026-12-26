@@ -12,7 +12,6 @@ use crate::core::app_events::notice;
 use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::file_types::file_content_is_text;
-use crate::core::nav_keys::nav_keys_lookup;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::text_encoding;
@@ -614,7 +613,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     // Panel/tab navigation keys from the global mode
     let style = nav_style(dt.app);
     let mut next_pref = NavPrefix::None;
-    let act = nav_keys_lookup(style, dt.nav_prefix.get(), keyval, state, Some(&mut next_pref));
+    let act = style.lookup(dt.nav_prefix.get(), keyval, state, Some(&mut next_pref));
     dt.nav_prefix.set(next_pref);
     if act == NavAction::Pending {
         return glib::Propagation::Stop;

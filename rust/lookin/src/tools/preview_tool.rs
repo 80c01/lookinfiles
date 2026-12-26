@@ -13,10 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::file_types::FileKind;
-use crate::core::file_types::{
-    file_content_is_text, file_extension, file_kind_detect, file_kind_is_media, file_kind_is_text, file_kind_label,
-    file_kind_of_path, SNIFF_BYTES,
-};
+use crate::core::file_types::{file_content_is_text, file_extension, file_kind_detect, file_kind_of_path, SNIFF_BYTES};
 use crate::glib::path_bytes;
 use crate::preview::preview_formats::{preview_format_build_file, preview_format_has_builder};
 use std::collections::HashMap;
@@ -65,7 +62,7 @@ fn c_name(path: &Path) -> String {
 
 /// The label of a kind
 fn label(kind: FileKind) -> String {
-    file_kind_label(kind).map_or_else(|| "Text".into(), |l| l.to_string())
+    kind.label().map_or_else(|| "Text".into(), |l| l.to_string())
 }
 
 fn run_bench(files: &[PathBuf]) -> i32 {
@@ -82,7 +79,7 @@ fn run_bench(files: &[PathBuf]) -> i32 {
         let doc =
             preview_format_build_file(cpath.to_bytes(), name.as_bytes(), TEXT_LIMIT, false, None, Some(&mut kind));
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let budget = if file_kind_is_text(kind) { BUDGET_TEXT_MS } else { BUDGET_BINARY_MS };
+        let budget = if kind.is_text() { BUDGET_TEXT_MS } else { BUDGET_BINARY_MS };
         times[kind as usize].push(ms);
         let failed = match &doc {
             Err(error) => format!("  (failed: {error})"),
@@ -112,7 +109,7 @@ fn kind_level(kind: FileKind, text: bool) -> u32 {
     if kind == FileKind::Binary {
         return 0;
     }
-    if text || file_kind_is_media(kind) || preview_format_has_builder(kind) {
+    if text || kind.is_media() || preview_format_has_builder(kind) {
         return 1; // at least a summary or the text itself
     }
     0 // known binary format without a builder: hex dump
@@ -146,7 +143,7 @@ fn run_coverage(files: &[PathBuf]) -> i32 {
     for (kind, &n) in per_kind.iter().enumerate() {
         if n > 0 {
             let kind = FileKind::ALL[kind];
-            let none = kind_level(kind, file_kind_is_text(kind)) == 0;
+            let none = kind_level(kind, kind.is_text()) == 0;
             println!("{:<14} {:>8}{}", label(kind), n, if none { "  (no builder yet)" } else { "" });
         }
     }

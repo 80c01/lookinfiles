@@ -11,9 +11,7 @@
 
 use crate::core::disk_scan::{DiskFolder, DiskNode, DiskTree, NodeId};
 use crate::core::disk_stats::disk_format_percent;
-use crate::core::sunburst_layout::{
-    sunburst_frame, sunburst_locate, sunburst_ring_radii, sunburst_split, SunburstFrame,
-};
+use crate::core::sunburst_layout::{sunburst_frame, sunburst_split, SunburstFrame};
 use crate::gettext::{ntr, tr};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{
@@ -188,7 +186,7 @@ fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
 
 /// The path of an arc (cairo angles start at 3 o'clock)
 fn arc_path(cr: &cairo::Context, f: &SunburstFrame, a: &Arc) {
-    let (inner, outer) = sunburst_ring_radii(f, a.ring);
+    let (inner, outer) = f.ring_radii(a.ring);
     let (s, e) = (a.a0 - PI / 2.0, a.a1 - PI / 2.0);
     cr.new_path();
     cr.arc(f.cx, f.cy, outer - 0.5, s, e);
@@ -255,7 +253,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, 
     // The names of the entries of the folder shown, where they fit
     for a in &w.arcs {
         let Some(name) = a.name.as_ref().filter(|_| a.ring == 0) else { continue };
-        let (inner, outer) = sunburst_ring_radii(&f, 0);
+        let (inner, outer) = f.ring_radii(0);
         let (mid_r, mid_a) = ((inner + outer) / 2.0, (a.a0 + a.a1) / 2.0);
         let arc_len = mid_r * (a.a1 - a.a0);
         if arc_len < MIN_LABEL_ARC {
@@ -287,7 +285,7 @@ fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, 
         return (None, false);
     }
     let f = sunburst_frame(area.width() as f64, area.height() as f64, RINGS, MARGIN);
-    let Some((ring, angle)) = sunburst_locate(&f, x, y) else {
+    let Some((ring, angle)) = f.locate(x, y) else {
         return (None, false);
     };
     if ring < 0 {

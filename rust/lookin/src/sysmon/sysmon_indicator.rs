@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::sysstat::{sysstat_cpu_percent, sysstat_mem_used, SysCpuTimes, SysMemInfo};
+use crate::core::sysstat::{SysCpuTimes, SysMemInfo};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_cpu, sysstat_host_load, sysstat_host_mem};
 use crate::gettext::tr;
 use crate::glib::{format_size, printf, printf_f, Arg};
@@ -76,13 +76,13 @@ fn tooltip_text(percent: f64, ncpu: u32, load: Option<[c_double; 3]>, used: &[u8
 fn on_tick(ind: &Indicator) {
     let Some((cur, ncpu)) = sysstat_host_cpu() else { return };
     let Some(prev) = ind.prev.replace(Some(cur)) else { return };
-    let percent = sysstat_cpu_percent(&prev, &cur);
+    let percent = prev.percent_to(&cur);
     sparkline::push(&ind.chart, 0, percent);
     ind.value.set_text(&String::from_utf8_lossy(&printf_f("%.0f%%", &[percent])));
 
     let mut mem = SysMemInfo::default();
     let have_mem = sysstat_host_mem(&mut mem);
-    let used = format_size(if have_mem { sysstat_mem_used(&mem) } else { 0 });
+    let used = format_size(if have_mem { mem.used() } else { 0 });
     let total = format_size(if have_mem { mem.total } else { 0 });
     let mut load = [0.0f64; 3];
     let load = sysstat_host_load(&mut load).then_some(load);

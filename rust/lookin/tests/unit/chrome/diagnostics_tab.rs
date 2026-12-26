@@ -20,7 +20,6 @@ use lookin::chrome::diagnostics_tab::*;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, VirtualLayout};
-use lookin::core::ssh_session::ssh_session_control_path;
 use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -292,7 +291,7 @@ fn machine(app: App, id: &str, host: &str, connected: bool) {
     rm.is_connected = connected;
     if connected {
         // its master connection: the control socket's path
-        let path = ssh_session_control_path(&rm.target()).expect("a control path");
+        let path = rm.target().control_path().expect("a control path");
         let _ = std::fs::write(path, "");
     }
     add_machine(app, rm);

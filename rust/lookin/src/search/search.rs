@@ -8,7 +8,6 @@
 
 use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
-use crate::core::nav_keys::nav_keys_search_lookup;
 use crate::core::nav_keys::NavStyle;
 use crate::core::nav_keys::SearchKey;
 use crate::editor::editor_modes::editor_modes_load_css;
@@ -748,7 +747,7 @@ fn on_search_changed(app: App, entry: &gtk4::Entry) {
 /// Keys of the global mode (nav_keys.rs): Emacs C-s / C-r / C-g, Notepad
 /// Enter / F3 / Shift+F3; Escape closes the bar in every mode
 fn on_search_key_press(app: App, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
-    match nav_keys_search_lookup(nav_style(app), keyval, state) {
+    match nav_style(app).search_lookup(keyval, state) {
         SearchKey::Next => search_again(app, 1),
         SearchKey::Prev => search_again(app, -1),
         SearchKey::Accept => hide_search(app),

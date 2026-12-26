@@ -8,9 +8,8 @@ use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::file_types::file_kind_of_path;
 use crate::core::file_types::FileKind;
-use crate::core::file_types::{file_kind_is_renderable, file_kind_is_text, file_kind_of_path};
-use crate::core::nav_keys::nav_keys_lookup;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::vfs::vfs_file_test;
@@ -82,7 +81,7 @@ fn selected_is_text_file(app: App) -> bool {
     } else {
         file_kind_of_path(&path, &row.name_bytes())
     };
-    file_kind_is_text(kind)
+    kind.is_text()
 }
 
 /// The selected folder, the selected file's folder, else the folder shown;
@@ -405,7 +404,7 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
             true
         }
         Key::m | Key::M => {
-            if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
+            if preview_state::name(app).is_some() && preview_state_kind(app).is_renderable() {
                 preview_state_set_raw(app, !preview_state_raw(app));
                 app_emit(app, AppEvent::LayoutChanged);
                 if preview_state::path(app).is_some() {
@@ -446,7 +445,7 @@ pub fn on_tree_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
 
     let prefix = app.nav_prefix.get();
     let mut next = NavPrefix::None;
-    let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
+    let action = app_nav_style(app).lookup(prefix, keyval, state, Some(&mut next));
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == NavPrefix::CtrlX || prefix == NavPrefix::CtrlW || prefix == NavPrefix::MetaG {

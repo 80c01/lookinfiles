@@ -2,7 +2,7 @@
 //! ipynb_tab_private.rs)
 
 use crate::core::remote_path;
-use crate::core::ssh_session::ssh_session_argv;
+use crate::core::ssh_session::SshArgv;
 use crate::gettext::tr;
 use crate::gettext::tr_static;
 use crate::jupyter::ipynb_complete::ipynb_complete_reply;
@@ -456,7 +456,7 @@ fn chosen_in(file: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
 /// pipes only, no tty), the folder there and the machine's name
 fn locate_remote(t: &IpynbTab, dir: &[u8]) -> Option<(Vec<Vec<u8>>, Vec<u8>, Vec<u8>)> {
     let at = remote_path::locate(t.app(), dir)?;
-    Some((ssh_session_argv(&at.machine.target(), 0), at.remote, at.name))
+    Some((at.machine.target().argv(SshArgv::empty()), at.remote, at.name))
 }
 
 /// The bridge on the machine of a notebook in a mounted remote folder: ssh

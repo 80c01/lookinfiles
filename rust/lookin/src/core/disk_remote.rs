@@ -59,70 +59,72 @@ pub fn disk_remote_listing_new() -> DiskRemoteListing {
     DiskRemoteListing::default()
 }
 
-/// Add one record: "<type> <size> <blocks> <mtime> <dev> <inode> <links>
-/// <path>" (cut at a NUL); its path when it is one
-pub fn disk_remote_listing_add<'a>(l: &mut DiskRemoteListing, record: &'a [u8]) -> Option<&'a [u8]> {
-    let record = glib::until_nul(record);
-    if record.get(1) != Some(&b' ') {
-        return None;
-    }
-    let mut p = 2;
-    let mut v = [0u64; 6];
-    for (i, slot) in v.iter_mut().enumerate() {
-        let (value, read) = glib::ascii_strtoull(&record[p..], 10);
-        if read == 0 {
+impl DiskRemoteListing {
+    /// Add one record: "<type> <size> <blocks> <mtime> <dev> <inode> <links>
+    /// <path>" (cut at a NUL); its path when it is one
+    pub fn add<'a>(&mut self, record: &'a [u8]) -> Option<&'a [u8]> {
+        let record = glib::until_nul(record);
+        if record.get(1) != Some(&b' ') {
             return None;
         }
-        *slot = value;
-        let mut end = p + read;
-        if i == 2 && record.get(end) == Some(&b'.') {
-            // the date's fraction
-            while end < record.len() && record[end] != b' ' {
-                end += 1;
+        let mut p = 2;
+        let mut v = [0u64; 6];
+        for (i, slot) in v.iter_mut().enumerate() {
+            let (value, read) = glib::ascii_strtoull(&record[p..], 10);
+            if read == 0 {
+                return None;
             }
+            *slot = value;
+            let mut end = p + read;
+            if i == 2 && record.get(end) == Some(&b'.') {
+                // the date's fraction
+                while end < record.len() && record[end] != b' ' {
+                    end += 1;
+                }
+            }
+            if record.get(end) != Some(&b' ') {
+                return None;
+            }
+            p = end + 1;
         }
-        if record.get(end) != Some(&b' ') {
+        if p >= record.len() {
             return None;
         }
-        p = end + 1;
+        let path = &record[p..];
+        let (dir, name) = match path.iter().rposition(|&c| c == b'/') {
+            Some(slash) => (&path[..slash], &path[slash + 1..]),
+            None => (&b""[..], path),
+        };
+        // %b counts blocks of 512 bytes
+        let st = DiskStat {
+            kind: kind_of(record[0]),
+            size: v[0],
+            disk: v[1].wrapping_mul(512),
+            mtime: v[2] as i64,
+            dev: v[3],
+            ino: v[4],
+            nlink: v[5],
+        };
+        if path == b"." {
+            self.root = Some(st);
+        } else {
+            self.dirs.entry(dir.to_vec()).or_default().insert(name.to_vec(), st);
+        }
+        Some(path)
     }
-    if p >= record.len() {
-        return None;
+
+    /// The folder itself, None if "." was not listed
+    pub fn root(&self) -> Option<&DiskStat> {
+        self.root.as_ref()
     }
-    let path = &record[p..];
-    let (dir, name) = match path.iter().rposition(|&c| c == b'/') {
-        Some(slash) => (&path[..slash], &path[slash + 1..]),
-        None => (&b""[..], path),
-    };
-    // %b counts blocks of 512 bytes
-    let st = DiskStat {
-        kind: kind_of(record[0]),
-        size: v[0],
-        disk: v[1].wrapping_mul(512),
-        mtime: v[2] as i64,
-        dev: v[3],
-        ino: v[4],
-        nlink: v[5],
-    };
-    if path == b"." {
-        l.root = Some(st);
-    } else {
-        l.dirs.entry(dir.to_vec()).or_default().insert(name.to_vec(), st);
+
+    /// The entries of the folder rel (name -> its stat), None when none
+    pub fn dir(&self, rel: &[u8]) -> Option<&BTreeMap<Vec<u8>, DiskStat>> {
+        self.dirs.get(rel)
     }
-    Some(path)
-}
 
-/// The folder itself, None if "." was not listed
-pub fn disk_remote_listing_root(l: &DiskRemoteListing) -> Option<&DiskStat> {
-    l.root.as_ref()
-}
-
-/// The entries of the folder rel (name -> its stat), None when none
-pub fn disk_remote_listing_dir<'a>(l: &'a DiskRemoteListing, rel: &[u8]) -> Option<&'a BTreeMap<Vec<u8>, DiskStat>> {
-    l.dirs.get(rel)
-}
-
-/// The stat of name in the folder rel
-pub fn disk_remote_listing_find<'a>(l: &'a DiskRemoteListing, rel: &[u8], name: &[u8]) -> Option<&'a DiskStat> {
-    l.dirs.get(rel)?.get(name)
+    /// The stat of name in the folder rel
+    pub fn find(&self, rel: &[u8], name: &[u8]) -> Option<&DiskStat> {
+        self.dirs.get(rel)?.get(name)
+    }
 }

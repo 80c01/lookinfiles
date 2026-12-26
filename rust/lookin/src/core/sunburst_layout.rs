@@ -41,26 +41,28 @@ pub fn sunburst_split(weights: &[f64], a0: f64, a1: f64) -> Vec<f64> {
     starts
 }
 
-/// The ring (-1 in the hole) and the angle (0 at the top, clockwise) of
-/// the point (x, y); None outside the rings
-pub fn sunburst_locate(f: &SunburstFrame, x: f64, y: f64) -> Option<(i32, f64)> {
-    let (dx, dy) = (x - f.cx, y - f.cy);
-    let r = (dx * dx + dy * dy).sqrt();
-    let mut a = dx.atan2(-dy); // 0 at the top, clockwise
-    if a < 0.0 {
-        a += 2.0 * PI;
+impl SunburstFrame {
+    /// The ring (-1 in the hole) and the angle (0 at the top, clockwise) of
+    /// the point (x, y); None outside the rings
+    pub fn locate(&self, x: f64, y: f64) -> Option<(i32, f64)> {
+        let (dx, dy) = (x - self.cx, y - self.cy);
+        let r = (dx * dx + dy * dy).sqrt();
+        let mut a = dx.atan2(-dy); // 0 at the top, clockwise
+        if a < 0.0 {
+            a += 2.0 * PI;
+        }
+        if r < self.hole {
+            return Some((-1, a));
+        }
+        let k = ((r - self.hole) / self.ring) as i32;
+        if k >= self.rings as i32 {
+            return None;
+        }
+        Some((k, a))
     }
-    if r < f.hole {
-        return Some((-1, a));
-    }
-    let k = ((r - f.hole) / f.ring) as i32;
-    if k >= f.rings as i32 {
-        return None;
-    }
-    Some((k, a))
-}
 
-/// The inner and outer radii of a ring
-pub fn sunburst_ring_radii(f: &SunburstFrame, ring: u32) -> (f64, f64) {
-    (f.hole + f.ring * ring as f64, f.hole + f.ring * (ring as f64 + 1.0))
+    /// The inner and outer radii of a ring
+    pub fn ring_radii(&self, ring: u32) -> (f64, f64) {
+        (self.hole + self.ring * ring as f64, self.hole + self.ring * (ring as f64 + 1.0))
+    }
 }

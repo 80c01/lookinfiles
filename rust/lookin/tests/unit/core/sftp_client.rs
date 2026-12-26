@@ -9,11 +9,7 @@ use crate::support::{cstr, Suite};
 use gio::{prelude::*, IOErrorEnum};
 use glib::{Bytes, Error};
 use lookin::core::sftp_client::{Sftp, SftpStat};
-use lookin::core::sftp_proto::{
-    sftp_attrs_is_dir, sftp_attrs_is_reg, sftp_get_attrs, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8,
-    sftp_packet_begin, sftp_packet_finish, sftp_put_attrs, sftp_put_str, sftp_put_u32, sftp_put_u64, sftp_reader_init,
-    sftp_status_error, SftpAttrs,
-};
+use lookin::core::sftp_proto::{sftp_status_error, SftpAttrs, SftpPacket, SftpReader};
 use std::cell::RefCell;
 use std::ffi::CString;
 use std::os::fd::IntoRawFd;
@@ -141,41 +137,37 @@ fn assert_error<T>(r: Res<T>, code: IOErrorEnum) {
 // --- Tests ---
 
 fn proto() {
-    let mut b = sftp_packet_begin(SFTP_STAT);
-    sftp_put_u32(&mut b, 7);
-    sftp_put_str(&mut b, b"/a b");
-    sftp_put_u64(&mut b, 0x0102030405060708);
+    let mut b = SftpPacket::new(SFTP_STAT);
+    b.put_u32(7);
+    b.put_str(b"/a b");
+    b.put_u64(0x0102030405060708);
     let a =
         SftpAttrs { flags: SFTP_ATTR_SIZE | SFTP_ATTR_PERMISSIONS, size: 42, permissions: 0o100644, ..zero_attrs() };
-    sftp_put_attrs(&mut b, Some(&a));
-    let d = sftp_packet_finish(b);
+    b.put_attrs(Some(&a));
+    let d = b.finish();
     let n = d.len();
     assert_eq!(u32::from_be_bytes([d[0], d[1], d[2], d[3]]) as usize, n - 4);
 
-    let mut r = sftp_reader_init(&d[4..]);
-    let mut kind: u8 = 0;
-    let mut id: u32 = 0;
-    let mut big: u64 = 0;
-    assert!(sftp_get_u8(&mut r, &mut kind));
+    let mut r = SftpReader::new(&d[4..]);
+    let kind = r.get_u8().unwrap();
     assert_eq!(kind, SFTP_STAT);
-    assert!(sftp_get_u32(&mut r, &mut id));
+    let id = r.get_u32().unwrap();
     assert_eq!(id, 7);
-    assert_eq!(sftp_get_str(&mut r).as_deref(), Some(c"/a b"));
-    assert!(sftp_get_u64(&mut r, &mut big));
+    assert_eq!(r.get_str().as_deref(), Some(c"/a b"));
+    let big = r.get_u64().unwrap();
     assert_eq!(big, 0x0102030405060708);
-    let mut back = zero_attrs();
-    assert!(sftp_get_attrs(&mut r, &mut back));
+    let back = r.get_attrs().unwrap();
     assert_eq!(back.size, 42);
-    assert!(sftp_attrs_is_reg(&back));
-    assert!(!sftp_attrs_is_dir(&back));
+    assert!(back.is_reg());
+    assert!(!back.is_dir());
     assert_eq!(r.left(), 0);
-    assert!(!sftp_get_u8(&mut r, &mut kind)); // past the end
+    assert!(r.get_u8().is_none()); // past the end
     assert!(!r.ok());
 
     // A string longer than the packet
     let bad: [u8; 5] = [0, 0, 0, 9, b'a'];
-    let mut r = sftp_reader_init(&bad);
-    assert!(sftp_get_str(&mut r).is_none());
+    let mut r = SftpReader::new(&bad);
+    assert!(r.get_str().is_none());
 
     let e = sftp_status_error(SFTP_NO_SUCH_FILE, b"No such file");
     assert!(e.matches(gio::IOErrorEnum::NotFound));

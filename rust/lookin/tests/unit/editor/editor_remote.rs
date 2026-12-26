@@ -16,7 +16,7 @@ use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use lookin::core::app_types::App;
-use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
+use lookin::core::ssh_session::{ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::editor::editor::editor_tab_of_path;
 use lookin::editor::editor_defs::EDIT_MAX_BYTES;
@@ -70,7 +70,7 @@ fn init() {
     ssh_session_set_program(program.to_str().map(str::as_bytes));
     let root = tmp_dir("editor-remote-XXXXXX");
     let t = target();
-    let sock = ssh_session_control_path(&t).expect("control path");
+    let sock = t.control_path().expect("control path");
     std::fs::write(&sock, "").unwrap();
     vfs_mount(b"/virtual/er", &t, root.to_str().map(str::as_bytes));
     let dead = SshTarget::new(b"editor-remote-dead-host", None, 0, None);

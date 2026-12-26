@@ -8,7 +8,7 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
-use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
+use crate::core::disk_volumes::{disk_volumes_find, disk_volumes_list, DiskVolume};
 use crate::core::remote_path;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
@@ -93,7 +93,7 @@ fn span(color: i32, text: &[u8]) -> Vec<u8> {
 impl RowObj {
     fn append_local_disk(&self, v: &DiskVolume) {
         let Some(row) = self.append(DISK_ROW, v.name.as_bytes(), v.name.as_bytes(), &v.id) else { return };
-        row.set_glyph(disk_volume_glyph(v.kind).as_bytes());
+        row.set_glyph(v.kind.glyph().as_bytes());
         let badge = match &v.path {
             Some(path) if path != v.name.as_bytes() => Some(span(PAL_FG_SUBTLE as i32, path)),
             Some(_) => None,

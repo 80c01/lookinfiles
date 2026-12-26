@@ -622,21 +622,23 @@ fn first_line(text: &[u8]) -> Option<Vec<u8>> {
     c_text(text).split(|&c| c == b'\n').map(strip).find(|l| !l.is_empty()).map(<[u8]>::to_vec)
 }
 
-/// Every program of a compiler item found in PATH, with its version
-fn local_tools(item: &DiagItem, version_arg: &str) -> Option<Vec<u8>> {
-    let mut s = Vec::new();
-    for program in &item.programs {
-        let Some(path) = program_path(program.as_bytes()) else { continue };
-        let mut line = None;
-        if let Some(ran) = spawn_sync(&[&path, version_arg.as_bytes()], false) {
-            line = first_line(&ran.out.unwrap_or_default());
-            if line.is_none() {
-                line = first_line(&ran.err.unwrap_or_default()); // javac -version before Java 9
+impl DiagItem {
+    /// Every program of a compiler item found in PATH, with its version
+    fn local_tools(&self, version_arg: &str) -> Option<Vec<u8>> {
+        let mut s = Vec::new();
+        for program in &self.programs {
+            let Some(path) = program_path(program.as_bytes()) else { continue };
+            let mut line = None;
+            if let Some(ran) = spawn_sync(&[&path, version_arg.as_bytes()], false) {
+                line = first_line(&ran.out.unwrap_or_default());
+                if line.is_none() {
+                    line = first_line(&ran.err.unwrap_or_default()); // javac -version before Java 9
+                }
             }
+            append_tool(&mut s, program.as_bytes(), &path, line.as_deref());
         }
-        append_tool(&mut s, program.as_bytes(), &path, line.as_deref());
+        (!s.is_empty()).then_some(s)
     }
-    (!s.is_empty()).then_some(s)
 }
 
 /// Checks every item on this computer (but the connection's)
@@ -651,7 +653,7 @@ pub fn diagnostics_check_local(items: &mut [DiagItem]) {
         } else if item.id.as_bytes() == b"jupyter" {
             local_kernel_python()
         } else if let Some(version_arg) = &item.version_arg {
-            local_tools(item, version_arg)
+            item.local_tools(version_arg)
         } else {
             first_in_path(&item.programs.iter().map(|p| p.as_bytes()).collect::<Vec<_>>())
         };
@@ -744,22 +746,24 @@ fn section_text(sec: &[(Vec<u8>, Vec<u8>)], name: &[u8]) -> Option<Vec<u8>> {
     lookup(sec, name).map(strip).filter(|t| !t.is_empty()).map(<[u8]>::to_vec)
 }
 
-/// The programs of a compiler item in the "@@versions" lines (program, path,
-/// version line, tab-separated)
-fn remote_tools(item: &DiagItem, versions: Option<&[u8]>) -> Option<Vec<u8>> {
-    let mut s = Vec::new();
-    let lines: Vec<&[u8]> = versions.unwrap_or_default().split(|&c| c == b'\n').collect();
-    for program in item.programs.iter().map(|p| p.as_bytes()) {
-        for line in &lines {
-            let mut f = line.splitn(3, |&c| c == b'\t');
-            let (Some(name), Some(path)) = (f.next(), f.next()) else { continue };
-            if !path.is_empty() && name == program {
-                append_tool(&mut s, name, path, f.next());
-                break;
+impl DiagItem {
+    /// The programs of a compiler item in the "@@versions" lines (program, path,
+    /// version line, tab-separated)
+    fn remote_tools(&self, versions: Option<&[u8]>) -> Option<Vec<u8>> {
+        let mut s = Vec::new();
+        let lines: Vec<&[u8]> = versions.unwrap_or_default().split(|&c| c == b'\n').collect();
+        for program in self.programs.iter().map(|p| p.as_bytes()) {
+            for line in &lines {
+                let mut f = line.splitn(3, |&c| c == b'\t');
+                let (Some(name), Some(path)) = (f.next(), f.next()) else { continue };
+                if !path.is_empty() && name == program {
+                    append_tool(&mut s, name, path, f.next());
+                    break;
+                }
             }
         }
+        (!s.is_empty()).then_some(s)
     }
-    (!s.is_empty()).then_some(s)
 }
 
 /// Sets the items from the output of diagnostics_remote_command(); the
@@ -785,7 +789,7 @@ pub fn diagnostics_remote_apply(items: &mut [DiagItem], output: &[u8]) -> Option
         item.found = None;
         let id = item.id.as_bytes();
         let found = if item.version_arg.is_some() {
-            remote_tools(item, versions)
+            item.remote_tools(versions)
         } else if id == b"find" {
             find.as_deref().filter(|f| f.windows(3).any(|w| w == b"GNU")).map(<[u8]>::to_vec)
         } else if id == b"jupyter" {
@@ -912,16 +916,18 @@ fn packages_command(p: Option<&Packages>, family: PackageFamily) -> Option<Strin
     }
 }
 
-/// The command installing a missing item on a system of family
-pub fn diagnostics_install_command(item: &DiagItem, family: PackageFamily) -> Option<String> {
-    if item.found.is_some() {
-        return None;
+impl DiagItem {
+    /// The command installing a missing item on a system of family
+    pub fn install_command(&self, family: PackageFamily) -> Option<String> {
+        if self.found.is_some() {
+            return None;
+        }
+        let command = if self.section != DiagSection::LangServers {
+            packages_command(packages_of(self.id.as_bytes()), family)
+        } else {
+            // The first server that has an install command
+            self.programs.iter().find_map(|p| packages_command(packages_of(p.as_bytes()), family))
+        };
+        command.map(|c| c.to_string())
     }
-    let command = if item.section != DiagSection::LangServers {
-        packages_command(packages_of(item.id.as_bytes()), family)
-    } else {
-        // The first server that has an install command
-        item.programs.iter().find_map(|p| packages_command(packages_of(p.as_bytes()), family))
-    };
-    command.map(|c| c.to_string())
 }

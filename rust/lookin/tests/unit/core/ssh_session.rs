@@ -5,6 +5,7 @@
 use crate::support::{setenv, tmp_dir, unsetenv, Suite};
 use gtk4::prelude::*;
 use lookin::core::ssh_process::{Process, SshProcess};
+use lookin::core::ssh_session::SshArgv;
 use lookin::core::ssh_session::Transport;
 use lookin::core::ssh_session::*;
 use std::cell::RefCell;
@@ -30,7 +31,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // SshArgvFlags and SshTransport of core/ssh_session.rs
-const SSH_ARGV_MASTER: c_int = 1 << 1;
 
 static TMP_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -85,8 +85,8 @@ fn target(host: &str, user: Option<&str>, port: c_int, identity: Option<&str>) -
     SshTarget::new(host.as_bytes(), user.map(str::as_bytes), port, identity.map(str::as_bytes))
 }
 
-fn argv_of(t: &SshTarget, flags: c_int) -> Vec<String> {
-    ssh_session_argv(t, flags).into_iter().map(|a| String::from_utf8(a).unwrap()).collect()
+fn argv_of(t: &SshTarget, flags: SshArgv) -> Vec<String> {
+    t.argv(flags).into_iter().map(|a| String::from_utf8(a).unwrap()).collect()
 }
 
 fn has_arg(argv: &[String], arg: &str) -> bool {
@@ -98,16 +98,16 @@ fn has_prefix_arg(argv: &[String], prefix: &str) -> bool {
 }
 
 fn control_path_of(t: &SshTarget) -> PathBuf {
-    ssh_session_control_path(t).unwrap()
+    t.control_path().unwrap()
 }
 
 fn argv() {
     let t = target("srv", Some("me"), 2222, Some("/keys/id rsa"));
-    assert_eq!(ssh_session_destination(&t), b"me@srv");
+    assert_eq!(t.destination(), b"me@srv");
     let bare = target("srv", Some(""), 0, None);
-    assert_eq!(ssh_session_destination(&bare), b"srv");
+    assert_eq!(bare.destination(), b"srv");
 
-    let argv = argv_of(&t, 0);
+    let argv = argv_of(&t, SshArgv::empty());
     assert_eq!(argv.last().unwrap(), "me@srv");
     assert!(has_arg(&argv, "Port=2222"));
     assert!(has_arg(&argv, "IdentityFile=\"/keys/id rsa\""));
@@ -117,13 +117,13 @@ fn argv() {
     assert!(has_arg(&argv, "BatchMode=yes"));
     assert!(!has_arg(&argv, "-t"));
 
-    let argv = argv_of(&bare, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+    let argv = argv_of(&bare, SshArgv::TTY | SshArgv::NO_MUX);
     assert!(has_arg(&argv, "-t"));
     assert!(!has_prefix_arg(&argv, "Port="));
     assert!(!has_prefix_arg(&argv, "IdentityFile="));
     assert!(!has_prefix_arg(&argv, "ControlPath="));
 
-    let argv = argv_of(&t, SSH_ARGV_MASTER);
+    let argv = argv_of(&t, SshArgv::MASTER);
     assert!(!has_arg(&argv, "BatchMode=yes")); // the master may ask
     assert!(!has_arg(&argv, "-M")); // -M after ControlMaster=yes means "ask"
     assert!(has_arg(&argv, "-N"));
@@ -151,15 +151,15 @@ fn master_missing() {
     ssh_session_on_master_missing(Some(on_missing));
     let t = target("lonely", None, 0, None);
     MISSING.lock().unwrap().0 = 0;
-    argv_of(&t, 0);
+    argv_of(&t, SshArgv::empty());
     assert_eq!(missing_calls(), 1);
     assert_eq!(MISSING.lock().unwrap().1.as_deref(), Some("lonely"));
-    argv_of(&t, SSH_ARGV_MASTER);
-    argv_of(&t, SSH_ARGV_NO_MUX | SSH_ARGV_TTY);
+    argv_of(&t, SshArgv::MASTER);
+    argv_of(&t, SshArgv::NO_MUX | SshArgv::TTY);
     assert_eq!(missing_calls(), 1);
     let sock = control_path_of(&t);
     std::fs::write(&sock, "").unwrap(); // open now
-    argv_of(&t, 0);
+    argv_of(&t, SshArgv::empty());
     assert_eq!(missing_calls(), 1);
     let _ = std::fs::remove_file(&sock);
     ssh_session_on_master_missing(None);
@@ -203,7 +203,7 @@ fn wait_for<T>(slot: &Rc<RefCell<Option<T>>>) -> T {
 fn exec_async(t: &SshTarget, cmd: &str, input: &str) -> SshReply {
     let slot = Rc::new(RefCell::new(None));
     let s = slot.clone();
-    ssh_exec_async(t, cmd.as_bytes(), input.as_bytes(), None, move |r| {
+    t.exec_async(cmd.as_bytes(), input.as_bytes(), None, move |r| {
         s.replace(Some(r));
     });
     assert!(slot.borrow().is_none()); // never before it returns
@@ -238,10 +238,10 @@ fn exec() {
     assert!(String::from_utf8(r.err).unwrap().contains("Permission denied"));
 
     // The same, waiting (worker threads): stdin closed at once
-    let (out, status) = ssh_exec_sync(&t, b"ls", None, None).unwrap();
+    let (out, status) = t.exec_sync(b"ls", None, None).unwrap();
     assert_eq!(status, 0);
     assert_eq!(&out[..], b"me@srv|ls||"); // no input
-    let error = ssh_exec_sync(&bad, b"true", None, None).unwrap_err();
+    let error = bad.exec_sync(b"true", None, None).unwrap_err();
     assert_eq!(error.message(), "Permission denied (publickey)."); // stripped
 
     let _ = std::fs::remove_file(&sock);

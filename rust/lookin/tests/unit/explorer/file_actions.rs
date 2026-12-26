@@ -23,7 +23,7 @@ use gtk4::ResponseType;
 use gtk4::{Button, Entry, Label, Widget, Window};
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::App;
-use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
+use lookin::core::ssh_session::{ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::core::view_modes::SidebarView;
 use lookin::editor::editor::editor_set_open_hook;
@@ -453,7 +453,7 @@ fn remote() {
     }
     setenv("LOOKINFILES_SSH_LIBSSH", "0"); // the ssh program
     let target = SshTarget::new(HOST.as_bytes(), None, 0, None);
-    let sock = ssh_session_control_path(&target).expect("control path");
+    let sock = target.control_path().expect("control path");
     std::fs::write(&sock, "").unwrap(); // the master is "up"
     make("rmt/old.txt", false);
     make("rmt/olddir", true);

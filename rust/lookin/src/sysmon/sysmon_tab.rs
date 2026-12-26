@@ -17,8 +17,8 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
-use crate::core::ssh_session::{ssh_exec_async, SshReply};
-use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysParts, SysSample};
+use crate::core::ssh_session::SshReply;
+use crate::core::sysstat::{sysstat_page_size, SysMount, SysParts, SysSample};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
 use crate::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
 use crate::gettext::{ntr, tr_static};
@@ -425,7 +425,7 @@ fn show_sample(tab: &Tab, s: &SysSample) {
     let format = ntr("%u core, busiest at %.0f%%", "%u cores, busiest at %.0f%%", ncpu as u64);
     set_detail(&tab.cpu.detail, &printf(&format, &[Arg::U(ncpu), Arg::F(busiest)]));
 
-    let used = sysstat_mem_used(&s.mem);
+    let used = s.mem.used();
     let mem_percent = if s.mem.total > 0 { 100.0 * used as f64 / s.mem.total as f64 } else { 0.0 };
     sparkline::push(&tab.mem.chart, 0, mem_percent);
     set_label(&tab.mem.value, &printf("%.0f%%", &[Arg::F(mem_percent)]));
@@ -578,7 +578,7 @@ fn on_remote_read(r: RemoteRead, reply: SshReply) {
             let mut st = tab.state.borrow_mut();
             st.remote_host = info.host.map(|t| t.into_bytes());
             st.remote_os = info.os.map(|t| t.into_bytes());
-            sysstat_sample_rates(&mut s, st.prev.as_deref());
+            s.set_rates(st.prev.as_deref());
         }
         sysmon_procs_set_page_size(&tab.procs, info.page_size);
         take_sample(&tab, s);
@@ -666,14 +666,14 @@ fn on_tick(tab: &Rc<Tab>) {
         let r = RemoteRead { tab: Rc::downgrade(tab), cancel: tab.cancel.clone(), flags, generation };
         let cmd = sysstat_remote_command(flags);
         let Some(m) = active else { return };
-        ssh_exec_async(&m.target(), cmd.as_bytes(), b"", Some(&tab.cancel), move |reply| on_remote_read(r, reply));
+        m.target().exec_async(cmd.as_bytes(), b"", Some(&tab.cancel), move |reply| on_remote_read(r, reply));
         return;
     }
     let weak = Rc::downgrade(tab);
     glib::MainContext::default().spawn_local(async move {
         let read = gio::spawn_blocking(move || {
             let mut s = sysstat_host_sample(flags);
-            sysstat_sample_rates(&mut s, prev.as_deref());
+            s.set_rates(prev.as_deref());
             s
         })
         .await;

@@ -309,54 +309,56 @@ pub fn lookup(style: NavStyle, prefix: NavPrefix, keyval: Key, state: ModifierTy
     }
 }
 
-/// The action of a key in a navigation style; next_prefix (when given)
-/// gets the prefix the next key continues
-pub fn nav_keys_lookup(
-    style: NavStyle,
-    prefix: NavPrefix,
-    keyval: Key,
-    state: ModifierType,
-    next_prefix: Option<&mut NavPrefix>,
-) -> NavAction {
-    let mut next = NavPrefix::None;
-    let a = lookup(style, prefix, keyval, state, &mut next);
-    if let Some(n) = next_prefix {
-        *n = next;
-    }
-    a
-}
-
-/// The search bar key of a navigation style
-pub fn nav_keys_search_lookup(style: NavStyle, keyval: Key, state: ModifierType) -> SearchKey {
-    let mods = state & CTRL_ALT;
-    let shift = state.contains(ModifierType::SHIFT_MASK);
-    let enter = matches!(keyval, Key::Return | Key::KP_Enter | Key::ISO_Enter);
-    if mods.is_empty() && keyval == Key::Escape {
-        return SearchKey::Accept;
-    }
-    if style == NavStyle::Emacs && mods == ModifierType::CONTROL_MASK && !shift {
-        match ascii(keyval.to_lower()) {
-            b's' => return SearchKey::Next,
-            b'r' => return SearchKey::Prev,
-            b'g' => return SearchKey::Cancel,
-            _ => {}
+impl NavStyle {
+    /// The action of a key in a navigation style; next_prefix (when given)
+    /// gets the prefix the next key continues
+    pub fn lookup(
+        self,
+        prefix: NavPrefix,
+        keyval: Key,
+        state: ModifierType,
+        next_prefix: Option<&mut NavPrefix>,
+    ) -> NavAction {
+        let mut next = NavPrefix::None;
+        let a = lookup(self, prefix, keyval, state, &mut next);
+        if let Some(n) = next_prefix {
+            *n = next;
         }
-    } else if style == NavStyle::Notepad && mods.is_empty() && (enter || keyval == Key::F3) {
-        // Notepad: Enter finds the next match, like a Find box; Escape closes it
-        return if shift { SearchKey::Prev } else { SearchKey::Next };
+        a
     }
-    if enter && mods.is_empty() {
-        SearchKey::Accept
-    } else {
-        SearchKey::None
-    }
-}
 
-/// The name of a navigation style
-pub fn nav_style_name(style: NavStyle) -> &'static str {
-    match style {
-        NavStyle::Vim => "Vim",
-        NavStyle::Emacs => "Emacs",
-        _ => "Notepad",
+    /// The search bar key of a navigation style
+    pub fn search_lookup(self, keyval: Key, state: ModifierType) -> SearchKey {
+        let mods = state & CTRL_ALT;
+        let shift = state.contains(ModifierType::SHIFT_MASK);
+        let enter = matches!(keyval, Key::Return | Key::KP_Enter | Key::ISO_Enter);
+        if mods.is_empty() && keyval == Key::Escape {
+            return SearchKey::Accept;
+        }
+        if self == NavStyle::Emacs && mods == ModifierType::CONTROL_MASK && !shift {
+            match ascii(keyval.to_lower()) {
+                b's' => return SearchKey::Next,
+                b'r' => return SearchKey::Prev,
+                b'g' => return SearchKey::Cancel,
+                _ => {}
+            }
+        } else if self == NavStyle::Notepad && mods.is_empty() && (enter || keyval == Key::F3) {
+            // Notepad: Enter finds the next match, like a Find box; Escape closes it
+            return if shift { SearchKey::Prev } else { SearchKey::Next };
+        }
+        if enter && mods.is_empty() {
+            SearchKey::Accept
+        } else {
+            SearchKey::None
+        }
+    }
+
+    /// The name of a navigation style
+    pub fn name(self) -> &'static str {
+        match self {
+            NavStyle::Vim => "Vim",
+            NavStyle::Emacs => "Emacs",
+            _ => "Notepad",
+        }
     }
 }

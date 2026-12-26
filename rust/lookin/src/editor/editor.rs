@@ -9,10 +9,7 @@ use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_paths::app_is_note;
 use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, EditorTab, Tab, VirtualLayout};
-use crate::core::file_types::{
-    file_content_is_text, file_kind_from_name, file_kind_is_media, file_kind_is_renderable, file_kind_of_path,
-    is_org_file,
-};
+use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::core::view_modes::EditorMode;
@@ -501,7 +498,7 @@ pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
     } else {
         file_kind_of_path(full.unwrap_or_default(), name.unwrap_or_default())
     };
-    if file_kind_is_media(kind) {
+    if kind.is_media() {
         // Images, PDFs, Videos, and Audio are previewed in the main viewer tab
         if let Some(v) = app.viewer_box.get().filter(|v| !v.get_visible()) {
             app_layout_begin(app);
@@ -1299,7 +1296,7 @@ impl EditorTab {
     pub fn updates_preview(self: &Rc<Self>) -> bool {
         let Some(path) = self.path().filter(|_| !self.is_buffer.get()) else { return false };
         let name = self.name().unwrap_or_else(|| path.clone());
-        path.ends_with(b".tex") || file_kind_is_renderable(file_kind_from_name(&name))
+        path.ends_with(b".tex") || file_kind_from_name(&name).is_renderable()
     }
 }
 

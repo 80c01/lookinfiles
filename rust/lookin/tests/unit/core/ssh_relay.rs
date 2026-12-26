@@ -38,7 +38,8 @@ mod t {
     use lookin::core::ssh_link::*;
     use lookin::core::ssh_relay::*;
     use lookin::core::ssh_relay_helper::{ssh_relay_helper_main, ssh_relay_is_helper};
-    use lookin::core::ssh_session::{ssh_session_argv, ssh_session_on_master_missing, SshTarget};
+    use lookin::core::ssh_session::SshArgv;
+    use lookin::core::ssh_session::{ssh_session_on_master_missing, SshTarget};
     use std::cell::Cell;
     use std::ffi::{c_char, c_int, CStr, CString, OsStr};
     use std::io::{BufRead, BufReader, Read, Write};
@@ -50,8 +51,6 @@ mod t {
     use std::time::{Duration, Instant};
 
     // SshArgvFlags (core/ssh_session.rs)
-    const SSH_ARGV_TTY: c_int = 1 << 0;
-    const SSH_ARGV_NO_MUX: c_int = 1 << 2;
     fn pipes() -> gio::SubprocessFlags {
         gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE
     }
@@ -167,8 +166,8 @@ mod t {
         rm_rf(&f.tmp);
     }
 
-    fn session_argv(t: &SshTarget, flags: c_int) -> Vec<String> {
-        strings(ssh_session_argv(t, flags))
+    fn session_argv(t: &SshTarget, flags: SshArgv) -> Vec<String> {
+        strings(t.argv(flags))
     }
 
     fn spawn_pipes(argv: &[String]) -> gio::Subprocess {
@@ -189,10 +188,10 @@ mod t {
         (p.has_exited(), p.exit_status(), out, err)
     }
 
-    /// Spawn a relay command via ssh_session_argv(), communicate input,
+    /// Spawn a relay command via SshTarget::argv(), communicate input,
     /// return status/out/err
     fn run_relay_cmd(t: &SshTarget, extra_args: &[&str], input: &[u8]) -> (c_int, Vec<u8>, Vec<u8>) {
-        let mut argv = session_argv(t, 0);
+        let mut argv = session_argv(t, SshArgv::empty());
         assert_eq!(argv.len(), 4);
         assert_eq!(argv[0], self_exe());
         assert_eq!(argv[1], "--ssh-channel");
@@ -227,7 +226,7 @@ mod t {
         let f = fixture_setup("alice", "pw1");
 
         // Verify ticket file permissions (0600) before spawn and deletion after use
-        let mut argv = session_argv(&f.target, 0);
+        let mut argv = session_argv(&f.target, SshArgv::empty());
         assert_eq!(argv.len(), 4);
         let tpath = runtime_dir().unwrap().join("relay").join(&argv[3]);
         let md = std::fs::metadata(&tpath).unwrap();
@@ -280,7 +279,7 @@ mod t {
 
     /// The ticket path and secret of a new relay argv on link
     fn new_ticket(link: &SshLink, tty: bool) -> (PathBuf, String) {
-        let name = strings(ssh_relay_argv(link, tty).expect("a relay"))[3].clone();
+        let name = strings(link.relay_argv(tty).expect("a relay"))[3].clone();
         let tpath = runtime_dir().unwrap().join("relay").join(name);
         let secret = std::fs::read_to_string(&tpath).unwrap().trim().to_owned();
         (tpath, secret)
@@ -366,7 +365,7 @@ mod t {
         let f = fixture_setup("dave", "pw4");
 
         // Start a flood relay (2 MiB) and intentionally DO NOT read its stdout
-        let mut argv = session_argv(&f.target, 0);
+        let mut argv = session_argv(&f.target, SshArgv::empty());
         argv.push("flood".into());
         let flood = spawn_pipes(&argv);
 
@@ -392,7 +391,7 @@ mod t {
 
     pub fn link_lost_exits_255() {
         let f = fixture_setup("eve", "pw5");
-        let mut argv = session_argv(&f.target, 0);
+        let mut argv = session_argv(&f.target, SshArgv::empty());
         argv.push("hang".into());
         let p = spawn_pipes(&argv);
         // Wait briefly for hang channel to be open, then drop the SSH connection
@@ -493,7 +492,7 @@ mod t {
 
     pub fn pty_helper_end_to_end() {
         let f = fixture_setup("grace", "pw7");
-        let argv = session_argv(&f.target, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+        let argv = session_argv(&f.target, SshArgv::TTY | SshArgv::NO_MUX);
         assert_eq!(argv.len(), 4);
         assert_eq!(argv[0], self_exe());
         assert_eq!(argv[1], "--ssh-channel");
@@ -528,8 +527,8 @@ mod t {
 
     pub fn pty_exec_with_command() {
         let f = fixture_setup("heidi", "pw8");
-        // Like terminal.c with remote_path: SSH_ARGV_TTY | SSH_ARGV_NO_MUX + command
-        let mut argv = session_argv(&f.target, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+        // Like terminal.c with remote_path: SshArgv::TTY | SshArgv::NO_MUX + command
+        let mut argv = session_argv(&f.target, SshArgv::TTY | SshArgv::NO_MUX);
         assert_eq!(argv.len(), 4);
         argv.push("pty-cmd:cd /proj; exec sh".into());
         let (pid, master) = spawn_on_pty(&argv, 90, 28);
@@ -544,7 +543,7 @@ mod t {
         let f = fixture_setup("ivan", "pw9");
 
         // A remote terminal whose PTY is not read must never stall sibling channels
-        let mut argv = session_argv(&f.target, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+        let mut argv = session_argv(&f.target, SshArgv::TTY | SshArgv::NO_MUX);
         argv.push("flood".into());
         let (mut pid, master) = spawn_on_pty(&argv, 80, 24);
 
@@ -612,13 +611,13 @@ mod t {
         let f = fixture_setup("frank", "pw6");
 
         // 1. Open link + flags=0 -> relay argv
-        let argv = session_argv(&f.target, 0);
+        let argv = session_argv(&f.target, SshArgv::empty());
         assert_eq!(argv.len(), 4);
         assert_eq!(argv[0], self_exe());
         assert_eq!(argv[1], "--ssh-channel");
 
-        // 2. Terminal flags (SSH_ARGV_TTY | SSH_ARGV_NO_MUX) also use the relay with an open link
-        let argv = session_argv(&f.target, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+        // 2. Terminal flags (SshArgv::TTY | SshArgv::NO_MUX) also use the relay with an open link
+        let argv = session_argv(&f.target, SshArgv::TTY | SshArgv::NO_MUX);
         assert_eq!(argv.len(), 4);
         assert_eq!(argv[0], self_exe());
         assert_eq!(argv[1], "--ssh-channel");
@@ -628,13 +627,13 @@ mod t {
         MISSING_HITS.set(0);
         ssh_session_on_master_missing(Some(on_missing));
         let other = SshTarget::new(b"no-such-host", Some(b"frank"), 2222, None);
-        let argv = session_argv(&other, 0);
+        let argv = session_argv(&other, SshArgv::empty());
         drain_context();
         assert_eq!(MISSING_HITS.get(), 1);
         assert_eq!(argv[0], "ssh");
         assert!(has_arg(&argv, "BatchMode=yes"));
 
-        let argv = session_argv(&other, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+        let argv = session_argv(&other, SshArgv::TTY | SshArgv::NO_MUX);
         drain_context();
         assert_eq!(MISSING_HITS.get(), 2);
         assert_eq!(argv[0], "ssh");
@@ -648,10 +647,10 @@ mod t {
         let rdir = runtime_dir().unwrap();
         std::fs::set_permissions(&rdir, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(runtime_dir().is_none());
-        let argv = session_argv(&f.target, 0);
+        let argv = session_argv(&f.target, SshArgv::empty());
         assert_eq!(argv[0], "ssh");
         assert!(has_arg(&argv, "BatchMode=yes"));
-        let argv = session_argv(&f.target, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+        let argv = session_argv(&f.target, SshArgv::TTY | SshArgv::NO_MUX);
         assert_eq!(argv[0], "ssh");
         assert!(has_arg(&argv, "-t"));
         assert!(!has_arg(&argv, "BatchMode=yes"));

@@ -22,7 +22,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use lookin::core::app_events::notice_get;
 use lookin::core::app_types::{App, Tab};
-use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
+use lookin::core::ssh_session::{ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::explorer::file_moves::*;
 use std::os::unix::fs::PermissionsExt;
@@ -316,7 +316,7 @@ fn remote() {
     }
     setenv("LOOKINFILES_SSH_LIBSSH", "0"); // the ssh program
     let target = SshTarget::new(HOST.as_bytes(), None, 0, None);
-    let sock = ssh_session_control_path(&target).expect("control path");
+    let sock = target.control_path().expect("control path");
     std::fs::write(&sock, "").unwrap(); // the master is "up"
     let real = at("rmt");
     std::fs::create_dir(&real).unwrap();

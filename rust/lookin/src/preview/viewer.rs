@@ -11,8 +11,6 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
-use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
-use crate::core::nav_keys::nav_keys_lookup;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::path_kind::path_kind_lookup;
@@ -148,7 +146,7 @@ pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
             return true;
         }
         let mut next = NavPrefix::None;
-        let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
+        let action = app_nav_style(app).lookup(prefix, keyval, state, Some(&mut next));
         app.nav_prefix.set(next);
         run_viewer_nav(app, action);
         return true;
@@ -199,7 +197,7 @@ pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     }
 
     let mut next = NavPrefix::None;
-    let action = nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
+    let action = app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
     app.nav_prefix.set(next);
     match action {
         NavAction::None => {}
@@ -253,7 +251,7 @@ pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
             false
         }
         Key::m | Key::M => {
-            if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
+            if preview_state::name(app).is_some() && preview_state_kind(app).is_renderable() {
                 preview_state_set_raw(app, !preview_state_raw(app));
                 app_emit(app, AppEvent::LayoutChanged);
                 if let Some(path) = preview_state::path(app) {
@@ -265,7 +263,7 @@ pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
         }
         Key::e | Key::E => {
             if let (Some(name), Some(path)) = (preview_state::name(app), preview_state::path(app)) {
-                if vfs_file_test(&path, G_FILE_TEST_IS_DIR) || file_kind_is_media(preview_state_kind(app)) {
+                if vfs_file_test(&path, G_FILE_TEST_IS_DIR) || preview_state_kind(app).is_media() {
                     return false;
                 }
                 editor_open(app, &name, &path);

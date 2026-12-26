@@ -503,7 +503,7 @@ impl DiskScan {
         let Some(listing) = &self.listing else {
             return Ok(names_in(&self.path)?.into_iter().map(|n| (n, None)).collect());
         };
-        let entries = disk_remote::disk_remote_listing_dir(listing, self.rel());
+        let entries = listing.dir(self.rel());
         Ok(entries.into_iter().flatten().map(|(n, st)| (n.clone(), Some(*st))).collect())
     }
 
@@ -634,7 +634,7 @@ impl DiskScan {
             let mut parts = buffer[..read].split(|&c| c == 0);
             record.extend_from_slice(parts.next().unwrap_or_default());
             for next in parts {
-                if let Some(rel) = disk_remote::disk_remote_listing_add(&mut listing, &record) {
+                if let Some(rel) = listing.add(&record) {
                     count += 1;
                     if count & 1023 == 0 {
                         // Where find is: the progress while it lists
@@ -646,7 +646,7 @@ impl DiskScan {
             }
         }
         if !record.is_empty() {
-            disk_remote::disk_remote_listing_add(&mut listing, &record);
+            listing.add(&record);
         }
         if self.stop_asked() {
             process.force_exit();
@@ -663,7 +663,7 @@ impl DiskScan {
         let root = if vfs_is_remote(&self.root) {
             // the whole tree listed there first
             self.listing = self.list_remote();
-            let root = self.listing.as_ref().and_then(disk_remote::disk_remote_listing_root).copied();
+            let root = self.listing.as_ref().and_then(DiskRemoteListing::root).copied();
             root.ok_or_else(|| glib::strerror(libc::ENOENT))
         } else {
             // The root itself is followed when it is a link: it is what was asked
@@ -705,12 +705,12 @@ impl DiskScan {
         }
         let rel = &rest[rest.iter().take_while(|&&c| is_sep(c)).count()..];
         if rel.is_empty() {
-            return disk_remote::disk_remote_listing_root(listing).copied();
+            return listing.root().copied();
         }
         let (dir, name) = match rel.iter().rposition(|&c| c == SEP) {
             Some(i) => (&rel[..i], &rel[i + 1..]),
             None => (&b""[..], rel),
         };
-        disk_remote::disk_remote_listing_find(listing, dir, name).copied()
+        listing.find(dir, name).copied()
     }
 }

@@ -10,8 +10,7 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::containers::ContainerAction;
-use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container, Engine};
-use crate::core::ssh_session::ssh_session_argv;
+use crate::core::containers::{self, engine_from_program, Container, Engine};
 use crate::core::vfs::vfs_exec_bytes;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
@@ -33,7 +32,7 @@ const CONTAINER: &str = "container";
 const HINT: &str = "container_hint";
 const LOCAL_MACHINE: &str = "local_machine";
 use crate::core::containers::CONTAINERS_MISSING;
-use crate::core::ssh_session::{SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
+use crate::core::ssh_session::SshArgv;
 
 /// What is known of one engine on one machine
 #[derive(Default)]
@@ -63,7 +62,7 @@ thread_local! {
 fn state_key(machine: &[u8], engine: Engine) -> Vec<u8> {
     let mut k = machine.to_vec();
     k.push(b'/');
-    k.extend_from_slice(engine_program(engine).as_bytes());
+    k.extend_from_slice(engine.program().as_bytes());
     k
 }
 
@@ -224,8 +223,8 @@ fn maybe_list(machine: &[u8], rm: Option<&RemoteMachine>) {
             continue;
         }
         let job = match (rm, mount_of(rm)) {
-            (Some(_), Some(mount)) => Run::There { mount, command: containers::list_command(e) },
-            _ => Run::Here(containers::list_argv(e)),
+            (Some(_), Some(mount)) => Run::There { mount, command: e.list_command() },
+            _ => Run::Here(e.list_argv()),
         };
         let machine = machine.to_vec();
         run_job(job, move |a| on_listed(machine, e, a));
@@ -270,8 +269,8 @@ impl RowObj {
             if list.is_none() && error.is_none() {
                 continue; // not listed yet, or not installed
             }
-            let name = engine_name(engine).as_bytes();
-            let program = engine_program(engine).as_bytes();
+            let name = engine.name().as_bytes();
+            let program = engine.program().as_bytes();
             let Some(group) = self.append_container(GROUP, name, name, program) else { continue };
             group.set_glyph(b"container");
             if let Some(error) = &error {
@@ -439,7 +438,7 @@ fn selected_full(app: App) -> Option<Selected> {
 pub fn machine_containers_selected(app: App) -> Option<(Container, &'static str, Option<Vec<u8>>)> {
     let sel = selected_full(app)?;
     let machine = if sel.machine.is_empty() { None } else { machine_copy(app, &sel.machine).map(|m| m.display_name()) };
-    Some((sel.c, engine_name(sel.engine), machine))
+    Some((sel.c, sel.engine.name(), machine))
 }
 
 /// t: a terminal in the container
@@ -451,21 +450,21 @@ pub fn machine_containers_terminal_selected(app: App) {
         return;
     }
     if sel.machine.is_empty() {
-        terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.as_bytes()), None);
+        terminal_open_command(app, &sel.engine.shell_argv(c.id.as_bytes()), None);
         return;
     }
     let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
     // ssh -t to the machine, docker exec -it there (never through the
     // master connection, as the machine's own terminals)
-    let mut argv = rm.ssh_argv(SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
-    argv.push(containers::shell_command(sel.engine, c.id.as_bytes()));
+    let mut argv = rm.ssh_argv(SshArgv::TTY | SshArgv::NO_MUX);
+    argv.push(sel.engine.shell_command(c.id.as_bytes()));
     terminal_open_command(app, &argv, None);
 }
 
 impl RemoteMachine {
-    /// ssh_session_argv() of the machine
-    fn ssh_argv(&self, flags: i32) -> Vec<Vec<u8>> {
-        ssh_session_argv(&self.target(), flags)
+    /// SshTarget::argv() of the machine
+    fn ssh_argv(&self, flags: SshArgv) -> Vec<Vec<u8>> {
+        self.target().argv(flags)
     }
 }
 
@@ -503,8 +502,8 @@ pub fn machine_containers_action_selected(app: App, action: ContainerAction) {
     }
     let c = &sel.c;
     let job = match mount_of(rm.as_ref()) {
-        Some(mount) => Run::There { mount, command: containers::action_command(sel.engine, action, c.id.as_bytes()) },
-        None => Run::Here(containers::action_argv(sel.engine, action, c.id.as_bytes())),
+        Some(mount) => Run::There { mount, command: sel.engine.action_command(action, c.id.as_bytes()) },
+        None => Run::Here(sel.engine.action_argv(action, c.id.as_bytes())),
     };
     let format = if action == ContainerAction::Stop {
         tr("Stopping %s…")

@@ -220,32 +220,34 @@ fn relay_program_for(main_program: Vec<u8>, tty: bool) -> Option<Vec<u8>> {
     None
 }
 
-/// The words of the command reaching link through the relay (tty: for a
-/// terminal), None when the link or the relay is not up
-pub fn ssh_relay_argv(link: &SshLink, tty: bool) -> Option<Vec<Vec<u8>>> {
-    if !link.is_up() {
-        return None;
-    }
-    let (port, program, ttl) = {
-        let st = state();
-        (st.server.as_ref()?.port, st.program.clone()?, st.ticket_ttl.unwrap_or(TICKET_DEFAULT_TTL))
-    };
-    let program = relay_program_for(program, tty)?;
-    let dir = relay_dir()?;
-    let secret = new_secret();
-    let (id, path) = write_ticket_file(&dir, &secret)?;
-    let ticket = Ticket { id: id.clone(), secret, path, link: link.clone(), tty, expires: Instant::now() + ttl };
-    {
-        let mut st = state();
-        if st.server.is_none() {
-            drop(st);
-            return None; // stopped meanwhile: the ticket goes, with its file
+impl SshLink {
+    /// The words of the command reaching link through the relay (tty: for a
+    /// terminal), None when the link or the relay is not up
+    pub fn relay_argv(&self, tty: bool) -> Option<Vec<Vec<u8>>> {
+        if !self.is_up() {
+            return None;
         }
-        st.tickets.push(ticket);
+        let (port, program, ttl) = {
+            let st = state();
+            (st.server.as_ref()?.port, st.program.clone()?, st.ticket_ttl.unwrap_or(TICKET_DEFAULT_TTL))
+        };
+        let program = relay_program_for(program, tty)?;
+        let dir = relay_dir()?;
+        let secret = new_secret();
+        let (id, path) = write_ticket_file(&dir, &secret)?;
+        let ticket = Ticket { id: id.clone(), secret, path, link: self.clone(), tty, expires: Instant::now() + ttl };
+        {
+            let mut st = state();
+            if st.server.is_none() {
+                drop(st);
+                return None; // stopped meanwhile: the ticket goes, with its file
+            }
+            st.tickets.push(ticket);
+        }
+        let base = String::from_utf8_lossy(crate::glib::basename(&program)).into_owned();
+        trace(&format!("relay: issued ticket id={id} port={port} tty={} helper={base}", tty as i32));
+        Some(vec![program, b"--ssh-channel".to_vec(), port.to_string().into_bytes(), id.into_bytes()])
     }
-    let base = String::from_utf8_lossy(crate::glib::basename(&program)).into_owned();
-    trace(&format!("relay: issued ticket id={id} port={port} tty={} helper={base}", tty as i32));
-    Some(vec![program, b"--ssh-channel".to_vec(), port.to_string().into_bytes(), id.into_bytes()])
 }
 
 // ---------------------------------------------------------------------------

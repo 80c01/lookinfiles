@@ -11,7 +11,6 @@
 
 use crate::core::sftp_proto::*;
 use crate::core::ssh_process::Stopper;
-use crate::core::ssh_session::ssh_open_sftp;
 use crate::core::ssh_target::SshTarget;
 use crate::gettext::tr;
 use crate::glib as g;
@@ -43,8 +42,8 @@ pub struct SftpStat {
 impl SftpStat {
     fn of(a: &SftpAttrs) -> SftpStat {
         SftpStat {
-            is_dir: sftp_attrs_is_dir(a),
-            is_link: sftp_attrs_is_link(a),
+            is_dir: a.is_dir(),
+            is_link: a.is_link(),
             size: (a.flags & SFTP_ATTR_SIZE != 0).then_some(a.size as i64),
             mtime: (a.flags & SFTP_ATTR_ACMODTIME != 0).then_some(a.mtime as i64),
         }
@@ -89,14 +88,11 @@ impl From<Error> for Refusal {
 /// A reply that is a status
 fn status(reply: Reply<'_>) -> Result<(), Refusal> {
     let mut a = reply.map_err(|e| Refusal::from(e.clone()))?;
-    let mut code = 0;
-    if a.kind != SFTP_STATUS || !sftp_get_u32(&mut a.fields, &mut code) {
-        return Err(bad_reply().into());
-    }
+    let code = a.fields.get_u32().filter(|_| a.kind == SFTP_STATUS).ok_or_else(bad_reply)?;
     if code == SFTP_OK {
         return Ok(());
     }
-    let message = sftp_get_str(&mut a.fields).unwrap_or_default();
+    let message = a.fields.get_str().unwrap_or_default();
     Err(Refusal { code, error: sftp_status_error(code, message.as_bytes()) })
 }
 
@@ -108,9 +104,7 @@ fn refusal(reply: Reply<'_>) -> Refusal {
 /// A reply that is a file handle
 fn handle(reply: Reply<'_>) -> Result<Vec<u8>, Refusal> {
     match reply {
-        Ok(mut a) if a.kind == SFTP_HANDLE => {
-            sftp_get_data(&mut a.fields).map(<[u8]>::to_vec).ok_or_else(|| bad_reply().into())
-        }
+        Ok(mut a) if a.kind == SFTP_HANDLE => a.fields.get_data().map(<[u8]>::to_vec).ok_or_else(|| bad_reply().into()),
         other => Err(refusal(other)),
     }
 }
@@ -118,14 +112,7 @@ fn handle(reply: Reply<'_>) -> Result<Vec<u8>, Refusal> {
 /// A reply that is attributes
 fn attrs(reply: Reply<'_>) -> Result<SftpAttrs, Error> {
     match reply {
-        Ok(mut a) if a.kind == SFTP_ATTRS => {
-            let mut attrs = SftpAttrs::default();
-            if sftp_get_attrs(&mut a.fields, &mut attrs) {
-                Ok(attrs)
-            } else {
-                Err(bad_reply())
-            }
-        }
+        Ok(mut a) if a.kind == SFTP_ATTRS => a.fields.get_attrs().ok_or_else(bad_reply),
         other => Err(refusal(other).error),
     }
 }
@@ -170,8 +157,8 @@ struct Request {
 
 impl Core {
     fn start(input: gio::InputStream, output: gio::OutputStream, stopper: Option<Stopper>) -> Rc<Core> {
-        let mut hello = sftp_packet_begin(SFTP_INIT);
-        sftp_put_u32(&mut hello, 3);
+        let mut hello = SftpPacket::new(SFTP_INIT);
+        hello.put_u32(3);
         let core = Rc::new(Core {
             input,
             output,
@@ -185,7 +172,7 @@ impl Core {
                 next_id: 1,
                 pending: BTreeMap::new(),
                 held: Vec::new(),
-                outq: VecDeque::from([sftp_packet_finish(hello)]),
+                outq: VecDeque::from([hello.finish()]),
                 writing: false,
                 err_tail: Vec::new(),
             }),
@@ -294,18 +281,16 @@ impl Core {
     }
 
     fn dispatch(self: &Rc<Self>, body: &[u8]) {
-        let mut fields = sftp_reader_init(body);
-        let mut kind = 0;
-        sftp_get_u8(&mut fields, &mut kind);
+        let mut fields = SftpReader::new(body);
+        let kind = fields.get_u8().unwrap_or_default();
         if kind == SFTP_VERSION {
             self.hello(fields);
             return;
         }
-        let mut id = 0;
-        if !sftp_get_u32(&mut fields, &mut id) {
+        let Some(id) = fields.get_u32() else {
             self.lose(bad_reply());
             return;
-        }
+        };
         let reply = self.state.borrow_mut().pending.remove(&id);
         if let Some(reply) = reply {
             reply(self, Ok(Answer { kind, fields }));
@@ -314,16 +299,15 @@ impl Core {
 
     /// The server's VERSION: the requests held can go
     fn hello(self: &Rc<Self>, mut fields: SftpReader<'_>) {
-        let mut version = 0;
-        if !sftp_get_u32(&mut fields, &mut version) || version < 3 {
+        if fields.get_u32().is_none_or(|version| version < 3) {
             self.lose(io_error(IOErrorEnum::NotSupported, &tr("the remote machine speaks an older SFTP version")));
             return;
         }
         {
             let mut s = self.state.borrow_mut();
             while fields.ok() && fields.left() > 0 {
-                let name = sftp_get_str(&mut fields);
-                sftp_get_str(&mut fields); // its value
+                let name = fields.get_str();
+                fields.get_str(); // its value
                 s.extensions.extend(name.map(CString::into_bytes));
             }
             s.ready = true;
@@ -362,22 +346,22 @@ impl Core {
             s.next_id = id.checked_add(1).unwrap_or(1);
             id
         };
-        let mut packet = sftp_packet_begin(kind);
-        sftp_put_u32(&mut packet, id);
+        let mut packet = SftpPacket::new(kind);
+        packet.put_u32(id);
         Request { id, packet }
     }
 
     /// A request on a path
     fn on_path(&self, kind: u8, path: &CStr) -> Request {
         let mut r = self.begin(kind);
-        sftp_put_str(&mut r.packet, path.to_bytes());
+        r.packet.put_str(path.to_bytes());
         r
     }
 
     /// A request on a file handle
     fn on_handle(&self, kind: u8, handle: &[u8]) -> Request {
         let mut r = self.begin(kind);
-        sftp_put_data(&mut r.packet, handle);
+        r.packet.put_data(handle);
         r
     }
 
@@ -390,7 +374,7 @@ impl Core {
             self.context.spawn_local(async move { reply(&me, Err(&error)) });
             return;
         }
-        let packet = sftp_packet_finish(request.packet);
+        let packet = request.packet.finish();
         {
             let mut s = self.state.borrow_mut();
             s.pending.insert(request.id, Box::new(reply));
@@ -411,12 +395,12 @@ impl Core {
     fn rename(self: &Rc<Self>, from: &CStr, to: &CStr, replace: bool, done: impl FnOnce(Result<(), Error>) + 'static) {
         if !replace {
             let mut r = self.on_path(SFTP_RENAME, from);
-            sftp_put_str(&mut r.packet, to.to_bytes());
+            r.packet.put_str(to.to_bytes());
             self.send(r, status_to(done));
         } else if self.state.borrow().extensions.contains(POSIX_RENAME) {
             let mut r = self.begin(SFTP_EXTENDED);
             for s in [POSIX_RENAME, from.to_bytes(), to.to_bytes()] {
-                sftp_put_str(&mut r.packet, s);
+                r.packet.put_str(s);
             }
             self.send(r, status_to(done));
         } else {
@@ -446,7 +430,7 @@ impl Sftp {
     /// A session on the machine, over its link or its master connection; an
     /// error when neither is open
     pub fn open(target: &SshTarget) -> Result<Sftp, Error> {
-        let s = ssh_open_sftp(target)?;
+        let s = target.open_sftp()?;
         let core = Core::start(s.stdout, s.stdin, Some(s.stopper));
         if let Some(stderr) = s.stderr {
             core.read_errors(stderr);
@@ -485,9 +469,8 @@ impl Sftp {
         self.0.send(self.0.on_path(SFTP_REALPATH, path), move |_, reply| {
             done(match reply {
                 Ok(mut a) if a.kind == SFTP_NAME => {
-                    let mut count = 0;
-                    sftp_get_u32(&mut a.fields, &mut count);
-                    let name = if count >= 1 { sftp_get_str(&mut a.fields) } else { None };
+                    let count = a.fields.get_u32().unwrap_or_default();
+                    let name = if count >= 1 { a.fields.get_str() } else { None };
                     name.ok_or_else(bad_reply)
                 }
                 other => Err(refusal(other).error),
@@ -498,7 +481,7 @@ impl Sftp {
     pub fn mkdir(&self, path: &CStr, mode: u32, done: impl FnOnce(Result<(), Error>) + 'static) {
         let mut r = self.0.on_path(SFTP_MKDIR, path);
         let a = SftpAttrs { flags: SFTP_ATTR_PERMISSIONS, permissions: mode & 0o7777, ..Default::default() };
-        sftp_put_attrs(&mut r.packet, Some(&a));
+        r.packet.put_attrs(Some(&a));
         self.0.send(r, status_to(done));
     }
 

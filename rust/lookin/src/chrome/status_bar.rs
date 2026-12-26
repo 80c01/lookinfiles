@@ -8,7 +8,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice, notice_get};
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
-use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
+use crate::core::file_types::{file_extension, file_kind_from_name};
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_peek};
 use crate::core::view_modes::SidebarView;
@@ -524,7 +524,7 @@ fn status_type_label(name: &[u8], type_: &[u8], kind: FileKind, content_type: Op
     if let Some(label) = fixed {
         return s(label).to_owned();
     }
-    if let Some(label) = file_kind_label(kind) {
+    if let Some(label) = kind.label() {
         return ctr("file kind", label);
     }
     // The content type of the previewed text also finds scripts without extension (#!)

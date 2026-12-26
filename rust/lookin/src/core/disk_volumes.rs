@@ -115,9 +115,14 @@ pub fn volume_order(a: (VolumeKind, bool, &[u8]), b: (VolumeKind, bool, &[u8])) 
     a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then_with(|| name_key(a.2).cmp(&name_key(b.2)))
 }
 
-/// The order of the list: by kind, the mounted ones first, then by name
-pub fn disk_volume_compare(a: &DiskVolume, b: &DiskVolume) -> std::cmp::Ordering {
-    volume_order((a.kind, a.path.is_some(), a.name.as_bytes()), (b.kind, b.path.is_some(), b.name.as_bytes()))
+impl DiskVolume {
+    /// The order of the list: by kind, the mounted ones first, then by name
+    pub fn compare(&self, b: &DiskVolume) -> std::cmp::Ordering {
+        volume_order(
+            (self.kind, self.path.is_some(), self.name.as_bytes()),
+            (b.kind, b.path.is_some(), b.name.as_bytes()),
+        )
+    }
 }
 
 /// Icon names of a GIcon when it is themed
@@ -209,7 +214,7 @@ pub fn disk_volumes_list(monitor: Option<&gio::VolumeMonitor>) -> Vec<DiskVolume
         add_unmounted_volume(&mut out, &v);
     }
     // stable, as g_ptr_array_sort()
-    out.sort_by(disk_volume_compare);
+    out.sort_by(DiskVolume::compare);
     out
 }
 
@@ -218,23 +223,25 @@ pub fn disk_volumes_find<'a>(volumes: &'a [DiskVolume], id: &[u8]) -> Option<&'a
     volumes.iter().find(|v| v.id == id)
 }
 
-/// The glyph of a kind of disk
-pub fn disk_volume_glyph(kind: VolumeKind) -> &'static str {
-    match kind {
-        VolumeKind::Removable => "drive-removable",
-        VolumeKind::Optical => "drive-optical",
-        VolumeKind::Network => "folder-remote",
-        _ => "root",
+impl VolumeKind {
+    /// The glyph of a kind of disk
+    pub fn glyph(self) -> &'static str {
+        match self {
+            VolumeKind::Removable => "drive-removable",
+            VolumeKind::Optical => "drive-optical",
+            VolumeKind::Network => "folder-remote",
+            _ => "root",
+        }
     }
-}
 
-/// The name of a kind of disk, translated
-pub fn disk_volume_kind_name(kind: VolumeKind) -> String {
-    match kind {
-        VolumeKind::System => tr("System disk"),
-        VolumeKind::Removable => tr("Removable disk"),
-        VolumeKind::Optical => tr("Optical disc"),
-        VolumeKind::Network => tr("Network folder"),
-        _ => tr("Disk"),
+    /// The name of a kind of disk, translated
+    pub fn name(self) -> String {
+        match self {
+            VolumeKind::System => tr("System disk"),
+            VolumeKind::Removable => tr("Removable disk"),
+            VolumeKind::Optical => tr("Optical disc"),
+            VolumeKind::Network => tr("Network folder"),
+            _ => tr("Disk"),
+        }
     }
 }

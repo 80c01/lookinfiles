@@ -153,9 +153,11 @@ impl ChannelHost for Shared {
 /// "user@host:port" -> the link that is up
 static REGISTRY: Mutex<Option<HashMap<Vec<u8>, Weak<Shared>>>> = Mutex::new(None);
 
-/// "user@host:port" of a target
-fn target_key(t: &SshTarget) -> Vec<u8> {
-    [t.user(), b"@", t.host(), format!(":{}", t.real_port()).as_bytes()].concat()
+impl SshTarget {
+    /// "user@host:port" of a target
+    fn link_key(&self) -> Vec<u8> {
+        [self.user(), b"@", self.host(), format!(":{}", self.real_port()).as_bytes()].concat()
+    }
 }
 
 fn registry_insert(l: &Arc<Shared>) {
@@ -266,7 +268,7 @@ impl SshLink {
         ssh_trace_setup();
         super::ssh_lib::init();
         let shared = Arc::new(Shared {
-            key: target_key(target),
+            key: target.link_key(),
             events: Arc::default(),
             up: AtomicBool::new(false),
             closing: AtomicBool::new(false),
@@ -287,7 +289,7 @@ impl SshLink {
         if target.host().is_empty() {
             return None;
         }
-        let found = lock(&REGISTRY).as_ref().and_then(|m| m.get(&target_key(target)))?.upgrade()?;
+        let found = lock(&REGISTRY).as_ref().and_then(|m| m.get(&target.link_key()))?.upgrade()?;
         found.is_up().then_some(SshLink(found))
     }
 

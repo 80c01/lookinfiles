@@ -39,10 +39,10 @@ fn glibc_2_33() -> bool {
 
 fn frame_stats() {
     let mut s = ProfileFrameStats::default();
-    p::frame_stats_add(&mut s, 4000, true);
-    p::frame_stats_add(&mut s, PROFILE_SLOW_FRAME_US, true); // not over: not slow
-    p::frame_stats_add(&mut s, PROFILE_SLOW_FRAME_US + 1, true); // slow
-    p::frame_stats_add(&mut s, 2000, false); // nothing drawn
+    s.add(4000, true);
+    s.add(PROFILE_SLOW_FRAME_US, true); // not over: not slow
+    s.add(PROFILE_SLOW_FRAME_US + 1, true); // slow
+    s.add(2000, false); // nothing drawn
     assert_eq!(s.count, 3);
     assert_eq!(s.unpainted, 1);
     assert_eq!(s.slow, 1);

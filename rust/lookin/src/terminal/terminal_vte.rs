@@ -5,7 +5,7 @@
 use crate::core::app_events::{emit, layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
-use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
+use crate::core::ssh_session::SshArgv;
 use crate::editor::editor_notebooks::take_out_page;
 use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
@@ -299,10 +299,10 @@ pub(super) fn set_pending_remote(id: Option<&[u8]>) {
     PENDING_REMOTE_ID.set(id.map(crate::glib::lossy));
 }
 
-/// The ssh command of a terminal on the machine rm: ssh_session_argv()
+/// The ssh command of a terminal on the machine rm: SshTarget::argv()
 /// with a tty, never through the OpenSSH master
 fn ssh_argv(rm: &crate::explorer::remote_store::RemoteMachine) -> Vec<Vec<u8>> {
-    ssh_session_argv(&rm.target(), SSH_ARGV_TTY | SSH_ARGV_NO_MUX)
+    rm.target().argv(SshArgv::TTY | SshArgv::NO_MUX)
 }
 
 /// Shell in cwd (None: the explorer's directory), or ssh to the active
@@ -322,7 +322,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
     PENDING_REMOTE_ID.set(pending);
     if let Some(rm) = rm.filter(|m| m.host_bytes().is_some_and(|h| !h.is_empty())) {
         // Never through the OpenSSH master (its blocking writes to a slow tty
-        // would stall SFTP and commands); with a libssh link, ssh_session_argv
+        // would stall SFTP and commands); with a libssh link, SshTarget::argv()
         // uses the loopback relay whose per-channel flow control avoids that.
         let mut argv = ssh_argv(&rm);
         let label = rm.label().unwrap_or_default();

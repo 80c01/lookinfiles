@@ -4,9 +4,8 @@ use crate::support::{tmp_dir, Suite};
 use lookin::core::file_types::FileFamily;
 use lookin::core::file_types::FileKind;
 use lookin::core::file_types::{
-    file_extension, file_family_from_name, file_family_name, file_kind_detect, file_kind_from_name, file_kind_is_media,
-    file_kind_is_renderable, file_kind_is_text, file_kind_label, file_kind_of_path, is_audio_file, is_html_file,
-    is_image_file, is_markdown_file, is_org_file, is_pdf_file, is_renderable_file, is_video_file,
+    file_extension, file_family_from_name, file_kind_detect, file_kind_from_name, file_kind_of_path, is_audio_file,
+    is_html_file, is_image_file, is_markdown_file, is_org_file, is_pdf_file, is_renderable_file, is_video_file,
 };
 
 pub const SUITE: Suite = Suite {
@@ -62,7 +61,7 @@ fn extension(name: Option<&str>) -> String {
 }
 
 fn label(kind: FileKind) -> Option<&'static str> {
-    file_kind_label(kind)
+    kind.label()
 }
 
 fn name_is(f: fn(&[u8]) -> bool, name: Option<&str>) -> bool {
@@ -288,7 +287,7 @@ fn detect_text_formats() {
     assert_eq!(detect("page.xhtml", b"<?xml version=\"1.0\"?><html>"), FileKind::Html);
     assert_eq!(detect("note", b"<?xmlish"), FileKind::Text);
     assert_eq!(detect_raw("e.xml", None), FileKind::Xml);
-    assert!(file_kind_is_text(FileKind::Xml));
+    assert!(FileKind::Xml.is_text());
     // TOML: by name only (INI files look the same)
     assert_eq!(detect("Cargo.toml", b"[package]\nname = \"x\"\n"), FileKind::Toml);
     assert_eq!(detect("Cargo.lock", b"version = 3\n"), FileKind::Toml);
@@ -344,10 +343,10 @@ fn kind_labels() {
     for k in FileKind::ALL.into_iter().filter(|&k| k != FileKind::Text) {
         assert!(label(k).is_some());
     }
-    assert!(file_kind_is_text(FileKind::Json));
-    assert!(!file_kind_is_text(FileKind::Archive));
-    assert!(file_kind_is_renderable(FileKind::Csv));
-    assert!(!file_kind_is_renderable(FileKind::Binary));
+    assert!(FileKind::Json.is_text());
+    assert!(!FileKind::Archive.is_text());
+    assert!(FileKind::Csv.is_renderable());
+    assert!(!FileKind::Binary.is_renderable());
 }
 
 fn kind_of_path() {
@@ -364,19 +363,19 @@ fn kind_of_path() {
 }
 
 fn kind_predicates() {
-    assert!(file_kind_is_media(FileKind::Pdf));
-    assert!(!file_kind_is_media(FileKind::Html));
-    assert!(!file_kind_is_media(FileKind::Binary));
-    assert!(file_kind_is_renderable(FileKind::Org));
-    assert!(file_kind_is_renderable(FileKind::Executable)); // m: summary / hex dump
-    assert!(!file_kind_is_renderable(FileKind::Text));
+    assert!(FileKind::Pdf.is_media());
+    assert!(!FileKind::Html.is_media());
+    assert!(!FileKind::Binary.is_media());
+    assert!(FileKind::Org.is_renderable());
+    assert!(FileKind::Executable.is_renderable()); // m: summary / hex dump
+    assert!(!FileKind::Text.is_renderable());
     assert_eq!(from_name("a.mp3"), FileKind::Audio);
     assert_eq!(from_name("a.c"), FileKind::Text);
     assert_eq!(from_name("Report.DOCX"), FileKind::Document);
     assert_eq!(from_name("old.doc"), FileKind::Ole);
-    assert!(file_kind_is_renderable(FileKind::Ole)); // m: hex dump
-    assert!(file_kind_is_renderable(FileKind::Document)); // m: hex dump
-    assert!(!file_kind_is_media(FileKind::Document));
+    assert!(FileKind::Ole.is_renderable()); // m: hex dump
+    assert!(FileKind::Document.is_renderable()); // m: hex dump
+    assert!(!FileKind::Document.is_media());
 }
 
 fn families() {
@@ -392,6 +391,6 @@ fn families() {
     assert_eq!(family("README"), FileFamily::Other); // no extension
     assert_eq!(family(".bashrc"), FileFamily::Other);
     for f in FileFamily::ALL {
-        assert!(!file_family_name(f).is_empty());
+        assert!(!f.name().is_empty());
     }
 }

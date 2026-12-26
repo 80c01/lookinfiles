@@ -59,25 +59,25 @@ fn text(v: Vec<u8>) -> String {
 }
 
 fn commands() {
-    let argv = strs(containers::list_argv(Engine::Podman));
+    let argv = strs(Engine::Podman.list_argv());
     assert_eq!(argv[0], "podman");
     assert_eq!(argv[4], CONTAINERS_FORMAT);
-    let line = text(containers::list_command(Engine::Docker));
+    let line = text(Engine::Docker.list_command());
     assert!(line.starts_with("command -v docker >/dev/null 2>&1 || exit 127; docker ps -a --format '"));
-    let argv = strs(containers::action_argv(Engine::Docker, ContainerAction::Stop, b"web"));
+    let argv = strs(Engine::Docker.action_argv(ContainerAction::Stop, b"web"));
     assert_eq!(argv[1], "stop");
     assert_eq!(argv[2], "web");
-    let line = text(containers::action_command(Engine::Podman, ContainerAction::Restart, b"a b"));
+    let line = text(Engine::Podman.action_command(ContainerAction::Restart, b"a b"));
     assert_eq!(line, "podman restart 'a b' 2>&1");
-    let argv = strs(containers::shell_argv(Engine::Docker, b"web"));
+    let argv = strs(Engine::Docker.shell_argv(b"web"));
     assert_eq!(argv[1], "exec");
     assert_eq!(argv[2], "-it");
     assert_eq!(argv[3], "web");
-    let line = text(containers::shell_command(Engine::Docker, b"web"));
+    let line = text(Engine::Docker.shell_command(b"web"));
     assert!(line.starts_with("docker exec -it 'web' sh -c '"));
     assert_eq!(containers::engine_from_program(b"podman"), Some(Engine::Podman));
     assert_eq!(containers::engine_from_program(b"lxc"), None);
-    assert_eq!(containers::engine_name(Engine::Docker), "Docker");
+    assert_eq!(Engine::Docker.name(), "Docker");
 }
 
 fn error_text_of(output: Option<&str>) -> String {

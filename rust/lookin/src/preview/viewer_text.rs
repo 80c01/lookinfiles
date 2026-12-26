@@ -8,9 +8,7 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
-use crate::core::file_types::{
-    file_content_is_text, file_kind_detect, file_kind_from_name, file_kind_is_media, file_kind_label,
-};
+use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_from_name};
 use crate::core::profile;
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
@@ -188,7 +186,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
     td.kind = file_kind_detect(name, &contents[..len]);
     let structured = preview_format_has_builder(td.kind) && (!td.render_raw || preview_format_has_raw_builder(td.kind));
 
-    if file_kind_is_media(td.kind) {
+    if td.kind.is_media() {
         let player = td.kind == FileKind::Video || td.kind == FileKind::Audio;
         // remote: a copy to open
         match preview_source_local(full, player, Some(cancel)) {
@@ -419,7 +417,7 @@ fn preview_timing(text: &str) {
 
 /// What showing td puts in the buffer, and how many bytes
 fn text_preview_display(td: &TextPreviewTaskData) -> (DisplayKind, usize) {
-    if td.error_msg.is_some() || file_kind_is_media(td.kind) {
+    if td.error_msg.is_some() || td.kind.is_media() {
         return (DisplayKind::Text, 0);
     }
     if let Some(doc) = &td.doc {
@@ -441,7 +439,7 @@ fn display_text_preview(app: App, td: &TextPreviewTaskData) {
 
 /// A PDF or a picture: rendered by its own worker, under a new cancellable
 fn has_own_worker(kind: FileKind) -> bool {
-    file_kind_is_media(kind) && kind != FileKind::Audio && kind != FileKind::Video
+    kind.is_media() && kind != FileKind::Audio && kind != FileKind::Video
 }
 
 /// The cancellable is still the current preview's
@@ -464,7 +462,7 @@ fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gi
     }
     if debug_preview_timings() {
         let end_us = gtk4::glib::monotonic_time();
-        let label = file_kind_label(td.kind).unwrap_or("Text");
+        let label = td.kind.label().unwrap_or("Text");
         preview_timing(&format!(
             "preview {} [{label}]: {} ms (worker {} ms, display {} ms)",
             td.name.as_str(),
@@ -536,7 +534,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
         app_emit(app, AppEvent::StatusChanged);
     }
 
-    if file_kind_is_media(td.kind) && !error {
+    if td.kind.is_media() && !error {
         preview_table_shown(app, None, &td.full);
         preview_media_show(app, td.kind, name, td.local.as_deref().unwrap_or(&td.full));
         return;

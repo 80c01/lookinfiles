@@ -18,7 +18,6 @@ use crate::core::app_events::{app_emit, app_layout_held};
 use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::core::nav_keys::nav_keys_lookup;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
@@ -653,7 +652,7 @@ fn notebook_key(app: App, ctrl: &gtk::EventControllerKey, keyval: gdk::Key, stat
         return false;
     }
     let mut next = NavPrefix::None;
-    let action = nav_keys_lookup(nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
+    let action = nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
     set_nav_prefix(app, next);
     match action {
         NavAction::Pending => true,
@@ -735,7 +734,7 @@ fn list_key(
     state: gdk::ModifierType,
 ) -> bool {
     let mut next = NavPrefix::None;
-    let action = nav_keys_lookup(nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
+    let action = nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
     set_nav_prefix(app, next);
     if action != NavAction::Recenter && action != NavAction::Pending && !is_modifier_key(keyval) {
         set_recenter_step(app, 0);

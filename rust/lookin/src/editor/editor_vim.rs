@@ -14,7 +14,6 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::{App, Tab};
-use crate::core::nav_keys;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
@@ -1559,7 +1558,7 @@ fn handle_window_command(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         }
     }
     let mut next = NavPrefix::None;
-    let action = nav_keys::nav_keys_lookup(NavStyle::Vim, NavPrefix::CtrlW, keyval, state, Some(&mut next));
+    let action = NavStyle::Vim.lookup(NavPrefix::CtrlW, keyval, state, Some(&mut next));
     if action == NavAction::Pending {
         return true; // a modifier pressed alone
     }

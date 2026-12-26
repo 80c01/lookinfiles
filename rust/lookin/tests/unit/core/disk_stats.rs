@@ -142,11 +142,11 @@ fn kinds() {
     let t = make_tree();
     let mut scan = DiskScan::new(t.0.to_str().unwrap().as_bytes(), true);
     scan.run(None);
-    let kinds: [DiskTally; DISK_KIND_COUNT] = disk_stats_kinds(scan.stats());
+    let kinds: [DiskTally; DISK_KIND_COUNT] = scan.stats().kinds();
     assert_eq!(kinds[DISK_KIND_IMAGES].size, 5000);
     assert_eq!(kinds[DISK_KIND_DOCUMENTS].size, 1000);
     assert_eq!(kinds[DISK_KIND_CODE].size, 110); // .txt, .log
-    let ext = disk_stats_top_extensions(scan.stats(), 2);
+    let ext = scan.stats().top_extensions(2);
     assert_eq!(ext.len(), 2);
     assert_eq!(ext[0].0, b"png");
     assert_eq!(ext[1].0, b"md");
@@ -160,7 +160,7 @@ fn format() {
     assert_eq!(disk_format_percent(1, 1000), "0.1%"); // exactly 0.1%: not "< 0.1%"
     assert_eq!(disk_format_files(0), "0 files");
     let t = DiskTally { size: 2000, count: 3 };
-    assert_eq!(String::from_utf8(disk_format_tally(&t)).unwrap(), "2.0\u{a0}kB (3 files)");
+    assert_eq!(String::from_utf8(t.format()).unwrap(), "2.0\u{a0}kB (3 files)");
     let g = String::from_utf8(disk_group_tip("1k to 10k", &t, 12, 8000)).unwrap();
     assert_eq!(g, "1k to 10k\n3 files (25.0%)\n2.0\u{a0}kB (25.0%)");
 }

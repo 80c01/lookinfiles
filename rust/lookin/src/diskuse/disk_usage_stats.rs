@@ -16,8 +16,8 @@ use super::disk_usage_charts::{disk_usage_charts_search_tip, DiskUsageSearchFn};
 use crate::core::app_types::DeepSearchRequest;
 use crate::core::disk_scan::{DiskScan, DiskStats, DiskTally};
 use crate::core::disk_stats::{
-    disk_age_criteria, disk_age_name, disk_format_files, disk_format_percent, disk_group_tip, disk_kind_name,
-    disk_percent, disk_size_criteria, disk_size_texts, disk_stats_kinds, disk_stats_top_extensions,
+    disk_age_criteria, disk_age_name, disk_format_files, disk_format_percent, disk_group_tip, disk_percent,
+    disk_size_criteria, disk_size_texts,
 };
 use crate::core::file_types::FileFamily;
 use crate::gettext::{ntr, tr};
@@ -198,7 +198,7 @@ fn show_overview(ds: &DuStats, st: &DiskStats, root: &[u8]) {
 }
 
 fn show_kinds(ds: &DuStats, st: &DiskStats) {
-    let kinds = disk_stats_kinds(st);
+    let kinds = st.kinds();
     // Largest first
     let mut order: [usize; KIND_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7];
     for i in 1..KIND_COUNT {
@@ -213,7 +213,7 @@ fn show_kinds(ds: &DuStats, st: &DiskStats) {
     for &k in &order {
         let t = &kinds[k];
         if t.count > 0 {
-            tally_row(&g, row, disk_kind_name(FileFamily::ALL[k]), t, st.size);
+            tally_row(&g, row, FileFamily::ALL[k].name(), t, st.size);
             row += 1;
         }
     }
@@ -320,7 +320,7 @@ fn show_ages(ds: &Stats, st: &DiskStats) {
 }
 
 fn show_extensions(ds: &Stats, st: &DiskStats) {
-    let top = disk_stats_top_extensions(st, TOP_EXTENSIONS as usize);
+    let top = st.top_extensions(TOP_EXTENSIONS as usize);
     let g = section(ds, &tr("By Extension"));
     for (i, (ext, tally)) in top.into_iter().enumerate() {
         let any = !ext.is_empty(); // "(none)": the Deep Search has no criterion for it

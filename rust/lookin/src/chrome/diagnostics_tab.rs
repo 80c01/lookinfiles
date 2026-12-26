@@ -13,11 +13,11 @@ use crate::core::diagnostics::DiagSection;
 use crate::core::diagnostics::PackageFamily;
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
-    diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
-    diagnostics_local_family, diagnostics_os_name, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
+    diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_items, diagnostics_local_family,
+    diagnostics_os_name, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
 use crate::core::ssh_session::Transport;
-use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport, SshReply};
+use crate::core::ssh_session::{ssh_session_transport, SshReply};
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{active_machine, machine_copy, remote_machines, RemoteMachine};
 use crate::gettext::{ntr, tr, tr_found, tr_static, N_};
@@ -98,7 +98,7 @@ fn row_new(kind: RowKind, title: &[u8], item: Option<(Rc<Vec<DiagItem>>, usize)>
         d.kind = kind;
         d.title = title.to_vec();
         d.item = item;
-        let command = d.item().and_then(|it| diagnostics_install_command(it, family)).map(|c| c.into_bytes());
+        let command = d.item().and_then(|it| it.install_command(family)).map(|c| c.into_bytes());
         d.command = command;
     }
     obj
@@ -266,7 +266,7 @@ fn typed_command(tab: &DiagTab, command: &[u8]) -> Option<Vec<u8>> {
         s.extend_from_slice(b" -i ");
         s.extend_from_slice(&shell_quote(&identity));
     }
-    let dest = ssh_session_destination(&rm.target());
+    let dest = rm.target().destination();
     s.push(b' ');
     s.extend_from_slice(&shell_quote(&dest));
     s.push(b' ');
@@ -771,7 +771,7 @@ fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
     let command = diagnostics_remote_command(&items);
     let generation = tab.st.borrow().generation;
     let job = RemoteJob { tab: Rc::downgrade(tab), generation, items, name, transport };
-    ssh_exec_async(&rm.target(), &command, b"", Some(&tab.cancel), move |reply| on_remote_checked(job, reply));
+    rm.target().exec_async(&command, b"", Some(&tab.cancel), move |reply| on_remote_checked(job, reply));
 }
 
 fn run_checks(tab: &Rc<DiagTab>) {

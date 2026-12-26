@@ -25,10 +25,9 @@ use gtk4::prelude::*;
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
-use lookin::core::disk_volumes::disk_volume_glyph;
 use lookin::core::disk_volumes::VolumeKind;
 use lookin::core::remote_disks::Disk;
-use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
+use lookin::core::ssh_session::ssh_session_set_program;
 use lookin::core::vfs::{vfs_is_remote, vfs_mount, vfs_shutdown};
 use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
@@ -278,7 +277,7 @@ fn add_machine(id: &str, host: &str, mount: &str, connected: bool) -> MachineRef
     m.is_connected = connected;
     if connected {
         let t = m.target();
-        let sock = ssh_session_control_path(&t).expect("control path");
+        let sock = t.control_path().expect("control path");
         std::fs::write(&sock, "").unwrap(); // the master is "up"
         vfs_mount(mount.as_bytes(), &t, Some(dirs().remote_root.as_bytes()));
     }
@@ -450,7 +449,7 @@ fn rows() {
         let target = if i == 0 { "/".to_string() } else { U("/data") };
         let d = find(Some("rem_a"), Some(&target));
         let d = d.expect("disk");
-        assert_eq!(glyph(&find_disk("rem_a", &target)), disk_volume_glyph(d.kind));
+        assert_eq!(glyph(&find_disk("rem_a", &target)), d.kind.glyph());
     }
     // Found by their whole folder only
     assert!(find(Some("rem_a"), Some(&U(""))).is_none());
@@ -504,7 +503,7 @@ fn rows() {
     let d = find(Some("rem_a"), Some("/mnt/nas"));
     let kind = d.expect("disk").kind;
     assert_ne!(kind, VolumeKind::System);
-    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), disk_volume_glyph(kind));
+    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), kind.glyph());
 }
 
 fn disconnected_meanwhile() {

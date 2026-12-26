@@ -180,9 +180,11 @@ pub fn settings_editor_parse(name: &[u8]) -> Option<EditorKeys> {
     choice_named(name, &EDITORS)
 }
 
-/// The name of the editor keys
-pub fn settings_editor_name(editor: EditorKeys) -> &'static str {
-    choice_name(editor, &EDITORS)
+impl EditorKeys {
+    /// The name of the editor keys
+    pub fn name(self) -> &'static str {
+        choice_name(self, &EDITORS)
+    }
 }
 
 /// app_config_path()/settings.ini
@@ -340,7 +342,7 @@ pub fn settings_store_load(path: &Path) -> Settings {
 pub fn settings_store_save(path: &Path, s: &Settings) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
     kf.load(path, KeyFileFlags::KEEP_COMMENTS);
-    kf.set_string("Editor", "mode", settings_editor_name(s.editor));
+    kf.set_string("Editor", "mode", s.editor.name());
     kf.set_boolean("Editor", "line-numbers", s.line_numbers);
     kf.set_boolean("Editor", "wrap", s.wrap);
     kf.set_boolean("Editor", "tagbar", s.tagbar);

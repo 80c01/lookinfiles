@@ -1,7 +1,7 @@
 //! task_remote: the command line of a remote task and the paths it writes.
 
 use crate::support::{cstr, setenv, tmp_dir, Suite};
-use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
+use lookin::core::ssh_session::{ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown, vfs_unmount};
 use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_remote::*;
@@ -60,7 +60,7 @@ fn init() {
     let remote = std::fs::canonicalize(&tmp).unwrap().to_str().unwrap().to_string();
     std::fs::create_dir(Path::new(&remote).join("sub")).unwrap();
     let t = target();
-    let sock = ssh_session_control_path(&t).unwrap();
+    let sock = t.control_path().unwrap();
     std::fs::write(sock, "").unwrap();
     vfs_mount(b"/virtual/t", &t, Some(remote.as_bytes()));
     REMOTE.with(|x| *x.borrow_mut() = remote);

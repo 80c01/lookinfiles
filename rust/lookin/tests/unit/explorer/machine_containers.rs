@@ -22,7 +22,7 @@ use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::core::containers::ContainerAction;
-use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
+use lookin::core::ssh_session::ssh_session_set_program;
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
@@ -221,7 +221,7 @@ fn setup() {
         let rm = add_machine(app, m);
         RM.set(Some(rm.clone()));
         let t = rm.borrow().target();
-        let sock = ssh_session_control_path(&t).unwrap();
+        let sock = t.control_path().unwrap();
         // the master is "up" (the C ignored a failure here)
         let _ = std::fs::write(&sock, "");
         vfs_mount(b"/virtual/r", &t, Some(b"/"));

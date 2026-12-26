@@ -17,7 +17,6 @@ use crate::core::app_paths::app_is_note;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
-use crate::core::nav_keys::nav_keys_lookup;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
@@ -1181,7 +1180,7 @@ fn dispatch_key(app: App, tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     // go through the Vim engine and the Emacs C-x prefix
     if tab.mode.get() == EditorMode::Vim || tab.mode.get() == EditorMode::Notepad {
         let style = if tab.mode.get() == EditorMode::Vim { NavStyle::Vim } else { NavStyle::Notepad };
-        let action = nav_keys_lookup(style, NavPrefix::None, keyval, state, None);
+        let action = style.lookup(NavPrefix::None, keyval, state, None);
         if action == NavAction::TabNext || action == NavAction::TabPrev {
             tab.step_mode(if action == NavAction::TabNext { 1 } else { -1 });
             return true;

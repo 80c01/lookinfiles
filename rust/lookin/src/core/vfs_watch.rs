@@ -102,9 +102,11 @@ fn poll(w: &Rc<Inner>) {
     });
 }
 
-/// Read now rather than at the next tick (main thread)
-pub fn vfs_watch_poll(w: &VfsWatch) {
-    poll(&w.0);
+impl VfsWatch {
+    /// Read now rather than at the next tick (main thread)
+    pub fn poll(&self) {
+        poll(&self.0);
+    }
 }
 
 /// Watch the remote file path (main thread)

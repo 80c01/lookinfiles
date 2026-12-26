@@ -6,9 +6,7 @@ use lookin::core::settings_store::EditorKeys;
 use lookin::core::settings_store::PanelRule;
 use lookin::core::settings_store::PlaceRule;
 use lookin::core::settings_store::SshChoice;
-use lookin::core::settings_store::{
-    load as load_into, settings_editor_name, settings_editor_parse, settings_store_save, Settings,
-};
+use lookin::core::settings_store::{load as load_into, settings_editor_parse, settings_store_save, Settings};
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -49,8 +47,8 @@ fn editor_names() {
     assert!(!parse(Some("nano"), &mut e));
     assert!(!parse(None, &mut e));
     assert_eq!(e, EditorKeys::Emacs); // unchanged
-    assert_eq!(settings_editor_name(EditorKeys::Notepad), "notepad");
-    assert_eq!(settings_editor_name(EditorKeys::Vim), "vim");
+    assert_eq!(EditorKeys::Notepad.name(), "notepad");
+    assert_eq!(EditorKeys::Vim.name(), "vim");
 }
 
 fn load(path: &Path, s: &mut Settings) -> bool {

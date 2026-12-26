@@ -22,7 +22,7 @@ pub fn preview_media_leave_players(app: App) {
     video_preview_stop(app);
 }
 
-/// Preview the media file at full (kind: file_kind_is_media()); full may be
+/// Preview the media file at full (kind: FileKind::is_media()); full may be
 /// a remote file's local copy
 pub fn preview_media_show(app: App, kind: FileKind, name: &[u8], full: &[u8]) {
     if kind == FileKind::Audio {

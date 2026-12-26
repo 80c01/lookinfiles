@@ -8,10 +8,10 @@ use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{cstr, set_mtime, setenv, skip, Suite};
 use gio::IOErrorEnum;
 use gtk4::prelude::CancellableExt;
-use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
+use lookin::core::ssh_session::{ssh_session_set_program, SshTarget};
 use lookin::core::vfs::*;
 use lookin::core::vfs_cache::{vfs_cache_copy, vfs_cache_dir, vfs_cache_trim};
-use lookin::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, vfs_watch_poll, vfs_watch_stamp};
+use lookin::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, vfs_watch_stamp};
 use lookin::core::view_modes::SortMode;
 use lookin::explorer::dir_scan::dir_scan_read;
 use lookin::preview::preview_cache::FileStamp;
@@ -91,7 +91,7 @@ fn target() -> SshTarget {
 
 /// The master connection taken as open: its socket path exists
 fn fake_master() -> Option<PathBuf> {
-    let sock = ssh_session_control_path(&target())?;
+    let sock = target().control_path()?;
     std::fs::write(&sock, "").unwrap();
     Some(sock)
 }
@@ -553,14 +553,14 @@ fn watch() {
         assert_eq!(WATCH_CALLS.get(), 0); // unchanged
 
         std::fs::write(&rf, "three").unwrap();
-        vfs_watch_poll(&w);
+        w.poll();
         wait_calls(1);
         assert_eq!(WATCH_CALLS.get(), 1);
         assert!(stamp(f, &mut exists, Some(&mut size), None)); // the watch's reading
         assert_eq!(size, 5);
 
         std::fs::remove_file(&rf).unwrap(); // removed: a change too
-        vfs_watch_poll(&w);
+        w.poll();
         wait_calls(2);
         assert_eq!(WATCH_CALLS.get(), 2);
         assert!(stamp(f, &mut exists, None, None));

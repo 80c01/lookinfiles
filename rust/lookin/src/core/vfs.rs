@@ -6,9 +6,8 @@
 
 use crate::core::sftp_client::{Sftp, SftpStat};
 use crate::core::ssh_process::Process;
-use crate::core::ssh_session::{
-    ssh_exec_sync, ssh_session_argv, ssh_session_quote, ssh_session_shares_connection, ssh_spawn,
-};
+use crate::core::ssh_session::SshArgv;
+use crate::core::ssh_session::{ssh_session_quote, ssh_session_shares_connection};
 pub use crate::core::ssh_target::SshTarget;
 use crate::gettext::tr;
 use crate::glib as g;
@@ -531,7 +530,7 @@ pub fn vfs_exec_bytes(
     cancel: Option<&Cancellable>,
 ) -> Result<(Bytes, i32), Error> {
     let place = place(path)?; // not run on the thread
-    ssh_exec_sync(&place.mount.target, &command_in(&place, command), input, cancel)
+    place.mount.target.exec_sync(&command_in(&place, command), input, cancel)
 }
 
 /// vfs_exec_bytes() with no input
@@ -553,7 +552,7 @@ pub fn vfs_remote_dir(path: &[u8]) -> Result<Vec<u8>, Error> {
 /// The words (an ssh command) running command in path on its machine
 pub fn vfs_command_words(path: &[u8], command: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     let place = place(path)?;
-    let mut argv = ssh_session_argv(&place.mount.target, 0);
+    let mut argv = place.mount.target.argv(SshArgv::empty());
     argv.push(command_in(&place, command));
     Ok(argv)
 }
@@ -561,7 +560,7 @@ pub fn vfs_command_words(path: &[u8], command: &[u8]) -> Result<Vec<Vec<u8>>, Er
 /// command started in path
 pub fn vfs_spawn_process(path: &[u8], command: &[u8]) -> Result<Process, Error> {
     let place = place(path)?;
-    ssh_spawn(&place.mount.target, &command_in(&place, command))
+    place.mount.target.spawn(&command_in(&place, command))
 }
 
 // ---------------------------------------------------------------------------

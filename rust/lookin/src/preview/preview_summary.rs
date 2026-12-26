@@ -9,8 +9,7 @@ use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_doc::CanvasDoc;
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::containers::Container;
-use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVolume};
-use crate::core::file_types::file_family_name;
+use crate::core::disk_volumes::DiskVolume;
 use crate::core::file_types::FileFamily;
 use crate::core::remote_disks::Disk;
 use crate::core::wsl_distros::{self, Distro};
@@ -208,8 +207,8 @@ pub fn preview_summary_remote_disk_lines(machine: Option<&[u8]>, d: Option<&Disk
         (key("t"), tr("Open an SSH terminal in the disk")),
     ];
     let mut lines = Vec::new();
-    add_title(&mut lines, &glib::printf_s(&tr("Disk: %s"), &d.name), disk_volume_glyph(d.kind));
-    add_field(&mut lines, &tr("Kind"), disk_volume_kind_name(d.kind).as_bytes());
+    add_title(&mut lines, &glib::printf_s(&tr("Disk: %s"), &d.name), d.kind.glyph());
+    add_field(&mut lines, &tr("Kind"), d.kind.name().as_bytes());
     if let Some(machine) = nonempty(machine) {
         add_field(&mut lines, &tr("Machine"), machine);
     }
@@ -297,8 +296,8 @@ pub fn preview_summary_disk_lines(v: Option<&DiskVolume>) -> Option<PreviewSumma
         (key("t"), tr("Open a terminal in the disk")),
     ];
     let mut lines = Vec::new();
-    add_title(&mut lines, &glib::printf_s(&tr("Disk: %s"), v.name.as_bytes()), disk_volume_glyph(v.kind));
-    add_field(&mut lines, &tr("Kind"), disk_volume_kind_name(v.kind).as_bytes());
+    add_title(&mut lines, &glib::printf_s(&tr("Disk: %s"), v.name.as_bytes()), v.kind.glyph());
+    add_field(&mut lines, &tr("Kind"), v.kind.name().as_bytes());
     add_field(&mut lines, &tr("Status"), if v.path.is_none() { tr("Not mounted") } else { tr("Mounted") }.as_bytes());
     if let Some(path) = &v.path {
         add_field(&mut lines, &tr("Mount Folder"), path);
@@ -437,7 +436,7 @@ pub fn preview_summary_search_lines(
         add_field(&mut lines, &tr("Name"), name);
     }
     if let Some(family) = saved.family.filter(|&f| f != FileFamily::Other) {
-        add_field(&mut lines, &tr("Category"), file_family_name(family).as_bytes());
+        add_field(&mut lines, &tr("Category"), family.name().as_bytes());
     } else if let Some(ext) = nonempty(p(&saved.extensions)) {
         add_field(&mut lines, &tr("Extensions"), ext);
     }

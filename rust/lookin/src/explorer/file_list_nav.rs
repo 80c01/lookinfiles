@@ -8,8 +8,8 @@
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::App;
+use crate::core::file_types::file_kind_of_path;
 use crate::core::file_types::FileKind;
-use crate::core::file_types::{file_kind_is_media, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
 use crate::core::view_modes::SidebarView;
 use crate::editor::editor::editor_open;
@@ -267,7 +267,7 @@ fn activate_file(app: App, name: &[u8], path: &[u8]) {
     if kind == FileKind::Video {
         // A tab of its own, moved like an editor tab (Space plays it in the preview)
         video_tab_open(app, name, path);
-    } else if file_kind_is_media(kind) {
+    } else if kind.is_media() {
         if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
             app_layout_begin(app);
             viewer.set_visible(true);

@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_paths::app_config_path;
-use crate::core::file_types::file_family_name;
 use crate::core::file_types::FileFamily;
 use crate::gettext::tr;
 use crate::glib::{self, path_bytes, path_from_bytes, KeyFile};
@@ -209,7 +208,7 @@ pub fn saved_deep_search_default_name(s: Option<&SavedDeepSearch>) -> Vec<u8> {
             return v;
         }
         if let Some(family) = s.family.filter(|&f| f != FileFamily::Other) {
-            return file_family_name(family).as_bytes().to_vec();
+            return family.name().as_bytes().to_vec();
         }
         if !s.use_current_folder {
             if let Some(folder) = s.folder.as_ref().filter(|f| !f.is_empty()) {

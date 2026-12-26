@@ -6,8 +6,8 @@ use lookin::core::diagnostics::DiagSection;
 use lookin::core::diagnostics::PackageFamily;
 use lookin::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
-    diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
-    diagnostics_os_name, diagnostics_parse_version, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
+    diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_items, diagnostics_os_name,
+    diagnostics_parse_version, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
 
 pub const SUITE: Suite = Suite {
@@ -59,7 +59,7 @@ fn fam(os: Option<&str>) -> PackageFamily {
 }
 
 fn install(item: Option<&DiagItem>, family: PackageFamily) -> Option<String> {
-    item.and_then(|i| diagnostics_install_command(i, family))
+    item.and_then(|i| i.install_command(family))
 }
 
 fn add_lang_server(items: &mut Items, key: &str, language: &str, lines: Option<&[&str]>) {

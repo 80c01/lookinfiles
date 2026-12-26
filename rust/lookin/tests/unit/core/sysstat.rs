@@ -4,9 +4,8 @@ use crate::support::utf8::AsUtf8;
 use crate::support::{tmp_dir, Suite};
 use lookin::core::sysstat::SysParts;
 use lookin::core::sysstat::{
-    sysstat_available, sysstat_cpu_elapsed, sysstat_cpu_percent, sysstat_mem_used, sysstat_mount_fill,
-    sysstat_parse_cpu, sysstat_parse_diskstats, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_parse_mounts,
-    sysstat_parse_netdev, sysstat_parse_pid_stat, sysstat_sample, sysstat_sample_rates, SysCpuTimes, SysMemInfo,
+    sysstat_available, sysstat_parse_cpu, sysstat_parse_diskstats, sysstat_parse_loadavg, sysstat_parse_meminfo,
+    sysstat_parse_mounts, sysstat_parse_netdev, sysstat_parse_pid_stat, sysstat_sample, SysCpuTimes, SysMemInfo,
     SysMount, SysProc, SysSample,
 };
 use std::ffi::c_char;
@@ -60,13 +59,13 @@ fn cpu() {
     assert_eq!(t.idle, 800);
     assert_eq!(t.iowait, 50);
     // 500 ticks passed, 350 idle or waiting: 30% busy
-    assert_eq!(sysstat_cpu_elapsed(t, &tb[0]), 500);
-    near(sysstat_cpu_percent(t, &tb[0]), 30.0, 1e-9);
+    assert_eq!(t.elapsed_to(&tb[0]), 500);
+    near(t.percent_to(&tb[0]), 30.0, 1e-9);
     // cpu0: 150 of 250 ticks busy; cpu1: none
-    near(sysstat_cpu_percent(&ta[1], &tb[1]), 60.0, 1e-9);
-    near(sysstat_cpu_percent(&ta[2], &tb[2]), 0.0, 1e-9);
+    near(ta[1].percent_to(&tb[1]), 60.0, 1e-9);
+    near(ta[2].percent_to(&tb[2]), 0.0, 1e-9);
     // No time passed
-    assert_eq!(sysstat_cpu_percent(t, t), 0.0);
+    assert_eq!(t.percent_to(t), 0.0);
     a.clear();
     assert!(!parse_cpu(Some("intr 1\n"), &mut a));
     assert!(!parse_cpu(None, &mut a));
@@ -96,7 +95,7 @@ fn meminfo() {
     assert_eq!(m.cached, 5300 * 1024); // SwapCached is not Cached
     assert_eq!(m.swap_total, 4000 * 1024);
     assert_eq!(m.swap_free, 3000 * 1024);
-    assert_eq!(sysstat_mem_used(&m), 7000 * 1024);
+    assert_eq!(m.used(), 7000 * 1024);
 
     // Old kernels: no MemAvailable
     assert!(parse_meminfo("MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 50 kB\nCached: 200 kB\n", &mut m));
@@ -182,7 +181,7 @@ fn mounts() {
     #[cfg(unix)]
     {
         let mut root = SysMount { mount_point: c"/".to_owned(), ..Default::default() };
-        assert!(sysstat_mount_fill(&mut root));
+        assert!(root.fill());
         assert!(root.total > 0);
         assert!(root.used <= root.total);
     }
@@ -233,7 +232,7 @@ fn sample() {
     assert!(available(&root));
 
     let mut a = take_sample(&root, SysParts::PROCS | SysParts::MOUNTS);
-    sysstat_sample_rates(&mut a, None);
+    a.set_rates(None);
     let sa = &a;
     assert_eq!(sa.cpu.len(), 3);
     assert_eq!(sa.core_percent.len(), 2);
@@ -259,7 +258,7 @@ fn sample() {
     write_file(&root, "42/stat", "42 (worker) R 1 42 42 0 -1 0 0 0 0 0 110 60 0 0 20 0 3 0 1 1 10\n");
     let mut b = take_sample(&root, SysParts::PROCS);
     b.time_us = a.time_us + 2 * 1_000_000;
-    sysstat_sample_rates(&mut b, Some(&a));
+    b.set_rates(Some(&a));
     let sb = &b;
     assert!(sb.mounts.is_none());
     near(sb.cpu_percent, 30.0, 1e-9);

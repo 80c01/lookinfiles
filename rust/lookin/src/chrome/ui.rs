@@ -17,7 +17,6 @@ use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::App;
-use crate::core::nav_keys::nav_keys_lookup;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
@@ -308,7 +307,7 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
         let ctrl_w = state & (CONTROL | ALT | SHIFT) == CONTROL && is_key(keyval, &[Key::w, Key::W]);
         if ctrl_w || app.nav_prefix.get() == NavPrefix::CtrlW {
             let mut next = NavPrefix::None;
-            let action = nav_keys_lookup(NavStyle::Vim, app.nav_prefix.get(), keyval, state, Some(&mut next));
+            let action = NavStyle::Vim.lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
             app.nav_prefix.set(next);
             match action {
                 NavAction::PanelNext
@@ -379,9 +378,7 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     }
 
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
-    if info.nav_keys
-        && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NavAction::QuickOpen
-    {
+    if info.nav_keys && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) == NavAction::QuickOpen {
         app.nav_prefix.set(NavPrefix::None);
         quick_open_show(app);
         return true;
@@ -389,7 +386,7 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
 
     // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
     if info.nav_keys
-        && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NavAction::WorkspaceSymbols
+        && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) == NavAction::WorkspaceSymbols
     {
         app.nav_prefix.set(NavPrefix::None);
         code_workspace_symbols_show(app, None, None);
@@ -399,9 +396,7 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     // Navigation keys of the global mode go to the explorer, the viewer and
     // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
     // window command)
-    if info.nav_keys
-        && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) != NavAction::None
-    {
+    if info.nav_keys && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) != NavAction::None {
         return false;
     }
 

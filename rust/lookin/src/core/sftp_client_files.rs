@@ -45,15 +45,11 @@ impl ListRun {
 
     /// The names of a reply
     fn add(&mut self, mut fields: SftpReader<'_>) -> Result<(), Error> {
-        let mut count = 0;
-        sftp_get_u32(&mut fields, &mut count);
+        let count = fields.get_u32().unwrap_or_default();
         for _ in 0..count {
-            let name = sftp_get_str(&mut fields).unwrap_or_default().into_bytes();
-            sftp_get_str(&mut fields); // the long name
-            let mut a = SftpAttrs::default();
-            if !sftp_get_attrs(&mut fields, &mut a) {
-                break;
-            }
+            let name = fields.get_str().unwrap_or_default().into_bytes();
+            fields.get_str(); // the long name
+            let Some(a) = fields.get_attrs() else { break };
             if !matches!(&name[..], b"" | b"." | b"..") && !name.contains(&b'/') {
                 self.entries.push((name, SftpStat::of(&a)));
             }
@@ -153,8 +149,8 @@ impl ReadRun {
     fn read(self: Rc<Self>, c: &Rc<Core>, offset: u64, len: usize) {
         self.state.borrow_mut().inflight += 1;
         let mut r = c.on_handle(SFTP_READ, &self.handle);
-        sftp_put_u64(&mut r.packet, offset);
-        sftp_put_u32(&mut r.packet, len as u32);
+        r.packet.put_u64(offset);
+        r.packet.put_u32(len as u32);
         c.send(r, move |c, reply| {
             if let Some((offset, len)) = self.got(reply, offset, len) {
                 Rc::clone(&self).read(c, offset, len);
@@ -170,7 +166,7 @@ impl ReadRun {
         s.inflight -= 1;
         match reply {
             Ok(mut a) if a.kind == SFTP_DATA => {
-                let Some(data) = sftp_get_data(&mut a.fields).filter(|d| d.len() <= len) else {
+                let Some(data) = a.fields.get_data().filter(|d| d.len() <= len) else {
                     s.err.get_or_insert_with(bad_reply);
                     return None;
                 };
@@ -251,7 +247,7 @@ impl WriteJob {
                     self.mode = a.permissions & 0o7777;
                     self.keep_mode = true;
                 }
-                if sftp_attrs_is_link(&a) {
+                if a.is_link() {
                     self.temp = None; // keep the link
                 }
             }
@@ -268,11 +264,11 @@ impl WriteJob {
         let a = SftpAttrs { flags: SFTP_ATTR_PERMISSIONS, permissions: self.mode, ..Default::default() };
         let mut r = c.on_path(SFTP_OPEN, self.temp.as_ref().unwrap_or(&self.path));
         if self.temp.is_some() {
-            sftp_put_u32(&mut r.packet, SFTP_OPEN_WRITE | SFTP_OPEN_CREAT | SFTP_OPEN_EXCL);
-            sftp_put_attrs(&mut r.packet, Some(&a));
+            r.packet.put_u32(SFTP_OPEN_WRITE | SFTP_OPEN_CREAT | SFTP_OPEN_EXCL);
+            r.packet.put_attrs(Some(&a));
         } else {
-            sftp_put_u32(&mut r.packet, SFTP_OPEN_WRITE | SFTP_OPEN_CREAT | SFTP_OPEN_TRUNC);
-            sftp_put_attrs(&mut r.packet, (!self.existed).then_some(&a));
+            r.packet.put_u32(SFTP_OPEN_WRITE | SFTP_OPEN_CREAT | SFTP_OPEN_TRUNC);
+            r.packet.put_attrs((!self.existed).then_some(&a));
         }
         c.send(r, move |c, reply| self.opened(c, handle(reply)));
     }
@@ -294,7 +290,7 @@ impl WriteJob {
             // exactly the old mode, whatever the umask
             let mut r = c.on_handle(SFTP_FSETSTAT, &handle);
             let a = SftpAttrs { flags: SFTP_ATTR_PERMISSIONS, permissions: self.mode, ..Default::default() };
-            sftp_put_attrs(&mut r.packet, Some(&a));
+            r.packet.put_attrs(Some(&a));
             c.send(r, |_, _| {});
         }
         let WriteJob { path, contents, temp, done, .. } = self;
@@ -324,8 +320,8 @@ impl WriteRun {
     fn pump(self: Rc<Self>, c: &Rc<Core>) {
         while let Some(at) = self.next_chunk() {
             let mut r = c.on_handle(SFTP_WRITE, &self.handle);
-            sftp_put_u64(&mut r.packet, at as u64);
-            sftp_put_data(&mut r.packet, &self.contents[at..self.contents.len().min(at + CHUNK)]);
+            r.packet.put_u64(at as u64);
+            r.packet.put_data(&self.contents[at..self.contents.len().min(at + CHUNK)]);
             let run = Rc::clone(&self);
             c.send(r, move |c, reply| {
                 run.state.borrow_mut().inflight -= 1;
@@ -405,8 +401,8 @@ impl Sftp {
         done: impl FnOnce(Result<(Bytes, u64), Error>) + 'static,
     ) {
         let mut r = self.0.on_path(SFTP_OPEN, path);
-        sftp_put_u32(&mut r.packet, SFTP_OPEN_READ);
-        sftp_put_attrs(&mut r.packet, None);
+        r.packet.put_u32(SFTP_OPEN_READ);
+        r.packet.put_attrs(None);
         let cancel = cancel.cloned();
         self.0.send(r, move |c, reply| {
             let handle = match handle(reply) {

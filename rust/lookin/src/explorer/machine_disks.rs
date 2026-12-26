@@ -8,7 +8,6 @@
 use crate::core::app_events::notice;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
-use crate::core::disk_volumes::disk_volume_glyph;
 use crate::core::remote_disks::{self, Disk};
 use crate::core::vfs::vfs_exec_output;
 use crate::core::view_modes::SidebarView;
@@ -140,7 +139,7 @@ fn span(color: i32, text: &[u8]) -> Vec<u8> {
 impl RowObj {
     fn append_remote_disk(&self, d: &Disk) {
         let Some(row) = self.append(DISK, &d.name, &d.name, &d.target) else { return };
-        row.set_glyph(disk_volume_glyph(d.kind).as_bytes());
+        row.set_glyph(d.kind.glyph().as_bytes());
         let badge = if d.size > 0 {
             let avail = g::format_size(d.avail);
             let text = g::printf_strs(&tr("%1$s, %2$s free"), &[&d.target, &avail]);

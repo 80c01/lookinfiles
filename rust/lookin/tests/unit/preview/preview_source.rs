@@ -7,7 +7,7 @@ use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{cstr, set_mtime, setenv, skip, tmp_dir, Suite};
 use gio::ffi as gio_ffi;
 use glib::MainContext;
-use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
+use lookin::core::ssh_session::{ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown, vfs_unmount};
 use lookin::preview::preview_cache::FileStamp;
 use lookin::preview::preview_source::*;
@@ -75,7 +75,7 @@ fn fini() {
 
 /// The master connection taken as open: its socket path exists
 fn fake_master() -> Option<PathBuf> {
-    let sock = ssh_session_control_path(&target());
+    let sock = target().control_path();
     if let Some(s) = &sock {
         std::fs::write(s, "").unwrap();
     }

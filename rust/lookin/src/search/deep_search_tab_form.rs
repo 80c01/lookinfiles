@@ -7,7 +7,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::file_types::file_family_name;
 use crate::core::file_types::FileFamily;
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use crate::gettext::tr;
@@ -460,7 +459,7 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     let any = tr("Any category");
     let mut families = vec![any];
     for f in FileFamily::ALL.into_iter().filter(|&f| f != FileFamily::Other) {
-        families.push(file_family_name(f).to_string());
+        families.push(f.name().to_string());
     }
     let family = drop_down(&families.iter().map(String::as_str).collect::<Vec<_>>());
     family.set_tooltip_text(Some(&tr("A category of files, from their extension, instead of extensions")));

@@ -25,7 +25,8 @@ use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::core::ssh_askpass::{ssh_askpass_address, ssh_askpass_helper_main, ssh_askpass_is_helper};
-use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_session_set_program};
+use lookin::core::ssh_session::SshArgv;
+use lookin::core::ssh_session::{ssh_session_set_env, ssh_session_set_program};
 use lookin::core::vfs::vfs_is_remote;
 use lookin::explorer::remote_session::*;
 use lookin::explorer::remote_store::{add_machine, delete_machine, remote_machines, MachineRef, RemoteMachine};
@@ -433,10 +434,10 @@ fn files_open(rm: Option<&MachineRef>) {
     }
 }
 
-/// A command for the machine (ssh_session_argv()), dropped
+/// A command for the machine (SshTarget::argv()), dropped
 fn command_for(rm: &MachineRef) {
     let t = rm.borrow().target();
-    ssh_session_argv(&t, 0);
+    t.argv(SshArgv::empty());
 }
 
 fn connect() {

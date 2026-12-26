@@ -4,7 +4,7 @@
 use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
 use lookin::core::sysstat::SysParts;
-use lookin::core::sysstat::{sysstat_sample_rates, SysSample};
+use lookin::core::sysstat::SysSample;
 use lookin::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
 
 pub const SUITE: Suite = Suite {
@@ -71,7 +71,7 @@ fn local_run() {
     let out2 = run_sh(&cmd);
     let (s2, _, _, _) = parse(&out2, flags);
     let mut s2 = s2.expect("a sample");
-    sysstat_sample_rates(&mut s2, Some(&r));
+    s2.set_rates(Some(&r));
     assert!(s2.cpu_percent >= 0.0);
     assert!(s2.cpu_percent <= 100.0);
 }

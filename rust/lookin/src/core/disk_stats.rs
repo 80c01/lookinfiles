@@ -3,7 +3,7 @@
 //! extensions, the names of the age and size groups, percentages.
 
 use super::disk_scan::{disk_size_bounds, DiskStats, DiskTally};
-use super::file_types::{file_family_name, file_family_of_kind, file_kind_from_name};
+use super::file_types::file_kind_from_name;
 use crate::core::file_types::FileFamily;
 use crate::gettext::{ntr, tr, tr_static};
 use crate::glib;
@@ -20,31 +20,28 @@ pub fn disk_kind_of_extension(ext: &[u8]) -> FileFamily {
     }
     let mut name = b"x.".to_vec();
     name.extend_from_slice(ext);
-    file_family_of_kind(file_kind_from_name(&name))
+    file_kind_from_name(&name).family()
 }
 
-/// Translated name of a kind
-pub fn disk_kind_name(kind: FileFamily) -> &'static str {
-    file_family_name(kind)
-}
-
-/// Size and count per kind, summed from stats->extensions
-pub fn disk_stats_kinds(st: &DiskStats) -> [DiskTally; KIND_COUNT] {
-    let mut out = [DiskTally { size: 0, count: 0 }; KIND_COUNT];
-    for (ext, t) in &st.extensions {
-        let k = &mut out[disk_kind_of_extension(ext) as usize];
-        k.size = k.size.wrapping_add(t.size);
-        k.count = k.count.wrapping_add(t.count);
+impl DiskStats {
+    /// Size and count per kind, summed from stats->extensions
+    pub fn kinds(&self) -> [DiskTally; KIND_COUNT] {
+        let mut out = [DiskTally { size: 0, count: 0 }; KIND_COUNT];
+        for (ext, t) in &self.extensions {
+            let k = &mut out[disk_kind_of_extension(ext) as usize];
+            k.size = k.size.wrapping_add(t.size);
+            k.count = k.count.wrapping_add(t.count);
+        }
+        out
     }
-    out
-}
 
-/// The n extensions taking the most room, largest first; ties by name
-pub fn disk_stats_top_extensions(st: &DiskStats, n: usize) -> Vec<(Vec<u8>, DiskTally)> {
-    let mut all: Vec<(&Vec<u8>, &DiskTally)> = st.extensions.iter().collect();
-    all.sort_by(|x, y| y.1.size.cmp(&x.1.size).then_with(|| x.0.cmp(y.0)));
-    all.truncate(n);
-    all.into_iter().map(|(e, t)| (e.clone(), *t)).collect()
+    /// The n extensions taking the most room, largest first; ties by name
+    pub fn top_extensions(&self, n: usize) -> Vec<(Vec<u8>, DiskTally)> {
+        let mut all: Vec<(&Vec<u8>, &DiskTally)> = self.extensions.iter().collect();
+        all.sort_by(|x, y| y.1.size.cmp(&x.1.size).then_with(|| x.0.cmp(y.0)));
+        all.truncate(n);
+        all.into_iter().map(|(e, t)| (e.clone(), *t)).collect()
+    }
 }
 
 /// Translated name of an age group
@@ -165,10 +162,12 @@ pub fn disk_group_tip(name: &str, t: &DiskTally, all_count: u64, all_size: u64) 
     tip
 }
 
-/// "2.1 GB (12340 files)"
-pub fn disk_format_tally(t: &DiskTally) -> Vec<u8> {
-    let size = glib::format_size(t.size);
-    let count = disk_format_files(t.count);
-    // TRANSLATORS: a size and a number of files: "2.1 GB (124 files)"
-    glib::printf_strs(&tr("%s (%s)"), &[&size, count.as_bytes()])
+impl DiskTally {
+    /// "2.1 GB (12340 files)"
+    pub fn format(&self) -> Vec<u8> {
+        let size = glib::format_size(self.size);
+        let count = disk_format_files(self.count);
+        // TRANSLATORS: a size and a number of files: "2.1 GB (124 files)"
+        glib::printf_strs(&tr("%s (%s)"), &[&size, count.as_bytes()])
+    }
 }

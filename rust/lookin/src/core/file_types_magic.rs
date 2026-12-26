@@ -6,6 +6,24 @@
 use super::*;
 use crate::core::file_types::FileKind;
 
+/// The magic numbers of the pictures
+fn is_image(head: &[u8], by_name: FileKind) -> bool {
+    let h = |off: usize, lit: &[u8]| has(head, off, lit);
+    h(0, b"\x89PNG\r\n\x1a\n")
+        || h(0, b"\xFF\xD8\xFF")
+        || h(0, b"GIF87a")
+        || h(0, b"GIF89a")
+        || (h(0, b"RIFF") && h(8, b"WEBP"))
+        || h(0, b"II*\0")
+        || h(0, b"MM\0*")
+        || ((h(0, b"\0\0\x01\0") || h(0, b"\0\0\x02\0")) && head.len() >= 6 && (head[4] | head[5]) != 0) // ICO, CUR
+        || h(0, b"icns")
+        || (h(0, b"\x1F\x8B") && by_name == FileKind::Image) // svgz
+        || (h(4, b"ftyp") && (h(8, b"avif") || h(8, b"avis") || h(8, b"heic") || h(8, b"mif1")))
+        || h(0, b"\xFF\x0A")
+        || h(0, b"\0\0\0\x0CJXL ")
+}
+
 /// Magic numbers that cannot be mistaken for text
 fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> FileKind {
     let h = |off: usize, lit: &[u8]| has(head, off, lit);
@@ -13,20 +31,7 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     let ci = |needle: &[u8]| find_ci(head, needle).is_some();
     let name_media_av = by_name == FileKind::Audio || by_name == FileKind::Video;
 
-    if h(0, b"\x89PNG\r\n\x1a\n")
-        || h(0, b"\xFF\xD8\xFF")
-        || h(0, b"GIF87a")
-        || h(0, b"GIF89a")
-        || (h(0, b"RIFF") && h(8, b"WEBP"))
-        || h(0, b"II*\0")
-        || h(0, b"MM\0*")
-        || ((h(0, b"\0\0\x01\0") || h(0, b"\0\0\x02\0")) && len >= 6 && (head[4] | head[5]) != 0) // ICO, CUR
-        || h(0, b"icns")
-        || (h(0, b"\x1F\x8B") && by_name == FileKind::Image) // svgz
-        || (h(4, b"ftyp") && (h(8, b"avif") || h(8, b"avis") || h(8, b"heic") || h(8, b"mif1")))
-        || h(0, b"\xFF\x0A")
-        || h(0, b"\0\0\0\x0CJXL ")
-    {
+    if is_image(head, by_name) {
         return FileKind::Image;
     }
     if h(0, b"FUJIFILMCCD-RAW") || h(0, b"IIRO") || (h(0, b"IIU\0") && by_name == FileKind::Image) {
@@ -400,7 +405,7 @@ pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> FileKind {
     let head = match head {
         Some(h) if !h.is_empty() => h,
         // Empty file: nothing to show but text
-        _ => return if is_text_kind(by_name) { by_name } else { FileKind::Text },
+        _ => return if by_name.is_text() { by_name } else { FileKind::Text },
     };
     let magic = detect_binary_magic(name, head, by_name);
     if magic != FileKind::Text {
@@ -408,7 +413,7 @@ pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> FileKind {
     }
     if !looks_like_text(head) {
         let weak = detect_weak_magic(head, by_name);
-        if weak == FileKind::Binary && (is_media(by_name) || by_name == FileKind::Archive) {
+        if weak == FileKind::Binary && (by_name.is_media() || by_name == FileKind::Archive) {
             return by_name; // a format without a signature at its start (TGA, WMA, ISO...)
         }
         return weak;

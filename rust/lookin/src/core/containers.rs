@@ -13,7 +13,7 @@ pub enum ContainerAction {
     Restart,
 }
 
-/// Exit status of list_command() when the program is missing
+/// Exit status of Engine::list_command() when the program is missing
 pub const CONTAINERS_MISSING: i32 = 127;
 
 /// The program that runs the containers
@@ -48,24 +48,26 @@ pub struct Container {
 }
 
 fn program(engine: Engine) -> &'static [u8] {
-    engine_program(engine).as_bytes()
+    engine.program().as_bytes()
 }
 
-/// The program of engine: "docker" or "podman"
-pub fn engine_program(engine: Engine) -> &'static str {
-    if engine == Engine::Podman {
-        "podman"
-    } else {
-        "docker"
+impl Engine {
+    /// The program of engine: "docker" or "podman"
+    pub fn program(self) -> &'static str {
+        if self == Engine::Podman {
+            "podman"
+        } else {
+            "docker"
+        }
     }
-}
 
-/// The name of engine: "Docker" or "Podman"
-pub fn engine_name(engine: Engine) -> &'static str {
-    if engine == Engine::Podman {
-        "Podman"
-    } else {
-        "Docker"
+    /// The name of engine: "Docker" or "Podman"
+    pub fn name(self) -> &'static str {
+        if self == Engine::Podman {
+            "Podman"
+        } else {
+            "Docker"
+        }
     }
 }
 
@@ -74,20 +76,22 @@ pub fn engine_from_program(name: &[u8]) -> Option<Engine> {
     Engine::ALL.into_iter().find(|&e| name == program(e))
 }
 
-/// The command listing the containers here
-pub fn list_argv(engine: Engine) -> Vec<Vec<u8>> {
-    [program(engine), b"ps", b"-a", b"--format", FORMAT].map(<[u8]>::to_vec).to_vec()
+impl Engine {
+    /// The command listing the containers here
+    pub fn list_argv(self) -> Vec<Vec<u8>> {
+        [program(self), b"ps", b"-a", b"--format", FORMAT].map(<[u8]>::to_vec).to_vec()
+    }
+
+    /// The shell command listing the containers on a remote machine (exit
+    /// status CONTAINERS_MISSING when the program is not installed)
+    pub fn list_command(self) -> Vec<u8> {
+        let p = String::from_utf8_lossy(program(self));
+        let format = String::from_utf8_lossy(&glib::shell_quote(FORMAT)).into_owned();
+        format!("command -v {p} >/dev/null 2>&1 || exit {MISSING}; {p} ps -a --format {format} 2>&1").into_bytes()
+    }
 }
 
-/// The shell command listing the containers on a remote machine (exit
-/// status CONTAINERS_MISSING when the program is not installed)
-pub fn list_command(engine: Engine) -> Vec<u8> {
-    let p = String::from_utf8_lossy(program(engine));
-    let format = String::from_utf8_lossy(&glib::shell_quote(FORMAT)).into_owned();
-    format!("command -v {p} >/dev/null 2>&1 || exit {MISSING}; {p} ps -a --format {format} 2>&1").into_bytes()
-}
-
-/// The containers in the output of list_argv() / list_command(): the
+/// The containers in the output of Engine::list_argv() / Engine::list_command(): the
 /// running ones first, then by name
 pub fn parse(output: &[u8]) -> Vec<Container> {
     let mut out: Vec<Container> = Vec::new();
@@ -118,35 +122,39 @@ pub fn find<'a>(containers: &'a [Container], id: &[u8]) -> Option<&'a Container>
     containers.iter().find(|c| c.id.as_bytes() == id)
 }
 
-fn action_verb(action: ContainerAction) -> &'static [u8] {
-    match action {
-        ContainerAction::Stop => b"stop",
-        ContainerAction::Restart => b"restart",
-        _ => b"start",
+impl ContainerAction {
+    fn verb(self) -> &'static [u8] {
+        match self {
+            ContainerAction::Stop => b"stop",
+            ContainerAction::Restart => b"restart",
+            _ => b"start",
+        }
     }
 }
 
-/// The command starting, stopping or restarting the container id here
-pub fn action_argv(engine: Engine, action: ContainerAction, id: &[u8]) -> Vec<Vec<u8>> {
-    [program(engine), action_verb(action), id].map(<[u8]>::to_vec).to_vec()
-}
+impl Engine {
+    /// The command starting, stopping or restarting the container id here
+    pub fn action_argv(self, action: ContainerAction, id: &[u8]) -> Vec<Vec<u8>> {
+        [program(self), action.verb(), id].map(<[u8]>::to_vec).to_vec()
+    }
 
-/// The same command on a remote machine
-pub fn action_command(engine: Engine, action: ContainerAction, id: &[u8]) -> Vec<u8> {
-    let q = glib::shell_quote(id);
-    [program(engine), b" ", action_verb(action), b" ", &q, b" 2>&1"].concat()
-}
+    /// The same command on a remote machine
+    pub fn action_command(self, action: ContainerAction, id: &[u8]) -> Vec<u8> {
+        let q = glib::shell_quote(id);
+        [program(self), b" ", action.verb(), b" ", &q, b" 2>&1"].concat()
+    }
 
-/// The command opening a shell in the container id here
-pub fn shell_argv(engine: Engine, id: &[u8]) -> Vec<Vec<u8>> {
-    [program(engine), b"exec", b"-it", id, b"sh", b"-c", SHELL].map(<[u8]>::to_vec).to_vec()
-}
+    /// The command opening a shell in the container id here
+    pub fn shell_argv(self, id: &[u8]) -> Vec<Vec<u8>> {
+        [program(self), b"exec", b"-it", id, b"sh", b"-c", SHELL].map(<[u8]>::to_vec).to_vec()
+    }
 
-/// The same command on a remote machine
-pub fn shell_command(engine: Engine, id: &[u8]) -> Vec<u8> {
-    let q = glib::shell_quote(id);
-    let shell = glib::shell_quote(SHELL);
-    [program(engine), b" exec -it ", &q, b" sh -c ", &shell].concat()
+    /// The same command on a remote machine
+    pub fn shell_command(self, id: &[u8]) -> Vec<u8> {
+        let q = glib::shell_quote(id);
+        let shell = glib::shell_quote(SHELL);
+        [program(self), b" exec -it ", &q, b" sh -c ", &shell].concat()
+    }
 }
 
 /// The first line of the output of a failed command, at most 200 characters

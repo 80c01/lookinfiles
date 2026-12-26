@@ -9,7 +9,6 @@ use crate::core::app_events::{app_emit, app_layout_hold};
 use crate::core::app_types::App;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
-use crate::core::nav_keys::{nav_keys_lookup, nav_style_name};
 use crate::games::games::games_check_help_key;
 use crate::gettext::{ctr, nc, tr, tr_found, N_};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -530,7 +529,7 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
     let query = st.filter.text();
     let style = nav_style(app);
     // TRANSLATORS: %s is Notepad, Vim or Emacs
-    let mode = tr("(%s mode)").replacen("%s", nav_style_name(style), 1);
+    let mode = tr("(%s mode)").replacen("%s", style.name(), 1);
     let title =
         format!("<b>{}</b> {}", glib::markup_escape_text(&tr("Keyboard Shortcuts")), glib::markup_escape_text(&mode));
     st.title.set_markup(&title);
@@ -663,7 +662,7 @@ fn on_help_key_press(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bo
         }
         return false; // typed into the field
     }
-    let action = nav_keys_lookup(nav_style(app), NavPrefix::None, keyval, state, None);
+    let action = nav_style(app).lookup(NavPrefix::None, keyval, state, None);
     if action == NavAction::Search || action == NavAction::SearchBackward {
         st.filter.grab_focus();
         st.filter.select_region(0, -1);

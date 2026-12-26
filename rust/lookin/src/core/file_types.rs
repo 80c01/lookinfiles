@@ -508,95 +508,89 @@ pub fn file_kind_from_name(name: &[u8]) -> FileKind {
     kind_from_name(Some(name))
 }
 
-fn is_media(kind: FileKind) -> bool {
-    matches!(kind, FileKind::Image | FileKind::Pdf | FileKind::Video | FileKind::Audio)
-}
+impl FileKind {
+    pub fn is_media(self) -> bool {
+        matches!(self, FileKind::Image | FileKind::Pdf | FileKind::Video | FileKind::Audio)
+    }
 
-pub fn file_kind_is_media(kind: FileKind) -> bool {
-    is_media(kind)
-}
+    pub fn is_renderable(self) -> bool {
+        self != FileKind::Text && self != FileKind::Binary
+    }
 
-pub fn file_kind_is_renderable(kind: FileKind) -> bool {
-    kind != FileKind::Text && kind != FileKind::Binary
-}
+    pub fn is_text(self) -> bool {
+        // FileKind::Mail: messages and mailboxes, m shows their source; FileKind::Translation: .po
+        // text, .mo files are binary
+        matches!(
+            self,
+            FileKind::Text
+                | FileKind::Markdown
+                | FileKind::Html
+                | FileKind::Org
+                | FileKind::Csv
+                | FileKind::Json
+                | FileKind::Xml
+                | FileKind::Toml
+                | FileKind::Yaml
+                | FileKind::Notebook
+                | FileKind::Diff
+                | FileKind::Log
+                | FileKind::Calendar
+                | FileKind::Contact
+                | FileKind::Desktop
+                | FileKind::Manpage
+                | FileKind::Rtf
+                | FileKind::Mail
+                | FileKind::Translation
+        )
+    }
 
-fn is_text_kind(kind: FileKind) -> bool {
-    // FileKind::Mail: messages and mailboxes, m shows their source; FileKind::Translation: .po
-    // text, .mo files are binary
-    matches!(
-        kind,
-        FileKind::Text
-            | FileKind::Markdown
-            | FileKind::Html
-            | FileKind::Org
-            | FileKind::Csv
-            | FileKind::Json
-            | FileKind::Xml
-            | FileKind::Toml
-            | FileKind::Yaml
-            | FileKind::Notebook
-            | FileKind::Diff
-            | FileKind::Log
-            | FileKind::Calendar
-            | FileKind::Contact
-            | FileKind::Desktop
-            | FileKind::Manpage
-            | FileKind::Rtf
-            | FileKind::Mail
-            | FileKind::Translation
-    )
-}
-
-pub fn file_kind_is_text(kind: FileKind) -> bool {
-    is_text_kind(kind)
-}
-
-pub fn file_kind_label(kind: FileKind) -> Option<&'static str> {
-    // The untranslated names (NC_() in C): shown with g_dpgettext2()
-    let label: &str = match kind {
-        FileKind::Markdown => nc("file kind", "Markdown"),
-        FileKind::Html => nc("file kind", "HTML"),
-        FileKind::Org => nc("file kind", "Org-mode"),
-        FileKind::Image => nc("file kind", "Image"),
-        FileKind::Pdf => nc("file kind", "PDF"),
-        FileKind::Video => nc("file kind", "Video"),
-        FileKind::Audio => nc("file kind", "Audio"),
-        FileKind::Binary => nc("file kind", "Binary"),
-        FileKind::Executable => nc("file kind", "ELF"),
-        FileKind::Document => nc("file kind", "Document"),
-        FileKind::Spreadsheet => nc("file kind", "Spreadsheet"),
-        FileKind::Presentation => nc("file kind", "Presentation"),
-        FileKind::Ebook => nc("file kind", "EPUB"),
-        FileKind::Archive => nc("file kind", "Archive"),
-        FileKind::Font => nc("file kind", "Font"),
-        FileKind::Database => nc("file kind", "SQLite"),
-        FileKind::Certificate => nc("file kind", "Certificate"),
-        FileKind::Csv => nc("file kind", "CSV"),
-        FileKind::Json => nc("file kind", "JSON"),
-        FileKind::Xml => nc("file kind", "XML"),
-        FileKind::Toml => nc("file kind", "TOML"),
-        FileKind::Yaml => nc("file kind", "YAML"),
-        FileKind::Notebook => nc("file kind", "Jupyter"),
-        FileKind::Diff => nc("file kind", "Diff"),
-        FileKind::Log => nc("file kind", "Log"),
-        FileKind::Calendar => nc("file kind", "Calendar"),
-        FileKind::Contact => nc("file kind", "vCard"),
-        FileKind::Desktop => nc("file kind", "Desktop Entry"),
-        FileKind::Manpage => nc("file kind", "Man Page"),
-        FileKind::Rtf => nc("file kind", "Rich Text"),
-        FileKind::Ole => nc("file kind", "Office 97-2003"),
-        FileKind::Mail => nc("file kind", "Mail"),
-        FileKind::Translation => nc("file kind", "Translations"),
-        FileKind::Class => nc("file kind", "Java Class"),
-        FileKind::Wasm => nc("file kind", "WebAssembly"),
-        FileKind::Torrent => nc("file kind", "BitTorrent"),
-        FileKind::Pyc => nc("file kind", "Python Bytecode"),
-        FileKind::Tfm => nc("file kind", "TeX Font Metric"),
-        FileKind::Pcap => nc("file kind", "Packet Capture"),
-        FileKind::Parquet => nc("file kind", "Parquet"),
-        _ => return None, // FileKind::Text: the syntax language names it
-    };
-    Some(label)
+    pub fn label(self) -> Option<&'static str> {
+        // The untranslated names (NC_() in C): shown with g_dpgettext2()
+        let label: &str = match self {
+            FileKind::Markdown => nc("file kind", "Markdown"),
+            FileKind::Html => nc("file kind", "HTML"),
+            FileKind::Org => nc("file kind", "Org-mode"),
+            FileKind::Image => nc("file kind", "Image"),
+            FileKind::Pdf => nc("file kind", "PDF"),
+            FileKind::Video => nc("file kind", "Video"),
+            FileKind::Audio => nc("file kind", "Audio"),
+            FileKind::Binary => nc("file kind", "Binary"),
+            FileKind::Executable => nc("file kind", "ELF"),
+            FileKind::Document => nc("file kind", "Document"),
+            FileKind::Spreadsheet => nc("file kind", "Spreadsheet"),
+            FileKind::Presentation => nc("file kind", "Presentation"),
+            FileKind::Ebook => nc("file kind", "EPUB"),
+            FileKind::Archive => nc("file kind", "Archive"),
+            FileKind::Font => nc("file kind", "Font"),
+            FileKind::Database => nc("file kind", "SQLite"),
+            FileKind::Certificate => nc("file kind", "Certificate"),
+            FileKind::Csv => nc("file kind", "CSV"),
+            FileKind::Json => nc("file kind", "JSON"),
+            FileKind::Xml => nc("file kind", "XML"),
+            FileKind::Toml => nc("file kind", "TOML"),
+            FileKind::Yaml => nc("file kind", "YAML"),
+            FileKind::Notebook => nc("file kind", "Jupyter"),
+            FileKind::Diff => nc("file kind", "Diff"),
+            FileKind::Log => nc("file kind", "Log"),
+            FileKind::Calendar => nc("file kind", "Calendar"),
+            FileKind::Contact => nc("file kind", "vCard"),
+            FileKind::Desktop => nc("file kind", "Desktop Entry"),
+            FileKind::Manpage => nc("file kind", "Man Page"),
+            FileKind::Rtf => nc("file kind", "Rich Text"),
+            FileKind::Ole => nc("file kind", "Office 97-2003"),
+            FileKind::Mail => nc("file kind", "Mail"),
+            FileKind::Translation => nc("file kind", "Translations"),
+            FileKind::Class => nc("file kind", "Java Class"),
+            FileKind::Wasm => nc("file kind", "WebAssembly"),
+            FileKind::Torrent => nc("file kind", "BitTorrent"),
+            FileKind::Pyc => nc("file kind", "Python Bytecode"),
+            FileKind::Tfm => nc("file kind", "TeX Font Metric"),
+            FileKind::Pcap => nc("file kind", "Packet Capture"),
+            FileKind::Parquet => nc("file kind", "Parquet"),
+            _ => return None, // FileKind::Text: the syntax language names it
+        };
+        Some(label)
+    }
 }
 
 /// The bytes at off are lit
@@ -681,40 +675,42 @@ pub fn file_kind_of_path(path: &[u8], name: &[u8]) -> FileKind {
     magic::detect(Some(name), Some(&head[..len]))
 }
 
-pub fn file_family_of_kind(kind: FileKind) -> FileFamily {
-    match kind {
-        FileKind::Markdown
-        | FileKind::Html
-        | FileKind::Org
-        | FileKind::Pdf
-        | FileKind::Document
-        | FileKind::Spreadsheet
-        | FileKind::Presentation
-        | FileKind::Ebook
-        | FileKind::Notebook
-        | FileKind::Rtf
-        | FileKind::Ole
-        | FileKind::Mail => FileFamily::Documents,
-        FileKind::Image => FileFamily::Images,
-        FileKind::Video => FileFamily::Videos,
-        FileKind::Audio => FileFamily::Audio,
-        FileKind::Archive => FileFamily::Archives,
-        FileKind::Executable | FileKind::Class | FileKind::Wasm | FileKind::Pyc => FileFamily::Programs,
-        FileKind::Text
-        | FileKind::Csv
-        | FileKind::Json
-        | FileKind::Xml
-        | FileKind::Toml
-        | FileKind::Yaml
-        | FileKind::Diff
-        | FileKind::Log
-        | FileKind::Desktop
-        | FileKind::Manpage
-        | FileKind::Translation
-        | FileKind::Calendar
-        | FileKind::Contact
-        | FileKind::Certificate => FileFamily::Code,
-        _ => FileFamily::Other,
+impl FileKind {
+    pub fn family(self) -> FileFamily {
+        match self {
+            FileKind::Markdown
+            | FileKind::Html
+            | FileKind::Org
+            | FileKind::Pdf
+            | FileKind::Document
+            | FileKind::Spreadsheet
+            | FileKind::Presentation
+            | FileKind::Ebook
+            | FileKind::Notebook
+            | FileKind::Rtf
+            | FileKind::Ole
+            | FileKind::Mail => FileFamily::Documents,
+            FileKind::Image => FileFamily::Images,
+            FileKind::Video => FileFamily::Videos,
+            FileKind::Audio => FileFamily::Audio,
+            FileKind::Archive => FileFamily::Archives,
+            FileKind::Executable | FileKind::Class | FileKind::Wasm | FileKind::Pyc => FileFamily::Programs,
+            FileKind::Text
+            | FileKind::Csv
+            | FileKind::Json
+            | FileKind::Xml
+            | FileKind::Toml
+            | FileKind::Yaml
+            | FileKind::Diff
+            | FileKind::Log
+            | FileKind::Desktop
+            | FileKind::Manpage
+            | FileKind::Translation
+            | FileKind::Calendar
+            | FileKind::Contact
+            | FileKind::Certificate => FileFamily::Code,
+            _ => FileFamily::Other,
+        }
     }
 }
 
@@ -722,20 +718,22 @@ pub fn file_family_from_name(name: &[u8]) -> FileFamily {
     if ext_of(name).is_empty() {
         FileFamily::Other
     } else {
-        file_family_of_kind(kind_from_name(Some(name)))
+        kind_from_name(Some(name)).family()
     }
 }
 
-/// The translated name of a family, kept for the program
-pub fn file_family_name(family: FileFamily) -> &'static str {
-    match family {
-        FileFamily::Documents => tr_static("Documents"),
-        FileFamily::Images => tr_static("Images"),
-        FileFamily::Videos => tr_static("Videos"),
-        FileFamily::Audio => tr_static("Audio"),
-        FileFamily::Archives => tr_static("Archives"),
-        FileFamily::Code => tr_static("Text and code"),
-        FileFamily::Programs => tr_static("Programs"),
-        _ => tr_static("Other"),
+impl FileFamily {
+    /// The translated name of a family, kept for the program
+    pub fn name(self) -> &'static str {
+        match self {
+            FileFamily::Documents => tr_static("Documents"),
+            FileFamily::Images => tr_static("Images"),
+            FileFamily::Videos => tr_static("Videos"),
+            FileFamily::Audio => tr_static("Audio"),
+            FileFamily::Archives => tr_static("Archives"),
+            FileFamily::Code => tr_static("Text and code"),
+            FileFamily::Programs => tr_static("Programs"),
+            _ => tr_static("Other"),
+        }
     }
 }

@@ -10,7 +10,7 @@
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
-use crate::core::file_types::{file_kind_is_text, file_kind_of_path, is_html_file};
+use crate::core::file_types::{file_kind_of_path, is_html_file};
 use crate::core::nav_keys::NavStyle;
 use crate::core::path_copy::PathCopy;
 use crate::core::path_copy::{copy_path, has_relative};
@@ -216,7 +216,7 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
     let path = row.path_bytes();
     let is_dir = row.is("dir");
     let kind = if is_dir { FileKind::Binary } else { kind_of(app, row) };
-    let text = file_kind_is_text(kind);
+    let text = kind.is_text();
     // e opens text files in the editor only: not shown for media or binaries
     menu_item(m, &tr("Open"), Some(if !is_dir && text { "Enter / e" } else { "Enter" }), Action::Open);
     if !is_dir {
@@ -240,7 +240,7 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
     copy_items(m, &path);
     let in_repo = |app, path: &[u8]| has_relative(path) || in_remote_repository(app, path);
     // The kind looked at again (the preview may have changed it)
-    if !is_dir && file_kind_is_text(kind_of(app, row)) {
+    if !is_dir && kind_of(app, row).is_text() {
         menu_separator(m);
         menu_item(m, &tr("Select for Compare"), None, Action::CompareSelect);
         if let Some(sel) = diff_tab_selected_for_compare().filter(|s| s != &path) {

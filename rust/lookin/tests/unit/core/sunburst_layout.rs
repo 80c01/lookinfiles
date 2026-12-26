@@ -2,9 +2,7 @@
 //! found in its ring and angle.
 
 use crate::support::Suite;
-use lookin::core::sunburst_layout::{
-    sunburst_frame, sunburst_locate, sunburst_ring_radii, sunburst_split, SunburstFrame,
-};
+use lookin::core::sunburst_layout::{sunburst_frame, sunburst_split, SunburstFrame};
 use std::f64::consts::PI;
 
 pub const SUITE: Suite = Suite {
@@ -22,9 +20,9 @@ fn split_into(w: &[f64], a0: f64, a1: f64, s: &mut [f64]) {
     s[..starts.len()].copy_from_slice(&starts);
 }
 
-/// sunburst_locate(): Some((ring, angle)) when inside
+/// SunburstFrame::locate(): Some((ring, angle)) when inside
 fn locate_at(f: &SunburstFrame, x: f64, y: f64) -> Option<(i32, f64)> {
-    sunburst_locate(f, x, y)
+    f.locate(x, y)
 }
 
 fn frame() {
@@ -35,7 +33,7 @@ fn frame() {
     // hole + rings = the radius (140)
     assert!((f.hole + 4.0 * f.ring - 140.0).abs() < EPS);
     assert!(f.hole > f.ring);
-    let (inner, outer) = sunburst_ring_radii(&f, 0);
+    let (inner, outer) = f.ring_radii(0);
     assert!((inner - f.hole).abs() < EPS);
     assert!((outer - inner - f.ring).abs() < EPS);
 }

@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::file_types::FileKind;
-use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_is_text, file_kind_label};
+use crate::core::file_types::{file_content_is_text, file_kind_detect};
 use crate::core::parse_error::ParseError;
 use crate::formats::archive_listing::{
     archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, EntryKind,
@@ -440,7 +440,7 @@ fn append_inner_content(
     let sniff = len.min(SNIFF_BYTES);
     let text = len > 0 && file_content_is_text(&content[..sniff]);
     let kind = file_kind_detect(&name, &content[..sniff]);
-    if text && kind != FileKind::Archive && file_kind_is_text(kind) && preview_format_has_builder(kind) {
+    if text && kind != FileKind::Archive && kind.is_text() && preview_format_has_builder(kind) {
         // (up to a NUL)
         let utf8 = glib::make_valid(content);
         let utf8 = glib::until_nul(&utf8);
@@ -824,7 +824,7 @@ pub fn preview_format_hex_dump(name: &[u8], kind: FileKind, size: i64, data: &[u
     let mut out = mono_doc(false);
     let mut doc = out.writer();
     let size_str = size_text(size);
-    let label = file_kind_label(kind);
+    let label = kind.label();
     let mut header = match label {
         Some(label) if kind != FileKind::Binary => {
             // TRANSLATORS: %s is a file kind, e.g. "Archive"

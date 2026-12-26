@@ -22,13 +22,13 @@ the loopback relay over the link (terminals with the `-mconsole`
 | `core/ssh_channel`    | a channel: stdin, stdout, stderr as GIO streams, exit status      |
 | `core/ssh_watch`      | the socket poll source (Unix `GPollFD`, Windows `WSAPoll` thread) |
 | `core/ssh_trace`      | debug log to the file named by `LOOKINFILES_SSH_LOG`              |
-| `core/ssh_link_exec`  | `ssh_link_exec()`: a command's stdout, stderr, status             |
+| `core/ssh_link_exec`  | `SshLink::exec()`: a command's stdout, stderr, status             |
 | `core/ssh_process`    | `SshProcess`: a streamed command, `GSubprocess` or channel        |
 | `core/ssh_relay`      | loopback TCP relay server + single-use ticket registry (Rust)     |
 | `core/ssh_relay_helper` | `--ssh-channel` helper process (stdio <-> framed relay socket)  |
 | `core/ssh_relay_main` | `-mconsole` entry point for Windows `lookinfiles-relay.exe`       |
-| `core/ssh_session`    | dispatch: link or `ssh` program (`ssh_exec_*`, `ssh_spawn`, argv) |
-| `core/sftp_client`    | `Sftp`: an SFTP session on an `sftp` subsystem channel of the link (`ssh_open_sftp()`) |
+| `core/ssh_session`    | dispatch: link or `ssh` program (`SshTarget::exec_*()`, `spawn()`, `argv()`) |
+| `core/sftp_client`    | `Sftp`: an SFTP session on an `sftp` subsystem channel of the link (`SshTarget::open_sftp()`) |
 | `explorer/remote_session` | opens / closes the link, its prompts (`on_link_ask()`)        |
 
 - **Switch**: `ssh_link_enabled()`: on by default on Windows, off on Linux;
@@ -37,7 +37,7 @@ the loopback relay over the link (terminals with the `-mconsole`
   Linux, run with `LOOKINFILES_SSH_LIBSSH=1`.
 - **No link, no login**: when libssh is in use and the machine has no open
   link, the commands fail at once with `G_IO_ERROR_NOT_CONNECTED` and the
-  application is told (`report_missing()` in `ssh_session`, in Rust:
+  application is told (`SshTarget::report_missing()` in `ssh_session`, in Rust:
   `rust/lookin/src/core/ssh_session.rs`); they never start an `ssh`
   program that would log in by itself.
 - **Size**: `ssh_link.rs` goes with `ssh_link_auth.rs` (connecting and
@@ -68,7 +68,7 @@ the loopback relay over the link (terminals with the `-mconsole`
   main loop runs. A unit test that checks a main-thread rule must
   `g_main_context_acquire(NULL)` first (see `test_spawn_over_link`).
 - **Main-thread waits.** The main thread may wait for a channel (the link
-  is already authenticated, it is quick: `vfs` `no_login`, `ssh_link_exec()`
+  is already authenticated, it is quick: `vfs` `no_login`, `SshLink::exec()`
   joins a worker); it must never wait for a login.
 - **Each step**: the user tests it on Windows (MSYS2 UCRT64, libssh 0.12)
   before the next; what only runs on Windows is at least compiled with
@@ -85,13 +85,13 @@ one may ask for the password again:
 | Who                                         | How it reaches the machine                 |
 | ------------------------------------------- | ------------------------------------------ |
 | files (`core/vfs`)                          | `Sftp::open()`: `ssh -s host sftp`         |
-| System Monitor (every second), Diagnostics  | `ssh_exec_async()`                         |
-| Git badges / branch (`git_remote`), Changes | `ssh_exec_async()`, `vfs_exec_output()`           |
+| System Monitor (every second), Diagnostics  | `SshTarget::exec_async()`                         |
+| Git badges / branch (`git_remote`), Changes | `SshTarget::exec_async()`, `vfs_exec_output()`           |
 | search, Go to File, Deep Search, Disk Usage | `vfs_exec_output()`, `vfs_spawn_process()`                |
 | Git tab copy (`git_mirror`)                 | `vfs_spawn_process()`                              |
 | language servers (`code_intel`)             | `vfs_command_words()` (a local process)     |
-| Jupyter kernels (`ipynb_run`)               | `ssh_session_argv()` (a local process)     |
-| terminal (`terminal.rs`)                     | `ssh_session_argv(SSH_ARGV_TTY \| NO_MUX)` |
+| Jupyter kernels (`ipynb_run`)               | `SshTarget::argv()` (a local process)     |
+| terminal (`terminal.rs`)                     | `SshTarget::argv(SshArgv::TTY \| NO_MUX)` |
 
 Besides the prompts, a full SSH handshake each second (System Monitor) is
 slow, fills the server's logs and may get the address banned (fail2ban).
@@ -164,8 +164,8 @@ The link must never repeat this: one channel's full buffer stops reading
    pair of streams; nothing else in `vfs` changes). `remote_session_connect()`
    opens the link instead of `SshMaster::start()` when libssh is in use.
    Result: browsing, previews, save: one password.
-2. **Remote commands** (done). `ssh_exec_sync()` / `ssh_exec_async()` /
-   `ssh_spawn()` open an `exec` channel. `ssh_spawn()` returned a
+2. **Remote commands** (done). `SshTarget::exec_sync()` / `SshTarget::exec_async()` /
+   `SshTarget::spawn()` open an `exec` channel. `SshTarget::spawn()` returned a
    `GSubprocess`: changed it (and `vfs_spawn_process()`) to return a small
    `SshProcess` interface (stdout stream, stdin stream, wait/exit status,
    force-exit) implemented both by a `GSubprocess` and by a channel; the
@@ -174,12 +174,12 @@ The link must never repeat this: one channel's full buffer stops reading
    and a channel opens in milliseconds instead of a handshake.
 3. **Programs that want a command line** (done and tested on Windows;
    kernels, language servers):
-   they start a local process from `ssh_session_argv()` /
+   they start a local process from `SshTarget::argv()` /
    `vfs_command_words()`. Give them a relay instead of `ssh.exe`:
    `lookinfiles --ssh-channel <port> <id> <command>`, which copies its
    stdin/stdout/stderr to an `exec` channel the instance opens for that
    command and exits with the channel's status. The callers do not change:
-   `ssh_session_argv()` returns the relay's argv when the link is in use.
+   `SshTarget::argv()` returns the relay's argv when the link is in use.
    Protocol: see "Relay protocol" below.
 4. **Terminal** (done and tested on Windows). The same relay with
    a pty channel (the ticket says so).
@@ -195,7 +195,7 @@ The link must never repeat this: one channel's full buffer stops reading
      `Makefile` builds a small `-mconsole` helper `lookinfiles-relay.exe`
      (`core/ssh_relay_main.c` + `ssh_relay_helper.o` + `app_paths.o` +
      `ssh_trace.o`, bundled by `build_windows_zip.sh`, listed in
-     `docs/packaging.md`). `ssh_relay_argv()` selects
+     `docs/packaging.md`). `SshLink::relay_argv()` selects
      `lookinfiles-relay.exe` when `tty` is true and keeps `lookinfiles.exe`
      for non-tty relays (so kernels and language servers never flash a
      console window).
@@ -236,7 +236,7 @@ Settled here so that every step is written the same way.
 - **Modules and layers.** The rules are in `tools/check_deps.py`; a new
   module gets its own there. `ssh_link` never uses
   `ssh_session` nor `ssh_askpass` (both would make a cycle): the dispatch
-  "link or `ssh` program" lives in `ssh_session` (`ssh_open_sftp()` for SFTP).
+  "link or `ssh` program" lives in `ssh_session` (`SshTarget::open_sftp()` for SFTP).
 - **Finding a machine's link.** A registry inside `ssh_link`:
   `SshLink::lookup()` gives the link that is up, keyed by
   `user@host:port` (empty user and port 0/22 normalised), behind a
@@ -255,7 +255,7 @@ Settled here so that every step is written the same way.
   `stdout()`, `force_exit()`, `wait()` (the exit status, -1 unknown),
   `stopper()` (stops it from another thread) and stopped when dropped, wrapping a `GSubprocess` or a channel
   (whose stderr a thread reads and drops). Worker threads only:
-  `ssh_spawn()` refuses the main thread.
+  `SshTarget::spawn()` refuses the main thread.
 - **Threads.** Every libssh call runs on the link thread, none elsewhere
   (a libssh session is not thread-safe): the types of `ssh_lib` are not
   `Send`, so the compiler refuses the rest. The other threads send events
@@ -300,7 +300,7 @@ Settled here so that every step is written the same way.
   `GSubprocessLauncher`, and the terminal spawns through VTE/ConPTY: a
   variable set with `ssh_session_set_env()` would not reach the relay. And
   a command line is readable by other local users (`/proc/*/cmdline` on
-  Linux): no secret may go there. So every call of `ssh_session_argv()`
+  Linux): no secret may go there. So every call of `SshTarget::argv()`
   that goes through a link registers a **ticket** in the instance:
   - 128 random bits (hex), bound to the link and the tty flag; **single
     use**; dropped after 60 s if unused.
@@ -310,7 +310,7 @@ Settled here so that every step is written the same way.
   - The argv is `<program> --ssh-channel <port> <id>`, and the callers
     append the remote command after it, as they do after `ssh ... host`
     today (`ipynb_run`, `vfs_command_words()`, `terminal.rs`: the command is
-    not known when `ssh_session_argv()` runs). The relay takes its
+    not known when `SshTarget::argv()` runs). The relay takes its
     arguments after `<id>` as that command (none: a login shell), reads
     the file, **deletes it at once**, then sends the ticket and the
     command. The instance also
@@ -318,7 +318,7 @@ Settled here so that every step is written the same way.
     remaining one at exit.
   - No private runtime directory (`app_runtime_dir()` returns NULL): no
     relay, the machine uses the `ssh` program.
-  - Libssh in use but **no open link**: `ssh_session_argv()` reports the
+  - Libssh in use but **no open link**: `SshTarget::argv()` reports the
     machine missing and returns the `ssh` argv with `BatchMode=yes`, so
     that a kernel or language server restarted in a loop fails at once
     instead of asking for a password each time.
@@ -327,7 +327,7 @@ Settled here so that every step is written the same way.
   Whoever can read the ticket file is the user (`0600`, private
   directory), who may run any command on the machine anyway; another user
   sees only the id and the command, which open nothing. Callers that
-  run the same argv twice must call `ssh_session_argv()` again (check
+  run the same argv twice must call `SshTarget::argv()` again (check
   `ipynb_run` and `code_intel` rebuild it at each start).
 - **Server.** `ssh_relay_serve()` listens on `127.0.0.1`, port 0 (chosen
   by the system), started with the first link, stopped with the last. It

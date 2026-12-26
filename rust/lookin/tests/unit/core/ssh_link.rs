@@ -42,9 +42,8 @@ mod t {
     use lookin::core::sftp_client::Sftp;
     use lookin::core::ssh_channel::{ChannelKind, SshChannel};
     use lookin::core::ssh_link::*;
-    use lookin::core::ssh_link_exec::ssh_link_exec;
     use lookin::core::ssh_process::Process;
-    use lookin::core::ssh_session::{ssh_exec_async, ssh_exec_sync, ssh_spawn, SshReply, SshTarget};
+    use lookin::core::ssh_session::{SshReply, SshTarget};
     use std::cell::RefCell;
     use std::ffi::{c_char, c_int, c_void, CStr, CString};
     use std::path::{Path, PathBuf};
@@ -495,7 +494,7 @@ mod t {
     }
 
     fn exec(link: &SshLink, command: &CStr, input: &[u8]) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
-        ssh_link_exec(link, command, input, None)
+        link.exec(command, input, None)
     }
 
     pub fn exec_over_link() {
@@ -522,10 +521,10 @@ mod t {
         assert!(out == data);
 
         // Through ssh_session (libssh on, see init()): the link's channel
-        assert_eq!(ssh_exec_sync(&t, b"exit42", None, None).unwrap().1, 42);
+        assert_eq!(t.exec_sync(b"exit42", None, None).unwrap().1, 42);
         let reply: Rc<RefCell<Option<SshReply>>> = Rc::default();
         let r2 = reply.clone();
-        ssh_exec_async(&t, b"hello", b"", None, move |r| {
+        t.exec_async(b"hello", b"", None, move |r| {
             assert!(glib::MainContext::default().is_owner());
             r2.replace(Some(r));
         });
@@ -541,7 +540,7 @@ mod t {
         let cancel = gio::Cancellable::new();
         cancel.cancel();
         let r2 = reply.clone();
-        ssh_exec_async(&t, b"hello", b"", Some(&cancel), move |r| {
+        t.exec_async(b"hello", b"", Some(&cancel), move |r| {
             r2.replace(Some(r));
         });
         while reply.borrow().is_none() {
@@ -554,7 +553,7 @@ mod t {
 
         close(link);
         // No link: refused at once, never an ssh program logging in
-        assert!(ssh_exec_sync(&t, b"hello", None, None).unwrap_err().matches(gio::IOErrorEnum::NotConnected));
+        assert!(t.exec_sync(b"hello", None, None).unwrap_err().matches(gio::IOErrorEnum::NotConnected));
         assert_eq!(auth_count(&srv), logins);
         teardown(srv, &tmp);
     }
@@ -587,7 +586,7 @@ mod t {
         let mut r = SpawnRun::default();
         let big = 1024 * 1024 + 17;
         let sent: Vec<u8> = (0..big).map(|i: usize| i.wrapping_mul(13) as u8).collect();
-        let Ok(mut p) = ssh_spawn(t, b"echo") else { return r };
+        let Ok(mut p) = t.spawn(b"echo") else { return r };
         r.ok = true;
         let (stdin, data) = (Stream(p.stdin()), sent.clone());
         let feed = std::thread::Builder::new()
@@ -606,14 +605,14 @@ mod t {
         drop(p);
 
         // stderr is dropped, stdout still read whole
-        let mut p = ssh_spawn(t, b"hello").unwrap();
+        let mut p = t.spawn(b"hello").unwrap();
         p.stdin().close(NO).unwrap();
         r.same = r.same && output(&p, 63) == b"hello stdout\n" && p.wait() == 0;
         drop(p);
 
         // Stopped before the end, from another thread too
-        ssh_spawn(t, b"hang").unwrap().force_exit();
-        let mut p = ssh_spawn(t, b"hang").unwrap();
+        t.spawn(b"hang").unwrap().force_exit();
+        let mut p = t.spawn(b"hang").unwrap();
         let stopper = p.stopper();
         let stop = std::thread::spawn(move || stopper.stop());
         r.same = r.same && p.wait() != 0;
@@ -642,7 +641,7 @@ mod t {
         // is refused: the streams block
         let main = glib::MainContext::default();
         let guard = main.acquire().unwrap();
-        assert!(ssh_spawn(&t, b"hello").err().unwrap().matches(gio::IOErrorEnum::WouldBlock));
+        assert!(t.spawn(b"hello").err().unwrap().matches(gio::IOErrorEnum::WouldBlock));
         drop(guard);
 
         close(link);

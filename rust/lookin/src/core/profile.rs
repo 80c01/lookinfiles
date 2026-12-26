@@ -227,24 +227,22 @@ pub fn done_text(elapsed_us: i64, label: &[u8]) {
     write_time(elapsed_us, label);
 }
 
-fn stats_add(stats: &mut ProfileFrameStats, duration_us: i64, painted: bool) {
-    if !painted {
-        stats.unpainted = stats.unpainted.wrapping_add(1);
-    } else {
-        stats.count = stats.count.wrapping_add(1);
+impl ProfileFrameStats {
+    /// Counts one frame in stats
+    pub fn add(&mut self, duration_us: i64, painted: bool) {
+        if !painted {
+            self.unpainted = self.unpainted.wrapping_add(1);
+        } else {
+            self.count = self.count.wrapping_add(1);
+        }
+        self.total_us = self.total_us.wrapping_add(duration_us);
+        if duration_us > self.worst_us {
+            self.worst_us = duration_us;
+        }
+        if duration_us > SLOW_FRAME_US {
+            self.slow = self.slow.wrapping_add(1);
+        }
     }
-    stats.total_us = stats.total_us.wrapping_add(duration_us);
-    if duration_us > stats.worst_us {
-        stats.worst_us = duration_us;
-    }
-    if duration_us > SLOW_FRAME_US {
-        stats.slow = stats.slow.wrapping_add(1);
-    }
-}
-
-/// Counts one frame in stats
-pub fn frame_stats_add(stats: &mut ProfileFrameStats, duration_us: i64, painted: bool) {
-    stats_add(stats, duration_us, painted);
 }
 
 /// One frame of the frame clock
@@ -255,8 +253,8 @@ pub fn frame(duration_us: i64, painted: bool, phases: Option<&ProfileFramePhases
     let origin = {
         let mut s = state();
         let s = &mut *s;
-        stats_add(if s.startup_over { &mut s.run_frames } else { &mut s.startup_frames }, duration_us, painted);
-        stats_add(&mut s.sample_frames, duration_us, painted);
+        (if s.startup_over { &mut s.run_frames } else { &mut s.startup_frames }).add(duration_us, painted);
+        s.sample_frames.add(duration_us, painted);
         s.origin_us
     };
     let slow = duration_us > SLOW_FRAME_US;
@@ -387,12 +385,14 @@ fn write_thread_groups() {
 #[cfg(not(unix))]
 fn write_thread_groups() {}
 
-fn mean_us(s: &ProfileFrameStats) -> i64 {
-    let n = s.count.wrapping_add(s.unpainted);
-    if n > 0 {
-        s.total_us / n as i64
-    } else {
-        0
+impl ProfileFrameStats {
+    fn mean_us(&self) -> i64 {
+        let n = self.count.wrapping_add(self.unpainted);
+        if n > 0 {
+            self.total_us / n as i64
+        } else {
+            0
+        }
     }
 }
 
@@ -487,7 +487,7 @@ pub fn report() {
         r.unpainted,
         r.slow,
         ms(r.worst_us, 1),
-        ms(mean_us(&r), 2),
+        ms(r.mean_us(), 2),
         heap
     );
     write_line(line.as_bytes());

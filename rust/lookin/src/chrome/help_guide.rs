@@ -12,7 +12,6 @@ use crate::chrome::user_guide_search::{user_guide_match_ranges, user_guide_searc
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
-use crate::core::nav_keys as nav;
 use crate::core::nav_keys::{NavAction, NavPrefix};
 use crate::games::games::games_check_help_key;
 use crate::gettext::{tr, tr_static};
@@ -494,7 +493,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
     }
     let mut next = NavPrefix::None;
     let action = {
-        let action = nav::nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
+        let action = app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
         app.nav_prefix.set(next);
         action
     };

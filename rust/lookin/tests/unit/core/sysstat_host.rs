@@ -1,8 +1,8 @@
 //! sysstat_host: statistics of the running machine.
 
 use crate::support::Suite;
+use lookin::core::sysstat::SysMemInfo;
 use lookin::core::sysstat::SysParts;
-use lookin::core::sysstat::{sysstat_mem_used, sysstat_sample_rates, SysMemInfo};
 use lookin::core::sysstat_host::{
     sysstat_host_available, sysstat_host_cpu, sysstat_host_has_load, sysstat_host_load, sysstat_host_mem,
     sysstat_host_os, sysstat_host_sample,
@@ -35,14 +35,14 @@ fn sample() {
     let mut mem = SysMemInfo::default();
     assert!(sysstat_host_mem(&mut mem));
     assert!(mem.total > 0);
-    assert!(sysstat_mem_used(&mem) <= mem.total);
+    assert!(mem.used() <= mem.total);
     let mut load = [0f64; 3];
     assert_eq!(sysstat_host_load(&mut load), sysstat_host_has_load());
 
     let a = sysstat_host_sample(SysParts::PROCS | SysParts::MOUNTS);
     gtk4::glib::usleep(50000);
     let mut b = sysstat_host_sample(SysParts::PROCS | SysParts::MOUNTS);
-    sysstat_sample_rates(&mut b, Some(&a));
+    b.set_rates(Some(&a));
     let s = &b;
     assert_eq!(s.cpu.len(), ncpu as usize + 1);
     assert_eq!(s.core_percent.len(), ncpu as usize);

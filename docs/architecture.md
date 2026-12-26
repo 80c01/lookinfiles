@@ -70,15 +70,15 @@ Layers, from bottom to top
 - `ssh_target` — where ssh connects for a machine: an owned `SshTarget` (host,
   user, port, key), passed by reference to every module below.
 - `ssh_session` — every ssh run goes through the OpenSSH client with the
-  command line of `ssh_session_argv()`: keep-alive, `accept-new` host keys and, except on Windows, a master
+  command line of `SshTarget::argv()`: keep-alive, `accept-new` host keys and, except on Windows, a master
   connection per machine (`SshMaster::start()`, socket
   `app_runtime_dir()/ssh/<pid>-<hash>`) that later ssh runs reuse without a
   new login (SFTP sessions, remote commands, kernels; never a terminal,
   whose blocking writes could stall the master). Those commands run in `BatchMode` (never a prompt); without
-  an open master `ssh_exec_async()` fails at once rather than log in every
+  an open master `SshTarget::exec_async()` fails at once rather than log in every
   second, and `ssh_session_on_master_missing()` lets `remote_session` open it
   in the background, once (not again after a refusal until the next
-  connect; the hook always runs on the main thread); `ssh_exec_async()` runs
+  connect; the hook always runs on the main thread); `SshTarget::exec_async()` runs
   a remote command. Programs started there
   get `ssh_session_set_env()` variables, no controlling terminal, and die
   with the application on Linux (unit-tested with a fake ssh).
@@ -103,12 +103,12 @@ Layers, from bottom to top
   which hands the prompt to the instance over loopback TCP with a random
   token (`ssh_askpass_serve()`), works on Windows too (unit-tested).
 - `sftp_proto` — the SFTP v3 protocol (what OpenSSH speaks): packet types,
-  `SftpAttrs`, packet writing (`sftp_packet_begin()` … `sftp_packet_finish()`)
+  `SftpAttrs`, packet writing (`SftpPacket::new()` … `SftpPacket::finish()`)
   and bounds-checked reading (`SftpReader`), status codes to `GError`s.
 - `sftp_client` — `Sftp`, an SFTP session over two streams, usually `ssh -s
   <machine> sftp` through the master connection (`Sftp::open()`, the streams
-  from `ssh_open_sftp()` of `ssh_session`; fails at once without an open
-  master, as `ssh_exec_async()`). Safe Rust: every call takes a closure for
+  from `SshTarget::open_sftp()` of `ssh_session`; fails at once without an open
+  master, as `SshTarget::exec_async()`). Safe Rust: every call takes a closure for
   its reply, run by the main context of the thread that opened the session;
   a session dropped or lost gives the waiting calls an error. Requests are
   pipelined and matched by id, so a file is read and written a window of 16
@@ -177,7 +177,7 @@ Layers, from bottom to top
   `loadavg`, `net/dev`, `diskstats`, `self/mounts` and `<pid>/stat`;
   `sysstat_sample()` reads a snapshot (processes and filesystems on demand,
   whole disks of `/sys/block` only) in a worker thread (`statvfs()` on a
-  network mount can block), `sysstat_sample_rates()` turns two snapshots into
+  network mount can block), `SysSample::set_rates()` turns two snapshots into
   CPU percentages (a process: 100 = one core), network and disk rates.
 - `proc_query` — the filter of the System Monitor's process list: words
   (name, user, PID) and conditions on the values (`cpu>10`, `mem>100M`,
@@ -705,12 +705,12 @@ Layers, from bottom to top
 - `view_modes` — `SidebarView`, `SortMode` and `EditorMode`: the choices every
   layer names; the session file keeps the first two as numbers.
 - `nav_keys` — navigation keys of the explorer and viewer in each global mode, strictly
-  (Notepad, Vim, Emacs): `nav_keys_lookup()` maps a key and the pending
+  (Notepad, Vim, Emacs): `NavStyle::lookup()` maps a key and the pending
   prefix (`gg`, `zz`, `C-x o`, `Ctrl+W w`) to a `NavAction` (also Vim `t` /
   Emacs `C-o`: the file in the dedicated editor panel, `editor_open_dedicated()`;
   next / previous tab: `gt` / `gT`, `C-x <right>` / `<left>` with
   `nav_keys_ctrl_x()`, `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+PgUp`, also used by
-  the editor modes), `nav_keys_search_lookup()` the keys of the search bar. Pure, tested in
+  the editor modes), `NavStyle::search_lookup()` the keys of the search bar. Pure, tested in
   `rust/lookin/tests/unit/core/nav_keys.rs`.
 - `vim_keys`, `vim_parse`, `vim_motion`, `vim_regex`, `vim_ex` — Vim pieces:
   key codes and `<notation>` (keys are Unicode code points, special keys in
@@ -1425,7 +1425,7 @@ Layers, from bottom to top
   read only), from `sysstat_host` samples read in a worker each second (processes
   and filesystems only while the page is mapped), or, while the workspace
   is connected to a remote machine (`remote_path_active()`), from
-  `sysstat_remote` readings run by `ssh_exec_async()` (a source change drops
+  `sysstat_remote` readings run by `SshTarget::exec_async()` (a source change drops
   the readings still on their way). `sysmon_indicator` — the
   CPU chart of the top bar (`sysstat_host_cpu()` every 2 s; `LOOKIN_SYSMON_FROZEN`
   stops it for the UI tests), whose click opens or closes the tab.
@@ -1447,7 +1447,7 @@ Layers, from bottom to top
   folded), run in a worker thread, in a `GtkListView` of section titles and
   checks; a missing check shows its install command and a Copy button. A
   dropdown checks a connected remote machine instead
-  (`diagnostics_remote_command()` sent by `ssh_exec_async()`). Open in
+  (`diagnostics_remote_command()` sent by `SshTarget::exec_async()`). Open in
   Terminal types the command in a new terminal (`terminal_open_typed()`),
   through `ssh -t` for a remote machine the workspace's terminals do not
   open on.
@@ -2044,7 +2044,7 @@ Layers, from bottom to top
   pane below, `terminal_open()` with a working directory, `terminal_open_command()`
   running a program instead of the shell); ssh into the
   active remote machine, in the folder asked for when it is on the machine
-  (`ssh_session_argv()` with `SSH_ARGV_NO_MUX`: never
+  (`SshTarget::argv()` with `SshArgv::NO_MUX`: never
   through the master connection, which writes to tty clients with blocking
   writes and would stall the SFTP sessions behind an unread terminal); the shell is `$SHELL` (on Windows PowerShell 7,
   Windows PowerShell, then `%COMSPEC%`); `Ctrl+Shift+C` / `Ctrl+Shift+V`
