@@ -227,18 +227,40 @@ fn cell_align(sep_cell: &[u8]) -> f32 {
     }
 }
 
+/// The tag that measures the line of a table again
+const LINE_TAG: &str = "md_table_line";
+
+/// Have the view measure the line of anchor again: a line measured before its
+/// table had a size may keep the height 0, and the page end too early. The
+/// text view has no call for it, but a tag with a size makes it measure.
+/// Never during a layout: GTK aborts when a line changes under it
+fn measure_line_again(view: &gtk4::TextView, anchor: &gtk4::TextChildAnchor) {
+    if anchor.is_deleted() || !anchor.widgets().iter().any(|w| w.is_ancestor(view)) {
+        return; // the view shows another text since
+    }
+    let buffer = view.buffer();
+    let tag = buffer.tag_table().lookup(LINE_TAG);
+    let Some(tag) = tag.or_else(|| buffer.create_tag(Some(LINE_TAG), &[("pixels-above-lines", &0)])) else { return };
+    let start = buffer.iter_at_child_anchor(anchor);
+    let mut end = start;
+    end.forward_char();
+    buffer.remove_tag(&tag, &start, &end);
+    buffer.apply_tag(&tag, &start, &end);
+}
+
 /// The text view sizes an anchored widget at its minimum: the table's frame
 /// asks for the table's width, at most the width of the text, and scrolls
 /// the rest horizontally (followed on each resize of the view). The view's
 /// scrolled window must scroll horizontally too (not GTK_POLICY_NEVER), or
 /// the frame's width would hold the view at its old width.
-fn fit_table_frame(hadj: &gtk4::Adjustment, frame: &gtk4::ScrolledWindow) {
+/// true when the size asked for changed: the line is then to measure again
+fn fit_table_frame(hadj: &gtk4::Adjustment, frame: &gtk4::ScrolledWindow) -> bool {
     let view = frame.ancestor(gtk4::TextView::static_type()).and_downcast::<gtk4::TextView>();
     let page = hadj.page_size() as i32;
-    let Some(view) = view.filter(|_| page > 0) else { return };
+    let Some(view) = view.filter(|_| page > 0) else { return false };
     // - 1: the text layout keeps a pixel for the cursor after the table
     let avail = page - view.left_margin() - view.right_margin() - 1;
-    let Some(grid) = frame.child() else { return };
+    let Some(grid) = frame.child() else { return false };
     let (minimum, natural, _, _) = grid.measure(gtk4::Orientation::Horizontal, -1);
     let width = natural.min(avail).max(1);
     // As tall as the table at the width it is shown at (a frame left to
@@ -253,21 +275,25 @@ fn fit_table_frame(hadj: &gtk4::Adjustment, frame: &gtk4::ScrolledWindow) {
         height += bar_h;
     }
     let (old_w, old_h) = frame.size_request();
-    if width != old_w || height != old_h {
+    let changed = width != old_w || height != old_h;
+    if changed {
         frame.set_size_request(width, height);
     }
+    changed
 }
 
 /// Tables of a view waiting for their first fit (None: no fit planned)
 const PENDING_FITS_KEY: &str = "lookin-md-table-fits";
 
-type PendingFits = RefCell<Option<Vec<gtk4::ScrolledWindow>>>;
+type PendingFits = RefCell<Option<Vec<(gtk4::ScrolledWindow, gtk4::TextChildAnchor)>>>;
 
 fn fit_pending_tables(view: &gtk4::TextView) {
     let frames = crate::gtk_glue::rust_data::<_, PendingFits>(view, PENDING_FITS_KEY).and_then(|f| f.take());
     if let (Some(frames), Some(hadj)) = (frames, view.hadjustment()) {
-        for frame in &frames {
-            fit_table_frame(&hadj, frame);
+        for (frame, anchor) in &frames {
+            if fit_table_frame(&hadj, frame) {
+                measure_line_again(view, anchor);
+            }
         }
     }
 }
@@ -276,7 +302,7 @@ fn fit_pending_tables(view: &gtk4::TextView) {
 /// inserted until then: measuring right after each insertion validates the
 /// styles of the view again each time (seconds for a document of hundreds
 /// of tables), measuring them together validates them once
-fn fit_table_later(view: &gtk4::TextView, frame: &gtk4::ScrolledWindow) {
+fn fit_table_later(view: &gtk4::TextView, frame: &gtk4::ScrolledWindow, anchor: &gtk4::TextChildAnchor) {
     let pending = crate::gtk_glue::rust_data::<_, PendingFits>(view, PENDING_FITS_KEY).unwrap_or_else(|| {
         let p: Rc<PendingFits> = Rc::default();
         crate::gtk_glue::set_rust_data(view, PENDING_FITS_KEY, p.clone());
@@ -291,7 +317,7 @@ fn fit_table_later(view: &gtk4::TextView, frame: &gtk4::ScrolledWindow) {
             gtk4::glib::ControlFlow::Break
         });
     }
-    frames.get_or_insert_with(Vec::new).push(frame.clone());
+    frames.get_or_insert_with(Vec::new).push((frame.clone(), anchor.clone()));
 }
 
 /// The wheel over a table scrolls the text around it, as over the rest of
@@ -383,16 +409,28 @@ pub fn markdown_table_insert_grid(
     view.add_child_at_anchor(&frame, &anchor);
     if let Some(hadj) = view.hadjustment() {
         // Disconnected when the frame goes (the text is rendered again)
+        let (weak_view, weak_anchor) = (view.downgrade(), anchor.downgrade());
         hadj.connect_closure(
             "changed",
             false,
             gtk4::glib::closure_local!(
                 #[watch]
                 frame,
-                move |hadj: gtk4::Adjustment| fit_table_frame(&hadj, frame)
+                move |hadj: gtk4::Adjustment| {
+                    // The width changes during a layout: the line, after it
+                    let (view, anchor) = (weak_view.clone(), weak_anchor.clone());
+                    if fit_table_frame(&hadj, frame) {
+                        gtk4::glib::idle_add_local_full(gtk4::glib::Priority::HIGH_IDLE, move || {
+                            if let (Some(view), Some(anchor)) = (view.upgrade(), anchor.upgrade()) {
+                                measure_line_again(&view, &anchor);
+                            }
+                            gtk4::glib::ControlFlow::Break
+                        });
+                    }
+                }
             ),
         );
-        fit_table_later(view, &frame);
+        fit_table_later(view, &frame, &anchor);
     }
 }
 

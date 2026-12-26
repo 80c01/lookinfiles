@@ -1,11 +1,11 @@
 //! help_guide, on the real user guide and Markdown renderer: the Help tab
 //! goes after the Git, References and Search pages, shows the contents,
 //! then a page asked for (history: Back / Forward, Shift+H / Shift+L), a
-//! page that does not exist, search results with the searched words
-//! highlighted (n / N, F3); its keys scroll, Tab selects links, Enter
-//! follows them; close_shown, the Close button, a middle click on the tab;
-//! workspaces hidden, shown and removed. Needs a display: skipped without
-//! one.
+//! page that does not exist, the tables of a page as tall as they are,
+//! search results with the searched words highlighted (n / N, F3); its keys
+//! scroll, Tab selects links, Enter follows them; close_shown, the Close
+//! button, a middle click on the tab; workspaces hidden, shown and removed.
+//! Needs a display: skipped without one.
 
 use crate::support::app::{app_new, notebook, notice, spin, viewer_box};
 use crate::support::display::no_display;
@@ -15,6 +15,7 @@ use crate::support::gui::{
 };
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::glib::ControlFlow;
 use gtk4::prelude::*;
 use gtk4::{Entry, GestureClick, Label, Orientation, SearchEntry, TextBuffer, TextView, Widget, Window};
 use lookin::chrome::help::create_help_panel;
@@ -30,7 +31,7 @@ use std::time::{Duration, Instant};
 pub const SUITE: Suite = Suite {
     name: "help_guide",
     display: true,
-    cases: &[("pages", pages), ("search", search), ("close", close)],
+    cases: &[("pages", pages), ("tables", tables), ("search", search), ("close", close)],
     init: Some(init),
     ..Suite::BASE
 };
@@ -216,6 +217,53 @@ fn pages() {
     show(app, Some("user-guide/vim.md"));
     settle();
     assert!(!sensitive(header_child(app, 1)));
+    world_free(w);
+}
+
+/// The tables of a page: the height of the line of each, and the one its frame asks for
+fn table_heights(app: App) -> Vec<(i32, i32)> {
+    let view = view_of(app);
+    let mut iter = view.buffer().start_iter();
+    let mut heights = Vec::new();
+    loop {
+        if let Some(frame) = iter.child_anchor().and_then(|a| a.widgets().into_iter().next()) {
+            heights.push((view.line_yrange(&iter).1, frame.height_request()));
+        }
+        if !iter.forward_char() {
+            return heights;
+        }
+    }
+}
+
+/// A page shown during a frame of the view, as a key does, is laid out before
+/// its tables have their size: their lines then get their height all the same
+fn tables() {
+    if no_display() {
+        return;
+    }
+    let w = &world_new();
+    let app = w.app;
+    show(app, None);
+    settle();
+    show(app, Some("keyboard.md"));
+    settle();
+    view_of(app).add_tick_callback(|view, _| {
+        capture_key(view.clone(), gdk::GDK_KEY_H, gdk::GDK_SHIFT_MASK);
+        ControlFlow::Break
+    });
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut heights = Vec::new();
+    while Instant::now() < end {
+        spin(20);
+        heights = table_heights(app);
+        if title_of(app) == "LookinFiles User Guide" && heights.iter().all(|&(line, asked)| asked > 0 && line >= asked)
+        {
+            break;
+        }
+    }
+    assert_eq!(title_of(app), "LookinFiles User Guide");
+    assert!(!heights.is_empty());
+    assert!(heights.iter().all(|&(line, asked)| asked > 0 && line >= asked), "{heights:?}");
     world_free(w);
 }
 
