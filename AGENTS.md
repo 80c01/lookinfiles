@@ -47,6 +47,8 @@ make deps       # list required / optional libraries and what to install
 make test       # unit tests (headless; T="suite ..." for some suites)
 make unit       # the Rust unit test suites only (T="suite ..." too)
 make check      # zero warnings + unit tests + layering rules + unsafe ratchet
+make deny       # vulnerabilities and licences of the crates (after a Cargo.lock change)
+make test-asan  # unit tests under AddressSanitizer (after a change to unsafe code)
 make unsafe-baseline  # lock in less unsafe code (docs/rust.md)
 make ui-test    # fast headless UI smoke test under Xvfb (about a second)
 make ui-shots   # full UI scenario under Xvfb, screenshots in build/ui/shots/

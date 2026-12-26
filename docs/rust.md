@@ -205,6 +205,10 @@ To add or update one:
    with `packaging/flatpak/cargo-sources.json`.
 4. `tools/rust_msrv_check.sh`: the Windows check names the libraries of the
    `-sys` crates itself (`SYSTEM_DEPS_*`, no pkg-config for a cross check).
+5. `make deny` (`cargo install --locked cargo-deny`): no known vulnerability,
+   an allowed licence. An advisory that does not reach the program goes in
+   `ignore` of `rust/deny.toml` with the reason, and what keeps it true: a
+   test, or the function refused by `rust/clippy.toml`.
 
 ## Progress
 

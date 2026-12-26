@@ -1,0 +1,67 @@
+name: Weekly checks
+
+# The long checks (docs/testing.md): every Monday, or by hand
+# (Actions > Weekly checks > Run workflow)
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  crates:
+    name: Vulnerabilities and licences of the crates
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+
+      - name: Check rust/Cargo.lock
+        run: cargo install --locked cargo-deny && make deny
+
+  memory:
+    name: Unit tests under AddressSanitizer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev \
+            libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
+            libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev git sshfs
+
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+
+      - name: Run the unit tests
+        run: make -j"$(nproc)" test-asan
+
+  fuzz:
+    name: Twenty minutes of fuzzing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev \
+            libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
+            libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev git sshfs
+
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+
+      - name: Fuzz the file readers
+        run: make -j"$(nproc)" fuzz FUZZ_SECONDS=1200
+
+      - name: Keep the inputs that ended a reader
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-inputs
+          path: build/fuzz.out
+          if-no-files-found: ignore

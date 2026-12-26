@@ -17,6 +17,7 @@ pub const SUITE: Suite = Suite {
         ("view", view),
         ("damaged_name", damaged_name),
         ("slow", slow),
+        ("wal_not_read", wal_not_read),
         ("real_text", real_text),
     ],
     ..Suite::BASE
@@ -141,6 +142,28 @@ fn slow() {
         let doc = shown(path.to_str().unwrap(), &TableView::default());
         assert!(doc.text().contains("Stopped after 2 rows"), "{}", doc.text());
         assert!(!doc.text().contains("neither sorted"));
+    }
+}
+
+/// The write-ahead log beside a database is not read: a crafted one can make
+/// SQLite before 3.54 show memory of the process (RUSTSEC-2026-0459,
+/// rust/deny.toml)
+fn wal_not_read() {
+    #[cfg(have_sqlite)]
+    {
+        let path = tmp_dir("sqlite_XXXXXX").join("log.sqlite");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+             CREATE TABLE t(a); INSERT INTO t VALUES ('in the file');
+             PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO t VALUES ('in the log');",
+        )
+        .unwrap();
+        assert!(std::fs::metadata(path.with_extension("sqlite-wal")).unwrap().len() > 0);
+        let doc = shown(path.to_str().unwrap(), &TableView::default());
+        assert!(doc.text().contains("in the file"), "{}", doc.text());
+        assert!(!doc.text().contains("in the log"), "{}", doc.text());
+        drop(db);
     }
 }
 

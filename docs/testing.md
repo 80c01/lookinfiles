@@ -13,6 +13,8 @@ make check        # zero-warning build + unit tests + module layering rules
 make ui-test      # fast headless UI smoke test, about a second (needs xvfb xdotool)
 make ui-shots     # full UI scenario with screenshots (needs xvfb xdotool imagemagick)
 make asan         # AddressSanitizer + UBSan build in build-asan/ (crash stacks)
+make test-asan    # the unit tests with every memory access checked (minutes)
+make deny         # vulnerabilities and licences of the crates (rust/deny.toml)
 make bench        # performance benchmarks and budgets (docs/performance.md)
 make clean        # remove binary, build/ and build-asan/
 ./lookinfiles   # run (requires a display; shows a warning without one)
@@ -102,6 +104,18 @@ make clean        # remove binary, build/ and build-asan/
   difference by eye before taking it for a regression.
 - When adding a feature with a shortcut, add a step to the scenario in
   `tests/ui/run_ui_test.sh` (`key ...; shot <name>`).
+
+## Checking the memory accesses
+
+`make test-asan` runs the unit tests with the Rust code built for
+AddressSanitizer, in `build/cargo-asan`: a read or a write out of bounds or
+after the memory was freed ends the suite with both stacks. Run it after a
+change to unsafe code. Miri cannot stand in for it: nearly every suite calls
+GLib or GTK.
+
+The "Weekly checks" workflow runs it with 20 minutes of fuzzing, every Monday
+or by hand (Actions > Weekly checks > Run workflow); a push runs `make deny`
+and one minute of fuzzing beside `make check`.
 
 ## Fuzzing the file readers
 

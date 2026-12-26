@@ -483,6 +483,19 @@ test: $(C_LIB) $(WEB_ENGINE_FAKES)
 	+@$(CARGO_ENV) $(CARGO) test $(CARGO_FLAGS) -p lookin -q -- $(T)
 	@echo "All tests passed."
 
+# The unit tests with the memory accesses of the Rust code watched
+# (AddressSanitizer; docs/testing.md), in a target folder of their own;
+# T="suite ..." too. The C files are not watched: `make asan` does it
+RUST_HOST = $(shell rustc -vV 2>/dev/null | sed -n 's/^host: //p')
+test-asan: $(C_LIB) $(WEB_ENGINE_FAKES)
+	+@$(CARGO_ENV) RUSTC_BOOTSTRAP=1 RUSTFLAGS=-Zsanitizer=address ASAN_OPTIONS=detect_leaks=0 \
+		$(CARGO) test $(subst $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR)-asan,$(CARGO_FLAGS)) --target $(RUST_HOST) -p lookin -q -- $(T)
+
+# The crates of rust/Cargo.lock: known vulnerabilities, licences, sources
+# (rust/deny.toml; cargo install --locked cargo-deny)
+deny:
+	@cd rust && $(CARGO) deny --all-features check
+
 # Full validation for agents: zero-warning build, unit tests, module layering,
 # unsafe ratchet
 check:
@@ -599,4 +612,4 @@ uninstall:
 
 -include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d
 
-.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check fmt fmt-check clippy fuzz unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe
+.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit test-asan deny check fmt fmt-check clippy fuzz unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe

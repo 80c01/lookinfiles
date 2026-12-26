@@ -1,0 +1,37 @@
+# cargo deny (make deny): the crates of Cargo.lock have no known vulnerability,
+# a licence that goes with the MIT licence of LookinFiles, and one source
+[graph]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-gnu"]
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # The SQLite of the crate is not the one used: the program links the
+    # system's. It opens a database with immutable=1, which leaves its -wal
+    # file unread (the case wal_not_read of the suite sqlite_view)
+    "RUSTSEC-2026-0459",
+    # Remote::list(), Blame::blame_buffer() and DiffBinaryFile::data() of git2:
+    # never called (clippy.toml refuses them). The versions with the fixes,
+    # 0.21 and 0.22, need Rust 1.87 (0.21 does not say it)
+    "RUSTSEC-2026-0183",
+    "RUSTSEC-2026-0184",
+    "RUSTSEC-2026-0706",
+]
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "Unicode-3.0", "Zlib"]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

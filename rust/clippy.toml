@@ -1,0 +1,6 @@
+# What cargo deny is told to accept (deny.toml) stays unused
+disallowed-methods = [
+    { path = "git2::Remote::list", reason = "a null slice when the remote has no reference (RUSTSEC-2026-0183), fixed in git2 0.21" },
+    { path = "git2::Blame::blame_buffer", reason = "null signatures (RUSTSEC-2026-0184), fixed in git2 0.21" },
+    { path = "git2::DiffBinaryFile::data", reason = "a null slice when the data is not there (RUSTSEC-2026-0706), fixed in git2 0.22" },
+]
