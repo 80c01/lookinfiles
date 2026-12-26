@@ -151,7 +151,7 @@ fn append_count(out: &mut Vec<u8>, n: usize, unit: &str, sign: &str) {
 }
 
 /// The diffstat of `git show --stat` (80 columns), same layout and scaling
-/// as git (show_stats() in diff.c)
+/// as git (Inner::show_stats() in diff.c)
 fn append_diffstat(out: &mut Vec<u8>, diff: &git2::Diff) {
     let n = diff.deltas().len();
     let mut lines: Vec<StatLine> = Vec::with_capacity(n);

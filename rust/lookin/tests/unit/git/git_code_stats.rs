@@ -78,7 +78,7 @@ fn lines() {
 }
 
 fn add_file(s: &mut GitCodeStats, path: &str, data: &[u8]) {
-    git_code_stats_add(s, path.as_bytes(), data);
+    s.add_file(path.as_bytes(), data);
 }
 
 fn lang_at(s: &GitCodeStats, i: usize) -> &GitLangStats {
@@ -99,7 +99,7 @@ fn add() {
     add_file(s, "logo.png", &b"\x89PNG\0\0"[..6]);
     add_file(s, "yarn.lock", &b"x\n"[..2]);
     {
-        git_code_stats_finish(s);
+        s.finish();
 
         let st = &*s;
         assert_eq!(st.files, 4);

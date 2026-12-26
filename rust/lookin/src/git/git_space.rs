@@ -107,68 +107,70 @@ fn build(root: &[u8], rel: &[u8]) -> Vec<u8> {
     glib::build_filename(root, rel)
 }
 
-fn cancelled(c: &Ctx) -> bool {
-    c.cancel.is_some_and(|c| c.is_cancelled())
-}
+impl Ctx<'_> {
+    fn is_cancelled(&self) -> bool {
+        self.cancel.is_some_and(|c| c.is_cancelled())
+    }
 
-/// A file of the work tree listed: rel below the top, its kind; false to
-/// stop (cancelled)
-fn file_found(c: &mut Ctx, rel: &[u8], kind: FileTracking) -> bool {
-    if cancelled(c) {
-        return false;
-    }
-    if !c.prefix.is_empty() && !rel.starts_with(&c.prefix) {
-        return true; // beside the root
-    }
-    let mut r = &rel[c.prefix.len()..];
-    while let [head @ .., b'/'] = r {
-        r = head; // "repo/": a nested repository
-    }
-    if r.is_empty() {
-        return true;
-    }
-    let parent = match r.iter().rposition(|&ch| ch == b'/') {
-        Some(i) => &r[..i],
-        None => b"",
-    };
-    if !c.dirs.contains_key(parent) {
-        return true; // excluded, another filesystem...
-    }
-    let full = build(c.scan.root_path(), r);
-    let Some(st) = scan_lstat(c.scan, &full) else { return true };
-    let sp = &mut c.space;
-    if st.kind == DiskKind::Dir {
-        // a submodule or a repository of its own
-        if let Some(&node) = c.dirs.get(r) {
-            if c.nested.insert(r.to_vec()) {
-                let n = c.scan.tree().node(node);
-                sp.nested.size = sp.nested.size.wrapping_add(n.size);
-                sp.nested.count = sp.nested.count.wrapping_add(n.n_files);
-                add_holders(&mut c.holders, r);
-            }
+    /// A file of the work tree listed: rel below the top, its kind; false to
+    /// stop (cancelled)
+    fn file_found(&mut self, rel: &[u8], kind: FileTracking) -> bool {
+        if self.is_cancelled() {
+            return false;
         }
-        return true;
+        if !self.prefix.is_empty() && !rel.starts_with(&self.prefix) {
+            return true; // beside the root
+        }
+        let mut r = &rel[self.prefix.len()..];
+        while let [head @ .., b'/'] = r {
+            r = head; // "repo/": a nested repository
+        }
+        if r.is_empty() {
+            return true;
+        }
+        let parent = match r.iter().rposition(|&ch| ch == b'/') {
+            Some(i) => &r[..i],
+            None => b"",
+        };
+        if !self.dirs.contains_key(parent) {
+            return true; // excluded, another filesystem...
+        }
+        let full = build(self.scan.root_path(), r);
+        let Some(st) = scan_lstat(self.scan, &full) else { return true };
+        let sp = &mut self.space;
+        if st.kind == DiskKind::Dir {
+            // a submodule or a repository of its own
+            if let Some(&node) = self.dirs.get(r) {
+                if self.nested.insert(r.to_vec()) {
+                    let n = self.scan.tree().node(node);
+                    sp.nested.size = sp.nested.size.wrapping_add(n.size);
+                    sp.nested.count = sp.nested.count.wrapping_add(n.n_files);
+                    add_holders(&mut self.holders, r);
+                }
+            }
+            return true;
+        }
+        let regular = st.kind == DiskKind::File;
+        if !regular && st.kind != DiskKind::Symlink {
+            return true;
+        }
+        if regular && st.nlink > 1 && !self.inodes.insert((st.dev, st.ino)) {
+            // the scan counts a file once
+            return true;
+        }
+        let size = st.size;
+        let t = if kind == FileTracking::Tracked { &mut sp.tracked } else { &mut sp.untracked };
+        t.size = t.size.wrapping_add(size);
+        if regular {
+            t.count += 1;
+        }
+        add_holders(&mut self.holders, r);
+        if kind == FileTracking::Tracked && regular && size > 0 {
+            keep_largest(&mut sp.tracked_top, GitSpaceEntry { path: full, size, count: 1, dir: false });
+        }
+        self.listed.insert(r.to_vec());
+        true
     }
-    let regular = st.kind == DiskKind::File;
-    if !regular && st.kind != DiskKind::Symlink {
-        return true;
-    }
-    if regular && st.nlink > 1 && !c.inodes.insert((st.dev, st.ino)) {
-        // the scan counts a file once
-        return true;
-    }
-    let size = st.size;
-    let t = if kind == FileTracking::Tracked { &mut sp.tracked } else { &mut sp.untracked };
-    t.size = t.size.wrapping_add(size);
-    if regular {
-        t.count += 1;
-    }
-    add_holders(&mut c.holders, r);
-    if kind == FileTracking::Tracked && regular && size > 0 {
-        keep_largest(&mut sp.tracked_top, GitSpaceEntry { path: full, size, count: 1, dir: false });
-    }
-    c.listed.insert(r.to_vec());
-    true
 }
 
 /// The lstat() of full through the scan (its machine), None if excluded or
@@ -181,33 +183,40 @@ fn scan_lstat(scan: &DiskScan, full: &[u8]) -> Option<DiskStat> {
     }
 }
 
-/// The ignored entries below node (at rel): the folders holding nothing
-/// listed, and the files kept by the scan that are not listed
-fn find_ignored(c: &Ctx, node: NodeId, rel: &[u8], out: &mut Vec<GitSpaceEntry>) {
-    let tree = c.scan.tree();
-    for (id, child) in tree.children(node) {
-        let crel = join(rel, &child.name);
-        let history = !c.space.inside && rel.is_empty() && child.name == b".git";
-        if history || c.nested.contains(&crel) {
-            // counted apart
-        } else if c.holders.contains(&crel) {
-            find_ignored(c, id, &crel, out);
-        } else if child.size > 0 {
-            out.push(GitSpaceEntry {
-                path: build(c.scan.root_path(), &crel),
-                size: child.size,
-                count: child.n_files,
-                dir: true,
-            });
+impl Ctx<'_> {
+    /// The ignored entries below node (at rel): the folders holding nothing
+    /// listed, and the files kept by the scan that are not listed
+    fn find_ignored(&self, node: NodeId, rel: &[u8], out: &mut Vec<GitSpaceEntry>) {
+        let tree = self.scan.tree();
+        for (id, child) in tree.children(node) {
+            let crel = join(rel, &child.name);
+            let history = !self.space.inside && rel.is_empty() && child.name == b".git";
+            if history || self.nested.contains(&crel) {
+                // counted apart
+            } else if self.holders.contains(&crel) {
+                self.find_ignored(id, &crel, out);
+            } else if child.size > 0 {
+                out.push(GitSpaceEntry {
+                    path: build(self.scan.root_path(), &crel),
+                    size: child.size,
+                    count: child.n_files,
+                    dir: true,
+                });
+            }
         }
-    }
-    for f in &tree.node(node).files {
-        if f.size == 0 {
-            continue;
-        }
-        let frel = join(rel, &f.name);
-        if !c.listed.contains(&frel) {
-            out.push(GitSpaceEntry { path: build(c.scan.root_path(), &frel), size: f.size, count: 1, dir: false });
+        for f in &tree.node(node).files {
+            if f.size == 0 {
+                continue;
+            }
+            let frel = join(rel, &f.name);
+            if !self.listed.contains(&frel) {
+                out.push(GitSpaceEntry {
+                    path: build(self.scan.root_path(), &frel),
+                    size: f.size,
+                    count: 1,
+                    dir: false,
+                });
+            }
         }
     }
 }
@@ -233,11 +242,11 @@ pub fn git_space_compute(scan: &DiskScan, cancel: Option<&gio::Cancellable>) -> 
     index_dirs(&mut c.dirs, scan.tree(), DiskTree::ROOT, b"");
 
     let listed = if remote {
-        git_remote_list_files_by_kind(&top, &mut |rel, kind| file_found(&mut c, rel, kind), cancel)
+        git_remote_list_files_by_kind(&top, &mut |rel, kind| c.file_found(rel, kind), cancel)
     } else {
-        list_files_by_kind(&top, false, &mut |rel, kind| file_found(&mut c, rel, kind))
+        list_files_by_kind(&top, false, &mut |rel, kind| c.file_found(rel, kind))
     };
-    if !listed || cancelled(&c) {
+    if !listed || c.is_cancelled() {
         return None;
     }
     let s = &mut c.space;
@@ -255,7 +264,7 @@ pub fn git_space_compute(scan: &DiskScan, cancel: Option<&gio::Cancellable>) -> 
     s.ignored.size = scan.tree().root().size.saturating_sub(size);
     s.ignored.count = scan.tree().root().n_files.saturating_sub(count);
     let mut all = Vec::new();
-    find_ignored(&c, DiskTree::ROOT, b"", &mut all);
+    c.find_ignored(DiskTree::ROOT, b"", &mut all);
     all.sort_by_key(|a| std::cmp::Reverse(a.size));
     all.truncate(TOP);
     c.space.ignored_top = all;

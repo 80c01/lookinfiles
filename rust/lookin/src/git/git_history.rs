@@ -19,7 +19,7 @@ use crate::git::git_graph::{GitGraph, GitGraphRow};
 use crate::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 use crate::git::git_log::{git_log_words, git_read_log};
 use crate::git::git_refs::RefKind;
-use crate::git::git_refs::{git_read_refs, git_ref_display_name, GitRefInfo};
+use crate::git::git_refs::{git_read_refs, GitRefInfo};
 use crate::git::git_utils::{git_show_commit, GitCommitInfo};
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::icons::icon_button;
@@ -145,28 +145,32 @@ struct LogRead {
     refs_map: Option<HashMap<Vec<u8>, Vec<GitRefInfo>>>,
 }
 
-fn ref_css_class(kind: RefKind) -> &'static str {
-    match kind {
-        RefKind::Head => "git-ref-head",
-        RefKind::Branch => "git-ref-branch",
-        RefKind::Tag => "git-ref-tag",
-        RefKind::Remote => "git-ref-remote",
+impl RefKind {
+    fn css_class(self) -> &'static str {
+        match self {
+            RefKind::Head => "git-ref-head",
+            RefKind::Branch => "git-ref-branch",
+            RefKind::Tag => "git-ref-tag",
+            RefKind::Remote => "git-ref-remote",
+        }
     }
 }
 
-fn ref_tooltip(r: &GitRefInfo) -> String {
-    let format = match r.kind {
-        RefKind::Head => {
-            if r.detached {
-                return tr("Detached HEAD");
+impl GitRefInfo {
+    fn tooltip(&self) -> String {
+        let format = match self.kind {
+            RefKind::Head => {
+                if self.detached {
+                    return tr("Detached HEAD");
+                }
+                tr("Current branch: %s")
             }
-            tr("Current branch: %s")
-        }
-        RefKind::Branch => tr("Branch: %s"),
-        RefKind::Tag => tr("Tag: %s"),
-        RefKind::Remote => tr("Remote branch: %s"),
-    };
-    lossy(&printf(&format, &[Arg::S(&r.name)]))
+            RefKind::Branch => tr("Branch: %s"),
+            RefKind::Tag => tr("Tag: %s"),
+            RefKind::Remote => tr("Remote branch: %s"),
+        };
+        lossy(&printf(&format, &[Arg::S(&self.name)]))
+    }
 }
 
 /// Fill bx with compact branch/tag pills (max_badges == 0 shows all)
@@ -182,11 +186,11 @@ fn populate_refs_box(bx: &gtk4::Box, refs: &[GitRefInfo], max_badges: usize) {
     let len = refs.len();
     let limit = if max_badges > 0 && len > max_badges { max_badges } else { len };
     for r in &refs[..limit] {
-        let pill = gtk4::Label::new(Some(&lossy(&git_ref_display_name(r))));
+        let pill = gtk4::Label::new(Some(&lossy(&r.display_name())));
         pill.add_css_class("git-ref");
-        pill.add_css_class(ref_css_class(r.kind));
+        pill.add_css_class(r.kind.css_class());
         pill.set_valign(gtk4::Align::Center);
-        pill.set_tooltip_text(Some(&ref_tooltip(r)));
+        pill.set_tooltip_text(Some(&r.tooltip()));
         bx.append(&pill);
     }
     if len > limit {
@@ -194,18 +198,20 @@ fn populate_refs_box(bx: &gtk4::Box, refs: &[GitRefInfo], max_badges: usize) {
         pill.add_css_class("git-ref");
         pill.add_css_class("git-ref-more");
         pill.set_valign(gtk4::Align::Center);
-        let tip: Vec<String> = refs[limit..].iter().map(|r| lossy(&git_ref_display_name(r))).collect();
+        let tip: Vec<String> = refs[limit..].iter().map(|r| lossy(&r.display_name())).collect();
         pill.set_tooltip_text(Some(&tip.join("\n")));
         bx.append(&pill);
     }
 }
 
-/// The date of a commit in full, in the local time zone ("2026-11-21 08:19")
-fn exact_date(ci: &GitCommitInfo) -> String {
-    glib::DateTime::from_unix_local(ci.time)
-        .ok()
-        .and_then(|t| t.format("%Y-%m-%d %H:%M").ok())
-        .map_or_else(String::new, |t| t.to_string())
+impl GitCommitInfo {
+    /// The date of a commit in full, in the local time zone ("2026-11-21 08:19")
+    fn exact_date(&self) -> String {
+        glib::DateTime::from_unix_local(self.time)
+            .ok()
+            .and_then(|t| t.format("%Y-%m-%d %H:%M").ok())
+            .map_or_else(String::new, |t| t.to_string())
+    }
 }
 
 impl Inner {
@@ -303,7 +309,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     // relative date ("2 days ago") and full date ("2026-11-21 08:19"), in
     // this order
     let format = tr("[%s] %s  •  %s  (%s, %s)");
-    let when = exact_date(ci);
+    let when = ci.exact_date();
     let header = printf_strs(
         &format,
         &[ci.short_hash.as_bytes(), ci.subject.as_bytes(), ci.author.as_bytes(), ci.date.as_bytes(), when.as_bytes()],
@@ -339,23 +345,25 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     });
 }
 
-/// A next page was read: added after the commits listed
-fn append_page(inner: &Inner, mut read: LogRead) {
-    {
-        let mut st = inner.state.borrow_mut();
-        st.reading_more = false;
-        st.more = read.more;
+impl Inner {
+    /// A next page was read: added after the commits listed
+    fn append_page(&self, mut read: LogRead) {
+        {
+            let mut st = self.state.borrow_mut();
+            st.reading_more = false;
+            st.more = read.more;
+        }
+        if let Some(commits) = read.commits.take() {
+            self.store_commits(commits, &mut read.refs_map);
+        }
+        let n = self.store.n_items();
+        let more = {
+            let mut st = self.state.borrow_mut();
+            st.wanted = n.max(GIT_LOG_PAGE);
+            st.more
+        };
+        self.show_count(n, more);
     }
-    if let Some(commits) = read.commits.take() {
-        inner.store_commits(commits, &mut read.refs_map);
-    }
-    let n = inner.store.n_items();
-    let more = {
-        let mut st = inner.state.borrow_mut();
-        st.wanted = n.max(GIT_LOG_PAGE);
-        st.more
-    };
-    inner.show_count(n, more);
 }
 
 fn on_log_read(inner: &Rc<Inner>, mut read: LogRead, filtered: bool) {
@@ -454,7 +462,7 @@ fn run_log_read(inner: &Rc<Inner>, skip: u32, max: u32, append: bool) {
         // cancelled: a newer read follows, or exit
         let (Ok(Some(read)), false, Some(inner)) = (read, cancellable.is_cancelled(), weak.upgrade()) else { return };
         if append {
-            append_page(&inner, read);
+            inner.append_page(read);
         } else {
             on_log_read(&inner, read, filtered);
         }
@@ -489,30 +497,32 @@ fn read_when_shown(inner: &Rc<Inner>) {
     }
 }
 
-/// Show the history of the repository at root (None: none); reload: read
-/// again even when root is the one shown
-pub fn git_history_set_root(h: &GitHistory, root: Option<&[u8]>, reload: bool) {
-    let inner = &h.0;
-    let Some(root) = root else {
-        inner.cancel_reads();
-        inner.state.borrow_mut().current_root = None;
-        return;
-    };
-    let same = inner.state.borrow().current_root.as_deref() == Some(root);
-    if same {
-        if !reload {
+impl GitHistory {
+    /// Show the history of the repository at root (None: none); reload: read
+    /// again even when root is the one shown
+    pub fn set_root(&self, root: Option<&[u8]>, reload: bool) {
+        let inner = &self.0;
+        let Some(root) = root else {
+            inner.cancel_reads();
+            inner.state.borrow_mut().current_root = None;
             return;
+        };
+        let same = inner.state.borrow().current_root.as_deref() == Some(root);
+        if same {
+            if !reload {
+                return;
+            }
+        } else {
+            {
+                let mut st = inner.state.borrow_mut();
+                st.current_root = Some(root.to_vec());
+                st.wanted = GIT_LOG_PAGE; // another repository: its first page
+                st.path = None; // a path of the other one
+            }
+            inner.path_chip.set_visible(false);
         }
-    } else {
-        {
-            let mut st = inner.state.borrow_mut();
-            st.current_root = Some(root.to_vec());
-            st.wanted = GIT_LOG_PAGE; // another repository: its first page
-            st.path = None; // a path of the other one
-        }
-        inner.path_chip.set_visible(false);
+        read_when_shown(inner);
     }
-    read_when_shown(inner);
 }
 
 /// The end of the list is near: read the next page of the history, unless
@@ -584,30 +594,27 @@ fn copy_hash_key(app: App) -> &'static str {
     }
 }
 
-/// Ctrl+C (Notepad), y (Vim), M-w (Emacs) in the list: copy the hash of the
-/// selected commit. After the navigation keys (focus_route::attach_list()),
-/// which let these through.
-fn on_list_copy_key(
-    inner: &Inner,
-    list: &gtk4::Widget,
-    keyval: gdk::Key,
-    state: gdk::ModifierType,
-) -> glib::Propagation {
-    use gdk::ModifierType as M;
-    let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
-    let key = keyval.to_lower();
-    let copy = match nav_style(inner.app) {
-        NavStyle::Vim => mods.is_empty() && keyval == gdk::Key::y,
-        NavStyle::Emacs => mods == M::ALT_MASK && key == gdk::Key::w,
-        _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
-    };
-    if !copy {
-        return glib::Propagation::Proceed;
+impl Inner {
+    /// Ctrl+C (Notepad), y (Vim), M-w (Emacs) in the list: copy the hash of the
+    /// selected commit. After the navigation keys (focus_route::attach_list()),
+    /// which let these through.
+    fn on_list_copy_key(&self, list: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use gdk::ModifierType as M;
+        let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
+        let key = keyval.to_lower();
+        let copy = match nav_style(self.app) {
+            NavStyle::Vim => mods.is_empty() && keyval == gdk::Key::y,
+            NavStyle::Emacs => mods == M::ALT_MASK && key == gdk::Key::w,
+            _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
+        };
+        if !copy {
+            return glib::Propagation::Proceed;
+        }
+        if let Some(b) = commit_of(self.selection.selected_item()) {
+            copy_commit(self.app, list, &row_ref(&b), Copy::Hash);
+        }
+        glib::Propagation::Stop
     }
-    if let Some(b) = commit_of(inner.selection.selected_item()) {
-        copy_commit(inner.app, list, &row_ref(&b), Copy::Hash);
-    }
-    glib::Propagation::Stop
 }
 
 fn menu_item(
@@ -641,42 +648,45 @@ fn menu_item(
     menu.append(&btn);
 }
 
-/// A right click on a commit: select it, then its menu
-fn on_cell_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem, x: f64, y: f64) {
-    let Some(cell) = gesture.widget() else { return };
-    let commit = commit_of(li.item());
-    let view = cell.ancestor(gtk4::ColumnView::static_type());
-    gesture.set_state(gtk4::EventSequenceState::Claimed);
-    let (Some(commit), Some(view)) = (commit, view) else { return };
-    inner.selection.set_selected(li.position());
-    view.grab_focus();
+impl Inner {
+    /// A right click on a commit: select it, then its menu
+    fn on_cell_menu(&self, gesture: &gtk4::GestureClick, li: &gtk4::ListItem, x: f64, y: f64) {
+        let Some(cell) = gesture.widget() else { return };
+        let commit = commit_of(li.item());
+        let view = cell.ancestor(gtk4::ColumnView::static_type());
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        let (Some(commit), Some(view)) = (commit, view) else { return };
+        self.selection.set_selected(li.position());
+        view.grab_focus();
 
-    let at =
-        cell.compute_point(&view, &graphene::Point::new(x as f32, y as f32)).unwrap_or(graphene::Point::new(0.0, 0.0));
-    let popover = gtk4::Popover::new();
-    popover.set_parent(&view);
-    popover.set_has_arrow(false);
-    popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
-    popover.set_halign(gtk4::Align::Start);
+        let at = cell
+            .compute_point(&view, &graphene::Point::new(x as f32, y as f32))
+            .unwrap_or(graphene::Point::new(0.0, 0.0));
+        let popover = gtk4::Popover::new();
+        popover.set_parent(&view);
+        popover.set_has_arrow(false);
+        popover.set_position(gtk4::PositionType::Bottom);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
+        popover.set_halign(gtk4::Align::Start);
 
-    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let app = inner.app;
-    let entries = [
-        (tr("Copy Hash"), Some(copy_hash_key(app)), Copy::Hash),
-        (tr("Copy Short Hash"), None, Copy::ShortHash),
-        (tr("Copy Message"), None, Copy::Message),
-    ];
-    for (label, hint, kind) in entries {
-        let (commit, view) = (commit.clone(), view.clone());
-        menu_item(&bx, &popover, &label, hint, move || copy_commit(app, &view, &row_ref(&commit), kind));
+        let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        let app = self.app;
+        let entries = [
+            (tr("Copy Hash"), Some(copy_hash_key(app)), Copy::Hash),
+            (tr("Copy Short Hash"), None, Copy::ShortHash),
+            (tr("Copy Message"), None, Copy::Message),
+        ];
+        for (label, hint, kind) in entries {
+            let (commit, view) = (commit.clone(), view.clone());
+            menu_item(&bx, &popover, &label, hint, move || copy_commit(app, &view, &row_ref(&commit), kind));
+        }
+        popover.set_child(Some(&bx));
+        popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        popover.popup();
     }
-    popover.set_child(Some(&bx));
-    popover.connect_closed(|popover| {
-        let popover = popover.clone();
-        glib::idle_add_local_once(move || popover.unparent());
-    });
-    popover.popup();
 }
 
 /// Right click on the cell of a commit (child of li): its menu
@@ -686,7 +696,7 @@ fn attach_cell_menu(weak: &Weak<Inner>, child: &gtk4::Widget, li: &gtk4::ListIte
     let (weak, li_weak) = (weak.clone(), li.downgrade());
     menu.connect_pressed(move |gesture, _, x, y| {
         if let (Some(inner), Some(li)) = (weak.upgrade(), li_weak.upgrade()) {
-            on_cell_menu(&inner, gesture, &li, x, y);
+            inner.on_cell_menu(gesture, &li, x, y);
         }
     });
     child.add_controller(menu);
@@ -758,7 +768,7 @@ fn add_column(weak: &Weak<Inner>, view: &gtk4::ColumnView, title: &str, field: F
             }));
             // The Date column: the full date in its tooltip
             if field == Field::Date {
-                label.set_tooltip_text(info.map(exact_date).as_deref());
+                label.set_tooltip_text(info.map(GitCommitInfo::exact_date).as_deref());
             }
         },
         None,
@@ -810,10 +820,12 @@ fn add_message_column(weak: &Weak<Inner>, view: &gtk4::ColumnView) {
     column.set_expand(true);
 }
 
-/// Only the commits that changed path (from the root; None or "": every
-/// commit), with a chip beside the filter
-pub fn git_history_set_path(h: &GitHistory, path: Option<&[u8]>) {
-    set_path(&h.0, path);
+impl GitHistory {
+    /// Only the commits that changed path (from the root; None or "": every
+    /// commit), with a chip beside the filter
+    pub fn set_path(&self, path: Option<&[u8]>) {
+        set_path(&self.0, path);
+    }
 }
 
 fn set_path(inner: &Rc<Inner>, path: Option<&[u8]>) {
@@ -838,14 +850,177 @@ fn set_path(inner: &Rc<Inner>, path: Option<&[u8]>) {
     read_when_shown(inner);
 }
 
-/// Cancel the reads running (at exit)
-pub fn git_history_cancel(h: &GitHistory) {
-    h.0.cancel_reads();
+impl GitHistory {
+    /// Cancel the reads running (at exit)
+    pub fn cancel(&self) {
+        self.0.cancel_reads();
+    }
+
+    /// The view's widget
+    pub fn widget(&self) -> gtk4::Widget {
+        self.0.widget.clone().upcast()
+    }
 }
 
-/// The view's widget
-pub fn git_history_widget(h: &GitHistory) -> gtk4::Widget {
-    h.0.widget.clone().upcast()
+impl Inner {
+    /// The columns, the keys and the selection of the list of commits
+    fn connect_list(
+        self: &Rc<Self>,
+        tree_view: &gtk4::ColumnView,
+        tree_scroll: &gtk4::ScrolledWindow,
+        graph_factory: &gtk4::SignalListItemFactory,
+        copy_keys: &gtk4::EventControllerKey,
+    ) {
+        let weak = Rc::downgrade(self);
+
+        let w = weak.clone();
+        let id = self.selection.connect_selected_item_notify(move |_| {
+            if let Some(inner) = w.upgrade() {
+                on_selection_changed(&inner);
+            }
+        });
+        self.selection_handler.replace(Some(id));
+
+        let w = weak.clone();
+        copy_keys.connect_key_pressed(move |ctrl, keyval, _, state| match (w.upgrade(), ctrl.widget()) {
+            (Some(inner), Some(list)) => inner.on_list_copy_key(&list, keyval, state),
+            _ => glib::Propagation::Proceed,
+        });
+
+        // Graph column: the lanes and the dot of the commit
+        let w = weak.clone();
+        graph_factory.connect_setup(move |_, obj| {
+            if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
+                let cell = git_graph_cell_new();
+                attach_cell_menu(&w, cell.upcast_ref(), li);
+                li.set_child(Some(&cell));
+            }
+        });
+        graph_factory.connect_bind(|_, obj| {
+            let Some(li) = obj.downcast_ref::<gtk4::ListItem>() else { return };
+            let Some(cell) = li.child() else { return };
+            let commit = commit_of(li.item());
+            let row = commit.as_ref().map(row_ref);
+            git_graph_cell_set_row(&cell, row.as_ref().and_then(|r| r.graph.as_ref()));
+        });
+        add_column(&weak, tree_view, &tr("Commit"), Field::ShortHash, "git-hash");
+        add_message_column(&weak, tree_view);
+        add_column(&weak, tree_view, &tr("Author"), Field::Author, "git-author");
+        add_column(&weak, tree_view, &tr("Date"), Field::Date, "cell-muted");
+
+        let w = weak.clone();
+        tree_scroll.vadjustment().connect_value_changed(move |adj| {
+            if let Some(inner) = w.upgrade() {
+                on_list_scrolled(&inner, adj);
+            }
+        });
+    }
+
+    /// The path chip, the filter and the All Branches button above the list
+    fn connect_head(self: &Rc<Self>, chip_clear: &gtk4::Button, filter: &gtk4::SearchEntry) {
+        let weak = Rc::downgrade(self);
+        // The cross of the path chip: every commit again
+        let w = weak.clone();
+        chip_clear.connect_clicked(move |_| {
+            if let Some(inner) = w.upgrade() {
+                set_path(&inner, None);
+            }
+        });
+
+        // The All Branches button: the history of every branch, or of HEAD only
+        let w = weak.clone();
+        self.all_button.connect_toggled(move |button| {
+            let Some(inner) = w.upgrade() else { return };
+            {
+                let mut st = inner.state.borrow_mut();
+                let all = button.is_active();
+                if all == st.all_branches {
+                    return;
+                }
+                st.all_branches = all;
+                if st.current_root.is_none() {
+                    return;
+                }
+                st.wanted = GIT_LOG_PAGE;
+            }
+            read_when_shown(&inner);
+        });
+
+        // The filter changed: read the history again with it (the whole history
+        // when needed, on a worker thread)
+        let w = weak.clone();
+        filter.connect_search_changed(move |entry| {
+            let Some(inner) = w.upgrade() else { return };
+            let words = git_log_words(entry.text().as_bytes());
+            {
+                let mut st = inner.state.borrow_mut();
+                let same = words == st.words;
+                st.words = words;
+                if same || st.current_root.is_none() {
+                    return;
+                }
+                st.wanted = GIT_LOG_PAGE;
+            }
+            read_when_shown(&inner);
+        });
+
+        // The view comes on screen: read the history it waits for
+        let w = weak.clone();
+        self.widget.connect_map(move |_| {
+            let Some(inner) = w.upgrade() else { return };
+            let read = {
+                let mut st = inner.state.borrow_mut();
+                let read = st.log_stale && st.current_root.is_some();
+                if read {
+                    st.log_stale = false;
+                }
+                read
+            };
+            if read {
+                start_log_read(&inner);
+            }
+        });
+
+        // a in the view (not in the filter field): every branch or HEAD only
+        let keys = gtk4::EventControllerKey::new();
+        let w = weak.clone();
+        keys.connect_key_pressed(move |ctrl, keyval, _, state| {
+            use gdk::ModifierType as M;
+            if state.intersects(M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK) || keyval != gdk::Key::a {
+                return glib::Propagation::Proceed;
+            }
+            let focus = ctrl.widget().and_then(|v| v.root()).and_then(|r| r.focus());
+            if focus.is_some_and(|f| f.is::<gtk4::Editable>() || f.is::<gtk4::TextView>()) {
+                return glib::Propagation::Proceed;
+            }
+            let Some(inner) = w.upgrade() else { return glib::Propagation::Proceed };
+            let all = inner.state.borrow().all_branches;
+            inner.all_button.set_active(!all);
+            glib::Propagation::Stop
+        });
+        self.widget.add_controller(keys);
+    }
+}
+
+/// The path filter: only the commits that changed a file or a folder
+fn path_chip_new() -> (gtk4::Box, gtk4::Label, gtk4::Button) {
+    let path_chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    path_chip.add_css_class("git-path-chip");
+    path_chip.set_valign(gtk4::Align::Center);
+    path_chip.set_visible(false);
+    // TRANSLATORS: before the path whose history the Git tab shows
+    let chip_title = gtk4::Label::new(Some(&tr("History of")));
+    chip_title.add_css_class("cell-muted");
+    path_chip.append(&chip_title);
+    let path_label = gtk4::Label::new(None);
+    path_label.set_ellipsize(pango::EllipsizeMode::Start);
+    path_label.set_max_width_chars(40);
+    path_chip.append(&path_label);
+    let chip_clear = icon_button("edit-clear", Some(&tr("Show Every Commit")));
+    chip_clear.set_has_frame(false);
+    chip_clear.set_focus_on_click(false);
+    path_chip.append(&chip_clear);
+    (path_chip, path_label, chip_clear)
 }
 
 /// A new view (`app` the application's data)
@@ -887,23 +1062,7 @@ pub fn git_history_new(app: App) -> GitHistory {
     count_label.set_margin_start(12);
     count_label.add_css_class("cell-muted");
     list_head.append(&count_label);
-    // The path filter: only the commits that changed a file or a folder
-    let path_chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-    path_chip.add_css_class("git-path-chip");
-    path_chip.set_valign(gtk4::Align::Center);
-    path_chip.set_visible(false);
-    // TRANSLATORS: before the path whose history the Git tab shows
-    let chip_title = gtk4::Label::new(Some(&tr("History of")));
-    chip_title.add_css_class("cell-muted");
-    path_chip.append(&chip_title);
-    let path_label = gtk4::Label::new(None);
-    path_label.set_ellipsize(pango::EllipsizeMode::Start);
-    path_label.set_max_width_chars(40);
-    path_chip.append(&path_label);
-    let chip_clear = icon_button("edit-clear", Some(&tr("Show Every Commit")));
-    chip_clear.set_has_frame(false);
-    chip_clear.set_focus_on_click(false);
-    path_chip.append(&chip_clear);
+    let (path_chip, path_label, chip_clear) = path_chip_new();
     list_head.append(&path_chip);
 
     // TRANSLATORS: button of the History view; a toggles it
@@ -1009,129 +1168,7 @@ pub fn git_history_new(app: App) -> GitHistory {
             all_branches: false,
         }),
     });
-    let weak = Rc::downgrade(&inner);
-
-    let w = weak.clone();
-    let id = selection.connect_selected_item_notify(move |_| {
-        if let Some(inner) = w.upgrade() {
-            on_selection_changed(&inner);
-        }
-    });
-    inner.selection_handler.replace(Some(id));
-
-    let w = weak.clone();
-    copy_keys.connect_key_pressed(move |ctrl, keyval, _, state| match (w.upgrade(), ctrl.widget()) {
-        (Some(inner), Some(list)) => on_list_copy_key(&inner, &list, keyval, state),
-        _ => glib::Propagation::Proceed,
-    });
-
-    // Graph column: the lanes and the dot of the commit
-    let w = weak.clone();
-    graph_factory.connect_setup(move |_, obj| {
-        if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
-            let cell = git_graph_cell_new();
-            attach_cell_menu(&w, cell.upcast_ref(), li);
-            li.set_child(Some(&cell));
-        }
-    });
-    graph_factory.connect_bind(|_, obj| {
-        let Some(li) = obj.downcast_ref::<gtk4::ListItem>() else { return };
-        let Some(cell) = li.child() else { return };
-        let commit = commit_of(li.item());
-        let row = commit.as_ref().map(row_ref);
-        git_graph_cell_set_row(&cell, row.as_ref().and_then(|r| r.graph.as_ref()));
-    });
-    add_column(&weak, &tree_view, &tr("Commit"), Field::ShortHash, "git-hash");
-    add_message_column(&weak, &tree_view);
-    add_column(&weak, &tree_view, &tr("Author"), Field::Author, "git-author");
-    add_column(&weak, &tree_view, &tr("Date"), Field::Date, "cell-muted");
-
-    let w = weak.clone();
-    tree_scroll.vadjustment().connect_value_changed(move |adj| {
-        if let Some(inner) = w.upgrade() {
-            on_list_scrolled(&inner, adj);
-        }
-    });
-
-    // The cross of the path chip: every commit again
-    let w = weak.clone();
-    chip_clear.connect_clicked(move |_| {
-        if let Some(inner) = w.upgrade() {
-            set_path(&inner, None);
-        }
-    });
-
-    // The All Branches button: the history of every branch, or of HEAD only
-    let w = weak.clone();
-    all_button.connect_toggled(move |button| {
-        let Some(inner) = w.upgrade() else { return };
-        {
-            let mut st = inner.state.borrow_mut();
-            let all = button.is_active();
-            if all == st.all_branches {
-                return;
-            }
-            st.all_branches = all;
-            if st.current_root.is_none() {
-                return;
-            }
-            st.wanted = GIT_LOG_PAGE;
-        }
-        read_when_shown(&inner);
-    });
-
-    // The filter changed: read the history again with it (the whole history
-    // when needed, on a worker thread)
-    let w = weak.clone();
-    filter.connect_search_changed(move |entry| {
-        let Some(inner) = w.upgrade() else { return };
-        let words = git_log_words(entry.text().as_bytes());
-        {
-            let mut st = inner.state.borrow_mut();
-            let same = words == st.words;
-            st.words = words;
-            if same || st.current_root.is_none() {
-                return;
-            }
-            st.wanted = GIT_LOG_PAGE;
-        }
-        read_when_shown(&inner);
-    });
-
-    // The view comes on screen: read the history it waits for
-    let w = weak.clone();
-    paned.connect_map(move |_| {
-        let Some(inner) = w.upgrade() else { return };
-        let read = {
-            let mut st = inner.state.borrow_mut();
-            let read = st.log_stale && st.current_root.is_some();
-            if read {
-                st.log_stale = false;
-            }
-            read
-        };
-        if read {
-            start_log_read(&inner);
-        }
-    });
-
-    // a in the view (not in the filter field): every branch or HEAD only
-    let keys = gtk4::EventControllerKey::new();
-    let w = weak.clone();
-    keys.connect_key_pressed(move |ctrl, keyval, _, state| {
-        use gdk::ModifierType as M;
-        if state.intersects(M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK) || keyval != gdk::Key::a {
-            return glib::Propagation::Proceed;
-        }
-        let focus = ctrl.widget().and_then(|v| v.root()).and_then(|r| r.focus());
-        if focus.is_some_and(|f| f.is::<gtk4::Editable>() || f.is::<gtk4::TextView>()) {
-            return glib::Propagation::Proceed;
-        }
-        let Some(inner) = w.upgrade() else { return glib::Propagation::Proceed };
-        let all = inner.state.borrow().all_branches;
-        inner.all_button.set_active(!all);
-        glib::Propagation::Stop
-    });
-    paned.add_controller(keys);
+    inner.connect_list(&tree_view, &tree_scroll, &graph_factory, &copy_keys);
+    inner.connect_head(&chip_clear, &filter);
     GitHistory(inner)
 }

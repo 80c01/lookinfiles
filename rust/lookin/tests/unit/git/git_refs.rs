@@ -40,7 +40,7 @@ fn commit_file(repo: &git2::Repository, repo_dir: &Path, rel: &str, text: &str, 
 
 fn display(name: &CStr, kind: RefKind, detached: bool) -> String {
     let info = GitRefInfo { name: name.to_bytes().to_vec(), kind, detached };
-    String::from_utf8(git_ref_display_name(&info)).unwrap()
+    String::from_utf8(info.display_name()).unwrap()
 }
 
 fn display_names() {

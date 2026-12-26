@@ -14,7 +14,7 @@ use lookin::git::git_stats_view::*;
 pub const SUITE: Suite = Suite { name: "git_stats_view", display: true, cases: &[("view", view)], ..Suite::BASE };
 
 fn set_root(v: &GitStatsView, root: &std::path::Path, reload: bool) {
-    git_stats_view_set_root(v, Some(root.to_str().unwrap().as_bytes()), reload);
+    v.set_root(Some(root.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {
@@ -28,7 +28,7 @@ fn view() {
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
     let v = git_stats_view_new();
-    let w = &git_stats_view_widget(&v);
+    let w = &v.widget();
     let win = {
         w.set_size_request(700, 500);
         window(w)
@@ -79,7 +79,7 @@ fn view() {
     w.set_visible(true);
     assert!(gv::wait_label(w, "24 commits by 23 authors"));
 
-    git_stats_view_cancel(&v);
+    v.cancel();
     win.destroy();
     gv::spin(50);
     gv::done();

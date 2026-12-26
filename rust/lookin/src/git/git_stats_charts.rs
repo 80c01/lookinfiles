@@ -11,7 +11,7 @@
 
 use crate::cmacros::{clamp, max, min};
 use crate::gettext::ntr;
-use crate::git::git_stats::{git_stats_day_of, git_stats_on_day, git_stats_weekday, GitStats};
+use crate::git::git_stats::{git_stats_day_of, git_stats_weekday, GitStats};
 use crate::glib::{printf, Arg};
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_BG_INPUT, PAL_BORDER, PAL_FG_SUBTLE};
 use gtk4::cairo;
@@ -149,21 +149,23 @@ fn calendar_cell(width: f64, left: f64) -> f64 {
     clamp(((width - left) / WEEKS as f64).floor(), CAL_MIN_CELL, CAL_MAX_CELL)
 }
 
-/// The day number of the first square (the Monday 52 weeks before this week's)
-fn calendar_start(c: &Chart) -> i32 {
-    c.today - git_stats_weekday(c.today) - (WEEKS - 1) * 7
-}
-
-fn on_day(c: &Chart, day: i32) -> u32 {
-    c.stats.as_ref().map_or(0, |s| git_stats_on_day(s, day))
-}
-
-fn max_day(c: &Chart) -> u32 {
-    let mut top = 0;
-    for d in calendar_start(c)..=c.today {
-        top = max(top, on_day(c, d));
+impl Chart {
+    /// The day number of the first square (the Monday 52 weeks before this week's)
+    fn calendar_start(&self) -> i32 {
+        self.today - git_stats_weekday(self.today) - (WEEKS - 1) * 7
     }
-    top
+
+    fn on_day(&self, day: i32) -> u32 {
+        self.stats.as_ref().map_or(0, |s| s.on_day(day))
+    }
+
+    fn max_day(&self) -> u32 {
+        let mut top = 0;
+        for d in self.calendar_start()..=self.today {
+            top = max(top, self.on_day(d));
+        }
+        top
+    }
 }
 
 /// Darker with more commits: four steps of the accent over the empty colour
@@ -192,123 +194,127 @@ fn atoi(s: &str) -> i32 {
     s[..end].parse().unwrap_or(0)
 }
 
-fn draw_calendar(c: &Chart, cr: &cairo::Context, width: i32, layout: &pango::Layout) {
-    let left = label_width(layout);
-    let cell = calendar_cell(width as f64, left);
-    let start = calendar_start(c);
-    let top = max_day(c);
-    let mut last_label = -10;
-    for col in 0..WEEKS {
-        let first = start + col * 7;
-        if atoi(&day_text(first, "%d")) <= 7 && col - last_label >= 3 {
-            // a month starts in this week
-            draw_text(cr, layout, &day_text(first, "%b"), left + col as f64 * cell, 0.0, false);
-            last_label = col;
-        }
-        for row in 0..7 {
-            let day = first + row;
-            if day > c.today {
-                break;
+impl Chart {
+    fn draw_calendar(&self, cr: &cairo::Context, width: i32, layout: &pango::Layout) {
+        let left = label_width(layout);
+        let cell = calendar_cell(width as f64, left);
+        let start = self.calendar_start();
+        let top = self.max_day();
+        let mut last_label = -10;
+        for col in 0..WEEKS {
+            let first = start + col * 7;
+            if atoi(&day_text(first, "%d")) <= 7 && col - last_label >= 3 {
+                // a month starts in this week
+                draw_text(cr, layout, &day_text(first, "%b"), left + col as f64 * cell, 0.0, false);
+                last_label = col;
             }
-            day_color(cr, on_day(c, day), top);
-            cr.rectangle(left + col as f64 * cell, TOP_H + row as f64 * cell, cell - 2.0, cell - 2.0);
-            let _ = cr.fill();
+            for row in 0..7 {
+                let day = first + row;
+                if day > self.today {
+                    break;
+                }
+                day_color(cr, self.on_day(day), top);
+                cr.rectangle(left + col as f64 * cell, TOP_H + row as f64 * cell, cell - 2.0, cell - 2.0);
+                let _ = cr.fill();
+            }
+        }
+        for row in (0..7).step_by(2) {
+            // Monday, Wednesday, Friday, Sunday
+            draw_text(
+                cr,
+                layout,
+                &weekday_name(row, false),
+                0.0,
+                TOP_H + row as f64 * cell + (cell - 2.0) / 2.0 - 7.0,
+                false,
+            );
         }
     }
-    for row in (0..7).step_by(2) {
-        // Monday, Wednesday, Friday, Sunday
-        draw_text(
-            cr,
-            layout,
-            &weekday_name(row, false),
-            0.0,
-            TOP_H + row as f64 * cell + (cell - 2.0) / 2.0 - 7.0,
-            false,
-        );
-    }
-}
 
-fn calendar_tip(c: &Chart, width: i32, layout: &pango::Layout, x: i32, y: i32) -> Option<String> {
-    let left = label_width(layout);
-    let cell = calendar_cell(width as f64, left);
-    if (x as f64) < left || (y as f64) < TOP_H {
-        return None;
+    fn calendar_tip(&self, width: i32, layout: &pango::Layout, x: i32, y: i32) -> Option<String> {
+        let left = label_width(layout);
+        let cell = calendar_cell(width as f64, left);
+        if (x as f64) < left || (y as f64) < TOP_H {
+            return None;
+        }
+        let col = ((x as f64 - left) / cell) as i32;
+        let row = ((y as f64 - TOP_H) / cell) as i32;
+        if col >= WEEKS || row >= 7 {
+            return None;
+        }
+        let day = self.calendar_start() + col * 7 + row;
+        if day > self.today {
+            return None;
+        }
+        let n = self.on_day(day);
+        let date = day_text(day, "%a %Y-%m-%d");
+        // TRANSLATORS: tooltip of a day of the activity chart: commits, date
+        let format = ntr("%u commit on %s", "%u commits on %s", n as u64);
+        Some(text(printf(&format, &[Arg::U(n), Arg::S(date.as_bytes())])))
     }
-    let col = ((x as f64 - left) / cell) as i32;
-    let row = ((y as f64 - TOP_H) / cell) as i32;
-    if col >= WEEKS || row >= 7 {
-        return None;
-    }
-    let day = calendar_start(c) + col * 7 + row;
-    if day > c.today {
-        return None;
-    }
-    let n = on_day(c, day);
-    let date = day_text(day, "%a %Y-%m-%d");
-    // TRANSLATORS: tooltip of a day of the activity chart: commits, date
-    let format = ntr("%u commit on %s", "%u commits on %s", n as u64);
-    Some(text(printf(&format, &[Arg::U(n), Arg::S(date.as_bytes())])))
 }
 
 // --- Punch card
 
-fn draw_punch(c: &Chart, cr: &cairo::Context, width: i32, layout: &pango::Layout) {
-    let left = label_width(layout);
-    let col = max(4.0, (width as f64 - left) / 24.0);
-    let mut top = 0;
-    if let Some(s) = &c.stats {
-        for w in 0..7 {
-            for h in 0..24 {
-                top = max(top, s.punch[w][h]);
+impl Chart {
+    fn draw_punch(&self, cr: &cairo::Context, width: i32, layout: &pango::Layout) {
+        let left = label_width(layout);
+        let col = max(4.0, (width as f64 - left) / 24.0);
+        let mut top = 0;
+        if let Some(s) = &self.stats {
+            for w in 0..7 {
+                for h in 0..24 {
+                    top = max(top, s.punch[w][h]);
+                }
+            }
+        }
+        for h in (0..24).step_by(3) {
+            draw_text(cr, layout, &format!("{h:02}"), left + h as f64 * col + col / 2.0, 0.0, true);
+        }
+        let radius_max = min(col, PUNCH_ROW) / 2.0 - 1.0;
+        for w in 0..7usize {
+            draw_text(
+                cr,
+                layout,
+                &weekday_name(w as i32, false),
+                0.0,
+                TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0 - 8.0,
+                false,
+            );
+            for h in 0..24usize {
+                let n = self.stats.as_ref().map_or(0, |s| s.punch[w][h]);
+                let cx = left + h as f64 * col + col / 2.0;
+                let cy = TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0;
+                if n == 0 || top == 0 {
+                    set_color(cr, PAL_BG_INPUT, 1.0);
+                    cr.arc(cx, cy, 1.5, 0.0, 2.0 * G_PI);
+                } else {
+                    set_color(cr, PAL_ACCENT, 0.9);
+                    cr.arc(cx, cy, max(2.0, radius_max * (n as f64 / top as f64).sqrt()), 0.0, 2.0 * G_PI);
+                }
+                let _ = cr.fill();
             }
         }
     }
-    for h in (0..24).step_by(3) {
-        draw_text(cr, layout, &format!("{h:02}"), left + h as f64 * col + col / 2.0, 0.0, true);
-    }
-    let radius_max = min(col, PUNCH_ROW) / 2.0 - 1.0;
-    for w in 0..7usize {
-        draw_text(
-            cr,
-            layout,
-            &weekday_name(w as i32, false),
-            0.0,
-            TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0 - 8.0,
-            false,
-        );
-        for h in 0..24usize {
-            let n = c.stats.as_ref().map_or(0, |s| s.punch[w][h]);
-            let cx = left + h as f64 * col + col / 2.0;
-            let cy = TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0;
-            if n == 0 || top == 0 {
-                set_color(cr, PAL_BG_INPUT, 1.0);
-                cr.arc(cx, cy, 1.5, 0.0, 2.0 * G_PI);
-            } else {
-                set_color(cr, PAL_ACCENT, 0.9);
-                cr.arc(cx, cy, max(2.0, radius_max * (n as f64 / top as f64).sqrt()), 0.0, 2.0 * G_PI);
-            }
-            let _ = cr.fill();
-        }
-    }
-}
 
-fn punch_tip(c: &Chart, width: i32, layout: &pango::Layout, x: i32, y: i32) -> Option<String> {
-    let left = label_width(layout);
-    let col = max(4.0, (width as f64 - left) / 24.0);
-    let s = c.stats.as_ref()?;
-    if (x as f64) < left || (y as f64) < TOP_H {
-        return None;
+    fn punch_tip(&self, width: i32, layout: &pango::Layout, x: i32, y: i32) -> Option<String> {
+        let left = label_width(layout);
+        let col = max(4.0, (width as f64 - left) / 24.0);
+        let s = self.stats.as_ref()?;
+        if (x as f64) < left || (y as f64) < TOP_H {
+            return None;
+        }
+        let h = ((x as f64 - left) / col) as i32;
+        let w = ((y as f64 - TOP_H) / PUNCH_ROW) as i32;
+        if h >= 24 || w >= 7 {
+            return None;
+        }
+        let n = s.punch[w as usize][h as usize];
+        let name = weekday_name(w, true);
+        // TRANSLATORS: tooltip of the punch card: commits, day of the week, hours
+        let format = ntr("%u commit on %s, %02d:00–%02d:00", "%u commits on %s, %02d:00–%02d:00", n as u64);
+        Some(text(printf(&format, &[Arg::U(n), Arg::S(name.as_bytes()), Arg::D(h), Arg::D(h + 1)])))
     }
-    let h = ((x as f64 - left) / col) as i32;
-    let w = ((y as f64 - TOP_H) / PUNCH_ROW) as i32;
-    if h >= 24 || w >= 7 {
-        return None;
-    }
-    let n = s.punch[w as usize][h as usize];
-    let name = weekday_name(w, true);
-    // TRANSLATORS: tooltip of the punch card: commits, day of the week, hours
-    let format = ntr("%u commit on %s, %02d:00–%02d:00", "%u commits on %s, %02d:00–%02d:00", n as u64);
-    Some(text(printf(&format, &[Arg::U(n), Arg::S(name.as_bytes()), Arg::D(h), Arg::D(h + 1)])))
 }
 
 // --- Commits per month (or year)
@@ -319,113 +325,118 @@ fn months_tip_text(n: u32, when: &str) -> String {
     text(printf(&format, &[Arg::U(n), Arg::S(when.as_bytes())]))
 }
 
-fn fill_bars(c: &mut Chart) {
-    c.bars.clear();
-    let Some(s) = &c.stats else { return };
-    let months: &[u32] = &s.months;
-    if months.is_empty() {
-        return;
-    }
-    let by_year = months.len() as u32 > MONTHS_MAX;
-    let mut bars = Vec::new();
-    for (i, &n) in months.iter().enumerate() {
-        let month = s.first_month + i as i32;
-        let year = month / 12;
+impl Chart {
+    fn fill_bars(&mut self) {
+        self.bars.clear();
+        let Some(s) = &self.stats else { return };
+        let months: &[u32] = &s.months;
+        if months.is_empty() {
+            return;
+        }
+        let by_year = months.len() as u32 > MONTHS_MAX;
+        let mut bars = Vec::new();
+        for (i, &n) in months.iter().enumerate() {
+            let month = s.first_month + i as i32;
+            let year = month / 12;
+            if by_year {
+                if bars.is_empty() || i == 0 || month % 12 == 0 {
+                    bars.push(Bar { label: Some(year.to_string()), tip: String::new(), count: 0 });
+                }
+                let last = bars.len() - 1;
+                bars[last].count = bars[last].count.wrapping_add(n);
+                continue;
+            }
+            let label = (i == 0 || month % 12 == 0).then(|| year.to_string());
+            let when = format!("{}-{:02}", year, month % 12 + 1);
+            bars.push(Bar { label, tip: months_tip_text(n, &when), count: n });
+        }
         if by_year {
-            if bars.is_empty() || i == 0 || month % 12 == 0 {
-                bars.push(Bar { label: Some(year.to_string()), tip: String::new(), count: 0 });
+            for b in bars.iter_mut() {
+                b.tip = months_tip_text(b.count, b.label.as_deref().unwrap_or_default());
             }
-            let last = bars.len() - 1;
-            bars[last].count = bars[last].count.wrapping_add(n);
-            continue;
         }
-        let label = (i == 0 || month % 12 == 0).then(|| year.to_string());
-        let when = format!("{}-{:02}", year, month % 12 + 1);
-        bars.push(Bar { label, tip: months_tip_text(n, &when), count: n });
+        self.bars = bars;
     }
-    if by_year {
-        for b in bars.iter_mut() {
-            b.tip = months_tip_text(b.count, b.label.as_deref().unwrap_or_default());
-        }
-    }
-    c.bars = bars;
-}
 
-fn draw_months(c: &Chart, cr: &cairo::Context, width: i32, layout: &pango::Layout) {
-    let n = c.bars.len() as u32;
-    if n == 0 {
-        return;
-    }
-    let mut top = 0;
-    for b in &c.bars {
-        top = max(top, b.count);
-    }
-    let slot = min(width as f64 / n as f64, MONTHS_MAX_SLOT); // a few months: narrow bars on the left
-    let gap = if slot > 6.0 { 1.0 } else { 0.0 };
-    let mut last_label = -1000.0;
-    set_color(cr, PAL_BORDER, 1.0);
-    cr.rectangle(0.0, MONTHS_H, width as f64, 1.0);
-    let _ = cr.fill();
-    for (i, b) in c.bars.iter().enumerate() {
-        let i = i as f64;
-        let h = if b.count == 0 || top == 0 { 0.0 } else { max(1.0, (MONTHS_H - 4.0) * b.count as f64 / top as f64) };
-        set_color(cr, PAL_ACCENT, 0.85);
-        cr.rectangle(i * slot + gap, MONTHS_H - h, max(1.0, slot - 2.0 * gap), h);
+    fn draw_months(&self, cr: &cairo::Context, width: i32, layout: &pango::Layout) {
+        let n = self.bars.len() as u32;
+        if n == 0 {
+            return;
+        }
+        let mut top = 0;
+        for b in &self.bars {
+            top = max(top, b.count);
+        }
+        let slot = min(width as f64 / n as f64, MONTHS_MAX_SLOT); // a few months: narrow bars on the left
+        let gap = if slot > 6.0 { 1.0 } else { 0.0 };
+        let mut last_label = -1000.0;
+        set_color(cr, PAL_BORDER, 1.0);
+        cr.rectangle(0.0, MONTHS_H, width as f64, 1.0);
         let _ = cr.fill();
-        if let Some(label) = &b.label {
-            if i * slot - last_label >= text_width(layout, label) as f64 + 8.0 {
-                draw_text(cr, layout, label, i * slot, MONTHS_H + 2.0, false);
-                last_label = i * slot;
+        for (i, b) in self.bars.iter().enumerate() {
+            let i = i as f64;
+            let h =
+                if b.count == 0 || top == 0 { 0.0 } else { max(1.0, (MONTHS_H - 4.0) * b.count as f64 / top as f64) };
+            set_color(cr, PAL_ACCENT, 0.85);
+            cr.rectangle(i * slot + gap, MONTHS_H - h, max(1.0, slot - 2.0 * gap), h);
+            let _ = cr.fill();
+            if let Some(label) = &b.label {
+                if i * slot - last_label >= text_width(layout, label) as f64 + 8.0 {
+                    draw_text(cr, layout, label, i * slot, MONTHS_H + 2.0, false);
+                    last_label = i * slot;
+                }
             }
         }
     }
-}
 
-fn months_tip(c: &Chart, width: i32, x: i32, y: i32) -> Option<String> {
-    if c.bars.is_empty() || y as f64 > MONTHS_H {
-        return None;
+    fn months_tip(&self, width: i32, x: i32, y: i32) -> Option<String> {
+        if self.bars.is_empty() || y as f64 > MONTHS_H {
+            return None;
+        }
+        let f = x as f64 / min(width as f64 / self.bars.len() as f64, MONTHS_MAX_SLOT);
+        // a whole slot or more left of the first bar: none
+        let i = f as u32;
+        if f <= -1.0 || i as usize >= self.bars.len() {
+            return None;
+        }
+        Some(self.bars[i as usize].tip.clone())
     }
-    let f = x as f64 / min(width as f64 / c.bars.len() as f64, MONTHS_MAX_SLOT);
-    // a whole slot or more left of the first bar: none
-    let i = f as u32;
-    if f <= -1.0 || i as usize >= c.bars.len() {
-        return None;
-    }
-    Some(c.bars[i as usize].tip.clone())
 }
 
 // --- The drawing area
 
-fn on_draw(chart: &GitStatsChart, cr: &cairo::Context, width: i32) {
-    let layout = chart.create_pango_layout(None);
-    let c = chart.imp().chart.borrow();
-    match c.kind {
-        GitChart::Calendar => draw_calendar(&c, cr, width, &layout),
-        GitChart::Punch => draw_punch(&c, cr, width, &layout),
-        GitChart::Months => draw_months(&c, cr, width, &layout),
-    }
-}
-
-fn on_query_tooltip(chart: &GitStatsChart, x: i32, y: i32, keyboard: bool, tooltip: &gtk4::Tooltip) -> bool {
-    if keyboard {
-        return false;
-    }
-    let width = chart.width();
-    let layout = chart.create_pango_layout(None);
-    let tip = {
-        let c = chart.imp().chart.borrow();
+impl GitStatsChart {
+    fn on_draw(&self, cr: &cairo::Context, width: i32) {
+        let layout = self.create_pango_layout(None);
+        let c = self.imp().chart.borrow();
         match c.kind {
-            GitChart::Calendar => calendar_tip(&c, width, &layout, x, y),
-            GitChart::Punch => punch_tip(&c, width, &layout, x, y),
-            _ => months_tip(&c, width, x, y),
+            GitChart::Calendar => c.draw_calendar(cr, width, &layout),
+            GitChart::Punch => c.draw_punch(cr, width, &layout),
+            GitChart::Months => c.draw_months(cr, width, &layout),
         }
-    };
-    match tip {
-        Some(tip) => {
-            tooltip.set_text(Some(&tip));
-            true
+    }
+
+    fn on_query_tooltip(&self, x: i32, y: i32, keyboard: bool, tooltip: &gtk4::Tooltip) -> bool {
+        if keyboard {
+            return false;
         }
-        None => false,
+        let width = self.width();
+        let layout = self.create_pango_layout(None);
+        let tip = {
+            let c = self.imp().chart.borrow();
+            match c.kind {
+                GitChart::Calendar => c.calendar_tip(width, &layout, x, y),
+                GitChart::Punch => c.punch_tip(width, &layout, x, y),
+                _ => c.months_tip(width, x, y),
+            }
+        };
+        match tip {
+            Some(tip) => {
+                tooltip.set_text(Some(&tip));
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -443,12 +454,12 @@ pub fn git_stats_chart_new(kind: GitChart) -> GitStatsChart {
     chart.set_content_height(height);
     chart.set_draw_func(|area, cr, width, _height| {
         if let Some(chart) = area.downcast_ref::<GitStatsChart>() {
-            on_draw(chart, cr, width);
+            chart.on_draw(cr, width);
         }
     });
     chart.set_has_tooltip(true);
     chart.connect_query_tooltip(|w, x, y, keyboard, tooltip| {
-        w.downcast_ref::<GitStatsChart>().is_some_and(|c| on_query_tooltip(c, x, y, keyboard, tooltip))
+        w.downcast_ref::<GitStatsChart>().is_some_and(|c| c.on_query_tooltip(x, y, keyboard, tooltip))
     });
     chart
 }
@@ -462,7 +473,7 @@ pub fn git_stats_chart_set(chart: &gtk4::Widget, stats: Option<&GitStats>) {
         c.stats = stats.cloned();
         c.today = today_here();
         if c.kind == GitChart::Months {
-            fill_bars(&mut c);
+            c.fill_bars();
         }
     }
     chart.queue_draw();

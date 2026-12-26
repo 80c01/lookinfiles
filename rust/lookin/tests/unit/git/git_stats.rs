@@ -15,7 +15,7 @@ pub const SUITE: Suite = Suite {
 const MON_2026_11_16_UTC: i64 = 1794787200;
 
 fn add_one(s: &mut GitStats, time: i64, offset: i32, who: &str) {
-    git_stats_add(s, time, offset, who.as_bytes());
+    s.add(time, offset, who.as_bytes());
 }
 
 fn days() {
@@ -46,7 +46,7 @@ fn add() {
     add_one(s, sunday, 120, "Bob");
     add_one(s, sunday, 0, "Bob");
     {
-        git_stats_finish(s);
+        s.finish();
         let st = &*s;
         assert_eq!(st.commits, 5);
         assert_eq!(st.first, sunday);
@@ -62,8 +62,8 @@ fn add() {
         assert_eq!(month(s, 1), 0);
         assert_eq!(month(s, 2), 2);
         let monday = git_stats_day_of(MON_2026_11_16_UTC, 0);
-        assert_eq!(git_stats_on_day(s, monday), 2);
-        assert_eq!(git_stats_on_day(s, monday + 1), 0);
+        assert_eq!(s.on_day(monday), 2);
+        assert_eq!(s.on_day(monday + 1), 0);
         // Bob first: more commits
         assert_eq!(st.authors.len(), 2);
         let bob = &st.authors[0];

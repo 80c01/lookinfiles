@@ -106,9 +106,9 @@ impl GitFilter {
             Verdict::All // nothing listed below: all ignored
         }
     }
-}
 
-/// Filter the scan by filter
-pub fn git_filter_apply(filter: GitFilter, scan: &mut DiskScan) {
-    scan.set_filter(Some(Box::new(move |rel, dir| filter.check(rel, dir))));
+    /// Filter the scan by filter
+    pub fn apply(self, scan: &mut DiskScan) {
+        scan.set_filter(Some(Box::new(move |rel, dir| self.check(rel, dir))));
+    }
 }

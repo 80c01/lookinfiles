@@ -412,16 +412,18 @@ pub struct GitBranchInfo {
     pub is_remote: bool,
 }
 
-/// The current branch first, then the local ones, then by name (any case)
-fn compare_branches(ba: &GitBranchInfo, bb: &GitBranchInfo) -> std::cmp::Ordering {
-    use std::cmp::Ordering::*;
-    if ba.is_head != bb.is_head {
-        return if ba.is_head { Less } else { Greater };
+impl GitBranchInfo {
+    /// The current branch first, then the local ones, then by name (any case)
+    fn compare(&self, bb: &GitBranchInfo) -> std::cmp::Ordering {
+        use std::cmp::Ordering::*;
+        if self.is_head != bb.is_head {
+            return if self.is_head { Less } else { Greater };
+        }
+        if self.is_remote != bb.is_remote {
+            return if self.is_remote { Greater } else { Less };
+        }
+        glib::ascii_casecmp(self.name.as_bytes(), bb.name.as_bytes())
     }
-    if ba.is_remote != bb.is_remote {
-        return if ba.is_remote { Greater } else { Less };
-    }
-    glib::ascii_casecmp(ba.name.as_bytes(), bb.name.as_bytes())
 }
 
 fn branch_info(name: &[u8], is_head: bool, is_remote: bool) -> GitBranchInfo {
@@ -439,7 +441,7 @@ pub fn git_list_branches(dir: &[u8]) -> Option<Vec<GitBranchInfo>> {
     let d = Some(glib::until_nul(dir)).filter(|d| !d.is_empty())?;
     let repo = open_repo_of(d)?;
     let mut branches = list_branches(&repo);
-    branches.sort_by(compare_branches);
+    branches.sort_by(GitBranchInfo::compare);
     Some(branches)
 }
 

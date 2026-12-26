@@ -26,7 +26,7 @@ use crate::core::remote_path;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ntr, tr};
 use crate::git::git_filter::FilterMode;
-use crate::git::git_filter::{git_filter_apply, GitFilter};
+use crate::git::git_filter::GitFilter;
 use crate::git::git_space::{git_space_compute, GitSpace};
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -346,7 +346,7 @@ fn show_folder(dt: &DiskUsageTab, folder: &DiskFolder, select: Option<&[u8]>) {
 fn scan_thread(job: &mut ScanJob, cancel: &gio::Cancellable) {
     if job.mode != FilterMode::None {
         if let Some(filter) = GitFilter::new(job.scan.root_path(), job.mode, Some(cancel)) {
-            git_filter_apply(filter, &mut job.scan);
+            filter.apply(&mut job.scan);
             job.filtered = true;
         }
         job.dropped = !job.filtered && !cancel.is_cancelled();

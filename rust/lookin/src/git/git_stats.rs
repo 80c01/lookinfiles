@@ -37,7 +37,7 @@ pub struct GitStats {
     pub months: Vec<u32>,
     /// Commits by day (git_stats_day_of())
     pub days: HashMap<i32, u32>,
-    /// Most commits first after git_stats_finish()
+    /// Most commits first after GitStats::finish()
     pub authors: Vec<GitAuthorStats>,
     /// Index in authors by name
     by_author: HashMap<Vec<u8>, usize>,
@@ -59,9 +59,11 @@ pub fn git_stats_weekday(day: i32) -> i32 {
     (day as i64 + 3).rem_euclid(7) as i32 // 1970-01-01 was a Thursday
 }
 
-/// The commits of a day (git_stats_day_of())
-pub fn git_stats_on_day(s: &GitStats, day: i32) -> u32 {
-    s.days.get(&day).copied().unwrap_or(0)
+impl GitStats {
+    /// The commits of a day (git_stats_day_of())
+    pub fn on_day(&self, day: i32) -> u32 {
+        self.days.get(&day).copied().unwrap_or(0)
+    }
 }
 
 /// Year, month (1..12) of a day number (proleptic Gregorian calendar)
@@ -80,61 +82,64 @@ fn civil_from_days(z: i64) -> (i64, i64) {
 const MIN_TIME: i64 = -62135596800;
 const MAX_TIME: i64 = 253402300799;
 
-/// Count one commit in month (year * 12 + month - 1), growing the months
-/// array on either side
-fn add_month(s: &mut GitStats, month: i32) {
-    let months = &mut s.months;
-    if months.is_empty() {
-        s.first_month = month;
-        months.resize(1, 0);
-    } else if month < s.first_month {
-        let before = (s.first_month - month) as usize;
-        months.splice(0..0, std::iter::repeat_n(0, before));
-        s.first_month = month;
-    } else if (month - s.first_month) as usize >= months.len() {
-        months.resize((month - s.first_month) as usize + 1, 0);
-    }
-    months[(month - s.first_month) as usize] += 1;
-}
-
-/// Count a commit made at time, offset_minutes from UTC, by author ("": an
-/// unknown one); a time past the years 1 to 9999 is left out
-pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: i32, author: &[u8]) {
-    let Some(local) = time.checked_add(offset_minutes as i64 * 60).filter(|t| (MIN_TIME..=MAX_TIME).contains(t)) else {
-        return;
-    };
-    let day = local.div_euclid(86400);
-    let weekday = (day + 3).rem_euclid(7) as usize; // 0: Monday
-    let hour = (local.rem_euclid(86400) / 3600) as usize;
-    let (year, month) = civil_from_days(day);
-    let month = (year * 12 + month - 1) as i32;
-
-    s.commits += 1;
-    if s.commits == 1 || time < s.first {
-        s.first = time;
-    }
-    if s.commits == 1 || time > s.last {
-        s.last = time;
-    }
-    s.punch[weekday][hour] += 1;
-    add_month(s, month);
-    let count = s.days.entry(git_stats_day_of(time, offset_minutes)).or_insert(0);
-    *count = count.wrapping_add(1);
-
-    let author = glib::until_nul(author);
-    let name: &[u8] = if author.is_empty() { b"?" } else { author };
-    let i = match s.by_author.get(name) {
-        Some(&i) => i,
-        None => {
-            s.authors.push(GitAuthorStats { name: glib::lossy(name), commits: 0, first: time, last: time });
-            s.by_author.insert(name.to_vec(), s.authors.len() - 1);
-            s.authors.len() - 1
+impl GitStats {
+    /// Count one commit in month (year * 12 + month - 1), growing the months
+    /// array on either side
+    fn add_month(&mut self, month: i32) {
+        let months = &mut self.months;
+        if months.is_empty() {
+            self.first_month = month;
+            months.resize(1, 0);
+        } else if month < self.first_month {
+            let before = (self.first_month - month) as usize;
+            months.splice(0..0, std::iter::repeat_n(0, before));
+            self.first_month = month;
+        } else if (month - self.first_month) as usize >= months.len() {
+            months.resize((month - self.first_month) as usize + 1, 0);
         }
-    };
-    let a = &mut s.authors[i];
-    a.commits += 1;
-    a.first = a.first.min(time);
-    a.last = a.last.max(time);
+        months[(month - self.first_month) as usize] += 1;
+    }
+
+    /// Count a commit made at time, offset_minutes from UTC, by author ("": an
+    /// unknown one); a time past the years 1 to 9999 is left out
+    pub fn add(&mut self, time: i64, offset_minutes: i32, author: &[u8]) {
+        let Some(local) = time.checked_add(offset_minutes as i64 * 60).filter(|t| (MIN_TIME..=MAX_TIME).contains(t))
+        else {
+            return;
+        };
+        let day = local.div_euclid(86400);
+        let weekday = (day + 3).rem_euclid(7) as usize; // 0: Monday
+        let hour = (local.rem_euclid(86400) / 3600) as usize;
+        let (year, month) = civil_from_days(day);
+        let month = (year * 12 + month - 1) as i32;
+
+        self.commits += 1;
+        if self.commits == 1 || time < self.first {
+            self.first = time;
+        }
+        if self.commits == 1 || time > self.last {
+            self.last = time;
+        }
+        self.punch[weekday][hour] += 1;
+        self.add_month(month);
+        let count = self.days.entry(git_stats_day_of(time, offset_minutes)).or_insert(0);
+        *count = count.wrapping_add(1);
+
+        let author = glib::until_nul(author);
+        let name: &[u8] = if author.is_empty() { b"?" } else { author };
+        let i = match self.by_author.get(name) {
+            Some(&i) => i,
+            None => {
+                self.authors.push(GitAuthorStats { name: glib::lossy(name), commits: 0, first: time, last: time });
+                self.by_author.insert(name.to_vec(), self.authors.len() - 1);
+                self.authors.len() - 1
+            }
+        };
+        let a = &mut self.authors[i];
+        a.commits += 1;
+        a.first = a.first.min(time);
+        a.last = a.last.max(time);
+    }
 }
 
 /// g_utf8_collate() of two names
@@ -142,15 +147,19 @@ fn collate(a: &str, b: &str) -> std::cmp::Ordering {
     glib::utf8_collate(a.as_bytes(), b.as_bytes()).cmp(&0)
 }
 
-/// Most commits first, then by name
-fn by_commits(a: &GitAuthorStats, b: &GitAuthorStats) -> std::cmp::Ordering {
-    b.commits.cmp(&a.commits).then_with(|| collate(&a.name, &b.name))
+impl GitAuthorStats {
+    /// Most commits first, then by name
+    fn by_commits(&self, b: &GitAuthorStats) -> std::cmp::Ordering {
+        b.commits.cmp(&self.commits).then_with(|| collate(&self.name, &b.name))
+    }
 }
 
-/// The authors sorted, most commits first (after the last git_stats_add())
-pub fn git_stats_finish(s: &mut GitStats) {
-    s.authors.sort_by(by_commits);
-    s.by_author = s.authors.iter().enumerate().map(|(i, a)| (a.name.as_bytes().to_vec(), i)).collect();
+impl GitStats {
+    /// The authors sorted, most commits first (after the last GitStats::add())
+    pub fn finish(&mut self) {
+        self.authors.sort_by(GitAuthorStats::by_commits);
+        self.by_author = self.authors.iter().enumerate().map(|(i, a)| (a.name.as_bytes().to_vec(), i)).collect();
+    }
 }
 
 /// The statistics of the commits of HEAD in the work tree at root; None if
@@ -164,7 +173,7 @@ pub fn git_stats_read(root: &[u8], cancellable: Option<&gio::Cancellable>) -> Op
     if !complete || cancelled() {
         return None;
     }
-    git_stats_finish(&mut s);
+    s.finish();
     Some(s)
 }
 
@@ -185,7 +194,7 @@ fn walk(repo: &git2::Repository, s: &mut GitStats, cancelled: &dyn Fn() -> bool)
             let Ok(c) = repo.find_commit(oid) else { continue };
             let who = c.author();
             let name = glib::make_valid(who.name_bytes());
-            git_stats_add(s, who.when().seconds(), who.when().offset_minutes(), &name);
+            s.add(who.when().seconds(), who.when().offset_minutes(), &name);
         }
     }
     complete

@@ -24,7 +24,7 @@ fn key(list: &gtk4::ListView, keyval: i32, mods: u32) -> bool {
 }
 
 fn set_root(v: &GitStashView, root: &std::path::Path) {
-    git_stash_view_set_root(v, Some(root.to_str().unwrap().as_bytes()));
+    v.set_root(Some(root.to_str().unwrap().as_bytes()));
 }
 
 fn n_items(sel: &gtk4::SingleSelection) -> u32 {
@@ -51,7 +51,7 @@ fn view() {
     std::fs::create_dir_all(&none).unwrap();
     let app = crate::support::app::app_new();
     let v = git_stash_view_new(app);
-    let w = &git_stash_view_widget(&v);
+    let w = &v.widget();
     w.set_size_request(700, 600);
     let win = window(w);
     app.window.set(Some(win.upcast_ref()));
@@ -93,7 +93,7 @@ fn view() {
     assert!(gv::wait_label(w, "No stash and no tag in this repository"));
     set_root(&v, &none);
     assert!(gv::wait_label(w, "The stashes and tags of this repository cannot be read."));
-    git_stash_view_cancel(&v);
+    v.cancel();
     win.destroy();
     gv::spin(50);
     app_events_free(app);

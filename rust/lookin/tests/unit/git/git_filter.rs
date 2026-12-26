@@ -5,7 +5,7 @@ use crate::support::git_repo_fixture::{drop_repo, make_repo, tmp_dir};
 use crate::support::Suite;
 use lookin::core::disk_scan::{DiskNode, DiskScan};
 use lookin::git::git_filter::FilterMode;
-use lookin::git::git_filter::{git_filter_apply, GitFilter};
+use lookin::git::git_filter::GitFilter;
 
 pub const SUITE: Suite = Suite {
     name: "git_filter",
@@ -31,7 +31,7 @@ fn has_file(scan: &DiskScan, names: &[&str], file: &str) -> bool {
 fn filtered_scan(rel: &str, mode: FilterMode) -> DiskScan {
     let root = tmp_dir().join(rel).to_str().unwrap().to_owned();
     let mut scan = DiskScan::new(root.as_bytes(), true);
-    git_filter_apply(GitFilter::new(root.as_bytes(), mode, None).expect("a filter"), &mut scan);
+    GitFilter::new(root.as_bytes(), mode, None).expect("a filter").apply(&mut scan);
     scan.run(None);
     scan
 }

@@ -13,23 +13,13 @@ use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::view_modes::SidebarView;
 use crate::gettext::tr;
-use crate::git::git_changes::{
-    git_changes_cancel, git_changes_new, git_changes_set_root, git_changes_set_written, git_changes_widget, GitChanges,
-};
-use crate::git::git_history::{
-    git_history_cancel, git_history_new, git_history_set_path, git_history_set_root, git_history_widget, GitHistory,
-};
+use crate::git::git_changes::{git_changes_new, GitChanges};
+use crate::git::git_history::{git_history_new, GitHistory};
 use crate::git::git_mirror::{git_mirror_root, git_mirror_sync};
 use crate::git::git_remote::git_remote_top;
-use crate::git::git_repo_view::{
-    git_repo_view_cancel, git_repo_view_new, git_repo_view_set_root, git_repo_view_widget, GitRepoView,
-};
-use crate::git::git_stash_view::{
-    git_stash_view_cancel, git_stash_view_new, git_stash_view_set_root, git_stash_view_widget, GitStashView,
-};
-use crate::git::git_stats_view::{
-    git_stats_view_cancel, git_stats_view_new, git_stats_view_set_root, git_stats_view_widget, GitStatsView,
-};
+use crate::git::git_repo_view::{git_repo_view_new, GitRepoView};
+use crate::git::git_stash_view::{git_stash_view_new, GitStashView};
+use crate::git::git_stats_view::{git_stats_view_new, GitStatsView};
 use crate::git::git_utils::{find_git_root, git_relative_path};
 use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
@@ -128,58 +118,60 @@ fn on_remote_synced(app: App, serial: u32, r: RemoteSync) {
     }
     g.state.borrow_mut().remote_top = if r.mirror.is_none() { None } else { r.top };
     g.page.set_visible(r.mirror.is_some());
-    set_views(&g, r.mirror.as_deref(), true);
+    g.set_views(r.mirror.as_deref(), true);
 }
 
-/// Show the repository of dir, a remote machine's folder: its .git copied
-/// first (only what changed after the first time)
-fn update_remote(g: &GitTab, dir: &[u8], reload: bool) {
-    let same = g.state.borrow().remote_dir.as_deref() == Some(dir);
-    if !reload && same {
-        // the same: the history read again on reload only
-        let top = g.state.borrow().remote_top.clone();
-        if top.is_some() {
-            git_changes_set_root(&g.changes, top.as_deref()); // the changes, each time
+impl GitTab {
+    /// Show the repository of dir, a remote machine's folder: its .git copied
+    /// first (only what changed after the first time)
+    fn update_remote(&self, dir: &[u8], reload: bool) {
+        let same = self.state.borrow().remote_dir.as_deref() == Some(dir);
+        if !reload && same {
+            // the same: the history read again on reload only
+            let top = self.state.borrow().remote_top.clone();
+            if top.is_some() {
+                self.changes.set_root(top.as_deref()); // the changes, each time
+            }
+            return;
         }
-        return;
+        let serial = {
+            let mut st = self.state.borrow_mut();
+            st.remote_dir = Some(dir.to_vec());
+            st.remote_serial = st.remote_serial.wrapping_add(1);
+            st.remote_serial
+        };
+        let app = self.app;
+        let dir = dir.to_vec();
+        let job = gio::spawn_blocking(move || remote_sync(&dir));
+        glib::MainContext::default().spawn_local(async move {
+            if let Ok(r) = job.await {
+                on_remote_synced(app, serial, r);
+            }
+        });
     }
-    let serial = {
-        let mut st = g.state.borrow_mut();
-        st.remote_dir = Some(dir.to_vec());
-        st.remote_serial = st.remote_serial.wrapping_add(1);
-        st.remote_serial
-    };
-    let app = g.app;
-    let dir = dir.to_vec();
-    let job = gio::spawn_blocking(move || remote_sync(&dir));
-    glib::MainContext::default().spawn_local(async move {
-        if let Ok(r) = job.await {
-            on_remote_synced(app, serial, r);
-        }
-    });
-}
 
-/// The views on the repository at root (None: none); for a remote machine,
-/// root is the copy of its .git (git_mirror)
-fn set_views(g: &GitTab, root: Option<&[u8]>, reload: bool) {
-    // Files may have changed with each update: the Changes view reads again
-    // (on a remote machine, the work tree there: git run on it)
-    let changes_root = {
-        let mut st = g.state.borrow_mut();
-        st.current_root = root.map(<[u8]>::to_vec);
-        if st.remote_dir.is_none() {
-            root.map(<[u8]>::to_vec)
-        } else if root.is_none() {
-            None
-        } else {
-            st.remote_top.clone()
-        }
-    };
-    git_changes_set_root(&g.changes, changes_root.as_deref());
-    git_history_set_root(&g.history, root, reload);
-    git_stats_view_set_root(&g.stats, root, reload);
-    git_repo_view_set_root(&g.repo, root, reload);
-    git_stash_view_set_root(&g.stash_tags, root);
+    /// The views on the repository at root (None: none); for a remote machine,
+    /// root is the copy of its .git (git_mirror)
+    fn set_views(&self, root: Option<&[u8]>, reload: bool) {
+        // Files may have changed with each update: the Changes view reads again
+        // (on a remote machine, the work tree there: git run on it)
+        let changes_root = {
+            let mut st = self.state.borrow_mut();
+            st.current_root = root.map(<[u8]>::to_vec);
+            if st.remote_dir.is_none() {
+                root.map(<[u8]>::to_vec)
+            } else if root.is_none() {
+                None
+            } else {
+                st.remote_top.clone()
+            }
+        };
+        self.changes.set_root(changes_root.as_deref());
+        self.history.set_root(root, reload);
+        self.stats.set_root(root, reload);
+        self.repo.set_root(root, reload);
+        self.stash_tags.set_root(root);
+    }
 }
 
 /// Show the repository holding dir; reload: read it again even when the
@@ -195,7 +187,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
     }
 
     if let Some(dir) = dir.filter(|d| vfs_is_remote(d)) {
-        update_remote(&g, dir, reload);
+        g.update_remote(dir, reload);
         return;
     }
     {
@@ -206,7 +198,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
     }
     let root = find_git_root(dir.unwrap_or_default());
     g.page.set_visible(root.is_some());
-    set_views(&g, root.as_deref(), reload);
+    g.set_views(root.as_deref(), reload);
 }
 
 /// Reload the history of the current repository (after .git changed)
@@ -296,19 +288,13 @@ pub fn git_tab_init(app: App) {
     });
     // A commit or a write in the Changes view: the history and the other
     // views read again (a remote machine has no watch of its .git)
-    git_changes_set_written(&changes, move || git_tab_reload(app));
+    changes.set_written(move || git_tab_reload(app));
     let history = git_history_new(app);
     let stats = git_stats_view_new();
     let repo = git_repo_view_new(app);
     let stash_tags = git_stash_view_new(app);
 
-    let views = [
-        git_changes_widget(&changes),
-        git_history_widget(&history),
-        git_stats_view_widget(&stats),
-        git_repo_view_widget(&repo),
-        git_stash_view_widget(&stash_tags),
-    ];
+    let views = [changes.widget(), history.widget(), stats.widget(), repo.widget(), stash_tags.widget()];
     for (i, w) in views.iter().enumerate() {
         stack.add_named(w, Some(VIEW_NAMES[i]));
     }
@@ -354,16 +340,18 @@ pub fn git_tab_init(app: App) {
     update_root(app, app.base_dir_bytes().as_deref(), false);
 }
 
-/// The Git tab in front of its notebook, on the History view, with the
-/// focus in it
-fn show_history_view(g: &GitTab) {
-    g.buttons[GIT_VIEW_HISTORY].set_active(true);
-    if let Some(nb) = g.page.ancestor(gtk4::Notebook::static_type()).and_downcast::<gtk4::Notebook>() {
-        if let Some(num) = nb.page_num(&g.page) {
-            nb.set_current_page(Some(num));
+impl GitTab {
+    /// The Git tab in front of its notebook, on the History view, with the
+    /// focus in it
+    fn show_history_view(&self) {
+        self.buttons[GIT_VIEW_HISTORY].set_active(true);
+        if let Some(nb) = self.page.ancestor(gtk4::Notebook::static_type()).and_downcast::<gtk4::Notebook>() {
+            if let Some(num) = nb.page_num(&self.page) {
+                nb.set_current_page(Some(num));
+            }
         }
+        focus_page(self.app, &self.page);
     }
-    focus_page(g.app, &g.page);
 }
 
 /// The History view of the Git tab in front, with only the commits that
@@ -384,16 +372,16 @@ pub fn git_tab_show_history(app: App, path: &[u8]) {
         if n == 0 || !g.page.get_visible() || !full.starts_with(&top) || (after != 0 && after != b'/') {
             notice(app, not_here.as_bytes());
         } else {
-            git_history_set_path(&g.history, if after == b'/' { Some(&full[n + 1..]) } else { None });
-            show_history_view(&g);
+            g.history.set_path(if after == b'/' { Some(&full[n + 1..]) } else { None });
+            g.show_history_view();
         }
         return;
     }
     let start = if crate::glib::path_from_bytes(&full).is_dir() { full.clone() } else { crate::glib::dirname(&full) };
     match (find_git_root(&start), git_relative_path(&full)) {
         (Some(root), Some(rel)) if g.page.get_visible() && current_root.as_deref() == Some(root.as_slice()) => {
-            git_history_set_path(&g.history, if rel == b"." { None } else { Some(&rel) });
-            show_history_view(&g);
+            g.history.set_path(if rel == b"." { None } else { Some(&rel) });
+            g.show_history_view();
         }
         // The Git tab shows the repository of the current folder only
         _ => notice(app, not_here.as_bytes()),
@@ -410,11 +398,11 @@ pub fn git_tab_cleanup(app: App) {
     let Some(g) = tab_of(app) else { return };
     // The views stay with their widgets until the window goes; their reads
     // stop now
-    git_changes_cancel(&g.changes);
-    git_history_cancel(&g.history);
-    git_stats_view_cancel(&g.stats);
-    git_repo_view_cancel(&g.repo);
-    git_stash_view_cancel(&g.stash_tags);
+    g.changes.cancel();
+    g.history.cancel();
+    g.stats.cancel();
+    g.repo.cancel();
+    g.stash_tags.cancel();
     drop(g);
     drop(app.ext.take::<RefCell<Option<Rc<GitTab>>>>());
 }

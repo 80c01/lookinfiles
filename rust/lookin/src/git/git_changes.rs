@@ -21,18 +21,13 @@ use crate::gettext::{ntr, tr};
 use crate::git::git_changes_rows::{
     clear_status, ensure_css, fold, row_labels, row_setup, show_file_row, show_group_row, show_group_title,
 };
-use crate::git::git_commit_box::{
-    git_commit_box_focus, git_commit_box_new, git_commit_box_set_root, git_commit_box_set_staged,
-    git_commit_box_show_error, git_commit_box_widget, GitCommitBox,
-};
+use crate::git::git_commit_box::{git_commit_box_new, GitCommitBox};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stage::git_write_async;
 use crate::git::git_stage::GitWrite;
 use crate::git::git_worktree::ChangeGroup;
 use crate::git::git_worktree::GIT_CHANGE_GROUPS;
-use crate::git::git_worktree::{
-    git_change_group_title, git_change_patch, git_count_changes, git_read_changes, GitChange,
-};
+use crate::git::git_worktree::{git_change_patch, git_count_changes, git_read_changes, GitChange};
 use crate::git::git_worktree_remote::{git_remote_change_patch, git_remote_count_changes, git_remote_read_changes};
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
@@ -77,8 +72,10 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn group_title(group: ChangeGroup) -> String {
-    git_change_group_title(group).to_string()
+impl ChangeGroup {
+    fn label(self) -> String {
+        self.title().to_string()
+    }
 }
 
 fn emit(app: App, event: AppEvent) {
@@ -222,9 +219,9 @@ impl Inner {
         self.summary_label.set_visible(text.is_some());
     }
 
-    /// git_commit_box_show_error() of the commit box
+    /// GitCommitBox::show_error() of the commit box
     fn show_commit_error(&self, text: Option<&str>) {
-        git_commit_box_show_error(&self.commit_box, text);
+        self.commit_box.show_error(text);
     }
 
     /// The row to select after a read: the file selected before if still
@@ -342,30 +339,32 @@ fn merge_files(group: &glib::BoxedAnyObject, fresh: &glib::BoxedAnyObject) {
     old.splice(start, n - start - end, &rows);
 }
 
-/// Above the patch: the file and its group, with its old name when renamed
-fn show_file_header(inner: &Inner, ch: &GitChange) {
-    let group = git_change_group_title(ch.group).as_bytes();
-    let text = match &ch.old_path {
-        // TRANSLATORS: above the patch of a renamed file: old name, new name, group
-        // ("Staged")
-        Some(old) => printf_strs(&tr("%s → %s  •  %s"), &[old, &ch.path, group]),
-        // TRANSLATORS: above the patch of a file: its path, its group ("Staged")
-        None => printf_strs(&tr("%s  •  %s"), &[&ch.path, group]),
-    };
-    inner.header_label.set_text(&lossy(&text));
-}
-
-fn on_patch_ready(inner: &Inner, patch: Option<Vec<u8>>) {
-    if patch.is_some() && patch == inner.state.borrow().shown_patch {
-        return; // scroll kept
+impl Inner {
+    /// Above the patch: the file and its group, with its old name when renamed
+    fn show_file_header(&self, ch: &GitChange) {
+        let group = ch.group.title().as_bytes();
+        let text = match &ch.old_path {
+            // TRANSLATORS: above the patch of a renamed file: old name, new name, group
+            // ("Staged")
+            Some(old) => printf_strs(&tr("%s → %s  •  %s"), &[old, &ch.path, group]),
+            // TRANSLATORS: above the patch of a file: its path, its group ("Staged")
+            None => printf_strs(&tr("%s  •  %s"), &[&ch.path, group]),
+        };
+        self.header_label.set_text(&lossy(&text));
     }
-    inner.state.borrow_mut().shown_patch = None;
-    match patch {
-        None => inner.detail_buf.set_text(&tr("The changes of this file cannot be read.")),
-        Some(p) if p.is_empty() => inner.detail_buf.set_text(&tr("No change left in this file.")),
-        Some(p) => {
-            git_diff_text_show(&inner.detail_buf, &p);
-            inner.state.borrow_mut().shown_patch = Some(p);
+
+    fn on_patch_ready(&self, patch: Option<Vec<u8>>) {
+        if patch.is_some() && patch == self.state.borrow().shown_patch {
+            return; // scroll kept
+        }
+        self.state.borrow_mut().shown_patch = None;
+        match patch {
+            None => self.detail_buf.set_text(&tr("The changes of this file cannot be read.")),
+            Some(p) if p.is_empty() => self.detail_buf.set_text(&tr("No change left in this file.")),
+            Some(p) => {
+                git_diff_text_show(&self.detail_buf, &p);
+                self.state.borrow_mut().shown_patch = Some(p);
+            }
         }
     }
 }
@@ -382,7 +381,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     let ch = match ch {
         Err(group) => {
             // A group: its title, and what Enter does on it
-            inner.header_label.set_text(&group_title(group));
+            inner.header_label.set_text(&group.label());
             inner.show_detail_text(&tr("Enter or a click folds or unfolds the group."));
             return;
         }
@@ -393,7 +392,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
         st.selected_path = Some(ch.path.to_vec());
         st.selected_group = ch.group;
     }
-    show_file_header(inner, &ch);
+    inner.show_file_header(&ch);
 
     let c = gio::Cancellable::new();
     inner.state.borrow_mut().patch_cancellable = Some(c.clone());
@@ -406,7 +405,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
         .await;
         // cancelled: another file, a new read or exit
         let (Ok(patch), false, Some(inner)) = (patch, c.is_cancelled(), weak.upgrade()) else { return };
-        on_patch_ready(&inner, patch);
+        inner.on_patch_ready(patch);
     });
 }
 
@@ -474,7 +473,7 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
     };
     inner.show_summary(summary.as_deref());
     (inner.counted)(read.total.unwrap_or(files));
-    git_commit_box_set_staged(&inner.commit_box, counts[ChangeGroup::Staged as usize]);
+    inner.commit_box.set_staged(counts[ChangeGroup::Staged as usize]);
 
     let row = inner.row_to_select();
     if row == INVALID {
@@ -521,52 +520,56 @@ fn start_read(inner: &Rc<Inner>) {
     });
 }
 
-/// Show the changes of the work tree at root (None: none); hidden, only
-/// their count
-pub fn git_changes_set_root(c: &GitChanges, root: Option<&[u8]>) {
-    let inner = &c.0;
-    let changed = inner.state.borrow().root.as_deref() != root;
-    if changed {
-        inner.cancel_reads();
-        {
-            let mut st = inner.state.borrow_mut();
-            st.root = root.map(<[u8]>::to_vec);
-            st.selected_path = None;
+impl GitChanges {
+    /// Show the changes of the work tree at root (None: none); hidden, only
+    /// their count
+    pub fn set_root(&self, root: Option<&[u8]>) {
+        let inner = &self.0;
+        let changed = inner.state.borrow().root.as_deref() != root;
+        if changed {
+            inner.cancel_reads();
+            {
+                let mut st = inner.state.borrow_mut();
+                st.root = root.map(<[u8]>::to_vec);
+                st.selected_path = None;
+            }
+            inner.groups.remove_all();
+            inner.header_label.set_text("");
+            inner.show_detail_text("");
+            inner.commit_box.set_root(root);
+            inner.commit_box.set_staged(0);
         }
-        inner.groups.remove_all();
-        inner.header_label.set_text("");
-        inner.show_detail_text("");
-        git_commit_box_set_root(&inner.commit_box, root);
-        git_commit_box_set_staged(&inner.commit_box, 0);
-    }
-    if root.is_none() {
-        return;
-    }
-    if inner.widget.is_mapped() {
-        start_read(inner);
-    } else {
-        start_count(inner); // hidden: the count only, for the button
+        if root.is_none() {
+            return;
+        }
+        if inner.widget.is_mapped() {
+            start_read(inner);
+        } else {
+            start_count(inner); // hidden: the count only, for the button
+        }
     }
 }
 
-/// Enter or a double click: on a file, preview it (the Preview tab in
-/// front); on a group, fold or unfold it
-fn on_activate(inner: &Inner, position: u32) {
-    let Some(row) = inner.selection.item(position).and_downcast::<gtk4::TreeListRow>() else { return };
-    let Some(b) = row.item().and_downcast::<glib::BoxedAnyObject>() else { return };
-    let path = match &*item_ref(&b) {
-        Item::Group { .. } => None,
-        Item::File(ch) => Some((ch.status, ch.path.to_vec())),
-    };
-    let Some((status, path)) = path else {
-        fold(&row, None);
-        return;
-    };
-    let Some(root) = inner.state.borrow().root.clone() else { return };
-    if status == b'D' {
-        return;
+impl Inner {
+    /// Enter or a double click: on a file, preview it (the Preview tab in
+    /// front); on a group, fold or unfold it
+    fn on_activate(&self, position: u32) {
+        let Some(row) = self.selection.item(position).and_downcast::<gtk4::TreeListRow>() else { return };
+        let Some(b) = row.item().and_downcast::<glib::BoxedAnyObject>() else { return };
+        let path = match &*item_ref(&b) {
+            Item::Group { .. } => None,
+            Item::File(ch) => Some((ch.status, ch.path.to_vec())),
+        };
+        let Some((status, path)) = path else {
+            fold(&row, None);
+            return;
+        };
+        let Some(root) = self.state.borrow().root.clone() else { return };
+        if status == b'D' {
+            return;
+        }
+        crate::core::app_events::emit_preview_path(self.app, &crate::glib::build_filename(&root, &path), -1);
     }
-    crate::core::app_events::emit_preview_path(inner.app, &crate::glib::build_filename(&root, &path), -1);
 }
 
 // --- Stage, unstage, discard, commit
@@ -620,26 +623,29 @@ fn on_written(weak: &Weak<Inner>, result: Result<Vec<u8>, glib::Error>) {
     after_write(&inner);
 }
 
-/// Discard: the files lose their changes, so ask first (Cancel by default)
-fn confirm_discard(inner: &Inner, paths: &[Vec<u8>]) -> bool {
-    let title = if paths.len() == 1 {
-        printf(&tr("Discard the changes of %s?"), &[Arg::S(&paths[0])])
-    } else {
-        let n = paths.len() as u32;
-        printf(&ntr("Discard the changes of %u file?", "Discard the changes of %u files?", n as u64), &[Arg::U(n)])
-    };
-    let window = inner.widget.root().and_downcast::<gtk4::Window>();
-    let dlg = AppDialog::new(Some(&lossy(&title)), window.as_ref());
-    dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
-    dlg.add_button(&tr("_Discard Changes"), ResponseType::Ok);
-    let text = gtk4::Label::new(Some(&tr("The files go back to what is staged, or committed. This cannot be undone.")));
-    text.set_wrap(true);
-    text.set_xalign(0.0);
-    dlg.content_area().append(&text);
-    dlg.set_default_response(ResponseType::Cancel);
-    let resp = dlg.run(dlg.widget_for_response(ResponseType::Cancel).as_ref());
-    dlg.destroy();
-    resp == ResponseType::Ok
+impl Inner {
+    /// Discard: the files lose their changes, so ask first (Cancel by default)
+    fn confirm_discard(&self, paths: &[Vec<u8>]) -> bool {
+        let title = if paths.len() == 1 {
+            printf(&tr("Discard the changes of %s?"), &[Arg::S(&paths[0])])
+        } else {
+            let n = paths.len() as u32;
+            printf(&ntr("Discard the changes of %u file?", "Discard the changes of %u files?", n as u64), &[Arg::U(n)])
+        };
+        let window = self.widget.root().and_downcast::<gtk4::Window>();
+        let dlg = AppDialog::new(Some(&lossy(&title)), window.as_ref());
+        dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+        dlg.add_button(&tr("_Discard Changes"), ResponseType::Ok);
+        let text =
+            gtk4::Label::new(Some(&tr("The files go back to what is staged, or committed. This cannot be undone.")));
+        text.set_wrap(true);
+        text.set_xalign(0.0);
+        dlg.content_area().append(&text);
+        dlg.set_default_response(ResponseType::Cancel);
+        let resp = dlg.run(dlg.widget_for_response(ResponseType::Cancel).as_ref());
+        dlg.destroy();
+        resp == ResponseType::Ok
+    }
 }
 
 /// Run op on the selected file or group
@@ -667,7 +673,7 @@ fn write_selected(inner: &Rc<Inner>, op: GitWrite) {
         }));
         return;
     }
-    if op == GitWrite::Discard && !confirm_discard(inner, &paths) {
+    if op == GitWrite::Discard && !inner.confirm_discard(&paths) {
         return;
     }
     let c = gio::Cancellable::new();
@@ -754,7 +760,7 @@ fn on_row_menu(inner: &Rc<Inner>, gesture: &gtk4::GestureClick, li: &gtk4::ListI
         menu_item(&menu, &popover, &text, hint, sensitive, move || {
             let Some(inner) = weak.upgrade() else { return };
             if op == GitWrite::Commit {
-                git_commit_box_focus(&inner.commit_box);
+                inner.commit_box.focus();
             } else {
                 write_selected(&inner, op);
             }
@@ -768,9 +774,11 @@ fn on_row_menu(inner: &Rc<Inner>, gesture: &gtk4::GestureClick, li: &gtk4::ListI
     popover.popup();
 }
 
-/// Told after each stage, unstage, discard or commit
-pub fn git_changes_set_written(c: &GitChanges, written: impl Fn() + 'static) {
-    c.0.written.replace(Some(Rc::new(written)));
+impl GitChanges {
+    /// Told after each stage, unstage, discard or commit
+    pub fn set_written(&self, written: impl Fn() + 'static) {
+        self.0.written.replace(Some(Rc::new(written)));
+    }
 }
 
 /// Left folds the group (on a file: goes to its group), Right unfolds it;
@@ -794,7 +802,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
                 return glib::Propagation::Stop;
             }
             gdk::Key::c => {
-                git_commit_box_focus(&inner.commit_box);
+                inner.commit_box.focus();
                 return glib::Propagation::Stop;
             }
             _ => {}
@@ -843,30 +851,32 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
     glib::Propagation::Stop
 }
 
-/// The name label of a row shows group (None: a file row) and follows its
-/// count: a new read changes the files of a group in place
-fn watch_group_files(inner: &Inner, name: &gtk4::Label, group: Option<(ChangeGroup, gio::ListStore)>) {
-    // the label's former watch (and those of labels gone)
-    let old: Vec<_> = {
-        let mut watches = inner.group_watches.borrow_mut();
-        let (old, keep) = std::mem::take(&mut *watches)
-            .into_iter()
-            .partition(|(label, _, _)| label.upgrade().is_none_or(|l| l == *name));
-        *watches = keep;
-        old
-    };
-    for (_, files, id) in old {
-        files.disconnect(id);
-    }
-    let Some((group, files)) = group else { return };
-    let label = name.downgrade();
-    let id = files.connect_items_changed(move |files, _, _, _| {
-        if let Some(label) = label.upgrade() {
-            show_group_title(&label, group, files);
+impl Inner {
+    /// The name label of a row shows group (None: a file row) and follows its
+    /// count: a new read changes the files of a group in place
+    fn watch_group_files(&self, name: &gtk4::Label, group: Option<(ChangeGroup, gio::ListStore)>) {
+        // the label's former watch (and those of labels gone)
+        let old: Vec<_> = {
+            let mut watches = self.group_watches.borrow_mut();
+            let (old, keep) = std::mem::take(&mut *watches)
+                .into_iter()
+                .partition(|(label, _, _)| label.upgrade().is_none_or(|l| l == *name));
+            *watches = keep;
+            old
+        };
+        for (_, files, id) in old {
+            files.disconnect(id);
         }
-    });
-    inner.group_watches.borrow_mut().push((name.downgrade(), files.clone(), id));
-    show_group_title(name, group, &files);
+        let Some((group, files)) = group else { return };
+        let label = name.downgrade();
+        let id = files.connect_items_changed(move |files, _, _, _| {
+            if let Some(label) = label.upgrade() {
+                show_group_title(&label, group, files);
+            }
+        });
+        self.group_watches.borrow_mut().push((name.downgrade(), files.clone(), id));
+        show_group_title(name, group, &files);
+    }
 }
 
 fn on_row_bind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
@@ -883,7 +893,7 @@ fn on_row_bind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
             show_group_row(&labels);
             let (group, children) = (*group, children.clone());
             drop(item);
-            watch_group_files(&inner, &labels[1], Some((group, children)));
+            inner.watch_group_files(&labels[1], Some((group, children)));
             // A group folded or unfolded (arrow, click, keys): kept for the
             // next reads
             let w = weak.clone();
@@ -898,7 +908,7 @@ fn on_row_bind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
         Item::File(ch) => ch,
     };
     show_file_row(&labels, ch);
-    watch_group_files(&inner, &labels[1], None);
+    inner.watch_group_files(&labels[1], None);
 }
 
 fn on_row_unbind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
@@ -917,19 +927,83 @@ fn on_row_unbind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
     }
     let Some(expander) = li.child().and_downcast::<gtk4::TreeExpander>() else { return };
     if let Some([_, name, ..]) = row_labels(&expander) {
-        watch_group_files(&inner, &name, None);
+        inner.watch_group_files(&name, None);
     }
     expander.set_list_row(None);
 }
 
-/// Cancel the reads running (at exit)
-pub fn git_changes_cancel(c: &GitChanges) {
-    c.0.cancel_reads();
+impl GitChanges {
+    /// Cancel the reads running (at exit)
+    pub fn cancel(&self) {
+        self.0.cancel_reads();
+    }
+
+    /// The view's widget
+    pub fn widget(&self) -> gtk4::Widget {
+        self.0.widget.clone().upcast()
+    }
 }
 
-/// The view's widget
-pub fn git_changes_widget(c: &GitChanges) -> gtk4::Widget {
-    c.0.widget.clone().upcast()
+impl Inner {
+    /// The rows, the keys and the selection of its list
+    fn connect_widgets(self: &Rc<Self>, factory: &gtk4::SignalListItemFactory, keys: &gtk4::EventControllerKey) {
+        let weak = Rc::downgrade(self);
+
+        let w = weak.clone();
+        let id = self.selection.connect_selected_item_notify(move |_| {
+            if let Some(inner) = w.upgrade() {
+                on_selection_changed(&inner);
+            }
+        });
+        self.selection_handler.replace(Some(id));
+
+        let w = weak.clone();
+        factory.connect_setup(move |_, obj| {
+            if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
+                let w = w.clone();
+                row_setup(li, move |gesture, li, x, y| {
+                    if let Some(inner) = w.upgrade() {
+                        on_row_menu(&inner, gesture, li, x, y);
+                    }
+                });
+            }
+        });
+        let w = weak.clone();
+        factory.connect_bind(move |_, obj| {
+            if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
+                on_row_bind(&w, li);
+            }
+        });
+        let w = weak.clone();
+        factory.connect_unbind(move |_, obj| {
+            if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
+                on_row_unbind(&w, li);
+            }
+        });
+
+        let w = weak.clone();
+        keys.connect_key_pressed(move |_, keyval, _, state| match w.upgrade() {
+            Some(inner) => on_list_key(&inner, keyval, state),
+            None => glib::Propagation::Proceed,
+        });
+
+        let w = weak.clone();
+        self.list.connect_activate(move |_, position| {
+            if let Some(inner) = w.upgrade() {
+                inner.on_activate(position);
+            }
+        });
+
+        // The view comes on screen: the work tree may have changed anywhere
+        // below the folder watched, read it again
+        let w = weak.clone();
+        self.widget.connect_map(move |_| {
+            let Some(inner) = w.upgrade() else { return };
+            if inner.state.borrow().root.is_some() {
+                start_read(&inner);
+            }
+        });
+    }
 }
 
 /// A new view (`app` the application's data); counted is told how many
@@ -1024,7 +1098,7 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
                 }
             },
         );
-        list_box.append(&git_commit_box_widget(&commit_box));
+        list_box.append(&commit_box.widget());
         Inner {
             app,
             widget: paned.clone(),
@@ -1054,61 +1128,6 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
             }),
         }
     });
-    let weak = Rc::downgrade(&inner);
-
-    let w = weak.clone();
-    let id = selection.connect_selected_item_notify(move |_| {
-        if let Some(inner) = w.upgrade() {
-            on_selection_changed(&inner);
-        }
-    });
-    inner.selection_handler.replace(Some(id));
-
-    let w = weak.clone();
-    factory.connect_setup(move |_, obj| {
-        if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
-            let w = w.clone();
-            row_setup(li, move |gesture, li, x, y| {
-                if let Some(inner) = w.upgrade() {
-                    on_row_menu(&inner, gesture, li, x, y);
-                }
-            });
-        }
-    });
-    let w = weak.clone();
-    factory.connect_bind(move |_, obj| {
-        if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
-            on_row_bind(&w, li);
-        }
-    });
-    let w = weak.clone();
-    factory.connect_unbind(move |_, obj| {
-        if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
-            on_row_unbind(&w, li);
-        }
-    });
-
-    let w = weak.clone();
-    keys.connect_key_pressed(move |_, keyval, _, state| match w.upgrade() {
-        Some(inner) => on_list_key(&inner, keyval, state),
-        None => glib::Propagation::Proceed,
-    });
-
-    let w = weak.clone();
-    list.connect_activate(move |_, position| {
-        if let Some(inner) = w.upgrade() {
-            on_activate(&inner, position);
-        }
-    });
-
-    // The view comes on screen: the work tree may have changed anywhere
-    // below the folder watched, read it again
-    let w = weak.clone();
-    paned.connect_map(move |_| {
-        let Some(inner) = w.upgrade() else { return };
-        if inner.state.borrow().root.is_some() {
-            start_read(&inner);
-        }
-    });
+    inner.connect_widgets(&factory, &keys);
     GitChanges(inner)
 }

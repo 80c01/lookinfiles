@@ -37,9 +37,11 @@ pub fn display_name(name: &[u8], kind: RefKind, detached: bool) -> Vec<u8> {
     }
 }
 
-/// The badge label of a ref: "HEAD → main", "tag: v1"...
-pub fn git_ref_display_name(r: &GitRefInfo) -> Vec<u8> {
-    display_name(&r.name, r.kind, r.detached)
+impl GitRefInfo {
+    /// The badge label of a ref: "HEAD → main", "tag: v1"...
+    pub fn display_name(&self) -> Vec<u8> {
+        display_name(&self.name, self.kind, self.detached)
+    }
 }
 
 /// A ref found: the commit it points to, its name, kind and HEAD state

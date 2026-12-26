@@ -49,7 +49,7 @@ fn box_case() {
     let root_b = root.to_str().unwrap().as_bytes();
     let b = git_commit_box_new(on_committed, on_leave);
     let b = &b;
-    let w = &git_commit_box_widget(b);
+    let w = &b.widget();
     assert_eq!(w.widget_name(), "git-commit-box");
     let win = window(w);
     let view = &nth::<gtk4::TextView>(w, 0);
@@ -63,12 +63,12 @@ fn box_case() {
     assert!(!sensitive(button));
     assert_eq!(label(button), "_Commit");
     assert!(placeholder.get_visible());
-    git_commit_box_set_root(b, Some(root_b));
+    b.set_root(Some(root_b));
     assert!(sensitive(w));
     assert!(!sensitive(button)); // nothing staged, no message
-    git_commit_box_set_staged(b, 1);
+    b.set_staged(1);
     assert_eq!(label(button), "_Commit 1 File");
-    git_commit_box_set_staged(b, 3);
+    b.set_staged(3);
     assert_eq!(label(button), "_Commit 3 Files");
     assert!(!sensitive(button)); // no message
     buf.set_text("  \n");
@@ -77,7 +77,7 @@ fn box_case() {
     buf.set_text("Second");
     assert!(sensitive(button));
     // Nothing staged: Ctrl+Enter says so
-    git_commit_box_set_staged(b, 0);
+    b.set_staged(0);
     assert!(!sensitive(button));
     assert!(key(view, gdk::GDK_KEY_Return, gdk::GDK_CONTROL_MASK));
     assert!(gv::has_label(w, "Nothing is staged to commit: stage files with s"));
@@ -86,7 +86,7 @@ fn box_case() {
     // A commit
     gv::write(&root, "b.txt", "two\n");
     gv::git(&root, &["add", "b.txt"]);
-    git_commit_box_set_staged(b, 1);
+    b.set_staged(1);
     assert!(!key(view, gdk::GDK_KEY_a, 0));
     assert!(!key(view, gdk::GDK_KEY_Return, 0));
     assert!(key(view, gdk::GDK_KEY_KP_Enter, gdk::GDK_CONTROL_MASK));
@@ -99,7 +99,7 @@ fn box_case() {
     assert!(!status.has_css_class("git-commit-error"));
     assert_eq!(buf.char_count(), 0);
     // Amend on an empty message: HEAD's message offered
-    git_commit_box_set_staged(b, 0);
+    b.set_staged(0);
     amend.set_active(true);
     assert_eq!(label(button), "_Amend Last Commit");
     wait_for(Duration::from_secs(5), || buf.char_count() > 0);
@@ -114,21 +114,21 @@ fn box_case() {
     assert!(!key(view, gdk::GDK_KEY_Escape, gdk::GDK_SHIFT_MASK));
     assert_eq!(LEAVES.get(), 1);
     // Errors
-    git_commit_box_show_error(b, Some("it failed"));
+    b.show_error(Some("it failed"));
     assert!(status.get_visible());
     assert_eq!(status.text(), "it failed");
-    git_commit_box_show_error(b, None);
+    b.show_error(None);
     assert!(!status.get_visible());
-    git_commit_box_show_error(b, Some(""));
+    b.show_error(Some(""));
     assert!(!status.get_visible());
     // Another root empties the message and unchecks Amend
     buf.set_text("draft");
     amend.set_active(true);
-    git_commit_box_set_root(b, None);
+    b.set_root(None);
     assert_eq!(buf.char_count(), 0);
     assert!(!amend.is_active());
     assert!(!sensitive(w));
-    git_commit_box_focus(b);
+    b.focus();
     win.destroy();
     gv::spin(50);
     COMMITTED_ID.set(None);

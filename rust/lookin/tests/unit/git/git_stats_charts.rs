@@ -8,7 +8,7 @@ use crate::support::gui::{keyboard_tooltip_at, render, tooltip_at, window};
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::git::git_stats::{git_stats_add, git_stats_finish, git_stats_new, GitStats};
+use lookin::git::git_stats::{git_stats_new, GitStats};
 use lookin::git::git_stats_charts::GitChart;
 use lookin::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GitStatsChart};
 
@@ -35,7 +35,7 @@ fn set(chart: &impl AsRef<Widget>, st: Option<&GitStats>) {
 }
 
 fn add(st: &mut GitStats, time: i64, offset: i32, who: &str) {
-    git_stats_add(st, time, offset, who.as_bytes());
+    st.add(time, offset, who.as_bytes());
 }
 
 fn charts() {
@@ -74,7 +74,7 @@ fn charts() {
     for i in 0..30i64 {
         add(&mut st, now - i * 86400 * 7, 60, if i % 3 != 0 { "Ann" } else { "Bob" });
     }
-    git_stats_finish(&mut st);
+    st.finish();
     let st = Some(&st);
     set(cal, st);
     set(punch, st);
@@ -90,7 +90,7 @@ fn charts() {
     for i in 0..12i64 {
         add(&mut years, now - i * 365 * 86400, 0, "Ann");
     }
-    git_stats_finish(&mut years);
+    years.finish();
     set(months, Some(&years));
     assert!(tip_at(months, 5, 50));
     assert!(tip_at(months, 28 * 11 + 5, 50)); // 12 years spanned: 12 bars of 28

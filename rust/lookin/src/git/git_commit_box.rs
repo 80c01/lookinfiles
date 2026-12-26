@@ -75,60 +75,66 @@ fn ensure_css() {
     );
 }
 
-fn message_text(b: &Inner) -> String {
-    let (start, end) = b.buffer.bounds();
-    b.buffer.text(&start, &end, false).to_string()
+impl Inner {
+    fn message_text(&self) -> String {
+        let (start, end) = self.buffer.bounds();
+        self.buffer.text(&start, &end, false).to_string()
+    }
+
+    fn message_empty(&self) -> bool {
+        self.message_text().trim_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b').is_empty()
+    }
+
+    fn amending(&self) -> bool {
+        self.amend.is_active()
+    }
+
+    /// The button's label and sensitivity, the placeholder
+    fn update(&self) {
+        let (has_root, running, staged) = {
+            let s = self.state.borrow();
+            (s.root.is_some(), s.running, s.staged)
+        };
+        let label = if self.amending() {
+            tr("_Amend Last Commit")
+        } else if staged > 0 {
+            let format = ntr("_Commit %u File", "_Commit %u Files", staged as u64);
+            String::from_utf8_lossy(&printf(&format, &[Arg::U(staged)])).into_owned()
+        } else {
+            tr("_Commit")
+        };
+        self.button.set_label(&label);
+        let can = has_root && !running && !self.message_empty() && (staged > 0 || self.amending());
+        self.button.set_sensitive(can);
+        self.widget.set_sensitive(has_root);
+        self.placeholder.set_visible(self.buffer.char_count() == 0);
+    }
+
+    fn show_status(&self, text: Option<&str>, error: bool) {
+        self.status.set_text(text.unwrap_or_default());
+        self.status.remove_css_class(if error { "git-commit-done" } else { "git-commit-error" });
+        self.status.add_css_class(if error { "git-commit-error" } else { "git-commit-done" });
+        self.status.set_visible(text.is_some_and(|t| !t.is_empty()));
+    }
 }
 
-fn message_empty(b: &Inner) -> bool {
-    message_text(b).trim_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b').is_empty()
+impl GitCommitBox {
+    /// Show text under the message (a write that failed): error colour
+    pub fn show_error(&self, text: Option<&str>) {
+        self.0.show_status(text, true);
+    }
 }
 
-fn amending(b: &Inner) -> bool {
-    b.amend.is_active()
-}
-
-/// The button's label and sensitivity, the placeholder
-fn update(b: &Inner) {
-    let (has_root, running, staged) = {
-        let s = b.state.borrow();
-        (s.root.is_some(), s.running, s.staged)
-    };
-    let label = if amending(b) {
-        tr("_Amend Last Commit")
-    } else if staged > 0 {
-        let format = ntr("_Commit %u File", "_Commit %u Files", staged as u64);
-        String::from_utf8_lossy(&printf(&format, &[Arg::U(staged)])).into_owned()
-    } else {
-        tr("_Commit")
-    };
-    b.button.set_label(&label);
-    let can = has_root && !running && !message_empty(b) && (staged > 0 || amending(b));
-    b.button.set_sensitive(can);
-    b.widget.set_sensitive(has_root);
-    b.placeholder.set_visible(b.buffer.char_count() == 0);
-}
-
-fn show_status(b: &Inner, text: Option<&str>, error: bool) {
-    b.status.set_text(text.unwrap_or_default());
-    b.status.remove_css_class(if error { "git-commit-done" } else { "git-commit-error" });
-    b.status.add_css_class(if error { "git-commit-error" } else { "git-commit-done" });
-    b.status.set_visible(text.is_some_and(|t| !t.is_empty()));
-}
-
-/// Show text under the message (a write that failed): error colour
-pub fn git_commit_box_show_error(b: &GitCommitBox, text: Option<&str>) {
-    show_status(&b.0, text, true);
-}
-
-fn cancel_running(b: &Inner) {
-    let c = {
-        let mut s = b.state.borrow_mut();
-        s.running = false;
-        s.cancel.take()
-    };
-    if let Some(c) = c {
-        c.cancel();
+impl Inner {
+    fn cancel_running(&self) {
+        let c = {
+            let mut s = self.state.borrow_mut();
+            s.running = false;
+            s.cancel.take()
+        };
+        if let Some(c) = c {
+            c.cancel();
+        }
     }
 }
 
@@ -144,18 +150,18 @@ fn on_committed(result: Result<Vec<u8>, glib::Error>, b: &Inner) {
     }
     let id = match result {
         Err(e) => {
-            show_status(b, Some(e.message()), true);
-            update(b);
+            b.show_status(Some(e.message()), true);
+            b.update();
             return;
         }
         Ok(id) => id,
     };
     let format = tr("Committed %s");
     let text = printf(&format, &[Arg::S(&id)]);
-    show_status(b, Some(&String::from_utf8_lossy(&text)), false);
+    b.show_status(Some(&String::from_utf8_lossy(&text)), false);
     b.buffer.set_text("");
     b.amend.set_active(false);
-    update(b);
+    b.update();
     (b.committed)(crate::glib::until_nul(&id));
 }
 
@@ -164,13 +170,13 @@ fn commit(b: &Rc<Inner>) {
         let s = b.state.borrow();
         let nothing = s.root.is_some() && !s.running && s.staged == 0;
         drop(s);
-        if nothing && !amending(b) {
-            show_status(b, Some(&tr("Nothing is staged to commit: stage files with s")), true);
+        if nothing && !b.amending() {
+            b.show_status(Some(&tr("Nothing is staged to commit: stage files with s")), true);
         }
         return;
     }
-    let message = message_text(b);
-    cancel_running(b);
+    let message = b.message_text();
+    b.cancel_running();
     let cancel = gio::Cancellable::new();
     let root = {
         let mut s = b.state.borrow_mut();
@@ -178,11 +184,11 @@ fn commit(b: &Rc<Inner>) {
         s.cancel = Some(cancel.clone());
         s.root.clone().unwrap_or_default()
     };
-    show_status(b, Some(&tr("Committing…")), false);
+    b.show_status(Some(&tr("Committing…")), false);
     let weak: Weak<Inner> = Rc::downgrade(b);
     git_write_async(
         &root,
-        if amending(b) { GitWrite::Amend } else { GitWrite::Commit },
+        if b.amending() { GitWrite::Amend } else { GitWrite::Commit },
         &[],
         Some(message.as_bytes()),
         Some(&cancel),
@@ -195,19 +201,19 @@ fn commit(b: &Rc<Inner>) {
             }
         },
     );
-    update(b);
+    b.update();
 }
 
 /// Amend checked on an empty message: the message of the commit amended
 fn on_head_message(result: Result<Vec<u8>, glib::Error>, b: &Inner) {
     b.state.borrow_mut().cancel = None;
     if let Ok(msg) = &result {
-        if amending(b) && b.buffer.char_count() == 0 {
+        if b.amending() && b.buffer.char_count() == 0 {
             let valid = crate::glib::make_valid(crate::glib::until_nul(msg));
             b.buffer.set_text(&String::from_utf8_lossy(&valid));
         }
     }
-    update(b);
+    b.update();
 }
 
 fn on_amend_toggled(b: &Rc<Inner>) {
@@ -215,8 +221,8 @@ fn on_amend_toggled(b: &Rc<Inner>) {
         let s = b.state.borrow();
         (s.root.clone(), s.running)
     };
-    if let (true, Some(root), false, 0) = (amending(b), root, running, b.buffer.char_count()) {
-        cancel_running(b);
+    if let (true, Some(root), false, 0) = (b.amending(), root, running, b.buffer.char_count()) {
+        b.cancel_running();
         let cancel = gio::Cancellable::new();
         b.state.borrow_mut().cancel = Some(cancel.clone());
         let weak: Weak<Inner> = Rc::downgrade(b);
@@ -229,7 +235,7 @@ fn on_amend_toggled(b: &Rc<Inner>) {
             }
         });
     }
-    update(b);
+    b.update();
 }
 
 /// Ctrl+Enter commits, Esc leaves; every other key is the text view's
@@ -247,36 +253,38 @@ fn on_key(b: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Pr
     glib::Propagation::Proceed
 }
 
-/// The work tree committed to (None: none, the box is insensitive); a new
-/// one empties the message
-pub fn git_commit_box_set_root(b: &GitCommitBox, root: Option<&[u8]>) {
-    let b = &b.0;
-    let same = b.state.borrow().root.as_deref() == root;
-    if !same {
-        cancel_running(b);
-        b.state.borrow_mut().root = root.map(<[u8]>::to_vec);
-        b.buffer.set_text("");
-        b.amend.set_active(false);
-        show_status(b, None, false);
+impl GitCommitBox {
+    /// The work tree committed to (None: none, the box is insensitive); a new
+    /// one empties the message
+    pub fn set_root(&self, root: Option<&[u8]>) {
+        let b = &self.0;
+        let same = b.state.borrow().root.as_deref() == root;
+        if !same {
+            b.cancel_running();
+            b.state.borrow_mut().root = root.map(<[u8]>::to_vec);
+            b.buffer.set_text("");
+            b.amend.set_active(false);
+            b.show_status(None, false);
+        }
+        b.update();
     }
-    update(b);
-}
 
-/// How many files are staged: the button says it, and is insensitive at 0
-/// (unless amending)
-pub fn git_commit_box_set_staged(b: &GitCommitBox, n: u32) {
-    b.0.state.borrow_mut().staged = n;
-    update(&b.0);
-}
+    /// How many files are staged: the button says it, and is insensitive at 0
+    /// (unless amending)
+    pub fn set_staged(&self, n: u32) {
+        self.0.state.borrow_mut().staged = n;
+        self.0.update();
+    }
 
-/// Focus the message
-pub fn git_commit_box_focus(b: &GitCommitBox) {
-    b.0.view.grab_focus();
-}
+    /// Focus the message
+    pub fn focus(&self) {
+        self.0.view.grab_focus();
+    }
 
-/// The box's widget
-pub fn git_commit_box_widget(b: &GitCommitBox) -> gtk4::Widget {
-    b.0.widget.clone().upcast()
+    /// The box's widget
+    pub fn widget(&self) -> gtk4::Widget {
+        self.0.widget.clone().upcast()
+    }
 }
 
 /// A new box; committed and leave are called after a commit and on Esc
@@ -357,7 +365,7 @@ pub fn git_commit_box_new(committed: impl Fn(&[u8]) + 'static, leave: impl Fn() 
     let weak = Rc::downgrade(&b);
     b.buffer.connect_changed(move |_| {
         if let Some(b) = weak.upgrade() {
-            update(&b);
+            b.update();
         }
     });
     let weak = Rc::downgrade(&b);
@@ -376,6 +384,6 @@ pub fn git_commit_box_new(committed: impl Fn(&[u8]) + 'static, leave: impl Fn() 
             commit(&b);
         }
     });
-    update(&b);
+    b.update();
     GitCommitBox(b)
 }

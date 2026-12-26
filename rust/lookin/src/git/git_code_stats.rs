@@ -39,7 +39,7 @@ pub struct GitCodeStats {
     pub binary: u32,
     pub generated: u32,
     pub large: u32,
-    /// Most lines first after git_code_stats_finish(), no language last
+    /// Most lines first after GitCodeStats::finish(), no language last
     pub languages: Vec<GitLangStats>,
     /// Index in languages by name ("" for no language)
     by_name: HashMap<&'static str, usize>,
@@ -467,61 +467,67 @@ pub fn git_code_stats_new() -> GitCodeStats {
     GitCodeStats::default()
 }
 
-fn add(s: &mut GitCodeStats, path: &[u8], data: &[u8]) {
-    if path_generated(path) {
-        s.generated += 1;
-        return;
-    }
-    if data.len() > MAX_BYTES {
-        s.large += 1;
-        return;
-    }
-    if is_binary(data) {
-        s.binary += 1;
-        return;
-    }
-    let lang = language(path, data);
-    // Keys: the static names of the tables ("" for no language)
-    let key = lang.unwrap_or("");
-    let i = match s.by_name.get(key) {
-        Some(&i) => i,
-        None => {
-            s.languages.push(GitLangStats { name: lang, ..GitLangStats::default() });
-            s.by_name.insert(key, s.languages.len() - 1);
-            s.languages.len() - 1
+impl GitCodeStats {
+    fn add(&mut self, path: &[u8], data: &[u8]) {
+        if path_generated(path) {
+            self.generated += 1;
+            return;
         }
-    };
-    let l = &mut s.languages[i];
-    let (lines, nonblank) = count_lines(data);
-    l.files += 1;
-    l.lines += lines;
-    l.nonblank += nonblank;
-    l.bytes += data.len() as u64;
-    s.files += 1;
-    s.lines += lines;
-    s.nonblank += nonblank;
-    s.bytes += data.len() as u64;
-}
-
-/// Count the file at path holding data
-pub fn git_code_stats_add(s: &mut GitCodeStats, path: &[u8], data: &[u8]) {
-    add(s, glib::until_nul(path), data);
-}
-
-fn by_lines(a: &GitLangStats, b: &GitLangStats) -> Ordering {
-    let (an, bn) = (a.name.map(str::as_bytes), b.name.map(str::as_bytes));
-    match (an, bn) {
-        (None, Some(_)) => return Ordering::Greater,
-        (Some(_), None) => return Ordering::Less,
-        _ => {}
+        if data.len() > MAX_BYTES {
+            self.large += 1;
+            return;
+        }
+        if is_binary(data) {
+            self.binary += 1;
+            return;
+        }
+        let lang = language(path, data);
+        // Keys: the static names of the tables ("" for no language)
+        let key = lang.unwrap_or("");
+        let i = match self.by_name.get(key) {
+            Some(&i) => i,
+            None => {
+                self.languages.push(GitLangStats { name: lang, ..GitLangStats::default() });
+                self.by_name.insert(key, self.languages.len() - 1);
+                self.languages.len() - 1
+            }
+        };
+        let l = &mut self.languages[i];
+        let (lines, nonblank) = count_lines(data);
+        l.files += 1;
+        l.lines += lines;
+        l.nonblank += nonblank;
+        l.bytes += data.len() as u64;
+        self.files += 1;
+        self.lines += lines;
+        self.nonblank += nonblank;
+        self.bytes += data.len() as u64;
     }
-    b.lines.cmp(&a.lines).then(b.bytes.cmp(&a.bytes)).then(an.cmp(&bn))
+
+    /// Count the file at path holding data
+    pub fn add_file(&mut self, path: &[u8], data: &[u8]) {
+        self.add(glib::until_nul(path), data);
+    }
 }
 
-/// The languages sorted: most lines first, no language last
-pub fn git_code_stats_finish(s: &mut GitCodeStats) {
-    s.languages.sort_by(by_lines);
-    s.by_name = s.languages.iter().enumerate().map(|(i, l)| (l.name.unwrap_or(""), i)).collect();
+impl GitLangStats {
+    fn by_lines(&self, b: &GitLangStats) -> Ordering {
+        let (an, bn) = (self.name.map(str::as_bytes), b.name.map(str::as_bytes));
+        match (an, bn) {
+            (None, Some(_)) => return Ordering::Greater,
+            (Some(_), None) => return Ordering::Less,
+            _ => {}
+        }
+        b.lines.cmp(&self.lines).then(b.bytes.cmp(&self.bytes)).then(an.cmp(&bn))
+    }
+}
+
+impl GitCodeStats {
+    /// The languages sorted: most lines first, no language last
+    pub fn finish(&mut self) {
+        self.languages.sort_by(GitLangStats::by_lines);
+        self.by_name = self.languages.iter().enumerate().map(|(i, l)| (l.name.unwrap_or(""), i)).collect();
+    }
 }
 
 // libgit2 file modes (git2.h)
@@ -583,32 +589,34 @@ fn with_blob<R>(repo: &git2::Repository, id: git2::Oid, fun: impl FnOnce(&[u8]) 
     Some(fun(blob.content()))
 }
 
-/// The attributes of the repository (its .gitattributes files at HEAD, or
-/// .git/info/attributes) mention linguist-
-fn uses_linguist(w: &mut Walk, tree: &git2::Tree) {
-    let info = w.repo.path().join("info").join("attributes");
-    if let Ok(data) = std::fs::read(info) {
-        w.linguist = mentions_linguist(&data);
+impl Walk<'_> {
+    /// The attributes of the repository (its .gitattributes files at HEAD, or
+    /// .git/info/attributes) mention linguist-
+    fn uses_linguist(&mut self, tree: &git2::Tree) {
+        let info = self.repo.path().join("info").join("attributes");
+        if let Ok(data) = std::fs::read(info) {
+            self.linguist = mentions_linguist(&data);
+        }
+        if self.linguist {
+            return;
+        }
+        let repo = self.repo;
+        let mut linguist = false;
+        let _ = tree_walk(repo, tree, &mut Vec::new(), &mut |_dir, entry| {
+            if entry.filemode() != FILEMODE_BLOB || entry.name_bytes() != b".gitattributes" {
+                return Step::Go;
+            }
+            if let Some(found) = with_blob(repo, entry.id(), mentions_linguist) {
+                linguist = found;
+            }
+            if linguist {
+                Step::Stop
+            } else {
+                Step::Go
+            }
+        });
+        self.linguist = linguist;
     }
-    if w.linguist {
-        return;
-    }
-    let repo = w.repo;
-    let mut linguist = false;
-    let _ = tree_walk(repo, tree, &mut Vec::new(), &mut |_dir, entry| {
-        if entry.filemode() != FILEMODE_BLOB || entry.name_bytes() != b".gitattributes" {
-            return Step::Go;
-        }
-        if let Some(found) = with_blob(repo, entry.id(), mentions_linguist) {
-            linguist = found;
-        }
-        if linguist {
-            Step::Stop
-        } else {
-            Step::Go
-        }
-    });
-    w.linguist = linguist;
 }
 
 /// The linguist-generated or linguist-vendored attribute of path is set
@@ -620,28 +628,30 @@ fn attr_generated(repo: &git2::Repository, path: &[u8]) -> bool {
     })
 }
 
-fn walk_entry(w: &mut Walk, odb: &git2::Odb, dir: &[u8], entry: &git2::TreeEntry) -> Step {
-    let mode = entry.filemode();
-    if mode != FILEMODE_BLOB && mode != FILEMODE_BLOB_EXECUTABLE {
-        // Folders, links, submodules
-        return Step::Go;
+impl Walk<'_> {
+    fn walk_entry(&mut self, odb: &git2::Odb, dir: &[u8], entry: &git2::TreeEntry) -> Step {
+        let mode = entry.filemode();
+        if mode != FILEMODE_BLOB && mode != FILEMODE_BLOB_EXECUTABLE {
+            // Folders, links, submodules
+            return Step::Go;
+        }
+        self.seen += 1;
+        if self.seen % CANCEL_STEP == 0 && self.cancellable.is_some_and(|c| c.is_cancelled()) {
+            self.cancelled = true;
+            return Step::Stop;
+        }
+        let path = [dir, entry.name_bytes()].concat();
+        let oid = entry.id();
+        let stats = &mut *self.stats;
+        if path_generated(&path) || (self.linguist && attr_generated(self.repo, &path)) {
+            stats.generated += 1;
+        } else if odb.read_header(oid).is_ok_and(|(size, _)| size > MAX_BYTES) {
+            stats.large += 1;
+        } else {
+            with_blob(self.repo, oid, |data| stats.add(&path, data));
+        }
+        Step::Go
     }
-    w.seen += 1;
-    if w.seen % CANCEL_STEP == 0 && w.cancellable.is_some_and(|c| c.is_cancelled()) {
-        w.cancelled = true;
-        return Step::Stop;
-    }
-    let path = [dir, entry.name_bytes()].concat();
-    let oid = entry.id();
-    let stats = &mut *w.stats;
-    if path_generated(&path) || (w.linguist && attr_generated(w.repo, &path)) {
-        stats.generated += 1;
-    } else if odb.read_header(oid).is_ok_and(|(size, _)| size > MAX_BYTES) {
-        stats.large += 1;
-    } else {
-        with_blob(w.repo, oid, |data| add(stats, &path, data));
-    }
-    Step::Go
 }
 
 /// What git_code_stats_read() found
@@ -668,7 +678,7 @@ pub fn git_code_stats_read(
     match read {
         GitCodeRead::Counted(()) if cancellable.is_some_and(|c| c.is_cancelled()) => GitCodeRead::Failed,
         GitCodeRead::Counted(()) => {
-            git_code_stats_finish(&mut s);
+            s.finish();
             GitCodeRead::Counted(s)
         }
         GitCodeRead::Unchanged => GitCodeRead::Unchanged,
@@ -692,9 +702,9 @@ fn read_tree(
     }
     s.tree = Some(id.as_bytes().to_vec());
     let mut w = Walk { repo, stats: s, cancellable, seen: 0, cancelled: false, linguist: false };
-    uses_linguist(&mut w, tree);
+    w.uses_linguist(tree);
     if let Ok(odb) = repo.odb() {
-        let _ = tree_walk(repo, tree, &mut Vec::new(), &mut |dir, entry| walk_entry(&mut w, &odb, dir, entry));
+        let _ = tree_walk(repo, tree, &mut Vec::new(), &mut |dir, entry| w.walk_entry(&odb, dir, entry));
     }
     if w.cancelled {
         GitCodeRead::Failed

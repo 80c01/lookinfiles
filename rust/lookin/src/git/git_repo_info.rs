@@ -81,15 +81,17 @@ pub struct GitRepoInfo {
     pub global_config: Option<Vec<u8>>,
 }
 
-/// The title of a SettingLevel ("Global"), a static string
-pub fn git_config_level_title(level: SettingLevel) -> &'static str {
-    match level {
-        // TRANSLATORS: where a Git setting comes from
-        SettingLevel::System => ctr_static("git config level", "System"),
-        SettingLevel::Global => ctr_static("git config level", "Global"),
-        SettingLevel::Repository => ctr_static("git config level", "Repository"),
-        SettingLevel::Worktree => ctr_static("git config level", "Worktree"),
-        _ => ctr_static("git config level", "Other"),
+impl SettingLevel {
+    /// The title of a SettingLevel ("Global"), a static string
+    pub fn title(self) -> &'static str {
+        match self {
+            // TRANSLATORS: where a Git setting comes from
+            SettingLevel::System => ctr_static("git config level", "System"),
+            SettingLevel::Global => ctr_static("git config level", "Global"),
+            SettingLevel::Repository => ctr_static("git config level", "Repository"),
+            SettingLevel::Worktree => ctr_static("git config level", "Worktree"),
+            _ => ctr_static("git config level", "Other"),
+        }
     }
 }
 

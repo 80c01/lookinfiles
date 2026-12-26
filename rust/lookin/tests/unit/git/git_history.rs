@@ -24,11 +24,11 @@ fn filter(w: &Widget, text: &str) {
 }
 
 fn set_root(h: &GitHistory, root: Option<&std::path::Path>, reload: bool) {
-    git_history_set_root(h, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
+    h.set_root(root.map(|r| r.to_str().unwrap().as_bytes()), reload);
 }
 
 fn set_path(h: &GitHistory, path: &str) {
-    git_history_set_path(h, Some(path.as_bytes()));
+    h.set_path(Some(path.as_bytes()));
 }
 
 fn view() {
@@ -50,7 +50,7 @@ fn view() {
     std::fs::create_dir_all(&none).unwrap();
     let app = crate::support::app::app_new();
     let h = git_history_new(app);
-    let w = &git_history_widget(&h);
+    let w = &h.widget();
     w.set_size_request(900, 600);
     let win = window(w);
     app.window.set(Some(win.upcast_ref()));
@@ -106,7 +106,7 @@ fn view() {
     w.set_visible(true);
     assert!(gv::wait_label(w, "|The last 100 commits|"));
     set_root(&h, None, false);
-    git_history_cancel(&h);
+    h.cancel();
     win.destroy();
     gv::spin(50);
     app_events_free(app);

@@ -8,9 +8,7 @@
 
 use crate::cmacros::{max, min};
 use crate::gettext::{ntr, tr};
-use crate::git::git_code_view::{
-    git_code_view_cancel, git_code_view_new, git_code_view_set_root, git_code_view_widget, GitCodeView,
-};
+use crate::git::git_code_view::{git_code_view_new, GitCodeView};
 use crate::git::git_stats::{git_stats_read, GitStats};
 use crate::git::git_stats_charts::GitChart;
 use crate::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GitStatsChart};
@@ -76,10 +74,12 @@ fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn cancel_read(v: &Inner) {
-    let c = v.state.borrow_mut().cancellable.take();
-    if let Some(c) = c {
-        c.cancel();
+impl Inner {
+    fn cancel_read(&self) {
+        let c = self.state.borrow_mut().cancellable.take();
+        if let Some(c) = c {
+            c.cancel();
+        }
     }
 }
 
@@ -99,65 +99,71 @@ fn cell(grid: &gtk4::Grid, text: &str, css_class: &str, col: i32, row: i32, righ
     label
 }
 
-/// One row per author, most commits first: name, commits and share, the
-/// months of the first and the last commit
-fn show_authors(v: &Inner, s: Option<&GitStats>) {
-    let grid = &v.authors;
-    while let Some(child) = grid.first_child() {
-        grid.remove(&child);
-    }
-    let Some(s) = s else { return };
-    let authors = &s.authors;
-    let shown = min(authors.len() as u32, AUTHORS_SHOWN);
-    for (i, a) in authors.iter().take(shown as usize).enumerate() {
-        let row = i as i32;
-        let name = cell(grid, a.name.as_str(), "git-author", 0, row, false);
-        name.set_ellipsize(pango::EllipsizeMode::End);
-        name.set_max_width_chars(32);
-        cell(grid, &a.commits.to_string(), "git-author", 1, row, true);
-        let share = printf("%.0f %%", &[Arg::F(100.0 * a.commits as f64 / max(s.commits, 1) as f64)]);
-        cell(grid, &text(share), "git-author-dim", 2, row, true);
-        let (first, last) = (month_of(a.first), month_of(a.last));
-        let span = if first == last { first } else { format!("{first} – {last}") };
-        cell(grid, &span, "git-author-dim", 3, row, false);
-    }
-    if authors.len() as u32 > shown {
-        let rest = authors.len() as u32 - shown;
-        let format = ntr("and %u more author", "and %u more authors", rest as u64);
-        cell(grid, &text(printf(&format, &[Arg::U(rest)])), "git-author-dim", 0, shown as i32, false);
+impl Inner {
+    /// One row per author, most commits first: name, commits and share, the
+    /// months of the first and the last commit
+    fn show_authors(&self, s: Option<&GitStats>) {
+        let grid = &self.authors;
+        while let Some(child) = grid.first_child() {
+            grid.remove(&child);
+        }
+        let Some(s) = s else { return };
+        let authors = &s.authors;
+        let shown = min(authors.len() as u32, AUTHORS_SHOWN);
+        for (i, a) in authors.iter().take(shown as usize).enumerate() {
+            let row = i as i32;
+            let name = cell(grid, a.name.as_str(), "git-author", 0, row, false);
+            name.set_ellipsize(pango::EllipsizeMode::End);
+            name.set_max_width_chars(32);
+            cell(grid, &a.commits.to_string(), "git-author", 1, row, true);
+            let share = printf("%.0f %%", &[Arg::F(100.0 * a.commits as f64 / max(s.commits, 1) as f64)]);
+            cell(grid, &text(share), "git-author-dim", 2, row, true);
+            let (first, last) = (month_of(a.first), month_of(a.last));
+            let span = if first == last { first } else { format!("{first} – {last}") };
+            cell(grid, &span, "git-author-dim", 3, row, false);
+        }
+        if authors.len() as u32 > shown {
+            let rest = authors.len() as u32 - shown;
+            let format = ntr("and %u more author", "and %u more authors", rest as u64);
+            cell(grid, &text(printf(&format, &[Arg::U(rest)])), "git-author-dim", 0, shown as i32, false);
+        }
     }
 }
 
-fn summary_text(s: &GitStats) -> String {
-    if s.commits == 0 {
-        return tr("No commits in this repository.");
+impl GitStats {
+    fn summary_text(&self) -> String {
+        if self.commits == 0 {
+            return tr("No commits in this repository.");
+        }
+        let (first, last) = (month_of(self.first), month_of(self.last));
+        let format = ntr("%u commit", "%u commits", self.commits as u64);
+        let commits = printf(&format, &[Arg::U(self.commits)]);
+        let n_authors = self.authors.len() as u32;
+        let format = ntr("%u author", "%u authors", n_authors as u64);
+        let authors = printf(&format, &[Arg::U(n_authors)]);
+        // TRANSLATORS: summary of the Statistics view: "120 commits", "3 authors", first and last months
+        let format = tr("%s by %s, from %s to %s");
+        text(printf(&format, &[Arg::S(&commits), Arg::S(&authors), Arg::S(first.as_bytes()), Arg::S(last.as_bytes())]))
     }
-    let (first, last) = (month_of(s.first), month_of(s.last));
-    let format = ntr("%u commit", "%u commits", s.commits as u64);
-    let commits = printf(&format, &[Arg::U(s.commits)]);
-    let n_authors = s.authors.len() as u32;
-    let format = ntr("%u author", "%u authors", n_authors as u64);
-    let authors = printf(&format, &[Arg::U(n_authors)]);
-    // TRANSLATORS: summary of the Statistics view: "120 commits", "3 authors", first and last months
-    let format = tr("%s by %s, from %s to %s");
-    text(printf(&format, &[Arg::S(&commits), Arg::S(&authors), Arg::S(first.as_bytes()), Arg::S(last.as_bytes())]))
 }
 
-/// Show stats (taken)
-fn show_stats(v: &Inner, stats: Option<GitStats>) {
-    for chart in &v.charts {
-        git_stats_chart_set(chart.upcast_ref(), stats.as_ref());
-    }
-    show_authors(v, stats.as_ref());
-    let summary = stats.as_ref().map(summary_text);
-    v.state.borrow_mut().stats = stats;
-    if let Some(summary) = summary {
-        v.summary.set_text(&summary);
+impl Inner {
+    /// Show stats (taken)
+    fn show_stats(&self, stats: Option<GitStats>) {
+        for chart in &self.charts {
+            git_stats_chart_set(chart.upcast_ref(), stats.as_ref());
+        }
+        self.show_authors(stats.as_ref());
+        let summary = stats.as_ref().map(GitStats::summary_text);
+        self.state.borrow_mut().stats = stats;
+        if let Some(summary) = summary {
+            self.summary.set_text(&summary);
+        }
     }
 }
 
 fn start_read(v: &Rc<Inner>) {
-    cancel_read(v);
+    v.cancel_read();
     let cancel = gio::Cancellable::new();
     let (root, empty) = {
         let mut s = v.state.borrow_mut();
@@ -178,43 +184,45 @@ fn start_read(v: &Rc<Inner>) {
         }
         let Some(v) = weak.upgrade() else { return };
         match read {
-            Some(stats) => show_stats(&v, Some(stats)),
+            Some(stats) => v.show_stats(Some(stats)),
             None => {
-                show_stats(&v, None);
+                v.show_stats(None);
                 v.summary.set_text(&tr("The history of this repository cannot be read."));
             }
         }
     });
 }
 
-/// Count the history and the files of the repository at root (None: none);
-/// reload: again even when root is the one shown (commits were made)
-pub fn git_stats_view_set_root(v: &GitStatsView, root: Option<&[u8]>, reload: bool) {
-    let v = &v.0;
-    git_code_view_set_root(&v.code, root, reload);
-    let same = v.state.borrow().root.as_deref() == root;
-    if !same {
-        cancel_read(v);
-        v.state.borrow_mut().root = root.map(<[u8]>::to_vec);
-        show_stats(v, None);
-        v.summary.set_text("");
-    } else if !reload {
-        return;
+impl GitStatsView {
+    /// Count the history and the files of the repository at root (None: none);
+    /// reload: again even when root is the one shown (commits were made)
+    pub fn set_root(&self, root: Option<&[u8]>, reload: bool) {
+        let v = &self.0;
+        v.code.set_root(root, reload);
+        let same = v.state.borrow().root.as_deref() == root;
+        if !same {
+            v.cancel_read();
+            v.state.borrow_mut().root = root.map(<[u8]>::to_vec);
+            v.show_stats(None);
+            v.summary.set_text("");
+        } else if !reload {
+            return;
+        }
+        if root.is_none() {
+            return;
+        }
+        let stale = !v.widget.is_mapped();
+        v.state.borrow_mut().stale = stale;
+        if !stale {
+            start_read(v);
+        }
     }
-    if root.is_none() {
-        return;
-    }
-    let stale = !v.widget.is_mapped();
-    v.state.borrow_mut().stale = stale;
-    if !stale {
-        start_read(v);
-    }
-}
 
-/// Cancel the read running (at exit)
-pub fn git_stats_view_cancel(v: &GitStatsView) {
-    cancel_read(&v.0);
-    git_code_view_cancel(&v.0.code);
+    /// Cancel the read running (at exit)
+    pub fn cancel(&self) {
+        self.0.cancel_read();
+        self.0.code.cancel();
+    }
 }
 
 fn add_section(bx: &gtk4::Box, title: &str, content: &impl IsA<gtk4::Widget>) {
@@ -247,7 +255,7 @@ pub fn git_stats_view_new() -> GitStatsView {
     add_section(&bx, &tr("Authors"), &authors);
 
     let code = git_code_view_new();
-    add_section(&bx, &tr("Languages"), &git_code_view_widget(&code));
+    add_section(&bx, &tr("Languages"), &code.widget());
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_hexpand(true);
@@ -271,7 +279,9 @@ pub fn git_stats_view_new() -> GitStatsView {
     GitStatsView(v)
 }
 
-/// The view's widget
-pub fn git_stats_view_widget(v: &GitStatsView) -> gtk4::Widget {
-    v.0.widget.clone().upcast()
+impl GitStatsView {
+    /// The view's widget
+    pub fn widget(&self) -> gtk4::Widget {
+        self.0.widget.clone().upcast()
+    }
 }

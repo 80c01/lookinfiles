@@ -372,21 +372,23 @@ fn start_read(inner: &Rc<Inner>) {
     });
 }
 
-/// Show the stashes and tags of the repository at root (None: none); read
-/// again when shown
-pub fn git_stash_view_set_root(v: &GitStashView, root: Option<&[u8]>) {
-    let inner = &v.0;
-    let changed = inner.root.borrow().as_deref() != root;
-    if changed {
-        inner.cancel_reads();
-        inner.root.replace(root.map(<[u8]>::to_vec));
-        inner.selected_name.replace(None);
-        inner.groups.remove_all();
-        inner.clear_detail();
-    }
-    // Hidden: read when it comes on screen
-    if root.is_some() && inner.widget.is_mapped() {
-        start_read(inner);
+impl GitStashView {
+    /// Show the stashes and tags of the repository at root (None: none); read
+    /// again when shown
+    pub fn set_root(&self, root: Option<&[u8]>) {
+        let inner = &self.0;
+        let changed = inner.root.borrow().as_deref() != root;
+        if changed {
+            inner.cancel_reads();
+            inner.root.replace(root.map(<[u8]>::to_vec));
+            inner.selected_name.replace(None);
+            inner.groups.remove_all();
+            inner.clear_detail();
+        }
+        // Hidden: read when it comes on screen
+        if root.is_some() && inner.widget.is_mapped() {
+            start_read(inner);
+        }
     }
 }
 
@@ -444,72 +446,74 @@ fn copy_key(app: App) -> &'static str {
     }
 }
 
-/// The selected entry, None for none or a group
-fn selected_entry(inner: &Inner) -> Option<glib::BoxedAnyObject> {
-    let b = inner.selection.selected_item().and_downcast::<gtk4::TreeListRow>().and_then(|r| boxed_of(&r))?;
-    let group = item_ref(&b).is_group();
-    (!group).then_some(b)
-}
-
-/// In the list, after the navigation keys (focus_route::attach_list()), which
-/// leave these to it: Left folds the group (on an entry: goes to its group),
-/// Right unfolds it (h / l in Vim mode, C-b / C-f in Emacs mode); Ctrl+C
-/// (y, M-w) copies the name of the entry
-fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    use gdk::ModifierType as M;
-    let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
-    let key = keyval.to_lower();
-    let none = mods.is_empty();
-    let mut dir = 0; // -1: fold, 1: unfold
-    if none && (keyval == gdk::Key::Left || keyval == gdk::Key::KP_Left) {
-        dir = -1;
-    }
-    if none && (keyval == gdk::Key::Right || keyval == gdk::Key::KP_Right) {
-        dir = 1;
+impl Inner {
+    /// The selected entry, None for none or a group
+    fn selected_entry(&self) -> Option<glib::BoxedAnyObject> {
+        let b = self.selection.selected_item().and_downcast::<gtk4::TreeListRow>().and_then(|r| boxed_of(&r))?;
+        let group = item_ref(&b).is_group();
+        (!group).then_some(b)
     }
 
-    let copy = match nav_style(inner.app) {
-        NavStyle::Vim => {
-            if none && keyval == gdk::Key::h {
-                dir = -1;
-            }
-            if none && keyval == gdk::Key::l {
-                dir = 1;
-            }
-            none && keyval == gdk::Key::y
+    /// In the list, after the navigation keys (focus_route::attach_list()), which
+    /// leave these to it: Left folds the group (on an entry: goes to its group),
+    /// Right unfolds it (h / l in Vim mode, C-b / C-f in Emacs mode); Ctrl+C
+    /// (y, M-w) copies the name of the entry
+    fn on_list_key(&self, list: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use gdk::ModifierType as M;
+        let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
+        let key = keyval.to_lower();
+        let none = mods.is_empty();
+        let mut dir = 0; // -1: fold, 1: unfold
+        if none && (keyval == gdk::Key::Left || keyval == gdk::Key::KP_Left) {
+            dir = -1;
         }
-        NavStyle::Emacs => {
-            if mods == M::CONTROL_MASK && key == gdk::Key::b {
-                dir = -1;
-            }
-            if mods == M::CONTROL_MASK && key == gdk::Key::f {
-                dir = 1;
-            }
-            mods == M::ALT_MASK && key == gdk::Key::w
+        if none && (keyval == gdk::Key::Right || keyval == gdk::Key::KP_Right) {
+            dir = 1;
         }
-        _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
-    };
-    if copy {
-        if let Some(b) = selected_entry(inner) {
-            copy_item(inner.app, list, &item_ref(&b), Copy::Name);
+
+        let copy = match nav_style(self.app) {
+            NavStyle::Vim => {
+                if none && keyval == gdk::Key::h {
+                    dir = -1;
+                }
+                if none && keyval == gdk::Key::l {
+                    dir = 1;
+                }
+                none && keyval == gdk::Key::y
+            }
+            NavStyle::Emacs => {
+                if mods == M::CONTROL_MASK && key == gdk::Key::b {
+                    dir = -1;
+                }
+                if mods == M::CONTROL_MASK && key == gdk::Key::f {
+                    dir = 1;
+                }
+                mods == M::ALT_MASK && key == gdk::Key::w
+            }
+            _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
+        };
+        if copy {
+            if let Some(b) = self.selected_entry() {
+                copy_item(self.app, list, &item_ref(&b), Copy::Name);
+            }
+            return glib::Propagation::Stop;
         }
-        return glib::Propagation::Stop;
+        if dir == 0 {
+            return glib::Propagation::Proceed;
+        }
+        let Some(row) = self.selection.selected_item().and_downcast::<gtk4::TreeListRow>() else {
+            return glib::Propagation::Stop;
+        };
+        if row.is_expandable() {
+            fold(&row, (dir > 0) as i32);
+        } else if dir < 0 {
+            if let Some(parent) = row.parent() {
+                // the entry's group
+                self.selection.set_selected(parent.position());
+            }
+        }
+        glib::Propagation::Stop
     }
-    if dir == 0 {
-        return glib::Propagation::Proceed;
-    }
-    let Some(row) = inner.selection.selected_item().and_downcast::<gtk4::TreeListRow>() else {
-        return glib::Propagation::Stop;
-    };
-    if row.is_expandable() {
-        fold(&row, (dir > 0) as i32);
-    } else if dir < 0 {
-        if let Some(parent) = row.parent() {
-            // the entry's group
-            inner.selection.set_selected(parent.position());
-        }
-    }
-    glib::Propagation::Stop
 }
 
 fn menu_item(
@@ -543,45 +547,48 @@ fn menu_item(
     menu.append(&btn);
 }
 
-/// A right click on an entry: select it, then its menu
-fn on_row_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem, x: f64, y: f64) {
-    let Some(bx) = gesture.widget() else { return };
-    let list = bx.ancestor(gtk4::ListView::static_type());
-    let b = li.item().and_downcast::<gtk4::TreeListRow>().and_then(|r| boxed_of(&r));
-    gesture.set_state(gtk4::EventSequenceState::Claimed);
-    let (Some(b), Some(list)) = (b, list) else { return };
-    if item_ref(&b).is_group() {
-        return;
-    }
-    inner.selection.set_selected(li.position());
-    list.grab_focus();
+impl Inner {
+    /// A right click on an entry: select it, then its menu
+    fn on_row_menu(&self, gesture: &gtk4::GestureClick, li: &gtk4::ListItem, x: f64, y: f64) {
+        let Some(bx) = gesture.widget() else { return };
+        let list = bx.ancestor(gtk4::ListView::static_type());
+        let b = li.item().and_downcast::<gtk4::TreeListRow>().and_then(|r| boxed_of(&r));
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        let (Some(b), Some(list)) = (b, list) else { return };
+        if item_ref(&b).is_group() {
+            return;
+        }
+        self.selection.set_selected(li.position());
+        list.grab_focus();
 
-    let at =
-        bx.compute_point(&list, &graphene::Point::new(x as f32, y as f32)).unwrap_or(graphene::Point::new(0.0, 0.0));
-    let popover = gtk4::Popover::new();
-    popover.set_parent(&list);
-    popover.set_has_arrow(false);
-    popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
-    popover.set_halign(gtk4::Align::Start);
+        let at = bx
+            .compute_point(&list, &graphene::Point::new(x as f32, y as f32))
+            .unwrap_or(graphene::Point::new(0.0, 0.0));
+        let popover = gtk4::Popover::new();
+        popover.set_parent(&list);
+        popover.set_has_arrow(false);
+        popover.set_position(gtk4::PositionType::Bottom);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
+        popover.set_halign(gtk4::Align::Start);
 
-    let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let app = inner.app;
-    let entries = [
-        (tr("Copy Name"), Some(copy_key(app)), Copy::Name),
-        (tr("Copy Hash"), None, Copy::Hash),
-        (tr("Copy Message"), None, Copy::Message),
-    ];
-    for (label, hint, kind) in entries {
-        let (b, list) = (b.clone(), list.clone());
-        menu_item(&menu, &popover, &label, hint, move || copy_item(app, &list, &item_ref(&b), kind));
+        let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        let app = self.app;
+        let entries = [
+            (tr("Copy Name"), Some(copy_key(app)), Copy::Name),
+            (tr("Copy Hash"), None, Copy::Hash),
+            (tr("Copy Message"), None, Copy::Message),
+        ];
+        for (label, hint, kind) in entries {
+            let (b, list) = (b.clone(), list.clone());
+            menu_item(&menu, &popover, &label, hint, move || copy_item(app, &list, &item_ref(&b), kind));
+        }
+        popover.set_child(Some(&menu));
+        popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        popover.popup();
     }
-    popover.set_child(Some(&menu));
-    popover.connect_closed(|popover| {
-        let popover = popover.clone();
-        glib::idle_add_local_once(move || popover.unparent());
-    });
-    popover.popup();
 }
 
 // --- Rows: name, message, short hash (a tag), date
@@ -620,7 +627,7 @@ fn on_row_setup(weak: &Weak<Inner>, li: &gtk4::ListItem) {
     let (weak, li_weak) = (weak.clone(), li.downgrade());
     menu.connect_pressed(move |gesture, _, x, y| {
         if let (Some(inner), Some(li)) = (weak.upgrade(), li_weak.upgrade()) {
-            on_row_menu(&inner, gesture, &li, x, y);
+            inner.on_row_menu(gesture, &li, x, y);
         }
     });
     bx.add_controller(menu);
@@ -725,14 +732,16 @@ fn on_row_unbind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
     }
 }
 
-/// Cancel the reads running (at exit)
-pub fn git_stash_view_cancel(v: &GitStashView) {
-    v.0.cancel_reads();
-}
+impl GitStashView {
+    /// Cancel the reads running (at exit)
+    pub fn cancel(&self) {
+        self.0.cancel_reads();
+    }
 
-/// The view's widget
-pub fn git_stash_view_widget(v: &GitStashView) -> gtk4::Widget {
-    v.0.widget.clone().upcast()
+    /// The view's widget
+    pub fn widget(&self) -> gtk4::Widget {
+        self.0.widget.clone().upcast()
+    }
 }
 
 /// A new view (`app` the application's data)
@@ -857,7 +866,7 @@ pub fn git_stash_view_new(app: App) -> GitStashView {
     let keys = gtk4::EventControllerKey::new();
     let w = weak.clone();
     keys.connect_key_pressed(move |ctrl, keyval, _, state| match (w.upgrade(), ctrl.widget()) {
-        (Some(inner), Some(list)) => on_list_key(&inner, &list, keyval, state),
+        (Some(inner), Some(list)) => inner.on_list_key(&list, keyval, state),
         _ => glib::Propagation::Proceed,
     });
     list.add_controller(keys);

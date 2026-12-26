@@ -54,7 +54,7 @@ fn filter(w: &Widget, text: &str) {
 }
 
 fn set_root(v: &GitRepoView, root: &std::path::Path, reload: bool) {
-    git_repo_view_set_root(v, Some(root.to_str().unwrap().as_bytes()), reload);
+    v.set_root(Some(root.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {
@@ -72,7 +72,7 @@ fn view() {
     let app = crate::support::app::app_new();
     app_events_subscribe(app, AppEvent::EditPath, Some(on_edit));
     let v = git_repo_view_new(app);
-    let w = &git_repo_view_widget(&v);
+    let w = &v.widget();
     w.set_size_request(700, 600);
     let win = window(w);
     assert!(gv::has_label(w, "|Identity|"));
@@ -118,7 +118,7 @@ fn view() {
     set_root(&v, &none, false);
     assert!(gv::wait_label(w, "This repository cannot be read."));
 
-    git_repo_view_cancel(&v);
+    v.cancel();
     win.destroy();
     gv::spin(50);
     app_events_free(app);

@@ -103,18 +103,22 @@ fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn cancel_read(v: &Inner) {
-    let c = v.state.borrow_mut().cancellable.take();
-    if let Some(c) = c {
-        c.cancel();
+impl Inner {
+    fn cancel_read(&self) {
+        let c = self.state.borrow_mut().cancellable.take();
+        if let Some(c) = c {
+            c.cancel();
+        }
     }
 }
 
-fn share_of(s: &State, lines: u64) -> f64 {
-    if s.lines > 0 {
-        100.0 * lines as f64 / s.lines as f64
-    } else {
-        0.0
+impl State {
+    fn share_of(&self, lines: u64) -> f64 {
+        if self.lines > 0 {
+            100.0 * lines as f64 / self.lines as f64
+        } else {
+            0.0
+        }
     }
 }
 
@@ -122,56 +126,58 @@ fn share_text(share: f64) -> String {
     text(printf("%.1f %%", &[Arg::F(share)]))
 }
 
-/// The parts of stats: the first languages, then the others summed, the
-/// files of no known language last
-fn fill_parts(st: &mut State) {
-    st.parts.clear();
-    st.lines = 0;
-    let Some(s) = st.stats.as_ref() else { return };
-    let mut rest = Part { name: String::new(), files: 0, lines: 0, nonblank: 0, bytes: 0, color: OTHER_COLOR };
-    let mut rest_langs: u32 = 0;
-    let mut unknown: Option<&GitLangStats> = None;
-    let mut parts = Vec::new();
-    for l in &s.languages {
-        let Some(name) = l.name else {
-            unknown = Some(l);
-            continue;
-        };
-        if parts.len() < LANGS_SHOWN {
-            let k = parts.len();
-            parts.push(Part {
-                name: name.to_string(),
-                files: l.files,
-                lines: l.lines,
-                nonblank: l.nonblank,
-                bytes: l.bytes,
-                color: if k < COLORS.len() { COLORS[k] } else { OTHER_COLOR },
-            });
-        } else {
-            rest_langs += 1;
-            rest.files = rest.files.wrapping_add(l.files);
-            rest.lines = rest.lines.wrapping_add(l.lines);
-            rest.nonblank = rest.nonblank.wrapping_add(l.nonblank);
-            rest.bytes = rest.bytes.wrapping_add(l.bytes);
+impl State {
+    /// The parts of stats: the first languages, then the others summed, the
+    /// files of no known language last
+    fn fill_parts(&mut self) {
+        self.parts.clear();
+        self.lines = 0;
+        let Some(s) = self.stats.as_ref() else { return };
+        let mut rest = Part { name: String::new(), files: 0, lines: 0, nonblank: 0, bytes: 0, color: OTHER_COLOR };
+        let mut rest_langs: u32 = 0;
+        let mut unknown: Option<&GitLangStats> = None;
+        let mut parts = Vec::new();
+        for l in &s.languages {
+            let Some(name) = l.name else {
+                unknown = Some(l);
+                continue;
+            };
+            if parts.len() < LANGS_SHOWN {
+                let k = parts.len();
+                parts.push(Part {
+                    name: name.to_string(),
+                    files: l.files,
+                    lines: l.lines,
+                    nonblank: l.nonblank,
+                    bytes: l.bytes,
+                    color: if k < COLORS.len() { COLORS[k] } else { OTHER_COLOR },
+                });
+            } else {
+                rest_langs += 1;
+                rest.files = rest.files.wrapping_add(l.files);
+                rest.lines = rest.lines.wrapping_add(l.lines);
+                rest.nonblank = rest.nonblank.wrapping_add(l.nonblank);
+                rest.bytes = rest.bytes.wrapping_add(l.bytes);
+            }
         }
+        if rest_langs > 0 {
+            let format = ntr("%u other language", "%u other languages", rest_langs as u64);
+            rest.name = text(printf(&format, &[Arg::U(rest_langs)]));
+            parts.push(rest);
+        }
+        if let Some(u) = unknown {
+            parts.push(Part {
+                name: tr("Other files"),
+                files: u.files,
+                lines: u.lines,
+                nonblank: u.nonblank,
+                bytes: u.bytes,
+                color: OTHER_COLOR,
+            });
+        }
+        self.parts = parts;
+        self.lines = self.parts.iter().fold(0u64, |n, p| n.wrapping_add(p.lines));
     }
-    if rest_langs > 0 {
-        let format = ntr("%u other language", "%u other languages", rest_langs as u64);
-        rest.name = text(printf(&format, &[Arg::U(rest_langs)]));
-        parts.push(rest);
-    }
-    if let Some(u) = unknown {
-        parts.push(Part {
-            name: tr("Other files"),
-            files: u.files,
-            lines: u.lines,
-            nonblank: u.nonblank,
-            bytes: u.bytes,
-            color: OTHER_COLOR,
-        });
-    }
-    st.parts = parts;
-    st.lines = st.parts.iter().fold(0u64, |n, p| n.wrapping_add(p.lines));
 }
 
 fn set_color(cr: &cairo::Context, role: usize) {
@@ -179,52 +185,54 @@ fn set_color(cr: &cairo::Context, role: usize) {
     cr.set_source_rgb(r, g, b);
 }
 
-/// Left edge and width of part i in a bar width wide
-fn part_span(s: &State, i: usize, width: f64) -> (f64, f64) {
-    let before = s.parts[..i].iter().fold(0u64, |n, p| n.wrapping_add(p.lines));
-    let total = max(s.lines, 1) as f64;
-    (width * before as f64 / total, width * s.parts[i].lines as f64 / total)
-}
-
-fn draw_bar(s: &State, cr: &cairo::Context, width: i32, height: i32) {
-    let y = (height as f64 - BAR_H) / 2.0;
-    if s.lines == 0 {
-        set_color(cr, PAL_BG_BLOCK);
-        cr.rectangle(0.0, y, width as f64, BAR_H);
-        let _ = cr.fill();
-        return;
+impl State {
+    /// Left edge and width of part i in a bar width wide
+    fn part_span(&self, i: usize, width: f64) -> (f64, f64) {
+        let before = self.parts[..i].iter().fold(0u64, |n, p| n.wrapping_add(p.lines));
+        let total = max(self.lines, 1) as f64;
+        (width * before as f64 / total, width * self.parts[i].lines as f64 / total)
     }
-    for i in 0..s.parts.len() {
-        let (x, w) = part_span(s, i, width as f64);
-        if w <= 0.0 {
-            continue;
+
+    fn draw_bar(&self, cr: &cairo::Context, width: i32, height: i32) {
+        let y = (height as f64 - BAR_H) / 2.0;
+        if self.lines == 0 {
+            set_color(cr, PAL_BG_BLOCK);
+            cr.rectangle(0.0, y, width as f64, BAR_H);
+            let _ = cr.fill();
+            return;
         }
-        set_color(cr, s.parts[i].color);
-        // A thin gap between parts wide enough to keep one
-        cr.rectangle(x, y, if w > 3.0 { w - 1.0 } else { w }, BAR_H);
-        let _ = cr.fill();
+        for i in 0..self.parts.len() {
+            let (x, w) = self.part_span(i, width as f64);
+            if w <= 0.0 {
+                continue;
+            }
+            set_color(cr, self.parts[i].color);
+            // A thin gap between parts wide enough to keep one
+            cr.rectangle(x, y, if w > 3.0 { w - 1.0 } else { w }, BAR_H);
+            let _ = cr.fill();
+        }
     }
-}
 
-fn bar_tip(s: &State, width: f64, x: i32) -> Option<String> {
-    if s.lines == 0 {
-        return None;
-    }
-    let x = x as f64;
-    (0..s.parts.len()).find_map(|i| {
-        let (px, pw) = part_span(s, i, width);
-        if x < px || x >= px + pw {
+    fn bar_tip(&self, width: f64, x: i32) -> Option<String> {
+        if self.lines == 0 {
             return None;
         }
-        let p = &s.parts[i];
-        let lines = p.lines.to_string();
-        // TRANSLATORS: tooltip of a part of the languages bar: "C: 1200 lines (85.2 %)"
-        let format = tr("%s: %s lines (%.1f %%)");
-        Some(text(printf(
-            &format,
-            &[Arg::S(p.name.as_bytes()), Arg::S(lines.as_bytes()), Arg::F(share_of(s, p.lines))],
-        )))
-    })
+        let x = x as f64;
+        (0..self.parts.len()).find_map(|i| {
+            let (px, pw) = self.part_span(i, width);
+            if x < px || x >= px + pw {
+                return None;
+            }
+            let p = &self.parts[i];
+            let lines = p.lines.to_string();
+            // TRANSLATORS: tooltip of a part of the languages bar: "C: 1200 lines (85.2 %)"
+            let format = tr("%s: %s lines (%.1f %%)");
+            Some(text(printf(
+                &format,
+                &[Arg::S(p.name.as_bytes()), Arg::S(lines.as_bytes()), Arg::F(self.share_of(p.lines))],
+            )))
+        })
+    }
 }
 
 fn cell(grid: &gtk4::Grid, text: &str, css_class: &str, col: i32, row: i32, right: bool) -> gtk4::Label {
@@ -239,90 +247,96 @@ fn count_cell(grid: &gtk4::Grid, n: u64, css_class: &str, col: i32, row: i32) {
     cell(grid, &n.to_string(), css_class, col, row, true);
 }
 
-fn show_table(v: &Inner) {
-    let table = &v.table;
-    while let Some(child) = table.first_child() {
-        table.remove(&child);
-    }
-    let s = v.state.borrow();
-    if s.parts.is_empty() {
-        return;
-    }
-    let head = |t: &str, col: i32, right: bool| {
-        cell(table, t, "git-code-head", col, 0, right);
-    };
-    head(&tr("Language"), 1, false);
-    head(&tr("Files"), 2, true);
-    head(&tr("Lines"), 3, true);
-    head(&tr("Non-Blank"), 4, true);
-    head(&tr("Size"), 5, true);
-    head(&tr("Share"), 6, true);
-    for (i, p) in s.parts.iter().enumerate() {
-        let row = i as i32 + 1;
-        let swatch = gtk4::DrawingArea::new();
-        swatch.set_size_request(SWATCH, SWATCH);
-        let color = p.color;
-        swatch.set_draw_func(move |_, cr, width, height| {
-            set_color(cr, color);
-            cr.rectangle(0.0, (height - SWATCH) as f64 / 2.0, min(width, SWATCH) as f64, SWATCH as f64);
-            let _ = cr.fill();
-        });
-        table.attach(&swatch, 0, row, 1, 1);
-        let name = cell(table, &p.name, "git-code-cell", 1, row, false);
-        name.set_ellipsize(pango::EllipsizeMode::End);
-        name.set_max_width_chars(28);
-        count_cell(table, p.files as u64, "git-code-cell", 2, row);
-        count_cell(table, p.lines, "git-code-cell", 3, row);
-        count_cell(table, p.nonblank, "git-code-dim", 4, row);
-        cell(table, &glib::format_size(p.bytes), "git-code-dim", 5, row, true);
-        cell(table, &share_text(share_of(&s, p.lines)), "git-code-dim", 6, row, true);
+impl Inner {
+    fn show_table(&self) {
+        let table = &self.table;
+        while let Some(child) = table.first_child() {
+            table.remove(&child);
+        }
+        let s = self.state.borrow();
+        if s.parts.is_empty() {
+            return;
+        }
+        let head = |t: &str, col: i32, right: bool| {
+            cell(table, t, "git-code-head", col, 0, right);
+        };
+        head(&tr("Language"), 1, false);
+        head(&tr("Files"), 2, true);
+        head(&tr("Lines"), 3, true);
+        head(&tr("Non-Blank"), 4, true);
+        head(&tr("Size"), 5, true);
+        head(&tr("Share"), 6, true);
+        for (i, p) in s.parts.iter().enumerate() {
+            let row = i as i32 + 1;
+            let swatch = gtk4::DrawingArea::new();
+            swatch.set_size_request(SWATCH, SWATCH);
+            let color = p.color;
+            swatch.set_draw_func(move |_, cr, width, height| {
+                set_color(cr, color);
+                cr.rectangle(0.0, (height - SWATCH) as f64 / 2.0, min(width, SWATCH) as f64, SWATCH as f64);
+                let _ = cr.fill();
+            });
+            table.attach(&swatch, 0, row, 1, 1);
+            let name = cell(table, &p.name, "git-code-cell", 1, row, false);
+            name.set_ellipsize(pango::EllipsizeMode::End);
+            name.set_max_width_chars(28);
+            count_cell(table, p.files as u64, "git-code-cell", 2, row);
+            count_cell(table, p.lines, "git-code-cell", 3, row);
+            count_cell(table, p.nonblank, "git-code-dim", 4, row);
+            cell(table, &glib::format_size(p.bytes), "git-code-dim", 5, row, true);
+            cell(table, &share_text(s.share_of(p.lines)), "git-code-dim", 6, row, true);
+        }
     }
 }
 
-fn summary_text(s: &GitCodeStats) -> String {
-    if s.tree.is_none() {
-        return tr("No commits in this repository.");
+impl GitCodeStats {
+    fn summary_text(&self) -> String {
+        if self.tree.is_none() {
+            return tr("No commits in this repository.");
+        }
+        let format = ntr("%u file", "%u files", self.files as u64);
+        let files = printf(&format, &[Arg::U(self.files)]);
+        let count = self.lines.to_string();
+        let format = ntr("%s line", "%s lines", min(self.lines, c_ulong::MAX as u64) as c_ulong as u64);
+        let lines = printf(&format, &[Arg::S(count.as_bytes())]);
+        let size = glib::format_size(self.bytes);
+        // TRANSLATORS: summary of the Languages section: "120 files", "4000 lines", a size
+        let format = tr("%s, %s, %s at HEAD");
+        let mut out = text(printf(&format, &[Arg::S(&files), Arg::S(&lines), Arg::S(size.as_bytes())]));
+        let left = self.binary.wrapping_add(self.generated).wrapping_add(self.large);
+        if left > 0 {
+            out.push('\n');
+            let format = ntr(
+                "%u file left out (binary, generated, vendored or too large)",
+                "%u files left out (binary, generated, vendored or too large)",
+                left as u64,
+            );
+            out.push_str(&text(printf(&format, &[Arg::U(left)])));
+        }
+        out
     }
-    let format = ntr("%u file", "%u files", s.files as u64);
-    let files = printf(&format, &[Arg::U(s.files)]);
-    let count = s.lines.to_string();
-    let format = ntr("%s line", "%s lines", min(s.lines, c_ulong::MAX as u64) as c_ulong as u64);
-    let lines = printf(&format, &[Arg::S(count.as_bytes())]);
-    let size = glib::format_size(s.bytes);
-    // TRANSLATORS: summary of the Languages section: "120 files", "4000 lines", a size
-    let format = tr("%s, %s, %s at HEAD");
-    let mut out = text(printf(&format, &[Arg::S(&files), Arg::S(&lines), Arg::S(size.as_bytes())]));
-    let left = s.binary.wrapping_add(s.generated).wrapping_add(s.large);
-    if left > 0 {
-        out.push('\n');
-        let format = ntr(
-            "%u file left out (binary, generated, vendored or too large)",
-            "%u files left out (binary, generated, vendored or too large)",
-            left as u64,
-        );
-        out.push_str(&text(printf(&format, &[Arg::U(left)])));
-    }
-    out
 }
 
-/// Show stats (taken; None: nothing)
-fn show_stats(v: &Inner, stats: Option<GitCodeStats>) {
-    let (summary, has_lines) = {
-        let mut s = v.state.borrow_mut();
-        s.stats = stats;
-        fill_parts(&mut s);
-        (s.stats.as_ref().map(summary_text), s.lines > 0)
-    };
-    show_table(v);
-    if let Some(summary) = summary {
-        v.summary.set_text(&summary);
+impl Inner {
+    /// Show stats (taken; None: nothing)
+    fn show_stats(&self, stats: Option<GitCodeStats>) {
+        let (summary, has_lines) = {
+            let mut s = self.state.borrow_mut();
+            s.stats = stats;
+            s.fill_parts();
+            (s.stats.as_ref().map(GitCodeStats::summary_text), s.lines > 0)
+        };
+        self.show_table();
+        if let Some(summary) = summary {
+            self.summary.set_text(&summary);
+        }
+        self.bar.set_visible(has_lines);
+        self.bar.queue_draw();
     }
-    v.bar.set_visible(has_lines);
-    v.bar.queue_draw();
 }
 
 fn start_read(v: &Rc<Inner>) {
-    cancel_read(v);
+    v.cancel_read();
     let cancel = gio::Cancellable::new();
     let (root, unless_tree, empty) = {
         let mut s = v.state.borrow_mut();
@@ -348,41 +362,43 @@ fn start_read(v: &Rc<Inner>) {
         let Some(v) = weak.upgrade() else { return };
         match read {
             Some(GitCodeRead::Unchanged) => {} // the tree shown
-            Some(GitCodeRead::Counted(stats)) => show_stats(&v, Some(stats)),
+            Some(GitCodeRead::Counted(stats)) => v.show_stats(Some(stats)),
             _ => {
-                show_stats(&v, None);
+                v.show_stats(None);
                 v.summary.set_text(&tr("The files of this repository cannot be read."));
             }
         }
     });
 }
 
-/// Count the files of the repository at root (None: none); reload: again
-/// even when root is the one shown (commits were made)
-pub fn git_code_view_set_root(v: &GitCodeView, root: Option<&[u8]>, reload: bool) {
-    let v = &v.0;
-    let same = v.state.borrow().root.as_deref() == root;
-    if !same {
-        cancel_read(v);
-        v.state.borrow_mut().root = root.map(<[u8]>::to_vec);
-        show_stats(v, None);
-        v.summary.set_text("");
-    } else if !reload {
-        return;
+impl GitCodeView {
+    /// Count the files of the repository at root (None: none); reload: again
+    /// even when root is the one shown (commits were made)
+    pub fn set_root(&self, root: Option<&[u8]>, reload: bool) {
+        let v = &self.0;
+        let same = v.state.borrow().root.as_deref() == root;
+        if !same {
+            v.cancel_read();
+            v.state.borrow_mut().root = root.map(<[u8]>::to_vec);
+            v.show_stats(None);
+            v.summary.set_text("");
+        } else if !reload {
+            return;
+        }
+        if root.is_none() {
+            return;
+        }
+        let stale = !v.widget.is_mapped();
+        v.state.borrow_mut().stale = stale;
+        if !stale {
+            start_read(v);
+        }
     }
-    if root.is_none() {
-        return;
-    }
-    let stale = !v.widget.is_mapped();
-    v.state.borrow_mut().stale = stale;
-    if !stale {
-        start_read(v);
-    }
-}
 
-/// Cancel the read running (at exit)
-pub fn git_code_view_cancel(v: &GitCodeView) {
-    cancel_read(&v.0);
+    /// Cancel the read running (at exit)
+    pub fn cancel(&self) {
+        self.0.cancel_read();
+    }
 }
 
 /// A new section
@@ -412,7 +428,7 @@ pub fn git_code_view_new() -> GitCodeView {
     let weak = Rc::downgrade(&v);
     v.bar.set_draw_func(move |_, cr, width, height| {
         if let Some(v) = weak.upgrade() {
-            draw_bar(&v.state.borrow(), cr, width, height);
+            v.state.borrow().draw_bar(cr, width, height);
         }
     });
     let weak = Rc::downgrade(&v);
@@ -421,7 +437,7 @@ pub fn git_code_view_new() -> GitCodeView {
         if keyboard {
             return false;
         }
-        let tip = bar_tip(&v.state.borrow(), bar.width() as f64, x);
+        let tip = v.state.borrow().bar_tip(bar.width() as f64, x);
         match tip {
             Some(tip) => {
                 tooltip.set_text(Some(&tip));
@@ -444,7 +460,9 @@ pub fn git_code_view_new() -> GitCodeView {
     GitCodeView(v)
 }
 
-/// The section's widget
-pub fn git_code_view_widget(v: &GitCodeView) -> gtk4::Widget {
-    v.0.widget.clone().upcast()
+impl GitCodeView {
+    /// The section's widget
+    pub fn widget(&self) -> gtk4::Widget {
+        self.0.widget.clone().upcast()
+    }
 }

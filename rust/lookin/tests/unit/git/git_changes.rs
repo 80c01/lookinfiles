@@ -58,7 +58,7 @@ fn wait_written(n: i32) {
 }
 
 fn set_root(c: &GitChanges, root: &std::path::Path) {
-    git_changes_set_root(c, Some(root.to_str().unwrap().as_bytes()));
+    c.set_root(Some(root.to_str().unwrap().as_bytes()));
 }
 
 fn n_items(sel: &gtk4::SingleSelection) -> u32 {
@@ -79,8 +79,8 @@ fn view() {
     app_events_subscribe(app, AppEvent::GitStatusChanged, Some(on_status));
     app_events_subscribe(app, AppEvent::PreviewPath, Some(on_preview));
     let c = git_changes_new(app, on_counted);
-    git_changes_set_written(&c, on_written);
-    let w = &git_changes_widget(&c);
+    c.set_written(on_written);
+    let w = &c.widget();
     w.set_size_request(700, 700);
     let win = window(w);
     app.window.set(Some(win.upcast_ref()));
@@ -136,7 +136,7 @@ fn view() {
     assert_eq!(COUNTED.get(), 2);
     w.set_visible(true);
     assert!(gv::wait_label(w, "|Changes (1)|"));
-    git_changes_cancel(&c);
+    c.cancel();
     win.destroy();
     gv::spin(50);
     app_events_free(app);

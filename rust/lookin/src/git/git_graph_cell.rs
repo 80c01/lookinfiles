@@ -88,25 +88,27 @@ fn draw_line(cr: &cairo::Context, x1: f64, y1: f64, x2: f64, y2: f64) {
     let _ = cr.stroke();
 }
 
-fn on_draw(cell: &GitGraphCell, cr: &cairo::Context, height: i32) {
-    let row = cell.imp().row.borrow();
-    let Some(row) = row.as_ref() else {
-        return;
-    };
-    let mid = height as f64 / 2.0;
-    cr.set_line_width(LINE_W);
-    cr.set_line_cap(cairo::LineCap::Butt);
-    for l in &row.lines {
-        set_lane_color(cr, l.color as u32);
-        if l.bottom {
-            draw_line(cr, lane_x(l.from as u32), mid, lane_x(l.to as u32), height as f64);
-        } else {
-            draw_line(cr, lane_x(l.from as u32), 0.0, lane_x(l.to as u32), mid);
+impl GitGraphCell {
+    fn on_draw(&self, cr: &cairo::Context, height: i32) {
+        let row = self.imp().row.borrow();
+        let Some(row) = row.as_ref() else {
+            return;
+        };
+        let mid = height as f64 / 2.0;
+        cr.set_line_width(LINE_W);
+        cr.set_line_cap(cairo::LineCap::Butt);
+        for l in &row.lines {
+            set_lane_color(cr, l.color as u32);
+            if l.bottom {
+                draw_line(cr, lane_x(l.from as u32), mid, lane_x(l.to as u32), height as f64);
+            } else {
+                draw_line(cr, lane_x(l.from as u32), 0.0, lane_x(l.to as u32), mid);
+            }
         }
+        set_lane_color(cr, row.node_color);
+        cr.arc(lane_x(row.node), mid, DOT_R, 0.0, 2.0 * std::f64::consts::PI);
+        let _ = cr.fill();
     }
-    set_lane_color(cr, row.node_color);
-    cr.arc(lane_x(row.node), mid, DOT_R, 0.0, 2.0 * std::f64::consts::PI);
-    let _ = cr.fill();
 }
 
 /// A new, empty cell
@@ -116,7 +118,7 @@ pub fn git_graph_cell_new() -> GitGraphCell {
     cell.set_vexpand(true);
     cell.set_draw_func(|area, cr, _width, height| {
         if let Some(cell) = area.downcast_ref::<GitGraphCell>() {
-            on_draw(cell, cr, height);
+            cell.on_draw(cr, height);
         }
     });
     cell

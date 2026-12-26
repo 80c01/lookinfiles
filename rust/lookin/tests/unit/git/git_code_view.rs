@@ -19,7 +19,7 @@ fn bar_tip(bar: &gtk4::DrawingArea, x: i32) -> bool {
 }
 
 fn set_root(v: &GitCodeView, root: Option<&std::path::Path>, reload: bool) {
-    git_code_view_set_root(v, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
+    v.set_root(root.map(|r| r.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {
@@ -33,7 +33,7 @@ fn view() {
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
     let v = git_code_view_new();
-    let w = &git_code_view_widget(&v);
+    let w = &v.widget();
     w.set_size_request(500, -1);
     let holder = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     holder.append(w);
@@ -78,7 +78,7 @@ fn view() {
     w.set_visible(true);
     assert!(gv::wait_label(w, "3 files, 6 lines, "));
     set_root(&v, None, false);
-    git_code_view_cancel(&v);
+    v.cancel();
     win.destroy();
     gv::spin(50);
     gv::done();
@@ -103,7 +103,7 @@ fn many() {
     gv::git(&root, &["add", "notes.zzzunknown"]);
     gv::git(&root, &["commit", "-q", "-m", "Many"]);
     let v = git_code_view_new();
-    let w = &git_code_view_widget(&v);
+    let w = &v.widget();
     let win = window(w);
     set_root(&v, Some(&root), false);
     assert!(gv::wait_label(w, " at HEAD"));

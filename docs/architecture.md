@@ -346,7 +346,7 @@ Layers, from bottom to top
   its base, then its untracked files), `git_show_tag()` (the tag's header and
   message, then `git_show_commit()` of its commit). Unit-tested.
 - `git_stats` — commits counted per day, per day of the week and hour (in
-  the author's time zone), per month and per author (`git_stats_add()`),
+  the author's time zone), per month and per author (`GitStats::add()`),
   and `git_stats_read()`, which walks the history from `HEAD` (worker
   thread). Unit-tested.
 - `git_code_stats` — the files of the tree of `HEAD` counted by language
@@ -374,7 +374,7 @@ Layers, from bottom to top
   `git_write_async()` runs one on a worker thread. Unit-tested.
 - `git_refs` — reads branch, `HEAD` and tag (lightweight and annotated)
   decorations per commit SHA through libgit2 (`git_read_refs()`,
-  `git_ref_display_name()`), displayed as badges in `git_tab`. Worker thread,
+  `GitRefInfo::display_name()`), displayed as badges in `git_tab`. Worker thread,
   unit-tested.
 - `git_space` — the room of a git work tree in a finished `disk_scan`
   (Disk Usage statistics): tracked and untracked files from
@@ -1641,7 +1641,7 @@ Layers, from bottom to top
   `d` and the row's menu stage, unstage and discard through
   `git_write_async()` (`git_stage`), one at a time, then read the list
   again, emit `AppEvent::GitStatusChanged` and tell `git_tab`
-  (`git_changes_set_written()`: `git_tab_reload()`, a remote machine has no
+  (`GitChanges::set_written()`: `git_tab_reload()`, a remote machine has no
   watch of its `.git`); `git_changes_rows` builds and fills its rows.
   `git_commit_box` is the commit box below its list
   (message, Amend, `Ctrl+Enter`). `git_history`
@@ -1661,7 +1661,7 @@ Layers, from bottom to top
   widest row, up to `GIT_GRAPH_CELL_MAX_LANES` lanes). Its **All Branches**
   button (`a`) has `git_read_log()` walk every branch and tag, not only
   `HEAD`.
-  `git_history_set_path()` keeps only the commits that changed a path
+  `GitHistory::set_path()` keeps only the commits that changed a path
   (`git_read_log()` of `git_log`, which compares the path's tree entry with
   each parent's, like `git log -- path`), shown beside the filter with a
   cross that clears it; `git_tab_show_history()` (the explorer menu's

@@ -47,14 +47,16 @@ const INDEX_FLAGS: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10;
 const WORKDIR_FLAGS: u32 = 0x100 | 0x200 | 0x400 | 0x800 | 0x80 | 0x8000;
 const STATUS_CONFLICTED: u32 = 0x8000;
 
-/// The title of a group of changes, translated
-pub fn git_change_group_title(group: ChangeGroup) -> &'static str {
-    (match group {
-        // TRANSLATORS: the groups of the Changes view of the Git tab
-        ChangeGroup::Staged => tr_static("Staged"),
-        ChangeGroup::Unstaged => tr_static("Changes"),
-        ChangeGroup::Untracked => tr_static("Untracked"),
-    }) as _
+impl ChangeGroup {
+    /// The title of a group of changes, translated
+    pub fn title(self) -> &'static str {
+        (match self {
+            // TRANSLATORS: the groups of the Changes view of the Git tab
+            ChangeGroup::Staged => tr_static("Staged"),
+            ChangeGroup::Unstaged => tr_static("Changes"),
+            ChangeGroup::Untracked => tr_static("Untracked"),
+        }) as _
+    }
 }
 
 fn status_letter(status: Delta) -> u8 {
