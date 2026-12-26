@@ -19,7 +19,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_FG_BRIGHT, PAL_FG_MUTED};
 use crate::widgets::split_ratio::{
     split_ratio_collapsed, split_ratio_expand, split_ratio_matches, split_ratio_position, split_ratio_reachable,
-    split_ratio_shares, split_ratio_width, Shares, Sides,
+    split_ratio_width, Shares, Sides,
 };
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -163,16 +163,6 @@ fn end_min(paned: &gtk::Paned) -> i32 {
 
 fn both_sides_shown(paned: &gtk::Paned) -> bool {
     paned.start_child().is_some_and(|a| a.get_visible()) && paned.end_child().is_some_and(|b| b.get_visible())
-}
-
-/// The shares of a set, as a slice
-fn shares_of(set: Shares) -> &'static [f64] {
-    split_ratio_shares(set)
-}
-
-/// A translated string as a &str
-fn text(s: &'static str) -> &'static str {
-    s
 }
 
 // --- Drawing ---------------------------------------------------------------
@@ -357,7 +347,7 @@ impl Inner {
             if (kind - BTN_RATIO) as i32 >= self.n_shares.get() {
                 return;
             }
-            let share = shares_of(self.shares.get())[kind - BTN_RATIO];
+            let share = self.shares.get().values()[kind - BTN_RATIO];
             let current =
                 collapsed.is_empty() && split_ratio_matches(pos, max, share, start_min(&paned), end_min(&paned));
             draw_ratio(cr, share, lit, current);
@@ -399,12 +389,12 @@ impl Inner {
         let end_ok = collapsed == Sides::END || (sides.contains(Sides::END) && paned.shrinks_end_child());
         buttons[BTN_START].set_visible(start_ok);
         buttons[BTN_END].set_visible(end_ok);
-        buttons[BTN_START].set_tooltip_text(Some(text(side_tooltip(paned, true, collapsed == Sides::START))));
-        buttons[BTN_END].set_tooltip_text(Some(text(side_tooltip(paned, false, collapsed == Sides::END))));
+        buttons[BTN_START].set_tooltip_text(Some(side_tooltip(paned, true, collapsed == Sides::START)));
+        buttons[BTN_END].set_tooltip_text(Some(side_tooltip(paned, false, collapsed == Sides::END)));
 
         let vertical = paned_vertical(paned);
         let side = self.shares.get() == Shares::Side;
-        let shares = shares_of(self.shares.get());
+        let shares = self.shares.get().values();
         self.n_shares.set(shares.len() as i32);
         let (def, fit) = (self.def.get(), self.fit.get());
         for i in 0..RATIO_COUNT {
@@ -431,17 +421,17 @@ impl Inner {
             } else {
                 even_tip(vertical, i)
             };
-            b.set_tooltip_text(Some(text(tip)));
+            b.set_tooltip_text(Some(tip));
             b.set_sensitive(split_ratio_reachable(max, shares[i], smin, emin));
         }
         buttons[BTN_DEFAULT].set_visible(def.is_some());
-        buttons[BTN_DEFAULT].set_tooltip_text(Some(text(tr_static("Default Width (Double-Click the Border)"))));
+        buttons[BTN_DEFAULT].set_tooltip_text(Some(tr_static("Default Width (Double-Click the Border)")));
         buttons[BTN_FIT].set_visible(fit.is_some());
-        buttons[BTN_FIT].set_tooltip_text(Some(text(if def.is_some() {
+        buttons[BTN_FIT].set_tooltip_text(Some(if def.is_some() {
             tr_static("Fit to the Widest Name")
         } else {
             tr_static("Fit to the Widest Name (Double-Click the Border)")
-        })));
+        }));
         for b in buttons {
             queue_draw_child(b);
         }
@@ -569,52 +559,54 @@ impl Inner {
                 self.paned_fit(&paned)
             }
         } else {
-            let shares = shares_of(self.hook_shares(&paned));
+            let shares = self.hook_shares(&paned).values();
             shares.get(kind - BTN_RATIO).map(|s| split_ratio_position(max, *s, smin, emin))
         };
         if let Some(t) = target {
             self.move_handle(&paned, t);
         }
     }
-}
 
-fn schedule_hide(inner: &Rc<Inner>) {
-    inner.clear_timer();
-    if inner.shown.upgrade().is_some() {
-        let weak = Rc::downgrade(inner);
-        let id = glib::timeout_add_local_once(Duration::from_millis(HIDE_DELAY_MS), move || {
-            let Some(inner) = weak.upgrade() else {
-                return;
-            };
-            drop(inner.hide_id.take()); // the source ends here
-            if !inner.on_bar.get() && inner.hovered.upgrade().is_none() {
-                inner.hide();
-            }
-        });
-        inner.hide_id.set(Some(id));
+    fn schedule_hide(self: &Rc<Self>) {
+        self.clear_timer();
+        if self.shown.upgrade().is_some() {
+            let weak = Rc::downgrade(self);
+            let id = glib::timeout_add_local_once(Duration::from_millis(HIDE_DELAY_MS), move || {
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                drop(inner.hide_id.take()); // the source ends here
+                if !inner.on_bar.get() && inner.hovered.upgrade().is_none() {
+                    inner.hide();
+                }
+            });
+            self.hide_id.set(Some(id));
+        }
     }
 }
 
 // --- Pointer on a handle ---------------------------------------------------
 
-fn handle_pointer(inner: &Rc<Inner>, ctrl: &gtk::EventControllerMotion) {
-    let Some(paned) = ctrl.widget().and_then(|h| h.parent()).and_then(|p| p.downcast::<gtk::Paned>().ok()) else {
-        return;
-    };
-    if ctrl.current_event_state().contains(gdk::ModifierType::BUTTON1_MASK) {
-        inner.hide(); // a drag
-        return;
+impl Inner {
+    fn handle_pointer(self: &Rc<Self>, ctrl: &gtk::EventControllerMotion) {
+        let Some(paned) = ctrl.widget().and_then(|h| h.parent()).and_then(|p| p.downcast::<gtk::Paned>().ok()) else {
+            return;
+        };
+        if ctrl.current_event_state().contains(gdk::ModifierType::BUTTON1_MASK) {
+            self.hide(); // a drag
+            return;
+        }
+        self.hovered.set(Some(paned.upcast_ref()));
+        self.clear_timer();
+        let shown = self.shown.upgrade();
+        if shown.as_ref() == Some(&paned) {
+            return; // the bar stays where it is
+        }
+        if shown.is_some() {
+            self.hide();
+        }
+        self.show_for(&paned);
     }
-    inner.hovered.set(Some(paned.upcast_ref()));
-    inner.clear_timer();
-    let shown = inner.shown.upgrade();
-    if shown.as_ref() == Some(&paned) {
-        return; // the bar stays where it is
-    }
-    if shown.is_some() {
-        inner.hide();
-    }
-    inner.show_for(&paned);
 }
 
 // --- A collapsed side ------------------------------------------------------
@@ -655,7 +647,7 @@ fn update_collapsed_mark(paned: &gtk::Paned) {
         handle.set_tooltip_text(None);
     } else {
         handle.add_css_class("collapsed");
-        handle.set_tooltip_text(Some(text(collapsed_tooltip(paned, side))));
+        handle.set_tooltip_text(Some(collapsed_tooltip(paned, side)));
     }
 }
 
@@ -697,33 +689,35 @@ fn event_point(event: &gdk::Event, paned: &gtk::Paned, widget: &gtk::Widget) -> 
     native.compute_point(widget, &graphene::Point::new((x - nx) as f32, (y - ny) as f32))
 }
 
-/// A click on the handle of a collapsed split (without a drag: the handle
-/// has not moved) expands the side back
-fn paned_event(inner: &Inner, paned: &gtk::Paned, watch: &PanedWatch, event: &gdk::Event) {
-    let kind = event.event_type();
-    if kind != gdk::EventType::ButtonPress && kind != gdk::EventType::ButtonRelease {
-        return;
+impl Inner {
+    /// A click on the handle of a collapsed split (without a drag: the handle
+    /// has not moved) expands the side back
+    fn paned_event(&self, paned: &gtk::Paned, watch: &PanedWatch, event: &gdk::Event) {
+        let kind = event.event_type();
+        if kind != gdk::EventType::ButtonPress && kind != gdk::EventType::ButtonRelease {
+            return;
+        }
+        if event.downcast_ref::<gdk::ButtonEvent>().map(|b| b.button()) != Some(gdk::BUTTON_PRIMARY) {
+            return;
+        }
+        let pos = paned.position();
+        if kind == gdk::EventType::ButtonPress {
+            let on_handle = paned_handle(paned).filter(|h| h.has_css_class("collapsed")).is_some_and(|handle| {
+                event_point(event, paned, &handle).is_some_and(|at| handle.contains(at.x() as f64, at.y() as f64))
+            });
+            watch.press.set(if on_handle { pos + 1 } else { 0 });
+            return;
+        }
+        let pressed = watch.press.replace(0);
+        if pressed == 0 || pressed - 1 != pos || paned_collapsed(paned).is_empty() {
+            return;
+        }
+        if self.hook_sides(paned).is_none() {
+            return;
+        }
+        self.hide();
+        self.expand_collapsed(paned);
     }
-    if event.downcast_ref::<gdk::ButtonEvent>().map(|b| b.button()) != Some(gdk::BUTTON_PRIMARY) {
-        return;
-    }
-    let pos = paned.position();
-    if kind == gdk::EventType::ButtonPress {
-        let on_handle = paned_handle(paned).filter(|h| h.has_css_class("collapsed")).is_some_and(|handle| {
-            event_point(event, paned, &handle).is_some_and(|at| handle.contains(at.x() as f64, at.y() as f64))
-        });
-        watch.press.set(if on_handle { pos + 1 } else { 0 });
-        return;
-    }
-    let pressed = watch.press.replace(0);
-    if pressed == 0 || pressed - 1 != pos || paned_collapsed(paned).is_empty() {
-        return;
-    }
-    if inner.hook_sides(paned).is_none() {
-        return;
-    }
-    inner.hide();
-    inner.expand_collapsed(paned);
 }
 
 impl SplitMenu {
@@ -802,7 +796,7 @@ impl SplitMenu {
             if let Some(inner) = weak.upgrade() {
                 inner.on_bar.set(false);
                 if inner.hovered.upgrade().is_none() {
-                    schedule_hide(&inner);
+                    inner.schedule_hide();
                 }
             }
         });
@@ -843,21 +837,21 @@ impl SplitMenu {
         let weak: Weak<Inner> = Rc::downgrade(&self.0);
         motion.connect_enter(move |ctrl, _, _| {
             if let Some(inner) = weak.upgrade() {
-                handle_pointer(&inner, ctrl);
+                inner.handle_pointer(ctrl);
             }
         });
         // Also after a drag: the bar comes back on the first move
         let weak = Rc::downgrade(&self.0);
         motion.connect_motion(move |ctrl, _, _| {
             if let Some(inner) = weak.upgrade() {
-                handle_pointer(&inner, ctrl);
+                inner.handle_pointer(ctrl);
             }
         });
         let weak = Rc::downgrade(&self.0);
         motion.connect_leave(move |_| {
             if let Some(inner) = weak.upgrade() {
                 inner.hovered.set(None);
-                schedule_hide(&inner);
+                inner.schedule_hide();
             }
         });
         handle.add_controller(motion);
@@ -870,7 +864,7 @@ impl SplitMenu {
         legacy.connect_event(move |ctrl, event| {
             let paned = ctrl.widget().and_then(|p| p.downcast::<gtk::Paned>().ok());
             if let (Some(inner), Some(paned)) = (weak.upgrade(), paned) {
-                paned_event(&inner, &paned, &w, event);
+                inner.paned_event(&paned, &w, event);
             }
             glib::Propagation::Proceed
         });

@@ -17,8 +17,8 @@ use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::focus_route;
 use crate::widgets::minimap::{self, minimap_update_visibility};
 use crate::widgets::pane_geometry::PaneDir;
+use crate::widgets::pane_geometry::PaneRect;
 use crate::widgets::pane_geometry::PaneZone;
-use crate::widgets::pane_geometry::{pane_find_neighbor, PaneRect};
 use crate::widgets::tab_drop;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -649,7 +649,7 @@ pub fn neighbor_notebook(app: App, cur_nb: &Notebook, dir: EditorMoveDirection) 
     } else {
         PaneDir::Down
     };
-    let idx = pane_find_neighbor(&cur, &rects, pdir);
+    let idx = cur.find_neighbor(&rects, pdir);
     (idx >= 0).then(|| widgets[idx as usize].clone())
 }
 

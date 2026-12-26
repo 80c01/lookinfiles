@@ -2,8 +2,8 @@
 
 use crate::support::Suite;
 use lookin::widgets::pane_geometry::PaneDir;
+use lookin::widgets::pane_geometry::PaneRect;
 use lookin::widgets::pane_geometry::PaneZone;
-use lookin::widgets::pane_geometry::{pane_drop_zone, pane_find_neighbor, pane_zone_rect, PaneRect};
 
 pub const SUITE: Suite = Suite {
     name: "pane_geometry",
@@ -32,11 +32,11 @@ const GRID: [PaneRect; 4] =
     [r(0., 0., 100., 100.), r(100., 0., 100., 100.), r(0., 100., 100., 100.), r(100., 100., 100., 100.)];
 
 fn neighbor(cur: &PaneRect, panes: &[PaneRect], dir: PaneDir) -> i32 {
-    pane_find_neighbor(cur, panes, dir)
+    cur.find_neighbor(panes, dir)
 }
 
 fn zone(area: &PaneRect, x: f64, y: f64) -> PaneZone {
-    pane_drop_zone(area, x, y)
+    area.drop_zone(x, y)
 }
 
 fn grid_stays_in_row_or_column() {
@@ -95,7 +95,7 @@ fn drop_zone() {
 
 fn zone_rect() {
     let area = r(100., 50., 400., 200.);
-    let rect = |z| pane_zone_rect(&area, z);
+    let rect = |z| area.zone_rect(z);
     let z = rect(PaneZone::Right);
     assert_eq!(z.x, 300.);
     assert_eq!(z.width, 200.);

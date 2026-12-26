@@ -70,25 +70,21 @@ pub fn minimap_geometry_compute(upper: f64, page: f64, value: f64, height: f64, 
     minimap_geometry_compute_fixed(upper, page, value, height, scale, g)
 }
 
-/// The scroll value that puts the slider's top at slider_top
-pub fn minimap_geometry_value_for_slider(
-    g: &MinimapGeometry,
-    upper: f64,
-    page: f64,
-    height: f64,
-    slider_top: f64,
-) -> f64 {
-    let track = cmin(g.content, height) - g.slider_height;
-    if track <= 0.0 {
-        return 0.0;
+impl MinimapGeometry {
+    /// The scroll value that puts the slider's top at slider_top
+    pub fn value_for_slider(&self, upper: f64, page: f64, height: f64, slider_top: f64) -> f64 {
+        let track = cmin(self.content, height) - self.slider_height;
+        if track <= 0.0 {
+            return 0.0;
+        }
+        clamp(slider_top / track, 0.0, 1.0) * max_value(upper, page)
     }
-    clamp(slider_top / track, 0.0, 1.0) * max_value(upper, page)
-}
 
-/// The scroll value that centres the view on the minimap's y
-pub fn minimap_geometry_value_centered(g: &MinimapGeometry, upper: f64, page: f64, y: f64) -> f64 {
-    if g.scale <= 0.0 {
-        return 0.0;
+    /// The scroll value that centres the view on the minimap's y
+    pub fn value_centered(&self, upper: f64, page: f64, y: f64) -> f64 {
+        if self.scale <= 0.0 {
+            return 0.0;
+        }
+        clamp((y + self.offset) / self.scale - page / 2.0, 0.0, max_value(upper, page))
     }
-    clamp((y + g.offset) / g.scale - page / 2.0, 0.0, max_value(upper, page))
 }

@@ -379,9 +379,11 @@ fn window_state(window: &Slot<gtk::Window>) -> Option<Rc<WindowFocus>> {
     Some(s)
 }
 
-/// The pane at i of the history (newest first), still alive
-fn history_at(state: &WindowFocus, i: usize) -> Option<gtk::Widget> {
-    state.history.borrow().get(i).and_then(|r| r.upgrade())
+impl WindowFocus {
+    /// The pane at i of the history (newest first), still alive
+    fn history_at(&self, i: usize) -> Option<gtk::Widget> {
+        self.history.borrow().get(i).and_then(|r| r.upgrade())
+    }
 }
 
 /// The pane a focused widget stands for: the explorer list, a notebook page
@@ -472,7 +474,7 @@ fn focus_recent(app: App, leaving: usize) -> bool {
     };
     // The history is read again at each step: focusing a pane records it
     for i in 0..HISTORY_LEN {
-        let Some(pane) = history_at(&state, i) else {
+        let Some(pane) = state.history_at(i) else {
             continue;
         };
         if (leaving == 0 || !within_closed(&pane, leaving)) && focus_pane(app, &pane) {
@@ -493,7 +495,7 @@ pub fn return_target(app: App, page: &gtk::Widget) -> Option<gtk::Widget> {
     }
     let state = window_state(&app.window)?;
     for i in 0..HISTORY_LEN {
-        if let Some(pane) = history_at(&state, i) {
+        if let Some(pane) = state.history_at(i) {
             if pane != *page && !pane.is_ancestor(page) {
                 return Some(pane);
             }

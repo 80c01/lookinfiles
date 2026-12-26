@@ -36,12 +36,14 @@ thread_local! {
     };
 }
 
-/// The time since the end of the previous phase
-fn phase_done(f: &Frame) -> i64 {
-    let now = glib::monotonic_time();
-    let spent = now - f.phase_end_us.get();
-    f.phase_end_us.set(now);
-    spent
+impl Frame {
+    /// The time since the end of the previous phase
+    fn phase_done(&self) -> i64 {
+        let now = glib::monotonic_time();
+        let spent = now - self.phase_end_us.get();
+        self.phase_end_us.set(now);
+        spent
+    }
 }
 
 fn on_before_paint() {
@@ -58,7 +60,7 @@ fn on_before_paint() {
 fn on_phase(phase: usize) {
     FRAME.with(|f| {
         if f.start_us.get() != 0 {
-            let spent = phase_done(f);
+            let spent = f.phase_done();
             let mut p = f.phases.get();
             match phase {
                 0 => p.0 = spent,

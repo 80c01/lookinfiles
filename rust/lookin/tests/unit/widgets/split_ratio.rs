@@ -68,8 +68,8 @@ fn expand() {
 
 fn share_sets() {
     {
-        let even = split_ratio_shares(Shares::Even);
-        let side = split_ratio_shares(Shares::Side);
+        let even = Shares::Even.values();
+        let side = Shares::Side.values();
         assert_eq!(even.len(), RATIO_COUNT);
         assert!((even[1] - 0.5).abs() <= 1e-9);
         for i in 1..even.len() {

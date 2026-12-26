@@ -90,11 +90,13 @@ struct Listing {
     entries: Vec<Entry>,
 }
 
-fn listing_finish(l: Listing) {
-    if !l.cancel.is_cancelled() {
-        if let Some(s) = l.s.upgrade() {
-            s.entries.replace(Some(Rc::new(l.entries)));
-            refresh(&s);
+impl Listing {
+    fn finish(self) {
+        if !self.cancel.is_cancelled() {
+            if let Some(s) = self.s.upgrade() {
+                s.entries.replace(Some(Rc::new(self.entries)));
+                s.refresh();
+            }
         }
     }
 }
@@ -120,32 +122,34 @@ fn next_files(en: gio::FileEnumerator, mut l: Listing) {
         }
         en.close_async(glib::Priority::DEFAULT, None::<&gio::Cancellable>, |_| {});
         drop(en);
-        listing_finish(l);
+        l.finish();
     });
 }
 
-fn start_listing(s: &Rc<Suggest>, dir: &[u8]) {
-    s.forget_listing();
-    s.listed_dir.replace(Some(dir.to_vec()));
-    let cancel = gio::Cancellable::new();
-    s.cancel.replace(Some(cancel.clone()));
-    let l = Listing { s: Rc::downgrade(s), cancel: cancel.clone(), kind: s.kind, entries: Vec::new() };
-    let file = gio::File::for_path(path_from_bytes(dir));
-    // Links followed: a venv's bin/python is a link to the real program
-    let attributes = "standard::name,standard::type,access::can-execute";
-    file.enumerate_children_async(
-        attributes,
-        gio::FileQueryInfoFlags::NONE,
-        glib::Priority::DEFAULT,
-        Some(&cancel),
-        move |res| {
-            match res {
-                Ok(en) if !l.cancel.is_cancelled() => next_files(en, l),
-                // Unreadable: no entry
-                _ => listing_finish(l),
-            }
-        },
-    );
+impl Suggest {
+    fn start_listing(self: &Rc<Self>, dir: &[u8]) {
+        self.forget_listing();
+        self.listed_dir.replace(Some(dir.to_vec()));
+        let cancel = gio::Cancellable::new();
+        self.cancel.replace(Some(cancel.clone()));
+        let l = Listing { s: Rc::downgrade(self), cancel: cancel.clone(), kind: self.kind, entries: Vec::new() };
+        let file = gio::File::for_path(path_from_bytes(dir));
+        // Links followed: a venv's bin/python is a link to the real program
+        let attributes = "standard::name,standard::type,access::can-execute";
+        file.enumerate_children_async(
+            attributes,
+            gio::FileQueryInfoFlags::NONE,
+            glib::Priority::DEFAULT,
+            Some(&cancel),
+            move |res| {
+                match res {
+                    Ok(en) if !l.cancel.is_cancelled() => next_files(en, l),
+                    // Unreadable: no entry
+                    _ => l.finish(),
+                }
+            },
+        );
+    }
 }
 
 // The suggestions
@@ -158,273 +162,279 @@ fn add_unique(out: &mut Vec<Vec<u8>>, seen: &mut std::collections::HashSet<Vec<u
     out.push(text);
 }
 
-/// The entries of the folder typed matching the name started
-fn collect_path(
-    s: &Rc<Suggest>,
-    text: &[u8],
-    dir: &[u8],
-    prefix: &[u8],
-    out: &mut Vec<Vec<u8>>,
-    seen: &mut std::collections::HashSet<Vec<u8>>,
-) {
-    if s.listed_dir.borrow().as_deref() != Some(dir) {
-        start_listing(s, dir);
-    }
-    let Some(entries) = s.entries.borrow().clone() else { return };
-    let mut scored: Vec<(i32, bool, &Entry, glib::CollationKey)> = entries
-        .iter()
-        .filter_map(|e| {
-            let name = e.name.as_bytes();
-            folder_complete::name_score(name, prefix).map(|score| {
-                let key = glib::CollationKey::from(String::from_utf8_lossy(name));
-                (score, s.kind == PathSuggest::Programs && !e.dir && folder_complete::is_python(name), e, key)
+impl Suggest {
+    /// The entries of the folder typed matching the name started
+    fn collect_path(
+        self: &Rc<Self>,
+        text: &[u8],
+        dir: &[u8],
+        prefix: &[u8],
+        out: &mut Vec<Vec<u8>>,
+        seen: &mut std::collections::HashSet<Vec<u8>>,
+    ) {
+        if self.listed_dir.borrow().as_deref() != Some(dir) {
+            self.start_listing(dir);
+        }
+        let Some(entries) = self.entries.borrow().clone() else { return };
+        let mut scored: Vec<(i32, bool, &Entry, glib::CollationKey)> = entries
+            .iter()
+            .filter_map(|e| {
+                let name = e.name.as_bytes();
+                folder_complete::name_score(name, prefix).map(|score| {
+                    let key = glib::CollationKey::from(String::from_utf8_lossy(name));
+                    (score, self.kind == PathSuggest::Programs && !e.dir && folder_complete::is_python(name), e, key)
+                })
             })
-        })
-        .collect();
-    scored.sort_by(|x, y| {
-        if x.0 != y.0 {
-            return y.0.cmp(&x.0);
-        }
-        if x.1 != y.1 {
-            return if x.1 { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
-        }
-        x.3.cmp(&y.3)
-    });
-    for (_, _, e, _) in scored {
-        let mut joined = folder_complete::join(Some(text), e.name.as_bytes());
-        if e.dir && s.kind == PathSuggest::Programs {
-            joined.push(b'/');
-        }
-        add_unique(out, seen, joined);
-    }
-}
-
-fn hide(s: &Suggest) {
-    s.active.set(false);
-    // Read again next time: the folders may change
-    s.forget_listing();
-    if s.popover.get_visible() {
-        s.popover.popdown();
-    }
-}
-
-fn entry_text(s: &Suggest) -> Vec<u8> {
-    let Some(entry) = s.entry.upgrade() else { return Vec::new() };
-    entry.dynamic_cast_ref::<gtk4::Editable>().map_or_else(Vec::new, |e| e.text().as_bytes().to_vec())
-}
-
-fn refresh(s: &Rc<Suggest>) {
-    if !s.active.get() {
-        return;
-    }
-    let text = entry_text(s);
-    let mut out: Vec<Vec<u8>> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let home = glib::home_dir();
-    let split = folder_complete::split(&text, &path_bytes(&home));
-    let is_path = split.is_some();
-    if let Some((dir, prefix)) = split {
-        collect_path(s, &text, &dir, &prefix, &mut out, &mut seen);
-    }
-    // Not borrowed while it runs: it may set another extra
-    let extra = s.extra.borrow().clone();
-    if let Some(extra) = extra {
-        for t in extra(&text, is_path) {
-            add_unique(&mut out, &mut seen, t);
+            .collect();
+        scored.sort_by(|x, y| {
+            if x.0 != y.0 {
+                return y.0.cmp(&x.0);
+            }
+            if x.1 != y.1 {
+                return if x.1 { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
+            }
+            x.3.cmp(&y.3)
+        });
+        for (_, _, e, _) in scored {
+            let mut joined = folder_complete::join(Some(text), e.name.as_bytes());
+            if e.dir && self.kind == PathSuggest::Programs {
+                joined.push(b'/');
+            }
+            add_unique(out, seen, joined);
         }
     }
-    let n = out.len();
-    let texts: Vec<String> = out.iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
-    let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let old = s.shown.n_items();
-    s.shown.splice(0, old, &refs);
-    s.selection.set_selected(gtk4::INVALID_LIST_POSITION);
-    if n == 0 {
-        if s.popover.get_visible() {
-            s.popover.popdown();
+
+    fn hide(&self) {
+        self.active.set(false);
+        // Read again next time: the folders may change
+        self.forget_listing();
+        if self.popover.get_visible() {
+            self.popover.popdown();
         }
-        return;
     }
-    // An entry out of its window (removed with the focus, not yet
-    // destroyed): nothing shown (the old C crashed)
-    if s.entry.upgrade().is_none_or(|e| e.root().is_none()) {
-        return;
-    }
-    s.list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
-    let width = s.entry.upgrade().map_or(0, |e| e.width());
-    s.scroll.set_size_request(width.max(240), -1);
-    if !s.popover.get_visible() {
-        s.popover.popup();
-    } else {
-        // The entry does not allocate the popover: lay it out again for
-        // the rows now shown (else it keeps its first height)
-        s.popover.present();
-    }
-}
 
-/// Put the suggestion chosen (none: the first with drill) in the field. A
-/// folder taken with drill (and with Enter for PROGRAMS: a folder is no
-/// program) gets a '/' and lists its entries.
-fn accept(s: &Rc<Suggest>, drill: bool) {
-    let mut pos = s.selection.selected();
-    if pos == gtk4::INVALID_LIST_POSITION && drill && s.shown.n_items() > 0 {
-        pos = 0;
+    fn entry_text(&self) -> Vec<u8> {
+        let Some(entry) = self.entry.upgrade() else { return Vec::new() };
+        entry.dynamic_cast_ref::<gtk4::Editable>().map_or_else(Vec::new, |e| e.text().as_bytes().to_vec())
     }
-    if pos == gtk4::INVALID_LIST_POSITION {
-        return;
-    }
-    let text = s.shown.string(pos).map_or_else(Vec::new, |t| t.as_bytes().to_vec());
-    let folder = s.is_folder_text(&text);
-    let open = folder && (drill || s.kind == PathSuggest::Programs);
-    let mut set = text.clone();
-    if open && !text.ends_with(b"/") {
-        set.push(b'/');
-    }
-    s.quiet.set(true);
-    if let Some(e) = s.entry.upgrade().and_then(|e| e.dynamic_cast::<gtk4::Editable>().ok()) {
-        e.set_text(&String::from_utf8_lossy(&set));
-        e.set_position(-1);
-    }
-    s.quiet.set(false);
-    if open {
-        refresh(s);
-    } else {
-        hide(s);
-    }
-}
 
-fn move_selection(s: &Suggest, delta: i32) {
-    let n = s.shown.n_items();
-    if n == 0 {
-        return;
-    }
-    let cur = s.selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION {
-        if delta > 0 {
-            0
+    fn refresh(self: &Rc<Self>) {
+        if !self.active.get() {
+            return;
+        }
+        let text = self.entry_text();
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let home = glib::home_dir();
+        let split = folder_complete::split(&text, &path_bytes(&home));
+        let is_path = split.is_some();
+        if let Some((dir, prefix)) = split {
+            self.collect_path(&text, &dir, &prefix, &mut out, &mut seen);
+        }
+        // Not borrowed while it runs: it may set another extra
+        let extra = self.extra.borrow().clone();
+        if let Some(extra) = extra {
+            for t in extra(&text, is_path) {
+                add_unique(&mut out, &mut seen, t);
+            }
+        }
+        let n = out.len();
+        let texts: Vec<String> = out.iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let old = self.shown.n_items();
+        self.shown.splice(0, old, &refs);
+        self.selection.set_selected(gtk4::INVALID_LIST_POSITION);
+        if n == 0 {
+            if self.popover.get_visible() {
+                self.popover.popdown();
+            }
+            return;
+        }
+        // An entry out of its window (removed with the focus, not yet
+        // destroyed): nothing shown (the old C crashed)
+        if self.entry.upgrade().is_none_or(|e| e.root().is_none()) {
+            return;
+        }
+        self.list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
+        let width = self.entry.upgrade().map_or(0, |e| e.width());
+        self.scroll.set_size_request(width.max(240), -1);
+        if !self.popover.get_visible() {
+            self.popover.popup();
         } else {
-            -1
+            // The entry does not allocate the popover: lay it out again for
+            // the rows now shown (else it keeps its first height)
+            self.popover.present();
         }
-    } else {
-        cur as i32 + delta
-    };
-    if next < 0 {
-        // Up past the first: back to the text typed
-        s.selection.set_selected(gtk4::INVALID_LIST_POSITION);
-        return;
     }
-    let next = next.min(n as i32 - 1);
-    s.selection.set_selected(next as u32);
-    s.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
-}
 
-fn on_key(s: &Rc<Suggest>, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> glib::Propagation {
-    use gtk4::gdk::{Key, ModifierType as M};
-    let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
-    if mods == M::CONTROL_MASK && keyval == Key::space {
-        s.active.set(true);
-        refresh(s);
-        return glib::Propagation::Stop;
+    /// Put the suggestion chosen (none: the first with drill) in the field. A
+    /// folder taken with drill (and with Enter for PROGRAMS: a folder is no
+    /// program) gets a '/' and lists its entries.
+    fn accept(self: &Rc<Self>, drill: bool) {
+        let mut pos = self.selection.selected();
+        if pos == gtk4::INVALID_LIST_POSITION && drill && self.shown.n_items() > 0 {
+            pos = 0;
+        }
+        if pos == gtk4::INVALID_LIST_POSITION {
+            return;
+        }
+        let text = self.shown.string(pos).map_or_else(Vec::new, |t| t.as_bytes().to_vec());
+        let folder = self.is_folder_text(&text);
+        let open = folder && (drill || self.kind == PathSuggest::Programs);
+        let mut set = text.clone();
+        if open && !text.ends_with(b"/") {
+            set.push(b'/');
+        }
+        self.quiet.set(true);
+        if let Some(e) = self.entry.upgrade().and_then(|e| e.dynamic_cast::<gtk4::Editable>().ok()) {
+            e.set_text(&String::from_utf8_lossy(&set));
+            e.set_position(-1);
+        }
+        self.quiet.set(false);
+        if open {
+            self.refresh();
+        } else {
+            self.hide();
+        }
     }
-    if !s.popover.get_visible() {
-        return glib::Propagation::Proceed;
-    }
-    if mods == M::CONTROL_MASK {
-        return match keyval.to_lower() {
-            Key::n | Key::j => {
-                move_selection(s, 1);
-                glib::Propagation::Stop
+
+    fn move_selection(&self, delta: i32) {
+        let n = self.shown.n_items();
+        if n == 0 {
+            return;
+        }
+        let cur = self.selection.selected();
+        let next = if cur == gtk4::INVALID_LIST_POSITION {
+            if delta > 0 {
+                0
+            } else {
+                -1
             }
-            Key::p | Key::k => {
-                move_selection(s, -1);
-                glib::Propagation::Stop
-            }
-            _ => glib::Propagation::Proceed,
+        } else {
+            cur as i32 + delta
         };
+        if next < 0 {
+            // Up past the first: back to the text typed
+            self.selection.set_selected(gtk4::INVALID_LIST_POSITION);
+            return;
+        }
+        let next = next.min(n as i32 - 1);
+        self.selection.set_selected(next as u32);
+        self.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
     }
-    if !mods.is_empty() {
-        return glib::Propagation::Proceed;
-    }
-    match keyval {
-        Key::Down | Key::KP_Down => move_selection(s, 1),
-        Key::Up | Key::KP_Up => move_selection(s, -1),
-        Key::Page_Down | Key::KP_Page_Down => move_selection(s, 8),
-        Key::Page_Up | Key::KP_Page_Up => move_selection(s, -8),
-        Key::Tab | Key::KP_Tab => accept(s, true),
-        Key::Return | Key::KP_Enter | Key::ISO_Enter => {
-            if s.selection.selected() != gtk4::INVALID_LIST_POSITION {
-                accept(s, false);
-                return glib::Propagation::Stop;
-            }
-            hide(s);
-            // The field's own Enter
+
+    fn on_key(self: &Rc<Self>, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> glib::Propagation {
+        use gtk4::gdk::{Key, ModifierType as M};
+        let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
+        if mods == M::CONTROL_MASK && keyval == Key::space {
+            self.active.set(true);
+            self.refresh();
+            return glib::Propagation::Stop;
+        }
+        if !self.popover.get_visible() {
             return glib::Propagation::Proceed;
         }
-        Key::Escape => hide(s),
-        _ => return glib::Propagation::Proceed,
+        if mods == M::CONTROL_MASK {
+            return match keyval.to_lower() {
+                Key::n | Key::j => {
+                    self.move_selection(1);
+                    glib::Propagation::Stop
+                }
+                Key::p | Key::k => {
+                    self.move_selection(-1);
+                    glib::Propagation::Stop
+                }
+                _ => glib::Propagation::Proceed,
+            };
+        }
+        if !mods.is_empty() {
+            return glib::Propagation::Proceed;
+        }
+        match keyval {
+            Key::Down | Key::KP_Down => self.move_selection(1),
+            Key::Up | Key::KP_Up => self.move_selection(-1),
+            Key::Page_Down | Key::KP_Page_Down => self.move_selection(8),
+            Key::Page_Up | Key::KP_Page_Up => self.move_selection(-8),
+            Key::Tab | Key::KP_Tab => self.accept(true),
+            Key::Return | Key::KP_Enter | Key::ISO_Enter => {
+                if self.selection.selected() != gtk4::INVALID_LIST_POSITION {
+                    self.accept(false);
+                    return glib::Propagation::Stop;
+                }
+                self.hide();
+                // The field's own Enter
+                return glib::Propagation::Proceed;
+            }
+            Key::Escape => self.hide(),
+            _ => return glib::Propagation::Proceed,
+        }
+        glib::Propagation::Stop
     }
-    glib::Propagation::Stop
 }
 
-fn on_setup(kind: PathSuggest, item: &gtk4::ListItem) {
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    row.set_margin_start(4);
-    row.set_margin_end(4);
-    let image: gtk4::Widget =
-        if kind == PathSuggest::Folders { icon_image("folder") } else { glyph_image(Some(b"folder")).upcast() };
-    row.append(&image);
-    let label = gtk4::Label::new(None);
-    label.set_xalign(0.0);
-    label.set_ellipsize(gtk4::pango::EllipsizeMode::Start);
-    label.set_hexpand(true);
-    row.append(&label);
-    item.set_child(Some(&row));
+impl PathSuggest {
+    fn on_setup(self, item: &gtk4::ListItem) {
+        let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        row.set_margin_start(4);
+        row.set_margin_end(4);
+        let image: gtk4::Widget =
+            if self == PathSuggest::Folders { icon_image("folder") } else { glyph_image(Some(b"folder")).upcast() };
+        row.append(&image);
+        let label = gtk4::Label::new(None);
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk4::pango::EllipsizeMode::Start);
+        label.set_hexpand(true);
+        row.append(&label);
+        item.set_child(Some(&row));
+    }
 }
 
-/// "name  parent", the parent dimmed; for PROGRAMS the icon of a folder, a
-/// Python or another program
-fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
-    let Some(obj) = item.item().and_downcast::<gtk4::StringObject>() else { return };
-    let text = obj.string().as_bytes().to_vec();
-    let folder = s.is_folder_text(&text);
-    let mut path = text;
-    while path.len() > 1 && path.last() == Some(&b'/') {
-        path.pop();
-    }
-    let slash = path.iter().rposition(|&c| c == b'/');
-    let name: &[u8] = match slash {
-        Some(i) if i + 1 < path.len() => &path[i + 1..],
-        _ => &path,
-    };
-    let Some(row) = item.child() else { return };
-    // The row made by on_setup: an image then a label
-    if s.kind == PathSuggest::Programs {
-        if let Some(image) = row.first_child().and_downcast::<gtk4::Image>() {
-            if folder {
-                glyph_image_update(&image, Some(b"folder"));
-            } else if folder_complete::is_python(name) {
-                file_type_image_update(&image, "python.py", false);
-            } else {
-                glyph_image_update(&image, Some(b"utilities-terminal"));
+impl Suggest {
+    /// "name  parent", the parent dimmed; for PROGRAMS the icon of a folder, a
+    /// Python or another program
+    fn on_bind(&self, item: &gtk4::ListItem) {
+        let Some(obj) = item.item().and_downcast::<gtk4::StringObject>() else { return };
+        let text = obj.string().as_bytes().to_vec();
+        let folder = self.is_folder_text(&text);
+        let mut path = text;
+        while path.len() > 1 && path.last() == Some(&b'/') {
+            path.pop();
+        }
+        let slash = path.iter().rposition(|&c| c == b'/');
+        let name: &[u8] = match slash {
+            Some(i) if i + 1 < path.len() => &path[i + 1..],
+            _ => &path,
+        };
+        let Some(row) = item.child() else { return };
+        // The row made by on_setup: an image then a label
+        if self.kind == PathSuggest::Programs {
+            if let Some(image) = row.first_child().and_downcast::<gtk4::Image>() {
+                if folder {
+                    glyph_image_update(&image, Some(b"folder"));
+                } else if folder_complete::is_python(name) {
+                    file_type_image_update(&image, "python.py", false);
+                } else {
+                    glyph_image_update(&image, Some(b"utilities-terminal"));
+                }
             }
         }
-    }
-    let escape = |b: &[u8]| glib::markup_escape_text(&String::from_utf8_lossy(b));
-    let markup = match slash {
-        Some(i) if i + 1 < path.len() => {
-            let parent: &[u8] = if i == 0 { b"/" } else { &path[..i] };
-            let colour = crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as i32);
-            format!(
-                "{}  <span foreground=\"{}\">{}</span>",
-                escape(&path[i + 1..]),
-                escape(colour.as_bytes()),
-                escape(parent)
-            )
+        let escape = |b: &[u8]| glib::markup_escape_text(&String::from_utf8_lossy(b));
+        let markup = match slash {
+            Some(i) if i + 1 < path.len() => {
+                let parent: &[u8] = if i == 0 { b"/" } else { &path[..i] };
+                let colour = crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as i32);
+                format!(
+                    "{}  <span foreground=\"{}\">{}</span>",
+                    escape(&path[i + 1..]),
+                    escape(colour.as_bytes()),
+                    escape(parent)
+                )
+            }
+            _ => escape(&path).to_string(),
+        };
+        if let Some(label) = row.last_child().and_downcast::<gtk4::Label>() {
+            label.set_markup(&markup);
         }
-        _ => escape(&path).to_string(),
-    };
-    if let Some(label) = row.last_child().and_downcast::<gtk4::Label>() {
-        label.set_markup(&markup);
     }
 }
 
@@ -477,14 +487,14 @@ pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: PathSuggest) {
     });
     factory.connect_setup(move |_, obj| {
         if let Some(item) = obj.downcast_ref::<gtk4::ListItem>() {
-            on_setup(kind, item);
+            kind.on_setup(item);
         }
     });
     {
         let w = Rc::downgrade(&s);
         factory.connect_bind(move |_, obj| {
             if let (Some(s), Some(item)) = (w.upgrade(), obj.downcast_ref::<gtk4::ListItem>()) {
-                on_bind(&s, item);
+                s.on_bind(item);
             }
         });
     }
@@ -493,7 +503,7 @@ pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: PathSuggest) {
         s.list.connect_activate(move |_, position| {
             if let Some(s) = w.upgrade() {
                 s.selection.set_selected(position);
-                accept(&s, false);
+                s.accept(false);
             }
         });
     }
@@ -501,7 +511,7 @@ pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: PathSuggest) {
         let w = Rc::downgrade(&s);
         focus.connect_leave(move |_| {
             if let Some(s) = w.upgrade() {
-                hide(&s);
+                s.hide();
             }
         });
     }
@@ -511,7 +521,7 @@ pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: PathSuggest) {
     {
         let w = Rc::downgrade(&s);
         keys.connect_key_pressed(move |_, keyval, _, state| match w.upgrade() {
-            Some(s) => on_key(&s, keyval, state),
+            Some(s) => s.on_key(keyval, state),
             None => glib::Propagation::Proceed,
         });
     }
@@ -522,7 +532,7 @@ pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: PathSuggest) {
             if let Some(s) = w.upgrade() {
                 if !s.quiet.get() && s.focus.contains_focus() {
                     s.active.set(true);
-                    refresh(&s);
+                    s.refresh();
                 }
             }
             None

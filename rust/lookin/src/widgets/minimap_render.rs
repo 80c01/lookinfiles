@@ -390,57 +390,63 @@ fn draw_run(
 
 // --- The render ------------------------------------------------------------
 
-fn cache_stop_fill(c: &Inner) {
-    if let Some(id) = c.fill_source.take() {
-        id.remove();
+impl Inner {
+    fn stop_fill(&self) {
+        if let Some(id) = self.fill_source.take() {
+            id.remove();
+        }
+        self.view.take();
     }
-    c.view.take();
 }
 
-/// Drop the render: its surface, its sources, the view it holds
-pub fn cache_clear(cache: &MinimapCache) {
-    let c = &*cache.0;
-    cache_stop_fill(c);
-    if let Some(id) = c.resize_source.take() {
-        id.remove();
+impl MinimapCache {
+    /// Drop the render: its surface, its sources, the view it holds
+    pub fn clear(&self) {
+        let c = &*self.0;
+        c.stop_fill();
+        if let Some(id) = c.resize_source.take() {
+            id.remove();
+        }
+        c.surface.take();
+        c.width.set(0);
+        c.height.set(0);
+        c.top.set(0.0);
+        c.scale.set(0.0);
+        c.stale.set(false);
+        c.incomplete_since.set(0);
+        c.sx.set(0.0);
+        c.font_scale.set(0.0);
+        c.detailed.set(false);
+        c.range_first.set(0);
+        c.range_last.set(0);
+        c.done_first.set(0);
+        c.done_last.set(0);
+        c.done_top.set(0.0);
+        c.done_bottom.set(0.0);
+        c.geometry_changed_at.set(0);
     }
-    c.surface.take();
-    c.width.set(0);
-    c.height.set(0);
-    c.top.set(0.0);
-    c.scale.set(0.0);
-    c.stale.set(false);
-    c.incomplete_since.set(0);
-    c.sx.set(0.0);
-    c.font_scale.set(0.0);
-    c.detailed.set(false);
-    c.range_first.set(0);
-    c.range_last.set(0);
-    c.done_first.set(0);
-    c.done_last.set(0);
-    c.done_top.set(0.0);
-    c.done_bottom.set(0.0);
-    c.geometry_changed_at.set(0);
+
+    /// The text changed: the render is redrawn on the next draw, but stays
+    /// available to stand in while the new layout is incomplete
+    pub fn mark_stale(&self) {
+        self.0.stop_fill();
+        self.0.stale.set(true);
+    }
 }
 
-/// The text changed: the render is redrawn on the next draw, but stays
-/// available to stand in while the new layout is incomplete
-pub fn cache_mark_stale(cache: &MinimapCache) {
-    cache_stop_fill(&cache.0);
-    cache.0.stale.set(true);
-}
-
-/// Does the render cover what the minimap shows now (drawn lines only)?
-fn cache_covers(c: &Inner, g: &MinimapGeometry, width: i32, height: i32) -> bool {
-    let height = height as f64;
-    c.has_surface()
-        && !c.stale.get()
-        && c.width.get() == width
-        && c.scale.get() == g.scale
-        && g.offset >= c.top.get() - 0.5
-        && g.offset + height <= c.top.get() + c.height.get() as f64 + 0.5
-        && g.offset >= c.done_top.get() - 0.5
-        && g.offset + height <= c.done_bottom.get() + 0.5
+impl Inner {
+    /// Does the render cover what the minimap shows now (drawn lines only)?
+    fn covers(&self, g: &MinimapGeometry, width: i32, height: i32) -> bool {
+        let height = height as f64;
+        self.has_surface()
+            && !self.stale.get()
+            && self.width.get() == width
+            && self.scale.get() == g.scale
+            && g.offset >= self.top.get() - 0.5
+            && g.offset + height <= self.top.get() + self.height.get() as f64 + 0.5
+            && g.offset >= self.done_top.get() - 0.5
+            && g.offset + height <= self.done_bottom.get() + 0.5
+    }
 }
 
 /// Whether a line is hidden on purpose (folded Org heading): its zero
@@ -571,27 +577,29 @@ fn draw_line(
     }
 }
 
-/// Draw buffer lines first..last into the render
-fn draw_lines(c: &Params, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, first: i32, last: i32) {
-    if first > last {
-        return;
-    }
-    // GtkSourceView colours only what has been shown: colour the drawn lines
-    #[cfg(have_gsv)]
-    if let Some(sb) = buffer.downcast_ref::<sourceview5::Buffer>().filter(|_| c.detailed) {
-        use sourceview5::prelude::*;
-        let hs = iter_at_line(buffer, first);
-        let mut he = iter_at_line(buffer, last);
-        if !he.ends_line() {
-            he.forward_to_line_end();
+impl Params {
+    /// Draw buffer lines first..last into the render
+    fn draw_lines(&self, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, first: i32, last: i32) {
+        if first > last {
+            return;
         }
-        sb.ensure_highlight(&hs, &he);
-    }
-    let Ok(cc) = cairo::Context::new(&c.surface) else { return };
-    cc.translate(0.0, -c.top);
-    let layout = pangocairo::functions::create_layout(&cc);
-    for i in first..=last {
-        draw_line(&cc, &layout, buffer, view, c, i);
+        // GtkSourceView colours only what has been shown: colour the drawn lines
+        #[cfg(have_gsv)]
+        if let Some(sb) = buffer.downcast_ref::<sourceview5::Buffer>().filter(|_| self.detailed) {
+            use sourceview5::prelude::*;
+            let hs = iter_at_line(buffer, first);
+            let mut he = iter_at_line(buffer, last);
+            if !he.ends_line() {
+                he.forward_to_line_end();
+            }
+            sb.ensure_highlight(&hs, &he);
+        }
+        let Ok(cc) = cairo::Context::new(&self.surface) else { return };
+        cc.translate(0.0, -self.top);
+        let layout = pangocairo::functions::create_layout(&cc);
+        for i in first..=last {
+            draw_line(&cc, &layout, buffer, view, self, i);
+        }
     }
 }
 
@@ -602,40 +610,42 @@ fn line_edge(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, sy: f64, i: i32, 
     (if bottom { ly + lh } else { ly }) as f64 * sy
 }
 
-/// Idle: draw the rest of the render, below the lines shown then above, a
-/// few milliseconds at a time (input and frames go first)
-fn on_fill_idle(c: &Inner) -> glib::ControlFlow {
-    let view = c.view.borrow().clone();
-    let (Some(view), Some(p)) = (view, c.params()) else {
-        c.fill_source.take(); // the source ends with this run
-        c.view.take();
-        return glib::ControlFlow::Break;
-    };
-    let buffer = view.buffer();
-    let lines = buffer.line_count();
-    c.range_last.set(c.range_last.get().min(lines - 1));
-    let deadline = now() + FILL_BUDGET_US;
-    while now() < deadline {
-        if c.done_last.get() < c.range_last.get() {
-            let to = (c.done_last.get() + FILL_LINES).min(c.range_last.get());
-            draw_lines(&p, &buffer, &view, c.done_last.get() + 1, to);
-            c.done_last.set(to);
-            c.done_bottom.set(line_edge(&buffer, &view, p.scale, to, true));
-        } else if c.done_first.get() > c.range_first.get() {
-            let from = (c.done_first.get() - FILL_LINES).max(c.range_first.get());
-            draw_lines(&p, &buffer, &view, from, c.done_first.get() - 1);
-            c.done_first.set(from);
-            c.done_top.set(line_edge(&buffer, &view, p.scale, from, false));
-        } else {
-            break;
+impl Inner {
+    /// Idle: draw the rest of the render, below the lines shown then above, a
+    /// few milliseconds at a time (input and frames go first)
+    fn on_fill_idle(&self) -> glib::ControlFlow {
+        let view = self.view.borrow().clone();
+        let (Some(view), Some(p)) = (view, self.params()) else {
+            self.fill_source.take(); // the source ends with this run
+            self.view.take();
+            return glib::ControlFlow::Break;
+        };
+        let buffer = view.buffer();
+        let lines = buffer.line_count();
+        self.range_last.set(self.range_last.get().min(lines - 1));
+        let deadline = now() + FILL_BUDGET_US;
+        while now() < deadline {
+            if self.done_last.get() < self.range_last.get() {
+                let to = (self.done_last.get() + FILL_LINES).min(self.range_last.get());
+                p.draw_lines(&buffer, &view, self.done_last.get() + 1, to);
+                self.done_last.set(to);
+                self.done_bottom.set(line_edge(&buffer, &view, p.scale, to, true));
+            } else if self.done_first.get() > self.range_first.get() {
+                let from = (self.done_first.get() - FILL_LINES).max(self.range_first.get());
+                p.draw_lines(&buffer, &view, from, self.done_first.get() - 1);
+                self.done_first.set(from);
+                self.done_top.set(line_edge(&buffer, &view, p.scale, from, false));
+            } else {
+                break;
+            }
         }
+        if self.done_last.get() < self.range_last.get() || self.done_first.get() > self.range_first.get() {
+            return glib::ControlFlow::Continue;
+        }
+        self.fill_source.take(); // the source ends with this run
+        self.view.take();
+        glib::ControlFlow::Break
     }
-    if c.done_last.get() < c.range_last.get() || c.done_first.get() > c.range_first.get() {
-        return glib::ControlFlow::Continue;
-    }
-    c.fill_source.take(); // the source ends with this run
-    c.view.take();
-    glib::ControlFlow::Break
 }
 
 /// Make the offscreen render of the document lines around the minimap's
@@ -648,7 +658,7 @@ fn build_cache(
     height: i32,
     g: &MinimapGeometry,
 ) {
-    cache_clear(cache);
+    cache.clear();
     let c = &*cache.0;
     let view_w = view.width();
     if width <= 0 || height <= 0 || g.scale <= 0.0 || view_w <= 0 {
@@ -689,7 +699,7 @@ fn build_cache(
     let shown_last =
         clamp(line_at_y(view, ((g.offset + height as f64).min(top + ch as f64) / sy) as i32), shown_first, range_last);
     if let Some(p) = c.params() {
-        draw_lines(&p, buffer, view, shown_first, shown_last);
+        p.draw_lines(buffer, view, shown_first, shown_last);
     }
     c.done_first.set(shown_first);
     c.done_last.set(shown_last);
@@ -699,7 +709,7 @@ fn build_cache(
         c.view.replace(Some(view.clone()));
         let weak: Weak<Inner> = Rc::downgrade(&cache.0);
         let id = glib::idle_add_local_full(glib::Priority::LOW, move || match weak.upgrade() {
-            Some(c) => on_fill_idle(&c),
+            Some(c) => c.on_fill_idle(),
             None => glib::ControlFlow::Break,
         });
         c.fill_source.replace(Some(id));
@@ -786,7 +796,7 @@ fn on_resize_settled(widget: &gtk4::Widget, cache: &Rc<Inner>) {
     }
     // Lines may wrap differently at the new width: draw everything again
     cache.geometry_changed_at.set(0);
-    cache_stop_fill(cache);
+    cache.stop_fill();
     cache.stale.set(true);
     widget.queue_draw();
 }
@@ -799,7 +809,7 @@ pub fn cache_mark_resized(widget: &gtk4::Widget, cache: &MinimapCache) {
     if !c.has_surface() {
         return;
     }
-    cache_stop_fill(c);
+    c.stop_fill();
     c.geometry_changed_at.set(now());
     if c.resize_source.borrow().is_none() {
         schedule_resize_check(widget, c);
@@ -848,10 +858,10 @@ pub fn draw_content(
         // While GtkTextView is still laying out changed text, the previous
         // render stands in (at most LAYOUT_WAIT_US), checked again next frame.
         let mut stand_in = false;
-        if !cache_covers(c, &g, width, height) {
+        if !c.covers(&g, width, height) {
             stand_in = paint_resize_stand_in(cr, c, &g);
         }
-        if !stand_in && !cache_covers(c, &g, width, height) {
+        if !stand_in && !c.covers(&g, width, height) {
             let mut wait = false;
             if c.has_surface() && c.stale.get() && !layout_complete(&buffer, text_view, &g, height) {
                 let t = now();

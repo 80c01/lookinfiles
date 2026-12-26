@@ -6,13 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use super::minimap_render::{
-    cache_clear, cache_mark_resized, cache_mark_stale, draw_content, geometry, MinimapCache, MINIMAP_WIDTH, SETTLE_MS,
-};
+use super::minimap_render::{cache_mark_resized, draw_content, geometry, MinimapCache, MINIMAP_WIDTH, SETTLE_MS};
 use crate::core::app_types::App;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::diff_gutter::add_companion;
-use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_geometry_value_for_slider};
 use gtk4::glib::{self, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -127,7 +124,7 @@ impl Drop for ViewMinimap {
         if let Some(id) = self.vis_source.take() {
             id.remove();
         }
-        cache_clear(&self.cache);
+        self.cache.clear();
         for (object, id) in self.handlers.take() {
             if let Some(object) = object.upgrade() {
                 object.disconnect(id);
@@ -145,108 +142,110 @@ thread_local! {
     static ALL: RefCell<Vec<Weak<ViewMinimap>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// While a text is laid out or its viewer resized, GtkTextView may report
-/// an estimated height for a frame: following it makes the minimap flicker.
-/// Such a change is confirmed on the next frame: showing after a resize,
-/// and hiding while the size or height is still moving for a text long
-/// enough to need the minimap. Everything else applies at once, as does any
-/// change while the view is off screen (nothing can be seen flickering).
-fn vis_must_wait(vm: &ViewMinimap, minimap: &gtk4::DrawingArea, view: &gtk4::TextView, useful: bool) -> bool {
-    let mut st = vm.vis.borrow_mut();
-    let adj = view.vadjustment();
-    let w = view.width();
-    let h = view.height();
-    let upper = adj.as_ref().map_or(0.0, |a| a.upper());
-    let page = adj.as_ref().map_or(0.0, |a| a.page_size());
-    let resized = w != st.view_w || h != st.view_h;
-    let settled = upper == st.upper && page == st.page;
-    st.view_w = w;
-    st.view_h = h;
-    st.upper = upper;
-    st.page = page;
+impl ViewMinimap {
+    /// While a text is laid out or its viewer resized, GtkTextView may report
+    /// an estimated height for a frame: following it makes the minimap flicker.
+    /// Such a change is confirmed on the next frame: showing after a resize,
+    /// and hiding while the size or height is still moving for a text long
+    /// enough to need the minimap. Everything else applies at once, as does any
+    /// change while the view is off screen (nothing can be seen flickering).
+    fn must_wait(&self, minimap: &gtk4::DrawingArea, view: &gtk4::TextView, useful: bool) -> bool {
+        let mut st = self.vis.borrow_mut();
+        let adj = view.vadjustment();
+        let w = view.width();
+        let h = view.height();
+        let upper = adj.as_ref().map_or(0.0, |a| a.upper());
+        let page = adj.as_ref().map_or(0.0, |a| a.page_size());
+        let resized = w != st.view_w || h != st.view_h;
+        let settled = upper == st.upper && page == st.page;
+        st.view_w = w;
+        st.view_h = h;
+        st.upper = upper;
+        st.page = page;
 
-    let mut wait = false;
-    if minimap.get_visible() != useful && view.is_mapped() {
-        wait = if useful { resized } else { (resized || !settled) && may_need_bar(view, page) };
+        let mut wait = false;
+        if minimap.get_visible() != useful && view.is_mapped() {
+            wait = if useful { resized } else { (resized || !settled) && may_need_bar(view, page) };
+        }
+        // Content that keeps moving (panel drag, loading) gets its answer anyway
+        if wait {
+            st.waits += 1;
+            if st.waits > MAX_WAITS {
+                wait = false;
+            }
+        }
+        if !wait {
+            st.waits = 0;
+        }
+        wait
     }
-    // Content that keeps moving (panel drag, loading) gets its answer anyway
-    if wait {
-        st.waits += 1;
-        if st.waits > MAX_WAITS {
-            wait = false;
+
+    /// Show or hide the minimap now, or check again next frame
+    fn update_shown(self: &Rc<Self>, useful: bool) {
+        let (Some(minimap), Some(view)) = (self.minimap.upgrade(), self.view.upgrade()) else { return };
+        if self.must_wait(&minimap, &view, useful) {
+            if debug_minimap() {
+                debug_minimap_log(&self.who, if useful { "wait-show" } else { "wait-hide" }, &view);
+            }
+            let weak = Rc::downgrade(self);
+            let id = glib::timeout_add_local_once(Duration::from_millis(SETTLE_MS as u64), move || {
+                if let Some(vm) = weak.upgrade() {
+                    vm.vis_idle();
+                }
+            });
+            self.vis_source.replace(Some(id));
+            return;
+        }
+        if minimap.get_visible() != useful {
+            if !useful {
+                self.cache().clear();
+            }
+            minimap.set_visible(useful);
+            if debug_minimap() {
+                debug_minimap_log(&self.who, if useful { "show" } else { "hide" }, &view);
+            }
+        }
+        sync_vertical_scrollbar(Some(&view), useful);
+    }
+
+    fn invalidate(&self) {
+        self.cache().mark_stale();
+        if let Some(m) = self.minimap.upgrade().filter(|m| m.get_visible()) {
+            m.queue_draw();
         }
     }
-    if !wait {
-        st.waits = 0;
-    }
-    wait
-}
 
-/// Show or hide the minimap now, or check again next frame
-fn vis_update(vm: &Rc<ViewMinimap>, useful: bool) {
-    let (Some(minimap), Some(view)) = (vm.minimap.upgrade(), vm.view.upgrade()) else { return };
-    if vis_must_wait(vm, &minimap, &view, useful) {
-        if debug_minimap() {
-            debug_minimap_log(&vm.who, if useful { "wait-show" } else { "wait-hide" }, &view);
+    /// The idle or timeout check of the visibility (its source is done)
+    fn vis_idle(self: &Rc<Self>) {
+        self.vis_source.replace(None);
+        let view = self.view.upgrade();
+        if !self.enabled.get() {
+            // Turned off: hide now, nothing to confirm on the next frame
+            if let Some(m) = self.minimap.upgrade().filter(|m| m.get_visible()) {
+                self.cache().clear();
+                m.set_visible(false);
+            }
+            sync_vertical_scrollbar(view.as_ref(), false);
+            return;
         }
-        let weak = Rc::downgrade(vm);
-        let id = glib::timeout_add_local_once(Duration::from_millis(SETTLE_MS as u64), move || {
+        let adj = view.as_ref().and_then(|v| v.vadjustment());
+        let shown_if = self.shown_if.borrow().clone();
+        let useful = adj.is_some_and(|a| a.upper() > a.page_size() + 1.5) && shown_if.is_none_or(|f| f());
+        self.update_shown(useful);
+    }
+
+    fn update_visibility(self: &Rc<Self>) {
+        if self.vis_source.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::idle_add_local_once(move || {
             if let Some(vm) = weak.upgrade() {
-                vis_idle(&vm);
+                vm.vis_idle();
             }
         });
-        vm.vis_source.replace(Some(id));
-        return;
+        self.vis_source.replace(Some(id));
     }
-    if minimap.get_visible() != useful {
-        if !useful {
-            cache_clear(vm.cache());
-        }
-        minimap.set_visible(useful);
-        if debug_minimap() {
-            debug_minimap_log(&vm.who, if useful { "show" } else { "hide" }, &view);
-        }
-    }
-    sync_vertical_scrollbar(Some(&view), useful);
-}
-
-fn invalidate_vm(vm: &ViewMinimap) {
-    cache_mark_stale(vm.cache());
-    if let Some(m) = vm.minimap.upgrade().filter(|m| m.get_visible()) {
-        m.queue_draw();
-    }
-}
-
-/// The idle or timeout check of the visibility (its source is done)
-fn vis_idle(vm: &Rc<ViewMinimap>) {
-    vm.vis_source.replace(None);
-    let view = vm.view.upgrade();
-    if !vm.enabled.get() {
-        // Turned off: hide now, nothing to confirm on the next frame
-        if let Some(m) = vm.minimap.upgrade().filter(|m| m.get_visible()) {
-            cache_clear(vm.cache());
-            m.set_visible(false);
-        }
-        sync_vertical_scrollbar(view.as_ref(), false);
-        return;
-    }
-    let adj = view.as_ref().and_then(|v| v.vadjustment());
-    let shown_if = vm.shown_if.borrow().clone();
-    let useful = adj.is_some_and(|a| a.upper() > a.page_size() + 1.5) && shown_if.is_none_or(|f| f());
-    vis_update(vm, useful);
-}
-
-fn update_visibility_vm(vm: &Rc<ViewMinimap>) {
-    if vm.vis_source.borrow().is_some() {
-        return;
-    }
-    let weak = Rc::downgrade(vm);
-    let id = glib::idle_add_local_once(move || {
-        if let Some(vm) = weak.upgrade() {
-            vis_idle(&vm);
-        }
-    });
-    vm.vis_source.replace(Some(id));
 }
 
 fn set_scroll(minimap: &gtk4::DrawingArea, view: &gtk4::TextView, value: f64) {
@@ -274,7 +273,7 @@ fn press_view(minimap: &gtk4::DrawingArea, view: &gtk4::TextView, y: f64) -> Opt
     if y < g.slider_top || y > g.slider_top + g.slider_height {
         let vadj = view.vadjustment()?;
         let lower = vadj.lower();
-        set_scroll(minimap, view, minimap_geometry_value_centered(&g, vadj.upper() - lower, vadj.page_size(), y));
+        set_scroll(minimap, view, g.value_centered(vadj.upper() - lower, vadj.page_size(), y));
         g = geometry(minimap.upcast_ref(), view).1;
     }
     Some(y - g.slider_top)
@@ -288,13 +287,7 @@ fn drag_view(minimap: &gtk4::DrawingArea, view: &gtk4::TextView, y: f64, grab: f
     set_scroll(
         minimap,
         view,
-        minimap_geometry_value_for_slider(
-            &g,
-            vadj.upper() - lower,
-            vadj.page_size(),
-            minimap.height() as f64,
-            y - grab,
-        ),
+        g.value_for_slider(vadj.upper() - lower, vadj.page_size(), minimap.height() as f64, y - grab),
     );
 }
 
@@ -325,20 +318,22 @@ fn vm_of(minimap: &impl IsA<gtk4::Widget>) -> Option<Rc<ViewMinimap>> {
     rust_data(minimap.upcast_ref::<gtk4::Widget>(), KEY)
 }
 
-/// Text, layout or tag colours (theme) changed: redraw from scratch
-fn on_stale(vm: &Rc<ViewMinimap>) {
-    invalidate_vm(vm);
-    update_visibility_vm(vm);
-}
-
-/// Size of the view or of the minimap changed
-fn on_geometry(vm: &Rc<ViewMinimap>) {
-    let Some(minimap) = vm.minimap.upgrade() else { return };
-    cache_mark_resized(minimap.upcast_ref(), vm.cache());
-    if minimap.get_visible() {
-        minimap.queue_draw();
+impl ViewMinimap {
+    /// Text, layout or tag colours (theme) changed: redraw from scratch
+    fn on_stale(self: &Rc<Self>) {
+        self.invalidate();
+        self.update_visibility();
     }
-    update_visibility_vm(vm);
+
+    /// Size of the view or of the minimap changed
+    fn on_geometry(self: &Rc<Self>) {
+        let Some(minimap) = self.minimap.upgrade() else { return };
+        cache_mark_resized(minimap.upcast_ref(), self.cache());
+        if minimap.get_visible() {
+            minimap.queue_draw();
+        }
+        self.update_visibility();
+    }
 }
 
 /// A handler of vm on the minimap (weak: the state lives on the widget)
@@ -418,9 +413,9 @@ pub fn new_for_view(text_view: &gtk4::TextView, who: &str) -> gtk4::DrawingArea 
     });
     minimap.add_controller(scroll);
     let weak = Rc::downgrade(&vm);
-    minimap.connect_realize(move |_| with_vm(&weak, update_visibility_vm));
+    minimap.connect_realize(move |_| with_vm(&weak, ViewMinimap::update_visibility));
     let weak = Rc::downgrade(&vm);
-    minimap.connect_resize(move |_, _, _| with_vm(&weak, on_geometry));
+    minimap.connect_resize(move |_, _, _| with_vm(&weak, ViewMinimap::on_geometry));
 
     // Signals of longer-lived objects: disconnected with the minimap
     let buffer = text_view.buffer();
@@ -428,13 +423,13 @@ pub fn new_for_view(text_view: &gtk4::TextView, who: &str) -> gtk4::DrawingArea 
     let weak = Rc::downgrade(&vm);
     handlers.push((
         buffer.upcast_ref::<glib::Object>().downgrade(),
-        buffer.connect_changed(move |_| with_vm(&weak, on_stale)),
+        buffer.connect_changed(move |_| with_vm(&weak, ViewMinimap::on_stale)),
     ));
     let tags = buffer.tag_table();
     let weak = Rc::downgrade(&vm);
     handlers.push((
         tags.upcast_ref::<glib::Object>().downgrade(),
-        tags.connect_tag_changed(move |_, _, _| with_vm(&weak, on_stale)),
+        tags.connect_tag_changed(move |_, _, _| with_vm(&weak, ViewMinimap::on_stale)),
     ));
     if let Some(vadj) = text_view.vadjustment() {
         let mm = minimap.downgrade();
@@ -449,7 +444,7 @@ pub fn new_for_view(text_view: &gtk4::TextView, who: &str) -> gtk4::DrawingArea 
         let weak = Rc::downgrade(&vm);
         handlers.push((
             vadj.upcast_ref::<glib::Object>().downgrade(),
-            vadj.connect_changed(move |_| with_vm(&weak, on_geometry)),
+            vadj.connect_changed(move |_| with_vm(&weak, ViewMinimap::on_geometry)),
         ));
     }
     vm.handlers.replace(handlers);
@@ -466,14 +461,14 @@ pub fn set_shown_if(minimap: &impl IsA<gtk4::Widget>, shown_if: Option<ShownIfFn
 /// Redraw a new_for_view() from scratch
 pub fn invalidate(minimap: &impl IsA<gtk4::Widget>) {
     if let Some(vm) = vm_of(minimap) {
-        invalidate_vm(&vm);
+        vm.invalidate();
     }
 }
 
 /// Check whether to show a new_for_view()
 pub fn update_visibility(minimap: &impl IsA<gtk4::Widget>) {
     if let Some(vm) = vm_of(minimap) {
-        update_visibility_vm(&vm);
+        vm.update_visibility();
     }
 }
 
@@ -489,7 +484,7 @@ pub fn set_all_enabled(enabled: bool) {
     });
     for vm in all {
         vm.enabled.set(enabled);
-        update_visibility_vm(&vm);
+        vm.update_visibility();
     }
 }
 
@@ -497,7 +492,7 @@ pub fn set_all_enabled(enabled: bool) {
 pub fn set_view_enabled(minimap: &impl IsA<gtk4::Widget>, enabled: bool) {
     if let Some(vm) = vm_of(minimap).filter(|vm| vm.enabled.get() != enabled) {
         vm.enabled.set(enabled);
-        update_visibility_vm(&vm);
+        vm.update_visibility();
     }
 }
 
@@ -509,7 +504,7 @@ pub fn view_enabled(minimap: &impl IsA<gtk4::Widget>) -> bool {
 /// Drop the render of a new_for_view()
 pub fn view_cache_clear(minimap: &impl IsA<gtk4::Widget>) {
     if let Some(vm) = vm_of(minimap) {
-        cache_clear(vm.cache());
+        vm.cache().clear();
     }
 }
 

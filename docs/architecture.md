@@ -620,9 +620,9 @@ Layers, from bottom to top
   (`split_ratio_fit()`, at most `SPLIT_SIDE_MAX_SHARE`, also the Auto
   layout's cap), whether a side is collapsed, and the position that expands
   it back; used by `split_menu`.
-- `pane_geometry` — `pane_find_neighbor()`: the pane next to another one in a
+- `pane_geometry` — `PaneRect::find_neighbor()`: the pane next to another one in a
   direction (same row or column only), used to move editor tabs between
-  notebooks; `pane_drop_zone()` / `pane_zone_rect()`: the side of a pane a
+  notebooks; `PaneRect::drop_zone()` / `PaneRect::zone_rect()`: the side of a pane a
   dragged tab is dropped on, and the area it would take.
 - `minimap_geometry` — minimap scale, scroll offset and slider (VS Code
   style: fixed minimum scale, the minimap scrolls with the view over long

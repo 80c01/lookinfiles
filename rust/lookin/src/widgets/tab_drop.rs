@@ -11,8 +11,8 @@
 //! "tab-drop", which the drag of another notebook reads.
 
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
+use crate::widgets::pane_geometry::PaneRect;
 use crate::widgets::pane_geometry::PaneZone;
-use crate::widgets::pane_geometry::{pane_drop_zone, pane_zone_rect, PaneRect};
 use gtk4::glib::{self, translate::*, SourceId};
 use gtk4::prelude::*;
 use gtk4::{gdk, graphene, Notebook, Widget};
@@ -110,10 +110,12 @@ fn set_active_hover(td: Option<&Rc<TabDrop>>) {
     ACTIVE_HOVER.with(|c| c.replace(td.map_or_else(Weak::new, Rc::downgrade)));
 }
 
-/// Forget the hovered handler if it is td
-fn leave_hover(td: &Rc<TabDrop>) {
-    if active_hover().is_some_and(|a| Rc::ptr_eq(&a, td)) {
-        set_active_hover(None);
+impl TabDrop {
+    /// Forget the hovered handler if it is td
+    fn leave_hover(self: &Rc<Self>) {
+        if active_hover().is_some_and(|a| Rc::ptr_eq(&a, self)) {
+            set_active_hover(None);
+        }
     }
 }
 
@@ -300,101 +302,105 @@ fn drag_source(dest: &gtk4::DropTarget) -> Option<Notebook> {
     src.downcast::<Notebook>().ok()
 }
 
-/// Target of a drop at (x, y) on td.nb; None when it would change nothing
-fn find_target(td: &TabDrop, source: Option<&Notebook>, x: f64, y: f64) -> Option<DropTarget> {
-    let nb = td.nb.upgrade()?;
-    let source = source?;
-    let child = nth_page(source, current_page(source))?;
-    let accept = td.accept.borrow().clone();
-    if let Some(accept) = accept {
-        if !accept(&nb, source, &child) {
+impl TabDrop {
+    /// Target of a drop at (x, y) on td.nb; None when it would change nothing
+    fn find_target(&self, source: Option<&Notebook>, x: f64, y: f64) -> Option<DropTarget> {
+        let nb = self.nb.upgrade()?;
+        let source = source?;
+        let child = nth_page(source, current_page(source))?;
+        let accept = self.accept.borrow().clone();
+        if let Some(accept) = accept {
+            if !accept(&nb, source, &child) {
+                return None;
+            }
+        } else {
+            let (g1, g2) = (nb.group_name(), source.group_name());
+            if g1.is_none() || g1 != g2 {
+                return None;
+            }
+        }
+
+        let shown_child = nth_page(&nb, current_page(&nb));
+        let page_area = bounds_in(shown_child.as_ref(), &nb).unwrap_or(PaneRect {
+            x: 0.0,
+            y: 0.0,
+            width: nb.width() as f64,
+            height: nb.height() as f64,
+        });
+
+        let swap = self.swap.borrow().clone();
+        if let Some(swap) = swap {
+            if *source != nb && shift_held() && swap(&nb, &child, false) {
+                return Some(DropTarget { zone: PaneZone::Center, index: -1, swap: true, shown: page_area });
+            }
+        }
+
+        if y < page_area.y {
+            // Tab bar: insert at the pointer
+            let (index, bar) = tab_bar_index(&nb, &child, x);
+            if *source == nb && index == page_num(&nb, &child) {
+                return None;
+            }
+            return Some(DropTarget { zone: PaneZone::Center, index, swap: false, shown: bar });
+        }
+
+        let zone = if self.can_split { page_area.drop_zone(x, y) } else { PaneZone::Center };
+        if *source == nb && (zone == PaneZone::Center || n_pages(&nb) <= 1) {
             return None;
         }
-    } else {
-        let (g1, g2) = (nb.group_name(), source.group_name());
-        if g1.is_none() || g1 != g2 {
-            return None;
-        }
+        Some(DropTarget { zone, index: -1, swap: false, shown: page_area.zone_rect(zone) })
     }
-
-    let shown_child = nth_page(&nb, current_page(&nb));
-    let page_area = bounds_in(shown_child.as_ref(), &nb).unwrap_or(PaneRect {
-        x: 0.0,
-        y: 0.0,
-        width: nb.width() as f64,
-        height: nb.height() as f64,
-    });
-
-    let swap = td.swap.borrow().clone();
-    if let Some(swap) = swap {
-        if *source != nb && shift_held() && swap(&nb, &child, false) {
-            return Some(DropTarget { zone: PaneZone::Center, index: -1, swap: true, shown: page_area });
-        }
-    }
-
-    if y < page_area.y {
-        // Tab bar: insert at the pointer
-        let (index, bar) = tab_bar_index(&nb, &child, x);
-        if *source == nb && index == page_num(&nb, &child) {
-            return None;
-        }
-        return Some(DropTarget { zone: PaneZone::Center, index, swap: false, shown: bar });
-    }
-
-    let zone = if td.can_split { pane_drop_zone(&page_area, x, y) } else { PaneZone::Center };
-    if *source == nb && (zone == PaneZone::Center || n_pages(&nb) <= 1) {
-        return None;
-    }
-    Some(DropTarget { zone, index: -1, swap: false, shown: pane_zone_rect(&page_area, zone) })
 }
 
 // --- Drop target lifecycle and tracking ------------------------------------
 
-fn poll_stop(td: &TabDrop) {
-    td.dest.replace(None);
-    if let Some(id) = td.poll.take() {
-        id.remove();
-    }
-}
-
-/// While a tab is dragged over nb, its pages ignore the pointer: a text
-/// view would otherwise scroll when the drag nears its edges
-fn set_pages_targetable(td: &TabDrop, targetable: bool) {
-    if td.pages_untargetable.get() != targetable {
-        return;
-    }
-    td.pages_untargetable.set(!targetable);
-    let Some(nb) = td.nb.upgrade() else { return };
-    for i in 0..n_pages(&nb) {
-        if let Some(p) = nth_page(&nb, i) {
-            p.set_can_target(targetable);
+impl TabDrop {
+    fn poll_stop(&self) {
+        self.dest.replace(None);
+        if let Some(id) = self.poll.take() {
+            id.remove();
         }
     }
-}
 
-fn tab_drop_reset(td: &TabDrop) {
-    poll_stop(td);
-    set_pages_targetable(td, true);
-    if let Some(nb) = td.nb.upgrade() {
-        indicator_hide(nb.upcast_ref());
-    }
-}
-
-/// Apply a drop accepted on td.nb
-fn apply_drop(td: &TabDrop, child: &Widget, t: &DropTarget) {
-    let Some(nb) = td.nb.upgrade() else { return };
-    if t.swap {
-        let swap = td.swap.borrow().clone();
-        if swap.is_some_and(|swap| swap(&nb, child, true)) {
+    /// While a tab is dragged over nb, its pages ignore the pointer: a text
+    /// view would otherwise scroll when the drag nears its edges
+    fn set_pages_targetable(&self, targetable: bool) {
+        if self.pages_untargetable.get() != targetable {
             return;
         }
+        self.pages_untargetable.set(!targetable);
+        let Some(nb) = self.nb.upgrade() else { return };
+        for i in 0..n_pages(&nb) {
+            if let Some(p) = nth_page(&nb, i) {
+                p.set_can_target(targetable);
+            }
+        }
     }
-    (td.on_drop)(&nb, child, t.zone, t.index);
+
+    fn reset(&self) {
+        self.poll_stop();
+        self.set_pages_targetable(true);
+        if let Some(nb) = self.nb.upgrade() {
+            indicator_hide(nb.upcast_ref());
+        }
+    }
+
+    /// Apply a drop accepted on td.nb
+    fn apply_drop(&self, child: &Widget, t: &DropTarget) {
+        let Some(nb) = self.nb.upgrade() else { return };
+        if t.swap {
+            let swap = self.swap.borrow().clone();
+            if swap.is_some_and(|swap| swap(&nb, child, true)) {
+                return;
+            }
+        }
+        (self.on_drop)(&nb, child, t.zone, t.index);
+    }
 }
 
 fn drag_over(drag: &gdk::Drag) {
     if let Some(td) = active_hover() {
-        tab_drop_reset(&td);
+        td.reset();
         set_active_hover(None);
     }
     if let Some(pd) = rust_data::<_, PendingDrag>(drag, PENDING) {
@@ -423,19 +429,21 @@ fn watch_drag(dest: &gtk4::DropTarget, source: &Notebook, td: &TabDrop) {
     drag.connect_cancel(|drag, _reason| drag_over(drag));
 }
 
-fn on_drop_motion(td: &TabDrop, dest: &gtk4::DropTarget, x: f64, y: f64) -> gdk::DragAction {
-    td.x.set(x);
-    td.y.set(y);
-    td.shift.set(shift_held());
-    let Some(nb) = td.nb.upgrade() else { return gdk::DragAction::empty() };
-    match find_target(td, drag_source(dest).as_ref(), x, y) {
-        None => {
-            indicator_hide(nb.upcast_ref());
-            gdk::DragAction::empty()
-        }
-        Some(t) => {
-            indicator_show(nb.upcast_ref(), &t.shown, t.swap);
-            gdk::DragAction::MOVE
+impl TabDrop {
+    fn on_drop_motion(&self, dest: &gtk4::DropTarget, x: f64, y: f64) -> gdk::DragAction {
+        self.x.set(x);
+        self.y.set(y);
+        self.shift.set(shift_held());
+        let Some(nb) = self.nb.upgrade() else { return gdk::DragAction::empty() };
+        match self.find_target(drag_source(dest).as_ref(), x, y) {
+            None => {
+                indicator_hide(nb.upcast_ref());
+                gdk::DragAction::empty()
+            }
+            Some(t) => {
+                indicator_show(nb.upcast_ref(), &t.shown, t.swap);
+                gdk::DragAction::MOVE
+            }
         }
     }
 }
@@ -451,51 +459,53 @@ fn on_shift_poll(weak: &Weak<TabDrop>) -> glib::ControlFlow {
         return glib::ControlFlow::Break;
     };
     if shift_held() != td.shift.get() {
-        on_drop_motion(&td, &dest, td.x.get(), td.y.get());
+        td.on_drop_motion(&dest, td.x.get(), td.y.get());
     }
     glib::ControlFlow::Continue
 }
 
-fn on_drop_enter(td: &Rc<TabDrop>, dest: &gtk4::DropTarget, x: f64, y: f64) -> gdk::DragAction {
-    if let Some(active) = active_hover().filter(|a| !Rc::ptr_eq(a, td)) {
-        tab_drop_reset(&active);
-    }
-    set_active_hover(Some(td));
-    if let Some(source) = drag_source(dest) {
-        watch_drag(dest, &source, td);
-        set_pages_targetable(td, false);
-        td.dest.replace(Some(dest.downgrade()));
-        if td.swap.borrow().is_some() && td.poll.borrow().is_none() {
-            let weak = Rc::downgrade(td);
-            let id = glib::timeout_add_local(SHIFT_POLL, move || on_shift_poll(&weak));
-            td.poll.replace(Some(id));
+impl TabDrop {
+    fn on_drop_enter(self: &Rc<Self>, dest: &gtk4::DropTarget, x: f64, y: f64) -> gdk::DragAction {
+        if let Some(active) = active_hover().filter(|a| !Rc::ptr_eq(a, self)) {
+            active.reset();
         }
+        set_active_hover(Some(self));
+        if let Some(source) = drag_source(dest) {
+            watch_drag(dest, &source, self);
+            self.set_pages_targetable(false);
+            self.dest.replace(Some(dest.downgrade()));
+            if self.swap.borrow().is_some() && self.poll.borrow().is_none() {
+                let weak = Rc::downgrade(self);
+                let id = glib::timeout_add_local(SHIFT_POLL, move || on_shift_poll(&weak));
+                self.poll.replace(Some(id));
+            }
+        }
+        self.on_drop_motion(dest, x, y)
     }
-    on_drop_motion(td, dest, x, y)
-}
 
-fn on_drop_leave(td: &Rc<TabDrop>) {
-    leave_hover(td);
-    tab_drop_reset(td);
-}
-
-fn on_dropped(td: &Rc<TabDrop>, dest: &gtk4::DropTarget, value: &glib::Value, x: f64, y: f64) -> bool {
-    leave_hover(td);
-    tab_drop_reset(td);
-
-    let Ok(page) = value.get::<gtk4::NotebookPage>() else { return false };
-    let child = page.child();
-
-    let source = drag_source(dest);
-    let Some(t) = find_target(td, source.as_ref(), x, y) else {
-        // Dropped back onto its own notebook without moving: accept as a no-op
-        return source.is_some() && source == td.nb.upgrade();
-    };
-    if let Some(source) = &source {
-        watch_drag(dest, source, td);
+    fn on_drop_leave(self: &Rc<Self>) {
+        self.leave_hover();
+        self.reset();
     }
-    apply_drop(td, &child, &t);
-    true
+
+    fn on_dropped(self: &Rc<Self>, dest: &gtk4::DropTarget, value: &glib::Value, x: f64, y: f64) -> bool {
+        self.leave_hover();
+        self.reset();
+
+        let Ok(page) = value.get::<gtk4::NotebookPage>() else { return false };
+        let child = page.child();
+
+        let source = drag_source(dest);
+        let Some(t) = self.find_target(source.as_ref(), x, y) else {
+            // Dropped back onto its own notebook without moving: accept as a no-op
+            return source.is_some() && source == self.nb.upgrade();
+        };
+        if let Some(source) = &source {
+            watch_drag(dest, source, self);
+        }
+        self.apply_drop(&child, &t);
+        true
+    }
 }
 
 // --- Tab drag without GDK drag and drop (Windows) --------------------------
@@ -504,7 +514,7 @@ fn on_dropped(td: &Rc<TabDrop>, dest: &gtk4::DropTarget, value: &glib::Value, x:
 // dragged. There each notebook follows the drag of its tabs itself: once
 // the pointer leaves the tab bar, a capture gesture claims the press, which
 // stops GtkNotebook from starting its own drag, and the drop goes through
-// find_target() and apply_drop() as above.
+// TabDrop::find_target() and TabDrop::apply_drop() as above.
 
 struct InternalDrag {
     td: Weak<TabDrop>,              // the notebook the tab is dragged from
@@ -626,25 +636,27 @@ fn notebook_under(src: &Notebook, x: f64, y: f64) -> Option<(Notebook, f64, f64)
     Some((w.downcast::<Notebook>().ok()?, q.x() as f64, q.y() as f64))
 }
 
-/// Follow the pointer at (x, y) of the source notebook: highlight the target
-fn internal_track(ig: &InternalDrag, x: f64, y: f64) {
-    ig.last_x.set(x);
-    ig.last_y.set(y);
-    ig.shift.set(shift_held());
-    let Some(nb) = ig.nb() else { return };
-    let under = notebook_under(&nb, x, y);
-    ig.set_over(under.as_ref().map(|u| &u.0));
-    let Some((over, ox, oy)) = under else {
-        ig.over_x.set(0.0);
-        ig.over_y.set(0.0);
-        return;
-    };
-    ig.over_x.set(ox);
-    ig.over_y.set(oy);
-    let target = tab_drop_of(&over);
-    match target.and_then(|target| find_target(&target, Some(&nb), ox, oy)) {
-        Some(t) => indicator_show(over.upcast_ref(), &t.shown, t.swap),
-        None => indicator_hide(over.upcast_ref()),
+impl InternalDrag {
+    /// Follow the pointer at (x, y) of the source notebook: highlight the target
+    fn track(&self, x: f64, y: f64) {
+        self.last_x.set(x);
+        self.last_y.set(y);
+        self.shift.set(shift_held());
+        let Some(nb) = self.nb() else { return };
+        let under = notebook_under(&nb, x, y);
+        self.set_over(under.as_ref().map(|u| &u.0));
+        let Some((over, ox, oy)) = under else {
+            self.over_x.set(0.0);
+            self.over_y.set(0.0);
+            return;
+        };
+        self.over_x.set(ox);
+        self.over_y.set(oy);
+        let target = tab_drop_of(&over);
+        match target.and_then(|target| target.find_target(Some(&nb), ox, oy)) {
+            Some(t) => indicator_show(over.upcast_ref(), &t.shown, t.swap),
+            None => indicator_hide(over.upcast_ref()),
+        }
     }
 }
 
@@ -656,106 +668,110 @@ fn on_internal_shift_poll(weak: &Weak<InternalDrag>) -> glib::ControlFlow {
         return glib::ControlFlow::Break;
     }
     if shift_held() != ig.shift.get() {
-        internal_track(&ig, ig.last_x.get(), ig.last_y.get());
+        ig.track(ig.last_x.get(), ig.last_y.get());
     }
     glib::ControlFlow::Continue
 }
 
-fn on_internal_drag_begin(ig: &InternalDrag, gesture: &gtk4::GestureDrag, x: f64, y: f64) {
-    ig.stop();
-    let Some(page) = ig.nb().and_then(|nb| tab_page_at(&nb, x, y)) else {
-        gesture.set_state(gtk4::EventSequenceState::Denied);
-        return;
-    };
-    ig.child.replace(Some(page));
-    ig.start_x.set(x);
-    ig.start_y.set(y);
-}
-
-fn on_internal_drag_update(ig: &Rc<InternalDrag>, gesture: &gtk4::GestureDrag, dx: f64, dy: f64) {
-    let Some(nb) = ig.nb() else { return };
-    let x = ig.start_x.get() + dx;
-    let y = ig.start_y.get() + dy;
-    let Some(child) = ig.child.borrow().clone() else { return };
-    if !ig.dragging.get() {
-        let num = page_num(&nb, &child);
-        if !away_from_tab_bar(&nb, x, y) {
-            return;
-        }
-        if num < 0 {
+impl InternalDrag {
+    fn on_begin(&self, gesture: &gtk4::GestureDrag, x: f64, y: f64) {
+        self.stop();
+        let Some(page) = self.nb().and_then(|nb| tab_page_at(&nb, x, y)) else {
             gesture.set_state(gtk4::EventSequenceState::Denied);
             return;
-        }
-        // Claiming cancels GtkNotebook's press: it starts no drag of its own
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-        ig.dragging.set(true);
-        nb.set_current_page(Some(num as u32)); // find_target() drags the shown page
-        if let Some(root) = nb.root() {
-            ig.saved_cursor.replace(root.cursor());
-            root.set_cursor_from_name(Some("grabbing"));
-        }
-        let weak = Rc::downgrade(ig);
-        let id = glib::timeout_add_local(SHIFT_POLL, move || on_internal_shift_poll(&weak));
-        ig.poll.replace(Some(id));
+        };
+        self.child.replace(Some(page));
+        self.start_x.set(x);
+        self.start_y.set(y);
     }
-    internal_track(ig, x, y);
+
+    fn on_update(self: &Rc<Self>, gesture: &gtk4::GestureDrag, dx: f64, dy: f64) {
+        let Some(nb) = self.nb() else { return };
+        let x = self.start_x.get() + dx;
+        let y = self.start_y.get() + dy;
+        let Some(child) = self.child.borrow().clone() else { return };
+        if !self.dragging.get() {
+            let num = page_num(&nb, &child);
+            if !away_from_tab_bar(&nb, x, y) {
+                return;
+            }
+            if num < 0 {
+                gesture.set_state(gtk4::EventSequenceState::Denied);
+                return;
+            }
+            // Claiming cancels GtkNotebook's press: it starts no drag of its own
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+            self.dragging.set(true);
+            nb.set_current_page(Some(num as u32)); // TabDrop::find_target() drags the shown page
+            if let Some(root) = nb.root() {
+                self.saved_cursor.replace(root.cursor());
+                root.set_cursor_from_name(Some("grabbing"));
+            }
+            let weak = Rc::downgrade(self);
+            let id = glib::timeout_add_local(SHIFT_POLL, move || on_internal_shift_poll(&weak));
+            self.poll.replace(Some(id));
+        }
+        self.track(x, y);
+    }
+
+    fn on_end(&self, dx: f64, dy: f64) {
+        let child = self.child.borrow().clone();
+        let (Some(child), Some(td), true) = (child, self.td.upgrade(), self.dragging.get()) else {
+            self.stop();
+            return;
+        };
+        self.track(self.start_x.get() + dx, self.start_y.get() + dy);
+        let Some(source) = td.nb.upgrade() else {
+            self.stop();
+            return;
+        };
+        let on_done = td.on_done.clone();
+        let over = self.over.borrow().clone();
+        let (ox, oy) = (self.over_x.get(), self.over_y.get());
+        self.stop();
+
+        if let Some(target) = over.as_ref().and_then(tab_drop_of) {
+            if let Some(t) = target.find_target(Some(&source), ox, oy) {
+                target.apply_drop(&child, &t);
+            }
+        }
+        if let Some(f) = on_done {
+            f(&source);
+        }
+    }
 }
 
-fn on_internal_drag_end(ig: &InternalDrag, dx: f64, dy: f64) {
-    let child = ig.child.borrow().clone();
-    let (Some(child), Some(td), true) = (child, ig.td.upgrade(), ig.dragging.get()) else {
-        ig.stop();
-        return;
-    };
-    internal_track(ig, ig.start_x.get() + dx, ig.start_y.get() + dy);
-    let Some(source) = td.nb.upgrade() else {
-        ig.stop();
-        return;
-    };
-    let on_done = td.on_done.clone();
-    let over = ig.over.borrow().clone();
-    let (ox, oy) = (ig.over_x.get(), ig.over_y.get());
-    ig.stop();
-
-    if let Some(target) = over.as_ref().and_then(tab_drop_of) {
-        if let Some(t) = find_target(&target, Some(&source), ox, oy) {
-            apply_drop(&target, &child, &t);
-        }
+impl TabDrop {
+    fn attach_drag(self: &Rc<Self>, nb: &Notebook) {
+        let gesture = gtk4::GestureDrag::new();
+        gesture.set_button(gdk::BUTTON_PRIMARY);
+        // Capture: sees the press and the motion before GtkNotebook
+        gesture.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let ig = Rc::new(InternalDrag {
+            td: Rc::downgrade(self),
+            child: RefCell::new(None),
+            start_x: Cell::new(0.0),
+            start_y: Cell::new(0.0),
+            last_x: Cell::new(0.0),
+            last_y: Cell::new(0.0),
+            dragging: Cell::new(false),
+            over: RefCell::new(None),
+            over_x: Cell::new(0.0),
+            over_y: Cell::new(0.0),
+            shift: Cell::new(false),
+            poll: RefCell::new(None),
+            saved_cursor: RefCell::new(None),
+        });
+        // The state lives with the gesture: its handlers hold it
+        let i = ig.clone();
+        gesture.connect_drag_begin(move |g, x, y| i.on_begin(g, x, y));
+        let i = ig.clone();
+        gesture.connect_drag_update(move |g, dx, dy| i.on_update(g, dx, dy));
+        let i = ig.clone();
+        gesture.connect_drag_end(move |_, dx, dy| i.on_end(dx, dy));
+        gesture.connect_cancel(move |_, _| ig.stop());
+        nb.add_controller(gesture);
     }
-    if let Some(f) = on_done {
-        f(&source);
-    }
-}
-
-fn internal_drag_attach(td: &Rc<TabDrop>, nb: &Notebook) {
-    let gesture = gtk4::GestureDrag::new();
-    gesture.set_button(gdk::BUTTON_PRIMARY);
-    // Capture: sees the press and the motion before GtkNotebook
-    gesture.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    let ig = Rc::new(InternalDrag {
-        td: Rc::downgrade(td),
-        child: RefCell::new(None),
-        start_x: Cell::new(0.0),
-        start_y: Cell::new(0.0),
-        last_x: Cell::new(0.0),
-        last_y: Cell::new(0.0),
-        dragging: Cell::new(false),
-        over: RefCell::new(None),
-        over_x: Cell::new(0.0),
-        over_y: Cell::new(0.0),
-        shift: Cell::new(false),
-        poll: RefCell::new(None),
-        saved_cursor: RefCell::new(None),
-    });
-    // The state lives with the gesture: its handlers hold it
-    let i = ig.clone();
-    gesture.connect_drag_begin(move |g, x, y| on_internal_drag_begin(&i, g, x, y));
-    let i = ig.clone();
-    gesture.connect_drag_update(move |g, dx, dy| on_internal_drag_update(&i, g, dx, dy));
-    let i = ig.clone();
-    gesture.connect_drag_end(move |_, dx, dy| on_internal_drag_end(&i, dx, dy));
-    gesture.connect_cancel(move |_, _| ig.stop());
-    nb.add_controller(gesture);
 }
 
 /// Accept tab drops on nb. Without can_split every drop moves the tab into
@@ -786,26 +802,26 @@ pub fn attach(nb: &Notebook, can_split: bool, on_drop: DropFn, on_done: Option<D
     dest.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let weak = Rc::downgrade(&td);
     dest.connect_enter(move |dest, x, y| match weak.upgrade() {
-        Some(td) => on_drop_enter(&td, dest, x, y),
+        Some(td) => td.on_drop_enter(dest, x, y),
         None => gdk::DragAction::empty(),
     });
     let weak = Rc::downgrade(&td);
     dest.connect_motion(move |dest, x, y| match weak.upgrade() {
-        Some(td) => on_drop_motion(&td, dest, x, y),
+        Some(td) => td.on_drop_motion(dest, x, y),
         None => gdk::DragAction::empty(),
     });
     let weak = Rc::downgrade(&td);
     dest.connect_leave(move |_| {
         if let Some(td) = weak.upgrade() {
-            on_drop_leave(&td);
+            td.on_drop_leave();
         }
     });
     let weak = Rc::downgrade(&td);
-    dest.connect_drop(move |dest, value, x, y| weak.upgrade().is_some_and(|td| on_dropped(&td, dest, value, x, y)));
+    dest.connect_drop(move |dest, value, x, y| weak.upgrade().is_some_and(|td| td.on_dropped(dest, value, x, y)));
     nb.add_controller(dest);
 
     if internal_tab_drag_enabled() {
-        internal_drag_attach(&td, nb);
+        td.attach_drag(nb);
     }
 }
 

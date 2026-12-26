@@ -38,11 +38,11 @@ fn compute_fixed(upper: f64, page: f64, value: f64, height: f64, scale: f64, g: 
 }
 
 fn for_slider(g: &MinimapGeometry, upper: f64, page: f64, height: f64, top: f64) -> f64 {
-    minimap_geometry_value_for_slider(g, upper, page, height, top)
+    g.value_for_slider(upper, page, height, top)
 }
 
 fn centered(g: &MinimapGeometry, upper: f64, page: f64, y: f64) -> f64 {
-    minimap_geometry_value_centered(g, upper, page, y)
+    g.value_centered(upper, page, y)
 }
 
 fn short_document_is_not_blown_up() {

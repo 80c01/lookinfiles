@@ -36,12 +36,14 @@ pub const SIDE_MAX_SHARE: f64 = 0.40;
 static EVEN: [f64; RATIO_COUNT] = [1.0 / 3.0, 0.5, 2.0 / 3.0];
 static SIDE: [f64; 2] = [0.2, 0.5];
 
-/// The shares of a set
-pub fn split_ratio_shares(set: Shares) -> &'static [f64] {
-    if set == Shares::Side {
-        &SIDE
-    } else {
-        &EVEN
+impl Shares {
+    /// The shares of a set
+    pub fn values(self) -> &'static [f64] {
+        if self == Shares::Side {
+            &SIDE
+        } else {
+            &EVEN
+        }
     }
 }
 

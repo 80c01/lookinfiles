@@ -126,82 +126,93 @@ fn bar_height(value: u64, top: u64, h: f64) -> f64 {
     max(1.0, h * value as f64 / top as f64)
 }
 
-/// Every how many groups a label is drawn, so that they do not overlap
-fn label_step(hg: &Histogram, layout: &gtk4::pango::Layout, slot: f64) -> u32 {
-    let mut widest = 0;
-    layout.set_width(-1);
-    for b in &hg.bins {
-        set_text(layout, b.label.as_ref());
-        let (w, _) = layout.pixel_size();
-        widest = widest.max(w);
+impl Histogram {
+    /// Every how many groups a label is drawn, so that they do not overlap
+    fn label_step(&self, layout: &gtk4::pango::Layout, slot: f64) -> u32 {
+        let mut widest = 0;
+        layout.set_width(-1);
+        for b in &self.bins {
+            set_text(layout, b.label.as_ref());
+            let (w, _) = layout.pixel_size();
+            widest = widest.max(w);
+        }
+        if slot <= 0.0 {
+            return 1;
+        }
+        let step = ((widest as f64 + 6.0) / slot) as u32 + 1;
+        step.max(1)
     }
-    if slot <= 0.0 {
-        return 1;
-    }
-    let step = ((widest as f64 + 6.0) / slot) as u32 + 1;
-    step.max(1)
-}
 
-fn draw(hg: &Histogram, area: &gtk4::DrawingArea, cr: &gtk4::cairo::Context, width: i32, height: i32) {
-    let n = hg.bins.len();
-    let layout = area.create_pango_layout(None);
-    layout.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    layout.set_single_paragraph_mode(true);
-    let x = legend_item(cr, &layout, 0.0, COUNT_ROLE, &tr("Files"));
-    legend_item(cr, &layout, x, SIZE_ROLE, &tr("Size"));
-    let plot_h = height as f64 - LEGEND_H - LABEL_H - 4.0;
-    if n == 0 || plot_h <= 4.0 {
-        return;
-    }
-    let top_count = hg.bins.iter().map(|b| b.count).max().unwrap_or(0);
-    let top_size = hg.bins.iter().map(|b| b.size).max().unwrap_or(0);
-    let slot = width as f64 / n as f64;
-    let bar_w = min(BAR_MAX_W, max(1.0, (slot - 6.0) / 2.0));
-    let base = LEGEND_H + 4.0 + plot_h;
-    let step = label_step(hg, &layout, slot);
-    let focused = hg.activate.is_some() && area.has_focus();
-    for (i, b) in hg.bins.iter().enumerate() {
-        let sx = slot * i as f64;
-        let cx = sx + slot / 2.0;
-        let chosen = i as i32 == hg.selected;
-        if chosen || Some(i) == hg.hover {
-            set_color(cr, if chosen { PAL_BG_SELECTED } else { PAL_BG_HOVER }, 1.0);
-            cr.rectangle(sx, LEGEND_H, slot, height as f64 - LEGEND_H);
+    fn draw(&self, area: &gtk4::DrawingArea, cr: &gtk4::cairo::Context, width: i32, height: i32) {
+        let n = self.bins.len();
+        let layout = area.create_pango_layout(None);
+        layout.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        layout.set_single_paragraph_mode(true);
+        let x = legend_item(cr, &layout, 0.0, COUNT_ROLE, &tr("Files"));
+        legend_item(cr, &layout, x, SIZE_ROLE, &tr("Size"));
+        let plot_h = height as f64 - LEGEND_H - LABEL_H - 4.0;
+        if n == 0 || plot_h <= 4.0 {
+            return;
+        }
+        let top_count = self.bins.iter().map(|b| b.count).max().unwrap_or(0);
+        let top_size = self.bins.iter().map(|b| b.size).max().unwrap_or(0);
+        let slot = width as f64 / n as f64;
+        let bar_w = min(BAR_MAX_W, max(1.0, (slot - 6.0) / 2.0));
+        let base = LEGEND_H + 4.0 + plot_h;
+        let step = self.label_step(&layout, slot);
+        let focused = self.activate.is_some() && area.has_focus();
+        for (i, b) in self.bins.iter().enumerate() {
+            let sx = slot * i as f64;
+            let cx = sx + slot / 2.0;
+            let chosen = i as i32 == self.selected;
+            if chosen || Some(i) == self.hover {
+                set_color(cr, if chosen { PAL_BG_SELECTED } else { PAL_BG_HOVER }, 1.0);
+                cr.rectangle(sx, LEGEND_H, slot, height as f64 - LEGEND_H);
+                let _ = cr.fill();
+            }
+            let alpha = if self.selected < 0 || chosen { 0.85 } else { 0.35 };
+            let hc = bar_height(b.count, top_count, plot_h);
+            let hs = bar_height(b.size, top_size, plot_h);
+            set_color(cr, COUNT_ROLE, alpha);
+            cr.rectangle(cx - bar_w - 1.0, base - hc, bar_w, hc);
             let _ = cr.fill();
+            set_color(cr, SIZE_ROLE, alpha);
+            cr.rectangle(cx + 1.0, base - hs, bar_w, hs);
+            let _ = cr.fill();
+            if (i as u32) % step == 0 || chosen {
+                let role = if chosen { PAL_FG_STRONG } else { PAL_FG_MUTED };
+                draw_text(
+                    cr,
+                    &layout,
+                    b.label.as_ref(),
+                    cx,
+                    base + 2.0,
+                    max(slot * step as f64, slot) - 2.0,
+                    true,
+                    role,
+                );
+            }
+            if focused && i as i32 == self.cursor {
+                set_color(cr, PAL_FOCUS_RING, 1.0);
+                cr.set_line_width(1.5);
+                cr.rectangle(sx + 1.0, LEGEND_H + 1.0, max(slot - 2.0, 1.0), height as f64 - LEGEND_H - 2.0);
+                let _ = cr.stroke();
+            }
         }
-        let alpha = if hg.selected < 0 || chosen { 0.85 } else { 0.35 };
-        let hc = bar_height(b.count, top_count, plot_h);
-        let hs = bar_height(b.size, top_size, plot_h);
-        set_color(cr, COUNT_ROLE, alpha);
-        cr.rectangle(cx - bar_w - 1.0, base - hc, bar_w, hc);
+        // The baseline
+        set_color(cr, PAL_BORDER, 1.0);
+        cr.rectangle(0.0, base, width as f64, 1.0);
         let _ = cr.fill();
-        set_color(cr, SIZE_ROLE, alpha);
-        cr.rectangle(cx + 1.0, base - hs, bar_w, hs);
-        let _ = cr.fill();
-        if (i as u32) % step == 0 || chosen {
-            let role = if chosen { PAL_FG_STRONG } else { PAL_FG_MUTED };
-            draw_text(cr, &layout, b.label.as_ref(), cx, base + 2.0, max(slot * step as f64, slot) - 2.0, true, role);
-        }
-        if focused && i as i32 == hg.cursor {
-            set_color(cr, PAL_FOCUS_RING, 1.0);
-            cr.set_line_width(1.5);
-            cr.rectangle(sx + 1.0, LEGEND_H + 1.0, max(slot - 2.0, 1.0), height as f64 - LEGEND_H - 2.0);
-            let _ = cr.stroke();
-        }
     }
-    // The baseline
-    set_color(cr, PAL_BORDER, 1.0);
-    cr.rectangle(0.0, base, width as f64, 1.0);
-    let _ = cr.fill();
-}
 
-/// The group at x, if any
-fn bin_at(hg: &Histogram, area: &gtk4::DrawingArea, x: f64) -> Option<usize> {
-    let width = area.width();
-    if hg.bins.is_empty() || width <= 0 || x < 0.0 || x >= width as f64 {
-        return None;
+    /// The group at x, if any
+    fn bin_at(&self, area: &gtk4::DrawingArea, x: f64) -> Option<usize> {
+        let width = area.width();
+        if self.bins.is_empty() || width <= 0 || x < 0.0 || x >= width as f64 {
+            return None;
+        }
+        Some((x * self.bins.len() as f64 / width as f64) as usize)
     }
-    Some((x * hg.bins.len() as f64 / width as f64) as usize)
 }
 
 fn set_hover(s: &Shared, area: &gtk4::DrawingArea, bin: Option<usize>) {
@@ -324,7 +335,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
     area.set_layout_manager(Some(glib::Object::new::<ChartLayout>()));
     {
         let s = s.clone();
-        area.set_draw_func(move |area, cr, w, h| draw(&s.borrow(), area, cr, w, h));
+        area.set_draw_func(move |area, cr, w, h| s.borrow().draw(area, cr, w, h));
     }
     area.set_has_tooltip(true);
     {
@@ -335,7 +346,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
             let bin = if keyboard {
                 usize::try_from(hg.cursor).ok()
             } else if y as f64 >= LEGEND_H {
-                bin_at(&hg, area, x as f64)
+                hg.bin_at(area, x as f64)
             } else {
                 None
             };
@@ -349,7 +360,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
         let (s, weak) = (s.clone(), area.downgrade());
         motion.connect_motion(move |_, x, y| {
             let Some(area) = weak.upgrade() else { return };
-            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { None };
+            let bin = if y >= LEGEND_H { s.borrow().bin_at(&area, x) } else { None };
             set_hover(&s, &area, bin);
         });
     }
@@ -368,7 +379,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
         let (s, weak) = (s.clone(), area.downgrade());
         click.connect_pressed(move |gesture, _, x, y| {
             let Some(area) = weak.upgrade() else { return };
-            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { None };
+            let bin = if y >= LEGEND_H { s.borrow().bin_at(&area, x) } else { None };
             let Some(bin) = bin.filter(|_| s.borrow().activate.is_some()) else { return };
             gesture.set_state(gtk4::EventSequenceState::Claimed);
             area.grab_focus();
