@@ -4,7 +4,7 @@
 //! from the heading tags of the buffer (code_outline_heading_tag_level()),
 //! so every format that tags its headings has one without a branch of its
 //! own; a format whose headings are not in the text (PDF bookmarks) hands
-//! them over with preview_tagbar_set_outline(). It follows the scrolling
+//! them over with Preview::tagbar_set_outline(). It follows the scrolling
 //! and a click or Enter scrolls to the heading. Shown in previews with
 //! headings when turned on; each workspace keeps its own choice, a new one
 //! follows the preference (settings.ini: [Preview] tagbar).
@@ -67,7 +67,7 @@ pub struct PreviewTagbar {
     buffer: RefCell<Option<Watched<gtk4::TextBuffer>>>,
     vadj: RefCell<Option<Watched<gtk4::Adjustment>>>,
     pane: OnceCell<OutlinePane>, // set right after the tagbar is made
-    /// preview_tagbar_set_outline()
+    /// Preview::tagbar_set_outline()
     outline_owner: RefCell<Option<gio::Cancellable>>,
     outline: RefCell<Option<Rc<Vec<CodeOutlineEntry>>>>,
     refresh_source: Source,
@@ -111,11 +111,11 @@ impl Preview {
     fn tagbar(&self) -> Option<Rc<PreviewTagbar>> {
         self.ext.with(|t: &TagbarRef| t.0.upgrade())
     }
-}
 
-/// true if app has a tagbar (preview_tagbar_wrap(), the preview alive)
-pub fn preview_tagbar_made(app: App) -> bool {
-    app.preview.tagbar().is_some()
+    /// true if app has a tagbar (preview_tagbar_wrap(), the preview alive)
+    pub fn tagbar_made(&self) -> bool {
+        self.tagbar().is_some()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -456,55 +456,55 @@ pub fn preview_tagbar_key(app: App, keyval: Key, state_mask: ModifierType) -> bo
     false
 }
 
-/// Headings that are not tagged in the buffer, or symbols (level 0): listed
-/// with the tagged ones while owner (referenced) is not cancelled
-pub fn preview_tagbar_set_outline(
-    app: App,
-    owner: Option<&gio::Cancellable>,
-    entries: Option<Rc<Vec<CodeOutlineEntry>>>,
-) {
-    let Some(pt) = app.preview.tagbar() else { return };
-    let entries = entries.filter(|_| owner.is_some());
-    pt.outline_owner.replace(owner.filter(|_| entries.is_some()).cloned());
-    pt.outline.replace(entries);
-    if !pt.wanted.get() {
-        return;
+impl Preview {
+    /// Headings that are not tagged in the buffer, or symbols (level 0): listed
+    /// with the tagged ones while owner (referenced) is not cancelled
+    pub fn tagbar_set_outline(&self, owner: Option<&gio::Cancellable>, entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
+        let Some(pt) = self.tagbar() else { return };
+        let entries = entries.filter(|_| owner.is_some());
+        pt.outline_owner.replace(owner.filter(|_| entries.is_some()).cloned());
+        pt.outline.replace(entries);
+        if !pt.wanted.get() {
+            return;
+        }
+        pt.refresh_later();
     }
-    pt.refresh_later();
-}
 
-/// Show the tagbar, the focus in it, or hide it, the focus back in the text,
-/// in the current workspace only (not saved)
-pub fn preview_tagbar_toggle(app: App) {
-    if let Some(pt) = app.preview.tagbar() {
-        pt.toggle(false);
+    /// Show the tagbar, the focus in it, or hide it, the focus back in the text,
+    /// in the current workspace only (not saved)
+    pub fn tagbar_toggle(&self) {
+        if let Some(pt) = self.tagbar() {
+            pt.toggle(false);
+        }
     }
-}
 
-/// Whether the preview has headings or symbols to list
-pub fn preview_tagbar_available(app: App) -> bool {
-    let Some(pt) = app.preview.tagbar() else { return false };
-    if pt.pane().shown() {
-        return true;
+    /// Whether the preview has headings or symbols to list
+    pub fn tagbar_available(&self) -> bool {
+        let Some(pt) = self.tagbar() else { return false };
+        if pt.pane().shown() {
+            return true;
+        }
+        !pt.collect_entries().is_empty()
     }
-    !pt.collect_entries().is_empty()
-}
 
-/// Whether the tagbar shows
-pub fn preview_tagbar_shown(app: App) -> bool {
-    app.preview.tagbar().is_some_and(|pt| pt.pane().shown())
+    /// Whether the tagbar shows
+    pub fn tagbar_shown(&self) -> bool {
+        self.tagbar().is_some_and(|pt| pt.pane().shown())
+    }
 }
 
 /// Turn the tagbar on or off, the preference too (not saved, focus unchanged)
 pub fn preview_tagbar_set_shown(app: App, shown: bool) {
     app.settings_update(|s| s.preview_tagbar = shown);
-    preview_tagbar_set_wanted(app, shown);
+    app.preview.tagbar_set_wanted(shown);
 }
 
-/// Turn it on or off in the current workspace only (preference unchanged)
-pub fn preview_tagbar_set_wanted(app: App, shown: bool) {
-    if let Some(pt) = app.preview.tagbar() {
-        pt.set_wanted(shown);
+impl Preview {
+    /// Turn it on or off in the current workspace only (preference unchanged)
+    pub fn tagbar_set_wanted(&self, shown: bool) {
+        if let Some(pt) = self.tagbar() {
+            pt.set_wanted(shown);
+        }
     }
 }
 
@@ -516,14 +516,16 @@ pub fn preview_tagbar_wanted(app: App) -> bool {
     app.settings.get().preview_tagbar
 }
 
-/// Move the handle to the shared tagbar width (editor_tagbar_set_width())
-pub fn preview_tagbar_place(app: App) {
-    if let Some(pt) = app.preview.tagbar() {
-        pt.pane().place();
+impl Preview {
+    /// Move the handle to the shared tagbar width (editor_tagbar_set_width())
+    pub fn tagbar_place(&self) {
+        if let Some(pt) = self.tagbar() {
+            pt.pane().place();
+        }
     }
-}
 
-/// The list of the tagbar when it shows, to focus (Alt+Left / Alt+Right)
-pub fn preview_tagbar_list(app: App) -> Option<gtk4::Widget> {
-    app.preview.tagbar().filter(|pt| pt.pane().shown()).map(|pt| pt.pane().list().clone().upcast())
+    /// The list of the tagbar when it shows, to focus (Alt+Left / Alt+Right)
+    pub fn tagbar_list(&self) -> Option<gtk4::Widget> {
+        self.tagbar().filter(|pt| pt.pane().shown()).map(|pt| pt.pane().list().clone().upcast())
+    }
 }

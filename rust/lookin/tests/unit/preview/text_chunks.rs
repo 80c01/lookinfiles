@@ -14,7 +14,7 @@ use crate::support::{iterate, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Adjustment, Orientation, ScrolledWindow, TextView, TextWindowType, Widget, Window};
 use lookin::core::app_types::App;
-use lookin::preview::preview_full::{preview_full_update, preview_full_wrap};
+use lookin::preview::preview_full::preview_full_wrap;
 use lookin::preview::text_chunks::text_chunks_attach;
 use lookin::widgets::{color_column, diff_gutter};
 use std::time::{Duration, Instant};
@@ -197,7 +197,7 @@ fn chunks() {
     let path = write_file(&f, "big.txt", &s);
     // The first 64 KB shown, as the viewer does
     set_text(&f, &s, 65536);
-    preview_full_update(f.app, Some(std::path::Path::new(&path)), 65536, s.len() as i64);
+    f.app.preview.full_update(Some(std::path::Path::new(&path)), 65536, s.len() as i64);
     start(&f, &path, 65536, s.len() as i64, 1, false);
     // Each scroll to the end: one chunk more
     scroll_end(&f);

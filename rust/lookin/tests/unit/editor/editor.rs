@@ -35,7 +35,6 @@ use lookin::editor::editor_defs::EditorMoveDirection;
 use lookin::editor::editor_save::editor_save_all;
 use lookin::editor::editor_watch::editor_watch_free;
 use lookin::latex::latex_build::latex_build_exists;
-use lookin::preview::preview_state::{self, *};
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use lookin::widgets::diff_gutter;
 use std::cell::{Cell, RefCell};
@@ -123,16 +122,16 @@ fn base_of(path: &str) -> String {
 
 fn on_stale(app: App) {
     let string = |b: Option<Vec<u8>>| b.map(|b| String::from_utf8(b).expect("UTF-8"));
-    let path = string(preview_state::path(app));
+    let path = string(app.preview.path());
     if SEEN_PATH.with(|s| *s.borrow() != path) {
         let base = path.as_deref().map_or("-".to_string(), base_of);
         push(&format!(
             "[preview {} {} raw {} zoom {:.1}{}]",
             base,
-            string(preview_state::name(app)).as_deref().unwrap_or("(null)"),
-            preview_state_raw(app) as u8,
-            preview_state_zoom(app),
-            if preview_state_from_editor(app) { " from editor" } else { "" }
+            string(app.preview.name()).as_deref().unwrap_or("(null)"),
+            app.preview.raw() as u8,
+            app.preview.zoom(),
+            if app.preview.from_editor() { " from editor" } else { "" }
         ));
         SEEN_PATH.with(|s| *s.borrow_mut() = path);
     }
@@ -206,10 +205,10 @@ fn read(path: &str) -> String {
 
 fn shows(app: App, path: Option<&str>, kind: FileKind) {
     let name = path.map(base_of);
-    preview_state::set_file(app, path.map(str::as_bytes), name.as_deref().map(str::as_bytes));
-    preview_state::set_detected(app, kind, None, None);
-    preview_state_set_raw(app, true);
-    preview_state_set_zoom(app, 3.0);
+    app.preview.set_file(path.map(str::as_bytes), name.as_deref().map(str::as_bytes));
+    app.preview.set_detected(kind, None, None);
+    app.preview.set_raw(true);
+    app.preview.set_zoom(3.0);
     SEEN_PATH.with(|s| *s.borrow_mut() = path.map(str::to_string));
 }
 
@@ -466,7 +465,7 @@ fn open() {
     open_file(app, "shown.txt", &txt);
     assert!(find_tab(app, &txt).is_none());
     assert_eq!(cur_page(&notebook(app)), 0);
-    preview_state::set_detected(app, FileKind::Text, None, None);
+    app.preview.set_detected(FileKind::Text, None, None);
     open_file(app, "shown.txt", &txt);
     assert!(find_tab(app, &txt).is_some());
     shows(app, None, FileKind::Text);

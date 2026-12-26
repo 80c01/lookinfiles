@@ -17,7 +17,6 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::*;
-use lookin::preview::preview_state::set_file as state_set_file;
 use std::cell::Cell;
 
 pub const SUITE: Suite =
@@ -44,7 +43,7 @@ fn cursor_at(buffer: &TextBuffer, offset: i32) {
 }
 
 fn current(app: App) -> Option<String> {
-    preview_location_current(app).map(|p| String::from_utf8(p).unwrap())
+    app.preview.location_current().map(|p| String::from_utf8(p).unwrap())
 }
 
 fn key(app: App, keyval: u32, state: u32) -> bool {
@@ -52,7 +51,7 @@ fn key(app: App, keyval: u32, state: u32) -> bool {
 }
 
 fn set_file(app: App, path: &str, name: &str) {
-    state_set_file(app, Some(path.as_bytes()), Some(name.as_bytes()));
+    app.preview.set_file(Some(path.as_bytes()), Some(name.as_bytes()));
 }
 
 fn add_path(doc: &mut PreviewDoc, start: i32, path: &str) {

@@ -33,9 +33,8 @@ use lookin::preview::pdf::{
     pdf_preview_jump, pdf_preview_page_at, pdf_preview_point_align, pdf_preview_refit, pdf_preview_show_point,
     render_pdf_preview,
 };
-use lookin::preview::preview_full::{preview_full_reset, preview_full_wrap};
-use lookin::preview::preview_state::{self, preview_state_set_raw};
-use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
+use lookin::preview::preview_full::preview_full_wrap;
+use lookin::preview::preview_tagbar::{preview_tagbar_set_shown, preview_tagbar_wrap};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 use std::time::Duration;
@@ -214,18 +213,18 @@ fn world_new() -> World {
 }
 
 fn set_raw(w: &World, raw: bool) {
-    preview_state_set_raw(w.app, raw as _);
+    w.app.preview.set_raw(raw as _);
 }
 
 fn set_kind(w: &World, kind: FileKind) {
-    preview_state::set_detected(w.app, kind, None, None);
+    w.app.preview.set_detected(kind, None, None);
 }
 
 /// Show the file in the preview (a PDF, rendered unless raw), render it
 fn show(w: &World, name: &str, raw: bool) {
     let path = in_dir(w, name);
-    preview_full_reset(w.app, Some(std::path::Path::new(&path)));
-    preview_state::set_file(w.app, Some(path.as_bytes()), Some(name.as_bytes()));
+    w.app.preview.full_reset(Some(std::path::Path::new(&path)));
+    w.app.preview.set_file(Some(path.as_bytes()), Some(name.as_bytes()));
     set_kind(w, FileKind::Pdf);
     set_raw(w, raw);
     render_pdf_preview(w.app, name.as_bytes(), path.as_bytes());
@@ -269,7 +268,6 @@ mod poppler_cases {
     use gtk4::TextSearchFlags;
     use lookin::preview::pdf::pdf_preview_goto_page;
     use lookin::preview::pdf_page::PdfPage;
-    use lookin::preview::preview_state::preview_state_set_zoom;
     use lookin::search::search::{
         do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search,
     };
@@ -312,7 +310,7 @@ mod poppler_cases {
     }
 
     fn tagbar(w: &World) -> Option<gtk4::ListView> {
-        preview_tagbar_list(w.app).and_downcast()
+        w.app.preview.tagbar_list().and_downcast()
     }
 
     /// The buffer rectangle of the picture at offset (its top on the line's baseline)
@@ -590,7 +588,7 @@ mod poppler_cases {
         // Shown again (zoomed): the same place, the whole page within reach
         assert!(pdf_preview_goto_page(w.app, 40));
         spin(200);
-        preview_state_set_zoom(w.app, 1.6);
+        w.app.preview.set_zoom(1.6);
         show(&w, "many.pdf", false);
         spin(1000);
         let top = w.view.visible_rect().y();
@@ -598,7 +596,7 @@ mod poppler_cases {
         let pic = picture_rect(&w, offsets[39], &pics[39]);
         assert!((pic.y() - top).abs() < 80, "page 40 at the top: {} in {}", pic.y(), top);
         assert!(pic.x() >= 0, "the left of a wide page is out of reach: {}", pic.x());
-        preview_state_set_zoom(w.app, 1.0);
+        w.app.preview.set_zoom(1.0);
         world_free(w);
     }
 

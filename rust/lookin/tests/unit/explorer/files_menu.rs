@@ -40,7 +40,6 @@ use lookin::explorer::file_moves::{file_moves_rename, file_moves_undo};
 use lookin::explorer::files_menu::files_menu_attach;
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
-use lookin::preview::preview_state;
 use lookin::test_hooks::{LaunchDone, CLICK_BUTTON, LAUNCH_FILE};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
@@ -365,11 +364,11 @@ fn menus() {
     // The kind the preview read for the file it shows (the real
     // preview_state): a text
     let path = app().explorer.selected_row().expect("a selection").path();
-    preview_state::set_file(app(), Some(path.as_bytes()), Some(b"data.bin"));
-    preview_state::set_detected(app(), FileKind::Text, None, None);
+    app().preview.set_file(Some(path.as_bytes()), Some(b"data.bin"));
+    app().preview.set_detected(FileKind::Text, None, None);
     let shown = format!("|Open (Enter / e)|Open in Side Panel{TAIL}|-|Select for Compare|-|Bookmark… (Ctrl+D)");
     assert_menu(Some("data.bin"), &shown);
-    preview_state::set_file(app(), None, None);
+    app().preview.set_file(None, None);
     // An HTML page: in a browser tab when there are browser tabs
     if browser_available() {
         assert_menu(

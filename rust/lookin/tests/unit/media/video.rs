@@ -24,7 +24,6 @@ use lookin::media::video::{
     render_video_preview, video_preview_free, video_preview_init, video_preview_pause, video_preview_ready,
     video_preview_seek_key, video_preview_stop, video_preview_toggle_play,
 };
-use lookin::preview::preview_state::{preview_state_set_raw, set_detected};
 use std::cell::RefCell;
 use std::os::unix::fs::PermissionsExt;
 
@@ -139,7 +138,7 @@ fn playing(f: &Fixture) -> bool {
 }
 
 fn detected(f: &Fixture, kind: FileKind) {
-    set_detected(f.app, kind, None, None);
+    f.app.preview.set_detected(kind, None, None);
 }
 
 fn seek_key(app: App, key: i32, state: gdk::ffi::GdkModifierType) -> bool {
@@ -200,7 +199,7 @@ fn raw() {
     let f = fixture_init();
     let notes = path_of("notes.mkv");
     render(f.app, "notes.mkv", &notes);
-    preview_state_set_raw(f.app, true);
+    f.app.preview.set_raw(true);
     render(f.app, "Notes.MKV", &notes);
     assert!(media_file(&f).is_none());
     assert_eq!(stack_page(&f).as_deref(), Some("text"));
@@ -225,7 +224,7 @@ fn raw() {
     // No seek in the raw view
     detected(&f, FileKind::Video);
     assert!(!seek_key(f.app, gdk::ffi::GDK_KEY_Right, 0));
-    preview_state_set_raw(f.app, false);
+    f.app.preview.set_raw(false);
     render(f.app, "notes.mkv", &notes);
     assert_eq!(stack_page(&f).as_deref(), Some("video"));
     assert!(media_file(&f).is_some());

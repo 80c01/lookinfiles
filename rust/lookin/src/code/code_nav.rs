@@ -28,7 +28,6 @@ use crate::editor::editor::{editor_goto, editor_tab_of_path};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
-use crate::preview::preview_state::{self, preview_state_kind};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::prelude::*;
@@ -268,8 +267,8 @@ fn on_preview_click(
         return;
     }
     // Only a source file shown as text (not rendered, not a summary)
-    let Some(path) = preview_state::path(app) else { return };
-    if preview_state_kind(app) != FileKind::Text || code_lang_from_name(&path) == CodeLang::None {
+    let Some(path) = app.preview.path() else { return };
+    if app.preview.kind() != FileKind::Text || code_lang_from_name(&path) == CodeLang::None {
         return;
     }
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);

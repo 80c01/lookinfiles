@@ -17,7 +17,6 @@ use crate::notes::notes::{
 };
 use crate::notes::notes_dialogs::{notes_confirm, notes_notice, notes_prompt_note, notes_prompt_notebook};
 use crate::notes::notes_store::{NoteItem, NotebookItem, NotesManager, TrashNoteItem};
-use crate::preview::preview_state;
 use crate::preview::viewer_text::load_file_content;
 
 pub(crate) use crate::notes::notebook_icons::NOTEBOOK_ICON_DEFAULT;
@@ -351,7 +350,7 @@ pub fn notes_new_notebook(app: App) {
 
 /// Show the note again in the preview when one is shown
 fn reload_preview(app: App, note: &NoteItem) {
-    if preview_state::path(app).is_some() {
+    if app.preview.path().is_some() {
         load_file_content(app, &note.filename, &note.path);
     }
 }

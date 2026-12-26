@@ -10,7 +10,6 @@ use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{App, Preview};
 use crate::gettext::tr;
 use crate::preview::preview_doc::PreviewDoc;
-use crate::preview::preview_state;
 use gtk4::gdk;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
@@ -128,21 +127,23 @@ pub fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&
     update_current(app);
 }
 
-/// Path at the cursor of the file previewed now
-pub fn preview_location_current(app: App) -> Option<Vec<u8>> {
-    let l = app.preview.location_of()?;
-    let previewed = preview_state::path(app);
-    let l = l.borrow();
-    if l.shown.is_none() || l.shown_path != previewed {
-        return None;
+impl Preview {
+    /// Path at the cursor of the file previewed now
+    pub fn location_current(&self) -> Option<Vec<u8>> {
+        let l = self.location_of()?;
+        let previewed = self.path();
+        let l = l.borrow();
+        if l.shown.is_none() || l.shown_path != previewed {
+            return None;
+        }
+        l.current.as_ref().map(|c| c.to_vec())
     }
-    l.current.as_ref().map(|c| c.to_vec())
 }
 
 /// Copy the path at the cursor to the clipboard (with a notice); false if
 /// there is none
 pub fn preview_location_copy(app: App) -> bool {
-    let Some(path) = preview_location_current(app) else { return false };
+    let Some(path) = app.preview.location_current() else { return false };
     let Some(view) = app.preview.text_view.get() else { return false };
     view.clipboard().set_text(&String::from_utf8_lossy(&path));
     // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")

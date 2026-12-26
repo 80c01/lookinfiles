@@ -21,8 +21,6 @@ use crate::git::git_utils::{
 };
 use crate::glib::{printf_s, printf_strs, printf_u};
 use crate::preview::dir_summary::dir_summary_format_age;
-use crate::preview::preview_location::preview_location_current;
-use crate::preview::preview_state::{self, preview_state_kind};
 use gtk4 as gtk;
 use gtk4::gio;
 use gtk4::glib;
@@ -485,7 +483,7 @@ impl Frame {
 
 fn show_location(app: App, b: &Bars) {
     let Some(location) = &b.location else { return };
-    let path = preview_location_current(app);
+    let path = app.preview.location_current();
     location.set_text(&path.as_deref().map(lossy).unwrap_or_default());
     location.set_visible(path.is_some());
 }
@@ -669,7 +667,7 @@ pub fn update_status_bar(app: App) {
         app.explorer.selected_row().map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
     // A file shown by the save of its editor tab, not selected in the
     // explorer: the bar is the file's
-    let shown = preview_state::path(app);
+    let shown = app.preview.path();
     if let Some(shown) = &shown {
         if entry.as_ref().map(|e| &e.2) != Some(shown) {
             let open = app.editors.tabs.borrow().clone(); // no borrow held in the loop
@@ -677,7 +675,7 @@ pub fn update_status_bar(app: App) {
                 if t.path.get().as_ref() != Some(shown) {
                     continue;
                 }
-                let name = preview_state::name(app).or_else(|| t.name.get()).unwrap_or_default();
+                let name = app.preview.name().or_else(|| t.name.get()).unwrap_or_default();
                 entry = Some((name, b"file".to_vec(), shown.clone()));
                 break;
             }
@@ -698,11 +696,7 @@ pub fn update_status_bar(app: App) {
         let previewed = shown.as_ref() == Some(&full);
         let (kind, content_type, encoding) = {
             if previewed {
-                (
-                    preview_state_kind(app),
-                    preview_state::content_type(app),
-                    preview_state::encoding(app).map(|e| e.as_bytes().to_vec()),
-                )
+                (app.preview.kind(), app.preview.content_type(), app.preview.encoding().map(|e| e.as_bytes().to_vec()))
             } else {
                 (file_kind_from_name(&name), None, None)
             }

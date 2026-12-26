@@ -1,6 +1,6 @@
 //! Symbols of a source code preview (preview/preview_symbols.rs): the
 //! text shown is scanned in a thread (code_scan) and its symbols listed by
-//! the tag bar (preview_tagbar_set_outline()) while that preview is still
+//! the tag bar (Preview::tagbar_set_outline()) while that preview is still
 //! the one shown.
 
 #![forbid(unsafe_code)]
@@ -9,8 +9,7 @@ use crate::code::code_outline_tree::{code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::code_scan_text;
 use crate::code::code_symbol::code_lang_detect;
 use crate::code::code_symbol::CodeLang;
-use crate::core::app_types::App;
-use crate::preview::preview_tagbar::preview_tagbar_set_outline;
+use crate::core::app_types::Preview;
 use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib;
@@ -34,22 +33,24 @@ fn scan(text: &[u8], lang: CodeLang, first_line: i32, cancel: &gio::Cancellable)
     Some(entries)
 }
 
-/// Scan text (the preview of name, its first line first_line) for symbols,
-/// listed by the tag bar while the preview's cancellable is the same
-pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_line: i32) {
-    let Some(text) = text else { return };
-    let Some(owner) = app.preview.cancellable.get() else { return };
-    let lang = code_lang_detect(name, Some(text));
-    if !lang.has_scanner() {
-        return;
-    }
-    let text = text.to_vec();
-    let cancel = owner.clone();
-    let worker = gio::spawn_blocking(move || scan(&text, lang, first_line, &cancel));
-    glib::MainContext::default().spawn_local(async move {
-        let Ok(Some(entries)) = worker.await else { return };
-        if app.preview.cancellable.get().as_ref() == Some(&owner) && !owner.is_cancelled() {
-            preview_tagbar_set_outline(app, Some(&owner), Some(Rc::new(entries)));
+impl Preview {
+    /// Scan text (the preview of name, its first line first_line) for symbols,
+    /// listed by the tag bar while the preview's cancellable is the same
+    pub fn symbols_start(&'static self, name: &[u8], text: Option<&[u8]>, first_line: i32) {
+        let Some(text) = text else { return };
+        let Some(owner) = self.cancellable.get() else { return };
+        let lang = code_lang_detect(name, Some(text));
+        if !lang.has_scanner() {
+            return;
         }
-    });
+        let text = text.to_vec();
+        let cancel = owner.clone();
+        let worker = gio::spawn_blocking(move || scan(&text, lang, first_line, &cancel));
+        glib::MainContext::default().spawn_local(async move {
+            let Ok(Some(entries)) = worker.await else { return };
+            if self.cancellable.get().as_ref() == Some(&owner) && !owner.is_cancelled() {
+                self.tagbar_set_outline(Some(&owner), Some(Rc::new(entries)));
+            }
+        });
+    }
 }

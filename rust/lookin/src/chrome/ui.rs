@@ -45,7 +45,6 @@ use crate::notes::notes_actions::notes_edit_selected;
 use crate::notes::notes_search::notes_search_area;
 use crate::preview::browser::{browser_close_shown, browser_open};
 use crate::preview::diff_tab::diff_tab_close_shown;
-use crate::preview::preview_tagbar::preview_tagbar_list;
 use crate::search::deep_search_tab::deep_search_tab_close_shown;
 use crate::search::project_search::{project_search_show, project_search_show_notes};
 use crate::search::quick_open::{quick_open_show, quick_open_show_recent};
@@ -96,7 +95,7 @@ pub fn wire_focus_tracking(app: App) {
 fn page_tagbar(app: App, page: &gtk4::Widget) -> Option<gtk4::Widget> {
     let list = match focus_route::page_tab(app, page) {
         Some(tab) => tab.tagbar_list().map(|l| l.upcast()),
-        None => ipynb_tab_tagbar_list(page).or_else(|| preview_tagbar_list(app).map(|l| l.upcast())),
+        None => ipynb_tab_tagbar_list(page).or_else(|| app.preview.tagbar_list().map(|l| l.upcast())),
     };
     list.filter(|l| l.is_mapped() && l.is_ancestor(page))
 }

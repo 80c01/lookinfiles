@@ -53,8 +53,7 @@ use crate::media::video_tab::{video_tab_workspace_hidden, video_tab_workspace_re
 use crate::preview::browser::{browser_workspace_hidden, browser_workspace_removed, browser_workspace_shown};
 use crate::preview::diff_tab::{diff_tab_workspace_hidden, diff_tab_workspace_removed, diff_tab_workspace_shown};
 use crate::preview::pdf::pdf_preview_refit;
-use crate::preview::preview_state::{preview_state_raw, preview_state_set_raw};
-use crate::preview::preview_tagbar::{preview_tagbar_set_wanted, preview_tagbar_wanted};
+use crate::preview::preview_tagbar::preview_tagbar_wanted;
 use crate::search::deep_search_tab::{
     deep_search_tab_workspace_hidden, deep_search_tab_workspace_removed, deep_search_tab_workspace_shown,
 };
@@ -199,7 +198,7 @@ pub fn workspace_save_current(app: App) {
     ws.sidebar_view.set(app.explorer.view.get());
     ws.games_unlocked.set(app.games.unlocked.get());
     ws.sort_mode.set(app.explorer.sort_mode.get());
-    ws.render_raw.set(preview_state_raw(app));
+    ws.render_raw.set(app.preview.raw());
     ws.preview_tagbar.set(preview_tagbar_wanted(app));
     ws.preview_minimap.set(app.preview.minimap_enabled());
     ws.editor_dedicated.set(app.editors.dedicated.get());
@@ -602,11 +601,11 @@ pub fn workspace_switch(app: App, idx: i32) {
     *app.explorer.expanded_paths.borrow_mut() = paths;
     sync_directory_monitors(app);
 
-    if preview_state_raw(app) != ws.render_raw.get() {
-        preview_state_set_raw(app, ws.render_raw.get());
+    if app.preview.raw() != ws.render_raw.get() {
+        app.preview.set_raw(ws.render_raw.get());
         app.preview.file_dirty.set(true);
     }
-    preview_tagbar_set_wanted(app, ws.preview_tagbar.get());
+    app.preview.tagbar_set_wanted(ws.preview_tagbar.get());
     app.preview.minimap_set_enabled(ws.preview_minimap.get());
     if let Some(notebook) = app.frame.notebook.get() {
         if app.editors.dedicated.get() {
@@ -889,7 +888,7 @@ pub fn workspace_set_preview_tagbar(app: App, shown: bool) {
     for i in 0..app.workspaces.count.get() {
         app.workspaces.at(i).preview_tagbar.set(shown);
     }
-    preview_tagbar_set_wanted(app, shown);
+    app.preview.tagbar_set_wanted(shown);
 }
 
 pub fn workspace_set_preview_minimap(app: App, enabled: bool) {

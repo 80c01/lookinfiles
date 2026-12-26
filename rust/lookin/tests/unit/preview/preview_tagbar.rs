@@ -89,7 +89,7 @@ fn teardown(f: Fixture) {
     f.win.destroy();
     drop(f); // (what it holds would keep the widgets)
     spin(20);
-    assert!(!preview_tagbar_made(app));
+    assert!(!app.preview.tagbar_made());
     app.preview.cancellable.clear();
     app_events_free(app);
 }
@@ -117,7 +117,7 @@ fn n_items(list: &ListView) -> u32 {
 }
 
 fn list(app: App) -> Option<ListView> {
-    preview_tagbar_list(app).and_downcast()
+    app.preview.tagbar_list().and_downcast()
 }
 
 fn rows(app: App) -> u32 {
@@ -125,7 +125,7 @@ fn rows(app: App) -> u32 {
 }
 
 fn shown(app: App) -> bool {
-    preview_tagbar_shown(app)
+    app.preview.tagbar_shown()
 }
 
 fn wanted(app: App) -> bool {
@@ -133,7 +133,7 @@ fn wanted(app: App) -> bool {
 }
 
 fn available(app: App) -> bool {
-    preview_tagbar_available(app)
+    app.preview.tagbar_available()
 }
 
 fn key(app: App, keyval: i32, mask: u32) -> bool {
@@ -185,7 +185,7 @@ fn headings() {
 
     // Entries handed over, listed while their owner is not cancelled
     let e = vec![CodeOutlineEntry::heading(b"Bookmark", 3, 20).unwrap()];
-    preview_tagbar_set_outline(app, app.preview.cancellable.get().as_ref(), Some(std::rc::Rc::new(e)));
+    app.preview.tagbar_set_outline(app.preview.cancellable.get().as_ref(), Some(std::rc::Rc::new(e)));
     assert!(poll(|| rows(app) == 4));
     // In the order of the lines: Title, Bookmark, Part, Two lines
     for (i, line) in [0, 20, 41, 42].into_iter().enumerate() {
@@ -207,7 +207,7 @@ fn headings() {
     // Toggle: hidden, the focus in the text; not saved
     let path = settings_path();
     let _ = std::fs::remove_file(&path);
-    preview_tagbar_toggle(app);
+    app.preview.tagbar_toggle();
     assert!(!shown(app));
     assert!(!wanted(app));
     assert!(pref(app));
@@ -221,11 +221,11 @@ fn headings() {
     f.buffer.set_text("");
     spin(200);
     assert_eq!(n_items(&hidden_list), before);
-    preview_tagbar_toggle(app);
+    app.preview.tagbar_toggle();
     assert!(!shown(app)); // no headings
     assert!(wanted(app));
     assert!(!available(app));
-    assert!(preview_tagbar_list(app).is_none());
+    assert!(app.preview.tagbar_list().is_none());
     teardown(f);
 }
 
@@ -243,7 +243,7 @@ fn keys() {
     // o: shown, the focus in the list, saved
     assert!(key(app, gd::GDK_KEY_o, 0));
     assert!(shown(app));
-    assert!(focus_in(&f.win, preview_tagbar_list(app).unwrap()));
+    assert!(focus_in(&f.win, app.preview.tagbar_list().unwrap()));
     assert!(pref(app));
     assert_eq!(saved_pref(), Some(true));
     assert_eq!(LAYOUTS.get(), 1);
@@ -281,10 +281,10 @@ fn keys() {
     assert!(shown(app));
     assert!(pref(app));
     assert_eq!(saved_pref(), Some(false));
-    preview_tagbar_set_wanted(app, false);
+    app.preview.tagbar_set_wanted(false);
     assert!(!shown(app));
     assert!(pref(app));
-    preview_tagbar_place(app);
+    app.preview.tagbar_place();
     let _ = std::fs::remove_file(&path);
     teardown(f);
 }
@@ -295,16 +295,16 @@ fn none() {
     }
     let app = app_new();
     assert!(!key(app, gd::GDK_KEY_o, 0));
-    preview_tagbar_set_outline(app, None, None);
-    preview_tagbar_toggle(app);
+    app.preview.tagbar_set_outline(None, None);
+    app.preview.tagbar_toggle();
     assert!(!available(app));
     assert!(!shown(app));
     assert!(!wanted(app));
     app.settings_update(|s| s.preview_tagbar = true);
     assert!(wanted(app));
-    preview_tagbar_set_wanted(app, false);
+    app.preview.tagbar_set_wanted(false);
     preview_tagbar_set_shown(app, false);
     assert!(!app.settings.get().preview_tagbar);
-    preview_tagbar_place(app);
-    assert!(preview_tagbar_list(app).is_none());
+    app.preview.tagbar_place();
+    assert!(app.preview.tagbar_list().is_none());
 }

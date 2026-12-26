@@ -13,9 +13,7 @@ use crate::core::path_copy::PathCopy;
 use crate::core::path_copy::{copy_path, has_relative};
 use crate::gettext::tr;
 use crate::preview::pdf::{pdf_preview_goto, pdf_preview_shown};
-use crate::preview::preview_location::{preview_location_copy, preview_location_current};
-use crate::preview::preview_state;
-use crate::preview::preview_tagbar::{preview_tagbar_available, preview_tagbar_shown, preview_tagbar_toggle};
+use crate::preview::preview_location::preview_location_copy;
 use crate::theme::icons::icon_image;
 use crate::widgets::panels::nav_style;
 use gtk4::prelude::*;
@@ -43,11 +41,11 @@ fn run(app: App, action: Action) {
         Action::CopyValuePath => {
             preview_location_copy(app);
         }
-        Action::CopyName => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Name),
-        Action::CopyRelative => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Relative),
-        Action::CopyPath => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Absolute),
+        Action::CopyName => copy_path(app, &app.preview.path().unwrap_or_default(), PathCopy::Name),
+        Action::CopyRelative => copy_path(app, &app.preview.path().unwrap_or_default(), PathCopy::Relative),
+        Action::CopyPath => copy_path(app, &app.preview.path().unwrap_or_default(), PathCopy::Absolute),
         Action::GoToPage => pdf_preview_goto(app),
-        Action::Tagbar => preview_tagbar_toggle(app),
+        Action::Tagbar => app.preview.tagbar_toggle(),
         Action::Minimap => app.preview.minimap_set_enabled(!app.preview.minimap_enabled()),
     }
 }
@@ -126,14 +124,14 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
     bx.set_margin_top(4);
     bx.set_margin_bottom(4);
     let menu = Menu { bx, popover: gtk4::Popover::new(), app };
-    if let Some(file) = preview_state::path(app) {
+    if let Some(file) = app.preview.path() {
         menu.item(&trs("Copy Name"), None, Action::CopyName);
         if has_relative(&file) {
             menu.item(&trs("Copy Git Relative Path"), None, Action::CopyRelative);
         }
         menu.item(&trs("Copy Path"), None, Action::CopyPath);
     }
-    if preview_location_current(app).is_some() {
+    if app.preview.location_current().is_some() {
         menu.item(&trs("Copy Value Path"), Some("y"), Action::CopyValuePath);
     }
     if pdf_preview_shown(app) {
@@ -141,13 +139,13 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
         let key = if nav_style(app) == NavStyle::Emacs { "M-g g" } else { "Ctrl+G" };
         menu.item(&trs("Go to Page…"), Some(key), Action::GoToPage);
     }
-    let tagbar = preview_tagbar_available(app);
+    let tagbar = app.preview.tagbar_available();
     let minimap = app.preview.minimap.is_set();
     if tagbar || minimap {
         menu.separator();
     }
     if tagbar {
-        menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app), Action::Tagbar);
+        menu.toggle_item(&trs("Tagbar"), Some("o"), app.preview.tagbar_shown(), Action::Tagbar);
     }
     if minimap {
         menu.toggle_item(&trs("Minimap"), None, app.preview.minimap_enabled(), Action::Minimap);

@@ -161,7 +161,7 @@ Layers, from bottom to top
   `is_*_file()`, `file_kind_from_name()`) and by content (`FileKind`,
   `file_kind_detect()` on the first `FILE_SNIFF_BYTES`: magic numbers, text vs
   binary; `file_kind_of_path()`). The preview
-  detects the kind in its worker thread (`preview_state_kind()`): decide on
+  detects the kind in its worker thread (`Preview::kind()`): decide on
   the displayed file with it, not with its name. The kinds are grouped in
   broad families for people (`FileFamily`: documents, images, videos,
   audio, archives, text and code, programs, other; `file_family_from_name()`),
@@ -447,7 +447,7 @@ Layers, from bottom to top
   Windows-1252 fallback; the preview (header card, text or HTML body,
   attachments, forwarded messages), shared by every mail source.
   `mail_box` — mbox scan (bounded: both ends of large files). Paged
-  previews: `PreviewDoc.pages` + `PreviewInput.page` (`preview_state_page()`,
+  previews: `PreviewDoc.pages` + `PreviewInput.page` (`Preview::page()`,
   `PgDn` / `PgUp` in the viewer). `mail_dir` — Maildir / MH folders as a
   message table, used by `dir_preview` instead of the listing.
   `mail_msg` — Outlook `.msg` (MAPI property streams of an OLE2 file) to a
@@ -1120,7 +1120,7 @@ Layers, from bottom to top
   note) as typed lines (title, fields, headings, items, keys), and their
   plain text with columns padded for a monospace font (unit-tested).
 - `preview_state` — what the preview shows, in a private struct: the file
-  (`preview_state::path()`, `name()`, `set_file()`), its detected kind,
+  (`preview_state::path()`, `name()`, `Preview::set_file()`), its detected kind,
   content type and encoding (`_set_detected()`), raw or rendered view
   (`_raw()`), image / PDF zoom, page of a paged preview. Read anywhere;
   written by the viewer and the few places that change what is shown
@@ -1585,7 +1585,7 @@ Layers, from bottom to top
   **Copy Value Path** in `preview_menu` copy it.
 - `preview_sync` — the preview kept on the line being edited: a file shown
   again (saved, changed on disk, re-rendered) goes back to the line at the
-  top of the view (`preview_sync_loading()` from `load_file_content()`,
+  top of the view (`Preview::sync_loading()` from `load_file_content()`,
   `preview_sync_showing()` from the viewer), and the preview of a file open
   in an editor follows the editor's cursor when it moves (a save leaves the
   view where it is, to the pixel: `restore_delta`, placed again in the frame
@@ -1597,7 +1597,7 @@ Layers, from bottom to top
   (a Deep Search match) instead of its top.
 - `preview_show` — `preview_show_path()`: a file or folder previewed
   without being the explorer's selection (a Deep Search result), marked
-  with `preview_state_set_from_editor()` so that the explorer's selection
+  with `Preview::set_from_editor()` so that the explorer's selection
   comes back when it gets the focus.
 - `image_preview`, `image_decode`, `image_prefetch` — the image preview.
   `image_preview` lays the picture out in the preview (header, details,
@@ -2013,18 +2013,18 @@ Layers, from bottom to top
 - `preview_tagbar` — the tagbar of the preview: an `outline_pane` around
   the preview text, listing the heading tags of the rendered buffer after
   each render, plus the headings a renderer hands over
-  (`preview_tagbar_set_outline()`: the PDF bookmarks from `pdf`, the
+  (`Preview::tagbar_set_outline()`: the PDF bookmarks from `pdf`, the
   symbols from `preview_symbols`), following the scrolling; `o` /
   `Ctrl+K Ctrl+O` from `on_viewer_key_press()`.
 - `preview_menu` — the right-click menu of the Preview tab title: a
   popover built on each right click with only the items that apply, Copy
   Path (`preview_location_copy()`), and showing or hiding the tagbar
-  (`preview_tagbar_toggle()`) and the preview's minimap
+  (`Preview::tagbar_toggle()`) and the preview's minimap
   (`Preview::minimap_set_enabled()`) in the current workspace. `workspace` keeps both per workspace
   (`VirtualLayout.preview_tagbar` / `preview_minimap`).
 - `preview_symbols` — the symbols of a source code preview: the built-in
   scanner (`code_scan`) on the text shown, in a worker, handed to
-  `preview_tagbar_set_outline()` while the preview is current.
+  `Preview::tagbar_set_outline()` while the preview is current.
 - `nav_history` — per-workspace folder history (`VirtualLayout.dir_history`,
   fed by `reload_directory()`; `go_back_directory()` / `go_forward_directory()`
   / `go_history_directory()` in `file_list` walk it), with the entry

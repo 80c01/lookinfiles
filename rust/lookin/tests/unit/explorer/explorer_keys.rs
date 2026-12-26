@@ -45,7 +45,6 @@ use lookin::explorer::file_moves::file_moves_rename;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_stop};
 use lookin::notes::notes::notes_init;
-use lookin::preview::preview_state;
 use lookin::search::search::{hide_search, search_bar_new, search_init};
 use lookin::test_hooks::{WINDOW_IS_FULLSCREEN, WINDOW_SET_FULLSCREEN};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
@@ -173,12 +172,12 @@ fn on_open(_app: App, name: Option<&[u8]>, _full: &[u8], dedicated: bool) -> boo
 
 /// What the preview shows (the real preview_state): path named name, of kind
 fn shows(path: Option<&str>, name: Option<&str>, kind: FileKind) {
-    preview_state::set_file(app(), path.map(str::as_bytes), name.map(str::as_bytes));
+    app().preview.set_file(path.map(str::as_bytes), name.map(str::as_bytes));
     set_kind(kind);
 }
 
 fn set_kind(kind: FileKind) {
-    preview_state::set_detected(app(), kind, None, None);
+    app().preview.set_detected(kind, None, None);
 }
 
 fn on_status(app: App) {
@@ -794,9 +793,9 @@ fn preview_keys() {
     assert_eq!(calls(), "");
     media_end(media);
     let _ = std::fs::remove_file(&song);
-    preview_state::preview_state_set_raw(app, true);
+    app.preview.set_raw(true);
     assert!(!key(gdk::GDK_KEY_p, 0));
-    preview_state::preview_state_set_raw(app, false);
+    app.preview.set_raw(false);
     shows(Some("/x/song.ogg"), None, FileKind::Audio); // no name
     assert!(!key(gdk::GDK_KEY_p, 0));
     assert!(key(gdk::GDK_KEY_space, 0)); // taken all the same
@@ -805,23 +804,23 @@ fn preview_keys() {
     calls_clear();
     assert!(key(gdk::GDK_KEY_m, 0));
     assert_eq!(calls(), "[layout][stale]");
-    assert!(preview_state::preview_state_raw(app));
+    assert!(app.preview.raw());
     calls_clear();
     assert!(key(gdk::GDK_KEY_M, SHIFT));
     assert_eq!(calls(), "[layout][stale]");
-    assert!(!preview_state::preview_state_raw(app));
+    assert!(!app.preview.raw());
     shows(Some("/x/b.md"), None, FileKind::Markdown); // no name
     assert!(!key(gdk::GDK_KEY_m, 0));
     shows(Some("/x/b.bin"), Some("b.bin"), FileKind::Binary);
     assert!(!key(gdk::GDK_KEY_m, 0));
-    assert!(!preview_state::preview_state_raw(app));
+    assert!(!app.preview.raw());
     // + on a picture: its zoom
     set_kind(FileKind::Image);
     calls_clear();
     set_nav_prefix(NavPrefix::G);
     assert!(key(gdk::GDK_KEY_plus, 0));
     assert_eq!(calls(), "[stale]");
-    assert_eq!(preview_state::preview_state_zoom(app), 1.25);
+    assert_eq!(app.preview.zoom(), 1.25);
     assert_eq!(nav_prefix(), NavPrefix::None);
     assert!(!key(gdk::GDK_KEY_plus, CTRL));
     // After Vim's Ctrl+W, + is the prefix's: no zoom
@@ -830,7 +829,7 @@ fn preview_keys() {
     calls_clear();
     assert!(key(gdk::GDK_KEY_plus, 0));
     assert_eq!(calls(), "");
-    assert_eq!(preview_state::preview_state_zoom(app), 1.25);
+    assert_eq!(app.preview.zoom(), 1.25);
     set_mode(EditorMode::Notepad);
     // Left on the video shown, the selected row's (sub/s.txt, a video for
     // the preview): a seek, taken by the real player with the file loaded

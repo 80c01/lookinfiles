@@ -243,7 +243,7 @@ every common format to L3 and never leave one below L1.
   `PREVIEW_STYLE_OUTLINE1..6` (no look of its own; `DocPara.outline` in
   `doc_writer`) when the document's fonts already show the heading. Never a
   branch of its own. Headings that are not in the text are handed over with
-  `preview_tagbar_set_outline()`, tied to the preview's cancellable: the PDF
+  `Preview::tagbar_set_outline()`, tied to the preview's cancellable: the PDF
   bookmarks (poppler outline, at most 2000), each on the line of its page
   badge, only for the pages shown (the first 20 rendered pages, the pages
   extracted in the text view), read after the first pages are shown; the symbols of source code from `preview_symbols`

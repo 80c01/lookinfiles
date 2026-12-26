@@ -18,7 +18,6 @@ use lookin::media::audio::{
     audio_preview_free, audio_preview_init, audio_preview_pause, audio_preview_ready, audio_preview_stop,
     audio_preview_toggle_play, render_audio_preview,
 };
-use lookin::preview::preview_state::preview_state_set_raw;
 use std::cell::RefCell;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
@@ -209,7 +208,7 @@ fn raw() {
     let f = fixture_init();
     let song = path_of("song.mp3");
     render(f.app, "song.mp3", &song);
-    preview_state_set_raw(f.app, true);
+    f.app.preview.set_raw(true);
     render(f.app, "Song.MP3", &song);
     // The player stopped, the text page shown
     assert!(media_file(&f).is_none());
@@ -261,7 +260,7 @@ fn raw() {
     assert!(text.ends_with("[ Cannot open file for reading ]\n"));
     assert!(text.contains("\nSize:         0 bytes (0 bytes)\n"));
     // Back to the player
-    preview_state_set_raw(f.app, false);
+    f.app.preview.set_raw(false);
     render(f.app, "song.mp3", &song);
     assert_eq!(stack_page(&f).as_deref(), Some("audio"));
     assert!(media_file(&f).is_some());

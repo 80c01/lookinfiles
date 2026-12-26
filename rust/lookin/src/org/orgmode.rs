@@ -20,7 +20,6 @@ use crate::org::org_fold::{orgmode_cycle_global_fold, orgmode_toggle_heading_fol
 use crate::org::org_list::{org_toggle_checkbox, org_update_statistics};
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::org_time::Now;
-use crate::preview::preview_state::{self, preview_state_raw};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use std::rc::Rc;
@@ -188,7 +187,7 @@ pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: i32)
 
 /// The preview shows an Org file, rendered (not raw)
 fn org_preview(app: App) -> bool {
-    is_org_file(&preview_state::name(app).unwrap_or_default()) && !preview_state_raw(app)
+    is_org_file(&app.preview.name().unwrap_or_default()) && !app.preview.raw()
 }
 
 /// The preview's text view and buffer, None if not built
@@ -243,7 +242,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
 
     if on_todo {
         // Cycle TODO state
-        orgmode_cycle_todo_at_line(preview_state::path(app).as_deref(), info.file_line);
+        orgmode_cycle_todo_at_line(app.preview.path().as_deref(), info.file_line);
         app_emit(app, AppEvent::PreviewStale);
         return true;
     }
@@ -255,7 +254,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
 
     // 2. If line has checkbox, toggle it
     if info.is_checkbox {
-        orgmode_toggle_checkbox_at_line(preview_state::path(app).as_deref(), info.file_line);
+        orgmode_toggle_checkbox_at_line(app.preview.path().as_deref(), info.file_line);
         app_emit(app, AppEvent::PreviewStale);
         return true;
     }
@@ -291,7 +290,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: Key, state: ModifierType) -> 
     // 't': Cycle TODO state of current heading
     if keyval == Key::t && plain {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
-            orgmode_cycle_todo_at_line(preview_state::path(app).as_deref(), info.file_line);
+            orgmode_cycle_todo_at_line(app.preview.path().as_deref(), info.file_line);
             app_emit(app, AppEvent::PreviewStale);
             return true;
         }
@@ -300,7 +299,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: Key, state: ModifierType) -> 
     // Space or Return on checkbox: toggle
     if (keyval == Key::space || keyval == Key::Return) && plain {
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
-            orgmode_toggle_checkbox_at_line(preview_state::path(app).as_deref(), info.file_line);
+            orgmode_toggle_checkbox_at_line(app.preview.path().as_deref(), info.file_line);
             app_emit(app, AppEvent::PreviewStale);
             return true;
         }

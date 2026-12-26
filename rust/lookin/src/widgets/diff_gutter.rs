@@ -5,7 +5,7 @@
 //! (debounced while editing). Also the debugger's mark column and the fold
 //! arrows of the editor.
 //!
-//! Rust API: `attach()`, `set_file()`, `set_line_numbers()`,
+//! Rust API: `attach()`, `Preview::set_file()`, `set_line_numbers()`,
 //! `line_numbers()`, `marks()`, `add_companion()`, `set_mark_funcs()`,
 //! `set_fold_funcs()`, `refresh_all()`, `queue_draw_all()`. The gutter of a
 //! view is Rust data of the view.
@@ -616,7 +616,7 @@ pub fn queue_draw_all() {
 
 /// Add a gutter column to the left of text_view (once). live: the buffer is
 /// edited and the marks follow the edits; otherwise (preview) any change of
-/// the buffer clears the marks until the next set_file().
+/// the buffer clears the marks until the next Preview::set_file().
 pub fn attach(tv: &gtk4::TextView, live: bool) {
     if gutter_of(tv).is_some() {
         return;

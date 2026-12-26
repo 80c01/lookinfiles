@@ -12,7 +12,6 @@ use crate::glib::{path_from_bytes, printf, Arg};
 use crate::media::image_utils::{pixbuf_from_bytes, texture_new_for_pixbuf};
 use crate::media::media_player::media_player_new;
 use crate::media::media_tags::{media_tags_read_file, MediaTags};
-use crate::preview::preview_state::preview_state_raw;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
@@ -547,7 +546,7 @@ pub fn render_audio_preview(app: App, name: &[u8], full: &[u8]) {
     app.preview.cancel();
 
     // SAFETY: app is an AppData
-    if preview_state_raw(app) {
+    if app.preview.raw() {
         render_audio_raw(app, name, full);
         return;
     }

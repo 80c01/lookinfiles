@@ -19,7 +19,7 @@ use crate::editor::editor_tagbar::{
     EditorTagbarStates,
 };
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
-use crate::preview::preview_tagbar::{preview_tagbar_place, preview_tagbar_set_shown, preview_tagbar_wanted};
+use crate::preview::preview_tagbar::{preview_tagbar_set_shown, preview_tagbar_wanted};
 use crate::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_open};
 use crate::tasks::task_page::{task_page_close, task_page_open};
 #[cfg(have_vte)]
@@ -99,7 +99,7 @@ fn set_tagbars(app: App, l: &SavedLayout) {
         return;
     }
     editor_tagbar_set_width(app, l.tagbar_width);
-    preview_tagbar_place(app);
+    app.preview.tagbar_place();
     if !l.editor_tagbar_as_is {
         editor_tagbar_set_shown(app, l.editor_tagbar);
         ipynb_tab_set_tagbar_shown(app, l.editor_tagbar);

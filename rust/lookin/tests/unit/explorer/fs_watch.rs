@@ -16,7 +16,6 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::explorer::fs_watch::*;
-use lookin::preview::preview_state;
 use std::cell::RefCell;
 use std::io::Write;
 use std::path::PathBuf;
@@ -138,7 +137,7 @@ fn remove_all_expanded(app: App) {
 }
 
 fn show(app: App, rel: Option<&str>, name: Option<&str>) {
-    preview_state::set_file(app, rel.map(bytes).as_deref(), name.map(str::as_bytes));
+    app.preview.set_file(rel.map(bytes).as_deref(), name.map(str::as_bytes));
 }
 
 fn watch(app: App, rel: Option<&str>) {
@@ -247,7 +246,7 @@ fn preview() {
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(&cfg, "a").unwrap();
     let cfg_path = cfg.to_str().unwrap().as_bytes();
-    preview_state::set_file(app, Some(cfg_path), Some(b"lookin-test.ini"));
+    app.preview.set_file(Some(cfg_path), Some(b"lookin-test.ini"));
     watch_file(app, Some(cfg_path));
     put(".config/lookin-test.ini", "b");
     assert_events("GP"); // no tab on it

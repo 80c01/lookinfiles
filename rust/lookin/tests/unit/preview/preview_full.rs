@@ -75,26 +75,26 @@ fn teardown(f: Fixture) {
     f.win.destroy();
     drop(f); // (what it holds would keep the widgets)
              // The bar gone with its box: the calls do nothing
-    assert!(!preview_full_has_bar(app));
+    assert!(!app.preview.full_has_bar());
     assert!(!wanted(app, Some("/a")));
     update(app, Some("/a"), 1, 2);
     app_events_free(app);
 }
 
 fn update(app: App, path: Option<&str>, shown: i64, total: i64) {
-    preview_full_update(app, path.map(Path::new), shown, total);
+    app.preview.full_update(path.map(Path::new), shown, total);
 }
 
 fn update_count(app: App, path: &str, shown: i64, total: i64, kind: FullUnit) {
-    preview_full_update_count(app, Some(Path::new(path)), shown, total, kind);
+    app.preview.full_update_count(Some(Path::new(path)), shown, total, kind);
 }
 
 fn wanted(app: App, path: Option<&str>) -> bool {
-    preview_full_wanted(app, path.map(Path::new))
+    app.preview.full_wanted(path.map(Path::new))
 }
 
 fn reset(app: App, path: &str) {
-    preview_full_reset(app, Some(Path::new(path)));
+    app.preview.full_reset(Some(Path::new(path)));
 }
 
 /// The dialog, once it is there, answered: 0 OK, 1 Cancel, 2 OK with another
@@ -170,12 +170,12 @@ fn bar() {
     let mut doc = PreviewDoc::new();
     doc.parts = 9;
     doc.parts_drawn = 4;
-    preview_full_update_shown(app, Some(Path::new("/a")), Some(&doc), 5, 10);
+    app.preview.full_update_shown(Some(Path::new("/a")), Some(&doc), 5, 10);
     assert_eq!(f.label.text(), "Partial preview: 4 of 9 slides drawn");
     doc.parts_drawn = 9;
-    preview_full_update_shown(app, Some(Path::new("/a")), Some(&doc), 5, 10);
+    app.preview.full_update_shown(Some(Path::new("/a")), Some(&doc), 5, 10);
     assert_eq!(f.label.text(), "Partial preview: 5 bytes of 10 bytes shown");
-    preview_full_update_shown(app, Some(Path::new("/a")), None, -1, 10);
+    app.preview.full_update_shown(Some(Path::new("/a")), None, -1, 10);
     assert!(!visible(&f.bar));
 
     // The button under the limit: asked at once
@@ -253,7 +253,7 @@ fn none() {
     let app = app_new();
     update(app, Some("/a"), 1, 2);
     update_count(app, "/a", 1, 2, FullUnit::Pages);
-    preview_full_update_shown(app, Some(Path::new("/a")), None, 1, 2);
+    app.preview.full_update_shown(Some(Path::new("/a")), None, 1, 2);
     reset(app, "/a");
     assert!(!wanted(app, Some("/a")));
 }

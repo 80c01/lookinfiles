@@ -28,7 +28,6 @@ use lookin::org::orgmode::{
     orgmode_heading_level, orgmode_install_gtksourceview_spec, orgmode_toggle_checkbox_at_line,
     render_orgmode_to_buffer, LINE_MAPS_KEY,
 };
-use lookin::preview::preview_state::{preview_state_set_raw, set_file};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
@@ -241,7 +240,7 @@ fn keys() {
     let buffer = gtk4::TextBuffer::new(None);
     app.preview.buffer.set(Some(&buffer));
     let file = path.to_str().unwrap().as_bytes();
-    set_file(app, Some(file), Some(b"doc.org"));
+    app.preview.set_file(Some(file), Some(b"doc.org"));
     show(app, &path);
     STALE.set(0);
     let mut global;
@@ -286,10 +285,10 @@ fn keys() {
     assert!(!key(app, GDK_KEY_a, 0));
 
     // A raw preview, another file: not handled
-    preview_state_set_raw(app, true);
+    app.preview.set_raw(true);
     assert!(!key(app, GDK_KEY_Tab, 0));
-    preview_state_set_raw(app, false);
-    set_file(app, Some(file), Some(b"doc.md"));
+    app.preview.set_raw(false);
+    app.preview.set_file(Some(file), Some(b"doc.md"));
     assert!(!key(app, GDK_KEY_Tab, 0));
     assert!(!orgmode_handle_click(app, 0.0, 0.0)); // no text view
     org_fold_free(app);

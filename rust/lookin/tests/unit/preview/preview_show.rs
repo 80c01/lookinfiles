@@ -24,7 +24,6 @@ use lookin::explorer::fs_watch::watch_file;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init};
 use lookin::preview::preview_show::{preview_show_path, preview_show_requested};
-use lookin::preview::preview_state::{self, *};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -208,7 +207,7 @@ fn show_path(app: App, path: Option<&str>, line: i32) {
 }
 
 fn set_file(app: App, path: &str, name: &str) {
-    preview_state::set_file(app, Some(path.as_bytes()), Some(name.as_bytes()));
+    app.preview.set_file(Some(path.as_bytes()), Some(name.as_bytes()));
 }
 
 fn render(app: App, video: bool, name: &str, full: &str) {
@@ -220,7 +219,7 @@ fn render(app: App, video: bool, name: &str, full: &str) {
 }
 
 fn state_path(app: App) -> Option<String> {
-    preview_state::path(app).map(|p| String::from_utf8(p).unwrap())
+    app.preview.path().map(|p| String::from_utf8(p).unwrap())
 }
 
 fn file() {
@@ -235,37 +234,37 @@ fn file() {
     std::fs::write(&song, "not audio").unwrap();
     render(app, false, "song.ogg", &song);
     set_file(app, "/x/b.txt", "b.txt");
-    preview_state_set_page(app, 3, 9);
-    preview_state_set_raw(app, true);
-    preview_state_set_zoom(app, 2.0);
+    app.preview.set_page(3, 9);
+    app.preview.set_raw(true);
+    app.preview.set_zoom(2.0);
     set_dirty(&f, true);
     clear();
     show_path(app, Some(&path), 7);
     // Loaded before the state names the new file: the other file's page dropped
-    assert_eq!(preview_state_page(app), 0);
+    assert_eq!(app.preview.page(), 0);
     // The page left as it was, the players untouched, until the text is in
     assert_eq!(page(app), "audio");
     assert_players(app, "song.ogg", "-");
     assert_eq!(events(), "layout;status;");
     assert_eq!(state_path(app).as_deref(), Some(path.as_str()));
-    assert_eq!(name(app).as_deref(), Some(&b"a.txt"[..]));
-    assert!(!preview_state_raw(app));
-    assert_eq!(preview_state_zoom(app), 1.0);
-    assert!(preview_state_from_editor(app));
+    assert_eq!(app.preview.name().as_deref(), Some(&b"a.txt"[..]));
+    assert!(!app.preview.raw());
+    assert_eq!(app.preview.zoom(), 1.0);
+    assert!(app.preview.from_editor());
     assert!(!dirty(&f));
     assert!(loaded(&f, "line 0\nline 1\n"));
     assert_eq!(goto_seen(app), 7);
     assert!(watched(&f, &path));
     // The same name again: raw and zoom kept
-    preview_state_set_raw(app, true);
-    preview_state_set_zoom(app, 2.0);
+    app.preview.set_raw(true);
+    app.preview.set_zoom(2.0);
     write_lines(&path, "again", 20);
     clear();
     show_path(app, Some(&path), -1);
     assert!(loaded(&f, "again 0\n"));
     assert!(goto_seen(app) <= 0); // at the top
-    assert!(preview_state_raw(app));
-    assert_eq!(preview_state_zoom(app), 2.0);
+    assert!(app.preview.raw());
+    assert_eq!(app.preview.zoom(), 2.0);
     // Nothing: no buffer, no path, no app (no new job)
     clear();
     let job = app.preview.cancellable.get();
@@ -304,7 +303,7 @@ fn folder() {
     assert!(overview_of(&f, &base));
     assert_eq!(events(), "layout;status;");
     assert_eq!(state_path(app), None);
-    assert!(preview_state_from_editor(app));
+    assert!(app.preview.from_editor());
     // The file is no longer watched (even shown again by another way)
     set_file(app, &path, "a.txt");
     set_dirty(&f, false);

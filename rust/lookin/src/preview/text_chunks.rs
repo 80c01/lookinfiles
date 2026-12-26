@@ -8,7 +8,6 @@
 use crate::core::app_types::{App, Preview, PREVIEW_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read_range};
-use crate::preview::preview_full::preview_full_update;
 use crate::widgets::{color_column, diff_gutter};
 use gtk4::gio;
 use gtk4::glib;
@@ -138,7 +137,7 @@ fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
     if line_numbers {
         diff_gutter::set_line_numbers(&view, first_line);
     }
-    preview_full_update(app, file.as_deref().map(crate::glib::path_from_bytes).as_deref(), offset, size);
+    app.preview.full_update(file.as_deref().map(crate::glib::path_from_bytes).as_deref(), offset, size);
     if offset >= size || loaded >= TEXT_CHUNKS_MAX_BYTES {
         if offset < size {
             let shown = String::from_utf8_lossy(&crate::glib::format_size(loaded as u64)).into_owned();

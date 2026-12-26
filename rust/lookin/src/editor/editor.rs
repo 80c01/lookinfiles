@@ -28,9 +28,6 @@ use crate::explorer::fs_watch;
 use crate::explorer::nav_history::nav_history_file_opened;
 use crate::gettext::tr;
 use crate::latex::latex_build::{latex_build_saved, latex_build_show_pdf};
-use crate::preview::preview_state::{
-    self, preview_state_kind, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
-};
 use crate::theme::icons::file_type_label;
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::diff_gutter;
@@ -63,7 +60,7 @@ fn or_null(s: Option<&[u8]>) -> &[u8] {
 
 /// The path the preview shows
 pub fn preview_path(app: App) -> Option<Vec<u8>> {
-    preview_state::path(app)
+    app.preview.path()
 }
 
 /// The path of the row selected in the explorer
@@ -488,7 +485,7 @@ fn viewer_cannot_read(buffer: &Slot<gtk4::TextBuffer>, name: Option<&[u8]>) {
 /// are previewed only
 pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
     let kind = if full.map(<[u8]>::to_vec) == preview_path(app) {
-        preview_state_kind(app)
+        app.preview.kind()
     } else {
         file_kind_of_path(full.unwrap_or_default(), name.unwrap_or_default())
     };
@@ -955,7 +952,7 @@ pub fn editor_close(app: App, tab: &Tab) {
 
         if is_viewed || is_selected {
             if !is_viewed {
-                preview_state::set_file(app, Some(&closed_path), Some(crate::glib::basename(&closed_path)));
+                app.preview.set_file(Some(&closed_path), Some(crate::glib::basename(&closed_path)));
             }
             app.preview.file_dirty.set(false);
             app_emit(app, AppEvent::PreviewStale);
@@ -1226,10 +1223,10 @@ pub fn update_preview_after_save(app: App, tab: &Tab) {
             latex_build_saved(app, path.as_deref());
             return;
         }
-        preview_state_set_raw(app, false);
-        preview_state_set_zoom(app, 1.0);
-        preview_state::set_file(app, path.as_deref(), tab.name().as_deref());
-        preview_state_set_from_editor(app);
+        app.preview.set_raw(false);
+        app.preview.set_zoom(1.0);
+        app.preview.set_file(path.as_deref(), tab.name().as_deref());
+        app.preview.set_from_editor();
         fs_watch::watch_file(app, path.as_deref());
     }
     app.preview.file_dirty.set(false);

@@ -30,7 +30,6 @@ use crate::media::image_preview::image_preview_zoom_key;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::notes::notes::notes_handle_key;
 use crate::notes::notes_actions::{notes_edit_selected, notes_toggle_sort};
-use crate::preview::preview_state::{self, preview_state_kind, preview_state_raw, preview_state_set_raw};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::search::search::{do_search, show_search};
 use crate::widgets::focus_route;
@@ -66,7 +65,7 @@ impl Explorer {
 
 /// The path of the file shown in the preview
 fn previewed_path(app: App) -> Option<Vec<u8>> {
-    preview_state::path(app)
+    app.preview.path()
 }
 
 /// The selected row is a file the editor takes (text, not media or binary)
@@ -74,7 +73,7 @@ fn selected_is_text_file(app: App) -> bool {
     let Some(row) = app.explorer.selected_row().filter(|r| r.is("file")) else { return false };
     let path = row.path_bytes();
     let kind = if previewed_path(app).as_deref() == Some(path.as_slice()) {
-        preview_state_kind(app)
+        app.preview.kind()
     } else {
         file_kind_of_path(&path, &row.name_bytes())
     };
@@ -200,14 +199,14 @@ fn run_nav(app: App, action: NavAction) {
 
 /// Video or audio preview shown: play / pause it
 fn toggle_media(app: App) -> bool {
-    if preview_state::name(app).is_none() || preview_state_raw(app) {
+    if app.preview.name().is_none() || app.preview.raw() {
         return false;
     }
-    if preview_state_kind(app) == FileKind::Video {
+    if app.preview.kind() == FileKind::Video {
         video_preview_toggle_play(app);
         return true;
     }
-    if preview_state_kind(app) == FileKind::Audio {
+    if app.preview.kind() == FileKind::Audio {
         audio_preview_toggle_play(app);
         return true;
     }
@@ -405,10 +404,10 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
             true
         }
         Key::m | Key::M => {
-            if preview_state::name(app).is_some() && preview_state_kind(app).is_renderable() {
-                preview_state_set_raw(app, !preview_state_raw(app));
+            if app.preview.name().is_some() && app.preview.kind().is_renderable() {
+                app.preview.set_raw(!app.preview.raw());
                 app_emit(app, AppEvent::LayoutChanged);
-                if preview_state::path(app).is_some() {
+                if app.preview.path().is_some() {
                     app_emit(app, AppEvent::PreviewStale);
                 }
                 return true;

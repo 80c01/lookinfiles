@@ -35,7 +35,6 @@ use crate::media::video::video_preview_stop;
 use crate::media::video_tab::video_tab_open;
 use crate::notes::notes::notes_refresh;
 use crate::notes::notes_actions::notes_activate_selected;
-use crate::preview::preview_state::{self, preview_state_kind};
 use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
 use crate::theme::text_style::{view_monospace, view_text_padding};
 use gtk4::prelude::*;
@@ -102,7 +101,7 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
     search_forget_viewer_match(app);
 
     // Stop monitoring previous viewed file
-    preview_state::set_file(app, None, None);
+    app.preview.set_file(None, None);
     app.preview.file_dirty.set(false);
     app.explorer.fs_watch_forget_dir_changes();
     watch_file(app, None);
@@ -265,8 +264,8 @@ pub fn activate_selected_entry(app: App) {
 
 /// Enter on a file: a video tab, the preview (other media) or the editor
 fn activate_file(app: App, name: &[u8], path: &[u8]) {
-    let previewed = preview_state::is_path(app, path);
-    let kind = if previewed { preview_state_kind(app) } else { file_kind_of_path(path, name) };
+    let previewed = app.preview.is_path(path);
+    let kind = if previewed { app.preview.kind() } else { file_kind_of_path(path, name) };
     if kind == FileKind::Video {
         // A tab of its own, moved like an editor tab (Space plays it in the preview)
         video_tab_open(app, name, path);

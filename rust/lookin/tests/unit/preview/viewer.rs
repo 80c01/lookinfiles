@@ -26,10 +26,6 @@ use lookin::core::file_types::FileKind;
 use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::fs_watch::watch_file;
-use lookin::preview::preview_state::{
-    self, preview_state_kind, preview_state_page, preview_state_pages, preview_state_raw,
-    preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom, preview_state_zoom,
-};
 use lookin::preview::viewer::*;
 use lookin::preview::viewer_text::load_file_content;
 use lookin::widgets::color_column;
@@ -172,7 +168,7 @@ fn load_content(w: &World, path: &str) {
 }
 
 fn set_file(w: &World, path: &str, name: Option<&str>) {
-    preview_state::set_file(w.app, Some(path.as_bytes()), name.map(str::as_bytes));
+    w.app.preview.set_file(Some(path.as_bytes()), name.map(str::as_bytes));
 }
 
 fn load(w: &World, path: &str) {
@@ -192,11 +188,11 @@ fn has_tag(w: &World, text: &str, tag: &str) -> bool {
 }
 
 fn kind(w: &World) -> FileKind {
-    preview_state_kind(w.app)
+    w.app.preview.kind()
 }
 
 fn encoding(w: &World) -> Option<String> {
-    preview_state::encoding(w.app).map(|e| e.to_string())
+    w.app.preview.encoding().map(|e| e.to_string())
 }
 
 fn monospace(w: &World) -> bool {
@@ -208,11 +204,11 @@ fn wrap_mode(w: &World) -> WrapMode {
 }
 
 fn set_raw(w: &World, raw: bool) {
-    preview_state_set_raw(w.app, raw as _);
+    w.app.preview.set_raw(raw as _);
 }
 
 fn raw(w: &World) -> bool {
-    preview_state_raw(w.app)
+    w.app.preview.raw()
 }
 
 fn reload(w: &World) {
@@ -319,7 +315,7 @@ fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
 }
 
 fn page(w: &World) -> u32 {
-    preview_state_page(w.app)
+    w.app.preview.page()
 }
 
 fn keys() {
@@ -331,7 +327,7 @@ fn keys() {
     let data = std::fs::read("tests/fixtures/mail/mboxcl.mbox").expect("the mbox fixture");
     let mbox = make(&w, "box.mbox", &data);
     load(&w, &mbox);
-    let pages = preview_state_pages(w.app);
+    let pages = w.app.preview.pages();
     if pages > 0 {
         assert_eq!(page(&w), 0);
         assert!(key(&w, gd::GDK_KEY_Page_Down, 0));
@@ -447,11 +443,11 @@ fn set_page(w: &World, n: u32) {
 }
 
 fn state_path(w: &World) -> Option<String> {
-    preview_state::path(w.app).map(|s| String::from_utf8(s).unwrap())
+    w.app.preview.path().map(|s| String::from_utf8(s).unwrap())
 }
 
 fn state_name(w: &World) -> Option<String> {
-    preview_state::name(w.app).map(|s| String::from_utf8(s).unwrap())
+    w.app.preview.name().map(|s| String::from_utf8(s).unwrap())
 }
 
 /// Rows without a file, selected one after the other
@@ -508,11 +504,11 @@ fn selection() {
     assert_eq!(events(), "[layout][status][status]");
     // Another: raw and zoom reset for another name
     set_raw(&w, true);
-    preview_state_set_zoom(w.app, 2.0);
+    w.app.preview.set_zoom(2.0);
     select_row_now(&w, &rb);
     assert_text(&w, "beta");
     assert!(!raw(&w));
-    assert_eq!(preview_state_zoom(w.app), 1.0);
+    assert_eq!(w.app.preview.zoom(), 1.0);
     // Two rows in a row: only the last one previewed
     select(&w, &ra);
     select(&w, &rb);
@@ -569,7 +565,7 @@ fn selection() {
     let c = make(&w, "c.txt", b"gamma\n");
     load(&w, &c);
     assert_text(&w, "gamma");
-    preview_state_set_from_editor(w.app);
+    w.app.preview.set_from_editor();
     set_page(&w, 1);
     viewer_explorer_focused(w.app);
     wait_job(&w);

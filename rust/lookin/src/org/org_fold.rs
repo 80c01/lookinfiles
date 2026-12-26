@@ -9,7 +9,6 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
 use crate::org::org_doc::OrgVisibility;
-use crate::preview::preview_state;
 use std::cell::RefCell;
 use std::collections::HashSet;
 
@@ -26,7 +25,7 @@ fn fold_with<R>(app: App, f: impl FnOnce(&mut OrgFold) -> R) -> R {
 }
 
 fn refresh_org_preview(app: App) -> bool {
-    if is_org_file(&preview_state::path(app).unwrap_or_default()) {
+    if is_org_file(&app.preview.path().unwrap_or_default()) {
         app_emit(app, AppEvent::PreviewStale);
         return true;
     }

@@ -34,9 +34,6 @@ mod with_poppler {
     use crate::preview::pdf_select::{copy_selection, select_attach};
     use crate::preview::pdf_worker::{page_scale, Mark, Task, MAX_RENDER_PAGES, PREVIEW_BYTES};
     use crate::preview::preview_full::FullUnit;
-    use crate::preview::preview_full::{preview_full_update_count, preview_full_wanted};
-    use crate::preview::preview_state::{preview_state_kind, preview_state_raw, preview_state_zoom};
-    use crate::preview::preview_tagbar::preview_tagbar_set_outline;
     use crate::search::search::search_forget_viewer_match;
     use crate::theme::fonts::{FONT_SCALE_SMALL, FONT_SCALE_TITLE};
     use crate::theme::icons::text_insert_file_icon_at;
@@ -167,7 +164,7 @@ mod with_poppler {
         }
         entries.reverse();
         if !marks.is_empty() {
-            preview_tagbar_set_outline(app, Some(cancellable), Some(Rc::new(entries)));
+            app.preview.tagbar_set_outline(Some(cancellable), Some(Rc::new(entries)));
         }
     }
 
@@ -273,8 +270,7 @@ mod with_poppler {
                 Some(texts) if task.text_cut => texts.len() as i64,
                 _ => task.total_pages as i64,
             };
-            preview_full_update_count(
-                app,
+            app.preview.full_update_count(
                 Some(crate::glib::path_from_bytes(&task.full).as_path()),
                 shown,
                 task.total_pages as i64,
@@ -390,7 +386,7 @@ mod with_poppler {
 
     /// The pages shown in the preview, None when it shows something else
     fn shown_pages(app: App) -> Option<Rc<Pages>> {
-        app.preview.pdf_pages().filter(|_| preview_state_kind(app) == FileKind::Pdf && !preview_state_raw(app))
+        app.preview.pdf_pages().filter(|_| app.preview.kind() == FileKind::Pdf && !app.preview.raw())
     }
 
     /// Scroll to a height now, then again while the view is laid out, until
@@ -618,7 +614,7 @@ mod with_poppler {
 
     /// Re-render the shown PDF if the viewport width changed since it was fitted.
     pub fn pdf_preview_refit(app: App) {
-        let shown = preview_state_kind(app) == FileKind::Pdf && !preview_state_raw(app);
+        let shown = app.preview.kind() == FileKind::Pdf && !app.preview.raw();
         if !shown || !app.preview.text_view.is_set() {
             return;
         }
@@ -640,15 +636,15 @@ mod with_poppler {
 
         let full_path = crate::glib::path_from_bytes(full);
         // Zoomed pages are at most 4096 px wide (memory)
-        let zoom = preview_state_zoom(app);
+        let zoom = app.preview.zoom();
         // Shown again: the pages it will come back to first
         let first_page =
             app.preview.pdf_pages().filter(|p| p.path == full).and_then(|p| p.top_place()).map_or(0, |t| t.0);
         let task = Task {
             name: name.to_vec(),
             full: full.to_vec(),
-            render_raw: preview_state_raw(app),
-            whole: preview_full_wanted(app, Some(&full_path)),
+            render_raw: app.preview.raw(),
+            whole: app.preview.full_wanted(Some(&full_path)),
             max_w: ((max_w as f64 * if zoom > 0.0 { zoom } else { 1.0 }) as i32).min(4096),
             first_page: first_page as i32,
             page_count: FIRST_RENDER_PAGES,

@@ -9,9 +9,6 @@ use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::watch_file;
 use crate::glib::basename;
 use crate::latex::latex_sync::latex_sync_after_build;
-use crate::preview::preview_state::{
-    self, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
-};
 use crate::preview::viewer_text::load_file_content;
 use crate::tasks::task_latex::{task_latex_output, task_latex_root};
 use gtk4::gio;
@@ -49,18 +46,18 @@ pub fn latex_build_saved(app: App, path: Option<&[u8]>) {
 /// A compilation made pdf: show it in the preview (reloaded where it was
 /// when shown already), at the place of the editor's cursor
 pub fn latex_build_show_built(app: App, pdf: &[u8]) {
-    if preview_state::is_path(app, pdf) {
+    if app.preview.is_path(pdf) {
         app_emit(app, AppEvent::PreviewStale);
     } else {
         // Shown as a selected file is, so that the reloads of the preview
         // (zoom, m, file changed) are of the PDF
         let name = basename(pdf);
-        preview_state_set_raw(app, false);
-        preview_state_set_zoom(app, 1.0);
+        app.preview.set_raw(false);
+        app.preview.set_zoom(1.0);
         app.preview.file_dirty.set(false);
         load_file_content(app, name, pdf);
-        preview_state::set_file(app, Some(pdf), Some(name));
-        preview_state_set_from_editor(app); // the PDF of an editor tab's document
+        app.preview.set_file(Some(pdf), Some(name));
+        app.preview.set_from_editor(); // the PDF of an editor tab's document
         watch_file(app, Some(pdf));
         app_emit(app, AppEvent::StatusChanged);
     }
@@ -102,7 +99,7 @@ pub fn latex_build_show_pdf(app: App, path: &[u8]) {
         if !tab.is_some_and(|t| t.path.get().as_deref() == Some(&saved)) {
             return;
         }
-        if preview_state::is_path(app, &pdf) {
+        if app.preview.is_path(&pdf) {
             return;
         }
         latex_build_show_built(app, &pdf);

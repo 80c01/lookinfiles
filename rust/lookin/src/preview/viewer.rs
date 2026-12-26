@@ -42,13 +42,8 @@ use crate::org::orgmode::orgmode_handle_viewer_key;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::pdf::{pdf_preview_jump, pdf_preview_key};
 use crate::preview::preview_folding::preview_folding_key;
-use crate::preview::preview_full::preview_full_reset;
 use crate::preview::preview_location::preview_location_key;
 use crate::preview::preview_media::preview_media_leave_players;
-use crate::preview::preview_state::{
-    self, preview_state_from_editor, preview_state_kind, preview_state_page, preview_state_pages, preview_state_raw,
-    preview_state_set_page, preview_state_set_raw, preview_state_set_zoom,
-};
 use crate::preview::preview_summary::{
     preview_summary_container_info_lines, preview_summary_container_lines, preview_summary_disk_lines,
     preview_summary_local_lines, preview_summary_remote_disk_lines, preview_summary_remote_lines,
@@ -121,7 +116,7 @@ fn run_viewer_nav(app: App, action: NavAction) {
         NavAction::TabClose => app_emit(app, AppEvent::CloseTab),
         NavAction::OpenDedicated | NavAction::DisplayDedicated => {
             // The previewed file, in the dedicated editor panel
-            if let (Some(name), Some(full)) = (preview_state::name(app), preview_state::path(app)) {
+            if let (Some(name), Some(full)) = (app.preview.name(), app.preview.path()) {
                 let keep = app.preview.text_view.get().filter(|_| action == NavAction::DisplayDedicated);
                 open_dedicated(app, Some(&name), Some(&full), keep.and_upcast());
             }
@@ -165,11 +160,11 @@ fn viewer_letter_key(app: App, keyval: Key, state: ModifierType) -> bool {
             true
         }
         Key::p | Key::P | Key::space => {
-            if preview_state::name(app).is_some() && !preview_state_raw(app) {
-                if preview_state_kind(app) == FileKind::Video {
+            if app.preview.name().is_some() && !app.preview.raw() {
+                if app.preview.kind() == FileKind::Video {
                     video_preview_toggle_play(app);
                     return true;
-                } else if preview_state_kind(app) == FileKind::Audio {
+                } else if app.preview.kind() == FileKind::Audio {
                     audio_preview_toggle_play(app);
                     return true;
                 }
@@ -177,19 +172,19 @@ fn viewer_letter_key(app: App, keyval: Key, state: ModifierType) -> bool {
             false
         }
         Key::m | Key::M => {
-            if preview_state::name(app).is_some() && preview_state_kind(app).is_renderable() {
-                preview_state_set_raw(app, !preview_state_raw(app));
+            if app.preview.name().is_some() && app.preview.kind().is_renderable() {
+                app.preview.set_raw(!app.preview.raw());
                 app_emit(app, AppEvent::LayoutChanged);
-                if let Some(path) = preview_state::path(app) {
-                    load_file_content(app, &preview_state::name(app).unwrap_or_default(), &path);
+                if let Some(path) = app.preview.path() {
+                    load_file_content(app, &app.preview.name().unwrap_or_default(), &path);
                 }
                 return true;
             }
             false
         }
         Key::e | Key::E => {
-            if let (Some(name), Some(path)) = (preview_state::name(app), preview_state::path(app)) {
-                if vfs_file_test(&path, G_FILE_TEST_IS_DIR) || preview_state_kind(app).is_media() {
+            if let (Some(name), Some(path)) = (app.preview.name(), app.preview.path()) {
+                if vfs_file_test(&path, G_FILE_TEST_IS_DIR) || app.preview.kind().is_media() {
                     return false;
                 }
                 editor_open(app, &name, &path);
@@ -256,16 +251,16 @@ pub fn on_viewer_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
         return true;
     }
     // Paged previews (mailbox messages): PgDn / PgUp step through the pages
-    let pages = preview_state_pages(app);
-    if paging && pages > 0 && !preview_state_raw(app) && plain {
-        let mut page = preview_state_page(app);
+    let pages = app.preview.pages();
+    if paging && pages > 0 && !app.preview.raw() && plain {
+        let mut page = app.preview.page();
         if keyval == Key::Page_Down && page < pages {
             page += 1;
         } else if keyval == Key::Page_Up && page > 0 {
             page -= 1;
         }
-        if page != preview_state_page(app) {
-            preview_state_set_page(app, page, pages);
+        if page != app.preview.page() {
+            app.preview.set_page(page, pages);
             viewer_reload_preview(app);
         }
         return true;
@@ -309,7 +304,7 @@ fn reload_selected_row(app: App) {
 
 /// Re-render the file currently shown in the preview (AppEvent::PreviewStale)
 pub fn viewer_reload_preview(app: App) {
-    let Some(path) = preview_state::path(app) else {
+    let Some(path) = app.preview.path() else {
         // A folder: its overview again (git counts, theme); other rows
         // without a file (notebook, trash, canvas note, bookmark folder):
         // their summary
@@ -322,7 +317,7 @@ pub fn viewer_reload_preview(app: App) {
         }
         return;
     };
-    let name = preview_state::name(app).unwrap_or_else(|| basename(&path).to_vec());
+    let name = app.preview.name().unwrap_or_else(|| basename(&path).to_vec());
     load_file_content(app, &name, &path);
 }
 
@@ -458,7 +453,7 @@ pub fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
 /// The explorer got the focus back: the preview follows its row again if
 /// the editor had taken it
 pub fn viewer_explorer_focused(app: App) {
-    if !preview_state_from_editor(app) {
+    if !app.preview.from_editor() {
         return;
     }
     pending_selection_clear();
@@ -523,7 +518,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
             Summary::Unknown => {}
         }
     }
-    preview_state::set_file(app, None, None);
+    app.preview.set_file(None, None);
     watch_file(app, None);
     app_emit(app, AppEvent::StatusChanged);
 }
@@ -577,9 +572,9 @@ fn show_selected_row(app: App) {
     let Some(selected) = app.explorer.selected_row() else { return };
     bring_preview_forward(&app.frame.notebook);
     let path = selected.path_bytes();
-    if !preview_state::is_path(app, &path) {
+    if !app.preview.is_path(&path) {
         app.preview.text_chunks_stop(); // another entry: no more chunks of the previous file
-        preview_full_reset(app, Some(&path_from_bytes(&path)));
+        app.preview.full_reset(Some(&path_from_bytes(&path)));
         app.preview.table_reset(Some(&path));
     }
 
@@ -636,7 +631,7 @@ fn show_selected_row(app: App) {
     if type_ == "dir" || (bookmark && bm_kind == PathKind::Dir) {
         preview_media_leave_players(app);
         dir_preview_show(app, &name, &full);
-        preview_state::set_file(app, None, None);
+        app.preview.set_file(None, None);
         watch_file(app, None);
     } else {
         if bookmark || matches!(type_, "note" | "trash_note") {
@@ -652,8 +647,8 @@ fn show_selected_row(app: App) {
             }
         }
 
-        let kind = preview_state_kind(app);
-        if preview_state::is_path(app, &full)
+        let kind = app.preview.kind();
+        if app.preview.is_path(&full)
             && !app.preview.file_dirty.get()
             && (kind == FileKind::Video
                 || kind == FileKind::Audio
@@ -664,13 +659,13 @@ fn show_selected_row(app: App) {
             }
             return;
         }
-        if !app.workspaces.switching.get() && preview_state::name(app).as_ref() != Some(&name) {
-            preview_state_set_raw(app, false);
-            preview_state_set_zoom(app, 1.0);
+        if !app.workspaces.switching.get() && app.preview.name().as_ref() != Some(&name) {
+            app.preview.set_raw(false);
+            app.preview.set_zoom(1.0);
         }
         app.preview.file_dirty.set(false);
         load_file_content(app, &name, &full);
-        preview_state::set_file(app, Some(&full), Some(&name));
+        app.preview.set_file(Some(&full), Some(&name));
         watch_file(app, Some(&full));
     }
 

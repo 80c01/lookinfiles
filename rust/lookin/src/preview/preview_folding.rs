@@ -15,7 +15,6 @@ use crate::core::app_types::{App, Preview};
 use crate::markup::html_tags::{tag_make, TagVal::S};
 use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
 use crate::preview::preview_doc::{OwnedFold, PreviewDoc, PreviewFold};
-use crate::preview::preview_state;
 use gtk4::gdk;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
@@ -267,15 +266,17 @@ fn next_level(level: i32) -> i32 {
     }
 }
 
-/// The fold points of the preview on screen, if it is the file previewed
-fn shown_folding(app: App) -> Option<Folding> {
-    let cell = app.preview.folding_of()?;
-    let previewed = preview_state::path(app);
-    let shown = {
-        let f = cell.borrow();
-        f.shown.is_some() && f.shown_path == previewed
-    };
-    shown.then_some(cell)
+impl Preview {
+    /// The fold points of the preview on screen, if it is the file previewed
+    fn shown_folding(&self) -> Option<Folding> {
+        let cell = self.folding_of()?;
+        let previewed = self.path();
+        let shown = {
+            let f = cell.borrow();
+            f.shown.is_some() && f.shown_path == previewed
+        };
+        shown.then_some(cell)
+    }
 }
 
 /// Fold or open the block starting at start (id), keeping the cursor on it
@@ -294,7 +295,7 @@ fn toggle_point(app: App, cell: &Folding, start: i32, id: &[u8]) {
 /// Click at (x, y) in the preview (widget coordinates): on the twisty of a
 /// block (PREVIEW_FOLD_MARK_*), folds or opens it; true when handled
 pub fn preview_folding_click(app: App, x: f64, y: f64) -> bool {
-    let Some(f) = shown_folding(app) else { return false };
+    let Some(f) = app.preview.shown_folding() else { return false };
     let view = app.preview.shown_view();
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(mut iter) = view.iter_at_location(bx, by) else { return false };
@@ -315,7 +316,7 @@ pub fn preview_folding_click(app: App, x: f64, y: f64) -> bool {
 /// Tab / Shift+Tab in the preview; true when handled (the preview shows fold
 /// points)
 pub fn preview_folding_key(app: App, keyval: Key, state: ModifierType) -> bool {
-    let Some(f) = shown_folding(app) else { return false };
+    let Some(f) = app.preview.shown_folding() else { return false };
     if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
         return false;
     }

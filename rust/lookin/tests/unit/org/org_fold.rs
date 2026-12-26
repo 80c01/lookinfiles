@@ -11,7 +11,6 @@ use lookin::core::app_types::App;
 use lookin::org::org_doc::OrgVisibility;
 
 use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
-use lookin::preview::preview_state::set_file;
 use std::cell::Cell;
 use std::collections::HashSet;
 
@@ -38,7 +37,7 @@ fn new_app(path: Option<&str>) -> App {
     let app = crate::support::app::app_new();
     app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     if path.is_some() {
-        set_file(app, path.map(str::as_bytes), Some(b"x"));
+        app.preview.set_file(path.map(str::as_bytes), Some(b"x"));
     }
     STALE.set(0);
     app

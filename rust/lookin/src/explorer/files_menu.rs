@@ -32,7 +32,6 @@ use crate::preview::browser::{browser_available, browser_open};
 use crate::preview::diff_tab::{
     diff_tab_open_files, diff_tab_open_head, diff_tab_select_for_compare, diff_tab_selected_for_compare,
 };
-use crate::preview::preview_state::{self, preview_state_kind};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::terminal::terminal::terminal_open;
 use crate::widgets::panels::app_nav_style;
@@ -201,8 +200,8 @@ fn in_remote_repository(app: App, path: &[u8]) -> bool {
 /// The kind of the file of row: the preview's when it shows it
 fn kind_of(app: App, row: &RowObj) -> FileKind {
     let path = row.path_bytes();
-    if preview_state::is_path(app, &path) {
-        preview_state_kind(app)
+    if app.preview.is_path(&path) {
+        app.preview.kind()
     } else {
         file_kind_of_path(&path, &row.name_bytes())
     }

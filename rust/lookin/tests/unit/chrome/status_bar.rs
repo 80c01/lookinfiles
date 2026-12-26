@@ -34,7 +34,6 @@ use lookin::explorer::file_moves::file_moves_rename;
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
-use lookin::preview::preview_state;
 use lookin::widgets::dialog::window_overlay_new;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -366,8 +365,8 @@ fn preview_bar_case() {
     assert_eq!(text(pv(5)), "BIN");
     assert!(!visible(pv(6)));
     // Previewed: its detected kind and encoding
-    preview_state::set_file(app, Some(full.as_bytes()), Some(b"big.bin"));
-    preview_state::set_detected(app, FileKind::Text, Some("UTF-8"), Some(b"text/plain"));
+    app.preview.set_file(Some(full.as_bytes()), Some(b"big.bin"));
+    app.preview.set_detected(FileKind::Text, Some("UTF-8"), Some(b"text/plain"));
     update();
     assert!(visible(pv(6)));
     assert_eq!(text(pv(6)), "UTF-8");
@@ -383,10 +382,10 @@ fn preview_bar_case() {
     tab.path.set(Some(full.as_bytes()));
     tab.name.set(Some(b"tab-name"));
     list_set(&app.editors.tabs, std::slice::from_ref(&tab));
-    preview_state::set_file(app, Some(full.as_bytes()), None);
+    app.preview.set_file(Some(full.as_bytes()), None);
     update();
     assert_eq!(text(pv(0)), "tab-name");
-    preview_state::set_file(app, Some(full.as_bytes()), Some(b"shown"));
+    app.preview.set_file(Some(full.as_bytes()), Some(b"shown"));
     update();
     assert_eq!(text(pv(0)), "shown");
     app.editors.tabs.borrow_mut().clear();
@@ -399,7 +398,7 @@ fn preview_bar_case() {
     assert_eq!(text(pv(1)), "$.a");
     preview_location_shown(app, None, Some(full.as_bytes()));
     assert!(!visible(pv(1)));
-    preview_state::set_file(app, None, None);
+    app.preview.set_file(None, None);
     // Another page: the bar hidden
     notebook(app).set_current_page(Some(1));
     update();

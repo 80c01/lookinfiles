@@ -39,7 +39,6 @@ use lookin::explorer::file_list_nav::{
     refresh_listing_with_path, reload_directory, reveal_path_in_tree, toggle_bookmarks_view, toggle_hidden_files,
     toggle_remote_view,
 };
-use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
@@ -121,9 +120,9 @@ fn rel(path: &str) -> String {
 const MARK: &[u8] = b"/fltest-mark";
 
 fn note_reload(app: App) {
-    if preview_state::path(app).is_none() {
+    if app.preview.path().is_none() {
         calls_push(&format!("[reload {}]", base_dir()));
-        preview_state::set_file(app, Some(MARK), Some(b"mark"));
+        app.preview.set_file(Some(MARK), Some(b"mark"));
     }
 }
 
@@ -663,13 +662,13 @@ fn activate() {
     assert_eq!(video_tab_shown(), "[video movie.mp4 /d/movie.mp4] of 1");
     // as the preview knows it (the file's kind not read again)
     reset_calls();
-    preview_state::set_file(app(), Some(at("d/f.txt").as_bytes()), Some(b"f.txt"));
-    preview_state::set_detected(app(), FileKind::Video, None, None);
+    app().preview.set_file(Some(at("d/f.txt").as_bytes()), Some(b"f.txt"));
+    app().preview.set_detected(FileKind::Video, None, None);
     select(&find("d/f.txt"));
     call(activate_selected_entry);
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     assert_eq!(video_tab_shown(), "[video f.txt /d/f.txt] of 2");
-    preview_state::set_detected(app(), FileKind::Text, None, None);
+    app().preview.set_detected(FileKind::Text, None, None);
     // An image: the viewer shown, the preview in front
     reset_calls();
     app().preview.panel.get().unwrap().set_visible(false);

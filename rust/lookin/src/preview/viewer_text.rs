@@ -31,15 +31,10 @@ use crate::preview::preview_doc::OwnedDoc;
 use crate::preview::preview_doc::{PreviewDoc, PreviewFold, TableView};
 use crate::preview::preview_doc_view::preview_doc_show;
 use crate::preview::preview_formats::{preview_format_hex_dump, PreviewInput};
-use crate::preview::preview_full::{preview_full_reset, preview_full_update_shown, preview_full_wanted};
 use crate::preview::preview_location::preview_location_shown;
 use crate::preview::preview_media::{preview_media_leave_players, preview_media_show};
 use crate::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
-use crate::preview::preview_state::{
-    self, preview_state_page, preview_state_raw, preview_state_set_page, preview_state_set_slides, preview_state_zoom,
-};
-use crate::preview::preview_symbols::preview_symbols_start;
-use crate::preview::preview_sync::{preview_sync_loading, preview_sync_showing};
+use crate::preview::preview_sync::preview_sync_showing;
 use crate::preview::preview_table::PREVIEW_TABLE_MAX_BYTES;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::text_style::{code_file, view_monospace, view_text_padding, viewer_language};
@@ -533,7 +528,7 @@ fn show_plain_text(app: App, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, t
     if code {
         diff_gutter::set_line_numbers(view, first_line);
         color_column::set(view, app.settings.get().color_column);
-        preview_symbols_start(app, td.name.as_bytes(), Some(utf8.as_bytes()), first_line);
+        app.preview.symbols_start(td.name.as_bytes(), Some(utf8.as_bytes()), first_line);
     }
     // Git change bars, for whole files only (a truncated preview has a header)
     if !td.preview {
@@ -546,20 +541,19 @@ fn show_plain_text(app: App, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, t
 fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     let (doc, name, full) = (td.doc_ref(), td.name.as_bytes(), &td.full);
     let content_type = td.content_type.as_ref().map(|c| c.as_bytes());
-    preview_state_set_page(app, preview_state_page(app), doc.map_or(0, |d| d.pages));
+    app.preview.set_page(app.preview.page(), doc.map_or(0, |d| d.pages));
     // Text cut at PREVIEW_BYTES, slides only listed: offer the whole file
     let error = td.error_msg.is_some();
     let partial = td.preview && td.utf8_text.is_some() && !error;
-    preview_full_update_shown(
-        app,
+    app.preview.full_update_shown(
         Some(&path_from_bytes(full)),
         if error { None } else { doc },
         if partial { td.raw_len as i64 } else { -1 },
         td.fsize,
     );
-    preview_state_set_slides(app, doc.is_some_and(|d| d.paged) && !error);
+    app.preview.set_slides(doc.is_some_and(|d| d.paged) && !error);
 
-    if preview_state::is_path(app, full) && preview_state::set_detected(app, td.kind, td.encoding, content_type) {
+    if app.preview.is_path(full) && app.preview.set_detected(td.kind, td.encoding, content_type) {
         app_emit(app, AppEvent::StatusChanged);
     }
 
@@ -642,10 +636,10 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
 /// Preview a file. Its kind is detected from its content in a worker thread
 /// (one read serves detection and text), so the UI thread does no file I/O.
 pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
-    preview_sync_loading(app, full);
+    app.preview.sync_loading(full);
     app.preview.text_chunks_stop();
     let full_path = path_from_bytes(full);
-    preview_full_reset(app, Some(&full_path));
+    app.preview.full_reset(Some(&full_path));
     app.preview.table_reset(Some(full));
     if let Some(old) = app.preview.cancellable.take() {
         old.cancel();
@@ -653,16 +647,16 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     let cancellable = gtk4::gio::Cancellable::new();
     app.preview.cancellable.set(Some(cancellable.clone()));
 
-    let render_raw = preview_state_raw(app);
+    let render_raw = app.preview.raw();
     let (org_folded, org_global_fold) = org_fold_state(app); // a copy for the worker
     let mut td = Box::new(TextPreviewTaskData {
         name: crate::glib::lossy(name),
         full: full.to_vec(),
         local: None,
         render_raw,
-        whole: preview_full_wanted(app, Some(&full_path)),
-        page: if render_raw { 0 } else { preview_state_page(app) },
-        zoom: preview_state_zoom(app),
+        whole: app.preview.full_wanted(Some(&full_path)),
+        page: if render_raw { 0 } else { app.preview.page() },
+        zoom: app.preview.zoom(),
         kind: FileKind::Text,
         content_type: None,
         fsize: 0,
@@ -685,11 +679,11 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         has_cached: false,
         unchanged: false,
     });
-    let other = !preview_state::is_path(app, full);
+    let other = !app.preview.is_path(full);
     if other {
-        preview_state_set_page(app, 0, 0);
+        app.preview.set_page(0, 0);
         // Provisional kind until the content is read
-        preview_state::set_detected(app, file_kind_from_name(name), preview_state::encoding(app), None);
+        app.preview.set_detected(file_kind_from_name(name), app.preview.encoding(), None);
     }
 
     // Built before: show it now; the worker only checks the file is
@@ -720,12 +714,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         } else {
             display_text_preview(app, cached);
         }
-        preview_state::set_detected(
-            app,
-            cached.kind,
-            cached.encoding,
-            cached.content_type.as_ref().map(|c| c.as_bytes()),
-        );
+        app.preview.set_detected(cached.kind, cached.encoding, cached.content_type.as_ref().map(|c| c.as_bytes()));
         if debug_preview_timings() {
             preview_timing(&format!(
                 "preview {} [cached]: {} ms",

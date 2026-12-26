@@ -16,8 +16,7 @@ use lookin::core::app_types::App;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_menu::preview_menu_attach;
-use lookin::preview::preview_state;
-use lookin::preview::preview_tagbar::{preview_tagbar_shown, preview_tagbar_wrap};
+use lookin::preview::preview_tagbar::preview_tagbar_wrap;
 use lookin::widgets::minimap::minimap_viewer_new;
 
 pub const SUITE: Suite = Suite {
@@ -141,7 +140,7 @@ fn set_headings(f: &Fixture) {
 }
 
 fn set_file(app: App, path: &str, name: &str) {
-    preview_state::set_file(app, Some(path.as_bytes()), Some(name.as_bytes()));
+    app.preview.set_file(Some(path.as_bytes()), Some(name.as_bytes()));
 }
 
 fn items() {
@@ -181,7 +180,7 @@ fn items() {
     assert_eq!(clipboard_text(&f), "$.a");
     assert!(right_click(&f));
     click_row(&f, "Tagbar");
-    assert!(preview_tagbar_shown(f.app));
+    assert!(f.app.preview.tagbar_shown());
     assert!(right_click(&f));
     click_row(&f, "Minimap");
     assert_eq!(f.app.preview.minimap_enabled(), !minimap_on);

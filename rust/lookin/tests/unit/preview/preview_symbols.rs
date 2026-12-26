@@ -12,8 +12,7 @@ use gtk4::gio::Cancellable;
 use gtk4::prelude::*;
 use gtk4::{ListView, ScrolledWindow, TextBuffer, TextView, Window};
 use lookin::core::app_types::App;
-use lookin::preview::preview_symbols::preview_symbols_start;
-use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
+use lookin::preview::preview_tagbar::{preview_tagbar_set_shown, preview_tagbar_wrap};
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -57,7 +56,7 @@ fn teardown(f: Fixture) {
 }
 
 fn list(f: &Fixture) -> Option<ListView> {
-    preview_tagbar_list(f.app).and_downcast()
+    f.app.preview.tagbar_list().and_downcast()
 }
 
 fn n_rows(f: &Fixture) -> u32 {
@@ -84,7 +83,7 @@ fn row_line(f: &Fixture, i: u32) -> i32 {
 const C_TEXT: &str = "static int helper(int a) {\n    return a;\n}\n\nint main(void) {\n    return 0;\n}\n";
 
 fn start(app: App, name: &str, text: Option<&str>, first_line: i32) {
-    preview_symbols_start(app, name.as_bytes(), text.map(str::as_bytes), first_line);
+    app.preview.symbols_start(name.as_bytes(), text.map(str::as_bytes), first_line);
 }
 
 /// A new preview: its cancellable replaces the old one

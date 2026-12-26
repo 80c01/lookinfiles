@@ -34,7 +34,6 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_disks::*;
 use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
-use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -169,9 +168,9 @@ fn fini() {
 }
 
 fn note_reload(app: App) {
-    if preview_state::path(app).is_none() {
+    if app.preview.path().is_none() {
         calls_push(&format!("[reload {}]", text(&app.explorer.base_dir).as_deref().unwrap_or("(null)")));
-        preview_state::set_file(app, Some(MARK), Some(b"mark"));
+        app.preview.set_file(Some(MARK), Some(b"mark"));
     }
 }
 
@@ -327,7 +326,7 @@ fn setup() {
     app.explorer.remote_id.clear();
     app.workspaces.layouts[0].remote_id.clear();
     notice_clear(app);
-    preview_state::set_file(app, Some(MARK), Some(b"mark"));
+    app.preview.set_file(Some(MARK), Some(b"mark"));
     calls_clear();
     take_log();
 }

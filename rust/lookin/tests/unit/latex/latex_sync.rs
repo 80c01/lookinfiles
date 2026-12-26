@@ -32,7 +32,6 @@ use lookin::core::app_types::{App, Tab};
 use lookin::core::file_types::FileKind;
 use lookin::latex::latex_sync::*;
 use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
-use lookin::preview::preview_state::{self, preview_state_set_raw};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -268,7 +267,7 @@ fn setup() {
     wait_for(Duration::from_secs(5), || tab_view(1).visible_rect().height() != 0);
     // The PDF previewed, its ten pages shown
     set_file("doc.pdf", "doc.pdf");
-    preview_state::set_detected(app, FileKind::Pdf, None, None);
+    app.preview.set_detected(FileKind::Pdf, None, None);
     render_pdf_preview(app, b"doc.pdf", in_dir("doc.pdf").as_bytes());
     #[cfg(have_poppler)]
     {
@@ -298,7 +297,7 @@ fn teardown() {
     spin(50);
     WIN.take().expect("the window").destroy();
     app.preview.cancellable.clear();
-    preview_state::set_file(app, None, None);
+    app.preview.set_file(None, None);
     app.preview.state_free();
     app.editors.tabs.borrow_mut().clear();
     TABS.take();
@@ -369,7 +368,7 @@ fn cursor_followed() {
 }
 
 fn set_file(name: &str, shown: &str) {
-    preview_state::set_file(app(), Some(in_dir(name).as_bytes()), Some(shown.as_bytes()));
+    app().preview.set_file(Some(in_dir(name).as_bytes()), Some(shown.as_bytes()));
 }
 
 fn not_followed() {
@@ -386,10 +385,10 @@ fn not_followed() {
     still_at_top(300);
     // Raw
     set_file("doc.pdf", "doc.pdf");
-    preview_state_set_raw(app(), true);
+    app().preview.set_raw(true);
     move_to(0, 6);
     still_at_top(300);
-    preview_state_set_raw(app(), false);
+    app().preview.set_raw(false);
     // Not a .tex file
     tab(0).path.set(Some(in_dir("notes.txt").as_bytes()));
     focus(1);

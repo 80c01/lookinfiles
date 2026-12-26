@@ -14,9 +14,6 @@ use crate::media::image_decode::{
     image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize, ImageDecoded,
 };
 use crate::preview::preview_doc_view::preview_doc_keep_top;
-use crate::preview::preview_state::{
-    self, preview_state_kind, preview_state_raw, preview_state_set_zoom, preview_state_slides, preview_state_zoom,
-};
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::text_insert_file_icon_at;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
@@ -51,12 +48,7 @@ struct State {
 }
 
 fn state(app: App) -> State {
-    State {
-        path: preview_state::path(app),
-        kind: preview_state_kind(app),
-        zoom: preview_state_zoom(app),
-        slides: preview_state_slides(app),
-    }
+    State { path: app.preview.path(), kind: app.preview.kind(), zoom: app.preview.zoom(), slides: app.preview.slides() }
 }
 
 fn state_zoom(app: App) -> f64 {
@@ -229,7 +221,7 @@ impl ImageRequest {
 pub fn render_image_preview(app: App, name: &[u8], full: &[u8]) {
     let cancellable = app.preview.new_cancellable();
 
-    let raw = preview_state_raw(app);
+    let raw = app.preview.raw();
     let rq = ImageRequest {
         app,
         name: name.to_vec(),
@@ -274,7 +266,7 @@ fn set_zoom(app: App, zoom: f64) {
     if state(app).slides && app.preview.text_view.is_set() {
         preview_doc_keep_top(&app.preview.shown_view(), state(app).path.as_deref());
     }
-    preview_state_set_zoom(app, zoom);
+    app.preview.set_zoom(zoom);
     app_emit(app, AppEvent::PreviewStale);
 }
 

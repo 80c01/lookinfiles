@@ -15,7 +15,6 @@ use gtk4::prelude::*;
 use gtk4::{Adjustment, Orientation, ScrolledWindow, TextBuffer, TextView, Widget, Window};
 use lookin::core::app_types::{App, Tab};
 use lookin::markup::md_out::md_out_new;
-use lookin::preview::preview_state::{self, preview_state_set_page};
 use lookin::preview::preview_sync::*;
 use std::time::{Duration, Instant};
 
@@ -83,7 +82,7 @@ fn teardown(f: Fixture) {
 }
 
 fn set_file(app: App, path: &str, name: &str) {
-    preview_state::set_file(app, Some(path.as_bytes()), Some(name.as_bytes()));
+    app.preview.set_file(Some(path.as_bytes()), Some(name.as_bytes()));
 }
 
 fn editor_view(f: &Fixture) -> TextView {
@@ -142,7 +141,7 @@ fn set_text(f: &Fixture, text: &str) {
 
 /// The preview built as the viewer does: text lines from first_line
 fn show(f: &Fixture, path: &str, text: &str, first_line: i32, keep: bool) {
-    preview_sync_loading(f.app, path.as_bytes());
+    f.app.preview.sync_loading(path.as_bytes());
     set_text(f, text);
     preview_sync_showing(f.app, path.as_bytes(), None, keep);
     if first_line >= 0 {
@@ -197,7 +196,7 @@ fn kept() {
     // The state naming another file, or another page: at the top
     show(&f, PATH, &text, 0, true);
     scroll_to_line(&f, 60);
-    preview_state_set_page(f.app, 1, 2);
+    f.app.preview.set_page(1, 2);
     show(&f, PATH, &text, 0, true);
     assert_eq!(top_line(&f), 0);
     scroll_to_line(&f, 60);
@@ -215,7 +214,7 @@ fn kept() {
     // The view unmapped while loading: not kept
     let parent = parent(&f.view);
     parent.set_visible(false);
-    preview_sync_loading(f.app, PATH.as_bytes());
+    f.app.preview.sync_loading(PATH.as_bytes());
     parent.set_visible(true);
     preview_sync_showing(f.app, PATH.as_bytes(), None, true);
     settle(&f);
@@ -260,7 +259,7 @@ fn goto() {
         md.append(b"para\n");
     }
     goto_line(f.app, Some(PATH), 160);
-    preview_sync_loading(f.app, PATH.as_bytes());
+    f.app.preview.sync_loading(PATH.as_bytes());
     set_text(&f, std::str::from_utf8(&md.text).unwrap());
     preview_sync_showing(f.app, PATH.as_bytes(), Some(&md), true);
     settle(&f);
@@ -325,7 +324,7 @@ fn editor() {
     assert!((top_line(&f) - 100).abs() <= 1);
     show(&f, PATH, &text, 0, false);
     assert_eq!(top_line(&f), 0);
-    preview_sync_loading(f.app, b"/tmp/elsewhere");
+    f.app.preview.sync_loading(b"/tmp/elsewhere");
     set_text(&f, &text);
     preview_sync_showing(f.app, PATH.as_bytes(), None, true);
     f.app.preview.sync_text_lines(0);
@@ -344,7 +343,7 @@ fn editor() {
     settle(&f);
     GtkWindowExt::set_focus(&f.win, None::<&Widget>);
     show(&f, "/tmp/elsewhere2", &text, 0, false);
-    preview_sync_loading(f.app, b"/tmp/elsewhere");
+    f.app.preview.sync_loading(b"/tmp/elsewhere");
     preview_sync_showing(f.app, PATH.as_bytes(), None, true);
     f.app.preview.sync_text_lines(0);
     settle(&f);

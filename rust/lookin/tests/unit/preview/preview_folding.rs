@@ -19,7 +19,6 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewFold, PREVIEW_FOLD_AUTO};
 use lookin::preview::preview_folding::*;
-use lookin::preview::preview_state;
 use lookin::theme::palette::{palette_color, ROLES};
 use std::cell::Cell;
 
@@ -136,7 +135,7 @@ fn show(f: &Fixture, path: Option<&str>) {
 }
 
 fn set_file(f: &Fixture, path: &str, name: &str) {
-    preview_state::set_file(f.app, Some(path.as_bytes()), Some(name.as_bytes()));
+    f.app.preview.set_file(Some(path.as_bytes()), Some(name.as_bytes()));
 }
 
 fn cursor_to(f: &Fixture, offset: i32) {

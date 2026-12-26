@@ -13,7 +13,6 @@ use crate::media::audio::{header_dump, preview_stack, raw_header, raw_show};
 use crate::media::media_player::media_player_new;
 use crate::media::media_tags::{media_tags_read_file, MediaTags};
 use crate::media::track_menu::track_menu_new;
-use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use gtk4::gdk;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
@@ -259,7 +258,7 @@ pub fn video_preview_seek_key(app: App, keyval: Key, state: ModifierType) -> boo
         | gdk::ModifierType::SHIFT_MASK
         | gdk::ModifierType::SUPER_MASK;
     let (left, right) = (keyval == gdk::Key::Left, keyval == gdk::Key::Right);
-    let (raw, kind) = (preview_state_raw(app), preview_state_kind(app));
+    let (raw, kind) = (app.preview.raw(), app.preview.kind());
     if v.current_path.borrow().is_none()
         || raw
         || kind != FileKind::Video
@@ -328,7 +327,7 @@ pub fn render_video_preview(app: App, name: &[u8], full: &[u8]) {
 
     app.preview.cancel();
 
-    if preview_state_raw(app) {
+    if app.preview.raw() {
         render_video_raw(app, name, full);
         return;
     }

@@ -59,11 +59,11 @@ impl Preview {
     fn full_bar(&self) -> Option<Rc<PreviewFull>> {
         self.ext.with(|b: &BarRef| b.0.upgrade())
     }
-}
 
-/// true if app has a bar (preview_full_wrap(), its box alive)
-pub fn preview_full_has_bar(app: App) -> bool {
-    app.preview.full_bar().is_some()
+    /// true if app has a bar (preview_full_wrap(), its box alive)
+    pub fn full_has_bar(&self) -> bool {
+        self.full_bar().is_some()
+    }
 }
 
 fn size_text(size: i64) -> Vec<u8> {
@@ -173,79 +173,81 @@ pub fn preview_full_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bx.upcast()
 }
 
-/// The preview of path shows shown of its total bytes: the bar is shown
-/// while shown < total (shown < 0: hide it)
-pub fn preview_full_update(app: App, path: Option<&Path>, shown: i64, total: i64) {
-    preview_full_update_count(app, path, shown, total, FullUnit::Bytes);
-}
+impl Preview {
+    /// The preview of path shows shown of its total bytes: the bar is shown
+    /// while shown < total (shown < 0: hide it)
+    pub fn full_update(&self, path: Option<&Path>, shown: i64, total: i64) {
+        self.full_update_count(path, shown, total, FullUnit::Bytes);
+    }
 
-/// The viewer's preview of path: doc (may be None) with slides only listed
-/// (PreviewDoc.parts_drawn), else text_shown bytes of total (< 0: whole)
-pub fn preview_full_update_shown(app: App, path: Option<&Path>, doc: Option<&PreviewDoc>, text_shown: i64, total: i64) {
-    match doc {
-        Some(doc) if doc.parts_drawn < doc.parts => {
-            preview_full_update_count(app, path, doc.parts_drawn as i64, doc.parts as i64, FullUnit::Slides)
+    /// The viewer's preview of path: doc (may be None) with slides only listed
+    /// (PreviewDoc.parts_drawn), else text_shown bytes of total (< 0: whole)
+    pub fn full_update_shown(&self, path: Option<&Path>, doc: Option<&PreviewDoc>, text_shown: i64, total: i64) {
+        match doc {
+            Some(doc) if doc.parts_drawn < doc.parts => {
+                self.full_update_count(path, doc.parts_drawn as i64, doc.parts as i64, FullUnit::Slides)
+            }
+            _ => self.full_update_count(path, text_shown, total, FullUnit::Bytes),
         }
-        _ => preview_full_update_count(app, path, text_shown, total, FullUnit::Bytes),
     }
-}
 
-/// preview_full_update(), counting unit
-pub fn preview_full_update_count(app: App, path: Option<&Path>, shown: i64, total: i64, unit: FullUnit) {
-    let Some(pf) = app.preview.full_bar() else {
-        return;
-    };
-    let Some(path) = path.filter(|_| shown >= 0 && shown < total) else {
-        pf.bar.set_visible(false);
-        *pf.shown_path.borrow_mut() = None;
-        return;
-    };
-    if pf.shown_path.borrow().as_deref() != Some(path) {
-        *pf.shown_path.borrow_mut() = Some(path.to_path_buf());
+    /// Preview::full_update(), counting unit
+    pub fn full_update_count(&self, path: Option<&Path>, shown: i64, total: i64, unit: FullUnit) {
+        let Some(pf) = self.full_bar() else {
+            return;
+        };
+        let Some(path) = path.filter(|_| shown >= 0 && shown < total) else {
+            pf.bar.set_visible(false);
+            *pf.shown_path.borrow_mut() = None;
+            return;
+        };
+        if pf.shown_path.borrow().as_deref() != Some(path) {
+            *pf.shown_path.borrow_mut() = Some(path.to_path_buf());
+        }
+        pf.total.set(total);
+        pf.unit.set(unit);
+        let text = if unit == FullUnit::Bytes {
+            printf(&tr("Partial preview: %1$s of %2$s shown"), &[Arg::S(&size_text(shown)), Arg::S(&size_text(total))])
+        } else if unit == FullUnit::Pages {
+            let format = ntr(
+                "Partial preview: %1$ld of %2$ld page shown",
+                "Partial preview: %1$ld of %2$ld pages shown",
+                total as u64,
+            );
+            printf(&format, &[Arg::L(shown as c_long), Arg::L(total as c_long)])
+        } else {
+            let format = ntr(
+                "Partial preview: %1$ld of %2$ld slide drawn",
+                "Partial preview: %1$ld of %2$ld slides drawn",
+                total as u64,
+            );
+            printf(&format, &[Arg::L(shown as c_long), Arg::L(total as c_long)])
+        };
+        pf.label.set_text(&String::from_utf8_lossy(&text));
+        pf.button.set_sensitive(true);
+        pf.bar.set_visible(true);
     }
-    pf.total.set(total);
-    pf.unit.set(unit);
-    let text = if unit == FullUnit::Bytes {
-        printf(&tr("Partial preview: %1$s of %2$s shown"), &[Arg::S(&size_text(shown)), Arg::S(&size_text(total))])
-    } else if unit == FullUnit::Pages {
-        let format = ntr(
-            "Partial preview: %1$ld of %2$ld page shown",
-            "Partial preview: %1$ld of %2$ld pages shown",
-            total as u64,
-        );
-        printf(&format, &[Arg::L(shown as c_long), Arg::L(total as c_long)])
-    } else {
-        let format = ntr(
-            "Partial preview: %1$ld of %2$ld slide drawn",
-            "Partial preview: %1$ld of %2$ld slides drawn",
-            total as u64,
-        );
-        printf(&format, &[Arg::L(shown as c_long), Arg::L(total as c_long)])
-    };
-    pf.label.set_text(&String::from_utf8_lossy(&text));
-    pf.button.set_sensitive(true);
-    pf.bar.set_visible(true);
-}
 
-/// true if the whole of path was asked for
-pub fn preview_full_wanted(app: App, path: Option<&Path>) -> bool {
-    match (app.preview.full_bar(), path) {
-        (Some(pf), Some(path)) => pf.wanted_path.borrow().as_deref() == Some(path),
-        _ => false,
+    /// true if the whole of path was asked for
+    pub fn full_wanted(&self, path: Option<&Path>) -> bool {
+        match (self.full_bar(), path) {
+            (Some(pf), Some(path)) => pf.wanted_path.borrow().as_deref() == Some(path),
+            _ => false,
+        }
     }
-}
 
-/// Another entry is previewed: hide the bar, forget a request for another
-/// file
-pub fn preview_full_reset(app: App, path: Option<&Path>) {
-    let Some(pf) = app.preview.full_bar() else {
-        return;
-    };
-    if pf.wanted_path.borrow().as_deref() != path {
-        *pf.wanted_path.borrow_mut() = None;
-    }
-    let other = pf.shown_path.borrow().as_deref() != path;
-    if other {
-        preview_full_update(app, None, -1, 0);
+    /// Another entry is previewed: hide the bar, forget a request for another
+    /// file
+    pub fn full_reset(&self, path: Option<&Path>) {
+        let Some(pf) = self.full_bar() else {
+            return;
+        };
+        if pf.wanted_path.borrow().as_deref() != path {
+            *pf.wanted_path.borrow_mut() = None;
+        }
+        let other = pf.shown_path.borrow().as_deref() != path;
+        if other {
+            self.full_update(None, -1, 0);
+        }
     }
 }

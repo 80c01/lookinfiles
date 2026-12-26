@@ -11,7 +11,6 @@
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab, Preview};
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
-use crate::preview::preview_state::{self, preview_state_page};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -404,7 +403,7 @@ fn on_editor_cursor_moved(app: App, buffer: &gtk4::TextBuffer) {
     if s.idle.borrow().is_some()
         || !s.keep.get()
         || !s.is_path(tab.path.as_deref())
-        || !s.is_path(preview_state::path(app).as_deref())
+        || !s.is_path(app.preview.path().as_deref())
         || !tab.view.has_focus()
         || !app.preview.text_view_opt().is_some_and(|v| v.is_mapped())
     {
@@ -497,41 +496,41 @@ impl Preview {
         s.goto_line.set(if goto.is_none() { -1 } else { line });
         s.goto_path.replace(goto);
     }
-}
 
-/// The preview starts building the file at path (its old content is still
-/// on screen): remember where the view is when path is the file shown
-pub fn preview_sync_loading(app: App, path: &[u8]) {
-    let s = app.preview.sync_get();
-    let s = &*s;
-    s.restore.set(false);
-    // The line asked for is for the next load of its file only: a reload
-    // (saved, m) keeps its place
-    let goto = s.goto_path.take();
-    s.goto_load.set(goto.as_deref() == Some(path));
-    if s.goto_load.get() {
-        return;
+    /// The preview starts building the file at path (its old content is still
+    /// on screen): remember where the view is when path is the file shown
+    pub fn sync_loading(&self, path: &[u8]) {
+        let s = self.sync_get();
+        let s = &*s;
+        s.restore.set(false);
+        // The line asked for is for the next load of its file only: a reload
+        // (saved, m) keeps its place
+        let goto = s.goto_path.take();
+        s.goto_load.set(goto.as_deref() == Some(path));
+        if s.goto_load.get() {
+            return;
+        }
+        if !s.is_path(Some(path))
+            || !self.is_path(path)
+            || self.page() != s.page.get()
+            || self.folding_restoring(Some(path))
+            || self.table_changing(Some(path))
+        {
+            return; // another file or page, a fold change keeping its own place, a table in a new order
+        }
+        let Some(view) = self.text_view_opt().filter(|v| v.is_mapped()) else { return };
+        let visible = view.visible_rect();
+        // Over no text (an empty line): the start of the line at the top
+        let top = view.iter_at_location(visible.x(), visible.y()).unwrap_or_else(|| view.line_at_y(visible.y()).0);
+        s.restore_offset.set(top.offset());
+        s.restore_line.set(self.offset_line(s, s.restore_offset.get()));
+        // The place within the line kept (a paragraph, a PDF page)
+        let anchor = s.restore_line.get().and_then(|line| self.line_offset(s, line));
+        let iter = iter_at_offset(&self.shown_buffer(), anchor.unwrap_or(s.restore_offset.get()));
+        let (y, _) = view.line_yrange(&iter);
+        s.restore_delta.set((visible.y() - y).max(0));
+        s.restore.set(true);
     }
-    if !s.is_path(Some(path))
-        || !preview_state::is_path(app, path)
-        || preview_state_page(app) != s.page.get()
-        || app.preview.folding_restoring(Some(path))
-        || app.preview.table_changing(Some(path))
-    {
-        return; // another file or page, a fold change keeping its own place, a table in a new order
-    }
-    let Some(view) = app.preview.text_view_opt().filter(|v| v.is_mapped()) else { return };
-    let visible = view.visible_rect();
-    // Over no text (an empty line): the start of the line at the top
-    let top = view.iter_at_location(visible.x(), visible.y()).unwrap_or_else(|| view.line_at_y(visible.y()).0);
-    s.restore_offset.set(top.offset());
-    s.restore_line.set(app.preview.offset_line(s, s.restore_offset.get()));
-    // The place within the line kept (a paragraph, a PDF page)
-    let anchor = s.restore_line.get().and_then(|line| app.preview.line_offset(s, line));
-    let iter = iter_at_offset(&app.preview.shown_buffer(), anchor.unwrap_or(s.restore_offset.get()));
-    let (y, _) = view.line_yrange(&iter);
-    s.restore_delta.set((visible.y() - y).max(0));
-    s.restore.set(true);
 }
 
 /// The preview of path goes into the buffer: the view starts at the top,
@@ -555,7 +554,7 @@ pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: boo
     if !s.is_path(p) {
         s.path.replace(Some(path.to_vec()));
     }
-    s.page.set(preview_state_page(app));
+    s.page.set(app.preview.page());
     s.sources.replace(md.filter(|md| !md.sources.is_empty()).map(|md| md.sources.clone()));
     s.first_line.set(-1);
     s.synced_offset.set(-1);

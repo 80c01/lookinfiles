@@ -13,7 +13,6 @@ use crate::core::file_types::FileKind;
 use crate::core::line_diff;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_rust_data};
 use crate::preview::pdf_page::PdfPage;
-use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use crate::theme::palette::{
     self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED, PAL_GUTTER_MODIFIED, PAL_RULE,
     PAL_SCROLLBAR,
@@ -146,9 +145,8 @@ fn is_paged_view(view: &gtk4::TextView) -> bool {
     if !get_data_ptr(&buffer, c"minimap_paged").is_null() || buffer.tag_table().lookup("pdf_page_badge").is_some() {
         return true;
     }
-    crate::gtk_glue::rust_data::<_, App>(view, "app").is_some_and(|app| {
-        !preview_state_raw(*app) && matches!(preview_state_kind(*app), FileKind::Pdf | FileKind::Presentation)
-    })
+    crate::gtk_glue::rust_data::<_, App>(view, "app")
+        .is_some_and(|app| !app.preview.raw() && matches!(app.preview.kind(), FileKind::Pdf | FileKind::Presentation))
 }
 
 /// Scale, minimap scroll and slider for the view's current position (false

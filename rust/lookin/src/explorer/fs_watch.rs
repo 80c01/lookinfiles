@@ -15,7 +15,6 @@ use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
 use crate::git::git_utils::{find_git_root, git_resolve_dir};
 use crate::glib::{path_bytes, path_from_bytes};
-use crate::preview::preview_state;
 use gtk4::gio::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::RefCell;
@@ -72,7 +71,7 @@ fn cancel_monitor(monitor: Option<gio::FileMonitor>) {
 
 /// The path of the file shown in the preview
 fn preview_path(app: App) -> Option<Vec<u8>> {
-    preview_state::path(app)
+    app.preview.path()
 }
 
 /// Whether an editor tab has path open (paused: only one whose Update

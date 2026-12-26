@@ -26,7 +26,6 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::local_machine::*;
 use lookin::explorer::remote_store::RemoteMachine;
-use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -109,10 +108,10 @@ fn rel(path: &str) -> String {
 /// preview, and the next event (or the calls cleared) logs its loss with
 /// the folder shown then
 fn note_reload(app: App) {
-    if preview_state::path(app).is_none() {
+    if app.preview.path().is_none() {
         let base = text(&app.explorer.base_dir).as_deref().map(rel).unwrap_or_else(|| "(null)".into());
         push(&format!("[reload {base}]"));
-        preview_state::set_file(app, Some(MARK), Some(b"mark"));
+        app.preview.set_file(Some(MARK), Some(b"mark"));
     }
 }
 

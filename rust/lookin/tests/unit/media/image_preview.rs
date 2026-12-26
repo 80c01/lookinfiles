@@ -22,7 +22,6 @@ use lookin::core::file_types::FileKind;
 use lookin::media::image_preview::*;
 use lookin::preview::preview_busy::preview_busy_wrap;
 use lookin::preview::preview_doc_view::preview_doc_kept_top;
-use lookin::preview::preview_state::{self, *};
 use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -55,13 +54,13 @@ fn clear_calls() {
 
 /// The zoom set by the test
 fn set_zoom(app: App, zoom: f64) {
-    preview_state_set_zoom(app, zoom);
+    app.preview.set_zoom(zoom);
     SEEN_ZOOM.set(zoom);
 }
 
 /// The preview made stale; its zoom (the real preview_state) when changed
 fn on_stale(app: App) {
-    let z = preview_state_zoom(app);
+    let z = app.preview.zoom();
     if z != SEEN_ZOOM.get() {
         SEEN_ZOOM.set(z);
         CALLS.with_borrow_mut(|c| c.push_str(&format!(" zoom {z:.4}")));
@@ -160,11 +159,11 @@ fn first_paintable(w: &World) -> (i32, gdk::Texture) {
 }
 
 fn set_file(app: App, path: &str) {
-    preview_state::set_file(app, Some(path.as_bytes()), Some(path.as_bytes()));
+    app.preview.set_file(Some(path.as_bytes()), Some(path.as_bytes()));
 }
 
 fn detected(app: App, kind: FileKind) {
-    preview_state::set_detected(app, kind, None, None);
+    app.preview.set_detected(kind, None, None);
 }
 
 fn render() {
@@ -219,10 +218,10 @@ fn render() {
     render_wait(&w, &big);
     assert!(buffer_text(&w).contains("  [fitted, press m for 1:1, + / - to zoom]"));
     // 1:1 asked (m), shown smaller than the file: how to fit it again
-    preview_state_set_raw(app, true);
+    app.preview.set_raw(true);
     render_wait(&w, &big);
     assert!(buffer_text(&w).contains("3000 × 2000 px"));
-    preview_state_set_raw(app, false);
+    app.preview.set_raw(false);
 
     // A missing file: its message alone
     let missing = w.dir.join("none.png").to_str().unwrap().to_owned();
@@ -256,7 +255,7 @@ fn key(app: App, keyval: i32) -> bool {
 }
 
 fn zoom(app: App) -> f64 {
-    preview_state_zoom(app)
+    app.preview.zoom()
 }
 
 fn zoom_keys() {
@@ -316,7 +315,7 @@ fn zoom_keys() {
     assert_eq!(calls(), " zoom 1.2500 stale");
     clear_calls();
     detected(app, FileKind::Document);
-    preview_state_set_slides(app, true);
+    app.preview.set_slides(true);
     set_zoom(app, 2.9);
     set_file(app, "/s.pptx");
     let buffer = w.view.buffer();

@@ -10,7 +10,6 @@ use crate::editor::editor::editor_goto;
 use crate::glib::path_from_bytes;
 use crate::latex::latex_synctex;
 use crate::preview::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
-use crate::preview::preview_state::{self, preview_state_raw};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::{self, ControlFlow, SignalHandlerId, SourceId, WeakRef};
 use gtk4::prelude::*;
@@ -89,8 +88,8 @@ fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
 
 /// The PDF shown in the preview when it has SyncTeX data
 fn synced_pdf(app: App) -> Option<Vec<u8>> {
-    let pdf = preview_state::path(app)?;
-    if !pdf.ends_with(b".pdf") || preview_state_raw(app) {
+    let pdf = app.preview.path()?;
+    if !pdf.ends_with(b".pdf") || app.preview.raw() {
         return None;
     }
     latex_synctex::synctex_file(&pdf)?;
@@ -154,7 +153,7 @@ impl LatexSync {
     /// Scroll the preview to the place found; false when its page is not shown
     fn show_place(&self) -> bool {
         let Some(place) = self.place_pdf.borrow().clone() else { return false };
-        if preview_state::path(self.app).as_deref() != Some(&place[..]) {
+        if self.app.preview.path().as_deref() != Some(&place[..]) {
             return false;
         }
         let keep = self.keep_align.get();
@@ -471,7 +470,7 @@ pub fn latex_sync_after_build(app: App) {
     // is still shown): saving does not scroll it
     st.keep_align.set(-1.0);
     let place = st.place_pdf.borrow().clone();
-    if place.is_some() && preview_state::path(app) == place {
+    if place.is_some() && app.preview.path() == place {
         st.keep_align.set(pdf_preview_point_align(app, st.place_page.get(), st.place_y.get()));
     }
     // The new PDF and its pages come in over the next moments

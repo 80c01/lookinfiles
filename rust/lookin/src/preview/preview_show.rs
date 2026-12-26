@@ -14,9 +14,6 @@ use crate::explorer::fs_watch::watch_file;
 use crate::glib::basename;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::preview_media::preview_media_leave_players;
-use crate::preview::preview_state::{
-    self, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
-};
 use crate::preview::viewer::viewer_show_preview_page;
 use crate::preview::viewer_text::load_file_content;
 
@@ -30,22 +27,22 @@ pub fn preview_show_path(app: App, path: &[u8], line: i32) {
     if vfs_file_test(path, gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32) {
         preview_media_leave_players(app);
         dir_preview_show(app, name, path);
-        preview_state::set_file(app, None, None);
+        app.preview.set_file(None, None);
         watch_file(app, None);
     } else {
-        if preview_state::name(app).as_deref() != Some(name) {
-            preview_state_set_raw(app, false);
-            preview_state_set_zoom(app, 1.0);
+        if app.preview.name().as_deref() != Some(name) {
+            app.preview.set_raw(false);
+            app.preview.set_zoom(1.0);
         }
         app.preview.file_dirty.set(false);
         app.preview.sync_goto_line(Some(path), line);
         load_file_content(app, name, path);
-        preview_state::set_file(app, Some(path), Some(name));
+        app.preview.set_file(Some(path), Some(name));
         watch_file(app, Some(path));
     }
     // Not the explorer's selection: it comes back when the explorer has the
     // focus again (viewer_explorer_focused())
-    preview_state_set_from_editor(app);
+    app.preview.set_from_editor();
     app_emit(app, AppEvent::LayoutChanged);
     app_emit(app, AppEvent::StatusChanged);
 }

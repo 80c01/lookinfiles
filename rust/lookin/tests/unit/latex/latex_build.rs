@@ -26,7 +26,6 @@ use lookin::core::app_types::{App, Tab};
 use lookin::explorer::fs_watch::watch_file;
 use lookin::latex::latex_build::*;
 use lookin::latex::latex_sync::{latex_sync_free, latex_sync_init};
-use lookin::preview::preview_state::{self, *};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -72,7 +71,7 @@ fn note_load(a: App) {
     if job.is_none() || SEEN_LOAD.with_borrow(|seen| *seen == job) {
         return;
     }
-    push(&format!("[load {} {}]", base(name(a)), base(path(a))));
+    push(&format!("[load {} {}]", base(a.preview.name()), base(a.preview.path())));
     SEEN_LOAD.set(job.clone());
     job.unwrap().cancel();
 }
@@ -186,22 +185,22 @@ fn show_built() {
     write_file("main.pdf", "%PDF");
     let pdf_path = in_dir("main.pdf");
     let pdf = pdf_path.to_str().unwrap().as_bytes();
-    preview_state_set_raw(app, true);
-    preview_state_set_zoom(app, 3.0);
+    app.preview.set_raw(true);
+    app.preview.set_zoom(3.0);
     app.preview.file_dirty.set(true);
     latex_build_show_built(app, pdf);
     check_calls("[load main.pdf main.pdf][status]");
-    assert_eq!(path(app).as_deref(), Some(pdf));
-    assert_eq!(name(app).as_deref(), Some(&b"main.pdf"[..]));
-    assert!(!preview_state_raw(app));
-    assert!(preview_state_zoom(app) == 1.0);
-    assert!(preview_state_from_editor(app));
+    assert_eq!(app.preview.path().as_deref(), Some(pdf));
+    assert_eq!(app.preview.name().as_deref(), Some(&b"main.pdf"[..]));
+    assert!(!app.preview.raw());
+    assert!(app.preview.zoom() == 1.0);
+    assert!(app.preview.from_editor());
     assert!(!app.preview.file_dirty.get());
     // Shown already: reloaded where it is
-    preview_state_set_zoom(app, 2.0);
+    app.preview.set_zoom(2.0);
     latex_build_show_built(app, pdf);
     check_calls("[stale]");
-    assert!(preview_state_zoom(app) == 2.0);
+    assert!(app.preview.zoom() == 2.0);
     // latex_sync told: it follows the preview's changes from then on
     let win = Window::new();
     app.frame.window.set(Some(&win));
@@ -241,7 +240,7 @@ fn show_pdf() {
     spin(300);
     check_calls("");
     // Another tab selected meanwhile
-    preview_state::set_file(app, None, None);
+    app.preview.set_file(None, None);
     app.set_last_focused(Some(&tab(1)));
     latex_build_show_pdf(app, &tab_path(0));
     spin(300);
@@ -255,7 +254,7 @@ fn show_pdf() {
     latex_build_show_pdf(app, &tab_path(1));
     wait_calls("[load main.pdf main.pdf][status]");
     // Another tab's search at once: the first one's answer is dropped
-    preview_state::set_file(app, None, None);
+    app.preview.set_file(None, None);
     let main_tex = in_dir("main.tex");
     latex_build_show_pdf(app, &tab_path(0));
     latex_build_show_pdf(app, main_tex.to_str().unwrap().as_bytes());
