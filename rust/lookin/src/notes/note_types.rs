@@ -36,8 +36,10 @@ const TYPES: [Info; NOTE_TYPE_COUNT] = [
 const ORG_EXTS: [&[u8]; 2] = [b"org", b"org_archive"];
 const MARKDOWN_EXTS: [&[u8]; 4] = [b"md", b"markdown", b"mdown", b"mkd"];
 
-fn info(t: NoteType) -> &'static Info {
-    &TYPES[t as usize]
+impl NoteType {
+    fn info(self) -> &'static Info {
+        &TYPES[self as usize]
+    }
 }
 
 /// Extension after the last dot of the base name, "" if none
@@ -76,16 +78,18 @@ pub fn note_type_has_note_ext(filename: &[u8]) -> bool {
         || ext_is(ext, &MARKDOWN_EXTS)
 }
 
-/// The name of a type in notes.xml
-pub fn note_type_to_str(t: NoteType) -> &'static str {
-    info(t).str
+impl NoteType {
+    /// The name of a type in notes.xml
+    pub fn to_str(self) -> &'static str {
+        self.info().str
+    }
 }
 
 /// The type named str in notes.xml ("rich": Markdown), else the type of
 /// filename
 pub fn note_type_from_str(str: Option<&[u8]>, filename: &[u8]) -> NoteType {
     if let Some(s) = str {
-        if let Some(t) = NoteType::ALL.into_iter().find(|&t| s.eq_ignore_ascii_case(info(t).str.as_bytes())) {
+        if let Some(t) = NoteType::ALL.into_iter().find(|&t| s.eq_ignore_ascii_case(t.info().str.as_bytes())) {
             return t;
         }
         if s.eq_ignore_ascii_case(b"rich") {
@@ -95,19 +99,21 @@ pub fn note_type_from_str(str: Option<&[u8]>, filename: &[u8]) -> NoteType {
     note_type_from_filename(filename)
 }
 
-/// The file extension of a type (with its dot)
-pub fn note_type_ext(t: NoteType) -> &'static str {
-    info(t).ext
-}
+impl NoteType {
+    /// The file extension of a type (with its dot)
+    pub fn ext(self) -> &'static str {
+        self.info().ext
+    }
 
-/// The name of a type shown to the user
-pub fn note_type_name(t: NoteType) -> &'static str {
-    info(t).name
-}
+    /// The name of a type shown to the user
+    pub fn name(self) -> &'static str {
+        self.info().name
+    }
 
-/// The badge of a type in the notes view ("" for plain text)
-pub fn note_type_badge(t: NoteType) -> &'static str {
-    info(t).badge
+    /// The badge of a type in the notes view ("" for plain text)
+    pub fn badge(self) -> &'static str {
+        self.info().badge
+    }
 }
 
 /// The type of a badge (plain text for none or an unknown one)
@@ -115,5 +121,5 @@ pub fn note_type_from_badge(badge: &[u8]) -> NoteType {
     if badge.is_empty() {
         return NoteType::Text;
     }
-    NoteType::ALL.into_iter().find(|&t| info(t).badge.as_bytes() == badge).unwrap_or(NoteType::Text)
+    NoteType::ALL.into_iter().find(|&t| t.info().badge.as_bytes() == badge).unwrap_or(NoteType::Text)
 }

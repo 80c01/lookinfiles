@@ -873,7 +873,7 @@ Layers, from bottom to top
   name stored in `notes.xml` (the former `rich` reads as Markdown).
 - `notes_store` — the notes on disk: notebooks (directories), notes in user
   order, the trash, and the `notes.xml` manifest (`notes_store_load()`
-  reconciles it with the disk, `notes_store_save()`; `notes_store_find_path()`
+  reconciles it with the disk, `NotesManager::save()`; `NotesManager::find_path()`
   the note of a file). The Notes view is `notes`.
 - `canvas_doc` — Canvas notes (`<title>.canvas/`: `page.xml` and
   `media/`): text boxes with styled runs and pictures placed freely, read and

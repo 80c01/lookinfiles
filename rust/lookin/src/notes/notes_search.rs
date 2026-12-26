@@ -13,13 +13,13 @@ use crate::core::app_types::{AreaFile, SearchArea};
 use crate::editor::editor::editor_goto;
 use crate::notes::note_types::NoteType;
 use crate::notes::notes::notes_mgr_with;
-use crate::notes::notes_store::{notes_store_find_path, NoteItem};
+use crate::notes::notes_store::NoteItem;
 
 /// The notebook name and the note of path (copied: the notes may change
 /// while they are used)
 fn find(app: App, path: &[u8]) -> Option<(Vec<u8>, NoteItem)> {
     notes_mgr_with(app, |mgr| {
-        let (i, j) = notes_store_find_path(mgr, path)?;
+        let (i, j) = mgr.find_path(path)?;
         let nb = &mgr.notebooks[i];
         Some((nb.name.clone(), (*nb.notes[j]).clone()))
     })

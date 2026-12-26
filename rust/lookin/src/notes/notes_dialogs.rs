@@ -6,7 +6,6 @@
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::notes::note_types::NoteType;
-use crate::notes::note_types::{note_type_ext, note_type_name};
 use crate::notes::notebook_icons::{notebook_icon_normalize, NOTEBOOK_ICONS};
 use crate::theme::icons::{glyph_image, glyph_image_update};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -80,13 +79,15 @@ fn separator() -> gtk4::Separator {
 /// Format choices of the note dialog, in display order
 const NOTE_FORMATS: [NoteType; 4] = [NoteType::Markdown, NoteType::Org, NoteType::Text, NoteType::Canvas];
 
-/// The label of a format choice
-fn note_format_label(t: NoteType) -> String {
-    match t {
-        NoteType::Markdown => tr("Markdown (.md - headings, lists, tables, images)"),
-        NoteType::Org => tr("Org-mode (.org - Emacs tasks, TODOs, checkboxes, folding)"),
-        NoteType::Text => tr("Plain Text (.txt - unformatted plain text)"),
-        NoteType::Canvas => tr("Canvas (text boxes and pasted pictures placed freely)"),
+impl NoteType {
+    /// The label of a format choice
+    fn format_label(self) -> String {
+        match self {
+            NoteType::Markdown => tr("Markdown (.md - headings, lists, tables, images)"),
+            NoteType::Org => tr("Org-mode (.org - Emacs tasks, TODOs, checkboxes, folding)"),
+            NoteType::Text => tr("Plain Text (.txt - unformatted plain text)"),
+            NoteType::Canvas => tr("Canvas (text boxes and pasted pictures placed freely)"),
+        }
     }
 }
 
@@ -107,9 +108,9 @@ fn update_note_dialog_preview(entry: &gtk4::Entry, rb: &[Option<gtk4::CheckButto
         "{} <b>{}{}</b>  <span foreground=\"{}\">({})</span>",
         esc(&tr("File Preview:")),
         esc(disp_title),
-        esc(note_type_ext(t)),
+        esc(t.ext()),
         esc(palette_color(PAL_FG_SUBTLE as i32).as_str()),
-        esc(note_type_name(t))
+        esc(t.name())
     );
     preview.set_markup(&markup);
 }
@@ -171,7 +172,7 @@ pub(crate) fn notes_prompt_note(
     let mut rb: Vec<Option<gtk4::CheckButton>> = vec![None; NOTE_TYPE_COUNT];
     let mut group: Option<gtk4::CheckButton> = None;
     for t in NOTE_FORMATS {
-        let b = gtk4::CheckButton::with_label(&note_format_label(t));
+        let b = gtk4::CheckButton::with_label(&t.format_label());
         if let Some(g) = &group {
             b.set_group(Some(g));
         }

@@ -62,10 +62,10 @@ fn has_note_ext() {
 
 fn str() {
     for t in NoteType::ALL {
-        assert_eq!(note_type_from_str(Some(note_type_to_str(t).as_bytes()), b""), t);
-        assert_eq!(note_type_from_badge(note_type_badge(t).as_bytes()), t);
+        assert_eq!(note_type_from_str(Some(t.to_str().as_bytes()), b""), t);
+        assert_eq!(note_type_from_badge(t.badge().as_bytes()), t);
     }
-    assert_eq!(text(note_type_to_str(NoteType::Markdown)), Some("markdown"));
+    assert_eq!(text(NoteType::Markdown.to_str()), Some("markdown"));
     // Former name of Markdown notes in notes.xml
     assert_eq!(from_str(Some("rich"), Some("x.txt")), NoteType::Markdown);
     assert_eq!(from_str(Some("nope"), Some("x.org")), NoteType::Org);
@@ -75,12 +75,12 @@ fn str() {
 }
 
 fn names() {
-    assert_eq!(text(note_type_ext(NoteType::Markdown)), Some(".md"));
-    assert_eq!(text(note_type_ext(NoteType::Org)), Some(".org"));
-    assert_eq!(text(note_type_ext(NoteType::Text)), Some(".txt"));
-    assert_eq!(text(note_type_ext(NoteType::Canvas)), Some(".canvas"));
-    assert_eq!(text(note_type_name(NoteType::Canvas)), Some("Canvas"));
-    assert_eq!(text(note_type_name(NoteType::Markdown)), Some("Markdown"));
-    assert_eq!(text(note_type_name(NoteType::Text)), Some("Plain Text"));
-    assert_eq!(text(note_type_badge(NoteType::Text)), Some(""));
+    assert_eq!(text(NoteType::Markdown.ext()), Some(".md"));
+    assert_eq!(text(NoteType::Org.ext()), Some(".org"));
+    assert_eq!(text(NoteType::Text.ext()), Some(".txt"));
+    assert_eq!(text(NoteType::Canvas.ext()), Some(".canvas"));
+    assert_eq!(text(NoteType::Canvas.name()), Some("Canvas"));
+    assert_eq!(text(NoteType::Markdown.name()), Some("Markdown"));
+    assert_eq!(text(NoteType::Text.name()), Some("Plain Text"));
+    assert_eq!(text(NoteType::Text.badge()), Some(""));
 }

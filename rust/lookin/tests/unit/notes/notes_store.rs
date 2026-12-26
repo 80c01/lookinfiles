@@ -39,7 +39,7 @@ fn load(root: &Path) -> Box<NotesManager> {
 }
 
 fn trash_dir(mgr: &NotesManager) -> String {
-    String::from_utf8(notes_store_trash_dir(mgr)).unwrap()
+    String::from_utf8(mgr.trash_dir()).unwrap()
 }
 
 /// An empty root gets a General notebook with a welcome note
@@ -125,7 +125,7 @@ fn save_load() {
         43,
         NoteType::Text,
     ));
-    assert!(notes_store_save(&mgr).is_ok());
+    assert!(mgr.save().is_ok());
     drop(mgr);
 
     let mgr = load(&root);
@@ -190,9 +190,9 @@ fn find_path() {
     let mut mgr = NotesManager::default();
     mgr.notebooks.push(work);
 
-    assert_eq!(notes_store_find_path(&mgr, b"/n/Work/Plan.md"), Some((0, 0)));
-    assert_eq!(notes_store_find_path(&mgr, b"/n/Work/Board.canvas/page.xml"), Some((0, 1)));
-    assert_eq!(notes_store_find_path(&mgr, b"/n/Work/Plan.md.bak"), None);
-    assert_eq!(notes_store_find_path(&mgr, b"/n/Work/Other.md"), None);
-    assert_eq!(notes_store_find_path(&NotesManager::default(), b"/n/Work/Plan.md"), None);
+    assert_eq!(mgr.find_path(b"/n/Work/Plan.md"), Some((0, 0)));
+    assert_eq!(mgr.find_path(b"/n/Work/Board.canvas/page.xml"), Some((0, 1)));
+    assert_eq!(mgr.find_path(b"/n/Work/Plan.md.bak"), None);
+    assert_eq!(mgr.find_path(b"/n/Work/Other.md"), None);
+    assert_eq!(NotesManager::default().find_path(b"/n/Work/Plan.md"), None);
 }

@@ -18,7 +18,7 @@ use crate::explorer::remote_store::RemoteMachine;
 use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{self};
 use crate::notes::note_types::NoteType;
-use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, note_type_name};
+use crate::notes::note_types::{note_type_from_badge, note_type_from_filename};
 use crate::search::deep_query::EntryFilter;
 use crate::search::deep_search_store::{
     deep_search_store_load, deep_search_store_path, deep_search_target_id, SavedDeepSearch, TextSearchOptions,
@@ -494,7 +494,7 @@ fn add_items(lines: &mut PreviewSummaryLines, row: &RowObj) -> usize {
             };
             (child_name, detail)
         } else if child.is("note") {
-            (child_name, Some(note_type_name(note_type_from_badge(&badge_text)).as_bytes().to_vec()))
+            (child_name, Some(note_type_from_badge(&badge_text).name().as_bytes().to_vec()))
         } else {
             (child_name, Some(badge_text)) // e.g. "from General"
         };

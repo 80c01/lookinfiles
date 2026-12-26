@@ -20,13 +20,12 @@ use crate::explorer::tree_nav::{
 };
 use crate::gettext::{tr, tr_static};
 use crate::notes::note_types::NoteType;
-use crate::notes::note_types::{note_type_badge, note_type_ext};
 use crate::notes::notes_actions::{
     notes_activate_selected, notes_convert_selected_type, notes_delete_selected, notes_edit_selected,
     notes_empty_trash, notes_export_selected_markdown, notes_move_reorder, notes_move_selected, notes_new_note,
     notes_new_notebook, notes_restore_selected, notes_toggle_collapse_expand, notes_toggle_sort,
 };
-use crate::notes::notes_store::{notes_store_load, notes_store_save, NotebookItem, NotesManager};
+use crate::notes::notes_store::{notes_store_load, NotebookItem, NotesManager};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SYN_FUNCTION, PAL_SYN_TYPE};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
@@ -56,22 +55,13 @@ enum NoteAction {
     ExportMarkdown,
 }
 
-/// dir/name, as g_build_filename()
-fn build2(dir: &[u8], name: &[u8]) -> Vec<u8> {
-    crate::glib::build_filename(dir, name)
-}
-
-fn path_of(b: &[u8]) -> std::path::PathBuf {
-    crate::glib::path_from_bytes(b)
-}
-
 /// g_mkdir_with_parents(dir, 0755)
 pub(crate) fn mkdir_with_parents(dir: &[u8]) {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o755);
-    let _ = builder.create(path_of(dir));
+    let _ = builder.create(crate::glib::path_from_bytes(dir));
 }
 
 /// The directory of the configuration
@@ -113,7 +103,7 @@ pub fn notes_mgr_replace(app: App, mgr: Option<Box<NotesManager>>) -> Option<Box
 
 /// The trash directory of the notes, created if missing
 pub(crate) fn notes_trash_dir() -> Vec<u8> {
-    let trash = build2(&notes_root_dir(), NOTES_STORE_TRASH);
+    let trash = crate::glib::build_filename(&notes_root_dir(), NOTES_STORE_TRASH);
     mkdir_with_parents(&trash);
     trash
 }
@@ -123,7 +113,7 @@ pub(crate) fn notes_trash_dir() -> Vec<u8> {
 /* ------------------------------------------------------------------------- */
 
 pub fn notes_save(app: App) {
-    if let Some(Err(e)) = notes_mgr_with(app, |m| notes_store_save(m)) {
+    if let Some(Err(e)) = notes_mgr_with(app, |m| m.save()) {
         gtk4::glib::g_printerr!("[ Notes manifest not saved: {} ]\n", e.message());
     }
 }
@@ -133,29 +123,32 @@ pub fn notes_save(app: App) {
 /* ------------------------------------------------------------------------- */
 
 fn notes_migrate_legacy_buffers() {
-    let old_buf_dir = build2(&config_dir(), b"buffers");
-    if !path_of(&old_buf_dir).is_dir() {
+    let old_buf_dir = crate::glib::build_filename(&config_dir(), b"buffers");
+    if !crate::glib::path_from_bytes(&old_buf_dir).is_dir() {
         return;
     }
     let notes_root = notes_root_dir();
-    let default_nb_dir = build2(&notes_root, b"General");
+    let default_nb_dir = crate::glib::build_filename(&notes_root, b"General");
     mkdir_with_parents(&default_nb_dir);
 
-    if let Ok(entries) = std::fs::read_dir(path_of(&old_buf_dir)) {
+    if let Ok(entries) = std::fs::read_dir(crate::glib::path_from_bytes(&old_buf_dir)) {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.as_encoded_bytes();
             if name.first() == Some(&b'.') {
                 continue;
             }
-            let old_item = build2(&old_buf_dir, name);
+            let old_item = crate::glib::build_filename(&old_buf_dir, name);
             // Directory in buffers becomes a notebook, a file moves to General
-            let target =
-                if path_of(&old_item).is_dir() { build2(&notes_root, name) } else { build2(&default_nb_dir, name) };
-            let _ = std::fs::rename(path_of(&old_item), path_of(&target));
+            let target = if crate::glib::path_from_bytes(&old_item).is_dir() {
+                crate::glib::build_filename(&notes_root, name)
+            } else {
+                crate::glib::build_filename(&default_nb_dir, name)
+            };
+            let _ = std::fs::rename(crate::glib::path_from_bytes(&old_item), crate::glib::path_from_bytes(&target));
         }
     }
-    let _ = std::fs::remove_dir(path_of(&old_buf_dir));
+    let _ = std::fs::remove_dir(crate::glib::path_from_bytes(&old_buf_dir));
 }
 
 pub fn notes_init(app: App) {
@@ -183,7 +176,7 @@ fn apply_notebook_icon(row: &RowObj, nb: &NotebookItem) {
 
 /// A note shows the VS Code icon of its type's extension (.md, .org...)
 fn apply_note_icon(row: &RowObj, type_: NoteType) {
-    row.set_icon_name([b"note", note_type_ext(type_).as_bytes()].concat());
+    row.set_icon_name([b"note", type_.ext().as_bytes()].concat());
 }
 
 /// A count in the faint colour
@@ -218,7 +211,7 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
             let title = &note.title;
             let Some(row) = nb_row.append("note", title, title, &note.path) else { return };
             apply_note_icon(&row, note.type_);
-            let badge = note_type_badge(note.type_);
+            let badge = note.type_.badge();
             let badge_role = if note.type_ == NoteType::Org {
                 PAL_SYN_CONTROL
             } else if note.type_ == NoteType::Canvas {

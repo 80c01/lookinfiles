@@ -11,27 +11,29 @@ use crate::editor::editor::editor_open;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::gettext::{ntr, tr_static};
 use crate::notes::note_types::NoteType;
-use crate::notes::note_types::{note_type_ext, note_type_from_filename, note_type_has_note_ext};
+use crate::notes::note_types::{note_type_from_filename, note_type_has_note_ext};
 use crate::notes::notes::{
     mkdir_with_parents, notes_mgr_with, notes_refresh, notes_root_dir, notes_save, notes_select_path, notes_selected,
     notes_trash_dir, notes_update_open_editors, Selected,
 };
 use crate::notes::notes_dialogs::{notes_confirm, notes_notice, notes_prompt_note, notes_prompt_notebook};
-use crate::notes::notes_store::{notes_store_find_path, NoteItem, NotebookItem, NotesManager, TrashNoteItem};
+use crate::notes::notes_store::{NoteItem, NotebookItem, NotesManager, TrashNoteItem};
 use crate::preview::preview_state;
 use crate::preview::viewer_text::load_file_content;
 
 pub(crate) use crate::notes::notebook_icons::NOTEBOOK_ICON_DEFAULT;
 
-/// The index of the notebook at path
-fn notebook_at(mgr: &NotesManager, path: &[u8]) -> Option<usize> {
-    mgr.notebooks.iter().position(|nb| nb.path == path)
+impl NotesManager {
+    /// The index of the notebook at path
+    fn notebook_at(&self, path: &[u8]) -> Option<usize> {
+        self.notebooks.iter().position(|nb| nb.path == path)
+    }
 }
 
 /// The notebook path and a copy of the note at path
 fn note_copy(app: App, path: &[u8]) -> Option<(Vec<u8>, NoteItem)> {
     notes_mgr_with(app, |mgr| {
-        let (i, j) = notes_store_find_path(mgr, path)?;
+        let (i, j) = mgr.find_path(path)?;
         Some((mgr.notebooks[i].path.clone(), (*mgr.notebooks[i].notes[j]).clone()))
     })
     .flatten()
@@ -40,7 +42,7 @@ fn note_copy(app: App, path: &[u8]) -> Option<(Vec<u8>, NoteItem)> {
 /// Change the note at path in place
 fn note_change(app: App, path: &[u8], change: impl FnOnce(&mut NoteItem)) {
     notes_mgr_with(app, |mgr| {
-        if let Some((i, j)) = notes_store_find_path(mgr, path) {
+        if let Some((i, j)) = mgr.find_path(path) {
             change(&mut mgr.notebooks[i].notes[j]);
         }
     });
@@ -48,40 +50,33 @@ fn note_change(app: App, path: &[u8], change: impl FnOnce(&mut NoteItem)) {
 
 /// A copy of the notebook at path
 fn notebook_copy(app: App, path: &[u8]) -> Option<NotebookItem> {
-    notes_mgr_with(app, |mgr| notebook_at(mgr, path).map(|i| (*mgr.notebooks[i]).clone())).flatten()
+    notes_mgr_with(app, |mgr| mgr.notebook_at(path).map(|i| (*mgr.notebooks[i]).clone())).flatten()
 }
 
 /// The path of the notebook the selection is in, else of the first one
 fn selected_notebook(app: App, sel: &Selected) -> Option<Vec<u8>> {
     match sel {
         Selected::Notebook(nb) | Selected::Note { nb, .. } => Some(nb.clone()),
-        _ => notes_mgr_with(app, |mgr| first_notebook(mgr)).flatten(),
+        _ => notes_mgr_with(app, |mgr| mgr.first_notebook()).flatten(),
     }
 }
 
-/// nb added last to the notebooks of mgr; its path
-fn push_notebook(mgr: &mut NotesManager, nb: Box<NotebookItem>) -> Vec<u8> {
-    let path = nb.path.clone();
-    mgr.notebooks.push(nb);
-    path
-}
-
-/// dir/name, as g_build_filename()
-fn build2(dir: &[u8], name: &[u8]) -> Vec<u8> {
-    crate::glib::build_filename(dir, name)
-}
-
-fn path_of(b: &[u8]) -> std::path::PathBuf {
-    crate::glib::path_from_bytes(b)
+impl NotesManager {
+    /// nb added last to the notebooks of mgr; its path
+    fn push_notebook(&mut self, nb: Box<NotebookItem>) -> Vec<u8> {
+        let path = nb.path.clone();
+        self.notebooks.push(nb);
+        path
+    }
 }
 
 fn exists(path: &[u8]) -> bool {
-    path_of(path).exists()
+    crate::glib::path_from_bytes(path).exists()
 }
 
 /// g_rename(): true when done
 fn rename(from: &[u8], to: &[u8]) -> bool {
-    std::fs::rename(path_of(from), path_of(to)).is_ok()
+    std::fs::rename(crate::glib::path_from_bytes(from), crate::glib::path_from_bytes(to)).is_ok()
 }
 
 fn now() -> i64 {
@@ -95,7 +90,7 @@ fn concat(parts: &[&[u8]]) -> Vec<u8> {
 
 /// The file name of a note: title then the extension of its type
 fn note_filename(title: &[u8], type_: NoteType) -> Vec<u8> {
-    concat(&[title, note_type_ext(type_).as_bytes()])
+    concat(&[title, type_.ext().as_bytes()])
 }
 
 /// The file name of a note moved to the trash at time
@@ -106,13 +101,13 @@ fn trash_filename(filename: &[u8]) -> Vec<u8> {
 /// A free file name "title.ext", else "title (2).ext"... in dir; the
 /// file name and the path
 fn free_note_name(dir: &[u8], title: &[u8], type_: NoteType) -> (Vec<u8>, Vec<u8>) {
-    let ext = note_type_ext(type_).as_bytes();
+    let ext = type_.ext().as_bytes();
     let mut filename = note_filename(title, type_);
-    let mut path = build2(dir, &filename);
+    let mut path = crate::glib::build_filename(dir, &filename);
     let mut counter = 2;
     while exists(&path) {
         filename = concat(&[title, format!(" ({counter})").as_bytes(), ext]);
-        path = build2(dir, &filename);
+        path = crate::glib::build_filename(dir, &filename);
         counter += 1;
     }
     (filename, path)
@@ -122,42 +117,45 @@ fn free_note_name(dir: &[u8], title: &[u8], type_: NoteType) -> (Vec<u8>, Vec<u8
 /* User Actions                                                              */
 /* ------------------------------------------------------------------------- */
 
-/// Initial content of a new note
-fn note_starter(type_: NoteType, title: &[u8]) -> Vec<u8> {
-    if type_ == NoteType::Markdown {
-        concat(&[b"# ", title,
+impl NoteType {
+    /// Initial content of a new note
+    fn starter(self, title: &[u8]) -> Vec<u8> {
+        if self == NoteType::Markdown {
+            concat(&[b"# ", title,
                  b"\n\nMarkdown note supporting **bold**, *italic*, lists, tables, and images.\n\n- [ ] Task 1\n- [ ] Task 2\n"])
-    } else if type_ == NoteType::Org {
-        let date = crate::glib::format_local_time(now(), "%Y-%m-%d").unwrap_or_else(|| b"2026-10-28".to_vec());
-        concat(&[b"#+TITLE: ", title, b"\n#+DATE: <", &date, b">\n\n* TODO Welcome to Org-mode!\n  SCHEDULED: <", &date,
+        } else if self == NoteType::Org {
+            let date = crate::glib::format_local_time(now(), "%Y-%m-%d").unwrap_or_else(|| b"2026-10-28".to_vec());
+            concat(&[b"#+TITLE: ", title, b"\n#+DATE: <", &date, b">\n\n* TODO Welcome to Org-mode!\n  SCHEDULED: <", &date,
                  b">\n  - [ ] First task\n  - [ ] Second task\n\n* Notes\n  Org-mode supports *bold*, /italic/, =code=, tables, and folding.\n"])
-    } else {
-        Vec::new()
+        } else {
+            Vec::new()
+        }
     }
-}
 
-/// Write a new note: a file, or the directory of a Canvas
-fn note_create_on_disk(type_: NoteType, path: &[u8], title: &[u8]) -> bool {
-    if type_ == NoteType::Canvas {
-        return CanvasDoc::create(&path_of(path), Some(&String::from_utf8_lossy(title))).is_ok();
+    /// Write a new note: a file, or the directory of a Canvas
+    fn create_on_disk(self, path: &[u8], title: &[u8]) -> bool {
+        if self == NoteType::Canvas {
+            return CanvasDoc::create(&crate::glib::path_from_bytes(path), Some(&String::from_utf8_lossy(title)))
+                .is_ok();
+        }
+        gtk4::glib::file_set_contents(crate::glib::path_from_bytes(path), &self.starter(title)).is_ok()
     }
-    gtk4::glib::file_set_contents(path_of(path), &note_starter(type_, title)).is_ok()
 }
 
 /// Delete a note for good (from the trash)
 fn note_delete_on_disk(app: App, type_: NoteType, path: &[u8]) {
     if type_ == NoteType::Canvas {
         canvas_view_close_path(app, path);
-        CanvasDoc::delete(&path_of(path));
+        CanvasDoc::delete(&crate::glib::path_from_bytes(path));
     } else {
-        let _ = std::fs::remove_file(path_of(path));
+        let _ = std::fs::remove_file(crate::glib::path_from_bytes(path));
     }
 }
 
 /// Edit a note: an editor tab, or the Canvas page
 fn open_note(app: App, type_: NoteType, name: &[u8], title: &str, path: &[u8]) {
     if type_ == NoteType::Canvas {
-        canvas_view_open_dir(app, &path_of(path), Some(title));
+        canvas_view_open_dir(app, &crate::glib::path_from_bytes(path), Some(title));
     } else {
         editor_open(app, name, path);
     }
@@ -168,9 +166,9 @@ fn open_note(app: App, type_: NoteType, name: &[u8], title: &str, path: &[u8]) {
 fn create_note(app: App, nb_path: &[u8], title: &[u8], type_: NoteType) -> Vec<u8> {
     {
         let (filename, file_path) = free_note_name(nb_path, title, type_);
-        note_create_on_disk(type_, &file_path, title);
+        type_.create_on_disk(&file_path, title);
         notes_mgr_with(app, |mgr| {
-            if let Some(i) = notebook_at(mgr, nb_path) {
+            if let Some(i) = mgr.notebook_at(nb_path) {
                 let nb = &mut mgr.notebooks[i];
                 nb.notes.push(NoteItem::new(&filename, title, &file_path, type_));
                 nb.expanded = true;
@@ -181,15 +179,17 @@ fn create_note(app: App, nb_path: &[u8], title: &[u8], type_: NoteType) -> Vec<u
     }
 }
 
-fn first_notebook(mgr: &NotesManager) -> Option<Vec<u8>> {
-    mgr.notebooks.first().map(|nb| nb.path.clone())
-}
+impl NotesManager {
+    fn first_notebook(&self) -> Option<Vec<u8>> {
+        self.notebooks.first().map(|nb| nb.path.clone())
+    }
 
-/// "Untitled-<n>" with the next note number
-fn untitled(mgr: &mut NotesManager) -> Vec<u8> {
-    let id = mgr.next_note_id;
-    mgr.next_note_id += 1;
-    crate::glib::printf_u(tr_static("Untitled-%d"), &[id as u32])
+    /// "Untitled-<n>" with the next note number
+    fn untitled(&mut self) -> Vec<u8> {
+        let id = self.next_note_id;
+        self.next_note_id += 1;
+        crate::glib::printf_u(tr_static("Untitled-%d"), &[id as u32])
+    }
 }
 
 pub fn notes_new_note(app: App) {
@@ -198,7 +198,7 @@ pub fn notes_new_note(app: App) {
     }
 
     let Some(target_nb) = selected_notebook(app, &notes_selected(app)) else { return };
-    let Some(default_title) = notes_mgr_with(app, |mgr| crate::glib::lossy(&untitled(mgr))) else { return };
+    let Some(default_title) = notes_mgr_with(app, |mgr| crate::glib::lossy(&mgr.untitled())) else { return };
     let Some((title, type_)) = notes_prompt_note(
         app.window.get().as_ref(),
         tr_static("New Note"),
@@ -228,23 +228,26 @@ pub fn notes_new_canvas(app: App) -> Option<gtk4::Widget> {
     notes_mgr_with(app, |_| ())?;
     let selected = selected_notebook(app, &notes_selected(app));
     let (nb_path, title) = notes_mgr_with(app, |mgr| {
-        let nb_path = selected.unwrap_or_else(|| notes_ensure_notebook(mgr, b"General"));
-        (nb_path, untitled(mgr))
+        let nb_path = selected.unwrap_or_else(|| mgr.ensure_notebook(b"General"));
+        (nb_path, mgr.untitled())
     })?;
     let file_path = create_note(app, &nb_path, &title, NoteType::Canvas);
-    let page = canvas_view_open_dir(app, &path_of(&file_path), Some(&String::from_utf8_lossy(&title)));
+    let page =
+        canvas_view_open_dir(app, &crate::glib::path_from_bytes(&file_path), Some(&String::from_utf8_lossy(&title)));
     notes_refresh(app);
     page
 }
 
-/// Path of the notebook named `name`, created when missing
-fn notes_ensure_notebook(mgr: &mut NotesManager, name: &[u8]) -> Vec<u8> {
-    if let Some(nb) = mgr.notebooks.iter().find(|nb| nb.name == name) {
-        return nb.path.clone();
+impl NotesManager {
+    /// Path of the notebook named `name`, created when missing
+    fn ensure_notebook(&mut self, name: &[u8]) -> Vec<u8> {
+        if let Some(nb) = self.notebooks.iter().find(|nb| nb.name == name) {
+            return nb.path.clone();
+        }
+        let dir_path = crate::glib::build_filename(&notes_root_dir(), name);
+        mkdir_with_parents(&dir_path);
+        self.push_notebook(NotebookItem::new(name, Some(NOTEBOOK_ICON_DEFAULT.as_bytes()), &dir_path))
     }
-    let dir_path = build2(&notes_root_dir(), name);
-    mkdir_with_parents(&dir_path);
-    push_notebook(mgr, NotebookItem::new(name, Some(NOTEBOOK_ICON_DEFAULT.as_bytes()), &dir_path))
 }
 
 /// A notebook or note name: not empty, no '/', not hidden
@@ -255,60 +258,62 @@ fn notes_valid_name(name: &[u8]) -> bool {
 /// The path of the note spec ("[notebook/]name"), created when missing;
 /// None when invalid
 pub fn notes_find_or_create(app: App, spec: &[u8]) -> Option<Vec<u8>> {
-    let (path, created) = notes_mgr_with(app, |mgr| find_or_create(mgr, spec)).flatten()?;
+    let (path, created) = notes_mgr_with(app, |mgr| mgr.find_or_create(spec)).flatten()?;
     if created {
         notes_save(app);
     }
     Some(path)
 }
 
-/// notes_find_or_create() on the manager: the note's path and whether it
-/// was made; None when spec is invalid or the file cannot be made
-fn find_or_create(mgr: &mut NotesManager, spec: &[u8]) -> Option<(Vec<u8>, bool)> {
-    let (nb_name, name) = match spec.iter().position(|&c| c == b'/') {
-        Some(i) => (Some(&spec[..i]), &spec[i + 1..]),
-        None => (None, spec),
-    };
-    if nb_name.is_some_and(|n| !notes_valid_name(n)) || !notes_valid_name(name) {
-        return None;
-    }
-
-    // A note extension (.org, .md, .txt...) chooses the file; otherwise the title does
-    let ext_len = file_extension(name).len();
-    let by_filename = note_type_has_note_ext(name);
-
-    for nb in mgr.notebooks.iter_mut() {
-        if nb_name.is_some_and(|n| nb.name != n) {
-            continue;
+impl NotesManager {
+    /// notes_find_or_create() on the manager: the note's path and whether it
+    /// was made; None when spec is invalid or the file cannot be made
+    fn find_or_create(&mut self, spec: &[u8]) -> Option<(Vec<u8>, bool)> {
+        let (nb_name, name) = match spec.iter().position(|&c| c == b'/') {
+            Some(i) => (Some(&spec[..i]), &spec[i + 1..]),
+            None => (None, spec),
+        };
+        if nb_name.is_some_and(|n| !notes_valid_name(n)) || !notes_valid_name(name) {
+            return None;
         }
-        let found = nb.notes.iter().find(|note| if by_filename { &note.filename } else { &note.title } == name);
-        if let Some(note) = found {
-            let path = note.path.clone();
-            nb.expanded = true;
-            return Some((path, false));
+
+        // A note extension (.org, .md, .txt...) chooses the file; otherwise the title does
+        let ext_len = file_extension(name).len();
+        let by_filename = note_type_has_note_ext(name);
+
+        for nb in self.notebooks.iter_mut() {
+            if nb_name.is_some_and(|n| nb.name != n) {
+                continue;
+            }
+            let found = nb.notes.iter().find(|note| if by_filename { &note.filename } else { &note.title } == name);
+            if let Some(note) = found {
+                let path = note.path.clone();
+                nb.expanded = true;
+                return Some((path, false));
+            }
         }
-    }
 
-    // Not found: create it, in the named notebook or the first one
-    let nb_path = match nb_name {
-        Some(n) => notes_ensure_notebook(mgr, n),
-        None => first_notebook(mgr).unwrap_or_else(|| notes_ensure_notebook(mgr, b"General")),
-    };
+        // Not found: create it, in the named notebook or the first one
+        let nb_path = match nb_name {
+            Some(n) => self.ensure_notebook(n),
+            None => self.first_notebook().unwrap_or_else(|| self.ensure_notebook(b"General")),
+        };
 
-    let (title, filename, type_) = if by_filename {
-        (&name[..name.len() - ext_len - 1], name.to_vec(), note_type_from_filename(name))
-    } else {
-        (name, note_filename(name, NoteType::Markdown), NoteType::Markdown)
-    };
-    let i = notebook_at(mgr, &nb_path)?;
-    let nb = &mut mgr.notebooks[i];
-    let file_path = build2(&nb.path, &filename);
-    if !exists(&file_path) && !note_create_on_disk(type_, &file_path, title) {
-        return None;
+        let (title, filename, type_) = if by_filename {
+            (&name[..name.len() - ext_len - 1], name.to_vec(), note_type_from_filename(name))
+        } else {
+            (name, note_filename(name, NoteType::Markdown), NoteType::Markdown)
+        };
+        let i = self.notebook_at(&nb_path)?;
+        let nb = &mut self.notebooks[i];
+        let file_path = crate::glib::build_filename(&nb.path, &filename);
+        if !exists(&file_path) && !type_.create_on_disk(&file_path, title) {
+            return None;
+        }
+        nb.notes.push(NoteItem::new(&filename, title, &file_path, type_));
+        nb.expanded = true;
+        Some((file_path, true))
     }
-    nb.notes.push(NoteItem::new(&filename, title, &file_path, type_));
-    nb.expanded = true;
-    Some((file_path, true))
 }
 
 pub fn notes_new_notebook(app: App) {
@@ -326,7 +331,7 @@ pub fn notes_new_notebook(app: App) {
         return;
     };
 
-    let dir_path = build2(&notes_root_dir(), name.as_bytes());
+    let dir_path = crate::glib::build_filename(&notes_root_dir(), name.as_bytes());
     if exists(&dir_path) {
         notes_notice(
             app,
@@ -337,7 +342,7 @@ pub fn notes_new_notebook(app: App) {
     }
     mkdir_with_parents(&dir_path);
     notes_mgr_with(app, |mgr| {
-        push_notebook(mgr, NotebookItem::new(name.as_bytes(), Some(icon.as_bytes()), &dir_path));
+        mgr.push_notebook(NotebookItem::new(name.as_bytes(), Some(icon.as_bytes()), &dir_path));
     });
 
     notes_save(app);
@@ -365,7 +370,7 @@ pub fn notes_convert_selected_type(app: App, target_type: NoteType) {
         }
 
         let new_filename = note_filename(&note.title, target_type);
-        let new_path = build2(&nb_path, &new_filename);
+        let new_path = crate::glib::build_filename(&nb_path, &new_filename);
 
         if exists(&new_path) && new_path != note.path {
             notes_notice(
@@ -400,7 +405,7 @@ pub fn notes_export_selected_markdown(app: App) {
             return;
         }
         canvas_view_save(app); // the last changes too
-        let path = match CanvasDoc::export_markdown(&path_of(&note.path)) {
+        let path = match CanvasDoc::export_markdown(&crate::glib::path_from_bytes(&note.path)) {
             Ok(path) => crate::glib::path_bytes(&path).into_owned(),
             Err(error) => {
                 notes_notice(app, tr_static("Export Failed"), error.message().as_bytes());
@@ -411,7 +416,7 @@ pub fn notes_export_selected_markdown(app: App) {
         let title = &filename[..filename.len().saturating_sub(".md".len())];
         let md = NoteItem::new(&filename, title, &path, NoteType::Markdown);
         notes_mgr_with(app, |mgr| {
-            if let Some((i, j)) = notes_store_find_path(mgr, &note_path) {
+            if let Some((i, j)) = mgr.find_path(&note_path) {
                 mgr.notebooks[i].notes.insert(j + 1, md); // after the note
             }
         });
@@ -457,7 +462,7 @@ fn notes_edit_note(app: App, note_path: &[u8], focus_notebook: bool) {
     }
 
     let new_filename = note_filename(new_title.as_bytes(), new_type);
-    let new_path = build2(dest_path, &new_filename);
+    let new_path = crate::glib::build_filename(dest_path, &new_filename);
 
     if exists(&new_path) && new_path != note.path {
         let message = if nb_changed {
@@ -482,10 +487,10 @@ fn notes_edit_note(app: App, note_path: &[u8], focus_notebook: bool) {
     note.type_ = new_type;
 
     notes_mgr_with(app, |mgr| {
-        let Some((i, j)) = notes_store_find_path(mgr, note_path) else { return };
+        let Some((i, j)) = mgr.find_path(note_path) else { return };
         *mgr.notebooks[i].notes[j] = note.clone();
         if nb_changed {
-            let Some(d) = notebook_at(mgr, dest_path) else { return };
+            let Some(d) = mgr.notebook_at(dest_path) else { return };
             let moved = mgr.notebooks[i].notes.remove(j);
             mgr.notebooks[d].notes.push(moved);
             mgr.notebooks[d].expanded = true;
@@ -522,7 +527,7 @@ fn notes_edit_notebook(app: App, nb_path: &[u8]) {
 
     let mut new_dir = None;
     if name_changed {
-        let dir = build2(&notes_root_dir(), new_name.as_bytes());
+        let dir = crate::glib::build_filename(&notes_root_dir(), new_name.as_bytes());
         if exists(&dir) {
             notes_notice(
                 app,
@@ -540,14 +545,14 @@ fn notes_edit_notebook(app: App, nb_path: &[u8]) {
         new_dir = Some(dir);
     }
     notes_mgr_with(app, |mgr| {
-        let Some(i) = notebook_at(mgr, nb_path) else { return };
+        let Some(i) = mgr.notebook_at(nb_path) else { return };
         let nb = &mut mgr.notebooks[i];
         if let Some(dir) = new_dir {
             nb.name = new_name.as_bytes().to_vec();
             nb.path = dir;
             // Update paths of all notes inside
             for n in nb.notes.iter_mut() {
-                n.path = build2(&nb.path, &n.filename);
+                n.path = crate::glib::build_filename(&nb.path, &n.filename);
             }
         }
         if icon_changed {
@@ -598,14 +603,14 @@ fn trash_note(app: App, path: &[u8]) {
     let Some((nb_path, n)) = note_copy(app, path) else { return };
     let Some(nb) = notebook_copy(app, &nb_path) else { return };
     let t_filename = trash_filename(&n.filename);
-    let t_path = build2(&notes_trash_dir(), &t_filename);
+    let t_path = crate::glib::build_filename(&notes_trash_dir(), &t_filename);
 
     canvas_view_close_path(app, &n.path);
     if rename(&n.path, &t_path) {
         let item = TrashNoteItem::new(&t_filename, &n.title, &t_path, &nb.name, now(), n.type_);
         notes_mgr_with(app, |mgr| {
             mgr.trash.push(item);
-            if let Some((i, j)) = notes_store_find_path(mgr, path) {
+            if let Some((i, j)) = mgr.find_path(path) {
                 mgr.notebooks[i].notes.remove(j);
             }
         });
@@ -636,16 +641,16 @@ fn trash_notebook(app: App, path: &[u8]) {
     let mut trashed = Vec::new();
     for n in nb.notes.iter() {
         let t_filename = trash_filename(&n.filename);
-        let t_path = build2(&trash_dir, &t_filename);
+        let t_path = crate::glib::build_filename(&trash_dir, &t_filename);
         if rename(&n.path, &t_path) {
             trashed.push(TrashNoteItem::new(&t_filename, &n.title, &t_path, &nb.name, now(), n.type_));
         }
     }
 
-    let _ = std::fs::remove_dir(path_of(path));
+    let _ = std::fs::remove_dir(crate::glib::path_from_bytes(path));
     notes_mgr_with(app, |mgr| {
         mgr.trash.append(&mut trashed);
-        if let Some(i) = notebook_at(mgr, path) {
+        if let Some(i) = mgr.notebook_at(path) {
             mgr.notebooks.remove(i);
         }
     });
@@ -678,7 +683,7 @@ fn delete_trashed(app: App, path: &[u8]) {
 pub fn notes_restore_selected(app: App) {
     {
         let Selected::TrashNote(path) = notes_selected(app) else { return };
-        let Some(Some(target_path)) = notes_mgr_with(app, |mgr| restore(mgr, &path)) else { return };
+        let Some(Some(target_path)) = notes_mgr_with(app, |mgr| mgr.restore(&path)) else { return };
 
         notes_save(app);
         notes_refresh(app);
@@ -687,36 +692,38 @@ pub fn notes_restore_selected(app: App) {
     }
 }
 
-/// Put the note of the Trash at path back in a notebook; its new path
-fn restore(mgr: &mut NotesManager, path: &[u8]) -> Option<Vec<u8>> {
-    let at = mgr.trash.iter().position(|t| t.path == path)?;
-    let t = (*mgr.trash[at]).clone();
+impl NotesManager {
+    /// Put the note of the Trash at path back in a notebook; its new path
+    fn restore(&mut self, path: &[u8]) -> Option<Vec<u8>> {
+        let at = self.trash.iter().position(|t| t.path == path)?;
+        let t = (*self.trash[at]).clone();
 
-    // Find target notebook to restore into
-    let dest = mgr
-        .notebooks
-        .iter()
-        .find(|nb| nb.name == t.original_nb)
-        .map(|nb| nb.path.clone())
-        .or_else(|| first_notebook(mgr));
-    let dest = dest.unwrap_or_else(|| {
-        // Recreate original notebook if none exist
-        let nb_name = &t.original_nb;
-        let nb_path = build2(&notes_root_dir(), nb_name);
-        mkdir_with_parents(&nb_path);
-        push_notebook(mgr, NotebookItem::new(nb_name, Some(NOTEBOOK_ICON_DEFAULT.as_bytes()), &nb_path))
-    });
-    let i = notebook_at(mgr, &dest)?;
+        // Find target notebook to restore into
+        let dest = self
+            .notebooks
+            .iter()
+            .find(|nb| nb.name == t.original_nb)
+            .map(|nb| nb.path.clone())
+            .or_else(|| self.first_notebook());
+        let dest = dest.unwrap_or_else(|| {
+            // Recreate original notebook if none exist
+            let nb_name = &t.original_nb;
+            let nb_path = crate::glib::build_filename(&notes_root_dir(), nb_name);
+            mkdir_with_parents(&nb_path);
+            self.push_notebook(NotebookItem::new(nb_name, Some(NOTEBOOK_ICON_DEFAULT.as_bytes()), &nb_path))
+        });
+        let i = self.notebook_at(&dest)?;
 
-    let (note_filename, target_path) = free_note_name(&dest, &t.title, t.type_);
-    if !rename(&t.path, &target_path) {
-        return None;
+        let (note_filename, target_path) = free_note_name(&dest, &t.title, t.type_);
+        if !rename(&t.path, &target_path) {
+            return None;
+        }
+        let nb = &mut self.notebooks[i];
+        nb.notes.push(NoteItem::new(&note_filename, &t.title, &target_path, t.type_));
+        nb.expanded = true;
+        self.trash.remove(at);
+        Some(target_path)
     }
-    let nb = &mut mgr.notebooks[i];
-    nb.notes.push(NoteItem::new(&note_filename, &t.title, &target_path, t.type_));
-    nb.expanded = true;
-    mgr.trash.remove(at);
-    Some(target_path)
 }
 
 pub fn notes_empty_trash(app: App) {
@@ -764,10 +771,11 @@ pub fn notes_move_reorder(app: App, delta: i32) {
         let sel = notes_selected(app);
         let swapped = notes_mgr_with(app, |mgr| {
             let swapped = match &sel {
-                Selected::Note { path, .. } => notes_store_find_path(mgr, path)
-                    .is_some_and(|(i, j)| swap_item(&mut mgr.notebooks[i].notes, j, delta)),
+                Selected::Note { path, .. } => {
+                    mgr.find_path(path).is_some_and(|(i, j)| swap_item(&mut mgr.notebooks[i].notes, j, delta))
+                }
                 Selected::Notebook(path) => {
-                    notebook_at(mgr, path).is_some_and(|i| swap_item(&mut mgr.notebooks, i, delta))
+                    mgr.notebook_at(path).is_some_and(|i| swap_item(&mut mgr.notebooks, i, delta))
                 }
                 _ => false,
             };
