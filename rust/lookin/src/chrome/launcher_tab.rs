@@ -146,10 +146,12 @@ fn app_of_id(id: &str) -> Option<&'static LauncherApp> {
     APPS.iter().find(|a| a.id.as_bytes() == id.as_bytes())
 }
 
-fn app_available(a: &LauncherApp) -> bool {
-    match a.kind {
-        LaunchKind::Web => browser_available(),
-        _ => true,
+impl LauncherApp {
+    fn is_available(&self) -> bool {
+        match self.kind {
+            LaunchKind::Web => browser_available(),
+            _ => true,
+        }
     }
 }
 
@@ -182,73 +184,77 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
     page.ancestor(gtk::Notebook::static_type()).and_downcast::<gtk::Notebook>()
 }
 
-/// Take the page out of its notebook; give_back: the focus goes where it
-/// was before the tab (Ctrl+W), else it is left to the tab opened instead
-fn close_page(lt: &LauncherTab, give_back: bool) {
-    let app = lt.app;
-    let Some(page) = lt.page.upgrade() else { return };
-    if notebook_of(&page).is_none() {
-        return;
-    }
-    let root = page.root();
-    let focus = root.as_ref().and_then(|r| r.focus());
-    let back = if give_back { focus_route::return_target(app, &page) } else { None };
-    if let (Some(root), Some(_)) = (&root, focus.filter(|f| f.is_ancestor(&page))) {
-        root.set_focus(None::<&gtk::Widget>);
-    }
-    take_out_page(app, &page); // an editor notebook left empty goes
-    if give_back {
-        focus_route::return_focus(app, back, &page);
+impl LauncherTab {
+    /// Take the page out of its notebook; give_back: the focus goes where it
+    /// was before the tab (Ctrl+W), else it is left to the tab opened instead
+    fn close_page(&self, give_back: bool) {
+        let app = self.app;
+        let Some(page) = self.page.upgrade() else { return };
+        if notebook_of(&page).is_none() {
+            return;
+        }
+        let root = page.root();
+        let focus = root.as_ref().and_then(|r| r.focus());
+        let back = if give_back { focus_route::return_target(app, &page) } else { None };
+        if let (Some(root), Some(_)) = (&root, focus.filter(|f| f.is_ancestor(&page))) {
+            root.set_focus(None::<&gtk::Widget>);
+        }
+        take_out_page(app, &page); // an editor notebook left empty goes
+        if give_back {
+            focus_route::return_focus(app, back, &page);
+        }
     }
 }
 
 // --- Opening an application ---
 
-fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
-    let Some(a) = a.filter(|a| app_available(a)) else { return };
-    let app = lt.app;
-    let Some(page) = lt.page.upgrade() else { return };
-    let Some(nb) = notebook_of(&page) else { return };
-    let at = nb.page_num(&page);
-    match a.kind {
-        LaunchKind::Web => browser_new_tab_in(app, Some(&nb)),
-        LaunchKind::Jupyter => ipynb_tab_new_untitled(app, &nb),
-        LaunchKind::Canvas => {
-            if let Some(canvas) = notes_new_canvas(app) {
-                move_page(app, &canvas, &nb, -1);
+impl LauncherTab {
+    fn open_app(&self, a: Option<&LauncherApp>) {
+        let Some(a) = a.filter(|a| a.is_available()) else { return };
+        let app = self.app;
+        let Some(page) = self.page.upgrade() else { return };
+        let Some(nb) = notebook_of(&page) else { return };
+        let at = nb.page_num(&page);
+        match a.kind {
+            LaunchKind::Web => browser_new_tab_in(app, Some(&nb)),
+            LaunchKind::Jupyter => ipynb_tab_new_untitled(app, &nb),
+            LaunchKind::Canvas => {
+                if let Some(canvas) = notes_new_canvas(app) {
+                    move_page(app, &canvas, &nb, -1);
+                }
+            }
+            LaunchKind::Org => {
+                open_untitled(app, Some(&nb), EditorMode::Orgmode, None);
+            }
+            LaunchKind::Markdown => {
+                open_untitled(app, Some(&nb), app.default_editor_mode.get(), Some(b".md"));
+            }
+            LaunchKind::Vim => {
+                open_untitled(app, Some(&nb), EditorMode::Vim, None);
+            }
+            LaunchKind::Emacs => {
+                open_untitled(app, Some(&nb), EditorMode::Emacs, None);
+            }
+            LaunchKind::Notepad => {
+                open_untitled(app, Some(&nb), EditorMode::Notepad, None);
             }
         }
-        LaunchKind::Org => {
-            open_untitled(app, Some(&nb), EditorMode::Orgmode, None);
+        // The new tab takes the place of this one
+        let opened = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))).filter(|o| *o != page); // else nothing opened
+        if let (Some(opened), Some(at)) = (&opened, at) {
+            nb.reorder_child(opened, Some(at));
         }
-        LaunchKind::Markdown => {
-            open_untitled(app, Some(&nb), app.default_editor_mode.get(), Some(b".md"));
-        }
-        LaunchKind::Vim => {
-            open_untitled(app, Some(&nb), EditorMode::Vim, None);
-        }
-        LaunchKind::Emacs => {
-            open_untitled(app, Some(&nb), EditorMode::Emacs, None);
-        }
-        LaunchKind::Notepad => {
-            open_untitled(app, Some(&nb), EditorMode::Notepad, None);
+        self.close_page(false);
+        if let Some(opened) = opened {
+            if opened.root().is_some_and(|r| r.focus().is_none()) {
+                opened.child_focus(gtk::DirectionType::TabForward);
+            }
         }
     }
-    // The new tab takes the place of this one
-    let opened = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))).filter(|o| *o != page); // else nothing opened
-    if let (Some(opened), Some(at)) = (&opened, at) {
-        nb.reorder_child(opened, Some(at));
-    }
-    close_page(lt, false);
-    if let Some(opened) = opened {
-        if opened.root().is_some_and(|r| r.focus().is_none()) {
-            opened.child_focus(gtk::DirectionType::TabForward);
-        }
-    }
-}
 
-fn open_selected(lt: &LauncherTab) {
-    open_app(lt, app_of_item(lt.sel.selected_item()));
+    fn open_selected(&self) {
+        self.open_app(app_of_item(self.sel.selected_item()));
+    }
 }
 
 // --- The list ---
@@ -264,49 +270,53 @@ fn filter_matches(query: &RefCell<Option<String>>, item: &glib::Object) -> bool 
     contains_folded(&gettext_of(a.label), q) || contains_folded(&gettext_of(a.desc), q) || contains_folded(a.id, q)
 }
 
-fn on_search_changed(lt: &LauncherTab, entry: &gtk::SearchEntry) {
-    // g_strstrip(): ASCII spaces at both ends
-    let text = entry.text();
-    let stripped = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
-    let query = (!stripped.is_empty())
-        .then(|| String::from_utf8_lossy(&crate::glib::casefold(stripped.as_bytes())).into_owned());
-    lt.query.replace(query);
-    lt.filter.changed(gtk::FilterChange::Different);
-    let n = lt.sel.n_items();
-    lt.empty.set_visible(n == 0);
-    if n > 0 {
-        lt.sel.set_selected(0);
-        lt.list.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+impl LauncherTab {
+    fn on_search_changed(&self, entry: &gtk::SearchEntry) {
+        // g_strstrip(): ASCII spaces at both ends
+        let text = entry.text();
+        let stripped = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
+        let query = (!stripped.is_empty())
+            .then(|| String::from_utf8_lossy(&crate::glib::casefold(stripped.as_bytes())).into_owned());
+        self.query.replace(query);
+        self.filter.changed(gtk::FilterChange::Different);
+        let n = self.sel.n_items();
+        self.empty.set_visible(n == 0);
+        if n > 0 {
+            self.sel.set_selected(0);
+            self.list.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+        }
     }
-}
 
-/// Up / Down / Page Up / Page Down from the search field move in the list,
-/// Escape closes the tab
-fn on_entry_key(lt: &LauncherTab, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
-    if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK) {
-        return false;
+    /// Up / Down / Page Up / Page Down from the search field move in the list,
+    /// Escape closes the tab
+    fn on_entry_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+        if state
+            .intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK)
+        {
+            return false;
+        }
+        if keyval == gdk::Key::Escape {
+            self.close_page(true);
+            return true;
+        }
+        let step: i32 = match keyval {
+            gdk::Key::Down | gdk::Key::KP_Down => 1,
+            gdk::Key::Up | gdk::Key::KP_Up => -1,
+            gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 5,
+            gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -5,
+            _ => return false,
+        };
+        let n = self.sel.n_items() as i32;
+        if n == 0 {
+            return true;
+        }
+        let sel = self.sel.selected();
+        let pos = if sel == gtk::INVALID_LIST_POSITION { 0 } else { sel as i32 + step };
+        let pos = pos.clamp(0, n - 1) as u32;
+        self.sel.set_selected(pos);
+        self.list.scroll_to(pos, gtk::ListScrollFlags::NONE, None);
+        true
     }
-    if keyval == gdk::Key::Escape {
-        close_page(lt, true);
-        return true;
-    }
-    let step: i32 = match keyval {
-        gdk::Key::Down | gdk::Key::KP_Down => 1,
-        gdk::Key::Up | gdk::Key::KP_Up => -1,
-        gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 5,
-        gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -5,
-        _ => return false,
-    };
-    let n = lt.sel.n_items() as i32;
-    if n == 0 {
-        return true;
-    }
-    let sel = lt.sel.selected();
-    let pos = if sel == gtk::INVALID_LIST_POSITION { 0 } else { sel as i32 + step };
-    let pos = pos.clamp(0, n - 1) as u32;
-    lt.sel.set_selected(pos);
-    lt.list.scroll_to(pos, gtk::ListScrollFlags::NONE, None);
-    true
 }
 
 fn on_row_setup(item: &gtk::ListItem) {
@@ -350,7 +360,7 @@ fn on_row_bind(item: &gtk::ListItem) {
     }
     file_icon.set_visible(a.file_icon.is_some());
     glyph.set_visible(a.file_icon.is_none());
-    let available = app_available(a);
+    let available = a.is_available();
     title.set_text(&gettext_of(a.label));
     let text = match a.missing {
         Some(m) if !available => gettext_of(m),
@@ -439,7 +449,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
         weak,
         move |entry| {
             if let Some(lt) = weak.upgrade() {
-                on_search_changed(&lt, entry);
+                lt.on_search_changed(entry);
             }
         }
     ));
@@ -448,7 +458,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
         weak,
         move |_| {
             if let Some(lt) = weak.upgrade() {
-                open_selected(&lt);
+                lt.open_selected();
             }
         }
     ));
@@ -458,7 +468,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
         #[strong]
         weak,
         move |_, keyval, _, state| {
-            if weak.upgrade().is_some_and(|lt| on_entry_key(&lt, keyval, state)) {
+            if weak.upgrade().is_some_and(|lt| lt.on_entry_key(keyval, state)) {
                 glib::Propagation::Stop
             } else {
                 glib::Propagation::Proceed
@@ -473,7 +483,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
             let Some(lt) = weak.upgrade() else { return };
             // The string list keeps the item
             let a = app_of_item(lt.sel.item(position));
-            open_app(&lt, a);
+            lt.open_app(a);
         }
     ));
     let mclick = gtk::GestureClick::new();
@@ -481,7 +491,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     mclick.connect_released(move |gesture, _, _, _| {
         gesture.set_state(gtk::EventSequenceState::Claimed);
         if let Some(lt) = weak.upgrade() {
-            close_page(&lt, true);
+            lt.close_page(true);
         }
     });
     label.add_controller(mclick);
@@ -509,7 +519,7 @@ pub fn launcher_tab_close_shown(app: App) -> bool {
         }
     }
     let Some(lt) = lt else { return false };
-    close_page(&lt, true);
+    lt.close_page(true);
     true
 }
 

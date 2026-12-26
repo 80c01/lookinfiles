@@ -103,14 +103,6 @@ fn lossy(b: &[u8]) -> String {
 
 // --- The application's raw fields ---
 
-fn emit(app: App, event: AppEvent) {
-    app_emit(app, event);
-}
-
-fn layout_begin(app: App) {
-    app_layout_begin(app);
-}
-
 fn visible(w: &Slot<gtk::Widget>) -> bool {
     w.get().is_some_and(|w| w.get_visible())
 }
@@ -134,10 +126,6 @@ fn grab<W: IsA<gtk::Widget>>(w: &Slot<W>) {
 
 fn editor_shown(app: App) -> bool {
     app.editor_dedicated.get() && visible(&app.editor_box)
-}
-
-fn has_dockable_tabs(app: App) -> bool {
-    editor_has_dockable_tabs(app)
 }
 
 /// remote_path_display() of path (machine:path, not the mount)
@@ -214,10 +202,10 @@ pub fn toggle_files_pill(app: App) {
     if cur && !preview_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
-    layout_begin(app);
+    app_layout_begin(app);
     set_visible(&app.left_vbox, !cur);
     update_path_label(app);
-    emit(app, AppEvent::LayoutRebuilt);
+    app_emit(app, AppEvent::LayoutRebuilt);
     if !cur {
         grab(&app.tree_view);
     } else if preview_vis {
@@ -241,10 +229,10 @@ pub fn toggle_preview_pill(app: App) {
     if cur && !files_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
-    layout_begin(app);
+    app_layout_begin(app);
     set_visible(&app.viewer_box, !cur);
     update_path_label(app);
-    emit(app, AppEvent::LayoutRebuilt);
+    app_emit(app, AppEvent::LayoutRebuilt);
     if !cur {
         minimap_update_visibility(app);
         grab(&app.text_view);
@@ -265,17 +253,17 @@ fn on_term_pill_clicked(app: App) {
         if !files_vis && !preview_vis && !editor_vis {
             return; // keep at least one panel visible
         }
-        layout_begin(app);
+        app_layout_begin(app);
         set_visible(&app.term_scroll, false);
         update_path_label(app);
-        emit(app, AppEvent::LayoutRebuilt);
+        app_emit(app, AppEvent::LayoutRebuilt);
         if files_vis {
             grab(&app.tree_view);
         } else if preview_vis {
             grab(&app.text_view);
         }
     } else {
-        layout_begin(app);
+        app_layout_begin(app);
         set_visible(&app.right_paned, true);
         set_visible(&app.term_scroll, true);
         #[cfg(have_vte)]
@@ -291,7 +279,7 @@ fn on_term_pill_clicked(app: App) {
             }
         }
         update_path_label(app);
-        emit(app, AppEvent::LayoutRebuilt);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
 }
 
@@ -750,7 +738,7 @@ pub fn update_path_label(app: App) {
     }
     if let Some(b) = &t.preview_btn {
         // Editor tabs sharing the panel make it more than a preview
-        if !app.editor_dedicated.get() && has_dockable_tabs(app) {
+        if !app.editor_dedicated.get() && editor_has_dockable_tabs(app) {
             icon_button_content(b, "document-print-preview", Some(tr_static("Main")));
             b.set_tooltip_text(Some(s(tr_static("Show / Hide Main Panel (Preview and Editor Tabs)"))));
         } else {
@@ -761,7 +749,7 @@ pub fn update_path_label(app: App) {
     }
     if let Some(b) = &t.split_btn {
         // Nothing to move or dock without a tab
-        b.set_visible(has_dockable_tabs(app));
+        b.set_visible(editor_has_dockable_tabs(app));
         if app.editor_dedicated.get() {
             b.add_css_class("tab-action-active");
             icon_button_content(b, "view-paged", None);
@@ -774,7 +762,7 @@ pub fn update_path_label(app: App) {
     }
     if let Some(b) = &t.swap_btn {
         // Only while the preview and the editor panel are side by side
-        b.set_visible(preview_vis && editor_vis && has_dockable_tabs(app));
+        b.set_visible(preview_vis && editor_vis && editor_has_dockable_tabs(app));
     }
     if let Some(b) = &t.term_btn {
         let machine = active_machine(app).map(|m| {
@@ -808,8 +796,8 @@ pub fn update_path_label(app: App) {
         git_tab_update(app, app.base_dir.get().as_deref());
     }
 
-    emit(app, AppEvent::StatusChanged);
-    emit(app, AppEvent::LayoutChanged);
+    app_emit(app, AppEvent::StatusChanged);
+    app_emit(app, AppEvent::LayoutChanged);
 }
 
 /// The top bar's row (`app` the application); the three widgets are put in it

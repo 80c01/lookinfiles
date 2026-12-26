@@ -564,97 +564,99 @@ fn apply_editor_mode(app: App, mode: EditorMode) {
     app_emit(app, AppEvent::ChromeChanged);
 }
 
-/// Save the choices and apply those that apply at once
-fn save_settings(p: &Preferences) {
-    let path = settings_store_path();
-    let mut s = settings_store_load(&path);
-    s.editor = choice_selected(&p.mode, &MODES, MODES[0]);
-    s.line_numbers = active(&p.line_numbers);
-    s.wrap = active(&p.wrap);
-    s.update_preview = active(&p.update_preview);
-    s.task_save_first = active(&p.task_save_first);
-    s.latex_on_save = active(&p.latex_on_save);
-    s.tagbar = active(&p.tagbar);
-    s.preview_tagbar = active(&p.preview_tagbar);
-    s.minimap = active(&p.minimap);
-    s.color_column = if p.ruler.is_active() { p.ruler_column.value_as_int() } else { 0 };
-    s.width = p.width.value_as_int();
-    s.height = p.height.value_as_int();
-    s.welcome = active(&p.welcome);
-    s.timer_minutes = p.timer.value_as_int();
-    s.timer_expiry = choice_selected(&p.timer_expiry, &EXPIRIES, TimerExpiry::Restart);
-    s.clock_shown = active(&p.clock_shown);
-    s.clock_12h = p.clock_format.selected() == 1;
-    s.clock_seconds = active(&p.clock_seconds);
-    s.timers_shown = active(&p.timers);
-    s.auto_terminal = choice_selected(&p.auto_terminal, &PANEL_CHOICES, PanelRule::Keep);
-    s.auto_preview = choice_selected(&p.auto_preview, &PANEL_CHOICES, PanelRule::Keep);
-    s.auto_tagbar = choice_selected(&p.auto_tagbar, &PANEL_CHOICES, PanelRule::Keep);
-    s.auto_terminal_place = choice_selected(&p.auto_place, &PLACE_CHOICES, PlaceRule::Keep);
-    // Read at the next launch: the machines connected now keep their transport
-    s.ssh = choice_selected(&p.ssh, &SSH_CHOICES, SshChoice::Auto);
-    if let Err(e) = settings_store_save(&path, &s) {
-        eprintln!("[ Preferences not saved: {} ]", e.message());
-    }
+impl Preferences {
+    /// Save the choices and apply those that apply at once
+    fn save_settings(&self) {
+        let path = settings_store_path();
+        let mut s = settings_store_load(&path);
+        s.editor = choice_selected(&self.mode, &MODES, MODES[0]);
+        s.line_numbers = active(&self.line_numbers);
+        s.wrap = active(&self.wrap);
+        s.update_preview = active(&self.update_preview);
+        s.task_save_first = active(&self.task_save_first);
+        s.latex_on_save = active(&self.latex_on_save);
+        s.tagbar = active(&self.tagbar);
+        s.preview_tagbar = active(&self.preview_tagbar);
+        s.minimap = active(&self.minimap);
+        s.color_column = if self.ruler.is_active() { self.ruler_column.value_as_int() } else { 0 };
+        s.width = self.width.value_as_int();
+        s.height = self.height.value_as_int();
+        s.welcome = active(&self.welcome);
+        s.timer_minutes = self.timer.value_as_int();
+        s.timer_expiry = choice_selected(&self.timer_expiry, &EXPIRIES, TimerExpiry::Restart);
+        s.clock_shown = active(&self.clock_shown);
+        s.clock_12h = self.clock_format.selected() == 1;
+        s.clock_seconds = active(&self.clock_seconds);
+        s.timers_shown = active(&self.timers);
+        s.auto_terminal = choice_selected(&self.auto_terminal, &PANEL_CHOICES, PanelRule::Keep);
+        s.auto_preview = choice_selected(&self.auto_preview, &PANEL_CHOICES, PanelRule::Keep);
+        s.auto_tagbar = choice_selected(&self.auto_tagbar, &PANEL_CHOICES, PanelRule::Keep);
+        s.auto_terminal_place = choice_selected(&self.auto_place, &PLACE_CHOICES, PlaceRule::Keep);
+        // Read at the next launch: the machines connected now keep their transport
+        s.ssh = choice_selected(&self.ssh, &SSH_CHOICES, SshChoice::Auto);
+        if let Err(e) = settings_store_save(&path, &s) {
+            eprintln!("[ Preferences not saved: {} ]", e.message());
+        }
 
-    let app = p.app;
-    {
-        let old = &app.settings.get();
-        if s.tagbar != old.tagbar {
-            editor_tagbar_set_shown(app, s.tagbar); // every tab: only when changed
-            ipynb_tab_set_tagbar_shown(app, s.tagbar);
-        }
-        if s.update_preview != old.update_preview {
-            editor_set_all_preview_paused(app, !s.update_preview);
-            // every tab: only when changed
-        }
-        if s.preview_tagbar != old.preview_tagbar {
-            workspace_set_preview_tagbar(app, s.preview_tagbar); // every workspace: only when changed
-        }
-        if s.minimap != old.minimap {
-            minimap_set_enabled(s.minimap); // every tab: only when changed
-            workspace_set_preview_minimap(app, s.minimap);
-        }
-        if s.timer_expiry != old.timer_expiry {
-            topbar_set_timer_expiry(app, s.timer_expiry); // before a restart, which keeps it
-        }
-        if s.timer_minutes != old.timer_minutes {
-            topbar_set_timer(app, s.timer_minutes); // restarts it: only when changed
-        }
-        if s.clock_shown != old.clock_shown
-            || s.clock_12h != old.clock_12h
-            || s.clock_seconds != old.clock_seconds
-            || s.timers_shown != old.timers_shown
+        let app = self.app;
         {
-            topbar_set_clock(app, &s);
+            let old = &app.settings.get();
+            if s.tagbar != old.tagbar {
+                editor_tagbar_set_shown(app, s.tagbar); // every tab: only when changed
+                ipynb_tab_set_tagbar_shown(app, s.tagbar);
+            }
+            if s.update_preview != old.update_preview {
+                editor_set_all_preview_paused(app, !s.update_preview);
+                // every tab: only when changed
+            }
+            if s.preview_tagbar != old.preview_tagbar {
+                workspace_set_preview_tagbar(app, s.preview_tagbar); // every workspace: only when changed
+            }
+            if s.minimap != old.minimap {
+                minimap_set_enabled(s.minimap); // every tab: only when changed
+                workspace_set_preview_minimap(app, s.minimap);
+            }
+            if s.timer_expiry != old.timer_expiry {
+                topbar_set_timer_expiry(app, s.timer_expiry); // before a restart, which keeps it
+            }
+            if s.timer_minutes != old.timer_minutes {
+                topbar_set_timer(app, s.timer_minutes); // restarts it: only when changed
+            }
+            if s.clock_shown != old.clock_shown
+                || s.clock_12h != old.clock_12h
+                || s.clock_seconds != old.clock_seconds
+                || s.timers_shown != old.timers_shown
+            {
+                topbar_set_clock(app, &s);
+            }
+            let column_changed = s.color_column != old.color_column;
+            let editor = s.editor;
+            app.settings.set(s);
+            if column_changed {
+                apply_color_column(app);
+            }
+            apply_editor_mode(app, preferences_editor_mode(editor));
         }
-        let column_changed = s.color_column != old.color_column;
-        let editor = s.editor;
-        app.settings.set(s);
-        if column_changed {
-            apply_color_column(app);
+    }
+
+    fn remember_section(&self) {
+        if let Some(name) = self.stack.visible_child_name() {
+            LAST_SECTION.with(|l| l.replace(Some(name.to_string())));
         }
-        apply_editor_mode(app, preferences_editor_mode(editor));
     }
-}
 
-fn remember_section(p: &Preferences) {
-    if let Some(name) = p.stack.visible_child_name() {
-        LAST_SECTION.with(|l| l.replace(Some(name.to_string())));
-    }
-}
-
-/// Widget to focus on the visible page
-fn page_focus(p: &Preferences) -> Option<gtk::Widget> {
-    let name = p.stack.visible_child_name()?;
-    match name.as_str() {
-        "appearance" => Some(p.themes.focus()),
-        "editor" => Some(p.mode.clone().upcast()),
-        "window" => Some(p.width.clone().upcast()),
-        "layouts" => Some(p.auto_terminal.clone().upcast()),
-        "clock" => Some(p.clock_shown.clone().upcast()),
-        "remote" => Some(p.ssh.clone().upcast()),
-        _ => None,
+    /// Widget to focus on the visible page
+    fn page_focus(&self) -> Option<gtk::Widget> {
+        let name = self.stack.visible_child_name()?;
+        match name.as_str() {
+            "appearance" => Some(self.themes.focus()),
+            "editor" => Some(self.mode.clone().upcast()),
+            "window" => Some(self.width.clone().upcast()),
+            "layouts" => Some(self.auto_terminal.clone().upcast()),
+            "clock" => Some(self.clock_shown.clone().upcast()),
+            "remote" => Some(self.ssh.clone().upcast()),
+            _ => None,
+        }
     }
 }
 
@@ -740,7 +742,7 @@ pub fn show(app: App, section: Option<&str>) {
     let keep;
     let mut lsp_to_edit = None;
     loop {
-        let resp = p.dialog.run(page_focus(&p).as_ref());
+        let resp = p.dialog.run(p.page_focus().as_ref());
         if let Some(close) = p.themes.handle(resp) {
             if close {
                 keep = true;
@@ -758,10 +760,10 @@ pub fn show(app: App, section: Option<&str>) {
             break;
         }
     }
-    remember_section(&p);
+    p.remember_section();
     p.themes.finish(keep);
     if keep {
-        save_settings(&p);
+        p.save_settings();
     }
     p.dialog.destroy();
     p.themes.free();

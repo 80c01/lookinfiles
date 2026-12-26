@@ -90,10 +90,6 @@ fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
     app.welcome_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
-fn emit(app: App, event: AppEvent) {
-    app_emit(app, event);
-}
-
 fn tab_state(app: App) -> Option<Rc<WelcomeTab>> {
     app.welcome_page.get().and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
 }
@@ -139,27 +135,29 @@ fn pill_picture(icon: &str, label: Option<&str>) -> gtk::Button {
 
 // --- The values ---
 
-fn fill_keys(st: &WelcomeTab, mode: usize) {
-    while let Some(child) = st.keys.first_child() {
-        st.keys.remove(&child);
+impl WelcomeTab {
+    fn fill_keys(&self, mode: usize) {
+        while let Some(child) = self.keys.first_child() {
+            self.keys.remove(&child);
+        }
+        for (i, k) in KEYS.iter().enumerate() {
+            let key = gtk::Label::new(Some(k.keys[mode]));
+            key.add_css_class("welcome-key");
+            key.set_halign(gtk::Align::Start);
+            self.keys.attach(&key, 0, i as i32, 1, 1);
+            self.keys.attach(&text_label(Some(&gettext_of(k.action)), "welcome-text"), 1, i as i32, 1, 1);
+        }
     }
-    for (i, k) in KEYS.iter().enumerate() {
-        let key = gtk::Label::new(Some(k.keys[mode]));
-        key.add_css_class("welcome-key");
-        key.set_halign(gtk::Align::Start);
-        st.keys.attach(&key, 0, i as i32, 1, 1);
-        st.keys.attach(&text_label(Some(&gettext_of(k.action)), "welcome-text"), 1, i as i32, 1, 1);
-    }
-}
 
-/// The page shows the global mode of now (also when changed since)
-fn sync_values(st: &WelcomeTab) {
-    let mode = keys_index(st.app.default_editor_mode.get());
-    icon_button_content(&st.mode_pill, "input-keyboard", Some(MODE_NAMES[mode]));
-    let title = tr("Essential shortcuts (%s)").replacen("%s", MODE_NAMES[mode], 1);
-    st.keys_title.set_text(&title);
-    st.mode_hint.set_text(&gettext_of(MODE_HINTS[mode]));
-    fill_keys(st, mode);
+    /// The page shows the global mode of now (also when changed since)
+    fn sync_values(&self) {
+        let mode = keys_index(self.app.default_editor_mode.get());
+        icon_button_content(&self.mode_pill, "input-keyboard", Some(MODE_NAMES[mode]));
+        let title = tr("Essential shortcuts (%s)").replacen("%s", MODE_NAMES[mode], 1);
+        self.keys_title.set_text(&title);
+        self.mode_hint.set_text(&gettext_of(MODE_HINTS[mode]));
+        self.fill_keys(mode);
+    }
 }
 
 // --- The page ---
@@ -173,7 +171,7 @@ fn close_page(app: App) {
         nb.remove_page(num);
     }
     focus_route::return_focus(app, focus_back, &closed);
-    emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Put the page in the notebook, right after the Git tab
@@ -186,7 +184,7 @@ fn insert_page(app: App, st: &WelcomeTab) {
     };
     nb.insert_page(&page, Some(&st.label), Some((after + 1) as u32));
     set_welcome_page(app, Some(&page));
-    emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
@@ -203,7 +201,7 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -354,12 +352,12 @@ fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
     let weak: Weak<WelcomeTab> = Rc::downgrade(&st);
     page.connect_map(move |_| {
         if let Some(st) = weak.upgrade() {
-            sync_values(&st);
+            st.sync_values();
         }
     });
     set_rust_data(&page, PAGE_KEY, st.clone());
 
-    sync_values(&st);
+    st.sync_values();
     insert_page(app, &st);
     Some(st)
 }

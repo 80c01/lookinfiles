@@ -2144,7 +2144,7 @@ Layers, from bottom to top
   then the launcher goes (`editor_remove_page()`). `Ctrl+W`
   (`launcher_tab_close_shown()`, first in `close_shown_tab()`) and a middle
   click close it. A new application is one more row of `APPS` and a case
-  of `open_app()`.
+  of `LauncherTab::open_app()`.
 - `status_bar` — panel status bars (no window-wide bar: editor tabs have
   their own, `editor_modes`): explorer bar (`create_explorer_bar()`: Git branch of the files
   view with modification `*` and ahead/behind `↑` / `↓` indicators, `notice()` message with Undo, sort order of the files view (click cycles it, like `o`); the message moves to the top bar,

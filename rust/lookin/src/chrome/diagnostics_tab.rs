@@ -90,21 +90,19 @@ glib::wrapper! {
     pub struct DiagRow(ObjectSubclass<imp::DiagRow>);
 }
 
-fn row_new(kind: RowKind, title: &[u8], item: Option<(Rc<Vec<DiagItem>>, usize)>, family: PackageFamily) -> DiagRow {
-    let obj: DiagRow = glib::Object::new();
-    {
-        let mut d = obj.imp().d.borrow_mut();
-        d.kind = kind;
-        d.title = title.to_vec();
-        d.item = item;
-        let command = d.item().and_then(|it| it.install_command(family)).map(|c| c.into_bytes());
-        d.command = command;
+impl DiagRow {
+    fn new(kind: RowKind, title: &[u8], item: Option<(Rc<Vec<DiagItem>>, usize)>, family: PackageFamily) -> DiagRow {
+        let obj: DiagRow = glib::Object::new();
+        {
+            let mut d = obj.imp().d.borrow_mut();
+            d.kind = kind;
+            d.title = title.to_vec();
+            d.item = item;
+            let command = d.item().and_then(|it| it.install_command(family)).map(|c| c.into_bytes());
+            d.command = command;
+        }
+        obj
     }
-    obj
-}
-
-fn text(b: &[u8]) -> std::borrow::Cow<'_, str> {
-    String::from_utf8_lossy(b)
 }
 
 /// What the tab knows: the machine checked and the last checks
@@ -179,10 +177,6 @@ fn set_diag_page(app: App, page: Option<&gtk::Widget>) {
     app.diagnostics_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
-fn emit(app: App, event: AppEvent) {
-    app_emit(app, event);
-}
-
 fn tab_state(app: App) -> Option<Rc<DiagTab>> {
     app.diagnostics_page.get().and_then(|p| rust_data::<_, DiagTab>(&p, PAGE_KEY))
 }
@@ -205,89 +199,95 @@ fn programs_text(programs: &[String]) -> Vec<u8> {
     names.join(&b" / "[..])
 }
 
-/// The second line of a check: what was found, or why it is missing
-fn detail_text(row: &RowData, item: &DiagItem) -> Vec<u8> {
-    if !item.checked {
-        return tr("Checking…").into_bytes();
-    }
-    if let Some(found) = &item.found {
-        return found.as_bytes().to_vec();
-    }
-    if item.section == DiagSection::BuiltIn {
-        return if row.command.is_some() {
-            tr("Not in this build: install the package below, then build again").into_bytes()
+impl RowData {
+    /// The second line of a check: what was found, or why it is missing
+    fn detail_text(&self, item: &DiagItem) -> Vec<u8> {
+        if !item.checked {
+            return tr("Checking…").into_bytes();
+        }
+        if let Some(found) = &item.found {
+            return found.as_bytes().to_vec();
+        }
+        if item.section == DiagSection::BuiltIn {
+            return if self.command.is_some() {
+                tr("Not in this build: install the package below, then build again").into_bytes()
+            } else {
+                tr("Not in this build").into_bytes()
+            };
+        }
+        if item.id.as_bytes() == b"jupyter" {
+            return tr(
+                "Python cannot import jupyter_client and ipykernel (a project's virtual environment needs them too)",
+            )
+            .into_bytes();
+        }
+        let programs = programs_text(&item.programs);
+        if self.command.is_some() {
+            printf_s(&tr("Not found: %s"), &programs)
         } else {
-            tr("Not in this build").into_bytes()
-        };
-    }
-    if item.id.as_bytes() == b"jupyter" {
-        return tr(
-            "Python cannot import jupyter_client and ipykernel (a project's virtual environment needs them too)",
-        )
-        .into_bytes();
-    }
-    let programs = programs_text(&item.programs);
-    if row.command.is_some() {
-        printf_s(&tr("Not found: %s"), &programs)
-    } else {
-        printf_s(&tr("Not found: %s (no install command known for this system)"), &programs)
+            printf_s(&tr("Not found: %s (no install command known for this system)"), &programs)
+        }
     }
 }
 
-fn bound_command(rw: &RowWidgets) -> Option<Vec<u8>> {
-    rw.row.borrow().as_ref().and_then(|r| r.imp().d.borrow().command.clone())
+impl RowWidgets {
+    fn bound_command(&self) -> Option<Vec<u8>> {
+        self.row.borrow().as_ref().and_then(|r| r.imp().d.borrow().command.clone())
+    }
 }
 
-fn on_copy_clicked(tab: &DiagTab, rw: &RowWidgets) {
-    let Some(command) = bound_command(rw) else { return };
-    rw.copy.clipboard().set_text(&text(&command));
-    notice(tab.app, Some(&printf_s(&tr("Copied: %s"), &command)), false);
-}
+impl DiagTab {
+    fn on_copy_clicked(&self, rw: &RowWidgets) {
+        let Some(command) = rw.bound_command() else { return };
+        rw.copy.clipboard().set_text(&String::from_utf8_lossy(&command));
+        notice(self.app, Some(&printf_s(&tr("Copied: %s"), &command)), false);
+    }
 
-/// What to type in a new terminal of the workspace to run command on the
-/// machine checked: the command itself when the terminals open there, an ssh
-/// line from this computer; None when the terminals open on another machine
-fn typed_command(tab: &DiagTab, command: &[u8]) -> Option<Vec<u8>> {
-    let active = active_machine_id(tab.app);
-    let machine_id = tab.st.borrow().machine_id.clone();
-    if active == machine_id {
-        return Some(command.to_vec());
+    /// What to type in a new terminal of the workspace to run command on the
+    /// machine checked: the command itself when the terminals open there, an ssh
+    /// line from this computer; None when the terminals open on another machine
+    fn typed_command(&self, command: &[u8]) -> Option<Vec<u8>> {
+        let active = active_machine_id(self.app);
+        let machine_id = self.st.borrow().machine_id.clone();
+        if active == machine_id {
+            return Some(command.to_vec());
+        }
+        if active.is_some() {
+            return None;
+        }
+        let rm = machine_copy(self.app, machine_id.as_deref()?)?;
+        let mut s: Vec<u8> = b"ssh -t".to_vec();
+        if rm.port > 0 && rm.port != 22 {
+            s.extend_from_slice(format!(" -p {}", rm.port).as_bytes());
+        }
+        if let Some(identity) = rm.identity_file_bytes().filter(|i| !i.is_empty()) {
+            s.extend_from_slice(b" -i ");
+            s.extend_from_slice(&shell_quote(&identity));
+        }
+        let dest = rm.target().destination();
+        s.push(b' ');
+        s.extend_from_slice(&shell_quote(&dest));
+        s.push(b' ');
+        s.extend_from_slice(&shell_quote(command));
+        Some(s)
     }
-    if active.is_some() {
-        return None;
-    }
-    let rm = machine_copy(tab.app, machine_id.as_deref()?)?;
-    let mut s: Vec<u8> = b"ssh -t".to_vec();
-    if rm.port > 0 && rm.port != 22 {
-        s.extend_from_slice(format!(" -p {}", rm.port).as_bytes());
-    }
-    if let Some(identity) = rm.identity_file_bytes().filter(|i| !i.is_empty()) {
-        s.extend_from_slice(b" -i ");
-        s.extend_from_slice(&shell_quote(&identity));
-    }
-    let dest = rm.target().destination();
-    s.push(b' ');
-    s.extend_from_slice(&shell_quote(&dest));
-    s.push(b' ');
-    s.extend_from_slice(&shell_quote(command));
-    Some(s)
-}
 
-fn on_terminal_clicked(tab: &DiagTab, rw: &RowWidgets) {
-    let Some(command) = bound_command(rw) else { return };
-    let typed = typed_command(tab, &command);
-    #[cfg(have_vte)]
-    if let Some(typed) = typed {
-        terminal_open_typed(tab.app, Some(&typed));
+    fn on_terminal_clicked(&self, rw: &RowWidgets) {
+        let Some(command) = rw.bound_command() else { return };
+        let typed = self.typed_command(&command);
+        #[cfg(have_vte)]
+        if let Some(typed) = typed {
+            terminal_open_typed(self.app, Some(&typed));
+        }
+        #[cfg(not(have_vte))]
+        let _ = typed;
     }
-    #[cfg(not(have_vte))]
-    let _ = typed;
-}
 
-fn on_more_clicked(tab: &DiagTab, rw: &RowWidgets) {
-    let Some(section) = rw.row.borrow().as_ref().map(|r| r.imp().d.borrow().section) else { return };
-    tab.st.borrow_mut().unfolded ^= 1u32 << section as u32;
-    fill_store(tab);
+    fn on_more_clicked(&self, rw: &RowWidgets) {
+        let Some(section) = rw.row.borrow().as_ref().map(|r| r.imp().d.borrow().section) else { return };
+        self.st.borrow_mut().unfolded ^= 1u32 << section as u32;
+        self.fill_store();
+    }
 }
 
 /// Row widget: [icon] feature / detail ... command [Copy]; a section title;
@@ -327,11 +327,11 @@ fn on_setup(weak: &Weak<DiagTab>, li: &gtk::ListItem) {
     command.set_ellipsize(pango::EllipsizeMode::End);
     command.set_valign(gtk::Align::Center);
     b.append(&command);
-    let copy = gtk::Button::with_label(&text(tr("Copy").as_bytes()));
-    copy.set_tooltip_text(Some(&text(tr("Copy the Install Command").as_bytes())));
+    let copy = gtk::Button::with_label(&String::from_utf8_lossy(tr("Copy").as_bytes()));
+    copy.set_tooltip_text(Some(&String::from_utf8_lossy(tr("Copy the Install Command").as_bytes())));
     copy.set_valign(gtk::Align::Center);
     b.append(&copy);
-    let term = gtk::Button::with_label(&text(tr("Open in Terminal").as_bytes()));
+    let term = gtk::Button::with_label(&String::from_utf8_lossy(tr("Open in Terminal").as_bytes()));
     term.set_valign(gtk::Align::Center);
     b.append(&term);
     let more = gtk::Button::with_label("");
@@ -357,68 +357,70 @@ fn on_setup(weak: &Weak<DiagTab>, li: &gtk::ListItem) {
             }
         });
     };
-    connect(&copy, on_copy_clicked);
-    connect(&term, on_terminal_clicked);
-    connect(&more, on_more_clicked);
+    connect(&copy, DiagTab::on_copy_clicked);
+    connect(&term, DiagTab::on_terminal_clicked);
+    connect(&more, DiagTab::on_more_clicked);
     set_rust_data(&b, ROW_WIDGETS_KEY, rw);
     li.set_child(Some(&b));
 }
 
-fn on_bind(tab: &DiagTab, li: &gtk::ListItem) {
-    let (Some(rowobj), Some(b)) = (li.item().and_downcast::<DiagRow>(), li.child()) else { return };
-    let Some(rw) = rust_data::<_, RowWidgets>(&b, ROW_WIDGETS_KEY) else { return };
-    rw.row.replace(Some(rowobj.clone()));
-    let row = rowobj.imp().d.borrow();
-    let is_item = row.kind == RowKind::Item;
-    li.set_selectable(is_item);
-    li.set_activatable(false);
-    let item = row.item().filter(|_| is_item);
-    let checked = item.is_some_and(|it| it.checked);
-    rw.icon_wait.set_visible(item.is_some_and(|it| !it.checked));
-    rw.icon_ok.set_visible(checked && item.is_some_and(|it| it.found.is_some()));
-    rw.icon_missing.set_visible(checked && item.is_some_and(|it| it.found.is_none()));
-    rw.detail.set_visible(is_item);
-    rw.feature.set_visible(row.kind != RowKind::More);
-    rw.more.set_visible(row.kind == RowKind::More);
-    let has_command = is_item && row.command.is_some();
-    rw.command.set_visible(has_command);
-    rw.copy.set_visible(has_command);
-    rw.term.set_visible(cfg!(have_vte) && has_command);
-    if let Some(command) = row.command.as_deref().filter(|_| has_command) {
-        let typed = typed_command(tab, command);
-        rw.term.set_sensitive(typed.is_some());
-        let tip = if typed.is_some() {
-            tr("Type the Install Command in a New Terminal (Not Run)")
+impl DiagTab {
+    fn on_bind(&self, li: &gtk::ListItem) {
+        let (Some(rowobj), Some(b)) = (li.item().and_downcast::<DiagRow>(), li.child()) else { return };
+        let Some(rw) = rust_data::<_, RowWidgets>(&b, ROW_WIDGETS_KEY) else { return };
+        rw.row.replace(Some(rowobj.clone()));
+        let row = rowobj.imp().d.borrow();
+        let is_item = row.kind == RowKind::Item;
+        li.set_selectable(is_item);
+        li.set_activatable(false);
+        let item = row.item().filter(|_| is_item);
+        let checked = item.is_some_and(|it| it.checked);
+        rw.icon_wait.set_visible(item.is_some_and(|it| !it.checked));
+        rw.icon_ok.set_visible(checked && item.is_some_and(|it| it.found.is_some()));
+        rw.icon_missing.set_visible(checked && item.is_some_and(|it| it.found.is_none()));
+        rw.detail.set_visible(is_item);
+        rw.feature.set_visible(row.kind != RowKind::More);
+        rw.more.set_visible(row.kind == RowKind::More);
+        let has_command = is_item && row.command.is_some();
+        rw.command.set_visible(has_command);
+        rw.copy.set_visible(has_command);
+        rw.term.set_visible(cfg!(have_vte) && has_command);
+        if let Some(command) = row.command.as_deref().filter(|_| has_command) {
+            let typed = self.typed_command(command);
+            rw.term.set_sensitive(typed.is_some());
+            let tip = if typed.is_some() {
+                tr("Type the Install Command in a New Terminal (Not Run)")
+            } else {
+                tr("The terminals of this workspace open on another machine")
+            };
+            rw.term.set_tooltip_text(Some(&String::from_utf8_lossy(tip.as_bytes())));
+        }
+        rw.feature.remove_css_class("diag-section");
+        rw.feature.remove_css_class("diag-feature");
+        if row.kind == RowKind::Header {
+            rw.feature.add_css_class("diag-section");
+            rw.feature.set_text(&String::from_utf8_lossy(&row.title));
+            return;
+        }
+        if row.kind == RowKind::More {
+            rw.more.set_label(&String::from_utf8_lossy(&row.title));
+            return;
+        }
+        let Some(item) = item else { return };
+        rw.feature.add_css_class("diag-feature");
+        let feature = if item.section == DiagSection::LangServers {
+            item.feature.clone()
         } else {
-            tr("The terminals of this workspace open on another machine")
+            tr_found(&item.feature).unwrap_or_else(|| item.feature.clone())
         };
-        rw.term.set_tooltip_text(Some(&text(tip.as_bytes())));
+        rw.feature.set_text(&String::from_utf8_lossy(feature.as_bytes()));
+        let detail = row.detail_text(item);
+        rw.detail.set_text(&String::from_utf8_lossy(&detail));
+        rw.detail.set_tooltip_text(Some(&String::from_utf8_lossy(&detail)));
+        let command = row.command.as_deref().map(String::from_utf8_lossy);
+        rw.command.set_text(command.as_deref().unwrap_or(""));
+        rw.command.set_tooltip_text(command.as_deref());
     }
-    rw.feature.remove_css_class("diag-section");
-    rw.feature.remove_css_class("diag-feature");
-    if row.kind == RowKind::Header {
-        rw.feature.add_css_class("diag-section");
-        rw.feature.set_text(&text(&row.title));
-        return;
-    }
-    if row.kind == RowKind::More {
-        rw.more.set_label(&text(&row.title));
-        return;
-    }
-    let Some(item) = item else { return };
-    rw.feature.add_css_class("diag-feature");
-    let feature = if item.section == DiagSection::LangServers {
-        item.feature.clone()
-    } else {
-        tr_found(&item.feature).unwrap_or_else(|| item.feature.clone())
-    };
-    rw.feature.set_text(&text(feature.as_bytes()));
-    let detail = detail_text(&row, item);
-    rw.detail.set_text(&text(&detail));
-    rw.detail.set_tooltip_text(Some(&text(&detail)));
-    let command = row.command.as_deref().map(text);
-    rw.command.set_text(command.as_deref().unwrap_or(""));
-    rw.command.set_tooltip_text(command.as_deref());
 }
 
 fn section_title(section: DiagSection) -> &'static str {
@@ -431,13 +433,15 @@ fn section_title(section: DiagSection) -> &'static str {
     }
 }
 
-/// A check shown without unfolding its section: any but a missing language
-/// server or compiler that the folder's languages do not need
-fn item_shown(st: &TabState, item: &DiagItem) -> bool {
-    if item.section != DiagSection::LangServers && item.section != DiagSection::Compilers {
-        return true;
+impl TabState {
+    /// A check shown without unfolding its section: any but a missing language
+    /// server or compiler that the folder's languages do not need
+    fn item_shown(&self, item: &DiagItem) -> bool {
+        if item.section != DiagSection::LangServers && item.section != DiagSection::Compilers {
+            return true;
+        }
+        item.found.is_some() || !item.checked || self.relevant.as_ref().is_some_and(|r| r.contains(item.id.as_bytes()))
     }
-    item.found.is_some() || !item.checked || st.relevant.as_ref().is_some_and(|r| r.contains(item.id.as_bytes()))
 }
 
 /// The fold of a section: "Show 3 other languages" / "Hide the other tools"
@@ -456,78 +460,80 @@ fn fold_text(section: DiagSection, unfolded: bool, hidden: u32) -> Vec<u8> {
     }
 }
 
-fn select_row(tab: &DiagTab) {
-    let Some(select_id) = tab.st.borrow().select_id.clone() else { return };
-    for i in 0..tab.store.n_items() {
-        let matched = tab
-            .store
-            .item(i)
-            .and_downcast::<DiagRow>()
-            .is_some_and(|r| r.imp().d.borrow().item().is_some_and(|it| it.id.as_bytes() == select_id));
-        if matched {
-            tab.st.borrow_mut().select_id = None;
-            tab.list.scroll_to(i, gtk::ListScrollFlags::SELECT | gtk::ListScrollFlags::FOCUS, None);
-            return;
+impl DiagTab {
+    fn select_row(&self) {
+        let Some(select_id) = self.st.borrow().select_id.clone() else { return };
+        for i in 0..self.store.n_items() {
+            let matched = self
+                .store
+                .item(i)
+                .and_downcast::<DiagRow>()
+                .is_some_and(|r| r.imp().d.borrow().item().is_some_and(|it| it.id.as_bytes() == select_id));
+            if matched {
+                self.st.borrow_mut().select_id = None;
+                self.list.scroll_to(i, gtk::ListScrollFlags::SELECT | gtk::ListScrollFlags::FOCUS, None);
+                return;
+            }
         }
     }
-}
 
-/// The rows of the items: sections in order, the other language servers and
-/// compilers folded
-fn fill_store(tab: &DiagTab) {
-    tab.store.remove_all();
-    let rows = {
-        let mut st = tab.st.borrow_mut();
-        let Some(items) = st.items.clone() else { return };
-        // A folded check to select is unfolded to be seen
-        let wanted = st.select_id.as_deref().and_then(|id| diagnostics_find(&items, id));
-        if let Some(section) = wanted.filter(|w| !item_shown(&st, w)).map(|w| w.section) {
-            st.unfolded |= 1u32 << section as u32;
-        }
-        let family = st.family;
-        let item_row = |i: usize| row_new(RowKind::Item, b"", Some((items.clone(), i)), family);
-        let mut rows: Vec<DiagRow> = Vec::new();
-        for section in DiagSection::ALL {
-            let header = || row_new(RowKind::Header, section_title(section).as_bytes(), None, family);
-            let mut titled = false;
-            let mut hidden: u32 = 0;
-            for (i, item) in items.iter().enumerate() {
-                if item.section != section {
-                    continue;
+    /// The rows of the items: sections in order, the other language servers and
+    /// compilers folded
+    fn fill_store(&self) {
+        self.store.remove_all();
+        let rows = {
+            let mut st = self.st.borrow_mut();
+            let Some(items) = st.items.clone() else { return };
+            // A folded check to select is unfolded to be seen
+            let wanted = st.select_id.as_deref().and_then(|id| diagnostics_find(&items, id));
+            if let Some(section) = wanted.filter(|w| !st.item_shown(w)).map(|w| w.section) {
+                st.unfolded |= 1u32 << section as u32;
+            }
+            let family = st.family;
+            let item_row = |i: usize| DiagRow::new(RowKind::Item, b"", Some((items.clone(), i)), family);
+            let mut rows: Vec<DiagRow> = Vec::new();
+            for section in DiagSection::ALL {
+                let header = || DiagRow::new(RowKind::Header, section_title(section).as_bytes(), None, family);
+                let mut titled = false;
+                let mut hidden: u32 = 0;
+                for (i, item) in items.iter().enumerate() {
+                    if item.section != section {
+                        continue;
+                    }
+                    if !st.item_shown(item) {
+                        hidden += 1;
+                        continue;
+                    }
+                    if !titled {
+                        rows.push(header());
+                        titled = true;
+                    }
+                    rows.push(item_row(i));
                 }
-                if !item_shown(&st, item) {
-                    hidden += 1;
+                if hidden == 0 {
                     continue;
                 }
                 if !titled {
                     rows.push(header());
-                    titled = true;
                 }
-                rows.push(item_row(i));
-            }
-            if hidden == 0 {
-                continue;
-            }
-            if !titled {
-                rows.push(header());
-            }
-            let unfolded = st.unfolded & (1u32 << section as u32) != 0;
-            let more = row_new(RowKind::More, &fold_text(section, unfolded, hidden), None, family);
-            more.imp().d.borrow_mut().section = section;
-            rows.push(more);
-            if !unfolded {
-                continue;
-            }
-            for (i, item) in items.iter().enumerate() {
-                if item.section == section && !item_shown(&st, item) {
-                    rows.push(item_row(i));
+                let unfolded = st.unfolded & (1u32 << section as u32) != 0;
+                let more = DiagRow::new(RowKind::More, &fold_text(section, unfolded, hidden), None, family);
+                more.imp().d.borrow_mut().section = section;
+                rows.push(more);
+                if !unfolded {
+                    continue;
+                }
+                for (i, item) in items.iter().enumerate() {
+                    if item.section == section && !st.item_shown(item) {
+                        rows.push(item_row(i));
+                    }
                 }
             }
-        }
-        rows
-    };
-    tab.store.extend_from_slice(&rows);
-    select_row(tab);
+            rows
+        };
+        self.store.extend_from_slice(&rows);
+        self.select_row();
+    }
 }
 
 // --- Checks, in a worker thread ---
@@ -620,66 +626,68 @@ fn family_name(family: PackageFamily) -> Option<&'static str> {
     }
 }
 
-fn set_info(tab: &DiagTab, info: &[u8]) {
-    let info = text(info);
-    tab.info.set_text(&info);
-    tab.info.set_tooltip_text(Some(&info));
-}
+impl DiagTab {
+    fn set_info(&self, info: &[u8]) {
+        let info = String::from_utf8_lossy(info);
+        self.info.set_text(&info);
+        self.info.set_tooltip_text(Some(&info));
+    }
 
-/// Header: "Ubuntu 24.04 LTS · apt · 3 missing"
-fn show_info(tab: &DiagTab, os_name: Option<&[u8]>) {
-    let s = {
-        let st = tab.st.borrow();
-        let missing =
-            st.items.iter().flat_map(|v| v.iter()).filter(|it| it.found.is_none() && item_shown(&st, it)).count()
-                as u32;
-        let mut s: Vec<u8> = match os_name {
-            Some(n) => n.to_vec(),
-            None if st.machine_id.is_none() => tr("This computer").into_bytes(),
-            None => tr("unknown system").into_bytes(),
-        };
-        if let Some(manager) = family_name(st.family) {
+    /// Header: "Ubuntu 24.04 LTS · apt · 3 missing"
+    fn show_info(&self, os_name: Option<&[u8]>) {
+        let s = {
+            let st = self.st.borrow();
+            let missing =
+                st.items.iter().flat_map(|v| v.iter()).filter(|it| it.found.is_none() && st.item_shown(it)).count()
+                    as u32;
+            let mut s: Vec<u8> = match os_name {
+                Some(n) => n.to_vec(),
+                None if st.machine_id.is_none() => tr("This computer").into_bytes(),
+                None => tr("unknown system").into_bytes(),
+            };
+            if let Some(manager) = family_name(st.family) {
+                s.extend_from_slice(" · ".as_bytes());
+                s.extend_from_slice(manager.as_bytes());
+            }
             s.extend_from_slice(" · ".as_bytes());
-            s.extend_from_slice(manager.as_bytes());
-        }
-        s.extend_from_slice(" · ".as_bytes());
-        if missing == 0 {
-            s.extend_from_slice(tr("nothing missing").as_bytes());
-        } else {
-            s.extend_from_slice(&printf_u(&ntr("%u missing", "%u missing", missing as u64), &[missing]));
-        }
-        s
-    };
-    set_info(tab, &s);
-}
-
-/// Show the results of the checks
-fn show_results(
-    tab: &DiagTab,
-    items: Vec<DiagItem>,
-    relevant: Option<HashSet<Vec<u8>>>,
-    family: PackageFamily,
-    os_name: Option<&[u8]>,
-) {
-    tab.store.remove_all();
-    {
-        let mut st = tab.st.borrow_mut();
-        st.busy = false;
-        st.items = Some(Rc::new(items));
-        st.relevant = relevant;
-        st.family = family;
+            if missing == 0 {
+                s.extend_from_slice(tr("nothing missing").as_bytes());
+            } else {
+                s.extend_from_slice(&printf_u(&ntr("%u missing", "%u missing", missing as u64), &[missing]));
+            }
+            s
+        };
+        self.set_info(&s);
     }
-    fill_store(tab);
-    show_info(tab, os_name);
-}
 
-fn on_checked(tab: &DiagTab, mut r: LocalChecks) {
-    // With libssh the ssh program is not used: not missing
-    let ssh = diagnostics_find_mut(&mut r.items, b"ssh");
-    if let Some(ssh) = ssh.filter(|s| s.found.is_none() && ssh_session_transport() == Transport::Libssh) {
-        ssh.found = Some(tr("Not needed: remote machines use the built-in libssh"));
+    /// Show the results of the checks
+    fn show_results(
+        &self,
+        items: Vec<DiagItem>,
+        relevant: Option<HashSet<Vec<u8>>>,
+        family: PackageFamily,
+        os_name: Option<&[u8]>,
+    ) {
+        self.store.remove_all();
+        {
+            let mut st = self.st.borrow_mut();
+            st.busy = false;
+            st.items = Some(Rc::new(items));
+            st.relevant = relevant;
+            st.family = family;
+        }
+        self.fill_store();
+        self.show_info(os_name);
     }
-    show_results(tab, r.items, Some(r.relevant), r.family, r.os_name.as_deref());
+
+    fn on_checked(&self, mut r: LocalChecks) {
+        // With libssh the ssh program is not used: not missing
+        let ssh = diagnostics_find_mut(&mut r.items, b"ssh");
+        if let Some(ssh) = ssh.filter(|s| s.found.is_none() && ssh_session_transport() == Transport::Libssh) {
+            ssh.found = Some(tr("Not needed: remote machines use the built-in libssh"));
+        }
+        self.show_results(r.items, Some(r.relevant), r.family, r.os_name.as_deref());
+    }
 }
 
 // --- Checks of a remote machine: one command over its shared connection ---
@@ -718,145 +726,153 @@ struct RemoteJob {
     transport: Transport,
 }
 
-/// The reply of the checks' command
-fn on_remote_checked(job: RemoteJob, reply: SshReply) {
-    let reason = match &reply.error {
-        Some(e) => Some(e.message().as_bytes().to_vec()),
-        None => Some(reply.err).filter(|e| !e.is_empty()),
-    };
-    remote_checked(job, Some(&reply.out), reason);
-}
-
-fn remote_checked(mut job: RemoteJob, out: Option<&[u8]>, reason: Option<Vec<u8>>) {
-    let Some(tab) = job.tab.upgrade() else { return };
-    if job.generation != tab.st.borrow().generation || tab.cancel.is_cancelled() {
-        return;
+impl RemoteJob {
+    /// The reply of the checks' command
+    fn on_remote_checked(self, reply: SshReply) {
+        let reason = match &reply.error {
+            Some(e) => Some(e.message().as_bytes().to_vec()),
+            None => Some(reply.err).filter(|e| !e.is_empty()),
+        };
+        self.remote_checked(Some(&reply.out), reason);
     }
-    let Some(out) = out.filter(|o| o.windows(5).any(|w| w == b"@@end")) else {
-        let mut info_items = Vec::new();
-        add_transport_item(&mut info_items, job.transport);
-        show_results(&tab, info_items, None, PackageFamily::Unknown, None);
-        let reason = reason.unwrap_or_else(|| tr("no reply").into_bytes());
-        set_info(&tab, &printf_strs(&tr("Cannot check %1$s: %2$s"), &[&job.name, strip(&reason)]));
-        return;
-    };
-    let os_release = diagnostics_remote_apply(&mut job.items, out);
-    let os_name = os_release.as_deref().and_then(diagnostics_os_name);
-    let unknown = tr("unknown system");
-    let transport = transport_short(job.transport);
-    let shown = printf_strs("%s · %s · %s", &[&job.name, &transport, os_name.as_deref().unwrap_or(unknown.as_bytes())]);
-    let family = diagnostics_family(os_release.as_deref().unwrap_or_default());
-    show_results(&tab, std::mem::take(&mut job.items), None, family, Some(&shown));
+
+    fn remote_checked(mut self, out: Option<&[u8]>, reason: Option<Vec<u8>>) {
+        let Some(tab) = self.tab.upgrade() else { return };
+        if self.generation != tab.st.borrow().generation || tab.cancel.is_cancelled() {
+            return;
+        }
+        let Some(out) = out.filter(|o| o.windows(5).any(|w| w == b"@@end")) else {
+            let mut info_items = Vec::new();
+            add_transport_item(&mut info_items, self.transport);
+            tab.show_results(info_items, None, PackageFamily::Unknown, None);
+            let reason = reason.unwrap_or_else(|| tr("no reply").into_bytes());
+            tab.set_info(&printf_strs(&tr("Cannot check %1$s: %2$s"), &[&self.name, strip(&reason)]));
+            return;
+        };
+        let os_release = diagnostics_remote_apply(&mut self.items, out);
+        let os_name = os_release.as_deref().and_then(diagnostics_os_name);
+        let unknown = tr("unknown system");
+        let transport = transport_short(self.transport);
+        let shown =
+            printf_strs("%s · %s · %s", &[&self.name, &transport, os_name.as_deref().unwrap_or(unknown.as_bytes())]);
+        let family = diagnostics_family(os_release.as_deref().unwrap_or_default());
+        tab.show_results(std::mem::take(&mut self.items), None, family, Some(&shown));
+    }
 }
 
 fn config_ini() -> Vec<u8> {
     path_bytes(&crate::core::app_paths::app_config_path().join("lsp.ini")).into_owned()
 }
 
-/// Check rm: the items with the language servers, the command sent
-fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
-    let name = machine_name(rm);
-    let transport = ssh_session_transport();
-    if !rm.is_connected {
-        let mut info_items = Vec::new();
-        add_transport_item(&mut info_items, transport);
-        show_results(tab, info_items, None, PackageFamily::Unknown, None);
-        set_info(tab, &printf_s(&tr("%s is not connected: connect to it in the remote view, then Check Again"), &name));
-        return;
-    }
-    let mut items = diagnostics_items(true);
-    add_transport_item(&mut items, transport);
-    add_lang_servers(&mut items, &config_ini());
-    let command = diagnostics_remote_command(&items);
-    let generation = tab.st.borrow().generation;
-    let job = RemoteJob { tab: Rc::downgrade(tab), generation, items, name, transport };
-    rm.target().exec_async(&command, b"", Some(&tab.cancel), move |reply| on_remote_checked(job, reply));
-}
-
-fn run_checks(tab: &Rc<DiagTab>) {
-    let (generation, machine_id) = {
-        let mut st = tab.st.borrow_mut();
-        st.generation = st.generation.wrapping_add(1);
-        st.busy = true;
-        (st.generation, st.machine_id.clone())
-    };
-    tab.info.set_text(&text(tr("Checking…").as_bytes()));
-    if let Some(rm) = machine_id.and_then(|id| machine_copy(tab.app, &id)) {
-        run_remote_checks(tab, &rm);
-        return;
-    }
-    let config_ini = config_ini();
-    let base = tab.app.base_dir.get();
-    let folder = base.filter(|b| crate::glib::path_is_absolute(b) && !vfs_is_remote(b));
-    let weak = Rc::downgrade(tab);
-    let handle = gio::spawn_blocking(move || check_local(&config_ini, folder.as_deref()));
-    glib::spawn_future_local(async move {
-        let Ok(r) = handle.await else { return };
-        let Some(tab) = weak.upgrade() else { return };
-        if tab.st.borrow().generation != generation {
+impl DiagTab {
+    /// Check rm: the items with the language servers, the command sent
+    fn run_remote_checks(self: &Rc<Self>, rm: &RemoteMachine) {
+        let name = machine_name(rm);
+        let transport = ssh_session_transport();
+        if !rm.is_connected {
+            let mut info_items = Vec::new();
+            add_transport_item(&mut info_items, transport);
+            self.show_results(info_items, None, PackageFamily::Unknown, None);
+            self.set_info(&printf_s(
+                &tr("%s is not connected: connect to it in the remote view, then Check Again"),
+                &name,
+            ));
             return;
         }
-        on_checked(&tab, r);
-    });
-}
-
-fn on_refresh_clicked(tab: &Rc<DiagTab>) {
-    fill_machines(tab);
-    let (busy, remote) = {
-        let st = tab.st.borrow();
-        (st.busy, st.machine_id.is_some())
-    };
-    if !busy || remote {
-        run_checks(tab); // a reply that does not come is dropped
+        let mut items = diagnostics_items(true);
+        add_transport_item(&mut items, transport);
+        add_lang_servers(&mut items, &config_ini());
+        let command = diagnostics_remote_command(&items);
+        let generation = self.st.borrow().generation;
+        let job = RemoteJob { tab: Rc::downgrade(self), generation, items, name, transport };
+        rm.target().exec_async(&command, b"", Some(&self.cancel), move |reply| job.on_remote_checked(reply));
     }
-}
 
-fn on_machine_selected(tab: &Rc<DiagTab>) {
-    let i = tab.machines.selected();
-    {
-        let mut st = tab.st.borrow_mut();
-        let id = if i > 0 { st.machine_ids.get(i as usize - 1).cloned() } else { None };
-        if id == st.machine_id {
+    fn run_checks(self: &Rc<Self>) {
+        let (generation, machine_id) = {
+            let mut st = self.st.borrow_mut();
+            st.generation = st.generation.wrapping_add(1);
+            st.busy = true;
+            (st.generation, st.machine_id.clone())
+        };
+        self.info.set_text(&String::from_utf8_lossy(tr("Checking…").as_bytes()));
+        if let Some(rm) = machine_id.and_then(|id| machine_copy(self.app, &id)) {
+            self.run_remote_checks(&rm);
             return;
         }
-        st.machine_id = id;
-    }
-    run_checks(tab);
-}
-
-/// The machines of the dropdown again (the list may have changed); the one
-/// checked stays selected, or this computer when it is gone
-fn fill_machines(tab: &DiagTab) {
-    let names = gtk::StringList::new(&[] as &[&str]);
-    names.append(&text(tr("This computer").as_bytes()));
-    let (selected, any) = {
-        let mut st = tab.st.borrow_mut();
-        st.machine_ids.clear();
-        let mut selected: u32 = 0;
-        for rm in remote_machines(tab.app) {
-            let rm = rm.borrow();
-            names.append(&text(&machine_name(&rm)));
-            let id = rm.id_bytes();
-            st.machine_ids.push(id.clone().unwrap_or_default());
-            if id.is_some() && id == st.machine_id {
-                selected = st.machine_ids.len() as u32;
+        let config_ini = config_ini();
+        let base = self.app.base_dir.get();
+        let folder = base.filter(|b| crate::glib::path_is_absolute(b) && !vfs_is_remote(b));
+        let weak = Rc::downgrade(self);
+        let handle = gio::spawn_blocking(move || check_local(&config_ini, folder.as_deref()));
+        glib::spawn_future_local(async move {
+            let Ok(r) = handle.await else { return };
+            let Some(tab) = weak.upgrade() else { return };
+            if tab.st.borrow().generation != generation {
+                return;
             }
-        }
-        if selected == 0 {
-            st.machine_id = None;
-        }
-        (selected, !st.machine_ids.is_empty())
-    };
-    let handler = tab.machines_handler.borrow();
-    if let Some(h) = handler.as_ref() {
-        tab.machines.block_signal(h);
+            tab.on_checked(r);
+        });
     }
-    tab.machines.set_model(Some(&names));
-    tab.machines.set_selected(selected);
-    if let Some(h) = handler.as_ref() {
-        tab.machines.unblock_signal(h);
+
+    fn on_refresh_clicked(self: &Rc<Self>) {
+        self.fill_machines();
+        let (busy, remote) = {
+            let st = self.st.borrow();
+            (st.busy, st.machine_id.is_some())
+        };
+        if !busy || remote {
+            self.run_checks(); // a reply that does not come is dropped
+        }
     }
-    tab.machines.set_visible(any);
+
+    fn on_machine_selected(self: &Rc<Self>) {
+        let i = self.machines.selected();
+        {
+            let mut st = self.st.borrow_mut();
+            let id = if i > 0 { st.machine_ids.get(i as usize - 1).cloned() } else { None };
+            if id == st.machine_id {
+                return;
+            }
+            st.machine_id = id;
+        }
+        self.run_checks();
+    }
+
+    /// The machines of the dropdown again (the list may have changed); the one
+    /// checked stays selected, or this computer when it is gone
+    fn fill_machines(&self) {
+        let names = gtk::StringList::new(&[] as &[&str]);
+        names.append(&String::from_utf8_lossy(tr("This computer").as_bytes()));
+        let (selected, any) = {
+            let mut st = self.st.borrow_mut();
+            st.machine_ids.clear();
+            let mut selected: u32 = 0;
+            for rm in remote_machines(self.app) {
+                let rm = rm.borrow();
+                names.append(&String::from_utf8_lossy(&machine_name(&rm)));
+                let id = rm.id_bytes();
+                st.machine_ids.push(id.clone().unwrap_or_default());
+                if id.is_some() && id == st.machine_id {
+                    selected = st.machine_ids.len() as u32;
+                }
+            }
+            if selected == 0 {
+                st.machine_id = None;
+            }
+            (selected, !st.machine_ids.is_empty())
+        };
+        let handler = self.machines_handler.borrow();
+        if let Some(h) = handler.as_ref() {
+            self.machines.block_signal(h);
+        }
+        self.machines.set_model(Some(&names));
+        self.machines.set_selected(selected);
+        if let Some(h) = handler.as_ref() {
+            self.machines.unblock_signal(h);
+        }
+        self.machines.set_visible(any);
+    }
 }
 
 // --- The page ---
@@ -871,7 +887,7 @@ fn close_page(app: App) {
     }
     focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state, once a check still running is done
-    emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
@@ -886,7 +902,7 @@ fn insert_page(app: App, tab: &DiagTab) {
     }
     nb.insert_page(&page, Some(&tab.label), u32::try_from(after + 1).ok());
     set_diag_page(app, Some(&page));
-    emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
@@ -903,7 +919,7 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -931,7 +947,7 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     info.set_hexpand(true);
     bar.append(&info);
     let machines = gtk::DropDown::new(None::<gio::ListModel>, None::<gtk::Expression>);
-    machines.set_tooltip_text(Some(&text(tr("Machine to Check").as_bytes())));
+    machines.set_tooltip_text(Some(&String::from_utf8_lossy(tr("Machine to Check").as_bytes())));
     machines.set_valign(gtk::Align::Center);
     bar.append(&machines);
     let refresh = icon_button("view-refresh", Some(tr_static("Check Again")));
@@ -982,15 +998,15 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     let w = weak.clone();
     let h = machines.connect_selected_notify(move |_| {
         if let Some(tab) = w.upgrade() {
-            on_machine_selected(&tab);
+            tab.on_machine_selected();
         }
     });
     tab.machines_handler.replace(Some(h));
-    fill_machines(&tab);
+    tab.fill_machines();
     let w = weak.clone();
     refresh.connect_clicked(move |_| {
         if let Some(tab) = w.upgrade() {
-            on_refresh_clicked(&tab);
+            tab.on_refresh_clicked();
         }
     });
     close.connect_clicked(move |_| close_page(app));
@@ -1002,13 +1018,13 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     });
     factory.connect_bind(move |_, li| {
         if let (Some(tab), Some(li)) = (weak.upgrade(), li.downcast_ref::<gtk::ListItem>()) {
-            on_bind(&tab, li);
+            tab.on_bind(li);
         }
     });
 
     set_rust_data(&page, PAGE_KEY, tab.clone());
     insert_page(app, &tab);
-    run_checks(&tab);
+    tab.run_checks();
     Some(tab)
 }
 
@@ -1022,15 +1038,15 @@ pub fn diagnostics_tab_show(app: App, id: Option<&[u8]>) {
             st.busy
         };
         if !busy {
-            fill_store(&tab);
+            tab.fill_store();
         }
     }
     // The preview panel holds the tab: show it when hidden
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        emit(app, AppEvent::ChromeChanged);
-        emit(app, AppEvent::LayoutRebuilt);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
     if let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));

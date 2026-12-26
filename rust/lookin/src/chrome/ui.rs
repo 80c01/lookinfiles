@@ -264,40 +264,8 @@ fn is_key(keyval: Key, keys: &[Key]) -> bool {
     keys.contains(&keyval)
 }
 
-/// A key pressed in the window, before its widgets; true when taken
-pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
-    // A dialog is open: its keys only (window shortcuts would act behind it)
-    if app.window.get().is_some_and(|w| dialog::is_open(&w)) {
-        return false;
-    }
-
-    // Ctrl+Q: quit
-    if state.contains(CONTROL) && is_key(keyval, &[Key::q, Key::Q]) {
-        ui_quit(app);
-        return true;
-    }
-
-    // Keys the focused editor tab needs (Org-mode C-c prefixes, Alt+arrows)
-    if editor_modes_claims_key(app, keyval, state) {
-        return false;
-    }
-
-    // Ctrl+= / Ctrl+- / Ctrl+0 zoom the focused Canvas page
-    if canvas_view_claims_key(app, keyval, state) {
-        return false;
-    }
-
-    // Where the focus is decides what the keys below do
-    let mut info = focus_route::get(app);
-
-    // The focus in an editor tab (or on its tab) of a mode with its own keys
-    let cur_mode = info.tab.take().filter(|_| info.area == FocusArea::Editor).map(|t| t.mode.get());
-    let is_modal_tab = matches!(cur_mode, Some(EditorMode::Emacs | EditorMode::Orgmode | EditorMode::Vim));
-
-    // Emacs and Org-mode tabs keep C-r (search backward), C-S-f / C-S-b
-    // (select forward / backward) and M-l (downcase word)
-    let is_emacs_tab = matches!(cur_mode, Some(EditorMode::Emacs | EditorMode::Orgmode));
-
+/// Vim's Ctrl+W commands in a page without navigation keys
+fn vim_window_key(app: App, keyval: Key, state: ModifierType, info: &focus_route::Focus) -> bool {
     // Vim Ctrl+W window commands (c, w, W, h, l...) in a page whose focused
     // widget has no navigation keys of its own (a text view such as the
     // Build output or the Debug console, a field, a button, an empty list):
@@ -320,13 +288,11 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
             return true;
         }
     }
+    false
+}
 
-    // F1: the user guide (Help tab), from anywhere
-    if keyval == Key::F1 && !state.intersects(CONTROL | ALT | SHIFT) {
-        help_guide_show(app, None);
-        return true;
-    }
-
+/// The keys of the tasks and of the messages of the Build tab
+fn task_key(app: App, keyval: Key, state: ModifierType) -> bool {
     // F7: run the project's task again, Shift+F7: choose one, Ctrl+F7:
     // stop it; F8 / Shift+F8: next / previous message of the Build tab (an
     // editor tab steps through its diagnostics when the tab is closed).
@@ -350,56 +316,11 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
             return true;
         }
     }
+    false
+}
 
-    // Ctrl+PgDn / Ctrl+PgUp in a terminal: its pane's next / previous tab
-    #[cfg(have_vte)]
-    if state & (CONTROL | SHIFT | ALT) == CONTROL
-        && is_key(keyval, &[Key::Page_Down, Key::Page_Up])
-        && crate::terminal::terminal::terminal_step_tab(app, if keyval == Key::Page_Down { 1 } else { -1 })
-    {
-        return true;
-    }
-
-    // Ctrl+Shift+F: search the files of the project, on the Notes page the
-    // notes (Search tab); before the navigation keys: Vim's Ctrl+F pages
-    // down whatever Shift
-    if !is_emacs_tab
-        && state.contains(CONTROL)
-        && state.contains(SHIFT)
-        && !state.contains(ALT)
-        && is_key(keyval, &[Key::f, Key::F])
-    {
-        if app.sidebar_view.get() == SidebarView::Notes {
-            project_search_show_notes(app, Some(&notes_root_dir()), notes_search_area(app));
-        } else {
-            project_search_show(app);
-        }
-        return true;
-    }
-
-    // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
-    if info.nav_keys && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) == NavAction::QuickOpen {
-        app.nav_prefix.set(NavPrefix::None);
-        quick_open_show(app);
-        return true;
-    }
-
-    // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
-    if info.nav_keys
-        && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) == NavAction::WorkspaceSymbols
-    {
-        app.nav_prefix.set(NavPrefix::None);
-        code_workspace_symbols_show(app, None, None);
-        return true;
-    }
-
-    // Navigation keys of the global mode go to the explorer, the viewer and
-    // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
-    // window command)
-    if info.nav_keys && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) != NavAction::None {
-        return false;
-    }
-
+/// The size of the fonts and the Preferences
+fn zoom_key(app: App, keyval: Key, state: ModifierType) -> bool {
     // Ctrl+= / Ctrl+- / Ctrl+0: interface and code fonts larger, smaller,
     // back to the theme's sizes (Ctrl+Shift+- is Notepad's forward)
     if state.contains(CONTROL) && !state.contains(ALT) {
@@ -422,7 +343,11 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
             return true;
         }
     }
+    false
+}
 
+/// The Alt keys: panels, workspaces, layouts, recent files
+fn alt_key(app: App, keyval: Key, state: ModifierType, is_emacs_tab: bool) -> bool {
     // Alt+Shift+Left / Alt+Shift+Right: previous / next layout in this workspace's history;
     // Alt+Left / Alt+Right: panel focus cycling (Ctrl+Alt+Arrows move editor tabs)
     if state.contains(ALT) && !state.contains(CONTROL) && is_key(keyval, &[Key::Left, Key::Right]) {
@@ -473,26 +398,11 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
             return true;
         }
     }
+    false
+}
 
-    // Ctrl+Shift+L: stack the panels or restore side-by-side layout.
-    // Shift makes the keyval uppercase, so accept both l and L.
-    if state.contains(CONTROL) && state.contains(SHIFT) && is_key(keyval, &[Key::l, Key::L]) {
-        layout_toggle(app);
-        return true;
-    }
-
-    // Ctrl+Shift+B: a new browser tab (Emacs tabs keep it: C-S-b selects
-    // backward)
-    if !is_emacs_tab
-        && state.contains(CONTROL)
-        && state.contains(SHIFT)
-        && !state.contains(ALT)
-        && is_key(keyval, &[Key::b, Key::B])
-    {
-        browser_open(app, None);
-        return true;
-    }
-
+/// The keys of the debugger, the command palette, the quick open and the symbols
+fn open_key(app: App, keyval: Key, state: ModifierType, area: FocusArea, is_modal_tab: bool) -> bool {
     // The debugger's keys in the Debug and Build tabs (editor tabs take them
     // themselves)
     let focused = window_focus(app);
@@ -529,7 +439,7 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
     // Ctrl+Alt+O: symbols of the project of the explorer's folder (editor
     // tabs have their own key, for the project of their file; a terminal
     // keeps it)
-    if info.area != FocusArea::Editor
+    if area != FocusArea::Editor
         && state.contains(CONTROL)
         && state.contains(ALT)
         && !state.contains(SHIFT)
@@ -539,27 +449,11 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
         code_workspace_symbols_show(app, None, None);
         return true;
     }
+    false
+}
 
-    if !is_modal_tab {
-        // Ctrl+S: save current editor tab; Ctrl+W: close current editor tab
-        // A terminal keeps Ctrl+S (the shell's forward history search)
-        if state.contains(CONTROL)
-            && !state.contains(SHIFT)
-            && is_key(keyval, &[Key::s, Key::S])
-            && !focus_in_terminal(app)
-        {
-            if ipynb_tab_save_focused(app) {
-                return true;
-            }
-            return editor_save_soon(app, true, |_, _| ());
-        }
-        // A terminal keeps Ctrl+W (the shell erases the word before)
-        if state.contains(CONTROL) && is_key(keyval, &[Key::w, Key::W]) && !focus_in_terminal(app) {
-            close_shown_tab(app);
-            return true;
-        }
-    }
-
+/// The Ctrl+Alt keys: the tab moved, its line numbers
+fn move_tab_key(app: App, keyval: Key, state: ModifierType) -> bool {
     // Ctrl+Alt+Arrow / Ctrl+Alt+HJKL: move the editor tab, or the Canvas tab
     // with the focus
     if state.contains(CONTROL) && state.contains(ALT) {
@@ -605,6 +499,168 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
             editor_toggle_line_numbers(app, None);
             return true;
         }
+    }
+    false
+}
+
+/// The searches of the project: its files, a file to open, its symbols
+fn search_key(app: App, keyval: Key, state: ModifierType, info: &focus_route::Focus, is_emacs_tab: bool) -> bool {
+    // Ctrl+Shift+F: search the files of the project, on the Notes page the
+    // notes (Search tab); before the navigation keys: Vim's Ctrl+F pages
+    // down whatever Shift
+    if !is_emacs_tab
+        && state.contains(CONTROL)
+        && state.contains(SHIFT)
+        && !state.contains(ALT)
+        && is_key(keyval, &[Key::f, Key::F])
+    {
+        if app.sidebar_view.get() == SidebarView::Notes {
+            project_search_show_notes(app, Some(&notes_root_dir()), notes_search_area(app));
+        } else {
+            project_search_show(app);
+        }
+        return true;
+    }
+
+    // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
+    if info.nav_keys && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) == NavAction::QuickOpen {
+        app.nav_prefix.set(NavPrefix::None);
+        quick_open_show(app);
+        return true;
+    }
+
+    // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
+    if info.nav_keys
+        && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) == NavAction::WorkspaceSymbols
+    {
+        app.nav_prefix.set(NavPrefix::None);
+        code_workspace_symbols_show(app, None, None);
+        return true;
+    }
+    false
+}
+
+/// A key pressed in the window, before its widgets; true when taken
+pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
+    // A dialog is open: its keys only (window shortcuts would act behind it)
+    if app.window.get().is_some_and(|w| dialog::is_open(&w)) {
+        return false;
+    }
+
+    // Ctrl+Q: quit
+    if state.contains(CONTROL) && is_key(keyval, &[Key::q, Key::Q]) {
+        ui_quit(app);
+        return true;
+    }
+
+    // Keys the focused editor tab needs (Org-mode C-c prefixes, Alt+arrows)
+    if editor_modes_claims_key(app, keyval, state) {
+        return false;
+    }
+
+    // Ctrl+= / Ctrl+- / Ctrl+0 zoom the focused Canvas page
+    if canvas_view_claims_key(app, keyval, state) {
+        return false;
+    }
+
+    // Where the focus is decides what the keys below do
+    let mut info = focus_route::get(app);
+
+    // The focus in an editor tab (or on its tab) of a mode with its own keys
+    let cur_mode = info.tab.take().filter(|_| info.area == FocusArea::Editor).map(|t| t.mode.get());
+    let is_modal_tab = matches!(cur_mode, Some(EditorMode::Emacs | EditorMode::Orgmode | EditorMode::Vim));
+
+    // Emacs and Org-mode tabs keep C-r (search backward), C-S-f / C-S-b
+    // (select forward / backward) and M-l (downcase word)
+    let is_emacs_tab = matches!(cur_mode, Some(EditorMode::Emacs | EditorMode::Orgmode));
+
+    if vim_window_key(app, keyval, state, &info) {
+        return true;
+    }
+
+    // F1: the user guide (Help tab), from anywhere
+    if keyval == Key::F1 && !state.intersects(CONTROL | ALT | SHIFT) {
+        help_guide_show(app, None);
+        return true;
+    }
+
+    if task_key(app, keyval, state) {
+        return true;
+    }
+
+    // Ctrl+PgDn / Ctrl+PgUp in a terminal: its pane's next / previous tab
+    #[cfg(have_vte)]
+    if state & (CONTROL | SHIFT | ALT) == CONTROL
+        && is_key(keyval, &[Key::Page_Down, Key::Page_Up])
+        && crate::terminal::terminal::terminal_step_tab(app, if keyval == Key::Page_Down { 1 } else { -1 })
+    {
+        return true;
+    }
+
+    if search_key(app, keyval, state, &info, is_emacs_tab) {
+        return true;
+    }
+
+    // Navigation keys of the global mode go to the explorer, the viewer and
+    // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
+    // window command)
+    if info.nav_keys && app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, None) != NavAction::None {
+        return false;
+    }
+
+    if zoom_key(app, keyval, state) {
+        return true;
+    }
+
+    if alt_key(app, keyval, state, is_emacs_tab) {
+        return true;
+    }
+
+    // Ctrl+Shift+L: stack the panels or restore side-by-side layout.
+    // Shift makes the keyval uppercase, so accept both l and L.
+    if state.contains(CONTROL) && state.contains(SHIFT) && is_key(keyval, &[Key::l, Key::L]) {
+        layout_toggle(app);
+        return true;
+    }
+
+    // Ctrl+Shift+B: a new browser tab (Emacs tabs keep it: C-S-b selects
+    // backward)
+    if !is_emacs_tab
+        && state.contains(CONTROL)
+        && state.contains(SHIFT)
+        && !state.contains(ALT)
+        && is_key(keyval, &[Key::b, Key::B])
+    {
+        browser_open(app, None);
+        return true;
+    }
+
+    if open_key(app, keyval, state, info.area, is_modal_tab) {
+        return true;
+    }
+
+    if !is_modal_tab {
+        // Ctrl+S: save current editor tab; Ctrl+W: close current editor tab
+        // A terminal keeps Ctrl+S (the shell's forward history search)
+        if state.contains(CONTROL)
+            && !state.contains(SHIFT)
+            && is_key(keyval, &[Key::s, Key::S])
+            && !focus_in_terminal(app)
+        {
+            if ipynb_tab_save_focused(app) {
+                return true;
+            }
+            return editor_save_soon(app, true, |_, _| ());
+        }
+        // A terminal keeps Ctrl+W (the shell erases the word before)
+        if state.contains(CONTROL) && is_key(keyval, &[Key::w, Key::W]) && !focus_in_terminal(app) {
+            close_shown_tab(app);
+            return true;
+        }
+    }
+
+    if move_tab_key(app, keyval, state) {
+        return true;
     }
 
     // Ctrl+Shift+R: toggle Remote (SSH) view

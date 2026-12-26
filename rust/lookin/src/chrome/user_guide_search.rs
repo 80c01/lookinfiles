@@ -316,7 +316,8 @@ fn is_table_rule(p: &[u8]) -> bool {
     p.iter().all(|&c| matches!(c, b'-' | b'|' | b':' | b' ' | b'\t')) && p.contains(&b'-')
 }
 
-fn plain(line: &[u8]) -> Vec<u8> {
+/// A Markdown line as plain text
+pub fn user_guide_plain(line: &[u8]) -> Vec<u8> {
     let line = &line[..line.iter().position(|&c| c == 0).unwrap_or(line.len())];
     let mut p = 0;
     let mut out = Vec::new();
@@ -389,12 +390,8 @@ fn plain(line: &[u8]) -> Vec<u8> {
     glib::strip(&out).to_vec()
 }
 
-/// A Markdown line as plain text
-pub fn user_guide_plain(line: &[u8]) -> Vec<u8> {
-    plain(line)
-}
-
-fn md_escape(text: &[u8]) -> Vec<u8> {
+/// text with the characters Markdown would read escaped
+pub fn user_guide_md_escape(text: &[u8]) -> Vec<u8> {
     // Not ']' and ')': "\[...\]" and "\(...\)" would be math
     let mut out = Vec::with_capacity(text.len());
     for &c in text {
@@ -404,11 +401,6 @@ fn md_escape(text: &[u8]) -> Vec<u8> {
         out.push(c);
     }
     out
-}
-
-/// text with the characters Markdown would read escaped
-pub fn user_guide_md_escape(text: &[u8]) -> Vec<u8> {
-    md_escape(text)
 }
 
 // ---- Sections ----
@@ -465,13 +457,13 @@ fn split_sections(markdown: &[u8]) -> (Vec<Section>, Option<Vec<u8>>) {
         }
         let level = if in_code { 0 } else { heading_level(line) };
         if level == 1 && title.is_none() {
-            title = Some(plain(line));
+            title = Some(user_guide_plain(line));
             joinable = false;
             continue;
         }
         if level > 0 {
             joinable = false;
-            sections.push(Section { heading: Some(plain(line)), lines: Vec::new() });
+            sections.push(Section { heading: Some(user_guide_plain(line)), lines: Vec::new() });
             continue;
         }
         // A paragraph or a list item is one line: its lines joined
@@ -512,10 +504,10 @@ fn make_excerpt(plain: &[u8], query: Option<&[u8]>) -> Vec<u8> {
         let (s, e) = ranges.get(i).map_or((to, to), |&(s, e)| (s as i64, e as i64));
         let s = s.clamp(pos, to);
         let e = e.clamp(s, to);
-        out.extend(md_escape(&plain[byte(pos)..byte(s)]));
+        out.extend(user_guide_md_escape(&plain[byte(pos)..byte(s)]));
         if e > s {
             out.extend_from_slice(b"**");
-            out.extend(md_escape(&plain[byte(s)..byte(e)]));
+            out.extend(user_guide_md_escape(&plain[byte(s)..byte(e)]));
             out.extend_from_slice(b"**");
         }
         pos = e;
@@ -544,7 +536,7 @@ fn search_section(
 ) -> Option<Hit> {
     let head = fold_text(s.heading.as_deref().unwrap_or_default());
     let tit = fold_text(if s.heading.is_none() { title.unwrap_or_default() } else { b"" });
-    let plains: Vec<Vec<u8>> = s.lines.iter().map(|l| plain(l)).collect();
+    let plains: Vec<Vec<u8>> = s.lines.iter().map(|l| user_guide_plain(l)).collect();
     let folded: Vec<Vec<u32>> = plains.iter().map(|p| fold_text(p)).collect();
     let mut score: i32 = 0;
     for w in words {
@@ -629,7 +621,7 @@ pub fn user_guide_search_page(query: &[u8]) -> Vec<u8> {
     let q = glib::strip(query).to_vec();
     let mut out = b"# ".to_vec();
     // TRANSLATORS: title of the Help tab's search results; %s is what was searched
-    out.extend(glib::printf_s(&tr("Search: %s"), &md_escape(&q)));
+    out.extend(glib::printf_s(&tr("Search: %s"), &user_guide_md_escape(&q)));
     out.extend_from_slice(b"\n\n");
     let hits = search(Some(&q));
     if q.is_empty() {
@@ -659,7 +651,7 @@ pub fn user_guide_search_page(query: &[u8]) -> Vec<u8> {
                 None => hit.page_title.clone(),
             };
             out.extend_from_slice(b"- [");
-            out.extend(md_escape(&label));
+            out.extend(user_guide_md_escape(&label));
             out.extend_from_slice(b"](");
             out.extend_from_slice(&hit.page);
             if let Some(a) = &hit.anchor {
@@ -690,6 +682,6 @@ mod tests {
         assert_eq!(heading_level(b"##"), 0);
         assert!(is_table_rule(b"|---|:-:|"));
         assert!(!is_table_rule(b"| a |"));
-        assert_eq!(md_escape(b"a_b"), b"a\\_b");
+        assert_eq!(user_guide_md_escape(b"a_b"), b"a\\_b");
     }
 }

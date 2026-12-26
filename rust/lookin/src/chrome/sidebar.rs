@@ -143,49 +143,51 @@ fn cb_any_expanded(app: App, which: usize) -> bool {
     }
 }
 
-fn cb_update(cb: &CollapseButtons) {
-    let buttons = cb.btn.borrow().clone();
-    for (i, btn) in buttons.iter().enumerate() {
-        let collapse = cb_any_expanded(cb.app, i);
-        if cb.shown.get() && cb.collapse[i].get() == collapse {
-            continue;
+impl CollapseButtons {
+    fn update(&self) {
+        let buttons = self.btn.borrow().clone();
+        for (i, btn) in buttons.iter().enumerate() {
+            let collapse = cb_any_expanded(self.app, i);
+            if self.shown.get() && self.collapse[i].get() == collapse {
+                continue;
+            }
+            self.collapse[i].set(collapse);
+            icon_button_content(btn, if collapse { "pan-up" } else { "pan-down" }, None);
+            btn.set_tooltip_text(Some(&cb_tip(i, collapse)));
         }
-        cb.collapse[i].set(collapse);
-        icon_button_content(btn, if collapse { "pan-up" } else { "pan-down" }, None);
-        btn.set_tooltip_text(Some(&cb_tip(i, collapse)));
+        self.shown.set(true);
     }
-    cb.shown.set(true);
-}
 
-fn cb_on_items_changed(cb: &Rc<CollapseButtons>) {
-    if cb.idle.borrow().is_some() {
-        return;
+    fn on_items_changed(self: &Rc<Self>) {
+        if self.idle.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::idle_add_local(move || {
+            if let Some(cb) = weak.upgrade() {
+                cb.idle.take();
+                cb.update();
+            }
+            glib::ControlFlow::Break
+        });
+        self.idle.replace(Some(id));
     }
-    let weak = Rc::downgrade(cb);
-    let id = glib::idle_add_local(move || {
-        if let Some(cb) = weak.upgrade() {
-            cb.idle.take();
-            cb_update(&cb);
-        }
-        glib::ControlFlow::Break
-    });
-    cb.idle.replace(Some(id));
-}
 
-/// The list view gets a new model when the workspace changes
-fn cb_on_model_changed(cb: &Rc<CollapseButtons>, view: &gtk::Widget) {
-    cb.unwatch_model();
-    // None while the view is destroyed
-    let Some(model) = view.downcast_ref::<gtk::ListView>().and_then(|v| v.model()) else { return };
-    let model = model.upcast::<gio::ListModel>();
-    let weak = Rc::downgrade(cb);
-    let id = model.connect_items_changed(move |_, _, _, _| {
-        if let Some(cb) = weak.upgrade() {
-            cb_on_items_changed(&cb);
-        }
-    });
-    cb.model.replace(Some((model, id)));
-    cb_on_items_changed(cb);
+    /// The list view gets a new model when the workspace changes
+    fn on_model_changed(self: &Rc<Self>, view: &gtk::Widget) {
+        self.unwatch_model();
+        // None while the view is destroyed
+        let Some(model) = view.downcast_ref::<gtk::ListView>().and_then(|v| v.model()) else { return };
+        let model = model.upcast::<gio::ListModel>();
+        let weak = Rc::downgrade(self);
+        let id = model.connect_items_changed(move |_, _, _, _| {
+            if let Some(cb) = weak.upgrade() {
+                cb.on_items_changed();
+            }
+        });
+        self.model.replace(Some((model, id)));
+        self.on_items_changed();
+    }
 }
 
 /// A frameless icon button of the header (sidebar-icon-btn), unfocusable
@@ -206,12 +208,14 @@ fn action_button(row: &gtk::Box, icon: &str, tip: &str, app: App, action: impl F
     btn
 }
 
-fn collapse_button_new(cb: &CollapseButtons, action: impl Fn(App) + 'static) -> gtk::Button {
-    let btn = header_button("pan-up");
-    let app = cb.app;
-    btn.connect_clicked(move |_| action(app));
-    cb.btn.borrow_mut().push(btn.clone());
-    btn
+impl CollapseButtons {
+    fn new_button(&self, action: impl Fn(App) + 'static) -> gtk::Button {
+        let btn = header_button("pan-up");
+        let app = self.app;
+        btn.connect_clicked(move |_| action(app));
+        self.btn.borrow_mut().push(btn.clone());
+        btn
+    }
 }
 
 /// A toolbar's section label (hidden), the first of its row
@@ -237,6 +241,72 @@ fn toolbar(name: &str) -> gtk::Box {
 
 fn t(msgid_translated: String) -> String {
     msgid_translated.to_string()
+}
+
+/// The actions of the bookmarks
+fn bookmarks_toolbar(app: App, cb: &CollapseButtons) -> gtk::Box {
+    let bm_toolbar = toolbar("sidebar-bm-toolbar");
+    section_label(&bm_toolbar, None);
+    action_button(&bm_toolbar, "bookmark-new", &t(tr("Add Bookmark (a)")), app, bookmarks_add);
+    action_button(&bm_toolbar, "folder-new", &t(tr("New Bookmark Folder (Shift+A)")), app, bookmarks_new_folder);
+    action_button(&bm_toolbar, "document-edit", &t(tr("Edit Selected (F2 / r)")), app, bookmarks_edit_selected);
+    action_button(&bm_toolbar, "user-trash", &t(tr("Delete Selected (d / Delete)")), app, bookmarks_delete_selected);
+    bm_toolbar.append(&cb.new_button(bookmarks_toggle_collapse_expand));
+    bm_toolbar.set_visible(view_is(app, SidebarView::Bookmarks));
+    bm_toolbar
+}
+
+/// The actions of the notes
+fn notes_toolbar(app: App, cb: &CollapseButtons) -> gtk::Box {
+    let buf_toolbar = toolbar("sidebar-buf-toolbar");
+    section_label(&buf_toolbar, None);
+    action_button(&buf_toolbar, "document-new", &t(tr("New Note (a)")), app, notes_new_note);
+    action_button(&buf_toolbar, "folder-new", &t(tr("New Notebook (Shift+A)")), app, notes_new_notebook);
+    action_button(&buf_toolbar, "document-edit", &t(tr("Edit Selected (F2 / r)")), app, notes_edit_selected);
+    action_button(
+        &buf_toolbar,
+        "user-trash",
+        &t(tr("Move to Trash / Delete (d / Delete)")),
+        app,
+        notes_delete_selected,
+    );
+    buf_toolbar.append(&cb.new_button(notes_toggle_collapse_expand));
+    buf_toolbar.set_visible(view_is(app, SidebarView::Notes));
+    buf_toolbar
+}
+
+/// The actions of the machines
+fn remote_toolbar(app: App, cb: &CollapseButtons) -> gtk::Box {
+    let remote_toolbar = toolbar("sidebar-remote-toolbar");
+    section_label(&remote_toolbar, None);
+    action_button(&remote_toolbar, "list-add", &t(tr("Add Remote Machine (a)")), app, remote_add_dialog);
+    action_button(&remote_toolbar, "folder-new", &t(tr("New Remote Folder (Shift+A)")), app, remote_new_folder_dialog);
+    action_button(&remote_toolbar, "document-edit", &t(tr("Edit Remote Machine (F2 / r)")), app, remote_edit_dialog);
+    action_button(
+        &remote_toolbar,
+        "user-trash",
+        &t(tr("Delete Remote Machine (d / Delete)")),
+        app,
+        remote_delete_selected,
+    );
+    action_button(
+        &remote_toolbar,
+        "network-transmit-receive",
+        &t(tr("Connect / Disconnect Selected (c)")),
+        app,
+        remote_toggle_connect_selected,
+    );
+    action_button(
+        &remote_toolbar,
+        "utilities-terminal",
+        &t(tr("Open Remote SSH Terminal (t)")),
+        app,
+        remote_open_terminal_selected,
+    );
+    action_button(&remote_toolbar, "view-refresh", &t(tr("Re-scan ~/.ssh/config (F5)")), app, remote_rescan);
+    remote_toolbar.append(&cb.new_button(remote_toggle_collapse_expand));
+    remote_toolbar.set_visible(view_is(app, SidebarView::Remote));
+    remote_toolbar
 }
 
 /// The header (see create_sidebar_header())
@@ -310,68 +380,17 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     files_hidden_btn.set_tooltip_text(Some(&t(tr("Toggle Hidden Files (i / I)"))));
     files_hidden_btn.connect_clicked(move |_| toggle_hidden_files(app));
     files_toolbar.append(&files_hidden_btn);
-    files_toolbar.append(&collapse_button_new(&cb, toggle_collapse_expand_files));
+    files_toolbar.append(&cb.new_button(toggle_collapse_expand_files));
     files_toolbar.set_visible(app.sidebar_view.get() == SidebarView::Files);
     header.append(&files_toolbar);
 
-    // 2. Bookmarks Toolbar: mini action icons
-    let bm_toolbar = toolbar("sidebar-bm-toolbar");
-    section_label(&bm_toolbar, None);
-    action_button(&bm_toolbar, "bookmark-new", &t(tr("Add Bookmark (a)")), app, bookmarks_add);
-    action_button(&bm_toolbar, "folder-new", &t(tr("New Bookmark Folder (Shift+A)")), app, bookmarks_new_folder);
-    action_button(&bm_toolbar, "document-edit", &t(tr("Edit Selected (F2 / r)")), app, bookmarks_edit_selected);
-    action_button(&bm_toolbar, "user-trash", &t(tr("Delete Selected (d / Delete)")), app, bookmarks_delete_selected);
-    bm_toolbar.append(&collapse_button_new(&cb, bookmarks_toggle_collapse_expand));
-    bm_toolbar.set_visible(view_is(app, SidebarView::Bookmarks));
+    let bm_toolbar = bookmarks_toolbar(app, &cb);
     header.append(&bm_toolbar);
 
-    // 3. Buffers Toolbar: mini action icons
-    let buf_toolbar = toolbar("sidebar-buf-toolbar");
-    section_label(&buf_toolbar, None);
-    action_button(&buf_toolbar, "document-new", &t(tr("New Note (a)")), app, notes_new_note);
-    action_button(&buf_toolbar, "folder-new", &t(tr("New Notebook (Shift+A)")), app, notes_new_notebook);
-    action_button(&buf_toolbar, "document-edit", &t(tr("Edit Selected (F2 / r)")), app, notes_edit_selected);
-    action_button(
-        &buf_toolbar,
-        "user-trash",
-        &t(tr("Move to Trash / Delete (d / Delete)")),
-        app,
-        notes_delete_selected,
-    );
-    buf_toolbar.append(&collapse_button_new(&cb, notes_toggle_collapse_expand));
-    buf_toolbar.set_visible(view_is(app, SidebarView::Notes));
+    let buf_toolbar = notes_toolbar(app, &cb);
     header.append(&buf_toolbar);
 
-    // 4. Remote SSH Toolbar: mini action icons
-    let remote_toolbar = toolbar("sidebar-remote-toolbar");
-    section_label(&remote_toolbar, None);
-    action_button(&remote_toolbar, "list-add", &t(tr("Add Remote Machine (a)")), app, remote_add_dialog);
-    action_button(&remote_toolbar, "folder-new", &t(tr("New Remote Folder (Shift+A)")), app, remote_new_folder_dialog);
-    action_button(&remote_toolbar, "document-edit", &t(tr("Edit Remote Machine (F2 / r)")), app, remote_edit_dialog);
-    action_button(
-        &remote_toolbar,
-        "user-trash",
-        &t(tr("Delete Remote Machine (d / Delete)")),
-        app,
-        remote_delete_selected,
-    );
-    action_button(
-        &remote_toolbar,
-        "network-transmit-receive",
-        &t(tr("Connect / Disconnect Selected (c)")),
-        app,
-        remote_toggle_connect_selected,
-    );
-    action_button(
-        &remote_toolbar,
-        "utilities-terminal",
-        &t(tr("Open Remote SSH Terminal (t)")),
-        app,
-        remote_open_terminal_selected,
-    );
-    action_button(&remote_toolbar, "view-refresh", &t(tr("Re-scan ~/.ssh/config (F5)")), app, remote_rescan);
-    remote_toolbar.append(&collapse_button_new(&cb, remote_toggle_collapse_expand));
-    remote_toolbar.set_visible(view_is(app, SidebarView::Remote));
+    let remote_toolbar = remote_toolbar(app, &cb);
     header.append(&remote_toolbar);
 
     // 5. Games Toolbar
@@ -407,7 +426,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
             if let Some(cb) =
                 weak_header.upgrade().and_then(|h| rust_data::<_, CollapseButtons>(&h, "collapse-buttons"))
             {
-                cb_on_model_changed(&cb, view);
+                cb.on_model_changed(view);
             }
         });
         let handler = Cell::new(Some(id));
@@ -417,9 +436,9 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
                 tree.disconnect(id);
             }
         });
-        cb_on_model_changed(&cb, &tree);
+        cb.on_model_changed(&tree);
     }
-    cb_update(&cb);
+    cb.update();
     header
 }
 

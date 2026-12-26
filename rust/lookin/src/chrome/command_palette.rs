@@ -137,9 +137,6 @@ fn c_symbols(a: App, t: &Tab) {
 fn c_ws_symbols(a: App, t: &Tab) {
     code_workspace_symbols_show(a, Some(t), MSG);
 }
-fn c_problems(a: App, t: &Tab) {
-    code_problems_show(a, t);
-}
 fn c_next_problem(a: App, t: &Tab) {
     code_problems_step(a, t, true, MSG);
 }
@@ -205,29 +202,11 @@ fn c_close(a: App, _t: &Tab) {
 fn c_debug(a: App, t: &Tab) {
     debug_start_or_continue(a, Some(t));
 }
-fn c_debug_stop(a: App) {
-    debug_stop(a);
-}
 fn c_debug_choose(a: App, t: &Tab) {
     debug_choose_and_start(a, Some(t));
 }
 fn c_breakpoint(a: App, t: &Tab) {
     debug_toggle_breakpoint(a, Some(t));
-}
-fn c_quick_open(a: App) {
-    quick_open_show(a);
-}
-fn c_recent(a: App) {
-    quick_open_show_recent(a);
-}
-fn c_search(a: App) {
-    project_search_show(a);
-}
-fn c_task(a: App) {
-    task_run_again(a);
-}
-fn c_task_choose(a: App) {
-    task_run_choose(a);
 }
 fn c_task_stop(a: App) {
     if !task_run_stop(a) {
@@ -282,7 +261,7 @@ static COMMANDS: [Command; 55] = [
     cmd!("forward", N_("Go Forward"), "Ctrl+Shift+-", true, c_forward),
     cmd!("symbols", N_("Go to Symbol in File…"), "Ctrl+Shift+O", true, c_symbols),
     cmd!("workspace-symbols", N_("Go to Symbol in Project…"), "Ctrl+Alt+O", true, c_ws_symbols),
-    cmd!("problems", N_("Show Problems"), "Ctrl+Shift+M", true, c_problems),
+    cmd!("problems", N_("Show Problems"), "Ctrl+Shift+M", true, code_problems_show),
     cmd!("next-problem", N_("Go to Next Problem"), "F8", true, c_next_problem),
     cmd!("previous-problem", N_("Go to Previous Problem"), "Shift+F8", true, c_prev_problem),
     cmd!("help", N_("Show Help Card"), "Ctrl+K Ctrl+I", true, c_help),
@@ -308,16 +287,16 @@ static COMMANDS: [Command; 55] = [
     cmd!("line-numbers", N_("Toggle Line Numbers"), "Ctrl+Alt+N", true, c_numbers),
     cmd!("debug", N_("Start Debugging or Continue"), "F5", true, c_debug),
     cmd!("debug-choose", N_("Choose the Program and Start Debugging…"), "Ctrl+F5", true, c_debug_choose),
-    cmd!("debug-stop", N_("Stop Debugging"), "Shift+F5", false, c_debug_stop),
+    cmd!("debug-stop", N_("Stop Debugging"), "Shift+F5", false, debug_stop),
     cmd!("breakpoint", N_("Toggle Breakpoint"), "F9", true, c_breakpoint),
     cmd!("save", N_("Save"), "Ctrl+S", true, c_save),
     cmd!("save-all", N_("Save All"), None, true, c_save_all),
     cmd!("close", N_("Close Editor"), "Ctrl+W", true, c_close),
-    cmd!("quick-open", N_("Go to File…"), "Ctrl+P", false, c_quick_open),
-    cmd!("recent", N_("Open Recent…"), "Alt+R", false, c_recent),
-    cmd!("search", N_("Search in Files…"), "Ctrl+Shift+F", false, c_search),
-    cmd!("task", N_("Run Task"), "F7", false, c_task),
-    cmd!("task-choose", N_("Choose and Run Task…"), "Shift+F7", false, c_task_choose),
+    cmd!("quick-open", N_("Go to File…"), "Ctrl+P", false, quick_open_show),
+    cmd!("recent", N_("Open Recent…"), "Alt+R", false, quick_open_show_recent),
+    cmd!("search", N_("Search in Files…"), "Ctrl+Shift+F", false, project_search_show),
+    cmd!("task", N_("Run Task"), "F7", false, task_run_again),
+    cmd!("task-choose", N_("Choose and Run Task…"), "Shift+F7", false, task_run_choose),
     cmd!("task-stop", N_("Stop Task"), "Ctrl+F7", false, c_task_stop),
     cmd!("terminal", N_("New Terminal"), "Ctrl+T", false, c_terminal),
     cmd!("terminal-below", N_("New Terminal Below"), "Ctrl+Shift+T", false, c_terminal_below),
@@ -326,9 +305,11 @@ static COMMANDS: [Command; 55] = [
     cmd!("quit", N_("Quit"), "Ctrl+Q", false, c_quit),
 ];
 
-/// The translated label of a command, _(c->label)
-fn label_of(c: &Command) -> String {
-    tr_found(c.label).as_deref().unwrap_or(c.label).to_string()
+impl Command {
+    /// The translated label of a command, _(c->label)
+    fn label(&self) -> String {
+        tr_found(self.label).as_deref().unwrap_or(self.label).to_string()
+    }
 }
 
 thread_local! {
@@ -366,42 +347,44 @@ struct Palette {
 
 const PALETTE_KEY: &str = "palette";
 
-fn available(p: &Palette, c: &Command) -> bool {
-    !c.needs_tab || p.tab.upgrade().is_some()
-}
-
-fn refilter(p: &Palette) {
-    let query = p.query.borrow().clone();
-    let empty = query.is_empty();
-    let mut scored: Vec<(i32, usize)> = Vec::new();
-    for (i, c) in COMMANDS.iter().enumerate() {
-        if !available(p, c) {
-            continue;
-        }
-        let mut score = fuzzy_match_score(query.as_bytes(), label_of(c).as_bytes());
-        if score < 0 {
-            continue;
-        }
-        let rank = recent_rank(c.id);
-        if empty {
-            // the last run first, then the table
-            score = match rank {
-                Some(r) => i32::MAX / 2 - r as i32,
-                None => 0,
-            };
-        } else if let Some(r) = rank {
-            score += (RECENT_MAX - r) as i32; // ties go to the recent ones
-        }
-        scored.push((score, i));
+impl Palette {
+    fn available(&self, c: &Command) -> bool {
+        !c.needs_tab || self.tab.upgrade().is_some()
     }
-    scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
-    let labels: Vec<String> = scored.iter().map(|&(_, i)| label_of(&COMMANDS[i])).collect();
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    p.shown_index.replace(scored.iter().map(|&(_, i)| i).collect());
-    p.shown.splice(0, p.shown.n_items(), &labels);
-    if !scored.is_empty() {
-        p.selection.set_selected(0);
-        p.list.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+
+    fn refilter(&self) {
+        let query = self.query.borrow().clone();
+        let empty = query.is_empty();
+        let mut scored: Vec<(i32, usize)> = Vec::new();
+        for (i, c) in COMMANDS.iter().enumerate() {
+            if !self.available(c) {
+                continue;
+            }
+            let mut score = fuzzy_match_score(query.as_bytes(), c.label().as_bytes());
+            if score < 0 {
+                continue;
+            }
+            let rank = recent_rank(c.id);
+            if empty {
+                // the last run first, then the table
+                score = match rank {
+                    Some(r) => i32::MAX / 2 - r as i32,
+                    None => 0,
+                };
+            } else if let Some(r) = rank {
+                score += (RECENT_MAX - r) as i32; // ties go to the recent ones
+            }
+            scored.push((score, i));
+        }
+        scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+        let labels: Vec<String> = scored.iter().map(|&(_, i)| COMMANDS[i].label()).collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        self.shown_index.replace(scored.iter().map(|&(_, i)| i).collect());
+        self.shown.splice(0, self.shown.n_items(), &labels);
+        if !scored.is_empty() {
+            self.selection.set_selected(0);
+            self.list.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+        }
     }
 }
 
@@ -410,65 +393,67 @@ fn tab_alive(app: App, tab: &Tab) -> bool {
     app.editors.borrow().iter().any(|t| Rc::ptr_eq(t, tab))
 }
 
-fn run_selected(p: &Palette) {
-    let pos = p.selection.selected();
-    let Some(index) = p.shown_index.borrow().get(pos as usize).copied() else { return };
-    let c = &COMMANDS[index];
-    let app = p.app;
-    let held = p.tab.upgrade();
-    if let Some(d) = p.dialog.upgrade() {
-        d.destroy(); // the focus goes back
-    }
-    if c.needs_tab && !held.as_ref().is_some_and(|t| tab_alive(app, t)) {
-        return;
-    }
-    remember(c.id);
-    match (c.run, held.as_ref()) {
-        (CommandFunc::App(run), _) => run(app),
-        (CommandFunc::Tab(run), Some(tab)) => run(app, tab),
-        (CommandFunc::Tab(_), None) => {}
-    }
-}
-
-fn move_selection(p: &Palette, delta: i32) {
-    let n = p.shown.n_items();
-    if n == 0 {
-        return;
-    }
-    let cur = p.selection.selected();
-    let next = if cur == gtk::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
-    p.selection.set_selected(next as u32);
-    p.list.scroll_to(next as u32, gtk::ListScrollFlags::NONE, None);
-}
-
-/// Up / Down (Ctrl+N / Ctrl+P, Ctrl+J / Ctrl+K), Page Up / Down move in the
-/// list, Enter runs, Escape cancels
-fn on_entry_key(p: &Palette, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
-    use gdk::Key;
-    match keyval {
-        Key::Down | Key::KP_Down => move_selection(p, 1),
-        Key::Up | Key::KP_Up => move_selection(p, -1),
-        Key::Page_Down | Key::KP_Page_Down => move_selection(p, 10),
-        Key::Page_Up | Key::KP_Page_Up => move_selection(p, -10),
-        Key::Return | Key::KP_Enter | Key::ISO_Enter => run_selected(p),
-        Key::Escape => {
-            if let Some(d) = p.dialog.upgrade() {
-                d.response(ResponseType::Cancel);
-            }
+impl Palette {
+    fn run_selected(&self) {
+        let pos = self.selection.selected();
+        let Some(index) = self.shown_index.borrow().get(pos as usize).copied() else { return };
+        let c = &COMMANDS[index];
+        let app = self.app;
+        let held = self.tab.upgrade();
+        if let Some(d) = self.dialog.upgrade() {
+            d.destroy(); // the focus goes back
         }
-        _ => {
-            if state.contains(gdk::ModifierType::CONTROL_MASK) {
-                match keyval.to_lower() {
-                    Key::n | Key::j => move_selection(p, 1),
-                    Key::p | Key::k => move_selection(p, -1),
-                    _ => return false,
+        if c.needs_tab && !held.as_ref().is_some_and(|t| tab_alive(app, t)) {
+            return;
+        }
+        remember(c.id);
+        match (c.run, held.as_ref()) {
+            (CommandFunc::App(run), _) => run(app),
+            (CommandFunc::Tab(run), Some(tab)) => run(app, tab),
+            (CommandFunc::Tab(_), None) => {}
+        }
+    }
+
+    fn move_selection(&self, delta: i32) {
+        let n = self.shown.n_items();
+        if n == 0 {
+            return;
+        }
+        let cur = self.selection.selected();
+        let next = if cur == gtk::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
+        self.selection.set_selected(next as u32);
+        self.list.scroll_to(next as u32, gtk::ListScrollFlags::NONE, None);
+    }
+
+    /// Up / Down (Ctrl+N / Ctrl+P, Ctrl+J / Ctrl+K), Page Up / Down move in the
+    /// list, Enter runs, Escape cancels
+    fn on_entry_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+        use gdk::Key;
+        match keyval {
+            Key::Down | Key::KP_Down => self.move_selection(1),
+            Key::Up | Key::KP_Up => self.move_selection(-1),
+            Key::Page_Down | Key::KP_Page_Down => self.move_selection(10),
+            Key::Page_Up | Key::KP_Page_Up => self.move_selection(-10),
+            Key::Return | Key::KP_Enter | Key::ISO_Enter => self.run_selected(),
+            Key::Escape => {
+                if let Some(d) = self.dialog.upgrade() {
+                    d.response(ResponseType::Cancel);
                 }
-                return true;
             }
-            return false;
+            _ => {
+                if state.contains(gdk::ModifierType::CONTROL_MASK) {
+                    match keyval.to_lower() {
+                        Key::n | Key::j => self.move_selection(1),
+                        Key::p | Key::k => self.move_selection(-1),
+                        _ => return false,
+                    }
+                    return true;
+                }
+                return false;
+            }
         }
+        true
     }
-    true
 }
 
 fn on_setup(item: &gtk::ListItem) {
@@ -486,46 +471,48 @@ fn on_setup(item: &gtk::ListItem) {
     item.set_child(Some(&b));
 }
 
-/// The label, the characters matched highlighted, and its keys
-fn on_bind(p: &Palette, item: &gtk::ListItem) {
-    let pos = item.position() as usize;
-    let Some(index) = p.shown_index.borrow().get(pos).copied() else { return };
-    let c = &COMMANDS[index];
-    let label = label_of(c);
-    let hits = {
-        let query = p.query.borrow();
-        if query.is_empty() {
-            None
-        } else {
-            fuzzy_match_positions(query.as_bytes(), label.as_bytes())
+impl Palette {
+    /// The label, the characters matched highlighted, and its keys
+    fn on_bind(&self, item: &gtk::ListItem) {
+        let pos = item.position() as usize;
+        let Some(index) = self.shown_index.borrow().get(pos).copied() else { return };
+        let c = &COMMANDS[index];
+        let label = c.label();
+        let hits = {
+            let query = self.query.borrow();
+            if query.is_empty() {
+                None
+            } else {
+                fuzzy_match_positions(query.as_bytes(), label.as_bytes())
+            }
+        };
+        let accent = palette_color(PAL_ACCENT_FG as i32);
+        let accent = accent.as_str();
+        let mut markup = String::new();
+        for (from, ch) in label.char_indices() {
+            let to = from + ch.len_utf8();
+            let hit = hits.iter().flatten().any(|&q| q >= from && q < to);
+            let esc = glib::markup_escape_text(&label[from..to]);
+            if hit {
+                markup.push_str(&format!("<span foreground=\"{accent}\"><b>{esc}</b></span>"));
+            } else {
+                markup.push_str(&esc);
+            }
         }
-    };
-    let accent = palette_color(PAL_ACCENT_FG as i32);
-    let accent = accent.as_str();
-    let mut markup = String::new();
-    for (from, ch) in label.char_indices() {
-        let to = from + ch.len_utf8();
-        let hit = hits.iter().flatten().any(|&q| q >= from && q < to);
-        let esc = glib::markup_escape_text(&label[from..to]);
-        if hit {
-            markup.push_str(&format!("<span foreground=\"{accent}\"><b>{esc}</b></span>"));
-        } else {
-            markup.push_str(&esc);
+        let Some(row) = item.child() else { return };
+        if let Some(l) = row.first_child().and_downcast::<gtk::Label>() {
+            l.set_markup(&markup);
         }
-    }
-    let Some(row) = item.child() else { return };
-    if let Some(l) = row.first_child().and_downcast::<gtk::Label>() {
-        l.set_markup(&markup);
-    }
-    // Keys: those of Notepad mode, and of the window (an editor command in
-    // Vim or Emacs mode has keys of its own: see the help)
-    let notepad = p.tab.upgrade().is_none_or(|t| t.mode.get() == EditorMode::Notepad);
-    let keys = match c.keys {
-        Some(k) if notepad || !c.needs_tab => k,
-        _ => "",
-    };
-    if let Some(l) = row.last_child().and_downcast::<gtk::Label>() {
-        l.set_text(keys);
+        // Keys: those of Notepad mode, and of the window (an editor command in
+        // Vim or Emacs mode has keys of its own: see the help)
+        let notepad = self.tab.upgrade().is_none_or(|t| t.mode.get() == EditorMode::Notepad);
+        let keys = match c.keys {
+            Some(k) if notepad || !c.needs_tab => k,
+            _ => "",
+        };
+        if let Some(l) = row.last_child().and_downcast::<gtk::Label>() {
+            l.set_text(keys);
+        }
     }
 }
 
@@ -588,7 +575,7 @@ pub fn show(app: App) {
         move |entry| {
             if let Some(p) = weak.upgrade() {
                 p.query.replace(entry.text().to_string());
-                refilter(&p);
+                p.refilter();
             }
         }
     ));
@@ -598,7 +585,7 @@ pub fn show(app: App) {
         #[strong]
         weak,
         move |_, keyval, _, state| {
-            if weak.upgrade().is_some_and(|p| on_entry_key(&p, keyval, state)) {
+            if weak.upgrade().is_some_and(|p| p.on_entry_key(keyval, state)) {
                 glib::Propagation::Stop
             } else {
                 glib::Propagation::Proceed
@@ -616,26 +603,26 @@ pub fn show(app: App) {
         weak,
         move |_, obj| {
             if let (Some(p), Some(item)) = (weak.upgrade(), obj.downcast_ref::<gtk::ListItem>()) {
-                on_bind(&p, item);
+                p.on_bind(item);
             }
         }
     ));
     list.connect_activate(move |_, position| {
         if let Some(p) = weak.upgrade() {
             p.selection.set_selected(position);
-            run_selected(&p);
+            p.run_selected();
         }
     });
     dialog.connect_response(|d, response| {
         if response == RESPONSE_RUN {
             if let Some(p) = palette_of(d) {
-                run_selected(&p);
+                p.run_selected();
             }
             return;
         }
         d.destroy();
     });
-    refilter(&p);
+    p.refilter();
     drop(p);
     dialog.present();
     entry.grab_focus();

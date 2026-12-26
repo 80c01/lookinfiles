@@ -108,10 +108,6 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn emit(app: App, event: AppEvent) {
-    app_emit(app, event);
-}
-
 /// g_printerr() of a text
 fn printerr(text: &str) {
     glib::g_printerr!("{}", text);
@@ -218,9 +214,9 @@ pub fn themes_refresh(app: App, dark: bool) {
         queue_draw_tree(window.upcast_ref());
     }
     // Rows and previews written with colours: rebuilt
-    emit(app, AppEvent::GitStatusChanged);
-    emit(app, AppEvent::FilesChanged);
-    emit(app, AppEvent::PreviewStale);
+    app_emit(app, AppEvent::GitStatusChanged);
+    app_emit(app, AppEvent::FilesChanged);
+    app_emit(app, AppEvent::PreviewStale);
 }
 
 fn save_choice(name: &[u8]) {
@@ -476,147 +472,149 @@ fn theme_row(themes: &[Theme], t: &Theme, in_use: bool) -> gtk::Box {
     row
 }
 
-/// The name of the theme of a row (rows follow the theme list)
-fn row_name(p: &Page, row: Option<&gtk::ListBoxRow>) -> Option<String> {
-    let row = row?;
-    let index = usize::try_from(row.index()).ok()?;
-    p.st.borrow().themes.get(index).map(|t| t.name.clone())
-}
-
-/// The name and file of the theme selected (None: a built-in theme)
-fn selected_theme(p: &Page) -> Option<(String, Option<Vec<u8>>)> {
-    let name = row_name(p, p.list.selected_row().as_ref())?;
-    let st = p.st.borrow();
-    theme_store_find(&st.themes, name.as_bytes()).map(|t| (t.name.clone(), t.path.clone()))
-}
-
-/// Edit and Delete act on the user's theme files only
-fn update_buttons(p: &Page) {
-    let user = selected_theme(p).is_some_and(|(_, path)| path.is_some());
-    p.edit_btn.set_sensitive(user);
-    p.delete_btn.set_sensitive(user);
-}
-
-/// Font fields: the user's family (the theme's as placeholder) and the size
-fn update_font_fields(p: &Page) {
-    p.updating.set(true);
-    let fonts = p.st.borrow().fonts.clone();
-    let theme_family = CURRENT.with_borrow(|c| c.family.clone());
-    for r in 0..FONT_COUNT {
-        let family = fonts.family[r].as_deref().map(|f| f.to_string()).unwrap_or_default();
-        p.family[r].set_text(&family);
-        p.family[r].set_placeholder_text(Some(&theme_family[r]));
-        p.family[r].remove_css_class("error");
-        p.size[r].set_value(FontRole::ALL[r].size() as f64);
+impl Page {
+    /// The name of the theme of a row (rows follow the theme list)
+    fn row_name(&self, row: Option<&gtk::ListBoxRow>) -> Option<String> {
+        let row = row?;
+        let index = usize::try_from(row.index()).ok()?;
+        self.st.borrow().themes.get(index).map(|t| t.name.clone())
     }
-    p.updating.set(false);
-}
 
-fn user_fonts(p: &Page) -> FontChoice {
-    p.st.borrow().fonts.clone()
-}
-
-/// Reload the theme list and select name (the first theme if missing)
-fn fill_list(p: &Page, select: &[u8]) {
-    let themes = list_themes();
-    p.updating.set(true);
-    while let Some(row) = p.list.row_at_index(0) {
-        p.list.remove(&row);
+    /// The name and file of the theme selected (None: a built-in theme)
+    fn selected_theme(&self) -> Option<(String, Option<Vec<u8>>)> {
+        let name = self.row_name(self.list.selected_row().as_ref())?;
+        let st = self.st.borrow();
+        theme_store_find(&st.themes, name.as_bytes()).map(|t| (t.name.clone(), t.path.clone()))
     }
-    let original = p.st.borrow().original_name.clone();
-    let mut index = 0;
-    for (i, t) in themes.iter().enumerate() {
-        let in_use = t.name == original;
-        p.list.append(&theme_row(&themes, t, in_use));
-        if t.name.as_bytes() == select {
-            index = i as i32;
+
+    /// Edit and Delete act on the user's theme files only
+    fn update_buttons(&self) {
+        let user = self.selected_theme().is_some_and(|(_, path)| path.is_some());
+        self.edit_btn.set_sensitive(user);
+        self.delete_btn.set_sensitive(user);
+    }
+
+    /// Font fields: the user's family (the theme's as placeholder) and the size
+    fn update_font_fields(&self) {
+        self.updating.set(true);
+        let fonts = self.st.borrow().fonts.clone();
+        let theme_family = CURRENT.with_borrow(|c| c.family.clone());
+        for r in 0..FONT_COUNT {
+            let family = fonts.family[r].as_deref().map(|f| f.to_string()).unwrap_or_default();
+            self.family[r].set_text(&family);
+            self.family[r].set_placeholder_text(Some(&theme_family[r]));
+            self.family[r].remove_css_class("error");
+            self.size[r].set_value(FontRole::ALL[r].size() as f64);
+        }
+        self.updating.set(false);
+    }
+
+    fn user_fonts(&self) -> FontChoice {
+        self.st.borrow().fonts.clone()
+    }
+
+    /// Reload the theme list and select name (the first theme if missing)
+    fn fill_list(&self, select: &[u8]) {
+        let themes = list_themes();
+        self.updating.set(true);
+        while let Some(row) = self.list.row_at_index(0) {
+            self.list.remove(&row);
+        }
+        let original = self.st.borrow().original_name.clone();
+        let mut index = 0;
+        for (i, t) in themes.iter().enumerate() {
+            let in_use = t.name == original;
+            self.list.append(&theme_row(&themes, t, in_use));
+            if t.name.as_bytes() == select {
+                index = i as i32;
+            }
+        }
+        self.st.borrow_mut().themes = themes;
+        // The swatches applied each theme: back to the one shown
+        let _ = set_theme(current_name().as_bytes(), &self.user_fonts());
+        self.list.select_row(self.list.row_at_index(index).as_ref());
+        self.updating.set(false);
+        self.update_buttons();
+    }
+
+    /// Live preview: selecting a theme applies it
+    fn on_row_selected(&self, row: Option<&gtk::ListBoxRow>) {
+        if self.updating.get() || row.is_none() {
+            return;
+        }
+        if let Some(name) = self.row_name(row) {
+            if name != current_name() && set_theme(name.as_bytes(), &self.user_fonts()).is_ok() {
+                themes_refresh(self.app, current_dark());
+            }
+        }
+        self.update_font_fields();
+        self.update_buttons();
+    }
+
+    fn apply_fonts_live(&self) {
+        if set_theme(current_name().as_bytes(), &self.user_fonts()).is_ok() {
+            themes_refresh(self.app, current_dark());
         }
     }
-    p.st.borrow_mut().themes = themes;
-    // The swatches applied each theme: back to the one shown
-    let _ = set_theme(current_name().as_bytes(), &user_fonts(p));
-    p.list.select_row(p.list.row_at_index(index).as_ref());
-    p.updating.set(false);
-    update_buttons(p);
-}
 
-/// Live preview: selecting a theme applies it
-fn on_row_selected(p: &Page, row: Option<&gtk::ListBoxRow>) {
-    if p.updating.get() || row.is_none() {
-        return;
+    fn on_size_changed(&self, r: usize) {
+        if self.updating.get() {
+            return;
+        }
+        let size = self.size[r].value_as_int();
+        let base = CURRENT.with_borrow(|c| c.size[r]);
+        self.st.borrow_mut().fonts.size[r] = if size == base { 0 } else { size };
+        self.apply_fonts_live();
     }
-    if let Some(name) = row_name(p, row) {
-        if name != current_name() && set_theme(name.as_bytes(), &user_fonts(p)).is_ok() {
-            themes_refresh(p.app, current_dark());
+
+    /// Families are applied once the typing pauses
+    fn apply_families(&self) {
+        let mut valid = true;
+        for r in 0..FONT_COUNT {
+            let text = entry_text(&self.family[r]);
+            if text.is_empty() {
+                self.st.borrow_mut().fonts.family[r] = None;
+                self.family[r].remove_css_class("error");
+            } else if fonts_valid_family(text.as_bytes()) {
+                self.st.borrow_mut().fonts.family[r] = Some(text.to_string());
+                self.family[r].remove_css_class("error");
+            } else {
+                self.family[r].add_css_class("error");
+                valid = false;
+            }
+        }
+        if valid {
+            self.apply_fonts_live();
         }
     }
-    update_font_fields(p);
-    update_buttons(p);
-}
 
-fn apply_fonts_live(p: &Page) {
-    if set_theme(current_name().as_bytes(), &user_fonts(p)).is_ok() {
-        themes_refresh(p.app, current_dark());
-    }
-}
-
-fn on_size_changed(p: &Page, r: usize) {
-    if p.updating.get() {
-        return;
-    }
-    let size = p.size[r].value_as_int();
-    let base = CURRENT.with_borrow(|c| c.size[r]);
-    p.st.borrow_mut().fonts.size[r] = if size == base { 0 } else { size };
-    apply_fonts_live(p);
-}
-
-/// Families are applied once the typing pauses
-fn apply_families(p: &Page) {
-    let mut valid = true;
-    for r in 0..FONT_COUNT {
-        let text = entry_text(&p.family[r]);
-        if text.is_empty() {
-            p.st.borrow_mut().fonts.family[r] = None;
-            p.family[r].remove_css_class("error");
-        } else if fonts_valid_family(text.as_bytes()) {
-            p.st.borrow_mut().fonts.family[r] = Some(text.to_string());
-            p.family[r].remove_css_class("error");
-        } else {
-            p.family[r].add_css_class("error");
-            valid = false;
+    /// A family being typed is applied before any button acts
+    fn flush_families(&self) {
+        let timer = self.st.borrow_mut().family_timer.take();
+        if let Some(id) = timer {
+            id.remove();
+            self.apply_families();
         }
     }
-    if valid {
-        apply_fonts_live(p);
-    }
-}
 
-/// A family being typed is applied before any button acts
-fn flush_families(p: &Page) {
-    let timer = p.st.borrow_mut().family_timer.take();
-    if let Some(id) = timer {
-        id.remove();
-        apply_families(p);
-    }
-}
-
-fn on_family_changed(page: &Rc<Page>) {
-    if page.updating.get() {
-        return;
-    }
-    let old = page.st.borrow_mut().family_timer.take();
-    if let Some(id) = old {
-        id.remove();
-    }
-    let weak = Rc::downgrade(page);
-    let id = glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
-        if let Some(p) = weak.upgrade() {
-            // Fired: the source is gone
-            drop(p.st.borrow_mut().family_timer.take());
-            apply_families(&p);
+    fn on_family_changed(self: &Rc<Self>) {
+        if self.updating.get() {
+            return;
         }
-    });
-    page.st.borrow_mut().family_timer = Some(id);
+        let old = self.st.borrow_mut().family_timer.take();
+        if let Some(id) = old {
+            id.remove();
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+            if let Some(p) = weak.upgrade() {
+                // Fired: the source is gone
+                drop(p.st.borrow_mut().family_timer.take());
+                p.apply_families();
+            }
+        });
+        self.st.borrow_mut().family_timer = Some(id);
+    }
 }
 
 fn fonts_grid() -> (gtk::Grid, [gtk::Entry; FONT_COUNT], [gtk::SpinButton; FONT_COUNT]) {
@@ -753,18 +751,18 @@ impl ThemesPage {
             page.family[r].connect_changed(glib::clone!(
                 #[weak]
                 page,
-                move |_| on_family_changed(&page)
+                move |_| page.on_family_changed()
             ));
             page.size[r].connect_value_changed(glib::clone!(
                 #[weak]
                 page,
-                move |_| on_size_changed(&page, r)
+                move |_| page.on_size_changed(r)
             ));
         }
         let id = list.connect_row_selected(glib::clone!(
             #[weak]
             page,
-            move |_, row| on_row_selected(&page, row)
+            move |_, row| page.on_row_selected(row)
         ));
         page.row_selected.replace(Some(id));
         list.connect_row_activated(glib::clone!(
@@ -772,8 +770,8 @@ impl ThemesPage {
             dialog,
             move |_, _| dialog.response(ResponseType::Ok)
         ));
-        fill_list(&page, original_name.as_bytes());
-        update_font_fields(&page);
+        page.fill_list(original_name.as_bytes());
+        page.update_font_fields();
         ThemesPage(page)
     }
 
@@ -794,20 +792,20 @@ impl ThemesPage {
     /// page's, else whether the dialog closes (keeping the changes)
     pub fn handle(&self, response: ResponseType) -> Option<bool> {
         let p = &*self.0;
-        flush_families(p);
-        let t = selected_theme(p);
+        p.flush_families();
+        let t = p.selected_theme();
         let user_file = t.and_then(|(name, path)| path.map(|p| (name, p)));
         let mut close = false;
         match response {
-            THEMES_RESPONSE_SAVE_AS => save_as(p),
-            THEMES_RESPONSE_FROM_IMAGE => save_from_image(p),
+            THEMES_RESPONSE_SAVE_AS => p.save_as(),
+            THEMES_RESPONSE_FROM_IMAGE => p.save_from_image(),
             THEMES_RESPONSE_DELETE => {
                 if let Some((name, path)) = &user_file {
                     let msg = printf_strs(&tr("Delete the theme “%1$s” and its file %2$s?"), &[name.as_bytes(), path]);
                     if confirm(p.app, s(tr_static("Delete Theme")), &lossy(&msg), s(tr_static("_Delete"))) {
                         let _ = std::fs::remove_file(crate::glib::path_from_bytes(path));
-                        fill_list(p, THEME_DEFAULT_NAME.as_bytes());
-                        on_row_selected(p, p.list.selected_row().as_ref());
+                        p.fill_list(THEME_DEFAULT_NAME.as_bytes());
+                        p.on_row_selected(p.list.selected_row().as_ref());
                     }
                 }
             }
@@ -826,10 +824,10 @@ impl ThemesPage {
     /// look before comes back
     pub fn finish(&self, keep: bool) {
         let p = &*self.0;
-        flush_families(p);
+        p.flush_families();
         if keep {
             save_choice(current_name().as_bytes());
-            save_fonts(&user_fonts(p));
+            save_fonts(&p.user_fonts());
         } else {
             let (name, fonts) = {
                 let st = p.st.borrow();
@@ -861,36 +859,38 @@ impl ThemesPage {
     }
 }
 
-/// The new theme holds the fonts: no override needed
-fn show_new_theme(p: &Page, name: &[u8]) {
-    p.st.borrow_mut().fonts.clear();
-    fill_list(p, name);
-    let _ = set_theme(name, &user_fonts(p));
-    update_font_fields(p);
-}
-
-fn builtin_name(p: &Page, name: &[u8]) -> bool {
-    theme_store_find(&p.st.borrow().themes, name).is_some_and(|t| t.path.is_none())
-}
-
-fn save_as(p: &Page) {
-    let app = p.app;
-    let suggestion = lossy(&printf_s(&tr("%s (mine)"), current_name().as_bytes()));
-    let Some(name) = prompt_name(app, &suggestion) else { return };
-    if builtin_name(p, name.as_bytes()) {
-        notice(
-            app,
-            s(tr_static("Theme Not Saved")),
-            s(tr_static("A built-in theme has this name: choose another one.")),
-        );
-        return;
+impl Page {
+    /// The new theme holds the fonts: no override needed
+    fn show_new_theme(&self, name: &[u8]) {
+        self.st.borrow_mut().fonts.clear();
+        self.fill_list(name);
+        let _ = set_theme(name, &self.user_fonts());
+        self.update_font_fields();
     }
-    match theme_store_save_current(&theme_store_user_dir(), name.as_bytes(), current_dark()) {
-        Err(e) => {
-            let msg = printf_s(&tr("The theme could not be saved: %s"), e.message().as_bytes());
-            notice(app, s(tr_static("Theme Not Saved")), &lossy(&msg));
+
+    fn builtin_name(&self, name: &[u8]) -> bool {
+        theme_store_find(&self.st.borrow().themes, name).is_some_and(|t| t.path.is_none())
+    }
+
+    fn save_as(&self) {
+        let app = self.app;
+        let suggestion = lossy(&printf_s(&tr("%s (mine)"), current_name().as_bytes()));
+        let Some(name) = prompt_name(app, &suggestion) else { return };
+        if self.builtin_name(name.as_bytes()) {
+            notice(
+                app,
+                s(tr_static("Theme Not Saved")),
+                s(tr_static("A built-in theme has this name: choose another one.")),
+            );
+            return;
         }
-        Ok(_) => show_new_theme(p, name.as_bytes()),
+        match theme_store_save_current(&theme_store_user_dir(), name.as_bytes(), current_dark()) {
+            Err(e) => {
+                let msg = printf_s(&tr("The theme could not be saved: %s"), e.message().as_bytes());
+                notice(app, s(tr_static("Theme Not Saved")), &lossy(&msg));
+            }
+            Ok(_) => self.show_new_theme(name.as_bytes()),
+        }
     }
 }
 
@@ -939,33 +939,35 @@ fn derive_from_file(path: &str) -> Option<ImageTheme> {
     image_theme_derive(&pixels, pix.width(), pix.height(), pix.rowstride(), pix.n_channels())
 }
 
-fn save_from_image(p: &Page) {
-    let app = p.app;
-    let Some((path, name)) = prompt_image(app) else { return };
-    let builtin = builtin_name(p, name.as_bytes());
-    let colors = if builtin { None } else { derive_from_file(&path) };
-    if builtin {
-        notice(
-            app,
-            s(tr_static("Theme Not Created")),
-            s(tr_static("A built-in theme has this name: choose another one.")),
-        );
-    } else if let Some(colors) = colors {
-        // The current look with the image's colours, saved as a new theme
-        for r in 0..PAL_COUNT {
-            palette_set(r, colors.color(r as usize).as_bytes());
-        }
-        match theme_store_save_current(&theme_store_user_dir(), name.as_bytes(), colors.dark) {
-            Err(e) => {
-                let msg = printf_s(&tr("The theme could not be saved: %s"), e.message().as_bytes());
-                notice(app, s(tr_static("Theme Not Created")), &lossy(&msg));
-                let _ = set_theme(current_name().as_bytes(), &user_fonts(p));
+impl Page {
+    fn save_from_image(&self) {
+        let app = self.app;
+        let Some((path, name)) = prompt_image(app) else { return };
+        let builtin = self.builtin_name(name.as_bytes());
+        let colors = if builtin { None } else { derive_from_file(&path) };
+        if builtin {
+            notice(
+                app,
+                s(tr_static("Theme Not Created")),
+                s(tr_static("A built-in theme has this name: choose another one.")),
+            );
+        } else if let Some(colors) = colors {
+            // The current look with the image's colours, saved as a new theme
+            for r in 0..PAL_COUNT {
+                palette_set(r, colors.color(r as usize).as_bytes());
             }
-            Ok(_) => show_new_theme(p, name.as_bytes()),
+            match theme_store_save_current(&theme_store_user_dir(), name.as_bytes(), colors.dark) {
+                Err(e) => {
+                    let msg = printf_s(&tr("The theme could not be saved: %s"), e.message().as_bytes());
+                    notice(app, s(tr_static("Theme Not Created")), &lossy(&msg));
+                    let _ = set_theme(current_name().as_bytes(), &self.user_fonts());
+                }
+                Ok(_) => self.show_new_theme(name.as_bytes()),
+            }
+            themes_refresh(app, current_dark());
+        } else {
+            let msg = printf_s(&tr("%s cannot be read as an image (or has no opaque pixel)."), path.as_bytes());
+            notice(app, s(tr_static("Theme Not Created")), &lossy(&msg));
         }
-        themes_refresh(app, current_dark());
-    } else {
-        let msg = printf_s(&tr("%s cannot be read as an image (or has no opaque pixel)."), path.as_bytes());
-        notice(app, s(tr_static("Theme Not Created")), &lossy(&msg));
     }
 }

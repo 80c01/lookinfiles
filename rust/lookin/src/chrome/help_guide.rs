@@ -106,10 +106,6 @@ fn set_help_page(app: App, page: Option<&gtk::Widget>) {
     app.help_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
-fn emit(app: App, event: AppEvent) {
-    app_emit(app, event);
-}
-
 fn guide_state(app: App) -> Option<Rc<HelpGuide>> {
     app.help_page.get().and_then(|p| rust_data::<_, HelpGuide>(&p, PAGE_KEY))
 }
@@ -118,44 +114,46 @@ fn is_results(page: Option<&[u8]>) -> bool {
     page.is_some_and(|p| p.starts_with(SEARCH_PREFIX))
 }
 
-/// Scroll to iter: the first line shown (top), or only as far as needed to
-/// show it, margin (a share of the view) away from the edges.
-/// The lines of a new page, its tables above all, get their real height over
-/// a few frames: scrolled again at each frame until the height of the page
-/// stops changing and the scroll, animated, has arrived.
-fn scroll_to_place(hg: &HelpGuide, iter: &gtk::TextIter, top: bool, margin: f64) {
-    let buffer = hg.view.buffer();
-    let mark = match buffer.mark("help-target") {
-        Some(mark) => {
-            buffer.move_mark(&mark, iter);
-            mark
-        }
-        None => buffer.create_mark(Some("help-target"), iter, true),
-    };
-    hg.view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
-    let (scroll, this) = (hg.scroll.clone(), stop_settling(hg));
-    let (last, still, frames) = (Cell::new((-1.0, -1.0)), Cell::new(0), Cell::new(0));
-    hg.view.add_tick_callback(move |view, _| {
-        if scroll.get() != this || mark.is_deleted() {
-            return glib::ControlFlow::Break;
-        }
-        let now = view.vadjustment().map_or((0.0, 0.0), |v| (v.upper(), v.value()));
-        still.set(if now == last.replace(now) { still.get() + 1 } else { 0 });
-        frames.set(frames.get() + 1);
-        view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
-        if still.get() >= SETTLED_FRAMES || frames.get() >= SETTLE_FRAMES {
-            glib::ControlFlow::Break
-        } else {
-            glib::ControlFlow::Continue
-        }
-    });
-}
+impl HelpGuide {
+    /// Scroll to iter: the first line shown (top), or only as far as needed to
+    /// show it, margin (a share of the view) away from the edges.
+    /// The lines of a new page, its tables above all, get their real height over
+    /// a few frames: scrolled again at each frame until the height of the page
+    /// stops changing and the scroll, animated, has arrived.
+    fn scroll_to_place(&self, iter: &gtk::TextIter, top: bool, margin: f64) {
+        let buffer = self.view.buffer();
+        let mark = match buffer.mark("help-target") {
+            Some(mark) => {
+                buffer.move_mark(&mark, iter);
+                mark
+            }
+            None => buffer.create_mark(Some("help-target"), iter, true),
+        };
+        self.view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
+        let (scroll, this) = (self.scroll.clone(), self.stop_settling());
+        let (last, still, frames) = (Cell::new((-1.0, -1.0)), Cell::new(0), Cell::new(0));
+        self.view.add_tick_callback(move |view, _| {
+            if scroll.get() != this || mark.is_deleted() {
+                return glib::ControlFlow::Break;
+            }
+            let now = view.vadjustment().map_or((0.0, 0.0), |v| (v.upper(), v.value()));
+            still.set(if now == last.replace(now) { still.get() + 1 } else { 0 });
+            frames.set(frames.get() + 1);
+            view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
+            if still.get() >= SETTLED_FRAMES || frames.get() >= SETTLE_FRAMES {
+                glib::ControlFlow::Break
+            } else {
+                glib::ControlFlow::Continue
+            }
+        });
+    }
 
-/// The page scrolls elsewhere: no more scroll to the place asked before.
-/// Returns the number of the scroll that starts
-fn stop_settling(hg: &HelpGuide) -> u32 {
-    hg.scroll.set(hg.scroll.get().wrapping_add(1));
-    hg.scroll.get()
+    /// The page scrolls elsewhere: no more scroll to the place asked before.
+    /// Returns the number of the scroll that starts
+    fn stop_settling(&self) -> u32 {
+        self.scroll.set(self.scroll.get().wrapping_add(1));
+        self.scroll.get()
+    }
 }
 
 /// The iter at the start of the line shown at y (buffer coordinates): the
@@ -176,64 +174,67 @@ fn iter_at_y(view: &gtk::TextView, y: i32) -> gtk::TextIter {
     iter
 }
 
-/// First character shown at the top of the view
-fn top_offset(hg: &HelpGuide) -> i32 {
-    let rect = hg.view.visible_rect();
-    iter_at_y(&hg.view, rect.y()).offset()
-}
+impl HelpGuide {
+    /// First character shown at the top of the view
+    fn top_offset(&self) -> i32 {
+        let rect = self.view.visible_rect();
+        iter_at_y(&self.view, rect.y()).offset()
+    }
 
-/// The rendered heading whose anchor is anchor: its start
-fn find_anchor(hg: &HelpGuide, anchor: &[u8]) -> Option<gtk::TextIter> {
-    let buffer = hg.view.buffer();
-    let table = buffer.tag_table();
-    let levels: Vec<gtk::TextTag> = (1..=6).filter_map(|i| table.lookup(&format!("md_h{i}"))).collect();
-    let mut line = buffer.start_iter();
-    loop {
-        if levels.iter().any(|l| line.has_tag(l)) {
-            let mut end = line;
-            if !end.ends_line() {
-                end.forward_to_line_end();
+    /// The rendered heading whose anchor is anchor: its start
+    fn find_anchor(&self, anchor: &[u8]) -> Option<gtk::TextIter> {
+        let buffer = self.view.buffer();
+        let table = buffer.tag_table();
+        let levels: Vec<gtk::TextTag> = (1..=6).filter_map(|i| table.lookup(&format!("md_h{i}"))).collect();
+        let mut line = buffer.start_iter();
+        loop {
+            if levels.iter().any(|l| line.has_tag(l)) {
+                let mut end = line;
+                if !end.ends_line() {
+                    end.forward_to_line_end();
+                }
+                let text = line.text(&end);
+                if user_guide::anchor(crate::glib::strip(text.as_bytes())) == anchor {
+                    return Some(line);
+                }
             }
-            let text = line.text(&end);
-            if user_guide::anchor(crate::glib::strip(text.as_bytes())) == anchor {
-                return Some(line);
+            if !line.forward_line() {
+                break;
             }
         }
-        if !line.forward_line() {
-            break;
+        None
+    }
+
+    fn update_buttons(&self) {
+        let (back, forward) = {
+            let st = self.st.borrow();
+            (!st.back.is_empty(), !st.forward.is_empty())
+        };
+        self.back_btn.set_sensitive(back);
+        self.forward_btn.set_sensitive(forward);
+    }
+
+    /// Render page in the view and show its title
+    fn load_page(&self, page: &[u8]) {
+        let results = is_results(Some(page));
+        let query = &page[SEARCH_PREFIX.len().min(page.len())..];
+        let text = if results { Some(user_guide_search_page(query)) } else { user_guide::read_localized(Some(page)) };
+        let text =
+            text.unwrap_or_else(|| printf_s(&tr("# Page Not Found\n\nThe user guide has no page `%s`.\n"), page));
+        let buffer = self.view.buffer();
+        ensure_markdown_tags(&buffer);
+        render_markdown_to_buffer(&buffer, Some(&self.view), &text, None, false, None, 0);
+        buffer.place_cursor(&buffer.start_iter());
+        self.st.borrow_mut().link = -1;
+
+        // TRANSLATORS: title of the Help tab's search results; %s is what was searched
+        let title = if results { Some(printf_s(&tr("Search: %s"), query)) } else { user_guide::title(&text) };
+        match title {
+            Some(t) => self.title.set_text(&lossy(&t)),
+            None => self.title.set_text(s(tr_static("User Guide"))),
         }
+        self.st.borrow_mut().current = Some(page.to_vec());
     }
-    None
-}
-
-fn update_buttons(hg: &HelpGuide) {
-    let (back, forward) = {
-        let st = hg.st.borrow();
-        (!st.back.is_empty(), !st.forward.is_empty())
-    };
-    hg.back_btn.set_sensitive(back);
-    hg.forward_btn.set_sensitive(forward);
-}
-
-/// Render page in the view and show its title
-fn load_page(hg: &HelpGuide, page: &[u8]) {
-    let results = is_results(Some(page));
-    let query = &page[SEARCH_PREFIX.len().min(page.len())..];
-    let text = if results { Some(user_guide_search_page(query)) } else { user_guide::read_localized(Some(page)) };
-    let text = text.unwrap_or_else(|| printf_s(&tr("# Page Not Found\n\nThe user guide has no page `%s`.\n"), page));
-    let buffer = hg.view.buffer();
-    ensure_markdown_tags(&buffer);
-    render_markdown_to_buffer(&buffer, Some(&hg.view), &text, None, false, None, 0);
-    buffer.place_cursor(&buffer.start_iter());
-    hg.st.borrow_mut().link = -1;
-
-    // TRANSLATORS: title of the Help tab's search results; %s is what was searched
-    let title = if results { Some(printf_s(&tr("Search: %s"), query)) } else { user_guide::title(&text) };
-    match title {
-        Some(t) => hg.title.set_text(&lossy(&t)),
-        None => hg.title.set_text(s(tr_static("User Guide"))),
-    }
-    hg.st.borrow_mut().current = Some(page.to_vec());
 }
 
 fn match_tag(buffer: &gtk::TextBuffer, name: &str, bg: &'static str) -> gtk::TextTag {
@@ -243,230 +244,232 @@ fn match_tag(buffer: &gtk::TextBuffer, name: &str, bg: &'static str) -> gtk::Tex
     tag
 }
 
-/// Highlight the words of query in the page (None: none)
-fn set_highlight(hg: &HelpGuide, query: Option<&[u8]>) {
-    let buffer = hg.view.buffer();
-    let (start, end) = buffer.bounds();
-    let all = match_tag(&buffer, MATCH_TAG, "@editor_match");
-    let current = match_tag(&buffer, CURRENT_TAG, "@editor_match_current");
-    buffer.remove_tag(&all, &start, &end);
-    buffer.remove_tag(&current, &start, &end);
-    let highlight = query.filter(|q| !q.is_empty()).map(<[u8]>::to_vec);
-    {
-        let mut st = hg.st.borrow_mut();
-        st.highlight = highlight.clone();
-        st.matches.clear();
-        st.match_ = -1;
+impl HelpGuide {
+    /// Highlight the words of query in the page (None: none)
+    fn set_highlight(&self, query: Option<&[u8]>) {
+        let buffer = self.view.buffer();
+        let (start, end) = buffer.bounds();
+        let all = match_tag(&buffer, MATCH_TAG, "@editor_match");
+        let current = match_tag(&buffer, CURRENT_TAG, "@editor_match_current");
+        buffer.remove_tag(&all, &start, &end);
+        buffer.remove_tag(&current, &start, &end);
+        let highlight = query.filter(|q| !q.is_empty()).map(<[u8]>::to_vec);
+        {
+            let mut st = self.st.borrow_mut();
+            st.highlight = highlight.clone();
+            st.matches.clear();
+            st.match_ = -1;
+        }
+        let Some(highlight) = highlight else { return };
+        // The slice counts pictures and widgets: its offsets are the buffer's
+        let text = buffer.slice(&start, &end, true);
+        let ranges = user_guide_match_ranges(text.as_bytes(), &highlight);
+        for &(a, b) in &ranges {
+            buffer.apply_tag(&all, &buffer.iter_at_offset(a), &buffer.iter_at_offset(b));
+        }
+        self.st.borrow_mut().matches = ranges;
     }
-    let Some(highlight) = highlight else { return };
-    // The slice counts pictures and widgets: its offsets are the buffer's
-    let text = buffer.slice(&start, &end, true);
-    let ranges = user_guide_match_ranges(text.as_bytes(), &highlight);
-    for &(a, b) in &ranges {
-        buffer.apply_tag(&all, &buffer.iter_at_offset(a), &buffer.iter_at_offset(b));
-    }
-    hg.st.borrow_mut().matches = ranges;
-}
 
-/// n / N: the next (step 1) or previous (-1) highlighted word, from the
-/// current one or the top of the view
-fn step_match(hg: &HelpGuide, step: i32) {
-    let (matches, current_match, has_highlight) = {
-        let st = hg.st.borrow();
-        (st.matches.clone(), st.match_, st.highlight.is_some())
-    };
-    if matches.is_empty() {
-        let msg = if has_highlight {
-            s(tr_static("The searched words are not in this page"))
-        } else {
-            s(tr_static("Search the guide first (the search key of your mode)"))
+    /// n / N: the next (step 1) or previous (-1) highlighted word, from the
+    /// current one or the top of the view
+    fn step_match(&self, step: i32) {
+        let (matches, current_match, has_highlight) = {
+            let st = self.st.borrow();
+            (st.matches.clone(), st.match_, st.highlight.is_some())
         };
-        notice(hg.app, Some(msg.as_bytes()), false);
-        return;
-    }
-    let n = matches.len() as i32;
-    let i = if current_match >= 0 {
-        ((current_match + step) % n + n) % n
-    } else {
-        let top = top_offset(hg);
-        let mut i = if step > 0 { 0 } else { n - 1 };
-        for k in 0..n {
-            if matches[k as usize].0 >= top {
-                i = if step > 0 {
-                    k
-                } else if k > 0 {
-                    k - 1
-                } else {
-                    n - 1
-                };
-                break;
-            }
-        }
-        i
-    };
-    let buffer = hg.view.buffer();
-    let current = match_tag(&buffer, CURRENT_TAG, "@editor_match_current");
-    let (s0, e0) = buffer.bounds();
-    buffer.remove_tag(&current, &s0, &e0);
-    let (a, b) = matches[i as usize];
-    let s = buffer.iter_at_offset(a);
-    let e = buffer.iter_at_offset(b);
-    buffer.apply_tag(&current, &s, &e);
-    scroll_to_place(hg, &s, false, 0.2);
-    hg.st.borrow_mut().match_ = i;
-}
-
-fn place_here(hg: &HelpGuide) -> Option<HelpPlace> {
-    let offset = top_offset(hg);
-    let st = hg.st.borrow();
-    Some(HelpPlace { page: st.current.clone()?, offset, highlight: st.highlight.clone() })
-}
-
-/// Show page at anchor (None: its top, or offset when > 0), the words of
-/// highlight highlighted; record the place left in the back history when push
-/// is true
-fn go_to(hg: &HelpGuide, page: &[u8], anchor: Option<&[u8]>, offset: i32, push: bool, highlight: Option<&[u8]>) {
-    if push {
-        if let Some(place) = place_here(hg) {
-            let mut st = hg.st.borrow_mut();
-            st.back.push(place);
-            st.forward.clear();
-        }
-    }
-    let same = hg.st.borrow().current.as_deref() == Some(page);
-    if !same {
-        load_page(hg, page);
-    }
-    set_highlight(hg, highlight);
-    let iter =
-        anchor.and_then(|a| find_anchor(hg, a)).unwrap_or_else(|| hg.view.buffer().iter_at_offset(offset.max(0)));
-    scroll_to_place(hg, &iter, true, 0.0);
-    update_buttons(hg);
-}
-
-/// Search the guide for query: its results page
-fn search_guide(hg: &HelpGuide, query: &str) {
-    let words = crate::glib::strip(query.as_bytes()).to_vec();
-    let page = [SEARCH_PREFIX, &words].concat();
-    go_to(hg, &page, None, 0, true, Some(&words));
-}
-
-/// Back (step -1) or forward (1) in the history
-fn step_history(hg: &HelpGuide, step: i32) {
-    let empty = {
-        let st = hg.st.borrow();
-        if step < 0 {
-            st.back.is_empty()
-        } else {
-            st.forward.is_empty()
-        }
-    };
-    if empty {
-        return;
-    }
-    let here = place_here(hg);
-    let place = {
-        let mut st = hg.st.borrow_mut();
-        if step < 0 {
-            st.forward.extend(here);
-            st.back.pop()
-        } else {
-            st.back.extend(here);
-            st.forward.pop()
-        }
-    };
-    if let Some(place) = place {
-        go_to(hg, &place.page, None, place.offset, false, place.highlight.as_deref());
-    }
-}
-
-/// A link of the page was clicked or chosen with Enter
-fn on_link(hg: &HelpGuide, url: &[u8]) {
-    // The results page names pages from docs/; the page a result opens
-    // keeps the searched words highlighted
-    let (current, highlight) = {
-        let st = hg.st.borrow();
-        (st.current.clone(), st.highlight.clone())
-    };
-    let results = is_results(current.as_deref());
-    let (kind, page, anchor) = user_guide::resolve_link(if results { None } else { current.as_deref() }, url);
-    match kind {
-        GuideLink::Page => {
-            go_to(
-                hg,
-                page.as_deref().unwrap_or_default(),
-                anchor.as_deref(),
-                0,
-                true,
-                if results { highlight.as_deref() } else { None },
-            );
-        }
-        GuideLink::Web => {
-            browser_open(hg.app, Some(url)); // a browser tab, or the default browser
-        }
-        GuideLink::App => {
-            if page.as_deref() == Some(ACTION_WELCOME) {
-                emit(hg.app, AppEvent::ShowWelcome); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
+        if matches.is_empty() {
+            let msg = if has_highlight {
+                s(tr_static("The searched words are not in this page"))
             } else {
-                diagnostics_tab_show(hg.app, anchor.as_deref().map(crate::glib::until_nul));
+                s(tr_static("Search the guide first (the search key of your mode)"))
+            };
+            notice(self.app, Some(msg.as_bytes()), false);
+            return;
+        }
+        let n = matches.len() as i32;
+        let i = if current_match >= 0 {
+            ((current_match + step) % n + n) % n
+        } else {
+            let top = self.top_offset();
+            let mut i = if step > 0 { 0 } else { n - 1 };
+            for k in 0..n {
+                if matches[k as usize].0 >= top {
+                    i = if step > 0 {
+                        k
+                    } else if k > 0 {
+                        k - 1
+                    } else {
+                        n - 1
+                    };
+                    break;
+                }
+            }
+            i
+        };
+        let buffer = self.view.buffer();
+        let current = match_tag(&buffer, CURRENT_TAG, "@editor_match_current");
+        let (s0, e0) = buffer.bounds();
+        buffer.remove_tag(&current, &s0, &e0);
+        let (a, b) = matches[i as usize];
+        let s = buffer.iter_at_offset(a);
+        let e = buffer.iter_at_offset(b);
+        buffer.apply_tag(&current, &s, &e);
+        self.scroll_to_place(&s, false, 0.2);
+        self.st.borrow_mut().match_ = i;
+    }
+
+    fn place_here(&self) -> Option<HelpPlace> {
+        let offset = self.top_offset();
+        let st = self.st.borrow();
+        Some(HelpPlace { page: st.current.clone()?, offset, highlight: st.highlight.clone() })
+    }
+
+    /// Show page at anchor (None: its top, or offset when > 0), the words of
+    /// highlight highlighted; record the place left in the back history when push
+    /// is true
+    fn go_to(&self, page: &[u8], anchor: Option<&[u8]>, offset: i32, push: bool, highlight: Option<&[u8]>) {
+        if push {
+            if let Some(place) = self.place_here() {
+                let mut st = self.st.borrow_mut();
+                st.back.push(place);
+                st.forward.clear();
             }
         }
-        _ => {
-            let msg = printf_s(&tr("Not in the built-in guide: %s"), page.as_deref().unwrap_or(url));
-            notice(hg.app, Some(&msg), false);
+        let same = self.st.borrow().current.as_deref() == Some(page);
+        if !same {
+            self.load_page(page);
+        }
+        self.set_highlight(highlight);
+        let iter = anchor
+            .and_then(|a| self.find_anchor(a))
+            .unwrap_or_else(|| self.view.buffer().iter_at_offset(offset.max(0)));
+        self.scroll_to_place(&iter, true, 0.0);
+        self.update_buttons();
+    }
+
+    /// Search the guide for query: its results page
+    fn search_guide(&self, query: &str) {
+        let words = crate::glib::strip(query.as_bytes()).to_vec();
+        let page = [SEARCH_PREFIX, &words].concat();
+        self.go_to(&page, None, 0, true, Some(&words));
+    }
+
+    /// Back (step -1) or forward (1) in the history
+    fn step_history(&self, step: i32) {
+        let empty = {
+            let st = self.st.borrow();
+            if step < 0 {
+                st.back.is_empty()
+            } else {
+                st.forward.is_empty()
+            }
+        };
+        if empty {
+            return;
+        }
+        let here = self.place_here();
+        let place = {
+            let mut st = self.st.borrow_mut();
+            if step < 0 {
+                st.forward.extend(here);
+                st.back.pop()
+            } else {
+                st.back.extend(here);
+                st.forward.pop()
+            }
+        };
+        if let Some(place) = place {
+            self.go_to(&place.page, None, place.offset, false, place.highlight.as_deref());
         }
     }
-}
 
-/// Tab / Shift+Tab: select the next / previous link of the page
-fn select_link(hg: &HelpGuide, step: i32) {
-    let buffer = hg.view.buffer();
-    let n = markdown_link_count(&buffer) as i32;
-    if n == 0 {
-        return;
-    }
-    let link = hg.st.borrow().link;
-    let i = if link < 0 {
-        // From the top of the view: the first link shown (going forward)
-        let top = buffer.iter_at_offset(top_offset(hg));
-        let mut i = if step > 0 { 0 } else { n - 1 };
-        for k in 0..n {
-            let s = markdown_link_get(&buffer, k as u32).map_or_else(|| buffer.start_iter(), |(_, s, _)| s);
-            if s >= top {
-                i = if step > 0 {
-                    k
-                } else if k > 0 {
-                    k - 1
+    /// A link of the page was clicked or chosen with Enter
+    fn on_link(&self, url: &[u8]) {
+        // The results page names pages from docs/; the page a result opens
+        // keeps the searched words highlighted
+        let (current, highlight) = {
+            let st = self.st.borrow();
+            (st.current.clone(), st.highlight.clone())
+        };
+        let results = is_results(current.as_deref());
+        let (kind, page, anchor) = user_guide::resolve_link(if results { None } else { current.as_deref() }, url);
+        match kind {
+            GuideLink::Page => {
+                self.go_to(
+                    page.as_deref().unwrap_or_default(),
+                    anchor.as_deref(),
+                    0,
+                    true,
+                    if results { highlight.as_deref() } else { None },
+                );
+            }
+            GuideLink::Web => {
+                browser_open(self.app, Some(url)); // a browser tab, or the default browser
+            }
+            GuideLink::App => {
+                if page.as_deref() == Some(ACTION_WELCOME) {
+                    app_emit(self.app, AppEvent::ShowWelcome); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
                 } else {
-                    n - 1
-                };
-                break;
+                    diagnostics_tab_show(self.app, anchor.as_deref().map(crate::glib::until_nul));
+                }
+            }
+            _ => {
+                let msg = printf_s(&tr("Not in the built-in guide: %s"), page.as_deref().unwrap_or(url));
+                notice(self.app, Some(&msg), false);
             }
         }
-        i
-    } else {
-        ((link + step) % n + n) % n
-    };
-    hg.st.borrow_mut().link = i;
-    let (s, e) = markdown_link_get(&buffer, i as u32)
-        .map_or_else(|| (buffer.start_iter(), buffer.start_iter()), |(_, s, e)| (s, e));
-    buffer.select_range(&s, &e);
-    scroll_to_place(hg, &s, false, 0.1);
-}
+    }
 
-fn scroll_by(hg: &HelpGuide, lines: f64, pages: f64) {
-    let Some(adj) = hg.view.vadjustment() else { return };
-    stop_settling(hg);
-    let first = hg.view.buffer().start_iter();
-    let rect = hg.view.iter_location(&first);
-    let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
-    adj.set_value(adj.value() + lines * line_h + pages * adj.page_size());
-}
+    /// Tab / Shift+Tab: select the next / previous link of the page
+    fn select_link(&self, step: i32) {
+        let buffer = self.view.buffer();
+        let n = markdown_link_count(&buffer) as i32;
+        if n == 0 {
+            return;
+        }
+        let link = self.st.borrow().link;
+        let i = if link < 0 {
+            // From the top of the view: the first link shown (going forward)
+            let top = buffer.iter_at_offset(self.top_offset());
+            let mut i = if step > 0 { 0 } else { n - 1 };
+            for k in 0..n {
+                let s = markdown_link_get(&buffer, k as u32).map_or_else(|| buffer.start_iter(), |(_, s, _)| s);
+                if s >= top {
+                    i = if step > 0 {
+                        k
+                    } else if k > 0 {
+                        k - 1
+                    } else {
+                        n - 1
+                    };
+                    break;
+                }
+            }
+            i
+        } else {
+            ((link + step) % n + n) % n
+        };
+        self.st.borrow_mut().link = i;
+        let (s, e) = markdown_link_get(&buffer, i as u32)
+            .map_or_else(|| (buffer.start_iter(), buffer.start_iter()), |(_, s, e)| (s, e));
+        buffer.select_range(&s, &e);
+        self.scroll_to_place(&s, false, 0.1);
+    }
 
-fn scroll_end(hg: &HelpGuide, top: bool) {
-    let Some(adj) = hg.view.vadjustment() else { return };
-    stop_settling(hg);
-    adj.set_value(if top { adj.lower() } else { adj.upper() });
+    fn scroll_by(&self, lines: f64, pages: f64) {
+        let Some(adj) = self.view.vadjustment() else { return };
+        self.stop_settling();
+        let first = self.view.buffer().start_iter();
+        let rect = self.view.iter_location(&first);
+        let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
+        adj.set_value(adj.value() + lines * line_h + pages * adj.page_size());
+    }
+
+    fn scroll_end(&self, top: bool) {
+        let Some(adj) = self.view.vadjustment() else { return };
+        self.stop_settling();
+        adj.set_value(if top { adj.lower() } else { adj.upper() });
+    }
 }
 
 fn close_page(app: App) {
@@ -478,81 +481,83 @@ fn close_page(app: App) {
         nb.remove_page(num); // frees the state
     }
     focus_route::return_focus(app, focus_back, &closed);
-    emit(app, AppEvent::ChromeChanged); // the Help button
+    app_emit(app, AppEvent::ChromeChanged); // the Help button
 }
 
-/// Navigation keys of the global mode scroll the page; their search key
-/// goes to the search field, next / previous match to the highlighted words;
-/// Tab / Enter choose and follow links; Shift+H / Shift+L go back / forward;
-/// ? shows the cheat sheet
-fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    use glib::Propagation::{Proceed, Stop};
-    let app = hg.app;
-    if games_check_help_key(app, keyval, state) {
-        return Stop;
-    }
-    let mut next = NavPrefix::None;
-    let action = {
-        let action = app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
-        app.nav_prefix.set(next);
-        action
-    };
-    match action {
-        NavAction::None => {}
-        NavAction::Forward | NavAction::Backward => return Proceed,
-        NavAction::Down => scroll_by(hg, 1.0, 0.0),
-        NavAction::Up => scroll_by(hg, -1.0, 0.0),
-        NavAction::PageDown => scroll_by(hg, 0.0, 1.0),
-        NavAction::PageUp => scroll_by(hg, 0.0, -1.0),
-        NavAction::First => scroll_end(hg, true),
-        NavAction::Last => scroll_end(hg, false),
-        NavAction::PanelNext => emit(app, AppEvent::FocusNextPanel),
-        NavAction::PanelPrev => emit(app, AppEvent::FocusPrevPanel),
-        NavAction::TabClose => emit(app, AppEvent::CloseTab),
-        NavAction::TabNext | NavAction::TabPrev => {
-            if let Some(nb) = app.notebook.get() {
-                focus_route::step_tab(app, &nb, if action == NavAction::TabNext { 1 } else { -1 }, true);
-            }
+impl HelpGuide {
+    /// Navigation keys of the global mode scroll the page; their search key
+    /// goes to the search field, next / previous match to the highlighted words;
+    /// Tab / Enter choose and follow links; Shift+H / Shift+L go back / forward;
+    /// ? shows the cheat sheet
+    fn on_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use glib::Propagation::{Proceed, Stop};
+        let app = self.app;
+        if games_check_help_key(app, keyval, state) {
+            return Stop;
         }
-        NavAction::Search | NavAction::SearchBackward => {
-            hg.entry.grab_focus();
-            hg.entry.select_region(0, -1);
-        }
-        NavAction::SearchNext => step_match(hg, 1),
-        NavAction::SearchPrev => step_match(hg, -1),
-        _ => {} // prefixes, and keys the page has no use for
-    }
-    if action != NavAction::None {
-        return Stop;
-    }
-
-    if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
-        return Proceed;
-    }
-    match keyval {
-        gdk::Key::Tab => select_link(hg, 1),
-        gdk::Key::ISO_Left_Tab => select_link(hg, -1),
-        gdk::Key::Return | gdk::Key::KP_Enter => {
-            let link = hg.st.borrow().link;
-            if link >= 0 {
-                if let Some((url, _, _)) = markdown_link_get(&hg.view.buffer(), link as u32) {
-                    markdown_link_activate(&hg.view, &url);
+        let mut next = NavPrefix::None;
+        let action = {
+            let action = app_nav_style(app).lookup(app.nav_prefix.get(), keyval, state, Some(&mut next));
+            app.nav_prefix.set(next);
+            action
+        };
+        match action {
+            NavAction::None => {}
+            NavAction::Forward | NavAction::Backward => return Proceed,
+            NavAction::Down => self.scroll_by(1.0, 0.0),
+            NavAction::Up => self.scroll_by(-1.0, 0.0),
+            NavAction::PageDown => self.scroll_by(0.0, 1.0),
+            NavAction::PageUp => self.scroll_by(0.0, -1.0),
+            NavAction::First => self.scroll_end(true),
+            NavAction::Last => self.scroll_end(false),
+            NavAction::PanelNext => app_emit(app, AppEvent::FocusNextPanel),
+            NavAction::PanelPrev => app_emit(app, AppEvent::FocusPrevPanel),
+            NavAction::TabClose => app_emit(app, AppEvent::CloseTab),
+            NavAction::TabNext | NavAction::TabPrev => {
+                if let Some(nb) = app.notebook.get() {
+                    focus_route::step_tab(app, &nb, if action == NavAction::TabNext { 1 } else { -1 }, true);
                 }
             }
-        }
-        gdk::Key::H => step_history(hg, -1),
-        gdk::Key::L => step_history(hg, 1),
-        gdk::Key::question => toggle_help_panel(app),
-        gdk::Key::Escape => {
-            if app.help_window.get().is_some_and(|w| w.get_visible()) {
-                toggle_help_panel(app);
-                return Stop;
+            NavAction::Search | NavAction::SearchBackward => {
+                self.entry.grab_focus();
+                self.entry.select_region(0, -1);
             }
+            NavAction::SearchNext => self.step_match(1),
+            NavAction::SearchPrev => self.step_match(-1),
+            _ => {} // prefixes, and keys the page has no use for
+        }
+        if action != NavAction::None {
+            return Stop;
+        }
+
+        if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
             return Proceed;
         }
-        _ => return Proceed,
+        match keyval {
+            gdk::Key::Tab => self.select_link(1),
+            gdk::Key::ISO_Left_Tab => self.select_link(-1),
+            gdk::Key::Return | gdk::Key::KP_Enter => {
+                let link = self.st.borrow().link;
+                if link >= 0 {
+                    if let Some((url, _, _)) = markdown_link_get(&self.view.buffer(), link as u32) {
+                        markdown_link_activate(&self.view, &url);
+                    }
+                }
+            }
+            gdk::Key::H => self.step_history(-1),
+            gdk::Key::L => self.step_history(1),
+            gdk::Key::question => toggle_help_panel(app),
+            gdk::Key::Escape => {
+                if app.help_window.get().is_some_and(|w| w.get_visible()) {
+                    toggle_help_panel(app);
+                    return Stop;
+                }
+                return Proceed;
+            }
+            _ => return Proceed,
+        }
+        Stop
     }
-    Stop
 }
 
 /// A header button calling f with the guide
@@ -590,7 +595,7 @@ fn insert_page(app: App, hg: &HelpGuide) {
     }
     nb.insert_page(&page, Some(&hg.label), u32::try_from(after + 1).ok());
     set_help_page(app, Some(&page));
-    emit(app, AppEvent::ChromeChanged); // the Help button
+    app_emit(app, AppEvent::ChromeChanged); // the Help button
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
@@ -607,8 +612,98 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, AppEvent::ChromeChanged); // the Help button
+    app_emit(app, AppEvent::ChromeChanged); // the Help button
     Some(page)
+}
+
+impl HelpGuide {
+    /// The search field: Enter searches the guide, Escape goes back to the page
+    fn connect_entry(self: &Rc<Self>) {
+        let (weak, entry) = (Rc::downgrade(self), &self.entry);
+        entry.set_placeholder_text(Some(s(tr_static("Search the guide"))));
+        entry.set_tooltip_text(Some(s(tr_static("Search every page of the guide (the search key of your mode: Ctrl+F, / or C-s; Enter lists the sections that hold every word)"))));
+        entry.set_width_chars(18);
+        entry.set_valign(gtk::Align::Center);
+        // Enter in the search field: the results page, the keys back to the page
+        entry.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |entry| {
+                if let Some(hg) = weak.upgrade() {
+                    hg.search_guide(&entry.text());
+                    hg.view.grab_focus();
+                }
+            }
+        ));
+        // Escape in the search field: back to the page
+        entry.connect_stop_search(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(hg) = weak.upgrade() {
+                    hg.view.grab_focus();
+                }
+            }
+        ));
+    }
+}
+
+impl HelpGuide {
+    /// The page: its look, its links, its keys and the back / forward buttons of the mouse
+    fn connect_view(self: &Rc<Self>) {
+        let (weak, view) = (Rc::downgrade(self), &self.view);
+        view.set_editable(false);
+        view.set_cursor_visible(false);
+        view.set_wrap_mode(gtk::WrapMode::WordChar);
+        view_monospace(view, false);
+        view_text_padding(view);
+        viewer_background(view);
+        markdown_link_attach(
+            view,
+            glib::clone!(
+                #[strong]
+                weak,
+                move |_, url| {
+                    if let Some(hg) = weak.upgrade() {
+                        hg.on_link(url);
+                    }
+                }
+            ),
+        );
+        focus_route::mark_nav(view);
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[strong]
+            weak,
+            move |_, keyval, _, state| {
+                match weak.upgrade() {
+                    Some(hg) => hg.on_key(keyval, state),
+                    None => glib::Propagation::Proceed,
+                }
+            }
+        ));
+        view.add_controller(keys);
+        // The mouse's back / forward buttons
+        let side = gtk::GestureClick::new();
+        side.set_button(0);
+        side.connect_pressed(glib::clone!(
+            #[strong]
+            weak,
+            move |gesture, _, _, _| {
+                let button = gesture.current_button();
+                if button != 8 && button != 9 {
+                    gesture.set_state(gtk::EventSequenceState::Denied);
+                    return;
+                }
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                if let Some(hg) = weak.upgrade() {
+                    hg.step_history(if button == 8 { -1 } else { 1 });
+                }
+            }
+        ));
+        view.add_controller(side);
+    }
 }
 
 /// The Help page, made when missing: after the Git tab, the result pages and
@@ -635,11 +730,10 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     bar.add_css_class("help-guide-header");
 
     let hg = Rc::new_cyclic(|weak: &Weak<HelpGuide>| {
-        let back_btn = header_button(&bar, "go-previous", tr_static("Back (Shift+H)"), weak, |hg| step_history(hg, -1));
-        let forward_btn =
-            header_button(&bar, "go-next", tr_static("Forward (Shift+L)"), weak, |hg| step_history(hg, 1));
+        let back_btn = header_button(&bar, "go-previous", tr_static("Back (Shift+H)"), weak, |hg| hg.step_history(-1));
+        let forward_btn = header_button(&bar, "go-next", tr_static("Forward (Shift+L)"), weak, |hg| hg.step_history(1));
         header_button(&bar, "go-home", tr_static("Contents of the User Guide"), weak, |hg| {
-            go_to(hg, USER_GUIDE_HOME.as_bytes(), None, 0, true, None);
+            hg.go_to(USER_GUIDE_HOME.as_bytes(), None, 0, true, None);
             hg.view.grab_focus();
         });
         HelpGuide {
@@ -661,31 +755,7 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_hexpand(true);
     bar.append(&title);
-    entry.set_placeholder_text(Some(s(tr_static("Search the guide"))));
-    entry.set_tooltip_text(Some(s(tr_static("Search every page of the guide (the search key of your mode: Ctrl+F, / or C-s; Enter lists the sections that hold every word)"))));
-    entry.set_width_chars(18);
-    entry.set_valign(gtk::Align::Center);
-    // Enter in the search field: the results page, the keys back to the page
-    entry.connect_activate(glib::clone!(
-        #[strong]
-        weak,
-        move |entry| {
-            if let Some(hg) = weak.upgrade() {
-                search_guide(&hg, &entry.text());
-                hg.view.grab_focus();
-            }
-        }
-    ));
-    // Escape in the search field: back to the page
-    entry.connect_stop_search(glib::clone!(
-        #[strong]
-        weak,
-        move |_| {
-            if let Some(hg) = weak.upgrade() {
-                hg.view.grab_focus();
-            }
-        }
-    ));
+    hg.connect_entry();
     bar.append(&entry);
     header_button(&bar, "dialog-question", tr_static("Show Keyboard Shortcuts (?)"), &weak, |hg| {
         toggle_help_panel(hg.app)
@@ -693,58 +763,7 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     header_button(&bar, "window-close", tr_static("Close Help"), &weak, |hg| close_page(hg.app));
     page.append(&bar);
 
-    view.set_editable(false);
-    view.set_cursor_visible(false);
-    view.set_wrap_mode(gtk::WrapMode::WordChar);
-    view_monospace(&view, false);
-    view_text_padding(&view);
-    viewer_background(&view);
-    markdown_link_attach(
-        &view,
-        glib::clone!(
-            #[strong]
-            weak,
-            move |_, url| {
-                if let Some(hg) = weak.upgrade() {
-                    on_link(&hg, url);
-                }
-            }
-        ),
-    );
-    focus_route::mark_nav(&view);
-    let keys = gtk::EventControllerKey::new();
-    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(
-        #[strong]
-        weak,
-        move |_, keyval, _, state| {
-            match weak.upgrade() {
-                Some(hg) => on_key(&hg, keyval, state),
-                None => glib::Propagation::Proceed,
-            }
-        }
-    ));
-    view.add_controller(keys);
-    // The mouse's back / forward buttons
-    let side = gtk::GestureClick::new();
-    side.set_button(0);
-    side.connect_pressed(glib::clone!(
-        #[strong]
-        weak,
-        move |gesture, _, _, _| {
-            let button = gesture.current_button();
-            if button != 8 && button != 9 {
-                gesture.set_state(gtk::EventSequenceState::Denied);
-                return;
-            }
-            gesture.set_state(gtk::EventSequenceState::Claimed);
-            if let Some(hg) = weak.upgrade() {
-                step_history(&hg, if button == 8 { -1 } else { 1 });
-            }
-        }
-    ));
-    view.add_controller(side);
-
+    hg.connect_view();
     let scroll = gtk::ScrolledWindow::new();
     // Not PolicyType::Never: a wide table or picture would hold the page at its
     // width (cut by the panel); tables scroll in their own frame
@@ -760,7 +779,7 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
         weak,
         move |_, _, _| {
             if let Some(hg) = weak.upgrade() {
-                stop_settling(&hg);
+                hg.stop_settling();
             }
             glib::Propagation::Proceed
         }
@@ -772,7 +791,7 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     page.append(&body);
 
     set_rust_data(&page, PAGE_KEY, hg.clone());
-    update_buttons(&hg);
+    hg.update_buttons();
 
     let mclick = gtk::GestureClick::new();
     mclick.set_button(gdk::BUTTON_MIDDLE);
@@ -792,18 +811,18 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
     let opened = guide_state(app).is_some();
     let Some(hg) = ensure_page(app) else { return };
     if !opened {
-        go_to(&hg, page.unwrap_or(USER_GUIDE_HOME.as_bytes()), None, 0, false, None);
+        hg.go_to(page.unwrap_or(USER_GUIDE_HOME.as_bytes()), None, 0, false, None);
     } else if let Some(page) = page {
         if hg.st.borrow().current.as_deref() != Some(page) {
-            go_to(&hg, page, None, 0, true, None);
+            hg.go_to(page, None, 0, true, None);
         }
     }
     // The preview panel holds the tab: show it when hidden
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        emit(app, AppEvent::ChromeChanged);
-        emit(app, AppEvent::LayoutRebuilt);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
     if let (Some(nb), Some(p)) = (app.notebook.get(), hg.page.upgrade()) {
         nb.set_current_page(nb.page_num(&p));

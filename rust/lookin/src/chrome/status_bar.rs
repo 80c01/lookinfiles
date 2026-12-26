@@ -99,10 +99,6 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn emit(app: App, event: AppEvent) {
-    app_emit(app, event);
-}
-
 fn set_notice(label: Option<&gtk::Label>, undo: Option<&gtk::Button>, text: Option<&str>, with_undo: bool) {
     let Some(label) = label else { return };
     label.set_text(text.unwrap_or(""));
@@ -162,8 +158,8 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ch
             if app.base_dir.get().as_deref() == Some(dir) {
                 reload_directory(app, dir);
             }
-            emit(app, AppEvent::GitStatusChanged);
-            emit(app, AppEvent::StatusChanged);
+            app_emit(app, AppEvent::GitStatusChanged);
+            app_emit(app, AppEvent::StatusChanged);
         }
         Err(err) => {
             let msg = printf_strs(&tr("Could not switch to branch “%s”: %s"), &[branch, err.to_string().as_bytes()]);
@@ -275,7 +271,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
                 && (keyval == gtk::gdk::Key::q || keyval == gtk::gdk::Key::Q)
             {
                 popover.popdown();
-                emit(app, AppEvent::Quit);
+                app_emit(app, AppEvent::Quit);
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
