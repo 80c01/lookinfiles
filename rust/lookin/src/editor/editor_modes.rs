@@ -1240,7 +1240,7 @@ pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: Key, _keycode: u32, 
 
 pub fn editor_modes_claims_key(app: App, keyval: Key, state: ModifierType) -> bool {
     let Some(window) = app_window(app) else { return false };
-    let Some(tab) = &app.last_focused() else { return false };
+    let Some(tab) = &app.editors.last_focused() else { return false };
     // Only the tab whose view has the focus
     let focus = GtkWindowExt::focus(&window);
     if focus.is_none() || focus != tab.view.widget() || tab.mode_state().is_none() {

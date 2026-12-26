@@ -57,7 +57,7 @@ type BarsCell = RefCell<Bars>;
 /// The bars of the application, None before the first create_*() (or for
 /// a NULL app)
 fn bars_cell(app: App) -> Option<Rc<BarsCell>> {
-    app.ext.get::<BarsCell>()
+    app.frame.ext.get::<BarsCell>()
 }
 
 /// A copy of the bars' widgets (no borrow held while they are changed)
@@ -67,19 +67,19 @@ fn bars_of(app: App) -> Option<Bars> {
 
 /// Change the bars, made on first use
 fn bars_edit(app: App, f: impl FnOnce(&mut Bars)) {
-    let cell = app.ext.get_or_init::<BarsCell>();
+    let cell = app.frame.ext.get_or_init::<BarsCell>();
     f(&mut cell.borrow_mut());
 }
 
 /// Forget the bars' widgets (at exit); `app` is the application
 pub fn status_bar_free(app: App) {
-    drop(app.ext.take::<BarsCell>());
+    drop(app.frame.ext.take::<BarsCell>());
 }
 
 /// The bars' state is made (for the tests: made by the first create_*(),
 /// gone after status_bar_free())
 pub fn status_bar_has_state(app: App) -> bool {
-    app.ext.has::<BarsCell>()
+    app.frame.ext.has::<BarsCell>()
 }
 
 /// How long an app_notice() message stays

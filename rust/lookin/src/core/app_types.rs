@@ -142,6 +142,8 @@ pub struct Explorer {
     pub cancellable: Held<Cancellable>,
     pub scan_pending: Cell<bool>,
     pub remote_id: Bytes,
+    /// The states of its modules
+    pub ext: Ext,
 }
 
 /// The preview panel
@@ -154,6 +156,8 @@ pub struct Preview {
     pub minimap: Slot<Widget>,
     pub cancellable: Held<Cancellable>,
     pub file_dirty: Cell<bool>,
+    /// The states of its modules
+    pub ext: Ext,
 }
 
 /// The editor panel and the files open for editing in the workspace shown
@@ -178,6 +182,8 @@ pub struct Workspaces {
     pub current: Cell<i32>,
     pub switching: Cell<bool>,
     pub button: Slot<Widget>,
+    /// The states of its modules
+    pub ext: Ext,
 }
 
 /// The window and its large parts
@@ -191,6 +197,8 @@ pub struct Frame {
     pub notebook: Slot<gtk4::Notebook>,
     pub terminal: Slot<Widget>,
     pub help_window: Slot<Widget>,
+    /// The states of its modules
+    pub ext: Ext,
 }
 
 /// The pages of the notebook made once, and the lists of the others
@@ -257,7 +265,7 @@ pub struct AppData {
     pub nav: NavKeys,
     pub games: GameMode,
     pub settings: Cell<Settings>,
-    /// The states of modules
+    /// The states of the other modules, and the git state of the folder shown
     pub ext: Ext,
 }
 
@@ -431,6 +439,25 @@ impl Default for AppData {
 /// never freed (main_app frees its members, in order, at exit)
 pub type App = &'static AppData;
 
+impl Preview {
+    /// The buffer of the preview's text view, there as long as the window
+    pub fn shown_buffer(&self) -> TextBuffer {
+        self.buffer.get().expect("the preview's buffer")
+    }
+
+    /// The preview's text view, there as long as the window
+    pub fn shown_view(&self) -> gtk4::TextView {
+        self.text_view.get().expect("the preview's text view")
+    }
+}
+
+impl Editors {
+    /// The tab focused last, None when none or closed
+    pub fn last_focused(&self) -> Option<Tab> {
+        self.last_focused_tab.borrow().upgrade()
+    }
+}
+
 impl AppData {
     /// A new AppData, every field NULL, 0 or FALSE (as g_malloc0 gave),
     /// leaked: it lives as long as the program
@@ -452,21 +479,6 @@ impl EditorTab {
 }
 
 impl AppData {
-    /// The tab focused last, None when none or closed
-    pub fn last_focused(&self) -> Option<Tab> {
-        self.editors.last_focused_tab.borrow().upgrade()
-    }
-
-    /// The buffer of the preview's text view, there as long as the window
-    pub fn preview_buffer(&self) -> TextBuffer {
-        self.preview.buffer.get().expect("the preview's buffer")
-    }
-
-    /// The preview's text view, there as long as the window
-    pub fn preview_view(&self) -> gtk4::TextView {
-        self.preview.text_view.get().expect("the preview's text view")
-    }
-
     /// The tabs of workspace i (a snapshot). Those of the workspace shown are
     /// in `editors.tabs`, its own list is empty until it is left: never read
     /// `workspaces.layouts[i].editors` alone to reach every open tab
@@ -519,10 +531,5 @@ impl AppData {
         let mut s = self.settings.get();
         f(&mut s);
         self.settings.set(s);
-    }
-
-    /// The current folder (base_dir; None: none)
-    pub fn base_dir_bytes(&self) -> Option<Vec<u8>> {
-        self.explorer.base_dir.get()
     }
 }

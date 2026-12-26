@@ -51,7 +51,7 @@ struct Slot(RefCell<Weak<Select>>);
 
 /// The selection of the pages shown
 fn select_of(app: App) -> Option<Rc<Select>> {
-    app.ext.get::<Slot>().and_then(|s| s.0.borrow().upgrade())
+    app.preview.ext.get::<Slot>().and_then(|s| s.0.borrow().upgrade())
 }
 
 impl Drop for Select {
@@ -260,7 +260,7 @@ pub(crate) fn select_attach(pages: &Rc<Pages>, kept: Option<(Place, Place)>) {
         autoscroll: RefCell::new(None),
         copying: RefCell::new(None),
     });
-    pages.app.ext.get_or_init::<Slot>().0.replace(Rc::downgrade(&s));
+    pages.app.preview.ext.get_or_init::<Slot>().0.replace(Rc::downgrade(&s));
     pages.follow(s.clone());
     if let Some((from, to)) = kept {
         s.set(from, to);

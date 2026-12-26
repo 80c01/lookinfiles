@@ -152,7 +152,7 @@ fn highlight() {
     tab.container.set(Some(field_b.upcast_ref()));
     // (a tab no list owns is no last focused tab)
     app.set_last_focused(Some(&tab));
-    assert!(app.last_focused().is_none());
+    assert!(app.editors.last_focused().is_none());
     editor_button.grab_focus();
     assert!(highlighted(app));
     assert!(css(&nb_a, "notebook-focused"));

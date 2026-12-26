@@ -37,7 +37,7 @@ struct TextChunks {
 
 /// The state of app, created on first use
 fn chunks_of(app: App) -> Rc<RefCell<TextChunks>> {
-    app.ext.get_or_init()
+    app.preview.ext.get_or_init()
 }
 
 /// Stop loading chunks (a new preview)

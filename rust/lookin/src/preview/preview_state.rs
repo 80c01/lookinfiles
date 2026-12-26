@@ -47,12 +47,12 @@ type State = Rc<RefCell<PreviewState>>;
 
 /// The state of app, made on first use
 fn state_get(app: App) -> State {
-    app.ext.get_or_init()
+    app.preview.ext.get_or_init()
 }
 
 /// The state of app, None when it has none yet
 fn state_of(app: App) -> Option<State> {
-    app.ext.get()
+    app.preview.ext.get()
 }
 
 /// f on the state of app, None when it has none yet
@@ -177,5 +177,5 @@ pub fn preview_state_set_page(app: App, page: u32, pages: u32) {
 }
 
 pub fn preview_state_free(app: App) {
-    drop(app.ext.take::<RefCell<PreviewState>>());
+    drop(app.preview.ext.take::<RefCell<PreviewState>>());
 }

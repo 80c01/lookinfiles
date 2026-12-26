@@ -76,8 +76,8 @@ fn preview_size(app: App, render_raw: bool, zoom: f64) -> ImageDecodeSize {
     ImageDecodeSize {
         render_raw,
         zoom: if zoom > 0.0 { zoom } else { 1.0 },
-        box_w: app.preview_view().width(),
-        box_h: app.preview_view().height(),
+        box_w: app.preview.shown_view().width(),
+        box_h: app.preview.shown_view().height(),
     }
 }
 
@@ -160,7 +160,7 @@ impl ImageRequest {
         }
         preview_busy_stop(app); // the picture is ready
         viewer_language(app.preview.buffer.get().as_ref(), None, None);
-        let view = app.preview_view();
+        let view = app.preview.shown_view();
         view_monospace(&view, false);
         view.set_wrap_mode(gtk4::WrapMode::None);
         view_text_padding(&view);
@@ -171,7 +171,7 @@ impl ImageRequest {
             vadj.set_value(vadj.lower());
         }
 
-        let buffer = app.preview_buffer();
+        let buffer = app.preview.shown_buffer();
         buffer.set_text("");
         search_forget_viewer_match(app);
 
@@ -280,7 +280,7 @@ fn set_zoom(app: App, zoom: f64) {
         return;
     }
     if state(app).slides && app.preview.text_view.is_set() {
-        preview_doc_keep_top(&app.preview_view(), state(app).path.as_deref());
+        preview_doc_keep_top(&app.preview.shown_view(), state(app).path.as_deref());
     }
     preview_state_set_zoom(app, zoom);
     app_emit(app, AppEvent::PreviewStale);
@@ -326,7 +326,7 @@ fn on_copy_image(app: App) {
         let texture = work.await.ok().flatten();
         let msg = match texture {
             Some(texture) => {
-                app.preview_view().clipboard().set_texture(&texture);
+                app.preview.shown_view().clipboard().set_texture(&texture);
                 printf(&tr("Copied image “%s”"), &[Arg::S(&name)])
             }
             None => printf(&tr("Cannot copy image “%s”"), &[Arg::S(&name)]),

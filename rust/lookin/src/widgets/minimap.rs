@@ -522,7 +522,7 @@ pub fn minimap_set_enabled(enabled: bool) {
 /// window is built); the calls below do nothing before it exists
 pub fn minimap_viewer_new(app: App) -> gtk4::Widget {
     crate::gtk_glue::adopt();
-    let text_view = app.preview_view();
+    let text_view = app.preview.shown_view();
     let minimap = new_for_view(&text_view, "preview");
     // Only on the Preview page: Git, References or an editor tab may share
     // the notebook, even while editors live in the dedicated panel

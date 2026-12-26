@@ -417,7 +417,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
         files_hidden_btn,
     });
     // The header of an earlier call replaced
-    app.ext.get_or_init::<HeaderSlot>().set(Some(h));
+    app.frame.ext.get_or_init::<HeaderSlot>().set(Some(h));
     set_rust_data(&header, "collapse-buttons", cb.clone());
     if let Some(tree) = app.explorer.tree_view.get() {
         // Disconnected when the header goes (it holds cb)
@@ -469,7 +469,7 @@ fn section_texts(app: App, base_dir: Option<&[u8]>) -> (String, String) {
 /// Show the current view in the header (title, active switch, its action
 /// bar, hidden files toggle, folder section); false before create_sidebar_header()
 pub fn sidebar_header_update(app: App) -> bool {
-    let Some(h) = app.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return false };
+    let Some(h) = app.frame.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return false };
     let view = app.explorer.view.get();
     let files = view == SidebarView::Files;
     let bookmarks = view == SidebarView::Bookmarks;
@@ -514,11 +514,11 @@ pub fn sidebar_header_update(app: App) -> bool {
 
 /// Forget the header's widgets (at exit)
 pub fn sidebar_free(app: App) {
-    drop(app.ext.take::<HeaderSlot>());
+    drop(app.frame.ext.take::<HeaderSlot>());
 }
 
 /// The header's state is made (for the tests: made by
 /// create_sidebar_header(), gone after sidebar_free())
 pub fn sidebar_has_header(app: App) -> bool {
-    app.ext.get::<HeaderSlot>().is_some_and(|slot| slot.is_set())
+    app.frame.ext.get::<HeaderSlot>().is_some_and(|slot| slot.is_set())
 }

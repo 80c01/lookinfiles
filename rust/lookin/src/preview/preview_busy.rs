@@ -119,7 +119,7 @@ struct Attached(Weak<PreviewBusy>);
 
 /// The notice of app, if any
 fn busy_of(app: App) -> Option<Rc<PreviewBusy>> {
-    app.ext.with(|a: &Attached| a.0.upgrade())
+    app.preview.ext.with(|a: &Attached| a.0.upgrade())
 }
 
 /// true if a notice is attached to app (preview_busy_attach())
@@ -248,7 +248,7 @@ pub fn preview_busy_wrap(content: &gtk4::Widget) -> gtk4::Overlay {
 /// The notice of wrap (from preview_busy_wrap()) is app's preview notice
 pub fn preview_busy_attach(app: App, wrap: &gtk4::Overlay) {
     let weak = rust_data::<_, PreviewBusy>(wrap, BUSY_KEY).map_or_else(Weak::new, |pb| Rc::downgrade(&pb));
-    app.ext.with_mut(|a: &mut Attached| a.0 = weak);
+    app.preview.ext.with_mut(|a: &mut Attached| a.0 = weak);
 }
 
 /// The preview of name is being rendered under cancellable: show the notice

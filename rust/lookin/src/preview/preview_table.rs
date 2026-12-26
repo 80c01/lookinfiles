@@ -70,7 +70,7 @@ struct PreviewTables {
 }
 
 fn tables_of(app: App) -> Rc<PreviewTables> {
-    app.ext.get_or_init()
+    app.preview.ext.get_or_init()
 }
 
 impl PreviewTables {
@@ -372,5 +372,5 @@ pub fn preview_table_key(app: App, keyval: Key, state: gdk::ModifierType) -> boo
 }
 
 pub fn preview_table_free(app: App) {
-    drop(app.ext.take::<PreviewTables>());
+    drop(app.preview.ext.take::<PreviewTables>());
 }

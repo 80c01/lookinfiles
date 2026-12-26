@@ -364,7 +364,7 @@ fn notebooks() {
     app.set_last_focused(None);
     log_clear();
     set_current(&nb, 1);
-    assert!(is_tab(app.last_focused(), &ty));
+    assert!(is_tab(app.editors.last_focused(), &ty));
     assert_log("");
     nb.remove_page(Some(1));
     remove_tab(app, &ty);
@@ -415,12 +415,12 @@ fn target() {
     assert!(tab_notebook(app, &t).as_ref() == Some(&a));
     t.nb.clear(); // no notebook: not it, kept
     assert!(target_notebook(app).as_ref() == Some(&b));
-    assert!(is_tab(app.last_focused(), &t));
+    assert!(is_tab(app.editors.last_focused(), &t));
     assert!(tab_notebook(app, &t).as_ref() == Some(&b));
     t.nb.set(Some(&a));
     remove_tab(app, &t); // closed: forgotten
     assert!(target_notebook(app).as_ref() == Some(&b));
-    assert!(app.last_focused().is_none());
+    assert!(app.editors.last_focused().is_none());
     app.editors.notebook.clear();
     assert!(target_notebook(app).as_ref() == Some(&a));
     let preview = notebook(app);
@@ -715,7 +715,7 @@ fn move_tab() {
     assert_pages(&a, "u*");
     assert_pages(&b, "t* v");
     assert!(nb_of(&t) == b);
-    assert!(is_tab(app.last_focused(), &t));
+    assert!(is_tab(app.editors.last_focused(), &t));
     assert!(b.tab_label(&slot(&t.container)) == t.tab_label.get());
     assert!(b.tab_is_reorderable(&slot(&t.container)));
     assert!(b.tab_is_detachable(&slot(&t.container)));

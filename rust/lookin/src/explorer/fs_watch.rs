@@ -51,7 +51,7 @@ struct FsWatch {
 
 /// The watch state of the application (in its Ext), made on first use
 fn watch_get(app: App) -> Rc<RefCell<FsWatch>> {
-    app.ext.get_or_init::<RefCell<FsWatch>>()
+    app.explorer.ext.get_or_init::<RefCell<FsWatch>>()
 }
 
 fn emit(app: App, event: AppEvent) {
@@ -322,12 +322,12 @@ fn add_single_dir_monitor(app: App, path: &[u8]) {
 
 /// The watch state is made (for the tests: gone after fs_watch_free())
 pub fn fs_watch_has_state(app: App) -> bool {
-    app.ext.has::<RefCell<FsWatch>>()
+    app.explorer.ext.has::<RefCell<FsWatch>>()
 }
 
 /// Stop every monitor and the pending refresh (at exit)
 pub fn fs_watch_free(app: App) {
-    let Some(cell) = app.ext.take::<RefCell<FsWatch>>() else { return };
+    let Some(cell) = app.explorer.ext.take::<RefCell<FsWatch>>() else { return };
     let mut w = cell.take();
     if let Some(id) = w.refresh_source.take() {
         id.remove();

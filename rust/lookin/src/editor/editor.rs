@@ -242,7 +242,7 @@ pub fn editor_current(app: App) -> Option<Tab> {
         return None;
     }
     let all = tabs(app);
-    if let Some(last) = app.last_focused() {
+    if let Some(last) = app.editors.last_focused() {
         if all.iter().any(|t| Rc::ptr_eq(t, &last)) {
             return Some(last);
         }
@@ -925,7 +925,7 @@ pub fn editor_close(app: App, tab: &Tab) {
     }
 
     editors_update(&app.editors.tabs, tab, false);
-    if app.last_focused().is_some_and(|t| Rc::ptr_eq(&t, tab)) {
+    if app.editors.last_focused().is_some_and(|t| Rc::ptr_eq(&t, tab)) {
         set_last_focused(app, None);
     }
 
@@ -1101,7 +1101,7 @@ pub fn editor_free_tabs(app: App, editors: Vec<Tab>, detach_first: bool) {
     // closed tab
     for tab in editors {
         // No pointer to a closed tab may stay behind
-        if app.last_focused().is_some_and(|t| Rc::ptr_eq(&t, &tab)) {
+        if app.editors.last_focused().is_some_and(|t| Rc::ptr_eq(&t, &tab)) {
             set_last_focused(app, None);
         }
         tab.release_view();

@@ -79,7 +79,7 @@ type BarCell = RefCell<Bar>;
 
 /// The bar of the application (None: a NULL app or no bar yet)
 fn bar_cell(app: App) -> Option<Rc<BarCell>> {
-    app.ext.get::<BarCell>()
+    app.frame.ext.get::<BarCell>()
 }
 
 /// A copy of the bar's widgets (no borrow held while they are changed)
@@ -89,7 +89,7 @@ fn bar_of(app: App) -> Bar {
 
 /// Change the bar, made on first use
 fn bar_edit(app: App, f: impl FnOnce(&mut Bar)) {
-    let cell = app.ext.get_or_init::<BarCell>();
+    let cell = app.frame.ext.get_or_init::<BarCell>();
     f(&mut cell.borrow_mut());
 }
 
@@ -941,11 +941,11 @@ pub fn topbar_set_clock(app: App, settings: &Settings) {
 
 /// Forget the bar's widgets (at exit); `app` the application
 pub fn topbar_free(app: App) {
-    drop(app.ext.take::<BarCell>());
+    drop(app.frame.ext.take::<BarCell>());
 }
 
 /// The bar's state is made (for the tests: made on first use, gone after
 /// topbar_free())
 pub fn topbar_has_state(app: App) -> bool {
-    app.ext.has::<BarCell>()
+    app.frame.ext.has::<BarCell>()
 }

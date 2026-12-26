@@ -135,7 +135,7 @@ fn page() {
     log_clear();
     list.emit_by_name::<()>("activate", &[&4u32]);
     assert_eq!(cursor(&tab), (1, 5));
-    assert!(is_tab(app.last_focused(), &tab));
+    assert!(is_tab(app.editors.last_focused(), &tab));
     cursor_at(&tab, 0);
     list.emit_by_name::<()>("activate", &[&0u32]);
     assert_eq!(cursor(&tab), (0, 0));

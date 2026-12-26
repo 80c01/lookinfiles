@@ -97,7 +97,7 @@ pub fn latex_build_show_pdf(app: App, path: &[u8]) {
         // The AppData is alive: latex_build_free() cancels first
         app.ext.with_mut(|st: &mut LatexBuild| st.finding = None);
         // Still the selected tab
-        let tab = app.last_focused();
+        let tab = app.editors.last_focused();
         let Some(pdf) = pdf else { return };
         if !tab.is_some_and(|t| t.path.get().as_deref() == Some(&saved)) {
             return;

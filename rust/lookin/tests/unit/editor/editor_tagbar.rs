@@ -482,7 +482,7 @@ fn activate() {
     let (line, index) = insert_line(&c);
     assert_eq!(line, 8);
     assert_eq!(index, 5);
-    assert!(is_tab(w.app.last_focused(), &c.tab));
+    assert!(is_tab(w.app.editors.last_focused(), &c.tab));
     assert!(view_focused(&w, &c));
     // No file: the cursor placed and centred (the real
     // EditorTab::center_cursor(): the view scrolled down to it)

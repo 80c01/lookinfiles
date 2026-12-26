@@ -223,7 +223,7 @@ mod vte_cases {
         // Applied: the second view of the file closes, the focus goes to the first
         apply_text("[0]");
         assert_eq!(n_editors(), 1);
-        assert!(is_tab(app().last_focused(), &a));
+        assert!(is_tab(app().editors.last_focused(), &a));
         teardown();
     }
 
@@ -293,7 +293,7 @@ mod vte_cases {
         assert_eq!(first.current_page(), Some(0));
         assert!(pane(&c) == second && holder(&vte).as_ref() == Some(&second));
         assert!(pane(&d) == preview());
-        assert!(is_tab(app().last_focused(), &b));
+        assert!(is_tab(app().editors.last_focused(), &b));
         assert!(s0.same_panes(&snap()));
         // A terminal not in the snapshot goes to spare with one
         let extra = add_terminal(&first);

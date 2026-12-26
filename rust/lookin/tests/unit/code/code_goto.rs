@@ -95,7 +95,7 @@ fn on_open(app: App, _name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> boo
 /// The place jumped to: the tab editor_open_at() focused, its cursor
 fn log_jump() {
     let Some(app) = THE_APP.get() else { return };
-    let Some(t) = app.last_focused() else { return };
+    let Some(t) = app.editors.last_focused() else { return };
     let (line, index) = cursor(&t);
     log_push("jump ");
     log_path(&text(&t.path).unwrap());

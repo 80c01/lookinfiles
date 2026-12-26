@@ -187,7 +187,7 @@ impl Bookmarks {
 /// bookmarks_init() or for a NULL app; f only reads or changes the tree
 /// (no call out of it: no dialog, save or rebuild)
 pub(crate) fn bm_with<R>(app: App, f: impl FnOnce(&mut Bookmarks) -> R) -> Option<R> {
-    let cell = app.ext.get::<RefCell<Bookmarks>>()?;
+    let cell = app.explorer.ext.get::<RefCell<Bookmarks>>()?;
     let r = f(&mut cell.borrow_mut());
     Some(r)
 }
@@ -329,7 +329,7 @@ pub fn bookmarks_init(app: App) {
         Err(_) => b.import_legacy(),
     };
     // bookmarks_free() takes it back
-    let cell = app.ext.get_or_init::<RefCell<Bookmarks>>();
+    let cell = app.explorer.ext.get_or_init::<RefCell<Bookmarks>>();
     *cell.borrow_mut() = *b;
     if imported {
         bookmarks_save(app);
@@ -338,7 +338,7 @@ pub fn bookmarks_init(app: App) {
 
 /// True between bookmarks_init() and bookmarks_free()
 pub fn bookmarks_loaded(app: App) -> bool {
-    app.ext.has::<RefCell<Bookmarks>>()
+    app.explorer.ext.has::<RefCell<Bookmarks>>()
 }
 
 pub fn bookmarks_free(app: App) {
@@ -346,7 +346,7 @@ pub fn bookmarks_free(app: App) {
         return;
     }
     // No borrow of them left
-    drop(app.ext.take::<RefCell<Bookmarks>>());
+    drop(app.explorer.ext.take::<RefCell<Bookmarks>>());
 }
 
 // ---- Explorer panel rendering --------------------------------------------

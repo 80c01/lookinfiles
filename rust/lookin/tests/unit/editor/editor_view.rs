@@ -276,7 +276,7 @@ fn split() {
         emit(f, "enter");
     }
     assert!(Rc::ptr_eq(&a.active_view(), &c));
-    assert!(is_tab(app.last_focused(), &c));
+    assert!(is_tab(app.editors.last_focused(), &c));
     assert_ne!(label_text(&info), "-"); // the status refreshed
     assert_eq!(insert_of(b), 1);
 

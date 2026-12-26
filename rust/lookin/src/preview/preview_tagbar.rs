@@ -108,7 +108,7 @@ struct TagbarRef(Weak<PreviewTagbar>);
 
 /// The tagbar of app, if any
 fn state(app: App) -> Option<Rc<PreviewTagbar>> {
-    app.ext.with(|t: &TagbarRef| t.0.upgrade())
+    app.preview.ext.with(|t: &TagbarRef| t.0.upgrade())
 }
 
 /// true if app has a tagbar (preview_tagbar_wrap(), the preview alive)
@@ -395,7 +395,7 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
         me: me.clone(),
     });
     let weak = Rc::downgrade(&pt);
-    app.ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
+    app.preview.ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
     let (pane, paned) = OutlinePane::new(
         content,
         move || app.editors.tagbar_width.get(),

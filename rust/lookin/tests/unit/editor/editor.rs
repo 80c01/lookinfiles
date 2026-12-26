@@ -402,7 +402,7 @@ fn open() {
     assert_eq!(t.mode.get(), EditorMode::Notepad);
     assert_eq!(page_of(&notebook(app), &t), 1);
     assert_eq!(cur_page(&notebook(app)), 1);
-    assert!(is_tab(app.last_focused(), &t));
+    assert!(is_tab(app.editors.last_focused(), &t));
     let (line, index) = cursor(&t);
     assert_eq!(line, 0);
     assert_eq!(index, 0);
@@ -416,7 +416,7 @@ fn open() {
     open_file(app, "a.txt", &a);
     assert_eq!(app.editors.tabs.borrow().len(), 1);
     assert_eq!(cur_page(&notebook(app)), 1);
-    assert!(is_tab(app.last_focused(), &t));
+    assert!(is_tab(app.editors.last_focused(), &t));
     // CRLF, no final break; an Org file in Org mode
     open_file(app, "dos.txt", &dos);
     let d = find_tab(app, &dos).expect("a tab");
@@ -550,7 +550,7 @@ fn hook_and_dedicated() {
     assert!(nb_of(&tb) != notebook(app));
     assert!(nb_of(&tb).is_ancestor(&slot(&app.editors.panel)));
     assert!(visible(slot(&app.editors.panel)));
-    assert!(is_tab(app.last_focused(), &tb));
+    assert!(is_tab(app.editors.last_focused(), &tb));
     assert!(open_dedicated(app, "b.txt", None, None).is_none());
     let gone = path_in("gone.txt");
     assert!(open_dedicated(app, "gone.txt", Some(&gone), None).is_none());
@@ -578,7 +578,7 @@ fn hook_and_dedicated() {
     editor_set_dedicated(app, false);
     assert!(nb_of(&ta) == notebook(app));
     assert_eq!(cur_page(&notebook(app)), page_of(&notebook(app), &ta));
-    assert!(is_tab(app.last_focused(), &ta));
+    assert!(is_tab(app.editors.last_focused(), &ta));
     let nb = notebook(app);
     app.frame.notebook.clear();
     editor_set_dedicated(app, true); // no preview notebook: nothing
@@ -606,14 +606,14 @@ fn buffers() {
     assert_eq!(text(&u3.name).as_deref(), Some("Untitled-2"));
     assert!(untitled(app, None, EditorMode::Notepad).is_none());
     assert_eq!(page_of(&notebook(app), &u3), 3);
-    assert!(is_tab(app.last_focused(), &u3));
+    assert!(is_tab(app.editors.last_focused(), &u3));
     // In a notebook of its own; the dedicated panel hidden: shown
     let own = Notebook::new();
     viewer_box(app).append(&own);
     app.editors.dedicated.set(true);
     events_clear();
     let u4 = untitled(app, Some(&own), EditorMode::Notepad).expect("a tab");
-    assert!(is_tab(app.last_focused(), &u4));
+    assert!(is_tab(app.editors.last_focused(), &u4));
     assert!(visible(slot(&app.editors.panel)));
     assert!(events_now().contains("[rebuilt]"));
     app.editors.dedicated.set(false);
@@ -706,7 +706,7 @@ fn open_at() {
     let (line, index) = cursor(&t);
     assert_eq!(line, 1);
     assert_eq!(index, 3);
-    assert!(is_tab(app.last_focused(), &t));
+    assert!(is_tab(app.editors.last_focused(), &t));
     // Clamped: the last line, the line's end; negative: the start
     assert!(is_tab(open_at_path(app, &a, 9, 99), &t));
     assert_eq!(cursor(&t), (2, 4));
@@ -722,7 +722,7 @@ fn open_at() {
     app.set_last_focused(None);
     assert!(is_tab(open_at_path(app, &a, 0, 2), &t));
     assert_eq!(cur_page(&notebook(app)), 1);
-    assert!(is_tab(app.last_focused(), &t));
+    assert!(is_tab(app.editors.last_focused(), &t));
     // Missing, a folder: nothing
     let gone = path_in("gone.txt");
     set_text(&app.preview.buffer.get().unwrap(), "");
@@ -774,7 +774,7 @@ fn views() {
     assert_eq!(view(&v).wrap_mode(), WrapMode::Word);
     assert_eq!(numbered(&v), numbered(&t));
     assert_eq!(placed(&nb_of(&v)), (Orientation::Horizontal, false));
-    assert!(is_tab(app.last_focused(), &v));
+    assert!(is_tab(app.editors.last_focused(), &v));
     // find_tab: the view in use
     assert!(is_tab(find_tab(app, &a), &v));
     // Down, left, up
@@ -790,7 +790,7 @@ fn views() {
     // The others closed: t focused
     assert_eq!(editor_close_other_views(app, &t), 4);
     assert_eq!(app.editors.tabs.borrow().len(), 1);
-    assert!(is_tab(app.last_focused(), &t));
+    assert!(is_tab(app.editors.last_focused(), &t));
     assert_eq!(editor_close_other_views(app, &t), 0);
     // add_view into a notebook
     let z = add_view(app, &t, &nb_of(&t)).expect("a tab");
@@ -830,7 +830,7 @@ fn current_and_switch() {
     app.set_last_focused(None); // no tab
     view(&tb).grab_focus();
     assert!(is_tab(editor_current_tab(app), &tb));
-    assert!(is_tab(app.last_focused(), &tb));
+    assert!(is_tab(app.editors.last_focused(), &tb));
     app.set_last_focused(None);
     let other = Entry::new();
     viewer_box(app).append(&other);
@@ -844,8 +844,8 @@ fn current_and_switch() {
     let stale = tab_new(None, None);
     app.set_last_focused(Some(&stale));
     assert!(is_tab(editor_current_tab(app), &ta)); // the first
-    assert!(app.last_focused().is_none()); // the stale one forgotten
-                                           // The panel's current page first when shown
+    assert!(app.editors.last_focused().is_none()); // the stale one forgotten
+                                                   // The panel's current page first when shown
     open_dedicated(app, "b.txt", Some(&b), None);
     other.grab_focus();
     set_page(&notebook(app), 1);
@@ -859,7 +859,7 @@ fn current_and_switch() {
     app.set_last_focused(None);
     events_clear();
     set_page(&notebook(app), page_of(&notebook(app), &tb));
-    assert!(is_tab(app.last_focused(), &tb));
+    assert!(is_tab(app.editors.last_focused(), &tb));
     assert_eq!(app.workspaces.layouts[0].notebook_page.get(), page_of(&notebook(app), &tb));
     set_page(&notebook(app), page_of(&notebook(app), &ta));
     spin_events();
@@ -1013,7 +1013,7 @@ fn workspace() {
     editor_free_tabs(app, editors, true);
     app.editors.tabs.borrow_mut().clear();
     app.workspaces.layouts[0].editors.borrow_mut().clear();
-    assert!(app.last_focused().is_none());
+    assert!(app.editors.last_focused().is_none());
     assert_eq!(notebook(app).n_pages(), 1);
     assert!(slot(&app.editors.panel).first_child().is_none());
     world_free();

@@ -330,7 +330,7 @@ fn page_text(app: App, nb: &Notebook, p: &Widget) -> String {
     }
     if let Some(t) = list_tabs(&app.editors.tabs).iter().find(|t| t.container.get().as_ref() == Some(p)) {
         assert_eq!(t.nb.get().as_ref(), Some(nb.upcast_ref()));
-        let focused = crate::support::editor::is_tab(app.last_focused(), t);
+        let focused = crate::support::editor::is_tab(app.editors.last_focused(), t);
         return format!("tab:{}{}", rel(text(&t.path).as_deref()), if focused { "!" } else { "" });
     }
     crate::support::gui::label_text(p)
@@ -643,7 +643,7 @@ fn restore_preview() {
             web("web:https://example.org/ok,web:https://example.org/fail,")
         ),
     );
-    assert_eq!(text(&app.last_focused().expect("a tab").name).as_deref(), Some("b.md"));
+    assert_eq!(text(&app.editors.last_focused().expect("a tab").name).as_deref(), Some("b.md"));
     assert!(!editor_box(app).get_visible());
     assert!(editor_box(app).first_child().is_none());
     // The Canvas page is the real one, titled from its folder (the editor
@@ -713,7 +713,7 @@ fn restore_panel() {
         assert_pages(app, v.end_child(), "[tab:$D/a.c*]");
     }
     assert_pages(app, app.frame.notebook.widget(), "[preview*,file:$D/e.ipynb]");
-    assert!(crate::support::editor::is_tab(app.last_focused(), &list_tabs(&app.editors.tabs)[0]));
+    assert!(crate::support::editor::is_tab(app.editors.last_focused(), &list_tabs(&app.editors.tabs)[0]));
     for t in list_tabs(&app.editors.tabs) {
         let first = editor_tab_of_path(app, &t.path.get().unwrap()).expect("a tab");
         assert_eq!(t.buffer.get(), first.buffer.get());
@@ -801,6 +801,6 @@ fn restore_old() {
                 [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]"
     );
     assert!(editor_box(app).first_child().is_none());
-    assert!(app.last_focused().is_none());
+    assert!(app.editors.last_focused().is_none());
     world_clear(&w);
 }

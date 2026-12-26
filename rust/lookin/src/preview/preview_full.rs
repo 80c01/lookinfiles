@@ -56,7 +56,7 @@ struct BarRef(Weak<PreviewFull>);
 
 /// The bar of app, if it has one
 fn bar_of(app: App) -> Option<Rc<PreviewFull>> {
-    app.ext.with(|b: &BarRef| b.0.upgrade())
+    app.preview.ext.with(|b: &BarRef| b.0.upgrade())
 }
 
 /// true if app has a bar (preview_full_wrap(), its box alive)
@@ -160,7 +160,7 @@ pub fn preview_full_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
         }
     });
     let bar_ref = Rc::downgrade(&pf);
-    app.ext.with_mut(|b: &mut BarRef| b.0 = bar_ref);
+    app.preview.ext.with_mut(|b: &mut BarRef| b.0 = bar_ref);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     bx.set_hexpand(true);

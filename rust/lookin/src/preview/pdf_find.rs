@@ -60,7 +60,7 @@ struct Slot(RefCell<Weak<Find>>);
 
 /// The search of the pages shown, to keep it for the same document
 pub(crate) fn find_state(app: App) -> Option<State> {
-    let find = app.ext.get::<Slot>().and_then(|s| s.0.borrow().upgrade())?;
+    let find = app.preview.ext.get::<Slot>().and_then(|s| s.0.borrow().upgrade())?;
     let state = find.state.borrow().clone();
     Some(State { looking: None, reveal: None, counting: None, ..state })
 }
@@ -69,7 +69,7 @@ pub(crate) fn find_state(app: App) -> Option<State> {
 pub(crate) fn find_attach(pages: &Rc<Pages>, kept: Option<State>) {
     let find =
         Rc::new(Find { app: pages.app, pages: Rc::downgrade(pages), state: RefCell::new(kept.unwrap_or_default()) });
-    pages.app.ext.get_or_init::<Slot>().0.replace(Rc::downgrade(&find));
+    pages.app.preview.ext.get_or_init::<Slot>().0.replace(Rc::downgrade(&find));
     pages.follow(find.clone());
     for page in pages.loaded() {
         find.paint(pages, page);

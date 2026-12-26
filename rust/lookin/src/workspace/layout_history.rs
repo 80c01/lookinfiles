@@ -57,12 +57,12 @@ struct LayoutHistoryState {
 
 /// The state, made on first use
 fn state_get(app: App) -> Rc<LayoutHistoryState> {
-    app.ext.get_or_init::<LayoutHistoryState>()
+    app.workspaces.ext.get_or_init::<LayoutHistoryState>()
 }
 
 /// The state when there is one (not made)
 fn state_of(app: App) -> Option<Rc<LayoutHistoryState>> {
-    app.ext.get::<LayoutHistoryState>()
+    app.workspaces.ext.get::<LayoutHistoryState>()
 }
 
 /// The history of the current workspace, made on first use (None: no
@@ -221,7 +221,7 @@ pub fn layout_history_free(app: App) {
     for i in 0..app.workspaces.count.get().max(0) as usize {
         layout_history_workspace_removed(&app.workspaces.layouts[i]);
     }
-    drop(app.ext.take::<LayoutHistoryState>());
+    drop(app.workspaces.ext.take::<LayoutHistoryState>());
 }
 
 /// AppEvent::LayoutChanged / AppEvent::LayoutRebuilt subscriber

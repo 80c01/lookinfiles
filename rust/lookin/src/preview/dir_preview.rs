@@ -448,7 +448,7 @@ fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, jo
 /// names as plain text); the overview is inserted above it afterwards.
 fn render_readme(app: App, job: &DirPreviewJob) {
     {
-        let buffer = app.preview_buffer();
+        let buffer = app.preview.shown_buffer();
         let Some(text) = &job.readme_text else {
             buffer.set_text("");
             return;
@@ -460,10 +460,10 @@ fn render_readme(app: App, job: &DirPreviewJob) {
         match (kind, job.readme_md.as_deref()) {
             (FileKind::Markdown, Some(md)) => {
                 ensure_markdown_tags(&buffer);
-                md_out_show(&buffer, Some(&app.preview_view()), md);
+                md_out_show(&buffer, Some(&app.preview.shown_view()), md);
             }
             (FileKind::Org, Some(md)) => {
-                orgmode_show(&buffer, Some(&app.preview_view()), md, &job.readme_lines);
+                orgmode_show(&buffer, Some(&app.preview.shown_view()), md, &job.readme_lines);
             }
             _ => {
                 buffer.set_text("");
@@ -603,7 +603,7 @@ pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
     bx.set_margin_end(20); // clear of the overlay scrollbar
     bx.set_visible(false);
     if app.preview.text_view.is_set() {
-        let view = app.preview_view();
+        let view = app.preview.shown_view();
         BUTTONS.with(|b| b.borrow_mut().push(FolderButtons { view: view.downgrade(), bx: bx.downgrade(), folder }));
         hide_on_change(&view.buffer(), &bx);
         view.connect_buffer_notify(glib::clone!(
@@ -673,7 +673,7 @@ fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
 }
 
 fn render_job(app: App, job: &DirPreviewJob) {
-    let (buffer, view) = (app.preview_buffer(), app.preview_view());
+    let (buffer, view) = (app.preview.shown_buffer(), app.preview.shown_view());
     let full = &job.full[..];
     viewer_language(Some(&buffer), None, None);
     if let Some(mail) = &job.mail {

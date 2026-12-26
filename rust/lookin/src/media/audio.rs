@@ -54,8 +54,8 @@ pub(crate) fn preview_stack(app: App) -> Option<gtk4::Stack> {
 
 /// The viewer's text view and buffer
 fn viewer_text(app: App) -> (gtk4::TextView, gtk4::TextBuffer) {
-    let view = app.preview_view();
-    (view, app.preview_buffer())
+    let view = app.preview.shown_view();
+    (view, app.preview.shown_buffer())
 }
 
 fn set_label(label: &gtk4::Label, text: &[u8]) {

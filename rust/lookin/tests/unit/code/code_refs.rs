@@ -101,7 +101,7 @@ fn on_open(app: App, _name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> boo
 /// The place editor_open_at() went to: the tab it focused, its cursor
 fn log_opened() {
     let Some(app) = THE_APP.get() else { return };
-    let Some(t) = app.last_focused() else { return };
+    let Some(t) = app.editors.last_focused() else { return };
     let (line, index) = cursor(&t);
     log_push("open ");
     log_rooted(text(&t.path).as_deref());

@@ -235,7 +235,7 @@ fn ext_reentrant_default() {
 fn app_data() {
     let app = AppData::new();
     assert!(app.preview.buffer.ptr().is_null() && !app.explorer.base_dir.is_set() && app.frame.window.ptr().is_null());
-    assert!(app.editors.tabs.borrow().is_empty() && app.last_focused().is_none());
+    assert!(app.editors.tabs.borrow().is_empty() && app.editors.last_focused().is_none());
     assert!(!app.explorer.show_hidden.get());
     assert_eq!(app.workspaces.count.get(), 0);
     assert_eq!(app.workspaces.current.get(), 0);

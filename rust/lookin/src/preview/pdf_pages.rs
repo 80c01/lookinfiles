@@ -78,11 +78,11 @@ struct Slot(RefCell<Option<Rc<Pages>>>);
 
 /// The pages in the preview now, None when it shows something else
 pub(crate) fn pages_of(app: App) -> Option<Rc<Pages>> {
-    app.ext.get::<Slot>().and_then(|s| s.0.borrow().clone())
+    app.preview.ext.get::<Slot>().and_then(|s| s.0.borrow().clone())
 }
 
 fn set_pages(app: App, pages: Option<Rc<Pages>>) {
-    let old = app.ext.get_or_init::<Slot>().0.replace(pages);
+    let old = app.preview.ext.get_or_init::<Slot>().0.replace(pages);
     drop(old); // out of the borrow
 }
 

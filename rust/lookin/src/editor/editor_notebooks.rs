@@ -245,7 +245,7 @@ pub fn notebook_new(app: App) -> Notebook {
 
 /// The notebook new editor tabs go to
 pub fn target_notebook(app: App) -> Option<Notebook> {
-    if let Some(last) = app.last_focused() {
+    if let Some(last) = app.editors.last_focused() {
         if let Some(nb) = tab_nb(&last) {
             if editors(app).iter().any(|t| Rc::ptr_eq(t, &last)) {
                 return Some(nb);
@@ -739,7 +739,7 @@ pub fn move_page_to(app: App, child: &Widget, to: &Notebook, index: i32) {
 /// The notebook of the editor panel new pages go to: the one of the editor
 /// tab used last, else the first one (made when there is none)
 fn editor_panel_notebook(app: App) -> Notebook {
-    if let Some(last) = app.last_focused().filter(|l| editors(app).iter().any(|t| Rc::ptr_eq(t, l))) {
+    if let Some(last) = app.editors.last_focused().filter(|l| editors(app).iter().any(|t| Rc::ptr_eq(t, l))) {
         if let Some(nb) = tab_nb(&last).filter(|nb| !is_preview(app, nb)) {
             return nb;
         }

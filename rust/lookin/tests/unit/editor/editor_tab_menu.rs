@@ -621,7 +621,7 @@ fn tab_menu_moves() {
         click(&tl(&w), mv);
         events_are("");
         let nb = w.tab.nb.get().unwrap();
-        assert!(is_tab(w.app.last_focused(), &w.tab));
+        assert!(is_tab(w.app.editors.last_focused(), &w.tab));
         assert_eq!(nb.tab_label(&page), w.tab.tab_label.get());
         assert!(nb.tab_is_reorderable(&page));
         assert!(nb.tab_is_detachable(&page));
@@ -761,9 +761,9 @@ fn label_clicks() {
     emit_click(&tl(&w), gdk::BUTTON_SECONDARY, "pressed");
     assert!(popover_of(&tl(&w)).is_some());
     close_menu(&tl(&w));
-    assert!(w.app.last_focused().is_none());
+    assert!(w.app.editors.last_focused().is_none());
     emit_click(&tl(&w), gdk::BUTTON_PRIMARY, "pressed");
-    assert!(is_tab(w.app.last_focused(), &w.tab));
+    assert!(is_tab(w.app.editors.last_focused(), &w.tab));
     wait_ms(20);
     assert!(view(&w.tab).has_focus());
     events_are("");

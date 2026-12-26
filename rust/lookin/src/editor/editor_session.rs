@@ -167,7 +167,7 @@ pub fn editor_session_capture(app: App, ws: i32, files: &mut Vec<Vec<u8>>) -> (O
     let shown = ws == app.workspaces.current.get();
     let w = &app.workspaces.layouts[ws as usize];
     let editors = tabs_of(if shown { &app.editors.tabs } else { &w.editors });
-    let focused = if shown { app.last_focused() } else { None };
+    let focused = if shown { app.editors.last_focused() } else { None };
     let info = |t: &Tab| TabInfo {
         container: t.container.get(),
         path: t.path.get(),

@@ -126,7 +126,7 @@ fn tab_id(tab: Option<&Tab>) -> &'static str {
 
 /// A save by the real editor_save_current_force(): the files changed
 fn on_files_changed(app: App) {
-    events_push(&format!("[save {}]", tab_id(app.last_focused().as_ref())));
+    events_push(&format!("[save {}]", tab_id(app.editors.last_focused().as_ref())));
 }
 
 fn on_next_panel(_app: App) {
@@ -948,7 +948,7 @@ fn save_revert() {
     assert!(key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
     assert!(key(w, gd::GDK_KEY_s, gd::GDK_CONTROL_MASK));
     events_come(w, "[save t0]");
-    assert!(is_tab(w.app.last_focused(), &w.tab));
+    assert!(is_tab(w.app.editors.last_focused(), &w.tab));
     let wrote = format!("Wrote {path}");
     assert_eq!(echo(w), wrote);
     // changed on disk: asked first
@@ -966,7 +966,7 @@ fn save_revert() {
     assert_eq!(st.emacs_mini_mode, EmacsMiniMode::Callback);
     activate(w, " \tYes");
     events_come(w, "[save t0]");
-    assert!(is_tab(w.app.last_focused(), &w.tab));
+    assert!(is_tab(w.app.editors.last_focused(), &w.tab));
     assert_eq!(echo(w), wrote);
     // removed on disk; the path as name without one
     let _ = std::fs::remove_file(&path);

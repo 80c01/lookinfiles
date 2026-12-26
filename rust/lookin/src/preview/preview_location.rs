@@ -52,12 +52,12 @@ type Location = Rc<RefCell<PreviewLocation>>;
 
 /// The state of app, made on first use
 fn location_get(app: App) -> Location {
-    app.ext.get_or_init()
+    app.preview.ext.get_or_init()
 }
 
 /// The state of app, if it has one
 fn location_of(app: App) -> Option<Location> {
-    app.ext.get()
+    app.preview.ext.get()
 }
 
 /// true if app has the state of the paths (made by
@@ -160,6 +160,6 @@ pub fn preview_location_key(app: App, keyval: Key, state: ModifierType) -> bool 
 }
 
 pub fn preview_location_free(app: App) {
-    let Some(l) = app.ext.take::<RefCell<PreviewLocation>>() else { return };
+    let Some(l) = app.preview.ext.take::<RefCell<PreviewLocation>>() else { return };
     l.borrow_mut().untrack();
 }

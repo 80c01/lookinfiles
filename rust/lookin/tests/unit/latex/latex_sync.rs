@@ -504,7 +504,7 @@ fn ctrl_click_poppler() {
     // ch.tex opened at line 6 (the real editor_open_at())
     wait_for(Duration::from_secs(5), || insert_line(1).0 == 6);
     assert_eq!(insert_line(1), (6, 0));
-    assert!(crate::support::editor::is_tab(app.last_focused(), &tab(1)));
+    assert!(crate::support::editor::is_tab(app.editors.last_focused(), &tab(1)));
     assert_eq!(runs(), want_edit);
     // ch.tex is followed now (doc.tex had the focus): a compilation asks
     // for its cursor's line (7, where the click opened it), at the height

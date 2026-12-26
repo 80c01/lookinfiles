@@ -34,12 +34,12 @@ struct UndoSlot(RefCell<Option<FileUndo>>);
 
 /// The undo step of the application, taken out of it
 fn take_undo(app: App) -> Option<FileUndo> {
-    app.ext.get::<UndoSlot>().and_then(|slot| slot.0.take())
+    app.explorer.ext.get::<UndoSlot>().and_then(|slot| slot.0.take())
 }
 
 fn remember(app: App, kind: UndoKind, from: &[u8], to: &[u8]) {
     let u = FileUndo { kind, from: from.to_vec(), to: to.to_vec() };
-    let old = app.ext.get_or_init::<UndoSlot>().0.replace(Some(u));
+    let old = app.explorer.ext.get_or_init::<UndoSlot>().0.replace(Some(u));
     drop(old);
 }
 
@@ -147,7 +147,7 @@ pub fn file_moves_delete_remote(app: App, path: &[u8]) -> Result<(), glib::Error
 
 /// A trash or move can be undone
 pub fn file_moves_can_undo(app: App) -> bool {
-    app.ext.get::<UndoSlot>().is_some_and(|slot| slot.0.borrow().is_some())
+    app.explorer.ext.get::<UndoSlot>().is_some_and(|slot| slot.0.borrow().is_some())
 }
 
 /// Undo the last trash or move. Returns the path to select, or None when

@@ -105,7 +105,7 @@ fn on_open(_app: App, name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> boo
 
 /// A save by the real editor_save_current_force(): the files changed
 fn on_files_changed(app: App) {
-    events_push(&format!("[save {}]", tab_id(app.last_focused().as_ref())));
+    events_push(&format!("[save {}]", tab_id(app.editors.last_focused().as_ref())));
 }
 
 fn on_next_panel(_app: App) {
@@ -939,7 +939,7 @@ fn files() {
     w.app.set_last_focused(None);
     ex(w, "w");
     events_are("[save t0]");
-    assert!(is_tab(w.app.last_focused(), &t));
+    assert!(is_tab(w.app.editors.last_focused(), &t));
     echo_is(w, "\"a.txt\" 2L, 8B written", false);
     assert_eq!(std::fs::read_to_string(&a_path).expect("written"), "one\ntwo\n");
     t.final_break.set(Some("\r\n"));

@@ -78,7 +78,7 @@ use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
 
 /// Scroll the viewer by lines (of the height of its first line)
 pub fn viewer_scroll_lines(app: App, lines: i32) {
-    let view = app.preview_view();
+    let view = app.preview.shown_view();
     let Some(adj) = view.vadjustment() else { return };
     let rect = view.iter_location(&view.buffer().start_iter());
     let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
@@ -87,13 +87,13 @@ pub fn viewer_scroll_lines(app: App, lines: i32) {
 
 /// Scroll the viewer a page down (direction 1) or up (-1)
 pub fn viewer_scroll_page(app: App, direction: i32) {
-    let Some(adj) = app.preview_view().vadjustment() else { return };
+    let Some(adj) = app.preview.shown_view().vadjustment() else { return };
     adj.set_value(adj.value() + direction as f64 * adj.page_size());
 }
 
 /// Scroll the viewer to its top or its end
 pub fn viewer_goto(app: App, top: bool) {
-    let view = app.preview_view();
+    let view = app.preview.shown_view();
     let buffer = view.buffer();
     let mut it = if top { buffer.start_iter() } else { buffer.end_iter() };
     view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top { 0.0 } else { 1.0 });
@@ -508,7 +508,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
     preview_media_leave_players(app);
     cancel_preview(app);
     if let Some(buffer) = app.preview.buffer.get() {
-        let view = app.preview_view();
+        let view = app.preview.shown_view();
         match summary {
             Summary::Lines(lines) => {
                 viewer_language(Some(&buffer), None, None);

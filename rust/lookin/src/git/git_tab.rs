@@ -203,7 +203,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
 
 /// Reload the history of the current repository (after .git changed)
 pub fn git_tab_reload(app: App) {
-    update_root(app, app.base_dir_bytes().as_deref(), true);
+    update_root(app, app.explorer.base_dir.get().as_deref(), true);
 }
 
 /// Show the Git tab for dir's repository; reloads the history only when the
@@ -337,7 +337,7 @@ pub fn git_tab_init(app: App) {
     let tab_label = icon_label("document-open-recent", Some(&tr("Git")));
     notebook.append_page(&tab_box, Some(&tab_label));
 
-    update_root(app, app.base_dir_bytes().as_deref(), false);
+    update_root(app, app.explorer.base_dir.get().as_deref(), false);
 }
 
 impl GitTab {

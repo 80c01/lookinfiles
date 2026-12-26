@@ -180,7 +180,7 @@ fn first_notebook(w: &gtk4::Widget) -> Option<gtk4::Widget> {
 /// The container of the editor focused last, when that tab is still open
 fn last_editor_container(app: App) -> Option<gtk4::Widget> {
     {
-        let last = app.last_focused()?;
+        let last = app.editors.last_focused()?;
         if !app.editors.tabs.borrow().iter().any(|t| std::rc::Rc::ptr_eq(t, &last)) {
             return None;
         }

@@ -53,7 +53,7 @@ fn messages() -> String {
 /// where editor_open_at put the cursor ("line:index") when it took the tab
 /// (the last focused one), else ""; the tab not focused any more
 fn jumped(w: &World) -> String {
-    if !is_tab(w.app.last_focused(), &w.tab) {
+    if !is_tab(w.app.editors.last_focused(), &w.tab) {
         return String::new();
     }
     w.app.set_last_focused(None);

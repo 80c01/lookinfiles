@@ -68,12 +68,12 @@ const REMOTES_XML_FILE: &str = "remotes.xml";
 
 /// The store of app, None before the first machine or folder
 fn store(app: App) -> Option<Rc<RemoteStore>> {
-    app.ext.get::<RemoteStore>()
+    app.explorer.ext.get::<RemoteStore>()
 }
 
 /// The store of app, made if needed (app not NULL)
 fn store_make(app: App) -> Rc<RemoteStore> {
-    app.ext.get_or_init::<RemoteStore>()
+    app.explorer.ext.get_or_init::<RemoteStore>()
 }
 
 /// The machines of the store, in display order
@@ -513,7 +513,7 @@ pub fn remote_free(app: App) {
         m.clear_disk_mounts();
     }
     // No borrow of the store left
-    drop(app.ext.take::<RemoteStore>());
+    drop(app.explorer.ext.take::<RemoteStore>());
     app.explorer.remote_id.clear();
     app.explorer.remote_id.clear();
 }

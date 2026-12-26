@@ -127,12 +127,12 @@ impl Default for PreviewSync {
 
 /// The state of app, made on first use
 fn sync_get(app: App) -> Rc<PreviewSync> {
-    app.ext.get_or_init()
+    app.preview.ext.get_or_init()
 }
 
 /// The state of app, if made
 fn sync_of(app: App) -> Option<Rc<PreviewSync>> {
-    app.ext.get()
+    app.preview.ext.get()
 }
 
 /// true if app has the state of the sync (made on first use, until
@@ -143,7 +143,7 @@ pub fn preview_sync_made(app: App) -> bool {
 
 /// The preview's text view, None when it has none (tests)
 fn text_view_opt(app: App) -> Option<gtk4::TextView> {
-    (app.preview.text_view.is_set()).then(|| app.preview_view())
+    (app.preview.text_view.is_set()).then(|| app.preview.shown_view())
 }
 
 /// The iterator at offset, at line, as GTK clamps them
@@ -164,7 +164,7 @@ fn line_offset(app: App, s: &PreviewSync, line: i32) -> Option<i32> {
     if s.first_line.get() < 0 || !app.preview.buffer.is_set() {
         return None;
     }
-    Some(iter_at_line(&app.preview_buffer(), s.first_line.get().wrapping_add(line)).offset())
+    Some(iter_at_line(&app.preview.shown_buffer(), s.first_line.get().wrapping_add(line)).offset())
 }
 
 /// Source line at offset of the preview, None if the preview has no lines
@@ -175,7 +175,7 @@ fn offset_line(app: App, s: &PreviewSync, offset: i32) -> Option<i32> {
     if s.first_line.get() < 0 || !app.preview.buffer.is_set() {
         return None;
     }
-    Some((iter_at_offset(&app.preview_buffer(), offset).line() - s.first_line.get()).max(0))
+    Some((iter_at_offset(&app.preview.shown_buffer(), offset).line() - s.first_line.get()).max(0))
 }
 
 /// Scroll the view to the mark at once, with the heights of the lines known
@@ -229,7 +229,7 @@ fn scroll_to(app: App, offset: i32, align: f64, delta: i32) {
     if !app.preview.buffer.is_set() || !app.preview.text_view.is_set() {
         return;
     }
-    let buffer = app.preview_buffer();
+    let buffer = app.preview.shown_buffer();
     let iter = iter_at_offset(&buffer, offset);
     let mark = match buffer.mark(SYNC_MARK) {
         Some(mark) => {
@@ -238,7 +238,7 @@ fn scroll_to(app: App, offset: i32, align: f64, delta: i32) {
         }
         None => buffer.create_mark(Some(SYNC_MARK), &iter, true),
     };
-    scroll_to_sync_mark(&app.preview_view(), &mark, align, delta);
+    scroll_to_sync_mark(&app.preview.shown_view(), &mark, align, delta);
 }
 
 /// The lines of a new preview get their real height over a few frames (the
@@ -250,7 +250,7 @@ fn settle_tick(app: App, view: &gtk4::TextView) -> glib::ControlFlow {
     let upper = view.vadjustment().map_or(0.0, |v| v.upper());
     s.settle_stable.set(if upper == s.settle_upper.get() { s.settle_stable.get() + 1 } else { 0 });
     s.settle_upper.set(upper);
-    let mark = app.preview_buffer().mark(SYNC_MARK);
+    let mark = app.preview.shown_buffer().mark(SYNC_MARK);
     if let Some(mark) = &mark {
         scroll_to_sync_mark(view, mark, s.settle_align.get(), s.settle_delta.get());
     }
@@ -301,7 +301,7 @@ fn scroll_settled(app: App, s: &PreviewSync, offset: i32, align: f64, delta: i32
     s.settle_upper.set(-1.0);
     s.settle_stable.set(0);
     s.settle_frames.set(SETTLE_FRAMES);
-    let view = app.preview_view();
+    let view = app.preview.shown_view();
     if s.settle_tick.borrow().is_none() {
         let id = view.add_tick_callback(move |view, _| settle_tick(app, view.downcast_ref().expect("a text view")));
         s.settle_tick.replace(Some(id));
@@ -318,8 +318,8 @@ fn scroll_settled(app: App, s: &PreviewSync, offset: i32, align: f64, delta: i32
                 let _ = &guard; // dropped with the closure
                 {
                     let s = sync_of(app)?;
-                    if let Some(mark) = app.preview_buffer().mark(SYNC_MARK) {
-                        place_view(&app.preview_view(), &mark, s.settle_align.get(), s.settle_delta.get());
+                    if let Some(mark) = app.preview.shown_buffer().mark(SYNC_MARK) {
+                        place_view(&app.preview.shown_view(), &mark, s.settle_align.get(), s.settle_delta.get());
                     }
                 }
                 None
@@ -465,7 +465,7 @@ fn scroll_when_shown(app: App) {
     let tab = cursor_tab(&app.editors.tabs, s.tracked_buffer().as_ref());
     let editing = tab.as_ref().is_some_and(|tab| {
         !text_view_opt(app).is_some_and(|v| v.has_focus())
-            && (tab.view.has_focus() || app.last_focused().is_some_and(|t| Rc::ptr_eq(&t, &tab.tab)))
+            && (tab.view.has_focus() || app.editors.last_focused().is_some_and(|t| Rc::ptr_eq(&t, &tab.tab)))
             && tab.view.is_mapped()
     });
     if s.restore.get() {
@@ -518,7 +518,7 @@ pub fn preview_sync_loading(app: App, path: &[u8]) {
     s.restore_line.set(offset_line(app, s, s.restore_offset.get()));
     // The place within the line kept (a paragraph, a PDF page)
     let anchor = s.restore_line.get().and_then(|line| line_offset(app, s, line));
-    let iter = iter_at_offset(&app.preview_buffer(), anchor.unwrap_or(s.restore_offset.get()));
+    let iter = iter_at_offset(&app.preview.shown_buffer(), anchor.unwrap_or(s.restore_offset.get()));
     let (y, _) = view.line_yrange(&iter);
     s.restore_delta.set((visible.y() - y).max(0));
     s.restore.set(true);
@@ -591,7 +591,7 @@ pub fn preview_sync_text_lines(app: App, first_line: i32) {
 }
 
 pub fn preview_sync_free(app: App) {
-    let Some(s) = app.ext.take::<PreviewSync>() else { return };
+    let Some(s) = app.preview.ext.take::<PreviewSync>() else { return };
     let s = &*s;
     if let Some(id) = s.idle.take() {
         id.remove();

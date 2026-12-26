@@ -118,12 +118,12 @@ impl WorkspaceView {
 
 /// The minimap and layout state of the application, made on first use
 pub(crate) fn view_get(app: App) -> Rc<WorkspaceView> {
-    app.ext.get_or_init::<WorkspaceView>()
+    app.workspaces.ext.get_or_init::<WorkspaceView>()
 }
 
 /// The minimap and layout state, None before view_get() (or for a NULL app)
 pub(crate) fn view_of(app: App) -> Option<Rc<WorkspaceView>> {
-    app.ext.get::<WorkspaceView>()
+    app.workspaces.ext.get::<WorkspaceView>()
 }
 
 fn set_visible<W: IsA<Widget>>(p: &Slot<W>, visible: bool) {
@@ -913,7 +913,7 @@ pub fn workspace_minimap_redraw(app: App) {
 /// Forget the minimap and the layout being applied (at exit)
 pub fn workspace_view_free(app: App) {
     // After the main loop: no frame can run the tick callback any more
-    drop(app.ext.take::<WorkspaceView>());
+    drop(app.workspaces.ext.take::<WorkspaceView>());
 }
 
 /// The minimap and layout state is made (for the tests: gone after
