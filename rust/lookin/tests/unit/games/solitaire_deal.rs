@@ -16,7 +16,7 @@ pub const SUITE: Suite = Suite {
 fn levels() {
     for level in [Level::Easy, Level::Medium, Level::Hard] {
         for seed in 1..=15 {
-            let deck = find_deal(level, seed);
+            let deck = level.find_deal(seed);
             let mut sorted = deck;
             sorted.sort_unstable();
             assert!(sorted.iter().enumerate().all(|(i, &c)| i == c as usize), "a whole deck");
@@ -34,9 +34,9 @@ fn levels() {
             };
             assert!(range.contains(&wins), "{level:?} {seed}: {wins} %");
         }
-        assert_eq!(find_deal(level, 4), find_deal(level, 4));
+        assert_eq!(level.find_deal(4), level.find_deal(4));
     }
-    assert_ne!(find_deal(Level::Easy, 4), find_deal(Level::Easy, 5));
+    assert_ne!(Level::Easy.find_deal(4), Level::Easy.find_deal(5));
 }
 
 /// The deck in order: the columns end with A, 3, 6 and 10 of spades, 2 and 8
@@ -66,6 +66,6 @@ fn rules() {
 /// Some deals are given up, most are not (about a quarter)
 fn not_winnable() {
     let mut rand = GameRand::new(1);
-    let lost = (0..60).map(|_| shuffled(&mut rand)).filter(|d| solve(d).is_none()).count();
+    let lost = (0..60).map(|_| rand.shuffled()).filter(|d| solve(d).is_none()).count();
     assert!((3..=30).contains(&lost), "{lost}");
 }

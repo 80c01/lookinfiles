@@ -421,136 +421,138 @@ fn circle(cr: &cairo::Context, x: f32, y: f32, radius: f32) {
     cr.arc(x as f64, y as f64, radius as f64, 0.0, 2.0 * PI);
 }
 
-fn pac_draw_func(g: &PacGame, cr: &cairo::Context, width: i32, height: i32) {
-    let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
-    cr.set_source_rgb(bg_r, bg_g, bg_b);
-    let _ = cr.paint();
+impl PacGame {
+    fn draw(&self, cr: &cairo::Context, width: i32, height: i32) {
+        let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
+        cr.set_source_rgb(bg_r, bg_g, bg_b);
+        let _ = cr.paint();
 
-    let tile_w = width as f32 / PAC_COLS as f32;
-    let tile_h = height as f32 / PAC_ROWS as f32;
-    let tile = if tile_w < tile_h { tile_w } else { tile_h };
-    let ox = (width as f32 - tile * PAC_COLS as f32) * 0.5;
-    let oy = (height as f32 - tile * PAC_ROWS as f32) * 0.5;
+        let tile_w = width as f32 / PAC_COLS as f32;
+        let tile_h = height as f32 / PAC_ROWS as f32;
+        let tile = if tile_w < tile_h { tile_w } else { tile_h };
+        let ox = (width as f32 - tile * PAC_COLS as f32) * 0.5;
+        let oy = (height as f32 - tile * PAC_ROWS as f32) * 0.5;
 
-    let (wall_r, wall_g, wall_b) = rgb_of(PAL_LINK);
-    let (dot_r, dot_g, dot_b) = rgb_of(PAL_ICON_YELLOW);
+        let (wall_r, wall_g, wall_b) = rgb_of(PAL_LINK);
+        let (dot_r, dot_g, dot_b) = rgb_of(PAL_ICON_YELLOW);
 
-    // Draw Maze
-    for r in 0..PAC_ROWS {
-        for c in 0..PAC_COLS {
-            let x = ox + c as f32 * tile;
-            let y = oy + r as f32 * tile;
-            match g.map[r][c] {
-                b'#' => {
-                    cr.set_source_rgb(wall_r * 0.8, wall_g * 0.8, wall_b * 0.8);
-                    cr.rectangle((x + 1.0) as f64, (y + 1.0) as f64, (tile - 2.0) as f64, (tile - 2.0) as f64);
-                    let _ = cr.fill();
+        // Draw Maze
+        for r in 0..PAC_ROWS {
+            for c in 0..PAC_COLS {
+                let x = ox + c as f32 * tile;
+                let y = oy + r as f32 * tile;
+                match self.map[r][c] {
+                    b'#' => {
+                        cr.set_source_rgb(wall_r * 0.8, wall_g * 0.8, wall_b * 0.8);
+                        cr.rectangle((x + 1.0) as f64, (y + 1.0) as f64, (tile - 2.0) as f64, (tile - 2.0) as f64);
+                        let _ = cr.fill();
+                    }
+                    b'=' => {
+                        cr.set_source_rgb(dot_r, dot_g, dot_b);
+                        cr.rectangle(x as f64, (y + tile * 0.4) as f64, tile as f64, (tile * 0.2) as f64);
+                        let _ = cr.fill();
+                    }
+                    b'.' => {
+                        cr.set_source_rgb(dot_r, dot_g, dot_b);
+                        circle(cr, x + tile * 0.5, y + tile * 0.5, tile * 0.12);
+                        let _ = cr.fill();
+                    }
+                    b'*' => {
+                        cr.set_source_rgb(dot_r, dot_g, dot_b);
+                        circle(cr, x + tile * 0.5, y + tile * 0.5, tile * 0.32);
+                        let _ = cr.fill();
+                    }
+                    _ => {}
                 }
-                b'=' => {
-                    cr.set_source_rgb(dot_r, dot_g, dot_b);
-                    cr.rectangle(x as f64, (y + tile * 0.4) as f64, tile as f64, (tile * 0.2) as f64);
-                    let _ = cr.fill();
-                }
-                b'.' => {
-                    cr.set_source_rgb(dot_r, dot_g, dot_b);
-                    circle(cr, x + tile * 0.5, y + tile * 0.5, tile * 0.12);
-                    let _ = cr.fill();
-                }
-                b'*' => {
-                    cr.set_source_rgb(dot_r, dot_g, dot_b);
-                    circle(cr, x + tile * 0.5, y + tile * 0.5, tile * 0.32);
-                    let _ = cr.fill();
-                }
-                _ => {}
             }
         }
-    }
 
-    // Draw Pac-Man
-    let px = ox + g.pac_x * tile + tile * 0.5;
-    let py = oy + g.pac_y * tile + tile * 0.5;
-    let pr = tile * 0.45;
+        // Draw Pac-Man
+        let px = ox + self.pac_x * tile + tile * 0.5;
+        let py = oy + self.pac_y * tile + tile * 0.5;
+        let pr = tile * 0.45;
 
-    let angle_offset: f64 = match g.pac_dir {
-        PacDir::Right => 0.0,
-        PacDir::Down => PI * 0.5,
-        PacDir::Left => PI,
-        PacDir::Up => PI * 1.5,
-        PacDir::None => 0.0,
-    };
-
-    cr.set_source_rgb(dot_r, dot_g, dot_b);
-    cr.move_to(px as f64, py as f64);
-    cr.arc(
-        px as f64,
-        py as f64,
-        pr as f64,
-        angle_offset + g.mouth_angle as f64,
-        angle_offset + 2.0 * PI - g.mouth_angle as f64,
-    );
-    cr.close_path();
-    let _ = cr.fill();
-
-    // Draw Ghosts
-    for gh in g.ghosts.iter() {
-        let gx = ox + gh.x * tile + tile * 0.5;
-        let gy = oy + gh.y * tile + tile * 0.5;
-        let gr = tile * 0.45;
-
-        if gh.state == GhostState::Eaten {
-            // Only eyes
-            cr.set_source_rgb(1.0, 1.0, 1.0);
-            circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.3);
-            circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.3);
-            let _ = cr.fill();
-            cr.set_source_rgb(0.0, 0.2, 0.8);
-            circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.15);
-            circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.15);
-            let _ = cr.fill();
-            continue;
-        }
-
-        let (gr_r, gr_g, gr_b) = if gh.state == GhostState::Frightened {
-            if g.frightened_timer < 50 && (g.frightened_timer / 8) % 2 == 0 {
-                rgb_of(PAL_FG_BRIGHT)
-            } else {
-                rgb_of(PAL_LINK)
-            }
-        } else {
-            rgb_of(gh.color_role)
+        let angle_offset: f64 = match self.pac_dir {
+            PacDir::Right => 0.0,
+            PacDir::Down => PI * 0.5,
+            PacDir::Left => PI,
+            PacDir::Up => PI * 1.5,
+            PacDir::None => 0.0,
         };
 
-        cr.set_source_rgb(gr_r, gr_g, gr_b);
-        cr.arc(gx as f64, (gy - gr * 0.1) as f64, gr as f64, PI, 2.0 * PI);
-        cr.line_to((gx + gr) as f64, (gy + gr) as f64);
-        // Wavy bottom tentacles
-        cr.line_to((gx + gr * 0.5) as f64, (gy + gr * 0.7) as f64);
-        cr.line_to(gx as f64, (gy + gr) as f64);
-        cr.line_to((gx - gr * 0.5) as f64, (gy + gr * 0.7) as f64);
-        cr.line_to((gx - gr) as f64, (gy + gr) as f64);
+        cr.set_source_rgb(dot_r, dot_g, dot_b);
+        cr.move_to(px as f64, py as f64);
+        cr.arc(
+            px as f64,
+            py as f64,
+            pr as f64,
+            angle_offset + self.mouth_angle as f64,
+            angle_offset + 2.0 * PI - self.mouth_angle as f64,
+        );
         cr.close_path();
         let _ = cr.fill();
 
-        // Eyes
-        cr.set_source_rgb(1.0, 1.0, 1.0);
-        circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.28);
-        circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.28);
-        let _ = cr.fill();
+        // Draw Ghosts
+        for gh in self.ghosts.iter() {
+            let gx = ox + gh.x * tile + tile * 0.5;
+            let gy = oy + gh.y * tile + tile * 0.5;
+            let gr = tile * 0.45;
 
-        cr.set_source_rgb(0.1, 0.1, 0.8);
-        let ex: f32 = match gh.dir {
-            PacDir::Left => -0.1,
-            PacDir::Right => 0.1,
-            _ => 0.0,
-        };
-        let ey: f32 = match gh.dir {
-            PacDir::Up => -0.1,
-            PacDir::Down => 0.1,
-            _ => 0.0,
-        };
-        circle(cr, gx - gr * 0.35 + ex * gr, gy - gr * 0.2 + ey * gr, gr * 0.14);
-        circle(cr, gx + gr * 0.35 + ex * gr, gy - gr * 0.2 + ey * gr, gr * 0.14);
-        let _ = cr.fill();
+            if gh.state == GhostState::Eaten {
+                // Only eyes
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+                circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.3);
+                circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.3);
+                let _ = cr.fill();
+                cr.set_source_rgb(0.0, 0.2, 0.8);
+                circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.15);
+                circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.15);
+                let _ = cr.fill();
+                continue;
+            }
+
+            let (gr_r, gr_g, gr_b) = if gh.state == GhostState::Frightened {
+                if self.frightened_timer < 50 && (self.frightened_timer / 8) % 2 == 0 {
+                    rgb_of(PAL_FG_BRIGHT)
+                } else {
+                    rgb_of(PAL_LINK)
+                }
+            } else {
+                rgb_of(gh.color_role)
+            };
+
+            cr.set_source_rgb(gr_r, gr_g, gr_b);
+            cr.arc(gx as f64, (gy - gr * 0.1) as f64, gr as f64, PI, 2.0 * PI);
+            cr.line_to((gx + gr) as f64, (gy + gr) as f64);
+            // Wavy bottom tentacles
+            cr.line_to((gx + gr * 0.5) as f64, (gy + gr * 0.7) as f64);
+            cr.line_to(gx as f64, (gy + gr) as f64);
+            cr.line_to((gx - gr * 0.5) as f64, (gy + gr * 0.7) as f64);
+            cr.line_to((gx - gr) as f64, (gy + gr) as f64);
+            cr.close_path();
+            let _ = cr.fill();
+
+            // Eyes
+            cr.set_source_rgb(1.0, 1.0, 1.0);
+            circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.28);
+            circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.28);
+            let _ = cr.fill();
+
+            cr.set_source_rgb(0.1, 0.1, 0.8);
+            let ex: f32 = match gh.dir {
+                PacDir::Left => -0.1,
+                PacDir::Right => 0.1,
+                _ => 0.0,
+            };
+            let ey: f32 = match gh.dir {
+                PacDir::Up => -0.1,
+                PacDir::Down => 0.1,
+                _ => 0.0,
+            };
+            circle(cr, gx - gr * 0.35 + ex * gr, gy - gr * 0.2 + ey * gr, gr * 0.14);
+            circle(cr, gx + gr * 0.35 + ex * gr, gy - gr * 0.2 + ey * gr, gr * 0.14);
+            let _ = cr.fill();
+        }
     }
 }
 
@@ -671,7 +673,7 @@ pub fn game_pacman_create_tab(app: App) -> gtk::Widget {
     let w = weak.clone();
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(game) = w.upgrade() {
-            pac_draw_func(&game.borrow(), cr, width, height);
+            game.borrow().draw(cr, width, height);
         }
     });
 

@@ -303,24 +303,28 @@ pub fn level_of(simple_wins: u32) -> Option<Level> {
     }
 }
 
-/// A deck shuffled
-pub fn shuffled(rand: &mut GameRand) -> Deck {
-    let mut deck: Deck = std::array::from_fn(|i| i as u8);
-    for i in (1..deck.len()).rev() {
-        deck.swap(i, rand.rand() as usize % (i + 1));
+impl GameRand {
+    /// A deck shuffled
+    pub fn shuffled(&mut self) -> Deck {
+        let mut deck: Deck = std::array::from_fn(|i| i as u8);
+        for i in (1..deck.len()).rev() {
+            deck.swap(i, self.rand() as usize % (i + 1));
+        }
+        deck
     }
-    deck
 }
 
-/// A deal of this level that can be won, the same for the same seed (some
-/// 10 ms, rarely 100)
-pub fn find_deal(level: Level, seed: u32) -> Deck {
-    let mut rand = GameRand::new(seed);
-    loop {
-        let deck = shuffled(&mut rand);
-        // Rated first: quicker than the solver
-        if level_of(simple_wins(&deck, &mut rand)) == Some(level) && solve(&deck).is_some() {
-            return deck;
+impl Level {
+    /// A deal of this level that can be won, the same for the same seed (some
+    /// 10 ms, rarely 100)
+    pub fn find_deal(self, seed: u32) -> Deck {
+        let mut rand = GameRand::new(seed);
+        loop {
+            let deck = rand.shuffled();
+            // Rated first: quicker than the solver
+            if level_of(simple_wins(&deck, &mut rand)) == Some(self) && solve(&deck).is_some() {
+                return deck;
+            }
         }
     }
 }

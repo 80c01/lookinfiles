@@ -511,40 +511,19 @@ fn rgb_of(role: usize) -> (f64, f64, f64) {
 }
 
 // (untyped, as the other modules declare them)
-/// pango_cairo_create_layout(): a new layout for drawing on cr (its
-/// context set up from cr's transformation and font options)
-fn create_layout(cr: &cairo::Context) -> pango::Layout {
-    pangocairo::functions::create_layout(cr)
-}
-
-/// pango_cairo_layout_path(): the layout's outlines added to cr's path
-fn layout_path(cr: &cairo::Context, layout: &pango::Layout) {
-    pangocairo::functions::layout_path(cr, layout)
-}
-
 fn pixel_size(layout: &pango::Layout, text: &str) -> (i32, i32) {
     layout.set_text(text);
     layout.pixel_size()
 }
 
-fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: i32, height: i32) {
-    let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
-    cr.set_source_rgb(bg_r, bg_g, bg_b);
-    let _ = cr.paint();
-
-    let (ox, oy, sq, pad) = board_geometry(width, height);
+/// The frame around the board, with the names of its rows and columns; board:
+/// its left, its top, the side of a square and the width of the frame
+fn draw_frame(cr: &cairo::Context, board: (f32, f32, f32, f32)) {
+    let (ox, oy, sq, pad) = board;
     let size = sq * 8.0;
-
     let (frame_r, frame_g, frame_b) = rgb_of(PAL_BG_RAISED);
     let (border_r, border_g, border_b) = rgb_of(PAL_BORDER_STRONG);
     let (coord_r, coord_g, coord_b) = rgb_of(PAL_FG_MUTED);
-    let (light_r, light_g, light_b) = rgb_of(PAL_ANSI_WHITE);
-    let (dark_r, dark_g, dark_b) = rgb_of(PAL_BADGE_GREEN);
-    let (sel_r, sel_g, sel_b) = rgb_of(PAL_ACCENT);
-    let (check_r, check_g, check_b) = rgb_of(PAL_ERROR);
-    let (focus_r, focus_g, focus_b) = rgb_of(PAL_FOCUS_RING);
-    let (piece_white_r, piece_white_g, piece_white_b) = rgb_of(PAL_ACCENT_TEXT);
-    let (piece_black_r, piece_black_g, piece_black_b) = rgb_of(PAL_ANSI_BLACK);
 
     // Draw Board Frame
     let frame = ((ox - pad) as f64, (oy - pad) as f64, (size + 2.0 * pad) as f64);
@@ -557,7 +536,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: i32, height: i32) 
     cr.rectangle(frame.0, frame.1, frame.2, frame.2);
     let _ = cr.stroke();
 
-    let layout = create_layout(cr);
+    let layout = pangocairo::functions::create_layout(cr);
     let mut font_desc = pango::FontDescription::from_string(&FontRole::Ui.family());
 
     // Rank & file coordinate labels
@@ -596,89 +575,111 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: i32, height: i32) 
     cr.set_line_width(1.0);
     cr.rectangle((ox - 0.5) as f64, (oy - 0.5) as f64, (size + 1.0) as f64, (size + 1.0) as f64);
     let _ = cr.stroke();
+}
 
-    // Setup font for pieces
-    font_desc.set_size((sq * 0.65 * pango::SCALE as f32) as i32);
-    layout.set_font_description(Some(&font_desc));
+impl ChessGame {
+    fn draw(&self, cr: &cairo::Context, width: i32, height: i32) {
+        let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
+        cr.set_source_rgb(bg_r, bg_g, bg_b);
+        let _ = cr.paint();
 
-    // Draw Board Squares & Pieces
-    for r in 0..8 {
-        for c in 0..8 {
-            let x = ox + c as f32 * sq;
-            let y = oy + r as f32 * sq;
-            let (xd, yd, sqd) = (x as f64, y as f64, sq as f64);
-            let is_light = (r + c) % 2 == 0;
+        let (ox, oy, sq, pad) = board_geometry(width, height);
 
-            if is_light {
-                cr.set_source_rgb(light_r, light_g, light_b);
-            } else {
-                cr.set_source_rgb(dark_r, dark_g, dark_b);
-            }
-            cr.rectangle(xd, yd, sqd, sqd);
-            let _ = cr.fill();
+        let (light_r, light_g, light_b) = rgb_of(PAL_ANSI_WHITE);
+        let (dark_r, dark_g, dark_b) = rgb_of(PAL_BADGE_GREEN);
+        let (sel_r, sel_g, sel_b) = rgb_of(PAL_ACCENT);
+        let (check_r, check_g, check_b) = rgb_of(PAL_ERROR);
+        let (focus_r, focus_g, focus_b) = rgb_of(PAL_FOCUS_RING);
+        let (piece_white_r, piece_white_g, piece_white_b) = rgb_of(PAL_ACCENT_TEXT);
+        let (piece_black_r, piece_black_g, piece_black_b) = rgb_of(PAL_ANSI_BLACK);
 
-            // In check highlight on King
-            if g.in_check && at(&g.board, r, c) == g.turn * PIECE_KING {
-                cr.set_source_rgba(check_r, check_g, check_b, 0.65);
-                cr.rectangle(xd, yd, sqd, sqd);
-                let _ = cr.fill();
-            }
+        draw_frame(cr, (ox, oy, sq, pad));
 
-            // Selected square highlight
-            if r == g.sel_r && c == g.sel_c {
-                cr.set_source_rgba(sel_r, sel_g, sel_b, 0.40);
-                cr.rectangle(xd, yd, sqd, sqd);
-                let _ = cr.fill();
+        let layout = pangocairo::functions::create_layout(cr);
+        let mut font_desc = pango::FontDescription::from_string(&FontRole::Ui.family());
+        // Setup font for pieces
+        font_desc.set_size((sq * 0.65 * pango::SCALE as f32) as i32);
+        layout.set_font_description(Some(&font_desc));
 
-                cr.set_source_rgb(sel_r, sel_g, sel_b);
-                cr.set_line_width(2.5);
-                cr.rectangle((x + 1.25) as f64, (y + 1.25) as f64, (sq - 2.5) as f64, (sq - 2.5) as f64);
-                let _ = cr.stroke();
-            }
+        // Draw Board Squares & Pieces
+        for r in 0..8 {
+            for c in 0..8 {
+                let x = ox + c as f32 * sq;
+                let y = oy + r as f32 * sq;
+                let (xd, yd, sqd) = (x as f64, y as f64, sq as f64);
+                let is_light = (r + c) % 2 == 0;
 
-            // Keyboard cursor highlight
-            if r == g.cur_r && c == g.cur_c {
-                cr.set_source_rgb(focus_r, focus_g, focus_b);
-                cr.set_line_width(3.0);
-                cr.rectangle((x + 1.5) as f64, (y + 1.5) as f64, (sq - 3.0) as f64, (sq - 3.0) as f64);
-                let _ = cr.stroke();
-            }
-
-            let center = ((x + sq * 0.5) as f64, (y + sq * 0.5) as f64);
-            // Legal destination move dot for empty square
-            if g.sel_r >= 0 && g.is_legal_move(g.sel_r, g.sel_c, r, c) && at(&g.board, r, c) == 0 {
-                cr.set_source_rgba(sel_r, sel_g, sel_b, 0.60);
-                cr.arc(center.0, center.1, (sq * 0.16) as f64, 0.0, 2.0 * PI);
-                let _ = cr.fill();
-            }
-
-            // Draw piece glyph
-            let p = at(&g.board, r, c);
-            if p != 0 {
-                let (pw, ph) = pixel_size(&layout, chess_piece_glyph(p));
-
-                cr.move_to((x + (sq - pw as f32) * 0.5) as f64, (y + (sq - ph as f32) * 0.5) as f64);
-                layout_path(cr, &layout);
-
-                let (outline, fill) = if p > 0 {
-                    // White piece: Dark outline, bright white fill
-                    ((piece_black_r, piece_black_g, piece_black_b), (piece_white_r, piece_white_g, piece_white_b))
+                if is_light {
+                    cr.set_source_rgb(light_r, light_g, light_b);
                 } else {
-                    // Black piece: Bright outline, deep dark fill
-                    ((piece_white_r, piece_white_g, piece_white_b), (piece_black_r, piece_black_g, piece_black_b))
-                };
-                cr.set_source_rgb(outline.0, outline.1, outline.2);
-                cr.set_line_width((sq * 0.055) as f64);
-                let _ = cr.stroke_preserve();
-                cr.set_source_rgb(fill.0, fill.1, fill.2);
+                    cr.set_source_rgb(dark_r, dark_g, dark_b);
+                }
+                cr.rectangle(xd, yd, sqd, sqd);
                 let _ = cr.fill();
 
-                // Legal capture ring around enemy piece
-                if g.sel_r >= 0 && g.is_legal_move(g.sel_r, g.sel_c, r, c) {
-                    cr.set_source_rgba(sel_r, sel_g, sel_b, 0.85);
-                    cr.set_line_width((sq * 0.075) as f64);
-                    cr.arc(center.0, center.1, (sq * 0.42) as f64, 0.0, 2.0 * PI);
+                // In check highlight on King
+                if self.in_check && at(&self.board, r, c) == self.turn * PIECE_KING {
+                    cr.set_source_rgba(check_r, check_g, check_b, 0.65);
+                    cr.rectangle(xd, yd, sqd, sqd);
+                    let _ = cr.fill();
+                }
+
+                // Selected square highlight
+                if r == self.sel_r && c == self.sel_c {
+                    cr.set_source_rgba(sel_r, sel_g, sel_b, 0.40);
+                    cr.rectangle(xd, yd, sqd, sqd);
+                    let _ = cr.fill();
+
+                    cr.set_source_rgb(sel_r, sel_g, sel_b);
+                    cr.set_line_width(2.5);
+                    cr.rectangle((x + 1.25) as f64, (y + 1.25) as f64, (sq - 2.5) as f64, (sq - 2.5) as f64);
                     let _ = cr.stroke();
+                }
+
+                // Keyboard cursor highlight
+                if r == self.cur_r && c == self.cur_c {
+                    cr.set_source_rgb(focus_r, focus_g, focus_b);
+                    cr.set_line_width(3.0);
+                    cr.rectangle((x + 1.5) as f64, (y + 1.5) as f64, (sq - 3.0) as f64, (sq - 3.0) as f64);
+                    let _ = cr.stroke();
+                }
+
+                let center = ((x + sq * 0.5) as f64, (y + sq * 0.5) as f64);
+                // Legal destination move dot for empty square
+                if self.sel_r >= 0 && self.is_legal_move(self.sel_r, self.sel_c, r, c) && at(&self.board, r, c) == 0 {
+                    cr.set_source_rgba(sel_r, sel_g, sel_b, 0.60);
+                    cr.arc(center.0, center.1, (sq * 0.16) as f64, 0.0, 2.0 * PI);
+                    let _ = cr.fill();
+                }
+
+                // Draw piece glyph
+                let p = at(&self.board, r, c);
+                if p != 0 {
+                    let (pw, ph) = pixel_size(&layout, chess_piece_glyph(p));
+
+                    cr.move_to((x + (sq - pw as f32) * 0.5) as f64, (y + (sq - ph as f32) * 0.5) as f64);
+                    pangocairo::functions::layout_path(cr, &layout);
+
+                    let (outline, fill) = if p > 0 {
+                        // White piece: Dark outline, bright white fill
+                        ((piece_black_r, piece_black_g, piece_black_b), (piece_white_r, piece_white_g, piece_white_b))
+                    } else {
+                        // Black piece: Bright outline, deep dark fill
+                        ((piece_white_r, piece_white_g, piece_white_b), (piece_black_r, piece_black_g, piece_black_b))
+                    };
+                    cr.set_source_rgb(outline.0, outline.1, outline.2);
+                    cr.set_line_width((sq * 0.055) as f64);
+                    let _ = cr.stroke_preserve();
+                    cr.set_source_rgb(fill.0, fill.1, fill.2);
+                    let _ = cr.fill();
+
+                    // Legal capture ring around enemy piece
+                    if self.sel_r >= 0 && self.is_legal_move(self.sel_r, self.sel_c, r, c) {
+                        cr.set_source_rgba(sel_r, sel_g, sel_b, 0.85);
+                        cr.set_line_width((sq * 0.075) as f64);
+                        cr.arc(center.0, center.1, (sq * 0.42) as f64, 0.0, 2.0 * PI);
+                        let _ = cr.stroke();
+                    }
                 }
             }
         }
@@ -693,77 +694,79 @@ struct ChessTab {
     game: RefCell<ChessGame>,
 }
 
-fn show_message(tab: &ChessTab, g: &ChessGame) {
-    tab.status_label.set_text(g.message);
-    tab.area.queue_draw();
-}
-
-fn on_chess_click(tab: &ChessTab, x: f64, y: f64) {
-    let mut g = tab.game.borrow_mut();
-    if g.game_over || (g.vs_ai && g.turn < 0) {
-        return;
+impl ChessTab {
+    fn show_message(&self, g: &ChessGame) {
+        self.status_label.set_text(g.message);
+        self.area.queue_draw();
     }
 
-    let (ox, oy, sq, _pad) = board_geometry(tab.area.width(), tab.area.height());
-
-    let c = ((x - ox as f64) / sq as f64) as i32;
-    let r = ((y - oy as f64) / sq as f64) as i32;
-
-    if !(0..8).contains(&r) || !(0..8).contains(&c) {
-        return;
-    }
-
-    g.cur_r = r;
-    g.cur_c = c;
-    g.move_or_select(r, c, true);
-    show_message(tab, &g);
-}
-
-fn on_chess_key_press(tab: &ChessTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    use glib::Propagation::{Proceed, Stop};
-    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
-    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
-        return Proceed;
-    }
-
-    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, AppEvent::CloseTab);
-        return Stop;
-    }
-
-    let mut g = tab.game.borrow_mut();
-    let is = |a: gdk::Key, b: gdk::Key| keyval == a || keyval == b;
-    if is(gdk::Key::Left, gdk::Key::h) {
-        if g.cur_c > 0 {
-            g.cur_c -= 1;
+    fn on_click(&self, x: f64, y: f64) {
+        let mut g = self.game.borrow_mut();
+        if g.game_over || (g.vs_ai && g.turn < 0) {
+            return;
         }
-        tab.area.queue_draw();
-    } else if is(gdk::Key::Right, gdk::Key::l) {
-        if g.cur_c < 7 {
-            g.cur_c += 1;
+
+        let (ox, oy, sq, _pad) = board_geometry(self.area.width(), self.area.height());
+
+        let c = ((x - ox as f64) / sq as f64) as i32;
+        let r = ((y - oy as f64) / sq as f64) as i32;
+
+        if !(0..8).contains(&r) || !(0..8).contains(&c) {
+            return;
         }
-        tab.area.queue_draw();
-    } else if is(gdk::Key::Up, gdk::Key::k) {
-        if g.cur_r > 0 {
-            g.cur_r -= 1;
-        }
-        tab.area.queue_draw();
-    } else if is(gdk::Key::Down, gdk::Key::j) {
-        if g.cur_r < 7 {
-            g.cur_r += 1;
-        }
-        tab.area.queue_draw();
-    } else if is(gdk::Key::Return, gdk::Key::space) {
-        let (r, c) = (g.cur_r, g.cur_c);
-        g.move_or_select(r, c, false);
-        show_message(tab, &g);
-    } else if is(gdk::Key::r, gdk::Key::R) {
-        g.init_board();
-        show_message(tab, &g);
-    } else {
-        return Proceed;
+
+        g.cur_r = r;
+        g.cur_c = c;
+        g.move_or_select(r, c, true);
+        self.show_message(&g);
     }
-    Stop
+
+    fn on_key_press(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use glib::Propagation::{Proceed, Stop};
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+        if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+            return Proceed;
+        }
+
+        if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+            app_emit(self.app, AppEvent::CloseTab);
+            return Stop;
+        }
+
+        let mut g = self.game.borrow_mut();
+        let is = |a: gdk::Key, b: gdk::Key| keyval == a || keyval == b;
+        if is(gdk::Key::Left, gdk::Key::h) {
+            if g.cur_c > 0 {
+                g.cur_c -= 1;
+            }
+            self.area.queue_draw();
+        } else if is(gdk::Key::Right, gdk::Key::l) {
+            if g.cur_c < 7 {
+                g.cur_c += 1;
+            }
+            self.area.queue_draw();
+        } else if is(gdk::Key::Up, gdk::Key::k) {
+            if g.cur_r > 0 {
+                g.cur_r -= 1;
+            }
+            self.area.queue_draw();
+        } else if is(gdk::Key::Down, gdk::Key::j) {
+            if g.cur_r < 7 {
+                g.cur_r += 1;
+            }
+            self.area.queue_draw();
+        } else if is(gdk::Key::Return, gdk::Key::space) {
+            let (r, c) = (g.cur_r, g.cur_c);
+            g.move_or_select(r, c, false);
+            self.show_message(&g);
+        } else if is(gdk::Key::r, gdk::Key::R) {
+            g.init_board();
+            self.show_message(&g);
+        } else {
+            return Proceed;
+        }
+        Stop
+    }
 }
 
 fn header_button(label: &str, tab: &Weak<ChessTab>, f: fn(&ChessTab, &gtk::Button)) -> gtk::Button {
@@ -778,16 +781,18 @@ fn header_button(label: &str, tab: &Weak<ChessTab>, f: fn(&ChessTab, &gtk::Butto
     btn
 }
 
-fn on_chess_restart_clicked(tab: &ChessTab, _btn: &gtk::Button) {
-    let mut g = tab.game.borrow_mut();
-    g.init_board();
-    show_message(tab, &g);
-}
+impl ChessTab {
+    fn on_restart_clicked(&self, _btn: &gtk::Button) {
+        let mut g = self.game.borrow_mut();
+        g.init_board();
+        self.show_message(&g);
+    }
 
-fn on_chess_mode_clicked(tab: &ChessTab, btn: &gtk::Button) {
-    let mut g = tab.game.borrow_mut();
-    g.vs_ai = !g.vs_ai;
-    btn.set_label(if g.vs_ai { "Mode: vs AI" } else { "Mode: 2 Player" });
+    fn on_mode_clicked(&self, btn: &gtk::Button) {
+        let mut g = self.game.borrow_mut();
+        g.vs_ai = !g.vs_ai;
+        btn.set_label(if g.vs_ai { "Mode: vs AI" } else { "Mode: 2 Player" });
+    }
 }
 
 /// The Chess tab (a floating widget); `app` is the application's data (or
@@ -840,15 +845,15 @@ pub fn game_chess_create_tab(app: App) -> gtk::Widget {
     let tab = Rc::new(ChessTab { app, area: area.clone(), status_label, game: RefCell::new(game) });
     let weak = Rc::downgrade(&tab);
 
-    header.append(&header_button("Mode: vs AI", &weak, on_chess_mode_clicked));
-    header.append(&header_button("New Game (R)", &weak, on_chess_restart_clicked));
+    header.append(&header_button("Mode: vs AI", &weak, ChessTab::on_mode_clicked));
+    header.append(&header_button("New Game (R)", &weak, ChessTab::on_restart_clicked));
 
     bx.append(&header);
 
     let w = weak.clone();
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(tab) = w.upgrade() {
-            chess_draw_func(&tab.game.borrow(), cr, width, height);
+            tab.game.borrow().draw(cr, width, height);
         }
     });
 
@@ -856,14 +861,14 @@ pub fn game_chess_create_tab(app: App) -> gtk::Widget {
     let w = weak.clone();
     click.connect_pressed(move |_, _, x, y| {
         if let Some(tab) = w.upgrade() {
-            on_chess_click(&tab, x, y);
+            tab.on_click(x, y);
         }
     });
     area.add_controller(click);
 
     let key_ctrl = gtk::EventControllerKey::new();
     key_ctrl.connect_key_pressed(move |_, keyval, _, state| match weak.upgrade() {
-        Some(tab) => on_chess_key_press(&tab, keyval, state),
+        Some(tab) => tab.on_key_press(keyval, state),
         None => glib::Propagation::Proceed,
     });
     area.add_controller(key_ctrl);

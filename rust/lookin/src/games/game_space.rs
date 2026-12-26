@@ -120,14 +120,16 @@ fn crand() -> i32 {
     game_rand()
 }
 
-/// The row of a bunker block hit at (x, y), when it has health left
-fn bunker_cell(b: &Bunker, x: f32, y: f32) -> Option<(usize, usize)> {
-    let bc = ((x - b.x) / 12.0) as i32;
-    let br = ((y - 380.0) / 10.0) as i32;
-    if (0..4).contains(&bc) && (0..3).contains(&br) && b.health[br as usize][bc as usize] > 0 {
-        Some((br as usize, bc as usize))
-    } else {
-        None
+impl Bunker {
+    /// The row of a bunker block hit at (x, y), when it has health left
+    fn cell(&self, x: f32, y: f32) -> Option<(usize, usize)> {
+        let bc = ((x - self.x) / 12.0) as i32;
+        let br = ((y - 380.0) / 10.0) as i32;
+        if (0..4).contains(&bc) && (0..3).contains(&br) && self.health[br as usize][bc as usize] > 0 {
+            Some((br as usize, bc as usize))
+        } else {
+            None
+        }
     }
 }
 
@@ -186,26 +188,8 @@ impl SpaceGame {
         self.init_fleet();
     }
 
-    /// One step of the game (the tick's, without the labels)
-    fn step(&mut self) {
-        // Move stars
-        for i in 0..40 {
-            self.stars_y[i] += 0.5;
-            if self.stars_y[i] > SPACE_HEIGHT {
-                self.stars_y[i] = 0.0;
-                self.stars_x[i] = (crand() % SPACE_WIDTH as i32) as f32;
-            }
-        }
-
-        // Move Player
-        if self.key_left && self.ship_x > 30.0 {
-            self.ship_x -= 5.0;
-        }
-        if self.key_right && self.ship_x < SPACE_WIDTH - 30.0 {
-            self.ship_x += 5.0;
-        }
-
-        // Move Lasers
+    /// Move the lasers of the player, with what they hit
+    fn move_lasers(&mut self) {
         for i in 0..3 {
             if !self.player_lasers[i].active {
                 continue;
@@ -251,7 +235,7 @@ impl SpaceGame {
                 let laser = self.player_lasers[i];
                 for b in 0..4 {
                     if (laser.x - (self.bunkers[b].x + 24.0)).abs() < 30.0 && laser.y >= 380.0 && laser.y <= 410.0 {
-                        if let Some((br, bc)) = bunker_cell(&self.bunkers[b], laser.x, laser.y) {
+                        if let Some((br, bc)) = self.bunkers[b].cell(laser.x, laser.y) {
                             self.bunkers[b].health[br][bc] -= 1;
                             self.player_lasers[i].active = false;
                             break;
@@ -260,8 +244,10 @@ impl SpaceGame {
                 }
             }
         }
+    }
 
-        // Move Fleet
+    /// Move the aliens, which come down at each edge
+    fn move_fleet(&mut self) {
         let speed = self.fleet_speed * (1.0 + (40 - self.aliens_left) as f32 * 0.05);
         let mut hit_edge = false;
 
@@ -287,8 +273,10 @@ impl SpaceGame {
                 }
             }
         }
+    }
 
-        // Alien Bombs
+    /// Drop and move the bombs of the aliens, with what they hit
+    fn move_bombs(&mut self) {
         for i in 0..6 {
             if !self.alien_bombs[i].active && (crand() % 120 == 0) && self.aliens_left > 0 {
                 let c = (crand() % ALIEN_COLS as i32) as usize;
@@ -331,7 +319,7 @@ impl SpaceGame {
                     && bomb.y >= 380.0
                     && bomb.y <= 410.0
                 {
-                    if let Some((br, bc)) = bunker_cell(&self.bunkers[b], bomb.x, bomb.y) {
+                    if let Some((br, bc)) = self.bunkers[b].cell(bomb.x, bomb.y) {
                         self.bunkers[b].health[br][bc] -= 1;
                         self.alien_bombs[i].active = false;
                         break;
@@ -339,6 +327,32 @@ impl SpaceGame {
                 }
             }
         }
+    }
+
+    /// One step of the game (the tick's, without the labels)
+    fn step(&mut self) {
+        // Move stars
+        for i in 0..40 {
+            self.stars_y[i] += 0.5;
+            if self.stars_y[i] > SPACE_HEIGHT {
+                self.stars_y[i] = 0.0;
+                self.stars_x[i] = (crand() % SPACE_WIDTH as i32) as f32;
+            }
+        }
+
+        // Move Player
+        if self.key_left && self.ship_x > 30.0 {
+            self.ship_x -= 5.0;
+        }
+        if self.key_right && self.ship_x < SPACE_WIDTH - 30.0 {
+            self.ship_x += 5.0;
+        }
+
+        self.move_lasers();
+
+        self.move_fleet();
+
+        self.move_bombs();
 
         // UFO
         if !self.ufo_active && crand() % 500 == 0 {
@@ -383,31 +397,33 @@ impl Drop for SpaceTab {
     }
 }
 
-fn space_tick(tab: &SpaceTab) {
-    let mut g = tab.game.borrow_mut();
-    if g.paused || g.game_over {
-        return;
+impl SpaceTab {
+    fn tick(&self) {
+        let mut g = self.game.borrow_mut();
+        if g.paused || g.game_over {
+            return;
+        }
+        // Wait while the tab is not shown (another tab or workspace)
+        if !self.area.is_mapped() {
+            return;
+        }
+
+        g.step();
+
+        // Update labels
+        self.score_label
+            .set_text(&format!("Score: {}   High: {}   Lives: {}   Wave: {}", g.score, g.high_score, g.lives, g.wave));
+
+        if g.game_over {
+            self.status_label.set_text("GAME OVER - Press R to Restart");
+        } else if g.paused {
+            self.status_label.set_text("PAUSED");
+        } else {
+            self.status_label.set_text("");
+        }
+
+        self.area.queue_draw();
     }
-    // Wait while the tab is not shown (another tab or workspace)
-    if !tab.area.is_mapped() {
-        return;
-    }
-
-    g.step();
-
-    // Update labels
-    tab.score_label
-        .set_text(&format!("Score: {}   High: {}   Lives: {}   Wave: {}", g.score, g.high_score, g.lives, g.wave));
-
-    if g.game_over {
-        tab.status_label.set_text("GAME OVER - Press R to Restart");
-    } else if g.paused {
-        tab.status_label.set_text("PAUSED");
-    } else {
-        tab.status_label.set_text("");
-    }
-
-    tab.area.queue_draw();
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
@@ -415,102 +431,104 @@ fn rgb_of(role: usize) -> (f64, f64, f64) {
     (r, g, b)
 }
 
-fn space_draw_func(g: &SpaceGame, cr: &cairo::Context, width: i32, height: i32) {
-    let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
-    cr.set_source_rgb(bg_r, bg_g, bg_b);
-    let _ = cr.paint();
+impl SpaceGame {
+    fn draw(&self, cr: &cairo::Context, width: i32, height: i32) {
+        let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
+        cr.set_source_rgb(bg_r, bg_g, bg_b);
+        let _ = cr.paint();
 
-    let sx = width as f32 / SPACE_WIDTH;
-    let sy = height as f32 / SPACE_HEIGHT;
-    let scale = if sx < sy { sx } else { sy };
-    let ox = (width as f32 - SPACE_WIDTH * scale) * 0.5;
-    let oy = (height as f32 - SPACE_HEIGHT * scale) * 0.5;
+        let sx = width as f32 / SPACE_WIDTH;
+        let sy = height as f32 / SPACE_HEIGHT;
+        let scale = if sx < sy { sx } else { sy };
+        let ox = (width as f32 - SPACE_WIDTH * scale) * 0.5;
+        let oy = (height as f32 - SPACE_HEIGHT * scale) * 0.5;
 
-    let _ = cr.save();
-    cr.translate(ox as f64, oy as f64);
-    cr.scale(scale as f64, scale as f64);
+        let _ = cr.save();
+        cr.translate(ox as f64, oy as f64);
+        cr.scale(scale as f64, scale as f64);
 
-    // Starfield
-    cr.set_source_rgba(1.0, 1.0, 1.0, 0.6);
-    for i in 0..40 {
-        cr.arc(g.stars_x[i] as f64, g.stars_y[i] as f64, 1.2, 0.0, 2.0 * PI);
-        let _ = cr.fill();
-    }
-
-    // Player Ship
-    let (ship_r, ship_g, ship_b) = rgb_of(PAL_SUCCESS);
-    cr.set_source_rgb(ship_r, ship_g, ship_b);
-    cr.move_to(g.ship_x as f64, 430.0);
-    cr.line_to((g.ship_x - 16.0) as f64, 448.0);
-    cr.line_to((g.ship_x + 16.0) as f64, 448.0);
-    cr.close_path();
-    let _ = cr.fill();
-
-    // Player Lasers
-    let (laser_r, laser_g, laser_b) = rgb_of(PAL_LINK);
-    cr.set_source_rgb(laser_r, laser_g, laser_b);
-    for l in g.player_lasers.iter().filter(|l| l.active) {
-        cr.rectangle((l.x - 1.5) as f64, l.y as f64, 3.0, 10.0);
-        let _ = cr.fill();
-    }
-
-    // Aliens
-    for r in 0..ALIEN_ROWS {
-        let arole = if r == 0 {
-            PAL_ICON_RED
-        } else if r <= 2 {
-            PAL_ICON_PURPLE
-        } else {
-            PAL_ICON_GREEN
-        };
-        let (ar_r, ar_g, ar_b) = rgb_of(arole);
-        cr.set_source_rgb(ar_r, ar_g, ar_b);
-
-        for a in g.aliens[r].iter().filter(|a| a.alive) {
-            cr.arc(a.x as f64, a.y as f64, 10.0, 0.0, 2.0 * PI);
+        // Starfield
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.6);
+        for i in 0..40 {
+            cr.arc(self.stars_x[i] as f64, self.stars_y[i] as f64, 1.2, 0.0, 2.0 * PI);
             let _ = cr.fill();
-            // Eyes
-            cr.set_source_rgb(0.0, 0.0, 0.0);
-            cr.arc((a.x - 4.0) as f64, (a.y - 2.0) as f64, 2.0, 0.0, 2.0 * PI);
-            cr.arc((a.x + 4.0) as f64, (a.y - 2.0) as f64, 2.0, 0.0, 2.0 * PI);
-            let _ = cr.fill();
-            cr.set_source_rgb(ar_r, ar_g, ar_b);
         }
-    }
 
-    // Alien Bombs
-    let (bomb_r, bomb_g, bomb_b) = rgb_of(PAL_ICON_YELLOW);
-    cr.set_source_rgb(bomb_r, bomb_g, bomb_b);
-    for b in g.alien_bombs.iter().filter(|b| b.active) {
-        cr.rectangle((b.x - 1.5) as f64, b.y as f64, 3.0, 8.0);
+        // Player Ship
+        let (ship_r, ship_g, ship_b) = rgb_of(PAL_SUCCESS);
+        cr.set_source_rgb(ship_r, ship_g, ship_b);
+        cr.move_to(self.ship_x as f64, 430.0);
+        cr.line_to((self.ship_x - 16.0) as f64, 448.0);
+        cr.line_to((self.ship_x + 16.0) as f64, 448.0);
+        cr.close_path();
         let _ = cr.fill();
-    }
 
-    // UFO
-    if g.ufo_active {
-        let (ufo_r, ufo_g, ufo_b) = rgb_of(PAL_ICON_ORANGE);
-        cr.set_source_rgb(ufo_r, ufo_g, ufo_b);
-        cr.arc(g.ufo_x as f64, 35.0, 16.0, PI, 2.0 * PI);
-        cr.rectangle((g.ufo_x - 22.0) as f64, 35.0, 44.0, 6.0);
-        let _ = cr.fill();
-    }
+        // Player Lasers
+        let (laser_r, laser_g, laser_b) = rgb_of(PAL_LINK);
+        cr.set_source_rgb(laser_r, laser_g, laser_b);
+        for l in self.player_lasers.iter().filter(|l| l.active) {
+            cr.rectangle((l.x - 1.5) as f64, l.y as f64, 3.0, 10.0);
+            let _ = cr.fill();
+        }
 
-    // Bunkers
-    let (bun_r, bun_g, bun_b) = rgb_of(PAL_SUCCESS);
-    for bunker in g.bunkers.iter() {
-        for r in 0..3 {
-            for c in 0..4 {
-                let hp = bunker.health[r][c];
-                if hp > 0 {
-                    cr.set_source_rgba(bun_r, bun_g, bun_b, (hp as f32 / 3.0) as f64);
-                    cr.rectangle((bunker.x + c as f32 * 12.0) as f64, (380.0 + r as f32 * 10.0) as f64, 11.0, 9.0);
-                    let _ = cr.fill();
+        // Aliens
+        for r in 0..ALIEN_ROWS {
+            let arole = if r == 0 {
+                PAL_ICON_RED
+            } else if r <= 2 {
+                PAL_ICON_PURPLE
+            } else {
+                PAL_ICON_GREEN
+            };
+            let (ar_r, ar_g, ar_b) = rgb_of(arole);
+            cr.set_source_rgb(ar_r, ar_g, ar_b);
+
+            for a in self.aliens[r].iter().filter(|a| a.alive) {
+                cr.arc(a.x as f64, a.y as f64, 10.0, 0.0, 2.0 * PI);
+                let _ = cr.fill();
+                // Eyes
+                cr.set_source_rgb(0.0, 0.0, 0.0);
+                cr.arc((a.x - 4.0) as f64, (a.y - 2.0) as f64, 2.0, 0.0, 2.0 * PI);
+                cr.arc((a.x + 4.0) as f64, (a.y - 2.0) as f64, 2.0, 0.0, 2.0 * PI);
+                let _ = cr.fill();
+                cr.set_source_rgb(ar_r, ar_g, ar_b);
+            }
+        }
+
+        // Alien Bombs
+        let (bomb_r, bomb_g, bomb_b) = rgb_of(PAL_ICON_YELLOW);
+        cr.set_source_rgb(bomb_r, bomb_g, bomb_b);
+        for b in self.alien_bombs.iter().filter(|b| b.active) {
+            cr.rectangle((b.x - 1.5) as f64, b.y as f64, 3.0, 8.0);
+            let _ = cr.fill();
+        }
+
+        // UFO
+        if self.ufo_active {
+            let (ufo_r, ufo_g, ufo_b) = rgb_of(PAL_ICON_ORANGE);
+            cr.set_source_rgb(ufo_r, ufo_g, ufo_b);
+            cr.arc(self.ufo_x as f64, 35.0, 16.0, PI, 2.0 * PI);
+            cr.rectangle((self.ufo_x - 22.0) as f64, 35.0, 44.0, 6.0);
+            let _ = cr.fill();
+        }
+
+        // Bunkers
+        let (bun_r, bun_g, bun_b) = rgb_of(PAL_SUCCESS);
+        for bunker in self.bunkers.iter() {
+            for r in 0..3 {
+                for c in 0..4 {
+                    let hp = bunker.health[r][c];
+                    if hp > 0 {
+                        cr.set_source_rgba(bun_r, bun_g, bun_b, (hp as f32 / 3.0) as f64);
+                        cr.rectangle((bunker.x + c as f32 * 12.0) as f64, (380.0 + r as f32 * 10.0) as f64, 11.0, 9.0);
+                        let _ = cr.fill();
+                    }
                 }
             }
         }
-    }
 
-    let _ = cr.restore();
+        let _ = cr.restore();
+    }
 }
 
 fn is_left(keyval: gdk::Key) -> bool {
@@ -521,52 +539,54 @@ fn is_right(keyval: gdk::Key) -> bool {
     [gdk::Key::Right, gdk::Key::d, gdk::Key::D, gdk::Key::l].contains(&keyval)
 }
 
-fn on_space_key_press(tab: &SpaceTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    use glib::Propagation::{Proceed, Stop};
-    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
-    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
-        return Proceed;
-    }
-
-    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, AppEvent::CloseTab);
-        return Stop;
-    }
-
-    let mut g = tab.game.borrow_mut();
-    if is_left(keyval) {
-        g.key_left = true;
-        Stop
-    } else if is_right(keyval) {
-        g.key_right = true;
-        Stop
-    } else if keyval == gdk::Key::space {
-        if !g.paused && !g.game_over {
-            let ship_x = g.ship_x;
-            if let Some(l) = g.player_lasers.iter_mut().find(|l| !l.active) {
-                l.x = ship_x;
-                l.y = 425.0;
-                l.active = true;
-            }
+impl SpaceTab {
+    fn on_key_press(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use glib::Propagation::{Proceed, Stop};
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+        if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+            return Proceed;
         }
-        Stop
-    } else if keyval == gdk::Key::p || keyval == gdk::Key::P {
-        g.paused = !g.paused;
-        Stop
-    } else if keyval == gdk::Key::r || keyval == gdk::Key::R {
-        g.init_game();
-        Stop
-    } else {
-        Proceed
-    }
-}
 
-fn on_space_key_release(tab: &SpaceTab, keyval: gdk::Key) {
-    let mut g = tab.game.borrow_mut();
-    if is_left(keyval) {
-        g.key_left = false;
-    } else if is_right(keyval) {
-        g.key_right = false;
+        if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+            app_emit(self.app, AppEvent::CloseTab);
+            return Stop;
+        }
+
+        let mut g = self.game.borrow_mut();
+        if is_left(keyval) {
+            g.key_left = true;
+            Stop
+        } else if is_right(keyval) {
+            g.key_right = true;
+            Stop
+        } else if keyval == gdk::Key::space {
+            if !g.paused && !g.game_over {
+                let ship_x = g.ship_x;
+                if let Some(l) = g.player_lasers.iter_mut().find(|l| !l.active) {
+                    l.x = ship_x;
+                    l.y = 425.0;
+                    l.active = true;
+                }
+            }
+            Stop
+        } else if keyval == gdk::Key::p || keyval == gdk::Key::P {
+            g.paused = !g.paused;
+            Stop
+        } else if keyval == gdk::Key::r || keyval == gdk::Key::R {
+            g.init_game();
+            Stop
+        } else {
+            Proceed
+        }
+    }
+
+    fn on_key_release(&self, keyval: gdk::Key) {
+        let mut g = self.game.borrow_mut();
+        if is_left(keyval) {
+            g.key_left = false;
+        } else if is_right(keyval) {
+            g.key_right = false;
+        }
     }
 }
 
@@ -634,20 +654,20 @@ pub fn game_space_create_tab(app: App) -> gtk::Widget {
     let w = weak.clone();
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(tab) = w.upgrade() {
-            space_draw_func(&tab.game.borrow(), cr, width, height);
+            tab.game.borrow().draw(cr, width, height);
         }
     });
 
     let key_ctrl = gtk::EventControllerKey::new();
     let w = weak.clone();
     key_ctrl.connect_key_pressed(move |_, keyval, _, state| match w.upgrade() {
-        Some(tab) => on_space_key_press(&tab, keyval, state),
+        Some(tab) => tab.on_key_press(keyval, state),
         None => glib::Propagation::Proceed,
     });
     let w = weak.clone();
     key_ctrl.connect_key_released(move |_, keyval, _, _| {
         if let Some(tab) = w.upgrade() {
-            on_space_key_release(&tab, keyval);
+            tab.on_key_release(keyval);
         }
     });
     area.add_controller(key_ctrl);
@@ -664,7 +684,7 @@ pub fn game_space_create_tab(app: App) -> gtk::Widget {
     // Removed with the tab (its Drop): the callback never stops it
     let timer = glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
         if let Some(tab) = weak.upgrade() {
-            space_tick(&tab);
+            tab.tick();
         }
         glib::ControlFlow::Continue
     });

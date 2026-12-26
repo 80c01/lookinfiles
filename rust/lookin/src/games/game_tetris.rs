@@ -242,35 +242,39 @@ impl Drop for TetrisTab {
     }
 }
 
-fn tet_tick(tab: &TetrisTab) {
-    let mut g = tab.game.borrow_mut();
-    if g.paused || g.game_over {
-        return;
-    }
-    // Wait while the tab is not shown (another tab or workspace)
-    if !tab.area.is_mapped() {
-        return;
-    }
+impl TetrisTab {
+    fn tick(&self) {
+        let mut g = self.game.borrow_mut();
+        if g.paused || g.game_over {
+            return;
+        }
+        // Wait while the tab is not shown (another tab or workspace)
+        if !self.area.is_mapped() {
+            return;
+        }
 
-    if g.fits(g.piece_type, g.piece_rot, g.piece_x, g.piece_y + 1) {
-        g.piece_y += 1;
-    } else {
-        g.lock_piece();
+        if g.fits(g.piece_type, g.piece_rot, g.piece_x, g.piece_y + 1) {
+            g.piece_y += 1;
+        } else {
+            g.lock_piece();
+        }
+
+        // Update labels
+        self.score_label.set_text(&format!(
+            "Score: {}   High: {}   Lines: {}   Level: {}",
+            g.score, g.high_score, g.lines, g.level
+        ));
+
+        if g.game_over {
+            self.status_label.set_text("GAME OVER - Press R to Restart");
+        } else if g.paused {
+            self.status_label.set_text("PAUSED");
+        } else {
+            self.status_label.set_text("");
+        }
+
+        self.area.queue_draw();
     }
-
-    // Update labels
-    tab.score_label
-        .set_text(&format!("Score: {}   High: {}   Lines: {}   Level: {}", g.score, g.high_score, g.lines, g.level));
-
-    if g.game_over {
-        tab.status_label.set_text("GAME OVER - Press R to Restart");
-    } else if g.paused {
-        tab.status_label.set_text("PAUSED");
-    } else {
-        tab.status_label.set_text("");
-    }
-
-    tab.area.queue_draw();
 }
 
 fn tet_draw_block(cr: &cairo::Context, x: f32, y: f32, size: f32, role: usize, ghost: bool) {
@@ -322,205 +326,216 @@ fn draw_side_piece(cr: &cairo::Context, piece: i32, bx: f32, by: f32, block: f32
     }
 }
 
-fn tet_draw_func(g: &TetrisGame, cr: &cairo::Context, width: i32, height: i32) {
-    let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
-    cr.set_source_rgb(bg_r, bg_g, bg_b);
-    let _ = cr.paint();
+impl TetrisGame {
+    fn draw(&self, cr: &cairo::Context, width: i32, height: i32) {
+        let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
+        cr.set_source_rgb(bg_r, bg_g, bg_b);
+        let _ = cr.paint();
 
-    let mut block = height as f32 / (TET_ROWS + 2) as f32;
-    if block * (TET_COLS + 10) as f32 > width as f32 {
-        block = width as f32 / (TET_COLS + 10) as f32;
-    }
-
-    let board_w = block * TET_COLS as f32;
-    let board_h = block * TET_ROWS as f32;
-    let ox = (width as f32 - board_w) * 0.5;
-    let oy = (height as f32 - board_h) * 0.5;
-
-    // Draw Board Background & Grid
-    let (block_r, block_g, block_b) = rgb_of(PAL_BG_BLOCK);
-    cr.set_source_rgb(block_r, block_g, block_b);
-    cr.rectangle(ox as f64, oy as f64, board_w as f64, board_h as f64);
-    let _ = cr.fill();
-
-    let (border_r, border_g, border_b) = rgb_of(PAL_BORDER_STRONG);
-    cr.set_source_rgb(border_r, border_g, border_b);
-    cr.rectangle(ox as f64, oy as f64, board_w as f64, board_h as f64);
-    cr.set_line_width(2.0);
-    let _ = cr.stroke();
-
-    // Grid lines
-    let (rule_r, rule_g, rule_b) = rgb_of(PAL_RULE);
-    cr.set_source_rgba(rule_r, rule_g, rule_b, 0.4);
-    cr.set_line_width(0.5);
-    for c in 1..TET_COLS {
-        cr.move_to((ox + c as f32 * block) as f64, oy as f64);
-        cr.line_to((ox + c as f32 * block) as f64, (oy + board_h) as f64);
-    }
-    for r in 1..TET_ROWS {
-        cr.move_to(ox as f64, (oy + r as f32 * block) as f64);
-        cr.line_to((ox + board_w) as f64, (oy + r as f32 * block) as f64);
-    }
-    let _ = cr.stroke();
-
-    // Locked blocks
-    for r in 0..TET_ROWS {
-        for c in 0..TET_COLS {
-            let piece = g.board[r][c];
-            if piece > 0 {
-                tet_draw_block(cr, ox + c as f32 * block, oy + r as f32 * block, block, tet_color_role(piece), false);
-            }
-        }
-    }
-
-    if !g.game_over && g.piece_type > 0 {
-        // Ghost piece
-        let gy = g.ghost_y();
-        for r in 0..4 {
-            for c in 0..4 {
-                if shape(g.piece_type, g.piece_rot, r, c) {
-                    tet_draw_block(
-                        cr,
-                        ox + (g.piece_x + c as i32) as f32 * block,
-                        oy + (gy + r as i32) as f32 * block,
-                        block,
-                        tet_color_role(g.piece_type),
-                        true,
-                    );
-                }
-            }
+        let mut block = height as f32 / (TET_ROWS + 2) as f32;
+        if block * (TET_COLS + 10) as f32 > width as f32 {
+            block = width as f32 / (TET_COLS + 10) as f32;
         }
 
-        // Active falling piece
-        for r in 0..4 {
-            for c in 0..4 {
-                if shape(g.piece_type, g.piece_rot, r, c) {
+        let board_w = block * TET_COLS as f32;
+        let board_h = block * TET_ROWS as f32;
+        let ox = (width as f32 - board_w) * 0.5;
+        let oy = (height as f32 - board_h) * 0.5;
+
+        // Draw Board Background & Grid
+        let (block_r, block_g, block_b) = rgb_of(PAL_BG_BLOCK);
+        cr.set_source_rgb(block_r, block_g, block_b);
+        cr.rectangle(ox as f64, oy as f64, board_w as f64, board_h as f64);
+        let _ = cr.fill();
+
+        let (border_r, border_g, border_b) = rgb_of(PAL_BORDER_STRONG);
+        cr.set_source_rgb(border_r, border_g, border_b);
+        cr.rectangle(ox as f64, oy as f64, board_w as f64, board_h as f64);
+        cr.set_line_width(2.0);
+        let _ = cr.stroke();
+
+        // Grid lines
+        let (rule_r, rule_g, rule_b) = rgb_of(PAL_RULE);
+        cr.set_source_rgba(rule_r, rule_g, rule_b, 0.4);
+        cr.set_line_width(0.5);
+        for c in 1..TET_COLS {
+            cr.move_to((ox + c as f32 * block) as f64, oy as f64);
+            cr.line_to((ox + c as f32 * block) as f64, (oy + board_h) as f64);
+        }
+        for r in 1..TET_ROWS {
+            cr.move_to(ox as f64, (oy + r as f32 * block) as f64);
+            cr.line_to((ox + board_w) as f64, (oy + r as f32 * block) as f64);
+        }
+        let _ = cr.stroke();
+
+        // Locked blocks
+        for r in 0..TET_ROWS {
+            for c in 0..TET_COLS {
+                let piece = self.board[r][c];
+                if piece > 0 {
                     tet_draw_block(
                         cr,
-                        ox + (g.piece_x + c as i32) as f32 * block,
-                        oy + (g.piece_y + r as i32) as f32 * block,
+                        ox + c as f32 * block,
+                        oy + r as f32 * block,
                         block,
-                        tet_color_role(g.piece_type),
+                        tet_color_role(piece),
                         false,
                     );
                 }
             }
         }
-    }
 
-    // Next piece box (Right side)
-    let side_box_size = block * 4.0;
-    let next_x = ox + board_w + block;
-    let next_y = oy + block;
-    cr.set_source_rgb(block_r, block_g, block_b);
-    cr.rectangle(next_x as f64, next_y as f64, side_box_size as f64, side_box_size as f64);
-    let _ = cr.fill();
-    cr.set_source_rgb(border_r, border_g, border_b);
-    cr.rectangle(next_x as f64, next_y as f64, side_box_size as f64, side_box_size as f64);
-    let _ = cr.stroke();
+        if !self.game_over && self.piece_type > 0 {
+            // Ghost piece
+            let gy = self.ghost_y();
+            for r in 0..4 {
+                for c in 0..4 {
+                    if shape(self.piece_type, self.piece_rot, r, c) {
+                        tet_draw_block(
+                            cr,
+                            ox + (self.piece_x + c as i32) as f32 * block,
+                            oy + (gy + r as i32) as f32 * block,
+                            block,
+                            tet_color_role(self.piece_type),
+                            true,
+                        );
+                    }
+                }
+            }
 
-    if g.next_piece > 0 {
-        draw_side_piece(cr, g.next_piece, next_x, next_y, block);
-    }
+            // Active falling piece
+            for r in 0..4 {
+                for c in 0..4 {
+                    if shape(self.piece_type, self.piece_rot, r, c) {
+                        tet_draw_block(
+                            cr,
+                            ox + (self.piece_x + c as i32) as f32 * block,
+                            oy + (self.piece_y + r as i32) as f32 * block,
+                            block,
+                            tet_color_role(self.piece_type),
+                            false,
+                        );
+                    }
+                }
+            }
+        }
 
-    // Hold piece box (Left side)
-    let hold_x = ox - side_box_size - block;
-    let hold_y = oy + block;
-    if hold_x >= 4.0 {
+        // Next piece box (Right side)
+        let side_box_size = block * 4.0;
+        let next_x = ox + board_w + block;
+        let next_y = oy + block;
         cr.set_source_rgb(block_r, block_g, block_b);
-        cr.rectangle(hold_x as f64, hold_y as f64, side_box_size as f64, side_box_size as f64);
+        cr.rectangle(next_x as f64, next_y as f64, side_box_size as f64, side_box_size as f64);
         let _ = cr.fill();
         cr.set_source_rgb(border_r, border_g, border_b);
-        cr.rectangle(hold_x as f64, hold_y as f64, side_box_size as f64, side_box_size as f64);
+        cr.rectangle(next_x as f64, next_y as f64, side_box_size as f64, side_box_size as f64);
         let _ = cr.stroke();
 
-        if g.hold_piece > 0 {
-            draw_side_piece(cr, g.hold_piece, hold_x, hold_y, block);
+        if self.next_piece > 0 {
+            draw_side_piece(cr, self.next_piece, next_x, next_y, block);
+        }
+
+        // Hold piece box (Left side)
+        let hold_x = ox - side_box_size - block;
+        let hold_y = oy + block;
+        if hold_x >= 4.0 {
+            cr.set_source_rgb(block_r, block_g, block_b);
+            cr.rectangle(hold_x as f64, hold_y as f64, side_box_size as f64, side_box_size as f64);
+            let _ = cr.fill();
+            cr.set_source_rgb(border_r, border_g, border_b);
+            cr.rectangle(hold_x as f64, hold_y as f64, side_box_size as f64, side_box_size as f64);
+            let _ = cr.stroke();
+
+            if self.hold_piece > 0 {
+                draw_side_piece(cr, self.hold_piece, hold_x, hold_y, block);
+            }
         }
     }
 }
 
-fn on_tet_key_press(tab: &TetrisTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    use glib::Propagation::{Proceed, Stop};
-    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
-    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
-        return Proceed; // Never swallow Ctrl+Q
-    }
-
-    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, AppEvent::CloseTab);
-        return Stop;
-    }
-
-    let mut game = tab.game.borrow_mut();
-    let g = &mut *game;
-    let is = |keys: &[gdk::Key]| keys.contains(&keyval);
-    let playing = !g.paused && !g.game_over;
-    if is(&[gdk::Key::Left, gdk::Key::h, gdk::Key::a, gdk::Key::A]) {
-        if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x - 1, g.piece_y) {
-            g.piece_x -= 1;
-            tab.area.queue_draw();
+impl TetrisTab {
+    fn on_key_press(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use glib::Propagation::{Proceed, Stop};
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+        if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+            return Proceed; // Never swallow Ctrl+Q
         }
-        Stop
-    } else if is(&[gdk::Key::Right, gdk::Key::l, gdk::Key::d, gdk::Key::D]) {
-        if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x + 1, g.piece_y) {
-            g.piece_x += 1;
-            tab.area.queue_draw();
+
+        if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+            app_emit(self.app, AppEvent::CloseTab);
+            return Stop;
         }
-        Stop
-    } else if is(&[gdk::Key::Up, gdk::Key::k, gdk::Key::w, gdk::Key::W]) {
-        if playing {
-            let new_rot = (g.piece_rot + 1) % 4;
-            // Try wall kicks: 0, -1, +1, -2, +2
-            for kick in [0, -1, 1, -2, 2] {
-                if g.fits(g.piece_type, new_rot, g.piece_x + kick, g.piece_y) {
-                    g.piece_rot = new_rot;
-                    g.piece_x += kick;
-                    tab.area.queue_draw();
-                    break;
+
+        let mut game = self.game.borrow_mut();
+        let g = &mut *game;
+        let is = |keys: &[gdk::Key]| keys.contains(&keyval);
+        let playing = !g.paused && !g.game_over;
+        if is(&[gdk::Key::Left, gdk::Key::h, gdk::Key::a, gdk::Key::A]) {
+            if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x - 1, g.piece_y) {
+                g.piece_x -= 1;
+                self.area.queue_draw();
+            }
+            Stop
+        } else if is(&[gdk::Key::Right, gdk::Key::l, gdk::Key::d, gdk::Key::D]) {
+            if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x + 1, g.piece_y) {
+                g.piece_x += 1;
+                self.area.queue_draw();
+            }
+            Stop
+        } else if is(&[gdk::Key::Up, gdk::Key::k, gdk::Key::w, gdk::Key::W]) {
+            if playing {
+                let new_rot = (g.piece_rot + 1) % 4;
+                // Try wall kicks: 0, -1, +1, -2, +2
+                for kick in [0, -1, 1, -2, 2] {
+                    if g.fits(g.piece_type, new_rot, g.piece_x + kick, g.piece_y) {
+                        g.piece_rot = new_rot;
+                        g.piece_x += kick;
+                        self.area.queue_draw();
+                        break;
+                    }
                 }
             }
-        }
-        Stop
-    } else if is(&[gdk::Key::Down, gdk::Key::j, gdk::Key::s, gdk::Key::S]) {
-        if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x, g.piece_y + 1) {
-            g.piece_y += 1;
-            g.score += 1;
-            tab.area.queue_draw();
-        }
-        Stop
-    } else if keyval == gdk::Key::space {
-        if playing {
-            let gy = g.ghost_y();
-            g.score += (gy - g.piece_y) * 2;
-            g.piece_y = gy;
-            g.lock_piece();
-            tab.area.queue_draw();
-        }
-        Stop
-    } else if is(&[gdk::Key::c, gdk::Key::C, gdk::Key::Shift_L, gdk::Key::Shift_R]) {
-        if playing && g.can_hold {
-            if g.hold_piece == 0 {
-                g.hold_piece = g.piece_type;
-                g.spawn_piece();
-            } else {
-                std::mem::swap(&mut g.piece_type, &mut g.hold_piece);
-                g.piece_rot = 0;
-                g.piece_x = (TET_COLS as i32 - 4) / 2;
-                g.piece_y = 0;
+            Stop
+        } else if is(&[gdk::Key::Down, gdk::Key::j, gdk::Key::s, gdk::Key::S]) {
+            if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x, g.piece_y + 1) {
+                g.piece_y += 1;
+                g.score += 1;
+                self.area.queue_draw();
             }
-            g.can_hold = false;
-            tab.area.queue_draw();
+            Stop
+        } else if keyval == gdk::Key::space {
+            if playing {
+                let gy = g.ghost_y();
+                g.score += (gy - g.piece_y) * 2;
+                g.piece_y = gy;
+                g.lock_piece();
+                self.area.queue_draw();
+            }
+            Stop
+        } else if is(&[gdk::Key::c, gdk::Key::C, gdk::Key::Shift_L, gdk::Key::Shift_R]) {
+            if playing && g.can_hold {
+                if g.hold_piece == 0 {
+                    g.hold_piece = g.piece_type;
+                    g.spawn_piece();
+                } else {
+                    std::mem::swap(&mut g.piece_type, &mut g.hold_piece);
+                    g.piece_rot = 0;
+                    g.piece_x = (TET_COLS as i32 - 4) / 2;
+                    g.piece_y = 0;
+                }
+                g.can_hold = false;
+                self.area.queue_draw();
+            }
+            Stop
+        } else if is(&[gdk::Key::p, gdk::Key::P]) {
+            g.paused = !g.paused;
+            Stop
+        } else if is(&[gdk::Key::r, gdk::Key::R]) {
+            g.init_game();
+            Stop
+        } else {
+            Proceed
         }
-        Stop
-    } else if is(&[gdk::Key::p, gdk::Key::P]) {
-        g.paused = !g.paused;
-        Stop
-    } else if is(&[gdk::Key::r, gdk::Key::R]) {
-        g.init_game();
-        Stop
-    } else {
-        Proceed
     }
 }
 
@@ -603,14 +618,14 @@ pub fn game_tetris_create_tab(app: App) -> gtk::Widget {
     let w = weak.clone();
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(tab) = w.upgrade() {
-            tet_draw_func(&tab.game.borrow(), cr, width, height);
+            tab.game.borrow().draw(cr, width, height);
         }
     });
 
     let key_ctrl = gtk::EventControllerKey::new();
     let w = weak.clone();
     key_ctrl.connect_key_pressed(move |_, keyval, _, state| match w.upgrade() {
-        Some(tab) => on_tet_key_press(&tab, keyval, state),
+        Some(tab) => tab.on_key_press(keyval, state),
         None => glib::Propagation::Proceed,
     });
     area.add_controller(key_ctrl);
@@ -627,7 +642,7 @@ pub fn game_tetris_create_tab(app: App) -> gtk::Widget {
     // Removed with the tab (its Drop): the callback never stops it
     let timer = glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
         if let Some(tab) = weak.upgrade() {
-            tet_tick(&tab);
+            tab.tick();
         }
         glib::ControlFlow::Continue
     });

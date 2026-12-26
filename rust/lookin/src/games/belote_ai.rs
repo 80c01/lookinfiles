@@ -16,14 +16,16 @@ const WORLDS: usize = 60;
 /// -20 to 60 over some 9000 deals against one another)
 const TAKE_FROM: i32 = 5;
 
-/// The player in turn acts, or the complete trick is taken away; false when
-/// the deal is over
-pub fn step(b: &mut Belote) -> bool {
-    match b.phase {
-        Phase::Bidding => b.bid(choose_bid(b)),
-        Phase::Playing => b.play(choose_card(b)),
-        Phase::TrickEnd => b.collect(),
-        Phase::Over => false,
+impl Belote {
+    /// The player in turn acts, or the complete trick is taken away; false when
+    /// the deal is over
+    pub fn step(&mut self) -> bool {
+        match self.phase {
+            Phase::Bidding => self.bid(self.choose_bid()),
+            Phase::Playing => self.play(self.choose_card()),
+            Phase::TrickEnd => self.collect(),
+            Phase::Over => false,
+        }
     }
 }
 
@@ -265,44 +267,46 @@ fn cost(c: Card, trump: u8) -> i32 {
     points(c, trump) * 4 + i32::from(power(c, trump)) + if suit(c) == trump { 12 } else { 0 }
 }
 
-/// The same draws for the same cards: a decision depends on nothing else
-fn rand_for(b: &Belote) -> GameRand {
-    GameRand::new(set_of(&b.hands[b.turn]).wrapping_mul(31).wrapping_add(b.passes as u32))
-}
-
-/// The suit the player in turn takes with, or None
-pub fn choose_bid(b: &Belote) -> Option<u8> {
-    let view = View::of_bid(b);
-    let mut rand = rand_for(b);
-    let mine = set_of(&b.hands[b.turn]) | bit(b.turned);
-    let mut suits: Vec<(i32, u8)> = b.takeable().into_iter().map(|s| (0, s)).collect();
-    for _ in 0..WORLDS {
-        let mut hands = view.deal(&mut rand);
-        hands[b.turn] |= mine;
-        for (total, s) in &mut suits {
-            *total += World::of_bid(b, hands, *s).finish(side(b.turn));
-        }
+impl Belote {
+    /// The same draws for the same cards: a decision depends on nothing else
+    fn rand_for(&self) -> GameRand {
+        GameRand::new(set_of(&self.hands[self.turn]).wrapping_mul(31).wrapping_add(self.passes as u32))
     }
-    suits.into_iter().max().filter(|&(total, _)| total >= TAKE_FROM * WORLDS as i32).map(|(_, s)| s)
-}
 
-/// The card the player in turn plays
-pub fn choose_card(b: &Belote) -> Card {
-    let me = b.turn;
-    let mut cards: Vec<(i32, Card)> = cards_of(b.legal()).map(|c| (0, c)).collect();
-    if cards.len() > 1 {
-        let view = View::of_play(b);
-        let mut rand = rand_for(b);
+    /// The suit the player in turn takes with, or None
+    pub fn choose_bid(&self) -> Option<u8> {
+        let view = View::of_bid(self);
+        let mut rand = self.rand_for();
+        let mine = set_of(&self.hands[self.turn]) | bit(self.turned);
+        let mut suits: Vec<(i32, u8)> = self.takeable().into_iter().map(|s| (0, s)).collect();
         for _ in 0..WORLDS {
             let mut hands = view.deal(&mut rand);
-            hands[me] = set_of(&b.hands[me]);
-            let world = World::of_play(b, hands);
-            for (total, c) in &mut cards {
-                let mut w = world.clone();
-                w.play(*c);
-                *total += w.finish(side(me));
+            hands[self.turn] |= mine;
+            for (total, s) in &mut suits {
+                *total += World::of_bid(self, hands, *s).finish(side(self.turn));
             }
         }
+        suits.into_iter().max().filter(|&(total, _)| total >= TAKE_FROM * WORLDS as i32).map(|(_, s)| s)
     }
-    cards.into_iter().max_by_key(|&(total, c)| (total, -cost(c, b.trump))).map_or(0, |(_, c)| c)
+
+    /// The card the player in turn plays
+    pub fn choose_card(&self) -> Card {
+        let me = self.turn;
+        let mut cards: Vec<(i32, Card)> = cards_of(self.legal()).map(|c| (0, c)).collect();
+        if cards.len() > 1 {
+            let view = View::of_play(self);
+            let mut rand = self.rand_for();
+            for _ in 0..WORLDS {
+                let mut hands = view.deal(&mut rand);
+                hands[me] = set_of(&self.hands[me]);
+                let world = World::of_play(self, hands);
+                for (total, c) in &mut cards {
+                    let mut w = world.clone();
+                    w.play(*c);
+                    *total += w.finish(side(me));
+                }
+            }
+        }
+        cards.into_iter().max_by_key(|&(total, c)| (total, -cost(c, self.trump))).map_or(0, |(_, c)| c)
+    }
 }

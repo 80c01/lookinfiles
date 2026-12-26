@@ -15,7 +15,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::games::game_rand::game_rand;
-use crate::games::solitaire_deal::{find_deal, Level};
+use crate::games::solitaire_deal::Level;
 use crate::games::solitaire_win::{Place, WinShow};
 use crate::gtk_glue::set_rust_data;
 use crate::theme::fonts::FontRole;
@@ -161,8 +161,10 @@ fn bj_calc_hand(hand: &[Card]) -> i32 {
     sum
 }
 
-fn is_red(c: &Card) -> bool {
-    c.suit == 1 || c.suit == 2
+impl Card {
+    fn is_red(&self) -> bool {
+        self.suit == 1 || self.suit == 2
+    }
 }
 
 impl CardsGame {
@@ -265,7 +267,7 @@ impl CardsGame {
         match self.sol_level {
             None => init_deck_52(&mut self.sol_deck),
             Some(level) => {
-                let deck = find_deal(level, crand() as u32);
+                let deck = level.find_deal(crand() as u32);
                 self.sol_deck =
                     deck.map(|c| Card { suit: i32::from(c / 13), rank: i32::from(c % 13) + 1, face_up: false });
             }
@@ -476,7 +478,7 @@ fn draw_playing_card(cr: &cairo::Context, x: f32, y: f32, w: f32, h: f32, c: &Ca
     let _ = cr.stroke();
 
     // Suit and rank colours: hearts and diamonds red, spades and clubs dark
-    let role = if is_red(c) { PAL_ICON_RED } else { PAL_ANSI_BLACK };
+    let role = if c.is_red() { PAL_ICON_RED } else { PAL_ANSI_BLACK };
     let (tr, tg, tb) = palette_rgb(role as i32);
     cr.set_source_rgb(tr, tg, tb);
 
@@ -531,131 +533,133 @@ fn draw_win_banner(cr: &cairo::Context, width: i32, height: i32) {
     }
 }
 
-fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: i32, height: i32) {
-    // Green felt table background
-    cr.set_source_rgb(0.12, 0.42, 0.22);
-    let _ = cr.paint();
+impl CardsGame {
+    fn draw(&self, cr: &cairo::Context, width: i32, height: i32) {
+        // Green felt table background
+        cr.set_source_rgb(0.12, 0.42, 0.22);
+        let _ = cr.paint();
 
-    match g.kind {
-        Subgame::Blackjack => {
-            let cw = 75.0f32;
-            let ch = 105.0f32;
+        match self.kind {
+            Subgame::Blackjack => {
+                let cw = 75.0f32;
+                let ch = 105.0f32;
 
-            // Dealer zone
-            for (i, c) in g.bj_dealer[..g.bj_dealer_count].iter().enumerate() {
-                draw_playing_card(cr, 180.0 + i as f32 * 85.0, 60.0, cw, ch, c, false);
+                // Dealer zone
+                for (i, c) in self.bj_dealer[..self.bj_dealer_count].iter().enumerate() {
+                    draw_playing_card(cr, 180.0 + i as f32 * 85.0, 60.0, cw, ch, c, false);
+                }
+
+                // Player zone
+                for (i, c) in self.bj_player[..self.bj_player_count].iter().enumerate() {
+                    draw_playing_card(cr, 180.0 + i as f32 * 85.0, 220.0, cw, ch, c, false);
+                }
+
+                // Status and chips banner
+                let layout = pangocairo::functions::create_layout(cr);
+                let mut fd = pango::FontDescription::from_string(&FontRole::Ui.family());
+                fd.set_size(14 * pango::SCALE);
+                layout.set_font_description(Some(&fd));
+
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+                let dealer = if self.bj_dealer_revealed {
+                    bj_calc_hand(&self.bj_dealer[..self.bj_dealer_count]).to_string()
+                } else {
+                    "?".to_string()
+                };
+                show_text(cr, &layout, &format!("Dealer's Hand ({dealer})"), 40.0, 60.0);
+
+                show_text(
+                    cr,
+                    &layout,
+                    &format!(
+                        "Your Hand ({})\nChips: ${}\nBet: ${}",
+                        bj_calc_hand(&self.bj_player[..self.bj_player_count]),
+                        self.bj_chips,
+                        self.bj_bet
+                    ),
+                    40.0,
+                    220.0,
+                );
+
+                // Action buttons area at the bottom
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.3);
+                cr.rectangle(40.0, 360.0, (width as f32 - 80.0) as f64, 50.0);
+                let _ = cr.fill();
+
+                cr.set_source_rgb(1.0, 0.9, 0.3);
+                show_text(cr, &layout, self.bj_status, 60.0, 375.0);
             }
+            Subgame::Solitaire => {
+                let cw = 65.0f32;
+                let ch = 90.0f32;
 
-            // Player zone
-            for (i, c) in g.bj_player[..g.bj_player_count].iter().enumerate() {
-                draw_playing_card(cr, 180.0 + i as f32 * 85.0, 220.0, cw, ch, c, false);
-            }
+                // Foundations top right
+                for (i, f) in self.sol_foundations.iter().enumerate() {
+                    let fx = width as f32 - 360.0 + i as f32 * 85.0;
+                    cr.set_source_rgba(0.0, 0.0, 0.0, 0.25);
+                    cr.rectangle(fx as f64, 20.0, cw as f64, ch as f64);
+                    let _ = cr.fill();
+                    // Those that have left it once the game is won
+                    let count = self.sol_win.as_ref().map_or(f.count, |win| win.left(i));
+                    if count > 0 {
+                        draw_playing_card(cr, fx, 20.0, cw, ch, &f.cards[count - 1], false);
+                    }
+                }
 
-            // Status and chips banner
-            let layout = pangocairo::functions::create_layout(cr);
-            let mut fd = pango::FontDescription::from_string(&FontRole::Ui.family());
-            fd.set_size(14 * pango::SCALE);
-            layout.set_font_description(Some(&fd));
-
-            cr.set_source_rgb(1.0, 1.0, 1.0);
-            let dealer = if g.bj_dealer_revealed {
-                bj_calc_hand(&g.bj_dealer[..g.bj_dealer_count]).to_string()
-            } else {
-                "?".to_string()
-            };
-            show_text(cr, &layout, &format!("Dealer's Hand ({dealer})"), 40.0, 60.0);
-
-            show_text(
-                cr,
-                &layout,
-                &format!(
-                    "Your Hand ({})\nChips: ${}\nBet: ${}",
-                    bj_calc_hand(&g.bj_player[..g.bj_player_count]),
-                    g.bj_chips,
-                    g.bj_bet
-                ),
-                40.0,
-                220.0,
-            );
-
-            // Action buttons area at the bottom
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.3);
-            cr.rectangle(40.0, 360.0, (width as f32 - 80.0) as f64, 50.0);
-            let _ = cr.fill();
-
-            cr.set_source_rgb(1.0, 0.9, 0.3);
-            show_text(cr, &layout, g.bj_status, 60.0, 375.0);
-        }
-        Subgame::Solitaire => {
-            let cw = 65.0f32;
-            let ch = 90.0f32;
-
-            // Foundations top right
-            for (i, f) in g.sol_foundations.iter().enumerate() {
-                let fx = width as f32 - 360.0 + i as f32 * 85.0;
+                // Stock and waste top left
                 cr.set_source_rgba(0.0, 0.0, 0.0, 0.25);
-                cr.rectangle(fx as f64, 20.0, cw as f64, ch as f64);
+                cr.rectangle(40.0, 20.0, cw as f64, ch as f64);
                 let _ = cr.fill();
-                // Those that have left it once the game is won
-                let count = g.sol_win.as_ref().map_or(f.count, |win| win.left(i));
-                if count > 0 {
-                    draw_playing_card(cr, fx, 20.0, cw, ch, &f.cards[count - 1], false);
+                if self.sol_stock.count > 0 {
+                    draw_playing_card(cr, 40.0, 20.0, cw, ch, self.sol_stock.top(), false);
+                }
+
+                // Filled with the source left by the stock
+                cr.rectangle(125.0, 20.0, cw as f64, ch as f64);
+                let _ = cr.fill();
+                if self.sol_waste.count > 0 {
+                    draw_playing_card(cr, 125.0, 20.0, cw, ch, self.sol_waste.top(), self.sol_sel_pile == 7);
+                }
+
+                // Tableau (7 columns)
+                for (col, pile) in self.sol_tableau.iter().enumerate() {
+                    let tx = 40.0f32 + col as f32 * 85.0;
+                    let ty = 140.0f32;
+                    cr.set_source_rgba(0.0, 0.0, 0.0, 0.2);
+                    cr.rectangle(tx as f64, ty as f64, cw as f64, ch as f64);
+                    let _ = cr.fill();
+
+                    for (r, c) in pile.cards[..pile.count].iter().enumerate() {
+                        let sel = self.sol_sel_pile == col as i32 && r as i32 >= self.sol_sel_idx;
+                        draw_playing_card(cr, tx, ty + r as f32 * 22.0, cw, ch, c, sel);
+                    }
+                }
+
+                if let Some(win) = &self.sol_win {
+                    win.paint(cr);
+                    draw_win_banner(cr, width, height);
                 }
             }
+            Subgame::Memory => {
+                // 4x4 grid
+                let cw = 75.0f32;
+                let ch = 105.0f32;
+                let ox = (width as f32 - 4.0 * 90.0) * 0.5;
+                let oy = 50.0f32;
 
-            // Stock and waste top left
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.25);
-            cr.rectangle(40.0, 20.0, cw as f64, ch as f64);
-            let _ = cr.fill();
-            if g.sol_stock.count > 0 {
-                draw_playing_card(cr, 40.0, 20.0, cw, ch, g.sol_stock.top(), false);
-            }
-
-            // Filled with the source left by the stock
-            cr.rectangle(125.0, 20.0, cw as f64, ch as f64);
-            let _ = cr.fill();
-            if g.sol_waste.count > 0 {
-                draw_playing_card(cr, 125.0, 20.0, cw, ch, g.sol_waste.top(), g.sol_sel_pile == 7);
-            }
-
-            // Tableau (7 columns)
-            for (col, pile) in g.sol_tableau.iter().enumerate() {
-                let tx = 40.0f32 + col as f32 * 85.0;
-                let ty = 140.0f32;
-                cr.set_source_rgba(0.0, 0.0, 0.0, 0.2);
-                cr.rectangle(tx as f64, ty as f64, cw as f64, ch as f64);
-                let _ = cr.fill();
-
-                for (r, c) in pile.cards[..pile.count].iter().enumerate() {
-                    let sel = g.sol_sel_pile == col as i32 && r as i32 >= g.sol_sel_idx;
-                    draw_playing_card(cr, tx, ty + r as f32 * 22.0, cw, ch, c, sel);
+                for i in 0..16 {
+                    let cx = ox + (i % 4) as f32 * 90.0;
+                    let cy = oy + (i / 4) as f32 * 115.0;
+                    let mut card = self.mem_cards[i];
+                    card.face_up = self.mem_matched[i]
+                        || i as i32 == self.mem_first_flipped
+                        || i as i32 == self.mem_second_flipped;
+                    draw_playing_card(cr, cx, cy, cw, ch, &card, false);
                 }
-            }
-
-            if let Some(win) = &g.sol_win {
-                win.paint(cr);
-                draw_win_banner(cr, width, height);
-            }
-        }
-        Subgame::Memory => {
-            // 4x4 grid
-            let cw = 75.0f32;
-            let ch = 105.0f32;
-            let ox = (width as f32 - 4.0 * 90.0) * 0.5;
-            let oy = 50.0f32;
-
-            for i in 0..16 {
-                let cx = ox + (i % 4) as f32 * 90.0;
-                let cy = oy + (i / 4) as f32 * 115.0;
-                let mut card = g.mem_cards[i];
-                card.face_up = g.mem_matched[i] || i as i32 == g.mem_first_flipped || i as i32 == g.mem_second_flipped;
-                draw_playing_card(cr, cx, cy, cw, ch, &card, false);
             }
         }
     }
-}
 
-impl CardsGame {
     /// A click on the Solitaire table
     fn sol_click(&mut self, n_press: i32, x: f64, y: f64, width: i32) -> bool {
         let cw = 65.0f32;
@@ -727,7 +731,7 @@ impl CardsGame {
                     src.rank == 13 // King on an empty space
                 } else {
                     let dst = self.sol_tableau[col].top();
-                    is_red(&src) != is_red(dst) && dst.rank == src.rank + 1
+                    src.is_red() != dst.is_red() && dst.rank == src.rank + 1
                 };
 
                 if valid {
@@ -824,62 +828,64 @@ struct CardsTab {
     game: Rc<RefCell<CardsGame>>,
 }
 
-fn on_cards_click(tab: &CardsTab, n_press: i32, x: f64, y: f64) {
-    tab.area.grab_focus();
-    let width = tab.area.width();
-    let mut g = tab.game.borrow_mut();
-    let redraw = match g.kind {
-        Subgame::Blackjack => {
-            // The action buttons at the bottom
-            if (360.0..=410.0).contains(&y) {
-                // Deal / Hit / Stand
-                if x < 150.0 {
-                    g.bj_deal();
-                } else if x < 260.0 {
-                    g.bj_hit();
-                } else if x < 370.0 {
-                    g.bj_stand();
+impl CardsTab {
+    fn on_click(&self, n_press: i32, x: f64, y: f64) {
+        self.area.grab_focus();
+        let width = self.area.width();
+        let mut g = self.game.borrow_mut();
+        let redraw = match g.kind {
+            Subgame::Blackjack => {
+                // The action buttons at the bottom
+                if (360.0..=410.0).contains(&y) {
+                    // Deal / Hit / Stand
+                    if x < 150.0 {
+                        g.bj_deal();
+                    } else if x < 260.0 {
+                        g.bj_hit();
+                    } else if x < 370.0 {
+                        g.bj_stand();
+                    }
+                    true
+                } else {
+                    false
                 }
-                true
-            } else {
-                false
+            }
+            Subgame::Solitaire if g.sol_win.is_some() => false,
+            Subgame::Solitaire => g.sol_move(|g| g.sol_click(n_press, x, y, width)),
+            Subgame::Memory => g.mem_click(x, y, width),
+        };
+        drop(g);
+        if redraw {
+            self.on_changed();
+        }
+    }
+
+    /// Show the game after a move: the table, its title, Undo, and the end of a
+    /// Solitaire game just won
+    fn on_changed(&self) {
+        let mut g = self.game.borrow_mut();
+        if g.sol_won() && g.sol_win.is_none() {
+            let animated = self.area.settings().is_gtk_enable_animations();
+            g.sol_win = Some(WinShow::new(crand() as u32, animated));
+            if animated {
+                self.area.add_tick_callback(glib::clone!(
+                    #[weak(rename_to = game)]
+                    self.game,
+                    #[upgrade_or]
+                    glib::ControlFlow::Break,
+                    move |area, clock| win_tick(&game, area, clock.frame_time())
+                ));
             }
         }
-        Subgame::Solitaire if g.sol_win.is_some() => false,
-        Subgame::Solitaire => g.sol_move(|g| g.sol_click(n_press, x, y, width)),
-        Subgame::Memory => g.mem_click(x, y, width),
-    };
-    drop(g);
-    if redraw {
-        cards_changed(tab);
-    }
-}
-
-/// Show the game after a move: the table, its title, Undo, and the end of a
-/// Solitaire game just won
-fn cards_changed(tab: &CardsTab) {
-    let mut g = tab.game.borrow_mut();
-    if g.sol_won() && g.sol_win.is_none() {
-        let animated = tab.area.settings().is_gtk_enable_animations();
-        g.sol_win = Some(WinShow::new(crand() as u32, animated));
-        if animated {
-            tab.area.add_tick_callback(glib::clone!(
-                #[weak(rename_to = game)]
-                tab.game,
-                #[upgrade_or]
-                glib::ControlFlow::Break,
-                move |area, clock| win_tick(&game, area, clock.frame_time())
-            ));
+        let title = g.kind.title();
+        if g.kind == Subgame::Solitaire && g.sol_win.is_some() {
+            self.subgame_label.set_text(&format!("{title} - You win!"));
+        } else {
+            self.subgame_label.set_text(title);
         }
+        self.sol_undo.set_sensitive(!g.sol_history.is_empty());
+        self.area.queue_draw();
     }
-    let title = subgame_title(g.kind);
-    if g.kind == Subgame::Solitaire && g.sol_win.is_some() {
-        tab.subgame_label.set_text(&format!("{title} - You win!"));
-    } else {
-        tab.subgame_label.set_text(title);
-    }
-    tab.sol_undo.set_sensitive(!g.sol_history.is_empty());
-    tab.area.queue_draw();
 }
 
 /// A frame of the end of a game that is won
@@ -899,50 +905,56 @@ fn win_tick(game: &RefCell<CardsGame>, area: &gtk::DrawingArea, now: i64) -> gli
     glib::ControlFlow::Continue
 }
 
-fn on_cards_key_press(tab: &CardsTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    use glib::Propagation::{Proceed, Stop};
-    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
-    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
-        return Proceed; // Never swallow Ctrl+Q
-    }
+impl CardsTab {
+    fn on_key_press(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use glib::Propagation::{Proceed, Stop};
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+        if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+            return Proceed; // Never swallow Ctrl+Q
+        }
 
-    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, AppEvent::CloseTab);
-        return Stop;
-    }
+        if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+            app_emit(self.app, AppEvent::CloseTab);
+            return Stop;
+        }
 
-    let is = |lower: gdk::Key, upper: gdk::Key| keyval == lower || keyval == upper;
-    let mut g = tab.game.borrow_mut();
-    let blackjack = g.kind == Subgame::Blackjack;
-    if is(gdk::Key::d, gdk::Key::D) {
-        if blackjack {
-            g.bj_deal();
+        let is = |lower: gdk::Key, upper: gdk::Key| keyval == lower || keyval == upper;
+        let mut g = self.game.borrow_mut();
+        let blackjack = g.kind == Subgame::Blackjack;
+        if is(gdk::Key::d, gdk::Key::D) {
+            if blackjack {
+                g.bj_deal();
+            }
+        } else if is(gdk::Key::h, gdk::Key::H) {
+            if blackjack {
+                g.bj_hit();
+            }
+        } else if is(gdk::Key::s, gdk::Key::S) {
+            if blackjack {
+                g.bj_stand();
+            }
+        } else if is(gdk::Key::r, gdk::Key::R) {
+            g.reset();
+        } else if g.kind == Subgame::Solitaire
+            && (is(gdk::Key::u, gdk::Key::U) || (ctrl && is(gdk::Key::z, gdk::Key::Z)))
+        {
+            g.sol_undo();
+        } else {
+            return Proceed;
         }
-    } else if is(gdk::Key::h, gdk::Key::H) {
-        if blackjack {
-            g.bj_hit();
-        }
-    } else if is(gdk::Key::s, gdk::Key::S) {
-        if blackjack {
-            g.bj_stand();
-        }
-    } else if is(gdk::Key::r, gdk::Key::R) {
-        g.reset();
-    } else if g.kind == Subgame::Solitaire && (is(gdk::Key::u, gdk::Key::U) || (ctrl && is(gdk::Key::z, gdk::Key::Z))) {
-        g.sol_undo();
-    } else {
-        return Proceed;
+        drop(g);
+        self.on_changed();
+        Stop
     }
-    drop(g);
-    cards_changed(tab);
-    Stop
 }
 
-fn subgame_title(kind: Subgame) -> &'static str {
-    match kind {
-        Subgame::Blackjack => "Game: Blackjack (21)",
-        Subgame::Solitaire => "Game: Klondike Solitaire",
-        Subgame::Memory => "Game: Memory Match",
+impl Subgame {
+    fn title(self) -> &'static str {
+        match self {
+            Subgame::Blackjack => "Game: Blackjack (21)",
+            Subgame::Solitaire => "Game: Klondike Solitaire",
+            Subgame::Memory => "Game: Memory Match",
+        }
     }
 }
 
@@ -958,38 +970,42 @@ fn cards_header_button(label: &str, tab: &Weak<CardsTab>, f: fn(&CardsTab)) -> g
     btn
 }
 
-fn on_cards_restart_clicked(tab: &CardsTab) {
-    tab.game.borrow_mut().reset();
-    cards_changed(tab);
-    tab.area.grab_focus();
-}
+impl CardsTab {
+    fn on_restart_clicked(&self) {
+        self.game.borrow_mut().reset();
+        self.on_changed();
+        self.area.grab_focus();
+    }
 
-/// The same Solitaire deal from its start (undone like a move)
-fn on_sol_restart_clicked(tab: &CardsTab) {
-    tab.game.borrow_mut().sol_move(CardsGame::sol_deal);
-    cards_changed(tab);
-    tab.area.grab_focus();
-}
+    /// The same Solitaire deal from its start (undone like a move)
+    fn on_sol_restart_clicked(&self) {
+        self.game.borrow_mut().sol_move(CardsGame::sol_deal);
+        self.on_changed();
+        self.area.grab_focus();
+    }
 
-fn on_sol_undo_clicked(tab: &CardsTab) {
-    tab.game.borrow_mut().sol_undo();
-    cards_changed(tab);
-    tab.area.grab_focus();
+    fn on_sol_undo_clicked(&self) {
+        self.game.borrow_mut().sol_undo();
+        self.on_changed();
+        self.area.grab_focus();
+    }
 }
 
 /// The Solitaire deals: a new game of the one chosen
 const SOL_LEVELS: [(&str, Option<Level>); 4] =
     [("Random", None), ("Easy", Some(Level::Easy)), ("Medium", Some(Level::Medium)), ("Hard", Some(Level::Hard))];
 
-fn on_sol_level_chosen(tab: &CardsTab, index: u32) {
-    let Some(&(_, level)) = SOL_LEVELS.get(index as usize) else { return };
-    let mut g = tab.game.borrow_mut();
-    g.sol_level = level;
-    g.sol_init();
-    drop(g);
-    cards_changed(tab);
-    tab.area.grab_focus();
-    save_sol_level(tab.app, index);
+impl CardsTab {
+    fn on_sol_level_chosen(&self, index: u32) {
+        let Some(&(_, level)) = SOL_LEVELS.get(index as usize) else { return };
+        let mut g = self.game.borrow_mut();
+        g.sol_level = level;
+        g.sol_init();
+        drop(g);
+        self.on_changed();
+        self.area.grab_focus();
+        save_sol_level(self.app, index);
+    }
 }
 
 /// Keep the deals chosen for the next Solitaire, this launch and the others
@@ -1012,12 +1028,12 @@ fn sol_bar_new(tab: &Weak<CardsTab>, chosen: u32) -> (gtk::Box, gtk::Button) {
     let weak = tab.clone();
     levels.connect_selected_notify(move |levels| {
         if let Some(tab) = weak.upgrade() {
-            on_sol_level_chosen(&tab, levels.selected());
+            tab.on_sol_level_chosen(levels.selected());
         }
     });
-    let undo = cards_header_button("Undo (U)", tab, on_sol_undo_clicked);
+    let undo = cards_header_button("Undo (U)", tab, CardsTab::on_sol_undo_clicked);
     undo.set_sensitive(false);
-    let restart = cards_header_button("Restart", tab, on_sol_restart_clicked);
+    let restart = cards_header_button("Restart", tab, CardsTab::on_sol_restart_clicked);
     restart.set_tooltip_text(Some("Play the same deal again from the start"));
     bar.append(&levels);
     bar.append(&undo);
@@ -1025,19 +1041,21 @@ fn sol_bar_new(tab: &Weak<CardsTab>, chosen: u32) -> (gtk::Box, gtk::Button) {
     (bar, undo)
 }
 
-fn on_subgame_btn_clicked(tab: &CardsTab) {
-    let kind = {
-        let mut g = tab.game.borrow_mut();
-        g.kind = match g.kind {
-            Subgame::Blackjack => Subgame::Solitaire,
-            Subgame::Solitaire => Subgame::Memory,
-            Subgame::Memory => Subgame::Blackjack,
+impl CardsTab {
+    fn on_subgame_btn_clicked(&self) {
+        let kind = {
+            let mut g = self.game.borrow_mut();
+            g.kind = match g.kind {
+                Subgame::Blackjack => Subgame::Solitaire,
+                Subgame::Solitaire => Subgame::Memory,
+                Subgame::Memory => Subgame::Blackjack,
+            };
+            g.kind
         };
-        g.kind
-    };
-    tab.sol_bar.set_visible(kind == Subgame::Solitaire);
-    cards_changed(tab);
-    tab.area.grab_focus();
+        self.sol_bar.set_visible(kind == Subgame::Solitaire);
+        self.on_changed();
+        self.area.grab_focus();
+    }
 }
 
 /// The card games tab (a floating widget), on `subgame` ("blackjack",
@@ -1099,7 +1117,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> gtk::Widget {
     title.set_use_markup(true);
     header.append(&title);
 
-    let subgame_label = gtk::Label::new(Some(subgame_title(kind)));
+    let subgame_label = gtk::Label::new(Some(kind.title()));
     subgame_label.set_hexpand(true);
     subgame_label.set_ellipsize(pango::EllipsizeMode::End);
     header.append(&subgame_label);
@@ -1119,15 +1137,15 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> gtk::Widget {
 
     // Before the others: they stay in place when it hides
     header.append(&tab.sol_bar);
-    header.append(&cards_header_button("Switch Card Game", &weak, on_subgame_btn_clicked));
-    header.append(&cards_header_button("New Game (R)", &weak, on_cards_restart_clicked));
+    header.append(&cards_header_button("Switch Card Game", &weak, CardsTab::on_subgame_btn_clicked));
+    header.append(&cards_header_button("New Game (R)", &weak, CardsTab::on_restart_clicked));
 
     bx.append(&header);
 
     let w = weak.clone();
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(tab) = w.upgrade() {
-            cards_draw_func(&tab.game.borrow(), cr, width, height);
+            tab.game.borrow().draw(cr, width, height);
         }
     });
 
@@ -1135,14 +1153,14 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> gtk::Widget {
     let w = weak.clone();
     click.connect_pressed(move |_, n_press, x, y| {
         if let Some(tab) = w.upgrade() {
-            on_cards_click(&tab, n_press, x, y);
+            tab.on_click(n_press, x, y);
         }
     });
     area.add_controller(click);
 
     let key_ctrl = gtk::EventControllerKey::new();
     key_ctrl.connect_key_pressed(move |_, keyval, _, state| match weak.upgrade() {
-        Some(tab) => on_cards_key_press(&tab, keyval, state),
+        Some(tab) => tab.on_key_press(keyval, state),
         None => glib::Propagation::Proceed,
     });
     area.add_controller(key_ctrl);

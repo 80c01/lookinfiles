@@ -207,34 +207,9 @@ impl ZorkGame {
         self.describe_room();
     }
 
-    fn execute_command(&mut self, input: &[u8]) {
-        // Trim whitespace (g_strstrip: the ASCII blanks, not the vertical tab)
-        let cmd = crate::glib::strip(input);
-        if cmd.is_empty() {
-            return;
-        }
-        let cmd = String::from_utf8_lossy(cmd);
-
-        // Print echo with prompt
-        self.print(&format!("> {cmd}"));
-
-        self.moves += 1;
-
-        // Lowercase for parser
-        let lower = cmd.to_ascii_lowercase();
-        let lower = lower.as_str();
-        let has = |w: &str| lower.contains(w);
-
-        // Grue death check
-        if self.is_dark_room() && lower != "turn on lamp" && lower != "light lantern" && lower != "turn on lantern" {
-            self.print("Oh no! You have walked into the dark without light and have been eaten by a grue!");
-            self.print("\n****  You have died  ****\nType 'restart' to try again.");
-            self.game_over = true;
-            return;
-        }
-
+    /// Move in a direction: false if the command is not one
+    fn navigate(&mut self, lower: &str) -> bool {
         let room = self.current_room;
-        // Navigation Commands
         if lower == "n" || lower == "north" {
             self.go(match room {
                 ROOM_WEST_OF_HOUSE => Some(ROOM_NORTH_OF_HOUSE),
@@ -301,25 +276,64 @@ impl ZorkGame {
             } else {
                 self.print("You can't go up here.");
             }
+        } else {
+            return false;
         }
-        // Look
-        else if lower == "look" || lower == "l" {
-            self.describe_room();
-        }
-        // Inventory
-        else if lower == "i" || lower == "inventory" {
-            self.print("You are carrying:");
-            let mut any = false;
-            for item in self.items.iter().filter(|i| i.location == -1) {
-                self.print(&format!("  A {}", item.name.unwrap_or("(null)")));
-                any = true;
+        true
+    }
+
+    /// Take the item of this name
+    fn take(&mut self, target: &str) {
+        let room = self.current_room;
+        let mut found = false;
+        for i in 0..MAX_ITEMS {
+            // An item without a name matches nothing
+            let Some(name) = self.items[i].name else { continue };
+            if !name.contains(target) {
+                continue;
             }
-            if !any {
-                self.print("  Nothing (your hands are empty).");
+            if self.items[i].location == room {
+                if self.items[i].takeable {
+                    self.items[i].location = -1;
+                    self.print(&format!("Taken: {name}."));
+                } else {
+                    self.print("That is too heavy or securely attached to move.");
+                }
+                found = true;
+                break;
+            } else if self.items[i].location == -1 {
+                self.print("You already have that in your inventory.");
+                found = true;
+                break;
             }
         }
-        // Open Window / Mailbox / Trapdoor
-        else if has("open window") {
+        if !found {
+            self.print("You don't see that here.");
+        }
+    }
+
+    /// Start again from the beginning
+    fn restart(&mut self) {
+        self.current_room = ROOM_WEST_OF_HOUSE;
+        self.score = 0;
+        self.moves = 0;
+        self.lantern_lit = false;
+        self.rug_moved = false;
+        self.trapdoor_open = false;
+        self.mailbox_open = false;
+        self.window_open = false;
+        self.troll_alive = true;
+        self.game_over = false;
+        self.init_items();
+        self.print("\n=== RESTARTING ZORK ===\n");
+        self.describe_room();
+    }
+
+    /// Open or move a thing of the house: false if the command is not that
+    fn open(&mut self, lower: &str) -> bool {
+        let room = self.current_room;
+        let has = |w: &str| lower.contains(w);
+        if has("open window") {
             if room == ROOM_BEHIND_HOUSE || room == ROOM_KITCHEN {
                 self.window_open = true;
                 self.print("With great effort, you pry open the small kitchen window.");
@@ -348,6 +362,61 @@ impl ZorkGame {
             } else {
                 self.print("There is no rug here.");
             }
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn execute_command(&mut self, input: &[u8]) {
+        // Trim whitespace (g_strstrip: the ASCII blanks, not the vertical tab)
+        let cmd = crate::glib::strip(input);
+        if cmd.is_empty() {
+            return;
+        }
+        let cmd = String::from_utf8_lossy(cmd);
+
+        // Print echo with prompt
+        self.print(&format!("> {cmd}"));
+
+        self.moves += 1;
+
+        // Lowercase for parser
+        let lower = cmd.to_ascii_lowercase();
+        let lower = lower.as_str();
+        let has = |w: &str| lower.contains(w);
+
+        // Grue death check
+        if self.is_dark_room() && lower != "turn on lamp" && lower != "light lantern" && lower != "turn on lantern" {
+            self.print("Oh no! You have walked into the dark without light and have been eaten by a grue!");
+            self.print("\n****  You have died  ****\nType 'restart' to try again.");
+            self.game_over = true;
+            return;
+        }
+
+        let room = self.current_room;
+        if self.navigate(lower) {
+            // moved, or told why not
+        }
+        // Look
+        else if lower == "look" || lower == "l" {
+            self.describe_room();
+        }
+        // Inventory
+        else if lower == "i" || lower == "inventory" {
+            self.print("You are carrying:");
+            let mut any = false;
+            for item in self.items.iter().filter(|i| i.location == -1) {
+                self.print(&format!("  A {}", item.name.unwrap_or("(null)")));
+                any = true;
+            }
+            if !any {
+                self.print("  Nothing (your hands are empty).");
+            }
+        }
+        // Open Window / Mailbox / Trapdoor
+        else if self.open(lower) {
+            // done, or told why not
         }
         // Light / Lantern
         else if has("light") || has("turn on") {
@@ -389,31 +458,7 @@ impl ZorkGame {
         // Take / Get
         else if lower.starts_with("take ") || lower.starts_with("get ") {
             let target = lower.strip_prefix("take ").unwrap_or_else(|| &lower[4..]);
-            let mut found = false;
-            for i in 0..MAX_ITEMS {
-                // An item without a name matches nothing
-                let Some(name) = self.items[i].name else { continue };
-                if !name.contains(target) {
-                    continue;
-                }
-                if self.items[i].location == room {
-                    if self.items[i].takeable {
-                        self.items[i].location = -1;
-                        self.print(&format!("Taken: {name}."));
-                    } else {
-                        self.print("That is too heavy or securely attached to move.");
-                    }
-                    found = true;
-                    break;
-                } else if self.items[i].location == -1 {
-                    self.print("You already have that in your inventory.");
-                    found = true;
-                    break;
-                }
-            }
-            if !found {
-                self.print("You don't see that here.");
-            }
+            self.take(target);
         }
         // Put treasure in trophy case
         else if has("put") && has("case") {
@@ -453,19 +498,7 @@ impl ZorkGame {
         }
         // Restart
         else if lower == "restart" {
-            self.current_room = ROOM_WEST_OF_HOUSE;
-            self.score = 0;
-            self.moves = 0;
-            self.lantern_lit = false;
-            self.rug_moved = false;
-            self.trapdoor_open = false;
-            self.mailbox_open = false;
-            self.window_open = false;
-            self.troll_alive = true;
-            self.game_over = false;
-            self.init_items();
-            self.print("\n=== RESTARTING ZORK ===\n");
-            self.describe_room();
+            self.restart();
         } else {
             self.print("I don't understand that command. Type 'help' for ideas.");
         }

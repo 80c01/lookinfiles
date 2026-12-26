@@ -7,23 +7,25 @@
 
 use crate::games::tarot::*;
 
-/// The player in turn acts, or the complete trick is taken away; false when
-/// the deal is over
-pub fn step(t: &mut Tarot) -> bool {
-    match t.phase {
-        Phase::Bidding => {
-            let wanted = choose_bid(&t.hands[t.turn], t.players);
-            let bid = wanted.filter(|&b| t.highest_bid().is_none_or(|h| b > h));
-            t.bid(bid)
+impl Tarot {
+    /// The player in turn acts, or the complete trick is taken away; false when
+    /// the deal is over
+    pub fn step(&mut self) -> bool {
+        match self.phase {
+            Phase::Bidding => {
+                let wanted = choose_bid(&self.hands[self.turn], self.players);
+                let bid = wanted.filter(|&b| self.highest_bid().is_none_or(|h| b > h));
+                self.bid(bid)
+            }
+            Phase::Calling => self.call(self.choose_call()),
+            Phase::Discarding => self.discard(&self.choose_discard()),
+            Phase::Playing => {
+                self.show_handful(self.turn);
+                self.play(self.choose_card())
+            }
+            Phase::TrickEnd => self.collect(),
+            Phase::Over => false,
         }
-        Phase::Calling => t.call(choose_call(t)),
-        Phase::Discarding => t.discard(&choose_discard(t)),
-        Phase::Playing => {
-            t.show_handful(t.turn);
-            t.play(choose_card(t))
-        }
-        Phase::TrickEnd => t.collect(),
-        Phase::Over => false,
     }
 }
 
@@ -72,44 +74,47 @@ pub fn choose_bid(hand: &[Card], players: usize) -> Option<Contract> {
     Contract::ALL.into_iter().zip(limits).filter(|&(_, limit)| n >= limit).map(|(c, _)| c).next_back()
 }
 
-/// A king not held, in the suit where it helps most
-fn choose_call(t: &Tarot) -> Card {
-    let hand = &t.hands[t.taker];
-    let worth = |c: Card| {
-        let s = suit(c);
-        let points: i32 = hand.iter().filter(|&&x| suit(x) == s).map(|&x| half_points(x) - 1).sum();
-        (!hand.contains(&c), points * 2 + count(hand, s) as i32)
-    };
-    let cards = t.callable();
-    cards.iter().copied().max_by_key(|&c| worth(c)).unwrap_or(card(0, KING))
-}
-
-/// Short suits without their king go first, with their honours in danger
-fn choose_discard(t: &Tarot) -> Vec<Card> {
-    let mut hand = t.hands[t.taker].clone();
-    let mut chosen = Vec::new();
-    while chosen.len() < t.dog_size() {
+impl Tarot {
+    /// A king not held, in the suit where it helps most
+    fn choose_call(&self) -> Card {
+        let hand = &self.hands[self.taker];
         let worth = |c: Card| {
             let s = suit(c);
-            if s == TRUMP {
-                return -100 - i32::from(rank(c));
-            }
-            let len = count(&hand, s) as i32;
-            let king = hand.contains(&card(s, KING));
-            let called = t.called.is_some_and(|k| suit(k) == s);
-            if king || called {
-                2 * half_points(c) * i32::from(rank(c) != KING - 1) - 3 * len
-            } else {
-                3 * half_points(c) + 24 / len
-            }
+            let points: i32 = hand.iter().filter(|&&x| suit(x) == s).map(|&x| half_points(x) - 1).sum();
+            (!hand.contains(&c), points * 2 + count(hand, s) as i32)
         };
-        let Some(best) = hand.iter().copied().filter(|&c| t.can_discard(&chosen, c)).max_by_key(|&c| worth(c)) else {
-            break;
-        };
-        hand.retain(|&c| c != best);
-        chosen.push(best);
+        let cards = self.callable();
+        cards.iter().copied().max_by_key(|&c| worth(c)).unwrap_or(card(0, KING))
     }
-    chosen
+
+    /// Short suits without their king go first, with their honours in danger
+    fn choose_discard(&self) -> Vec<Card> {
+        let mut hand = self.hands[self.taker].clone();
+        let mut chosen = Vec::new();
+        while chosen.len() < self.dog_size() {
+            let worth = |c: Card| {
+                let s = suit(c);
+                if s == TRUMP {
+                    return -100 - i32::from(rank(c));
+                }
+                let len = count(&hand, s) as i32;
+                let king = hand.contains(&card(s, KING));
+                let called = self.called.is_some_and(|k| suit(k) == s);
+                if king || called {
+                    2 * half_points(c) * i32::from(rank(c) != KING - 1) - 3 * len
+                } else {
+                    3 * half_points(c) + 24 / len
+                }
+            };
+            let Some(best) = hand.iter().copied().filter(|&c| self.can_discard(&chosen, c)).max_by_key(|&c| worth(c))
+            else {
+                break;
+            };
+            hand.retain(|&c| c != best);
+            chosen.push(best);
+        }
+        chosen
+    }
 }
 
 /// What a player knows of the others
@@ -255,9 +260,11 @@ impl View<'_> {
     }
 }
 
-/// The card the player in turn plays
-pub fn choose_card(t: &Tarot) -> Card {
-    let view = View::new(t);
-    let legal = t.legal();
-    legal.iter().copied().max_by(|&a, &b| view.worth(a).total_cmp(&view.worth(b))).unwrap_or(EXCUSE)
+impl Tarot {
+    /// The card the player in turn plays
+    pub fn choose_card(&self) -> Card {
+        let view = View::new(self);
+        let legal = self.legal();
+        legal.iter().copied().max_by(|&a, &b| view.worth(a).total_cmp(&view.worth(b))).unwrap_or(EXCUSE)
+    }
 }

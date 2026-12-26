@@ -54,10 +54,6 @@ fn history_reset() {
     HISTORY.with(|h| h.borrow_mut().clear());
 }
 
-fn emit(app: App, event: AppEvent) {
-    app_emit(app, event);
-}
-
 pub fn games_init(app: App) {
     app.game_mode_unlocked.set(false);
     app.game_mode_just_unlocked.set(false);
@@ -159,13 +155,13 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     // The keyboard shortcuts cheat sheet closed if open
     if let Some(help) = help_window.filter(|h| h.get_visible()) {
         help.set_visible(false);
-        emit(app, AppEvent::LayoutRebuilt);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
 
     // The explorer panel shown
     if let Some(left) = left_vbox.filter(|l| !l.get_visible()) {
         left.set_visible(true);
-        emit(app, AppEvent::LayoutRebuilt);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
 
     // The notebook back from the user guide to page 0 (Preview) for the game details
@@ -175,7 +171,7 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
 
     // The sidebar on the Games view
     tree_nav_set_view(app, SidebarView::Games);
-    emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::ChromeChanged);
     games_refresh(app);
 
     if let Some(tree_view) = app.tree_view.get() {
@@ -535,7 +531,7 @@ pub fn games_refresh(app: App) {
     if !row.is_some_and(|row| tree_nav_reveal(app, &row)) {
         tree_nav_select_first(app);
     }
-    emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// The preview summary card of a game's row

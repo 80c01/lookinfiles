@@ -92,56 +92,58 @@ fn crand() -> i32 {
     game_rand()
 }
 
-fn do_attack(att: &mut Fighter, def: &mut Fighter, dmg: i32, reach: f32, act: Action, duration: i32) {
-    att.action = act;
-    att.action_timer = duration;
+impl Fighter {
+    fn do_attack(&mut self, def: &mut Fighter, dmg: i32, reach: f32, act: Action, duration: i32) {
+        self.action = act;
+        self.action_timer = duration;
 
-    let dist = (att.x - def.x).abs();
-    let in_front = (att.facing > 0 && def.x > att.x) || (att.facing < 0 && def.x < att.x);
+        let dist = (self.x - def.x).abs();
+        let in_front = (self.facing > 0 && def.x > self.x) || (self.facing < 0 && def.x < self.x);
 
-    if in_front && dist < reach && def.action != Action::Ko {
-        let is_blocking = def.action == Action::WalkBack;
-        let actual_dmg = if is_blocking { dmg / 5 } else { dmg };
-        def.hp -= actual_dmg;
-        if def.hp <= 0 {
-            def.hp = 0;
-            def.action = Action::Ko;
-            def.action_timer = 90;
-        } else {
-            def.action = Action::Hit;
-            def.action_timer = 12;
-            def.x += att.facing as f32 * 18.0; // pushback
-        }
-    }
-}
-
-fn update_physics(f: &mut Fighter) {
-    // Gravity and jumping
-    if f.action == Action::Jump || f.y < FLOOR_Y {
-        f.y += f.vy;
-        f.vy += 1.2;
-        if f.y >= FLOOR_Y {
-            f.y = FLOOR_Y;
-            f.vy = 0.0;
-            if f.action == Action::Jump {
-                f.action = Action::Idle;
+        if in_front && dist < reach && def.action != Action::Ko {
+            let is_blocking = def.action == Action::WalkBack;
+            let actual_dmg = if is_blocking { dmg / 5 } else { dmg };
+            def.hp -= actual_dmg;
+            if def.hp <= 0 {
+                def.hp = 0;
+                def.action = Action::Ko;
+                def.action_timer = 90;
+            } else {
+                def.action = Action::Hit;
+                def.action_timer = 12;
+                def.x += self.facing as f32 * 18.0; // pushback
             }
         }
     }
 
-    if f.action_timer > 0 {
-        f.action_timer -= 1;
-        if f.action_timer == 0 && f.action != Action::Ko && f.action != Action::Win {
-            f.action = Action::Idle;
+    fn update_physics(&mut self) {
+        // Gravity and jumping
+        if self.action == Action::Jump || self.y < FLOOR_Y {
+            self.y += self.vy;
+            self.vy += 1.2;
+            if self.y >= FLOOR_Y {
+                self.y = FLOOR_Y;
+                self.vy = 0.0;
+                if self.action == Action::Jump {
+                    self.action = Action::Idle;
+                }
+            }
         }
-    }
 
-    // Screen bounds
-    if f.x < 50.0 {
-        f.x = 50.0;
-    }
-    if f.x > STAGE_W - 50.0 {
-        f.x = STAGE_W - 50.0;
+        if self.action_timer > 0 {
+            self.action_timer -= 1;
+            if self.action_timer == 0 && self.action != Action::Ko && self.action != Action::Win {
+                self.action = Action::Idle;
+            }
+        }
+
+        // Screen bounds
+        if self.x < 50.0 {
+            self.x = 50.0;
+        }
+        if self.x > STAGE_W - 50.0 {
+            self.x = STAGE_W - 50.0;
+        }
     }
 }
 
@@ -234,7 +236,7 @@ impl FighterGame {
             }
         } else if dist > 80.0 {
             if crand() % 30 == 0 {
-                do_attack(cpu, p1, 14, 90.0, Action::Kick, 18);
+                cpu.do_attack(p1, 14, 90.0, Action::Kick, 18);
             } else {
                 cpu.action = Action::WalkFwd;
                 cpu.x += cpu.facing as f32 * 3.0;
@@ -243,16 +245,16 @@ impl FighterGame {
             // Close combat
             let r = crand() % 25;
             if r == 0 {
-                do_attack(cpu, p1, 8, 70.0, Action::Punch, 14);
+                cpu.do_attack(p1, 8, 70.0, Action::Punch, 14);
             } else if r == 1 {
-                do_attack(cpu, p1, 14, 85.0, Action::Kick, 18);
+                cpu.do_attack(p1, 14, 85.0, Action::Kick, 18);
             } else if r == 2 {
                 // Shoryuken
                 cpu.action = Action::Shoryuken;
                 cpu.action_timer = 25;
                 cpu.vy = -14.0;
                 cpu.y -= 10.0;
-                do_attack(cpu, p1, 24, 75.0, Action::Shoryuken, 25);
+                cpu.do_attack(p1, 24, 75.0, Action::Shoryuken, 25);
             } else if r < 5 {
                 cpu.action = Action::WalkBack;
                 cpu.x -= cpu.facing as f32 * 3.0;
@@ -290,9 +292,9 @@ impl FighterGame {
             }
         }
 
-        update_physics(&mut self.p1);
+        self.p1.update_physics();
         self.update_cpu_ai();
-        update_physics(&mut self.cpu);
+        self.cpu.update_physics();
 
         // Move Fireballs
         for i in 0..2 {
@@ -371,30 +373,32 @@ impl Drop for FighterTab {
     }
 }
 
-fn fighter_tick(tab: &FighterTab) {
-    let mut g = tab.game.borrow_mut();
-    if g.paused {
-        return;
+impl FighterTab {
+    fn tick(&self) {
+        let mut g = self.game.borrow_mut();
+        if g.paused {
+            return;
+        }
+        // Wait while the tab is not shown (another tab or workspace)
+        if !self.area.is_mapped() {
+            return;
+        }
+
+        g.step();
+
+        // Update labels
+        self.round_label.set_text(&format!(
+            "Round {}   Timer: {}   Rounds: {} - {}",
+            g.round_num,
+            g.match_timer / 30,
+            g.p1.rounds_won,
+            g.cpu.rounds_won
+        ));
+
+        self.info_label.set_text(g.announcement);
+
+        self.area.queue_draw();
     }
-    // Wait while the tab is not shown (another tab or workspace)
-    if !tab.area.is_mapped() {
-        return;
-    }
-
-    g.step();
-
-    // Update labels
-    tab.round_label.set_text(&format!(
-        "Round {}   Timer: {}   Rounds: {} - {}",
-        g.round_num,
-        g.match_timer / 30,
-        g.p1.rounds_won,
-        g.cpu.rounds_won
-    ));
-
-    tab.info_label.set_text(g.announcement);
-
-    tab.area.queue_draw();
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
@@ -528,185 +532,189 @@ fn draw_fighter_character(cr: &cairo::Context, f: &Fighter) {
     let _ = cr.restore();
 }
 
-fn fighter_draw_func(g: &FighterGame, cr: &cairo::Context, width: i32, height: i32) {
-    let sx = width as f32 / STAGE_W;
-    let sy = height as f32 / STAGE_H;
-    let scale = if sx < sy { sx } else { sy };
-    let ox = (width as f32 - STAGE_W * scale) * 0.5;
-    let oy = (height as f32 - STAGE_H * scale) * 0.5;
+impl FighterGame {
+    fn draw(&self, cr: &cairo::Context, width: i32, height: i32) {
+        let sx = width as f32 / STAGE_W;
+        let sy = height as f32 / STAGE_H;
+        let scale = if sx < sy { sx } else { sy };
+        let ox = (width as f32 - STAGE_W * scale) * 0.5;
+        let oy = (height as f32 - STAGE_H * scale) * 0.5;
 
-    let _ = cr.save();
-    cr.translate(ox as f64, oy as f64);
-    cr.scale(scale as f64, scale as f64);
+        let _ = cr.save();
+        cr.translate(ox as f64, oy as f64);
+        cr.scale(scale as f64, scale as f64);
 
-    let (stage_w, stage_h, floor_y) = (STAGE_W as f64, STAGE_H as f64, FLOOR_Y as f64);
+        let (stage_w, stage_h, floor_y) = (STAGE_W as f64, STAGE_H as f64, FLOOR_Y as f64);
 
-    // Stage Background: Sunset Sky
-    let sky = cairo::LinearGradient::new(0.0, 0.0, 0.0, floor_y);
-    sky.add_color_stop_rgb(0.0, 0.3, 0.1, 0.4); // Twilight purple
-    sky.add_color_stop_rgb(0.6, 0.7, 0.25, 0.2); // Sunset orange
-    sky.add_color_stop_rgb(1.0, 0.85, 0.55, 0.2); // Golden horizon
-    let _ = cr.set_source(&sky);
-    cr.rectangle(0.0, 0.0, stage_w, floor_y);
-    let _ = cr.fill();
-    drop(sky);
-
-    // Sun
-    cr.set_source_rgba(1.0, 0.9, 0.5, 0.7);
-    cr.arc((STAGE_W * 0.5) as f64, (FLOOR_Y * 0.6) as f64, 45.0, 0.0, 2.0 * PI);
-    let _ = cr.fill();
-
-    // Distant Dojo Temple Silhouette
-    cr.set_source_rgba(0.15, 0.08, 0.2, 0.8);
-    cr.move_to(80.0, floor_y);
-    cr.line_to(120.0, (FLOOR_Y - 80.0) as f64);
-    cr.line_to(220.0, (FLOOR_Y - 80.0) as f64);
-    cr.line_to(260.0, floor_y);
-    cr.close_path();
-    let _ = cr.fill();
-
-    // Floor: Wooden tatami / arena
-    let floor_pat = cairo::LinearGradient::new(0.0, floor_y, 0.0, stage_h);
-    floor_pat.add_color_stop_rgb(0.0, 0.45, 0.25, 0.15);
-    floor_pat.add_color_stop_rgb(1.0, 0.25, 0.12, 0.08);
-    let _ = cr.set_source(&floor_pat);
-    cr.rectangle(0.0, floor_y, stage_w, (STAGE_H - FLOOR_Y) as f64);
-    let _ = cr.fill();
-    drop(floor_pat);
-
-    // Health Bars at Top
-    let bar_w = 260.0f32;
-    let bar_h = 18.0f32;
-
-    // P1 Health
-    cr.set_source_rgb(0.4, 0.1, 0.1);
-    cr.rectangle(40.0, 25.0, bar_w as f64, bar_h as f64);
-    let _ = cr.fill();
-
-    let (hp_r, hp_g, hp_b) = rgb_of(PAL_ICON_YELLOW);
-    cr.set_source_rgb(hp_r, hp_g, hp_b);
-    let p1_w = bar_w * (g.p1.hp as f32 / 100.0);
-    cr.rectangle((40.0 + (bar_w - p1_w)) as f64, 25.0, p1_w as f64, bar_h as f64);
-    let _ = cr.fill();
-
-    cr.set_source_rgb(1.0, 1.0, 1.0);
-    cr.set_line_width(2.0);
-    cr.rectangle(40.0, 25.0, bar_w as f64, bar_h as f64);
-    let _ = cr.stroke();
-
-    // CPU Health
-    let cpu_x = (STAGE_W - 40.0 - bar_w) as f64;
-    cr.set_source_rgb(0.4, 0.1, 0.1);
-    cr.rectangle(cpu_x, 25.0, bar_w as f64, bar_h as f64);
-    let _ = cr.fill();
-
-    cr.set_source_rgb(hp_r, hp_g, hp_b);
-    let cpu_w = bar_w * (g.cpu.hp as f32 / 100.0);
-    cr.rectangle(cpu_x, 25.0, cpu_w as f64, bar_h as f64);
-    let _ = cr.fill();
-
-    cr.set_source_rgb(1.0, 1.0, 1.0);
-    cr.rectangle(cpu_x, 25.0, bar_w as f64, bar_h as f64);
-    let _ = cr.stroke();
-
-    // Draw Fighters
-    draw_fighter_character(cr, &g.p1);
-    draw_fighter_character(cr, &g.cpu);
-
-    // Draw Hadoken Fireballs
-    let (fb_r, fb_g, fb_b) = rgb_of(PAL_LINK);
-    for fb in g.fireballs.iter().filter(|f| f.active) {
-        cr.set_source_rgba(fb_r, fb_g, fb_b, 0.85);
-        cr.arc(fb.x as f64, fb.y as f64, 16.0, 0.0, 2.0 * PI);
+        // Stage Background: Sunset Sky
+        let sky = cairo::LinearGradient::new(0.0, 0.0, 0.0, floor_y);
+        sky.add_color_stop_rgb(0.0, 0.3, 0.1, 0.4); // Twilight purple
+        sky.add_color_stop_rgb(0.6, 0.7, 0.25, 0.2); // Sunset orange
+        sky.add_color_stop_rgb(1.0, 0.85, 0.55, 0.2); // Golden horizon
+        let _ = cr.set_source(&sky);
+        cr.rectangle(0.0, 0.0, stage_w, floor_y);
         let _ = cr.fill();
-        // Inner glowing core
+        drop(sky);
+
+        // Sun
+        cr.set_source_rgba(1.0, 0.9, 0.5, 0.7);
+        cr.arc((STAGE_W * 0.5) as f64, (FLOOR_Y * 0.6) as f64, 45.0, 0.0, 2.0 * PI);
+        let _ = cr.fill();
+
+        // Distant Dojo Temple Silhouette
+        cr.set_source_rgba(0.15, 0.08, 0.2, 0.8);
+        cr.move_to(80.0, floor_y);
+        cr.line_to(120.0, (FLOOR_Y - 80.0) as f64);
+        cr.line_to(220.0, (FLOOR_Y - 80.0) as f64);
+        cr.line_to(260.0, floor_y);
+        cr.close_path();
+        let _ = cr.fill();
+
+        // Floor: Wooden tatami / arena
+        let floor_pat = cairo::LinearGradient::new(0.0, floor_y, 0.0, stage_h);
+        floor_pat.add_color_stop_rgb(0.0, 0.45, 0.25, 0.15);
+        floor_pat.add_color_stop_rgb(1.0, 0.25, 0.12, 0.08);
+        let _ = cr.set_source(&floor_pat);
+        cr.rectangle(0.0, floor_y, stage_w, (STAGE_H - FLOOR_Y) as f64);
+        let _ = cr.fill();
+        drop(floor_pat);
+
+        // Health Bars at Top
+        let bar_w = 260.0f32;
+        let bar_h = 18.0f32;
+
+        // P1 Health
+        cr.set_source_rgb(0.4, 0.1, 0.1);
+        cr.rectangle(40.0, 25.0, bar_w as f64, bar_h as f64);
+        let _ = cr.fill();
+
+        let (hp_r, hp_g, hp_b) = rgb_of(PAL_ICON_YELLOW);
+        cr.set_source_rgb(hp_r, hp_g, hp_b);
+        let p1_w = bar_w * (self.p1.hp as f32 / 100.0);
+        cr.rectangle((40.0 + (bar_w - p1_w)) as f64, 25.0, p1_w as f64, bar_h as f64);
+        let _ = cr.fill();
+
         cr.set_source_rgb(1.0, 1.0, 1.0);
-        cr.arc(fb.x as f64, fb.y as f64, 8.0, 0.0, 2.0 * PI);
+        cr.set_line_width(2.0);
+        cr.rectangle(40.0, 25.0, bar_w as f64, bar_h as f64);
+        let _ = cr.stroke();
+
+        // CPU Health
+        let cpu_x = (STAGE_W - 40.0 - bar_w) as f64;
+        cr.set_source_rgb(0.4, 0.1, 0.1);
+        cr.rectangle(cpu_x, 25.0, bar_w as f64, bar_h as f64);
         let _ = cr.fill();
-    }
 
-    let _ = cr.restore();
+        cr.set_source_rgb(hp_r, hp_g, hp_b);
+        let cpu_w = bar_w * (self.cpu.hp as f32 / 100.0);
+        cr.rectangle(cpu_x, 25.0, cpu_w as f64, bar_h as f64);
+        let _ = cr.fill();
+
+        cr.set_source_rgb(1.0, 1.0, 1.0);
+        cr.rectangle(cpu_x, 25.0, bar_w as f64, bar_h as f64);
+        let _ = cr.stroke();
+
+        // Draw Fighters
+        draw_fighter_character(cr, &self.p1);
+        draw_fighter_character(cr, &self.cpu);
+
+        // Draw Hadoken Fireballs
+        let (fb_r, fb_g, fb_b) = rgb_of(PAL_LINK);
+        for fb in self.fireballs.iter().filter(|f| f.active) {
+            cr.set_source_rgba(fb_r, fb_g, fb_b, 0.85);
+            cr.arc(fb.x as f64, fb.y as f64, 16.0, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+            // Inner glowing core
+            cr.set_source_rgb(1.0, 1.0, 1.0);
+            cr.arc(fb.x as f64, fb.y as f64, 8.0, 0.0, 2.0 * PI);
+            let _ = cr.fill();
+        }
+
+        let _ = cr.restore();
+    }
 }
 
-fn on_fighter_key_press(tab: &FighterTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    use glib::Propagation::{Proceed, Stop};
-    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
-    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
-        return Proceed;
+impl FighterTab {
+    fn on_key_press(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        use glib::Propagation::{Proceed, Stop};
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+        if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+            return Proceed;
+        }
+
+        if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+            app_emit(self.app, AppEvent::CloseTab);
+            return Stop;
+        }
+
+        let mut game = self.game.borrow_mut();
+        let g = &mut *game;
+        let is = |a: gdk::Key, b: gdk::Key| keyval == a || keyval == b;
+        let p1 = &mut g.p1;
+        let cpu = &mut g.cpu;
+        if is(gdk::Key::Left, gdk::Key::h) {
+            g.in_left = true;
+        } else if is(gdk::Key::Right, gdk::Key::l) {
+            g.in_right = true;
+        } else if is(gdk::Key::Down, gdk::Key::j) {
+            g.in_down = true;
+        } else if is(gdk::Key::Up, gdk::Key::k) {
+            if p1.y >= FLOOR_Y && p1.action != Action::Ko {
+                p1.action = Action::Jump;
+                p1.vy = -17.0;
+            }
+        } else if is(gdk::Key::a, gdk::Key::A) {
+            // Punch
+            if p1.action != Action::Ko && p1.action_timer == 0 {
+                p1.do_attack(cpu, 8, 70.0, Action::Punch, 12);
+            }
+        } else if is(gdk::Key::s, gdk::Key::S) {
+            // Kick
+            if p1.action != Action::Ko && p1.action_timer == 0 {
+                p1.do_attack(cpu, 14, 85.0, Action::Kick, 18);
+            }
+        } else if is(gdk::Key::d, gdk::Key::D) {
+            // Hadoken!
+            if p1.action != Action::Ko && p1.action_timer == 0 && !g.fireballs[0].active {
+                p1.action = Action::Hadoken;
+                p1.action_timer = 20;
+                let fb = &mut g.fireballs[0];
+                fb.active = true;
+                fb.x = p1.x + p1.facing as f32 * 35.0;
+                fb.y = FLOOR_Y - 45.0;
+                fb.dir = p1.facing;
+                fb.owner = 0;
+            }
+        } else if is(gdk::Key::w, gdk::Key::W) {
+            // Shoryuken Dragon Uppercut!
+            if p1.action != Action::Ko && p1.action_timer == 0 {
+                p1.action = Action::Shoryuken;
+                p1.action_timer = 25;
+                p1.vy = -15.0;
+                p1.y -= 10.0;
+                p1.do_attack(cpu, 24, 75.0, Action::Shoryuken, 25);
+            }
+        } else if is(gdk::Key::p, gdk::Key::P) {
+            g.paused = !g.paused;
+        } else if is(gdk::Key::r, gdk::Key::R) {
+            g.init_game();
+        } else {
+            return Proceed;
+        }
+        Stop
     }
 
-    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, AppEvent::CloseTab);
-        return Stop;
-    }
+    fn on_key_release(&self, keyval: gdk::Key) {
+        let mut g = self.game.borrow_mut();
+        let is = |a: gdk::Key, b: gdk::Key| keyval == a || keyval == b;
 
-    let mut game = tab.game.borrow_mut();
-    let g = &mut *game;
-    let is = |a: gdk::Key, b: gdk::Key| keyval == a || keyval == b;
-    let p1 = &mut g.p1;
-    let cpu = &mut g.cpu;
-    if is(gdk::Key::Left, gdk::Key::h) {
-        g.in_left = true;
-    } else if is(gdk::Key::Right, gdk::Key::l) {
-        g.in_right = true;
-    } else if is(gdk::Key::Down, gdk::Key::j) {
-        g.in_down = true;
-    } else if is(gdk::Key::Up, gdk::Key::k) {
-        if p1.y >= FLOOR_Y && p1.action != Action::Ko {
-            p1.action = Action::Jump;
-            p1.vy = -17.0;
+        if is(gdk::Key::Left, gdk::Key::h) {
+            g.in_left = false;
+        } else if is(gdk::Key::Right, gdk::Key::l) {
+            g.in_right = false;
+        } else if is(gdk::Key::Down, gdk::Key::j) {
+            g.in_down = false;
         }
-    } else if is(gdk::Key::a, gdk::Key::A) {
-        // Punch
-        if p1.action != Action::Ko && p1.action_timer == 0 {
-            do_attack(p1, cpu, 8, 70.0, Action::Punch, 12);
-        }
-    } else if is(gdk::Key::s, gdk::Key::S) {
-        // Kick
-        if p1.action != Action::Ko && p1.action_timer == 0 {
-            do_attack(p1, cpu, 14, 85.0, Action::Kick, 18);
-        }
-    } else if is(gdk::Key::d, gdk::Key::D) {
-        // Hadoken!
-        if p1.action != Action::Ko && p1.action_timer == 0 && !g.fireballs[0].active {
-            p1.action = Action::Hadoken;
-            p1.action_timer = 20;
-            let fb = &mut g.fireballs[0];
-            fb.active = true;
-            fb.x = p1.x + p1.facing as f32 * 35.0;
-            fb.y = FLOOR_Y - 45.0;
-            fb.dir = p1.facing;
-            fb.owner = 0;
-        }
-    } else if is(gdk::Key::w, gdk::Key::W) {
-        // Shoryuken Dragon Uppercut!
-        if p1.action != Action::Ko && p1.action_timer == 0 {
-            p1.action = Action::Shoryuken;
-            p1.action_timer = 25;
-            p1.vy = -15.0;
-            p1.y -= 10.0;
-            do_attack(p1, cpu, 24, 75.0, Action::Shoryuken, 25);
-        }
-    } else if is(gdk::Key::p, gdk::Key::P) {
-        g.paused = !g.paused;
-    } else if is(gdk::Key::r, gdk::Key::R) {
-        g.init_game();
-    } else {
-        return Proceed;
-    }
-    Stop
-}
-
-fn on_fighter_key_release(tab: &FighterTab, keyval: gdk::Key) {
-    let mut g = tab.game.borrow_mut();
-    let is = |a: gdk::Key, b: gdk::Key| keyval == a || keyval == b;
-
-    if is(gdk::Key::Left, gdk::Key::h) {
-        g.in_left = false;
-    } else if is(gdk::Key::Right, gdk::Key::l) {
-        g.in_right = false;
-    } else if is(gdk::Key::Down, gdk::Key::j) {
-        g.in_down = false;
     }
 }
 
@@ -787,20 +795,20 @@ pub fn game_fighter_create_tab(app: App) -> gtk::Widget {
     let w = weak.clone();
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(tab) = w.upgrade() {
-            fighter_draw_func(&tab.game.borrow(), cr, width, height);
+            tab.game.borrow().draw(cr, width, height);
         }
     });
 
     let key_ctrl = gtk::EventControllerKey::new();
     let w = weak.clone();
     key_ctrl.connect_key_pressed(move |_, keyval, _, state| match w.upgrade() {
-        Some(tab) => on_fighter_key_press(&tab, keyval, state),
+        Some(tab) => tab.on_key_press(keyval, state),
         None => glib::Propagation::Proceed,
     });
     let w = weak.clone();
     key_ctrl.connect_key_released(move |_, keyval, _, _| {
         if let Some(tab) = w.upgrade() {
-            on_fighter_key_release(&tab, keyval);
+            tab.on_key_release(keyval);
         }
     });
     area.add_controller(key_ctrl);
@@ -817,7 +825,7 @@ pub fn game_fighter_create_tab(app: App) -> gtk::Widget {
     // Removed with the tab (its Drop): the callback never stops it
     let timer = glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
         if let Some(tab) = weak.upgrade() {
-            fighter_tick(&tab);
+            tab.tick();
         }
         glib::ControlFlow::Continue
     });

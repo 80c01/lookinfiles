@@ -19,7 +19,7 @@ fn games() {
         let (mut taken, mut won) = (0, 0);
         let mut by = [[0; 2]; 4];
         for _ in 0..400 {
-            while step(&mut t) {}
+            while t.step() {}
             assert_eq!(t.phase, Phase::Over);
             assert_eq!(t.scores.iter().sum::<i32>(), 0);
             if let Some(o) = &t.outcome {
@@ -64,8 +64,8 @@ fn cards() {
     // Hearts led by the taker's opponent and won by them: I am last, void
     t.trick = Trick { leader: 0, cards: vec![card(1, 3), card(1, 14), card(1, 2)] };
     t.turn = 3;
-    assert_eq!(choose_card(&t), PETIT);
+    assert_eq!(t.choose_card(), PETIT);
     t.hands[3] = vec![card(0, 5), EXCUSE];
     t.trick = Trick { leader: 0, cards: vec![card(1, 14), card(1, 5), card(1, 2)] };
-    assert_eq!(choose_card(&t), EXCUSE);
+    assert_eq!(t.choose_card(), EXCUSE);
 }

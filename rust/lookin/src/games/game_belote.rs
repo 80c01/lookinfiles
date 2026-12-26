@@ -7,7 +7,6 @@
 
 use crate::core::app_types::App;
 use crate::games::belote::*;
-use crate::games::belote_ai;
 use crate::games::card_table::*;
 use crate::games::game_rand::game_rand;
 use gtk4 as gtk;
@@ -189,7 +188,7 @@ impl TableGame for Table {
     }
 
     fn others_step(&mut self) {
-        belote_ai::step(&mut self.game);
+        self.game.step();
     }
 
     fn new_game(&mut self) {

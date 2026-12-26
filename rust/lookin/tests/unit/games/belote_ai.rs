@@ -4,7 +4,6 @@
 
 use crate::support::Suite;
 use lookin::games::belote::*;
-use lookin::games::belote_ai::*;
 
 pub const SUITE: Suite = Suite {
     name: "belote_ai",
@@ -19,7 +18,7 @@ fn deals() {
     let mut b = Belote::new(5);
     let (mut taken, mut made) = (0, 0);
     for _ in 0..DEALS {
-        while step(&mut b) {}
+        while b.step() {}
         assert_eq!(b.phase, Phase::Over);
         if let Some(o) = b.outcome {
             assert_eq!(b.tricks.iter().fold(0, |s, t| s | set_of(&t.cards)), u32::MAX);
@@ -40,14 +39,14 @@ fn bids() {
     b.turned = card(1, NINE);
     let me = b.turn;
     b.hands[me] = vec![card(1, JACK), card(1, ACE), card(1, KING), card(0, ACE), card(2, ACE)];
-    assert_eq!(choose_bid(&b), Some(1));
+    assert_eq!(b.choose_bid(), Some(1));
     b.turned = card(1, 0);
     b.hands[me] = vec![card(0, 0), card(0, 1), card(2, 0), card(2, 1), card(3, 0)];
-    assert_eq!(choose_bid(&b), None);
+    assert_eq!(b.choose_bid(), None);
     // The best of the other suits in the second round
     b.passes = 4;
     b.hands[me] = vec![card(2, JACK), card(2, NINE), card(2, ACE), card(0, ACE), card(3, 0)];
-    assert_eq!(choose_bid(&b), Some(2));
+    assert_eq!(b.choose_bid(), Some(2));
 }
 
 /// The program against players of the first card allowed
@@ -60,7 +59,7 @@ fn stronger() {
                 let c = cards_of(b.legal()).next().unwrap();
                 assert!(b.play(c));
             } else {
-                assert!(step(&mut b));
+                assert!(b.step());
             }
         }
         let change = b.outcome.map_or([0; 2], |o| o.change);
@@ -78,7 +77,7 @@ fn fair() {
     for _ in 0..10 {
         while b.phase != Phase::Over {
             if b.phase == Phase::Playing && b.belote_said == 0 {
-                let chosen = choose_card(&b);
+                let chosen = b.choose_card();
                 let (hands, belote) = (b.hands.clone(), b.belote);
                 let (x, y) = (next(b.turn), next(next(b.turn)));
                 let n = b.hands[x].len().min(b.hands[y].len());
@@ -87,10 +86,10 @@ fn fair() {
                     (b.hands[x][i], b.hands[y][i]) = (q, p);
                 }
                 b.belote = None;
-                assert_eq!(choose_card(&b), chosen);
+                assert_eq!(b.choose_card(), chosen);
                 (b.hands, b.belote) = (hands, belote);
             }
-            step(&mut b);
+            b.step();
         }
         b.next_deal();
     }
@@ -108,7 +107,7 @@ fn cards() {
     let (ten, seven) = (card(0, 3), card(0, 0));
     b.hands = [vec![card(1, JACK)], vec![card(2, 1)], vec![card(3, 1)], vec![ten, seven]];
     b.trick = Trick { leader: 0, cards: vec![card(0, 1), card(0, ACE), card(0, NINE)] };
-    assert_eq!(choose_card(&b), ten);
+    assert_eq!(b.choose_card(), ten);
     b.trick = Trick { leader: 0, cards: vec![card(0, ACE), card(0, 1), card(0, NINE)] };
-    assert_eq!(choose_card(&b), seven);
+    assert_eq!(b.choose_card(), seven);
 }

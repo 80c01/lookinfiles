@@ -123,53 +123,56 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
 }
 
-fn room_is_lit(d: &DunnetState, r: i32) -> bool {
-    !ROOMS[r as usize].dark || (d.lamp_lit && (d.carried(OBJ_LAMP) || d.loc(OBJ_LAMP) == r))
-}
+impl DunnetState {
+    fn room_is_lit(&self, r: i32) -> bool {
+        !ROOMS[r as usize].dark || (self.lamp_lit && (self.carried(OBJ_LAMP) || self.loc(OBJ_LAMP) == r))
+    }
 
-fn append_room_description(d: &mut DunnetState, out: &mut Vec<u8>, full: bool) {
-    if !room_is_lit(d, d.room) {
-        out.extend_from_slice(b"It is pitch dark. You are likely to be eaten by a grue.");
-        return;
-    }
-    let r = &ROOMS[d.room as usize];
-    out.extend_from_slice(r.title.as_bytes());
-    if full || !d.visited[d.room as usize] {
-        out.push(b'\n');
-        out.extend_from_slice(r.desc.as_bytes());
-        if d.room == COMPUTER_ROOM {
-            out.extend_from_slice(if d.vax_running {
-                b"\nThe lights on the VAX are flashing."
-            } else {
-                b"\nThe lights on the VAX are off."
-            });
-        } else if d.room == CAVE_WALL && d.wall_blasted {
-            out.extend_from_slice(b"\nA blasted opening in the north wall leads into a museum lobby.");
+    fn append_room_description(&mut self, out: &mut Vec<u8>, full: bool) {
+        if !self.room_is_lit(self.room) {
+            out.extend_from_slice(b"It is pitch dark. You are likely to be eaten by a grue.");
+            return;
         }
-    }
-    d.visited[d.room as usize] = true;
-    for (i, obj) in OBJECTS.iter().enumerate() {
-        if d.obj_loc[i] == d.room {
+        let r = &ROOMS[self.room as usize];
+        out.extend_from_slice(r.title.as_bytes());
+        if full || !self.visited[self.room as usize] {
             out.push(b'\n');
-            out.extend_from_slice(obj.room_desc.as_bytes());
+            out.extend_from_slice(r.desc.as_bytes());
+            if self.room == COMPUTER_ROOM {
+                out.extend_from_slice(if self.vax_running {
+                    b"\nThe lights on the VAX are flashing."
+                } else {
+                    b"\nThe lights on the VAX are off."
+                });
+            } else if self.room == CAVE_WALL && self.wall_blasted {
+                out.extend_from_slice(b"\nA blasted opening in the north wall leads into a museum lobby.");
+            }
+        }
+        self.visited[self.room as usize] = true;
+        for (i, obj) in OBJECTS.iter().enumerate() {
+            if self.obj_loc[i] == self.room {
+                out.push(b'\n');
+                out.extend_from_slice(obj.room_desc.as_bytes());
+            }
+        }
+        if self.room == ENDGAME_HALL && self.endgame_step < 3 {
+            out.push(b'\n');
+            out.extend_from_slice(ENDGAME_QUESTIONS[self.endgame_step].as_bytes());
         }
     }
-    if d.room == ENDGAME_HALL && d.endgame_step < 3 {
-        out.push(b'\n');
-        out.extend_from_slice(ENDGAME_QUESTIONS[d.endgame_step].as_bytes());
+
+    fn describe(&mut self, prefix: &[u8], full: bool) -> Vec<u8> {
+        let mut out = prefix.to_vec();
+        self.append_room_description(&mut out, full);
+        out
     }
-}
 
-fn describe(d: &mut DunnetState, prefix: &[u8], full: bool) -> Vec<u8> {
-    let mut out = prefix.to_vec();
-    append_room_description(d, &mut out, full);
-    out
-}
-
-fn die_with(d: &mut DunnetState, msg: &str) -> Vec<u8> {
-    d.dead = true;
-    d.mode = Mode::Dungeon;
-    format!("{msg}\nYou are dead.\nYou have scored {} out of a possible {MAX_SCORE} points.", d.score).into_bytes()
+    fn die_with(&mut self, msg: &str) -> Vec<u8> {
+        self.dead = true;
+        self.mode = Mode::Dungeon;
+        format!("{msg}\nYou are dead.\nYou have scored {} out of a possible {MAX_SCORE} points.", self.score)
+            .into_bytes()
+    }
 }
 
 fn find_object_by_word(word: &[u8]) -> Option<usize> {
@@ -224,434 +227,441 @@ fn parse_direction(cmd: &[u8]) -> Option<usize> {
 
 const GRUE: &str = "You trip over a grue and fall into a pit and break every bone in your\nbody.";
 
-fn handle_move(d: &mut DunnetState, dir: usize) -> Vec<u8> {
-    // Moving inside a pitch-dark room without returning to a lit room kills the player
-    let was_dark = !room_is_lit(d, d.room);
-    if d.room == HIGH_CLIFF && dir == DIR_D {
-        return die_with(d, "You jump off the cliff and plunge into the canyon below.");
-    }
-    if d.room == SE_NW_ROAD && dir == DIR_SE && d.loc(OBJ_BEAR) == SE_NW_ROAD {
-        return die_with(d, "The bear is very annoyed that you would be so presumptuous as to try\nand walk right by it. He tells you so by tearing your head off.");
-    }
-    if d.room == END_OF_ROAD && (dir == DIR_NE || dir == DIR_IN) && !d.carried(OBJ_KEY) {
-        return text("You don't have a key that can open this door.");
-    }
-    if d.room == WEIGHT_ROOM && dir == DIR_N && d.loc(OBJ_WEIGHT) != WEIGHT_ROOM {
-        return text("The north door is closed. A sign by the scale says:\n'Place 10 lb weight here to open door.'");
-    }
-    if d.room == LAKEFRONT && (dir == DIR_N || dir == DIR_IN) && !d.carried(OBJ_PRESERVER) {
-        return die_with(
-            d,
-            "You dive in the water, and at first notice it is quite cold. You then\nstart to get used to it as you realize that you never learned how to\nswim.",
+impl DunnetState {
+    fn handle_move(&mut self, dir: usize) -> Vec<u8> {
+        // Moving inside a pitch-dark room without returning to a lit room kills the player
+        let was_dark = !self.room_is_lit(self.room);
+        if self.room == HIGH_CLIFF && dir == DIR_D {
+            return self.die_with("You jump off the cliff and plunge into the canyon below.");
+        }
+        if self.room == SE_NW_ROAD && dir == DIR_SE && self.loc(OBJ_BEAR) == SE_NW_ROAD {
+            return self.die_with("The bear is very annoyed that you would be so presumptuous as to try\nand walk right by it. He tells you so by tearing your head off.");
+        }
+        if self.room == END_OF_ROAD && (dir == DIR_NE || dir == DIR_IN) && !self.carried(OBJ_KEY) {
+            return text("You don't have a key that can open this door.");
+        }
+        if self.room == WEIGHT_ROOM && dir == DIR_N && self.loc(OBJ_WEIGHT) != WEIGHT_ROOM {
+            return text(
+                "The north door is closed. A sign by the scale says:\n'Place 10 lb weight here to open door.'",
+            );
+        }
+        if self.room == LAKEFRONT && (dir == DIR_N || dir == DIR_IN) && !self.carried(OBJ_PRESERVER) {
+            return self.die_with("You dive in the water, and at first notice it is quite cold. You then\nstart to get used to it as you realize that you never learned how to\nswim.",
         );
-    }
-    if d.room == CAVE_WALL && dir == DIR_N {
-        if !d.wall_blasted {
+        }
+        if self.room == CAVE_WALL && dir == DIR_N {
+            if !self.wall_blasted {
+                return text("You can't go that way.");
+            }
+            self.room = MUSEUM_LOBBY;
+            return self.describe(b"", false);
+        }
+        if self.room == TRAIN_STATION && (dir == DIR_N || dir == DIR_IN) {
+            if !self.train_powered {
+                return text(
+                    "The train doors are locked. A sign says:\n'Power offline - reset from Computer Exhibit PC.'",
+                );
+            }
+            self.room = ENDGAME_HALL;
+            return self.describe(
+                b"You board the train. The doors close and it whisks you away to the\nEndgame Hall!\n\n",
+                false,
+            );
+        }
+        if self.room == ENDGAME_HALL && (dir == DIR_N || dir == DIR_IN) && self.endgame_step < 3 {
+            return text("An invisible force field blocks the way! You must answer the voice's\nquestions first (use 'answer <word>').");
+        }
+        let next = ROOMS[self.room as usize].exits[dir];
+        if next < 0 {
+            if was_dark {
+                return self.die_with(GRUE);
+            }
             return text("You can't go that way.");
         }
-        d.room = MUSEUM_LOBBY;
-        return describe(d, b"", false);
-    }
-    if d.room == TRAIN_STATION && (dir == DIR_N || dir == DIR_IN) {
-        if !d.train_powered {
-            return text("The train doors are locked. A sign says:\n'Power offline - reset from Computer Exhibit PC.'");
+        if was_dark && !self.room_is_lit(next) {
+            return self.die_with(GRUE);
         }
-        d.room = ENDGAME_HALL;
-        return describe(
-            d,
-            b"You board the train. The doors close and it whisks you away to the\nEndgame Hall!\n\n",
-            false,
-        );
+        let chute: &[u8] = if self.room == NS_EW_TUNNEL && (dir == DIR_D || dir == DIR_IN) {
+            b"You slide down the chute and land in a pile of mud!\n\n"
+        } else {
+            b""
+        };
+        self.room = next;
+        self.describe(chute, false)
     }
-    if d.room == ENDGAME_HALL && (dir == DIR_N || dir == DIR_IN) && d.endgame_step < 3 {
-        return text("An invisible force field blocks the way! You must answer the voice's\nquestions first (use 'answer <word>').");
-    }
-    let next = ROOMS[d.room as usize].exits[dir];
-    if next < 0 {
-        if was_dark {
-            return die_with(d, GRUE);
-        }
-        return text("You can't go that way.");
-    }
-    if was_dark && !room_is_lit(d, next) {
-        return die_with(d, GRUE);
-    }
-    let chute: &[u8] = if d.room == NS_EW_TUNNEL && (dir == DIR_D || dir == DIR_IN) {
-        b"You slide down the chute and land in a pile of mud!\n\n"
-    } else {
-        b""
-    };
-    d.room = next;
-    describe(d, chute, false)
-}
 
-fn score_treasure(d: &mut DunnetState, obj: usize) {
-    if OBJECTS[obj].treasure && !d.treasure_scored[obj] {
-        d.treasure_scored[obj] = true;
-        d.score += 10;
+    fn score_treasure(&mut self, obj: usize) {
+        if OBJECTS[obj].treasure && !self.treasure_scored[obj] {
+            self.treasure_scored[obj] = true;
+            self.score += 10;
+        }
     }
 }
 
 // ---- Dungeon mode parser ----
 
-fn handle_examine(d: &mut DunnetState, target: &[u8]) -> Vec<u8> {
-    if target.is_empty() {
-        return describe(d, b"", true);
-    }
-    if !room_is_lit(d, d.room) {
-        return text("It is too dark to see anything.");
-    }
-    let any = |words: &[&str]| words.iter().any(|w| has(target, w));
-    let room = d.room;
-    if any(&["bin", "mail"]) {
-        if room == MAILROOM {
-            return text(concat!(
-                "There are bins labeled with the names of all the users here. The only\n",
-                "bin with anything in it is labeled 'toukmond', and it has a slip of\n",
-                "paper in it. The slip of paper says: \"Don't forget to type your first\n",
-                "name as your password, Robert.\""
-            ));
+impl DunnetState {
+    fn handle_examine(&mut self, target: &[u8]) -> Vec<u8> {
+        if target.is_empty() {
+            return self.describe(b"", true);
         }
-        if room == RESTROOM {
-            return text("It is a trophy collection bin beside the urinal.");
+        if !self.room_is_lit(self.room) {
+            return text("It is too dark to see anything.");
         }
-    }
-    if (any(&["vax", "pokey"]) || (has(target, "computer") && room == COMPUTER_ROOM)) && room == COMPUTER_ROOM {
-        return text(if d.vax_running {
-            "The VAX 11/780 is running smoothly. Its console waits for you to 'type'."
-        } else {
-            "The VAX 11/780 has an open cabinet with an empty slot for a CPU board."
-        });
-    }
-    if any(&["pc", "ibm", "drive"]) && room == COMPUTER_MUSEUM {
-        return text(if d.floppy_in_pc {
-            "The IBM PC XT has a boot floppy in drive A:. Use 'type' to use it."
-        } else {
-            "The IBM PC XT has an empty 5.25-inch floppy drive."
-        });
-    }
-    if any(&["cabinet", "safe", "locker"]) && room == COMPUTER_MUSEUM {
-        return text(if d.cabinet_open {
-            "The steel cabinet is open."
-        } else {
-            "The steel cabinet is locked with a 3-digit combination dial (try 'dial <number>')."
-        });
-    }
-    if has(target, "dial") && room == SAUNA {
-        const LEVELS: [&str; 4] = [
-            "The dial is set to 0 (normal room temperature).",
-            "The dial is set to 1 (luke warm).",
-            "The dial is set to 2 (comfortably hot).",
-            "The dial is set to 3 (refreshingly hot).",
-        ];
-        return text(LEVELS[d.sauna_level.clamp(0, 3) as usize]);
-    }
-    if any(&["tree", "palm", "coconut"]) && (room == DEAD_END || room == EW_DIRT_ROAD) {
-        return text("They are tall royal palm trees with heavy coconuts high in the branches.");
-    }
-    if has(target, "chute") && room == NS_EW_TUNNEL {
-        return text(
+        let any = |words: &[&str]| words.iter().any(|w| has(target, w));
+        let room = self.room;
+        if any(&["bin", "mail"]) {
+            if room == MAILROOM {
+                return text(concat!(
+                    "There are bins labeled with the names of all the users here. The only\n",
+                    "bin with anything in it is labeled 'toukmond', and it has a slip of\n",
+                    "paper in it. The slip of paper says: \"Don't forget to type your first\n",
+                    "name as your password, Robert.\""
+                ));
+            }
+            if room == RESTROOM {
+                return text("It is a trophy collection bin beside the urinal.");
+            }
+        }
+        if (any(&["vax", "pokey"]) || (has(target, "computer") && room == COMPUTER_ROOM)) && room == COMPUTER_ROOM {
+            return text(if self.vax_running {
+                "The VAX 11/780 is running smoothly. Its console waits for you to 'type'."
+            } else {
+                "The VAX 11/780 has an open cabinet with an empty slot for a CPU board."
+            });
+        }
+        if any(&["pc", "ibm", "drive"]) && room == COMPUTER_MUSEUM {
+            return text(if self.floppy_in_pc {
+                "The IBM PC XT has a boot floppy in drive A:. Use 'type' to use it."
+            } else {
+                "The IBM PC XT has an empty 5.25-inch floppy drive."
+            });
+        }
+        if any(&["cabinet", "safe", "locker"]) && room == COMPUTER_MUSEUM {
+            return text(if self.cabinet_open {
+                "The steel cabinet is open."
+            } else {
+                "The steel cabinet is locked with a 3-digit combination dial (try 'dial <number>')."
+            });
+        }
+        if has(target, "dial") && room == SAUNA {
+            const LEVELS: [&str; 4] = [
+                "The dial is set to 0 (normal room temperature).",
+                "The dial is set to 1 (luke warm).",
+                "The dial is set to 2 (comfortably hot).",
+                "The dial is set to 3 (refreshingly hot).",
+            ];
+            return text(LEVELS[self.sauna_level.clamp(0, 3) as usize]);
+        }
+        if any(&["tree", "palm", "coconut"]) && (room == DEAD_END || room == EW_DIRT_ROAD) {
+            return text("They are tall royal palm trees with heavy coconuts high in the branches.");
+        }
+        if has(target, "chute") && room == NS_EW_TUNNEL {
+            return text(
             "It is a steep metal chute leading down into darkness. You can put items\nin the chute or slide down it.",
         );
+        }
+        if has(target, "urinal") && room == RESTROOM {
+            return text("It is a porcelain urinal with a wide drain. Putting treasures in it and\ntyping 'flush' sends them to the score vault!");
+        }
+        match find_object_in_text(target) {
+            Some(obj) if self.at_hand(obj) => text(OBJECTS[obj].examine),
+            _ => text("I see nothing special about that."),
+        }
     }
-    if has(target, "urinal") && room == RESTROOM {
-        return text("It is a porcelain urinal with a wide drain. Putting treasures in it and\ntyping 'flush' sends them to the score vault!");
-    }
-    match find_object_in_text(target) {
-        Some(obj) if d.at_hand(obj) => text(OBJECTS[obj].examine),
-        _ => text("I see nothing special about that."),
-    }
-}
 
-fn handle_take(d: &mut DunnetState, target: &[u8]) -> Vec<u8> {
-    if !room_is_lit(d, d.room) {
-        return text("It is too dark to see anything.");
-    }
-    if target == b"all" || target == b"everything" {
-        let mut res = Vec::new();
-        for i in 0..OBJ_COUNT {
-            if d.obj_loc[i] == d.room && OBJECTS[i].takeable {
-                d.obj_loc[i] = LOC_INVENTORY;
-                if !res.is_empty() {
-                    res.push(b'\n');
+    fn handle_take(&mut self, target: &[u8]) -> Vec<u8> {
+        if !self.room_is_lit(self.room) {
+            return text("It is too dark to see anything.");
+        }
+        if target == b"all" || target == b"everything" {
+            let mut res = Vec::new();
+            for i in 0..OBJ_COUNT {
+                if self.obj_loc[i] == self.room && OBJECTS[i].takeable {
+                    self.obj_loc[i] = LOC_INVENTORY;
+                    if !res.is_empty() {
+                        res.push(b'\n');
+                    }
+                    res.extend_from_slice(format!("{}: Taken.", OBJECTS[i].inv_desc).as_bytes());
                 }
-                res.extend_from_slice(format!("{}: Taken.", OBJECTS[i].inv_desc).as_bytes());
             }
+            return if res.is_empty() { text("There is nothing here to take.") } else { res };
         }
-        return if res.is_empty() { text("There is nothing here to take.") } else { res };
-    }
-    let Some(obj) = find_object_in_text(target) else {
-        return text("I don't see that here.");
-    };
-    if d.carried(obj) {
-        return text("You already have it.");
-    }
-    if d.obj_loc[obj] != d.room {
-        return text("I don't see that here.");
-    }
-    if !OBJECTS[obj].takeable {
-        if obj == OBJ_BEAR {
-            return die_with(d, "The bear is not in the mood to be picked up. He mauls you.");
+        let Some(obj) = find_object_in_text(target) else {
+            return text("I don't see that here.");
+        };
+        if self.carried(obj) {
+            return text("You already have it.");
         }
-        return text("You cannot take that.");
+        if self.obj_loc[obj] != self.room {
+            return text("I don't see that here.");
+        }
+        if !OBJECTS[obj].takeable {
+            if obj == OBJ_BEAR {
+                return self.die_with("The bear is not in the mood to be picked up. He mauls you.");
+            }
+            return text("You cannot take that.");
+        }
+        self.obj_loc[obj] = LOC_INVENTORY;
+        text("Taken.")
     }
-    d.obj_loc[obj] = LOC_INVENTORY;
-    text("Taken.")
-}
 
-fn feed_bear(d: &mut DunnetState) -> Vec<u8> {
-    if d.room != SE_NW_ROAD || d.loc(OBJ_BEAR) != SE_NW_ROAD {
-        return text("There is no bear here.");
+    fn feed_bear(&mut self) -> Vec<u8> {
+        if self.room != SE_NW_ROAD || self.loc(OBJ_BEAR) != SE_NW_ROAD {
+            return text("There is no bear here.");
+        }
+        if !self.carried(OBJ_FOOD) && self.loc(OBJ_FOOD) != SE_NW_ROAD {
+            return text("You have nothing to feed the bear with.");
+        }
+        self.obj_loc[OBJ_FOOD] = LOC_NOWHERE;
+        self.obj_loc[OBJ_BEAR] = LOC_NOWHERE;
+        self.obj_loc[OBJ_KEY] = SE_NW_ROAD;
+        text("The bear takes the food and runs away with it. He left something behind.")
     }
-    if !d.carried(OBJ_FOOD) && d.loc(OBJ_FOOD) != SE_NW_ROAD {
-        return text("You have nothing to feed the bear with.");
-    }
-    d.obj_loc[OBJ_FOOD] = LOC_NOWHERE;
-    d.obj_loc[OBJ_BEAR] = LOC_NOWHERE;
-    d.obj_loc[OBJ_KEY] = SE_NW_ROAD;
-    text("The bear takes the food and runs away with it. He left something behind.")
-}
 
-fn handle_put(d: &mut DunnetState, args: &[u8]) -> Vec<u8> {
-    let any = |words: &[&str]| words.iter().any(|w| has(args, w));
-    let found = find_object_in_text(args);
-    if found == Some(OBJ_CPU) && any(&["vax", "pokey", "computer", "cabinet", "slot"]) {
-        if d.room != COMPUTER_ROOM {
-            return text("There is no VAX computer here.");
+    fn handle_put(&mut self, args: &[u8]) -> Vec<u8> {
+        let any = |words: &[&str]| words.iter().any(|w| has(args, w));
+        let found = find_object_in_text(args);
+        if found == Some(OBJ_CPU) && any(&["vax", "pokey", "computer", "cabinet", "slot"]) {
+            if self.room != COMPUTER_ROOM {
+                return text("There is no VAX computer here.");
+            }
+            if !self.at_hand(OBJ_CPU) {
+                return text("You don't have the CPU board.");
+            }
+            self.obj_loc[OBJ_CPU] = LOC_NOWHERE;
+            if !self.vax_running {
+                self.vax_running = true;
+                self.score += 10;
+            }
+            return text("As you put the CPU board in the computer, it immediately springs to life.\nThe lights start flashing, and the fans seem to startup.");
         }
-        if !d.at_hand(OBJ_CPU) {
-            return text("You don't have the CPU board.");
+        if found == Some(OBJ_FLOPPY) && any(&["pc", "drive", "computer", "ibm"]) {
+            if self.room != COMPUTER_MUSEUM {
+                return text("There is no PC floppy drive here.");
+            }
+            if !self.at_hand(OBJ_FLOPPY) {
+                return text("You don't have the floppy disk.");
+            }
+            self.obj_loc[OBJ_FLOPPY] = LOC_NOWHERE;
+            self.floppy_in_pc = true;
+            return text("You insert the floppy disk into drive A: of the IBM PC.");
         }
-        d.obj_loc[OBJ_CPU] = LOC_NOWHERE;
-        if !d.vax_running {
-            d.vax_running = true;
-            d.score += 10;
+        if found == Some(OBJ_FOOD) && has(args, "bear") {
+            return self.feed_bear();
         }
-        return text("As you put the CPU board in the computer, it immediately springs to life.\nThe lights start flashing, and the fans seem to startup.");
-    }
-    if found == Some(OBJ_FLOPPY) && any(&["pc", "drive", "computer", "ibm"]) {
-        if d.room != COMPUTER_MUSEUM {
-            return text("There is no PC floppy drive here.");
-        }
-        if !d.at_hand(OBJ_FLOPPY) {
-            return text("You don't have the floppy disk.");
-        }
-        d.obj_loc[OBJ_FLOPPY] = LOC_NOWHERE;
-        d.floppy_in_pc = true;
-        return text("You insert the floppy disk into drive A: of the IBM PC.");
-    }
-    if found == Some(OBJ_FOOD) && has(args, "bear") {
-        return feed_bear(d);
-    }
-    if let Some(obj) = found.filter(|&o| d.at_hand(o)) {
-        if d.room == NS_EW_TUNNEL && has(args, "chute") {
-            d.obj_loc[obj] = MUD_ROOM;
-            return text("You hear it slide down the chute and off into the distance.");
-        }
-        if d.room == RESTROOM && any(&["urinal", "pipe", "drain", "bin", "case"]) {
-            if any(&["bin", "case"]) {
-                d.obj_loc[obj] = LOC_NOWHERE;
-                if OBJECTS[obj].treasure {
-                    score_treasure(d, obj);
-                    return format!(
-                        "You place {} in the trophy bin. Your score is now {}!",
-                        OBJECTS[obj].inv_desc, d.score
-                    )
-                    .into_bytes();
+        if let Some(obj) = found.filter(|&o| self.at_hand(o)) {
+            if self.room == NS_EW_TUNNEL && has(args, "chute") {
+                self.obj_loc[obj] = MUD_ROOM;
+                return text("You hear it slide down the chute and off into the distance.");
+            }
+            if self.room == RESTROOM && any(&["urinal", "pipe", "drain", "bin", "case"]) {
+                if any(&["bin", "case"]) {
+                    self.obj_loc[obj] = LOC_NOWHERE;
+                    if OBJECTS[obj].treasure {
+                        self.score_treasure(obj);
+                        return format!(
+                            "You place {} in the trophy bin. Your score is now {}!",
+                            OBJECTS[obj].inv_desc, self.score
+                        )
+                        .into_bytes();
+                    }
+                    return text("You place it in the bin.");
                 }
-                return text("You place it in the bin.");
+                self.obj_loc[obj] = LOC_URINAL;
+                return text("You put it into the urinal.");
             }
-            d.obj_loc[obj] = LOC_URINAL;
-            return text("You put it into the urinal.");
-        }
-        if d.room == ENDGAME_TREASURE && obj == OBJ_MONA_LISA && any(&["pedestal", "vault"]) {
-            d.obj_loc[OBJ_MONA_LISA] = LOC_NOWHERE;
-            score_treasure(d, OBJ_MONA_LISA);
-            d.won = true;
-            return format!(
+            if self.room == ENDGAME_TREASURE && obj == OBJ_MONA_LISA && any(&["pedestal", "vault"]) {
+                self.obj_loc[OBJ_MONA_LISA] = LOC_NOWHERE;
+                self.score_treasure(OBJ_MONA_LISA);
+                self.won = true;
+                return format!(
                 "You place the Mona Lisa onto the shimmering pedestal!\nCongratulations! You have solved Dunnet and won the game!\nYou have scored {} out of a possible {MAX_SCORE} points in {} moves.",
-                d.score, d.moves
+                self.score, self.moves
             )
             .into_bytes();
+            }
+            if self.room == WEIGHT_ROOM && obj == OBJ_WEIGHT && has(args, "scale") {
+                self.obj_loc[OBJ_WEIGHT] = WEIGHT_ROOM;
+                return text("You place the 10 pound weight on the scale. The north door grinds open.");
+            }
         }
-        if d.room == WEIGHT_ROOM && obj == OBJ_WEIGHT && has(args, "scale") {
-            d.obj_loc[OBJ_WEIGHT] = WEIGHT_ROOM;
-            return text("You place the 10 pound weight on the scale. The north door grinds open.");
-        }
+        text("I don't know how to put that there.")
     }
-    text("I don't know how to put that there.")
 }
 
 const BLAST_WALL: &str = "BOOOOM! The nitroglycerin explodes, blasting a passage through the north wall!";
 
-fn handle_drop(d: &mut DunnetState, target: &[u8]) -> Vec<u8> {
-    let Some(obj) = find_object_in_text(target).filter(|&o| d.carried(o)) else {
-        return text("You aren't carrying that.");
-    };
-    if obj == OBJ_FOOD && d.room == SE_NW_ROAD && d.loc(OBJ_BEAR) == SE_NW_ROAD {
-        return feed_bear(d);
+impl DunnetState {
+    fn handle_drop(&mut self, target: &[u8]) -> Vec<u8> {
+        let Some(obj) = find_object_in_text(target).filter(|&o| self.carried(o)) else {
+            return text("You aren't carrying that.");
+        };
+        if obj == OBJ_FOOD && self.room == SE_NW_ROAD && self.loc(OBJ_BEAR) == SE_NW_ROAD {
+            return self.feed_bear();
+        }
+        if obj == OBJ_NITRO && self.room == CAVE_WALL {
+            self.obj_loc[OBJ_NITRO] = LOC_NOWHERE;
+            self.wall_blasted = true;
+            return text(BLAST_WALL);
+        }
+        if obj == OBJ_MONA_LISA && self.room == ENDGAME_TREASURE {
+            return self.handle_put(b"mona in pedestal");
+        }
+        self.obj_loc[obj] = self.room;
+        text("Done.")
     }
-    if obj == OBJ_NITRO && d.room == CAVE_WALL {
-        d.obj_loc[OBJ_NITRO] = LOC_NOWHERE;
-        d.wall_blasted = true;
-        return text(BLAST_WALL);
-    }
-    if obj == OBJ_MONA_LISA && d.room == ENDGAME_TREASURE {
-        return handle_put(d, b"mona in pedestal");
-    }
-    d.obj_loc[obj] = d.room;
-    text("Done.")
-}
 
-fn inventory(d: &DunnetState) -> Vec<u8> {
-    let mut inv = text("You currently have:");
-    let mut any = false;
-    for i in (0..OBJ_COUNT).filter(|&i| d.carried(i)) {
-        inv.push(b'\n');
-        inv.extend_from_slice(OBJECTS[i].inv_desc.as_bytes());
-        any = true;
+    fn inventory(&self) -> Vec<u8> {
+        let mut inv = text("You currently have:");
+        let mut any = false;
+        for i in (0..OBJ_COUNT).filter(|&i| self.carried(i)) {
+            inv.push(b'\n');
+            inv.extend_from_slice(OBJECTS[i].inv_desc.as_bytes());
+            any = true;
+        }
+        if !any {
+            inv.extend_from_slice(b"\nNothing.");
+        }
+        inv
     }
-    if !any {
-        inv.extend_from_slice(b"\nNothing.");
-    }
-    inv
-}
 
-fn turn_dial(d: &mut DunnetState) -> Vec<u8> {
-    if d.room != SAUNA {
-        return text("There is no dial here.");
-    }
-    d.sauna_level += 1;
-    match d.sauna_level {
-        1 => text("The temperature is now luke warm."),
-        2 => text("It is now comfortably hot in here."),
-        3 => {
-            if d.carried(OBJ_NITRO) || d.loc(OBJ_NITRO) == SAUNA {
-                return die_with(d, "The intense heat detonates the nitroglycerin! BOOOOM!");
+    fn turn_dial(&mut self) -> Vec<u8> {
+        if self.room != SAUNA {
+            return text("There is no dial here.");
+        }
+        self.sauna_level += 1;
+        match self.sauna_level {
+            1 => text("The temperature is now luke warm."),
+            2 => text("It is now comfortably hot in here."),
+            3 => {
+                if self.carried(OBJ_NITRO) || self.loc(OBJ_NITRO) == SAUNA {
+                    return self.die_with("The intense heat detonates the nitroglycerin! BOOOOM!");
+                }
+                if self.carried(OBJ_WAX) || self.loc(OBJ_WAX) == SAUNA {
+                    self.obj_loc[OBJ_DIAMOND] = self.obj_loc[OBJ_WAX];
+                    self.obj_loc[OBJ_WAX] = LOC_NOWHERE;
+                    return text(
+                        "It is refreshingly hot in here.\nThe wax statuette melts away, leaving a sparkling diamond!",
+                    );
+                }
+                text("It is refreshingly hot in here.")
             }
-            if d.carried(OBJ_WAX) || d.loc(OBJ_WAX) == SAUNA {
-                d.obj_loc[OBJ_DIAMOND] = d.obj_loc[OBJ_WAX];
-                d.obj_loc[OBJ_WAX] = LOC_NOWHERE;
-                return text(
-                    "It is refreshingly hot in here.\nThe wax statuette melts away, leaving a sparkling diamond!",
-                );
-            }
-            text("It is refreshingly hot in here.")
+            _ => self.die_with("It is now way too hot in here. You drop dead from heat exhaustion."),
         }
-        _ => die_with(d, "It is now way too hot in here. You drop dead from heat exhaustion."),
     }
-}
 
-fn answer(d: &mut DunnetState, ans: &[u8]) -> Vec<u8> {
-    if d.room != ENDGAME_HALL {
-        return text("No one is asking you a question here.");
+    fn answer(&mut self, ans: &[u8]) -> Vec<u8> {
+        if self.room != ENDGAME_HALL {
+            return text("No one is asking you a question here.");
+        }
+        if self.endgame_step >= 3 {
+            return text("You have already answered all the questions. The vault to the north is open.");
+        }
+        let correct = match self.endgame_step {
+            0 => ans == b"robert",
+            1 => ans == b"worms",
+            _ => ans == b"2" || ans == b"two",
+        };
+        if !correct {
+            return text("The voice booms: 'Incorrect! Think back on your journey.'");
+        }
+        self.endgame_step += 1;
+        if self.endgame_step < 3 {
+            return format!("Correct!\n{}", ENDGAME_QUESTIONS[self.endgame_step]).into_bytes();
+        }
+        self.score += 10;
+        text("Correct! The force field vanishes, opening the way north into the\nEndgame Treasure Vault!")
     }
-    if d.endgame_step >= 3 {
-        return text("You have already answered all the questions. The vault to the north is open.");
-    }
-    let correct = match d.endgame_step {
-        0 => ans == b"robert",
-        1 => ans == b"worms",
-        _ => ans == b"2" || ans == b"two",
-    };
-    if !correct {
-        return text("The voice booms: 'Incorrect! Think back on your journey.'");
-    }
-    d.endgame_step += 1;
-    if d.endgame_step < 3 {
-        return format!("Correct!\n{}", ENDGAME_QUESTIONS[d.endgame_step]).into_bytes();
-    }
-    d.score += 10;
-    text("Correct! The force field vanishes, opening the way north into the\nEndgame Treasure Vault!")
-}
 
-fn flush(d: &mut DunnetState) -> Vec<u8> {
-    if d.room != RESTROOM {
-        return text("There is nothing to flush here.");
-    }
-    let mut scored_any = false;
-    for i in 0..OBJ_COUNT {
-        if d.obj_loc[i] == LOC_URINAL {
-            d.obj_loc[i] = LOC_NOWHERE;
-            if OBJECTS[i].treasure {
-                score_treasure(d, i);
-                scored_any = true;
+    fn flush(&mut self) -> Vec<u8> {
+        if self.room != RESTROOM {
+            return text("There is nothing to flush here.");
+        }
+        let mut scored_any = false;
+        for i in 0..OBJ_COUNT {
+            if self.obj_loc[i] == LOC_URINAL {
+                self.obj_loc[i] = LOC_NOWHERE;
+                if OBJECTS[i].treasure {
+                    self.score_treasure(i);
+                    scored_any = true;
+                }
             }
         }
-    }
-    if scored_any {
-        return format!(
-            "Whoooosh! You hear treasures swoosh down the drain!\nYour score is now {} out of {MAX_SCORE}!",
-            d.score
-        )
-        .into_bytes();
-    }
-    text("Whoooosh!")
-}
-
-fn use_console(d: &mut DunnetState) -> Vec<u8> {
-    if d.room == COMPUTER_ROOM {
-        if !d.vax_running {
-            return text("You type on the keyboard, but your characters do not even echo.");
+        if scored_any {
+            return format!(
+                "Whoooosh! You hear treasures swoosh down the drain!\nYour score is now {} out of {MAX_SCORE}!",
+                self.score
+            )
+            .into_bytes();
         }
-        d.mode = Mode::UnixLogin;
-        return text("\nUNIX System V Release 2.0 (pokey)\n");
+        text("Whoooosh!")
     }
-    if d.room == COMPUTER_MUSEUM {
-        if !d.floppy_in_pc {
-            return text("Non-System disk or disk error.\nInsert system floppy disk into drive A: first.");
+
+    fn use_console(&mut self) -> Vec<u8> {
+        if self.room == COMPUTER_ROOM {
+            if !self.vax_running {
+                return text("You type on the keyboard, but your characters do not even echo.");
+            }
+            self.mode = Mode::UnixLogin;
+            return text("\nUNIX System V Release 2.0 (pokey)\n");
         }
-        d.mode = Mode::Dos;
-        return text("IBM Personal Computer DOS Version 2.10");
+        if self.room == COMPUTER_MUSEUM {
+            if !self.floppy_in_pc {
+                return text("Non-System disk or disk error.\nInsert system floppy disk into drive A: first.");
+            }
+            self.mode = Mode::Dos;
+            return text("IBM Personal Computer DOS Version 2.10");
+        }
+        text("There is nothing here on which you can type.")
     }
-    text("There is nothing here on which you can type.")
-}
 
-fn set_lamp(d: &mut DunnetState, on: bool) -> Vec<u8> {
-    if !d.at_hand(OBJ_LAMP) {
-        return text("You don't have a lamp.");
+    fn set_lamp(&mut self, on: bool) -> Vec<u8> {
+        if !self.at_hand(OBJ_LAMP) {
+            return text("You don't have a lamp.");
+        }
+        self.lamp_lit = on;
+        text(if on { "The lamp is now on." } else { "The lamp is now off." })
     }
-    d.lamp_lit = on;
-    text(if on { "The lamp is now on." } else { "The lamp is now off." })
-}
 
-fn blast(d: &mut DunnetState) -> Vec<u8> {
-    if !d.at_hand(OBJ_NITRO) {
-        return text("You have no explosives.");
+    fn blast(&mut self) -> Vec<u8> {
+        if !self.at_hand(OBJ_NITRO) {
+            return text("You have no explosives.");
+        }
+        if self.room == CAVE_WALL {
+            self.obj_loc[OBJ_NITRO] = LOC_NOWHERE;
+            self.wall_blasted = true;
+            return text(BLAST_WALL);
+        }
+        self.die_with("BOOOOM! You blow yourself to smithereens!")
     }
-    if d.room == CAVE_WALL {
-        d.obj_loc[OBJ_NITRO] = LOC_NOWHERE;
-        d.wall_blasted = true;
-        return text(BLAST_WALL);
-    }
-    die_with(d, "BOOOOM! You blow yourself to smithereens!")
-}
 
-fn unlock(d: &mut DunnetState, has_code: bool) -> Vec<u8> {
-    if d.room != COMPUTER_MUSEUM {
-        return text("There is nothing to unlock here.");
+    fn unlock(&mut self, has_code: bool) -> Vec<u8> {
+        if self.room != COMPUTER_MUSEUM {
+            return text("There is nothing to unlock here.");
+        }
+        if self.cabinet_open {
+            return text("The cabinet is already open.");
+        }
+        if !has_code {
+            return text("The cabinet is locked with a 3-digit combination (use 'dial <code>').");
+        }
+        self.cabinet_open = true;
+        self.obj_loc[OBJ_RUBY] = COMPUTER_MUSEUM;
+        text("Click! The steel cabinet swings open, revealing a glittering ruby!")
     }
-    if d.cabinet_open {
-        return text("The cabinet is already open.");
-    }
-    if !has_code {
-        return text("The cabinet is locked with a 3-digit combination (use 'dial <code>').");
-    }
-    d.cabinet_open = true;
-    d.obj_loc[OBJ_RUBY] = COMPUTER_MUSEUM;
-    text("Click! The steel cabinet swings open, revealing a glittering ruby!")
-}
 
-fn dig(d: &mut DunnetState) -> Vec<u8> {
-    if !d.carried(OBJ_SHOVEL) {
-        return text("You have nothing with which to dig.");
+    fn dig(&mut self) -> Vec<u8> {
+        if !self.carried(OBJ_SHOVEL) {
+            return text("You have nothing with which to dig.");
+        }
+        if self.room == DEAD_END && !self.dug_cpu {
+            self.dug_cpu = true;
+            self.obj_loc[OBJ_CPU] = DEAD_END;
+            return text("You think you found something.");
+        }
+        text("Digging here reveals nothing.")
     }
-    if d.room == DEAD_END && !d.dug_cpu {
-        d.dug_cpu = true;
-        d.obj_loc[OBJ_CPU] = DEAD_END;
-        return text("You think you found something.");
-    }
-    text("Digging here reveals nothing.")
 }
 
 const HELP: &str = concat!(
@@ -664,139 +674,148 @@ const HELP: &str = concat!(
     "               dial <code>, flush, answer <word>, restart, quit"
 );
 
-fn dungeon_command(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
-    let lower = lower(line);
-    let l = &lower[..];
-    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| l.starts_with(p.as_bytes()));
-    match l {
-        b"" => return Vec::new(),
-        b"restart" => {
-            *d = DunnetState::new();
-            return describe(d, b"", true);
-        }
-        b"score" => {
-            return format!("You have scored {} out of a possible {MAX_SCORE} points in {} moves.", d.score, d.moves)
+impl DunnetState {
+    fn dungeon_command(&mut self, line: &[u8]) -> Vec<u8> {
+        let lower = lower(line);
+        let l = &lower[..];
+        let starts = |prefixes: &[&str]| prefixes.iter().any(|p| l.starts_with(p.as_bytes()));
+        match l {
+            b"" => return Vec::new(),
+            b"restart" => {
+                *self = DunnetState::new();
+                return self.describe(b"", true);
+            }
+            b"score" => {
+                return format!(
+                    "You have scored {} out of a possible {MAX_SCORE} points in {} moves.",
+                    self.score, self.moves
+                )
                 .into_bytes()
+            }
+            b"quit" | b"q" => {
+                self.quit = true;
+                return format!(
+                    "You have scored {} out of a possible {MAX_SCORE} points.\nType 'restart' to play again.",
+                    self.score
+                )
+                .into_bytes();
+            }
+            _ => {}
         }
-        b"quit" | b"q" => {
-            d.quit = true;
-            return format!(
-                "You have scored {} out of a possible {MAX_SCORE} points.\nType 'restart' to play again.",
-                d.score
-            )
-            .into_bytes();
+        if self.dead || self.won || self.quit {
+            return text("The game is over. Type 'restart' to start a new game.");
         }
-        _ => {}
-    }
-    if d.dead || d.won || d.quit {
-        return text("The game is over. Type 'restart' to start a new game.");
-    }
-    d.moves += 1;
+        self.moves += 1;
 
-    if let Some(dir) = parse_direction(l) {
-        return handle_move(d, dir);
-    }
-    if l == b"look" || l == b"l" {
-        return describe(d, b"", true);
-    }
-    if starts(&["look at ", "look in "]) {
-        return handle_examine(d, strip(&l[8..]));
-    }
-    if starts(&["look ", "examine ", "read ", "x "]) {
-        return handle_examine(d, strip(after_space(l)));
-    }
-    if l == b"i" || l == b"inv" || l == b"inventory" {
-        return inventory(d);
-    }
-    if l.starts_with(b"pick up ") {
-        return handle_take(d, strip(&l[8..]));
-    }
-    if starts(&["get ", "take "]) {
-        return handle_take(d, strip(after_space(l)));
-    }
-    if starts(&["put ", "insert ", "place "]) {
-        return handle_put(d, strip(after_space(l)));
-    }
-    if starts(&["drop ", "throw "]) {
-        return handle_drop(d, strip(after_space(l)));
-    }
-    if l == b"dig" || l.starts_with(b"dig ") {
-        return dig(d);
-    }
-    if l.starts_with(b"climb") {
-        if d.room == DEAD_END || d.room == EW_DIRT_ROAD {
-            return text("You manage to get about two feet up the tree and fall back down. You\nnotice that the tree is very unsteady.");
+        if let Some(dir) = parse_direction(l) {
+            return self.handle_move(dir);
         }
-        return text("There is nothing here to climb.");
-    }
-    if starts(&["shake", "wave"]) {
-        if has(l, "tree") || has(l, "palm") || (l == b"shake" && (d.room == DEAD_END || d.room == EW_DIRT_ROAD)) {
-            return die_with(
-                d,
-                "You begin to shake a tree, and notice a coconut begin to fall from the air.\nAs you try to get your hand up to block it, you feel the impact as it lands\non your head.",
+        if l == b"look" || l == b"l" {
+            return self.describe(b"", true);
+        }
+        if starts(&["look at ", "look in "]) {
+            return self.handle_examine(strip(&l[8..]));
+        }
+        if starts(&["look ", "examine ", "read ", "x "]) {
+            return self.handle_examine(strip(after_space(l)));
+        }
+        if l == b"i" || l == b"inv" || l == b"inventory" {
+            return self.inventory();
+        }
+        if l.starts_with(b"pick up ") {
+            return self.handle_take(strip(&l[8..]));
+        }
+        if starts(&["get ", "take "]) {
+            return self.handle_take(strip(after_space(l)));
+        }
+        if starts(&["put ", "insert ", "place "]) {
+            return self.handle_put(strip(after_space(l)));
+        }
+        if starts(&["drop ", "throw "]) {
+            return self.handle_drop(strip(after_space(l)));
+        }
+        if l == b"dig" || l.starts_with(b"dig ") {
+            return self.dig();
+        }
+        if l.starts_with(b"climb") {
+            if self.room == DEAD_END || self.room == EW_DIRT_ROAD {
+                return text("You manage to get about two feet up the tree and fall back down. You\nnotice that the tree is very unsteady.");
+            }
+            return text("There is nothing here to climb.");
+        }
+        if starts(&["shake", "wave"]) {
+            if has(l, "tree")
+                || has(l, "palm")
+                || (l == b"shake" && (self.room == DEAD_END || self.room == EW_DIRT_ROAD))
+            {
+                return self.die_with("You begin to shake a tree, and notice a coconut begin to fall from the air.\nAs you try to get your hand up to block it, you feel the impact as it lands\non your head.",
             );
-        }
-        return text("Shaking that accomplishes nothing.");
-    }
-    if starts(&["feed ", "give "]) {
-        return feed_bear(d);
-    }
-    if let Some(rest) = l.strip_prefix(b"eat ") {
-        return match find_object_in_text(rest).filter(|&o| d.carried(o)) {
-            None => text("You don't have that."),
-            Some(OBJ_FOOD) => {
-                d.obj_loc[OBJ_FOOD] = LOC_NOWHERE;
-                text("That tasted horrible.")
             }
-            Some(_) => die_with(d, "You forcefully shove it down your throat, and start choking."),
-        };
-    }
-    match l {
-        b"turn on lamp" | b"turn on lantern" | b"light lamp" | b"light lantern" | b"turn lamp on" => {
-            return set_lamp(d, true)
+            return text("Shaking that accomplishes nothing.");
         }
-        b"turn off lamp" | b"turn off lantern" | b"extinguish lamp" | b"turn lamp off" => return set_lamp(d, false),
-        b"type" | b"use computer" | b"use vax" | b"use pc" => return use_console(d),
-        b"swim" => {
-            if d.room == LAKEFRONT || d.room == IN_LAKE {
-                return handle_move(d, DIR_N);
+        if starts(&["feed ", "give "]) {
+            return self.feed_bear();
+        }
+        if let Some(rest) = l.strip_prefix(b"eat ") {
+            return match find_object_in_text(rest).filter(|&o| self.carried(o)) {
+                None => text("You don't have that."),
+                Some(OBJ_FOOD) => {
+                    self.obj_loc[OBJ_FOOD] = LOC_NOWHERE;
+                    text("That tasted horrible.")
+                }
+                Some(_) => self.die_with("You forcefully shove it down your throat, and start choking."),
+            };
+        }
+        match l {
+            b"turn on lamp" | b"turn on lantern" | b"light lamp" | b"light lantern" | b"turn lamp on" => {
+                return self.set_lamp(true)
             }
-            return text("There is no water here to swim in.");
+            b"turn off lamp" | b"turn off lantern" | b"extinguish lamp" | b"turn lamp off" => {
+                return self.set_lamp(false)
+            }
+            b"type" | b"use computer" | b"use vax" | b"use pc" => return self.use_console(),
+            b"swim" => {
+                if self.room == LAKEFRONT || self.room == IN_LAKE {
+                    return self.handle_move(DIR_N);
+                }
+                return text("There is no water here to swim in.");
+            }
+            _ => {}
         }
-        _ => {}
+        if starts(&["turn dial", "set dial"]) {
+            return self.turn_dial();
+        }
+        if starts(&["blast", "ignite", "detonate"]) || l == b"use nitro" || l == b"use nitroglycerin" {
+            return self.blast();
+        }
+        if starts(&["dial ", "unlock ", "open cabinet"]) || l == b"458" {
+            return self.unlock(has(l, "458"));
+        }
+        if l == b"flush" || l == b"flush urinal" {
+            return self.flush();
+        }
+        if let Some(rest) = l.strip_prefix(b"answer ") {
+            return self.answer(strip(rest));
+        }
+        if l == b"help" || l == b"?" {
+            return text(HELP);
+        }
+        text("I don't understand that.")
     }
-    if starts(&["turn dial", "set dial"]) {
-        return turn_dial(d);
-    }
-    if starts(&["blast", "ignite", "detonate"]) || l == b"use nitro" || l == b"use nitroglycerin" {
-        return blast(d);
-    }
-    if starts(&["dial ", "unlock ", "open cabinet"]) || l == b"458" {
-        return unlock(d, has(l, "458"));
-    }
-    if l == b"flush" || l == b"flush urinal" {
-        return flush(d);
-    }
-    if let Some(rest) = l.strip_prefix(b"answer ") {
-        return answer(d, strip(rest));
-    }
-    if l == b"help" || l == b"?" {
-        return text(HELP);
-    }
-    text("I don't understand that.")
-}
 
-fn command(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
-    match d.mode {
-        Mode::UnixLogin => handle_unix_login(d, line),
-        Mode::UnixPass => handle_unix_pass(d, line),
-        Mode::UnixShell => handle_unix_shell(d, line),
-        Mode::FtpUser => handle_ftp_user(d, line),
-        Mode::FtpPass => handle_ftp_pass(d),
-        Mode::FtpCmd => handle_ftp_cmd(d, line),
-        Mode::RloginPass => handle_rlogin_pass(d, line),
-        Mode::Dos => handle_dos(d, line),
-        Mode::Dungeon => dungeon_command(d, line),
+    /// The answer to a line typed
+    pub fn command(&mut self, line: &[u8]) -> Vec<u8> {
+        match self.mode {
+            Mode::UnixLogin => handle_unix_login(self, line),
+            Mode::UnixPass => handle_unix_pass(self, line),
+            Mode::UnixShell => handle_unix_shell(self, line),
+            Mode::FtpUser => handle_ftp_user(self, line),
+            Mode::FtpPass => handle_ftp_pass(self),
+            Mode::FtpCmd => handle_ftp_cmd(self, line),
+            Mode::RloginPass => handle_rlogin_pass(self, line),
+            Mode::Dos => handle_dos(self, line),
+            Mode::Dungeon => self.dungeon_command(line),
+        }
     }
 }
 
@@ -816,12 +835,7 @@ impl DunnetState {
 
     /// The text shown when the game starts: the first room
     pub fn opening_text(&mut self) -> Vec<u8> {
-        describe(self, b"", true)
-    }
-
-    /// The answer to a line typed
-    pub fn command(&mut self, line: &[u8]) -> Vec<u8> {
-        command(self, line)
+        self.describe(b"", true)
     }
 
     /// The prompt of the current mode
@@ -861,7 +875,7 @@ mod tests {
     use super::*;
 
     fn play(d: &mut DunnetState, cmds: &[&str]) -> Vec<u8> {
-        cmds.iter().map(|c| command(d, c.as_bytes())).last().unwrap_or_default()
+        cmds.iter().map(|c| d.command(c.as_bytes())).last().unwrap_or_default()
     }
 
     #[test]
@@ -879,7 +893,7 @@ mod tests {
     #[test]
     fn opening_moves_and_death() {
         let mut d = DunnetState::new();
-        assert!(describe(&mut d, b"", true).starts_with(b"Dead end\nYou are at a dead end"));
+        assert!(d.describe(b"", true).starts_with(b"Dead end\nYou are at a dead end"));
         assert_eq!(play(&mut d, &["get shovel", "e", "e"]), b"Fork\nYou are at a fork of two passages, one to the northeast, and one to the\nsoutheast. The ground here seems very soft. You can also go back west.");
         assert_eq!(play(&mut d, &["w", "w", "dig"]), b"You think you found something.");
         assert_eq!(play(&mut d, &["inventory"]), b"You currently have:\nA shovel");

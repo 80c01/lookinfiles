@@ -50,16 +50,12 @@ fn scroll_to_insert(tab: &Tab, buf: &gtk::TextBuffer) {
     }
 }
 
-fn text(b: &[u8]) -> std::borrow::Cow<'_, str> {
-    String::from_utf8_lossy(b)
-}
-
 fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) {
     db.game.reset();
     let mut initial = db.game.opening_text();
     initial.push(b'\n');
     initial.extend_from_slice(db.game.prompt().as_bytes());
-    buf.set_text(&text(crate::glib::until_nul(&initial)));
+    buf.set_text(&String::from_utf8_lossy(crate::glib::until_nul(&initial)));
 
     let end = buf.end_iter();
     match &db.prompt_mark {
@@ -123,7 +119,7 @@ impl EditorTab {
 /// The text from the prompt to the end replaced by text
 fn replace_input(buf: &gtk::TextBuffer, mark: &gtk::TextMark, input: &[u8]) {
     buf.delete(&mut buf.iter_at_mark(mark), &mut buf.end_iter());
-    buf.insert(&mut buf.end_iter(), &text(input));
+    buf.insert(&mut buf.end_iter(), &String::from_utf8_lossy(input));
     buf.place_cursor(&buf.end_iter());
     buf.set_modified(false);
 }
@@ -148,10 +144,10 @@ fn submit_line(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &g
     buf.insert(&mut buf.end_iter(), "\n");
     let reply = crate::glib::until_nul(&reply);
     if !reply.is_empty() {
-        buf.insert(&mut buf.end_iter(), &text(reply));
+        buf.insert(&mut buf.end_iter(), &String::from_utf8_lossy(reply));
         buf.insert(&mut buf.end_iter(), "\n");
     }
-    buf.insert(&mut buf.end_iter(), &text(db.game.prompt().as_bytes()));
+    buf.insert(&mut buf.end_iter(), &String::from_utf8_lossy(db.game.prompt().as_bytes()));
 
     let end_it = buf.end_iter();
     buf.move_mark(mark, &end_it);

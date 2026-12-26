@@ -342,7 +342,7 @@ fn solitaire_level_kept() {
 
 /// An easy deal played with the mouse as the solver wins it
 fn solitaire_won() {
-    use lookin::games::solitaire_deal::{find_deal, solve, Level, Move, Source, Table};
+    use lookin::games::solitaire_deal::{solve, Level, Move, Source, Table};
     if no_display() {
         return;
     }
@@ -353,7 +353,7 @@ fn solitaire_won() {
     let seed = game_rand() as u32;
     game_srand(3);
     sol.levels.set_selected(1);
-    let deck = find_deal(Level::Easy, seed);
+    let deck = Level::Easy.find_deal(seed);
     let mut table = Table::new(&deck);
     let (mut stock, mut waste) = (deck[28..].to_vec(), Vec::new());
     let foundation_x = |suit: u8| width(&w.area) - 360.0 + f64::from(suit) * 85.0 + 10.0;

@@ -10,7 +10,6 @@ use crate::core::settings_store::{settings_store_load, settings_store_path, sett
 use crate::games::card_table::*;
 use crate::games::game_rand::game_rand;
 use crate::games::tarot::*;
-use crate::games::tarot_ai;
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::prelude::*;
@@ -246,89 +245,96 @@ fn half(n: i32) -> String {
     format!("{}{}", n / 2, if n % 2 == 0 { "" } else { ".5" })
 }
 
-/// The lines of the score
-fn outcome_lines(g: &Tarot) -> Vec<String> {
-    let Some(o) = &g.outcome else { return vec!["Everybody passed".into(), "A new deal, by the next player".into()] };
-    let mut lines = vec![
-        format!("{} {} the {}", NAMES[g.taker], if o.won() { "made" } else { "failed" }, g.contract.name()),
-        format!(
-            "{} points for {} needed ({} oudler{})",
-            half(o.made),
-            half(o.needed),
-            o.oudlers,
-            if o.oudlers == 1 { "" } else { "s" }
-        ),
-    ];
-    let side = |taker: bool| if taker { "the taker" } else { "the defenders" };
-    let mut more = Vec::new();
-    if let Some(s) = o.petit_last {
-        more.push(format!("Petit last: {}", side(s)));
+impl Tarot {
+    /// The lines of the score
+    fn outcome_lines(&self) -> Vec<String> {
+        let Some(o) = &self.outcome else {
+            return vec!["Everybody passed".into(), "A new deal, by the next player".into()];
+        };
+        let mut lines = vec![
+            format!("{} {} the {}", NAMES[self.taker], if o.won() { "made" } else { "failed" }, self.contract.name()),
+            format!(
+                "{} points for {} needed ({} oudler{})",
+                half(o.made),
+                half(o.needed),
+                o.oudlers,
+                if o.oudlers == 1 { "" } else { "s" }
+            ),
+        ];
+        let side = |taker: bool| if taker { "the taker" } else { "the defenders" };
+        let mut more = Vec::new();
+        if let Some(s) = o.petit_last {
+            more.push(format!("Petit last: {}", side(s)));
+        }
+        if let Some(s) = o.slam {
+            more.push(format!("Slam: {}", side(s)));
+        }
+        if o.handful_bonus > 0 {
+            more.push(format!("Handful: {}", o.handful_bonus));
+        }
+        if !more.is_empty() {
+            lines.push(more.join("  |  "));
+        }
+        lines
+            .push((0..self.players).map(|s| format!("{} {:+}", NAMES[s], o.change[s])).collect::<Vec<_>>().join("   "));
+        lines
     }
-    if let Some(s) = o.slam {
-        more.push(format!("Slam: {}", side(s)));
-    }
-    if o.handful_bonus > 0 {
-        more.push(format!("Handful: {}", o.handful_bonus));
-    }
-    if !more.is_empty() {
-        lines.push(more.join("  |  "));
-    }
-    lines.push((0..g.players).map(|s| format!("{} {:+}", NAMES[s], o.change[s])).collect::<Vec<_>>().join("   "));
-    lines
 }
 
-fn draw_table(t: &Table, cr: &cairo::Context, l: &Layout, cursor: Option<usize>) {
-    let g = &t.game;
-    let (cx, cy) = l.centre();
+impl Table {
+    fn draw_table(&self, cr: &cairo::Context, l: &Layout, cursor: Option<usize>) {
+        let g = &self.game;
+        let (cx, cy) = l.centre();
 
-    // The dog: face down during the auction, shown before the taker takes it
-    let row = |i: usize| (cx + (i as f64 - g.dog.len() as f64 / 2.0) * (l.card_w + 4.0) + 2.0, cy - l.card_h / 2.0);
-    let dog_left = g.phase == Phase::Over && g.outcome.is_some() && !g.contract.shows_dog();
-    if matches!(g.phase, Phase::Bidding | Phase::Calling) {
-        for i in 0..g.dog.len() {
-            draw_back(cr, l, row(i));
+        // The dog: face down during the auction, shown before the taker takes it
+        let row = |i: usize| (cx + (i as f64 - g.dog.len() as f64 / 2.0) * (l.card_w + 4.0) + 2.0, cy - l.card_h / 2.0);
+        let dog_left = g.phase == Phase::Over && g.outcome.is_some() && !g.contract.shows_dog();
+        if matches!(g.phase, Phase::Bidding | Phase::Calling) {
+            for i in 0..g.dog.len() {
+                draw_back(cr, l, row(i));
+            }
+        } else if g.phase == Phase::Discarding {
+            for (i, &c) in g.dog.iter().enumerate() {
+                draw_card(cr, l, row(i), &face(c), Frame::Plain, false);
+            }
         }
-    } else if g.phase == Phase::Discarding {
-        for (i, &c) in g.dog.iter().enumerate() {
-            draw_card(cr, l, row(i), &face(c), Frame::Plain, false);
+
+        // The trick
+        let best = g.trick.best(g.players).map(|(_, c)| c);
+        for (seat, c) in g.trick.played(g.players) {
+            let frame = if best == Some(c) { Frame::Marked } else { Frame::Plain };
+            draw_card(cr, l, l.played(seat, g.players), &face(c), frame, false);
         }
-    }
 
-    // The trick
-    let best = g.trick.best(g.players).map(|(_, c)| c);
-    for (seat, c) in g.trick.played(g.players) {
-        let frame = if best == Some(c) { Frame::Marked } else { Frame::Plain };
-        draw_card(cr, l, l.played(seat, g.players), &face(c), frame, false);
-    }
-
-    for seat in 0..g.players {
-        draw_seat(cr, l, t, seat);
-    }
-
-    // The hand
-    let hand = &g.hands[ME];
-    let mine = t.my_cards_turn();
-    let places = l.hand(hand.len());
-    for (i, (&c, &(x, y))) in hand.iter().zip(&places).enumerate() {
-        let chosen = t.chosen.contains(&c);
-        let frame = if mine && cursor == Some(i) {
-            Frame::Cursor
-        } else if mine && g.phase == Phase::Discarding && g.dog.contains(&c) {
-            Frame::Marked
-        } else {
-            Frame::Plain
-        };
-        let y = if chosen || (mine && cursor == Some(i)) { y - RAISE } else { y };
-        draw_card(cr, l, (x, y), &face(c), frame, mine && !t.usable(c));
-    }
-    draw_prompt(cr, l, hand.len(), &t.prompt());
-
-    if g.phase == Phase::Over {
-        let mut lines = outcome_lines(g);
-        if dog_left {
-            lines.push(format!("The dog: {}", card_names(&g.dog)));
+        for seat in 0..g.players {
+            draw_seat(cr, l, self, seat);
         }
-        draw_panel(cr, l, &lines);
+
+        // The hand
+        let hand = &g.hands[ME];
+        let mine = self.my_cards_turn();
+        let places = l.hand(hand.len());
+        for (i, (&c, &(x, y))) in hand.iter().zip(&places).enumerate() {
+            let chosen = self.chosen.contains(&c);
+            let frame = if mine && cursor == Some(i) {
+                Frame::Cursor
+            } else if mine && g.phase == Phase::Discarding && g.dog.contains(&c) {
+                Frame::Marked
+            } else {
+                Frame::Plain
+            };
+            let y = if chosen || (mine && cursor == Some(i)) { y - RAISE } else { y };
+            draw_card(cr, l, (x, y), &face(c), frame, mine && !self.usable(c));
+        }
+        draw_prompt(cr, l, hand.len(), &self.prompt());
+
+        if g.phase == Phase::Over {
+            let mut lines = g.outcome_lines();
+            if dog_left {
+                lines.push(format!("The dog: {}", card_names(&g.dog)));
+            }
+            draw_panel(cr, l, &lines);
+        }
     }
 }
 
@@ -362,7 +368,7 @@ impl TableGame for Table {
     }
 
     fn others_step(&mut self) {
-        tarot_ai::step(&mut self.game);
+        self.game.step();
     }
 
     fn new_game(&mut self) {
@@ -374,20 +380,22 @@ impl TableGame for Table {
     }
 
     fn draw(&self, cr: &cairo::Context, l: &Layout, cursor: Option<usize>) {
-        draw_table(self, cr, l, cursor);
+        self.draw_table(cr, l, cursor);
     }
 }
 
-/// Another number of players: a new game, the number kept for the next ones
-fn on_players_chosen(tab: &Rc<CardTab<Table>>, players: usize) {
-    tab.restart(Table::new(players));
-    let app = tab.app();
-    app.settings_update(|s| s.tarot_players = players as i32);
-    let path = settings_store_path();
-    let mut s = settings_store_load(&path);
-    s.tarot_players = players as i32;
-    if let Err(e) = settings_store_save(&path, &s) {
-        eprintln!("[ Tarot setting not saved: {} ]", e.message());
+impl CardTab<Table> {
+    /// Another number of players: a new game, the number kept for the next ones
+    fn on_players_chosen(self: &Rc<Self>, players: usize) {
+        self.restart(Table::new(players));
+        let app = self.app();
+        app.settings_update(|s| s.tarot_players = players as i32);
+        let path = settings_store_path();
+        let mut s = settings_store_load(&path);
+        s.tarot_players = players as i32;
+        if let Err(e) = settings_store_save(&path, &s) {
+            eprintln!("[ Tarot setting not saved: {} ]", e.message());
+        }
     }
 }
 
@@ -402,7 +410,7 @@ pub fn game_tarot_create_tab(app: App) -> gtk::Widget {
     let weak = Rc::downgrade(&tab);
     choice.connect_selected_notify(move |choice| {
         if let Some(tab) = weak.upgrade() {
-            on_players_chosen(&tab, choice.selected() as usize + 3);
+            tab.on_players_chosen(choice.selected() as usize + 3);
         }
     });
     page

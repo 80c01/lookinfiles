@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use super::world::*;
-use super::{after_space, cat, describe, lower, strip, text, DunnetState};
+use super::{after_space, cat, lower, strip, text, DunnetState};
 
 // ---- Unix shell, FTP and rlogin on the VAX 'pokey' ----
 
@@ -283,7 +283,7 @@ pub(super) fn handle_rlogin_pass(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
         }
     }
     d.room = RECEIVING_ROOM;
-    describe(
+    DunnetState::describe(
         d,
         b"\nYou feel yourself being disassembled into bits and sent across the\nethernet cable to gamma!\n\n",
         true,

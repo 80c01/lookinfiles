@@ -595,7 +595,7 @@ Layers, from bottom to top
   each launch (`game_rand_start()`).
 - `solitaire_deal` — Solitaire deals that can be won, by level: a solver
   (`solve()`) and a simple player whose share of wins is the level
-  (`find_deal()`, some 10 ms).
+  (`Level::find_deal()`, some 10 ms).
 - `solitaire_win` — the cards bouncing out of the table once a Solitaire game
   is won (positions and trail; drawn by `game_cards`).
 - `tarot` — French tarot for 3 to 5 players: deal, auction, called king, dog,
