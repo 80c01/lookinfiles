@@ -29,8 +29,6 @@ use std::rc::Rc;
 // NavStyle (nav_keys.rs)
 // EditorMode (app_types.rs)
 // GtkOrientation
-const HORIZONTAL: i32 = 0;
-const VERTICAL: i32 = 1;
 
 /// Focused panel and split-handle drag (in the application's Ext, see
 /// PanelsSlot), made on first use.
@@ -355,7 +353,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
             if total_w > 60 && (exact || (pos > 0 && pos < total_w)) {
                 let (horizontal, frac) = {
                     ws.main_frac.set(clamp(pos as f64 / total_w as f64, lo, hi));
-                    (ws.right_orient.get() == HORIZONTAL, ws.right_frac.get())
+                    (ws.right_orient.get() == gtk4::Orientation::Horizontal, ws.right_frac.get())
                 };
                 let right = app.right_paned.get();
                 if let Some(right) = right.filter(|_| (preview || dedicated) && term && horizontal) {
@@ -381,7 +379,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
     } else if app.right_paned.is(paned) {
         let (shown, vertical) = (
             (ws.preview_vis.get() || ws.editor_dedicated.get()) && ws.term_vis.get(),
-            ws.right_orient.get() == VERTICAL,
+            ws.right_orient.get() == gtk4::Orientation::Vertical,
         );
         if shown {
             let (len, pos) = length_and_position(paned, vertical);

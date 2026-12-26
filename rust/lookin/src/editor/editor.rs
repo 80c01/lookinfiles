@@ -57,8 +57,6 @@ use gtk4::ResponseType;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
-
 use crate::core::file_types::FILE_SNIFF_BYTES;
 pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
 // PaneZone (pane_geometry.rs)
@@ -696,11 +694,11 @@ pub fn editor_split_tab(app: App, tab: Option<&Tab>, dir: EditorMoveDirection) {
         move_tab_dedicated(app, Some(tab));
     }
     let Some(nb) = tab_notebook(app, tab).filter(|n| !is_preview(app, n)) else { return };
-    let side = if dir == EDITOR_MOVE_LEFT {
+    let side = if dir == EditorMoveDirection::Left {
         PaneZone::Left
-    } else if dir == EDITOR_MOVE_UP {
+    } else if dir == EditorMoveDirection::Up {
         PaneZone::Top
-    } else if dir == EDITOR_MOVE_DOWN {
+    } else if dir == EditorMoveDirection::Down {
         PaneZone::Bottom
     } else {
         PaneZone::Right

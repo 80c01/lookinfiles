@@ -97,18 +97,18 @@ fn tool_begin(p: &CanvasPage, x: f64, y: f64) {
         let Some(it) = it else {
             return;
         };
-        if tool == CANVAS_TOOL_PENCIL {
+        if tool == CanvasTool::Pencil {
             canvas_draw_add_point(Some(&mut it.borrow_mut()), x, y);
         } else {
             canvas_draw_update(Some(&mut it.borrow_mut()), x, y, x, y, false);
         }
-    } else if tool == CANVAS_TOOL_TEXT {
-        canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+    } else if tool == CanvasTool::Text {
+        canvas_page_set_tool(p, CanvasTool::Select);
         canvas_page_new_text_box(p, x as i32, y as i32, "");
-    } else if tool == CANVAS_TOOL_TABLE {
-        canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+    } else if tool == CanvasTool::Table {
+        canvas_page_set_tool(p, CanvasTool::Select);
         canvas_page_new_table(p, x as i32, y as i32, 3, 3);
-    } else if tool == CANVAS_TOOL_ERASER {
+    } else if tool == CanvasTool::Eraser {
         p.drag.borrow_mut().erasing = true;
         erase_at(p, x, y);
     }
@@ -122,7 +122,7 @@ fn tool_update(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     if erasing {
         erase_at(p, x, y);
     } else if let Some(it) = it {
-        if p.tool.get() == CANVAS_TOOL_PENCIL {
+        if p.tool.get() == CanvasTool::Pencil {
             canvas_draw_add_point(Some(&mut it.borrow_mut()), x, y);
         } else {
             canvas_draw_update(Some(&mut it.borrow_mut()), x0, y0, x, y, shift_held(gesture));
@@ -147,8 +147,8 @@ fn tool_end(p: &CanvasPage) {
     canvas_page_schedule_save(p);
     // The pencil stays, to go on drawing; the other tools give the new
     // shape to Select
-    if p.tool.get() != CANVAS_TOOL_PENCIL {
-        canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+    if p.tool.get() != CanvasTool::Pencil {
+        canvas_page_set_tool(p, CanvasTool::Select);
     }
     canvas_item_select(&it);
 }
@@ -377,7 +377,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
         p.drag.borrow_mut().press_taken = false;
         return;
     }
-    if p.tool.get() != CANVAS_TOOL_SELECT {
+    if p.tool.get() != CanvasTool::Select {
         if !p.has_dir() {
             return;
         }
@@ -671,7 +671,7 @@ fn on_drag_end(p: &CanvasPage, dx: f64, dy: f64) {
 // --- Clicks, pointer and drops ---------------------------------------------
 
 fn on_page_pressed(p: &CanvasPage, gesture: &Gesture, n_press: i32, x: f64, y: f64) {
-    if p.tool.get() != CANVAS_TOOL_SELECT {
+    if p.tool.get() != CanvasTool::Select {
         return; // the tool took the press
     }
     if canvas_rotate_handle_at(p, x, y).is_some() {

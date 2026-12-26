@@ -19,9 +19,7 @@ use lookin::jupyter::ipynb_kernel::KernelState;
 use lookin::jupyter::ipynb_run::{
     ipynb_run_bar, ipynb_run_cell, ipynb_run_from, ipynb_run_input_row_new, ipynb_run_state, ipynb_run_stop,
 };
-use lookin::jupyter::ipynb_tab_private::{
-    IpynbRunState, IpynbTab, IPYNB_RUN_ERROR, IPYNB_RUN_NONE, IPYNB_RUN_OK, IPYNB_RUN_RUNNING, IPYNB_RUN_WAITING,
-};
+use lookin::jupyter::ipynb_tab_private::{IpynbRunState, IpynbTab};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -169,14 +167,14 @@ fn run() {
     assert_eq!(label_text(t.kernel_state.w()), "No kernel");
     assert!(!sensitive(t.restart_button.w())); // nothing to restart
     assert!(!sensitive(t.interrupt_button.w()));
-    assert_eq!(state_of(&t, 0, None), IPYNB_RUN_NONE);
+    assert_eq!(state_of(&t, 0, None), IpynbRunState::None);
     // Run: waiting at once, then the output and the count
     ipynb_run_cell(&t, 0);
     assert!(t.kernel.borrow().is_some());
-    assert_eq!(state_of(&t, 0, Some("waiting")), IPYNB_RUN_WAITING);
+    assert_eq!(state_of(&t, 0, Some("waiting")), IpynbRunState::Waiting);
     assert!(t.dirty.get());
     wait_idle(&t);
-    assert_eq!(state_of(&t, 0, Some("✓")), IPYNB_RUN_OK);
+    assert_eq!(state_of(&t, 0, Some("✓")), IpynbRunState::Ok);
     let json = json_of(&t);
     assert!(has(json.as_deref(), "out 1"));
     assert!(has(json.as_deref(), "\"execution_count\": 1"));
@@ -188,13 +186,13 @@ fn run() {
     // An error: its mark; the count of the cell given by the kernel
     ipynb_run_cell(&t, 1);
     wait_idle(&t);
-    assert_eq!(state_of(&t, 1, Some("✗")), IPYNB_RUN_ERROR);
+    assert_eq!(state_of(&t, 1, Some("✗")), IpynbRunState::Error);
     assert_eq!(t.doc.borrow().execution_count(1), Some(2));
     // A Markdown cell is not sent; out of range: nothing
     ipynb_run_cell(&t, 2);
     ipynb_run_cell(&t, 9);
     assert_eq!(t.running.len(), 0);
-    assert_eq!(state_of(&t, 2, None), IPYNB_RUN_NONE);
+    assert_eq!(state_of(&t, 2, None), IpynbRunState::None);
 
     // A line asked: the input row, then Enter sends it
     ipynb_run_cell(&t, 3);
@@ -202,12 +200,12 @@ fn run() {
     assert_eq!(label_text(t.input_prompt.w()), "Name: ");
     assert!(visible(t.input_entry.w()));
     assert!(!visible(t.input_password.w()));
-    assert_eq!(state_of(&t, 3, Some("●")), IPYNB_RUN_RUNNING);
+    assert_eq!(state_of(&t, 3, Some("●")), IpynbRunState::Running);
     t.input_entry.w().set_text("me");
     emit(&t.input_entry.w(), "activate");
     assert!(!visible(t.input_row.w()));
     wait_idle(&t);
-    assert_eq!(state_of(&t, 3, Some("✓")), IPYNB_RUN_OK);
+    assert_eq!(state_of(&t, 3, Some("✓")), IpynbRunState::Ok);
     assert!(has(json_of(&t).as_deref(), "got"));
     teardown(&t, &win);
 }
@@ -241,13 +239,13 @@ fn run_from() {
     assert!(sensitive(t.interrupt_button.w()));
     click(t.interrupt_button.w());
     wait_idle(&t);
-    assert_eq!(state_of(&t, 0, Some("✗")), IPYNB_RUN_ERROR);
+    assert_eq!(state_of(&t, 0, Some("✗")), IpynbRunState::Error);
     ipynb_run_cell(&t, 0);
     spin(300);
     ipynb_run_stop(&t);
     assert!(t.kernel.borrow().is_none());
     assert_eq!(t.running.len(), 0);
-    assert_eq!(state_of(&t, 0, None), IPYNB_RUN_NONE);
+    assert_eq!(state_of(&t, 0, None), IpynbRunState::None);
     teardown(&t, &win);
 }
 

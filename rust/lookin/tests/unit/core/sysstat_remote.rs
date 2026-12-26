@@ -3,6 +3,7 @@
 
 use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
+use lookin::core::sysstat::SysParts;
 use lookin::core::sysstat::{sysstat_sample_rates, SysSample};
 use lookin::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
 
@@ -14,8 +15,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // SysSampleFlags of core/sysstat.rs
-const SYSSTAT_PROCS: i32 = 1 << 0;
-const SYSSTAT_MOUNTS: i32 = 1 << 1;
 
 fn run_sh(cmd: &str) -> String {
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(cmd).output();
@@ -24,7 +23,7 @@ fn run_sh(cmd: &str) -> String {
 }
 
 /// sysstat_remote_parse() of text: the sample, host, os and page size
-fn parse(text: &str, flags: i32) -> (Option<SysSample>, Option<String>, Option<String>, u64) {
+fn parse(text: &str, flags: SysParts) -> (Option<SysSample>, Option<String>, Option<String>, u64) {
     let (s, info) = sysstat_remote_parse(text.as_bytes(), flags);
     (s, info.host, info.os, info.page_size)
 }
@@ -38,7 +37,7 @@ fn local_run() {
         crate::support::skip("no /proc");
         return;
     }
-    let flags = SYSSTAT_PROCS | SYSSTAT_MOUNTS;
+    let flags = SysParts::PROCS | SysParts::MOUNTS;
     let cmd = sysstat_remote_command(flags);
     let out = run_sh(&cmd);
     let (s, host, os, page) = parse(&out, flags);
@@ -123,7 +122,7 @@ root:0\n\
 @@end\n";
 
 fn made_up() {
-    let (s, host, os, page) = parse(MADE_UP, SYSSTAT_PROCS | SYSSTAT_MOUNTS);
+    let (s, host, os, page) = parse(MADE_UP, SysParts::PROCS | SysParts::MOUNTS);
     let r = s.expect("a sample");
     assert_eq!(host.as_deref(), Some("srv"));
     assert_eq!(os.as_deref(), Some("Linux 6.1.0"));
@@ -149,11 +148,11 @@ fn made_up() {
     assert_eq!(st(&procs[0].user), Some("root"));
 
     // Without the processes and filesystems asked
-    let (s, _, _, _) = parse(MADE_UP, 0);
+    let (s, _, _, _) = parse(MADE_UP, SysParts::empty());
     let s = s.expect("a sample");
     assert!(s.procs.is_none());
     assert!(s.mounts.is_none());
 
-    assert!(parse("ssh: connect to host srv: Connection refused\n", 0).0.is_none());
-    assert!(parse("", 0).0.is_none());
+    assert!(parse("ssh: connect to host srv: Connection refused\n", SysParts::empty()).0.is_none());
+    assert!(parse("", SysParts::empty()).0.is_none());
 }

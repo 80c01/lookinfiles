@@ -223,8 +223,8 @@ fn on_key_inner(p: &CanvasPage, keyval: Key, state: ModifierType) -> bool {
     // Not typing (the page or a block focused): a letter picks a tool, Esc
     // goes back to Select
     if (it.is_none() || on_frame) && !state.intersects(CTRL | ALT) && (it.is_some() || on_surface) {
-        if keyval == Key::Escape && p.tool.get() != CANVAS_TOOL_SELECT {
-            canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+        if keyval == Key::Escape && p.tool.get() != CanvasTool::Select {
+            canvas_page_set_tool(p, CanvasTool::Select);
             return true;
         }
         if let Some(tool) = canvas_tool_for_key(keyval) {

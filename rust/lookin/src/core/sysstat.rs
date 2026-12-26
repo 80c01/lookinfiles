@@ -12,8 +12,14 @@ use std::sync::Mutex;
 
 const SECTOR_BYTES: f64 = 512.0;
 const USEC_PER_SEC: f64 = gtk4::glib::ffi::G_USEC_PER_SEC as f64;
-pub const PROCS: i32 = 1 << 0;
-pub const MOUNTS: i32 = 1 << 1;
+bitflags::bitflags! {
+    /// The slower parts of a sample, read when asked
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SysParts: u32 {
+        const PROCS = 1 << 0;
+        const MOUNTS = 1 << 1;
+    }
+}
 
 /// SysCpuTimes: cumulated CPU times of /proc/stat, in clock ticks
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -616,7 +622,7 @@ fn keep_sys_block(name: &[u8]) -> bool {
 }
 
 /// A snapshot of a /proc root (None: /proc); flags: PROCS, MOUNTS
-pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: i32) -> SysSample {
+pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: SysParts) -> SysSample {
     let real = proc_root.is_none_or(|r| glib::until_nul(r) == b"/proc");
     let root = proc_root_or_default(proc_root);
     let mut s = SysSample { time_us: gtk4::glib::monotonic_time(), ..Default::default() };
@@ -642,13 +648,13 @@ pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: i32) -> SysSample {
         s.disks = sysstat_parse_diskstats(&text, if sys_block { Some(&keep_sys_block) } else { None });
     }
 
-    if flags & MOUNTS != 0 {
+    if flags.contains(SysParts::MOUNTS) {
         let text = read_file(&root, b"self/mounts");
         let mut mounts = text.map(|t| sysstat_parse_mounts(&t)).unwrap_or_default();
         mounts.retain_mut(|m| !real || (sysstat_mount_fill(m) && m.total > 0));
         s.mounts = Some(mounts);
     }
-    if flags & PROCS != 0 {
+    if flags.contains(SysParts::PROCS) {
         s.procs = Some(sysstat_read_procs(Some(&root)));
     }
     s

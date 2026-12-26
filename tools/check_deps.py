@@ -44,7 +44,7 @@ RULES = {
     "ssh_process": "ssh_channel",
     "ssh_target": "",
     "ssh_session": "ssh_target,app_paths,i18n,ssh_link,ssh_channel,ssh_link_exec,ssh_process,ssh_relay",
-    "ssh_askpass": "ssh_session",
+    "ssh_askpass": "ssh_session,ssh_target",
     "sftp_proto": "i18n",
     "sftp_client": "sftp_proto,ssh_session,ssh_process,ssh_target,i18n",
     "vfs": "sftp_client,ssh_session,ssh_target,ssh_process,i18n",

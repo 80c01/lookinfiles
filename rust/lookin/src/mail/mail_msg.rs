@@ -18,7 +18,7 @@ const PT_UNICODE: u16 = 0x001F;
 const PT_BINARY: u16 = 0x0102;
 const PT_SYSTIME: u32 = 0x0040;
 
-use crate::office::ole_reader::OLE_ENTRY_STORAGE;
+use crate::office::ole_reader::OleEntryKind;
 
 fn u32_at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]])
@@ -251,7 +251,7 @@ pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage
 
     // Attachments
     for i in 0..ole.n_entries() {
-        let Some(info) = ole.info(i).filter(|info| info.depth == 0 && info.type_ == OLE_ENTRY_STORAGE) else {
+        let Some(info) = ole.info(i).filter(|info| info.depth == 0 && info.type_ == OleEntryKind::Storage) else {
             continue;
         };
         let entry_name = info.name.to_bytes().to_vec();

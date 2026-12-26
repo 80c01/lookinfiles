@@ -21,7 +21,7 @@ use crate::editor::editor::{
     editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers,
 };
 use crate::editor::editor_defs::{
-    tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT,
+    tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EditorMoveDirection,
 };
 use crate::editor::editor_emacs_area::places;
 use crate::editor::editor_emacs_base::*;
@@ -47,12 +47,7 @@ use crate::editor::editor_modes::{
     bar_clip, editor_mode_align_text, editor_mode_toggle_wrap, editor_modes_handle_key, editor_modes_step_tab,
     editor_modes_update_status, editor_save_tab_as,
 };
-use crate::editor::editor_modes_private::{
-    EditorModeState, EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD,
-    EMACS_MINI_MX, EMACS_MINI_NONE, EMACS_MINI_QUERY, EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
-    EMACS_MINI_WRITE_FILE, EMACS_PREFIX_CTRL_H, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_CTRL_X_R, EMACS_PREFIX_META_G,
-    EMACS_PREFIX_NONE, EMACS_PREFIX_READ,
-};
+use crate::editor::editor_modes_private::{EditorModeState, EmacsMiniMode, EmacsPrefix};
 use crate::editor::editor_mx::{editor_mx_is_code, editor_mx_run_code};
 use crate::editor::editor_org::{
     orgmode_editor_add_command_names, orgmode_editor_command, orgmode_editor_is_org, orgmode_editor_reset_visibility,
@@ -120,7 +115,7 @@ const MX_COMMANDS: [&str; 31] = [
 
 /// M-x: the command names completed
 fn emacs_ask_command(tab: &Tab) {
-    emacs_open_minibuffer(tab, EMACS_MINI_MX, "M-x ", "");
+    emacs_open_minibuffer(tab, EmacsMiniMode::Mx, "M-x ", "");
     let mut names: Vec<String> = MX_COMMANDS.iter().copied().chain(command_names()).map(str::to_string).collect();
     orgmode_editor_add_command_names(tab, &mut names);
     names.sort(); // byte order, as g_strcmp0()
@@ -133,7 +128,7 @@ fn emacs_ask_write_file(tab: &Tab) {
     let shown = tab_path(tab)
         .zip(tab.app.get())
         .map(|(p, app)| String::from_utf8_lossy(&crate::core::remote_path::display(app, &p)).into_owned());
-    emacs_open_minibuffer(tab, EMACS_MINI_WRITE_FILE, "Write file: ", &shown.unwrap_or_default());
+    emacs_open_minibuffer(tab, EmacsMiniMode::WriteFile, "Write file: ", &shown.unwrap_or_default());
 }
 
 /// Answered yes: the first character after blanks is y or Y
@@ -189,7 +184,7 @@ fn write_file(tab: &Tab, name: &str) {
 
 fn emacs_save_buffer(tab: &Tab) {
     if tab_path(tab).is_none() {
-        emacs_open_minibuffer(tab, EMACS_MINI_WRITE_FILE, "Write file: ", "");
+        emacs_open_minibuffer(tab, EmacsMiniMode::WriteFile, "Write file: ", "");
         return;
     }
     let mut removed = false;
@@ -259,7 +254,7 @@ fn run_mx(tab: &Tab, text: &str) {
         emacs_close_minibuffer(tab);
         editor_mx_run_code(tab, cmd.as_bytes());
     } else if cmd == "goto-line" {
-        emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, "Goto line: ", "");
+        emacs_open_minibuffer(tab, EmacsMiniMode::GotoLine, "Goto line: ", "");
     } else if cmd == "query-replace" || cmd == "query-replace-regexp" {
         replace_ask(tab, cmd.ends_with("regexp"));
     } else if cmd == "isearch-forward-regexp" || cmd == "isearch-backward-regexp" {
@@ -338,7 +333,7 @@ fn on_emacs_mb_entry_activate(tab: &Tab) {
         history_add(&p.text(), &text);
     }
     match get(tab, |s| s.emacs_mini_mode) {
-        EMACS_MINI_CALLBACK => {
+        EmacsMiniMode::Callback => {
             // Take the callback before closing: it may open another prompt
             let (cb, data) = get(tab, |s| (s.emacs_prompt_cb.take(), s.emacs_prompt_data.take()));
             emacs_close_minibuffer(tab);
@@ -346,18 +341,18 @@ fn on_emacs_mb_entry_activate(tab: &Tab) {
                 cb(tab, Some(&text), data.as_deref());
             }
         }
-        EMACS_MINI_ISEARCH_FWD | EMACS_MINI_ISEARCH_BWD => emacs_isearch_exit(tab, true),
-        EMACS_MINI_WRITE_FILE => {
+        EmacsMiniMode::IsearchFwd | EmacsMiniMode::IsearchBwd => emacs_isearch_exit(tab, true),
+        EmacsMiniMode::WriteFile => {
             emacs_close_minibuffer(tab);
             write_file(tab, &text);
         }
-        EMACS_MINI_GOTO_LINE => {
+        EmacsMiniMode::GotoLine => {
             goto_line(tab, crate::glib::atoi(text.as_bytes()));
             emacs_close_minibuffer(tab);
         }
-        EMACS_MINI_QUERY_REPLACE_FIND => replace_find_typed(tab, &text),
-        EMACS_MINI_QUERY_REPLACE_REP => replace_rep_typed(tab, &text),
-        EMACS_MINI_MX => run_mx(tab, &text),
+        EmacsMiniMode::QueryReplaceFind => replace_find_typed(tab, &text),
+        EmacsMiniMode::QueryReplaceRep => replace_rep_typed(tab, &text),
+        EmacsMiniMode::Mx => run_mx(tab, &text),
         _ => emacs_close_minibuffer(tab),
     }
 }
@@ -367,7 +362,7 @@ fn on_emacs_mb_entry_changed(tab: &Tab) {
         isearch_typed(tab);
         return;
     }
-    if get(tab, |s| s.emacs_mini_mode) != EMACS_MINI_NONE {
+    if get(tab, |s| s.emacs_mini_mode) != EmacsMiniMode::None {
         if let Some(echo) = mb_echo(tab) {
             echo.set_visible(false); // typing hides the completion list
         }
@@ -458,7 +453,7 @@ fn on_emacs_mb_key_press(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
             }
         };
     }
-    if get(tab, |s| s.emacs_mini_mode) == EMACS_MINI_QUERY {
+    if get(tab, |s| s.emacs_mini_mode) == EmacsMiniMode::Query {
         // Any other command key ends the replacement and runs
         return if replace_key(tab, keyval, state) { true } else { emacs_handle_key(tab, keyval, state) };
     }
@@ -686,7 +681,7 @@ fn play_macro(tab: &Tab, typed: usize) {
 fn play_key(tab: &Tab, (keyval, state): KeyPress) {
     let plain = !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK);
     let typed = key_char(keyval).filter(|_| plain);
-    if let (true, Some(entry)) = (get(tab, |s| s.emacs_mini_mode) != EMACS_MINI_NONE, mb_entry(tab)) {
+    if let (true, Some(entry)) = (get(tab, |s| s.emacs_mini_mode) != EmacsMiniMode::None, mb_entry(tab)) {
         if on_emacs_mb_key_press(tab, keyval, state) {
             return;
         }
@@ -729,7 +724,7 @@ fn ctrl_x_key(tab: &Tab, keyval: Key, state: ModifierType, ctrl: bool, alt: bool
         Some(')') => macro_stop(tab, 2),
         Some('e') => play_macro(tab, 2),
         Some('r') => {
-            set(tab, |s| s.emacs_prefix = EMACS_PREFIX_CTRL_X_R);
+            set(tab, |s| s.emacs_prefix = EmacsPrefix::CtrlXR);
             emacs_echo(tab, "C-x r-");
         }
         _ => return ctrl_x_command(tab, keyval, state, ctrl, alt),
@@ -776,7 +771,11 @@ fn ctrl_x_command(tab: &Tab, keyval: Key, state: ModifierType, ctrl: bool, alt: 
     // delete this one, keep only this one (the other views of the file)
     if !ctrl && !alt && is_key(Key::_2, Key::_3) {
         emacs_echo(tab, "");
-        editor_split_tab(app, Some(tab), if keyval == Key::_3 { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
+        editor_split_tab(
+            app,
+            Some(tab),
+            if keyval == Key::_3 { EditorMoveDirection::Right } else { EditorMoveDirection::Down },
+        );
         return true;
     }
     if !ctrl && !alt && keyval == Key::_0 {
@@ -835,7 +834,7 @@ fn meta_g_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         emacs_echo(tab, "");
         goto_line(tab, n);
     } else if is_key(Key::g, Key::G) {
-        emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, "Goto line: ", "");
+        emacs_open_minibuffer(tab, EmacsMiniMode::GotoLine, "Goto line: ", "");
     } else if is_key(Key::i, Key::I) {
         // imenu: the symbols of the buffer
         code_symbols_show(app, tab, message_fn());
@@ -860,7 +859,7 @@ pub fn emacs_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         return false;
     }
     let plain = !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK);
-    if get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_NONE && argument_key(tab, key_char(keyval).filter(|_| plain)) {
+    if get(tab, |s| s.emacs_prefix) == EmacsPrefix::None && argument_key(tab, key_char(keyval).filter(|_| plain)) {
         return true;
     }
     next_command(tab);
@@ -889,7 +888,7 @@ pub fn emacs_handle_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
 /// columns
 fn run_active_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let was_on = rectangle(tab).is_some();
-    let first = get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_NONE; // not the end of C-x C-t
+    let first = get(tab, |s| s.emacs_prefix) == EmacsPrefix::None; // not the end of C-x C-t
     let name = if first { key_name(keyval, state) } else { String::new() };
     let before = places(tab);
     rectangle_set_moving(tab, true);
@@ -927,7 +926,7 @@ fn run_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
 
     // Handle Emacs minibuffer cancel / quit
     if ctrl && is_key(Key::g, Key::G) {
-        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
+        set(tab, |s| s.emacs_prefix = EmacsPrefix::None);
         if get(tab, |s| s.emacs_mark_active) {
             emacs_deactivate_mark(tab);
         }
@@ -939,34 +938,34 @@ fn run_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     }
 
     // The character M-z or quoted-insert waits for (C-j, C-l...: the control character)
-    if get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_READ {
+    if get(tab, |s| s.emacs_prefix) == EmacsPrefix::Read {
         let control = ascii(keyval.to_lower()).filter(|c| ctrl && c.is_ascii_lowercase()).map(|c| char::from(c - 0x60));
         char_read(tab, control.or(key_char(keyval).filter(|_| !ctrl && !alt)));
         return true;
     }
 
     // 1. Emacs Prefix C-x
-    if ctrl && is_key(Key::x, Key::X) && get(tab, |s| s.emacs_prefix) != EMACS_PREFIX_CTRL_X {
-        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_CTRL_X);
+    if ctrl && is_key(Key::x, Key::X) && get(tab, |s| s.emacs_prefix) != EmacsPrefix::CtrlX {
+        set(tab, |s| s.emacs_prefix = EmacsPrefix::CtrlX);
         emacs_echo(tab, "C-x-");
         return true;
     }
 
     // 2. Emacs Prefix M-g
     if alt && is_key(Key::g, Key::G) {
-        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_META_G);
+        set(tab, |s| s.emacs_prefix = EmacsPrefix::MetaG);
         emacs_echo(tab, "M-g-");
         return true;
     }
 
     // 2b. Emacs Prefix C-h (help)
-    if ctrl && !alt && is_key(Key::h, Key::H) && get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_NONE {
-        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_CTRL_H);
+    if ctrl && !alt && is_key(Key::h, Key::H) && get(tab, |s| s.emacs_prefix) == EmacsPrefix::None {
+        set(tab, |s| s.emacs_prefix = EmacsPrefix::CtrlH);
         emacs_echo(tab, "C-h-");
         return true;
     }
-    if get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_CTRL_H {
-        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    if get(tab, |s| s.emacs_prefix) == EmacsPrefix::CtrlH {
+        set(tab, |s| s.emacs_prefix = EmacsPrefix::None);
         if keyval == Key::period {
             // display-local-help: what the identifier at point is
             code_help_show(tab);
@@ -977,13 +976,13 @@ fn run_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     }
 
     // Resolve C-x combinations
-    if get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_CTRL_X {
-        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    if get(tab, |s| s.emacs_prefix) == EmacsPrefix::CtrlX {
+        set(tab, |s| s.emacs_prefix = EmacsPrefix::None);
         return ctrl_x_key(tab, keyval, state, ctrl, alt);
     }
 
-    if get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_CTRL_X_R {
-        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    if get(tab, |s| s.emacs_prefix) == EmacsPrefix::CtrlXR {
+        set(tab, |s| s.emacs_prefix = EmacsPrefix::None);
         emacs_echo(tab, "");
         let name = format!("C-x r {}", key_name(keyval, state));
         if !run_bound(tab, &name) {
@@ -993,8 +992,8 @@ fn run_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     }
 
     // Resolve M-g combinations
-    if get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_META_G {
-        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    if get(tab, |s| s.emacs_prefix) == EmacsPrefix::MetaG {
+        set(tab, |s| s.emacs_prefix = EmacsPrefix::None);
         return meta_g_key(tab, keyval, state);
     }
 
@@ -1167,6 +1166,6 @@ fn run_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
 /// C-t, M-t (a new terminal, the Preferences elsewhere)
 pub fn emacs_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let mods = state & (ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK);
-    get(tab, |s| s.emacs_prefix) != EMACS_PREFIX_NONE
+    get(tab, |s| s.emacs_prefix) != EmacsPrefix::None
         || (keyval.to_lower() == Key::t && (mods == ModifierType::CONTROL_MASK || mods == ModifierType::ALT_MASK))
 }

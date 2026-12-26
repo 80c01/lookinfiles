@@ -25,7 +25,6 @@ use crate::editor::editor::{editor_close_other_views, editor_open, editor_split_
 use crate::editor::editor_block_cursor::emacs_block_cursor_set;
 use crate::editor::editor_defs::{
     app_base_dir, tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_view, EditorMoveDirection,
-    EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT,
 };
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::editor_fold_run;
@@ -591,7 +590,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
             if !args.is_empty() {
                 return (true, Some("E488: Trailing characters (the split view shows this file)".into()));
             }
-            defer_split(tab, if name[0] == b'v' { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
+            defer_split(tab, if name[0] == b'v' { EditorMoveDirection::Right } else { EditorMoveDirection::Down });
         }
         b"only" => only_view(tab),
         b"quit" | b"close" => return done(close_tab(tab, bang)),
@@ -1545,7 +1544,7 @@ fn handle_window_command(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
                     set_echo(tab, err.message(), true);
                 }
             } else {
-                defer_split(tab, if k == Key::v { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
+                defer_split(tab, if k == Key::v { EditorMoveDirection::Right } else { EditorMoveDirection::Down });
             }
             return true;
         }

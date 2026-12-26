@@ -76,7 +76,6 @@ use crate::workspace::layout_store::{
     layout_store_default_path, layout_store_load_default, term_layout_count, term_layout_parse, SavedLayout,
 };
 use crate::workspace::workspace_minimap::ws_minimap_update_size;
-use gtk4::ffi as gtk;
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, Paned, Widget};
 use std::cell::{Cell, RefCell};
@@ -137,14 +136,6 @@ fn is_visible(p: &Slot<Widget>) -> bool {
     p.get().is_some_and(|w| w.get_visible())
 }
 
-fn orientation(o: gtk::GtkOrientation) -> Orientation {
-    if o == gtk::GTK_ORIENTATION_VERTICAL {
-        Orientation::Vertical
-    } else {
-        Orientation::Horizontal
-    }
-}
-
 fn ws_at(app: App, idx: i32) -> &'static VirtualLayout {
     &app.workspaces[idx as usize]
 }
@@ -157,7 +148,7 @@ fn init_workspace_slot(app: App, idx: i32, dir: Option<Vec<u8>>) {
     w.files_vis.set(true);
     w.preview_vis.set(true);
     w.term_vis.set(false);
-    w.right_orient.set(gtk::GTK_ORIENTATION_HORIZONTAL);
+    w.right_orient.set(gtk4::Orientation::Horizontal);
     w.main_frac.set(0.0); // the explorer's default width
     w.right_frac.set(0.70);
     w.base_dir.set(dir.or_else(|| app.base_dir.get()).as_deref());
@@ -236,11 +227,7 @@ pub fn workspace_save_current(app: App) {
     }
 
     if let Some(right) = app.right_paned.get() {
-        ws.right_orient.set(if right.orientation() == Orientation::Vertical {
-            gtk::GTK_ORIENTATION_VERTICAL
-        } else {
-            gtk::GTK_ORIENTATION_HORIZONTAL
-        });
+        ws.right_orient.set(right.orientation());
     }
 
     if let Some(minimap) = v.minimap.upgrade() {
@@ -347,7 +334,7 @@ fn apply_ws_positions_now(app: App) -> bool {
         if ew <= 40 {
             if let Some(right) = right_paned
                 .as_ref()
-                .filter(|_| ws.term_vis.get() && ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL)
+                .filter(|_| ws.term_vis.get() && ws.right_orient.get() == gtk4::Orientation::Horizontal)
             {
                 let r_pos = right.position();
                 if r_pos > 40 {
@@ -371,12 +358,12 @@ fn apply_ws_positions_now(app: App) -> bool {
         right_paned.set_resize_start_child(false);
         right_paned.set_resize_end_child(true);
 
-        let mut len = if ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL {
+        let mut len = if ws.right_orient.get() == gtk4::Orientation::Vertical {
             right_paned.height()
         } else {
             right_paned.width()
         };
-        if ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL {
+        if ws.right_orient.get() == gtk4::Orientation::Horizontal {
             if view_get(app).apply_frames.get() <= 1 || len <= 40 {
                 len = right_w;
             }
@@ -496,7 +483,7 @@ fn show_ws_panels(app: App, ws: &VirtualLayout) {
     set_visible(&app.editor_box, ws.editor_dedicated.get());
     editor_swap_place(app);
     if let Some(right) = app.right_paned.get() {
-        right.set_orientation(orientation(ws.right_orient.get()));
+        right.set_orientation(ws.right_orient.get());
         right.set_visible(ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get());
     }
     set_visible(&app.term_scroll, ws.term_vis.get());
@@ -733,7 +720,7 @@ fn set_default_panels(ws: &VirtualLayout, def: &SavedLayout) {
     ws.files_vis.set(def.files_vis);
     ws.preview_vis.set(def.preview_vis);
     ws.term_vis.set(def.term_vis);
-    ws.right_orient.set(if def.stacked { gtk::GTK_ORIENTATION_VERTICAL } else { gtk::GTK_ORIENTATION_HORIZONTAL });
+    ws.right_orient.set(if def.stacked { gtk4::Orientation::Vertical } else { gtk4::Orientation::Horizontal });
     ws.main_frac.set(def.main_frac);
     ws.right_frac.set(def.right_frac);
     ws.editor_frac.set(def.editor_frac); // no editor yet: the dedicated panel opens with them

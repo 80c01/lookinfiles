@@ -4,7 +4,7 @@
 use crate::support::{cstr, setenv, unsetenv, Suite};
 use lookin::core::ssh_askpass::{
     ssh_askpass_address, ssh_askpass_is_helper, ssh_askpass_reply, ssh_askpass_request, ssh_askpass_serve,
-    ssh_askpass_stop, Request, SSH_ASKPASS_CONFIRM, SSH_ASKPASS_NOTICE, SSH_ASKPASS_SECRET,
+    ssh_askpass_stop, AskKind, Request,
 };
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr, CString};
@@ -22,7 +22,7 @@ const SSH_ASKPASS_ENV: &str = "LOOKINFILES_ASKPASS";
 
 struct Ask {
     address: CString,
-    kind: c_int,
+    kind: AskKind,
     prompt: CString,
     ok: bool,
     answer: Option<String>,
@@ -61,7 +61,7 @@ fn run(a: &mut Ask) {
 struct Last {
     next_answer: Option<&'static str>, // None: cancel
     prompt: Option<String>,
-    kind: c_int,
+    kind: Option<AskKind>,
     request_null: bool,
 }
 
@@ -69,11 +69,11 @@ thread_local! {
     static LAST: RefCell<Last> = RefCell::new(Last::default());
 }
 
-fn on_ask(req: Option<Box<Request>>, kind: c_int, prompt: &CStr) {
+fn on_ask(req: Option<Box<Request>>, kind: AskKind, prompt: &CStr) {
     let p = prompt.to_str().ok().map(str::to_string);
     let next = LAST.with_borrow_mut(|l| {
         l.prompt = p;
-        l.kind = kind;
+        l.kind = Some(kind);
         l.request_null = req.is_none();
         l.next_answer
     });
@@ -96,7 +96,7 @@ fn roundtrip() {
 
     let mut a = Ask {
         address: cstr(&addr),
-        kind: SSH_ASKPASS_SECRET,
+        kind: AskKind::Secret,
         prompt: cstr("(me@srv) Password: «é»"),
         ok: false,
         answer: None,
@@ -107,19 +107,19 @@ fn roundtrip() {
     assert!(a.ok);
     assert_eq!(a.answer.as_deref(), Some("pa ss\\word é"));
     assert_eq!(LAST.with_borrow(|l| l.prompt.clone()).as_deref(), Some("(me@srv) Password: «é»"));
-    assert_eq!(LAST.with_borrow(|l| l.kind), SSH_ASKPASS_SECRET);
+    assert_eq!(LAST.with_borrow(|l| l.kind), Some(AskKind::Secret));
     a.answer = None;
 
     // Cancelled
     LAST.with_borrow_mut(|l| l.next_answer = None);
-    a.kind = SSH_ASKPASS_CONFIRM;
+    a.kind = AskKind::Confirm;
     run(&mut a);
     assert!(!a.ok);
     assert!(a.answer.is_none());
-    assert_eq!(LAST.with_borrow(|l| l.kind), SSH_ASKPASS_CONFIRM);
+    assert_eq!(LAST.with_borrow(|l| l.kind), Some(AskKind::Confirm));
 
     // A notice is answered at once
-    a.kind = SSH_ASKPASS_NOTICE;
+    a.kind = AskKind::Notice;
     a.prompt = cstr("Confirm user presence");
     run(&mut a);
     assert!(a.ok);
@@ -130,7 +130,7 @@ fn roundtrip() {
     LAST.with_borrow_mut(|l| l.prompt = None);
     let port = &addr[..addr.find(':').unwrap()];
     a.address = cstr(&format!("{port}:0000"));
-    a.kind = SSH_ASKPASS_SECRET;
+    a.kind = AskKind::Secret;
     LAST.with_borrow_mut(|l| l.next_answer = Some("secret"));
     run(&mut a);
     assert!(!a.ok);

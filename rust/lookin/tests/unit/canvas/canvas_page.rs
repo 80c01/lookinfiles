@@ -153,7 +153,7 @@ fn new_free() {
     assert!(!p.history.borrow().can_undo());
     assert!(p.selection.borrow().is_empty());
     assert!(p.dir.borrow().is_none());
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     // (freed when dropped)
 }
 
@@ -370,12 +370,12 @@ fn changes() {
     assert_eq!(w, 740 + 400);
     assert!(h >= 540 + 400);
     // Loaded again: the history dropped, Select
-    canvas_page_set_tool(p, CANVAS_TOOL_RECT);
+    canvas_page_set_tool(p, CanvasTool::Rect);
     let gen = p.generation.get();
     canvas_page_load(p, &t.dir, Some("Again"));
     assert_eq!(p.generation.get(), gen + 1);
     assert!(!p.history.borrow().can_undo());
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     assert_eq!(p.ui().title.text(), "Again");
     assert_eq!(n_items(&t), 7);
     // A missing note: an empty page, a warning
@@ -601,16 +601,16 @@ fn tool_props() {
     let t = open_page();
     let p = &*t.page;
     // The tool's cursor
-    canvas_page_set_tool(p, CANVAS_TOOL_RECT);
-    assert_eq!(p.tool.get(), CANVAS_TOOL_RECT);
+    canvas_page_set_tool(p, CanvasTool::Rect);
+    assert_eq!(p.tool.get(), CanvasTool::Rect);
     assert_eq!(cursor_name(p.surface()).as_deref(), Some("crosshair"));
-    canvas_page_set_tool(p, CANVAS_TOOL_TEXT);
+    canvas_page_set_tool(p, CanvasTool::Text);
     assert_eq!(cursor_name(p.surface()).as_deref(), Some("text"));
-    canvas_page_set_tool(p, CANVAS_TOOL_ERASER);
+    canvas_page_set_tool(p, CanvasTool::Eraser);
     assert_eq!(cursor_name(p.surface()).as_deref(), Some("crosshair"));
-    canvas_page_set_tool(p, CANVAS_TOOL_TABLE);
+    canvas_page_set_tool(p, CanvasTool::Table);
     assert_eq!(cursor_name(p.surface()).as_deref(), Some("crosshair"));
-    canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+    canvas_page_set_tool(p, CanvasTool::Select);
     assert!(p.surface().cursor().is_none());
     // The panel: shown for a shape, hidden for a text box; the format
     // bar over the text box

@@ -19,9 +19,14 @@ pub const TEXT_SEARCH_MAX_FILE_BYTES: u32 = 4 * 1024 * 1024;
 /// CODE_INDEX_MAX_REFERENCES
 pub const TEXT_SEARCH_MAX_RESULTS: u32 = 5000;
 
-/// TextSearchStop
-pub const TEXT_SEARCH_MAX_RESULTS_HIT: i32 = 1;
-pub const TEXT_SEARCH_MAX_BYTES_HIT: i32 = 2;
+/// Why a search ended
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SearchStop {
+    #[default]
+    Done,
+    MaxResults,
+    MaxBytes,
+}
 
 /// Limits (text_search.rs, code_index.rs)
 const MAX_BYTES: usize = 512 * 1024 * 1024;
@@ -40,9 +45,6 @@ const REGEX_MULTILINE: i32 = gtk4::glib::ffi::G_REGEX_MULTILINE as i32;
 const REGEX_RAW: i32 = gtk4::glib::ffi::G_REGEX_RAW as i32;
 const REGEX_OPTIMIZE: i32 = gtk4::glib::ffi::G_REGEX_OPTIMIZE as i32;
 const REGEX_NEWLINE_ANYCRLF: i32 = gtk4::glib::ffi::G_REGEX_NEWLINE_ANYCRLF as i32;
-// TextSearchStop
-const STOP_MAX_RESULTS: i32 = 1;
-const STOP_MAX_BYTES: i32 = 2;
 
 /// How a text is searched
 #[repr(C)]
@@ -58,8 +60,7 @@ pub struct TextSearchOptions {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextSearchStats {
-    /// 0, TEXT_SEARCH_MAX_RESULTS_HIT or TEXT_SEARCH_MAX_BYTES_HIT
-    pub stop: i32,
+    pub stop: SearchStop,
     pub searched: u32,
     pub skipped_large: u32,
     pub too_complex: u32,
@@ -480,7 +481,7 @@ pub fn text_search_files(
             continue;
         }
         if size as usize > budget {
-            stats.stop = STOP_MAX_BYTES;
+            stats.stop = SearchStop::MaxBytes;
             break;
         }
         let Ok(text) = std::fs::read(glib::path_from_bytes(path)) else { continue };
@@ -495,7 +496,7 @@ pub fn text_search_files(
             }
         }
         if !go_on {
-            stats.stop = STOP_MAX_RESULTS;
+            stats.stop = SearchStop::MaxResults;
             break;
         }
     }

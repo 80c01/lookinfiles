@@ -12,7 +12,7 @@ use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor::editor_goto;
-use crate::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::EditorMoveDirection;
 use crate::editor::editor_notebooks::{move_page_direction, page_set_layout_key, page_set_movable, take_out_page};
 use crate::editor::editor_swap::{editor_swap_active, editor_swap_preview_side, editor_swap_toggle};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
@@ -486,7 +486,11 @@ fn on_beside_clicked(dt: &DeepSearchTab) {
     if !deep_search_page_notebook(&page).is_some_and(|nb| is_preview(app, &nb)) {
         return;
     }
-    let away = if editor_swap_preview_side(app) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
+    let away = if editor_swap_preview_side(app) == EditorMoveDirection::Left {
+        EditorMoveDirection::Right
+    } else {
+        EditorMoveDirection::Left
+    };
     if !move_page_direction(app, &page, away) {
         return;
     }

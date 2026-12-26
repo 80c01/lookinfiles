@@ -111,14 +111,14 @@ fn timing_stop(t: &IpynbTab, key: u32, status: Option<&[u8]>) {
 }
 
 /// Where the code cell at index is in its last run since the tab opened,
-/// and the text shown in its head (None for IPYNB_RUN_NONE)
+/// and the text shown in its head (None for IpynbRunState::None)
 pub fn ipynb_run_state(t: &IpynbTab, index: u32) -> (IpynbRunState, Option<String>) {
     let key = t.doc.borrow().cell_key(index);
     let Some(timing) = timing_of(t, key) else {
         if !t.running.contains(key) {
-            return (IPYNB_RUN_NONE, None);
+            return (IpynbRunState::None, None);
         }
-        return (IPYNB_RUN_WAITING, Some(tr("waiting")));
+        return (IpynbRunState::Waiting, Some(tr("waiting")));
     };
     let took = crate::core::run_time::format(if timing.took >= 0 {
         timing.took
@@ -126,15 +126,15 @@ pub fn ipynb_run_state(t: &IpynbTab, index: u32) -> (IpynbRunState, Option<Strin
         glib::monotonic_time() - timing.start
     });
     let state = if timing.took < 0 {
-        IPYNB_RUN_RUNNING
+        IpynbRunState::Running
     } else if timing.failed {
-        IPYNB_RUN_ERROR
+        IpynbRunState::Error
     } else {
-        IPYNB_RUN_OK
+        IpynbRunState::Ok
     };
-    let mark = if state == IPYNB_RUN_RUNNING {
+    let mark = if state == IpynbRunState::Running {
         "●"
-    } else if state == IPYNB_RUN_OK {
+    } else if state == IpynbRunState::Ok {
         "✓"
     } else {
         "✗"

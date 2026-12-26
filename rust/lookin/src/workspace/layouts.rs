@@ -34,7 +34,6 @@ use crate::workspace::layout_store::{layout_store_tool_tab_place, SavedLayout};
 #[cfg(have_vte)]
 use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
 use crate::workspace::workspace::{workspace_show_panels, workspace_switch};
-use gtk4::ffi as gtk;
 use std::cell::Cell;
 
 #[path = "layouts_dialog.rs"]
@@ -58,7 +57,7 @@ pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     lr.term_vis = ws.term_vis.get();
     lr.editor_dedicated = ws.editor_dedicated.get();
     lr.editor_left = ws.editor_first.get();
-    lr.stacked = ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL;
+    lr.stacked = ws.right_orient.get() == gtk4::Orientation::Vertical;
     lr.main_frac = ws.main_frac.get();
     lr.right_frac = ws.right_frac.get();
     lr.editor_frac = ws.editor_frac.get();
@@ -83,7 +82,7 @@ fn set_panels(app: App, l: &SavedLayout) {
     ws.files_vis.set(l.files_vis);
     ws.preview_vis.set(l.preview_vis);
     ws.term_vis.set(l.term_vis);
-    ws.right_orient.set(if l.stacked { gtk::GTK_ORIENTATION_VERTICAL } else { gtk::GTK_ORIENTATION_HORIZONTAL });
+    ws.right_orient.set(if l.stacked { gtk4::Orientation::Vertical } else { gtk4::Orientation::Horizontal });
     ws.main_frac.set(l.main_frac);
     ws.right_frac.set(l.right_frac);
     ws.editor_frac.set(l.editor_frac);

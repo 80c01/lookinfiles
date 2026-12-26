@@ -12,35 +12,44 @@ use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// EmacsPrefix
-pub type EmacsPrefix = i32;
-pub const EMACS_PREFIX_NONE: EmacsPrefix = 0;
-pub const EMACS_PREFIX_CTRL_X: EmacsPrefix = 1;
-pub const EMACS_PREFIX_META_G: EmacsPrefix = 2;
-pub const EMACS_PREFIX_CTRL_H: EmacsPrefix = 3;
-pub const EMACS_PREFIX_CTRL_X_R: EmacsPrefix = 5; // rectangles and registers
-pub const EMACS_PREFIX_READ: EmacsPrefix = 4; // a command waits for a character (M-z, quoted-insert)
+/// The first keys typed of an Emacs key sequence
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EmacsPrefix {
+    #[default]
+    None,
+    CtrlX,
+    MetaG,
+    CtrlH,
+    Read,   // a command waits for a character (M-z, quoted-insert)
+    CtrlXR, // rectangles and registers
+}
 
-/// EmacsMiniMode
-pub type EmacsMiniMode = i32;
-pub const EMACS_MINI_NONE: EmacsMiniMode = 0;
-pub const EMACS_MINI_ISEARCH_FWD: EmacsMiniMode = 1;
-pub const EMACS_MINI_ISEARCH_BWD: EmacsMiniMode = 2;
-pub const EMACS_MINI_QUERY_REPLACE_FIND: EmacsMiniMode = 3;
-pub const EMACS_MINI_QUERY_REPLACE_REP: EmacsMiniMode = 4;
-pub const EMACS_MINI_WRITE_FILE: EmacsMiniMode = 5;
-pub const EMACS_MINI_GOTO_LINE: EmacsMiniMode = 6;
-pub const EMACS_MINI_MX: EmacsMiniMode = 7;
-pub const EMACS_MINI_CALLBACK: EmacsMiniMode = 8;
-pub const EMACS_MINI_QUERY: EmacsMiniMode = 9; // M-%: a match shown, each key an answer
+/// What the minibuffer asks
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EmacsMiniMode {
+    #[default]
+    None,
+    IsearchFwd,
+    IsearchBwd,
+    QueryReplaceFind,
+    QueryReplaceRep,
+    WriteFile,
+    GotoLine,
+    Mx,
+    Callback,
+    Query, // M-%: a match shown, each key an answer
+}
 
-/// OrgPrefix
-pub type OrgPrefix = i32;
-pub const ORG_PREFIX_NONE: OrgPrefix = 0;
-pub const ORG_PREFIX_C_C: OrgPrefix = 1;
-pub const ORG_PREFIX_C_C_C_X: OrgPrefix = 2;
-pub const ORG_PREFIX_SPARSE: OrgPrefix = 3;
-pub const ORG_PREFIX_PRIORITY: OrgPrefix = 4;
+/// The first keys typed of an Org key sequence
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OrgPrefix {
+    #[default]
+    None,
+    CtrlC,
+    CtrlCCtrlX,
+    Sparse,
+    Priority,
+}
 
 /// EmacsPromptFunc: answer of emacs_prompt(): text typed (None: no
 /// answer), data given to emacs_prompt()

@@ -14,7 +14,6 @@ use crate::support::app::{app_new, keep as hold, new_notebook, with_tree};
 use crate::support::display::no_display;
 use crate::support::gui::{focus, window};
 use crate::support::{setenv, text, tmp_dir, Suite};
-use gtk4::ffi as g;
 use gtk4::prelude::*;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
@@ -193,7 +192,7 @@ fn save_now() {
     a.sort_mode.set(SortMode::Size);
     a.remote_id.set(Some(b"nowhere")); // no such machine: dropped
     a.files_vis.set(false);
-    a.right_orient.set(g::GTK_ORIENTATION_VERTICAL);
+    a.right_orient.set(gtk4::Orientation::Vertical);
     a.main_frac.set(0.25);
     let b = &app.workspaces[2];
     b.base_dir.set(Some(&bytes("b")));
@@ -348,7 +347,7 @@ fn open_workspace() {
     assert!(!ws.files_vis.get());
     assert!(ws.preview_vis.get());
     assert!((ws.right_frac.get() - 0.4).abs() <= 1e-9);
-    assert_eq!(ws.right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
+    assert_eq!(ws.right_orient.get(), gtk4::Orientation::Horizontal);
     // A missing selection is not given
     write_file("nosel.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/a\nselected=%s/a/none\n");
     assert!(open(app, Some(&path_in("nosel.ini")), &mut None));

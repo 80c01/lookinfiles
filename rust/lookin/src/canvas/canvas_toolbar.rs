@@ -15,19 +15,20 @@ use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
-// canvas_toolbar.rs: CanvasTool
-pub type CanvasTool = i32;
-pub const CANVAS_TOOL_SELECT: CanvasTool = 0;
-pub const CANVAS_TOOL_RECT: CanvasTool = 1;
-pub const CANVAS_TOOL_DIAMOND: CanvasTool = 2;
-pub const CANVAS_TOOL_ELLIPSE: CanvasTool = 3;
-pub const CANVAS_TOOL_ARROW: CanvasTool = 4;
-pub const CANVAS_TOOL_LINE: CanvasTool = 5;
-pub const CANVAS_TOOL_PENCIL: CanvasTool = 6;
-pub const CANVAS_TOOL_TEXT: CanvasTool = 7;
-pub const CANVAS_TOOL_TABLE: CanvasTool = 8;
-pub const CANVAS_TOOL_ERASER: CanvasTool = 9;
-pub const CANVAS_TOOL_COUNT: CanvasTool = 10;
+/// A tool of the bar
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasTool {
+    Select,
+    Rect,
+    Diamond,
+    Ellipse,
+    Arrow,
+    Line,
+    Pencil,
+    Text,
+    Table,
+    Eraser,
+}
 
 /// What the tool bar calls: a tool picked, snap to grid toggled, export
 /// (true: SVG, false: PNG)
@@ -57,18 +58,18 @@ pub struct CanvasToolbar {
 /// The type of the tool bar of older code
 pub type CanvasToolbarImpl = CanvasToolbar;
 
-/// Icon, tooltip and key of each tool
-const TOOLS: [(&str, &str, Key); CANVAS_TOOL_COUNT as usize] = [
-    ("canvas-select", N_("Select and Move (V)"), Key::v),
-    ("canvas-rectangle", N_("Rectangle (R)"), Key::r),
-    ("canvas-diamond", N_("Diamond (D)"), Key::d),
-    ("canvas-ellipse", N_("Ellipse (O)"), Key::o),
-    ("canvas-arrow", N_("Arrow (A)"), Key::a),
-    ("canvas-line", N_("Line (L)"), Key::l),
-    ("document-edit", N_("Pencil (P)"), Key::p),
-    ("insert-text", N_("Text Box (T)"), Key::t),
-    ("canvas-table", N_("Table (B)"), Key::b),
-    ("edit-clear", N_("Eraser (E)"), Key::e),
+/// Each tool: icon, tooltip and key, in the order of the enum
+const TOOLS: [(CanvasTool, &str, &str, Key); 10] = [
+    (CanvasTool::Select, "canvas-select", N_("Select and Move (V)"), Key::v),
+    (CanvasTool::Rect, "canvas-rectangle", N_("Rectangle (R)"), Key::r),
+    (CanvasTool::Diamond, "canvas-diamond", N_("Diamond (D)"), Key::d),
+    (CanvasTool::Ellipse, "canvas-ellipse", N_("Ellipse (O)"), Key::o),
+    (CanvasTool::Arrow, "canvas-arrow", N_("Arrow (A)"), Key::a),
+    (CanvasTool::Line, "canvas-line", N_("Line (L)"), Key::l),
+    (CanvasTool::Pencil, "document-edit", N_("Pencil (P)"), Key::p),
+    (CanvasTool::Text, "insert-text", N_("Text Box (T)"), Key::t),
+    (CanvasTool::Table, "canvas-table", N_("Table (B)"), Key::b),
+    (CanvasTool::Eraser, "edit-clear", N_("Eraser (E)"), Key::e),
 ];
 
 thread_local! {
@@ -87,26 +88,25 @@ fn gettext(msgid: &str) -> String {
 }
 
 /// Tool of a key typed on the page (no modifier), if any
-pub fn canvas_tool_for_key(keyval: Key) -> Option<i32> {
+pub fn canvas_tool_for_key(keyval: Key) -> Option<CanvasTool> {
     let lower = keyval.to_lower();
-    TOOLS.iter().position(|t| t.2 == lower).map(|i| i as i32)
+    TOOLS.iter().find(|t| t.3 == lower).map(|t| t.0)
 }
 
 /// The tool draws a shape (shape tools and the pencil)
 pub fn canvas_tool_draws(tool: CanvasTool) -> bool {
-    // The enum is unsigned
-    let t = tool as u32;
-    t >= CANVAS_TOOL_RECT as u32 && t <= CANVAS_TOOL_PENCIL as u32
+    use CanvasTool::*;
+    matches!(tool, Rect | Diamond | Ellipse | Arrow | Line | Pencil)
 }
 
 /// Shape type drawn by a shape tool or the pencil
 pub fn canvas_tool_shape(tool: CanvasTool) -> ShapeKind {
     match tool {
-        CANVAS_TOOL_DIAMOND => ShapeKind::Diamond,
-        CANVAS_TOOL_ELLIPSE => ShapeKind::Ellipse,
-        CANVAS_TOOL_ARROW => ShapeKind::Arrow,
-        CANVAS_TOOL_LINE => ShapeKind::Line,
-        CANVAS_TOOL_PENCIL => ShapeKind::Freehand,
+        CanvasTool::Diamond => ShapeKind::Diamond,
+        CanvasTool::Ellipse => ShapeKind::Ellipse,
+        CanvasTool::Arrow => ShapeKind::Arrow,
+        CanvasTool::Line => ShapeKind::Line,
+        CanvasTool::Pencil => ShapeKind::Freehand,
         _ => ShapeKind::Rect,
     }
 }
@@ -172,17 +172,16 @@ impl CanvasToolbar {
         bx.set_valign(gtk::Align::Start);
         let updating = Rc::new(Cell::new(false));
         let mut tools: Vec<gtk::ToggleButton> = Vec::new();
-        for (i, t) in TOOLS.iter().enumerate() {
-            let i = i as i32;
+        for (tool, icon, tooltip, _) in TOOLS {
             // Groups: select | shapes and pencil | text, table | eraser
-            if i == CANVAS_TOOL_RECT || i == CANVAS_TOOL_TEXT || i == CANVAS_TOOL_ERASER {
+            if matches!(tool, CanvasTool::Rect | CanvasTool::Text | CanvasTool::Eraser) {
                 add_sep(&bx);
             }
             let b = gtk::ToggleButton::new();
-            b.set_child(Some(&icon_image(t.0)));
+            b.set_child(Some(&icon_image(icon)));
             b.add_css_class("canvas-tool");
             b.set_focus_on_click(false);
-            b.set_tooltip_text(Some(&gettext(t.1)));
+            b.set_tooltip_text(Some(&gettext(tooltip)));
             if let Some(first) = tools.first() {
                 b.set_group(Some(first));
             }
@@ -192,14 +191,14 @@ impl CanvasToolbar {
                 if !b.is_active() || updating.get() {
                     return;
                 }
-                (c.on_tool)(i);
+                (c.on_tool)(tool);
             });
             bx.append(&b);
             tools.push(b);
         }
         let tb = CanvasToolbar { bx, tools, updating };
         // No on_tool call: the page is not built yet
-        tb.set_tool(CANVAS_TOOL_SELECT);
+        tb.set_tool(CanvasTool::Select);
         add_sep(&tb.bx);
         tb.bx.append(&more_menu(&cbs));
         tb
@@ -211,11 +210,8 @@ impl CanvasToolbar {
 
     /// Show tool as the current one (no on_tool call)
     pub fn set_tool(&self, tool: CanvasTool) {
-        let Some(b) = usize::try_from(tool).ok().and_then(|t| self.tools.get(t)) else {
-            return;
-        };
         self.updating.set(true);
-        b.set_active(true);
+        self.tools[tool as usize].set_active(true);
         self.updating.set(false);
     }
 }

@@ -6,12 +6,13 @@
 use crate::core::app_types::App;
 use crate::core::ssh_askpass::{ssh_askpass_reply, ssh_askpass_serve, ssh_askpass_stop, AskFunc, Request};
 #[cfg(have_libssh)]
-use crate::core::ssh_link::{ssh_link_enabled, AskKind, SshLink, SshLinkAsk};
+use crate::core::ssh_link::{ssh_link_enabled, SshLink, SshLinkAsk};
 #[cfg(have_libssh)]
 use crate::core::ssh_relay::{ssh_relay_serve, ssh_relay_set_program, ssh_relay_stop};
 use crate::core::ssh_session::{
     ssh_session_cleanup_stale, ssh_session_on_master_missing, ssh_session_shares_connection, SshMaster, SshTarget,
 };
+use crate::core::ssh_target::AskKind;
 use crate::core::vfs::{vfs_error_is_connection, vfs_mount, vfs_shutdown, vfs_stat, vfs_unmount};
 use crate::explorer::remote_store::{find_machine, remote_machines, RemoteMachine};
 use crate::gettext::tr;
@@ -22,12 +23,8 @@ use gtk4::prelude::*;
 use gtk4::ResponseType;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
-
-/// SSH_ASKPASS_CONFIRM / NOTICE
-const ASK_CONFIRM: c_int = 1;
-const ASK_NOTICE: c_int = 2;
 
 /// The master connection of a machine
 /// (its machine id is its key in Session.masters)
@@ -225,7 +222,13 @@ pub fn remote_session_init(app: App, argv0: Option<&[u8]>) {
     ssh_relay_set_program(exe.as_deref());
     // A prompt of ssh (in English, as ssh writes it): a dialog over the window
     let ask: AskFunc = std::rc::Rc::new(move |request, kind, prompt| {
-        show_prompt_dialog(app, kind == ASK_NOTICE, kind == ASK_CONFIRM, prompt.to_bytes(), Reply::Askpass(request));
+        show_prompt_dialog(
+            app,
+            kind == AskKind::Notice,
+            kind == AskKind::Confirm,
+            prompt.to_bytes(),
+            Reply::Askpass(request),
+        );
     });
     let served = match &exe_c {
         None => Err(None),

@@ -34,9 +34,7 @@ use lookin::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer};
 use lookin::editor::editor_latex::{
     editor_latex_attach, editor_latex_env_command, editor_latex_handle_key, editor_latex_match_pair,
 };
-use lookin::editor::editor_modes_private::{
-    mode_state_take, ModeState, EMACS_MINI_CALLBACK, EMACS_MINI_NONE, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE,
-};
+use lookin::editor::editor_modes_private::{mode_state_take, EmacsMiniMode, EmacsPrefix, ModeState};
 use lookin::gtk_glue::{get_data_ptr, set_data_ptr};
 use lookin::test_hooks;
 use lookin::vim::vim_engine::{feed as vim_feed, feed_internal as vim_feed_keys, reset as vim_reset, VimEngine};
@@ -224,7 +222,7 @@ fn flush_prompt() {
     let Some(st) = CUR.with_borrow(Clone::clone) else { return };
     let prompt = st.borrow().emacs_mb_prompt.clone().expect("the prompt");
     let text = prompt.text();
-    if st.borrow().emacs_mini_mode != EMACS_MINI_CALLBACK || text.is_empty() {
+    if st.borrow().emacs_mini_mode != EmacsMiniMode::Callback || text.is_empty() {
         return;
     }
     events_push(&format!("[prompt {}|{}]", text, st.borrow().emacs_mb_entry.as_ref().unwrap().text()));
@@ -234,7 +232,7 @@ fn flush_prompt() {
 fn answer_prompt(text: Option<&str>) {
     flush_prompt();
     let st = CUR.with_borrow(Clone::clone).expect("a world");
-    assert_eq!(st.borrow().emacs_mini_mode, EMACS_MINI_CALLBACK);
+    assert_eq!(st.borrow().emacs_mini_mode, EmacsMiniMode::Callback);
     assert!(st.borrow().emacs_prompt_cb.is_some());
     let Some(text) = text else {
         let cb = st.borrow_mut().emacs_prompt_cb.take().expect("a callback");
@@ -247,7 +245,7 @@ fn answer_prompt(text: Option<&str>) {
     let entry = st.borrow().emacs_mb_entry.clone().unwrap();
     entry.set_text(text);
     emit(&entry, "activate");
-    assert_ne!(st.borrow().emacs_mini_mode, EMACS_MINI_CALLBACK);
+    assert_ne!(st.borrow().emacs_mini_mode, EmacsMiniMode::Callback);
 }
 
 fn events_are(expected: &str) {
@@ -545,13 +543,13 @@ fn emacs() {
     assert_text(w, "\\texttt{|}");
     // C-M-c is not C-c; another prefix or the minibuffer: nothing
     assert!(!key(w, gd::GDK_KEY_c, CTL | ALT));
-    w.st.edit(|s| s.emacs_prefix = EMACS_PREFIX_CTRL_X);
+    w.st.edit(|s| s.emacs_prefix = EmacsPrefix::CtrlX);
     assert!(!key(w, gd::GDK_KEY_c, CTL));
-    w.st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    w.st.edit(|s| s.emacs_prefix = EmacsPrefix::None);
     key(w, gd::GDK_KEY_c, CTL);
-    w.st.edit(|s| s.emacs_mini_mode = EMACS_MINI_CALLBACK);
+    w.st.edit(|s| s.emacs_mini_mode = EmacsMiniMode::Callback);
     assert!(!key(w, gd::GDK_KEY_bracketright, 0));
-    w.st.edit(|s| s.emacs_mini_mode = EMACS_MINI_NONE);
+    w.st.edit(|s| s.emacs_mini_mode = EmacsMiniMode::None);
     for m in MODS {
         assert!(!key(w, m, 0)); // modifiers alone
     }

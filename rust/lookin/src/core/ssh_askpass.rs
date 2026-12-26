@@ -4,6 +4,7 @@
 //! "NO".
 
 use crate::core::ssh_session::ssh_session_set_env;
+pub use crate::core::ssh_target::AskKind;
 use crate::glib;
 use gtk4::gio::{self, prelude::*};
 use gtk4::glib::translate::from_glib_full;
@@ -15,13 +16,9 @@ use std::rc::Rc;
 
 const ASKPASS_ENV: &CStr = c"LOOKINFILES_ASKPASS";
 
-pub const SSH_ASKPASS_SECRET: c_int = 0;
-pub const SSH_ASKPASS_CONFIRM: c_int = 1;
-pub const SSH_ASKPASS_NOTICE: c_int = 2;
-
 /// SshAskpassFunc: a prompt of ssh (kind, prompt), its request to answer
 /// with ssh_askpass_reply() (None for a notice, answered already)
-pub type AskFunc = Rc<dyn Fn(Option<Box<Request>>, c_int, &CStr)>;
+pub type AskFunc = Rc<dyn Fn(Option<Box<Request>>, AskKind, &CStr)>;
 
 /// Bytes wiped when dropped (a password)
 pub struct Secret(Vec<u8>);
@@ -121,7 +118,7 @@ struct Incoming {
     conn: gio::SocketConnection,
     input: gio::DataInputStream,
     line: u32, // lines read
-    kind: c_int,
+    kind: AskKind,
 }
 
 /// Same strings, in a time that does not tell how much of them matched
@@ -173,9 +170,9 @@ fn on_line(mut c: Incoming, res: Result<Option<gtk4::glib::GString>, gtk4::glib:
     }
     if c.line == 2 {
         c.kind = match text {
-            b"1" => SSH_ASKPASS_CONFIRM,
-            b"2" => SSH_ASKPASS_NOTICE,
-            _ => SSH_ASKPASS_SECRET,
+            b"1" => AskKind::Confirm,
+            b"2" => AskKind::Notice,
+            _ => AskKind::Secret,
         };
     }
     if c.line < 3 {
@@ -188,7 +185,7 @@ fn on_line(mut c: Incoming, res: Result<Option<gtk4::glib::GString>, gtk4::glib:
     let kind = c.kind;
     drop(c);
     let ask = STATE.with_borrow(|st| st.ask.clone());
-    if kind == SSH_ASKPASS_NOTICE {
+    if kind == AskKind::Notice {
         if let Some(f) = ask {
             f(None, kind, &prompt);
         }
@@ -203,7 +200,7 @@ fn on_line(mut c: Incoming, res: Result<Option<gtk4::glib::GString>, gtk4::glib:
 fn on_incoming(conn: &gio::SocketConnection) -> bool {
     let input = gio::DataInputStream::new(&conn.input_stream());
     input.set_newline_type(gio::DataStreamNewlineType::Lf);
-    read_next(Incoming { conn: conn.clone(), input, line: 0, kind: SSH_ASKPASS_SECRET });
+    read_next(Incoming { conn: conn.clone(), input, line: 0, kind: AskKind::Secret });
     true
 }
 
@@ -299,7 +296,7 @@ fn io_error(code: gio::IOErrorEnum, message: &str) -> gtk4::glib::Error {
 
 /// Ask the instance at where_ ("<port>:<token>") a prompt of a kind: the
 /// answer. Blocks.
-pub fn ssh_askpass_request(where_: &[u8], kind: c_int, prompt: &[u8]) -> Result<Secret, gtk4::glib::Error> {
+pub fn ssh_askpass_request(where_: &[u8], kind: AskKind, prompt: &[u8]) -> Result<Secret, gtk4::glib::Error> {
     let w = glib::until_nul(where_);
     let colon = w.iter().position(|&c| c == b':');
     let port = if colon.is_some() { glib::ascii_strtoll(w).0 } else { 0 };
@@ -311,7 +308,7 @@ pub fn ssh_askpass_request(where_: &[u8], kind: c_int, prompt: &[u8]) -> Result<
     let conn = client.connect_to_host("127.0.0.1", port as u16, gio::Cancellable::NONE)?;
     drop(client);
     let esc = strescape(&glib::cstring(prompt));
-    let msg = [&w[colon + 1..], b"\n", kind.to_string().as_bytes(), b"\n", esc.as_bytes(), b"\n"].concat();
+    let msg = [&w[colon + 1..], b"\n", (kind as i32).to_string().as_bytes(), b"\n", esc.as_bytes(), b"\n"].concat();
     let written = conn.output_stream().write_all(&msg, gio::Cancellable::NONE).map(|_| ());
     let line = written.and_then(|()| {
         let input = gio::DataInputStream::new(&conn.input_stream());
@@ -342,9 +339,9 @@ pub fn ssh_askpass_is_helper(argc: c_int) -> bool {
 pub fn ssh_askpass_helper_main(args: &[&[u8]]) -> c_int {
     let env = |name: &str| std::env::var_os(name).map(|v| glib::path_bytes(std::path::Path::new(&v)).into_owned());
     let kind = match env("SSH_ASKPASS_PROMPT").as_deref() {
-        Some(b"confirm") => SSH_ASKPASS_CONFIRM,
-        Some(b"none") => SSH_ASKPASS_NOTICE,
-        _ => SSH_ASKPASS_SECRET,
+        Some(b"confirm") => AskKind::Confirm,
+        Some(b"none") => AskKind::Notice,
+        _ => AskKind::Secret,
     };
     let prompt = args.get(1).copied().unwrap_or_default();
     let answer = match ssh_askpass_request(&env("LOOKINFILES_ASKPASS").unwrap_or_default(), kind, prompt) {

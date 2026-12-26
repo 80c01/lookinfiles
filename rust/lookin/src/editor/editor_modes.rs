@@ -42,7 +42,7 @@ use crate::editor::editor_info::{
 use crate::editor::editor_latex::{editor_latex_attach, editor_latex_detach, editor_latex_handle_key};
 use crate::editor::editor_modes_private::{
     mode_state, mode_state_new, mode_state_put, mode_state_take, tab_keep_handler, with_state, EditorModeState,
-    EMACS_MINI_NONE, EMACS_PREFIX_NONE, ORG_PREFIX_NONE,
+    EmacsMiniMode, EmacsPrefix, OrgPrefix,
 };
 use crate::editor::editor_notepad::{notepad_build_ui, notepad_handle_key, notepad_reset};
 use crate::editor::editor_org::{
@@ -631,13 +631,16 @@ pub fn editor_mode_toggle_wrap(tab: &Tab) -> bool {
 // ---------------------------------------------------------------------------
 // The status bars
 
-// Line ending in each mode's words: Notepad's, Emacs' mnemonic, Vim's 'fileformat'
-const EOL_NOTEPAD: usize = 0;
-const EOL_EMACS: usize = 1;
-const EOL_VIM: usize = 2;
+/// The words for the line ending: Notepad's, Emacs' mnemonic, Vim's 'fileformat'
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EolStyle {
+    Notepad,
+    Emacs,
+    Vim,
+}
 
 /// The line ending's name in style's words (a static or translated string)
-fn eol_label(tab: &Tab, style: usize) -> String {
+fn eol_label(tab: &Tab, style: EolStyle) -> String {
     const NAMES: [[&str; 3]; 3] =
         [["Unix (LF)", "Windows (CRLF)", "Mac (CR)"], [":", "\\", "/"], ["unix", "dos", "mac"]];
     let le = tab.line_ending.get();
@@ -648,14 +651,14 @@ fn eol_label(tab: &Tab, style: usize) -> String {
     } else {
         0
     };
-    if style == EOL_NOTEPAD {
+    if style == EolStyle::Notepad {
         match kind {
             1 => tr("Windows (CRLF)"),
             2 => tr("Mac (CR)"),
             _ => tr("Unix (LF)"),
         }
     } else {
-        NAMES[style][kind].to_owned()
+        NAMES[style as usize][kind].to_owned()
     }
 }
 
@@ -701,7 +704,7 @@ fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, modi
             Arg::D(col),
             Arg::D(fonts_zoom_percent()),
             Arg::S(language),
-            Arg::S(eol_label(tab, EOL_NOTEPAD).as_bytes()),
+            Arg::S(eol_label(tab, EolStyle::Notepad).as_bytes()),
         ],
     );
     if let Some(backend) = &info.backend {
@@ -736,7 +739,7 @@ fn emacs_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, percen
         return;
     };
     let mut flag = b"-U".to_vec();
-    flag.extend_from_slice(eol_label(tab, EOL_EMACS).as_bytes());
+    flag.extend_from_slice(eol_label(tab, EolStyle::Emacs).as_bytes());
     flag.extend_from_slice(if modified { b"**" } else { b"--" });
     flag.extend_from_slice(b"- ");
     set_text(&status, &flag);
@@ -824,7 +827,7 @@ fn vim_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, percent:
         None => b"(null)",
     });
     text.extend_from_slice(b"  utf-8[");
-    text.extend_from_slice(eol_label(tab, EOL_VIM).as_bytes());
+    text.extend_from_slice(eol_label(tab, EolStyle::Vim).as_bytes());
     text.push(b']');
     set_text(&info_label, &text);
 
@@ -837,7 +840,7 @@ fn update_line_diagnostic(tab: &Tab, app: App, line_zero: i32) {
     let mode = tab.mode.get();
     let Some((label, entry, mut shown)) = with_state(tab, |s| {
         let (free, label, entry) = if is_emacs_like(mode) {
-            (nothing_pending(s) && s.emacs_mini_mode == EMACS_MINI_NONE, &s.emacs_mb_echo, None)
+            (nothing_pending(s) && s.emacs_mini_mode == EmacsMiniMode::None, &s.emacs_mb_echo, None)
         } else if mode == EditorMode::Vim {
             (!s.vim_echo_sticky && !s.vim_ctrl_w, &s.vim_cl_echo, s.vim_cl_entry.clone())
         } else {
@@ -1141,7 +1144,7 @@ fn is_key(keyval: Key, a: Key, b: Key) -> bool {
 
 /// No Emacs prefix (C-x, C-c...) waits for its next key
 fn nothing_pending(s: &EditorModeState) -> bool {
-    s.emacs_prefix == EMACS_PREFIX_NONE && s.org_prefix == ORG_PREFIX_NONE
+    s.emacs_prefix == EmacsPrefix::None && s.org_prefix == OrgPrefix::None
 }
 
 fn dispatch_key(app: App, tab: &Tab, keyval: Key, state: ModifierType) -> bool {
@@ -1264,8 +1267,8 @@ pub fn editor_modes_step_tab(tab: &Tab, step: i32) {
 pub fn editor_modes_cancel_pending(tab: &Tab) {
     let Some(mut had) = with_state(tab, |s| {
         let had = !nothing_pending(s) || s.emacs_universal_arg;
-        s.emacs_prefix = EMACS_PREFIX_NONE;
-        s.org_prefix = ORG_PREFIX_NONE;
+        s.emacs_prefix = EmacsPrefix::None;
+        s.org_prefix = OrgPrefix::None;
         s.emacs_universal_arg = false;
         had
     }) else {

@@ -63,7 +63,7 @@ fn capture_panels(w: &VirtualLayout, #[allow(unused_variables)] terms: Option<Ve
     l.term_vis = w.term_vis.get();
     l.editor_dedicated = w.editor_dedicated.get();
     l.editor_left = w.editor_first.get();
-    l.stacked = w.right_orient.get() == gtk4::ffi::GTK_ORIENTATION_VERTICAL;
+    l.stacked = w.right_orient.get() == gtk4::Orientation::Vertical;
     l.main_frac = w.main_frac.get();
     l.right_frac = w.right_frac.get();
     l.editor_frac = w.editor_frac.get();
@@ -82,11 +82,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
         ws.files_vis.set(l.files_vis);
         ws.preview_vis.set(l.preview_vis);
         ws.term_vis.set(l.term_vis);
-        ws.right_orient.set(if l.stacked {
-            gtk4::ffi::GTK_ORIENTATION_VERTICAL
-        } else {
-            gtk4::ffi::GTK_ORIENTATION_HORIZONTAL
-        });
+        ws.right_orient.set(if l.stacked { gtk4::Orientation::Vertical } else { gtk4::Orientation::Horizontal });
         ws.main_frac.set(l.main_frac);
         ws.right_frac.set(l.right_frac);
         ws.editor_frac.set(l.editor_frac);

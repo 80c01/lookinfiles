@@ -26,13 +26,17 @@ const CROP_HANDLE_R: f64 = 6.0; // drawn radius of a corner handle
 const CROP_HIT_R: f64 = 14.0; // grab radius of a corner handle
 const CROP_MIN_PX: f64 = 8.0; // smallest frame, in picture pixels
 
-// CropDrag
-const DRAG_NONE: i32 = -1;
-const DRAG_TL: i32 = 0;
-const DRAG_TR: i32 = 1;
-const DRAG_BR: i32 = 2;
-const DRAG_BL: i32 = 3;
-const DRAG_MOVE: i32 = 4;
+/// What the pointer drags: a corner of the frame, or the frame
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CropDrag {
+    TopLeft,
+    TopRight,
+    BottomRight,
+    BottomLeft,
+    Move,
+}
+
+const CORNERS: [CropDrag; 4] = [CropDrag::TopLeft, CropDrag::TopRight, CropDrag::BottomRight, CropDrag::BottomLeft];
 
 /// Called on Apply with the new crop rectangle (0..1): x, y, w, h
 pub type CanvasCropCallback = Box<dyn Fn(f64, f64, f64, f64)>;
@@ -51,7 +55,7 @@ struct CropState {
     ox: Cell<f64>,
     oy: Cell<f64>,
     scale: Cell<f64>,
-    drag: Cell<i32>,
+    drag: Cell<Option<CropDrag>>,
     start: Cell<(f64, f64, f64, f64)>,
 }
 
@@ -134,38 +138,38 @@ impl CropState {
         (self.ox.get() + self.cx.get() * sw, self.oy.get() + self.cy.get() * sh, self.cw.get() * sw, self.ch.get() * sh)
     }
 
-    fn corner_point(&self, corner: i32) -> (f64, f64) {
+    fn corner_point(&self, corner: CropDrag) -> (f64, f64) {
         let (x, y, w, h) = self.frame_rect();
         (
-            if corner == DRAG_TR || corner == DRAG_BR { x + w } else { x },
-            if corner == DRAG_BL || corner == DRAG_BR { y + h } else { y },
+            if corner == CropDrag::TopRight || corner == CropDrag::BottomRight { x + w } else { x },
+            if corner == CropDrag::BottomLeft || corner == CropDrag::BottomRight { y + h } else { y },
         )
     }
 
     /// What a press at (x, y) grabs: a corner (the nearest), the frame, or
     /// nothing
-    fn hit_test(&self, x: f64, y: f64) -> i32 {
+    fn hit_test(&self, x: f64, y: f64) -> Option<CropDrag> {
         if self.scale.get() <= 0.0 {
-            return DRAG_NONE;
+            return None;
         }
-        let mut best = DRAG_NONE;
+        let mut best = None;
         let mut best_d = CROP_HIT_R;
-        for c in DRAG_TL..=DRAG_BL {
+        for c in CORNERS {
             let (px, py) = self.corner_point(c);
             let d = (x - px).hypot(y - py);
             if d <= best_d {
                 best_d = d;
-                best = c;
+                best = Some(c);
             }
         }
-        if best != DRAG_NONE {
+        if best.is_some() {
             return best;
         }
         let (fx, fy, fw, fh) = self.frame_rect();
         if x >= fx && x <= fx + fw && y >= fy && y <= fy + fh {
-            return DRAG_MOVE;
+            return Some(CropDrag::Move);
         }
-        DRAG_NONE
+        None
     }
 
     fn update_size_label(&self) {
@@ -187,12 +191,11 @@ impl CropState {
     }
 }
 
-fn drag_cursor(drag: i32) -> Option<&'static str> {
-    match drag {
-        DRAG_TL | DRAG_BR => Some("nwse-resize"),
-        DRAG_TR | DRAG_BL => Some("nesw-resize"),
-        DRAG_MOVE => Some("move"),
-        _ => None,
+fn drag_cursor(drag: Option<CropDrag>) -> Option<&'static str> {
+    match drag? {
+        CropDrag::TopLeft | CropDrag::BottomRight => Some("nwse-resize"),
+        CropDrag::TopRight | CropDrag::BottomLeft => Some("nesw-resize"),
+        CropDrag::Move => Some("move"),
     }
 }
 
@@ -255,7 +258,7 @@ fn on_crop_draw(st: &CropState, cr: &cairo::Context, width: i32, height: i32) {
     cr.set_line_width(1.5);
     cr.rectangle(x, y, w, h);
     let _ = cr.stroke();
-    for c in DRAG_TL..=DRAG_BL {
+    for c in CORNERS {
         let (hx, hy) = st.corner_point(c);
         draw_handle(cr, hx, hy);
     }
@@ -264,10 +267,7 @@ fn on_crop_draw(st: &CropState, cr: &cairo::Context, width: i32, height: i32) {
 // --- Pointer ---------------------------------------------------------------
 
 fn on_drag_update(st: &CropState, dx: f64, dy: f64) {
-    let drag = st.drag.get();
-    if drag == DRAG_NONE || st.scale.get() <= 0.0 {
-        return;
-    }
+    let Some(drag) = st.drag.get().filter(|_| st.scale.get() > 0.0) else { return };
     let ux = dx / (st.pic_w() * st.scale.get());
     let uy = dy / (st.pic_h() * st.scale.get());
     let min_w = 1.0f64.min(CROP_MIN_PX / st.pic_w());
@@ -275,18 +275,18 @@ fn on_drag_update(st: &CropState, dx: f64, dy: f64) {
     let (sx, sy, sw, sh) = st.start.get();
     let (mut left, mut top, mut right, mut bottom) = (sx, sy, sx + sw, sy + sh);
 
-    if drag == DRAG_MOVE {
+    if drag == CropDrag::Move {
         st.cx.set((sx + ux).clamp(0.0, 1.0 - sw));
         st.cy.set((sy + uy).clamp(0.0, 1.0 - sh));
         st.crop_changed();
         return;
     }
-    if drag == DRAG_TL || drag == DRAG_BL {
+    if drag == CropDrag::TopLeft || drag == CropDrag::BottomLeft {
         left = (left + ux).clamp(0.0, right - min_w);
     } else {
         right = (right + ux).clamp(left + min_w, 1.0);
     }
-    if drag == DRAG_TL || drag == DRAG_TR {
+    if drag == CropDrag::TopLeft || drag == CropDrag::TopRight {
         top = (top + uy).clamp(0.0, bottom - min_h);
     } else {
         bottom = (bottom + uy).clamp(top + min_h, 1.0);
@@ -370,7 +370,7 @@ pub fn canvas_crop_dialog_show(
         ox: Cell::new(0.0),
         oy: Cell::new(0.0),
         scale: Cell::new(0.0),
-        drag: Cell::new(DRAG_NONE),
+        drag: Cell::new(None),
         start: Cell::new((0.0, 0.0, 0.0, 0.0)),
     });
 
@@ -406,7 +406,7 @@ pub fn canvas_crop_dialog_show(
         weak,
         move |gesture, x, y| with(&weak, |st| {
             st.drag.set(st.hit_test(x, y));
-            if st.drag.get() == DRAG_NONE {
+            if st.drag.get().is_none() {
                 gesture.set_state(gtk::EventSequenceState::Denied);
                 return;
             }
@@ -422,14 +422,14 @@ pub fn canvas_crop_dialog_show(
     drag.connect_drag_end(glib::clone!(
         #[strong]
         weak,
-        move |_, _, _| with(&weak, |st| st.drag.set(DRAG_NONE))
+        move |_, _, _| with(&weak, |st| st.drag.set(None))
     ));
     area.add_controller(drag);
 
     let motion = gtk::EventControllerMotion::new();
     motion.connect_motion(move |ctrl, x, y| {
         with(&weak, |st| {
-            if st.drag.get() != DRAG_NONE {
+            if st.drag.get().is_some() {
                 return;
             }
             if let Some(area) = ctrl.widget() {

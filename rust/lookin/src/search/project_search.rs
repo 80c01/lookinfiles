@@ -34,7 +34,7 @@ use std::rc::{Rc, Weak};
 
 const RESPONSE_SEARCH: ResponseType = ResponseType::Other(1);
 // TextSearchStop
-use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
+use crate::search::text_search::SearchStop;
 // text_search.rs, code_index.rs
 use crate::search::text_search::{
     TEXT_SEARCH_MAX_BYTES, TEXT_SEARCH_MAX_FILES, TEXT_SEARCH_MAX_FILE_BYTES, TEXT_SEARCH_MAX_RESULTS,
@@ -222,9 +222,9 @@ fn stop_note(s: &Found) -> Option<Vec<u8>> {
     if s.cut_files {
         add_note(&mut n, &printf_u(tr_cstr("only the first %u files listed"), &[TEXT_SEARCH_MAX_FILES]));
     }
-    if s.stats.stop == TEXT_SEARCH_MAX_RESULTS_HIT {
+    if s.stats.stop == SearchStop::MaxResults {
         add_note(&mut n, &printf_u(tr_cstr("stopped at %u results"), &[TEXT_SEARCH_MAX_RESULTS]));
-    } else if s.stats.stop == TEXT_SEARCH_MAX_BYTES_HIT {
+    } else if s.stats.stop == SearchStop::MaxBytes {
         let f = ntr(
             "stopped after %1$u MB read, %2$u file searched",
             "stopped after %1$u MB read, %2$u files searched",

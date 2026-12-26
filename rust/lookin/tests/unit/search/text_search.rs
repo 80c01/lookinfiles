@@ -21,10 +21,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-use lookin::search::text_search::{TEXT_SEARCH_MAX_FILE_BYTES, TEXT_SEARCH_MAX_RESULTS};
-// TextSearchStop (search/text_search.rs)
-const TEXT_SEARCH_DONE: i32 = 0;
-use lookin::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
+use lookin::search::text_search::{SearchStop, TEXT_SEARCH_MAX_FILE_BYTES, TEXT_SEARCH_MAX_RESULTS};
 
 const fn opts(match_case: bool, whole_word: bool, regex: bool, fuzzy: bool) -> TextSearchOptions {
     TextSearchOptions { match_case, whole_word, regex, fuzzy }
@@ -105,8 +102,7 @@ fn search_case() {
     let search = |files: &Files, q: &str, o: &TextSearchOptions| search(&root, files, q, o);
 
     // Any case by default, even with a capital; files in path order, binary skipped
-    let mut stats =
-        TextSearchStats { stop: TEXT_SEARCH_MAX_BYTES_HIT, searched: 99, skipped_large: 99, too_complex: 99 };
+    let mut stats = TextSearchStats { stop: SearchStop::MaxBytes, searched: 99, skipped_large: 99, too_complex: 99 };
     with_refs("total", &ANY, &files, Some(&mut stats), |refs| {
         assert_eq!(list_of(&root, refs), "a/x.c:1:4 a/x.c:1:14 b.txt:1:4 b.txt:2:1");
         // The line as shown: the tab became a space, the column still points at the match
@@ -115,7 +111,7 @@ fn search_case() {
         assert!(s(&last.text).as_bytes()[last.column as usize..].starts_with(b"total"));
         assert_eq!(last.length, 5);
     });
-    assert_eq!(stats.stop, TEXT_SEARCH_DONE);
+    assert_eq!(stats.stop, SearchStop::Done);
     assert_eq!(stats.searched, 2); // not the binary file
     assert_eq!(stats.skipped_large, 0);
     assert_eq!(stats.too_complex, 0);
@@ -149,10 +145,10 @@ fn max_results() {
     let many = "x\n".repeat((TEXT_SEARCH_MAX_RESULTS + 10) as usize);
     files.add(write_file(&root, "a.txt", many.as_bytes()));
     files.add(write_file(&root, "b.txt", b"x\n"));
-    let mut stats = TextSearchStats { stop: -1, searched: 0, skipped_large: 0, too_complex: 0 };
+    let mut stats = TextSearchStats { stop: SearchStop::MaxBytes, searched: 0, skipped_large: 0, too_complex: 0 };
     let n = with_refs("x", &ANY, &files, Some(&mut stats), |refs| refs.len());
     assert_eq!(n, TEXT_SEARCH_MAX_RESULTS as usize);
-    assert_eq!(stats.stop, TEXT_SEARCH_MAX_RESULTS_HIT);
+    assert_eq!(stats.stop, SearchStop::MaxResults);
     drop(files);
     let _ = std::fs::remove_dir_all(&root);
 }

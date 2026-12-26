@@ -259,17 +259,22 @@ static PACKAGES: &[Packages] = &[
     pk("texlab", N, N, s("texlab"), N, N, s("texlab"), s("cargo install --locked texlab")),
 ];
 
-/// What is checked where
-const WHERE_LOCAL: u8 = 1;
-const WHERE_REMOTE: u8 = 2;
-const WHERE_BOTH: u8 = 3;
+bitflags::bitflags! {
+    /// The machines a check is for
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Places: u8 {
+        const LOCAL = 1 << 0;
+        const REMOTE = 1 << 1;
+        const BOTH = Self::LOCAL.bits() | Self::REMOTE.bits();
+    }
+}
 
 struct Check {
     id: &'static str,
     section: DiagSection,
     feature: &'static str,
     programs: &'static [&'static str], // none: built in, or a check of its own (jupyter, find)
-    place: u8,
+    place: Places,
     version_arg: Option<&'static str>, // compilers: what prints their version
 }
 
@@ -278,64 +283,64 @@ const fn ck(
     section: DiagSection,
     feature: &'static str,
     programs: &'static [&'static str],
-    place: u8,
+    place: Places,
     version_arg: Option<&'static str>,
 ) -> Check {
     Check { id, section, feature, programs, place, version_arg }
 }
 
 static CHECKS: &[Check] = &[
-    ck("vte", DiagSection::BuiltIn, N_("Embedded terminal"), &[], WHERE_LOCAL, None),
-    ck("gtksourceview", DiagSection::BuiltIn, N_("Syntax highlighting in the editor"), &[], WHERE_LOCAL, None),
-    ck("poppler", DiagSection::BuiltIn, N_("PDF preview"), &[], WHERE_LOCAL, None),
-    ck("sqlite", DiagSection::BuiltIn, N_("Database preview"), &[], WHERE_LOCAL, None),
-    ck("libarchive", DiagSection::BuiltIn, N_("7z, RAR, xz, zstd and ISO archives"), &[], WHERE_LOCAL, None),
-    ck("zstd", DiagSection::BuiltIn, N_("Zstandard pages of Parquet files"), &[], WHERE_LOCAL, None),
-    ck("libjpeg", DiagSection::BuiltIn, N_("Fast JPEG photo preview"), &[], WHERE_LOCAL, None),
-    ck("webp", DiagSection::BuiltIn, N_("Animated WebP pictures"), &[], WHERE_LOCAL, None),
-    ck("webkit", DiagSection::BuiltIn, N_("Browser tabs"), &[], WHERE_LOCAL, None),
-    ck("gstreamer", DiagSection::BuiltIn, N_("Audio and subtitle tracks of videos"), &[], WHERE_LOCAL, None),
-    ck("libssh", DiagSection::BuiltIn, N_("Shared SSH connections (libssh)"), &[], WHERE_LOCAL, None),
+    ck("vte", DiagSection::BuiltIn, N_("Embedded terminal"), &[], Places::LOCAL, None),
+    ck("gtksourceview", DiagSection::BuiltIn, N_("Syntax highlighting in the editor"), &[], Places::LOCAL, None),
+    ck("poppler", DiagSection::BuiltIn, N_("PDF preview"), &[], Places::LOCAL, None),
+    ck("sqlite", DiagSection::BuiltIn, N_("Database preview"), &[], Places::LOCAL, None),
+    ck("libarchive", DiagSection::BuiltIn, N_("7z, RAR, xz, zstd and ISO archives"), &[], Places::LOCAL, None),
+    ck("zstd", DiagSection::BuiltIn, N_("Zstandard pages of Parquet files"), &[], Places::LOCAL, None),
+    ck("libjpeg", DiagSection::BuiltIn, N_("Fast JPEG photo preview"), &[], Places::LOCAL, None),
+    ck("webp", DiagSection::BuiltIn, N_("Animated WebP pictures"), &[], Places::LOCAL, None),
+    ck("webkit", DiagSection::BuiltIn, N_("Browser tabs"), &[], Places::LOCAL, None),
+    ck("gstreamer", DiagSection::BuiltIn, N_("Audio and subtitle tracks of videos"), &[], Places::LOCAL, None),
+    ck("libssh", DiagSection::BuiltIn, N_("Shared SSH connections (libssh)"), &[], Places::LOCAL, None),
     ck(
         "ctags",
         DiagSection::Programs,
         N_("Code outline and Go to Definition without a language server"),
         &["ctags", "universal-ctags", "ctags-universal"],
-        WHERE_LOCAL,
+        Places::LOCAL,
         None,
     ),
-    ck("latex", DiagSection::Programs, N_("LaTeX builds"), &["latexmk", "tectonic", "pdflatex"], WHERE_LOCAL, None),
-    ck("gs", DiagSection::Programs, N_("PostScript and EPS preview"), &["gs"], WHERE_LOCAL, None),
-    ck("dvips", DiagSection::Programs, N_("DVI preview"), &["dvips"], WHERE_LOCAL, None),
-    ck("ssh", DiagSection::Programs, N_("Remote machines"), &["ssh"], WHERE_LOCAL, None),
-    ck("python", DiagSection::Programs, N_("Python for Jupyter notebooks"), &["python3", "python"], WHERE_BOTH, None),
+    ck("latex", DiagSection::Programs, N_("LaTeX builds"), &["latexmk", "tectonic", "pdflatex"], Places::LOCAL, None),
+    ck("gs", DiagSection::Programs, N_("PostScript and EPS preview"), &["gs"], Places::LOCAL, None),
+    ck("dvips", DiagSection::Programs, N_("DVI preview"), &["dvips"], Places::LOCAL, None),
+    ck("ssh", DiagSection::Programs, N_("Remote machines"), &["ssh"], Places::LOCAL, None),
+    ck("python", DiagSection::Programs, N_("Python for Jupyter notebooks"), &["python3", "python"], Places::BOTH, None),
     ck(
         "jupyter",
         DiagSection::Programs,
         N_("Running notebook cells (jupyter_client, ipykernel)"),
         &[],
-        WHERE_BOTH,
+        Places::BOTH,
         None,
     ),
-    ck("git", DiagSection::Programs, N_("Git tab and Git badges"), &["git"], WHERE_REMOTE, None),
-    ck("grep", DiagSection::Programs, N_("Search in files"), &["grep"], WHERE_REMOTE, None),
+    ck("git", DiagSection::Programs, N_("Git tab and Git badges"), &["git"], Places::REMOTE, None),
+    ck("grep", DiagSection::Programs, N_("Search in files"), &["grep"], Places::REMOTE, None),
     ck(
         "find",
         DiagSection::Programs,
         N_("Deep Search, Disk Usage and the Git tab (GNU find)"),
         &[],
-        WHERE_REMOTE,
+        Places::REMOTE,
         None,
     ),
-    ck("c", DiagSection::Compilers, N_("C and C++"), &["gcc", "clang"], WHERE_BOTH, Some("--version")),
-    ck("make", DiagSection::Compilers, N_("Make"), &["make"], WHERE_BOTH, Some("--version")),
-    ck("cmake", DiagSection::Compilers, N_("CMake"), &["cmake"], WHERE_BOTH, Some("--version")),
-    ck("meson", DiagSection::Compilers, N_("Meson and Ninja"), &["meson", "ninja"], WHERE_BOTH, Some("--version")),
-    ck("rust", DiagSection::Compilers, N_("Rust (Cargo)"), &["cargo", "rustc"], WHERE_BOTH, Some("--version")),
-    ck("go", DiagSection::Compilers, N_("Go"), &["go"], WHERE_BOTH, Some("version")),
-    ck("java", DiagSection::Compilers, N_("Java (JDK)"), &["javac"], WHERE_BOTH, Some("-version")),
-    ck("dotnet", DiagSection::Compilers, N_(".NET (C#)"), &["dotnet"], WHERE_BOTH, Some("--version")),
-    ck("node", DiagSection::Compilers, N_("Node.js (npm)"), &["node", "npm"], WHERE_BOTH, Some("--version")),
+    ck("c", DiagSection::Compilers, N_("C and C++"), &["gcc", "clang"], Places::BOTH, Some("--version")),
+    ck("make", DiagSection::Compilers, N_("Make"), &["make"], Places::BOTH, Some("--version")),
+    ck("cmake", DiagSection::Compilers, N_("CMake"), &["cmake"], Places::BOTH, Some("--version")),
+    ck("meson", DiagSection::Compilers, N_("Meson and Ninja"), &["meson", "ninja"], Places::BOTH, Some("--version")),
+    ck("rust", DiagSection::Compilers, N_("Rust (Cargo)"), &["cargo", "rustc"], Places::BOTH, Some("--version")),
+    ck("go", DiagSection::Compilers, N_("Go"), &["go"], Places::BOTH, Some("version")),
+    ck("java", DiagSection::Compilers, N_("Java (JDK)"), &["javac"], Places::BOTH, Some("-version")),
+    ck("dotnet", DiagSection::Compilers, N_(".NET (C#)"), &["dotnet"], Places::BOTH, Some("--version")),
+    ck("node", DiagSection::Compilers, N_("Node.js (npm)"), &["node", "npm"], Places::BOTH, Some("--version")),
 ];
 
 extern "C" {
@@ -402,9 +407,9 @@ fn item_new(id: &[u8], section: DiagSection, feature: &str) -> DiagItem {
 
 /// The checks of this computer, or of a remote machine
 pub fn diagnostics_items(remote: bool) -> Vec<DiagItem> {
-    let place = if remote { WHERE_REMOTE } else { WHERE_LOCAL };
+    let place = if remote { Places::REMOTE } else { Places::LOCAL };
     let mut items = Vec::new();
-    for c in CHECKS.iter().filter(|c| c.place & place != 0) {
+    for c in CHECKS.iter().filter(|c| c.place.contains(place)) {
         let mut item = item_new(c.id.as_bytes(), c.section, c.feature);
         item.programs = c.programs.iter().map(|p| p.to_string()).collect();
         item.version_arg = c.version_arg.map(|v| v.to_string());

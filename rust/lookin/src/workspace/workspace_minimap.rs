@@ -189,7 +189,7 @@ fn draw_minimap(app: App, cr: &cairo::Context, height: i32) {
 
         if rw > 1.0 && (center_vis || term_vis) {
             if center_vis && term_vis {
-                if ws.right_orient.get() == gtk4::ffi::GTK_ORIENTATION_VERTICAL {
+                if ws.right_orient.get() == gtk4::Orientation::Vertical {
                     let ph = ih * clamp(ws.right_frac.get(), 0.25, 0.75) - 0.8;
                     // Top: Center area
                     draw_mini_center(cr, ws, rx, iy, rw, ph, alpha);

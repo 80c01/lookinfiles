@@ -25,7 +25,7 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_subscribe, app_layout_held, app_layout_release};
 use lookin::core::app_slots::Slot;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use lookin::editor::editor_defs::EditorMoveDirection;
 use lookin::editor::editor_notebooks::*;
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use lookin::gtk_glue::get_data_ptr;
@@ -812,61 +812,61 @@ fn directions() {
     let u = tab_new(app, "u", &notebook(app));
     spin(30);
     let editors = std::mem::take(&mut *app.editors.borrow_mut());
-    editor_move_tab_direction(app, None, EDITOR_MOVE_RIGHT); // no current tab
+    editor_move_tab_direction(app, None, EditorMoveDirection::Right); // no current tab
     *app.editors.borrow_mut() = editors;
     // From the preview: toward it nothing, else the panel
-    editor_move_tab_direction(app, Some(&t), EDITOR_MOVE_LEFT);
+    editor_move_tab_direction(app, Some(&t), EditorMoveDirection::Left);
     assert!(nb_of(&t) == notebook(app));
     app.set_last_focused(Some(&t));
-    editor_move_tab_direction(app, None, EDITOR_MOVE_UP);
+    editor_move_tab_direction(app, None, EditorMoveDirection::Up);
     let a = panel_nb(app);
     assert!(nb_of(&t) == a);
     // A lone tab of a notebook with no neighbour: no split
-    editor_move_tab_direction(app, Some(&t), EDITOR_MOVE_RIGHT);
-    editor_move_tab_direction(app, Some(&t), EDITOR_MOVE_DOWN);
+    editor_move_tab_direction(app, Some(&t), EditorMoveDirection::Right);
+    editor_move_tab_direction(app, Some(&t), EditorMoveDirection::Down);
     assert!(nb_of(&t) == a);
     assert!(parent(&a) == slot(&app.editor_box));
     // Two tabs: split right, then the neighbour back left
-    editor_move_tab_direction(app, Some(&u), EDITOR_MOVE_RIGHT);
+    editor_move_tab_direction(app, Some(&u), EditorMoveDirection::Right);
     assert!(nb_of(&u) == a);
-    editor_move_tab_direction(app, Some(&t), EDITOR_MOVE_RIGHT);
+    editor_move_tab_direction(app, Some(&t), EditorMoveDirection::Right);
     let b = nb_of(&t);
     assert!(b != a);
     let paned = parent(&a);
     assert!(end_child(&paned) == b);
     assert_eq!(orientation(&paned), Orientation::Horizontal);
     spin(50);
-    assert!(neighbor_notebook(app, &a, EDITOR_MOVE_RIGHT).as_ref() == Some(&b));
-    assert!(neighbor_notebook(app, &b, EDITOR_MOVE_LEFT).as_ref() == Some(&a));
-    assert!(neighbor_notebook(app, &a, EDITOR_MOVE_LEFT).is_none());
-    assert!(neighbor_notebook(app, &a, EDITOR_MOVE_UP).is_none());
-    assert!(neighbor_notebook(app, &a, EDITOR_MOVE_DOWN).is_none());
-    assert!(neighbor_notebook(app, &notebook(app), EDITOR_MOVE_RIGHT).as_ref() == Some(&a)); // from outside
-                                                                                             // Up and down: splits of b, the neighbours above and below
+    assert!(neighbor_notebook(app, &a, EditorMoveDirection::Right).as_ref() == Some(&b));
+    assert!(neighbor_notebook(app, &b, EditorMoveDirection::Left).as_ref() == Some(&a));
+    assert!(neighbor_notebook(app, &a, EditorMoveDirection::Left).is_none());
+    assert!(neighbor_notebook(app, &a, EditorMoveDirection::Up).is_none());
+    assert!(neighbor_notebook(app, &a, EditorMoveDirection::Down).is_none());
+    assert!(neighbor_notebook(app, &notebook(app), EditorMoveDirection::Right).as_ref() == Some(&a)); // from outside
+                                                                                                      // Up and down: splits of b, the neighbours above and below
     let v = tab_new(app, "v", &b);
-    editor_move_tab_direction(app, Some(&v), EDITOR_MOVE_UP);
+    editor_move_tab_direction(app, Some(&v), EditorMoveDirection::Up);
     let c = nb_of(&v);
     let vp = parent(&c);
     assert_eq!(orientation(&vp), Orientation::Vertical);
     assert!(start_child(&vp) == c);
     spin(50);
-    assert!(neighbor_notebook(app, &b, EDITOR_MOVE_UP).as_ref() == Some(&c));
-    assert!(neighbor_notebook(app, &c, EDITOR_MOVE_DOWN).as_ref() == Some(&b));
-    editor_move_tab_direction(app, Some(&v), EDITOR_MOVE_DOWN); // to the neighbour; c goes
+    assert!(neighbor_notebook(app, &b, EditorMoveDirection::Up).as_ref() == Some(&c));
+    assert!(neighbor_notebook(app, &c, EditorMoveDirection::Down).as_ref() == Some(&b));
+    editor_move_tab_direction(app, Some(&v), EditorMoveDirection::Down); // to the neighbour; c goes
     assert!(nb_of(&v) == b);
     assert_eq!(n_notebooks(app), 2);
-    editor_move_tab_direction(app, Some(&v), EDITOR_MOVE_DOWN); // split below
+    editor_move_tab_direction(app, Some(&v), EditorMoveDirection::Down); // split below
     let d = nb_of(&v);
     assert!(end_child(&parent(&d)) == d);
     // Left past the last pane: into the preview
     spin(50);
-    editor_move_tab_direction(app, Some(&u), EDITOR_MOVE_LEFT);
+    editor_move_tab_direction(app, Some(&u), EditorMoveDirection::Left);
     assert!(nb_of(&u) == notebook(app));
     // The preview on the right (swapped): right goes to it, left splits
     app.workspaces[0].editor_first.set(true);
-    editor_move_tab_direction(app, Some(&u), EDITOR_MOVE_RIGHT);
+    editor_move_tab_direction(app, Some(&u), EditorMoveDirection::Right);
     assert!(nb_of(&u) == notebook(app));
-    editor_move_tab_direction(app, Some(&u), EDITOR_MOVE_LEFT);
+    editor_move_tab_direction(app, Some(&u), EditorMoveDirection::Left);
     assert!(nb_of(&u) != notebook(app));
     world_free(&w);
 }
@@ -1040,64 +1040,64 @@ fn page_directions() {
     notebook(app).append_page(&fixed, None::<&Widget>);
     spin(30);
     // Refused: a tab, not movable, in no notebook, the terminal panel
-    assert!(!move_page_direction(app, &slot(&t.container), EDITOR_MOVE_RIGHT));
+    assert!(!move_page_direction(app, &slot(&t.container), EditorMoveDirection::Right));
     page_set_movable(&slot(&t.container));
-    assert!(!move_page_direction(app, &slot(&t.container), EDITOR_MOVE_RIGHT));
-    assert!(!move_page_direction(app, &fixed, EDITOR_MOVE_RIGHT));
+    assert!(!move_page_direction(app, &slot(&t.container), EditorMoveDirection::Right));
+    assert!(!move_page_direction(app, &fixed, EditorMoveDirection::Right));
     let loose = page_new("loose");
-    assert!(!move_page_direction(app, &loose, EDITOR_MOVE_RIGHT));
-    assert!(!move_page_direction(app, &term, EDITOR_MOVE_RIGHT));
+    assert!(!move_page_direction(app, &loose, EditorMoveDirection::Right));
+    assert!(!move_page_direction(app, &term, EditorMoveDirection::Right));
     let bx = slot(&app.editor_box);
     app.editor_box.clear();
-    assert!(!move_page_direction(app, &term, EDITOR_MOVE_RIGHT));
+    assert!(!move_page_direction(app, &term, EditorMoveDirection::Right));
     app.editor_box.set(Some(&bx));
     log_clear();
     // From the preview: toward it nothing (but handled)
-    assert!(move_page_direction(app, &p, EDITOR_MOVE_LEFT));
+    assert!(move_page_direction(app, &p, EditorMoveDirection::Left));
     assert_pages(&notebook(app), "preview* p t fixed");
     assert!(log_now().starts_with("layout;"));
     // Else into the panel, the preview on its first page (not the next)
     set_current(&notebook(app), 1);
-    assert!(move_page_direction(app, &p, EDITOR_MOVE_UP));
+    assert!(move_page_direction(app, &p, EditorMoveDirection::Up));
     let a = panel_nb(app);
     assert_pages(&a, "p*");
     assert_pages(&notebook(app), "preview* t fixed");
     spin(20);
     assert!(focused(&w, &p));
     // Alone: no split; toward the preview: back into it, its notebook gone
-    assert!(move_page_direction(app, &p, EDITOR_MOVE_RIGHT));
+    assert!(move_page_direction(app, &p, EditorMoveDirection::Right));
     assert_pages(&a, "p*");
-    assert!(move_page_direction(app, &p, EDITOR_MOVE_LEFT));
+    assert!(move_page_direction(app, &p, EditorMoveDirection::Left));
     assert_pages(&notebook(app), "preview t fixed p*");
     assert_eq!(n_notebooks(app), 0);
     assert!(!visible(slot(&app.editor_box)));
     // Two pages: splits, then to the neighbours
-    assert!(move_page_direction(app, &p, EDITOR_MOVE_DOWN));
+    assert!(move_page_direction(app, &p, EditorMoveDirection::Down));
     let a = panel_nb(app);
     let q = page_in("q", &a);
-    assert!(move_page_direction(app, &q, EDITOR_MOVE_RIGHT));
+    assert!(move_page_direction(app, &q, EditorMoveDirection::Right));
     let b = notebook_of_page(&q).unwrap();
     assert!(b != a);
     assert_eq!(orientation(&parent(&b)), Orientation::Horizontal);
     page_in("r", &b);
-    assert!(move_page_direction(app, &q, EDITOR_MOVE_UP));
+    assert!(move_page_direction(app, &q, EditorMoveDirection::Up));
     let c = notebook_of_page(&q).unwrap();
     assert!(start_child(&parent(&c)) == c);
     spin(50);
-    assert!(move_page_direction(app, &q, EDITOR_MOVE_DOWN)); // the neighbour; c goes
+    assert!(move_page_direction(app, &q, EditorMoveDirection::Down)); // the neighbour; c goes
     assert!(notebook_of_page(&q).as_ref() == Some(&b));
     assert_eq!(n_notebooks(app), 2);
-    assert!(move_page_direction(app, &q, EDITOR_MOVE_DOWN)); // a split below
+    assert!(move_page_direction(app, &q, EditorMoveDirection::Down)); // a split below
     let d = notebook_of_page(&q).unwrap();
     assert!(end_child(&parent(&d)) == d);
     spin(50);
-    assert!(move_page_direction(app, &q, EDITOR_MOVE_LEFT)); // the neighbour a
+    assert!(move_page_direction(app, &q, EditorMoveDirection::Left)); // the neighbour a
     assert!(notebook_of_page(&q).as_ref() == Some(&a));
     // No preview notebook: left stays
     let preview = notebook(app);
     app.notebook.clear();
     spin(50);
-    assert!(move_page_direction(app, &q, EDITOR_MOVE_LEFT));
+    assert!(move_page_direction(app, &q, EditorMoveDirection::Left));
     assert!(notebook_of_page(&q).as_ref() == Some(&a));
     app.notebook.set(Some(&preview));
     world_free(&w);

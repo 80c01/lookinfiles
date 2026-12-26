@@ -1,6 +1,7 @@
 //! sysstat_host: statistics of the running machine.
 
 use crate::support::Suite;
+use lookin::core::sysstat::SysParts;
 use lookin::core::sysstat::{sysstat_mem_used, sysstat_sample_rates, SysMemInfo};
 use lookin::core::sysstat_host::{
     sysstat_host_available, sysstat_host_cpu, sysstat_host_has_load, sysstat_host_load, sysstat_host_mem,
@@ -11,8 +12,6 @@ pub const SUITE: Suite =
     Suite { name: "sysstat_host", display: false, cases: &[("os", os), ("sample", sample)], ..Suite::BASE };
 
 // SysSampleFlags (core/sysstat.rs)
-const SYSSTAT_PROCS: i32 = 1 << 0;
-const SYSSTAT_MOUNTS: i32 = 1 << 1;
 
 fn os() {
     let os = sysstat_host_os();
@@ -40,9 +39,9 @@ fn sample() {
     let mut load = [0f64; 3];
     assert_eq!(sysstat_host_load(&mut load), sysstat_host_has_load());
 
-    let a = sysstat_host_sample(SYSSTAT_PROCS | SYSSTAT_MOUNTS);
+    let a = sysstat_host_sample(SysParts::PROCS | SysParts::MOUNTS);
     gtk4::glib::usleep(50000);
-    let mut b = sysstat_host_sample(SYSSTAT_PROCS | SYSSTAT_MOUNTS);
+    let mut b = sysstat_host_sample(SysParts::PROCS | SysParts::MOUNTS);
     sysstat_sample_rates(&mut b, Some(&a));
     let s = &b;
     assert_eq!(s.cpu.len(), ncpu as usize + 1);

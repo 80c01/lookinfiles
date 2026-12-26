@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::sysstat::SysParts;
 use crate::core::sysstat::*;
 use crate::glib::{self};
 use std::collections::{HashMap, HashSet};
@@ -33,9 +34,9 @@ const PROCS_CMD: &str = concat!(
 );
 
 /// The shell command reading the statistics (flags: PROCS, MOUNTS)
-pub fn sysstat_remote_command(flags: i32) -> String {
-    let mounts = if flags & MOUNTS != 0 { MOUNTS_CMD } else { "" };
-    let procs = if flags & PROCS != 0 { PROCS_CMD } else { "" };
+pub fn sysstat_remote_command(flags: SysParts) -> String {
+    let mounts = if flags.contains(SysParts::MOUNTS) { MOUNTS_CMD } else { "" };
+    let procs = if flags.contains(SysParts::PROCS) { PROCS_CMD } else { "" };
     format!("{BASE}{mounts}{procs}echo @@end")
 }
 
@@ -184,7 +185,7 @@ pub struct RemoteInfo {
 
 /// The sample of the output of sysstat_remote_command() (None without the
 /// CPU lines), and the machine's name, system and page size
-pub fn sysstat_remote_parse(text: &[u8], flags: i32) -> (Option<SysSample>, RemoteInfo) {
+pub fn sysstat_remote_parse(text: &[u8], flags: SysParts) -> (Option<SysSample>, RemoteInfo) {
     let sec = sections(glib::until_nul(text));
     let mut s = SysSample::default();
     if !section(&sec, b"stat").is_some_and(|t| sysstat_parse_cpu(t, &mut s.cpu)) {
@@ -215,7 +216,7 @@ pub fn sysstat_remote_parse(text: &[u8], flags: i32) -> (Option<SysSample>, Remo
         s.disks = sysstat_parse_diskstats(diskstats, if disks.is_some() { Some(&keep_listed) } else { None });
     }
 
-    if flags & MOUNTS != 0 {
+    if flags.contains(SysParts::MOUNTS) {
         let mut mounts = section(&sec, b"mounts").map(sysstat_parse_mounts).unwrap_or_default();
         let df = parse_df(section(&sec, b"df"));
         // A mount without its sizes is dropped, as statvfs() failing here
@@ -230,7 +231,7 @@ pub fn sysstat_remote_parse(text: &[u8], flags: i32) -> (Option<SysSample>, Remo
         });
         s.mounts = Some(mounts);
     }
-    if flags & PROCS != 0 {
+    if flags.contains(SysParts::PROCS) {
         s.procs = Some(parse_procs(&sec));
     }
 

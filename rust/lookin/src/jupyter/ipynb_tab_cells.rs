@@ -392,7 +392,7 @@ const RUN_CLASSES: [&str; 5] = ["", "ipynb-run-waiting", "ipynb-run-running", "i
 
 fn set_run_class(label: &gtk4::Label, state: IpynbRunState) {
     for (i, class) in RUN_CLASSES.iter().enumerate().skip(1) {
-        if i as IpynbRunState == state {
+        if i == state as usize {
             label.add_css_class(class);
         } else {
             label.remove_css_class(class);

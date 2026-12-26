@@ -46,11 +46,7 @@ pub const CANVAS_SELECTED_CLASS: &str = "canvas-selected";
 pub const CANVAS_NEW_OFFSET: i32 = 24;
 
 // canvas_toolbar.rs: CanvasTool
-pub use crate::canvas::canvas_toolbar::{
-    CanvasTool, CanvasToolbar, CanvasToolbarCallbacks, CANVAS_TOOL_ARROW, CANVAS_TOOL_COUNT, CANVAS_TOOL_DIAMOND,
-    CANVAS_TOOL_ELLIPSE, CANVAS_TOOL_ERASER, CANVAS_TOOL_LINE, CANVAS_TOOL_PENCIL, CANVAS_TOOL_RECT,
-    CANVAS_TOOL_SELECT, CANVAS_TOOL_TABLE, CANVAS_TOOL_TEXT,
-};
+pub use crate::canvas::canvas_toolbar::{CanvasTool, CanvasToolbar, CanvasToolbarCallbacks};
 
 // The page's parts
 pub use crate::canvas::canvas_format_bar::CanvasFormatBar;

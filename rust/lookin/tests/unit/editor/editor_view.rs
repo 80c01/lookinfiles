@@ -522,21 +522,29 @@ fn revalidate() {
     let changed = Rc::new(Cell::new(0));
     let count = changed.clone();
     let id = v.connect_value_changed(move |_| count.set(count.get() + 1));
+    // Until the timer queued ran, however busy the machine
+    let ran = |t: &Tab| {
+        let end = Instant::now() + Duration::from_secs(8);
+        while revalidate_queued(t) && Instant::now() < end {
+            iterate(false);
+        }
+        wait_ms(20);
+    };
     // Queued once however many times asked
     editor_view_queue_revalidate(&view(&t));
     editor_view_queue_revalidate(&view(&t));
     assert!(revalidate_queued(&t));
-    wait_ms(100);
+    ran(&t);
     assert_eq!(changed.get(), 1);
     assert!(!revalidate_queued(&t));
     // Asked again later: again
     editor_view_queue_revalidate(&view(&t));
-    wait_ms(100);
+    ran(&t);
     assert_eq!(changed.get(), 2);
     // An edit queues one
     b.insert_at_cursor("x");
     assert!(revalidate_queued(&t));
-    wait_ms(100);
+    ran(&t);
     assert!(changed.get() >= 3);
     assert!(!revalidate_queued(&t));
     v.disconnect(id);

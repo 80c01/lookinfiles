@@ -42,13 +42,13 @@ fn push(s: String) {
 /// Callbacks logging what they get and tag
 fn cbs(tag: isize) -> CanvasToolbarCallbacks {
     CanvasToolbarCallbacks {
-        on_tool: Box::new(move |tool| push(format!("tool {tool} {tag};"))),
+        on_tool: Box::new(move |tool| push(format!("tool {} {tag};", tool as i32))),
         on_toggle_grid: Box::new(move |on| push(format!("grid {} {tag};", on as i32))),
         on_export: Box::new(move |svg| push(format!("export {} {tag};", svg as i32))),
     }
 }
 
-fn key(k: i32) -> Option<i32> {
+fn key(k: i32) -> Option<CanvasTool> {
     canvas_tool_for_key(gdk_key(k as u32))
 }
 
@@ -56,23 +56,22 @@ fn keys() {
     if no_display() {
         return;
     }
-    assert_eq!(key(gdk::GDK_KEY_v), Some(CANVAS_TOOL_SELECT));
-    assert_eq!(key(gdk::GDK_KEY_R), Some(CANVAS_TOOL_RECT));
-    assert_eq!(key(gdk::GDK_KEY_o), Some(CANVAS_TOOL_ELLIPSE));
-    assert_eq!(key(gdk::GDK_KEY_p), Some(CANVAS_TOOL_PENCIL));
-    assert_eq!(key(gdk::GDK_KEY_E), Some(CANVAS_TOOL_ERASER));
+    assert_eq!(key(gdk::GDK_KEY_v), Some(CanvasTool::Select));
+    assert_eq!(key(gdk::GDK_KEY_R), Some(CanvasTool::Rect));
+    assert_eq!(key(gdk::GDK_KEY_o), Some(CanvasTool::Ellipse));
+    assert_eq!(key(gdk::GDK_KEY_p), Some(CanvasTool::Pencil));
+    assert_eq!(key(gdk::GDK_KEY_E), Some(CanvasTool::Eraser));
     assert_eq!(key(gdk::GDK_KEY_q), None);
     assert_eq!(key(gdk::GDK_KEY_1), None);
-    assert!(!canvas_tool_draws(CANVAS_TOOL_SELECT));
-    assert!(canvas_tool_draws(CANVAS_TOOL_RECT));
-    assert!(canvas_tool_draws(CANVAS_TOOL_PENCIL));
-    assert!(!canvas_tool_draws(CANVAS_TOOL_TEXT));
-    assert!(!canvas_tool_draws(-1));
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_DIAMOND), ShapeKind::Diamond);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_ARROW), ShapeKind::Arrow);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_LINE), ShapeKind::Line);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_PENCIL), ShapeKind::Freehand);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_TEXT), ShapeKind::Rect);
+    assert!(!canvas_tool_draws(CanvasTool::Select));
+    assert!(canvas_tool_draws(CanvasTool::Rect));
+    assert!(canvas_tool_draws(CanvasTool::Pencil));
+    assert!(!canvas_tool_draws(CanvasTool::Text));
+    assert_eq!(canvas_tool_shape(CanvasTool::Diamond), ShapeKind::Diamond);
+    assert_eq!(canvas_tool_shape(CanvasTool::Arrow), ShapeKind::Arrow);
+    assert_eq!(canvas_tool_shape(CanvasTool::Line), ShapeKind::Line);
+    assert_eq!(canvas_tool_shape(CanvasTool::Pencil), ShapeKind::Freehand);
+    assert_eq!(canvas_tool_shape(CanvasTool::Text), ShapeKind::Rect);
 }
 
 fn bar() {
@@ -88,23 +87,20 @@ fn bar() {
     let seps: Vec<_> = children(bar).into_iter().filter(|c| is::<Separator>(c)).collect();
     assert_eq!(seps.len(), 4);
     assert!(seps.iter().all(|c| has_class(c, "canvas-island-sep")));
-    let toggle = |tool: i32| nth::<ToggleButton>(bar, tool as usize);
-    let select = toggle(CANVAS_TOOL_SELECT);
-    let rect = toggle(CANVAS_TOOL_RECT);
-    let eraser = toggle(CANVAS_TOOL_ERASER);
+    let toggle = |tool: CanvasTool| nth::<ToggleButton>(bar, tool as usize);
+    let select = toggle(CanvasTool::Select);
+    let rect = toggle(CanvasTool::Rect);
+    let eraser = toggle(CanvasTool::Eraser);
     assert!(select.is_active());
     assert_eq!(tooltip(&rect).as_deref(), Some("Rectangle (R)"));
     assert_eq!(tooltip(&eraser).as_deref(), Some("Eraser (E)"));
     assert!(has_class(&rect, "canvas-tool"));
     assert!(!rect.gets_focus_on_click());
     assert_eq!(calls(), "");
-    // set_tool: shown, no callback; out of range: nothing
-    tb.set_tool(CANVAS_TOOL_ERASER);
+    // set_tool: shown, no callback
+    tb.set_tool(CanvasTool::Eraser);
     assert!(eraser.is_active());
     assert!(!select.is_active());
-    tb.set_tool(CANVAS_TOOL_COUNT);
-    tb.set_tool(-1);
-    assert!(eraser.is_active());
     assert_eq!(calls(), "");
     // A click: on_tool
     rect.set_active(true);

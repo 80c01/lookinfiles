@@ -11,7 +11,6 @@
 use crate::support::app::{app_new, with_workspaces};
 use crate::support::display::no_display;
 use crate::support::{setenv, text, tmp_dir, Suite};
-use gtk4::ffi as g;
 use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::App;
@@ -193,11 +192,11 @@ fn default_layout_and_preview() {
     let app = new_app();
     workspace_apply_default_layout(app);
     assert!(!app.workspaces[0].files_vis.get());
-    assert_eq!(app.workspaces[0].right_orient.get(), g::GTK_ORIENTATION_VERTICAL);
+    assert_eq!(app.workspaces[0].right_orient.get(), gtk4::Orientation::Vertical);
     assert!((app.workspaces[0].right_frac.get() - 0.4).abs() <= 1e-9);
     workspace_add(app);
     assert!(!app.workspaces[1].files_vis.get());
-    assert_eq!(app.workspaces[1].right_orient.get(), g::GTK_ORIENTATION_VERTICAL);
+    assert_eq!(app.workspaces[1].right_orient.get(), gtk4::Orientation::Vertical);
 
     workspace_set_preview_tagbar(app, true);
     workspace_set_preview_minimap(app, false);
@@ -231,7 +230,7 @@ fn positions_before_shown() {
     app.right_paned.set(Some(&right));
     let ws = &app.workspaces[0];
     ws.term_vis.set(true);
-    ws.right_orient.set(g::GTK_ORIENTATION_HORIZONTAL);
+    ws.right_orient.set(gtk4::Orientation::Horizontal);
     ws.main_frac.set(0.2);
     ws.right_frac.set(0.5);
 

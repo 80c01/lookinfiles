@@ -31,7 +31,7 @@ use lookin::core::app_types::{App, Tab};
 use lookin::core::file_types::FileKind;
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::*;
-use lookin::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use lookin::editor::editor_defs::EditorMoveDirection;
 use lookin::editor::editor_save::editor_save_all;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
 use lookin::latex::latex_build::latex_build_exists;
@@ -763,7 +763,7 @@ fn views() {
     // Split: the preview tab moved to the panel first, a second view of
     // the file in a notebook right of it, alike
     view(&t).set_wrap_mode(WrapMode::Word);
-    editor_split_tab(app, Some(&t), EDITOR_MOVE_RIGHT);
+    editor_split_tab(app, Some(&t), EditorMoveDirection::Right);
     assert_eq!(app.editors.borrow().len(), 2);
     let v = last_tab(app);
     assert!(nb_of(&t) != notebook(app));
@@ -778,13 +778,13 @@ fn views() {
     // find_tab: the view in use
     assert!(is_tab(find_tab(app, &a), &v));
     // Down, left, up
-    editor_split_tab(app, Some(&t), EDITOR_MOVE_DOWN);
+    editor_split_tab(app, Some(&t), EditorMoveDirection::Down);
     let w = last_tab(app);
     assert_eq!(placed(&nb_of(&w)), (Orientation::Vertical, false));
-    editor_split_tab(app, Some(&t), EDITOR_MOVE_LEFT);
+    editor_split_tab(app, Some(&t), EditorMoveDirection::Left);
     let x = last_tab(app);
     assert_eq!(placed(&nb_of(&x)), (Orientation::Horizontal, true));
-    editor_split_tab(app, Some(&t), EDITOR_MOVE_UP);
+    editor_split_tab(app, Some(&t), EditorMoveDirection::Up);
     let y = last_tab(app);
     assert_eq!(placed(&nb_of(&y)), (Orientation::Vertical, true));
     // The others closed: t focused
@@ -799,12 +799,12 @@ fn views() {
     assert_eq!(editor_close_other_views(app, &z), 1);
     // No tab given: the current one
     app.set_last_focused(Some(&z)); // (t closed above)
-    editor_split_tab(app, None, EDITOR_MOVE_RIGHT);
+    editor_split_tab(app, None, EditorMoveDirection::Right);
     assert_eq!(app.editors.borrow().len(), 2);
     assert_eq!(editor_close_other_views(app, &z), 1);
     app.set_last_focused(None);
     let editors = std::mem::take(&mut *app.editors.borrow_mut());
-    editor_split_tab(app, None, EDITOR_MOVE_RIGHT);
+    editor_split_tab(app, None, EditorMoveDirection::Right);
     *app.editors.borrow_mut() = editors;
     assert_eq!(app.editors.borrow().len(), 1);
     editor_toggle_line_numbers(app, None);

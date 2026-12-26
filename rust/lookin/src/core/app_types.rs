@@ -37,9 +37,6 @@ pub const TEXT_SCROLLBAR_CLEARANCE: i32 = 14;
 /// MAX_VIRTUAL_LAYOUTS
 pub const MAX_VIRTUAL_LAYOUTS: usize = 8;
 
-/// GtkOrientation
-pub type Orientation = i32;
-
 /// EditorTab: one file open for editing, a notebook tab
 pub struct EditorTab {
     pub path: Bytes,
@@ -75,7 +72,7 @@ pub struct VirtualLayout {
     pub term_vis: Cell<bool>,
     pub editor_dedicated: Cell<bool>,
     pub editor_first: Cell<bool>,
-    pub right_orient: Cell<Orientation>,
+    pub right_orient: Cell<gtk4::Orientation>,
     pub main_frac: Cell<f64>,
     pub right_frac: Cell<f64>,
     pub editor_frac: Cell<f64>,
@@ -354,7 +351,7 @@ impl Default for VirtualLayout {
             term_vis: Cell::new(false),
             editor_dedicated: Cell::new(false),
             editor_first: Cell::new(false),
-            right_orient: Cell::new(0),
+            right_orient: Cell::new(gtk4::Orientation::Horizontal),
             main_frac: Cell::new(0.0),
             right_frac: Cell::new(0.0),
             editor_frac: Cell::new(0.0),

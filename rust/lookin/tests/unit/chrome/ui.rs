@@ -14,7 +14,6 @@ use crate::support::display::no_display;
 use crate::support::gui::{focus, focus_in, window};
 use crate::support::{gdk_key, gdk_mods};
 use crate::support::{setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, Entry, Label, Orientation, Paned, Widget, Window};
@@ -145,13 +144,13 @@ fn layout() {
     // Toggled: beside again, the workspace records it
     layout_toggle(app);
     assert_eq!(rp.orientation(), Orientation::Horizontal);
-    assert_eq!(app.workspaces[0].right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
+    assert_eq!(app.workspaces[0].right_orient.get(), gtk4::Orientation::Horizontal);
     assert!(rp.shrinks_start_child());
     assert_eq!(CHANGED.get(), 1);
     assert_eq!(REBUILT.get(), 3);
     // Ctrl+Shift+L toggles too; a plain key is not the window's
     assert!(key(app, gdk::GDK_KEY_L, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
-    assert_eq!(app.workspaces[0].right_orient.get(), g::GTK_ORIENTATION_VERTICAL);
+    assert_eq!(app.workspaces[0].right_orient.get(), gtk4::Orientation::Vertical);
     assert_eq!(CHANGED.get(), 2);
     assert!(!key(app, gdk::GDK_KEY_a, 0));
     assert!(!key(app, gdk::GDK_KEY_L, gdk::GDK_SHIFT_MASK));

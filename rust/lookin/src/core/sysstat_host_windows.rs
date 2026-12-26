@@ -5,7 +5,7 @@
 //! state. The structures are those of the Windows headers (x64 and x86
 //! layouts by repr(C); the sizes are checked below for x64).
 
-use super::super::sysstat::{sysstat_page_size, SysDiskDev, SysMount, SysNetDev, SysProc, MOUNTS, PROCS};
+use super::super::sysstat::{sysstat_page_size, SysDiskDev, SysMount, SysNetDev, SysParts, SysProc};
 use super::*;
 use crate::glib;
 use std::collections::HashMap;
@@ -654,7 +654,7 @@ pub fn available() -> bool {
     true
 }
 
-pub fn sample(flags: i32) -> SysSample {
+pub fn sample(flags: SysParts) -> SysSample {
     let mut s = SysSample { time_us: gtk4::glib::monotonic_time(), ..Default::default() };
     // SAFETY: the Win32 readers, into our sample
     unsafe {
@@ -663,10 +663,10 @@ pub fn sample(flags: i32) -> SysSample {
         s.uptime = GetTickCount64() as f64 / 1000.0;
         s.net = read_net();
         s.disks = read_disks();
-        if flags & MOUNTS != 0 {
+        if flags.contains(SysParts::MOUNTS) {
             s.mounts = Some(read_mounts());
         }
-        if flags & PROCS != 0 {
+        if flags.contains(SysParts::PROCS) {
             let procs = read_procs();
             s.tasks_total = procs.len() as u32;
             s.procs = Some(procs);

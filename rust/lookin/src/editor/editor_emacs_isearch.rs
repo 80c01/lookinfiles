@@ -9,7 +9,7 @@ use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_history::{history_add, history_step};
 use crate::editor::editor_emacs_rect_mode::jump_point;
 use crate::editor::editor_emacs_search::Search;
-use crate::editor::editor_modes_private::{EmacsIsearchStep, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD};
+use crate::editor::editor_modes_private::{EmacsIsearchStep, EmacsMiniMode};
 use crate::editor::emacs_regex::quote;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::gdk::{Key, ModifierType};
@@ -367,7 +367,12 @@ pub fn isearch_typed(tab: &Tab) {
 pub fn isearch_start(tab: &Tab, forward: bool, regexp: bool) {
     let is = Is { forward, regexp, ..is_get(tab) };
     is_set(tab, is);
-    emacs_open_minibuffer(tab, if forward { EMACS_MINI_ISEARCH_FWD } else { EMACS_MINI_ISEARCH_BWD }, history(is), "");
+    emacs_open_minibuffer(
+        tab,
+        if forward { EmacsMiniMode::IsearchFwd } else { EmacsMiniMode::IsearchBwd },
+        history(is),
+        "",
+    );
     let Some(b) = tab_buffer(tab) else { return };
     let it = b.iter_at_mark(&b.get_insert());
     set(tab, |s| {

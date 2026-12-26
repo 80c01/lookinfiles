@@ -29,9 +29,7 @@ use crate::diskuse::disk_usage_tab::disk_usage_tab_close_shown;
 use crate::editor::editor::{
     editor_close_tab, editor_confirm_discard_workspace, editor_current_tab, editor_toggle_line_numbers,
 };
-use crate::editor::editor_defs::{
-    EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP,
-};
+use crate::editor::editor_defs::EditorMoveDirection;
 use crate::editor::editor_modes::{editor_modes_cancel_pending, editor_modes_claims_key};
 use crate::editor::editor_notebooks::{editor_move_tab_direction, move_page_direction, panel_notebooks};
 use crate::editor::editor_save::editor_save_soon;
@@ -67,7 +65,6 @@ use crate::workspace::layout_switcher::layout_switcher_show;
 use crate::workspace::session::session_save_now;
 use crate::workspace::workspace::{workspace_add, workspace_minimap_redraw, workspace_remove, workspace_switch};
 use gtk4::gdk::{Key, ModifierType};
-use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 
 use crate::chrome::preferences::PREFERENCES_APPEARANCE;
@@ -574,37 +571,37 @@ pub fn on_window_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
         let left = is_key(keyval, &[Key::Left, Key::h, Key::H]);
         let down = is_key(keyval, &[Key::Down, Key::j, Key::J]);
         let up = is_key(keyval, &[Key::Up, Key::k, Key::K]);
-        let dir: EditorMoveDirection = if right {
-            EDITOR_MOVE_RIGHT
+        let dir = if right {
+            Some(EditorMoveDirection::Right)
         } else if left {
-            EDITOR_MOVE_LEFT
+            Some(EditorMoveDirection::Left)
         } else if down {
-            EDITOR_MOVE_DOWN
+            Some(EditorMoveDirection::Down)
         } else if up {
-            EDITOR_MOVE_UP
+            Some(EditorMoveDirection::Up)
         } else {
-            -1
+            None
         };
-        if dir >= 0 && !focus_in_terminal(app) {
+        if let Some(dir) = dir.filter(|_| !focus_in_terminal(app)) {
             let info = focus_route::get(app);
             if info.tab.is_none() && info.page.is_some_and(|p| move_page_direction(app, &p, dir)) {
                 return true;
             }
         }
         if right {
-            editor_move_tab_direction(app, None, EDITOR_MOVE_RIGHT);
+            editor_move_tab_direction(app, None, EditorMoveDirection::Right);
             return true;
         }
         if left {
-            editor_move_tab_direction(app, None, EDITOR_MOVE_LEFT);
+            editor_move_tab_direction(app, None, EditorMoveDirection::Left);
             return true;
         }
         if down {
-            editor_move_tab_direction(app, None, EDITOR_MOVE_DOWN);
+            editor_move_tab_direction(app, None, EditorMoveDirection::Down);
             return true;
         }
         if up {
-            editor_move_tab_direction(app, None, EDITOR_MOVE_UP);
+            editor_move_tab_direction(app, None, EditorMoveDirection::Up);
             return true;
         }
         // Ctrl+Alt+N: line numbers of the current editor tab
@@ -704,7 +701,7 @@ pub fn layout_toggle(app: App) {
         gtk4::Orientation::Horizontal
     };
     if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-        app.workspaces[app.current_ws.get() as usize].right_orient.set(next_orient.into_glib());
+        app.workspaces[app.current_ws.get() as usize].right_orient.set(next_orient);
     }
     layout_build(app, next_orient);
     workspace_minimap_redraw(app);

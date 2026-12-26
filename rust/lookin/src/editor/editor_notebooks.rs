@@ -10,10 +10,7 @@ use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor::{editor_current, editor_switch_page};
-use crate::editor::editor_defs::{
-    app_tabs, tab_container, tab_minimap, tab_view, EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT,
-    EDITOR_MOVE_UP,
-};
+use crate::editor::editor_defs::{app_tabs, tab_container, tab_minimap, tab_view, EditorMoveDirection};
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
@@ -576,9 +573,9 @@ pub fn editor_remove_empty_notebooks(app: App) {
 
 /// The split side for a move: right, top or bottom (left goes down)
 fn side_of(dir: EditorMoveDirection) -> PaneZone {
-    if dir == EDITOR_MOVE_RIGHT {
+    if dir == EditorMoveDirection::Right {
         PaneZone::Right
-    } else if dir == EDITOR_MOVE_UP {
+    } else if dir == EditorMoveDirection::Up {
         PaneZone::Top
     } else {
         PaneZone::Bottom
@@ -643,11 +640,11 @@ pub fn neighbor_notebook(app: App, cur_nb: &Notebook, dir: EditorMoveDirection) 
         rects.push(b);
         widgets.push(candidate);
     }
-    let pdir = if dir == EDITOR_MOVE_RIGHT {
+    let pdir = if dir == EditorMoveDirection::Right {
         PaneDir::Right
-    } else if dir == EDITOR_MOVE_LEFT {
+    } else if dir == EditorMoveDirection::Left {
         PaneDir::Left
-    } else if dir == EDITOR_MOVE_UP {
+    } else if dir == EditorMoveDirection::Up {
         PaneDir::Up
     } else {
         PaneDir::Down

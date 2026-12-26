@@ -56,12 +56,12 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: TabAction) {
     let path = tab_path(tab);
     let copy = |kind| copy_path(app, path.as_deref().unwrap_or_default(), kind);
     match action {
-        TabAction::MoveRight => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_RIGHT),
-        TabAction::MoveLeft => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_LEFT),
-        TabAction::MoveUp => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_UP),
-        TabAction::MoveDown => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_DOWN),
-        TabAction::SplitRight => editor_split_tab(app, Some(tab), EDITOR_MOVE_RIGHT),
-        TabAction::SplitDown => editor_split_tab(app, Some(tab), EDITOR_MOVE_DOWN),
+        TabAction::MoveRight => editor_move_tab_direction(app, Some(tab), EditorMoveDirection::Right),
+        TabAction::MoveLeft => editor_move_tab_direction(app, Some(tab), EditorMoveDirection::Left),
+        TabAction::MoveUp => editor_move_tab_direction(app, Some(tab), EditorMoveDirection::Up),
+        TabAction::MoveDown => editor_move_tab_direction(app, Some(tab), EditorMoveDirection::Down),
+        TabAction::SplitRight => editor_split_tab(app, Some(tab), EditorMoveDirection::Right),
+        TabAction::SplitDown => editor_split_tab(app, Some(tab), EditorMoveDirection::Down),
         TabAction::LineNumbers => editor_toggle_line_numbers(app, Some(tab)),
         TabAction::Wrap => {
             editor_mode_toggle_wrap(tab);
@@ -213,10 +213,10 @@ fn is_preview(app: App, nb: &Notebook) -> bool {
 
 /// The move items of a tab menu, by direction
 const TAB_MOVES: [(&str, &str, EditorMoveDirection, TabAction); 4] = [
-    ("Move Right", "Ctrl+Alt+Right", EDITOR_MOVE_RIGHT, TabAction::MoveRight),
-    ("Move Left", "Ctrl+Alt+Left", EDITOR_MOVE_LEFT, TabAction::MoveLeft),
-    ("Move Down", "Ctrl+Alt+Down", EDITOR_MOVE_DOWN, TabAction::MoveDown),
-    ("Move Up", "Ctrl+Alt+Up", EDITOR_MOVE_UP, TabAction::MoveUp),
+    ("Move Right", "Ctrl+Alt+Right", EditorMoveDirection::Right, TabAction::MoveRight),
+    ("Move Left", "Ctrl+Alt+Left", EditorMoveDirection::Left, TabAction::MoveLeft),
+    ("Move Down", "Ctrl+Alt+Down", EditorMoveDirection::Down, TabAction::MoveDown),
+    ("Move Up", "Ctrl+Alt+Up", EditorMoveDirection::Up, TabAction::MoveUp),
 ];
 
 /// The name of a move, translated (C_("editor tab", ...))
@@ -467,10 +467,10 @@ fn on_page_menu_action(pm: &PageMenu, action: TabAction) {
         }
     };
     match action {
-        TabAction::MoveRight => move_to(EDITOR_MOVE_RIGHT),
-        TabAction::MoveLeft => move_to(EDITOR_MOVE_LEFT),
-        TabAction::MoveDown => move_to(EDITOR_MOVE_DOWN),
-        TabAction::MoveUp => move_to(EDITOR_MOVE_UP),
+        TabAction::MoveRight => move_to(EditorMoveDirection::Right),
+        TabAction::MoveLeft => move_to(EditorMoveDirection::Left),
+        TabAction::MoveDown => move_to(EditorMoveDirection::Down),
+        TabAction::MoveUp => move_to(EditorMoveDirection::Up),
         TabAction::Close => call(&pm.on_close),
         TabAction::PageExtra => call(&pm.on_extra),
         _ => {}

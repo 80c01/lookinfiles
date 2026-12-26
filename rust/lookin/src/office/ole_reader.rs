@@ -8,8 +8,12 @@ use ::gio::IOErrorEnum;
 use std::ffi::{CStr, CString};
 
 /// OleEntryType
-pub const OLE_ENTRY_STORAGE: i32 = 1;
-pub const OLE_ENTRY_STREAM: i32 = 2;
+/// A folder or a file of the container
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OleEntryKind {
+    Storage,
+    Stream,
+}
 
 const MAGIC: &[u8; 8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
 const FREESECT: u32 = 0xFFFF_FFFF;
@@ -27,8 +31,7 @@ pub struct OleEntryInfo<'a> {
     pub name: &'a CStr,
     /// "Storage/Stream"
     pub path: Option<&'a CStr>,
-    /// OLE_ENTRY_STORAGE or OLE_ENTRY_STREAM
-    pub type_: i32,
+    pub type_: OleEntryKind,
     /// 0 for a storage
     pub size: u64,
     /// 0 at the top
@@ -355,7 +358,7 @@ impl OleReader {
         Some(OleEntryInfo {
             name: &d.name,
             path: d.path.as_deref(),
-            type_: d.type_ as i32,
+            type_: if d.type_ == STREAM { OleEntryKind::Stream } else { OleEntryKind::Storage },
             size: if d.type_ == STREAM { d.size } else { 0 },
             depth: d.depth,
         })

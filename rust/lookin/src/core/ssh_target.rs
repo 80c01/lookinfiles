@@ -5,6 +5,17 @@
 use crate::glib;
 use std::ffi::{c_int, CStr, CString};
 
+/// What ssh asks or says
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskKind {
+    /// A password, passphrase or code
+    Secret,
+    /// Yes (any answer) or no
+    Confirm,
+    /// Nothing: a text to show
+    Notice,
+}
+
 /// The strings are empty when not set
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SshTarget {

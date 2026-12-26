@@ -17,24 +17,27 @@ use gtk4::glib;
 use gtk4::prelude::*;
 
 // NewTabKind
-const NEW_TAB_APPLICATION: usize = 0;
-const NEW_TAB_EDITOR: usize = 1;
-const NEW_TAB_TERMINAL: usize = 2;
-const NEW_TAB_DIAGNOSTICS: usize = 3;
+/// What a row of the menu opens
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NewTab {
+    Application,
+    Editor,
+    Terminal,
+    Diagnostics,
+}
 
-fn open_new_tab(app: App, nb: &gtk::Notebook, kind: usize) {
+fn open_new_tab(app: App, nb: &gtk::Notebook, kind: NewTab) {
     match kind {
-        NEW_TAB_APPLICATION => launcher_tab_open_in(app, nb),
-        NEW_TAB_EDITOR => {
+        NewTab::Application => launcher_tab_open_in(app, nb),
+        NewTab::Editor => {
             // In the mode of the Preferences; the other modes are in Applications
             open_untitled(app, Some(nb), app.default_editor_mode.get(), None);
         }
-        NEW_TAB_TERMINAL => {
+        NewTab::Terminal => {
             #[cfg(have_vte)]
             terminal_add_tab(app, nb).grab_focus();
         }
-        NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, None),
-        _ => {}
+        NewTab::Diagnostics => diagnostics_tab_show(app, None),
     }
 }
 
@@ -43,7 +46,7 @@ fn menu_item(
     app: App,
     nb: &glib::WeakRef<gtk::Notebook>,
     label: &str,
-    kind: usize,
+    kind: NewTab,
     available: bool,
     missing: Option<&str>,
 ) {
@@ -80,10 +83,10 @@ fn on_plus_clicked(button: &gtk::Button, app: App, nb: &glib::WeakRef<gtk::Noteb
     let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
     b.set_margin_start(4);
     b.set_margin_end(4);
-    menu_item(&b, app, nb, &tr("Applications"), NEW_TAB_APPLICATION, true, None);
-    menu_item(&b, app, nb, &tr("Editor"), NEW_TAB_EDITOR, true, None);
-    menu_item(&b, app, nb, &tr("Terminal"), NEW_TAB_TERMINAL, has_terminal, Some(&tr("Needs VTE for GTK 4")));
-    menu_item(&b, app, nb, &tr("Diagnostics"), NEW_TAB_DIAGNOSTICS, true, None);
+    menu_item(&b, app, nb, &tr("Applications"), NewTab::Application, true, None);
+    menu_item(&b, app, nb, &tr("Editor"), NewTab::Editor, true, None);
+    menu_item(&b, app, nb, &tr("Terminal"), NewTab::Terminal, has_terminal, Some(&tr("Needs VTE for GTK 4")));
+    menu_item(&b, app, nb, &tr("Diagnostics"), NewTab::Diagnostics, true, None);
     popover.set_child(Some(&b));
     popover.connect_closed(|popover| {
         // At idle: "closed" comes from inside gtk_popover_popdown(), which

@@ -2,6 +2,7 @@
 
 use crate::support::utf8::AsUtf8;
 use crate::support::{tmp_dir, Suite};
+use lookin::core::sysstat::SysParts;
 use lookin::core::sysstat::{
     sysstat_available, sysstat_cpu_elapsed, sysstat_cpu_percent, sysstat_mem_used, sysstat_mount_fill,
     sysstat_parse_cpu, sysstat_parse_diskstats, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_parse_mounts,
@@ -28,8 +29,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // SysstatFlags of core/sysstat.rs
-const SYSSTAT_PROCS: i32 = 1 << 0;
-const SYSSTAT_MOUNTS: i32 = 1 << 1;
 
 const STAT_1: &str = "cpu  100 0 50 800 50 0 0 0 0 0\n\
                       cpu0 50 0 25 400 25 0 0 0 0 0\n\
@@ -214,7 +213,7 @@ fn available(root: &Path) -> bool {
     sysstat_available(Some(root.to_str().unwrap().as_bytes()))
 }
 
-fn take_sample(root: &Path, flags: i32) -> SysSample {
+fn take_sample(root: &Path, flags: SysParts) -> SysSample {
     sysstat_sample(Some(root.to_str().unwrap().as_bytes()), flags)
 }
 
@@ -233,7 +232,7 @@ fn sample() {
     write_file(&root, "self/stat", "1 (not a pid dir) S 0\n");
     assert!(available(&root));
 
-    let mut a = take_sample(&root, SYSSTAT_PROCS | SYSSTAT_MOUNTS);
+    let mut a = take_sample(&root, SysParts::PROCS | SysParts::MOUNTS);
     sysstat_sample_rates(&mut a, None);
     let sa = &a;
     assert_eq!(sa.cpu.len(), 3);
@@ -258,7 +257,7 @@ fn sample() {
     write_file(&root, "net/dev", "h\nh\neth0: 3000 0 0 0 0 0 0 0 2500 0 0 0 0 0 0 0\n");
     write_file(&root, "diskstats", "8 0 sda 0 0 300 0 0 0 600 0 0 600 0\n");
     write_file(&root, "42/stat", "42 (worker) R 1 42 42 0 -1 0 0 0 0 0 110 60 0 0 20 0 3 0 1 1 10\n");
-    let mut b = take_sample(&root, SYSSTAT_PROCS);
+    let mut b = take_sample(&root, SysParts::PROCS);
     b.time_us = a.time_us + 2 * 1_000_000;
     sysstat_sample_rates(&mut b, Some(&a));
     let sb = &b;

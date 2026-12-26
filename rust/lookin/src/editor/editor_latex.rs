@@ -14,7 +14,7 @@ use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
 use crate::editor::editor_modes::mode_message;
-use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use crate::editor::editor_modes_private::{mode_state, with_state, EmacsMiniMode, EmacsPrefix};
 use crate::editor::editor_vim::vim_is_inserting;
 use crate::gettext::tr;
 use crate::gtk_glue::{connect_edited_after, rust_data, set_rust_data, take_rust_data};
@@ -536,7 +536,9 @@ fn notepad_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
 fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     let alt = state.contains(ModifierType::ALT_MASK);
-    if with_state(tab, |s| s.emacs_prefix != EMACS_PREFIX_NONE || s.emacs_mini_mode != EMACS_MINI_NONE) != Some(false) {
+    if with_state(tab, |s| s.emacs_prefix != EmacsPrefix::None || s.emacs_mini_mode != EmacsMiniMode::None)
+        != Some(false)
+    {
         return false;
     }
     let lv = view_of(tab);

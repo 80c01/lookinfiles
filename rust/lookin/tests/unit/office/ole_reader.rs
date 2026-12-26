@@ -6,7 +6,7 @@ use crate::support::utf8::utf8;
 use crate::support::Suite;
 use gio::IOErrorEnum;
 use glib::Bytes;
-use lookin::office::ole_reader::{OleError, OleReader, OLE_ENTRY_STREAM};
+use lookin::office::ole_reader::{OleEntryKind, OleError, OleReader};
 
 pub const SUITE: Suite = Suite {
     name: "ole_reader",
@@ -41,7 +41,7 @@ fn entries() {
     let mut s = String::new();
     for i in 0..ole.n_entries() {
         let info = ole.info(i).unwrap();
-        s.push_str(&format!("{}:{}:{};", utf8(&info.path).unwrap(), info.type_, info.size));
+        s.push_str(&format!("{}:{}:{};", utf8(&info.path).unwrap(), info.type_ as i32 + 1, info.size));
     }
     assert_eq!(
         s,
@@ -122,7 +122,7 @@ fn fixtures() {
         assert!(ole.has(b"\x05SummaryInformation"));
         for k in 0..ole.n_entries() {
             let info = ole.info(k).unwrap();
-            if info.type_ != OLE_ENTRY_STREAM {
+            if info.type_ != OleEntryKind::Stream {
                 continue;
             }
             let size = info.size;

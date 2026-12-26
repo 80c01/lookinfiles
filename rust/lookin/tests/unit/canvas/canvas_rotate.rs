@@ -181,10 +181,10 @@ fn not_shown() {
     canvas_rotate_update(p);
     assert!(handle(&t).is_some());
     // Another tool, a closed page, no note: none
-    canvas_page_set_tool(p, CANVAS_TOOL_ELLIPSE);
+    canvas_page_set_tool(p, CanvasTool::Ellipse);
     canvas_rotate_update(p);
     assert!(handle(&t).is_none());
-    canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+    canvas_page_set_tool(p, CanvasTool::Select);
     canvas_item_select(&item(&t, 4));
     canvas_rotate_update(p);
     assert!(handle(&t).is_some());

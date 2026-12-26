@@ -6,10 +6,7 @@ use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_path_or_name, tab_view};
 use crate::editor::editor_emacs_history::history_start;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
-use crate::editor::editor_modes_private::{
-    with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK, EMACS_MINI_ISEARCH_BWD,
-    EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE, EMACS_MINI_QUERY, EMACS_PREFIX_NONE, EMACS_PREFIX_READ,
-};
+use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPrefix, EmacsPromptFunc};
 use gtk4::gdk::Key;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -274,13 +271,13 @@ pub fn argument_end(tab: &Tab) {
 /// The next character typed is for f (M-z, quoted-insert)
 pub fn read_char(tab: &Tab, prompt: &str, n: i32, f: ReadFn) {
     past(tab, |p| p.reading = Some((n, f, p.last)));
-    set(tab, |s| s.emacs_prefix = EMACS_PREFIX_READ);
+    set(tab, |s| s.emacs_prefix = EmacsPrefix::Read);
     emacs_echo(tab, prompt);
 }
 
 /// The character read_char() waited for (None: a key that is none)
 pub fn char_read(tab: &Tab, c: Option<char>) {
-    set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    set(tab, |s| s.emacs_prefix = EmacsPrefix::None);
     emacs_echo(tab, "");
     if let (Some((n, f, last)), Some(c)) = (past(tab, |p| p.reading.take()), c) {
         past(tab, |p| p.last = last); // its two keys are one command
@@ -379,7 +376,7 @@ pub fn emacs_echo(tab: &Tab, msg: &str) {
 }
 
 pub fn is_isearch(tab: &Tab) -> bool {
-    matches!(get(tab, |s| s.emacs_mini_mode), EMACS_MINI_ISEARCH_FWD | EMACS_MINI_ISEARCH_BWD)
+    matches!(get(tab, |s| s.emacs_mini_mode), EmacsMiniMode::IsearchFwd | EmacsMiniMode::IsearchBwd)
 }
 
 /// Case-insensitive unless the query has an upper-case letter
@@ -428,14 +425,14 @@ pub fn isearch_end(tab: &Tab) {
 pub fn emacs_close_minibuffer(tab: &Tab) {
     if is_isearch(tab) {
         isearch_end(tab);
-    } else if get(tab, |s| s.emacs_mini_mode) == EMACS_MINI_QUERY {
+    } else if get(tab, |s| s.emacs_mini_mode) == EmacsMiniMode::Query {
         if let Some(b) = tab_buffer(tab) {
             isearch_clear_highlight(&b);
         }
     }
     set(tab, |s| {
-        s.emacs_mini_mode = EMACS_MINI_NONE;
-        s.emacs_prefix = EMACS_PREFIX_NONE;
+        s.emacs_mini_mode = EmacsMiniMode::None;
+        s.emacs_prefix = EmacsPrefix::None;
         s.emacs_prompt_cb = None;
         s.emacs_prompt_data = None;
         s.emacs_completions = None;
@@ -486,7 +483,7 @@ pub fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, defau
 /// built)
 pub fn emacs_prompt(tab: &Tab, prompt: &str, initial: &str, cb: EmacsPromptFunc, data: Option<String>) {
     set(tab, |s| s.emacs_prompt_data = None);
-    emacs_open_minibuffer(tab, EMACS_MINI_CALLBACK, prompt, initial);
+    emacs_open_minibuffer(tab, EmacsMiniMode::Callback, prompt, initial);
     set(tab, |s| {
         s.emacs_prompt_cb = cb;
         s.emacs_prompt_data = data;

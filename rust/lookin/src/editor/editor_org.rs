@@ -16,8 +16,7 @@ use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path, tab
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_modes_private::{
-    mode_state, tab_keep_handler, with_state, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE, ORG_PREFIX_C_C,
-    ORG_PREFIX_C_C_C_X, ORG_PREFIX_NONE, ORG_PREFIX_PRIORITY, ORG_PREFIX_SPARSE,
+    mode_state, tab_keep_handler, with_state, EmacsPrefix, EmacsPromptFunc, OrgPrefix,
 };
 use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
 use crate::glib::{build_filename, dirname, file_test, path_bytes, path_from_bytes, path_is_absolute, until_nul};
@@ -1263,7 +1262,7 @@ fn undefined_key(tab: &Tab, prefix: &[u8], keyval: Key, ctrl: bool) {
 
 /// The Org prefix waiting for its next key
 fn org_prefix(tab: &Tab) -> OrgPrefix {
-    with_state(tab, |s| s.org_prefix).unwrap_or(ORG_PREFIX_NONE)
+    with_state(tab, |s| s.org_prefix).unwrap_or(OrgPrefix::None)
 }
 
 fn set_org_prefix(tab: &Tab, prefix: OrgPrefix) {
@@ -1273,7 +1272,7 @@ fn set_org_prefix(tab: &Tab, prefix: OrgPrefix) {
 /// Second key of C-c, C-c C-x, C-c /, C-c ,
 fn handle_prefix(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let prefix = org_prefix(tab);
-    set_org_prefix(tab, ORG_PREFIX_NONE);
+    set_org_prefix(tab, OrgPrefix::None);
     org_echo_str(tab, ""); // commands below may echo their own message
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     let k = keyval.to_lower();
@@ -1281,7 +1280,7 @@ fn handle_prefix(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         org_echo_str(tab, "Quit");
         return true;
     }
-    if prefix == ORG_PREFIX_PRIORITY {
+    if prefix == OrgPrefix::Priority {
         if keyval == Key::space {
             run_simple(tab, cmd_priority, 0, b' ', false);
         } else if let Some(letter) = crate::gdk::ascii(k).filter(u8::is_ascii_lowercase) {
@@ -1291,7 +1290,7 @@ fn handle_prefix(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         }
         return true;
     }
-    if prefix == ORG_PREFIX_SPARSE {
+    if prefix == OrgPrefix::Sparse {
         if k == Key::t {
             do_action(tab, Act::TodoTree);
         } else if k == Key::slash || k == Key::r {
@@ -1301,7 +1300,7 @@ fn handle_prefix(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         }
         return true;
     }
-    if prefix == ORG_PREFIX_C_C_C_X {
+    if prefix == OrgPrefix::CtrlCCtrlX {
         if k == Key::i {
             do_action(tab, Act::ClockIn);
         } else if k == Key::o {
@@ -1338,17 +1337,17 @@ fn handle_prefix(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
         Key::asterisk => Act::ToggleHeading,
         Key::numbersign => Act::Statistics,
         Key::comma => {
-            set_org_prefix(tab, ORG_PREFIX_PRIORITY);
+            set_org_prefix(tab, OrgPrefix::Priority);
             org_echo_str(tab, "Priority A-C (SPC removes it): ");
             return true;
         }
         Key::slash => {
-            set_org_prefix(tab, ORG_PREFIX_SPARSE);
+            set_org_prefix(tab, OrgPrefix::Sparse);
             org_echo_str(tab, "Sparse tree: [t]odo entries, [/] regexp");
             return true;
         }
         Key::x => {
-            set_org_prefix(tab, ORG_PREFIX_C_C_C_X);
+            set_org_prefix(tab, OrgPrefix::CtrlCCtrlX);
             org_echo_str(tab, "C-c C-x-");
             return true;
         }
@@ -1365,7 +1364,7 @@ pub fn orgmode_editor_claims_key(tab: &Tab, keyval: Key, state: ModifierType) ->
     if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
         return false;
     }
-    if org_prefix(tab) != ORG_PREFIX_NONE {
+    if org_prefix(tab) != OrgPrefix::None {
         return true;
     }
     if state.contains(ModifierType::ALT_MASK)
@@ -1501,7 +1500,7 @@ pub fn orgmode_editor_handle_key(tab: &Tab, keyval: Key, state: ModifierType) ->
     if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
         return false;
     }
-    if with_state(tab, |s| s.emacs_prefix != EMACS_PREFIX_NONE) == Some(true) || is_modifier_key(keyval) {
+    if with_state(tab, |s| s.emacs_prefix != EmacsPrefix::None) == Some(true) || is_modifier_key(keyval) {
         return false;
     }
 
@@ -1510,12 +1509,12 @@ pub fn orgmode_editor_handle_key(tab: &Tab, keyval: Key, state: ModifierType) ->
     let shift = state.contains(ModifierType::SHIFT_MASK);
     let can_insert = !(tab.mode.get() == EditorMode::Vim && !vim_is_inserting(tab));
 
-    if org_prefix(tab) != ORG_PREFIX_NONE {
+    if org_prefix(tab) != OrgPrefix::None {
         return handle_prefix(tab, keyval, state);
     }
 
     if emacs_like(tab) && ctrl && !alt && !shift && (keyval == Key::c || keyval == Key::C) {
-        set_org_prefix(tab, ORG_PREFIX_C_C);
+        set_org_prefix(tab, OrgPrefix::CtrlC);
         org_echo_str(tab, "C-c-");
         return true;
     }

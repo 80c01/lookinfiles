@@ -293,9 +293,9 @@ fn actions() {
     // The tool bar picks the tool
     let tb = ui.toolbar.widget();
     click_tip(tb, "Rectangle (R)");
-    assert_eq!(p.tool.get(), CANVAS_TOOL_RECT);
+    assert_eq!(p.tool.get(), CanvasTool::Rect);
     click_tip(tb, "Select and Move (V)");
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     // The zoom button: back to 100 %, its label follows the zoom
     ui.viewport.zoom_step(1);
     page_test_run(30);

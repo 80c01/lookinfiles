@@ -19,7 +19,7 @@ use crate::core::app_types::Tab;
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_modes::mode_message;
-use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use crate::editor::editor_modes_private::{mode_state, with_state, EmacsMiniMode, EmacsPrefix};
 use crate::gettext::tr_static;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
 use crate::widgets::diff_gutter::GutterFold;
@@ -725,18 +725,26 @@ fn fold_run(f: &Folds, b: &TextBuffer, action: FoldAction) -> bool {
 
 // --- Notepad and Emacs keys ---
 
-const PREFIX_NONE: isize = 0;
-const PREFIX_C_C: isize = 1;
-const PREFIX_C_C_AT: isize = 2;
-
-/// The prefix typed in tab's view (its data PREFIX_KEY, read by the tests)
-fn prefix_of(tab: &Tab) -> isize {
-    tab_view(tab).map_or(PREFIX_NONE, |v| get_data_ptr(&v, PREFIX_KEY) as isize)
+/// The first keys typed of a fold sequence
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FoldPrefix {
+    None,
+    CtrlC,
+    CtrlCAt,
 }
 
-fn set_prefix(tab: &Tab, p: isize) {
+/// The prefix typed in tab's view (its data PREFIX_KEY, read by the tests)
+fn prefix_of(tab: &Tab) -> FoldPrefix {
+    match tab_view(tab).map_or(0, |v| get_data_ptr(&v, PREFIX_KEY) as usize) {
+        0 => FoldPrefix::None,
+        1 => FoldPrefix::CtrlC,
+        _ => FoldPrefix::CtrlCAt,
+    }
+}
+
+fn set_prefix(tab: &Tab, p: FoldPrefix) {
     if let Some(v) = tab_view(tab) {
-        set_data_ptr(&v, PREFIX_KEY, p as *mut c_void);
+        set_data_ptr(&v, PREFIX_KEY, p as usize as *mut c_void);
     }
 }
 
@@ -768,7 +776,7 @@ pub fn editor_fold_emacs_prefix(tab: &Tab) {
     if tab_view(tab).is_none() {
         return;
     }
-    set_prefix(tab, PREFIX_C_C_AT);
+    set_prefix(tab, FoldPrefix::CtrlCAt);
     mode_message(tab, "C-c @-");
 }
 
@@ -801,9 +809,9 @@ fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
     let alt = state.contains(ModifierType::ALT_MASK);
     let prefix = prefix_of(tab);
-    if prefix != PREFIX_NONE {
-        set_prefix(tab, PREFIX_NONE);
-        if prefix == PREFIX_C_C_AT {
+    if prefix != FoldPrefix::None {
+        set_prefix(tab, FoldPrefix::None);
+        if prefix == FoldPrefix::CtrlCAt {
             emacs_command(tab, keyval, ctrl, alt);
         } else if !ctrl && !alt && keyval == Key::at {
             editor_fold_emacs_prefix(tab);
@@ -815,11 +823,11 @@ fn emacs_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     if ctrl
         && !alt
         && is_letter(keyval, Key::c)
-        && with_state(tab, |s| s.emacs_prefix == EMACS_PREFIX_NONE && s.emacs_mini_mode == EMACS_MINI_NONE)
+        && with_state(tab, |s| s.emacs_prefix == EmacsPrefix::None && s.emacs_mini_mode == EmacsMiniMode::None)
             == Some(true)
         && !latex_owns_c_c(tab)
     {
-        set_prefix(tab, PREFIX_C_C);
+        set_prefix(tab, FoldPrefix::CtrlC);
         mode_message(tab, "C-c-");
         return true;
     }
@@ -881,7 +889,7 @@ pub fn editor_fold_claims_key(tab: &Tab, keyval: Key, state: ModifierType) -> bo
         return false; // Ctrl+Q always quits
     }
     if mode == EditorMode::Emacs {
-        return prefix_of(tab) != PREFIX_NONE;
+        return prefix_of(tab) != FoldPrefix::None;
     }
     mode == EditorMode::Notepad
         && chord_waits(tab)

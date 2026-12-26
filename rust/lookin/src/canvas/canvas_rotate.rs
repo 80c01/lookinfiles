@@ -36,7 +36,7 @@ fn ensure_css() {
 
 /// The shape the handle is for: rotatable, unlocked, selected alone
 fn wanted(p: &CanvasPage) -> Option<CanvasItemRef> {
-    if p.closed.get() || !p.has_dir() || p.tool.get() != CANVAS_TOOL_SELECT {
+    if p.closed.get() || !p.has_dir() || p.tool.get() != CanvasTool::Select {
         return None;
     }
     let it = canvas_page_current_item(p)?;

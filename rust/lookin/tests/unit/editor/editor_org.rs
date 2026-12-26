@@ -24,9 +24,7 @@ use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_emacs::emacs_build_ui;
-use lookin::editor::editor_modes_private::{
-    mode_state_take, ModeState, EMACS_MINI_CALLBACK, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE,
-};
+use lookin::editor::editor_modes_private::{mode_state_take, EmacsMiniMode, EmacsPrefix, ModeState};
 use lookin::editor::editor_org::{
     orgmode_editor_add_command_names, orgmode_editor_claims_key, orgmode_editor_command, orgmode_editor_handle_key,
     orgmode_editor_init, orgmode_editor_is_org, orgmode_editor_reset_visibility,
@@ -133,7 +131,7 @@ fn flush_prompt() {
     let Some(st) = CUR.with_borrow(Clone::clone) else { return };
     let prompt = st.borrow().emacs_mb_prompt.clone().expect("the prompt");
     let text = prompt.text();
-    if st.borrow().emacs_mini_mode != EMACS_MINI_CALLBACK || text.is_empty() {
+    if st.borrow().emacs_mini_mode != EmacsMiniMode::Callback || text.is_empty() {
         return;
     }
     {
@@ -275,7 +273,7 @@ fn events_are(expected: &str) {
 fn answer(text: &str) {
     flush_prompt();
     let st = cur();
-    assert_eq!(st.borrow().emacs_mini_mode, EMACS_MINI_CALLBACK);
+    assert_eq!(st.borrow().emacs_mini_mode, EmacsMiniMode::Callback);
     assert!(st.borrow().emacs_prompt_cb.is_some());
     let entry = st.borrow().emacs_mb_entry.clone().unwrap();
     entry.set_text(text);
@@ -851,9 +849,9 @@ fn sparse_prefixes() {
     assert!(!key(w, gd::GDK_KEY_ISO_Level3_Shift, 0));
     assert!(!key(w, gd::GDK_KEY_Num_Lock, 0));
     assert!(key(w, gd::GDK_KEY_t, 0)); // the prefix stayed
-    w.st.edit(|s| s.emacs_prefix = EMACS_PREFIX_CTRL_X);
+    w.st.edit(|s| s.emacs_prefix = EmacsPrefix::CtrlX);
     assert!(!key(w, gd::GDK_KEY_c, gd::GDK_CONTROL_MASK));
-    w.st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    w.st.edit(|s| s.emacs_prefix = EmacsPrefix::None);
     // C-c C-c on #+ lines
     set_text(w, "#+TITLE: x");
     cc(w, gd::GDK_KEY_c, true);

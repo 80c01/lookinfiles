@@ -10,7 +10,7 @@ use gtk4::{Orientation, Paned, Widget};
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
-use lookin::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
+use lookin::editor::editor_defs::EditorMoveDirection;
 use lookin::editor::editor_swap::*;
 use std::cell::RefCell;
 
@@ -86,7 +86,7 @@ fn is_active(app: App) -> bool {
     editor_swap_active(app)
 }
 
-fn side(app: App) -> i32 {
+fn side(app: App) -> EditorMoveDirection {
     editor_swap_preview_side(app)
 }
 
@@ -113,11 +113,11 @@ fn active() {
     assert!(!is_active(app));
     app.current_ws.set(1);
     assert!(is_active(app));
-    assert_eq!(side(app), EDITOR_MOVE_RIGHT);
+    assert_eq!(side(app), EditorMoveDirection::Right);
     app.workspaces[2].editor_first.set(true); // past the last one
     app.current_ws.set(2); // out of range
     assert!(!is_active(app));
-    assert_eq!(side(app), EDITOR_MOVE_LEFT);
+    assert_eq!(side(app), EditorMoveDirection::Left);
     app.current_ws.set(-1);
     assert!(!is_active(app));
 }

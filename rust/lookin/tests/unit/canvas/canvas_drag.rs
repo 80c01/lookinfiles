@@ -236,7 +236,7 @@ fn tools() {
     let p: &CanvasPage = &t.page;
     // A rectangle: drawn from the press; a click gives the default
     // size, then Select and the shape selected
-    canvas_page_set_tool(p, CANVAS_TOOL_RECT);
+    canvas_page_set_tool(p, CanvasTool::Rect);
     begin(&t, 250.0, 220.0);
     assert!(draw_item(p).is_some());
     assert_eq!(n_items(&t), 6);
@@ -245,7 +245,7 @@ fn tools() {
     assert_eq!(it.borrow().shape_type, ShapeKind::Rect);
     end(&t, 0.0, 0.0);
     assert!(draw_item(p).is_none());
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     assert_eq!(it.borrow().x, 250);
     assert_eq!(it.borrow().y, 220);
     assert_eq!(it.borrow().w, 160);
@@ -253,35 +253,35 @@ fn tools() {
     assert_eq!(focus(&t), item_frame(&it));
     assert!(p.dirty.get());
     // An arrow from a block: bound to it
-    canvas_page_set_tool(p, CANVAS_TOOL_ARROW);
+    canvas_page_set_tool(p, CanvasTool::Arrow);
     begin(&t, 140.0, 130.0);
     let it = draw_item(p).expect("a block drawn");
     assert_eq!(it.borrow().shape_type, ShapeKind::Arrow);
     end(&t, 0.0, 0.0);
     assert_eq!(it.borrow().start_id, item(&t, 0).borrow().id);
     // The pencil: a point at the press, the tool kept
-    canvas_page_set_tool(p, CANVAS_TOOL_PENCIL);
+    canvas_page_set_tool(p, CanvasTool::Pencil);
     begin(&t, 30.0, 40.0);
     let it = draw_item(p).expect("a block drawn");
     assert_eq!(it.borrow().shape_type, ShapeKind::Freehand);
     assert_eq!(n_points(&it), 1);
     end(&t, 0.0, 0.0);
-    assert_eq!(p.tool.get(), CANVAS_TOOL_PENCIL);
+    assert_eq!(p.tool.get(), CanvasTool::Pencil);
     assert_eq!(n_points(&it), 2);
     // Text box and table at the press, Select back
     let n = n_items(&t);
-    canvas_page_set_tool(p, CANVAS_TOOL_TEXT);
+    canvas_page_set_tool(p, CanvasTool::Text);
     begin(&t, 33.0, 500.0);
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     assert_eq!(n_items(&t), n + 1);
     let it = item(&t, n);
     assert_eq!(it.borrow().kind, BlockKind::Text);
     assert_eq!(it.borrow().x, 33);
     assert_eq!(it.borrow().y, 500);
     end(&t, 0.0, 0.0);
-    canvas_page_set_tool(p, CANVAS_TOOL_TABLE);
+    canvas_page_set_tool(p, CanvasTool::Table);
     begin(&t, 700.0, 40.0);
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     let it = item(&t, n + 1);
     assert_eq!(it.borrow().kind, BlockKind::Table);
     assert_eq!(it.borrow().x, 700);
@@ -292,7 +292,7 @@ fn tools() {
     end(&t, 0.0, 0.0);
     // The eraser: the block under the press; not a locked one
     let n = n_items(&t);
-    canvas_page_set_tool(p, CANVAS_TOOL_ERASER);
+    canvas_page_set_tool(p, CanvasTool::Eraser);
     begin(&t, 520.0, 130.0);
     assert!(p.drag.borrow().erasing);
     assert_eq!(n_items(&t), n - 1);
@@ -302,9 +302,9 @@ fn tools() {
     assert_eq!(n_items(&t), n - 1);
     end(&t, 0.0, 0.0);
     assert!(!p.drag.borrow().erasing);
-    assert_eq!(p.tool.get(), CANVAS_TOOL_ERASER);
+    assert_eq!(p.tool.get(), CanvasTool::Eraser);
     // No note: the tools do nothing
-    canvas_page_set_tool(p, CANVAS_TOOL_RECT);
+    canvas_page_set_tool(p, CanvasTool::Rect);
     let dir = p.dir.take();
     begin(&t, 250.0, 220.0);
     assert!(draw_item(p).is_none());
@@ -536,10 +536,10 @@ fn page_clicks() {
     assert!(!p.drag.borrow().band_pending);
     end(&t, 0.0, 0.0);
     // Another tool: the clicks are its own
-    canvas_page_set_tool(p, CANVAS_TOOL_ELLIPSE);
+    canvas_page_set_tool(p, CanvasTool::Ellipse);
     pressed(&t, 2, 310.0, 200.0);
     assert_eq!(n_items(&t), n + 1);
-    canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+    canvas_page_set_tool(p, CanvasTool::Select);
     // No note: nothing
     let dir = p.dir.take();
     pressed(&t, 2, 310.0, 200.0);

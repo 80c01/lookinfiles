@@ -35,7 +35,7 @@ pub enum OleKind {
 }
 
 // OleEntryType
-use crate::office::ole_reader::{OLE_ENTRY_STORAGE, OLE_ENTRY_STREAM};
+use crate::office::ole_reader::OleEntryKind;
 
 /// The format from the stream names
 pub fn office97_format(ole: &OleReader) -> OleKind {
@@ -128,10 +128,10 @@ pub fn office97_summary(ole: &mut OleReader, name: &[u8], size: i64, reason: Opt
         let Some(info) = ole.info(i) else { continue };
         let mut label = vec![b' '; (info.depth as i64 * 2).unsigned_abs() as usize];
         label.extend_from_slice(&printable(info.name.to_bytes()));
-        if info.type_ == OLE_ENTRY_STORAGE {
+        if info.type_ == OleEntryKind::Storage {
             label.push(b'/');
         }
-        let bytes = if info.type_ == OLE_ENTRY_STREAM { glib::format_size(info.size) } else { Vec::new() };
+        let bytes = if info.type_ == OleEntryKind::Stream { glib::format_size(info.size) } else { Vec::new() };
         table.add_row(&[label, bytes]);
     }
     doc.add_table(&table);

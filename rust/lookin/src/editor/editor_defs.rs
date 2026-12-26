@@ -11,12 +11,14 @@ use gtk4::prelude::*;
 /// EDIT_MAX_BYTES: the editing size cap
 pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
 
-/// EditorMoveDirection
-pub type EditorMoveDirection = i32;
-pub const EDITOR_MOVE_RIGHT: EditorMoveDirection = 0;
-pub const EDITOR_MOVE_LEFT: EditorMoveDirection = 1;
-pub const EDITOR_MOVE_UP: EditorMoveDirection = 2;
-pub const EDITOR_MOVE_DOWN: EditorMoveDirection = 3;
+/// Where a tab moves, or splits
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorMoveDirection {
+    Right,
+    Left,
+    Up,
+    Down,
+}
 
 /// What a command of the menu of a tab does
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -7,9 +7,7 @@ use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::{places, rectangle_rows};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_search::{capital, Search};
-use crate::editor::editor_modes_private::{
-    EMACS_MINI_QUERY, EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
-};
+use crate::editor::editor_modes_private::EmacsMiniMode;
 use crate::editor::emacs_regex::{expand, Match};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
@@ -105,7 +103,7 @@ pub fn replace_ask(tab: &Tab, regexp: bool) {
         Some((find, rep)) => format!("{title} (default {find} → {rep}): "),
         None => format!("{title}: "),
     };
-    emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_FIND, &prompt, "");
+    emacs_open_minibuffer(tab, EmacsMiniMode::QueryReplaceFind, &prompt, "");
 }
 
 /// The text to replace was typed: ask what with
@@ -122,7 +120,7 @@ pub fn replace_find_typed(tab: &Tab, find: &str) {
         return emacs_minibuffer_hint(tab, &format!("[{wrong}]"));
     }
     set(tab, |s| s.emacs_qr_find = Some(find.to_string()));
-    emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_REP, &format!("{} {find} with: ", title(regexp)), "");
+    emacs_open_minibuffer(tab, EmacsMiniMode::QueryReplaceRep, &format!("{} {find} with: ", title(regexp)), "");
 }
 
 /// The replacement was typed: go
@@ -201,7 +199,12 @@ fn start(tab: &Tab, find: &str, rep: &str) {
     state(tab, |s| s.running = Some(query));
     if from < to && next(tab, from.offset()) {
         let what = if regexp { "Query replacing regexp" } else { "Query replacing" };
-        emacs_open_minibuffer(tab, EMACS_MINI_QUERY, &format!("{what} {find} with {rep}: (y/n/!/./^/q, ? help) "), "");
+        emacs_open_minibuffer(
+            tab,
+            EmacsMiniMode::Query,
+            &format!("{what} {find} with {rep}: (y/n/!/./^/q, ? help) "),
+            "",
+        );
     } else {
         finish(tab);
     }

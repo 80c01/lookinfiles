@@ -40,7 +40,6 @@ mod vte {
     use crate::support::gui::{all_of, ancestor, find, first, has_class, is, label_text, next, nth, to, window};
     use crate::support::panels_app::{self, app, dir, teardown, win, Panels, SHOWS, SWITCHES};
     use crate::support::vte_terminal::is_terminal;
-    use gtk4::ffi as g;
     use gtk4::prelude::*;
     use gtk4::ResponseType;
     use gtk4::{Notebook, Widget};
@@ -97,7 +96,7 @@ mod vte {
             let ws = &app.workspaces[1];
             ws.files_vis.set(false);
             ws.term_vis.set(true);
-            ws.right_orient.set(g::GTK_ORIENTATION_VERTICAL);
+            ws.right_orient.set(gtk4::Orientation::Vertical);
             ws.main_frac.set(0.25);
             ws.right_frac.set(0.4);
             ws.editor_first.set(true);
@@ -124,7 +123,7 @@ mod vte {
             layouts_apply_panels(app, Some(&l));
             assert!(ws.preview_vis.get());
             assert!(!(ws.files_vis.get() || ws.term_vis.get()));
-            assert_eq!(ws.right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
+            assert_eq!(ws.right_orient.get(), gtk4::Orientation::Horizontal);
             assert_eq!(ws.main_frac.get(), 0.5);
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(SWITCHES.get(), 0);

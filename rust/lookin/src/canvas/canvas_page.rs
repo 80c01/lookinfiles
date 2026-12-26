@@ -65,7 +65,7 @@ pub fn canvas_page_new(app: App) -> Rc<CanvasPage> {
         dirty: Cell::new(false),
         loading: Cell::new(false),
         closed: Cell::new(false),
-        tool: Cell::new(CANVAS_TOOL_SELECT),
+        tool: Cell::new(CanvasTool::Select),
         style: Cell::new(CanvasShapeStyle::default()),
         drag: RefCell::new(CanvasDrag::default()),
         selection: RefCell::new(Vec::new()),
@@ -661,7 +661,7 @@ pub fn canvas_page_load(p: &CanvasPage, dir: &Path, title: Option<&str>) {
     p.dirty.set(false);
     canvas_page_update_extent(p);
     p.ui().viewport.reset();
-    canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+    canvas_page_set_tool(p, CanvasTool::Select);
 }
 
 /// Put the page back in a state from the history
@@ -1109,7 +1109,7 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
         return;
     };
     let tool = p.tool.get();
-    let it = if tool == CANVAS_TOOL_SELECT { canvas_page_current_item(p) } else { None };
+    let it = if tool == CanvasTool::Select { canvas_page_current_item(p) } else { None };
     let (kind, frame, content) = match &it {
         Some(it) => {
             let i = it.borrow();
@@ -1168,9 +1168,9 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
 pub fn canvas_page_set_tool(p: &CanvasPage, tool: CanvasTool) {
     p.tool.set(tool);
     p.ui().toolbar.set_tool(tool);
-    let cursor = if canvas_tool_draws(tool) || tool == CANVAS_TOOL_ERASER || tool == CANVAS_TOOL_TABLE {
+    let cursor = if canvas_tool_draws(tool) || tool == CanvasTool::Eraser || tool == CanvasTool::Table {
         Some("crosshair")
-    } else if tool == CANVAS_TOOL_TEXT {
+    } else if tool == CanvasTool::Text {
         Some("text")
     } else {
         None

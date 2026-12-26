@@ -163,13 +163,13 @@ fn page_keys() {
     grab(p.surface());
     // Tool letters, Esc back to Select
     assert!(k!(&t, GDK_KEY_r, 0));
-    assert_eq!(p.tool.get(), CANVAS_TOOL_RECT);
+    assert_eq!(p.tool.get(), CanvasTool::Rect);
     assert!(k!(&t, GDK_KEY_E, SHIFT));
-    assert_eq!(p.tool.get(), CANVAS_TOOL_ERASER);
+    assert_eq!(p.tool.get(), CanvasTool::Eraser);
     assert!(!k!(&t, GDK_KEY_r, ALT));
-    assert_eq!(p.tool.get(), CANVAS_TOOL_ERASER);
+    assert_eq!(p.tool.get(), CanvasTool::Eraser);
     assert!(k!(&t, GDK_KEY_Escape, 0));
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     assert!(!k!(&t, GDK_KEY_Escape, 0));
     assert!(!k!(&t, GDK_KEY_q, 0));
     // Zoom
@@ -222,7 +222,7 @@ fn page_keys() {
     assert!(!k!(&t, GDK_KEY_r, 0));
     assert!(!k!(&t, GDK_KEY_equal, CTRL));
     *p.dir.borrow_mut() = dir;
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     page_test_close(t);
 }
 
@@ -248,9 +248,9 @@ fn block_keys() {
     assert_eq!(rect.borrow().y, 132);
     // A tool letter on a block too
     assert!(k!(&t, GDK_KEY_o, 0));
-    assert_eq!(p.tool.get(), CANVAS_TOOL_ELLIPSE);
+    assert_eq!(p.tool.get(), CanvasTool::Ellipse);
     k!(&t, GDK_KEY_Escape, 0);
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     // Tab: the next block, Shift+Tab back
     canvas_item_select(&rect);
     assert!(k!(&t, GDK_KEY_Tab, 0));
@@ -358,7 +358,7 @@ fn typing() {
     assert_eq!(focus(&t), content(&text));
     // Letters, Space, Ctrl+A, Ctrl+Z are the text's
     assert!(!k!(&t, GDK_KEY_r, 0));
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     assert!(!k!(&t, GDK_KEY_space, 0));
     assert!(!k!(&t, GDK_KEY_a, CTRL));
     assert!(!k!(&t, GDK_KEY_z, CTRL));
@@ -533,10 +533,10 @@ fn more() {
     grab(p.surface());
     assert!(k!(&t, GDK_KEY_r, 0));
     assert!(k!(&t, GDK_KEY_v, 0));
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     grab(&p.ui().zoom_button);
     assert!(!k!(&t, GDK_KEY_r, 0));
-    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    assert_eq!(p.tool.get(), CanvasTool::Select);
     // A table cell typed in: Ctrl+Z is the cell's, Shift+Esc too; Esc
     // selects the table
     let cell = first_text(&frame(&table).expect("a frame")).expect("a cell");

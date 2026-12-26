@@ -8,7 +8,7 @@
 use super::sysstat::{
     sysstat_available, sysstat_parse_cpu, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_sample,
 };
-use super::sysstat::{SysCpuTimes, SysMemInfo, SysSample};
+use super::sysstat::{SysCpuTimes, SysMemInfo, SysParts, SysSample};
 use std::ffi::c_double;
 
 #[cfg(windows)]
@@ -29,7 +29,7 @@ mod linux {
         sysstat_available(None)
     }
 
-    pub fn sample(flags: i32) -> SysSample {
+    pub fn sample(flags: SysParts) -> SysSample {
         sysstat_sample(None, flags)
     }
 
@@ -82,7 +82,7 @@ pub fn sysstat_host_has_proc_state() -> bool {
 }
 
 /// A snapshot of this machine (may block: a worker thread)
-pub fn sysstat_host_sample(flags: i32) -> SysSample {
+pub fn sysstat_host_sample(flags: SysParts) -> SysSample {
     host::sample(flags)
 }
 

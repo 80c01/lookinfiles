@@ -33,7 +33,7 @@ use lookin::core::app_types::{App, EditorTab, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_fold::FoldAction;
 use lookin::editor::editor_fold::*;
-use lookin::editor::editor_modes_private::{mode_state_take, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use lookin::editor::editor_modes_private::{mode_state_take, EmacsMiniMode, EmacsPrefix};
 use lookin::gtk_glue::get_data_ptr;
 use lookin::test_hooks;
 use lookin::widgets::diff_gutter::{self, DIFF_GUTTER_WIDTH};
@@ -797,12 +797,12 @@ fn emacs_keys() {
     assert_events("[C-c-][C-c: C-c @ for folds][C-c-][Quit][C-c-][C-c: C-c @ for folds]");
     assert_eq!(prefix(w), 0);
     // Not while another prefix or the minibuffer is active, nor with Alt
-    w.st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE + 1);
+    w.st.edit(|s| s.emacs_prefix = EmacsPrefix::CtrlX);
     assert!(!key(w, gd::GDK_KEY_c, c));
-    w.st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE);
-    w.st.edit(|s| s.emacs_mini_mode = EMACS_MINI_NONE + 1);
+    w.st.edit(|s| s.emacs_prefix = EmacsPrefix::None);
+    w.st.edit(|s| s.emacs_mini_mode = EmacsMiniMode::IsearchFwd);
     assert!(!key(w, gd::GDK_KEY_c, c));
-    w.st.edit(|s| s.emacs_mini_mode = EMACS_MINI_NONE);
+    w.st.edit(|s| s.emacs_mini_mode = EmacsMiniMode::None);
     assert!(!key(w, gd::GDK_KEY_c, cm));
     assert!(!key(w, gd::GDK_KEY_c, 0));
     // Modifiers alone keep the prefix

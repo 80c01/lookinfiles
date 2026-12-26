@@ -9,7 +9,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_events::{emit, layout_begin};
 use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
-use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::EditorMoveDirection;
 
 /// The current workspace's layout
 fn current_ws(app: App) -> Option<&'static VirtualLayout> {
@@ -65,8 +65,8 @@ pub fn editor_swap_toggle(app: App) {
 /// way past the last editor pane docks back into the preview notebook
 pub fn editor_swap_preview_side(app: App) -> EditorMoveDirection {
     if editor_swap_active(app) {
-        EDITOR_MOVE_RIGHT
+        EditorMoveDirection::Right
     } else {
-        EDITOR_MOVE_LEFT
+        EditorMoveDirection::Left
     }
 }

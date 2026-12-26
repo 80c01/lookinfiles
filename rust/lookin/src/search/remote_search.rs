@@ -10,9 +10,8 @@ use crate::search::text_search::{TextMatch, TextMatcher};
 
 /// Bytes of output read at most
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
-// TextSearchStop
-const MAX_RESULTS_HIT: i32 = 1;
 
+use crate::search::text_search::SearchStop;
 pub use crate::search::text_search::TextSearchStats;
 
 /// Whether a file (its path in the folder searched) is searched
@@ -176,7 +175,7 @@ pub fn remote_search_parse_lines(
             continue;
         }
         if !tm.search_text(&last_full, line - 1, &d[q..nl], &mut found) {
-            stats.stop = MAX_RESULTS_HIT;
+            stats.stop = SearchStop::MaxResults;
             break;
         }
     }

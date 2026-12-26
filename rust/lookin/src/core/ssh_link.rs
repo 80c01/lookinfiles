@@ -47,16 +47,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 // The prompts
 // ---------------------------------------------------------------------------
 
-/// What a link asks or says
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum AskKind {
-    /// A password, passphrase or code
-    Secret,
-    /// Yes (any answer) or no
-    Confirm,
-    /// Nothing: a text to show
-    Notice,
-}
+pub use crate::core::ssh_target::AskKind;
 
 /// A question of a link; dropped without an answer, it is refused
 pub struct SshLinkAsk {

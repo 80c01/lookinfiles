@@ -41,8 +41,7 @@ use lookin::editor::editor_defs::CaseChange;
 use lookin::editor::editor_fold::{editor_fold_attach, editor_fold_release};
 use lookin::editor::editor_modes::*;
 use lookin::editor::editor_modes_private::{
-    mode_state, mode_state_put, mode_state_take, EMACS_MINI_GOTO_LINE, EMACS_MINI_NONE, EMACS_PREFIX_CTRL_X,
-    EMACS_PREFIX_NONE, ORG_PREFIX_C_C, ORG_PREFIX_NONE,
+    mode_state, mode_state_put, mode_state_take, EmacsMiniMode, EmacsPrefix, OrgPrefix,
 };
 use lookin::editor::editor_watch::{editor_watch_check_tab, editor_watch_free, editor_watch_record};
 use lookin::vim::vim_engine::VimOptions;
@@ -711,19 +710,19 @@ fn status() {
     assert!(!st.diag_shown);
     editor_modes_apply_mode(no_events(), &t, EditorMode::Emacs);
     st.edit(|s| s.diag_shown = true);
-    st.edit(|s| s.emacs_mini_mode = EMACS_MINI_GOTO_LINE);
+    st.edit(|s| s.emacs_mini_mode = EmacsMiniMode::GotoLine);
     set_label(&st.emacs_mb_echo, "held");
     editor_modes_update_status(&t);
     assert_eq!(label(&st.emacs_mb_echo), "held");
-    st.edit(|s| s.emacs_mini_mode = EMACS_MINI_NONE);
-    st.edit(|s| s.org_prefix = ORG_PREFIX_C_C);
+    st.edit(|s| s.emacs_mini_mode = EmacsMiniMode::None);
+    st.edit(|s| s.org_prefix = OrgPrefix::CtrlC);
     editor_modes_update_status(&t);
     assert_eq!(label(&st.emacs_mb_echo), "held");
-    st.edit(|s| s.org_prefix = ORG_PREFIX_NONE);
-    st.edit(|s| s.emacs_prefix = EMACS_PREFIX_CTRL_X);
+    st.edit(|s| s.org_prefix = OrgPrefix::None);
+    st.edit(|s| s.emacs_prefix = EmacsPrefix::CtrlX);
     editor_modes_update_status(&t);
     assert_eq!(label(&st.emacs_mb_echo), "held");
-    st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    st.edit(|s| s.emacs_prefix = EmacsPrefix::None);
     editor_modes_update_status(&t);
     assert_eq!(label(&st.emacs_mb_echo), "");
     editor_modes_apply_mode(no_events(), &t, EditorMode::Vim);
@@ -820,14 +819,14 @@ fn keys() {
     assert!(!st.emacs_universal_arg);
     // Under a prefix, C-u belongs to it
     assert!(key(&w, gd::GDK_KEY_x, ctrl));
-    assert_ne!(st.emacs_prefix, EMACS_PREFIX_NONE);
+    assert_ne!(st.emacs_prefix, EmacsPrefix::None);
     key(&w, gd::GDK_KEY_u, ctrl);
     assert!(!st.emacs_universal_arg);
-    st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE);
-    st.edit(|s| s.org_prefix = ORG_PREFIX_C_C); // an Org prefix: neither
+    st.edit(|s| s.emacs_prefix = EmacsPrefix::None);
+    st.edit(|s| s.org_prefix = OrgPrefix::CtrlC); // an Org prefix: neither
     key(&w, gd::GDK_KEY_u, ctrl);
     assert!(!st.emacs_universal_arg);
-    st.edit(|s| s.org_prefix = ORG_PREFIX_NONE);
+    st.edit(|s| s.org_prefix = OrgPrefix::None);
     // C-SPC C-SPC and C-@ C-@ (the mark toggled when pressed in a row)
     key(&w, gd::GDK_KEY_g, ctrl);
     key(&w, gd::GDK_KEY_space, ctrl);
@@ -962,13 +961,13 @@ fn claims_cancel() {
     assert!(!claims(&w, gd::GDK_KEY_r, gd::GDK_CONTROL_MASK));
     // Cancel: the prefixes and C-u gone, the message cleared
     editor_modes_apply_mode(no_events(), &t, EditorMode::Emacs);
-    st.edit(|s| s.emacs_prefix = EMACS_PREFIX_CTRL_X);
-    st.edit(|s| s.org_prefix = ORG_PREFIX_C_C);
+    st.edit(|s| s.emacs_prefix = EmacsPrefix::CtrlX);
+    st.edit(|s| s.org_prefix = OrgPrefix::CtrlC);
     st.edit(|s| s.emacs_universal_arg = true);
     set_label(&st.emacs_mb_echo, "C-x-");
     editor_modes_cancel_pending(&t);
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
-    assert_eq!(st.org_prefix, ORG_PREFIX_NONE);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::None);
+    assert_eq!(st.org_prefix, OrgPrefix::None);
     assert!(!st.emacs_universal_arg);
     assert_eq!(label(&st.emacs_mb_echo), "");
     // Nothing pending: the message stays
@@ -978,7 +977,7 @@ fn claims_cancel() {
     st.edit(|s| s.emacs_universal_arg = true);
     editor_modes_cancel_pending(&t);
     assert_eq!(label(&st.emacs_mb_echo), "");
-    st.edit(|s| s.org_prefix = ORG_PREFIX_C_C);
+    st.edit(|s| s.org_prefix = OrgPrefix::CtrlC);
     set_label(&st.emacs_mb_echo, "C-c-");
     editor_modes_cancel_pending(&t);
     assert_eq!(label(&st.emacs_mb_echo), "");

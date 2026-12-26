@@ -18,9 +18,7 @@ use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_exec_async, SshReply};
-use crate::core::sysstat::{
-    sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysSample, MOUNTS, PROCS,
-};
+use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysParts, SysSample};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
 use crate::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
 use crate::gettext::{ntr, tr_static};
@@ -548,7 +546,7 @@ fn on_read(tab: &Tab, s: SysSample, generation: u32) {
 struct RemoteRead {
     tab: Weak<Tab>,
     cancel: gio::Cancellable, // the tab's: once cancelled, the tab is gone
-    flags: i32,
+    flags: SysParts,
     generation: u32,
 }
 
@@ -651,11 +649,11 @@ fn on_tick(tab: &Rc<Tab>) {
         if st.busy || (!remote && !sysstat_host_available()) {
             return;
         }
-        let mut flags: i32 = 0;
+        let mut flags = SysParts::empty();
         if page.is_mapped() {
-            flags |= PROCS;
+            flags |= SysParts::PROCS;
             if st.mounts_at == 0 || glib::monotonic_time() - st.mounts_at >= MOUNTS_EVERY * 1_000_000 {
-                flags |= MOUNTS;
+                flags |= SysParts::MOUNTS;
             }
         }
         st.busy = true;

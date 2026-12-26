@@ -513,7 +513,7 @@ fn on_answer(tab: &Tab, text: Option<&str>, d: Option<&str>) {
     let w = &the_world().expect("the world");
     ANSWERS.with(|a| a.set(a.get() + 1));
     // closed before the callback
-    assert_eq!(w.st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(w.st.emacs_mini_mode, EmacsMiniMode::None);
     assert!(w.st.emacs_prompt_cb.is_none());
     assert!(w.st.emacs_prompt_data.is_none());
     events_push(&format!("[answer {} '{}' {}]", tab_id(Some(tab)), text.unwrap_or("(null)"), d.unwrap_or("-")));
@@ -550,7 +550,7 @@ fn prompt() {
     let st = &w.st;
     view(&w.tab).grab_focus();
     prompt_(w, "Question: ", Some("init"), answer_cb(), Some("d1"));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_CALLBACK);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::Callback);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Question: ");
     assert_eq!(entry(w), "init");
     assert_eq!(part!(st.emacs_mb_entry).position(), 4);
@@ -567,12 +567,12 @@ fn prompt() {
     assert_eq!(ANSWERS.with(Cell::get), 1);
     // the callback asked again
     events_are("[answer t0 'yes' again]");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_CALLBACK);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::Callback);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Next: ");
     assert_eq!(st.emacs_prompt_data.as_deref(), Some("next"));
     activate(w, "");
     events_are("[answer t0 '' next]");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     assert!(!visible(part!(st.emacs_mb_prompt)));
     assert!(!visible(part!(st.emacs_mb_entry)));
     assert!(visible(part!(st.emacs_mb_echo)));
@@ -580,7 +580,7 @@ fn prompt() {
     // no callback: closed only
     prompt_(w, "Q: ", Some(""), None, None);
     activate(w, "x");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     events_are("");
     // typing hides the hint; C-g and Escape quit; Ctrl+Tab does nothing
     prompt_(w, "Q: ", Some(""), answer_cb(), None);
@@ -594,7 +594,7 @@ fn prompt() {
     assert!(!mb_key(w, gd::GDK_KEY_a, 0));
     assert!(!mb_key(w, gd::GDK_KEY_g, 0));
     assert!(mb_key(w, gd::GDK_KEY_G, gd::GDK_CONTROL_MASK));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     assert_eq!(echo(w), "Quit");
     prompt_(w, "Q: ", Some(""), answer_cb(), None);
     emacs_echo_(w, Some(""));
@@ -677,14 +677,14 @@ fn completion() {
     close_mb(w);
     assert!(st.emacs_completions.is_none());
     assert!(st.emacs_prompt_cb.is_none());
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::None);
     world_free(w);
 }
 
 #[track_caller]
 fn mx(w: &World, cmd: &str) {
     assert!(key(w, gd::GDK_KEY_x, gd::GDK_ALT_MASK));
-    assert_eq!(mini_mode(w), EMACS_MINI_MX);
+    assert_eq!(mini_mode(w), EmacsMiniMode::Mx);
     activate(w, cmd);
 }
 
@@ -711,22 +711,22 @@ fn mx_case() {
     // unknown: the text as typed
     mx(w, "Nosuch Thing");
     assert_eq!(echo(w), "[Undefined command: Nosuch Thing]");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // goto-line: a second prompt, then the line
     mx(w, "  Goto-Line ");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_GOTO_LINE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::GotoLine);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Goto line: ");
     set_text(w, "hello\nworld");
     activate(w, "12abc"); // past the last line: the end
     events_are("");
     assert_eq!(cursor(w), 11);
     set_text(w, "hello world");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // query-replace: the query, the replacement
     mx(w, "query-replace");
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Query replace: ");
     activate(w, "o");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_QUERY_REPLACE_REP);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::QueryReplaceRep);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Query replace o with: ");
     close_mb(w);
     // commands of editor_modes
@@ -734,7 +734,7 @@ fn mx_case() {
     mx(w, "fill-paragraph");
     events_are("");
     assert_text(w, "aaaa bbbb");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     const ALIGN: [(&str, &str, &str); 4] = [
         ("set-justification-center", "[35 aaaa bbbb]", "Center justified"), // 80 columns
         ("set-justification-left", "[0 aaaa bbbb]", "Left justified"),
@@ -746,13 +746,13 @@ fn mx_case() {
         note_align(w);
         events_are(ev);
         assert_eq!(echo(w), e);
-        assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     }
     mx(w, "visual-line-mode");
     events_are("");
     assert_eq!(view(&w.tab).wrap_mode(), WrapMode::WordChar);
     assert_eq!(echo(w), "Visual-Line mode enabled");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     mx(w, "toggle-truncate-lines");
     events_are("");
     assert_eq!(view(&w.tab).wrap_mode(), WrapMode::None);
@@ -763,18 +763,18 @@ fn mx_case() {
     mx(w, "display-line-numbers-mode");
     events_are("");
     assert!(diff_gutter::line_numbers(&view(&w.tab)));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // undo / redo
     set_text(w, "hello world");
     insert_end(w, "!");
     mx(w, "undo");
     assert_text(w, "hello world");
     assert_eq!(echo(w), "Undo!");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     mx(w, "redo");
     assert_text(w, "hello world!");
     assert_eq!(echo(w), "Redo!");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // major modes
     mx(w, "Org-Mode");
     events_are("");
@@ -782,7 +782,7 @@ fn mx_case() {
     assert!(!w.tab.text_mode.get());
     assert_eq!(echo(w), "Org-mode enabled");
     // the minibuffer closed by the new mode's bars (editor_set_tab_mode)
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     mx(w, "text-mode");
     events_are("");
     assert_eq!(w.tab.mode.get(), EditorMode::Emacs);
@@ -807,28 +807,28 @@ fn mx_case() {
     w.app.notebook.clear();
     w.app.set_last_focused(Some(&w.tab));
     view(&w.tab).grab_focus();
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // auto-revert-mode toggles
     mx(w, "auto-revert-mode");
     assert!(st.emacs_auto_revert);
     assert_eq!(echo(w), "Auto-Revert mode enabled in current buffer");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     mx(w, "auto-revert-mode");
     assert!(!st.emacs_auto_revert);
     assert_eq!(echo(w), "Auto-Revert mode disabled in current buffer");
     // without a file
     mx(w, "revert-buffer");
     assert_eq!(echo(w), "Buffer does not seem to be associated with any file");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     mx(w, "save-buffer");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_WRITE_FILE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::WriteFile);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Write file: ");
     assert_eq!(entry(w), "");
     activate(w, "");
     events_are("");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     mx(w, "write-file");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_WRITE_FILE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::WriteFile);
     let target = path_in(w, "new.txt");
     let expected = text_of(w);
     activate(w, &target);
@@ -839,10 +839,10 @@ fn mx_case() {
     assert_eq!(text(&w.tab.path).as_deref(), Some(target.as_str()));
     assert_eq!(text(&w.tab.name).as_deref(), Some("new.txt"));
     assert_eq!(echo(w), format!("Wrote {target}"));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // code commands: code navigation (a message without a server)
     mx(w, "lsp-rename");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // a part of a name is no command
     mx(w, "xundo");
     assert_eq!(echo(w), "[Undefined command: xundo]");
@@ -868,11 +868,11 @@ fn mx_case() {
     close_mb(w);
     mx(w, "org-nosuch");
     assert_eq!(echo(w), "[Undefined command: org-nosuch]");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     emacs_echo_(w, Some(""));
     mx(w, "ORG-SHOW-ALL");
     assert_ne!(echo(w), "[Undefined command: org-show-all]");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     world_free(w);
 }
 
@@ -964,13 +964,13 @@ fn save_revert() {
     assert!(key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
     assert!(key(w, gd::GDK_KEY_S, gd::GDK_CONTROL_MASK));
     events_are("");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_CALLBACK);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::Callback);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "f.txt changed on disk; really save the buffer? (y/n) ");
     activate(w, "n");
     events_are("");
     assert_eq!(echo(w), "Save cancelled");
     mx(w, "save-buffer");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_CALLBACK);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::Callback);
     activate(w, " \tYes");
     events_come(w, "[save t0]");
     assert!(is_tab(w.app.last_focused(), &w.tab));
@@ -991,12 +991,12 @@ fn save_revert() {
     buf(w).set_modified(false);
     mx(w, "revert-buffer");
     assert_text(w, "from disk");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // modified: asked
     set_text(w, "edited");
     buf(w).set_modified(true);
     mx(w, "revert-buffer");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_CALLBACK);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::Callback);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Revert buffer from file f.txt? (y/n) ");
     activate(w, "no");
     assert_eq!(echo(w), "Revert cancelled");
@@ -1028,7 +1028,7 @@ fn save_revert() {
     // C-x C-w too
     assert!(key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
     assert!(key(w, gd::GDK_KEY_W, gd::GDK_CONTROL_MASK));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_WRITE_FILE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::WriteFile);
     assert_eq!(entry(w), path);
     close_mb(w);
     // another file that exists is not overwritten unasked
@@ -1049,7 +1049,7 @@ fn save_revert() {
         let _ = std::fs::remove_file(&path);
         mx(w, "write-file");
         activate(w, name);
-        assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
         assert!(echo(w).starts_with("Wrote "));
     }
     // auto-revert checks the file at once (editor_modes' hook: reloaded)
@@ -1065,7 +1065,7 @@ fn save_revert() {
     w.tab.path.clear();
     assert!(key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
     assert!(key(w, gd::GDK_KEY_s, gd::GDK_CONTROL_MASK));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_WRITE_FILE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::WriteFile);
     assert_eq!(entry(w), "");
     world_free(w);
 }
@@ -1081,7 +1081,7 @@ fn prefixes() {
     // modifiers alone wait
     assert!(key(w, gd::GDK_KEY_x, ctrl));
     assert_eq!(echo(w), "C-x-");
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_CTRL_X);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::CtrlX);
     const MODS: [i32; 5] = [
         gd::GDK_KEY_Shift_L,
         gd::GDK_KEY_Control_R,
@@ -1092,10 +1092,10 @@ fn prefixes() {
     for m in MODS {
         assert!(!key(w, m, 0));
     }
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_CTRL_X);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::CtrlX);
     // C-x keys
     assert!(key(w, gd::GDK_KEY_h, 0));
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::None);
     assert_eq!(echo(w), "Mark set (buffer)");
     assert_eq!(cursor(w).min(bound(w)), 0);
     assert_eq!(cursor(w).max(bound(w)), 13);
@@ -1144,7 +1144,7 @@ fn prefixes() {
             Some(e) => assert_eq!(echo(w), e),
             None => assert_eq!(echo(w), ""),
         }
-        assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
+        assert_eq!(st.emacs_prefix, EmacsPrefix::None);
     }
     w.tab.container.clear();
     w.tab.nb.clear();
@@ -1157,11 +1157,11 @@ fn prefixes() {
     // M-g
     assert!(key(w, gd::GDK_KEY_G, alt));
     assert_eq!(echo(w), "M-g-");
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_META_G);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::MetaG);
     assert!(key(w, gd::GDK_KEY_G, 0));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_GOTO_LINE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::GotoLine);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Goto line: ");
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::None);
     close_mb(w);
     events_clear();
     const MG: [i32; 4] = [gd::GDK_KEY_n, gd::GDK_KEY_N, gd::GDK_KEY_p, gd::GDK_KEY_P];
@@ -1169,7 +1169,7 @@ fn prefixes() {
         assert!(key(w, gd::GDK_KEY_g, alt));
         emacs_echo_(w, Some("-"));
         assert!(key(w, k, 0));
-        assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
+        assert_eq!(st.emacs_prefix, EmacsPrefix::None);
         // a message in the echo area
         assert_ne!(echo(w), "-");
         assert_ne!(echo(w), "");
@@ -1178,18 +1178,18 @@ fn prefixes() {
     assert!(key(w, gd::GDK_KEY_g, alt));
     assert!(key(w, gd::GDK_KEY_z, 0));
     events_are("");
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // C-h
     assert!(key(w, gd::GDK_KEY_h, ctrl));
     assert_eq!(echo(w), "C-h-");
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_CTRL_H);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::CtrlH);
     assert!(key(w, gd::GDK_KEY_k, 0));
     assert_eq!(echo(w), "C-h: no help command for this key (C-h . describes the symbol at point)");
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::None);
     assert!(key(w, gd::GDK_KEY_H, ctrl));
     assert!(key(w, gd::GDK_KEY_period, 0));
     assert_eq!(echo(w), "C-h-");
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::None);
     // C-M-h is not C-h; C-h after C-x is C-x's
     emacs_echo_(w, Some(""));
     assert!(!key(w, gd::GDK_KEY_h, ctrl | alt));
@@ -1203,10 +1203,10 @@ fn prefixes() {
     assert!(key(w, gd::GDK_KEY_x, alt));
     assert!(key(w, gd::GDK_KEY_x, ctrl));
     assert!(key(w, gd::GDK_KEY_G, ctrl));
-    assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
+    assert_eq!(st.emacs_prefix, EmacsPrefix::None);
     assert!(!st.emacs_mark_active);
     assert_eq!(cursor(w), bound(w));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     assert_eq!(echo(w), "Quit");
     assert!(!visible(part!(st.emacs_mb_entry)));
     // a key not Emacs's
@@ -1439,11 +1439,11 @@ fn kill_yank() {
     events_are("[aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn\noooo pppp]");
     // M-%: query replace
     assert!(key(w, gd::GDK_KEY_percent, alt));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_QUERY_REPLACE_FIND);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::QueryReplaceFind);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Query replace: ");
     close_mb(w);
     assert!(key(w, gd::GDK_KEY_5, alt | gd::GDK_SHIFT_MASK));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_QUERY_REPLACE_FIND);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::QueryReplaceFind);
     close_mb(w);
     assert!(!key(w, gd::GDK_KEY_5, alt));
     // code keys: messages without a server
@@ -1525,7 +1525,7 @@ fn pages() {
 #[track_caller]
 fn search(w: &World, forward: bool) {
     assert!(key(w, if forward { gd::GDK_KEY_s } else { gd::GDK_KEY_R }, gd::GDK_CONTROL_MASK));
-    assert_eq!(mini_mode(w), if forward { EMACS_MINI_ISEARCH_FWD } else { EMACS_MINI_ISEARCH_BWD });
+    assert_eq!(mini_mode(w), if forward { EmacsMiniMode::IsearchFwd } else { EmacsMiniMode::IsearchBwd });
 }
 
 fn steps_len(w: &World) -> usize {
@@ -1561,7 +1561,7 @@ fn press(keys: &str) {
         };
         let app = w.tab.app.get().unwrap();
         // a prompt takes the keys while it is open
-        let used = if mini_mode(w) != EMACS_MINI_NONE {
+        let used = if mini_mode(w) != EmacsMiniMode::None {
             mb_key(w, keyval, mods)
         } else {
             lookin::editor::editor_modes::editor_modes_handle_key(
@@ -1581,7 +1581,7 @@ fn press(keys: &str) {
             "TAB" => "\t",
             k => k,
         };
-        if mini_mode(w) != EMACS_MINI_NONE {
+        if mini_mode(w) != EmacsMiniMode::None {
             if k == "RET" {
                 let t = entry(w);
                 activate(w, &t);
@@ -2111,13 +2111,13 @@ fn query_replace() {
         activate(w, find);
         activate(w, rep);
         for k in keys.chars() {
-            assert_eq!(mini_mode(w), EMACS_MINI_QUERY, "{before} {keys}");
+            assert_eq!(mini_mode(w), EmacsMiniMode::Query, "{before} {keys}");
             assert!(mb_key(w, k as i32, 0));
         }
         let mut shown = text_of(w);
         shown.insert(cursor(w) as usize, '|');
         assert_eq!((shown.as_str(), echo(w).as_str()), (after, said), "{before} {find} {rep} {keys}");
-        assert_eq!(mini_mode(w), EMACS_MINI_NONE);
+        assert_eq!(mini_mode(w), EmacsMiniMode::None);
         assert_tag(w, "emacs_isearch", "");
         assert_tag(w, "emacs_isearch_lazy", "");
         // an empty answer: the same pair again
@@ -2136,7 +2136,7 @@ fn query_replace() {
                 assert!(key(w, gd::GDK_KEY_percent, gd::GDK_ALT_MASK));
                 activate(w, "");
                 assert!(mb_key(w, k, gd::GDK_CONTROL_MASK));
-                assert_eq!(mini_mode(w), EMACS_MINI_NONE);
+                assert_eq!(mini_mode(w), EmacsMiniMode::None);
                 assert_text(w, "a foo");
                 assert!(at.is_none_or(|at| cursor(w) == at)); // C-a ran
             }
@@ -2281,9 +2281,9 @@ fn isearch() {
     assert!(mb_key(w, gd::GDK_KEY_g, ctrl));
     assert_eq!(entry(w), "F");
     assert!(!st.emacs_is_failing);
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_ISEARCH_FWD);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::IsearchFwd);
     assert!(mb_key(w, gd::GDK_KEY_Escape, 0));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     assert_eq!(cursor(w), 2);
     assert_eq!(echo(w), "Quit");
     assert_eq!(steps_len(w), 0);
@@ -2311,7 +2311,7 @@ fn isearch_exit() {
     search(w, true);
     type_(w, "ba");
     assert!(mb_key(w, gd::GDK_KEY_Return, 0));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     assert_eq!(cursor(w), 6);
     assert_eq!(st.emacs_last_search.as_deref(), Some("ba"));
     assert_eq!(mark_of(w), 1);
@@ -2384,7 +2384,7 @@ fn isearch_exit() {
     assert_eq!(steps_len(w), 0);
     // C-g with an empty query: cancelled
     assert!(mb_key(w, gd::GDK_KEY_G, ctrl));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // C-g with a failing query from the start: cancelled at once
     search(w, true);
     type_(w, "zz");
@@ -2393,19 +2393,19 @@ fn isearch_exit() {
     set_entry(w, "q");
     st.edit(|s| s.emacs_is_steps.as_mut().unwrap().clear());
     assert!(mb_key(w, gd::GDK_KEY_g, ctrl));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     assert_eq!(cursor(w), 3);
     // another key: the search ends and the key runs
     search(w, true);
     type_(w, "baz");
     assert!(mb_key(w, gd::GDK_KEY_a, ctrl));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     assert_eq!(st.emacs_last_search.as_deref(), Some("baz"));
     assert_eq!(cursor(w), 12);
     search(w, true);
     type_(w, "foo");
     assert!(mb_key(w, gd::GDK_KEY_x, gd::GDK_ALT_MASK));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_MX);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::Mx);
     close_mb(w);
     // a motion: ended, the view moves
     cursor_at(w, 0);
@@ -2413,7 +2413,7 @@ fn isearch_exit() {
     type_(w, "bar");
     assert_eq!(cursor(w), 7);
     assert!(mb_key(w, gd::GDK_KEY_Right, 0));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     assert_eq!(cursor(w), 8);
     search(w, true);
     type_(w, "baz");
@@ -2426,15 +2426,15 @@ fn isearch_exit() {
     assert!(st.emacs_mark_active);
     type_(w, "z");
     assert!(mb_key(w, gd::GDK_KEY_Tab, 0));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     // characters and modifiers alone: the entry's
     search(w, true);
     assert!(!mb_key(w, gd::GDK_KEY_a, 0));
     assert!(!mb_key(w, gd::GDK_KEY_Control_L, ctrl));
     assert!(!mb_key(w, gd::GDK_KEY_ISO_Level3_Shift, 0));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_ISEARCH_FWD);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::IsearchFwd);
     assert!(mb_key(w, gd::GDK_KEY_BackSpace, ctrl));
-    assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
+    assert_eq!(st.emacs_mini_mode, EmacsMiniMode::None);
     world_free(w);
 }
 

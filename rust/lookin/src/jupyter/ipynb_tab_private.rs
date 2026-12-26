@@ -9,13 +9,15 @@ use gtk4::subclass::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// IpynbRunState
-pub type IpynbRunState = i32;
-pub const IPYNB_RUN_NONE: IpynbRunState = 0;
-pub const IPYNB_RUN_WAITING: IpynbRunState = 1;
-pub const IPYNB_RUN_RUNNING: IpynbRunState = 2;
-pub const IPYNB_RUN_OK: IpynbRunState = 3;
-pub const IPYNB_RUN_ERROR: IpynbRunState = 4;
+/// How the run of a cell stands
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IpynbRunState {
+    None,
+    Waiting,
+    Running,
+    Ok,
+    Error,
+}
 
 pub use crate::jupyter::ipynb_doc::CellKind;
 
