@@ -115,7 +115,8 @@ impl Workbook {
     }
 }
 
-fn column_name(index: u32) -> Vec<u8> {
+/// "A", "Z", "AA"... of a column index from 0
+pub fn spreadsheet_column_name(index: u32) -> Vec<u8> {
     let mut out = Vec::new();
     let mut n = index as u64 + 1;
     while n > 0 && out.len() < 7 {
@@ -125,11 +126,6 @@ fn column_name(index: u32) -> Vec<u8> {
     }
     out.reverse();
     out
-}
-
-/// "A", "Z", "AA"... of a column index from 0
-pub fn spreadsheet_column_name(index: u32) -> Vec<u8> {
-    column_name(index)
 }
 
 fn column_index(r: &[u8]) -> Option<i32> {
@@ -200,12 +196,6 @@ fn code_is_date(clean: &[u8]) -> bool {
     })
 }
 
-/// The cells keep the separators of their format code, whatever the locale:
-/// numbers are written with a dot, as in the C locale
-fn ascii_number(format: &str, value: f64) -> Vec<u8> {
-    glib::ascii_format_number(format, value)
-}
-
 /// "2026-10-29", "2026-10-29 10:30", "10:30:00" from a serial date
 fn format_date(value: f64, has_date: bool, has_time: bool, seconds: bool) -> Vec<u8> {
     let mut days = value.floor();
@@ -218,7 +208,7 @@ fn format_date(value: f64, has_date: bool, has_time: bool, seconds: bool) -> Vec
         .ok()
         .and_then(|epoch| epoch.add_days(glib::c_int_of(days)).ok())
     else {
-        return ascii_number("%g", value);
+        return glib::ascii_format_number("%g", value);
     };
     let fmt = match (has_date, has_time, seconds) {
         (true, true, true) => "%Y-%m-%d %H:%M:%S",
@@ -233,7 +223,7 @@ fn format_date(value: f64, has_date: bool, has_time: bool, seconds: bool) -> Vec
 /// Number with a fixed number of decimals and optional thousands separators
 fn format_fixed(value: f64, decimals: i32, thousands: bool) -> Vec<u8> {
     let format = format!("%.{}f", decimals.clamp(0, 30));
-    let digits = ascii_number(&format, value.abs());
+    let digits = glib::ascii_format_number(&format, value.abs());
     let dot = digits.iter().position(|&c| c == b'.');
     let int_len = dot.unwrap_or(digits.len());
     let mut out = Vec::new();
@@ -255,9 +245,9 @@ fn format_fixed(value: f64, decimals: i32, thousands: bool) -> Vec<u8> {
 /// General format: up to 10 significant digits, no trailing zeros
 fn format_general(value: f64) -> Vec<u8> {
     if value == value.floor() && value.abs() < 1e15 {
-        ascii_number("%.0f", value)
+        glib::ascii_format_number("%.0f", value)
     } else {
-        ascii_number("%.10g", value)
+        glib::ascii_format_number("%.10g", value)
     }
 }
 
@@ -292,7 +282,7 @@ fn format_number(value: f64, id: u32, format_code: Option<&[u8]>) -> Vec<u8> {
         return format_date(value, date, has_any(&code, b"hHsS"), has_any(&code, b"sS"));
     }
     if has_any(&code, b"Ee") && code.contains(&b'0') {
-        return ascii_number("%.2E", value);
+        return glib::ascii_format_number("%.2E", value);
     }
     let percent = code.contains(&b'%');
     let thousands = find(&code, b"#,").is_some() || find(&code, b"0,0").is_some();
@@ -411,11 +401,6 @@ impl RowBuilder {
     }
 }
 
-/// The local part of a name
-fn local(name: &[u8]) -> &[u8] {
-    xml_local(name)
-}
-
 // ---- XLSX ----
 
 #[derive(Default)]
@@ -429,7 +414,7 @@ struct SharedStrings {
 
 impl MarkupHandler for SharedStrings {
     fn start(&mut self, name: &[u8], _: &[(&[u8], &[u8])]) -> MarkupFlow {
-        match local(name) {
+        match xml_local(name) {
             b"si" => {
                 self.in_si = true;
                 self.text.clear();
@@ -442,7 +427,7 @@ impl MarkupHandler for SharedStrings {
     }
 
     fn end(&mut self, name: &[u8]) -> MarkupFlow {
-        match local(name) {
+        match xml_local(name) {
             b"si" => {
                 self.strings.push(self.text.clone());
                 self.in_si = false;
@@ -471,7 +456,7 @@ struct Styles {
 
 impl MarkupHandler for Styles {
     fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
-        match local(name) {
+        match xml_local(name) {
             b"numFmt" => {
                 if let (Some(id), Some(code)) = (xml_attr(attrs, b"numFmtId"), xml_attr(attrs, b"formatCode")) {
                     self.codes.insert(glib::atoi(id) as u32, code.to_vec());
@@ -487,7 +472,7 @@ impl MarkupHandler for Styles {
     }
 
     fn end(&mut self, name: &[u8]) -> MarkupFlow {
-        if local(name) == b"cellXfs" {
+        if xml_local(name) == b"cellXfs" {
             self.in_cell_xfs = false;
         }
         MarkupFlow::Go
@@ -507,31 +492,34 @@ struct SheetParse<'a> {
     next_col: i32,
 }
 
-/// The text of a cell, and its value when it is a number or a date
-fn xlsx_cell(p: &SheetParse) -> (Vec<u8>, Option<f64>) {
-    let v = glib::until_nul(&p.value);
-    let t = p.kind.as_deref();
-    match t {
-        Some(b"s") => {
-            let i = glib::atoi(v) as u32;
-            return (p.strings.get(i as usize).map_or_else(Vec::new, |s| glib::until_nul(s).to_vec()), None);
+impl SheetParse<'_> {
+    /// The text of a cell, and its value when it is a number or a date
+    fn xlsx_cell(&self) -> (Vec<u8>, Option<f64>) {
+        let v = glib::until_nul(&self.value);
+        let t = self.kind.as_deref();
+        match t {
+            Some(b"s") => {
+                let i = glib::atoi(v) as u32;
+                return (self.strings.get(i as usize).map_or_else(Vec::new, |s| glib::until_nul(s).to_vec()), None);
+            }
+            Some(b"b") => return (if v == b"1" { b"TRUE".to_vec() } else { b"FALSE".to_vec() }, None),
+            Some(b"str" | b"inlineStr" | b"e") => return (v.to_vec(), None),
+            _ if v.is_empty() => return (Vec::new(), None),
+            _ => {}
         }
-        Some(b"b") => return (if v == b"1" { b"TRUE".to_vec() } else { b"FALSE".to_vec() }, None),
-        Some(b"str" | b"inlineStr" | b"e") => return (v.to_vec(), None),
-        _ if v.is_empty() => return (Vec::new(), None),
-        _ => {}
+        let (num, read) = glib::ascii_strtod(v);
+        if read == 0 {
+            return (v.to_vec(), None);
+        }
+        let fmt_id =
+            if self.style >= 0 { self.styles.xf_formats.get(self.style as usize).copied().unwrap_or(0) } else { 0 };
+        (format_number(num, fmt_id, self.styles.codes.get(&fmt_id).map(|c| glib::until_nul(c))), Some(num))
     }
-    let (num, read) = glib::ascii_strtod(v);
-    if read == 0 {
-        return (v.to_vec(), None);
-    }
-    let fmt_id = if p.style >= 0 { p.styles.xf_formats.get(p.style as usize).copied().unwrap_or(0) } else { 0 };
-    (format_number(num, fmt_id, p.styles.codes.get(&fmt_id).map(|c| glib::until_nul(c))), Some(num))
 }
 
 impl MarkupHandler for SheetParse<'_> {
     fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
-        match local(name) {
+        match xml_local(name) {
             b"row" => {
                 // Rows skipped in the file are empty rows
                 let rows = |p: &SheetParse| p.sheet.rows.len() as u32;
@@ -556,11 +544,11 @@ impl MarkupHandler for SheetParse<'_> {
     }
 
     fn end(&mut self, name: &[u8]) -> MarkupFlow {
-        match local(name) {
+        match xml_local(name) {
             b"v" | b"t" => self.in_value = false,
             b"c" => {
                 if self.col >= 0 {
-                    let (text, value) = xlsx_cell(self);
+                    let (text, value) = self.xlsx_cell();
                     self.b.set(self.col as u32, text, value);
                     self.next_col = self.col + 1;
                 }
@@ -591,7 +579,7 @@ struct WorkbookParse {
 
 impl MarkupHandler for WorkbookParse {
     fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
-        if local(name) == b"sheet" {
+        if xml_local(name) == b"sheet" {
             self.names.push(xml_attr(attrs, b"name").map(|n| n.to_vec()));
             // r:id (the relationship namespace prefix varies)
             let rid = attrs.iter().rfind(|(n, _)| n.ends_with(b":id")).map(|(_, v)| v.to_vec());
@@ -601,25 +589,14 @@ impl MarkupHandler for WorkbookParse {
     }
 }
 
-/// zip_xml_read(): whether the part was read (or stopped on purpose)
-fn parse(
-    zip: &ZipReader,
-    part: &[u8],
-    max: usize,
-    optional: bool,
-    handler: &mut dyn MarkupHandler,
-) -> Result<bool, ZipError> {
-    zip_xml_read(zip, part, max, optional, handler)
-}
-
 fn read_xlsx(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipError> {
     let mut w = WorkbookParse::default();
-    parse(zip, b"xl/workbook.xml", MAX_PART, false, &mut w)?;
+    zip_xml_read(zip, b"xl/workbook.xml", MAX_PART, false, &mut w)?;
     let rels = zip_xml_rels(zip, b"xl/workbook.xml");
     let mut ss = SharedStrings::default();
-    let _ = parse(zip, b"xl/sharedStrings.xml", MAX_PART, true, &mut ss);
+    let _ = zip_xml_read(zip, b"xl/sharedStrings.xml", MAX_PART, true, &mut ss);
     let mut styles = Styles::default();
-    let _ = parse(zip, b"xl/styles.xml", MAX_PART, true, &mut styles);
+    let _ = zip_xml_read(zip, b"xl/styles.xml", MAX_PART, true, &mut styles);
 
     let mut book = Workbook::new(tr("Excel workbook"));
     let mut cells = 0;
@@ -642,7 +619,7 @@ fn read_xlsx(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipErr
             in_value: false,
             next_col: 0,
         };
-        if matches!(parse(zip, part, MAX_PART, true, &mut p), Ok(true)) {
+        if matches!(zip_xml_read(zip, part, MAX_PART, true, &mut p), Ok(true)) {
             p.b.finish(p.sheet);
         }
         cells = p.b.cells;
@@ -822,7 +799,7 @@ fn read_ods(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipErro
         paragraphs: 0,
         row_repeat: 1,
     };
-    parse(zip, b"content.xml", MAX_PART * 4, false, &mut p)?;
+    zip_xml_read(zip, b"content.xml", MAX_PART * 4, false, &mut p)?;
     Ok(p.book)
 }
 
@@ -839,12 +816,14 @@ pub fn spreadsheet_read(path: &[u8], request: &SheetRequest) -> Result<Workbook,
     }
 }
 
-/// The row that names the columns of a sheet: the first with something in
-/// it, when it fills every column as a header does
-fn names_row(sheet: &Sheet) -> Option<usize> {
-    let first = sheet.rows.iter().position(|r| r.iter().any(|c| !is_blank(c)))?;
-    let rows = &sheet.rows[first..sheet.rows.len().min(first + SHOWN_ROWS)];
-    (rows[0].len() == sheet.n_cols as usize && first_row_is_header(rows)).then_some(first)
+impl Sheet {
+    /// The row that names the columns of a sheet: the first with something in
+    /// it, when it fills every column as a header does
+    fn names_row(&self) -> Option<usize> {
+        let first = self.rows.iter().position(|r| r.iter().any(|c| !is_blank(c)))?;
+        let rows = &self.rows[first..self.rows.len().min(first + SHOWN_ROWS)];
+        (rows[0].len() == self.n_cols as usize && first_row_is_header(rows)).then_some(first)
+    }
 }
 
 /// The sheets read, as tables one below the other, in the order of view and
@@ -890,7 +869,7 @@ struct SheetRows {
 
 impl SheetRows {
     fn new(sheet: &Sheet, index: u32, view: Option<&TableView>) -> SheetRows {
-        let names = names_row(sheet);
+        let names = sheet.names_row();
         let view = view.filter(|v| v.sort(index).is_some() || !v.filter.trim().is_empty());
         let found = view.map(|view| {
             let order = RowOrder::new(view, index, b',');
@@ -925,7 +904,7 @@ fn append_sheet(
     }
     let mut table = DocTable::new(sheet.n_cols);
     table.set_row_numbers(true);
-    table.set_header(&(0..sheet.n_cols).map(column_name).collect::<Vec<_>>());
+    table.set_header(&(0..sheet.n_cols).map(spreadsheet_column_name).collect::<Vec<_>>());
     table.set_sortable(index, view.and_then(|v| v.sort(index)));
     let cut = match &rows.found {
         None => {
@@ -965,9 +944,9 @@ mod tests {
 
     #[test]
     fn columns() {
-        assert_eq!(column_name(0), b"A");
-        assert_eq!(column_name(25), b"Z");
-        assert_eq!(column_name(26), b"AA");
+        assert_eq!(spreadsheet_column_name(0), b"A");
+        assert_eq!(spreadsheet_column_name(25), b"Z");
+        assert_eq!(spreadsheet_column_name(26), b"AA");
         assert_eq!(column_index(b"C12"), Some(2));
         assert_eq!(column_index(b"aa1"), Some(26));
         assert_eq!(column_index(b"1"), None);

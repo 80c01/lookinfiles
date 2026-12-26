@@ -81,9 +81,11 @@ fn u32_at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]])
 }
 
-/// No property yet
-pub fn ole_properties_new() -> OleProperties {
-    OleProperties::default()
+impl OleProperties {
+    /// No property yet
+    pub fn new() -> OleProperties {
+        OleProperties::default()
+    }
 }
 
 fn convert(s: &[u8], from: &str) -> Option<Vec<u8>> {
@@ -110,11 +112,6 @@ fn from_codepage(s: &[u8], codepage: i32) -> Vec<u8> {
     glib::strip(&out).to_vec()
 }
 
-/// g_utf16_to_utf8() of units (it stops at a 0 unit); None on bad surrogates
-fn utf16_to_utf8(units: &[u16]) -> Option<Vec<u8>> {
-    glib::utf16_to_utf8(units)
-}
-
 /// The string value at sec[p..] (the section ends at end), None when empty
 fn string_value(sec: &[u8], p: usize, end: usize, kind: u32, codepage: i32) -> Option<Vec<u8>> {
     if p + 8 > end {
@@ -135,7 +132,7 @@ fn string_value(sec: &[u8], p: usize, end: usize, kind: u32, codepage: i32) -> O
             // machine's byte order, as C reads it)
             let units: Vec<u16> =
                 sec[s..s + len / 2 * 2].chunks_exact(2).map(|c| u16::from_ne_bytes([c[0], c[1]])).collect();
-            utf16_to_utf8(&units)
+            glib::utf16_to_utf8(&units)
         } else {
             Some(from_codepage(&sec[s..s + len], codepage))
         }
@@ -147,7 +144,7 @@ fn string_value(sec: &[u8], p: usize, end: usize, kind: u32, codepage: i32) -> O
         while units.last() == Some(&0) {
             units.pop();
         }
-        utf16_to_utf8(&units)
+        glib::utf16_to_utf8(&units)
     } else {
         None
     };
@@ -241,7 +238,8 @@ fn parse_section(data: &[u8], start: usize, doc_summary: bool, props: &mut OlePr
     true
 }
 
-fn parse(data: &[u8], props: &mut OleProperties) -> bool {
+/// Reads a property set stream into props: whether it had a known section
+pub fn ole_properties_parse(data: &[u8], props: &mut OleProperties) -> bool {
     let len = data.len();
     if len < 48 || u16_at(data, 0) != 0xFFFE {
         return false;
@@ -268,22 +266,19 @@ fn parse(data: &[u8], props: &mut OleProperties) -> bool {
     ok
 }
 
-/// Reads a property set stream into props: whether it had a known section
-pub fn ole_properties_parse(data: &[u8], props: &mut OleProperties) -> bool {
-    parse(data, props)
-}
-
-/// The properties of the summary streams of a compound file, None when
-/// there is none
-pub fn ole_properties_read(ole: &mut OleReader) -> Option<OleProperties> {
-    let mut props = ole_properties_new();
-    let mut any = false;
-    for stream in [&b"\x05SummaryInformation"[..], b"\x05DocumentSummaryInformation"] {
-        if let Ok(data) = ole.read(stream, PROPS_MAX_BYTES) {
-            any |= parse(&data, &mut props);
+impl OleReader {
+    /// The properties of the summary streams of a compound file, None when
+    /// there is none
+    pub fn read_properties(&mut self) -> Option<OleProperties> {
+        let mut props = OleProperties::new();
+        let mut any = false;
+        for stream in [&b"\x05SummaryInformation"[..], b"\x05DocumentSummaryInformation"] {
+            if let Ok(data) = self.read(stream, PROPS_MAX_BYTES) {
+                any |= ole_properties_parse(&data, &mut props);
+            }
         }
+        any.then_some(props)
     }
-    any.then_some(props)
 }
 
 fn format_time(t: i64) -> Option<Vec<u8>> {

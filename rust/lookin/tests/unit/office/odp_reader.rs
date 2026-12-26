@@ -9,18 +9,13 @@ use crate::support::zip_builder::ZipBuilder;
 use crate::support::Suite;
 use gtk4::prelude::FileExt;
 use lookin::office::odp_geometry::{
-    odp_geometry_enhanced, odp_geometry_formula, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox,
-    OdpEnhanced, SlidePathStep as GeoStep,
+    odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep as GeoStep,
 };
 use lookin::office::odp_reader::{odp_file_preview, odp_read_deck};
 use lookin::office::odp_styles::{
-    odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get,
-    odp_cascade_get_either, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label,
-    odp_node_parse_text, odp_node_text, odp_percent, odp_styles_font, odp_styles_list, odp_styles_page_margins,
-    odp_styles_page_size, odp_styles_style_list, odp_styles_template_part, OdpCascade, OdpGradient, OdpList,
-    OdpListLevel, OdpNode, OdpStyles,
+    odp_color, odp_first_family, odp_length, odp_node_parse_text, odp_node_text, odp_percent, OdpCascade, OdpGradient,
+    OdpList, OdpListLevel, OdpNode, OdpStyles,
 };
-use lookin::office::slide_render::slide_render_png;
 use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
 use lookin::office::slide_render::PathOp;
@@ -315,21 +310,21 @@ impl<'t> Styles<'t> {
         &self.0
     }
     fn font(&self, face: Option<&str>) -> Option<&str> {
-        odp_styles_font(&self.0, face.map(str::as_bytes)).map(utf8)
+        self.0.font(face.map(str::as_bytes)).map(utf8)
     }
     fn list(&self, name: &str) -> Option<&OdpList> {
-        odp_styles_list(&self.0, Some(name.as_bytes()))
+        self.0.list_style(Some(name.as_bytes()))
     }
     fn style_list(&self, family: &str, name: &str) -> Option<&OdpList> {
-        odp_styles_style_list(&self.0, family.as_bytes(), Some(name.as_bytes()))
+        self.0.style_list(family.as_bytes(), Some(name.as_bytes()))
     }
     fn page_size(&self, master: &str, w: &mut f64, h: &mut f64) -> bool {
-        let Some(size) = odp_styles_page_size(&self.0, Some(master.as_bytes())) else { return false };
+        let Some(size) = self.0.page_size(Some(master.as_bytes())) else { return false };
         (*w, *h) = size;
         true
     }
     fn page_margins(&self, master: Option<&str>, m: &mut [f64; 4]) -> bool {
-        let Some(margins) = odp_styles_page_margins(&self.0, master.map(str::as_bytes)) else { return false };
+        let Some(margins) = self.0.page_margins(master.map(str::as_bytes)) else { return false };
         *m = margins;
         true
     }
@@ -339,27 +334,27 @@ impl<'t> Styles<'t> {
 }
 
 fn cascade_add<'s>(c: &mut OdpCascade<'s>, st: &'s Styles, family: &str, name: &str) {
-    odp_cascade_add(c, &st.0, family.as_bytes(), Some(name.as_bytes()));
+    c.add(&st.0, family.as_bytes(), Some(name.as_bytes()));
 }
 
 fn cascade_add_default<'s>(c: &mut OdpCascade<'s>, st: &'s Styles, family: &str) {
-    odp_cascade_add_default(c, &st.0, family.as_bytes());
+    c.add_default(&st.0, family.as_bytes());
 }
 
 fn cascade_font_size(c: &OdpCascade, fallback: f64) -> f64 {
-    odp_cascade_font_size(c, fallback)
+    c.font_size(fallback)
 }
 
 fn cascade_get<'s>(c: &OdpCascade<'s>, key: &str) -> Option<&'s str> {
-    odp_cascade_get(c, key.as_bytes()).map(utf8)
+    c.get(key.as_bytes()).map(utf8)
 }
 
 fn cascade_get_explicit<'s>(c: &OdpCascade<'s>, key: &str) -> Option<&'s str> {
-    odp_cascade_get_explicit(c, key.as_bytes()).map(utf8)
+    c.get_explicit(key.as_bytes()).map(utf8)
 }
 
 fn cascade_get_either<'s>(c: &OdpCascade<'s>, key: &str, other: &str, second: &mut i32) -> Option<&'s str> {
-    let (v, is_other) = odp_cascade_get_either(c, key.as_bytes(), other.as_bytes());
+    let (v, is_other) = c.get_either(key.as_bytes(), other.as_bytes());
     *second = is_other as i32;
     v.map(utf8)
 }
@@ -391,7 +386,7 @@ fn styles() {
     near(h, 540.0, 1e-9);
     assert_eq!(st.font(Some("Body1")), Some("DejaVu Sans"));
     assert_eq!(o(&st.get().first_master).as_deref(), Some("Deep"));
-    assert_eq!(odp_styles_template_part(st.get(), Some(b"blue"), b"first-row"), Some(&b"head"[..]));
+    assert_eq!(st.get().template_part(Some(b"blue"), b"first-row"), Some(&b"head"[..]));
 
     // Parents, then the defaults; relative sizes
     let mut c = OdpCascade::new();
@@ -458,7 +453,7 @@ fn tree_edges() {
 }
 
 fn label(l: &OdpListLevel, n: i32) -> Option<String> {
-    Some(String::from_utf8(odp_list_label(l, n)).unwrap())
+    Some(String::from_utf8(l.label(n)).unwrap())
 }
 
 fn values_edges() {
@@ -636,8 +631,8 @@ fn styles_edges() {
     cascade_add_default(&mut a, &st, "text");
     assert_eq!(cascade_font_size(&a, 1.0), 10.0 * 65536.0);
     // 48 entries at most
-    odp_cascade_append(&mut c, &a);
-    odp_cascade_append(&mut c, &a);
+    c.append(&a);
+    c.append(&a);
     assert_eq!(c.n as usize, ODP_CASCADE_MAX);
 }
 
@@ -807,10 +802,10 @@ impl Enhanced {
         }
     }
     fn formula(&self, f: Option<&str>) -> f64 {
-        odp_geometry_formula(&self.g(), f.map(str::as_bytes))
+        self.g().formula(f.map(str::as_bytes))
     }
     fn steps(&self) -> Steps {
-        Steps(odp_geometry_enhanced(&self.g()))
+        Steps(self.g().shape())
     }
     fn set_path(&mut self, path: &str) {
         self.path = Some(path.to_owned());
@@ -1061,7 +1056,7 @@ fn deck() {
     assert_eq!(pic.picture.as_ref().map(|p| p.len()), Some(PNG.len()));
 
     // Every slide can be drawn
-    assert!(slide_render_png(deck.get(), sl, 320).is_some());
+    assert!(deck.get().render_png(sl, 320).is_some());
 }
 
 fn preview() {

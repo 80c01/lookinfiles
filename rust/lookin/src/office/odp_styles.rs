@@ -367,187 +367,189 @@ pub fn odp_first_family(families: Option<&[u8]>) -> Option<Vec<u8>> {
 
 // ---- Styles ----
 
-fn add_list(styles: &mut OdpStyles, node: &OdpNode) {
-    let Some(name) = node.attr(b"style:name") else { return };
-    let mut list = OdpList::default();
-    for lv in &node.children {
-        let bullet = lv.is(b"text:list-level-style-bullet");
-        let number = lv.is(b"text:list-level-style-number");
-        let image = lv.is(b"text:list-level-style-image");
-        if !bullet && !number && !image {
-            continue;
+impl OdpStyles<'_> {
+    fn add_list(&mut self, node: &OdpNode) {
+        let Some(name) = node.attr(b"style:name") else { return };
+        let mut list = OdpList::default();
+        for lv in &node.children {
+            let bullet = lv.is(b"text:list-level-style-bullet");
+            let number = lv.is(b"text:list-level-style-number");
+            let image = lv.is(b"text:list-level-style-image");
+            if !bullet && !number && !image {
+                continue;
+            }
+            let n = lv.attr(b"text:level").map_or(1, glib::atoi);
+            if n < 1 || n > LIST_LEVELS as i32 {
+                continue;
+            }
+            // A level given twice keeps what the second one does not set (C)
+            let l: &mut OdpListLevel = &mut list.levels[(n - 1) as usize];
+            l.set = true;
+            l.color = COLOR_NONE;
+            if bullet {
+                l.bullet = lv.attr(b"text:bullet-char").filter(|c| !c.is_empty()).map(<[u8]>::to_vec);
+            } else if image {
+                l.bullet = Some("•".as_bytes().to_vec());
+            } else {
+                l.numbered = true;
+                l.num_format = lv.attr(b"style:num-format").map(<[u8]>::to_vec);
+                l.start = lv.attr(b"text:start-value").map_or(1, glib::atoi);
+            }
+            l.num_prefix = lv.attr(b"style:num-prefix").map(<[u8]>::to_vec);
+            l.num_suffix = lv.attr(b"style:num-suffix").map(<[u8]>::to_vec);
+            let props = lv.child(b"style:list-level-properties");
+            let pattr = |k: &[u8]| props.and_then(|p| p.attr(k));
+            l.space_before = odp_length(pattr(b"text:space-before"), 0.0);
+            l.min_label_width = odp_length(pattr(b"text:min-label-width"), 0.0);
+            if pattr(b"text:list-level-position-and-space-mode") == Some(b"label-alignment") {
+                let align = props.and_then(|p| p.child(b"style:list-level-label-alignment"));
+                let aattr = |k: &[u8]| align.and_then(|a| a.attr(k));
+                l.label_alignment = true;
+                l.margin_left = odp_length(aattr(b"fo:margin-left"), 0.0);
+                l.text_indent = odp_length(aattr(b"fo:text-indent"), 0.0);
+            }
+            if let Some(text) = lv.child(b"style:text-properties") {
+                let family = self.font(text.attr(b"style:font-name"));
+                l.font = match family {
+                    Some(f) => Some(f.to_vec()),
+                    None => odp_first_family(text.attr(b"fo:font-family")),
+                };
+                let pct = odp_percent(text.attr(b"fo:font-size"));
+                l.size_percent = if pct > 0.0 { pct } else { 0.0 };
+                if text.attr(b"style:use-window-font-color") != Some(b"true") {
+                    l.color = odp_color(text.attr(b"fo:color"), COLOR_NONE);
+                }
+            }
         }
-        let n = lv.attr(b"text:level").map_or(1, glib::atoi);
-        if n < 1 || n > LIST_LEVELS as i32 {
-            continue;
-        }
-        // A level given twice keeps what the second one does not set (C)
-        let l: &mut OdpListLevel = &mut list.levels[(n - 1) as usize];
-        l.set = true;
-        l.color = COLOR_NONE;
-        if bullet {
-            l.bullet = lv.attr(b"text:bullet-char").filter(|c| !c.is_empty()).map(<[u8]>::to_vec);
-        } else if image {
-            l.bullet = Some("•".as_bytes().to_vec());
-        } else {
-            l.numbered = true;
-            l.num_format = lv.attr(b"style:num-format").map(<[u8]>::to_vec);
-            l.start = lv.attr(b"text:start-value").map_or(1, glib::atoi);
-        }
-        l.num_prefix = lv.attr(b"style:num-prefix").map(<[u8]>::to_vec);
-        l.num_suffix = lv.attr(b"style:num-suffix").map(<[u8]>::to_vec);
-        let props = lv.child(b"style:list-level-properties");
-        let pattr = |k: &[u8]| props.and_then(|p| p.attr(k));
-        l.space_before = odp_length(pattr(b"text:space-before"), 0.0);
-        l.min_label_width = odp_length(pattr(b"text:min-label-width"), 0.0);
-        if pattr(b"text:list-level-position-and-space-mode") == Some(b"label-alignment") {
-            let align = props.and_then(|p| p.child(b"style:list-level-label-alignment"));
-            let aattr = |k: &[u8]| align.and_then(|a| a.attr(k));
-            l.label_alignment = true;
-            l.margin_left = odp_length(aattr(b"fo:margin-left"), 0.0);
-            l.text_indent = odp_length(aattr(b"fo:text-indent"), 0.0);
-        }
-        if let Some(text) = lv.child(b"style:text-properties") {
-            let family = odp_styles_font(styles, text.attr(b"style:font-name"));
-            l.font = match family {
-                Some(f) => Some(f.to_vec()),
-                None => odp_first_family(text.attr(b"fo:font-family")),
-            };
-            let pct = odp_percent(text.attr(b"fo:font-size"));
-            l.size_percent = if pct > 0.0 { pct } else { 0.0 };
-            if text.attr(b"style:use-window-font-color") != Some(b"true") {
-                l.color = odp_color(text.attr(b"fo:color"), COLOR_NONE);
+        self.lists.insert(name.to_vec(), list);
+    }
+
+    fn add_props(&mut self, style: &mut OdpStyle, node: &OdpNode) {
+        for p in &node.children {
+            if !p.name.as_deref().is_some_and(|n| n.ends_with(b"-properties")) {
+                continue;
+            }
+            for (key, value) in &p.attrs {
+                style.props.insert(key.clone(), value.clone());
+            }
+            if let Some(list) = p.child(b"text:list-style") {
+                if let Some(name) = list.attr(b"style:name") {
+                    self.add_list(list);
+                    style.list = Some(name.to_vec());
+                }
             }
         }
     }
-    styles.lists.insert(name.to_vec(), list);
-}
 
-fn add_props(styles: &mut OdpStyles, style: &mut OdpStyle, node: &OdpNode) {
-    for p in &node.children {
-        if !p.name.as_deref().is_some_and(|n| n.ends_with(b"-properties")) {
-            continue;
+    fn add_style(&mut self, node: &OdpNode, is_default: bool) {
+        let family = node.attr(b"style:family");
+        let name = node.attr(b"style:name");
+        let Some(family) = family else { return };
+        if !is_default && name.is_none() {
+            return;
         }
-        for (key, value) in &p.attrs {
-            style.props.insert(key.clone(), value.clone());
-        }
-        if let Some(list) = p.child(b"text:list-style") {
-            if let Some(name) = list.attr(b"style:name") {
-                add_list(styles, list);
-                style.list = Some(name.to_vec());
-            }
-        }
-    }
-}
-
-fn add_style(styles: &mut OdpStyles, node: &OdpNode, is_default: bool) {
-    let family = node.attr(b"style:family");
-    let name = node.attr(b"style:name");
-    let Some(family) = family else { return };
-    if !is_default && name.is_none() {
-        return;
-    }
-    let mut s = OdpStyle {
-        parent: node.attr(b"style:parent-style-name").map(<[u8]>::to_vec),
-        props: HashMap::new(),
-        list: None,
-        is_default,
-    };
-    add_props(styles, &mut s, node);
-    if is_default {
-        styles.defaults.insert(family.to_vec(), s);
-    } else {
-        styles.styles.insert([family, b"/", name.unwrap_or_default()].concat(), s);
-    }
-}
-
-fn add_gradient(styles: &mut OdpStyles, node: &OdpNode) {
-    let Some(name) = node.attr(b"draw:name") else { return };
-    let mut g = OdpGradient {
-        start: odp_color(node.attr(b"draw:start-color"), 0x000000),
-        end: odp_color(node.attr(b"draw:end-color"), 0xFFFFFF),
-        ..OdpGradient::default()
-    };
-    if let Some(angle) = node.attr(b"draw:angle") {
-        let (a, _, end) = strtod(angle);
-        // No unit: tenths of a degree (ODF 1.2)
-        g.angle = if end.starts_with(b"deg") {
-            a
-        } else if end.starts_with(b"rad") {
-            a * 180.0 / PI
-        } else if end.starts_with(b"grad") {
-            a * 0.9
-        } else {
-            a / 10.0
+        let mut s = OdpStyle {
+            parent: node.attr(b"style:parent-style-name").map(<[u8]>::to_vec),
+            props: HashMap::new(),
+            list: None,
+            is_default,
         };
-    }
-    let style = node.attr(b"draw:style");
-    g.axial = style == Some(b"axial");
-    g.radial = style.is_some() && !g.axial && style != Some(b"linear");
-    styles.gradients.insert(name.to_vec(), g);
-}
-
-fn add_template(styles: &mut OdpStyles, node: &OdpNode) {
-    let Some(name) = node.attr(b"table:name").or_else(|| node.attr(b"text:style-name")) else { return };
-    let mut parts = HashMap::new();
-    for p in &node.children {
-        let style = p.attr(b"table:style-name").or_else(|| p.attr(b"text:style-name"));
-        if let (Some(pname), Some(style)) = (&p.name, style) {
-            parts.insert(xml_local(pname).to_vec(), style.to_vec());
+        self.add_props(&mut s, node);
+        if is_default {
+            self.defaults.insert(family.to_vec(), s);
+        } else {
+            self.styles.insert([family, b"/", name.unwrap_or_default()].concat(), s);
         }
     }
-    styles.templates.insert(name.to_vec(), parts);
-}
 
-fn add_entry<'t>(styles: &mut OdpStyles<'t>, n: &'t OdpNode) {
-    if n.is(b"style:style") {
-        add_style(styles, n, false);
-    } else if n.is(b"style:default-style") {
-        add_style(styles, n, true);
-    } else if n.is(b"text:list-style") {
-        add_list(styles, n);
-    } else if n.is(b"style:font-face") {
-        let name = n.attr(b"style:name");
-        let family = odp_first_family(n.attr(b"svg:font-family"));
-        if let (Some(name), Some(family)) = (name, family) {
-            styles.fonts.insert(name.to_vec(), family);
+    fn add_gradient(&mut self, node: &OdpNode) {
+        let Some(name) = node.attr(b"draw:name") else { return };
+        let mut g = OdpGradient {
+            start: odp_color(node.attr(b"draw:start-color"), 0x000000),
+            end: odp_color(node.attr(b"draw:end-color"), 0xFFFFFF),
+            ..OdpGradient::default()
+        };
+        if let Some(angle) = node.attr(b"draw:angle") {
+            let (a, _, end) = strtod(angle);
+            // No unit: tenths of a degree (ODF 1.2)
+            g.angle = if end.starts_with(b"deg") {
+                a
+            } else if end.starts_with(b"rad") {
+                a * 180.0 / PI
+            } else if end.starts_with(b"grad") {
+                a * 0.9
+            } else {
+                a / 10.0
+            };
         }
-    } else if n.is(b"draw:gradient") {
-        add_gradient(styles, n);
-    } else if n.is(b"draw:fill-image") {
-        if let (Some(name), Some(href)) = (n.attr(b"draw:name"), n.attr(b"xlink:href")) {
-            styles.images.insert(name.to_vec(), href.to_vec());
-        }
-    } else if n.is(b"style:page-layout") {
-        let name = n.attr(b"style:name");
-        let p = n.child(b"style:page-layout-properties");
-        let pattr = |k: &[u8]| p.and_then(|p| p.attr(k));
-        let w = odp_length(pattr(b"fo:page-width"), 0.0);
-        let h = odp_length(pattr(b"fo:page-height"), 0.0);
-        if let (Some(name), true) = (name, w > 0.0 && h > 0.0) {
-            let values = [
-                w,
-                h,
-                odp_length(pattr(b"fo:margin-top"), 56.7),
-                odp_length(pattr(b"fo:margin-bottom"), 56.7),
-                odp_length(pattr(b"fo:margin-left"), 56.7),
-                odp_length(pattr(b"fo:margin-right"), 56.7),
-            ];
-            styles.layouts.insert(name.to_vec(), values);
-        }
-    } else if n.is(b"style:master-page") {
-        if let Some(name) = n.attr(b"style:name") {
-            styles.masters.insert(name.to_vec(), n);
-            if styles.first_master.is_none() {
-                styles.first_master = Some(name.to_vec());
+        let style = node.attr(b"draw:style");
+        g.axial = style == Some(b"axial");
+        g.radial = style.is_some() && !g.axial && style != Some(b"linear");
+        self.gradients.insert(name.to_vec(), g);
+    }
+
+    fn add_template(&mut self, node: &OdpNode) {
+        let Some(name) = node.attr(b"table:name").or_else(|| node.attr(b"text:style-name")) else { return };
+        let mut parts = HashMap::new();
+        for p in &node.children {
+            let style = p.attr(b"table:style-name").or_else(|| p.attr(b"text:style-name"));
+            if let (Some(pname), Some(style)) = (&p.name, style) {
+                parts.insert(xml_local(pname).to_vec(), style.to_vec());
             }
         }
-    } else if n.is(b"table:table-template") {
-        add_template(styles, n);
+        self.templates.insert(name.to_vec(), parts);
     }
 }
 
 impl<'t> OdpStyles<'t> {
+    fn add_entry(&mut self, n: &'t OdpNode) {
+        if n.is(b"style:style") {
+            self.add_style(n, false);
+        } else if n.is(b"style:default-style") {
+            self.add_style(n, true);
+        } else if n.is(b"text:list-style") {
+            self.add_list(n);
+        } else if n.is(b"style:font-face") {
+            let name = n.attr(b"style:name");
+            let family = odp_first_family(n.attr(b"svg:font-family"));
+            if let (Some(name), Some(family)) = (name, family) {
+                self.fonts.insert(name.to_vec(), family);
+            }
+        } else if n.is(b"draw:gradient") {
+            self.add_gradient(n);
+        } else if n.is(b"draw:fill-image") {
+            if let (Some(name), Some(href)) = (n.attr(b"draw:name"), n.attr(b"xlink:href")) {
+                self.images.insert(name.to_vec(), href.to_vec());
+            }
+        } else if n.is(b"style:page-layout") {
+            let name = n.attr(b"style:name");
+            let p = n.child(b"style:page-layout-properties");
+            let pattr = |k: &[u8]| p.and_then(|p| p.attr(k));
+            let w = odp_length(pattr(b"fo:page-width"), 0.0);
+            let h = odp_length(pattr(b"fo:page-height"), 0.0);
+            if let (Some(name), true) = (name, w > 0.0 && h > 0.0) {
+                let values = [
+                    w,
+                    h,
+                    odp_length(pattr(b"fo:margin-top"), 56.7),
+                    odp_length(pattr(b"fo:margin-bottom"), 56.7),
+                    odp_length(pattr(b"fo:margin-left"), 56.7),
+                    odp_length(pattr(b"fo:margin-right"), 56.7),
+                ];
+                self.layouts.insert(name.to_vec(), values);
+            }
+        } else if n.is(b"style:master-page") {
+            if let Some(name) = n.attr(b"style:name") {
+                self.masters.insert(name.to_vec(), n);
+                if self.first_master.is_none() {
+                    self.first_master = Some(name.to_vec());
+                }
+            }
+        } else if n.is(b"table:table-template") {
+            self.add_template(n);
+        }
+    }
+
     pub fn new() -> OdpStyles<'t> {
         OdpStyles::default()
     }
@@ -560,7 +562,7 @@ impl<'t> OdpStyles<'t> {
         for section in SECTIONS {
             if let Some(sec) = root.child(section) {
                 for c in &sec.children {
-                    add_entry(self, c);
+                    self.add_entry(c);
                 }
             }
         }
@@ -572,49 +574,51 @@ impl<'t> OdpStyles<'t> {
     }
 }
 
-/// The family of a font face
-pub fn odp_styles_font<'a>(styles: &'a OdpStyles, face: Option<&[u8]>) -> Option<&'a [u8]> {
-    styles.fonts.get(face?).map(Vec::as_slice)
-}
-
-/// A list style by name
-pub fn odp_styles_list<'a>(styles: &'a OdpStyles, name: Option<&[u8]>) -> Option<&'a OdpList> {
-    styles.lists.get(name?)
-}
-
-fn find_style<'a>(styles: &'a OdpStyles, family: &[u8], name: &[u8]) -> Option<&'a OdpStyle> {
-    styles.styles.get(&[family, b"/", name].concat())
-}
-
-/// The list style inside a style or its parents
-pub fn odp_styles_style_list<'a>(styles: &'a OdpStyles, family: &[u8], name: Option<&[u8]>) -> Option<&'a OdpList> {
-    let mut name = name;
-    let mut depth = 0;
-    while let (Some(n), true) = (name, depth < MAX_PARENTS) {
-        let Some(s) = find_style(styles, family, n) else { break };
-        if let Some(l) = s.list.as_ref().and_then(|list| styles.lists.get(list)) {
-            return Some(l);
-        }
-        name = s.parent.as_deref();
-        depth += 1;
+impl OdpStyles<'_> {
+    /// The family of a font face
+    pub fn font(&self, face: Option<&[u8]>) -> Option<&[u8]> {
+        self.fonts.get(face?).map(Vec::as_slice)
     }
-    None
-}
 
-/// The layout sizes of a master page
-fn layout_of<'a>(styles: &'a OdpStyles, master: Option<&[u8]>) -> Option<&'a [f64; 6]> {
-    let m = styles.master(master)?;
-    styles.layouts.get(m.attr(b"style:page-layout-name")?)
-}
+    /// A list style by name
+    pub fn list_style(&self, name: Option<&[u8]>) -> Option<&OdpList> {
+        self.lists.get(name?)
+    }
 
-/// The page size of a master page (width, height)
-pub fn odp_styles_page_size(styles: &OdpStyles, master: Option<&[u8]>) -> Option<(f64, f64)> {
-    layout_of(styles, master).map(|s| (s[0], s[1]))
-}
+    fn find_style(&self, family: &[u8], name: &[u8]) -> Option<&OdpStyle> {
+        self.styles.get(&[family, b"/", name].concat())
+    }
 
-/// The page margins of a master page: top, bottom, left, right
-pub fn odp_styles_page_margins(styles: &OdpStyles, master: Option<&[u8]>) -> Option<[f64; 4]> {
-    layout_of(styles, master).map(|s| [s[2], s[3], s[4], s[5]])
+    /// The list style inside a style or its parents
+    pub fn style_list(&self, family: &[u8], name: Option<&[u8]>) -> Option<&OdpList> {
+        let mut name = name;
+        let mut depth = 0;
+        while let (Some(n), true) = (name, depth < MAX_PARENTS) {
+            let Some(s) = self.find_style(family, n) else { break };
+            if let Some(l) = s.list.as_ref().and_then(|list| self.lists.get(list)) {
+                return Some(l);
+            }
+            name = s.parent.as_deref();
+            depth += 1;
+        }
+        None
+    }
+
+    /// The layout sizes of a master page
+    fn layout(&self, master: Option<&[u8]>) -> Option<&[f64; 6]> {
+        let m = self.master(master)?;
+        self.layouts.get(m.attr(b"style:page-layout-name")?)
+    }
+
+    /// The page size of a master page (width, height)
+    pub fn page_size(&self, master: Option<&[u8]>) -> Option<(f64, f64)> {
+        self.layout(master).map(|s| (s[0], s[1]))
+    }
+
+    /// The page margins of a master page: top, bottom, left, right
+    pub fn page_margins(&self, master: Option<&[u8]>) -> Option<[f64; 4]> {
+        self.layout(master).map(|s| [s[2], s[3], s[4], s[5]])
+    }
 }
 
 fn to_roman(n: i32, upper: bool) -> Vec<u8> {
@@ -647,105 +651,114 @@ fn to_roman(n: i32, upper: bool) -> Vec<u8> {
     s
 }
 
-/// The label of item n of a numbered level
-pub fn odp_list_label(l: &OdpListLevel, n: i32) -> Vec<u8> {
-    let f = l.num_format.as_deref().map(glib::until_nul).unwrap_or(b"1");
-    let num = match f.first() {
-        Some(&c @ (b'a' | b'A')) => {
-            let mut s = Vec::new();
-            let mut k = n;
-            while k > 0 {
-                s.insert(0, c + ((k - 1) % 26) as u8);
-                k = (k - 1) / 26;
+impl OdpListLevel {
+    /// The label of item n of a numbered level
+    pub fn label(&self, n: i32) -> Vec<u8> {
+        let f = self.num_format.as_deref().map(glib::until_nul).unwrap_or(b"1");
+        let num = match f.first() {
+            Some(&c @ (b'a' | b'A')) => {
+                let mut s = Vec::new();
+                let mut k = n;
+                while k > 0 {
+                    s.insert(0, c + ((k - 1) % 26) as u8);
+                    k = (k - 1) / 26;
+                }
+                s
             }
-            s
-        }
-        Some(&c @ (b'i' | b'I')) => to_roman(n, c == b'I'),
-        None => Vec::new(),
-        _ => n.to_string().into_bytes(),
-    };
-    let label =
-        [l.num_prefix.as_deref().unwrap_or_default(), &num, l.num_suffix.as_deref().unwrap_or_default()].concat();
-    glib::until_nul(&label).to_vec()
+            Some(&c @ (b'i' | b'I')) => to_roman(n, c == b'I'),
+            None => Vec::new(),
+            _ => n.to_string().into_bytes(),
+        };
+        let label =
+            [self.num_prefix.as_deref().unwrap_or_default(), &num, self.num_suffix.as_deref().unwrap_or_default()]
+                .concat();
+        glib::until_nul(&label).to_vec()
+    }
 }
 
-/// The cell style of a part ("first-row"...) of a table template
-pub fn odp_styles_template_part<'a>(styles: &'a OdpStyles, name: Option<&[u8]>, part: &[u8]) -> Option<&'a [u8]> {
-    styles.templates.get(name?)?.get(part).map(Vec::as_slice)
+impl OdpStyles<'_> {
+    /// The cell style of a part ("first-row"...) of a table template
+    pub fn template_part(&self, name: Option<&[u8]>, part: &[u8]) -> Option<&[u8]> {
+        self.templates.get(name?)?.get(part).map(Vec::as_slice)
+    }
 }
 
 // ---- Cascades ----
 
-fn push<'s>(c: &mut OdpCascade<'s>, s: &'s OdpStyle) {
-    if (c.n as usize) < CASCADE_MAX {
-        c.chain[c.n as usize] = Some(s);
-        c.n += 1;
-    }
-}
-
-/// A style of a family and its parents
-pub fn odp_cascade_add<'s>(c: &mut OdpCascade<'s>, styles: &'s OdpStyles, family: &[u8], name: Option<&[u8]>) {
-    let mut name = name;
-    let mut depth = 0;
-    while let (Some(n), true) = (name, depth < MAX_PARENTS) {
-        let Some(s) = find_style(styles, family, n) else { break };
-        push(c, s);
-        name = s.parent.as_deref();
-        depth += 1;
-    }
-}
-
-/// The default style of a family
-pub fn odp_cascade_add_default<'s>(c: &mut OdpCascade<'s>, styles: &'s OdpStyles, family: &[u8]) {
-    if let Some(s) = styles.defaults.get(family) {
-        push(c, s);
-    }
-}
-
-/// The styles of another cascade, after those of c
-pub fn odp_cascade_append<'s>(c: &mut OdpCascade<'s>, other: &OdpCascade<'s>) {
-    for s in other.styles() {
-        push(c, s);
-    }
-}
-
-/// The first value of a property
-pub fn odp_cascade_get<'s>(c: &OdpCascade<'s>, key: &[u8]) -> Option<&'s [u8]> {
-    c.styles().find_map(|s| s.prop(key))
-}
-
-/// The first value of key or other, and whether it is other's
-pub fn odp_cascade_get_either<'s>(c: &OdpCascade<'s>, key: &[u8], other: &[u8]) -> (Option<&'s [u8]>, bool) {
-    for s in c.styles() {
-        if let Some(v) = s.prop(key) {
-            return (Some(v), false);
-        }
-        if let Some(v) = s.prop(other) {
-            return (Some(v), true);
+impl<'s> OdpCascade<'s> {
+    fn push(&mut self, s: &'s OdpStyle) {
+        if (self.n as usize) < CASCADE_MAX {
+            self.chain[self.n as usize] = Some(s);
+            self.n += 1;
         }
     }
-    (None, false)
-}
 
-/// The first value of a property in a style that is no default one
-pub fn odp_cascade_get_explicit<'s>(c: &OdpCascade<'s>, key: &[u8]) -> Option<&'s [u8]> {
-    c.styles().filter(|s| !s.is_default).find_map(|s| s.prop(key))
-}
-
-/// The font size, relative sizes multiplied
-pub fn odp_cascade_font_size(c: &OdpCascade, fallback: f64) -> f64 {
-    let mut factor = 1.0;
-    for s in c.styles() {
-        let Some(v) = s.prop(b"fo:font-size") else { continue };
-        let pct = odp_percent(Some(v));
-        if pct > 0.0 {
-            factor *= pct;
-            continue;
-        }
-        let size = odp_length(Some(v), -1.0);
-        if size > 0.0 {
-            return size * factor;
+    /// A style of a family and its parents
+    pub fn add(&mut self, styles: &'s OdpStyles, family: &[u8], name: Option<&[u8]>) {
+        let mut name = name;
+        let mut depth = 0;
+        while let (Some(n), true) = (name, depth < MAX_PARENTS) {
+            let Some(s) = styles.find_style(family, n) else { break };
+            self.push(s);
+            name = s.parent.as_deref();
+            depth += 1;
         }
     }
-    fallback * factor
+
+    /// The default style of a family
+    pub fn add_default(&mut self, styles: &'s OdpStyles, family: &[u8]) {
+        if let Some(s) = styles.defaults.get(family) {
+            self.push(s);
+        }
+    }
+
+    /// The styles of another cascade, after those of c
+    pub fn append(&mut self, other: &OdpCascade<'s>) {
+        for s in other.styles() {
+            self.push(s);
+        }
+    }
+
+    /// The first value of a property
+    pub fn get(&self, key: &[u8]) -> Option<&'s [u8]> {
+        self.styles().find_map(|s| s.prop(key))
+    }
+
+    /// The first value of key or other, and whether it is other's
+    pub fn get_either(&self, key: &[u8], other: &[u8]) -> (Option<&'s [u8]>, bool) {
+        for s in self.styles() {
+            if let Some(v) = s.prop(key) {
+                return (Some(v), false);
+            }
+            if let Some(v) = s.prop(other) {
+                return (Some(v), true);
+            }
+        }
+        (None, false)
+    }
+
+    /// The first value of a property in a style that is no default one
+    pub fn get_explicit(&self, key: &[u8]) -> Option<&'s [u8]> {
+        self.styles().filter(|s| !s.is_default).find_map(|s| s.prop(key))
+    }
+}
+
+impl OdpCascade<'_> {
+    /// The font size, relative sizes multiplied
+    pub fn font_size(&self, fallback: f64) -> f64 {
+        let mut factor = 1.0;
+        for s in self.styles() {
+            let Some(v) = s.prop(b"fo:font-size") else { continue };
+            let pct = odp_percent(Some(v));
+            if pct > 0.0 {
+                factor *= pct;
+                continue;
+            }
+            let size = odp_length(Some(v), -1.0);
+            if size > 0.0 {
+                return size * factor;
+            }
+        }
+        fallback * factor
+    }
 }

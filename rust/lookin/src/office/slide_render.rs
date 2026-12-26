@@ -438,9 +438,9 @@ fn set_gradient(cr: &cairo::Context, from: u32, to: u32, angle: f64, x: f64, y: 
 }
 
 thread_local! {
-    /// The pictures decoded while slide_deck_preview() draws a deck, on this
+    /// The pictures decoded while SlideDeck::preview() draws a deck, on this
     /// thread ((bytes, w, h) -> surface): a background or a logo on every
-    /// slide is decoded once. None outside slide_deck_preview().
+    /// slide is decoded once. None outside SlideDeck::preview().
     static PICTURE_CACHE: RefCell<Option<HashMap<(usize, i32, i32), cairo::ImageSurface>>> = const { RefCell::new(None) };
 }
 
@@ -773,10 +773,12 @@ fn pixel_height(layout: &pango::Layout) -> i32 {
     layout.pixel_size().1
 }
 
-/// Space around paragraph i of n: before it (not the first), after it (not
-/// the last)
-fn spacing(p: &SlideParagraph, i: usize, n: usize, scale: f64) -> (f64, f64) {
-    (if i > 0 { p.space_before * scale } else { 0.0 }, if i + 1 < n { p.space_after * scale } else { 0.0 })
+impl SlideParagraph {
+    /// Space around paragraph i of n: before it (not the first), after it (not
+    /// the last)
+    fn spacing(&self, i: usize, n: usize, scale: f64) -> (f64, f64) {
+        (if i > 0 { self.space_before * scale } else { 0.0 }, if i + 1 < n { self.space_after * scale } else { 0.0 })
+    }
 }
 
 /// Height of paragraphs width wide (pixels)
@@ -792,7 +794,7 @@ fn paragraphs_height(
     let mut total = 0.0;
     for (i, p) in paras.iter().enumerate() {
         let (layout, _) = paragraph_layout(cr, deck, p, w, scale, font_scale, wrap);
-        let (before, after) = spacing(p, i, paras.len(), scale);
+        let (before, after) = p.spacing(i, paras.len(), scale);
         total += pixel_height(&layout) as f64 + before + after;
     }
     total
@@ -820,7 +822,7 @@ fn draw_paragraphs(
     let mut total = 0.0;
     for (i, p) in paras.iter().enumerate() {
         let (layout, off) = paragraph_layout(cr, deck, p, w, scale, font_scale, wrap);
-        let (before, after) = spacing(p, i, paras.len(), scale);
+        let (before, after) = p.spacing(i, paras.len(), scale);
         total += pixel_height(&layout) as f64 + before + after;
         layouts.push((layout, off));
     }
@@ -1010,52 +1012,54 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
     let _ = cr.restore();
 }
 
-/// The slide drawn width pixels wide on an opaque ARGB32 surface (the
-/// background covers it), None if it cannot be
-fn draw_slide(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<cairo::ImageSurface> {
-    let width = width.clamp(16, 4096);
-    let scale = width as f64 / deck.width;
-    let height = ((deck.height * scale + 0.5) as i32).max(1);
-    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).ok()?;
-    {
-        let cr = cairo::Context::new(&surface).ok()?;
-        if slide.background_end != NO_COLOR {
-            set_gradient(&cr, slide.background, slide.background_end, 90.0, 0.0, 0.0, width as f64, height as f64);
-        } else {
-            set_color(&cr, slide.background);
-        }
-        let _ = cr.paint();
-        if let Some(picture) = &slide.background_picture {
-            draw_picture(
-                &cr,
-                picture,
-                0.0,
-                0.0,
-                width as f64,
-                height as f64,
-                slide.background_tile_w * scale,
-                slide.background_tile_h * scale,
-                1.0,
-            );
-        }
-        for s in &slide.shapes {
-            draw_shape(&cr, deck, s, scale);
-        }
-    } // the context gone: the surface is ours alone
-    surface.flush();
-    Some(surface)
-}
-
-/// The slide drawn width pixels wide, as a PNG (None if it cannot be)
-pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<Vec<u8>> {
-    let surface = draw_slide(deck, slide, width)?;
-    let (w, h, stride) = (surface.width(), surface.height(), surface.stride());
-    if h <= 0 || stride <= 0 {
-        return None;
+impl SlideDeck {
+    /// The slide drawn width pixels wide on an opaque ARGB32 surface (the
+    /// background covers it), None if it cannot be
+    fn draw_slide(&self, slide: &Slide, width: i32) -> Option<cairo::ImageSurface> {
+        let width = width.clamp(16, 4096);
+        let scale = width as f64 / self.width;
+        let height = ((self.height * scale + 0.5) as i32).max(1);
+        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).ok()?;
+        {
+            let cr = cairo::Context::new(&surface).ok()?;
+            if slide.background_end != NO_COLOR {
+                set_gradient(&cr, slide.background, slide.background_end, 90.0, 0.0, 0.0, width as f64, height as f64);
+            } else {
+                set_color(&cr, slide.background);
+            }
+            let _ = cr.paint();
+            if let Some(picture) = &slide.background_picture {
+                draw_picture(
+                    &cr,
+                    picture,
+                    0.0,
+                    0.0,
+                    width as f64,
+                    height as f64,
+                    slide.background_tile_w * scale,
+                    slide.background_tile_h * scale,
+                    1.0,
+                );
+            }
+            for s in &slide.shapes {
+                draw_shape(&cr, self, s, scale);
+            }
+        } // the context gone: the surface is ours alone
+        surface.flush();
+        Some(surface)
     }
-    let mut png = None;
-    let _ = surface.with_data(|data| png = png_encode_xrgb32(data, w, h, stride, PNG_ENCODE_FAST));
-    png
+
+    /// The slide drawn width pixels wide, as a PNG (None if it cannot be)
+    pub fn render_png(&self, slide: &Slide, width: i32) -> Option<Vec<u8>> {
+        let surface = self.draw_slide(slide, width)?;
+        let (w, h, stride) = (surface.width(), surface.height(), surface.stride());
+        if h <= 0 || stride <= 0 {
+            return None;
+        }
+        let mut png = None;
+        let _ = surface.with_data(|data| png = png_encode_xrgb32(data, w, h, stride, PNG_ENCODE_FAST));
+        png
+    }
 }
 
 /// The pixels of a slide drawn width pixels wide (premultiplied ARGB32)
@@ -1066,81 +1070,79 @@ pub struct SlidePixels {
     pub stride: i32,
 }
 
-/// The slide drawn width pixels wide, as pixels (None if it cannot be)
-pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<SlidePixels> {
-    let surface = draw_slide(deck, slide, width)?;
-    let (width, height, stride) = (surface.width(), surface.height(), surface.stride());
-    // The surface's own memory, freed with the bytes: no copy
-    let data = gtk4::glib::Bytes::from_owned(surface.take_data().ok()?);
-    Some(SlidePixels { data, width, height, stride })
+impl SlideDeck {
+    /// The slide drawn width pixels wide, as pixels (None if it cannot be)
+    pub fn render_pixels(&self, slide: &Slide, width: i32) -> Option<SlidePixels> {
+        let surface = self.draw_slide(slide, width)?;
+        let (width, height, stride) = (surface.width(), surface.height(), surface.stride());
+        // The surface's own memory, freed with the bytes: no copy
+        let data = gtk4::glib::Bytes::from_owned(surface.take_data().ok()?);
+        Some(SlidePixels { data, width, height, stride })
+    }
 }
 
 // ---- Preview ----
 
-/// The preview of a deck: title and subtitle, then the first max_drawn
-/// slides drawn (at zoom, 0: 1), the others listed
-pub fn slide_deck_preview(
-    deck: &SlideDeck,
-    title: &[u8],
-    subtitle: Option<&[u8]>,
-    max_drawn: u32,
-    zoom: f64,
-) -> OwnedDoc {
-    let outer = PICTURE_CACHE.with_borrow_mut(|c| c.replace(HashMap::new()));
-    let mut out = OwnedDoc::new();
-    {
-        let mut doc = out.writer();
-        doc.set_paged(true);
-        let image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
-        doc.set_image_zoom(image_zoom);
-        let width = (RENDER_WIDTH * image_zoom).round() as i64 as i32;
-        doc.title(title, subtitle);
-        let slides = &deck.slides;
-        let n = slides.len() as u32;
-        doc.set_parts(max_drawn.min(n), n);
-        for (i, s) in slides.iter().enumerate() {
-            let number = i as u32 + 1;
-            let mut label = match s.title.as_deref().map(glib::until_nul).filter(|t| !t.is_empty()) {
-                Some(t) => glib::printf(&tr("Slide %1$u · %2$s"), &[glib::Arg::U(number), glib::Arg::S(t)]),
-                None => glib::printf_u(&tr("Slide %u"), &[number]),
-            };
-            for c in label.iter_mut() {
-                if *c == b'\n' {
-                    *c = b' ';
+impl SlideDeck {
+    /// The preview of a deck: title and subtitle, then the first max_drawn
+    /// slides drawn (at zoom, 0: 1), the others listed
+    pub fn preview(&self, title: &[u8], subtitle: Option<&[u8]>, max_drawn: u32, zoom: f64) -> OwnedDoc {
+        let outer = PICTURE_CACHE.with_borrow_mut(|c| c.replace(HashMap::new()));
+        let mut out = OwnedDoc::new();
+        {
+            let mut doc = out.writer();
+            doc.set_paged(true);
+            let image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
+            doc.set_image_zoom(image_zoom);
+            let width = (RENDER_WIDTH * image_zoom).round() as i64 as i32;
+            doc.title(title, subtitle);
+            let slides = &self.slides;
+            let n = slides.len() as u32;
+            doc.set_parts(max_drawn.min(n), n);
+            for (i, s) in slides.iter().enumerate() {
+                let number = i as u32 + 1;
+                let mut label = match s.title.as_deref().map(glib::until_nul).filter(|t| !t.is_empty()) {
+                    Some(t) => glib::printf(&tr("Slide %1$u · %2$s"), &[glib::Arg::U(number), glib::Arg::S(t)]),
+                    None => glib::printf_u(&tr("Slide %u"), &[number]),
+                };
+                for c in label.iter_mut() {
+                    if *c == b'\n' {
+                        *c = b' ';
+                    }
                 }
-            }
-            let i = i as u32;
-            if i == max_drawn {
-                doc.note(&glib::printf_u(
-                    &tr("The first %1$u of %2$u slides are drawn; the others are listed."),
-                    &[max_drawn, n],
-                ));
+                let i = i as u32;
+                if i == max_drawn {
+                    doc.note(&glib::printf_u(
+                        &tr("The first %1$u of %2$u slides are drawn; the others are listed."),
+                        &[max_drawn, n],
+                    ));
+                    doc.append(b"\n");
+                }
+                doc.append_styled(if i < max_drawn { PreviewStyle::Section } else { PreviewStyle::Dim }, &label);
+                doc.append(b"\n");
+                if i >= max_drawn {
+                    continue;
+                }
+                // Pixels, not PNG: nothing to compress here or to decode in the
+                // view (on the main thread, through glycin on GTK 4.20+)
+                if let Some(px) = self.render_pixels(s, width) {
+                    doc.add_pixels(&px.data, px.width, px.height, px.stride, width);
+                    doc.append(b"\n");
+                }
+                if let Some(notes) = s.notes.as_deref().map(glib::until_nul).filter(|n| !n.is_empty()) {
+                    let start = doc.offset();
+                    doc.append_styled(PreviewStyle::Dim, notes);
+                    let end = doc.offset();
+                    doc.add_span(start, end, PreviewStyle::Italic);
+                    doc.append(b"\n");
+                }
                 doc.append(b"\n");
             }
-            doc.append_styled(if i < max_drawn { PreviewStyle::Section } else { PreviewStyle::Dim }, &label);
-            doc.append(b"\n");
-            if i >= max_drawn {
-                continue;
+            if n == 0 {
+                doc.note(tr("(no slides)").as_bytes());
             }
-            // Pixels, not PNG: nothing to compress here or to decode in the
-            // view (on the main thread, through glycin on GTK 4.20+)
-            if let Some(px) = slide_render_pixels(deck, s, width) {
-                doc.add_pixels(&px.data, px.width, px.height, px.stride, width);
-                doc.append(b"\n");
-            }
-            if let Some(notes) = s.notes.as_deref().map(glib::until_nul).filter(|n| !n.is_empty()) {
-                let start = doc.offset();
-                doc.append_styled(PreviewStyle::Dim, notes);
-                let end = doc.offset();
-                doc.add_span(start, end, PreviewStyle::Italic);
-                doc.append(b"\n");
-            }
-            doc.append(b"\n");
         }
-        if n == 0 {
-            doc.note(tr("(no slides)").as_bytes());
-        }
+        PICTURE_CACHE.with_borrow_mut(|c| *c = outer);
+        out
     }
-    PICTURE_CACHE.with_borrow_mut(|c| *c = outer);
-    out
 }

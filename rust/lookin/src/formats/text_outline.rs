@@ -135,7 +135,7 @@ impl TextOutline {
         (self.blocks.len() - 1) as u32
     }
 
-    /// A block of add_block()
+    /// A block of OdpTextContext::add_block()
     pub fn block(&mut self, index: u32) -> &mut TextOutlineBlock {
         &mut self.blocks[index as usize]
     }

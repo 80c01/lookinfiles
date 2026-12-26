@@ -150,108 +150,116 @@ fn attr_twips(attrs: Attrs, key: &[u8]) -> Option<f64> {
 
 // ---- Properties ----
 
-/// The properties src sets, over d
-pub fn docx_run_props_merge(d: &mut DocxRunProps, src: &DocxRunProps) {
-    let s = src.set;
-    if s.contains(RunSet::BOLD) {
-        d.bold = src.bold;
+impl DocxRunProps {
+    /// The properties src sets, over d
+    pub fn merge(&mut self, src: &DocxRunProps) {
+        let s = src.set;
+        if s.contains(RunSet::BOLD) {
+            self.bold = src.bold;
+        }
+        if s.contains(RunSet::ITALIC) {
+            self.italic = src.italic;
+        }
+        if s.contains(RunSet::UNDERLINE) {
+            self.underline = src.underline;
+        }
+        if s.contains(RunSet::STRIKE) {
+            self.strike = src.strike;
+        }
+        if s.contains(RunSet::CAPS) {
+            self.caps = src.caps;
+        }
+        if s.contains(RunSet::HIDDEN) {
+            self.hidden = src.hidden;
+        }
+        if s.contains(RunSet::VERT) {
+            self.vert = src.vert;
+        }
+        if s.contains(RunSet::SIZE) {
+            self.size = src.size;
+        }
+        if s.contains(RunSet::COLOR) {
+            self.color = src.color;
+        }
+        if s.contains(RunSet::HIGHLIGHT) {
+            self.highlight = src.highlight;
+        }
+        if s.contains(RunSet::FONT) {
+            self.font = src.font.clone();
+        }
+        self.set |= s;
     }
-    if s.contains(RunSet::ITALIC) {
-        d.italic = src.italic;
-    }
-    if s.contains(RunSet::UNDERLINE) {
-        d.underline = src.underline;
-    }
-    if s.contains(RunSet::STRIKE) {
-        d.strike = src.strike;
-    }
-    if s.contains(RunSet::CAPS) {
-        d.caps = src.caps;
-    }
-    if s.contains(RunSet::HIDDEN) {
-        d.hidden = src.hidden;
-    }
-    if s.contains(RunSet::VERT) {
-        d.vert = src.vert;
-    }
-    if s.contains(RunSet::SIZE) {
-        d.size = src.size;
-    }
-    if s.contains(RunSet::COLOR) {
-        d.color = src.color;
-    }
-    if s.contains(RunSet::HIGHLIGHT) {
-        d.highlight = src.highlight;
-    }
-    if s.contains(RunSet::FONT) {
-        d.font = src.font.clone();
-    }
-    d.set |= s;
 }
 
-/// The properties src sets, over d
-pub fn docx_para_props_merge(d: &mut DocxParaProps, src: &DocxParaProps) {
-    let s = src.set;
-    if s.contains(ParaSet::ALIGN) {
-        d.align = src.align;
+impl DocxParaProps {
+    /// The properties src sets, over d
+    pub fn merge(&mut self, src: &DocxParaProps) {
+        let s = src.set;
+        if s.contains(ParaSet::ALIGN) {
+            self.align = src.align;
+        }
+        if s.contains(ParaSet::LEFT) {
+            self.left = src.left;
+        }
+        if s.contains(ParaSet::RIGHT) {
+            self.right = src.right;
+        }
+        if s.contains(ParaSet::FIRST) {
+            self.first = src.first;
+        }
+        if s.contains(ParaSet::BEFORE) {
+            self.before = src.before;
+        }
+        if s.contains(ParaSet::AFTER) {
+            self.after = src.after;
+        }
+        if s.contains(ParaSet::NUM) {
+            self.num_id = src.num_id;
+        }
+        if s.contains(ParaSet::LEVEL) {
+            self.ilvl = src.ilvl;
+        }
+        if s.contains(ParaSet::PAGE_BREAK) {
+            self.page_break_before = src.page_break_before;
+        }
+        if s.contains(ParaSet::OUTLINE) {
+            self.outline = src.outline;
+        }
+        self.set |= s;
     }
-    if s.contains(ParaSet::LEFT) {
-        d.left = src.left;
-    }
-    if s.contains(ParaSet::RIGHT) {
-        d.right = src.right;
-    }
-    if s.contains(ParaSet::FIRST) {
-        d.first = src.first;
-    }
-    if s.contains(ParaSet::BEFORE) {
-        d.before = src.before;
-    }
-    if s.contains(ParaSet::AFTER) {
-        d.after = src.after;
-    }
-    if s.contains(ParaSet::NUM) {
-        d.num_id = src.num_id;
-    }
-    if s.contains(ParaSet::LEVEL) {
-        d.ilvl = src.ilvl;
-    }
-    if s.contains(ParaSet::PAGE_BREAK) {
-        d.page_break_before = src.page_break_before;
-    }
-    if s.contains(ParaSet::OUTLINE) {
-        d.outline = src.outline;
-    }
-    d.set |= s;
 }
 
-/// The run format of properties
-pub fn docx_run_props_to_run(p: &DocxRunProps) -> DocRun {
-    let mut r = DocRun::plain();
-    r.font = p.font.clone();
-    r.size = p.size;
-    r.bold = p.bold;
-    r.italic = p.italic;
-    r.underline = p.underline;
-    r.strike = p.strike;
-    r.caps = p.caps;
-    r.vert = p.vert;
-    r.color = p.color;
-    r.highlight = p.highlight;
-    r
+impl DocxRunProps {
+    /// The run format of properties
+    pub fn to_run(&self) -> DocRun {
+        let mut r = DocRun::plain();
+        r.font = self.font.clone();
+        r.size = self.size;
+        r.bold = self.bold;
+        r.italic = self.italic;
+        r.underline = self.underline;
+        r.strike = self.strike;
+        r.caps = self.caps;
+        r.vert = self.vert;
+        r.color = self.color;
+        r.highlight = self.highlight;
+        r
+    }
 }
 
-/// The paragraph layout of properties
-pub fn docx_para_props_to_para(p: &DocxParaProps) -> DocPara {
-    let mut d = DocPara::plain();
-    d.align = p.align;
-    d.left = p.left;
-    d.right = p.right;
-    d.first = p.first;
-    d.before = p.before;
-    d.after = p.after;
-    d.outline = p.outline;
-    d
+impl DocxParaProps {
+    /// The paragraph layout of properties
+    pub fn to_para(&self) -> DocPara {
+        let mut d = DocPara::plain();
+        d.align = self.align;
+        d.left = self.left;
+        d.right = self.right;
+        d.first = self.first;
+        d.before = self.before;
+        d.after = self.after;
+        d.outline = self.outline;
+        d
+    }
 }
 
 /// Highlighter colours of w:highlight
@@ -376,80 +384,78 @@ fn run_property(fonts: Fonts, p: &mut DocxRunProps, name: &[u8], attrs: Attrs) -
     true
 }
 
-fn para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
-    let val = attr(attrs, b"w:val");
-    let number = || attr_number(attrs, b"w:val");
-    match name {
-        b"w:jc" if val.is_some() => {
-            p.align = match val.unwrap_or_default() {
-                b"center" => Align::Center,
-                b"right" | b"end" => Align::Right,
-                b"both" | b"distribute" | b"justify" => Align::Justify,
-                _ => Align::Left,
-            };
-            p.set |= ParaSet::ALIGN;
-        }
-        b"w:ind" => {
-            if let Some(n) = attr_twips(attrs, b"w:left").or_else(|| attr_twips(attrs, b"w:start")) {
-                p.left = n;
-                p.set |= ParaSet::LEFT;
+impl DocxParaProps {
+    /// A paragraph property element (w:jc, w:ind...) into p: false if it is
+    /// none
+    pub fn set_property(&mut self, name: &[u8], attrs: Attrs) -> bool {
+        let val = attr(attrs, b"w:val");
+        let number = || attr_number(attrs, b"w:val");
+        match name {
+            b"w:jc" if val.is_some() => {
+                self.align = match val.unwrap_or_default() {
+                    b"center" => Align::Center,
+                    b"right" | b"end" => Align::Right,
+                    b"both" | b"distribute" | b"justify" => Align::Justify,
+                    _ => Align::Left,
+                };
+                self.set |= ParaSet::ALIGN;
             }
-            if let Some(n) = attr_twips(attrs, b"w:right").or_else(|| attr_twips(attrs, b"w:end")) {
-                p.right = n;
-                p.set |= ParaSet::RIGHT;
+            b"w:ind" => {
+                if let Some(n) = attr_twips(attrs, b"w:left").or_else(|| attr_twips(attrs, b"w:start")) {
+                    self.left = n;
+                    self.set |= ParaSet::LEFT;
+                }
+                if let Some(n) = attr_twips(attrs, b"w:right").or_else(|| attr_twips(attrs, b"w:end")) {
+                    self.right = n;
+                    self.set |= ParaSet::RIGHT;
+                }
+                if let Some(n) = attr_twips(attrs, b"w:hanging") {
+                    // black_box: LLVM would fold -(x / 20) into x / -20, which keeps
+                    // the sign of a NaN (C flips it)
+                    self.first = -std::hint::black_box(n);
+                    self.set |= ParaSet::FIRST;
+                } else if let Some(n) = attr_twips(attrs, b"w:firstLine") {
+                    self.first = n;
+                    self.set |= ParaSet::FIRST;
+                }
             }
-            if let Some(n) = attr_twips(attrs, b"w:hanging") {
-                // black_box: LLVM would fold -(x / 20) into x / -20, which keeps
-                // the sign of a NaN (C flips it)
-                p.first = -std::hint::black_box(n);
-                p.set |= ParaSet::FIRST;
-            } else if let Some(n) = attr_twips(attrs, b"w:firstLine") {
-                p.first = n;
-                p.set |= ParaSet::FIRST;
+            b"w:spacing" => {
+                if let Some(n) = attr_twips(attrs, b"w:before") {
+                    self.before = n;
+                    self.set |= ParaSet::BEFORE;
+                }
+                if let Some(n) = attr_twips(attrs, b"w:after") {
+                    self.after = n;
+                    self.set |= ParaSet::AFTER;
+                }
             }
-        }
-        b"w:spacing" => {
-            if let Some(n) = attr_twips(attrs, b"w:before") {
-                p.before = n;
-                p.set |= ParaSet::BEFORE;
+            b"w:numId" if number().is_some() => {
+                self.num_id = glib::c_int_of(number().unwrap_or_default());
+                self.set |= ParaSet::NUM;
             }
-            if let Some(n) = attr_twips(attrs, b"w:after") {
-                p.after = n;
-                p.set |= ParaSet::AFTER;
+            b"w:ilvl" if number().is_some() => {
+                self.ilvl = glib::c_int_of(number().unwrap_or_default()).clamp(0, MAX_LEVELS as i32 - 1);
+                self.set |= ParaSet::LEVEL;
             }
+            b"w:pageBreakBefore" => {
+                self.page_break_before = attr_on(attrs);
+                self.set |= ParaSet::PAGE_BREAK;
+            }
+            b"w:outlineLvl" if number().is_some() => {
+                // 0-8: Heading 1-9, 9: body text
+                let n = number().unwrap_or_default();
+                self.outline = if (0.0..9.0).contains(&n) { glib::c_int_of(n) + 1 } else { 0 };
+                self.set |= ParaSet::OUTLINE;
+            }
+            _ => return false,
         }
-        b"w:numId" if number().is_some() => {
-            p.num_id = glib::c_int_of(number().unwrap_or_default());
-            p.set |= ParaSet::NUM;
-        }
-        b"w:ilvl" if number().is_some() => {
-            p.ilvl = glib::c_int_of(number().unwrap_or_default()).clamp(0, MAX_LEVELS as i32 - 1);
-            p.set |= ParaSet::LEVEL;
-        }
-        b"w:pageBreakBefore" => {
-            p.page_break_before = attr_on(attrs);
-            p.set |= ParaSet::PAGE_BREAK;
-        }
-        b"w:outlineLvl" if number().is_some() => {
-            // 0-8: Heading 1-9, 9: body text
-            let n = number().unwrap_or_default();
-            p.outline = if (0.0..9.0).contains(&n) { glib::c_int_of(n) + 1 } else { 0 };
-            p.set |= ParaSet::OUTLINE;
-        }
-        _ => return false,
+        true
     }
-    true
 }
 
 /// A run property element (w:b, w:sz...) into p: false if it is none
 pub fn docx_run_property(styles: Option<&DocxStyles>, p: &mut DocxRunProps, name: &[u8], attrs: Attrs) -> bool {
     run_property(fonts_of(styles), p, name, attrs)
-}
-
-/// A paragraph property element (w:jc, w:ind...) into p: false if it is
-/// none
-pub fn docx_para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
-    para_property(p, name, attrs)
 }
 
 struct StylesParse<'a> {
@@ -523,9 +529,9 @@ impl MarkupHandler for StylesParse<'_> {
             }
         } else if sp.in_ppr {
             if cur_set {
-                para_property(&mut sp.cur_style().ppr, name, attrs);
+                sp.cur_style().ppr.set_property(name, attrs);
             } else if sp.in_ppr_default {
-                para_property(&mut sp.styles.ppr, name, attrs);
+                sp.styles.ppr.set_property(name, attrs);
             }
         }
         MarkupFlow::Go
@@ -626,63 +632,65 @@ pub fn docx_styles_read(zip: &ZipReader, styles_part: Option<&[u8]>, theme_part:
     s
 }
 
-/// Styles from the base of the chain to id itself
-fn style_chain<'a>(s: &'a DocxStyles, id: Option<&[u8]>) -> Vec<&'a Style> {
-    let mut chain = Vec::new();
-    let mut st = id.and_then(|id| s.styles.get(id));
-    while let Some(style) = st.filter(|_| chain.len() < MAX_STYLE_CHAIN) {
-        chain.insert(0, style);
-        st = style.based_on.as_deref().and_then(|b| s.styles.get(b));
-    }
-    chain
-}
-
-/// The paragraph properties of a paragraph style (None: the default one)
-pub fn docx_styles_para(s: &DocxStyles, para_style: Option<&[u8]>) -> DocxParaProps {
-    let mut out = DocxParaProps::default();
-    docx_para_props_merge(&mut out, &s.ppr);
-    let id = para_style.or(s.default_para.as_deref());
-    let mut heading = 0;
-    for st in style_chain(s, id) {
-        docx_para_props_merge(&mut out, &st.ppr);
-        if st.heading > 0 {
-            heading = st.heading;
+impl DocxStyles {
+    /// Styles from the base of the chain to id itself
+    fn style_chain(&self, id: Option<&[u8]>) -> Vec<&Style> {
+        let mut chain = Vec::new();
+        let mut st = id.and_then(|id| self.styles.get(id));
+        while let Some(style) = st.filter(|_| chain.len() < MAX_STYLE_CHAIN) {
+            chain.insert(0, style);
+            st = style.based_on.as_deref().and_then(|b| self.styles.get(b));
         }
+        chain
     }
-    // Title (10) is no outline level in Word
-    if heading > 0 && heading <= 9 {
-        out.outline = heading;
-        out.set |= ParaSet::OUTLINE;
-    }
-    out
-}
 
-/// The run properties of a paragraph style (None: the default one) and
-/// a run style
-pub fn docx_styles_run(s: &DocxStyles, para_style: Option<&[u8]>, run_style: Option<&[u8]>) -> DocxRunProps {
-    const SIZES: [f64; 11] = [0.0, 16.0, 13.0, 12.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 28.0];
-    let mut out = DocxRunProps::default();
-    docx_run_props_merge(&mut out, &s.rpr);
-    let ids = [para_style.or(s.default_para.as_deref()), run_style];
-    for (k, id) in ids.into_iter().enumerate() {
-        let mut styled = RunSet::empty();
+    /// The paragraph properties of a paragraph style (None: the default one)
+    pub fn para_props(&self, para_style: Option<&[u8]>) -> DocxParaProps {
+        let mut out = DocxParaProps::default();
+        out.merge(&self.ppr);
+        let id = para_style.or(self.default_para.as_deref());
         let mut heading = 0;
-        for st in style_chain(s, id) {
-            docx_run_props_merge(&mut out, &st.rpr);
-            styled |= st.rpr.set;
+        for st in self.style_chain(id) {
+            out.merge(&st.ppr);
             if st.heading > 0 {
                 heading = st.heading;
             }
         }
-        // A heading style without formatting of its own: Word's default look
-        if k == 0 && heading > 0 && !styled.intersects(RunSet::SIZE | RunSet::BOLD) {
-            let size = SIZES[heading as usize];
-            out.size = if size > out.size { size } else { out.size };
-            out.bold = heading <= 9;
-            out.set |= RunSet::SIZE | RunSet::BOLD;
+        // Title (10) is no outline level in Word
+        if heading > 0 && heading <= 9 {
+            out.outline = heading;
+            out.set |= ParaSet::OUTLINE;
         }
+        out
     }
-    out
+
+    /// The run properties of a paragraph style (None: the default one) and
+    /// a run style
+    pub fn run_props(&self, para_style: Option<&[u8]>, run_style: Option<&[u8]>) -> DocxRunProps {
+        const SIZES: [f64; 11] = [0.0, 16.0, 13.0, 12.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 28.0];
+        let mut out = DocxRunProps::default();
+        out.merge(&self.rpr);
+        let ids = [para_style.or(self.default_para.as_deref()), run_style];
+        for (k, id) in ids.into_iter().enumerate() {
+            let mut styled = RunSet::empty();
+            let mut heading = 0;
+            for st in self.style_chain(id) {
+                out.merge(&st.rpr);
+                styled |= st.rpr.set;
+                if st.heading > 0 {
+                    heading = st.heading;
+                }
+            }
+            // A heading style without formatting of its own: Word's default look
+            if k == 0 && heading > 0 && !styled.intersects(RunSet::SIZE | RunSet::BOLD) {
+                let size = SIZES[heading as usize];
+                out.size = if size > out.size { size } else { out.size };
+                out.bold = heading <= 9;
+                out.set |= RunSet::SIZE | RunSet::BOLD;
+            }
+        }
+        out
+    }
 }
 
 // ---- Numbering ----
@@ -766,7 +774,7 @@ impl MarkupHandler for NumParse<'_> {
             } else if name == b"w:rPr" {
                 np.in_rpr = true;
             } else if np.in_ppr {
-                para_property(&mut l.ppr, name, attrs);
+                l.ppr.set_property(name, attrs);
             } else if np.in_rpr {
                 run_property(fonts, &mut l.rpr, name, attrs);
             } else if name == b"w:start" && number(b"w:val").is_some() {
@@ -874,46 +882,48 @@ fn append_number(out: &mut Vec<u8>, n: i32, format: Option<&[u8]>) {
     }
 }
 
-/// The label of the next item of a list (None: no list or no label); its
-/// level's properties go into para and label_run
-pub fn docx_numbering_label(
-    num: &mut DocxNumbering,
-    num_id: i32,
-    ilvl: i32,
-    para: &mut DocxParaProps,
-    label_run: &mut DocxRunProps,
-) -> Option<Vec<u8>> {
-    let n = num.nums.get_mut(&num_id)?;
-    let a = num.abstracts.get(&n.abstract_id.wrapping_add(1))?;
-    let ilvl = ilvl.clamp(0, MAX_LEVELS as i32 - 1) as usize;
-    n.counts[ilvl] = n.counts[ilvl].wrapping_add(1);
-    for c in &mut n.counts[ilvl + 1..] {
-        *c = 0;
-    }
-    let level = &a.levels[ilvl];
-    docx_para_props_merge(para, &level.ppr);
-    docx_run_props_merge(label_run, &level.rpr);
-    if level.format.as_deref() == Some(b"bullet") {
-        return Some(symbol_text(level.text.as_deref(), level.rpr.font.as_deref()));
-    }
-    let fallback = [b'%', b'1' + ilvl as u8, b'.'];
-    let text = level.text.as_deref().unwrap_or(&fallback);
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < text.len() {
-        if text[i] == b'%' && matches!(text.get(i + 1), Some(b'1'..=b'9')) {
-            let l = (text[i + 1] - b'1') as usize;
-            let start = if n.start_override[l] >= 0 { n.start_override[l] } else { a.levels[l].start };
-            append_number(
-                &mut out,
-                start.wrapping_add(n.counts[l].max(1)).wrapping_sub(1),
-                a.levels[l].format.as_deref(),
-            );
-            i += 2;
-        } else {
-            out.push(text[i]);
-            i += 1;
+impl DocxNumbering {
+    /// The label of the next item of a list (None: no list or no label); its
+    /// level's properties go into para and label_run
+    pub fn label(
+        &mut self,
+        num_id: i32,
+        ilvl: i32,
+        para: &mut DocxParaProps,
+        label_run: &mut DocxRunProps,
+    ) -> Option<Vec<u8>> {
+        let n = self.nums.get_mut(&num_id)?;
+        let a = self.abstracts.get(&n.abstract_id.wrapping_add(1))?;
+        let ilvl = ilvl.clamp(0, MAX_LEVELS as i32 - 1) as usize;
+        n.counts[ilvl] = n.counts[ilvl].wrapping_add(1);
+        for c in &mut n.counts[ilvl + 1..] {
+            *c = 0;
         }
+        let level = &a.levels[ilvl];
+        para.merge(&level.ppr);
+        label_run.merge(&level.rpr);
+        if level.format.as_deref() == Some(b"bullet") {
+            return Some(symbol_text(level.text.as_deref(), level.rpr.font.as_deref()));
+        }
+        let fallback = [b'%', b'1' + ilvl as u8, b'.'];
+        let text = level.text.as_deref().unwrap_or(&fallback);
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < text.len() {
+            if text[i] == b'%' && matches!(text.get(i + 1), Some(b'1'..=b'9')) {
+                let l = (text[i + 1] - b'1') as usize;
+                let start = if n.start_override[l] >= 0 { n.start_override[l] } else { a.levels[l].start };
+                append_number(
+                    &mut out,
+                    start.wrapping_add(n.counts[l].max(1)).wrapping_sub(1),
+                    a.levels[l].format.as_deref(),
+                );
+                i += 2;
+            } else {
+                out.push(text[i]);
+                i += 1;
+            }
+        }
+        (!out.is_empty()).then_some(out)
     }
-    (!out.is_empty()).then_some(out)
 }

@@ -7,10 +7,10 @@ use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{xml_attr, xml_dirname, xml_local, xml_resolve, zip_xml_read, zip_xml_rels};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
-use crate::office::pptx_build::{pptx_build_slide, pptx_tree_notes, PptxTheme, PptxTree};
+use crate::office::pptx_build::{PptxTheme, PptxTree};
 use crate::office::pptx_shapes::pptx_tree_read;
 use crate::office::pptx_theme::{pptx_theme_font, pptx_theme_read};
-use crate::office::slide_render::{slide_deck_preview, SlideDeck};
+use crate::office::slide_render::SlideDeck;
 use crate::preview::preview_doc::OwnedDoc;
 use std::collections::HashMap;
 
@@ -136,10 +136,10 @@ pub fn pptx_read_deck(path: &[u8]) -> Result<SlideDeck, ::glib::Error> {
         let master = master_part.as_ref().and_then(|m| c.masters.get(m));
         let layout = layout_part.as_ref().and_then(|l| c.layouts.get(l));
         let tree = pptx_tree_read(&zip, part, theme, master);
-        let mut slide = pptx_build_slide(&tree, layout, master, theme, deck.width, deck.height);
+        let mut slide = tree.slide(layout, master, theme, deck.width, deck.height);
         if let Some(notes_part) = related_part(&zip, part, b"/notesSlide") {
             let notes = pptx_tree_read(&zip, &notes_part, theme, master);
-            slide.notes = pptx_tree_notes(&notes);
+            slide.notes = notes.notes();
         }
         deck.slides.push(slide);
     }
@@ -165,5 +165,5 @@ pub fn pptx_file_preview(
         subtitle.extend_from_slice(" · ".as_bytes());
         subtitle.extend_from_slice(s);
     }
-    Ok((slide_deck_preview(&deck, name, Some(&subtitle), max_drawn, zoom), n))
+    Ok((deck.preview(name, Some(&subtitle), max_drawn, zoom), n))
 }

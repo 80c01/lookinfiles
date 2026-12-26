@@ -11,11 +11,8 @@ use crate::support::utf8::utf8;
 use crate::support::{cstr, tmp_dir, Suite};
 use lookin::core::file_types::FileKind;
 use lookin::office::office97::office97_preview;
-use lookin::office::ole_props::{
-    ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties,
-};
+use lookin::office::ole_props::{ole_properties_card, ole_properties_parse, ole_properties_subtitle, OleProperties};
 use lookin::office::ole_reader::OleReader;
-use lookin::office::ppt_reader::ppt_reader_read;
 use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
 use lookin::preview::preview_doc::Align;
@@ -146,7 +143,7 @@ fn parse_props(data: &[u8], props: &mut OleProperties) -> bool {
 
 fn properties() {
     let b = summary_stream();
-    let mut props = ole_properties_new();
+    let mut props = OleProperties::new();
     assert!(parse_props(&b, &mut props));
     let p = &props;
     assert_eq!(utf8(&p.title), Some("Café budget"));
@@ -171,7 +168,7 @@ fn properties() {
     assert_eq!(props.slides, 12);
     assert_eq!(utf8(&props.company), Some("Initech"));
     // Garbage and truncated sets
-    let mut empty = ole_properties_new();
+    let mut empty = OleProperties::new();
     assert!(!parse_props(b"not a property set at all, really not\0", &mut empty));
     for cut in (0..b.len()).step_by(7) {
         parse_props(&b[..cut], &mut empty);
@@ -938,7 +935,7 @@ fn presentation_preview(stream: &[u8]) -> Doc {
 /// The slides of a compound file
 fn deck_of(path: &str) -> SlideDeck {
     let mut ole = OleReader::open(&cstr(path)).expect("a compound file");
-    ppt_reader_read(&mut ole).expect("a deck")
+    ole.read_ppt().expect("a deck")
 }
 
 /// The slides of a PowerPoint Document stream

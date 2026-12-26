@@ -207,234 +207,241 @@ fn is_sep(c: u8) -> bool {
     matches!(c, b' ' | b',' | b'\t' | b'\n' | b'\r')
 }
 
-fn read_number(t: Text, p: &mut usize) -> Option<f64> {
-    let mut s = *p;
-    while is_sep(t.at(s)) {
-        s += 1;
+impl Text<'_> {
+    fn read_number(self, p: &mut usize) -> Option<f64> {
+        let mut s = *p;
+        while is_sep(self.at(s)) {
+            s += 1;
+        }
+        let c = self.at(s);
+        if !(c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.')) {
+            return None;
+        }
+        let (v, end) = self.strtod(s);
+        if end == s || !v.is_finite() {
+            return None;
+        }
+        *p = end;
+        Some(v)
     }
-    let c = t.at(s);
-    if !(c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.')) {
-        return None;
+
+    /// An arc flag: "0" or "1", maybe without a separator
+    fn read_flag(self, p: &mut usize) -> Option<bool> {
+        let mut s = *p;
+        while matches!(self.at(s), b' ' | b',') {
+            s += 1;
+        }
+        let c = self.at(s);
+        if c != b'0' && c != b'1' {
+            return None;
+        }
+        *p = s + 1;
+        Some(c == b'1')
     }
-    let (v, end) = t.strtod(s);
-    if end == s || !v.is_finite() {
-        return None;
-    }
-    *p = end;
-    Some(v)
 }
 
-/// An arc flag: "0" or "1", maybe without a separator
-fn read_flag(t: Text, p: &mut usize) -> Option<bool> {
-    let mut s = *p;
-    while matches!(t.at(s), b' ' | b',') {
-        s += 1;
+impl Pen {
+    /// SVG arc by its end point (SVG 1.1 appendix F.6)
+    #[allow(clippy::too_many_arguments)]
+    fn svg_arc(&mut self, rx: f64, ry: f64, rot_deg: f64, large: bool, sweep: bool, x: f64, y: f64) {
+        let (x0, y0) = (self.x, self.y);
+        let mut rx = rx.abs();
+        let mut ry = ry.abs();
+        if rx < 1e-9 || ry < 1e-9 || (x0 == x && y0 == y) {
+            self.line(x, y);
+            return;
+        }
+        let phi = rot_deg * PI / 180.0;
+        let (cp, sp) = (phi.cos(), phi.sin());
+        let dx = (x0 - x) / 2.0;
+        let dy = (y0 - y) / 2.0;
+        let x1 = cp * dx + sp * dy;
+        let y1 = -sp * dx + cp * dy;
+        let lambda = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry);
+        if lambda > 1.0 {
+            rx *= lambda.sqrt();
+            ry *= lambda.sqrt();
+        }
+        let num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
+        let den = rx * rx * y1 * y1 + ry * ry * x1 * x1;
+        // MAX(num / den, 0) of C: 0 when the quotient is NaN
+        let q = num / den;
+        let mut coef = if den > 0.0 { (if q > 0.0 { q } else { 0.0 }).sqrt() } else { 0.0 };
+        if large == sweep {
+            coef = -coef;
+        }
+        let cx1 = coef * rx * y1 / ry;
+        let cy1 = -coef * ry * x1 / rx;
+        let cx = cp * cx1 - sp * cy1 + (x0 + x) / 2.0;
+        let cy = sp * cx1 + cp * cy1 + (y0 + y) / 2.0;
+        let a0 = ((y1 - cy1) / ry).atan2((x1 - cx1) / rx);
+        let a1 = ((-y1 - cy1) / ry).atan2((-x1 - cx1) / rx);
+        let mut d = a1 - a0;
+        if sweep && d < 0.0 {
+            d += 2.0 * PI;
+        }
+        if !sweep && d > 0.0 {
+            d -= 2.0 * PI;
+        }
+        // Drawn unrotated around the centre, then rotated point by point
+        let first = self.steps.len();
+        self.arc(0.0, 0.0, rx, ry, a0, a0 + d, false);
+        // arc() started with a line to the start point: drop it
+        if self.steps.len() > first {
+            self.steps.remove(first);
+        }
+        let (ox, oy) = (self.ox, self.oy);
+        for st in &mut self.steps[first..] {
+            for k in 0..3 {
+                let ux = st.x[k] + ox;
+                let uy = st.y[k] + oy;
+                st.x[k] = cp * ux - sp * uy + cx - ox;
+                st.y[k] = sp * ux + cp * uy + cy - oy;
+            }
+        }
+        self.x = x;
+        self.y = y;
     }
-    let c = t.at(s);
-    if c != b'0' && c != b'1' {
-        return None;
-    }
-    *p = s + 1;
-    Some(c == b'1')
 }
 
-/// SVG arc by its end point (SVG 1.1 appendix F.6)
-#[allow(clippy::too_many_arguments)]
-fn svg_arc(pen: &mut Pen, rx: f64, ry: f64, rot_deg: f64, large: bool, sweep: bool, x: f64, y: f64) {
-    let (x0, y0) = (pen.x, pen.y);
-    let mut rx = rx.abs();
-    let mut ry = ry.abs();
-    if rx < 1e-9 || ry < 1e-9 || (x0 == x && y0 == y) {
-        pen.line(x, y);
-        return;
-    }
-    let phi = rot_deg * PI / 180.0;
-    let (cp, sp) = (phi.cos(), phi.sin());
-    let dx = (x0 - x) / 2.0;
-    let dy = (y0 - y) / 2.0;
-    let x1 = cp * dx + sp * dy;
-    let y1 = -sp * dx + cp * dy;
-    let lambda = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry);
-    if lambda > 1.0 {
-        rx *= lambda.sqrt();
-        ry *= lambda.sqrt();
-    }
-    let num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
-    let den = rx * rx * y1 * y1 + ry * ry * x1 * x1;
-    // MAX(num / den, 0) of C: 0 when the quotient is NaN
-    let q = num / den;
-    let mut coef = if den > 0.0 { (if q > 0.0 { q } else { 0.0 }).sqrt() } else { 0.0 };
-    if large == sweep {
-        coef = -coef;
-    }
-    let cx1 = coef * rx * y1 / ry;
-    let cy1 = -coef * ry * x1 / rx;
-    let cx = cp * cx1 - sp * cy1 + (x0 + x) / 2.0;
-    let cy = sp * cx1 + cp * cy1 + (y0 + y) / 2.0;
-    let a0 = ((y1 - cy1) / ry).atan2((x1 - cx1) / rx);
-    let a1 = ((-y1 - cy1) / ry).atan2((-x1 - cx1) / rx);
-    let mut d = a1 - a0;
-    if sweep && d < 0.0 {
-        d += 2.0 * PI;
-    }
-    if !sweep && d > 0.0 {
-        d -= 2.0 * PI;
-    }
-    // Drawn unrotated around the centre, then rotated point by point
-    let first = pen.steps.len();
-    pen.arc(0.0, 0.0, rx, ry, a0, a0 + d, false);
-    // arc() started with a line to the start point: drop it
-    if pen.steps.len() > first {
-        pen.steps.remove(first);
-    }
-    let (ox, oy) = (pen.ox, pen.oy);
-    for st in &mut pen.steps[first..] {
-        for k in 0..3 {
-            let ux = st.x[k] + ox;
-            let uy = st.y[k] + oy;
-            st.x[k] = cp * ux - sp * uy + cx - ox;
-            st.y[k] = sp * ux + cp * uy + cy - oy;
-        }
-    }
-    pen.x = x;
-    pen.y = y;
-}
-
-fn svg_path(t: Text, min_x: f64, min_y: f64) -> Option<Vec<SlidePathStep>> {
-    let mut pen = Pen::new(min_x, min_y);
-    let mut p = 0;
-    let mut cmd = 0u8;
-    let (mut last_cx, mut last_cy) = (0.0, 0.0); // last control point (S, T)
-    let mut last_cmd = 0u8;
-    while t.at(p) != 0 && pen.steps.len() < MAX_STEPS {
-        while is_sep(t.at(p)) {
-            p += 1;
-        }
-        if t.at(p) == 0 {
-            break;
-        }
-        if t.at(p).is_ascii_alphabetic() {
-            cmd = t.at(p);
-            p += 1;
-            if cmd == b'Z' || cmd == b'z' {
-                pen.close();
-                last_cmd = cmd;
-                continue;
+impl Text<'_> {
+    fn svg_path(self, min_x: f64, min_y: f64) -> Option<Vec<SlidePathStep>> {
+        let mut pen = Pen::new(min_x, min_y);
+        let mut p = 0;
+        let mut cmd = 0u8;
+        let (mut last_cx, mut last_cy) = (0.0, 0.0); // last control point (S, T)
+        let mut last_cmd = 0u8;
+        while self.at(p) != 0 && pen.steps.len() < MAX_STEPS {
+            while is_sep(self.at(p)) {
+                p += 1;
             }
-        } else if cmd == 0 {
-            break;
-        }
-        let rel = cmd.is_ascii_lowercase();
-        let bx = if rel { pen.x } else { 0.0 };
-        let by = if rel { pen.y } else { 0.0 };
-        let mut v = [0.0f64; 7];
-        let read =
-            |n: usize, v: &mut [f64; 7], p: &mut usize| (0..n).all(|i| read_number(t, p).map(|x| v[i] = x).is_some());
-        let ok = match cmd.to_ascii_uppercase() {
-            b'M' => {
-                let ok = read(2, &mut v, &mut p);
-                if ok {
-                    pen.move_to(bx + v[0], by + v[1]);
-                    cmd = if rel { b'l' } else { b'L' }; // further pairs are lines
+            if self.at(p) == 0 {
+                break;
+            }
+            if self.at(p).is_ascii_alphabetic() {
+                cmd = self.at(p);
+                p += 1;
+                if cmd == b'Z' || cmd == b'z' {
+                    pen.close();
+                    last_cmd = cmd;
+                    continue;
                 }
-                ok
+            } else if cmd == 0 {
+                break;
             }
-            b'L' => {
-                let ok = read(2, &mut v, &mut p);
-                if ok {
-                    pen.line(bx + v[0], by + v[1]);
-                }
-                ok
-            }
-            b'H' => {
-                let ok = read(1, &mut v, &mut p);
-                if ok {
-                    pen.line(bx + v[0], pen.y);
-                }
-                ok
-            }
-            b'V' => {
-                let ok = read(1, &mut v, &mut p);
-                if ok {
-                    pen.line(pen.x, by + v[0]);
-                }
-                ok
-            }
-            b'C' => {
-                let ok = read(6, &mut v, &mut p);
-                if ok {
-                    pen.curve(bx + v[0], by + v[1], bx + v[2], by + v[3], bx + v[4], by + v[5]);
-                    last_cx = bx + v[2];
-                    last_cy = by + v[3];
-                }
-                ok
-            }
-            b'S' => {
-                let ok = read(4, &mut v, &mut p);
-                if ok {
-                    let smooth = matches!(last_cmd, b'C' | b'c' | b'S' | b's');
-                    let x1 = if smooth { 2.0 * pen.x - last_cx } else { pen.x };
-                    let y1 = if smooth { 2.0 * pen.y - last_cy } else { pen.y };
-                    pen.curve(x1, y1, bx + v[0], by + v[1], bx + v[2], by + v[3]);
-                    last_cx = bx + v[0];
-                    last_cy = by + v[1];
-                }
-                ok
-            }
-            b'Q' => {
-                let ok = read(4, &mut v, &mut p);
-                if ok {
-                    pen.quad(bx + v[0], by + v[1], bx + v[2], by + v[3]);
-                    last_cx = bx + v[0];
-                    last_cy = by + v[1];
-                }
-                ok
-            }
-            b'T' => {
-                let ok = read(2, &mut v, &mut p);
-                if ok {
-                    let smooth = matches!(last_cmd, b'Q' | b'q' | b'T' | b't');
-                    let qx = if smooth { 2.0 * pen.x - last_cx } else { pen.x };
-                    let qy = if smooth { 2.0 * pen.y - last_cy } else { pen.y };
-                    pen.quad(qx, qy, bx + v[0], by + v[1]);
-                    last_cx = qx;
-                    last_cy = qy;
-                }
-                ok
-            }
-            b'A' => {
-                let r = (|| {
-                    let rx = read_number(t, &mut p)?;
-                    let ry = read_number(t, &mut p)?;
-                    let rot = read_number(t, &mut p)?;
-                    let large = read_flag(t, &mut p)?;
-                    let sweep = read_flag(t, &mut p)?;
-                    let x = read_number(t, &mut p)?;
-                    let y = read_number(t, &mut p)?;
-                    Some((rx, ry, rot, large, sweep, x, y))
-                })();
-                match r {
-                    Some((rx, ry, rot, large, sweep, x, y)) => {
-                        svg_arc(&mut pen, rx, ry, rot, large, sweep, bx + x, by + y);
-                        true
+            let rel = cmd.is_ascii_lowercase();
+            let bx = if rel { pen.x } else { 0.0 };
+            let by = if rel { pen.y } else { 0.0 };
+            let mut v = [0.0f64; 7];
+            let read = |n: usize, v: &mut [f64; 7], p: &mut usize| {
+                (0..n).all(|i| self.read_number(p).map(|x| v[i] = x).is_some())
+            };
+            let ok = match cmd.to_ascii_uppercase() {
+                b'M' => {
+                    let ok = read(2, &mut v, &mut p);
+                    if ok {
+                        pen.move_to(bx + v[0], by + v[1]);
+                        cmd = if rel { b'l' } else { b'L' }; // further pairs are lines
                     }
-                    None => false,
+                    ok
                 }
+                b'L' => {
+                    let ok = read(2, &mut v, &mut p);
+                    if ok {
+                        pen.line(bx + v[0], by + v[1]);
+                    }
+                    ok
+                }
+                b'H' => {
+                    let ok = read(1, &mut v, &mut p);
+                    if ok {
+                        pen.line(bx + v[0], pen.y);
+                    }
+                    ok
+                }
+                b'V' => {
+                    let ok = read(1, &mut v, &mut p);
+                    if ok {
+                        pen.line(pen.x, by + v[0]);
+                    }
+                    ok
+                }
+                b'C' => {
+                    let ok = read(6, &mut v, &mut p);
+                    if ok {
+                        pen.curve(bx + v[0], by + v[1], bx + v[2], by + v[3], bx + v[4], by + v[5]);
+                        last_cx = bx + v[2];
+                        last_cy = by + v[3];
+                    }
+                    ok
+                }
+                b'S' => {
+                    let ok = read(4, &mut v, &mut p);
+                    if ok {
+                        let smooth = matches!(last_cmd, b'C' | b'c' | b'S' | b's');
+                        let x1 = if smooth { 2.0 * pen.x - last_cx } else { pen.x };
+                        let y1 = if smooth { 2.0 * pen.y - last_cy } else { pen.y };
+                        pen.curve(x1, y1, bx + v[0], by + v[1], bx + v[2], by + v[3]);
+                        last_cx = bx + v[0];
+                        last_cy = by + v[1];
+                    }
+                    ok
+                }
+                b'Q' => {
+                    let ok = read(4, &mut v, &mut p);
+                    if ok {
+                        pen.quad(bx + v[0], by + v[1], bx + v[2], by + v[3]);
+                        last_cx = bx + v[0];
+                        last_cy = by + v[1];
+                    }
+                    ok
+                }
+                b'T' => {
+                    let ok = read(2, &mut v, &mut p);
+                    if ok {
+                        let smooth = matches!(last_cmd, b'Q' | b'q' | b'T' | b't');
+                        let qx = if smooth { 2.0 * pen.x - last_cx } else { pen.x };
+                        let qy = if smooth { 2.0 * pen.y - last_cy } else { pen.y };
+                        pen.quad(qx, qy, bx + v[0], by + v[1]);
+                        last_cx = qx;
+                        last_cy = qy;
+                    }
+                    ok
+                }
+                b'A' => {
+                    let r = (|| {
+                        let rx = self.read_number(&mut p)?;
+                        let ry = self.read_number(&mut p)?;
+                        let rot = self.read_number(&mut p)?;
+                        let large = self.read_flag(&mut p)?;
+                        let sweep = self.read_flag(&mut p)?;
+                        let x = self.read_number(&mut p)?;
+                        let y = self.read_number(&mut p)?;
+                        Some((rx, ry, rot, large, sweep, x, y))
+                    })();
+                    match r {
+                        Some((rx, ry, rot, large, sweep, x, y)) => {
+                            pen.svg_arc(rx, ry, rot, large, sweep, bx + x, by + y);
+                            true
+                        }
+                        None => false,
+                    }
+                }
+                _ => false,
+            };
+            if !ok {
+                break;
             }
-            _ => false,
-        };
-        if !ok {
-            break;
+            last_cmd = cmd;
         }
-        last_cmd = cmd;
+        pen.result()
     }
-    pen.result()
 }
 
 /// The steps of an svg:d path, its points moved by -min (None when it
 /// draws nothing)
 pub fn odp_geometry_svg_path(d: Option<&[u8]>, min_x: f64, min_y: f64) -> Option<Vec<SlidePathStep>> {
-    svg_path(Text(d?), min_x, min_y)
+    Text(d?).svg_path(min_x, min_y)
 }
 
 /// The steps of a draw:points list (None for fewer than two points)
@@ -443,8 +450,8 @@ pub fn odp_geometry_points(points: Option<&[u8]>, min_x: f64, min_y: f64, close:
     let mut pen = Pen::new(min_x, min_y);
     let mut p = 0;
     let mut n = 0u32;
-    while let Some(x) = read_number(t, &mut p) {
-        let Some(y) = read_number(t, &mut p) else { break };
+    while let Some(x) = t.read_number(&mut p) {
+        let Some(y) = t.read_number(&mut p) else { break };
         if pen.steps.len() >= MAX_STEPS {
             break;
         }
@@ -488,7 +495,7 @@ impl<'a> Eval<'a> {
             let t = Text(m);
             let mut p = 0;
             while mods.len() < MAX_MODIFIERS {
-                match read_number(t, &mut p) {
+                match t.read_number(&mut p) {
                     Some(v) => mods.push(v),
                     None => break,
                 }
@@ -728,40 +735,44 @@ impl Expr<'_> {
     }
 }
 
-/// The value of a draw:formula in a geometry (0 when not finite)
-pub fn odp_geometry_formula(g: &OdpEnhanced, formula: Option<&[u8]>) -> f64 {
-    let mut ev = Eval::new(g);
-    let t = Text(formula.unwrap_or(b"0"));
-    let v = Expr { t, p: 0, depth: 0 }.expr(&mut ev);
-    if v.is_finite() {
-        v
-    } else {
-        0.0
+impl OdpEnhanced<'_> {
+    /// The value of a draw:formula in a geometry (0 when not finite)
+    pub fn formula(&self, formula: Option<&[u8]>) -> f64 {
+        let mut ev = Eval::new(self);
+        let t = Text(formula.unwrap_or(b"0"));
+        let v = Expr { t, p: 0, depth: 0 }.expr(&mut ev);
+        if v.is_finite() {
+            v
+        } else {
+            0.0
+        }
     }
 }
 
 // ---- Enhanced paths ----
 
-/// Next parameter of a path command: a number, ?equation or $modifier
-fn path_param(t: Text, p: &mut usize, ev: &mut Eval) -> Option<f64> {
-    let mut s = *p;
-    while is_sep(t.at(s)) {
-        s += 1;
-    }
-    if matches!(t.at(s), b'?' | b'$') {
-        let start = s;
-        s += 1;
-        while t.at(s).is_ascii_alphanumeric() || t.at(s) == b'_' {
+impl Text<'_> {
+    /// Next parameter of a path command: a number, ?equation or $modifier
+    fn path_param(self, p: &mut usize, ev: &mut Eval) -> Option<f64> {
+        let mut s = *p;
+        while is_sep(self.at(s)) {
             s += 1;
         }
-        let mut token = t.0[start..s].to_vec();
-        token.push(0);
-        let v = Expr { t: Text(&token), p: 0, depth: 0 }.factor(ev);
+        if matches!(self.at(s), b'?' | b'$') {
+            let start = s;
+            s += 1;
+            while self.at(s).is_ascii_alphanumeric() || self.at(s) == b'_' {
+                s += 1;
+            }
+            let mut token = self.0[start..s].to_vec();
+            token.push(0);
+            let v = Expr { t: Text(&token), p: 0, depth: 0 }.factor(ev);
+            *p = s;
+            return Some(v);
+        }
         *p = s;
-        return Some(v);
+        self.read_number(p)
     }
-    *p = s;
-    read_number(t, p)
 }
 
 /// Screen angle (radians) of a point seen from the centre of an ellipse
@@ -769,118 +780,120 @@ fn ellipse_angle(cx: f64, cy: f64, rx: f64, ry: f64, x: f64, y: f64) -> f64 {
     ((y - cy) / if ry != 0.0 { ry } else { 1.0 }).atan2((x - cx) / if rx != 0.0 { rx } else { 1.0 })
 }
 
-/// The steps of a draw:enhanced-path (None when it draws nothing)
-pub fn odp_geometry_enhanced(g: &OdpEnhanced) -> Option<Vec<SlidePathStep>> {
-    let path = g.path?;
-    let mut ev = Eval::new(g);
-    let mut pen = Pen::new(g.box_[0], g.box_[1]);
-    let t = Text(path);
-    let mut p = 0;
-    let mut cmd = 0u8;
-    let mut quadrant_x = true; // X / Y alternate
-    while t.at(p) != 0 && pen.steps.len() < MAX_STEPS {
-        while is_sep(t.at(p)) {
-            p += 1;
-        }
-        if t.at(p) == 0 {
-            break;
-        }
-        if t.at(p).is_ascii_alphabetic() {
-            cmd = t.at(p);
-            p += 1;
-            match cmd {
-                b'X' => quadrant_x = true,
-                b'Y' => quadrant_x = false,
-                b'Z' => pen.close(),
-                _ => {}
+impl OdpEnhanced<'_> {
+    /// The steps of a draw:enhanced-path (None when it draws nothing)
+    pub fn shape(&self) -> Option<Vec<SlidePathStep>> {
+        let path = self.path?;
+        let mut ev = Eval::new(self);
+        let mut pen = Pen::new(self.box_[0], self.box_[1]);
+        let t = Text(path);
+        let mut p = 0;
+        let mut cmd = 0u8;
+        let mut quadrant_x = true; // X / Y alternate
+        while t.at(p) != 0 && pen.steps.len() < MAX_STEPS {
+            while is_sep(t.at(p)) {
+                p += 1;
             }
-            if matches!(cmd, b'Z' | b'N' | b'F' | b'S') {
-                if cmd == b'N' {
-                    pen.has_point = false;
+            if t.at(p) == 0 {
+                break;
+            }
+            if t.at(p).is_ascii_alphabetic() {
+                cmd = t.at(p);
+                p += 1;
+                match cmd {
+                    b'X' => quadrant_x = true,
+                    b'Y' => quadrant_x = false,
+                    b'Z' => pen.close(),
+                    _ => {}
                 }
-                cmd = 0;
+                if matches!(cmd, b'Z' | b'N' | b'F' | b'S') {
+                    if cmd == b'N' {
+                        pen.has_point = false;
+                    }
+                    cmd = 0;
+                }
+                continue;
             }
-            continue;
-        }
-        if cmd == 0 {
-            break;
-        }
-        let need = match cmd {
-            b'M' | b'L' | b'X' | b'Y' => 2,
-            b'C' | b'T' | b'U' => 6,
-            b'Q' | b'G' => 4,
-            b'A' | b'B' | b'W' | b'V' => 8,
-            _ => 0,
-        };
-        let mut v = [0.0f64; 8];
-        let mut ok = need > 0;
-        for x in v.iter_mut().take(need) {
+            if cmd == 0 {
+                break;
+            }
+            let need = match cmd {
+                b'M' | b'L' | b'X' | b'Y' => 2,
+                b'C' | b'T' | b'U' => 6,
+                b'Q' | b'G' => 4,
+                b'A' | b'B' | b'W' | b'V' => 8,
+                _ => 0,
+            };
+            let mut v = [0.0f64; 8];
+            let mut ok = need > 0;
+            for x in v.iter_mut().take(need) {
+                if !ok {
+                    break;
+                }
+                match t.path_param(&mut p, &mut ev) {
+                    Some(n) => *x = n,
+                    None => ok = false,
+                }
+            }
             if !ok {
                 break;
             }
-            match path_param(t, &mut p, &mut ev) {
-                Some(n) => *x = n,
-                None => ok = false,
-            }
-        }
-        if !ok {
-            break;
-        }
-        match cmd {
-            b'M' => {
-                pen.move_to(v[0], v[1]);
-                cmd = b'L';
-            }
-            b'L' => pen.line(v[0], v[1]),
-            b'C' => pen.curve(v[0], v[1], v[2], v[3], v[4], v[5]),
-            b'Q' => pen.quad(v[0], v[1], v[2], v[3]),
-            b'T' | b'U' => {
-                // Centre, radii, angles in degrees counter-clockwise
-                let t0 = v[4];
-                let mut t1 = v[5];
-                while t1 <= t0 {
-                    t1 += 360.0;
+            match cmd {
+                b'M' => {
+                    pen.move_to(v[0], v[1]);
+                    cmd = b'L';
                 }
-                pen.arc(v[0], v[1], v[2], v[3], -t0 * PI / 180.0, -t1 * PI / 180.0, cmd == b'U');
-            }
-            b'A' | b'B' | b'W' | b'V' => {
-                // Bounding box, start and end rays; A, B counter-clockwise
-                let cx = (v[0] + v[2]) / 2.0;
-                let cy = (v[1] + v[3]) / 2.0;
-                let rx = (v[2] - v[0]).abs() / 2.0;
-                let ry = (v[3] - v[1]).abs() / 2.0;
-                let a0 = ellipse_angle(cx, cy, rx, ry, v[4], v[5]);
-                let mut a1 = ellipse_angle(cx, cy, rx, ry, v[6], v[7]);
-                if cmd == b'W' || cmd == b'V' {
-                    while a1 <= a0 {
-                        a1 += 2.0 * PI;
+                b'L' => pen.line(v[0], v[1]),
+                b'C' => pen.curve(v[0], v[1], v[2], v[3], v[4], v[5]),
+                b'Q' => pen.quad(v[0], v[1], v[2], v[3]),
+                b'T' | b'U' => {
+                    // Centre, radii, angles in degrees counter-clockwise
+                    let t0 = v[4];
+                    let mut t1 = v[5];
+                    while t1 <= t0 {
+                        t1 += 360.0;
                     }
-                } else {
-                    while a1 >= a0 {
-                        a1 -= 2.0 * PI;
+                    pen.arc(v[0], v[1], v[2], v[3], -t0 * PI / 180.0, -t1 * PI / 180.0, cmd == b'U');
+                }
+                b'A' | b'B' | b'W' | b'V' => {
+                    // Bounding box, start and end rays; A, B counter-clockwise
+                    let cx = (v[0] + v[2]) / 2.0;
+                    let cy = (v[1] + v[3]) / 2.0;
+                    let rx = (v[2] - v[0]).abs() / 2.0;
+                    let ry = (v[3] - v[1]).abs() / 2.0;
+                    let a0 = ellipse_angle(cx, cy, rx, ry, v[4], v[5]);
+                    let mut a1 = ellipse_angle(cx, cy, rx, ry, v[6], v[7]);
+                    if cmd == b'W' || cmd == b'V' {
+                        while a1 <= a0 {
+                            a1 += 2.0 * PI;
+                        }
+                    } else {
+                        while a1 >= a0 {
+                            a1 -= 2.0 * PI;
+                        }
                     }
+                    pen.arc(cx, cy, rx, ry, a0, a1, cmd == b'B' || cmd == b'V');
                 }
-                pen.arc(cx, cy, rx, ry, a0, a1, cmd == b'B' || cmd == b'V');
-            }
-            b'X' | b'Y' => {
-                let (x0, y0, x, y) = (pen.x, pen.y, v[0], v[1]);
-                if quadrant_x {
-                    pen.curve(x0 + KAPPA * (x - x0), y0, x, y - KAPPA * (y - y0), x, y);
-                } else {
-                    pen.curve(x0, y0 + KAPPA * (y - y0), x - KAPPA * (x - x0), y, x, y);
+                b'X' | b'Y' => {
+                    let (x0, y0, x, y) = (pen.x, pen.y, v[0], v[1]);
+                    if quadrant_x {
+                        pen.curve(x0 + KAPPA * (x - x0), y0, x, y - KAPPA * (y - y0), x, y);
+                    } else {
+                        pen.curve(x0, y0 + KAPPA * (y - y0), x - KAPPA * (x - x0), y, x, y);
+                    }
+                    quadrant_x = !quadrant_x;
                 }
-                quadrant_x = !quadrant_x;
+                b'G' => {
+                    // Radii, start and sweep angles in degrees, clockwise
+                    let a0 = v[2] * PI / 180.0;
+                    let a1 = (v[2] + v[3]) * PI / 180.0;
+                    let cx = pen.x - v[0] * a0.cos();
+                    let cy = pen.y - v[1] * a0.sin();
+                    pen.arc(cx, cy, v[0], v[1], a0, a1, false);
+                }
+                _ => {}
             }
-            b'G' => {
-                // Radii, start and sweep angles in degrees, clockwise
-                let a0 = v[2] * PI / 180.0;
-                let a1 = (v[2] + v[3]) * PI / 180.0;
-                let cx = pen.x - v[0] * a0.cos();
-                let cy = pen.y - v[1] * a0.sin();
-                pen.arc(cx, cy, v[0], v[1], a0, a1, false);
-            }
-            _ => {}
         }
+        pen.result()
     }
-    pen.result()
 }

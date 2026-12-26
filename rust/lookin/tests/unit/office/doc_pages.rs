@@ -3,7 +3,7 @@
 use crate::support::preview_doc::Doc;
 use crate::support::Suite;
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
-use lookin::office::doc_pages::{doc_pages_count, doc_pages_or_text, doc_pages_preview};
+use lookin::office::doc_pages::{doc_pages_or_text, doc_pages_preview};
 use lookin::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocRun};
 use lookin::preview::preview_doc::PreviewImage;
 
@@ -85,7 +85,7 @@ fn one_line(text: &str) -> Model {
 }
 
 fn count(page: &DocPageSetup, header: Option<&Model>, body: &Model, footer: Option<&Model>) -> u32 {
-    doc_pages_count(page, header, body, footer)
+    page.page_count(header, body, footer)
 }
 
 #[allow(clippy::too_many_arguments)]

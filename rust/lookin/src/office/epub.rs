@@ -30,11 +30,6 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// A part name (up to a NUL)
-fn part_name(part: &[u8]) -> &[u8] {
-    glib::until_nul(part)
-}
-
 // --- container.xml ---
 
 struct Container {
@@ -92,7 +87,7 @@ impl MarkupHandler for Opf {
         let attr = |want: &[u8]| xml_attr(attrs, want);
         if n == b"item" {
             if let (Some(id), Some(href)) = (attr(b"id"), attr(b"href")) {
-                let resolved = xml_resolve(part_name(&o.dir), href);
+                let resolved = xml_resolve(glib::until_nul(&o.dir), href);
                 o.items.push(Item {
                     href: resolved,
                     media_type: attr(b"media-type").map(<[u8]>::to_vec),
@@ -236,7 +231,7 @@ fn mime_of(part: &[u8]) -> &'static str {
 
 /// data: URI of an image part, None if missing or over the image budget
 fn image_uri(zip: &ZipReader, part: &[u8], budget: &mut usize) -> Option<Vec<u8>> {
-    let part = part_name(part);
+    let part = glib::until_nul(part);
     let size = zip.size(part).map_or(-1, |s| s as i64);
     if size <= 0 || size as u64 > *budget as u64 {
         return None;
@@ -250,7 +245,7 @@ fn image_uri(zip: &ZipReader, part: &[u8], budget: &mut usize) -> Option<Vec<u8>
 /// Inner HTML of <body>, with image sources ("src", "xlink:href") turned
 /// into data: URIs
 fn chapter_body(zip: &ZipReader, part: &[u8], image_budget: &mut usize) -> Option<Vec<u8>> {
-    let part = part_name(part);
+    let part = glib::until_nul(part);
     let data = zip.read(part, MAX_PART).ok()?;
     // g_utf8_make_valid(): a NUL becomes U+FFFD, so the text has none
     let html = glib::make_valid(&data);
@@ -286,7 +281,7 @@ fn chapter_body(zip: &ZipReader, part: &[u8], image_budget: &mut usize) -> Optio
         let target = &value[..close];
         let mut uri = None;
         if !target.starts_with(b"data:") && find(target, b"://").is_none() {
-            let image_part = xml_resolve(dir, part_name(target));
+            let image_part = xml_resolve(dir, glib::until_nul(target));
             uri = image_uri(zip, &image_part, image_budget);
         }
         out.extend_from_slice(b"src=\"");
@@ -354,12 +349,12 @@ fn book_html(zip: &ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     let mut toc = Toc::default();
     let ncx = o.toc_id.as_deref().and_then(|id| o.item(id));
     if let Some(n) = nav {
-        let _ = zip_xml_read(zip, part_name(&o.items[n].href), MAX_PART, true, &mut toc);
+        let _ = zip_xml_read(zip, glib::until_nul(&o.items[n].href), MAX_PART, true, &mut toc);
     }
     if toc.entries.is_empty() {
         if let Some(n) = ncx {
             toc.depth = 0;
-            let _ = zip_xml_read(zip, part_name(&o.items[n].href), MAX_PART, true, &mut toc);
+            let _ = zip_xml_read(zip, glib::until_nul(&o.items[n].href), MAX_PART, true, &mut toc);
         }
     }
     if !toc.entries.is_empty() {
@@ -413,7 +408,7 @@ pub fn epub_file_to_html(path: &[u8], max_text: usize) -> Result<(Vec<u8>, EpubI
             tr("not an EPUB (no package document)").as_bytes(),
         ));
     };
-    let opf_part = part_name(&opf_part);
+    let opf_part = glib::until_nul(&opf_part);
     let mut o = Opf {
         dir: xml_dirname(opf_part).to_vec(),
         items: Vec::new(),

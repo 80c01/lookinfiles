@@ -462,9 +462,9 @@ Layers, from bottom to top
   limit. Tests build archives with `rust/lookin/tests/unit/support/zip_builder.rs`.
 - `slide_render` — slides as a model (`SlideDeck`: shapes with position,
   rotation, geometry, fill, outline, picture, text, tables) drawn with cairo
-  and Pango into pixels (`slide_render_pixels()`: cairo ARGB32, what the deck
-  preview hands to the view) or a PNG (`slide_render_png()`, written fast by
-  `png_encode`), and the deck preview (`slide_deck_preview()`: one picture
+  and Pango into pixels (`SlideDeck::render_pixels()`: cairo ARGB32, what the deck
+  preview hands to the view) or a PNG (`SlideDeck::render_png()`, written fast by
+  `png_encode`), and the deck preview (`SlideDeck::preview()`: one picture
   per slide, notes below). Pictures are decoded at the size they are drawn
   (JPEG scales while decoding) and, during a deck preview, once each per
   size (a per-thread cache: backgrounds and logos repeat on every slide).
@@ -488,7 +488,7 @@ Layers, from bottom to top
   and tables; `odp_reader` places the master's and the page's shapes
   (transforms, fills, outlines, shadows, fields) and reads the notes.
   `odp_styles` also gives the page margins of a master page and the
-  labels of numbered list levels (`odp_list_label()`).
+  labels of numbered list levels (`OdpListLevel::label()`).
   `odf` keeps the `.odt` text documents as HTML (their text view);
   `odt_reader` reads them for the page view: the tree and styles of
   `odp_styles` written with `doc_writer` (`odt_reader_read()`: body, header
@@ -500,7 +500,7 @@ Layers, from bottom to top
   breaks; header and footer around the body), shared by `docx` and
   `doc_reader`. What it writes is kept as a `DocModel` (paragraphs with
   their runs and layout, tables, page breaks; `doc_writer_finish_model()`)
-  from which the text view is drawn (`doc_model_preview()`) and the pages.
+  from which the text view is drawn (`DocModel::preview()`) and the pages.
 - `doc_pages` — the page view of `.docx`, `.doc` and `.odt`: a `DocModel`
   laid out with Pango on pages of a `DocPageSetup` (size and margins in
   points; header and footer distances), drawn with cairo into pixels like

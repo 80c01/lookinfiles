@@ -9,7 +9,6 @@ use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
 use gtk4::prelude::PixbufLoaderExt;
 use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
-use lookin::office::slide_render::{slide_deck_preview, slide_render_pixels, slide_render_png};
 use lookin::preview::preview_doc::PreviewImage;
 
 pub const SUITE: Suite = Suite {
@@ -45,7 +44,7 @@ fn paragraph(text: &[u8], size: Option<f64>, color: Option<u32>) -> SlideParagra
 }
 
 fn render_png(deck: &SlideDeck, slide: &Slide, width: i32) -> Vec<u8> {
-    slide_render_png(deck, slide, width).expect("a PNG")
+    deck.render_png(slide, width).expect("a PNG")
 }
 
 /// Colour of a pixel of a PNG
@@ -190,7 +189,7 @@ fn table() {
 }
 
 fn deck_preview(deck: &SlideDeck, title: &str, subtitle: Option<&str>, max_drawn: u32, zoom: f64) -> Doc {
-    Doc::from(slide_deck_preview(deck, title.as_bytes(), subtitle.map(str::as_bytes), max_drawn, zoom))
+    Doc::from(deck.preview(title.as_bytes(), subtitle.map(str::as_bytes), max_drawn, zoom))
 }
 
 fn images(doc: &Doc) -> &[PreviewImage] {
@@ -294,11 +293,11 @@ fn pixels() {
     slide.shapes.push(low);
     deck.slides.push(slide);
     let slide = &deck.slides[0];
-    let px = slide_render_pixels(&deck, slide, 5).unwrap();
+    let px = deck.render_pixels(slide, 5).unwrap();
     assert_eq!((px.width, px.height), (16, 8));
-    let px = slide_render_pixels(&deck, slide, 9000).unwrap();
+    let px = deck.render_pixels(slide, 9000).unwrap();
     assert_eq!((px.width, px.height), (4096, 2048));
-    let px = slide_render_pixels(&deck, slide, 200).unwrap();
+    let px = deck.render_pixels(slide, 200).unwrap();
     let (w, h, stride) = (px.width, px.height, px.stride);
     assert_eq!(h, 100);
     assert!(stride >= 4 * w);

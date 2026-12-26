@@ -220,47 +220,49 @@ pub(crate) struct Look {
     pub(crate) font: i32,  // index in the font collection, -1
 }
 
-pub(crate) fn apply_pf(l: &mut Look, pf: &Pf) {
-    let m = pf.masks;
-    if m & 0x01 != 0 {
-        l.bullet = pf.bullet_flags & 1 != 0;
+impl Look {
+    pub(crate) fn apply_pf(&mut self, pf: &Pf) {
+        let m = pf.masks;
+        if m & 0x01 != 0 {
+            self.bullet = pf.bullet_flags & 1 != 0;
+        }
+        if m & 0x80 != 0 && pf.bullet_char != 0 {
+            self.bullet_char = pf.bullet_char;
+        }
+        if m & 0x04 != 0 && pf.bullet_flags & 4 != 0 && m & 0x20 != 0 {
+            self.bullet_color = pf.bullet_color;
+        }
+        if m & 0x800 != 0 {
+            self.align = pf.align as u32;
+        }
+        if m & 0x100 != 0 {
+            self.left = pf.left as f64 / MASTER_PER_PT;
+        }
+        if m & 0x400 != 0 {
+            self.indent = pf.indent as f64 / MASTER_PER_PT;
+        }
     }
-    if m & 0x80 != 0 && pf.bullet_char != 0 {
-        l.bullet_char = pf.bullet_char;
-    }
-    if m & 0x04 != 0 && pf.bullet_flags & 4 != 0 && m & 0x20 != 0 {
-        l.bullet_color = pf.bullet_color;
-    }
-    if m & 0x800 != 0 {
-        l.align = pf.align as u32;
-    }
-    if m & 0x100 != 0 {
-        l.left = pf.left as f64 / MASTER_PER_PT;
-    }
-    if m & 0x400 != 0 {
-        l.indent = pf.indent as f64 / MASTER_PER_PT;
-    }
-}
 
-pub(crate) fn apply_cf(l: &mut Look, cf: &Cf) {
-    let m = cf.masks;
-    if m & 0x01 != 0 {
-        l.bold = cf.style & 0x01 != 0;
-    }
-    if m & 0x02 != 0 {
-        l.italic = cf.style & 0x02 != 0;
-    }
-    if m & 0x04 != 0 {
-        l.underline = cf.style & 0x04 != 0;
-    }
-    if m & 0x20000 != 0 && cf.size > 0 {
-        l.size = cf.size as f64;
-    }
-    if m & 0x40000 != 0 {
-        l.color = cf.color | 0x8000_0000; // high bit: set
-    }
-    if m & 0x10000 != 0 {
-        l.font = cf.font as i32;
+    pub(crate) fn apply_cf(&mut self, cf: &Cf) {
+        let m = cf.masks;
+        if m & 0x01 != 0 {
+            self.bold = cf.style & 0x01 != 0;
+        }
+        if m & 0x02 != 0 {
+            self.italic = cf.style & 0x02 != 0;
+        }
+        if m & 0x04 != 0 {
+            self.underline = cf.style & 0x04 != 0;
+        }
+        if m & 0x20000 != 0 && cf.size > 0 {
+            self.size = cf.size as f64;
+        }
+        if m & 0x40000 != 0 {
+            self.color = cf.color | 0x8000_0000; // high bit: set
+        }
+        if m & 0x10000 != 0 {
+            self.font = cf.font as i32;
+        }
     }
 }
 
@@ -345,8 +347,8 @@ pub(crate) fn read_master_style(styles: &mut [[Look; LEVELS]; TEXT_TYPES], inst:
         if l > 0 {
             styles[inst][l] = styles[inst][l - 1];
         }
-        apply_pf(&mut styles[inst][l], &pf);
-        apply_cf(&mut styles[inst][l], &cf);
+        styles[inst][l].apply_pf(&pf);
+        styles[inst][l].apply_cf(&cf);
     }
     if !done {
         return;

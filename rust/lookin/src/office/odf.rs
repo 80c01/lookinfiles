@@ -20,10 +20,6 @@ const STYLE_STRIKE: u32 = 1 << 3;
 const STYLE_BOLD_SET: u32 = 1 << 4;
 const STYLE_ITALIC_SET: u32 = 1 << 5;
 
-fn escape(text: &[u8]) -> Vec<u8> {
-    glib::markup_escape(text)
-}
-
 /// atoi() of glibc: (int)strtol(s, NULL, 10)
 fn atoi(s: &[u8]) -> i32 {
     let s = &s[s.iter().take_while(|&&c| glib::c_isspace(c)).count()..];
@@ -38,11 +34,6 @@ fn atoi(s: &[u8]) -> i32 {
         v = if neg { v.saturating_mul(10).saturating_sub(d) } else { v.saturating_mul(10).saturating_add(d) };
     }
     v as i32
-}
-
-/// The attribute whose local name is name
-fn attr<'a>(attrs: &[(&'a [u8], &'a [u8])], name: &[u8]) -> Option<&'a [u8]> {
-    xml_attr(attrs, name)
 }
 
 // --- Styles ---
@@ -84,43 +75,44 @@ impl StylesParse {
         let p = self;
         match name {
             b"style:style" => {
-                let Some(sname) = attr(attrs, b"name") else { return };
-                let mut heading = attr(attrs, b"default-outline-level").map_or(0, atoi);
+                let Some(sname) = xml_attr(attrs, b"name") else { return };
+                let mut heading = xml_attr(attrs, b"default-outline-level").map_or(0, atoi);
                 // Built-in names: "Title", "Subtitle", "Heading_20_1"
                 if sname == b"Title" {
                     heading = 1;
                 } else if sname == b"Subtitle" {
                     heading = 2;
                 }
-                let s = OdfStyle { flags: 0, parent: attr(attrs, b"parent-style-name").map(<[u8]>::to_vec), heading };
+                let s =
+                    OdfStyle { flags: 0, parent: xml_attr(attrs, b"parent-style-name").map(<[u8]>::to_vec), heading };
                 p.styles.insert(sname.to_vec(), s);
                 p.current = Some(sname.to_vec());
             }
             b"style:text-properties" => {
                 let Some(cur) = p.current.as_ref().and_then(|c| p.styles.get_mut(c)) else { return };
-                if let Some(weight) = attr(attrs, b"font-weight") {
+                if let Some(weight) = xml_attr(attrs, b"font-weight") {
                     cur.flags |= STYLE_BOLD_SET;
                     if weight == b"bold" || atoi(weight) >= 600 {
                         cur.flags |= STYLE_BOLD;
                     }
                 }
-                if let Some(style) = attr(attrs, b"font-style") {
+                if let Some(style) = xml_attr(attrs, b"font-style") {
                     cur.flags |= STYLE_ITALIC_SET;
                     if style == b"italic" || style == b"oblique" {
                         cur.flags |= STYLE_ITALIC;
                     }
                 }
-                if attr(attrs, b"text-underline-style").is_some_and(|u| u != b"none") {
+                if xml_attr(attrs, b"text-underline-style").is_some_and(|u| u != b"none") {
                     cur.flags |= STYLE_UNDERLINE;
                 }
-                if attr(attrs, b"text-line-through-style").is_some_and(|s| s != b"none") {
+                if xml_attr(attrs, b"text-line-through-style").is_some_and(|s| s != b"none") {
                     cur.flags |= STYLE_STRIKE;
                 }
             }
-            b"text:list-style" => p.current_list = attr(attrs, b"name").map(<[u8]>::to_vec),
+            b"text:list-style" => p.current_list = xml_attr(attrs, b"name").map(<[u8]>::to_vec),
             b"text:list-level-style-number" => {
                 if let Some(list) = &p.current_list {
-                    let level = attr(attrs, b"level");
+                    let level = xml_attr(attrs, b"level");
                     if level.is_none_or(|l| l == b"1") {
                         p.numbered.insert(list.clone());
                     }
@@ -255,7 +247,7 @@ impl MarkupHandler for BodyParse<'_> {
         if b.skip > 0 || b.truncated || !element.starts_with(b"text:") {
             return MarkupFlow::Go;
         }
-        b.out.extend(escape(text));
+        b.out.extend(glib::markup_escape(text));
         b.text_len += text.len();
         if b.text_len > b.max_text {
             b.truncated = true;
@@ -288,9 +280,9 @@ impl BodyParse<'_> {
             b.skip = 1;
             return;
         }
-        let style = attr(attrs, b"style-name");
+        let style = xml_attr(attrs, b"style-name");
         match name {
-            b"text:h" => b.heading(attr(attrs, b"outline-level").map_or(1, atoi)),
+            b"text:h" => b.heading(xml_attr(attrs, b"outline-level").map_or(1, atoi)),
             b"text:p" => {
                 let mut heading = 0;
                 let flags = resolve_flags(&b.styles.styles, style, Some(&mut heading));
@@ -311,9 +303,9 @@ impl BodyParse<'_> {
                 b.closers.push(closer);
             }
             b"text:a" => {
-                let href = attr(attrs, b"href").unwrap_or_default();
+                let href = xml_attr(attrs, b"href").unwrap_or_default();
                 b.out.extend_from_slice(b"<a href=\"");
-                b.out.extend(escape(href));
+                b.out.extend(glib::markup_escape(href));
                 b.out.extend_from_slice(b"\">");
                 b.push(b"</a>");
             }
@@ -353,11 +345,11 @@ impl BodyParse<'_> {
                 b.cell_depth += 1;
             }
             b"draw:image" => {
-                b.append_image(attr(attrs, b"href"));
+                b.append_image(xml_attr(attrs, b"href"));
                 b.push(b"");
             }
             b"text:s" => {
-                let n = attr(attrs, b"c").map_or(1, |c| atoi(c).min(100));
+                let n = xml_attr(attrs, b"c").map_or(1, |c| atoi(c).min(100));
                 for _ in 0..n {
                     b.out.extend_from_slice(b"&#160;");
                 }
@@ -470,12 +462,12 @@ pub fn odf_file_to_html(path: &[u8], max_text: usize) -> Result<Vec<u8>, ::glib:
     let creator = glib::strip(glib::until_nul(&m.creator));
     if !title.is_empty() {
         doc.extend_from_slice(b"<title>");
-        doc.extend(escape(title));
+        doc.extend(glib::markup_escape(title));
         doc.extend_from_slice(b"</title>");
     }
     if !creator.is_empty() {
         doc.extend_from_slice(b"<meta name=\"author\" content=\"");
-        doc.extend(escape(creator));
+        doc.extend(glib::markup_escape(creator));
         doc.extend_from_slice(b"\">");
     }
     doc.extend_from_slice(b"</head><body>\n");

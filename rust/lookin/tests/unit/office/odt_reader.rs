@@ -3,7 +3,7 @@
 use crate::support::preview_doc::Doc;
 use crate::support::Suite;
 use lookin::formats::zip_reader::ZipReader;
-use lookin::office::doc_writer::{doc_model_preview, DocBlock, DocModel, DocParagraph, DocSeg};
+use lookin::office::doc_writer::{DocBlock, DocModel, DocParagraph, DocSeg};
 use lookin::office::odt_reader::{odt_file_pages, odt_reader_pages, odt_reader_read, OdtDocument};
 
 pub const SUITE: Suite = Suite {
@@ -114,7 +114,7 @@ fn read() {
     assert!(has_picture(odt.body()));
 
     // The text view of the model has it all
-    let text = Doc::from(doc_model_preview(&o.body));
+    let text = Doc::from(o.body.preview());
     assert!(text.text().contains("Quarterly report"));
     assert!(text.text().contains("Quarter"));
 }

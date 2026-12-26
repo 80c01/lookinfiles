@@ -11,9 +11,9 @@ use crate::gettext::tr;
 use crate::glib;
 use crate::office::ole_reader::OleReader;
 use crate::office::ppt_text::{
-    apply_cf, apply_pf, atom_chars, default_styles, parse_cf, parse_pf, read_master_style, rec_at, records, style_type,
-    u16_at, u32_at, unichar_utf8, CRun, Cf, Look, PRun, Pf, LEVELS, MASTER_PER_PT, RT_TEXT_BYTES, RT_TEXT_CHARS,
-    TEXT_TYPES, TT_CENTER_TITLE, TT_OTHER, TT_TITLE,
+    atom_chars, default_styles, parse_cf, parse_pf, read_master_style, rec_at, records, style_type, u16_at, u32_at,
+    unichar_utf8, CRun, Cf, Look, PRun, Pf, LEVELS, MASTER_PER_PT, RT_TEXT_BYTES, RT_TEXT_CHARS, TEXT_TYPES,
+    TT_CENTER_TITLE, TT_OTHER, TT_TITLE,
 };
 use crate::office::slide_render::Anchor;
 use crate::office::slide_render::Geom;
@@ -415,7 +415,7 @@ impl DrawCtx<'_, '_> {
             let level = pr.map_or(0, |r| (r.level as usize).min(LEVELS - 1));
             let mut look = ppt.styles[ty][level];
             if let Some(pr) = pr {
-                apply_pf(&mut look, &pr.pf);
+                look.apply_pf(&pr.pf);
             }
             let mut para = SlideParagraph::new();
             para.align = match look.align {
@@ -440,7 +440,7 @@ impl DrawCtx<'_, '_> {
                 }
                 let mut rl = look;
                 if let Some(cr) = cruns.get(ci) {
-                    apply_cf(&mut rl, &cr.cf);
+                    rl.apply_cf(&cr.cf);
                 }
                 let mut text = Vec::new();
                 for &c in &b.chars[k..seg_end] {
@@ -494,6 +494,59 @@ enum Shape {
 }
 
 impl DrawCtx<'_, '_> {
+    /// The rotation, the fill, the outline, the picture and the insets of a
+    /// shape of type ty from its properties
+    fn apply_props(&self, s: &mut SlideShape, ty: u32, placeholder: bool, props: &[Option<u32>; PROPS]) {
+        if let Some(v) = props[0x0004] {
+            s.rotation = v as i32 as f64 / 65536.0;
+        }
+        let val = |id: usize| props[id].unwrap_or(0);
+        // Fill and outline: explicit ones; autoshapes default to the spec's
+        let autoshape = ty != 0 && ty != 75 && ty != 202 && !placeholder && s.geometry != Geom::Line;
+        let (fb, lb) = (val(0x01BF), val(0x01FF));
+        let mut filled = if props[0x01BF].is_some() && fb & 0x100000 != 0 {
+            fb & 0x10 != 0
+        } else {
+            props[0x0181].is_some() || autoshape
+        };
+        let mut lined = if props[0x01FF].is_some() && lb & 0x80000 != 0 {
+            lb & 0x08 != 0
+        } else {
+            props[0x01C0].is_some() || autoshape || s.geometry == Geom::Line
+        };
+        // LibreOffice writes its default drawing style on the text boxes it
+        // exports and does not show it: not drawn either
+        if ty == 202 && val(0x0181) == 0x00CF9F72 && val(0x01C0) == 0x00A46534 {
+            filled = false;
+            lined = false;
+        }
+        if filled {
+            s.fill = self.art_color(props[0x0181].unwrap_or(0x00FF_FFFF), 0xFF_FFFF);
+            let ft = val(0x0180);
+            if (4..=7).contains(&ft) {
+                s.fill_end = self.art_color(props[0x0183].unwrap_or(0x00FF_FFFF), 0xFF_FFFF);
+                s.gradient_angle = 90.0;
+            }
+        }
+        if lined {
+            s.line = self.art_color(props[0x01C0].unwrap_or(0), 0);
+            s.line_width = props[0x01CB].unwrap_or(9525) as f64 / EMU_PER_PT;
+        }
+        if let Some(v) = props[0x0104] {
+            s.picture = self.ppt.picture(v);
+        }
+        s.inset_left = props[0x0081].unwrap_or(91440) as f64 / EMU_PER_PT;
+        s.inset_top = props[0x0082].unwrap_or(45720) as f64 / EMU_PER_PT;
+        s.inset_right = props[0x0083].unwrap_or(91440) as f64 / EMU_PER_PT;
+        s.inset_bottom = props[0x0084].unwrap_or(45720) as f64 / EMU_PER_PT;
+        s.anchor = match val(0x0087) {
+            1 | 4 | 7 => Anchor::Middle,
+            2 | 5 | 8 => Anchor::Bottom,
+            _ => Anchor::Top,
+        };
+        s.no_wrap = props[0x0085] == Some(2);
+    }
+
     /// One SpContainer: a shape on the slide (group: the first shape of a
     /// nested group, whose box maps the group's child space)
     fn read_shape(&mut self, mut p: usize, end: usize, xf: &Xform, group: bool) -> Shape {
@@ -590,54 +643,7 @@ impl DrawCtx<'_, '_> {
         s.geometry = art_geometry(ty);
         s.flip_h = flags & 0x40 != 0;
         s.flip_v = flags & 0x80 != 0;
-        if let Some(v) = props[0x0004] {
-            s.rotation = v as i32 as f64 / 65536.0;
-        }
-        let val = |id: usize| props[id].unwrap_or(0);
-        // Fill and outline: explicit ones; autoshapes default to the spec's
-        let autoshape = ty != 0 && ty != 75 && ty != 202 && !placeholder && s.geometry != Geom::Line;
-        let (fb, lb) = (val(0x01BF), val(0x01FF));
-        let mut filled = if props[0x01BF].is_some() && fb & 0x100000 != 0 {
-            fb & 0x10 != 0
-        } else {
-            props[0x0181].is_some() || autoshape
-        };
-        let mut lined = if props[0x01FF].is_some() && lb & 0x80000 != 0 {
-            lb & 0x08 != 0
-        } else {
-            props[0x01C0].is_some() || autoshape || s.geometry == Geom::Line
-        };
-        // LibreOffice writes its default drawing style on the text boxes it
-        // exports and does not show it: not drawn either
-        if ty == 202 && val(0x0181) == 0x00CF9F72 && val(0x01C0) == 0x00A46534 {
-            filled = false;
-            lined = false;
-        }
-        if filled {
-            s.fill = self.art_color(props[0x0181].unwrap_or(0x00FF_FFFF), 0xFF_FFFF);
-            let ft = val(0x0180);
-            if (4..=7).contains(&ft) {
-                s.fill_end = self.art_color(props[0x0183].unwrap_or(0x00FF_FFFF), 0xFF_FFFF);
-                s.gradient_angle = 90.0;
-            }
-        }
-        if lined {
-            s.line = self.art_color(props[0x01C0].unwrap_or(0), 0);
-            s.line_width = props[0x01CB].unwrap_or(9525) as f64 / EMU_PER_PT;
-        }
-        if let Some(v) = props[0x0104] {
-            s.picture = ppt.picture(v);
-        }
-        s.inset_left = props[0x0081].unwrap_or(91440) as f64 / EMU_PER_PT;
-        s.inset_top = props[0x0082].unwrap_or(45720) as f64 / EMU_PER_PT;
-        s.inset_right = props[0x0083].unwrap_or(91440) as f64 / EMU_PER_PT;
-        s.inset_bottom = props[0x0084].unwrap_or(45720) as f64 / EMU_PER_PT;
-        s.anchor = match val(0x0087) {
-            1 | 4 | 7 => Anchor::Middle,
-            2 | 5 | 8 => Anchor::Bottom,
-            _ => Anchor::Top,
-        };
-        s.no_wrap = props[0x0085] == Some(2);
+        self.apply_props(&mut s, ty, placeholder, &props);
         let block = match text {
             Some(Err(())) => Some(&own),
             Some(Ok(i)) => self.blocks.map(|b| &b[i]),
@@ -743,27 +749,29 @@ fn read_slide_header(d: &[u8], p: usize, end: usize, scheme: &mut [u32; 8]) -> (
     (flags, has_scheme)
 }
 
-fn notes_text(ppt: &Ppt, p: usize, end: usize, scheme: &[u32; 8]) -> Option<Vec<u8>> {
-    let mut c = DrawCtx {
-        ppt,
-        scheme: *scheme,
-        blocks: None,
-        slide: Slide::new(),
-        background_found: false,
-        master_background: false,
-    };
-    c.read_drawing(p, end);
-    let mut out: Vec<u8> = Vec::new();
-    for s in &c.slide.shapes {
-        let t = s.text();
-        if !t.is_empty() && t != b"*" {
-            if !out.is_empty() {
-                out.push(b'\n');
+impl Ppt<'_> {
+    fn notes_text(&self, p: usize, end: usize, scheme: &[u32; 8]) -> Option<Vec<u8>> {
+        let mut c = DrawCtx {
+            ppt: self,
+            scheme: *scheme,
+            blocks: None,
+            slide: Slide::new(),
+            background_found: false,
+            master_background: false,
+        };
+        c.read_drawing(p, end);
+        let mut out: Vec<u8> = Vec::new();
+        for s in &c.slide.shapes {
+            let t = s.text();
+            if !t.is_empty() && t != b"*" {
+                if !out.is_empty() {
+                    out.push(b'\n');
+                }
+                out.extend_from_slice(&t);
             }
-            out.extend_from_slice(&t);
         }
+        (!out.is_empty()).then_some(out)
     }
-    (!out.is_empty()).then_some(out)
 }
 
 fn container_end(d: &[u8], off: usize, ty: u32) -> usize {
@@ -780,163 +788,173 @@ pub struct PptReadError {
     pub encrypted: bool, // it needs its password
 }
 
-/// The slides of the PowerPoint document of a compound file
-pub fn ppt_reader_read(ole: &mut OleReader) -> Result<SlideDeck, PptReadError> {
-    let failed = |error, encrypted| PptReadError { error, encrypted };
-    let stream = ole.read(b"PowerPoint Document", PPT_MAX_STREAM).map_err(|e| failed(e, false))?;
-    let d = &stream[..];
-    let mut ppt = Ppt {
-        d,
-        encrypted: false,
-        width: 720.0,
-        height: 540.0,
-        fonts: Vec::new(),
-        master_scheme: [0xFFFFFF, 0x000000, 0x808080, 0x000000, 0xBBE0E3, 0x333399, 0x009999, 0x99CC00],
-        styles: default_styles(),
-        persist: HashMap::new(),
-        slide_refs: Vec::new(),
-        slide_texts: Vec::new(),
-        notes_refs: Vec::new(),
-        master_offset: 0,
-        slide_offsets: Vec::new(),
-        notes_offsets: Vec::new(),
-        blip_offsets: Vec::new(),
-        pictures: None,
-    };
+impl OleReader {
+    /// The slides of the PowerPoint document of a compound file
+    pub fn read_ppt(&mut self) -> Result<SlideDeck, PptReadError> {
+        let failed = |error, encrypted| PptReadError { error, encrypted };
+        let stream = self.read(b"PowerPoint Document", PPT_MAX_STREAM).map_err(|e| failed(e, false))?;
+        let d = &stream[..];
+        let mut ppt = Ppt {
+            d,
+            encrypted: false,
+            width: 720.0,
+            height: 540.0,
+            fonts: Vec::new(),
+            master_scheme: [0xFFFFFF, 0x000000, 0x808080, 0x000000, 0xBBE0E3, 0x333399, 0x009999, 0x99CC00],
+            styles: default_styles(),
+            persist: HashMap::new(),
+            slide_refs: Vec::new(),
+            slide_texts: Vec::new(),
+            notes_refs: Vec::new(),
+            master_offset: 0,
+            slide_offsets: Vec::new(),
+            notes_offsets: Vec::new(),
+            blip_offsets: Vec::new(),
+            pictures: None,
+        };
 
-    // Top-level containers in stream order
-    let mut p = 0usize;
-    let mut any = false;
-    while let Some(r) = rec_at(d, p, d.len()) {
-        any = true;
-        if r.ty == RT_DOCUMENT {
-            ppt.read_document(r.body, r.body + r.len);
-        } else if r.ty == RT_MAIN_MASTER && ppt.master_offset == 0 {
-            ppt.master_offset = p;
-            for k in records(d, r.body, r.body + r.len) {
-                if k.ty == RT_TX_MASTER_STYLE {
-                    read_master_style(&mut ppt.styles, k.inst, &d[k.body..k.body + k.len]);
+        // Top-level containers in stream order
+        let mut p = 0usize;
+        let mut any = false;
+        while let Some(r) = rec_at(d, p, d.len()) {
+            any = true;
+            if r.ty == RT_DOCUMENT {
+                ppt.read_document(r.body, r.body + r.len);
+            } else if r.ty == RT_MAIN_MASTER && ppt.master_offset == 0 {
+                ppt.master_offset = p;
+                for k in records(d, r.body, r.body + r.len) {
+                    if k.ty == RT_TX_MASTER_STYLE {
+                        read_master_style(&mut ppt.styles, k.inst, &d[k.body..k.body + k.len]);
+                    }
+                    if k.ty == RT_COLOR_SCHEME && k.inst == 1 && k.len >= 32 {
+                        read_scheme(&d[k.body..k.body + k.len], &mut ppt.master_scheme);
+                    }
                 }
-                if k.ty == RT_COLOR_SCHEME && k.inst == 1 && k.len >= 32 {
-                    read_scheme(&d[k.body..k.body + k.len], &mut ppt.master_scheme);
-                }
+            } else if r.ty == RT_SLIDE {
+                ppt.slide_offsets.push(p);
+            } else if r.ty == RT_NOTES && !ppt.slide_offsets.is_empty() {
+                ppt.notes_offsets.push(p);
+            } else if r.ty == RT_DOCUMENT_ENCRYPTION {
+                ppt.encrypted = true;
             }
-        } else if r.ty == RT_SLIDE {
-            ppt.slide_offsets.push(p);
-        } else if r.ty == RT_NOTES && !ppt.slide_offsets.is_empty() {
-            ppt.notes_offsets.push(p);
-        } else if r.ty == RT_DOCUMENT_ENCRYPTION {
-            ppt.encrypted = true;
+            p = r.body + r.len;
         }
-        p = r.body + r.len;
-    }
-    ppt.read_persist(ole);
-    if ole.has(b"Pictures") {
-        ppt.pictures = ole.read(b"Pictures", PICTURES_MAX_STREAM).ok();
-    }
+        ppt.read_persist(self);
+        if self.has(b"Pictures") {
+            ppt.pictures = self.read(b"Pictures", PICTURES_MAX_STREAM).ok();
+        }
 
-    if ppt.encrypted {
-        let error =
-            glib::io_error(::gio::IOErrorEnum::PermissionDenied, tr("the presentation is encrypted").as_bytes());
-        return Err(failed(error, true));
+        if ppt.encrypted {
+            let error =
+                glib::io_error(::gio::IOErrorEnum::PermissionDenied, tr("the presentation is encrypted").as_bytes());
+            return Err(failed(error, true));
+        }
+        if !any {
+            return Err(failed(
+                glib::io_error(::gio::IOErrorEnum::InvalidData, tr("no presentation records").as_bytes()),
+                false,
+            ));
+        }
+        Ok(ppt.read_slides())
     }
-    if !any {
-        return Err(failed(
-            glib::io_error(::gio::IOErrorEnum::InvalidData, tr("no presentation records").as_bytes()),
-            false,
-        ));
-    }
-    Ok(read_slides(&ppt))
 }
 
-/// The deck: slides through the persist directory, else in stream order
-fn read_slides(ppt: &Ppt) -> SlideDeck {
-    let d = ppt.d;
-    let mut deck = SlideDeck::new(ppt.width, ppt.height);
-    deck.font = ppt.fonts.first().map(|f| glib::until_nul(f).to_vec());
-    let n = if !ppt.slide_refs.is_empty() { ppt.slide_refs.len() } else { ppt.slide_offsets.len() };
-    for i in 0..n {
-        let mut off = 0;
-        if !ppt.slide_refs.is_empty() {
-            off = ppt.persist.get(&ppt.slide_refs[i]).copied().unwrap_or(0);
-        }
-        let mut end = if off != 0 { container_end(d, off, RT_SLIDE) } else { 0 };
-        if end == 0 && i < ppt.slide_offsets.len() {
-            off = ppt.slide_offsets[i];
-            end = container_end(d, off, RT_SLIDE);
-        }
-        let mut slide = Slide::new();
-        let mut scheme = ppt.master_scheme;
-        let (mut flags, mut own_scheme) = (0x07u16, false);
-        if end != 0 {
-            (flags, own_scheme) = read_slide_header(d, off + 8, end, &mut scheme);
-        }
-        if !own_scheme || flags & 0x02 != 0 {
-            scheme = ppt.master_scheme;
-        }
-        slide.background = scheme[0];
-        let blocks = ppt.slide_texts.get(i).map(|b| b.as_slice());
-        // Master background and shapes under the slide's
-        let mend = if ppt.master_offset != 0 { container_end(d, ppt.master_offset, RT_MAIN_MASTER) } else { 0 };
-        if mend != 0 {
-            let mut mc = DrawCtx {
-                ppt,
-                scheme,
-                blocks: None,
-                slide: Slide::new(),
-                background_found: false,
-                master_background: false,
-            };
-            mc.read_drawing(ppt.master_offset + 8, mend);
-            let master = mc.slide;
-            if mc.background_found {
-                slide.background = master.background;
-                slide.background_end = master.background_end;
-                if master.background_picture.is_some() {
-                    slide.background_picture = master.background_picture;
+impl Ppt<'_> {
+    /// The deck: slides through the persist directory, else in stream order
+    fn read_slides(&self) -> SlideDeck {
+        let d = self.d;
+        let mut deck = SlideDeck::new(self.width, self.height);
+        deck.font = self.fonts.first().map(|f| glib::until_nul(f).to_vec());
+        let n = if !self.slide_refs.is_empty() { self.slide_refs.len() } else { self.slide_offsets.len() };
+        for i in 0..n {
+            let mut off = 0;
+            if !self.slide_refs.is_empty() {
+                off = self.persist.get(&self.slide_refs[i]).copied().unwrap_or(0);
+            }
+            let mut end = if off != 0 { container_end(d, off, RT_SLIDE) } else { 0 };
+            if end == 0 && i < self.slide_offsets.len() {
+                off = self.slide_offsets[i];
+                end = container_end(d, off, RT_SLIDE);
+            }
+            let mut slide = Slide::new();
+            let mut scheme = self.master_scheme;
+            let (mut flags, mut own_scheme) = (0x07u16, false);
+            if end != 0 {
+                (flags, own_scheme) = read_slide_header(d, off + 8, end, &mut scheme);
+            }
+            if !own_scheme || flags & 0x02 != 0 {
+                scheme = self.master_scheme;
+            }
+            slide.background = scheme[0];
+            let blocks = self.slide_texts.get(i).map(|b| b.as_slice());
+            // Master background and shapes under the slide's
+            let mend = if self.master_offset != 0 { container_end(d, self.master_offset, RT_MAIN_MASTER) } else { 0 };
+            if mend != 0 {
+                let mut mc = DrawCtx {
+                    ppt: self,
+                    scheme,
+                    blocks: None,
+                    slide: Slide::new(),
+                    background_found: false,
+                    master_background: false,
+                };
+                mc.read_drawing(self.master_offset + 8, mend);
+                let master = mc.slide;
+                if mc.background_found {
+                    slide.background = master.background;
+                    slide.background_end = master.background_end;
+                    if master.background_picture.is_some() {
+                        slide.background_picture = master.background_picture;
+                    }
+                }
+                if flags & 0x01 != 0 {
+                    // Master objects: not the placeholder prompts (their text)
+                    slide.shapes.extend(master.shapes.into_iter().filter(|s| s.paragraphs.is_empty()));
                 }
             }
-            if flags & 0x01 != 0 {
-                // Master objects: not the placeholder prompts (their text)
-                slide.shapes.extend(master.shapes.into_iter().filter(|s| s.paragraphs.is_empty()));
+            let drawn = slide.shapes.len();
+            let mut c = DrawCtx {
+                ppt: self,
+                scheme,
+                blocks,
+                slide,
+                background_found: false,
+                master_background: flags & 0x04 != 0,
+            };
+            if end != 0 {
+                c.read_drawing(off + 8, end);
             }
-        }
-        let drawn = slide.shapes.len();
-        let mut c =
-            DrawCtx { ppt, scheme, blocks, slide, background_found: false, master_background: flags & 0x04 != 0 };
-        if end != 0 {
-            c.read_drawing(off + 8, end);
-        }
-        let has_text = c.slide.shapes[drawn..].iter().any(|s| !s.paragraphs.is_empty());
-        if let Some(blocks) = blocks.filter(|_| !has_text) {
-            c.add_default_text(blocks, deck.width, deck.height);
-        }
-        let mut slide = c.slide;
-        // Notes, in order
-        let (mut noff, mut nend) = (0, 0);
-        if i < ppt.notes_refs.len() {
-            noff = ppt.persist.get(&ppt.notes_refs[i]).copied().unwrap_or(0);
-            nend = if noff != 0 { container_end(d, noff, RT_NOTES) } else { 0 };
-        }
-        if nend == 0 && i < ppt.notes_offsets.len() {
-            noff = ppt.notes_offsets[i];
-            nend = container_end(d, noff, RT_NOTES);
-        }
-        if nend != 0 {
-            slide.notes = notes_text(ppt, noff + 8, nend, &scheme);
-        }
-        // No title placeholder: the first text names the slide
-        for s in &slide.shapes[drawn..] {
-            if slide.title.is_some() {
-                break;
+            let has_text = c.slide.shapes[drawn..].iter().any(|s| !s.paragraphs.is_empty());
+            if let Some(blocks) = blocks.filter(|_| !has_text) {
+                c.add_default_text(blocks, deck.width, deck.height);
             }
-            let t = s.text();
-            let line = t.split(|&b| b == b'\n').next().unwrap_or(&[]);
-            if !line.is_empty() {
-                slide.title = Some(line.to_vec());
+            let mut slide = c.slide;
+            // Notes, in order
+            let (mut noff, mut nend) = (0, 0);
+            if i < self.notes_refs.len() {
+                noff = self.persist.get(&self.notes_refs[i]).copied().unwrap_or(0);
+                nend = if noff != 0 { container_end(d, noff, RT_NOTES) } else { 0 };
             }
+            if nend == 0 && i < self.notes_offsets.len() {
+                noff = self.notes_offsets[i];
+                nend = container_end(d, noff, RT_NOTES);
+            }
+            if nend != 0 {
+                slide.notes = self.notes_text(noff + 8, nend, &scheme);
+            }
+            // No title placeholder: the first text names the slide
+            for s in &slide.shapes[drawn..] {
+                if slide.title.is_some() {
+                    break;
+                }
+                let t = s.text();
+                let line = t.split(|&b| b == b'\n').next().unwrap_or(&[]);
+                if !line.is_empty() {
+                    slide.title = Some(line.to_vec());
+                }
+            }
+            deck.slides.push(slide);
         }
-        deck.slides.push(slide);
+        deck
     }
-    deck
 }

@@ -10,9 +10,8 @@ use crate::glib::{self, MarkupFlow, MarkupHandler, StrHashOrder};
 use crate::office::doc_pages::doc_pages_or_text;
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup};
 use crate::office::docx_styles::{
-    docx_numbering_label, docx_numbering_read, docx_para_property, docx_para_props_merge, docx_para_props_to_para,
-    docx_run_property, docx_run_props_merge, docx_run_props_to_run, docx_styles_para, docx_styles_read,
-    docx_styles_run, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles, ParaSet,
+    docx_numbering_read, docx_run_property, docx_styles_read, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles,
+    ParaSet,
 };
 use crate::preview::preview_doc::{symbol_text, OwnedDoc};
 
@@ -249,8 +248,8 @@ impl<'a> DocParse<'a> {
 
     /// Paragraph properties are known: a page break before it
     fn end_paragraph_properties(&mut self) {
-        let mut eff = docx_styles_para(self.styles, self.p_style.as_deref());
-        docx_para_props_merge(&mut eff, &self.p_direct);
+        let mut eff = self.styles.para_props(self.p_style.as_deref());
+        eff.merge(&self.p_direct);
         if eff.page_break_before {
             self.w.page_break();
         }
@@ -258,15 +257,14 @@ impl<'a> DocParse<'a> {
 
     fn end_paragraph(&mut self) {
         self.in_p = false;
-        let mut eff = docx_styles_para(self.styles, self.p_style.as_deref());
+        let mut eff = self.styles.para_props(self.p_style.as_deref());
         let num_id = if self.p_direct.set.contains(ParaSet::NUM) { self.p_direct.num_id } else { eff.num_id };
         let ilvl = if self.p_direct.set.contains(ParaSet::LEVEL) { self.p_direct.ilvl } else { eff.ilvl };
-        let mut label_props = docx_styles_run(self.styles, self.p_style.as_deref(), None);
-        let label =
-            if num_id > 0 { docx_numbering_label(self.num, num_id, ilvl, &mut eff, &mut label_props) } else { None };
-        docx_para_props_merge(&mut eff, &self.p_direct);
-        let para = docx_para_props_to_para(&eff);
-        let mut label_run = docx_run_props_to_run(&label_props);
+        let mut label_props = self.styles.run_props(self.p_style.as_deref(), None);
+        let label = if num_id > 0 { self.num.label(num_id, ilvl, &mut eff, &mut label_props) } else { None };
+        eff.merge(&self.p_direct);
+        let para = eff.to_para();
+        let mut label_run = label_props.to_run();
         label_run.underline = false;
         label_run.strike = false;
         self.w.end_paragraph(Some(&para), label.as_deref(), Some(&label_run));
@@ -363,8 +361,8 @@ impl<'a> DocParse<'a> {
     /// Properties of the current run, with the styles
     fn run_props(&mut self) -> &DocxRunProps {
         if !self.r_eff_valid {
-            self.r_eff = docx_styles_run(self.styles, self.p_style.as_deref(), self.r_style.as_deref());
-            docx_run_props_merge(&mut self.r_eff, &self.r_direct);
+            self.r_eff = self.styles.run_props(self.p_style.as_deref(), self.r_style.as_deref());
+            self.r_eff.merge(&self.r_direct);
             self.r_eff_valid = true;
         }
         &self.r_eff
@@ -376,7 +374,7 @@ impl<'a> DocParse<'a> {
         if p.hidden {
             return MarkupFlow::Go;
         }
-        let mut run = docx_run_props_to_run(p);
+        let mut run = p.to_run();
         self.start_pending_cell();
         run.link = self.link;
         if math {
@@ -506,7 +504,7 @@ impl MarkupHandler for DocParse<'_> {
             } else if name == b"w:rPr" {
                 d.ppr_skip = 1; // the paragraph mark
             } else {
-                docx_para_property(&mut d.p_direct, name, attrs);
+                d.p_direct.set_property(name, attrs);
             }
         } else if name == b"w:r" {
             d.start_run();
@@ -719,7 +717,7 @@ pub fn docx_to_preview(
     let mut num = docx_numbering_read(zip, Some(&numbering_part), Some(&styles));
 
     // The size and font of normal text: the preview's own size
-    let normal = docx_styles_run(&styles, None, None);
+    let normal = styles.run_props(None, None);
     let size = if normal.size > 0.0 { normal.size } else { 10.0 };
 
     let w = DocBuilder::new(normal.font.as_deref(), size);

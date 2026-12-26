@@ -6,8 +6,7 @@ use crate::support::{cstr, Suite};
 use lookin::formats::zip_reader::ZipReader;
 use lookin::office::docx::{docx_file_preview, docx_is_document, docx_to_preview};
 use lookin::office::docx_styles::{
-    docx_numbering_label, docx_numbering_read, docx_para_property, docx_run_property, docx_styles_para,
-    docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, DocxStyles, RunSet,
+    docx_numbering_read, docx_run_property, docx_styles_read, DocxParaProps, DocxRunProps, DocxStyles, RunSet,
 };
 use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::PreviewStyle;
@@ -632,11 +631,11 @@ fn styles_zip(styles: Option<&str>, theme: Option<&str>, numbering: Option<&str>
 }
 
 fn styles_run(st: &DocxStyles, para: Option<&str>, run: Option<&str>) -> DocxRunProps {
-    docx_styles_run(st, para.map(str::as_bytes), run.map(str::as_bytes))
+    st.run_props(para.map(str::as_bytes), run.map(str::as_bytes))
 }
 
 fn styles_para(st: &DocxStyles, para: &str) -> DocxParaProps {
-    docx_styles_para(st, Some(para.as_bytes()))
+    st.para_props(Some(para.as_bytes()))
 }
 
 fn font(r: &DocxRunProps) -> Option<&str> {
@@ -648,7 +647,7 @@ fn props<'a>(pairs: &'a [(&'a str, &'a str)]) -> Vec<(&'a [u8], &'a [u8])> {
 }
 
 fn para_property(pp: &mut DocxParaProps, name: &str, attrs: &[(&str, &str)]) -> bool {
-    docx_para_property(pp, name.as_bytes(), &props(attrs))
+    pp.set_property(name.as_bytes(), &props(attrs))
 }
 
 fn run_property(rp: &mut DocxRunProps, name: &str, attrs: &[(&str, &str)]) -> bool {
@@ -779,7 +778,7 @@ fn numbering_api() {
     for (i, &(id, lvl, label)) in items.iter().enumerate() {
         let mut p = DocxParaProps::default();
         let mut r = DocxRunProps::default();
-        let got = docx_numbering_label(&mut num, id, lvl, &mut p, &mut r).map(|l| String::from_utf8(l).expect("UTF-8"));
+        let got = num.label(id, lvl, &mut p, &mut r).map(|l| String::from_utf8(l).expect("UTF-8"));
         assert_eq!(got.as_deref(), label, "item {i}");
         if i == 0 {
             assert_eq!(p.left, 36.0);

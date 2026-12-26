@@ -7,8 +7,7 @@
 #![forbid(unsafe_code)]
 
 use super::doc_writer::{
-    doc_model_preview, doc_page_setup_fix, doc_writer_page, DocBlock, DocCell, DocModel, DocPageSetup, DocParagraph,
-    DocRow, DocRun, DocSeg, DocTable,
+    doc_writer_page, DocBlock, DocCell, DocModel, DocPageSetup, DocParagraph, DocRow, DocRun, DocSeg, DocTable,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib;
@@ -174,124 +173,127 @@ fn non_empty(s: Option<&[u8]>) -> Option<&[u8]> {
     s.filter(|s| !s.is_empty())
 }
 
-fn font_of(pg: &Pager, family: Option<&[u8]>, size_pt: f64) -> pango::FontDescription {
-    let mut fd = pango::FontDescription::new();
-    let f = non_empty(family).or(non_empty(pg.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.as_bytes());
-    fd.set_family(&String::from_utf8_lossy(glib::until_nul(f)));
-    fd.set_absolute_size(cmax(size_pt * pg.scale, 1.0) * PANGO_SCALE);
-    fd
-}
+impl Pager<'_> {
+    fn font_of(&self, family: Option<&[u8]>, size_pt: f64) -> pango::FontDescription {
+        let mut fd = pango::FontDescription::new();
+        let f = non_empty(family).or(non_empty(self.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.as_bytes());
+        fd.set_family(&String::from_utf8_lossy(glib::until_nul(f)));
+        fd.set_absolute_size(cmax(size_pt * self.scale, 1.0) * PANGO_SCALE);
+        fd
+    }
 
-/// A run of text with its attributes (color: the run's own, else this)
-fn add_run(pg: &Pager, text: &mut Vec<u8>, attrs: &pango::AttrList, s: &[u8], r: &DocRun) {
-    let start = text.len();
-    text.extend_from_slice(s);
-    let end = text.len();
-    if end == start {
-        return;
-    }
-    let mut size = if r.size > 0.0 { r.size } else { pg.default_size };
-    if r.vert != 0 {
-        let rise = size * if r.vert > 0 { 0.33 } else { -0.12 } * pg.scale * PANGO_SCALE;
-        add_attr(attrs, pango::AttrInt::new_rise(rise as i32), start, end);
-        size *= 0.65;
-    }
-    let mut fd = font_of(pg, r.font.as_deref(), size);
-    fd.set_weight(if r.bold { pango::Weight::Bold } else { pango::Weight::Normal });
-    fd.set_style(if r.italic { pango::Style::Italic } else { pango::Style::Normal });
-    add_attr(attrs, pango::AttrFontDesc::new(&fd), start, end);
-    if r.underline || r.link {
-        add_attr(attrs, pango::AttrInt::new_underline(pango::Underline::Single), start, end);
-    }
-    if r.strike {
-        add_attr(attrs, pango::AttrInt::new_strikethrough(true), start, end);
-    }
-    let color = if r.color != COLOR_NONE {
-        r.color
-    } else if r.link {
-        LINK_COLOR
-    } else {
-        INK
-    };
-    add_attr(attrs, color_attr(color, false), start, end);
-    if r.highlight != COLOR_NONE {
-        add_attr(attrs, color_attr(r.highlight, true), start, end);
-    }
-}
-
-fn add_picture(
-    pg: &Pager,
-    text: &mut Vec<u8>,
-    attrs: &pango::AttrList,
-    pictures: &mut Pictures,
-    s: &DocSeg,
-    max_px: f64,
-) {
-    let pic = s.image.as_ref().and_then(|image| picture_surface(image, s.image_width * pg.scale, max_px, pg.scale));
-    let Some(pic) = pic else {
-        let label = [&b"["[..], &s.image_name, b"]"].concat();
-        let mut run = s.run.clone();
-        run.color = MISSING_COLOR;
-        add_run(pg, text, attrs, &label, &run);
-        return;
-    };
-    let w = pic.width() as f64;
-    let h = pic.height() as f64;
-    let rect =
-        pango::Rectangle::new(0, -((h * PANGO_SCALE) as i32), (w * PANGO_SCALE) as i32, (h * PANGO_SCALE) as i32);
-    let start = text.len();
-    text.extend_from_slice("\u{FFFC}".as_bytes());
-    add_attr(attrs, pango::AttrShape::new(&rect, &rect), start, text.len());
-    pictures.push((start as i32, pic));
-}
-
-/// A paragraph laid out in a column width_px wide, where the layout's left
-/// edge is in the column, and its pictures
-fn paragraph_layout(
-    pg: &Pager,
-    p: &DocParagraph,
-    width_px: f64,
-    wrap: pango::WrapMode,
-    unwrapped: bool,
-) -> (pango::Layout, f64, Pictures) {
-    let pp = &p.layout;
-    let left = cmax(pp.left, 0.0) * pg.scale;
-    let right = cmax(pp.right, 0.0) * pg.scale;
-    let first = cmax(pp.first, -cmax(pp.left, 0.0)) * pg.scale;
-    let avail = cmax(width_px - left - right, 8.0);
-    let x_off = if first < 0.0 { left + first } else { left };
-    let layout_w = if first < 0.0 { avail - first } else { avail };
-
-    let mut text = Vec::new();
-    let attrs = pango::AttrList::new();
-    let mut pictures = Pictures::new();
-    for s in &p.segs {
-        match s.text.as_deref() {
-            Some(t) => add_run(pg, &mut text, &attrs, t, &s.run),
-            None => add_picture(pg, &mut text, &attrs, &mut pictures, s, avail),
+    /// A run of text with its attributes (color: the run's own, else this)
+    fn add_run(&self, text: &mut Vec<u8>, attrs: &pango::AttrList, s: &[u8], r: &DocRun) {
+        let start = text.len();
+        text.extend_from_slice(s);
+        let end = text.len();
+        if end == start {
+            return;
+        }
+        let mut size = if r.size > 0.0 { r.size } else { self.default_size };
+        if r.vert != 0 {
+            let rise = size * if r.vert > 0 { 0.33 } else { -0.12 } * self.scale * PANGO_SCALE;
+            add_attr(attrs, pango::AttrInt::new_rise(rise as i32), start, end);
+            size *= 0.65;
+        }
+        let mut fd = self.font_of(r.font.as_deref(), size);
+        fd.set_weight(if r.bold { pango::Weight::Bold } else { pango::Weight::Normal });
+        fd.set_style(if r.italic { pango::Style::Italic } else { pango::Style::Normal });
+        add_attr(attrs, pango::AttrFontDesc::new(&fd), start, end);
+        if r.underline || r.link {
+            add_attr(attrs, pango::AttrInt::new_underline(pango::Underline::Single), start, end);
+        }
+        if r.strike {
+            add_attr(attrs, pango::AttrInt::new_strikethrough(true), start, end);
+        }
+        let color = if r.color != COLOR_NONE {
+            r.color
+        } else if r.link {
+            LINK_COLOR
+        } else {
+            INK
+        };
+        add_attr(attrs, color_attr(color, false), start, end);
+        if r.highlight != COLOR_NONE {
+            add_attr(attrs, color_attr(r.highlight, true), start, end);
         }
     }
-    let layout = pango::Layout::new(&pg.ctx);
-    layout.set_font_description(Some(&font_of(pg, None, pg.default_size)));
-    // (the model's text is valid UTF-8: doc_writer made it so)
-    layout.set_text(&String::from_utf8_lossy(&text));
-    layout.set_attributes(Some(&attrs));
-    let mut tabs = pango::TabArray::new(1, false);
-    tabs.set_tab(0, pango::TabAlign::Left, (TAB_STEP_PT * pg.scale * PANGO_SCALE) as i32);
-    layout.set_tabs(Some(&tabs));
-    if !unwrapped {
-        layout.set_width((layout_w * PANGO_SCALE) as i32);
-        layout.set_wrap(wrap);
-        layout.set_indent((first * PANGO_SCALE) as i32);
-        let align = match pp.align {
-            Align::Center => pango::Alignment::Center,
-            Align::Right => pango::Alignment::Right,
-            _ => pango::Alignment::Left,
+
+    fn add_picture(
+        &self,
+        text: &mut Vec<u8>,
+        attrs: &pango::AttrList,
+        pictures: &mut Pictures,
+        s: &DocSeg,
+        max_px: f64,
+    ) {
+        let pic =
+            s.image.as_ref().and_then(|image| picture_surface(image, s.image_width * self.scale, max_px, self.scale));
+        let Some(pic) = pic else {
+            let label = [&b"["[..], &s.image_name, b"]"].concat();
+            let mut run = s.run.clone();
+            run.color = MISSING_COLOR;
+            self.add_run(text, attrs, &label, &run);
+            return;
         };
-        layout.set_alignment(align);
-        layout.set_justify(pp.align == Align::Justify);
+        let w = pic.width() as f64;
+        let h = pic.height() as f64;
+        let rect =
+            pango::Rectangle::new(0, -((h * PANGO_SCALE) as i32), (w * PANGO_SCALE) as i32, (h * PANGO_SCALE) as i32);
+        let start = text.len();
+        text.extend_from_slice("\u{FFFC}".as_bytes());
+        add_attr(attrs, pango::AttrShape::new(&rect, &rect), start, text.len());
+        pictures.push((start as i32, pic));
     }
-    (layout, x_off, pictures)
+
+    /// A paragraph laid out in a column width_px wide, where the layout's left
+    /// edge is in the column, and its pictures
+    fn paragraph_layout(
+        &self,
+        p: &DocParagraph,
+        width_px: f64,
+        wrap: pango::WrapMode,
+        unwrapped: bool,
+    ) -> (pango::Layout, f64, Pictures) {
+        let pp = &p.layout;
+        let left = cmax(pp.left, 0.0) * self.scale;
+        let right = cmax(pp.right, 0.0) * self.scale;
+        let first = cmax(pp.first, -cmax(pp.left, 0.0)) * self.scale;
+        let avail = cmax(width_px - left - right, 8.0);
+        let x_off = if first < 0.0 { left + first } else { left };
+        let layout_w = if first < 0.0 { avail - first } else { avail };
+
+        let mut text = Vec::new();
+        let attrs = pango::AttrList::new();
+        let mut pictures = Pictures::new();
+        for s in &p.segs {
+            match s.text.as_deref() {
+                Some(t) => self.add_run(&mut text, &attrs, t, &s.run),
+                None => self.add_picture(&mut text, &attrs, &mut pictures, s, avail),
+            }
+        }
+        let layout = pango::Layout::new(&self.ctx);
+        layout.set_font_description(Some(&self.font_of(None, self.default_size)));
+        // (the model's text is valid UTF-8: doc_writer made it so)
+        layout.set_text(&String::from_utf8_lossy(&text));
+        layout.set_attributes(Some(&attrs));
+        let mut tabs = pango::TabArray::new(1, false);
+        tabs.set_tab(0, pango::TabAlign::Left, (TAB_STEP_PT * self.scale * PANGO_SCALE) as i32);
+        layout.set_tabs(Some(&tabs));
+        if !unwrapped {
+            layout.set_width((layout_w * PANGO_SCALE) as i32);
+            layout.set_wrap(wrap);
+            layout.set_indent((first * PANGO_SCALE) as i32);
+            let align = match pp.align {
+                Align::Center => pango::Alignment::Center,
+                Align::Right => pango::Alignment::Right,
+                _ => pango::Alignment::Left,
+            };
+            layout.set_alignment(align);
+            layout.set_justify(pp.align == Align::Justify);
+        }
+        (layout, x_off, pictures)
+    }
 }
 
 /// Origin of the iterator's line, its baseline and height, in the layout
@@ -335,49 +337,51 @@ fn draw_line(cr: &cairo::Context, it: &mut pango::LayoutIter, pictures: &Picture
     }
 }
 
-/// A paragraph in a box (no page breaks): its height, drawn when cr is set
-fn paragraph_box(
-    pg: &Pager,
-    cr: Option<&cairo::Context>,
-    p: &DocParagraph,
-    x: f64,
-    mut y: f64,
-    width: f64,
-    first_in_box: bool,
-) -> f64 {
-    let top = y;
-    if !first_in_box {
-        y += cmax(p.layout.before, 0.0) * pg.scale;
-    }
-    let (layout, x_off, pictures) = paragraph_layout(pg, p, width, pango::WrapMode::WordChar, false);
-    let mut it = layout.iter();
-    loop {
-        let (origin, baseline, h) = line_metrics(&mut it);
-        if let Some(cr) = cr {
-            draw_line(cr, &mut it, &pictures, x + x_off + origin, y, baseline);
+impl Pager<'_> {
+    /// A paragraph in a box (no page breaks): its height, drawn when cr is set
+    fn paragraph_box(
+        &self,
+        cr: Option<&cairo::Context>,
+        p: &DocParagraph,
+        x: f64,
+        mut y: f64,
+        width: f64,
+        first_in_box: bool,
+    ) -> f64 {
+        let top = y;
+        if !first_in_box {
+            y += cmax(p.layout.before, 0.0) * self.scale;
         }
-        y += h;
-        if !it.next_line() {
-            break;
+        let (layout, x_off, pictures) = self.paragraph_layout(p, width, pango::WrapMode::WordChar, false);
+        let mut it = layout.iter();
+        loop {
+            let (origin, baseline, h) = line_metrics(&mut it);
+            if let Some(cr) = cr {
+                draw_line(cr, &mut it, &pictures, x + x_off + origin, y, baseline);
+            }
+            y += h;
+            if !it.next_line() {
+                break;
+            }
         }
+        y += cmax(p.layout.after, 0.0) * self.scale;
+        y - top
     }
-    y += cmax(p.layout.after, 0.0) * pg.scale;
-    y - top
-}
 
-fn paragraphs_box(
-    pg: &Pager,
-    cr: Option<&cairo::Context>,
-    paras: &[DocParagraph],
-    x: f64,
-    mut y: f64,
-    width: f64,
-) -> f64 {
-    let top = y;
-    for (i, p) in paras.iter().enumerate() {
-        y += paragraph_box(pg, cr, p, x, y, width, i == 0);
+    fn paragraphs_box(
+        &self,
+        cr: Option<&cairo::Context>,
+        paras: &[DocParagraph],
+        x: f64,
+        mut y: f64,
+        width: f64,
+    ) -> f64 {
+        let top = y;
+        for (i, p) in paras.iter().enumerate() {
+            y += self.paragraph_box(cr, p, x, y, width, i == 0);
+        }
+        y - top
     }
-    y - top
 }
 
 // ---- Tables ----
@@ -395,137 +399,140 @@ fn row_columns(r: &DocRow) -> u32 {
     cells(r).iter().map(|c| c.span.max(1)).sum()
 }
 
-/// Width of a cell's text laid out without wrapping (natural) and at its
-/// longest word (min)
-fn cell_widths(pg: &Pager, c: &DocCell) -> (f64, f64) {
-    let (mut min_w, mut max_w) = (0.0, 0.0);
-    for p in &c.paras {
-        let indents = (cmax(p.layout.left, 0.0) + cmax(p.layout.right, 0.0)) * pg.scale;
-        let (natural, _, _) = paragraph_layout(pg, p, 1e6, pango::WrapMode::Word, true);
-        max_w = cmax(max_w, natural.extents().1.width() as f64 / PANGO_SCALE + indents);
-        let (narrow, _, _) = paragraph_layout(pg, p, 1.0, pango::WrapMode::Word, false);
-        min_w = cmax(min_w, narrow.extents().1.width() as f64 / PANGO_SCALE + indents);
+impl Pager<'_> {
+    /// Width of a cell's text laid out without wrapping (natural) and at its
+    /// longest word (min)
+    fn cell_widths(&self, c: &DocCell) -> (f64, f64) {
+        let (mut min_w, mut max_w) = (0.0, 0.0);
+        for p in &c.paras {
+            let indents = (cmax(p.layout.left, 0.0) + cmax(p.layout.right, 0.0)) * self.scale;
+            let (natural, _, _) = self.paragraph_layout(p, 1e6, pango::WrapMode::Word, true);
+            max_w = cmax(max_w, natural.extents().1.width() as f64 / PANGO_SCALE + indents);
+            let (narrow, _, _) = self.paragraph_layout(p, 1.0, pango::WrapMode::Word, false);
+            min_w = cmax(min_w, narrow.extents().1.width() as f64 / PANGO_SCALE + indents);
+        }
+        (min_w, max_w)
     }
-    (min_w, max_w)
-}
 
-/// Column widths filling the body column: each column between the width
-/// of its longest word and that of its text unwrapped
-fn table_grid(pg: &Pager, t: &DocTable, avail: f64) -> Grid {
-    let rows = &t.rows;
-    let ncols = rows.iter().map(row_columns).max().unwrap_or(0).min(MAX_COLUMNS);
-    if ncols == 0 {
-        return Grid { ncols: 0, widths: Vec::new() };
+    /// Column widths filling the body column: each column between the width
+    /// of its longest word and that of its text unwrapped
+    fn table_grid(&self, t: &DocTable, avail: f64) -> Grid {
+        let rows = &t.rows;
+        let ncols = rows.iter().map(row_columns).max().unwrap_or(0).min(MAX_COLUMNS);
+        if ncols == 0 {
+            return Grid { ncols: 0, widths: Vec::new() };
+        }
+        let n = ncols as usize;
+        let pad = 2.0 * CELL_PAD_X_PT * self.scale;
+        let floor_w = MIN_COLUMN_PT * self.scale;
+        let (mut lo, mut hi) = (vec![0.0; n], vec![0.0; n]);
+        for row in rows {
+            let mut col = 0;
+            for cell in cells(row) {
+                if col >= ncols {
+                    break;
+                }
+                let span = cell.span.max(1);
+                if span == 1 {
+                    let (mn, mx) = self.cell_widths(cell);
+                    lo[col as usize] = cmax(lo[col as usize], mn + pad);
+                    hi[col as usize] = cmax(hi[col as usize], mx + pad);
+                }
+                col += span;
+            }
+        }
+        let (mut sum_lo, mut sum_hi) = (0.0, 0.0);
+        for c in 0..n {
+            lo[c] = cmax(lo[c], floor_w);
+            hi[c] = cmax(hi[c], lo[c]);
+            sum_lo += lo[c];
+            sum_hi += hi[c];
+        }
+        let widths = (0..n)
+            .map(|c| {
+                if sum_hi <= avail {
+                    hi[c] * avail / sum_hi // Word's tables fill the column
+                } else if sum_lo <= avail {
+                    lo[c] + (hi[c] - lo[c]) * (avail - sum_lo) / cmax(sum_hi - sum_lo, 1e-6)
+                } else {
+                    lo[c] * avail / sum_lo
+                }
+            })
+            .collect();
+        Grid { ncols, widths }
     }
-    let n = ncols as usize;
-    let pad = 2.0 * CELL_PAD_X_PT * pg.scale;
-    let floor_w = MIN_COLUMN_PT * pg.scale;
-    let (mut lo, mut hi) = (vec![0.0; n], vec![0.0; n]);
-    for row in rows {
+
+    fn cell_rule(&self, cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
+        set_color(cr, INK);
+        cr.set_line_width(RULE_PT * self.scale);
+        cr.rectangle(x, y, w, h);
+        let _ = cr.stroke();
+    }
+
+    /// Height of a row, drawn at (x, y) when cr is set
+    fn row_box(&self, cr: Option<&cairo::Context>, row: &DocRow, g: &Grid, x: f64, y: f64, height: f64) -> f64 {
+        let pad_x = CELL_PAD_X_PT * self.scale;
+        let pad_y = CELL_PAD_Y_PT * self.scale;
+        let (mut tallest, mut cx) = (0.0, x);
         let mut col = 0;
         for cell in cells(row) {
-            if col >= ncols {
+            if col >= g.ncols {
                 break;
             }
-            let span = cell.span.max(1);
-            if span == 1 {
-                let (mn, mx) = cell_widths(pg, cell);
-                lo[col as usize] = cmax(lo[col as usize], mn + pad);
-                hi[col as usize] = cmax(hi[col as usize], mx + pad);
+            let span = cell.span.max(1).min(g.ncols - col);
+            let w: f64 = g.widths[col as usize..(col + span) as usize].iter().sum();
+            let h =
+                self.paragraphs_box(cr, &cell.paras, cx + pad_x, y + pad_y, cmax(w - 2.0 * pad_x, 4.0)) + 2.0 * pad_y;
+            tallest = cmax(tallest, h);
+            if let Some(cr) = cr {
+                self.cell_rule(cr, cx, y, w, height);
             }
+            cx += w;
             col += span;
         }
-    }
-    let (mut sum_lo, mut sum_hi) = (0.0, 0.0);
-    for c in 0..n {
-        lo[c] = cmax(lo[c], floor_w);
-        hi[c] = cmax(hi[c], lo[c]);
-        sum_lo += lo[c];
-        sum_hi += hi[c];
-    }
-    let widths = (0..n)
-        .map(|c| {
-            if sum_hi <= avail {
-                hi[c] * avail / sum_hi // Word's tables fill the column
-            } else if sum_lo <= avail {
-                lo[c] + (hi[c] - lo[c]) * (avail - sum_lo) / cmax(sum_hi - sum_lo, 1e-6)
-            } else {
-                lo[c] * avail / sum_lo
-            }
-        })
-        .collect();
-    Grid { ncols, widths }
-}
-
-fn cell_rule(pg: &Pager, cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
-    set_color(cr, INK);
-    cr.set_line_width(RULE_PT * pg.scale);
-    cr.rectangle(x, y, w, h);
-    let _ = cr.stroke();
-}
-
-/// Height of a row, drawn at (x, y) when cr is set
-fn row_box(pg: &Pager, cr: Option<&cairo::Context>, row: &DocRow, g: &Grid, x: f64, y: f64, height: f64) -> f64 {
-    let pad_x = CELL_PAD_X_PT * pg.scale;
-    let pad_y = CELL_PAD_Y_PT * pg.scale;
-    let (mut tallest, mut cx) = (0.0, x);
-    let mut col = 0;
-    for cell in cells(row) {
-        if col >= g.ncols {
-            break;
+        while let Some(cr) = cr.filter(|_| col < g.ncols) {
+            // Cells missing at the end of the row: empty
+            self.cell_rule(cr, cx, y, g.widths[col as usize], height);
+            cx += g.widths[col as usize];
+            col += 1;
         }
-        let span = cell.span.max(1).min(g.ncols - col);
-        let w: f64 = g.widths[col as usize..(col + span) as usize].iter().sum();
-        let h = paragraphs_box(pg, cr, &cell.paras, cx + pad_x, y + pad_y, cmax(w - 2.0 * pad_x, 4.0)) + 2.0 * pad_y;
-        tallest = cmax(tallest, h);
-        if let Some(cr) = cr {
-            cell_rule(pg, cr, cx, y, w, height);
+        cmax(tallest, self.default_size * self.scale)
+    }
+
+    fn row_draw(&self, cr: Option<&cairo::Context>, row: &DocRow, g: &Grid, x: f64, y: f64) -> f64 {
+        let h = self.row_box(None, row, g, x, y, 0.0);
+        if cr.is_some() {
+            self.row_box(cr, row, g, x, y, h);
         }
-        cx += w;
-        col += span;
+        h
     }
-    while let Some(cr) = cr.filter(|_| col < g.ncols) {
-        // Cells missing at the end of the row: empty
-        cell_rule(pg, cr, cx, y, g.widths[col as usize], height);
-        cx += g.widths[col as usize];
-        col += 1;
-    }
-    cmax(tallest, pg.default_size * pg.scale)
-}
 
-fn row_draw(pg: &Pager, cr: Option<&cairo::Context>, row: &DocRow, g: &Grid, x: f64, y: f64) -> f64 {
-    let h = row_box(pg, None, row, g, x, y, 0.0);
-    if cr.is_some() {
-        row_box(pg, cr, row, g, x, y, h);
-    }
-    h
-}
-
-/// A table in a box (headers, footers): its height
-fn table_box(pg: &Pager, cr: Option<&cairo::Context>, t: &DocTable, x: f64, mut y: f64, width: f64) -> f64 {
-    let g = table_grid(pg, t, width);
-    let top = y;
-    if g.ncols > 0 {
-        for r in &t.rows {
-            y += row_draw(pg, cr, r, &g, x, y);
-        }
-    }
-    y - top
-}
-
-/// Header or footer: its height, drawn when cr is set
-fn story_box(pg: &Pager, cr: Option<&cairo::Context>, story: Option<&DocModel>, mut y: f64) -> f64 {
-    let top = y;
-    if let Some(story) = story {
-        for (i, b) in story.blocks.iter().enumerate() {
-            match b {
-                DocBlock::Paragraph(p) => y += paragraph_box(pg, cr, p, pg.left, y, pg.width, i == 0),
-                DocBlock::Table(t) => y += table_box(pg, cr, t, pg.left, y, pg.width),
-                DocBlock::PageBreak => {}
+    /// A table in a box (headers, footers): its height
+    fn table_box(&self, cr: Option<&cairo::Context>, t: &DocTable, x: f64, mut y: f64, width: f64) -> f64 {
+        let g = self.table_grid(t, width);
+        let top = y;
+        if g.ncols > 0 {
+            for r in &t.rows {
+                y += self.row_draw(cr, r, &g, x, y);
             }
         }
+        y - top
     }
-    y - top
+
+    /// Header or footer: its height, drawn when cr is set
+    fn story_box(&self, cr: Option<&cairo::Context>, story: Option<&DocModel>, mut y: f64) -> f64 {
+        let top = y;
+        if let Some(story) = story {
+            for (i, b) in story.blocks.iter().enumerate() {
+                match b {
+                    DocBlock::Paragraph(p) => y += self.paragraph_box(cr, p, self.left, y, self.width, i == 0),
+                    DocBlock::Table(t) => y += self.table_box(cr, t, self.left, y, self.width),
+                    DocBlock::PageBreak => {}
+                }
+            }
+        }
+        y - top
+    }
 }
 
 // ---- Flow ----
@@ -547,10 +554,10 @@ impl<'a> Pager<'a> {
                 cr.set_source_rgb(1.0, 1.0, 1.0);
                 let _ = cr.paint();
                 if self.header_h > 0.0 {
-                    story_box(self, Some(&cr), self.header, self.header_y);
+                    self.story_box(Some(&cr), self.header, self.header_y);
                 }
                 if self.footer_h > 0.0 {
-                    story_box(self, Some(&cr), self.footer, self.footer_y - self.footer_h);
+                    self.story_box(Some(&cr), self.footer, self.footer_y - self.footer_h);
                 }
                 self.cr = Some(cr);
             }
@@ -571,7 +578,7 @@ impl<'a> Pager<'a> {
         if !self.page_empty {
             self.y += cmax(p.layout.before, 0.0) * self.scale;
         }
-        let (layout, x_off, pictures) = paragraph_layout(self, p, self.width, pango::WrapMode::WordChar, false);
+        let (layout, x_off, pictures) = self.paragraph_layout(p, self.width, pango::WrapMode::WordChar, false);
         let mut it = layout.iter();
         loop {
             let (origin, baseline, h) = line_metrics(&mut it);
@@ -589,15 +596,15 @@ impl<'a> Pager<'a> {
     }
 
     fn flow_table(&mut self, t: &DocTable) {
-        let g = table_grid(self, t, self.width);
+        let g = self.table_grid(t, self.width);
         if g.ncols == 0 {
             return;
         }
         for row in &t.rows {
-            let h = row_box(self, None, row, &g, self.left, self.y, 0.0);
+            let h = self.row_box(None, row, &g, self.left, self.y, 0.0);
             self.need(h);
             if let Some(cr) = &self.cr {
-                row_box(self, Some(cr), row, &g, self.left, self.y, h);
+                self.row_box(Some(cr), row, &g, self.left, self.y, h);
             }
             self.y += h;
             self.page_empty = false;
@@ -614,7 +621,7 @@ impl<'a> Pager<'a> {
         max_drawn: u32,
     ) -> Pager<'a> {
         let mut setup = DocPageSetup { ..*given };
-        doc_page_setup_fix(&mut setup);
+        setup.fix();
         let ctx = pangocairo::FontMap::default().create_context();
         if let Ok(mut fo) = cairo::FontOptions::new() {
             fo.set_antialias(cairo::Antialias::Gray);
@@ -649,8 +656,8 @@ impl<'a> Pager<'a> {
             y: 0.0,
             page_empty: false,
         };
-        pg.header_h = if pg.header.is_none() { 0.0 } else { story_box(&pg, None, pg.header, pg.header_y) };
-        pg.footer_h = if pg.footer.is_none() { 0.0 } else { story_box(&pg, None, pg.footer, 0.0) };
+        pg.header_h = if pg.header.is_none() { 0.0 } else { pg.story_box(None, pg.header, pg.header_y) };
+        pg.footer_h = if pg.footer.is_none() { 0.0 } else { pg.story_box(None, pg.footer, 0.0) };
         let gap = STORY_GAP_PT * scale;
         pg.top = cmax(setup.top * scale, if pg.header_h > 0.0 { pg.header_y + pg.header_h + gap } else { 0.0 });
         pg.bottom = cmin(
@@ -688,14 +695,11 @@ impl<'a> Pager<'a> {
     }
 }
 
-/// Pages the body fills (nothing drawn)
-pub fn doc_pages_count(
-    setup: &DocPageSetup,
-    header: Option<&DocModel>,
-    body: &DocModel,
-    footer: Option<&DocModel>,
-) -> u32 {
-    Pager::run(setup, header, body, footer, 1.0, 0).n_pages
+impl DocPageSetup {
+    /// Pages the body fills (nothing drawn)
+    pub fn page_count(&self, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>) -> u32 {
+        Pager::run(self, header, body, footer, 1.0, 0).n_pages
+    }
 }
 
 /// The preview: title, subtitle and page count, then the pages drawn at
@@ -718,7 +722,7 @@ pub fn doc_pages_preview(
         let image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
         doc.set_image_zoom(image_zoom);
         let mut fixed = *setup;
-        doc_page_setup_fix(&mut fixed);
+        fixed.fix();
         let scale = PX_PER_PT * image_zoom;
         let page_px = cmax(fixed.width * scale * fixed.height * scale, 1.0);
         let budget = PIXEL_BUDGET / page_px;
@@ -768,7 +772,7 @@ pub fn doc_pages_preview(
     out
 }
 
-/// The page view (pages) or the text view (doc_model_preview() under
+/// The page view (pages) or the text view (DocModel::preview() under
 /// doc_writer_page()) of a document
 #[allow(clippy::too_many_arguments)]
 pub fn doc_pages_or_text(
@@ -785,8 +789,8 @@ pub fn doc_pages_or_text(
     if pages {
         return doc_pages_preview(title, subtitle, setup, header, body, footer, note, zoom);
     }
-    let h = header.map(doc_model_preview);
-    let b = doc_model_preview(body);
-    let f = footer.map(doc_model_preview);
+    let h = header.map(DocModel::preview);
+    let b = body.preview();
+    let f = footer.map(DocModel::preview);
     doc_writer_page(title, subtitle, h.as_ref(), Some(&b), f.as_ref(), note)
 }

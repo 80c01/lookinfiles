@@ -5,7 +5,7 @@ use crate::support::ole_builder::{ob_put32, OleBuilder};
 use crate::support::slide::{opt_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_NO_COLOR};
 use crate::support::Suite;
 use lookin::office::ole_reader::OleReader;
-use lookin::office::ppt_reader::{ppt_reader_read, PptReadError};
+use lookin::office::ppt_reader::PptReadError;
 use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
 use lookin::preview::preview_doc::Align;
@@ -154,7 +154,7 @@ fn read_deck(stream: &[u8], current_user: Option<&[u8]>, pictures: Option<&[u8]>
     }
     let file = glib::Bytes::from_owned(ob.finish_vec());
     let mut ole = OleReader::from_bytes(&file).expect("a compound file");
-    ppt_reader_read(&mut ole)
+    ole.read_ppt()
 }
 
 fn para_of(s: &SlideShape, i: usize) -> &SlideParagraph {

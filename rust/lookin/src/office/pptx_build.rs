@@ -7,8 +7,8 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
+use crate::office::pptx_theme::pptx_tint;
 use crate::office::pptx_theme::BodySet;
-use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_merge, pptx_tint};
 use crate::office::slide_render::Anchor;
 use crate::office::slide_render::{Slide, SlideParagraph, SlideShape, SlideTable};
 use crate::preview::preview_doc::symbol_text;
@@ -184,23 +184,25 @@ type Chain<'a> = Option<&'a [LevelStyle; MAX_LEVELS]>;
 
 // --- Slides from the trees ---
 
-fn kind_of(s: &PShape) -> PlaceKind {
-    if !s.is_ph {
-        return PlaceKind::Other;
+impl PShape {
+    fn kind(&self) -> PlaceKind {
+        if !self.is_ph {
+            return PlaceKind::Other;
+        }
+        match self.ph_type.as_deref() {
+            Some(b"title" | b"ctrTitle") => PlaceKind::Title,
+            None | Some(b"body" | b"subTitle" | b"obj") => PlaceKind::Body,
+            _ => PlaceKind::Other,
+        }
     }
-    match s.ph_type.as_deref() {
-        Some(b"title" | b"ctrTitle") => PlaceKind::Title,
-        None | Some(b"body" | b"subTitle" | b"obj") => PlaceKind::Body,
-        _ => PlaceKind::Other,
-    }
-}
 
-/// Placeholder types that match in layouts and masters
-fn ph_family(s: &PShape) -> &[u8] {
-    match s.ph_type.as_deref() {
-        None | Some(b"obj" | b"subTitle") => b"body",
-        Some(b"ctrTitle") => b"title",
-        Some(t) => t,
+    /// Placeholder types that match in layouts and masters
+    fn ph_family(&self) -> &[u8] {
+        match self.ph_type.as_deref() {
+            None | Some(b"obj" | b"subTitle") => b"body",
+            Some(b"ctrTitle") => b"title",
+            Some(t) => t,
+        }
     }
 }
 
@@ -218,49 +220,51 @@ fn find_placeholder<'a>(tree: Option<&'a PptxTree>, s: &PShape, by_idx: bool) ->
     if let Some(o) = shapes.iter().find(|o| o.is_ph && o.ph_type == s.ph_type) {
         return Some(o);
     }
-    let family = ph_family(s);
-    shapes.iter().find(|o| o.is_ph && ph_family(o) == family)
+    let family = s.ph_family();
+    shapes.iter().find(|o| o.is_ph && o.ph_family() == family)
 }
 
-/// Built-in look of a level: the Office master
-fn default_style(
-    kind: PlaceKind,
-    ph_type: Option<&[u8]>,
-    lvl: i32,
-    theme: &PptxTheme,
-    master: Option<&PptxTree>,
-) -> LevelStyle {
-    let mut out = LevelStyle {
-        color: theme.colors[master.map_or(C_DK1, |m| m.clr_map[0] as usize)],
-        font: Some(if kind == PlaceKind::Title { theme.major.clone() } else { theme.minor.clone() }),
-        ..Default::default()
-    };
-    if kind == PlaceKind::Title {
-        out.size = 44.0;
-        out.line = 0.9;
-    } else if kind == PlaceKind::Body {
-        const SIZES: [f64; 5] = [28.0, 24.0, 20.0, 18.0, 18.0];
-        let l = lvl.min(4) as usize;
-        out.size = SIZES[l];
-        out.bullet = Some("•".as_bytes().to_vec());
-        out.marl = 18.0 + 36.0 * lvl as f64;
-        out.indent = -18.0;
-        out.before = -0.2;
-        out.line = 0.9;
-    } else {
-        out.size = 18.0;
-    }
-    // Title slide: centred title and subtitle, no bullet
-    if matches!(ph_type, Some(b"ctrTitle" | b"subTitle")) {
-        out.align = Align::Center;
-        out.bullet = None;
-        out.marl = 0.0;
-        out.indent = 0.0;
-        if kind == PlaceKind::Title {
-            out.size = 54.0;
+impl PlaceKind {
+    /// Built-in look of a level: the Office master
+    fn default_style(
+        self,
+        ph_type: Option<&[u8]>,
+        lvl: i32,
+        theme: &PptxTheme,
+        master: Option<&PptxTree>,
+    ) -> LevelStyle {
+        let mut out = LevelStyle {
+            color: theme.colors[master.map_or(C_DK1, |m| m.clr_map[0] as usize)],
+            font: Some(if self == PlaceKind::Title { theme.major.clone() } else { theme.minor.clone() }),
+            ..Default::default()
+        };
+        if self == PlaceKind::Title {
+            out.size = 44.0;
+            out.line = 0.9;
+        } else if self == PlaceKind::Body {
+            const SIZES: [f64; 5] = [28.0, 24.0, 20.0, 18.0, 18.0];
+            let l = lvl.min(4) as usize;
+            out.size = SIZES[l];
+            out.bullet = Some("•".as_bytes().to_vec());
+            out.marl = 18.0 + 36.0 * lvl as f64;
+            out.indent = -18.0;
+            out.before = -0.2;
+            out.line = 0.9;
+        } else {
+            out.size = 18.0;
         }
+        // Title slide: centred title and subtitle, no bullet
+        if matches!(ph_type, Some(b"ctrTitle" | b"subTitle")) {
+            out.align = Align::Center;
+            out.bullet = None;
+            out.marl = 0.0;
+            out.indent = 0.0;
+            if self == PlaceKind::Title {
+                out.size = 54.0;
+            }
+        }
+        out
     }
-    out
 }
 
 fn auto_number(scheme: &[u8], n: i32) -> Vec<u8> {
@@ -310,10 +314,10 @@ fn build_paragraphs(
     let mut counters = [0 as i32; MAX_LEVELS];
     for rp in raw {
         let lvl = rp.lvl as usize;
-        let mut eff = default_style(kind, ph_type, rp.lvl, theme, master);
+        let mut eff = kind.default_style(ph_type, rp.lvl, theme, master);
         for (k, chain) in chains.iter().enumerate() {
             if let Some(chain) = chain {
-                pptx_ls_merge(&mut eff, &chain[lvl]);
+                eff.merge(&chain[lvl]);
             }
             if k == 0 && font_color != SLIDE_NO_COLOR {
                 eff.color = font_color;
@@ -322,7 +326,7 @@ fn build_paragraphs(
         if bold {
             eff.bold = true;
         }
-        pptx_ls_merge(&mut eff, &rp.ppr);
+        eff.merge(&rp.ppr);
         let mut sp = SlideParagraph::new();
         sp.align = eff.align;
         sp.left = eff.marl;
@@ -334,7 +338,7 @@ fn build_paragraphs(
         let mut has_text = false;
         for rr in &rp.runs {
             let mut rs = eff.clone();
-            pptx_ls_merge(&mut rs, &rr.rpr);
+            rs.merge(&rr.rpr);
             let text = rr.text.as_deref().unwrap_or(b"\n");
             let run = sp.add_run(text);
             run.font = rs.font.clone();
@@ -367,286 +371,292 @@ fn build_paragraphs(
     }
 }
 
-/// Box of a placeholder nobody positioned: the Office layouts
-fn default_box(s: &PShape, w: f64, h: f64, out: &mut SlideShape) {
-    let t = s.ph_type.as_deref().unwrap_or(b"body");
-    let b = match t {
-        b"ctrTitle" => [0.075, 0.31, 0.85, 0.215],
-        b"subTitle" => [0.15, 0.57, 0.7, 0.25],
-        b"title" => [0.05, 0.04, 0.9, 0.167],
-        _ => [0.05, 0.233, 0.9, 0.66],
-    };
-    out.x = b[0] * w;
-    out.y = b[1] * h;
-    out.w = b[2] * w;
-    out.h = b[3] * h;
-}
+impl PShape {
+    /// Box of a placeholder nobody positioned: the Office layouts
+    fn default_box(&self, w: f64, h: f64, out: &mut SlideShape) {
+        let t = self.ph_type.as_deref().unwrap_or(b"body");
+        let b = match t {
+            b"ctrTitle" => [0.075, 0.31, 0.85, 0.215],
+            b"subTitle" => [0.15, 0.57, 0.7, 0.25],
+            b"title" => [0.05, 0.04, 0.9, 0.167],
+            _ => [0.05, 0.233, 0.9, 0.66],
+        };
+        out.x = b[0] * w;
+        out.y = b[1] * h;
+        out.w = b[2] * w;
+        out.h = b[3] * h;
+    }
 
-fn build_table(
-    s: &PShape,
-    rows_a: &[Vec<RawCell>],
-    theme: &PptxTheme,
-    master: Option<&PptxTree>,
-) -> Option<Box<SlideTable>> {
-    let grid_len = s.grid.len() as u32;
-    let rows = rows_a.len() as u32;
-    let mut cols = grid_len;
-    for r in rows_a {
-        cols = cols.max(r.len() as u32);
-    }
-    if rows == 0 || cols == 0 || rows.wrapping_mul(cols) > MAX_TABLE_CELLS {
-        return None;
-    }
-    let mut t = Box::new(SlideTable::new(rows, cols));
-    let width = if s.shape.w > 0.0 { s.shape.w } else { 400.0 };
-    for c in 0..cols as usize {
-        let g = if c < grid_len as usize { s.grid[c] } else { 0.0 };
-        t.col_widths[c] = if c < grid_len as usize && g > 0.0 { g } else { width / cols as f64 };
-    }
-    let styled = s.table_styled || s.first_row;
-    let accent = theme.colors[C_ACCENT1];
-    t.border = if styled { theme.colors[C_LT1] } else { theme.colors[C_DK1] };
-    let chain: [Chain; 1] = [master.map(|m| &m.styles[PlaceKind::Other as usize])];
-    for (r, row) in rows_a.iter().enumerate() {
-        t.row_heights[r] = s.heights.get(r).copied().unwrap_or(0.0);
-        let header = styled && s.first_row && r == 0;
-        for (c, rc) in row.iter().enumerate().take(cols as usize) {
-            let Some(cell) = t.cell(r as u32, c as u32) else { continue };
-            cell.col_span = rc.col_span;
-            cell.row_span = rc.row_span;
-            cell.merged = rc.merged;
-            cell.anchor = rc.anchor;
-            cell.fill = rc.fill;
-            if cell.fill == SLIDE_NO_COLOR && styled {
-                // Medium Style 2: a header row, then banded rows
-                let band = r as i32 - if s.first_row { 1 } else { 0 };
-                cell.fill = if header {
-                    accent
-                } else {
-                    pptx_tint(accent, if s.band_rows && band % 2 == 0 { 0.4 } else { 0.2 })
-                };
-            }
-            build_paragraphs(
-                &rc.paras,
-                &mut cell.paragraphs,
-                PlaceKind::Other,
-                None,
-                &chain,
-                theme,
-                master,
-                if header { theme.colors[C_LT1] } else { SLIDE_NO_COLOR },
-                header,
-            );
+    fn build_table(
+        &self,
+        rows_a: &[Vec<RawCell>],
+        theme: &PptxTheme,
+        master: Option<&PptxTree>,
+    ) -> Option<Box<SlideTable>> {
+        let grid_len = self.grid.len() as u32;
+        let rows = rows_a.len() as u32;
+        let mut cols = grid_len;
+        for r in rows_a {
+            cols = cols.max(r.len() as u32);
         }
-    }
-    Some(t)
-}
-
-/// The first of the shape and its layout and master placeholders with `has`
-fn first<'a>(
-    s: &'a PShape,
-    lp: Option<&'a PShape>,
-    mp: Option<&'a PShape>,
-    has: impl Fn(&PShape) -> bool,
-) -> Option<&'a PShape> {
-    if has(s) {
-        Some(s)
-    } else {
-        lp.filter(|p| has(p)).or(mp.filter(|p| has(p)))
-    }
-}
-
-/// A slide shape from the shape and its layout and master placeholders
-fn build_shape(
-    s: &PShape,
-    lp: Option<&PShape>,
-    mp: Option<&PShape>,
-    master: Option<&PptxTree>,
-    theme: &PptxTheme,
-    width: f64,
-    height: f64,
-) -> SlideShape {
-    let mut out = SlideShape::new();
-    let src = &s.shape;
-    out.rotation = src.rotation;
-    out.flip_h = src.flip_h;
-    out.flip_v = src.flip_v;
-    out.geometry = src.geometry;
-    if src.path.is_some() {
-        out.path = src.path.clone();
-        out.path_w = src.path_w;
-        out.path_h = src.path_h;
-    }
-    if let Some(pos) = first(s, lp, mp, |p| p.has_xfrm) {
-        let ps = &pos.shape;
-        out.x = ps.x;
-        out.y = ps.y;
-        out.w = ps.w;
-        out.h = ps.h;
-    } else if s.is_ph {
-        default_box(s, width, height, &mut out);
-    }
-    // Fill and outline: the shape's, its placeholders', its style
-    let fill = first(s, lp, mp, |p| p.fill_set);
-    out.fill = fill.map_or(s.ref_fill, |f| f.shape.fill);
-    out.fill_end = fill.map_or(SLIDE_NO_COLOR, |f| f.shape.fill_end);
-    out.gradient_angle = fill.map_or(0.0, |f| f.shape.gradient_angle);
-    out.line = first(s, lp, mp, |p| p.line_set).map_or(s.ref_line, |l| l.shape.line);
-    out.line_width = src.line_width;
-    out.picture = src.picture.clone();
-
-    let kind = kind_of(s);
-    let mut body = BodyProps {
-        set: BodySet::empty(),
-        anchor: if kind == PlaceKind::Title { Anchor::Middle } else { Anchor::Top },
-        left: 7.2,
-        top: 3.6,
-        right: 7.2,
-        bottom: 3.6,
-        no_wrap: false,
-        font_scale: 1.0,
-    };
-    if s.ph_type.as_deref() == Some(b"ctrTitle") {
-        body.anchor = Anchor::Bottom;
-    }
-    if let Some(mp) = mp {
-        pptx_body_merge(&mut body, &mp.body);
-    }
-    if let Some(lp) = lp {
-        pptx_body_merge(&mut body, &lp.body);
-    }
-    pptx_body_merge(&mut body, &s.body);
-    out.anchor = body.anchor;
-    out.inset_left = body.left;
-    out.inset_top = body.top;
-    out.inset_right = body.right;
-    out.inset_bottom = body.bottom;
-    out.no_wrap = body.no_wrap;
-    out.font_scale = if body.font_scale > 0.0 { body.font_scale } else { 1.0 };
-
-    let chain: [Chain; 4] =
-        [master.map(|m| &m.styles[kind as usize]), mp.map(|p| &p.lst), lp.map(|p| &p.lst), Some(&s.lst)];
-    build_paragraphs(
-        &s.paras,
-        &mut out.paragraphs,
-        kind,
-        s.ph_type.as_deref(),
-        &chain,
-        theme,
-        master,
-        s.ref_font,
-        false,
-    );
-    if let Some(rows) = &s.rows {
-        out.table = build_table(s, rows, theme, master);
-    }
-    if let (Some(label), true) = (s.label, out.table.is_none()) {
-        let mut para = SlideParagraph::new();
-        para.align = Align::Center;
-        let run = para.add_run(label);
-        run.color = theme.colors[C_ACCENT3];
-        run.font = Some(theme.minor.clone());
-        out.paragraphs.push(para);
-        out.anchor = Anchor::Middle;
-        out.line = theme.colors[C_ACCENT3];
-    }
-    out
-}
-
-/// Shapes of a master or layout: their placeholders are prompts, not content
-fn add_tree_shapes(
-    slide: &mut Slide,
-    tree: &PptxTree,
-    master: Option<&PptxTree>,
-    theme: &PptxTheme,
-    width: f64,
-    height: f64,
-) {
-    for s in &tree.shapes {
-        if !s.is_ph && s.has_xfrm {
-            slide.shapes.push(build_shape(s, None, None, master, theme, width, height));
+        if rows == 0 || cols == 0 || rows.wrapping_mul(cols) > MAX_TABLE_CELLS {
+            return None;
         }
-    }
-}
-
-/// The slide of a tree over its layout and master
-pub fn pptx_build_slide(
-    tree: &PptxTree,
-    layout: Option<&PptxTree>,
-    master: Option<&PptxTree>,
-    theme: &PptxTheme,
-    width: f64,
-    height: f64,
-) -> Slide {
-    let (layout_r, master_r) = (layout, master);
-    let mut slide = Slide::new();
-    let bg = if tree.has_bg { Some(tree) } else { layout_r.filter(|l| l.has_bg).or(master_r.filter(|m| m.has_bg)) };
-    if let Some(bg) = bg {
-        slide.background = bg.bg;
-        slide.background_end = bg.bg_end;
-        if bg.bg_picture.is_some() {
-            slide.background_picture = bg.bg_picture.clone();
+        let mut t = Box::new(SlideTable::new(rows, cols));
+        let width = if self.shape.w > 0.0 { self.shape.w } else { 400.0 };
+        for c in 0..cols as usize {
+            let g = if c < grid_len as usize { self.grid[c] } else { 0.0 };
+            t.col_widths[c] = if c < grid_len as usize && g > 0.0 { g } else { width / cols as f64 };
         }
-    } else {
-        slide.background = theme.colors[master_r.map_or(C_LT1, |m| m.clr_map[1] as usize)];
-    }
-    let show_layout = tree.show_master_sp;
-    let show_master = show_layout && layout_r.shows_master();
-    if let (Some(m), true) = (master_r, show_master) {
-        add_tree_shapes(&mut slide, m, master_r, theme, width, height);
-    }
-    if let (Some(l), true) = (layout_r, show_layout) {
-        add_tree_shapes(&mut slide, l, master_r, theme, width, height);
-    }
-
-    // Shapes nobody positioned (minimal files) share the body's area
-    let mut loose: Vec<SlideShape> = Vec::new();
-    let mut body_box: Option<usize> = None; // in slide.shapes
-    for s in &tree.shapes {
-        let lp = find_placeholder(layout, s, true);
-        let mp = find_placeholder(master, lp.unwrap_or(s), false);
-        let out = build_shape(s, lp, mp, master_r, theme, width, height);
-        let positioned = s.has_xfrm || lp.is_some_and(|p| p.has_xfrm) || mp.is_some_and(|p| p.has_xfrm);
-        let kind = kind_of(s);
-        if slide.title.is_none() && kind == PlaceKind::Title {
-            let text = out.text();
-            if !text.is_empty() {
-                slide.title = Some(text);
+        let styled = self.table_styled || self.first_row;
+        let accent = theme.colors[C_ACCENT1];
+        t.border = if styled { theme.colors[C_LT1] } else { theme.colors[C_DK1] };
+        let chain: [Chain; 1] = [master.map(|m| &m.styles[PlaceKind::Other as usize])];
+        for (r, row) in rows_a.iter().enumerate() {
+            t.row_heights[r] = self.heights.get(r).copied().unwrap_or(0.0);
+            let header = styled && self.first_row && r == 0;
+            for (c, rc) in row.iter().enumerate().take(cols as usize) {
+                let Some(cell) = t.cell(r as u32, c as u32) else { continue };
+                cell.col_span = rc.col_span;
+                cell.row_span = rc.row_span;
+                cell.merged = rc.merged;
+                cell.anchor = rc.anchor;
+                cell.fill = rc.fill;
+                if cell.fill == SLIDE_NO_COLOR && styled {
+                    // Medium Style 2: a header row, then banded rows
+                    let band = r as i32 - if self.first_row { 1 } else { 0 };
+                    cell.fill = if header {
+                        accent
+                    } else {
+                        pptx_tint(accent, if self.band_rows && band % 2 == 0 { 0.4 } else { 0.2 })
+                    };
+                }
+                build_paragraphs(
+                    &rc.paras,
+                    &mut cell.paragraphs,
+                    PlaceKind::Other,
+                    None,
+                    &chain,
+                    theme,
+                    master,
+                    if header { theme.colors[C_LT1] } else { SLIDE_NO_COLOR },
+                    header,
+                );
             }
         }
-        if !s.is_ph && !positioned {
-            loose.push(out);
+        Some(t)
+    }
+
+    /// The first of the shape and its layout and master placeholders with `has`
+    fn first_with<'a>(
+        &'a self,
+        lp: Option<&'a PShape>,
+        mp: Option<&'a PShape>,
+        has: impl Fn(&PShape) -> bool,
+    ) -> Option<&'a PShape> {
+        if has(self) {
+            Some(self)
         } else {
-            if s.is_ph && !positioned && kind == PlaceKind::Body {
-                body_box = Some(slide.shapes.len());
-            }
-            slide.shapes.push(out);
+            lp.filter(|p| has(p)).or(mp.filter(|p| has(p)))
         }
     }
-    if !loose.is_empty() {
-        let mut b = [0.05 * width, 0.233 * height, 0.9 * width, 0.66 * height];
-        if let Some(body) = body_box.map(|i| &mut slide.shapes[i]).filter(|b| !b.paragraphs.is_empty()) {
-            body.w = b[2] / 2.0 - 9.0;
-            b[0] += b[2] / 2.0 + 9.0;
-            b[2] = b[2] / 2.0 - 9.0;
+
+    /// A slide shape from the shape and its layout and master placeholders
+    fn build_shape(
+        &self,
+        lp: Option<&PShape>,
+        mp: Option<&PShape>,
+        master: Option<&PptxTree>,
+        theme: &PptxTheme,
+        width: f64,
+        height: f64,
+    ) -> SlideShape {
+        let mut out = SlideShape::new();
+        let src = &self.shape;
+        out.rotation = src.rotation;
+        out.flip_h = src.flip_h;
+        out.flip_v = src.flip_v;
+        out.geometry = src.geometry;
+        if src.path.is_some() {
+            out.path = src.path.clone();
+            out.path_w = src.path_w;
+            out.path_h = src.path_h;
         }
-        let n = loose.len();
-        let each = b[3] / n as f64;
-        for (i, mut s) in loose.into_iter().enumerate() {
-            s.x = b[0];
-            s.y = b[1] + each * i as f64;
-            s.w = b[2];
-            s.h = each - 9.0;
-            let w = s.w;
-            if let Some(t) = s.table.as_mut() {
-                for c in 0..t.cols as usize {
-                    t.col_widths[c] = w / t.cols as f64;
+        if let Some(pos) = self.first_with(lp, mp, |p| p.has_xfrm) {
+            let ps = &pos.shape;
+            out.x = ps.x;
+            out.y = ps.y;
+            out.w = ps.w;
+            out.h = ps.h;
+        } else if self.is_ph {
+            self.default_box(width, height, &mut out);
+        }
+        // Fill and outline: the shape's, its placeholders', its style
+        let fill = self.first_with(lp, mp, |p| p.fill_set);
+        out.fill = fill.map_or(self.ref_fill, |f| f.shape.fill);
+        out.fill_end = fill.map_or(SLIDE_NO_COLOR, |f| f.shape.fill_end);
+        out.gradient_angle = fill.map_or(0.0, |f| f.shape.gradient_angle);
+        out.line = self.first_with(lp, mp, |p| p.line_set).map_or(self.ref_line, |l| l.shape.line);
+        out.line_width = src.line_width;
+        out.picture = src.picture.clone();
+
+        let kind = self.kind();
+        let mut body = BodyProps {
+            set: BodySet::empty(),
+            anchor: if kind == PlaceKind::Title { Anchor::Middle } else { Anchor::Top },
+            left: 7.2,
+            top: 3.6,
+            right: 7.2,
+            bottom: 3.6,
+            no_wrap: false,
+            font_scale: 1.0,
+        };
+        if self.ph_type.as_deref() == Some(b"ctrTitle") {
+            body.anchor = Anchor::Bottom;
+        }
+        if let Some(mp) = mp {
+            body.merge(&mp.body);
+        }
+        if let Some(lp) = lp {
+            body.merge(&lp.body);
+        }
+        body.merge(&self.body);
+        out.anchor = body.anchor;
+        out.inset_left = body.left;
+        out.inset_top = body.top;
+        out.inset_right = body.right;
+        out.inset_bottom = body.bottom;
+        out.no_wrap = body.no_wrap;
+        out.font_scale = if body.font_scale > 0.0 { body.font_scale } else { 1.0 };
+
+        let chain: [Chain; 4] =
+            [master.map(|m| &m.styles[kind as usize]), mp.map(|p| &p.lst), lp.map(|p| &p.lst), Some(&self.lst)];
+        build_paragraphs(
+            &self.paras,
+            &mut out.paragraphs,
+            kind,
+            self.ph_type.as_deref(),
+            &chain,
+            theme,
+            master,
+            self.ref_font,
+            false,
+        );
+        if let Some(rows) = &self.rows {
+            out.table = self.build_table(rows, theme, master);
+        }
+        if let (Some(label), true) = (self.label, out.table.is_none()) {
+            let mut para = SlideParagraph::new();
+            para.align = Align::Center;
+            let run = para.add_run(label);
+            run.color = theme.colors[C_ACCENT3];
+            run.font = Some(theme.minor.clone());
+            out.paragraphs.push(para);
+            out.anchor = Anchor::Middle;
+            out.line = theme.colors[C_ACCENT3];
+        }
+        out
+    }
+}
+
+impl Slide {
+    /// Shapes of a master or layout: their placeholders are prompts, not content
+    fn add_tree_shapes(
+        &mut self,
+        tree: &PptxTree,
+        master: Option<&PptxTree>,
+        theme: &PptxTheme,
+        width: f64,
+        height: f64,
+    ) {
+        for s in &tree.shapes {
+            if !s.is_ph && s.has_xfrm {
+                self.shapes.push(s.build_shape(None, None, master, theme, width, height));
+            }
+        }
+    }
+}
+
+impl PptxTree {
+    /// The slide of a tree over its layout and master
+    pub fn slide(
+        &self,
+        layout: Option<&PptxTree>,
+        master: Option<&PptxTree>,
+        theme: &PptxTheme,
+        width: f64,
+        height: f64,
+    ) -> Slide {
+        let (layout_r, master_r) = (layout, master);
+        let mut slide = Slide::new();
+        let bg = if self.has_bg { Some(self) } else { layout_r.filter(|l| l.has_bg).or(master_r.filter(|m| m.has_bg)) };
+        if let Some(bg) = bg {
+            slide.background = bg.bg;
+            slide.background_end = bg.bg_end;
+            if bg.bg_picture.is_some() {
+                slide.background_picture = bg.bg_picture.clone();
+            }
+        } else {
+            slide.background = theme.colors[master_r.map_or(C_LT1, |m| m.clr_map[1] as usize)];
+        }
+        let show_layout = self.show_master_sp;
+        let show_master = show_layout && layout_r.shows_master();
+        if let (Some(m), true) = (master_r, show_master) {
+            slide.add_tree_shapes(m, master_r, theme, width, height);
+        }
+        if let (Some(l), true) = (layout_r, show_layout) {
+            slide.add_tree_shapes(l, master_r, theme, width, height);
+        }
+
+        // Shapes nobody positioned (minimal files) share the body's area
+        let mut loose: Vec<SlideShape> = Vec::new();
+        let mut body_box: Option<usize> = None; // in slide.shapes
+        for s in &self.shapes {
+            let lp = find_placeholder(layout, s, true);
+            let mp = find_placeholder(master, lp.unwrap_or(s), false);
+            let out = s.build_shape(lp, mp, master_r, theme, width, height);
+            let positioned = s.has_xfrm || lp.is_some_and(|p| p.has_xfrm) || mp.is_some_and(|p| p.has_xfrm);
+            let kind = s.kind();
+            if slide.title.is_none() && kind == PlaceKind::Title {
+                let text = out.text();
+                if !text.is_empty() {
+                    slide.title = Some(text);
                 }
             }
-            slide.shapes.push(s);
+            if !s.is_ph && !positioned {
+                loose.push(out);
+            } else {
+                if s.is_ph && !positioned && kind == PlaceKind::Body {
+                    body_box = Some(slide.shapes.len());
+                }
+                slide.shapes.push(out);
+            }
         }
+        if !loose.is_empty() {
+            let mut b = [0.05 * width, 0.233 * height, 0.9 * width, 0.66 * height];
+            if let Some(body) = body_box.map(|i| &mut slide.shapes[i]).filter(|b| !b.paragraphs.is_empty()) {
+                body.w = b[2] / 2.0 - 9.0;
+                b[0] += b[2] / 2.0 + 9.0;
+                b[2] = b[2] / 2.0 - 9.0;
+            }
+            let n = loose.len();
+            let each = b[3] / n as f64;
+            for (i, mut s) in loose.into_iter().enumerate() {
+                s.x = b[0];
+                s.y = b[1] + each * i as f64;
+                s.w = b[2];
+                s.h = each - 9.0;
+                let w = s.w;
+                if let Some(t) = s.table.as_mut() {
+                    for c in 0..t.cols as usize {
+                        t.col_widths[c] = w / t.cols as f64;
+                    }
+                }
+                slide.shapes.push(s);
+            }
+        }
+        slide
     }
-    slide
 }
 
 trait LayoutShown {
@@ -660,29 +670,31 @@ impl LayoutShown for Option<&PptxTree> {
     }
 }
 
-/// The text of the body placeholder of a notes tree
-pub fn pptx_tree_notes(notes: &PptxTree) -> Option<Vec<u8>> {
-    for s in &notes.shapes {
-        if !s.is_ph || s.ph_type.as_deref() != Some(b"body") {
-            continue;
-        }
-        let mut out: Vec<u8> = Vec::new();
-        for p in &s.paras {
-            let mut line = Vec::new();
-            for run in &p.runs {
-                line.extend_from_slice(run.text.as_deref().unwrap_or(b" "));
+impl PptxTree {
+    /// The text of the body placeholder of a notes tree
+    pub fn notes(&self) -> Option<Vec<u8>> {
+        for s in &self.shapes {
+            if !s.is_ph || s.ph_type.as_deref() != Some(b"body") {
+                continue;
             }
-            let line = glib::strip(&line);
-            if !line.is_empty() {
-                if !out.is_empty() {
-                    out.push(b'\n');
+            let mut out: Vec<u8> = Vec::new();
+            for p in &s.paras {
+                let mut line = Vec::new();
+                for run in &p.runs {
+                    line.extend_from_slice(run.text.as_deref().unwrap_or(b" "));
                 }
-                out.extend_from_slice(line);
+                let line = glib::strip(&line);
+                if !line.is_empty() {
+                    if !out.is_empty() {
+                        out.push(b'\n');
+                    }
+                    out.extend_from_slice(line);
+                }
+            }
+            if !out.is_empty() {
+                return Some(out);
             }
         }
-        if !out.is_empty() {
-            return Some(out);
-        }
+        None
     }
-    None
 }

@@ -1,6 +1,6 @@
 //! Word processing documents written as preview documents
 //! (office/doc_writer.rs). The readers fill a DocModel through a
-//! DocBuilder; doc_pages lays the model out in pages, doc_model_preview()
+//! DocBuilder; doc_pages lays the model out in pages, DocModel::preview()
 //! writes it as a text view.
 
 #![forbid(unsafe_code)]
@@ -225,32 +225,36 @@ fn min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// A sane page setup: A4 for an unlikely size, default margins for
-/// unlikely ones, margins that leave room for the text
-pub fn doc_page_setup_fix(s: &mut DocPageSetup) {
-    if !(s.width >= 72.0 && s.width <= 4000.0) || !(s.height >= 72.0 && s.height <= 4000.0) {
-        s.width = 595.3;
-        s.height = 841.9;
-    }
-    for (i, m) in
-        [&mut s.top, &mut s.bottom, &mut s.left, &mut s.right, &mut s.header, &mut s.footer].into_iter().enumerate()
-    {
-        if !(*m >= 0.0 && *m <= 1000.0) {
-            *m = if i < 4 { 72.0 } else { 36.0 };
+impl DocPageSetup {
+    /// A sane page setup: A4 for an unlikely size, default margins for
+    /// unlikely ones, margins that leave room for the text
+    pub fn fix(&mut self) {
+        if !(self.width >= 72.0 && self.width <= 4000.0) || !(self.height >= 72.0 && self.height <= 4000.0) {
+            self.width = 595.3;
+            self.height = 841.9;
         }
+        for (i, m) in
+            [&mut self.top, &mut self.bottom, &mut self.left, &mut self.right, &mut self.header, &mut self.footer]
+                .into_iter()
+                .enumerate()
+        {
+            if !(*m >= 0.0 && *m <= 1000.0) {
+                *m = if i < 4 { 72.0 } else { 36.0 };
+            }
+        }
+        if self.left + self.right > self.width - 72.0 {
+            let m = min(72.0, self.width / 8.0);
+            self.left = m;
+            self.right = m;
+        }
+        if self.top + self.bottom > self.height - 72.0 {
+            let m = min(72.0, self.height / 8.0);
+            self.top = m;
+            self.bottom = m;
+        }
+        self.header = min(self.header, self.top);
+        self.footer = min(self.footer, self.bottom);
     }
-    if s.left + s.right > s.width - 72.0 {
-        let m = min(72.0, s.width / 8.0);
-        s.left = m;
-        s.right = m;
-    }
-    if s.top + s.bottom > s.height - 72.0 {
-        let m = min(72.0, s.height / 8.0);
-        s.top = m;
-        s.bottom = m;
-    }
-    s.header = min(s.header, s.top);
-    s.footer = min(s.footer, s.bottom);
 }
 
 // ---- Builder ----
@@ -441,7 +445,7 @@ impl DocBuilder {
 
     /// The text view of the document written
     pub fn finish(&mut self) -> OwnedDoc {
-        doc_model_preview(&self.finish_model())
+        self.finish_model().preview()
     }
 }
 
@@ -474,48 +478,50 @@ fn to_int(x: f64) -> i32 {
     }
 }
 
-/// Spans of a run over [start, end); tables keep the grid font and size
-fn add_run_spans(e: &mut Emit, start: i32, end: i32, r: &DocRun, in_table: bool) {
-    if end <= start {
-        return;
-    }
-    let doc = &mut *e.doc;
-    if r.bold {
-        doc.add_span(start, end, PreviewStyle::Bold);
-    }
-    if r.italic {
-        doc.add_span(start, end, PreviewStyle::Italic);
-    }
-    if r.underline || r.link {
-        doc.add_span(start, end, PreviewStyle::Underline);
-    }
-    if r.strike {
-        doc.add_span(start, end, PreviewStyle::Strike);
-    }
-    if r.highlight != COLOR_NONE {
-        doc.add_color_span(start, end, PreviewStyle::Highlight, r.highlight);
-    } else if r.link {
-        doc.add_span(start, end, PreviewStyle::Link);
-    } else if r.color != COLOR_NONE {
-        doc.add_color_span(start, end, PreviewStyle::Color, r.color);
-    }
-    if in_table {
-        return;
-    }
-    if r.vert > 0 {
-        doc.add_span(start, end, PreviewStyle::Superscript);
-    }
-    if r.vert < 0 {
-        doc.add_span(start, end, PreviewStyle::Subscript);
-    }
-    let font = r.font.as_deref().or(e.default_font);
-    if let Some(font) = font.filter(|f| !f.is_empty()) {
-        doc.add_arg_span(start, end, PreviewStyle::Family, font);
-    }
-    let size = if r.size > 0.0 { r.size } else { e.default_size };
-    let scale = clamp(size / e.default_size, 0.5, 4.0);
-    if r.vert == 0 && !(0.99..=1.01).contains(&scale) {
-        doc.add_arg_span(start, end, PreviewStyle::Scale, glib::ascii_formatd("%.3f", scale).as_bytes());
+impl Emit<'_, '_> {
+    /// Spans of a run over [start, end); tables keep the grid font and size
+    fn add_run_spans(&mut self, start: i32, end: i32, r: &DocRun, in_table: bool) {
+        if end <= start {
+            return;
+        }
+        let doc = &mut *self.doc;
+        if r.bold {
+            doc.add_span(start, end, PreviewStyle::Bold);
+        }
+        if r.italic {
+            doc.add_span(start, end, PreviewStyle::Italic);
+        }
+        if r.underline || r.link {
+            doc.add_span(start, end, PreviewStyle::Underline);
+        }
+        if r.strike {
+            doc.add_span(start, end, PreviewStyle::Strike);
+        }
+        if r.highlight != COLOR_NONE {
+            doc.add_color_span(start, end, PreviewStyle::Highlight, r.highlight);
+        } else if r.link {
+            doc.add_span(start, end, PreviewStyle::Link);
+        } else if r.color != COLOR_NONE {
+            doc.add_color_span(start, end, PreviewStyle::Color, r.color);
+        }
+        if in_table {
+            return;
+        }
+        if r.vert > 0 {
+            doc.add_span(start, end, PreviewStyle::Superscript);
+        }
+        if r.vert < 0 {
+            doc.add_span(start, end, PreviewStyle::Subscript);
+        }
+        let font = r.font.as_deref().or(self.default_font);
+        if let Some(font) = font.filter(|f| !f.is_empty()) {
+            doc.add_arg_span(start, end, PreviewStyle::Family, font);
+        }
+        let size = if r.size > 0.0 { r.size } else { self.default_size };
+        let scale = clamp(size / self.default_size, 0.5, 4.0);
+        if r.vert == 0 && !(0.99..=1.01).contains(&scale) {
+            doc.add_arg_span(start, end, PreviewStyle::Scale, glib::ascii_formatd("%.3f", scale).as_bytes());
+        }
     }
 }
 
@@ -523,52 +529,54 @@ fn px(pt: f64, lo: i32, hi: i32) -> i32 {
     to_int(clamp(pt * PX_PER_PT + if pt >= 0.0 { 0.5 } else { -0.5 }, lo as f64, hi as f64))
 }
 
-/// Write the segments of a paragraph (outside tables)
-fn emit_segments(e: &mut Emit, p: &DocParagraph) {
-    for s in &p.segs {
-        let start = e.doc.offset();
-        if let Some(text) = &s.text {
-            e.doc.append(text);
-            let end = e.doc.offset();
-            add_run_spans(e, start, end, &s.run, false);
-        } else if let Some(image) = &s.image {
-            let w = s.image_width;
-            e.doc.add_image(image, if w > 0.0 { to_int(min(w * PX_PER_PT, MAX_IMAGE_PX)) } else { 0 });
-        } else {
-            e.doc.append_styled(PreviewStyle::Dim, b"[");
-            e.doc.append_styled(PreviewStyle::Dim, &s.image_name);
-            e.doc.append_styled(PreviewStyle::Dim, b"]");
+impl Emit<'_, '_> {
+    /// Write the segments of a paragraph (outside tables)
+    fn emit_segments(&mut self, p: &DocParagraph) {
+        for s in &p.segs {
+            let start = self.doc.offset();
+            if let Some(text) = &s.text {
+                self.doc.append(text);
+                let end = self.doc.offset();
+                self.add_run_spans(start, end, &s.run, false);
+            } else if let Some(image) = &s.image {
+                let w = s.image_width;
+                self.doc.add_image(image, if w > 0.0 { to_int(min(w * PX_PER_PT, MAX_IMAGE_PX)) } else { 0 });
+            } else {
+                self.doc.append_styled(PreviewStyle::Dim, b"[");
+                self.doc.append_styled(PreviewStyle::Dim, &s.image_name);
+                self.doc.append_styled(PreviewStyle::Dim, b"]");
+            }
         }
     }
-}
 
-fn emit_paragraph(e: &mut Emit, p: &DocParagraph) {
-    let pp = &p.layout;
-    let start = e.doc.offset();
-    emit_segments(e, p);
-    e.doc.append(b"\n");
-    let left = px(pp.left, 0, MAX_INDENT_PX);
-    let layout = PreviewParagraph {
-        align: pp.align,
-        left,
-        right: px(pp.right, 0, MAX_INDENT_PX),
-        indent: px(pp.first, left.wrapping_neg(), MAX_INDENT_PX),
-        above: px(pp.before, 0, MAX_SPACE_PX),
-        below: px(pp.after, 0, MAX_SPACE_PX),
-    };
-    if layout.align != Align::Left
-        || layout.left != 0
-        || layout.right != 0
-        || layout.indent != 0
-        || layout.above != 0
-        || layout.below != 0
-    {
-        let end = e.doc.offset();
-        e.doc.add_paragraph_span(start, end, &layout);
-    }
-    if pp.outline > 0 {
-        let end = e.doc.offset();
-        e.doc.add_span(start, end, PreviewStyle::outline(pp.outline));
+    fn emit_paragraph(&mut self, p: &DocParagraph) {
+        let pp = &p.layout;
+        let start = self.doc.offset();
+        self.emit_segments(p);
+        self.doc.append(b"\n");
+        let left = px(pp.left, 0, MAX_INDENT_PX);
+        let layout = PreviewParagraph {
+            align: pp.align,
+            left,
+            right: px(pp.right, 0, MAX_INDENT_PX),
+            indent: px(pp.first, left.wrapping_neg(), MAX_INDENT_PX),
+            above: px(pp.before, 0, MAX_SPACE_PX),
+            below: px(pp.after, 0, MAX_SPACE_PX),
+        };
+        if layout.align != Align::Left
+            || layout.left != 0
+            || layout.right != 0
+            || layout.indent != 0
+            || layout.above != 0
+            || layout.below != 0
+        {
+            let end = self.doc.offset();
+            self.doc.add_paragraph_span(start, end, &layout);
+        }
+        if pp.outline > 0 {
+            let end = self.doc.offset();
+            self.doc.add_span(start, end, PreviewStyle::outline(pp.outline));
+        }
     }
 }
 
@@ -622,117 +630,126 @@ struct Flat {
     segs: Vec<usize>,
 }
 
-fn flatten(p: &DocParagraph) -> Flat {
-    let mut f = Flat { chars: Vec::new(), segs: Vec::new() };
-    for (i, s) in p.segs.iter().enumerate() {
-        let image;
-        let text = match &s.text {
-            Some(t) => &t[..],
-            None => {
-                image = [&b"["[..], &s.image_name, b"]"].concat();
-                &image[..]
+impl DocParagraph {
+    fn flatten(&self) -> Flat {
+        let mut f = Flat { chars: Vec::new(), segs: Vec::new() };
+        for (i, s) in self.segs.iter().enumerate() {
+            let image;
+            let text = match &s.text {
+                Some(t) => &t[..],
+                None => {
+                    image = [&b"["[..], &s.image_name, b"]"].concat();
+                    &image[..]
+                }
+            };
+            let mut c = 0;
+            while c < text.len() {
+                let (mut u, step) = utf8_char(text, c);
+                if u == '\t' as u32 || u == 0x2002 {
+                    u = ' ' as u32;
+                }
+                f.chars.push(u);
+                f.segs.push(i);
+                c += step;
             }
-        };
-        let mut c = 0;
-        while c < text.len() {
-            let (mut u, step) = utf8_char(text, c);
-            if u == '\t' as u32 || u == 0x2002 {
-                u = ' ' as u32;
-            }
-            f.chars.push(u);
-            f.segs.push(i);
-            c += step;
         }
+        f
     }
-    f
 }
 
-fn flat_width(f: &Flat, a: usize, b: usize) -> i32 {
-    f.chars[a..b].iter().map(|&c| char_width(c)).sum()
-}
+impl Flat {
+    fn width(&self, a: usize, b: usize) -> i32 {
+        self.chars[a..b].iter().map(|&c| char_width(c)).sum()
+    }
 
-/// Lines of at most width columns: [start, end) pairs, broken at spaces
-fn wrap(f: &Flat, width: i32) -> Vec<(usize, usize)> {
-    let mut lines = Vec::new();
-    let n = f.chars.len();
-    let space = ' ' as u32;
-    let mut start = 0;
-    while start < n {
-        while start < n && f.chars[start] == space {
-            start += 1;
-        }
-        if start >= n {
-            break;
-        }
-        let (mut i, mut last_space, mut used) = (start, 0, 0);
-        while i < n {
-            let c = f.chars[i];
-            let cw = char_width(c);
-            if used + cw > width && i > start {
+    /// Lines of at most width columns: [start, end) pairs, broken at spaces
+    fn wrap(&self, width: i32) -> Vec<(usize, usize)> {
+        let mut lines = Vec::new();
+        let n = self.chars.len();
+        let space = ' ' as u32;
+        let mut start = 0;
+        while start < n {
+            while start < n && self.chars[start] == space {
+                start += 1;
+            }
+            if start >= n {
                 break;
             }
-            if c == space {
-                last_space = i;
+            let (mut i, mut last_space, mut used) = (start, 0, 0);
+            while i < n {
+                let c = self.chars[i];
+                let cw = char_width(c);
+                if used + cw > width && i > start {
+                    break;
+                }
+                if c == space {
+                    last_space = i;
+                }
+                used += cw;
+                i += 1;
             }
-            used += cw;
-            i += 1;
+            let end = if i < n && last_space > start { last_space } else { i };
+            lines.push((start, end));
+            start = end;
         }
-        let end = if i < n && last_space > start { last_space } else { i };
-        lines.push((start, end));
-        start = end;
+        lines
     }
-    lines
 }
 
 fn row_columns(r: &DocRow) -> u32 {
     r.cells.iter().fold(0, |n: u32, c| n.wrapping_add(c.span))
 }
 
-fn cell_natural_width(c: &DocCell) -> i32 {
-    c.paras.iter().fold(1, |w, p| {
-        let f = flatten(p);
-        w.max(flat_width(&f, 0, f.chars.len()))
-    })
+impl DocCell {
+    fn natural_width(&self) -> i32 {
+        self.paras.iter().fold(1, |w, p| {
+            let f = p.flatten();
+            w.max(f.width(0, f.chars.len()))
+        })
+    }
 }
 
-/// Column widths: the natural width of the cells, capped, then the widest
-/// columns shrunk until the table fits
-fn column_widths(t: &DocTable, ncols: u32) -> Vec<i32> {
-    let mut widths = vec![1; ncols as usize];
-    for pass in 0..2 {
-        for row in &t.rows {
-            let mut col: u32 = 0;
-            for cell in &row.cells {
-                if col >= ncols {
-                    break;
-                }
-                let span = cell.span.min(ncols - col);
-                if (pass == 0) == (span == 1) {
-                    let need = cell_natural_width(cell).min(MAX_CELL_WIDTH * span as i32);
-                    let have: i32 = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<i32>();
-                    if need > have {
-                        widths[(col + span - 1) as usize] += need - have;
+impl DocTable {
+    /// Column widths: the natural width of the cells, capped, then the widest
+    /// columns shrunk until the table fits
+    fn column_widths(&self, ncols: u32) -> Vec<i32> {
+        let mut widths = vec![1; ncols as usize];
+        for pass in 0..2 {
+            for row in &self.rows {
+                let mut col: u32 = 0;
+                for cell in &row.cells {
+                    if col >= ncols {
+                        break;
                     }
+                    let span = cell.span.min(ncols - col);
+                    if (pass == 0) == (span == 1) {
+                        let need = cell.natural_width().min(MAX_CELL_WIDTH * span as i32);
+                        let have: i32 =
+                            -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<i32>();
+                        if need > have {
+                            widths[(col + span - 1) as usize] += need - have;
+                        }
+                    }
+                    col += span;
                 }
-                col += span;
             }
         }
-    }
-    let mut total: i32 = 1 + widths.iter().map(|w| w + 3).sum::<i32>();
-    while total > MAX_TABLE_WIDTH {
-        let mut widest = 0;
-        for c in 1..widths.len() {
-            if widths[c] > widths[widest] {
-                widest = c;
+        let mut total: i32 = 1 + widths.iter().map(|w| w + 3).sum::<i32>();
+        while total > MAX_TABLE_WIDTH {
+            let mut widest = 0;
+            for c in 1..widths.len() {
+                if widths[c] > widths[widest] {
+                    widest = c;
+                }
             }
+            if widths[widest] <= MIN_SHRUNK_WIDTH {
+                break;
+            }
+            widths[widest] -= 1;
+            total -= 1;
         }
-        if widths[widest] <= MIN_SHRUNK_WIDTH {
-            break;
-        }
-        widths[widest] -= 1;
-        total -= 1;
+        widths
     }
-    widths
 }
 
 fn emit_border(doc: &mut DocWriter, widths: &[i32], left: &str, mid: &str, right: &str) {
@@ -753,127 +770,131 @@ struct CellLine<'a> {
     end: usize,
 }
 
-fn emit_cell_line(e: &mut Emit, cl: Option<&CellLine>, width: i32, header: bool) {
-    let used = cl.map_or(0, |cl| flat_width(cl.flat, cl.start, cl.end));
-    let pad = (width - used).max(0);
-    let align = cl.map(|cl| cl.para.layout.align);
-    let before = match align {
-        Some(Align::Center) => pad / 2,
-        Some(Align::Right) => pad,
-        _ => 0,
-    };
-    e.doc.append(" ".repeat((before + 1).max(0) as usize).as_bytes());
-    if let Some(cl) = cl {
-        let segs = &cl.para.segs;
-        let mut i = cl.start;
-        while i < cl.end {
-            let seg = cl.flat.segs[i];
-            let mut j = i;
-            let mut text = String::new();
-            while j < cl.end && cl.flat.segs[j] == seg {
-                text.push(char::from_u32(cl.flat.chars[j]).unwrap_or('\u{FFFD}'));
-                j += 1;
+impl Emit<'_, '_> {
+    fn emit_cell_line(&mut self, cl: Option<&CellLine>, width: i32, header: bool) {
+        let used = cl.map_or(0, |cl| cl.flat.width(cl.start, cl.end));
+        let pad = (width - used).max(0);
+        let align = cl.map(|cl| cl.para.layout.align);
+        let before = match align {
+            Some(Align::Center) => pad / 2,
+            Some(Align::Right) => pad,
+            _ => 0,
+        };
+        self.doc.append(" ".repeat((before + 1).max(0) as usize).as_bytes());
+        if let Some(cl) = cl {
+            let segs = &cl.para.segs;
+            let mut i = cl.start;
+            while i < cl.end {
+                let seg = cl.flat.segs[i];
+                let mut j = i;
+                let mut text = String::new();
+                while j < cl.end && cl.flat.segs[j] == seg {
+                    text.push(char::from_u32(cl.flat.chars[j]).unwrap_or('\u{FFFD}'));
+                    j += 1;
+                }
+                let start = self.doc.offset();
+                self.doc.append(text.as_bytes());
+                let s = &segs[seg];
+                let end = self.doc.offset();
+                self.add_run_spans(start, end, &s.run, true);
+                if header && !s.run.bold {
+                    self.doc.add_span(start, end, PreviewStyle::Bold);
+                }
+                i = j;
             }
-            let start = e.doc.offset();
-            e.doc.append(text.as_bytes());
-            let s = &segs[seg];
-            let end = e.doc.offset();
-            add_run_spans(e, start, end, &s.run, true);
-            if header && !s.run.bold {
-                e.doc.add_span(start, end, PreviewStyle::Bold);
-            }
-            i = j;
         }
+        self.doc.append(" ".repeat((pad - before + 1).max(0) as usize).as_bytes());
+        self.doc.append_styled(PreviewStyle::Grid, "│".as_bytes());
     }
-    e.doc.append(" ".repeat((pad - before + 1).max(0) as usize).as_bytes());
-    e.doc.append_styled(PreviewStyle::Grid, "│".as_bytes());
-}
 
-fn emit_table(e: &mut Emit, t: &DocTable) {
-    let rows = &t.rows;
-    let ncols = rows.iter().map(row_columns).max().unwrap_or(0).min(MAX_COLUMNS);
-    if ncols == 0 {
-        return;
-    }
-    let widths = column_widths(t, ncols);
-    let table_start = e.doc.offset();
-    emit_border(e.doc, &widths, "┌", "┬", "┐");
-    for (r, row) in rows.iter().enumerate() {
-        // Cells of the row with their width; missing cells are empty
-        let mut cells: Vec<(Vec<(&DocParagraph, Flat, Vec<(usize, usize)>)>, i32)> = Vec::new();
-        let mut col: u32 = 0;
-        let mut height = 1;
-        for cell in &row.cells {
-            if col >= ncols {
-                break;
-            }
-            let span = cell.span.min(ncols - col);
-            let width: i32 = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<i32>();
-            let paras: Vec<_> = cell
-                .paras
-                .iter()
-                .map(|p| {
-                    let f = flatten(p);
-                    let lines = wrap(&f, width);
-                    (p, f, lines)
-                })
-                .collect();
-            height = height.max(paras.iter().map(|p| p.2.len()).sum::<usize>());
-            cells.push((paras, width));
-            col += span;
+    fn emit_table(&mut self, t: &DocTable) {
+        let rows = &t.rows;
+        let ncols = rows.iter().map(row_columns).max().unwrap_or(0).min(MAX_COLUMNS);
+        if ncols == 0 {
+            return;
         }
-        while col < ncols {
-            cells.push((Vec::new(), widths[col as usize]));
-            col += 1;
-        }
-        let lines: Vec<(Vec<CellLine>, i32)> = cells
-            .iter()
-            .map(|(paras, width)| {
-                let ls = paras
+        let widths = t.column_widths(ncols);
+        let table_start = self.doc.offset();
+        emit_border(self.doc, &widths, "┌", "┬", "┐");
+        for (r, row) in rows.iter().enumerate() {
+            // Cells of the row with their width; missing cells are empty
+            let mut cells: Vec<(Vec<(&DocParagraph, Flat, Vec<(usize, usize)>)>, i32)> = Vec::new();
+            let mut col: u32 = 0;
+            let mut height = 1;
+            for cell in &row.cells {
+                if col >= ncols {
+                    break;
+                }
+                let span = cell.span.min(ncols - col);
+                let width: i32 = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<i32>();
+                let paras: Vec<_> = cell
+                    .paras
                     .iter()
-                    .flat_map(|(p, f, lines)| {
-                        lines.iter().map(move |&(start, end)| CellLine { para: p, flat: f, start, end })
+                    .map(|p| {
+                        let f = p.flatten();
+                        let lines = f.wrap(width);
+                        (p, f, lines)
                     })
                     .collect();
-                (ls, *width)
-            })
-            .collect();
-        for k in 0..height {
-            e.doc.append_styled(PreviewStyle::Grid, "│".as_bytes());
-            for (cl, width) in &lines {
-                emit_cell_line(e, cl.get(k), *width, row.header);
+                height = height.max(paras.iter().map(|p| p.2.len()).sum::<usize>());
+                cells.push((paras, width));
+                col += span;
             }
-            e.doc.append(b"\n");
+            while col < ncols {
+                cells.push((Vec::new(), widths[col as usize]));
+                col += 1;
+            }
+            let lines: Vec<(Vec<CellLine>, i32)> = cells
+                .iter()
+                .map(|(paras, width)| {
+                    let ls = paras
+                        .iter()
+                        .flat_map(|(p, f, lines)| {
+                            lines.iter().map(move |&(start, end)| CellLine { para: p, flat: f, start, end })
+                        })
+                        .collect();
+                    (ls, *width)
+                })
+                .collect();
+            for k in 0..height {
+                self.doc.append_styled(PreviewStyle::Grid, "│".as_bytes());
+                for (cl, width) in &lines {
+                    self.emit_cell_line(cl.get(k), *width, row.header);
+                }
+                self.doc.append(b"\n");
+            }
+            if r + 1 < rows.len() {
+                emit_border(self.doc, &widths, "├", "┼", "┤");
+            }
         }
-        if r + 1 < rows.len() {
-            emit_border(e.doc, &widths, "├", "┼", "┤");
-        }
+        emit_border(self.doc, &widths, "└", "┴", "┘");
+        let end = self.doc.offset();
+        self.doc.add_span(table_start, end, PreviewStyle::Table);
+        let layout = PreviewParagraph { align: Align::Left, left: 0, right: 0, indent: 0, above: 0, below: 0 };
+        self.doc.add_paragraph_span(table_start, end, &layout);
     }
-    emit_border(e.doc, &widths, "└", "┴", "┘");
-    let end = e.doc.offset();
-    e.doc.add_span(table_start, end, PreviewStyle::Table);
-    let layout = PreviewParagraph { align: Align::Left, left: 0, right: 0, indent: 0, above: 0, below: 0 };
-    e.doc.add_paragraph_span(table_start, end, &layout);
 }
 
-/// The text view of a model
-pub fn doc_model_preview(model: &DocModel) -> OwnedDoc {
-    let mut out = OwnedDoc::new();
-    let mut doc = out.writer();
-    let mut e = Emit { doc: &mut doc, default_font: model.default_font.as_deref(), default_size: model.default_size };
-    for b in &model.blocks {
-        match b {
-            DocBlock::Paragraph(p) => emit_paragraph(&mut e, p),
-            DocBlock::Table(t) => emit_table(&mut e, t),
-            DocBlock::PageBreak => {
-                if e.doc.offset() > 0 {
-                    emit_rule(e.doc);
+impl DocModel {
+    /// The text view of a model
+    pub fn preview(&self) -> OwnedDoc {
+        let mut out = OwnedDoc::new();
+        let mut doc = out.writer();
+        let mut e = Emit { doc: &mut doc, default_font: self.default_font.as_deref(), default_size: self.default_size };
+        for b in &self.blocks {
+            match b {
+                DocBlock::Paragraph(p) => e.emit_paragraph(p),
+                DocBlock::Table(t) => e.emit_table(t),
+                DocBlock::PageBreak => {
+                    if e.doc.offset() > 0 {
+                        emit_rule(e.doc);
+                    }
                 }
             }
         }
+        drop(doc);
+        out
     }
-    drop(doc);
-    out
 }
 
 /// Header or footer: dimmed
@@ -930,9 +951,9 @@ mod tests {
 
     #[test]
     fn wraps_at_spaces() {
-        assert_eq!(wrap(&flat("ab cd ef"), 5), vec![(0, 2), (3, 8)]);
-        assert_eq!(wrap(&flat("abcdefgh"), 3), vec![(0, 3), (3, 6), (6, 8)]);
-        assert!(wrap(&flat("   "), 3).is_empty());
+        assert_eq!(flat("ab cd ef").wrap(5), vec![(0, 2), (3, 8)]);
+        assert_eq!(flat("abcdefgh").wrap(3), vec![(0, 3), (3, 6), (6, 8)]);
+        assert!(flat("   ").wrap(3).is_empty());
     }
 
     #[test]

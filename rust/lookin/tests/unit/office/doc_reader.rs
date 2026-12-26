@@ -4,7 +4,6 @@
 use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
 use crate::support::Suite;
-use lookin::office::doc_reader::doc_reader_preview;
 use lookin::office::ole_reader::OleReader;
 use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::PreviewStyle;
@@ -202,7 +201,7 @@ fn preview_of(
     encrypted: Option<&mut i32>,
     error: Option<&mut Error>,
 ) -> Option<Doc> {
-    match doc_reader_preview(ole, title.as_bytes(), Some(subtitle.as_bytes()), max_text, false, 1.0) {
+    match ole.preview_doc(title.as_bytes(), Some(subtitle.as_bytes()), max_text, false, 1.0) {
         Ok(doc) => {
             if let Some(e) = encrypted {
                 *e = 0;

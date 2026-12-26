@@ -154,52 +154,56 @@ impl LsAt {
     }
 }
 
-fn rows_of(s: &mut PShape, t: Table) -> Option<&mut Vec<Vec<RawCell>>> {
-    match t {
-        Table::Live => s.rows.as_mut(),
-        Table::Old(k) => s.old_tables.get_mut(k),
+impl PShape {
+    fn rows_mut(&mut self, t: Table) -> Option<&mut Vec<Vec<RawCell>>> {
+        match t {
+            Table::Live => self.rows.as_mut(),
+            Table::Old(k) => self.old_tables.get_mut(k),
+        }
+    }
+
+    fn last_cell(&mut self, at: CellAt) -> Option<&mut RawCell> {
+        self.rows_mut(at.table)?.get_mut(at.r)?.get_mut(at.c)
+    }
+
+    fn last_para(&mut self, at: ParaAt) -> Option<&mut RawPara> {
+        match at {
+            ParaAt::Shape(i) => self.paras.get_mut(i),
+            ParaAt::Cell(c, i) => self.last_cell(c)?.paras.get_mut(i),
+        }
+    }
+
+    fn last_run(&mut self, at: RunAt) -> Option<&mut RawRun> {
+        self.last_para(at.para)?.runs.get_mut(at.i)
     }
 }
 
-fn cell_of(s: &mut PShape, at: CellAt) -> Option<&mut RawCell> {
-    rows_of(s, at.table)?.get_mut(at.r)?.get_mut(at.c)
-}
-
-fn para_of(s: &mut PShape, at: ParaAt) -> Option<&mut RawPara> {
-    match at {
-        ParaAt::Shape(i) => s.paras.get_mut(i),
-        ParaAt::Cell(c, i) => cell_of(s, c)?.paras.get_mut(i),
+impl PptxTree {
+    fn current_shape<'b>(&'b mut self, cur: &'b mut Option<PShape>, at: ShapeAt) -> Option<&'b mut PShape> {
+        match at {
+            ShapeAt::Cur => cur.as_mut(),
+            ShapeAt::Tree(i) => self.shapes.get_mut(i),
+        }
     }
-}
 
-fn run_of(s: &mut PShape, at: RunAt) -> Option<&mut RawRun> {
-    para_of(s, at.para)?.runs.get_mut(at.i)
-}
-
-fn shape_of<'b>(tree: &'b mut PptxTree, cur: &'b mut Option<PShape>, at: ShapeAt) -> Option<&'b mut PShape> {
-    match at {
-        ShapeAt::Cur => cur.as_mut(),
-        ShapeAt::Tree(i) => tree.shapes.get_mut(i),
-    }
-}
-
-/// The text properties at a place
-fn ls_of<'b>(
-    tree: &'b mut PptxTree,
-    cur: &'b mut Option<PShape>,
-    shape: ShapeAt,
-    at: LsAt,
-) -> Option<&'b mut LevelStyle> {
-    if let LsAt::Style(k, l) = at {
-        return Some(&mut tree.styles[k][l]);
-    }
-    let s = shape_of(tree, cur, shape)?;
-    match at {
-        LsAt::Style(..) => None,
-        LsAt::Lst(l) => Some(&mut s.lst[l]),
-        LsAt::Ppr(p) => Some(&mut para_of(s, p)?.ppr),
-        LsAt::End(p) => Some(&mut para_of(s, p)?.end),
-        LsAt::Rpr(r) => Some(&mut run_of(s, r)?.rpr),
+    /// The text properties at a place
+    fn level_style<'b>(
+        &'b mut self,
+        cur: &'b mut Option<PShape>,
+        shape: ShapeAt,
+        at: LsAt,
+    ) -> Option<&'b mut LevelStyle> {
+        if let LsAt::Style(k, l) = at {
+            return Some(&mut self.styles[k][l]);
+        }
+        let s = self.current_shape(cur, shape)?;
+        match at {
+            LsAt::Style(..) => None,
+            LsAt::Lst(l) => Some(&mut s.lst[l]),
+            LsAt::Ppr(p) => Some(&mut s.last_para(p)?.ppr),
+            LsAt::End(p) => Some(&mut s.last_para(p)?.end),
+            LsAt::Rpr(r) => Some(&mut s.last_run(r)?.rpr),
+        }
     }
 }
 
@@ -260,7 +264,7 @@ impl Parse<'_> {
 
     fn ls(&mut self) -> Option<&mut LevelStyle> {
         let at = self.ls?;
-        ls_of(&mut self.tree, &mut self.cur, ShapeAt::Cur, at)
+        self.tree.level_style(&mut self.cur, ShapeAt::Cur, at)
     }
 
     fn scheme_color(&self, val: Option<&[u8]>) -> u32 {
@@ -332,20 +336,20 @@ impl Parse<'_> {
             ColorAt::Bg => Some((&mut tree.bg, None)),
             ColorAt::BgEnd => Some((&mut tree.bg_end, None)),
             ColorAt::LsColor(sh, ls) => {
-                ls_of(tree, cur, sh, ls).map(|l| (&mut l.color, Some((&mut l.set, LevelSet::COLOR))))
+                tree.level_style(cur, sh, ls).map(|l| (&mut l.color, Some((&mut l.set, LevelSet::COLOR))))
             }
             ColorAt::LsBullet(sh, ls) => {
-                ls_of(tree, cur, sh, ls).map(|l| (&mut l.bullet_color, Some((&mut l.set, LevelSet::BULLET_COLOR))))
+                tree.level_style(cur, sh, ls).map(|l| (&mut l.bullet_color, Some((&mut l.set, LevelSet::BULLET_COLOR))))
             }
-            ColorAt::Fill(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.fill, None)),
-            ColorAt::FillEnd(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.fill_end, None)),
-            ColorAt::Line(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.line, None)),
+            ColorAt::Fill(sh) => tree.current_shape(cur, sh).map(|s| (&mut s.shape.fill, None)),
+            ColorAt::FillEnd(sh) => tree.current_shape(cur, sh).map(|s| (&mut s.shape.fill_end, None)),
+            ColorAt::Line(sh) => tree.current_shape(cur, sh).map(|s| (&mut s.shape.line, None)),
             ColorAt::CellFill(sh, c) => {
-                shape_of(tree, cur, sh).and_then(|s| cell_of(s, c)).map(|c| (&mut c.fill, None))
+                tree.current_shape(cur, sh).and_then(|s| s.last_cell(c)).map(|c| (&mut c.fill, None))
             }
-            ColorAt::RefFill(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_fill, None)),
-            ColorAt::RefLine(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_line, None)),
-            ColorAt::RefFont(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_font, None)),
+            ColorAt::RefFill(sh) => tree.current_shape(cur, sh).map(|s| (&mut s.ref_fill, None)),
+            ColorAt::RefLine(sh) => tree.current_shape(cur, sh).map(|s| (&mut s.ref_line, None)),
+            ColorAt::RefFont(sh) => tree.current_shape(cur, sh).map(|s| (&mut s.ref_font, None)),
         }
     }
 
@@ -415,10 +419,10 @@ impl Parse<'_> {
         let theme = self.theme;
         let Some(ls) = self.ls() else { return false };
         match local {
-            b"defRPr" | b"rPr" => start_run_props(ls, a),
+            b"defRPr" | b"rPr" => ls.start_run_props(a),
             b"latin" if !matches!(&up1[..], b"rPr" | b"defRPr" | b"endParaRPr") => return false,
             b"latin" => {
-                if let Some(font) = theme_font(theme, a.get(b"typeface")) {
+                if let Some(font) = theme.theme_font(a.get(b"typeface")) {
                     ls.font = Some(font);
                     ls.set |= LevelSet::FONT;
                 }
@@ -437,7 +441,7 @@ impl Parse<'_> {
                 ls.set |= LevelSet::BULLET;
             }
             b"buFont" => {
-                ls.bullet_font = theme_font(theme, a.get(b"typeface"));
+                ls.bullet_font = theme.theme_font(a.get(b"typeface"));
                 ls.set |= LevelSet::BULLET_FONT;
             }
             b"buSzPct" => {
@@ -600,7 +604,7 @@ impl Parse<'_> {
                     merged: a.flag(b"hMerge") || a.flag(b"vMerge"),
                     anchor: Anchor::Top,
                 };
-                let Some(row) = rows_of(self.cur(), at.table).and_then(|rows| rows.get_mut(at.r)) else { return };
+                let Some(row) = self.cur().rows_mut(at.table).and_then(|rows| rows.get_mut(at.r)) else { return };
                 row.push(cell);
                 self.cell = Some(CellAt { table: at.table, r: at.r, c: row.len() - 1 });
             }
@@ -611,7 +615,7 @@ impl Parse<'_> {
                     Some(b"b") => Anchor::Bottom,
                     _ => Anchor::Top,
                 };
-                if let Some(c) = cell_of(self.cur(), at) {
+                if let Some(c) = self.cur().last_cell(at) {
                     c.anchor = anchor;
                 }
             }
@@ -711,7 +715,7 @@ impl Parse<'_> {
     fn push_para(&mut self) -> ParaAt {
         let cell = self.cell;
         let s = self.cur();
-        match cell.and_then(|c| cell_of(s, c).map(|cell| (c, cell))) {
+        match cell.and_then(|c| s.last_cell(c).map(|cell| (c, cell))) {
             Some((c, cell)) => {
                 cell.paras.push(RawPara::default());
                 ParaAt::Cell(c, cell.paras.len() - 1)
@@ -724,7 +728,7 @@ impl Parse<'_> {
     }
 
     fn push_run(&mut self, para: ParaAt, run: RawRun) -> Option<RunAt> {
-        let p = para_of(self.cur(), para)?;
+        let p = self.cur().last_para(para)?;
         p.runs.push(run);
         Some(RunAt { para, i: p.runs.len() - 1 })
     }
@@ -800,9 +804,9 @@ impl Parse<'_> {
             }
             b"pPr" if self.para.is_some() => {
                 let at = self.para.expect("a paragraph");
-                if let Some(p) = para_of(self.cur(), at) {
+                if let Some(p) = self.cur().last_para(at) {
                     p.lvl = glib::c_int_of(a.num(b"lvl", 0.0)).clamp(0, MAX_LEVELS as i32 - 1);
-                    start_paragraph_props(&mut p.ppr, a);
+                    p.ppr.start_paragraph_props(a);
                 }
                 self.ls = Some(LsAt::Ppr(at));
             }
@@ -815,14 +819,14 @@ impl Parse<'_> {
                 let at = self.run.expect("a run");
                 self.ls = Some(LsAt::Rpr(at));
                 if let Some(ls) = self.ls() {
-                    start_run_props(ls, a);
+                    ls.start_run_props(a);
                 }
             }
             b"endParaRPr" if self.para.is_some() => {
                 let at = self.para.expect("a paragraph");
                 self.ls = Some(LsAt::End(at));
                 if let Some(ls) = self.ls() {
-                    start_run_props(ls, a);
+                    ls.start_run_props(a);
                 }
             }
             b"br" if self.para.is_some() => {
@@ -837,13 +841,15 @@ impl Parse<'_> {
     }
 }
 
-/// A theme font for a typeface ("+mj-lt", "+mn-lt" or a name)
-fn theme_font(theme: &PptxTheme, face: Option<&[u8]>) -> Option<Vec<u8>> {
-    match face {
-        None | Some(b"") => None,
-        Some(f) if f.starts_with(b"+mj") => Some(theme.major.clone()),
-        Some(f) if f.starts_with(b"+mn") => Some(theme.minor.clone()),
-        Some(f) => Some(f.to_vec()),
+impl PptxTheme {
+    /// A theme font for a typeface ("+mj-lt", "+mn-lt" or a name)
+    fn theme_font(&self, face: Option<&[u8]>) -> Option<Vec<u8>> {
+        match face {
+            None | Some(b"") => None,
+            Some(f) if f.starts_with(b"+mj") => Some(self.major.clone()),
+            Some(f) if f.starts_with(b"+mn") => Some(self.minor.clone()),
+            Some(f) => Some(f.to_vec()),
+        }
     }
 }
 
@@ -882,58 +888,60 @@ fn decodable_picture(part: &[u8]) -> bool {
     }
 }
 
-/// Paragraph / list level properties of a pPr or lvlNpPr element
-fn start_paragraph_props(ls: &mut LevelStyle, a: Attrs) {
-    if let Some(v) = a.strtod(b"marL") {
-        ls.marl = v / EMU_PER_PT;
-        ls.set |= LevelSet::MARL;
+impl LevelStyle {
+    /// Paragraph / list level properties of a pPr or lvlNpPr element
+    fn start_paragraph_props(&mut self, a: Attrs) {
+        if let Some(v) = a.strtod(b"marL") {
+            self.marl = v / EMU_PER_PT;
+            self.set |= LevelSet::MARL;
+        }
+        if let Some(v) = a.strtod(b"indent") {
+            self.indent = v / EMU_PER_PT;
+            self.set |= LevelSet::INDENT;
+        }
+        if let Some(v) = a.get(b"algn") {
+            self.align = match v {
+                b"ctr" => Align::Center,
+                b"r" => Align::Right,
+                b"just" | b"dist" => Align::Justify,
+                _ => Align::Left,
+            };
+            self.set |= LevelSet::ALIGN;
+        }
     }
-    if let Some(v) = a.strtod(b"indent") {
-        ls.indent = v / EMU_PER_PT;
-        ls.set |= LevelSet::INDENT;
-    }
-    if let Some(v) = a.get(b"algn") {
-        ls.align = match v {
-            b"ctr" => Align::Center,
-            b"r" => Align::Right,
-            b"just" | b"dist" => Align::Justify,
-            _ => Align::Left,
-        };
-        ls.set |= LevelSet::ALIGN;
-    }
-}
 
-/// Character properties of an rPr, defRPr or endParaRPr element
-fn start_run_props(ls: &mut LevelStyle, a: Attrs) {
-    if let Some(v) = a.strtod(b"sz") {
-        ls.size = v / 100.0;
-        ls.set |= LevelSet::SIZE;
-    }
-    if let Some(v) = a.get(b"b") {
-        ls.bold = matches!(v, b"1" | b"true");
-        ls.set |= LevelSet::BOLD;
-    }
-    if let Some(v) = a.get(b"i") {
-        ls.italic = matches!(v, b"1" | b"true");
-        ls.set |= LevelSet::ITALIC;
-    }
-    if let Some(v) = a.get(b"u") {
-        ls.underline = v != b"none";
-        ls.set |= LevelSet::UNDERLINE;
-    }
-    if let Some(v) = a.get(b"strike") {
-        ls.strike = v != b"noStrike";
-        ls.set |= LevelSet::STRIKE;
-    }
-    if let Some(b) = a.strtod(b"baseline") {
-        ls.baseline = if b > 0.0 {
-            1
-        } else if b < 0.0 {
-            -1
-        } else {
-            0
-        };
-        ls.set |= LevelSet::BASELINE;
+    /// Character properties of an rPr, defRPr or endParaRPr element
+    fn start_run_props(&mut self, a: Attrs) {
+        if let Some(v) = a.strtod(b"sz") {
+            self.size = v / 100.0;
+            self.set |= LevelSet::SIZE;
+        }
+        if let Some(v) = a.get(b"b") {
+            self.bold = matches!(v, b"1" | b"true");
+            self.set |= LevelSet::BOLD;
+        }
+        if let Some(v) = a.get(b"i") {
+            self.italic = matches!(v, b"1" | b"true");
+            self.set |= LevelSet::ITALIC;
+        }
+        if let Some(v) = a.get(b"u") {
+            self.underline = v != b"none";
+            self.set |= LevelSet::UNDERLINE;
+        }
+        if let Some(v) = a.get(b"strike") {
+            self.strike = v != b"noStrike";
+            self.set |= LevelSet::STRIKE;
+        }
+        if let Some(b) = a.strtod(b"baseline") {
+            self.baseline = if b > 0.0 {
+                1
+            } else if b < 0.0 {
+                -1
+            } else {
+                0
+            };
+            self.set |= LevelSet::BASELINE;
+        }
     }
 }
 
@@ -978,7 +986,7 @@ impl MarkupHandler for Parse<'_> {
                 _ => None,
             };
             if let Some(ls) = self.ls() {
-                start_paragraph_props(ls, a);
+                ls.start_paragraph_props(a);
             }
             return MarkupFlow::Go;
         }
@@ -1073,7 +1081,7 @@ impl MarkupHandler for Parse<'_> {
 
     fn text(&mut self, text: &[u8], _element: &[u8]) -> MarkupFlow {
         let (Some(at), true) = (self.run, self.in_t) else { return MarkupFlow::Go };
-        let Some(run) = self.cur.as_mut().and_then(|s| run_of(s, at)) else { return MarkupFlow::Go };
+        let Some(run) = self.cur.as_mut().and_then(|s| s.last_run(at)) else { return MarkupFlow::Go };
         let old = run.text.get_or_insert_with(Vec::new);
         if old.len() < 65536 {
             // %.*s stops at a NUL

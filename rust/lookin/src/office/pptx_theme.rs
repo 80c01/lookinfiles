@@ -307,88 +307,92 @@ pub(crate) fn shade(rgb: u32, v: f64) -> u32 {
 
 // ---- Text styles ----
 
-/// The properties s sets, over d
-pub fn pptx_ls_merge(d: &mut LevelStyle, s: &LevelStyle) {
-    let f = s.set;
-    if f.contains(LevelSet::MARL) {
-        d.marl = s.marl;
+impl LevelStyle {
+    /// The properties s sets, over d
+    pub fn merge(&mut self, s: &LevelStyle) {
+        let f = s.set;
+        if f.contains(LevelSet::MARL) {
+            self.marl = s.marl;
+        }
+        if f.contains(LevelSet::INDENT) {
+            self.indent = s.indent;
+        }
+        if f.contains(LevelSet::ALIGN) {
+            self.align = s.align;
+        }
+        if f.contains(LevelSet::SIZE) {
+            self.size = s.size;
+        }
+        if f.contains(LevelSet::BOLD) {
+            self.bold = s.bold;
+        }
+        if f.contains(LevelSet::ITALIC) {
+            self.italic = s.italic;
+        }
+        if f.contains(LevelSet::UNDERLINE) {
+            self.underline = s.underline;
+        }
+        if f.contains(LevelSet::STRIKE) {
+            self.strike = s.strike;
+        }
+        if f.contains(LevelSet::BASELINE) {
+            self.baseline = s.baseline;
+        }
+        if f.contains(LevelSet::COLOR) {
+            self.color = s.color;
+        }
+        if f.contains(LevelSet::FONT) {
+            self.font = s.font.clone();
+        }
+        if f.contains(LevelSet::BULLET) {
+            self.bullet = s.bullet.clone();
+        }
+        if f.contains(LevelSet::BULLET_FONT) {
+            self.bullet_font = s.bullet_font.clone();
+        }
+        if f.contains(LevelSet::BULLET_COLOR) {
+            self.bullet_color = s.bullet_color;
+        }
+        if f.contains(LevelSet::BULLET_SCALE) {
+            self.bullet_scale = s.bullet_scale;
+        }
+        if f.contains(LevelSet::BEFORE) {
+            self.before = s.before;
+        }
+        if f.contains(LevelSet::AFTER) {
+            self.after = s.after;
+        }
+        if f.contains(LevelSet::LINE) {
+            self.line = s.line;
+        }
+        self.set |= f;
     }
-    if f.contains(LevelSet::INDENT) {
-        d.indent = s.indent;
-    }
-    if f.contains(LevelSet::ALIGN) {
-        d.align = s.align;
-    }
-    if f.contains(LevelSet::SIZE) {
-        d.size = s.size;
-    }
-    if f.contains(LevelSet::BOLD) {
-        d.bold = s.bold;
-    }
-    if f.contains(LevelSet::ITALIC) {
-        d.italic = s.italic;
-    }
-    if f.contains(LevelSet::UNDERLINE) {
-        d.underline = s.underline;
-    }
-    if f.contains(LevelSet::STRIKE) {
-        d.strike = s.strike;
-    }
-    if f.contains(LevelSet::BASELINE) {
-        d.baseline = s.baseline;
-    }
-    if f.contains(LevelSet::COLOR) {
-        d.color = s.color;
-    }
-    if f.contains(LevelSet::FONT) {
-        d.font = s.font.clone();
-    }
-    if f.contains(LevelSet::BULLET) {
-        d.bullet = s.bullet.clone();
-    }
-    if f.contains(LevelSet::BULLET_FONT) {
-        d.bullet_font = s.bullet_font.clone();
-    }
-    if f.contains(LevelSet::BULLET_COLOR) {
-        d.bullet_color = s.bullet_color;
-    }
-    if f.contains(LevelSet::BULLET_SCALE) {
-        d.bullet_scale = s.bullet_scale;
-    }
-    if f.contains(LevelSet::BEFORE) {
-        d.before = s.before;
-    }
-    if f.contains(LevelSet::AFTER) {
-        d.after = s.after;
-    }
-    if f.contains(LevelSet::LINE) {
-        d.line = s.line;
-    }
-    d.set |= f;
 }
 
-/// The body properties s sets, over d
-pub fn pptx_body_merge(d: &mut BodyProps, s: &BodyProps) {
-    if s.set.contains(BodySet::ANCHOR) {
-        d.anchor = s.anchor;
+impl BodyProps {
+    /// The body properties s sets, over d
+    pub fn merge(&mut self, s: &BodyProps) {
+        if s.set.contains(BodySet::ANCHOR) {
+            self.anchor = s.anchor;
+        }
+        if s.set.contains(BodySet::LEFT) {
+            self.left = s.left;
+        }
+        if s.set.contains(BodySet::TOP) {
+            self.top = s.top;
+        }
+        if s.set.contains(BodySet::RIGHT) {
+            self.right = s.right;
+        }
+        if s.set.contains(BodySet::BOTTOM) {
+            self.bottom = s.bottom;
+        }
+        if s.set.contains(BodySet::WRAP) {
+            self.no_wrap = s.no_wrap;
+        }
+        if s.set.contains(BodySet::SCALE) {
+            self.font_scale = s.font_scale;
+        }
+        self.set |= s.set;
     }
-    if s.set.contains(BodySet::LEFT) {
-        d.left = s.left;
-    }
-    if s.set.contains(BodySet::TOP) {
-        d.top = s.top;
-    }
-    if s.set.contains(BodySet::RIGHT) {
-        d.right = s.right;
-    }
-    if s.set.contains(BodySet::BOTTOM) {
-        d.bottom = s.bottom;
-    }
-    if s.set.contains(BodySet::WRAP) {
-        d.no_wrap = s.no_wrap;
-    }
-    if s.set.contains(BodySet::SCALE) {
-        d.font_scale = s.font_scale;
-    }
-    d.set |= s.set;
 }

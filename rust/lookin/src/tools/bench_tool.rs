@@ -20,7 +20,7 @@ use crate::core::view_modes::SortMode;
 use crate::explorer::dir_scan::{dir_scan_read, DirScanNode};
 use crate::explorer::explorer_row::RowObj;
 use crate::glib;
-use crate::office::slide_render::{slide_deck_preview, slide_render_png, Slide, SlideDeck, SlideShape};
+use crate::office::slide_render::{Slide, SlideDeck, SlideShape};
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
 use gtk4::glib::ffi as gffi;
 use gtk4::prelude::PixbufLoaderExt;
@@ -249,14 +249,14 @@ fn bench_slides() -> i32 {
         // BENCH_SLIDES_DUMP=<file>: the first slide as drawn, to compare renders
         if let Ok(dump) = std::env::var("BENCH_SLIDES_DUMP") {
             if !dump.is_empty() {
-                if let Some(png) = slide_render_png(&deck, first, 960) {
+                if let Some(png) = deck.render_png(first, 960) {
                     let _ = std::fs::write(&dump, png);
                 }
             }
         }
 
         let start = Instant::now();
-        let doc = slide_deck_preview(&deck, b"Bench", Some(b""), N, 1.0);
+        let doc = deck.preview(b"Bench", Some(b""), N, 1.0);
         let total = since_ms(start);
         println!(
             "  preview            {total:>8.1} ms  ({:.1} ms per slide, {} pictures)",

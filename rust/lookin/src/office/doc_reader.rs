@@ -210,51 +210,55 @@ fn each_sprm(grpprl: &[u8], mut func: impl FnMut(u16, &[u8])) {
     }
 }
 
-fn para_sprm(r: &mut ParaProps, sprm: u16, op: &[u8]) {
-    let size = op.len();
-    let v = if size >= 2 { u16_at(op, 0) as i16 as i32 } else { 0 };
-    match sprm {
-        0x2416 => r.in_table = op[0] != 0,
-        0x2417 => r.ttp = op[0] != 0,
-        0x460B if size >= 2 => r.ilfo = v,
-        0x260A => r.ilvl = op[0] as i32,
-        0x2640 => r.outline = op[0] as i32,
-        0x6649 if size >= 4 && u32_at(op, 0) > 0 => r.in_table = true,
-        0x2461 | 0x2403 => r.jc = op[0] as i32,
-        0x845E | 0x840F if size >= 2 => r.left = v,
-        0x845D | 0x840E if size >= 2 => r.right = v,
-        0x8460 | 0x8411 if size >= 2 => r.first = v,
-        0xA413 if size >= 2 => r.before = u16_at(op, 0) as i32,
-        0xA414 if size >= 2 => r.after = u16_at(op, 0) as i32,
-        0x2407 => r.page_break = (op[0] != 0) as i32,
-        _ => {}
+impl ParaProps {
+    fn apply_sprm(&mut self, sprm: u16, op: &[u8]) {
+        let size = op.len();
+        let v = if size >= 2 { u16_at(op, 0) as i16 as i32 } else { 0 };
+        match sprm {
+            0x2416 => self.in_table = op[0] != 0,
+            0x2417 => self.ttp = op[0] != 0,
+            0x460B if size >= 2 => self.ilfo = v,
+            0x260A => self.ilvl = op[0] as i32,
+            0x2640 => self.outline = op[0] as i32,
+            0x6649 if size >= 4 && u32_at(op, 0) > 0 => self.in_table = true,
+            0x2461 | 0x2403 => self.jc = op[0] as i32,
+            0x845E | 0x840F if size >= 2 => self.left = v,
+            0x845D | 0x840E if size >= 2 => self.right = v,
+            0x8460 | 0x8411 if size >= 2 => self.first = v,
+            0xA413 if size >= 2 => self.before = u16_at(op, 0) as i32,
+            0xA414 if size >= 2 => self.after = u16_at(op, 0) as i32,
+            0x2407 => self.page_break = (op[0] != 0) as i32,
+            _ => {}
+        }
     }
 }
 
-fn char_sprm(r: &mut CharProps, sprm: u16, op: &[u8]) {
-    let size = op.len();
-    let ico = |i: u8| if i < 17 { ICO[i as usize] } else { COLOR_NONE } as i64;
-    match sprm {
-        0x0835 => r.bold = op[0] as i32,
-        0x0836 => r.italic = op[0] as i32,
-        0x0837 | 0x2A53 => r.strike = op[0] as i32,
-        0x083A | 0x083B => r.caps = op[0] as i32,
-        0x083C => r.hidden = op[0] as i32,
-        0x2A3E => r.underline = (op[0] != 0) as i32,
-        0x2A48 => r.vert = op[0] as i32,
-        0x4A43 if size >= 2 => r.size = u16_at(op, 0) as i32,
-        0x4A4F if size >= 2 => r.font = u16_at(op, 0) as i32,
-        0x4A30 if size >= 2 => r.istd = u16_at(op, 0) as i32,
-        0x2A42 => r.color = ico(op[0]),
-        0x2A0C => r.highlight = ico(op[0]),
-        0x6870 if size >= 4 => {
-            r.color = if op[3] == 0xFF {
-                COLOR_NONE as i64
-            } else {
-                ((op[0] as i64) << 16) | ((op[1] as i64) << 8) | op[2] as i64
-            };
+impl CharProps {
+    fn apply_sprm(&mut self, sprm: u16, op: &[u8]) {
+        let size = op.len();
+        let ico = |i: u8| if i < 17 { ICO[i as usize] } else { COLOR_NONE } as i64;
+        match sprm {
+            0x0835 => self.bold = op[0] as i32,
+            0x0836 => self.italic = op[0] as i32,
+            0x0837 | 0x2A53 => self.strike = op[0] as i32,
+            0x083A | 0x083B => self.caps = op[0] as i32,
+            0x083C => self.hidden = op[0] as i32,
+            0x2A3E => self.underline = (op[0] != 0) as i32,
+            0x2A48 => self.vert = op[0] as i32,
+            0x4A43 if size >= 2 => self.size = u16_at(op, 0) as i32,
+            0x4A4F if size >= 2 => self.font = u16_at(op, 0) as i32,
+            0x4A30 if size >= 2 => self.istd = u16_at(op, 0) as i32,
+            0x2A42 => self.color = ico(op[0]),
+            0x2A0C => self.highlight = ico(op[0]),
+            0x6870 if size >= 4 => {
+                self.color = if op[3] == 0xFF {
+                    COLOR_NONE as i64
+                } else {
+                    ((op[0] as i64) << 16) | ((op[1] as i64) << 8) | op[2] as i64
+                };
+            }
+            _ => {}
         }
-        _ => {}
     }
 }
 
@@ -294,7 +298,7 @@ fn read_fkps(word: &[u8], plc: &[u8], paras: Option<&mut Vec<ParaRun>>, mut runs
                     };
                     if len >= 2 && d + len <= FKP_SIZE {
                         r.istd = u16_at(page, d);
-                        each_sprm(&page[d + 2..d + len], |s, op| para_sprm(&mut r.p, s, op));
+                        each_sprm(&page[d + 2..d + len], |s, op| r.p.apply_sprm(s, op));
                     }
                 }
                 paras.push(r);
@@ -304,7 +308,7 @@ fn read_fkps(word: &[u8], plc: &[u8], paras: Option<&mut Vec<ParaRun>>, mut runs
                     let cx = b * 2;
                     let len = page[cx] as usize;
                     if cx + 1 + len <= FKP_SIZE {
-                        each_sprm(&page[cx + 1..cx + 1 + len], |s, op| char_sprm(&mut r.p, s, op));
+                        each_sprm(&page[cx + 1..cx + 1 + len], |s, op| r.p.apply_sprm(s, op));
                     }
                 }
                 runs.push(r);
@@ -357,106 +361,108 @@ fn table_slice(table: &[u8], fc: u32, lcb: u32) -> Option<&[u8]> {
     Some(&table[fc as usize..fc as usize + lcb as usize])
 }
 
-/// Style sheet (STSH): each style's base and the formatting of its UPXs
-fn read_styles(sheet: &mut Sheet, table: &[u8], fc: u32, lcb: u32) {
-    if lcb < 4 {
-        return;
-    }
-    let Some(stsh) = table_slice(table, fc, lcb) else { return };
-    let lcb = lcb as usize;
-    let cb_stshi = u16_at(stsh, 0) as usize;
-    if cb_stshi + 2 > lcb || cb_stshi < 4 {
-        return;
-    }
-    let (cstd, cb_base) = (u16_at(stsh, 2), u16_at(stsh, 4) as usize);
-    if cb_stshi >= 14 {
-        sheet.default_font = u16_at(stsh, 2 + 12) as i32;
-    }
-    let mut off = 2 + cb_stshi;
-    let mut i = 0;
-    while i < cstd && off + 2 <= lcb {
-        let cb = u16_at(stsh, off) as usize;
-        off += 2;
-        let mut st = Style { sti: 0x0FFE, base: NO_STYLE, pp: ParaProps::unset(), cp: CharProps::unset() };
-        if cb >= 10 && cb_base >= 10 && off + cb <= lcb {
-            let std = &stsh[off..off + cb];
-            st.sti = u16_at(std, 0) & 0x0FFF;
-            let stk = u16_at(std, 2) & 0xF;
-            st.base = u16_at(std, 2) >> 4;
-            let cupx = u16_at(std, 4) & 0xF;
-            // Name (Xstz: count, UTF-16, terminator), then the UPXs at even offsets
-            let mut p = cb_base;
-            if p + 2 <= cb {
-                p += 2 + 2 * u16_at(std, p) as usize + 2;
-            }
-            for k in 0..cupx {
-                if p % 2 != 0 {
-                    p += 1;
-                }
-                if p + 2 > cb {
-                    break;
-                }
-                let n = u16_at(std, p) as usize;
-                if p + 2 + n > cb {
-                    break;
-                }
-                let upx = &std[p + 2..p + 2 + n];
-                if stk == 1 && k == 0 && n >= 2 {
-                    each_sprm(&upx[2..], |s, op| para_sprm(&mut st.pp, s, op));
-                } else if (stk == 1 && k == 1) || (stk == 2 && k == 0) {
-                    each_sprm(upx, |s, op| char_sprm(&mut st.cp, s, op));
-                }
-                p += 2 + n;
-            }
+impl Sheet {
+    /// Style sheet (STSH): each style's base and the formatting of its UPXs
+    fn read_styles(&mut self, table: &[u8], fc: u32, lcb: u32) {
+        if lcb < 4 {
+            return;
         }
-        sheet.styles.push(st);
-        off += cb;
-        i += 1;
+        let Some(stsh) = table_slice(table, fc, lcb) else { return };
+        let lcb = lcb as usize;
+        let cb_stshi = u16_at(stsh, 0) as usize;
+        if cb_stshi + 2 > lcb || cb_stshi < 4 {
+            return;
+        }
+        let (cstd, cb_base) = (u16_at(stsh, 2), u16_at(stsh, 4) as usize);
+        if cb_stshi >= 14 {
+            self.default_font = u16_at(stsh, 2 + 12) as i32;
+        }
+        let mut off = 2 + cb_stshi;
+        let mut i = 0;
+        while i < cstd && off + 2 <= lcb {
+            let cb = u16_at(stsh, off) as usize;
+            off += 2;
+            let mut st = Style { sti: 0x0FFE, base: NO_STYLE, pp: ParaProps::unset(), cp: CharProps::unset() };
+            if cb >= 10 && cb_base >= 10 && off + cb <= lcb {
+                let std = &stsh[off..off + cb];
+                st.sti = u16_at(std, 0) & 0x0FFF;
+                let stk = u16_at(std, 2) & 0xF;
+                st.base = u16_at(std, 2) >> 4;
+                let cupx = u16_at(std, 4) & 0xF;
+                // Name (Xstz: count, UTF-16, terminator), then the UPXs at even offsets
+                let mut p = cb_base;
+                if p + 2 <= cb {
+                    p += 2 + 2 * u16_at(std, p) as usize + 2;
+                }
+                for k in 0..cupx {
+                    if p % 2 != 0 {
+                        p += 1;
+                    }
+                    if p + 2 > cb {
+                        break;
+                    }
+                    let n = u16_at(std, p) as usize;
+                    if p + 2 + n > cb {
+                        break;
+                    }
+                    let upx = &std[p + 2..p + 2 + n];
+                    if stk == 1 && k == 0 && n >= 2 {
+                        each_sprm(&upx[2..], |s, op| st.pp.apply_sprm(s, op));
+                    } else if (stk == 1 && k == 1) || (stk == 2 && k == 0) {
+                        each_sprm(upx, |s, op| st.cp.apply_sprm(s, op));
+                    }
+                    p += 2 + n;
+                }
+            }
+            self.styles.push(st);
+            off += cb;
+            i += 1;
+        }
     }
-}
 
-/// Font table (SttbfFfn): FFN records, the name after 40 bytes
-fn read_fonts(sheet: &mut Sheet, table: &[u8], fc: u32, lcb: u32) {
-    if lcb < 4 {
-        return;
-    }
-    let Some(p) = table_slice(table, fc, lcb) else { return };
-    let lcb = lcb as usize;
-    let n = u16_at(p, 0);
-    let mut off = 4;
-    let mut i = 0;
-    while i < n && off < lcb {
-        let size = p[off] as usize + 1;
-        if off + size > lcb {
-            break;
+    /// Font table (SttbfFfn): FFN records, the name after 40 bytes
+    fn read_fonts(&mut self, table: &[u8], fc: u32, lcb: u32) {
+        if lcb < 4 {
+            return;
         }
-        let mut name = String::new();
-        let mut k = off + 40;
-        while k + 1 < off + size {
-            let c = u16_at(p, k) as u32;
-            if c == 0 {
+        let Some(p) = table_slice(table, fc, lcb) else { return };
+        let lcb = lcb as usize;
+        let n = u16_at(p, 0);
+        let mut off = 4;
+        let mut i = 0;
+        while i < n && off < lcb {
+            let size = p[off] as usize + 1;
+            if off + size > lcb {
                 break;
             }
-            if let Some(ch) = char::from_u32(c) {
-                name.push(ch);
+            let mut name = String::new();
+            let mut k = off + 40;
+            while k + 1 < off + size {
+                let c = u16_at(p, k) as u32;
+                if c == 0 {
+                    break;
+                }
+                if let Some(ch) = char::from_u32(c) {
+                    name.push(ch);
+                }
+                k += 2;
             }
-            k += 2;
+            self.fonts.push(name);
+            off += size;
+            i += 1;
         }
-        sheet.fonts.push(name);
-        off += size;
-        i += 1;
     }
-}
 
-/// Styles from the base of the chain to istd
-fn style_chain(sheet: &Sheet, istd: u32) -> Vec<&Style> {
-    let mut chain = Vec::new();
-    let mut st = sheet.styles.get(istd as usize);
-    while let (Some(s), true) = (st, chain.len() < MAX_STYLE_CHAIN) {
-        chain.insert(0, s);
-        st = if s.base != NO_STYLE { sheet.styles.get(s.base as usize) } else { None };
+    /// Styles from the base of the chain to istd
+    fn style_chain(&self, istd: u32) -> Vec<&Style> {
+        let mut chain = Vec::new();
+        let mut st = self.styles.get(istd as usize);
+        while let (Some(s), true) = (st, chain.len() < MAX_STYLE_CHAIN) {
+            chain.insert(0, s);
+            st = if s.base != NO_STYLE { self.styles.get(s.base as usize) } else { None };
+        }
+        chain
     }
-    chain
 }
 
 fn merge_flag(base: i32, v: i32) -> i32 {
@@ -469,96 +475,102 @@ fn merge_flag(base: i32, v: i32) -> i32 {
     }
 }
 
-fn merge_char(dst: &mut CharProps, src: &CharProps) {
-    dst.bold = merge_flag(dst.bold, src.bold);
-    dst.italic = merge_flag(dst.italic, src.italic);
-    dst.underline = merge_flag(dst.underline, src.underline);
-    dst.strike = merge_flag(dst.strike, src.strike);
-    dst.caps = merge_flag(dst.caps, src.caps);
-    dst.hidden = merge_flag(dst.hidden, src.hidden);
-    for (d, s) in [(&mut dst.vert, src.vert), (&mut dst.size, src.size), (&mut dst.font, src.font)] {
-        if s != UNSET {
-            *d = s;
-        }
-    }
-    if src.color >= 0 {
-        dst.color = src.color;
-    }
-    if src.highlight >= 0 {
-        dst.highlight = src.highlight;
-    }
-}
-
-fn merge_para(dst: &mut ParaProps, src: &ParaProps) {
-    for (d, s) in [
-        (&mut dst.jc, src.jc),
-        (&mut dst.left, src.left),
-        (&mut dst.right, src.right),
-        (&mut dst.first, src.first),
-        (&mut dst.before, src.before),
-        (&mut dst.after, src.after),
-        (&mut dst.page_break, src.page_break),
-        (&mut dst.outline, src.outline),
-    ] {
-        if s != UNSET {
-            *d = s;
-        }
-    }
-}
-
-/// Character properties of a run in a paragraph of style istd
-fn resolve_char(sheet: &Sheet, istd: u32, direct: Option<&CharProps>) -> CharProps {
-    let mut out = CharProps {
-        bold: 0,
-        italic: 0,
-        underline: 0,
-        strike: 0,
-        caps: 0,
-        hidden: 0,
-        vert: 0,
-        size: 20,
-        font: sheet.default_font,
-        color: COLOR_NONE as i64,
-        highlight: COLOR_NONE as i64,
-        istd: UNSET,
-    };
-    let mut styled = false;
-    let mut sti = 0x0FFE;
-    for st in style_chain(sheet, istd) {
-        merge_char(&mut out, &st.cp);
-        styled |= st.cp.size != UNSET || st.cp.bold != UNSET;
-        sti = st.sti;
-    }
-    // A heading style without formatting of its own: Word's default look
-    if !styled && (1..=3).contains(&sti) {
-        const SIZES: [i32; 4] = [0, 32, 26, 24];
-        out.size = out.size.max(SIZES[sti as usize]);
-        out.bold = 1;
-    }
-    if let Some(d) = direct {
-        if d.istd != UNSET {
-            for st in style_chain(sheet, d.istd as u32) {
-                merge_char(&mut out, &st.cp);
+impl CharProps {
+    fn merge(&mut self, src: &CharProps) {
+        self.bold = merge_flag(self.bold, src.bold);
+        self.italic = merge_flag(self.italic, src.italic);
+        self.underline = merge_flag(self.underline, src.underline);
+        self.strike = merge_flag(self.strike, src.strike);
+        self.caps = merge_flag(self.caps, src.caps);
+        self.hidden = merge_flag(self.hidden, src.hidden);
+        for (d, s) in [(&mut self.vert, src.vert), (&mut self.size, src.size), (&mut self.font, src.font)] {
+            if s != UNSET {
+                *d = s;
             }
         }
-        merge_char(&mut out, d);
+        if src.color >= 0 {
+            self.color = src.color;
+        }
+        if src.highlight >= 0 {
+            self.highlight = src.highlight;
+        }
     }
-    out
 }
 
-fn resolve_para(sheet: &Sheet, run: Option<&ParaRun>) -> ParaProps {
-    let mut out = ParaProps::unset();
-    let Some(run) = run else { return out };
-    for st in style_chain(sheet, run.istd as u32) {
-        merge_para(&mut out, &st.pp);
-        out.heading = if (1..=9).contains(&st.sti) { st.sti as i32 } else { 0 };
+impl ParaProps {
+    fn merge(&mut self, src: &ParaProps) {
+        for (d, s) in [
+            (&mut self.jc, src.jc),
+            (&mut self.left, src.left),
+            (&mut self.right, src.right),
+            (&mut self.first, src.first),
+            (&mut self.before, src.before),
+            (&mut self.after, src.after),
+            (&mut self.page_break, src.page_break),
+            (&mut self.outline, src.outline),
+        ] {
+            if s != UNSET {
+                *d = s;
+            }
+        }
     }
-    merge_para(&mut out, &run.p);
-    out.in_table = run.p.in_table;
-    out.ttp = run.p.ttp;
-    out.ilfo = run.p.ilfo;
-    out.ilvl = run.p.ilvl;
-    out
+}
+
+impl Sheet {
+    /// Character properties of a run in a paragraph of style istd
+    fn resolve_char(&self, istd: u32, direct: Option<&CharProps>) -> CharProps {
+        let mut out = CharProps {
+            bold: 0,
+            italic: 0,
+            underline: 0,
+            strike: 0,
+            caps: 0,
+            hidden: 0,
+            vert: 0,
+            size: 20,
+            font: self.default_font,
+            color: COLOR_NONE as i64,
+            highlight: COLOR_NONE as i64,
+            istd: UNSET,
+        };
+        let mut styled = false;
+        let mut sti = 0x0FFE;
+        for st in self.style_chain(istd) {
+            out.merge(&st.cp);
+            styled |= st.cp.size != UNSET || st.cp.bold != UNSET;
+            sti = st.sti;
+        }
+        // A heading style without formatting of its own: Word's default look
+        if !styled && (1..=3).contains(&sti) {
+            const SIZES: [i32; 4] = [0, 32, 26, 24];
+            out.size = out.size.max(SIZES[sti as usize]);
+            out.bold = 1;
+        }
+        if let Some(d) = direct {
+            if d.istd != UNSET {
+                for st in self.style_chain(d.istd as u32) {
+                    out.merge(&st.cp);
+                }
+            }
+            out.merge(d);
+        }
+        out
+    }
+
+    fn resolve_para(&self, run: Option<&ParaRun>) -> ParaProps {
+        let mut out = ParaProps::unset();
+        let Some(run) = run else { return out };
+        for st in self.style_chain(run.istd as u32) {
+            out.merge(&st.pp);
+            out.heading = if (1..=9).contains(&st.sti) { st.sti as i32 } else { 0 };
+        }
+        out.merge(&run.p);
+        out.in_table = run.p.in_table;
+        out.ttp = run.p.ttp;
+        out.ilfo = run.p.ilfo;
+        out.ilvl = run.p.ilvl;
+        out
+    }
 }
 
 fn twips(v: i32) -> f64 {
@@ -630,7 +642,7 @@ impl<'a> Out<'a> {
             _ => 0,
         };
         run.size = if p.size > 0 { p.size as f64 / 2.0 } else { 0.0 };
-        run.font = font_name(self.sheet, p.font).map(<[u8]>::to_vec);
+        run.font = self.sheet.font_name(p.font).map(<[u8]>::to_vec);
         run.color = if p.color >= 0 { p.color as u32 } else { COLOR_NONE };
         run.highlight = if p.highlight >= 0 { p.highlight as u32 } else { COLOR_NONE };
         run
@@ -682,7 +694,7 @@ impl<'a> Out<'a> {
             Some((p, r, props)) if p == pr && r == run => props,
             _ => {
                 let istd = pr.map_or(0, |i| self.paras[i].istd as u32);
-                let props = resolve_char(self.sheet, istd, run.map(|i| &self.runs[i].p));
+                let props = self.sheet.resolve_char(istd, run.map(|i| &self.runs[i].p));
                 self.last = Some((pr, run, props));
                 props
             }
@@ -743,7 +755,7 @@ impl<'a> Out<'a> {
             let pr = para_at(self.paras, dc.fc);
             if cur != Some(pr) {
                 cur = Some(pr);
-                para = resolve_para(self.sheet, pr.map(|i| &self.paras[i]));
+                para = self.sheet.resolve_para(pr.map(|i| &self.paras[i]));
             }
             if c == 0x13 {
                 fields.push(Field { in_code: true, code: Vec::new(), link: false });
@@ -821,8 +833,10 @@ impl<'a> Out<'a> {
     }
 }
 
-fn font_name(sheet: &Sheet, font: i32) -> Option<&[u8]> {
-    usize::try_from(font).ok().and_then(|i| sheet.fonts.get(i)).map(|f| f.as_bytes())
+impl Sheet {
+    fn font_name(&self, font: i32) -> Option<&[u8]> {
+        usize::try_from(font).ok().and_then(|i| self.fonts.get(i)).map(|f| f.as_bytes())
+    }
 }
 
 /// g_string_append_unichar()
@@ -931,23 +945,25 @@ struct Doc<'a> {
     runs: Vec<CharRun>,
 }
 
-/// Section properties (SEP) of the page
-fn sep_sprm(page: &mut DocPageSetup, sprm: u16, op: &[u8]) {
-    if op.len() < 2 {
-        return;
-    }
-    let u = (u16_at(op, 0) as f64 / 20.0).abs();
-    let v = (u16_at(op, 0) as i16 as f64 / 20.0).abs(); // twips
-    match sprm {
-        0xB01F => page.width = u,  // sprmSXaPage
-        0xB020 => page.height = u, // sprmSYaPage
-        0xB021 => page.left = u,   // sprmSDxaLeft
-        0xB022 => page.right = u,  // sprmSDxaRight
-        0x9023 => page.top = v,    // sprmSDyaTop
-        0x9024 => page.bottom = v, // sprmSDyaBottom
-        0xB017 => page.header = u, // sprmSDyaHdrTop
-        0xB018 => page.footer = u, // sprmSDyaHdrBottom
-        _ => {}
+impl DocPageSetup {
+    /// Section properties (SEP) of the page
+    fn apply_sprm(&mut self, sprm: u16, op: &[u8]) {
+        if op.len() < 2 {
+            return;
+        }
+        let u = (u16_at(op, 0) as f64 / 20.0).abs();
+        let v = (u16_at(op, 0) as i16 as f64 / 20.0).abs(); // twips
+        match sprm {
+            0xB01F => self.width = u,  // sprmSXaPage
+            0xB020 => self.height = u, // sprmSYaPage
+            0xB021 => self.left = u,   // sprmSDxaLeft
+            0xB022 => self.right = u,  // sprmSDxaRight
+            0x9023 => self.top = v,    // sprmSDyaTop
+            0x9024 => self.bottom = v, // sprmSDyaBottom
+            0xB017 => self.header = u, // sprmSDyaHdrTop
+            0xB018 => self.footer = u, // sprmSDyaHdrBottom
+            _ => {}
+        }
     }
 }
 
@@ -977,19 +993,21 @@ fn read_page_setup(word: &[u8], table: &[u8], fc: u32, lcb: u32, page: &mut DocP
     if at + 2 + cb > word.len() {
         return;
     }
-    each_sprm(&word[at + 2..at + 2 + cb], |s, op| sep_sprm(page, s, op));
+    each_sprm(&word[at + 2..at + 2 + cb], |s, op| page.apply_sprm(s, op));
 }
 
-/// A story (header, footer) written alone; NULL when it is empty
-fn render_story(doc: &Doc, cp_from: u32, cp_to: u32, font: Option<&[u8]>, size: f64) -> Option<DocModel> {
-    if cp_to <= cp_from.wrapping_add(1) {
-        return None;
+impl Doc<'_> {
+    /// A story (header, footer) written alone; NULL when it is empty
+    fn render_story(&self, cp_from: u32, cp_to: u32, font: Option<&[u8]>, size: f64) -> Option<DocModel> {
+        if cp_to <= cp_from.wrapping_add(1) {
+            return None;
+        }
+        let mut chars = Vec::new();
+        read_pieces(self.word, self.clx, cp_from, cp_to, MAX_HEADER_CHARS, &mut chars);
+        let mut o = Out::new(self, font, size, MAX_HEADER_CHARS);
+        o.render(&chars);
+        Some(o.w.finish_model())
     }
-    let mut chars = Vec::new();
-    read_pieces(doc.word, doc.clx, cp_from, cp_to, MAX_HEADER_CHARS, &mut chars);
-    let mut o = Out::new(doc, font, size, MAX_HEADER_CHARS);
-    o.render(&chars);
-    Some(o.w.finish_model())
 }
 
 /// What the FIB of a Word 97+ file gives
@@ -1012,184 +1030,189 @@ fn invalid(message: String) -> ::glib::Error {
     glib::io_error(::gio::IOErrorEnum::InvalidData, message.as_bytes())
 }
 
-/// The preview of the Word document of a compound file: the text view or
-/// the pages (pages), title and subtitle on top, max_text characters at
-/// most
-pub fn doc_reader_preview(
-    ole: &mut OleReader,
-    title: &[u8],
-    subtitle: Option<&[u8]>,
-    max_text: usize,
-    pages: bool,
-    zoom: f64,
-) -> Result<OwnedDoc, DocReadError> {
-    let failed = |error| DocReadError { error, encrypted: false };
-    let word = ole.read(b"WordDocument", WORD_MAX_STREAM).map_err(failed)?;
-    preview_word(ole, &word, title, subtitle, max_text, pages, zoom)
-}
+impl OleReader {
+    /// The preview of the Word document of a compound file: the text view or
+    /// the pages (pages), title and subtitle on top, max_text characters at
+    /// most
+    pub fn preview_doc(
+        &mut self,
+        title: &[u8],
+        subtitle: Option<&[u8]>,
+        max_text: usize,
+        pages: bool,
+        zoom: f64,
+    ) -> Result<OwnedDoc, DocReadError> {
+        let failed = |error| DocReadError { error, encrypted: false };
+        let word = self.read(b"WordDocument", WORD_MAX_STREAM).map_err(failed)?;
+        self.preview_word(&word, title, subtitle, max_text, pages, zoom)
+    }
 
-#[allow(clippy::too_many_arguments)]
-fn preview_word(
-    ole: &mut OleReader,
-    word: &[u8],
-    title: &[u8],
-    subtitle: Option<&[u8]>,
-    max_text: usize,
-    pages: bool,
-    zoom: f64,
-) -> Result<OwnedDoc, DocReadError> {
-    let failed = |error| DocReadError { error, encrypted: false };
-    if word.len() < 0x20 {
-        return Err(failed(invalid(tr("the document header is truncated"))));
-    }
-    let (ident, nfib, flags) = (u16_at(word, 0), u16_at(word, 2), u16_at(word, 0x0A));
-    if ident != 0xA5EC && ident != 0xA5DC {
-        return Err(failed(invalid(tr("not a Word document"))));
-    }
-    if flags & 0x0100 != 0 {
-        let error = glib::io_error(::gio::IOErrorEnum::PermissionDenied, tr("the document is encrypted").as_bytes());
-        return Err(DocReadError { error, encrypted: true });
-    }
-    let limit = max_text.wrapping_mul(2).wrapping_add(1024); // characters read (field codes are skipped)
-    let mut chars: Vec<DocChar> = Vec::new();
-    let mut doc = Doc {
-        word,
-        table: &[],
-        clx: &[],
-        sheet: Sheet { styles: Vec::new(), default_font: UNSET, fonts: Vec::new() },
-        paras: Vec::new(),
-        runs: Vec::new(),
-    };
-    let mut error: Option<::glib::Error> = None;
-    let mut tb: Option<Vec<u8>> = None;
-    let mut ok = false;
-    let mut fib = Fib { ccp_text: 0, ccp_ftn: 0, ccp_hdd: 0, fc_hdd: 0, lcb_hdd: 0 };
-    let mut page = DocPageSetup::default();
-    let mut table_fclcb = None;
-    if nfib < 0xC0 {
-        // Word 6 / 95: one 8-bit piece from fcMin to fcMac
-        let (fc_min, fc_mac) = (u32_at(word, 0x18), u32_at(word, 0x1C));
-        if fc_min < fc_mac && fc_mac as usize <= word.len() {
-            let mut fc = fc_min;
-            while fc < fc_mac && chars.len() < limit {
-                chars.push(DocChar { c: from_cp1252(word[fc as usize]), fc });
-                fc += 1;
-            }
-            ok = true;
+    #[allow(clippy::too_many_arguments)]
+    fn preview_word(
+        &mut self,
+        word: &[u8],
+        title: &[u8],
+        subtitle: Option<&[u8]>,
+        max_text: usize,
+        pages: bool,
+        zoom: f64,
+    ) -> Result<OwnedDoc, DocReadError> {
+        let failed = |error| DocReadError { error, encrypted: false };
+        if word.len() < 0x20 {
+            return Err(failed(invalid(tr("the document header is truncated"))));
         }
-    } else if word.len() >= 64 {
-        // Word 97+: FibBase, then the counted fibRgW, fibRgLw and fibRgFcLcb
-        let csw = u16_at(word, 32) as usize;
-        let lw = 32 + 2 + csw * 2;
-        let cslw = if lw + 2 <= word.len() { u16_at(word, lw) as usize } else { 0 };
-        let rg_lw = lw + 2;
-        let fclcb = rg_lw + cslw * 4;
-        let cb_fclcb = if fclcb + 2 <= word.len() { u16_at(word, fclcb) } else { 0 };
-        let rg = fclcb + 2;
-        if cslw >= 4 && cb_fclcb >= 68 && rg + 68 * 4 <= word.len() {
-            fib.ccp_text = u32_at(word, rg_lw + 12);
-            if cslw >= 6 {
-                fib.ccp_ftn = u32_at(word, rg_lw + 16);
-                fib.ccp_hdd = u32_at(word, rg_lw + 20);
-            }
-            let name: &[u8] = if flags & 0x0200 != 0 { b"1Table" } else { b"0Table" };
-            match ole.read(name, TABLE_MAX_STREAM) {
-                Ok(t) => {
-                    tb = Some(t);
-                    table_fclcb = Some(rg);
+        let (ident, nfib, flags) = (u16_at(word, 0), u16_at(word, 2), u16_at(word, 0x0A));
+        if ident != 0xA5EC && ident != 0xA5DC {
+            return Err(failed(invalid(tr("not a Word document"))));
+        }
+        if flags & 0x0100 != 0 {
+            let error =
+                glib::io_error(::gio::IOErrorEnum::PermissionDenied, tr("the document is encrypted").as_bytes());
+            return Err(DocReadError { error, encrypted: true });
+        }
+        let limit = max_text.wrapping_mul(2).wrapping_add(1024); // characters read (field codes are skipped)
+        let mut chars: Vec<DocChar> = Vec::new();
+        let mut doc = Doc {
+            word,
+            table: &[],
+            clx: &[],
+            sheet: Sheet { styles: Vec::new(), default_font: UNSET, fonts: Vec::new() },
+            paras: Vec::new(),
+            runs: Vec::new(),
+        };
+        let mut error: Option<::glib::Error> = None;
+        let mut tb: Option<Vec<u8>> = None;
+        let mut ok = false;
+        let mut fib = Fib { ccp_text: 0, ccp_ftn: 0, ccp_hdd: 0, fc_hdd: 0, lcb_hdd: 0 };
+        let mut page = DocPageSetup::default();
+        let mut table_fclcb = None;
+        if nfib < 0xC0 {
+            // Word 6 / 95: one 8-bit piece from fcMin to fcMac
+            let (fc_min, fc_mac) = (u32_at(word, 0x18), u32_at(word, 0x1C));
+            if fc_min < fc_mac && fc_mac as usize <= word.len() {
+                let mut fc = fc_min;
+                while fc < fc_mac && chars.len() < limit {
+                    chars.push(DocChar { c: from_cp1252(word[fc as usize]), fc });
+                    fc += 1;
                 }
-                Err(e) => error = Some(e),
+                ok = true;
             }
-        } else {
-            error = Some(invalid(tr("the document header is damaged")));
-        }
-    }
-    if let (Some(table), Some(rg)) = (tb.as_deref(), table_fclcb) {
-        let fclcb = |i: usize| u32_at(word, rg + 4 * i);
-        doc.table = table;
-        let (fc_clx, lcb_clx) = (fclcb(66), fclcb(67));
-        match table_slice(table, fc_clx, lcb_clx) {
-            Some(clx) if lcb_clx > 0 => {
-                doc.clx = clx;
-                ok = read_pieces(word, clx, 0, fib.ccp_text, limit, &mut chars);
+        } else if word.len() >= 64 {
+            // Word 97+: FibBase, then the counted fibRgW, fibRgLw and fibRgFcLcb
+            let csw = u16_at(word, 32) as usize;
+            let lw = 32 + 2 + csw * 2;
+            let cslw = if lw + 2 <= word.len() { u16_at(word, lw) as usize } else { 0 };
+            let rg_lw = lw + 2;
+            let fclcb = rg_lw + cslw * 4;
+            let cb_fclcb = if fclcb + 2 <= word.len() { u16_at(word, fclcb) } else { 0 };
+            let rg = fclcb + 2;
+            if cslw >= 4 && cb_fclcb >= 68 && rg + 68 * 4 <= word.len() {
+                fib.ccp_text = u32_at(word, rg_lw + 12);
+                if cslw >= 6 {
+                    fib.ccp_ftn = u32_at(word, rg_lw + 16);
+                    fib.ccp_hdd = u32_at(word, rg_lw + 20);
+                }
+                let name: &[u8] = if flags & 0x0200 != 0 { b"1Table" } else { b"0Table" };
+                match self.read(name, TABLE_MAX_STREAM) {
+                    Ok(t) => {
+                        tb = Some(t);
+                        table_fclcb = Some(rg);
+                    }
+                    Err(e) => error = Some(e),
+                }
+            } else {
+                error = Some(invalid(tr("the document header is damaged")));
             }
-            _ => {}
         }
-        if !ok && error.is_none() {
-            error = Some(invalid(tr("damaged piece table")));
+        if let (Some(table), Some(rg)) = (tb.as_deref(), table_fclcb) {
+            let fclcb = |i: usize| u32_at(word, rg + 4 * i);
+            doc.table = table;
+            let (fc_clx, lcb_clx) = (fclcb(66), fclcb(67));
+            match table_slice(table, fc_clx, lcb_clx) {
+                Some(clx) if lcb_clx > 0 => {
+                    doc.clx = clx;
+                    ok = read_pieces(word, clx, 0, fib.ccp_text, limit, &mut chars);
+                }
+                _ => {}
+            }
+            if !ok && error.is_none() {
+                error = Some(invalid(tr("damaged piece table")));
+            }
+            if let Some(plc) = table_slice(table, fclcb(26), fclcb(27)) {
+                read_fkps(word, plc, Some(&mut doc.paras), None);
+            }
+            if let Some(plc) = table_slice(table, fclcb(24), fclcb(25)) {
+                read_fkps(word, plc, None, Some(&mut doc.runs));
+            }
+            doc.sheet.read_styles(table, fclcb(2), fclcb(3));
+            doc.sheet.read_fonts(table, fclcb(30), fclcb(31));
+            fib.fc_hdd = fclcb(22);
+            fib.lcb_hdd = fclcb(23);
+            read_page_setup(word, table, fclcb(12), fclcb(13), &mut page);
         }
-        if let Some(plc) = table_slice(table, fclcb(26), fclcb(27)) {
-            read_fkps(word, plc, Some(&mut doc.paras), None);
+        if ok {
+            return Ok(doc.render_document(&chars, &fib, &page, title, subtitle, max_text, pages, zoom));
         }
-        if let Some(plc) = table_slice(table, fclcb(24), fclcb(25)) {
-            read_fkps(word, plc, None, Some(&mut doc.runs));
-        }
-        read_styles(&mut doc.sheet, table, fclcb(2), fclcb(3));
-        read_fonts(&mut doc.sheet, table, fclcb(30), fclcb(31));
-        fib.fc_hdd = fclcb(22);
-        fib.lcb_hdd = fclcb(23);
-        read_page_setup(word, table, fclcb(12), fclcb(13), &mut page);
+        Err(failed(error.unwrap_or_else(|| invalid(tr("the text of the document cannot be found")))))
     }
-    if ok {
-        return Ok(render_document(&doc, &chars, &fib, &page, title, subtitle, max_text, pages, zoom));
-    }
-    Err(failed(error.unwrap_or_else(|| invalid(tr("the text of the document cannot be found")))))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_document(
-    doc: &Doc,
-    chars: &[DocChar],
-    fib: &Fib,
-    page: &DocPageSetup,
-    title: &[u8],
-    subtitle: Option<&[u8]>,
-    max_text: usize,
-    pages: bool,
-    zoom: f64,
-) -> OwnedDoc {
-    // Normal text at the preview's size
-    let normal = resolve_char(&doc.sheet, 0, None);
-    let size = if normal.size > 0 { normal.size as f64 / 2.0 } else { 10.0 };
-    let font = font_name(&doc.sheet, normal.font);
-    let mut o = Out::new(doc, font, size, max_text.max(1));
-    o.render(chars);
-    let truncated = o.truncated;
-    let body = o.w.finish_model();
-    // Header and footer stories: 6 separators, then even / odd header,
-    // even / odd footer, first header / footer of the first section
-    let mut header = None;
-    let mut footer = None;
-    let n_hdd = if fib.lcb_hdd >= 4 { fib.lcb_hdd / 4 } else { 0 };
-    if !doc.clx.is_empty() && fib.ccp_hdd > 0 && n_hdd >= 11 {
-        if let Some(plc) = table_slice(doc.table, fib.fc_hdd, fib.lcb_hdd) {
-            let base = fib.ccp_text.wrapping_add(fib.ccp_ftn);
-            let story = |i: usize| {
-                (
-                    base.wrapping_add(u32_at(plc, 4 * i).min(fib.ccp_hdd)),
-                    base.wrapping_add(u32_at(plc, 4 * (i + 1)).min(fib.ccp_hdd)),
-                )
-            };
-            let (a, b) = story(7);
-            header = render_story(doc, a, b, font, size);
-            if header.is_none() && n_hdd >= 12 {
-                let (a, b) = story(10);
-                header = render_story(doc, a, b, font, size);
+impl Doc<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn render_document(
+        &self,
+        chars: &[DocChar],
+        fib: &Fib,
+        page: &DocPageSetup,
+        title: &[u8],
+        subtitle: Option<&[u8]>,
+        max_text: usize,
+        pages: bool,
+        zoom: f64,
+    ) -> OwnedDoc {
+        // Normal text at the preview's size
+        let normal = self.sheet.resolve_char(0, None);
+        let size = if normal.size > 0 { normal.size as f64 / 2.0 } else { 10.0 };
+        let font = self.sheet.font_name(normal.font);
+        let mut o = Out::new(self, font, size, max_text.max(1));
+        o.render(chars);
+        let truncated = o.truncated;
+        let body = o.w.finish_model();
+        // Header and footer stories: 6 separators, then even / odd header,
+        // even / odd footer, first header / footer of the first section
+        let mut header = None;
+        let mut footer = None;
+        let n_hdd = if fib.lcb_hdd >= 4 { fib.lcb_hdd / 4 } else { 0 };
+        if !self.clx.is_empty() && fib.ccp_hdd > 0 && n_hdd >= 11 {
+            if let Some(plc) = table_slice(self.table, fib.fc_hdd, fib.lcb_hdd) {
+                let base = fib.ccp_text.wrapping_add(fib.ccp_ftn);
+                let story = |i: usize| {
+                    (
+                        base.wrapping_add(u32_at(plc, 4 * i).min(fib.ccp_hdd)),
+                        base.wrapping_add(u32_at(plc, 4 * (i + 1)).min(fib.ccp_hdd)),
+                    )
+                };
+                let (a, b) = story(7);
+                header = self.render_story(a, b, font, size);
+                if header.is_none() && n_hdd >= 12 {
+                    let (a, b) = story(10);
+                    header = self.render_story(a, b, font, size);
+                }
+                let (a, b) = story(9);
+                footer = self.render_story(a, b, font, size);
             }
-            let (a, b) = story(9);
-            footer = render_story(doc, a, b, font, size);
         }
+        let note = truncated.then(|| tr("The document continues; the preview stops here."));
+        doc_pages_or_text(
+            pages,
+            title,
+            subtitle,
+            page,
+            header.as_ref(),
+            &body,
+            footer.as_ref(),
+            note.as_ref().map(|n| n.as_bytes()),
+            zoom,
+        )
     }
-    let note = truncated.then(|| tr("The document continues; the preview stops here."));
-    doc_pages_or_text(
-        pages,
-        title,
-        subtitle,
-        page,
-        header.as_ref(),
-        &body,
-        footer.as_ref(),
-        note.as_ref().map(|n| n.as_bytes()),
-        zoom,
-    )
 }
