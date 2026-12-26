@@ -312,7 +312,7 @@ pub fn canvas_text_toggle_checkbox(buffer: &TextBuffer) -> bool {
     let line = iter_text(&line_start, &line_end);
     let cb = find(&line, b"[ ]");
     let cb_done = find(&line, b"[X]").or_else(|| find(&line, b"[x]"));
-    // The offset is in bytes, moved by as many characters (as the C did)
+    // The offset is in bytes, moved by as many characters
     if let Some(offset) = cb {
         set_box_char(buffer, &line_start, offset, "X");
     } else if let Some(offset) = cb_done {

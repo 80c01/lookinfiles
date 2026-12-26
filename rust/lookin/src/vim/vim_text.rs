@@ -1,10 +1,10 @@
 //! Helpers of the Vim modules (src/vim/): UTF-8 read the way GLib reads it
-//! (g_utf8_get_char(), g_utf8_next_char(): no validation), so that the
-//! ports behave as the C did on any text
+//! (g_utf8_get_char(), g_utf8_next_char(): no validation), so that
+//! any text can be edited
 
 #![forbid(unsafe_code)]
 
-/// The byte at i, NUL past the end (the C strings end with one)
+/// The byte at i, NUL past the end
 pub fn byte(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
 }
@@ -191,7 +191,7 @@ pub fn iter_at_offset(buf: &gtk4::TextBuffer, off: i32) -> It {
     It::of(&buf.iter_at_offset(off))
 }
 
-/// A GString of text up to its first NUL (the C strings stop there)
+/// The text up to its first NUL
 pub fn gstring(text: &[u8]) -> gtk4::glib::GString {
     gtk4::glib::GString::from(String::from_utf8_lossy(crate::glib::until_nul(text)).as_ref())
 }

@@ -70,7 +70,7 @@ fn no_pid() -> GPid {
     }
 }
 
-/// The terminal's state (the fields of the C's struct _VteTerminal)
+/// The terminal's state
 struct State {
     screen: VtScreen,
     pid: Option<glib::Pid>,
@@ -457,7 +457,7 @@ fn modes(t: &Terminal) -> u32 {
 /// Pasted text: line breaks as Enter, no other control characters (they
 /// could end a bracketed paste)
 fn paste_text(t: &Terminal, bytes: &[u8]) {
-    // As the C string it was: up to a NUL
+    // Up to a NUL
     let bytes = bytes.split(|&b| b == 0).next().unwrap_or_default();
     if bytes.is_empty() {
         return;
@@ -709,7 +709,7 @@ fn selection_text(st: &State) -> Option<Vec<u8>> {
     let (r0, c0, r1, c1) = ordered_selection(st);
     let base = st.screen.scrolled();
     let text = st.screen.text((r0 - base) as i32, c0, (r1 - base) as i32, c1);
-    // As the C string it was: up to a NUL
+    // Up to a NUL
     Some(text.split(|&b| b == 0).next().unwrap_or_default().to_vec())
 }
 
@@ -753,8 +753,8 @@ fn on_drag_update(t: &Terminal, dx: f64, dy: f64) {
     t.queue_draw();
 }
 
-/// A character of a word for a double click (as the C, which looked c up
-/// with strchr(): only its low byte counts, a low byte of 0 matches)
+/// A character of a word for a double click (only the
+/// low byte of c counts, a low byte of 0 matches)
 fn word_char(c: u32) -> bool {
     c != 0
         && (is_alnum(c) || {

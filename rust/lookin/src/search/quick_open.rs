@@ -89,7 +89,7 @@ fn update_note(p: &Picker, matches: u32) {
 }
 
 /// gtk_string_list_splice() of byte strings (file names, not always UTF-8,
-/// kept as they are, as the C did)
+/// kept as they are)
 fn splice_bytes(list: &gtk4::StringList, position: u32, removed: u32, added: &[&[u8]]) {
     let added: Vec<_> = added.iter().map(|a| crate::glib::cstring(a)).collect();
     let mut ptrs: Vec<*const c_char> = added.iter().map(|a| a.as_ptr()).collect();

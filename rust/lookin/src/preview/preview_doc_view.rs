@@ -260,8 +260,7 @@ type AddFontFile = unsafe extern "C" fn(
 ) -> gtk4::glib::ffi::gboolean;
 
 /// pango_font_map_add_font_file, new in Pango 1.56: looked up at run time,
-/// so the program still links against an older Pango (the C built it only
-/// with PANGO_VERSION_CHECK(1, 56, 0)); without it no font file is loaded
+/// so the program still links against an older Pango; without it no font file is loaded
 fn add_font_file(map: &gtk4::pango::FontMap, path: &[u8]) -> bool {
     static FUNC: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let f = *FUNC.get_or_init(|| {

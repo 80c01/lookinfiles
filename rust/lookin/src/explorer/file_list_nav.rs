@@ -326,7 +326,7 @@ fn walk_history(app: App, back: bool, steps: u32) {
         nav_history_forward(app)
     };
     let Some(dir) = dir else {
-        // English, as the C has them (not marked for translation)
+        // English (not marked for translation)
         let text: &[u8] = if steps > 1 {
             b"That folder no longer exists"
         } else if back {

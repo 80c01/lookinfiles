@@ -1,10 +1,9 @@
 //! The random numbers of the games (games/game_rand.rs): the sequence of
 //! glibc's rand() and srand() (its default TYPE_3 generator, an additive
-//! feedback over 34 words), so that the games draw what they drew when they
-//! called the C library, without calling it. One state per thread, as the C
-//! library has one per process, shared by every game, unseeded as srand(1).
-//! The C never seeded it: every launch dealt the same cards. The application
-//! now does at startup (game_rand_start()).
+//! feedback over 34 words), the same on every
+//! system. One state per thread, as the C
+//! library has one per process, shared by every game, unseeded as srand(1);
+//! the application seeds it at startup (game_rand_start()).
 
 #![forbid(unsafe_code)]
 

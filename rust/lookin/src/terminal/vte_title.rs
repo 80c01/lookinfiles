@@ -1,6 +1,5 @@
 //! The xterm title of a VTE terminal (terminal/vte_title.rs):
-//! vte_terminal_get_termprop_string_by_id(), of VTE 0.78 (the C used it when
-//! built with 0.78 or later: VTE_CHECK_VERSION), looked up in the VTE the
+//! vte_terminal_get_termprop_string_by_id(), of VTE 0.78, looked up in the VTE the
 //! program runs with.
 
 use crate::glib::cstr;

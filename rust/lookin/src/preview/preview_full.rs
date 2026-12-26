@@ -50,8 +50,7 @@ struct PreviewFull {
     wanted_path: RefCell<Option<PathBuf>>,
 }
 
-/// The bar of the application (None once its box is gone: the C left a
-/// dangling pointer, later calls read freed memory)
+/// The bar of the application (None once its box is gone)
 #[derive(Default)]
 struct BarRef(Weak<PreviewFull>);
 

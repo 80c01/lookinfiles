@@ -75,8 +75,7 @@ pub fn code_edits_apply_buffer(buf: &gtk4::TextBuffer, edits: &[LspTextEdit], ut
     list.len() as u32
 }
 
-/// The contents of a file (vfs: remote files too), up to a NUL byte as the
-/// C code read them
+/// The contents of a file (vfs: remote files too), up to a NUL byte
 fn read_file(path: &[u8]) -> Option<Vec<u8>> {
     let content = vfs_file_contents(path, 64 * 1024 * 1024).ok()?;
     Some(crate::glib::until_nul(&content).to_vec())

@@ -2,7 +2,7 @@
 //! its pellets and energizers, Pac-Man and four ghosts (chasing, frightened,
 //! eaten) drawn in a drawing area; a 33 ms tick while the tab is shown.
 //!
-//! Positions in f32 as the C's gfloat.
+//! Positions in f32.
 
 #![forbid(unsafe_code)]
 

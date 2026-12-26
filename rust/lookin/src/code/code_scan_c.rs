@@ -161,7 +161,7 @@ fn is_keyword(w: &[u8]) -> bool {
     KEYWORDS.contains(&w)
 }
 
-/// The byte i of s, NUL past its end (as the C string reads)
+/// The byte i of s, NUL past its end
 fn at(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
 }

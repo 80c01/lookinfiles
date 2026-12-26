@@ -59,7 +59,7 @@ fn limit(lines: &[Vec<u8>]) -> i32 {
     }
 }
 
-/// (lines hold no NUL: a C string of the C ended there)
+/// (lines hold no NUL)
 fn set_line(lines: &mut Lines, i: i32, text: &[u8]) {
     lines[i as usize] = crate::glib::until_nul(text).to_vec();
 }

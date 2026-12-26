@@ -4,8 +4,8 @@
 //! 700 × 400 stage scaled into a drawing area; a 33 ms tick while the tab
 //! is shown.
 //!
-//! Positions in f32 as the C's gfloat, the CPU's random choices from the
-//! sequence of rand() (game_rand) as in C.
+//! Positions in f32, the CPU's random choices from the
+//! sequence of rand() (game_rand).
 
 #![forbid(unsafe_code)]
 
@@ -87,7 +87,7 @@ struct FighterGame {
     in_down: bool,
 }
 
-/// rand() of the C library, as the C called it (its sequence)
+/// rand() of the C library (its sequence)
 fn crand() -> i32 {
     game_rand()
 }

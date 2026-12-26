@@ -26,7 +26,7 @@ fn utf8_skip(b: u8) -> usize {
 }
 
 /// g_utf8_get_char() at byte i: (gunichar)-1 on a bad sequence; past the
-/// end reads as NUL (the C text was NUL-terminated)
+/// end reads as NUL
 fn get_char(s: &[u8], i: usize) -> u32 {
     let byte = |k: usize| s.get(k).copied().unwrap_or(0);
     let c = byte(i);
@@ -57,7 +57,7 @@ struct Text<'a> {
 
 impl Text<'_> {
     fn word_char_at(&self, i: usize) -> bool {
-        // g_utf8_get_char() as the C code did: past the end reads as NUL
+        // g_utf8_get_char(): past the end reads as NUL
         code_is_word_char(self.lang, get_char(self.bytes, i))
     }
 }

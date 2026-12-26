@@ -291,7 +291,7 @@ fn blank(line: &str) -> bool {
 }
 
 /// The first line of source that is not blank and how many lines follow
-/// it, None when every line is blank (g_strchomp() first, as the C did)
+/// it, None when every line is blank (its end is stripped first)
 fn first_line(source: &[u8]) -> Option<(String, u32)> {
     let source = &source[..source.iter().position(|&c| c == 0).unwrap_or(source.len())];
     let valid = String::from_utf8(crate::glib::make_valid(source)).unwrap_or_default();

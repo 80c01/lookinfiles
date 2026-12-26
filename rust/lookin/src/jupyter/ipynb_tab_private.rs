@@ -1,6 +1,5 @@
 //! What the files of the Jupyter notebook tab share (jupyter/ipynb_tab_private.rs):
-//! the tab's structure, the run states, and the functions of the files still
-//! in C. The Rust files of the tab call each other directly.
+//! the tab's structure, and the run states.
 
 #![forbid(unsafe_code)]
 

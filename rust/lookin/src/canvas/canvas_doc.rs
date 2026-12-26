@@ -202,7 +202,7 @@ pub struct CanvasDoc {
     pub blocks: Vec<CanvasBlock>,
 }
 
-/// CLAMP() of ints as the C macro writes it
+/// v between lo and hi, even when they cross (where i32::clamp panics)
 fn clamp(x: i32, low: i32, high: i32) -> i32 {
     if x > high {
         high

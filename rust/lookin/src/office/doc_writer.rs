@@ -454,7 +454,7 @@ struct Emit<'a, 'd> {
     default_size: f64,
 }
 
-/// CLAMP() of a double, as the C macro compares
+/// CLAMP() of a double (NaN stays NaN)
 fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
     if x > hi {
         hi

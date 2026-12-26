@@ -372,7 +372,7 @@ fn find_previews(t: &Tiff, mut off: usize, depth: u32, best: &mut (usize, usize)
             jpeg_off = strip_off;
             jpeg_len = strip_len;
         }
-        // Where C's sums wrap it reads out of bounds: no preview here
+        // A sum that wraps is out of bounds: no preview
         let inside = jpeg_off.checked_add(jpeg_len).is_some_and(|e| e <= t.len())
             && jpeg_off.checked_add(2).is_some_and(|e| e <= t.len());
         if jpeg_len > best.1 && inside && t.data[jpeg_off] == 0xFF && t.data[jpeg_off + 1] == 0xD8 {

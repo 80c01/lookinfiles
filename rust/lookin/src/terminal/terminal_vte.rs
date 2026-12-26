@@ -124,7 +124,7 @@ fn term_stack(app: App) -> Option<gtk4::Stack> {
 /// Terminal colours from the palette (text, background, cursor, selection
 /// and the 16 ANSI colours: normal row then bright row) and the code font
 fn role_rgba(role: usize) -> gdk::RGBA {
-    // A colour that does not parse stays transparent black, as the C's zeroed GdkRGBA
+    // A colour that does not parse stays transparent black
     gdk::RGBA::parse(palette_color(role as i32).as_str()).unwrap_or(gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
 }
 

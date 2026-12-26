@@ -393,8 +393,8 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
         }
         // The caller's iterator made valid again, at the end of the text
         let fresh = buffer.iter_at_offset(end);
-        // SAFETY: the signal's iterator, passed by reference (static scope):
-        // written in place as the C handler did
+        // SAFETY: the signal's iterator, passed by reference (static scope),
+        // may be written in place
         unsafe {
             let at = glib::gobject_ffi::g_value_get_boxed(args[1].to_glib_none().0) as *mut gtk::ffi::GtkTextIter;
             if !at.is_null() {

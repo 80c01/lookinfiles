@@ -149,7 +149,7 @@ type FileLineOp = fn(&mut Lines, &mut OrgPos, &OrgTodoConfig, &Now) -> bool;
 fn edit_file_line(file_path: Option<&[u8]>, file_line: i32, op: FileLineOp) -> bool {
     let Some(path) = file_path.map(|p| String::from_utf8_lossy(p).into_owned()) else { return false };
     let Ok(contents) = std::fs::read(&path) else { return false };
-    // (up to a NUL, as the C string it was)
+    // (up to a NUL)
     let mut lines = org_lines_new(&contents);
     if file_line < 0 || file_line as usize >= lines.len() {
         return false;

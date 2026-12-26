@@ -2,10 +2,9 @@
 //! (markup/html.rs): no widgets, runs in a worker thread (pictures are
 //! read there too); then shown in a text buffer (md_show).
 //!
-//! The parser walks the text by byte offsets where the C walked pointers
-//! up to the NUL: a byte past the end reads as 0. A text ending in
-//! "</table" (no '>') set the C's table limit one byte past the NUL, and
-//! its main loop read past the string: here the parse stops at the end.
+//! The parser walks the text by byte offsets: a byte past the end
+//! reads as 0, and the parse stops at the end (of a text ending in
+//! "</table" without its '>' too).
 
 #![forbid(unsafe_code)]
 
@@ -22,7 +21,7 @@ use crate::core::app_types::PREVIEW_BYTES;
 
 const HR_LINE: &[u8] = "────────────────────────────────────────────────────────────────────────\n".as_bytes();
 
-/// The byte at i (0 past the end, as the C's NUL)
+/// The byte at i (0 past the end)
 fn at(t: &[u8], i: usize) -> u8 {
     t.get(i).copied().unwrap_or(0)
 }
@@ -54,7 +53,7 @@ fn atoi(s: &[u8]) -> i32 {
 }
 
 /// A tag applied to the text inserted: a name, or the tag of the current
-/// list item (the C kept a pointer to its buffer: whatever it holds now)
+/// list item (whatever it is now)
 #[derive(Clone, Copy)]
 enum Active {
     Name(&'static str),
@@ -453,7 +452,7 @@ fn handle_closing(ctx: &mut Ctx, tag: &[u8]) {
                     info.push(b')');
                     ctx.insert_tag_text(&info, "html_tag");
                 } else {
-                    ctx.current_abbr_title = Some(title); // kept, as the C did
+                    ctx.current_abbr_title = Some(title); // kept
                 }
             }
         }
@@ -478,7 +477,7 @@ fn handle_closing(ctx: &mut Ctx, tag: &[u8]) {
                         ctx.insert_tag_text(&info, "html_tag");
                     }
                 } else {
-                    ctx.current_link_url = Some(url); // kept, as the C did
+                    ctx.current_link_url = Some(url); // kept
                 }
             }
             ctx.current_link_text = None;
@@ -864,7 +863,7 @@ fn skipped_element(t: &[u8], p: usize) -> Option<&'static [u8]> {
 }
 
 /// Parse HTML into text, tags and objects (no widgets: any thread). Each
-/// string is read up to a NUL, as the C did.
+/// string is read up to a NUL.
 pub fn html_parse(
     html_text: &[u8],
     doc_path: Option<&[u8]>,

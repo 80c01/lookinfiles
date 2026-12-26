@@ -1,5 +1,5 @@
 //! Work in a worker thread, its result handed back on the thread that
-//! asked for it (what `g_task_run_in_thread()` did for the C modules). The
+//! asked for it. The
 //! result comes back through a source of the asker's thread-default main
 //! context (the main loop for the UI), at the default priority as a GTask's.
 

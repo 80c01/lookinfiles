@@ -108,8 +108,8 @@ pub fn markdown_table_split_row(row_str: &[u8]) -> Vec<Vec<u8>> {
 
 /// Pango markup of a table cell's inline Markdown (code, bold, italic,
 /// strikethrough, links, backslash escapes), escaped: the bytes of text
-/// from i to len (text goes on after len: the C read the character at the
-/// end whole)
+/// from i to len (text goes on after len: the character at the
+/// end is read whole)
 fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: usize, links: bool) {
     let mut i = start;
     while i < len {

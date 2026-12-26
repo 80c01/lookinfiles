@@ -262,7 +262,7 @@ fn zoomable(app: App) -> bool {
 
 fn set_zoom(app: App, zoom: f64) {
     let max = if state(app).slides { PREVIEW_DOC_IMAGE_ZOOM_MAX } else { PREVIEW_ZOOM_MAX };
-    // CLAMP(): the low bound wins when they cross, as in C
+    // CLAMP(): the low bound wins when they cross
     let mut zoom = if zoom > max {
         max
     } else if zoom < PREVIEW_ZOOM_MIN {

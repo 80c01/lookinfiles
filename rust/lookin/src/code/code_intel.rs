@@ -411,8 +411,8 @@ fn to_byte(app: App, path: &[u8], line: i32, column: i32, utf8: bool) -> i32 {
     let bytes = line_text(app, path, line);
     let mut index = lsp_column_to_byte(&bytes, column, utf8);
     // A server counting bytes may give one inside a character: its start
-    // (the C kept it; tags or a cursor put there are an assertion of GTK,
-    // the program aborted: the diagnostics' tags)
+    // (tags or a cursor put inside would fail an assertion of GTK, which
+    // aborts the program)
     while index > 0 && (index as usize) < bytes.len() && (bytes[index as usize] & 0xC0) == 0x80 {
         index -= 1;
     }

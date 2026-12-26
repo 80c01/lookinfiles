@@ -15,7 +15,7 @@ use std::collections::HashSet;
 /// A value of the message, or none
 type J<'a> = Option<&'a JsonValue>;
 
-/// "No such value", as the NULL of the C-shaped readers was
+/// "No such value"
 trait Absent {
     fn is_null(&self) -> bool;
 }

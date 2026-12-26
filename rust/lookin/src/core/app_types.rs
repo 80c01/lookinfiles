@@ -1,5 +1,5 @@
 //! The shared application state (AppData, its editor tabs and workspace
-//! layouts). No C code reads these structures (Rust layout). The structures
+//! layouts). The structures
 //! of other modules that AppData points to are opaque here (`c_void`).
 
 #![forbid(unsafe_code)]

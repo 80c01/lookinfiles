@@ -462,7 +462,7 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
         return;
     };
     let n_new = node.entries.len();
-    // name -> entry index (a name twice: the last one, as the C's table)
+    // name -> entry index (a name twice: the last one)
     let mut index: HashMap<&[u8], usize> = HashMap::new();
     for (i, e) in node.entries.iter().enumerate() {
         index.insert(&e.name, i);
@@ -484,7 +484,7 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
             n_kept += 1;
         }
     }
-    // unsigned as in the C (rows of a name twice can outnumber the entries)
+    // unsigned, may wrap (rows of a name twice can outnumber the entries)
     let changes = (n_old.wrapping_sub(n_kept)).wrapping_add((n_new as u32).wrapping_sub(n_kept));
     if !ordered || changes > MERGE_MAX_CHANGES {
         rebuild_level(app, tree, parent, Some(node), out);

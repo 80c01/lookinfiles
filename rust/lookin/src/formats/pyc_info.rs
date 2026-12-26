@@ -121,8 +121,8 @@ impl Reader<'_> {
         let at = self.alloc(MValue::Tuple(Vec::new()));
         let mut items = Vec::new();
         for _ in 0..count {
-            // Past the end or too deep every item is NULL: the C version
-            // still added them one by one (up to 4 billion)
+            // Past the end or too deep every item is NULL:
+            // not added one by one (count may be 4 billion)
             if self.pos >= self.data.len() || depth + 1 > MAX_PYC_DEPTH {
                 break;
             }

@@ -223,7 +223,7 @@ fn get<'a>(obj: J<'a>, key: &str) -> J<'a> {
     obj.and_then(|o| o.get(key.as_bytes()))
 }
 
-/// The text of a JSON string, up to a NUL as the C strings were
+/// The text of a JSON string, up to a NUL
 fn text_of(s: Vec<u8>) -> String {
     String::from_utf8_lossy(until_nul(&s)).into_owned()
 }

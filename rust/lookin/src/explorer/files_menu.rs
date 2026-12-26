@@ -239,7 +239,7 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
     menu_separator(m);
     copy_items(m, &path);
     let in_repo = |app, path: &[u8]| has_relative(path) || in_remote_repository(app, path);
-    // The kind looked at again, as the C did (the preview may have changed it)
+    // The kind looked at again (the preview may have changed it)
     if !is_dir && file_kind_is_text(kind_of(app, row)) {
         menu_separator(m);
         menu_item(m, &tr("Select for Compare"), None, Action::CompareSelect);

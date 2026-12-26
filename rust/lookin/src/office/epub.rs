@@ -30,7 +30,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// A part name as the C string it was (up to a NUL)
+/// A part name (up to a NUL)
 fn part_name(part: &[u8]) -> &[u8] {
     glib::until_nul(part)
 }

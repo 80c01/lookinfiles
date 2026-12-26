@@ -227,8 +227,8 @@ impl Man {
                         _ => Font::R,
                     };
                     self.set_font(font);
-                    // Past the end ("\f" or "\f(B" last): the C version
-                    // read on past its string; here the loop stops
+                    // Past the end ("\f" or "\f(B" last)
+                    // the loop stops
                     p += skip;
                 }
                 b'(' => {

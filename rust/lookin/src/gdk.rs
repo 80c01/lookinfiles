@@ -1,4 +1,4 @@
-//! The GDK names the ported modules use: modifier masks, key values
+//! The GDK names the modules use: modifier masks, key values
 //! (gdk/gdkkeysyms.h; letters and signs are their ASCII code, `b'w' as u32`)
 
 pub use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;

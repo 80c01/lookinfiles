@@ -3,9 +3,6 @@
 //! is the view's vertical scrollbar then (click, drag, wheel), as in VS
 //! Code. The preview has one (app.viewer_minimap), as do the Help tab and
 //! editor tabs.
-//!
-//! Written on gtk4-rs; the raw minimap_* functions are kept for the callers
-//! still written on the C API.
 
 #![forbid(unsafe_code)]
 
@@ -516,7 +513,7 @@ pub fn view_cache_clear(minimap: &impl IsA<gtk4::Widget>) {
     }
 }
 
-// --- The raw API (callers on the C API of GTK) -----------------------------
+// --- Every minimap ---------------------------------------------------------
 
 /// set_all_enabled()
 pub fn minimap_set_enabled(enabled: bool) {

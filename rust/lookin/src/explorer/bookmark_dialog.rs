@@ -90,7 +90,7 @@ pub fn bookmark_normalize_target(text: Option<&[u8]>, base_dir: Option<&[u8]>) -
     }
     if bookmark_target_is_uri(&t) {
         let s = String::from_utf8_lossy(&t).into_owned();
-        // A URI without a scheme compares equal to "file" in the C
+        // A URI without a scheme compares equal to "file"
         if glib::Uri::peek_scheme(&s).is_some_and(|scheme| !scheme.eq_ignore_ascii_case("file")) {
             return Some(t);
         }

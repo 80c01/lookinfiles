@@ -211,8 +211,7 @@ pub fn code_lang(tag: &[u8]) -> Option<Vec<u8>> {
     let cls = attr(tag, b"class")?;
     let mut p = 0;
     while p < cls.len() {
-        // (the C code skipped only spaces and tabs here and looped forever
-        // on another blank: every blank is skipped)
+        // (every blank is skipped, or the loop would not end)
         while p < cls.len() && is_space(cls[p]) {
             p += 1;
         }

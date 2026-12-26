@@ -3,10 +3,9 @@
 //! interactive preview line (org/org_render.rs). No widgets: runs in a
 //! worker thread (pictures are read there too).
 //!
-//! The parser walks each line by byte offsets where the C walked pointers
-//! up to the NUL: a byte past the end reads as 0. A planning line ending
-//! in a truncated UTF-8 lead byte made the C step past the NUL
-//! (g_utf8_next_char()): here the step stops at the end.
+//! The parser walks each line by byte offsets: a byte past the end
+//! reads as 0, and a step stops at the end (after a truncated UTF-8 lead
+//! byte too).
 
 #![forbid(unsafe_code)]
 
@@ -32,7 +31,7 @@ pub struct OrgLineInfo {
     pub link_target: Option<String>,
 }
 
-/// The byte at i (0 past the end, as the C's NUL)
+/// The byte at i (0 past the end)
 fn at(t: &[u8], i: usize) -> u8 {
     t.get(i).copied().unwrap_or(0)
 }

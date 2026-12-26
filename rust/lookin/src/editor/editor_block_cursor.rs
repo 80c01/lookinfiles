@@ -199,7 +199,7 @@ pub fn emacs_block_cursor_set(tab: &Tab, on: bool) {
                 None
             }),
         ];
-        // The state forgets the view when it goes (a weak pointer in the C)
+        // The state forgets the view when it goes
         let view_gone = view.add_weak_ref_notify_local(move || {
             if let Some(tab) = gone.upgrade() {
                 with_state(&tab, |st| st.emacs_block_view = None);

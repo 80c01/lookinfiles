@@ -117,7 +117,7 @@ struct CardsGame {
     mem_matches: i32,
 }
 
-/// rand() of the C library, as the C called it (its sequence)
+/// rand() of the C library (its sequence)
 fn crand() -> i32 {
     game_rand()
 }
@@ -261,7 +261,7 @@ impl CardsGame {
 
     // Solitaire
 
-    /// A new game: its own deck (the C dealt from the Blackjack one)
+    /// A new game: its own deck (not the Blackjack one)
     fn sol_init(&mut self) {
         match self.sol_level {
             None => init_deck_52(&mut self.sol_deck),
@@ -612,7 +612,7 @@ fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: i32, height: i32) 
                 draw_playing_card(cr, 40.0, 20.0, cw, ch, g.sol_stock.top(), false);
             }
 
-            // Filled with the source left by the stock (as in C)
+            // Filled with the source left by the stock
             cr.rectangle(125.0, 20.0, cw as f64, ch as f64);
             let _ = cr.fill();
             if g.sol_waste.count > 0 {

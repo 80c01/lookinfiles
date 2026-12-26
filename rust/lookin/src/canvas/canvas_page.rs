@@ -42,7 +42,7 @@ const HISTORY_LIMIT: u32 = 100; // undo steps kept
 /// The key of the page on its root
 const PAGE_DATA: &str = "canvas-page";
 
-/// A warning of the default domain (as g_warning() in C)
+/// A warning of the default domain (g_warning())
 fn warn(message: &str) {
     glib::g_log!(glib::LogLevel::Warning, "{}", message);
 }

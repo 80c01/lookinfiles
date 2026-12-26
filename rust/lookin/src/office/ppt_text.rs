@@ -17,7 +17,7 @@ pub(crate) const TT_OTHER: i32 = 4;
 pub(crate) const TT_CENTER_BODY: i32 = 5;
 pub(crate) const TT_CENTER_TITLE: i32 = 6;
 
-/// d[i], 0 out of it: the C read one byte before the stream for a
+/// d[i], 0 out of it: one byte before the stream is asked for with a
 /// "Current User" too short to name the last edit (its ver/inst, unused)
 pub(crate) fn byte(d: &[u8], i: usize) -> u8 {
     d.get(i).copied().unwrap_or(0)

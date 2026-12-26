@@ -1,6 +1,6 @@
 //! Seams for the unit tests (rust/lookin/tests/unit): a library function a
-//! test replaces, where the C tests linked a wrap (`-Wl,--wrap=`). The
-//! unit tests are one binary, so a wrap would change the function for every
+//! test replaces. The
+//! unit tests are one binary, so a linker wrap would change the function for every
 //! suite; a hook changes it for the suite that sets it, in its own process.
 //!
 //! A hook is unset in the program: the call goes to the library. The code

@@ -62,7 +62,7 @@ pub struct CanvasGuides {
     pub guide_y: i32,
 }
 
-/// MIN() and MAX() of GLib (not f64::min: NaN and -0 as in C)
+/// MIN() and MAX() of GLib (not f64::min: NaN and -0 differ)
 fn mn(a: f64, b: f64) -> f64 {
     if a < b {
         a

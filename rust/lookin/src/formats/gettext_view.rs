@@ -38,7 +38,7 @@ impl Catalog {
     }
 }
 
-/// The bytes of s from start up to a NUL (the C string there)
+/// The bytes of s from start up to a NUL
 fn c_at(s: &[u8], start: usize) -> &[u8] {
     glib::until_nul(s.get(start..).unwrap_or_default())
 }

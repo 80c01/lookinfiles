@@ -164,7 +164,7 @@ fn read_and_delete_ticket(id: &CStr) -> Option<Vec<u8>> {
         if data.is_null() {
             return None;
         }
-        // g_strstrip() works on the C string: up to the first NUL
+        // Up to the first NUL
         let text = CStr::from_ptr(data).to_bytes().trim_ascii().to_vec();
         wipe_c(data);
         if !ok || text.is_empty() {

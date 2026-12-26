@@ -164,7 +164,7 @@ pub fn app_events_subscribe(app: App, event: AppEvent, handler: Option<AppEventH
 pub fn app_emit(app: App, event: AppEvent) {
     let e = event as usize;
     // The handlers may subscribe or post notices: look the next handler up
-    // again at each step, as the C does
+    // again at each step
     let mut i = 0;
     // The handler is copied out: the borrow ends before it runs
     while let Some(h) = with_events(app, false, |ev| (i < ev.count[e]).then(|| ev.handlers[e][i])).flatten() {

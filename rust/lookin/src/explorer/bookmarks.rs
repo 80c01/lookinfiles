@@ -311,7 +311,7 @@ pub fn bookmarks_init(app: App) {
     let path = bm_config_file("bookmarks.xml");
     let imported = match std::fs::read(&path) {
         Ok(content) => {
-            // An empty file is no error (the C parsed nothing)
+            // An empty file is no error
             if !strip(&content).is_empty() {
                 let mut parser = BmParser { b: &mut b, current: Pos::new() };
                 if markup_parse(&content, 0, &mut parser).is_err() {
@@ -729,7 +729,7 @@ pub(crate) fn bm_delete_node(app: App, at: &[usize], confirm: bool) {
             None => b.folder_id(up),
         };
         // The folder last used may go with it: its id, never given again,
-        // is then not found, which is the top level (as the C's reset to it)
+        // is then not found, which is the top level
         Some((select_id, b.children_mut(up).remove(*last)))
     })
     .flatten() else {

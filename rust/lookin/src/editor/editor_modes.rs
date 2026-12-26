@@ -175,8 +175,6 @@ pub fn editor_modes_load_css() {
   padding: 4px 8px;
 }
 ";
-    // (The C's section comments, "--- Emacs ---" and the others, were C
-    // comments between the literals: not in the CSS)
     theme_add_css_str(CSS_DATA);
 }
 

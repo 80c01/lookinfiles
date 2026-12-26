@@ -6,8 +6,7 @@
 //! only the part around what is shown is drawn, into an offscreen render
 //! kept between frames (MinimapCache).
 //!
-//! Written on gtk4-rs, cairo-rs and pango-rs; the drawing calls are those
-//! the C made, in the same order (the tests compare renders).
+//! The order of the drawing calls matters: the tests compare renders.
 
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;

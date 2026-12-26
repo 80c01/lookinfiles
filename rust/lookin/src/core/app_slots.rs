@@ -67,8 +67,8 @@ impl<T: ObjectType> Slot<T> {
         self.get().is_some_and(|o| o.as_object_ref() == obj.as_object_ref())
     }
 
-    /// The object's raw pointer (NULL: unset or gone), for the bodies still
-    /// on the C API; alive as long as its owner keeps it
+    /// The object's raw pointer (NULL: unset or gone), for a call of a C
+    /// function; alive as long as its owner keeps it
     pub fn ptr(&self) -> *mut T::GlibType {
         self.get().map_or(std::ptr::null_mut(), |o| o.as_ptr())
     }
@@ -124,8 +124,8 @@ impl<T: Clone> Held<T> {
 }
 
 impl<T: ObjectType> Held<T> {
-    /// The raw pointer of the object held (NULL: none), for the bodies
-    /// still on the C API
+    /// The raw pointer of the object held (NULL: none), for a call
+    /// of a C function
     pub fn ptr(&self) -> *mut T::GlibType {
         self.0.borrow().as_ref().map_or(std::ptr::null_mut(), |o| o.as_ptr())
     }

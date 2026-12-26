@@ -224,7 +224,7 @@ fn fail(message: String) -> Result<ClassInfo, ParseError> {
 /// The constant pool, None when it is corrupted
 fn read_pool(r: &mut Reader, count: u16) -> Option<Vec<CpEntry>> {
     let mut cp = vec![CpEntry::default(); count as usize];
-    // u16 as in C: a long entry in the last slot can wrap the index
+    // u16: a long entry in the last slot can wrap the index
     let mut i: u16 = 1;
     while i < count {
         let tag = r.u8()?;

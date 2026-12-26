@@ -144,7 +144,7 @@ impl TextPreviewTaskData {
     }
 }
 
-/// sizeof(TextPreviewTaskData) of the C, on 64-bit systems (the cache's cost)
+/// The size counted for an entry besides its text (the cache's cost)
 const TASK_DATA_BYTES: usize = 240;
 
 /// Worker thread: read the first bytes and detect the file kind. Media

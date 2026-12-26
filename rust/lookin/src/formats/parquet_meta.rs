@@ -707,7 +707,7 @@ pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, ParseError> {
         } else if id == 3 && kind == TC_I64 {
             m.num_rows = r.zigzag();
         } else if id == 4 && kind == TC_LIST && m.row_groups.is_empty() {
-            // (a list of none is read again: the C kept a NULL array)
+            // (a list of none is read again)
             let mut elem = 0;
             let n = r.list(&mut elem);
             if elem != TC_STRUCT {

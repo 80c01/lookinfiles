@@ -3,8 +3,8 @@
 //! bombs, the UFO, the bunkers and a starfield on a 640 × 480 field scaled
 //! into a drawing area; a 33 ms tick while the tab is shown.
 //!
-//! The field in f32 as the C's gfloat, the random draws from the sequence
-//! of rand() (game_rand) as in C.
+//! The field in f32, the random draws from the sequence
+//! of rand() (game_rand).
 
 #![forbid(unsafe_code)]
 
@@ -115,7 +115,7 @@ impl Default for SpaceGame {
     }
 }
 
-/// rand() of the C library, as the C called it (its sequence)
+/// rand() of the C library (its sequence)
 fn crand() -> i32 {
     game_rand()
 }

@@ -19,8 +19,7 @@ struct Cal {
     sync: Cell<bool>, // set while the code moves it
 }
 
-/// gtk_calendar_set_day/year/month of GTK 4.14 (the C took them when built
-/// with 4.14 or later; the build only asks for 4.12: their properties, in
+/// gtk_calendar_set_day/year/month of GTK 4.14 (the build only asks for 4.12: their properties, in
 /// the GTK the program runs with), else gtk_calendar_select_day()
 fn calendar_show_date(cal: &gtk4::Calendar, t: &glib::DateTime) {
     if gtk4::major_version() > 4 || gtk4::minor_version() >= 14 {

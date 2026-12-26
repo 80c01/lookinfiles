@@ -2,11 +2,9 @@
 //! objects markdown_show() puts in a text view (md_out.rs). No widgets: runs
 //! in a worker thread (pictures are read there too).
 //!
-//! The C walked NUL-terminated strings with pointers; here a string is a
-//! byte slice and a position in it, a byte past its end reading as the NUL.
+//! A string is a byte slice and a position in it, a byte past its end reading as the NUL.
 //! A backslash before a lead byte at the end of the text (invalid UTF-8)
-//! made the C read past the string: the port stops at its end. The callers
-//! hand it valid UTF-8.
+//! ends the parse. The callers hand it valid UTF-8.
 
 #![forbid(unsafe_code)]
 
@@ -17,7 +15,7 @@ use crate::media::image_utils::{image_from_data_uri, image_from_file, image_loca
 use gtk4::prelude::*;
 use std::cell::RefCell;
 
-/// The byte at i, 0 past the end (the NUL of the C string)
+/// The byte at i, 0 past the end
 fn at(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
 }
@@ -1044,7 +1042,7 @@ impl Parser<'_> {
 /// and total_size). widget_tables: tables as objects (grid widgets when
 /// shown); false: text tables with box-drawing borders.
 ///
-/// Each string is read up to a NUL, as the C did.
+/// Each string is read up to a NUL.
 pub fn markdown_parse(
     markdown_text: &[u8],
     doc_path: Option<&[u8]>,

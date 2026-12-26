@@ -1,6 +1,6 @@
 //! Writing of a PreviewDoc (part of preview_doc.rs): the parsers of file
 //! formats fill a document through a DocWriter, with byte slices; texts and
-//! names stop at a NUL byte, as the C strings they were.
+//! names stop at a NUL byte.
 
 #![forbid(unsafe_code)]
 

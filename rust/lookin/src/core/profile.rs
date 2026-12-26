@@ -337,7 +337,7 @@ pub fn thread_group(comm: &[u8], is_main: bool, size: usize) -> Vec<u8> {
 }
 
 /// "threads main=812 pool-=403...": CPU ms per group of the threads alive
-/// now (/proc/self/task, Linux; read with GLib as the C did)
+/// now (/proc/self/task, Linux)
 #[cfg(unix)]
 fn write_thread_groups() {
     let Ok(dir) = std::fs::read_dir("/proc/self/task") else { return };

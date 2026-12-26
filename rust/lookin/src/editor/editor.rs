@@ -815,8 +815,8 @@ pub fn editor_goto(app: App, path: &[u8], line: i32, index: i32) -> Option<Tab> 
         end.forward_to_line_end();
     }
     let mut index = index.max(0).min(end.line_index());
-    // Inside a UTF-8 character: its start (the C gave GTK that index: an
-    // assertion, the program aborted)
+    // Inside a UTF-8 character: its start (that index would fail an
+    // assertion of GTK, which aborts the program)
     let text = it.text(&end);
     let bytes = text.as_bytes();
     while index > 0 && (index as usize) < bytes.len() && (bytes[index as usize] & 0xC0) == 0x80 {

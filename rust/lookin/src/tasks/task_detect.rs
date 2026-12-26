@@ -176,7 +176,7 @@ pub fn make_targets(makefile: &[u8]) -> Vec<&[u8]> {
 // package.json
 // ---------------------------------------------------------------------------
 
-/// The byte at i, NUL past the end (as the C string's terminator)
+/// The byte at i, NUL past the end
 fn at(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
 }

@@ -229,8 +229,7 @@ pub fn disk_size_of(size: u64) -> i32 {
 
 /// The smallest and largest sizes of a group (-1: no largest)
 pub fn disk_size_bounds(group: i32) -> (i64, i64) {
-    // DiskSize is unsigned in C (no negative value): a negative group is
-    // past the last one
+    // A negative group is past the last one
     let g = group as u32;
     let (lo, hi) = if g == 0 {
         (0, 0)

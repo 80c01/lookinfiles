@@ -189,7 +189,7 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
 fn photo_jpeg(w: i32, h: i32, seed: u32) -> Option<gtk4::glib::Bytes> {
     let pix = Pixbuf::new(Colorspace::Rgb, false, 8, w, h)?;
     let stride = pix.rowstride() as usize;
-    // SAFETY: GRand of GLib, the same noise as the C tool
+    // SAFETY: GRand of GLib, the same noise at each run
     let rnd = unsafe { gffi::g_rand_new_with_seed(seed) };
     // SAFETY: no other reference to the pixels while they are written
     let px = unsafe { pix.pixels() };

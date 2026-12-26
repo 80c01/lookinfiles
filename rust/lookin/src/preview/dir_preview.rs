@@ -113,7 +113,7 @@ fn read_readme(job: &mut DirPreviewJob) {
     let len = f.read(&mut buf);
     drop(f);
     job.readme_size = preview_source_stamp(&path).map_or(len as i64, |st| st.size);
-    // (up to a NUL, as the C string it was)
+    // (up to a NUL)
     let text = crate::glib::until_nul(&crate::glib::make_valid(&buf[..len])).to_vec();
     // Parsed here: the pictures of a remote machine's README are copied off
     // the interface thread
@@ -499,8 +499,7 @@ fn jobs_equal(a: &DirPreviewJob, b: &DirPreviewJob) -> bool {
 /// Keep a finished job's results
 fn cache_job(job: DirPreviewJob) {
     let text_len = job.readme_text.as_ref().map_or(0, Vec::len);
-    // sizeof(DirPreviewJob) of the C, on 64-bit systems
-    // sizeof(DirSummaryEntry) of the C: 32
+    // About the size of the job, then of each entry with its strings
     let bytes = 128 + job.summary.as_ref().map_or(0, |s| s.entries.len()) * (32 + 24) + text_len;
     let key = dir_cache_key(&job);
     let none = FileStamp { size: 0, mtime_ns: 0, inode: 0 };

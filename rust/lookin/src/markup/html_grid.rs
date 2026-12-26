@@ -308,8 +308,8 @@ fn split(h: &[u8], max_rows: u32) -> Vec<HtmlGridPart> {
     while let Some(table) = next_table(h, p) {
         let (t, end) = read_table(h, table, max_rows);
         if end == table {
-            // "<table" without its '>' at the end: the C version looped
-            // here for ever; the rest is HTML
+            // "<table" without its '>' at the end: the rest is
+            // HTML
             break;
         }
         add_html(&mut parts, h, p, table);

@@ -73,7 +73,7 @@ pub struct TermLayoutNode {
     pub second: Option<Box<TermLayoutNode>>,
 }
 
-/// CLAMP() as the C macro compares (NaN stays NaN)
+/// x between low and high (NaN stays NaN, where f64::clamp may panic)
 fn clamp(x: f64, low: f64, high: f64) -> f64 {
     if x > high {
         high

@@ -65,7 +65,7 @@ fn lround(v: f64) -> i32 {
 // ---- Pages ----
 //
 // cairo latches its errors in the context: the results of its calls are
-// not checked, as the C did not check them.
+// not checked.
 
 struct Pager<'a> {
     ctx: pango::Context,

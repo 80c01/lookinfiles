@@ -301,7 +301,7 @@ mod libarchive {
                 if n == 0 {
                     break;
                 }
-                // guint arithmetic, as the C
+                // 32-bit arithmetic, which may wrap
                 if n < 0 || (buf.len() as u32).wrapping_add(n as u32) as u64 > max_size || is_cancelled(cancellable) {
                     let message = match a.error_string() {
                         Some(e) if n < 0 => e,

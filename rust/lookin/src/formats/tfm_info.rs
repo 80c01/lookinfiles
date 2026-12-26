@@ -87,8 +87,8 @@ fn fail(message: String) -> Result<TfmInfo, ParseError> {
     Err(message.into())
 }
 
-/// g_strndup() then g_utf8_make_valid() of all its b.len() bytes, as the C
-/// did: the text up to a NUL, then a U+FFFD for each NUL byte of padding
+/// g_strndup() then g_utf8_make_valid() of all its b.len() bytes:
+/// the text up to a NUL, then a U+FFFD for each NUL byte of padding
 /// (a BCPL length longer than its string, in a damaged file)
 fn text_of(b: &[u8]) -> Option<Vec<u8>> {
     let text = glib::until_nul(b);
@@ -197,8 +197,7 @@ fn parse_pfb(data: &[u8]) -> Result<TfmInfo, ParseError> {
         return fail(tr("not a PostScript Type 1 binary font"));
     }
     let mut seg_len = u32::from_le_bytes([data[2], data[3], data[4], data[5]]) as usize;
-    // At most the bytes there are (the C computed 6 + seg_len in 32 bits:
-    // a length near 4 GiB wrapped around and read past the data)
+    // At most the bytes there are (the length read may be near 4 GiB)
     if 6 + seg_len > len {
         seg_len = len - 6;
     }

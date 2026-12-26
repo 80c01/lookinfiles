@@ -538,7 +538,7 @@ pub fn editor_watch_reload_tab(app: App, tab: &Tab, show_notice: bool) -> Result
         if !file_content_is_text(&data[..data.len().min(FILE_SNIFF_BYTES)]) {
             return Err(named(tr("%s is now a binary file: not reloaded"), &name));
         }
-        // (as a C string: up to a NUL, as the C read it)
+        // (up to a NUL)
         data = crate::glib::until_nul(text_encoding::to_utf8(&data).0.as_bytes()).to_vec();
     }
     let line_ending = text_encoding::line_ending_detect(&data);

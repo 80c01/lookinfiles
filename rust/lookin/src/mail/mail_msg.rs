@@ -171,7 +171,6 @@ pub fn mail_msg_message_new(headers: Option<&[u8]>) -> MailMessage {
 pub fn mail_msg_rtf_part(data: &[u8]) -> Option<MailPart> {
     let raw = decompress(data)?;
     let html = crate::office::rtf::rtf_to_html(&raw, 256 * 1024).ok()?;
-    // Read as the C string it was
     Some(mail_msg_part_new(Some(b"text/html"), Some(b"utf-8"), Some(glib::until_nul(&html).to_vec())))
 }
 

@@ -96,7 +96,7 @@ fn chunk_text(path: &[u8], offset: i64, cancel: &gio::Cancellable) -> Option<(Ve
     }
     let mut end = n;
     if n == PREVIEW_BYTES {
-        // g_strrstr_len() in the C: the search stops at a NUL byte
+        // The search stops at a NUL byte
         let lim = buf[start..n].iter().position(|&b| b == 0).map_or(n, |i| start + i);
         if let Some(i) = buf[start..lim].iter().rposition(|&b| b == b'\n') {
             end = start + i + 1;
@@ -140,7 +140,7 @@ fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
     if offset >= size || loaded >= TEXT_CHUNKS_MAX_BYTES {
         if offset < size {
             let shown = String::from_utf8_lossy(&crate::glib::format_size(loaded as u64)).into_owned();
-            // Not translated, as in the C
+            // Not translated
             let note = format!("\n[ Showing the first {shown}: the preview stops here; Load Whole File above, or the editor (e), shows the rest ]\n");
             buffer.insert(&mut buffer.end_iter(), &note);
         }

@@ -42,7 +42,7 @@ const SEQUENCE_KEY_TIMEOUT_US: i64 = 1000 * 1000;
 const SEQUENCE_TOTAL_TIMEOUT_US: i64 = 4000 * 1000;
 /// Length of "UUDDLRLRABE"
 const SEQUENCE_LEN: usize = 11;
-/// The tokens kept (the C's 32-byte buffer and its nul)
+/// The tokens kept (31 bytes at most)
 const HISTORY_MAX: usize = 31;
 
 thread_local! {

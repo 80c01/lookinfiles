@@ -175,8 +175,7 @@ fn canonical(tab: &Tab) -> Vec<u8> {
 /// Jump from the tab's cursor to path:line:index, remembered in the
 /// history; None when the file cannot be opened (too large, unreadable)
 fn jump(app: App, from: Option<&Tab>, path: &[u8], line: i32, index: i32) -> Option<Tab> {
-    // A tab without a buffer has no cursor to remember (the C read an
-    // uninitialised iterator there)
+    // A tab without a buffer has no cursor to remember
     let origin = from.and_then(|from| {
         tab_buffer(from).filter(|_| tab_path(from).is_some()).map(|b| (canonical(from), cursor_of(&b)))
     });

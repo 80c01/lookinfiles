@@ -317,7 +317,7 @@ mod unix {
                 return;
             }
             let s = &self.shared;
-            // (guint)len, as the C
+            // (at most 4 GiB)
             s.unsent.borrow_mut().extend_from_slice(&data[..data.len() as u32 as usize]);
             flush_unsent(s);
             if s.unsent.borrow().is_empty() {

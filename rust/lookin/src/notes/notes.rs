@@ -161,7 +161,7 @@ fn notes_migrate_legacy_buffers() {
 
 pub fn notes_init(app: App) {
     notes_migrate_legacy_buffers();
-    // (a manager made before is dropped, the C leaked it)
+    // (a manager made before is dropped)
     drop(notes_mgr_replace(app, Some(notes_store_load(&notes_root_dir()))));
     notes_save(app);
 }

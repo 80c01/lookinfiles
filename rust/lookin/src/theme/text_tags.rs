@@ -13,7 +13,7 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-/// A warning of the default domain (as g_warning() in C)
+/// A warning of the default domain (g_warning())
 fn warn(message: &str) {
     glib::g_warning!(None::<&str>, "{}", message);
 }

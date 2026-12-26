@@ -303,7 +303,7 @@ fn refilter(t: &IpynbTab) {
     place(t, &c, &ui);
 }
 
-/// Bytes of the kernel as text (up to a NUL, as the C strings were)
+/// Bytes of the kernel as text (up to a NUL)
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]).into_owned()
 }

@@ -386,8 +386,7 @@ fn months_tip(c: &Chart, width: i32, x: i32, y: i32) -> Option<String> {
         return None;
     }
     let f = x as f64 / min(width as f64 / c.bars.len() as f64, MONTHS_MAX_SLOT);
-    // a whole slot or more left of the first bar: none (the C's (guint)
-    // cast of a negative number wrapped there, past the last bar)
+    // a whole slot or more left of the first bar: none
     let i = f as u32;
     if f <= -1.0 || i as usize >= c.bars.len() {
         return None;

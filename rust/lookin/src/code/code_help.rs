@@ -399,7 +399,7 @@ fn clean_declaration(text: &[u8]) -> Vec<u8> {
     s
 }
 
-/// The C's "%.*s[%.*s]%s" of the signature with the parameter s..e
+/// "before[parameter]after" of the signature with the parameter s..e
 fn bracketed(sig: &[u8], s: usize, e: usize) -> Vec<u8> {
     let mut out = sig[..s].to_vec();
     out.push(b'[');
@@ -904,7 +904,7 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     ));
     view.add_controller(focus);
 
-    // Before the default handler (the C ran after it): it only starts a
+    // Before the default handler: it only starts a
     // timer, and gtk4-rs gives the text with its length here
     let inserted = buffer.connect_insert_text(glib::clone!(
         #[strong]

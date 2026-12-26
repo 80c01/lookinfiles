@@ -6,8 +6,7 @@
 //! Each change emits AppEvent::StatusChanged and
 //! AppEvent::DiagnosticsChanged.
 //!
-//! The order of the entries (equal ones too) stays the one of the C
-//! (stable sorts).
+//! Equal entries keep the order they were added in (stable sorts).
 
 #![forbid(unsafe_code)]
 
@@ -214,7 +213,7 @@ fn apply_diagnostics(app: App, path: &[u8]) {
     }
 }
 
-/// The order of g_ptr_array_sort() with the C's comparison (a stable sort)
+/// The order of the entries (a stable sort)
 fn order(c: i32) -> std::cmp::Ordering {
     c.cmp(&0)
 }

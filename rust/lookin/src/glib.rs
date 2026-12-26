@@ -1,4 +1,4 @@
-//! The few GLib functions the ported modules need (the program and the tests
+//! The few GLib functions the modules need (the program and the tests
 //! link GLib already): memory handed to C is allocated by GLib, so that C
 //! frees it with g_free().
 
@@ -806,7 +806,7 @@ pub const REGEX_OPTIMIZE: std::ffi::c_int = gtk4::glib::ffi::G_REGEX_OPTIMIZE as
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MatchError;
 
-/// A GRegex (PCRE2, as the C code matched)
+/// A GRegex (PCRE2)
 pub struct Regex(*mut c_void);
 
 impl Regex {
@@ -1652,7 +1652,7 @@ pub fn utf8_strdown(text: &[u8]) -> Vec<u8> {
 }
 
 /// String keys with numbers, kept in a GHashTable of g_str_hash() so that
-/// they come back in its order (code ported from C picks items by it)
+/// they come back in its order (what is shown depends on it)
 pub struct StrHashOrder(*mut GHashTable);
 
 impl StrHashOrder {

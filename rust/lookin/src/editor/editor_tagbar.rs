@@ -646,7 +646,7 @@ pub fn editor_tagbar_states_same(a: &EditorTagbarStates, b: &EditorTagbarStates)
     if a.last != b.last {
         return false;
     }
-    // The last state of each live pane of a (as the C hash table replaces)
+    // The last state of each live pane of a
     let mut map: Vec<(Widget, bool)> = Vec::new();
     for (pane, wanted) in &a.panes {
         if let Some(pane) = pane.upgrade() {

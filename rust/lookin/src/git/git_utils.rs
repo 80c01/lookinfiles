@@ -538,7 +538,7 @@ fn checkout(repo: &Repository, name: &[u8]) -> Result<(), CheckoutError> {
                     Ok(commit) => {
                         branch_ref = keep(repo.branch(local, &commit, false), &mut last);
                         if let Some(b) = branch_ref.as_mut() {
-                            let _ = b.set_upstream(Some(utf8)); // as the C code: not checked
+                            let _ = b.set_upstream(Some(utf8)); // a failure changes nothing
                         }
                     }
                     Err(e) => last = Some(e),

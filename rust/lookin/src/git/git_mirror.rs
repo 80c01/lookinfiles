@@ -125,7 +125,7 @@ fn extract_file(
         }
         left -= n as u64;
     }
-    drop(f.take()); // closed (an error of the close is not seen, the C's fclose() saw it)
+    drop(f.take()); // closed (an error of the close is not seen)
     let pad = padding(size) as usize;
     if res.is_ok() && pad > 0 {
         res = read_block(input, &mut buf[..pad], cancel);

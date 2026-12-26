@@ -412,8 +412,7 @@ fn append_paragraphs_text(out: &mut Vec<u8>, paragraphs: &[SlideParagraph]) {
 // ---- Drawing ----
 //
 // cairo latches its errors in the context (a failed fill or paint leaves it
-// in error, every later call does nothing): the results are not checked,
-// as the C did not check them.
+// in error, every later call does nothing): the results are not checked.
 
 fn rgb_parts(rgb: u32) -> (f64, f64, f64) {
     (((rgb >> 16) & 0xFF) as f64 / 255.0, ((rgb >> 8) & 0xFF) as f64 / 255.0, (rgb & 0xFF) as f64 / 255.0)

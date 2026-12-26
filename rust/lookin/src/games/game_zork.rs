@@ -2,12 +2,9 @@
 //! LookinFiles (games/game_zork.rs): a transcript, a command entry with
 //! its history (Up / Down), the score and moves.
 //!
-//! The C's item table has 20
-//! entries of which 13 are set: the 7 others have no name and lie in the
+//! The item table has 20 entries of which 13 are set: the 7 others have no name and lie in the
 //! first room (location 0), so its description lists "There is a (null)
-//! here." seven times, as the C printed them; a "take" that matched no
-//! earlier item called strstr() on their NULL name and crashed the C. Here
-//! an item without a name matches nothing.
+//! here." seven times. An item without a name matches nothing.
 
 #![forbid(unsafe_code)]
 
@@ -72,7 +69,7 @@ struct ZorkGame {
 
 impl ZorkGame {
     fn print(&self, text: &str) {
-        // A text with a NUL inside printed as an empty line, as the C did
+        // A text with a NUL inside is printed as an empty line
         let text = if text.contains('\0') { "" } else { text };
         let mut end = self.text_buf.end_iter();
         self.text_buf.insert(&mut end, text);
@@ -394,7 +391,7 @@ impl ZorkGame {
             let target = lower.strip_prefix("take ").unwrap_or_else(|| &lower[4..]);
             let mut found = false;
             for i in 0..MAX_ITEMS {
-                // An item without a name matches nothing (strstr(NULL) in the C)
+                // An item without a name matches nothing
                 let Some(name) = self.items[i].name else { continue };
                 if !name.contains(target) {
                     continue;

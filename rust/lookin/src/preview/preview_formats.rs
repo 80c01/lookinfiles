@@ -441,7 +441,7 @@ fn append_inner_content(
     let text = len > 0 && file_content_is_text(&content[..sniff]);
     let kind = file_kind_detect(&name, &content[..sniff]);
     if text && kind != FileKind::Archive && file_kind_is_text(kind) && preview_format_has_builder(kind) {
-        // (up to a NUL, as the C string it was)
+        // (up to a NUL)
         let utf8 = glib::make_valid(content);
         let utf8 = glib::until_nul(&utf8);
         let inner_input = Input {
@@ -645,7 +645,7 @@ fn read_tail(path: &[u8], size: i64, max: usize) -> Option<Vec<u8>> {
         let _ = file.take(max as u64).read_to_end(&mut data);
     }
     let skip = if from > 0 { data.iter().position(|&c| c == b'\n').map_or(0, |i| i + 1) } else { 0 };
-    // (up to a NUL, as the C string it was)
+    // (up to a NUL)
     Some(glib::until_nul(&glib::make_valid(&data[skip..])).to_vec())
 }
 

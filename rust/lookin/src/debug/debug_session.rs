@@ -739,7 +739,7 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
         return;
     }
     // Compiled: built first (the project's task, as F7), then debugged
-    // (without a project root nothing is debugged after the build, as the C)
+    // (without a project root nothing is debugged after the build)
     let build_first = s.configs.borrow_mut().get(&root_text(root.as_deref())).build_first;
     s.pending.replace(root.map(|root| Pending {
         argv: found.argv,

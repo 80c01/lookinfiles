@@ -22,8 +22,7 @@ fn set_source_mix(cr: &cairo::Context, a: usize, b: usize, t: f64) {
     cr.set_source_rgb(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t);
 }
 
-/// The button in the box x, y, w, h (cairo errors are kept in the context,
-/// as in C)
+/// The button in the box x, y, w, h (cairo errors are kept in the context)
 pub fn draw(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, hover: bool) {
     let r = 3.0f64.min(w.min(h) * 0.5);
     cr.new_sub_path();

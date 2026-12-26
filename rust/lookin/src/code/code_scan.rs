@@ -118,7 +118,7 @@ fn with_compiled<R>(f: impl FnOnce(&[Option<Regex>]) -> R) -> R {
 
 /// line with each byte of its invalid UTF-8 sequences replaced by 0x1A (the
 /// byte offsets stay): GRegex does not check its subject, and PCRE2 reads
-/// past the end of an invalid one (the C crashed or took bytes after the line).
+/// past the end of an invalid one.
 /// A NUL is replaced too (a GStr has none): no pattern takes one.
 fn valid_bytes(line: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     if std::str::from_utf8(line).is_ok() && !line.contains(&0) {
@@ -153,7 +153,7 @@ fn is_word_char(lang: CodeLang, c: u8) -> bool {
 }
 
 pub fn code_scan_supported(lang: CodeLang) -> bool {
-    // An enum without negative values: unsigned in C
+    // An enum without negative values: unsigned
     (lang != CodeLang::None && lang as u32 <= CodeLang::Objc as u32) || lang == CodeLang::Latex
 }
 
@@ -392,7 +392,7 @@ pub fn code_scan_text(text: &[u8], lang: CodeLang, only_name: Option<&[u8]>) -> 
     if !code_scan_supported(lang) {
         return out;
     }
-    // The name as the C read it: up to a NUL
+    // The name up to a NUL
     let only_name = only_name.map(glib::until_nul);
     if only_name.is_some_and(|only| !code_text_has_word(text, only, lang)) {
         return out;
@@ -482,8 +482,7 @@ pub fn code_scan_local_definition(
     let lines = split_lines(text, false);
     let cursor_line = (cursor_line as i64).min(lines.len() as i64 - 1);
     // Scope start: the nearest line at or above the cursor that starts at
-    // column 0 with code (not a brace, comment or preprocessor line; the C
-    // strchr() also took a NUL for one of them)
+    // column 0 with code (not a brace, comment, preprocessor line or NUL)
     let mut scope = 0;
     let mut l = cursor_line;
     while l >= 0 {
@@ -643,7 +642,7 @@ pub fn code_scan_doc_comment(text: &[u8], lang: CodeLang, line: i32) -> Option<V
     if line < 0 {
         return None;
     }
-    // A string of the C: up to a NUL
+    // Up to a NUL
     doc_comment(text, lang, line as usize).map(|d| glib::until_nul(&d).to_vec())
 }
 

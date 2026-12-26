@@ -77,7 +77,7 @@ impl JsonValue {
 
 struct Parser {
     text: Arc<[u8]>,
-    /// May go one past the end after a backslash ending the text, as in C
+    /// May go one past the end after a backslash ending the text
     pos: usize,
     /// The first error ("line 3, column 7: missing }")
     error: Option<ParseError>,

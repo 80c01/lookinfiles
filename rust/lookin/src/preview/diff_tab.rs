@@ -445,7 +445,7 @@ fn read_text_file(path: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     if !file_content_is_text(&raw[..raw.len().min(FILE_SNIFF_BYTES)]) {
         return Err(printf_s(&tr("%s is a binary file: cannot compare as text"), &base_name(path)));
     }
-    // (up to a NUL byte, as the C string it was)
+    // (up to a NUL byte)
     Ok(crate::glib::until_nul(text_encoding::to_utf8(&raw).0.as_bytes()).to_vec())
 }
 

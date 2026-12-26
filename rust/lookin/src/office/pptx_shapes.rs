@@ -1036,7 +1036,7 @@ impl MarkupHandler for Parse<'_> {
             let t = p.xform();
             let rx = if p.gx[3] > 0.0 && p.gx[1] > 0.0 { p.gx[1] / p.gx[3] } else { 1.0 };
             let ry = if p.gy[3] > 0.0 && p.gy[1] > 0.0 { p.gy[1] / p.gy[3] } else { 1.0 };
-            // In the order of gcc's registers (NaNs keep their sign as in C)
+            // In the order of gcc's registers (NaNs keep their sign)
             p.xforms.push(Xform {
                 sx: mul_c(t.sx, rx),
                 sy: mul_c(t.sy, ry),

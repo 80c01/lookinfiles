@@ -1,7 +1,5 @@
 //! The Diagnostics tab: what is missing on this computer
 //! (chrome/diagnostics_tab.rs).
-//!
-//! The rows of the list are a GObject subclass of the C type name (DiagRow).
 
 #![forbid(unsafe_code)]
 

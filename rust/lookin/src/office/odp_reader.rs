@@ -73,7 +73,7 @@ fn picture(r: &mut Reader, href: Option<&[u8]>) -> Option<::glib::Bytes> {
     if let Some(b) = r.pictures.get(href) {
         return b.clone();
     }
-    // A name stops at a NUL, as the C string it was
+    // A name stops at a NUL
     let h = glib::until_nul(href);
     let b = if r.zip.has(h) { r.zip.read(h, MAX_PICTURE).ok().map(::glib::Bytes::from_owned) } else { None };
     r.pictures.insert(href.to_vec(), b.clone());
@@ -251,7 +251,7 @@ fn shape_box(n: &OdpNode, s: &mut SlideShape) -> bool {
     true
 }
 
-/// MIN() of two doubles as the C macro compares
+/// MIN() of two doubles (b when either is NaN)
 fn min(a: f64, b: f64) -> f64 {
     if a < b {
         a

@@ -216,11 +216,10 @@ fn utf8_get_char(p: &[u8]) -> u32 {
 }
 
 /// Lower-cased code points of s (the walk of g_utf8_strlen() and
-/// g_utf8_next_char(); a sequence cut by the end of s ends the walk where
-/// the C read past it)
+/// g_utf8_next_char(); a sequence cut by the end of s ends the walk)
 fn fold_chars(bytes: &[u8]) -> Vec<u32> {
     // g_utf8_get_char() reads the bytes its lead byte announces: NULs after
-    // the end stop it as the NUL of the C string did
+    // the end stop it
     let mut padded = Vec::with_capacity(bytes.len() + 8);
     padded.extend_from_slice(bytes);
     padded.extend_from_slice(&[0; 8]);
@@ -818,7 +817,7 @@ pub fn search_bar_new(app: App, in_viewer: bool) -> gtk4::Box {
     row.append(&echo);
     row.append(&buttons);
 
-    // The bar is in place before its signals (the C wrote to it as it went)
+    // The bar is in place before its signals
     let sb = AppSearchBar { bar: bar.clone(), row, prompt, entry: entry.clone(), echo, buttons };
     let s = search(app);
     if in_viewer {

@@ -1,8 +1,7 @@
 //! ctags backend of code navigation (code/code_tags.rs)
 //!
 //! The tables whose iteration order shows (files, names, the files to
-//! re-tag) keep GLib's order (StrHashOrder), changed by the same calls as
-//! the C did, so that searches with a limit, lookups and the cache file
+//! re-tag) keep GLib's order (StrHashOrder), so that searches with a limit, lookups and the cache file
 //! keep their order.
 #![forbid(unsafe_code)]
 
@@ -163,7 +162,7 @@ fn pattern_text(pattern: Option<&[u8]>) -> Vec<u8> {
     out
 }
 
-/// The text of a member (up to a NUL, as the C string it was), None when
+/// The text of a member (up to a NUL), None when
 /// it is missing
 fn member_string(obj: &JsonValue, key: &[u8]) -> Option<Vec<u8>> {
     obj.get(key).and_then(JsonValue::string).map(|s| glib::until_nul(&s).to_vec())
@@ -233,7 +232,7 @@ pub fn code_tags_parse_line(line: &[u8]) -> Option<(Vec<u8>, CodeSymbol)> {
         return None;
     }
     let text = pattern_text(member_string(&obj, b"pattern").as_deref());
-    // (gint) of the number, minus 1 as the C int wrapped
+    // The number as an i32, minus 1 (which may wrap)
     let lineno = glib::c_int_of(line_v.number()).wrapping_sub(1);
     let mut s = CodeSymbol::new(&name, k, decl, lineno.max(0), name_column(&text, &name), &text);
     if let Some(sig) = tag_signature(&name, member_string(&obj, b"signature"), member_string(&obj, b"typeref")) {

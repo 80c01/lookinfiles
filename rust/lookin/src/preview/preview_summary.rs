@@ -213,7 +213,7 @@ pub fn preview_summary_remote_disk_lines(machine: Option<&[u8]>, d: Option<&Disk
     if let Some(machine) = nonempty(machine) {
         add_field(&mut lines, &tr("Machine"), machine);
     }
-    // (up to a NUL byte, as the C strings they were)
+    // (up to a NUL byte)
     let (target, source, fstype) = (glib::until_nul(&d.target), glib::until_nul(&d.source), glib::until_nul(&d.fstype));
     add_field(&mut lines, &tr("Mount Folder"), target);
     if !source.is_empty() {
@@ -682,7 +682,7 @@ pub fn preview_summary_to_text(lines: &[PreviewSummaryLine]) -> Vec<u8> {
             }
         }
     }
-    // (up to a NUL byte, as the C string it was)
+    // (up to a NUL byte)
     glib::until_nul(&s).to_vec()
 }
 

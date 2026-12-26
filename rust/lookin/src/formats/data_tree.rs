@@ -29,7 +29,7 @@ pub type DataTreeNode = usize;
 
 struct Node {
     kind: DataKind,
-    /// up to a NUL, as the C strings
+    /// up to a NUL
     key: Option<Vec<u8>>,
     path: Option<Vec<u8>>,
     /// scalars; containers: the summary that replaces the count

@@ -334,7 +334,7 @@ pub(crate) fn notebook_new(app: App) -> Notebook {
     nb.set_scrollable(true);
     nb.set_show_border(false);
     nb.set_group_name(Some(TERM_TABS_GROUP));
-    // After the default handler, as the C connected it
+    // After the default handler
     nb.connect_local("switch-page", true, move |args| {
         let nb = args.first().and_then(|v| v.get::<Notebook>().ok());
         let page = args.get(1).and_then(|v| v.get::<Widget>().ok());

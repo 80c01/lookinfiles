@@ -1,7 +1,7 @@
 //! System statistics of Linux from /proc (core/sysstat.rs): the parsers
 //! of the /proc files, the readers of a /proc root, a whole snapshot and
 //! the rates between two of them. The numbers are read as GLib's
-//! g_ascii_strto*() read them, as the C did.
+//! g_ascii_strto*() read them.
 
 #![forbid(unsafe_code)]
 
@@ -109,7 +109,7 @@ fn blank(c: u8) -> bool {
     c == b' ' || c == b'\t'
 }
 
-/// The byte at i, 0 past the end (the NUL of the C string it was)
+/// The byte at i, 0 past the end
 fn at(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
 }
@@ -352,7 +352,7 @@ pub fn sysstat_parse_diskstats(text: &[u8], keep: Option<&dyn Fn(&[u8]) -> bool>
 // ---------------------------------------------------------------------------
 
 /// A field of /proc/self/mounts: octal escapes (\040 for a space) decoded;
-/// cut at a NUL as the C string it was
+/// cut at a NUL
 fn unescape_field(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
@@ -501,7 +501,7 @@ fn user_name(uid: u32) -> String {
     glib::lossy(&name)
 }
 
-/// The account name of uid (getpwuid_r() with the C's 1 KiB buffer)
+/// The account name of uid (getpwuid_r() with a 1 KiB buffer)
 #[cfg(unix)]
 fn passwd_name(uid: u32) -> Option<Vec<u8>> {
     match nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid)) {
@@ -524,8 +524,7 @@ fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
     glib::build_filename(a, b)
 }
 
-/// The text of a file, cut at a NUL as the C string g_file_get_contents()
-/// gave
+/// The text of a file, cut at a NUL
 fn get_contents(path: &[u8]) -> Option<Vec<u8>> {
     let mut text = std::fs::read(glib::path_from_bytes(path)).ok()?;
     let len = glib::until_nul(&text).len();

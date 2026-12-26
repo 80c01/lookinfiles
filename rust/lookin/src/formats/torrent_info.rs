@@ -15,8 +15,7 @@ const MAX_FILES_SHOWN: usize = 500;
 
 enum Value {
     Int(i64),
-    /// The bytes, as long as written (the C kept them cut at a NUL, with
-    /// that length)
+    /// The bytes, as long as written (NULs kept)
     Str(Vec<u8>),
     List(Vec<Value>),
     Dict(HashMap<Vec<u8>, Value>),

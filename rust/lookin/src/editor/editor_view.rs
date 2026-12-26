@@ -375,7 +375,7 @@ fn new_view(buffer: &gtk4::TextBuffer) -> gtk4::TextView {
         Some(source) => sourceview5::View::with_buffer(source),
         None => {
             let view = sourceview5::View::new();
-            view.set_buffer(Some(buffer)); // GtkSourceView complains, as the C did
+            view.set_buffer(Some(buffer)); // GtkSourceView complains
             view
         }
     }

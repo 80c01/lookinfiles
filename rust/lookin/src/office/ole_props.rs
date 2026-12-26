@@ -171,8 +171,8 @@ fn filetime(p: &[u8], i: usize) -> Option<i64> {
     (t > 0 && t < 32_503_680_000).then_some(t)
 }
 
-/// The section at data[start..]; offsets are summed without wrapping (in C
-/// a guint32 offset near 4 GiB wrapped round and read outside the stream)
+/// The section at data[start..]; offsets are summed without wrapping (an
+/// offset may be near 4 GiB)
 fn parse_section(data: &[u8], start: usize, doc_summary: bool, props: &mut OleProperties) -> bool {
     let sec = &data[start..];
     if sec.len() < 8 {

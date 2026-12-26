@@ -1,7 +1,7 @@
 //! Archive listings for the preview (formats/archive_listing.rs): ZIP
 //! (zip_reader), tar plain or gzipped, ar and single gzipped files are read
 //! here; with libarchive (`have_libarchive`) every other format it knows.
-//! The streams are GIO's, as in C (gzip through GZlibDecompressor).
+//! The streams are GIO's (gzip through GZlibDecompressor).
 
 use crate::formats::zip_reader::ZipReader;
 use crate::gettext::{tr, tr_found, N_};
@@ -332,7 +332,7 @@ fn is_cancelled(cancellable: Option<&Cancellable>) -> bool {
     cancellable.is_some_and(|c| c.is_cancelled())
 }
 
-/// Round up to whole tar blocks (wrapping as the C guint64)
+/// Round up to whole tar blocks (wrapping)
 fn padded(size: u64) -> u64 {
     size.wrapping_add(TAR_BLOCK as u64 - 1) / TAR_BLOCK as u64 * TAR_BLOCK as u64
 }
@@ -531,8 +531,8 @@ fn field<const N: usize>(h: &[u8]) -> [u8; N] {
     f
 }
 
-/// Up to n bytes of the stream, read in pieces (the C allocated n + 1 bytes
-/// at once: a BSD name length of "#1/99999999999" aborted the program)
+/// Up to n bytes of the stream, read in pieces: n comes from the file (a BSD
+/// name length of "#1/99999999999" must not be allocated at once)
 fn read_up_to(input: &gio::InputStream, n: u64, cancellable: Option<&Cancellable>) -> Vec<u8> {
     let mut out = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];

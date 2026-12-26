@@ -1,6 +1,5 @@
-//! The modules of LookinFiles ported to Rust (docs/rust.md). Each keeps the C
-//! interface of its header in src/ (same names, same types), so the C modules
-//! that call it and its unit test in tests/ are unchanged.
+//! The modules of LookinFiles, by feature (docs/architecture.md), used by the
+//! program, its unit tests and the C files left (docs/rust.md).
 
 // The built-in libgit2 (vendored by libgit2-sys): linked even where only the
 // extern "C" blocks of git/ call it

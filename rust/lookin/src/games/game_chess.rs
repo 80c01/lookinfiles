@@ -3,8 +3,7 @@
 //! promotion to a queen), check, checkmate and stalemate, played with the
 //! mouse or the keyboard cursor, against the AI (Black) or two players.
 //!
-//! Written on the C API of GTK, as the C was; the geometry in f32 as the
-//! C's gfloat.
+//! The geometry is in f32.
 
 #![forbid(unsafe_code)]
 
@@ -155,8 +154,7 @@ fn is_square_attacked(b: &Board, target_r: i32, target_c: i32, attacker_side: i3
 }
 
 fn is_in_check(b: &Board, side: i32) -> bool {
-    // The side's king, looked for row by row (the C broke out of the inner
-    // loop only: of two kings the last row's would count; there is one)
+    // The side's king, looked for row by row (there is one)
     let mut king = None;
     for r in 0..8 {
         if let Some(c) = (0..8).find(|&c| at(b, r, c) == side * PIECE_KING) {

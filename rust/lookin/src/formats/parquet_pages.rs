@@ -99,8 +99,7 @@ fn bit_width(mut max: u64) -> u32 {
     bits
 }
 
-/// Value i of width bits packed LSB first (0 for bits past p: the C read
-/// past them where a size wrapped)
+/// Value i of width bits packed LSB first (0 for bits past p)
 fn unpack(p: &[u8], i: u64, width: u32) -> u64 {
     let mut bit = i.wrapping_mul(width as u64);
     let mut v = 0u64;
@@ -688,7 +687,7 @@ impl Column<'_> {
         self.len() >= self.max_rows
     }
 
-    /// A cell (up to a NUL, as the C strings), None for null
+    /// A cell (up to a NUL), None for null
     fn push(&mut self, cell: Option<&[u8]>) {
         self.cells.push(cell.map(|c| glib::until_nul(c).to_vec()));
     }
@@ -898,7 +897,7 @@ fn read_page(c: &mut Column, chunk: &ParquetChunk, h: &ParquetPageHeader, raw: V
     let page = if compressed {
         if h.uncompressed_size < 0 {
             // Not from parquet_page_header_parse(), which refuses negative
-            // sizes (the C would write past a one-byte buffer, then fail)
+            // sizes
             return Err(if parquet_codec_supported(chunk.codec) {
                 corrupt_codec(chunk.codec)
             } else {
