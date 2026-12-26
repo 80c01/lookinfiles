@@ -16,7 +16,7 @@ use crate::media::image_utils::image_from_file;
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_refresh_theme;
 use crate::theme::fonts::FontRole;
-use crate::theme::fonts::{fonts_family, fonts_mark_base, fonts_size, fonts_valid_family};
+use crate::theme::fonts::{fonts_mark_base, fonts_valid_family};
 use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::image_theme::{image_theme_derive, ImageTheme};
@@ -31,9 +31,9 @@ use crate::theme::text_tags::text_tags_refresh_all;
 use crate::theme::theme::theme_reload;
 use crate::theme::theme_store::THEME_DEFAULT_NAME;
 use crate::theme::theme_store::{
-    font_choice_clear, theme_parse, theme_store_apply, theme_store_apply_fonts, theme_store_choice_path,
-    theme_store_find, theme_store_icon_set, theme_store_list, theme_store_load_choice, theme_store_load_fonts,
-    theme_store_save_choice, theme_store_save_current, theme_store_save_fonts, theme_store_user_dir, FontChoice, Theme,
+    theme_parse, theme_store_apply, theme_store_choice_path, theme_store_find, theme_store_icon_set, theme_store_list,
+    theme_store_load_choice, theme_store_load_fonts, theme_store_save_choice, theme_store_save_current,
+    theme_store_save_fonts, theme_store_user_dir, FontChoice, Theme,
 };
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
 use crate::widgets::minimap::{minimap_viewer_cache_clear, view_cache_clear};
@@ -155,8 +155,8 @@ fn set_theme(name: &[u8], fonts: &FontChoice) -> Result<(), glib::Error> {
     let t = theme_store_find(&themes, name);
     let path = t.and_then(|t| t.path.clone());
     let mtime = file_mtime(path.as_deref());
-    let family: [String; FONT_COUNT] = std::array::from_fn(|r| fonts_family(FontRole::ALL[r]));
-    let size: [i32; FONT_COUNT] = std::array::from_fn(|r| fonts_size(FontRole::ALL[r]));
+    let family: [String; FONT_COUNT] = std::array::from_fn(|r| FontRole::ALL[r].family());
+    let size: [i32; FONT_COUNT] = std::array::from_fn(|r| FontRole::ALL[r].size());
     CURRENT.with_borrow_mut(|c| {
         c.name = Some(crate::glib::lossy(name));
         c.dark = dark;
@@ -166,7 +166,7 @@ fn set_theme(name: &[u8], fonts: &FontChoice) -> Result<(), glib::Error> {
         c.size = size;
     });
     fonts_mark_base();
-    theme_store_apply_fonts(fonts);
+    fonts.apply();
     Ok(())
 }
 
@@ -254,7 +254,7 @@ pub fn themes_zoom(app: App, delta: i32) {
     load_user_fonts(&mut fonts);
     for r in 0..FONT_COUNT {
         fonts.size[r] =
-            if delta == 0 { 0 } else { (fonts_size(FontRole::ALL[r]) + delta).clamp(FONTS_MIN_SIZE, FONTS_MAX_SIZE) };
+            if delta == 0 { 0 } else { (FontRole::ALL[r].size() + delta).clamp(FONTS_MIN_SIZE, FONTS_MAX_SIZE) };
     }
     save_fonts(&fonts);
     if set_theme(current_name().as_bytes(), &fonts).is_ok() {
@@ -507,7 +507,7 @@ fn update_font_fields(p: &Page) {
         p.family[r].set_text(&family);
         p.family[r].set_placeholder_text(Some(&theme_family[r]));
         p.family[r].remove_css_class("error");
-        p.size[r].set_value(fonts_size(FontRole::ALL[r]) as f64);
+        p.size[r].set_value(FontRole::ALL[r].size() as f64);
     }
     p.updating.set(false);
 }
@@ -863,7 +863,7 @@ impl ThemesPage {
 
 /// The new theme holds the fonts: no override needed
 fn show_new_theme(p: &Page, name: &[u8]) {
-    font_choice_clear(&mut p.st.borrow_mut().fonts);
+    p.st.borrow_mut().fonts.clear();
     fill_list(p, name);
     let _ = set_theme(name, &user_fonts(p));
     update_font_fields(p);

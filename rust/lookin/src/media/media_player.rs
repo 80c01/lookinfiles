@@ -23,7 +23,7 @@ mod player {
     use crate::media::media_tracks::{media_track_label, subtitle_files};
     use crate::media::subtitle_cues::{subtitle_markup, SubtitleCues};
     use crate::theme::fonts::FontRole;
-    use crate::theme::fonts::{fonts_family, fonts_size, FONT_SCALE_SMALL};
+    use crate::theme::fonts::FONT_SCALE_SMALL;
     use crate::theme::palette::{rgb, PAL_FG_BRIGHT, PAL_SHADOW};
     use gstreamer as gst;
     use gstreamer::prelude::*;
@@ -404,7 +404,7 @@ mod player {
 
     /// The layout of a subtitle (kept while the same one is drawn)
     fn subtitle_layout(p: &Imp, markup: &str, width: f64, size: f64) -> pango::Layout {
-        let family = fonts_family(FontRole::Ui);
+        let family = FontRole::Ui.family();
         let key: LayoutKey =
             (markup.to_owned(), (width * pango::SCALE as f64) as i32, (size * pango::SCALE as f64) as i32, family);
         if let Some((k, layout)) = p.sub_layout.borrow().as_ref() {
@@ -439,7 +439,7 @@ mod player {
         if width < 1.0 || height < 1.0 {
             return;
         }
-        let size = (height * SUB_SIZE_RATIO).max(fonts_size(FontRole::Ui) as f64 * FONT_SCALE_SMALL);
+        let size = (height * SUB_SIZE_RATIO).max(FontRole::Ui.size() as f64 * FONT_SCALE_SMALL);
         let pad = (size * SUB_PAD_RATIO).round();
         let margin = (height * SUB_MARGIN_RATIO).round();
         let avail = (width - 2.0 * (margin + pad)).max(size);

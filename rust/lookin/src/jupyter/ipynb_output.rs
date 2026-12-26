@@ -13,7 +13,6 @@ use crate::markup::html_grid::{html_grid_split, HtmlGrid, HtmlGridPart};
 use crate::markup::html_tags::ensure_html_tags;
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::markup::math_paintable::math_paintable_new;
-use crate::theme::fonts::fonts_size;
 use crate::theme::fonts::FontRole;
 use crate::theme::text_style::view_monospace;
 use crate::theme::theme::theme_add_css_str;
@@ -81,7 +80,7 @@ fn output_image(image: Option<&glib::Bytes>) -> gtk4::Widget {
 /// A formula output, scaled down to the cell's width
 fn output_math(tex: &[u8], context: &gtk4::Widget) -> gtk4::Widget {
     let pc = context.pango_context();
-    let (math, _) = math_paintable_new(Some(&pc), tex, true, fonts_size(FontRole::Ui) as f64);
+    let (math, _) = math_paintable_new(Some(&pc), tex, true, FontRole::Ui.size() as f64);
     let picture = gtk4::Picture::for_paintable(&math);
     picture.set_can_shrink(true);
     picture.set_content_fit(gtk4::ContentFit::ScaleDown);

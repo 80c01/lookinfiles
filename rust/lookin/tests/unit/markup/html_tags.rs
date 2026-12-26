@@ -8,7 +8,6 @@ use crate::support::display::no_display;
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use lookin::markup::html_tags::ensure_html_tags;
-use lookin::theme::fonts::fonts_family;
 use lookin::theme::fonts::FontRole;
 use lookin::theme::palette::{palette_reset, palette_set, ROLES};
 use lookin::theme::text_tags::text_tags_refresh_all;
@@ -74,7 +73,7 @@ fn tags() {
     assert_eq!(tag(buf, "html_quote").property::<gtk4::pango::Style>("style"), gtk4::pango::Style::Italic);
     assert!(tag(buf, "html_strike").property::<bool>("strikethrough"));
     let family: Option<String> = tag(buf, "html_code").property("family");
-    assert_eq!(family, Some(fonts_family(FontRole::Code)));
+    assert_eq!(family, Some(FontRole::Code.family()));
     assert_eq!(tag(buf, "html_sub").property::<f64>("scale"), 0.8);
     // Lists: depth 3
     let ul3 = tag(buf, "html_li_ul_d3");

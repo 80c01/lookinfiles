@@ -73,18 +73,20 @@ fn lab_from_rgb8(r8: u8, g8: u8, b8: u8) -> Lab {
     }
 }
 
-/// Linear RGB of an OKLCH colour; None when outside sRGB (rgb is still set)
-fn lch_to_linear(c: Lch, rgb: &mut [f64; 3]) -> bool {
-    let (a, b) = (c.c * (c.h * PI / 180.0).cos(), c.c * (c.h * PI / 180.0).sin());
-    let l = c.l + 0.3963377774 * a + 0.2158037573 * b;
-    let m = c.l - 0.1055613458 * a - 0.0638541728 * b;
-    let s = c.l - 0.0894841775 * a - 1.2914855480 * b;
-    let (l, m, s) = (l * l * l, m * m * m, s * s * s);
-    rgb[0] = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-    rgb[1] = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-    rgb[2] = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
-    let eps = 1e-6;
-    rgb.iter().all(|&v| !(v < -eps || v > 1.0 + eps))
+impl Lch {
+    /// Linear RGB of an OKLCH colour; None when outside sRGB (rgb is still set)
+    fn to_linear(self, rgb: &mut [f64; 3]) -> bool {
+        let (a, b) = (self.c * (self.h * PI / 180.0).cos(), self.c * (self.h * PI / 180.0).sin());
+        let l = self.l + 0.3963377774 * a + 0.2158037573 * b;
+        let m = self.l - 0.1055613458 * a - 0.0638541728 * b;
+        let s = self.l - 0.0894841775 * a - 1.2914855480 * b;
+        let (l, m, s) = (l * l * l, m * m * m, s * s * s);
+        rgb[0] = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+        rgb[1] = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+        rgb[2] = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+        let eps = 1e-6;
+        rgb.iter().all(|&v| !(v < -eps || v > 1.0 + eps))
+    }
 }
 
 /// CLAMP() of GLib (NaN goes to the high bound, as its comparisons do)
@@ -115,30 +117,34 @@ fn min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// "#rrggbb" of an OKLCH colour; chroma reduced until it fits in sRGB
-fn lch_to_hex(mut c: Lch) -> [u8; 8] {
-    c.l = clamp(c.l, 0.0, 1.0);
-    c.c = max(c.c, 0.0);
-    let mut rgb = [0.0; 3];
-    if !lch_to_linear(c, &mut rgb) {
-        let (mut lo, mut hi) = (0.0, c.c);
-        for _ in 0..24 {
-            let t = Lch { l: c.l, c: (lo + hi) / 2.0, h: c.h };
-            if lch_to_linear(t, &mut rgb) {
-                lo = t.c;
-            } else {
-                hi = t.c;
+impl Lch {
+    /// "#rrggbb" of an OKLCH colour; chroma reduced until it fits in sRGB
+    fn to_hex(mut self) -> [u8; 8] {
+        self.l = clamp(self.l, 0.0, 1.0);
+        self.c = max(self.c, 0.0);
+        let mut rgb = [0.0; 3];
+        if !self.to_linear(&mut rgb) {
+            let (mut lo, mut hi) = (0.0, self.c);
+            for _ in 0..24 {
+                let t = Lch { l: self.l, c: (lo + hi) / 2.0, h: self.h };
+                if t.to_linear(&mut rgb) {
+                    lo = t.c;
+                } else {
+                    hi = t.c;
+                }
             }
+            self.c = lo;
+            self.to_linear(&mut rgb);
         }
-        c.c = lo;
-        lch_to_linear(c, &mut rgb);
+        let mut out = [0u8; 8];
+        let v: Vec<u32> = rgb
+            .iter()
+            .map(|&x| (clamp(from_linear(clamp(x, 0.0, 1.0)), 0.0, 1.0) * 255.0).round() as i64 as u32)
+            .collect();
+        let s = format!("#{:02x}{:02x}{:02x}", v[0], v[1], v[2]);
+        out[..7].copy_from_slice(&s.as_bytes()[..7]);
+        out
     }
-    let mut out = [0u8; 8];
-    let v: Vec<u32> =
-        rgb.iter().map(|&x| (clamp(from_linear(clamp(x, 0.0, 1.0)), 0.0, 1.0) * 255.0).round() as i64 as u32).collect();
-    let s = format!("#{:02x}{:02x}{:02x}", v[0], v[1], v[2]);
-    out[..7].copy_from_slice(&s.as_bytes()[..7]);
-    out
 }
 
 fn hue_diff(a: f64, b: f64) -> f64 {
@@ -187,9 +193,11 @@ struct Cluster {
     lch: Lch,
 }
 
-fn lab_dist2(x: Lab, y: Lab) -> f64 {
-    let (dl, da, db) = (x.l - y.l, x.a - y.a, x.b - y.b);
-    dl * dl + da * da + db * db
+impl Lab {
+    fn dist2(self, y: Lab) -> f64 {
+        let (dl, da, db) = (self.l - y.l, self.a - y.a, self.b - y.b);
+        dl * dl + da * da + db * db
+    }
 }
 
 /// Clusters by decreasing weight, none without opaque pixels
@@ -251,7 +259,7 @@ fn find_clusters(pixels: &[u8], width: usize, height: usize, rowstride: usize, c
         center[k] = point[best];
         k += 1;
         for i in 0..n_points {
-            dmin[i] = min(dmin[i], lab_dist2(point[i], point[best]));
+            dmin[i] = min(dmin[i], point[i].dist2(point[best]));
         }
     }
 
@@ -264,7 +272,7 @@ fn find_clusters(pixels: &[u8], width: usize, height: usize, rowstride: usize, c
             let mut best = 0;
             let mut best_d = f64::MAX;
             for (c, &ctr) in center.iter().enumerate().take(k) {
-                let d = lab_dist2(point[i], ctr);
+                let d = point[i].dist2(ctr);
                 if d < best_d {
                     best_d = d;
                     best = c;
@@ -326,7 +334,7 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn set(&mut self, role: usize, l: f64, c: f64, h: f64) {
-        self.out.colors[role] = lch_to_hex(Lch { l, c, h });
+        self.out.colors[role] = (Lch { l, c, h }).to_hex();
     }
 
     fn copy(&mut self, to: usize, from: usize) {
@@ -378,8 +386,8 @@ impl Ctx<'_> {
 
     /// Text on a fill: white or near black, the one that reads better
     fn text_on(&mut self, role: &[u8], fill: &[u8]) {
-        let light = lch_to_hex(Lch { l: 0.99, c: 0.0, h: 0.0 });
-        let dark = lch_to_hex(Lch { l: 0.16, c: 0.0, h: 0.0 });
+        let light = (Lch { l: 0.99, c: 0.0, h: 0.0 }).to_hex();
+        let dark = (Lch { l: 0.16, c: 0.0, h: 0.0 }).to_hex();
         let f = self.out.colors[r(fill)];
         let f = hex_of(&f);
         self.out.colors[r(role)] = if contrast(hex_of(&light), f) >= contrast(hex_of(&dark), f) { light } else { dark };
@@ -644,8 +652,8 @@ mod tests {
     #[test]
     fn hex() {
         let (white, black) = (format!("#{}", "f".repeat(6)), format!("#{}", "0".repeat(6)));
-        assert_eq!(&lch_to_hex(Lch { l: 1.0, c: 0.0, h: 0.0 })[..7], white.as_bytes());
-        assert_eq!(&lch_to_hex(Lch { l: 0.0, c: 0.0, h: 0.0 })[..7], black.as_bytes());
+        assert_eq!(&(Lch { l: 1.0, c: 0.0, h: 0.0 }).to_hex()[..7], white.as_bytes());
+        assert_eq!(&(Lch { l: 0.0, c: 0.0, h: 0.0 }).to_hex()[..7], black.as_bytes());
         assert!((contrast(b"#fff", b"#000") - 21.0).abs() < 1e-9);
     }
 }

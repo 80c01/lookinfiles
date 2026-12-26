@@ -22,7 +22,7 @@ use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::theme::fonts::FontRole;
-use lookin::theme::fonts::{fonts_family, fonts_size, FONTS_MAX_SIZE};
+use lookin::theme::fonts::FONTS_MAX_SIZE;
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_list, theme_store_user_dir};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
@@ -231,22 +231,22 @@ fn zoom() {
     }
     setup();
     apply_theme(app(), "Dark Modern", true, None);
-    let ui = fonts_size(FontRole::Ui);
-    let code = fonts_size(FontRole::Code);
+    let ui = FontRole::Ui.size();
+    let code = FontRole::Code.size();
     zoom_by(1);
-    assert_eq!(fonts_size(FontRole::Ui), ui + 1);
-    assert_eq!(fonts_size(FontRole::Code), code + 1);
+    assert_eq!(FontRole::Ui.size(), ui + 1);
+    assert_eq!(FontRole::Code.size(), code + 1);
     assert!(choice_text().contains(&format!("ui_size={}", ui + 1)));
     zoom_by(-1);
     zoom_by(-1);
-    assert_eq!(fonts_size(FontRole::Ui), ui - 1);
+    assert_eq!(FontRole::Ui.size(), ui - 1);
     zoom_by(0);
-    assert_eq!(fonts_size(FontRole::Ui), ui);
-    assert_eq!(fonts_size(FontRole::Code), code);
+    assert_eq!(FontRole::Ui.size(), ui);
+    assert_eq!(FontRole::Code.size(), code);
     for _ in 0..80 {
         zoom_by(1);
     }
-    assert_eq!(fonts_size(FontRole::Ui), FONTS_MAX_SIZE);
+    assert_eq!(FontRole::Ui.size(), FONTS_MAX_SIZE);
     zoom_by(0);
 }
 
@@ -413,13 +413,13 @@ fn page_fonts() {
     }
     setup();
     apply_theme(app(), "Dark Modern", true, None);
-    let ui = fonts_size(FontRole::Ui);
+    let ui = FontRole::Ui.size();
     page_open();
     let size_ui: SpinButton = nth(pw(), 0);
     assert_eq!(size_ui.value_as_int(), ui);
-    assert_eq!(family_entry(FontRole::Ui).placeholder_text().as_deref(), Some(fonts_family(FontRole::Ui).as_str()));
+    assert_eq!(family_entry(FontRole::Ui).placeholder_text().as_deref(), Some(FontRole::Ui.family().as_str()));
     size_ui.set_value(f64::from(ui + 4));
-    assert_eq!(fonts_size(FontRole::Ui), ui + 4);
+    assert_eq!(FontRole::Ui.size(), ui + 4);
     // A family: applied once the typing pauses, or at a button
     family_entry(FontRole::Code).set_text("Bad;Font{");
     spin(700);
@@ -428,7 +428,7 @@ fn page_fonts() {
     let mut close = false;
     handle(ResponseType::Other(99), &mut close);
     assert!(!has_class(family_entry(FontRole::Code), "error"));
-    assert_eq!(fonts_family(FontRole::Code), "Monospace");
+    assert_eq!(FontRole::Code.family(), "Monospace");
     // Kept: saved
     page_close(true);
     let t = choice_text();

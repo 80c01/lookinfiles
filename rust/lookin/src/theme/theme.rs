@@ -12,8 +12,8 @@ use crate::theme::fonts::{fonts_expand, fonts_mark_base};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::palette::palette_css_defines;
 use crate::theme::theme_store::{
-    theme_store_apply, theme_store_apply_fonts, theme_store_choice_path, theme_store_icon_set, theme_store_list,
-    theme_store_load_choice, theme_store_load_fonts, theme_store_user_dir, FontChoice,
+    theme_store_apply, theme_store_choice_path, theme_store_icon_set, theme_store_list, theme_store_load_choice,
+    theme_store_load_fonts, theme_store_user_dir, FontChoice,
 };
 use std::cell::RefCell;
 
@@ -35,10 +35,12 @@ thread_local! {
     static FILE_ICONS: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-/// The palette's colours defined, then the source with its font roles expanded
-fn sheet_load(sheet: &Sheet) {
-    let css = [palette_css_defines(), fonts_expand(sheet.source.as_bytes())].concat();
-    sheet.provider.load_from_string(&String::from_utf8_lossy(crate::glib::until_nul(&css)));
+impl Sheet {
+    /// The palette's colours defined, then the source with its font roles expanded
+    fn load(&self) {
+        let css = [palette_css_defines(), fonts_expand(self.source.as_bytes())].concat();
+        self.provider.load_from_string(&String::from_utf8_lossy(crate::glib::until_nul(&css)));
+    }
 }
 
 /// The global stylesheet sits just below the others: with the same
@@ -49,7 +51,7 @@ const BASE_PRIORITY: u32 = gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION - 1;
 fn add_sheet(css: &str, priority: u32) {
     let Some(display) = gtk4::gdk::Display::default() else { return };
     let sheet = Sheet { provider: gtk4::CssProvider::new(), source: css.to_owned() };
-    sheet_load(&sheet);
+    sheet.load();
     gtk4::style_context_add_provider_for_display(&display, &sheet.provider, priority);
     SHEETS.with(|s| s.borrow_mut().push(sheet));
 }
@@ -66,7 +68,7 @@ pub fn theme_add_css_str(css: &str) {
 pub extern "C" fn theme_reload() {
     SHEETS.with(|s| {
         for sheet in s.borrow().iter() {
-            sheet_load(sheet);
+            sheet.load();
         }
     });
 }
@@ -94,7 +96,7 @@ pub fn theme_apply_saved() -> bool {
     fonts_mark_base();
     let mut fonts = FontChoice::default();
     theme_store_load_fonts(Some(&choice_path), &mut fonts);
-    theme_store_apply_fonts(&fonts);
+    fonts.apply();
     let icons = theme_store_icon_set();
     icon_sets_use(icons.as_ref().map(|s| s.as_bytes()));
     dark

@@ -914,9 +914,9 @@ Layers, from bottom to top
   remembered per tag; `text_tags_refresh_all()` sets them again in every
   buffer after a theme change.
 - `fonts` — the interface and code fonts (family list + pixel size,
-  `fonts_set()` for themes); CSS tokens `@font_ui`, `@font_code`,
+  `FontRole::set()` for themes); CSS tokens `@font_ui`, `@font_code`,
   `@size_small` / `@size_bar` / `@size_normal` / `@size_title` (derived
-  from the UI size), `@size_code`; `fonts_family()` for text tags and
+  from the UI size), `@size_code`; `FontRole::family()` for text tags and
   markup; `FONT_SCALE_*` for headings, titles, captions and code in
   rendered documents; `fonts_math_family()` for TeX formulas (serif, not
   themed).

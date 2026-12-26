@@ -16,7 +16,7 @@ use crate::markup::tex_symbols::Accent;
 use crate::markup::tex_symbols::Limits;
 use crate::markup::tex_symbols::MathClass;
 use crate::theme::fonts::FontRole;
-use crate::theme::fonts::{fonts_family, MATH_FAMILY};
+use crate::theme::fonts::MATH_FAMILY;
 use crate::theme::palette::{rgb, PAL_FG_TEXT};
 use gtk4::cairo;
 use gtk4::gdk;
@@ -160,7 +160,7 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
 fn text_layout(c: &Ctx, text: &[u8], font: u32, size: f64) -> Layout {
     let l = pango::Layout::new(&c.pc);
     let mut fd = pango::FontDescription::new();
-    let family = if font & FONT_MONO != 0 { fonts_family(FontRole::Code) } else { MATH_FAMILY.to_owned() };
+    let family = if font & FONT_MONO != 0 { FontRole::Code.family() } else { MATH_FAMILY.to_owned() };
     fd.set_family(&family);
     fd.set_absolute_size(fmax(size, 1.0) * PANGO_SCALE);
     if font & FONT_ITALIC != 0 {

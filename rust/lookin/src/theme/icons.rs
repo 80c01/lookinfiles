@@ -139,10 +139,6 @@ fn svg_supported() -> bool {
     SVG.get() == 1
 }
 
-fn theme_of(display: &gdk::Display) -> gtk4::IconTheme {
-    gtk4::IconTheme::for_display(display)
-}
-
 /// Text of icon-name bytes (icon names are ASCII)
 fn text(b: &[u8]) -> std::borrow::Cow<'_, str> {
     String::from_utf8_lossy(crate::glib::until_nul(b))
@@ -151,7 +147,7 @@ fn text(b: &[u8]) -> std::borrow::Cow<'_, str> {
 /// LOOKIN_DEBUG_ICONS=1: print how each icon is resolved (to diagnose
 /// missing icons on a given system)
 fn debug_print_icon(display: &gdk::Display, requested: &[u8], icon: &gio::Icon) {
-    let theme = theme_of(display);
+    let theme = gtk4::IconTheme::for_display(display);
     if !HEADER_DONE.get() {
         HEADER_DONE.set(true);
         let svg = svg_supported();
@@ -194,13 +190,13 @@ fn bundled_themed_icon(name: &[u8]) -> gio::Icon {
 fn register_bundled_icons(display: Option<&gdk::Display>) {
     let Some(display) = display else { return };
     if REGISTERED.with_borrow(|r| r.upgrade()).as_ref() != Some(display) {
-        theme_of(display).add_resource_path("/org/lookin/icons");
+        gtk4::IconTheme::for_display(display).add_resource_path("/org/lookin/icons");
         REGISTERED.with_borrow(|r| r.set(Some(display)));
     }
 }
 
 fn has_icon(display: &gdk::Display, name: &[u8]) -> bool {
-    theme_of(display).has_icon(&text(name))
+    gtk4::IconTheme::for_display(display).has_icon(&text(name))
 }
 
 fn themed_icon_with_fallbacks(icon_name: &[u8]) -> gio::Icon {
@@ -231,7 +227,7 @@ fn themed_icon_with_fallbacks(icon_name: &[u8]) -> gio::Icon {
 
     if let Some(d) = &display {
         // Report an icon that no name of the chain can provide (caught by make ui-test)
-        if !theme_of(d).has_gicon(&icon) {
+        if !gtk4::IconTheme::for_display(d).has_gicon(&icon) {
             glib::g_warning!(
                 None::<&str>,
                 "icons: no icon available for \"{}\" in the current icon theme",
@@ -527,7 +523,7 @@ fn coloured_paintable(gicon: &gio::Icon, color: &[u8]) -> gdk::Paintable {
     let p: FileTypePaintable = glib::Object::new();
     if let Some(display) = gdk::Display::default() {
         // Scale 2: sharp on HiDPI screens, scaled down elsewhere
-        let icon = theme_of(&display).lookup_by_gicon(
+        let icon = gtk4::IconTheme::for_display(&display).lookup_by_gicon(
             gicon,
             FILE_TYPE_PAINTABLE_SIZE,
             2,

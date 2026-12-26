@@ -2,8 +2,8 @@
 
 use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
+use lookin::theme::fonts::fonts_reset;
 use lookin::theme::fonts::FontRole;
-use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set, fonts_size};
 use lookin::theme::palette::{
     palette_color, palette_default, palette_name, palette_reset, palette_rgb, palette_set, ROLES,
 };
@@ -268,15 +268,15 @@ fn apply_inheritance() {
     assert_eq!(color("fg").as_deref(), Some("#111111"));
     assert_eq!(color("accent").as_deref(), Some("#333333"));
     assert_eq!(color("bg_window").as_deref(), default_color("bg_window"));
-    assert_eq!(fonts_family(FontRole::Code), "Hack");
-    assert_eq!(fonts_size(FontRole::Code), 15);
-    assert_eq!(fonts_size(FontRole::Ui), 13);
+    assert_eq!(FontRole::Code.family(), "Hack");
+    assert_eq!(FontRole::Code.size(), 15);
+    assert_eq!(FontRole::Ui.size(), 13);
 
     // Back to the default: everything reset
     assert!(themes.apply(THEME_DEFAULT_NAME, Some(&mut dark), None));
     assert!(dark != 0);
     assert_eq!(color("fg").as_deref(), default_color("fg"));
-    assert_eq!(fonts_size(FontRole::Code), 13);
+    assert_eq!(FontRole::Code.size(), 13);
     drop(themes);
     remove_dir(&dir);
 }
@@ -318,7 +318,7 @@ fn save_round_trip() {
     palette_reset();
     fonts_reset();
     palette_set(pal("accent"), b"#abcdef");
-    fonts_set(FontRole::Ui, Some(b"Ubuntu, sans-serif"), 15);
+    FontRole::Ui.set(Some(b"Ubuntu, sans-serif"), 15);
     let mut error = None;
     let path = save_current(&dir, "My  Theme!", false, &mut error);
     no_error(&error);
@@ -331,8 +331,8 @@ fn save_round_trip() {
     assert!(themes.apply("My  Theme!", Some(&mut dark), None));
     assert!(dark == 0);
     assert_eq!(color("accent").as_deref(), Some("#abcdef"));
-    assert_eq!(fonts_family(FontRole::Ui), "Ubuntu, sans-serif");
-    assert_eq!(fonts_size(FontRole::Ui), 15);
+    assert_eq!(FontRole::Ui.family(), "Ubuntu, sans-serif");
+    assert_eq!(FontRole::Ui.size(), 15);
     assert_eq!(save_current(&dir, "  ", true, &mut error), None);
     clear_error(&mut error);
     palette_reset();
@@ -354,7 +354,7 @@ fn load_fonts(path: &CString, fonts: &mut FontChoice) {
 }
 
 fn clear_fonts(fonts: &mut FontChoice) {
-    font_choice_clear(fonts);
+    fonts.clear();
 }
 
 fn choice() {
@@ -382,10 +382,10 @@ fn choice() {
     load_fonts(&path, &mut fonts);
     assert_eq!(fonts.size[FontRole::Ui as usize], 15);
     fonts_reset();
-    theme_store_apply_fonts(&fonts);
-    assert_eq!(fonts_family(FontRole::Code), "Hack, monospace");
-    assert_eq!(fonts_size(FontRole::Ui), 15);
-    assert_eq!(fonts_size(FontRole::Code), 13);
+    fonts.apply();
+    assert_eq!(FontRole::Code.family(), "Hack, monospace");
+    assert_eq!(FontRole::Ui.size(), 15);
+    assert_eq!(FontRole::Code.size(), 13);
     fonts_reset();
     clear_fonts(&mut fonts);
 

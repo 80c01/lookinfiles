@@ -12,7 +12,6 @@ use crate::gettext::tr;
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::terminal::terminal::TERM_TABS_GROUP;
 use crate::theme::fonts::FontRole;
-use crate::theme::fonts::{fonts_family, fonts_size};
 use crate::theme::palette::{
     palette_color, PAL_ANSI_BLACK, PAL_BG_TERMINAL, PAL_EDITOR_SELECTION, PAL_TERM_CURSOR, PAL_TERM_FG,
 };
@@ -137,8 +136,8 @@ fn apply_terminal_theme(term: &Term) {
 
     // The code font, like file contents in the preview and editors
     let mut font = gtk4::pango::FontDescription::new();
-    font.set_family(&fonts_family(FontRole::Code));
-    font.set_absolute_size((fonts_size(FontRole::Code) * gtk4::pango::SCALE) as f64);
+    font.set_family(&FontRole::Code.family());
+    font.set_absolute_size((FontRole::Code.size() * gtk4::pango::SCALE) as f64);
     term.set_font(Some(&font));
 }
 

@@ -11,7 +11,6 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::{pango_cairo_show_layout, set_rust_data};
-use crate::theme::fonts::fonts_family;
 use crate::theme::fonts::FontRole;
 use crate::theme::palette::{
     palette_rgb, PAL_ACCENT, PAL_ACCENT_TEXT, PAL_ANSI_BLACK, PAL_ANSI_WHITE, PAL_BADGE_GREEN, PAL_BG_RAISED,
@@ -559,7 +558,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: i32, height: i32) 
     let _ = cr.stroke();
 
     let layout = create_layout(cr);
-    let mut font_desc = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
+    let mut font_desc = pango::FontDescription::from_string(&FontRole::Ui.family());
 
     // Rank & file coordinate labels
     font_desc.set_size((pad * 0.55 * pango::SCALE as f32) as i32);
