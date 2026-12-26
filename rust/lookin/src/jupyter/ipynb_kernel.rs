@@ -11,7 +11,7 @@ use gtk4::gio::{self, prelude::*};
 use gtk4::glib as g;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::ffi::{c_int, c_uint, OsString};
+use std::ffi::OsString;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -20,35 +20,40 @@ const ERR_WAIT_MS: u64 = 500; // after the end of its stdout, for the rest of it
 const ERR_CHUNK: usize = 1024; // one read of its stderr
 
 // IpynbKernelState
-const OFF: c_int = 0;
-const STARTING: c_int = 1;
-const IDLE: c_int = 2;
-const BUSY: c_int = 3;
-const DEAD: c_int = 4;
+/// The state of a kernel
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum KernelState {
+    #[default]
+    Off,
+    Starting,
+    Idle,
+    Busy,
+    Dead,
+}
 
 /// A callback of a cell and some text
-pub type CellText = Box<dyn Fn(c_uint, &[u8])>;
+pub type CellText = Box<dyn Fn(u32, &[u8])>;
 /// The started callback: kernelspec, language_info and display (none when
 /// the bridge did not say), the Python and its environment ("" when unknown)
 pub type Started = Box<dyn Fn(Option<&[u8]>, Option<&[u8]>, Option<&[u8]>, &[u8], &[u8])>;
 /// The complete callback: a request, its matches and their kinds (as many,
 /// "" when unknown), the start and end of the text they replace
-pub type Completed = Box<dyn Fn(c_uint, &[Vec<u8>], &[Vec<u8>], c_int, c_int)>;
+pub type Completed = Box<dyn Fn(u32, &[Vec<u8>], &[Vec<u8>], i32, i32)>;
 
 /// What a kernel tells its owner; none is called once the kernel is dropped
 #[derive(Default)]
 pub struct IpynbKernelCallbacks {
     /// The new IpynbKernelState
-    pub state_changed: Option<Box<dyn Fn(c_int)>>,
+    pub state_changed: Option<Box<dyn Fn(KernelState)>>,
     pub started: Option<Started>,
     /// A code ("exited", "no-kernel", "command"...) and a message
     pub failed: Option<Box<dyn Fn(&[u8], &[u8])>>,
     /// A cell and its execution count (-1: none)
-    pub execute_input: Option<Box<dyn Fn(c_uint, c_int)>>,
+    pub execute_input: Option<Box<dyn Fn(u32, i32)>>,
     /// A cell and one output as JSON
     pub output: Option<CellText>,
     /// A cell, and whether to wait for its next output
-    pub clear_output: Option<Box<dyn Fn(c_uint, bool)>>,
+    pub clear_output: Option<Box<dyn Fn(u32, bool)>>,
     /// A cell and its status ("ok", "error"...)
     pub done: Option<CellText>,
     /// A prompt, and whether it asks for a password
@@ -89,7 +94,7 @@ struct Io {
 struct Inner {
     cb: IpynbKernelCallbacks,
     freed: Cell<bool>, // the owner let go: no more callbacks
-    state: Cell<c_int>,
+    state: Cell<KernelState>,
     cancel: gio::Cancellable,
     io: RefCell<Io>,
 }
@@ -105,7 +110,7 @@ impl Drop for IpynbKernel {
     }
 }
 
-fn set_state(k: &Inner, state: c_int) {
+fn set_state(k: &Inner, state: KernelState) {
     if k.state.get() == state {
         return;
     }
@@ -170,7 +175,7 @@ fn write_next(k: &Rc<Inner>) {
 
 /// A value of a command: a number ("id", "pos") or a string
 enum Arg<'a> {
-    Num(c_uint),
+    Num(u32),
     Str(&'a [u8]),
 }
 
@@ -206,19 +211,19 @@ fn member_number(v: &JsonValue, key: &[u8]) -> f64 {
     v.get(key).map_or(0.0, JsonValue::number)
 }
 
-fn member_uint(v: &JsonValue, key: &[u8]) -> c_uint {
+fn member_uint(v: &JsonValue, key: &[u8]) -> u32 {
     let n = member_number(v, key);
-    if n > 0.0 && n < c_uint::MAX as f64 {
-        n as c_uint
+    if n > 0.0 && n < u32::MAX as f64 {
+        n as u32
     } else {
         0
     }
 }
 
-fn member_int(v: &JsonValue, key: &[u8]) -> c_int {
+fn member_int(v: &JsonValue, key: &[u8]) -> i32 {
     let n = member_number(v, key);
-    if n > 0.0 && n < c_int::MAX as f64 {
-        n as c_int
+    if n > 0.0 && n < i32::MAX as f64 {
+        n as i32
     } else {
         0
     }
@@ -255,10 +260,10 @@ fn handle_event(k: &Inner, line: &[u8]) {
     let live = !k.freed.get();
     match ev.as_deref() {
         Some(b"status") => match member_string(&v, b"state").as_deref() {
-            Some(b"starting") => set_state(k, STARTING),
-            Some(b"idle") => set_state(k, IDLE),
-            Some(b"busy") => set_state(k, BUSY),
-            Some(b"dead") => set_state(k, DEAD),
+            Some(b"starting") => set_state(k, KernelState::Starting),
+            Some(b"idle") => set_state(k, KernelState::Idle),
+            Some(b"busy") => set_state(k, KernelState::Busy),
+            Some(b"dead") => set_state(k, KernelState::Dead),
             _ => {}
         },
         Some(b"started") => {
@@ -275,7 +280,7 @@ fn handle_event(k: &Inner, line: &[u8]) {
             let code = member_string(&v, b"code");
             let message = member_string(&v, b"message");
             if code.as_deref() != Some(b"command") {
-                set_state(k, OFF);
+                set_state(k, KernelState::Off);
             }
             failed(k, code.as_deref().unwrap_or(b"start"), message.as_deref());
         }
@@ -342,8 +347,8 @@ fn exited(k: &Inner) {
     if let Some(wait) = wait {
         wait.remove(); // its reference goes with it (the caller holds one)
     }
-    let was_on = k.state.get() != OFF;
-    set_state(k, OFF);
+    let was_on = k.state.get() != KernelState::Off;
+    set_state(k, KernelState::Off);
     k.io.borrow_mut().input = None;
     if !was_on {
         return;
@@ -450,14 +455,14 @@ impl IpynbKernel {
         IpynbKernel(Rc::new(Inner {
             cb: callbacks,
             freed: Cell::new(false),
-            state: Cell::new(OFF),
+            state: Cell::new(KernelState::Off),
             cancel: gio::Cancellable::new(),
             io: RefCell::new(Io::default()),
         }))
     }
 
     /// The IpynbKernelState
-    pub fn state(&self) -> c_int {
+    pub fn state(&self) -> KernelState {
         self.0.state.get()
     }
 
@@ -487,7 +492,7 @@ impl IpynbKernel {
             io.err = proc_.stderr_pipe();
             io.proc_ = Some(proc_);
         }
-        set_state(k, STARTING);
+        set_state(k, KernelState::Starting);
         send(k, b"start", &[(b"kernel", Arg::Str(kernel_name)), (b"cwd", Arg::Str(cwd))]);
         read_line(k);
         read_err(k);
@@ -495,7 +500,7 @@ impl IpynbKernel {
     }
 
     /// Run code as the cell's
-    pub fn execute(&self, cell: c_uint, code: &[u8]) {
+    pub fn execute(&self, cell: u32, code: &[u8]) {
         send(&self.0, b"execute", &[(b"id", Arg::Num(cell)), (b"code", Arg::Str(code))]);
     }
 
@@ -505,11 +510,11 @@ impl IpynbKernel {
     }
 
     /// Ask for the completions of code at cursor (in characters)
-    pub fn complete(&self, request: c_uint, code: &[u8], cursor: c_int) {
+    pub fn complete(&self, request: u32, code: &[u8], cursor: i32) {
         send(
             &self.0,
             b"complete",
-            &[(b"id", Arg::Num(request)), (b"code", Arg::Str(code)), (b"pos", Arg::Num(cursor.max(0) as c_uint))],
+            &[(b"id", Arg::Num(request)), (b"code", Arg::Str(code)), (b"pos", Arg::Num(cursor.max(0) as u32))],
         );
     }
 

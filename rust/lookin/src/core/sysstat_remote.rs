@@ -3,9 +3,8 @@
 #![forbid(unsafe_code)]
 
 use crate::core::sysstat::*;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint, CString};
 
 /// POSIX sh with the Linux /proc; errors (a process gone, a missing file)
 /// are dropped. df goes under timeout(1) when there is one: a hung network
@@ -34,14 +33,14 @@ const PROCS_CMD: &str = concat!(
 );
 
 /// The shell command reading the statistics (flags: PROCS, MOUNTS)
-pub fn sysstat_remote_command(flags: c_int) -> CString {
+pub fn sysstat_remote_command(flags: i32) -> String {
     let mounts = if flags & MOUNTS != 0 { MOUNTS_CMD } else { "" };
     let procs = if flags & PROCS != 0 { PROCS_CMD } else { "" };
-    cstring(format!("{BASE}{mounts}{procs}echo @@end").as_bytes())
+    format!("{BASE}{mounts}{procs}echo @@end")
 }
 
 /// The sections of the output: name -> text
-fn sections(text: &[u8]) -> HashMap<Vec<u8>, CString> {
+fn sections(text: &[u8]) -> HashMap<Vec<u8>, String> {
     let mut out = HashMap::new();
     let mut name: Option<Vec<u8>> = None;
     let mut start = 0;
@@ -51,7 +50,7 @@ fn sections(text: &[u8]) -> HashMap<Vec<u8>, CString> {
         let end = nl.unwrap_or(text.len());
         if end - p > 2 && text[p] == b'@' && text[p + 1] == b'@' {
             if let Some(n) = name.take() {
-                out.insert(n, cstring(&text[start..p]));
+                out.insert(n, glib::lossy(&text[start..p]));
             }
             name = Some(glib::strip(&text[p + 2..end]).to_vec());
             start = nl.map_or(end, |n| n + 1);
@@ -62,18 +61,18 @@ fn sections(text: &[u8]) -> HashMap<Vec<u8>, CString> {
         };
     }
     if let Some(n) = name {
-        out.insert(n, cstring(&text[start..]));
+        out.insert(n, glib::lossy(&text[start..]));
     }
     out
 }
 
 /// The text of a section, None when missing
-fn section<'a>(sec: &'a HashMap<Vec<u8>, CString>, name: &[u8]) -> Option<&'a [u8]> {
+fn section<'a>(sec: &'a HashMap<Vec<u8>, String>, name: &[u8]) -> Option<&'a [u8]> {
     sec.get(name).map(|s| s.as_bytes())
 }
 
 /// First line of a section, trimmed (None when missing or blank)
-fn first_line(sec: &HashMap<Vec<u8>, CString>, name: &[u8]) -> Option<Vec<u8>> {
+fn first_line(sec: &HashMap<Vec<u8>, String>, name: &[u8]) -> Option<Vec<u8>> {
     let text = sec.get(name)?.as_bytes();
     let line = &text[..text.iter().position(|&c| c == b'\n').unwrap_or(text.len())];
     Some(glib::strip(line).to_vec()).filter(|l| !l.is_empty())
@@ -122,18 +121,18 @@ fn parse_df(text: Option<&[u8]>) -> HashMap<Vec<u8>, [u64; 3]> {
 }
 
 /// uid -> user name from "name:uid" lines (the first one of a uid)
-fn parse_passwd(text: Option<&[u8]>) -> HashMap<c_uint, Vec<u8>> {
+fn parse_passwd(text: Option<&[u8]>) -> HashMap<u32, Vec<u8>> {
     let mut out = HashMap::new();
     for line in lines(text) {
         let Some(colon) = line.iter().position(|&c| c == b':') else { continue };
-        let uid = glib::ascii_strtoull(&line[colon + 1..], 10).0 as c_uint;
+        let uid = glib::ascii_strtoull(&line[colon + 1..], 10).0 as u32;
         out.entry(uid).or_insert_with(|| glib::until_nul(&line[..colon]).to_vec());
     }
     out
 }
 
 /// pid -> uid from "uid /proc/pid" lines
-fn parse_uids(text: Option<&[u8]>) -> HashMap<c_int, c_uint> {
+fn parse_uids(text: Option<&[u8]>) -> HashMap<i32, u32> {
     let mut out = HashMap::new();
     for line in lines(text) {
         let line = glib::until_nul(line);
@@ -142,15 +141,15 @@ fn parse_uids(text: Option<&[u8]>) -> HashMap<c_int, c_uint> {
             continue;
         }
         let Some(slash) = line[read..].iter().rposition(|&c| c == b'/') else { continue };
-        let pid = glib::ascii_strtoll(&line[read + slash + 1..]).0 as c_int;
+        let pid = glib::ascii_strtoll(&line[read + slash + 1..]).0 as i32;
         if pid > 0 {
-            out.insert(pid, uid as c_uint);
+            out.insert(pid, uid as u32);
         }
     }
     out
 }
 
-fn parse_procs(sec: &HashMap<Vec<u8>, CString>) -> Vec<SysProc> {
+fn parse_procs(sec: &HashMap<Vec<u8>, String>) -> Vec<SysProc> {
     let mut out = Vec::new();
     let text = |name: &[u8]| sec.get(name).map(|s| s.as_bytes());
     let uids = parse_uids(text(b"procuid"));
@@ -167,8 +166,8 @@ fn parse_procs(sec: &HashMap<Vec<u8>, CString>) -> Vec<SysProc> {
             p.uid = uid;
         }
         p.user = match users.get(&p.uid) {
-            Some(name) => cstring(name),
-            None => cstring(p.uid.to_string().as_bytes()),
+            Some(name) => crate::glib::lossy(name),
+            None => crate::glib::lossy(p.uid.to_string().as_bytes()),
         };
         out.push(p);
     }
@@ -178,14 +177,14 @@ fn parse_procs(sec: &HashMap<Vec<u8>, CString>) -> Vec<SysProc> {
 /// What sysstat_remote_parse() read besides the sample
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RemoteInfo {
-    pub host: Option<CString>, // uname -n
-    pub os: Option<CString>,   // uname -sr
-    pub page_size: u64,        // 0: unknown
+    pub host: Option<String>, // uname -n
+    pub os: Option<String>,   // uname -sr
+    pub page_size: u64,       // 0: unknown
 }
 
 /// The sample of the output of sysstat_remote_command() (None without the
 /// CPU lines), and the machine's name, system and page size
-pub fn sysstat_remote_parse(text: &[u8], flags: c_int) -> (Option<SysSample>, RemoteInfo) {
+pub fn sysstat_remote_parse(text: &[u8], flags: i32) -> (Option<SysSample>, RemoteInfo) {
     let sec = sections(glib::until_nul(text));
     let mut s = SysSample::default();
     if !section(&sec, b"stat").is_some_and(|t| sysstat_parse_cpu(t, &mut s.cpu)) {
@@ -235,7 +234,7 @@ pub fn sysstat_remote_parse(text: &[u8], flags: c_int) -> (Option<SysSample>, Re
         s.procs = Some(parse_procs(&sec));
     }
 
-    let line = |name: &[u8]| first_line(&sec, name).map(|l| cstring(&l));
+    let line = |name: &[u8]| first_line(&sec, name).map(|l| glib::lossy(&l));
     let info = RemoteInfo {
         host: line(b"host"),
         os: line(b"os"),

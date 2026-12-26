@@ -95,7 +95,7 @@ fn pyc_synthetic() {
     let b = build_synthetic_pyc();
     let i = pyc_info_parse(&b).unwrap();
     assert_eq!(i.magic, 3495);
-    assert_eq!(i.python_version, c"Python 3.11");
+    assert_eq!(i.python_version, "Python 3.11");
     assert!(!i.hash_based);
     assert_eq!(i.source_mtime, 1700000000);
     assert_eq!(i.source_size, 123);

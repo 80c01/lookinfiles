@@ -6,9 +6,12 @@ use crate::support::ole_builder::OleBuilder;
 use crate::support::preview_doc::Doc;
 use crate::support::tnef_builder::tnef_build;
 use crate::support::utf8::utf8;
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
+use lookin::core::file_types::FileKind;
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
+use lookin::core::parse_error::ParseError;
 use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
+use lookin::mail::mail_dir::MailDir;
 use lookin::mail::mail_dir::{mail_dir_kind, mail_dir_preview};
 use lookin::mail::mail_message::{
     mail_decode_header, mail_message_attachments, mail_message_body, mail_message_find_cid, mail_message_header,
@@ -19,9 +22,9 @@ use lookin::mail::mail_store::mail_store_preview;
 use lookin::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use lookin::mail::mail_view::{mail_view_message, MailMessage, MailPart};
 use lookin::office::ole_reader::OleReader;
+use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::preview::preview_formats::{preview_format_build, preview_format_build_file, PreviewInput};
-use std::ffi::c_int;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -52,16 +55,7 @@ pub const SUITE: Suite = Suite {
 
 // Constants of core/file_types.rs, preview/preview_doc.rs,
 // mail/mail_box.rs, mail/mail_dir.rs, mail/mail_store.rs
-use lookin::core::file_types::FILE_KIND_TEXT;
-const FILE_KIND_DIFF: c_int = 24;
-const FILE_KIND_OLE: c_int = 31;
-const FILE_KIND_MAIL: c_int = 32;
-const PREVIEW_DOC_TEXT: c_int = 0;
-use lookin::preview::preview_doc::PREVIEW_DOC_HTML;
 const MAIL_BOX_FULL_SCAN: usize = 16 * 1024 * 1024;
-const MAIL_DIR_NONE: c_int = 0;
-const MAIL_DIR_MAILDIR: c_int = 1;
-const MAIL_DIR_MH: c_int = 2;
 use lookin::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 
 type Msg = MailMessage;
@@ -82,7 +76,7 @@ fn decode(raw: &[u8]) -> Option<String> {
     utf8(&mail_decode_header(raw)).map(str::to_string)
 }
 
-fn date(text: &str) -> i64 {
+fn date(text: &str) -> Option<i64> {
     mail_parse_date(text.as_bytes())
 }
 
@@ -112,11 +106,11 @@ fn encoded_words() {
 }
 
 fn dates() {
-    assert_eq!(date("Thu, 29 Oct 2026 18:02:00 +0100"), 1793293320);
-    assert_eq!(date("29 Oct 2026 17:02:00 GMT"), 1793293320);
-    assert_eq!(date("Thu, 29 Oct 26 12:02 EST"), 1793293320);
-    assert_eq!(date("yesterday"), -1);
-    assert_eq!(date(""), -1);
+    assert_eq!(date("Thu, 29 Oct 2026 18:02:00 +0100"), Some(1793293320));
+    assert_eq!(date("29 Oct 2026 17:02:00 GMT"), Some(1793293320));
+    assert_eq!(date("Thu, 29 Oct 26 12:02 EST"), Some(1793293320));
+    assert_eq!(date("yesterday"), None);
+    assert_eq!(date(""), None);
 }
 
 /// Unix time of a UTC date
@@ -126,15 +120,15 @@ fn utc(y: i32, mo: i32, d: i32, h: i32, mi: i32) -> i64 {
 
 fn dates_edges() {
     // Two-digit years: below 50 is 20xx, else 19xx
-    assert_eq!(date("1 Jan 49 10:00"), utc(2049, 1, 1, 10, 0));
-    assert_eq!(date("1 Jan 50 10:00"), utc(1950, 1, 1, 10, 0));
+    assert_eq!(date("1 Jan 49 10:00"), Some(utc(2049, 1, 1, 10, 0)));
+    assert_eq!(date("1 Jan 50 10:00"), Some(utc(1950, 1, 1, 10, 0)));
     // Numeric zones and US zone names
-    assert_eq!(date("3 Mar 2026 10:00:00 -0530"), utc(2026, 3, 3, 15, 30));
-    assert_eq!(date("3 Mar 2026 10:00 PDT"), utc(2026, 3, 3, 17, 0));
+    assert_eq!(date("3 Mar 2026 10:00:00 -0530"), Some(utc(2026, 3, 3, 15, 30)));
+    assert_eq!(date("3 Mar 2026 10:00 PDT"), Some(utc(2026, 3, 3, 17, 0)));
     // No such day, no time, no month: not a date
-    assert_eq!(date("31 Feb 2026 10:00"), -1);
-    assert_eq!(date("3 Mar 2026"), -1);
-    assert_eq!(date("3 2026 10:00"), -1);
+    assert_eq!(date("31 Feb 2026 10:00"), None);
+    assert_eq!(date("3 Mar 2026"), None);
+    assert_eq!(date("3 2026 10:00"), None);
 }
 
 fn mime_edges() {
@@ -279,12 +273,12 @@ fn mail_path(name: &str) -> String {
     Path::new("tests").join("fixtures").join("mail").join(name).to_str().unwrap().to_string()
 }
 
-fn build_file(path: &str, name: &str) -> (Doc, c_int) {
-    let mut kind = FILE_KIND_TEXT;
+fn build_file(path: &str, name: &str) -> (Doc, FileKind) {
+    let mut kind = FileKind::Text;
     let doc = match preview_format_build_file(path.as_bytes(), name.as_bytes(), 1 << 20, false, None, Some(&mut kind)) {
         Ok(d) => Doc::from(d),
         Err(e) => {
-            assert!(e.is_none(), "error building {name}");
+            assert!(e.failure().is_none(), "error building {name}");
             Doc::none()
         }
     };
@@ -293,14 +287,14 @@ fn build_file(path: &str, name: &str) -> (Doc, c_int) {
 
 fn fixture(name: &str) -> Doc {
     let (doc, kind) = build_file(&mail_path(name), name);
-    assert_eq!(kind, FILE_KIND_MAIL);
+    assert_eq!(kind, FileKind::Mail);
     doc
 }
 
 fn fixtures() {
     let doc = fixture("alternative.eml");
     let t = doc.text();
-    assert_eq!(doc.get().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.get().format, DocFormat::Text);
     assert!(t.starts_with("Réunion de lundi — agenda\n"));
     assert!(t.contains("Ann Müller <ann@example.org>"));
     assert!(t.contains("Bonjour à tous,"));
@@ -319,7 +313,7 @@ fn fixtures() {
 
     let doc = fixture("html-inline.eml");
     let t = doc.text();
-    assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
+    assert_eq!(doc.get().format, DocFormat::Html);
     assert!(t.contains("<title>Weekly news</title>"));
     assert!(t.contains("<img src=\"data:image/png;base64,iVBORw0KGgo"));
     assert!(t.contains("https://tracker.example.com/pixel.gif")); // listed, never fetched
@@ -340,24 +334,24 @@ fn fixtures() {
     assert!(!doc.text().contains("PGP MESSAGE"));
 }
 
-fn detect(name: &str, head: &[u8]) -> c_int {
+fn detect(name: &str, head: &[u8]) -> FileKind {
     file_kind_detect(name.as_bytes(), head)
 }
 
-fn from_name(name: &str) -> c_int {
+fn from_name(name: &str) -> FileKind {
     file_kind_from_name(name.as_bytes())
 }
 
 fn detection() {
     let msg = "Received: from x\nFrom: a@b\nSubject: s\n\nbody";
-    assert_eq!(detect("noext", msg.as_bytes()), FILE_KIND_MAIL);
-    assert_eq!(detect("1234.emlx", &b"12\nFrom: a\nTo: b\n\n"[..18]), FILE_KIND_MAIL);
-    assert_eq!(from_name("x.eml"), FILE_KIND_MAIL);
+    assert_eq!(detect("noext", msg.as_bytes()), FileKind::Mail);
+    assert_eq!(detect("1234.emlx", &b"12\nFrom: a\nTo: b\n\n"[..18]), FileKind::Mail);
+    assert_eq!(from_name("x.eml"), FileKind::Mail);
     // Not mail: one header-like line, a YAML document, a git patch
     let yaml = "name: x\nversion: 2\n";
-    assert_ne!(detect("conf", yaml.as_bytes()), FILE_KIND_MAIL);
+    assert_ne!(detect("conf", yaml.as_bytes()), FileKind::Mail);
     let patch = "From 1234567 Mon Sep 17 00:00:00 2001\nFrom: a\nSubject: [PATCH] x\n\n";
-    assert_eq!(detect("0001.patch", patch.as_bytes()), FILE_KIND_DIFF);
+    assert_eq!(detect("0001.patch", patch.as_bytes()), FileKind::Diff);
 }
 
 // --- mbox ---
@@ -365,12 +359,11 @@ fn detection() {
 fn mailbox_page(name: &str, page: u32) -> Doc {
     let path = mail_path(name);
     let size = std::fs::metadata(&path).expect("stat").len() as i64;
-    let (p, n) = (cstr(&path), cstr(name));
     let input = PreviewInput {
-        path: &p,
-        name: &n,
+        path: path.as_bytes(),
+        name,
         size,
-        kind: FILE_KIND_MAIL,
+        kind: FileKind::Mail,
         head: &[],
         text: None,
         text_truncated: false,
@@ -384,7 +377,7 @@ fn mailbox_page(name: &str, page: u32) -> Doc {
     match preview_format_build(&input, None) {
         Ok(d) => Doc::from(d),
         Err(e) => {
-            assert!(e.is_none());
+            assert!(e.failure().is_none());
             Doc::none()
         }
     }
@@ -413,7 +406,7 @@ impl Box_ {
 fn mbox() {
     let data = std::fs::read("tests/fixtures/mail/Inbox").expect("Inbox");
     assert!(mail_box_looks_like(&data));
-    assert_eq!(detect("Inbox", &data), FILE_KIND_MAIL);
+    assert_eq!(detect("Inbox", &data), FileKind::Mail);
     let bx = Box_::scan(&data);
     assert!(bx.get().complete);
     assert_eq!(bx.len(), 3);
@@ -487,7 +480,7 @@ fn mbox_pages() {
 
 // --- Maildir and MH ---
 
-fn dir_kind(path: &str) -> c_int {
+fn dir_kind(path: &str) -> MailDir {
     mail_dir_kind(path.as_bytes())
 }
 
@@ -496,9 +489,9 @@ fn dir_preview(path: &str, name: &str, max: u32) -> Doc {
 }
 
 fn mail_dirs() {
-    assert_eq!(dir_kind("tests/fixtures/mail/Maildir"), MAIL_DIR_MAILDIR);
-    assert_eq!(dir_kind("tests/fixtures/mail/mh"), MAIL_DIR_MH);
-    assert_eq!(dir_kind("tests/fixtures"), MAIL_DIR_NONE);
+    assert_eq!(dir_kind("tests/fixtures/mail/Maildir"), MailDir::Maildir);
+    assert_eq!(dir_kind("tests/fixtures/mail/mh"), MailDir::Mh);
+    assert_eq!(dir_kind("tests/fixtures"), MailDir::None);
     assert!(dir_preview("tests/fixtures", "fixtures", 10).is_null());
     let doc = dir_preview("tests/fixtures/mail/Maildir", "Maildir", 10);
     let t = doc.text();
@@ -527,7 +520,7 @@ fn mail_dirs() {
     // Messages in cur/ have no extension: detected by content
     assert_eq!(
         file_kind_of_path(b"tests/fixtures/mail/Maildir/new/1793200000.M3P1.host", b"1793200000.M3P1.host"),
-        FILE_KIND_MAIL
+        FileKind::Mail
     );
 }
 
@@ -537,7 +530,7 @@ fn ole_of(b: &glib::Bytes) -> Option<OleReader> {
     OleReader::from_bytes(b).ok()
 }
 
-fn msg_read(ole: &mut OleReader) -> Result<Msg, Vec<u8>> {
+fn msg_read(ole: &mut OleReader) -> Result<Msg, ParseError> {
     mail_msg_read(ole, 1 << 20)
 }
 
@@ -559,7 +552,7 @@ fn msg() {
     assert_eq!(s(&mm.from), Some("Ann Müller <ann@example.org>"));
     assert_eq!(s(&mm.to), Some("Bob; Carol"));
     assert_eq!(s(&mm.cc), Some("Team"));
-    assert_eq!(mm.date, 1793293320);
+    assert_eq!(mm.date, Some(1793293320));
     assert!(!mm.encrypted);
     drop(mm);
     drop(ole);
@@ -574,7 +567,7 @@ fn msg() {
     // No plain body: the RTF one, as HTML
     let b = msg_build(false, Some("{\\rtf1\\ansi\\pard Hello from {\\b RTF}\\par}"));
     let doc = msg_doc(&b);
-    assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
+    assert_eq!(doc.get().format, DocFormat::Html);
     assert!(doc.text().contains("Hello from"));
     drop(doc);
 
@@ -646,14 +639,14 @@ fn msg_damaged() {
 
     // The fixture, through the preview
     let (doc, kind) = build_file(&mail_path("sample.msg"), "sample.msg");
-    assert_eq!(kind, FILE_KIND_OLE);
+    assert_eq!(kind, FileKind::Ole);
     assert!(doc.text().contains("Quarterly figures"));
     assert!(doc.text().contains("Outlook message"));
 }
 
 // --- TNEF winmail.dat ---
 
-fn tnef_read(d: &[u8], max_part: usize) -> Result<Msg, Vec<u8>> {
+fn tnef_read(d: &[u8], max_part: usize) -> Result<Msg, ParseError> {
     mail_tnef_read(d, max_part)
 }
 
@@ -664,7 +657,7 @@ fn tnef() {
     let m = tnef_read(&d, 1 << 20).unwrap();
     assert_eq!(s(&m.subject), Some("Café menu"));
     assert_eq!(s(&m.from), Some("Chef Léon <leon@example.org>"));
-    assert_eq!(m.date, 1793179800); // 2026-10-28 09:30
+    assert_eq!(m.date, Some(1793179800)); // 2026-10-28 09:30
     let att = mail_message_attachments(&m);
     assert_eq!(att.len(), 2);
     let (p0, p1) = (att[0], att[1]);
@@ -676,7 +669,7 @@ fn tnef() {
     assert_eq!(p1.size, 300);
     drop(att);
     let doc = view(&m, "TNEF");
-    assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
+    assert_eq!(doc.get().format, DocFormat::Html);
     assert!(doc.text().contains("soupe à l'oignon"));
     assert!(doc.text().contains("menu de la semaine.txt"));
     drop(doc);
@@ -705,8 +698,8 @@ fn tnef() {
     assert!(tnef_read(b"From: x\n\n", 100).is_err());
 
     // Detection: by content and by name; the fixture
-    assert_eq!(detect("attachment.bin", &d[..n.min(64)]), FILE_KIND_MAIL);
-    assert_eq!(from_name("WINMAIL.DAT"), FILE_KIND_MAIL);
+    assert_eq!(detect("attachment.bin", &d[..n.min(64)]), FileKind::Mail);
+    assert_eq!(from_name("WINMAIL.DAT"), FileKind::Mail);
     let doc = fixture("winmail.dat");
     assert!(doc.text().contains("Outlook TNEF"));
     assert!(doc.text().contains("photo.png"));
@@ -771,8 +764,8 @@ fn stores() {
     assert!(store_preview(b"From x", "x", 6).is_none());
 
     // Detection by content, then by name
-    assert_eq!(detect("backup", &h[..64]), FILE_KIND_MAIL);
-    assert_eq!(detect("folder", &d[..64]), FILE_KIND_MAIL);
-    assert_eq!(from_name("Outlook.PST"), FILE_KIND_MAIL);
-    assert_eq!(from_name("Inbox.dbx"), FILE_KIND_MAIL);
+    assert_eq!(detect("backup", &h[..64]), FileKind::Mail);
+    assert_eq!(detect("folder", &d[..64]), FileKind::Mail);
+    assert_eq!(from_name("Outlook.PST"), FileKind::Mail);
+    assert_eq!(from_name("Inbox.dbx"), FileKind::Mail);
 }

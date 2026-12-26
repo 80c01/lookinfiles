@@ -61,9 +61,9 @@ fn pst_card(doc: &mut DocWriter, h: &[u8], name: &[u8], file_size: i64) {
     let ansi = ver == 14 || ver == 15;
     let what = if ost { tr("Outlook offline store (OST)") } else { tr("Outlook data file (PST)") };
     let charset = if unicode {
-        c"Unicode".to_owned()
+        "Unicode".to_owned()
     } else if ansi {
-        c"ANSI".to_owned()
+        "ANSI".to_owned()
     } else {
         tr("unknown version")
     };
@@ -76,7 +76,7 @@ fn pst_card(doc: &mut DocWriter, h: &[u8], name: &[u8], file_size: i64) {
     } else if ansi {
         tr(" (ANSI: Outlook 97-2002, 2 GB at most)")
     } else {
-        c"".to_owned()
+        "".to_owned()
     };
     doc.field(tr("Format version").as_bytes(), &[ver.to_string().as_bytes(), detail.as_bytes()].concat());
     // The root structure and the encryption byte: their place depends on the version
@@ -94,7 +94,7 @@ fn pst_card(doc: &mut DocWriter, h: &[u8], name: &[u8], file_size: i64) {
             0 => tr("none"),
             1 => tr("compressible (permutation)"),
             2 => tr("high (cyclic)"),
-            16 => c"Windows Information Protection".to_owned(),
+            16 => "Windows Information Protection".to_owned(),
             _ => tr("unknown"),
         };
         doc.field(tr("Encryption").as_bytes(), value.as_bytes());

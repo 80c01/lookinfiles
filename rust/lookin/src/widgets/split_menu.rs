@@ -14,31 +14,30 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_FG_BRIGHT, PAL_FG_MUTED};
 use crate::widgets::split_ratio::{
     split_ratio_collapsed, split_ratio_expand, split_ratio_matches, split_ratio_position, split_ratio_reachable,
-    split_ratio_shares, split_ratio_width, SHARES_EVEN, SHARES_SIDE, SIDE_END, SIDE_START,
+    split_ratio_shares, split_ratio_width, Shares, SIDE_END, SIDE_START,
 };
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::{cairo, gdk, glib, graphene};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::f64::consts::PI;
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const HIDE_DELAY_MS: u64 = 1000; // pointer away from the handle and the bar before it hides
-const BUTTON_SIZE: c_int = 20;
+const BUTTON_SIZE: i32 = 20;
 const BEFORE_KEY: &str = "lookin-split-before"; // f64: the share before a collapse
 
 /// SPLIT_RATIO_COUNT, SPLIT_RATIO_SLACK
 const RATIO_COUNT: usize = 3;
-const RATIO_SLACK: c_int = 3;
+const RATIO_SLACK: i32 = 3;
 /// SplitSide
-const SIDE_NONE: c_int = 0;
+const SIDE_NONE: i32 = 0;
 
 /// ButtonKind
 const BTN_START: usize = 0; // collapse (or expand) the start side
@@ -49,7 +48,9 @@ const BTN_END: usize = BTN_RATIO + RATIO_COUNT;
 const BTN_COUNT: usize = BTN_END + 1;
 
 /// A hook on a paned giving a number
-pub type PanedHook = Box<dyn Fn(&gtk::Paned) -> c_int>;
+pub type PanedHook = Box<dyn Fn(&gtk::Paned) -> i32>;
+/// A position of a paned, if it has one
+pub type PositionHook = Box<dyn Fn(&gtk::Paned) -> Option<i32>>;
 
 /// What the owner of the menu decides (None: the default)
 #[derive(Default)]
@@ -57,13 +58,13 @@ pub struct SplitMenuHooks {
     /// SIDE_* that may collapse; negative: no bar for that paned (default 0)
     pub sides: Option<PanedHook>,
     /// Put the handle at a position (default: set the position)
-    pub apply: Option<Box<dyn Fn(&gtk::Paned, c_int)>>,
-    /// SHARES_* offered (default SHARES_EVEN)
-    pub shares: Option<PanedHook>,
+    pub apply: Option<Box<dyn Fn(&gtk::Paned, i32)>>,
+    /// The shares offered (even ones by default)
+    pub shares: Option<Box<dyn Fn(&gtk::Paned) -> Shares>>,
     /// The start side's default width, -1: none (default)
-    pub default_pos: Option<PanedHook>,
+    pub default_pos: Option<PositionHook>,
     /// The start side's fitted position, -1: none (default)
-    pub fit: Option<PanedHook>,
+    pub fit: Option<PositionHook>,
 }
 
 struct Inner {
@@ -74,10 +75,10 @@ struct Inner {
     hovered: glib::WeakRef<gtk::Widget>, // paned whose handle has the pointer
     shown: glib::WeakRef<gtk::Paned>,    // paned the bar is shown for
     on_bar: Cell<bool>,                  // the pointer is over the bar
-    shares: Cell<c_int>,                 // shares offered for the paned shown
-    n_shares: Cell<c_int>,               // their number
-    def: Cell<c_int>,                    // its default position, -1: none
-    fit: Cell<c_int>,                    // its fitted position, -1: no fit
+    shares: Cell<Shares>,                // shares offered for the paned shown
+    n_shares: Cell<i32>,                 // their number
+    def: Cell<Option<i32>>,              // its default position, if any
+    fit: Cell<Option<i32>>,              // its fitted position, if any
     hide_id: Cell<Option<glib::SourceId>>,
 }
 
@@ -110,16 +111,16 @@ fn paned_vertical(paned: &gtk::Paned) -> bool {
     paned.orientation() == gtk::Orientation::Vertical
 }
 
-fn paned_max(paned: &gtk::Paned) -> c_int {
-    paned.property::<c_int>("max-position")
+fn paned_max(paned: &gtk::Paned) -> i32 {
+    paned.property::<i32>("max-position")
 }
 
-fn paned_min(paned: &gtk::Paned) -> c_int {
-    paned.property::<c_int>("min-position")
+fn paned_min(paned: &gtk::Paned) -> i32 {
+    paned.property::<i32>("min-position")
 }
 
 /// Minimum size of a side along the split, so a share keeps it usable
-fn child_min(paned: &gtk::Paned, child: Option<gtk::Widget>) -> c_int {
+fn child_min(paned: &gtk::Paned, child: Option<gtk::Widget>) -> i32 {
     match child {
         Some(c) if c.get_visible() => c.measure(paned.orientation(), -1).0,
         _ => 0,
@@ -129,7 +130,7 @@ fn child_min(paned: &gtk::Paned, child: Option<gtk::Widget>) -> c_int {
 /// Room of the two sides (the paned's length less its handle's), as
 /// GtkPaned counts it: its max position, plus the end side's minimum size
 /// when that side cannot shrink. Shares are of that room.
-fn paned_room(paned: &gtk::Paned) -> c_int {
+fn paned_room(paned: &gtk::Paned) -> i32 {
     let mut max = paned_max(paned);
     if !paned.shrinks_end_child() {
         max += child_min(paned, paned.end_child());
@@ -137,7 +138,7 @@ fn paned_room(paned: &gtk::Paned) -> c_int {
     max.max(0)
 }
 
-fn clamp_position(paned: &gtk::Paned, pos: c_int) -> c_int {
+fn clamp_position(paned: &gtk::Paned, pos: i32) -> i32 {
     let (min, max) = (paned_min(paned), paned_max(paned));
     if max >= min {
         pos.clamp(min, max)
@@ -148,14 +149,14 @@ fn clamp_position(paned: &gtk::Paned, pos: c_int) -> c_int {
 
 /// Minimum size of a side that GtkPaned enforces: 0 when it may shrink (a
 /// share asked for is then given exactly, whatever the side's natural minimum)
-fn start_min(paned: &gtk::Paned) -> c_int {
+fn start_min(paned: &gtk::Paned) -> i32 {
     if paned.shrinks_start_child() {
         return 0;
     }
     child_min(paned, paned.start_child())
 }
 
-fn end_min(paned: &gtk::Paned) -> c_int {
+fn end_min(paned: &gtk::Paned) -> i32 {
     if paned.shrinks_end_child() {
         return 0;
     }
@@ -167,13 +168,13 @@ fn both_sides_shown(paned: &gtk::Paned) -> bool {
 }
 
 /// The shares of a set, as a slice
-fn shares_of(set: c_int) -> &'static [f64] {
+fn shares_of(set: Shares) -> &'static [f64] {
     split_ratio_shares(set)
 }
 
 /// A translated string as a &str
-fn text(s: &'static CStr) -> &'static str {
-    s.to_str().unwrap_or_default()
+fn text(s: &'static str) -> &'static str {
+    s
 }
 
 // --- Drawing ---------------------------------------------------------------
@@ -282,32 +283,32 @@ fn draw_edge(cr: &cairo::Context, at_start: bool, expand: bool, lit: bool) {
     let _ = cr.stroke();
 }
 
-fn side_tooltip(paned: &gtk::Paned, at_start: bool, expand: bool) -> &'static CStr {
+fn side_tooltip(paned: &gtk::Paned, at_start: bool, expand: bool) -> &'static str {
     if paned_vertical(paned) {
         return match (expand, at_start) {
-            (true, true) => tr_static_cstr("Expand the Top Side"),
-            (true, false) => tr_static_cstr("Expand the Bottom Side"),
-            (false, true) => tr_static_cstr("Collapse the Top Side"),
-            (false, false) => tr_static_cstr("Collapse the Bottom Side"),
+            (true, true) => tr_static("Expand the Top Side"),
+            (true, false) => tr_static("Expand the Bottom Side"),
+            (false, true) => tr_static("Collapse the Top Side"),
+            (false, false) => tr_static("Collapse the Bottom Side"),
         };
     }
     match (expand, at_start) {
-        (true, true) => tr_static_cstr("Expand the Left Side"),
-        (true, false) => tr_static_cstr("Expand the Right Side"),
-        (false, true) => tr_static_cstr("Collapse the Left Side"),
-        (false, false) => tr_static_cstr("Collapse the Right Side"),
+        (true, true) => tr_static("Expand the Left Side"),
+        (true, false) => tr_static("Expand the Right Side"),
+        (false, true) => tr_static("Collapse the Left Side"),
+        (false, false) => tr_static("Collapse the Right Side"),
     }
 }
 
 /// The tooltips of the even shares name the sides: "a third" alone does
 /// not say which one
-fn even_tip(vertical: bool, i: usize) -> &'static CStr {
+fn even_tip(vertical: bool, i: usize) -> &'static str {
     match (vertical, i) {
-        (false, 0) => tr_static_cstr("Left Side a Third, Right Side Two Thirds"),
-        (false, 2) => tr_static_cstr("Left Side Two Thirds, Right Side a Third"),
-        (true, 0) => tr_static_cstr("Top Side a Third, Bottom Side Two Thirds"),
-        (true, 2) => tr_static_cstr("Top Side Two Thirds, Bottom Side a Third"),
-        _ => tr_static_cstr("Split in Half (Double-Click the Border)"),
+        (false, 0) => tr_static("Left Side a Third, Right Side Two Thirds"),
+        (false, 2) => tr_static("Left Side Two Thirds, Right Side a Third"),
+        (true, 0) => tr_static("Top Side a Third, Bottom Side Two Thirds"),
+        (true, 2) => tr_static("Top Side Two Thirds, Bottom Side a Third"),
+        _ => tr_static("Split in Half (Double-Click the Border)"),
     }
 }
 
@@ -318,15 +319,15 @@ fn queue_draw_child(button: &gtk::Button) {
 }
 
 impl Inner {
-    fn hook_sides(&self, paned: &gtk::Paned) -> c_int {
+    fn hook_sides(&self, paned: &gtk::Paned) -> i32 {
         self.hooks.sides.as_ref().map_or(0, |f| f(paned))
     }
 
-    fn hook_shares(&self, paned: &gtk::Paned) -> c_int {
-        self.hooks.shares.as_ref().map_or(SHARES_EVEN, |f| f(paned))
+    fn hook_shares(&self, paned: &gtk::Paned) -> Shares {
+        self.hooks.shares.as_ref().map_or(Shares::Even, |f| f(paned))
     }
 
-    fn draw(&self, button: &gtk::Widget, cr: &cairo::Context, width: c_int, height: c_int, kind: usize) {
+    fn draw(&self, button: &gtk::Widget, cr: &cairo::Context, width: i32, height: i32, kind: usize) {
         let Some(paned) = self.shown.upgrade() else {
             return;
         };
@@ -345,7 +346,7 @@ impl Inner {
         let pos = paned.position();
         let max = paned_room(&paned);
         let collapsed = split_ratio_collapsed(pos, max);
-        let near = |p: c_int| p >= 0 && (pos - p).abs() <= RATIO_SLACK;
+        let near = |p: Option<i32>| p.is_some_and(|p| (pos - p).abs() <= RATIO_SLACK);
         if kind == BTN_START {
             draw_edge(cr, true, collapsed == SIDE_START, lit);
         } else if kind == BTN_END {
@@ -355,7 +356,7 @@ impl Inner {
         } else if kind == BTN_FIT {
             draw_fit(cr, lit, collapsed == SIDE_NONE && near(self.fit.get()));
         } else {
-            if (kind - BTN_RATIO) as c_int >= self.n_shares.get() {
+            if (kind - BTN_RATIO) as i32 >= self.n_shares.get() {
                 return;
             }
             let share = shares_of(self.shares.get())[kind - BTN_RATIO];
@@ -385,7 +386,7 @@ impl Inner {
     }
 
     /// Buttons for the paned shown: which ones, their tooltips and sensitivity
-    fn update_buttons(&self, paned: &gtk::Paned, sides: c_int) {
+    fn update_buttons(&self, paned: &gtk::Paned, sides: i32) {
         let Some(buttons) = self.buttons.get() else {
             return;
         };
@@ -404,9 +405,9 @@ impl Inner {
         buttons[BTN_END].set_tooltip_text(Some(text(side_tooltip(paned, false, collapsed == SIDE_END))));
 
         let vertical = paned_vertical(paned);
-        let side = self.shares.get() == SHARES_SIDE;
+        let side = self.shares.get() == Shares::Side;
         let shares = shares_of(self.shares.get());
-        self.n_shares.set(shares.len() as c_int);
+        self.n_shares.set(shares.len() as i32);
         let (def, fit) = (self.def.get(), self.fit.get());
         for i in 0..RATIO_COUNT {
             let b = &buttons[BTN_RATIO + i];
@@ -420,28 +421,28 @@ impl Inner {
                 // A fifth, then a half
                 if i + 1 < shares.len() {
                     if vertical {
-                        tr_static_cstr("Top Side a Fifth, Bottom Side Four Fifths")
+                        tr_static("Top Side a Fifth, Bottom Side Four Fifths")
                     } else {
-                        tr_static_cstr("Left Side a Fifth, Right Side Four Fifths")
+                        tr_static("Left Side a Fifth, Right Side Four Fifths")
                     }
                 } else {
-                    tr_static_cstr("Split in Half")
+                    tr_static("Split in Half")
                 }
-            } else if i == 1 && (def >= 0 || fit >= 0) {
-                tr_static_cstr("Split in Half")
+            } else if i == 1 && (def.is_some() || fit.is_some()) {
+                tr_static("Split in Half")
             } else {
                 even_tip(vertical, i)
             };
             b.set_tooltip_text(Some(text(tip)));
             b.set_sensitive(split_ratio_reachable(max, shares[i], smin, emin));
         }
-        buttons[BTN_DEFAULT].set_visible(def >= 0);
-        buttons[BTN_DEFAULT].set_tooltip_text(Some(text(tr_static_cstr("Default Width (Double-Click the Border)"))));
-        buttons[BTN_FIT].set_visible(fit >= 0);
-        buttons[BTN_FIT].set_tooltip_text(Some(text(if def >= 0 {
-            tr_static_cstr("Fit to the Widest Name")
+        buttons[BTN_DEFAULT].set_visible(def.is_some());
+        buttons[BTN_DEFAULT].set_tooltip_text(Some(text(tr_static("Default Width (Double-Click the Border)"))));
+        buttons[BTN_FIT].set_visible(fit.is_some());
+        buttons[BTN_FIT].set_tooltip_text(Some(text(if def.is_some() {
+            tr_static("Fit to the Widest Name")
         } else {
-            tr_static_cstr("Fit to the Widest Name (Double-Click the Border)")
+            tr_static("Fit to the Widest Name (Double-Click the Border)")
         })));
         for b in buttons {
             queue_draw_child(b);
@@ -487,30 +488,21 @@ impl Inner {
             across = (if vertical { ay } else { ax }) - thick;
         }
         across = across.clamp(0.0, (room - thick).max(0.0));
-        bar.set_margin_start((if vertical { start } else { across }) as c_int);
-        bar.set_margin_top((if vertical { across } else { start }) as c_int);
+        bar.set_margin_start((if vertical { start } else { across }) as i32);
+        bar.set_margin_top((if vertical { across } else { start }) as i32);
         true
     }
 
-    /// Fitted position of the start side of paned, clamped to its range; -1: none
-    fn paned_fit(&self, paned: &gtk::Paned) -> c_int {
-        let fit = self.hooks.fit.as_ref().map_or(-1, |f| f(paned));
-        if fit >= 0 {
-            clamp_position(paned, fit)
-        } else {
-            -1
-        }
+    /// Fitted position of the start side of paned, clamped to its range, if any
+    fn paned_fit(&self, paned: &gtk::Paned) -> Option<i32> {
+        self.hooks.fit.as_ref().and_then(|f| f(paned)).map(|fit| clamp_position(paned, fit))
     }
 
-    /// Default position of the start side of paned, clamped to its range; -1: none
-    fn paned_default(&self, paned: &gtk::Paned) -> c_int {
-        let width = self.hooks.default_pos.as_ref().map_or(-1, |f| f(paned));
-        let def = split_ratio_width(width, paned_room(paned), start_min(paned), end_min(paned));
-        if def >= 0 {
-            clamp_position(paned, def)
-        } else {
-            -1
-        }
+    /// Default position of the start side of paned, clamped to its range, if any
+    fn paned_default(&self, paned: &gtk::Paned) -> Option<i32> {
+        let width = self.hooks.default_pos.as_ref().and_then(|f| f(paned))?;
+        split_ratio_width(width, paned_room(paned), start_min(paned), end_min(paned))
+            .map(|def| clamp_position(paned, def))
     }
 
     fn show_for(&self, paned: &gtk::Paned) {
@@ -535,7 +527,7 @@ impl Inner {
         }
     }
 
-    fn move_handle(&self, paned: &gtk::Paned, pos: c_int) {
+    fn move_handle(&self, paned: &gtk::Paned, pos: i32) {
         let cur = paned.position();
         let max = paned_room(paned);
         let pos = clamp_position(paned, pos);
@@ -573,8 +565,11 @@ impl Inner {
             Some(max)
         } else if kind == BTN_DEFAULT || kind == BTN_FIT {
             // Measured again: the font or the rows may have changed
-            let t = if kind == BTN_DEFAULT { self.paned_default(&paned) } else { self.paned_fit(&paned) };
-            (t >= 0).then_some(t)
+            if kind == BTN_DEFAULT {
+                self.paned_default(&paned)
+            } else {
+                self.paned_fit(&paned)
+            }
         } else {
             let shares = shares_of(self.hook_shares(&paned));
             shares.get(kind - BTN_RATIO).map(|s| split_ratio_position(max, *s, smin, emin))
@@ -627,26 +622,26 @@ fn handle_pointer(inner: &Rc<Inner>, ctrl: &gtk::EventControllerMotion) {
 // --- A collapsed side ------------------------------------------------------
 
 /// The side of paned collapsed at its border, with both sides shown
-fn paned_collapsed(paned: &gtk::Paned) -> c_int {
+fn paned_collapsed(paned: &gtk::Paned) -> i32 {
     if !both_sides_shown(paned) {
         return SIDE_NONE;
     }
     split_ratio_collapsed(paned.position(), paned_room(paned))
 }
 
-fn collapsed_tooltip(paned: &gtk::Paned, side: c_int) -> &'static CStr {
+fn collapsed_tooltip(paned: &gtk::Paned, side: i32) -> &'static str {
     let start = side == SIDE_START;
     if paned_vertical(paned) {
         return if start {
-            tr_static_cstr("Top Side Collapsed: Click to Expand")
+            tr_static("Top Side Collapsed: Click to Expand")
         } else {
-            tr_static_cstr("Bottom Side Collapsed: Click to Expand")
+            tr_static("Bottom Side Collapsed: Click to Expand")
         };
     }
     if start {
-        tr_static_cstr("Left Side Collapsed: Click to Expand")
+        tr_static("Left Side Collapsed: Click to Expand")
     } else {
-        tr_static_cstr("Right Side Collapsed: Click to Expand")
+        tr_static("Right Side Collapsed: Click to Expand")
     }
 }
 
@@ -671,7 +666,7 @@ fn update_collapsed_mark(paned: &gtk::Paned) {
 #[derive(Default)]
 struct PanedWatch {
     sides: RefCell<Vec<(glib::WeakRef<gtk::Widget>, glib::SignalHandlerId)>>,
-    press: Cell<c_int>,
+    press: Cell<i32>,
 }
 
 /// Follow the visibility of the sides of paned (a hidden side has no border)
@@ -744,10 +739,10 @@ impl SplitMenu {
             hovered: glib::WeakRef::new(),
             shown: glib::WeakRef::new(),
             on_bar: Cell::new(false),
-            shares: Cell::new(SHARES_EVEN),
+            shares: Cell::new(Shares::Even),
             n_shares: Cell::new(0),
-            def: Cell::new(0),
-            fit: Cell::new(-1),
+            def: Cell::new(None),
+            fit: Cell::new(None),
             hide_id: Cell::new(None),
         }))
     }
@@ -832,14 +827,9 @@ impl SplitMenu {
             return;
         }
         inner.hide();
-        let mut target = inner.paned_default(paned);
-        if target < 0 {
-            target = inner.paned_fit(paned);
-        }
-        if target < 0 {
-            target = split_ratio_position(paned_room(paned), 0.5, start_min(paned), end_min(paned));
-        }
-        inner.move_handle(paned, target);
+        let target = inner.paned_default(paned).or_else(|| inner.paned_fit(paned));
+        let half = || split_ratio_position(paned_room(paned), 0.5, start_min(paned), end_min(paned));
+        inner.move_handle(paned, target.unwrap_or_else(half));
     }
 
     /// Show the bar when the pointer rests on the handle of paned (nothing

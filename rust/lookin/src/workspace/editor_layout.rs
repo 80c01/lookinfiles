@@ -19,7 +19,7 @@ use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab, terminal_move_tab};
-use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
+use crate::widgets::pane_geometry::PaneZone;
 use crate::workspace::layout_store::{layout_store_tool_tab_place, layout_store_tool_tabs_add};
 use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
 use crate::workspace::tab_tree::{
@@ -30,7 +30,6 @@ use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
 use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, Paned, Widget};
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr};
 
 // ---------------------------------------------------------------------------
 // The application and its tabs
@@ -72,7 +71,7 @@ impl Ctx {
     }
 
     fn set_editor_notebook(self, nb: &Notebook) {
-        self.0.editor_notebook.set(Some(nb.upcast_ref::<Widget>()));
+        self.0.editor_notebook.set(Some(nb));
     }
 
     fn notebooks(self) -> Vec<Notebook> {
@@ -92,7 +91,7 @@ impl Ctx {
     }
 
     fn split(self, nb: &Notebook, vertical: bool) -> Option<Notebook> {
-        split_notebook(self.0, nb, if vertical { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT })
+        split_notebook(self.0, nb, if vertical { PaneZone::Bottom } else { PaneZone::Right })
     }
 
     fn new_notebook(self) -> Notebook {
@@ -135,7 +134,7 @@ impl PartialEq for Tab {
 
 impl Tab {
     /// (container, notebook, buffer)
-    fn fields(&self) -> (Option<Widget>, Option<Widget>, Option<gtk4::TextBuffer>) {
+    fn fields(&self) -> (Option<Widget>, Option<Notebook>, Option<gtk4::TextBuffer>) {
         (self.0.container.get(), self.0.nb.get(), self.0.buffer.get())
     }
 
@@ -148,7 +147,7 @@ impl Tab {
     }
 
     fn in_notebook(&self, nb: &Notebook) -> bool {
-        self.fields().1.as_ref() == Some(nb.upcast_ref::<Widget>())
+        self.fields().1.as_ref() == Some(nb)
     }
 
     fn notebook(&self) -> Option<Notebook> {
@@ -158,7 +157,7 @@ impl Tab {
 
 /// The key of a tool page (page_layout_key()), None for other pages
 fn layout_key(page: &Widget) -> Option<&'static [u8]> {
-    page_layout_key(page).map(CStr::to_bytes)
+    page_layout_key(page).map(str::as_bytes)
 }
 
 #[cfg(have_vte)]
@@ -264,7 +263,7 @@ pub fn editor_layout_capture(app: App) -> Vec<u8> {
 }
 
 /// The tool pages of nb (pane: its place) added to text
-fn capture_tools_of(nb: &Notebook, pane: c_int, text: &mut Vec<u8>) {
+fn capture_tools_of(nb: &Notebook, pane: i32, text: &mut Vec<u8>) {
     for page in pages_of(nb) {
         if let Some(key) = layout_key(&page) {
             *text = layout_store_tool_tabs_add(text, key, pane);
@@ -273,7 +272,7 @@ fn capture_tools_of(nb: &Notebook, pane: c_int, text: &mut Vec<u8>) {
 }
 
 /// The panes of w in the order of capture_widget(), counting those it keeps
-fn capture_tools_widget(app: Ctx, w: Option<Widget>, pane: &mut c_int, text: &mut Vec<u8>) {
+fn capture_tools_widget(app: Ctx, w: Option<Widget>, pane: &mut i32, text: &mut Vec<u8>) {
     let Some(w) = w else { return };
     if let Some(nb) = w.downcast_ref::<Notebook>() {
         if capture_notebook(app, nb).is_some() {
@@ -311,7 +310,7 @@ fn move_to_preview(app: Ctx, nb: &Notebook, page: &Widget) {
 }
 
 /// Where tools places page: Some(place) for a listed tool page
-fn tool_place(page: &Widget, tools: &[u8]) -> Option<c_int> {
+fn tool_place(page: &Widget, tools: &[u8]) -> Option<i32> {
     layout_store_tool_tab_place(tools, layout_key(page)?)
 }
 

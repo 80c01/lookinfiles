@@ -16,7 +16,6 @@ use crate::markup::md_out::*;
 use crate::media::image_utils::{image_from_data_uri, image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
 
 /// The byte at i, 0 past the end (the NUL of the C string)
 fn at(s: &[u8], i: usize) -> u8 {
@@ -76,7 +75,7 @@ impl Out<'_> {
         f(&mut self.0.borrow_mut())
     }
 
-    fn offset(self) -> c_int {
+    fn offset(self) -> i32 {
         md_out_offset(&self.0.borrow())
     }
 
@@ -84,17 +83,17 @@ impl Out<'_> {
         self.with(|m| md_out_append(m, b));
     }
 
-    fn tag_from(self, start: c_int, tag: &CStr) {
-        self.with(|m| md_out_tag_from(m, start, Some(tag.to_bytes())));
+    fn tag_from(self, start: i32, tag: &str) {
+        self.with(|m| md_out_tag_from(m, start, Some(tag.as_bytes())));
     }
 
-    fn tagged(self, b: &[u8], tag: &CStr) {
+    fn tagged(self, b: &[u8], tag: &str) {
         let start = self.offset();
         self.append(b);
         self.tag_from(start, tag);
     }
 
-    fn link_from(self, start: c_int, url: &[u8]) {
+    fn link_from(self, start: i32, url: &[u8]) {
         self.with(|m| md_out_link_from(m, start, url));
     }
 
@@ -112,7 +111,7 @@ impl Out<'_> {
 fn append_link(out: Out, text: &[u8], url: &[u8]) {
     let start = out.offset();
     out.append(text);
-    out.tag_from(start, c"md_link");
+    out.tag_from(start, "md_link");
     out.link_from(start, url);
 }
 
@@ -152,7 +151,7 @@ fn image_path(url: &[u8], doc_dir: Option<&[u8]>) -> Option<Vec<u8>> {
 
 /// ![alt](url) or <img>: the picture (read now), at most max_width pixels
 /// wide, else its alt text with a glyph
-fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&[u8]>, max_width: c_int) {
+fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&[u8]>, max_width: i32) {
     // Natural size, shrunk to the view width (VS Code)
     let pix = image_from_data_uri(url, max_width)
         .or_else(|| image_path(url, doc_dir).and_then(|path| image_from_file(&path, max_width)));
@@ -167,7 +166,7 @@ fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&[u8]>, max_wi
     placeholder.extend_from_slice(alt);
     placeholder.push(b']');
     out.append(&placeholder);
-    out.tag_from(start, c"md_image");
+    out.tag_from(start, "md_image");
 }
 
 /// The ']' closing a link label starting at p (after its '['), brackets
@@ -286,7 +285,7 @@ fn append_html_image(out: Out, s: &[u8], tag: usize, len: usize, doc_dir: Option
         if !width.contains(&b'%') {
             let (w, _) = crate::glib::ascii_strtoll(width);
             if w > 0 {
-                max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as c_int;
+                max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as i32;
             }
         }
     }
@@ -295,7 +294,7 @@ fn append_html_image(out: Out, s: &[u8], tag: usize, len: usize, doc_dir: Option
 }
 
 /// inner rendered with tag over it
-fn append_inline_tagged(out: Out, inner: &[u8], tag: &CStr, doc_dir: Option<&[u8]>) {
+fn append_inline_tagged(out: Out, inner: &[u8], tag: &str, doc_dir: Option<&[u8]>) {
     let start = out.offset();
     append_inline(out, inner, doc_dir);
     out.tag_from(start, tag);
@@ -486,7 +485,7 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
                 } else {
                     let start = out.offset();
                     append_inline(out, &s[p + 1..label_end], doc_dir);
-                    out.tag_from(start, c"md_link");
+                    out.tag_from(start, "md_link");
                     out.link_from(start, &url);
                 }
                 p = url_end + 1;
@@ -502,7 +501,7 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
             if let Some(code_end) = code_end {
                 let start = out.offset();
                 out.append(&s[code_start..code_end]);
-                out.tag_from(start, c"md_inline_code");
+                out.tag_from(start, "md_inline_code");
                 p = code_end + bcount;
                 continue;
             }
@@ -511,7 +510,7 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
         // Strikethrough: ~~text~~
         if c == b'~' && c1 == b'~' {
             if let Some(strike_end) = find(s, p + 2, b"~~") {
-                append_inline_tagged(out, &s[p + 2..strike_end], c"md_strike", doc_dir);
+                append_inline_tagged(out, &s[p + 2..strike_end], "md_strike", doc_dir);
                 p = strike_end + 2;
                 continue;
             }
@@ -521,7 +520,7 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
         if has_prefix(s, p, b"***") || has_prefix(s, p, b"___") {
             let delim: &[u8] = if c == b'*' { b"***" } else { b"___" };
             if let Some(bi_end) = find(s, p + 3, delim) {
-                append_inline_tagged(out, &s[p + 3..bi_end], c"md_bold_italic", doc_dir);
+                append_inline_tagged(out, &s[p + 3..bi_end], "md_bold_italic", doc_dir);
                 p = bi_end + 3;
                 continue;
             }
@@ -531,7 +530,7 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
         if has_prefix(s, p, b"**") || has_prefix(s, p, b"__") {
             let delim: &[u8] = if c == b'*' { b"**" } else { b"__" };
             if let Some(b_end) = find(s, p + 2, delim) {
-                append_inline_tagged(out, &s[p + 2..b_end], c"md_bold", doc_dir);
+                append_inline_tagged(out, &s[p + 2..b_end], "md_bold", doc_dir);
                 p = b_end + 2;
                 continue;
             }
@@ -545,7 +544,7 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
             if !skip {
                 if let Some(it_end) = find_byte(s, p + 1, delim) {
                     if it_end != p + 1 && (delim != b'_' || !at(s, it_end + 1).is_ascii_alphanumeric()) {
-                        append_inline_tagged(out, &s[p + 1..it_end], c"md_italic", doc_dir);
+                        append_inline_tagged(out, &s[p + 1..it_end], "md_italic", doc_dir);
                         p = it_end + 1;
                         continue;
                     }
@@ -670,23 +669,23 @@ fn is_paragraph_continuation(line: &[u8]) -> bool {
 struct MdAlert {
     marker: &'static [u8],
     title: &'static [u8],
-    glyph: &'static CStr,
-    tag: &'static CStr,
+    glyph: &'static str,
+    tag: &'static str,
 }
 
 const MD_ALERTS: [MdAlert; 5] = [
-    MdAlert { marker: b"[!NOTE]", title: b"Note", glyph: c"note", tag: c"md_alert_note" },
-    MdAlert { marker: b"[!TIP]", title: b"Tip", glyph: c"tip", tag: c"md_alert_tip" },
-    MdAlert { marker: b"[!IMPORTANT]", title: b"Important", glyph: c"important", tag: c"md_alert_important" },
-    MdAlert { marker: b"[!WARNING]", title: b"Warning", glyph: c"warning", tag: c"md_alert_warning" },
-    MdAlert { marker: b"[!CAUTION]", title: b"Caution", glyph: c"caution", tag: c"md_alert_caution" },
+    MdAlert { marker: b"[!NOTE]", title: b"Note", glyph: "note", tag: "md_alert_note" },
+    MdAlert { marker: b"[!TIP]", title: b"Tip", glyph: "tip", tag: "md_alert_tip" },
+    MdAlert { marker: b"[!IMPORTANT]", title: b"Important", glyph: "important", tag: "md_alert_important" },
+    MdAlert { marker: b"[!WARNING]", title: b"Warning", glyph: "warning", tag: "md_alert_warning" },
+    MdAlert { marker: b"[!CAUTION]", title: b"Caution", glyph: "caution", tag: "md_alert_caution" },
 ];
 
 /// Diagrams and math need a renderer (JavaScript, TeX): their source is
 /// shown, with a label saying what it is
 const SOURCE_LANGS: [&[u8]; 6] = [b"mermaid", b"plantuml", b"dot", b"graphviz", b"latex", b"tex"];
 
-fn source_label(k: usize) -> CString {
+fn source_label(k: usize) -> String {
     match k {
         0 => tr("Mermaid diagram (source)"),
         1 => tr("PlantUML diagram (source)"),
@@ -717,7 +716,7 @@ struct Parser<'a> {
     doc_dir: Option<&'a [u8]>,
     widget_tables: bool,
     prev_was_empty: bool,
-    alert_tag: Option<&'static CStr>, // inside a GitHub alert: its colour tag
+    alert_tag: Option<&'static str>, // inside a GitHub alert: its colour tag
     last_was_li: bool,
     last_li_level: i32,
     last_li_is_ordered: bool,
@@ -764,23 +763,23 @@ impl Parser<'_> {
             return j;
         }
         // Space between the text and the panel, above and below
-        out.tagged(b"\n", c"md_block_gap");
+        out.tagged(b"\n", "md_block_gap");
         for (k, lang) in SOURCE_LANGS.iter().enumerate() {
             let n = lang.len();
             if ascii_ncase_eq(info, 0, lang) && !at(info, n).is_ascii_alphanumeric() {
                 let mut label = source_label(k).into_bytes();
                 label.push(b'\n');
-                out.tagged(&label, c"md_code_label");
+                out.tagged(&label, "md_code_label");
                 break;
             }
         }
-        out.tagged(b" \n", c"md_code_pad");
+        out.tagged(b" \n", "md_code_pad");
         let code_start = out.offset();
         // Each code line is a line of the panel
         let mut line = i + 1;
         let mut c = 0;
         while c < code.len() {
-            out.with(|m| md_out_mark_source(m, line as c_int));
+            out.with(|m| md_out_mark_source(m, line as i32));
             let len = match find_byte(&code, c, b'\n') {
                 Some(nl) => nl - c + 1,
                 None => code.len() - c,
@@ -789,10 +788,10 @@ impl Parser<'_> {
             c += len;
             line += 1;
         }
-        out.tag_from(code_start, c"md_code_block");
+        out.tag_from(code_start, "md_code_block");
         out.with(|m| md_out_add_code(m, code_start, Some(&code), Some(info)));
-        out.tagged(b" \n", c"md_code_pad");
-        out.tagged(b"\n", c"md_block_gap");
+        out.tagged(b" \n", "md_code_pad");
+        out.tagged(b"\n", "md_block_gap");
         j
     }
 
@@ -827,13 +826,13 @@ impl Parser<'_> {
 
     /// text rendered inline, then a line break, all with tag; h1/h2 get a rule under
     fn append_heading(&mut self, text: &[u8], level: usize) {
-        let tag = CString::new(format!("md_h{level}")).unwrap_or_default();
+        let tag = format!("md_h{level}");
         let start = self.out.offset();
         append_inline(self.out, text, self.doc_dir);
         self.out.append(b"\n");
         self.out.tag_from(start, &tag);
         if level <= 2 {
-            self.out.tagged(b" \n", c"md_rule"); // VS Code: border under h1/h2
+            self.out.tagged(b" \n", "md_rule"); // VS Code: border under h1/h2
         }
     }
 
@@ -851,17 +850,17 @@ impl Parser<'_> {
         if let Some(alert) = alert {
             self.alert_tag = Some(alert.tag);
             out.tagged("▌ ".as_bytes(), alert.tag);
-            out.with(|m| md_out_add_glyph(m, Some(alert.glyph.to_bytes()), Some(alert.tag.to_bytes())));
+            out.with(|m| md_out_add_glyph(m, Some(alert.glyph.as_bytes()), Some(alert.tag.as_bytes())));
             let mut title = alert.title.to_vec();
             title.push(b'\n');
             out.tagged(&title, alert.tag);
         } else {
             // An alert's text keeps the normal colour: only the bar is coloured
-            out.tagged("▌ ".as_bytes(), self.alert_tag.unwrap_or(c"md_quote_bar"));
+            out.tagged("▌ ".as_bytes(), self.alert_tag.unwrap_or("md_quote_bar"));
             append_inline(out, q_text, self.doc_dir);
             out.append(b"\n");
         }
-        out.tag_from(start, c"md_quote");
+        out.tag_from(start, "md_quote");
     }
 
     /// Table from line i (header and separator rows checked). Returns its last line.
@@ -891,7 +890,7 @@ impl Parser<'_> {
 
     /// A list item: its marker (with marker_tag) and its text, the line with
     /// line_tag (hanging indent of its kind and level)
-    fn append_item(&mut self, i: &mut usize, marker: &[u8], marker_tag: &CStr, text: &[u8], line_tag: &CStr) {
+    fn append_item(&mut self, i: &mut usize, marker: &[u8], marker_tag: &str, text: &[u8], line_tag: &str) {
         let out = self.out;
         let start = out.offset();
         out.tagged(marker, marker_tag);
@@ -924,7 +923,7 @@ impl Parser<'_> {
         {
             let done = at(item, 3) == b'x' || at(item, 3) == b'X';
             let running = at(item, 3) == b'/' || at(item, 3) == b'-';
-            let line_tag = CString::new(format!("md_li_task_d{level}")).unwrap_or_default();
+            let line_tag = format!("md_li_task_d{level}");
             let marker: &str = if done {
                 "☑\t"
             } else if running {
@@ -933,11 +932,11 @@ impl Parser<'_> {
                 "☐\t"
             };
             let marker_tag = if done {
-                c"md_list_task_done"
+                "md_list_task_done"
             } else if running {
-                c"md_list_task_running"
+                "md_list_task_running"
             } else {
-                c"md_list_task_todo"
+                "md_list_task_todo"
             };
             self.append_item(i, marker.as_bytes(), marker_tag, &item[6..], &line_tag);
             self.last_li_level = level;
@@ -954,10 +953,10 @@ impl Parser<'_> {
             } else {
                 "■"
             };
-            let line_tag = CString::new(format!("md_li_ul_d{level}")).unwrap_or_default();
+            let line_tag = format!("md_li_ul_d{level}");
             let out = self.out;
             let start = out.offset();
-            out.tagged(bullet.as_bytes(), c"md_list_disc");
+            out.tagged(bullet.as_bytes(), "md_list_disc");
             out.append(b"\t");
             let item_text = gather_item_text(&self.lines, i, &item[2..]);
             append_inline(out, &item_text, self.doc_dir);
@@ -979,8 +978,8 @@ impl Parser<'_> {
             if (at(item, odot) == b'.' || at(item, odot) == b')') && at(item, odot + 1) == b' ' {
                 let mut num = item[..odot + 1].to_vec();
                 num.push(b'\t');
-                let line_tag = CString::new(format!("md_li_ol_d{level}")).unwrap_or_default();
-                self.append_item(i, &num, c"md_list_bullet", &item[odot + 2..], &line_tag);
+                let line_tag = format!("md_li_ol_d{level}");
+                self.append_item(i, &num, "md_list_bullet", &item[odot + 2..], &line_tag);
                 self.last_li_level = level;
                 self.last_li_is_ordered = true;
                 return true;
@@ -989,12 +988,8 @@ impl Parser<'_> {
 
         // Indented continuation paragraph of a list item
         if self.last_was_li && leading_spaces >= 2 && i0 != 0 {
-            let line_tag = CString::new(format!(
-                "md_li_p_{}_d{}",
-                if self.last_li_is_ordered { "ol" } else { "ul" },
-                self.last_li_level
-            ))
-            .unwrap_or_default();
+            let line_tag =
+                format!("md_li_p_{}_d{}", if self.last_li_is_ordered { "ol" } else { "ul" }, self.last_li_level);
             let start = self.out.offset();
             append_inline(self.out, item, self.doc_dir);
             self.out.tag_from(start, &line_tag);
@@ -1047,7 +1042,7 @@ impl Parser<'_> {
 /// doc_path: the Markdown file (relative pictures), or NULL. is_preview: the
 /// text stops before the end of the file (a banner says so, with file_name
 /// and total_size). widget_tables: tables as objects (grid widgets when
-/// shown); FALSE: text tables with box-drawing borders.
+/// shown); false: text tables with box-drawing borders.
 ///
 /// Each string is read up to a NUL, as the C did.
 pub fn markdown_parse(
@@ -1066,7 +1061,7 @@ pub fn markdown_parse(
         let mut banner = b"  [ PREVIEW ] ".to_vec();
         banner.extend_from_slice(name);
         banner.extend_from_slice(format!(" ({total_size} bytes total) — Display truncated\n\n").as_bytes());
-        out.tagged(&banner, c"md_preview_banner");
+        out.tagged(&banner, "md_preview_banner");
     }
 
     let text: &[u8] = crate::glib::until_nul(markdown_text);
@@ -1087,7 +1082,7 @@ pub fn markdown_parse(
 
     let mut i = 0usize;
     while i < num_lines {
-        out.with(|m| md_out_mark_source(m, i as c_int));
+        out.with(|m| md_out_mark_source(m, i as i32));
         let line = ps.lines[i];
         let trim = skip_spaces(line);
 
@@ -1135,9 +1130,9 @@ pub fn markdown_parse(
         if is_hr_line(line) {
             ps.last_was_li = false;
             ps.alert_tag = None;
-            out.tagged(b"\n", c"md_gap");
-            out.tagged(b" \n", c"md_hr");
-            out.tagged(b"\n", c"md_gap");
+            out.tagged(b"\n", "md_gap");
+            out.tagged(b" \n", "md_hr");
+            out.tagged(b"\n", "md_gap");
             ps.prev_was_empty = false;
             i += 1;
             continue;
@@ -1183,7 +1178,7 @@ pub fn markdown_parse(
         // Blank line
         if at(trim, 0) == 0 {
             if i > 0 && !ps.prev_was_empty {
-                out.tagged(b"\n", c"md_gap");
+                out.tagged(b"\n", "md_gap");
                 ps.prev_was_empty = true;
             }
             i += 1;
@@ -1195,7 +1190,7 @@ pub fn markdown_parse(
         ps.prev_was_empty = false;
         i += 1;
     }
-    out.tag_from(0, c"md_body");
+    out.tag_from(0, "md_body");
     drop(ps);
     cell.into_inner()
 }

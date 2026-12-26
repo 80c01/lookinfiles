@@ -1,22 +1,20 @@
 //! Path of the value at the cursor of a data preview (preview/preview_location.rs):
 //! PreviewDoc.paths ("$.servers[2].host" in JSON), followed as the cursor
-//! moves: the preview bar shows it (APP_EVENT_PREVIEW_LOCATION when it
+//! moves: the preview bar shows it (AppEvent::PreviewLocation when it
 //! changes), y and Copy Path in the right-click menu copy it.
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::App;
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::preview::preview_doc::PreviewDoc;
 use crate::preview::preview_state;
 use gtk4::gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CString};
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -25,16 +23,16 @@ struct PreviewLocation {
     shown_path: Option<Vec<u8>>,
     /// Path points of the preview on screen: where each starts, its path
     /// (sorted by start, as the document has them)
-    shown: Option<Vec<(c_int, CString)>>,
+    shown: Option<Vec<(i32, Vec<u8>)>>,
     /// Path at the cursor
-    current: Option<CString>,
+    current: Option<Vec<u8>>,
     /// Buffer whose cursor is followed, and its handler
     tracked: Option<(gtk4::glib::WeakRef<gtk4::TextBuffer>, gtk4::glib::SignalHandlerId)>,
 }
 
 impl PreviewLocation {
     /// The path of the last point starting at offset or before
-    fn path_at(&self, offset: c_int) -> Option<&CString> {
+    fn path_at(&self, offset: i32) -> Option<&Vec<u8>> {
         let points = self.shown.as_ref()?;
         let after = points.partition_point(|(start, _)| *start <= offset);
         after.checked_sub(1).map(|i| &points[i].1)
@@ -62,7 +60,7 @@ fn location_of(app: App) -> Option<Location> {
     app.ext.get()
 }
 
-/// TRUE if app has the state of the paths (made by
+/// true if app has the state of the paths (made by
 /// preview_location_shown(), until preview_location_free())
 pub fn preview_location_made(app: App) -> bool {
     location_of(app).is_some()
@@ -72,7 +70,7 @@ pub fn preview_location_made(app: App) -> bool {
 ///
 /// # Safety
 /// `app` the application's data, its state l.
-fn set_current(app: App, l: &Location, path: Option<CString>) {
+fn set_current(app: App, l: &Location, path: Option<Vec<u8>>) {
     {
         let mut l = l.borrow_mut();
         if path == l.current {
@@ -80,7 +78,7 @@ fn set_current(app: App, l: &Location, path: Option<CString>) {
         }
         l.current = path;
     }
-    app_emit(app, APP_EVENT_PREVIEW_LOCATION);
+    app_emit(app, AppEvent::PreviewLocation);
 }
 
 fn update_current(app: App) {
@@ -95,8 +93,8 @@ fn update_current(app: App) {
 }
 
 /// The path points of a document
-fn doc_paths(doc: &PreviewDoc) -> Vec<(c_int, CString)> {
-    doc.paths.iter().map(|p| (p.start, crate::glib::cstring(&p.path))).collect()
+fn doc_paths(doc: &PreviewDoc) -> Vec<(i32, Vec<u8>)> {
+    doc.paths.iter().map(|p| (p.start, p.path.clone())).collect()
 }
 
 /// The preview now shows doc, the preview of the file at path (None:
@@ -136,26 +134,26 @@ pub fn preview_location_current(app: App) -> Option<Vec<u8>> {
     if l.shown.is_none() || l.shown_path != previewed {
         return None;
     }
-    l.current.as_ref().map(|c| c.to_bytes().to_vec())
+    l.current.as_ref().map(|c| c.to_vec())
 }
 
-/// Copy the path at the cursor to the clipboard (with a notice); FALSE if
+/// Copy the path at the cursor to the clipboard (with a notice); false if
 /// there is none
-pub fn preview_location_copy(app: App) -> Gboolean {
-    let Some(path) = preview_location_current(app) else { return FALSE };
-    let Some(view) = app.text_view.get() else { return FALSE };
+pub fn preview_location_copy(app: App) -> bool {
+    let Some(path) = preview_location_current(app) else { return false };
+    let Some(view) = app.text_view.get() else { return false };
     view.clipboard().set_text(&String::from_utf8_lossy(&path));
     // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
     notice(app, Some(&crate::glib::printf_s(&tr("Copied %s"), &path)), false);
-    TRUE
+    true
 }
 
-/// y in the preview; TRUE when handled (a path was copied)
-pub fn preview_location_key(app: App, keyval: c_uint, state: c_uint) -> Gboolean {
+/// y in the preview; true when handled (a path was copied)
+pub fn preview_location_key(app: App, keyval: u32, state: u32) -> bool {
     {
         let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
         if keyval != gdk::Key::y.into_glib() || (state & mods.bits()) != 0 {
-            return FALSE;
+            return false;
         }
         preview_location_copy(app)
     }

@@ -2,13 +2,13 @@
 
 use crate::glib::{path_bytes, strdup};
 use gtk4::glib;
-use std::ffi::{c_char, CStr};
+use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 
-pub const APP_NAME: &CStr = c"LookinFiles";
+pub const APP_NAME: &str = "LookinFiles";
 
 /// Application ID: names the .desktop file, the metainfo and the icon (data/)
-pub const APP_ID: &CStr = c"io.github._80c01.LookinFiles";
+pub const APP_ID: &str = "io.github._80c01.LookinFiles";
 
 /// APP_DIR_NAME
 pub const APP_DIR_NAME: &str = "lookinfiles";

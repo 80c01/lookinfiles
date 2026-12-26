@@ -25,7 +25,6 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr};
 
 /// Name used by callers, then the names tried in order (the last one is
 /// built into GTK)
@@ -261,31 +260,25 @@ fn label_box(image: &impl IsA<gtk4::Widget>, text: Option<&str>, always: bool) -
     bx
 }
 
-/// The text of a CStr
-fn cs(s: &CStr) -> std::borrow::Cow<'_, str> {
-    s.to_string_lossy()
-}
-
 /// Image of a theme icon
-pub fn icon_image(icon_name: &CStr) -> gtk4::Widget {
+pub fn icon_image(icon_name: &str) -> gtk4::Widget {
     adopt();
-    symbolic_image(icon_name.to_bytes()).upcast()
+    symbolic_image(icon_name.as_bytes()).upcast()
 }
 
 /// Icon + text widget for notebook tab headers
-pub fn icon_label(icon_name: &CStr, text: Option<&CStr>) -> gtk4::Box {
+pub fn icon_label(icon_name: &str, text: Option<&str>) -> gtk4::Box {
     adopt();
-    label_box(&symbolic_image(icon_name.to_bytes()), text.map(cs).as_deref(), false)
+    label_box(&symbolic_image(icon_name.as_bytes()), text, false)
 }
 
 /// Replace the content of a button with an icon followed by text. The
 /// content is updated in place when it has the same shape: a new child
 /// under a still pointer would get the next click, which the button would
 /// then miss.
-pub fn icon_button_content(button: &impl IsA<gtk4::Button>, icon_name: &CStr, text: Option<&CStr>) {
+pub fn icon_button_content(button: &impl IsA<gtk4::Button>, icon_name: &str, text: Option<&str>) {
     adopt();
     let button = button.upcast_ref::<gtk4::Button>();
-    let text = text.map(cs);
     let child = button.child();
     let mut image: Option<gtk4::Image> = None;
     let mut label: Option<gtk4::Label> = None;
@@ -301,7 +294,7 @@ pub fn icon_button_content(button: &impl IsA<gtk4::Button>, icon_name: &CStr, te
         }
         _ => {}
     }
-    let name = icon_name.to_bytes();
+    let name = icon_name.as_bytes();
     let Some(image) = image else {
         let content: gtk4::Widget = match &text {
             None => symbolic_image(name).upcast(),
@@ -319,14 +312,14 @@ pub fn icon_button_content(button: &impl IsA<gtk4::Button>, icon_name: &CStr, te
 }
 
 /// A frameless, non-focusable icon-only button
-pub fn icon_button(icon_name: &CStr, tooltip: Option<&CStr>) -> gtk4::Button {
+pub fn icon_button(icon_name: &str, tooltip: Option<&str>) -> gtk4::Button {
     adopt();
     let button = gtk4::Button::new();
     icon_button_content(&button, icon_name, None);
     button.set_has_frame(false);
     button.set_focusable(false);
     if let Some(t) = tooltip {
-        button.set_tooltip_text(Some(&cs(t)));
+        button.set_tooltip_text(Some(t));
     }
     button
 }
@@ -380,18 +373,18 @@ pub fn file_type_image() -> gtk4::Image {
 }
 
 /// The glyph of name in image
-pub fn file_type_image_update(image: &gtk4::Image, name: &CStr, is_dir: bool) {
+pub fn file_type_image_update(image: &gtk4::Image, name: &str, is_dir: bool) {
     adopt();
-    let ft = file_type_icon(name.to_bytes(), is_dir);
+    let ft = file_type_icon(name.as_bytes(), is_dir);
     set_coloured_image(image, &file_type_gicon(ft.icon.as_bytes(), is_dir), ft.color.as_bytes());
 }
 
 /// The file-type icon of name in an icon + text widget; the label is the
 /// box's last child
-pub fn file_type_label(name: &CStr, text: Option<&CStr>) -> gtk4::Box {
+pub fn file_type_label(name: &str, text: Option<&str>) -> gtk4::Box {
     let image = file_type_image();
     file_type_image_update(&image, name, false);
-    label_box(&image, text.map(cs).as_deref(), true)
+    label_box(&image, text, true)
 }
 
 /// Glyph, bundled icon (lookin-<bundled>-symbolic), file-type icon colour
@@ -476,8 +469,8 @@ pub fn glyph_image(glyph: Option<&[u8]>) -> gtk4::Image {
 }
 
 /// Glyph + text widget (tab headers, titles)
-pub fn glyph_label(glyph: Option<&[u8]>, text: Option<&CStr>) -> gtk4::Box {
-    label_box(&glyph_image(glyph), text.map(cs).as_deref(), false)
+pub fn glyph_label(glyph: Option<&[u8]>, text: Option<&str>) -> gtk4::Box {
+    label_box(&glyph_image(glyph), text, false)
 }
 
 // GtkIconPaintable drawn with one colour: a text view draws paintables
@@ -544,9 +537,8 @@ fn coloured_paintable(gicon: &gio::Icon, color: &[u8]) -> gdk::Paintable {
         *p.imp().icon.borrow_mut() = Some(icon);
     }
     let role_name = [b"icon_".as_slice(), color].concat();
-    let role = palette_lookup(&role_name).unwrap_or(crate::theme::palette::PAL_FG) as c_int;
-    let rgba = gdk::RGBA::parse(palette_color(role).to_string_lossy().as_ref())
-        .unwrap_or_else(|_| gdk::RGBA::new(0.5, 0.5, 0.5, 1.0));
+    let role = palette_lookup(&role_name).unwrap_or(crate::theme::palette::PAL_FG) as i32;
+    let rgba = gdk::RGBA::parse(palette_color(role).as_str()).unwrap_or_else(|_| gdk::RGBA::new(0.5, 0.5, 0.5, 1.0));
     p.imp().color.set([rgba.red(), rgba.green(), rgba.blue(), rgba.alpha()]);
     p.upcast()
 }

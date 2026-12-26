@@ -3,7 +3,6 @@
 use crate::support::Suite;
 use lookin::terminal::vt_screen::{VtCell, VtScreen};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "vt_screen",
@@ -47,11 +46,11 @@ use lookin::terminal::vt_screen::{
 /// A screen of a case
 struct Screen(RefCell<VtScreen>);
 
-fn new(cols: c_int, rows: c_int, scrollback: c_int) -> Screen {
+fn new(cols: i32, rows: i32, scrollback: i32) -> Screen {
     Screen(RefCell::new(VtScreen::new(cols, rows, scrollback)))
 }
 
-fn feed_bytes(s: &Screen, data: &[u8]) -> c_uint {
+fn feed_bytes(s: &Screen, data: &[u8]) -> u32 {
     s.0.borrow_mut().feed(data)
 }
 
@@ -59,42 +58,42 @@ fn feed(s: &Screen, text: &str) {
     feed_bytes(s, text.as_bytes());
 }
 
-fn text(s: &Screen, row0: c_int, col0: c_int, row1: c_int, col1: c_int) -> String {
+fn text(s: &Screen, row0: i32, col0: i32, row1: i32, col1: i32) -> String {
     String::from_utf8(s.0.borrow().text(row0, col0, row1, col1)).unwrap()
 }
 
-fn cols(s: &Screen) -> c_int {
+fn cols(s: &Screen) -> i32 {
     s.0.borrow().cols()
 }
 
 /// Row of the screen as text (trailing blanks dropped)
-fn row_text(s: &Screen, row: c_int) -> String {
+fn row_text(s: &Screen, row: i32) -> String {
     text(s, row, 0, row, cols(s))
 }
 
-fn assert_row(s: &Screen, row: c_int, expected: &str) {
+fn assert_row(s: &Screen, row: i32, expected: &str) {
     assert_eq!(row_text(s, row), expected, "row {row}");
 }
 
-fn assert_cursor(s: &Screen, row: c_int, col: c_int) {
+fn assert_cursor(s: &Screen, row: i32, col: i32) {
     assert_eq!(s.0.borrow().cursor(), (row, col));
 }
 
 /// The cells of a row (None: no such row)
-fn line(s: &Screen, row: c_int) -> Option<Vec<VtCell>> {
+fn line(s: &Screen, row: i32) -> Option<Vec<VtCell>> {
     s.0.borrow().line(row).map(<[VtCell]>::to_vec)
 }
 
-fn scrollback(s: &Screen) -> c_int {
+fn scrollback(s: &Screen) -> i32 {
     s.0.borrow().scrollback()
 }
 
-fn modes_of(s: &Screen) -> c_uint {
+fn modes_of(s: &Screen) -> u32 {
     s.0.borrow().modes()
 }
 
 fn title_of(s: &Screen) -> Option<String> {
-    Some(s.0.borrow().title().to_str().unwrap().to_string())
+    Some(s.0.borrow().title().to_string())
 }
 
 /// The reply taken (None: none)

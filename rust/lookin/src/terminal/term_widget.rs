@@ -18,10 +18,10 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, glib, graphene, gsk, pango};
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::sync::OnceLock;
 
-const TERM_SCROLLBACK: c_int = 10000;
+const TERM_SCROLLBACK: i32 = 10000;
 const WHEEL_LINES: f64 = 3.0;
 
 // vt_screen.rs
@@ -32,7 +32,7 @@ use crate::terminal::vt_screen::{
 };
 
 /// VTE_PROPERTY_ID_XTERM_TITLE
-pub const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
+pub const VTE_PROPERTY_ID_XTERM_TITLE: i32 = 1;
 const VTE_TERMPROP_XTERM_TITLE: &str = "xterm.title";
 
 /// A colour, compared exactly as gdk_rgba_equal() does
@@ -85,10 +85,10 @@ struct State {
     has_highlight: bool,
     font: Option<pango::FontDescription>,
     cell_w: f64,
-    cell_h: c_int,
+    cell_h: i32,
 
-    scroll: c_int, // lines scrolled back into the scrollback
-    wheel: f64,    // partial lines of smooth scrolling
+    scroll: i32, // lines scrolled back into the scrollback
+    wheel: f64,  // partial lines of smooth scrolling
     focused: bool,
     im_focused: bool, // im told of the focus (once: see im_focus_in())
 
@@ -97,12 +97,12 @@ struct State {
     has_selection: bool,
     sel_row0: i64,
     sel_row1: i64,
-    sel_col0: c_int,
-    sel_col1: c_int,
+    sel_col0: i32,
+    sel_col1: i32,
     drag_x: f64, // where the drag started, in pixels and as a cell
     drag_y: f64,
     drag_row: i64,
-    drag_col: c_int,
+    drag_col: i32,
 }
 
 impl Default for State {
@@ -275,7 +275,7 @@ mod imp {
         fn measure(&self, orientation: gtk4::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
             let st = self.st.borrow();
             if orientation == gtk4::Orientation::Horizontal {
-                ((st.cell_w * 2.0 + 0.999) as c_int, (st.cell_w * 80.0 + 0.999) as c_int, -1, -1)
+                ((st.cell_w * 2.0 + 0.999) as i32, (st.cell_w * 80.0 + 0.999) as i32, -1, -1)
             } else {
                 (st.cell_h, st.cell_h * 24, -1, -1)
             }
@@ -284,7 +284,7 @@ mod imp {
         fn size_allocate(&self, width: i32, height: i32, _baseline: i32) {
             let resized = {
                 let mut st = self.st.borrow_mut();
-                let cols = ((width as f64 / st.cell_w) as c_int).max(1);
+                let cols = ((width as f64 / st.cell_w) as i32).max(1);
                 let rows = (height / st.cell_h).max(1);
                 if cols != st.screen.cols() || rows != st.screen.rows() {
                     st.screen.resize(cols, rows);
@@ -346,7 +346,7 @@ fn color_of(st: &State, c: u32, foreground: bool) -> Rgba {
 }
 
 /// The selection with its start first
-fn ordered_selection(st: &State) -> (i64, c_int, i64, c_int) {
+fn ordered_selection(st: &State) -> (i64, i32, i64, i32) {
     let (mut r0, mut r1, mut c0, mut c1) = (st.sel_row0, st.sel_row1, st.sel_col0, st.sel_col1);
     if r0 > r1 || (r0 == r1 && c0 > c1) {
         std::mem::swap(&mut r0, &mut r1);
@@ -355,7 +355,7 @@ fn ordered_selection(st: &State) -> (i64, c_int, i64, c_int) {
     (r0, c0, r1, c1)
 }
 
-fn is_selected(st: &State, row: i64, col: c_int) -> bool {
+fn is_selected(st: &State, row: i64, col: i32) -> bool {
     if !st.has_selection {
         return false;
     }
@@ -430,8 +430,7 @@ fn on_output(t: &Terminal, bytes: &[u8]) {
         let reply = st.screen.take_reply();
         // A view scrolled back stays on the same lines
         if st.scroll > 0 {
-            st.scroll =
-                (st.scroll as i64 + (st.screen.scrolled() - before)).min(st.screen.scrollback() as i64) as c_int;
+            st.scroll = (st.scroll as i64 + (st.screen.scrolled() - before)).min(st.screen.scrollback() as i64) as i32;
         }
         (changes, reply)
     };
@@ -500,7 +499,7 @@ fn special_key(app_cursor: bool, keyval: gdk::Key, mods: gdk::ModifierType, out:
     let shift = mods.contains(gdk::ModifierType::SHIFT_MASK);
     let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
     let alt = mods.contains(gdk::ModifierType::ALT_MASK);
-    let m = 1 + shift as c_int + if alt { 2 } else { 0 } + if ctrl { 4 } else { 0 };
+    let m = 1 + shift as i32 + if alt { 2 } else { 0 } + if ctrl { 4 } else { 0 };
     let mut letter = 0u8;
     let mut function = false;
     let mut tilde = 0;
@@ -565,13 +564,13 @@ fn special_key(app_cursor: bool, keyval: gdk::Key, mods: gdk::ModifierType, out:
     true
 }
 
-/// Ctrl+key as a control character, -1 if none
-fn control_char(keyval: gdk::Key) -> c_int {
+/// Ctrl+key as a control character, if any
+fn control_char(keyval: gdk::Key) -> Option<u8> {
     let k = keyval.to_lower().into_glib();
     if (b'a' as u32..=b'z' as u32).contains(&k) {
-        return (k - b'a' as u32 + 1) as c_int;
+        return Some((k - b'a' as u32 + 1) as u8);
     }
-    match char::from_u32(k).unwrap_or('\0') {
+    Some(match char::from_u32(k).unwrap_or('\0') {
         '@' | ' ' | '2' => 0,
         '[' | '3' => 27,
         '\\' | '4' => 28,
@@ -579,11 +578,11 @@ fn control_char(keyval: gdk::Key) -> c_int {
         '^' | '6' => 30,
         '_' | '-' | '7' | '/' => 31,
         '8' => 127,
-        _ => -1,
-    }
+        _ => return None,
+    })
 }
 
-fn scroll_view(t: &Terminal, lines: c_int) {
+fn scroll_view(t: &Terminal, lines: i32) {
     let changed = {
         let mut st = t.imp().st.borrow_mut();
         let scroll = (st.scroll + lines).clamp(0, st.screen.scrollback().max(0));
@@ -618,9 +617,8 @@ fn on_key_pressed(
     let control = mods.contains(M::CONTROL_MASK);
     let alt = mods.contains(M::ALT_MASK);
     if !handled && control && !alt {
-        let c = control_char(keyval);
-        if c >= 0 {
-            out.push(c as u8);
+        if let Some(c) = control_char(keyval) {
+            out.push(c);
             handled = true;
         }
     }
@@ -693,14 +691,14 @@ fn on_focus_leave(t: &Terminal) {
 // ---------------------------------------------------------------------------
 
 /// Cell boundary nearest to (x, y): row as stored in the selection
-fn point_to_cell(st: &State, x: f64, y: f64) -> (i64, c_int) {
-    let mut view_row = (y / st.cell_h as f64) as c_int;
+fn point_to_cell(st: &State, x: f64, y: f64) -> (i64, i32) {
+    let mut view_row = (y / st.cell_h as f64) as i32;
     if y < 0.0 {
         view_row = -1;
     }
     view_row = view_row.clamp(-1, st.screen.rows().max(-1));
     let row = view_row as i64 - st.scroll as i64 + st.screen.scrolled();
-    let col = ((x / st.cell_w + 0.5) as c_int).clamp(0, st.screen.cols().max(0));
+    let col = ((x / st.cell_w + 0.5) as i32).clamp(0, st.screen.cols().max(0));
     (row, col)
 }
 
@@ -710,7 +708,7 @@ fn selection_text(st: &State) -> Option<Vec<u8>> {
     }
     let (r0, c0, r1, c1) = ordered_selection(st);
     let base = st.screen.scrolled();
-    let text = st.screen.text((r0 - base) as c_int, c0, (r1 - base) as c_int, c1);
+    let text = st.screen.text((r0 - base) as i32, c0, (r1 - base) as i32, c1);
     // As the C string it was: up to a NUL
     Some(text.split(|&b| b == 0).next().unwrap_or_default().to_vec())
 }
@@ -784,7 +782,7 @@ fn is_alnum(c: u32) -> bool {
 }
 
 /// Double click: the word under the pointer; triple click: the line
-fn on_click(t: &Terminal, n_press: c_int, x: f64, y: f64) {
+fn on_click(t: &Terminal, n_press: i32, x: f64, y: f64) {
     if n_press < 2 {
         let had = std::mem::replace(&mut t.imp().st.borrow_mut().has_selection, false);
         if had {
@@ -794,14 +792,14 @@ fn on_click(t: &Terminal, n_press: c_int, x: f64, y: f64) {
     }
     {
         let mut st = t.imp().st.borrow_mut();
-        let view_row = ((y / st.cell_h as f64) as c_int).clamp(0, (st.screen.rows() - 1).max(0));
+        let view_row = ((y / st.cell_h as f64) as i32).clamp(0, (st.screen.rows() - 1).max(0));
         let line = view_row - st.scroll;
         let Some(cells) = st.screen.line(line) else { return };
-        let len = cells.len() as c_int;
+        let len = cells.len() as i32;
         if cells.is_empty() {
             return;
         }
-        let col = ((x / st.cell_w) as c_int).clamp(0, len - 1);
+        let col = ((x / st.cell_w) as i32).clamp(0, len - 1);
         let (mut from, mut to) = (0, len);
         if n_press == 2 {
             if !word_char(cells[col as usize].ch) {
@@ -839,7 +837,7 @@ fn on_scroll(t: &Terminal, ctrl: &gtk4::EventControllerScroll, dy: f64) -> glib:
     let lines = {
         let mut st = t.imp().st.borrow_mut();
         st.wheel += if pixels { dy / st.cell_h as f64 } else { dy * WHEEL_LINES };
-        let lines = st.wheel as c_int;
+        let lines = st.wheel as i32;
         st.wheel -= lines as f64;
         lines
     };
@@ -903,8 +901,8 @@ fn char_text(ch: u32, buf: &mut [u8; 4]) -> &str {
 
 /// Backgrounds of one line that differ from the terminal's
 fn draw_backgrounds(st: &State, snapshot: &gtk4::Snapshot, cells: &[Cell], row: i64, y: f64) {
-    let len = cells.len() as c_int;
-    let mut start: c_int = -1;
+    let len = cells.len() as i32;
+    let mut start: i32 = -1;
     let mut run_bg = st.bg;
     for c in 0..=len {
         let mut bg = st.bg;
@@ -933,9 +931,9 @@ fn draw_backgrounds(st: &State, snapshot: &gtk4::Snapshot, cells: &[Cell], row: 
 /// Text of one line: runs of ASCII cells of one style, other characters one
 /// by one at their cell (fallback fonts may be wider)
 fn draw_line_text(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout, cells: &[Cell], row: i64, y: f64) {
-    let len = cells.len() as c_int;
+    let len = cells.len() as i32;
     let mut run = String::new();
-    let (mut run_start, mut run_end): (c_int, c_int) = (0, 0);
+    let (mut run_start, mut run_end): (i32, i32) = (0, 0);
     let mut run_style: u16 = 0;
     let mut run_fg = st.fg;
     for c in 0..=len {
@@ -994,7 +992,7 @@ fn draw_cursor(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout) ->
         return None;
     }
     let cells = st.screen.line(cy)?;
-    let len = cells.len() as c_int;
+    let len = cells.len() as i32;
     if cx >= len {
         return None;
     }
@@ -1006,7 +1004,7 @@ fn draw_cursor(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout) ->
         st.cell_h as f32,
     );
     let color = if st.has_cursor_color { st.cursor } else { st.fg };
-    let area = gdk::Rectangle::new(r.x() as c_int, r.y() as c_int, r.width() as c_int, r.height() as c_int);
+    let area = gdk::Rectangle::new(r.x() as i32, r.y() as i32, r.width() as i32, r.height() as i32);
     if !st.focused {
         let rr = gsk::RoundedRect::from_rect(r, 0.0);
         snapshot.append_border(&rr, &[1.0; 4], &[color.gdk(), color.gdk(), color.gdk(), color.gdk()]);
@@ -1088,7 +1086,7 @@ fn spawn_now(
                 pid = child;
                 spawned = true;
             }
-            Err(e) => error = e,
+            Err(e) => error = Some(e),
         }
     }
     let no_pty = t.imp().pty.borrow().is_none();
@@ -1304,17 +1302,17 @@ impl Terminal {
     }
 
     /// A string property of the terminal (VTE_PROPERTY_ID_XTERM_TITLE: the
-    /// title the shell set), None if none
-    pub fn termprop_string_by_id(&self, prop: c_int) -> Option<Vec<u8>> {
+    /// title the shell set), if any
+    pub fn termprop_string_by_id(&self, prop: i32) -> Option<Vec<u8>> {
         if prop != VTE_PROPERTY_ID_XTERM_TITLE {
             return None;
         }
         let st = self.imp().st.borrow();
-        let title = st.screen.title().to_bytes();
+        let title = st.screen.title().as_bytes();
         (!title.is_empty()).then(|| title.to_vec())
     }
 
-    /// The title the shell set (VTE_PROPERTY_ID_XTERM_TITLE), None if none
+    /// The title the shell set (VTE_PROPERTY_ID_XTERM_TITLE), if any
     pub fn xterm_title(&self) -> Option<Vec<u8>> {
         self.termprop_string_by_id(VTE_PROPERTY_ID_XTERM_TITLE)
     }
@@ -1338,7 +1336,7 @@ impl Terminal {
         let cs = |s: &str| std::ffi::CString::new(s).unwrap_or_default();
         let cwd = working_directory.map(cs);
         let args: Vec<std::ffi::CString> = argv.iter().map(|a| cs(a)).collect();
-        let args: Vec<&CStr> = args.iter().map(|a| a.as_c_str()).collect();
+        let args: Vec<&std::ffi::CStr> = args.iter().map(|a| a.as_c_str()).collect();
         let env: Option<Vec<std::ffi::CString>> = (!envv.is_empty()).then(|| {
             let mut env: Vec<String> = glib::environ().iter().map(|v| v.to_string_lossy().into_owned()).collect();
             for v in envv {
@@ -1350,7 +1348,7 @@ impl Terminal {
             }
             env.iter().map(|v| cs(v)).collect()
         });
-        let env: Option<Vec<&CStr>> = env.as_ref().map(|e| e.iter().map(|v| v.as_c_str()).collect());
+        let env: Option<Vec<&std::ffi::CStr>> = env.as_ref().map(|e| e.iter().map(|v| v.as_c_str()).collect());
         let search_path = spawn_flags.contains(glib::SpawnFlags::SEARCH_PATH);
         let (pid, error) = spawn_now(self, cwd.as_deref(), &args, env.as_deref(), search_path);
         callback(match error {

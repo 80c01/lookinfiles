@@ -6,7 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::set_rust_data;
 use crate::theme::palette::{
@@ -19,7 +20,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const PAC_COLS: usize = 19;
@@ -413,7 +413,7 @@ fn pac_tick(game: &RefCell<PacGame>) {
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     (r, g, b)
 }
 
@@ -421,7 +421,7 @@ fn circle(cr: &cairo::Context, x: f32, y: f32, radius: f32) {
     cr.arc(x as f64, y as f64, radius as f64, 0.0, 2.0 * PI);
 }
 
-fn pac_draw_func(g: &PacGame, cr: &cairo::Context, width: c_int, height: c_int) {
+fn pac_draw_func(g: &PacGame, cr: &cairo::Context, width: i32, height: i32) {
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();
@@ -566,7 +566,7 @@ fn on_pac_key_press(game: &RefCell<PacGame>, keyval: gdk::Key, state: gdk::Modif
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
         let app = g.app;
         drop(g);
-        app_emit(app, APP_EVENT_CLOSE_TAB);
+        app_emit(app, AppEvent::CloseTab);
         return Stop;
     }
 

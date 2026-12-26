@@ -8,15 +8,14 @@
 use super::mail_message::{mail_message_attachments, mail_message_body, mail_message_find_cid, mail_part_text};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::DocFormat;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{DocWriter, OwnedDoc};
-use std::ffi::c_int;
 
 /// MAIL_VIEW_MAX_PART: the largest part read from a message
 pub const MAIL_VIEW_MAX_PART: usize = 8 * 1024 * 1024;
-const MAX_FORWARD_DEPTH: c_int = 3;
+const MAX_FORWARD_DEPTH: i32 = 3;
 const MAX_BODY_CHARS: usize = 256 * 1024;
-const STYLE_DIM: c_int = 2;
-const DOC_HTML: c_int = 1;
 
 /// A part of a message (mail/mail_message.rs; built by mail_msg and
 /// mail_tnef too)
@@ -46,8 +45,8 @@ pub struct MailMessage {
     pub cc: Option<Vec<u8>>,
     pub subject: Option<Vec<u8>>,
     pub date_raw: Option<Vec<u8>>,
-    /// Unix time, -1 when unknown
-    pub date: i64,
+    /// Unix time, None when unknown
+    pub date: Option<i64>,
     pub message_id: Option<Vec<u8>>,
     pub encrypted: bool,
     pub root: MailPart,
@@ -56,11 +55,8 @@ pub struct MailMessage {
 }
 
 /// A date as "2026-11-02 08:00" in local time; None when unknown
-pub fn mail_view_format_date(t: i64) -> Option<Vec<u8>> {
-    if t < 0 {
-        return None;
-    }
-    glib::format_local_time(t, c"%Y-%m-%d %H:%M")
+pub fn mail_view_format_date(t: Option<i64>) -> Option<Vec<u8>> {
+    glib::format_local_time(t?, "%Y-%m-%d %H:%M")
 }
 
 fn attachment_label(p: &MailPart) -> Vec<u8> {
@@ -107,7 +103,7 @@ fn plain_body(doc: &mut DocWriter, text: &[u8]) {
         }
         let quoted = line.iter().find(|&&c| c != b' ') == Some(&b'>');
         if signature || quoted {
-            doc.append_styled(STYLE_DIM, line);
+            doc.append_styled(PreviewStyle::Dim, line);
         } else {
             doc.append(glib::until_nul(line));
         }
@@ -131,7 +127,7 @@ fn attachments_section(doc: &mut DocWriter, parts: &[&MailPart]) {
     }
 }
 
-fn forwarded(doc: &mut DocWriter, parts: &[&MailPart], depth: c_int) {
+fn forwarded(doc: &mut DocWriter, parts: &[&MailPart], depth: i32) {
     for p in parts {
         if depth >= MAX_FORWARD_DEPTH {
             break;
@@ -147,7 +143,7 @@ fn forwarded(doc: &mut DocWriter, parts: &[&MailPart], depth: c_int) {
 
 /// Header fields (a nested message also has its subject), body,
 /// attachments, forwarded messages
-fn text_message(doc: &mut DocWriter, msg: &MailMessage, depth: c_int) {
+fn text_message(doc: &mut DocWriter, msg: &MailMessage, depth: i32) {
     header_fields(doc, msg);
     doc.append(b"\n");
     if msg.encrypted {
@@ -269,7 +265,7 @@ fn html_message(msg: &MailMessage, html: &MailPart, subtitle: Option<&[u8]>) -> 
         out.extend_from_slice(b"</ul>\n");
     }
     out.extend_from_slice(b"</body></html>");
-    OwnedDoc::new_source(DOC_HTML, &out)
+    OwnedDoc::new_source(DocFormat::Html, &out)
 }
 
 /// The preview of a message, under its subject, subtitle below

@@ -3,7 +3,6 @@
 
 use crate::gettext::tr;
 use crate::glib::{self, c_i64_of, c_int_of, Arg};
-use std::ffi::c_int;
 use std::io::Read;
 
 const READ_BYTES: usize = 256 * 1024;
@@ -18,13 +17,13 @@ pub struct ExifInfo {
     pub artist: Option<String>,
     pub copyright: Option<String>,
     pub date_taken: Option<String>,
-    pub orientation: c_int,
+    pub orientation: i32,
     pub exposure_time: f64,
     pub f_number: f64,
     pub focal_length: f64,
-    pub focal_length_35mm: c_int,
-    pub iso: c_int,
-    pub flash: c_int,
+    pub focal_length_35mm: i32,
+    pub iso: i32,
+    pub flash: i32,
     pub has_gps: bool,
     pub latitude: f64,
     pub longitude: f64,
@@ -412,16 +411,16 @@ pub fn exif_find_preview(data: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// printf() with one double
-fn printf_f(format: &std::ffi::CStr, d: f64) -> Vec<u8> {
+fn printf_f(format: &str, d: f64) -> Vec<u8> {
     glib::printf(format, &[Arg::F(d)])
 }
 
 /// sscanf(s, "%d:%d:%d %d:%d") == 5: the numbers of an EXIF date
-fn scan_date(s: &[u8]) -> Option<[c_int; 5]> {
+fn scan_date(s: &[u8]) -> Option<[i32; 5]> {
     let mut pos = 0;
     let mut out = [0; 5];
     // %d: blanks, a sign, digits
-    let int = |pos: &mut usize| -> Option<c_int> {
+    let int = |pos: &mut usize| -> Option<i32> {
         while s.get(*pos).is_some_and(|c| c.is_ascii_whitespace()) {
             *pos += 1;
         }
@@ -437,7 +436,7 @@ fn scan_date(s: &[u8]) -> Option<[c_int; 5]> {
             return None;
         }
         let n: i64 = std::str::from_utf8(&s[start..*pos]).ok()?.parse().unwrap_or(0);
-        Some(n as c_int)
+        Some(n as i32)
     };
     for (i, sep) in [Some(b':'), Some(b':'), Some(b' '), Some(b':'), None].into_iter().enumerate() {
         out[i] = int(&mut pos)?;
@@ -457,7 +456,7 @@ fn scan_date(s: &[u8]) -> Option<[c_int; 5]> {
 
 /// A printf format of %d conversions only ("%1$04d-%2$02d", "%d", "%%"),
 /// positional or not, with a zero flag and a width
-fn printf_ints(format: &[u8], args: &[c_int]) -> Vec<u8> {
+fn printf_ints(format: &[u8], args: &[i32]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut next = 0;
     let mut i = 0;
@@ -517,9 +516,9 @@ fn printf_ints(format: &[u8], args: &[c_int]) -> Vec<u8> {
 /// "1/250 s", "2 s", "0.5 s"
 fn format_exposure(t: f64) -> Vec<u8> {
     if t >= 1.0 || t <= 0.0 {
-        printf_f(c"%g s", t)
+        printf_f("%g s", t)
     } else {
-        printf_f(c"1/%.0f s", 1.0 / t)
+        printf_f("1/%.0f s", 1.0 / t)
     }
 }
 
@@ -564,7 +563,7 @@ pub fn exif_summary_lines(info: &ExifInfo) -> Vec<Vec<u8>> {
     }
     if info.f_number > 0.0 {
         sep(&mut exposure);
-        exposure.extend(printf_f(c"f/%g", (info.f_number * 10.0).round() / 10.0));
+        exposure.extend(printf_f("f/%g", (info.f_number * 10.0).round() / 10.0));
     }
     if info.iso > 0 {
         sep(&mut exposure);
@@ -572,7 +571,7 @@ pub fn exif_summary_lines(info: &ExifInfo) -> Vec<Vec<u8>> {
     }
     if info.focal_length > 0.0 {
         sep(&mut exposure);
-        exposure.extend(printf_f(c"%g mm", (info.focal_length * 10.0).round() / 10.0));
+        exposure.extend(printf_f("%g mm", (info.focal_length * 10.0).round() / 10.0));
         if info.focal_length_35mm > 0 && (info.focal_length_35mm as f64 - info.focal_length).abs() > 0.5 {
             exposure.extend_from_slice(format!(" ({} mm equiv.)", info.focal_length_35mm).as_bytes());
         }
@@ -596,15 +595,15 @@ pub fn exif_summary_lines(info: &ExifInfo) -> Vec<Vec<u8>> {
     if info.has_gps {
         let lat = (info.latitude.abs(), if info.latitude < 0.0 { b'S' } else { b'N' });
         let lon = (info.longitude.abs(), if info.longitude < 0.0 { b'W' } else { b'E' });
-        // "%.5f° %c, %.5f° %c"
-        let mut place = printf_f(c"%.5f° ", lat.0);
+        // "%.5f° %c, %.5f° %"
+        let mut place = printf_f("%.5f° ", lat.0);
         place.push(lat.1);
         place.extend_from_slice(b", ");
-        place.extend(printf_f(c"%.5f° ", lon.0));
+        place.extend(printf_f("%.5f° ", lon.0));
         place.push(lon.1);
         if info.has_altitude {
             sep(&mut place);
-            place.extend(printf_f(c"%.0f m", info.altitude));
+            place.extend(printf_f("%.0f m", info.altitude));
         }
         lines.push(place);
     }

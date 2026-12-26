@@ -10,6 +10,8 @@ use super::vim_motion::{first_nonblank, line_end};
 use super::vim_motion_textobj::textobj;
 use super::vim_parse::VimCmd;
 use super::vim_text::{push_char, It};
+use crate::vim::vim_engine::RegType;
+use crate::vim::vim_parse::CmdKind;
 
 /// What goes before and after the text for the key typed (tag: what follows
 /// < or t); None: not a pair
@@ -117,7 +119,7 @@ fn replace_pair(e: &VimEngine, sides: [(It, It); 2], with: (&str, &str)) {
 
 /// Put a pair around a range; lines get it on lines of their own
 fn add_pair(e: &VimEngine, r: &VimRange, (open, close): (&str, &str)) {
-    if r.ty == REG_LINE {
+    if r.ty == RegType::Line {
         let ind = String::from_utf8_lossy(&line_indent_text(e, r.line1)).into_owned();
         let mut t = iter_line(e, r.line2);
         line_end(&mut t);
@@ -159,7 +161,7 @@ pub fn exec_surround(e: &VimEngine, cmd: &VimCmd, keys: &[u32]) {
         (b'v', Some((a, b))) => {
             let r = visual_range(e);
             exit_visual(e);
-            (r.ty != REG_BLOCK).then(|| add_pair(e, &r, (&a, &b)))
+            (r.ty != RegType::Block).then(|| add_pair(e, &r, (&a, &b)))
         }
         (_, Some((a, b))) => {
             let range = if cmd.key[0] == 0 {
@@ -168,13 +170,13 @@ pub fn exec_surround(e: &VimEngine, cmd: &VimCmd, keys: &[u32]) {
                 first_nonblank(&mut s);
                 let mut t = s;
                 line_end(&mut t);
-                Some(VimRange { ty: REG_CHAR, start: s.off(), end: t.off(), ..VimRange::default() })
+                Some(VimRange { ty: RegType::Char, start: s.off(), end: t.off(), ..VimRange::default() })
             } else {
                 // An operator that changes the text and keeps the registers
-                operator_range(e, &VimCmd { kind: CMD_OPERATOR, op: [b'g' as u32, b'~' as u32], ..*cmd })
+                operator_range(e, &VimCmd { kind: CmdKind::Operator, op: [b'g' as u32, b'~' as u32], ..*cmd })
                     .map(|(r, _)| r)
             };
-            range.filter(|r| r.ty != REG_BLOCK).map(|r| add_pair(e, &r, (&a, &b)))
+            range.filter(|r| r.ty != RegType::Block).map(|r| add_pair(e, &r, (&a, &b)))
         }
         _ => None,
     };

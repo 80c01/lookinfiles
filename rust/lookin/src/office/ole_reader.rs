@@ -5,18 +5,18 @@
 use crate::gettext::tr;
 use crate::glib::{self, cstring, io_error};
 use ::gio::IOErrorEnum;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// OleEntryType
-pub const OLE_ENTRY_STORAGE: c_int = 1;
-pub const OLE_ENTRY_STREAM: c_int = 2;
+pub const OLE_ENTRY_STORAGE: i32 = 1;
+pub const OLE_ENTRY_STREAM: i32 = 2;
 
 const MAGIC: &[u8; 8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
 const FREESECT: u32 = 0xFFFF_FFFF;
 const ENDOFCHAIN: u32 = 0xFFFF_FFFE;
 const NOSTREAM: u32 = 0xFFFF_FFFF;
 const MAX_DIR_ENTRIES: usize = 65536;
-const MAX_DEPTH: c_int = 32;
+const MAX_DEPTH: i32 = 32;
 // OleEntryType
 const STORAGE: u8 = 1;
 const STREAM: u8 = 2;
@@ -28,11 +28,11 @@ pub struct OleEntryInfo<'a> {
     /// "Storage/Stream"
     pub path: Option<&'a CStr>,
     /// OLE_ENTRY_STORAGE or OLE_ENTRY_STREAM
-    pub type_: c_int,
+    pub type_: i32,
     /// 0 for a storage
     pub size: u64,
     /// 0 at the top
-    pub depth: c_int,
+    pub depth: i32,
 }
 
 /// An error of the reader
@@ -48,7 +48,7 @@ struct DirEntry {
     start: u32,
     size: u64,
     clsid: [u8; 16],
-    depth: c_int,
+    depth: i32,
 }
 
 /// A compound file open for reading
@@ -79,8 +79,8 @@ fn u32le(p: &[u8]) -> u32 {
 }
 
 /// "damaged compound file: <what>"
-fn fail(what: &CStr) -> OleError {
-    io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("damaged compound file: %s"), what.to_bytes()))
+fn fail(what: &str) -> OleError {
+    io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("damaged compound file: %s"), what.as_bytes()))
 }
 
 /// A set of sector numbers, as the bit arrays of the C
@@ -239,7 +239,7 @@ impl OleReader {
         out
     }
 
-    fn walk(&mut self, child: u32, prefix: Option<CString>, depth: c_int, seen: &mut [bool]) {
+    fn walk(&mut self, child: u32, prefix: Option<CString>, depth: i32, seen: &mut [bool]) {
         if depth > MAX_DEPTH {
             return;
         }
@@ -259,7 +259,7 @@ impl OleReader {
         }
     }
 
-    fn entry(&self, i: c_uint) -> Option<&DirEntry> {
+    fn entry(&self, i: u32) -> Option<&DirEntry> {
         self.order.get(i as usize).map(|&k| &self.dir[k as usize])
     }
 
@@ -345,25 +345,25 @@ impl OleReader {
     }
 
     /// Its entries, storages and streams, the root left out
-    pub fn n_entries(&self) -> c_uint {
-        self.order.len() as c_uint
+    pub fn n_entries(&self) -> u32 {
+        self.order.len() as u32
     }
 
     /// Entry i in tree order
-    pub fn info(&self, i: c_uint) -> Option<OleEntryInfo<'_>> {
+    pub fn info(&self, i: u32) -> Option<OleEntryInfo<'_>> {
         let d = self.entry(i)?;
         Some(OleEntryInfo {
             name: &d.name,
             path: d.path.as_deref(),
-            type_: d.type_ as c_int,
+            type_: d.type_ as i32,
             size: if d.type_ == STREAM { d.size } else { 0 },
             depth: d.depth,
         })
     }
 
     /// The index of the entry at path ("Storage/Stream", ASCII case ignored)
-    pub fn index_of(&self, path: &[u8]) -> Option<c_uint> {
-        self.find(path).map(|i| i as c_uint)
+    pub fn index_of(&self, path: &[u8]) -> Option<u32> {
+        self.find(path).map(|i| i as u32)
     }
 
     /// Whether there is an entry at path
@@ -399,7 +399,7 @@ impl OleReader {
     }
 
     /// The bytes of stream i, when it holds at most max_size bytes
-    pub fn read_entry(&mut self, i: c_uint, max_size: usize) -> Result<Vec<u8>, OleError> {
+    pub fn read_entry(&mut self, i: u32, max_size: usize) -> Result<Vec<u8>, OleError> {
         let Some(d) = self.entry(i) else {
             return Err(io_error(IOErrorEnum::NotFound, tr("no such stream").as_bytes()));
         };
@@ -428,6 +428,6 @@ impl OleReader {
         let Some(i) = self.find(path) else {
             return Err(io_error(IOErrorEnum::NotFound, &glib::printf_s(&tr("no stream %s"), path)));
         };
-        self.read_entry(i as c_uint, max_size)
+        self.read_entry(i as u32, max_size)
     }
 }

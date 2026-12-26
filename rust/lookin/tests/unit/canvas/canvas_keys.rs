@@ -14,12 +14,13 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gdk::ffi::GdkModifierType;
 use gtk4::prelude::*;
+use lookin::canvas::canvas_doc::BlockKind;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_keys::canvas_keys_zoom_step;
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use std::ffi::c_uint;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -58,14 +59,14 @@ fn controller(t: &PageTest) -> gtk4::EventControllerKey {
     found
 }
 
-fn key(t: &PageTest, keyval: c_uint, state: GdkModifierType) -> bool {
+fn key(t: &PageTest, keyval: u32, state: GdkModifierType) -> bool {
     let state = gtk4::gdk::ModifierType::from_bits_truncate(state);
     let ret = controller(t).emit_by_name::<bool>("key-pressed", &[&keyval, &0u32, &state]);
     page_test_run(30);
     ret
 }
 
-fn release(t: &PageTest, keyval: c_uint) {
+fn release(t: &PageTest, keyval: u32) {
     controller(t).emit_by_name::<()>("key-released", &[&keyval, &0u32, &gtk4::gdk::ModifierType::empty()]);
 }
 
@@ -107,10 +108,10 @@ fn grab(w: &impl IsA<gtk4::Widget>) {
 fn open_page() -> PageTest {
     {
         let mut doc = CanvasDoc::new();
-        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
+        doc.add_shape(300, 100, 60, 60, ShapeKind::Ellipse);
         doc.add_text(100, 300, 200, "Hello");
-        let line = doc.add_shape(400, 300, 100, 100, CANVAS_SHAPE_LINE);
+        let line = doc.add_shape(400, 300, 100, 100, ShapeKind::Line);
         let pts =
             [CanvasPoint { x: 10.0, y: 10.0 }, CanvasPoint { x: 50.0, y: 80.0 }, CanvasPoint { x: 90.0, y: 20.0 }];
         line.points.extend_from_slice(&pts[..3]);
@@ -121,25 +122,25 @@ fn open_page() -> PageTest {
 fn zoom_step() {
     const SUPER: GdkModifierType = gdk::GDK_SUPER_MASK;
     let z = canvas_keys_zoom_step;
-    assert_eq!(z(GDK_KEY_equal as c_uint, CTRL), 1);
-    assert_eq!(z(gdk::GDK_KEY_plus as c_uint, CTRL | SHIFT), 1);
-    assert_eq!(z(gdk::GDK_KEY_KP_Add as c_uint, CTRL), 1);
-    assert_eq!(z(GDK_KEY_minus as c_uint, CTRL), -1);
-    assert_eq!(z(gdk::GDK_KEY_KP_Subtract as c_uint, CTRL), -1);
-    assert_eq!(z(GDK_KEY_minus as c_uint, CTRL | SHIFT), i32::MIN);
-    assert_eq!(z(GDK_KEY_0 as c_uint, CTRL), 0);
-    assert_eq!(z(gdk::GDK_KEY_KP_0 as c_uint, CTRL), 0);
-    assert_eq!(z(GDK_KEY_0 as c_uint, CTRL | SHIFT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as c_uint, 0), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as c_uint, CTRL | ALT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as c_uint, ALT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as c_uint, CTRL | SUPER), 1);
-    assert_eq!(z(gdk::GDK_KEY_1 as c_uint, CTRL), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, CTRL), 1);
+    assert_eq!(z(gdk::GDK_KEY_plus as u32, CTRL | SHIFT), 1);
+    assert_eq!(z(gdk::GDK_KEY_KP_Add as u32, CTRL), 1);
+    assert_eq!(z(GDK_KEY_minus as u32, CTRL), -1);
+    assert_eq!(z(gdk::GDK_KEY_KP_Subtract as u32, CTRL), -1);
+    assert_eq!(z(GDK_KEY_minus as u32, CTRL | SHIFT), i32::MIN);
+    assert_eq!(z(GDK_KEY_0 as u32, CTRL), 0);
+    assert_eq!(z(gdk::GDK_KEY_KP_0 as u32, CTRL), 0);
+    assert_eq!(z(GDK_KEY_0 as u32, CTRL | SHIFT), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, 0), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, CTRL | ALT), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, ALT), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, CTRL | SUPER), 1);
+    assert_eq!(z(gdk::GDK_KEY_1 as u32, CTRL), i32::MIN);
 }
 
 macro_rules! k {
     ($t:expr, $key:expr, $state:expr) => {
-        key($t, $key as c_uint, $state)
+        key($t, $key as u32, $state)
     };
 }
 
@@ -176,9 +177,9 @@ fn page_keys() {
     let before = cursor_name(view);
     assert!(k!(&t, GDK_KEY_space, 0));
     assert_eq!(cursor_name(view).as_deref(), Some("grab"));
-    release(&t, GDK_KEY_a as c_uint);
+    release(&t, GDK_KEY_a as u32);
     assert_eq!(cursor_name(view).as_deref(), Some("grab"));
-    release(&t, GDK_KEY_space as c_uint);
+    release(&t, GDK_KEY_space as u32);
     assert_eq!(cursor_name(view), before);
     assert!(!k!(&t, GDK_KEY_space, SHIFT));
     // Ctrl+A: every block
@@ -192,7 +193,7 @@ fn page_keys() {
     grab(p.surface());
     assert!(k!(&t, GDK_KEY_Return, CTRL));
     assert_eq!(n_items(&t), 5);
-    assert_eq!(item(&t, 4).borrow().kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(item(&t, 4).borrow().kind, BlockKind::Text);
     // Ctrl+Z: undone on the page; Ctrl+Shift+Z and Ctrl+Y: redone
     grab(p.surface());
     assert!(k!(&t, GDK_KEY_z, CTRL));
@@ -273,9 +274,9 @@ fn block_keys() {
     // Ctrl+Shift+K: locked, again: unlocked
     canvas_item_select(&rect);
     assert!(k!(&t, GDK_KEY_K, CTRL | SHIFT));
-    assert_ne!(rect.borrow().locked, 0);
+    assert!(rect.borrow().locked);
     assert!(k!(&t, GDK_KEY_k, CTRL | SHIFT));
-    assert_eq!(rect.borrow().locked, 0);
+    assert!(!rect.borrow().locked);
     assert!(!k!(&t, GDK_KEY_k, CTRL));
     // Ctrl+] one step up, Ctrl+Shift+] to the front, Ctrl+[ back
     canvas_page_selection_clear(p);
@@ -296,7 +297,7 @@ fn block_keys() {
     // Delete on a line with its middle point active: that point
     let mut line: Option<CanvasItemRef> = None;
     for i in 0..n_items(&t) {
-        if item(&t, i).borrow().shape_type == CANVAS_SHAPE_LINE && item(&t, i).borrow().kind == CANVAS_BLOCK_SHAPE {
+        if item(&t, i).borrow().shape_type == ShapeKind::Line && item(&t, i).borrow().kind == BlockKind::Shape {
             line = Some(item(&t, i));
         }
     }
@@ -313,7 +314,7 @@ fn block_keys() {
     // Return: edits the block (the text box typed in)
     let mut text: Option<CanvasItemRef> = None;
     for i in 0..n_items(&t) {
-        if item(&t, i).borrow().kind == CANVAS_BLOCK_TEXT {
+        if item(&t, i).borrow().kind == BlockKind::Text {
             text = Some(item(&t, i));
         }
     }
@@ -385,7 +386,7 @@ fn typing() {
     page_test_run(300);
     assert_eq!(n_items(&t), 5);
     let pic = item(&t, 4);
-    assert_eq!(pic.borrow().kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(pic.borrow().kind, BlockKind::Image);
     // Below the text box it was on
     assert_eq!(pic.borrow().x, 100);
     assert!(pic.borrow().y > 300 + 24);
@@ -436,8 +437,8 @@ fn more() {
     }
     let t = {
         let mut doc = CanvasDoc::new();
-        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
+        doc.add_shape(300, 100, 60, 60, ShapeKind::Ellipse);
         doc.add_text(100, 300, 200, "Hello");
         let tb = doc.add_table(400, 300, 2, 2);
         tb.set_cell(0, 0, "cell");
@@ -477,12 +478,12 @@ fn more() {
     assert!(k!(&t, GDK_KEY_v, CTRL));
     page_test_run(300);
     assert_eq!(n_items(&t), 5);
-    assert_eq!(item(&t, 4).borrow().kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(item(&t, 4).borrow().kind, BlockKind::Image);
     // Space on a block: the view moved by the pointer
     canvas_item_select(&rect);
     assert!(k!(&t, GDK_KEY_space, 0));
     assert_eq!(cursor_name(p.surface()).as_deref(), Some("grab"));
-    release(&t, GDK_KEY_space as c_uint);
+    release(&t, GDK_KEY_space as u32);
     // Ctrl+Alt+A, Ctrl+Alt+D, Ctrl+Alt+Enter: not the page's
     canvas_item_select(&rect);
     assert!(!k!(&t, GDK_KEY_a, CTRL | ALT));
@@ -498,7 +499,7 @@ fn more() {
     assert_eq!(rect.borrow().group, 0);
     grab(p.surface());
     assert!(!k!(&t, GDK_KEY_K, CTRL | SHIFT));
-    assert_eq!(rect.borrow().locked, 0);
+    assert!(!rect.borrow().locked);
     // The page focused with a block selected: Ctrl+C / X / D are not
     // taken
     canvas_page_selection_clear(p);
@@ -515,7 +516,7 @@ fn more() {
     grab(p.surface());
     assert!(k!(&t, GDK_KEY_KP_Enter, CTRL));
     assert_eq!(n_items(&t), 6);
-    assert_eq!(item(&t, 5).borrow().kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(item(&t, 5).borrow().kind, BlockKind::Text);
     assert_ne!(item(&t, 5).borrow().x, 33);
     p.pointer_in.set(false);
     // V: back to Select; a letter with the zoom button focused: not

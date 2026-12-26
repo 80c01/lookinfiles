@@ -4,32 +4,24 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmarks::{bookmarks_add_session, bookmarks_loaded};
 use crate::gettext::tr;
 use crate::glib::{self as g, basename, strip};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-use crate::workspace::session::{session_open_workspace, session_save_workspace};
+use crate::workspace::session::{session_open_workspace, session_save_workspace, WorkspaceError};
 use crate::workspace::session_store::{
     session_snapshot_new_id, session_snapshot_path, session_target_id, session_target_make,
 };
 use gtk4::prelude::*;
 
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
-/// The main window of the application
-fn app_window(app: App) -> Option<gtk4::Window> {
-    app.window.get()
-}
-
 /// Name of the bookmark to create; None when cancelled
-fn ask_name(app: App, initial: &str) -> Option<String> {
-    let dlg = AppDialog::new(Some(&tr_text("Save Workspace as Bookmark")), app_window(app).as_ref());
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&tr_text("_Save"), APP_RESPONSE_OK);
+fn ask_name(window: &Slot<gtk4::Window>, initial: &str) -> Option<String> {
+    let dlg = AppDialog::new(Some(&tr("Save Workspace as Bookmark")), window.get().as_ref());
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    let ok = dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
     ok.add_css_class("suggested-action");
     dlg.set_default_response(APP_RESPONSE_OK);
     dlg.set_width(480);
@@ -41,7 +33,7 @@ fn ask_name(app: App, initial: &str) -> Option<String> {
     bx.set_margin_end(16);
     dlg.content_area().append(&bx);
 
-    let label = gtk4::Label::new(Some(&tr_text("Name")));
+    let label = gtk4::Label::new(Some(&tr("Name")));
     label.set_xalign(0.0);
     label.add_css_class("dim-label");
     bx.append(&label);
@@ -49,7 +41,7 @@ fn ask_name(app: App, initial: &str) -> Option<String> {
     entry.set_text(initial);
     entry.set_activates_default(true);
     bx.append(&entry);
-    let hint = gtk4::Label::new(Some(&tr_text(
+    let hint = gtk4::Label::new(Some(&tr(
         "Keeps this workspace's folder, open editor tabs and panels. Opening the bookmark restores them in a new workspace.",
     )));
     hint.set_wrap(true);
@@ -82,28 +74,28 @@ pub fn session_bookmark_save(app: App) {
         .unwrap_or_default();
     if dir.is_empty() {
         bookmark_message(
-            app,
-            &tr_text("Save Workspace"),
-            &tr_text("This workspace has no folder to save."),
-            &tr_text("_Close"),
+            &app.window,
+            &tr("Save Workspace"),
+            &tr("This workspace has no folder to save."),
+            &tr("_Close"),
             None,
         );
         return;
     }
     let initial = String::from_utf8_lossy(basename(&dir)).into_owned();
-    let Some(name) = ask_name(app, &initial) else { return };
+    let Some(name) = ask_name(&app.window, &initial) else { return };
 
     let id = session_snapshot_new_id();
     let result = match (session_snapshot_path(&id), session_target_make(&id)) {
         (Some(path), Some(target)) => session_save_workspace(app, ws, &path).map(|()| target),
-        _ => Err(None),
+        _ => Err(WorkspaceError::Unknown),
     };
     match result {
         Ok(target) => bookmarks_add_session(app, name.as_bytes(), &target),
         Err(e) => {
-            let reason = e.map_or_else(|| tr_text("unknown error"), |e| e.message().to_string());
+            let reason = e.to_string();
             let msg = g::printf_strs(&tr("Could not save the workspace:\n%s"), &[reason.as_bytes()]);
-            bookmark_message(app, &tr_text("Save Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+            bookmark_message(&app.window, &tr("Save Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
         }
     }
 }
@@ -113,10 +105,10 @@ pub fn session_bookmark_save(app: App) {
 pub fn session_bookmark_open(app: App) {
     let target = app.session_open_target.take();
     let path = target.as_deref().and_then(session_target_id).and_then(session_snapshot_path);
-    let result = path.map_or(Err(None), |p| session_open_workspace(app, &p));
+    let result = path.map_or(Err(WorkspaceError::Unknown), |p| session_open_workspace(app, &p));
     if let Err(e) = result {
-        let reason = e.map_or_else(|| tr_text("unknown error"), |e| e.message().to_string());
+        let reason = e.to_string();
         let msg = g::printf_strs(&tr("Could not open this workspace:\n%s"), &[reason.as_bytes()]);
-        bookmark_message(app, &tr_text("Open Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+        bookmark_message(&app.window, &tr("Open Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
     }
 }

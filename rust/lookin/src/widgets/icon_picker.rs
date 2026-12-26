@@ -9,7 +9,6 @@ use crate::gtk_glue;
 use crate::theme::icons::glyph_image;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 const PER_ROW: i32 = 11;
@@ -18,18 +17,18 @@ const PER_ROW: i32 = 11;
 const STATE_KEY: &str = "icon-picker";
 
 /// A callback of the picker: the icon chosen
-pub type IconPickerCallback = Box<dyn Fn(&'static CStr)>;
+pub type IconPickerCallback = Box<dyn Fn(&'static str)>;
 
 /// The state of a picker, held by its grid
 struct PickerState {
     /// The active icon, one of the names given
-    icon: Cell<Option<&'static CStr>>,
+    icon: Cell<Option<&'static str>>,
     on_changed: Option<IconPickerCallback>,
 }
 
 /// A grid of a toggle button per icon (static glyph names), `selected`
 /// active (none when absent); on_changed runs when another icon is chosen
-pub fn new(icons: &[&'static CStr], selected: Option<&CStr>, on_changed: Option<IconPickerCallback>) -> gtk4::Grid {
+pub fn new(icons: &[&'static str], selected: Option<&str>, on_changed: Option<IconPickerCallback>) -> gtk4::Grid {
     gtk_glue::adopt();
     let grid = gtk4::Grid::new();
     grid.set_row_spacing(4);
@@ -40,7 +39,7 @@ pub fn new(icons: &[&'static CStr], selected: Option<&CStr>, on_changed: Option<
     let mut group: Option<gtk4::ToggleButton> = None;
     for (i, &icon) in icons.iter().enumerate() {
         let b = gtk4::ToggleButton::new();
-        b.set_child(Some(&glyph_image(Some(icon.to_bytes()))));
+        b.set_child(Some(&glyph_image(Some(icon.as_bytes()))));
         match &group {
             Some(g) => b.set_group(Some(g)),
             None => group = Some(b.clone()),
@@ -67,6 +66,6 @@ pub fn new(icons: &[&'static CStr], selected: Option<&CStr>, on_changed: Option<
 
 /// The chosen icon (one of the names given), None when none is active or
 /// picker is not a picker
-pub fn icon(picker: &impl IsA<gtk4::Widget>) -> Option<&'static CStr> {
+pub fn icon(picker: &impl IsA<gtk4::Widget>) -> Option<&'static str> {
     gtk_glue::rust_data::<_, PickerState>(picker.upcast_ref::<gtk4::Widget>(), STATE_KEY).and_then(|s| s.icon.get())
 }

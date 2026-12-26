@@ -19,14 +19,13 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::APP_EVENT_RUN_DEEP_SEARCH;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
 use lookin::diskuse::disk_usage_list::disk_usage_list_selected_name;
 use lookin::diskuse::disk_usage_tab::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -66,8 +65,8 @@ fn on_rebuilt(app: App) {
 
 fn on_search(app: App) {
     let r = app.deep_search_request.borrow().clone().expect("a request");
-    let exclude = r.exclude.as_ref().map_or("-", |e| e.to_str().unwrap());
-    let s = format!("[search {} exclude {exclude}]", r.folder.as_ref().unwrap().to_str().unwrap());
+    let exclude = r.exclude.as_ref().map_or("-", |e| e.as_str());
+    let s = format!("[search {} exclude {exclude}]", std::str::from_utf8(r.folder.as_ref().unwrap()).unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
@@ -86,9 +85,9 @@ fn write_file(dir: &Path, name: &str, size: usize) {
 fn world_new(viewer_hidden: bool) -> World {
     clear_calls();
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-    app_events_subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, Some(on_search));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::RunDeepSearch, Some(on_search));
     let win = new_window(app);
     win.set_default_size(1000, 700);
     let viewer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -174,8 +173,8 @@ fn wait_read(page: &Widget) {
 /// it once, at its first width; on a loaded machine a later layout can
 /// change the width after that, and the placement stays
 struct Placed {
-    pos: Cell<c_int>,
-    max: Cell<c_int>,
+    pos: Cell<i32>,
+    max: Cell<i32>,
 }
 
 fn watch_placed(paned: &gtk4::Paned, placed: &Rc<Placed>) {
@@ -202,7 +201,7 @@ fn column_view(page: &Widget) -> gtk4::ColumnView {
 }
 
 fn selected_name(view: &gtk4::ColumnView) -> Option<String> {
-    disk_usage_list_selected_name(&parent(view)).map(|s| s.into_string().unwrap())
+    disk_usage_list_selected_name(&parent(view)).map(|s| String::from_utf8(s).unwrap())
 }
 
 /// Select the row named name of the breakdown
@@ -236,7 +235,7 @@ fn show(app: App, path: &str) {
 }
 
 fn close_shown(app: App) -> bool {
-    disk_usage_tab_close_shown(app) != 0
+    disk_usage_tab_close_shown(app)
 }
 
 fn middle_release(tab: Option<Widget>) {

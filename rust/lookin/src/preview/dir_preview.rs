@@ -7,12 +7,12 @@
 
 use crate::core::app_types::App;
 use crate::core::app_types::PREVIEW_BYTES;
-use crate::core::app_types::{SORT_DATE, SORT_EXT, SORT_SIZE};
 use crate::core::file_types::file_kind_from_name;
-use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
+use crate::core::file_types::FileKind;
 use crate::core::profile;
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_list_entries};
+use crate::core::view_modes::SortMode;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::gettext::{ctr, ntr, tr};
 use crate::git::git_remote::git_remote_branch;
@@ -24,16 +24,13 @@ use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
-use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
+use crate::org::org_doc::OrgVisibility;
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
 use crate::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
 use crate::preview::dir_summary::{
     dir_summary_count_git, dir_summary_equal, dir_summary_format_age, dir_summary_git_letter, dir_summary_pad,
     dir_summary_strlen, DirSummary,
-};
-use crate::preview::dir_summary::{
-    DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME, DIR_SUMMARY_SORT_SIZE,
 };
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::OwnedDoc;
@@ -50,14 +47,14 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_long, c_uint, CStr};
+use std::ffi::c_long;
 use std::rc::Rc;
 
 /// Wait before reading: holding j/k through folders starts no work until the
 /// selection stops on one.
 const DIR_PREVIEW_DELAY_MS: u64 = 50;
 /// Table rows shown at most
-const DIR_PREVIEW_ROWS: c_uint = 200;
+const DIR_PREVIEW_ROWS: u32 = 200;
 /// Name column width in characters (longer names are cut with "…")
 const DIR_PREVIEW_NAME_MIN: c_long = 8;
 const DIR_PREVIEW_NAME_MAX: c_long = 40;
@@ -66,7 +63,7 @@ struct DirPreviewJob {
     name: Vec<u8>,
     full: Vec<u8>,
     show_hidden: bool,
-    sort: c_int,
+    sort: SortMode,
     /// filled by the worker thread
     summary: Option<DirSummary>,
     unreadable: bool,
@@ -97,15 +94,6 @@ struct SendJob(Box<DirPreviewJob>);
 // back: one thread at a time, nothing shared (as the GTask passed it)
 unsafe impl Send for SendJob {}
 
-fn summary_sort(sort_mode: c_int) -> c_int {
-    match sort_mode {
-        SORT_DATE => DIR_SUMMARY_SORT_DATE,
-        SORT_SIZE => DIR_SUMMARY_SORT_SIZE,
-        SORT_EXT => DIR_SUMMARY_SORT_EXT,
-        _ => DIR_SUMMARY_SORT_NAME,
-    }
-}
-
 /// dir joined with name (g_build_filename() of two parts)
 fn build_filename(dir: &[u8], name: &[u8]) -> Vec<u8> {
     let mut path = dir.to_vec();
@@ -119,7 +107,7 @@ fn build_filename(dir: &[u8], name: &[u8]) -> Vec<u8> {
 /// First PREVIEW_BYTES of the README (never the whole file), as valid UTF-8
 fn read_readme(job: &mut DirPreviewJob) {
     let readme = job.summary.as_ref().and_then(|s| s.readme.clone()).unwrap_or_default();
-    let path = build_filename(&job.full, readme.to_bytes());
+    let path = build_filename(&job.full, readme.as_bytes());
     let Some(mut f) = PreviewSource::open(&path, true, None) else { return }; // over SFTP when remote
     let mut buf = vec![0u8; PREVIEW_BYTES];
     let len = f.read(&mut buf);
@@ -130,20 +118,20 @@ fn read_readme(job: &mut DirPreviewJob) {
     // Parsed here: the pictures of a remote machine's README are copied off
     // the interface thread
     let truncated = job.readme_size > PREVIEW_BYTES as i64;
-    match file_kind_from_name(readme.to_bytes()) {
-        FILE_KIND_MARKDOWN => {
+    match file_kind_from_name(readme.as_bytes()) {
+        FileKind::Markdown => {
             job.readme_md =
-                Some(markdown_parse(&text, Some(&path), truncated, Some(readme.to_bytes()), job.readme_size, true));
+                Some(markdown_parse(&text, Some(&path), truncated, Some(readme.as_bytes()), job.readme_size, true));
         }
-        FILE_KIND_ORG => {
+        FileKind::Org => {
             let (md, lines) = org_render_parse(
                 &text,
                 Some(&path),
                 truncated,
-                Some(readme.to_bytes()),
+                Some(readme.as_bytes()),
                 job.readme_size,
                 None,
-                ORG_GLOBAL_SHOW_ALL,
+                OrgVisibility::ShowAll,
             );
             job.readme_md = Some(md);
             job.readme_lines = lines;
@@ -173,7 +161,7 @@ fn summary_of(job: &mut DirPreviewJob) -> &mut DirSummary {
     job.summary.get_or_insert_with(DirSummary::default)
 }
 
-/// A remote machine's folder listed over SFTP (vfs.rs). FALSE when it is not
+/// A remote machine's folder listed over SFTP (vfs.rs). false when it is not
 /// remote.
 fn remote_listing(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) -> bool {
     if !vfs_is_remote(&job.full) {
@@ -241,15 +229,15 @@ fn job_thread(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) {
 
 /// A value of a tag property, set as the property's own type
 enum Val<'a> {
-    Int(c_int),
+    Int(i32),
     Double(f64),
-    Str(&'a CStr),
+    Str(&'a str),
 }
 
 /// text_tag_create() of these properties (role values such as "@fg_strong"
 /// resolved and followed by text_tags)
-fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, props: &[(&CStr, Val)]) {
-    let props: Vec<(&CStr, TagVal)> = props
+fn tag_create(buffer: &gtk4::TextBuffer, name: &str, props: &[(&str, Val)]) {
+    let props: Vec<(&str, TagVal)> = props
         .iter()
         .map(|(n, v)| {
             (
@@ -266,13 +254,13 @@ fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, props: &[(&CStr, Val)]) {
 }
 
 /// Git status colours, as in the explorer tree: tag, palette role
-const GIT_TAGS: [(&CStr, &CStr); 6] = [
-    (c"dir_git_M", c"@git_modified"),
-    (c"dir_git_U", c"@git_added"),
-    (c"dir_git_A", c"@git_added"),
-    (c"dir_git_D", c"@git_deleted"),
-    (c"dir_git_R", c"@git_renamed"),
-    (c"dir_git_!", c"@git_conflict"),
+const GIT_TAGS: [(&str, &str); 6] = [
+    ("dir_git_M", "@git_modified"),
+    ("dir_git_U", "@git_added"),
+    ("dir_git_A", "@git_added"),
+    ("dir_git_D", "@git_deleted"),
+    ("dir_git_R", "@git_renamed"),
+    ("dir_git_!", "@git_conflict"),
 ];
 
 fn ensure_tags(buffer: &gtk4::TextBuffer) {
@@ -281,35 +269,35 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
     }
     tag_create(
         buffer,
-        c"dir_title",
+        "dir_title",
         &[
-            (c"weight", Val::Int(600)),
-            (c"scale", Val::Double(FONT_SCALE_TITLE)),
-            (c"foreground", Val::Str(c"@fg_strong")),
-            (c"pixels-below-lines", Val::Int(2)),
+            ("weight", Val::Int(600)),
+            ("scale", Val::Double(FONT_SCALE_TITLE)),
+            ("foreground", Val::Str("@fg_strong")),
+            ("pixels-below-lines", Val::Int(2)),
         ],
     );
-    tag_create(buffer, c"dir_dim", &[(c"foreground", Val::Str(c"@fg_subtle"))]);
+    tag_create(buffer, "dir_dim", &[("foreground", Val::Str("@fg_subtle"))]);
     tag_create(
         buffer,
-        c"dir_table",
-        &[(c"family", Val::Str(c"@font_code")), (c"wrap-mode", Val::Int(gtk4::ffi::GTK_WRAP_NONE))],
+        "dir_table",
+        &[("family", Val::Str("@font_code")), ("wrap-mode", Val::Int(gtk4::ffi::GTK_WRAP_NONE))],
     );
     buffer.create_tag(Some("dir_folder"), &[("weight", &600i32)]);
     tag_create(
         buffer,
-        c"dir_section",
+        "dir_section",
         &[
-            (c"weight", Val::Int(600)),
-            (c"foreground", Val::Str(c"@fg_strong")),
-            (c"paragraph-background", Val::Str(c"@bg_block")),
-            (c"pixels-above-lines", Val::Int(6)),
-            (c"pixels-below-lines", Val::Int(6)),
+            ("weight", Val::Int(600)),
+            ("foreground", Val::Str("@fg_strong")),
+            ("paragraph-background", Val::Str("@bg_block")),
+            ("pixels-above-lines", Val::Int(6)),
+            ("pixels-below-lines", Val::Int(6)),
         ],
     );
-    tag_create(buffer, c"dir_plain", &[(c"family", Val::Str(c"@font_code"))]);
+    tag_create(buffer, "dir_plain", &[("family", Val::Str("@font_code"))]);
     for (name, role) in GIT_TAGS {
-        tag_create(buffer, name, &[(c"foreground", Val::Str(role))]);
+        tag_create(buffer, name, &[("foreground", Val::Str(role))]);
     }
 }
 
@@ -336,14 +324,14 @@ fn insert_tagged(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, text: &[u8]
 }
 
 /// The file-type icon of name at it, in tag
-fn insert_file_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &CStr, is_dir: bool, tag: &CStr) {
-    text_insert_file_icon_at(buffer, it, name.to_bytes(), is_dir, tag.to_str().ok());
+fn insert_file_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &str, is_dir: bool, tag: &str) {
+    text_insert_file_icon_at(buffer, it, name.as_bytes(), is_dir, Some(tag));
 }
 
 /// "  <file-type icon> " in the table (folders get the folder glyph)
-fn insert_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &CStr, is_dir: bool) {
+fn insert_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &str, is_dir: bool) {
     insert_tagged(buffer, it, b"  ", "dir_table", None);
-    insert_file_icon(buffer, it, name, is_dir, c"dir_table");
+    insert_file_icon(buffer, it, name, is_dir, "dir_table");
 }
 
 /// "3 files · 1 folder · 48.2 kB · last change 2 h ago"
@@ -412,14 +400,14 @@ fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, jo
     let mut name_width = DIR_PREVIEW_NAME_MIN;
     let mut age_width: c_long = 0;
     for e in &all[..shown] {
-        name_width = name_width.max(dir_summary_strlen(e.name.to_bytes()) + if e.is_dir { 1 } else { 0 });
+        name_width = name_width.max(dir_summary_strlen(e.name.as_bytes()) + if e.is_dir { 1 } else { 0 });
         age_width = age_width.max(dir_summary_strlen(&dir_summary_format_age(e.mtime, now)));
     }
     name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
 
     let git = git_state_in(&app.ext);
     for e in &all[..shown] {
-        let mut label = e.name.to_bytes().to_vec();
+        let mut label = e.name.as_bytes().to_vec();
         if e.is_dir {
             label.push(b'/');
         }
@@ -432,7 +420,7 @@ fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, jo
         insert_tagged(buffer, it, &[b"  ", &size[..], b"  "].concat(), "dir_table", None);
         insert_tagged(buffer, it, &age, "dir_table", Some("dir_dim"));
         if let Some(git) = &git {
-            let path = build_filename(&job.full, e.name.to_bytes());
+            let path = build_filename(&job.full, e.name.as_bytes());
             if let Some(tag) = git_tag(dir_summary_git_letter(git.badge(&path))) {
                 let letter = [b' ', tag.as_bytes()[8]]; // "dir_git_X" -> " X"
                 insert_tagged(buffer, it, &letter, "dir_table", Some(tag));
@@ -446,35 +434,26 @@ fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, jo
     }
 }
 
-/// The buffer and view of the preview
-fn buffer_of(app: App) -> gtk4::TextBuffer {
-    app.buffer.get().expect("the preview's buffer")
-}
-
-fn view_of(app: App) -> gtk4::TextView {
-    app.text_view.get().and_downcast::<gtk4::TextView>().expect("the preview's text view")
-}
-
 /// Fill the buffer with the README alone (Markdown and Org rendered, other
 /// names as plain text); the overview is inserted above it afterwards.
 fn render_readme(app: App, job: &DirPreviewJob) {
     {
-        let buffer = buffer_of(app);
+        let buffer = app.preview_buffer();
         let Some(text) = &job.readme_text else {
             buffer.set_text("");
             return;
         };
         let truncated = job.readme_size > PREVIEW_BYTES as i64;
         // Not parsed: shown as plain text
-        let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.to_bytes());
-        let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FILE_KIND_TEXT };
+        let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.as_bytes());
+        let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FileKind::Text };
         match (kind, job.readme_md.as_deref()) {
-            (FILE_KIND_MARKDOWN, Some(md)) => {
+            (FileKind::Markdown, Some(md)) => {
                 ensure_markdown_tags(&buffer);
-                md_out_show(&buffer, Some(&view_of(app)), md);
+                md_out_show(&buffer, Some(&app.preview_view()), md);
             }
-            (FILE_KIND_ORG, Some(md)) => {
-                orgmode_show(&buffer, Some(&view_of(app)), md, &job.readme_lines);
+            (FileKind::Org, Some(md)) => {
+                orgmode_show(&buffer, Some(&app.preview_view()), md, &job.readme_lines);
             }
             _ => {
                 buffer.set_text("");
@@ -504,7 +483,7 @@ fn dir_cache_lookup(key: &[u8]) -> Option<Rc<DirPreviewJob>> {
 }
 
 fn dir_cache_key(job: &DirPreviewJob) -> Vec<u8> {
-    let mut key = format!("{}:{}:", job.show_hidden as c_int, job.sort).into_bytes();
+    let mut key = format!("{}:{}:", job.show_hidden as i32, job.sort as i32).into_bytes();
     key.extend_from_slice(&job.full);
     key
 }
@@ -554,16 +533,16 @@ fn folder_buttons(view: &gtk4::TextView) -> Option<(gtk4::Box, Rc<RefCell<Option
 }
 
 fn folder_button(
-    icon: &CStr,
-    text: &CStr,
-    tooltip: &CStr,
+    icon: &str,
+    text: &str,
+    tooltip: &str,
     folder: &Rc<RefCell<Option<Vec<u8>>>>,
     open: fn(App, &[u8]),
     app: App,
 ) -> gtk4::Button {
     let button = gtk4::Button::new();
     icon_button_content(&button, icon, Some(text));
-    button.set_tooltip_text(tooltip.to_str().ok());
+    button.set_tooltip_text(Some(tooltip));
     button.add_css_class("dir-tool");
     button.set_focusable(false);
     let folder = folder.clone();
@@ -584,15 +563,15 @@ fn hide_on_change(buffer: &gtk4::TextBuffer, bx: &gtk4::Box) {
 }
 
 /// Put the Search and Disk Usage buttons over content (the preview's text
-/// area, after app->text_view is set): framed buttons in the top right
+/// area, after app.text_view is set): framed buttons in the top right
 /// corner, shown while a folder overview is the text shown; returns the
 /// overlay to put in place of content
 pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
-    theme_add_css_str(c".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }");
+    theme_add_css_str(".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }");
     let folder = Rc::new(RefCell::new(None));
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     bx.append(&folder_button(
-        c"edit-find",
+        "edit-find",
         &ctr("action", "Search"),
         &tr("Search in This Folder (Shift+F)"),
         &folder,
@@ -600,7 +579,7 @@ pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
         app,
     ));
     bx.append(&folder_button(
-        c"drive-harddisk",
+        "drive-harddisk",
         &tr("Disk Usage"),
         &tr("Disk Usage of This Folder (Shift+S)"),
         &folder,
@@ -613,7 +592,7 @@ pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
     bx.set_margin_end(20); // clear of the overlay scrollbar
     bx.set_visible(false);
     if app.text_view.is_set() {
-        let view = view_of(app);
+        let view = app.preview_view();
         BUTTONS.with(|b| b.borrow_mut().push(FolderButtons { view: view.downgrade(), bx: bx.downgrade(), folder }));
         hide_on_change(&view.buffer(), &bx);
         view.connect_buffer_notify(glib::clone!(
@@ -683,7 +662,7 @@ fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
 }
 
 fn render_job(app: App, job: &DirPreviewJob) {
-    let (buffer, view) = (buffer_of(app), view_of(app));
+    let (buffer, view) = (app.preview_buffer(), app.preview_view());
     let full = &job.full[..];
     viewer_language(Some(&buffer), None, None);
     if let Some(mail) = &job.mail {
@@ -732,8 +711,8 @@ fn render_job(app: App, job: &DirPreviewJob) {
     if job.readme_text.is_some() {
         insert_tagged(&buffer, &mut it, b"\n", "dir_section", None);
         let readme = s.readme.clone().unwrap_or_default();
-        insert_file_icon(&buffer, &mut it, &readme, false, c"dir_section");
-        insert_tagged(&buffer, &mut it, &[readme.to_bytes(), b"\n"].concat(), "dir_section", None);
+        insert_file_icon(&buffer, &mut it, &readme, false, "dir_section");
+        insert_tagged(&buffer, &mut it, &[readme.as_bytes(), b"\n"].concat(), "dir_section", None);
     }
 
     if !job.unreadable {
@@ -768,8 +747,8 @@ fn job_start(app: App, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
     });
 }
 
-/// Show the overview of directory full (display name name) in app->buffer.
-/// Cancels the current preview task and replaces app->preview_cancellable.
+/// Show the overview of directory full (display name name) in app.buffer.
+/// Cancels the current preview task and replaces app.preview_cancellable.
 pub fn dir_preview_show(app: App, name: &[u8], full: &[u8]) {
     if let Some(old) = app.preview_cancellable.take() {
         old.cancel();
@@ -781,7 +760,7 @@ pub fn dir_preview_show(app: App, name: &[u8], full: &[u8]) {
         name: name.to_vec(),
         full: full.to_vec(),
         show_hidden: app.show_hidden.get(),
-        sort: summary_sort(app.sort_mode.get()),
+        sort: app.sort_mode.get(),
         summary: None,
         unreadable: false,
         branch: None,

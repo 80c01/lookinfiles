@@ -13,12 +13,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    app_emit, app_layout_held, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_held};
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::explorer::nav_keys::{self, nav_keys_lookup, NAV_STYLE_EMACS};
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::panels::nav_style;
 use gtk4 as gtk;
@@ -26,29 +29,31 @@ use gtk4::gdk;
 use gtk4::glib::{self, translate::IntoGlib, Propagation};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 const NAV_MARK: &str = "lookin-nav-keys";
 const FOCUS_MARK: &str = "lookin-focus-target";
 const EDITOR_TABS_GROUP: &str = "editor-tabs";
 /// Group name of the terminal notebooks (their tabs move between them only)
-pub const TERM_TABS_GROUP: &std::ffi::CStr = c"term-tabs";
+pub const TERM_TABS_GROUP: &str = "term-tabs";
 const WINDOW_KEY: &str = "lookin-focus-route";
 const LIST_SEARCH_KEY: &str = "lookin-list-search";
 const HISTORY_LEN: usize = 8;
 
-/// FocusArea
-pub const FOCUS_AREA_NONE: c_int = 0;
-pub const FOCUS_AREA_EXPLORER: c_int = 1;
-pub const FOCUS_AREA_PREVIEW: c_int = 2;
-pub const FOCUS_AREA_PAGE: c_int = 3;
-pub const FOCUS_AREA_EDITOR: c_int = 4;
+/// A part of the window that takes the focus
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FocusArea {
+    None,
+    Explorer,
+    Preview,
+    Page,
+    Editor,
+}
 
 /// Where the focus is (get())
 pub struct Focus {
     /// FOCUS_AREA_*
-    pub area: c_int,
+    pub area: FocusArea,
     pub focus: Option<gtk::Widget>,
     pub notebook: Option<gtk::Notebook>,
     pub page: Option<gtk::Widget>,
@@ -60,56 +65,32 @@ pub struct Focus {
 
 impl Default for Focus {
     fn default() -> Self {
-        Focus { area: FOCUS_AREA_NONE, focus: None, notebook: None, page: None, tab: None, nav_keys: false }
+        Focus { area: FocusArea::None, focus: None, notebook: None, page: None, tab: None, nav_keys: false }
     }
 }
 
 // --- The application state
 
-fn app_window(app: App) -> Option<gtk::Window> {
-    app.window.get()
-}
-
-fn app_tree_view(app: App) -> Option<gtk::Widget> {
-    app.tree_view.get()
-}
-
-fn app_text_view(app: App) -> Option<gtk::Widget> {
-    app.text_view.get()
-}
-
-fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 /// The editor view of an editor tab
 fn tab_view(tab: &Tab) -> Option<gtk::Widget> {
-    tab.view.get()
+    tab.view.widget()
 }
 
-fn set_nav_prefix(app: App, prefix: c_int) {
+fn set_nav_prefix(app: App, prefix: NavPrefix) {
     app.nav_prefix.set(prefix)
 }
 
-fn nav_prefix(app: App) -> c_int {
-    app.nav_prefix.get()
-}
-
-fn recenter_step(app: App) -> c_int {
-    app.nav_recenter_step.get()
-}
-
-fn set_recenter_step(app: App, step: c_int) {
+fn set_recenter_step(app: App, step: i32) {
     app.nav_recenter_step.set(step)
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event)
 }
 
 /// A workspace switch or a held layout: the focus moves on its own
 fn layout_busy(app: App) -> bool {
-    app.switching_ws.get() || app_layout_held(app) != 0
+    app.switching_ws.get() || app_layout_held(app)
 }
 
 /// The editor tab shown in page
@@ -140,7 +121,7 @@ fn in_group(nb: &gtk::Notebook, group: &str) -> bool {
 }
 
 fn is_terminal_notebook(w: &gtk::Widget) -> bool {
-    w.downcast_ref::<gtk::Notebook>().is_some_and(|nb| in_group(nb, TERM_TABS_GROUP.to_str().unwrap_or_default()))
+    w.downcast_ref::<gtk::Notebook>().is_some_and(|nb| in_group(nb, TERM_TABS_GROUP))
 }
 
 fn is_list(w: &gtk::Widget) -> bool {
@@ -179,7 +160,7 @@ fn current_page(nb: &gtk::Notebook) -> Option<gtk::Widget> {
 }
 
 fn window_focus(app: App) -> Option<gtk::Widget> {
-    app_window(app).and_then(|w| GtkWindowExt::focus(&w))
+    app.window.get().and_then(|w| GtkWindowExt::focus(&w))
 }
 
 fn classify_page(app: App, info: &mut Focus, nb: gtk::Notebook, page: Option<gtk::Widget>) {
@@ -190,11 +171,11 @@ fn classify_page(app: App, info: &mut Focus, nb: gtk::Notebook, page: Option<gtk
     };
     info.tab = page_tab(app, &page);
     info.area = if info.tab.is_some() {
-        FOCUS_AREA_EDITOR
-    } else if app_text_view(app).is_some_and(|t| t.is_ancestor(&page)) {
-        FOCUS_AREA_PREVIEW
+        FocusArea::Editor
+    } else if app.text_view.widget().is_some_and(|t| t.is_ancestor(&page)) {
+        FocusArea::Preview
     } else {
-        FOCUS_AREA_PAGE
+        FocusArea::Page
     };
 }
 
@@ -202,19 +183,19 @@ fn classify_page(app: App, info: &mut Focus, nb: gtk::Notebook, page: Option<gtk
 /// current page
 pub fn get(app: App) -> Focus {
     let mut info = Focus::default();
-    let Some(window) = app_window(app) else {
+    let Some(window) = app.window.get() else {
         return info;
     };
     let focus = GtkWindowExt::focus(&window);
     info.focus = focus.clone();
-    let tree_view = app_tree_view(app);
+    let tree_view = app.tree_view.get();
     let mut w = focus;
     while let Some(cur) = w {
         if has_nav_mark(&cur) {
             info.nav_keys = true;
         }
         if tree_view.as_ref() == Some(&cur) {
-            info.area = FOCUS_AREA_EXPLORER;
+            info.area = FocusArea::Explorer;
             return info;
         }
         if is_terminal_notebook(&cur) {
@@ -317,7 +298,7 @@ pub fn focus_page(app: App, page: &gtk::Widget) {
     let tab = page_tab(app, page);
     let target = if let Some(tab) = &tab {
         tab_view(tab)
-    } else if let Some(text) = app_text_view(app).filter(|t| t.is_ancestor(page)) {
+    } else if let Some(text) = app.text_view.widget().filter(|t| t.is_ancestor(page)) {
         Some(text)
     } else {
         find_marked(page)
@@ -340,7 +321,7 @@ pub fn focus_page(app: App, page: &gtk::Widget) {
 
 /// Next (step 1) / previous (-1) visible page of nb, wrapping around; with
 /// focus, the focus goes into the new page. False when there is no other page.
-pub fn step_tab(app: App, nb: &gtk::Notebook, step: c_int, focus: bool) -> bool {
+pub fn step_tab(app: App, nb: &gtk::Notebook, step: i32, focus: bool) -> bool {
     let n = nb.n_pages() as i64;
     let Some(cur) = nb.current_page() else {
         return false;
@@ -364,15 +345,15 @@ pub fn step_tab(app: App, nb: &gtk::Notebook, step: c_int, focus: bool) -> bool 
     false
 }
 
-fn is_tab_notebook(app: App, w: &gtk::Widget) -> Option<gtk::Notebook> {
+fn is_tab_notebook(notebook: &Slot<gtk4::Notebook>, w: &gtk::Widget) -> Option<gtk::Notebook> {
     let nb = w.downcast_ref::<gtk::Notebook>()?;
-    (app_notebook(app).as_ref() == Some(nb) || in_group(nb, EDITOR_TABS_GROUP)).then(|| nb.clone())
+    (notebook.get().as_ref() == Some(nb) || in_group(nb, EDITOR_TABS_GROUP)).then(|| nb.clone())
 }
 
 /// After a click on a tab, GTK leaves the focus on the notebook: give it to
 /// the page, where the keys of its mode work
 fn redirect_idle(app: App) {
-    if let Some(nb) = window_focus(app).and_then(|f| is_tab_notebook(app, &f)) {
+    if let Some(nb) = window_focus(app).and_then(|f| is_tab_notebook(&app.notebook, &f)) {
         if let Some(page) = current_page(&nb) {
             focus_page(app, &page);
         }
@@ -389,8 +370,8 @@ struct WindowFocus {
     back: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
 }
 
-fn window_state(app: App) -> Option<Rc<WindowFocus>> {
-    let window = app_window(app)?;
+fn window_state(window: &Slot<gtk::Window>) -> Option<Rc<WindowFocus>> {
+    let window = window.get()?;
     if let Some(s) = rust_data::<_, WindowFocus>(&window, WINDOW_KEY) {
         return Some(s);
     }
@@ -406,8 +387,8 @@ fn history_at(state: &WindowFocus, i: usize) -> Option<gtk::Widget> {
 
 /// The pane a focused widget stands for: the explorer list, a notebook page
 /// (its tab bar too), else the widget itself (terminal pane...)
-fn pane_of(app: App, focus: &gtk::Widget) -> Option<gtk::Widget> {
-    let tree_view = app_tree_view(app);
+fn pane_of(tree_view: &Slot<gtk::Widget>, focus: &gtk::Widget) -> Option<gtk::Widget> {
+    let tree_view = tree_view.get();
     let mut w = Some(focus.clone());
     while let Some(cur) = w {
         if tree_view.as_ref() == Some(&cur) {
@@ -424,8 +405,8 @@ fn pane_of(app: App, focus: &gtk::Widget) -> Option<gtk::Widget> {
     Some(focus.clone())
 }
 
-fn history_push(app: App, pane: Option<gtk::Widget>) {
-    let (Some(state), Some(pane)) = (window_state(app), pane) else {
+fn history_push(window: &Slot<gtk::Window>, pane: Option<gtk::Widget>) {
+    let (Some(state), Some(pane)) = (window_state(window), pane) else {
         return;
     };
     let old: Vec<gtk::Widget> = state.history.borrow().iter().filter_map(|r| r.upgrade()).collect();
@@ -459,8 +440,8 @@ fn within_closed(w: &gtk::Widget, closed: usize) -> bool {
 }
 
 /// The pane is still in the window and shown (a page: its notebook is)
-fn pane_usable(app: App, pane: &gtk::Widget) -> bool {
-    let Some(window) = app_window(app) else {
+fn pane_usable(window: &Slot<gtk::Window>, pane: &gtk::Widget) -> bool {
+    let Some(window) = window.get() else {
         return false;
     };
     if !pane.root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == window.upcast_ref::<gtk::Widget>()) {
@@ -473,7 +454,7 @@ fn pane_usable(app: App, pane: &gtk::Widget) -> bool {
 }
 
 fn focus_pane(app: App, pane: &gtk::Widget) -> bool {
-    if !pane_usable(app, pane) {
+    if !pane_usable(&app.window, pane) {
         return false;
     }
     if let Some(nb) = notebook_of_page(pane) {
@@ -487,7 +468,7 @@ fn focus_pane(app: App, pane: &gtk::Widget) -> bool {
 /// Focus the most recent pane still shown that is not leaving (nor inside
 /// it); leaving: an address, 0 for none
 fn focus_recent(app: App, leaving: usize) -> bool {
-    let Some(state) = window_state(app) else {
+    let Some(state) = window_state(&app.window) else {
         return false;
     };
     // The history is read again at each step: focusing a pane records it
@@ -505,13 +486,13 @@ fn focus_recent(app: App, leaving: usize) -> bool {
 /// Before closing page that holds the focus: the pane focused before it,
 /// else None
 pub fn return_target(app: App, page: &gtk::Widget) -> Option<gtk::Widget> {
-    app_window(app)?;
+    app.window.get()?;
     let info = get(app);
     let within = info.page.as_ref() == Some(page) || info.focus.as_ref().is_some_and(|f| f.is_ancestor(page));
     if !within {
         return None;
     }
-    let state = window_state(app)?;
+    let state = window_state(&app.window)?;
     for i in 0..HISTORY_LEN {
         if let Some(pane) = history_at(&state, i) {
             if pane != *page && !pane.is_ancestor(page) {
@@ -526,7 +507,7 @@ fn return_to(app: App, target: Option<gtk::Widget>, closed: usize) {
     let Some(target) = target else {
         return;
     };
-    if app_window(app).is_some() && (addr(&target) == closed || !focus_pane(app, &target)) {
+    if app.window.get().is_some() && (addr(&target) == closed || !focus_pane(app, &target)) {
         focus_recent(app, closed);
     }
 }
@@ -538,20 +519,20 @@ pub fn return_focus(app: App, target: Option<gtk::Widget>, closed: &impl IsA<gtk
 }
 
 /// While held (calls nest), focus changes are not recorded
-pub fn hold_history(app: App, hold: bool) {
-    if let Some(state) = window_state(app) {
+pub fn hold_history(window: &Slot<gtk::Window>, hold: bool) {
+    if let Some(state) = window_state(window) {
         let n = state.hold.get();
         state.hold.set(if hold { n + 1 } else { (n - 1).max(0) });
     }
 }
 
-fn history_held(app: App) -> bool {
-    window_state(app).is_some_and(|s| s.hold.get() > 0)
+fn history_held(window: &Slot<gtk::Window>) -> bool {
+    window_state(window).is_some_and(|s| s.hold.get() > 0)
 }
 
 /// The focused widget went away (its tab closed...): back to the last pane
 fn lost_focus_idle(app: App) {
-    if app_window(app).is_some() && window_focus(app).is_none() && !layout_busy(app) {
+    if app.window.get().is_some() && window_focus(app).is_none() && !layout_busy(app) {
         focus_recent(app, 0);
     }
 }
@@ -559,11 +540,11 @@ fn lost_focus_idle(app: App) {
 // --- Escape in the Preview page: back to the widget that sent the focus there
 
 fn preview_page(app: App) -> Option<gtk::Widget> {
-    app_notebook(app).and_then(|nb| nb.nth_page(Some(0)))
+    app.notebook.get().and_then(|nb| nb.nth_page(Some(0)))
 }
 
-fn set_back(app: App, from: Option<&gtk::Widget>) {
-    if let Some(state) = window_state(app) {
+fn set_back(window: &Slot<gtk::Window>, from: Option<&gtk::Widget>) {
+    if let Some(state) = window_state(window) {
         *state.back.borrow_mut() = from.map(|f| f.downgrade());
     }
 }
@@ -571,28 +552,28 @@ fn set_back(app: App, from: Option<&gtk::Widget>) {
 /// Show the Preview page in front and focus it; Escape there gives the
 /// focus back to from, until the focus leaves the Preview page
 pub fn preview_from(app: App, from: Option<&gtk::Widget>) {
-    let (Some(nb), Some(page)) = (app_notebook(app), preview_page(app)) else {
+    let (Some(nb), Some(page)) = (app.notebook.get(), preview_page(app)) else {
         return;
     };
     nb.set_current_page(Some(0));
     focus_page(app, &page);
-    set_back(app, from.filter(|f| !f.is_ancestor(&page)));
+    set_back(&app.window, from.filter(|f| !f.is_ancestor(&page)));
 }
 
 /// Escape in the Preview page: the focus back to the widget given to
 /// preview_from(). False when there is none (or it is gone).
 pub fn preview_back(app: App) -> bool {
-    let Some(state) = window_state(app) else {
+    let Some(state) = window_state(&app.window) else {
         return false;
     };
     let from = state.back.borrow_mut().take().and_then(|r| r.upgrade());
     let Some(from) = from else {
         return false;
     };
-    let Some(pane) = pane_of(app, &from) else {
+    let Some(pane) = pane_of(&app.tree_view, &from) else {
         return false;
     };
-    if !pane_usable(app, &pane) {
+    if !pane_usable(&app.window, &pane) {
         return false;
     }
     if let Some(nb) = notebook_of_page(&pane) {
@@ -604,22 +585,22 @@ pub fn preview_back(app: App) -> bool {
 /// The focus moved: drop the prefix key, move the focus from a notebook's
 /// tab bar into its current page, record the pane
 pub fn focus_changed(app: App) {
-    set_nav_prefix(app, nav_keys::PREFIX_NONE);
+    set_nav_prefix(app, NavPrefix::None);
     set_recenter_step(app, 0);
     match window_focus(app) {
         None => {
             glib::idle_add_local_once(move || lost_focus_idle(app));
         }
-        Some(focus) if is_tab_notebook(app, &focus).is_some() => {
+        Some(focus) if is_tab_notebook(&app.notebook, &focus).is_some() => {
             glib::idle_add_local_once(move || redirect_idle(app));
         }
         Some(focus) => {
-            if !history_held(app) {
-                let pane = pane_of(app, &focus);
+            if !history_held(&app.window) {
+                let pane = pane_of(&app.tree_view, &focus);
                 let left_preview = pane != preview_page(app);
-                history_push(app, pane);
+                history_push(&app.window, pane);
                 if left_preview {
-                    set_back(app, None); // left the preview: Escape no longer goes back
+                    set_back(&app.window, None); // left the preview: Escape no longer goes back
                 }
             }
         }
@@ -627,15 +608,15 @@ pub fn focus_changed(app: App) {
 }
 
 /// A panel or tab key typed in widget
-pub fn panel_action(app: App, widget: Option<&gtk::Widget>, action: c_int) {
+pub fn panel_action(app: App, widget: Option<&gtk::Widget>, action: NavAction) {
     match action {
-        nav_keys::PANEL_NEXT => emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav_keys::PANEL_PREV => emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav_keys::TAB_CLOSE => emit(app, APP_EVENT_CLOSE_TAB),
-        nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {
+        NavAction::PanelNext => emit(app, AppEvent::FocusNextPanel),
+        NavAction::PanelPrev => emit(app, AppEvent::FocusPrevPanel),
+        NavAction::TabClose => emit(app, AppEvent::CloseTab),
+        NavAction::TabNext | NavAction::TabPrev => {
             let nb = widget.and_then(|w| w.ancestor(gtk::Notebook::static_type())).and_then(|w| w.downcast().ok());
             if let Some(nb) = nb {
-                step_tab(app, &nb, if action == nav_keys::TAB_NEXT { 1 } else { -1 }, true);
+                step_tab(app, &nb, if action == NavAction::TabNext { 1 } else { -1 }, true);
             }
         }
         _ => {}
@@ -668,15 +649,16 @@ fn add_keys(
 
 fn notebook_key(app: App, ctrl: &gtk::EventControllerKey, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     // Editor tabs, the preview and terminals have their own keys
-    if get(app).area != FOCUS_AREA_PAGE {
+    if get(app).area != FocusArea::Page {
         return false;
     }
-    let mut next = nav_keys::PREFIX_NONE;
-    let action = nav_keys_lookup(nav_style(app), nav_prefix(app), keyval.into_glib(), state.bits(), Some(&mut next));
+    let mut next = NavPrefix::None;
+    let action =
+        nav_keys_lookup(nav_style(app), app.nav_prefix.get(), keyval.into_glib(), state.bits(), Some(&mut next));
     set_nav_prefix(app, next);
     match action {
-        nav_keys::PENDING => true,
-        nav_keys::PANEL_NEXT | nav_keys::PANEL_PREV | nav_keys::TAB_CLOSE | nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {
+        NavAction::Pending => true,
+        NavAction::PanelNext | NavAction::PanelPrev | NavAction::TabClose | NavAction::TabNext | NavAction::TabPrev => {
             panel_action(app, ctrl.widget().as_ref(), action);
             true
         }
@@ -753,10 +735,11 @@ fn list_key(
     keyval: gdk::Key,
     state: gdk::ModifierType,
 ) -> bool {
-    let mut next = nav_keys::PREFIX_NONE;
-    let action = nav_keys_lookup(nav_style(app), nav_prefix(app), keyval.into_glib(), state.bits(), Some(&mut next));
+    let mut next = NavPrefix::None;
+    let action =
+        nav_keys_lookup(nav_style(app), app.nav_prefix.get(), keyval.into_glib(), state.bits(), Some(&mut next));
     set_nav_prefix(app, next);
-    if action != nav_keys::RECENTER && action != nav_keys::PENDING && !is_modifier_key(keyval) {
+    if action != NavAction::Recenter && action != NavAction::Pending && !is_modifier_key(keyval) {
         set_recenter_step(app, 0);
     }
 
@@ -764,32 +747,32 @@ fn list_key(
     let cur = selection.selected();
     let none = cur == gtk::INVALID_LIST_POSITION || cur >= n;
     match action {
-        nav_keys::NONE | nav_keys::FORWARD | nav_keys::BACKWARD => false, // Enter activates, Left / Right are the list's
-        nav_keys::DOWN => {
+        NavAction::None | NavAction::Forward | NavAction::Backward => false, // Enter activates, Left / Right are the list's
+        NavAction::Down => {
             if n > 0 {
                 list_select(list, selection, if none { 0 } else { (cur + 1).min(n - 1) });
             }
             true
         }
-        nav_keys::UP => {
+        NavAction::Up => {
             if n > 0 {
                 list_select(list, selection, if none || cur == 0 { 0 } else { cur - 1 });
             }
             true
         }
-        nav_keys::FIRST => {
+        NavAction::First => {
             if n > 0 {
                 list_select(list, selection, 0);
             }
             true
         }
-        nav_keys::LAST => {
+        NavAction::Last => {
             if n > 0 {
                 list_select(list, selection, n - 1);
             }
             true
         }
-        nav_keys::PAGE_DOWN => {
+        NavAction::PageDown => {
             if n > 0 {
                 list_select(
                     list,
@@ -799,17 +782,17 @@ fn list_key(
             }
             true
         }
-        nav_keys::PAGE_UP => {
+        NavAction::PageUp => {
             let rows = list_page_rows(list, n);
             if n > 0 {
                 list_select(list, selection, if none || cur < rows { 0 } else { cur - rows });
             }
             true
         }
-        nav_keys::CENTER | nav_keys::TOP | nav_keys::BOTTOM => {
+        NavAction::Center | NavAction::Top | NavAction::Bottom => {
             let align = match action {
-                nav_keys::CENTER => 0.5,
-                nav_keys::TOP => 0.0,
+                NavAction::Center => 0.5,
+                NavAction::Top => 0.0,
                 _ => 1.0,
             };
             if !none {
@@ -817,20 +800,20 @@ fn list_key(
             }
             true
         }
-        nav_keys::RECENTER => {
+        NavAction::Recenter => {
             const ALIGN: [f64; 3] = [0.5, 0.0, 1.0];
-            let step = recenter_step(app);
+            let step = app.nav_recenter_step.get();
             if !none {
                 list_scroll(list, cur, n, ALIGN[(step % 3) as usize]);
             }
             set_recenter_step(app, (step + 1) % 3);
             true
         }
-        nav_keys::PANEL_NEXT | nav_keys::PANEL_PREV | nav_keys::TAB_CLOSE | nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {
+        NavAction::PanelNext | NavAction::PanelPrev | NavAction::TabClose | NavAction::TabNext | NavAction::TabPrev => {
             panel_action(app, Some(list), action);
             true
         }
-        nav_keys::SEARCH | nav_keys::SEARCH_BACKWARD => {
+        NavAction::Search | NavAction::SearchBackward => {
             if let Some(entry) = search_entry(list).filter(|e| e.get_visible()) {
                 entry.grab_focus();
                 if let Some(ed) = entry.dynamic_cast_ref::<gtk::Editable>() {
@@ -884,7 +867,7 @@ fn list_filter_key(
     let cancel = (mods.is_empty() && keyval == gdk::Key::Escape)
         || (mods == gdk::ModifierType::CONTROL_MASK
             && keyval.to_lower() == gdk::Key::g
-            && nav_style(app) == NAV_STYLE_EMACS);
+            && nav_style(app) == NavStyle::Emacs);
     if cancel {
         if !text_empty(entry) {
             if let Some(ed) = entry.dynamic_cast_ref::<gtk::Editable>() {

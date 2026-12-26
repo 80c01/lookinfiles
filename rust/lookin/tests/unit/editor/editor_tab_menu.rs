@@ -24,8 +24,8 @@ use gtk4::{
 };
 use lookin::core::app_types::{App, Tab};
 use lookin::core::vfs::{vfs_mount, SshTarget};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_close_tab;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_modes::editor_modes_init_tab;
 use lookin::editor::editor_notebooks::{move_page, page_set_movable};
 use lookin::editor::editor_tab_menu::{
@@ -36,7 +36,6 @@ use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use lookin::widgets::{diff_gutter, minimap};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -105,7 +104,7 @@ fn append(nb: &Notebook, child: &impl IsA<Widget>, label: Option<&Label>) {
     nb.append_page(child, label);
 }
 
-fn world_new(in_repo: bool, mode: c_int) -> World {
+fn world_new(in_repo: bool, mode: EditorMode) -> World {
     let dir = tmp_dir("tab-menu-XXXXXX");
     std::fs::create_dir_all(dir.join("repo").join(".git")).expect("made");
     let in_repo_path = dir.join("repo").join("main.c").to_string_lossy().into_owned();
@@ -141,7 +140,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
     t.view_insert.set(Some(&b.create_mark(None, &b.start_iter(), false)));
     t.view_bound.set(Some(&b.create_mark(None, &b.start_iter(), false)));
     let view = TextView::with_buffer(&b);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     diff_gutter::attach(&view, true);
     let label = label_new("tab");
     t.tab_label.set(Some(label.upcast_ref()));
@@ -150,7 +149,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
     page.append(&view);
     append(&ed_nb, &page, Some(&label));
     t.container.set(Some(page.upcast_ref()));
-    t.nb.set(Some(ed_nb.upcast_ref()));
+    t.nb.set(Some(&ed_nb));
     list_set(&app.editors, std::slice::from_ref(&t));
     win.set_child(Some(&root));
     win.present();
@@ -310,7 +309,7 @@ fn tab_menu_items() {
     if no_display() {
         return;
     }
-    let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
+    let mut w = world_new(true, EditorMode::Notepad);
     // Editor notebook with one page, no neighbour: Move Left (to the preview) only
     SHOW(&w);
     assert_menu(
@@ -333,7 +332,7 @@ fn tab_menu_items() {
     // More pages and neighbours; Vim keys; toggles marked; modified; a file selected
     append(&w.ed_nb, &label_new("2"), None);
     add_up_neighbor(&mut w);
-    w.tab.mode.set(EDITOR_MODE_VIM);
+    w.tab.mode.set(EditorMode::Vim);
     diff_gutter::set_line_numbers(&view(&w.tab), 1);
     view(&w.tab).set_wrap_mode(WrapMode::WordChar);
     set_name(&w, Some("main.md")); // renderable: its saves update the preview
@@ -356,7 +355,7 @@ fn tab_menu_items() {
 
     // The preview notebook: every move but toward the preview's side; Org-mode
     w.tab.nb.set(w.app.notebook.get().as_ref());
-    w.tab.mode.set(EDITOR_MODE_ORGMODE);
+    w.tab.mode.set(EditorMode::Orgmode);
     w.tab.preview_paused.set(true);
     let own = text(&w.tab.path);
     select_compare(own.as_deref()); // itself: no Compare with
@@ -375,7 +374,7 @@ fn tab_menu_items() {
     w.app.num_workspaces.set(1);
     w.app.current_ws.set(0);
     w.app.workspaces[0].editor_first.set(true);
-    w.tab.mode.set(EDITOR_MODE_EMACS);
+    w.tab.mode.set(EditorMode::Emacs);
     SHOW(&w);
     let t = menu_text(&tl(&w));
     assert!(t.starts_with(concat!(
@@ -398,10 +397,10 @@ fn tab_menu_items() {
     let t = menu_text(&tl(&w));
     assert!(t.starts_with("(Tab Mode);Notepad;*Emacs;Vim;-;"));
     close_menu(&tl(&w));
-    w.app.notebook.set(Some(preview.upcast_ref()));
+    w.app.notebook.set(Some(&preview));
     editor_box(&w).set_visible(true);
     // A lone page of an editor notebook moving away from the preview, no neighbour: not offered
-    w.tab.nb.set(Some(w.ed_nb.upcast_ref()));
+    w.tab.nb.set(Some(&w.ed_nb));
     w.ed_nb.remove_page(Some(1));
     remove_up_neighbor(&mut w);
     wait_allocated(&w.ed_nb);
@@ -412,7 +411,7 @@ fn tab_menu_items() {
     world_free(w);
 
     // Outside a work tree: no HEAD nor relative path
-    let w = world_new(false, EDITOR_MODE_NOTEPAD);
+    let w = world_new(false, EditorMode::Notepad);
     SHOW(&w);
     assert_menu(
         &tl(&w),
@@ -465,7 +464,7 @@ fn tab_menu_actions() {
     if no_display() {
         return;
     }
-    let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
+    let mut w = world_new(true, EditorMode::Notepad);
     editor_modes_init_tab(w.app, &w.tab); // its modes' state: the modes switch
     append(&w.ed_nb, &label_new("2"), None);
     add_up_neighbor(&mut w);
@@ -488,7 +487,7 @@ fn tab_menu_actions() {
         events_are(ev);
         if i == 7 {
             // Select for Compare: the file selected, noticed
-            assert_eq!(diff_tab_selected_for_compare(w.app), w.tab.path.get());
+            assert_eq!(diff_tab_selected_for_compare(), w.tab.path.get());
             assert_eq!(notice(w.app).as_deref(), Some("Selected “main.c” for compare"));
         }
         if i <= 1 {
@@ -499,7 +498,7 @@ fn tab_menu_actions() {
             assert_eq!(text(&twin.path).as_deref(), text(&w.tab.path).as_deref());
             assert_eq!(twin.buffer.get(), w.tab.buffer.get());
             let paned = parent(twin.nb.get().unwrap()).downcast::<Paned>().expect("a split");
-            assert_eq!(paned.end_child(), twin.nb.get());
+            assert_eq!(paned.end_child(), twin.nb.widget());
             assert_eq!(paned.orientation(), if i == 0 { Orientation::Horizontal } else { Orientation::Vertical });
             editor_close_tab(w.app, &twin);
             assert_eq!(editors_len(w.app), 1);
@@ -513,11 +512,11 @@ fn tab_menu_actions() {
             assert_eq!(
                 w.tab.mode.get(),
                 if i == 4 {
-                    EDITOR_MODE_EMACS
+                    EditorMode::Emacs
                 } else if i == 5 {
-                    EDITOR_MODE_VIM
+                    EditorMode::Vim
                 } else {
-                    EDITOR_MODE_NOTEPAD
+                    EditorMode::Notepad
                 }
             );
         }
@@ -613,7 +612,7 @@ fn tab_menu_moves() {
     }
     const MOVES: [&str; 4] = ["Move Right", "Move Left", "Move Up", "Move Down"];
     for (i, mv) in MOVES.iter().enumerate() {
-        let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
+        let mut w = world_new(true, EditorMode::Notepad);
         let other = label_new("2");
         append(&w.ed_nb, &other, None);
         add_up_neighbor(&mut w);
@@ -621,7 +620,7 @@ fn tab_menu_moves() {
         SHOW(&w);
         click(&tl(&w), mv);
         events_are("");
-        let nb = w.tab.nb.get().and_downcast::<Notebook>().unwrap();
+        let nb = w.tab.nb.get().unwrap();
         assert!(is_tab(w.app.last_focused(), &w.tab));
         assert_eq!(nb.tab_label(&page), w.tab.tab_label.get());
         assert!(nb.tab_is_reorderable(&page));
@@ -677,7 +676,7 @@ fn page_menu() {
     if no_display() {
         return;
     }
-    let w = world_new(true, EDITOR_MODE_NOTEPAD);
+    let w = world_new(true, EditorMode::Notepad);
     // A movable page alone in ed_nb (the editor tab gone)
     let child = label_new("p");
     child.set_widget_name("page");
@@ -734,7 +733,7 @@ fn page_menu() {
             "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]",
         );
         click(target, mv);
-        let nb = w.app.editor_notebook.get().and_downcast::<Notebook>().expect("a notebook");
+        let nb = w.app.editor_notebook.get().expect("a notebook");
         assert_eq!(panel_nb.get_or_insert_with(|| nb.clone()), &nb); // made once
         assert_eq!(parent(&nb), editor_box(&w));
         assert_current_in(child, &nb);
@@ -757,7 +756,7 @@ fn label_clicks() {
     if no_display() {
         return;
     }
-    let w = world_new(true, EDITOR_MODE_NOTEPAD);
+    let w = world_new(true, EditorMode::Notepad);
     editor_tab_label_connect(&w.tab);
     emit_click(&tl(&w), gdk::BUTTON_SECONDARY, "pressed");
     assert!(popover_of(&tl(&w)).is_some());

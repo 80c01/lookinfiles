@@ -17,7 +17,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CString};
 use std::rc::Rc;
 
 const HISTOGRAM_KEY: &str = "lookin-histogram";
@@ -28,8 +27,8 @@ const LABEL_H: f64 = 16.0;
 /// Widest bar
 const BAR_MAX_W: f64 = 16.0;
 /// A chart squeezed
-const MIN_HEIGHT: c_int = 48;
-const NATURAL_HEIGHT: c_int = 120;
+const MIN_HEIGHT: i32 = 48;
+const NATURAL_HEIGHT: i32 = 120;
 /// Square of a colour in the legend
 const SWATCH: f64 = 9.0;
 const COUNT_ROLE: usize = PAL_ICON_BLUE;
@@ -37,8 +36,8 @@ const SIZE_ROLE: usize = PAL_ICON_ORANGE;
 const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
 
 struct Bin {
-    label: Option<CString>,
-    tip: Option<CString>,
+    label: Option<String>,
+    tip: Option<String>,
     count: u64,
     size: u64,
 }
@@ -46,8 +45,8 @@ struct Bin {
 struct Histogram {
     area: glib::WeakRef<gtk4::DrawingArea>,
     bins: Vec<Bin>,
-    /// Group under the pointer, -1: none
-    hover: i32,
+    /// Group under the pointer, if any
+    hover: Option<usize>,
     /// Group chosen, -1: none
     selected: i32,
     /// Group with the keyboard focus
@@ -84,8 +83,8 @@ fn show_layout(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout) {
 }
 
 /// The layout's text, none as empty
-fn set_text(layout: &gtk4::pango::Layout, text: Option<&CString>) {
-    layout.set_text(&text.map_or(std::borrow::Cow::Borrowed(""), |t| t.to_string_lossy()));
+fn set_text(layout: &gtk4::pango::Layout, text: Option<&String>) {
+    layout.set_text(text.map_or("", |t| t.as_str()));
 }
 
 /// Text in one line, centred on x (cut to width) or from x when not
@@ -94,7 +93,7 @@ fn set_text(layout: &gtk4::pango::Layout, text: Option<&CString>) {
 fn draw_text(
     cr: &gtk4::cairo::Context,
     layout: &gtk4::pango::Layout,
-    text: Option<&CString>,
+    text: Option<&String>,
     x: f64,
     y: f64,
     width: f64,
@@ -111,7 +110,7 @@ fn draw_text(
     w as f64
 }
 
-fn legend_item(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout, x: f64, role: usize, name: &CString) -> f64 {
+fn legend_item(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout, x: f64, role: usize, name: &String) -> f64 {
     set_color(cr, role, 0.85);
     cr.rectangle(x, (LEGEND_H - SWATCH) / 2.0, SWATCH, SWATCH);
     let _ = cr.fill();
@@ -165,7 +164,7 @@ fn draw(hg: &Histogram, area: &gtk4::DrawingArea, cr: &gtk4::cairo::Context, wid
         let sx = slot * i as f64;
         let cx = sx + slot / 2.0;
         let chosen = i as i32 == hg.selected;
-        if chosen || i as i32 == hg.hover {
+        if chosen || Some(i) == hg.hover {
             set_color(cr, if chosen { PAL_BG_SELECTED } else { PAL_BG_HOVER }, 1.0);
             cr.rectangle(sx, LEGEND_H, slot, height as f64 - LEGEND_H);
             let _ = cr.fill();
@@ -196,16 +195,16 @@ fn draw(hg: &Histogram, area: &gtk4::DrawingArea, cr: &gtk4::cairo::Context, wid
     let _ = cr.fill();
 }
 
-/// The group at x, -1 if none
-fn bin_at(hg: &Histogram, area: &gtk4::DrawingArea, x: f64) -> i32 {
+/// The group at x, if any
+fn bin_at(hg: &Histogram, area: &gtk4::DrawingArea, x: f64) -> Option<usize> {
     let width = area.width();
     if hg.bins.is_empty() || width <= 0 || x < 0.0 || x >= width as f64 {
-        return -1;
+        return None;
     }
-    (x * hg.bins.len() as f64 / width as f64) as i32
+    Some((x * hg.bins.len() as f64 / width as f64) as usize)
 }
 
-fn set_hover(s: &Shared, area: &gtk4::DrawingArea, bin: i32) {
+fn set_hover(s: &Shared, area: &gtk4::DrawingArea, bin: Option<usize>) {
     if s.borrow().hover == bin {
         return;
     }
@@ -315,7 +314,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
     let s: Shared = Rc::new(RefCell::new(Histogram {
         area: area.downgrade(),
         bins: Vec::new(),
-        hover: -1,
+        hover: None,
         selected: -1,
         cursor: 0,
         activate: None,
@@ -334,17 +333,14 @@ pub fn chart_new() -> gtk4::DrawingArea {
             let area = area.downcast_ref::<gtk4::DrawingArea>().unwrap();
             let hg = s.borrow();
             let bin = if keyboard {
-                hg.cursor
+                usize::try_from(hg.cursor).ok()
             } else if y as f64 >= LEGEND_H {
                 bin_at(&hg, area, x as f64)
             } else {
-                -1
+                None
             };
-            if bin < 0 || bin as usize >= hg.bins.len() {
-                return false;
-            }
-            let Some(tip) = &hg.bins[bin as usize].tip else { return false };
-            tooltip.set_text(Some(&tip.to_string_lossy()));
+            let Some(tip) = bin.and_then(|bin| hg.bins.get(bin)?.tip.as_ref()) else { return false };
+            tooltip.set_text(Some(tip.as_str()));
             true
         });
     }
@@ -353,7 +349,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
         let (s, weak) = (s.clone(), area.downgrade());
         motion.connect_motion(move |_, x, y| {
             let Some(area) = weak.upgrade() else { return };
-            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { -1 };
+            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { None };
             set_hover(&s, &area, bin);
         });
     }
@@ -361,7 +357,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
         let (s, weak) = (s.clone(), area.downgrade());
         motion.connect_leave(move |_| {
             if let Some(area) = weak.upgrade() {
-                set_hover(&s, &area, -1);
+                set_hover(&s, &area, None);
             }
         });
     }
@@ -372,13 +368,11 @@ pub fn chart_new() -> gtk4::DrawingArea {
         let (s, weak) = (s.clone(), area.downgrade());
         click.connect_pressed(move |gesture, _, x, y| {
             let Some(area) = weak.upgrade() else { return };
-            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { -1 };
-            if s.borrow().activate.is_none() || bin < 0 {
-                return;
-            }
+            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { None };
+            let Some(bin) = bin.filter(|_| s.borrow().activate.is_some()) else { return };
             gesture.set_state(gtk4::EventSequenceState::Claimed);
             area.grab_focus();
-            activate_bin(&s, bin);
+            activate_bin(&s, bin as i32);
         });
     }
     area.add_controller(click);
@@ -455,8 +449,8 @@ fn shared_of(chart: &gtk4::Widget) -> Option<(Shared, gtk4::DrawingArea)> {
 
 /// A group of histogram_show(): its label, tooltip, number and room
 pub struct HistogramGroup {
-    pub label: Option<CString>,
-    pub tip: Option<CString>,
+    pub label: Option<String>,
+    pub tip: Option<String>,
     pub count: u64,
     pub size: u64,
 }
@@ -474,7 +468,7 @@ pub fn histogram_show(chart: &gtk4::Widget, groups: Vec<HistogramGroup>) {
         let n = groups.len() as i32;
         hg.bins =
             groups.into_iter().map(|g| Bin { label: g.label, tip: g.tip, count: g.count, size: g.size }).collect();
-        hg.hover = -1;
+        hg.hover = None;
         if hg.selected >= n {
             hg.selected = -1;
         }
@@ -541,10 +535,10 @@ pub fn histogram_pair_on_changed(pair: &gtk4::Widget, changed: impl Fn(bool) + '
 
 // The pair
 
-const PAIR_SPACING: c_int = 16;
+const PAIR_SPACING: i32 = 16;
 const PAIR_KEY: &str = "lookin-histogram-pair";
 /// HISTOGRAM_PAIR_MIN_WIDTH
-const PAIR_MIN_WIDTH: c_int = 280;
+const PAIR_MIN_WIDTH: i32 = 280;
 
 struct Pair {
     /// Last layout: 1 side by side, 0 one over the other, -1 none yet
@@ -566,7 +560,7 @@ fn pair_of(pair: &gtk4::Widget) -> Option<Rc<Pair>> {
     gtk_glue::rust_data::<_, Pair>(pair, PAIR_KEY)
 }
 
-fn pair_side_by_side(width: c_int) -> bool {
+fn pair_side_by_side(width: i32) -> bool {
     !(0..2 * PAIR_MIN_WIDTH + PAIR_SPACING).contains(&width)
 }
 
@@ -578,7 +572,7 @@ fn laid_out(w: &Option<gtk4::Widget>) -> Option<&gtk4::Widget> {
     w.as_ref().filter(|w| w.should_layout())
 }
 
-fn pair_measure(widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size: c_int) -> (i32, i32, i32, i32) {
+fn pair_measure(widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
     let kids = kids(widget);
     let mut mins = [0; 2];
     let mut nats = [0; 2];
@@ -601,7 +595,7 @@ fn pair_measure(widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size:
     (minimum, natural, -1, -1)
 }
 
-fn pair_allocate(widget: &gtk4::Widget, width: c_int, height: c_int) {
+fn pair_allocate(widget: &gtk4::Widget, width: i32, height: i32) {
     let kids = kids(widget);
     let mut side = pair_side_by_side(width);
     if !side {
@@ -641,7 +635,7 @@ fn pair_allocate(widget: &gtk4::Widget, width: c_int, height: c_int) {
     let mut h = if side { height } else { ((height - PAIR_SPACING) / 2).max(0) };
     for (i, k) in kids.iter().enumerate() {
         let Some(k) = laid_out(k) else { continue };
-        let i = i as c_int;
+        let i = i as i32;
         let x = if side { i * (w + PAIR_SPACING) } else { 0 };
         let y = if side { 0 } else { i * (h + PAIR_SPACING) };
         if i == 1 {

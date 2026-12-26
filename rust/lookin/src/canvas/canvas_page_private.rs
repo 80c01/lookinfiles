@@ -6,20 +6,17 @@
 
 #![forbid(unsafe_code)]
 
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::ShapeFill;
+use crate::canvas::canvas_doc::ShapeKind;
 use crate::core::app_types::App;
-use crate::glib::Gboolean;
 use gtk4 as gtk;
 use gtk4::glib;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
-pub const TRUE: Gboolean = 1;
-pub const FALSE: Gboolean = 0;
-
-// canvas_doc.rs: CanvasBlockKind
-pub use crate::canvas::canvas_doc::{CANVAS_BLOCK_IMAGE, CANVAS_BLOCK_SHAPE, CANVAS_BLOCK_TABLE, CANVAS_BLOCK_TEXT};
+// canvas_doc.rs: BlockKind
 
 // CanvasStyle
 pub use crate::canvas::canvas_doc::{
@@ -29,14 +26,9 @@ pub use crate::canvas::canvas_doc::{
     CANVAS_STYLE_UNDERLINE, CANVAS_STYLE_WARNING,
 };
 
-// CanvasShapeType
-pub use crate::canvas::canvas_doc::{
-    CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE,
-    CANVAS_SHAPE_RECT, CANVAS_SHAPE_ROUND_RECT,
-};
+// ShapeKind
 
 // CanvasFillStyle
-pub use crate::canvas::canvas_doc::{CANVAS_FILL_NONE, CANVAS_FILL_SKETCH, CANVAS_FILL_SOLID};
 
 pub use crate::canvas::canvas_doc::{CANVAS_EXT, CANVAS_MEDIA_DIR, CANVAS_PAGE_FILE};
 
@@ -45,23 +37,18 @@ pub use crate::canvas::canvas_geometry::{
     CANVAS_DEFAULT_GRID, CANVAS_LINE_HANDLE, CANVAS_LINE_MID_MIN, CANVAS_LINE_PAD,
 };
 // CanvasAlignOp
-pub use crate::canvas::canvas_geometry::{
-    CANVAS_ALIGN_BOTTOM, CANVAS_ALIGN_CENTER_H, CANVAS_ALIGN_LEFT, CANVAS_ALIGN_MIDDLE_V, CANVAS_ALIGN_RIGHT,
-    CANVAS_ALIGN_TOP, CANVAS_DISTRIBUTE_H, CANVAS_DISTRIBUTE_V,
-};
 // CanvasOutline
-pub use crate::canvas::canvas_geometry::{CANVAS_OUTLINE_DIAMOND, CANVAS_OUTLINE_ELLIPSE, CANVAS_OUTLINE_RECT};
 
 // canvas_item.rs
-pub const MIN_TEXT_WIDTH: c_int = 80;
-pub const MIN_IMAGE_SIZE: c_int = 24;
-pub const MIN_SHAPE_SIZE: c_int = 16;
+pub const MIN_TEXT_WIDTH: i32 = 80;
+pub const MIN_IMAGE_SIZE: i32 = 24;
+pub const MIN_SHAPE_SIZE: i32 = 16;
 
 /// Class of the blocks selected with others (canvas_page.c)
 pub const CANVAS_SELECTED_CLASS: &str = "canvas-selected";
 
 // canvas_page_private.rs
-pub const CANVAS_NEW_OFFSET: c_int = 24;
+pub const CANVAS_NEW_OFFSET: i32 = 24;
 
 // canvas_toolbar.rs: CanvasTool
 pub use crate::canvas::canvas_toolbar::{
@@ -70,18 +57,7 @@ pub use crate::canvas::canvas_toolbar::{
     CANVAS_TOOL_SELECT, CANVAS_TOOL_TABLE, CANVAS_TOOL_TEXT,
 };
 
-// canvas_text.rs: CanvasPreset
-pub type CanvasPreset = c_int;
-pub use crate::canvas::canvas_text::{
-    CANVAS_PRESET_BODY, CANVAS_PRESET_H1, CANVAS_PRESET_H2, CANVAS_PRESET_QUOTE, CANVAS_TEXT_STYLE_COUNT,
-};
-
-// canvas_table.rs: CanvasTableAction
-pub type CanvasTableAction = c_int;
-pub use crate::canvas::canvas_table::{
-    CANVAS_TABLE_COL_DELETE, CANVAS_TABLE_COL_LEFT, CANVAS_TABLE_COL_RIGHT, CANVAS_TABLE_ROW_ABOVE,
-    CANVAS_TABLE_ROW_BELOW, CANVAS_TABLE_ROW_DELETE,
-};
+pub use crate::canvas::canvas_text::CANVAS_TEXT_STYLE_COUNT;
 
 // The page's parts
 pub use crate::canvas::canvas_format_bar::CanvasFormatBar;
@@ -104,12 +80,12 @@ pub type CanvasItemRef = Rc<RefCell<CanvasItem>>;
 pub struct CanvasItem {
     /// The page (none for the blocks of a preview)
     pub page: Weak<CanvasPage>,
-    pub kind: c_int,
-    pub id: c_int,
-    pub start_id: c_int,
-    pub end_id: c_int,
-    pub locked: Gboolean,
-    pub group: c_int,
+    pub kind: BlockKind,
+    pub id: i32,
+    pub start_id: i32,
+    pub end_id: i32,
+    pub locked: bool,
+    pub group: i32,
     /// The frame, owner of the item (weak: a reference would be a cycle)
     pub frame: glib::WeakRef<gtk::Widget>,
     pub content: Option<gtk::Widget>,
@@ -120,22 +96,22 @@ pub struct CanvasItem {
     pub crop_w: f64,
     pub crop_h: f64,
     // Shape
-    pub shape_type: c_int,
+    pub shape_type: ShapeKind,
     pub stroke_color: String,
-    pub fill_style: c_int,
-    pub stroke_width: c_int,
-    pub rough: Gboolean,
+    pub fill_style: ShapeFill,
+    pub stroke_width: i32,
+    pub rough: bool,
     pub points: Vec<crate::canvas::canvas_doc::CanvasPoint>,
-    pub active_point: c_int,
+    pub active_point: i32,
     pub label: Option<gtk::TextView>,
-    pub x: c_int,
-    pub y: c_int,
-    pub w: c_int,
-    pub h: c_int,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
     pub angle: f64,
     pub aspect: f64,
-    pub pending: c_uint,
-    pub insert_styles: c_uint,
+    pub pending: u32,
+    pub insert_styles: u32,
     /// The note's directory, where a picture is read
     pub dir: Option<PathBuf>,
     /// Called when the block's content changes
@@ -144,14 +120,14 @@ pub struct CanvasItem {
 
 impl CanvasItem {
     /// An item of no widget yet
-    pub fn new(page: Weak<CanvasPage>, kind: c_int) -> Self {
+    pub fn new(page: Weak<CanvasPage>, kind: BlockKind) -> Self {
         CanvasItem {
             page,
             kind,
             id: 0,
             start_id: 0,
             end_id: 0,
-            locked: FALSE,
+            locked: false,
             group: 0,
             frame: glib::WeakRef::new(),
             content: None,
@@ -161,11 +137,11 @@ impl CanvasItem {
             crop_y: 0.0,
             crop_w: 0.0,
             crop_h: 0.0,
-            shape_type: 0,
+            shape_type: ShapeKind::Rect,
             stroke_color: String::new(),
-            fill_style: 0,
+            fill_style: ShapeFill::None,
             stroke_width: 0,
-            rough: FALSE,
+            rough: false,
             points: Vec::new(),
             active_point: -1,
             label: None,
@@ -236,19 +212,19 @@ pub struct CanvasDrag {
     /// The block moved, resized or turned, or the line whose point moves
     pub item: Option<CanvasItemRef>,
     pub resize: bool,
-    pub sx: c_int,
-    pub sy: c_int,
+    pub sx: i32,
+    pub sy: i32,
     pub rotate: bool,
     pub angle: f64,
-    pub x: c_int,
-    pub y: c_int,
-    pub w: c_int,
-    pub h: c_int,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
     /// The page state at the press, for the undo history
     pub before: Option<String>,
     pub group: Vec<CanvasItemRef>,
     pub starts: Vec<crate::canvas::canvas_geometry::CanvasRect>,
-    pub point: c_int,
+    pub point: i32,
     pub points: Option<Vec<crate::canvas::canvas_doc::CanvasPoint>>,
     pub point_added: bool,
     pub press_taken: bool,
@@ -273,7 +249,7 @@ pub struct CanvasPage {
     pub dir: RefCell<Option<PathBuf>>,
     pub snap_grid: Cell<bool>,
     pub save_source: RefCell<Option<glib::SourceId>>,
-    pub generation: Cell<c_uint>,
+    pub generation: Cell<u32>,
     pub dirty: Cell<bool>,
     pub loading: Cell<bool>,
     pub closed: Cell<bool>,

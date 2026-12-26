@@ -3,6 +3,7 @@
 
 use crate::support::utf8::utf8;
 use crate::support::Suite;
+use lookin::formats::side_diff::SideDiff;
 use lookin::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffRow, SideDiffSpan};
 
 pub const SUITE: Suite = Suite {
@@ -19,7 +20,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // SideDiffKind (formats/side_diff.rs)
-use lookin::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
 /// A diff
 struct Diff(SideDiffDoc);
@@ -59,7 +59,7 @@ fn identical_and_empty() {
     assert_eq!(d.hunks(), 0);
     for i in 0..3 {
         let r = d.row(i);
-        assert_eq!(r.kind, SIDE_DIFF_EQUAL);
+        assert_eq!(r.kind, SideDiff::Equal);
         assert_eq!(r.left_line, i as i32 + 1);
         assert_eq!(r.right_line, i as i32 + 1);
     }
@@ -73,19 +73,19 @@ fn add_remove_and_fillers() {
     assert_eq!(d.rows(), 5);
 
     let r0 = d.row(0);
-    assert_eq!(r0.kind, SIDE_DIFF_ADDED);
+    assert_eq!(r0.kind, SideDiff::Added);
     assert_eq!(r0.left_line, 0);
     assert_eq!(r0.right_line, 1);
     assert_eq!(s(&r0.right_text), Some("zero"));
 
     let r2 = d.row(2);
-    assert_eq!(r2.kind, SIDE_DIFF_REMOVED);
+    assert_eq!(r2.kind, SideDiff::Removed);
     assert_eq!(r2.left_line, 2);
     assert_eq!(r2.right_line, 0);
     assert_eq!(s(&r2.left_text), Some("two"));
 
     let r4 = d.row(4);
-    assert_eq!(r4.kind, SIDE_DIFF_ADDED);
+    assert_eq!(r4.kind, SideDiff::Added);
     assert_eq!(r4.left_line, 0);
     assert_eq!(r4.right_line, 4);
     assert_eq!(s(&r4.right_text), Some("four"));
@@ -98,7 +98,7 @@ fn modified_inline_utf8() {
     assert_eq!(d.get().modified, 1);
 
     let r = d.row(0);
-    assert_eq!(r.kind, SIDE_DIFF_MODIFIED);
+    assert_eq!(r.kind, SideDiff::Modified);
     assert!(!r.left_spans.is_empty());
     assert!(!r.right_spans.is_empty());
     let (ls, rs): (&[SideDiffSpan], &[SideDiffSpan]) = (&r.left_spans, &r.right_spans);

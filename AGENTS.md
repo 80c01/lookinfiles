@@ -82,7 +82,7 @@ enforces it):
 
 - Lower layers never call the chrome: they `app_emit()` an event of
   `app_events.rs` (subscribers wired in `main_window.rs`). To re-render the preview, emit
-  `APP_EVENT_PREVIEW_STALE`; to select a row, use `tree_nav_select()`.
+  `AppEvent::PreviewStale`; to select a row, use `tree_nav_select()`.
 - Logic without widgets goes in a layer 1–2 module with a unit test suite
   `rust/lookin/tests/unit/<dir>/<module>.rs` (found by build.rs: nothing to
   register; see docs/testing.md) and an entry in `RULES` of

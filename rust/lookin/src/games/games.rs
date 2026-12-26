@@ -5,9 +5,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::{
     block_selection_handler, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row, tree_nav_set_view,
@@ -22,7 +24,7 @@ use crate::games::game_space::game_space_create_tab;
 use crate::games::game_tarot::game_tarot_create_tab;
 use crate::games::game_tetris::game_tetris_create_tab;
 use crate::games::game_zork::game_zork_create_tab;
-use crate::gettext::{ctr_static_cstr, tr};
+use crate::gettext::{ctr_static, tr};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::glyph_image;
 use crate::theme::palette::{palette_color, PAL_ACCENT_FG};
@@ -32,10 +34,7 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
 use std::rc::Rc;
-
-use crate::core::app_types::SIDEBAR_VIEW_GAMES;
 
 /// Longest pause allowed between two keys of the secret sequence
 const SEQUENCE_KEY_TIMEOUT_US: i64 = 1000 * 1000;
@@ -55,13 +54,8 @@ fn history_reset() {
     HISTORY.with(|h| h.borrow_mut().clear());
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
-}
-
-/// The application's preview notebook
-fn notebook_of(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_then(|w| w.downcast().ok())
 }
 
 pub fn games_init(app: App) {
@@ -165,23 +159,23 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     // The keyboard shortcuts cheat sheet closed if open
     if let Some(help) = help_window.filter(|h| h.get_visible()) {
         help.set_visible(false);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::LayoutRebuilt);
     }
 
     // The explorer panel shown
     if let Some(left) = left_vbox.filter(|l| !l.get_visible()) {
         left.set_visible(true);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::LayoutRebuilt);
     }
 
     // The notebook back from the user guide to page 0 (Preview) for the game details
-    if let Some(nb) = notebook_of(app) {
+    if let Some(nb) = app.notebook.get() {
         nb.set_current_page(Some(0));
     }
 
     // The sidebar on the Games view
-    tree_nav_set_view(app, SIDEBAR_VIEW_GAMES);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    tree_nav_set_view(app, SidebarView::Games);
+    emit(app, AppEvent::ChromeChanged);
     games_refresh(app);
 
     if let Some(tree_view) = app.tree_view.get() {
@@ -467,7 +461,7 @@ const SUMMARIES: [(&str, &str); 12] = [
 /// accent colour
 fn set_game_badge(row: &RowObj, glyph: &str, text: &[u8]) {
     row.set_glyph(glyph);
-    let color = palette_color(PAL_ACCENT_FG as c_int);
+    let color = palette_color(PAL_ACCENT_FG as i32);
     let text = String::from_utf8_lossy(text);
     row.set_badge(format!(
         "<span foreground=\"{}\">{}</span>",
@@ -476,9 +470,9 @@ fn set_game_badge(row: &RowObj, glyph: &str, text: &[u8]) {
     ));
 }
 
-fn game_row(parent: &RowObj, name: &str, label: &[u8], path: &str, genre: &CStr) {
+fn game_row(parent: &RowObj, name: &str, label: &[u8], path: &str, genre: &str) {
     if let Some(row) = parent.append("game", name, label, path) {
-        set_game_badge(&row, "applications-games", genre.to_bytes());
+        set_game_badge(&row, "applications-games", genre.as_bytes());
     }
 }
 
@@ -492,23 +486,11 @@ pub fn games_append_rows(root: &RowObj) {
     let tarot = tr("French Tarot");
     let belote = tr("Belote");
 
-    game_row(root, "pacman", b"Pac-Man", "game:pacman", ctr_static_cstr("game genre", "Arcade"));
-    game_row(root, "tetris", b"Tetris", "game:tetris", ctr_static_cstr("game genre", "Puzzle"));
-    game_row(
-        root,
-        "space_commander",
-        b"Space Commander",
-        "game:space_commander",
-        ctr_static_cstr("game genre", "Arcade"),
-    );
-    game_row(
-        root,
-        "street_fighter",
-        b"Street Fighter",
-        "game:street_fighter",
-        ctr_static_cstr("game genre", "Fighting"),
-    );
-    game_row(root, "chess", chess.as_bytes(), "game:chess", ctr_static_cstr("game genre", "Board"));
+    game_row(root, "pacman", b"Pac-Man", "game:pacman", ctr_static("game genre", "Arcade"));
+    game_row(root, "tetris", b"Tetris", "game:tetris", ctr_static("game genre", "Puzzle"));
+    game_row(root, "space_commander", b"Space Commander", "game:space_commander", ctr_static("game genre", "Arcade"));
+    game_row(root, "street_fighter", b"Street Fighter", "game:street_fighter", ctr_static("game genre", "Fighting"));
+    game_row(root, "chess", chess.as_bytes(), "game:chess", ctr_static("game genre", "Board"));
 
     // Card games: an expandable folder
     if let Some(folder) = root.append_container("game_folder", "card_games", cards.as_bytes(), "game_folder:cards") {
@@ -518,44 +500,26 @@ pub fn games_append_rows(root: &RowObj) {
             "cards_blackjack",
             b"Blackjack (21)",
             "game:cards_blackjack",
-            ctr_static_cstr("game genre", "Cards"),
+            ctr_static("game genre", "Cards"),
         );
         game_row(
             &folder,
             "cards_solitaire",
             solitaire.as_bytes(),
             "game:cards_solitaire",
-            ctr_static_cstr("game genre", "Cards"),
+            ctr_static("game genre", "Cards"),
         );
-        game_row(
-            &folder,
-            "cards_memory",
-            memory.as_bytes(),
-            "game:cards_memory",
-            ctr_static_cstr("game genre", "Cards"),
-        );
-        game_row(&folder, "cards_tarot", tarot.as_bytes(), "game:cards_tarot", ctr_static_cstr("game genre", "Cards"));
-        game_row(
-            &folder,
-            "cards_belote",
-            belote.as_bytes(),
-            "game:cards_belote",
-            ctr_static_cstr("game genre", "Cards"),
-        );
+        game_row(&folder, "cards_memory", memory.as_bytes(), "game:cards_memory", ctr_static("game genre", "Cards"));
+        game_row(&folder, "cards_tarot", tarot.as_bytes(), "game:cards_tarot", ctr_static("game genre", "Cards"));
+        game_row(&folder, "cards_belote", belote.as_bytes(), "game:cards_belote", ctr_static("game genre", "Cards"));
     }
 
-    game_row(
-        root,
-        "zork",
-        b"Zork: The Great Underground Empire",
-        "game:zork",
-        ctr_static_cstr("game genre", "Adventure"),
-    );
+    game_row(root, "zork", b"Zork: The Great Underground Empire", "game:zork", ctr_static("game genre", "Adventure"));
 }
 
 /// The Games view filled again, the selection kept when it still is there
 pub fn games_refresh(app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_GAMES {
+    if app.sidebar_view.get() != SidebarView::Games {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -571,7 +535,7 @@ pub fn games_refresh(app: App) {
     if !row.is_some_and(|row| tree_nav_reveal(app, &row)) {
         tree_nav_select_first(app);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// The preview summary card of a game's row
@@ -597,8 +561,8 @@ pub fn games_activate_selected(app: App) {
 }
 
 /// A game tab closed
-pub fn games_close_tab(app: App, page: &gtk::Widget) {
-    let Some(nb) = notebook_of(app) else { return };
+pub fn games_close_tab(notebook: &Slot<gtk4::Notebook>, page: &gtk::Widget) {
+    let Some(nb) = notebook.get() else { return };
     if let Some(i) = nb.page_num(page) {
         nb.remove_page(Some(i));
     }
@@ -614,19 +578,19 @@ pub fn games_tab_id(page: &gtk::Widget) -> Option<String> {
 }
 
 /// The tab shown closed when it is a game's: whether it was
-pub fn games_tab_close_shown(app: App) -> bool {
-    let Some(nb) = notebook_of(app) else { return false };
+pub fn games_tab_close_shown(notebook: &Slot<gtk4::Notebook>) -> bool {
+    let Some(nb) = notebook.get() else { return false };
     let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) else { return false };
     if is_game_tab(&page) {
-        games_close_tab(app, &page);
+        games_close_tab(notebook, &page);
         return true;
     }
     false
 }
 
 /// The game tabs of a workspace hidden: kept aside with it
-pub fn games_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let Some(nb) = notebook_of(app) else { return };
+pub fn games_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let Some(nb) = notebook.get() else { return };
     for i in (0..nb.n_pages()).rev() {
         let Some(page) = nb.nth_page(Some(i)) else { continue };
         if !is_game_tab(&page) {
@@ -639,8 +603,8 @@ pub fn games_workspace_hidden(app: App, ws: &VirtualLayout) {
 }
 
 /// The game tabs of a workspace shown again
-pub fn games_workspace_shown(app: App, ws: &VirtualLayout) {
-    let Some(nb) = notebook_of(app) else { return };
+pub fn games_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let Some(nb) = notebook.get() else { return };
     for page in ws.game_pages.take() {
         let label = rust_data::<_, gtk::Widget>(&page, "game-tab-label");
         nb.append_page(&page, label.as_deref());
@@ -653,14 +617,14 @@ pub fn games_workspace_removed(app: App, ws: &VirtualLayout) {
         && app.current_ws.get() < app.num_workspaces.get()
         && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
-        games_workspace_hidden(app, ws);
+        games_workspace_hidden(&app.notebook, ws);
     }
     ws.game_pages.clear();
 }
 
 /// A game launched in a tab, or its tab shown when it is open
 pub fn games_launch(app: App, game_id: &[u8]) {
-    let Some(nb) = notebook_of(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let id = String::from_utf8_lossy(game_id).into_owned();
 
     // Already open in a tab: shown
@@ -680,16 +644,12 @@ pub fn games_launch(app: App, game_id: &[u8]) {
         "game:tetris" => (game_tetris_create_tab(app), "Tetris".into()),
         "game:space_commander" => (game_space_create_tab(app), "Space Commander".into()),
         "game:street_fighter" => (game_fighter_create_tab(app), "Street Fighter".into()),
-        "game:chess" => (game_chess_create_tab(app), tr("Chess").to_string_lossy().into_owned()),
+        "game:chess" => (game_chess_create_tab(app), tr("Chess")),
         "game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), "Blackjack".into()),
-        "game:cards_solitaire" => {
-            (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned())
-        }
-        "game:cards_memory" => {
-            (game_cards_create_tab(app, Some("memory")), tr("Memory Match").to_string_lossy().into_owned())
-        }
-        "game:cards_tarot" => (game_tarot_create_tab(app), tr("French Tarot").to_string_lossy().into_owned()),
-        "game:cards_belote" => (game_belote_create_tab(app), tr("Belote").to_string_lossy().into_owned()),
+        "game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire")),
+        "game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match")),
+        "game:cards_tarot" => (game_tarot_create_tab(app), tr("French Tarot")),
+        "game:cards_belote" => (game_belote_create_tab(app), tr("Belote")),
         "game:zork" => (game_zork_create_tab(app), "Zork".into()),
         _ => return,
     };
@@ -707,7 +667,7 @@ pub fn games_launch(app: App, game_id: &[u8]) {
     mclick.connect_released(move |gesture, _, _, _| {
         gesture.set_state(gtk::EventSequenceState::Claimed);
         if let Some(page) = page.upgrade() {
-            games_close_tab(app, &page);
+            games_close_tab(&app.notebook, &page);
         }
     });
     tab_header.add_controller(mclick);

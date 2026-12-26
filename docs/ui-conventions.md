@@ -15,7 +15,7 @@ Details behind the UI rules of [AGENTS.md](../AGENTS.md).
   change. Labels take colours from CSS classes rather than markup where
   they live long (e.g. the help panel).
 - **Fonts come from the font roles** (`fonts.rs`): `@font_*` / `@size_*`
-  in CSS, `fonts_family(FONT_CODE)` and `FONT_SCALE_*` in text tags.
+  in CSS, `fonts_family(FontRole::Code)` and `FONT_SCALE_*` in text tags.
   File contents (code and plain text, preview and every editor mode) and
   the terminal use the code font; the interface and rendered documents the
   UI font. `make check` rejects font families and pixel sizes elsewhere.

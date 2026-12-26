@@ -31,8 +31,6 @@ pub const SUITE: Suite =
 
 // PREVIEW_TEXT_PADDING_X / _Y and TEXT_SCROLLBAR_CLEARANCE (core/app_types.rs)
 use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
-#[cfg(have_gsv)]
-use std::ffi::c_int;
 
 thread_local! {
     static CACHE: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -166,7 +164,7 @@ fn scheme() {
     if no_display() {
         return;
     }
-    let pal = |name: &str| ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int;
+    let pal = |name: &str| ROLES.iter().position(|r| r.0 == name).expect("a role") as i32;
     palette_reset();
     let (b, v) = (sourceview5::Buffer::new(None), gtk4::TextView::new());
     vscode_scheme(b.upcast_ref(), &v);

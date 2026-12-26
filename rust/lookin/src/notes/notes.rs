@@ -8,8 +8,10 @@
 
 use crate::canvas::canvas_view::canvas_view_path_moved;
 use crate::core::app_events::app_emit;
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::view_modes::SidebarView;
 use crate::editor::editor::apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::explorer::explorer_row::RowObj;
@@ -17,41 +19,43 @@ use crate::explorer::tree_nav::{
     select_first_row, tree_nav_block_selection_handler, tree_nav_reveal, tree_nav_reveal_quietly,
     tree_nav_selected_row, tree_nav_tree, tree_nav_unblock_selection_handler,
 };
-use crate::gettext::{tr, tr_static_cstr};
-use crate::glib::Gboolean;
+use crate::gettext::{tr, tr_static};
+use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_badge, note_type_ext};
 use crate::notes::notes_actions::{
     notes_activate_selected, notes_convert_selected_type, notes_delete_selected, notes_edit_selected,
     notes_empty_trash, notes_export_selected_markdown, notes_move_reorder, notes_move_selected, notes_new_note,
     notes_new_notebook, notes_restore_selected, notes_toggle_collapse_expand, notes_toggle_sort,
 };
-use crate::notes::notes_dialogs::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
 use crate::notes::notes_store::{notes_store_load, notes_store_save, NotebookItem, NotesManager};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SYN_FUNCTION, PAL_SYN_TYPE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_double, c_int, c_uint, CStr, CString};
+use std::ffi::c_double;
 
-use crate::core::app_types::SIDEBAR_VIEW_NOTES;
 use crate::notes::notes_store::NOTES_STORE_TRASH;
 
-const NOTE_ACTION_OPEN: c_int = 1;
-const NOTE_ACTION_NEW_NOTE: c_int = 2;
-const NOTE_ACTION_NEW_NOTEBOOK: c_int = 3;
-const NOTE_ACTION_RENAME: c_int = 4;
-const NOTE_ACTION_MOVE: c_int = 5;
-const NOTE_ACTION_DELETE: c_int = 6;
-const NOTE_ACTION_RESTORE: c_int = 7;
-const NOTE_ACTION_EMPTY_TRASH: c_int = 8;
-const NOTE_ACTION_MOVE_UP: c_int = 9;
-const NOTE_ACTION_MOVE_DOWN: c_int = 10;
-const NOTE_ACTION_SORT: c_int = 11;
-const NOTE_ACTION_COLLAPSE: c_int = 12;
-const NOTE_ACTION_CONVERT_TEXT: c_int = 13;
-const NOTE_ACTION_CONVERT_MARKDOWN: c_int = 14;
-const NOTE_ACTION_CONVERT_ORG: c_int = 15;
-const NOTE_ACTION_EXPORT_MARKDOWN: c_int = 16;
+/// What a command of the menu of a note does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum NoteAction {
+    Open = 1,
+    NewNote,
+    NewNotebook,
+    Rename,
+    Move,
+    Delete,
+    Restore,
+    EmptyTrash,
+    MoveUp,
+    MoveDown,
+    Sort,
+    Collapse,
+    ConvertText,
+    ConvertMarkdown,
+    ConvertOrg,
+    ExportMarkdown,
+}
 
 /// dir/name, as g_build_filename()
 fn build2(dir: &[u8], name: &[u8]) -> Vec<u8> {
@@ -110,7 +114,7 @@ pub fn notes_mgr_replace(app: App, mgr: Option<Box<NotesManager>>) -> Option<Box
 
 /// The trash directory of the notes, created if missing
 pub(crate) fn notes_trash_dir() -> Vec<u8> {
-    let trash = build2(&notes_root_dir(), NOTES_STORE_TRASH.to_bytes());
+    let trash = build2(&notes_root_dir(), NOTES_STORE_TRASH);
     mkdir_with_parents(&trash);
     trash
 }
@@ -174,51 +178,51 @@ pub fn notes_free(app: App) {
 
 /// A notebook row shows the icon its user chose
 fn apply_notebook_icon(row: &RowObj, nb: &NotebookItem) {
-    row.set_glyph(nb.icon.to_bytes());
-    row.set_label(nb.name.to_bytes());
+    row.set_glyph(nb.icon.as_bytes());
+    row.set_label(&nb.name);
 }
 
 /// A note shows the VS Code icon of its type's extension (.md, .org...)
-fn apply_note_icon(row: &RowObj, type_: c_int) {
-    row.set_icon_name([b"note", note_type_ext(type_).to_bytes()].concat());
+fn apply_note_icon(row: &RowObj, type_: NoteType) {
+    row.set_icon_name([b"note", note_type_ext(type_).as_bytes()].concat());
 }
 
 /// A count in the faint colour
 fn count_badge(n: usize) -> String {
-    format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(), n)
+    format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as i32).as_str(), n)
 }
 
 /// Text escaped for markup, as g_markup_printf_escaped() puts it
-fn esc(s: &CStr) -> String {
-    gtk4::glib::markup_escape_text(&s.to_string_lossy()).to_string()
+fn esc(s: &str) -> String {
+    gtk4::glib::markup_escape_text(s).to_string()
 }
 
 /// The notebooks with their notes, then the trash, below root (the Notes
 /// view only)
 pub fn notes_append_rows(root: &RowObj, app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return;
     }
     let Some(mgr) = notes_snapshot(app) else { return };
 
     // 1. Notebooks
     for nb in &mgr.notebooks {
-        let name = nb.name.to_bytes();
-        let Some(nb_row) = root.append_container("notebook", name, name, nb.path.to_bytes()) else { return };
+        let name = &nb.name;
+        let Some(nb_row) = root.append_container("notebook", name, name, &nb.path) else { return };
         apply_notebook_icon(&nb_row, nb);
         if nb.notes.is_empty() {
-            nb_row.append("-", "", tr_static_cstr("  (empty)").to_bytes(), "");
+            nb_row.append("-", "", tr_static("  (empty)").as_bytes(), "");
         } else {
             nb_row.set_badge(count_badge(nb.notes.len()));
         }
         for note in &nb.notes {
-            let title = note.title.to_bytes();
-            let Some(row) = nb_row.append("note", title, title, note.path.to_bytes()) else { return };
+            let title = &note.title;
+            let Some(row) = nb_row.append("note", title, title, &note.path) else { return };
             apply_note_icon(&row, note.type_);
             let badge = note_type_badge(note.type_);
-            let badge_role = if note.type_ == NOTE_TYPE_ORG {
+            let badge_role = if note.type_ == NoteType::Org {
                 PAL_SYN_CONTROL
-            } else if note.type_ == NOTE_TYPE_CANVAS {
+            } else if note.type_ == NoteType::Canvas {
                 PAL_SYN_FUNCTION
             } else {
                 PAL_SYN_TYPE
@@ -226,7 +230,7 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
             if !badge.is_empty() {
                 row.set_badge(format!(
                     "<span foreground=\"{}\" size=\"small\">{}</span>",
-                    esc(&palette_color(badge_role as c_int)),
+                    esc(&palette_color(badge_role as i32)),
                     esc(badge)
                 ));
             }
@@ -234,33 +238,33 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
     }
 
     // 2. Trash Bin
-    let t_label = if mgr.trash.is_empty() { tr_static_cstr("Trash (empty)") } else { tr_static_cstr("Trash") };
-    let Some(trash_row) = root.append_container("trash", "Trash", t_label.to_bytes(), notes_trash_dir()) else {
+    let t_label = if mgr.trash.is_empty() { tr_static("Trash (empty)") } else { tr_static("Trash") };
+    let Some(trash_row) = root.append_container("trash", "Trash", t_label.as_bytes(), notes_trash_dir()) else {
         return;
     };
     trash_row.set_glyph("trash");
     if mgr.trash.is_empty() {
-        trash_row.append("-", "", tr_static_cstr("  (trash is empty)").to_bytes(), "");
+        trash_row.append("-", "", tr_static("  (trash is empty)").as_bytes(), "");
     } else {
         trash_row.set_badge(count_badge(mgr.trash.len()));
     }
     for tnote in &mgr.trash {
         // A translation keeps the two %s in their order
-        let format = tr("<span foreground=\"%s\" size=\"small\">from %s</span>").to_string_lossy().into_owned();
-        let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as c_int)), 1).replacen(
+        let format = tr("<span foreground=\"%s\" size=\"small\">from %s</span>");
+        let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as i32)), 1).replacen(
             "%s",
-            &esc(&tnote.original_nb),
+            &esc(&String::from_utf8_lossy(&tnote.original_nb)),
             1,
         );
-        let title = tnote.title.to_bytes();
-        let Some(row) = trash_row.append("trash_note", title, title, tnote.path.to_bytes()) else { return };
+        let title = &tnote.title;
+        let Some(row) = trash_row.append("trash_note", title, title, &tnote.path) else { return };
         apply_note_icon(&row, tnote.type_);
         row.set_badge(origin_badge);
     }
 }
 
 pub fn notes_reexpand(app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -269,7 +273,7 @@ pub fn notes_reexpand(app: App) {
     for row in tree.root().children() {
         let expanded = if row.is("notebook") {
             let name = row.name_bytes();
-            mgr.notebooks.iter().any(|nb| nb.name.to_bytes() == name && nb.expanded)
+            mgr.notebooks.iter().any(|nb| nb.name == name && nb.expanded)
         } else {
             row.is("trash") && mgr.trash_expanded
         };
@@ -282,14 +286,14 @@ pub fn notes_reexpand(app: App) {
 /// Expand / collapse of a notebook or the trash (remembered); false for
 /// other rows
 pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES || notes_mgr_with(app, |_| ()).is_none() {
+    if app.sidebar_view.get() != SidebarView::Notes || notes_mgr_with(app, |_| ()).is_none() {
         return false;
     }
 
     if row.is("notebook") {
         let name = row.name_bytes();
         let nb = notes_mgr_with(app, |m| {
-            let nb = m.notebooks.iter_mut().find(|nb| nb.name.to_bytes() == name)?;
+            let nb = m.notebooks.iter_mut().find(|nb| nb.name == name)?;
             nb.expanded = expanded;
             Some((**nb).clone())
         })
@@ -309,14 +313,14 @@ pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool 
 }
 
 /// Select the row of a note or notebook by path, showing it if needed
-pub(crate) fn notes_select_path(app: App, path: &CStr) {
-    if let Some(row) = tree_nav_tree(app).and_then(|tree| tree.root().find_by_path(path.to_bytes())) {
+pub(crate) fn notes_select_path(app: App, path: &[u8]) {
+    if let Some(row) = tree_nav_tree(app).and_then(|tree| tree.root().find_by_path(path)) {
         tree_nav_reveal(app, &row);
     }
 }
 
 pub fn notes_refresh(app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -332,11 +336,11 @@ pub fn notes_refresh(app: App) {
     // The same row again (e.g. a note saved): its preview is re-rendered
     // without bringing the preview tab in front of the editor
     if row.is_some_and(|row| tree_nav_reveal_quietly(app, &row)) {
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app, AppEvent::PreviewStale);
     } else {
         select_first_row(app);
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -347,26 +351,26 @@ pub fn notes_refresh(app: App) {
 /// their paths (they may change while a dialog is open)
 pub(crate) enum Selected {
     None,
-    Notebook(CString),
-    Note { nb: CString, path: CString },
+    Notebook(Vec<u8>),
+    Note { nb: Vec<u8>, path: Vec<u8> },
     Trash,
-    TrashNote(CString),
+    TrashNote(Vec<u8>),
 }
 
 /// The selected row of the Notes view
 pub(crate) fn notes_selected(app: App) -> Selected {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return Selected::None;
     }
     let Some(row) = tree_nav_selected_row(app) else { return Selected::None };
     let (name, path) = (row.name_bytes(), row.path_bytes());
     notes_mgr_with(app, |mgr| {
         if row.is("notebook") {
-            let nb = mgr.notebooks.iter().find(|nb| nb.name.to_bytes() == name || nb.path.to_bytes() == path);
+            let nb = mgr.notebooks.iter().find(|nb| nb.name == name || nb.path == path);
             nb.map_or(Selected::None, |nb| Selected::Notebook(nb.path.clone()))
         } else if row.is("note") {
             for nb in &mgr.notebooks {
-                if let Some(note) = nb.notes.iter().find(|note| note.path.to_bytes() == path) {
+                if let Some(note) = nb.notes.iter().find(|note| note.path == path) {
                     return Selected::Note { nb: nb.path.clone(), path: note.path.clone() };
                 }
             }
@@ -374,7 +378,7 @@ pub(crate) fn notes_selected(app: App) -> Selected {
         } else if row.is("trash") {
             Selected::Trash
         } else if row.is("trash_note") {
-            let t = mgr.trash.iter().find(|t| t.path.to_bytes() == path);
+            let t = mgr.trash.iter().find(|t| t.path == path);
             t.map_or(Selected::None, |t| Selected::TrashNote(t.path.clone()))
         } else {
             Selected::None
@@ -384,8 +388,7 @@ pub(crate) fn notes_selected(app: App) -> Selected {
 }
 
 /// Editor tabs of every workspace on old_path follow the note to new_path
-pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CStr, new_name: Option<&CStr>) {
-    let (old_path, new_path, new_name) = (old_path.to_bytes(), new_path.to_bytes(), new_name.map(CStr::to_bytes));
+pub(crate) fn notes_update_open_editors(app: App, old_path: &[u8], new_path: &[u8], new_name: Option<&[u8]>) {
     for w in 0..app.num_workspaces.get().max(0) as usize {
         for tab in &app.workspace_tabs(w) {
             let Some(path) = tab.path.get() else { continue };
@@ -413,30 +416,30 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
 /* Keyboard Handler                                                          */
 /* ------------------------------------------------------------------------- */
 
-pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-        return 0;
+pub fn notes_handle_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
+    if app.sidebar_view.get() != SidebarView::Notes {
+        return false;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     if state & gdk::GDK_ALT_MASK != 0 {
-        return 0;
+        return false;
     }
 
-    match keyval as c_int {
+    match keyval as i32 {
         gdk::GDK_KEY_a => {
             if ctrl {
-                return 0; // Ctrl+A: toggle bookmarks
+                return false; // Ctrl+A: toggle bookmarks
             }
             notes_new_note(app);
         }
         gdk::GDK_KEY_A => {
             if ctrl {
-                return 0;
+                return false;
             }
             notes_new_notebook(app);
         }
         gdk::GDK_KEY_r | gdk::GDK_KEY_R => {
-            if !ctrl && keyval as c_int == gdk::GDK_KEY_R {
+            if !ctrl && keyval as i32 == gdk::GDK_KEY_R {
                 notes_restore_selected(app);
             } else {
                 notes_edit_selected(app);
@@ -446,28 +449,28 @@ pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -
         gdk::GDK_KEY_m => notes_move_selected(app),
         gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
             if ctrl {
-                return 0;
+                return false;
             }
             notes_delete_selected(app);
         }
         gdk::GDK_KEY_Delete | gdk::GDK_KEY_KP_Delete => notes_delete_selected(app),
         gdk::GDK_KEY_J => {
             if ctrl {
-                return 0;
+                return false;
             }
             notes_move_reorder(app, 1);
         }
         gdk::GDK_KEY_K => {
             if ctrl {
-                return 0;
+                return false;
             }
             notes_move_reorder(app, -1);
         }
-        _ => return 0,
+        _ => return false,
     }
 
-    app.nav_prefix.set(0); // NAV_PREFIX_NONE
-    1
+    app.nav_prefix.set(NavPrefix::None);
+    true
 }
 
 /* ------------------------------------------------------------------------- */
@@ -475,34 +478,40 @@ pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -
 /* ------------------------------------------------------------------------- */
 
 /// Run a menu action on the application
-fn notes_run_menu_action(app: App, action: c_int) {
+fn notes_run_menu_action(app: App, action: NoteAction) {
     match action {
-        NOTE_ACTION_OPEN => notes_activate_selected(app),
-        NOTE_ACTION_NEW_NOTE => notes_new_note(app),
-        NOTE_ACTION_NEW_NOTEBOOK => notes_new_notebook(app),
-        NOTE_ACTION_RENAME => notes_edit_selected(app),
-        NOTE_ACTION_MOVE => notes_move_selected(app),
-        NOTE_ACTION_DELETE => notes_delete_selected(app),
-        NOTE_ACTION_RESTORE => notes_restore_selected(app),
-        NOTE_ACTION_EMPTY_TRASH => notes_empty_trash(app),
-        NOTE_ACTION_MOVE_UP => notes_move_reorder(app, -1),
-        NOTE_ACTION_MOVE_DOWN => notes_move_reorder(app, 1),
-        NOTE_ACTION_SORT => notes_toggle_sort(app),
-        NOTE_ACTION_COLLAPSE => notes_toggle_collapse_expand(app),
-        NOTE_ACTION_CONVERT_TEXT => notes_convert_selected_type(app, NOTE_TYPE_TEXT),
-        NOTE_ACTION_CONVERT_MARKDOWN => notes_convert_selected_type(app, NOTE_TYPE_MARKDOWN),
-        NOTE_ACTION_CONVERT_ORG => notes_convert_selected_type(app, NOTE_TYPE_ORG),
-        NOTE_ACTION_EXPORT_MARKDOWN => notes_export_selected_markdown(app),
-        _ => {}
+        NoteAction::Open => notes_activate_selected(app),
+        NoteAction::NewNote => notes_new_note(app),
+        NoteAction::NewNotebook => notes_new_notebook(app),
+        NoteAction::Rename => notes_edit_selected(app),
+        NoteAction::Move => notes_move_selected(app),
+        NoteAction::Delete => notes_delete_selected(app),
+        NoteAction::Restore => notes_restore_selected(app),
+        NoteAction::EmptyTrash => notes_empty_trash(app),
+        NoteAction::MoveUp => notes_move_reorder(app, -1),
+        NoteAction::MoveDown => notes_move_reorder(app, 1),
+        NoteAction::Sort => notes_toggle_sort(app),
+        NoteAction::Collapse => notes_toggle_collapse_expand(app),
+        NoteAction::ConvertText => notes_convert_selected_type(app, NoteType::Text),
+        NoteAction::ConvertMarkdown => notes_convert_selected_type(app, NoteType::Markdown),
+        NoteAction::ConvertOrg => notes_convert_selected_type(app, NoteType::Org),
+        NoteAction::ExportMarkdown => notes_export_selected_markdown(app),
     }
 }
 
 /// A menu item: the popover goes down, the action runs once idle
-fn note_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: App, text: &CStr, hint: Option<&str>, action: c_int) {
+fn note_menu_item(
+    bx: &gtk4::Box,
+    popover: &gtk4::Popover,
+    app: App,
+    text: &str,
+    hint: Option<&str>,
+    action: NoteAction,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
-    let label = gtk4::Label::new(Some(&text.to_string_lossy()));
+    let label = gtk4::Label::new(Some(text));
     label.set_xalign(0.0);
     label.set_hexpand(true);
     row.append(&label);
@@ -530,7 +539,7 @@ fn note_menu_separator(bx: &gtk4::Box) {
 }
 
 fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: c_double) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return;
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -558,63 +567,64 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
     popover.set_parent(&tree_view);
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let item = |text: &CStr, hint: Option<&str>, action: c_int| note_menu_item(&bx, &popover, app, text, hint, action);
+    let item =
+        |text: &str, hint: Option<&str>, action: NoteAction| note_menu_item(&bx, &popover, app, text, hint, action);
 
     if matches!(sel, Selected::Note { .. }) {
-        item(tr_static_cstr("Open Note"), Some("Enter"), NOTE_ACTION_OPEN);
-        item(tr_static_cstr("Edit / Rename Note…"), Some("F2"), NOTE_ACTION_RENAME);
-        item(tr_static_cstr("Move to Notebook…"), Some("m"), NOTE_ACTION_MOVE);
+        item(tr_static("Open Note"), Some("Enter"), NoteAction::Open);
+        item(tr_static("Edit / Rename Note…"), Some("F2"), NoteAction::Rename);
+        item(tr_static("Move to Notebook…"), Some("m"), NoteAction::Move);
         note_menu_separator(&bx);
-        let convertible = note_type.is_some_and(|ty| ty != NOTE_TYPE_CANVAS);
-        if convertible && note_type != Some(NOTE_TYPE_TEXT) {
-            item(tr_static_cstr("Convert to Plain Text (.txt)"), None, NOTE_ACTION_CONVERT_TEXT);
+        let convertible = note_type.is_some_and(|ty| ty != NoteType::Canvas);
+        if convertible && note_type != Some(NoteType::Text) {
+            item(tr_static("Convert to Plain Text (.txt)"), None, NoteAction::ConvertText);
         }
-        if convertible && note_type != Some(NOTE_TYPE_MARKDOWN) {
-            item(tr_static_cstr("Convert to Markdown (.md)"), None, NOTE_ACTION_CONVERT_MARKDOWN);
+        if convertible && note_type != Some(NoteType::Markdown) {
+            item(tr_static("Convert to Markdown (.md)"), None, NoteAction::ConvertMarkdown);
         }
-        if note_type == Some(NOTE_TYPE_CANVAS) {
-            item(tr_static_cstr("Export to Markdown (.md)"), None, NOTE_ACTION_EXPORT_MARKDOWN);
+        if note_type == Some(NoteType::Canvas) {
+            item(tr_static("Export to Markdown (.md)"), None, NoteAction::ExportMarkdown);
         }
-        if convertible && note_type != Some(NOTE_TYPE_ORG) {
-            item(tr_static_cstr("Convert to Org-mode (.org)"), None, NOTE_ACTION_CONVERT_ORG);
+        if convertible && note_type != Some(NoteType::Org) {
+            item(tr_static("Convert to Org-mode (.org)"), None, NoteAction::ConvertOrg);
         }
         note_menu_separator(&bx);
-        item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
-        item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
+        item(tr_static("Move Up"), Some("Shift+K"), NoteAction::MoveUp);
+        item(tr_static("Move Down"), Some("Shift+J"), NoteAction::MoveDown);
         note_menu_separator(&bx);
-        item(tr_static_cstr("Move to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
+        item(tr_static("Move to Trash"), Some("Delete"), NoteAction::Delete);
         note_menu_separator(&bx);
-        item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
-        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+        item(tr_static("New Note Here"), Some("a"), NoteAction::NewNote);
+        item(tr_static("New Notebook…"), Some("Shift+A"), NoteAction::NewNotebook);
     } else if matches!(sel, Selected::Notebook(_)) {
-        item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
-        item(tr_static_cstr("Edit Notebook…"), Some("F2"), NOTE_ACTION_RENAME);
+        item(tr_static("New Note Here"), Some("a"), NoteAction::NewNote);
+        item(tr_static("Edit Notebook…"), Some("F2"), NoteAction::Rename);
         note_menu_separator(&bx);
-        item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
-        item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
+        item(tr_static("Move Up"), Some("Shift+K"), NoteAction::MoveUp);
+        item(tr_static("Move Down"), Some("Shift+J"), NoteAction::MoveDown);
         note_menu_separator(&bx);
-        item(tr_static_cstr("Move Notebook to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
+        item(tr_static("Move Notebook to Trash"), Some("Delete"), NoteAction::Delete);
         note_menu_separator(&bx);
-        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+        item(tr_static("New Notebook…"), Some("Shift+A"), NoteAction::NewNotebook);
     } else if matches!(sel, Selected::TrashNote(_)) {
-        item(tr_static_cstr("Restore Note"), Some("Shift+R"), NOTE_ACTION_RESTORE);
-        item(tr_static_cstr("Delete Permanently"), Some("Delete"), NOTE_ACTION_DELETE);
+        item(tr_static("Restore Note"), Some("Shift+R"), NoteAction::Restore);
+        item(tr_static("Delete Permanently"), Some("Delete"), NoteAction::Delete);
         note_menu_separator(&bx);
-        item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
+        item(tr_static("Empty Trash…"), None, NoteAction::EmptyTrash);
     } else if matches!(sel, Selected::Trash) {
-        item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
+        item(tr_static("Empty Trash…"), None, NoteAction::EmptyTrash);
     } else {
-        item(tr_static_cstr("New Note"), Some("a"), NOTE_ACTION_NEW_NOTE);
-        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+        item(tr_static("New Note"), Some("a"), NoteAction::NewNote);
+        item(tr_static("New Notebook…"), Some("Shift+A"), NoteAction::NewNotebook);
     }
 
     note_menu_separator(&bx);
-    item(tr_static_cstr("Sort / Order Mode"), Some("o"), NOTE_ACTION_SORT);
-    item(tr_static_cstr("Collapse / Expand All"), None, NOTE_ACTION_COLLAPSE);
+    item(tr_static("Sort / Order Mode"), Some("o"), NoteAction::Sort);
+    item(tr_static("Collapse / Expand All"), None, NoteAction::Collapse);
 
     popover.set_child(Some(&bx));
     popover.connect_closed(|p| {

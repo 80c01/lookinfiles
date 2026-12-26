@@ -9,20 +9,21 @@
 use crate::markup::markdown_link::{markdown_link_add, markdown_link_clear};
 use crate::markup::markdown_table::markdown_table_insert_grid;
 use crate::markup::math_paintable::math_paintable_new;
-use crate::markup::md_out::{MdObject, MdOut, OBJECT_CODE, OBJECT_GLYPH, OBJECT_IMAGE, OBJECT_MATH, OBJECT_TABLE};
+use crate::markup::md_out::MdObjectKind;
+use crate::markup::md_out::{MdObject, MdOut};
 use crate::media::inline_animation::inline_image;
-use crate::theme::fonts::{fonts_size, FONT_UI};
+use crate::theme::fonts::fonts_size;
+use crate::theme::fonts::FontRole;
 use crate::theme::icons::glyph_paintable_new;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
-const PANGO_SCALE: c_int = gtk4::pango::SCALE;
+const PANGO_SCALE: i32 = gtk4::pango::SCALE;
 
 #[cfg(have_gsv)]
 mod gsv {
     use super::*;
 
-    /// GtkSourceView language id of a code fence info string ("c", "py", "bash"...)
+    /// GtkSourceView language id of a code fence info string ("", "py", "bash"...)
     fn code_language(info: &[u8]) -> Option<Vec<u8>> {
         let info = crate::glib::until_nul(info);
         if info.is_empty() {
@@ -61,7 +62,7 @@ mod gsv {
     /// Colour a code block inserted at `start` (offset in buffer) like the
     /// editor: highlight a scratch GtkSourceBuffer with the Dark+ scheme and
     /// copy its colours as tags ("md_hl_RRGGBB[bi]")
-    pub fn highlight_code(buffer: &gtk4::TextBuffer, start: c_int, code: Option<&[u8]>, info: Option<&[u8]>) {
+    pub fn highlight_code(buffer: &gtk4::TextBuffer, start: i32, code: Option<&[u8]>, info: Option<&[u8]>) {
         let Some(id) = info.and_then(code_language) else { return };
         let Some(sb) = crate::theme::text_style::highlighted_code_buffer(&id, code.unwrap_or_default()) else {
             return;
@@ -104,7 +105,13 @@ mod gsv {
                         Some(&name),
                         &[
                             ("foreground-rgba", &fg),
-                            ("weight", &(if bold { 700 } else { 400 } as c_int)),
+                            ("weight", &{
+                                if bold {
+                                    700
+                                } else {
+                                    400
+                                }
+                            }),
                             ("style", &style),
                         ],
                     );
@@ -122,7 +129,7 @@ mod gsv {
 fn insert_math(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, at: &mut gtk4::TextIter, o: &MdObject) {
     let pc = view.map(|v| v.pango_context());
     let tex = o.text.as_deref().unwrap_or_default();
-    let (math, descent) = math_paintable_new(pc.as_ref(), tex, o.name.is_some(), fonts_size(FONT_UI) as f64);
+    let (math, descent) = math_paintable_new(pc.as_ref(), tex, o.name.is_some(), fonts_size(FontRole::Ui) as f64);
     let offset = at.offset();
     buffer.insert_paintable(at, &math);
     if descent <= 0 {
@@ -141,7 +148,7 @@ fn insert_math(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, at: &mu
 
 /// Show the object o (its U+FFFC already in the text, except code)
 fn show_object(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, o: &MdObject) {
-    if o.kind == OBJECT_CODE {
+    if o.kind == MdObjectKind::Code {
         #[cfg(have_gsv)]
         gsv::highlight_code(buffer, o.offset, o.text.as_deref(), o.name.as_deref());
         return;
@@ -151,18 +158,18 @@ fn show_object(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, o: &MdO
     after.forward_char();
     buffer.delete(&mut at, &mut after);
     match o.kind {
-        OBJECT_IMAGE => {
+        MdObjectKind::Image => {
             if let Some(pix) = o.image.as_ref().and_then(|i| i.downcast_ref::<gtk4::gdk_pixbuf::Pixbuf>()) {
                 buffer.insert_paintable(&mut at, &inline_image(pix, view));
             }
         }
-        OBJECT_GLYPH => buffer.insert_paintable(&mut at, &glyph_paintable_new(o.name.as_deref())),
-        OBJECT_TABLE => {
+        MdObjectKind::Glyph => buffer.insert_paintable(&mut at, &glyph_paintable_new(o.name.as_deref())),
+        MdObjectKind::Table => {
             if let Some(view) = view {
                 markdown_table_insert_grid(buffer, view, &mut at, &o.rows, &o.aligns, o.cols);
             }
         }
-        OBJECT_MATH => insert_math(buffer, view, &mut at, o),
+        MdObjectKind::Math => insert_math(buffer, view, &mut at, o),
         _ => {}
     }
 }
@@ -178,12 +185,12 @@ pub fn md_out_show(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, md:
     }
     // Tags by name, looked up once per name
     let table = buffer.tag_table();
-    let mut last_name: Option<&'static std::ffi::CStr> = None;
+    let mut last_name: Option<&'static str> = None;
     let mut last_tag: Option<gtk4::TextTag> = None;
     for span in &md.spans {
         if !last_name.is_some_and(|n| std::ptr::eq(n, span.tag)) {
             last_name = Some(span.tag); // interned
-            last_tag = span.tag.to_str().ok().and_then(|n| table.lookup(n));
+            last_tag = table.lookup(span.tag);
         }
         if let Some(tag) = &last_tag {
             let a = buffer.iter_at_offset(span.start);

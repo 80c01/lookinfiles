@@ -6,6 +6,7 @@ use super::vim_engine::*;
 use super::vim_engine_ex_cmds::ex_line;
 use super::vim_keys::is_special;
 use super::vim_map::{map_command, MapKind, MAP_INSERT, MAP_NORMAL, MAP_PENDING, MAP_VISUAL};
+use crate::vim::vim_engine::VimMode;
 use crate::vim_cat;
 use std::collections::VecDeque;
 
@@ -16,7 +17,7 @@ const MAX_STEPS: usize = 1000;
 /// as after f or Ctrl-R)
 fn map_mode(e: &VimEngine) -> Option<u8> {
     if confirm_pending(e)
-        || e.mode.get() == MODE_CMDLINE
+        || e.mode.get() == VimMode::Cmdline
         || e.ins_ctrl_r.get()
         || e.ins_ctrl_x.get()
         || e.ins_ctrl_v.get()
@@ -130,7 +131,7 @@ fn run_held(e: &VimEngine, last: bool) {
 /// A command line left open by a mapping or a macro (nmap s :%s/) goes on in
 /// the host's
 pub fn show_cmdline(e: &VimEngine) {
-    if e.replaying.get() > 0 || e.mode.get() != MODE_CMDLINE || !e.cl_internal.get() {
+    if e.replaying.get() > 0 || e.mode.get() != VimMode::Cmdline || !e.cl_internal.get() {
         return;
     }
     let text = e.cl_text.borrow().clone();
@@ -159,7 +160,7 @@ pub fn drop_held(e: &VimEngine) -> bool {
 /// A key of a command line the engine reads itself: <Left> and <Right> move
 /// in it, the others go where they left the cursor; false: another key
 pub fn cmdline_key(e: &VimEngine, key: u32) -> bool {
-    let len = String::from_utf8_lossy(&e.cl_text.borrow()).chars().count() as std::ffi::c_int;
+    let len = String::from_utf8_lossy(&e.cl_text.borrow()).chars().count() as i32;
     match key {
         super::vim_keys::KEY_LEFT => e.cl_left.set((e.cl_left.get() + 1).min(len)),
         super::vim_keys::KEY_RIGHT => e.cl_left.set((e.cl_left.get() - 1).max(0)),
@@ -181,7 +182,7 @@ pub fn ex_map(e: &VimEngine, name: &[u8], bang: bool, args: &[u8]) -> bool {
     match done {
         Ok(Some(list)) if !e.sourcing.get() => message(e, false, &list),
         Ok(_) => {}
-        Err(err) => message(e, true, &err),
+        Err(err) => message(e, true, err.message().as_bytes()),
     }
     true
 }

@@ -5,28 +5,26 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{
-    CanvasDoc, CANVAS_BLOCK_IMAGE as BLOCK_IMAGE, CANVAS_BLOCK_SHAPE as BLOCK_SHAPE, CANVAS_BLOCK_TABLE as BLOCK_TABLE,
-    CANVAS_BLOCK_TEXT as BLOCK_TEXT,
-};
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::CanvasDoc;
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::containers::Container;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVolume};
 use crate::core::file_types::file_family_name;
-use crate::core::file_types::FILE_FAMILY_OTHER;
+use crate::core::file_types::FileFamily;
 use crate::core::remote_disks::Disk;
 use crate::core::wsl_distros::{self, Distro};
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::remote_store::RemoteMachine;
-use crate::gettext::{ctr_static_cstr, ntr, tr};
-use crate::glib::{self, cstring};
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
+use crate::gettext::{ctr_static, ntr, tr};
+use crate::glib::{self};
+use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, note_type_name};
-use crate::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
+use crate::search::deep_query::EntryFilter;
 use crate::search::deep_search_store::{
     deep_search_store_load, deep_search_store_path, deep_search_target_id, SavedDeepSearch, TextSearchOptions,
 };
-use std::ffi::{c_int, c_long, CStr, CString};
+use std::ffi::c_long;
 
 /// Item name column (longer names are not padded)
 pub const PREVIEW_SUMMARY_NAME_MAX: c_long = 40;
@@ -36,30 +34,28 @@ const FIELD_WIDTH: c_long = 14; // label column of "Label: value" lines
 const KEY_WIDTH: c_long = 26; // key column of the shortcut lists
 
 // PreviewSummaryKind
-pub const PREVIEW_SUMMARY_TITLE: c_int = 0;
-pub const PREVIEW_SUMMARY_FIELD: c_int = 1;
-pub const PREVIEW_SUMMARY_HEADING: c_int = 2;
-pub const PREVIEW_SUMMARY_ITEM: c_int = 3;
-pub const PREVIEW_SUMMARY_KEY: c_int = 4;
-pub const PREVIEW_SUMMARY_NOTE: c_int = 5;
-pub const PREVIEW_SUMMARY_TEXT: c_int = 6;
-const TITLE: c_int = PREVIEW_SUMMARY_TITLE;
-const FIELD: c_int = PREVIEW_SUMMARY_FIELD;
-const HEADING: c_int = PREVIEW_SUMMARY_HEADING;
-const ITEM: c_int = PREVIEW_SUMMARY_ITEM;
-const KEY: c_int = PREVIEW_SUMMARY_KEY;
-const NOTE: c_int = PREVIEW_SUMMARY_NOTE;
-const TEXT: c_int = PREVIEW_SUMMARY_TEXT;
+/// The look of a line of a summary
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SummaryLine {
+    #[default]
+    Title,
+    Field,
+    Heading,
+    Item,
+    Key,
+    Note,
+    Text,
+}
 
 /// One typed line of a summary
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PreviewSummaryLine {
-    pub kind: c_int,
+    pub kind: SummaryLine,
     pub text: Vec<u8>,
     /// None for none (empty values are stored as none)
     pub detail: Option<Vec<u8>>,
-    pub glyph: Option<CString>,
-    pub file_icon: Option<CString>,
+    pub glyph: Option<String>,
+    pub file_icon: Option<String>,
 }
 
 /// The lines of a summary
@@ -72,7 +68,7 @@ fn non_empty(s: Option<&[u8]>) -> Option<Vec<u8>> {
 
 fn add_line<'a>(
     lines: &'a mut PreviewSummaryLines,
-    kind: c_int,
+    kind: SummaryLine,
     text: &[u8],
     detail: Option<&[u8]>,
 ) -> &'a mut PreviewSummaryLine {
@@ -86,32 +82,32 @@ fn add_line<'a>(
     lines.last_mut().expect("the line just added")
 }
 
-fn add_field(lines: &mut PreviewSummaryLines, label: &CStr, value: &[u8]) {
-    add_line(lines, FIELD, label.to_bytes(), Some(value));
+fn add_field(lines: &mut PreviewSummaryLines, label: &str, value: &[u8]) {
+    add_line(lines, SummaryLine::Field, label.as_bytes(), Some(value));
 }
 
-fn add_title(lines: &mut PreviewSummaryLines, title: &[u8], glyph: &CStr) {
-    add_line(lines, TITLE, title, None).glyph = Some(glyph.into());
+fn add_title(lines: &mut PreviewSummaryLines, title: &[u8], glyph: &str) {
+    add_line(lines, SummaryLine::Title, title, None).glyph = Some(glyph.into());
 }
 
 /// The icon a row shows in the explorer: its glyph, else its file-type icon
 fn line_set_row_icon(line: &mut PreviewSummaryLine, row: &RowObj) {
-    line.glyph = Some(row.glyph()).filter(|g| !g.is_empty()).map(|g| cstring(g.as_bytes()));
+    line.glyph = Some(row.glyph()).filter(|g| !g.is_empty()).map(|g| g.to_string());
     if line.glyph.is_none() {
-        line.file_icon = Some(row.icon_name_bytes()).filter(|i| !i.is_empty()).map(|i| cstring(&i));
+        line.file_icon = Some(row.icon_name_bytes()).filter(|i| !i.is_empty()).map(|i| crate::glib::lossy(&i));
     }
 }
 
 /// A key of the shortcut lists, looked up in the "key" context (the keys
 /// meant for translation are marked where they are written)
-fn key(keys: &'static str) -> &'static CStr {
-    ctr_static_cstr("key", keys)
+fn key(keys: &'static str) -> &'static str {
+    ctr_static("key", keys)
 }
 
-fn add_shortcuts(lines: &mut PreviewSummaryLines, list: &[(&CStr, CString)]) {
-    add_line(lines, HEADING, tr("Shortcuts").to_bytes(), None);
+fn add_shortcuts(lines: &mut PreviewSummaryLines, list: &[(&str, String)]) {
+    add_line(lines, SummaryLine::Heading, tr("Shortcuts").as_bytes(), None);
     for (keys, action) in list {
-        add_line(lines, KEY, keys.to_bytes(), Some(action.to_bytes()));
+        add_line(lines, SummaryLine::Key, keys.as_bytes(), Some(action.as_bytes()));
     }
 }
 
@@ -131,7 +127,7 @@ fn nonempty(s: Option<&[u8]>) -> Option<&[u8]> {
 pub fn preview_summary_remote_lines(rm: Option<&RemoteMachine>) -> Option<PreviewSummaryLines> {
     let rm = rm?;
     let keys = [
-        (ctr_static_cstr("key", "Enter / c / Double-click"), tr("Connect and browse remote files in Explorer")),
+        (ctr_static("key", "Enter / c / Double-click"), tr("Connect and browse remote files in Explorer")),
         (key("t"), tr("Open SSH terminal to this machine")),
         (key("F2 / r"), tr("Edit machine configuration")),
         (key("d / Delete"), tr("Remove machine")),
@@ -140,24 +136,24 @@ pub fn preview_summary_remote_lines(rm: Option<&RemoteMachine>) -> Option<Previe
     ];
     let mut lines = Vec::new();
     let unknown = tr("Unknown");
-    let name = rm.name_bytes().unwrap_or_else(|| unknown.to_bytes().to_vec());
+    let name = rm.name_bytes().unwrap_or_else(|| unknown.as_bytes().to_vec());
     let connected = rm.is_connected;
     add_title(
         &mut lines,
         &glib::printf_s(&tr("Remote Machine: %s"), &name),
-        if connected { c"remote-connected" } else { c"remote" },
+        if connected { "remote-connected" } else { "remote" },
     );
     add_field(
         &mut lines,
         &tr("Status"),
-        if connected { tr("Connected (files over SFTP)") } else { tr("Disconnected") }.to_bytes(),
+        if connected { tr("Connected (files over SFTP)") } else { tr("Disconnected") }.as_bytes(),
     );
     let none = tr("(none)");
     let (host, user, path, identity) =
         (rm.host_bytes(), rm.user_bytes(), rm.remote_path_bytes(), rm.identity_file_bytes());
-    add_field(&mut lines, &tr("Host"), host.as_deref().unwrap_or(none.to_bytes()));
+    add_field(&mut lines, &tr("Host"), host.as_deref().unwrap_or(none.as_bytes()));
     let default = tr("(default)");
-    add_field(&mut lines, &tr("User"), nonempty(user.as_deref()).unwrap_or(default.to_bytes()));
+    add_field(&mut lines, &tr("User"), nonempty(user.as_deref()).unwrap_or(default.as_bytes()));
     add_field(&mut lines, &tr("Port"), rm.port.to_string().as_bytes());
     add_field(&mut lines, &tr("Remote Path"), path.as_deref().unwrap_or(b"~"));
     if let Some(identity) = nonempty(identity.as_deref()) {
@@ -167,7 +163,7 @@ pub fn preview_summary_remote_lines(rm: Option<&RemoteMachine>) -> Option<Previe
         &mut lines,
         &tr("Source"),
         if rm.from_ssh_config { tr("Auto-discovered from ~/.ssh/config") } else { tr("Configured manually") }
-            .to_bytes(),
+            .as_bytes(),
     );
     add_shortcuts(&mut lines, &keys);
     Some(lines)
@@ -181,23 +177,23 @@ pub fn preview_summary_local_lines(
     current: bool,
 ) -> PreviewSummaryLines {
     let keys = [
-        (ctr_static_cstr("key", "Enter / c / Double-click"), tr("Browse the files of this computer in Explorer")),
+        (ctr_static("key", "Enter / c / Double-click"), tr("Browse the files of this computer in Explorer")),
         (key("t"), tr("Open a terminal on this computer")),
         (key("a"), tr("Add new remote machine")),
     ];
     let mut lines = Vec::new();
     let unknown = tr("Unknown");
-    let host = nonempty(host).unwrap_or(unknown.to_bytes());
-    add_title(&mut lines, &glib::printf_s(&tr("Local Machine: %s"), host), c"computer");
+    let host = nonempty(host).unwrap_or(unknown.as_bytes());
+    add_title(&mut lines, &glib::printf_s(&tr("Local Machine: %s"), host), "computer");
     add_field(
         &mut lines,
         &tr("Status"),
         if current { tr("Browsed in this workspace") } else { tr("Available (a remote machine is browsed here)") }
-            .to_bytes(),
+            .as_bytes(),
     );
     let none = tr("(none)");
-    add_field(&mut lines, &tr("User"), nonempty(user).unwrap_or(none.to_bytes()));
-    add_field(&mut lines, &tr("Home Folder"), nonempty(home).unwrap_or(none.to_bytes()));
+    add_field(&mut lines, &tr("User"), nonempty(user).unwrap_or(none.as_bytes()));
+    add_field(&mut lines, &tr("Home Folder"), nonempty(home).unwrap_or(none.as_bytes()));
     if let Some(system) = nonempty(system) {
         add_field(&mut lines, &tr("System"), system);
     }
@@ -208,12 +204,12 @@ pub fn preview_summary_local_lines(
 pub fn preview_summary_remote_disk_lines(machine: Option<&[u8]>, d: Option<&Disk>) -> Option<PreviewSummaryLines> {
     let d = d?;
     let keys = [
-        (ctr_static_cstr("key", "Enter / c / Double-click"), tr("Browse the disk in Explorer")),
+        (ctr_static("key", "Enter / c / Double-click"), tr("Browse the disk in Explorer")),
         (key("t"), tr("Open an SSH terminal in the disk")),
     ];
     let mut lines = Vec::new();
     add_title(&mut lines, &glib::printf_s(&tr("Disk: %s"), &d.name), disk_volume_glyph(d.kind));
-    add_field(&mut lines, &tr("Kind"), disk_volume_kind_name(d.kind).to_bytes());
+    add_field(&mut lines, &tr("Kind"), disk_volume_kind_name(d.kind).as_bytes());
     if let Some(machine) = nonempty(machine) {
         add_field(&mut lines, &tr("Machine"), machine);
     }
@@ -243,23 +239,23 @@ pub fn preview_summary_container_info_lines(
     let keys = [
         (key("Enter / t"), tr("Open a terminal in the container")),
         (key("c"), tr("Start the container, or stop it when it runs")),
-        (ctr_static_cstr("key", "Right-click"), tr("Start, stop, restart")),
+        (ctr_static("key", "Right-click"), tr("Start, stop, restart")),
     ];
     let mut lines = Vec::new();
     add_title(
         &mut lines,
-        &glib::printf_s(&tr("Container: %s"), c.name.to_bytes()),
-        if c.running { c"container-running" } else { c"container" },
+        &glib::printf_s(&tr("Container: %s"), c.name.as_bytes()),
+        if c.running { "container-running" } else { "container" },
     );
-    add_field(&mut lines, &tr("Image"), c.image.to_bytes());
-    add_field(&mut lines, &tr("Status"), if !c.status.is_empty() { &c.status } else { &c.state }.to_bytes());
+    add_field(&mut lines, &tr("Image"), c.image.as_bytes());
+    add_field(&mut lines, &tr("Status"), if !c.status.is_empty() { &c.status } else { &c.state }.as_bytes());
     if !c.ports.is_empty() {
-        add_field(&mut lines, &tr("Ports"), c.ports.to_bytes());
+        add_field(&mut lines, &tr("Ports"), c.ports.as_bytes());
     }
     if !c.created.is_empty() {
-        add_field(&mut lines, &tr("Created"), c.created.to_bytes());
+        add_field(&mut lines, &tr("Created"), c.created.as_bytes());
     }
-    add_field(&mut lines, &tr("Id"), c.id.to_bytes());
+    add_field(&mut lines, &tr("Id"), c.id.as_bytes());
     if let Some(engine) = engine {
         add_field(&mut lines, &tr("Engine"), engine);
     }
@@ -273,24 +269,21 @@ pub fn preview_summary_container_info_lines(
 pub fn preview_summary_wsl_lines(d: Option<&Distro>) -> Option<PreviewSummaryLines> {
     let d = d?;
     let keys = [
-        (
-            ctr_static_cstr("key", "Enter / c / Double-click"),
-            tr("Browse the distribution's files in Explorer (starts it)"),
-        ),
+        (ctr_static("key", "Enter / c / Double-click"), tr("Browse the distribution's files in Explorer (starts it)")),
         (key("t"), tr("Open a terminal in the distribution")),
-        (ctr_static_cstr("key", "Right-click"), tr("Stop the distribution (wsl --terminate)")),
+        (ctr_static("key", "Right-click"), tr("Stop the distribution (wsl --terminate)")),
     ];
     let mut lines = Vec::new();
     add_title(
         &mut lines,
         &glib::printf_s(&tr("WSL Distribution: %s"), &d.name),
-        if d.running { c"computer-running" } else { c"computer" },
+        if d.running { "computer-running" } else { "computer" },
     );
-    add_field(&mut lines, &tr("Status"), if d.running { tr("Running") } else { tr("Stopped") }.to_bytes());
+    add_field(&mut lines, &tr("Status"), if d.running { tr("Running") } else { tr("Stopped") }.as_bytes());
     if d.version > 0 {
         add_field(&mut lines, &tr("Version"), format!("WSL {}", d.version).as_bytes());
     }
-    add_field(&mut lines, &tr("Default"), if d.is_default { tr("Yes") } else { tr("No") }.to_bytes());
+    add_field(&mut lines, &tr("Default"), if d.is_default { tr("Yes") } else { tr("No") }.as_bytes());
     add_field(&mut lines, &tr("Files"), &wsl_distros::distro_path(&d.name));
     add_shortcuts(&mut lines, &keys);
     Some(lines)
@@ -299,22 +292,22 @@ pub fn preview_summary_wsl_lines(d: Option<&Distro>) -> Option<PreviewSummaryLin
 pub fn preview_summary_disk_lines(v: Option<&DiskVolume>) -> Option<PreviewSummaryLines> {
     let v = v?;
     let keys = [
-        (ctr_static_cstr("key", "Enter / Double-click"), tr("Browse the disk in Explorer (mounted first if needed)")),
+        (ctr_static("key", "Enter / Double-click"), tr("Browse the disk in Explorer (mounted first if needed)")),
         (key("c"), tr("Mount / unmount the disk (eject a removable one)")),
         (key("t"), tr("Open a terminal in the disk")),
     ];
     let mut lines = Vec::new();
-    add_title(&mut lines, &glib::printf_s(&tr("Disk: %s"), v.name.to_bytes()), disk_volume_glyph(v.kind));
-    add_field(&mut lines, &tr("Kind"), disk_volume_kind_name(v.kind).to_bytes());
-    add_field(&mut lines, &tr("Status"), if v.path.is_none() { tr("Not mounted") } else { tr("Mounted") }.to_bytes());
+    add_title(&mut lines, &glib::printf_s(&tr("Disk: %s"), v.name.as_bytes()), disk_volume_glyph(v.kind));
+    add_field(&mut lines, &tr("Kind"), disk_volume_kind_name(v.kind).as_bytes());
+    add_field(&mut lines, &tr("Status"), if v.path.is_none() { tr("Not mounted") } else { tr("Mounted") }.as_bytes());
     if let Some(path) = &v.path {
-        add_field(&mut lines, &tr("Mount Folder"), path.to_bytes());
+        add_field(&mut lines, &tr("Mount Folder"), path);
     }
     if let Some(device) = v.device.as_ref().filter(|d| !d.is_empty()) {
-        add_field(&mut lines, &tr("Device"), device.to_bytes());
+        add_field(&mut lines, &tr("Device"), device.as_bytes());
     }
     if v.can_eject {
-        add_field(&mut lines, &tr("Eject"), tr("Yes (c ejects it)").to_bytes());
+        add_field(&mut lines, &tr("Eject"), tr("Yes (c ejects it)").as_bytes());
     }
     add_shortcuts(&mut lines, &keys);
     Some(lines)
@@ -325,22 +318,22 @@ fn children(row: &RowObj) -> impl Iterator<Item = RowObj> {
     row.children().into_iter().filter(|c| !c.is("-"))
 }
 
-fn add_count(lines: &mut PreviewSummaryLines, label: &CStr, n: usize) {
-    add_line(lines, FIELD, label.to_bytes(), Some(n.to_string().as_bytes()));
+fn add_count(lines: &mut PreviewSummaryLines, label: &str, n: usize) {
+    add_line(lines, SummaryLine::Field, label.as_bytes(), Some(n.to_string().as_bytes()));
 }
 
 /// The block kinds and Markdown text of the Canvas page in dir, None when
 /// it cannot be read
-fn canvas_page(dir: &[u8]) -> Option<(Vec<c_int>, Vec<u8>)> {
+fn canvas_page(dir: &[u8]) -> Option<(Vec<BlockKind>, Vec<u8>)> {
     let doc = CanvasDoc::load(&glib::path_from_bytes(dir)).ok()?;
-    let kinds: Vec<c_int> = doc.blocks.iter().map(|b| b.kind).collect();
+    let kinds = doc.blocks.iter().map(|b| b.kind).collect();
     Some((kinds, doc.to_markdown("").into_bytes()))
 }
 
 pub fn preview_summary_canvas_lines(name: Option<&[u8]>, path: Option<&[u8]>) -> Option<PreviewSummaryLines> {
     let path = path?;
     let fs_path = glib::path_from_bytes(path);
-    if note_type_from_filename(path) != NOTE_TYPE_CANVAS || !fs_path.is_dir() {
+    if note_type_from_filename(path) != NoteType::Canvas || !fs_path.is_dir() {
         return None;
     }
     let keys = [
@@ -352,33 +345,34 @@ pub fn preview_summary_canvas_lines(name: Option<&[u8]>, path: Option<&[u8]>) ->
     let mut lines = Vec::new();
     let title = glib::printf_s(&tr("Canvas: %s"), name.unwrap_or_default());
     let base = fs_path.file_name().unwrap_or(fs_path.as_os_str()); // a canvas directory: never ".." nor "/"
-    add_line(&mut lines, TITLE, &title, None).file_icon = Some(cstring(base.as_encoded_bytes()));
+    add_line(&mut lines, SummaryLine::Title, &title, None).file_icon =
+        Some(crate::glib::lossy(base.as_encoded_bytes()));
 
     // Bounded read: a larger page is only opened in the Canvas tab
     let too_large = std::fs::metadata(fs_path.join("page.xml")).is_ok_and(|m| m.len() > (PREVIEW_BYTES as u64));
     let page = if too_large { None } else { canvas_page(path) };
     if let Some((kinds, _)) = &page {
-        let count = |k: c_int| kinds.iter().filter(|&&x| x == k).count();
-        add_count(&mut lines, &tr("Text boxes"), count(BLOCK_TEXT));
-        add_count(&mut lines, &tr("Pictures"), count(BLOCK_IMAGE));
-        if count(BLOCK_SHAPE) > 0 {
-            add_count(&mut lines, &tr("Shapes"), count(BLOCK_SHAPE));
+        let count = |k: BlockKind| kinds.iter().filter(|&&x| x == k).count();
+        add_count(&mut lines, &tr("Text boxes"), count(BlockKind::Text));
+        add_count(&mut lines, &tr("Pictures"), count(BlockKind::Image));
+        if count(BlockKind::Shape) > 0 {
+            add_count(&mut lines, &tr("Shapes"), count(BlockKind::Shape));
         }
-        if count(BLOCK_TABLE) > 0 {
-            add_count(&mut lines, &tr("Tables"), count(BLOCK_TABLE));
+        if count(BlockKind::Table) > 0 {
+            add_count(&mut lines, &tr("Tables"), count(BlockKind::Table));
         }
     }
     add_field(&mut lines, &tr("Location"), path);
     match &page {
         None => {
             let note = if too_large { tr("(too large to preview: Enter opens it)") } else { tr("(unreadable page)") };
-            add_line(&mut lines, NOTE, note.to_bytes(), None);
+            add_line(&mut lines, SummaryLine::Note, note.as_bytes(), None);
         }
         Some((_, md)) if !md.is_empty() => {
-            add_line(&mut lines, TEXT, md, None);
+            add_line(&mut lines, SummaryLine::Text, md, None);
         }
         Some(_) => {
-            add_line(&mut lines, NOTE, tr("(empty)").to_bytes(), None);
+            add_line(&mut lines, SummaryLine::Note, tr("(empty)").as_bytes(), None);
         }
     }
     add_shortcuts(&mut lines, &keys);
@@ -405,18 +399,18 @@ fn format_range(from: Option<&[u8]>, to: Option<&[u8]>) -> Option<Vec<u8>> {
 
 fn format_search_options(opts: &TextSearchOptions) -> Option<Vec<u8>> {
     let mut items = Vec::new();
-    if opts.match_case != 0 {
+    if opts.match_case {
         items.push(tr("Match case"));
     }
-    if opts.whole_word != 0 && opts.fuzzy == 0 {
+    if opts.whole_word && !opts.fuzzy {
         items.push(tr("Whole word"));
     }
-    if opts.regex != 0 {
+    if opts.regex {
         items.push(tr("Regular expression"));
-    } else if opts.fuzzy != 0 {
+    } else if opts.fuzzy {
         items.push(tr("Letters in order"));
     }
-    let s: Vec<u8> = items.iter().map(|i| i.to_bytes()).collect::<Vec<_>>().join(&b", "[..]);
+    let s: Vec<u8> = items.iter().map(|i| i.as_bytes()).collect::<Vec<_>>().join(&b", "[..]);
     (!s.is_empty()).then_some(s)
 }
 
@@ -425,8 +419,8 @@ pub fn preview_summary_search_lines(
     saved: Option<&SavedDeepSearch>,
 ) -> Option<PreviewSummaryLines> {
     let saved = saved?;
-    fn p(o: &Option<CString>) -> Option<&[u8]> {
-        o.as_deref().map(CStr::to_bytes)
+    fn p(o: &Option<String>) -> Option<&[u8]> {
+        o.as_deref().map(str::as_bytes)
     }
     let keys = [
         (key("Enter"), tr("Run this search in Deep Search")),
@@ -435,15 +429,15 @@ pub fn preview_summary_search_lines(
         (key("Shift+K / Shift+J"), tr("Move bookmark up / down")),
     ];
     let mut lines = Vec::new();
-    add_title(&mut lines, &glib::printf_s(&tr("Saved Search: %s"), name.unwrap_or_default()), c"edit-find");
+    add_title(&mut lines, &glib::printf_s(&tr("Saved Search: %s"), name.unwrap_or_default()), "edit-find");
     let current = tr("Current folder");
-    let folder = nonempty(p(&saved.folder)).filter(|_| !saved.use_current_folder);
-    add_field(&mut lines, &tr("Folder"), folder.unwrap_or(current.to_bytes()));
+    let folder = nonempty(saved.folder.as_deref()).filter(|_| !saved.use_current_folder);
+    add_field(&mut lines, &tr("Folder"), folder.unwrap_or(current.as_bytes()));
     if let Some(name) = nonempty(p(&saved.name)) {
         add_field(&mut lines, &tr("Name"), name);
     }
-    if saved.family >= 0 && saved.family < FILE_FAMILY_OTHER {
-        add_field(&mut lines, &tr("Category"), file_family_name(saved.family).to_bytes());
+    if let Some(family) = saved.family.filter(|&f| f != FileFamily::Other) {
+        add_field(&mut lines, &tr("Category"), file_family_name(family).as_bytes());
     } else if let Some(ext) = nonempty(p(&saved.extensions)) {
         add_field(&mut lines, &tr("Extensions"), ext);
     }
@@ -453,10 +447,10 @@ pub fn preview_summary_search_lines(
             add_field(&mut lines, &tr("Options"), &opts);
         }
     }
-    if saved.kind == DEEP_KIND_FILES {
-        add_field(&mut lines, &tr("Type"), tr("Files").to_bytes());
-    } else if saved.kind == DEEP_KIND_FOLDERS {
-        add_field(&mut lines, &tr("Type"), tr("Folders").to_bytes());
+    if saved.kind == EntryFilter::Files {
+        add_field(&mut lines, &tr("Type"), tr("Files").as_bytes());
+    } else if saved.kind == EntryFilter::Folders {
+        add_field(&mut lines, &tr("Type"), tr("Folders").as_bytes());
     }
     if let Some(size) = format_range(p(&saved.min_size), p(&saved.max_size)) {
         add_field(&mut lines, &tr("Size"), &size);
@@ -471,10 +465,10 @@ pub fn preview_summary_search_lines(
         add_field(&mut lines, &tr("Depth"), depth);
     }
     if saved.hidden {
-        add_field(&mut lines, &tr("Hidden entries"), tr("Yes").to_bytes());
+        add_field(&mut lines, &tr("Hidden entries"), tr("Yes").as_bytes());
     }
     if !saved.one_filesystem {
-        add_field(&mut lines, &tr("This filesystem only"), tr("No").to_bytes());
+        add_field(&mut lines, &tr("This filesystem only"), tr("No").as_bytes());
     }
     add_shortcuts(&mut lines, &keys);
     Some(lines)
@@ -499,11 +493,11 @@ fn add_items(lines: &mut PreviewSummaryLines, row: &RowObj) -> usize {
             };
             (child_name, detail)
         } else if child.is("note") {
-            (child_name, Some(note_type_name(note_type_from_badge(&badge_text)).to_bytes().to_vec()))
+            (child_name, Some(note_type_name(note_type_from_badge(&badge_text)).as_bytes().to_vec()))
         } else {
             (child_name, Some(badge_text)) // e.g. "from General"
         };
-        let line = add_line(lines, ITEM, &name, detail.as_deref());
+        let line = add_line(lines, SummaryLine::Item, &name, detail.as_deref());
         line_set_row_icon(line, &child);
         n += 1;
     }
@@ -522,8 +516,8 @@ pub fn preview_summary_container_lines(row: &RowObj) -> Option<PreviewSummaryLin
                 return preview_summary_search_lines(Some(name), saved.as_ref());
             }
             let mut lines = Vec::new();
-            add_title(&mut lines, &glib::printf_s(&tr("Saved Search: %s"), name), c"edit-find");
-            add_line(&mut lines, NOTE, tr("(saved search file missing)").to_bytes(), None);
+            add_title(&mut lines, &glib::printf_s(&tr("Saved Search: %s"), name), "edit-find");
+            add_line(&mut lines, SummaryLine::Note, tr("(saved search file missing)").as_bytes(), None);
             return Some(lines);
         }
     }
@@ -557,20 +551,20 @@ pub fn preview_summary_container_lines(row: &RowObj) -> Option<PreviewSummaryLin
         (tr("Trash").into_bytes(), tr("Notes"), tr("Trashed notes"), true)
     };
     let mut lines = Vec::new();
-    line_set_row_icon(add_line(&mut lines, TITLE, &title, None), row);
+    line_set_row_icon(add_line(&mut lines, SummaryLine::Title, &title, None), row);
     add_count(&mut lines, &count_label, children(row).count());
     if let Some(path) = nonempty(Some(path)).filter(|_| show_path) {
         add_field(&mut lines, &tr("Location"), path);
     }
 
     let heading_at = lines.len();
-    add_line(&mut lines, HEADING, list_title.to_bytes(), None);
+    add_line(&mut lines, SummaryLine::Heading, list_title.as_bytes(), None);
     if add_items(&mut lines, row) == 0 {
         lines.remove(heading_at);
-        add_line(&mut lines, NOTE, tr("(empty)").to_bytes(), None);
+        add_line(&mut lines, SummaryLine::Note, tr("(empty)").as_bytes(), None);
     }
 
-    let keys: Vec<(&CStr, CString)> = if is_notebook {
+    let keys: Vec<(&str, String)> = if is_notebook {
         vec![
             (key("a / Shift+A"), tr("New note / new notebook")),
             (key("F2 / r"), tr("Edit notebook (name and icon)")),
@@ -598,7 +592,7 @@ pub fn preview_summary_container_lines(row: &RowObj) -> Option<PreviewSummaryLin
         vec![
             (key("Shift+R"), tr("Restore the selected trashed note to its notebook")),
             (key("d / Delete"), tr("Delete the selected trashed note permanently")),
-            (ctr_static_cstr("key", "Trash toolbar button"), tr("Empty the trash")),
+            (ctr_static("key", "Trash toolbar button"), tr("Empty the trash")),
         ]
     };
     add_shortcuts(&mut lines, &keys);
@@ -628,7 +622,11 @@ fn with_colon(label: &[u8]) -> Vec<u8> {
 /// Width of the item column: the widest of the items from line i (names
 /// longer than PREVIEW_SUMMARY_NAME_MAX count as that)
 pub fn preview_summary_item_width(lines: &[PreviewSummaryLine], i: usize) -> c_long {
-    lines.iter().skip(i).take_while(|l| l.kind == ITEM).fold(0, |w, l| w.max(char_len(&l.text).min(NAME_MAX)))
+    lines
+        .iter()
+        .skip(i)
+        .take_while(|l| l.kind == SummaryLine::Item)
+        .fold(0, |w, l| w.max(char_len(&l.text).min(NAME_MAX)))
 }
 
 pub fn preview_summary_to_text(lines: &[PreviewSummaryLine]) -> Vec<u8> {
@@ -638,26 +636,26 @@ pub fn preview_summary_to_text(lines: &[PreviewSummaryLine]) -> Vec<u8> {
         let text = glib::until_nul(&line.text);
         let detail = line.detail.as_deref().map(glib::until_nul);
         match line.kind {
-            TITLE => {
+            SummaryLine::Title => {
                 s.extend_from_slice(text);
                 s.push(b'\n');
                 s.extend(std::iter::repeat_n(b'=', char_len(text).max(0) as usize));
                 s.extend_from_slice(b"\n\n");
             }
-            FIELD => {
+            SummaryLine::Field => {
                 s.extend_from_slice(b"  ");
                 append_padded(&mut s, &with_colon(text), FIELD_WIDTH);
                 s.push(b' ');
                 s.extend_from_slice(detail.unwrap_or_default());
                 s.push(b'\n');
             }
-            HEADING => {
+            SummaryLine::Heading => {
                 s.push(b'\n');
                 s.extend_from_slice(&with_colon(text));
                 s.push(b'\n');
                 item_width = preview_summary_item_width(lines, i + 1);
             }
-            ITEM => {
+            SummaryLine::Item => {
                 s.extend_from_slice("  • ".as_bytes());
                 append_padded(&mut s, text, item_width);
                 if let Some(d) = detail {
@@ -666,23 +664,22 @@ pub fn preview_summary_to_text(lines: &[PreviewSummaryLine]) -> Vec<u8> {
                 }
                 s.push(b'\n');
             }
-            KEY => {
+            SummaryLine::Key => {
                 s.extend_from_slice("  • ".as_bytes());
                 append_padded(&mut s, text, KEY_WIDTH);
                 s.push(b' ');
                 s.extend_from_slice(detail.unwrap_or_default());
                 s.push(b'\n');
             }
-            NOTE => {
+            SummaryLine::Note => {
                 s.push(b'\n');
                 s.extend_from_slice(text);
                 s.push(b'\n');
             }
-            TEXT => {
+            SummaryLine::Text => {
                 s.push(b'\n');
                 s.extend_from_slice(text);
             }
-            _ => {}
         }
     }
     // (up to a NUL byte, as the C string it was)

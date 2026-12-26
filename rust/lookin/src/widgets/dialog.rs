@@ -22,13 +22,13 @@ use std::ffi::c_int;
 use gtk4::ffi::GtkWindow;
 
 /// AppResponse
-pub const APP_RESPONSE_REJECT: c_int = -2;
-pub const APP_RESPONSE_OK: c_int = -5;
-pub const APP_RESPONSE_CANCEL: c_int = -6;
-pub const APP_RESPONSE_CLOSE: c_int = -7;
-pub const APP_RESPONSE_YES: c_int = -8;
-pub const APP_RESPONSE_NO: c_int = -9;
-pub const APP_RESPONSE_APPLY: c_int = -10;
+pub const APP_RESPONSE_REJECT: i32 = -2;
+pub const APP_RESPONSE_OK: i32 = -5;
+pub const APP_RESPONSE_CANCEL: i32 = -6;
+pub const APP_RESPONSE_CLOSE: i32 = -7;
+pub const APP_RESPONSE_YES: i32 = -8;
+pub const APP_RESPONSE_NO: i32 = -9;
+pub const APP_RESPONSE_APPLY: i32 = -10;
 
 use gtk4::ffi::GTK_RESPONSE_CANCEL as RESPONSE_CANCEL;
 use gtk4::ffi::GTK_RESPONSE_DELETE_EVENT as RESPONSE_DELETE_EVENT;
@@ -186,7 +186,7 @@ fn update_interactive_layer(overlay: &gtk4::Overlay) {
 
 /// The default button is the primary one (blue), unless it only dismisses
 /// the dialog (destructive confirmations default to Cancel)
-fn is_dismiss_response(response: c_int) -> bool {
+fn is_dismiss_response(response: i32) -> bool {
     matches!(response, RESPONSE_CANCEL | RESPONSE_NO | RESPONSE_REJECT | RESPONSE_DELETE_EVENT)
 }
 
@@ -419,12 +419,12 @@ pub extern "C" fn app_dialog_get_type() -> glib::ffi::GType {
     AppDialog::static_type().into_glib()
 }
 
-/// TRUE while a dialog is shown over this window (web_engine_win.c)
+/// true while a dialog is shown over this window (web_engine_win.c)
 ///
 /// # Safety
 /// `window` is NULL or a GtkWindow.
 #[no_mangle]
 pub unsafe extern "C" fn app_dialog_is_open(window: *mut GtkWindow) -> c_int {
     adopt();
-    (!window.is_null() && is_open(&*from_glib_borrow::<_, gtk4::Window>(window))) as c_int
+    (!window.is_null() && is_open(&*from_glib_borrow::<_, gtk4::Window>(window))) as i32
 }

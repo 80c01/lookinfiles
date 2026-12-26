@@ -20,11 +20,13 @@ use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel
 use crate::code::code_lint::code_lint_source_name;
 use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_scan::{code_scan_call_at, code_scan_parameter_range};
+use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_name, code_word_at};
 use crate::code::lsp_protocol::LspSignature;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::gettext::tr;
 use crate::glib as g;
@@ -38,17 +40,15 @@ use gtk4::glib;
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const HOVER_DELAY_MS: u64 = 800;
 const SIGNATURE_DELAY_MS: u64 = 120;
-const CARD_MAX_WIDTH: c_int = 620;
-const CARD_MIN_WIDTH: c_int = 160;
-const CARD_MAX_HEIGHT: c_int = 320;
+const CARD_MAX_WIDTH: i32 = 620;
+const CARD_MIN_WIDTH: i32 = 160;
+const CARD_MAX_HEIGHT: i32 = 320;
 const HELP_KEY: &str = "code-help";
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CardKind {
@@ -71,15 +71,15 @@ struct CodeHelp {
     tab: Weak<EditorTab>,
     message: CodeNavMessageFunc,
     card: RefCell<Option<Card>>,
-    showing: Cell<CardKind>,  // card on screen
-    asked: Cell<CardKind>,    // kind of the latest request
-    serial: Cell<c_uint>,     // of the latest request: older answers are dropped
-    anchor_line: Cell<c_int>, // where the card points (word start)
-    anchor_index: Cell<c_int>,
-    word: RefCell<CString>,                         // identifier of a help request
-    call: RefCell<CString>,                         // function of a signature request
-    argument: Cell<c_int>,                          // argument under the cursor in that call
-    mouse_rect: Cell<(c_int, c_int, c_int, c_int)>, // word under the mouse (widget coordinates)
+    showing: Cell<CardKind>, // card on screen
+    asked: Cell<CardKind>,   // kind of the latest request
+    serial: Cell<u32>,       // of the latest request: older answers are dropped
+    anchor_line: Cell<i32>,  // where the card points (word start)
+    anchor_index: Cell<i32>,
+    word: RefCell<String>,                  // identifier of a help request
+    call: RefCell<String>,                  // function of a signature request
+    argument: Cell<i32>,                    // argument under the cursor in that call
+    mouse_rect: Cell<(i32, i32, i32, i32)>, // word under the mouse (widget coordinates)
     mouse_x: Cell<f64>,
     mouse_y: Cell<f64>,
     hover_timer: RefCell<Option<glib::SourceId>>,
@@ -114,7 +114,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c"popover.code-help > contents { background-color: @bg_raised; padding: 0; border: 1px solid @border_strong; border-radius: 4px; }popover.code-help textview, popover.code-help textview text { background-color: @bg_raised; color: @fg; }");
+    theme_add_css_str("popover.code-help > contents { background-color: @bg_raised; padding: 0; border: 1px solid @border_strong; border-radius: 4px; }popover.code-help textview, popover.code-help textview text { background-color: @bg_raised; color: @fg; }");
 }
 
 /// g_unichar_isspace()
@@ -143,15 +143,14 @@ impl CodeHelp {
         self.tab.upgrade()
     }
 
-    fn say(&self, text: &CStr) {
+    fn say(&self, text: &str) {
         if let (Some(f), Some(tab)) = (self.message, self.tab()) {
             f(&tab, text);
         }
     }
 
     fn is_emacs(&self) -> bool {
-        let mode = self.tab().map_or(-1, |t| t.mode.get());
-        mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE
+        self.tab().is_some_and(|t| matches!(t.mode.get(), EditorMode::Emacs | EditorMode::Orgmode))
     }
 
     /// Whether the tab is code the index knows
@@ -159,7 +158,7 @@ impl CodeHelp {
         self.tab().is_some_and(|t| code_nav_is_code(&t))
     }
 
-    fn lang(&self) -> c_int {
+    fn lang(&self) -> CodeLang {
         code_lang_from_name(&self.tab().and_then(|t| tab_path(&t)).unwrap_or_default())
     }
 
@@ -277,8 +276,8 @@ impl CodeHelp {
         let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
         let Some(at) = view.compute_point(&container, &graphene::Point::new(wx as f32, wy as f32)) else { return };
         card.popover.set_pointing_to(Some(&gdk::Rectangle::new(
-            at.x() as c_int,
-            at.y() as c_int,
+            at.x() as i32,
+            at.y() as i32,
             r.width().max(1),
             r.height().max(1),
         )));
@@ -311,7 +310,7 @@ impl CodeHelp {
 }
 
 /// Width for the longest rendered line of the card (the text wraps beyond)
-fn card_width(text: &gtk4::TextView, buf: &gtk4::TextBuffer) -> c_int {
+fn card_width(text: &gtk4::TextView, buf: &gtk4::TextBuffer) -> i32 {
     let mut longest = 0;
     let mut it = buf.start_iter();
     loop {
@@ -424,8 +423,8 @@ fn bold_parameter(md: &mut Vec<u8>, sig: &[u8], range: Option<(usize, usize)>) {
     }
 }
 
-fn shown_path<'a>(path: &'a [u8], root: Option<&CStr>) -> &'a [u8] {
-    let root = root.map_or(&[][..], CStr::to_bytes);
+fn shown_path<'a>(path: &'a [u8], root: Option<&[u8]>) -> &'a [u8] {
+    let root = root.unwrap_or_default();
     let n = root.len();
     if n > 0 && path.len() > n && path.starts_with(root) && path[n] == b'/' {
         return &path[n + 1..];
@@ -434,7 +433,7 @@ fn shown_path<'a>(path: &'a [u8], root: Option<&CStr>) -> &'a [u8] {
 }
 
 /// The index's answer: the card (or the echo area line) of the symbol
-fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>) {
+fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&str>, root: Option<&[u8]>) {
     if h.asked.get() == CardKind::Signature {
         let Some(m) = m else {
             h.hide_kind(CardKind::Signature);
@@ -451,13 +450,13 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
                 Some((s, e)) => bracketed(&sig, s, e),
                 None => sig,
             };
-            h.say(&g::cstring(&line));
+            h.say(&g::lossy(&line));
         } else {
             let mut md = Vec::new();
             bold_parameter(&mut md, &sig, range);
             if let Some(doc) = doc {
                 md.extend_from_slice(b"\n\n");
-                append_escaped(&mut md, doc.to_bytes());
+                append_escaped(&mut md, doc.as_bytes());
             }
             h.show_card(CardKind::Signature, &md, false);
         }
@@ -470,7 +469,7 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
             h.show_card(kind, &d, true);
         } else if kind == CardKind::Help && h.message.is_some() {
             let word = h.word.borrow().clone();
-            h.say(&g::cstring(&g::printf(&tr("No information found for %s"), &[Arg::S(word.to_bytes())])));
+            h.say(&g::lossy(&g::printf(&tr("No information found for %s"), &[Arg::S(word.as_bytes())])));
         }
         return;
     };
@@ -483,29 +482,29 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
     }
     md.extend_from_slice(b"\n```\n\n");
     if let Some(doc) = doc {
-        append_escaped(&mut md, doc.to_bytes());
+        append_escaped(&mut md, doc.as_bytes());
         md.extend_from_slice(b"\n\n");
     }
-    let kind_name = code_symbol_kind_name(sym.kind).to_bytes();
+    let kind_name = code_symbol_kind_name(sym.kind).as_bytes();
     let what =
         // TRANSLATORS: %s is a symbol kind, e.g. "function"
         if sym.declaration { g::printf(&tr("%s declaration"), &[Arg::S(kind_name)]) } else { kind_name.to_vec() };
     md.push(b'*');
     md.extend_from_slice(&what);
     md.extend_from_slice("* · ".as_bytes());
-    md.extend_from_slice(shown_path(m.path.as_bytes(), root));
+    md.extend_from_slice(shown_path(&m.path, root));
     md.extend_from_slice(format!(":{}", sym.line + 1).as_bytes());
     h.show_card(kind, &md, false);
 }
 
-fn index_lookup(hp: &H, name: &CStr) {
+fn index_lookup(hp: &H, name: &str) {
     let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab: &Tab, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>| {
+    let func = Box::new(move |_app, _tab: &Tab, m: Option<&CodeMatch>, doc: Option<&str>, root: Option<&[u8]>| {
         if let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) {
             on_found(&h, m, doc, root);
         }
     });
-    let found = hp.tab().is_some_and(|t| code_nav_find(hp.app, &t, name.to_bytes(), Some(func)));
+    let found = hp.tab().is_some_and(|t| code_nav_find(hp.app, &t, name.as_bytes(), Some(func)));
     if !found && hp.asked.get() == CardKind::Help {
         hp.say(&tr("No code information for this file type"));
     }
@@ -545,14 +544,14 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
     hp.hide();
     hp.diagnostics.replace(diagnostics);
     hp.asked.set(kind);
-    hp.word.replace(g::cstring(&line.as_bytes()[ws as usize..we as usize]));
+    hp.word.replace(g::lossy(&line.as_bytes()[ws as usize..we as usize]));
     hp.anchor_line.set(it.line());
     hp.anchor_index.set(ws);
     let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab: &Tab, markdown: Option<&CStr>| {
+    let func = Box::new(move |_app, _tab: &Tab, markdown: Option<&str>| {
         let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) else { return };
         match markdown {
-            Some(md) => h.show_card(h.asked.get(), md.to_bytes(), false),
+            Some(md) => h.show_card(h.asked.get(), md.as_bytes(), false),
             None => {
                 let word = h.word.borrow().clone();
                 index_lookup(&h, &word);
@@ -566,7 +565,7 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
 }
 
 /// Help card for the identifier at the cursor
-pub fn code_help_show(_app: App, tab: &Tab) {
+pub fn code_help_show(tab: &Tab) {
     if let Some(h) = help_of(tab) {
         if let Some(cursor) = h.cursor() {
             request_help(&h, &cursor, CardKind::Help);
@@ -592,7 +591,7 @@ fn on_signature(hp: &H, sig: Option<&LspSignature>) {
             Some((s, e)) => bracketed(label, s, e),
             None => label.to_vec(),
         };
-        hp.say(&g::cstring(&line));
+        hp.say(&g::lossy(&line));
         return;
     }
     let mut md = Vec::new();
@@ -630,7 +629,7 @@ fn request_signature(hp: &H, explicit: bool) {
     }
     hp.serial.set(hp.serial.get().wrapping_add(1));
     hp.asked.set(CardKind::Signature);
-    hp.call.replace(g::cstring(&line.as_bytes()[ns as usize..ne as usize]));
+    hp.call.replace(g::lossy(&line.as_bytes()[ns as usize..ne as usize]));
     hp.argument.set(arg);
     hp.anchor_line.set(it.line());
     hp.anchor_index.set(ns);
@@ -647,7 +646,7 @@ fn request_signature(hp: &H, explicit: bool) {
 }
 
 /// Signature help for the call at the cursor
-pub fn code_help_signature(_app: App, tab: &Tab) {
+pub fn code_help_signature(tab: &Tab) {
     if let Some(h) = help_of(tab) {
         request_signature(&h, true);
     }
@@ -667,7 +666,7 @@ fn schedule_signature(hp: &H) {
     hp.signature_timer.replace(Some(id));
 }
 
-fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
+fn on_insert_text(hp: &H, text: &[u8], len: i32) {
     if !hp.view().is_some_and(|v| v.has_focus()) {
         return;
     }
@@ -709,11 +708,8 @@ fn on_hover_timer(hp: &H) {
         return;
     }
     let Some(view) = hp.view() else { return };
-    let (bx, by) = view.window_to_buffer_coords(
-        gtk4::TextWindowType::Widget,
-        hp.mouse_x.get() as c_int,
-        hp.mouse_y.get() as c_int,
-    );
+    let (bx, by) =
+        view.window_to_buffer_coords(gtk4::TextWindowType::Widget, hp.mouse_x.get() as i32, hp.mouse_y.get() as i32);
     let Some(it) = view.iter_at_location(bx, by) else { return };
     // Only over the text itself, not the empty space after a line
     let r = view.iter_location(&it);
@@ -748,9 +744,9 @@ fn on_motion(hp: &H, mods: gdk::ModifierType, x: f64, y: f64) {
     }
 }
 
-fn is_modifier(keyval: c_uint) -> bool {
+fn is_modifier(keyval: u32) -> bool {
     matches!(
-        keyval as c_int,
+        keyval as i32,
         gdkffi::GDK_KEY_Shift_L
             | gdkffi::GDK_KEY_Shift_R
             | gdkffi::GDK_KEY_Control_L
@@ -768,14 +764,14 @@ fn is_modifier(keyval: c_uint) -> bool {
 
 /// A key reached the tab (before the mode): help cards close, Escape
 /// closes the signature card too
-pub fn code_help_on_key(tab: &Tab, keyval: c_uint) {
+pub fn code_help_on_key(tab: &Tab, keyval: u32) {
     let Some(h) = help_of(tab) else { return };
     h.cancel_hover();
     if is_modifier(keyval) {
         return;
     }
     let (showing, asked) = (h.showing.get(), h.asked.get());
-    if (keyval as c_int == gdkffi::GDK_KEY_Escape
+    if (keyval as i32 == gdkffi::GDK_KEY_Escape
         || showing == CardKind::Help
         || showing == CardKind::Mouse
         || asked == CardKind::Help
@@ -815,8 +811,8 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
         serial: Cell::new(0),
         anchor_line: Cell::new(0),
         anchor_index: Cell::new(0),
-        word: RefCell::new(CString::default()),
-        call: RefCell::new(CString::default()),
+        word: RefCell::new(String::default()),
+        call: RefCell::new(String::default()),
         argument: Cell::new(0),
         mouse_rect: Cell::new((0, 0, 0, 0)),
         mouse_x: Cell::new(0.0),
@@ -915,7 +911,7 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
         weak,
         move |_, _, text| {
             if let Some(h) = weak.upgrade() {
-                on_insert_text(&h, text.as_bytes(), text.len() as c_int);
+                on_insert_text(&h, text.as_bytes(), text.len() as i32);
             }
         }
     ));

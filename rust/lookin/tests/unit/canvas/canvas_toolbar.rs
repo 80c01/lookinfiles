@@ -9,10 +9,10 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Align, Button, CheckButton, MenuButton, Separator, ToggleButton};
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_toolbar::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_toolbar",
@@ -47,7 +47,7 @@ fn cbs(tag: isize) -> CanvasToolbarCallbacks {
     }
 }
 
-fn key(k: i32) -> c_int {
+fn key(k: i32) -> Option<i32> {
     canvas_tool_for_key(k as u32)
 }
 
@@ -55,23 +55,23 @@ fn keys() {
     if no_display() {
         return;
     }
-    assert_eq!(key(gdk::GDK_KEY_v), CANVAS_TOOL_SELECT);
-    assert_eq!(key(gdk::GDK_KEY_R), CANVAS_TOOL_RECT);
-    assert_eq!(key(gdk::GDK_KEY_o), CANVAS_TOOL_ELLIPSE);
-    assert_eq!(key(gdk::GDK_KEY_p), CANVAS_TOOL_PENCIL);
-    assert_eq!(key(gdk::GDK_KEY_E), CANVAS_TOOL_ERASER);
-    assert_eq!(key(gdk::GDK_KEY_q), -1);
-    assert_eq!(key(gdk::GDK_KEY_1), -1);
-    assert_eq!(canvas_tool_draws(CANVAS_TOOL_SELECT), 0);
-    assert_ne!(canvas_tool_draws(CANVAS_TOOL_RECT), 0);
-    assert_ne!(canvas_tool_draws(CANVAS_TOOL_PENCIL), 0);
-    assert_eq!(canvas_tool_draws(CANVAS_TOOL_TEXT), 0);
-    assert_eq!(canvas_tool_draws(-1), 0);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_DIAMOND), CANVAS_SHAPE_DIAMOND);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_ARROW), CANVAS_SHAPE_ARROW);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_LINE), CANVAS_SHAPE_LINE);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_PENCIL), CANVAS_SHAPE_FREEHAND);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_TEXT), CANVAS_SHAPE_RECT);
+    assert_eq!(key(gdk::GDK_KEY_v), Some(CANVAS_TOOL_SELECT));
+    assert_eq!(key(gdk::GDK_KEY_R), Some(CANVAS_TOOL_RECT));
+    assert_eq!(key(gdk::GDK_KEY_o), Some(CANVAS_TOOL_ELLIPSE));
+    assert_eq!(key(gdk::GDK_KEY_p), Some(CANVAS_TOOL_PENCIL));
+    assert_eq!(key(gdk::GDK_KEY_E), Some(CANVAS_TOOL_ERASER));
+    assert_eq!(key(gdk::GDK_KEY_q), None);
+    assert_eq!(key(gdk::GDK_KEY_1), None);
+    assert!(!canvas_tool_draws(CANVAS_TOOL_SELECT));
+    assert!(canvas_tool_draws(CANVAS_TOOL_RECT));
+    assert!(canvas_tool_draws(CANVAS_TOOL_PENCIL));
+    assert!(!canvas_tool_draws(CANVAS_TOOL_TEXT));
+    assert!(!canvas_tool_draws(-1));
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_DIAMOND), ShapeKind::Diamond);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_ARROW), ShapeKind::Arrow);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_LINE), ShapeKind::Line);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_PENCIL), ShapeKind::Freehand);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_TEXT), ShapeKind::Rect);
 }
 
 fn bar() {
@@ -87,7 +87,7 @@ fn bar() {
     let seps: Vec<_> = children(bar).into_iter().filter(|c| is::<Separator>(c)).collect();
     assert_eq!(seps.len(), 4);
     assert!(seps.iter().all(|c| has_class(c, "canvas-island-sep")));
-    let toggle = |tool: c_int| nth::<ToggleButton>(bar, tool as usize);
+    let toggle = |tool: i32| nth::<ToggleButton>(bar, tool as usize);
     let select = toggle(CANVAS_TOOL_SELECT);
     let rect = toggle(CANVAS_TOOL_RECT);
     let eraser = toggle(CANVAS_TOOL_ERASER);

@@ -5,16 +5,19 @@ use crate::code::lsp_protocol::json_string;
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{c_i64_of, until_nul};
 
-/// DapMessageType
-pub const DAP_MSG_RESPONSE: i32 = 0;
-pub const DAP_MSG_EVENT: i32 = 1;
-pub const DAP_MSG_REQUEST: i32 = 2;
+/// The kind of a message of the adapter
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DapMessageKind {
+    Response,
+    Event,
+    Request,
+}
 
 /// A message from the adapter: its fields, and its body or arguments in
 /// the parsed JSON it keeps
 pub struct DapMessage {
     root: Box<JsonValue>,
-    pub kind: i32,
+    pub kind: DapMessageKind,
     pub seq: i64,
     pub request_seq: i64,
     pub success: bool,
@@ -26,7 +29,7 @@ pub struct DapMessage {
 impl DapMessage {
     /// The body of a response or event
     pub fn body(&self) -> Option<&JsonValue> {
-        if self.kind == DAP_MSG_REQUEST {
+        if self.kind == DapMessageKind::Request {
             return None;
         }
         self.root.get(b"body")
@@ -34,7 +37,7 @@ impl DapMessage {
 
     /// The arguments of a request
     pub fn arguments(&self) -> Option<&JsonValue> {
-        if self.kind != DAP_MSG_REQUEST {
+        if self.kind != DapMessageKind::Request {
             return None;
         }
         self.root.get(b"arguments")
@@ -266,15 +269,15 @@ pub fn dap_message_parse(body: &[u8]) -> Option<DapMessage> {
                     message = Some(format);
                 }
             }
-            DAP_MSG_RESPONSE
+            DapMessageKind::Response
         }
         Some("event") => {
             event = dup_string(r, "event");
-            DAP_MSG_EVENT
+            DapMessageKind::Event
         }
         Some("request") => {
             command = dup_string(r, "command");
-            DAP_MSG_REQUEST
+            DapMessageKind::Request
         }
         _ => return None,
     };

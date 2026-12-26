@@ -5,15 +5,12 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{self as pd, DocWriter};
+use crate::preview::preview_doc::DocWriter;
+use crate::preview::preview_doc::PreviewStyle;
 use gtk4::glib::{Bytes, DateTime, KeyFile, KeyFileFlags};
-use std::ffi::{c_int, CStr};
 
 /// Most events, to-dos or contacts shown
 const MAX_ITEMS: usize = 300;
-const STYLE_HEADING2: c_int = 26;
-const STYLE_HEADING3: c_int = 27;
-const STYLE_MONO: c_int = 29;
 
 // --- Content lines ---
 
@@ -203,13 +200,13 @@ fn shorten(text: Option<Vec<u8>>, max: usize) -> Option<Vec<u8>> {
 }
 
 /// A "label  value" line (nothing for none)
-fn field(doc: &mut DocWriter, label: &CStr, value: Option<&[u8]>) {
+fn field(doc: &mut DocWriter, label: &str, value: Option<&[u8]>) {
     if let Some(value) = value {
-        doc.field(label.to_bytes(), value);
+        doc.field(label.as_bytes(), value);
     }
 }
 
-fn field_styled(doc: &mut DocWriter, label: &[u8], value: Option<&[u8]>, style: c_int) {
+fn field_styled(doc: &mut DocWriter, label: &[u8], value: Option<&[u8]>, style: PreviewStyle) {
     if let Some(value) = value {
         doc.field_styled(label, value, style);
     }
@@ -232,9 +229,9 @@ fn compare_items(x: &CalItem, y: &CalItem) -> std::cmp::Ordering {
 
 /// A time formatted in the local time zone, with its year and day of the
 /// year (empty and 0 when out of range)
-fn format_time(t: i64, format: &CStr) -> (Vec<u8>, c_int, c_int) {
+fn format_time(t: i64, format: &str) -> (Vec<u8>, i32, i32) {
     let Ok(dt) = DateTime::from_unix_local(t) else { return (Vec::new(), 0, 0) };
-    let text = format.to_str().ok().and_then(|f| dt.format(f).ok()).map(|t| t.as_bytes().to_vec()).unwrap_or_default();
+    let text = dt.format(format).ok().map(|t| t.as_bytes().to_vec()).unwrap_or_default();
     (text, dt.year(), dt.day_of_year())
 }
 
@@ -245,14 +242,14 @@ fn format_when(start_line: &Line, end_line: Option<&Line>) -> Vec<u8> {
     let (mut out, year, day) = if all_day {
         format_time(start, &tr("%Y-%m-%d %a (all day)"))
     } else {
-        format_time(start, c"%Y-%m-%d %a %H:%M")
+        format_time(start, "%Y-%m-%d %a %H:%M")
     };
     if let Some(end_line) = end_line.filter(|_| !all_day) {
         let end = time_or_invalid(&end_line.value);
         if end > start {
-            let (_, ey, ed) = format_time(end, c"%Y");
+            let (_, ey, ed) = format_time(end, "%Y");
             let same_day = ed == day && ey == year;
-            let (end_text, _, _) = format_time(end, if same_day { c"%H:%M" } else { c"%Y-%m-%d %a %H:%M" });
+            let (end_text, _, _) = format_time(end, if same_day { "%H:%M" } else { "%Y-%m-%d %a %H:%M" });
             out.extend_from_slice(" – ".as_bytes());
             out.extend(end_text);
         }
@@ -311,7 +308,7 @@ fn format_rrule(rule: &[u8]) -> Vec<u8> {
         } else if let Some(until) = p.strip_prefix(b"UNTIL=") {
             let until = time_or_invalid(until);
             if until >= 0 {
-                let (text, _, _) = format_time(until, c"%Y-%m-%d");
+                let (text, _, _) = format_time(until, "%Y-%m-%d");
                 out.extend(glib::printf_s(&tr(", until %s"), &text));
             }
         }
@@ -361,7 +358,7 @@ pub fn card_view_append_calendar(doc: &mut DocWriter, text: &[u8]) -> bool {
     let events = items.iter().filter(|it| !it.todo).count() as u32;
     let todos = items.len() as u32 - events;
     if let Some(name) = first_value(&lines, b"X-WR-CALNAME") {
-        doc.append_styled(STYLE_HEADING2, &name);
+        doc.append_styled(PreviewStyle::Heading2, &name);
         doc.append(b"\n");
     }
     let mut counts = Vec::new();
@@ -381,11 +378,11 @@ pub fn card_view_append_calendar(doc: &mut DocWriter, text: &[u8]) -> bool {
         let ls = &lines[it.from..it.to];
         doc.append(b"\n");
         match first_value(ls, b"SUMMARY") {
-            Some(s) => doc.append_styled(pd::STYLE_SECTION, &s),
-            None => doc.append_styled(pd::STYLE_SECTION, tr("(no title)").as_bytes()),
+            Some(s) => doc.append_styled(PreviewStyle::Section, &s),
+            None => doc.append_styled(PreviewStyle::Section, tr("(no title)").as_bytes()),
         }
         if todo {
-            doc.append_styled(pd::STYLE_DIM, tr("  to-do").as_bytes());
+            doc.append_styled(PreviewStyle::Dim, tr("  to-do").as_bytes());
         }
         doc.append(b"\n");
         if let Some(start) = first_line(ls, if todo { b"DUE" } else { b"DTSTART" }) {
@@ -456,7 +453,7 @@ fn type_label(l: &Line) -> Option<Vec<u8>> {
         .map(<[u8]>::to_ascii_lowercase)
 }
 
-/// Structured value ("a;b;;c") joined with sep, empty parts skipped
+/// Structured value ("a;b;;") joined with sep, empty parts skipped
 fn join_parts(value: &[u8], sep: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     if value.is_empty() {
@@ -475,7 +472,7 @@ fn join_parts(value: &[u8], sep: &[u8]) -> Vec<u8> {
     out
 }
 
-fn append_multi(doc: &mut DocWriter, lines: &[Line], name: &[u8], label: &CStr, address: bool) {
+fn append_multi(doc: &mut DocWriter, lines: &[Line], name: &[u8], label: &str, address: bool) {
     let mut values = Vec::new();
     for l in lines.iter().filter(|l| l.name == name) {
         if !values.is_empty() {
@@ -521,8 +518,8 @@ pub fn card_view_append_contacts(doc: &mut DocWriter, text: &[u8]) -> bool {
             doc.append(b"\n");
         }
         match name {
-            Some(n) => doc.append_styled(STYLE_HEADING3, &n),
-            None => doc.append_styled(STYLE_HEADING3, tr("(no name)").as_bytes()),
+            Some(n) => doc.append_styled(PreviewStyle::Heading3, &n),
+            None => doc.append_styled(PreviewStyle::Heading3, tr("(no name)").as_bytes()),
         }
         doc.append(b"\n");
         if let Some(org) = first_line(ls, b"ORG") {
@@ -566,8 +563,8 @@ pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
     let locale = |group: &str, key: &str| kf.locale_string(group, key, None).ok().map(|s| s.as_bytes().to_vec());
     let string = |group: &str, key: &str| kf.string(group, key).ok().map(|s| s.as_bytes().to_vec());
     match locale(g, "Name") {
-        Some(name) => doc.append_styled(STYLE_HEADING2, &name),
-        None => doc.append_styled(STYLE_HEADING2, tr("(no name)").as_bytes()),
+        Some(name) => doc.append_styled(PreviewStyle::Heading2, &name),
+        None => doc.append_styled(PreviewStyle::Heading2, tr("(no name)").as_bytes()),
     }
     doc.append(b"\n");
     let generic = locale(g, "GenericName");
@@ -584,7 +581,7 @@ pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
 
     // "URL" is not marked for translation: C passed it to _() as is
     let url_label = "URL";
-    let fields: [(&str, std::ffi::CString); 11] = [
+    let fields: [(&str, String); 11] = [
         ("Type", tr("Type")),
         ("Exec", tr("Command")),
         ("TryExec", tr("Requires")),
@@ -602,7 +599,7 @@ pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
         if let Some(v) = v.as_mut().filter(|v| v.ends_with(b";")) {
             v.pop();
         }
-        let style = if *key == "Exec" { STYLE_MONO } else { pd::STYLE_PLAIN };
+        let style = if *key == "Exec" { PreviewStyle::Mono } else { PreviewStyle::Plain };
         field_styled(doc, label.as_bytes(), v.as_deref(), style);
     }
     let joined = |items: &[Vec<u8>]| items.join(&b", "[..]);
@@ -630,7 +627,7 @@ pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
         }
         let action = locale(group, "Name");
         let exec = string(group, "Exec");
-        field_styled(doc, action.as_deref().unwrap_or(name.as_bytes()), exec.as_deref(), STYLE_MONO);
+        field_styled(doc, action.as_deref().unwrap_or(name.as_bytes()), exec.as_deref(), PreviewStyle::Mono);
     }
     true
 }

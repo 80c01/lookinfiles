@@ -23,38 +23,42 @@ use gtk4::prelude::*;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::c_char;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
 const PROCS_KEY: &str = "lookin-sysmon-procs";
 const HANDLER_KEY: &str = "lookin-sysmon-handler";
 
-const COL_NAME: c_int = 0;
-const COL_PID: c_int = 1;
-const COL_USER: c_int = 2;
-const COL_CPU: c_int = 3;
-const COL_MEM: c_int = 4;
-const COL_THREADS: c_int = 5;
-const COL_STATE: c_int = 6;
+/// A column of the list
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Column {
+    Name,
+    Pid,
+    User,
+    Cpu,
+    Mem,
+    Threads,
+    State,
+}
 
 /// Readings a row stays shown once its values no longer match (cpu>10 for
 /// a process around 10%): it does not blink in and out every second
-const GRACE: c_uint = 3;
+const GRACE: u32 = 3;
 
 // --- One process, as shown ---------------------------------------------------
 
 #[derive(Default)]
 pub(crate) struct ProcData {
-    pid: c_int,
+    pid: i32,
     name: Vec<u8>,
     user: Vec<u8>,
     cpu: f64,
     rss: u64,
-    threads: c_uint,
+    threads: u32,
     state: c_char,
-    seen: c_uint,   // generation of the last update that listed it
-    grace: c_uint,  // readings it stays shown when its values no longer match the filter (0: hidden)
+    seen: u32,      // generation of the last update that listed it
+    grace: u32,     // readings it stays shown when its values no longer match the filter (0: hidden)
     pinnable: bool, // shown under the current filter: kept while selected
     pinned: bool,   // shown only because it is selected
 }
@@ -100,13 +104,13 @@ fn proc_of(item: &glib::Object) -> Option<&SysmonProc> {
 
 struct Procs {
     store: gio::ListStore,
-    by_pid: RefCell<HashMap<c_int, SysmonProc>>, // the rows in the store
+    by_pid: RefCell<HashMap<i32, SysmonProc>>, // the rows in the store
     selection: gtk::SingleSelection,
     filter: gtk::CustomFilter,
     query: RefCell<Option<ProcQuery>>, // the filter, None: every row
     view: gtk::ColumnView,
     page_size: Cell<u64>,
-    generation: Cell<c_uint>,
+    generation: Cell<u32>,
 }
 
 use gtk4::gio;
@@ -121,21 +125,20 @@ fn state_name(state: c_char) -> String {
         b'I' => tr("Idle"),
         _ => return "?".into(),
     };
-    name.to_string_lossy().into_owned()
+    name.to_string()
 }
 
 /// Width of a column's cells in characters: a fixed natural width, so the
 /// columns keep their place whatever the rows show
-fn cell_chars(col: c_int) -> c_int {
+fn cell_chars(col: Column) -> i32 {
     match col {
-        COL_NAME => 20,
-        COL_PID => 7,
-        COL_USER => 10,
-        COL_CPU => 6,
-        COL_MEM => 9,
-        COL_THREADS => 5,
-        COL_STATE => 9,
-        _ => 8,
+        Column::Name => 20,
+        Column::Pid => 7,
+        Column::User => 10,
+        Column::Cpu => 6,
+        Column::Mem => 9,
+        Column::Threads => 5,
+        Column::State => 9,
     }
 }
 
@@ -144,25 +147,24 @@ fn lossy(b: &[u8]) -> Cow<'_, str> {
 }
 
 /// Text of a cell
-fn cell_text(p: &ProcData, col: c_int) -> String {
+fn cell_text(p: &ProcData, col: Column) -> String {
     match col {
-        COL_NAME => lossy(&p.name).into_owned(),
-        COL_PID => p.pid.to_string(),
-        COL_USER => lossy(&p.user).into_owned(),
-        COL_CPU => lossy(&crate::glib::printf_f(c"%.1f", &[p.cpu])).into_owned(),
-        COL_MEM => lossy(&crate::glib::format_size(p.rss)).into_owned(),
-        COL_THREADS => p.threads.to_string(),
-        COL_STATE => state_name(p.state),
-        _ => String::new(),
+        Column::Name => lossy(&p.name).into_owned(),
+        Column::Pid => p.pid.to_string(),
+        Column::User => lossy(&p.user).into_owned(),
+        Column::Cpu => lossy(&crate::glib::printf_f("%.1f", &[p.cpu])).into_owned(),
+        Column::Mem => lossy(&crate::glib::format_size(p.rss)).into_owned(),
+        Column::Threads => p.threads.to_string(),
+        Column::State => state_name(p.state),
     }
 }
 
-fn numeric(col: c_int) -> bool {
-    matches!(col, COL_PID | COL_CPU | COL_MEM | COL_THREADS)
+fn numeric(col: Column) -> bool {
+    matches!(col, Column::Pid | Column::Cpu | Column::Mem | Column::Threads)
 }
 
 /// The text of a cell, set only when it differs (no relayout otherwise)
-fn show_cell(p: &SysmonProc, label: &gtk::Label, col: c_int) {
+fn show_cell(p: &SysmonProc, label: &gtk::Label, col: Column) {
     let text = cell_text(&p.d().borrow(), col);
     if label.text() != text {
         label.set_text(&text);
@@ -172,7 +174,7 @@ fn show_cell(p: &SysmonProc, label: &gtk::Label, col: c_int) {
 /// The "changed" handler of the row a cell shows
 type Handler = RefCell<Option<(SysmonProc, glib::SignalHandlerId)>>;
 
-fn cell_factory(col: c_int) -> gtk::SignalListItemFactory {
+fn cell_factory(col: Column) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
@@ -214,7 +216,7 @@ fn cell_factory(col: c_int) -> gtk::SignalListItemFactory {
     factory
 }
 
-fn cmp_num(a: f64, b: f64) -> c_int {
+fn cmp_num(a: f64, b: f64) -> i32 {
     if a < b {
         -1
     } else if a > b {
@@ -224,12 +226,12 @@ fn cmp_num(a: f64, b: f64) -> c_int {
     }
 }
 
-fn compare_column(p: &ProcData, q: &ProcData, col: c_int) -> c_int {
+fn compare_column(p: &ProcData, q: &ProcData, col: Column) -> i32 {
     match col {
-        COL_NAME => crate::glib::utf8_collate(&p.name, &q.name),
-        COL_PID => cmp_num(p.pid as f64, q.pid as f64),
-        COL_USER => crate::glib::utf8_collate(&p.user, &q.user),
-        COL_CPU => {
+        Column::Name => crate::glib::utf8_collate(&p.name, &q.name),
+        Column::Pid => cmp_num(p.pid as f64, q.pid as f64),
+        Column::User => crate::glib::utf8_collate(&p.user, &q.user),
+        Column::Cpu => {
             let c = cmp_num(p.cpu, q.cpu);
             if c != 0 {
                 c
@@ -237,15 +239,14 @@ fn compare_column(p: &ProcData, q: &ProcData, col: c_int) -> c_int {
                 cmp_num(p.rss as f64, q.rss as f64)
             }
         }
-        COL_MEM => cmp_num(p.rss as f64, q.rss as f64),
-        COL_THREADS => cmp_num(p.threads as f64, q.threads as f64),
-        COL_STATE => cmp_num(p.state as f64, q.state as f64),
-        _ => 0,
+        Column::Mem => cmp_num(p.rss as f64, q.rss as f64),
+        Column::Threads => cmp_num(p.threads as f64, q.threads as f64),
+        Column::State => cmp_num(p.state as f64, q.state as f64),
     }
 }
 
 /// Ties by PID: a stable order, rows do not swap places at each update
-fn compare(a: &glib::Object, b: &glib::Object, col: c_int) -> gtk::Ordering {
+fn compare(a: &glib::Object, b: &glib::Object, col: Column) -> gtk::Ordering {
     let (Some(a), Some(b)) = (proc_of(a), proc_of(b)) else { return gtk::Ordering::Equal };
     let (p, q) = (a.d().borrow(), b.d().borrow());
     let c = compare_column(&p, &q, col);
@@ -253,7 +254,7 @@ fn compare(a: &glib::Object, b: &glib::Object, col: c_int) -> gtk::Ordering {
     gtk::Ordering::from(c.cmp(&0))
 }
 
-fn add_column(view: &gtk::ColumnView, title: &str, col: c_int, expand: bool) -> gtk::ColumnViewColumn {
+fn add_column(view: &gtk::ColumnView, title: &str, col: Column, expand: bool) -> gtk::ColumnViewColumn {
     let c = gtk::ColumnViewColumn::new(Some(title), Some(cell_factory(col)));
     c.set_expand(expand);
     c.set_resizable(true);
@@ -314,14 +315,14 @@ pub fn sysmon_procs_new(app: App) -> gtk::Widget {
     view.set_widget_name("sysmon-procs");
     view.add_css_class("data-table");
     view.set_show_column_separators(false);
-    add_column(&view, &tr("Process").to_string_lossy(), COL_NAME, true);
-    add_column(&view, &tr("PID").to_string_lossy(), COL_PID, false);
-    add_column(&view, &tr("User").to_string_lossy(), COL_USER, false);
-    let cpu = add_column(&view, &tr("CPU %").to_string_lossy(), COL_CPU, false);
-    add_column(&view, &tr("Memory").to_string_lossy(), COL_MEM, false);
-    add_column(&view, &tr("Threads").to_string_lossy(), COL_THREADS, false);
+    add_column(&view, &tr("Process"), Column::Name, true);
+    add_column(&view, &tr("PID"), Column::Pid, false);
+    add_column(&view, &tr("User"), Column::User, false);
+    let cpu = add_column(&view, &tr("CPU %"), Column::Cpu, false);
+    add_column(&view, &tr("Memory"), Column::Mem, false);
+    add_column(&view, &tr("Threads"), Column::Threads, false);
     if sysstat_host_has_proc_state() {
-        add_column(&view, &tr("State").to_string_lossy(), COL_STATE, false);
+        add_column(&view, &tr("State"), Column::State, false);
     }
 
     let store = gio::ListStore::new::<SysmonProc>();
@@ -380,7 +381,7 @@ pub fn sysmon_procs_set_filter(procs: &gtk::Widget, text: Option<&[u8]>) {
 }
 
 /// Rows shown (after the filter) and processes listed
-pub fn sysmon_procs_counts(procs: &gtk::Widget) -> (c_uint, c_uint) {
+pub fn sysmon_procs_counts(procs: &gtk::Widget) -> (u32, u32) {
     procs_of(procs).map_or((0, 0), |ps| (ps.selection.n_items(), ps.store.n_items()))
 }
 
@@ -417,7 +418,7 @@ fn fill_proc(p: &mut ProcData, sp: &SysProc, page_size: u64, renamed: &mut bool)
 }
 
 /// Is the row at pos of the sorted list in order with its neighbours?
-fn in_order(sorted: &gio::ListModel, sorter: &gtk::Sorter, pos: c_uint, item: &glib::Object) -> bool {
+fn in_order(sorted: &gio::ListModel, sorter: &gtk::Sorter, pos: u32, item: &glib::Object) -> bool {
     let n = sorted.n_items();
     let mut ok = true;
     if pos > 0 {

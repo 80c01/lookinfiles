@@ -27,8 +27,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// IPYNB_CELL_MARKDOWN of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::IPYNB_CELL_MARKDOWN;
+// CellKind::Markdown of jupyter/ipynb_doc.rs
+use lookin::jupyter::ipynb_doc::CellKind;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -68,28 +68,28 @@ fn shown() {
     }
     let (t, win) = tagbar_tab();
     spin(50);
-    assert_eq!(ipynb_tagbar_shown(&t), 0);
+    assert!(!ipynb_tagbar_shown(&t));
     assert!(ipynb_tagbar_list(&t).is_none());
-    assert_eq!(ipynb_tagbar_has_focus(&t), 0);
+    assert!(!ipynb_tagbar_has_focus(&t));
     // Changes while hidden: nothing read yet
     ipynb_tagbar_changed(&t);
     ipynb_tagbar_cursor_moved(&t);
     spin(50);
     // Shown: the headings at once (# Title, ## Part under it)
-    ipynb_tagbar_set_shown(&t, 1);
-    assert!(ipynb_tagbar_shown(&t) != 0);
+    ipynb_tagbar_set_shown(&t, true);
+    assert!(ipynb_tagbar_shown(&t));
     assert_eq!(rows(&t), 2);
-    assert_eq!(ipynb_tagbar_has_focus(&t), 0);
+    assert!(!ipynb_tagbar_has_focus(&t));
     assert_calls("");
     // Toggled: hidden, the focus back in the current cell; shown, the focus in the list
     t.current.set(3);
     ipynb_tagbar_toggle(&t);
-    assert_eq!(ipynb_tagbar_shown(&t), 0);
+    assert!(!ipynb_tagbar_shown(&t));
     assert_calls("focus(3,0)");
     ipynb_tagbar_toggle(&t);
     spin(50);
-    assert!(ipynb_tagbar_shown(&t) != 0);
-    assert!(ipynb_tagbar_has_focus(&t) != 0);
+    assert!(ipynb_tagbar_shown(&t));
+    assert!(ipynb_tagbar_has_focus(&t));
     assert_calls("");
     assert_eq!(rows(&t), 2);
     ipynb_tagbar_release(&t);
@@ -101,10 +101,10 @@ fn changed() {
         return;
     }
     let (t, win) = tagbar_tab();
-    ipynb_tagbar_set_shown(&t, 1);
+    ipynb_tagbar_set_shown(&t, true);
     assert_eq!(rows(&t), 2);
     // A heading added: read again after a pause, not at once
-    t.doc.borrow_mut().insert_cell(4, IPYNB_CELL_MARKDOWN);
+    t.doc.borrow_mut().insert_cell(4, CellKind::Markdown);
     t.doc.borrow_mut().set_source(4, b"# End");
     build_cells(&t);
     ipynb_tagbar_changed(&t);
@@ -112,12 +112,12 @@ fn changed() {
     assert_eq!(rows(&t), 2);
     assert!(poll(|| rows(&t) == 3));
     // Hidden: marked stale, read when shown again
-    ipynb_tagbar_set_shown(&t, 0);
+    ipynb_tagbar_set_shown(&t, false);
     t.doc.borrow_mut().remove_cell(4);
     t.doc.borrow_mut().remove_cell(2);
     build_cells(&t);
     ipynb_tagbar_changed(&t);
-    ipynb_tagbar_set_shown(&t, 1);
+    ipynb_tagbar_set_shown(&t, true);
     assert_eq!(rows(&t), 1);
     // The cursor followed after a pause: the heading of the current cell selected
     t.current.set(1);
@@ -136,7 +136,7 @@ fn go_to() {
     }
     let (t, win) = tagbar_tab();
     win.set_default_size(400, 120);
-    ipynb_tagbar_set_shown(&t, 1);
+    ipynb_tagbar_set_shown(&t, true);
     spin(100);
     // ## Part (cell 2): focused, then at the top of the view
     list(&t).emit_by_name::<()>("activate", &[&1u32]);
@@ -157,7 +157,7 @@ fn release() {
         return;
     }
     let (t, win) = tagbar_tab();
-    ipynb_tagbar_set_shown(&t, 1);
+    ipynb_tagbar_set_shown(&t, true);
     ipynb_tagbar_changed(&t);
     ipynb_tagbar_cursor_moved(&t);
     let tagbar = t.tagbar.borrow().as_ref().and_then(std::rc::Weak::upgrade).unwrap();
@@ -167,11 +167,11 @@ fn release() {
     assert!(!ipynb_tagbar_timers(&*tagbar));
     drop(tagbar);
     assert!(t.tagbar.borrow().is_none());
-    assert_eq!(ipynb_tagbar_shown(&t), 0);
+    assert!(!ipynb_tagbar_shown(&t));
     assert!(ipynb_tagbar_list(&t).is_none());
-    assert_eq!(ipynb_tagbar_has_focus(&t), 0);
+    assert!(!ipynb_tagbar_has_focus(&t));
     ipynb_tagbar_toggle(&t);
-    ipynb_tagbar_set_shown(&t, 0);
+    ipynb_tagbar_set_shown(&t, false);
     ipynb_tagbar_changed(&t);
     ipynb_tagbar_cursor_moved(&t);
     ipynb_tagbar_release(&t);

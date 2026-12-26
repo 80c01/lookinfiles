@@ -3,6 +3,8 @@
 
 #![forbid(unsafe_code)]
 
+use super::vim_error::VimError;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Int(i64),
@@ -77,7 +79,7 @@ struct Parser<'a> {
     lookup: Lookup<'a>,
 }
 
-type Res = Result<Value, String>;
+type Res = Result<Value, VimError>;
 
 impl Parser<'_> {
     fn peek(&mut self) -> Option<char> {
@@ -159,8 +161,8 @@ impl Parser<'_> {
         }
     }
 
-    fn invalid(&self) -> String {
-        format!("E15: Invalid expression: {}", self.s.iter().collect::<String>())
+    fn invalid(&self) -> VimError {
+        format!("E15: Invalid expression: {}", self.s.iter().collect::<String>()).into()
     }
 
     fn number(&mut self) -> Res {
@@ -170,7 +172,7 @@ impl Parser<'_> {
                 p.p += 1;
             }
         };
-        let too_big = |_| "E1510: Value too large".to_string();
+        let too_big = |_| VimError::from("E1510: Value too large");
         if self.s[from] == '0' {
             let radix = match self.s.get(from + 1) {
                 Some('x' | 'X') => 16,
@@ -234,7 +236,7 @@ impl Parser<'_> {
         }
         let name: String = self.s[from..self.p].iter().collect();
         if !self.take('(') {
-            return Err(format!("E121: Undefined variable: {name}"));
+            return Err(format!("E121: Undefined variable: {name}").into());
         }
         let mut args = Vec::new();
         while !self.take(')') {

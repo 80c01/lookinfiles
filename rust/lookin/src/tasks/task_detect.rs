@@ -3,17 +3,16 @@
 #![forbid(unsafe_code)]
 
 use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use crate::tasks::task_config::{task_config_parse, task_config_path};
 use crate::tasks::task_def::TaskDef;
-use std::ffi::{c_int, c_uint};
 
 /// Make targets offered at most
 const MAX_MAKE_TARGETS: usize = 40;
 /// Build files read at most
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 // GFileTest
-const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
+const FILE_TEST_IS_REGULAR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as i32;
 
 /// The files that make a folder a project's
 const MARKERS: [&[u8]; 13] = [
@@ -39,8 +38,8 @@ fn build(dir: &[u8], name: &[u8]) -> Vec<u8> {
 
 /// Files are read through vfs: a remote machine's over SFTP, others here
 fn has_file(dir: &[u8], name: &[u8]) -> bool {
-    let path = cstring(&build(dir, name));
-    vfs_file_test(path.to_bytes(), FILE_TEST_IS_REGULAR)
+    let path = build(dir, name);
+    vfs_file_test(&path, FILE_TEST_IS_REGULAR)
 }
 
 /// The text of dir/name up to its first NUL, at most MAX_FILE_BYTES
@@ -276,7 +275,7 @@ impl Tasks {
 }
 
 /// Processors of the machine the tasks run on (task_detect())
-fn jobs_count(jobs: c_uint) -> c_uint {
+fn jobs_count(jobs: u32) -> u32 {
     if jobs > 0 {
         jobs
     } else {
@@ -286,7 +285,7 @@ fn jobs_count(jobs: c_uint) -> c_uint {
 
 /// "-j8": every processor, for the tools that build one job at a time
 /// unless told; None on a single processor
-fn jobs_flag(jobs: c_uint) -> Option<Vec<u8>> {
+fn jobs_flag(jobs: u32) -> Option<Vec<u8>> {
     let n = jobs_count(jobs);
     (n > 1).then(|| format!("-j{n}").into_bytes())
 }
@@ -295,7 +294,7 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
 }
 
-fn add_make(tasks: &mut Tasks, dir: &[u8], jobs_n: c_uint) {
+fn add_make(tasks: &mut Tasks, dir: &[u8], jobs_n: u32) {
     let file: &[u8] = if has_file(dir, b"GNUmakefile") {
         b"GNUmakefile"
     } else if has_file(dir, b"makefile") {
@@ -389,7 +388,7 @@ fn build_dir_with(dir: &[u8], names: &[&'static [u8]], file: &[u8]) -> Option<&'
     names.iter().copied().find(|n| has_file(&build(dir, n), file))
 }
 
-fn add_cmake_meson_ninja(tasks: &mut Tasks, dir: &[u8], jobs_n: c_uint) {
+fn add_cmake_meson_ninja(tasks: &mut Tasks, dir: &[u8], jobs_n: u32) {
     if has_file(dir, b"CMakeLists.txt") {
         let names: [&[u8]; 4] = [b"build", b"cmake-build-debug", b"cmake-build-release", b"out/build"];
         let jobs = jobs_count(jobs_n).to_string().into_bytes();
@@ -431,14 +430,14 @@ fn add_config(tasks: &mut Tasks, dir: &[u8], problem: &mut Option<Vec<u8>>) {
     let Some(text) = read_path(&path) else { return };
     match task_config_parse(&text, dir) {
         Ok(own) => tasks.list.extend(own),
-        Err(message) => *problem = Some(cat(&[&path, b": ", &message])),
+        Err(e) => *problem = Some(cat(&[&path, b": ", e.message().as_bytes()])),
     }
 }
 
 /// The tasks of the project folder dir, run with jobs processors (0: this
 /// computer's), the default one first; and what is wrong with its tasks
 /// file, if anything
-pub fn task_detect(dir: &[u8], jobs: c_uint) -> (Vec<TaskDef>, Option<Vec<u8>>) {
+pub fn task_detect(dir: &[u8], jobs: u32) -> (Vec<TaskDef>, Option<Vec<u8>>) {
     let mut tasks = Tasks { list: Vec::new() };
     let mut problem = None;
     add_config(&mut tasks, dir, &mut problem);

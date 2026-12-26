@@ -118,7 +118,7 @@ fn run_here(
     if code < 0 {
         // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
         let m = tr("the remote command ended without an exit status");
-        return Err(glib::Error::new(gio::IOErrorEnum::BrokenPipe, &m.to_string_lossy()));
+        return Err(glib::Error::new(gio::IOErrorEnum::BrokenPipe, &m));
     }
     let [out, err] = run.buf;
     Ok((code, out, err))

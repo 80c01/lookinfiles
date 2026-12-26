@@ -382,7 +382,7 @@ $(BUILD_DIR):
 # Translations (src/core/i18n.h, po/): po/<lang>.po compiled to
 # build/locale/<lang>/LC_MESSAGES/lookinfiles.mo, where ./lookinfiles finds
 # them. Without msgfmt (gettext tools) the build goes on in English.
-# Rust files are read as C: tr("...") and nc("context", c"...") mark their strings (rust/lookin/src/gettext.rs).
+# Rust files are read as C: tr("...") and nc("context", "...") mark their strings (rust/lookin/src/gettext.rs).
 # make pot rebuilds the template from the marked strings; make po-update merges
 # it into every po/<lang>.po.
 XGETTEXT ?= xgettext
@@ -395,7 +395,7 @@ MO_FILES = $(LINGUAS:%=$(BUILD_DIR)/locale/%/LC_MESSAGES/$(GETTEXT_DOMAIN).mo)
 HAVE_MSGFMT != command -v $(MSGFMT) >/dev/null 2>&1 && echo yes || echo no
 XGETTEXT_FLAGS = --from-code=UTF-8 --language=C --add-comments=TRANSLATORS: \
 	--keyword=_ --keyword=N_ --keyword=C_:1c,2 --keyword=NC_:1c,2 \
-	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 --keyword=tr --keyword=tr_static --keyword=tr_static_cstr --keyword=tr_text --keyword=ctr_static:1c,2 --keyword=ctr_static_cstr:1c,2 --keyword=ctr:1c,2 --keyword=ntr:1,2 --keyword=nc:1c,2 \
+	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 --keyword=tr --keyword=tr_static --keyword=ctr_static:1c,2 --keyword=ctr:1c,2 --keyword=ntr:1,2 --keyword=nc:1c,2 \
 	--keyword=action_button:2 --keyword=diff_bar_button:2 --keyword=canvas_float_button:2 --keyword=col --keyword=count_text:1,2 --keyword=counted:1,2 --keyword=field_label --keyword=format1 --keyword=gettext --keyword=gettext_of --keyword=label_text:2 --keyword=menu_button:2 --keyword=canvas_menu_item --keyword=pop_item:2 --keyword=section_title --keyword=tell --keyword=tr_cstr --keyword=trs \
 	--package-name=$(TARGET) --package-version=$(VERSION) --msgid-bugs-address=https://github.com/80c01/lookinfiles/issues
 
@@ -421,6 +421,17 @@ po-update: pot
 $(BUILD_DIR)/preview_tool: $(C_LIB) $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
 	+@$(CARGO_ENV) $(CARGO) build $(CARGO_FLAGS) -p lookin --example preview_tool -q
 	@cp $(CARGO_TARGET_DIR)/release/examples/preview_tool $@
+
+# Alters the fixtures at random and gives them to the file readers, built with
+# the overflow checks: FUZZ_SECONDS, FUZZ_JOBS, FUZZ_SEED; the inputs that end
+# a reader go in $(BUILD_DIR)/fuzz.out (docs/testing.md)
+FUZZ_SECONDS ?= 60
+FUZZ_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+FUZZ_SEED ?= $(shell date +%s)
+fuzz: $(C_LIB) $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
+	+@$(CARGO_ENV) CARGO_PROFILE_DEV_OPT_LEVEL=1 $(CARGO) build $(filter-out --release,$(CARGO_FLAGS)) -p lookin --example fuzz_tool -q
+	@mkdir -p $(BUILD_DIR)/fuzz.out
+	@$(CARGO_TARGET_DIR)/debug/examples/fuzz_tool run $(BUILD_DIR)/fuzz.out $(FUZZ_SECONDS) $(FUZZ_JOBS) $(FUZZ_SEED) tests/fixtures tests/ui/fixtures
 
 # Times every structured preview on the fixtures and large generated files
 bench-preview: $(BUILD_DIR)/preview_tool
@@ -489,12 +500,15 @@ check:
 	@python3 tools/check_tr_keywords.py
 
 # The Rust code in the style of rust/rustfmt.toml
+# (cargo fmt does not see the unit test suites, which build.rs finds)
+RUSTFMT_ALL = { $(CARGO) fmt --manifest-path rust/Cargo.toml --all $(1) && \
+	find rust/lookin/tests/unit -name '*.rs' | xargs -P 8 -n 40 rustfmt --edition 2021 --config-path rust $(1); }
 fmt:
-	@$(CARGO) fmt --manifest-path rust/Cargo.toml --all
+	@$(call RUSTFMT_ALL,)
 fmt-check:
 	@if $(CARGO) fmt --version >/dev/null 2>&1; then \
-	$(CARGO) fmt --manifest-path rust/Cargo.toml --all --check >/dev/null 2>&1 || { \
-	$(CARGO) fmt --manifest-path rust/Cargo.toml --all --check 2>&1 | head -40; echo "check: run make fmt"; exit 1; }; echo "Format OK."; \
+	$(call RUSTFMT_ALL,--check) > $(BUILD_DIR).fmt 2>&1 || { \
+	head -40 $(BUILD_DIR).fmt; rm -f $(BUILD_DIR).fmt; echo "check: run make fmt"; exit 1; }; rm -f $(BUILD_DIR).fmt; echo "Format OK."; \
 	else echo "fmt: rustfmt not installed, skipped (rustup component add rustfmt, or the rustfmt package)"; fi
 
 # The lints of clippy (their list: rust/Cargo.toml), any one an error
@@ -585,4 +599,4 @@ uninstall:
 
 -include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d
 
-.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check fmt fmt-check clippy unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe
+.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check fmt fmt-check clippy fuzz unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe

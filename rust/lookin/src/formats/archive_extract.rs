@@ -8,7 +8,6 @@ use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::{Cancellable, IOErrorEnum};
 use gtk4::glib::Error;
-use std::ffi::CStr;
 
 /// A GIOError of a code and a message
 fn error(code: IOErrorEnum, message: &[u8]) -> Error {
@@ -16,7 +15,7 @@ fn error(code: IOErrorEnum, message: &[u8]) -> Error {
 }
 
 /// A translated format with one `%s` filled in (g_set_error's printf)
-fn format_s(format: &CStr, arg: &[u8]) -> Vec<u8> {
+fn format_s(format: &str, arg: &[u8]) -> Vec<u8> {
     glib::printf_s(format, arg)
 }
 

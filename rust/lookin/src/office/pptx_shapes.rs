@@ -8,9 +8,9 @@
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{zip_xml_read, zip_xml_rels};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
+use crate::office::pptx_build::PlaceKind;
 use crate::office::pptx_build::{
-    LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, KIND_BODY, KIND_OTHER,
-    KIND_TITLE, MAX_LEVELS,
+    LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, MAX_LEVELS,
 };
 use crate::office::pptx_theme::{
     add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_tint, shade, sub_c, u32_of, Attrs, B_ANCHOR,
@@ -18,9 +18,12 @@ use crate::office::pptx_theme::{
     LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL,
     LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES,
 };
+use crate::office::slide_render::Anchor;
+use crate::office::slide_render::Geom;
+use crate::office::slide_render::PathOp;
 use crate::office::slide_render::SlidePathStep;
+use crate::preview::preview_doc::Align;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
@@ -29,30 +32,6 @@ const EMU_PER_PT: f64 = 12700.0;
 use crate::office::slide_render::SLIDE_NO_COLOR;
 
 // SlideAlign, SlideAnchor, SlideGeometry, SlidePathOp (slide_render.rs)
-use crate::office::slide_render::{
-    SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY, SLIDE_ALIGN_LEFT, SLIDE_ALIGN_RIGHT, SLIDE_ANCHOR_BOTTOM,
-    SLIDE_ANCHOR_MIDDLE, SLIDE_ANCHOR_TOP,
-};
-const GEOM_RECT: c_int = 0;
-const GEOM_ROUND_RECT: c_int = 1;
-const GEOM_ELLIPSE: c_int = 2;
-const GEOM_LINE: c_int = 3;
-const GEOM_TRIANGLE: c_int = 4;
-const GEOM_RIGHT_TRIANGLE: c_int = 5;
-const GEOM_DIAMOND: c_int = 6;
-const GEOM_PARALLELOGRAM: c_int = 7;
-const GEOM_HEXAGON: c_int = 8;
-const GEOM_RIGHT_ARROW: c_int = 9;
-const GEOM_LEFT_ARROW: c_int = 10;
-const GEOM_UP_ARROW: c_int = 11;
-const GEOM_DOWN_ARROW: c_int = 12;
-const GEOM_CHEVRON: c_int = 13;
-const GEOM_PENTAGON: c_int = 14;
-const GEOM_PATH: c_int = 15;
-const PATH_MOVE: c_int = 0;
-const PATH_LINE: c_int = 1;
-const PATH_CURVE: c_int = 2;
-const PATH_CLOSE: c_int = 3;
 
 /// Logical colours of the colour map, in the order of SCHEME_NAMES for the
 /// last eight
@@ -250,7 +229,7 @@ struct Parse<'a> {
     /// last colour written (for its modifiers)
     color: Option<ColorAt>,
     /// gradient stops seen
-    stops: c_int,
+    stops: i32,
     path_w: f64,
     path_h: f64,
     cell: Option<CellAt>,
@@ -349,7 +328,7 @@ impl Parse<'_> {
     }
 
     /// The colour at a place, and the flags with the bit to set
-    fn color_slot(&mut self, at: ColorAt) -> Option<(&mut u32, Option<(&mut c_uint, c_uint)>)> {
+    fn color_slot(&mut self, at: ColorAt) -> Option<(&mut u32, Option<(&mut u32, u32)>)> {
         let (tree, cur) = (&mut self.tree, &mut self.cur);
         match at {
             ColorAt::Bg => Some((&mut tree.bg, None)),
@@ -524,7 +503,7 @@ impl Parse<'_> {
     fn start_shape(&mut self, local: &[u8]) {
         let mut s = PShape::default();
         if local == b"cxnSp" {
-            s.shape.geometry = GEOM_LINE;
+            s.shape.geometry = Geom::Line;
         }
         self.cur = Some(s);
         self.cur_depth = self.stack.len();
@@ -535,9 +514,9 @@ impl Parse<'_> {
         let b = &mut self.cur().body;
         if let Some(v) = a.get(b"anchor") {
             b.anchor = match v {
-                b"ctr" => SLIDE_ANCHOR_MIDDLE,
-                b"b" => SLIDE_ANCHOR_BOTTOM,
-                _ => SLIDE_ANCHOR_TOP,
+                b"ctr" => Anchor::Middle,
+                b"b" => Anchor::Bottom,
+                _ => Anchor::Top,
             };
             b.set |= B_ANCHOR;
         }
@@ -619,7 +598,7 @@ impl Parse<'_> {
                     col_span: u32_of(clamp_c(a.num(b"gridSpan", 1.0), 1.0, 64.0)),
                     row_span: u32_of(clamp_c(a.num(b"rowSpan", 1.0), 1.0, 512.0)),
                     merged: a.flag(b"hMerge") || a.flag(b"vMerge"),
-                    anchor: 0,
+                    anchor: Anchor::Top,
                 };
                 let Some(row) = rows_of(self.cur(), at.table).and_then(|rows| rows.get_mut(at.r)) else { return };
                 row.push(cell);
@@ -628,9 +607,9 @@ impl Parse<'_> {
             b"tcPr" if self.cell.is_some() => {
                 let at = self.cell.expect("a cell");
                 let anchor = match a.get(b"anchor") {
-                    Some(b"ctr") => SLIDE_ANCHOR_MIDDLE,
-                    Some(b"b") => SLIDE_ANCHOR_BOTTOM,
-                    _ => SLIDE_ANCHOR_TOP,
+                    Some(b"ctr") => Anchor::Middle,
+                    Some(b"b") => Anchor::Bottom,
+                    _ => Anchor::Top,
                 };
                 if let Some(c) = cell_of(self.cur(), at) {
                     c.anchor = anchor;
@@ -650,7 +629,7 @@ impl Parse<'_> {
                 s.path = Some(Vec::new());
                 s.path_w = w;
                 s.path_h = h;
-                s.geometry = GEOM_PATH;
+                s.geometry = Geom::Path;
             }
             return;
         }
@@ -661,20 +640,20 @@ impl Parse<'_> {
             return;
         };
         if local == b"close" {
-            path.push(SlidePathStep { op: PATH_CLOSE, x: [0.0; 3], y: [0.0; 3] });
+            path.push(SlidePathStep { op: PathOp::Close, x: [0.0; 3], y: [0.0; 3] });
         } else if local == b"pt" {
             let (x, y) = (a.num(b"x", 0.0), a.num(b"y", 0.0));
             match &up1[..] {
                 b"moveTo" => {
-                    path.push(SlidePathStep { op: PATH_MOVE, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
+                    path.push(SlidePathStep { op: PathOp::Move, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
                 }
                 b"lnTo" => {
-                    path.push(SlidePathStep { op: PATH_LINE, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
+                    path.push(SlidePathStep { op: PathOp::Line, x: [x, 0.0, 0.0], y: [y, 0.0, 0.0] });
                 }
                 b"cubicBezTo" => {
                     // Three points make one curve
                     match path.last_mut() {
-                        Some(last) if last.op == PATH_CURVE && filled != 3 => {
+                        Some(last) if last.op == PathOp::Curve && filled != 3 => {
                             for k in filled..3 {
                                 last.x[k] = x;
                                 last.y[k] = y;
@@ -682,7 +661,7 @@ impl Parse<'_> {
                             self.bez_filled = filled + 1;
                         }
                         _ => {
-                            path.push(SlidePathStep { op: PATH_CURVE, x: [x; 3], y: [y; 3] });
+                            path.push(SlidePathStep { op: PathOp::Curve, x: [x; 3], y: [y; 3] });
                             self.bez_filled = 1;
                         }
                     }
@@ -822,7 +801,7 @@ impl Parse<'_> {
             b"pPr" if self.para.is_some() => {
                 let at = self.para.expect("a paragraph");
                 if let Some(p) = para_of(self.cur(), at) {
-                    p.lvl = glib::c_int_of(a.num(b"lvl", 0.0)).clamp(0, MAX_LEVELS as c_int - 1);
+                    p.lvl = glib::c_int_of(a.num(b"lvl", 0.0)).clamp(0, MAX_LEVELS as i32 - 1);
                     start_paragraph_props(&mut p.ppr, a);
                 }
                 self.ls = Some(LsAt::Ppr(at));
@@ -868,31 +847,31 @@ fn theme_font(theme: &PptxTheme, face: Option<&[u8]>) -> Option<Vec<u8>> {
     }
 }
 
-fn preset_geometry(prst: Option<&[u8]>) -> c_int {
-    const MAP: [(&[u8], c_int); 21] = [
-        (b"rect", GEOM_RECT),
-        (b"roundRect", GEOM_ROUND_RECT),
-        (b"ellipse", GEOM_ELLIPSE),
-        (b"line", GEOM_LINE),
-        (b"straightConnector1", GEOM_LINE),
-        (b"triangle", GEOM_TRIANGLE),
-        (b"rtTriangle", GEOM_RIGHT_TRIANGLE),
-        (b"diamond", GEOM_DIAMOND),
-        (b"parallelogram", GEOM_PARALLELOGRAM),
-        (b"hexagon", GEOM_HEXAGON),
-        (b"rightArrow", GEOM_RIGHT_ARROW),
-        (b"leftArrow", GEOM_LEFT_ARROW),
-        (b"upArrow", GEOM_UP_ARROW),
-        (b"downArrow", GEOM_DOWN_ARROW),
-        (b"chevron", GEOM_CHEVRON),
-        (b"homePlate", GEOM_PENTAGON),
-        (b"flowChartProcess", GEOM_RECT),
-        (b"flowChartAlternateProcess", GEOM_ROUND_RECT),
-        (b"flowChartDecision", GEOM_DIAMOND),
-        (b"snip1Rect", GEOM_RECT),
-        (b"round2SameRect", GEOM_ROUND_RECT),
+fn preset_geometry(prst: Option<&[u8]>) -> Geom {
+    const MAP: [(&[u8], Geom); 21] = [
+        (b"rect", Geom::Rect),
+        (b"roundRect", Geom::RoundRect),
+        (b"ellipse", Geom::Ellipse),
+        (b"line", Geom::Line),
+        (b"straightConnector1", Geom::Line),
+        (b"triangle", Geom::Triangle),
+        (b"rtTriangle", Geom::RightTriangle),
+        (b"diamond", Geom::Diamond),
+        (b"parallelogram", Geom::Parallelogram),
+        (b"hexagon", Geom::Hexagon),
+        (b"rightArrow", Geom::RightArrow),
+        (b"leftArrow", Geom::LeftArrow),
+        (b"upArrow", Geom::UpArrow),
+        (b"downArrow", Geom::DownArrow),
+        (b"chevron", Geom::Chevron),
+        (b"homePlate", Geom::Pentagon),
+        (b"flowChartProcess", Geom::Rect),
+        (b"flowChartAlternateProcess", Geom::RoundRect),
+        (b"flowChartDecision", Geom::Diamond),
+        (b"snip1Rect", Geom::Rect),
+        (b"round2SameRect", Geom::RoundRect),
     ];
-    MAP.iter().find(|(n, _)| Some(*n) == prst).map_or(GEOM_RECT, |m| m.1)
+    MAP.iter().find(|(n, _)| Some(*n) == prst).map_or(Geom::Rect, |m| m.1)
 }
 
 fn decodable_picture(part: &[u8]) -> bool {
@@ -915,10 +894,10 @@ fn start_paragraph_props(ls: &mut LevelStyle, a: Attrs) {
     }
     if let Some(v) = a.get(b"algn") {
         ls.align = match v {
-            b"ctr" => SLIDE_ALIGN_CENTER,
-            b"r" => SLIDE_ALIGN_RIGHT,
-            b"just" | b"dist" => SLIDE_ALIGN_JUSTIFY,
-            _ => SLIDE_ALIGN_LEFT,
+            b"ctr" => Align::Center,
+            b"r" => Align::Right,
+            b"just" | b"dist" => Align::Justify,
+            _ => Align::Left,
         };
         ls.set |= LS_ALIGN;
     }
@@ -977,7 +956,7 @@ impl MarkupHandler for Parse<'_> {
                 if let Some(v) = a.get(MAP_NAMES[i]) {
                     for (k, n) in SCHEME_NAMES.iter().enumerate() {
                         if v == *n {
-                            self.tree.clr_map[i] = k as c_int;
+                            self.tree.clr_map[i] = k as i32;
                         }
                     }
                 }
@@ -992,9 +971,9 @@ impl MarkupHandler for Parse<'_> {
         {
             let lvl = (local[3] - b'1') as usize;
             self.ls = match self.up(1) {
-                b"titleStyle" => Some(LsAt::Style(KIND_TITLE as usize, lvl)),
-                b"bodyStyle" => Some(LsAt::Style(KIND_BODY as usize, lvl)),
-                b"otherStyle" => Some(LsAt::Style(KIND_OTHER as usize, lvl)),
+                b"titleStyle" => Some(LsAt::Style(PlaceKind::Title as usize, lvl)),
+                b"bodyStyle" => Some(LsAt::Style(PlaceKind::Body as usize, lvl)),
+                b"otherStyle" => Some(LsAt::Style(PlaceKind::Other as usize, lvl)),
                 b"lstStyle" if self.cur.is_some() && self.cell.is_none() => Some(LsAt::Lst(lvl)),
                 _ => None,
             };
@@ -1111,7 +1090,7 @@ pub fn pptx_tree_read(zip: &ZipReader, part: &[u8], theme: &PptxTheme, master: O
         shapes: Vec::new(),
         clr_map: match master {
             Some(m) => m.clr_map,
-            None => std::array::from_fn(|i| i as c_int),
+            None => std::array::from_fn(|i| i as i32),
         },
         has_bg: false,
         bg: 0xFFFFFF,

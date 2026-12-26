@@ -1,11 +1,10 @@
 //! lsp_edit: text edits applied (unsorted, UTF-16 positions, overlaps
 //! rejected) and the identifiers of a buffer for completion.
 
-use crate::support::{cstr, Suite};
-use lookin::code::code_symbol::LANG_C;
+use crate::support::Suite;
+use lookin::code::code_symbol::CodeLang;
 use lookin::code::lsp_edit::{lsp_edit_apply, lsp_edit_buffer_identifiers};
 use lookin::code::lsp_protocol::LspTextEdit;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "lsp_edit",
@@ -19,8 +18,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn make_edit(sl: c_int, sc: c_int, el: c_int, ec: c_int, text: &str) -> LspTextEdit {
-    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: cstr(text) }
+fn make_edit(sl: i32, sc: i32, el: i32, ec: i32, text: &str) -> LspTextEdit {
+    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: String::from(text) }
 }
 
 /// lsp_edit_apply(): the text, or the error's message
@@ -55,7 +54,7 @@ fn buffer_identifiers() {
         "    return calc_total + 42;\n",
         "}\n"
     );
-    let hits = lsp_edit_buffer_identifiers(src.as_bytes(), LANG_C, b"calc", 10);
+    let hits = lsp_edit_buffer_identifiers(src.as_bytes(), CodeLang::C, b"calc", 10);
     let words: Vec<&str> = hits.iter().map(|w| std::str::from_utf8(w).unwrap()).collect();
     // Exact match "calc" excluded; exact-case prefix first, then ci-prefix, then substring
     assert_eq!(words.len(), 3);

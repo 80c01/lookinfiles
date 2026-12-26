@@ -1,8 +1,8 @@
 //! latex_root: the main document of a LaTeX file.
 
 use crate::support::Suite;
+use lookin::latex::latex_root::LatexEngine;
 use lookin::latex::latex_root::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "latex_root",
@@ -11,9 +11,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-const LATEX_ENGINE_PDFLATEX: c_int = PDFLATEX;
-const LATEX_ENGINE_XELATEX: c_int = XELATEX;
-const LATEX_ENGINE_LUALATEX: c_int = LUALATEX;
+const LATEX_ENGINE_PDFLATEX: LatexEngine = LatexEngine::PdfLatex;
+const LATEX_ENGINE_XELATEX: LatexEngine = LatexEngine::XeLatex;
+const LATEX_ENGINE_LUALATEX: LatexEngine = LatexEngine::LuaLatex;
 
 fn root_magic(text: &str) -> Option<String> {
     latex_root_magic(text.as_bytes()).map(|m| String::from_utf8(m).unwrap())
@@ -23,11 +23,11 @@ fn main_doc(text: &str) -> bool {
     latex_root_is_main(text.as_bytes())
 }
 
-fn engine_of(text: &str) -> c_int {
+fn engine_of(text: &str) -> LatexEngine {
     latex_root_engine(text.as_bytes())
 }
 
-fn choose_of(names: &[&str], texts: &[&str], stems: &[&str], n: u32) -> c_int {
+fn choose_of(names: &[&str], texts: &[&str], stems: &[&str], n: u32) -> i32 {
     let candidates: Vec<(&[u8], &[u8], &[u8])> =
         (0..n as usize).map(|i| (names[i].as_bytes(), texts[i].as_bytes(), stems[i].as_bytes())).collect();
     latex_root_choose(&candidates)
@@ -57,8 +57,8 @@ fn engine() {
     assert_eq!(engine_of("\\usepackage{amsmath, unicode-math}\n"), LATEX_ENGINE_XELATEX);
     assert_eq!(engine_of("\\usepackage{luacode}\n"), LATEX_ENGINE_LUALATEX);
     assert_eq!(engine_of("% \\usepackage{fontspec}\n\\usepackage{fontspecx}\n"), LATEX_ENGINE_PDFLATEX);
-    assert_eq!(latex_root_engine_name(LATEX_ENGINE_XELATEX), c"xelatex");
-    assert_eq!(latex_root_engine_name(LATEX_ENGINE_PDFLATEX), c"pdflatex");
+    assert_eq!(latex_root_engine_name(LATEX_ENGINE_XELATEX), "xelatex");
+    assert_eq!(latex_root_engine_name(LATEX_ENGINE_PDFLATEX), "pdflatex");
 }
 
 fn choose() {

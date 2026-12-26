@@ -12,13 +12,15 @@ use crate::support::{cstr, iterate, tmp_dir, Suite};
 use gtk4::prelude::Cast;
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
+use lookin::core::path_kind::PathKind;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check, bookmark_target_is_uri};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::search::deep_search_store::deep_search_target_make;
 use lookin::workspace::session_store::session_target_make;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -32,8 +34,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PathKind (core/path_kind.rs), SidebarView (core/app_types.rs)
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-use lookin::core::path_kind::PATH_KIND_UNKNOWN;
 
 thread_local! {
     static ROOT: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -58,7 +58,7 @@ fn fini() {
     let _ = std::fs::remove_dir(&root);
 }
 
-fn kind(path: &CStr) -> c_int {
+fn kind(path: &CStr) -> PathKind {
     path_kind_lookup(path.to_bytes())
 }
 
@@ -69,7 +69,7 @@ fn check_kind(path: &CStr) -> bool {
 /// The main loop run until path's kind is read (at most 2 s)
 fn wait_kind(path: &CStr) {
     let end = Instant::now() + Duration::from_secs(2);
-    while kind(path) == PATH_KIND_UNKNOWN && Instant::now() < end {
+    while kind(path) == PathKind::Unknown && Instant::now() < end {
         if !iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -161,7 +161,7 @@ fn check() {
     let other = c_path(root().join("notes.md"));
     let app = app_new();
     let tree = new_tree(app);
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     let win = window(tree.widget());
     let top = tree.root();
     let group = top.append_container("folder", "g", "g", "").expect("a container");
@@ -182,8 +182,8 @@ fn check() {
         iterate(false);
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(kind(&target), PATH_KIND_UNKNOWN);
-    assert_eq!(kind(c"https://example.org"), PATH_KIND_UNKNOWN);
+    assert_eq!(kind(&target), PathKind::Unknown);
+    assert_eq!(kind(c"https://example.org"), PathKind::Unknown);
     // Read: the links to it relabelled (a link inside a group too), the
     // selected one selected again
     icon_check(app, &target);
@@ -209,13 +209,13 @@ fn check() {
     assert_eq!(EMITTED.get(), 1);
     // Another view shown: relabelled on the bookmarks view only
     let _ = std::fs::remove_dir(&target_path);
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
     assert_eq!(link.label(), "again");
     // Another link selected: relabelled, not selected again
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     tree.select(&to_other);
     EMITTED.set(0);
     std::fs::create_dir(&target_path).unwrap();

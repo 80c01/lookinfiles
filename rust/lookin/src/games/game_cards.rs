@@ -10,14 +10,16 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::games::game_rand::game_rand;
 use crate::games::solitaire_deal::{find_deal, Level};
 use crate::games::solitaire_win::{Place, WinShow};
 use crate::gtk_glue::set_rust_data;
-use crate::theme::fonts::{fonts_family, FONT_UI};
+use crate::theme::fonts::fonts_family;
+use crate::theme::fonts::FontRole;
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
 use gtk4 as gtk;
 use gtk4::cairo;
@@ -26,7 +28,6 @@ use gtk4::glib;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -477,12 +478,12 @@ fn draw_playing_card(cr: &cairo::Context, x: f32, y: f32, w: f32, h: f32, c: &Ca
 
     // Suit and rank colours: hearts and diamonds red, spades and clubs dark
     let role = if is_red(c) { PAL_ICON_RED } else { PAL_ANSI_BLACK };
-    let (tr, tg, tb) = palette_rgb(role as c_int);
+    let (tr, tg, tb) = palette_rgb(role as i32);
     cr.set_source_rgb(tr, tg, tb);
 
     let layout = pangocairo::functions::create_layout(cr);
-    let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
-    fd.set_size((w * 0.28 * pango::SCALE as f32) as c_int);
+    let mut fd = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
+    fd.set_size((w * 0.28 * pango::SCALE as f32) as i32);
     layout.set_font_description(Some(&fd));
 
     show_text(
@@ -494,7 +495,7 @@ fn draw_playing_card(cr: &cairo::Context, x: f32, y: f32, w: f32, h: f32, c: &Ca
     );
 
     // Centre suit glyph
-    fd.set_size((w * 0.45 * pango::SCALE as f32) as c_int);
+    fd.set_size((w * 0.45 * pango::SCALE as f32) as i32);
     layout.set_font_description(Some(&fd));
     layout.set_text(suit_to_str(c.suit));
     let (sw, sh) = layout.pixel_size();
@@ -509,15 +510,15 @@ fn show_text(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y:
 }
 
 /// The Solitaire table for the end of a game that is won
-fn sol_place(width: c_int, height: c_int) -> Place {
+fn sol_place(width: i32, height: i32) -> Place {
     let foundations = std::array::from_fn(|i| (f64::from(width) - 360.0 + i as f64 * 85.0, 20.0));
     Place { width: width.into(), height: height.into(), card_width: 65.0, card_height: 90.0, foundations }
 }
 
 /// "You win!" in the middle of the table
-fn draw_win_banner(cr: &cairo::Context, width: c_int, height: c_int) {
+fn draw_win_banner(cr: &cairo::Context, width: i32, height: i32) {
     let layout = pangocairo::functions::create_layout(cr);
-    let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    let mut fd = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
     let (mid_x, mid_y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
     cr.set_source_rgba(0.0, 0.0, 0.0, 0.75);
     cr.rectangle(mid_x - 170.0, mid_y - 60.0, 340.0, 120.0);
@@ -531,7 +532,7 @@ fn draw_win_banner(cr: &cairo::Context, width: c_int, height: c_int) {
     }
 }
 
-fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int, height: c_int) {
+fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: i32, height: i32) {
     // Green felt table background
     cr.set_source_rgb(0.12, 0.42, 0.22);
     let _ = cr.paint();
@@ -553,7 +554,7 @@ fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int, height: c_i
 
             // Status and chips banner
             let layout = pangocairo::functions::create_layout(cr);
-            let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+            let mut fd = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
             fd.set_size(14 * pango::SCALE);
             layout.set_font_description(Some(&fd));
 
@@ -657,7 +658,7 @@ fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int, height: c_i
 
 impl CardsGame {
     /// A click on the Solitaire table
-    fn sol_click(&mut self, n_press: c_int, x: f64, y: f64, width: c_int) -> bool {
+    fn sol_click(&mut self, n_press: i32, x: f64, y: f64, width: i32) -> bool {
         let cw = 65.0f32;
         let ch = 90.0f32;
         let inside = |left: f32, top: f32| {
@@ -766,7 +767,7 @@ impl CardsGame {
     }
 
     /// A click on the Memory grid
-    fn mem_click(&mut self, x: f64, y: f64, width: c_int) -> bool {
+    fn mem_click(&mut self, x: f64, y: f64, width: i32) -> bool {
         let ox = (width as f32 - 4.0 * 90.0) * 0.5;
         let oy = 50.0f32;
         for i in 0..16 {
@@ -824,7 +825,7 @@ struct CardsTab {
     game: Rc<RefCell<CardsGame>>,
 }
 
-fn on_cards_click(tab: &CardsTab, n_press: c_int, x: f64, y: f64) {
+fn on_cards_click(tab: &CardsTab, n_press: i32, x: f64, y: f64) {
     tab.area.grab_focus();
     let width = tab.area.width();
     let mut g = tab.game.borrow_mut();
@@ -907,7 +908,7 @@ fn on_cards_key_press(tab: &CardsTab, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app, AppEvent::CloseTab);
         return Stop;
     }
 
@@ -994,10 +995,10 @@ fn on_sol_level_chosen(tab: &CardsTab, index: u32) {
 
 /// Keep the deals chosen for the next Solitaire, this launch and the others
 fn save_sol_level(app: App, index: u32) {
-    app.settings_update(|s| s.solitaire_deal = index as c_int);
+    app.settings_update(|s| s.solitaire_deal = index as i32);
     let path = settings_store_path();
     let mut s = settings_store_load(&path);
-    s.solitaire_deal = index as c_int;
+    s.solitaire_deal = index as i32;
     if let Err(e) = settings_store_save(&path, &s) {
         eprintln!("[ Solitaire setting not saved: {} ]", e.message());
     }
@@ -1049,7 +1050,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> gtk::Widget {
         Some("memory") => Subgame::Memory,
         _ => Subgame::Blackjack,
     };
-    let chosen = app.settings.get().solitaire_deal.clamp(0, SOL_LEVELS.len() as c_int - 1) as u32;
+    let chosen = app.settings.get().solitaire_deal.clamp(0, SOL_LEVELS.len() as i32 - 1) as u32;
     let mut game = CardsGame {
         kind,
         deck: [Card::default(); 52],

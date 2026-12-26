@@ -20,7 +20,7 @@ fn color<'a>(t: &'a ImageTheme, role: &str) -> &'a str {
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> usize {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role")
+    ROLES.iter().position(|r| r.0 == name).expect("a role")
 }
 
 /// A width x height RGB image: the left part (split columns) in colour a,

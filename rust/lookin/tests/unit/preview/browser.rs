@@ -27,11 +27,8 @@ use gtk4::prelude::*;
 #[cfg(have_webkit)]
 use gtk4::Widget;
 use gtk4::{Entry, Label, Notebook, Orientation, Window};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED,
-    APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-    APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::preview::browser::{
     browser_available, browser_close_shown, browser_new_tab_in, browser_open, browser_open_in,
@@ -137,13 +134,13 @@ fn setup() -> Fixture {
     bx.append(&nb2);
     let other = Entry::new();
     bx.append(&other);
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-    app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    app_events_subscribe(app, APP_EVENT_ADD_BOOKMARK, Some(on_bookmark));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next));
+    app_events_subscribe(app, AppEvent::FocusPrevPanel, Some(on_prev));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+    app_events_subscribe(app, AppEvent::AddBookmark, Some(on_bookmark));
     win.present();
     while !other.is_mapped() {
         iterate(true);
@@ -325,7 +322,7 @@ fn open() {
     use_fake();
     let f = setup();
     let (app, nb) = (f.app, &f.nb);
-    assert!(browser_available() != 0);
+    assert!(browser_available());
     // An address: the panel shown, the page current with the focus
     app.viewer_box.get().unwrap().set_visible(false);
     open_uri(app, Some("https://example.org/a"));
@@ -545,19 +542,19 @@ fn close() {
     spin();
     CALLS.with_borrow_mut(String::clear);
     // Ctrl+W: the tab with the focus (in the editor notebook)
-    assert!(browser_close_shown(app) != 0);
+    assert!(browser_close_shown(app));
     assert_eq!(n_pages(&f.nb2), 1);
     // Else the current page of the preview notebook, when mapped
     f.other.grab_focus();
     set_page(nb, 1);
-    assert!(browser_close_shown(app) != 0);
+    assert!(browser_close_shown(app));
     assert_eq!(n_pages(nb), 2);
     f.other.grab_focus();
     app.viewer_box.get().unwrap().set_visible(false);
-    assert!(browser_close_shown(app) == 0);
+    assert!(!browser_close_shown(app));
     app.viewer_box.get().unwrap().set_visible(true);
     set_page(nb, 0);
-    assert!(browser_close_shown(app) == 0);
+    assert!(!browser_close_shown(app));
     // A middle click on the tab
     let b = &nth(nb, 1);
     gesture(tab_of(nb, b), BUTTON_MIDDLE, "released");
@@ -646,12 +643,12 @@ fn workspaces() {
 fn no_engine_body() {
     let f = setup();
     let app = f.app;
-    assert!(browser_available() == 0);
+    assert!(!browser_available());
     browser_open(app, Some(b"https://example.org/a"));
     browser_open(app, None);
     browser_new_tab_in(app, Some(&f.nb2));
     assert!(browser_open_in(app, b"https://example.org/a", &f.nb2).is_none());
-    assert!(browser_close_shown(app) == 0);
+    assert!(!browser_close_shown(app));
     const WHY: &str = "Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)";
     expect(&format!("[launch https://example.org/a][notice {WHY}][notice {WHY}]"));
     assert_eq!(n_pages(&f.nb), 1);

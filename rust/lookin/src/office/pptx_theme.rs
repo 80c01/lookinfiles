@@ -11,38 +11,37 @@ use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::pptx_build::{BodyProps, LevelStyle, PptxTheme, C_COUNT};
 use crate::preview::preview_doc::color_parse;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 
 // LevelStyle.set
-pub const LS_MARL: c_uint = 1 << 0;
-pub const LS_INDENT: c_uint = 1 << 1;
-pub const LS_ALIGN: c_uint = 1 << 2;
-pub const LS_SIZE: c_uint = 1 << 3;
-pub const LS_BOLD: c_uint = 1 << 4;
-pub const LS_ITALIC: c_uint = 1 << 5;
-pub const LS_UNDERLINE: c_uint = 1 << 6;
-pub const LS_STRIKE: c_uint = 1 << 7;
-pub const LS_COLOR: c_uint = 1 << 8;
-pub const LS_FONT: c_uint = 1 << 9;
-pub const LS_BULLET: c_uint = 1 << 10;
-pub const LS_BULLET_FONT: c_uint = 1 << 11;
-pub const LS_BULLET_COLOR: c_uint = 1 << 12;
-pub const LS_BULLET_SCALE: c_uint = 1 << 13;
-pub const LS_BEFORE: c_uint = 1 << 14;
-pub const LS_AFTER: c_uint = 1 << 15;
-pub const LS_LINE: c_uint = 1 << 16;
-pub const LS_BASELINE: c_uint = 1 << 17;
+pub const LS_MARL: u32 = 1 << 0;
+pub const LS_INDENT: u32 = 1 << 1;
+pub const LS_ALIGN: u32 = 1 << 2;
+pub const LS_SIZE: u32 = 1 << 3;
+pub const LS_BOLD: u32 = 1 << 4;
+pub const LS_ITALIC: u32 = 1 << 5;
+pub const LS_UNDERLINE: u32 = 1 << 6;
+pub const LS_STRIKE: u32 = 1 << 7;
+pub const LS_COLOR: u32 = 1 << 8;
+pub const LS_FONT: u32 = 1 << 9;
+pub const LS_BULLET: u32 = 1 << 10;
+pub const LS_BULLET_FONT: u32 = 1 << 11;
+pub const LS_BULLET_COLOR: u32 = 1 << 12;
+pub const LS_BULLET_SCALE: u32 = 1 << 13;
+pub const LS_BEFORE: u32 = 1 << 14;
+pub const LS_AFTER: u32 = 1 << 15;
+pub const LS_LINE: u32 = 1 << 16;
+pub const LS_BASELINE: u32 = 1 << 17;
 
 // BodyProps.set
-pub(crate) const B_ANCHOR: c_uint = 1;
-pub(crate) const B_LEFT: c_uint = 2;
-pub(crate) const B_TOP: c_uint = 4;
-pub(crate) const B_RIGHT: c_uint = 8;
-pub(crate) const B_BOTTOM: c_uint = 16;
-pub(crate) const B_WRAP: c_uint = 32;
-pub(crate) const B_SCALE: c_uint = 64;
+pub(crate) const B_ANCHOR: u32 = 1;
+pub(crate) const B_LEFT: u32 = 2;
+pub(crate) const B_TOP: u32 = 4;
+pub(crate) const B_RIGHT: u32 = 8;
+pub(crate) const B_BOTTOM: u32 = 16;
+pub(crate) const B_WRAP: u32 = 32;
+pub(crate) const B_SCALE: u32 = 64;
 
 // ---- Theme and colours ----
 
@@ -112,7 +111,7 @@ struct ThemeParse {
     /// colour being read
     scheme: Option<usize>,
     /// 1 major, 2 minor, 0
-    font: c_int,
+    font: i32,
 }
 
 impl MarkupHandler for ThemeParse {

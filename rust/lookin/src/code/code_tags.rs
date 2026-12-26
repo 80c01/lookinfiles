@@ -6,25 +6,14 @@
 //! keep their order.
 #![forbid(unsafe_code)]
 
+use crate::code::code_symbol::SymbolKind;
 use crate::formats::json_view::JsonValue;
 use crate::glib::{self, StrHashOrder};
 use gtk4::gio;
-use std::ffi::{c_int, c_uint, CStr, CString, OsStr};
+use std::ffi::OsStr;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const CACHE_HEADER: &[u8] = b"LOOKIN-TAGS 1";
-/// CODE_SYM_N_KINDS
-const SYM_N_KINDS: c_uint = 12;
-const SYM_FUNCTION: c_int = 0;
-const SYM_METHOD: c_int = 1;
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_CLASS: c_int = 4;
-const SYM_VARIABLE: c_int = 5;
-const SYM_CONSTANT: c_int = 6;
-const SYM_FIELD: c_int = 7;
-const SYM_MODULE: c_int = 8;
-const SYM_TARGET: c_int = 9;
 
 use super::code_symbol::code_symbol_kind_in;
 pub use super::code_symbol::CodeSymbol;
@@ -32,7 +21,7 @@ pub use super::code_symbol::CodeSymbol;
 /// A symbol found by the index, with its file
 #[derive(Clone, Debug)]
 pub struct CodeTagsHit {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub symbol: CodeSymbol,
 }
 
@@ -49,8 +38,8 @@ fn run_capture(program: &[u8], arg: &str) -> Option<Vec<u8>> {
 }
 
 /// Path of a Universal Ctags with JSON output in PATH, checked once
-pub fn code_tags_program() -> Option<&'static CStr> {
-    static PROGRAM: OnceLock<Option<CString>> = OnceLock::new();
+pub fn code_tags_program() -> Option<&'static [u8]> {
+    static PROGRAM: OnceLock<Option<Vec<u8>>> = OnceLock::new();
     let found = PROGRAM.get_or_init(|| {
         for name in ["ctags", "universal-ctags", "ctags-universal"] {
             let Some(path) = gtk4::glib::find_program_in_path(name) else {
@@ -61,7 +50,7 @@ pub fn code_tags_program() -> Option<&'static CStr> {
             let universal =
                 run_capture(&path, "--version").is_some_and(|v| has(glib::until_nul(&v), b"Universal Ctags"));
             if universal && run_capture(&path, "--list-features").is_some_and(|f| has(glib::until_nul(&f), b"json")) {
-                return Some(glib::cstring(&path));
+                return Some(path);
             }
         }
         None
@@ -73,7 +62,7 @@ pub fn code_tags_program() -> Option<&'static CStr> {
 
 /// Kind of a ctags kind name and whether it is a declaration; None for
 /// kinds that are not symbols
-fn map_kind(kind: Option<&[u8]>) -> Option<(c_int, bool)> {
+fn map_kind(kind: Option<&[u8]>) -> Option<(SymbolKind, bool)> {
     const SKIP: [&[u8]; 22] = [
         b"header",
         b"label",
@@ -98,54 +87,54 @@ fn map_kind(kind: Option<&[u8]>) -> Option<(c_int, bool)> {
         b"condition",
         b"key",
     ];
-    const MAP: [(&[u8], c_int, bool); 41] = [
-        (b"function", SYM_FUNCTION, false),
-        (b"func", SYM_FUNCTION, false),
-        (b"subroutine", SYM_FUNCTION, false),
-        (b"procedure", SYM_FUNCTION, false),
-        (b"prototype", SYM_FUNCTION, true),
-        (b"subroutineDeclaration", SYM_FUNCTION, true),
-        (b"method", SYM_METHOD, false),
-        (b"singletonMethod", SYM_METHOD, false),
-        (b"accessor", SYM_METHOD, false),
-        (b"methodSpec", SYM_METHOD, true),
-        (b"macro", SYM_MACRO, false),
-        (b"define", SYM_MACRO, false),
-        (b"typedef", SYM_TYPE, false),
-        (b"struct", SYM_TYPE, false),
-        (b"union", SYM_TYPE, false),
-        (b"enum", SYM_TYPE, false),
-        (b"type", SYM_TYPE, false),
-        (b"alias", SYM_TYPE, false),
-        (b"typealias", SYM_TYPE, false),
-        (b"trait", SYM_TYPE, false),
-        (b"talias", SYM_TYPE, false),
-        (b"class", SYM_CLASS, false),
-        (b"interface", SYM_CLASS, false),
-        (b"object", SYM_CLASS, false),
-        (b"protocol", SYM_CLASS, false),
-        (b"record", SYM_CLASS, false),
-        (b"enumerator", SYM_CONSTANT, false),
-        (b"enumConstant", SYM_CONSTANT, false),
-        (b"constant", SYM_CONSTANT, false),
-        (b"const", SYM_CONSTANT, false),
-        (b"member", SYM_FIELD, false),
-        (b"field", SYM_FIELD, false),
-        (b"property", SYM_FIELD, false),
-        (b"attribute", SYM_FIELD, false),
-        (b"variable", SYM_VARIABLE, false),
-        (b"var", SYM_VARIABLE, false),
-        (b"externvar", SYM_VARIABLE, true),
-        (b"namespace", SYM_MODULE, false),
-        (b"module", SYM_MODULE, false),
-        (b"package", SYM_MODULE, false),
-        (b"target", SYM_TARGET, false),
+    const MAP: [(&[u8], SymbolKind, bool); 41] = [
+        (b"function", SymbolKind::Function, false),
+        (b"func", SymbolKind::Function, false),
+        (b"subroutine", SymbolKind::Function, false),
+        (b"procedure", SymbolKind::Function, false),
+        (b"prototype", SymbolKind::Function, true),
+        (b"subroutineDeclaration", SymbolKind::Function, true),
+        (b"method", SymbolKind::Method, false),
+        (b"singletonMethod", SymbolKind::Method, false),
+        (b"accessor", SymbolKind::Method, false),
+        (b"methodSpec", SymbolKind::Method, true),
+        (b"macro", SymbolKind::Macro, false),
+        (b"define", SymbolKind::Macro, false),
+        (b"typedef", SymbolKind::Type, false),
+        (b"struct", SymbolKind::Type, false),
+        (b"union", SymbolKind::Type, false),
+        (b"enum", SymbolKind::Type, false),
+        (b"type", SymbolKind::Type, false),
+        (b"alias", SymbolKind::Type, false),
+        (b"typealias", SymbolKind::Type, false),
+        (b"trait", SymbolKind::Type, false),
+        (b"talias", SymbolKind::Type, false),
+        (b"class", SymbolKind::Class, false),
+        (b"interface", SymbolKind::Class, false),
+        (b"object", SymbolKind::Class, false),
+        (b"protocol", SymbolKind::Class, false),
+        (b"record", SymbolKind::Class, false),
+        (b"enumerator", SymbolKind::Constant, false),
+        (b"enumConstant", SymbolKind::Constant, false),
+        (b"constant", SymbolKind::Constant, false),
+        (b"const", SymbolKind::Constant, false),
+        (b"member", SymbolKind::Field, false),
+        (b"field", SymbolKind::Field, false),
+        (b"property", SymbolKind::Field, false),
+        (b"attribute", SymbolKind::Field, false),
+        (b"variable", SymbolKind::Variable, false),
+        (b"var", SymbolKind::Variable, false),
+        (b"externvar", SymbolKind::Variable, true),
+        (b"namespace", SymbolKind::Module, false),
+        (b"module", SymbolKind::Module, false),
+        (b"package", SymbolKind::Module, false),
+        (b"target", SymbolKind::Target, false),
     ];
     let kind = kind?;
     if SKIP.contains(&kind) {
         return None;
     }
-    Some(MAP.iter().find(|m| m.0 == kind).map_or((SYM_VARIABLE, false), |m| (m.1, m.2)))
+    Some(MAP.iter().find(|m| m.0 == kind).map_or((SymbolKind::Variable, false), |m| (m.1, m.2)))
 }
 
 /// The source line from a ctags pattern "/^line$/"
@@ -185,7 +174,7 @@ fn is_word(c: u8) -> bool {
 }
 
 /// Byte index of name as a whole word in text, 0 when not found
-fn name_column(text: &[u8], name: &[u8]) -> c_int {
+fn name_column(text: &[u8], name: &[u8]) -> i32 {
     let n = name.len();
     let mut p = 0;
     while p + n <= text.len() {
@@ -193,7 +182,7 @@ fn name_column(text: &[u8], name: &[u8]) -> c_int {
             let before = p == 0 || !(is_word(text[p - 1]) || text[p - 1] == b'$');
             let after = p + n == text.len() || !is_word(text[p + n]);
             if before && after {
-                return p as c_int;
+                return p as i32;
             }
         }
         p += 1;
@@ -248,7 +237,7 @@ pub fn code_tags_parse_line(line: &[u8]) -> Option<(Vec<u8>, CodeSymbol)> {
     let lineno = glib::c_int_of(line_v.number()).wrapping_sub(1);
     let mut s = CodeSymbol::new(&name, k, decl, lineno.max(0), name_column(&text, &name), &text);
     if let Some(sig) = tag_signature(&name, member_string(&obj, b"signature"), member_string(&obj, b"typeref")) {
-        s.signature = Some(glib::cstring(&sig));
+        s.signature = Some(glib::lossy(&sig));
     }
     Some((file, s))
 }
@@ -334,7 +323,7 @@ impl<T> Ordered<T> {
 
 /// The tags of a file, with its size and time when tagged
 struct TagFile {
-    path: Arc<CStr>,
+    path: Arc<[u8]>,
     mtime: i64,
     size: i64,
     symbols: Vec<Arc<CodeSymbol>>,
@@ -342,13 +331,13 @@ struct TagFile {
 
 impl TagFile {
     fn new(path: &[u8], mtime: i64, size: i64) -> TagFile {
-        TagFile { path: Arc::from(glib::cstring(path).as_c_str()), mtime, size, symbols: Vec::new() }
+        TagFile { path: Arc::from(path), mtime, size, symbols: Vec::new() }
     }
 }
 
 /// A symbol under its name, with its file
 struct TagRef {
-    path: Arc<CStr>,
+    path: Arc<[u8]>,
     symbol: Arc<CodeSymbol>,
 }
 
@@ -362,7 +351,7 @@ struct Inner {
 
 /// The ctags index of a project, with its cache file
 pub struct CodeTagsIndex {
-    program: Option<CString>,
+    program: Option<Vec<u8>>,
     cache_path: Option<Vec<u8>>,
     inner: Mutex<Inner>,
 }
@@ -373,8 +362,8 @@ fn cache_field(s: &[u8]) -> Vec<u8> {
 }
 
 /// atoi()
-fn atoi(s: &[u8]) -> c_int {
-    glib::strtol(s).0 as c_int
+fn atoi(s: &[u8]) -> i32 {
+    glib::strtol(s).0 as i32
 }
 
 fn load_cache(index: &CodeTagsIndex, inner: &mut Inner) {
@@ -404,9 +393,10 @@ fn load_cache(index: &CodeTagsIndex, inner: &mut Inner) {
             let Some(file) = current.as_deref().and_then(|c| inner.files.get_mut(c)) else {
                 continue;
             };
-            let mut sym = CodeSymbol::new(f[5], atoi(f[1]), atoi(f[2]) != 0, atoi(f[3]), atoi(f[4]), f[6]);
+            let Some(kind) = SymbolKind::from_index(atoi(f[1])) else { continue };
+            let mut sym = CodeSymbol::new(f[5], kind, atoi(f[2]) != 0, atoi(f[3]), atoi(f[4]), f[6]);
             if !f[7].is_empty() {
-                sym.signature = Some(glib::cstring(f[7]));
+                sym.signature = Some(glib::lossy(f[7]));
             }
             file.symbols.push(Arc::new(sym));
         }
@@ -437,7 +427,7 @@ fn save_cache(index: &CodeTagsIndex, inner: &Inner) {
         out.push(b'\n');
         for s in &f.symbols {
             out.extend_from_slice(
-                format!("S\t{}\t{}\t{}\t{}\t", s.kind, s.declaration as u8, s.line, s.column).as_bytes(),
+                format!("S\t{}\t{}\t{}\t{}\t", s.kind as i32, s.declaration as u8, s.line, s.column).as_bytes(),
             );
             // %s: a field stops at a NUL
             for (k, field) in [Some(&s.name), Some(&s.text), s.signature.as_ref()].into_iter().enumerate() {
@@ -459,9 +449,9 @@ fn save_cache(index: &CodeTagsIndex, inner: &Inner) {
 impl CodeTagsIndex {
     /// An index tagging with program (None: it cannot update), its tags
     /// kept in cache_path (read here)
-    pub fn new(program: Option<&CStr>, cache_path: Option<&[u8]>) -> CodeTagsIndex {
+    pub fn new(program: Option<&[u8]>, cache_path: Option<&[u8]>) -> CodeTagsIndex {
         let index = CodeTagsIndex {
-            program: program.map(CStr::to_owned),
+            program: program.map(<[u8]>::to_vec),
             cache_path: cache_path.map(<[u8]>::to_vec),
             inner: Mutex::new(Inner { files: Ordered::new(), names: Ordered::new(), names_dirty: false }),
         };
@@ -531,19 +521,19 @@ impl CodeTagsIndex {
 
     /// Up to limit symbols of the kinds (bits) whose name starts with
     /// prefix (ASCII case ignored)
-    pub fn search(&self, prefix: &[u8], kinds: c_uint, limit: c_uint) -> Vec<CodeTagsHit> {
+    pub fn search(&self, prefix: &[u8], kinds: u32, limit: u32) -> Vec<CodeTagsHit> {
         let mut out = Vec::new();
         let mut inner = self.lock();
         rebuild_names(&mut inner);
         'names: for (key, refs) in inner.names.entries() {
-            if out.len() as c_uint >= limit {
+            if out.len() as u32 >= limit {
                 break;
             }
             if !has_prefix_nocase(&key, prefix) {
                 continue;
             }
             for r in refs {
-                if out.len() as c_uint >= limit {
+                if out.len() as u32 >= limit {
                     break 'names;
                 }
                 if code_symbol_kind_in(r.symbol.kind, kinds) {
@@ -556,8 +546,8 @@ impl CodeTagsIndex {
 
     /// The number of symbols whose name starts with prefix (ASCII case
     /// ignored), those of the files skip accepts left out; counts
-    /// (CODE_SYM_N_KINDS entries) gets the numbers by kind added
-    pub fn count(&self, prefix: &[u8], skip: &dyn Fn(&CStr) -> bool, counts: &mut [c_uint]) -> c_uint {
+    /// (by SymbolKind) gets the numbers by kind added
+    pub fn count(&self, prefix: &[u8], skip: &dyn Fn(&[u8]) -> bool, counts: &mut [u32]) -> u32 {
         let mut total = 0;
         let mut inner = self.lock();
         rebuild_names(&mut inner);
@@ -569,11 +559,8 @@ impl CodeTagsIndex {
                 if skip(&r.path) {
                     continue;
                 }
-                let kind = r.symbol.kind as c_uint;
-                if kind < SYM_N_KINDS {
-                    if let Some(c) = counts.get_mut(kind as usize) {
-                        *c += 1;
-                    }
+                if let Some(c) = counts.get_mut(r.symbol.kind as usize) {
+                    *c += 1;
                 }
                 total += 1;
             }
@@ -582,16 +569,16 @@ impl CodeTagsIndex {
     }
 
     /// The numbers of files and of symbols indexed
-    pub fn stats(&self) -> (c_uint, c_uint) {
+    pub fn stats(&self) -> (u32, u32) {
         let inner = self.lock();
-        let symbols = inner.files.entries().iter().map(|(_, f)| f.symbols.len() as c_uint).sum();
-        (inner.files.len() as c_uint, symbols)
+        let symbols = inner.files.entries().iter().map(|(_, f)| f.symbols.len() as u32).sum();
+        (inner.files.len() as u32, symbols)
     }
 }
 
 /// Run ctags on paths; the tags by file (path -> TagFile), None on failure
 fn run_ctags(
-    program: &CStr,
+    program: &[u8],
     paths: &[Vec<u8>],
     stats: &Ordered<(i64, i64)>,
     cancellable: Option<&gio::Cancellable>,
@@ -599,7 +586,7 @@ fn run_ctags(
     let launcher = gio::SubprocessLauncher::new(
         gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
     );
-    let program = glib::path_from_bytes(program.to_bytes());
+    let program = glib::path_from_bytes(program);
     let args = [
         "--output-format=json",
         "--fields=+nKSset",
@@ -666,7 +653,7 @@ fn rebuild_names(inner: &mut Inner) {
     for (_, file) in files.entries() {
         for s in &file.symbols {
             let r = TagRef { path: file.path.clone(), symbol: s.clone() };
-            let name = s.name.to_bytes();
+            let name = s.name.as_bytes();
             match names.get_mut(name) {
                 Some(refs) => refs.push(r),
                 None => names.insert(name, vec![r]),

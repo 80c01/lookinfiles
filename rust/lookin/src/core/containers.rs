@@ -4,74 +4,84 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_int, CStr, CString};
 
-/// ContainerAction
-pub const CONTAINER_START: c_int = 0;
-pub const CONTAINER_STOP: c_int = 1;
-pub const CONTAINER_RESTART: c_int = 2;
+/// What is asked of a container
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ContainerAction {
+    Start,
+    Stop,
+    Restart,
+}
 
 /// Exit status of list_command() when the program is missing
-pub const CONTAINERS_MISSING: c_int = 127;
+pub const CONTAINERS_MISSING: i32 = 127;
 
-const PODMAN: c_int = 1;
-const ENGINE_COUNT: c_int = 2;
+/// The program that runs the containers
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Engine {
+    Docker,
+    Podman,
+}
+
+impl Engine {
+    pub const ALL: [Engine; 2] = [Engine::Docker, Engine::Podman];
+}
 
 /// CONTAINERS_FORMAT
 const FORMAT: &[u8] = b"{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.CreatedAt}}|{{.Ports}}";
 /// CONTAINERS_MISSING
-const MISSING: c_int = 127;
+const MISSING: i32 = 127;
 /// The shell run in a container: bash when there is one, else sh
 const SHELL: &[u8] = b"command -v bash >/dev/null 2>&1 && exec bash || exec sh";
 
 /// A container of a listing
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Container {
-    pub id: CString,
-    pub name: CString,
-    pub image: CString,
-    pub state: CString,
-    pub status: CString,
-    pub created: CString,
-    pub ports: CString,
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub status: String,
+    pub created: String,
+    pub ports: String,
     pub running: bool,
 }
 
-fn program(engine: c_int) -> &'static [u8] {
-    engine_program(engine).to_bytes()
+fn program(engine: Engine) -> &'static [u8] {
+    engine_program(engine).as_bytes()
 }
 
 /// The program of engine: "docker" or "podman"
-pub fn engine_program(engine: c_int) -> &'static CStr {
-    if engine == PODMAN {
-        c"podman"
+pub fn engine_program(engine: Engine) -> &'static str {
+    if engine == Engine::Podman {
+        "podman"
     } else {
-        c"docker"
+        "docker"
     }
 }
 
 /// The name of engine: "Docker" or "Podman"
-pub fn engine_name(engine: c_int) -> &'static CStr {
-    if engine == PODMAN {
-        c"Podman"
+pub fn engine_name(engine: Engine) -> &'static str {
+    if engine == Engine::Podman {
+        "Podman"
     } else {
-        c"Docker"
+        "Docker"
     }
 }
 
-/// The engine whose program is name, -1 for none
-pub fn engine_from_program(name: &[u8]) -> c_int {
-    (0..ENGINE_COUNT).find(|&e| name == program(e)).unwrap_or(-1)
+/// The engine whose program is name
+pub fn engine_from_program(name: &[u8]) -> Option<Engine> {
+    Engine::ALL.into_iter().find(|&e| name == program(e))
 }
 
 /// The command listing the containers here
-pub fn list_argv(engine: c_int) -> Vec<Vec<u8>> {
+pub fn list_argv(engine: Engine) -> Vec<Vec<u8>> {
     [program(engine), b"ps", b"-a", b"--format", FORMAT].map(<[u8]>::to_vec).to_vec()
 }
 
 /// The shell command listing the containers on a remote machine (exit
 /// status CONTAINERS_MISSING when the program is not installed)
-pub fn list_command(engine: c_int) -> Vec<u8> {
+pub fn list_command(engine: Engine) -> Vec<u8> {
     let p = String::from_utf8_lossy(program(engine));
     let format = String::from_utf8_lossy(&glib::shell_quote(FORMAT)).into_owned();
     format!("command -v {p} >/dev/null 2>&1 || exit {MISSING}; {p} ps -a --format {format} 2>&1").into_bytes()
@@ -94,46 +104,46 @@ pub fn parse(output: &[u8]) -> Vec<Container> {
         fields[3].make_ascii_lowercase();
         // Older engines leave .State empty: "Up ..." in the status
         let running = if fields[3].is_empty() { fields[4].starts_with(b"Up") } else { fields[3] == b"running" };
-        let [id, name, image, state, status, created, ports] = fields.map(|f| glib::cstring(&f));
+        let [id, name, image, state, status, created, ports] = fields.map(|f| glib::lossy(&f));
         out.push(Container { id, name, image, state, status, created, ports, running });
     }
     out.sort_by(|a, b| {
-        b.running.cmp(&a.running).then_with(|| glib::ascii_casecmp(a.name.to_bytes(), b.name.to_bytes()))
+        b.running.cmp(&a.running).then_with(|| glib::ascii_casecmp(a.name.as_bytes(), b.name.as_bytes()))
     });
     out
 }
 
 /// The container of id in containers
 pub fn find<'a>(containers: &'a [Container], id: &[u8]) -> Option<&'a Container> {
-    containers.iter().find(|c| c.id.to_bytes() == id)
+    containers.iter().find(|c| c.id.as_bytes() == id)
 }
 
-fn action_verb(action: c_int) -> &'static [u8] {
+fn action_verb(action: ContainerAction) -> &'static [u8] {
     match action {
-        1 => b"stop",
-        2 => b"restart",
+        ContainerAction::Stop => b"stop",
+        ContainerAction::Restart => b"restart",
         _ => b"start",
     }
 }
 
 /// The command starting, stopping or restarting the container id here
-pub fn action_argv(engine: c_int, action: c_int, id: &[u8]) -> Vec<Vec<u8>> {
+pub fn action_argv(engine: Engine, action: ContainerAction, id: &[u8]) -> Vec<Vec<u8>> {
     [program(engine), action_verb(action), id].map(<[u8]>::to_vec).to_vec()
 }
 
 /// The same command on a remote machine
-pub fn action_command(engine: c_int, action: c_int, id: &[u8]) -> Vec<u8> {
+pub fn action_command(engine: Engine, action: ContainerAction, id: &[u8]) -> Vec<u8> {
     let q = glib::shell_quote(id);
     [program(engine), b" ", action_verb(action), b" ", &q, b" 2>&1"].concat()
 }
 
 /// The command opening a shell in the container id here
-pub fn shell_argv(engine: c_int, id: &[u8]) -> Vec<Vec<u8>> {
+pub fn shell_argv(engine: Engine, id: &[u8]) -> Vec<Vec<u8>> {
     [program(engine), b"exec", b"-it", id, b"sh", b"-c", SHELL].map(<[u8]>::to_vec).to_vec()
 }
 
 /// The same command on a remote machine
-pub fn shell_command(engine: c_int, id: &[u8]) -> Vec<u8> {
+pub fn shell_command(engine: Engine, id: &[u8]) -> Vec<u8> {
     let q = glib::shell_quote(id);
     let shell = glib::shell_quote(SHELL);
     [program(engine), b" exec -it ", &q, b" sh -c ", &shell].concat()

@@ -113,7 +113,7 @@ fn button() {
     setenv("LANGUAGE", "C");
     let bar = gtk4::Box::new(Orientation::Horizontal, 0);
     let child = Label::new(Some("x"));
-    let b = canvas_float_button(&child, c"Delete Row", |_| on_click(3));
+    let b = canvas_float_button(&child, "Delete Row", |_| on_click(3));
     bar.append(&b);
     canvas_float_add_separator(&bar);
     assert!(b.child().as_ref() == Some(child.upcast_ref()));

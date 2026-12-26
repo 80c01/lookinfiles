@@ -7,7 +7,6 @@ use crate::editor::emacs_regex::{compile, has_upper, matches, Match};
 use gtk4::glib::Regex;
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
-use std::ffi::c_int;
 
 pub enum Search {
     Text(String),
@@ -22,7 +21,7 @@ impl Search {
 
     /// The matches from an offset on that end at end at most (None: of the
     /// text), as many as max
-    pub fn all(&self, b: &TextBuffer, from: c_int, end: Option<c_int>, max: usize) -> Vec<Match> {
+    pub fn all(&self, b: &TextBuffer, from: i32, end: Option<i32>, max: usize) -> Vec<Match> {
         let mut out = Vec::new();
         if max == 0 || end.is_some_and(|e| from > e) {
             return out;
@@ -57,14 +56,14 @@ impl Search {
     }
 
     /// The first match from an offset on
-    pub fn forward(&self, b: &TextBuffer, from: c_int, end: Option<c_int>) -> Option<Match> {
+    pub fn forward(&self, b: &TextBuffer, from: i32, end: Option<i32>) -> Option<Match> {
         self.all(b, from, end, 1).pop()
     }
 
     /// The last match before an offset: a text ends there at most; an
     /// expression starts before it, whole as the search shows it (Emacs cuts
     /// it there: the last "a" only for a+)
-    pub fn backward(&self, b: &TextBuffer, from: c_int) -> Option<Match> {
+    pub fn backward(&self, b: &TextBuffer, from: i32) -> Option<Match> {
         match self {
             Search::Text(q) => {
                 let (s, e) = b.iter_at_offset(from).backward_search(q, isearch_flags(q), None)?;

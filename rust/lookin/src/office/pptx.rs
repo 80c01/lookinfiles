@@ -13,7 +13,6 @@ use crate::office::pptx_theme::{pptx_theme_font, pptx_theme_read};
 use crate::office::slide_render::{slide_deck_preview, SlideDeck};
 use crate::preview::preview_doc::OwnedDoc;
 use std::collections::HashMap;
-use std::ffi::c_uint;
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 const EMU_PER_PT: f64 = 12700.0;
@@ -155,10 +154,10 @@ pub fn pptx_file_preview(
     name: &[u8],
     size_text: Option<&[u8]>,
     zoom: f64,
-    max_drawn: c_uint,
-) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
+    max_drawn: u32,
+) -> Result<(OwnedDoc, u32), ::glib::Error> {
     let deck = pptx_read_deck(path)?;
-    let n = deck.slides.len() as c_uint;
+    let n = deck.slides.len() as u32;
     let mut subtitle = tr("PowerPoint presentation").into_bytes();
     subtitle.extend_from_slice(" · ".as_bytes());
     subtitle.extend(glib::printf_u(&ntr("%u slide", "%u slides", n as u64), &[n]));

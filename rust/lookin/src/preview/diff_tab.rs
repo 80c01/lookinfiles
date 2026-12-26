@@ -9,18 +9,19 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::notice;
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::file_types::file_content_is_text;
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{add_page_like_file, page_set_movable, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::explorer::nav_keys::{
-    nav_keys_lookup, PANEL_NEXT, PANEL_PREV, PENDING, PREFIX_NONE, TAB_CLOSE, TAB_NEXT, TAB_PREV,
-};
 use crate::formats::side_diff::{side_diff_compute, SideDiffDoc};
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::git::git_mirror::git_mirror_head_blob;
 use crate::git::git_utils::git_read_head_blob;
 use crate::glib::{basename, printf_s};
@@ -41,34 +42,34 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 use std::sync::{Mutex, MutexGuard};
-
-type Gboolean = glib::ffi::gboolean;
 
 /// The key of the tab's state on its page root
 const DIFF_TAB_KEY: &str = "diff-tab";
 const DIFF_MAX_BYTES: u64 = 4 * 1024 * 1024;
-const DIFF_TAB_MAX_CHARS: c_int = 24;
+const DIFF_TAB_MAX_CHARS: i32 = 24;
 use crate::core::file_types::FILE_SNIFF_BYTES;
 
-/// DiffSourceKind
-const DIFF_SRC_FILES: c_int = 0;
-const DIFF_SRC_HEAD: c_int = 1;
-const DIFF_SRC_TEXTS: c_int = 2;
+/// What a comparison compares
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum SourceKind {
+    Files,
+    Head,
+    Texts,
+}
 
 // GDK key values (gdkkeysyms.h)
-const KEY_C: c_uint = gdk::ffi::GDK_KEY_c as c_uint;
-const KEY_N: c_uint = gdk::ffi::GDK_KEY_n as c_uint;
-const KEY_P: c_uint = gdk::ffi::GDK_KEY_p as c_uint;
-const KEY_BRACKETLEFT: c_uint = 0x05b;
-const KEY_BRACKETRIGHT: c_uint = 0x05d;
-const KEY_UP: c_uint = 0xff52;
-const KEY_DOWN: c_uint = 0xff54;
-const KEY_F5: c_uint = gdk::ffi::GDK_KEY_F5 as c_uint;
-const KEY_RETURN: c_uint = 0xff0d;
-const KEY_KP_ENTER: c_uint = 0xff8d;
+const KEY_C: u32 = gdk::ffi::GDK_KEY_c as u32;
+const KEY_N: u32 = gdk::ffi::GDK_KEY_n as u32;
+const KEY_P: u32 = gdk::ffi::GDK_KEY_p as u32;
+const KEY_BRACKETLEFT: u32 = 0x05b;
+const KEY_BRACKETRIGHT: u32 = 0x05d;
+const KEY_UP: u32 = 0xff52;
+const KEY_DOWN: u32 = 0xff54;
+const KEY_F5: u32 = gdk::ffi::GDK_KEY_F5 as u32;
+const KEY_RETURN: u32 = 0xff0d;
+const KEY_KP_ENTER: u32 = 0xff8d;
 
 struct DiffTab {
     app: App,
@@ -109,24 +110,24 @@ struct DiffTab {
     // Computed diff & state
     doc: DiffDocRef,
     /// 0-based index into doc->hunks, or -1
-    current_hunk: Cell<c_int>,
+    current_hunk: Cell<i32>,
     cancellable: RefCell<Option<gtk::gio::Cancellable>>,
     closed: Cell<bool>,
     /// '[' or ']' for Vim [c / ]c
-    pending_key: Cell<c_uint>,
-    nav_prefix: Cell<c_int>,
+    pending_key: Cell<u32>,
+    nav_prefix: Cell<NavPrefix>,
 }
 
 /// What a tab compares
 struct DiffSource {
-    kind: c_int,
+    kind: SourceKind,
     left_label: String,
     right_label: String,
     left_path: Option<Vec<u8>>,
     right_path: Option<Vec<u8>>,
     left_text: Option<Vec<u8>>,
     right_text: Option<Vec<u8>>,
-    lang_hint: Option<CString>,
+    lang_hint: Option<String>,
 }
 
 impl Drop for DiffTab {
@@ -135,16 +136,6 @@ impl Drop for DiffTab {
             c.cancel();
         }
     }
-}
-
-/// The main window of the application
-fn app_window(app: App) -> Option<gtk::Window> {
-    app.window.get()
-}
-
-/// The preview notebook of the application
-fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast()
 }
 
 // ---------------------------------------------------------------------------
@@ -167,11 +158,11 @@ pub fn diff_tab_select_for_compare(app: App, path: Option<&[u8]>) {
 }
 
 /// The file of diff_tab_select_for_compare()
-pub fn diff_tab_selected_for_compare(_app: App) -> Option<Vec<u8>> {
+pub fn diff_tab_selected_for_compare() -> Option<Vec<u8>> {
     compare_selected().clone()
 }
 
-pub fn diff_tab_free(_app: App) {
+pub fn diff_tab_free() {
     *compare_selected() = None;
 }
 
@@ -256,7 +247,7 @@ fn is_unified_mode(dt: &DiffTab) -> bool {
 }
 
 /// The hunks of the mode shown (none without a diff in split mode)
-fn shown_hunks(dt: &DiffTab, unified: bool) -> Vec<c_uint> {
+fn shown_hunks(dt: &DiffTab, unified: bool) -> Vec<u32> {
     if unified {
         dt.unified.borrow().hunks.clone()
     } else {
@@ -266,13 +257,13 @@ fn shown_hunks(dt: &DiffTab, unified: bool) -> Vec<c_uint> {
 
 fn update_hunk_ui(dt: &DiffTab) {
     let hunks = shown_hunks(dt, is_unified_mode(dt));
-    let total = hunks.len() as c_uint;
+    let total = hunks.len() as u32;
     dt.prev_btn.set_sensitive(total > 0);
     dt.next_btn.set_sensitive(total > 0);
     let cur = dt.current_hunk.get();
     if total == 0 {
         dt.hunk_label.set_text("");
-    } else if cur >= 0 && (cur as c_uint) < total {
+    } else if cur >= 0 && (cur as u32) < total {
         dt.hunk_label.set_text(&format!("{}/{}", cur + 1, total));
     } else {
         dt.hunk_label.set_text(&format!("0/{}", total));
@@ -280,17 +271,17 @@ fn update_hunk_ui(dt: &DiffTab) {
 }
 
 /// The start of line row of buf (its end past the last line)
-fn line_iter(buf: &gtk::TextBuffer, row: c_int) -> gtk::TextIter {
+fn line_iter(buf: &gtk::TextBuffer, row: i32) -> gtk::TextIter {
     buf.iter_at_line(row).unwrap_or_else(|| buf.end_iter())
 }
 
-fn jump_to_hunk(dt: &DiffTab, idx: c_int) {
+fn jump_to_hunk(dt: &DiffTab, idx: i32) {
     let unified = is_unified_mode(dt);
     let hunks = shown_hunks(dt, unified);
     if hunks.is_empty() {
         return;
     }
-    let n = hunks.len() as c_int;
+    let n = hunks.len() as i32;
     let mut idx = idx;
     if idx < 0 {
         idx = n - 1;
@@ -300,7 +291,7 @@ fn jump_to_hunk(dt: &DiffTab, idx: c_int) {
     }
     dt.current_hunk.set(idx);
 
-    let row = hunks[idx as usize] as c_int;
+    let row = hunks[idx as usize] as i32;
     let (buf, view) = if unified { (&dt.unified_buf, &dt.unified_view) } else { (&dt.right_buf, &dt.right_view) };
     let mut it = line_iter(buf, row);
     buf.place_cursor(&it);
@@ -312,7 +303,7 @@ fn jump_to_hunk(dt: &DiffTab, idx: c_int) {
     update_hunk_ui(dt);
 }
 
-fn step_hunk(dt: &DiffTab, dir: c_int) {
+fn step_hunk(dt: &DiffTab, dir: i32) {
     let hunks = shown_hunks(dt, is_unified_mode(dt));
     if hunks.is_empty() {
         return;
@@ -322,7 +313,7 @@ fn step_hunk(dt: &DiffTab, dir: c_int) {
         if dir > 0 {
             0
         } else {
-            hunks.len() as c_int - 1
+            hunks.len() as i32 - 1
         }
     } else {
         cur + dir
@@ -343,14 +334,14 @@ fn update_headers(dt: &DiffTab) {
         src.right_path.as_ref().or(src.left_path.as_ref())
     };
     dt.edit_btn.set_visible(edit_target.is_some());
-    dt.refresh_btn.set_visible(src.kind != DIFF_SRC_TEXTS);
+    dt.refresh_btn.set_visible(src.kind != SourceKind::Texts);
 }
 
 /// The stats of a diff with changes, as Pango markup
 fn stats_markup(doc: &SideDiffDoc) -> String {
-    let n_hunks = doc.hunks.len() as c_uint;
-    let color = |role| glib::markup_escape_text(&String::from_utf8_lossy(palette_color(role as c_int).to_bytes()));
-    let text = |s: CString| glib::markup_escape_text(&s.to_string_lossy());
+    let n_hunks = doc.hunks.len() as u32;
+    let color = |role| glib::markup_escape_text(palette_color(role as i32).as_str());
+    let text = |s: String| glib::markup_escape_text(s.as_str());
     format!("<span foreground=\"{}\">+{}</span>  <span foreground=\"{}\">-{}</span>  <span foreground=\"{}\">· {} {}{}</span>",
             color(PAL_DIFF_ADDED_FG), doc.added, color(PAL_DIFF_REMOVED_FG), doc.removed, color(PAL_FG_SUBTLE), n_hunks,
             text(if n_hunks == 1 { tr("hunk") } else { tr("hunks") }),
@@ -378,7 +369,7 @@ fn apply_diff_result(dt: &DiffTab, result: Result<SideDiffDoc, Vec<u8>>) {
 
     let n_hunks = doc.hunks.len();
     if n_hunks == 0 {
-        dt.stats_label.set_text(&tr("Files are identical").to_string_lossy());
+        dt.stats_label.set_text(&tr("Files are identical"));
     } else {
         dt.stats_label.set_markup(&stats_markup(&doc));
     }
@@ -406,7 +397,7 @@ fn apply_diff_result(dt: &DiffTab, result: Result<SideDiffDoc, Vec<u8>>) {
 
 /// What the worker thread reads and compares (its own copies)
 struct DiffJob {
-    src_kind: c_int,
+    src_kind: SourceKind,
     left_path: Option<Vec<u8>>,
     right_path: Option<Vec<u8>>,
     left_text: Option<Vec<u8>>,
@@ -465,7 +456,7 @@ fn diff_work(job: DiffJob, cancel: &gtk4::gio::Cancellable) -> Option<Result<Sid
         return None;
     }
     let right_path = job.right_path.unwrap_or_default();
-    let (l, r) = if job.src_kind == DIFF_SRC_FILES {
+    let (l, r) = if job.src_kind == SourceKind::Files {
         let l = match read_text_file(&job.left_path.unwrap_or_default()) {
             Ok(l) => l,
             Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
@@ -477,7 +468,7 @@ fn diff_work(job: DiffJob, cancel: &gtk4::gio::Cancellable) -> Option<Result<Sid
             Ok(r) => (l, r),
             Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
         }
-    } else if job.src_kind == DIFF_SRC_HEAD {
+    } else if job.src_kind == SourceKind::Head {
         // A remote machine's file: from the copy of its repository's .git
         let l = if vfs_is_remote(&right_path) {
             git_mirror_head_blob(&right_path, Some(cancel))
@@ -511,7 +502,7 @@ fn start_diff_load(dt: &Rc<DiffTab>) {
     }
     let cancellable = gtk::gio::Cancellable::new();
     *dt.cancellable.borrow_mut() = Some(cancellable.clone());
-    dt.stats_label.set_text(&tr("Comparing…").to_string_lossy());
+    dt.stats_label.set_text(&tr("Comparing…"));
 
     let src = &dt.src;
     let job = DiffJob {
@@ -546,7 +537,7 @@ fn start_diff_load(dt: &Rc<DiffTab>) {
 
 /// The line of the cursor of buf
 fn cursor_line(buf: &gtk::TextBuffer) -> usize {
-    buf.iter_at_mark(&buf.get_insert()).line() as c_uint as usize
+    buf.iter_at_mark(&buf.get_insert()).line() as u32 as usize
 }
 
 fn open_current_in_editor(dt: &DiffTab) {
@@ -557,7 +548,7 @@ fn open_current_in_editor(dt: &DiffTab) {
         (src.left_path.as_deref(), src.right_path.as_deref())
     };
     let mut target: Option<&[u8]> = None;
-    let mut line: c_int = 0;
+    let mut line: i32 = 0;
 
     let rows = dt.doc.borrow().as_ref().map(|d| d.rows.iter().map(|r| (r.left_line, r.right_line)).collect::<Vec<_>>());
     if is_unified_mode(dt) {
@@ -570,7 +561,7 @@ fn open_current_in_editor(dt: &DiffTab) {
             line = (sl - 1).max(0);
         }
     } else if let Some(rows) = rows.filter(|r| !r.is_empty()) {
-        let focus = app_window(dt.app).and_then(|w| GtkWindowExt::focus(&w));
+        let focus = dt.app.window.get().and_then(|w| GtkWindowExt::focus(&w));
         let on_left = focus.as_ref() == Some(dt.left_view.upcast_ref());
         let buf = if on_left { &dt.left_buf } else { &dt.right_buf };
         let row_idx = cursor_line(buf).min(rows.len() - 1);
@@ -592,7 +583,7 @@ fn open_current_in_editor(dt: &DiffTab) {
 }
 
 fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    let keyval: c_uint = keyval.into_glib();
+    let keyval: u32 = keyval.into_glib();
     let ctrl_m = state.contains(gdk::ModifierType::CONTROL_MASK);
     let alt_m = state.contains(gdk::ModifierType::ALT_MASK);
     let shift_m = state.contains(gdk::ModifierType::SHIFT_MASK);
@@ -621,7 +612,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     }
 
     if !ctrl_m && !alt_m && !shift_m {
-        if keyval == KEY_F5 && dt.src.kind != DIFF_SRC_TEXTS {
+        if keyval == KEY_F5 && dt.src.kind != SourceKind::Texts {
             start_diff_load(dt);
             return glib::Propagation::Stop;
         }
@@ -633,13 +624,18 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
 
     // Panel/tab navigation keys from the global mode
     let style = nav_style(dt.app);
-    let mut next_pref = PREFIX_NONE;
+    let mut next_pref = NavPrefix::None;
     let act = nav_keys_lookup(style, dt.nav_prefix.get(), keyval, state.bits(), Some(&mut next_pref));
     dt.nav_prefix.set(next_pref);
-    if act == PENDING {
+    if act == NavAction::Pending {
         return glib::Propagation::Stop;
     }
-    if act == PANEL_NEXT || act == PANEL_PREV || act == TAB_CLOSE || act == TAB_NEXT || act == TAB_PREV {
+    if act == NavAction::PanelNext
+        || act == NavAction::PanelPrev
+        || act == NavAction::TabClose
+        || act == NavAction::TabNext
+        || act == NavAction::TabPrev
+    {
         if let Some(root) = dt.root.upgrade() {
             focus_route::panel_action(dt.app, Some(root.upcast_ref()), act);
         }
@@ -688,13 +684,13 @@ fn view_open_on_double_click(view: &gtk::TextView, dt: &Weak<DiffTab>) {
 
 fn tab_label_new(title: &str) -> gtk::Widget {
     let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    hbox.append(&icon_image(c"view-dual"));
+    hbox.append(&icon_image("view-dual"));
 
     let lbl = gtk::Label::new(Some(title));
     lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
     lbl.set_max_width_chars(DIFF_TAB_MAX_CHARS);
     // As wide as the title (up to DIFF_TAB_MAX_CHARS) even when tabs are crowded
-    lbl.set_width_chars((title.chars().count() as c_int).min(DIFF_TAB_MAX_CHARS));
+    lbl.set_width_chars((title.chars().count() as i32).min(DIFF_TAB_MAX_CHARS));
     hbox.append(&lbl);
     hbox.set_tooltip_text(Some(title));
     hbox.upcast()
@@ -747,8 +743,8 @@ fn scroll_new(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     scroll
 }
 
-fn diff_bar_button(icon: &CStr, tip: &'static str) -> gtk::Button {
-    let b = icon_button(icon, Some(tr_static_cstr(tip)));
+fn diff_bar_button(icon: &str, tip: &'static str) -> gtk::Button {
+    let b = icon_button(icon, Some(tr_static(tip)));
     b.set_focusable(false);
     b
 }
@@ -784,7 +780,7 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     bar.add_css_class("diff-tab-bar");
 
-    let stats_label = gtk::Label::new(Some(&tr("Comparing…").to_string_lossy()));
+    let stats_label = gtk::Label::new(Some(&tr("Comparing…")));
     stats_label.set_xalign(0.0);
     stats_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     stats_label.set_hexpand(true);
@@ -796,16 +792,16 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
 
     let nav_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     nav_box.add_css_class("linked");
-    let prev_btn = diff_bar_button(c"go-previous", "Previous Hunk (Alt+Up / [c)");
-    let next_btn = diff_bar_button(c"go-next", "Next Hunk (Alt+Down / ]c)");
+    let prev_btn = diff_bar_button("go-previous", "Previous Hunk (Alt+Up / [c)");
+    let next_btn = diff_bar_button("go-next", "Next Hunk (Alt+Down / ]c)");
     nav_box.append(&prev_btn);
     nav_box.append(&next_btn);
     bar.append(&nav_box);
 
     let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     mode_box.add_css_class("linked");
-    let split_btn = gtk::ToggleButton::with_label(&tr("Split").to_string_lossy());
-    let unified_btn = gtk::ToggleButton::with_label(&tr("Unified").to_string_lossy());
+    let split_btn = gtk::ToggleButton::with_label(&tr("Split"));
+    let unified_btn = gtk::ToggleButton::with_label(&tr("Unified"));
     unified_btn.set_group(Some(&split_btn));
     split_btn.set_active(true);
     split_btn.set_focusable(false);
@@ -814,11 +810,11 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
     mode_box.append(&unified_btn);
     bar.append(&mode_box);
 
-    let swap_btn = diff_bar_button(c"swap-horizontal", "Swap Left and Right Sides");
+    let swap_btn = diff_bar_button("swap-horizontal", "Swap Left and Right Sides");
     bar.append(&swap_btn);
-    let refresh_btn = diff_bar_button(c"view-refresh", "Refresh Comparison (F5)");
+    let refresh_btn = diff_bar_button("view-refresh", "Refresh Comparison (F5)");
     bar.append(&refresh_btn);
-    let edit_btn = diff_bar_button(c"document-edit", "Edit File at Current Line (Enter)");
+    let edit_btn = diff_bar_button("document-edit", "Edit File at Current Line (Enter)");
     bar.append(&edit_btn);
 
     root.append(&bar);
@@ -901,7 +897,7 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
         cancellable: RefCell::new(None),
         closed: Cell::new(false),
         pending_key: Cell::new(0),
-        nav_prefix: Cell::new(PREFIX_NONE),
+        nav_prefix: Cell::new(NavPrefix::None),
     });
     let weak = Rc::downgrade(&dt);
 
@@ -974,14 +970,9 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
 // Public entry points
 // ---------------------------------------------------------------------------
 
-/// Whether the application has its preview notebook
-fn has_notebook(app: App) -> bool {
-    app.notebook.is_set()
-}
-
 /// A Diff tab of two files
 pub fn diff_tab_open_files(app: App, lpath: &[u8], rpath: &[u8]) {
-    if !has_notebook(app) {
+    if !app.notebook.is_set() {
         return;
     }
     let (lbase, rbase) = (basename(lpath), basename(rpath));
@@ -989,10 +980,10 @@ pub fn diff_tab_open_files(app: App, lpath: &[u8], rpath: &[u8]) {
     title.extend_from_slice(" ↔ ".as_bytes());
     title.extend_from_slice(rbase);
     let src = DiffSource {
-        kind: DIFF_SRC_FILES,
+        kind: SourceKind::Files,
         left_label: String::from_utf8_lossy(lpath).into_owned(),
         right_label: String::from_utf8_lossy(rpath).into_owned(),
-        lang_hint: Some(crate::glib::cstring(rbase)),
+        lang_hint: Some(crate::glib::lossy(rbase)),
         left_path: Some(lpath.to_vec()),
         right_path: Some(rpath.to_vec()),
         left_text: None,
@@ -1003,7 +994,7 @@ pub fn diff_tab_open_files(app: App, lpath: &[u8], rpath: &[u8]) {
 
 /// A Diff tab of the file path in HEAD and right_text (None: the file)
 pub fn diff_tab_open_head(app: App, path: &[u8], right_text: Option<&[u8]>) {
-    if !has_notebook(app) {
+    if !app.notebook.is_set() {
         return;
     }
     let base = basename(path);
@@ -1017,10 +1008,10 @@ pub fn diff_tab_open_head(app: App, path: &[u8], right_text: Option<&[u8]>) {
         text(printf_s(&tr("%s (Working Tree)"), base))
     };
     let src = DiffSource {
-        kind: DIFF_SRC_HEAD,
+        kind: SourceKind::Head,
         left_label: llabel,
         right_label: rlabel,
-        lang_hint: Some(crate::glib::cstring(base)),
+        lang_hint: Some(crate::glib::lossy(base)),
         left_path: None,
         right_path: Some(path.to_vec()),
         left_text: None,
@@ -1040,24 +1031,24 @@ pub fn diff_tab_open_two_texts(
     path: Option<&[u8]>,
     lang_hint: Option<&[u8]>,
 ) {
-    if !has_notebook(app) {
+    if !app.notebook.is_set() {
         return;
     }
     let src = DiffSource {
-        kind: DIFF_SRC_TEXTS,
+        kind: SourceKind::Texts,
         left_label: left_label.to_string(),
         right_label: right_label.to_string(),
         left_path: path.map(<[u8]>::to_vec),
         right_path: path.map(<[u8]>::to_vec),
         left_text: Some(crate::glib::until_nul(left_text).to_vec()),
         right_text: Some(crate::glib::until_nul(right_text).to_vec()),
-        lang_hint: lang_hint.map(crate::glib::cstring),
+        lang_hint: lang_hint.map(crate::glib::lossy),
     };
     diff_tab_create(app, title, src);
 }
 
-fn focused_diff_tab(app: App) -> Option<Rc<DiffTab>> {
-    let mut w = GtkWindowExt::focus(&app_window(app)?);
+fn focused_diff_tab(window: &Slot<gtk::Window>) -> Option<Rc<DiffTab>> {
+    let mut w = GtkWindowExt::focus(&window.get()?);
     while let Some(cur) = w {
         if let Some(dt) = tab_of(&cur) {
             return Some(dt);
@@ -1067,23 +1058,23 @@ fn focused_diff_tab(app: App) -> Option<Rc<DiffTab>> {
     None
 }
 
-pub fn diff_tab_close_shown(app: App) -> Gboolean {
-    let dt = focused_diff_tab(app).or_else(|| {
-        let nb = app_notebook(app)?;
+pub fn diff_tab_close_shown(app: App) -> bool {
+    let dt = focused_diff_tab(&app.window).or_else(|| {
+        let nb = app.notebook.get()?;
         let dt = tab_of(&nb.nth_page(nb.current_page())?)?;
         dt.root.upgrade().is_some_and(|r| r.is_mapped()).then_some(dt)
     });
     match dt.filter(|dt| !dt.closed.get()) {
         Some(dt) => {
             close_tab(&dt);
-            glib::ffi::GTRUE
+            true
         }
-        None => glib::ffi::GFALSE,
+        None => false,
     }
 }
 
-pub fn diff_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let Some(nb) = app_notebook(app) else {
+pub fn diff_tab_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let Some(nb) = notebook.get() else {
         return;
     };
     for i in (0..nb.n_pages()).rev() {
@@ -1097,11 +1088,11 @@ pub fn diff_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     }
 }
 
-pub fn diff_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+pub fn diff_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     if ws.diff_pages.is_empty() {
         return;
     }
-    let Some(nb) = app_notebook(app) else {
+    let Some(nb) = notebook.get() else {
         return;
     };
     for root in ws.diff_pages.take() {
@@ -1121,7 +1112,7 @@ pub fn diff_tab_workspace_removed(app: App, ws: &VirtualLayout) {
         && (cur as usize) < app.workspaces.len()
         && std::ptr::eq(ws, &(&app.workspaces)[cur as usize])
     {
-        diff_tab_workspace_hidden(app, ws);
+        diff_tab_workspace_hidden(&app.notebook, ws);
     }
     ws.diff_pages.clear();
 }

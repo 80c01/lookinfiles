@@ -9,11 +9,11 @@ use super::parquet_meta::{
 use super::parquet_pages::{parquet_column_read, ParquetRead};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{self, printf_strs};
-use crate::preview::preview_doc::{self as pd, count_text, DocTable, DocWriter};
+use crate::preview::preview_doc::PreviewStyle;
+use crate::preview::preview_doc::{count_text, DocTable, DocWriter};
 use gtk4::gio::prelude::*;
 use gtk4::gio::{Cancellable, IOErrorEnum};
 use gtk4::glib::Error;
-use std::ffi::{c_int, CStr};
 
 /// Rows shown
 const ROWS: u32 = 100;
@@ -23,7 +23,7 @@ const COLUMNS: u32 = 64;
 const FOOTER_MAX: u32 = 64 * 1024 * 1024;
 /// Row groups listed
 const ROW_GROUPS_SHOWN: u32 = 100;
-const ENCODING_COUNT: c_int = 10;
+const ENCODING_COUNT: i32 = 10;
 
 /// A file to read: its bytes through read, its size
 struct Source<'a, 'r> {
@@ -59,7 +59,7 @@ fn codecs_text(meta: &ParquetMeta) -> Vec<u8> {
         if !s.is_empty() {
             s.extend_from_slice(b", ");
         }
-        s.extend_from_slice(parquet_codec_name(codec).to_bytes());
+        s.extend_from_slice(parquet_codec_name(codec).as_bytes());
     }
     s
 }
@@ -77,7 +77,7 @@ fn append_summary(doc: &mut DocWriter, meta: &ParquetMeta) {
     } else {
         printf_strs(&tr("%1$s × %2$s · %3$s · %4$s\n\n"), &[&rows, &cols, &groups, &codecs])
     };
-    doc.append_styled(pd::STYLE_DIM, &line);
+    doc.append_styled(PreviewStyle::Dim, &line);
 }
 
 /// The first rows, one column after the other; notes for the columns that
@@ -127,7 +127,7 @@ fn append_rows(doc: &mut DocWriter, m: &ParquetMeta, src: &mut Source) {
     }
 }
 
-fn repetition_name(repetition: c_int) -> Vec<u8> {
+fn repetition_name(repetition: i32) -> Vec<u8> {
     match repetition {
         0 => ctr("parquet column", "required").into_bytes(),
         1 => ctr("parquet column", "optional").into_bytes(),
@@ -162,13 +162,13 @@ fn append_schema(doc: &mut DocWriter, m: &ParquetMeta) {
             if !enc.is_empty() {
                 enc.extend_from_slice(b", ");
             }
-            enc.extend_from_slice(parquet_encoding_name(e).to_bytes());
+            enc.extend_from_slice(parquet_encoding_name(e).as_bytes());
         }
         let kind = parquet_leaf_type(m, leaf);
         let size_text = glib::format_size(size.max(0) as u64);
         let repetition = m.nodes[leaf.node as usize].repetition;
-        let codec_name: &CStr = if codec >= 0 { parquet_codec_name(codec) } else { c"" };
-        table.add_row(&[&leaf.label[..], &kind, &repetition_name(repetition), &enc, codec_name.to_bytes(), &size_text]);
+        let codec_name: &str = if codec >= 0 { parquet_codec_name(codec) } else { "" };
+        table.add_row(&[&leaf.label[..], &kind, &repetition_name(repetition), &enc, codec_name.as_bytes(), &size_text]);
     }
     doc.add_table(&table);
 }
@@ -224,7 +224,7 @@ fn append_file_details(doc: &mut DocWriter, m: &ParquetMeta, footer_len: u32) {
     doc.add_table(&table);
 }
 
-fn invalid(message: std::ffi::CString) -> Error {
+fn invalid(message: String) -> Error {
     io_error(IOErrorEnum::InvalidData, message.as_bytes())
 }
 
@@ -251,7 +251,7 @@ fn append(doc: &mut DocWriter, src: &mut Source) -> Result<(), Error> {
     if !src.read(size - 8 - footer_len as u64, &mut footer) {
         return Err(invalid(tr("invalid Parquet footer")));
     }
-    let meta = parquet_meta_parse(&footer).map_err(|m| io_error(IOErrorEnum::InvalidData, &m))?;
+    let meta = parquet_meta_parse(&footer)?;
     drop(footer);
     append_summary(doc, &meta);
     append_rows(doc, &meta, src);

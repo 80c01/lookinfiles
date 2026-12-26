@@ -16,7 +16,6 @@ use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::IOErrorEnum;
 use gtk4::glib::Error;
-use std::ffi::{c_int, c_uint, CStr};
 
 /// Reads buf.len() bytes at an offset into buf; false if they cannot be read
 pub type ParquetRead<'a> = dyn FnMut(u64, &mut [u8]) -> bool + 'a;
@@ -31,44 +30,44 @@ const CELL_MAX_CHARS: usize = 200;
 const HEADER_MAX: usize = 1024 * 1024;
 
 // Physical types
-const BOOLEAN: c_int = 0;
-const INT32: c_int = 1;
-const INT64: c_int = 2;
-const INT96: c_int = 3;
-const FLOAT: c_int = 4;
-const DOUBLE: c_int = 5;
-const BYTE_ARRAY: c_int = 6;
-const FIXED_LEN_BYTE_ARRAY: c_int = 7;
+const BOOLEAN: i32 = 0;
+const INT32: i32 = 1;
+const INT64: i32 = 2;
+const INT96: i32 = 3;
+const FLOAT: i32 = 4;
+const DOUBLE: i32 = 5;
+const BYTE_ARRAY: i32 = 6;
+const FIXED_LEN_BYTE_ARRAY: i32 = 7;
 // Logical types
-const L_NONE: c_int = 0;
-const L_STRING: c_int = 1;
-const L_ENUM: c_int = 4;
-const L_DECIMAL: c_int = 5;
-const L_DATE: c_int = 6;
-const L_TIME: c_int = 7;
-const L_TIMESTAMP: c_int = 8;
-const L_INTEGER: c_int = 10;
-const L_JSON: c_int = 12;
-const L_UUID: c_int = 14;
-const L_FLOAT16: c_int = 15;
+const L_NONE: i32 = 0;
+const L_STRING: i32 = 1;
+const L_ENUM: i32 = 4;
+const L_DECIMAL: i32 = 5;
+const L_DATE: i32 = 6;
+const L_TIME: i32 = 7;
+const L_TIMESTAMP: i32 = 8;
+const L_INTEGER: i32 = 10;
+const L_JSON: i32 = 12;
+const L_UUID: i32 = 14;
+const L_FLOAT16: i32 = 15;
 // Time units
-const MILLIS: c_int = 0;
-const MICROS: c_int = 1;
-const NANOS: c_int = 2;
+const MILLIS: i32 = 0;
+const MICROS: i32 = 1;
+const NANOS: i32 = 2;
 // Encodings
-const PLAIN: c_int = 0;
-const PLAIN_DICTIONARY: c_int = 2;
-const RLE: c_int = 3;
-const BIT_PACKED: c_int = 4;
-const DELTA_BINARY_PACKED: c_int = 5;
-const DELTA_LENGTH_BYTE_ARRAY: c_int = 6;
-const DELTA_BYTE_ARRAY: c_int = 7;
-const RLE_DICTIONARY: c_int = 8;
-const BYTE_STREAM_SPLIT: c_int = 9;
+const PLAIN: i32 = 0;
+const PLAIN_DICTIONARY: i32 = 2;
+const RLE: i32 = 3;
+const BIT_PACKED: i32 = 4;
+const DELTA_BINARY_PACKED: i32 = 5;
+const DELTA_LENGTH_BYTE_ARRAY: i32 = 6;
+const DELTA_BYTE_ARRAY: i32 = 7;
+const RLE_DICTIONARY: i32 = 8;
+const BYTE_STREAM_SPLIT: i32 = 9;
 // Page types
-const PAGE_DATA: c_int = 0;
-const PAGE_DICTIONARY: c_int = 2;
-const PAGE_DATA_V2: c_int = 3;
+const PAGE_DATA: i32 = 0;
+const PAGE_DICTIONARY: i32 = 2;
+const PAGE_DATA_V2: i32 = 3;
 
 fn le32(p: &[u8]) -> u32 {
     u32::from_le_bytes([p[0], p[1], p[2], p[3]])
@@ -83,8 +82,8 @@ fn corrupt<T>() -> Result<T, Error> {
     Err(io_error(IOErrorEnum::InvalidData, tr("corrupt page").as_bytes()))
 }
 
-fn encoding_unsupported<T>(encoding: c_int) -> Result<T, Error> {
-    let name = parquet_encoding_name(encoding).to_bytes();
+fn encoding_unsupported<T>(encoding: i32) -> Result<T, Error> {
+    let name = parquet_encoding_name(encoding).as_bytes();
     // TRANSLATORS: %s is a Parquet encoding, e.g. "BIT_PACKED"
     Err(io_error(IOErrorEnum::NotSupported, &glib::printf_s(&tr("%s encoding is not supported"), name)))
 }
@@ -378,7 +377,7 @@ fn decode_delta_strings(p: &[u8], n: usize, out: &mut Values) -> bool {
 }
 
 /// The values of a page section in an encoding (not the dictionary ones)
-fn decode_values(node: &ParquetNode, encoding: c_int, p: &[u8], n: usize, out: &mut Values) -> Result<(), Error> {
+fn decode_values(node: &ParquetNode, encoding: i32, p: &[u8], n: usize, out: &mut Values) -> Result<(), Error> {
     let ok = match encoding {
         PLAIN => decode_plain(node, p, n, out),
         BYTE_STREAM_SPLIT => decode_byte_stream_split(node, p, n, out),
@@ -446,7 +445,7 @@ fn format_hex(b: &[u8]) -> Vec<u8> {
 }
 
 /// Units per second of a time unit
-fn unit_scale(unit: c_int) -> i64 {
+fn unit_scale(unit: i32) -> i64 {
     match unit {
         MILLIS => 1000,
         MICROS => 1_000_000,
@@ -455,7 +454,7 @@ fn unit_scale(unit: c_int) -> i64 {
 }
 
 /// ".250", ".000250"... (nothing for 0)
-fn append_fraction(s: &mut Vec<u8>, frac: i64, unit: c_int) {
+fn append_fraction(s: &mut Vec<u8>, frac: i64, unit: i32) {
     if frac == 0 {
         return;
     }
@@ -468,20 +467,19 @@ fn append_fraction(s: &mut Vec<u8>, frac: i64, unit: c_int) {
 }
 
 /// g_date_time_format() of a UTC time, None out of GDateTime's range
-fn utc_format(secs: i64, format: &CStr) -> Option<Vec<u8>> {
+fn utc_format(secs: i64, format: &str) -> Option<Vec<u8>> {
     let dt = gtk4::glib::DateTime::from_unix_utc(secs).ok()?;
-    let format = format.to_str().ok()?;
     Some(dt.format(format).ok()?.as_bytes().to_vec())
 }
 
-fn format_timestamp(v: i64, unit: c_int) -> Vec<u8> {
+fn format_timestamp(v: i64, unit: i32) -> Vec<u8> {
     let scale = unit_scale(unit);
     let (mut secs, mut frac) = (v / scale, v % scale);
     if frac < 0 {
         frac += scale;
         secs -= 1;
     }
-    match utc_format(secs, c"%Y-%m-%d %H:%M:%S") {
+    match utc_format(secs, "%Y-%m-%d %H:%M:%S") {
         Some(mut s) => {
             append_fraction(&mut s, frac, unit);
             s
@@ -490,7 +488,7 @@ fn format_timestamp(v: i64, unit: c_int) -> Vec<u8> {
     }
 }
 
-fn format_time(v: i64, unit: c_int) -> Vec<u8> {
+fn format_time(v: i64, unit: i32) -> Vec<u8> {
     let scale = unit_scale(unit);
     if v < 0 {
         return v.to_string().into_bytes();
@@ -503,13 +501,13 @@ fn format_time(v: i64, unit: c_int) -> Vec<u8> {
 }
 
 fn format_date(days: i64) -> Vec<u8> {
-    utc_format(days.wrapping_mul(86400), c"%Y-%m-%d").unwrap_or_else(|| days.to_string().into_bytes())
+    utc_format(days.wrapping_mul(86400), "%Y-%m-%d").unwrap_or_else(|| days.to_string().into_bytes())
 }
 
 fn shortest(d: f64, from: i32, to: i32, same: impl Fn(&str) -> bool) -> Vec<u8> {
     let mut buf = String::new();
     for digits in from..=to {
-        let format = glib::cstring(format!("%.{digits}g").as_bytes());
+        let format = format!("%.{digits}g");
         buf = glib::ascii_formatd(&format, d);
         if same(&buf) {
             break;
@@ -608,7 +606,7 @@ fn format_bytes(node: &ParquetNode, b: &[u8]) -> Vec<u8> {
             if f.is_nan() || f.is_infinite() {
                 return format_float(f);
             }
-            return glib::ascii_formatd(c"%.4g", f as f64).into_bytes(); // a half has ~3.3 digits
+            return glib::ascii_formatd("%.4g", f as f64).into_bytes(); // a half has ~3.3 digits
         }
         L_STRING | L_ENUM | L_JSON => return format_text(b),
         _ => {}
@@ -723,7 +721,7 @@ impl Column<'_> {
     /// One level entry of a repeated column: rep says at which level it
     /// starts a new element, def how deep it is defined
     fn emit_repeated(&mut self, rep: u32, def: u32, value: Option<&[u8]>) {
-        let levels = self.leaf.max_rep.min(MAX_REP as c_int);
+        let levels = self.leaf.max_rep.min(MAX_REP as i32);
         let def = def as i32;
         if rep == 0 {
             self.row = Some(Vec::new());
@@ -752,8 +750,7 @@ impl Column<'_> {
             self.row_append(if def >= self.leaf.rep_def[k] - 1 { b"[]" } else { b"null" });
             return;
         }
-        let text: &[u8] =
-            if self.leaf.max_rep > MAX_REP as c_int { "…".as_bytes() } else { value.unwrap_or(b"null") };
+        let text: &[u8] = if self.leaf.max_rep > MAX_REP as i32 { "…".as_bytes() } else { value.unwrap_or(b"null") };
         self.row_append(text);
     }
 
@@ -818,7 +815,7 @@ impl Column<'_> {
 
 /// Levels of a section: hybrid runs (v1 RLE levels have a length first);
 /// Ok(None) when the column has none
-fn read_levels(p: &mut &[u8], prefixed: bool, section: usize, max: c_int, n: usize) -> Result<Option<Vec<u32>>, Error> {
+fn read_levels(p: &mut &[u8], prefixed: bool, section: usize, max: i32, n: usize) -> Result<Option<Vec<u32>>, Error> {
     if max == 0 {
         return Ok(None);
     }
@@ -980,14 +977,14 @@ fn read_chunk(c: &mut Column, chunk: &ParquetChunk, read: &mut ParquetRead, file
 /// null), its pages read through read from a file of file_size bytes
 pub fn parquet_column_read(
     meta: &ParquetMeta,
-    leaf: c_uint,
+    leaf: u32,
     read: &mut ParquetRead,
     file_size: u64,
-    max_rows: c_uint,
+    max_rows: u32,
     cells: &mut Vec<Option<Vec<u8>>>,
 ) -> Result<(), Error> {
     let Some(lf) = meta.leaves.get(leaf as usize) else {
-        glib::return_if_fail_warning(c"parquet_column_read", c"leaf < meta->n_leaves");
+        glib::return_if_fail_warning("parquet_column_read", "leaf < meta->n_leaves");
         return corrupt();
     };
     let node = &meta.nodes[lf.node as usize];

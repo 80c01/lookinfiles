@@ -2,9 +2,10 @@
 
 use crate::support::preview_doc::{fold_id, Doc, Fold};
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::formats::toml_view::{toml_view_append, toml_view_build, toml_view_build_tree, TomlViewInfo};
-use lookin::preview::preview_doc::{DocWriter, PreviewFold, STYLE_COMMENT, STYLE_KEY, STYLE_OUTLINE1};
-use std::ffi::c_int;
+use lookin::preview::preview_doc::PreviewStyle;
+use lookin::preview::preview_doc::{DocWriter, PreviewFold};
 
 pub const SUITE: Suite = Suite {
     name: "toml_view",
@@ -22,10 +23,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle of preview/preview_doc.rs
-const PREVIEW_STYLE_STRING: c_int = 12;
-const PREVIEW_STYLE_NUMBER: c_int = 13;
-const PREVIEW_STYLE_KEYWORD: c_int = 14;
-const PREVIEW_STYLE_OUTLINE2: c_int = STYLE_OUTLINE1 + 1;
 
 /// toml_view_append() of text bytes: (ok, error message)
 fn append(
@@ -42,7 +39,7 @@ fn append(
             }
             (true, None)
         }
-        Err(m) => (false, Some(String::from_utf8(m).unwrap())),
+        Err(m) => (false, Some(m.message().to_string())),
     }
 }
 
@@ -80,16 +77,16 @@ fn text_and_styles() {
     assert_eq!(info.n_keys, 7);
     assert!(!info.cut);
     assert_eq!(
-        doc.styled(STYLE_KEY),
+        doc.styled(PreviewStyle::Key),
         "title|when|servers|on|servers.alpha|ports|plugins|name|plugins|plugins.options|\"odd key\".x|a|b|notes"
     );
-    assert_eq!(doc.styled(PREVIEW_STYLE_STRING), "\"demo\"|'é'|\"\"\"|two|lines\"\"\"");
-    assert_eq!(doc.styled(PREVIEW_STYLE_NUMBER), "1979-05-27 07:32:00Z|1|2|1|2");
-    assert_eq!(doc.styled(STYLE_COMMENT), "# top|# name");
-    assert_eq!(doc.styled(PREVIEW_STYLE_KEYWORD), "[|]|true|[|]|[[|]]|[[|]]|[|]");
+    assert_eq!(doc.styled(PreviewStyle::String), "\"demo\"|'é'|\"\"\"|two|lines\"\"\"");
+    assert_eq!(doc.styled(PreviewStyle::Number), "1979-05-27 07:32:00Z|1|2|1|2");
+    assert_eq!(doc.styled(PreviewStyle::Comment), "# top|# name");
+    assert_eq!(doc.styled(PreviewStyle::Keyword), "[|]|true|[|]|[[|]]|[[|]]|[|]");
     // Headers in the tagbar, by depth
-    assert_eq!(doc.styled(STYLE_OUTLINE1), "servers|plugins|plugins");
-    assert_eq!(doc.styled(PREVIEW_STYLE_OUTLINE2), "servers.alpha|plugins.options");
+    assert_eq!(doc.styled(PreviewStyle::Outline1), "servers|plugins|plugins");
+    assert_eq!(doc.styled(PreviewStyle::Outline2), "servers.alpha|plugins.options");
 }
 
 fn paths_and_folds() {
@@ -199,13 +196,13 @@ fn auto_level() {
     assert!(!doc.fold_find("t7").unwrap().folded);
 }
 
-type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), ParseError>;
 
 /// toml_view_build() / toml_view_build_tree(): (ok, error set)
 fn build_with(f: BuildFn, doc: &mut Doc, text: &[u8], cut: bool, note: Option<&str>) -> (bool, bool) {
     match f(&mut doc.writer(), text, cut, None, note.map(str::as_bytes)) {
         Ok(()) => (true, false),
-        Err(m) => (false, !m.is_empty()),
+        Err(m) => (false, !m.message().is_empty()),
     }
 }
 

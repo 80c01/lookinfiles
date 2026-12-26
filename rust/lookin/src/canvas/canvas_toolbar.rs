@@ -4,10 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{
-    CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE,
-    CANVAS_SHAPE_RECT,
-};
+use crate::canvas::canvas_doc::ShapeKind;
 use crate::gettext::{tr, N_};
 use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image;
@@ -16,13 +13,10 @@ use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-type Gboolean = gtk4::glib::ffi::gboolean;
-
 // canvas_toolbar.rs: CanvasTool
-pub type CanvasTool = c_int;
+pub type CanvasTool = i32;
 pub const CANVAS_TOOL_SELECT: CanvasTool = 0;
 pub const CANVAS_TOOL_RECT: CanvasTool = 1;
 pub const CANVAS_TOOL_DIAMOND: CanvasTool = 2;
@@ -64,17 +58,17 @@ pub struct CanvasToolbar {
 pub type CanvasToolbarImpl = CanvasToolbar;
 
 /// Icon, tooltip and key of each tool
-const TOOLS: [(&CStr, &CStr, c_uint); CANVAS_TOOL_COUNT as usize] = [
-    (c"canvas-select", N_(c"Select and Move (V)"), gdk::GDK_KEY_v as c_uint),
-    (c"canvas-rectangle", N_(c"Rectangle (R)"), gdk::GDK_KEY_r as c_uint),
-    (c"canvas-diamond", N_(c"Diamond (D)"), gdk::GDK_KEY_d as c_uint),
-    (c"canvas-ellipse", N_(c"Ellipse (O)"), gdk::GDK_KEY_o as c_uint),
-    (c"canvas-arrow", N_(c"Arrow (A)"), gdk::GDK_KEY_a as c_uint),
-    (c"canvas-line", N_(c"Line (L)"), gdk::GDK_KEY_l as c_uint),
-    (c"document-edit", N_(c"Pencil (P)"), gdk::GDK_KEY_p as c_uint),
-    (c"insert-text", N_(c"Text Box (T)"), gdk::GDK_KEY_t as c_uint),
-    (c"canvas-table", N_(c"Table (B)"), gdk::GDK_KEY_b as c_uint),
-    (c"edit-clear", N_(c"Eraser (E)"), gdk::GDK_KEY_e as c_uint),
+const TOOLS: [(&str, &str, u32); CANVAS_TOOL_COUNT as usize] = [
+    ("canvas-select", N_("Select and Move (V)"), gdk::GDK_KEY_v as u32),
+    ("canvas-rectangle", N_("Rectangle (R)"), gdk::GDK_KEY_r as u32),
+    ("canvas-diamond", N_("Diamond (D)"), gdk::GDK_KEY_d as u32),
+    ("canvas-ellipse", N_("Ellipse (O)"), gdk::GDK_KEY_o as u32),
+    ("canvas-arrow", N_("Arrow (A)"), gdk::GDK_KEY_a as u32),
+    ("canvas-line", N_("Line (L)"), gdk::GDK_KEY_l as u32),
+    ("document-edit", N_("Pencil (P)"), gdk::GDK_KEY_p as u32),
+    ("insert-text", N_("Text Box (T)"), gdk::GDK_KEY_t as u32),
+    ("canvas-table", N_("Table (B)"), gdk::GDK_KEY_b as u32),
+    ("edit-clear", N_("Eraser (E)"), gdk::GDK_KEY_e as u32),
 ];
 
 thread_local! {
@@ -85,47 +79,47 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".canvas-island { background-color: @bg_raised; border: 1px solid @border; border-radius: 10px; padding: 4px; box-shadow: 0 2px 8px @shadow; }.canvas-tool { min-width: 30px; min-height: 30px; padding: 0; border-radius: 7px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-tool:hover { background-color: @bg_hover; }.canvas-tool:checked { background-color: @accent; color: @accent_text; }.canvas-island-sep { min-width: 1px; background-color: @border; margin: 6px 4px; }.canvas-pop-item { padding: 4px 8px; font-size: @size_small; }");
+    theme_add_css_str(".canvas-island { background-color: @bg_raised; border: 1px solid @border; border-radius: 10px; padding: 4px; box-shadow: 0 2px 8px @shadow; }.canvas-tool { min-width: 30px; min-height: 30px; padding: 0; border-radius: 7px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-tool:hover { background-color: @bg_hover; }.canvas-tool:checked { background-color: @accent; color: @accent_text; }.canvas-island-sep { min-width: 1px; background-color: @border; margin: 6px 4px; }.canvas-pop-item { padding: 4px 8px; font-size: @size_small; }");
 }
 
-fn gettext(msgid: &CStr) -> String {
-    tr(&msgid.to_string_lossy()).to_string_lossy().into_owned()
+fn gettext(msgid: &str) -> String {
+    tr(msgid)
 }
 
-/// Tool of a key typed on the page (no modifier), or -1
-pub fn canvas_tool_for_key(keyval: c_uint) -> c_int {
+/// Tool of a key typed on the page (no modifier), if any
+pub fn canvas_tool_for_key(keyval: u32) -> Option<i32> {
     use gtk4::glib::translate::IntoGlib;
     // (any key value is a Key: read as one from a value holding it)
     let key = gtk4::glib::Value::from(keyval).get::<gtk::gdk::Key>().ok();
     let lower = key.map_or(keyval, |k| k.to_lower().into_glib());
     for (i, t) in TOOLS.iter().enumerate() {
         if t.2 == lower {
-            return i as c_int;
+            return Some(i as i32);
         }
     }
-    -1
+    None
 }
 
 /// The tool draws a shape (shape tools and the pencil)
-pub fn canvas_tool_draws(tool: CanvasTool) -> Gboolean {
+pub fn canvas_tool_draws(tool: CanvasTool) -> bool {
     // The enum is unsigned
-    let t = tool as c_uint;
-    (t >= CANVAS_TOOL_RECT as c_uint && t <= CANVAS_TOOL_PENCIL as c_uint) as Gboolean
+    let t = tool as u32;
+    t >= CANVAS_TOOL_RECT as u32 && t <= CANVAS_TOOL_PENCIL as u32
 }
 
 /// Shape type drawn by a shape tool or the pencil
-pub fn canvas_tool_shape(tool: CanvasTool) -> c_int {
+pub fn canvas_tool_shape(tool: CanvasTool) -> ShapeKind {
     match tool {
-        CANVAS_TOOL_DIAMOND => CANVAS_SHAPE_DIAMOND,
-        CANVAS_TOOL_ELLIPSE => CANVAS_SHAPE_ELLIPSE,
-        CANVAS_TOOL_ARROW => CANVAS_SHAPE_ARROW,
-        CANVAS_TOOL_LINE => CANVAS_SHAPE_LINE,
-        CANVAS_TOOL_PENCIL => CANVAS_SHAPE_FREEHAND,
-        _ => CANVAS_SHAPE_RECT,
+        CANVAS_TOOL_DIAMOND => ShapeKind::Diamond,
+        CANVAS_TOOL_ELLIPSE => ShapeKind::Ellipse,
+        CANVAS_TOOL_ARROW => ShapeKind::Arrow,
+        CANVAS_TOOL_LINE => ShapeKind::Line,
+        CANVAS_TOOL_PENCIL => ShapeKind::Freehand,
+        _ => ShapeKind::Rect,
     }
 }
 
-fn canvas_menu_item(label: &CStr, pop: &gtk::Popover, on_clicked: impl Fn() + 'static) -> gtk::Button {
+fn canvas_menu_item(label: &str, pop: &gtk::Popover, on_clicked: impl Fn() + 'static) -> gtk::Button {
     let item = gtk::Button::with_label(&gettext(label));
     item.set_has_frame(false);
     item.add_css_class("canvas-pop-item");
@@ -145,21 +139,21 @@ fn canvas_menu_item(label: &CStr, pop: &gtk::Popover, on_clicked: impl Fn() + 's
 /// The menu at the end of the bar: snap to grid, export
 fn more_menu(cbs: &Rc<CanvasToolbarCallbacks>) -> gtk::MenuButton {
     let mb = gtk::MenuButton::new();
-    mb.set_child(Some(&icon_image(c"view-more")));
+    mb.set_child(Some(&icon_image("view-more")));
     mb.set_has_frame(false);
     mb.add_css_class("canvas-tool");
     mb.set_focus_on_click(false);
-    mb.set_tooltip_text(Some(&gettext(c"Grid and Export")));
+    mb.set_tooltip_text(Some(&gettext("Grid and Export")));
     let pop = gtk::Popover::new();
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let grid = gtk::CheckButton::with_label(&gettext(c"Snap to Grid"));
+    let grid = gtk::CheckButton::with_label(&gettext("Snap to Grid"));
     grid.add_css_class("canvas-pop-item");
     grid.set_active(true);
     let c = cbs.clone();
     grid.connect_toggled(move |b| (c.on_toggle_grid)(b.is_active()));
     bx.append(&grid);
     bx.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    for (label, svg) in [(N_(c"Export as PNG"), false), (N_(c"Export as SVG"), true)] {
+    for (label, svg) in [(N_("Export as PNG"), false), (N_("Export as SVG"), true)] {
         let c = cbs.clone();
         bx.append(&canvas_menu_item(label, &pop, move || (c.on_export)(svg)));
     }
@@ -187,7 +181,7 @@ impl CanvasToolbar {
         let updating = Rc::new(Cell::new(false));
         let mut tools: Vec<gtk::ToggleButton> = Vec::new();
         for (i, t) in TOOLS.iter().enumerate() {
-            let i = i as c_int;
+            let i = i as i32;
             // Groups: select | shapes and pencil | text, table | eraser
             if i == CANVAS_TOOL_RECT || i == CANVAS_TOOL_TEXT || i == CANVAS_TOOL_ERASER {
                 add_sep(&bx);

@@ -3,6 +3,7 @@
 //! frees it with g_free().
 
 use ::glib::translate::ToGlibPtr;
+use std::ffi::c_int;
 use std::ffi::{c_char, c_void, CStr};
 
 pub type Gboolean = i32;
@@ -152,7 +153,8 @@ pub fn ascii_strtod(s: &[u8]) -> (f64, usize) {
 }
 
 /// g_ascii_formatd() with a printf format of one double ("%.2f")
-pub fn ascii_formatd(format: &std::ffi::CStr, d: f64) -> String {
+pub fn ascii_formatd(format: &str, d: f64) -> String {
+    let format = cstring(format.as_bytes());
     let mut buf = [0 as c_char; 39]; // G_ASCII_DTOSTR_BUF_SIZE
                                      // SAFETY: buf has the size given
     unsafe {
@@ -163,7 +165,8 @@ pub fn ascii_formatd(format: &std::ffi::CStr, d: f64) -> String {
 
 /// g_ascii_formatd() with a printf format of one double, in a buffer of
 /// 512 bytes ("%.2f" of 1e300 fits)
-pub fn ascii_format_number(format: &std::ffi::CStr, d: f64) -> Vec<u8> {
+pub fn ascii_format_number(format: &str, d: f64) -> Vec<u8> {
+    let format = cstring(format.as_bytes());
     let mut buf = [0 as c_char; 512];
     // SAFETY: buf has the size given
     unsafe {
@@ -203,6 +206,11 @@ extern "C" {
 pub fn cstring(b: &[u8]) -> std::ffi::CString {
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     std::ffi::CString::new(&b[..end]).unwrap_or_default()
+}
+
+/// Text of bytes up to a NUL, what is not UTF-8 replaced
+pub fn lossy(b: &[u8]) -> String {
+    String::from_utf8_lossy(until_nul(b)).into_owned()
 }
 
 /// g_path_get_basename() of bytes: "." for "", "/" for separators only
@@ -421,7 +429,8 @@ extern "C" {
 }
 
 /// The critical warning of g_return_val_if_fail()
-pub fn return_if_fail_warning(function: &std::ffi::CStr, expression: &std::ffi::CStr) {
+pub fn return_if_fail_warning(function: &str, expression: &str) {
+    let (function, expression) = (cstring(function.as_bytes()), cstring(expression.as_bytes()));
     // SAFETY: C strings
     unsafe { g_return_if_fail_warning(std::ptr::null(), function.as_ptr(), expression.as_ptr()) }
 }
@@ -527,7 +536,7 @@ extern "C" {
 
 /// printf() of a format taking unsigned ints (a translated format may
 /// reorder them)
-pub fn printf_u(format: &std::ffi::CStr, args: &[u32]) -> Vec<u8> {
+pub fn printf_u(format: &str, args: &[u32]) -> Vec<u8> {
     let args: Vec<Arg> = args.iter().map(|&a| Arg::U(a)).collect();
     printf(format, &args)
 }
@@ -563,15 +572,9 @@ extern "C" {
 /// G_KEY_FILE_KEEP_COMMENTS
 pub const KEY_FILE_KEEP_COMMENTS: std::ffi::c_int = gtk4::glib::ffi::G_KEY_FILE_KEEP_COMMENTS as std::ffi::c_int;
 
-/// A GKeyFile. The names of groups and keys are UTF-8 (another one is
-/// missing)
+/// A GKeyFile
 #[derive(Default)]
 pub struct KeyFile(::glib::KeyFile);
-
-/// The names of a group and a key
-fn key_names<'a>(group: &'a CStr, key: &'a CStr) -> Option<(&'a str, &'a str)> {
-    Some((group.to_str().ok()?, key.to_str().ok()?))
-}
 
 fn key_file_flags(flags: std::ffi::c_int) -> ::glib::KeyFileFlags {
     ::glib::KeyFileFlags::from_bits_truncate(flags as _)
@@ -583,19 +586,20 @@ impl KeyFile {
     }
 
     /// g_key_file_load_from_file()
-    pub fn load(&self, path: &CStr, flags: std::ffi::c_int) -> bool {
-        self.0.load_from_file(path_from_bytes(path.to_bytes()), key_file_flags(flags)).is_ok()
+    pub fn load(&self, path: &[u8], flags: std::ffi::c_int) -> bool {
+        self.0.load_from_file(path_from_bytes(path), key_file_flags(flags)).is_ok()
     }
 
     /// g_key_file_get_string_list(): None when missing
-    pub fn string_list(&self, group: &CStr, key: &CStr) -> Option<Vec<Vec<u8>>> {
-        let (group, key) = key_names(group, key)?;
+    pub fn string_list(&self, group: &str, key: &str) -> Option<Vec<Vec<u8>>> {
         let items = self.0.string_list(group, key).ok()?;
         Some(items.iter().map(|s| s.as_str().as_bytes().to_vec()).collect())
     }
 
     /// g_key_file_set_string_list() of items, bytes that may not be UTF-8
-    pub fn set_strings(&self, group: &CStr, key: &CStr, items: &[std::ffi::CString]) {
+    pub fn set_strings(&self, group: &str, key: &str, items: &[Vec<u8>]) {
+        let (group, key) = (cstring(group.as_bytes()), cstring(key.as_bytes()));
+        let items: Vec<std::ffi::CString> = items.iter().map(|i| cstring(i)).collect();
         let ptrs: Vec<*const c_char> = items.iter().map(|i| i.as_ptr()).collect();
         // SAFETY: ptrs holds items.len() C strings, alive meanwhile
         unsafe {
@@ -609,65 +613,55 @@ impl KeyFile {
         }
     }
 
-    pub fn has_key(&self, group: &CStr, key: &CStr) -> bool {
-        key_names(group, key).is_some_and(|(group, key)| self.0.has_key(group, key).unwrap_or(false))
+    pub fn has_key(&self, group: &str, key: &str) -> bool {
+        self.0.has_key(group, key).unwrap_or(false)
     }
 
     /// g_key_file_get_string(): None when missing or invalid
-    pub fn string(&self, group: &CStr, key: &CStr) -> Option<Vec<u8>> {
-        let (group, key) = key_names(group, key)?;
+    pub fn string(&self, group: &str, key: &str) -> Option<Vec<u8>> {
         Some(self.0.string(group, key).ok()?.as_bytes().to_vec())
     }
 
     /// g_key_file_get_boolean(): None when missing or invalid
-    pub fn boolean(&self, group: &CStr, key: &CStr) -> Option<bool> {
-        let (group, key) = key_names(group, key)?;
+    pub fn boolean(&self, group: &str, key: &str) -> Option<bool> {
         self.0.boolean(group, key).ok()
     }
 
     /// g_key_file_get_integer(): None when missing or invalid
-    pub fn integer(&self, group: &CStr, key: &CStr) -> Option<std::ffi::c_int> {
-        let (group, key) = key_names(group, key)?;
+    pub fn integer(&self, group: &str, key: &str) -> Option<std::ffi::c_int> {
         self.0.integer(group, key).ok()
     }
 
     /// g_key_file_set_string() of bytes that may not be UTF-8 (a file name)
-    pub fn set_string(&self, group: &CStr, key: &CStr, value: &CStr) {
+    pub fn set_string(&self, group: &str, key: &str, value: &[u8]) {
+        let (group, key, value) = (cstring(group.as_bytes()), cstring(key.as_bytes()), cstring(value));
         // SAFETY: C strings
         unsafe {
             ::glib::ffi::g_key_file_set_string(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), value.as_ptr())
         }
     }
 
-    pub fn set_boolean(&self, group: &CStr, key: &CStr, value: bool) {
-        if let Some((group, key)) = key_names(group, key) {
-            self.0.set_boolean(group, key, value);
-        }
+    pub fn set_boolean(&self, group: &str, key: &str, value: bool) {
+        self.0.set_boolean(group, key, value);
     }
 
-    pub fn set_integer(&self, group: &CStr, key: &CStr, value: std::ffi::c_int) {
-        if let Some((group, key)) = key_names(group, key) {
-            self.0.set_integer(group, key, value);
-        }
+    pub fn set_integer(&self, group: &str, key: &str, value: c_int) {
+        self.0.set_integer(group, key, value);
     }
 
-    pub fn remove_key(&self, group: &CStr, key: &CStr) {
-        if let Some((group, key)) = key_names(group, key) {
-            let _ = self.0.remove_key(group, key);
-        }
+    pub fn remove_key(&self, group: &str, key: &str) {
+        let _ = self.0.remove_key(group, key);
     }
 
     /// g_key_file_remove_group() (none: nothing)
-    pub fn remove_group(&self, group: &CStr) {
-        if let Ok(group) = group.to_str() {
-            let _ = self.0.remove_group(group);
-        }
+    pub fn remove_group(&self, group: &str) {
+        let _ = self.0.remove_group(group);
     }
 
     /// Creates the file's folder (0700), then g_key_file_save_to_file()
-    pub fn save_to(&self, path: &CStr) -> Result<(), ::glib::Error> {
-        ::glib::mkdir_with_parents(path_from_bytes(&dirname(path.to_bytes())), 0o700);
-        self.0.save_to_file(path_from_bytes(path.to_bytes()))
+    pub fn save_to(&self, path: &[u8]) -> Result<(), ::glib::Error> {
+        ::glib::mkdir_with_parents(path_from_bytes(&dirname(path)), 0o700);
+        self.0.save_to_file(path_from_bytes(path))
     }
 
     /// g_key_file_load_from_data() of data (cut at a NUL)
@@ -676,13 +670,13 @@ impl KeyFile {
     }
 
     /// g_key_file_get_double(): None when missing or invalid
-    pub fn double(&self, group: &CStr, key: &CStr) -> Option<f64> {
-        let (group, key) = key_names(group, key)?;
+    pub fn double(&self, group: &str, key: &str) -> Option<f64> {
         self.0.double(group, key).ok()
     }
 
     /// g_key_file_set_value(): the value as it is, not escaped
-    pub fn set_value(&self, group: &CStr, key: &CStr, value: &CStr) {
+    pub fn set_value(&self, group: &str, key: &str, value: &[u8]) {
+        let (group, key, value) = (cstring(group.as_bytes()), cstring(key.as_bytes()), cstring(value));
         // SAFETY: C strings
         unsafe {
             ::glib::ffi::g_key_file_set_value(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), value.as_ptr())
@@ -695,8 +689,8 @@ impl KeyFile {
     }
 
     /// g_key_file_has_group()
-    pub fn has_group(&self, group: &CStr) -> bool {
-        group.to_str().is_ok_and(|group| self.0.has_group(group))
+    pub fn has_group(&self, group: &str) -> bool {
+        self.0.has_group(group)
     }
 }
 
@@ -824,8 +818,8 @@ impl Regex {
         (!re.is_null()).then(|| Regex(re))
     }
 
-    /// g_regex_new(), Err(GLib's message) when the pattern does not compile
-    pub fn compile(pattern: &[u8], flags: std::ffi::c_int) -> Result<Regex, Vec<u8>> {
+    /// g_regex_new(), Err(GLib's error) when the pattern does not compile
+    pub fn compile(pattern: &[u8], flags: std::ffi::c_int) -> Result<Regex, gtk4::glib::Error> {
         let p = cstring(pattern);
         let mut err: *mut gtk4::glib::ffi::GError = std::ptr::null_mut();
         // SAFETY: a C string; GLib returns a new regex, or NULL and a new error
@@ -834,15 +828,15 @@ impl Regex {
             return Ok(Regex(re));
         }
         if err.is_null() {
-            return Err(Vec::new());
+            return Err(gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::InvalidArgument, ""));
         }
         // SAFETY: the error GLib set, ours
-        let err: gtk4::glib::Error = unsafe { gtk4::glib::translate::from_glib_full(err) };
-        Err(err.message().as_bytes().to_vec())
+        Err(unsafe { gtk4::glib::translate::from_glib_full(err) })
     }
 
     /// The number of the named group, -1 when there is none
-    pub fn string_number(&self, name: &CStr) -> std::ffi::c_int {
+    pub fn string_number(&self, name: &str) -> std::ffi::c_int {
+        let name = cstring(name.as_bytes());
         // SAFETY: a regex and a C string
         unsafe { g_regex_get_string_number(self.0, name.as_ptr()) }
     }
@@ -913,7 +907,8 @@ impl RegexMatch<'_> {
     }
 
     /// g_match_info_fetch_named()
-    pub fn fetch_named(&self, name: &CStr) -> Option<Vec<u8>> {
+    pub fn fetch_named(&self, name: &str) -> Option<Vec<u8>> {
+        let name = cstring(name.as_bytes());
         // SAFETY: a match info and a C string
         unsafe { take(g_match_info_fetch_named(self.0, name.as_ptr())) }
     }
@@ -936,14 +931,14 @@ pub fn c_int_of(d: f64) -> std::ffi::c_int {
 }
 
 /// printf() of a format taking one string then unsigned ints
-pub fn printf_su(format: &std::ffi::CStr, s: &[u8], args: &[u32]) -> Vec<u8> {
+pub fn printf_su(format: &str, s: &[u8], args: &[u32]) -> Vec<u8> {
     let args: Vec<Arg> = std::iter::once(Arg::S(s)).chain(args.iter().map(|&a| Arg::U(a))).collect();
     printf(format, &args)
 }
 
 /// printf() of a format taking strings (a translated format may reorder
 /// them: "%2$s ... %1$s")
-pub fn printf_strs(format: &std::ffi::CStr, args: &[&[u8]]) -> Vec<u8> {
+pub fn printf_strs(format: &str, args: &[&[u8]]) -> Vec<u8> {
     let args: Vec<Arg> = args.iter().map(|a| Arg::S(a)).collect();
     printf(format, &args)
 }
@@ -961,13 +956,13 @@ pub fn format_size(size: u64) -> Vec<u8> {
 
 /// A Unix time as local time in a g_date_time_format() format; None when
 /// out of range
-pub fn format_local_time(unix: i64, format: &std::ffi::CStr) -> Option<Vec<u8>> {
-    let text = ::glib::DateTime::from_unix_local(unix).ok()?.format(format.to_str().ok()?).ok()?;
+pub fn format_local_time(unix: i64, format: &str) -> Option<Vec<u8>> {
+    let text = ::glib::DateTime::from_unix_local(unix).ok()?.format(format).ok()?;
     Some(text.as_bytes().to_vec())
 }
 
 /// printf() of a format taking doubles (the locale's decimal separator)
-pub fn printf_f(format: &std::ffi::CStr, args: &[f64]) -> Vec<u8> {
+pub fn printf_f(format: &str, args: &[f64]) -> Vec<u8> {
     let args: Vec<Arg> = args.iter().map(|&a| Arg::F(a)).collect();
     printf(format, &args)
 }
@@ -1049,8 +1044,8 @@ fn printf_one(c: &Conversion, arg: &Arg) -> Option<Vec<u8>> {
 /// g_strdup_printf() of a format and its arguments (a translated format may
 /// reorder them: "%2$s ... %1$u"). A conversion that has no argument of its
 /// type (a wrong translation) is left as written.
-pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
-    let mut rest = format.to_bytes();
+pub fn printf(format: &str, args: &[Arg]) -> Vec<u8> {
+    let mut rest = format.as_bytes();
     let mut out = Vec::with_capacity(rest.len());
     let mut next = 0;
     while let Some(at) = rest.iter().position(|&c| c == b'%') {
@@ -1085,7 +1080,7 @@ pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
 }
 
 /// printf() of a format taking one string
-pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
+pub fn printf_s(format: &str, s: &[u8]) -> Vec<u8> {
     printf(format, &[Arg::S(s)])
 }
 
@@ -1144,7 +1139,8 @@ pub fn unichar_to_utf8(c: u32) -> Vec<u8> {
 
 /// g_convert() of text from a charset to another, as C reads the result
 /// (up to a NUL); None when it fails
-pub fn convert(text: &[u8], to: &CStr, from: &CStr) -> Option<Vec<u8>> {
+pub fn convert(text: &[u8], to: &str, from: &str) -> Option<Vec<u8>> {
+    let (to, from) = (cstring(to.as_bytes()), cstring(from.as_bytes()));
     // SAFETY: text holds text.len() bytes, C strings for the charsets; the
     // result is a new string
     unsafe {
@@ -1406,25 +1402,25 @@ mod tests {
 
     #[test]
     fn printf_types_and_order() {
-        assert_eq!(printf(c"%s-%u-%d", &[Arg::S(b"a"), Arg::U(7), Arg::D(-2)]), b"a-7--2");
-        assert_eq!(printf(c"%2$s %1$u", &[Arg::U(3), Arg::S(b"x")]), b"x 3");
-        assert_eq!(printf(c"%ld %.1f", &[Arg::L(-40), Arg::F(0.25)]).len(), 7);
-        assert_eq!(printf(c"%s", &[Arg::S(b"cut\0here")]), b"cut");
-        assert_eq!(printf(c"plain", &[]), b"plain");
+        assert_eq!(printf("%s-%u-%d", &[Arg::S(b"a"), Arg::U(7), Arg::D(-2)]), b"a-7--2");
+        assert_eq!(printf("%2$s %1$u", &[Arg::U(3), Arg::S(b"x")]), b"x 3");
+        assert_eq!(printf("%ld %.1f", &[Arg::L(-40), Arg::F(0.25)]).len(), 7);
+        assert_eq!(printf("%s", &[Arg::S(b"cut\0here")]), b"cut");
+        assert_eq!(printf("plain", &[]), b"plain");
         // A conversion of another type, without its argument or unknown is
         // left as written
-        assert_eq!(printf(c"%s %d", &[Arg::D(1), Arg::S(b"a")]), b"%s %d");
-        assert_eq!(printf(c"%u %u", &[Arg::U(1)]), b"1 %u");
-        assert_eq!(printf(c"%3$u %n %*d %", &[Arg::U(1), Arg::D(2)]), b"%3$u %n %*d %");
+        assert_eq!(printf("%s %d", &[Arg::D(1), Arg::S(b"a")]), b"%s %d");
+        assert_eq!(printf("%u %u", &[Arg::U(1)]), b"1 %u");
+        assert_eq!(printf("%3$u %n %*d %", &[Arg::U(1), Arg::D(2)]), b"%3$u %n %*d %");
         assert_eq!(
-            printf(c"%.0f%% %02u|%-4s|%5.1f|%x", &[Arg::F(7.2), Arg::U(3), Arg::S(b"ab"), Arg::F(1.0), Arg::U(255)])
+            printf("%.0f%% %02u|%-4s|%5.1f|%x", &[Arg::F(7.2), Arg::U(3), Arg::S(b"ab"), Arg::F(1.0), Arg::U(255)])
                 .len(),
             19
         );
-        assert_eq!(printf(c"%1$s %2$s %1$s", &[Arg::S(b"a"), Arg::S(b"b")]), b"a b a");
+        assert_eq!(printf("%1$s %2$s %1$s", &[Arg::S(b"a"), Arg::S(b"b")]), b"a b a");
         // More arguments than GLib's own binding would take
         let many: Vec<Arg> = (0..8).map(Arg::U).collect();
-        assert_eq!(printf(c"%u%u%u%u%u%u%u%u", &many), b"01234567");
+        assert_eq!(printf("%u%u%u%u%u%u%u%u", &many), b"01234567");
     }
 
     #[test]
@@ -1460,17 +1456,17 @@ mod tests {
         let kf = KeyFile::new();
         assert!(kf.load_data(b"[A]\nn=3\nx=1.5\non=true\nl=a;b;\ns= t\n[B]\n\0junk", 0));
         assert_eq!(
-            (kf.integer(c"A", c"n"), kf.double(c"A", c"x"), kf.boolean(c"A", c"on")),
+            (kf.integer("A", "n"), kf.double("A", "x"), kf.boolean("A", "on")),
             (Some(3), Some(1.5), Some(true))
         );
-        assert_eq!((kf.integer(c"A", c"on"), kf.boolean(c"A", c"none"), kf.string(c"C", c"s")), (None, None, None));
-        assert_eq!(kf.string_list(c"A", c"l"), Some(vec![b"a".to_vec(), b"b".to_vec()]));
+        assert_eq!((kf.integer("A", "on"), kf.boolean("A", "none"), kf.string("C", "s")), (None, None, None));
+        assert_eq!(kf.string_list("A", "l"), Some(vec![b"a".to_vec(), b"b".to_vec()]));
         assert_eq!(kf.groups(), [b"A", b"B"]);
-        kf.set_string(c"B", c"path", c"\xff");
-        assert!(kf.has_key(c"B", c"path") && kf.string(c"B", c"path").is_none());
-        kf.remove_group(c"B");
-        kf.remove_group(c"B");
-        assert!(!kf.has_group(c"B") && kf.has_group(c"A"));
+        kf.set_string("B", "path", b"\xff");
+        assert!(kf.has_key("B", "path") && kf.string("B", "path").is_none());
+        kf.remove_group("B");
+        kf.remove_group("B");
+        assert!(!kf.has_group("B") && kf.has_group("A"));
     }
 }
 

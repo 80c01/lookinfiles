@@ -6,7 +6,7 @@
 
 use crate::core::app_types::App;
 use crate::core::file_types::file_extension;
-use crate::core::file_types::FILE_KIND_VIDEO;
+use crate::core::file_types::FileKind;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::audio::{cancel_preview, header_dump, new_preview_cancellable, preview_stack, raw_header, raw_show};
@@ -18,7 +18,6 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_uint;
 use std::rc::Rc;
 const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
 const SEEK_STEP_US: i64 = 5 * USEC_PER_SEC;
@@ -133,7 +132,7 @@ pub fn video_preview_init(app: App) {
     let header_box = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     header_box.set_hexpand(true);
 
-    let video_title = gtk4::Label::new(Some(&tr("Video Preview").to_string_lossy()));
+    let video_title = gtk4::Label::new(Some(&tr("Video Preview")));
     video_title.set_widget_name("video-title");
     video_title.set_selectable(true);
     video_title.set_xalign(0.5);
@@ -252,7 +251,7 @@ pub fn video_preview_toggle_play(app: App) {
 
 /// Video preview shown (not raw) and keyval Left / Right without
 /// modifiers: seek 5 s back / forward. True when the key was used.
-pub fn video_preview_seek_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> bool {
+pub fn video_preview_seek_key(app: App, keyval: u32, state: gdk::ffi::GdkModifierType) -> bool {
     let Some(v) = video_of(app) else { return false };
     let plain = gdk::ModifierType::CONTROL_MASK
         | gdk::ModifierType::ALT_MASK
@@ -261,10 +260,10 @@ pub fn video_preview_seek_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModi
     use gtk4::glib::translate::IntoGlib;
     let (left, right) = (keyval == gdk::Key::Left.into_glib(), keyval == gdk::Key::Right.into_glib());
     // SAFETY: app is an AppData
-    let (raw, kind) = (preview_state_raw(app) != 0, preview_state_kind(app));
+    let (raw, kind) = (preview_state_raw(app), preview_state_kind(app));
     if v.current_path.borrow().is_none()
         || raw
-        || kind != FILE_KIND_VIDEO
+        || kind != FileKind::Video
         || (!left && !right)
         || (state & plain.bits()) != 0
     {
@@ -331,7 +330,7 @@ pub fn render_video_preview(app: App, name: &[u8], full: &[u8]) {
     cancel_preview(app);
 
     // SAFETY: app is an AppData
-    if preview_state_raw(app) != 0 {
+    if preview_state_raw(app) {
         render_video_raw(app, name, full);
         return;
     }

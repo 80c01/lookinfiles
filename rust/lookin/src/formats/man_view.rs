@@ -4,8 +4,8 @@
 
 use crate::gettext::tr;
 use crate::glib;
-use crate::preview::preview_doc::{self as pd, DocWriter, OwnedDoc};
-use std::ffi::c_int;
+use crate::preview::preview_doc::PreviewStyle;
+use crate::preview::preview_doc::{DocWriter, OwnedDoc};
 
 /// Special characters: \(xx and \[name]
 const SPECIALS: &[(&[u8], &str)] = &[
@@ -76,7 +76,8 @@ enum Font {
     I,
 }
 
-const INDENTS: [c_int; 4] = [pd::STYLE_PLAIN, pd::STYLE_INDENT, pd::STYLE_INDENT2, pd::STYLE_INDENT3];
+const INDENTS: [PreviewStyle; 4] =
+    [PreviewStyle::Plain, PreviewStyle::Indent, PreviewStyle::Indent2, PreviewStyle::Indent3];
 
 /// The byte at i, NUL past the end (as C reads its string)
 fn at(s: &[u8], i: usize) -> u8 {
@@ -94,14 +95,14 @@ struct Man {
     font: Font,
     prev_font: Font,
     /// Offset where the current B / I run started
-    font_start: c_int,
+    font_start: i32,
     /// Offset of the current paragraph, -1 if none, and its indent level
-    par_start: c_int,
-    par_indent: c_int,
+    par_start: i32,
+    par_indent: i32,
     /// Indent level of body text (sections: 1, .RS adds)
-    base: c_int,
+    base: i32,
     /// Indent level of the next paragraph text
-    body: c_int,
+    body: i32,
     nofill: bool,
     /// .TP: the next text line is the tag
     tag_next: bool,
@@ -134,7 +135,7 @@ impl Man {
         }
     }
 
-    fn offset(&mut self) -> c_int {
+    fn offset(&mut self) -> i32 {
         self.doc.writer().offset()
     }
 
@@ -142,14 +143,14 @@ impl Man {
         self.doc.writer().append(text)
     }
 
-    fn append_style(&mut self, style: c_int, text: &[u8]) {
+    fn append_style(&mut self, style: PreviewStyle, text: &[u8]) {
         self.doc.writer().append_styled(style, text)
     }
 
     fn set_font(&mut self, font: Font) {
         let now = self.offset();
         if self.font != Font::R && now > self.font_start {
-            let style = if self.font == Font::B { pd::STYLE_BOLD } else { pd::STYLE_ITALIC };
+            let style = if self.font == Font::B { PreviewStyle::Bold } else { PreviewStyle::Italic };
             self.doc.writer().add_span(self.font_start, now, style);
         }
         self.prev_font = self.font;
@@ -164,7 +165,7 @@ impl Man {
         }
         self.set_font(Font::R);
         self.append(b"\n");
-        let level = self.par_indent.clamp(0, INDENTS.len() as c_int - 1);
+        let level = self.par_indent.clamp(0, INDENTS.len() as i32 - 1);
         let end = self.offset();
         self.doc.writer().add_span(self.par_start, end, INDENTS[level as usize]);
         self.par_start = -1;
@@ -182,7 +183,7 @@ impl Man {
         }
     }
 
-    fn start_par(&mut self, indent: c_int) {
+    fn start_par(&mut self, indent: i32) {
         self.after_heading = false;
         if self.par_start < 0 {
             self.par_start = self.offset();
@@ -349,7 +350,7 @@ impl Man {
         if sub {
             self.append(b"   ");
         }
-        self.append_style(pd::STYLE_SECTION, &plain);
+        self.append_style(PreviewStyle::Section, &plain);
         self.append(b"\n");
         self.base = 1;
         self.body = 1;
@@ -382,16 +383,16 @@ impl Man {
                 // Title line: NAME(section) ... NAME(section)
                 let title = arg(0).map(man_view_plain).unwrap_or_default();
                 let section = if arg(0).is_some() { arg(1).unwrap_or_default() } else { b"" };
-                self.append_style(pd::STYLE_TITLE, &[&title[..], b"(", section, b")"].concat());
+                self.append_style(PreviewStyle::Title, &[&title[..], b"(", section, b")"].concat());
                 if let Some(manual) = arg(4).filter(|m| !m.is_empty()) {
-                    self.append_style(pd::STYLE_DIM, &[&b"   "[..], &man_view_plain(manual)].concat());
+                    self.append_style(PreviewStyle::Dim, &[&b"   "[..], &man_view_plain(manual)].concat());
                 }
                 self.append(b"\n");
                 if let Some(date) = arg(2).filter(|d| !d.is_empty()) {
                     let date = man_view_plain(date);
                     let source = arg(3).map(man_view_plain).unwrap_or_default();
                     let sep: &[u8] = if source.is_empty() { b"" } else { " · ".as_bytes() };
-                    self.append_style(pd::STYLE_DIM, &[&source[..], sep, &date, b"\n"].concat());
+                    self.append_style(PreviewStyle::Dim, &[&source[..], sep, &date, b"\n"].concat());
                 }
             }
             b"SH" | b"Sh" => self.heading(&all, false),

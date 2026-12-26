@@ -9,9 +9,9 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use lookin::markup::html_tags::ensure_html_tags;
 use lookin::theme::fonts::fonts_family;
+use lookin::theme::fonts::FontRole;
 use lookin::theme::palette::{palette_reset, palette_set, ROLES};
 use lookin::theme::text_tags::text_tags_refresh_all;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "html_tags",
@@ -25,14 +25,13 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-// FONT_SCALE_H1, FONT_SCALE_H5 and FontRole FONT_CODE (theme/fonts.rs)
+// FONT_SCALE_H1, FONT_SCALE_H5 and FontRole FontRole::Code (theme/fonts.rs)
 use lookin::markup::html_tags::FONT_SCALE_H5;
-use lookin::theme::fonts::FONT_CODE;
 use lookin::theme::fonts::FONT_SCALE_H1;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0 == name).expect("a role") as i32
 }
 
 fn new_buffer() -> gtk4::TextBuffer {
@@ -75,7 +74,7 @@ fn tags() {
     assert_eq!(tag(buf, "html_quote").property::<gtk4::pango::Style>("style"), gtk4::pango::Style::Italic);
     assert!(tag(buf, "html_strike").property::<bool>("strikethrough"));
     let family: Option<String> = tag(buf, "html_code").property("family");
-    assert_eq!(family, Some(fonts_family(FONT_CODE)));
+    assert_eq!(family, Some(fonts_family(FontRole::Code)));
     assert_eq!(tag(buf, "html_sub").property::<f64>("scale"), 0.8);
     // Lists: depth 3
     let ul3 = tag(buf, "html_li_ul_d3");

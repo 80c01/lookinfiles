@@ -22,12 +22,15 @@ use crate::support::gui::markup_text;
 use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{iterate, setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::core::disk_volumes::disk_volume_glyph;
+use lookin::core::disk_volumes::VolumeKind;
 use lookin::core::remote_disks::Disk;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_is_remote, vfs_mount, vfs_shutdown};
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
@@ -59,7 +62,6 @@ const PREFIX: &str = "mdtest-";
 const MACHINE_DISKS_ROW: &str = "remote_disks";
 const MACHINE_HINT_ROW: &str = "remote_hint";
 // SidebarView (core/app_types.rs)
-use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// The rest of the right pane, not there. reload_directory() forgets the
 /// file shown (the real preview_state): a marker file is put in the
@@ -303,8 +305,8 @@ fn setup() {
     if APP.get().is_none() {
         let app = app_new();
         APP.set(Some(app));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+        app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
         terminal_spy::setup(app);
         MA.set(Some(add_machine("rem_a", &format!("{PREFIX}a"), "/virtual/a", true)));
         MB.set(Some(add_machine("rem_b", &format!("{PREFIX}b"), "/virtual/b", true)));
@@ -322,7 +324,7 @@ fn setup() {
     machine_disks_forget(None);
     spin(300); // no listing left running
     tree().root().remove_children();
-    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.sidebar_view.set(SidebarView::Remote);
     app.num_workspaces.set(1);
     app.current_ws.set(0);
     app.current_remote_id.clear();
@@ -448,7 +450,7 @@ fn rows() {
         let target = if i == 0 { "/".to_string() } else { U("/data") };
         let d = find(Some("rem_a"), Some(&target));
         let d = d.expect("disk");
-        assert_eq!(glyph(&find_disk("rem_a", &target)), disk_volume_glyph(d.kind).to_str().unwrap());
+        assert_eq!(glyph(&find_disk("rem_a", &target)), disk_volume_glyph(d.kind));
     }
     // Found by their whole folder only
     assert!(find(Some("rem_a"), Some(&U(""))).is_none());
@@ -501,8 +503,8 @@ fn rows() {
     take_log();
     let d = find(Some("rem_a"), Some("/mnt/nas"));
     let kind = d.expect("disk").kind;
-    assert_ne!(kind, 0);
-    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), disk_volume_glyph(kind).to_str().unwrap());
+    assert_ne!(kind, VolumeKind::System);
+    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), disk_volume_glyph(kind));
 }
 
 fn disconnected_meanwhile() {
@@ -519,7 +521,7 @@ fn disconnected_meanwhile() {
     assert!(find(Some("rem_b"), Some("/")).is_none());
     // Not shown: no redraw
     set_connected(&mb(), true);
-    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().sidebar_view.set(SidebarView::Files);
     rebuild(true);
     wait_until(b_listed);
     assert_eq!(calls(), "");
@@ -644,7 +646,7 @@ fn selection_and_keys() {
     assert_eq!(text(&app.base_dir).as_deref(), Some("/virtual/a/data"));
     assert_eq!(text(&app.current_remote_id).as_deref(), Some("rem_a"));
     assert_eq!(text(&app.workspaces[0].remote_id).as_deref(), Some("rem_a"));
-    assert_eq!(app.sidebar_view.get(), SIDEBAR_VIEW_FILES);
+    assert_eq!(app.sidebar_view.get(), SidebarView::Files);
     // Its terminal: through the machine's ssh, in the disk's folder
     calls_clear();
     machine_disks_terminal_selected(app);

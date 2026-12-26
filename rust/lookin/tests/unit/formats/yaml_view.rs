@@ -2,9 +2,10 @@
 
 use crate::support::preview_doc::{Doc, Fold};
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::formats::yaml_view::{yaml_view_append, yaml_view_build, yaml_view_build_tree, YamlViewInfo};
-use lookin::preview::preview_doc::{DocWriter, PreviewFold, STYLE_COMMENT, STYLE_KEY, STYLE_OUTLINE1};
-use std::ffi::c_int;
+use lookin::preview::preview_doc::PreviewStyle;
+use lookin::preview::preview_doc::{DocWriter, PreviewFold};
 
 pub const SUITE: Suite = Suite {
     name: "yaml_view",
@@ -23,11 +24,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle of preview/preview_doc.rs
-const PREVIEW_STYLE_STRING: c_int = 12;
-const PREVIEW_STYLE_NUMBER: c_int = 13;
-const PREVIEW_STYLE_KEYWORD: c_int = 14;
-const PREVIEW_STYLE_OUTLINE2: c_int = STYLE_OUTLINE1 + 1;
-const PREVIEW_STYLE_OUTLINE3: c_int = STYLE_OUTLINE1 + 2;
 
 fn new_info() -> YamlViewInfo {
     YamlViewInfo::default()
@@ -50,7 +46,7 @@ fn append(
         }
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }
@@ -104,20 +100,20 @@ fn text_and_styles() {
     assert_eq!(info.root, b'm');
     assert_eq!(info.n_root, 4);
     assert_eq!(
-        doc.styled(STYLE_KEY),
+        doc.styled(PreviewStyle::Key),
         "name|on|push|branches|defaults|timeout|retry|jobs|build|<<|steps|uses|name|run|name|if|docs|summary|needs"
     );
     assert_eq!(
-        doc.styled(PREVIEW_STYLE_STRING),
+        doc.styled(PreviewStyle::String),
         "build & test|main|\"release/*\"|actions/checkout@v4|Build|make|make check # not a comment|'It''s done'|Builds the guide|build"
     );
-    assert_eq!(doc.styled(PREVIEW_STYLE_KEYWORD), "&defaults|~|*defaults|||false|>-");
-    assert_eq!(doc.styled(PREVIEW_STYLE_NUMBER), "10.5");
-    assert_eq!(doc.styled(STYLE_COMMENT), "# CI");
+    assert_eq!(doc.styled(PreviewStyle::Keyword), "&defaults|~|*defaults|||false|>-");
+    assert_eq!(doc.styled(PreviewStyle::Number), "10.5");
+    assert_eq!(doc.styled(PreviewStyle::Comment), "# CI");
     // The root keys and the keys holding a block below them go to the tagbar
-    assert_eq!(doc.styled(STYLE_OUTLINE1), "name|on|defaults|jobs");
-    assert_eq!(doc.styled(PREVIEW_STYLE_OUTLINE2), "push|build|docs");
-    assert_eq!(doc.styled(PREVIEW_STYLE_OUTLINE3), "steps|needs");
+    assert_eq!(doc.styled(PreviewStyle::Outline1), "name|on|defaults|jobs");
+    assert_eq!(doc.styled(PreviewStyle::Outline2), "push|build|docs");
+    assert_eq!(doc.styled(PreviewStyle::Outline3), "steps|needs");
 }
 
 fn paths_and_folds() {
@@ -180,7 +176,7 @@ fn documents_and_sequences() {
         fold_ids(&doc),
         "[0].spec.ports[0] [0].spec.ports [0].spec [1].spec.containers[0].args [1].spec.containers[0] [1].spec.containers [1].spec"
     );
-    assert_eq!(doc.styled(PREVIEW_STYLE_KEYWORD), "%YAML 1.2|---|---|...");
+    assert_eq!(doc.styled(PreviewStyle::Keyword), "%YAML 1.2|---|---|...");
 
     // Ansible style: a root sequence; - - nested; a value on the next line
     let play =
@@ -253,7 +249,7 @@ fn auto_level() {
     assert!(!doc.fold_find("items[7]").unwrap().folded);
 }
 
-type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), ParseError>;
 
 fn build_with(
     f: BuildFn,
@@ -267,7 +263,7 @@ fn build_with(
         Ok(()) => true,
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }
@@ -303,7 +299,7 @@ fn tree() {
          \x20 empty  \n"
     );
     assert!(doc.fold_find("list[1]").is_some());
-    let n = doc.text().chars().count() as c_int;
+    let n = doc.text().chars().count() as i32;
     assert_eq!(doc.path_at(n - 3), Some("empty"));
 
     // Several documents, the first a scalar

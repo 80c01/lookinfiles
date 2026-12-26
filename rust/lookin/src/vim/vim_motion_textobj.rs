@@ -9,7 +9,6 @@ use super::vim_text::{push_char, It};
 use crate::glib::{unichar_isalnum, unichar_isalpha};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
-use std::ffi::c_int;
 
 fn has_selection(start: &It, end: &It) -> bool {
     start < end
@@ -48,7 +47,7 @@ fn skip_blanks_and_lines(e: &mut It) -> bool {
     }
 }
 
-fn textobj_word(big: bool, around: bool, count: c_int, start: &mut It, end: &mut It) -> bool {
+fn textobj_word(big: bool, around: bool, count: i32, start: &mut It, end: &mut It) -> bool {
     let (mut s, mut e) = (*start, *end);
     let mut units = 0;
     let mut from_word = false;
@@ -124,8 +123,8 @@ fn textobj_quote(q: u32, around: bool, start: &mut It, end: &mut It) -> bool {
     let col = start.line_off();
     let line = ls.slice(&le);
     let chars = ucs4(&line);
-    let n = chars.len() as c_int;
-    let mut pos: Vec<c_int> = Vec::new();
+    let n = chars.len() as i32;
+    let mut pos: Vec<i32> = Vec::new();
     let mut i = 0;
     while i < n {
         if chars[i as usize] == b'\\' as u32 && q != b'`' as u32 {
@@ -215,7 +214,7 @@ fn inside(p: &It, open_c: u32, close_c: u32) -> bool {
 }
 
 /// Bracket block around p: open / close positions of the count-th level
-fn find_block(p: &It, open_c: u32, close_c: u32, count: c_int) -> Option<(It, It)> {
+fn find_block(p: &It, open_c: u32, close_c: u32, count: i32) -> Option<(It, It)> {
     let mut q = *p;
     let mut found = 0;
     if q.ch() == open_c {
@@ -271,7 +270,7 @@ fn textobj_block(
     open_c: u32,
     close_c: u32,
     around: bool,
-    mut count: c_int,
+    mut count: i32,
     start: &mut It,
     end: &mut It,
     linewise: &mut bool,
@@ -313,21 +312,21 @@ fn textobj_block(
 /// Open tag start / end, close tag start / end (char offsets)
 #[derive(Clone, Copy)]
 struct TagPair {
-    os: c_int,
-    oe: c_int,
-    cs: c_int,
-    ce: c_int,
+    os: i32,
+    oe: i32,
+    cs: i32,
+    ce: i32,
 }
 
-fn textobj_tag(around: bool, count: c_int, start: &mut It, end: &mut It) -> bool {
+fn textobj_tag(around: bool, count: i32, start: &mut It, end: &mut It) -> bool {
     let buf = start.0.buffer();
     let (bs, be) = buf.bounds();
     let t = ucs4(buf.slice(&bs, &be, true).as_bytes());
     let n = t.len();
     let mut stack: Vec<usize> = Vec::new(); // index in names
     let mut names: Vec<Vec<u8>> = Vec::new();
-    let mut starts: Vec<c_int> = Vec::new();
-    let mut ends: Vec<c_int> = Vec::new();
+    let mut starts: Vec<i32> = Vec::new();
+    let mut ends: Vec<i32> = Vec::new();
     let mut pairs: Vec<TagPair> = Vec::new();
     let is = |c: u32, b: u8| c == b as u32;
     let mut i = 0;
@@ -362,7 +361,7 @@ fn textobj_tag(around: bool, count: c_int, start: &mut It, end: &mut It) -> bool
             break;
         }
         let self_closing = is(t[j - 1], b'/');
-        let (ts, te) = (i as c_int, j as c_int + 1);
+        let (ts, te) = (i as i32, j as i32 + 1);
         if closing {
             for k in (0..stack.len()).rev() {
                 let idx = stack[k];
@@ -402,18 +401,18 @@ fn textobj_tag(around: bool, count: c_int, start: &mut It, end: &mut It) -> bool
 }
 
 /// gtk_text_buffer_get_iter_at_line(): the end past the last line
-fn at_line(buf: &TextBuffer, line: c_int) -> It {
+fn at_line(buf: &TextBuffer, line: i32) -> It {
     It(buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter()))
 }
 
 /// Only spaces / tabs on the line
-fn line_is_blank(buf: &TextBuffer, line: c_int) -> bool {
+fn line_is_blank(buf: &TextBuffer, line: i32) -> bool {
     let mut it = at_line(buf, line);
     first_nonblank(&mut it);
     it.ends_line()
 }
 
-fn textobj_paragraph(around: bool, count: c_int, start: &mut It, end: &mut It) -> bool {
+fn textobj_paragraph(around: bool, count: i32, start: &mut It, end: &mut It) -> bool {
     let (first, last) = paragraph_lines(around, count, start, end);
     let buf = &start.0.buffer();
     *start = at_line(buf, first);
@@ -422,7 +421,7 @@ fn textobj_paragraph(around: bool, count: c_int, start: &mut It, end: &mut It) -
 }
 
 /// The first and last lines of ip / ap at start (of the selection start, end)
-pub fn paragraph_lines(around: bool, count: c_int, start: &It, end: &It) -> (c_int, c_int) {
+pub fn paragraph_lines(around: bool, count: i32, start: &It, end: &It) -> (i32, i32) {
     let count = count.max(1);
     let buf = &start.0.buffer();
     let last = buf.line_count() - 1;
@@ -503,7 +502,7 @@ fn first_blank(p: &mut It) {
 
 /// From cur on, count sentences and the blanks between them, in turn; to the
 /// last character taken
-fn sentences_forward(cur: &mut It, count: c_int, mut at_start: bool) {
+fn sentences_forward(cur: &mut It, count: i32, mut at_start: bool) {
     for left in (0..count).rev() {
         sentence(cur, 1, true);
         if at_start {
@@ -516,7 +515,7 @@ fn sentences_forward(cur: &mut It, count: c_int, mut at_start: bool) {
     }
 }
 
-fn textobj_sentence(around: bool, count: c_int, start: &mut It, end: &mut It) -> bool {
+fn textobj_sentence(around: bool, count: i32, start: &mut It, end: &mut It) -> bool {
     let visual = has_selection(start, end);
     if visual {
         // The selection grows
@@ -548,7 +547,7 @@ fn textobj_sentence(around: bool, count: c_int, start: &mut It, end: &mut It) ->
         }
         first = cur;
     }
-    let steps = if around { count * 2 } else { count - on_blank as c_int };
+    let steps = if around { count * 2 } else { count - on_blank as i32 };
     if steps > 0 {
         sentences_forward(&mut cur, steps, true);
     } else {
@@ -574,7 +573,7 @@ fn textobj_sentence(around: bool, count: c_int, start: &mut It, end: &mut It) ->
 }
 
 /// Text objects (see the header)
-pub fn textobj(obj: u32, around: bool, mut count: c_int, start: &mut It, end: &mut It, linewise: &mut bool) -> bool {
+pub fn textobj(obj: u32, around: bool, mut count: i32, start: &mut It, end: &mut It, linewise: &mut bool) -> bool {
     *linewise = false;
     if count < 1 {
         count = 1;

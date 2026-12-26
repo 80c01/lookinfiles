@@ -21,7 +21,7 @@ pub fn app_new() -> App {
 /// app.notebook: a new preview notebook, held by the case (the Slot is weak)
 pub fn new_notebook(app: App) -> gtk4::Notebook {
     let nb = gtk4::Notebook::new();
-    app.notebook.set(Some(nb.upcast_ref()));
+    app.notebook.set(Some(&nb));
     nb
 }
 
@@ -60,7 +60,7 @@ pub fn new_window(app: App) -> gtk4::Window {
 /// has a parent
 pub fn text_view(app: App) -> gtk4::TextView {
     let view = gtk4::TextView::new();
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(&view.buffer()));
     view
 }

@@ -6,16 +6,23 @@ use crate::debug::debug_config::debug_config_path;
 use crate::glib::{path_bytes, path_from_bytes};
 use crate::jupyter::ipynb_python;
 
-/// DebugKind
-pub const DEBUG_KIND_NONE: i32 = 0;
-pub const DEBUG_KIND_NATIVE: i32 = 1;
-pub const DEBUG_KIND_PYTHON: i32 = 2;
+/// What can debug a program
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DebugKind {
+    None,
+    Native,
+    Python,
+}
 
-/// DebugAdapter
-pub const DEBUG_ADAPTER_NONE: i32 = 0;
-pub const DEBUG_ADAPTER_LLDB: i32 = 1;
-pub const DEBUG_ADAPTER_GDB: i32 = 2;
-pub const DEBUG_ADAPTER_DEBUGPY: i32 = 3;
+/// The adapter that debugs a program
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DebugAdapter {
+    #[default]
+    None,
+    Lldb,
+    Gdb,
+    Debugpy,
+}
 
 const NATIVE_EXTS: [&[u8]; 24] = [
     b"c", b"h", b"cc", b"cpp", b"cxx", b"c++", b"hpp", b"hh", b"hxx", b"m", b"mm", b"rs", b"zig", b"go", b"f", b"f90",
@@ -34,7 +41,7 @@ pub fn debug_find_in_path(name: &[u8]) -> Option<Vec<u8>> {
 /// The adapter found: its kind, command and name
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DebugAdapterFound {
-    pub adapter: i32,
+    pub adapter: DebugAdapter,
     pub argv: Vec<Vec<u8>>,
     pub name: String,
     /// The Python that runs the program when another one runs the adapter
@@ -77,22 +84,22 @@ fn dir_names(dir: &[u8]) -> Vec<Vec<u8>> {
     entries.flatten().map(|e| path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect()
 }
 
-pub fn debug_launch_kind(path: &[u8]) -> i32 {
-    let Some(dot) = path.iter().rposition(|&c| c == b'.') else { return DEBUG_KIND_NONE };
+pub fn debug_launch_kind(path: &[u8]) -> DebugKind {
+    let Some(dot) = path.iter().rposition(|&c| c == b'.') else { return DebugKind::None };
     if path.iter().rposition(|&c| c == b'/').is_some_and(|slash| dot < slash) {
-        return DEBUG_KIND_NONE;
+        return DebugKind::None;
     }
     let ext = path[dot + 1..].to_ascii_lowercase();
     if ext == b"py" || ext == b"pyw" {
-        DEBUG_KIND_PYTHON
+        DebugKind::Python
     } else if NATIVE_EXTS.contains(&ext.as_slice()) {
-        DEBUG_KIND_NATIVE
+        DebugKind::Native
     } else {
-        DEBUG_KIND_NONE
+        DebugKind::None
     }
 }
 
-fn found(args: &[&[u8]], label: &[u8], adapter: i32) -> DebugAdapterFound {
+fn found(args: &[&[u8]], label: &[u8], adapter: DebugAdapter) -> DebugAdapterFound {
     DebugAdapterFound {
         adapter,
         argv: args.iter().map(|a| a.to_vec()).collect(),
@@ -101,23 +108,23 @@ fn found(args: &[&[u8]], label: &[u8], adapter: i32) -> DebugAdapterFound {
     }
 }
 
-/// The adapter of a kind of file (DEBUG_ADAPTER_NONE when none is found)
-pub fn debug_launch_adapter(kind: i32, find: DebugFindFunc) -> DebugAdapterFound {
-    if kind == DEBUG_KIND_PYTHON {
+/// The adapter of a kind of file (DebugAdapter::None when none is found)
+pub fn debug_launch_adapter(kind: DebugKind, find: DebugFindFunc) -> DebugAdapterFound {
+    if kind == DebugKind::Python {
         for python in [b"python3".as_slice(), b"python"] {
             if let Some(py) = find(python) {
-                return found(&[&py, b"-m", b"debugpy.adapter"], b"debugpy", DEBUG_ADAPTER_DEBUGPY);
+                return found(&[&py, b"-m", b"debugpy.adapter"], b"debugpy", DebugAdapter::Debugpy);
             }
         }
         return DebugAdapterFound::default();
     }
-    if kind != DEBUG_KIND_NATIVE {
+    if kind != DebugKind::Native {
         return DebugAdapterFound::default();
     }
     const LLDBS: [&[u8]; 2] = [b"lldb-dap", b"lldb-vscode"];
     for lldb in LLDBS {
         if let Some(p) = find(lldb) {
-            return found(&[&p], lldb, DEBUG_ADAPTER_LLDB);
+            return found(&[&p], lldb, DebugAdapter::Lldb);
         }
     }
     // Debian and Ubuntu name it after its LLVM version only
@@ -125,12 +132,12 @@ pub fn debug_launch_adapter(kind: i32, find: DebugFindFunc) -> DebugAdapterFound
         for lldb in LLDBS {
             let versioned = [lldb, format!("-{v}").as_bytes()].concat();
             if let Some(p) = find(&versioned) {
-                return found(&[&p], &versioned, DEBUG_ADAPTER_LLDB);
+                return found(&[&p], &versioned, DebugAdapter::Lldb);
             }
         }
     }
     match find(b"gdb") {
-        Some(gdb) => found(&[&gdb, b"-i", b"dap", b"-q"], b"gdb", DEBUG_ADAPTER_GDB),
+        Some(gdb) => found(&[&gdb, b"-i", b"dap", b"-q"], b"gdb", DebugAdapter::Gdb),
         None => DebugAdapterFound::default(),
     }
 }
@@ -170,12 +177,12 @@ fn append_strings<S: AsRef<[u8]>>(s: &mut Vec<u8>, list: &[S]) {
     s.push(b']');
 }
 
-fn append_env(s: &mut Vec<u8>, adapter: i32, env: &[Vec<u8>]) {
+fn append_env(s: &mut Vec<u8>, adapter: DebugAdapter, env: &[Vec<u8>]) {
     if env.is_empty() {
         return;
     }
     s.extend_from_slice(b",\"env\":");
-    if adapter == DEBUG_ADAPTER_LLDB {
+    if adapter == DebugAdapter::Lldb {
         // lldb-dap 19: a list of NAME=value
         append_strings(s, env);
         return;
@@ -196,17 +203,17 @@ fn append_env(s: &mut Vec<u8>, adapter: i32, env: &[Vec<u8>]) {
 }
 
 /// The arguments of the launch request of an adapter
-pub fn debug_launch_arguments(adapter: i32, l: &DebugLaunch) -> Vec<u8> {
+pub fn debug_launch_arguments(adapter: DebugAdapter, l: &DebugLaunch) -> Vec<u8> {
     let mut s = b"{".to_vec();
     match adapter {
-        DEBUG_ADAPTER_LLDB => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\","),
-        DEBUG_ADAPTER_DEBUGPY => {
+        DebugAdapter::Lldb => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\","),
+        DebugAdapter::Debugpy => {
             s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\",")
         }
         _ => {}
     }
     match l.module {
-        Some(module) if adapter == DEBUG_ADAPTER_DEBUGPY && !module.is_empty() => {
+        Some(module) if adapter == DebugAdapter::Debugpy && !module.is_empty() => {
             s.extend_from_slice(b"\"module\":");
             s.extend(json_string(module.as_bytes()));
         }
@@ -222,20 +229,20 @@ pub fn debug_launch_arguments(adapter: i32, l: &DebugLaunch) -> Vec<u8> {
         s.extend(json_string(cwd));
     }
     append_env(&mut s, adapter, l.env);
-    if let (DEBUG_ADAPTER_DEBUGPY, Some(python)) = (adapter, l.python) {
+    if let (DebugAdapter::Debugpy, Some(python)) = (adapter, l.python) {
         s.extend_from_slice(b",\"python\":");
         s.extend(json_string(python));
     }
     let stop = if l.stop_on_entry { "true" } else { "false" };
     let tail = match adapter {
-        DEBUG_ADAPTER_GDB => format!(",\"stopAtBeginningOfMainSubprogram\":{stop}"),
-        DEBUG_ADAPTER_DEBUGPY => format!(
+        DebugAdapter::Gdb => format!(",\"stopAtBeginningOfMainSubprogram\":{stop}"),
+        DebugAdapter::Debugpy => format!(
             ",\"stopOnEntry\":{stop},\"console\":\"internalConsole\",\"justMyCode\":{},\"redirectOutput\":true",
             if l.all_code { "false" } else { "true" }
         ),
         // ASLR kept: turning it off (personality()) is refused in containers;
         // lldb-dap 19 ignores disableASLR, the setting does it
-        DEBUG_ADAPTER_LLDB => format!(
+        DebugAdapter::Lldb => format!(
             ",\"stopOnEntry\":{stop},\"disableASLR\":false,\"initCommands\":[\"settings set target.disable-aslr false\"]"
         ),
         _ => format!(",\"stopOnEntry\":{stop}"),
@@ -298,14 +305,14 @@ pub fn debug_launch_python_adapter(python: Option<&[u8]>, find: DebugFindFunc) -
     let own = python.is_some() && venv.as_deref().is_none_or(debug_launch_venv_has_debugpy);
     match python.filter(|_| own) {
         Some(python) => DebugAdapterFound {
-            adapter: DEBUG_ADAPTER_DEBUGPY,
+            adapter: DebugAdapter::Debugpy,
             argv: debug_launch_debugpy_argv(python),
             name: "debugpy".into(),
             debuggee: None,
         },
         None => {
-            let mut a = debug_launch_adapter(DEBUG_KIND_PYTHON, find);
-            if a.adapter != DEBUG_ADAPTER_NONE {
+            let mut a = debug_launch_adapter(DebugKind::Python, find);
+            if a.adapter != DebugAdapter::None {
                 a.debuggee = python.map(<[u8]>::to_vec);
             }
             a
@@ -388,9 +395,9 @@ mod tests {
 
     #[test]
     fn kinds() {
-        assert_eq!(debug_launch_kind(b"a/b.C"), DEBUG_KIND_NATIVE);
-        assert_eq!(debug_launch_kind(b"x.PYW"), DEBUG_KIND_PYTHON);
-        assert_eq!(debug_launch_kind(b"a.d/b"), DEBUG_KIND_NONE);
-        assert_eq!(debug_launch_kind(b"noext"), DEBUG_KIND_NONE);
+        assert_eq!(debug_launch_kind(b"a/b.C"), DebugKind::Native);
+        assert_eq!(debug_launch_kind(b"x.PYW"), DebugKind::Python);
+        assert_eq!(debug_launch_kind(b"a.d/b"), DebugKind::None);
+        assert_eq!(debug_launch_kind(b"noext"), DebugKind::None);
     }
 }

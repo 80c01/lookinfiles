@@ -17,10 +17,9 @@ use gtk4::glib;
 use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
 use std::rc::Rc;
 
-const RESPONSE_RUN: c_int = 1;
+const RESPONSE_RUN: i32 = 1;
 
 mod imp {
     use super::*;
@@ -58,11 +57,6 @@ impl TaskChoice {
     }
 }
 
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// Text of bytes (lossy UTF-8)
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
@@ -70,15 +64,15 @@ fn text(b: &[u8]) -> String {
 
 /// What the chosen task does: run(app, def, project), def among the tasks
 /// of project
-type Run = Rc<dyn Fn(App, &TaskDef, &CStr)>;
+type Run = Rc<dyn Fn(App, &TaskDef, &[u8])>;
 
 /// text holds the needle (lower case), compared in lower case
-fn holds(text: &CStr, needle: &str) -> bool {
-    String::from_utf8_lossy(&g::utf8_strdown(text.to_bytes())).contains(needle)
+fn holds(text: &[u8], needle: &str) -> bool {
+    String::from_utf8_lossy(&g::utf8_strdown(text)).contains(needle)
 }
 
 /// The task of the selected row, the dialog destroyed, then run
-fn run_selected(app: App, dlg: &AppDialog, selection: &gtk4::SingleSelection, project: &CStr, run: &Run) {
+fn run_selected(app: App, dlg: &AppDialog, selection: &gtk4::SingleSelection, project: &[u8], run: &Run) {
     let Some(item) = selection.selected_item().and_then(|i| i.downcast::<TaskChoice>().ok()) else { return };
     let def = item.def();
     dlg.destroy();
@@ -87,20 +81,20 @@ fn run_selected(app: App, dlg: &AppDialog, selection: &gtk4::SingleSelection, pr
 
 /// Move the selection by delta rows from the field (Up / Down / Page Up /
 /// Page Down)
-fn move_selection(selection: &gtk4::SingleSelection, list: &gtk4::ListView, delta: c_int) {
+fn move_selection(selection: &gtk4::SingleSelection, list: &gtk4::ListView, delta: i32) {
     let n = selection.n_items();
     if n == 0 {
         return;
     }
     let cur = selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
+    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
     selection.set_selected(next as u32);
     list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
 }
 
 /// The factory of the rows: the label in bold, then a named task's command
 /// or the folder when it is not the project's
-fn factory(project: CString) -> gtk4::SignalListItemFactory {
+fn factory(project: Vec<u8>) -> gtk4::SignalListItemFactory {
     let factory = gtk4::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
         let label = gtk4::Label::new(None);
@@ -114,13 +108,13 @@ fn factory(project: CString) -> gtk4::SignalListItemFactory {
         let item = item.downcast_ref::<gtk4::ListItem>().unwrap();
         let Some(def) = item.item().and_then(|i| i.downcast::<TaskChoice>().ok()).map(|c| c.def()) else { return };
         let where_ = match &def.detail {
-            Some(detail) => detail.to_bytes(),
-            None if def.dir != project => def.dir.to_bytes(),
+            Some(detail) => &detail[..],
+            None if def.dir != project => &def.dir[..],
             None => b"",
         };
         let markup = format!(
             "<b>{}</b>  <span foreground=\"{}\">{}</span>",
-            glib::markup_escape_text(&def.label.to_string_lossy()),
+            glib::markup_escape_text(&String::from_utf8_lossy(&def.label)),
             glib::markup_escape_text(&text(&color_bytes(PAL_FG_SUBTLE))),
             glib::markup_escape_text(&text(where_))
         );
@@ -135,10 +129,10 @@ fn factory(project: CString) -> gtk4::SignalListItemFactory {
 /// run is called with the one chosen (`app` the application's data)
 pub fn task_picker_show(
     app: App,
-    project: &CStr,
+    project: &[u8],
     tasks: &[TaskDef],
     chosen: Option<&TaskDef>,
-    run: impl Fn(App, &TaskDef, &CStr) + 'static,
+    run: impl Fn(App, &TaskDef, &[u8]) + 'static,
 ) {
     let Some(window) = app.window.get() else { return };
     if dialog::is_open(&window) {
@@ -155,10 +149,10 @@ pub fn task_picker_show(
         store.append(&TaskChoice::new(def));
     }
 
-    let title = g::printf_strs(&tr("Run a Task of %s"), &[g::basename(project.to_bytes())]);
+    let title = g::printf_strs(&tr("Run a Task of %s"), &[g::basename(&project)]);
     let dlg = AppDialog::new(Some(&text(&title)), Some(&window));
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr_text("_Run"), RESPONSE_RUN);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Run"), RESPONSE_RUN);
     dlg.set_width(520);
     dlg.set_default_response(RESPONSE_RUN);
     let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -169,7 +163,7 @@ pub fn task_picker_show(
     dlg.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
-    entry.set_placeholder_text(Some(&tr_text("Filter the tasks")));
+    entry.set_placeholder_text(Some(&tr("Filter the tasks")));
     // The filter text, lower case
     let needle: Rc<RefCell<String>> = Rc::default();
     let filter = gtk4::CustomFilter::new(glib::clone!(
@@ -268,7 +262,7 @@ pub fn task_picker_show(
     scroll.set_margin_top(6);
     area.append(&scroll);
 
-    let where_ = g::printf_strs(&tr("In %s"), &[project.to_bytes()]);
+    let where_ = g::printf_strs(&tr("In %s"), &[&project]);
     let note = gtk4::Label::new(Some(&text(&where_)));
     note.add_css_class("dim-label");
     note.set_xalign(0.0);

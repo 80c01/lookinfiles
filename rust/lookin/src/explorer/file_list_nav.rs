@@ -5,11 +5,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
-use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_kind_is_media, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
+use crate::core::view_modes::SidebarView;
 use crate::editor::editor::editor_open;
 use crate::explorer::archive_tree::{archive_tree_is_archive, archive_tree_resolve};
 use crate::explorer::bookmarks::bookmarks_refresh;
@@ -18,10 +20,7 @@ use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_actions::{
     file_action_new_file, file_action_new_folder, file_action_rename_selected, file_action_trash_selected,
 };
-use crate::explorer::file_list::{
-    cancel_git_status_scan, start_async_dir_scan, toggle_sidebar_view, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES,
-    SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
-};
+use crate::explorer::file_list::{cancel_git_status_scan, start_async_dir_scan, toggle_sidebar_view};
 use crate::explorer::file_moves::file_moves_undo;
 use crate::explorer::fs_watch::{fs_watch_forget_dir_changes, monitor_directory, watch_file};
 use crate::explorer::nav_history::{
@@ -32,7 +31,7 @@ use crate::explorer::remote_menu::remote_activate_selected;
 use crate::explorer::tree_nav::cancel_dir_scan;
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_activate_selected, games_refresh};
-use crate::glib::{self as g, Gboolean, FALSE};
+use crate::glib::{self as g};
 use crate::media::audio::audio_preview_stop;
 use crate::media::video::video_preview_stop;
 use crate::media::video_tab::video_tab_open;
@@ -42,12 +41,9 @@ use crate::preview::preview_state::{self, preview_state_kind};
 use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
 use crate::theme::text_style::{view_monospace, view_text_padding};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 /// G_FILE_TEST_IS_DIR
-const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-use crate::core::app_types::SORT_COUNT;
-use crate::core::file_types::FILE_KIND_VIDEO;
+const FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
 /// The type of row is one of types
 fn type_is(row: &RowObj, types: &[&str]) -> bool {
@@ -84,15 +80,15 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
     // Reset expanded paths when changing root directory
     app.expanded_paths.borrow_mut().clear();
 
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 
     // Clear right pane
     audio_preview_stop(app);
     video_preview_stop(app);
-    if let Some(stack) = app.preview_stack.get().and_downcast::<gtk4::Stack>() {
+    if let Some(stack) = app.preview_stack.get() {
         stack.set_visible_child_name("text");
     }
-    if let Some(view) = app.text_view.get().and_downcast::<gtk4::TextView>() {
+    if let Some(view) = app.text_view.get() {
         view.set_wrap_mode(gtk4::WrapMode::None);
         view_text_padding(&view);
         view_monospace(&view, false);
@@ -132,12 +128,12 @@ pub fn navigate_to_path(app: App, path: &[u8]) {
 pub fn refresh_listing_with_path(app: App, select_path: Option<&[u8]>) {
     match app.sidebar_view.get() {
         // Bookmarks live in memory: rebuild synchronously, keeping the selected item
-        SIDEBAR_VIEW_BOOKMARKS => bookmarks_refresh(app),
+        SidebarView::Bookmarks => bookmarks_refresh(app),
         // Notes live in memory & manifest: rebuild synchronously, keeping selected item
-        SIDEBAR_VIEW_NOTES => notes_refresh(app),
+        SidebarView::Notes => notes_refresh(app),
         // Remote machines live in memory & config: rebuild synchronously
-        SIDEBAR_VIEW_REMOTE => remote_refresh(app),
-        SIDEBAR_VIEW_GAMES => games_refresh(app),
+        SidebarView::Remote => remote_refresh(app),
+        SidebarView::Games => games_refresh(app),
         _ => {
             start_async_dir_scan(
                 app,
@@ -148,7 +144,7 @@ pub fn refresh_listing_with_path(app: App, select_path: Option<&[u8]>) {
                 false,
                 false,
             );
-            app_emit(app, APP_EVENT_CHROME_CHANGED);
+            app_emit(app, AppEvent::ChromeChanged);
         }
     }
 }
@@ -161,9 +157,9 @@ pub fn reveal_path_in_tree(app: App, path: &[u8]) {
     }
     if let Some(left) = app.left_vbox.get().filter(|w| !w.get_visible()) {
         left.set_visible(true);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
-    explorer_set_view(app, SIDEBAR_VIEW_FILES);
+    explorer_set_view(app, SidebarView::Files);
     let base = app.base_dir.get().unwrap_or_default();
     let base = base.as_slice();
     let n = base.len();
@@ -181,7 +177,7 @@ pub fn reveal_path_in_tree(app: App, path: &[u8]) {
     }
     // Unlike a plain refresh, the revealed entry is previewed
     start_async_dir_scan(app, base, Some(path), None, false, true, false);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Drop the directory and git scans in progress (their rows are being put
@@ -196,7 +192,7 @@ pub fn cancel_listing_scans(app: App) {
 /// the directory changed, keeping the selection (rows restored by a
 /// workspace switch)
 pub fn check_listing(app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_FILES || !app.base_dir.is_set() {
+    if app.sidebar_view.get() != SidebarView::Files || !app.base_dir.is_set() {
         return;
     }
     start_async_dir_scan(app, &app.base_dir.get().unwrap_or_default(), None, None, true, false, false);
@@ -216,25 +212,25 @@ pub fn toggle_hidden_files(app: App) {
 
 /// Cycle sort mode: name -> date -> size -> extension
 pub fn cycle_sort_mode(app: App) {
-    app.sort_mode.set((app.sort_mode.get() + 1) % SORT_COUNT);
+    app.sort_mode.set(app.sort_mode.get().next());
     refresh_listing(app);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::StatusChanged);
 }
 
 pub fn toggle_bookmarks_view(app: App) {
-    toggle_sidebar_view(app, SIDEBAR_VIEW_BOOKMARKS);
+    toggle_sidebar_view(app, SidebarView::Bookmarks);
 }
 
 pub fn toggle_notes_view(app: App) {
-    toggle_sidebar_view(app, SIDEBAR_VIEW_NOTES);
+    toggle_sidebar_view(app, SidebarView::Notes);
 }
 
 pub fn toggle_remote_view(app: App) {
-    toggle_sidebar_view(app, SIDEBAR_VIEW_REMOTE);
+    toggle_sidebar_view(app, SidebarView::Remote);
 }
 
 pub fn toggle_games_view(app: App) {
-    toggle_sidebar_view(app, SIDEBAR_VIEW_GAMES);
+    toggle_sidebar_view(app, SidebarView::Games);
 }
 
 /// Enter / double-click on a list entry: toggle directory expand/collapse
@@ -247,9 +243,9 @@ pub fn activate_selected_entry(app: App) {
         notes_activate_selected(app);
     } else if type_is(&row, &["bookmark", "bm_folder"]) {
         bookmarks_activate_selected(app);
-    } else if row.is("remote") || view == SIDEBAR_VIEW_REMOTE {
+    } else if row.is("remote") || view == SidebarView::Remote {
         remote_activate_selected(app);
-    } else if type_is(&row, &["game", "game_folder"]) || view == SIDEBAR_VIEW_GAMES {
+    } else if type_is(&row, &["game", "game_folder"]) || view == SidebarView::Games {
         games_activate_selected(app); // opens or closes a folder
     } else if type_is(&row, &["dir", "arc_dir"]) || archive_tree_is_archive(&row) {
         tree.toggle_expanded(&row);
@@ -266,17 +262,17 @@ pub fn activate_selected_entry(app: App) {
 fn activate_file(app: App, name: &[u8], path: &[u8]) {
     let previewed = preview_state::is_path(app, path);
     let kind = if previewed { preview_state_kind(app) } else { file_kind_of_path(path, name) };
-    if kind == FILE_KIND_VIDEO {
+    if kind == FileKind::Video {
         // A tab of its own, moved like an editor tab (Space plays it in the preview)
         video_tab_open(app, name, path);
     } else if file_kind_is_media(kind) {
         if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
             app_layout_begin(app);
             viewer.set_visible(true);
-            app_emit(app, APP_EVENT_CHROME_CHANGED);
-            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+            app_emit(app, AppEvent::ChromeChanged);
+            app_emit(app, AppEvent::LayoutRebuilt);
         }
-        if let Some(notebook) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+        if let Some(notebook) = app.notebook.get() {
             notebook.set_current_page(Some(0));
         }
     } else {
@@ -321,7 +317,7 @@ pub fn trash_selected_in_tree(app: App) {
 
 /// Shift+H / Shift+L, mouse back / forward, the top bar arrows: the folder
 /// shown steps before / after
-fn walk_history(app: App, back: bool, steps: c_uint) {
+fn walk_history(app: App, back: bool, steps: u32) {
     let dir = if steps > 1 {
         nav_history_go(app, back, steps)
     } else if back {
@@ -341,7 +337,7 @@ fn walk_history(app: App, back: bool, steps: c_uint) {
         notice(app, Some(text), false);
         return; // the view shown stays
     };
-    explorer_set_view(app, SIDEBAR_VIEW_FILES);
+    explorer_set_view(app, SidebarView::Files);
     // The entry selected when the folder was left; else, coming back to a
     // folder from one of its subfolders, that subfolder
     let base = app.base_dir.get().unwrap_or_default();
@@ -361,9 +357,9 @@ pub fn go_forward_directory(app: App) {
 }
 
 /// Several folders back / forward at once (the top bar history menu)
-pub fn go_history_directory(app: App, back: Gboolean, steps: c_uint) {
+pub fn go_history_directory(app: App, back: bool, steps: u32) {
     if steps > 0 {
-        walk_history(app, back != FALSE, steps);
+        walk_history(app, back, steps);
     }
 }
 
@@ -376,7 +372,7 @@ pub fn undo_last_file_move(app: App) {
 /// the other views
 pub fn go_to_parent_directory(app: App) {
     {
-        if explorer_set_view(app, SIDEBAR_VIEW_FILES) != FALSE {
+        if explorer_set_view(app, SidebarView::Files) {
             refresh_listing(app);
             return;
         }

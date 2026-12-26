@@ -23,10 +23,9 @@ use lookin::code::code_nav::{
     code_nav_goto_symbol, code_nav_is_code, code_nav_jump, code_nav_remember, CodeNavFoundFunc,
 };
 use lookin::core::app_types::{App, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -179,32 +178,32 @@ fn logged() -> String {
     log_str()
 }
 
-fn on_message(tab: &Tab, message: &CStr) {
+fn on_message(tab: &Tab, message: &str) {
     assert!(list_tabs(&app().editors).into_iter().any(|t| is_tab(Some(t), tab)));
     log_opened();
     log_push("message ");
-    log_rooted(message.to_str().unwrap());
+    log_rooted(message);
     log_push(";");
 }
 
 fn on_found(
     t: &Tab,
     m: Option<&lookin::code::code_index::CodeMatch>,
-    doc: Option<&CStr>,
-    root: Option<&CStr>,
+    doc: Option<&str>,
+    root: Option<&[u8]>,
     data: usize,
 ) {
     assert!(std::rc::Rc::ptr_eq(t, &tab()));
     log_push(&format!("found {} ", data as i32));
     if let Some(m) = m {
-        log_rooted(m.path.to_str().unwrap());
+        log_rooted(std::str::from_utf8(&m.path).unwrap());
         let s = &m.symbol;
-        log_push(&format!(":{} {} decl {}", s.line, s.name.to_str().unwrap(), s.declaration as i32));
+        log_push(&format!(":{} {} decl {}", s.line, s.name.as_str(), s.declaration as i32));
     } else {
         log_push("nothing");
     }
-    log_push(&format!(" doc {} root ", doc.map_or("-", |d| d.to_str().unwrap())));
-    log_rooted(root.map_or("(null)", |r| r.to_str().unwrap()));
+    log_push(&format!(" doc {} root ", doc.map_or("-", |d| d)));
+    log_rooted(root.map_or("(null)", |r| std::str::from_utf8(r).unwrap()));
     log_push(";");
 }
 
@@ -289,10 +288,10 @@ fn is_code() {
         code_nav_backend_label(&tab()).as_deref(),
         Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] })
     );
-    tab().mode.set(EDITOR_MODE_ORGMODE);
+    tab().mode.set(EditorMode::Orgmode);
     assert!(!is_code_of(&tab()));
     assert!(code_nav_backend_label(&tab()).is_none());
-    tab().mode.set(EDITOR_MODE_NOTEPAD);
+    tab().mode.set(EditorMode::Notepad);
     set_path(Some("run")); // no extension: the #! line
     buffer_text("echo hi\n");
     assert!(!is_code_of(&tab()));

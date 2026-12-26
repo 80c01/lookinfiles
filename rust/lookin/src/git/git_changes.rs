@@ -13,8 +13,9 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::app_emit;
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavStyle;
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::{ntr, tr};
 use crate::git::git_changes_rows::{
@@ -26,18 +27,19 @@ use crate::git::git_commit_box::{
 };
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stage::git_write_async;
-use crate::git::git_stage::{GIT_WRITE_COMMIT, GIT_WRITE_DISCARD, GIT_WRITE_STAGE, GIT_WRITE_UNSTAGE};
+use crate::git::git_stage::GitWrite;
+use crate::git::git_worktree::ChangeGroup;
+use crate::git::git_worktree::GIT_CHANGE_GROUPS;
 use crate::git::git_worktree::{
     git_change_group_title, git_change_patch, git_count_changes, git_read_changes, GitChange,
 };
-use crate::git::git_worktree::{GIT_CHANGE_GROUPS, GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 use crate::git::git_worktree_remote::{git_remote_change_patch, git_remote_count_changes, git_remote_read_changes};
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -49,12 +51,12 @@ const INVALID: u32 = gtk4::INVALID_LIST_POSITION;
 
 /// One row of the list: a group (its files below) or a changed file
 enum Item {
-    Group { group: i32, children: gio::ListStore },
+    Group { group: ChangeGroup, children: gio::ListStore },
     File(GitChange),
 }
 
 impl Item {
-    fn group(&self) -> i32 {
+    fn group(&self) -> ChangeGroup {
         match self {
             Item::Group { group, .. } => *group,
             Item::File(ch) => ch.group,
@@ -71,19 +73,15 @@ fn item_of(row: Option<glib::Object>) -> Option<glib::BoxedAnyObject> {
     row.and_downcast::<gtk4::TreeListRow>()?.item().and_downcast::<glib::BoxedAnyObject>()
 }
 
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn group_title(group: i32) -> String {
-    git_change_group_title(group).to_string_lossy().into_owned()
+fn group_title(group: ChangeGroup) -> String {
+    git_change_group_title(group).to_string()
 }
 
-fn emit(app: App, event: i32) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -95,7 +93,7 @@ fn read_changes(root: &[u8], max: u32, cancel: &gio::Cancellable) -> Option<(Vec
     }
 }
 
-fn count_changes(root: &[u8], cancel: &gio::Cancellable) -> i32 {
+fn count_changes(root: &[u8], cancel: &gio::Cancellable) -> Option<u32> {
     if vfs_is_remote(root) {
         git_remote_count_changes(root, Some(cancel))
     } else {
@@ -103,7 +101,7 @@ fn count_changes(root: &[u8], cancel: &gio::Cancellable) -> i32 {
     }
 }
 
-fn change_patch(root: &[u8], path: &[u8], group: i32) -> Option<Vec<u8>> {
+fn change_patch(root: &[u8], path: &[u8], group: ChangeGroup) -> Option<Vec<u8>> {
     if vfs_is_remote(root) {
         git_remote_change_patch(root, path, group)
     } else {
@@ -122,7 +120,7 @@ struct State {
     root: Option<Vec<u8>>,
     /// file selected (kept across reads)
     selected_path: Option<Vec<u8>>,
-    selected_group: i32,
+    selected_group: ChangeGroup,
     /// the read of the changes
     cancellable: Option<gio::Cancellable>,
     /// the patch of the selected file
@@ -241,7 +239,7 @@ impl Inner {
         for i in 0..n {
             let Some(b) = item_of(self.selection.item(i)) else { continue };
             let (file, same) = match &*item_ref(&b) {
-                Item::File(ch) => (true, ch.group == sel_group && sel_path.as_deref() == Some(ch.path.to_bytes())),
+                Item::File(ch) => (true, ch.group == sel_group && sel_path.as_deref() == Some(&ch.path)),
                 Item::Group { .. } => (false, false),
             };
             if same {
@@ -278,7 +276,7 @@ impl Inner {
     fn merge_groups(&self, items: &[glib::BoxedAnyObject]) {
         let mut pos = 0; // in groups
         let mut next = 0; // in items
-        for g in 0..GIT_CHANGE_GROUPS as i32 {
+        for g in [ChangeGroup::Staged, ChangeGroup::Unstaged, ChangeGroup::Untracked] {
             let fresh = items.get(next).filter(|f| item_ref(f).group() == g);
             let shown =
                 self.groups.item(pos).and_downcast::<glib::BoxedAnyObject>().filter(|s| item_ref(s).group() == g);
@@ -346,13 +344,13 @@ fn merge_files(group: &glib::BoxedAnyObject, fresh: &glib::BoxedAnyObject) {
 
 /// Above the patch: the file and its group, with its old name when renamed
 fn show_file_header(inner: &Inner, ch: &GitChange) {
-    let group = git_change_group_title(ch.group).to_bytes();
+    let group = git_change_group_title(ch.group).as_bytes();
     let text = match &ch.old_path {
         // TRANSLATORS: above the patch of a renamed file: old name, new name, group
         // ("Staged")
-        Some(old) => printf_strs(&tr("%s → %s  •  %s"), &[old.to_bytes(), ch.path.to_bytes(), group]),
+        Some(old) => printf_strs(&tr("%s → %s  •  %s"), &[old, &ch.path, group]),
         // TRANSLATORS: above the patch of a file: its path, its group ("Staged")
-        None => printf_strs(&tr("%s  •  %s"), &[ch.path.to_bytes(), group]),
+        None => printf_strs(&tr("%s  •  %s"), &[&ch.path, group]),
     };
     inner.header_label.set_text(&lossy(&text));
 }
@@ -363,8 +361,8 @@ fn on_patch_ready(inner: &Inner, patch: Option<Vec<u8>>) {
     }
     inner.state.borrow_mut().shown_patch = None;
     match patch {
-        None => inner.detail_buf.set_text(&tr_text("The changes of this file cannot be read.")),
-        Some(p) if p.is_empty() => inner.detail_buf.set_text(&tr_text("No change left in this file.")),
+        None => inner.detail_buf.set_text(&tr("The changes of this file cannot be read.")),
+        Some(p) if p.is_empty() => inner.detail_buf.set_text(&tr("No change left in this file.")),
         Some(p) => {
             git_diff_text_show(&inner.detail_buf, &p);
             inner.state.borrow_mut().shown_patch = Some(p);
@@ -385,14 +383,14 @@ fn on_selection_changed(inner: &Rc<Inner>) {
         Err(group) => {
             // A group: its title, and what Enter does on it
             inner.header_label.set_text(&group_title(group));
-            inner.show_detail_text(&tr_text("Enter or a click folds or unfolds the group."));
+            inner.show_detail_text(&tr("Enter or a click folds or unfolds the group."));
             return;
         }
         Ok(ch) => ch,
     };
     {
         let mut st = inner.state.borrow_mut();
-        st.selected_path = Some(ch.path.to_bytes().to_vec());
+        st.selected_path = Some(ch.path.to_vec());
         st.selected_group = ch.group;
     }
     show_file_header(inner, &ch);
@@ -400,7 +398,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     let c = gio::Cancellable::new();
     inner.state.borrow_mut().patch_cancellable = Some(c.clone());
     let weak = Rc::downgrade(inner);
-    let (path, group) = (ch.path.to_bytes().to_vec(), ch.group);
+    let (path, group) = (ch.path.to_vec(), ch.group);
     glib::MainContext::default().spawn_local(async move {
         let patch = gio::spawn_blocking(move || {
             change_patch(&root, &path, group).map(|text| git_diff_text_cut(&text, GIT_DIFF_MAX_LINES))
@@ -418,8 +416,8 @@ struct ChangesRead {
     changes: Option<Vec<GitChange>>,
     /// some were left out (GIT_CHANGES_MAX)
     more: bool,
-    /// how many changes in all (git_count_changes()), -1: unknown
-    total: i32,
+    /// how many changes in all (git_count_changes()), None: unknown
+    total: Option<u32>,
 }
 
 fn read_thread(root: &[u8], cancel: &gio::Cancellable) -> ChangesRead {
@@ -428,9 +426,9 @@ fn read_thread(root: &[u8], cancel: &gio::Cancellable) -> ChangesRead {
     let changes = read.map(|r| r.0);
     // The list is cut: the button still says how many there are
     let total = match &changes {
-        None => -1,
+        None => None,
         Some(_) if more => count_changes(root, cancel),
-        Some(changes) => changes.len() as i32,
+        Some(changes) => Some(changes.len() as u32),
     };
     ChangesRead { changes, more, total }
 }
@@ -443,7 +441,7 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
         for ch in &changes {
             counts[ch.group as usize] += 1;
         }
-        let mut files: Option<(i32, gio::ListStore)> = None;
+        let mut files: Option<(ChangeGroup, gio::ListStore)> = None;
         for ch in changes {
             if files.as_ref().is_none_or(|(g, _)| *g != ch.group) {
                 // the changes come group by group
@@ -462,21 +460,21 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
     inner.restore_folding();
     inner.block_selection(false);
 
-    let files = counts[GIT_CHANGE_STAGED as usize]
-        + counts[GIT_CHANGE_UNSTAGED as usize]
-        + counts[GIT_CHANGE_UNTRACKED as usize];
+    let files = counts[ChangeGroup::Staged as usize]
+        + counts[ChangeGroup::Unstaged as usize]
+        + counts[ChangeGroup::Untracked as usize];
     let summary = if !readable {
-        Some(tr_text("The changes of this work tree cannot be read."))
+        Some(tr("The changes of this work tree cannot be read."))
     } else if files == 0 {
-        Some(tr_text("Nothing to commit: the work tree is clean"))
+        Some(tr("Nothing to commit: the work tree is clean"))
     } else if read.more {
         Some(lossy(&printf(&tr("Only the first %u files are listed."), &[Arg::U(GIT_CHANGES_MAX)])))
     } else {
         None
     };
     inner.show_summary(summary.as_deref());
-    (inner.counted)(if read.total >= 0 { read.total as u32 } else { files });
-    git_commit_box_set_staged(&inner.commit_box, counts[GIT_CHANGE_STAGED as usize]);
+    (inner.counted)(read.total.unwrap_or(files));
+    git_commit_box_set_staged(&inner.commit_box, counts[ChangeGroup::Staged as usize]);
 
     let row = inner.row_to_select();
     if row == INVALID {
@@ -501,7 +499,7 @@ fn start_count(inner: &Rc<Inner>) {
         let count = gio::spawn_blocking(move || count_changes(&root, &cc)).await;
         // cancelled: a newer count or read, or exit
         let (Ok(count), false, Some(inner)) = (count, c.is_cancelled(), weak.upgrade()) else { return };
-        (inner.counted)(if count >= 0 { count as u32 } else { u32::MAX });
+        (inner.counted)(count.unwrap_or(u32::MAX));
     });
 }
 
@@ -511,7 +509,7 @@ fn start_read(inner: &Rc<Inner>) {
     let c = gio::Cancellable::new();
     inner.state.borrow_mut().cancellable = Some(c.clone());
     if inner.groups.n_items() == 0 {
-        inner.show_summary(Some(&tr_text("Reading the changes…")));
+        inner.show_summary(Some(&tr("Reading the changes…")));
     }
     let weak = Rc::downgrade(inner);
     glib::MainContext::default().spawn_local(async move {
@@ -558,7 +556,7 @@ fn on_activate(inner: &Inner, position: u32) {
     let Some(b) = row.item().and_downcast::<glib::BoxedAnyObject>() else { return };
     let path = match &*item_ref(&b) {
         Item::Group { .. } => None,
-        Item::File(ch) => Some((ch.status, ch.path.to_bytes().to_vec())),
+        Item::File(ch) => Some((ch.status, ch.path.to_vec())),
     };
     let Some((status, path)) = path else {
         fold(&row, None);
@@ -577,15 +575,15 @@ fn on_activate(inner: &Inner, position: u32) {
 /// names, to unstage it), or every file of a group; only from the groups op
 /// acts on (stage: unstaged and untracked; unstage: staged; discard:
 /// unstaged)
-fn add_paths(paths: &mut Vec<Vec<u8>>, b: &glib::BoxedAnyObject, op: i32) {
+fn add_paths(paths: &mut Vec<Vec<u8>>, b: &glib::BoxedAnyObject, op: GitWrite) {
     let item = item_ref(b);
     let group = item.group();
-    let takes = if op == GIT_WRITE_STAGE {
-        group != GIT_CHANGE_STAGED
-    } else if op == GIT_WRITE_UNSTAGE {
-        group == GIT_CHANGE_STAGED
+    let takes = if op == GitWrite::Stage {
+        group != ChangeGroup::Staged
+    } else if op == GitWrite::Unstage {
+        group == ChangeGroup::Staged
     } else {
-        group == GIT_CHANGE_UNSTAGED
+        group == ChangeGroup::Unstaged
     };
     if !takes {
         return;
@@ -599,9 +597,9 @@ fn add_paths(paths: &mut Vec<Vec<u8>>, b: &glib::BoxedAnyObject, op: i32) {
             }
         }
         Item::File(ch) => {
-            paths.push(ch.path.to_bytes().to_vec());
+            paths.push(ch.path.to_vec());
             if let Some(old) = &ch.old_path {
-                paths.push(old.to_bytes().to_vec());
+                paths.push(old.to_vec());
             }
         }
     }
@@ -632,10 +630,9 @@ fn confirm_discard(inner: &Inner, paths: &[Vec<u8>]) -> bool {
     };
     let window = inner.widget.root().and_downcast::<gtk4::Window>();
     let dlg = AppDialog::new(Some(&lossy(&title)), window.as_ref());
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr_text("_Discard Changes"), APP_RESPONSE_OK);
-    let text =
-        gtk4::Label::new(Some(&tr_text("The files go back to what is staged, or committed. This cannot be undone.")));
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Discard Changes"), APP_RESPONSE_OK);
+    let text = gtk4::Label::new(Some(&tr("The files go back to what is staged, or committed. This cannot be undone.")));
     text.set_wrap(true);
     text.set_xalign(0.0);
     dlg.content_area().append(&text);
@@ -646,7 +643,7 @@ fn confirm_discard(inner: &Inner, paths: &[Vec<u8>]) -> bool {
 }
 
 /// Run op on the selected file or group
-fn write_selected(inner: &Rc<Inner>, op: i32) {
+fn write_selected(inner: &Rc<Inner>, op: GitWrite) {
     let root = {
         let st = inner.state.borrow();
         match (&st.root, &st.write_cancellable) {
@@ -657,20 +654,20 @@ fn write_selected(inner: &Rc<Inner>, op: i32) {
     let Some(b) = item_of(inner.selection.selected_item()) else { return };
     let mut paths = Vec::new();
     add_paths(&mut paths, &b, op);
-    let untracked = item_ref(&b).group() == GIT_CHANGE_UNTRACKED;
+    let untracked = item_ref(&b).group() == ChangeGroup::Untracked;
     if paths.is_empty() {
-        inner.show_commit_error(Some(&if op == GIT_WRITE_STAGE {
-            tr_text("Already staged")
-        } else if op == GIT_WRITE_UNSTAGE {
-            tr_text("Not staged")
+        inner.show_commit_error(Some(&if op == GitWrite::Stage {
+            tr("Already staged")
+        } else if op == GitWrite::Unstage {
+            tr("Not staged")
         } else if untracked {
-            tr_text("Untracked files have no changes to discard: delete them instead")
+            tr("Untracked files have no changes to discard: delete them instead")
         } else {
-            tr_text("Only changes that are not staged are discarded: unstage them first")
+            tr("Only changes that are not staged are discarded: unstage them first")
         }));
         return;
     }
-    if op == GIT_WRITE_DISCARD && !confirm_discard(inner, &paths) {
+    if op == GitWrite::Discard && !confirm_discard(inner, &paths) {
         return;
     }
     let c = gio::Cancellable::new();
@@ -685,8 +682,8 @@ fn after_write(inner: &Rc<Inner>) {
     if inner.state.borrow().root.is_some() {
         start_read(inner);
     }
-    emit(inner.app, APP_EVENT_GIT_STATUS_CHANGED);
-    emit(inner.app, APP_EVENT_PREVIEW_STALE);
+    emit(inner.app, AppEvent::GitStatusChanged);
+    emit(inner.app, AppEvent::PreviewStale);
     let written = inner.written.borrow().clone();
     if let Some(written) = written {
         written();
@@ -747,16 +744,16 @@ fn on_row_menu(inner: &Rc<Inner>, gesture: &gtk4::GestureClick, li: &gtk4::ListI
     popover.set_halign(gtk4::Align::Start);
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let entries = [
-        (tr_text("Stage"), "s", GIT_WRITE_STAGE, group != GIT_CHANGE_STAGED),
-        (tr_text("Unstage"), "u", GIT_WRITE_UNSTAGE, group == GIT_CHANGE_STAGED),
-        (tr_text("Discard Changes…"), "d", GIT_WRITE_DISCARD, group == GIT_CHANGE_UNSTAGED),
-        (tr_text("Commit…"), "c", GIT_WRITE_COMMIT, true),
+        (tr("Stage"), "s", GitWrite::Stage, group != ChangeGroup::Staged),
+        (tr("Unstage"), "u", GitWrite::Unstage, group == ChangeGroup::Staged),
+        (tr("Discard Changes…"), "d", GitWrite::Discard, group == ChangeGroup::Unstaged),
+        (tr("Commit…"), "c", GitWrite::Commit, true),
     ];
     for (text, hint, op, sensitive) in entries {
         let weak = Rc::downgrade(inner);
         menu_item(&menu, &popover, &text, hint, sensitive, move || {
             let Some(inner) = weak.upgrade() else { return };
-            if op == GIT_WRITE_COMMIT {
+            if op == GitWrite::Commit {
                 git_commit_box_focus(&inner.commit_box);
             } else {
                 write_selected(&inner, op);
@@ -785,15 +782,15 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
     if mods.is_empty() {
         match keyval {
             gdk::Key::s => {
-                write_selected(inner, GIT_WRITE_STAGE);
+                write_selected(inner, GitWrite::Stage);
                 return glib::Propagation::Stop;
             }
             gdk::Key::u => {
-                write_selected(inner, GIT_WRITE_UNSTAGE);
+                write_selected(inner, GitWrite::Unstage);
                 return glib::Propagation::Stop;
             }
             gdk::Key::d | gdk::Key::Delete | gdk::Key::KP_Delete => {
-                write_selected(inner, GIT_WRITE_DISCARD);
+                write_selected(inner, GitWrite::Discard);
                 return glib::Propagation::Stop;
             }
             gdk::Key::c => {
@@ -811,7 +808,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
         dir = 1;
     }
     match nav_style(inner.app) {
-        NAV_STYLE_VIM => {
+        NavStyle::Vim => {
             if mods.is_empty() && keyval == gdk::Key::h {
                 dir = -1;
             }
@@ -819,7 +816,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
                 dir = 1;
             }
         }
-        NAV_STYLE_EMACS => {
+        NavStyle::Emacs => {
             if mods == M::CONTROL_MASK && keyval.to_lower() == gdk::Key::b {
                 dir = -1;
             }
@@ -848,7 +845,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
 
 /// The name label of a row shows group (None: a file row) and follows its
 /// count: a new read changes the files of a group in place
-fn watch_group_files(inner: &Inner, name: &gtk4::Label, group: Option<(i32, gio::ListStore)>) {
+fn watch_group_files(inner: &Inner, name: &gtk4::Label, group: Option<(ChangeGroup, gio::ListStore)>) {
     // the label's former watch (and those of labels gone)
     let old: Vec<_> = {
         let mut watches = inner.group_watches.borrow_mut();
@@ -954,7 +951,7 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
     let keys = gtk4::EventControllerKey::new();
     list.add_controller(keys.clone());
     list.set_widget_name("git-changes");
-    list.set_tooltip_text(Some(&tr_text(
+    list.set_tooltip_text(Some(&tr(
         "Enter: preview the file, fold or unfold the group; s: stage, u: unstage, d: discard changes, c: commit",
     )));
     focus_route::attach_list(app, &list, &selection);
@@ -1049,7 +1046,7 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
                 shown_patch: None,
                 root: None,
                 selected_path: None,
-                selected_group: GIT_CHANGE_STAGED,
+                selected_group: ChangeGroup::Staged,
                 cancellable: None,
                 patch_cancellable: None,
                 count_cancellable: None,

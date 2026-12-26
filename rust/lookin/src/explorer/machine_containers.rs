@@ -6,11 +6,14 @@
 //! or after an action; starting, stopping, restarting a container and a
 //! terminal in it (`docker exec -it`, through ssh on a remote machine).
 
-use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
-use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container};
+use crate::core::containers::ContainerAction;
+use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container, Engine};
 use crate::core::ssh_session::ssh_session_argv;
 use crate::core::vfs::vfs_exec_bytes;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::remote_store::{machine_copy, RemoteMachine};
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_tree};
@@ -22,19 +25,14 @@ use gtk4::gio;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
-pub const CONTAINERS_ROW: &CStr = c"containers";
+pub const CONTAINERS_ROW: &str = "containers";
 const GROUP: &str = "containers";
 const CONTAINER: &str = "container";
 const HINT: &str = "container_hint";
 const LOCAL_MACHINE: &str = "local_machine";
-/// CONTAINER_ENGINE_COUNT, CONTAINER_START / STOP / RESTART,
-/// CONTAINERS_MISSING (containers.rs)
-const ENGINE_COUNT: c_int = 2;
-use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
-use crate::core::containers::{CONTAINERS_MISSING, CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
+use crate::core::containers::CONTAINERS_MISSING;
 use crate::core::ssh_session::{SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 
 /// What is known of one engine on one machine
@@ -62,16 +60,16 @@ thread_local! {
     static COLLAPSED: RefCell<HashSet<Vec<u8>>> = RefCell::new(HashSet::new());
 }
 
-fn state_key(machine: &[u8], engine: c_int) -> Vec<u8> {
+fn state_key(machine: &[u8], engine: Engine) -> Vec<u8> {
     let mut k = machine.to_vec();
     k.push(b'/');
-    k.extend_from_slice(engine_program(engine).to_bytes());
+    k.extend_from_slice(engine_program(engine).as_bytes());
     k
 }
 
 /// f on the state of engine on machine (created empty); f calls nothing
 /// out of this module
-fn with_state<R>(machine: &[u8], engine: c_int, f: impl FnOnce(&mut EngineState) -> R) -> R {
+fn with_state<R>(machine: &[u8], engine: Engine, f: impl FnOnce(&mut EngineState) -> R) -> R {
     let key = state_key(machine, engine);
     STATES.with_borrow_mut(|states| f(states.entry(key).or_default()))
 }
@@ -94,8 +92,8 @@ pub fn machine_containers_forget(id: Option<&[u8]>) {
 
 fn redraw() {
     let Some(app) = APP.get() else { return };
-    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-        app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if explorer_view(app) == SidebarView::Remote {
+        app_emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
     }
 }
 
@@ -111,7 +109,7 @@ enum Run {
 #[derive(Default)]
 struct Answer {
     ran: bool,
-    status: c_int,
+    status: i32,
     output: Vec<u8>,
     error: Option<Vec<u8>>,
 }
@@ -176,7 +174,7 @@ fn job_machine(machine: &[u8]) -> Option<RemoteMachine> {
     machine_copy(APP.get()?, machine).filter(|m| m.is_connected)
 }
 
-fn on_listed(machine: Vec<u8>, engine: c_int, a: Answer) {
+fn on_listed(machine: Vec<u8>, engine: Engine, a: Answer) {
     if !machine.is_empty() && job_machine(&machine).is_none() {
         with_state(&machine, engine, |s| s.loading = false);
         return; // disconnected meanwhile
@@ -216,7 +214,7 @@ fn maybe_list(machine: &[u8], rm: Option<&RemoteMachine>) {
     if rm.is_some_and(|m| !m.is_connected || m.mount_point_bytes().is_none()) {
         return;
     }
-    for e in 0..ENGINE_COUNT {
+    for e in Engine::ALL {
         let start = with_state(machine, e, |s| {
             let start = !s.listed && !s.loading;
             s.loading |= start;
@@ -237,16 +235,16 @@ fn maybe_list(machine: &[u8], rm: Option<&RemoteMachine>) {
 // ---- Rows ---------------------------------------------------------------
 
 fn append_container_row(parent: &RowObj, c: &Container) {
-    let Some(row) = parent.append(CONTAINER, c.name.to_bytes(), c.name.to_bytes(), c.id.to_bytes()) else { return };
+    let Some(row) = parent.append(CONTAINER, c.name.as_bytes(), c.name.as_bytes(), c.id.as_bytes()) else { return };
     let running = c.running;
     row.set_glyph(if running { &b"container-running"[..] } else { b"container" });
     let state = if running { ctr("container", "running") } else { ctr("container", "stopped") };
-    let mut text = c.image.to_bytes().to_vec();
+    let mut text = c.image.as_bytes().to_vec();
     text.extend_from_slice(" \u{b7} ".as_bytes());
     text.extend_from_slice(state.as_bytes());
     let mut badge = format!(
         "<span foreground=\"{}\">",
-        palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int).as_str()
+        palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as i32).as_str()
     )
     .into_bytes();
     badge.extend_from_slice(&g::markup_escape(&text));
@@ -266,13 +264,13 @@ pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&Rem
     if expanded {
         maybe_list(&machine, rm);
     }
-    for engine in 0..ENGINE_COUNT {
+    for engine in Engine::ALL {
         let (list, error) = with_state(&machine, engine, |s| (s.list.clone(), s.error.clone()));
         if list.is_none() && error.is_none() {
             continue; // not listed yet, or not installed
         }
-        let name = engine_name(engine).to_bytes();
-        let program = engine_program(engine).to_bytes();
+        let name = engine_name(engine).as_bytes();
+        let program = engine_program(engine).as_bytes();
         let Some(group) = machine_row.append_container(GROUP, name, name, program) else { continue };
         group.set_glyph(b"container");
         if let Some(error) = &error {
@@ -283,7 +281,7 @@ pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&Rem
         let list = list.unwrap_or_default();
         group.set_badge(format!(
             "<span foreground=\"{}\">{}</span>",
-            palette_color(PAL_FG_FAINT as c_int).as_str(),
+            palette_color(PAL_FG_FAINT as i32).as_str(),
             list.len()
         ));
         if list.is_empty() {
@@ -415,7 +413,7 @@ pub fn machine_containers_selected_machine_row(app: App) -> Option<RowObj> {
 /// id (None for the local one)
 struct Selected {
     c: Container,
-    engine: c_int,
+    engine: Engine,
     machine: Vec<u8>,
 }
 
@@ -426,10 +424,7 @@ fn selected_full(app: App) -> Option<Selected> {
     if !row.is(CONTAINER) {
         return None;
     }
-    let e = engine_from_program(&group.path_bytes());
-    if e < 0 {
-        return None;
-    }
+    let e = engine_from_program(&group.path_bytes())?;
     let key = machine_key(&mrow);
     let list = with_state(&key, e, |s| s.list.clone())?;
     let c = containers::find(&list, &row.path_bytes())?.clone();
@@ -439,7 +434,7 @@ fn selected_full(app: App) -> Option<Selected> {
 /// The selected container, None for another row, with its engine
 /// ("Docker" or "Podman") and the name of its remote machine (None for the
 /// local one)
-pub fn machine_containers_selected(app: App) -> Option<(Container, &'static CStr, Option<Vec<u8>>)> {
+pub fn machine_containers_selected(app: App) -> Option<(Container, &'static str, Option<Vec<u8>>)> {
     let sel = selected_full(app)?;
     let machine = if sel.machine.is_empty() { None } else { machine_copy(app, &sel.machine).map(|m| m.display_name()) };
     Some((sel.c, engine_name(sel.engine), machine))
@@ -450,35 +445,35 @@ pub fn machine_containers_terminal_selected(app: App) {
     let Some(sel) = selected_full(app) else { return };
     let c = &sel.c;
     if !c.running {
-        notice(app, &g::printf_s(&tr("%s is stopped: start it first (c)"), c.name.to_bytes()));
+        notice(app, &g::printf_s(&tr("%s is stopped: start it first (c)"), c.name.as_bytes()));
         return;
     }
     if sel.machine.is_empty() {
-        terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.to_bytes()), None);
+        terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.as_bytes()), None);
         return;
     }
     let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
     // ssh -t to the machine, docker exec -it there (never through the
     // master connection, as the machine's own terminals)
     let mut argv = ssh_argv(&rm, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
-    argv.push(containers::shell_command(sel.engine, c.id.to_bytes()));
+    argv.push(containers::shell_command(sel.engine, c.id.as_bytes()));
     terminal_open_command(app, &argv, None);
 }
 
 /// ssh_session_argv() of the machine
-fn ssh_argv(rm: &RemoteMachine, flags: c_int) -> Vec<Vec<u8>> {
+fn ssh_argv(rm: &RemoteMachine, flags: i32) -> Vec<Vec<u8>> {
     ssh_session_argv(&rm.target(), flags)
 }
 
-fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int, a: Answer) {
+fn on_action_done(machine: Vec<u8>, engine: Engine, name: Vec<u8>, action: ContainerAction, a: Answer) {
     if let Some(app) = APP.get() {
         if !a.ran || a.status != 0 {
             let why = if a.ran { containers::error_text(&a.output) } else { a.error.unwrap_or_default() };
             notice(app, &g::printf_strs(&tr("%1$s: %2$s"), &[&name, &why]));
         } else {
-            let format = if action == CONTAINER_STOP {
+            let format = if action == ContainerAction::Stop {
                 ctr("container", "%s stopped")
-            } else if action == CONTAINER_RESTART {
+            } else if action == ContainerAction::Restart {
                 tr("%s restarted")
             } else {
                 tr("%s started")
@@ -495,7 +490,7 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
 }
 
 /// Start, stop or restart the selected container (menu)
-pub fn machine_containers_action_selected(app: App, action: c_int) {
+pub fn machine_containers_action_selected(app: App, action: ContainerAction) {
     let Some(sel) = selected_full(app) else { return };
     let local = sel.machine.is_empty();
     let rm = if local { None } else { machine_copy(app, &sel.machine) };
@@ -504,18 +499,18 @@ pub fn machine_containers_action_selected(app: App, action: c_int) {
     }
     let c = &sel.c;
     let job = match mount_of(rm.as_ref()) {
-        Some(mount) => Run::There { mount, command: containers::action_command(sel.engine, action, c.id.to_bytes()) },
-        None => Run::Here(containers::action_argv(sel.engine, action, c.id.to_bytes())),
+        Some(mount) => Run::There { mount, command: containers::action_command(sel.engine, action, c.id.as_bytes()) },
+        None => Run::Here(containers::action_argv(sel.engine, action, c.id.as_bytes())),
     };
-    let format = if action == CONTAINER_STOP {
+    let format = if action == ContainerAction::Stop {
         tr("Stopping %s…")
-    } else if action == CONTAINER_RESTART {
+    } else if action == ContainerAction::Restart {
         tr("Restarting %s…")
     } else {
         tr("Starting %s…")
     };
-    notice(app, &g::printf_s(&format, c.name.to_bytes()));
-    let (machine, engine, name) = (sel.machine.clone(), sel.engine, c.name.to_bytes().to_vec());
+    notice(app, &g::printf_s(&format, c.name.as_bytes()));
+    let (machine, engine, name) = (sel.machine.clone(), sel.engine, c.name.as_bytes().to_vec());
     run_job(job, move |a| on_action_done(machine, engine, name, action, a));
 }
 
@@ -523,7 +518,10 @@ pub fn machine_containers_action_selected(app: App, action: c_int) {
 /// Docker or Podman row)
 pub fn machine_containers_toggle_selected(app: App) {
     if let Some(sel) = selected_full(app) {
-        machine_containers_action_selected(app, if sel.c.running { CONTAINER_STOP } else { CONTAINER_START });
+        machine_containers_action_selected(
+            app,
+            if sel.c.running { ContainerAction::Stop } else { ContainerAction::Start },
+        );
     } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP)))
     {
         if let Some(tree) = tree_nav_tree(app) {

@@ -3,12 +3,14 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_int, CStr};
 
-/// LatexEngine
-pub const PDFLATEX: c_int = 0;
-pub const XELATEX: c_int = 1;
-pub const LUALATEX: c_int = 2;
+/// The program that builds a LaTeX document
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LatexEngine {
+    PdfLatex,
+    XeLatex,
+    LuaLatex,
+}
 
 /// Magic comments are read in the first lines only
 const MAGIC_LINES: usize = 20;
@@ -119,29 +121,29 @@ fn uses_package(t: &[u8], package: &[u8]) -> bool {
     false
 }
 
-pub fn engine(text: Option<&[u8]>) -> c_int {
+pub fn engine(text: Option<&[u8]>) -> LatexEngine {
     let program = text.and_then(|t| magic_value(t, b"program").or_else(|| magic_value(t, b"TS-program")));
     if let Some(p) = program {
         let p = p.to_ascii_lowercase();
         let has = |s: &[u8]| p.windows(s.len()).any(|w| w == s);
         return if has(b"xe") {
-            XELATEX
+            LatexEngine::XeLatex
         } else if has(b"lua") {
-            LUALATEX
+            LatexEngine::LuaLatex
         } else {
-            PDFLATEX
+            LatexEngine::PdfLatex
         };
     }
-    let Some(text) = text else { return PDFLATEX };
+    let Some(text) = text else { return LatexEngine::PdfLatex };
     let t = uncommented(text);
     if ["luacode", "luatexbase", "luaotfload"].iter().any(|p| uses_package(&t, p.as_bytes()))
         || uses_command(&t, b"\\directlua")
     {
-        LUALATEX
+        LatexEngine::LuaLatex
     } else if ["fontspec", "unicode-math", "polyglossia", "xeCJK"].iter().any(|p| uses_package(&t, p.as_bytes())) {
-        XELATEX
+        LatexEngine::XeLatex
     } else {
-        PDFLATEX
+        LatexEngine::PdfLatex
     }
 }
 
@@ -195,31 +197,31 @@ pub fn latex_root_is_main(text: &[u8]) -> bool {
 }
 
 /// The engine (PDFLATEX...) text asks for
-pub fn latex_root_engine(text: &[u8]) -> c_int {
+pub fn latex_root_engine(text: &[u8]) -> LatexEngine {
     engine(Some(text))
 }
 
 /// The program of an engine
-pub fn latex_root_engine_name(engine: c_int) -> &'static CStr {
+pub fn latex_root_engine_name(engine: LatexEngine) -> &'static str {
     match engine {
-        XELATEX => c"xelatex",
-        LUALATEX => c"lualatex",
-        _ => c"pdflatex",
+        LatexEngine::XeLatex => "xelatex",
+        LatexEngine::LuaLatex => "lualatex",
+        _ => "pdflatex",
     }
 }
 
 /// The main document of a chapter among candidates (name, text, stem of
 /// the chapter): the one that includes it, else the only one, else
 /// main.tex; -1 when none fits
-pub fn latex_root_choose(candidates: &[(&[u8], &[u8], &[u8])]) -> c_int {
+pub fn latex_root_choose(candidates: &[(&[u8], &[u8], &[u8])]) -> i32 {
     let (mut including, mut main_tex) = (-1, -1);
     for (i, &(name, text, stem)) in candidates.iter().enumerate() {
         let t = uncommented(text);
         if including < 0 && includes(&t, stem) {
-            including = i as c_int;
+            including = i as i32;
         }
         if main_tex < 0 && glib::basename(name) == b"main.tex" {
-            main_tex = i as c_int;
+            main_tex = i as i32;
         }
     }
     if including >= 0 {

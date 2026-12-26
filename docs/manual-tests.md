@@ -26,11 +26,11 @@ The Windows-only code (`*_windows.rs`, WebView2) is compiled by the
 - [ ] The System Monitor shows figures that move.
 - [ ] Drag a tab to another panel, then with `Shift` held.
 
-## 2. Windows, branch `ssh-safe`, before its merge
+## 2. The safe libssh modules, on Windows
 
-The steps are in [remote-todo.md](remote-todo.md#to-test-on-windows-then-merge).
-`ssh-safe` holds `main` as of 2026-12-25, so section 1 can be done with it at
-the same time.
+Merged on 2026-12-26 before these steps were done: the link, its channels and
+the relay are rewritten, and libssh is the default transport on Windows. The
+steps are in [remote-todo.md](remote-todo.md#to-test-on-windows).
 
 - [ ] The six steps on Windows.
 - [ ] The same steps on Linux with `LOOKINFILES_SSH_LIBSSH=1`.

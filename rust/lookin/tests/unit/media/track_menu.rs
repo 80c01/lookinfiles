@@ -15,9 +15,8 @@ use crate::support::media_test_files::{media_test_init, media_test_make, MediaTe
 use crate::support::{poll, setenv, skip, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, MenuButton};
-use lookin::media::media_player::{
-    media_player_get_track, media_player_new, media_player_set_track, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
-};
+use lookin::media::media_player::MediaTrack;
+use lookin::media::media_player::{media_player_get_track, media_player_new, media_player_set_track};
 use lookin::media::track_menu::track_menu_new;
 
 pub const SUITE: Suite = Suite {
@@ -108,7 +107,7 @@ fn movie() {
     spin(50);
     click(&items[0]);
     spin(50);
-    assert_eq!(media_player_get_track(&stream, MEDIA_TRACK_SUBTITLE), -1);
+    assert_eq!(media_player_get_track(&stream, MediaTrack::Subtitle), None);
     poll_label(subs, "Subtitles: Off");
     assert!(!visible(subs.popover().unwrap()));
     let items = items_of(subs);
@@ -119,11 +118,11 @@ fn movie() {
     assert!(has_class(&items[0], "menu-item-current"));
     assert_eq!(items[1].label().as_deref(), Some("French - Commentary"));
     click(&items[1]);
-    assert_eq!(media_player_get_track(&stream, MEDIA_TRACK_AUDIO), 1);
+    assert_eq!(media_player_get_track(&stream, MediaTrack::Audio), Some(1));
     poll_label(audio, "Audio: French - Commentary");
     // A change made elsewhere followed
     stream.play();
-    media_player_set_track(&stream, MEDIA_TRACK_AUDIO, 0);
+    media_player_set_track(&stream, MediaTrack::Audio, 0);
     poll_label(audio, "Audio: English - Main");
     stream.pause();
     // One audio track, no subtitles: nothing to choose

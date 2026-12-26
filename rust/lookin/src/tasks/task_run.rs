@@ -12,6 +12,7 @@
 
 use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
+use crate::code::lsp_protocol::Severity;
 use crate::core::app_events;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
@@ -19,11 +20,12 @@ use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_
 use crate::editor::editor_save::editor_save_files;
 use crate::gettext::{ntr, tr};
 use crate::glib::{
-    basename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes, path_is_absolute, printf_s,
-    printf_strs, printf_su,
+    basename, canonicalize_filename, dirname, make_valid, path_from_bytes, path_is_absolute, printf_s, printf_strs,
+    printf_su,
 };
 use crate::latex::latex_build::latex_build_show_built;
 use crate::latex::latex_log;
+use crate::latex::latex_log::LatexMessageKind;
 use crate::tasks::task_choice::{task_choice_load, task_choice_path, task_choice_save};
 use crate::tasks::task_def::{task_def_equal, TaskDef};
 use crate::tasks::task_detect::{task_detect, task_detect_project_dir};
@@ -32,23 +34,21 @@ use crate::tasks::task_page::{
     task_page_add_message, task_page_append_output, task_page_begin, task_page_finish, task_page_present,
     task_page_set_actions,
 };
-use crate::tasks::task_parse::{clean_line, Message, TaskParser, MSG_ERROR, MSG_NOTE, MSG_WARNING};
+use crate::tasks::task_parse::MessageKind;
+use crate::tasks::task_parse::{clean_line, Message, TaskParser};
 use crate::tasks::task_picker::task_picker_show;
 use crate::tasks::task_remote::{TaskRemote, TaskRemoteEvent};
-use crate::widgets::focus_route::{self, FOCUS_AREA_EDITOR};
+use crate::widgets::focus_route::{self};
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use std::time::Duration;
 
 #[path = "task_run_find.rs"]
 mod find;
 pub use find::{task_run_again, task_run_build_then, task_run_choose, task_run_free, task_run_latex_saved};
-
-type Gboolean = glib::ffi::gboolean;
 
 /// Output read at a time
 const READ_BYTES: usize = 65536;
@@ -59,16 +59,16 @@ const STOP_GRACE_MS: u64 = 3000;
 /// Log of a LaTeX document read at most
 const LOG_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
-use crate::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_INFO, LSP_SEVERITY_WARNING};
-use crate::latex::latex_log::{LATEX_MSG_BADBOX, LATEX_MSG_ERROR, LATEX_MSG_WARNING};
+/// How the run of a task ended
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TaskOutcome {
+    NoTask,
+    Ok,
+    Failed,
+}
 
-/// TaskRunResult
-pub const TASK_RUN_NO_TASK: c_int = 0;
-pub const TASK_RUN_OK: c_int = 1;
-pub const TASK_RUN_FAILED: c_int = 2;
-
-/// Told how a build asked by task_run_build_then() went (TASK_RUN_*)
-type TaskRunDone = Box<dyn FnOnce(c_int)>;
+/// Told how a build asked by task_run_build_then() went
+type TaskRunDone = Box<dyn FnOnce(TaskOutcome)>;
 
 /// A task run, held by the state while it is the current one and by the
 /// calls under way (reads, the wait for its end, the remote machine's calls)
@@ -96,7 +96,7 @@ struct Run {
     /// once exited
     success: Cell<bool>,
     /// once exited: -1 when unknown
-    exit_status: Cell<c_int>,
+    exit_status: Cell<i32>,
     /// by the user
     stopped: Cell<bool>,
     /// a LaTeX document saved: the Build tab stays behind
@@ -173,7 +173,7 @@ fn notice(app: App, text: &[u8]) {
 }
 
 /// Tell the one waiting for r (task_run_build_then()), once
-fn tell_then(r: &Run, result: c_int) {
+fn tell_then(r: &Run, result: TaskOutcome) {
     let then = r.then.take();
     if let Some(then) = then {
         then(result);
@@ -181,7 +181,7 @@ fn tell_then(r: &Run, result: c_int) {
 }
 
 /// Tell the one waiting for a run that did not start
-fn tell_pending(app: App, result: c_int) {
+fn tell_pending(app: App, result: TaskOutcome) {
     if !has_state(app) {
         return;
     }
@@ -211,11 +211,11 @@ fn page_output(page: Option<&Widget>, text: &[u8]) {
 fn page_finish(
     page: Option<&Widget>,
     success: bool,
-    status: c_int,
+    status: i32,
     stopped: bool,
     usec: i64,
-    errors: c_uint,
-    warnings: c_uint,
+    errors: u32,
+    warnings: u32,
 ) {
     if let Some(page) = page {
         task_page_finish(page, success, status, stopped, usec, errors, warnings);
@@ -230,7 +230,7 @@ fn page_present(page: Option<&Widget>) {
 
 /// The Build page emptied for def, shown in front when front
 fn page_begin(app: App, def: &TaskDef, front: bool) -> Option<Widget> {
-    task_page_begin(app, Some(def.label.to_bytes()), def.dir.to_bytes(), front)
+    task_page_begin(app, Some(&def.label), &def.dir, front)
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +275,7 @@ fn message_here(r: &Run, m: &Message) -> Message {
     let (Some(remote), Some(file)) = (remote.as_ref(), m.file.as_deref()) else { return m.clone() };
     let mut out = Message { file: remote.local_path(file), ..m.clone() };
     if out.file.is_none() {
-        let mut text = cstring(file).into_bytes();
+        let mut text = file.to_vec();
         if m.line > 0 {
             text.extend_from_slice(format!(":{}", m.line).as_bytes());
         }
@@ -332,8 +332,8 @@ fn take_line(r: &Run, line: &[u8], shown: &mut Vec<u8>) {
 fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
     let mut entries = Vec::new();
     let def = &r.def;
-    let program = if def.shell { &b"sh"[..] } else { def.argv.first().map_or(&b""[..], |a| a.to_bytes()) };
-    let source = cstring(basename(program));
+    let program = if def.shell { &b"sh"[..] } else { def.argv.first().map_or(&b""[..], |a| a) };
+    let source = crate::glib::lossy(basename(program));
     for msg in msgs {
         let here = if local { None } else { Some(message_here(r, msg)) };
         let m = here.as_ref().unwrap_or(msg);
@@ -346,20 +346,20 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
             end_line: line,
             end_column: column,
             severity: match m.kind {
-                MSG_ERROR => LSP_SEVERITY_ERROR,
-                MSG_WARNING => LSP_SEVERITY_WARNING,
-                _ => LSP_SEVERITY_INFO,
+                MessageKind::Error => Severity::Error,
+                MessageKind::Warning => Severity::Warning,
+                _ => Severity::Info,
             },
-            message: cstring(&m.text),
+            message: crate::glib::lossy(&m.text),
             source: Some(source.clone()),
         };
-        entries.push(CodeDiagEntry { path: cstring(file), diag });
+        entries.push(CodeDiagEntry { path: file.to_vec(), diag });
     }
     code_diag_set_task(r.app, &entries);
 }
 
-fn count_kind(msgs: &[Message], kind: c_int) -> c_uint {
-    msgs.iter().filter(|m| m.kind == kind).count() as c_uint
+fn count_kind(msgs: &[Message], kind: MessageKind) -> u32 {
+    msgs.iter().filter(|m| m.kind == kind).count() as u32
 }
 
 fn finish_run(r: &Rc<Run>) {
@@ -380,8 +380,8 @@ fn finish_run(r: &Rc<Run>) {
     let stopped = r.stopped.get();
     let success = !stopped && r.success.get();
     let status = if !stopped { r.exit_status.get() } else { -1 };
-    let mut errors = count_kind(&msgs, MSG_ERROR);
-    let warnings = count_kind(&msgs, MSG_WARNING);
+    let mut errors = count_kind(&msgs, MessageKind::Error);
+    let warnings = count_kind(&msgs, MessageKind::Warning);
     // A failure with no message: its last line says why
     let last_line = r.last_line.borrow().clone();
     if let Some(last) = last_line.filter(|_| !success && !stopped && errors == 0) {
@@ -402,7 +402,7 @@ fn finish_run(r: &Rc<Run>) {
         }
     }
 
-    let label = def.label.to_bytes();
+    let label = &def.label;
     let msg = if stopped {
         printf_s(&tr("%s stopped"), label)
     } else if errors > 0 && !success {
@@ -423,7 +423,7 @@ fn finish_run(r: &Rc<Run>) {
         printf_s(&tr("%s done"), label)
     };
     notice(app, &msg);
-    let result = if success { TASK_RUN_OK } else { TASK_RUN_FAILED };
+    let result = if success { TaskOutcome::Ok } else { TaskOutcome::Failed };
     let current = {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();
@@ -446,7 +446,7 @@ fn read_log(root: &[u8]) -> (Vec<latex_log::Message>, Option<Vec<u8>>) {
         msgs = latex_log::parse(&make_valid(&log));
     }
     let pdf = task_latex_output(root, b".pdf");
-    let regular = vfs_file_test(&pdf, glib::ffi::G_FILE_TEST_IS_REGULAR as c_int);
+    let regular = vfs_file_test(&pdf, glib::ffi::G_FILE_TEST_IS_REGULAR as i32);
     (msgs, regular.then_some(pdf))
 }
 
@@ -459,11 +459,11 @@ fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Opti
     let remote = r.remote.borrow();
     let mut latex_msgs = Vec::new();
     // Errors first, then warnings and bad boxes, each in log order
-    for k in LATEX_MSG_ERROR..=LATEX_MSG_BADBOX {
+    for k in [LatexMessageKind::Error, LatexMessageKind::Warning, LatexMessageKind::Badbox] {
         for lm in log.iter().filter(|m| m.kind == k) {
-            let lm_file = lm.file.as_deref().map(|f| cstring(f).into_bytes());
-            let mut text = cstring(&lm.text).into_bytes();
-            if let Some(context) = lm.context.as_deref().map(|c| cstring(c).into_bytes()).filter(|c| !c.is_empty()) {
+            let lm_file = lm.file.as_deref().map(|f| f.to_vec());
+            let mut text = lm.text.clone();
+            if let Some(context) = lm.context.as_deref().map(|c| c.to_vec()).filter(|c| !c.is_empty()) {
                 text.extend_from_slice(" — ".as_bytes());
                 text.extend_from_slice(&context);
             }
@@ -482,9 +482,9 @@ fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Opti
             }
             latex_msgs.push(Message {
                 kind: match lm.kind {
-                    LATEX_MSG_ERROR => MSG_ERROR,
-                    LATEX_MSG_WARNING => MSG_WARNING,
-                    _ => MSG_NOTE,
+                    LatexMessageKind::Error => MessageKind::Error,
+                    LatexMessageKind::Warning => MessageKind::Warning,
+                    _ => MessageKind::Note,
                 },
                 line: lm.line,
                 text,
@@ -506,7 +506,7 @@ fn maybe_finish(r: &Rc<Run>) {
     }
     if let Some(root) = r.def.tex_root.as_ref().filter(|_| !r.stopped.get() && !r.log_read.get()) {
         // Its messages are in the .log (warnings, bad boxes too), read in a worker
-        let root = root.to_bytes().to_vec();
+        let root = root.clone();
         let worker_root = root.clone();
         let handle = gio::spawn_blocking(move || read_log(&worker_root));
         let r = r.clone();
@@ -593,11 +593,6 @@ fn on_exited(r: Rc<Run>) {
     maybe_finish(&r);
 }
 
-/// The editor tabs of the application
-fn editor_tabs(app: App) -> Vec<Tab> {
-    app.editors.borrow().clone()
-}
-
 /// tab edits a file under dir and is not saved
 fn unsaved_tab_under(tab: &Tab, dir: &[u8]) -> bool {
     if tab.is_buffer.get() || !tab.buffer.get().is_some_and(|b| b.is_modified()) {
@@ -608,12 +603,12 @@ fn unsaved_tab_under(tab: &Tab, dir: &[u8]) -> bool {
 }
 
 /// Unsaved editor tabs of files under dir
-fn unsaved_under(app: App, dir: &[u8]) -> c_uint {
-    editor_tabs(app).into_iter().filter(|t| unsaved_tab_under(t, dir)).count() as c_uint
+fn unsaved_under(editors: &RefCell<Vec<Tab>>, dir: &[u8]) -> u32 {
+    editors.borrow().clone().into_iter().filter(|t| unsaved_tab_under(t, dir)).count() as u32
 }
 
 /// Save the edited tabs of files under dir; returns how many were saved
-fn save_under(app: App, dir: &[u8]) -> c_uint {
+fn save_under(app: App, dir: &[u8]) -> u32 {
     editor_save_files(app, |t| unsaved_tab_under(t, dir))
 }
 
@@ -621,7 +616,7 @@ fn save_under(app: App, dir: &[u8]) -> c_uint {
 fn drop_current(app: App, quiet: bool) {
     let Some(r) = run_state(app).borrow_mut().current.take() else { return };
     r.dead.set(true);
-    tell_then(&r, TASK_RUN_FAILED);
+    tell_then(&r, TaskOutcome::Failed);
     signal_run(&r, true);
     r.cancellable.cancel();
     let remote = r.remote.take();
@@ -635,14 +630,14 @@ fn drop_current(app: App, quiet: bool) {
 fn new_parser(def: &TaskDef, dir: Option<&[u8]>) -> TaskParser {
     let mut parser = TaskParser::new(dir);
     if let Some(matcher) = &def.matcher {
-        parser.add_matcher(matcher.to_bytes()); // checked when read
+        parser.add_matcher(matcher); // checked when read
     }
     parser
 }
 
 /// A run that did not start: its page says why
 fn not_started(page: Option<Widget>, why: &[u8]) {
-    let m = Message { text: cstring(why).into_bytes(), ..Message::default() };
+    let m = Message { text: why.to_vec(), ..Message::default() };
     page_add_message(page.as_ref(), &m);
     page_finish(page.as_ref(), false, -1, false, 0, 1, 0);
 }
@@ -655,7 +650,7 @@ fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
         input: RefCell::new(None),
         remote: RefCell::new(None),
         cancellable: gio::Cancellable::new(),
-        parser: RefCell::new(new_parser(def, Some(def.dir.to_bytes()))),
+        parser: RefCell::new(new_parser(def, Some(&def.dir))),
         page,
         partial: RefCell::new(Vec::new()),
         last_line: RefCell::new(None),
@@ -677,7 +672,7 @@ fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
 
 /// def run here (page: its Build page), or None when it did not start
 fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>> {
-    let argv0 = def.argv.first().map_or(&b""[..], |a| a.to_bytes());
+    let argv0 = def.argv.first().map_or(&b""[..], |a| a);
     let Some(program) = (!argv0.is_empty()).then(|| glib::find_program_in_path(path_from_bytes(argv0))).flatten()
     else {
         let msg = printf_s(&tr("%s: program not found (install it or add it to PATH)"), argv0);
@@ -687,14 +682,14 @@ fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>>
     };
 
     let mut argv: Vec<std::ffi::OsString> = vec![program.into_os_string()];
-    argv.extend(def.argv.iter().skip(1).map(|a| path_from_bytes(a.to_bytes()).into_os_string()));
+    argv.extend(def.argv.iter().skip(1).map(|a| path_from_bytes(a).into_os_string()));
     let argv: Vec<&std::ffi::OsStr> = argv.iter().map(|a| a.as_os_str()).collect();
     let launcher = gio::SubprocessLauncher::new(
         gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_MERGE,
     );
-    launcher.set_cwd(path_from_bytes(def.dir.to_bytes()));
+    launcher.set_cwd(path_from_bytes(&def.dir));
     for e in &def.env {
-        let e = e.to_bytes();
+        let e = &e;
         if let Some(eq) = e.iter().position(|&c| c == b'=') {
             launcher.setenv(path_from_bytes(&e[..eq]), path_from_bytes(&e[eq + 1..]), true);
         }
@@ -709,10 +704,7 @@ fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>>
         Ok(p) => p,
         Err(error) => {
             not_started(page, error.message().as_bytes());
-            notice(
-                app,
-                &printf_strs(&tr("%1$s did not start: %2$s"), &[def.label.to_bytes(), error.message().as_bytes()]),
-            );
+            notice(app, &printf_strs(&tr("%1$s did not start: %2$s"), &[&def.label, error.message().as_bytes()]));
             return None;
         }
     };
@@ -740,7 +732,7 @@ fn on_remote(r: &Rc<Run>, event: TaskRemoteEvent<'_>) {
     }
 }
 
-fn on_remote_done(r: &Rc<Run>, status: c_int, error: Option<&[u8]>) {
+fn on_remote_done(r: &Rc<Run>, status: i32, error: Option<&[u8]>) {
     end_output(r);
     if let Some(error) = error {
         // Why it did not run, as the failure's message
@@ -774,19 +766,15 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
         st.last = Some(def.clone());
         st.last_project = Some(project.to_vec());
     }
-    let save_first = { app.settings.get().task_save_first != 0 };
+    let save_first = { app.settings.get().task_save_first };
     let saved = if !quiet && save_first { save_under(app, project) } else { 0 };
     code_diag_set_task(app, &[]); // the last task's messages are old now
 
     // A LaTeX document: its PDF in the preview comes first
     let page = page_begin(app, def, !quiet && def.tex_root.is_none());
-    let r = if vfs_is_remote(def.dir.to_bytes()) {
-        Some(start_remote(app, def, page))
-    } else {
-        start_local(app, def, page)
-    };
+    let r = if vfs_is_remote(&def.dir) { Some(start_remote(app, def, page)) } else { start_local(app, def, page) };
     let Some(r) = r else {
-        tell_pending(app, TASK_RUN_FAILED);
+        tell_pending(app, TaskOutcome::Failed);
         return;
     };
     r.quiet.set(quiet);
@@ -799,8 +787,8 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
         st.current = Some(r);
     }
 
-    let unsaved = unsaved_under(app, project);
-    let label = def.label.to_bytes();
+    let unsaved = unsaved_under(&app.editors, project);
+    let label = &def.label;
     let msg = if unsaved > 0 {
         printf_su(
             &ntr("Running %1$s… (%2$u unsaved file)", "Running %1$s… (%2$u unsaved files)", unsaved as u64),
@@ -819,15 +807,15 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
     notice(app, &msg);
 }
 
-/// Ctrl+F7: stop the running task (and what it started); FALSE when none runs
-pub fn task_run_stop(app: App) -> Gboolean {
+/// Ctrl+F7: stop the running task (and what it started); false when none runs
+pub fn task_run_stop(app: App) -> bool {
     if !has_state(app) {
-        return 0;
+        return false;
     }
-    let Some(r) = run_state(app).borrow().current.clone() else { return 0 };
+    let Some(r) = run_state(app).borrow().current.clone() else { return false };
     if r.stopped.get() {
         signal_run(&r, true);
-        return 1;
+        return true;
     }
     r.stopped.set(true);
     signal_run(&r, false);
@@ -841,7 +829,7 @@ pub fn task_run_stop(app: App) -> Gboolean {
         });
         *r.kill_id.borrow_mut() = Some(id);
     }
-    1
+    true
 }
 
 /// Shift+F7 chose def among the tasks of project: kept as its choice (also

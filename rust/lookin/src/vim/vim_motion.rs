@@ -5,10 +5,9 @@
 use super::vim_text::{at_line, It};
 use crate::glib::{unichar_isalnum, unichar_ispunct, unichar_isspace, unichar_iswide};
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 /// Character class for word motions: 0 blank, 1 punctuation, 2 keyword
-pub fn char_class(c: u32, big: bool) -> c_int {
+pub fn char_class(c: u32, big: bool) -> i32 {
     if c == b' ' as u32 || c == b'\t' as u32 || c == 0 || c == b'\n' as u32 || c == b'\r' as u32 || c == 0xA0 {
         return 0;
     }
@@ -39,7 +38,7 @@ pub fn char_is_wide(c: u32) -> bool {
     unichar_iswide(c)
 }
 
-fn char_width(c: u32, vcol: c_int, tabstop: c_int) -> c_int {
+fn char_width(c: u32, vcol: i32, tabstop: i32) -> i32 {
     if c == b'\t' as u32 {
         return tabstop - (vcol % tabstop);
     }
@@ -51,7 +50,7 @@ fn char_width(c: u32, vcol: c_int, tabstop: c_int) -> c_int {
 }
 
 /// Virtual (screen) column of iter, tabs expanded with tabstop
-pub fn vcol(iter: &It, mut tabstop: c_int) -> c_int {
+pub fn vcol(iter: &It, mut tabstop: i32) -> i32 {
     if tabstop <= 0 {
         tabstop = 8;
     }
@@ -66,7 +65,7 @@ pub fn vcol(iter: &It, mut tabstop: c_int) -> c_int {
 }
 
 /// Virtual column just after the character at iter
-pub fn vcol_end(iter: &It, mut tabstop: c_int) -> c_int {
+pub fn vcol_end(iter: &It, mut tabstop: i32) -> i32 {
     if tabstop <= 0 {
         tabstop = 8;
     }
@@ -78,7 +77,7 @@ pub fn vcol_end(iter: &It, mut tabstop: c_int) -> c_int {
 }
 
 /// Move iter on its line to the character covering vcol (or the line end)
-pub fn set_vcol(iter: &mut It, vc: c_int, mut tabstop: c_int) {
+pub fn set_vcol(iter: &mut It, vc: i32, mut tabstop: i32) {
     if tabstop <= 0 {
         tabstop = 8;
     }
@@ -116,19 +115,19 @@ pub fn clamp_normal(iter: &mut It) {
     }
 }
 
-pub fn line_is_empty(buf: &gtk4::TextBuffer, line: c_int) -> bool {
+pub fn line_is_empty(buf: &gtk4::TextBuffer, line: i32) -> bool {
     at_line(buf, line).ends_line()
 }
 
 /// Only spaces / tabs
-pub fn line_is_blank(buf: &gtk4::TextBuffer, line: c_int) -> bool {
+pub fn line_is_blank(buf: &gtk4::TextBuffer, line: i32) -> bool {
     let mut it = at_line(buf, line);
     first_nonblank(&mut it);
     it.ends_line()
 }
 
 /// Width of the leading whitespace of a line, in columns
-pub fn line_indent(buf: &gtk4::TextBuffer, line: c_int, tabstop: c_int) -> c_int {
+pub fn line_indent(buf: &gtk4::TextBuffer, line: i32, tabstop: i32) -> i32 {
     let mut it = at_line(buf, line);
     first_nonblank(&mut it);
     vcol(&it, tabstop)
@@ -138,7 +137,7 @@ pub fn line_indent(buf: &gtk4::TextBuffer, line: c_int, tabstop: c_int) -> c_int
 // Words
 // ---------------------------------------------------------------------------
 
-pub(super) fn cls_at(it: &It, big: bool) -> c_int {
+pub(super) fn cls_at(it: &It, big: bool) -> i32 {
     if it.ends_line() {
         return 0;
     }
@@ -146,7 +145,7 @@ pub(super) fn cls_at(it: &It, big: bool) -> c_int {
 }
 
 /// w W (for_operator: dw / cw stop at the end of the line)
-pub fn word_forward(iter: &mut It, mut count: c_int, big: bool, for_operator: bool) -> bool {
+pub fn word_forward(iter: &mut It, mut count: i32, big: bool, for_operator: bool) -> bool {
     let mut moved = false;
     if count < 1 {
         count = 1;
@@ -190,7 +189,7 @@ pub fn word_forward(iter: &mut It, mut count: c_int, big: bool, for_operator: bo
 }
 
 /// e E
-pub fn word_end(iter: &mut It, mut count: c_int, big: bool) -> bool {
+pub fn word_end(iter: &mut It, mut count: i32, big: bool) -> bool {
     let mut moved = false;
     if count < 1 {
         count = 1;
@@ -220,7 +219,7 @@ pub fn word_end(iter: &mut It, mut count: c_int, big: bool) -> bool {
 }
 
 /// b B
-pub fn word_backward(iter: &mut It, mut count: c_int, big: bool) -> bool {
+pub fn word_backward(iter: &mut It, mut count: i32, big: bool) -> bool {
     let mut moved = false;
     if count < 1 {
         count = 1;
@@ -270,7 +269,7 @@ pub fn word_backward(iter: &mut It, mut count: c_int, big: bool) -> bool {
 }
 
 /// ge gE
-pub fn word_end_backward(iter: &mut It, mut count: c_int, big: bool) -> bool {
+pub fn word_end_backward(iter: &mut It, mut count: i32, big: bool) -> bool {
     let mut moved = false;
     if count < 1 {
         count = 1;
@@ -325,7 +324,7 @@ pub fn word_end_backward(iter: &mut It, mut count: c_int, big: bool) -> bool {
 // ---------------------------------------------------------------------------
 
 /// f F t T on the current line
-pub fn find_char(iter: &mut It, c: u32, mut count: c_int, forward: bool, till: bool, skip_adjacent: bool) -> bool {
+pub fn find_char(iter: &mut It, c: u32, mut count: i32, forward: bool, till: bool, skip_adjacent: bool) -> bool {
     if count < 1 {
         count = 1;
     }
@@ -430,7 +429,7 @@ pub fn match_pair(iter: &mut It) -> bool {
 }
 
 /// [( [{ ]) ]} : the count-th unmatched open / close bracket
-pub fn unmatched(iter: &mut It, bracket: u32, mut count: c_int) -> bool {
+pub fn unmatched(iter: &mut It, bracket: u32, mut count: i32) -> bool {
     let Some((partner, is_open)) = bracket_partner(bracket) else { return false };
     if count < 1 {
         count = 1;
@@ -452,9 +451,9 @@ pub fn unmatched(iter: &mut It, bracket: u32, mut count: c_int) -> bool {
 
 /// { } : previous / next empty line, or the start / end of the text; false:
 /// fewer than count of them
-pub fn paragraph(iter: &mut It, count: c_int, forward: bool) -> bool {
+pub fn paragraph(iter: &mut It, count: i32, forward: bool) -> bool {
     let buf = iter.0.buffer();
-    let empty = |line: c_int| buf.iter_at_line(line).is_some_and(|it| it.ends_line());
+    let empty = |line: i32| buf.iter_at_line(line).is_some_and(|it| it.ends_line());
     let last = buf.line_count() - 1;
     let edge = if forward { last } else { 0 };
     let step = if forward { 1 } else { -1 };
@@ -534,7 +533,7 @@ pub(super) fn sentence_starts_at(p: &It) -> bool {
 }
 
 /// ( ) : previous / next sentence start
-pub fn sentence(iter: &mut It, mut count: c_int, forward: bool) -> bool {
+pub fn sentence(iter: &mut It, mut count: i32, forward: bool) -> bool {
     if count < 1 {
         count = 1;
     }

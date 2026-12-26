@@ -32,6 +32,18 @@ impl AsUtf8 for CString {
     }
 }
 
+impl AsUtf8 for str {
+    fn as_utf8(&self) -> Option<&str> {
+        Some(self)
+    }
+}
+
+impl AsUtf8 for String {
+    fn as_utf8(&self) -> Option<&str> {
+        Some(self)
+    }
+}
+
 impl<T: AsUtf8 + ?Sized> AsUtf8 for &T {
     fn as_utf8(&self) -> Option<&str> {
         (**self).as_utf8()

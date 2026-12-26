@@ -2,11 +2,10 @@
 
 use crate::support::preview_doc::{fold_id, DocRead};
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::formats::xml_view::{xml_view_append, xml_view_build, xml_view_build_tree, XmlViewInfo};
-use lookin::preview::preview_doc::{
-    DocWriter, OwnedDoc, OwnedFold, PreviewFold, STYLE_COMMENT, STYLE_KEY, STYLE_OUTLINE1,
-};
-use std::ffi::c_int;
+use lookin::preview::preview_doc::PreviewStyle;
+use lookin::preview::preview_doc::{DocWriter, OwnedDoc, OwnedFold, PreviewFold};
 
 pub const SUITE: Suite = Suite {
     name: "xml_view",
@@ -27,8 +26,6 @@ pub const SUITE: Suite = Suite {
 
 // formats/xml_view.rs, PreviewStyle of preview/preview_doc.rs
 const XML_VIEW_MAX_LINES: usize = 10000;
-const PREVIEW_STYLE_STRING: c_int = 12;
-const PREVIEW_STYLE_KEYWORD: c_int = 14;
 
 fn new_info() -> XmlViewInfo {
     XmlViewInfo::default()
@@ -51,7 +48,7 @@ fn append(
         }
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }
@@ -125,10 +122,10 @@ fn styles() {
     assert!(append(&mut doc, &b"<a k=\"v\"><!--c--></a>"[..21], false, None, None, None));
     let (mut tag, mut key, mut value, mut comment) = (false, false, false, false);
     for s in doc.spans() {
-        tag |= s.style == PREVIEW_STYLE_KEYWORD && s.end - s.start == 1;
-        key |= s.style == STYLE_KEY && s.end - s.start == 1;
-        value |= s.style == PREVIEW_STYLE_STRING && s.end - s.start == 3;
-        comment |= s.style == STYLE_COMMENT && s.end - s.start == 8;
+        tag |= s.style == PreviewStyle::Keyword && s.end - s.start == 1;
+        key |= s.style == PreviewStyle::Key && s.end - s.start == 1;
+        value |= s.style == PreviewStyle::String && s.end - s.start == 3;
+        comment |= s.style == PreviewStyle::Comment && s.end - s.start == 8;
     }
     assert!(tag && key && value && comment);
 }
@@ -185,7 +182,7 @@ fn paths_and_folds() {
     let chars: Vec<char> = doc.text_str().chars().collect();
     let mut outline = 0;
     for span in doc.spans() {
-        if span.style == STYLE_OUTLINE1 {
+        if span.style == PreviewStyle::Outline1 {
             outline += 1;
             assert_eq!(chars[span.start as usize - 1], '<');
         }
@@ -243,7 +240,7 @@ fn auto_level() {
     assert!(doc.fold_find(b"/list/item[7]/b").unwrap().folded);
 }
 
-type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), ParseError>;
 
 fn build_with(
     f: BuildFn,
@@ -257,14 +254,14 @@ fn build_with(
         Ok(()) => true,
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }
     }
 }
 
-fn path_at(doc: &OwnedDoc, offset: c_int) -> Option<&str> {
+fn path_at(doc: &OwnedDoc, offset: i32) -> Option<&str> {
     doc.doc_path_at(offset)
 }
 
@@ -274,7 +271,7 @@ fn build() {
     assert_eq!(doc.text_str(), "XML · <a> · 3 elements\nNote.\n\n<a>\n  <b/>\n  <b/>\n</a>\n");
     assert!(doc.monospace());
     assert!(doc.fold_find(b"/a").is_some());
-    assert_eq!(path_at(&doc, doc.text_str().chars().count() as c_int - 2), Some("/a"));
+    assert_eq!(path_at(&doc, doc.text_str().chars().count() as i32 - 2), Some("/a"));
 }
 
 fn tree() {

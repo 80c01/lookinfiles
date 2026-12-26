@@ -5,18 +5,17 @@
 
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
 use crate::chrome::help::toggle_help_panel;
+use crate::chrome::user_guide::GuideLink;
 use crate::chrome::user_guide::USER_GUIDE_HOME;
-use crate::chrome::user_guide::{self, USER_GUIDE_LINK_APP, USER_GUIDE_LINK_PAGE, USER_GUIDE_LINK_WEB};
+use crate::chrome::user_guide::{self};
 use crate::chrome::user_guide_search::{user_guide_match_ranges, user_guide_search_page};
-use crate::core::app_events::APP_EVENT_SHOW_WELCOME;
-use crate::core::app_events::{
-    app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL,
-    APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
-use crate::explorer::nav_keys as nav;
+use crate::core::nav_keys as nav;
+use crate::core::nav_keys::{NavAction, NavPrefix};
 use crate::games::games::games_check_help_key;
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::git::git_tab::git_tab_page;
 use crate::glib::printf_s;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -37,12 +36,11 @@ use gtk4::gdk;
 use gtk4::glib::{self, translate::IntoGlib};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-help-guide";
-const MATCH_TAG: &CStr = c"help-search-match";
-const CURRENT_TAG: &CStr = c"help-search-current";
+const MATCH_TAG: &str = "help-search-match";
+const CURRENT_TAG: &str = "help-search-current";
 /// USER_GUIDE_SEARCH_PREFIX (user_guide_search.rs)
 const SEARCH_PREFIX: &[u8] = b"search:";
 /// USER_GUIDE_ACTION_WELCOME (user_guide.rs)
@@ -91,12 +89,12 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".help-guide { background-color: @bg_view; }.help-guide .help-guide-header { padding: 4px 10px; color: @fg; }",
+        ".help-guide { background-color: @bg_view; }.help-guide .help-guide-header { padding: 4px 10px; color: @fg; }",
     );
 }
 
-fn s(text: &'static CStr) -> &'static str {
-    text.to_str().unwrap_or_default()
+fn s(text: &'static str) -> &'static str {
+    text
 }
 
 fn lossy(b: &[u8]) -> String {
@@ -105,24 +103,16 @@ fn lossy(b: &[u8]) -> String {
 
 // --- The application's raw widgets ---
 
-fn notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast::<gtk::Notebook>()
-}
-
-fn help_page(app: App) -> Option<gtk::Widget> {
-    app.help_page.get()
-}
-
 fn set_help_page(app: App, page: Option<&gtk::Widget>) {
     app.help_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
 fn guide_state(app: App) -> Option<Rc<HelpGuide>> {
-    help_page(app).and_then(|p| rust_data::<_, HelpGuide>(&p, PAGE_KEY))
+    app.help_page.get().and_then(|p| rust_data::<_, HelpGuide>(&p, PAGE_KEY))
 }
 
 fn is_results(page: Option<&[u8]>) -> bool {
@@ -242,13 +232,13 @@ fn load_page(hg: &HelpGuide, page: &[u8]) {
     let title = if results { Some(printf_s(&tr("Search: %s"), query)) } else { user_guide::title(&text) };
     match title {
         Some(t) => hg.title.set_text(&lossy(&t)),
-        None => hg.title.set_text(s(tr_static_cstr("User Guide"))),
+        None => hg.title.set_text(s(tr_static("User Guide"))),
     }
     hg.st.borrow_mut().current = Some(page.to_vec());
 }
 
-fn match_tag(buffer: &gtk::TextBuffer, name: &CStr, bg: &'static CStr) -> gtk::TextTag {
-    let tag = text_tag_create(buffer, Some(name), true, &[(c"background", TagVal::S(bg))]);
+fn match_tag(buffer: &gtk::TextBuffer, name: &str, bg: &'static str) -> gtk::TextTag {
+    let tag = text_tag_create(buffer, Some(name), true, &[("background", TagVal::S(bg))]);
     // Above the Markdown tags
     tag.set_priority(buffer.tag_table().size() - 1);
     tag
@@ -258,8 +248,8 @@ fn match_tag(buffer: &gtk::TextBuffer, name: &CStr, bg: &'static CStr) -> gtk::T
 fn set_highlight(hg: &HelpGuide, query: Option<&[u8]>) {
     let buffer = hg.view.buffer();
     let (start, end) = buffer.bounds();
-    let all = match_tag(&buffer, MATCH_TAG, c"@editor_match");
-    let current = match_tag(&buffer, CURRENT_TAG, c"@editor_match_current");
+    let all = match_tag(&buffer, MATCH_TAG, "@editor_match");
+    let current = match_tag(&buffer, CURRENT_TAG, "@editor_match_current");
     buffer.remove_tag(&all, &start, &end);
     buffer.remove_tag(&current, &start, &end);
     let highlight = query.filter(|q| !q.is_empty()).map(<[u8]>::to_vec);
@@ -288,9 +278,9 @@ fn step_match(hg: &HelpGuide, step: i32) {
     };
     if matches.is_empty() {
         let msg = if has_highlight {
-            s(tr_static_cstr("The searched words are not in this page"))
+            s(tr_static("The searched words are not in this page"))
         } else {
-            s(tr_static_cstr("Search the guide first (the search key of your mode)"))
+            s(tr_static("Search the guide first (the search key of your mode)"))
         };
         notice(hg.app, Some(msg.as_bytes()), false);
         return;
@@ -316,7 +306,7 @@ fn step_match(hg: &HelpGuide, step: i32) {
         i
     };
     let buffer = hg.view.buffer();
-    let current = match_tag(&buffer, CURRENT_TAG, c"@editor_match_current");
+    let current = match_tag(&buffer, CURRENT_TAG, "@editor_match_current");
     let (s0, e0) = buffer.bounds();
     buffer.remove_tag(&current, &s0, &e0);
     let (a, b) = matches[i as usize];
@@ -402,7 +392,7 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
     let results = is_results(current.as_deref());
     let (kind, page, anchor) = user_guide::resolve_link(if results { None } else { current.as_deref() }, url);
     match kind {
-        USER_GUIDE_LINK_PAGE => {
+        GuideLink::Page => {
             go_to(
                 hg,
                 page.as_deref().unwrap_or_default(),
@@ -412,12 +402,12 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
                 if results { highlight.as_deref() } else { None },
             );
         }
-        USER_GUIDE_LINK_WEB => {
+        GuideLink::Web => {
             browser_open(hg.app, Some(url)); // a browser tab, or the default browser
         }
-        USER_GUIDE_LINK_APP => {
+        GuideLink::App => {
             if page.as_deref() == Some(ACTION_WELCOME) {
-                emit(hg.app, APP_EVENT_SHOW_WELCOME); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
+                emit(hg.app, AppEvent::ShowWelcome); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
             } else {
                 diagnostics_tab_show(hg.app, anchor.as_deref().map(crate::glib::until_nul));
             }
@@ -481,7 +471,7 @@ fn scroll_end(hg: &HelpGuide, top: bool) {
 }
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (help_page(app), notebook(app)) else { return };
+    let (Some(closed), Some(nb)) = (app.help_page.get(), app.notebook.get()) else { return };
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_help_page(app, None);
@@ -489,7 +479,7 @@ fn close_page(app: App) {
         nb.remove_page(num); // frees the state
     }
     focus_route::return_focus(app, focus_back, &closed);
-    emit(app, APP_EVENT_CHROME_CHANGED); // the Help button
+    emit(app, AppEvent::ChromeChanged); // the Help button
 }
 
 /// Navigation keys of the global mode scroll the page; their search key
@@ -502,7 +492,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
     if games_check_help_key(app, keyval, state) {
         return Stop;
     }
-    let mut next = nav::PREFIX_NONE;
+    let mut next = NavPrefix::None;
     let action = {
         let action = nav::nav_keys_lookup(
             app_nav_style(app),
@@ -515,31 +505,31 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         action
     };
     match action {
-        nav::NONE => {}
-        nav::FORWARD | nav::BACKWARD => return Proceed,
-        nav::DOWN => scroll_by(hg, 1.0, 0.0),
-        nav::UP => scroll_by(hg, -1.0, 0.0),
-        nav::PAGE_DOWN => scroll_by(hg, 0.0, 1.0),
-        nav::PAGE_UP => scroll_by(hg, 0.0, -1.0),
-        nav::FIRST => scroll_end(hg, true),
-        nav::LAST => scroll_end(hg, false),
-        nav::PANEL_NEXT => emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav::PANEL_PREV => emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav::TAB_CLOSE => emit(app, APP_EVENT_CLOSE_TAB),
-        nav::TAB_NEXT | nav::TAB_PREV => {
-            if let Some(nb) = notebook(app) {
-                focus_route::step_tab(app, &nb, if action == nav::TAB_NEXT { 1 } else { -1 }, true);
+        NavAction::None => {}
+        NavAction::Forward | NavAction::Backward => return Proceed,
+        NavAction::Down => scroll_by(hg, 1.0, 0.0),
+        NavAction::Up => scroll_by(hg, -1.0, 0.0),
+        NavAction::PageDown => scroll_by(hg, 0.0, 1.0),
+        NavAction::PageUp => scroll_by(hg, 0.0, -1.0),
+        NavAction::First => scroll_end(hg, true),
+        NavAction::Last => scroll_end(hg, false),
+        NavAction::PanelNext => emit(app, AppEvent::FocusNextPanel),
+        NavAction::PanelPrev => emit(app, AppEvent::FocusPrevPanel),
+        NavAction::TabClose => emit(app, AppEvent::CloseTab),
+        NavAction::TabNext | NavAction::TabPrev => {
+            if let Some(nb) = app.notebook.get() {
+                focus_route::step_tab(app, &nb, if action == NavAction::TabNext { 1 } else { -1 }, true);
             }
         }
-        nav::SEARCH | nav::SEARCH_BACKWARD => {
+        NavAction::Search | NavAction::SearchBackward => {
             hg.entry.grab_focus();
             hg.entry.select_region(0, -1);
         }
-        nav::SEARCH_NEXT => step_match(hg, 1),
-        nav::SEARCH_PREV => step_match(hg, -1),
+        NavAction::SearchNext => step_match(hg, 1),
+        NavAction::SearchPrev => step_match(hg, -1),
         _ => {} // prefixes, and keys the page has no use for
     }
-    if action != nav::NONE {
+    if action != NavAction::None {
         return Stop;
     }
 
@@ -575,8 +565,8 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
 /// A header button calling f with the guide
 fn header_button(
     bar: &gtk::Box,
-    icon: &CStr,
-    tooltip: &'static CStr,
+    icon: &str,
+    tooltip: &'static str,
     weak: &Weak<HelpGuide>,
     f: impl Fn(&HelpGuide) + 'static,
 ) -> gtk::Button {
@@ -594,7 +584,7 @@ fn header_button(
 /// Put the page in the notebook: after the Git tab and the result pages,
 /// before the editor tabs
 fn insert_page(app: App, hg: &HelpGuide) {
-    let (Some(nb), Some(page)) = (notebook(app), hg.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), hg.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
     let git_page = git_tab_page(app);
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
@@ -607,13 +597,13 @@ fn insert_page(app: App, hg: &HelpGuide) {
     }
     nb.insert_page(&page, Some(&hg.label), u32::try_from(after + 1).ok());
     set_help_page(app, Some(&page));
-    emit(app, APP_EVENT_CHROME_CHANGED); // the Help button
+    emit(app, AppEvent::ChromeChanged); // the Help button
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let page = help_page(app)?;
-    let nb = notebook(app)?;
+    let page = app.help_page.get()?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -624,7 +614,7 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED); // the Help button
+    emit(app, AppEvent::ChromeChanged); // the Help button
     Some(page)
 }
 
@@ -635,7 +625,7 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     if hg.is_some() {
         return hg;
     }
-    notebook(app)?;
+    app.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -646,18 +636,17 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     let view = gtk::TextView::new();
     let entry = gtk::SearchEntry::new();
     let title = gtk::Label::new(None);
-    let label = icon_label(c"dialog-question", Some(tr_static_cstr("Help"))).upcast::<gtk::Widget>();
+    let label = icon_label("dialog-question", Some(tr_static("Help"))).upcast::<gtk::Widget>();
 
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     bar.add_css_class("help-guide-header");
 
     let hg = Rc::new_cyclic(|weak: &Weak<HelpGuide>| {
-        let back_btn =
-            header_button(&bar, c"go-previous", tr_static_cstr("Back (Shift+H)"), weak, |hg| step_history(hg, -1));
+        let back_btn = header_button(&bar, "go-previous", tr_static("Back (Shift+H)"), weak, |hg| step_history(hg, -1));
         let forward_btn =
-            header_button(&bar, c"go-next", tr_static_cstr("Forward (Shift+L)"), weak, |hg| step_history(hg, 1));
-        header_button(&bar, c"go-home", tr_static_cstr("Contents of the User Guide"), weak, |hg| {
-            go_to(hg, USER_GUIDE_HOME.to_bytes(), None, 0, true, None);
+            header_button(&bar, "go-next", tr_static("Forward (Shift+L)"), weak, |hg| step_history(hg, 1));
+        header_button(&bar, "go-home", tr_static("Contents of the User Guide"), weak, |hg| {
+            go_to(hg, USER_GUIDE_HOME.as_bytes(), None, 0, true, None);
             hg.view.grab_focus();
         });
         HelpGuide {
@@ -679,8 +668,8 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_hexpand(true);
     bar.append(&title);
-    entry.set_placeholder_text(Some(s(tr_static_cstr("Search the guide"))));
-    entry.set_tooltip_text(Some(s(tr_static_cstr("Search every page of the guide (the search key of your mode: Ctrl+F, / or C-s; Enter lists the sections that hold every word)"))));
+    entry.set_placeholder_text(Some(s(tr_static("Search the guide"))));
+    entry.set_tooltip_text(Some(s(tr_static("Search every page of the guide (the search key of your mode: Ctrl+F, / or C-s; Enter lists the sections that hold every word)"))));
     entry.set_width_chars(18);
     entry.set_valign(gtk::Align::Center);
     // Enter in the search field: the results page, the keys back to the page
@@ -705,10 +694,10 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
         }
     ));
     bar.append(&entry);
-    header_button(&bar, c"dialog-question", tr_static_cstr("Show Keyboard Shortcuts (?)"), &weak, |hg| {
+    header_button(&bar, "dialog-question", tr_static("Show Keyboard Shortcuts (?)"), &weak, |hg| {
         toggle_help_panel(hg.app)
     });
-    header_button(&bar, c"window-close", tr_static_cstr("Close Help"), &weak, |hg| close_page(hg.app));
+    header_button(&bar, "window-close", tr_static("Close Help"), &weak, |hg| close_page(hg.app));
     page.append(&bar);
 
     view.set_editable(false);
@@ -810,7 +799,7 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
     let opened = guide_state(app).is_some();
     let Some(hg) = ensure_page(app) else { return };
     if !opened {
-        go_to(&hg, page.unwrap_or(USER_GUIDE_HOME.to_bytes()), None, 0, false, None);
+        go_to(&hg, page.unwrap_or(USER_GUIDE_HOME.as_bytes()), None, 0, false, None);
     } else if let Some(page) = page {
         if hg.st.borrow().current.as_deref() != Some(page) {
             go_to(&hg, page, None, 0, true, None);
@@ -820,10 +809,10 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        emit(app, APP_EVENT_CHROME_CHANGED);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::ChromeChanged);
+        emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(p)) = (notebook(app), hg.page.upgrade()) {
+    if let (Some(nb), Some(p)) = (app.notebook.get(), hg.page.upgrade()) {
         nb.set_current_page(nb.page_num(&p));
     }
     hg.view.grab_focus();
@@ -836,7 +825,7 @@ pub fn help_guide_is_open(app: App) -> bool {
 
 /// Close the Help tab when it is the page shown: whether it was
 pub fn help_guide_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (help_page(app), notebook(app)) else { return false };
+    let (Some(page), Some(nb)) = (app.help_page.get(), app.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -857,7 +846,7 @@ pub fn help_guide_workspace_shown(app: App, ws: &VirtualLayout) {
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.help_page.take().expect("a page held");
     if let Some(hg) = rust_data::<_, HelpGuide>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && !app.help_page.is_set() {
+        if app.notebook.get().is_some() && !app.help_page.is_set() {
             insert_page(app, &hg);
         }
     }

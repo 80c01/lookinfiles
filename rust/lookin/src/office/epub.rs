@@ -7,7 +7,6 @@ use crate::formats::zip_xml::{xml_attr, xml_dirname, xml_local, xml_resolve, zip
 use crate::gettext::tr;
 use crate::glib::{self, MarkupFlow, MarkupHandler, StrHashOrder};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 16 * 1024 * 1024;
 const MAX_IMAGES: usize = 12 * 1024 * 1024;
@@ -19,7 +18,7 @@ pub struct EpubInfo {
     pub title: Option<Vec<u8>>,
     pub author: Option<Vec<u8>>,
     /// Spine items
-    pub n_chapters: c_uint,
+    pub n_chapters: u32,
 }
 
 /// g_markup_escape_text() of the text up to a NUL
@@ -146,12 +145,12 @@ struct Toc {
     /// "<li>..</li>" contents
     entries: Vec<Vec<u8>>,
     /// <ol> / navPoint depth
-    depth: c_int,
+    depth: i32,
     /// EPUB 3: inside <nav epub:type="toc">
     in_toc_nav: bool,
     in_label: bool,
     label: Vec<u8>,
-    nav_depth: c_int,
+    nav_depth: i32,
 }
 
 impl Toc {
@@ -365,7 +364,7 @@ fn book_html(zip: &ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     }
     if !toc.entries.is_empty() {
         out.extend_from_slice(b"<h2>");
-        out.extend_from_slice(tr("Contents").to_bytes());
+        out.extend_from_slice(tr("Contents").as_bytes());
         out.extend_from_slice(b"</h2>\n<ul>\n");
         for e in &toc.entries {
             out.extend_from_slice(b"<li>");
@@ -395,7 +394,7 @@ fn book_html(zip: &ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     }
     if cut {
         out.extend_from_slice(b"<hr>\n<p><i>");
-        out.extend_from_slice(tr("Only the first chapters are shown.").to_bytes());
+        out.extend_from_slice(tr("Only the first chapters are shown.").as_bytes());
         out.extend_from_slice(b"</i></p>\n");
     }
     out.extend_from_slice(b"</body></html>\n");
@@ -431,7 +430,7 @@ pub fn epub_file_to_html(path: &[u8], max_text: usize) -> Result<(Vec<u8>, EpubI
     let info = EpubInfo {
         title: o.meta.get(&b"title"[..]).map(|v| glib::until_nul(v).to_vec()),
         author: o.meta.get(&b"creator"[..]).map(|v| glib::until_nul(v).to_vec()),
-        n_chapters: o.spine.len() as c_uint,
+        n_chapters: o.spine.len() as u32,
     };
     Ok((glib::until_nul(&html).to_vec(), info))
 }

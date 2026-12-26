@@ -3,36 +3,31 @@
 #![forbid(unsafe_code)]
 
 use crate::code::lsp_protocol::LspDiagnostic;
+use crate::code::lsp_protocol::Severity;
 use crate::core::file_types::file_kind_from_name;
+use crate::core::file_types::FileKind;
 use crate::formats::json_view::json_view_append;
 use crate::formats::toml_view::toml_view_append;
 use crate::formats::xml_view::xml_view_append;
 use crate::formats::yaml_view::yaml_view_append;
 use crate::glib;
 use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::{c_int, CStr};
 
 const MAX_BYTES: usize = 512 * 1024;
-// FileKind
-const KIND_JSON: c_int = 19;
-const KIND_XML: c_int = 20;
-const KIND_TOML: c_int = 21;
-const KIND_YAML: c_int = 22;
 // LspSeverity
-const SEVERITY_ERROR: c_int = 1;
 
-fn source_name(kind: c_int) -> Option<&'static CStr> {
+fn source_name(kind: FileKind) -> Option<&'static str> {
     match kind {
-        KIND_JSON => Some(c"json"),
-        KIND_TOML => Some(c"toml"),
-        KIND_YAML => Some(c"yaml"),
-        KIND_XML => Some(c"xml"),
+        FileKind::Json => Some("json"),
+        FileKind::Toml => Some("toml"),
+        FileKind::Yaml => Some("yaml"),
+        FileKind::Xml => Some("xml"),
         _ => None,
     }
 }
 
 /// The source of the diagnostics of a file ("json"...), None when it has none
-pub fn code_lint_source_name(path: &[u8]) -> Option<&'static CStr> {
+pub fn code_lint_source_name(path: &[u8]) -> Option<&'static str> {
     if path.is_empty() {
         return None;
     }
@@ -41,7 +36,7 @@ pub fn code_lint_source_name(path: &[u8]) -> Option<&'static CStr> {
 
 /// Parse "line 3, column 5: msg" (or any localized variant with two
 /// unsigned numbers before ':') into 0-based line/col and the message
-fn parse_error_location(raw: &[u8]) -> (c_int, c_int, Vec<u8>) {
+fn parse_error_location(raw: &[u8]) -> (i32, i32, Vec<u8>) {
     if let Some(colon) = raw.iter().position(|&c| c == b':') {
         let mut nums = [0u32; 2];
         let mut found = 0;
@@ -60,8 +55,8 @@ fn parse_error_location(raw: &[u8]) -> (c_int, c_int, Vec<u8>) {
             }
         }
         if found >= 1 {
-            let line = nums[0].saturating_sub(1) as c_int;
-            let col = if found >= 2 { nums[1].saturating_sub(1) as c_int } else { 0 };
+            let line = nums[0].saturating_sub(1) as i32;
+            let col = if found >= 2 { nums[1].saturating_sub(1) as i32 } else { 0 };
             let mut m = colon + 1;
             while m < raw.len() && (raw[m] == b' ' || raw[m] == b'\t') {
                 m += 1;
@@ -74,7 +69,7 @@ fn parse_error_location(raw: &[u8]) -> (c_int, c_int, Vec<u8>) {
 }
 
 /// Byte slice [start, end) of 0-based line in text
-fn line_bounds(text: &[u8], target: c_int) -> Option<(usize, usize)> {
+fn line_bounds(text: &[u8], target: i32) -> Option<(usize, usize)> {
     let mut pos = 0;
     let mut line = 0;
     while line < target && pos < text.len() {
@@ -106,7 +101,7 @@ fn char_len(b: u8) -> usize {
 
 /// A 0-based character column to a byte column and a visible end column
 /// covering the token at that point
-fn resolve_span(text: &[u8], line: c_int, char_col: c_int) -> (c_int, c_int) {
+fn resolve_span(text: &[u8], line: i32, char_col: i32) -> (i32, i32) {
     let Some((ls, le)) = line_bounds(text, line) else { return (0, 0) };
     let s = &text[ls..le];
     let end = s.len();
@@ -124,7 +119,7 @@ fn resolve_span(text: &[u8], line: c_int, char_col: c_int) -> (c_int, c_int) {
     if q == p && q < end {
         q += char_len(s[q]);
     }
-    (p as c_int, q.min(end) as c_int)
+    (p as i32, q.min(end) as i32)
 }
 
 /// The diagnostics of a file's text (at most one: the first syntax error)
@@ -143,31 +138,31 @@ pub fn code_lint_check(path: &[u8], t: &[u8]) -> Vec<LspDiagnostic> {
     // The error of the safe parsers ("line 3, column 7: missing >")
     let mut message: Option<Vec<u8>> = None;
     let ok = match file_kind_from_name(path) {
-        KIND_JSON => match json_view_append(&mut doc.writer(), t) {
+        FileKind::Json => match json_view_append(&mut doc.writer(), t) {
             Ok(_) => 1,
             Err(m) => {
-                message = Some(m).filter(|m| !m.is_empty());
+                message = Some(m.message().as_bytes().to_vec()).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_TOML => match toml_view_append(&mut doc.writer(), t, false, None) {
+        FileKind::Toml => match toml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
-                message = Some(m).filter(|m| !m.is_empty());
+                message = Some(m.message().as_bytes().to_vec()).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_YAML => match yaml_view_append(&mut doc.writer(), t, false, None) {
+        FileKind::Yaml => match yaml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
-                message = Some(m).filter(|m| !m.is_empty());
+                message = Some(m.message().as_bytes().to_vec()).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_XML => match xml_view_append(&mut doc.writer(), t, false, None) {
+        FileKind::Xml => match xml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
-                message = Some(m).filter(|m| !m.is_empty());
+                message = Some(m.message().as_bytes().to_vec()).filter(|m| !m.is_empty());
                 0
             }
         },
@@ -185,8 +180,8 @@ pub fn code_lint_check(path: &[u8], t: &[u8]) -> Vec<LspDiagnostic> {
             column: col,
             end_line: line,
             end_column: end_col,
-            severity: SEVERITY_ERROR,
-            message: glib::cstring(&msg),
+            severity: Severity::Error,
+            message: glib::lossy(&msg),
             source: Some(src.to_owned()),
         });
     }

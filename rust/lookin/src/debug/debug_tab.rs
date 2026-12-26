@@ -19,7 +19,7 @@ use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_r
 use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{icon_button, icon_label};
 use crate::theme::text_style::{view_monospace, view_text_padding};
@@ -31,40 +31,49 @@ use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
 const MAX_CONSOLE_CHARS: i32 = 2 * 1024 * 1024;
 const TAB_KEY: &str = "lookin-debug-tab";
 
-/// DebugAction
-pub const DEBUG_ACT_CONTINUE: c_int = 0;
-pub const DEBUG_ACT_PAUSE: c_int = 1;
-pub const DEBUG_ACT_STEP_OVER: c_int = 2;
-pub const DEBUG_ACT_STEP_INTO: c_int = 3;
-pub const DEBUG_ACT_STEP_OUT: c_int = 4;
-pub const DEBUG_ACT_RESTART: c_int = 5;
-pub const DEBUG_ACT_STOP: c_int = 6;
+/// What a button of the debugger does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DebugAction {
+    Continue,
+    Pause,
+    StepOver,
+    StepInto,
+    StepOut,
+    Restart,
+    Stop,
+}
+
 const N_ACTIONS: usize = 7;
 
-/// DebugState
-pub const DEBUG_STATE_IDLE: c_int = 0;
-pub const DEBUG_STATE_STARTING: c_int = 1;
-pub const DEBUG_STATE_RUNNING: c_int = 2;
-pub const DEBUG_STATE_STOPPED: c_int = 3;
+/// The state of a debugged program
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DebugState {
+    Idle,
+    Starting,
+    Running,
+    Stopped,
+}
 
-/// DebugOutKind
-pub const DEBUG_OUT_PROGRAM: c_int = 0;
-pub const DEBUG_OUT_ERROR: c_int = 1;
-pub const DEBUG_OUT_INFO: c_int = 2;
-pub const DEBUG_OUT_RESULT: c_int = 3;
+/// Where a text of the console comes from
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DebugOutput {
+    Program,
+    Error,
+    Info,
+    Result,
+}
 
 /// What the buttons do, given by the session
 #[derive(Clone, Copy)]
 pub struct DebugTabActions {
-    pub act: Option<fn(action: c_int)>,
+    pub act: Option<fn(action: DebugAction)>,
     /// A frame of the call stack chosen (its index)
-    pub select_frame: Option<fn(index: c_uint)>,
+    pub select_frame: Option<fn(index: u32)>,
     /// Read the children of reference into store (DebugVar items)
     pub fetch: Option<fn(reference: i64, store: &gio::ListStore)>,
     /// Evaluate an expression typed in the console
@@ -202,30 +211,15 @@ fn forget_page(app: App, page: &gtk4::Widget) {
     }
 }
 
-/// Whether the session's closed tab is kept aside (AppData owns a reference)
-fn has_parked(app: App) -> bool {
-    app.debug_parked_page.is_set()
-}
-
-/// Take the parked page out (its reference with it)
-fn take_parked(app: App) -> Option<gtk4::Widget> {
-    app.debug_parked_page.take()
-}
-
 /// Park a page (the one parked before dropped)
 fn park(app: App, page: gtk4::Widget) {
-    drop(take_parked(app));
+    drop(app.debug_parked_page.take());
     app.debug_parked_page.set(Some(page));
 }
 
 /// A workspace's parked page taken out (its reference with it)
 fn ws_take(ws: &VirtualLayout) -> Option<gtk4::Widget> {
     ws.debug_page.take()
-}
-
-/// The preview notebook
-fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    app.notebook.get().and_downcast()
 }
 
 /// The notebook holding page (the preview notebook, an editor notebook or a
@@ -237,7 +231,7 @@ fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 
 /// Whether nb is app's preview notebook
 fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
-    app_notebook(app).as_ref() == Some(nb)
+    app.notebook.get().as_ref() == Some(nb)
 }
 
 /// The state of a Debug page
@@ -260,7 +254,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".debug-tab .debug-header { padding: 4px 8px; background-color: @bg_bar; }.debug-tab label.debug-pane-title { color: @fg_subtle; font-weight: bold; padding: 4px 8px; }.debug-tab label.debug-var-value { font-family: @font_code; }.debug-tab label.debug-var-type { color: @fg_subtle; }.debug-tab label.debug-frame { font-family: @font_code; }.debug-tab entry.debug-eval { font-family: @font_code; }");
+    theme_add_css_str(".debug-tab .debug-header { padding: 4px 8px; background-color: @bg_bar; }.debug-tab label.debug-pane-title { color: @fg_subtle; font-weight: bold; padding: 4px 8px; }.debug-tab label.debug-var-value { font-family: @font_code; }.debug-tab label.debug-var-type { color: @fg_subtle; }.debug-tab label.debug-frame { font-family: @font_code; }.debug-tab entry.debug-eval { font-family: @font_code; }");
 }
 
 fn scrolled(child: &impl IsA<gtk4::Widget>) -> gtk4::ScrolledWindow {
@@ -272,9 +266,9 @@ fn scrolled(child: &impl IsA<gtk4::Widget>) -> gtk4::ScrolledWindow {
     scroll
 }
 
-fn titled(title: &CStr, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
+fn titled(title: &str, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let label = gtk4::Label::new(Some(&title.to_string_lossy()));
+    let label = gtk4::Label::new(Some(title));
     label.set_xalign(0.0);
     label.add_css_class("debug-pane-title");
     bx.append(&label);
@@ -283,8 +277,8 @@ fn titled(title: &CStr, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
 }
 
 /// The translation of msgid, kept for the program
-fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    tr_static_cstr(msgid)
+fn tr_cstr(msgid: &'static str) -> &'static str {
+    tr_static(msgid)
 }
 
 fn frame_factory() -> gtk4::SignalListItemFactory {
@@ -387,17 +381,15 @@ fn ensure_tags(buf: &gtk4::TextBuffer) {
     if buf.tag_table().lookup("debug-error").is_some() {
         return;
     }
-    for (name, role) in
-        [(c"debug-error", c"@error"), (c"debug-info", c"@fg_subtle"), (c"debug-result", c"@accent_text")]
-    {
-        text_tag_create(buf, Some(name), false, &[(c"foreground", TagVal::S(role))]);
+    for (name, role) in [("debug-error", "@error"), ("debug-info", "@fg_subtle"), ("debug-result", "@accent_text")] {
+        text_tag_create(buf, Some(name), false, &[("foreground", TagVal::S(role))]);
     }
 }
 
 /// Put the page at the end of the preview notebook; it moves from there like
 /// an editor tab
 fn insert_page(app: App, t: &DebugTab) {
-    let (Some(nb), Some(page)) = (app_notebook(app), t.page()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), t.page()) else { return };
     nb.append_page(&page, Some(&t.label));
     nb.set_tab_reorderable(&page, true);
     nb.set_tab_detachable(&page, true);
@@ -406,12 +398,12 @@ fn insert_page(app: App, t: &DebugTab) {
 
 fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     let t = tab_of(app);
-    if t.is_some() || app_notebook(app).is_none() {
+    if t.is_some() || app.notebook.get().is_none() {
         return t;
     }
-    if has_parked(app) {
+    if app.debug_parked_page.is_set() {
         // The session's tab closed: back as it was (console, call stack)
-        let page = take_parked(app);
+        let page = app.debug_parked_page.take();
         let t = page_tab(page.as_ref());
         if let Some(t) = &t {
             insert_page(app, t);
@@ -436,13 +428,13 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     bar.append(&status);
     let mut buttons = Vec::with_capacity(N_ACTIONS);
     for (a, icon, tip) in [
-        (DEBUG_ACT_CONTINUE, c"media-playback-start", tr_static_cstr("Start or Continue (F5)")),
-        (DEBUG_ACT_PAUSE, c"media-playback-pause", tr_static_cstr("Pause (F6)")),
-        (DEBUG_ACT_STEP_OVER, c"go-next", tr_static_cstr("Step Over (F10)")),
-        (DEBUG_ACT_STEP_INTO, c"pan-down", tr_static_cstr("Step Into (F11)")),
-        (DEBUG_ACT_STEP_OUT, c"pan-up", tr_static_cstr("Step Out (Shift+F11)")),
-        (DEBUG_ACT_RESTART, c"view-refresh", tr_static_cstr("Restart (Ctrl+Shift+F5)")),
-        (DEBUG_ACT_STOP, c"process-stop", tr_static_cstr("Stop (Shift+F5)")),
+        (DebugAction::Continue, "media-playback-start", tr_static("Start or Continue (F5)")),
+        (DebugAction::Pause, "media-playback-pause", tr_static("Pause (F6)")),
+        (DebugAction::StepOver, "go-next", tr_static("Step Over (F10)")),
+        (DebugAction::StepInto, "pan-down", tr_static("Step Into (F11)")),
+        (DebugAction::StepOut, "pan-up", tr_static("Step Out (Shift+F11)")),
+        (DebugAction::Restart, "view-refresh", tr_static("Restart (Ctrl+Shift+F5)")),
+        (DebugAction::Stop, "process-stop", tr_static("Stop (Shift+F5)")),
     ] {
         let b = icon_button(icon, Some(tip));
         b.connect_clicked(move |_| {
@@ -453,7 +445,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         bar.append(&b);
         buttons.push(b.upcast::<gtk4::Widget>());
     }
-    let close = icon_button(c"window-close", Some(tr_static_cstr("Close Debug")));
+    let close = icon_button("window-close", Some(tr_static("Close Debug")));
     close.connect_clicked(move |_| debug_tab_close(app));
     bar.append(&close);
     page.append(&bar);
@@ -495,7 +487,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     let console_end = console.create_mark(None, &console.end_iter(), false);
     let entry = gtk4::Entry::new();
     entry.add_css_class("debug-eval");
-    entry.set_placeholder_text(Some(&tr("Expression to evaluate (Enter)").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Expression to evaluate (Enter)")));
     let right = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     right.append(&scrolled(&console_view));
     right.append(&entry);
@@ -510,7 +502,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     paned.set_position(320);
     page.append(&paned);
 
-    let label: gtk4::Widget = icon_label(c"media-playback-start", Some(tr_static_cstr("Debug"))).upcast();
+    let label: gtk4::Widget = icon_label("media-playback-start", Some(tr_static("Debug"))).upcast();
     let t = Rc::new(DebugTab {
         page: page.upcast_ref::<gtk4::Widget>().downgrade(),
         label: label.clone(),
@@ -546,7 +538,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         if text.is_empty() {
             return;
         }
-        debug_tab_append(app, format!("> {text}\n").as_bytes(), DEBUG_OUT_INFO);
+        debug_tab_append(app, format!("> {text}\n").as_bytes(), DebugOutput::Info);
         evaluate(&text);
         entry.set_text("");
     });
@@ -577,9 +569,9 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     ));
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref()); // tab drops move it to an editor pane or a terminal pane
-    page_set_layout_key(page.upcast_ref(), c"debug");
+    page_set_layout_key(page.upcast_ref(), "debug");
     insert_page(app, &t);
-    tab_set_state(&t, DEBUG_STATE_IDLE, None);
+    tab_set_state(&t, DebugState::Idle, None);
     Some(t)
 }
 
@@ -591,10 +583,10 @@ pub fn debug_tab_show(app: App, front: bool) {
     if !old.as_ref().is_some_and(|o| Rc::ptr_eq(o, &t)) {
         // The session moves to this workspace's tab: the other one rests
         if let Some(old) = &old {
-            tab_set_state(old, DEBUG_STATE_IDLE, None);
+            tab_set_state(old, DebugState::Idle, None);
         }
         set_slot(app, Slot::Session, t.page().as_ref());
-        drop(take_parked(app)); // the old one, closed, goes
+        drop(app.debug_parked_page.take()); // the old one, closed, goes
     }
     debug_config_view_refresh(&t.config);
     if !front {
@@ -614,35 +606,35 @@ pub fn debug_tab_show(app: App, front: bool) {
 }
 
 /// The state, and the text after it ("main.c:12, breakpoint")
-pub fn debug_tab_set_state(app: App, state: c_int, text: Option<&[u8]>) {
+pub fn debug_tab_set_state(app: App, state: DebugState, text: Option<&[u8]>) {
     if let Some(t) = session_tab(app) {
         tab_set_state(&t, state, text);
     }
 }
 
-fn tab_set_state(t: &DebugTab, state: c_int, text: Option<&[u8]>) {
+fn tab_set_state(t: &DebugTab, state: DebugState, text: Option<&[u8]>) {
     let word = match state {
-        DEBUG_STATE_STARTING => tr("Starting…"),
-        DEBUG_STATE_RUNNING => tr("Running"),
-        DEBUG_STATE_STOPPED => tr("Paused"),
+        DebugState::Starting => tr("Starting…"),
+        DebugState::Running => tr("Running"),
+        DebugState::Stopped => tr("Paused"),
         _ => tr("Not debugging (F5 starts)"),
     };
-    let word = glib::markup_escape_text(&word.to_string_lossy());
+    let word = glib::markup_escape_text(word.as_str());
     let markup = match text.filter(|t| !t.is_empty()) {
         Some(text) => format!("<b>{word}</b>  {}", glib::markup_escape_text(&String::from_utf8_lossy(text))),
         None => format!("<b>{word}</b>"),
     };
     t.status.set_markup(&markup);
-    let on = state != DEBUG_STATE_IDLE;
-    let stopped = state == DEBUG_STATE_STOPPED;
+    let on = state != DebugState::Idle;
+    let stopped = state == DebugState::Stopped;
     let b = &t.buttons;
-    b[DEBUG_ACT_CONTINUE as usize].set_sensitive(!on || stopped);
-    b[DEBUG_ACT_PAUSE as usize].set_sensitive(state == DEBUG_STATE_RUNNING);
-    b[DEBUG_ACT_STEP_OVER as usize].set_sensitive(stopped);
-    b[DEBUG_ACT_STEP_INTO as usize].set_sensitive(stopped);
-    b[DEBUG_ACT_STEP_OUT as usize].set_sensitive(stopped);
-    b[DEBUG_ACT_RESTART as usize].set_sensitive(on);
-    b[DEBUG_ACT_STOP as usize].set_sensitive(on);
+    b[DebugAction::Continue as usize].set_sensitive(!on || stopped);
+    b[DebugAction::Pause as usize].set_sensitive(state == DebugState::Running);
+    b[DebugAction::StepOver as usize].set_sensitive(stopped);
+    b[DebugAction::StepInto as usize].set_sensitive(stopped);
+    b[DebugAction::StepOut as usize].set_sensitive(stopped);
+    b[DebugAction::Restart as usize].set_sensitive(on);
+    b[DebugAction::Stop as usize].set_sensitive(on);
     t.entry.set_sensitive(stopped);
 }
 
@@ -655,7 +647,7 @@ pub fn debug_tab_clear(app: App) {
 }
 
 /// Text at the end of the console (made valid UTF-8), coloured by kind
-pub fn debug_tab_append(app: App, text: &[u8], kind: c_int) {
+pub fn debug_tab_append(app: App, text: &[u8], kind: DebugOutput) {
     let Some(t) = session_tab(app) else { return };
     let text = valid(text);
     let console = &t.console;
@@ -666,9 +658,9 @@ pub fn debug_tab_append(app: App, text: &[u8], kind: c_int) {
     }
     let mut end = console.end_iter();
     let tag = match kind {
-        DEBUG_OUT_ERROR => Some("debug-error"),
-        DEBUG_OUT_INFO => Some("debug-info"),
-        DEBUG_OUT_RESULT => Some("debug-result"),
+        DebugOutput::Error => Some("debug-error"),
+        DebugOutput::Info => Some("debug-info"),
+        DebugOutput::Result => Some("debug-result"),
         _ => None,
     };
     match tag {
@@ -679,7 +671,7 @@ pub fn debug_tab_append(app: App, text: &[u8], kind: c_int) {
 }
 
 /// The call stack ("name  file:line" each; empty: none), selected
-pub fn debug_tab_set_frames(app: App, frames: &[&str], selected: c_uint) {
+pub fn debug_tab_set_frames(app: App, frames: &[&str], selected: u32) {
     let Some(t) = session_tab(app) else { return };
     t.selecting.set(true);
     t.frames.splice(0, t.frames.n_items(), frames);
@@ -749,7 +741,7 @@ pub fn debug_tab_close_shown(app: App) -> bool {
 /// The session's tab back in the current workspace when it was closed (not
 /// in front); nothing otherwise
 pub fn debug_tab_reopen_closed(app: App) {
-    if has_parked(app) && tab_of(app).is_none() {
+    if app.debug_parked_page.is_set() && tab_of(app).is_none() {
         ensure_tab(app);
     }
 }
@@ -766,7 +758,7 @@ pub fn debug_tab_open(app: App) -> Option<gtk4::Widget> {
 fn detach_page(app: App) -> Option<gtk4::Widget> {
     let w = slot(app, Slot::Page)?;
     page_tab(Some(&w))?;
-    app_notebook(app)?;
+    app.notebook.get()?;
     if let Some(root) = w.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&w)) {
             root.set_focus(None::<&gtk4::Widget>);
@@ -789,7 +781,7 @@ pub fn debug_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
 /// Put back when ws is shown (as debug_tab_workspace_hidden())
 pub fn debug_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     let Some(w) = ws_take(ws) else { return }; // the workspace's reference
-    let fits = app_notebook(app).is_some() && slot(app, Slot::Page).is_none();
+    let fits = app.notebook.get().is_some() && slot(app, Slot::Page).is_none();
     if let Some(t) = page_tab(Some(&w)).filter(|_| fits) {
         if page_notebook(&w).is_some() {
             set_slot(app, Slot::Page, Some(&w)); // back with the editor panel or the terminal panes

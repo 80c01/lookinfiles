@@ -4,24 +4,19 @@
 
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_symbol::CodeSymbol;
+use crate::code::code_symbol::SymbolKind;
 use crate::glib;
-use std::ffi::c_int;
 
 /// The longest argument read ({title}, {key}): an unclosed brace stops there
 const GROUP_MAX: usize = 4096;
 /// Heading level of a beamer frame (below \subparagraph)
-const FRAME_LEVEL: c_int = 8;
-// CodeSymbolKind
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_LABEL: c_int = 10;
-const SYM_REFERENCE: c_int = 11;
+const FRAME_LEVEL: i32 = 8;
 
 struct Scan<'a> {
     t: &'a [u8],
     p: usize,
     /// Of p, 0-based
-    line: c_int,
+    line: i32,
     line_start: usize,
     /// Symbols named so only
     only: Option<&'a [u8]>,
@@ -35,7 +30,7 @@ struct Scan<'a> {
 #[derive(Clone, Copy)]
 struct Place {
     at: usize,
-    line: c_int,
+    line: i32,
     line_start: usize,
 }
 
@@ -181,7 +176,7 @@ impl Scan<'_> {
         (stop > start && !self.t[start..stop].contains(&b'#')).then_some((start, stop))
     }
 
-    fn add_symbol(&mut self, place: Place, stop: usize, kind: c_int) {
+    fn add_symbol(&mut self, place: Place, stop: usize, kind: SymbolKind) {
         let Some((start, stop)) = self.trimmed(place.at, stop) else { return };
         let name = &self.t[start..stop];
         if name.contains(&b'\n') {
@@ -191,7 +186,7 @@ impl Scan<'_> {
             return;
         }
         let le = self.comment_end(place.line_start);
-        let column = (start - place.line_start) as c_int;
+        let column = (start - place.line_start) as i32;
         if let Some(symbols) = self.symbols.as_mut() {
             let line_text = &self.t[place.line_start..le];
             symbols.push(CodeSymbol::new(name, kind, false, place.line, column, line_text));
@@ -203,14 +198,14 @@ impl Scan<'_> {
         }
     }
 
-    fn add_heading(&mut self, place: Place, stop: usize, level: c_int) {
+    fn add_heading(&mut self, place: Place, stop: usize, level: i32) {
         if self.outline.is_none() {
             return;
         }
         let Some((start, stop)) = self.trimmed(place.at, stop) else { return };
         // g_strndup(): up to a NUL
         let Some(mut e) = CodeOutlineEntry::heading(&self.t[start..stop], level, place.line) else { return };
-        e.column = (start - place.line_start) as c_int;
+        e.column = (start - place.line_start) as i32;
         if let Some(outline) = self.outline.as_mut() {
             outline.push(e);
         }
@@ -268,23 +263,23 @@ impl Scan<'_> {
             }
         } else if name == b"label" {
             if let Some((place, stop)) = self.read_group(true) {
-                self.add_symbol(place, stop, SYM_LABEL);
+                self.add_symbol(place, stop, SymbolKind::Label);
             }
         } else if name == b"bibitem" {
             self.skip_spaces(true);
             self.skip_optional(b'[', b']');
             if let Some((place, stop)) = self.read_group(true) {
-                self.add_symbol(place, stop, SYM_REFERENCE);
+                self.add_symbol(place, stop, SymbolKind::Reference);
             }
         } else if MACRO_DEFS.contains(&name) {
             self.skip_star();
             if let Some((place, stop)) = self.read_csname() {
-                self.add_symbol(place, stop, SYM_MACRO);
+                self.add_symbol(place, stop, SymbolKind::Macro);
             }
         } else if ENV_DEFS.contains(&name) {
             self.skip_star();
             if let Some((place, stop)) = self.read_group(true) {
-                self.add_symbol(place, stop, SYM_TYPE);
+                self.add_symbol(place, stop, SymbolKind::Type);
             }
         } else if name == b"begin" {
             let Some((place, stop)) = self.read_group(true) else { return };
@@ -344,7 +339,7 @@ impl Scan<'_> {
             q += 1;
         }
         if q > self.p {
-            self.add_symbol(place, q, SYM_REFERENCE);
+            self.add_symbol(place, q, SymbolKind::Reference);
         }
         self.move_to(q);
     }
@@ -387,7 +382,7 @@ impl Scan<'_> {
     }
 }
 
-fn section_level(name: &[u8]) -> c_int {
+fn section_level(name: &[u8]) -> i32 {
     match name {
         b"part" => 1,
         b"chapter" | b"addchap" => 2,

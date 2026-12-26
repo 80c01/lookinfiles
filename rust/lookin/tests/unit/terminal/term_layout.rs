@@ -149,7 +149,7 @@ mod vte {
     }
 
     fn spawn(new_row: bool) {
-        term_spawn_pane(app(), new_row as i32);
+        term_spawn_pane(app(), new_row);
     }
 
     fn panes_now() -> Vec<Widget> {
@@ -359,7 +359,7 @@ mod vte {
         paned.set_position(paned.width() / 4);
         spin(1000);
         let value = paned.position() as f64 / paned.width() as f64;
-        let num = ascii_formatd(c"%.3f", value);
+        let num = ascii_formatd("%.3f", value);
         assert_eq!(capture_box(Some(&bx)), format!("H:{num}(T,T3)"));
         assert_ne!(num, "0.900");
         w.destroy();

@@ -1,8 +1,11 @@
 //! tex_math: TeX math parsed into boxes.
 
 use crate::support::Suite;
+use lookin::markup::tex_math::NodeKind;
+use lookin::markup::tex_math::TableStyle;
 use lookin::markup::tex_math::{tex_math_parse, tex_math_to_text, tex_node_class, TexNode};
-use std::ffi::{c_int, c_uint};
+use lookin::markup::tex_symbols::Limits;
+use lookin::markup::tex_symbols::MathClass;
 
 pub const SUITE: Suite = Suite {
     name: "tex_math",
@@ -12,16 +15,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // TexKind, TexClass, TexFont, TexLimits, TexTableStyle (markup/tex_math.rs)
-const TEX_ROW: c_int = 0;
-const TEX_SCRIPTS: c_int = 4;
-const TEX_TABLE: c_int = 7;
-const TEX_OP: c_int = 1;
-const TEX_OPEN: c_int = 4;
-const TEX_FONT_ITALIC: c_uint = 1 << 0;
-const TEX_FONT_BOLD: c_uint = 1 << 1;
-const TEX_LIMITS_DISPLAY: c_int = 1;
-const TEX_LIMITS_ALWAYS: c_int = 2;
-const TEX_TABLE_ALIGNED: c_int = 1;
+const TEX_FONT_ITALIC: u32 = 1 << 0;
+const TEX_FONT_BOLD: u32 = 1 << 1;
 
 /// A parsed formula
 struct Tree(Box<TexNode>);
@@ -49,7 +44,7 @@ fn item(n: &TexNode, i: usize) -> &TexNode {
     &n.items[i]
 }
 
-fn class(n: &TexNode) -> c_int {
+fn class(n: &TexNode) -> MathClass {
     tex_node_class(Some(n))
 }
 
@@ -95,25 +90,25 @@ fn tables() {
     // & and \\ outside an environment: aligned rows
     let t = parse("a &= b \\\\ c &= d");
     let n = t.root();
-    assert_eq!(n.kind, TEX_TABLE);
-    assert_eq!(n.style, TEX_TABLE_ALIGNED);
+    assert_eq!(n.kind, NodeKind::Table);
+    assert_eq!(n.table, TableStyle::Aligned);
     assert_eq!(n.rows.len(), 2);
 }
 
 fn tree() {
     let t = parse("\\sum_{i=1}^n i");
     let n = t.root();
-    assert_eq!(n.kind, TEX_ROW);
+    assert_eq!(n.kind, NodeKind::Row);
     let sum = item(n, 0);
-    assert_eq!(sum.kind, TEX_SCRIPTS);
-    assert_eq!(sum.limits, TEX_LIMITS_DISPLAY);
+    assert_eq!(sum.kind, NodeKind::Scripts);
+    assert_eq!(sum.limits, Limits::Display);
     assert_eq!(sum.body.as_ref().unwrap().big, 1);
-    assert_eq!(class(sum), TEX_OP);
+    assert_eq!(class(sum), MathClass::Op);
     drop(t);
 
     let t = parse("\\int\\limits_0^1");
-    assert_eq!(t.root().kind, TEX_SCRIPTS);
-    assert_eq!(t.root().limits, TEX_LIMITS_ALWAYS);
+    assert_eq!(t.root().kind, NodeKind::Scripts);
+    assert_eq!(t.root().limits, Limits::Always);
     drop(t);
 
     // Letters italic, digits and functions upright
@@ -121,19 +116,19 @@ fn tree() {
     let n = t.root();
     assert_eq!(item(n, 0).font, TEX_FONT_ITALIC);
     assert_eq!(item(n, 1).font, 0);
-    assert_eq!(item(n, 2).cls, TEX_OP);
+    assert_eq!(item(n, 2).cls, MathClass::Op);
     drop(t);
 
     let t = parse("\\mathbf{v}");
     let n = t.root();
-    assert_eq!(if n.kind == TEX_ROW { item(n, 0).font } else { n.font }, TEX_FONT_BOLD);
+    assert_eq!(if n.kind == NodeKind::Row { item(n, 0).font } else { n.font }, TEX_FONT_BOLD);
     drop(t);
 
     let t = parse("\\bigl( x \\bigr)");
     let open = item(t.root(), 0);
     assert!(open.delim != 0);
     assert_eq!(open.big, 1);
-    assert_eq!(open.cls, TEX_OPEN);
+    assert_eq!(open.cls, MathClass::Open);
 }
 
 fn broken() {
@@ -170,5 +165,5 @@ fn broken() {
     // Deep nesting stops
     let deep = "{x^".repeat(2000);
     let t = parse(&deep);
-    assert!(t.root().kind >= 0);
+    let _ = t.root().kind;
 }

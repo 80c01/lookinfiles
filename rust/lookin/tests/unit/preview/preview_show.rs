@@ -17,9 +17,8 @@ use crate::support::media_test_files::media_test_init;
 use crate::support::{iterate, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{MediaControls, MediaFile, Stack, TextBuffer, Video};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::explorer::fs_watch::watch_file;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
@@ -28,7 +27,6 @@ use lookin::preview::preview_show::{preview_show_path, preview_show_requested};
 use lookin::preview::preview_state::{self, *};
 use lookin::preview::preview_sync::preview_sync_free;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -72,7 +70,7 @@ fn page(app: App) -> String {
 }
 
 /// The line the last load opened on, -1: its top (no line asked for)
-fn goto_seen(app: App) -> c_int {
+fn goto_seen(app: App) -> i32 {
     while iterate(false) {}
     let buffer = app.buffer.get().unwrap();
     buffer.mark("preview-sync").map_or(-1, |m| buffer.iter_at_mark(&m).line())
@@ -118,11 +116,11 @@ fn setup() -> Fixture {
     let stack = Stack::new();
     let view = text_view(app);
     stack.add_named(&view, Some("text"));
-    app.preview_stack.set(Some(stack.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
     audio_preview_init(app);
     video_preview_init(app);
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     clear();
     Fixture { app, buffer: view.buffer(), stack }
 }
@@ -203,7 +201,7 @@ fn watched(f: &Fixture, path: &str) -> bool {
     dirty(f)
 }
 
-fn show_path(app: App, path: Option<&str>, line: c_int) {
+fn show_path(app: App, path: Option<&str>, line: i32) {
     if let Some(path) = path {
         preview_show_path(app, path.as_bytes(), line);
     }
@@ -238,7 +236,7 @@ fn file() {
     render(app, false, "song.ogg", &song);
     set_file(app, "/x/b.txt", "b.txt");
     preview_state_set_page(app, 3, 9);
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     preview_state_set_zoom(app, 2.0);
     set_dirty(&f, true);
     clear();
@@ -251,22 +249,22 @@ fn file() {
     assert_eq!(events(), "layout;status;");
     assert_eq!(state_path(app).as_deref(), Some(path.as_str()));
     assert_eq!(name(app).as_deref(), Some(&b"a.txt"[..]));
-    assert_eq!(preview_state_raw(app), 0);
+    assert!(!preview_state_raw(app));
     assert_eq!(preview_state_zoom(app), 1.0);
-    assert!(preview_state_from_editor(app) != 0);
+    assert!(preview_state_from_editor(app));
     assert!(!dirty(&f));
     assert!(loaded(&f, "line 0\nline 1\n"));
     assert_eq!(goto_seen(app), 7);
     assert!(watched(&f, &path));
     // The same name again: raw and zoom kept
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     preview_state_set_zoom(app, 2.0);
     write_lines(&path, "again", 20);
     clear();
     show_path(app, Some(&path), -1);
     assert!(loaded(&f, "again 0\n"));
     assert!(goto_seen(app) <= 0); // at the top
-    assert!(preview_state_raw(app) != 0);
+    assert!(preview_state_raw(app));
     assert_eq!(preview_state_zoom(app), 2.0);
     // Nothing: no buffer, no path, no app (no new job)
     clear();
@@ -306,7 +304,7 @@ fn folder() {
     assert!(overview_of(&f, &base));
     assert_eq!(events(), "layout;status;");
     assert_eq!(state_path(app), None);
-    assert!(preview_state_from_editor(app) != 0);
+    assert!(preview_state_from_editor(app));
     // The file is no longer watched (even shown again by another way)
     set_file(app, &path, "a.txt");
     set_dirty(&f, false);
@@ -326,7 +324,7 @@ fn folder() {
     f.buffer.set_text("");
     show_path(app, Some(&dir), 3);
     assert!(overview_of(&f, &base));
-    app.preview_stack.set(Some(f.stack.upcast_ref()));
+    app.preview_stack.set(Some(&f.stack));
     assert_players(app, "-", "-");
     let _ = std::fs::remove_file(&movie);
     teardown(f);

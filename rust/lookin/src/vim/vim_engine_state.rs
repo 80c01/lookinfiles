@@ -12,9 +12,11 @@ use super::vim_shared::{file_mark_slot, FileMark, Reg};
 use super::vim_text::{push_char, strlen, It};
 use crate::glib::unichar_tolower;
 use crate::glib::until_nul;
+use crate::vim::vim_engine::RegOp;
+use crate::vim::vim_engine::RegType;
+use crate::vim::vim_parse::CmdKind;
 use crate::vim_cat;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
 // Undo grouping, marks, jumps
@@ -26,7 +28,7 @@ pub fn undo_close_step(e: &VimEngine) {
     if st.ops.is_empty() {
         return;
     }
-    if e.undo_pos.get() < e.undo_steps.borrow().len() as c_int {
+    if e.undo_pos.get() < e.undo_steps.borrow().len() as i32 {
         e.undo_steps.borrow_mut().truncate(e.undo_pos.get() as usize); // drops the redo steps
         if e.saved_pos.get() > e.undo_pos.get() {
             e.saved_pos.set(-1);
@@ -42,11 +44,11 @@ pub fn undo_close_step(e: &VimEngine) {
             e.saved_pos.set(e.saved_pos.get() - 1);
         }
     }
-    e.undo_pos.set(e.undo_steps.borrow().len() as c_int);
+    e.undo_pos.set(e.undo_steps.borrow().len() as i32);
 }
 
 /// The places changed, for g; and g,: the last one of each line
-fn note_changed_place(e: &VimEngine, offset: c_int) {
+fn note_changed_place(e: &VimEngine, offset: i32) {
     let it = iter_at(e, offset);
     let last = e.changes.borrow().last().cloned();
     match last {
@@ -60,10 +62,10 @@ fn note_changed_place(e: &VimEngine, offset: c_int) {
             }
         }
     }
-    e.change_pos.set(e.changes.borrow().len() as c_int);
+    e.change_pos.set(e.changes.borrow().len() as i32);
 }
 
-pub fn undo_record(e: &VimEngine, insert: bool, offset: c_int, text: &[u8], chars: c_int) {
+pub fn undo_record(e: &VimEngine, insert: bool, offset: i32, text: &[u8], chars: i32) {
     if e.undoing.get() || chars <= 0 {
         return;
     }
@@ -188,7 +190,7 @@ pub fn push_jump(e: &VimEngine) {
     let it = cursor(e);
     set_mark(e, b'\'' as u32, &it);
     // Drop the jumps after the current position, and an equal last entry
-    while e.jumps.borrow().len() as c_int > e.jump_pos.get() {
+    while e.jumps.borrow().len() as i32 > e.jump_pos.get() {
         let m = e.jumps.borrow_mut().pop();
         if let Some(m) = m {
             delete_mark(e, &m);
@@ -211,17 +213,17 @@ pub fn push_jump(e: &VimEngine) {
     }
     let m = create_mark(e, &it);
     e.jumps.borrow_mut().push(m);
-    e.jump_pos.set(e.jumps.borrow().len() as c_int);
+    e.jump_pos.set(e.jumps.borrow().len() as i32);
 }
 
-pub fn jump_older(e: &VimEngine, count: c_int, older: bool) {
-    if older && e.jump_pos.get() == e.jumps.borrow().len() as c_int {
+pub fn jump_older(e: &VimEngine, count: i32, older: bool) {
+    if older && e.jump_pos.get() == e.jumps.borrow().len() as i32 {
         // Remember where we are so Tab can come back
         push_jump(e);
-        e.jump_pos.set(e.jumps.borrow().len() as c_int - 1);
+        e.jump_pos.set(e.jumps.borrow().len() as i32 - 1);
     }
     let target = e.jump_pos.get() + if older { -count } else { count };
-    if target < 0 || target >= e.jumps.borrow().len() as c_int {
+    if target < 0 || target >= e.jumps.borrow().len() as i32 {
         // Past the ends: the host's history across files
         let moved = host(e).jump_history(older);
         if !moved {
@@ -241,7 +243,7 @@ pub fn jump_older(e: &VimEngine, count: c_int, older: bool) {
 // Registers
 // ---------------------------------------------------------------------------
 
-pub fn reg_store(e: &VimEngine, name: u32, text: Option<&[u8]>, ty: c_int) {
+pub fn reg_store(e: &VimEngine, name: u32, text: Option<&[u8]>, ty: RegType) {
     if name >= 128 {
         return;
     }
@@ -258,7 +260,7 @@ pub fn shift_numbered(e: &VimEngine) {
     }
 }
 
-pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c_int) {
+pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: RegType, kind: RegOp) {
     if name == b'_' as u32 {
         return;
     }
@@ -269,16 +271,16 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
         let r = e.shared.regs.borrow()[lower as usize].clone();
         if let Some(rt) = &r.text {
             let joined;
-            if ty == REG_LINE && r.ty != REG_LINE {
+            if ty == RegType::Line && r.ty != RegType::Line {
                 joined = vim_cat!(rt.b(), b"\n", text);
-            } else if r.ty == REG_LINE && ty != REG_LINE {
+            } else if r.ty == RegType::Line && ty != RegType::Line {
                 joined = vim_cat!(rt.b(), text, b"\n");
-                ty = REG_LINE;
+                ty = RegType::Line;
             } else {
                 joined = vim_cat!(rt.b(), text);
             }
-            if r.ty == REG_LINE {
-                ty = REG_LINE;
+            if r.ty == RegType::Line {
+                ty = RegType::Line;
             }
             reg_store(e, lower, Some(&joined), ty);
         } else {
@@ -295,16 +297,16 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
     reg_store(e, b'"' as u32, Some(&text), ty);
     let text = e.shared.regs.borrow()[b'"' as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
     if !explicit_reg {
-        if kind == REG_YANK {
+        if kind == RegOp::Yank {
             reg_store(e, b'0' as u32, Some(&text), ty);
-        } else if ty == REG_LINE || text.contains(&b'\n') {
+        } else if ty == RegType::Line || text.contains(&b'\n') {
             shift_numbered(e);
             reg_store(e, b'1' as u32, Some(&text), ty);
         } else {
             reg_store(e, b'-' as u32, Some(&text), ty);
         }
     }
-    if name == b'+' as u32 || name == b'*' as u32 || (!explicit_reg && e.opt.get().unnamedplus != 0) {
+    if name == b'+' as u32 || name == b'*' as u32 || (!explicit_reg && e.opt.get().unnamedplus) {
         reg_store(e, b'+' as u32, Some(&text), ty);
         reg_store(e, b'*' as u32, Some(&text), ty);
         *e.shared.clip_own.borrow_mut() = Some(text.clone());
@@ -313,7 +315,7 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
 }
 
 /// The text and type of a register (None: empty or unknown)
-pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
+pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, RegType)> {
     if name == 0 {
         name = b'"' as u32;
     }
@@ -321,16 +323,16 @@ pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
         name = unichar_tolower(name);
     }
     if name == b'%' as u32 {
-        return host_file_name(e).map(|f| (f, REG_CHAR));
+        return host_file_name(e).map(|f| (f, RegType::Char));
     }
     if name == b'#' as u32 {
-        return e.shared.alternate(host_file_name(e).as_deref()).map(|f| (f, REG_CHAR));
+        return e.shared.alternate(host_file_name(e).as_deref()).map(|f| (f, RegType::Char));
     }
     if name == b'/' as u32 {
-        return e.shared.last_pat.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));
+        return e.shared.last_pat.borrow().as_ref().map(|z| (z.b().to_vec(), RegType::Char));
     }
     if name == b':' as u32 {
-        return e.shared.last_ex.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));
+        return e.shared.last_ex.borrow().as_ref().map(|z| (z.b().to_vec(), RegType::Char));
     }
     if name >= 128 {
         return None;
@@ -341,7 +343,7 @@ pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
 
 /// A register's text and whether it is linewise (None: empty or unknown)
 pub fn register(e: &VimEngine, name: u32) -> Option<(Vec<u8>, bool)> {
-    reg_get(e, name).map(|(t, ty)| (t, ty == REG_LINE))
+    reg_get(e, name).map(|(t, ty)| (t, ty == RegType::Line))
 }
 
 /// The system clipboard now holds text ("+ and "* follow it)
@@ -350,10 +352,10 @@ pub fn clipboard_changed(e: &VimEngine, text: &[u8]) {
     if e.shared.clip_own.borrow().as_deref() == Some(text) {
         return;
     }
-    let ty = if text.ends_with(b"\n") { REG_LINE } else { REG_CHAR };
+    let ty = if text.ends_with(b"\n") { RegType::Line } else { RegType::Char };
     reg_store(e, b'+' as u32, Some(text), ty);
     reg_store(e, b'*' as u32, Some(text), ty);
-    if e.opt.get().unnamedplus != 0 {
+    if e.opt.get().unnamedplus {
         reg_store(e, b'"' as u32, Some(text), ty);
     }
     *e.shared.clip_own.borrow_mut() = Some(text.to_vec());
@@ -383,7 +385,7 @@ pub fn record_insert_key(e: &VimEngine, k: u32) {
 
 /// The text changed at offset, where removed characters gave way to added
 /// ones: the range to highlight again grows
-fn note_change(e: &VimEngine, at: c_int, added: c_int, removed: c_int) {
+fn note_change(e: &VimEngine, at: i32, added: i32, removed: i32) {
     let was_dirty = e.buffer_dirty.replace(true);
     let (from, to) = match e.changed.get() {
         Some((from, to)) => (from.min(at), if to > at { (to - removed).max(at) + added } else { at + added }),
@@ -394,10 +396,10 @@ fn note_change(e: &VimEngine, at: c_int, added: c_int, removed: c_int) {
 }
 
 pub fn on_insert_text(e: &VimEngine, loc: &It, text: &[u8]) {
-    note_change(e, loc.off(), strlen(text) as c_int, 0);
+    note_change(e, loc.off(), strlen(text) as i32, 0);
     let t = until_nul(text).to_vec();
     let loc = *loc;
-    undo_record(e, true, loc.off(), &t, strlen(&t) as c_int);
+    undo_record(e, true, loc.off(), &t, strlen(&t) as i32);
     let cur = cursor(e);
     if e.self_edit.get() == 0 {
         e.confirm_stale.set(true);
@@ -458,15 +460,15 @@ pub fn start_recording_dot(e: &VimEngine, cmd: &VimCmd, extra: Option<&[u8]>) {
             push_char(s, c);
         }
     };
-    if cmd.kind == CMD_OPERATOR || cmd.kind == CMD_OPERATOR_LINES {
+    if cmd.kind == CmdKind::Operator || cmd.kind == CmdKind::OperatorLines {
         add(&mut s, cmd.op[0]);
         add(&mut s, cmd.op[1]);
         add(&mut s, cmd.force);
-        if cmd.kind == CMD_OPERATOR_LINES {
+        if cmd.kind == CmdKind::OperatorLines {
             push_char(&mut s, if cmd.op[1] != 0 { cmd.op[1] } else { cmd.op[0] });
         }
     }
-    if cmd.kind != CMD_OPERATOR_LINES {
+    if cmd.kind != CmdKind::OperatorLines {
         add(&mut s, cmd.key[0]);
         add(&mut s, cmd.key[1]);
         add(&mut s, cmd.arg);

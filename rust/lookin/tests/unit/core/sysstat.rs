@@ -1,5 +1,6 @@
 //! sysstat: /proc parsers, snapshots and rates.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::{tmp_dir, Suite};
 use lookin::core::sysstat::{
     sysstat_available, sysstat_cpu_elapsed, sysstat_cpu_percent, sysstat_mem_used, sysstat_mount_fill,
@@ -7,7 +8,7 @@ use lookin::core::sysstat::{
     sysstat_parse_netdev, sysstat_parse_pid_stat, sysstat_sample, sysstat_sample_rates, SysCpuTimes, SysMemInfo,
     SysMount, SysProc, SysSample,
 };
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::c_char;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -27,8 +28,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // SysstatFlags of core/sysstat.rs
-const SYSSTAT_PROCS: c_int = 1 << 0;
-const SYSSTAT_MOUNTS: c_int = 1 << 1;
+const SYSSTAT_PROCS: i32 = 1 << 0;
+const SYSSTAT_MOUNTS: i32 = 1 << 1;
 
 const STAT_1: &str = "cpu  100 0 50 800 50 0 0 0 0 0\n\
                       cpu0 50 0 25 400 25 0 0 0 0 0\n\
@@ -116,8 +117,8 @@ fn loadavg() {
     assert!(!sysstat_parse_loadavg(b"", &mut load, &mut running, &mut total));
 }
 
-fn s(p: &CStr) -> Option<&str> {
-    p.to_str().ok()
+fn s<T: AsUtf8 + ?Sized>(p: &T) -> Option<&str> {
+    p.as_utf8()
 }
 
 fn netdev() {
@@ -213,7 +214,7 @@ fn available(root: &Path) -> bool {
     sysstat_available(Some(root.to_str().unwrap().as_bytes()))
 }
 
-fn take_sample(root: &Path, flags: c_int) -> SysSample {
+fn take_sample(root: &Path, flags: i32) -> SysSample {
     sysstat_sample(Some(root.to_str().unwrap().as_bytes()), flags)
 }
 

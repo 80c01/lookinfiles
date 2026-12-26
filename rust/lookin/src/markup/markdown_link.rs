@@ -57,12 +57,12 @@ pub fn markdown_link_get(buffer: &gtk4::TextBuffer, i: u32) -> Option<(Vec<u8>, 
     Some((l.url.clone(), buffer.iter_at_offset(l.start), buffer.iter_at_offset(l.end)))
 }
 
-/// Index of the link at iter, or -1
-pub fn markdown_link_index_at(buffer: &gtk4::TextBuffer, iter: &gtk4::TextIter) -> i32 {
-    let Some(links) = links_of(buffer) else { return -1 };
+/// Index of the link at iter, if any
+pub fn markdown_link_index_at(buffer: &gtk4::TextBuffer, iter: &gtk4::TextIter) -> Option<u32> {
+    let links = links_of(buffer)?;
     let offset = iter.offset();
     let links = links.borrow();
-    links.iter().position(|l| offset >= l.start && offset < l.end).map_or(-1, |i| i as i32)
+    links.iter().position(|l| offset >= l.start && offset < l.end).map(|i| i as u32)
 }
 
 /// Follow url in view as if it was clicked
@@ -72,13 +72,10 @@ pub fn markdown_link_activate(view: &gtk4::TextView, url: &[u8]) {
     }
 }
 
-/// Link under the widget point (x, y) of view, or -1
-fn link_at_point(view: &gtk4::TextView, x: f64, y: f64) -> i32 {
+/// Link under the widget point (x, y) of view, if any
+fn link_at_point(view: &gtk4::TextView, x: f64, y: f64) -> Option<u32> {
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
-    match view.iter_at_location(bx, by) {
-        Some(iter) => markdown_link_index_at(&view.buffer(), &iter),
-        None => -1,
-    }
+    markdown_link_index_at(&view.buffer(), &view.iter_at_location(bx, by)?)
 }
 
 fn on_released(gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
@@ -88,17 +85,14 @@ fn on_released(gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
     if n_press != 1 || buffer.has_selection() {
         return;
     }
-    let i = link_at_point(&view, x, y);
-    if i >= 0 {
-        if let Some((url, _, _)) = markdown_link_get(&buffer, i as u32) {
-            markdown_link_activate(&view, &url);
-        }
+    if let Some((url, _, _)) = link_at_point(&view, x, y).and_then(|i| markdown_link_get(&buffer, i)) {
+        markdown_link_activate(&view, &url);
     }
 }
 
 fn on_motion(motion: &gtk4::EventControllerMotion, x: f64, y: f64) {
     let Some(view) = motion.widget().and_downcast::<gtk4::TextView>() else { return };
-    let name = if link_at_point(&view, x, y) >= 0 { Some("pointer") } else { None };
+    let name = link_at_point(&view, x, y).map(|_| "pointer");
     view.set_cursor_from_name(name);
 }
 

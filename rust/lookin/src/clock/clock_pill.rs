@@ -13,7 +13,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::countdown::{self, Countdown, OVERTIME, RESTART, SECOND, STOP};
+use crate::core::countdown::TimerExpiry;
+use crate::core::countdown::{self, Countdown, SECOND};
 use crate::core::settings_store::Settings;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
@@ -24,21 +25,20 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
 const CLOCK_KEY: &str = "lookin-clock-pill";
 const MINUTE: i64 = 60 * SECOND;
 const TIMER_COUNT: usize = 3;
-const DEFAULT_MINUTES: c_int = 5; // duration offered by a timer never started
+const DEFAULT_MINUTES: i32 = 5; // duration offered by a timer never started
 
 /// The countdown of a timer and what it shows
 struct TimerState {
     countdown: Countdown,
-    enabled: bool,  // shown and counting
-    minutes: c_int, // last duration started (or offered)
-    until: c_int,   // counts down to this time of day (minutes after midnight), else -1
-    expiry: c_int,  // expiry action, kept across starts
+    enabled: bool,       // shown and counting
+    minutes: i32,        // last duration started (or offered)
+    until: i32,          // counts down to this time of day (minutes after midnight), else -1
+    expiry: TimerExpiry, // expiry action, kept across starts
     tooltip_minute: i64,
 }
 
@@ -96,7 +96,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".clock-pill label { font-feature-settings: \"tnum\"; }button.status-pill.clock-clock { padding: 2px 4px; }label.clock-time { color: @fg_muted; font-size: @size_bar; }button.status-pill.clock-timer-paused > label { color: @fg_faint; }button.status-pill.clock-timer-inverse,button.status-pill.clock-timer-inverse:hover { background-color: @fg_bright; }button.status-pill.clock-timer-inverse > label,button.status-pill.clock-timer-inverse:hover > label { color: @bg_bar; }.clock-popover label.clock-status { font-feature-settings: \"tnum\"; }");
+    theme_add_css_str(".clock-pill label { font-feature-settings: \"tnum\"; }button.status-pill.clock-clock { padding: 2px 4px; }label.clock-time { color: @fg_muted; font-size: @size_bar; }button.status-pill.clock-timer-paused > label { color: @fg_faint; }button.status-pill.clock-timer-inverse,button.status-pill.clock-timer-inverse:hover { background-color: @fg_bright; }button.status-pill.clock-timer-inverse > label,button.status-pill.clock-timer-inverse:hover > label { color: @bg_bar; }.clock-popover label.clock-status { font-feature-settings: \"tnum\"; }");
 }
 
 fn animations_on(widget: &impl IsA<gtk::Widget>) -> bool {
@@ -121,8 +121,8 @@ fn format_date(dt: &glib::DateTime, format: &str) -> String {
     dt.format(format).map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
-fn cstr_text(s: &CStr) -> String {
-    s.to_string_lossy().into_owned()
+fn cstr_text(s: &str) -> String {
+    s.to_string()
 }
 
 fn text(bytes: Vec<u8>) -> String {
@@ -164,7 +164,7 @@ fn set_button_label(button: &gtk::Button, label: &str) {
 }
 
 /// hour:minute as the clock shows it (24-hour or 12-hour)
-fn time_of_day(p: &ClockPill, minutes: c_int) -> String {
+fn time_of_day(p: &ClockPill, minutes: i32) -> String {
     let Ok(dt) = glib::DateTime::from_local(2026, 1, 1, minutes / 60, minutes % 60, 0.0) else { return String::new() };
     let format = if p.st.borrow().twelve_hour { "%-I:%M %p" } else { "%H:%M" };
     format_date(&dt, format)
@@ -241,9 +241,9 @@ fn update_tooltip(p: &ClockPill, t: &Timer, st: &mut TimerState, left: i64, time
     } else {
         text(printf(&tr("Timer %1$u: %2$s left of %3$s"), &[n, Arg::S(s), Arg::S(total)]))
     };
-    let cycle = if st.expiry == STOP {
+    let cycle = if st.expiry == TimerExpiry::Stop {
         cstr_text(&tr("Stops at 0:00 when it expires"))
-    } else if st.expiry == OVERTIME {
+    } else if st.expiry == TimerExpiry::CountOn {
         cstr_text(&tr("Counts on below 0:00 when it expires"))
     } else if target.is_some() {
         cstr_text(&tr("Restarts for the same time tomorrow when it expires"))
@@ -319,7 +319,7 @@ fn schedule(p: &Rc<ClockPill>) {
             continue;
         }
         let left = st.countdown.left(now);
-        if left > 0 || st.countdown.expiry == OVERTIME {
+        if left > 0 || st.countdown.expiry == TimerExpiry::CountOn {
             delay = delay.min(countdown::next_change(left, blink));
         }
     }
@@ -365,7 +365,7 @@ fn toggle_pause(p: &Rc<ClockPill>, i: usize) {
 /// does not move
 fn set_label_width(t: &Timer, st: &TimerState) {
     let full = countdown::format(st.countdown.duration, st.countdown.duration);
-    t.label.set_width_chars(full.len() as c_int + (st.expiry == OVERTIME) as c_int);
+    t.label.set_width_chars(full.len() as i32 + (st.expiry == TimerExpiry::CountOn) as i32);
 }
 
 /// A new cycle of minutes, starting now (0: the timer is hidden, its
@@ -382,7 +382,7 @@ fn start_countdown(p: &ClockPill, t: &Timer, st: &mut TimerState, duration: i64,
     st.tooltip_minute = -1;
 }
 
-fn start_minutes(p: &Rc<ClockPill>, i: usize, minutes: c_int) {
+fn start_minutes(p: &Rc<ClockPill>, i: usize, minutes: i32) {
     let t = &p.timers[i];
     {
         let mut st = t.st.borrow_mut();
@@ -405,7 +405,7 @@ fn arm_until(p: &ClockPill, t: &Timer, st: &mut TimerState, now: i64) {
 }
 
 /// Counts down to hour:minute, today or tomorrow
-fn start_until(p: &Rc<ClockPill>, i: usize, hour: c_int, minute: c_int) {
+fn start_until(p: &Rc<ClockPill>, i: usize, hour: i32, minute: i32) {
     let t = &p.timers[i];
     {
         let mut st = t.st.borrow_mut();
@@ -417,7 +417,7 @@ fn start_until(p: &Rc<ClockPill>, i: usize, hour: c_int, minute: c_int) {
     refresh(p);
 }
 
-fn set_expiry(p: &Rc<ClockPill>, i: usize, expiry: c_int) {
+fn set_expiry(p: &Rc<ClockPill>, i: usize, expiry: TimerExpiry) {
     let t = &p.timers[i];
     {
         let mut st = t.st.borrow_mut();
@@ -434,7 +434,7 @@ fn set_expiry(p: &Rc<ClockPill>, i: usize, expiry: c_int) {
 
 // ---- The popover of a click on a timer or the clock ----
 
-const PRESETS: [c_int; 4] = [5, 15, 25, 60];
+const PRESETS: [i32; 4] = [5, 15, 25, 60];
 
 fn popdown(widget: &impl IsA<gtk::Widget>) {
     if let Some(popover) = widget.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
@@ -511,7 +511,7 @@ fn expiry_choice(
     first: Option<&gtk::ToggleButton>,
     label: &str,
     tooltip: &str,
-    expiry: c_int,
+    expiry: TimerExpiry,
 ) -> gtk::ToggleButton {
     let choice = gtk::ToggleButton::with_label(label);
     choice.set_tooltip_text(Some(tooltip));
@@ -634,7 +634,7 @@ fn timer_page(p: &Rc<ClockPill>, i: usize) -> gtk::Box {
         None,
         &cstr_text(&tr("Restart")),
         &cstr_text(&tr("Start again at once with the same duration (or for the same time tomorrow)")),
-        RESTART,
+        TimerExpiry::Restart,
     );
     expiry_choice(
         p,
@@ -643,7 +643,7 @@ fn timer_page(p: &Rc<ClockPill>, i: usize) -> gtk::Box {
         Some(&first),
         &cstr_text(&tr("Stop")),
         &cstr_text(&tr("Stay at 0:00 in reverse colours until Reset or Start")),
-        STOP,
+        TimerExpiry::Stop,
     );
     expiry_choice(
         p,
@@ -652,7 +652,7 @@ fn timer_page(p: &Rc<ClockPill>, i: usize) -> gtk::Box {
         Some(&first),
         &cstr_text(&tr("Count On")),
         &cstr_text(&tr("Count on below 0:00 (-0:01, -0:02…) in reverse colours until Reset or Start")),
-        OVERTIME,
+        TimerExpiry::CountOn,
     );
     expiry.append(&expanding_label(&cstr_text(&tr("When it expires"))));
     expiry.append(&choices);
@@ -722,7 +722,7 @@ fn pill_get(pill: &gtk::Widget) -> Option<Rc<ClockPill>> {
 
 /// Restart timer 1 of pill with minutes (0 hides it); nothing while the
 /// timers are off or for another widget
-pub fn clock_pill_set_timer(pill: &gtk::Widget, minutes: c_int) {
+pub fn clock_pill_set_timer(pill: &gtk::Widget, minutes: i32) {
     if let Some(p) = pill_get(pill) {
         let on = p.st.borrow().timers_on;
         if on {
@@ -733,7 +733,7 @@ pub fn clock_pill_set_timer(pill: &gtk::Widget, minutes: c_int) {
 
 /// Timers off: every timer stops and hides, the popover closes; on again:
 /// timer 1 starts with minutes
-fn set_timers_on(p: &Rc<ClockPill>, on: bool, minutes: c_int) {
+fn set_timers_on(p: &Rc<ClockPill>, on: bool, minutes: i32) {
     if p.st.borrow().timers_on == on {
         return;
     }
@@ -756,19 +756,10 @@ fn set_timers_on(p: &Rc<ClockPill>, on: bool, minutes: c_int) {
     }
 }
 
-/// SettingsExpiry to CountdownExpiry
-fn countdown_expiry_of(expiry: c_int) -> c_int {
-    match expiry {
-        1 => STOP,
-        2 => OVERTIME,
-        _ => RESTART,
-    }
-}
-
 /// The expiry action of timer 1, without restarting it
-pub fn clock_pill_set_expiry(pill: &gtk::Widget, expiry: c_int) {
+pub fn clock_pill_set_expiry(pill: &gtk::Widget, expiry: TimerExpiry) {
     if let Some(p) = pill_get(pill) {
-        set_expiry(&p, 0, countdown_expiry_of(expiry));
+        set_expiry(&p, 0, expiry);
     }
 }
 
@@ -778,11 +769,11 @@ pub fn clock_pill_set_display(pill: &gtk::Widget, s: &Settings) {
     let Some(p) = pill_get(pill) else { return };
     {
         let mut st = p.st.borrow_mut();
-        st.shown = s.clock_shown != 0;
-        st.twelve_hour = s.clock_12h != 0;
-        st.seconds = s.clock_seconds != 0;
+        st.shown = s.clock_shown;
+        st.twelve_hour = s.clock_12h;
+        st.seconds = s.clock_seconds;
     }
-    set_timers_on(&p, s.timers_shown != 0, s.timer_minutes);
+    set_timers_on(&p, s.timers_shown, s.timer_minutes);
     p.st.borrow_mut().clock_text = None; // the label and its tooltip are rewritten
     for t in &p.timers {
         t.st.borrow_mut().tooltip_minute = -1; // times of day
@@ -817,7 +808,7 @@ fn timer_new(number: u32) -> Timer {
             enabled: false,
             minutes: DEFAULT_MINUTES,
             until: -1,
-            expiry: RESTART,
+            expiry: TimerExpiry::Restart,
             tooltip_minute: -1,
         }),
     }
@@ -828,7 +819,7 @@ pub fn clock_pill_new(s: &Settings) -> gtk::Widget {
     ensure_css();
     let clock_label = gtk::Label::new(None);
     clock_label.add_css_class("clock-time");
-    let clock_icon = icon_image(c"alarm");
+    let clock_icon = icon_image("alarm");
     let clock_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     clock_box.append(&clock_icon);
     clock_box.append(&clock_label);
@@ -842,17 +833,17 @@ pub fn clock_pill_new(s: &Settings) -> gtk::Widget {
         clock_icon,
         frozen: std::env::var_os("LOOKIN_CLOCK_FROZEN").is_some(),
         st: RefCell::new(PillState {
-            shown: s.clock_shown != 0,
-            twelve_hour: s.clock_12h != 0,
-            seconds: s.clock_seconds != 0,
-            timers_on: s.timers_shown != 0,
+            shown: s.clock_shown,
+            twelve_hour: s.clock_12h,
+            seconds: s.clock_seconds,
+            timers_on: s.timers_shown,
             clock_text: None,
         }),
         timers: [timer_new(1), timer_new(2), timer_new(3)],
         popover: RefCell::new(None),
         source: RefCell::new(None),
     });
-    p.timers[0].st.borrow_mut().expiry = countdown_expiry_of(s.timer_expiry);
+    p.timers[0].st.borrow_mut().expiry = s.timer_expiry;
 
     let weak = Rc::downgrade(&p);
     clock.connect_clicked(move |button| {

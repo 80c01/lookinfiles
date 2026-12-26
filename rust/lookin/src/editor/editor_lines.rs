@@ -9,18 +9,16 @@ use crate::core::app_types::Tab;
 use crate::editor::editor_defs::tab_path_or_name;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::line_comment::{syntax as comment_syntax, toggle_text};
-use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
-use std::ffi::c_int;
 
 /// Where the cursor and the other end of the selection are (line, char
 /// offset), to put them back after an edit
 struct Marks {
-    ins_line: c_int,
-    ins_off: c_int,
-    sel_line: c_int,
-    sel_off: c_int,
+    ins_line: i32,
+    ins_off: i32,
+    sel_line: i32,
+    sel_off: i32,
 }
 
 fn marks_save(b: &TextBuffer) -> Marks {
@@ -30,7 +28,7 @@ fn marks_save(b: &TextBuffer) -> Marks {
 }
 
 /// CLAMP() as C: high wins
-fn clamp(v: c_int, lo: c_int, hi: c_int) -> c_int {
+fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
     if v > hi {
         hi
     } else if v < lo {
@@ -42,12 +40,12 @@ fn clamp(v: c_int, lo: c_int, hi: c_int) -> c_int {
 
 /// The start of line (gtk_text_buffer_get_iter_at_line(): the end of the
 /// buffer past its last line)
-fn line_start(b: &TextBuffer, line: c_int) -> TextIter {
+fn line_start(b: &TextBuffer, line: i32) -> TextIter {
     b.iter_at_line(line).unwrap_or_else(|| b.end_iter())
 }
 
 /// The iter at line and char offset, both clamped
-fn iter_at(b: &TextBuffer, line: c_int, off: c_int) -> TextIter {
+fn iter_at(b: &TextBuffer, line: i32, off: i32) -> TextIter {
     let mut it = line_start(b, clamp(line, 0, b.line_count() - 1));
     let mut eol = it;
     if !eol.ends_line() {
@@ -59,14 +57,14 @@ fn iter_at(b: &TextBuffer, line: c_int, off: c_int) -> TextIter {
 
 /// The marks back, dl lines down, columns moved by dcol on the lines whose
 /// length changed (dcol_ins, dcol_sel: the change of their own line)
-fn marks_restore(b: &TextBuffer, m: &Marks, dl: c_int, dcol_ins: c_int, dcol_sel: c_int) {
+fn marks_restore(b: &TextBuffer, m: &Marks, dl: i32, dcol_ins: i32, dcol_sel: i32) {
     let ins = iter_at(b, m.ins_line + dl, (m.ins_off + dcol_ins).max(0));
     let sel = iter_at(b, m.sel_line + dl, (m.sel_off + dcol_sel).max(0));
     b.select_range(&ins, &sel);
 }
 
 /// The lines the edit takes: first and last (0-based)
-fn line_span(b: &TextBuffer) -> (c_int, c_int) {
+fn line_span(b: &TextBuffer) -> (i32, i32) {
     let (s, e, sel) = match b.selection_bounds() {
         Some((s, e)) => (s, e, true),
         None => {
@@ -84,7 +82,7 @@ fn line_span(b: &TextBuffer) -> (c_int, c_int) {
 
 /// The iters at the start of line first and the end of line last (before
 /// its newline)
-fn span_iters(b: &TextBuffer, first: c_int, last: c_int) -> (TextIter, TextIter) {
+fn span_iters(b: &TextBuffer, first: i32, last: i32) -> (TextIter, TextIter) {
     let s = line_start(b, first);
     let mut e = line_start(b, last);
     if !e.ends_line() {
@@ -93,7 +91,7 @@ fn span_iters(b: &TextBuffer, first: c_int, last: c_int) -> (TextIter, TextIter)
     (s, e)
 }
 
-fn line_chars(b: &TextBuffer, line: c_int) -> c_int {
+fn line_chars(b: &TextBuffer, line: i32) -> i32 {
     span_iters(b, line, line).1.line_offset()
 }
 
@@ -104,11 +102,11 @@ fn scroll_to_cursor(tab: &Tab, b: &TextBuffer) {
 }
 
 /// Comment the lines, or uncomment them when all are commented
-/// (line_comment); FALSE when the file's comments are not known
+/// (line_comment); false when the file's comments are not known
 /// (tab NULL or an editor tab)
-pub fn editor_lines_toggle_comment(tab: &Tab) -> Gboolean {
-    let Some(b) = tab_buffer(tab) else { return FALSE };
-    let Some(syntax) = tab_path_or_name(tab).as_deref().and_then(comment_syntax) else { return FALSE };
+pub fn editor_lines_toggle_comment(tab: &Tab) -> bool {
+    let Some(b) = tab_buffer(tab) else { return false };
+    let Some(syntax) = tab_path_or_name(tab).as_deref().and_then(comment_syntax) else { return false };
     let (first, last) = line_span(&b);
     let m = marks_save(&b);
     let ins_before = line_chars(&b, m.ins_line);
@@ -126,20 +124,20 @@ pub fn editor_lines_toggle_comment(tab: &Tab) -> Gboolean {
         let dsel = if m.sel_off == 0 { 0 } else { line_chars(&b, m.sel_line) - sel_before };
         marks_restore(&b, &m, 0, dins, dsel);
     }
-    TRUE
+    true
 }
 
-/// Move the lines one line up (dir < 0) or down; FALSE at the top / bottom
+/// Move the lines one line up (dir < 0) or down; false at the top / bottom
 /// (tab NULL or an editor tab)
-pub fn editor_lines_move(tab: &Tab, dir: c_int) -> Gboolean {
+pub fn editor_lines_move(tab: &Tab, dir: i32) -> bool {
     if dir == 0 {
-        return FALSE;
+        return false;
     }
-    let Some(b) = tab_buffer(tab) else { return FALSE };
+    let Some(b) = tab_buffer(tab) else { return false };
     let lines = b.line_count();
     let (first, last) = line_span(&b);
     if (dir < 0 && first == 0) || (dir > 0 && last >= lines - 1) {
-        return FALSE;
+        return false;
     }
     let m = marks_save(&b);
     // The lines and the one they pass, rotated by one
@@ -169,13 +167,13 @@ pub fn editor_lines_move(tab: &Tab, dir: c_int) -> Gboolean {
     b.end_user_action();
     marks_restore(&b, &m, if dir < 0 { -1 } else { 1 }, 0, 0);
     scroll_to_cursor(tab, &b);
-    TRUE
+    true
 }
 
 /// Copy the lines above (dir < 0: the cursor stays on the upper copy) or
 /// below them (the cursor goes to the lower copy)
 /// (tab NULL or an editor tab)
-pub fn editor_lines_duplicate(tab: &Tab, dir: c_int) {
+pub fn editor_lines_duplicate(tab: &Tab, dir: i32) {
     let Some(b) = tab_buffer(tab) else { return };
     let (first, last) = line_span(&b);
     let m = marks_save(&b);

@@ -1,6 +1,7 @@
 //! rtf: RTF to HTML.
 
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::office::rtf::rtf_to_html;
 
 pub const SUITE: Suite = Suite {
@@ -11,7 +12,7 @@ pub const SUITE: Suite = Suite {
 };
 
 /// The HTML of rtf, or the error
-fn to_html(rtf: &[u8], max_text: usize) -> Result<String, Vec<u8>> {
+fn to_html(rtf: &[u8], max_text: usize) -> Result<String, ParseError> {
     rtf_to_html(rtf, max_text).map(|h| String::from_utf8(h).unwrap())
 }
 
@@ -39,5 +40,5 @@ fn escapes_and_limits() {
     let cut = to_html(&b"{\\rtf1 0123456789 0123456789\\par more\\par}"[..41], 5).unwrap();
     assert!(cut.contains("Document truncated"));
     assert!(!cut.contains("more"));
-    assert!(!to_html(b"hello", 100).unwrap_err().is_empty());
+    assert!(!to_html(b"hello", 100).unwrap_err().message().is_empty());
 }

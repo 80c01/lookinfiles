@@ -17,13 +17,11 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Label, Orientation, SearchEntry, Widget, Window};
 use lookin::chrome::help::{create_help_panel, toggle_help_panel};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use std::cell::Cell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "help",
@@ -59,12 +57,12 @@ fn settle() {
     spin(100);
 }
 
-fn world_new(mode: c_int) -> World {
+fn world_new(mode: EditorMode) -> World {
     let app = app_new();
     LAYOUT_EVENTS.set(0);
     REBUILT_EVENTS.set(0);
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     app.num_workspaces.set(1);
     app.workspaces[0].main_frac.set(0.3);
     app.default_editor_mode.set(mode);
@@ -77,12 +75,12 @@ fn world_new(mode: c_int) -> World {
     left.append(&tree);
     app.left_vbox.set(Some(left.upcast_ref()));
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     let viewer = gtk4::Box::new(Orientation::Vertical, 0);
     viewer.append(&text);
     app.viewer_box.set(Some(viewer.upcast_ref()));
     let paned = gtk4::Paned::builder().start_child(&left).end_child(&viewer).hexpand(true).build();
-    app.main_paned.set(Some(paned.upcast_ref()));
+    app.main_paned.set(Some(&paned));
     let hbox = gtk4::Box::new(Orientation::Horizontal, 0);
     app.workspace_hbox.set(Some(hbox.upcast_ref()));
     // A field first: where GTK would put the focus left by the panel
@@ -127,7 +125,7 @@ fn filter(app: App, text: &str) {
     emit(&field(app), "search-changed");
 }
 
-fn press(app: App, key: c_int, mods: u32) -> bool {
+fn press(app: App, key: i32, mods: u32) -> bool {
     let handled = key_to(&controller(help(app)), key, mods);
     settle();
     handled
@@ -141,7 +139,7 @@ fn sheet_case() {
     if no_display() {
         return;
     }
-    let w = &world_new(EDITOR_MODE_VIM);
+    let w = &world_new(EditorMode::Vim);
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     // The header's title, after its icon
@@ -162,7 +160,7 @@ fn sheet_case() {
     let none = sheet(app);
     assert_eq!(none, "No shortcut holds every word of the filter\n");
     // Emacs: its keys, the title says so once shown again
-    app.default_editor_mode.set(EDITOR_MODE_ORGMODE);
+    app.default_editor_mode.set(EditorMode::Orgmode);
     toggle_help_panel(app);
     settle();
     assert!(visible(help(app)));
@@ -178,7 +176,7 @@ fn toggle() {
     if no_display() {
         return;
     }
-    let w = &world_new(EDITOR_MODE_NOTEPAD);
+    let w = &world_new(EditorMode::Notepad);
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     assert!(!visible(help(app)));
@@ -208,7 +206,7 @@ fn toggle() {
     settle();
     assert!(press(app, gdk::GDK_KEY_Escape, 0));
     assert!(!visible(help(app)));
-    assert!(focus(w) == app.text_view.get());
+    assert!(focus(w) == app.text_view.widget());
     // The close button
     toggle_help_panel(app);
     settle();
@@ -222,7 +220,7 @@ fn vim_keys() {
     if no_display() {
         return;
     }
-    let w = &world_new(EDITOR_MODE_VIM);
+    let w = &world_new(EditorMode::Vim);
     let app = w.app;
     toggle_help_panel(app);
     settle();

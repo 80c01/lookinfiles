@@ -17,14 +17,15 @@ use super::disk_usage_views::{
     disk_usage_views_new, disk_usage_views_next, disk_usage_views_select, disk_usage_views_show,
 };
 use super::disk_usage_wheel::DiskUsageWheelHandlers;
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, emit, notice};
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
 use crate::core::app_types::{App, DeepSearchRequest, VirtualLayout};
 use crate::core::disk_scan::{DiskFolder, DiskProgress, DiskScan};
 use crate::core::disk_stats::disk_format_files;
 use crate::core::remote_path;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ntr, tr};
+use crate::git::git_filter::FilterMode;
 use crate::git::git_filter::{git_filter_apply, GitFilter};
 use crate::git::git_space::{git_space_compute, GitSpace};
 use crate::git::git_tab::git_tab_page;
@@ -39,25 +40,21 @@ use gtk4::glib;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr, CString};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
-
-type Gboolean = glib::ffi::gboolean;
 
 const PAGE_KEY: &str = "lookin-disk-usage-tab";
 /// progress shown again while the tree is read
 const TICK_MS: u64 = 200;
 /// the statistics at first
-const STATS_WIDTH: c_int = 380;
+const STATS_WIDTH: i32 = 380;
 /// and in a narrow panel
-const STATS_MIN_WIDTH: c_int = 200;
+const STATS_MIN_WIDTH: i32 = 200;
 /// the list and its views: what gives way last
-const BREAKDOWN_MIN_WIDTH: c_int = 270;
+const BREAKDOWN_MIN_WIDTH: i32 = 270;
 
 // GitFilterMode
-use crate::git::git_filter::{GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 /// One reading of the tree: made here, run by a worker thread, given back
 struct ScanJob {
@@ -65,7 +62,7 @@ struct ScanJob {
     /// the room of its work tree, None outside one or filtered
     git: Option<GitSpace>,
     /// the files to read
-    mode: c_int,
+    mode: FilterMode,
     /// read through the filter of mode, else every file
     filtered: bool,
     /// a filter asked outside a work tree: every file read
@@ -73,7 +70,7 @@ struct ScanJob {
 }
 
 struct Widgets {
-    /// the notebook page (app->disk_usage_page)
+    /// the notebook page (app.disk_usage_page)
     page: glib::WeakRef<gtk4::Box>,
     /// tab label (kept while the page is detached)
     label: gtk4::Widget,
@@ -101,21 +98,21 @@ struct DiskUsageTab {
     split_set: Cell<bool>,
     stats_set: Cell<bool>,
     /// folder analysed
-    root: RefCell<CString>,
+    root: RefCell<Vec<u8>>,
     /// the tree read, None while it is read
     scan: RefCell<Option<Rc<RefCell<DiskScan>>>>,
     /// the room of its work tree, None outside one
     git: RefCell<Option<GitSpace>>,
     /// the files asked (a git row of the statistics)
-    filter: Cell<c_int>,
+    filter: Cell<FilterMode>,
     /// the files the tree read holds
-    scan_mode: Cell<c_int>,
+    scan_mode: Cell<FilterMode>,
     /// the progress of the scan being read
     running: RefCell<Option<Arc<DiskProgress>>>,
     /// the reading running keeps the tree read shown
     quiet: Cell<bool>,
     /// full paths left out of the calculation
-    excluded: RefCell<Vec<CString>>,
+    excluded: RefCell<Vec<Vec<u8>>>,
     cancel: RefCell<Option<gio::Cancellable>>,
     /// folder of the breakdown, in scan's tree
     shown: RefCell<Option<DiskFolder>>,
@@ -158,7 +155,7 @@ impl DiskUsageTab {
 fn ensure_css() {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        theme_add_css_str(c".disk-usage { background-color: @bg_view; }\
+        theme_add_css_str(".disk-usage { background-color: @bg_view; }\
 .disk-usage .du-header { padding: 4px 10px; color: @fg; }\
 .disk-usage .du-title { color: @fg_strong; }\
 .disk-usage .du-status { color: @fg_text; padding: 2px 12px 0 12px; }\
@@ -184,14 +181,9 @@ fn ensure_css() {
     });
 }
 
-/// A translated text
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// format with its arguments: %1$s, %2$u... by number, then %s and %u in turn
-fn fill(format: &CStr, args: &[&str]) -> String {
-    let mut out = format.to_string_lossy().into_owned();
+fn fill(format: &str, args: &[&str]) -> String {
+    let mut out = format.to_string();
     for (i, a) in args.iter().enumerate() {
         for conv in ["s", "u"] {
             out = out.replace(&format!("%{}${}", i + 1, conv), a);
@@ -249,11 +241,11 @@ fn sync_buttons(dt: &DiskUsageTab) {
     if n > 0 {
         // TRANSLATORS: %s is a number of files and folders excluded from the calculation
         let text = fill(&ntr("%s excluded", "%s excluded", n as u64), &[&n.to_string()]);
-        icon_button_content(&dt.w.include, c"edit-undo", Some(&crate::glib::cstring(text.as_bytes())));
+        icon_button_content(&dt.w.include, "edit-undo", Some(&text));
         let mut tip = tr("Include the Excluded Entries Again").into_bytes();
         for p in excluded.iter() {
             tip.push(b'\n');
-            tip.extend_from_slice(p.to_bytes());
+            tip.extend_from_slice(p);
         }
         dt.w.include.set_tooltip_text(Some(&String::from_utf8_lossy(&tip)));
     }
@@ -317,18 +309,15 @@ fn show_summary(dt: &DiskUsageTab) {
         text.push_str(" · ");
         text.push_str(&part);
     }
-    if dt.scan_mode.get() != GIT_FILTER_NONE {
+    if dt.scan_mode.get() != FilterMode::None {
         text.push_str(" · ");
-        let what = if dt.scan_mode.get() == GIT_FILTER_REPO {
-            tr_text("repository files only")
-        } else {
-            tr_text("ignored files only")
-        };
+        let what =
+            if dt.scan_mode.get() == FilterMode::Repo { tr("repository files only") } else { tr("ignored files only") };
         text.push_str(&what);
     }
     if scan.cancelled() {
         text.push_str(" · ");
-        text.push_str(&tr_text("stopped before the end"));
+        text.push_str(&tr("stopped before the end"));
     }
     set_label(&dt.w.status, &text);
 }
@@ -342,10 +331,10 @@ fn show_stats(dt: &DiskUsageTab) {
 }
 
 /// Show a folder of the tree read, the row named select selected
-fn show_folder(dt: &DiskUsageTab, folder: &DiskFolder, select: Option<&CStr>) {
+fn show_folder(dt: &DiskUsageTab, folder: &DiskFolder, select: Option<&[u8]>) {
     dt.shown.replace(Some(folder.clone()));
     disk_usage_list_show_folder(&dt.w.list, folder, select);
-    disk_usage_views_show(&dt.w.views, Some(folder), dt.scan_mode.get() == GIT_FILTER_NONE);
+    disk_usage_views_show(&dt.w.views, Some(folder), dt.scan_mode.get() == FilterMode::None);
     let selected = disk_usage_list_selected_name(&dt.w.list);
     disk_usage_views_select(&dt.w.views, selected.as_deref());
     // machine:path, not the local folder
@@ -355,7 +344,7 @@ fn show_folder(dt: &DiskUsageTab, folder: &DiskFolder, select: Option<&CStr>) {
 
 /// The worker: the filter, the tree, the room of its work tree
 fn scan_thread(job: &mut ScanJob, cancel: &gio::Cancellable) {
-    if job.mode != GIT_FILTER_NONE {
+    if job.mode != FilterMode::None {
         if let Some(filter) = GitFilter::new(job.scan.root_path(), job.mode, Some(cancel)) {
             git_filter_apply(filter, &mut job.scan);
             job.filtered = true;
@@ -372,7 +361,7 @@ fn scan_thread(job: &mut ScanJob, cancel: &gio::Cancellable) {
 fn adopt_git(dt: &DiskUsageTab, mut git: Option<GitSpace>) {
     if let Some(git) = &mut git {
         // not the local folder
-        git.top_shown = Some(crate::glib::cstring(display(dt.app, git.top.to_bytes()).as_bytes()));
+        git.top_shown = Some(display(dt.app, &git.top).as_bytes().to_vec());
     }
     dt.git.replace(git);
 }
@@ -382,7 +371,7 @@ fn adopt_scan(dt: &DiskUsageTab, job: ScanJob) -> Rc<RefCell<DiskScan>> {
     let scan = Rc::new(RefCell::new(job.scan));
     dt.scan.replace(Some(scan.clone()));
     adopt_git(dt, job.git);
-    dt.scan_mode.set(if job.filtered { job.mode } else { GIT_FILTER_NONE });
+    dt.scan_mode.set(if job.filtered { job.mode } else { FilterMode::None });
     dt.elapsed.set(glib::monotonic_time() - dt.started.get());
     scan
 }
@@ -397,7 +386,7 @@ fn scan_done(dt: &DiskUsageTab, job: ScanJob) {
     }
     dt.w.progress.set_visible(false);
     if job.dropped {
-        dt.filter.set(GIT_FILTER_NONE); // not a work tree (any more)
+        dt.filter.set(FilterMode::None); // not a work tree (any more)
     }
     let quiet = dt.quiet.replace(false) && dt.scan.borrow().is_some();
     if quiet && job.scan.cancelled() {
@@ -437,7 +426,7 @@ fn start_scan(dt: &Tab, quiet: bool) {
     dt.quiet.set(quiet && dt.scan.borrow().is_some());
     if !dt.quiet.get() {
         disk_usage_list_clear(&dt.w.list);
-        disk_usage_stats_show(&dt.w.stats, None, None, GIT_FILTER_NONE);
+        disk_usage_stats_show(&dt.w.stats, None, None, FilterMode::None);
         disk_usage_views_show(&dt.w.views, None, false);
         dt.shown.replace(None);
         dt.scan.replace(None);
@@ -445,9 +434,9 @@ fn start_scan(dt: &Tab, quiet: bool) {
     }
 
     let root = dt.root.borrow().clone();
-    let mut scan = DiskScan::new(root.to_bytes(), true);
+    let mut scan = DiskScan::new(&root, true);
     for p in dt.excluded.borrow().iter() {
-        scan.exclude(p.to_bytes());
+        scan.exclude(p);
     }
     dt.running.replace(Some(scan.progress()));
     dt.started.set(glib::monotonic_time());
@@ -467,10 +456,10 @@ fn start_scan(dt: &Tab, quiet: bool) {
     dt.w.progress.set_fraction(0.0);
     dt.w.progress.set_visible(true);
     if !dt.quiet.get() {
-        let shown = display(dt.app, root.to_bytes());
+        let shown = display(dt.app, &root);
         set_label(&dt.w.title, &shown);
         dt.w.title.set_tooltip_text(Some(&shown));
-        set_label(&dt.w.status, &tr_text("Reading…"));
+        set_label(&dt.w.status, &tr("Reading…"));
         set_label(&dt.w.current, &shown);
     }
     if dt.timer.borrow().is_none() {
@@ -492,19 +481,19 @@ fn start_scan(dt: &Tab, quiet: bool) {
 // The breakdown's rows
 
 /// A file shown in the explorer, which takes the focus
-fn reveal(dt: &DiskUsageTab, path: &CStr) {
-    reveal_path_in_tree(dt.app, path.to_bytes());
+fn reveal(dt: &DiskUsageTab, path: &[u8]) {
+    reveal_path_in_tree(dt.app, path);
     if let Some(tree) = dt.app.tree_view.get() {
         tree.grab_focus();
     }
 }
 
-fn on_row_activate(dt: &DiskUsageTab, folder: Option<&DiskFolder>, path: Option<&CStr>) {
+fn on_row_activate(dt: &DiskUsageTab, folder: Option<&DiskFolder>, path: Option<&[u8]>) {
     if let Some(folder) = folder {
         show_folder(dt, folder, None);
     } else if let Some(path) = path {
-        if crate::glib::path_from_bytes(path.to_bytes()).is_dir() {
-            notice(dt.app, Some(tr("The folders open once the whole tree is read").to_bytes()), false);
+        if crate::glib::path_from_bytes(path).is_dir() {
+            notice(dt.app, Some(tr("The folders open once the whole tree is read").as_bytes()), false);
         } else {
             reveal(dt, path);
         }
@@ -514,11 +503,11 @@ fn on_row_activate(dt: &DiskUsageTab, folder: Option<&DiskFolder>, path: Option<
 /// Exclude path from the calculation: out of the tree read at once (its
 /// sizes), then the tree read again without it (its statistics); while
 /// the first reading runs, it starts again without it
-fn on_row_exclude(dt: &Tab, path: Option<&CStr>) {
+fn on_row_exclude(dt: &Tab, path: Option<&[u8]>) {
     let Some(path) = path else { return };
     {
         let mut excluded = dt.excluded.borrow_mut();
-        if excluded.iter().any(|p| p.as_c_str() == path) {
+        if excluded.iter().any(|p| p == path) {
             return;
         }
         excluded.push(path.to_owned());
@@ -528,7 +517,7 @@ fn on_row_exclude(dt: &Tab, path: Option<&CStr>) {
         return;
     };
     if let Some(folder) = dt.folder() {
-        let removed = scan.borrow_mut().remove(path.to_bytes());
+        let removed = scan.borrow_mut().remove(path);
         if removed {
             show_summary(dt);
             show_stats(dt);
@@ -541,7 +530,7 @@ fn on_row_exclude(dt: &Tab, path: Option<&CStr>) {
 fn go_up(dt: &DiskUsageTab) {
     let Some(shown) = dt.folder() else { return };
     let Some(parent) = shown.parent() else { return };
-    let name = crate::glib::cstring(&shown.read(|_, n| n.name.clone()));
+    let name = shown.read(|_, n| n.name.clone());
     show_folder(dt, &parent, Some(&name));
 }
 
@@ -552,14 +541,14 @@ fn is_dir_separator(c: u8) -> bool {
 /// The entries excluded below folder as Deep Search patterns from it
 /// ("/build, /a/b.c"), None when none. A name holding a comma or a
 /// wildcard cannot be written as a pattern: it is searched.
-fn excluded_patterns(dt: &DiskUsageTab, folder: &[u8]) -> Option<CString> {
+fn excluded_patterns(dt: &DiskUsageTab, folder: &[u8]) -> Option<String> {
     let mut len = folder.len();
     while len > 1 && is_dir_separator(folder[len - 1]) {
         len -= 1;
     }
     let mut out: Vec<u8> = Vec::new();
     for p in dt.excluded.borrow().iter() {
-        let path = p.to_bytes();
+        let path = &p;
         if path.len() <= len || path[..len] != folder[..len] || !is_dir_separator(path[len]) {
             continue;
         }
@@ -579,16 +568,16 @@ fn excluded_patterns(dt: &DiskUsageTab, folder: &[u8]) -> Option<CString> {
         out.push(b'/');
         out.extend_from_slice(rel);
     }
-    (!out.is_empty()).then(|| crate::glib::cstring(&out))
+    (!out.is_empty()).then(|| crate::glib::lossy(&out))
 }
 
 /// A group of the statistics or the histograms clicked: its files in the
 /// Deep Search tab, without the entries excluded here
 fn on_group_search(dt: &DiskUsageTab, mut request: DeepSearchRequest) {
     let Some(folder) = &request.folder else { return };
-    request.exclude = excluded_patterns(dt, folder.to_bytes());
+    request.exclude = excluded_patterns(dt, folder);
     dt.app.deep_search_request.replace(Some(request));
-    app_emit(dt.app, APP_EVENT_RUN_DEEP_SEARCH);
+    app_emit(dt.app, AppEvent::RunDeepSearch);
     dt.app.deep_search_request.replace(None);
 }
 
@@ -601,8 +590,8 @@ fn on_include_clicked(dt: &Tab) {
 }
 
 /// A row of the git statistics clicked: read the files of mode only
-/// (GIT_FILTER_NONE: every file)
-fn on_stats_filter(dt: &Tab, mode: c_int) {
+/// (FilterMode::None: every file)
+fn on_stats_filter(dt: &Tab, mode: FilterMode) {
     if mode == dt.filter.get() {
         return;
     }
@@ -645,13 +634,8 @@ fn tab_state(app: App) -> Option<Tab> {
     page_state(&app.disk_usage_page.get()?)
 }
 
-/// The preview notebook
-fn notebook(app: App) -> Option<gtk4::Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 fn close_page(app: App) {
-    let Some(nb) = notebook(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let Some(closed) = app.disk_usage_page.get() else { return };
     if let Some(dt) = page_state(&closed) {
         stop_scan(&dt);
@@ -664,26 +648,26 @@ fn close_page(app: App) {
     }
     focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
-    let Some(nb) = notebook(app) else { return };
-    let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
+    let Some(nb) = app.notebook.get() else { return };
+    let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page, &app.help_page, &app.sysmon_page].into_iter().filter_map(|p| p.get()) {
         after = after.max(num(p));
     }
     nb.insert_page(page, Some(label), Some((after + 1) as u32));
     app.disk_usage_page.set(Some(page));
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab
 fn detach_page(app: App) -> Option<gtk4::Widget> {
     let page = app.disk_usage_page.get()?;
-    let nb = notebook(app)?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk4::Widget>);
@@ -694,7 +678,7 @@ fn detach_page(app: App) -> Option<gtk4::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -742,7 +726,7 @@ fn ensure_page(app: App) -> Option<Tab> {
         if let Some(dt) = tab_state(app) {
             return Some(dt);
         }
-        notebook(app)?;
+        app.notebook.get()?;
         ensure_css();
         let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         let tab = Rc::new_cyclic(|me: &Weak<DiskUsageTab>| {
@@ -753,11 +737,11 @@ fn ensure_page(app: App) -> Option<Tab> {
             // Header: title, folder, buttons
             let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
             bar.add_css_class("du-header");
-            bar.append(&icon_label(c"drive-harddisk", Some(&tr("Disk Usage"))));
+            bar.append(&icon_label("drive-harddisk", Some(&tr("Disk Usage"))));
             let title = small_label("du-title");
             title.set_hexpand(true);
             bar.append(&title);
-            let header_button = |icon: &CStr, tip: &CStr, f: fn(&Tab)| {
+            let header_button = |icon: &str, tip: &str, f: fn(&Tab)| {
                 let b = icon_button(icon, Some(tip));
                 let me = me.clone();
                 b.connect_clicked(move |_| {
@@ -768,12 +752,12 @@ fn ensure_page(app: App) -> Option<Tab> {
                 bar.append(&b);
                 b
             };
-            let up = header_button(c"pan-up", &tr("Parent Folder (Backspace / Left)"), |dt| go_up(dt));
-            let refresh = header_button(c"view-refresh", &tr("Read Again (F5)"), |dt| start_scan(dt, false));
-            let include = header_button(c"edit-undo", &tr("Include the Excluded Entries Again"), on_include_clicked);
+            let up = header_button("pan-up", &tr("Parent Folder (Backspace / Left)"), |dt| go_up(dt));
+            let refresh = header_button("view-refresh", &tr("Read Again (F5)"), |dt| start_scan(dt, false));
+            let include = header_button("edit-undo", &tr("Include the Excluded Entries Again"), on_include_clicked);
             include.set_visible(false);
-            let stop = icon_button(c"process-stop", Some(&tr("Stop Reading (Escape)")));
-            icon_button_content(&stop, c"process-stop", Some(&tr("Stop"))); // not taken for the close button
+            let stop = icon_button("process-stop", Some(&tr("Stop Reading (Escape)")));
+            icon_button_content(&stop, "process-stop", Some(&tr("Stop"))); // not taken for the close button
             let w = me.clone();
             stop.connect_clicked(move |_| {
                 if let Some(dt) = w.upgrade() {
@@ -781,7 +765,7 @@ fn ensure_page(app: App) -> Option<Tab> {
                 }
             });
             bar.append(&stop);
-            header_button(c"window-close", &tr("Close Disk Usage"), |dt| close_page(dt.app));
+            header_button("window-close", &tr("Close Disk Usage"), |dt| close_page(dt.app));
             page.append(&bar);
 
             let progress = gtk4::ProgressBar::new();
@@ -798,26 +782,26 @@ fn ensure_page(app: App) -> Option<Tab> {
             let list = disk_usage_list_new(
                 app,
                 DiskUsageListFns {
-                    activate: Some(Box::new(weak_fn!(me, |dt, folder: Option<&DiskFolder>, path: Option<&CStr>| {
+                    activate: Some(Box::new(weak_fn!(me, |dt, folder: Option<&DiskFolder>, path: Option<&[u8]>| {
                         on_row_activate(dt, folder, path)
                     }))),
                     up: Some(Box::new(weak_fn!(me, |dt| go_up(dt)))),
-                    reveal: Some(Box::new(weak_fn!(me, |dt, path: Option<&CStr>| {
+                    reveal: Some(Box::new(weak_fn!(me, |dt, path: Option<&[u8]>| {
                         if let Some(path) = path {
                             reveal(dt, path);
                         }
                     }))),
-                    exclude: Some(Box::new(weak_fn!(me, |dt, path: Option<&CStr>| on_row_exclude(dt, path)))),
-                    selected: Some(Box::new(weak_fn!(me, |dt, name: Option<&CStr>| {
+                    exclude: Some(Box::new(weak_fn!(me, |dt, path: Option<&[u8]>| on_row_exclude(dt, path)))),
+                    selected: Some(Box::new(weak_fn!(me, |dt, name: Option<&[u8]>| {
                         disk_usage_views_select(&dt.w.views, if dt.shown.borrow().is_none() { None } else { name })
                     }))),
                 },
             );
             let search: DiskUsageSearchFn = Rc::new(weak_fn!(me, |dt, r: DeepSearchRequest| on_group_search(dt, r)));
-            let reveal_fn: Rc<dyn Fn(&CStr)> = Rc::new(weak_fn!(me, |dt, path: &CStr| reveal(dt, path)));
+            let reveal_fn: Rc<dyn Fn(&[u8])> = Rc::new(weak_fn!(me, |dt, path: &[u8]| reveal(dt, path)));
             let views = disk_usage_views_new(
                 DiskUsageWheelHandlers {
-                    selected: Some(Rc::new(weak_fn!(me, |dt, name: &CStr| disk_usage_list_select(
+                    selected: Some(Rc::new(weak_fn!(me, |dt, name: &[u8]| disk_usage_list_select(
                         &dt.w.list,
                         Some(name)
                     )))),
@@ -842,7 +826,7 @@ fn ensure_page(app: App) -> Option<Tab> {
             split.set_size_request(BREAKDOWN_MIN_WIDTH, -1);
             let stats = disk_usage_stats_new(
                 Some(reveal_fn),
-                Some(Rc::new(weak_fn!(me, |dt, mode: c_int| on_stats_filter(dt, mode)))),
+                Some(Rc::new(weak_fn!(me, |dt, mode: FilterMode| on_stats_filter(dt, mode)))),
                 Some(search),
             );
             stats.set_size_request(STATS_MIN_WIDTH, -1);
@@ -868,7 +852,7 @@ fn ensure_page(app: App) -> Option<Tab> {
             });
             page.add_controller(keys);
 
-            let label: gtk4::Widget = icon_label(c"drive-harddisk", Some(&tr("Disk Usage"))).upcast();
+            let label: gtk4::Widget = icon_label("drive-harddisk", Some(&tr("Disk Usage"))).upcast();
             let mclick = gtk4::GestureClick::new();
             mclick.set_button(gdk::BUTTON_MIDDLE);
             let w = me.clone();
@@ -899,11 +883,11 @@ fn ensure_page(app: App) -> Option<Tab> {
                 },
                 split_set: Cell::new(false),
                 stats_set: Cell::new(false),
-                root: RefCell::new(CString::default()),
+                root: RefCell::new(Vec::new()),
                 scan: RefCell::new(None),
                 git: RefCell::new(None),
-                filter: Cell::new(GIT_FILTER_NONE),
-                scan_mode: Cell::new(GIT_FILTER_NONE),
+                filter: Cell::new(FilterMode::None),
+                scan_mode: Cell::new(FilterMode::None),
                 running: RefCell::new(None),
                 quiet: Cell::new(false),
                 excluded: RefCell::new(Vec::new()),
@@ -924,21 +908,21 @@ fn ensure_page(app: App) -> Option<Tab> {
 /// focus goes into it
 pub fn disk_usage_tab_show(app: App, path: &[u8]) {
     let Some(dt) = ensure_page(app) else { return };
-    if dt.root.borrow().to_bytes() != path {
+    if *dt.root.borrow() != path {
         // another folder
         dt.excluded.borrow_mut().clear();
-        dt.filter.set(GIT_FILTER_NONE);
+        dt.filter.set(FilterMode::None);
     }
-    dt.root.replace(crate::glib::cstring(path));
+    dt.root.replace(path.to_vec());
     start_scan(&dt, false);
     // The preview panel holds the tab: show it when hidden
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(page)) = (notebook(app), dt.w.page.upgrade()) {
+    if let (Some(nb), Some(page)) = (app.notebook.get(), dt.w.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
     }
     if let Some(view) = disk_usage_list_view(&dt.w.list) {
@@ -947,14 +931,14 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
 }
 
 /// Close the tab if it is the current page of the preview notebook
-/// (Ctrl+W). Returns TRUE if it was closed.
-pub fn disk_usage_tab_close_shown(app: App) -> Gboolean {
-    let (Some(page), Some(nb)) = (app.disk_usage_page.get(), notebook(app)) else { return 0 };
+/// (Ctrl+W). Returns true if it was closed.
+pub fn disk_usage_tab_close_shown(app: App) -> bool {
+    let (Some(page), Some(nb)) = (app.disk_usage_page.get(), app.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
-        return 0;
+        return false;
     }
     close_page(app);
-    1
+    true
 }
 
 /// Workspace switch: the tab of the workspace left is put aside

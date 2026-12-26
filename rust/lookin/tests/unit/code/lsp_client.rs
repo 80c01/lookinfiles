@@ -2,6 +2,7 @@
 //! server in Python; skipped without python3).
 
 use crate::support::{skip, tmp_dir, Suite};
+use lookin::code::lsp_client::ClientState;
 use lookin::code::lsp_client::{LspClient, LspResponseFunc};
 use lookin::code::lsp_protocol::{
     lsp_params_completion, lsp_params_position, lsp_params_rename, lsp_params_workspace_symbol, lsp_parse_completions,
@@ -9,7 +10,6 @@ use lookin::code::lsp_protocol::{
 };
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -26,13 +26,10 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspClientState (code/lsp_client.rs)
-const LSP_CLIENT_STARTING: c_int = 0;
-const LSP_CLIENT_READY: c_int = 1;
-const LSP_CLIENT_FAILED: c_int = 2;
 
 #[derive(Default)]
 struct Ctx {
-    state: c_int,
+    state: ClientState,
     #[allow(dead_code)]
     state_calls: i32,
     answers: i32,
@@ -73,23 +70,23 @@ fn parse_definition(msg: &LspMessage) -> Option<String> {
 }
 
 fn parse_hover(msg: &LspMessage) -> Option<String> {
-    lsp_parse_hover(msg.result()).map(|s| s.into_string().unwrap())
+    lsp_parse_hover(msg.result())
 }
 
 fn parse_completion(msg: &LspMessage) -> Option<String> {
     let cl = lsp_parse_completions(msg.result());
-    Some(cl.items.first().map_or(String::new(), |it| it.label.to_str().unwrap().to_string()))
+    Some(cl.items.first().map_or(String::new(), |it| it.label.to_string()))
 }
 
 fn parse_ws_symbols(msg: &LspMessage) -> Option<String> {
     let syms = lsp_parse_symbols(msg.result());
-    Some(syms.first().map_or(String::new(), |s| s.name.to_str().unwrap().to_string()))
+    Some(syms.first().map_or(String::new(), |s| s.name.to_string()))
 }
 
 fn parse_rename(msg: &LspMessage) -> Option<String> {
     let ws = lsp_parse_workspace_edit(msg.result());
     let te = ws.as_ref().and_then(|ws| ws.files.first()).and_then(|fe| fe.edits.first());
-    Some(te.map_or(String::new(), |te| te.new_text.to_str().unwrap().to_string()))
+    Some(te.map_or(String::new(), |te| te.new_text.to_string()))
 }
 
 fn parse_executed(msg: &LspMessage) -> Option<String> {
@@ -161,14 +158,14 @@ fn requests() {
     let doc = format!("{}/a.c", tmp());
     let t = tmp();
     let c = LspClient::new(&words(&argv), Some(t.as_bytes()), Some(on_state(&ctx))).unwrap();
-    assert_eq!(c.state(), LSP_CLIENT_STARTING);
+    assert_eq!(c.state(), ClientState::Starting);
     // Queued until initialized
     c.sync_document(doc.as_bytes(), b"first text");
     let params = lsp_params_position(doc.as_bytes(), 3, 5, -1);
     let id = request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
     assert!(id > 0);
     wait_for(|| get(&ctx, |x| x.answers) == 1);
-    assert_eq!(get(&ctx, |x| x.state), LSP_CLIENT_READY);
+    assert_eq!(get(&ctx, |x| x.state), ClientState::Ready);
     assert_eq!(get(&ctx, |x| x.last.clone()).as_deref(), Some("4:5"));
     assert_eq!(get(&ctx, |x| x.destroyed), 1);
     assert_eq!(c.name(), b"fake-lsp");
@@ -177,10 +174,10 @@ fn requests() {
     assert!(!caps.references);
     assert!(caps.workspace_symbol);
     assert!(caps.completion);
-    assert_eq!(caps.completion_triggers.to_str(), Ok(".>"));
+    assert_eq!(caps.completion_triggers, ".>");
     assert!(caps.rename);
     assert!(caps.prepare_rename);
-    assert_eq!(caps.signature_triggers.to_str(), Ok("("));
+    assert_eq!(caps.signature_triggers, "(");
 
     // The server sees the documents as synchronized
     let hover = lsp_params_position(doc.as_bytes(), 0, 0, -1);
@@ -259,7 +256,7 @@ fn server_dies() {
     let c = LspClient::new(&words(&argv), Some(t.as_bytes()), Some(on_state(&ctx))).unwrap();
     let params = lsp_params_position(doc.as_bytes(), 0, 0, -1);
     request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
-    wait_for(|| get(&ctx, |x| x.state) == LSP_CLIENT_FAILED);
+    wait_for(|| get(&ctx, |x| x.state) == ClientState::Failed);
     assert_eq!(get(&ctx, |x| x.failures), 1);
     assert_eq!(get(&ctx, |x| x.destroyed), 1);
     // Requests on a failed client: refused at once
@@ -289,7 +286,7 @@ fn mapped() {
     let params = lsp_params_position(doc.as_bytes(), 3, 5, -1);
     request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
     wait_for(|| get(&ctx, |x| x.answers) == 1);
-    assert_eq!(get(&ctx, |x| x.state), LSP_CLIENT_READY);
+    assert_eq!(get(&ctx, |x| x.state), ClientState::Ready);
     assert_eq!(c.root(), Some(root.as_bytes())); // as seen here
 }
 
@@ -307,7 +304,7 @@ fn freed_writing() {
     let argv = [python, script.to_str().unwrap().to_string(), dir.to_str().unwrap().to_string()];
     let ctx: C = C::default();
     let c = LspClient::new(&words(&argv), Some(dir.to_str().unwrap().as_bytes()), Some(on_state(&ctx))).unwrap();
-    wait_for(|| get(&ctx, |x| x.state) == LSP_CLIENT_READY);
+    wait_for(|| get(&ctx, |x| x.state) == ClientState::Ready);
     request(&c, "x/last", Some(b"{}"), parse_definition, &ctx, true);
     drop(c); // the main loop has not run since the request
     assert_eq!(get(&ctx, |x| x.destroyed), 1);

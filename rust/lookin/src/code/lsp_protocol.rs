@@ -5,12 +5,16 @@
 
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, path_bytes, path_from_bytes};
-use std::ffi::c_int;
 
-/// LspSeverity
-pub const LSP_SEVERITY_ERROR: c_int = 1;
-pub const LSP_SEVERITY_WARNING: c_int = 2;
-pub const LSP_SEVERITY_INFO: c_int = 3;
+/// How serious a diagnostic is
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    #[default]
+    Error = 1,
+    Warning,
+    Info,
+    Hint,
+}
 
 #[path = "lsp_protocol_parse.rs"]
 mod parse;
@@ -318,7 +322,7 @@ const INITIALIZE_CAPABILITIES: &[u8] = b"}],\"capabilities\":{\
 \"window\":{\"workDoneProgress\":false}}}";
 
 /// The parameters of initialize (pid 0: none)
-pub fn lsp_params_initialize(pid: c_int, root_path: &[u8]) -> Vec<u8> {
+pub fn lsp_params_initialize(pid: i32, root_path: &[u8]) -> Vec<u8> {
     let root_path = glib::until_nul(root_path);
     // No pid (0): a server on another machine, where it means nothing
     let mut s = if pid > 0 { format!("{{\"processId\":{pid},").into_bytes() } else { b"{\"processId\":null,".to_vec() };
@@ -342,7 +346,7 @@ fn document(path: &[u8]) -> Vec<u8> {
 }
 
 /// The parameters of textDocument/didOpen
-pub fn lsp_params_did_open(path: &[u8], language_id: &str, version: c_int, text: &[u8]) -> Vec<u8> {
+pub fn lsp_params_did_open(path: &[u8], language_id: &str, version: i32, text: &[u8]) -> Vec<u8> {
     let mut s = document(path);
     s.extend_from_slice(b",\"languageId\":");
     json_string(&mut s, language_id.as_bytes());
@@ -353,7 +357,7 @@ pub fn lsp_params_did_open(path: &[u8], language_id: &str, version: c_int, text:
 }
 
 /// The parameters of textDocument/didChange (the whole text)
-pub fn lsp_params_did_change(path: &[u8], version: c_int, text: &[u8]) -> Vec<u8> {
+pub fn lsp_params_did_change(path: &[u8], version: i32, text: &[u8]) -> Vec<u8> {
     let mut s = document(path);
     s.extend_from_slice(format!(",\"version\":{version}}},\"contentChanges\":[{{\"text\":").as_bytes());
     json_string(&mut s, glib::until_nul(text));
@@ -374,14 +378,14 @@ pub fn lsp_params_did_close(path: &[u8]) -> Vec<u8> {
 }
 
 /// {"textDocument":{"uri":...},"position":{"line":L,"character":C}
-fn position(path: &[u8], line: c_int, column: c_int) -> Vec<u8> {
+fn position(path: &[u8], line: i32, column: i32) -> Vec<u8> {
     let mut s = document(path);
     s.extend_from_slice(format!("}},\"position\":{{\"line\":{line},\"character\":{column}}}").as_bytes());
     s
 }
 
 /// A position in a document (include_declaration < 0: no context)
-pub fn lsp_params_position(path: &[u8], line: c_int, column: c_int, include_declaration: c_int) -> Vec<u8> {
+pub fn lsp_params_position(path: &[u8], line: i32, column: i32, include_declaration: i32) -> Vec<u8> {
     let mut s = position(path, line, column);
     if include_declaration >= 0 {
         let v = if include_declaration != 0 { "true" } else { "false" };
@@ -393,7 +397,7 @@ pub fn lsp_params_position(path: &[u8], line: c_int, column: c_int, include_decl
 
 /// The parameters of textDocument/completion, typed (trigger_char) or
 /// asked for
-pub fn lsp_params_completion(path: &[u8], line: c_int, column: c_int, trigger_char: Option<&[u8]>) -> Vec<u8> {
+pub fn lsp_params_completion(path: &[u8], line: i32, column: i32, trigger_char: Option<&[u8]>) -> Vec<u8> {
     let mut s = position(path, line, column);
     match trigger_char.map(glib::until_nul).filter(|t| !t.is_empty()) {
         Some(t) => {
@@ -408,7 +412,7 @@ pub fn lsp_params_completion(path: &[u8], line: c_int, column: c_int, trigger_ch
 }
 
 /// The parameters of textDocument/rename
-pub fn lsp_params_rename(path: &[u8], line: c_int, column: c_int, new_name: &[u8]) -> Vec<u8> {
+pub fn lsp_params_rename(path: &[u8], line: i32, column: i32, new_name: &[u8]) -> Vec<u8> {
     let mut s = position(path, line, column);
     s.extend_from_slice(b",\"newName\":");
     json_string(&mut s, glib::until_nul(new_name));
@@ -516,14 +520,14 @@ fn next_char(s: &[u8]) -> Option<(usize, bool)> {
 
 /// The byte index of a column (UTF-16 units, or bytes when utf8) of a line
 /// (up to its newline)
-pub fn lsp_column_to_byte(line: &[u8], column: c_int, utf8: bool) -> c_int {
+pub fn lsp_column_to_byte(line: &[u8], column: i32, utf8: bool) -> i32 {
     if column <= 0 {
         return 0;
     }
     // The line ends at its newline
     let len = line.iter().position(|&c| c == b'\n').unwrap_or(line.len());
     if utf8 {
-        return column.min(len as c_int);
+        return column.min(len as i32);
     }
     let mut p = 0usize;
     let mut units = 0;
@@ -539,15 +543,15 @@ pub fn lsp_column_to_byte(line: &[u8], column: c_int, utf8: bool) -> c_int {
             }
         }
     }
-    p.min(len) as c_int
+    p.min(len) as i32
 }
 
 /// The column (UTF-16 units, or bytes when utf8) of a byte index of a line
-pub fn lsp_byte_to_column(line: &[u8], byte: c_int, utf8: bool) -> c_int {
+pub fn lsp_byte_to_column(line: &[u8], byte: i32, utf8: bool) -> i32 {
     if byte <= 0 {
         return 0;
     }
-    let byte = byte.min(line.len().min(c_int::MAX as usize) as c_int);
+    let byte = byte.min(line.len().min(i32::MAX as usize) as i32);
     if utf8 {
         return byte;
     }

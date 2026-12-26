@@ -20,7 +20,6 @@ use lookin::explorer::nav_history::{nav_history_file_opened, nav_history_folder_
 use lookin::search::quick_open::{quick_open_show, quick_open_show_recent};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -99,15 +98,15 @@ fn selection_of(w: &World) -> gtk4::SingleSelection {
 }
 
 /// Row i of the list (its relative path), or None
-fn row(w: &World, i: c_uint) -> Option<String> {
+fn row(w: &World, i: u32) -> Option<String> {
     selection_of(w).item(i).and_downcast::<gtk4::StringObject>().map(|o| o.string().into())
 }
 
-fn rows(w: &World) -> c_uint {
+fn rows(w: &World) -> u32 {
     selection_of(w).n_items()
 }
 
-fn selected(w: &World) -> c_uint {
+fn selected(w: &World) -> u32 {
     selection_of(w).selected()
 }
 
@@ -118,7 +117,7 @@ fn note(w: &World) -> String {
 
 /// Row i once the search shows want, or what it shows after 3 s (the search
 /// runs after a delay, later under load)
-fn wait_row(w: &World, i: c_uint, want: &str) -> Option<String> {
+fn wait_row(w: &World, i: u32, want: &str) -> Option<String> {
     let end = Instant::now() + Duration::from_secs(3);
     while row(w, i).as_deref() != Some(want) && Instant::now() < end {
         spin(10);
@@ -147,7 +146,7 @@ fn type_text(w: &World, text: &str) {
     assert!(searched.get());
 }
 
-fn key(w: &World, keyval: c_int, mods: c_uint) -> bool {
+fn key(w: &World, keyval: i32, mods: u32) -> bool {
     capture_key(nth::<gtk4::SearchEntry>(dialog(w), 0), keyval, mods)
 }
 
@@ -178,7 +177,7 @@ fn list() {
     show(w.app); // a dialog open: nothing more
     assert!(dialog_of(&w) == d);
     wait_listed(&w);
-    assert_eq!(rows(&w), FILES.len() as c_uint);
+    assert_eq!(rows(&w), FILES.len() as u32);
     assert_eq!(note(&w), "5 of 5 files · Enter shows it, Ctrl+Enter edits it");
     // Relative paths
     for i in 0..rows(&w) {
@@ -250,9 +249,9 @@ fn recent() {
     let guide = format!("{}/docs/guide.md", w.dir);
     let util = format!("{}/src/util.c", w.dir);
     let (gc, uc) = (cstr(&guide), cstr(&util));
-    nav_history_file_opened(w.app, Some(gc.to_bytes()));
-    nav_history_file_opened(w.app, Some(uc.to_bytes())); // the most recent
-                                                         // Nothing typed: the recent files of the project first, most recent first
+    nav_history_file_opened(Some(gc.to_bytes()));
+    nav_history_file_opened(Some(uc.to_bytes())); // the most recent
+                                                  // Nothing typed: the recent files of the project first, most recent first
     show(w.app);
     wait_listed(&w);
     assert_eq!(wait_row(&w, 0, "src/util.c").as_deref(), Some("src/util.c"));

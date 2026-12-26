@@ -4,55 +4,55 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
-use std::ffi::{c_int, c_uint, CStr};
 
 /// The repeated levels described in a leaf
 pub const MAX_REP: usize = 8;
 
 const TC_STOP: u8 = 0;
-const TC_TRUE: c_int = 1;
-const TC_FALSE: c_int = 2;
-const TC_BYTE: c_int = 3;
-const TC_I16: c_int = 4;
-const TC_I32: c_int = 5;
-const TC_I64: c_int = 6;
-const TC_DOUBLE: c_int = 7;
-const TC_BINARY: c_int = 8;
-const TC_LIST: c_int = 9;
-const TC_SET: c_int = 10;
-const TC_MAP: c_int = 11;
-const TC_STRUCT: c_int = 12;
+const TC_TRUE: i32 = 1;
+const TC_FALSE: i32 = 2;
+const TC_BYTE: i32 = 3;
+const TC_I16: i32 = 4;
+const TC_I32: i32 = 5;
+const TC_I64: i32 = 6;
+const TC_DOUBLE: i32 = 7;
+const TC_BINARY: i32 = 8;
+const TC_LIST: i32 = 9;
+const TC_SET: i32 = 10;
+const TC_MAP: i32 = 11;
+const TC_STRUCT: i32 = 12;
 
 /// Nesting deeper than this is not a Parquet footer
-const TC_MAX_DEPTH: c_int = 32;
+const TC_MAX_DEPTH: i32 = 32;
 
-const REQUIRED: c_int = 0;
-const OPTIONAL: c_int = 1;
-const REPEATED: c_int = 2;
+const REQUIRED: i32 = 0;
+const OPTIONAL: i32 = 1;
+const REPEATED: i32 = 2;
 
-const L_NONE: c_int = 0;
-const L_STRING: c_int = 1;
-const L_MAP: c_int = 2;
-const L_LIST: c_int = 3;
-const L_ENUM: c_int = 4;
-const L_DECIMAL: c_int = 5;
-const L_DATE: c_int = 6;
-const L_TIME: c_int = 7;
-const L_TIMESTAMP: c_int = 8;
-const L_INTEGER: c_int = 10;
-const L_JSON: c_int = 12;
-const L_BSON: c_int = 13;
-const L_UUID: c_int = 14;
-const L_FLOAT16: c_int = 15;
-const L_VARIANT: c_int = 16;
-const L_GEOMETRY: c_int = 17;
-const L_GEOGRAPHY: c_int = 18;
+const L_NONE: i32 = 0;
+const L_STRING: i32 = 1;
+const L_MAP: i32 = 2;
+const L_LIST: i32 = 3;
+const L_ENUM: i32 = 4;
+const L_DECIMAL: i32 = 5;
+const L_DATE: i32 = 6;
+const L_TIME: i32 = 7;
+const L_TIMESTAMP: i32 = 8;
+const L_INTEGER: i32 = 10;
+const L_JSON: i32 = 12;
+const L_BSON: i32 = 13;
+const L_UUID: i32 = 14;
+const L_FLOAT16: i32 = 15;
+const L_VARIANT: i32 = 16;
+const L_GEOMETRY: i32 = 17;
+const L_GEOGRAPHY: i32 = 18;
 
-const INT96: c_int = 3;
-const ENCODING_COUNT: c_int = 10;
-const RLE: c_int = 3;
+const INT96: i32 = 3;
+const ENCODING_COUNT: i32 = 10;
+const RLE: i32 = 3;
 
 /// A schema element
 #[derive(Clone, Debug, Default)]
@@ -60,17 +60,17 @@ pub struct ParquetNode {
     /// Valid UTF-8, up to a NUL
     pub name: Vec<u8>,
     /// Physical type, -1 for a group
-    pub kind: c_int,
-    pub type_length: c_int,
-    pub repetition: c_int,
-    pub num_children: c_int,
-    pub converted: c_int,
-    pub scale: c_int,
-    pub precision: c_int,
-    pub logical: c_int,
-    pub unit: c_int,
+    pub kind: i32,
+    pub type_length: i32,
+    pub repetition: i32,
+    pub num_children: i32,
+    pub converted: i32,
+    pub scale: i32,
+    pub precision: i32,
+    pub logical: i32,
+    pub unit: i32,
     pub utc: bool,
-    pub int_bits: c_int,
+    pub int_bits: i32,
     pub int_signed: bool,
 }
 
@@ -82,21 +82,21 @@ pub struct ParquetLeaf {
     /// The path without the wrapper levels of lists and maps
     pub label: Vec<u8>,
     /// Its node
-    pub node: c_uint,
-    pub max_def: c_int,
-    pub max_rep: c_int,
+    pub node: u32,
+    pub max_def: i32,
+    pub max_rep: i32,
     /// Definition level of each repeated level, and whether it is a map's
-    pub rep_def: [c_int; MAX_REP],
+    pub rep_def: [i32; MAX_REP],
     pub rep_map: [bool; MAX_REP],
 }
 
 /// A column chunk of a row group
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ParquetChunk {
-    pub kind: c_int,
-    pub codec: c_int,
+    pub kind: i32,
+    pub codec: i32,
     /// Bit e set for each encoding e used
-    pub encodings: c_uint,
+    pub encodings: u32,
     pub num_values: i64,
     pub compressed_size: i64,
     pub uncompressed_size: i64,
@@ -118,7 +118,7 @@ pub struct ParquetRowGroup {
 /// The footer of a Parquet file
 #[derive(Clone, Debug, Default)]
 pub struct ParquetMeta {
-    pub version: c_int,
+    pub version: i32,
     pub num_rows: i64,
     pub created_by: Option<Vec<u8>>,
     pub nodes: Vec<ParquetNode>,
@@ -132,13 +132,13 @@ pub struct ParquetMeta {
 /// A page header
 #[derive(Clone, Copy, Debug)]
 pub struct ParquetPageHeader {
-    pub kind: c_int,
+    pub kind: i32,
     pub uncompressed_size: i32,
     pub compressed_size: i32,
     pub num_values: i32,
-    pub encoding: c_int,
-    pub def_encoding: c_int,
-    pub rep_encoding: c_int,
+    pub encoding: i32,
+    pub def_encoding: i32,
+    pub rep_encoding: i32,
     pub num_nulls: i32,
     pub num_rows: i32,
     pub def_length: i32,
@@ -171,7 +171,7 @@ struct TReader<'a> {
     d: &'a [u8],
     p: usize,
     bad: bool,
-    depth: c_int,
+    depth: i32,
 }
 
 impl TReader<'_> {
@@ -209,7 +209,7 @@ impl TReader<'_> {
         ((v >> 1) as i64) ^ -((v & 1) as i64)
     }
 
-    fn i32(&mut self) -> c_int {
+    fn i32(&mut self) -> i32 {
         self.zigzag() as i32
     }
 
@@ -232,7 +232,7 @@ impl TReader<'_> {
     }
 
     /// Next field of a struct: false at its end; id follows the deltas
-    fn field(&mut self, id: &mut c_int, kind: &mut c_int) -> bool {
+    fn field(&mut self, id: &mut i32, kind: &mut i32) -> bool {
         if self.bad || self.p >= self.d.len() {
             self.bad = true;
             return false;
@@ -241,20 +241,20 @@ impl TReader<'_> {
         if b == TC_STOP {
             return false;
         }
-        *kind = (b & 0x0F) as c_int;
-        let delta = (b >> 4) as c_int;
-        *id = if delta != 0 { id.wrapping_add(delta) } else { self.zigzag() as i16 as c_int };
+        *kind = (b & 0x0F) as i32;
+        let delta = (b >> 4) as i32;
+        *id = if delta != 0 { id.wrapping_add(delta) } else { self.zigzag() as i16 as i32 };
         !self.bad
     }
 
     /// List header: element count and type
-    fn list(&mut self, elem: &mut c_int) -> u64 {
+    fn list(&mut self, elem: &mut i32) -> u64 {
         if self.p >= self.d.len() {
             self.bad = true;
             return 0;
         }
         let b = self.byte();
-        *elem = (b & 0x0F) as c_int;
+        *elem = (b & 0x0F) as i32;
         let mut n = (b >> 4) as u64;
         if n == 15 {
             n = self.varint();
@@ -280,7 +280,7 @@ impl TReader<'_> {
         self.depth -= 1;
     }
 
-    fn skip(&mut self, kind: c_int) {
+    fn skip(&mut self, kind: i32) {
         match kind {
             TC_TRUE | TC_FALSE => {} // the value is in the type
             TC_BYTE => {
@@ -325,8 +325,8 @@ impl TReader<'_> {
                 let kv = self.byte();
                 let mut i = 0;
                 while i < n && !self.bad {
-                    self.skip((kv >> 4) as c_int);
-                    self.skip((kv & 0x0F) as c_int);
+                    self.skip((kv >> 4) as i32);
+                    self.skip((kv & 0x0F) as i32);
                     i += 1;
                 }
             }
@@ -351,7 +351,7 @@ fn parse_time_unit(r: &mut TReader, n: &mut ParquetNode) {
 /// DecimalType, TimeType, TimestampType, IntType
 fn parse_logical_params(r: &mut TReader, n: &mut ParquetNode) {
     let (mut id, mut kind) = (0, 0);
-    let boolean = |k: c_int| k == TC_TRUE || k == TC_FALSE;
+    let boolean = |k: i32| k == TC_TRUE || k == TC_FALSE;
     while r.field(&mut id, &mut kind) {
         let time = n.logical == L_TIME || n.logical == L_TIMESTAMP;
         if n.logical == L_DECIMAL && kind == TC_I32 && id <= 2 {
@@ -366,7 +366,7 @@ fn parse_logical_params(r: &mut TReader, n: &mut ParquetNode) {
         } else if time && id == 2 && kind == TC_STRUCT {
             parse_time_unit(r, n);
         } else if n.logical == L_INTEGER && id == 1 && kind == TC_BYTE && r.p < r.d.len() {
-            n.int_bits = r.byte() as i8 as c_int;
+            n.int_bits = r.byte() as i8 as i32;
         } else if n.logical == L_INTEGER && id == 2 && boolean(kind) {
             n.int_signed = kind == TC_TRUE;
         } else {
@@ -455,9 +455,9 @@ fn parse_node(r: &mut TReader, n: &mut ParquetNode) {
 /// Levels from the root to a node
 #[derive(Clone, Copy)]
 struct Levels {
-    def: c_int,
-    rep: c_int,
-    rep_def: [c_int; MAX_REP],
+    def: i32,
+    rep: i32,
+    rep_def: [i32; MAX_REP],
     rep_map: [bool; MAX_REP],
 }
 
@@ -487,7 +487,7 @@ fn join_names(nodes: &[ParquetNode], names: impl Iterator<Item = Option<usize>>)
 
 /// Visit node w.next and its children. hidden: the node is a wrapper level
 /// of a list or map; parent: the logical type of its parent.
-fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: c_int, depth: c_int) -> bool {
+fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: i32, depth: i32) -> bool {
     if w.next >= w.nodes.len() || depth > TC_MAX_DEPTH {
         return false;
     }
@@ -531,7 +531,7 @@ fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: c_int, de
         w.leaves.push(ParquetLeaf {
             path,
             label,
-            node: index as c_uint,
+            node: index as u32,
             max_def: lv.def,
             max_rep: lv.rep,
             rep_def: lv.rep_def,
@@ -681,7 +681,7 @@ fn parse_key_values(r: &mut TReader, m: &mut ParquetMeta) {
 }
 
 /// The footer of a Parquet file (its FileMetaData), or the error message
-pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, Vec<u8>> {
+pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, ParseError> {
     let mut r = TReader { d, p: 0, bad: false, depth: 0 };
     let mut m = ParquetMeta::default();
     let (mut have_schema, mut have_keys) = (false, false);
@@ -731,7 +731,7 @@ pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, Vec<u8>> {
         }
     }
     if r.bad || !have_schema || !build_leaves(&mut m) {
-        return Err(tr("invalid Parquet footer").into_bytes());
+        return Err(tr("invalid Parquet footer").into());
     }
     // Chunks are matched to leaves by position: a row group that does not
     // have one per leaf is unusable
@@ -828,25 +828,25 @@ pub fn parquet_page_header_parse(d: &[u8], h: &mut ParquetPageHeader) -> usize {
 
 // --- Names ---
 
-pub fn parquet_codec_name(codec: c_int) -> &'static CStr {
-    const NAMES: [&CStr; 8] = [c"UNCOMPRESSED", c"SNAPPY", c"GZIP", c"LZO", c"BROTLI", c"LZ4", c"ZSTD", c"LZ4_RAW"];
-    usize::try_from(codec).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?")
+pub fn parquet_codec_name(codec: i32) -> &'static str {
+    const NAMES: [&str; 8] = ["UNCOMPRESSED", "SNAPPY", "GZIP", "LZO", "BROTLI", "LZ4", "ZSTD", "LZ4_RAW"];
+    usize::try_from(codec).ok().and_then(|i| NAMES.get(i)).unwrap_or(&"?")
 }
 
-pub fn parquet_encoding_name(e: c_int) -> &'static CStr {
-    const NAMES: [&CStr; 10] = [
-        c"PLAIN",
-        c"GROUP_VAR_INT",
-        c"PLAIN_DICTIONARY",
-        c"RLE",
-        c"BIT_PACKED",
-        c"DELTA_BINARY_PACKED",
-        c"DELTA_LENGTH_BYTE_ARRAY",
-        c"DELTA_BYTE_ARRAY",
-        c"RLE_DICTIONARY",
-        c"BYTE_STREAM_SPLIT",
+pub fn parquet_encoding_name(e: i32) -> &'static str {
+    const NAMES: [&str; 10] = [
+        "PLAIN",
+        "GROUP_VAR_INT",
+        "PLAIN_DICTIONARY",
+        "RLE",
+        "BIT_PACKED",
+        "DELTA_BINARY_PACKED",
+        "DELTA_LENGTH_BYTE_ARRAY",
+        "DELTA_BYTE_ARRAY",
+        "RLE_DICTIONARY",
+        "BYTE_STREAM_SPLIT",
     ];
-    usize::try_from(e).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?")
+    usize::try_from(e).ok().and_then(|i| NAMES.get(i)).unwrap_or(&"?")
 }
 
 fn node_type(n: &ParquetNode) -> String {
@@ -892,10 +892,10 @@ fn node_type(n: &ParquetNode) -> String {
 pub fn parquet_leaf_type(meta: &ParquetMeta, leaf: &ParquetLeaf) -> Vec<u8> {
     let n = &meta.nodes[leaf.node as usize];
     let mut t = if n.kind == INT96 { "timestamp[ns] (int96)".to_string() } else { node_type(n) };
-    if leaf.max_rep > MAX_REP as c_int {
+    if leaf.max_rep > MAX_REP as i32 {
         t = format!("list<…<{t}>>");
     }
-    for k in (0..leaf.max_rep.min(MAX_REP as c_int)).rev() {
+    for k in (0..leaf.max_rep.min(MAX_REP as i32)).rev() {
         t = if leaf.rep_map[k as usize] { format!("map<{t}>") } else { format!("list<{t}>") };
     }
     t.into_bytes()

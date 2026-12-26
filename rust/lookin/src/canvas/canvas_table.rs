@@ -11,13 +11,16 @@ use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// CanvasTableAction
-pub const CANVAS_TABLE_ROW_ABOVE: i32 = 0;
-pub const CANVAS_TABLE_ROW_BELOW: i32 = 1;
-pub const CANVAS_TABLE_ROW_DELETE: i32 = 2;
-pub const CANVAS_TABLE_COL_LEFT: i32 = 3;
-pub const CANVAS_TABLE_COL_RIGHT: i32 = 4;
-pub const CANVAS_TABLE_COL_DELETE: i32 = 5;
+/// A change to the rows or columns of a table
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TableEdit {
+    RowAbove,
+    RowBelow,
+    RowDelete,
+    ColLeft,
+    ColRight,
+    ColDelete,
+}
 
 const TABLE_STATE_KEY: &str = "canvas-table-state";
 
@@ -40,7 +43,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".canvas-table-box { background-color: @bg_view; border-radius: 4px; }.canvas-table-grid { border: 1px solid @border; border-radius: 2px; }.canvas-table-cell { background-color: transparent; color: @fg_text; border: 1px solid @rule; border-radius: 0; min-height: 24px; padding: 2px 6px; font-family: @font_ui; }.canvas-table-cell:focus { border-color: @accent; background-color: @bg_block; }.canvas-table-header { font-weight: bold; background-color: @bg_block; }");
+    theme_add_css_str(".canvas-table-box { background-color: @bg_view; border-radius: 4px; }.canvas-table-grid { border: 1px solid @border; border-radius: 2px; }.canvas-table-cell { background-color: transparent; color: @fg_text; border: 1px solid @rule; border-radius: 0; min-height: 24px; padding: 2px 6px; font-family: @font_ui; }.canvas-table-cell:focus { border-color: @accent; background-color: @bg_block; }.canvas-table-header { font-weight: bold; background-color: @bg_block; }");
 }
 
 fn state_of(w: &impl IsA<gtk4::Widget>) -> Option<Rc<CanvasTableState>> {
@@ -145,20 +148,20 @@ fn current_cell(st: &CanvasTableState) -> (i32, i32) {
 
 /// false when the action would leave no row or no column (or for a widget
 /// that is no table)
-pub fn canvas_table_widget_can(table_widget: &impl IsA<gtk4::Widget>, action: i32) -> bool {
+pub fn canvas_table_widget_can(table_widget: &impl IsA<gtk4::Widget>, action: TableEdit) -> bool {
     let Some(st) = state_of(table_widget) else {
         return false;
     };
     let b = st.block.borrow();
     match action {
-        CANVAS_TABLE_ROW_DELETE => b.table_rows > 1,
-        CANVAS_TABLE_COL_DELETE => b.table_cols > 1,
+        TableEdit::RowDelete => b.table_rows > 1,
+        TableEdit::ColDelete => b.table_cols > 1,
         _ => true,
     }
 }
 
 /// Apply it; a cell being typed in keeps the focus, on its new place
-pub fn canvas_table_widget_apply(table_widget: &impl IsA<gtk4::Widget>, action: i32) {
+pub fn canvas_table_widget_apply(table_widget: &impl IsA<gtk4::Widget>, action: TableEdit) {
     let Some(st) = state_of(table_widget) else {
         return;
     };
@@ -172,19 +175,18 @@ pub fn canvas_table_widget_apply(table_widget: &impl IsA<gtk4::Widget>, action: 
     {
         let mut b = st.block.borrow_mut();
         match action {
-            CANVAS_TABLE_ROW_ABOVE => b.insert_row(row),
-            CANVAS_TABLE_ROW_BELOW => {
+            TableEdit::RowAbove => b.insert_row(row),
+            TableEdit::RowBelow => {
                 row += 1;
                 b.insert_row(row)
             }
-            CANVAS_TABLE_ROW_DELETE => b.delete_row(row),
-            CANVAS_TABLE_COL_LEFT => b.insert_col(col),
-            CANVAS_TABLE_COL_RIGHT => {
+            TableEdit::RowDelete => b.delete_row(row),
+            TableEdit::ColLeft => b.insert_col(col),
+            TableEdit::ColRight => {
                 col += 1;
                 b.insert_col(col)
             }
-            CANVAS_TABLE_COL_DELETE => b.delete_col(col),
-            _ => {}
+            TableEdit::ColDelete => b.delete_col(col),
         }
         row = row.min(b.table_rows - 1);
         col = col.min(b.table_cols - 1);

@@ -17,7 +17,7 @@ use gtk4::prelude::*;
 use gtk4::{GestureClick, ListView, Orientation, SearchEntry, SingleSelection, StringObject, Widget, Window};
 use lookin::chrome::launcher_tab::*;
 use lookin::core::app_types::{App, VirtualLayout};
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_notebooks::new_notebook;
 use lookin::preview::browser::browser_available;
 use lookin::widgets::dialog::window_overlay_new;
@@ -64,10 +64,10 @@ fn world_new() -> World {
     let app = app_new();
     app.num_workspaces.set(2);
     app.current_ws.set(0);
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-    app.settings_update(|s| s.update_preview = 1);
+    app.default_editor_mode.set(EditorMode::Notepad);
+    app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     app.buffer.set(Some(&text.buffer()));
     let viewer = viewer_box(app);
     let nb = notebook(app);
@@ -195,7 +195,7 @@ fn open() {
     assert!(launcher_at(app, 1).is_none());
     assert_eq!(app.editors.borrow().len(), 1);
     let tab = app.editors.borrow()[0].clone();
-    assert_eq!(tab.mode.get(), EDITOR_MODE_VIM);
+    assert_eq!(tab.mode.get(), EditorMode::Vim);
     assert_eq!(nb.page_num(&tab.container.get().unwrap()), Some(1));
     assert_eq!(nb.current_page(), Some(1));
     // A click on Notepad, and on the web browser (left as it is without
@@ -206,8 +206,8 @@ fn open() {
     let list: ListView = find(&page).unwrap();
     list.emit_by_name::<()>("activate", &[&0u32]);
     settle();
-    assert!(launcher_at(app, 3) == Some(page) || browser_available() != 0);
-    if browser_available() == 0 {
+    assert!(launcher_at(app, 3) == Some(page) || browser_available());
+    if !browser_available() {
         list.emit_by_name::<()>("activate", &[&7u32]);
         settle();
         assert_eq!(app.editors.borrow().len(), 2);
@@ -241,7 +241,7 @@ fn no_pages(app: App) -> bool {
 }
 
 fn close_shown(app: App) -> bool {
-    launcher_tab_close_shown(app) != 0
+    launcher_tab_close_shown(app)
 }
 
 fn workspaces() {
@@ -267,11 +267,11 @@ fn workspaces() {
     launcher_tab_open_in(app, &nb);
     settle();
     // Hidden: both go aside; shown: back at their places
-    launcher_tab_workspace_hidden(app, ws(app, 0));
+    launcher_tab_workspace_hidden(&app.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 2);
     assert_eq!(ws(app, 0).launcher_pages.len(), 2);
-    launcher_tab_workspace_shown(app, ws(app, 0));
+    launcher_tab_workspace_shown(&app.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 4);
     assert!(launcher_at(app, 2).is_some());
@@ -280,10 +280,10 @@ fn workspaces() {
     // Removed: another workspace's tabs only; the current workspace's tabs go
     launcher_tab_workspace_removed(app, ws(app, 1));
     assert_eq!(nb.n_pages(), 4);
-    launcher_tab_workspace_hidden(app, ws(app, 0));
+    launcher_tab_workspace_hidden(&app.notebook, ws(app, 0));
     launcher_tab_workspace_removed(app, ws(app, 0));
     assert!(no_pages(app));
-    launcher_tab_workspace_shown(app, ws(app, 0));
+    launcher_tab_workspace_shown(&app.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 2);
     // A middle click on the label closes it

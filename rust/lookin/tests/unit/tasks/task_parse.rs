@@ -1,8 +1,8 @@
 //! task_parse: messages in the output of build and test commands.
 
 use crate::support::Suite;
+use lookin::tasks::task_parse::MessageKind;
 use lookin::tasks::task_parse::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "task_parse",
@@ -24,9 +24,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // TaskMessageKind (task_parse.rs)
-const TASK_MSG_ERROR: c_int = 0;
-const TASK_MSG_WARNING: c_int = 1;
-const TASK_MSG_NOTE: c_int = 2;
 
 fn new_parser(dir: &str) -> TaskParser {
     TaskParser::new(Some(dir.as_bytes()))
@@ -62,7 +59,7 @@ fn n_msgs(p: &TaskParser) -> u32 {
     p.messages().len() as u32
 }
 
-fn count(p: &TaskParser, kind: c_int) -> u32 {
+fn count(p: &TaskParser, kind: MessageKind) -> u32 {
     p.count(kind)
 }
 
@@ -88,20 +85,20 @@ fn gcc() {
         ),
     );
     assert_eq!(n_msgs(p), 4);
-    assert_eq!(msg(p, 0).kind, TASK_MSG_ERROR);
+    assert_eq!(msg(p, 0).kind, MessageKind::Error);
     assert_eq!(text(msg(p, 0).file.as_deref()), Some("/proj/src/main.c"));
     assert_eq!(msg(p, 0).line, 12);
     assert_eq!(msg(p, 0).column, 5);
     assert_eq!(text(Some(&msg(p, 0).text)), Some("'x' undeclared (first use in this function)"));
     assert_eq!(msg(p, 0).output_line, 2);
-    assert_eq!(msg(p, 1).kind, TASK_MSG_NOTE);
-    assert_eq!(msg(p, 2).kind, TASK_MSG_WARNING);
+    assert_eq!(msg(p, 1).kind, MessageKind::Note);
+    assert_eq!(msg(p, 2).kind, MessageKind::Warning);
     assert_eq!(text(msg(p, 2).file.as_deref()), Some("/proj/src/util.h"));
     assert_eq!(msg(p, 3).line, 20);
     assert_eq!(msg(p, 3).column, 0);
-    assert_eq!(count(p, TASK_MSG_ERROR), 2);
-    assert_eq!(count(p, TASK_MSG_WARNING), 1);
-    assert_eq!(count(p, TASK_MSG_NOTE), 1);
+    assert_eq!(count(p, MessageKind::Error), 2);
+    assert_eq!(count(p, MessageKind::Warning), 1);
+    assert_eq!(count(p, MessageKind::Note), 1);
 }
 
 fn make_directories() {
@@ -139,7 +136,7 @@ fn colours_and_repeats() {
     assert_eq!(n_msgs(p), 2);
     assert_eq!(text(Some(&msg(p, 0).text)), Some("bad"));
     assert_eq!(text(msg(p, 1).file.as_deref()), Some("/proj/src/b.c"));
-    assert_eq!(msg(p, 1).kind, TASK_MSG_WARNING);
+    assert_eq!(msg(p, 1).kind, MessageKind::Warning);
     let clean = clean_line(b"\x1b]8;;file:///x\x07link\x1b]8;;\x07 \x1b[1mbold\x1b[0m");
     assert_eq!(clean, b"link bold");
 }
@@ -201,12 +198,12 @@ fn rust() {
         ),
     );
     assert_eq!(n_msgs(p), 4);
-    assert_eq!(msg(p, 0).kind, TASK_MSG_WARNING);
+    assert_eq!(msg(p, 0).kind, MessageKind::Warning);
     assert_eq!(text(Some(&msg(p, 0).text)), Some("unused variable: `y`"));
     assert_eq!(text(msg(p, 0).file.as_deref()), Some("/proj/src/main.rs"));
     assert_eq!(msg(p, 0).line, 3);
     assert_eq!(msg(p, 0).column, 9);
-    assert_eq!(msg(p, 1).kind, TASK_MSG_ERROR);
+    assert_eq!(msg(p, 1).kind, MessageKind::Error);
     assert_eq!(text(Some(&msg(p, 1).text)), Some("mismatched types"));
     assert_eq!(text(msg(p, 2).file.as_deref()), Some("/proj/src/lib.rs"));
     assert_eq!(text(Some(&msg(p, 2).text)), Some("attempt to divide by zero"));
@@ -228,7 +225,7 @@ fn tsc_and_msvc() {
     assert_eq!(msg(p, 0).line, 12);
     assert_eq!(msg(p, 0).column, 5);
     assert_eq!(text(Some(&msg(p, 0).text)), Some("TS2322: Type 'string' is not assignable to type 'number'."));
-    assert_eq!(msg(p, 1).kind, TASK_MSG_WARNING);
+    assert_eq!(msg(p, 1).kind, MessageKind::Warning);
     assert_eq!(msg(p, 2).line, 7);
 }
 
@@ -248,7 +245,7 @@ fn eslint() {
     assert_eq!(text(msg(p, 0).file.as_deref()), Some("/web/src/index.js"));
     assert_eq!(msg(p, 0).line, 3);
     assert_eq!(msg(p, 0).column, 7);
-    assert_eq!(msg(p, 1).kind, TASK_MSG_WARNING);
+    assert_eq!(msg(p, 1).kind, MessageKind::Warning);
     assert_eq!(text(Some(&msg(p, 1).text)), Some("Unexpected console statement                no-console"));
 }
 
@@ -273,8 +270,8 @@ fn python() {
     assert_eq!(msg(p, 0).line, 5);
     assert_eq!(text(Some(&msg(p, 0).text)), Some("ValueError: bad input"));
     assert_eq!(text(msg(p, 1).file.as_deref()), Some("/py/tests/test_x.py"));
-    assert_eq!(msg(p, 1).kind, TASK_MSG_ERROR);
-    assert_eq!(msg(p, 2).kind, TASK_MSG_WARNING);
+    assert_eq!(msg(p, 1).kind, MessageKind::Error);
+    assert_eq!(msg(p, 2).kind, MessageKind::Warning);
 }
 
 fn go() {
@@ -307,12 +304,12 @@ fn matcher() {
     feed(p, "src/c.c:1:2: error: still the built-in ones");
     finish(p);
     assert_eq!(n_msgs(p), 3);
-    assert_eq!(msg(p, 0).kind, TASK_MSG_WARNING);
+    assert_eq!(msg(p, 0).kind, MessageKind::Warning);
     assert_eq!(text(msg(p, 0).file.as_deref()), Some("/proj/lib/a.lua"));
     assert_eq!(msg(p, 0).line, 4);
     assert_eq!(msg(p, 0).column, 2);
     assert_eq!(text(Some(&msg(p, 0).text)), Some("shadowed name"));
-    assert_eq!(msg(p, 1).kind, TASK_MSG_ERROR);
+    assert_eq!(msg(p, 1).kind, MessageKind::Error);
     assert_eq!(msg(p, 1).column, 0);
     assert_eq!(text(msg(p, 2).file.as_deref()), Some("/proj/src/c.c"));
 }

@@ -21,9 +21,12 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, Button, EventControllerKey, Label, Orientation, Popover, Widget, Window};
 use lookin::chrome::status_bar::*;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{self, *};
-use lookin::core::app_types::{App, EditorTab, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-use lookin::core::file_types::FILE_KIND_TEXT;
+use lookin::core::app_types::{App, EditorTab};
+use lookin::core::file_types::FileKind;
+use lookin::core::view_modes::SidebarView;
+use lookin::core::view_modes::SortMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
@@ -35,7 +38,6 @@ use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_state;
 use lookin::widgets::dialog::window_overlay_new;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::Path;
 use std::time::Duration;
 
@@ -187,11 +189,11 @@ fn setup() {
     win.set_child(Some(&window_overlay_new(Some(outer.upcast_ref()))));
     win.present();
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
-    app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+    app_events_subscribe(app, AppEvent::Quit, Some(on_quit));
+    app_events_subscribe(app, AppEvent::GitStatusChanged, Some(on_git));
+    app_events_subscribe(app, AppEvent::PreviewLocation, Some(on_location));
+    app.sidebar_view.set(SidebarView::Files);
     app.base_dir.set(Some(root().as_bytes()));
     WORLD.set(Some(World { app, _win: win, explorer_bar, notice_box, preview_bar }));
     reload();
@@ -202,7 +204,7 @@ fn row_named(name: &str) -> Option<RowObj> {
     root.children().into_iter().find(|c| c.name() == name)
 }
 
-fn set_git(changes: bool, upstream: bool, ahead: c_uint, behind: c_uint) {
+fn set_git(changes: bool, upstream: bool, ahead: u32, behind: u32) {
     let mut statuses = std::collections::HashMap::new();
     if changes {
         let p = Path::new(&root()).join("a.txt");
@@ -257,11 +259,11 @@ fn branch_case() {
         Some("Git Branch: main\nUp to date with upstream\nClick to view branches")
     );
     // Another view: no branch, no sort
-    app().sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app().sidebar_view.set(SidebarView::Bookmarks);
     update();
     assert!(!visible(branch()));
     assert!(!visible(sort()));
-    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().sidebar_view.set(SidebarView::Files);
     update();
 }
 
@@ -275,13 +277,11 @@ fn sort_case() {
         return;
     }
     setup();
-    const SORTS: [(c_int, &str, &str); 6] = [
-        (0, "⇅ Name", "Sorted by Name — Click to Change (o)"),
-        (1, "⇅ Date", "Sorted by Date (Newest First) — Click to Change (o)"),
-        (2, "⇅ Size", "Sorted by Size (Largest First) — Click to Change (o)"),
-        (3, "⇅ Ext", "Sorted by Extension — Click to Change (o)"),
-        (9, "⇅ Ext", "Sorted by Extension — Click to Change (o)"),
-        (-2, "⇅ Name", "Sorted by Name — Click to Change (o)"),
+    const SORTS: [(SortMode, &str, &str); 4] = [
+        (SortMode::Name, "⇅ Name", "Sorted by Name — Click to Change (o)"),
+        (SortMode::Date, "⇅ Date", "Sorted by Date (Newest First) — Click to Change (o)"),
+        (SortMode::Size, "⇅ Size", "Sorted by Size (Largest First) — Click to Change (o)"),
+        (SortMode::Ext, "⇅ Ext", "Sorted by Extension — Click to Change (o)"),
     ];
     for (mode, label, tip) in SORTS {
         app().sort_mode.set(mode);
@@ -291,10 +291,10 @@ fn sort_case() {
         assert_eq!(tooltip(sort()).as_deref(), Some(tip));
     }
     // Its click: the next mode
-    app().sort_mode.set(1);
+    app().sort_mode.set(SortMode::Date);
     click_on(sort());
-    assert_eq!(app().sort_mode.get(), 2);
-    app().sort_mode.set(0);
+    assert_eq!(app().sort_mode.get(), SortMode::Size);
+    app().sort_mode.set(SortMode::Name);
     reload();
 }
 
@@ -368,7 +368,7 @@ fn preview_bar_case() {
     assert!(!visible(pv(6)));
     // Previewed: its detected kind and encoding
     preview_state::set_file(app, Some(full.as_bytes()), Some(b"big.bin"));
-    preview_state::set_detected(app, FILE_KIND_TEXT, Some(c"UTF-8"), Some(b"text/plain"));
+    preview_state::set_detected(app, FileKind::Text, Some("UTF-8"), Some(b"text/plain"));
     update();
     assert!(visible(pv(6)));
     assert_eq!(text(pv(6)), "UTF-8");

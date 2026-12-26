@@ -4,19 +4,23 @@
 //! date, type and encoding of the previewed entry). Editor tabs have their
 //! own bar (editor_modes).
 
-use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, notice, notice_get};
 use crate::core::app_types::App;
-use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_peek};
+use crate::core::view_modes::SidebarView;
+use crate::core::view_modes::SortMode;
 use crate::explorer::file_list_nav::{cycle_sort_mode, reload_directory, undo_last_file_move};
 use crate::explorer::tree_nav::tree_nav_selected_row;
-use crate::gettext::{ctr, ntr, tr, tr_static_cstr};
+use crate::gettext::{ctr, ntr, tr, tr_static};
 use crate::git::git_remote::{git_remote_checkout, git_remote_list_branches};
 use crate::git::git_state::git_state_in;
-use crate::git::git_utils::{find_git_root, git_checkout_branch, git_list_branches, git_read_branch, GitBranchInfo};
+use crate::git::git_utils::{
+    find_git_root, git_checkout_branch, git_list_branches, git_read_branch, CheckoutError, GitBranchInfo,
+};
 use crate::glib::{printf_s, printf_strs, printf_u};
 use crate::preview::dir_summary::dir_summary_format_age;
 use crate::preview::preview_location::preview_location_current;
@@ -26,7 +30,6 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
 /// The widgets of the explorer bar, the top-bar notice and the preview
@@ -84,23 +87,19 @@ const NOTICE_SECONDS: u32 = 8;
 
 thread_local! {
     static NOTICE_TIMEOUT: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
-    static NOTICE_SHOWN_SERIAL: std::cell::Cell<c_uint> = const { std::cell::Cell::new(0) };
+    static NOTICE_SHOWN_SERIAL: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static GIT_BRANCHES_POPOVER: RefCell<Option<gtk::Popover>> = const { RefCell::new(None) };
 }
 
-fn s(text: &'static CStr) -> &'static str {
-    text.to_str().unwrap_or_default()
+fn s(text: &'static str) -> &'static str {
+    text
 }
 
 fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
-}
-
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -144,30 +143,30 @@ fn update_notice(app: App, b: &Bars) {
 }
 
 fn undo_button_new(app: App) -> gtk::Button {
-    let undo = gtk::Button::with_mnemonic(s(tr_static_cstr("_Undo")));
+    let undo = gtk::Button::with_mnemonic(s(tr_static("_Undo")));
     undo.set_has_frame(false);
     undo.set_focusable(false);
-    undo.set_tooltip_text(Some(s(tr_static_cstr("Undo the Last Trash or Rename (u)"))));
+    undo.set_tooltip_text(Some(s(tr_static("Undo the Last Trash or Rename (u)"))));
     undo.set_visible(false);
     undo.connect_clicked(move |_| undo_last_file_move(app));
     undo
 }
 
 /// The checkout's end, on the main thread
-fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Vec<u8>>) {
+fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), CheckoutError>) {
     match result {
         Ok(()) => {
             notice(app, Some(&printf_s(&tr("Switched to branch “%s”"), branch)), false);
             // The explorer may have moved elsewhere meanwhile: only reload the
             // listing that showed the repository
-            if base_dir(app).as_deref() == Some(dir) {
+            if app.base_dir.get().as_deref() == Some(dir) {
                 reload_directory(app, dir);
             }
-            emit(app, APP_EVENT_GIT_STATUS_CHANGED);
-            emit(app, APP_EVENT_STATUS_CHANGED);
+            emit(app, AppEvent::GitStatusChanged);
+            emit(app, AppEvent::StatusChanged);
         }
         Err(err) => {
-            let msg = printf_strs(&tr("Could not switch to branch “%s”: %s"), &[branch, &err]);
+            let msg = printf_strs(&tr("Could not switch to branch “%s”: %s"), &[branch, err.to_string().as_bytes()]);
             notice(app, Some(&msg), false);
         }
     }
@@ -185,7 +184,7 @@ fn start_branch_switch(app: App, dir: Vec<u8>, branch: Vec<u8>) {
             }
         })
         .await
-        .unwrap_or_else(|_| Err(b"unknown error".to_vec()));
+        .unwrap_or(Err(CheckoutError::Unknown));
         on_branch_switched(app, &dir, &branch, result);
     });
 }
@@ -212,7 +211,7 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
     }
     row.append(&icon_label);
 
-    let name = info.name.to_bytes().to_vec();
+    let name = info.name.as_bytes().to_vec();
     let name_label = gtk::Label::new(Some(&lossy(&name)));
     name_label.set_xalign(0.0);
     name_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
@@ -224,8 +223,8 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
 
     if info.is_head {
         btn.add_css_class("menu-item-current");
-        row.append(&dim_label(s(tr_static_cstr("(current)"))));
-        btn.set_tooltip_text(Some(s(tr_static_cstr("Currently checked out branch"))));
+        row.append(&dim_label(s(tr_static("(current)"))));
+        btn.set_tooltip_text(Some(s(tr_static("Currently checked out branch"))));
     } else if info.is_remote {
         btn.set_tooltip_text(Some(&lossy(&printf_s(&tr("Switch to remote tracking branch %s"), &name))));
     } else {
@@ -242,7 +241,7 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
             if is_head {
                 return;
             }
-            if let Some(dir) = base_dir(app) {
+            if let Some(dir) = app.base_dir.get() {
                 start_branch_switch(app, dir, name.clone());
             }
         }
@@ -276,7 +275,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
                 && (keyval == gtk::gdk::Key::q || keyval == gtk::gdk::Key::Q)
             {
                 popover.popdown();
-                emit(app, APP_EVENT_QUIT);
+                emit(app, AppEvent::Quit);
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -290,7 +289,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
     bx.set_margin_top(4);
     bx.set_margin_bottom(4);
 
-    let title = dim_label(s(tr_static_cstr("Git Branches")));
+    let title = dim_label(s(tr_static("Git Branches")));
     title.set_margin_start(6);
     title.set_margin_top(2);
     title.set_margin_bottom(4);
@@ -313,7 +312,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
             sep.set_margin_bottom(4);
             list_box.append(&sep);
 
-            let rem_title = dim_label(s(tr_static_cstr("Remote Branches")));
+            let rem_title = dim_label(s(tr_static("Remote Branches")));
             rem_title.set_margin_start(6);
             rem_title.set_margin_bottom(2);
             rem_title.set_xalign(0.0);
@@ -335,7 +334,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
 }
 
 fn show_git_branches_popover(app: App) {
-    let Some(dir) = base_dir(app) else { return };
+    let Some(dir) = app.base_dir.get() else { return };
     if bars_of(app).and_then(|b| b.branch).is_none() {
         return;
     }
@@ -352,7 +351,7 @@ fn show_git_branches_popover(app: App) {
             let branches = gio::spawn_blocking(move || git_remote_list_branches(&d, None)).await.ok().flatten();
             // Still the folder shown, and no popover opened meanwhile
             let Some(branches) = branches else { return };
-            if GIT_BRANCHES_POPOVER.with_borrow(Option::is_some) || base_dir(app).as_deref() != Some(&dir[..]) {
+            if GIT_BRANCHES_POPOVER.with_borrow(Option::is_some) || app.base_dir.get().as_deref() != Some(&dir[..]) {
                 return;
             }
             popup_branches(app, branches);
@@ -388,8 +387,7 @@ pub fn create_explorer_bar(app: App) -> gtk::Widget {
 
     let status_branch = status_item_new();
     status_branch.add_css_class("status-branch");
-    status_branch
-        .set_tooltip_text(Some(s(tr_static_cstr("Git Branch of the Current Directory — Click to View Branches"))));
+    status_branch.set_tooltip_text(Some(s(tr_static("Git Branch of the Current Directory — Click to View Branches"))));
     status_branch.set_cursor_from_name(Some("pointer"));
     add_click(&status_branch, move || show_git_branches_popover(app));
     bar.append(&status_branch);
@@ -456,7 +454,7 @@ pub fn create_preview_bar(app: App) -> gtk::Widget {
     bar.append(&status_selection);
 
     let status_location = status_item_new();
-    status_location.set_tooltip_text(Some(s(tr_static_cstr("Path of the value at the cursor (y copies it)"))));
+    status_location.set_tooltip_text(Some(s(tr_static("Path of the value at the cursor (y copies it)"))));
     bar.append(&status_location);
 
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -493,7 +491,7 @@ fn show_location(app: App, b: &Bars) {
 }
 
 /// Preview bar: the path of the value at the preview cursor
-/// (APP_EVENT_PREVIEW_LOCATION); the event handler's C signature, `app`
+/// (AppEvent::PreviewLocation); the event handler's C signature, `app`
 /// the application
 pub fn status_bar_show_location(app: App) {
     if let Some(b) = bars_of(app) {
@@ -503,31 +501,31 @@ pub fn status_bar_show_location(app: App) {
 
 /// Human-readable type / language of an explorer entry, like VS Code's
 /// language mode
-fn status_type_label(name: &[u8], type_: &[u8], kind: c_int, content_type: Option<&str>) -> String {
+fn status_type_label(name: &[u8], type_: &[u8], kind: FileKind, content_type: Option<&str>) -> String {
     let fixed = match type_ {
-        b"dir" => Some(tr_static_cstr("Folder")),
-        b"bookmark" => Some(tr_static_cstr("Bookmark")),
-        b"bm_folder" => Some(tr_static_cstr("Bookmark Folder")),
-        b"notebook" => Some(tr_static_cstr("Notebook")),
-        b"remote" => Some(tr_static_cstr("Remote Machine")),
-        b"local_machine" => Some(tr_static_cstr("Local Machine")),
-        b"machine_disks" | b"remote_disks" => Some(tr_static_cstr("Disks")),
-        b"containers" => Some(tr_static_cstr("Containers")),
-        b"container" => Some(tr_static_cstr("Container")),
-        b"machine_wsl" => Some(c"WSL"),
-        b"wsl_distro" => Some(tr_static_cstr("WSL Distribution")),
-        b"disk" | b"remote_disk" => Some(tr_static_cstr("Disk")),
-        b"remote_folder" => Some(tr_static_cstr("Remote Folder")),
-        b"trash" => Some(tr_static_cstr("Trash")),
-        b"trash_note" => Some(tr_static_cstr("Trashed Note")),
-        b"note" | b"buffer" => Some(tr_static_cstr("Note")),
+        b"dir" => Some(tr_static("Folder")),
+        b"bookmark" => Some(tr_static("Bookmark")),
+        b"bm_folder" => Some(tr_static("Bookmark Folder")),
+        b"notebook" => Some(tr_static("Notebook")),
+        b"remote" => Some(tr_static("Remote Machine")),
+        b"local_machine" => Some(tr_static("Local Machine")),
+        b"machine_disks" | b"remote_disks" => Some(tr_static("Disks")),
+        b"containers" => Some(tr_static("Containers")),
+        b"container" => Some(tr_static("Container")),
+        b"machine_wsl" => Some("WSL"),
+        b"wsl_distro" => Some(tr_static("WSL Distribution")),
+        b"disk" | b"remote_disk" => Some(tr_static("Disk")),
+        b"remote_folder" => Some(tr_static("Remote Folder")),
+        b"trash" => Some(tr_static("Trash")),
+        b"trash_note" => Some(tr_static("Trashed Note")),
+        b"note" | b"buffer" => Some(tr_static("Note")),
         _ => None,
     };
     if let Some(label) = fixed {
         return s(label).to_owned();
     }
     if let Some(label) = file_kind_label(kind) {
-        return ctr("file kind", label.to_str().unwrap_or_default()).to_string_lossy().into_owned();
+        return ctr("file kind", label);
     }
     // The content type of the previewed text also finds scripts without extension (#!)
     #[cfg(have_gsv)]
@@ -543,30 +541,30 @@ fn status_type_label(name: &[u8], type_: &[u8], kind: c_int, content_type: Optio
     if !ext.is_empty() {
         return lossy(&ext.to_ascii_uppercase());
     }
-    s(tr_static_cstr("Plain Text")).to_owned()
+    s(tr_static("Plain Text")).to_owned()
 }
 
-fn sort_label(mode: c_int) -> &'static str {
+fn sort_label(mode: SortMode) -> &'static str {
     match mode {
-        1 => s(tr_static_cstr("⇅ Date")),
-        2 => s(tr_static_cstr("⇅ Size")),
-        3 => s(tr_static_cstr("⇅ Ext")),
-        _ => s(tr_static_cstr("⇅ Name")),
+        SortMode::Date => s(tr_static("⇅ Date")),
+        SortMode::Size => s(tr_static("⇅ Size")),
+        SortMode::Ext => s(tr_static("⇅ Ext")),
+        SortMode::Name => s(tr_static("⇅ Name")),
     }
 }
 
-fn sort_tip(mode: c_int) -> &'static CStr {
+fn sort_tip(mode: SortMode) -> &'static str {
     match mode {
-        1 => tr_static_cstr("Sorted by Date (Newest First)"),
-        2 => tr_static_cstr("Sorted by Size (Largest First)"),
-        3 => tr_static_cstr("Sorted by Extension"),
-        _ => tr_static_cstr("Sorted by Name"),
+        SortMode::Date => tr_static("Sorted by Date (Newest First)"),
+        SortMode::Size => tr_static("Sorted by Size (Largest First)"),
+        SortMode::Ext => tr_static("Sorted by Extension"),
+        SortMode::Name => tr_static("Sorted by Name"),
     }
 }
 
 /// The branch of the explorer bar (files view only, like the Git tab)
 fn update_branch(app: App, label: &gtk::Label, files_view: bool) {
-    let dir = base_dir(app);
+    let dir = app.base_dir.get();
     let remote = files_view && dir.as_deref().is_some_and(vfs_is_remote);
     let git = git_state_in(&app.ext);
     // A remote machine's branch comes with its scan (git ran there)
@@ -586,16 +584,16 @@ fn update_branch(app: App, label: &gtk::Label, files_view: bool) {
             git.as_ref().map_or((false, false, 0, 0), |g| (g.has_changes(), g.has_upstream(), g.ahead(), g.behind()));
         let changes = in_scanned_repo && has_changes;
         let upstream = in_scanned_repo && has_upstream;
-        let mut text = printf_s(c"⎇ %s", branch);
+        let mut text = printf_s("⎇ %s", branch);
         if changes {
             text.extend_from_slice(b" *");
         }
         if upstream {
             if ahead > 0 {
-                text.extend(printf_u(c" ↑%u", &[ahead]));
+                text.extend(printf_u(" ↑%u", &[ahead]));
             }
             if behind > 0 {
-                text.extend(printf_u(c" ↓%u", &[behind]));
+                text.extend(printf_u(" ↓%u", &[behind]));
             }
         }
         label.set_text(&lossy(&text));
@@ -647,7 +645,7 @@ fn stat(path: &[u8]) -> Option<(i64, i64)> {
     Some((m.len() as i64, mtime))
 }
 
-/// Refresh the explorer and preview bars (APP_EVENT_STATUS_CHANGED); the event
+/// Refresh the explorer and preview bars (AppEvent::StatusChanged); the event
 /// handler's C signature
 pub fn update_status_bar(app: App) {
     let Some(b) = bars_of(app) else { return };
@@ -655,15 +653,15 @@ pub fn update_status_bar(app: App) {
 
     // The branch only makes sense for the files view (like the Git tab)
     let (sidebar_view, sort_mode) = (app.sidebar_view.get(), app.sort_mode.get());
-    let files_view = sidebar_view == SIDEBAR_VIEW_FILES;
+    let files_view = sidebar_view == SidebarView::Files;
     if let Some(branch) = &b.branch {
         update_branch(app, branch, files_view);
     }
 
     if let Some(sort) = &b.sort {
-        let mode = sort_mode.clamp(0, SORT_COUNT - 1);
+        let mode = sort_mode;
         sort.set_text(sort_label(mode));
-        sort.set_tooltip_text(Some(&lossy(&printf_s(&tr("%s — Click to Change (o)"), sort_tip(mode).to_bytes()))));
+        sort.set_tooltip_text(Some(&lossy(&printf_s(&tr("%s — Click to Change (o)"), sort_tip(mode).as_bytes()))));
         sort.set_visible(files_view);
     }
 
@@ -703,7 +701,7 @@ pub fn update_status_bar(app: App) {
                 (
                     preview_state_kind(app),
                     preview_state::content_type(app),
-                    preview_state::encoding(app).map(|e| e.to_bytes().to_vec()),
+                    preview_state::encoding(app).map(|e| e.as_bytes().to_vec()),
                 )
             } else {
                 (file_kind_from_name(&name), None, None)
@@ -755,7 +753,7 @@ pub fn update_status_bar(app: App) {
     }
     show_location(app, &b);
     // Only under the preview page: editor, Git and Help tabs have their own bars
-    if let (Some(bar), Some(nb)) = (&b.preview_bar, app.notebook.get().and_downcast::<gtk::Notebook>()) {
+    if let (Some(bar), Some(nb)) = (&b.preview_bar, app.notebook.get()) {
         bar.set_visible(nb.current_page() == Some(0));
     }
 

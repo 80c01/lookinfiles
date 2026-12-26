@@ -6,10 +6,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::set_rust_data;
-use crate::theme::fonts::{fonts_family, FONT_UI};
+use crate::theme::fonts::fonts_family;
+use crate::theme::fonts::FontRole;
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
 use gtk4 as gtk;
 use gtk4::cairo;
@@ -18,7 +20,6 @@ use gtk4::glib;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -42,7 +43,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(width: c_int, height: c_int) -> Layout {
+    pub fn new(width: i32, height: i32) -> Layout {
         let (width, height) = (f64::from(width), f64::from(height));
         let card_h = (height * 0.2).clamp(60.0, 130.0);
         Layout { width, height, card_w: card_h * 0.6, card_h }
@@ -118,7 +119,7 @@ enum Anchor {
 /// Text of a size in pixels at a point; its size
 fn draw_text(cr: &cairo::Context, text: &str, px: f64, anchor: Anchor, x: f64, y: f64) -> (f64, f64) {
     let layout = pangocairo::functions::create_layout(cr);
-    let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    let mut fd = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
     fd.set_absolute_size(px * f64::from(pango::SCALE));
     layout.set_font_description(Some(&fd));
     layout.set_alignment(if anchor == Anchor::Middle { pango::Alignment::Center } else { pango::Alignment::Left });
@@ -166,7 +167,7 @@ pub struct Face {
 
 /// Black or red
 pub fn suit_ink(suit: u8) -> Rgb {
-    palette_rgb(if suit % 2 == 1 { PAL_ICON_RED } else { PAL_ANSI_BLACK } as c_int)
+    palette_rgb(if suit % 2 == 1 { PAL_ICON_RED } else { PAL_ANSI_BLACK } as i32)
 }
 
 fn set_colour(cr: &cairo::Context, (r, g, b): Rgb) {
@@ -388,7 +389,7 @@ impl<G: TableGame> CardTab<G> {
         use glib::Propagation::{Proceed, Stop};
         if state.contains(gdk::ModifierType::CONTROL_MASK) {
             if key == Key::w || key == Key::W {
-                app_emit(self.app, APP_EVENT_CLOSE_TAB);
+                app_emit(self.app, AppEvent::CloseTab);
                 return Stop;
             }
             return Proceed; // Ctrl+Q and the others

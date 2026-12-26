@@ -13,7 +13,7 @@ use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, PackType, Popover, Widget, Window};
 use lookin::chrome::new_tab_menu::{self, new_tab_menu_init};
 use lookin::core::app_types::App;
-use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_notebooks::{editor_set_notebook_hook, new_notebook};
 use lookin::widgets::dialog::window_overlay_new;
 use std::cell::RefCell;
@@ -59,10 +59,10 @@ fn settle() {
 fn world_new() -> World {
     let app = app_new();
     app.num_workspaces.set(1);
-    app.default_editor_mode.set(EDITOR_MODE_EMACS);
-    app.settings_update(|s| s.update_preview = 1);
+    app.default_editor_mode.set(EditorMode::Emacs);
+    app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     app.buffer.set(Some(&text.buffer()));
     let viewer = viewer_box(app);
     label_page(&notebook(app), "preview", "Preview");
@@ -135,7 +135,7 @@ fn menu() {
     assert!(menu_of(&plus).is_none());
     assert_eq!(app.editors.borrow().len(), 1);
     let tab = app.editors.borrow()[0].clone();
-    assert_eq!(tab.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(tab.mode.get(), EditorMode::Emacs);
     assert!(nb.page_num(&tab.container.get().unwrap()).is_some());
     // Applications: the Applications tab in that notebook
     click(&plus);

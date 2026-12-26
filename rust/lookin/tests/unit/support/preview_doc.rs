@@ -1,5 +1,6 @@
 //! A PreviewDoc of a test (preview_doc.rs): made, read.
 
+use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewSpan};
 
 /// A document of a test (or none: what a function failing returned)
@@ -48,7 +49,7 @@ impl Doc {
     }
 
     /// The text of the nth span of a style (None: not as many)
-    pub fn styled_text(&self, style: std::ffi::c_int, nth: usize) -> Option<String> {
+    pub fn styled_text(&self, style: PreviewStyle, nth: usize) -> Option<String> {
         let s = self.spans().iter().filter(|s| s.style == style).nth(nth)?;
         Some(self.text().chars().skip(s.start as usize).take((s.end - s.start) as usize).collect())
     }
@@ -56,7 +57,7 @@ impl Doc {
 
 impl Doc {
     /// The text styled with style, joined by "|"
-    pub fn styled(&self, style: std::ffi::c_int) -> String {
+    pub fn styled(&self, style: PreviewStyle) -> String {
         let chars: Vec<char> = self.text().chars().collect();
         let parts: Vec<String> = self
             .spans()
@@ -68,7 +69,7 @@ impl Doc {
     }
 
     /// The fold point holding a character offset
-    pub fn fold_at(&self, offset: std::ffi::c_int) -> Option<&PreviewFoldPoint> {
+    pub fn fold_at(&self, offset: i32) -> Option<&PreviewFoldPoint> {
         self.get().fold_at(offset)
     }
 
@@ -78,7 +79,7 @@ impl Doc {
     }
 
     /// The path of the value at a character offset
-    pub fn path_at(&self, offset: std::ffi::c_int) -> Option<&str> {
+    pub fn path_at(&self, offset: i32) -> Option<&str> {
         self.get().path_at(offset).map(|p| std::str::from_utf8(p).expect("UTF-8"))
     }
 
@@ -86,7 +87,7 @@ impl Doc {
     pub fn path_of(&self, text: &str) -> Option<&str> {
         let at = self.text().find(text).expect("text in the document");
         let offset = self.text()[..at].chars().count();
-        self.path_at(offset as std::ffi::c_int)
+        self.path_at(offset as i32)
     }
 
     /// The fold point of an id
@@ -104,7 +105,7 @@ impl Doc {
 pub struct Fold(PreviewFold);
 
 impl Fold {
-    pub fn new(level: std::ffi::c_int) -> Self {
+    pub fn new(level: i32) -> Self {
         Fold(PreviewFold::new(level))
     }
 
@@ -137,13 +138,13 @@ pub trait DocRead {
     fn doc_spans(&self) -> &[PreviewSpan];
 
     /// The text of the nth span of a style (None: not as many)
-    fn styled_text(&self, style: std::ffi::c_int, nth: usize) -> Option<String> {
+    fn styled_text(&self, style: PreviewStyle, nth: usize) -> Option<String> {
         let s = self.doc_spans().iter().filter(|s| s.style == style).nth(nth)?;
         Some(self.text_str().chars().skip(s.start as usize).take((s.end - s.start) as usize).collect())
     }
 
     /// The text styled with style, joined by "|"
-    fn styled(&self, style: std::ffi::c_int) -> String {
+    fn styled(&self, style: PreviewStyle) -> String {
         let chars: Vec<char> = self.text_str().chars().collect();
         let parts: Vec<String> = self
             .doc_spans()
@@ -155,12 +156,12 @@ pub trait DocRead {
     }
 
     /// The path of the value at a character offset
-    fn doc_path_at(&self, offset: std::ffi::c_int) -> Option<&str>;
+    fn doc_path_at(&self, offset: i32) -> Option<&str>;
 
     /// Path of the value on the line holding text (the text must be there)
     fn path_of(&self, text: &str) -> Option<&str> {
         let at = self.text_str().find(text).expect("text in the document");
-        self.doc_path_at(self.text_str()[..at].chars().count() as std::ffi::c_int)
+        self.doc_path_at(self.text_str()[..at].chars().count() as i32)
     }
 }
 
@@ -173,7 +174,7 @@ impl DocRead for lookin::preview::preview_doc::OwnedDoc {
         self.spans()
     }
 
-    fn doc_path_at(&self, offset: std::ffi::c_int) -> Option<&str> {
+    fn doc_path_at(&self, offset: i32) -> Option<&str> {
         self.path_at(offset).map(|p| std::str::from_utf8(p).expect("UTF-8"))
     }
 }

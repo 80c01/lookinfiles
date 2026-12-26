@@ -118,7 +118,7 @@ fn key(w: &World, keyval: i32, state: gdk::GdkModifierType) -> bool {
 }
 
 fn trigger(w: &World) {
-    code_complete_trigger(w.app, &w.tab);
+    code_complete_trigger(&w.tab);
 }
 
 fn insert(w: &World, s: &str) {

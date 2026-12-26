@@ -11,16 +11,14 @@ use crate::editor::editor_emacs_rect_mode::jump_point;
 use crate::editor::editor_emacs_search::Search;
 use crate::editor::editor_modes_private::{EmacsIsearchStep, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD};
 use crate::editor::emacs_regex::quote;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 const ISEARCH_MAX_LAZY: usize = 10000;
 const ISEARCH_QUERY_KEY: &str = "isearch-query";
 
-const MOVES: [(c_int, gtk4::MovementStep, c_int); 8] = [
+const MOVES: [(i32, gtk4::MovementStep, i32); 8] = [
     (gdk::GDK_KEY_Left, gtk4::MovementStep::VisualPositions, -1),
     (gdk::GDK_KEY_Right, gtk4::MovementStep::VisualPositions, 1),
     (gdk::GDK_KEY_Up, gtk4::MovementStep::DisplayLines, -1),
@@ -43,11 +41,11 @@ pub enum IsearchKey {
 /// The search state of the mode state
 #[derive(Default, Clone, Copy)]
 struct Is {
-    origin: c_int,
-    base: c_int,
+    origin: i32,
+    base: i32,
     regexp: bool,
-    ms: c_int,
-    me: c_int,
+    ms: i32,
+    me: i32,
     has: bool,
     failing: bool,
     wrapped: bool,
@@ -58,13 +56,13 @@ fn is_get(tab: &Tab) -> Is {
     get(tab, |s| Is {
         origin: s.emacs_is_origin,
         base: s.emacs_is_base,
-        regexp: s.emacs_is_regexp != FALSE,
+        regexp: s.emacs_is_regexp,
         ms: s.emacs_is_ms,
         me: s.emacs_is_me,
-        has: s.emacs_is_has != FALSE,
-        failing: s.emacs_is_failing != FALSE,
-        wrapped: s.emacs_is_wrapped != FALSE,
-        forward: s.emacs_is_forward != FALSE,
+        has: s.emacs_is_has,
+        failing: s.emacs_is_failing,
+        wrapped: s.emacs_is_wrapped,
+        forward: s.emacs_is_forward,
     })
 }
 
@@ -72,13 +70,13 @@ fn is_set(tab: &Tab, is: Is) {
     set(tab, |s| {
         s.emacs_is_origin = is.origin;
         s.emacs_is_base = is.base;
-        s.emacs_is_regexp = is.regexp as Gboolean;
+        s.emacs_is_regexp = is.regexp;
         s.emacs_is_ms = is.ms;
         s.emacs_is_me = is.me;
-        s.emacs_is_has = is.has as Gboolean;
-        s.emacs_is_failing = is.failing as Gboolean;
-        s.emacs_is_wrapped = is.wrapped as Gboolean;
-        s.emacs_is_forward = is.forward as Gboolean;
+        s.emacs_is_has = is.has;
+        s.emacs_is_failing = is.failing;
+        s.emacs_is_wrapped = is.wrapped;
+        s.emacs_is_forward = is.forward;
     });
 }
 
@@ -97,7 +95,7 @@ fn history(is: Is) -> &'static str {
 
 /// Search from offset from; forward finds a match starting at or after it,
 /// backward one before it
-fn isearch_find(buffer: &gtk4::TextBuffer, search: &Search, from: c_int, forward: bool) -> Option<(c_int, c_int)> {
+fn isearch_find(buffer: &gtk4::TextBuffer, search: &Search, from: i32, forward: bool) -> Option<(i32, i32)> {
     let found = if forward { search.forward(buffer, from, None) } else { search.backward(buffer, from) };
     found.map(|m| (m.start, m.end))
 }
@@ -127,7 +125,7 @@ fn isearch_update(tab: &Tab) {
     let search = Search::new(&q, is.regexp);
     let (mut total, mut index) = (0, 0);
     if let Some(search) = search.as_ref().ok().filter(|_| !q.is_empty()) {
-        let lazy = isearch_tag(&buffer, ISEARCH_LAZY_TAG, c"@editor_match");
+        let lazy = isearch_tag(&buffer, ISEARCH_LAZY_TAG, "@editor_match");
         let all = search.all(&buffer, 0, None, ISEARCH_MAX_LAZY);
         total = all.len();
         index = all.iter().filter(|m| is.has && m.start <= is.ms).count();
@@ -138,7 +136,7 @@ fn isearch_update(tab: &Tab) {
     let mut cur = if is.has {
         let s = buffer.iter_at_offset(is.ms);
         let e = buffer.iter_at_offset(is.me);
-        buffer.apply_tag(&isearch_tag(&buffer, ISEARCH_TAG, c"@editor_match_current"), &s, &e);
+        buffer.apply_tag(&isearch_tag(&buffer, ISEARCH_TAG, "@editor_match_current"), &s, &e);
         if is.forward {
             e
         } else {
@@ -175,10 +173,10 @@ fn steps_push(tab: &Tab, query: String) {
         base: is.base,
         ms: is.ms,
         me: is.me,
-        has: is.has as Gboolean,
-        failing: is.failing as Gboolean,
-        wrapped: is.wrapped as Gboolean,
-        forward: is.forward as Gboolean,
+        has: is.has,
+        failing: is.failing,
+        wrapped: is.wrapped,
+        forward: is.forward,
     };
     set(tab, |s| s.emacs_is_steps.get_or_insert_with(Vec::new).push(step));
 }
@@ -193,12 +191,12 @@ fn steps_len(tab: &Tab) -> usize {
 }
 
 fn isearch_set_query(tab: &Tab, q: &str) {
-    set(tab, |s| s.emacs_is_setting = TRUE);
+    set(tab, |s| s.emacs_is_setting = true);
     if let Some(e) = mb_entry(tab) {
         e.set_text(q);
         e.set_position(-1);
     }
-    set(tab, |s| s.emacs_is_setting = FALSE);
+    set(tab, |s| s.emacs_is_setting = false);
 }
 
 /// The query changed (typing, C-w): extend the match in place, or fail
@@ -224,7 +222,7 @@ fn isearch_query_changed(tab: &Tab) {
         } else {
             let end = buffer.char_count();
             if is.has {
-                (is.ms + q.chars().count() as c_int).min(end)
+                (is.ms + q.chars().count() as i32).min(end)
             } else {
                 is.origin
             }
@@ -286,7 +284,7 @@ fn isearch_repeat(tab: &Tab, forward: bool) {
         if forward {
             0
         } else {
-            buffer.char_count() + is.regexp as c_int // an empty match at the end too
+            buffer.char_count() + is.regexp as i32 // an empty match at the end too
         }
     } else if is.has {
         let mut from = if forward { is.me } else { is.ms };
@@ -327,10 +325,10 @@ fn isearch_backspace(tab: &Tab) {
             base: step.base,
             ms: step.ms,
             me: step.me,
-            has: step.has != FALSE,
-            failing: step.failing != FALSE,
-            wrapped: step.wrapped != FALSE,
-            forward: step.forward != FALSE,
+            has: step.has,
+            failing: step.failing,
+            wrapped: step.wrapped,
+            forward: step.forward,
         },
     );
     isearch_update(tab);
@@ -358,7 +356,7 @@ fn isearch_yank_word(tab: &Tab) {
 
 /// A character typed in the entry: one search step
 pub fn isearch_typed(tab: &Tab) {
-    if get(tab, |s| s.emacs_is_setting == FALSE && s.emacs_is_steps.is_some()) {
+    if get(tab, |s| !s.emacs_is_setting && s.emacs_is_steps.is_some()) {
         let prev = mb_entry(tab).and_then(|e| rust_data::<_, String>(&e, ISEARCH_QUERY_KEY));
         steps_push(tab, prev.map(|p| p.to_string()).unwrap_or_default());
         isearch_query_changed(tab);
@@ -377,23 +375,23 @@ pub fn isearch_start(tab: &Tab, forward: bool, regexp: bool) {
     });
     is_set(tab, Is { origin: it.offset(), base: it.offset(), ..is });
     set(tab, |s| {
-        s.emacs_is_has = FALSE;
-        s.emacs_is_failing = FALSE;
-        s.emacs_is_wrapped = FALSE;
+        s.emacs_is_has = false;
+        s.emacs_is_failing = false;
+        s.emacs_is_wrapped = false;
     });
     isearch_update(tab);
 }
 
 /// End the incremental search: accept leaves the cursor at the match, else
 /// back where it started (tab: an editor tab whose Emacs widgets are built)
-pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
+pub fn emacs_isearch_exit(tab: &Tab, accept: bool) {
     if !is_isearch(tab) {
         return;
     }
     let Some(b) = tab_buffer(tab) else { return };
     let q = isearch_query(tab);
     let origin = b.iter_at_offset(is_get(tab).origin);
-    if accept != FALSE {
+    if accept {
         if !q.is_empty() {
             let is = is_get(tab);
             history_add(history(is), &q);
@@ -403,7 +401,7 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
         }
         // The mark stays where the search started (C-x C-x / C-u C-SPC),
         // that of an active region where it is
-        let active = get(tab, |s| s.emacs_mark_active != FALSE);
+        let active = get(tab, |s| s.emacs_mark_active);
         let moved = !active && origin != b.iter_at_mark(&b.get_insert());
         if moved {
             set_mark(tab, &origin);
@@ -423,7 +421,7 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
 /// Keys while searching. Editing keys of the entry stay; C-s / C-r repeat,
 /// DEL undoes a step, C-w adds a word, RET accepts, C-g cancels, and any
 /// other command key ends the search and runs.
-pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
+pub fn isearch_key(tab: &Tab, keyval: u32, state: u32) -> IsearchKey {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let k = lower(keyval);
@@ -463,7 +461,7 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
                 return IsearchKey::Used;
             }
         }
-        emacs_isearch_exit(tab, FALSE);
+        emacs_isearch_exit(tab, false);
         return IsearchKey::Used;
     }
     if keyval == key(gdk::GDK_KEY_BackSpace) && !ctrl && !alt {
@@ -471,7 +469,7 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
         return IsearchKey::Used;
     }
     if keyval == key(gdk::GDK_KEY_Return) || keyval == key(gdk::GDK_KEY_KP_Enter) {
-        emacs_isearch_exit(tab, TRUE);
+        emacs_isearch_exit(tab, true);
         return IsearchKey::Used;
     }
     let motion = MOVES.iter().any(|m| key(m.0) == keyval)
@@ -479,7 +477,7 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
         || keyval == key(gdk::GDK_KEY_ISO_Left_Tab);
     if ctrl || alt || motion {
         // Leave the search at the match, then run the key in the buffer
-        emacs_isearch_exit(tab, TRUE);
+        emacs_isearch_exit(tab, true);
         return IsearchKey::Run(motion);
     }
     IsearchKey::Entry // a character: the entry inserts it (one search step)
@@ -487,7 +485,7 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
 
 /// The move of a motion key that ended the search (the view has no key press
 /// to answer)
-pub fn run_motion(tab: &Tab, keyval: c_uint, extend: bool) {
+pub fn run_motion(tab: &Tab, keyval: u32, extend: bool) {
     for (k, step, count) in MOVES {
         if key(k) == keyval {
             if let Some(v) = tab_view(tab) {

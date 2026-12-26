@@ -19,9 +19,10 @@ use gtk4::prelude::*;
 use gtk4::{Entry, GestureClick, Label, Orientation, SearchEntry, TextBuffer, TextView, Widget, Window};
 use lookin::chrome::help::create_help_panel;
 use lookin::chrome::help_guide::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, VirtualLayout};
-use lookin::editor::editor_defs::EDITOR_MODE_VIM;
+use lookin::core::view_modes::EditorMode;
 use lookin::markup::markdown_link::*;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -58,9 +59,9 @@ fn settle() {
 fn world_new() -> World {
     let app = app_new();
     CHROME_EVENTS.set(0);
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     app.num_workspaces.set(2);
-    app.default_editor_mode.set(EDITOR_MODE_VIM);
+    app.default_editor_mode.set(EditorMode::Vim);
     let viewer = viewer_box(app);
     viewer.set_hexpand(true);
     let nb = notebook(app);

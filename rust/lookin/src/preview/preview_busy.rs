@@ -13,14 +13,11 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-type Gboolean = glib::ffi::gboolean;
-
 /// Previews ready sooner show no notice (it would only flicker)
-const PREVIEW_BUSY_DELAY_MS: c_uint = 150;
+const PREVIEW_BUSY_DELAY_MS: u32 = 150;
 /// Opacity of the previous preview while the new one renders
 const PREVIEW_BUSY_DIM: f64 = 0.45;
 /// Displays expected to take longer show the notice first
@@ -34,10 +31,13 @@ const LEARN_FRAME_WAIT_MS: u32 = 2000;
 
 const BUSY_KEY: &str = "preview-busy";
 
-/// PreviewDisplay of the header
-pub const PREVIEW_DISPLAY_TEXT: c_int = 0;
-pub const PREVIEW_DISPLAY_DOC: c_int = 1;
-pub const PREVIEW_DISPLAY_RENDERED: c_int = 2;
+/// What the preview is about to display
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DisplayKind {
+    Text,
+    Doc,
+    Rendered,
+}
 
 /// What changes while previews come and go
 #[derive(Default)]
@@ -107,7 +107,7 @@ thread_local! {
     static US_PER_KB: [Cell<f64>; 3] = const { [Cell::new(100.0), Cell::new(500.0), Cell::new(2000.0)] };
 }
 
-fn us_per_kb(kind: c_int) -> f64 {
+fn us_per_kb(kind: DisplayKind) -> f64 {
     US_PER_KB.with(|t| t[kind as usize].get())
 }
 
@@ -120,9 +120,9 @@ fn busy_of(app: App) -> Option<Rc<PreviewBusy>> {
     app.ext.with(|a: &Attached| a.0.upgrade())
 }
 
-/// TRUE if a notice is attached to app (preview_busy_attach())
-pub fn preview_busy_attached(app: App) -> Gboolean {
-    busy_of(app).is_some() as Gboolean
+/// true if a notice is attached to app (preview_busy_attach())
+pub fn preview_busy_attached(app: App) -> bool {
+    busy_of(app).is_some()
 }
 
 impl PreviewBusy {
@@ -265,21 +265,18 @@ pub fn preview_busy_stop(app: App) {
     }
 }
 
-/// TRUE if displaying bytes of this kind is expected to freeze the window a
+/// true if displaying bytes of this kind is expected to freeze the window a
 /// while (from the cost of the displays measured so far)
-pub fn preview_busy_expect_slow(kind: c_int, bytes: usize) -> Gboolean {
-    if !(PREVIEW_DISPLAY_TEXT..=PREVIEW_DISPLAY_RENDERED).contains(&kind) {
-        return 0; // the C read out of its table
-    }
-    (us_per_kb(kind) * (bytes as f64 / 1024.0) > SLOW_DISPLAY_US) as Gboolean
+pub fn preview_busy_expect_slow(kind: DisplayKind, bytes: usize) -> bool {
+    us_per_kb(kind) * (bytes as f64 / 1024.0) > SLOW_DISPLAY_US
 }
 
 /// A display of bytes of this kind started at start_us (monotonic) has just
 /// filled the preview: its cost, up to its frame on screen, is learnt once
 /// that frame is painted
-pub fn preview_busy_learn(app: App, kind: c_int, bytes: usize, start_us: i64) {
+pub fn preview_busy_learn(app: App, kind: DisplayKind, bytes: usize, start_us: i64) {
     let Some(pb) = busy_of(app) else { return };
-    if bytes < LEARN_MIN_BYTES || !(PREVIEW_DISPLAY_TEXT..=PREVIEW_DISPLAY_RENDERED).contains(&kind) {
+    if bytes < LEARN_MIN_BYTES {
         return;
     }
     // A newer display: the frame now also draws it

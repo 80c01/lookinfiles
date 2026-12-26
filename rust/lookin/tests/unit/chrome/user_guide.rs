@@ -3,9 +3,9 @@
 
 use crate::support::Suite;
 use gtk4::gio;
-use lookin::chrome::user_guide::{self as guide, *};
+use lookin::chrome::user_guide as guide;
+use lookin::chrome::user_guide::GuideLink;
 use lookin::core::diagnostics::{diagnostics_find, diagnostics_items};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "user_guide",
@@ -107,14 +107,14 @@ fn title() {
 }
 
 /// resolve_link(): the kind, the page and the anchor (no link: none)
-fn resolve(from: &str, href: Option<&str>) -> (c_int, Option<String>, Option<String>) {
-    let Some(href) = href else { return (USER_GUIDE_LINK_NONE, None, None) };
+fn resolve(from: &str, href: Option<&str>) -> (GuideLink, Option<String>, Option<String>) {
+    let Some(href) = href else { return (GuideLink::None, None, None) };
     let (kind, page, anchor) = guide::resolve_link(Some(from.as_bytes()), href.as_bytes());
     (kind, page.map(string), anchor.map(string))
 }
 
 #[track_caller]
-fn check_link(from: &str, href: Option<&str>, kind: c_int, page: Option<&str>, anchor: Option<&str>) {
+fn check_link(from: &str, href: Option<&str>, kind: GuideLink, page: Option<&str>, anchor: Option<&str>) {
     let (k, p, a) = resolve(from, href);
     assert_eq!(k, kind);
     assert_eq!(p.as_deref(), page);
@@ -123,43 +123,37 @@ fn check_link(from: &str, href: Option<&str>, kind: c_int, page: Option<&str>, a
 
 fn resolve_link() {
     let from = "user-guide/editor.md";
-    check_link(from, Some("vim.md"), USER_GUIDE_LINK_PAGE, Some("user-guide/vim.md"), None);
-    check_link(from, Some("./vim.md#options"), USER_GUIDE_LINK_PAGE, Some("user-guide/vim.md"), Some("options"));
-    check_link(
-        from,
-        Some("../keyboard.md#editor-tabs"),
-        USER_GUIDE_LINK_PAGE,
-        Some("keyboard.md"),
-        Some("editor-tabs"),
-    );
-    check_link(from, Some("#splitting"), USER_GUIDE_LINK_PAGE, Some(from), Some("splitting"));
-    check_link(from, Some("README.md"), USER_GUIDE_LINK_PAGE, Some(USER_GUIDE_HOME), None);
-    check_link("keyboard.md", Some("user-guide/README.md"), USER_GUIDE_LINK_PAGE, Some(USER_GUIDE_HOME), None);
+    check_link(from, Some("vim.md"), GuideLink::Page, Some("user-guide/vim.md"), None);
+    check_link(from, Some("./vim.md#options"), GuideLink::Page, Some("user-guide/vim.md"), Some("options"));
+    check_link(from, Some("../keyboard.md#editor-tabs"), GuideLink::Page, Some("keyboard.md"), Some("editor-tabs"));
+    check_link(from, Some("#splitting"), GuideLink::Page, Some(from), Some("splitting"));
+    check_link(from, Some("README.md"), GuideLink::Page, Some(USER_GUIDE_HOME), None);
+    check_link("keyboard.md", Some("user-guide/README.md"), GuideLink::Page, Some(USER_GUIDE_HOME), None);
     check_link(
         "keyboard.md",
         Some("configuration.md#language-servers"),
-        USER_GUIDE_LINK_PAGE,
+        GuideLink::Page,
         Some("configuration.md"),
         Some("language-servers"),
     );
     // Outside the guide: named for a message
-    check_link(from, Some("../../README.md#requirements"), USER_GUIDE_LINK_NONE, Some("README.md"), None);
-    check_link("keyboard.md", Some("architecture.md"), USER_GUIDE_LINK_NONE, Some("architecture.md"), None);
-    check_link(from, Some("nope.md"), USER_GUIDE_LINK_NONE, Some("user-guide/nope.md"), None);
-    check_link(from, Some("/etc/passwd"), USER_GUIDE_LINK_NONE, None, None);
-    check_link(from, Some("file:///etc/passwd"), USER_GUIDE_LINK_NONE, None, None);
-    check_link(from, Some(""), USER_GUIDE_LINK_NONE, None, None);
-    check_link(from, None, USER_GUIDE_LINK_NONE, None, None);
+    check_link(from, Some("../../README.md#requirements"), GuideLink::None, Some("README.md"), None);
+    check_link("keyboard.md", Some("architecture.md"), GuideLink::None, Some("architecture.md"), None);
+    check_link(from, Some("nope.md"), GuideLink::None, Some("user-guide/nope.md"), None);
+    check_link(from, Some("/etc/passwd"), GuideLink::None, None, None);
+    check_link(from, Some("file:///etc/passwd"), GuideLink::None, None, None);
+    check_link(from, Some(""), GuideLink::None, None, None);
+    check_link(from, None, GuideLink::None, None, None);
     // Web
-    check_link(from, Some("https://ctags.io"), USER_GUIDE_LINK_WEB, None, None);
-    check_link(from, Some("mailto:a@b.c"), USER_GUIDE_LINK_WEB, None, None);
+    check_link(from, Some("https://ctags.io"), GuideLink::Web, None, None);
+    check_link(from, Some("mailto:a@b.c"), GuideLink::Web, None, None);
     // The application
-    check_link(from, Some("lookinfiles:diagnostics"), USER_GUIDE_LINK_APP, Some("diagnostics"), None);
-    check_link(from, Some("lookinfiles:diagnostics#ctags"), USER_GUIDE_LINK_APP, Some("diagnostics"), Some("ctags"));
-    check_link(from, Some("lookinfiles:diagnostics#"), USER_GUIDE_LINK_APP, Some("diagnostics"), None);
-    check_link(from, Some("lookinfiles:welcome"), USER_GUIDE_LINK_APP, Some("welcome"), None);
-    check_link(from, Some("lookinfiles:nothing"), USER_GUIDE_LINK_NONE, None, None);
-    check_link(from, Some("lookinfiles:"), USER_GUIDE_LINK_NONE, None, None);
+    check_link(from, Some("lookinfiles:diagnostics"), GuideLink::App, Some("diagnostics"), None);
+    check_link(from, Some("lookinfiles:diagnostics#ctags"), GuideLink::App, Some("diagnostics"), Some("ctags"));
+    check_link(from, Some("lookinfiles:diagnostics#"), GuideLink::App, Some("diagnostics"), None);
+    check_link(from, Some("lookinfiles:welcome"), GuideLink::App, Some("welcome"), None);
+    check_link(from, Some("lookinfiles:nothing"), GuideLink::None, None, None);
+    check_link(from, Some("lookinfiles:"), GuideLink::None, None, None);
 }
 
 /// An anchor of a lookinfiles:diagnostics link names a check
@@ -222,13 +216,13 @@ fn guide_links() {
         let text = read(Some(page_i)).unwrap();
         for href in links(&text) {
             let (kind, page, anchor) = resolve(page_i, Some(&href));
-            if kind == USER_GUIDE_LINK_NONE {
+            if kind == GuideLink::None {
                 panic!("{page_i}: link {href} leads outside the guide");
             }
-            if kind == USER_GUIDE_LINK_APP && anchor.as_deref().is_some_and(|a| !is_check_id(a)) {
+            if kind == GuideLink::App && anchor.as_deref().is_some_and(|a| !is_check_id(a)) {
                 panic!("{page_i}: link {href}: no such check");
             }
-            if let (USER_GUIDE_LINK_PAGE, Some(anchor)) = (kind, anchor.as_deref()) {
+            if let (GuideLink::Page, Some(anchor)) = (kind, anchor.as_deref()) {
                 let target = read(page.as_deref()).unwrap();
                 if !has_anchor(&target, anchor) {
                     panic!("{page_i}: link {href}: no heading with that anchor");
@@ -255,13 +249,13 @@ fn check_links(lang: &str) -> u32 {
         assert!(title_of(Some(&text)).is_some());
         for href in links(&text) {
             let (kind, page, anchor) = resolve(page_i, Some(&href));
-            if kind == USER_GUIDE_LINK_NONE {
+            if kind == GuideLink::None {
                 panic!("{page_i} ({lang}): link {href} leads outside the guide");
             }
-            if kind == USER_GUIDE_LINK_APP && anchor.as_deref().is_some_and(|a| !is_check_id(a)) {
+            if kind == GuideLink::App && anchor.as_deref().is_some_and(|a| !is_check_id(a)) {
                 panic!("{page_i} ({lang}): link {href}: no such check");
             }
-            if let (USER_GUIDE_LINK_PAGE, Some(anchor)) = (kind, anchor.as_deref()) {
+            if let (GuideLink::Page, Some(anchor)) = (kind, anchor.as_deref()) {
                 let page = page.unwrap();
                 let target = read_in(&page, lang).or_else(|| read(Some(&page))).unwrap();
                 if !has_anchor(&target, anchor) {

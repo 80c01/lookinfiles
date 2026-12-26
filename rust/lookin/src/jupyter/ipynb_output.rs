@@ -7,27 +7,25 @@
 
 #![forbid(unsafe_code)]
 use crate::gettext::{ntr, tr};
+use crate::jupyter::ipynb_doc::OutputKind;
 use crate::markup::html::render_html_to_buffer;
 use crate::markup::html_grid::{html_grid_split, HtmlGrid, HtmlGridPart};
 use crate::markup::html_tags::ensure_html_tags;
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::markup::math_paintable::math_paintable_new;
-use crate::theme::fonts::{fonts_size, FONT_UI};
+use crate::theme::fonts::fonts_size;
+use crate::theme::fonts::FontRole;
 use crate::theme::text_style::view_monospace;
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
-const IMAGE_MAX_HEIGHT: c_int = 480;
-const TABLE_MAX_ROWS: c_uint = 200; // of a table's body; pandas shows 60 at most by default
+const IMAGE_MAX_HEIGHT: i32 = 480;
+const TABLE_MAX_ROWS: u32 = 200; // of a table's body; pandas shows 60 at most by default
 const CELL_MAX_CHARS: usize = 60; // a longer cell is cut (whole in its tooltip)
 
 // IpynbOutputKind (ipynb_doc.rs)
-use crate::jupyter::ipynb_doc::{
-    IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH,
-};
 
 pub use crate::jupyter::ipynb_doc_outputs::IpynbOutput;
 
@@ -38,7 +36,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".ipynb-tab .ipynb-table label { padding: 3px 10px; color: @fg_text; font-family: @font_ui; \
+        ".ipynb-tab .ipynb-table label { padding: 3px 10px; color: @fg_text; font-family: @font_ui; \
 font-size: @size_bar; }\
 .ipynb-tab .ipynb-table label.ipynb-th { font-weight: bold; }\
 .ipynb-tab .ipynb-table label.ipynb-thead-end { border-bottom: 1px solid @border_strong; }\
@@ -70,7 +68,7 @@ fn output_label(text: &[u8], error: bool) -> gtk4::Widget {
 
 fn output_image(image: Option<&glib::Bytes>) -> gtk4::Widget {
     let Some(texture) = image.and_then(|b| gdk::Texture::from_bytes(b).ok()) else {
-        return output_label(tr("(image not shown)").to_bytes(), false);
+        return output_label(tr("(image not shown)").as_bytes(), false);
     };
     let picture = gtk4::Picture::for_paintable(&texture);
     picture.set_can_shrink(true);
@@ -83,7 +81,7 @@ fn output_image(image: Option<&glib::Bytes>) -> gtk4::Widget {
 /// A formula output, scaled down to the cell's width
 fn output_math(tex: &[u8], context: &gtk4::Widget) -> gtk4::Widget {
     let pc = context.pango_context();
-    let (math, _) = math_paintable_new(Some(&pc), tex, true, fonts_size(FONT_UI) as f64);
+    let (math, _) = math_paintable_new(Some(&pc), tex, true, fonts_size(FontRole::Ui) as f64);
     let picture = gtk4::Picture::for_paintable(&math);
     picture.set_can_shrink(true);
     picture.set_content_fit(gtk4::ContentFit::ScaleDown);
@@ -172,7 +170,7 @@ fn table_note(text: &str) -> gtk4::Label {
 }
 
 /// A cell of the grid at row: the look of its row
-fn grid_cell(t: &HtmlGrid, text: &[u8], row: c_uint, rows: c_uint, header: bool) -> gtk4::Label {
+fn grid_cell(t: &HtmlGrid, text: &[u8], row: u32, rows: u32, header: bool) -> gtk4::Label {
     let text = valid(text);
     // One line as wide as its text, so that a wide table scrolls (a label
     // that wraps or ellipsizes would be measured narrow, and tall); a long
@@ -220,10 +218,10 @@ fn output_table(t: &HtmlGrid) -> gtk4::Widget {
         let cols = c.cols.min(n_cols.wrapping_sub(c.col));
         grid.attach(
             &grid_cell(t, &c.text, c.row, rows, c.header),
-            c.col as c_int,
-            c.row as c_int,
-            cols as c_int,
-            rows as c_int,
+            c.col as i32,
+            c.row as i32,
+            cols as i32,
+            rows as i32,
         );
         for r in c.row..c.row.wrapping_add(rows) {
             for k in c.col..c.col.wrapping_add(cols) {
@@ -234,7 +232,7 @@ fn output_table(t: &HtmlGrid) -> gtk4::Widget {
     for r in 0..n_rows {
         for k in 0..n_cols {
             if !taken[(r * n_cols + k) as usize] {
-                grid.attach(&grid_cell(t, b"", r, 1, false), k as c_int, r as c_int, 1, 1);
+                grid.attach(&grid_cell(t, b"", r, 1, false), k as i32, r as i32, 1, 1);
             }
         }
     }
@@ -273,11 +271,11 @@ pub fn ipynb_output_new(o: &IpynbOutput, context: &gtk4::Widget, doc_path: Optio
     ensure_css();
     let text = o.text.as_deref().unwrap_or(b"");
     match o.kind {
-        IPYNB_OUTPUT_IMAGE => output_image(o.image.as_ref()),
-        IPYNB_OUTPUT_MATH => output_math(text, context),
-        IPYNB_OUTPUT_HTML => output_html(text, doc_path),
-        IPYNB_OUTPUT_MARKDOWN => output_rich(text, false, doc_path),
-        IPYNB_OUTPUT_ERROR => output_label(text, true),
+        OutputKind::Image => output_image(o.image.as_ref()),
+        OutputKind::Math => output_math(text, context),
+        OutputKind::Html => output_html(text, doc_path),
+        OutputKind::Markdown => output_rich(text, false, doc_path),
+        OutputKind::Error => output_label(text, true),
         _ => output_label(text, false),
     }
 }

@@ -11,8 +11,9 @@ use crate::support::gui::{first, is, render, window};
 use crate::support::{tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
+use lookin::widgets::diff_gutter::FoldFunc;
+use lookin::widgets::diff_gutter::GutterFold;
 use lookin::widgets::diff_gutter::*;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -66,7 +67,7 @@ fn area_of(view: &gtk4::TextView) -> Option<Widget> {
     view.gutter(gtk4::TextWindowType::Left).map(first)
 }
 
-fn width_of(view: &gtk4::TextView) -> c_int {
+fn width_of(view: &gtk4::TextView) -> i32 {
     area_of(view).unwrap().size_request().0
 }
 
@@ -134,8 +135,8 @@ fn some_mark() -> Option<LineFunc> {
     Some(Rc::new(|_, line| if line == 0 { DIFF_GUTTER_MARK_BREAKPOINT } else { 0 }))
 }
 
-fn some_fold() -> Option<LineFunc> {
-    Some(Rc::new(|_, line| if line == 0 { DIFF_GUTTER_FOLD_OPEN } else { DIFF_GUTTER_FOLD_NONE }))
+fn some_fold() -> Option<FoldFunc> {
+    Some(Rc::new(|_, line| if line == 0 { GutterFold::Open } else { GutterFold::None }))
 }
 
 fn on_click() -> Option<ClickFunc> {

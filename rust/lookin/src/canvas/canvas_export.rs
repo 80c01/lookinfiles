@@ -62,14 +62,14 @@ fn draw(target: &cairo::Surface, node: &gtk4::gsk::RenderNode, scale: f64, x: i3
 /// error when the page is empty or cannot be drawn
 pub fn canvas_export_picture(surface: &gtk4::Widget, path: &Path, svg: bool) -> Result<(), gtk4::glib::Error> {
     let Some((x, y, w, h)) = blocks_box(surface) else {
-        return Err(failed(&tr("The canvas is empty.").to_string_lossy()));
+        return Err(failed(&tr("The canvas is empty.")));
     };
     // The page as drawn on screen, at its own scale (not the view's zoom)
     let paintable = gtk4::WidgetPaintable::new(Some(surface));
     let snapshot = gtk4::Snapshot::new();
     paintable.snapshot(&snapshot, surface.width() as f64, surface.height() as f64);
     let Some(node) = snapshot.to_node() else {
-        return Err(failed(&tr("The canvas is not shown.").to_string_lossy()));
+        return Err(failed(&tr("The canvas is not shown.")));
     };
 
     let result = if svg {

@@ -2,11 +2,10 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::c_int;
 use std::sync::OnceLock;
 
 /// Level for pictures that only live until they are shown: fast, a bit larger
-pub const PNG_ENCODE_FAST: c_int = 1;
+pub const PNG_ENCODE_FAST: i32 = 1;
 
 /// CRC-32 of PNG chunks (ISO 3309, as zlib's crc32)
 fn crc_table() -> &'static [u32; 256] {
@@ -41,7 +40,7 @@ fn put_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 
 /// zlib stream of the raw scanlines (filter byte 0, then R G B per pixel);
 /// `data` holds height rows of stride bytes, each with width pixels
-fn deflate_rows(data: &[u8], width: usize, height: usize, stride: usize, level: c_int) -> Option<Vec<u8>> {
+fn deflate_rows(data: &[u8], width: usize, height: usize, stride: usize, level: i32) -> Option<Vec<u8>> {
     use gtk4::gio::prelude::ConverterExtManual;
     use gtk4::gio::{ConverterFlags, ConverterResult, ZlibCompressor, ZlibCompressorFormat};
     let conv = ZlibCompressor::new(ZlibCompressorFormat::Zlib, level.clamp(0, 9));
@@ -76,7 +75,7 @@ fn deflate_rows(data: &[u8], width: usize, height: usize, stride: usize, level: 
 
 /// The PNG of an XRGB32 picture (cairo's RGB24: height rows of stride bytes),
 /// None when the sizes do not fit the data
-pub fn png_encode_xrgb32(data: &[u8], width: c_int, height: c_int, stride: c_int, level: c_int) -> Option<Vec<u8>> {
+pub fn png_encode_xrgb32(data: &[u8], width: i32, height: i32, stride: i32, level: i32) -> Option<Vec<u8>> {
     if width <= 0 || height <= 0 || (stride as i64) < width as i64 * 4 {
         return None;
     }

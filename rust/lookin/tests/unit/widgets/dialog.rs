@@ -10,7 +10,6 @@ use glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use lookin::widgets::dialog::*;
 use std::cell::Cell;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -21,10 +20,10 @@ pub const SUITE: Suite = Suite {
 };
 
 /// AppResponse (dialog.h)
-const APP_RESPONSE_DELETE_EVENT: c_int = -4;
+const APP_RESPONSE_DELETE_EVENT: i32 = -4;
 
 /// The last response of d, kept in the cell returned
-fn last_response(d: &AppDialog) -> Rc<Cell<c_int>> {
+fn last_response(d: &AppDialog) -> Rc<Cell<i32>> {
     let last = Rc::new(Cell::new(0));
     let l = last.clone();
     d.connect_response(move |_, r| l.set(r));
@@ -50,7 +49,7 @@ fn make_window() -> Win {
 }
 
 /// A dialog: title, parent, then (label, response) pairs
-fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, buttons: &[(&str, c_int)]) -> AppDialog {
+fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, buttons: &[(&str, i32)]) -> AppDialog {
     let d = AppDialog::new(title, parent);
     for (label, response) in buttons {
         d.add_button(label, *response);
@@ -58,7 +57,7 @@ fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, buttons: &[(&s
     d
 }
 
-fn for_response(d: &AppDialog, response: c_int) -> gtk4::Widget {
+fn for_response(d: &AppDialog, response: i32) -> gtk4::Widget {
     d.widget_for_response(response).expect("a button")
 }
 

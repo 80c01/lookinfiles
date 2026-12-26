@@ -2,33 +2,26 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
+use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr};
 
 const MAX_DEPTH: usize = 256;
 const INLINE_WIDTH: usize = 100;
 const MAX_LINES: u32 = 10000;
-const STYLE_PLAIN: c_int = pd::STYLE_PLAIN;
-const STYLE_DIM: c_int = pd::STYLE_DIM;
-const STYLE_KEY: c_int = pd::STYLE_KEY;
-const STYLE_STRING: c_int = 12;
-const STYLE_KEYWORD: c_int = 14;
-const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
-const STYLE_OUTLINE1: c_int = pd::STYLE_OUTLINE1;
-const TREE_OBJECT: c_int = 0;
-const TREE_VALUE: c_int = 2;
 
 /// What xml_view_append() found
 #[derive(Clone, Default)]
 pub struct XmlViewInfo {
-    pub n_elements: c_uint,
+    pub n_elements: u32,
     /// The name of the root element (63 bytes at most)
     pub root: Vec<u8>,
-    pub level: c_int,
+    pub level: i32,
     pub cut: bool,
 }
 
@@ -57,10 +50,10 @@ struct Parser<'a> {
     text: &'a [u8],
     pos: usize,
     /// The first error: "line 3, column 7: missing >"
-    error: Option<Vec<u8>>,
+    error: Option<ParseError>,
     cut: bool,
     at_cut: bool,
-    n_elements: c_uint,
+    n_elements: u32,
     nodes: Vec<XmlNode>,
 }
 
@@ -96,9 +89,9 @@ impl<'a> Parser<'a> {
         idx
     }
 
-    fn fail(&mut self, what: &CStr) -> bool {
+    fn fail(&mut self, what: &str) -> bool {
         if self.error.is_none() {
-            let (mut line, mut col): (c_uint, c_uint) = (1, 1);
+            let (mut line, mut col): (u32, u32) = (1, 1);
             for &b in &self.text[..self.pos.min(self.text.len())] {
                 if b == b'\n' {
                     line += 1;
@@ -107,10 +100,9 @@ impl<'a> Parser<'a> {
                     col += 1;
                 }
             }
-            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
             let message = glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args);
-            // The message was a C string
-            self.error = Some(glib::until_nul(&message).to_vec());
+            self.error = Some(message.into());
         }
         false
     }
@@ -260,7 +252,7 @@ impl<'a> Parser<'a> {
         Some(idx)
     }
 
-    fn parse_section(&mut self, kind: XmlType, end: &[u8], unterminated: &CStr) -> Option<usize> {
+    fn parse_section(&mut self, kind: XmlType, end: &[u8], unterminated: &str) -> Option<usize> {
         let start = self.pos;
         if !self.skip_past(end) {
             if !self.at_cut() {
@@ -301,7 +293,7 @@ impl<'a> Parser<'a> {
                 None => &self.text[name_start..name_start + name_len],
             };
             let fmt = if current.is_some() { tr("expected </%s>") } else { tr("unexpected </%s>") };
-            let what = glib::cstring(&glib::printf_s(&fmt, raw_name));
+            let what = glib::lossy(&glib::printf_s(&fmt, raw_name));
             return self.fail(&what);
         }
         open.pop();
@@ -391,7 +383,7 @@ impl<'a> Parser<'a> {
             } else {
                 let current = &self.nodes[*open.last().unwrap()];
                 let name = &self.text[current.name_start..current.name_start + current.name_len];
-                let what = glib::cstring(&glib::printf_s(&tr("missing </%s>"), name));
+                let what = glib::lossy(&glib::printf_s(&tr("missing </%s>"), name));
                 ok = self.fail(&what);
             }
         }
@@ -412,7 +404,7 @@ impl<'a> Parser<'a> {
         &self.text[n.name_start..n.name_start + n.name_len]
     }
 
-    fn count_lines(&self, idx: usize) -> c_uint {
+    fn count_lines(&self, idx: usize) -> u32 {
         let raw = self.nodes[idx].kind == XmlType::Cdata;
         let s = self.node_slice(idx);
         let mut n = 0u32;
@@ -445,8 +437,8 @@ impl<'a> Parser<'a> {
         n.kind == XmlType::Element && !n.empty_tag && !n.children.is_empty() && !self.fits_inline(idx)
     }
 
-    fn count_elements(&self, idx: usize) -> c_uint {
-        self.nodes[idx].children.iter().filter(|&&c| self.nodes[c].kind == XmlType::Element).count() as c_uint
+    fn count_elements(&self, idx: usize) -> u32 {
+        self.nodes[idx].children.iter().filter(|&&c| self.nodes[c].kind == XmlType::Element).count() as u32
     }
 
     fn count_block_lines(&self, idx: usize, depth: usize, per_depth: &mut Vec<u64>) {
@@ -464,7 +456,7 @@ impl<'a> Parser<'a> {
         per_depth[depth] += lines;
     }
 
-    fn resolve_level(&self, top: &[usize], fold: Option<&PreviewFold>) -> c_int {
+    fn resolve_level(&self, top: &[usize], fold: Option<&PreviewFold>) -> i32 {
         if let Some(f) = fold {
             if f.level != pd::FOLD_AUTO {
                 return f.level;
@@ -486,7 +478,7 @@ impl<'a> Parser<'a> {
                 if lines >= MAX_LINES as u64 {
                     break;
                 }
-                level = d as c_int + 1;
+                level = d as i32 + 1;
             }
         }
         level
@@ -530,9 +522,9 @@ struct Printer<'a, 'b, 'd, 'w> {
     lines: u32,
     stopped: bool,
     fold: Option<&'a PreviewFold>,
-    level: c_int,
+    level: i32,
     path: Vec<u8>,
-    line_start: c_int,
+    line_start: i32,
 }
 
 impl Printer<'_, '_, '_, '_> {
@@ -548,7 +540,7 @@ impl Printer<'_, '_, '_, '_> {
         }
     }
 
-    fn append_flat(&mut self, text: &[u8], style: c_int) {
+    fn append_flat(&mut self, text: &[u8], style: PreviewStyle) {
         let start = self.doc.offset();
         let mut flat = text.to_vec();
         for b in &mut flat {
@@ -568,7 +560,7 @@ impl Printer<'_, '_, '_, '_> {
         let name = self.p.node_name(idx);
         self.doc.append(b"<");
         let outline_start = self.doc.offset();
-        self.append_flat(name, STYLE_KEYWORD);
+        self.append_flat(name, PreviewStyle::Keyword);
         let mut i = 1 + name.len();
         loop {
             while i < s.len() && is_space(s[i]) {
@@ -582,7 +574,7 @@ impl Printer<'_, '_, '_, '_> {
                 i += 1;
             }
             self.doc.append(b" ");
-            self.append_flat(&s[attr_start..i], STYLE_KEY);
+            self.append_flat(&s[attr_start..i], PreviewStyle::Key);
             while i < s.len() && s[i] != b'"' && s[i] != b'\'' {
                 i += 1;
             }
@@ -595,32 +587,32 @@ impl Printer<'_, '_, '_, '_> {
                 }
             }
             self.doc.append(b"=");
-            self.append_flat(&s[val_start..i], STYLE_STRING);
+            self.append_flat(&s[val_start..i], PreviewStyle::String);
         }
         if outline {
             let end = self.doc.offset();
-            self.doc.add_span(outline_start, end, STYLE_OUTLINE1);
+            self.doc.add_span(outline_start, end, PreviewStyle::Outline1);
         }
         self.doc.append(if self.p.nodes[idx].empty_tag { b"/>" } else { b">" });
     }
 
     fn print_end_tag(&mut self, idx: usize) {
         if self.p.nodes[idx].cut {
-            self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
+            self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes());
             return;
         }
         self.doc.append(b"</");
-        self.append_flat(self.p.node_name(idx), STYLE_KEYWORD);
+        self.append_flat(self.p.node_name(idx), PreviewStyle::Keyword);
         self.doc.append(b">");
     }
 
     fn print_lines(&mut self, idx: usize, indent: usize) {
         let kind = self.p.nodes[idx].kind;
         let style = match kind {
-            XmlType::Text => STYLE_PLAIN,
-            XmlType::Cdata => STYLE_STRING,
-            XmlType::Comment => STYLE_COMMENT,
-            _ => STYLE_DIM,
+            XmlType::Text => PreviewStyle::Plain,
+            XmlType::Cdata => PreviewStyle::String,
+            XmlType::Comment => PreviewStyle::Comment,
+            _ => PreviewStyle::Dim,
         };
         let raw = kind == XmlType::Cdata;
         let mut first = true;
@@ -662,12 +654,12 @@ impl Printer<'_, '_, '_, '_> {
 
     fn print_folded(&mut self, idx: usize, outline: bool) {
         self.print_start_tag(idx, outline);
-        self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
+        self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes());
         self.print_end_tag(idx);
         let n = self.p.count_elements(idx);
         if n > 0 {
             let fmt = ntr("  %u element", "  %u elements", n as u64);
-            self.doc.append_styled(STYLE_COMMENT, &glib::printf_u(&fmt, &[n]));
+            self.doc.append_styled(PreviewStyle::Comment, &glib::printf_u(&fmt, &[n]));
         }
     }
 
@@ -711,13 +703,14 @@ impl Printer<'_, '_, '_, '_> {
             self.print_start_tag(idx, outline);
             if !node.children.is_empty() {
                 let text_idx = node.children[0];
-                let style = if p.nodes[text_idx].kind == XmlType::Cdata { STYLE_STRING } else { STYLE_PLAIN };
+                let style =
+                    if p.nodes[text_idx].kind == XmlType::Cdata { PreviewStyle::String } else { PreviewStyle::Plain };
                 self.append_flat(p.node_slice(text_idx), style);
             }
             self.print_end_tag(idx);
             return;
         }
-        if fold_is_folded(self.fold, Some(&path), depth as c_int, self.level) {
+        if fold_is_folded(self.fold, Some(&path), depth as i32, self.level) {
             self.print_folded(idx, outline);
             let end = self.doc.offset();
             self.doc.add_fold(line_start, end, Some(&path), true);
@@ -741,7 +734,7 @@ fn root_name(name: &[u8]) -> Vec<u8> {
     name[..name.len().min(63)].to_vec()
 }
 
-fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
         doc.note(
             tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
@@ -758,7 +751,7 @@ pub fn xml_view_append(
     bytes: &[u8],
     cut: bool,
     fold: Option<&PreviewFold>,
-) -> Result<XmlViewInfo, Vec<u8>> {
+) -> Result<XmlViewInfo, ParseError> {
     let mut p = Parser::new(bytes, cut);
     let Some(top) = p.parse_document() else { return Err(p.error.unwrap_or_default()) };
 
@@ -788,7 +781,7 @@ fn append_summary(doc: &mut DocWriter, info: &XmlViewInfo, note: Option<&[u8]>, 
     doc.set_layout(true, false);
     let count = count_text(info.n_elements as u64);
     let fmt = ntr("XML · <%1$s> · %2$s element\n", "XML · <%1$s> · %2$s elements\n", info.n_elements as u64);
-    doc.append_styled(STYLE_DIM, &glib::printf_strs(&fmt, &[&info.root, &count]));
+    doc.append_styled(PreviewStyle::Dim, &glib::printf_strs(&fmt, &[&info.root, &count]));
     if let Some(note) = note {
         doc.note(note);
     }
@@ -803,7 +796,7 @@ pub fn xml_view_build(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let mut body = OwnedDoc::new();
     let info = xml_view_append(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, &info, note, &body);
@@ -812,7 +805,7 @@ pub fn xml_view_build(
 
 // --- Tree ---
 
-fn add_attributes(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize, path: &mut Vec<u8>) -> c_uint {
+fn add_attributes(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize, path: &mut Vec<u8>) -> u32 {
     let s = p.node_slice(idx);
     let mut i = 1 + p.nodes[idx].name_len;
     let path_len = path.len();
@@ -845,8 +838,8 @@ fn add_attributes(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize
         }
         path.push(b'/');
         path.extend_from_slice(&key);
-        let attr_row = tree.add(row, TREE_VALUE, Some(&key), Some(path));
-        tree.set_value(attr_row, &s[val_start..i], STYLE_STRING);
+        let attr_row = tree.add(row, DataKind::Value, Some(&key), Some(path));
+        tree.set_value(attr_row, &s[val_start..i], PreviewStyle::String);
         path.truncate(path_len);
         n += 1;
     }
@@ -858,7 +851,7 @@ fn set_text_value(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize
     if is_cdata && slice.len() >= 12 {
         slice = &slice[9..slice.len() - 3];
     }
-    tree.set_value(row, slice, if is_cdata { STYLE_STRING } else { STYLE_PLAIN });
+    tree.set_value(row, slice, if is_cdata { PreviewStyle::String } else { PreviewStyle::Plain });
 }
 
 fn has_attributes(p: &Parser, idx: usize) -> bool {
@@ -877,13 +870,13 @@ fn add_element(tree: &mut DataTree, p: &Parser, parent: DataTreeNode, idx: usize
     let only = (children.len() == 1).then(|| children[0]);
     let text = only.is_some_and(|c| matches!(p.nodes[c].kind, XmlType::Text | XmlType::Cdata));
     if !attributes && !p.nodes[idx].cut && (children.is_empty() || text) {
-        let row = tree.add(parent, TREE_VALUE, Some(key), Some(path));
+        let row = tree.add(parent, DataKind::Value, Some(key), Some(path));
         if let Some(only_idx) = only.filter(|_| text) {
             set_text_value(tree, p, row, only_idx);
         }
         return;
     }
-    let row = tree.add(parent, TREE_OBJECT, Some(key), Some(path));
+    let row = tree.add(parent, DataKind::Object, Some(key), Some(path));
     if p.nodes[idx].cut {
         tree.set_cut(row);
     }
@@ -913,12 +906,12 @@ fn add_nodes(tree: &mut DataTree, p: &Parser, parent: DataTreeNode, nodes: &[usi
             }
             XmlType::Text | XmlType::Cdata => {
                 let key: &[u8] = if p.nodes[child].kind == XmlType::Text { b"#text" } else { b"#cdata" };
-                let row = tree.add(parent, TREE_VALUE, Some(key), Some(path));
+                let row = tree.add(parent, DataKind::Value, Some(key), Some(path));
                 set_text_value(tree, p, row, child);
             }
             XmlType::Comment => {
-                let row = tree.add(parent, TREE_VALUE, Some(b"#comment"), Some(path));
-                tree.set_value(row, p.node_slice(child), STYLE_COMMENT);
+                let row = tree.add(parent, DataKind::Value, Some(b"#comment"), Some(path));
+                tree.set_value(row, p.node_slice(child), PreviewStyle::Comment);
             }
             _ => {}
         }
@@ -932,7 +925,7 @@ pub fn xml_view_build_tree(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let mut p = Parser::new(bytes, cut);
     let Some(top) = p.parse_document() else { return Err(p.error.unwrap_or_default()) };
 

@@ -5,15 +5,14 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::path_kind::PathKind;
 use crate::core::path_kind::{path_kind_check, path_kind_lookup};
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_tree};
 use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
 use gtk4::prelude::*;
-
-use crate::core::app_types::SIDEBAR_VIEW_BOOKMARKS;
-use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_MISSING, PATH_KIND_UNKNOWN};
 
 /// A URL target ("https://..."), not a path
 pub fn bookmark_target_is_uri(target: &[u8]) -> bool {
@@ -24,17 +23,17 @@ pub fn bookmark_target_is_uri(target: &[u8]) -> bool {
 pub fn bookmark_icon_apply(row: &RowObj) {
     let target = row.path_bytes();
     let is_uri = bookmark_target_is_uri(&target);
-    let kind = if is_uri { PATH_KIND_UNKNOWN } else { path_kind_lookup(&target) };
-    row.set_icon_name(if kind == PATH_KIND_FILE { crate::glib::basename(&target) } else { b"" });
+    let kind = if is_uri { PathKind::Unknown } else { path_kind_lookup(&target) };
+    row.set_icon_name(if kind == PathKind::File { crate::glib::basename(&target) } else { b"" });
     let glyph = if session_target_id(&target).is_some() {
         "view-dual"
     } else if deep_search_target_id(&target).is_some() {
         "edit-find"
     } else if is_uri {
         "link"
-    } else if kind == PATH_KIND_MISSING {
+    } else if kind == PathKind::Missing {
         "missing"
-    } else if kind == PATH_KIND_DIR {
+    } else if kind == PathKind::Dir {
         "folder"
     } else {
         "unknown"
@@ -44,9 +43,9 @@ pub fn bookmark_icon_apply(row: &RowObj) {
 }
 
 /// The kind of path read: relabel its rows when it changed
-fn on_checked(path: &[u8], old_kind: i32, new_kind: i32, app: App) {
+fn on_checked(path: &[u8], old_kind: PathKind, new_kind: PathKind, app: App) {
     // (the application outlives the main loop)
-    if old_kind == new_kind || explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) {
+    if old_kind == new_kind || explorer_view(app) != SidebarView::Bookmarks {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };

@@ -8,18 +8,15 @@
 use crate::canvas::canvas_bind::canvas_bind_follow;
 use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
-use crate::canvas::canvas_page_private::{FALSE, TRUE};
 use crate::canvas::canvas_view::canvas_view_ensure_css;
 use crate::canvas::canvas_viewport::CanvasViewport;
-use crate::core::app_types::App;
-use crate::glib::Gboolean;
+use crate::core::app_slots::Slot;
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 const STACK_NAME: &str = "canvas";
-const PAGE_MARGIN: c_int = 400; // room around the blocks, as on the Canvas tab
+const PAGE_MARGIN: i32 = 400; // room around the blocks, as on the Canvas tab
 
 /// Nothing on the page reacts: no hover frame, grip, tooltip or focus
 fn make_read_only(w: &gtk::Widget) {
@@ -88,17 +85,13 @@ pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> boo
     true
 }
 
-/// Show the note in directory dir; FALSE (nothing changed) when its page
+/// Show the note in directory dir; false (nothing changed) when its page
 /// cannot be read or has no block
-pub fn canvas_preview_show(app: App, dir: Option<&[u8]>) -> Gboolean {
-    let Some(dir) = dir else { return FALSE };
-    let Some(stack) = app.preview_stack.get() else { return FALSE };
+pub fn canvas_preview_show(preview_stack: &Slot<gtk4::Stack>, dir: Option<&[u8]>) -> bool {
+    let Some(dir) = dir else { return false };
+    let Some(stack) = preview_stack.get() else { return false };
     let Some(stack) = stack.downcast_ref::<gtk::Stack>() else {
-        return FALSE;
+        return false;
     };
-    if canvas_preview_show_dir(stack, &crate::glib::path_from_bytes(dir)) {
-        TRUE
-    } else {
-        FALSE
-    }
+    canvas_preview_show_dir(stack, &crate::glib::path_from_bytes(dir))
 }

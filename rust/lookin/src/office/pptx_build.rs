@@ -8,9 +8,10 @@
 
 use crate::glib;
 use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_merge, pptx_tint};
+use crate::office::slide_render::Anchor;
 use crate::office::slide_render::{Slide, SlideParagraph, SlideShape, SlideTable};
 use crate::preview::preview_doc::symbol_text;
-use std::ffi::{c_int, c_uint};
+use crate::preview::preview_doc::Align;
 
 const MAX_TABLE_CELLS: u32 = 4096;
 pub const MAX_LEVELS: usize = 9;
@@ -26,12 +27,15 @@ pub const C_COUNT: usize = 12;
 // LevelStyle.set
 use crate::office::pptx_theme::{LS_BULLET_COLOR, LS_BULLET_SCALE, LS_SIZE};
 
-pub const KIND_TITLE: c_int = 0;
-pub const KIND_BODY: c_int = 1;
-pub const KIND_OTHER: c_int = 2;
+/// What a placeholder holds
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PlaceKind {
+    Title,
+    Body,
+    Other,
+}
 
 // SlideAlign, SlideAnchor
-use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE, SLIDE_ANCHOR_TOP};
 
 /// The colour scheme and fonts of a theme
 #[derive(Clone, Debug)]
@@ -44,16 +48,16 @@ pub struct PptxTheme {
 /// LevelStyle: paragraph and character properties of one list level
 #[derive(Clone, Debug, Default)]
 pub struct LevelStyle {
-    pub set: c_uint,
+    pub set: u32,
     pub marl: f64,
     pub indent: f64,
-    pub align: c_int,
+    pub align: Align,
     pub size: f64,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
-    pub baseline: c_int,
+    pub baseline: i32,
     pub color: u32,
     pub font: Option<Vec<u8>>,
     pub bullet: Option<Vec<u8>>,
@@ -74,7 +78,7 @@ pub struct RawRun {
 
 #[derive(Clone, Debug, Default)]
 pub struct RawPara {
-    pub lvl: c_int,
+    pub lvl: i32,
     pub ppr: LevelStyle,
     pub end: LevelStyle,
     pub runs: Vec<RawRun>,
@@ -82,8 +86,8 @@ pub struct RawPara {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BodyProps {
-    pub set: c_uint,
-    pub anchor: c_int,
+    pub set: u32,
+    pub anchor: Anchor,
     pub left: f64,
     pub top: f64,
     pub right: f64,
@@ -96,10 +100,10 @@ pub struct BodyProps {
 pub struct RawCell {
     pub paras: Vec<RawPara>,
     pub fill: u32,
-    pub col_span: c_uint,
-    pub row_span: c_uint,
+    pub col_span: u32,
+    pub row_span: u32,
     pub merged: bool,
-    pub anchor: c_int,
+    pub anchor: Anchor,
 }
 
 /// A shape of a tree with what its slide inherits
@@ -114,7 +118,7 @@ pub struct PShape {
     pub ref_font: u32,
     pub is_ph: bool,
     pub ph_type: Option<Vec<u8>>,
-    pub ph_idx: c_int,
+    pub ph_idx: i32,
     pub hidden: bool,
     pub body: BodyProps,
     pub lst: [LevelStyle; MAX_LEVELS],
@@ -166,7 +170,7 @@ impl Default for PShape {
 #[derive(Debug)]
 pub struct PptxTree {
     pub shapes: Vec<PShape>,
-    pub clr_map: [c_int; C_COUNT],
+    pub clr_map: [i32; C_COUNT],
     pub has_bg: bool,
     pub bg: u32,
     pub bg_end: u32,
@@ -179,14 +183,14 @@ type Chain<'a> = Option<&'a [LevelStyle; MAX_LEVELS]>;
 
 // --- Slides from the trees ---
 
-fn kind_of(s: &PShape) -> c_int {
+fn kind_of(s: &PShape) -> PlaceKind {
     if !s.is_ph {
-        return KIND_OTHER;
+        return PlaceKind::Other;
     }
     match s.ph_type.as_deref() {
-        Some(b"title" | b"ctrTitle") => KIND_TITLE,
-        None | Some(b"body" | b"subTitle" | b"obj") => KIND_BODY,
-        _ => KIND_OTHER,
+        Some(b"title" | b"ctrTitle") => PlaceKind::Title,
+        None | Some(b"body" | b"subTitle" | b"obj") => PlaceKind::Body,
+        _ => PlaceKind::Other,
     }
 }
 
@@ -219,21 +223,21 @@ fn find_placeholder<'a>(tree: Option<&'a PptxTree>, s: &PShape, by_idx: bool) ->
 
 /// Built-in look of a level: the Office master
 fn default_style(
-    kind: c_int,
+    kind: PlaceKind,
     ph_type: Option<&[u8]>,
-    lvl: c_int,
+    lvl: i32,
     theme: &PptxTheme,
     master: Option<&PptxTree>,
 ) -> LevelStyle {
     let mut out = LevelStyle {
         color: theme.colors[master.map_or(C_DK1, |m| m.clr_map[0] as usize)],
-        font: Some(if kind == KIND_TITLE { theme.major.clone() } else { theme.minor.clone() }),
+        font: Some(if kind == PlaceKind::Title { theme.major.clone() } else { theme.minor.clone() }),
         ..Default::default()
     };
-    if kind == KIND_TITLE {
+    if kind == PlaceKind::Title {
         out.size = 44.0;
         out.line = 0.9;
-    } else if kind == KIND_BODY {
+    } else if kind == PlaceKind::Body {
         const SIZES: [f64; 5] = [28.0, 24.0, 20.0, 18.0, 18.0];
         let l = lvl.min(4) as usize;
         out.size = SIZES[l];
@@ -247,18 +251,18 @@ fn default_style(
     }
     // Title slide: centred title and subtitle, no bullet
     if matches!(ph_type, Some(b"ctrTitle" | b"subTitle")) {
-        out.align = SLIDE_ALIGN_CENTER;
+        out.align = Align::Center;
         out.bullet = None;
         out.marl = 0.0;
         out.indent = 0.0;
-        if kind == KIND_TITLE {
+        if kind == PlaceKind::Title {
             out.size = 54.0;
         }
     }
     out
 }
 
-fn auto_number(scheme: &[u8], n: c_int) -> Vec<u8> {
+fn auto_number(scheme: &[u8], n: i32) -> Vec<u8> {
     let has = |w: &[u8]| scheme.windows(w.len()).any(|x| x == w);
     let (alpha, roman, upper) = (has(b"alpha"), has(b"roman"), has(b"Uc"));
     let mut s = if alpha {
@@ -294,7 +298,7 @@ fn auto_number(scheme: &[u8], n: c_int) -> Vec<u8> {
 fn build_paragraphs(
     raw: &[RawPara],
     out: &mut Vec<SlideParagraph>,
-    kind: c_int,
+    kind: PlaceKind,
     ph_type: Option<&[u8]>,
     chains: &[Chain],
     theme: &PptxTheme,
@@ -302,7 +306,7 @@ fn build_paragraphs(
     font_color: u32,
     bold: bool,
 ) {
-    let mut counters = [0 as c_int; MAX_LEVELS];
+    let mut counters = [0 as i32; MAX_LEVELS];
     for rp in raw {
         let lvl = rp.lvl as usize;
         let mut eff = default_style(kind, ph_type, rp.lvl, theme, master);
@@ -383,11 +387,11 @@ fn build_table(
     theme: &PptxTheme,
     master: Option<&PptxTree>,
 ) -> Option<Box<SlideTable>> {
-    let grid_len = s.grid.len() as c_uint;
-    let rows = rows_a.len() as c_uint;
+    let grid_len = s.grid.len() as u32;
+    let rows = rows_a.len() as u32;
     let mut cols = grid_len;
     for r in rows_a {
-        cols = cols.max(r.len() as c_uint);
+        cols = cols.max(r.len() as u32);
     }
     if rows == 0 || cols == 0 || rows.wrapping_mul(cols) > MAX_TABLE_CELLS {
         return None;
@@ -401,12 +405,12 @@ fn build_table(
     let styled = s.table_styled || s.first_row;
     let accent = theme.colors[C_ACCENT1];
     t.border = if styled { theme.colors[C_LT1] } else { theme.colors[C_DK1] };
-    let chain: [Chain; 1] = [master.map(|m| &m.styles[KIND_OTHER as usize])];
+    let chain: [Chain; 1] = [master.map(|m| &m.styles[PlaceKind::Other as usize])];
     for (r, row) in rows_a.iter().enumerate() {
         t.row_heights[r] = s.heights.get(r).copied().unwrap_or(0.0);
         let header = styled && s.first_row && r == 0;
         for (c, rc) in row.iter().enumerate().take(cols as usize) {
-            let Some(cell) = t.cell(r as c_uint, c as c_uint) else { continue };
+            let Some(cell) = t.cell(r as u32, c as u32) else { continue };
             cell.col_span = rc.col_span;
             cell.row_span = rc.row_span;
             cell.merged = rc.merged;
@@ -414,7 +418,7 @@ fn build_table(
             cell.fill = rc.fill;
             if cell.fill == SLIDE_NO_COLOR && styled {
                 // Medium Style 2: a header row, then banded rows
-                let band = r as c_int - if s.first_row { 1 } else { 0 };
+                let band = r as i32 - if s.first_row { 1 } else { 0 };
                 cell.fill = if header {
                     accent
                 } else {
@@ -424,7 +428,7 @@ fn build_table(
             build_paragraphs(
                 &rc.paras,
                 &mut cell.paragraphs,
-                KIND_OTHER,
+                PlaceKind::Other,
                 None,
                 &chain,
                 theme,
@@ -493,7 +497,7 @@ fn build_shape(
     let kind = kind_of(s);
     let mut body = BodyProps {
         set: 0,
-        anchor: if kind == KIND_TITLE { SLIDE_ANCHOR_MIDDLE } else { SLIDE_ANCHOR_TOP },
+        anchor: if kind == PlaceKind::Title { Anchor::Middle } else { Anchor::Top },
         left: 7.2,
         top: 3.6,
         right: 7.2,
@@ -502,7 +506,7 @@ fn build_shape(
         font_scale: 1.0,
     };
     if s.ph_type.as_deref() == Some(b"ctrTitle") {
-        body.anchor = SLIDE_ANCHOR_BOTTOM;
+        body.anchor = Anchor::Bottom;
     }
     if let Some(mp) = mp {
         pptx_body_merge(&mut body, &mp.body);
@@ -537,12 +541,12 @@ fn build_shape(
     }
     if let (Some(label), true) = (s.label, out.table.is_none()) {
         let mut para = SlideParagraph::new();
-        para.align = SLIDE_ALIGN_CENTER;
+        para.align = Align::Center;
         let run = para.add_run(label);
         run.color = theme.colors[C_ACCENT3];
         run.font = Some(theme.minor.clone());
         out.paragraphs.push(para);
-        out.anchor = SLIDE_ANCHOR_MIDDLE;
+        out.anchor = Anchor::Middle;
         out.line = theme.colors[C_ACCENT3];
     }
     out
@@ -603,7 +607,7 @@ pub fn pptx_build_slide(
         let out = build_shape(s, lp, mp, master_r, theme, width, height);
         let positioned = s.has_xfrm || lp.is_some_and(|p| p.has_xfrm) || mp.is_some_and(|p| p.has_xfrm);
         let kind = kind_of(s);
-        if slide.title.is_none() && kind == KIND_TITLE {
+        if slide.title.is_none() && kind == PlaceKind::Title {
             let text = out.text();
             if !text.is_empty() {
                 slide.title = Some(text);
@@ -612,7 +616,7 @@ pub fn pptx_build_slide(
         if !s.is_ph && !positioned {
             loose.push(out);
         } else {
-            if s.is_ph && !positioned && kind == KIND_BODY {
+            if s.is_ph && !positioned && kind == PlaceKind::Body {
                 body_box = Some(slide.shapes.len());
             }
             slide.shapes.push(out);

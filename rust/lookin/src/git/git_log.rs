@@ -8,7 +8,6 @@ use super::git_utils::{git_relative_date, GitCommitInfo};
 use crate::glib;
 use gtk4::gio;
 use gtk4::prelude::CancellableExt;
-use std::ffi::c_uint;
 use std::path::Path;
 
 /// Commits looked at between two checks of the cancellable
@@ -75,11 +74,11 @@ fn commit_info(c: &git2::Commit, hash: &[u8], now: i64) -> GitCommitInfo {
     let time = c.time().seconds();
     let parents: Vec<Vec<u8>> = c.parent_ids().map(|id| id.to_string().into_bytes()).collect();
     GitCommitInfo {
-        hash: glib::cstring(hash),
-        short_hash: glib::cstring(&git_lib_object_short_id(c.as_object())),
-        subject: glib::cstring(&glib::make_valid(c.summary_bytes().unwrap_or_default())),
-        message: glib::cstring(&message),
-        author: glib::cstring(&glib::make_valid(author.name_bytes())),
+        hash: glib::lossy(hash),
+        short_hash: glib::lossy(&git_lib_object_short_id(c.as_object())),
+        subject: glib::lossy(&glib::make_valid(c.summary_bytes().unwrap_or_default())),
+        message: glib::lossy(&message),
+        author: glib::lossy(&glib::make_valid(author.name_bytes())),
         date: git_relative_date(now - time),
         time,
         parents,
@@ -92,8 +91,8 @@ fn commit_info(c: &git2::Commit, hash: &[u8], now: i64) -> GitCommitInfo {
 /// work tree or when cancelled
 pub fn git_read_log(
     root: &[u8],
-    skip: c_uint,
-    max: c_uint,
+    skip: u32,
+    max: u32,
     words: Option<&[Vec<u8>]>,
     path: Option<&[u8]>,
     all_branches: bool,
@@ -106,8 +105,8 @@ pub fn git_read_log(
 
 fn read_log(
     repo: &git2::Repository,
-    mut skip: c_uint,
-    max: c_uint,
+    mut skip: u32,
+    max: u32,
     words: Option<&[Vec<u8>]>,
     path: Option<&Path>,
     all_branches: bool,

@@ -54,6 +54,19 @@ impl<T: ObjectType> Slot<T> {
         self.get().is_some()
     }
 
+    /// The object as a widget
+    pub fn widget(&self) -> Option<gtk4::Widget>
+    where
+        T: IsA<gtk4::Widget>,
+    {
+        self.get().map(|w| w.upcast())
+    }
+
+    /// Whether the slot points at obj
+    pub fn is(&self, obj: &impl ObjectType) -> bool {
+        self.get().is_some_and(|o| o.as_object_ref() == obj.as_object_ref())
+    }
+
     /// The object's raw pointer (NULL: unset or gone), for the bodies still
     /// on the C API; alive as long as its owner keeps it
     pub fn ptr(&self) -> *mut T::GlibType {

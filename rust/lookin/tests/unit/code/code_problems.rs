@@ -11,22 +11,21 @@ use crate::support::app::{app_new, keep, label_page, notebook, spin, viewer_box}
 use crate::support::display::no_display;
 use crate::support::editor::{cursor, cursor_at, is_tab, list_set, text_tab, view};
 use crate::support::gui::{all_of, ancestor, children, emit, find, next, to, visible, window};
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::{Label, ListView, Notebook, Orientation, SearchEntry, SingleSelection, ToggleButton, Widget};
 use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_store};
 use lookin::code::code_problems::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
+use lookin::code::lsp_protocol::Severity;
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor_notebooks::{move_page_to, page_is_movable, page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
 
 pub const SUITE: Suite = Suite { name: "code_problems", display: true, cases: &[("page", page)], ..Suite::BASE };
 
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_INFO, LSP_SEVERITY_WARNING};
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
@@ -40,19 +39,19 @@ fn log_clear() {
     LOG.with_borrow_mut(String::clear);
 }
 
-fn on_message(_tab: &Tab, message: &CStr) {
-    LOG.with_borrow_mut(|l| l.push_str(&format!("message {};", message.to_str().unwrap())));
+fn on_message(_tab: &Tab, message: &str) {
+    LOG.with_borrow_mut(|l| l.push_str(&format!("message {};", message)));
 }
 
-fn diag(line: i32, col: i32, sev: c_int, message: &str, source: Option<&str>) -> LspDiagnostic {
+fn diag(line: i32, col: i32, sev: Severity, message: &str, source: Option<&str>) -> LspDiagnostic {
     LspDiagnostic {
         line,
         end_line: line,
         column: col,
         end_column: col + 1,
         severity: sev,
-        message: cstr(message),
-        source: source.map(cstr),
+        message: String::from(message),
+        source: source.map(String::from),
     }
 }
 
@@ -104,12 +103,12 @@ fn page() {
         app,
         "/q/open.c",
         vec![
-            diag(1, 5, LSP_SEVERITY_ERROR, "expected ';'\r\nhere", Some("clang")),
-            diag(0, 4, LSP_SEVERITY_WARNING, "unused x", None),
+            diag(1, 5, Severity::Error, "expected ';'\r\nhere", Some("clang")),
+            diag(0, 4, Severity::Warning, "unused x", None),
         ],
     ); // open in the workspace
-    store(app, "/p/sub/b.py", vec![diag(2, 0, LSP_SEVERITY_INFO, "note", Some(""))]); // under the folder
-    store(app, "/z/far.c", vec![diag(0, 0, LSP_SEVERITY_ERROR, "elsewhere", None)]); // neither
+    store(app, "/p/sub/b.py", vec![diag(2, 0, Severity::Info, "note", Some(""))]); // under the folder
+    store(app, "/z/far.c", vec![diag(0, 0, Severity::Error, "elsewhere", None)]); // neither
 
     code_problems_show(app, &tab);
     let page = keep(app.problems_page.get().expect("the page"));
@@ -117,7 +116,7 @@ fn page() {
     assert_eq!(nb.page_num(&page), Some(2)); // after Git
     assert_eq!(nb.current_page(), Some(2));
     assert_eq!(log(), "");
-    assert_eq!(page_layout_key(&page), Some(c"problems"));
+    assert_eq!(page_layout_key(&page), Some("problems"));
     assert!(page_is_movable(&page));
     assert_page(
         app,
@@ -220,13 +219,13 @@ fn page() {
     // Close it when it is the current page; not when another one is
     nb.set_current_page(Some(0));
     spin(150);
-    assert_eq!(code_problems_close_shown(app), 0);
+    assert!(!code_problems_close_shown(app));
     nb.set_current_page(nb.page_num(&page));
     spin(150);
-    assert_ne!(code_problems_close_shown(app), 0);
+    assert!(code_problems_close_shown(app));
     assert!(!app.problems_page.is_set());
     assert_eq!(nb.n_pages(), 3);
-    assert_eq!(code_problems_close_shown(app), 0);
+    assert!(!code_problems_close_shown(app));
 
     // Opened without being shown; closed; removed with its workspace
     assert!(code_problems_open(app).is_some());

@@ -14,15 +14,18 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
 
+/// How a remote machine is reached
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Transport {
+    Openssh,
+    OpensshMux,
+    Libssh,
+}
+
 /// SshArgvFlags
 pub const SSH_ARGV_TTY: c_int = 1 << 0;
 const SSH_ARGV_MASTER: c_int = 1 << 1;
 pub const SSH_ARGV_NO_MUX: c_int = 1 << 2;
-
-/// SshTransport
-const TRANSPORT_OPENSSH: c_int = 0;
-const TRANSPORT_OPENSSH_MUX: c_int = 1;
-pub const SSH_TRANSPORT_LIBSSH: c_int = 2;
 
 #[cfg(have_libssh)]
 use super::ssh_channel::ChannelKind;
@@ -119,16 +122,16 @@ pub fn ssh_session_choose_libssh(choice: c_int) {
     let _ = choice;
 }
 
-/// How the commands reach a machine: SSH_TRANSPORT_*
-pub fn ssh_session_transport() -> c_int {
+/// How the commands reach a machine
+pub fn ssh_session_transport() -> Transport {
     #[cfg(have_libssh)]
     if ssh_link_enabled() {
-        return SSH_TRANSPORT_LIBSSH;
+        return Transport::Libssh;
     }
     if ssh_session_can_multiplex() {
-        TRANSPORT_OPENSSH_MUX
+        Transport::OpensshMux
     } else {
-        TRANSPORT_OPENSSH
+        Transport::Openssh
     }
 }
 
@@ -358,10 +361,7 @@ fn exit_status(p: &gio::Subprocess) -> c_int {
 
 /// The error of a machine without an open connection
 pub(crate) fn not_connected() -> glib::Error {
-    glib::Error::new(
-        gio::IOErrorEnum::NotConnected,
-        &tr("the SSH connection to the machine is not open").to_string_lossy(),
-    )
+    glib::Error::new(gio::IOErrorEnum::NotConnected, &tr("the SSH connection to the machine is not open"))
 }
 
 // ---------------------------------------------------------------------------

@@ -1,12 +1,14 @@
 //! theme_store: theme files, inheritance, save and the remembered choice.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
+use lookin::theme::fonts::FontRole;
 use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set, fonts_size};
 use lookin::theme::palette::{
     palette_color, palette_default, palette_name, palette_reset, palette_rgb, palette_set, ROLES,
 };
 use lookin::theme::theme_store::*;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -28,7 +30,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // FontRole (theme/fonts.rs)
-use lookin::theme::fonts::{FONT_CODE, FONT_UI};
 /// THEME_DEFAULT_NAME (theme/theme_store.rs)
 const THEME_DEFAULT_NAME: &str = "Dark Modern";
 
@@ -36,12 +37,12 @@ const THEME_DEFAULT_NAME: &str = "Dark Modern";
 type GErr = Option<glib::Error>;
 
 /// PALETTE_ROLES (ROLES, generated from the header)
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role of palette.h") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0 == name).expect("a role of palette.h") as i32
 }
 
-fn s(p: Option<&CString>) -> Option<&str> {
-    p.map(|p| p.to_str().unwrap())
+fn s<T: AsUtf8>(p: Option<&T>) -> Option<&str> {
+    p.and_then(AsUtf8::as_utf8)
 }
 
 fn fields(t: Option<&Theme>) -> &Theme {
@@ -107,10 +108,10 @@ fn parse() {
     assert_eq!(s(f.path.as_ref()), Some("/x/sand.ini"));
     assert_eq!(color_of(f, "bg_window"), Some("#aabbcc"));
     assert_eq!(color_of(f, "accent"), Some("#123456"));
-    assert_eq!(s(f.font_family[FONT_UI as usize].as_ref()), Some("Ubuntu, sans-serif"));
-    assert!(f.font_family[FONT_CODE as usize].is_none());
-    assert_eq!(f.font_size[FONT_UI as usize], 14);
-    assert_eq!(f.font_size[FONT_CODE as usize], 15);
+    assert_eq!(s(f.font_family[FontRole::Ui as usize].as_ref()), Some("Ubuntu, sans-serif"));
+    assert!(f.font_family[FontRole::Code as usize].is_none());
+    assert_eq!(f.font_size[FontRole::Ui as usize], 14);
+    assert_eq!(f.font_size[FontRole::Code as usize], 15);
 }
 
 /// A list of themes
@@ -120,11 +121,11 @@ impl Themes {
     fn items(&self) -> &[Theme] {
         &self.0
     }
-    fn apply(&self, name: &str, dark: Option<&mut c_int>, error: Option<&mut GErr>) -> bool {
+    fn apply(&self, name: &str, dark: Option<&mut i32>, error: Option<&mut GErr>) -> bool {
         match theme_store_apply(&self.0, name.as_bytes()) {
             Ok(d) => {
                 if let Some(dark) = dark {
-                    *dark = d as c_int;
+                    *dark = d as i32;
                 }
                 true
             }
@@ -165,7 +166,7 @@ fn icon_set() {
     add(parse_theme("[Theme]\nname=Plain\ninherits=Retro\nicons=default\n", None, &mut error));
     add(parse_theme("[Theme]\nname=Other\ninherits=Retro\nicons=flat\n", None, &mut error));
     no_error(&error);
-    let icon_set = || theme_store_icon_set().map(|s| s.into_string().unwrap());
+    let icon_set = || theme_store_icon_set();
     assert!(themes.apply("Retro", None, None));
     assert_eq!(icon_set().as_deref(), Some("desktop"));
     assert!(themes.apply("Kid", None, None));
@@ -247,7 +248,7 @@ fn color(name: &str) -> Option<String> {
 }
 
 fn default_color(name: &str) -> Option<&'static str> {
-    palette_default(pal(name)).to_str().ok()
+    Some(palette_default(pal(name)))
 }
 
 fn apply_inheritance() {
@@ -267,15 +268,15 @@ fn apply_inheritance() {
     assert_eq!(color("fg").as_deref(), Some("#111111"));
     assert_eq!(color("accent").as_deref(), Some("#333333"));
     assert_eq!(color("bg_window").as_deref(), default_color("bg_window"));
-    assert_eq!(fonts_family(FONT_CODE), "Hack");
-    assert_eq!(fonts_size(FONT_CODE), 15);
-    assert_eq!(fonts_size(FONT_UI), 13);
+    assert_eq!(fonts_family(FontRole::Code), "Hack");
+    assert_eq!(fonts_size(FontRole::Code), 15);
+    assert_eq!(fonts_size(FontRole::Ui), 13);
 
     // Back to the default: everything reset
     assert!(themes.apply(THEME_DEFAULT_NAME, Some(&mut dark), None));
     assert!(dark != 0);
     assert_eq!(color("fg").as_deref(), default_color("fg"));
-    assert_eq!(fonts_size(FONT_CODE), 13);
+    assert_eq!(fonts_size(FontRole::Code), 13);
     drop(themes);
     remove_dir(&dir);
 }
@@ -317,7 +318,7 @@ fn save_round_trip() {
     palette_reset();
     fonts_reset();
     palette_set(pal("accent"), b"#abcdef");
-    fonts_set(FONT_UI, Some(b"Ubuntu, sans-serif"), 15);
+    fonts_set(FontRole::Ui, Some(b"Ubuntu, sans-serif"), 15);
     let mut error = None;
     let path = save_current(&dir, "My  Theme!", false, &mut error);
     no_error(&error);
@@ -330,8 +331,8 @@ fn save_round_trip() {
     assert!(themes.apply("My  Theme!", Some(&mut dark), None));
     assert!(dark == 0);
     assert_eq!(color("accent").as_deref(), Some("#abcdef"));
-    assert_eq!(fonts_family(FONT_UI), "Ubuntu, sans-serif");
-    assert_eq!(fonts_size(FONT_UI), 15);
+    assert_eq!(fonts_family(FontRole::Ui), "Ubuntu, sans-serif");
+    assert_eq!(fonts_size(FontRole::Ui), 15);
     assert_eq!(save_current(&dir, "  ", true, &mut error), None);
     clear_error(&mut error);
     palette_reset();
@@ -365,35 +366,35 @@ fn choice() {
 
     // Fonts saved next to the choice, keeping it, and applied over a theme
     let mut fonts = FontChoice::default();
-    fonts.family[FONT_CODE as usize] = Some(c"Hack, monospace".to_owned());
-    fonts.size[FONT_UI as usize] = 15;
+    fonts.family[FontRole::Code as usize] = Some("Hack, monospace".to_owned());
+    fonts.size[FontRole::Ui as usize] = 15;
     assert!(theme_store_save_fonts(path.to_bytes(), &fonts).is_ok());
     clear_fonts(&mut fonts);
     assert_eq!(load_choice(&path).as_deref(), Some("Light Modern"));
     load_fonts(&path, &mut fonts);
-    assert_eq!(s(fonts.family[FONT_CODE as usize].as_ref()), Some("Hack, monospace"));
-    assert!(fonts.family[FONT_UI as usize].is_none());
-    assert_eq!(fonts.size[FONT_UI as usize], 15);
-    assert_eq!(fonts.size[FONT_CODE as usize], 0);
+    assert_eq!(s(fonts.family[FontRole::Code as usize].as_ref()), Some("Hack, monospace"));
+    assert!(fonts.family[FontRole::Ui as usize].is_none());
+    assert_eq!(fonts.size[FontRole::Ui as usize], 15);
+    assert_eq!(fonts.size[FontRole::Code as usize], 0);
     // Saving the choice keeps the fonts
     assert!(save_choice(&path, "Dark Modern"));
     clear_fonts(&mut fonts);
     load_fonts(&path, &mut fonts);
-    assert_eq!(fonts.size[FONT_UI as usize], 15);
+    assert_eq!(fonts.size[FontRole::Ui as usize], 15);
     fonts_reset();
     theme_store_apply_fonts(&fonts);
-    assert_eq!(fonts_family(FONT_CODE), "Hack, monospace");
-    assert_eq!(fonts_size(FONT_UI), 15);
-    assert_eq!(fonts_size(FONT_CODE), 13);
+    assert_eq!(fonts_family(FontRole::Code), "Hack, monospace");
+    assert_eq!(fonts_size(FontRole::Ui), 15);
+    assert_eq!(fonts_size(FontRole::Code), 13);
     fonts_reset();
     clear_fonts(&mut fonts);
 
     // Invalid values are ignored
     std::fs::write(path.to_str().unwrap(), "[Fonts]\nui=Bad'}\nui_size=500\ncode_size=x\n").unwrap();
     load_fonts(&path, &mut fonts);
-    assert!(fonts.family[FONT_UI as usize].is_none());
-    assert_eq!(fonts.size[FONT_UI as usize], 0);
-    assert_eq!(fonts.size[FONT_CODE as usize], 0);
+    assert!(fonts.family[FontRole::Ui as usize].is_none());
+    assert_eq!(fonts.size[FontRole::Ui as usize], 0);
+    assert_eq!(fonts.size[FontRole::Code as usize], 0);
     remove_dir(&dir);
 }
 
@@ -406,12 +407,12 @@ fn channel(c: f64) -> f64 {
     }
 }
 
-fn luminance(role: c_int) -> f64 {
+fn luminance(role: i32) -> f64 {
     let (r, g, b) = palette_rgb(role);
     0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 }
 
-fn contrast(a: c_int, b: c_int) -> f64 {
+fn contrast(a: i32, b: i32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }

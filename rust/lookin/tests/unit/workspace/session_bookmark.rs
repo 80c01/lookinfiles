@@ -13,12 +13,12 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, MAX_VIRTUAL_LAYOUTS};
+use lookin::core::view_modes::SortMode;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use lookin::workspace::session_bookmark::{session_bookmark_open, session_bookmark_save};
 use lookin::workspace::session_store::{session_load, session_save, session_snapshot_path, Session};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -45,7 +45,7 @@ thread_local! {
     /// text typed in the name entry, None: left
     static TYPED: Cell<Option<&'static str>> = const { Cell::new(None) };
     /// APP_RESPONSE_* given to the dialog
-    static ANSWER: Cell<c_int> = const { Cell::new(0) };
+    static ANSWER: Cell<i32> = const { Cell::new(0) };
     /// the labels of the last dialog, joined
     static SEEN: RefCell<Option<String>> = const { RefCell::new(None) };
     static DIALOGS: Cell<i32> = const { Cell::new(0) };
@@ -162,7 +162,7 @@ fn save() {
     let id = saved_id(&xml).expect("a saved workspace");
     assert_eq!(id.len(), 16);
     let s = session_load(&session_snapshot_path(id.as_bytes()).unwrap()).expect("the saved session");
-    assert_eq!(s.workspaces[0].dir.to_str().ok(), dir.to_str());
+    assert_eq!(std::str::from_utf8(&s.workspaces[0].dir).ok(), dir.to_str());
 
     // Left blank: the folder's name
     TYPED.set(Some("  "));
@@ -234,11 +234,11 @@ fn open_failures() {
 
     // A saved workspace whose folder exists, all workspaces in use
     let path = session_snapshot_path(b"00ff").expect("snapshot path");
-    std::fs::create_dir_all(Path::new(path.to_str().unwrap()).parent().unwrap()).unwrap();
+    std::fs::create_dir_all(Path::new(std::str::from_utf8(&path).unwrap()).parent().unwrap()).unwrap();
     let mut s = Session::new();
-    s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, 0, 0, &[]);
+    s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, false, SortMode::Name, &[]);
     assert!(session_save(&s, &path).is_ok());
-    app.num_workspaces.set(MAX_VIRTUAL_LAYOUTS as c_int);
+    app.num_workspaces.set(MAX_VIRTUAL_LAYOUTS as i32);
     run_open(app, &format!("{SESSION_TARGET_PREFIX}00ff"));
     assert_eq!(DIALOGS.get(), 3);
     assert!(seen().contains(&format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use")));

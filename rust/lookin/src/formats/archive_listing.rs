@@ -8,9 +8,6 @@ use crate::gettext::{tr, tr_found, N_};
 use crate::glib;
 use gtk4::gio::{self, prelude::*, Cancellable, IOErrorEnum};
 use gtk4::glib::{Error, SeekType};
-use std::ffi::{c_int, c_uint, CStr, CString};
-
-pub const ARCHIVE_ENTRY_DIR: c_int = 1;
 
 const TAR_BLOCK: usize = 512;
 /// A compressed tar is read for at most this long / this many bytes
@@ -19,19 +16,22 @@ const GZIP_TAR_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// ARCHIVE_INNER_HEAD (archive_listing.rs)
 const INNER_HEAD: usize = 64 * 1024;
 
-/// ArchiveEntryType (archive_listing.rs)
-const ENTRY_FILE: c_int = 0;
-const ENTRY_DIR: c_int = 1;
-const ENTRY_SYMLINK: c_int = 2;
-const ENTRY_HARDLINK: c_int = 3;
-const ENTRY_OTHER: c_int = 4;
+/// The kind of an entry of an archive
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EntryKind {
+    File,
+    Dir,
+    Symlink,
+    Hardlink,
+    Other,
+}
 
 /// An entry of an archive
 pub struct ArchiveEntry {
     /// As the archive names it
     pub path: Vec<u8>,
-    /// ENTRY_FILE, ARCHIVE_ENTRY_DIR...
-    pub kind: c_int,
+    /// What it is
+    pub kind: EntryKind,
     pub size: u64,
     /// Compressed size, -1 when unknown
     pub packed: i64,
@@ -46,13 +46,13 @@ pub struct ArchiveEntry {
 pub struct ArchiveListing {
     /// The untranslated name of the format ("ZIP archive", "xz-compressed
     /// tar archive"): archive_listing_format_label() translates it
-    pub format: CString,
+    pub format: String,
     /// The first entries (max_entries of archive_list())
     pub entries: Vec<ArchiveEntry>,
     /// Every entry counted
-    pub n_entries: c_uint,
-    pub n_files: c_uint,
-    pub n_dirs: c_uint,
+    pub n_entries: u32,
+    pub n_files: u32,
+    pub n_dirs: u32,
     pub total_size: u64,
     pub total_packed: u64,
     /// The archive was not read to its end
@@ -61,8 +61,8 @@ pub struct ArchiveListing {
     pub single: bool,
     /// Its name in the gzip header
     pub inner_name: Option<Vec<u8>>,
-    /// Its size from the gzip trailer, -1 when unknown
-    pub inner_size: i64,
+    /// Its size from the gzip trailer, None when unknown
+    pub inner_size: Option<i64>,
     /// Its first decompressed bytes (INNER_HEAD at most)
     pub inner_head: Vec<u8>,
     /// The main attributes of a JAR manifest
@@ -113,32 +113,32 @@ fn is_tar(head: &[u8]) -> bool {
     head.len() >= TAR_BLOCK && (has(head, 257, b"ustar") || tar_checksum_ok(head))
 }
 
-fn format_name(head: &[u8]) -> Option<&'static CStr> {
+fn format_name(head: &[u8]) -> Option<&'static str> {
     let h = |m: &[u8]| has(head, 0, m);
     Some(if h(b"PK\x03\x04") || h(b"PK\x05\x06") {
-        N_(c"ZIP archive")
+        N_("ZIP archive")
     } else if h(b"\x1F\x8B") {
-        N_(c"gzip-compressed file")
+        N_("gzip-compressed file")
     } else if h(b"BZh") {
-        N_(c"bzip2-compressed file")
+        N_("bzip2-compressed file")
     } else if h(b"\xFD7zXZ") {
-        N_(c"xz-compressed file")
+        N_("xz-compressed file")
     } else if h(b"\x28\xB5\x2F\xFD") {
-        N_(c"Zstandard-compressed file")
+        N_("Zstandard-compressed file")
     } else if h(b"LZIP") {
-        N_(c"lzip-compressed file")
+        N_("lzip-compressed file")
     } else if h(b"7z\xBC\xAF\x27\x1C") {
-        N_(c"7-Zip archive")
+        N_("7-Zip archive")
     } else if h(b"Rar!\x1A\x07") {
-        N_(c"RAR archive")
+        N_("RAR archive")
     } else if h(b"!<arch>\n") {
-        N_(c"ar archive")
+        N_("ar archive")
     } else if h(b"\xED\xAB\xEE\xDB") {
-        N_(c"RPM package")
+        N_("RPM package")
     } else if h(b"MSCF") {
-        N_(c"Cabinet archive")
+        N_("Cabinet archive")
     } else if is_tar(head) {
-        N_(c"tar archive")
+        N_("tar archive")
     } else {
         return None;
     })
@@ -146,7 +146,7 @@ fn format_name(head: &[u8]) -> Option<&'static CStr> {
 
 /// The format of the first bytes of a file ("ZIP archive", untranslated),
 /// none when it is not an archive
-pub fn archive_listing_format_name(head: &[u8]) -> Option<&'static CStr> {
+pub fn archive_listing_format_name(head: &[u8]) -> Option<&'static str> {
     format_name(head)
 }
 
@@ -160,7 +160,7 @@ pub fn archive_listing_can_list(head: &[u8]) -> bool {
 }
 
 impl ArchiveListing {
-    fn new(format: &CStr) -> Self {
+    fn new(format: &str) -> Self {
         ArchiveListing {
             format: format.to_owned(),
             entries: Vec::new(),
@@ -172,16 +172,16 @@ impl ArchiveListing {
             incomplete: false,
             single: false,
             inner_name: None,
-            inner_size: -1,
+            inner_size: None,
             inner_head: Vec::new(),
             manifest: None,
         }
     }
 
     /// Count an entry, and keep it while there is room
-    fn add(&mut self, max_entries: c_uint, entry: ArchiveEntry) {
+    fn add(&mut self, max_entries: u32, entry: ArchiveEntry) {
         self.n_entries = self.n_entries.wrapping_add(1);
-        if entry.kind == ENTRY_DIR {
+        if entry.kind == EntryKind::Dir {
             self.n_dirs = self.n_dirs.wrapping_add(1);
         } else {
             self.n_files = self.n_files.wrapping_add(1);
@@ -219,13 +219,13 @@ fn manifest_attributes(data: &[u8]) -> Option<Vec<u8>> {
     (!out.is_empty()).then_some(out)
 }
 
-fn list_zip(path: &[u8], max_entries: c_uint) -> Result<ArchiveListing, Error> {
+fn list_zip(path: &[u8], max_entries: u32) -> Result<ArchiveListing, Error> {
     let zip = ZipReader::open(path)?;
-    let mut l = ArchiveListing::new(N_(c"ZIP archive"));
+    let mut l = ArchiveListing::new(N_("ZIP archive"));
     for i in 0..zip.n_entries() {
         let Some(e) = zip.info(i) else { break };
-        let kind = if e.is_dir { ENTRY_DIR } else { ENTRY_FILE };
-        let path = e.name.to_bytes().to_vec();
+        let kind = if e.is_dir { EntryKind::Dir } else { EntryKind::File };
+        let path = e.name.to_vec();
         l.add(
             max_entries,
             ArchiveEntry {
@@ -358,7 +358,7 @@ fn read_entry_data(input: &gio::InputStream, size: u64, cancellable: Option<&Can
 fn list_tar_stream(
     l: &mut ArchiveListing,
     input: &gio::InputStream,
-    max_entries: c_uint,
+    max_entries: u32,
     bounded: bool,
     cancellable: Option<&Cancellable>,
 ) {
@@ -415,20 +415,20 @@ fn list_tar_stream(
             }
         };
         let mut link = long_link.take();
-        let mut kind = ENTRY_FILE;
+        let mut kind = EntryKind::File;
         // The path was a C string
         if flag == b'5' || until_nul(&path).ends_with(b"/") {
-            kind = ENTRY_DIR;
+            kind = EntryKind::Dir;
         } else if flag == b'2' || flag == b'1' {
-            kind = if flag == b'2' { ENTRY_SYMLINK } else { ENTRY_HARDLINK };
+            kind = if flag == b'2' { EntryKind::Symlink } else { EntryKind::Hardlink };
             if link.is_none() {
                 link = Some(tar_string(&block[157..257]));
             }
         } else if matches!(flag, b'3' | b'4' | b'6') {
-            kind = ENTRY_OTHER;
+            kind = EntryKind::Other;
         }
         let mtime = tar_number(&block[136..148]) as i64;
-        let size = if kind == ENTRY_FILE { size } else { 0 };
+        let size = if kind == EntryKind::File { size } else { 0 };
         l.add(max_entries, ArchiveEntry { path, kind, size, packed: -1, mtime, link, encrypted: false });
         if padded > 0 && !skip_bytes(input, padded, cancellable) {
             break;
@@ -468,17 +468,17 @@ fn gzip_name(head: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Original size from the gzip trailer (modulo 4 GiB)
-fn gzip_size(file: &gio::FileInputStream) -> i64 {
+fn gzip_size(file: &gio::FileInputStream) -> Option<i64> {
     let mut tail = [0u8; 4];
     if file.seek(-4, SeekType::End, Cancellable::NONE).is_err() {
-        return -1;
+        return None;
     }
     let (ok, got, _) = read_all(file.upcast_ref(), &mut tail, None);
     if !ok || got != 4 {
-        return -1;
+        return None;
     }
     let _ = file.seek(0, SeekType::Set, Cancellable::NONE);
-    u32::from_le_bytes(tail) as i64
+    Some(u32::from_le_bytes(tail) as i64)
 }
 
 /// A gzip decompressing stream over file
@@ -490,7 +490,7 @@ fn gunzip(file: &gio::FileInputStream) -> gio::ConverterInputStream {
 fn list_gzip(
     file: &gio::FileInputStream,
     head: &[u8],
-    max_entries: c_uint,
+    max_entries: u32,
     cancellable: Option<&Cancellable>,
 ) -> Result<ArchiveListing, Error> {
     let inner_size = gzip_size(file);
@@ -506,14 +506,14 @@ fn list_gzip(
 
     let mut l;
     if got >= TAR_BLOCK && is_tar(&first) {
-        l = ArchiveListing::new(N_(c"gzip-compressed tar archive"));
+        l = ArchiveListing::new(N_("gzip-compressed tar archive"));
         // Restart from the beginning of the decompressed data
         drop(input);
         let _ = file.seek(0, SeekType::Set, Cancellable::NONE);
         let input = gunzip(file);
         list_tar_stream(&mut l, input.upcast_ref(), max_entries, true, cancellable);
     } else {
-        l = ArchiveListing::new(N_(c"gzip-compressed file"));
+        l = ArchiveListing::new(N_("gzip-compressed file"));
         l.single = true;
         l.inner_name = gzip_name(head);
         l.inner_size = inner_size;
@@ -547,8 +547,8 @@ fn read_up_to(input: &gio::InputStream, n: u64, cancellable: Option<&Cancellable
     out
 }
 
-fn list_ar(input: &gio::InputStream, max_entries: c_uint, cancellable: Option<&Cancellable>) -> ArchiveListing {
-    let mut l = ArchiveListing::new(N_(c"ar archive"));
+fn list_ar(input: &gio::InputStream, max_entries: u32, cancellable: Option<&Cancellable>) -> ArchiveListing {
+    let mut l = ArchiveListing::new(N_("ar archive"));
     skip_bytes(input, 8, cancellable);
     let mut names: Option<Vec<u8>> = None; // GNU long name table ("//")
     let mut h = [0u8; 60];
@@ -603,7 +603,7 @@ fn list_ar(input: &gio::InputStream, max_entries: c_uint, cancellable: Option<&C
         });
         l.add(
             max_entries,
-            ArchiveEntry { path: name, kind: ENTRY_FILE, size, packed: -1, mtime, link: None, encrypted: false },
+            ArchiveEntry { path: name, kind: EntryKind::File, size, packed: -1, mtime, link: None, encrypted: false },
         );
         if !skip_bytes(input, data_size, cancellable) && data_size > 0 {
             break;
@@ -614,19 +614,19 @@ fn list_ar(input: &gio::InputStream, max_entries: c_uint, cancellable: Option<&C
 
 /// The translated name of a format ("ZIP archive"), composed for the ones
 /// libarchive names ("xz-compressed tar archive")
-pub fn archive_listing_format_label(format: &CStr) -> Vec<u8> {
-    let f = format.to_bytes();
-    if let Some(translated) = tr_found(f) {
+pub fn archive_listing_format_label(format: &str) -> Vec<u8> {
+    let f = format.as_bytes();
+    if let Some(translated) = tr_found(format) {
         return translated.into_bytes();
     }
     // "xz-compressed tar archive" composed from a libarchive filter
     const SEP: &[u8] = b"-compressed ";
     if let Some(dash) = f.windows(SEP.len()).position(|w| w == SEP) {
-        let rest = &f[dash + SEP.len()..];
-        let rest = tr_found(rest).map_or_else(|| rest.to_vec(), CString::into_bytes);
+        let rest = &format[dash + SEP.len()..];
+        let rest = tr_found(rest).unwrap_or_else(|| rest.to_owned());
         // TRANSLATORS: "xz-compressed tar archive": %1$s is the filter, %2$s the archive format
         let label = tr("%1$s-compressed %2$s");
-        return glib::printf_strs(&label, &[&f[..dash], &rest]);
+        return glib::printf_strs(&label, &[&f[..dash], rest.as_bytes()]);
     }
     f.to_vec()
 }
@@ -637,11 +637,7 @@ mod libarchive;
 
 /// What the archive at path holds, its first max_entries entries kept; or
 /// why it cannot be listed (NOT_SUPPORTED: a format not read here)
-pub fn archive_list(
-    path: &[u8],
-    max_entries: c_uint,
-    cancellable: Option<&Cancellable>,
-) -> Result<ArchiveListing, Error> {
+pub fn archive_list(path: &[u8], max_entries: u32, cancellable: Option<&Cancellable>) -> Result<ArchiveListing, Error> {
     let file = gio::File::for_path(glib::path_from_bytes(path));
     let stream = file.read(cancellable)?;
     let mut head = [0u8; TAR_BLOCK];
@@ -661,7 +657,7 @@ pub fn archive_list(
     } else if has(head, 0, b"!<arch>\n") {
         Ok(list_ar(stream.upcast_ref(), max_entries, cancellable))
     } else if is_tar(head) {
-        let mut l = ArchiveListing::new(N_(c"tar archive"));
+        let mut l = ArchiveListing::new(N_("tar archive"));
         list_tar_stream(&mut l, stream.upcast_ref(), max_entries, false, cancellable);
         Ok(l)
     } else {
@@ -673,7 +669,7 @@ pub fn archive_list(
         #[cfg(not(have_libarchive))]
         {
             let message = match format_name(head) {
-                Some(f) => tr_found(f.to_bytes()).unwrap_or_else(|| f.to_owned()),
+                Some(f) => tr_found(f).unwrap_or_else(|| f.to_owned()),
                 None => tr("unknown archive format"),
             };
             Err(glib::io_error(IOErrorEnum::NotSupported, message.as_bytes()))

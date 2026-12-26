@@ -3,6 +3,8 @@
 //! project, a virtual environment's debugpy and the Python chosen.
 
 use crate::support::{tmp_dir, Suite};
+use lookin::debug::debug_launch::DebugAdapter;
+use lookin::debug::debug_launch::DebugKind;
 use lookin::debug::debug_launch::*;
 use std::cell::Cell;
 use std::os::unix::fs::PermissionsExt;
@@ -39,13 +41,13 @@ fn fake_find(program: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn kind() {
-    assert_eq!(debug_launch_kind(b"/p/main.c"), DEBUG_KIND_NATIVE);
-    assert_eq!(debug_launch_kind(b"/p/src/lib.RS"), DEBUG_KIND_NATIVE);
-    assert_eq!(debug_launch_kind(b"/p/a.cpp"), DEBUG_KIND_NATIVE);
-    assert_eq!(debug_launch_kind(b"/p/x.py"), DEBUG_KIND_PYTHON);
-    assert_eq!(debug_launch_kind(b"/p/notes.md"), DEBUG_KIND_NONE);
-    assert_eq!(debug_launch_kind(b"/p.d/Makefile"), DEBUG_KIND_NONE);
-    assert_eq!(debug_launch_kind(b""), DEBUG_KIND_NONE);
+    assert_eq!(debug_launch_kind(b"/p/main.c"), DebugKind::Native);
+    assert_eq!(debug_launch_kind(b"/p/src/lib.RS"), DebugKind::Native);
+    assert_eq!(debug_launch_kind(b"/p/a.cpp"), DebugKind::Native);
+    assert_eq!(debug_launch_kind(b"/p/x.py"), DebugKind::Python);
+    assert_eq!(debug_launch_kind(b"/p/notes.md"), DebugKind::None);
+    assert_eq!(debug_launch_kind(b"/p.d/Makefile"), DebugKind::None);
+    assert_eq!(debug_launch_kind(b""), DebugKind::None);
 }
 
 /// argv[i] as text
@@ -55,37 +57,37 @@ fn nth(argv: &[Vec<u8>], i: usize) -> Option<&str> {
 
 fn adapter() {
     set_installed(Some(&["gdb", "lldb-dap", "python3"]));
-    let a = debug_launch_adapter(DEBUG_KIND_NATIVE, &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_LLDB);
+    let a = debug_launch_adapter(DebugKind::Native, &fake_find);
+    assert_eq!(a.adapter, DebugAdapter::Lldb);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/lldb-dap"));
     assert!(nth(&a.argv, 1).is_none());
     assert_eq!(a.name, "lldb-dap");
-    let a = debug_launch_adapter(DEBUG_KIND_PYTHON, &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    let a = debug_launch_adapter(DebugKind::Python, &fake_find);
+    assert_eq!(a.adapter, DebugAdapter::Debugpy);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/python3"));
     assert_eq!(nth(&a.argv, 2), Some("debugpy.adapter"));
     set_installed(Some(&["gdb", "python"]));
-    let a = debug_launch_adapter(DEBUG_KIND_NATIVE, &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_GDB);
+    let a = debug_launch_adapter(DebugKind::Native, &fake_find);
+    assert_eq!(a.adapter, DebugAdapter::Gdb);
     assert_eq!(nth(&a.argv, 1), Some("-i"));
     assert_eq!(nth(&a.argv, 2), Some("dap"));
-    let a = debug_launch_adapter(DEBUG_KIND_PYTHON, &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    let a = debug_launch_adapter(DebugKind::Python, &fake_find);
+    assert_eq!(a.adapter, DebugAdapter::Debugpy);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/python"));
     set_installed(Some(&["gdb", "lldb-dap-19"]));
-    let a = debug_launch_adapter(DEBUG_KIND_NATIVE, &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_LLDB);
+    let a = debug_launch_adapter(DebugKind::Native, &fake_find);
+    assert_eq!(a.adapter, DebugAdapter::Lldb);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/lldb-dap-19"));
     assert_eq!(a.name, "lldb-dap-19");
     set_installed(None);
-    let a = debug_launch_adapter(DEBUG_KIND_NATIVE, &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_NONE);
+    let a = debug_launch_adapter(DebugKind::Native, &fake_find);
+    assert_eq!(a.adapter, DebugAdapter::None);
     assert!(a.argv.is_empty());
     assert!(a.name.is_empty());
-    assert_eq!(debug_launch_adapter(DEBUG_KIND_NONE, &fake_find).adapter, DEBUG_ADAPTER_NONE);
+    assert_eq!(debug_launch_adapter(DebugKind::None, &fake_find).adapter, DebugAdapter::None);
 }
 
-fn args_of(adapter: i32, l: &DebugLaunch) -> String {
+fn args_of(adapter: DebugAdapter, l: &DebugLaunch) -> String {
     String::from_utf8(debug_launch_arguments(adapter, l)).unwrap()
 }
 
@@ -96,20 +98,20 @@ fn v(items: &[&str]) -> Vec<Vec<u8>> {
 fn arguments() {
     let args = v(&["-v", "a b"]);
     let l = DebugLaunch { program: b"/p/a.out", args: &args, cwd: Some(b"/p"), ..DebugLaunch::default() };
-    let s = args_of(DEBUG_ADAPTER_GDB, &l);
+    let s = args_of(DebugAdapter::Gdb, &l);
     assert_eq!(
         s,
         "{\"program\":\"/p/a.out\",\"args\":[\"-v\",\"a b\"],\"cwd\":\"/p\",\"stopAtBeginningOfMainSubprogram\":false}"
     );
     let l2 = DebugLaunch { program: b"/p/a.out", stop_on_entry: true, ..DebugLaunch::default() };
-    let s = args_of(DEBUG_ADAPTER_LLDB, &l2);
+    let s = args_of(DebugAdapter::Lldb, &l2);
     assert_eq!(
         s,
         "{\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\",\"program\":\"/p/a.out\",\"args\":[],\
          \"stopOnEntry\":true,\"disableASLR\":false,\"initCommands\":[\"settings set target.disable-aslr false\"]}"
     );
     let l3 = DebugLaunch { program: b"/p/x.py", cwd: Some(b"/p"), ..DebugLaunch::default() };
-    let s = args_of(DEBUG_ADAPTER_DEBUGPY, &l3);
+    let s = args_of(DebugAdapter::Debugpy, &l3);
     assert!(s.contains("\"type\":\"python\""));
     assert!(s.contains("\"console\":\"internalConsole\""));
     assert!(s.contains("\"stopOnEntry\":false"));
@@ -119,9 +121,9 @@ fn arguments() {
     // The environment: an object, a list for lldb-dap
     let env = v(&["A=1", "B=x=y"]);
     let l4 = DebugLaunch { program: b"/p/a.out", env: &env, ..DebugLaunch::default() };
-    let s = args_of(DEBUG_ADAPTER_GDB, &l4);
+    let s = args_of(DebugAdapter::Gdb, &l4);
     assert!(s.contains(",\"env\":{\"A\":\"1\",\"B\":\"x=y\"}"));
-    let s = args_of(DEBUG_ADAPTER_LLDB, &l4);
+    let s = args_of(DebugAdapter::Lldb, &l4);
     assert!(s.contains(",\"env\":[\"A=1\",\"B=x=y\"]"));
     // A module run by another Python, the libraries stepped into
     let l5 = DebugLaunch {
@@ -131,13 +133,13 @@ fn arguments() {
         all_code: true,
         ..DebugLaunch::default()
     };
-    let s = args_of(DEBUG_ADAPTER_DEBUGPY, &l5);
+    let s = args_of(DebugAdapter::Debugpy, &l5);
     assert!(s.contains("\"module\":\"pkg.cli\""));
     assert!(!s.contains("\"program\""));
     assert!(s.contains("\"python\":\"/p/.venv/bin/python\""));
     assert!(s.contains("\"justMyCode\":false"));
     // module is debugpy's only
-    let s = args_of(DEBUG_ADAPTER_GDB, &l5);
+    let s = args_of(DebugAdapter::Gdb, &l5);
     assert!(s.contains("\"program\":\"/p/x.py\""));
     assert!(!s.contains("\"module\""));
     assert!(!s.contains("\"python\""));
@@ -248,23 +250,23 @@ fn python() {
     // The adapter: the venv's Python without debugpy runs the program only
     let p = python_s.as_bytes();
     let a = debug_launch_python_adapter(Some(p), &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    assert_eq!(a.adapter, DebugAdapter::Debugpy);
     assert_eq!(nth(&a.argv, 0), Some("/usr/bin/python3"));
     assert_eq!(a.debuggee.as_deref(), Some(p));
     let pkg = venv.join("lib").join("python3.13").join("site-packages").join("debugpy");
     assert!(std::fs::create_dir_all(&pkg).is_ok());
     let a = debug_launch_python_adapter(Some(p), &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    assert_eq!(a.adapter, DebugAdapter::Debugpy);
     assert_eq!(nth(&a.argv, 0), Some(python_s));
     assert!(a.debuggee.is_none());
     // A Python out of a virtual environment runs both
     let a = debug_launch_python_adapter(Some(b"/opt/py/bin/python"), &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    assert_eq!(a.adapter, DebugAdapter::Debugpy);
     assert_eq!(nth(&a.argv, 0), Some("/opt/py/bin/python"));
     assert!(a.debuggee.is_none());
     set_installed(Some(&[]));
     let a = debug_launch_python_adapter(None, &fake_find);
-    assert_eq!(a.adapter, DEBUG_ADAPTER_NONE);
+    assert_eq!(a.adapter, DebugAdapter::None);
     assert!(a.debuggee.is_none());
     set_installed(None);
     let _ = std::fs::remove_dir_all(&root);

@@ -6,7 +6,6 @@ use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use lookin::office::doc_pages::{doc_pages_count, doc_pages_or_text, doc_pages_preview};
 use lookin::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocRun};
 use lookin::preview::preview_doc::PreviewImage;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "doc_pages",
@@ -85,7 +84,7 @@ fn one_line(text: &str) -> Model {
     finish_model(w)
 }
 
-fn count(page: &DocPageSetup, header: Option<&Model>, body: &Model, footer: Option<&Model>) -> c_uint {
+fn count(page: &DocPageSetup, header: Option<&Model>, body: &Model, footer: Option<&Model>) -> u32 {
     doc_pages_count(page, header, body, footer)
 }
 
@@ -121,14 +120,14 @@ fn pictures(doc: &Doc) -> usize {
 }
 
 /// Row y of a page picture, as 32-bit pixels
-fn row(img: &PreviewImage, y: c_int) -> Vec<u32> {
+fn row(img: &PreviewImage, y: i32) -> Vec<u32> {
     let start = y as usize * img.stride as usize;
     let line = &img.data[start..start + 4 * img.width as usize];
     line.chunks_exact(4).map(|p| u32::from_ne_bytes([p[0], p[1], p[2], p[3]])).collect()
 }
 
 /// Pixels of a page picture that are not white
-fn inked(img: &PreviewImage, y0: c_int, y1: c_int) -> u32 {
+fn inked(img: &PreviewImage, y0: i32, y1: i32) -> u32 {
     let mut n = 0;
     for y in y0.max(0)..y1.min(img.height) {
         for p in row(img, y) {
@@ -153,7 +152,7 @@ fn one_page() {
     assert_eq!(img.height, 1347);
     assert!(img.stride >= img.width * 4);
     // The text in the top margin box, nothing in the margin above it
-    let top = (page.top * 1.6) as c_int;
+    let top = (page.top * 1.6) as i32;
     assert_eq!(inked(img, 0, top - 2), 0);
     assert!(inked(img, top, top + 40) > 0);
 }
@@ -208,8 +207,8 @@ fn header_footer() {
     let small_header = one_line("Header");
     let doc = preview("T", None, &page, Some(&small_header), &short_body, Some(&footer), None, 1.0);
     let img = &images(&doc)[0];
-    let header_y = (page.header * 1.6) as c_int;
-    let footer_y = ((page.height - page.footer) * 1.6) as c_int;
+    let header_y = (page.header * 1.6) as i32;
+    let footer_y = ((page.height - page.footer) * 1.6) as i32;
     assert!(inked(img, header_y, header_y + 24) > 0);
     assert!(inked(img, footer_y - 24, footer_y) > 0);
     // Empty stories are left out
@@ -240,7 +239,7 @@ fn tables() {
     let doc = preview("T", None, &page, None, &body, None, None, 1.0);
     // Borders: ink at the left edge of the body column
     let img = &images(&doc)[0];
-    let top = (page.top * 1.6) as c_int;
+    let top = (page.top * 1.6) as i32;
     let x = (page.left * 1.6) as usize;
     let mut dark = 0;
     for y in top..top + 200 {
@@ -251,7 +250,7 @@ fn tables() {
 }
 
 /// A PNG of a w x h picture filled with rgba
-fn png(w: c_int, h: c_int, rgba: u32) -> glib::Bytes {
+fn png(w: i32, h: i32, rgba: u32) -> glib::Bytes {
     let pix = Pixbuf::new(Colorspace::Rgb, false, 8, w, h).expect("a pixbuf");
     pix.fill(rgba);
     glib::Bytes::from_owned(pix.save_to_bufferv("png", &[]).unwrap())
@@ -269,7 +268,7 @@ fn picture() {
     let doc = preview("T", None, &page, None, &body, None, None, 1.0);
     let img = &images(&doc)[0];
     // Red pixels: 144 pt wide (230 px), 115 px high
-    let top = (page.top * 1.6) as c_int;
+    let top = (page.top * 1.6) as i32;
     let left = (page.left * 1.6) as usize;
     let r = row(img, top + 50);
     assert_eq!(r[left + 10] & 0xFFFFFF, 0xFF0000);
@@ -307,7 +306,7 @@ fn link() {
     let doc = preview("T", None, &page, None, &body, None, None, 1.0);
     let img = &images(&doc)[0];
     // The underline: a row of the link colour (0x0563C1) under the text
-    let top = (page.top * 1.6) as c_int;
+    let top = (page.top * 1.6) as i32;
     let left = (page.left * 1.6) as usize;
     let mut best = 0;
     for y in top..top + 60 {

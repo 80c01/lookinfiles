@@ -48,20 +48,20 @@ fn images() {
     if no_display() {
         return;
     }
-    let image = icon_image(c"list-add");
+    let image = icon_image("list-add");
     assert_names(&image, ". GThemedIcon lookin-set-list-add-symbolic lookin-set-list-add lookin-list-add-symbolic");
     // Not bundled: the theme's name, then the fallbacks
-    let image = icon_image(c"swap-horizontal");
+    let image = icon_image("swap-horizontal");
     let got = names(&image);
     if !got.starts_with(". GThemedIcon lookin-")
         && !got.starts_with(". GThemedIcon swap-horizontal-symbolic object-flip-horizontal-symbolic view-dual-symbolic")
     {
         assert_eq!(got, "the fallbacks");
     }
-    let label = icon_label(c"folder", None);
+    let label = icon_label("folder", None);
     assert!(label.first_child().is_some_and(|c| c.is::<gtk4::Image>()));
     assert!(label.first_child().and_then(|c| c.next_sibling()).is_none());
-    let label = icon_label(c"folder", Some(c"Files"));
+    let label = icon_label("folder", Some("Files"));
     assert_eq!(label_text(label.last_child()).as_deref(), Some("Files"));
 }
 
@@ -69,23 +69,23 @@ fn button() {
     if no_display() {
         return;
     }
-    let button = icon_button(c"list-add", Some(c"Add"));
+    let button = icon_button("list-add", Some("Add"));
     assert!(!button.is_focusable());
     assert!(!button.has_frame());
     assert_eq!(button.tooltip_text().as_deref(), Some("Add"));
     // Same shape: the child kept, its icon changed
     let child = button.child().unwrap();
-    icon_button_content(&button, c"edit-delete", None);
+    icon_button_content(&button, "edit-delete", None);
     assert!(button.child().as_ref() == Some(&child));
     assert_names(
         &child,
         ". GThemedIcon lookin-set-edit-delete-symbolic lookin-set-edit-delete lookin-edit-delete-symbolic",
     );
     // Another shape: a new child with a label, then kept with its text
-    icon_button_content(&button, c"folder", Some(c"Open"));
+    icon_button_content(&button, "folder", Some("Open"));
     let child = button.child().unwrap();
     assert!(child.is::<gtk4::Box>());
-    icon_button_content(&button, c"list-add", Some(c"Close"));
+    icon_button_content(&button, "list-add", Some("Close"));
     assert!(button.child().as_ref() == Some(&child));
     assert_eq!(label_text(child.last_child()).as_deref(), Some("Close"));
 }
@@ -101,17 +101,17 @@ fn file_types() {
     }
     let image = file_type_image();
     assert!(image.has_css_class("file-type-icon"));
-    file_type_image_update(&image, c"main.c", false);
+    file_type_image_update(&image, "main.c", false);
     assert_names(&image, ". GThemedIcon lookin-set-ft-c-symbolic lookin-set-ft-c lookin-ft-c-symbolic");
     assert!(image.has_css_class("ft-blue"));
     // The colour class replaced
     glyph_image_update(&image, Some(b"remote-connected"));
     assert!(!image.has_css_class("ft-blue"));
     assert!(image.has_css_class("ft-green"));
-    file_type_image_update(&image, c"README.md", false);
+    file_type_image_update(&image, "README.md", false);
     assert!(!image.has_css_class("ft-green"));
     assert_eq!(ft_classes(&image).len(), 1);
-    let label = file_type_label(c"x.py", Some(c"x.py"));
+    let label = file_type_label("x.py", Some("x.py"));
     assert_eq!(label_text(label.last_child()).as_deref(), Some("x.py"));
 }
 
@@ -141,7 +141,7 @@ fn glyphs() {
         &image,
         ". GThemedIcon lookin-set-ft-default-symbolic lookin-set-ft-default lookin-ft-default-symbolic",
     );
-    let label = glyph_label(Some(b"home"), Some(c"Home"));
+    let label = glyph_label(Some(b"home"), Some("Home"));
     assert_eq!(label_text(label.last_child()).as_deref(), Some("Home"));
 }
 

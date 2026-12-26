@@ -11,43 +11,37 @@ use crate::canvas::canvas_view::canvas_view_open_dir;
 use crate::core::app_types::App;
 use crate::core::app_types::{AreaFile, SearchArea};
 use crate::editor::editor::editor_goto;
+use crate::notes::note_types::NoteType;
 use crate::notes::notes::notes_mgr_with;
 use crate::notes::notes_store::{notes_store_find_path, NoteItem};
-use std::ffi::{c_int, CStr, CString};
-
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
 
 /// The notebook name and the note of path (copied: the notes may change
 /// while they are used)
-fn find(app: App, path: &CStr) -> Option<(CString, NoteItem)> {
+fn find(app: App, path: &[u8]) -> Option<(Vec<u8>, NoteItem)> {
     notes_mgr_with(app, |mgr| {
-        let (i, j) = notes_store_find_path(mgr, path.to_bytes())?;
+        let (i, j) = notes_store_find_path(mgr, path)?;
         let nb = &mgr.notebooks[i];
         Some((nb.name.clone(), (*nb.notes[j]).clone()))
     })
     .flatten()
 }
 
-fn describe_note(app: App, path: &CStr) -> Option<AreaFile> {
+fn describe_note(app: App, path: &[u8]) -> Option<AreaFile> {
     let (nb_name, note) = find(app, path)?;
-    let icon = if note.filename.is_empty() { path } else { note.filename.as_c_str() };
-    Some(AreaFile {
-        title: note.title.as_bytes().to_vec(),
-        detail: nb_name.into_bytes(),
-        icon: icon.to_bytes().to_vec(),
-    })
+    let icon = if note.filename.is_empty() { path } else { &note.filename };
+    Some(AreaFile { title: note.title.to_vec(), detail: nb_name, icon: icon.to_vec() })
 }
 
-fn open_note(app: App, path: &CStr, line: c_int, column: c_int) -> bool {
+fn open_note(app: App, path: &[u8], line: i32, column: i32) -> bool {
     let Some((_, note)) = find(app, path) else { return false };
-    if note.type_ == NOTE_TYPE_CANVAS {
+    if note.type_ == NoteType::Canvas {
         canvas_view_open_dir(
             app,
-            &crate::glib::path_from_bytes(note.path.to_bytes()),
-            Some(&note.title.to_string_lossy()),
+            &crate::glib::path_from_bytes(&note.path),
+            Some(&String::from_utf8_lossy(&note.title)),
         );
     } else {
-        editor_goto(app, path.to_bytes(), line, column);
+        editor_goto(app, path, line, column);
     }
     true
 }

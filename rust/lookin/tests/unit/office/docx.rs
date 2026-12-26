@@ -10,8 +10,9 @@ use lookin::office::docx_styles::{
     docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, DocxStyles, RP_BOLD as DOCX_RP_BOLD,
     RP_SIZE as DOCX_RP_SIZE,
 };
+use lookin::preview::preview_doc::Align;
+use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "docx",
@@ -42,26 +43,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle and PreviewAlign of preview/preview_doc.rs
-const PREVIEW_STYLE_DIM: c_int = 2;
-const PREVIEW_STYLE_BOLD: c_int = 4;
-const PREVIEW_STYLE_ITALIC: c_int = 5;
-const PREVIEW_STYLE_UNDERLINE: c_int = 6;
-const PREVIEW_STYLE_STRIKE: c_int = 7;
-const PREVIEW_STYLE_LINK: c_int = 24;
-const PREVIEW_STYLE_SUPERSCRIPT: c_int = 34;
-const PREVIEW_STYLE_FAMILY: c_int = 37;
-const PREVIEW_STYLE_SCALE: c_int = 38;
-const PREVIEW_STYLE_COLOR: c_int = 39;
-const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
-const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
-const PREVIEW_STYLE_OUTLINE1: c_int = 42;
-const PREVIEW_STYLE_OUTLINE2: c_int = 43;
-const PREVIEW_STYLE_OUTLINE3: c_int = 44;
-const PREVIEW_STYLE_OUTLINE6: c_int = 47;
-const PREVIEW_ALIGN_LEFT: c_int = 0;
-const PREVIEW_ALIGN_CENTER: c_int = 1;
-const PREVIEW_ALIGN_RIGHT: c_int = 2;
-const PREVIEW_ALIGN_JUSTIFY: c_int = 3;
 /// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 macro_rules! w_ns {
@@ -245,21 +226,21 @@ fn body_text(doc: &Doc) -> String {
 
 /// First span of a style covering the text "what" (None if none), searched
 /// from the body on, unless it is only in the title or header
-fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan> {
+fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a PreviewSpan> {
     let t = doc.text();
     let from = body_start(doc);
     let at = t[from..].find(what).map(|i| i + from).or_else(|| t.find(what)).expect("text in the document");
-    let start = t[..at].chars().count() as c_int;
-    let end = start + what.chars().count() as c_int;
+    let start = t[..at].chars().count() as i32;
+    let end = start + what.chars().count() as i32;
     doc.spans().iter().find(|s| s.style == style && s.start <= start && s.end >= end)
 }
 
-fn span_arg<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a str> {
+fn span_arg<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a str> {
     span_on(doc, style, what).and_then(|s| s.arg.as_deref()).map(|a| std::str::from_utf8(a).expect("UTF-8"))
 }
 
 fn layout(doc: &Doc, what: &str) -> PreviewParagraph {
-    let arg = cstr(span_arg(doc, PREVIEW_STYLE_PARAGRAPH, what).expect("a paragraph span"));
+    let arg = cstr(span_arg(doc, PreviewStyle::Paragraph, what).expect("a paragraph span"));
     let layout = paragraph_parse(arg.as_bytes()).expect("a layout");
     layout
 }
@@ -301,10 +282,10 @@ fn title_header_footer() {
         .starts_with("Café report\nWord document · Ada <\"Countess\"> Lovelace · 4 kB\n\nConfidential\n────"));
     assert!(!doc.text().contains("First page only"));
     assert!(doc.text().ends_with("Body\n────────────────────────\nPage 1\n"));
-    assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Confidential").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Page 1").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Body").is_none());
-    assert_eq!(layout(&doc, "Confidential").align, PREVIEW_ALIGN_RIGHT);
+    assert!(span_on(&doc, PreviewStyle::Dim, "Confidential").is_some());
+    assert!(span_on(&doc, PreviewStyle::Dim, "Page 1").is_some());
+    assert!(span_on(&doc, PreviewStyle::Dim, "Body").is_none());
+    assert_eq!(layout(&doc, "Confidential").align, Align::Right);
 }
 
 fn headings() {
@@ -320,17 +301,17 @@ fn headings() {
         true,
         1 << 20,
     );
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_SCALE, "One"), Some("1.455")); // 16 pt over 11 pt
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "One").is_some());
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_SCALE, "Inherited"), Some("1.455"));
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_SCALE, "Outline"), Some("1.091"));
-    assert!(span_on(&doc, PREVIEW_STYLE_SCALE, "Body").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "Body").is_none());
+    assert_eq!(span_arg(&doc, PreviewStyle::Scale, "One"), Some("1.455")); // 16 pt over 11 pt
+    assert!(span_on(&doc, PreviewStyle::Bold, "One").is_some());
+    assert_eq!(span_arg(&doc, PreviewStyle::Scale, "Inherited"), Some("1.455"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Scale, "Outline"), Some("1.091"));
+    assert!(span_on(&doc, PreviewStyle::Scale, "Body").is_none());
+    assert!(span_on(&doc, PreviewStyle::Bold, "Body").is_none());
     // Outline levels for the tagbar: from the style, inherited, or w:outlineLvl
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "One").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Inherited").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE3, "Outline").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Body").is_none());
+    assert!(span_on(&doc, PreviewStyle::Outline1, "One").is_some());
+    assert!(span_on(&doc, PreviewStyle::Outline1, "Inherited").is_some());
+    assert!(span_on(&doc, PreviewStyle::Outline3, "Outline").is_some());
+    assert!(span_on(&doc, PreviewStyle::Outline1, "Body").is_none());
 
     // Direct w:outlineLvl: makes a heading, or body text (9) of a heading style
     let doc = convert_full(
@@ -340,8 +321,8 @@ fn headings() {
         true,
         1 << 20,
     );
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE2, "Direct").is_some());
-    for st in PREVIEW_STYLE_OUTLINE1..=PREVIEW_STYLE_OUTLINE6 {
+    assert!(span_on(&doc, PreviewStyle::Outline2, "Direct").is_some());
+    for st in (1..=6).map(PreviewStyle::outline) {
         assert!(span_on(&doc, st, "Demoted").is_none());
     }
 }
@@ -364,30 +345,30 @@ fn fonts_colours_layout() {
     );
     assert_eq!(body_text(&doc), "Accent title\nA quote\nNormal text\nred MARKED shaded\n");
     // Style: theme major font, colour, size; centred, spacing
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_FAMILY, "Accent title"), Some("Caladea"));
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_COLOR, "Accent title"), Some("#1f3864"));
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_SCALE, "Accent title"), Some("2.000"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Family, "Accent title"), Some("Caladea"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Color, "Accent title"), Some("#1f3864"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Scale, "Accent title"), Some("2.000"));
     let l = layout(&doc, "Accent title");
-    assert_eq!(l.align, PREVIEW_ALIGN_CENTER);
+    assert_eq!(l.align, Align::Center);
     assert_eq!(l.above, 16);
     assert_eq!(l.below, 0);
     // Based on it: inherits the colour, overrides the alignment
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_COLOR, "A quote"), Some("#1f3864"));
-    assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "A quote").is_some());
-    assert_eq!(layout(&doc, "A quote").align, PREVIEW_ALIGN_LEFT);
+    assert_eq!(span_arg(&doc, PreviewStyle::Color, "A quote"), Some("#1f3864"));
+    assert!(span_on(&doc, PreviewStyle::Italic, "A quote").is_some());
+    assert_eq!(layout(&doc, "A quote").align, Align::Left);
     // Default style and document defaults: theme minor font, 8 pt after
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_FAMILY, "Normal text"), Some("Carlito"));
-    assert!(span_on(&doc, PREVIEW_STYLE_SCALE, "Normal text").is_none());
+    assert_eq!(span_arg(&doc, PreviewStyle::Family, "Normal text"), Some("Carlito"));
+    assert!(span_on(&doc, PreviewStyle::Scale, "Normal text").is_none());
     assert_eq!(layout(&doc, "Normal text").below, 11);
     // Direct formatting
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_FAMILY, "red"), Some("DejaVu Serif"));
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_COLOR, "red"), Some("#ff0000"));
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_SCALE, "red"), Some("1.500"));
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_HIGHLIGHT, " MARKED"), Some("#ffff00"));
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_HIGHLIGHT, " shaded"), Some("#00b0f0"));
-    assert!(span_on(&doc, PREVIEW_STYLE_COLOR, " shaded").is_none());
+    assert_eq!(span_arg(&doc, PreviewStyle::Family, "red"), Some("DejaVu Serif"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Color, "red"), Some("#ff0000"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Scale, "red"), Some("1.500"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Highlight, " MARKED"), Some("#ffff00"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Highlight, " shaded"), Some("#00b0f0"));
+    assert!(span_on(&doc, PreviewStyle::Color, " shaded").is_none());
     let l = layout(&doc, "red");
-    assert_eq!(l.align, PREVIEW_ALIGN_JUSTIFY);
+    assert_eq!(l.align, Align::Justify);
     assert_eq!(l.left, 96);
     assert_eq!(l.indent, -48);
     assert_eq!(l.above, 8);
@@ -412,14 +393,14 @@ fn run_formatting() {
         body_text(&doc),
         "bius2stronga\tb\u{2028}c\n────────────────────────\nnext page\n────────────────────────\nthird\n"
     );
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "bi").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "bi").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "us").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_UNDERLINE, "u").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_STRIKE, "s").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_UNDERLINE, "s2").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_SUPERSCRIPT, "2").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "strong").is_some());
+    assert!(span_on(&doc, PreviewStyle::Bold, "bi").is_some());
+    assert!(span_on(&doc, PreviewStyle::Italic, "bi").is_some());
+    assert!(span_on(&doc, PreviewStyle::Bold, "us").is_none());
+    assert!(span_on(&doc, PreviewStyle::Underline, "u").is_some());
+    assert!(span_on(&doc, PreviewStyle::Strike, "s").is_some());
+    assert!(span_on(&doc, PreviewStyle::Underline, "s2").is_none());
+    assert!(span_on(&doc, PreviewStyle::Superscript, "2").is_some());
+    assert!(span_on(&doc, PreviewStyle::Bold, "strong").is_some());
 }
 
 fn paragraph_mark_properties_ignored() {
@@ -430,7 +411,7 @@ fn paragraph_mark_properties_ignored() {
         true,
         1 << 20,
     );
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "plain").is_none());
+    assert!(span_on(&doc, PreviewStyle::Bold, "plain").is_none());
 }
 
 fn lists() {
@@ -445,7 +426,7 @@ fn lists() {
     assert_eq!(l.left, 48);
     assert_eq!(l.indent, -24);
     // The label is not in the bullet font
-    assert_eq!(span_arg(&doc, PREVIEW_STYLE_FAMILY, "◦"), Some("Courier New"));
+    assert_eq!(span_arg(&doc, PreviewStyle::Family, "◦"), Some("Courier New"));
 }
 
 fn numbered_lists() {
@@ -483,9 +464,9 @@ fn hyperlink() {
         true,
         1 << 20,
     );
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, "link").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "link").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, " internal").is_none());
+    assert!(span_on(&doc, PreviewStyle::Link, "link").is_some());
+    assert!(span_on(&doc, PreviewStyle::Bold, "link").is_some());
+    assert!(span_on(&doc, PreviewStyle::Link, " internal").is_none());
 }
 
 fn table() {
@@ -520,8 +501,8 @@ fn table() {
          └─────────┴────┘\n\
          after\n"
     );
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "H1").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "n1").is_none());
+    assert!(span_on(&doc, PreviewStyle::Bold, "H1").is_some());
+    assert!(span_on(&doc, PreviewStyle::Bold, "n1").is_none());
 }
 
 fn images() {
@@ -566,9 +547,9 @@ fn math() {
         1 << 20,
     );
     assert_eq!(body_text(&doc), "xy2a/b\n");
-    assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "xy").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_SUPERSCRIPT, "2").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_SUPERSCRIPT, "a/b").is_none());
+    assert!(span_on(&doc, PreviewStyle::Italic, "xy").is_some());
+    assert!(span_on(&doc, PreviewStyle::Superscript, "2").is_some());
+    assert!(span_on(&doc, PreviewStyle::Superscript, "a/b").is_none());
 }
 
 fn minimal_package() {
@@ -782,7 +763,7 @@ fn numbering_api() {
     let zip = styles_zip(None, None, Some(numbering));
     let mut num = docx_numbering_read(&zip, Some(b"numbering.xml"), None);
     // Each call takes the next item; a level restarts after a higher one
-    let items: [(c_int, c_int, Option<&str>); 12] = [
+    let items: [(i32, i32, Option<&str>); 12] = [
         (1, 0, Some("IV.")),
         (1, 1, Some("IV.a)")),
         (1, 1, Some("IV.b)")),

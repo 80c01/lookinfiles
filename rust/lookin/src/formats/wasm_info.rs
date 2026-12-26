@@ -2,10 +2,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
-use std::ffi::{CStr, CString};
+use crate::preview::preview_doc::DocWriter;
+use crate::preview::preview_doc::PreviewStyle;
 
 const MAX_IMPORTS: usize = 100;
 const MAX_EXPORTS: usize = 150;
@@ -174,15 +175,15 @@ fn parse_memory(r: &mut Reader, info: &mut WasmInfo) {
     }
 }
 
-fn parse(data: &[u8]) -> Result<WasmInfo, CString> {
+fn parse(data: &[u8]) -> Result<WasmInfo, ParseError> {
     if data.len() < 8 {
-        return Err(tr("file too small for WebAssembly binary"));
+        return Err(tr("file too small for WebAssembly binary").into());
     }
     if &data[..4] != b"\0asm" {
-        return Err(tr("not a WebAssembly binary (bad magic)"));
+        return Err(tr("not a WebAssembly binary (bad magic)").into());
     }
     let mut r = Reader { data, pos: 4 };
-    let version = r.u32_le().ok_or_else(|| tr("truncated version header"))?;
+    let version = r.u32_le().ok_or_else(|| ParseError::from(tr("truncated version header")))?;
     let mut info = WasmInfo { version, ..Default::default() };
     while r.pos < data.len() {
         let Some(id) = r.u8() else { break };
@@ -205,24 +206,24 @@ fn parse(data: &[u8]) -> Result<WasmInfo, CString> {
 }
 
 /// The module's declarations, or why it cannot be read
-pub fn wasm_info_parse(data: &[u8]) -> Result<WasmInfo, Vec<u8>> {
-    parse(data).map_err(CString::into_bytes)
+pub fn wasm_info_parse(data: &[u8]) -> Result<WasmInfo, ParseError> {
+    parse(data)
 }
 
-fn list(doc: &mut DocWriter, title: &CStr, items: &[Vec<u8>]) {
+fn list(doc: &mut DocWriter, title: &str, items: &[Vec<u8>]) {
     if items.is_empty() {
         return;
     }
     doc.section(&glib::printf_u(title, &[items.len() as u32]));
     for item in items {
-        doc.append_styled(STYLE_PLAIN, "  • ".as_bytes());
-        doc.append_styled(STYLE_PLAIN, item);
+        doc.append_styled(PreviewStyle::Plain, "  • ".as_bytes());
+        doc.append_styled(PreviewStyle::Plain, item);
         doc.append(b"\n");
     }
 }
 
 /// The preview of a module, or why it cannot be read
-pub fn wasm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+pub fn wasm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), ParseError> {
     let i = wasm_info_parse(data)?;
     doc.set_layout(true, false);
     doc.field(tr("Format").as_bytes(), &glib::printf_u(&tr("Version %u"), &[i.version]));

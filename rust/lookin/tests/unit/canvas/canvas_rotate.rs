@@ -12,6 +12,7 @@ use crate::support::gui::blocked;
 use crate::support::setenv;
 use crate::support::Suite;
 use gtk4::prelude::*;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_geometry::canvas_rotate_point;
 use lookin::canvas::canvas_item::{canvas_item_place, canvas_item_select, canvas_item_set_locked};
@@ -77,13 +78,13 @@ fn close(a: f64, b: f64, eps: f64) -> bool {
 fn open_page() -> PageTest {
     {
         let mut doc = CanvasDoc::new();
-        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+        doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
         doc.add_text(100, 300, 200, "Hello");
-        let line = doc.add_shape(400, 300, 100, 100, CANVAS_SHAPE_LINE);
+        let line = doc.add_shape(400, 300, 100, 100, ShapeKind::Line);
         let pts = [CanvasPoint { x: 16.0, y: 16.0 }, CanvasPoint { x: 84.0, y: 84.0 }];
         line.points.extend_from_slice(&pts[..2]);
-        doc.add_shape(500, 100, 60, 60, CANVAS_SHAPE_ELLIPSE).locked = true;
-        doc.add_shape(300, 100, 40, 40, CANVAS_SHAPE_DIAMOND);
+        doc.add_shape(500, 100, 60, 60, ShapeKind::Ellipse).locked = true;
+        doc.add_shape(300, 100, 40, 40, ShapeKind::Diamond);
         page_test_open(doc)
     }
 }
@@ -137,7 +138,7 @@ fn handle_case() {
     let (x, _) = handle_at(&t);
     assert!(close(x as f64, 60.0 - 5.0, 1e-3));
     // A block added above: the handle stays on top
-    canvas_page_new_shape(p, 600, 400, 30, 30, CANVAS_SHAPE_RECT);
+    canvas_page_new_shape(p, 600, 400, 30, 30, ShapeKind::Rect);
     canvas_item_select(&rect);
     canvas_rotate_update(p);
     assert_eq!(p.surface().last_child(), handle(&t));

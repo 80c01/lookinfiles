@@ -11,11 +11,12 @@ use gtk4::gdk_pixbuf::Pixbuf;
 use gtk4::gio::IOErrorEnum;
 use gtk4::prelude::*;
 use gtk4::{Fixed, Label, Window};
+use lookin::canvas::canvas_doc::ShapeFill;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_export::canvas_export_picture;
 use lookin::canvas::canvas_item::{canvas_item_bounds, canvas_item_new};
 use lookin::canvas::canvas_page::{canvas_page_deselect, canvas_page_remove_selected, canvas_page_select_all};
-use lookin::canvas::canvas_page_private::{CANVAS_FILL_SOLID, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_RECT};
 use lookin::theme::palette::palette_rgb;
 use std::path::Path;
 use std::rc::Weak;
@@ -37,9 +38,9 @@ fn init() {
 
 fn open_page(x: i32, y: i32) -> PageTest {
     let mut doc = CanvasDoc::new();
-    let b = doc.add_shape(x, y, 80, 60, CANVAS_SHAPE_RECT);
-    b.fill_style = CANVAS_FILL_SOLID;
-    doc.add_shape(x + 200, y + 100, 40, 40, CANVAS_SHAPE_ELLIPSE);
+    let b = doc.add_shape(x, y, 80, 60, ShapeKind::Rect);
+    b.fill_style = ShapeFill::Solid;
+    doc.add_shape(x + 200, y + 100, 40, 40, ShapeKind::Ellipse);
     let t = page_test_open(doc);
     canvas_page_deselect(&t.page);
     page_test_run(100);
@@ -147,8 +148,8 @@ fn bare() {
     win.set_child(Some(fixed));
     fixed.put(&Label::new(Some("not a block")), 0.0, 0.0);
     let mut doc = CanvasDoc::new();
-    let blk = doc.add_shape(100, 80, 60, 40, CANVAS_SHAPE_RECT);
-    blk.fill_style = CANVAS_FILL_SOLID;
+    let blk = doc.add_shape(100, 80, 60, 40, ShapeKind::Rect);
+    blk.fill_style = ShapeFill::Solid;
     let it = canvas_item_new(Weak::new(), fixed, None, blk, None).expect("a block");
     win.present();
     page_test_run(150);

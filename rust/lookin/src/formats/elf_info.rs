@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
-use std::ffi::CString;
 use std::io::{Read, Seek, SeekFrom};
 
 /// Width of the field labels in elf_info_format() (values start one column after)
@@ -418,17 +418,17 @@ pub fn elf_info_is_elf(head: &[u8]) -> bool {
     is_elf(head)
 }
 
-fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, CString> {
+fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, ParseError> {
     let mut eh = [0u8; 64];
     if !read(0, &mut eh[..52]) || !is_elf(&eh) {
-        return Err(tr("Not an ELF file"));
+        return Err(tr("Not an ELF file").into());
     }
     if (eh[4] != 1 && eh[4] != 2) || (eh[5] != 1 && eh[5] != 2) {
-        return Err(tr("Unknown ELF class or byte order"));
+        return Err(tr("Unknown ELF class or byte order").into());
     }
     let (is_64, big_endian) = (eh[4] == 2, eh[5] == 2);
     if is_64 && !read(0, &mut eh) {
-        return Err(tr("Truncated ELF header"));
+        return Err(tr("Truncated ELF header").into());
     }
     let mut r = Reader { read, is_64, big_endian };
     let mut info = ElfInfo {
@@ -487,14 +487,14 @@ fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, CSt
 
 /// The ELF details read through read (len bytes at an offset; false when
 /// they cannot be read), or why there are none
-pub fn elf_info_read(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, Vec<u8>> {
-    read_elf(read).map_err(CString::into_bytes)
+pub fn elf_info_read(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, ParseError> {
+    read_elf(read)
 }
 
 /// The ELF details of a file, or why there are none
-pub fn elf_info_read_file(path: &[u8]) -> Result<ElfInfo, Vec<u8>> {
+pub fn elf_info_read_file(path: &[u8]) -> Result<ElfInfo, ParseError> {
     let Ok(mut file) = std::fs::File::open(glib::path_from_bytes(glib::until_nul(path))) else {
-        return Err(tr("Cannot open the file").into_bytes());
+        return Err(tr("Cannot open the file").into());
     };
     elf_info_read(&mut |offset: u64, buf: &mut [u8]| {
         offset <= i64::MAX as u64 && file.seek(SeekFrom::Start(offset)).is_ok() && file.read_exact(buf).is_ok()
@@ -502,7 +502,7 @@ pub fn elf_info_read_file(path: &[u8]) -> Result<ElfInfo, Vec<u8>> {
 }
 
 /// The ELF details of a file in memory, or why there are none
-pub fn elf_info_read_data(bytes: &[u8]) -> Result<ElfInfo, Vec<u8>> {
+pub fn elf_info_read_data(bytes: &[u8]) -> Result<ElfInfo, ParseError> {
     elf_info_read(&mut |offset: u64, buf: &mut [u8]| {
         if offset > bytes.len() as u64 || buf.len() > bytes.len() - offset as usize {
             return false;
@@ -544,7 +544,7 @@ pub fn elf_info_machine_name(machine: u16) -> Vec<u8> {
 }
 
 /// The kind of file ("Shared library"), translated
-pub fn elf_info_type_name(i: &ElfInfo) -> CString {
+pub fn elf_info_type_name(i: &ElfInfo) -> String {
     match i.elf_type {
         ET_REL => tr("Relocatable object"),
         ET_EXEC => tr("Executable"),

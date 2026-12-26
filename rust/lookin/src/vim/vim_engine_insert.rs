@@ -12,11 +12,12 @@ use super::vim_keys::{
 use super::vim_keys::{KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_RIGHT, KEY_TAB, KEY_UP};
 use super::vim_motion::{char_class, first_nonblank, line_end, set_vcol, vcol};
 use super::vim_text::{find_prev_char, get_char, offset_to_index, strlen, It};
+use crate::vim::vim_engine::RegType;
+use crate::vim::vim_engine::VimMode;
 use crate::vim_cat;
 use std::collections::HashSet;
-use std::ffi::c_int;
 
-pub fn start_insert(e: &VimEngine, kind: u32, count: c_int, mode: c_int) {
+pub fn start_insert(e: &VimEngine, kind: u32, count: i32, mode: VimMode) {
     let it = cursor(e);
     set_field_mark(e, &e.ins_start, &it);
     e.ins_keys.borrow_mut().clear();
@@ -30,7 +31,7 @@ pub fn start_insert(e: &VimEngine, kind: u32, count: c_int, mode: c_int) {
 pub fn open_line(e: &VimEngine, below: bool) {
     let mut it = cursor(e);
     let line = it.line();
-    let ind = if e.opt.get().autoindent != 0 { line_indent_text(e, line) } else { Vec::new() };
+    let ind = if e.opt.get().autoindent { line_indent_text(e, line) } else { Vec::new() };
     e.ins_indented.set(!ind.is_empty());
     if below {
         line_end(&mut it);
@@ -39,7 +40,7 @@ pub fn open_line(e: &VimEngine, below: bool) {
         it.set_line_off(0);
         let start = it.off();
         insert_text(e, &mut it, &vim_cat!(ind, b"\n"));
-        it = iter_at(e, start + strlen(&ind) as c_int);
+        it = iter_at(e, start + strlen(&ind) as i32);
     }
     place_cursor(e, &it);
 }
@@ -112,7 +113,7 @@ fn complete_word(e: &VimEngine, next: bool) {
             return;
         }
     }
-    let n = e.compl_words.borrow().as_ref().map_or(0, Vec::len) as c_int;
+    let n = e.compl_words.borrow().as_ref().map_or(0, Vec::len) as i32;
     let mut dir = if next { 1 } else { -1 };
     if e.compl_index.get() == 0 {
         dir = 1;
@@ -204,7 +205,7 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
     let mut cur = cursor(e);
     if cur > s {
         let text = s.slice(&cur);
-        reg_store(e, b'.' as u32, Some(&text), REG_CHAR);
+        reg_store(e, b'.' as u32, Some(&text), RegType::Char);
         set_mark(e, b'[' as u32, &s);
         set_mark(e, b']' as u32, &cur);
     }
@@ -225,7 +226,7 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
         cur.back();
         place_cursor(e, &cur);
     }
-    set_mode(e, MODE_NORMAL);
+    set_mode(e, VimMode::Normal);
     end_change(e);
     if !move_left {
         return;
@@ -234,7 +235,7 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
     remember_column(e);
 }
 
-fn delete_before_cursor(e: &VimEngine, chars: c_int) {
+fn delete_before_cursor(e: &VimEngine, chars: i32) {
     let mut cur = cursor(e);
     let mut s = cur;
     for _ in 0..chars {
@@ -244,7 +245,7 @@ fn delete_before_cursor(e: &VimEngine, chars: c_int) {
 }
 
 /// Columns of a soft tab ('softtabstop', negative: 'shiftwidth'), 0 when off
-fn soft_tab_width(e: &VimEngine) -> c_int {
+fn soft_tab_width(e: &VimEngine) -> i32 {
     let mut sts = e.opt.get().softtabstop;
     if sts < 0 {
         sts = if e.opt.get().shiftwidth > 0 { e.opt.get().shiftwidth } else { e.opt.get().tabstop };
@@ -258,7 +259,7 @@ fn soft_tab_width(e: &VimEngine) -> c_int {
 fn insert_soft_tab(e: &VimEngine) {
     let ts = if e.opt.get().tabstop > 0 { e.opt.get().tabstop } else { 8 };
     let mut width = soft_tab_width(e);
-    if width <= 0 && e.opt.get().expandtab == 0 {
+    if width <= 0 && !e.opt.get().expandtab {
         insert_at_cursor(e, b"\t");
         return;
     }
@@ -268,7 +269,7 @@ fn insert_soft_tab(e: &VimEngine) {
     let mut cur = cursor(e);
     let v = vcol(&cur, ts);
     let target = (v / width + 1) * width;
-    if e.mode.get() == MODE_REPLACE {
+    if e.mode.get() == VimMode::Replace {
         // One character is replaced, whatever the width
         let mut t = cur;
         let orig = if t.ends_line() { 0x1 } else { t.ch() };
@@ -276,7 +277,7 @@ fn insert_soft_tab(e: &VimEngine) {
             t.fwd();
             delete(e, &mut cur, &mut t);
         }
-        let text = if e.opt.get().expandtab != 0 { vec![b' '; (target - v).max(1) as usize] } else { b"\t".to_vec() };
+        let text = if e.opt.get().expandtab { vec![b' '; (target - v).max(1) as usize] } else { b"\t".to_vec() };
         let mut stack = e.replace_stack.borrow_mut();
         stack.extend_from_slice(&utf8(orig));
         stack.extend(std::iter::repeat_n(0x1, text.len() - 1));
@@ -284,7 +285,7 @@ fn insert_soft_tab(e: &VimEngine) {
         insert_at_cursor(e, &text);
         return;
     }
-    if e.opt.get().expandtab != 0 {
+    if e.opt.get().expandtab {
         insert_at_cursor(e, &vec![b' '; (target - v).max(0) as usize]);
         return;
     }
@@ -315,7 +316,7 @@ fn insert_soft_tab(e: &VimEngine) {
 
 /// Backspace over blanks with 'softtabstop': delete back to the previous
 /// soft tab column (stopping at text), padding with spaces when a tab went
-/// too far. FALSE when it does not apply (plain backspace).
+/// too far. false when it does not apply (plain backspace).
 fn delete_soft_tab(e: &VimEngine) -> bool {
     let width = soft_tab_width(e);
     let ts = if e.opt.get().tabstop > 0 { e.opt.get().tabstop } else { 8 };
@@ -343,7 +344,7 @@ fn delete_soft_tab(e: &VimEngine) -> bool {
         s = p;
     }
     let col = vcol(&s, ts);
-    if e.mode.get() == MODE_REPLACE {
+    if e.mode.get() == VimMode::Replace {
         for _ in s.off()..cur.off() {
             replace_backspace(e);
         }
@@ -371,7 +372,7 @@ fn drop_auto_indent(e: &VimEngine) {
 }
 
 pub fn insert_newline(e: &VimEngine, indent: bool) {
-    let auto = indent && e.opt.get().autoindent != 0;
+    let auto = indent && e.opt.get().autoindent;
     let ind = if auto { line_indent_text(e, cursor_line(e)) } else { Vec::new() };
     drop_auto_indent(e);
     let mut cur = cursor(e);
@@ -406,7 +407,7 @@ fn wrap_typed(e: &VimEngine, k: u32) {
     let before = start.slice(&cur);
     let mut typed = before.clone();
     typed.extend_from_slice(&utf8(k));
-    let wrapped = wrap_line(&typed, &lead.next(o.autoindent != 0), o.textwidth, o.tabstop);
+    let wrapped = wrap_line(&typed, &lead.next(o.autoindent), o.textwidth, o.tabstop);
     if wrapped.len() < 2 {
         return;
     }
@@ -450,7 +451,7 @@ fn delete_typed(e: &VimEngine, mut s: It) {
     if let Some(start) = opt_mark_iter(e, &e.ins_start).filter(|i| *i < cur && *i > s) {
         s = start;
     }
-    if e.mode.get() == MODE_REPLACE {
+    if e.mode.get() == VimMode::Replace {
         for _ in s.off()..cur.off() {
             replace_backspace(e);
         }
@@ -459,7 +460,7 @@ fn delete_typed(e: &VimEngine, mut s: It) {
     }
 }
 
-/// A key typed in Insert or Replace mode; FALSE: the text view handles it
+/// A key typed in Insert or Replace mode; false: the text view handles it
 pub fn insert_key(e: &VimEngine, k: u32) -> bool {
     let replaying = e.replaying.get() > 0;
     if e.ins_ctrl_v.get() {
@@ -524,7 +525,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
     if ![KEY_ESC, ctrl(b'c'), KEY_CR, KEY_NL].contains(&k) {
         e.ins_indented.set(false);
     }
-    if !is_special(k) && !is_blank_char(k) && e.mode.get() == MODE_INSERT {
+    if !is_special(k) && !is_blank_char(k) && e.mode.get() == VimMode::Insert {
         wrap_typed(e, k);
     }
     let mut cur = cursor(e);
@@ -548,7 +549,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             return true;
         }
         KEY_TAB => {
-            if e.opt.get().expandtab != 0 || soft_tab_width(e) > 0 || replaying {
+            if e.opt.get().expandtab || soft_tab_width(e) > 0 || replaying {
                 insert_soft_tab(e);
                 record_insert_key(e, k);
                 return true;
@@ -556,7 +557,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             return false;
         }
         KEY_BS => {
-            if e.mode.get() == MODE_REPLACE {
+            if e.mode.get() == VimMode::Replace {
                 let typed = !e.replace_stack.borrow().is_empty();
                 if !typed || !delete_soft_tab(e) {
                     replace_backspace(e);
@@ -699,7 +700,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             return true;
         }
         KEY_INSERT => {
-            set_mode(e, if e.mode.get() == MODE_INSERT { MODE_REPLACE } else { MODE_INSERT });
+            set_mode(e, if e.mode.get() == VimMode::Insert { VimMode::Replace } else { VimMode::Insert });
             return true;
         }
         KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_HOME | KEY_END | KEY_PAGEUP | KEY_PAGEDOWN => {
@@ -758,7 +759,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
     if is_special(k) {
         return false; // other Ctrl keys: the application's
     }
-    if e.mode.get() == MODE_REPLACE {
+    if e.mode.get() == VimMode::Replace {
         let mut t = cur;
         let orig;
         if !t.ends_line() {
@@ -782,7 +783,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
 }
 
 /// CLAMP(x, low, high)
-pub fn clamp_int(x: c_int, low: c_int, high: c_int) -> c_int {
+pub fn clamp_int(x: i32, low: i32, high: i32) -> i32 {
     if x > high {
         high
     } else if x < low {

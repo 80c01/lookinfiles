@@ -1,8 +1,10 @@
 //! deep_search_store: saved Deep Search criteria.
 
-use crate::support::{cstr, Suite};
+use crate::support::utf8::AsUtf8;
+use crate::support::Suite;
+use lookin::core::file_types::FileFamily;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::*;
-use std::ffi::{c_int, CString};
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_store",
@@ -16,28 +18,23 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DeepKind (search/deep_query.rs)
-const DEEP_KIND_ANY: c_int = 0;
-use lookin::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 // FileFamily (core/file_types.rs)
-const FILE_FAMILY_IMAGES: c_int = 1;
-const FILE_FAMILY_VIDEOS: c_int = 2;
 
 fn new_search() -> SavedDeepSearch {
     SavedDeepSearch::default()
 }
 
-fn dup(s: &str) -> Option<CString> {
-    Some(cstr(s))
+fn dup(s: &str) -> Option<String> {
+    Some(s.to_owned())
 }
 
-fn st(p: &Option<CString>) -> Option<&str> {
-    p.as_deref().map(|p| p.to_str().unwrap())
+fn st<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
+    p.as_ref().and_then(AsUtf8::as_utf8)
 }
 
 fn save(s: &SavedDeepSearch, path: &str) -> bool {
     let r = deep_search_store_save(s, path.as_bytes());
-    assert!(!matches!(r, Err(Some(_))));
+    assert!(r.is_ok());
     r.is_ok()
 }
 
@@ -53,14 +50,14 @@ fn round_trip_full() {
     assert!(load(path).is_none());
 
     let mut s = new_search();
-    s.folder = dup("/home/u/projects");
+    s.folder = Some(Vec::from("/home/u/projects"));
     s.name = dup("*.c");
     s.extensions = dup("c, h");
     s.content = dup("  TODO: fix  ");
-    s.content_opts.match_case = 1;
-    s.content_opts.whole_word = 1;
-    s.content_opts.regex = 1;
-    s.kind = DEEP_KIND_FILES;
+    s.content_opts.match_case = true;
+    s.content_opts.whole_word = true;
+    s.content_opts.regex = true;
+    s.kind = EntryFilter::Files;
     s.min_size = dup("10k");
     s.max_size = dup("5M");
     s.after = dup("7d");
@@ -77,13 +74,13 @@ fn round_trip_full() {
     assert_eq!(st(&loaded.folder), Some("/home/u/projects"));
     assert_eq!(st(&loaded.name), Some("*.c"));
     assert_eq!(st(&loaded.extensions), Some("c, h"));
-    assert_eq!(loaded.family, -1);
+    assert_eq!(loaded.family, None);
     assert_eq!(st(&loaded.content), Some("  TODO: fix  "));
-    assert!(loaded.content_opts.match_case != 0);
-    assert!(loaded.content_opts.whole_word != 0);
-    assert!(loaded.content_opts.regex != 0);
-    assert!(loaded.content_opts.fuzzy == 0);
-    assert_eq!(loaded.kind, DEEP_KIND_FILES);
+    assert!(loaded.content_opts.match_case);
+    assert!(loaded.content_opts.whole_word);
+    assert!(loaded.content_opts.regex);
+    assert!(!loaded.content_opts.fuzzy);
+    assert_eq!(loaded.kind, EntryFilter::Files);
     assert_eq!(st(&loaded.min_size), Some("10k"));
     assert_eq!(st(&loaded.max_size), Some("5M"));
     assert_eq!(st(&loaded.after), Some("7d"));
@@ -103,24 +100,24 @@ fn current_folder_and_category() {
     let path = path.to_str().unwrap();
 
     let mut s = new_search();
-    s.folder = dup("/ignored/when/current");
+    s.folder = Some(Vec::from("/ignored/when/current"));
     s.use_current_folder = true;
     s.extensions = dup("jpg");
-    s.family = FILE_FAMILY_IMAGES;
+    s.family = Some(FileFamily::Images);
     s.content = dup("edvim");
-    s.content_opts.fuzzy = 1;
-    s.kind = DEEP_KIND_FOLDERS;
+    s.content_opts.fuzzy = true;
+    s.kind = EntryFilter::Folders;
 
     assert!(deep_search_store_save(&s, path.as_bytes()).is_ok());
 
     let loaded = load(path).expect("saved search");
     assert!(loaded.use_current_folder);
     assert_eq!(st(&loaded.folder), None);
-    assert_eq!(loaded.family, FILE_FAMILY_IMAGES);
+    assert_eq!(loaded.family, Some(FileFamily::Images));
     assert_eq!(st(&loaded.extensions), None);
-    assert!(loaded.content_opts.fuzzy != 0);
-    assert!(loaded.content_opts.regex == 0);
-    assert_eq!(loaded.kind, DEEP_KIND_FOLDERS);
+    assert!(loaded.content_opts.fuzzy);
+    assert!(!loaded.content_opts.regex);
+    assert_eq!(loaded.kind, EntryFilter::Folders);
     assert!(!loaded.hidden);
     assert!(loaded.one_filesystem);
 
@@ -130,17 +127,17 @@ fn current_folder_and_category() {
     let loaded = load(path).expect("saved search");
     assert!(!loaded.use_current_folder);
     assert_eq!(st(&loaded.folder), None);
-    assert_eq!(loaded.family, -1);
-    assert_eq!(loaded.kind, DEEP_KIND_ANY);
+    assert_eq!(loaded.family, None);
+    assert_eq!(loaded.kind, EntryFilter::Any);
     assert!(loaded.one_filesystem);
 
     // Mutual exclusions and bad files handled safely
     std::fs::write(path, "[DeepSearch]\ncategory=videos\nextensions=mp4\nregex=true\nfuzzy=true\n").unwrap();
     let loaded = load(path).expect("saved search");
-    assert_eq!(loaded.family, FILE_FAMILY_VIDEOS);
+    assert_eq!(loaded.family, Some(FileFamily::Videos));
     assert_eq!(st(&loaded.extensions), None);
-    assert!(loaded.content_opts.regex != 0);
-    assert!(loaded.content_opts.fuzzy == 0);
+    assert!(loaded.content_opts.regex);
+    assert!(!loaded.content_opts.fuzzy);
 
     std::fs::write(path, "[Other]\nfoo=bar\n").unwrap();
     assert!(load(path).is_none());
@@ -190,10 +187,10 @@ fn default_name() {
     let mut s = new_search();
     assert_eq!(name_of(&s).as_deref(), Some("Deep Search"));
 
-    s.folder = dup("/home/u/Documents");
+    s.folder = Some(Vec::from("/home/u/Documents"));
     assert_eq!(name_of(&s).as_deref(), Some("Documents"));
 
-    s.family = FILE_FAMILY_IMAGES;
+    s.family = Some(FileFamily::Images);
     assert_eq!(name_of(&s).as_deref(), Some("Images"));
 
     s.extensions = dup("pdf, docx");

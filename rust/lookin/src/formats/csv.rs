@@ -6,7 +6,6 @@ use crate::formats::table_order::{first_row_is_header, RowOrder, SortKey};
 use crate::gettext::nc;
 use crate::glib;
 use crate::preview::preview_doc::TableView;
-use std::ffi::CStr;
 
 const CANDIDATES: [u8; 4] = *b",;\t|";
 const LINES: usize = 20;
@@ -247,11 +246,11 @@ pub fn csv_has_header(data: &CsvData) -> bool {
 }
 
 /// The name of a separator (translated with the context "csv separator")
-pub fn csv_separator_name(separator: u8) -> &'static CStr {
+pub fn csv_separator_name(separator: u8) -> &'static str {
     match separator {
-        b'\t' => nc("csv separator", c"tab"),
-        b';' => nc("csv separator", c"semicolon"),
-        b'|' => nc("csv separator", c"pipe"),
-        _ => nc("csv separator", c"comma"),
+        b'\t' => nc("csv separator", "tab"),
+        b';' => nc("csv separator", "semicolon"),
+        b'|' => nc("csv separator", "pipe"),
+        _ => nc("csv separator", "comma"),
     }
 }

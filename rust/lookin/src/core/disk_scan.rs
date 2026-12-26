@@ -10,7 +10,6 @@ use crate::glib;
 use gtk4::gio;
 use gtk4::gio::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const DISK_SIZE_COUNT: usize = 10;
@@ -27,12 +26,18 @@ const EXT_MAX: usize = 12;
 
 const AGE_COUNT: usize = 6;
 const SIZE_COUNT: usize = 10;
-const SIZE_TINY: c_int = 1;
-const SIZE_HUGE: c_int = 9;
+const SIZE_TINY: i32 = 1;
+const SIZE_HUGE: i32 = 9;
 
-/// DiskFilterVerdict
-const FILTER_SKIP: c_int = 1;
-const FILTER_ALL: c_int = 2;
+/// What a filter says of an entry of the scan
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Counted (a folder: what is in it goes through the filter)
+    Keep,
+    Skip,
+    /// A folder counted with all it holds
+    All,
+}
 
 const SEP: u8 = std::path::MAIN_SEPARATOR as u8;
 
@@ -99,7 +104,7 @@ pub struct DiskStats {
     pub sizes: [DiskTally; SIZE_COUNT],
     pub oldest: i64,
     pub newest: i64,
-    pub max_depth: c_uint,
+    pub max_depth: u32,
     pub deepest: Option<Vec<u8>>,
     pub now: i64,
 }
@@ -111,8 +116,8 @@ pub struct DiskScanSnapshot {
     pub dirs: u64,
     pub size: u64,
     pub disk: u64,
-    pub top_done: c_uint,
-    pub top_total: c_uint,
+    pub top_done: u32,
+    pub top_total: u32,
     /// Bytes used on the filesystem when its root is scanned, else 0
     pub fs_used: u64,
     /// The folder being read
@@ -140,7 +145,7 @@ impl DiskProgress {
 
 /// The verdict on an entry: its path below the root, whether it is a folder
 /// (0 kept, 1 skipped, 2 kept with all it holds)
-pub type DiskScanFilter = Box<dyn Fn(&[u8], bool) -> c_int + Send>;
+pub type DiskScanFilter = Box<dyn Fn(&[u8], bool) -> Verdict + Send>;
 
 /// A scan: made, set up, run once, then read
 pub struct DiskScan {
@@ -189,7 +194,7 @@ fn trimmed_path(path: &[u8]) -> Vec<u8> {
 // Groups
 
 /// The age group of a file (DiskAge)
-pub fn disk_age_of(mtime: i64, now: i64) -> c_int {
+pub fn disk_age_of(mtime: i64, now: i64) -> i32 {
     const DAY: i64 = 24 * 3600;
     let age = now.wrapping_sub(mtime);
     if age < DAY {
@@ -212,27 +217,27 @@ const SIZE_TOPS: [u64; 8] = [1 << 10, 10 << 10, 100 << 10, 1 << 20, 10 << 20, 10
 const _: () = assert!(SIZE_TOPS.len() == (SIZE_HUGE - SIZE_TINY) as usize);
 
 /// The size group of a file (DiskSize)
-pub fn disk_size_of(size: u64) -> c_int {
+pub fn disk_size_of(size: u64) -> i32 {
     if size == 0 {
         return 0;
     }
     match SIZE_TOPS.iter().position(|&top| size < top) {
-        Some(i) => SIZE_TINY + i as c_int,
+        Some(i) => SIZE_TINY + i as i32,
         None => SIZE_HUGE,
     }
 }
 
 /// The smallest and largest sizes of a group (-1: no largest)
-pub fn disk_size_bounds(group: c_int) -> (i64, i64) {
+pub fn disk_size_bounds(group: i32) -> (i64, i64) {
     // DiskSize is unsigned in C (no negative value): a negative group is
     // past the last one
-    let g = group as c_uint;
+    let g = group as u32;
     let (lo, hi) = if g == 0 {
         (0, 0)
-    } else if g == SIZE_TINY as c_uint {
+    } else if g == SIZE_TINY as u32 {
         (1, SIZE_TOPS[0] as i64 - 1)
-    } else if g < SIZE_HUGE as c_uint {
-        let i = (g - SIZE_TINY as c_uint) as usize;
+    } else if g < SIZE_HUGE as u32 {
+        let i = (g - SIZE_TINY as u32) as usize;
         (SIZE_TOPS[i - 1] as i64, SIZE_TOPS[i] as i64 - 1)
     } else {
         (SIZE_TOPS[SIZE_TOPS.len() - 1] as i64, -1)
@@ -505,7 +510,7 @@ impl DiskScan {
 
     /// Read the folder of node (its path is the path), depth 0 for the root;
     /// filtered: its entries go through the filter
-    fn scan_dir(&mut self, node: NodeId, depth: c_uint, filtered: bool) {
+    fn scan_dir(&mut self, node: NodeId, depth: u32, filtered: bool) {
         if self.stop_asked() {
             self.cancelled = true;
             return;
@@ -546,10 +551,10 @@ impl DiskScan {
             let mut all = !filtered;
             if let Some(filter) = self.filter.as_ref().filter(|_| filtered) {
                 let verdict = filter(self.rel(), st.kind == DiskKind::Dir);
-                if verdict == FILTER_SKIP {
+                if verdict == Verdict::Skip {
                     continue;
                 }
-                all = verdict == FILTER_ALL;
+                all = verdict == Verdict::All;
             }
             match st.kind {
                 DiskKind::Symlink => self.stats.n_symlinks += 1,
@@ -578,7 +583,7 @@ impl DiskScan {
             p.dirs = p.dirs.wrapping_add(subdirs.len() as u64);
             if depth == 0 {
                 let n = self.tree.node(node);
-                p.top_total = subdirs.len() as c_uint;
+                p.top_total = subdirs.len() as u32;
                 p.root_files_size = n.files_size;
                 p.root_files_count = n.files_count;
             }
@@ -615,7 +620,7 @@ impl DiskScan {
     /// when it could not run
     fn list_remote(&mut self) -> Option<DiskRemoteListing> {
         let command = disk_remote::disk_remote_command(self.one_filesystem);
-        let mut process = vfs_spawn_process(&self.root, command.to_bytes()).ok()?;
+        let mut process = vfs_spawn_process(&self.root, command.as_bytes()).ok()?;
         let _ = process.stdin().close(gio::Cancellable::NONE);
         let output = process.stdout();
         let mut listing = disk_remote::disk_remote_listing_new();

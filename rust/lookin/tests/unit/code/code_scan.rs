@@ -6,10 +6,11 @@ use crate::support::Suite;
 use lookin::code::code_scan::{
     code_scan_call_at, code_scan_doc_comment, code_scan_local_definition, code_scan_parameter_range, code_scan_text,
 };
+use lookin::code::code_symbol::CodeLang;
+use lookin::code::code_symbol::SymbolKind;
 use lookin::code::code_symbol::{
     code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name, code_text_has_word, code_word_at,
 };
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "code_scan",
@@ -43,13 +44,13 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn scan_text(text: &str, lang: c_int, only: Option<&str>) -> Vec<CodeSymbol> {
+fn scan_text(text: &str, lang: CodeLang, only: Option<&str>) -> Vec<CodeSymbol> {
     code_scan_text(text.as_bytes(), lang, only.map(str::as_bytes))
 }
 
 /// Symbols as "kind:name@line" (1-based line, "!" for a declaration),
 /// separated by spaces
-fn scan(text: &str, lang: c_int, only: Option<&str>) -> String {
+fn scan(text: &str, lang: CodeLang, only: Option<&str>) -> String {
     let syms = scan_text(text, lang, only);
     let mut s = String::new();
     for sym in &syms {
@@ -58,8 +59,8 @@ fn scan(text: &str, lang: c_int, only: Option<&str>) -> String {
         }
         s.push_str(&format!(
             "{}:{}@{}{}",
-            code_symbol_kind_name(sym.kind).to_str().unwrap(),
-            sym.name.to_str().unwrap(),
+            code_symbol_kind_name(sym.kind),
+            sym.name.as_str(),
             sym.line + 1,
             if sym.declaration { "!" } else { "" }
         ));
@@ -68,85 +69,85 @@ fn scan(text: &str, lang: c_int, only: Option<&str>) -> String {
 }
 
 #[track_caller]
-fn assert_scan(text: &str, lang: c_int, expected: &str) {
+fn assert_scan(text: &str, lang: CodeLang, expected: &str) {
     assert_eq!(scan(text, lang, None), expected);
 }
 
-fn from_name(name: &str) -> c_int {
+fn from_name(name: &str) -> CodeLang {
     code_lang_from_name(name.as_bytes())
 }
 
 /// code_lang_detect(name, text): the len bytes of text (-1: up to a NUL)
-fn detect(name: &str, text: &[u8], len: isize) -> c_int {
+fn detect(name: &str, text: &[u8], len: isize) -> CodeLang {
     let t = if len < 0 { lookin::glib::until_nul(text) } else { &text[..len as usize] };
     code_lang_detect(name.as_bytes(), Some(t))
 }
 
 fn lang() {
-    assert_eq!(from_name("src/main.c"), CODE_LANG_C);
-    assert_eq!(from_name("a.h"), CODE_LANG_C);
-    assert_eq!(from_name("a.hpp"), CODE_LANG_CPP);
-    assert_eq!(from_name("A.C"), CODE_LANG_CPP);
-    assert_eq!(from_name("x.TS"), CODE_LANG_JS);
-    assert_eq!(from_name("thesis/main.tex"), CODE_LANG_LATEX);
-    assert_eq!(from_name("refs.bib"), CODE_LANG_LATEX);
-    assert_eq!(from_name("mystyle.sty"), CODE_LANG_LATEX);
-    assert_eq!(from_name("/p/Makefile"), CODE_LANG_MAKE);
-    assert_eq!(from_name("rules.mk"), CODE_LANG_MAKE);
-    assert_eq!(from_name("notes.txt"), CODE_LANG_NONE);
-    assert_eq!(from_name(".hidden"), CODE_LANG_NONE);
-    assert_eq!(code_lang_family(CODE_LANG_CPP), CODE_LANG_C);
-    assert_eq!(code_lang_family(CODE_LANG_JAVA), CODE_LANG_JAVA);
+    assert_eq!(from_name("src/main.c"), CodeLang::C);
+    assert_eq!(from_name("a.h"), CodeLang::C);
+    assert_eq!(from_name("a.hpp"), CodeLang::Cpp);
+    assert_eq!(from_name("A.C"), CodeLang::Cpp);
+    assert_eq!(from_name("x.TS"), CodeLang::Js);
+    assert_eq!(from_name("thesis/main.tex"), CodeLang::Latex);
+    assert_eq!(from_name("refs.bib"), CodeLang::Latex);
+    assert_eq!(from_name("mystyle.sty"), CodeLang::Latex);
+    assert_eq!(from_name("/p/Makefile"), CodeLang::Make);
+    assert_eq!(from_name("rules.mk"), CodeLang::Make);
+    assert_eq!(from_name("notes.txt"), CodeLang::None);
+    assert_eq!(from_name(".hidden"), CodeLang::None);
+    assert_eq!(code_lang_family(CodeLang::Cpp), CodeLang::C);
+    assert_eq!(code_lang_family(CodeLang::Java), CodeLang::Java);
     let script = b"#!/usr/bin/env python3\nprint(1)\n";
-    assert_eq!(detect("tool", script, -1), CODE_LANG_PYTHON);
-    assert_eq!(detect("run", b"#!/bin/bash -e\n", -1), CODE_LANG_SHELL);
-    assert_eq!(detect("run", b"plain text", -1), CODE_LANG_NONE);
-    assert_eq!(detect("run", b"#!/usr/bin/env -S node --x\n", -1), CODE_LANG_JS);
-    assert_eq!(detect("run", b"#!/bin/sh\0python\n", 17), CODE_LANG_SHELL); // up to a NUL
-    assert_eq!(detect("run", b"#!\x0bpython\n", -1), CODE_LANG_NONE); // \v is no space
-    assert_eq!(from_name("x.H"), CODE_LANG_CPP);
+    assert_eq!(detect("tool", script, -1), CodeLang::Python);
+    assert_eq!(detect("run", b"#!/bin/bash -e\n", -1), CodeLang::Shell);
+    assert_eq!(detect("run", b"plain text", -1), CodeLang::None);
+    assert_eq!(detect("run", b"#!/usr/bin/env -S node --x\n", -1), CodeLang::Js);
+    assert_eq!(detect("run", b"#!/bin/sh\0python\n", 17), CodeLang::Shell); // up to a NUL
+    assert_eq!(detect("run", b"#!\x0bpython\n", -1), CodeLang::None); // \v is no space
+    assert_eq!(from_name("x.H"), CodeLang::Cpp);
 }
 
 /// Symbols made: the line trimmed, tabs and CR made spaces, valid UTF-8
 fn symbol() {
     let line = b"\tint\tfoo(void);\r\x0b";
-    let mut sym = CodeSymbol::new(b"foo\0bar", CODE_SYM_FUNCTION, true, 3, 4, line);
-    assert_eq!(sym.name.to_str(), Ok("foo"));
-    assert_eq!(sym.text.to_str(), Ok("int foo(void); \x0b"));
+    let mut sym = CodeSymbol::new(b"foo\0bar", SymbolKind::Function, true, 3, 4, line);
+    assert_eq!(sym.name, "foo");
+    assert_eq!(sym.text, "int foo(void); \x0b");
     assert!(sym.declaration);
-    sym.signature = Some(c"(void)".into());
+    sym.signature = Some("(void)".into());
     let copy = sym.clone();
-    assert_eq!(copy.signature.as_deref(), Some(c"(void)"));
+    assert_eq!(copy.signature.as_deref(), Some("(void)"));
     assert_eq!(copy.line, 3);
-    let sym = CodeSymbol::new(b"x", CODE_SYM_VARIABLE, false, 0, 0, b"a \xff b\0");
-    assert_eq!(sym.text.to_str(), Ok("a \u{fffd} b"));
+    let sym = CodeSymbol::new(b"x", SymbolKind::Variable, false, 0, 0, b"a \xff b\0");
+    assert_eq!(sym.text, "a \u{fffd} b");
 }
 
 /// code_word_at(line, -1, index, lang): Some((start, end)) when on a word
-fn word(line: &str, index: c_int, lang: c_int) -> Option<(c_int, c_int)> {
+fn word(line: &str, index: i32, lang: CodeLang) -> Option<(i32, i32)> {
     code_word_at(line.as_bytes(), index, lang)
 }
 
 fn word_at() {
     let line = "  app->viewed_kind = file_kind(x);";
-    assert_eq!(word(line, 8, CODE_LANG_C), Some((7, 18)));
+    assert_eq!(word(line, 8, CodeLang::C), Some((7, 18)));
     // Right after a word
-    assert_eq!(word(line, 5, CODE_LANG_C), Some((2, 5)));
+    assert_eq!(word(line, 5, CodeLang::C), Some((2, 5)));
     // Between two non-word characters
-    assert_eq!(word(line, 1, CODE_LANG_C), None);
+    assert_eq!(word(line, 1, CodeLang::C), None);
     // Numbers are not identifiers
-    assert_eq!(word("x = 42;", 5, CODE_LANG_C), None);
+    assert_eq!(word("x = 42;", 5, CodeLang::C), None);
     // Language word characters
-    assert_eq!(word("$(BUILD_DIR)/ui-test", 16, CODE_LANG_MAKE), Some((13, 20)));
-    assert_eq!(word("x: -all- y", 5, CODE_LANG_MAKE), Some((4, 7))); // no '-' at the ends
-    assert_eq!(word("const $el = 1", 7, CODE_LANG_JS).unwrap().0, 6);
-    assert_eq!(word("list.empty? ", 6, CODE_LANG_RUBY).unwrap().1, 11);
+    assert_eq!(word("$(BUILD_DIR)/ui-test", 16, CodeLang::Make), Some((13, 20)));
+    assert_eq!(word("x: -all- y", 5, CodeLang::Make), Some((4, 7))); // no '-' at the ends
+    assert_eq!(word("const $el = 1", 7, CodeLang::Js).unwrap().0, 6);
+    assert_eq!(word("list.empty? ", 6, CodeLang::Ruby).unwrap().1, 11);
     // UTF-8 identifiers
-    assert_eq!(word("été = 1", 0, CODE_LANG_PYTHON).unwrap().1, 5);
+    assert_eq!(word("été = 1", 0, CodeLang::Python).unwrap().1, 5);
 }
 
 fn has(text: &str, len: usize, w: &str) -> bool {
-    code_text_has_word(&text.as_bytes()[..len], w.as_bytes(), CODE_LANG_C)
+    code_text_has_word(&text.as_bytes()[..len], w.as_bytes(), CodeLang::C)
 }
 
 fn has_word() {
@@ -166,7 +167,7 @@ fn c_functions() {
             "gnu_style (const char *s)\n",
             "{\n  if (s) { return TRUE; }\n  return FALSE;\n}\n"
         ),
-        CODE_LANG_C,
+        CodeLang::C,
         "function:add@1 function:run@4! function:gnu_style@6",
     );
     // Attributes and macros after the parameters, macro calls before
@@ -177,13 +178,13 @@ fn c_functions() {
             "static void foo_init (Foo *self) { }\n",
             "static gchar* name_of(int x) __attribute__((unused));\n"
         ),
-        CODE_LANG_C,
+        CodeLang::C,
         "function:log_msg@1! function:foo_init@3 function:name_of@4!",
     );
     // Function pointers
     assert_scan(
         concat!("static void (*handler)(int sig);\n", "typedef gboolean (*FilterFunc)(gpointer item);\n"),
-        CODE_LANG_C,
+        CodeLang::C,
         "variable:handler@1 type:FilterFunc@2",
     );
 }
@@ -194,7 +195,7 @@ fn c_types() {
             "typedef struct {\n    gchar* path;\n    gint line, column;\n    void (*free_fn)(gpointer);\n",
             "    unsigned flags : 3;\n} JumpItem;\n"
         ),
-        CODE_LANG_C,
+        CodeLang::C,
         "field:path@2 field:line@3 field:column@3 field:free_fn@4 field:flags@5 type:JumpItem@6",
     );
     assert_scan(
@@ -202,7 +203,7 @@ fn c_types() {
             "struct node {\n  struct node* next;\n  union { int i; float f; };\n};\n",
             "struct node;\nstruct node* make_node(void);\n"
         ),
-        CODE_LANG_C,
+        CodeLang::C,
         "type:node@1 field:next@2 field:i@3 field:f@3 type:node@5! function:make_node@6!",
     );
     assert_scan(
@@ -210,7 +211,7 @@ fn c_types() {
             "typedef enum {\n    MODE_A = 0,\n    MODE_B, /* comment */\n    MODE_C\n} Mode;\n",
             "enum color { RED = 1 << 0, GREEN };\n"
         ),
-        CODE_LANG_C,
+        CodeLang::C,
         concat!(
             "constant:MODE_A@2 constant:MODE_B@3 constant:MODE_C@4 type:Mode@5 type:color@6 ",
             "constant:RED@6 constant:GREEN@6"
@@ -218,7 +219,7 @@ fn c_types() {
     );
     assert_scan(
         "typedef struct _Foo Foo;\ntypedef unsigned long Size, *SizePtr;\n",
-        CODE_LANG_C,
+        CodeLang::C,
         "type:Foo@1 type:Size@2 type:SizePtr@2",
     );
 }
@@ -230,7 +231,7 @@ fn c_variables_and_macros() {
             "static const char* const NAMES[] = {\n    \"a\", \"b\",\n};\n",
             "extern int verbose;\nint count = 0, *ptr, table[4];\n"
         ),
-        CODE_LANG_C,
+        CodeLang::C,
         concat!(
             "macro:MAX_LEN@2 macro:SQUARE@3 variable:NAMES@4 variable:verbose@7! ",
             "variable:count@8 variable:ptr@8 variable:table@8"
@@ -242,7 +243,7 @@ fn c_variables_and_macros() {
             "#define BLOCK(x) do { \\\n  foo(x); \\\n} while (0)\n",
             "const char* s = \"{ not a block\";\n/* } */ // {\nint after;\n"
         ),
-        CODE_LANG_C,
+        CodeLang::C,
         "macro:BLOCK@1 variable:s@4 variable:after@6",
     );
 }
@@ -251,21 +252,21 @@ fn c_preprocessor_branches() {
     // Only the first branch is read: braces stay balanced
     assert_scan(
         "#ifdef A\nvoid f(int a) {\n#else\nvoid f(void) {\n#endif\n}\nint g(void) { return 1; }\n",
-        CODE_LANG_C,
+        CodeLang::C,
         "function:f@2 function:g@7",
     );
     assert_scan(
         "#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid api(void);\n#ifdef __cplusplus\n}\n#endif\n",
-        CODE_LANG_C,
+        CodeLang::C,
         "function:api@4!",
     );
-    assert_scan("G_BEGIN_DECLS\ntypedef struct _Bar Bar;\nG_END_DECLS\n", CODE_LANG_C, "type:Bar@2");
+    assert_scan("G_BEGIN_DECLS\ntypedef struct _Bar Bar;\nG_END_DECLS\n", CodeLang::C, "type:Bar@2");
 }
 
 fn c_locals_skipped() {
     assert_scan(
         "int f(void) {\n  int local = 1;\n  struct { int x; } s;\n  return local;\n}\nint g;\n",
-        CODE_LANG_C,
+        CodeLang::C,
         "function:f@1 variable:g@6",
     );
 }
@@ -273,33 +274,33 @@ fn c_locals_skipped() {
 fn c_family_details() {
     assert_scan(
         "#if A\nint first;\n#else\n#if B\n#endif\nint skipped;\n#endif\nint after;\n",
-        CODE_LANG_C,
+        CodeLang::C,
         "variable:first@2 variable:after@8",
     );
     assert_scan(
         "string v = @\"a \"\" b\n} int notme; \";\nint after;\n",
-        CODE_LANG_CSHARP,
+        CodeLang::Csharp,
         "variable:v@1 variable:after@3",
     );
     assert_scan(
         "String b = \"\"\"\n  { int notme; \\\"\"\" \"\"\";\nint after;\n",
-        CODE_LANG_JAVA,
+        CodeLang::Java,
         "variable:b@1 variable:after@3",
     );
     assert_scan(
         "auto r = R\"d(text )x\" ; int hidden; )d\";\nint after;\n",
-        CODE_LANG_CPP,
+        CodeLang::Cpp,
         "variable:r@1 variable:after@2",
     );
-    assert_scan("bool lt = a <= b, ok;\nint x = c < d;\n", CODE_LANG_CPP, "variable:lt@1 variable:ok@1 variable:x@2");
+    assert_scan("bool lt = a <= b, ok;\nint x = c < d;\n", CodeLang::Cpp, "variable:lt@1 variable:ok@1 variable:x@2");
     assert_scan(
         "class W {\npublic slots:\n  void on();\nprivate:\n  unsigned a : WIDTH;\n  int b : 2, c : 3;\n};\n",
-        CODE_LANG_CPP,
+        CodeLang::Cpp,
         "class:W@1 method:on@3! field:a@5 field:b@6 field:c@6",
     );
     assert_scan(
         "struct S { int (*ops[4])(void); } s1, *s2;\ntypedef enum { ONE } Num, *PNum;\nenum class M : int { A };\n",
-        CODE_LANG_CPP,
+        CodeLang::Cpp,
         "type:S@1 field:ops@1 variable:s1@1 variable:s2@1 constant:ONE@2 type:Num@2 type:PNum@2 type:M@3 constant:A@3",
     );
 }
@@ -313,7 +314,7 @@ fn cpp() {
             "template <typename T> T max_of(T a, T b) { return a > b ? a : b; }\n",
             "enum class Color : int { Red, Green };\nusing Id = unsigned;\n}\n"
         ),
-        CODE_LANG_CPP,
+        CodeLang::Cpp,
         concat!(
             "module:app@1 class:Widget@2 method:Widget@4! method:width@5 field:w_@7 field:cache_@8 ",
             "method:Widget@10 function:max_of@11 type:Color@12 constant:Red@12 constant:Green@12 ",
@@ -322,7 +323,7 @@ fn cpp() {
     );
     assert_scan(
         "int n = 1'000'000;\nconst char* raw = R\"x(a { b)x\";\nint after;\n",
-        CODE_LANG_CPP,
+        CodeLang::Cpp,
         "variable:n@1 variable:raw@2 variable:after@3",
     );
 }
@@ -336,7 +337,7 @@ fn java_csharp() {
             "  enum Size { SMALL(1), LARGE(2); int v; Size(int v) { this.v = v; } }\n",
             "  interface Listener { void changed(int n); }\n}\n"
         ),
-        CODE_LANG_JAVA,
+        CodeLang::Java,
         concat!(
             "class:Shop@4 field:stock@5 method:name@7 type:Size@8 constant:SMALL@8 constant:LARGE@8 ",
             "field:v@8 method:Size@8 class:Listener@9 method:changed@9!"
@@ -347,7 +348,7 @@ fn java_csharp() {
             "using System;\nnamespace App.Core;\n[Serializable]\npublic partial class Cart {\n",
             "  public int Count { get; set; }\n  public void Add(Item i) { }\n}\n"
         ),
-        CODE_LANG_CSHARP,
+        CodeLang::Csharp,
         "module:Core@2 class:Cart@4 field:Count@5 method:Add@6",
     );
 }
@@ -359,7 +360,7 @@ fn python() {
             "    def __init__(self):\n        self.items = []\n\n    async def load(self): pass\n",
             "def main(argv: list) -> int:\n    total: int = 0\n    return total\n"
         ),
-        CODE_LANG_PYTHON,
+        CodeLang::Python,
         "variable:MAX@2 class:Shop@3 method:__init__@7 field:items@8 method:load@10 function:main@11",
     );
 }
@@ -370,7 +371,7 @@ fn shell() {
             "#!/bin/sh\n# helper() {\nhelper() {\n  local dir=\"$1\"\n}\nfunction clean_up {\n",
             "  :\n}\nexport PATH=\"$HOME/bin:$PATH\"\nCOUNT+=1\nif [ \"$a\" = b ]; then :; fi\n"
         ),
-        CODE_LANG_SHELL,
+        CodeLang::Shell,
         "function:helper@3 variable:dir@4 function:clean_up@6 variable:PATH@9 variable:COUNT@10",
     );
 }
@@ -383,7 +384,7 @@ fn js() {
             "  static create(opts) {\n    if (opts) { }\n  }\n}\n",
             "export interface Item { id: number }\ntype Id = string;\nlet count = 0;\n"
         ),
-        CODE_LANG_JS,
+        CodeLang::Js,
         concat!(
             "function:load@4 variable:res@5 class:Store@7 method:create@8 type:Item@12 type:Id@13 ",
             "variable:count@14"
@@ -398,7 +399,7 @@ fn go() {
             "type Shape interface {\n\tArea() float64\n}\n",
             "func (p *Point) Move(dx int) {}\nfunc main() {\n\tx := 1\n}\nvar debug = false\n"
         ),
-        CODE_LANG_GO,
+        CodeLang::Go,
         concat!(
             "constant:A@4 constant:B@5 type:Point@8 field:X@9 field:label@10 type:Shape@12 ",
             "method:Area@13! method:Move@15 function:main@16 variable:debug@19"
@@ -413,7 +414,7 @@ fn rust() {
             "    Busy(u32),\n}\nimpl Config {\n    pub fn new() -> Self { todo!() }\n}\n",
             "pub(crate) async fn run() {}\nconst MAX: usize = 4;\nmacro_rules! log { () => {} }\nmod net;\n"
         ),
-        CODE_LANG_RUST,
+        CodeLang::Rust,
         concat!(
             "type:Config@1 field:name@2 field:retries@3 type:State@5 constant:Idle@6 constant:Busy@7 ",
             "method:new@10 function:run@12 constant:MAX@13 macro:log@14 module:net@15"
@@ -427,7 +428,7 @@ fn lua_ruby_make() {
             "local M = {}\nfunction M.start(x)\nend\nlocal function helper() end\nM.stop = function() end\n",
             "--[[ function fake() end ]]\nVERSION = \"1\"\n"
         ),
-        CODE_LANG_LUA,
+        CodeLang::Lua,
         "variable:M@1 function:start@2 function:helper@4 function:stop@5 variable:VERSION@7",
     );
     assert_scan(
@@ -435,7 +436,7 @@ fn lua_ruby_make() {
             "module Shop\n  class Cart < Base\n    attr_reader :items\n    LIMIT = 10\n",
             "    def empty?\n    end\n    def self.build; end\n  end\nend\n"
         ),
-        CODE_LANG_RUBY,
+        CodeLang::Ruby,
         "module:Shop@1 class:Cart@2 field:items@3 constant:LIMIT@4 method:empty?@5 method:build@7",
     );
     assert_scan(
@@ -443,30 +444,30 @@ fn lua_ruby_make() {
             "CC = gcc\nBUILD_DIR := build\n.PHONY: all test\nall test: $(TARGET)\n\t@echo done\n",
             "$(BUILD_DIR)/%.o: src/%.c\nui-test: all\ndefine HELP\nendef\n"
         ),
-        CODE_LANG_MAKE,
+        CodeLang::Make,
         "variable:CC@1 variable:BUILD_DIR@2 target:all@4 target:test@4 target:ui-test@7 macro:HELP@8",
     );
 }
 
 fn only_name() {
     assert_eq!(
-        scan("int foo;\nint bar(void) { return foo; }\nvoid foo_x(void);\n", CODE_LANG_C, Some("foo")),
+        scan("int foo;\nint bar(void) { return foo; }\nvoid foo_x(void);\n", CodeLang::C, Some("foo")),
         "variable:foo@1"
     );
-    assert_eq!(scan("def a(): pass\n", CODE_LANG_PYTHON, Some("zzz")), "");
+    assert_eq!(scan("def a(): pass\n", CodeLang::Python, Some("zzz")), "");
 }
 
 fn symbol_text() {
     let src = "\tstatic   int add(int a);\r\n";
-    let syms = scan_text(src, CODE_LANG_C, None);
+    let syms = scan_text(src, CodeLang::C, None);
     assert_eq!(syms.len(), 1);
     let sym = &syms[0];
-    assert_eq!(sym.text.to_str(), Ok("static   int add(int a);"));
+    assert_eq!(sym.text, "static   int add(int a);");
     assert_eq!(sym.column, 14);
 }
 
 /// code_scan_local_definition(): Some((line, column)) when found
-fn local(src: &str, lang: c_int, name: &str, line: c_int, column: c_int) -> Option<(c_int, c_int)> {
+fn local(src: &str, lang: CodeLang, name: &str, line: i32, column: i32) -> Option<(i32, i32)> {
     code_scan_local_definition(src.as_bytes(), lang, name.as_bytes(), line, column)
 }
 
@@ -481,14 +482,14 @@ fn local_definition() {
         "}\n"
     );
     // Cursor on "sum" in the return line: its first use in the function
-    assert_eq!(local(src, CODE_LANG_C, "sum", 5, 11), Some((3, 8)));
+    assert_eq!(local(src, CodeLang::C, "sum", 5, 11), Some((3, 8)));
     // Parameter: on the function head line
-    assert_eq!(local(src, CODE_LANG_C, "n", 4, 24).unwrap().0, 1);
+    assert_eq!(local(src, CodeLang::C, "n", 4, 24).unwrap().0, 1);
     // Only occurrence: at the cursor itself
-    assert_eq!(local(src, CODE_LANG_C, "total", 0, 4), None);
+    assert_eq!(local(src, CodeLang::C, "total", 0, 4), None);
     // Not in the scope: first occurrence of the file
     let two = "x = 1\ndef g():\n    return x\n";
-    assert_eq!(local(two, CODE_LANG_PYTHON, "x", 2, 11), Some((0, 0)));
+    assert_eq!(local(two, CodeLang::Python, "x", 2, 11), Some((0, 0)));
 }
 
 fn robustness() {
@@ -509,14 +510,14 @@ fn robustness() {
         "\n\n\n",
     ];
     for b in bad {
-        for l in CODE_LANG_C..=CODE_LANG_MAKE {
+        for l in CodeLang::ALL.into_iter().filter(|l| (CodeLang::C..=CodeLang::Make).contains(l)) {
             scan_text(b, l, None);
         }
     }
-    assert_eq!(scan("}}}} int x;", CODE_LANG_C, None), "variable:x@1");
+    assert_eq!(scan("}}}} int x;", CodeLang::C, None), "variable:x@1");
 }
 
-fn doc(text: &str, lang: c_int, line: c_int) -> Option<String> {
+fn doc(text: &str, lang: CodeLang, line: i32) -> Option<String> {
     code_scan_doc_comment(text.as_bytes(), lang, line).map(|d| String::from_utf8(d).unwrap())
 }
 
@@ -525,31 +526,31 @@ fn doc_comment() {
         "#include <a.h>\n\n/* Adds two numbers.\n * Returns the sum. */\nint add(int a, int b);\n",
         "// Line one\n// line two\nint sub(int a);\n\nint none(void);\n"
     );
-    assert_eq!(doc(c, CODE_LANG_C, 4).as_deref(), Some("Adds two numbers.\nReturns the sum."));
-    assert_eq!(doc(c, CODE_LANG_C, 7).as_deref(), Some("Line one\nline two"));
-    assert_eq!(doc(c, CODE_LANG_C, 9), None);
+    assert_eq!(doc(c, CodeLang::C, 4).as_deref(), Some("Adds two numbers.\nReturns the sum."));
+    assert_eq!(doc(c, CodeLang::C, 7).as_deref(), Some("Line one\nline two"));
+    assert_eq!(doc(c, CodeLang::C, 9), None);
     let py = concat!(
         "# Module helper\ndef f(x):\n    \"\"\"Return x.\n\n    More text.\n    \"\"\"\n    return x\n",
         "@decorator\ndef g():\n    '''One line.'''\n"
     );
-    assert_eq!(doc(py, CODE_LANG_PYTHON, 1).as_deref(), Some("Return x.\n\nMore text."));
-    assert_eq!(doc(py, CODE_LANG_PYTHON, 8).as_deref(), Some("One line."));
+    assert_eq!(doc(py, CodeLang::Python, 1).as_deref(), Some("Return x.\n\nMore text."));
+    assert_eq!(doc(py, CodeLang::Python, 8).as_deref(), Some("One line."));
     // No docstring: the comment above
-    assert_eq!(doc("# Square it\ndef sq(x):\n    return x * x\n", CODE_LANG_PYTHON, 1).as_deref(), Some("Square it"));
+    assert_eq!(doc("# Square it\ndef sq(x):\n    return x * x\n", CodeLang::Python, 1).as_deref(), Some("Square it"));
     // '#' is not a comment in C (preprocessor)
-    assert_eq!(doc("#define A 1\nint x;\n", CODE_LANG_C, 1), None);
-    assert_eq!(doc("x", CODE_LANG_C, 5), None);
+    assert_eq!(doc("#define A 1\nint x;\n", CodeLang::C, 1), None);
+    assert_eq!(doc("x", CodeLang::C, 5), None);
 }
 
 /// code_scan_call_at(line, -1, index, C): Some((start, end, argument))
-fn call(line: &str, index: c_int) -> Option<(c_int, c_int, c_int)> {
-    code_scan_call_at(line.as_bytes(), index, CODE_LANG_C)
+fn call(line: &str, index: i32) -> Option<(i32, i32, i32)> {
+    code_scan_call_at(line.as_bytes(), index, CodeLang::C)
 }
 
 fn call_at() {
     let line = "    total = add(1, mul(2, 3), \"a, b\", x";
     // Inside add(), fourth argument (the string's comma does not count)
-    assert_eq!(call(line, line.len() as c_int), Some((12, 15, 3)));
+    assert_eq!(call(line, line.len() as i32), Some((12, 15, 3)));
     // Inside mul(), second argument
     let (s, _, arg) = call(line, 26).unwrap();
     assert_eq!(s, 19);
@@ -563,7 +564,7 @@ fn call_at() {
 }
 
 /// code_scan_parameter_range(): Some((start, end))
-fn param(sig: &str, arg: c_int) -> Option<(c_int, c_int)> {
+fn param(sig: &str, arg: i32) -> Option<(i32, i32)> {
     code_scan_parameter_range(sig.as_bytes(), arg)
 }
 

@@ -6,10 +6,10 @@ use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost};
 use lookin::vim::vim_engine_ex_cmds::ex_line;
 use lookin::vim::vim_engine_map::{map_timeout, source};
 use lookin::vim::vim_engine_state::register;
+use lookin::vim::vim_error::VimError;
 use lookin::vim::vim_map::{map_command, MapKind, Maps, MAP_INSERT, MAP_NORMAL, MAP_PENDING, MAP_VISUAL};
 use lookin::vim::vim_shared::VimShared;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -117,13 +117,13 @@ impl VimHost for Wait {
         *self.line.borrow_mut() = format!("{}{}", char::from_u32(prompt).unwrap(), String::from_utf8_lossy(text));
         true
     }
-    fn cmdline_left(&self, n: c_int) {
+    fn cmdline_left(&self, n: i32) {
         self.line.borrow_mut().push_str(&format!("<{n}"));
     }
     fn message(&self, text: &[u8], _error: bool) {
         self.messages.borrow_mut().push_str(&String::from_utf8_lossy(text));
     }
-    fn ex_command(&self, name: &[u8], _bang: bool, args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
+    fn ex_command(&self, name: &[u8], _bang: bool, args: &[u8], _want_err: bool) -> Option<(bool, Option<VimError>)> {
         self.line.borrow_mut().push_str(&format!(
             "{} {};",
             String::from_utf8_lossy(name),
@@ -182,7 +182,7 @@ fn vimrc() {
     let (e, host) = hosted("|abc", &shared);
     let rc = b"\" comment\nset sw=2 noic \" why\n\nlet mapleader = \"\\<Space>\"\n:nnoremap <leader>x x\nsyntax on\nset number\nset tw=5";
     assert_eq!(source(&e, rc), None);
-    assert_eq!((e.opt.get().shiftwidth, e.opt.get().ignorecase, e.opt.get().textwidth), (2, 0, 5));
+    assert_eq!((e.opt.get().shiftwidth, e.opt.get().ignorecase, e.opt.get().textwidth), (2, false, 5));
     type_keys(&e, " x");
     assert_eq!(shown(&e), "|bc");
     assert!(host.line.borrow().contains("set number;"));
@@ -199,10 +199,10 @@ fn options_shared() {
     ex_line(&a, b"set noic sw=3");
     ex_line(&a, b"setlocal ts=5");
     // Search options are the same everywhere, the others for new files
-    assert_eq!((b.opt.get().ignorecase, b.opt.get().shiftwidth), (0, 4));
+    assert_eq!((b.opt.get().ignorecase, b.opt.get().shiftwidth), (false, 4));
     let (c, _) = hosted("|c", &shared);
     assert_eq!(
         (c.opt.get().ignorecase, c.opt.get().shiftwidth, c.opt.get().tabstop, a.opt.get().tabstop),
-        (0, 3, 8, 5)
+        (false, 3, 8, 5)
     );
 }

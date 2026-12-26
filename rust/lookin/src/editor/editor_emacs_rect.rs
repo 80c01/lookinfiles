@@ -14,13 +14,12 @@ use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 enum Register {
     Text(String),
     Rectangle(Vec<String>),
-    Place { tab: Weak<EditorTab>, mark: TextMark, path: Option<Vec<u8>>, line: c_int },
+    Place { tab: Weak<EditorTab>, mark: TextMark, path: Option<Vec<u8>>, line: i32 },
 }
 
 thread_local! {
@@ -40,7 +39,7 @@ pub enum Cut {
 
 /// Put text in place of the columns from..to of a line, blanks before it when
 /// the line is shorter; the end of it
-fn put_at(b: &TextBuffer, line: c_int, (from, to): (c_int, c_int), text: &str) -> TextIter {
+fn put_at(b: &TextBuffer, line: i32, (from, to): (i32, i32), text: &str) -> TextIter {
     let (mut s, mut e) = (at(b, line, from), at(b, line, to));
     let missing = " ".repeat((from - s.line_offset()) as usize);
     b.delete(&mut s, &mut e);
@@ -166,7 +165,7 @@ fn insert_rows(tab: &Tab, rows: &[String]) {
     b.begin_user_action();
     let mut after = p;
     for (i, row) in rows.iter().enumerate() {
-        let line = first + i as c_int;
+        let line = first + i as i32;
         // An empty last line takes the rows left
         let line = if line >= b.line_count() && !b.end_iter().starts_line() {
             b.insert(&mut b.end_iter(), "\n");
@@ -200,7 +199,7 @@ fn register(tab: &Tab, c: char) -> Option<Rc<Register>> {
 }
 
 /// C-x r s x: the region in register x; C-x r r x: its rectangle
-pub fn copy_to_register(tab: &Tab, c: char, _n: c_int) {
+pub fn copy_to_register(tab: &Tab, c: char, _n: i32) {
     let (Some(b), Some((s, e))) = (tab_buffer(tab), region(tab)) else {
         return emacs_echo(tab, "The mark is not set now, so there is no region");
     };
@@ -214,7 +213,7 @@ pub fn copy_to_register(tab: &Tab, c: char, _n: c_int) {
     emacs_deactivate_mark(tab);
 }
 
-pub fn rectangle_to_register(tab: &Tab, c: char, _n: c_int) {
+pub fn rectangle_to_register(tab: &Tab, c: char, _n: i32) {
     let Some(b) = tab_buffer(tab) else { return };
     let Some(area) = area_in_text(tab, &b) else { return };
     put(c, Register::Rectangle(rows(&b, &area)));
@@ -222,7 +221,7 @@ pub fn rectangle_to_register(tab: &Tab, c: char, _n: c_int) {
 }
 
 /// C-x r i x
-pub fn insert_register(tab: &Tab, c: char, _n: c_int) {
+pub fn insert_register(tab: &Tab, c: char, _n: i32) {
     match register(tab, c).as_deref() {
         Some(Register::Text(text)) => {
             let Some(b) = writable(tab) else { return };
@@ -239,14 +238,14 @@ pub fn insert_register(tab: &Tab, c: char, _n: c_int) {
 }
 
 /// C-x r SPC x: point in register x; C-x r j x goes back there
-pub fn point_to_register(tab: &Tab, c: char, _n: c_int) {
+pub fn point_to_register(tab: &Tab, c: char, _n: i32) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = b.iter_at_mark(&b.get_insert());
     let mark = b.create_mark(None, &p, true);
     put(c, Register::Place { tab: Rc::downgrade(tab), mark, path: tab_path(tab), line: p.line() });
 }
 
-pub fn jump_to_register(tab: &Tab, c: char, _n: c_int) {
+pub fn jump_to_register(tab: &Tab, c: char, _n: i32) {
     let Some(register) = register(tab, c) else { return };
     let Register::Place { tab: of, mark, path, line } = &*register else {
         return emacs_echo(tab, &format!("Register {c} is a text: C-x r i {c} inserts it"));

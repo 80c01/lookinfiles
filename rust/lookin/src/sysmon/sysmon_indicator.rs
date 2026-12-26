@@ -22,7 +22,7 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_double, c_uint};
+use std::ffi::c_double;
 use std::rc::Rc;
 
 const INDICATOR_KEY: &str = "lookin-sysmon-indicator";
@@ -54,12 +54,12 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".sysmon-indicator .sysmon-indicator-value { font-size: @size_small;  font-feature-settings: \"tnum\"; }",
+        ".sysmon-indicator .sysmon-indicator-value { font-size: @size_small;  font-feature-settings: \"tnum\"; }",
     );
 }
 
 /// The tooltip: a translated format of doubles, a guint and strings
-fn tooltip_text(percent: f64, ncpu: c_uint, load: Option<[c_double; 3]>, used: &[u8], total: &[u8]) -> Vec<u8> {
+fn tooltip_text(percent: f64, ncpu: u32, load: Option<[c_double; 3]>, used: &[u8], total: &[u8]) -> Vec<u8> {
     let (percent, ncpu, used, total) = (Arg::F(percent), Arg::U(ncpu), Arg::S(used), Arg::S(total));
     match load {
         Some([a, b, c]) => {
@@ -78,7 +78,7 @@ fn on_tick(ind: &Indicator) {
     let Some(prev) = ind.prev.replace(Some(cur)) else { return };
     let percent = sysstat_cpu_percent(&prev, &cur);
     sparkline::push(&ind.chart, 0, percent);
-    ind.value.set_text(&String::from_utf8_lossy(&printf_f(c"%.0f%%", &[percent])));
+    ind.value.set_text(&String::from_utf8_lossy(&printf_f("%.0f%%", &[percent])));
 
     let mut mem = SysMemInfo::default();
     let have_mem = sysstat_host_mem(&mut mem);
@@ -116,10 +116,10 @@ pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
     btn.add_css_class("status-pill");
     btn.add_css_class("sysmon-indicator");
     btn.set_tooltip_text(Some(&String::from_utf8_lossy(
-        tr("System Monitor: CPU, memory, disks, network and processes").to_bytes(),
+        tr("System Monitor: CPU, memory, disks, network and processes").as_bytes(),
     )));
     btn.connect_clicked(move |_| {
-        if sysmon_tab_close_shown(app) == 0 {
+        if !sysmon_tab_close_shown(app) {
             sysmon_tab_show(app);
         }
     });
@@ -147,7 +147,7 @@ pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
 pub fn sysmon_indicator_sync(indicator: Option<&gtk::Widget>, app: App) {
     let Some(indicator) = indicator else { return };
     // SAFETY: the application
-    if sysmon_tab_is_open(app) != 0 {
+    if sysmon_tab_is_open(app) {
         indicator.add_css_class("pill-active");
     } else {
         indicator.remove_css_class("pill-active");

@@ -10,24 +10,39 @@ use crate::org::org_time::{
     org_timestamp_parse, Now, OrgTimestamp,
 };
 use std::collections::{BTreeSet, HashSet};
-use std::ffi::c_int;
 
-/// OrgFoldKind
-pub const ORG_FOLD_NONE: c_int = 0;
-pub const ORG_FOLD_HEADING: c_int = 1;
-pub const ORG_FOLD_DRAWER: c_int = 2;
+/// What an Org document shows of its headings
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OrgVisibility {
+    #[default]
+    ShowAll,
+    Overview,
+    Contents,
+}
 
-const TAGS_COLUMN: c_int = 77;
+impl OrgVisibility {
+    /// The next one of the cycle
+    pub fn next(self) -> OrgVisibility {
+        match self {
+            OrgVisibility::ShowAll => OrgVisibility::Overview,
+            OrgVisibility::Overview => OrgVisibility::Contents,
+            OrgVisibility::Contents => OrgVisibility::ShowAll,
+        }
+    }
+}
+
+/// What folds at a line
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OrgFold {
+    None,
+    Heading,
+    Drawer,
+    Block,
+}
+
+const TAGS_COLUMN: i32 = 77;
 const PLANNING_KW: [&[u8]; 3] = [b"CLOSED:", b"DEADLINE:", b"SCHEDULED:"];
 // OrgFoldKind
-const FOLD_NONE: c_int = 0;
-const FOLD_HEADING: c_int = 1;
-const FOLD_DRAWER: c_int = 2;
-const FOLD_BLOCK: c_int = 3;
-// OrgStartupVisibility
-const STARTUP_SHOW_ALL: c_int = 0;
-const STARTUP_OVERVIEW: c_int = 1;
-const STARTUP_CONTENTS: c_int = 2;
 
 use crate::org::org_list::{org_item_parse, org_update_statistics};
 
@@ -38,16 +53,16 @@ pub type Lines = Vec<Vec<u8>>;
 /// A position in the lines: line and column in characters
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct OrgPos {
-    pub line: c_int,
-    pub col: c_int,
+    pub line: i32,
+    pub col: i32,
 }
 
 /// The blocks a subtree move swapped: [start, mid) and [mid, end)
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct OrgSwap {
-    pub start: c_int,
-    pub mid: c_int,
-    pub end: c_int,
+    pub start: i32,
+    pub mid: i32,
+    pub end: i32,
 }
 
 /// The TODO keywords of a document (#+TODO lines) and its logging options
@@ -65,7 +80,7 @@ pub struct OrgTodoConfig {
 /// A parsed heading line
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OrgHeading {
-    pub level: c_int,
+    pub level: i32,
     pub keyword: Option<Vec<u8>>,
     /// the priority letter, 0 for none
     pub priority: u8,
@@ -75,12 +90,12 @@ pub struct OrgHeading {
 
 // --- Lines ---
 
-fn n_lines(lines: &[Vec<u8>]) -> c_int {
-    lines.len() as c_int
+fn n_lines(lines: &[Vec<u8>]) -> i32 {
+    lines.len() as i32
 }
 
 /// Line i, "" out of range
-fn ln(lines: &[Vec<u8>], i: c_int) -> &[u8] {
+fn ln(lines: &[Vec<u8>], i: i32) -> &[u8] {
     if i < 0 {
         return b"";
     }
@@ -88,7 +103,7 @@ fn ln(lines: &[Vec<u8>], i: c_int) -> &[u8] {
 }
 
 /// Lines that hold content: a final empty line never belongs to a subtree
-fn limit(lines: &[Vec<u8>]) -> c_int {
+fn limit(lines: &[Vec<u8>]) -> i32 {
     let n = n_lines(lines);
     if n > 1 && ln(lines, n - 1).is_empty() {
         n - 1
@@ -97,19 +112,19 @@ fn limit(lines: &[Vec<u8>]) -> c_int {
     }
 }
 
-fn set_line(lines: &mut Lines, i: c_int, text: &[u8]) {
+fn set_line(lines: &mut Lines, i: i32, text: &[u8]) {
     lines[i as usize] = text.to_vec();
 }
 
-fn insert_line(lines: &mut Lines, i: c_int, text: &[u8]) {
+fn insert_line(lines: &mut Lines, i: i32, text: &[u8]) {
     lines.insert(i as usize, text.to_vec());
 }
 
-fn remove_line(lines: &mut Lines, i: c_int) {
+fn remove_line(lines: &mut Lines, i: i32) {
     lines.remove(i as usize);
 }
 
-fn swap_blocks(lines: &mut Lines, start: c_int, mid: c_int, end: c_int) {
+fn swap_blocks(lines: &mut Lines, start: i32, mid: i32, end: i32) {
     lines[start as usize..end as usize].rotate_left((mid - start) as usize);
 }
 
@@ -159,7 +174,7 @@ fn utf8_skip(b: u8) -> usize {
 }
 
 /// Width of s in characters (g_utf8_next_char() steps)
-pub fn width(s: &[u8]) -> c_int {
+pub fn width(s: &[u8]) -> i32 {
     let (mut p, mut n) = (0, 0);
     while p < s.len() {
         p += utf8_skip(s[p]);
@@ -169,7 +184,7 @@ pub fn width(s: &[u8]) -> c_int {
 }
 
 /// Byte offset of column col of s (at most its length)
-pub fn col_to_byte(s: &[u8], col: c_int) -> usize {
+pub fn col_to_byte(s: &[u8], col: i32) -> usize {
     let mut p = 0;
     let mut i = 0;
     while i < col && p < s.len() {
@@ -180,7 +195,7 @@ pub fn col_to_byte(s: &[u8], col: c_int) -> usize {
 }
 
 /// Column of byte offset byte of s
-pub fn byte_to_col(s: &[u8], byte: c_int) -> c_int {
+pub fn byte_to_col(s: &[u8], byte: i32) -> i32 {
     if byte <= 0 {
         return 0;
     }
@@ -224,7 +239,7 @@ pub fn org_lines_join(lines: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// Line i, "" out of range
-pub fn org_line(lines: &[Vec<u8>], i: c_int) -> &[u8] {
+pub fn org_line(lines: &[Vec<u8>], i: i32) -> &[u8] {
     ln(lines, i)
 }
 
@@ -233,9 +248,9 @@ fn split_set<'a>(s: &'a [u8], delims: &'a [u8]) -> impl Iterator<Item = &'a [u8]
     s.split(move |c| delims.contains(c))
 }
 
-/// The #+STARTUP visibility (OrgStartupVisibility)
-pub fn org_startup_visibility(lines: &[Vec<u8>]) -> c_int {
-    let mut vis = STARTUP_OVERVIEW;
+/// The visibility #+STARTUP asks for
+pub fn org_startup_visibility(lines: &[Vec<u8>]) -> OrgVisibility {
+    let mut vis = OrgVisibility::Overview;
     for i in 0..n_lines(lines) {
         let l = ln(lines, i);
         if l.first() != Some(&b'#') || !has_prefix_ci(l, b"#+STARTUP:") {
@@ -244,9 +259,9 @@ pub fn org_startup_visibility(lines: &[Vec<u8>]) -> c_int {
         for w in split_set(&l[10..], b" \t") {
             let w = w.to_ascii_lowercase();
             match &w[..] {
-                b"overview" | b"fold" => vis = STARTUP_OVERVIEW,
-                b"content" => vis = STARTUP_CONTENTS,
-                b"showall" | b"nofold" | b"showeverything" => vis = STARTUP_SHOW_ALL,
+                b"overview" | b"fold" => vis = OrgVisibility::Overview,
+                b"content" => vis = OrgVisibility::Contents,
+                b"showall" | b"nofold" | b"showeverything" => vis = OrgVisibility::ShowAll,
                 _ => {}
             }
         }
@@ -368,13 +383,13 @@ pub fn org_todo_is_done(cfg: Option<&OrgTodoConfig>, word: &[u8]) -> bool {
 
 // --- Headings ---
 
-pub fn heading_level(line: &[u8]) -> c_int {
+pub fn heading_level(line: &[u8]) -> i32 {
     if line.first() != Some(&b'*') {
         return 0;
     }
     let level = line.iter().position(|&c| c != b'*').unwrap_or(line.len());
     if line.get(level) == Some(&b' ') {
-        level as c_int
+        level as i32
     } else {
         0
     }
@@ -476,7 +491,7 @@ pub fn org_heading_build(h: &OrgHeading) -> Vec<u8> {
 }
 
 /// Column where the title starts in the line heading_build() makes
-fn heading_title_col(h: &OrgHeading) -> c_int {
+fn heading_title_col(h: &OrgHeading) -> i32 {
     let mut col = h.level + 1;
     if let Some(k) = &h.keyword {
         col += width(k) + 1;
@@ -489,7 +504,7 @@ fn heading_title_col(h: &OrgHeading) -> c_int {
 
 /// Replace heading line h by the rebuilt heading; keep the cursor on the
 /// same text when it is on that line
-fn heading_store(lines: &mut Lines, pos: Option<&mut OrgPos>, h: c_int, old_title_col: c_int, parsed: &OrgHeading) {
+fn heading_store(lines: &mut Lines, pos: Option<&mut OrgPos>, h: i32, old_title_col: i32, parsed: &OrgHeading) {
     set_line(lines, h, &heading_build(parsed));
     if let Some(pos) = pos.filter(|p| p.line == h) {
         let new_col = heading_title_col(parsed);
@@ -502,12 +517,12 @@ fn heading_store(lines: &mut Lines, pos: Option<&mut OrgPos>, h: c_int, old_titl
     }
 }
 
-fn heading_at(lines: &[Vec<u8>], line: c_int) -> c_int {
+fn heading_at(lines: &[Vec<u8>], line: i32) -> i32 {
     let line = line.min(n_lines(lines) - 1);
     (0..=line).rev().find(|&i| heading_level(ln(lines, i)) > 0).unwrap_or(-1)
 }
 
-fn heading_parent(lines: &[Vec<u8>], h: c_int) -> c_int {
+fn heading_parent(lines: &[Vec<u8>], h: i32) -> i32 {
     let level = heading_level(ln(lines, h));
     if level <= 1 {
         return -1;
@@ -521,7 +536,7 @@ fn heading_parent(lines: &[Vec<u8>], h: c_int) -> c_int {
         .unwrap_or(-1)
 }
 
-fn subtree_end(lines: &[Vec<u8>], h: c_int) -> c_int {
+fn subtree_end(lines: &[Vec<u8>], h: i32) -> i32 {
     let limit = limit(lines);
     let level = heading_level(ln(lines, h));
     if level == 0 {
@@ -538,7 +553,7 @@ fn subtree_end(lines: &[Vec<u8>], h: c_int) -> c_int {
     i
 }
 
-fn entry_end(lines: &[Vec<u8>], h: c_int) -> c_int {
+fn entry_end(lines: &[Vec<u8>], h: i32) -> i32 {
     let limit = limit(lines);
     let mut i = h + 1;
     while i < limit && heading_level(ln(lines, i)) == 0 {
@@ -547,7 +562,7 @@ fn entry_end(lines: &[Vec<u8>], h: c_int) -> c_int {
     i
 }
 
-fn heading_next(lines: &[Vec<u8>], line: c_int, dir: c_int, same_level: bool) -> c_int {
+fn heading_next(lines: &[Vec<u8>], line: i32, dir: i32, same_level: bool) -> i32 {
     let limit = limit(lines);
     if !same_level {
         let mut i = line + dir;
@@ -577,7 +592,7 @@ fn heading_next(lines: &[Vec<u8>], line: c_int, dir: c_int, same_level: bool) ->
     -1
 }
 
-fn heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: Option<&[u8]>) -> c_int {
+fn heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: Option<&[u8]>) -> i32 {
     let mut fallback = -1;
     for i in 0..n_lines(lines) {
         let Some(h) = heading_parse(ln(lines, i), cfg) else {
@@ -598,49 +613,49 @@ fn heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: Opt
 }
 
 /// The heading line at or above line, -1 if none
-pub fn org_heading_at(lines: &[Vec<u8>], line: c_int) -> c_int {
+pub fn org_heading_at(lines: &[Vec<u8>], line: i32) -> i32 {
     heading_at(lines, line)
 }
 
 /// The parent heading of heading h, -1 if none
-pub fn org_heading_parent(lines: &[Vec<u8>], h: c_int) -> c_int {
+pub fn org_heading_parent(lines: &[Vec<u8>], h: i32) -> i32 {
     heading_parent(lines, h)
 }
 
 /// The line after the subtree of heading h
-pub fn org_subtree_end(lines: &[Vec<u8>], h: c_int) -> c_int {
+pub fn org_subtree_end(lines: &[Vec<u8>], h: i32) -> i32 {
     subtree_end(lines, h)
 }
 
 /// The line after the entry of heading h (up to the next heading)
-pub fn org_entry_end(lines: &[Vec<u8>], h: c_int) -> c_int {
+pub fn org_entry_end(lines: &[Vec<u8>], h: i32) -> i32 {
     entry_end(lines, h)
 }
 
 /// The next heading from line in direction dir (same_level: a sibling),
 /// -1 if none
-pub fn org_heading_next(lines: &[Vec<u8>], line: c_int, dir: c_int, same_level: bool) -> c_int {
+pub fn org_heading_next(lines: &[Vec<u8>], line: i32, dir: i32, same_level: bool) -> i32 {
     heading_next(lines, line, dir, same_level)
 }
 
 /// The heading whose title is title (else one equal but for case), -1 if
 /// none
-pub fn org_heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: &[u8]) -> c_int {
+pub fn org_heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: &[u8]) -> i32 {
     heading_find_title(lines, cfg, Some(title))
 }
 
 /// heading_parent() of the lines of the safe modules
-pub fn lines_heading_parent(lines: &[Vec<u8>], h: c_int) -> c_int {
+pub fn lines_heading_parent(lines: &[Vec<u8>], h: i32) -> i32 {
     heading_parent(lines, h)
 }
 
 /// subtree_end() of the lines of the safe modules
-pub fn lines_subtree_end(lines: &[Vec<u8>], h: c_int) -> c_int {
+pub fn lines_subtree_end(lines: &[Vec<u8>], h: i32) -> i32 {
     subtree_end(lines, h)
 }
 
 /// entry_end() of the lines of the safe modules
-pub fn lines_entry_end(lines: &[Vec<u8>], h: c_int) -> c_int {
+pub fn lines_entry_end(lines: &[Vec<u8>], h: i32) -> i32 {
     entry_end(lines, h)
 }
 
@@ -677,13 +692,13 @@ fn is_drawer_end(line: &[u8]) -> bool {
 }
 
 /// What a fold at line hides (OrgFoldKind); *last: its last line
-pub fn org_fold_kind(lines: &[Vec<u8>], line: c_int, last: &mut c_int) -> c_int {
+pub fn org_fold_kind(lines: &[Vec<u8>], line: i32, last: &mut i32) -> OrgFold {
     let l = ln(lines, line);
     let limit = limit(lines);
-    let mut set_last = |v: c_int| *last = v;
+    let mut set_last = |v: i32| *last = v;
     if heading_level(l) > 0 {
         set_last(subtree_end(lines, line) - 1);
-        return FOLD_HEADING;
+        return OrgFold::Heading;
     }
     if is_drawer_start(l) {
         for i in line + 1..limit {
@@ -693,17 +708,17 @@ pub fn org_fold_kind(lines: &[Vec<u8>], line: c_int, last: &mut c_int) -> c_int 
             }
             if is_drawer_end(t) {
                 set_last(i);
-                return FOLD_DRAWER;
+                return OrgFold::Drawer;
             }
         }
-        return FOLD_NONE;
+        return OrgFold::None;
     }
     let p = &l[indent_bytes(l)..];
     if has_prefix_ci(p, b"#+begin_") {
         let name = &p[8..];
         let nlen = name.iter().position(|&c| c == b' ' || c == b'\t').unwrap_or(name.len());
         if nlen == 0 {
-            return FOLD_NONE;
+            return OrgFold::None;
         }
         let end_kw = [&b"#+end_"[..], &name[..nlen]].concat();
         for i in line + 1..limit {
@@ -713,18 +728,18 @@ pub fn org_fold_kind(lines: &[Vec<u8>], line: c_int, last: &mut c_int) -> c_int 
             }
             if has_prefix_ci(&t[indent_bytes(t)..], &end_kw) {
                 set_last(i);
-                return FOLD_BLOCK;
+                return OrgFold::Block;
             }
         }
     }
-    FOLD_NONE
+    OrgFold::None
 }
 
 // --- Structure editing ---
 
 /// Promote (dir < 0) or demote the heading at pos (subtree: with its
 /// subtree)
-pub fn org_promote(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, subtree: bool, msg: &mut Option<Vec<u8>>) -> bool {
+pub fn org_promote(lines: &mut Lines, pos: &mut OrgPos, dir: i32, subtree: bool, msg: &mut Option<Vec<u8>>) -> bool {
     let h = pos.line;
     let level = heading_level(ln(lines, h));
     if level == 0 {
@@ -755,7 +770,7 @@ pub fn org_promote(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, subtree: boo
 pub fn org_move_subtree(
     lines: &mut Lines,
     pos: &mut OrgPos,
-    dir: c_int,
+    dir: i32,
     swap: &mut OrgSwap,
     msg: &mut Option<Vec<u8>>,
 ) -> bool {
@@ -895,7 +910,7 @@ fn planning_get(line: &[u8], kw: &[u8]) -> Option<Vec<u8>> {
     Some(line[p..=e].to_vec())
 }
 
-fn set_planning(lines: &mut Lines, pos: &mut OrgPos, h: c_int, keyword: &[u8], ts_text: Option<&[u8]>) -> bool {
+fn set_planning(lines: &mut Lines, pos: &mut OrgPos, h: i32, keyword: &[u8], ts_text: Option<&[u8]>) -> bool {
     if heading_level(ln(lines, h)) == 0 {
         return false;
     }
@@ -954,7 +969,7 @@ fn set_planning(lines: &mut Lines, pos: &mut OrgPos, h: c_int, keyword: &[u8], t
 
 /// Set (None: remove) the timestamp of keyword ("SCHEDULED") on the
 /// planning line of heading h
-pub fn org_set_planning(lines: &mut Lines, pos: &mut OrgPos, h: c_int, keyword: &[u8], ts_text: Option<&[u8]>) -> bool {
+pub fn org_set_planning(lines: &mut Lines, pos: &mut OrgPos, h: i32, keyword: &[u8], ts_text: Option<&[u8]>) -> bool {
     set_planning(lines, pos, h, keyword, ts_text)
 }
 
@@ -964,7 +979,7 @@ fn ts_format(ts: &OrgTimestamp) -> Vec<u8> {
 
 fn ts_now(now: &Now) -> OrgTimestamp {
     let mut ts = OrgTimestamp::default();
-    org_timestamp_from_datetime(&mut ts, now, 0, 1);
+    org_timestamp_from_datetime(&mut ts, now, false, true);
     ts
 }
 
@@ -975,7 +990,7 @@ fn ts_parse(text: &[u8]) -> Option<OrgTimestamp> {
 
 /// Shift the repeating SCHEDULED / DEADLINE timestamps of heading h; the
 /// new text of the first one shifted (for the message)
-fn apply_repeaters(lines: &mut Lines, h: c_int, now: &Now) -> Option<Vec<u8>> {
+fn apply_repeaters(lines: &mut Lines, h: i32, now: &Now) -> Option<Vec<u8>> {
     let pl = h + 1;
     if pl >= limit(lines) || !is_planning_line(ln(lines, pl)) {
         return None;
@@ -1005,7 +1020,7 @@ fn apply_repeaters(lines: &mut Lines, h: c_int, now: &Now) -> Option<Vec<u8>> {
 
 /// Where log lines of heading h go: after its planning line and property
 /// drawer
-fn log_position(lines: &[Vec<u8>], h: c_int) -> c_int {
+fn log_position(lines: &[Vec<u8>], h: i32) -> i32 {
     let limit = limit(lines);
     let mut at = h + 1;
     if at < limit && is_planning_line(ln(lines, at)) {
@@ -1026,7 +1041,7 @@ fn log_position(lines: &[Vec<u8>], h: c_int) -> c_int {
 
 /// Add text as the newest log line of heading h, in its :LOGBOOK: drawer
 /// (created if needed) when into_drawer
-fn log_insert(lines: &mut Lines, pos: &mut OrgPos, h: c_int, text: &[u8], into_drawer: bool) {
+fn log_insert(lines: &mut Lines, pos: &mut OrgPos, h: i32, text: &[u8], into_drawer: bool) {
     let mut at = log_position(lines, h);
     let mut added = 1;
     let l = if at < limit(lines) { ln(lines, at) } else { b"" };
@@ -1064,7 +1079,7 @@ fn in_table(table: &HashSet<Vec<u8>>, word: Option<&[u8]>) -> bool {
 fn log_state_change(
     lines: &mut Lines,
     pos: &mut OrgPos,
-    h: c_int,
+    h: i32,
     cfg: &OrgTodoConfig,
     from: Option<&[u8]>,
     to: Option<&[u8]>,
@@ -1085,7 +1100,7 @@ fn log_state_change(
 fn todo_set(
     lines: &mut Lines,
     pos: &mut OrgPos,
-    h: c_int,
+    h: i32,
     cfg: &OrgTodoConfig,
     keyword: Option<&[u8]>,
     now: Option<&Now>,
@@ -1131,7 +1146,7 @@ fn todo_set(
 pub fn org_todo_set(
     lines: &mut Lines,
     pos: &mut OrgPos,
-    h: c_int,
+    h: i32,
     cfg: &OrgTodoConfig,
     keyword: Option<&[u8]>,
     now: Option<&Now>,
@@ -1145,9 +1160,9 @@ pub fn org_todo_set(
 pub fn org_todo_cycle(
     lines: &mut Lines,
     pos: &mut OrgPos,
-    h: c_int,
+    h: i32,
     cfg: &OrgTodoConfig,
-    dir: c_int,
+    dir: i32,
     now: Option<&Now>,
     msg: &mut Option<Vec<u8>>,
 ) -> bool {
@@ -1174,9 +1189,9 @@ pub fn org_todo_cycle(
 pub fn org_priority(
     lines: &mut Lines,
     pos: &mut OrgPos,
-    h: c_int,
+    h: i32,
     cfg: Option<&OrgTodoConfig>,
-    dir: c_int,
+    dir: i32,
     set: u8,
 ) -> bool {
     let Some(mut hd) = heading_parse(ln(lines, h), cfg) else {
@@ -1210,12 +1225,12 @@ pub fn org_priority(
 }
 
 /// The tags of heading h (":a:b:"), None if none
-pub fn org_get_tags(lines: &[Vec<u8>], h: c_int, cfg: Option<&OrgTodoConfig>) -> Option<Vec<u8>> {
+pub fn org_get_tags(lines: &[Vec<u8>], h: i32, cfg: Option<&OrgTodoConfig>) -> Option<Vec<u8>> {
     heading_parse(ln(lines, h), cfg)?.tags
 }
 
 /// Set the tags of heading h from words split at ':', ' ', ',' or tabs
-pub fn org_set_tags(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: Option<&OrgTodoConfig>, tags: &[u8]) -> bool {
+pub fn org_set_tags(lines: &mut Lines, pos: &mut OrgPos, h: i32, cfg: Option<&OrgTodoConfig>, tags: &[u8]) -> bool {
     let Some(mut hd) = heading_parse(ln(lines, h), cfg) else {
         return false;
     };
@@ -1272,12 +1287,12 @@ fn open_clock(line: &[u8]) -> Option<Vec<u8>> {
     is_blank(&p[e + 1..]).then(|| p[..=e].to_vec())
 }
 
-fn clock_running(lines: &[Vec<u8>]) -> c_int {
+fn clock_running(lines: &[Vec<u8>]) -> i32 {
     (0..n_lines(lines)).find(|&i| open_clock(ln(lines, i)).is_some()).unwrap_or(-1)
 }
 
 /// The line of the running clock, -1 if none
-pub fn org_clock_running(lines: &[Vec<u8>]) -> c_int {
+pub fn org_clock_running(lines: &[Vec<u8>]) -> i32 {
     clock_running(lines)
 }
 
@@ -1288,7 +1303,7 @@ pub fn org_clock_out(lines: &mut Lines, _pos: &mut OrgPos, now: &Now, msg: &mut 
         set_msg(msg, b"No running clock");
         return false;
     };
-    let Some(start) = ts_parse(&start_text).filter(|s| s.has_time != 0) else {
+    let Some(start) = ts_parse(&start_text).filter(|s| s.has_time) else {
         set_msg(msg, b"Invalid clock line");
         return false;
     };
@@ -1296,7 +1311,7 @@ pub fn org_clock_out(lines: &mut Lines, _pos: &mut OrgPos, now: &Now, msg: &mut 
     let minutes = org_timestamp_minutes_between(&start, &end).max(0);
     let end_text = ts_format(&end);
     let l = ln(lines, r);
-    let (hours, mins) = ((minutes / 60) as c_int, (minutes % 60) as c_int);
+    let (hours, mins) = ((minutes / 60) as i32, (minutes % 60) as i32);
     let text = [
         &l[..indent_bytes(l)],
         b"CLOCK: ",
@@ -1312,7 +1327,7 @@ pub fn org_clock_out(lines: &mut Lines, _pos: &mut OrgPos, now: &Now, msg: &mut 
 }
 
 /// Start a clock on heading h at now (the running one stopped first)
-pub fn org_clock_in(lines: &mut Lines, pos: &mut OrgPos, h: c_int, now: &Now, msg: &mut Option<Vec<u8>>) -> bool {
+pub fn org_clock_in(lines: &mut Lines, pos: &mut OrgPos, h: i32, now: &Now, msg: &mut Option<Vec<u8>>) -> bool {
     if heading_level(ln(lines, h)) == 0 {
         return false;
     }
@@ -1346,7 +1361,7 @@ pub fn org_clock_in(lines: &mut Lines, pos: &mut OrgPos, h: c_int, now: &Now, ms
 
 // --- Links ---
 
-fn link_at(line: &[u8], col: c_int) -> Option<Vec<u8>> {
+fn link_at(line: &[u8], col: i32) -> Option<Vec<u8>> {
     let col = col as i64;
     let mut from = 0;
     while let Some(p) = find(&line[from..], b"[[").map(|i| from + i) {
@@ -1374,7 +1389,7 @@ fn link_at(line: &[u8], col: c_int) -> Option<Vec<u8>> {
 }
 
 /// The target of the link at byte col of line, None if none
-pub fn org_link_at(line: &[u8], col: c_int) -> Option<Vec<u8>> {
+pub fn org_link_at(line: &[u8], col: i32) -> Option<Vec<u8>> {
     link_at(line, col)
 }
 
@@ -1388,7 +1403,7 @@ pub fn org_link_format(target: &[u8], desc: Option<&[u8]>) -> Vec<u8> {
 
 /// The line an internal link target leads to ("*Title", "#custom-id",
 /// "<<target>>" or #+NAME), -1 if none
-pub fn org_link_find_internal(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, target: &[u8]) -> c_int {
+pub fn org_link_find_internal(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, target: &[u8]) -> i32 {
     if target.is_empty() {
         return -1;
     }

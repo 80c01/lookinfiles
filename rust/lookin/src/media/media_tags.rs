@@ -812,7 +812,7 @@ pub fn media_tags_technical_line(t: &MediaTags) -> Vec<u8> {
             s.extend_from_slice(format!("{} kHz", t.sample_rate / 1000).as_bytes());
         } else {
             // %.1f as printf writes it (the locale's decimal separator)
-            let text = glib::printf(c"%.1f kHz", &[glib::Arg::F(t.sample_rate as f64 / 1000.0)]);
+            let text = glib::printf("%.1f kHz", &[glib::Arg::F(t.sample_rate as f64 / 1000.0)]);
             s.extend_from_slice(&text);
         }
     }

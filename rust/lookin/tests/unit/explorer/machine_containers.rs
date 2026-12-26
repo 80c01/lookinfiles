@@ -18,10 +18,13 @@ use crate::support::display::no_display;
 use crate::support::gui::markup_text;
 use crate::support::{setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
+use lookin::core::containers::ContainerAction;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_containers::{
@@ -33,7 +36,6 @@ use lookin::explorer::machine_containers::{
 use lookin::explorer::remote_store::{add_machine, MachineRef, RemoteMachine};
 use lookin::explorer::tree_nav::tree_nav_tree;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
@@ -55,13 +57,11 @@ pub const SUITE: Suite = Suite {
 
 const HOST: &str = "mctest-host";
 // SidebarView of app_types.rs
-use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 // RowObj types of explorer/local_machine.rs and explorer/machine_containers.rs
 const LOCAL_MACHINE_ROW: &str = "local_machine";
 const CONTAINERS_ROW: &str = "containers";
 // core/containers.rs
 const CONTAINERS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.CreatedAt}}|{{.Ports}}";
-use lookin::core::containers::{CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -210,7 +210,7 @@ fn setup() {
         calls_clear();
         let app = app_new();
         APP.set(Some(app));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
         let mut m = RemoteMachine::new();
         m.set_id(Some(b"rem_r"));
         m.set_name(Some(b"Server"));
@@ -241,7 +241,7 @@ fn setup() {
     machine_containers_forget(None);
     machine_containers_set_expanded(true);
     tree().root().remove_children();
-    app().sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app().sidebar_view.set(SidebarView::Remote);
     notice_clear(app());
     spin(50);
     calls_clear();
@@ -397,7 +397,7 @@ fn disconnected_meanwhile() {
                                         // Asked again when expanded: listed then
     assert!(!toggled(&find_row(LOCAL_MACHINE_ROW, None, 0), true));
     assert!(!toggled(&find_row("remote", Some("rem_r"), 0), true));
-    app().sidebar_view.set(SIDEBAR_VIEW_FILES); // not shown: no redraw
+    app().sidebar_view.set(SidebarView::Files); // not shown: no redraw
     settle(600);
     assert_eq!(calls(), "");
     assert_eq!(rebuild(true), ROWS);
@@ -439,7 +439,7 @@ fn call(f: fn(App)) {
     f(app());
 }
 
-fn action(a: c_int) {
+fn action(a: ContainerAction) {
     machine_containers_action_selected(app(), a);
 }
 
@@ -525,8 +525,8 @@ fn selection_and_keys() {
     // The local running container: a terminal in it
     assert!(select(&find_row("container", Some("a1"), 0)));
     let (c, engine, machine) = machine_containers_selected(app()).expect("container");
-    assert_eq!(c.name.to_str().ok(), Some("web"));
-    assert_eq!(engine.to_str().ok(), Some("Docker"));
+    assert_eq!(c.name, "web");
+    assert_eq!(engine, "Docker");
     assert!(machine.is_none());
     call(machine_containers_activate_selected);
     call(machine_containers_terminal_selected);
@@ -551,14 +551,14 @@ fn selection_and_keys() {
     // Restarted; a failure as notice
     rebuild(true);
     assert!(select(&find_row("container", Some("a1"), 0)));
-    action(CONTAINER_RESTART);
+    action(ContainerAction::Restart);
     settle(600);
     assert_eq!(notice(app()).as_deref(), Some("web restarted"));
     put("local", "docker.act", Some("Error response from daemon: No such container: a1\n"));
     put("local", "docker.act.status", Some("1"));
     rebuild(true);
     assert!(select(&find_row("container", Some("a1"), 0)));
-    action(CONTAINER_START);
+    action(ContainerAction::Start);
     assert_eq!(notice(app()).as_deref(), Some("Starting web…"));
     settle(600);
     assert_eq!(notice(app()).as_deref(), Some("web: Error response from daemon: No such container: a1"));
@@ -578,7 +578,7 @@ fn selection_and_keys() {
     take_log("remote");
     assert!(select(&find_row("container", Some("a1"), 1)));
     let (c, _, machine) = machine_containers_selected(app()).expect("container");
-    assert_eq!(c.name.to_str().ok(), Some("web"));
+    assert_eq!(c.name, "web");
     assert_eq!(machine.as_deref(), Some(&b"Server"[..]));
     assert!(selected_machine_row() == Some(find_row("remote", Some("rem_r"), 0)));
     calls_clear();
@@ -593,7 +593,7 @@ fn selection_and_keys() {
         );
     }
     // Its action runs there
-    action(CONTAINER_STOP);
+    action(ContainerAction::Stop);
     settle(800);
     assert!(take_log("remote").starts_with("docker stop a1\n"));
     assert_eq!(notice(app()).as_deref(), Some("web stopped"));
@@ -602,7 +602,7 @@ fn selection_and_keys() {
     calls_clear();
     notice_clear(app());
     call(machine_containers_terminal_selected);
-    action(CONTAINER_START);
+    action(ContainerAction::Start);
     assert_eq!(calls(), "");
     assert_eq!(notice(app()), None);
     set_connected(true);

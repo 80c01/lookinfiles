@@ -3,22 +3,20 @@
 #![forbid(unsafe_code)]
 
 use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
-use crate::glib::{self, cstring};
+use crate::glib::{self};
+use crate::latex::latex_root::LatexEngine;
 use crate::latex::latex_root::{
     latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic,
 };
 use crate::tasks::task_def::TaskDef;
-use std::ffi::{c_int, CStr, CString};
 
 /// Candidate main documents read at most, and their size
 const ROOT_CANDIDATES: usize = 64;
 const ROOT_MAX_BYTES: u64 = 1024 * 1024;
 // GFileTest
-const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
-const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
+const FILE_TEST_IS_REGULAR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as i32;
+const FILE_TEST_EXISTS: i32 = gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32;
 // LatexEngine
-const ENGINE_XELATEX: c_int = 1;
-const ENGINE_LUALATEX: c_int = 2;
 
 /// The text of path up to its first NUL (vfs: a remote machine's over SFTP)
 fn read_text(path: &[u8]) -> Option<Vec<u8>> {
@@ -30,9 +28,9 @@ fn read_text(path: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// g_find_program_in_path() of program, as a C string
-fn find_program(program: &CStr) -> Option<CString> {
-    let path = gtk4::glib::find_program_in_path(program.to_str().ok()?)?;
-    Some(cstring(&glib::path_bytes(&path)))
+fn find_program(program: &str) -> Option<Vec<u8>> {
+    let path = gtk4::glib::find_program_in_path(program)?;
+    Some(glib::path_bytes(&path).into_owned())
 }
 
 /// The .tex files of dir, sorted
@@ -134,61 +132,62 @@ pub fn task_latex_output(root: &[u8], ext: &[u8]) -> Vec<u8> {
 }
 
 /// Add the task argv (the name of root last)
-fn add_task(tasks: &mut Vec<TaskDef>, dir: &CStr, name: &CStr, argv: &[&CStr], root: Option<&CStr>) {
-    let v: Vec<&[u8]> = argv.iter().chain([&name]).map(|a| a.to_bytes()).collect();
-    let program = glib::basename(argv[0].to_bytes());
+fn add_task(tasks: &mut Vec<TaskDef>, dir: &[u8], name: &[u8], argv: &[&[u8]], root: Option<&[u8]>) {
+    let v: Vec<&[u8]> = argv.iter().copied().chain([name]).collect();
+    let program = glib::basename(argv[0]);
     let label = if root.is_none() {
         // latexmk -C main.tex
-        [program, b" ", argv[1].to_bytes(), b" ", name.to_bytes()].concat()
+        [program, b" ", argv[1], b" ", name].concat()
     } else {
-        [program, b" ", name.to_bytes()].concat()
+        [program, b" ", name].concat()
     };
-    let mut def = TaskDef::new(&label, &v, dir.to_bytes());
-    def.tex_root = root.map(CStr::to_owned);
+    let mut def = TaskDef::new(&label, &v, dir);
+    def.tex_root = root.map(<[u8]>::to_vec);
     tasks.push(def);
 }
 
 /// The tasks compiling the main document root (None: none): with latexmk,
 /// else Tectonic, else the engine of the document
-pub fn task_latex_tasks(root: Option<&CStr>) -> Vec<TaskDef> {
+pub fn task_latex_tasks(root: Option<&[u8]>) -> Vec<TaskDef> {
     let mut tasks = Vec::new();
     let Some(root_c) = root else { return tasks };
     latex_tasks(&mut tasks, root_c);
     tasks
 }
 
-fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &CStr) {
-    let root = root_c.to_bytes();
-    let dir = cstring(&glib::dirname(root));
-    let name = cstring(glib::basename(root));
+fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &[u8]) {
+    let root = &root_c;
+    let dir = glib::dirname(root);
+    let name = glib::basename(root).to_vec();
     let text = read_text(root);
     let engine = latex_root_engine(text.as_deref().unwrap_or_default());
     // On a remote machine latexmk is run there (TeX Live has it)
     let remote = vfs_is_remote(root);
-    let latexmk = if remote { Some(c"latexmk".to_owned()) } else { find_program(c"latexmk") };
-    let tectonic = if latexmk.is_none() { find_program(c"tectonic") } else { None };
+    let latexmk = if remote { Some(b"latexmk".to_vec()) } else { find_program("latexmk") };
+    let tectonic = if latexmk.is_none() { find_program("tectonic") } else { None };
     let engine_name = latex_root_engine_name(engine);
     let tex = if latexmk.is_none() && tectonic.is_none() { find_program(engine_name) } else { None };
-    let (interaction, file_line, synctex) = (c"-interaction=nonstopmode", c"-file-line-error", c"-synctex=1");
+    let (interaction, file_line, synctex): (&[u8], &[u8], &[u8]) =
+        (b"-interaction=nonstopmode", b"-file-line-error", b"-synctex=1");
     if let Some(latexmk) = latexmk {
-        let base = cstring(glib::basename(latexmk.to_bytes()));
-        let mut argv: Vec<&CStr> = vec![&base];
+        let base = glib::basename(&latexmk).to_vec();
+        let mut argv: Vec<&[u8]> = vec![&base];
         // A latexmkrc of the project chooses the engine itself
-        let rc = glib::build_filename(dir.to_bytes(), b"latexmkrc");
-        let dot_rc = glib::build_filename(dir.to_bytes(), b".latexmkrc");
+        let rc = glib::build_filename(&dir, b"latexmkrc");
+        let dot_rc = glib::build_filename(&dir, b".latexmkrc");
         if !vfs_file_test(&rc, FILE_TEST_EXISTS) && !vfs_file_test(&dot_rc, FILE_TEST_EXISTS) {
             argv.push(match engine {
-                ENGINE_XELATEX => c"-pdfxe",
-                ENGINE_LUALATEX => c"-pdflua",
-                _ => c"-pdf",
+                LatexEngine::XeLatex => b"-pdfxe",
+                LatexEngine::LuaLatex => b"-pdflua",
+                _ => b"-pdf",
             });
         }
         argv.extend([interaction, file_line, synctex]);
         add_task(tasks, &dir, &name, &argv, Some(root_c));
-        add_task(tasks, &dir, &name, &[&base, c"-C"], None);
+        add_task(tasks, &dir, &name, &[&base, b"-C"], None);
     } else if tectonic.is_some() {
-        add_task(tasks, &dir, &name, &[c"tectonic", c"--keep-logs", c"--synctex"], Some(root_c));
+        add_task(tasks, &dir, &name, &[b"tectonic", b"--keep-logs", b"--synctex"], Some(root_c));
     } else if tex.is_some() {
-        add_task(tasks, &dir, &name, &[engine_name, interaction, file_line, synctex], Some(root_c));
+        add_task(tasks, &dir, &name, &[engine_name.as_bytes(), interaction, file_line, synctex], Some(root_c));
     }
 }

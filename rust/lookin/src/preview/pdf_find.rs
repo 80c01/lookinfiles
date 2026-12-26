@@ -8,7 +8,7 @@
 
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
-use crate::explorer::nav_keys::NAV_STYLE_EMACS;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::tr;
 use crate::preview::pdf_pages::{Follower, Pages};
 use crate::preview::pdf_select::{select_range, Place};
@@ -16,7 +16,6 @@ use crate::preview::pdf_text::{find_all, fold, PageText};
 use crate::search::search::{search_pages_report, search_set_pages, PagesSearch, SearchResult};
 use crate::widgets::panels::nav_style;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 /// Pages whose text is asked for at once
@@ -153,7 +152,7 @@ impl Find {
         self.paint_all();
         search_pages_report(self.app, SearchResult::Failed, 0, 0);
         if (0..n).all(|i| pages.folded(i).is_some_and(|f| f.iter().all(|&c| c == ' ' as u32))) {
-            notice(self.app, Some(tr("This document has no text to search (scanned pages?)").to_bytes()), false);
+            notice(self.app, Some(tr("This document has no text to search (scanned pages?)").as_bytes()), false);
         }
     }
 
@@ -164,7 +163,7 @@ impl Find {
             s.looking = None;
             s.at = Some(at);
             s.reveal = Some(at);
-            s.counting = (nav_style(self.app) == NAV_STYLE_EMACS).then_some(result);
+            s.counting = (nav_style(self.app) == NavStyle::Emacs).then_some(result);
             (s.marked, s.needle.len())
         };
         if marked {
@@ -217,7 +216,7 @@ impl Find {
             }
             total += found.len();
         }
-        search_pages_report(self.app, result, index as c_int, total as c_int);
+        search_pages_report(self.app, result, index as i32, total as i32);
     }
 }
 

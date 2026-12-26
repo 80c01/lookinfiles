@@ -4,20 +4,21 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
+use crate::core::app_slots::PageList;
 use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_notebooks::page_set_file;
 use crate::editor::file_save::file_save_text;
-use crate::gettext::tr_static_cstr;
-use crate::glib::Gboolean;
+use crate::gettext::tr;
+use crate::gettext::tr_static;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
 use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -26,12 +27,8 @@ const SAVE_DELAY_MS: u64 = 1000;
 // AppResponse (dialog.h)
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK};
 
-fn tr_text(msgid: &'static str) -> String {
-    tr_static_cstr(msgid).to_string_lossy().into_owned()
-}
-
 /// The translated format with its one %s replaced by s
-fn printf_s(format: &std::ffi::CStr, s: &str) -> String {
+fn printf_s(format: &str, s: &str) -> String {
     String::from_utf8_lossy(&crate::glib::printf_s(format, s.as_bytes())).into_owned()
 }
 
@@ -48,27 +45,27 @@ pub(crate) fn path_display(app: App, path: &str) -> String {
 /// Write the changes now (a notebook without a file: only says so)
 pub fn ipynb_tab_save_now(t: &IpynbTab) {
     t.save_source.remove();
-    if t.dirty.get() == 0 {
+    if !t.dirty.get() {
         return;
     }
     let Some(path) = t.path.string() else {
-        if t.closed.get() == 0 {
-            t.set_status(&tr_text("Not saved yet (Ctrl+S to choose a file)"), false);
+        if !t.closed.get() {
+            t.set_status(&tr("Not saved yet (Ctrl+S to choose a file)"), false);
         }
         return;
     };
     match file_save_text(path.as_bytes(), &doc_json(t)) {
         Err(e) => {
-            let msg = printf_s(tr_static_cstr("Not saved: %s"), e.message());
-            if t.closed.get() == 0 {
+            let msg = printf_s(tr_static("Not saved: %s"), e.message());
+            if !t.closed.get() {
                 t.set_status(&msg, true);
             }
             glib::g_log!(glib::LogLevel::Warning, "{}: {}", path, msg);
         }
         Ok(()) => {
-            t.dirty.set(0);
-            if t.closed.get() == 0 {
-                t.set_status(&tr_text("Saved"), false);
+            t.dirty.set(false);
+            if !t.closed.get() {
+                t.set_status(&tr("Saved"), false);
             }
         }
     }
@@ -76,8 +73,8 @@ pub fn ipynb_tab_save_now(t: &IpynbTab) {
 
 /// The notebook changed: saved shortly
 pub fn ipynb_tab_mark_changed(t: &IpynbTab) {
-    t.dirty.set(1);
-    t.set_status(&tr_text("Modified"), false);
+    t.dirty.set(true);
+    t.set_status(&tr("Modified"), false);
     let weak = t.weak();
     t.save_source.set(glib::timeout_add_local_once(Duration::from_millis(SAVE_DELAY_MS), move || {
         if let Some(t) = weak.upgrade() {
@@ -116,7 +113,7 @@ pub fn dialog_body(dlg: &AppDialog) -> gtk4::Box {
 struct Dialog(AppDialog);
 
 impl Dialog {
-    fn new(t: &IpynbTab, title: &str, buttons: &[(&str, c_int)], default: c_int) -> Dialog {
+    fn new(t: &IpynbTab, title: &str, buttons: &[(&str, i32)], default: i32) -> Dialog {
         let window = t.app().window.get();
         let dlg = AppDialog::new(Some(title), window.as_ref());
         for &(label, response) in buttons {
@@ -132,7 +129,7 @@ impl Dialog {
     }
 
     /// Shown until a response, focus (else the button of response) focused
-    fn run(&self, focus: Option<&gtk4::Widget>, button: c_int) -> c_int {
+    fn run(&self, focus: Option<&gtk4::Widget>, button: i32) -> i32 {
         let focus = focus.cloned().or_else(|| self.0.widget_for_response(button));
         self.0.run(focus.as_ref())
     }
@@ -175,14 +172,11 @@ fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
 fn confirm_replace(t: &IpynbTab, path: &str) -> bool {
     let dlg = Dialog::new(
         t,
-        &tr_text("Replace File"),
-        &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Replace"), APP_RESPONSE_OK)],
+        &tr("Replace File"),
+        &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Replace"), APP_RESPONSE_OK)],
         APP_RESPONSE_CANCEL,
     );
-    dialog_label(
-        &dlg.body(),
-        &printf_s(tr_static_cstr("%s already exists. Replace it?"), &path_display(t.app(), path)),
-    );
+    dialog_label(&dlg.body(), &printf_s(tr_static("%s already exists. Replace it?"), &path_display(t.app(), path)));
     dlg.run(None, APP_RESPONSE_CANCEL) == APP_RESPONSE_OK
 }
 
@@ -214,7 +208,7 @@ fn set_path(t: &IpynbTab, path: &str) {
 /// Ask for a file name and write the notebook there; the tab edits that file
 /// from then on. False when cancelled.
 pub fn ipynb_save_as(t: &IpynbTab) -> bool {
-    if t.closed.get() != 0 {
+    if t.closed.get() {
         return false;
     }
     let local = std::path::Path::new(&t.dir.string().unwrap_or_default())
@@ -226,12 +220,12 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
     loop {
         let dlg = Dialog::new(
             t,
-            &tr_text("Save Notebook"),
-            &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Save"), APP_RESPONSE_OK)],
+            &tr("Save Notebook"),
+            &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Save"), APP_RESPONSE_OK)],
             APP_RESPONSE_OK,
         );
         let bx = dlg.body();
-        dialog_label(&bx, &tr_text("File name (from the notebook's folder):"));
+        dialog_label(&bx, &tr("File name (from the notebook's folder):"));
         let entry = gtk4::Entry::new();
         entry.set_text(&text);
         entry.set_activates_default(true);
@@ -243,35 +237,35 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
         let response = dlg.run(Some(entry.upcast_ref()), APP_RESPONSE_OK);
         text = entry.text().to_string();
         drop(dlg);
-        if response != APP_RESPONSE_OK || t.closed.get() != 0 {
+        if response != APP_RESPONSE_OK || t.closed.get() {
             return false;
         }
 
         let typed = typed_path(t, &text);
         let Ok(path) = typed else {
-            problem = Some(tr_text("Only the folder opened on the remote machine can be used."));
+            problem = Some(tr("Only the folder opened on the remote machine can be used."));
             continue;
         };
         let Some(path) = path else {
-            problem = Some(tr_text("Type a file name."));
+            problem = Some(tr("Type a file name."));
             continue;
         };
         let shown = path_display(t.app(), &path);
         let open = ipynb_tab_find_path(t.app(), path.as_bytes());
         if open.is_some_and(|o| !std::ptr::eq(Rc::as_ptr(&o), t)) {
-            problem = Some(printf_s(tr_static_cstr("%s is open in another tab."), &shown));
-        } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as c_int) {
-            problem = Some(printf_s(tr_static_cstr("%s is a folder."), &shown));
-        } else if !vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_EXISTS as c_int) || confirm_replace(t, &path) {
+            problem = Some(printf_s(tr_static("%s is open in another tab."), &shown));
+        } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as i32) {
+            problem = Some(printf_s(tr_static("%s is a folder."), &shown));
+        } else if !vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_EXISTS as i32) || confirm_replace(t, &path) {
             match file_save_text(path.as_bytes(), &doc_json(t)) {
                 Ok(()) => {
                     set_path(t, &path);
-                    t.dirty.set(0);
-                    t.set_status(&tr_text("Saved"), false);
-                    app_emit(t.app(), APP_EVENT_FILES_CHANGED);
+                    t.dirty.set(false);
+                    t.set_status(&tr("Saved"), false);
+                    app_emit(t.app(), AppEvent::FilesChanged);
                     return true;
                 }
-                Err(e) => problem = Some(printf_s(tr_static_cstr("Not saved: %s"), e.message())),
+                Err(e) => problem = Some(printf_s(tr_static("Not saved: %s"), e.message())),
             }
         }
         // problem None: not replaced, asked again
@@ -281,26 +275,23 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
 /// Before closing: a notebook without a file and with changes asks to save
 /// them (Save As), drop them, or stay open (false)
 pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
-    if t.closed.get() != 0 || !t.path.is_none() || t.dirty.get() == 0 {
+    if t.closed.get() || !t.path.is_none() || !t.dirty.get() {
         return true;
     }
     let dlg = Dialog::new(
         t,
-        &tr_text("Unsaved Notebook"),
+        &tr("Unsaved Notebook"),
         &[
-            (&tr_text("_Cancel"), APP_RESPONSE_CANCEL),
-            (&tr_text("Close _Without Saving"), APP_RESPONSE_NO),
-            (&tr_text("_Save…"), APP_RESPONSE_OK),
+            (&tr("_Cancel"), APP_RESPONSE_CANCEL),
+            (&tr("Close _Without Saving"), APP_RESPONSE_NO),
+            (&tr("_Save…"), APP_RESPONSE_OK),
         ],
         // Destructive choice: Enter keeps the notebook
         APP_RESPONSE_CANCEL,
     );
     dialog_label(
         &dlg.body(),
-        &printf_s(
-            tr_static_cstr("%s has never been saved. Save it before closing?"),
-            &t.name.string().unwrap_or_default(),
-        ),
+        &printf_s(tr_static("%s has never been saved. Save it before closing?"), &t.name.string().unwrap_or_default()),
     );
     let response = dlg.run(None, APP_RESPONSE_CANCEL);
     drop(dlg);
@@ -310,18 +301,18 @@ pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
     if response != APP_RESPONSE_NO {
         return false;
     }
-    t.dirty.set(0); // given up
+    t.dirty.set(false); // given up
     true
 }
 
 /// Whether the app may quit: every notebook without a file asked first
-pub fn ipynb_tab_confirm_quit(app: App) -> Gboolean {
-    for page in app.ipynb_pages.snapshot() {
+pub fn ipynb_tab_confirm_quit(ipynb_pages: &PageList<gtk4::Widget>) -> bool {
+    for page in ipynb_pages.snapshot() {
         if let Some(t) = tab_of_widget(&page) {
             if !ipynb_save_may_close(&t) {
-                return 0;
+                return false;
             }
         }
     }
-    1
+    true
 }

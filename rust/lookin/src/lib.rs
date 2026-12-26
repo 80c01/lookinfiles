@@ -23,6 +23,7 @@ pub mod app {
 /// The benchmark and report programs (rust/lookin/examples)
 pub mod tools {
     pub mod bench_tool;
+    pub mod fuzz_tool;
     pub mod preview_tool;
 }
 
@@ -137,6 +138,8 @@ pub mod core {
     pub mod line_diff;
     pub mod memory_trim;
     pub mod module_path;
+    pub mod nav_keys;
+    pub mod parse_error;
     pub mod path_copy;
     pub mod path_globs;
     pub mod path_kind;
@@ -178,6 +181,7 @@ pub mod core {
     pub mod vfs;
     pub mod vfs_cache;
     pub mod vfs_watch;
+    pub mod view_modes;
     pub mod wsl_distros;
     pub mod xml_text;
 }
@@ -531,7 +535,6 @@ pub mod explorer {
     pub mod machine_disks;
     pub mod machine_wsl;
     pub mod nav_history;
-    pub mod nav_keys;
     pub mod remote;
     pub mod remote_menu;
     pub mod remote_mounts;
@@ -632,6 +635,7 @@ pub mod vim {
     pub mod vim_engine_state;
     pub mod vim_engine_surround;
     pub mod vim_engine_visual;
+    pub mod vim_error;
     pub mod vim_ex;
     pub mod vim_expr;
     pub mod vim_host;

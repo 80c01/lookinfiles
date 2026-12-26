@@ -8,7 +8,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::games::game_rand::game_rand;
 use crate::gtk_glue::set_rust_data;
@@ -23,7 +24,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const SPACE_WIDTH: f32 = 640.0;
@@ -411,11 +411,11 @@ fn space_tick(tab: &SpaceTab) {
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     (r, g, b)
 }
 
-fn space_draw_func(g: &SpaceGame, cr: &cairo::Context, width: c_int, height: c_int) {
+fn space_draw_func(g: &SpaceGame, cr: &cairo::Context, width: i32, height: i32) {
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();
@@ -529,7 +529,7 @@ fn on_space_key_press(tab: &SpaceTab, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app, AppEvent::CloseTab);
         return Stop;
     }
 

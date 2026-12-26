@@ -8,32 +8,25 @@
 use crate::code::code_outline_tree::{code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::{code_scan_supported, code_scan_text};
 use crate::code::code_symbol::code_lang_detect;
+use crate::code::code_symbol::CodeLang;
 use crate::core::app_types::App;
 use crate::preview::preview_tagbar::preview_tagbar_set_outline;
 use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 /// The symbols of text (lang), at their lines moved by first_line, sorted;
 /// None when the preview was cancelled before the scan
-fn scan(text: &[u8], lang: c_int, first_line: c_int, cancel: &gio::Cancellable) -> Option<Vec<CodeOutlineEntry>> {
+fn scan(text: &[u8], lang: CodeLang, first_line: i32, cancel: &gio::Cancellable) -> Option<Vec<CodeOutlineEntry>> {
     if cancel.is_cancelled() {
         return None;
     }
     let syms = code_scan_text(text, lang, None);
     let mut entries = Vec::new();
     for s in syms.iter().take_while(|_| !cancel.is_cancelled()) {
-        let detail = s.signature.as_ref().map(|c| c.to_string_lossy());
-        let mut e = CodeOutlineEntry::new(
-            &s.name.to_string_lossy(),
-            detail.as_deref(),
-            None,
-            s.kind,
-            s.line + first_line,
-            s.column,
-        );
+        let detail = s.signature.as_deref();
+        let mut e = CodeOutlineEntry::new(s.name.as_str(), detail, None, s.kind, s.line + first_line, s.column);
         e.declaration = s.declaration;
         entries.push(e);
     }
@@ -43,7 +36,7 @@ fn scan(text: &[u8], lang: c_int, first_line: c_int, cancel: &gio::Cancellable) 
 
 /// Scan text (the preview of name, its first line first_line) for symbols,
 /// listed by the tag bar while the preview's cancellable is the same
-pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_line: c_int) {
+pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_line: i32) {
     let Some(text) = text else { return };
     let Some(owner) = app.preview_cancellable.get() else { return };
     let lang = code_lang_detect(name, Some(text));

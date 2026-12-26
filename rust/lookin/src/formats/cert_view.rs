@@ -2,19 +2,16 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{self as pd, DocWriter};
+use crate::preview::preview_doc::DocWriter;
+use crate::preview::preview_doc::PreviewStyle;
 use gtk4::gio::{self, prelude::InetAddressExt};
 use gtk4::glib::ChecksumType;
-use std::ffi::{c_int, c_uint, CStr, CString};
 
 /// Most certificates described in detail (a CA bundle has 140)
 const MAX_DETAILED: u32 = 20;
-const STYLE_BOLD: c_int = pd::STYLE_BOLD;
-const STYLE_ERROR: c_int = pd::STYLE_ERROR;
-const STYLE_WARNING: c_int = pd::STYLE_WARNING;
-const STYLE_SUCCESS: c_int = pd::STYLE_SUCCESS;
 
 const TAG_BOOLEAN: u32 = 0x01;
 const TAG_INTEGER: u32 = 0x02;
@@ -35,21 +32,21 @@ pub struct X509Info {
     pub issuer: Vec<u8>,
     /// "0A:FF..."
     pub serial: Vec<u8>,
-    /// Unix times, -1 when unknown
-    pub not_before: i64,
-    pub not_after: i64,
+    /// Unix times, None when unknown
+    pub not_before: Option<i64>,
+    pub not_after: Option<i64>,
     /// "RSA 2048 bits", "EC P-256"...
     pub key: Vec<u8>,
     pub signature: Vec<u8>,
     /// "DNS:x", "IP:192.0.2.1"...
     pub alt_names: Vec<Vec<u8>>,
     /// 1 for a CA, 0 if not, -1 when not said
-    pub is_ca: c_int,
+    pub is_ca: i32,
     pub key_usage: Option<Vec<u8>>,
     pub ext_key_usage: Option<Vec<u8>>,
     pub sha256: Vec<u8>,
     pub sha1: Vec<u8>,
-    pub version: c_uint,
+    pub version: u32,
 }
 
 // --- DER reading ---
@@ -157,7 +154,7 @@ fn der_string(tag: u32, v: Der) -> Vec<u8> {
     }
     if tag == 0x14 {
         // T61String: treated as Latin-1
-        if let Some(s) = glib::convert(v.0, c"UTF-8", c"ISO-8859-1") {
+        if let Some(s) = glib::convert(v.0, "UTF-8", "ISO-8859-1") {
             return s;
         }
     }
@@ -206,19 +203,19 @@ fn parse_name(mut name: Der) -> (Vec<u8>, Option<Vec<u8>>) {
     (parts.join(&b", "[..]), cn)
 }
 
-fn parse_time(tag: u32, t: Der) -> i64 {
+fn parse_time(tag: u32, t: Der) -> Option<i64> {
     if t.0.len() >= 32 {
-        return -1;
+        return None;
     }
     let widths: &[usize] = match tag {
         TAG_UTC_TIME => &[2, 2, 2, 2, 2, 2],
         TAG_GENERALIZED_TIME => &[4, 2, 2, 2, 2, 2],
-        _ => return -1,
+        _ => return None,
     };
     // sscanf(): the seconds stay 0 when missing
     let mut v = glib::scan_ints(t.0, widths);
     if v.len() < 5 {
-        return -1;
+        return None;
     }
     v.resize(6, 0);
     let mut year = v[0];
@@ -226,8 +223,8 @@ fn parse_time(tag: u32, t: Der) -> i64 {
         year += if year < 50 { 2000 } else { 1900 };
     }
     match gtk4::glib::DateTime::from_utc(year, v[1], v[2], v[3], v[4], v[5] as f64) {
-        Ok(dt) => dt.to_unix(),
-        Err(_) => -1,
+        Ok(dt) => Some(dt.to_unix()),
+        Err(_) => None,
     }
 }
 
@@ -323,7 +320,7 @@ fn parse_alt_names(names: &mut Vec<Vec<u8>>, mut value: Der) {
     }
 }
 
-fn key_usage_name(i: usize) -> CString {
+fn key_usage_name(i: usize) -> String {
     match i {
         0 => tr("Digital Signature"),
         1 => tr("Non Repudiation"),
@@ -359,7 +356,7 @@ fn parse_key_usage(mut value: Der) -> Option<Vec<u8>> {
     join_nonempty(names)
 }
 
-fn ext_key_usage_name(oid: &str) -> Option<CString> {
+fn ext_key_usage_name(oid: &str) -> Option<String> {
     Some(match oid {
         "1.3.6.1.5.5.7.3.1" => tr("TLS Web Server Authentication"),
         "1.3.6.1.5.5.7.3.2" => tr("TLS Web Client Authentication"),
@@ -377,7 +374,7 @@ fn parse_ext_key_usage(mut value: Der) -> Option<Vec<u8>> {
     let mut names = Vec::new();
     while let Some(oid) = seq.expect(TAG_OID) {
         let id = oid_string(oid);
-        names.push(ext_key_usage_name(&id).map_or(id.into_bytes(), CString::into_bytes));
+        names.push(ext_key_usage_name(&id).map_or(id.into_bytes(), String::into_bytes));
     }
     join_nonempty(names)
 }
@@ -392,7 +389,7 @@ fn parse_extensions(info: &mut X509Info, mut exts: Der) {
             "2.5.29.17" => parse_alt_names(&mut info.alt_names, value),
             "2.5.29.19" => {
                 let ca = value.expect(TAG_SEQUENCE).and_then(|mut bc| bc.expect(TAG_BOOLEAN));
-                info.is_ca = ca.is_some_and(|ca| ca.0.len() == 1 && ca.0[0] != 0) as c_int;
+                info.is_ca = ca.is_some_and(|ca| ca.0.len() == 1 && ca.0[0] != 0) as i32;
             }
             "2.5.29.15" => info.key_usage = parse_key_usage(value),
             "2.5.29.37" => info.ext_key_usage = parse_ext_key_usage(value),
@@ -413,7 +410,7 @@ pub fn x509_parse(der: &[u8]) -> Option<X509Info> {
     let mut cert = all.expect(TAG_SEQUENCE)?;
     let mut tbs = cert.expect(TAG_SEQUENCE)?;
     let sig_alg = cert.expect(TAG_SEQUENCE)?;
-    let mut info = X509Info { is_ca: -1, version: 1, not_before: -1, not_after: -1, ..Default::default() };
+    let mut info = X509Info { is_ca: -1, version: 1, ..Default::default() };
     if let Some(mut version) = tbs.expect(0xa0) {
         if let Some(v) = version.expect(TAG_INTEGER).filter(|v| v.0.len() == 1) {
             info.version = v.0[0] as u32 + 1;
@@ -498,51 +495,46 @@ fn pem_blocks(text: &[u8]) -> Vec<PemBlock> {
 
 // --- Display ---
 
-fn format_date(t: i64) -> Vec<u8> {
-    if t < 0 {
-        return b"unknown".to_vec();
-    }
+fn format_date(t: Option<i64>) -> Vec<u8> {
+    let Some(t) = t else { return b"unknown".to_vec() };
     let date = gtk4::glib::DateTime::from_unix_utc(t).ok().and_then(|dt| dt.format("%Y-%m-%d %H:%M UTC").ok());
     date.map(|d| d.as_bytes().to_vec()).unwrap_or_default()
 }
 
 /// A "label  value" line (nothing for none)
-fn field(doc: &mut DocWriter, label: &CStr, value: Option<&[u8]>) {
+fn field(doc: &mut DocWriter, label: &str, value: Option<&[u8]>) {
     if let Some(value) = value {
-        doc.field(label.to_bytes(), value);
+        doc.field(label.as_bytes(), value);
     }
 }
 
-fn field_styled(doc: &mut DocWriter, label: &CStr, value: &[u8], style: c_int) {
-    doc.field_styled(label.to_bytes(), value, style);
+fn field_styled(doc: &mut DocWriter, label: &str, value: &[u8], style: PreviewStyle) {
+    doc.field_styled(label.as_bytes(), value, style);
 }
 
 /// A format taking one int
-fn printf_d(format: &CStr, n: c_int) -> Vec<u8> {
+fn printf_d(format: &str, n: i32) -> Vec<u8> {
     glib::printf(format, &[glib::Arg::D(n)])
 }
 
 fn append_validity(doc: &mut DocWriter, info: &X509Info, now: i64) {
     field(doc, &tr("Valid from"), Some(&format_date(info.not_before)));
     field(doc, &tr("Valid until"), Some(&format_date(info.not_after)));
-    if info.not_after < 0 {
-        return;
-    }
-    let days = (info.not_after - now) / 86400;
-    let (status, style) = if info.not_before > now {
-        (tr("not valid yet").into_bytes(), STYLE_WARNING)
-    } else if info.not_after < now {
-        let ago = (now - info.not_after) / 86400;
+    let Some(not_after) = info.not_after else { return };
+    let days = (not_after - now) / 86400;
+    let (status, style) = if info.not_before.is_some_and(|t| t > now) {
+        (tr("not valid yet").into_bytes(), PreviewStyle::Warning)
+    } else if not_after < now {
+        let ago = (now - not_after) / 86400;
         let status = if ago == 0 {
             tr("expired today").into_bytes()
         } else {
-            printf_d(&ntr("expired %d day ago", "expired %d days ago", ago as u64), ago as c_int)
+            printf_d(&ntr("expired %d day ago", "expired %d days ago", ago as u64), ago as i32)
         };
-        (status, STYLE_ERROR)
+        (status, PreviewStyle::Error)
     } else {
-        let status =
-            printf_d(&ntr("valid, expires in %d day", "valid, expires in %d days", days as u64), days as c_int);
-        (status, if days < 30 { STYLE_WARNING } else { STYLE_SUCCESS })
+        let status = printf_d(&ntr("valid, expires in %d day", "valid, expires in %d days", days as u64), days as i32);
+        (status, if days < 30 { PreviewStyle::Warning } else { PreviewStyle::Success })
     };
     field_styled(doc, &tr("Status"), &status, style);
 }
@@ -551,7 +543,7 @@ fn append_certificate(doc: &mut DocWriter, info: &X509Info, now: i64) {
     // The strings were C strings
     let subject = glib::until_nul(&info.subject);
     let issuer = glib::until_nul(&info.issuer);
-    field_styled(doc, &tr("Subject"), subject, STYLE_BOLD);
+    field_styled(doc, &tr("Subject"), subject, PreviewStyle::Bold);
     let issuer = if subject == issuer { glib::printf_s(&tr("%s (self-signed)"), issuer) } else { issuer.to_vec() };
     field(doc, &tr("Issuer"), Some(&issuer));
     append_validity(doc, info, now);
@@ -606,7 +598,7 @@ fn append_request(doc: &mut DocWriter, der: &[u8]) {
     if let Some((subject, spki)) = parts {
         let name = parse_name(subject).0;
         let key = describe_key(spki);
-        field_styled(doc, &tr("Subject"), &name, STYLE_BOLD);
+        field_styled(doc, &tr("Subject"), &name, PreviewStyle::Bold);
         field(doc, &tr("Public key"), Some(&key));
     }
 }
@@ -621,7 +613,7 @@ fn is_certificate(label: &[u8]) -> bool {
 
 /// The certificates and keys of PEM or DER data, `now` (a Unix time)
 /// telling whether they are valid; or the error
-pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<(), Vec<u8>> {
+pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<(), ParseError> {
     let blocks = if data.len() > 1 && data[0] == 0x30 && (0x81..=0x84).contains(&data[1]) {
         // DER certificate (a SEQUENCE longer than 127 bytes)
         vec![PemBlock { label: b"CERTIFICATE".to_vec(), der: data.to_vec() }]
@@ -629,7 +621,7 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
         pem_blocks(data)
     };
     if blocks.is_empty() {
-        return Err(tr("no certificate or key found").into_bytes());
+        return Err(tr("no certificate or key found").into());
     }
 
     let n_certs = blocks.iter().filter(|b| is_certificate(&b.label)).count() as u32;
@@ -639,7 +631,7 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
         } else {
             tr("%u certificates\n")
         };
-        doc.append_styled(pd::STYLE_DIM, &glib::printf_u(&format, &[n_certs]));
+        doc.append_styled(PreviewStyle::Dim, &glib::printf_u(&format, &[n_certs]));
     }
 
     let mut cert_index = 0u32;
@@ -705,7 +697,7 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
         any = true;
     }
     if !any {
-        return Err(tr("not a valid X.509 certificate").into_bytes());
+        return Err(tr("not a valid X.509 certificate").into());
     }
     Ok(())
 }

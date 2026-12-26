@@ -8,11 +8,11 @@ use crate::support::gui::key_to;
 use crate::support::{setenv, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::games::game_belote::game_belote_create_tab;
 use lookin::games::game_rand::game_srand;
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -39,7 +39,7 @@ struct World {
 
 fn world_init() -> World {
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     game_srand(11);
     let page = game_belote_create_tab(app);
     page.set_size_request(800, 600);
@@ -63,7 +63,7 @@ fn world_free(w: World) {
     app_events_free(w.app);
 }
 
-fn press(w: &World, key: c_int, state: u32) -> bool {
+fn press(w: &World, key: i32, state: u32) -> bool {
     key_to(&w.keys, key, state)
 }
 

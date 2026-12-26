@@ -2,8 +2,9 @@
 
 use crate::support::Suite;
 use glib::DateTime;
+use lookin::core::file_types::FileFamily;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_query::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "deep_query",
@@ -21,12 +22,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DeepKind (search/deep_query.rs)
-const DEEP_KIND_ANY: c_int = 0;
-use lookin::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 // FileFamily (core/file_types.rs)
-const FILE_FAMILY_IMAGES: c_int = 1;
-const FILE_FAMILY_VIDEOS: c_int = 2;
 
 fn size(text: &str, v: &mut i64) -> bool {
     match deep_query_parse_size(text.as_bytes()) {
@@ -41,7 +37,7 @@ fn size(text: &str, v: &mut i64) -> bool {
 type Dt = DateTime;
 
 /// A UTC time
-fn utc(y: c_int, m: c_int, d: c_int, h: c_int, min: c_int) -> Dt {
+fn utc(y: i32, m: i32, d: i32, h: i32, min: i32) -> Dt {
     DateTime::new(&glib::TimeZone::utc(), y, m, d, h, min, 0.0).unwrap()
 }
 
@@ -210,8 +206,8 @@ fn extensions() {
 
 fn family() {
     let mut q = new_query();
-    assert_eq!(q.family, -1);
-    q.family = FILE_FAMILY_IMAGES;
+    assert_eq!(q.family, None);
+    q.family = Some(FileFamily::Images);
     assert!(m(&q, "IMG_0042.JPG", false, 0, 0));
     assert!(m(&q, "drawing.svg", false, 0, 0));
     assert!(!m(&q, "clip.mp4", false, 0, 0));
@@ -228,20 +224,20 @@ fn family() {
     assert!(why.is_some());
     assert!(DeepFilter::new(&q).is_none());
     clear(&mut q);
-    q.family = FILE_FAMILY_VIDEOS;
+    q.family = Some(FileFamily::Videos);
     assert!(m(&q, "clip.mkv", false, 0, 0));
     clear(&mut q);
 }
 
 fn kind_size_date() {
     let mut q = new_query();
-    q.kind = DEEP_KIND_FOLDERS;
+    q.kind = EntryFilter::Folders;
     assert!(m(&q, "src", true, 0, 0));
     assert!(!m(&q, "a.c", false, 0, 0));
-    q.kind = DEEP_KIND_FILES;
+    q.kind = EntryFilter::Files;
     assert!(!m(&q, "src", true, 0, 0));
     assert!(m(&q, "a.c", false, 0, 0));
-    q.kind = DEEP_KIND_ANY;
+    q.kind = EntryFilter::Any;
     // Sizes: inclusive, files only
     q.min_size = 100;
     q.max_size = 200;
@@ -308,7 +304,7 @@ fn check_case() {
     q.before = 0;
     q.content = dup("(");
     assert_eq!(check(&q), None); // literal
-    q.content_opts.regex = 1;
+    q.content_opts.regex = true;
     let why = check(&q);
     assert!(why.is_some());
     clear(&mut q);

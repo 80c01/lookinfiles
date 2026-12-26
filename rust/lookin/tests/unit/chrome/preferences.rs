@@ -15,18 +15,23 @@ use gtk4::prelude::*;
 use gtk4::{glib, Button, CheckButton, DropDown, Label, Orientation, SpinButton, Stack, TextView, Widget, Window};
 use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
+use lookin::core::countdown::TimerExpiry;
+use lookin::core::settings_store::EditorKeys;
+use lookin::core::settings_store::PanelRule;
+use lookin::core::settings_store::PlaceRule;
+use lookin::core::settings_store::SshChoice;
 use lookin::core::settings_store::*;
-use lookin::core::ssh_session::{ssh_session_transport, SSH_TRANSPORT_LIBSSH};
+use lookin::core::ssh_session::{ssh_session_transport, Transport};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::search::search::search_init;
 use lookin::widgets::dialog::{
     window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -52,10 +57,10 @@ thread_local! {
     /// What the next dialog run does: a function on the dialog, then a response
     static ACT: Cell<Option<Act>> = const { Cell::new(None) };
     /// The responses of the next dialogs, in turn
-    static ANSWERS: RefCell<Vec<c_int>> = const { RefCell::new(Vec::new()) };
+    static ANSWERS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
     static SHOWN_SECTION: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The window's width when Use the current size is clicked
-    static WIDTH_AT_CLICK: Cell<c_int> = const { Cell::new(0) };
+    static WIDTH_AT_CLICK: Cell<i32> = const { Cell::new(0) };
 }
 
 fn init() {
@@ -125,7 +130,7 @@ fn setup() {
     search_init(app);
     app.settings.set(Settings::default());
     let text = TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     app.buffer.set(Some(&text.buffer()));
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     bx.append(&topbar_new(
@@ -139,7 +144,7 @@ fn setup() {
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     win.present();
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     editor_set_open_hook(Some(open_hook));
     WORLD.set(Some((app, win)));
     glib::timeout_add_local(Duration::from_millis(10), || {
@@ -149,19 +154,18 @@ fn setup() {
 }
 
 fn modes() {
-    assert_eq!(preferences_editor_mode(SETTINGS_EDITOR_NOTEPAD), EDITOR_MODE_NOTEPAD);
-    assert_eq!(preferences_editor_mode(SETTINGS_EDITOR_VIM), EDITOR_MODE_VIM);
-    assert_eq!(preferences_editor_mode(SETTINGS_EDITOR_EMACS), EDITOR_MODE_EMACS);
-    assert_eq!(preferences_editor_mode(9), EDITOR_MODE_NOTEPAD);
+    assert_eq!(preferences_editor_mode(EditorKeys::Notepad), EditorMode::Notepad);
+    assert_eq!(preferences_editor_mode(EditorKeys::Vim), EditorMode::Vim);
+    assert_eq!(preferences_editor_mode(EditorKeys::Emacs), EditorMode::Emacs);
     let mut s = Settings::default();
     s.width = 1234;
-    s.minimap = 0;
+    s.minimap = false;
     let a = app_new();
     preferences_apply_startup(a, &s);
     assert_eq!(a.settings.get().width, 1234);
-    preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
-    assert_ne!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
-    preferences_apply_ssh(SETTINGS_SSH_AUTO);
+    preferences_apply_ssh(SshChoice::Openssh);
+    assert_ne!(ssh_session_transport(), Transport::Libssh);
+    preferences_apply_ssh(SshChoice::Auto);
 }
 
 // ---- the dialog ----------------------------------------------------------
@@ -202,13 +206,13 @@ fn check_clock_sensitivity(d: &AppDialog) {
     }
 }
 
-fn run2(section: Option<&str>, f: Option<Act>, response: c_int, then: c_int) {
+fn run2(section: Option<&str>, f: Option<Act>, response: i32, then: i32) {
     ACT.set(f);
     ANSWERS.set(if then != 0 { vec![response, then] } else { vec![response] });
     preferences_show(world().0, section);
 }
 
-fn run(section: Option<&str>, f: Option<Act>, response: c_int) {
+fn run(section: Option<&str>, f: Option<Act>, response: i32) {
     run2(section, f, response, 0);
 }
 
@@ -235,20 +239,20 @@ fn dialog() {
     CHROME.set(0);
     run(Some(PREFERENCES_APPEARANCE), Some(set_fields), APP_RESPONSE_OK);
     let app = world().0;
-    assert_eq!(app.default_editor_mode.get(), EDITOR_MODE_VIM);
+    assert_eq!(app.default_editor_mode.get(), EditorMode::Vim);
     assert_eq!(app.settings.get().color_column, 100);
     assert_eq!(app.settings.get().timer_minutes, 25);
-    assert_eq!(app.settings.get().timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
-    assert!(app.settings.get().clock_12h != 0);
-    assert!(app.settings.get().wrap != 0);
-    assert_eq!(app.settings.get().auto_terminal, SETTINGS_PANEL_HIDE);
-    assert_eq!(app.settings.get().auto_terminal_place, SETTINGS_PLACE_BELOW);
+    assert_eq!(app.settings.get().timer_expiry, TimerExpiry::CountOn);
+    assert!(app.settings.get().clock_12h);
+    assert!(app.settings.get().wrap);
+    assert_eq!(app.settings.get().auto_terminal, PanelRule::Hide);
+    assert_eq!(app.settings.get().auto_terminal_place, PlaceRule::Below);
     assert!(CHROME.get() > 0);
     let s = load_settings();
-    assert_eq!(s.editor, SETTINGS_EDITOR_VIM);
+    assert_eq!(s.editor, EditorKeys::Vim);
     assert_eq!(s.color_column, 100);
     assert_eq!(s.timer_minutes, 25);
-    assert!(s.clock_12h != 0);
+    assert!(s.clock_12h);
     // Shown again: the values saved
     run(None, None, APP_RESPONSE_CANCEL);
     assert_eq!(shown_section().as_deref(), Some("clock"));

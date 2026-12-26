@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::tr;
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stash_tags::{
@@ -21,7 +22,7 @@ use crate::glib::printf_strs;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Cell, Ref, RefCell};
@@ -58,18 +59,14 @@ impl Item {
     fn name(&self) -> Option<String> {
         match self {
             Item::Group { .. } => None,
-            Item::Stash(s) => Some(s.name.to_string_lossy().into_owned()),
-            Item::Tag(t) => Some(t.name.to_string_lossy().into_owned()),
+            Item::Stash(s) => Some(s.name.to_string()),
+            Item::Tag(t) => Some(t.name.to_string()),
         }
     }
 }
 
-fn text(c: &std::ffi::CStr) -> String {
-    c.to_string_lossy().into_owned()
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+fn text(c: &str) -> String {
+    c.to_string()
 }
 
 /// The row object of a list position or a tree row
@@ -84,9 +81,9 @@ fn item_ref(b: &glib::BoxedAnyObject) -> Ref<'_, Item> {
 fn group_title(group: usize) -> String {
     // TRANSLATORS: the groups of the Stashes & Tags view of the Git tab
     if group == GROUP_STASHES {
-        tr_text("Stashes")
+        tr("Stashes")
     } else {
-        tr_text("Tags")
+        tr("Tags")
     }
 }
 
@@ -213,7 +210,7 @@ impl Inner {
         let name = item.name().unwrap_or_default();
         let t = printf_strs(
             &format,
-            &[name.as_bytes(), message.to_bytes(), relative_date(time).as_bytes(), exact_date(time).as_bytes()],
+            &[name.as_bytes(), message.as_bytes(), relative_date(time).as_bytes(), exact_date(time).as_bytes()],
         );
         self.header_label.set_text(&String::from_utf8_lossy(&t));
     }
@@ -270,7 +267,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     if let Item::Group { group, .. } = &*item {
         // A group: its title, and what Enter does on it
         inner.header_label.set_text(&group_title(*group));
-        inner.detail_buf.set_text(&tr_text("Enter or a click folds or unfolds the group."));
+        inner.detail_buf.set_text(&tr("Enter or a click folds or unfolds the group."));
         return;
     }
     inner.selected_name.replace(item.name());
@@ -283,9 +280,9 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     }
     let what = match &*item {
         Item::Stash(st) => {
-            Show::Stash(st.hash.to_bytes().to_vec(), st.untracked_hash.as_ref().map(|u| u.to_bytes().to_vec()))
+            Show::Stash(st.hash.as_bytes().to_vec(), st.untracked_hash.as_ref().map(|u| u.as_bytes().to_vec()))
         }
-        Item::Tag(t) => Show::Tag(t.name.to_bytes().to_vec()),
+        Item::Tag(t) => Show::Tag(t.name.as_bytes().to_vec()),
         Item::Group { .. } => return,
     };
     drop(item);
@@ -304,7 +301,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
         // cancelled: another entry, a new read or exit
         let (Ok(text), false, Some(inner)) = (shown, c.is_cancelled(), weak.upgrade()) else { return };
         match text {
-            None => inner.detail_buf.set_text(&tr_text("This entry cannot be read.")),
+            None => inner.detail_buf.set_text(&tr("This entry cannot be read.")),
             Some(t) => git_diff_text_show(&inner.detail_buf, &t),
         }
     });
@@ -341,9 +338,9 @@ fn on_read_done(inner: &Rc<Inner>, stashes: Option<Vec<GitStashInfo>>, tags: Opt
 
     inner.show_summary(
         if !readable {
-            Some(tr_text("The stashes and tags of this repository cannot be read."))
+            Some(tr("The stashes and tags of this repository cannot be read."))
         } else if none {
-            Some(tr_text("No stash and no tag in this repository"))
+            Some(tr("No stash and no tag in this repository"))
         } else {
             None
         }
@@ -364,7 +361,7 @@ fn start_read(inner: &Rc<Inner>) {
     let c = gio::Cancellable::new();
     inner.cancellable.replace(Some(c.clone()));
     if inner.groups.n_items() == 0 {
-        inner.show_summary(Some(&tr_text("Reading the stashes and tags…")));
+        inner.show_summary(Some(&tr("Reading the stashes and tags…")));
     }
     let weak = Rc::downgrade(inner);
     glib::MainContext::default().spawn_local(async move {
@@ -441,8 +438,8 @@ fn copy_item(app: App, on: &gtk4::Widget, item: &Item, kind: Copy) {
 /// The key that copies the name in the current mode (shown in the menu)
 fn copy_key(app: App) -> &'static str {
     match nav_style(app) {
-        NAV_STYLE_VIM => "y",
-        NAV_STYLE_EMACS => "M-w",
+        NavStyle::Vim => "y",
+        NavStyle::Emacs => "M-w",
         _ => "Ctrl+C",
     }
 }
@@ -472,7 +469,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
     }
 
     let copy = match nav_style(inner.app) {
-        NAV_STYLE_VIM => {
+        NavStyle::Vim => {
             if none && keyval == gdk::Key::h {
                 dir = -1;
             }
@@ -481,7 +478,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
             }
             none && keyval == gdk::Key::y
         }
-        NAV_STYLE_EMACS => {
+        NavStyle::Emacs => {
             if mods == M::CONTROL_MASK && key == gdk::Key::b {
                 dir = -1;
             }
@@ -571,9 +568,9 @@ fn on_row_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem,
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let app = inner.app;
     let entries = [
-        (tr_text("Copy Name"), Some(copy_key(app)), Copy::Name),
-        (tr_text("Copy Hash"), None, Copy::Hash),
-        (tr_text("Copy Message"), None, Copy::Message),
+        (tr("Copy Name"), Some(copy_key(app)), Copy::Name),
+        (tr("Copy Hash"), None, Copy::Hash),
+        (tr("Copy Message"), None, Copy::Message),
     ];
     for (label, hint, kind) in entries {
         let (b, list) = (b.clone(), list.clone());
@@ -666,7 +663,7 @@ fn on_row_bind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
             // A group: its title and how many entries, folded or unfolded
             name.remove_css_class("git-name");
             name.add_css_class("git-group");
-            name.set_tooltip_text(Some(&tr_text("Click or Enter: fold or unfold")));
+            name.set_tooltip_text(Some(&tr("Click or Enter: fold or unfold")));
             name.set_text(&format!("{} ({})", group_title(*group), children.n_items()));
             // A group folded or unfolded (arrow, click, keys): kept for the next reads
             let w = weak.clone();
@@ -692,11 +689,7 @@ fn on_row_bind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
             message.set_tooltip_text(Some(&text(&s.message)));
         }
         Item::Tag(t) => {
-            name.set_tooltip_text(Some(&if t.annotated {
-                tr_text("Annotated tag")
-            } else {
-                tr_text("Lightweight tag")
-            }));
+            name.set_tooltip_text(Some(&if t.annotated { tr("Annotated tag") } else { tr("Lightweight tag") }));
             message.set_text(&text(&t.subject));
             message.set_tooltip_text(Some(&text(&t.message)));
             hash.set_text(&t.short_hash.as_deref().map(text).unwrap_or_default());
@@ -869,7 +862,7 @@ pub fn git_stash_view_new(app: App) -> GitStashView {
     });
     list.add_controller(keys);
     list.set_widget_name("git-stash-tags");
-    list.set_tooltip_text(Some(&tr_text("Enter: fold or unfold the group; right click: copy")));
+    list.set_tooltip_text(Some(&tr("Enter: fold or unfold the group; right click: copy")));
     // Enter or a double click on a group: fold or unfold it
     let w = weak.clone();
     list.connect_activate(move |_, position| {
@@ -892,4 +885,4 @@ pub fn git_stash_view_new(app: App) -> GitStashView {
     GitStashView(inner)
 }
 
-const CSS: &std::ffi::CStr = c"#git-stash-tags label.git-name { color: @fg_strong; font-family: @font_code; }#git-stash-tags label.git-dim { color: @fg_subtle; }#git-stash-tags label.git-hash { color: @fg_subtle; font-family: @font_code; }#git-stash-tags label.git-group { color: @fg_strong; font-weight: 600; }#git-stash-tags > row { padding: 1px 10px 1px 4px; }#git-stash-tags { background-color: @bg_view; color: @fg; }#git-stash-tags > row:hover { background-color: @bg_hover; }#git-stash-tags > row:selected { background-color: @bg_selected; color: @fg_bright; }#git-stash-tags > row:selected:backdrop { background-color: @bg_selected_inactive; }#git-stash-tags > row:selected label { color: @fg_bright; }";
+const CSS: &str = "#git-stash-tags label.git-name { color: @fg_strong; font-family: @font_code; }#git-stash-tags label.git-dim { color: @fg_subtle; }#git-stash-tags label.git-hash { color: @fg_subtle; font-family: @font_code; }#git-stash-tags label.git-group { color: @fg_strong; font-weight: 600; }#git-stash-tags > row { padding: 1px 10px 1px 4px; }#git-stash-tags { background-color: @bg_view; color: @fg; }#git-stash-tags > row:hover { background-color: @bg_hover; }#git-stash-tags > row:selected { background-color: @bg_selected; color: @fg_bright; }#git-stash-tags > row:selected:backdrop { background-color: @bg_selected_inactive; }#git-stash-tags > row:selected label { color: @fg_bright; }";

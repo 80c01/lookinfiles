@@ -15,7 +15,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 const MAX_SHOWN: usize = 10000;
 const HELP: &str = "y / SPC replace, n / DEL skip, ! all the rest, . this one then stop, ^ back to the previous one, u undo it, q / RET stop";
@@ -66,11 +65,11 @@ impl Query {
 
     /// Where the search goes on after a match that ended at p: an expression
     /// takes no empty match there, and none looks past the end
-    fn after(&self, b: &TextBuffer, p: c_int, empty: bool) -> Option<c_int> {
+    fn after(&self, b: &TextBuffer, p: i32, empty: bool) -> Option<i32> {
         let end = b.iter_at_mark(&self.end).offset();
         let adjacent = !self.rep.regexp
             || !empty && self.search.forward(b, p, Some(end)).is_some_and(|m| m.start == p && m.end > p);
-        let next = p + !adjacent as c_int;
+        let next = p + !adjacent as i32;
         (p < end && next < end).then_some(next)
     }
 }
@@ -194,7 +193,7 @@ fn start(tab: &Tab, find: &str, rep: &str) {
         steps: Vec::new(),
         all: 0,
     };
-    let lazy = isearch_tag(&b, ISEARCH_LAZY_TAG, c"@editor_match");
+    let lazy = isearch_tag(&b, ISEARCH_LAZY_TAG, "@editor_match");
     for m in query.search.all(&b, from.offset(), Some(to.offset()), MAX_SHOWN).iter().filter(|m| query.inside(&b, m)) {
         b.apply_tag(&lazy, &b.iter_at_offset(m.start), &b.iter_at_offset(m.end));
     }
@@ -209,7 +208,7 @@ fn start(tab: &Tab, find: &str, rep: &str) {
 }
 
 /// Show the next match from an offset; false: none is left
-fn next(tab: &Tab, from: c_int) -> bool {
+fn next(tab: &Tab, from: i32) -> bool {
     let Some(b) = tab_buffer(tab) else { return false };
     let found = state(tab, |s| {
         let q = s.running.as_mut()?;
@@ -232,7 +231,7 @@ fn next(tab: &Tab, from: c_int) -> bool {
 }
 
 fn show(tab: &Tab, b: &TextBuffer, marks: (&TextMark, &TextMark), s: &TextIter, e: &TextIter) {
-    let current = isearch_tag(b, ISEARCH_TAG, c"@editor_match_current");
+    let current = isearch_tag(b, ISEARCH_TAG, "@editor_match_current");
     b.remove_tag(&current, &b.start_iter(), &b.end_iter());
     b.apply_tag(&current, s, e);
     b.move_mark(marks.0, s);
@@ -253,7 +252,7 @@ fn current(tab: &Tab, b: &TextBuffer) -> Option<(TextIter, TextIter, Found)> {
 }
 
 /// Replace the match shown, or skip it; where to go on from
-fn answer(tab: &Tab, replaced: bool) -> Option<c_int> {
+fn answer(tab: &Tab, replaced: bool) -> Option<i32> {
     let b = tab_buffer(tab)?;
     let (mut s, mut e, found) = current(tab, &b)?;
     let at = b.create_mark(None, &s, true);
@@ -282,13 +281,13 @@ fn answer_all(tab: &Tab) {
         let end = b.iter_at_mark(&q.end).offset();
         let mut all = q.search.all(&b, from.offset(), Some(end), usize::MAX);
         // The same matches as one by one: see after()
-        let mut last: Option<(c_int, bool)> = None;
+        let mut last: Option<(i32, bool)> = None;
         all.retain(|m| {
             let empty = m.start == m.end;
             let good = q.inside(&b, m)
                 && last.is_none_or(|(p, was_empty)| match m.start == p {
                     true => p < end && !(q.rep.regexp && (empty || was_empty)),
-                    false => p + (q.rep.regexp as c_int) < end,
+                    false => p + (q.rep.regexp as i32) < end,
                 });
             if good {
                 last = Some((m.end, empty));
@@ -334,7 +333,7 @@ fn back(tab: &Tab, undo: bool) {
     let mut s = b.iter_at_mark(&step.at);
     let now = if step.replaced { &step.found.rep } else { &step.found.text };
     let mut e = s;
-    e.forward_chars(now.chars().count() as c_int);
+    e.forward_chars(now.chars().count() as i32);
     if step.replaced && undo {
         b.begin_user_action();
         b.delete(&mut s, &mut e);
@@ -371,11 +370,11 @@ fn finish(tab: &Tab) {
 
 /// A key while a match is shown. false: a command key, which ended the
 /// replacement and is still to run
-pub fn replace_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn replace_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if is_modifier(keyval) {
         return true;
     }
-    let is = |k: c_int| keyval == key(k);
+    let is = |k: i32| keyval == key(k);
     if state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) != 0 {
         finish(tab);
         return lower(keyval) == key(gdk::GDK_KEY_g);

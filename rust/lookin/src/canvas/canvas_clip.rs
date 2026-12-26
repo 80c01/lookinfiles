@@ -20,19 +20,18 @@ use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 const CLIP_MIME: &str = "application/x-lookinfiles-canvas";
-const COPY_OFFSET: c_int = 16; // a duplicate, or blocks pasted away from the pointer
+const COPY_OFFSET: i32 = 16; // a duplicate, or blocks pasted away from the pointer
 
 fn warn(message: &str) {
     glib::g_log!(glib::LogLevel::Warning, "{}", message);
 }
 
 /// Top-left corner of the blocks of doc
-fn doc_origin(doc: &CanvasDoc) -> (c_int, c_int) {
-    doc.blocks.iter().fold((c_int::MAX, c_int::MAX), |(x, y), b| (x.min(b.x), y.min(b.y)))
+fn doc_origin(doc: &CanvasDoc) -> (i32, i32) {
+    doc.blocks.iter().fold((i32::MAX, i32::MAX), |(x, y), b| (x.min(b.x), y.min(b.y)))
 }
 
 /// Ctrl+D: copies of the selected blocks, a little lower right, selected
@@ -69,13 +68,13 @@ pub fn canvas_clip_copy(p: &CanvasPage, cut: bool) -> bool {
 }
 
 /// The page of root, if it still shows the note of generation
-fn page_still(root: &gtk::Widget, generation: c_uint) -> Option<Rc<CanvasPage>> {
+fn page_still(root: &gtk::Widget, generation: u32) -> Option<Rc<CanvasPage>> {
     canvas_page_of(root).filter(|p| !p.closed.get() && p.has_dir() && p.generation.get() == generation)
 }
 
 /// Blocks read from the clipboard pasted: at (x, y) (at), else at the
 /// pointer, else a little lower right of where they were
-fn paste_data(p: &CanvasPage, at: Option<(c_int, c_int)>, data: &[u8]) {
+fn paste_data(p: &CanvasPage, at: Option<(i32, i32)>, data: &[u8]) {
     let Some(nl) = data.iter().position(|&c| c == b'\n') else {
         return;
     };
@@ -93,8 +92,8 @@ fn paste_data(p: &CanvasPage, at: Option<(c_int, c_int)>, data: &[u8]) {
         dx = x.wrapping_sub(x0);
         dy = y.wrapping_sub(y0);
     } else if p.pointer_in.get() {
-        dx = (p.pointer_x.get() as c_int).wrapping_sub(x0);
-        dy = (p.pointer_y.get() as c_int).wrapping_sub(y0);
+        dx = (p.pointer_x.get() as i32).wrapping_sub(x0);
+        dy = (p.pointer_y.get() as i32).wrapping_sub(y0);
     }
     canvas_page_add_copies(p, &doc, dx, dy, Some(&from_dir));
 }
@@ -114,7 +113,7 @@ async fn read_blocks(clip: &gdk::Clipboard) -> Result<glib::Bytes, glib::Error> 
 
 /// The page root kept alive while the clipboard is read; what is read is
 /// dropped if another note was opened meanwhile
-fn paste_blocks(p: &CanvasPage, at: Option<(c_int, c_int)>) -> bool {
+fn paste_blocks(p: &CanvasPage, at: Option<(i32, i32)>) -> bool {
     if !p.has_dir() {
         return false;
     }
@@ -147,7 +146,7 @@ pub fn canvas_clip_paste(p: &CanvasPage) -> bool {
 /// A picture in the clipboard becomes a new picture block with its
 /// top-left corner at (x, y), once read; false when the clipboard holds no
 /// picture
-pub fn canvas_clip_paste_picture(p: &CanvasPage, x: c_int, y: c_int) -> bool {
+pub fn canvas_clip_paste_picture(p: &CanvasPage, x: i32, y: i32) -> bool {
     if !p.has_dir() {
         return false;
     }
@@ -177,7 +176,7 @@ pub fn canvas_clip_paste_picture(p: &CanvasPage, x: c_int, y: c_int) -> bool {
 }
 
 /// Text in the clipboard becomes a new text box at (x, y), once read
-fn paste_text(p: &CanvasPage, x: c_int, y: c_int) -> bool {
+fn paste_text(p: &CanvasPage, x: i32, y: i32) -> bool {
     if !p.has_dir() {
         return false;
     }
@@ -215,6 +214,6 @@ pub fn canvas_clip_can_paste(p: &CanvasPage) -> bool {
 
 /// Paste of the context menu, at (x, y): copied blocks, else a picture,
 /// else text as a new text box; false when the clipboard holds none
-pub fn canvas_clip_paste_at(p: &CanvasPage, x: c_int, y: c_int) -> bool {
+pub fn canvas_clip_paste_at(p: &CanvasPage, x: i32, y: i32) -> bool {
     paste_blocks(p, Some((x, y))) || canvas_clip_paste_picture(p, x, y) || paste_text(p, x, y)
 }

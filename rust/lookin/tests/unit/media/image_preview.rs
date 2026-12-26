@@ -14,16 +14,16 @@ use crate::support::gui::{all_of, buffer_text as text_of, click_of, last, pixbuf
 use crate::support::{poll, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, pango, TextView, Widget, Window};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_PREVIEW_STALE};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
-use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF, FILE_KIND_TEXT};
+use lookin::core::file_types::FileKind;
 use lookin::media::image_preview::*;
 use lookin::preview::preview_busy::{preview_busy_attach, preview_busy_show_then, preview_busy_wrap};
 use lookin::preview::preview_doc_view::preview_doc_kept_top;
 use lookin::preview::preview_state::{self, *};
 use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -37,8 +37,6 @@ pub const SUITE: Suite = Suite {
 fn init() {
     setenv("LANGUAGE", "C");
 }
-
-const FILE_KIND_DOCUMENT: c_int = 10;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -89,9 +87,9 @@ fn world_new() -> World {
     let wrap = preview_busy_wrap(scroller.upcast_ref());
     win.set_child(Some(&wrap));
     preview_busy_attach(app, &wrap);
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(&keep(view.buffer())));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     win.present();
     let dir = tmp_dir("test-image-preview-XXXXXX");
     let w = World { win, view, app, notice: last(&wrap), busy: gio::Cancellable::new(), dir };
@@ -114,7 +112,7 @@ fn world_free(w: World) {
     std::fs::remove_dir_all(&w.dir).unwrap();
 }
 
-fn write_png(w: &World, name: &str, width: c_int, height: c_int) -> String {
+fn write_png(w: &World, name: &str, width: i32, height: i32) -> String {
     let path = w.dir.join(name).to_str().unwrap().to_owned();
     pixbuf(width, height, false, 0x336699ff).savev(&path, "png", &[]).unwrap();
     path
@@ -164,7 +162,7 @@ fn set_file(app: App, path: &str) {
     preview_state::set_file(app, Some(path.as_bytes()), Some(path.as_bytes()));
 }
 
-fn detected(app: App, kind: c_int) {
+fn detected(app: App, kind: FileKind) {
     preview_state::set_detected(app, kind, None, None);
 }
 
@@ -176,7 +174,7 @@ fn render() {
     let app = w.app;
     let png = write_png(&w, "p.png", 40, 20);
     set_file(app, &png);
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     let buffer = w.view.buffer();
     // A viewer search left its match at "p" (offset 2)
     search_init(app);
@@ -192,7 +190,7 @@ fn render() {
     do_viewer_search(app, 1);
     let (start, end) = buffer.selection_bounds().expect("a match");
     let plain = text_of(&buffer, false);
-    let p_at = plain[..plain.find('p').unwrap()].chars().count() as c_int;
+    let p_at = plain[..plain.find('p').unwrap()].chars().count() as i32;
     assert_eq!((start.offset(), end.offset()), (p_at, p_at + 1));
     search_free(app);
     drop(bar);
@@ -220,10 +218,10 @@ fn render() {
     render_wait(&w, &big);
     assert!(buffer_text(&w).contains("  [fitted, press m for 1:1, + / - to zoom]"));
     // 1:1 asked (m), shown smaller than the file: how to fit it again
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     render_wait(&w, &big);
     assert!(buffer_text(&w).contains("3000 × 2000 px"));
-    preview_state_set_raw(app, 0);
+    preview_state_set_raw(app, false);
 
     // A missing file: its message alone
     let missing = w.dir.join("none.png").to_str().unwrap().to_owned();
@@ -252,7 +250,7 @@ fn render() {
     world_free(w);
 }
 
-fn key(app: App, keyval: c_int) -> bool {
+fn key(app: App, keyval: i32) -> bool {
     image_preview_zoom_key(app, keyval as u32)
 }
 
@@ -267,15 +265,15 @@ fn zoom_keys() {
     let w = world_new();
     let app = w.app;
     // Nothing previewed, or not a picture: the keys are not used
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     assert!(!key(app, gdk::ffi::GDK_KEY_plus));
     set_file(app, "/x.txt");
-    detected(app, FILE_KIND_TEXT);
+    detected(app, FileKind::Text);
     assert!(!key(app, gdk::ffi::GDK_KEY_plus));
     assert_eq!(calls(), "");
 
     set_file(app, "/x.png");
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     assert!(!key(app, gdk::ffi::GDK_KEY_m));
     assert!(key(app, gdk::ffi::GDK_KEY_plus));
     assert_eq!(calls(), " zoom 1.2500 stale");
@@ -311,13 +309,13 @@ fn zoom_keys() {
     clear_calls();
 
     // A PDF zooms too; slides up to 3, their top kept
-    detected(app, FILE_KIND_PDF);
+    detected(app, FileKind::Pdf);
     set_zoom(app, 1.0);
     assert!(key(app, gdk::ffi::GDK_KEY_plus));
     assert_eq!(calls(), " zoom 1.2500 stale");
     clear_calls();
-    detected(app, FILE_KIND_DOCUMENT);
-    preview_state_set_slides(app, 1);
+    detected(app, FileKind::Document);
+    preview_state_set_slides(app, true);
     set_zoom(app, 2.9);
     set_file(app, "/s.pptx");
     let buffer = w.view.buffer();
@@ -352,19 +350,19 @@ fn copy_menu() {
     // (the path is a picture's, so an enabled action would copy it)
     let png = write_png(&w, "c.png", 12, 7);
     set_file(app, &png);
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     copy_image(&w);
     spin(300);
     assert_eq!(notice(app), None);
-    detected(app, FILE_KIND_TEXT);
+    detected(app, FileKind::Text);
     press();
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     copy_image(&w);
     spin(300);
     assert_eq!(notice(app), None);
     // A picture: copied to the clipboard
     set_file(app, &png);
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     press();
     let serial0 = notice_serial(app);
     copy_image(&w);

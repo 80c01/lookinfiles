@@ -10,8 +10,8 @@ use crate::glib;
 use crate::office::doc_pages::doc_pages_or_text;
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
 use crate::office::ole_reader::OleReader;
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::{c_int, CString};
 
 const WORD_MAX_STREAM: usize = 64 * 1024 * 1024;
 const TABLE_MAX_STREAM: usize = 32 * 1024 * 1024;
@@ -24,10 +24,6 @@ const LINE_BREAK: u32 = 0x2028;
 const TWIPS_PER_PT: f64 = 20.0;
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
 // PreviewAlign
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([b[i], b[i + 1]])
@@ -350,7 +346,7 @@ struct Sheet {
     /// ftcAsci of the style sheet
     default_font: i32,
     /// names, by font index
-    fonts: Vec<CString>,
+    fonts: Vec<String>,
 }
 
 /// The slice [fc, fc + lcb) of the table stream, when it is inside
@@ -446,7 +442,7 @@ fn read_fonts(sheet: &mut Sheet, table: &[u8], fc: u32, lcb: u32) {
             }
             k += 2;
         }
-        sheet.fonts.push(CString::new(name).unwrap_or_default());
+        sheet.fonts.push(name);
         off += size;
         i += 1;
     }
@@ -707,10 +703,10 @@ impl<'a> Out<'a> {
         self.ensure_structure(p.in_table);
         let mut para = DocPara::plain();
         para.align = match p.jc {
-            1 => ALIGN_CENTER,
-            2 => ALIGN_RIGHT,
-            3 | 4 => ALIGN_JUSTIFY,
-            _ => ALIGN_LEFT,
+            1 => Align::Center,
+            2 => Align::Right,
+            3 | 4 => Align::Justify,
+            _ => Align::Left,
         };
         para.left = twips(p.left);
         para.right = twips(p.right);
@@ -826,7 +822,7 @@ impl<'a> Out<'a> {
 }
 
 fn font_name(sheet: &Sheet, font: i32) -> Option<&[u8]> {
-    usize::try_from(font).ok().and_then(|i| sheet.fonts.get(i)).map(|f| f.to_bytes())
+    usize::try_from(font).ok().and_then(|i| sheet.fonts.get(i)).map(|f| f.as_bytes())
 }
 
 /// g_string_append_unichar()
@@ -1012,7 +1008,7 @@ pub struct DocReadError {
     pub encrypted: bool, // the document needs its password
 }
 
-fn invalid(message: CString) -> ::glib::Error {
+fn invalid(message: String) -> ::glib::Error {
     glib::io_error(::gio::IOErrorEnum::InvalidData, message.as_bytes())
 }
 
@@ -1193,7 +1189,7 @@ fn render_document(
         header.as_ref(),
         &body,
         footer.as_ref(),
-        note.as_ref().map(|n| n.to_bytes()),
+        note.as_ref().map(|n| n.as_bytes()),
         zoom,
     )
 }

@@ -16,7 +16,6 @@ use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
 use crate::glib as g;
 use crate::notes::notebook_icons::bookmark_folder_icon_normalize;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
 use std::rc::Rc;
 
 /// A machine of the store, shared
@@ -35,17 +34,17 @@ struct RemoteDiskMount {
 /// strings so that an SshTarget can borrow them (`target()`).
 #[derive(Clone, Debug, Default)]
 pub struct RemoteMachine {
-    id: Option<CString>,
-    name: Option<CString>,
-    host: Option<CString>,
-    user: Option<CString>,
-    pub port: c_int,
-    remote_path: Option<CString>,
-    identity_file: Option<CString>,
-    mount_point: Option<CString>,
+    id: Option<Vec<u8>>,
+    name: Option<Vec<u8>>,
+    host: Option<Vec<u8>>,
+    user: Option<Vec<u8>>,
+    pub port: i32,
+    remote_path: Option<Vec<u8>>,
+    identity_file: Option<Vec<u8>>,
+    mount_point: Option<Vec<u8>>,
     pub is_connected: bool,
     pub from_ssh_config: bool,
-    folder_id: Option<CString>,
+    folder_id: Option<Vec<u8>>,
     disk_mounts: Vec<RemoteDiskMount>,
 }
 
@@ -54,7 +53,7 @@ pub struct RemoteMachine {
 pub struct RemoteFolder {
     pub id: Vec<u8>,
     pub name: Vec<u8>,
-    pub icon: &'static CStr, // one of NOTEBOOK_ICONS
+    pub icon: &'static str, // one of NOTEBOOK_ICONS
     pub expanded: bool,
 }
 
@@ -194,12 +193,12 @@ fn strip_root(root: &[u8]) -> Vec<u8> {
     root[..n].to_vec()
 }
 
-fn bytes(f: &Option<CString>) -> Option<Vec<u8>> {
-    f.as_ref().map(|c| c.to_bytes().to_vec())
+fn bytes(f: &Option<Vec<u8>>) -> Option<Vec<u8>> {
+    f.clone()
 }
 
-fn set(f: &mut Option<CString>, v: Option<&[u8]>) {
-    *f = v.map(g::cstring);
+fn set(f: &mut Option<Vec<u8>>, v: Option<&[u8]>) {
+    *f = v.map(<[u8]>::to_vec);
 }
 
 impl RemoteMachine {
@@ -208,7 +207,7 @@ impl RemoteMachine {
         RemoteMachine::default()
     }
     fn id_is(&self, id: &[u8]) -> bool {
-        self.id.as_ref().is_some_and(|c| c.to_bytes() == id)
+        self.id.as_ref().is_some_and(|c| c == id)
     }
     pub fn id_bytes(&self) -> Option<Vec<u8>> {
         bytes(&self.id)
@@ -273,7 +272,7 @@ impl RemoteMachine {
 
     /// Where ssh connects for the machine
     pub fn target(&self) -> SshTarget {
-        let text = |s: &Option<CString>| s.as_ref().map(|c| c.as_bytes().to_vec());
+        let text = |s: &Option<Vec<u8>>| s.as_ref().map(|c| c.to_vec());
         SshTarget::new(
             &text(&self.host).unwrap_or_default(),
             text(&self.user).as_deref(),
@@ -534,7 +533,7 @@ pub fn remote_save(app: App) {
         xml.extend_from_slice(b"\" name=\"");
         xml.extend(escape(&f.name));
         xml.extend_from_slice(b"\" icon=\"");
-        xml.extend(escape(f.icon.to_bytes()));
+        xml.extend(escape(f.icon.as_bytes()));
         xml.extend_from_slice(b"\" expanded=\"");
         xml.extend_from_slice(expanded);
         xml.extend_from_slice(b"\"/>\n");

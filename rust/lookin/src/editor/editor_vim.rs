@@ -13,9 +13,14 @@ use crate::code::code_nav::{
 };
 use crate::code::code_problems::{code_problems_show, code_problems_step};
 use crate::code::code_refs_find::code_refs_find;
-use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::{App, Tab};
+use crate::core::nav_keys;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
 use crate::editor::editor::{editor_close_other_views, editor_open, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_block_cursor::emacs_block_cursor_set;
 use crate::editor::editor_defs::{
@@ -23,11 +28,8 @@ use crate::editor::editor_defs::{
     EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT,
 };
 use crate::editor::editor_expand::editor_expand_run;
-use crate::editor::editor_fold::{
-    editor_fold_run, EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_ALL_LEVELS, EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_NEXT,
-    EDITOR_FOLD_OPEN, EDITOR_FOLD_OPEN_ALL_LEVELS, EDITOR_FOLD_OPEN_EVERYTHING, EDITOR_FOLD_PREVIOUS,
-    EDITOR_FOLD_TOGGLE, EDITOR_FOLD_TOGGLE_ALL_LEVELS,
-};
+use crate::editor::editor_fold::editor_fold_run;
+use crate::editor::editor_fold::FoldAction;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_latex::{editor_latex_env_command, editor_latex_match_pair};
 use crate::editor::editor_modes::editor_modes_step_tab;
@@ -41,14 +43,15 @@ use crate::editor::editor_vim_files::{
 use crate::editor::editor_vim_rc;
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
 use crate::editor::line_comment::{syntax, toggle_text};
-use crate::explorer::nav_keys;
-use crate::glib::{until_nul, Gboolean, FALSE, TRUE};
+use crate::glib::until_nul;
 use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
 use crate::theme::palette::{palette_color, PAL_HIGHLIGHT, PAL_HIGHLIGHT_FG};
 use crate::vim::vim_engine::{self as engine, VimHost};
 use crate::vim::vim_engine_ex::{cmdline_cancel, cmdline_changed, cmdline_history, cmdline_matches, cmdline_submit};
 use crate::vim::vim_engine_map::map_timeout;
 use crate::vim::vim_engine_state::{clipboard_changed, register};
+use crate::vim::vim_host::ScrollCursor;
+use crate::vim::vim_host::VimMode;
 use crate::vim::vim_keys::{ctrl, vim_key_from_gdk};
 use crate::vim::vim_shared::VimShared;
 use crate::widgets::color_column;
@@ -58,29 +61,21 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
 // VimMode (vim_engine.rs)
-use crate::vim::vim_engine::{
-    VIM_MODE_CMDLINE, VIM_MODE_INSERT, VIM_MODE_NORMAL, VIM_MODE_OPERATOR_PENDING, VIM_MODE_REPLACE, VIM_MODE_VISUAL,
-    VIM_MODE_VISUAL_BLOCK, VIM_MODE_VISUAL_LINE,
-};
 
 // VimScroll (vim_engine.rs)
-use crate::vim::vim_engine::{
-    VIM_SCROLL_CURSOR_BOTTOM, VIM_SCROLL_CURSOR_CENTER, VIM_SCROLL_CURSOR_TOP, VIM_SCROLL_LINES,
-};
 
 /// The views of a split file share one engine (one undo history,
 /// registers, mode, like Vim's windows on a buffer): kept on the buffer
 /// with its users, the focused view hosts it
 const SHARED_ENGINE_KEY: &str = "vim-shared-engine";
 /// The width of the pending keys
-const SHOWCMD_CHARS: c_int = 10;
+const SHOWCMD_CHARS: i32 = 10;
 
-fn key(k: c_int) -> c_uint {
-    k as c_uint
+fn key(k: i32) -> u32 {
+    k as u32
 }
 
 fn message_fn() -> CodeNavMessageFunc {
@@ -117,7 +112,7 @@ fn cl_echo(tab: &Tab) -> Option<gtk4::Label> {
 
 fn set_echo(tab: &Tab, msg: &str, error: bool) {
     let Some(Some(echo)) = with_state(tab, |s| {
-        s.diag_shown = FALSE;
+        s.diag_shown = false;
         s.vim_cl_echo.clone()
     }) else {
         return;
@@ -129,7 +124,7 @@ fn set_echo(tab: &Tab, msg: &str, error: bool) {
     } else {
         echo.remove_css_class("vim-message-error");
     }
-    set(tab, |s| s.vim_echo_sticky = msg.contains('\n') as Gboolean);
+    set(tab, |s| s.vim_echo_sticky = msg.contains('\n'));
 }
 
 /// Show msg on the command line (tab NULL or an editor tab)
@@ -142,15 +137,15 @@ pub fn vim_echo_error(tab: &Tab, msg: &str) {
     set_echo(tab, msg, true);
 }
 
-/// The autoread option of the tab's engine (TRUE without one; tab NULL or
+/// The autoread option of the tab's engine (true without one; tab NULL or
 /// an editor tab)
-pub fn vim_autoread_enabled(tab: &Tab) -> Gboolean {
-    engine(tab).is_none_or(|e| e.opt.get().autoread != FALSE) as Gboolean
+pub fn vim_autoread_enabled(tab: &Tab) -> bool {
+    engine(tab).is_none_or(|e| e.opt.get().autoread)
 }
 
 /// The fixendofline option of the tab's engine (tab NULL or an editor tab)
-pub fn vim_fixeol_enabled(tab: &Tab) -> Gboolean {
-    engine(tab).is_some_and(|e| e.opt.get().fixendofline != FALSE) as Gboolean
+pub fn vim_fixeol_enabled(tab: &Tab) -> bool {
+    engine(tab).is_some_and(|e| e.opt.get().fixendofline)
 }
 
 /// The cursor of the tab's engine (None: no engine, the buffer's cursor)
@@ -159,49 +154,49 @@ pub fn vim_cursor(tab: &Tab) -> Option<gtk4::TextIter> {
 }
 
 /// The tab's engine inserts or replaces (tab NULL or an editor tab)
-pub fn vim_is_inserting(tab: &Tab) -> Gboolean {
-    let Some(e) = engine(tab) else { return FALSE };
+pub fn vim_is_inserting(tab: &Tab) -> bool {
+    let Some(e) = engine(tab) else { return false };
     let m = engine::mode(&e);
-    (m == VIM_MODE_INSERT || m == VIM_MODE_REPLACE) as Gboolean
+    m == VimMode::Insert || m == VimMode::Replace
 }
 
 // ---------------------------------------------------------------------------
 // Status line
 // ---------------------------------------------------------------------------
 
-fn badge_text(m: c_int, label: &str) -> &'static CStr {
+fn badge_text(m: VimMode, label: &str) -> &'static str {
     let insert_label = label.contains("(insert)");
     match m {
-        VIM_MODE_INSERT => {
+        VimMode::Insert => {
             if insert_label {
-                c"(INSERT)"
+                "(INSERT)"
             } else {
-                c"INSERT"
+                "INSERT"
             }
         }
-        VIM_MODE_REPLACE => c"REPLACE",
-        VIM_MODE_VISUAL => c"VISUAL",
-        VIM_MODE_VISUAL_LINE => c"V-LINE",
-        VIM_MODE_VISUAL_BLOCK => c"V-BLOCK",
-        VIM_MODE_CMDLINE => c"COMMAND",
-        VIM_MODE_OPERATOR_PENDING => c"O-PENDING",
+        VimMode::Replace => "REPLACE",
+        VimMode::Visual => "VISUAL",
+        VimMode::VisualLine => "V-LINE",
+        VimMode::VisualBlock => "V-BLOCK",
+        VimMode::Cmdline => "COMMAND",
+        VimMode::OperatorPending => "O-PENDING",
         _ => {
             if insert_label {
-                c"(INSERT)"
+                "(INSERT)"
             } else {
-                c"NORMAL"
+                "NORMAL"
             }
         }
     }
 }
 
-fn badge_class(m: c_int) -> &'static CStr {
+fn badge_class(m: VimMode) -> &'static str {
     match m {
-        VIM_MODE_INSERT => c"vim-mode-insert",
-        VIM_MODE_REPLACE => c"vim-mode-replace",
-        VIM_MODE_VISUAL | VIM_MODE_VISUAL_LINE | VIM_MODE_VISUAL_BLOCK => c"vim-mode-visual",
-        VIM_MODE_CMDLINE => c"vim-mode-command",
-        _ => c"vim-mode-normal",
+        VimMode::Insert => "vim-mode-insert",
+        VimMode::Replace => "vim-mode-replace",
+        VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock => "vim-mode-visual",
+        VimMode::Cmdline => "vim-mode-command",
+        _ => "vim-mode-normal",
     }
 }
 
@@ -239,7 +234,7 @@ fn wild_clear(tab: &Tab) {
     }
 }
 
-fn text_width(w: &gtk4::Label, text: &str) -> c_int {
+fn text_width(w: &gtk4::Label, text: &str) -> i32 {
     w.create_pango_layout(Some(text)).pixel_size().0
 }
 
@@ -250,15 +245,15 @@ fn wild_render(tab: &Tab) {
         (s.vim_wild_label.clone(), s.vim_statusline.clone(), s.vim_wild.clone(), s.vim_wild_index, s.vim_wild_first)
     });
     let (Some(label), Some(line), Some(wild)) = (label, line, wild) else { return };
-    let n = wild.len() as c_int;
+    let n = wild.len() as i32;
     let cur = index.max(0);
-    let item = |i: c_int| String::from_utf8_lossy(&wild[i as usize]).into_owned();
-    let widths: Vec<c_int> = (0..n).map(|i| text_width(&label, &item(i))).collect();
+    let item = |i: i32| String::from_utf8_lossy(&wild[i as usize]).into_owned();
+    let widths: Vec<i32> = (0..n).map(|i| text_width(&label, &item(i))).collect();
     let sep = text_width(&label, "  ");
     let arrow = text_width(&label, "< ");
     let mut avail = line.width() - 24;
     if avail <= 0 {
-        avail = c_int::MAX / 2; // not allocated yet: show everything
+        avail = i32::MAX / 2; // not allocated yet: show everything
     }
 
     if cur < first {
@@ -299,8 +294,8 @@ fn wild_render(tab: &Tab) {
         if i == index {
             markup.push_str(&format!(
                 "<span background=\"{}\" foreground=\"{}\">{}</span>",
-                palette_color(PAL_HIGHLIGHT as c_int).to_string_lossy(),
-                palette_color(PAL_HIGHLIGHT_FG as c_int).to_string_lossy(),
+                palette_color(PAL_HIGHLIGHT as i32).as_str(),
+                palette_color(PAL_HIGHLIGHT_FG as i32).as_str(),
                 escaped
             ));
         } else {
@@ -341,10 +336,10 @@ fn on_state_changed(tab: &Tab) {
         mode.remove_css_class(c);
         ruler.remove_css_class(c);
     }
-    let class = badge_class(m).to_str().unwrap_or_default();
+    let class = badge_class(m);
     mode.add_css_class(class);
     ruler.add_css_class(class);
-    mode.set_text(badge_text(m, label).to_str().unwrap_or_default());
+    mode.set_text(badge_text(m, label));
 
     let pending = engine::pending_keys(&e);
     let rec = e.shared.rec_reg.get();
@@ -354,23 +349,23 @@ fn on_state_changed(tab: &Tab) {
     showcmd.set_max_width_chars(if rec != 0 { 2 * SHOWCMD_CHARS } else { SHOWCMD_CHARS });
 
     let view = tab_view(tab);
-    if m != VIM_MODE_CMDLINE && cl_entry(tab).is_some_and(|w| WidgetExt::is_visible(&w)) {
+    if m != VimMode::Cmdline && cl_entry(tab).is_some_and(|w| WidgetExt::is_visible(&w)) {
         hide_cmdline(tab);
         if let Some(v) = &view {
             v.grab_focus();
         }
     }
-    let inserting = m == VIM_MODE_INSERT || m == VIM_MODE_REPLACE;
-    if get(tab, |s| s.emacs_block_on != FALSE) == inserting {
-        emacs_block_cursor_set(tab, (!inserting) as Gboolean);
+    let inserting = m == VimMode::Insert || m == VimMode::Replace;
+    if get(tab, |s| s.emacs_block_on) == inserting {
+        emacs_block_cursor_set(tab, !inserting);
     }
     if let Some(v) = &view {
-        v.set_overwrite(m == VIM_MODE_REPLACE);
+        v.set_overwrite(m == VimMode::Replace);
     }
     // After zt, zz or zb the cursor is on screen; their scroll may still wait
     // for the text to be measured, and this one would replace it
-    let placed = get(tab, |s| std::mem::replace(&mut s.vim_cursor_placed, FALSE) != FALSE);
-    if m != VIM_MODE_CMDLINE && !placed {
+    let placed = get(tab, |s| std::mem::replace(&mut s.vim_cursor_placed, false));
+    if m != VimMode::Cmdline && !placed {
         if let (Some(v), Some(b)) = (&view, tab_buffer(tab)) {
             v.scroll_mark_onscreen(&b.get_insert());
             keep_margin(tab, v, &b, e.opt.get().scrolloff);
@@ -380,7 +375,7 @@ fn on_state_changed(tab: &Tab) {
 }
 
 /// 'scrolloff': the lines around the cursor on screen too
-fn keep_margin(tab: &Tab, view: &gtk4::TextView, buffer: &gtk4::TextBuffer, lines: c_int) {
+fn keep_margin(tab: &Tab, view: &gtk4::TextView, buffer: &gtk4::TextBuffer, lines: i32) {
     let page = view.visible_rect().height() / line_height(tab).max(1);
     let lines = lines.min((page - 1) / 2);
     if lines <= 0 {
@@ -416,10 +411,10 @@ fn on_cmdline_open(tab: &Tab, prompt: u32, text: &[u8]) {
     let (Some(p), Some(entry), Some(echo)) = (cl_prompt(tab), cl_entry(tab), cl_echo(tab)) else { return };
     p.set_text(&char::from_u32(prompt).map(String::from).unwrap_or_default());
     let text = String::from_utf8_lossy(until_nul(text)).into_owned();
-    set(tab, |s| s.vim_cl_setting = TRUE);
+    set(tab, |s| s.vim_cl_setting = true);
     entry.set_text(&text);
     set(tab, |s| {
-        s.vim_cl_setting = FALSE;
+        s.vim_cl_setting = false;
         s.vim_hist_prefix = None;
     });
     wild_clear(tab);
@@ -518,7 +513,7 @@ fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
             set_echo(tab, "E474: Invalid argument: colorcolumn (one column, 1 to 1000)", true);
             return true;
         }
-        color_column::set(&view, if value.is_empty() { 0 } else { col as c_int });
+        color_column::set(&view, if value.is_empty() { 0 } else { col as i32 });
         return true;
     }
     if arg == b"wrap" {
@@ -542,8 +537,8 @@ fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
 }
 
 /// :w of lines (None: all), and what it wrote said
-fn write_lines(tab: &Tab, lines: Option<(c_int, c_int)>, name: &[u8], bang: bool) -> Result<(), ExError> {
-    let said = write(tab, lines, name, bang, vim_fixeol_enabled(tab) != FALSE)?;
+fn write_lines(tab: &Tab, lines: Option<(i32, i32)>, name: &[u8], bang: bool) -> Result<(), ExError> {
+    let said = write(tab, lines, name, bang, vim_fixeol_enabled(tab))?;
     if !said.is_empty() {
         vim_echo(tab, &said);
     }
@@ -561,7 +556,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         b"Env" => {
             return match editor_latex_env_command(tab, args) {
                 Ok(()) => (true, None),
-                Err(msg) => (false, Some(msg.as_bytes().to_vec())),
+                Err(msg) => (false, Some(msg.into())),
             };
         }
         b"tag" => {
@@ -583,7 +578,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         }
         b"saveas" => {
             if args.is_empty() {
-                return (true, Some(b"E471: Argument required".to_vec()));
+                return (true, Some("E471: Argument required".into()));
             }
             return done(save_as(tab, args, bang));
         }
@@ -599,7 +594,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         }
         b"split" | b"vsplit" => {
             if !args.is_empty() {
-                return (true, Some(b"E488: Trailing characters (the split view shows this file)".to_vec()));
+                return (true, Some("E488: Trailing characters (the split view shows this file)".into()));
             }
             defer_split(tab, if name[0] == b'v' { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
         }
@@ -608,16 +603,16 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         b"checktime" => editor_watch_check_tab(app, tab, true),
         b"edit" if args == b"#" => {
             let Some(path) = VIM_SHARED.with(|s| s.alternate(tab_path(tab).as_deref())) else {
-                return (true, Some(b"E23: No alternate file".to_vec()));
+                return (true, Some("E23: No alternate file".into()));
             };
             open_named(tab, &path, None);
         }
         b"edit" if args.is_empty() => {
             if !bang && tab_is_modified(tab) {
-                return (true, Some(b"E37: No write since last change (add ! to override)".to_vec()));
+                return (true, Some("E37: No write since last change (add ! to override)".into()));
             }
             if let Err(e) = editor_watch_reload_tab(app, tab, false) {
-                return (true, Some(e.into_bytes()));
+                return (true, Some(e.into()));
             }
             let name = tab_name(tab).map(|n| String::from_utf8_lossy(&n).into_owned()).unwrap_or_default();
             vim_echo(tab, &format!("\"{name}\" reloaded"));
@@ -642,77 +637,75 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
 }
 
 /// gd, gD, Ctrl-]: the code navigation lookup in code files
-fn on_goto_definition(tab: &Tab, declaration: Gboolean) -> Gboolean {
+fn on_goto_definition(tab: &Tab, declaration: bool) -> bool {
     // code_nav reads the identifier at the cursor itself
     if !code_nav_is_code(tab) {
-        return FALSE;
+        return false;
     }
-    let Some(app) = tab.app.get() else { return FALSE };
-    code_nav_goto_definition(app, tab, declaration != 0, message_fn()) as Gboolean
+    let Some(app) = tab.app.get() else { return false };
+    code_nav_goto_definition(app, tab, declaration, message_fn())
 }
 
 /// gi / gy: the implementations / the type definition in code files
-fn on_goto_implementation(tab: &Tab, type_definition: Gboolean) -> Gboolean {
-    (code_nav_is_code(tab)
-        && tab.app.get().is_some_and(|app| code_goto_implementation(app, tab, type_definition != FALSE, message_fn())))
-        as Gboolean
+fn on_goto_implementation(tab: &Tab, type_definition: bool) -> bool {
+    code_nav_is_code(tab)
+        && tab.app.get().is_some_and(|app| code_goto_implementation(app, tab, type_definition, message_fn()))
 }
 
 /// K: the help card of the identifier under the cursor
-fn on_keyword_help(tab: &Tab) -> Gboolean {
+fn on_keyword_help(tab: &Tab) -> bool {
     if !code_nav_is_code(tab) {
-        return FALSE;
+        return false;
     }
-    let Some(app) = tab.app.get() else { return FALSE };
-    code_help_show(app, tab);
-    TRUE
+    code_help_show(tab);
+    true
 }
 
 /// gr: the References tab
-fn on_references(tab: &Tab) -> Gboolean {
-    let Some(app) = tab.app.get() else { return FALSE };
-    code_refs_find(app, tab, message_fn()) as Gboolean
+fn on_references(tab: &Tab) -> bool {
+    let Some(app) = tab.app.get() else { return false };
+    code_refs_find(app, tab, message_fn())
 }
 
 /// ]d / [d: next / previous diagnostic in the file
-fn on_diagnostic_step(tab: &Tab, forward: Gboolean) -> Gboolean {
-    let Some(app) = tab.app.get() else { return FALSE };
-    code_problems_step(app, tab, forward != FALSE, message_fn()) as Gboolean
+fn on_diagnostic_step(tab: &Tab, forward: bool) -> bool {
+    let Some(app) = tab.app.get() else { return false };
+    code_problems_step(app, tab, forward, message_fn())
 }
 
 /// za zc zo zA zC zO zM zR zj zk: the tab's folds
-fn on_fold(tab: &Tab, command: u32) -> Gboolean {
-    const KEYS: [(u8, c_int); 10] = [
-        (b'a', EDITOR_FOLD_TOGGLE),
-        (b'c', EDITOR_FOLD_CLOSE),
-        (b'o', EDITOR_FOLD_OPEN),
-        (b'A', EDITOR_FOLD_TOGGLE_ALL_LEVELS),
-        (b'C', EDITOR_FOLD_CLOSE_ALL_LEVELS),
-        (b'O', EDITOR_FOLD_OPEN_ALL_LEVELS),
-        (b'M', EDITOR_FOLD_CLOSE_EVERYTHING),
-        (b'R', EDITOR_FOLD_OPEN_EVERYTHING),
-        (b'j', EDITOR_FOLD_NEXT),
-        (b'k', EDITOR_FOLD_PREVIOUS),
+fn on_fold(tab: &Tab, command: u32) -> bool {
+    const KEYS: [(u8, FoldAction); 10] = [
+        (b'a', FoldAction::Toggle),
+        (b'c', FoldAction::Close),
+        (b'o', FoldAction::Open),
+        (b'A', FoldAction::ToggleAllLevels),
+        (b'C', FoldAction::CloseAllLevels),
+        (b'O', FoldAction::OpenAllLevels),
+        (b'M', FoldAction::CloseEverything),
+        (b'R', FoldAction::OpenEverything),
+        (b'j', FoldAction::Next),
+        (b'k', FoldAction::Previous),
     ];
     for (k, action) in KEYS {
         if k as u32 == command {
             return editor_fold_run(tab, action);
         }
     }
-    FALSE
+    false
 }
 
 /// Ctrl-O / Tab past the buffer's jump list: the history across files
-fn on_jump_history(tab: &Tab, older: Gboolean) -> Gboolean {
-    let Some(app) = tab.app.get() else { return FALSE };
-    if older != FALSE {
-        code_nav_back(app, tab, message_fn()) as Gboolean
+fn on_jump_history(tab: &Tab, older: bool) -> bool {
+    let Some(app) = tab.app.get() else { return false };
+    if older {
+        code_nav_back(app, tab, message_fn())
     } else {
-        code_nav_forward(app, tab, message_fn()) as Gboolean
+        code_nav_forward(app, tab, message_fn())
     }
 }
 
-fn line_height(tab: &Tab) -> c_int {
+fn line_height(tab: &Tab) -> i32 {
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return 16 };
     let (_, h) = view.line_yrange(&b.iter_at_mark(&b.get_insert()));
     if h > 0 {
@@ -722,7 +715,7 @@ fn line_height(tab: &Tab) -> c_int {
     }
 }
 
-fn on_scroll(tab: &Tab, how: c_int, lines: c_int) {
+fn on_scroll(tab: &Tab, how: ScrollCursor, lines: i32) {
     // zt and zb leave the lines of 'scrolloff'
     let margin = tab_view(tab).map_or(0.0, |v| {
         let (page, line) = (v.visible_rect().height(), line_height(tab));
@@ -734,24 +727,23 @@ fn on_scroll(tab: &Tab, how: c_int, lines: c_int) {
         }
     });
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return };
-    with_state(tab, |st| st.vim_cursor_placed = (how != VIM_SCROLL_LINES) as Gboolean);
+    with_state(tab, |st| st.vim_cursor_placed = how != ScrollCursor::Lines);
     let cursor_at = |yalign: f64| view.scroll_to_mark(&b.get_insert(), 0.0, true, 0.0, yalign);
     match how {
-        VIM_SCROLL_CURSOR_CENTER => cursor_at(0.5),
-        VIM_SCROLL_CURSOR_TOP => cursor_at(margin),
-        VIM_SCROLL_CURSOR_BOTTOM => cursor_at(1.0 - margin),
-        VIM_SCROLL_LINES => {
+        ScrollCursor::CursorCenter => cursor_at(0.5),
+        ScrollCursor::CursorTop => cursor_at(margin),
+        ScrollCursor::CursorBottom => cursor_at(1.0 - margin),
+        ScrollCursor::Lines => {
             let Some(adj) = tab_scroll(tab).map(|s| s.vadjustment()) else { return };
             let value = adj.value() + lines as f64 * line_height(tab) as f64;
             let max = adj.upper() - adj.page_size();
             adj.set_value(value.clamp(0.0, max.max(0.0)));
         }
-        _ => {}
     }
 }
 
 /// The first and last lines wholly visible
-fn on_visible_lines(tab: &Tab) -> Option<(c_int, c_int)> {
+fn on_visible_lines(tab: &Tab) -> Option<(i32, i32)> {
     let view = tab_view(tab)?;
     let r = view.visible_rect();
     if r.height() <= 0 {
@@ -889,7 +881,7 @@ fn clip_watch_remove(tab: &Tab) {
 
 fn cmdline_done(tab: &Tab, submit: bool) {
     let Some(e) = engine(tab) else { return };
-    if engine::mode(&e) != VIM_MODE_CMDLINE {
+    if engine::mode(&e) != VimMode::Cmdline {
         return;
     }
     let text = cl_entry(tab).map(|w| w.text().to_string()).unwrap_or_default();
@@ -910,7 +902,7 @@ fn on_cl_activate(tab: &Tab) {
 }
 
 fn on_cl_changed(tab: &Tab) {
-    if get(tab, |s| s.vim_cl_setting != FALSE) {
+    if get(tab, |s| s.vim_cl_setting) {
         return;
     }
     let Some(e) = engine(tab) else { return };
@@ -921,12 +913,12 @@ fn on_cl_changed(tab: &Tab) {
 }
 
 fn set_entry_text(tab: &Tab, text: &[u8]) {
-    set(tab, |s| s.vim_cl_setting = TRUE);
+    set(tab, |s| s.vim_cl_setting = true);
     if let Some(entry) = cl_entry(tab) {
         entry.set_text(&String::from_utf8_lossy(text));
         entry.set_position(-1);
     }
-    set(tab, |s| s.vim_cl_setting = FALSE);
+    set(tab, |s| s.vim_cl_setting = false);
 }
 
 /// Tab: complete with the first match and list them all (Vim's wildmenu);
@@ -953,7 +945,7 @@ fn wild_complete(tab: &Tab, typed: &[u8], back: bool) {
         wild_show(tab, true);
     }
     let line = get(tab, |s| {
-        let n = s.vim_wild.as_ref().map_or(0, Vec::len) as c_int;
+        let n = s.vim_wild.as_ref().map_or(0, Vec::len) as i32;
         let mut i = s.vim_wild_index + if back { -1 } else { 1 };
         if i >= n {
             i = -1;
@@ -979,15 +971,15 @@ fn insert_in_entry(tab: &Tab, text: &str) {
     entry.set_position(pos);
 }
 
-fn on_cl_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let Some(e) = engine(tab) else { return FALSE };
+fn on_cl_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+    let Some(e) = engine(tab) else { return false };
     let ctrl_down = state & gdk::GDK_CONTROL_MASK != 0;
     let text = cl_entry(tab).map(|w| w.text().to_string()).unwrap_or_default();
-    if get(tab, |s| std::mem::replace(&mut s.vim_cl_ctrl_r, FALSE) != FALSE) {
+    if get(tab, |s| std::mem::replace(&mut s.vim_cl_ctrl_r, false)) {
         // Ctrl-R {register}: insert the register text
         let k = vim_key_from_gdk(keyval, state);
         if k == 0 {
-            return TRUE;
+            return true;
         }
         if k == ctrl(b'w') {
             let mut ws = engine::cursor(&e).0;
@@ -997,33 +989,33 @@ fn on_cl_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
             }
             we.forward_word_end();
             insert_in_entry(tab, &ws.slice(&we));
-            return TRUE;
+            return true;
         }
         if let Some((text, _)) = register(&e, k) {
             let one = String::from_utf8_lossy(crate::glib::until_nul(&text)).into_owned();
             insert_in_entry(tab, one.trim_end_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']));
         }
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_Escape)
         || (ctrl_down && (keyval == key(gdk::GDK_KEY_c) || keyval == key(gdk::GDK_KEY_bracketleft)))
     {
         cmdline_done(tab, false);
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_BackSpace) && text.is_empty() {
         cmdline_done(tab, false);
-        return TRUE;
+        return true;
     }
     if ctrl_down && keyval == key(gdk::GDK_KEY_r) {
-        set(tab, |s| s.vim_cl_ctrl_r = TRUE);
-        return TRUE;
+        set(tab, |s| s.vim_cl_ctrl_r = true);
+        return true;
     }
     if ctrl_down && keyval == key(gdk::GDK_KEY_u) {
         wild_clear(tab);
         set_entry_text(tab, b"");
         cmdline_changed(&e, b"");
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_Up)
         || keyval == key(gdk::GDK_KEY_Down)
@@ -1035,7 +1027,7 @@ fn on_cl_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         if let Some(h) = cmdline_history(&e, if older { -1 } else { 1 }, prefix.as_bytes()) {
             set_entry_text(tab, &h);
         }
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_Tab) || keyval == key(gdk::GDK_KEY_ISO_Left_Tab) {
         if cl_prompt(tab).is_some_and(|p| p.text() == ":") {
@@ -1045,9 +1037,9 @@ fn on_cl_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
                 keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || state & gdk::GDK_SHIFT_MASK != 0,
             );
         }
-        return TRUE;
+        return true;
     }
-    FALSE
+    false
 }
 
 fn on_cl_focus_leave(tab: &Tab) {
@@ -1185,7 +1177,7 @@ pub fn vim_build_ui(tab: &Tab, st: &mut EditorModeState) {
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let held = Rc::downgrade(tab);
     keys.connect_key_pressed(move |_, keyval, _, state| {
-        if held.upgrade().is_some_and(|tab| on_cl_key(&tab, keyval.into_glib(), state.bits()) != FALSE) {
+        if held.upgrade().is_some_and(|tab| on_cl_key(&tab, keyval.into_glib(), state.bits())) {
             gtk4::glib::Propagation::Stop
         } else {
             gtk4::glib::Propagation::Proceed
@@ -1277,20 +1269,20 @@ impl VimHost for TabHost {
         }
         true
     }
-    fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
-        let (n, a) = (crate::glib::cstring(name), crate::glib::cstring(args));
-        let (handled, err) = on_ex_command(&self.tab()?, n.to_bytes(), bang, a.to_bytes());
+    fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<ExError>)> {
+        let (n, a) = (name.to_vec(), args.to_vec());
+        let (handled, err) = on_ex_command(&self.tab()?, &n, bang, &a);
         Some((handled, err.filter(|_| want_err)))
     }
-    fn write_lines(&self, l1: c_int, l2: c_int, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
+    fn write_lines(&self, l1: i32, l2: i32, name: &[u8], bang: bool) -> Result<(), ExError> {
         self.tab().map_or(Ok(()), |tab| write_lines(&tab, Some((l1, l2)), name, bang))
     }
-    fn scroll(&self, how: c_int, lines: c_int) {
+    fn scroll(&self, how: ScrollCursor, lines: i32) {
         if let Some(tab) = self.tab() {
             on_scroll(&tab, how, lines);
         }
     }
-    fn visible_lines(&self) -> Option<(c_int, c_int)> {
+    fn visible_lines(&self) -> Option<(i32, i32)> {
         on_visible_lines(&self.tab()?)
     }
     fn clipboard_set(&self, text: &[u8]) {
@@ -1301,9 +1293,9 @@ impl VimHost for TabHost {
     fn file_name(&self) -> Option<Vec<u8>> {
         on_file_name(&self.tab()?)
     }
-    fn cmdline_left(&self, n: c_int) {
+    fn cmdline_left(&self, n: i32) {
         if let Some(entry) = self.tab().and_then(|t| cl_entry(&t)) {
-            entry.set_position((entry.text().chars().count() as c_int - n).max(0));
+            entry.set_position((entry.text().chars().count() as i32 - n).max(0));
         }
     }
     fn map_wait(&self, on: bool) {
@@ -1324,7 +1316,7 @@ impl VimHost for TabHost {
         });
         *self.map_timer.borrow_mut() = Some(id);
     }
-    fn jump_file(&self, path: &[u8], line: c_int, index: c_int) -> bool {
+    fn jump_file(&self, path: &[u8], line: i32, index: i32) -> bool {
         let Some(tab) = self.tab() else { return false };
         // The engine still runs its command: the other tab waits
         let (from, path) = (Rc::downgrade(&tab), path.to_vec());
@@ -1338,11 +1330,11 @@ impl VimHost for TabHost {
         true
     }
     fn complete(&self) -> bool {
-        let Some((tab, app)) = self.tab().and_then(|t| t.app.get().map(|a| (t.clone(), a))) else { return false };
-        code_complete_trigger(app, &tab);
+        let Some(tab) = self.tab() else { return false };
+        code_complete_trigger(&tab);
         true
     }
-    fn open_file(&self, name: &[u8], line: Option<c_int>) -> bool {
+    fn open_file(&self, name: &[u8], line: Option<i32>) -> bool {
         self.tab().is_some_and(|t| open_named(&t, name, line))
     }
     fn toggle_comment(&self, text: &[u8]) -> Option<Vec<u8>> {
@@ -1355,33 +1347,33 @@ impl VimHost for TabHost {
         (!prose).then(|| s.line.unwrap_or_default().as_bytes().to_vec())
     }
     fn goto_definition(&self, _word: &[u8], declaration: bool) -> bool {
-        self.tab().is_some_and(|t| on_goto_definition(&t, declaration as Gboolean) != FALSE)
+        self.tab().is_some_and(|t| on_goto_definition(&t, declaration))
     }
     fn jump_history(&self, older: bool) -> bool {
-        self.tab().is_some_and(|t| on_jump_history(&t, older as Gboolean) != FALSE)
+        self.tab().is_some_and(|t| on_jump_history(&t, older))
     }
     fn keyword_help(&self, _word: &[u8]) -> bool {
-        self.tab().is_some_and(|t| on_keyword_help(&t) != FALSE)
+        self.tab().is_some_and(|t| on_keyword_help(&t))
     }
     fn references(&self) -> bool {
-        self.tab().is_some_and(|t| on_references(&t) != FALSE)
+        self.tab().is_some_and(|t| on_references(&t))
     }
     fn diagnostic_step(&self, next: bool) -> bool {
-        self.tab().is_some_and(|t| on_diagnostic_step(&t, next as Gboolean) != FALSE)
+        self.tab().is_some_and(|t| on_diagnostic_step(&t, next))
     }
     /// %: the \begin / \end of a LaTeX environment
     fn match_pair(&self, it: &mut gtk4::TextIter) -> bool {
         self.tab().is_some_and(|t| editor_latex_match_pair(&t, it))
     }
     /// Visual an / in: expand / shrink the selection
-    fn select_node(&self, grow: bool, count: c_int) -> bool {
-        self.tab().is_some_and(|t| editor_expand_run(&t, grow as Gboolean, count) != FALSE)
+    fn select_node(&self, grow: bool, count: i32) -> bool {
+        self.tab().is_some_and(|t| editor_expand_run(&t, grow, count))
     }
     fn goto_implementation(&self, type_definition: bool) -> bool {
-        self.tab().is_some_and(|t| on_goto_implementation(&t, type_definition as Gboolean) != FALSE)
+        self.tab().is_some_and(|t| on_goto_implementation(&t, type_definition))
     }
     fn fold(&self, command: u32) -> bool {
-        self.tab().is_some_and(|t| on_fold(&t, command) != FALSE)
+        self.tab().is_some_and(|t| on_fold(&t, command))
     }
 }
 
@@ -1452,7 +1444,7 @@ pub fn vim_activate(tab: &Tab) {
         engine::reset(&e);
         if started {
             if let Err(err) = editor_vim_rc::start(&e) {
-                set_echo(tab, &String::from_utf8_lossy(&err), true);
+                set_echo(tab, err.message(), true);
             }
         }
     }
@@ -1528,25 +1520,25 @@ pub fn vim_free(tab: &Tab) {
 }
 
 /// Whether Vim mode takes keyval before the window's shortcuts
-pub fn vim_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+pub fn vim_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if tab_engine(tab).is_none() {
-        return FALSE;
+        return false;
     }
     if state & gdk::GDK_CONTROL_MASK == 0 || state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) != 0 {
-        return FALSE;
+        return false;
     }
     let k = crate::gdk::to_lower(keyval);
     // Ctrl-R redoes, Ctrl-T indents in Insert (the window binds them otherwise)
-    (k == key(gdk::GDK_KEY_r) || (k == key(gdk::GDK_KEY_t) && vim_is_inserting(tab) != FALSE)) as Gboolean
+    k == key(gdk::GDK_KEY_r) || (k == key(gdk::GDK_KEY_t) && vim_is_inserting(tab))
 }
 
 fn set_ctrl_w(tab: &Tab, on: bool) {
-    with_state(tab, |st| st.vim_ctrl_w = on as Gboolean);
+    with_state(tab, |st| st.vim_ctrl_w = on);
 }
 
 /// Ctrl+W w / W / h / l...: focus another panel; Ctrl+W c: close the tab,
 /// asking first when it has unsaved changes (nav_keys.rs)
-fn handle_window_command(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+fn handle_window_command(tab: &Tab, keyval: u32, state: u32) -> bool {
     // Split view keys (Ctrl held or not): s / S split below, v to the
     // right, o keeps only this view, q quits it (like :q)
     if state & gdk::GDK_ALT_MASK == 0 {
@@ -1559,39 +1551,39 @@ fn handle_window_command(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
                 only_view(tab);
             } else if k == key(gdk::GDK_KEY_q) {
                 if let Err(err) = close_tab(tab, false) {
-                    set_echo(tab, &String::from_utf8_lossy(&err), true);
+                    set_echo(tab, err.message(), true);
                 }
             } else {
                 defer_split(tab, if k == key(gdk::GDK_KEY_v) { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
             }
-            return TRUE;
+            return true;
         }
     }
-    let mut next: c_int = nav_keys::PREFIX_NONE;
-    let action = nav_keys::nav_keys_lookup(nav_keys::VIM, nav_keys::PREFIX_CTRL_W, keyval, state, Some(&mut next));
-    if action == nav_keys::PENDING {
-        return TRUE; // a modifier pressed alone
+    let mut next = NavPrefix::None;
+    let action = nav_keys::nav_keys_lookup(NavStyle::Vim, NavPrefix::CtrlW, keyval, state, Some(&mut next));
+    if action == NavAction::Pending {
+        return true; // a modifier pressed alone
     }
     set_ctrl_w(tab, false);
     set_echo(tab, "", false);
-    if action == nav_keys::PANEL_NEXT {
+    if action == NavAction::PanelNext {
         if let Some(app) = tab.app.get() {
-            app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL);
+            app_emit(app, AppEvent::FocusNextPanel);
         }
-    } else if action == nav_keys::PANEL_PREV {
+    } else if action == NavAction::PanelPrev {
         if let Some(app) = tab.app.get() {
-            app_emit(app, APP_EVENT_FOCUS_PREV_PANEL);
+            app_emit(app, AppEvent::FocusPrevPanel);
         }
-    } else if action == nav_keys::TAB_CLOSE {
+    } else if action == NavAction::TabClose {
         defer_close(tab);
     }
-    TRUE
+    true
 }
 
 /// Escape: a pending command (Ctrl-W, an operator...) is dropped; whether
 /// there was one
-pub fn vim_cancel_pending(tab: &Tab) -> Gboolean {
-    let Some(mut had) = with_state(tab, |st| st.vim_ctrl_w != FALSE) else { return FALSE };
+pub fn vim_cancel_pending(tab: &Tab) -> bool {
+    let Some(mut had) = with_state(tab, |st| st.vim_ctrl_w) else { return false };
     set_ctrl_w(tab, false);
     if tab_engine(tab).is_some_and(|e| engine::cancel_pending(&e)) {
         had = true;
@@ -1599,44 +1591,43 @@ pub fn vim_cancel_pending(tab: &Tab) -> Gboolean {
     if had {
         set_echo(tab, "", false);
     }
-    had as Gboolean
+    had
 }
 
 /// Normal mode, no command being typed, no question of :s///c
 fn engine_idle(e: &VimEngine) -> bool {
-    engine::mode(e) == VIM_MODE_NORMAL && !engine::confirm_pending(e) && engine::pending_keys(e).is_empty()
+    engine::mode(e) == VimMode::Normal && !engine::confirm_pending(e) && engine::pending_keys(e).is_empty()
 }
 
 /// A key pressed in tab's view, in Vim mode: whether the engine took it
-pub fn vim_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let Some(e) = tab_engine(tab) else { return FALSE };
-    if with_state(tab, |st| st.vim_ctrl_w != FALSE).unwrap_or(false) {
+pub fn vim_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+    let Some(e) = tab_engine(tab) else { return false };
+    if with_state(tab, |st| st.vim_ctrl_w).unwrap_or(false) {
         return handle_window_command(tab, keyval, state);
     }
-    if vim_is_inserting(tab) != FALSE
+    if vim_is_inserting(tab)
         && state & gdk::GDK_CONTROL_MASK != 0
         && state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) == 0
         && keyval == key(gdk::GDK_KEY_space)
     {
-        let Some(app) = tab.app.get() else { return FALSE };
-        code_complete_trigger(app, tab);
-        return TRUE;
+        code_complete_trigger(tab);
+        return true;
     }
     let k = vim_key_from_gdk(keyval, state);
     if k == 0 {
-        return FALSE;
+        return false;
     }
     if k == ctrl(b'w') && engine_idle(&e) {
         set_ctrl_w(tab, true);
         set_echo(tab, "^W", false);
-        return TRUE;
+        return true;
     }
-    if with_state(tab, |st| st.vim_echo_sticky != FALSE).unwrap_or(false) {
+    if with_state(tab, |st| st.vim_echo_sticky).unwrap_or(false) {
         set_echo(tab, "", false); // a listing (:reg) goes away
     }
     let handled = engine::feed(&e, k);
-    if vim_is_inserting(tab) == FALSE {
+    if !vim_is_inserting(tab) {
         code_complete_hide(tab);
     }
-    handled as Gboolean
+    handled
 }

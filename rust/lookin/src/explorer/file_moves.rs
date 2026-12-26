@@ -6,6 +6,7 @@
 use crate::core::app_events::notice;
 use crate::core::app_paths::app_is_note;
 use crate::core::app_types::App;
+use crate::core::app_types::Tab;
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_watch::editor_watch_retarget;
@@ -55,14 +56,9 @@ fn is_expanded(app: App, path: &[u8]) -> bool {
     app.expanded_paths.borrow().contains(path)
 }
 
-/// The folder files are listed from
-fn base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
-}
-
 /// old_path became new_path: retarget the editor tabs on it (or inside it)
-fn retarget_editor_tabs(app: App, old: &[u8], new_path: &[u8]) {
-    let tabs = app.editors.borrow().clone();
+fn retarget_editor_tabs(editors: &RefCell<Vec<Tab>>, old: &[u8], new_path: &[u8]) {
+    let tabs = editors.borrow().clone();
     for tab in &tabs {
         let Some(path) = tab.path.get() else { continue };
         let same = path == old;
@@ -114,7 +110,7 @@ fn move_path(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
     } else {
         rename_local(from, to)?;
     }
-    retarget_editor_tabs(app, from, to);
+    retarget_editor_tabs(&app.editors, from, to);
     if is_expanded(app, from) {
         expand_folder(app, to);
     }
@@ -161,7 +157,7 @@ pub fn file_moves_can_undo(app: App) -> bool {
 pub fn file_moves_undo(app: App) -> Option<Vec<u8>> {
     // One step only: a failed undo is not retried either
     let Some(u) = take_undo(app) else {
-        notice(app, Some(tr("Nothing to undo").to_bytes()), false);
+        notice(app, Some(tr("Nothing to undo").as_bytes()), false);
         return None;
     };
     let result = if u.kind == UndoKind::Trash {
@@ -183,7 +179,7 @@ pub fn file_moves_undo(app: App) -> Option<Vec<u8>> {
     if result.is_ok() {
         // Show the restored entry even if its folder was collapsed
         let parent = dirname(&u.from);
-        if base_dir(app).as_deref() != Some(&parent[..]) {
+        if app.base_dir.get().as_deref() != Some(&parent[..]) {
             expand_folder(app, &parent);
         }
     }

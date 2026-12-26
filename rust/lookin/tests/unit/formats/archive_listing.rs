@@ -7,7 +7,6 @@ use lookin::formats::archive_listing::{
     archive_list, archive_listing_can_list, archive_listing_format_name, ArchiveEntry, ArchiveListing,
 };
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -26,8 +25,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // ArchiveEntryType of formats/archive_listing.rs
-use lookin::formats::archive_listing::ARCHIVE_ENTRY_DIR;
-const ARCHIVE_ENTRY_SYMLINK: c_int = 2;
+use lookin::formats::archive_listing::EntryKind;
 
 thread_local! {
     static TMP_DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -63,7 +61,7 @@ impl Listing {
         &self.entries()[i]
     }
     fn format(&self) -> Option<&str> {
-        self.get().format.to_str().ok()
+        Some(&self.get().format)
     }
 }
 
@@ -158,13 +156,13 @@ fn zip() {
 fn check_tar_listing(l: &Listing) {
     assert_eq!(l.get().n_entries, 4);
     assert_eq!(l.get().n_dirs, 1);
-    assert_eq!(l.entry(0).kind, ARCHIVE_ENTRY_DIR);
+    assert_eq!(l.entry(0).kind, EntryKind::Dir);
     let readme = l.entry(1);
     assert_eq!(s(Some(&readme.path)), Some("project/README"));
     assert_eq!(readme.size, 6);
     assert_eq!(readme.mtime, 1761732000);
     let link = l.entry(2);
-    assert_eq!(link.kind, ARCHIVE_ENTRY_SYMLINK);
+    assert_eq!(link.kind, EntryKind::Symlink);
     assert_eq!(s(link.link.as_deref()), Some("README"));
     assert_eq!(s(Some(&l.entry(3).path)).unwrap().len(), 150);
     assert_eq!(l.get().total_size, 9);
@@ -178,7 +176,7 @@ fn tar() {
     assert_eq!(l.format(), Some("tar archive"));
     check_tar_listing(&l);
     assert!(!l.get().incomplete);
-    assert_eq!(archive_listing_format_name(&tar), Some(c"tar archive"));
+    assert_eq!(archive_listing_format_name(&tar), Some("tar archive"));
 
     let gz = gzip(&tar);
     let gz_path = write_file("a.tgz", &gz);
@@ -197,7 +195,7 @@ fn gzip_single() {
     let l = list(&path, 100);
     assert!(l.get().single);
     assert_eq!(s(l.get().inner_name.as_deref()), Some("notes.txt"));
-    assert_eq!(l.get().inner_size, text.len() as i64);
+    assert_eq!(l.get().inner_size, Some(text.len() as i64));
     assert_eq!(l.get().inner_head, text.as_bytes());
     std::fs::remove_file(&path).unwrap();
 }

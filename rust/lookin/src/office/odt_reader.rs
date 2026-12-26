@@ -16,23 +16,19 @@ use crate::office::odp_styles::{
     odp_node_parse, odp_node_text, odp_styles_font, odp_styles_list, odp_styles_page_margins, odp_styles_page_size,
     OdpCascade, OdpList, OdpNode, OdpStyles, LIST_LEVELS,
 };
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_IMAGE: usize = 16 * 1024 * 1024; // one picture
 const MAX_IMAGES_TOTAL: usize = 48 * 1024 * 1024; // all the pictures
 const MAX_STORY_TEXT: usize = 4096; // header, footer
-const MAX_REPEAT: c_int = 64; // repeated cells
+const MAX_REPEAT: i32 = 64; // repeated cells
 const DEFAULT_SIZE: f64 = 12.0;
 const DEFAULT_LABEL_WIDTH: f64 = 18.0; // list labels without a width
 const LINE_BREAK: &[u8] = "\u{2028}".as_bytes();
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
 // PreviewAlign
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
 
 /// A text document read
 pub struct OdtDocument {
@@ -59,9 +55,9 @@ struct Ctx<'a, 't> {
 #[derive(Clone, Copy)]
 struct ListState<'a> {
     list: Option<&'a OdpList>,
-    level: c_int,   // 1-based, 0: not in a list
+    level: i32,     // 1-based, 0: not in a list
     labelled: bool, // first paragraph of a list item
-    counters: [c_int; LIST_LEVELS],
+    counters: [i32; LIST_LEVELS],
 }
 
 const NO_LIST: ListState = ListState { list: None, level: 0, labelled: false, counters: [0; LIST_LEVELS] };
@@ -208,12 +204,12 @@ fn write_inline<'s>(ctx: &mut Ctx<'s, '_>, node: &OdpNode, c: &OdpCascade<'s>, l
 
 // ---- Paragraphs and lists ----
 
-fn parse_align(a: Option<&[u8]>) -> c_int {
+fn parse_align(a: Option<&[u8]>) -> Align {
     match a {
-        Some(b"center") => ALIGN_CENTER,
-        Some(b"end" | b"right") => ALIGN_RIGHT,
-        Some(b"justify") => ALIGN_JUSTIFY,
-        _ => ALIGN_LEFT,
+        Some(b"center") => Align::Center,
+        Some(b"end" | b"right") => Align::Right,
+        Some(b"justify") => Align::Justify,
+        _ => Align::Left,
     }
 }
 
@@ -227,7 +223,7 @@ fn list_label(ls: &mut ListState, para: &mut DocPara, margin: f64) -> (Option<Ve
     if ls.level == 0 || !ls.labelled {
         return (None, None);
     }
-    let lv = (ls.level.min(LIST_LEVELS as c_int) - 1) as usize;
+    let lv = (ls.level.min(LIST_LEVELS as i32) - 1) as usize;
     let l = ls.list.map(|list| &list.levels[lv]).filter(|l| l.set);
     let mut label = None;
     let mut label_font = None;
@@ -316,7 +312,7 @@ fn write_list<'s>(ctx: &mut Ctx<'s, '_>, n: &OdpNode, ls: &mut ListState<'s>, bo
         inner.list = Some(explicit);
     }
     inner.level = ls.level + 1;
-    let top = (inner.level.min(LIST_LEVELS as c_int) - 1) as usize;
+    let top = (inner.level.min(LIST_LEVELS as i32) - 1) as usize;
     // A new list numbers from its start unless it continues
     if n.attr(b"text:continue-numbering") != Some(b"true") && n.attr(b"text:continue-list").is_none() {
         for k in top..LIST_LEVELS {
@@ -340,8 +336,8 @@ fn write_list<'s>(ctx: &mut Ctx<'s, '_>, n: &OdpNode, ls: &mut ListState<'s>, bo
     ls.counters = inner.counters;
 }
 
-fn attr_count(n: &OdpNode, attr: &[u8]) -> c_uint {
-    n.attr(attr).map_or(1, |v| glib::atoi(v).clamp(1, MAX_REPEAT) as c_uint)
+fn attr_count(n: &OdpNode, attr: &[u8]) -> u32 {
+    n.attr(attr).map_or(1, |v| glib::atoi(v).clamp(1, MAX_REPEAT) as u32)
 }
 
 fn write_rows(ctx: &mut Ctx, group: &OdpNode, header: bool) {
@@ -465,7 +461,7 @@ pub fn odt_reader_read(zip: &ZipReader, max_text: usize) -> Result<OdtDocument, 
     if !zip.has(b"content.xml") {
         return Err(glib::io_error(
             ::gio::IOErrorEnum::InvalidData,
-            tr("not an OpenDocument file (no content.xml)").to_bytes(),
+            tr("not an OpenDocument file (no content.xml)").as_bytes(),
         ));
     }
     let content = odp_node_parse(zip, b"content.xml", MAX_PART, false)?.expect("a part that is not optional");
@@ -554,7 +550,7 @@ pub fn odt_reader_pages(
         o.header.as_ref(),
         &o.body,
         o.footer.as_ref(),
-        note.as_ref().map(|n| n.to_bytes()),
+        note.as_ref().map(|n| n.as_bytes()),
         zoom,
     ))
 }
@@ -577,9 +573,9 @@ mod tests {
 
     #[test]
     fn aligns() {
-        assert_eq!(parse_align(Some(b"end")), ALIGN_RIGHT);
-        assert_eq!(parse_align(Some(b"start")), ALIGN_LEFT);
-        assert_eq!(parse_align(None), ALIGN_LEFT);
+        assert_eq!(parse_align(Some(b"end")), Align::Right);
+        assert_eq!(parse_align(Some(b"start")), Align::Left);
+        assert_eq!(parse_align(None), Align::Left);
         assert!(symbol_font(Some(b"opensymbol")));
         assert!(!symbol_font(None));
     }

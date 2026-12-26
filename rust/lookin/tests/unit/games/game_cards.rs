@@ -12,12 +12,12 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use lookin::games::game_cards::game_cards_create_tab;
 use lookin::games::game_rand::{game_rand, game_srand};
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "game_cards",
@@ -70,9 +70,9 @@ fn world_init(game: Option<&str>) -> World {
 }
 
 /// deal: solitaire_deal of the application's settings
-fn world_init_deal(game: Option<&str>, deal: c_int) -> World {
+fn world_init_deal(game: Option<&str>, deal: i32) -> World {
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     app.settings_update(|s| s.solitaire_deal = deal);
     game_srand(11);
     let tab = game_cards_create_tab(app, game);
@@ -91,11 +91,11 @@ fn world_free(w: &World) {
     app_events_free(w.app);
 }
 
-fn press(w: &World, keyval: c_int, state: c_uint) -> bool {
+fn press(w: &World, keyval: i32, state: u32) -> bool {
     key_to(&w.keys, keyval, state)
 }
 
-fn click(w: &World, n: c_int, x: f64, y: f64) {
+fn click(w: &World, n: i32, x: f64, y: f64) {
     w.click.emit_by_name::<()>("pressed", &[&n, &x, &y]);
 }
 

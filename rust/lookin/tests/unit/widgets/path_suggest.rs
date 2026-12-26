@@ -10,8 +10,8 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use lookin::widgets::path_suggest as ps;
+use lookin::widgets::path_suggest::PathSuggest;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -26,7 +26,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PathSuggestKind (path_suggest.rs)
-use ps::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_PROGRAMS};
 
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -118,7 +117,7 @@ fn text(entry: &gtk4::Entry) -> String {
     entry.text().into()
 }
 
-fn field(kind: c_int) -> (gtk4::Entry, gtk4::Window) {
+fn field(kind: PathSuggest) -> (gtk4::Entry, gtk4::Window) {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let entry = gtk4::Entry::new();
     bx.append(&entry);
@@ -134,7 +133,7 @@ fn folders() {
     if no_display() {
         return;
     }
-    let (entry, win) = &field(PATH_SUGGEST_FOLDERS);
+    let (entry, win) = &field(PathSuggest::Folders);
     assert!(!is_open(entry));
     assert!(!is_open(&gtk4::Entry::new()));
     ps::set_extra(&gtk4::Entry::new(), None); // no suggestions there: ignored
@@ -182,7 +181,7 @@ fn programs() {
     if no_display() {
         return;
     }
-    let (entry, win) = &field(PATH_SUGGEST_PROGRAMS);
+    let (entry, win) = &field(PathSuggest::Programs);
     let text_bin = format!("{}/bin/", root());
     type_text(entry, &text_bin);
     // The Python first, folders with '/', no file that does not run
@@ -198,7 +197,7 @@ fn programs() {
     let calls = std::rc::Rc::new(RefCell::new(String::new()));
     let seen = calls.clone();
     let extra: ps::ExtraFn = std::rc::Rc::new(move |text: &[u8], is_path: bool| {
-        seen.borrow_mut().push_str(&format!("[{} {}]", String::from_utf8_lossy(text), is_path as c_int));
+        seen.borrow_mut().push_str(&format!("[{} {}]", String::from_utf8_lossy(text), is_path as i32));
         vec![b"python3.12".to_vec(), b"python3.12".to_vec()]
     });
     ps::set_extra(entry, Some(extra));
@@ -214,7 +213,7 @@ fn removed() {
     if no_display() {
         return;
     }
-    let (entry, win) = &field(PATH_SUGGEST_FOLDERS);
+    let (entry, win) = &field(PathSuggest::Folders);
     let button = &next(entry);
     type_text(entry, "~/");
     assert!(is_open(entry));

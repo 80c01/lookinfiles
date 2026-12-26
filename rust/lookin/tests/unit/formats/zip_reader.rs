@@ -51,7 +51,7 @@ fn stored_and_deflated() {
     zb.add("empty.txt", "", true);
     let zip = open_bytes(&zb.finish_vec());
     assert_eq!(zip.n_entries(), 3);
-    assert_eq!(zip.name(1).map(|n| n.to_bytes()), Some(&b"word/document.xml"[..]));
+    assert_eq!(zip.name(1), Some(&b"word/document.xml"[..]));
     assert!(zip.name(3).is_none());
     assert!(zip.has(b"mimetype"));
     assert!(!zip.has(b"word"));

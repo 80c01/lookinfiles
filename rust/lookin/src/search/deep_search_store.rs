@@ -4,40 +4,36 @@
 
 use crate::core::app_paths::app_config_path;
 use crate::core::file_types::file_family_name;
+use crate::core::file_types::FileFamily;
 use crate::gettext::tr;
-use crate::glib::{self, cstring, path_bytes, path_from_bytes, Gboolean, KeyFile};
-use std::ffi::{c_int, CStr, CString};
+use crate::glib::{self, path_bytes, path_from_bytes, KeyFile};
+use crate::search::deep_query::EntryFilter;
 
-const GROUP: &CStr = c"DeepSearch";
+const GROUP: &str = "DeepSearch";
 const SEARCH_ID_MAX: usize = 32;
 const TARGET_PREFIX: &[u8] = b"lookinfiles-search://";
-/// Stable config names of FileFamily (FILE_FAMILY_DOCUMENTS .. FILE_FAMILY_PROGRAMS)
-const FAMILY_KEYS: [&CStr; 7] = [c"documents", c"images", c"videos", c"audio", c"archives", c"code", c"programs"];
-const FAMILY_OTHER: c_int = 7;
-// DeepKind
-const KIND_ANY: c_int = 0;
-const KIND_FILES: c_int = 1;
-const KIND_FOLDERS: c_int = 2;
+/// Stable config names of FileFamily (FileFamily::Documents .. FileFamily::Programs)
+const FAMILY_KEYS: [&str; 7] = ["documents", "images", "videos", "audio", "archives", "code", "programs"];
 
 pub use crate::search::deep_query::TextSearchOptions;
 
 /// Saved criteria of a Deep Search; a text field is None when unset
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedDeepSearch {
-    pub folder: Option<CString>,
+    pub folder: Option<Vec<u8>>,
     pub use_current_folder: bool,
-    pub name: Option<CString>,
-    pub extensions: Option<CString>,
-    pub family: c_int,
-    pub content: Option<CString>,
+    pub name: Option<String>,
+    pub extensions: Option<String>,
+    pub family: Option<FileFamily>,
+    pub content: Option<String>,
     pub content_opts: TextSearchOptions,
-    pub kind: c_int,
-    pub min_size: Option<CString>,
-    pub max_size: Option<CString>,
-    pub after: Option<CString>,
-    pub before: Option<CString>,
-    pub exclude: Option<CString>,
-    pub depth: Option<CString>,
+    pub kind: EntryFilter,
+    pub min_size: Option<String>,
+    pub max_size: Option<String>,
+    pub after: Option<String>,
+    pub before: Option<String>,
+    pub exclude: Option<String>,
+    pub depth: Option<String>,
     pub hidden: bool,
     pub one_filesystem: bool,
 }
@@ -50,10 +46,10 @@ impl Default for SavedDeepSearch {
             use_current_folder: false,
             name: None,
             extensions: None,
-            family: -1,
+            family: None,
             content: None,
             content_opts: TextSearchOptions::default(),
-            kind: KIND_ANY,
+            kind: EntryFilter::Any,
             min_size: None,
             max_size: None,
             after: None,
@@ -104,118 +100,120 @@ pub fn deep_search_store_remove(id: &[u8]) {
 }
 
 /// A key's value, None when missing or empty
-fn get_nonempty(kf: &KeyFile, key: &CStr) -> Option<CString> {
-    kf.string(GROUP, key).filter(|v| !v.is_empty()).map(|v| cstring(&v))
+fn get_nonempty(kf: &KeyFile, key: &str) -> Option<String> {
+    kf.string(GROUP, key).filter(|v| !v.is_empty()).map(|v| crate::glib::lossy(&v))
 }
 
 /// The saved search of a file (None: missing or not one)
 pub fn deep_search_store_load(path: &[u8]) -> Option<SavedDeepSearch> {
     let kf = KeyFile::new();
-    if !kf.load(&cstring(path), 0) || !kf.has_group(GROUP) {
+    if !kf.load(path, 0) || !kf.has_group(GROUP) {
         return None;
     }
-    let get_bool = |key: &CStr, fallback: bool| kf.boolean(GROUP, key).unwrap_or(fallback);
-    let mut s = SavedDeepSearch { use_current_folder: get_bool(c"use_current_folder", false), ..Default::default() };
+    let get_bool = |key: &str, fallback: bool| kf.boolean(GROUP, key).unwrap_or(fallback);
+    let mut s = SavedDeepSearch { use_current_folder: get_bool("use_current_folder", false), ..Default::default() };
     if !s.use_current_folder {
-        s.folder = get_nonempty(&kf, c"folder");
+        s.folder = kf.string(GROUP, "folder").filter(|v| !v.is_empty());
     }
-    s.name = get_nonempty(&kf, c"name");
-    s.family = get_nonempty(&kf, c"category")
-        .and_then(|c| FAMILY_KEYS.iter().position(|k| *k == c.as_c_str()))
-        .map_or(-1, |i| i as c_int);
-    if s.family < 0 {
-        s.extensions = get_nonempty(&kf, c"extensions");
+    s.name = get_nonempty(&kf, "name");
+    s.family = get_nonempty(&kf, "category")
+        .and_then(|c| FAMILY_KEYS.iter().position(|k| *k == c.as_str()))
+        .map(|i| FileFamily::ALL[i]);
+    if s.family.is_none() {
+        s.extensions = get_nonempty(&kf, "extensions");
     }
-    s.content = get_nonempty(&kf, c"content");
-    s.content_opts.match_case = get_bool(c"match_case", false) as Gboolean;
-    s.content_opts.whole_word = get_bool(c"whole_word", false) as Gboolean;
-    s.content_opts.regex = get_bool(c"regex", false) as Gboolean;
-    s.content_opts.fuzzy = (s.content_opts.regex == 0 && get_bool(c"fuzzy", false)) as Gboolean;
-    s.kind = match get_nonempty(&kf, c"type").as_ref().map(|t| t.to_bytes()) {
-        Some(b"files") => KIND_FILES,
-        Some(b"folders") => KIND_FOLDERS,
-        _ => KIND_ANY,
+    s.content = get_nonempty(&kf, "content");
+    s.content_opts.match_case = get_bool("match_case", false);
+    s.content_opts.whole_word = get_bool("whole_word", false);
+    s.content_opts.regex = get_bool("regex", false);
+    s.content_opts.fuzzy = !s.content_opts.regex && get_bool("fuzzy", false);
+    s.kind = match get_nonempty(&kf, "type").as_ref().map(|t| t.as_bytes()) {
+        Some(b"files") => EntryFilter::Files,
+        Some(b"folders") => EntryFilter::Folders,
+        _ => EntryFilter::Any,
     };
-    s.min_size = get_nonempty(&kf, c"min_size");
-    s.max_size = get_nonempty(&kf, c"max_size");
-    s.after = get_nonempty(&kf, c"after");
-    s.before = get_nonempty(&kf, c"before");
-    s.exclude = get_nonempty(&kf, c"exclude");
-    s.depth = get_nonempty(&kf, c"depth");
-    s.hidden = get_bool(c"hidden", false);
-    s.one_filesystem = get_bool(c"one_filesystem", true);
+    s.min_size = get_nonempty(&kf, "min_size");
+    s.max_size = get_nonempty(&kf, "max_size");
+    s.after = get_nonempty(&kf, "after");
+    s.before = get_nonempty(&kf, "before");
+    s.exclude = get_nonempty(&kf, "exclude");
+    s.depth = get_nonempty(&kf, "depth");
+    s.hidden = get_bool("hidden", false);
+    s.one_filesystem = get_bool("one_filesystem", true);
     Some(s)
 }
 
 /// Write a saved search to its file; the error of GLib when it fails
 /// (None: no detail)
-pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Option<gtk4::glib::Error>> {
+pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
-    let set_nonempty = |key: &CStr, val: &Option<CString>| {
+    let set_nonempty = |key: &str, val: &Option<String>| {
         if let Some(v) = val.as_deref().filter(|v| !v.is_empty()) {
-            kf.set_string(GROUP, key, v);
+            kf.set_string(GROUP, key, v.as_bytes());
         }
     };
     // Always written so the [DeepSearch] group exists even when all criteria are empty
-    kf.set_boolean(GROUP, c"use_current_folder", s.use_current_folder);
+    kf.set_boolean(GROUP, "use_current_folder", s.use_current_folder);
     if !s.use_current_folder {
-        set_nonempty(c"folder", &s.folder);
+        if let Some(folder) = s.folder.as_ref().filter(|f| !f.is_empty()) {
+            kf.set_string(GROUP, "folder", folder);
+        }
     }
-    set_nonempty(c"name", &s.name);
-    if (0..FAMILY_OTHER).contains(&s.family) {
-        kf.set_string(GROUP, c"category", FAMILY_KEYS[s.family as usize]);
+    set_nonempty("name", &s.name);
+    if let Some(family) = s.family.filter(|&f| f != FileFamily::Other) {
+        kf.set_string(GROUP, "category", (FAMILY_KEYS[family as usize]).as_bytes());
     } else {
-        set_nonempty(c"extensions", &s.extensions);
+        set_nonempty("extensions", &s.extensions);
     }
-    set_nonempty(c"content", &s.content);
-    if s.content_opts.match_case != 0 {
-        kf.set_boolean(GROUP, c"match_case", true);
+    set_nonempty("content", &s.content);
+    if s.content_opts.match_case {
+        kf.set_boolean(GROUP, "match_case", true);
     }
-    if s.content_opts.whole_word != 0 {
-        kf.set_boolean(GROUP, c"whole_word", true);
+    if s.content_opts.whole_word {
+        kf.set_boolean(GROUP, "whole_word", true);
     }
-    if s.content_opts.regex != 0 {
-        kf.set_boolean(GROUP, c"regex", true);
-    } else if s.content_opts.fuzzy != 0 {
-        kf.set_boolean(GROUP, c"fuzzy", true);
+    if s.content_opts.regex {
+        kf.set_boolean(GROUP, "regex", true);
+    } else if s.content_opts.fuzzy {
+        kf.set_boolean(GROUP, "fuzzy", true);
     }
     match s.kind {
-        KIND_FILES => kf.set_string(GROUP, c"type", c"files"),
-        KIND_FOLDERS => kf.set_string(GROUP, c"type", c"folders"),
+        EntryFilter::Files => kf.set_string(GROUP, "type", "files".as_bytes()),
+        EntryFilter::Folders => kf.set_string(GROUP, "type", "folders".as_bytes()),
         _ => {}
     }
     for (key, val) in [
-        (c"min_size", &s.min_size),
-        (c"max_size", &s.max_size),
-        (c"after", &s.after),
-        (c"before", &s.before),
-        (c"exclude", &s.exclude),
-        (c"depth", &s.depth),
+        ("min_size", &s.min_size),
+        ("max_size", &s.max_size),
+        ("after", &s.after),
+        ("before", &s.before),
+        ("exclude", &s.exclude),
+        ("depth", &s.depth),
     ] {
         set_nonempty(key, val);
     }
     if s.hidden {
-        kf.set_boolean(GROUP, c"hidden", true);
+        kf.set_boolean(GROUP, "hidden", true);
     }
     if !s.one_filesystem {
-        kf.set_boolean(GROUP, c"one_filesystem", false);
+        kf.set_boolean(GROUP, "one_filesystem", false);
     }
-    kf.save_to(&cstring(path)).map_err(Some)
+    kf.save_to(path)
 }
 
 /// The name a bookmark of the search gets by default
 pub fn saved_deep_search_default_name(s: Option<&SavedDeepSearch>) -> Vec<u8> {
     if let Some(s) = s {
-        let text = |v: &Option<CString>| v.as_ref().map(|v| v.to_bytes().to_vec()).filter(|v| !v.is_empty());
+        let text = |v: &Option<String>| v.as_ref().map(|v| v.as_bytes().to_vec()).filter(|v| !v.is_empty());
         if let Some(v) = text(&s.name).or_else(|| text(&s.content)).or_else(|| text(&s.extensions)) {
             return v;
         }
-        if (0..FAMILY_OTHER).contains(&s.family) {
-            return file_family_name(s.family).to_bytes().to_vec();
+        if let Some(family) = s.family.filter(|&f| f != FileFamily::Other) {
+            return file_family_name(family).as_bytes().to_vec();
         }
         if !s.use_current_folder {
-            if let Some(folder) = text(&s.folder) {
-                return glib::basename(&folder).to_vec();
+            if let Some(folder) = s.folder.as_ref().filter(|f| !f.is_empty()) {
+                return glib::basename(folder).to_vec();
             }
         }
     }

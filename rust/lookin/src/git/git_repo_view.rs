@@ -4,13 +4,14 @@
 //! behind, and the whole configuration with a filter and the level of each
 //! entry (git_repo_info; secrets masked). Read only; buttons open
 //! .git/config and the global config in an editor tab
-//! (APP_EVENT_EDIT_PATH). Read on a worker thread each time the view comes
+//! (AppEvent::EditPath). Read on a worker thread each time the view comes
 //! on screen, and on a reload while shown.
 
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
 use crate::gettext::{ntr, tr};
+use crate::git::git_repo_info::SettingLevel;
 use crate::git::git_repo_info::{git_config_level_title, git_repo_info_read, GitConfigItem, GitRepoInfo};
 use crate::glib::{printf, Arg};
 use crate::theme::icons::{icon_button, icon_button_content};
@@ -19,7 +20,6 @@ use crate::widgets::focus_route;
 use gtk4::prelude::*;
 use gtk4::{gio, glib, pango};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
 #[derive(Default)]
@@ -67,15 +67,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".git-repo { padding: 6px 14px 14px 14px; }.git-repo .git-repo-title { color: @fg_strong; font-weight: 600; margin-top: 14px; }.git-repo .git-repo-key { color: @fg_subtle; }.git-repo .git-repo-value { color: @fg_text; }.git-repo .git-repo-code { color: @fg_text; font-family: @font_code; }.git-repo .git-repo-level { color: @fg_subtle; }.git-repo .git-repo-head { color: @fg_strong; font-weight: 600; }.git-repo .git-repo-ahead { color: @git_added; }.git-repo .git-repo-behind { color: @git_modified; }.git-repo .git-repo-warn { color: @git_deleted; }.git-repo .git-repo-dim, .git-repo .git-repo-dim label { color: @fg_subtle; }.git-repo .git-repo-overridden { color: @fg_subtle; text-decoration-line: line-through; }");
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
-fn lossy(s: &CStr) -> String {
-    s.to_string_lossy().into_owned()
+    theme_add_css_str(".git-repo { padding: 6px 14px 14px 14px; }.git-repo .git-repo-title { color: @fg_strong; font-weight: 600; margin-top: 14px; }.git-repo .git-repo-key { color: @fg_subtle; }.git-repo .git-repo-value { color: @fg_text; }.git-repo .git-repo-code { color: @fg_text; font-family: @font_code; }.git-repo .git-repo-level { color: @fg_subtle; }.git-repo .git-repo-head { color: @fg_strong; font-weight: 600; }.git-repo .git-repo-ahead { color: @git_added; }.git-repo .git-repo-behind { color: @git_modified; }.git-repo .git-repo-warn { color: @git_deleted; }.git-repo .git-repo-dim, .git-repo .git-repo-dim label { color: @fg_subtle; }.git-repo .git-repo-overridden { color: @fg_subtle; text-decoration-line: line-through; }");
 }
 
 fn clear_grid(grid: &gtk4::Grid) {
@@ -85,14 +77,7 @@ fn clear_grid(grid: &gtk4::Grid) {
 }
 
 /// A label in grid at col, row; selectable values can be copied
-fn cell(
-    grid: &gtk4::Grid,
-    text: &str,
-    css_class: Option<&str>,
-    col: c_int,
-    row: c_int,
-    selectable: bool,
-) -> gtk4::Label {
+fn cell(grid: &gtk4::Grid, text: &str, css_class: Option<&str>, col: i32, row: i32, selectable: bool) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.set_xalign(0.0);
     label.set_selectable(selectable);
@@ -116,33 +101,33 @@ fn new_grid() -> gtk4::Grid {
 }
 
 /// "(Global)": where a setting comes from
-fn level_note(level: c_int) -> String {
-    format!("({})", lossy(git_config_level_title(level)))
+fn level_note(level: SettingLevel) -> String {
+    format!("({})", String::from(git_config_level_title(level)))
 }
 
-fn identity_row(v: &Inner, row: c_int, key: &str, value: Option<&CStr>, level: c_int) {
+fn identity_row(v: &Inner, row: i32, key: &str, value: Option<&str>, level: SettingLevel) {
     cell(&v.identity, key, Some("git-repo-key"), 0, row, false);
     let Some(value) = value else {
         // TRANSLATORS: an identity setting of Git (user.name, user.email) missing
-        cell(&v.identity, &tr_text("Not set"), Some("git-repo-warn"), 1, row, false);
+        cell(&v.identity, &tr("Not set"), Some("git-repo-warn"), 1, row, false);
         return;
     };
-    cell(&v.identity, &lossy(value), Some("git-repo-value"), 1, row, true);
+    cell(&v.identity, &String::from(value), Some("git-repo-value"), 1, row, true);
     cell(&v.identity, &level_note(level), Some("git-repo-level"), 2, row, false);
 }
 
 fn show_identity(v: &Inner, info: Option<&GitRepoInfo>) {
     clear_grid(&v.identity);
     let Some(info) = info else { return };
-    identity_row(v, 0, &tr_text("Name"), info.user_name.as_deref(), info.user_name_level);
-    identity_row(v, 1, &tr_text("Email"), info.user_email.as_deref(), info.user_email_level);
+    identity_row(v, 0, &tr("Name"), info.user_name.as_deref(), info.user_name_level);
+    identity_row(v, 1, &tr("Email"), info.user_email.as_deref(), info.user_email_level);
     if info.signs {
-        cell(&v.identity, &tr_text("Signing"), Some("git-repo-key"), 0, 2, false);
+        cell(&v.identity, &tr("Signing"), Some("git-repo-key"), 0, 2, false);
         let text = if let Some(key) = &info.signing_key {
             let format = tr("Commits are signed with %s");
-            String::from_utf8_lossy(&printf(&format, &[Arg::S(key.to_bytes())])).into_owned()
+            String::from_utf8_lossy(&printf(&format, &[Arg::S(key.as_bytes())])).into_owned()
         } else {
-            tr_text("Commits are signed")
+            tr("Commits are signed")
         };
         cell(&v.identity, &text, Some("git-repo-value"), 1, 2, true);
     }
@@ -154,27 +139,27 @@ fn show_remotes(v: &Inner, info: Option<&GitRepoInfo>) {
     let Some(info) = info else { return };
     let remotes = &info.remotes;
     if remotes.is_empty() {
-        cell(grid, &tr_text("No remote: this repository is not pushed anywhere."), Some("git-repo-dim"), 0, 0, false);
+        cell(grid, &tr("No remote: this repository is not pushed anywhere."), Some("git-repo-dim"), 0, 0, false);
         return;
     }
     let mut row = 0;
     for r in remotes {
-        cell(grid, &lossy(&r.name), Some("git-repo-head"), 0, row, true);
-        cell(grid, &lossy(&r.url), Some("git-repo-code"), 1, row, true);
+        cell(grid, &String::from(&r.name), Some("git-repo-head"), 0, row, true);
+        cell(grid, &String::from(&r.url), Some("git-repo-code"), 1, row, true);
         if let Some(push_url) = &r.push_url {
             // TRANSLATORS: the URL this remote fetches from
-            cell(grid, &tr_text("fetch"), Some("git-repo-level"), 2, row, false);
+            cell(grid, &tr("fetch"), Some("git-repo-level"), 2, row, false);
             row += 1;
-            cell(grid, &lossy(push_url), Some("git-repo-code"), 1, row, true);
+            cell(grid, &String::from(push_url), Some("git-repo-code"), 1, row, true);
             // TRANSLATORS: the URL this remote pushes to, when it differs
-            cell(grid, &tr_text("push"), Some("git-repo-level"), 2, row, false);
+            cell(grid, &tr("push"), Some("git-repo-level"), 2, row, false);
         }
         row += 1;
     }
 }
 
 /// "↑3" or "↓3" with its tooltip, in bx
-fn count_label(bx: &gtk4::Box, arrow: &str, n: u32, css_class: &str, tip_format: std::ffi::CString) {
+fn count_label(bx: &gtk4::Box, arrow: &str, n: u32, css_class: &str, tip_format: String) {
     let l = gtk4::Label::new(Some(&format!("{arrow}{n}")));
     l.add_css_class(css_class);
     l.set_tooltip_text(Some(&String::from_utf8_lossy(&printf(&tip_format, &[Arg::U(n)]))));
@@ -187,26 +172,32 @@ fn show_branches(v: &Inner, info: Option<&GitRepoInfo>) {
     let Some(info) = info else { return };
     let branches = &info.branches;
     if branches.is_empty() {
-        cell(grid, &tr_text("No branch yet: nothing is committed."), Some("git-repo-dim"), 0, 0, false);
+        cell(grid, &tr("No branch yet: nothing is committed."), Some("git-repo-dim"), 0, 0, false);
         return;
     }
     for (i, b) in branches.iter().enumerate() {
-        let row = i as c_int;
+        let row = i as i32;
         let head = b.is_head;
-        let name =
-            cell(grid, &lossy(&b.name), Some(if head { "git-repo-head" } else { "git-repo-value" }), 0, row, true);
+        let name = cell(
+            grid,
+            &String::from(&b.name),
+            Some(if head { "git-repo-head" } else { "git-repo-value" }),
+            0,
+            row,
+            true,
+        );
         if head {
-            name.set_tooltip_text(Some(&tr_text("Checked out")));
+            name.set_tooltip_text(Some(&tr("Checked out")));
         }
         let Some(upstream) = &b.upstream else {
-            cell(grid, &tr_text("no upstream"), Some("git-repo-dim"), 1, row, false);
+            cell(grid, &tr("no upstream"), Some("git-repo-dim"), 1, row, false);
             continue;
         };
-        cell(grid, &lossy(upstream), Some("git-repo-code"), 1, row, true);
+        cell(grid, &String::from(upstream), Some("git-repo-code"), 1, row, true);
         if b.gone {
-            cell(grid, &tr_text("upstream gone"), Some("git-repo-warn"), 2, row, false);
+            cell(grid, &tr("upstream gone"), Some("git-repo-warn"), 2, row, false);
         } else if b.ahead == 0 && b.behind == 0 {
-            cell(grid, &tr_text("up to date"), Some("git-repo-dim"), 2, row, false);
+            cell(grid, &tr("up to date"), Some("git-repo-dim"), 2, row, false);
         } else {
             let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
             if b.ahead > 0 {
@@ -237,7 +228,7 @@ fn config_matches(item: &GitConfigItem, words: &[&str]) -> bool {
     if words.is_empty() {
         return true;
     }
-    let text = glib::casefold(format!("{} {}", lossy(&item.key), lossy(&item.value)));
+    let text = glib::casefold(format!("{} {}", String::from(&item.key), String::from(&item.value)));
     words.iter().all(|w| text.contains(w))
 }
 
@@ -258,19 +249,19 @@ fn show_config(v: &Inner) {
             continue;
         }
         let look = if item.overridden { "git-repo-overridden" } else { "git-repo-code" };
-        let key = cell(grid, &lossy(&item.key), Some(look), 0, row, true);
-        let value = cell(grid, &lossy(&item.value), Some(look), 1, row, true);
+        let key = cell(grid, &String::from(&item.key), Some(look), 0, row, true);
+        let value = cell(grid, &String::from(&item.value), Some(look), 1, row, true);
         value.set_hexpand(true);
-        cell(grid, &lossy(git_config_level_title(item.level)), Some("git-repo-level"), 2, row, false);
+        cell(grid, &String::from(git_config_level_title(item.level)), Some("git-repo-level"), 2, row, false);
         if item.overridden {
-            let tip = tr_text("Not in effect: set again at a closer level");
+            let tip = tr("Not in effect: set again at a closer level");
             key.set_tooltip_text(Some(&tip));
             value.set_tooltip_text(Some(&tip));
         }
         row += 1;
     }
     if row == 0 {
-        let text = if words.is_empty() { tr_text("No setting.") } else { tr_text("No setting matches the filter.") };
+        let text = if words.is_empty() { tr("No setting.") } else { tr("No setting matches the filter.") };
         cell(grid, &text, Some("git-repo-dim"), 0, 0, false);
     }
 }
@@ -308,7 +299,7 @@ fn start_read(v: &Rc<Inner>) {
         (s.root.clone().unwrap_or_default(), s.info.is_none())
     };
     if empty {
-        v.status.set_text(&tr_text("Reading the repository…"));
+        v.status.set_text(&tr("Reading the repository…"));
         v.status.set_visible(true);
     }
     let weak: Weak<Inner> = Rc::downgrade(v);
@@ -321,7 +312,7 @@ fn start_read(v: &Rc<Inner>) {
         let Some(v) = weak.upgrade() else { return };
         if info.is_none() {
             show_info(&v, None);
-            v.status.set_text(&tr_text("This repository cannot be read."));
+            v.status.set_text(&tr("This repository cannot be read."));
             v.status.set_visible(true);
             return;
         }
@@ -374,26 +365,25 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
 
     let (identity, remotes, branches, config) = (new_grid(), new_grid(), new_grid(), new_grid());
     // TRANSLATORS: the name and email commits are made with
-    section(&bx, &tr_text("Identity"), Some(&identity));
-    section(&bx, &tr_text("Remotes"), Some(&remotes));
-    section(&bx, &tr_text("Branches"), Some(&branches));
-    section(&bx, &tr_text("Configuration"), None);
+    section(&bx, &tr("Identity"), Some(&identity));
+    section(&bx, &tr("Remotes"), Some(&remotes));
+    section(&bx, &tr("Branches"), Some(&branches));
+    section(&bx, &tr("Configuration"), None);
 
     // Above the configuration: its filter, then the files to edit (on two
     // rows: on one, they would make the preview panel wide)
     let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     let filter = gtk4::SearchEntry::new();
-    filter.set_placeholder_text(Some(&tr_text("Filter the settings")));
-    filter.set_tooltip_text(Some(&tr_text("Only the settings whose name or value hold every word")));
+    filter.set_placeholder_text(Some(&tr("Filter the settings")));
+    filter.set_tooltip_text(Some(&tr("Only the settings whose name or value hold every word")));
     filter.set_width_chars(24);
     filter.set_halign(gtk4::Align::Start);
     bx.append(&filter);
-    let edit_repo = icon_button(c"document-edit", Some(tr("Open .git/config in an Editor Tab").as_c_str()));
-    icon_button_content(&edit_repo, c"document-edit", Some(tr("Edit .git/config").as_c_str()));
+    let edit_repo = icon_button("document-edit", Some(tr("Open .git/config in an Editor Tab").as_str()));
+    icon_button_content(&edit_repo, "document-edit", Some(tr("Edit .git/config").as_str()));
     bar.append(&edit_repo);
-    let edit_global =
-        icon_button(c"document-edit", Some(tr("Open the Global Config File in an Editor Tab").as_c_str()));
-    icon_button_content(&edit_global, c"document-edit", Some(tr("Edit Global Config").as_c_str()));
+    let edit_global = icon_button("document-edit", Some(tr("Open the Global Config File in an Editor Tab").as_str()));
+    icon_button_content(&edit_global, "document-edit", Some(tr("Edit Global Config").as_str()));
     bar.append(&edit_global);
     bx.append(&bar);
     bx.append(&config);
@@ -426,7 +416,7 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
     let weak = Rc::downgrade(&v);
     edit_repo.connect_clicked(move |_| {
         let Some(v) = weak.upgrade() else { return };
-        let path = v.state.borrow().info.as_ref().map(|i| i.repo_config.as_bytes().to_vec());
+        let path = v.state.borrow().info.as_ref().map(|i| i.repo_config.to_vec());
         if let Some(path) = path {
             edit_file(&v, &path);
         }
@@ -434,7 +424,7 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
     let weak = Rc::downgrade(&v);
     v.edit_global.connect_clicked(move |_| {
         let Some(v) = weak.upgrade() else { return };
-        let path = v.state.borrow().info.as_ref().and_then(|i| i.global_config.as_ref()).map(|p| p.as_bytes().to_vec());
+        let path = v.state.borrow().info.as_ref().and_then(|i| i.global_config.as_ref()).map(|p| p.to_vec());
         if let Some(path) = path {
             edit_file(&v, &path);
         }

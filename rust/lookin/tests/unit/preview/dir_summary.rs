@@ -2,8 +2,9 @@
 //! column padding.
 
 use crate::support::Suite;
+use lookin::core::view_modes::SortMode;
 use lookin::preview::dir_summary::*;
-use std::ffi::{c_int, c_long, CString};
+use std::ffi::c_long;
 
 pub const SUITE: Suite = Suite {
     name: "dir_summary",
@@ -24,9 +25,6 @@ pub const SUITE: Suite = Suite {
 
 use lookin::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
 // DirSummarySort (preview/dir_summary.rs)
-use lookin::preview::dir_summary::{
-    DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME, DIR_SUMMARY_SORT_SIZE,
-};
 
 type Ds = DirSummary;
 
@@ -50,12 +48,12 @@ fn entries(s: &Ds) -> &[DirSummaryEntry] {
     &s.entries
 }
 
-fn st(p: &Option<CString>) -> Option<&str> {
-    p.as_deref().map(|p| p.to_str().unwrap())
+fn st(p: &Option<String>) -> Option<&str> {
+    p.as_deref()
 }
 
 fn name_at(s: &Ds, i: usize) -> Option<&str> {
-    entries(s)[i].name.to_str().ok()
+    Some(&entries(s)[i].name)
 }
 
 fn totals() {
@@ -94,28 +92,28 @@ fn sample() -> Ds {
     s
 }
 
-fn sort_by(s: &mut Ds, how: c_int) {
+fn sort_by(s: &mut Ds, how: SortMode) {
     s.sort(how);
 }
 
 fn sort() {
     let mut s = sample();
-    sort_by(&mut s, DIR_SUMMARY_SORT_NAME);
+    sort_by(&mut s, SortMode::Name);
     assert_eq!(name_at(&s, 0), Some("adir"));
     assert_eq!(name_at(&s, 1), Some("zdir"));
     assert_eq!(name_at(&s, 2), Some("a.md"));
     assert_eq!(name_at(&s, 4), Some("c.c"));
 
-    sort_by(&mut s, DIR_SUMMARY_SORT_DATE);
+    sort_by(&mut s, SortMode::Date);
     assert_eq!(name_at(&s, 0), Some("adir")); // directories stay first
     assert_eq!(name_at(&s, 2), Some("c.c"));
     assert_eq!(name_at(&s, 4), Some("a.md"));
 
-    sort_by(&mut s, DIR_SUMMARY_SORT_SIZE);
+    sort_by(&mut s, SortMode::Size);
     assert_eq!(name_at(&s, 2), Some("a.md"));
     assert_eq!(name_at(&s, 4), Some("b.txt"));
 
-    sort_by(&mut s, DIR_SUMMARY_SORT_EXT);
+    sort_by(&mut s, SortMode::Ext);
     assert_eq!(name_at(&s, 2), Some("c.c"));
     assert_eq!(name_at(&s, 3), Some("a.md"));
     assert_eq!(name_at(&s, 4), Some("b.txt"));
@@ -156,7 +154,7 @@ fn pad() {
     assert_eq!(pad_of(None, 2, false), "  ");
 }
 
-fn rank(name: &str) -> c_int {
+fn rank(name: &str) -> i32 {
     dir_summary_readme_rank(Some(name.as_bytes()))
 }
 

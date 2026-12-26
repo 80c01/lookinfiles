@@ -7,12 +7,11 @@ use crate::core::vfs::vfs_exec_output;
 use crate::glib;
 use crate::search::deep_query::TextSearchOptions;
 use crate::search::text_search::{TextMatch, TextMatcher};
-use std::ffi::{c_int, c_uint};
 
 /// Bytes of output read at most
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
 // TextSearchStop
-const MAX_RESULTS_HIT: c_int = 1;
+const MAX_RESULTS_HIT: i32 = 1;
 
 pub use crate::search::text_search::TextSearchStats;
 
@@ -45,7 +44,7 @@ pub fn remote_search_list_command(ignored: bool) -> String {
 }
 
 /// The letters of a fuzzy query in order, as an extended regular
-/// expression: "abc" -> "a.*b.*c" (spaces left out, as text_search.c)
+/// expression: "abc" -> "a.*b.*" (spaces left out, as text_search.c)
 fn fuzzy_pattern(query: &[u8]) -> Vec<u8> {
     let valid = glib::make_valid(query);
     let mut s = String::new();
@@ -66,26 +65,25 @@ fn fuzzy_pattern(query: &[u8]) -> Vec<u8> {
 
 /// grep over the NUL-separated files of its input, after list (None: the
 /// input of the command itself)
-fn grep_command(list: Option<&str>, query: &[u8], opts: &TextSearchOptions, max_per_file: c_uint) -> Vec<u8> {
+fn grep_command(list: Option<&str>, query: &[u8], opts: &TextSearchOptions, max_per_file: u32) -> Vec<u8> {
     // A superset of the matches: whole words and fuzzy runs are checked
     // here afterwards (text_search.rs)
     let q = glib::until_nul(query);
-    let pattern = if opts.fuzzy != 0 { fuzzy_pattern(q) } else { q.to_vec() };
+    let pattern = if opts.fuzzy { fuzzy_pattern(q) } else { q.to_vec() };
     let quoted = ssh_session_quote(&pattern);
     let source = list.map_or(String::new(), |l| format!("{{ {l}; }} 2>/dev/null | "));
     let max = if max_per_file > 0 { format!(" -m {max_per_file}") } else { String::new() };
-    let kind = if opts.fuzzy != 0 {
+    let kind = if opts.fuzzy {
         "-E"
-    } else if opts.regex != 0 {
+    } else if opts.regex {
         "$R"
     } else {
         "-F"
     };
-    let probe =
-        if opts.regex != 0 && opts.fuzzy == 0 { "printf 'a\\n' | grep -qP a 2>/dev/null && R=-P; " } else { "" };
+    let probe = if opts.regex && !opts.fuzzy { "printf 'a\\n' | grep -qP a 2>/dev/null && R=-P; " } else { "" };
     let mut cmd = format!(
         "export LC_ALL=C.UTF-8; R=-E; {probe}{source}xargs -0 grep -nHI --null{max} {kind}{} -e ",
-        if opts.match_case != 0 { "" } else { " -i" }
+        if opts.match_case { "" } else { " -i" }
     )
     .into_bytes();
     cmd.extend_from_slice(&quoted);
@@ -100,7 +98,7 @@ pub fn remote_search_grep_command(query: &[u8], opts: &TextSearchOptions, ignore
 
 /// grep for query in the NUL-separated files of its input, up to
 /// max_per_file lines each (0: all)
-pub fn remote_search_grep_input_command(query: &[u8], opts: &TextSearchOptions, max_per_file: c_uint) -> Vec<u8> {
+pub fn remote_search_grep_input_command(query: &[u8], opts: &TextSearchOptions, max_per_file: u32) -> Vec<u8> {
     grep_command(None, query, opts, max_per_file)
 }
 
@@ -114,7 +112,7 @@ fn plain_rel(mut rel: &[u8]) -> &[u8] {
 
 /// The files of a listing (NUL-separated paths in root), those keep keeps,
 /// up to max; whether there were more
-pub fn remote_search_parse_list(root: &[u8], d: &[u8], mut keep: Option<KeepFn>, max: c_uint) -> (Vec<Vec<u8>>, bool) {
+pub fn remote_search_parse_list(root: &[u8], d: &[u8], mut keep: Option<KeepFn>, max: u32) -> (Vec<Vec<u8>>, bool) {
     let mut out = Vec::new();
     let mut p = 0;
     while p < d.len() {
@@ -156,9 +154,9 @@ pub fn remote_search_parse_lines(
         p = nl + 1;
         let Some(nul) = d[start..nl].iter().position(|&c| c == 0).map(|i| start + i) else { continue };
         let mut q = nul + 1;
-        let mut line: c_int = 0;
+        let mut line: i32 = 0;
         while q < nl && d[q].is_ascii_digit() {
-            line = line.wrapping_mul(10).wrapping_add((d[q] - b'0') as c_int);
+            line = line.wrapping_mul(10).wrapping_add((d[q] - b'0') as i32);
             q += 1;
         }
         if q >= nl || d[q] != b':' || line <= 0 {
@@ -187,16 +185,13 @@ pub fn remote_search_parse_lines(
     found
 }
 
-/// The output of command run in root, or the error (None: no detail)
+/// The output of command run in root, or the error
 fn exec(
     root: &[u8],
     cmd: &[u8],
     cancel: Option<&gtk4::gio::Cancellable>,
-) -> Result<gtk4::glib::Bytes, Option<gtk4::glib::Error>> {
-    match vfs_exec_output(root, cmd, cancel) {
-        Ok((out, _status)) => Ok(out),
-        Err(e) => Err((!e.message().is_empty()).then_some(e)),
-    }
+) -> Result<gtk4::glib::Bytes, gtk4::glib::Error> {
+    vfs_exec_output(root, cmd, cancel).map(|(out, _status)| out)
 }
 
 /// The matches of query in the files of root, a remote folder (grep there,
@@ -211,7 +206,7 @@ pub fn remote_search_files(
     keep: Option<KeepFn>,
     cancel: Option<&gtk4::gio::Cancellable>,
     stats: &mut TextSearchStats,
-) -> Result<(Vec<TextMatch>, bool), Option<gtk4::glib::Error>> {
+) -> Result<(Vec<TextMatch>, bool), gtk4::glib::Error> {
     let out = exec(root, &remote_search_grep_command(query, opts, ignored), cancel)?;
     let cut = out.len() >= MAX_OUTPUT;
     Ok((remote_search_parse_lines(root, &out, query, opts, keep, stats), cut))
@@ -221,9 +216,9 @@ pub fn remote_search_files(
 /// more; the error when it could not run
 pub fn remote_search_all_files(
     root: &[u8],
-    max: c_uint,
+    max: u32,
     cancel: Option<&gtk4::gio::Cancellable>,
-) -> Result<(Vec<Vec<u8>>, bool), Option<gtk4::glib::Error>> {
+) -> Result<(Vec<Vec<u8>>, bool), gtk4::glib::Error> {
     let out = exec(root, remote_search_list_command(false).as_bytes(), cancel)?;
     Ok(remote_search_parse_list(root, &out, None, max))
 }

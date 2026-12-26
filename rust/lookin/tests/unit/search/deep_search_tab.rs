@@ -16,17 +16,20 @@ use crate::support::display::no_display;
 use crate::support::gui::{
     self, all, all_of, click_of, emit, focus_in, has_class, key, nth, release, to, tooltip, visible, window,
 };
-use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
+use crate::support::utf8::AsUtf8;
+use crate::support::{iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
+use lookin::core::file_types::FileFamily;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CString};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -43,10 +46,6 @@ pub const SUITE: Suite = Suite {
     ],
     ..Suite::BASE
 };
-
-/// FILE_FAMILY_CODE of file_types.rs
-const FILE_FAMILY_CODE: c_int = 5;
-use lookin::search::deep_query::DEEP_KIND_FILES;
 
 struct World {
     app: App,
@@ -179,7 +178,7 @@ fn search_and_wait(w: &World) {
     wait_end(w);
 }
 
-fn page_key(w: &World, keyval: c_int, state: c_uint) -> bool {
+fn page_key(w: &World, keyval: i32, state: u32) -> bool {
     key(page(w), keyval, state)
 }
 
@@ -191,7 +190,7 @@ fn check(w: &World, n: usize) -> gtk4::CheckButton {
     nth(page(w), n)
 }
 
-fn drop_down_select(w: &World, n: usize, item: c_uint) {
+fn drop_down_select(w: &World, n: usize, item: u32) {
     nth::<gtk4::DropDown>(page(w), n).set_selected(item);
 }
 
@@ -318,8 +317,8 @@ fn read_saved(app: App, s: &mut SavedDeepSearch) -> bool {
     }
 }
 
-fn st(p: &Option<CString>) -> Option<&str> {
-    p.as_deref().map(|p| p.to_str().unwrap())
+fn st<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
+    p.as_ref().and_then(AsUtf8::as_utf8)
 }
 
 fn errors() {
@@ -378,14 +377,14 @@ fn saved() {
     let mut s = SavedDeepSearch::default();
     assert!(!read_saved(app, &mut s)); // no tab
     s.use_current_folder = true;
-    s.name = Some(cstr("c"));
-    s.family = FILE_FAMILY_CODE;
-    s.extensions = Some(cstr("txt")); // a category wins
-    s.content_opts.regex = 1;
-    s.content_opts.fuzzy = 1; // not with a regex
-    s.kind = DEEP_KIND_FILES;
-    s.depth = Some(cstr("4"));
-    s.exclude = Some(cstr("sub"));
+    s.name = Some(String::from("c"));
+    s.family = Some(FileFamily::Code);
+    s.extensions = Some(String::from("txt")); // a category wins
+    s.content_opts.regex = true;
+    s.content_opts.fuzzy = true; // not with a regex
+    s.kind = EntryFilter::Files;
+    s.depth = Some(String::from("4"));
+    s.exclude = Some(String::from("sub"));
     s.one_filesystem = false;
     deep_search_tab_run_saved(app, &s);
     let end = Instant::now() + Duration::from_secs(10);
@@ -400,11 +399,11 @@ fn saved() {
     assert_eq!(st(&back.folder), Some(w.dir.as_str()));
     assert!(!back.use_current_folder);
     assert_eq!(st(&back.name), Some("c"));
-    assert_eq!(back.family, FILE_FAMILY_CODE);
+    assert_eq!(back.family, Some(FileFamily::Code));
     assert!(back.extensions.is_none());
-    assert!(back.content_opts.regex != 0);
-    assert_eq!(back.content_opts.fuzzy, 0);
-    assert_eq!(back.kind, DEEP_KIND_FILES);
+    assert!(back.content_opts.regex);
+    assert!(!back.content_opts.fuzzy);
+    assert_eq!(back.kind, EntryFilter::Files);
     assert_eq!(st(&back.depth), Some("4"));
     assert_eq!(st(&back.exclude), Some("sub"));
     assert!(back.content.is_none());
@@ -414,12 +413,12 @@ fn saved() {
     assert!(!has_class(field(&w, F_EXT), "ds-off"));
     set_field(&w, F_FOLDER, "");
     assert!(read_saved(app, &mut back));
-    assert_eq!(back.family, -1);
+    assert_eq!(back.family, None);
     assert_eq!(st(&back.extensions), Some("txt"));
     assert!(back.folder.is_none());
     assert!(back.use_current_folder);
     // The explorer's folder asked: the folder saved left aside
-    let sub = cstr(&format!("{}/sub", w.dir));
+    let sub = format!("{}/sub", w.dir).into_bytes();
     s = SavedDeepSearch::default();
     s.use_current_folder = true;
     s.folder = Some(sub);
@@ -498,7 +497,7 @@ fn close_and_workspaces() {
     }
     let w = world_new();
     let app = w.app;
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     let nb = &notebook(app);
     show(app, &w.dir);
     spin(30);

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 use super::mail_view::{MailMessage, MailPart};
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 use crate::mail::mail_message::{mail_message_parse, mail_to_utf8};
@@ -126,17 +127,17 @@ fn prop_string(ole: &mut OleReader, prefix: &[u8], id: u16) -> Option<Vec<u8>> {
     s.map(|v| glib::strip(&v).to_vec()).filter(|v| !v.is_empty())
 }
 
-/// A PT_SYSTIME of the fixed property table, as Unix time; -1 when absent
-fn prop_time(ole: &mut OleReader, prefix: &[u8], id: u32, header: usize) -> i64 {
-    let Ok(d) = ole.read(&[prefix, b"__properties_version1.0"].concat(), PROP_MAX) else { return -1 };
-    let mut t = -1;
+/// A PT_SYSTIME of the fixed property table, as Unix time; None when absent
+fn prop_time(ole: &mut OleReader, prefix: &[u8], id: u32, header: usize) -> Option<i64> {
+    let Ok(d) = ole.read(&[prefix, b"__properties_version1.0"].concat(), PROP_MAX) else { return None };
+    let mut t = None;
     let mut p = header;
     while p + 16 <= d.len() {
         let tag = u32_at(&d, p);
         if tag & 0xFFFF == PT_SYSTIME && tag >> 16 == id {
             let ft = u32_at(&d, p + 8) as u64 | ((u32_at(&d, p + 12) as u64) << 32);
             if ft != 0 {
-                t = (ft / 10_000_000) as i64 - 11_644_473_600;
+                t = Some((ft / 10_000_000) as i64 - 11_644_473_600);
             }
             break;
         }
@@ -195,12 +196,12 @@ fn replace(field: &mut Option<Vec<u8>>, value: Option<Vec<u8>>) {
 }
 
 /// The message of an Outlook .msg compound file, or why it cannot be read
-pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage, Vec<u8>> {
+pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage, ParseError> {
     let subject = prop_string(ole, b"", 0x0037);
     let klass = prop_string(ole, b"", 0x001A);
     let body = prop(ole, b"", 0x1000, PT_UNICODE).or_else(|| prop(ole, b"", 0x1000, PT_STRING8));
     if subject.is_none() && klass.is_none() && body.is_none() {
-        return Err(tr("no message properties").into_bytes());
+        return Err(tr("no message properties").into());
     }
     // The transport headers, when the message came by SMTP: a whole header block
     let headers = prop_string(ole, b"", 0x007D);
@@ -224,12 +225,8 @@ pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage
     replace(&mut m.from, from);
     replace(&mut m.to, prop_string(ole, b"", 0x0E04));
     replace(&mut m.cc, prop_string(ole, b"", 0x0E03));
-    let mut t = prop_time(ole, b"", 0x0039, 32);
-    if t < 0 {
-        t = prop_time(ole, b"", 0x0E06, 32);
-    }
-    if t >= 0 {
-        m.date = t;
+    if let Some(t) = prop_time(ole, b"", 0x0039, 32).or_else(|| prop_time(ole, b"", 0x0E06, 32)) {
+        m.date = Some(t);
     }
     m.encrypted =
         klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed"));

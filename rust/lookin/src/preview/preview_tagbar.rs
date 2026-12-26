@@ -12,12 +12,13 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
-use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
-use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::set_rust_data;
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
@@ -27,7 +28,6 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -37,12 +37,12 @@ const REFRESH_DELAY_MS: u64 = 120;
 const SCROLL_DELAY_MS: u64 = 80;
 
 /// GDK keys and modifiers
-const KEY_SHIFT_L: c_uint = 0xffe1;
-const KEY_HYPER_R: c_uint = 0xffee;
-const KEY_K_UPPER: c_uint = 0x04b;
-const KEY_O_UPPER: c_uint = 0x04f;
-const KEY_K: c_uint = gtk4::gdk::ffi::GDK_KEY_k as c_uint;
-const KEY_O: c_uint = gtk4::gdk::ffi::GDK_KEY_o as c_uint;
+const KEY_SHIFT_L: u32 = 0xffe1;
+const KEY_HYPER_R: u32 = 0xffee;
+const KEY_K_UPPER: u32 = 0x04b;
+const KEY_O_UPPER: u32 = 0x04f;
+const KEY_K: u32 = gtk4::gdk::ffi::GDK_KEY_k as u32;
+const KEY_O: u32 = gtk4::gdk::ffi::GDK_KEY_o as u32;
 
 const TAGBAR_KEY: &str = "preview-tagbar";
 
@@ -81,7 +81,7 @@ pub struct PreviewTagbar {
     refresh_source: Source,
     scroll_source: Source,
     /// Line of the entry gone to, -1
-    jump_line: Cell<c_int>,
+    jump_line: Cell<i32>,
     /// The preview it was in
     jump_owner: RefCell<Option<gio::Cancellable>>,
     /// Ctrl+K pressed: Ctrl+O comes next
@@ -119,26 +119,21 @@ fn state(app: App) -> Option<Rc<PreviewTagbar>> {
     app.ext.with(|t: &TagbarRef| t.0.upgrade())
 }
 
-/// TRUE if app has a tagbar (preview_tagbar_wrap(), the preview alive)
+/// true if app has a tagbar (preview_tagbar_wrap(), the preview alive)
 pub fn preview_tagbar_made(app: App) -> bool {
     state(app).is_some()
-}
-
-/// The preview's cancellable of app, if any
-fn preview_cancellable(app: App) -> Option<gio::Cancellable> {
-    app.preview_cancellable.get()
 }
 
 // ---------------------------------------------------------------------------
 // Headings of the buffer
 // ---------------------------------------------------------------------------
 
-fn tag_level(tag: &gtk4::TextTag) -> c_int {
+fn tag_level(tag: &gtk4::TextTag) -> i32 {
     tag.name().map_or(0, |n| code_outline_heading_tag_level(n.as_bytes()))
 }
 
 /// One entry per line of each range of the tag
-fn add_ranges(buffer: &gtk4::TextBuffer, tag: &gtk4::TextTag, level: c_int, out: &mut Vec<CodeOutlineEntry>) {
+fn add_ranges(buffer: &gtk4::TextBuffer, tag: &gtk4::TextTag, level: i32, out: &mut Vec<CodeOutlineEntry>) {
     let mut it = buffer.start_iter();
     loop {
         if it.starts_tag(Some(tag)) {
@@ -222,7 +217,7 @@ impl PreviewTagbar {
         let entries = Rc::new(self.collect_entries());
         let symbols = entries.iter().any(|e| e.level == 0);
         let any = !entries.is_empty();
-        let source = symbols.then(|| tr("built-in scanner").to_string_lossy().into_owned());
+        let source = symbols.then(|| tr("built-in scanner"));
         self.pane().set_entries(entries, !symbols, source.as_deref());
         self.pane().set_shown(self.wanted.get() && any);
     }
@@ -251,12 +246,12 @@ impl PreviewTagbar {
     /// The line at the top of the view: the section being read. After a
     /// jump, the line gone to while it is on screen and not above the top:
     /// near the end of the text it cannot be scrolled to the top.
-    fn top_line(&self) -> c_int {
+    fn top_line(&self) -> i32 {
         let Some(view) = self.view() else { return 0 };
         let rect = view.visible_rect();
         let (it, _) = view.line_at_y(rect.y() + 1);
         let top = it.line();
-        let current = preview_cancellable(self.app);
+        let current = self.app.preview_cancellable.get();
         if *self.jump_owner.borrow() != current {
             self.jump_line.set(-1); // another preview
         }
@@ -274,7 +269,7 @@ impl PreviewTagbar {
 
     fn go_to(&self, entry: &CodeOutlineEntry) {
         self.jump_line.set(entry.line);
-        self.jump_owner.replace(preview_cancellable(self.app));
+        self.jump_owner.replace(self.app.preview_cancellable.get());
         let Some(view) = self.view() else { return };
         let buffer = view.buffer();
         let it = buffer.iter_at_line(entry.line).unwrap_or_else(|| buffer.end_iter());
@@ -312,13 +307,13 @@ impl PreviewTagbar {
             self.focus_view();
         }
         if save {
-            self.app.settings_update(|s| s.preview_tagbar = self.wanted.get() as Gboolean);
+            self.app.settings_update(|s| s.preview_tagbar = self.wanted.get());
             save_setting(self.app);
         }
-        app_emit(self.app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(self.app, AppEvent::LayoutChanged);
     }
 
-    fn panel_action(&self, action: c_int) {
+    fn panel_action(&self, action: NavAction) {
         let list = self.pane().list().upcast::<gtk4::Widget>();
         focus_route::panel_action(self.app, Some(&list), action);
     }
@@ -404,7 +399,7 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
         jump_line: Cell::new(-1),
         jump_owner: RefCell::new(None),
         chord_k: Cell::new(false),
-        wanted: Cell::new(app.settings.get().preview_tagbar != 0),
+        wanted: Cell::new(app.settings.get().preview_tagbar),
         me: me.clone(),
     });
     let weak = Rc::downgrade(&pt);
@@ -413,7 +408,7 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
         content,
         move || app.editor_tagbar_width.get(),
         move |w| app.editor_tagbar_width.set(w),
-        &tr("Reading the headings…").to_string_lossy(),
+        &tr("Reading the headings…"),
         callbacks(&pt.me, app),
     );
     let _ = pt.pane.set(pane);
@@ -439,31 +434,31 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
 }
 
 /// o, or Ctrl+K Ctrl+O, in the preview: show / hide the tagbar in the
-/// current workspace, and save it as the preference. TRUE when the key was
+/// current workspace, and save it as the preference. true when the key was
 /// taken.
-pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> Gboolean {
-    let Some(pt) = state(app) else { return FALSE };
+pub fn preview_tagbar_key(app: App, keyval: u32, state_mask: u32) -> bool {
+    let Some(pt) = state(app) else { return false };
     let mods = state_mask & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_SHIFT_MASK);
     if pt.chord_k.get() {
         // Shift, Control... alone keep the chord waiting
         if (KEY_SHIFT_L..=KEY_HYPER_R).contains(&keyval) {
-            return FALSE;
+            return false;
         }
         pt.chord_k.set(false);
         if mods == GDK_CONTROL_MASK && (keyval == KEY_O || keyval == KEY_O_UPPER) {
             pt.toggle(true);
         }
-        return TRUE;
+        return true;
     }
     if mods == GDK_CONTROL_MASK && (keyval == KEY_K || keyval == KEY_K_UPPER) {
         pt.chord_k.set(true);
-        return TRUE;
+        return true;
     }
-    if mods == 0 && keyval == KEY_O && app.nav_prefix.get() == NAV_PREFIX_NONE {
+    if mods == 0 && keyval == KEY_O && app.nav_prefix.get() == NavPrefix::None {
         pt.toggle(true);
-        return TRUE;
+        return true;
     }
-    FALSE
+    false
 }
 
 /// Headings that are not tagged in the buffer, or symbols (level 0): listed
@@ -492,38 +487,38 @@ pub fn preview_tagbar_toggle(app: App) {
 }
 
 /// Whether the preview has headings or symbols to list
-pub fn preview_tagbar_available(app: App) -> Gboolean {
-    let Some(pt) = state(app) else { return FALSE };
+pub fn preview_tagbar_available(app: App) -> bool {
+    let Some(pt) = state(app) else { return false };
     if pt.pane().shown() {
-        return TRUE;
+        return true;
     }
-    (!pt.collect_entries().is_empty()) as Gboolean
+    !pt.collect_entries().is_empty()
 }
 
 /// Whether the tagbar shows
-pub fn preview_tagbar_shown(app: App) -> Gboolean {
-    state(app).is_some_and(|pt| pt.pane().shown()) as Gboolean
+pub fn preview_tagbar_shown(app: App) -> bool {
+    state(app).is_some_and(|pt| pt.pane().shown())
 }
 
 /// Turn the tagbar on or off, the preference too (not saved, focus unchanged)
-pub fn preview_tagbar_set_shown(app: App, shown: Gboolean) {
+pub fn preview_tagbar_set_shown(app: App, shown: bool) {
     app.settings_update(|s| s.preview_tagbar = shown);
     preview_tagbar_set_wanted(app, shown);
 }
 
 /// Turn it on or off in the current workspace only (preference unchanged)
-pub fn preview_tagbar_set_wanted(app: App, shown: Gboolean) {
+pub fn preview_tagbar_set_wanted(app: App, shown: bool) {
     if let Some(pt) = state(app) {
-        pt.set_wanted(shown != 0);
+        pt.set_wanted(shown);
     }
 }
 
 /// Whether it is on in the current workspace
-pub fn preview_tagbar_wanted(app: App) -> Gboolean {
+pub fn preview_tagbar_wanted(app: App) -> bool {
     if let Some(pt) = state(app) {
-        return pt.wanted.get() as Gboolean;
+        return pt.wanted.get();
     }
-    (app.settings.get().preview_tagbar != 0) as Gboolean
+    app.settings.get().preview_tagbar
 }
 
 /// Move the handle to the shared tagbar width (editor_tagbar_set_width())

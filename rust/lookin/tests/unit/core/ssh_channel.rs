@@ -248,7 +248,9 @@ mod t {
                 cancel.cancel();
             }
             let (tx, rx) = mpsc::channel();
-            f.link.open_channel_async(ChannelKind::Exec(c"hang".into()), None, Some(&cancel), move |r| tx.send(r.err()).unwrap());
+            f.link.open_channel_async(ChannelKind::Exec(c"hang".into()), None, Some(&cancel), move |r| {
+                tx.send(r.err()).unwrap()
+            });
             cancel.cancel();
             // (it may have opened before the cancellation arrived)
             assert!(wait(rx).map_or(!before, |e| e.matches(gio::IOErrorEnum::Cancelled)));
@@ -278,7 +280,8 @@ mod t {
     pub fn sync_worker_thread() {
         let f = fixture_new();
         let link = f.link.clone();
-        let worker = std::thread::Builder::new().name("sync-worker".into()).spawn(move || worker_sync_main(link)).unwrap();
+        let worker =
+            std::thread::Builder::new().name("sync-worker".into()).spawn(move || worker_sync_main(link)).unwrap();
         worker.join().unwrap();
 
         // The main thread is refused, rather than frozen

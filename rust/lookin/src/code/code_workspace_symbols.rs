@@ -14,6 +14,8 @@ use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_i
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_scan::code_scan_preferred;
+use crate::code::code_symbol::CodeLang;
+use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
@@ -21,7 +23,7 @@ use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
-use crate::glib::{build_filename, canonicalize_filename, cstring, path_bytes, printf, Arg};
+use crate::glib::{build_filename, canonicalize_filename, path_bytes, printf, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::gdk;
@@ -30,20 +32,15 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
-const RESPONSE_GO: c_int = 1;
+const RESPONSE_GO: i32 = 1;
 const DEBOUNCE_MS: u64 = 120;
-const MAX_RESULTS: c_uint = 200;
-/// CODE_SYM_N_KINDS
-const N_KINDS: usize = 12;
-/// CODE_LANG_NONE
-const LANG_NONE: c_int = 0;
+const MAX_RESULTS: u32 = 200;
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
-    static LAST_KIND_ROW: Rc<Cell<c_uint>> = Rc::new(Cell::new(0));
+    static LAST_KIND_ROW: Rc<Cell<u32>> = Rc::new(Cell::new(0));
 }
 
 // --- One symbol ---
@@ -54,8 +51,8 @@ struct Sym {
     kind: String,
     path: Vec<u8>,
     rel_path: String,
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
 }
 
 /// The symbol of a row of the store
@@ -67,7 +64,7 @@ struct WsPicker {
     app: App,
     tab: Weak<EditorTab>,
     root: Vec<u8>,
-    lang: c_int,
+    lang: CodeLang,
     dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     entry: gtk4::SearchEntry,
     kinds: CodeKindDrop,
@@ -76,7 +73,7 @@ struct WsPicker {
     store: gio::ListStore,
     selection: gtk4::SingleSelection,
     debounce: RefCell<Option<glib::SourceId>>,
-    serial: Cell<c_uint>,
+    serial: Cell<u32>,
     lsp_req_id: Cell<i64>,
     cancellable: RefCell<Option<gio::Cancellable>>,
 }
@@ -113,12 +110,12 @@ impl WsPicker {
         }
     }
 
-    fn add_row(&self, name: &CStr, detail: Option<&[u8]>, kind: &CStr, path: &[u8], line: c_int, column: c_int) {
+    fn add_row(&self, name: &str, detail: Option<&[u8]>, kind: &str, path: &[u8], line: i32, column: i32) {
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         self.store.append(&glib::BoxedAnyObject::new(Sym {
-            name: name.to_string_lossy().into_owned(),
+            name: name.to_string(),
             detail: detail.filter(|d| !d.is_empty()).map(text),
-            kind: kind.to_string_lossy().into_owned(),
+            kind: kind.to_string(),
             path: path.to_vec(),
             rel_path: text(rel_of(&self.root, path)),
             line,
@@ -138,14 +135,14 @@ impl WsPicker {
     }
 
     /// The worker's matches in the list
-    fn show_matches(&self, matches: &[CodeMatch], counts: &[c_uint; N_KINDS], source: &[u8], truncated: bool) {
+    fn show_matches(&self, matches: &[CodeMatch], counts: &[u32; SymbolKind::COUNT], source: &[u8], truncated: bool) {
         self.store.remove_all();
         for m in matches {
             let s = &m.symbol;
             let declaration = tr("declaration");
             let detail =
-                if s.declaration { Some(declaration.as_bytes()) } else { s.signature.as_deref().map(CStr::to_bytes) };
-            self.add_row(&s.name, detail, code_symbol_kind_name(s.kind), m.path.as_bytes(), s.line, s.column);
+                if s.declaration { Some(declaration.as_bytes()) } else { s.signature.as_deref().map(str::as_bytes) };
+            self.add_row(&s.name, detail, code_symbol_kind_name(s.kind), &m.path, s.line, s.column);
         }
         self.kinds.set_counts(counts);
         self.update_note(source, truncated);
@@ -158,7 +155,7 @@ impl WsPicker {
             if it.path.is_empty() {
                 return;
             }
-            (cstring(&it.path), it.line, it.column)
+            (it.path.clone(), it.line, it.column)
         };
         let (app, tab) = (self.app, self.tab.upgrade());
         // The picker's dialog destroyed (the picker with it), then the jump
@@ -166,7 +163,7 @@ impl WsPicker {
         if let Some(d) = self.dialog.upgrade() {
             d.destroy();
         }
-        code_nav_jump(app, tab.as_ref(), path.to_bytes(), line, col);
+        code_nav_jump(app, tab.as_ref(), &path, line, col);
     }
 }
 
@@ -181,7 +178,7 @@ impl Drop for WsPicker {
 /// What the worker finds
 struct Found {
     matches: Vec<CodeMatch>,
-    counts: [c_uint; N_KINDS],
+    counts: [u32; SymbolKind::COUNT],
     tags: bool,
     truncated: bool,
 }
@@ -189,8 +186,8 @@ struct Found {
 struct SearchJob {
     root: Vec<u8>,
     query: Vec<u8>,
-    kinds: c_uint,
-    lang: c_int,
+    kinds: u32,
+    lang: CodeLang,
     texts: CodeTexts, // open buffer snapshots
     cache_path: Vec<u8>,
 }
@@ -200,14 +197,14 @@ fn search_worker(j: SearchJob, cancel: &gio::Cancellable) -> Option<Found> {
         return None;
     }
     let family = code_lang_family(j.lang);
-    let (files, files_truncated) = if family != LANG_NONE {
+    let (files, files_truncated) = if family != CodeLang::None {
         code_index_project_files(Some(&j.root), family, Some(cancel))
     } else {
         code_index_all_files(Some(&j.root), Some(cancel))
     };
     let prog = code_tags_program();
     let tags = (prog.is_some() && !code_scan_preferred(j.lang)).then(|| CodeTagsIndex::new(prog, Some(&j.cache_path)));
-    let mut counts = [0; N_KINDS];
+    let mut counts = [0; SymbolKind::COUNT];
     let (matches, scan_trunc) = code_index_search_symbols(
         &j.query,
         j.kinds,
@@ -266,8 +263,8 @@ fn start_worker_search(pp: &Rc<WsPicker>, query: &[u8]) {
         if serial != p.serial.get() {
             return;
         }
-        let source = if found.tags { c"ctags".to_owned() } else { tr("built-in index") };
-        p.show_matches(&found.matches, &found.counts, source.to_bytes(), found.truncated);
+        let source = if found.tags { "ctags".to_owned() } else { tr("built-in index") };
+        p.show_matches(&found.matches, &found.counts, source.as_bytes(), found.truncated);
     });
 }
 
@@ -279,15 +276,13 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, qu
         return;
     };
     p.store.remove_all();
-    let mut counts = [0 as c_uint; N_KINDS];
+    let mut counts = [0 as u32; SymbolKind::COUNT];
     for s in syms {
-        if (s.kind as c_uint as usize) < N_KINDS {
-            counts[s.kind as usize] += 1;
-        }
+        counts[s.kind as usize] += 1;
     }
     p.kinds.set_counts(&counts);
     let kinds = p.kinds.kinds();
-    let mut taken: c_uint = 0;
+    let mut taken: u32 = 0;
     let mut more = false;
     for s in syms {
         if !code_symbol_kind_in(s.kind, kinds) {
@@ -299,7 +294,7 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, qu
         }
         taken += 1;
         let tab_path = tab_path(tab);
-        let path = s.path.as_deref().map(CStr::to_bytes).or(tab_path.as_deref()).unwrap_or_default();
+        let path = s.path.as_deref().or(tab_path.as_deref()).unwrap_or_default();
         let detail = match (&s.detail, &s.container) {
             (Some(d), Some(c)) => Some(printf(&tr("%1$s · in %2$s"), &[Arg::S(d.as_bytes()), Arg::S(c.as_bytes())])),
             (None, Some(c)) => Some(printf(&tr("in %s"), &[Arg::S(c.as_bytes())])),
@@ -316,7 +311,7 @@ fn run_search(pp: &Rc<WsPicker>) {
     pp.serial.set(pp.serial.get().wrapping_add(1));
 
     let query = pp.entry.text().as_bytes().to_vec();
-    pp.note.set_text(&tr("Searching…").to_string_lossy());
+    pp.note.set_text(&tr("Searching…"));
 
     if let Some(tab) = pp.open_tab() {
         let (weak, serial, q) = (Rc::downgrade(pp), pp.serial.get(), query.clone());
@@ -336,7 +331,7 @@ fn run_search(pp: &Rc<WsPicker>) {
 
 /// Rows a key of the entry moves in the list: Up / Down one, Page Up /
 /// Page Down ten (as in Quick Open); 0 for the entry's own keys
-fn list_key_delta(keyval: gdk::Key) -> c_int {
+fn list_key_delta(keyval: gdk::Key) -> i32 {
     match keyval {
         gdk::Key::Down | gdk::Key::KP_Down => 1,
         gdk::Key::Up | gdk::Key::KP_Up => -1,
@@ -367,9 +362,9 @@ fn on_entry_key(p: &WsPicker, keyval: gdk::Key, state: gdk::ModifierType) -> gli
         return glib::Propagation::Stop;
     }
     let cur = p.selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
-    p.selection.set_selected(next as c_uint);
-    p.list.scroll_to(next as c_uint, gtk4::ListScrollFlags::NONE, None);
+    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
+    p.selection.set_selected(next as u32);
+    p.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
     glib::Propagation::Stop
 }
 
@@ -389,11 +384,11 @@ fn factory() -> gtk4::SignalListItemFactory {
         let Some(obj) = item.item() else { return };
         let it = sym_of(&obj);
         let esc = |s: &str| glib::markup_escape_text(s);
-        let color = palette_color(PAL_FG_SUBTLE as c_int);
+        let color = palette_color(PAL_FG_SUBTLE as i32);
         let markup = format!(
             "<b>{}</b>  <span foreground=\"{}\">{}{}{} · {}:{}</span>",
             esc(&it.name),
-            esc(&color.to_string_lossy()),
+            esc(color.as_str()),
             esc(&it.kind),
             if it.detail.is_some() { " · " } else { "" },
             esc(it.detail.as_deref().unwrap_or_default()),
@@ -424,9 +419,9 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
         return;
     };
 
-    let dialog = AppDialog::new(Some(&tr("Workspace Symbols").to_string_lossy()), Some(&window));
-    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dialog.add_button(&tr("_Go To").to_string_lossy(), RESPONSE_GO);
+    let dialog = AppDialog::new(Some(&tr("Workspace Symbols")), Some(&window));
+    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Go To"), RESPONSE_GO);
     dialog.set_width(620);
     dialog.set_default_response(RESPONSE_GO);
 
@@ -438,9 +433,9 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
     dialog.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
-    entry.set_placeholder_text(Some(&tr("Search project symbols by name…").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Search project symbols by name…")));
     entry.set_hexpand(true);
-    let note = gtk4::Label::new(Some(&tr("Searching…").to_string_lossy()));
+    let note = gtk4::Label::new(Some(&tr("Searching…")));
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
@@ -462,7 +457,7 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
             app,
             tab: tab.map_or_else(Weak::new, Rc::downgrade),
             root,
-            lang: tab.and_then(|t| tab_path(t)).map_or(LANG_NONE, |p| code_lang_from_name(&p)),
+            lang: tab.and_then(|t| tab_path(t)).map_or(CodeLang::None, |p| code_lang_from_name(&p)),
             dialog: dialog.downgrade(),
             entry: entry.clone(),
             kinds,

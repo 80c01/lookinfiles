@@ -1,20 +1,30 @@
 //! The criteria of a deep search (search/deep_query.rs)
 
-use crate::core::file_types::{file_family_from_name, FILE_FAMILY_COUNT};
+use crate::core::file_types::file_family_from_name;
+use crate::core::file_types::FileFamily;
 use crate::core::path_globs::PathGlobs;
 use crate::gettext::tr;
-use crate::glib::{self, cstring, Gboolean};
+use crate::glib::{self, cstring};
 use crate::search::text_search::text_search_check;
 use gtk4::glib::DateTime;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 
-/// DeepKind of deep_query.rs
-pub const DEEP_KIND_FILES: c_int = 1;
-pub const DEEP_KIND_FOLDERS: c_int = 2;
+/// The entries a search keeps
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EntryFilter {
+    Any,
+    Files,
+    Folders,
+}
 
-// DeepKind
-const KIND_FILES: c_int = 1;
-const KIND_FOLDERS: c_int = 2;
+impl EntryFilter {
+    pub const ALL: [EntryFilter; 3] = [EntryFilter::Any, EntryFilter::Files, EntryFilter::Folders];
+
+    /// The filter at index of the drop-down (Any past the last)
+    pub fn from_index(index: u32) -> EntryFilter {
+        Self::ALL.get(index as usize).copied().unwrap_or(EntryFilter::Any)
+    }
+}
 
 extern "C" {
     fn g_pattern_spec_new(pattern: *const c_char) -> *mut PatternSpecRaw;
@@ -24,7 +34,7 @@ extern "C" {
         len: usize,
         string: *const c_char,
         reversed: *const c_char,
-    ) -> Gboolean;
+    ) -> bool;
 }
 
 pub use crate::search::text_search::TextSearchOptions;
@@ -37,13 +47,13 @@ pub struct DeepQuery {
     /// "c, h, md"
     pub extensions: Option<Vec<u8>>,
     /// A FileFamily, -1 for any
-    pub family: c_int,
+    pub family: Option<FileFamily>,
     /// Paths left out (path_globs)
     pub exclude: Option<Vec<u8>>,
     pub content: Option<Vec<u8>>,
     pub content_opts: TextSearchOptions,
-    /// 0, DEEP_KIND_FILES or DEEP_KIND_FOLDERS
-    pub kind: c_int,
+    /// 0, EntryFilter::Files or EntryFilter::Folders
+    pub kind: EntryFilter,
     /// Bytes, -1 for no limit
     pub min_size: i64,
     pub max_size: i64,
@@ -53,7 +63,7 @@ pub struct DeepQuery {
     pub hidden: bool,
     pub one_filesystem: bool,
     /// 0 for no limit
-    pub max_depth: c_int,
+    pub max_depth: i32,
 }
 
 impl Default for DeepQuery {
@@ -61,11 +71,11 @@ impl Default for DeepQuery {
         DeepQuery {
             name: None,
             extensions: None,
-            family: -1,
+            family: None,
             exclude: None,
             content: None,
             content_opts: TextSearchOptions::default(),
-            kind: 0,
+            kind: EntryFilter::Any,
             min_size: -1,
             max_size: -1,
             after: 0,
@@ -168,14 +178,14 @@ fn time_ago(s: &[u8], now: &DateTime) -> Option<i64> {
 }
 
 /// The start of the day of t, plus days
-fn day_start(t: &DateTime, days: c_int) -> i64 {
+fn day_start(t: &DateTime, days: i32) -> i64 {
     DateTime::new(&t.timezone(), t.year(), t.month(), t.day_of_month(), 0, 0, 0.0)
         .and_then(|d| d.add_days(days))
         .map_or(0, |d| d.to_unix())
 }
 
 /// sscanf()'s %d: spaces, a sign, digits (as strtol() then a cast to int)
-fn scan_int(s: &[u8], i: &mut usize) -> Option<c_int> {
+fn scan_int(s: &[u8], i: &mut usize) -> Option<i32> {
     let mut j = *i;
     while j < s.len() && matches!(s[j], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
         j += 1;
@@ -194,12 +204,12 @@ fn scan_int(s: &[u8], i: &mut usize) -> Option<c_int> {
         return None;
     }
     *i = j;
-    Some((if neg { v.saturating_neg() } else { v }) as c_int)
+    Some((if neg { v.saturating_neg() } else { v }) as i32)
 }
 
-/// sscanf(s, "%d-%d-%d %d:%d%c"): the fields read and their count
-fn scan_date(s: &[u8]) -> (usize, [c_int; 5]) {
-    let mut v = [0 as c_int; 5];
+/// sscanf(s, "%d-%d-%d %d:%d%"): the fields read and their count
+fn scan_date(s: &[u8]) -> (usize, [i32; 5]) {
+    let mut v = [0 as i32; 5];
     let mut i = 0;
     for (n, sep) in [(0, b'-'), (1, b'-'), (2, b' '), (3, b':'), (4, 0)] {
         let Some(x) = scan_int(s, &mut i) else { return (n, v) };
@@ -231,7 +241,7 @@ pub fn deep_query_parse_date(text: &[u8], now: &DateTime, end_of_day: bool) -> O
     }
     let s = down_strip(text);
     if s == b"today" {
-        return Some(day_start(now, end_of_day as c_int));
+        return Some(day_start(now, end_of_day as i32));
     }
     if s == b"yesterday" {
         return Some(day_start(now, if end_of_day { 0 } else { -1 }));
@@ -257,7 +267,7 @@ pub fn deep_query_parse_date(text: &[u8], now: &DateTime, end_of_day: bool) -> O
 /// Why the query cannot run (criteria in conflict, an invalid regular
 /// expression), None when it can
 pub fn deep_query_check(q: &DeepQuery) -> Option<Vec<u8>> {
-    if q.family >= 0 && !blank(q.extensions.as_deref()) {
+    if q.family.is_some() && !blank(q.extensions.as_deref()) {
         return Some(tr("Give extensions or a category, not both").into_bytes());
     }
     if q.min_size >= 0 && q.max_size >= 0 && q.min_size > q.max_size {
@@ -295,7 +305,7 @@ impl PatternSpec {
     fn matches(&self, s: &[u8]) -> bool {
         let c = cstring(s);
         // SAFETY: a live spec and a C string of that length
-        unsafe { g_pattern_spec_match(self.0, c.as_bytes().len(), c.as_ptr(), std::ptr::null()) != 0 }
+        unsafe { g_pattern_spec_match(self.0, c.as_bytes().len(), c.as_ptr(), std::ptr::null()) }
     }
 }
 
@@ -313,7 +323,7 @@ pub struct DeepFilter {
     name_fold: Option<Vec<u8>>,
     /// Or a GPatternSpec of the whole name, case folded
     name_glob: Option<PatternSpec>,
-    /// ".c", ".tar.gz": case folded
+    /// ".", ".tar.gz": case folded
     exts: Option<Vec<Vec<u8>>>,
     exclude: Option<PathGlobs>,
     content: bool,
@@ -344,7 +354,7 @@ impl DeepFilter {
             let exts: Vec<Vec<u8>> = glib::until_nul(q.extensions.as_deref().unwrap_or_default())
                 .split(|&c| c == b',' || c == b' ' || c == b';')
                 .filter_map(|p| {
-                    let start = p.iter().position(|&c| c != b'*').unwrap_or(p.len()); // "*.c"
+                    let start = p.iter().position(|&c| c != b'*').unwrap_or(p.len()); // "*."
                     let p = &p[start..];
                     let start = p.iter().position(|&c| c != b'.').unwrap_or(p.len());
                     let e = &p[start..];
@@ -381,10 +391,14 @@ impl DeepFilter {
         let nm = glib::until_nul(name);
         let q = &self.q;
         // Criteria of files only: folders never pass them
-        let family = q.family >= 0 && q.family < FILE_FAMILY_COUNT;
-        let files_only =
-            q.kind == KIND_FILES || self.exts.is_some() || family || self.content || q.min_size >= 0 || q.max_size >= 0;
-        if if is_dir { files_only } else { q.kind == KIND_FOLDERS } {
+        let family = q.family.is_some();
+        let files_only = q.kind == EntryFilter::Files
+            || self.exts.is_some()
+            || family
+            || self.content
+            || q.min_size >= 0
+            || q.max_size >= 0;
+        if if is_dir { files_only } else { q.kind == EntryFilter::Folders } {
             return false;
         }
         if !is_dir {
@@ -415,11 +429,11 @@ impl DeepFilter {
             }
         }
         if ok && family {
-            ok = file_family_from_name(nm) == q.family;
+            ok = Some(file_family_from_name(nm)) == q.family;
         }
         if ok {
             if let Some(exts) = &self.exts {
-                // not the whole name: ".c" is no C file
+                // not the whole name: "." is no C file
                 ok = exts.iter().any(|e| folded.len() > e.len() && folded.ends_with(e));
             }
         }

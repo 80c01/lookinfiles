@@ -8,29 +8,26 @@
 #![forbid(unsafe_code)]
 
 use crate::markup::html_tags::{tag_make, TagVal};
+use crate::preview::preview_summary::PreviewSummaryLine;
+use crate::preview::preview_summary::SummaryLine;
 use crate::preview::preview_summary::PREVIEW_SUMMARY_NAME_MAX;
-use crate::preview::preview_summary::{
-    PreviewSummaryLine, PREVIEW_SUMMARY_FIELD, PREVIEW_SUMMARY_HEADING, PREVIEW_SUMMARY_ITEM, PREVIEW_SUMMARY_KEY,
-    PREVIEW_SUMMARY_NOTE, PREVIEW_SUMMARY_TEXT, PREVIEW_SUMMARY_TITLE,
-};
 use crate::theme::fonts::FONT_SCALE_TITLE;
 use crate::theme::icons::{glyph_paintable_new, text_insert_file_icon_at, text_insert_glyph_at};
 use gtk4::pango;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 /// Space between two aligned columns
 const COLUMN_GAP: &str = "    ";
 /// Items and keys under their heading
 const INDENT: &str = "  ";
 
-const TITLE: c_int = PREVIEW_SUMMARY_TITLE;
-const FIELD: c_int = PREVIEW_SUMMARY_FIELD;
-const HEADING: c_int = PREVIEW_SUMMARY_HEADING;
-const ITEM: c_int = PREVIEW_SUMMARY_ITEM;
-const KEY: c_int = PREVIEW_SUMMARY_KEY;
-const NOTE: c_int = PREVIEW_SUMMARY_NOTE;
-const TEXT: c_int = PREVIEW_SUMMARY_TEXT;
+const TITLE: SummaryLine = SummaryLine::Title;
+const FIELD: SummaryLine = SummaryLine::Field;
+const HEADING: SummaryLine = SummaryLine::Heading;
+const ITEM: SummaryLine = SummaryLine::Item;
+const KEY: SummaryLine = SummaryLine::Key;
+const NOTE: SummaryLine = SummaryLine::Note;
+const TEXT: SummaryLine = SummaryLine::Text;
 
 fn ensure_tags(buffer: &gtk4::TextBuffer) {
     use TagVal::{D, I, S};
@@ -40,30 +37,30 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
     // Same look as the directory preview header and sections
     tag_make(
         buffer,
-        c"sum_title",
+        "sum_title",
         false,
         &[
-            (c"weight", I(600)),
-            (c"scale", D(FONT_SCALE_TITLE)),
-            (c"foreground", S(c"@fg_strong")),
-            (c"pixels-below-lines", I(4)),
+            ("weight", I(600)),
+            ("scale", D(FONT_SCALE_TITLE)),
+            ("foreground", S("@fg_strong")),
+            ("pixels-below-lines", I(4)),
         ],
     );
-    tag_make(buffer, c"sum_dim", false, &[(c"foreground", S(c"@fg_subtle"))]);
+    tag_make(buffer, "sum_dim", false, &[("foreground", S("@fg_subtle"))]);
     tag_make(
         buffer,
-        c"sum_section",
+        "sum_section",
         false,
         &[
-            (c"weight", I(600)),
-            (c"foreground", S(c"@fg_strong")),
-            (c"paragraph-background", S(c"@bg_block")),
-            (c"pixels-above-lines", I(6)),
-            (c"pixels-below-lines", I(6)),
+            ("weight", I(600)),
+            ("foreground", S("@fg_strong")),
+            ("paragraph-background", S("@bg_block")),
+            ("pixels-above-lines", I(6)),
+            ("pixels-below-lines", I(6)),
         ],
     );
-    tag_make(buffer, c"sum_key", false, &[(c"weight", I(600)), (c"foreground", S(c"@fg_strong"))]);
-    tag_make(buffer, c"sum_row", false, &[(c"pixels-above-lines", I(2)), (c"pixels-below-lines", I(2))]);
+    tag_make(buffer, "sum_key", false, &[("weight", I(600)), ("foreground", S("@fg_strong"))]);
+    tag_make(buffer, "sum_row", false, &[("pixels-above-lines", I(2)), ("pixels-below-lines", I(2))]);
     // Their tab stops are set for each summary
     for name in ["sum_tabs_fields", "sum_tabs_items", "sum_tabs_keys"] {
         buffer.create_tag(Some(name), &[]);
@@ -71,7 +68,7 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
 }
 
 /// Width in pixels of text in the view's font (bold if asked)
-fn text_width(view: &gtk4::TextView, text: &str, bold: bool) -> c_int {
+fn text_width(view: &gtk4::TextView, text: &str, bold: bool) -> i32 {
     let layout = view.create_pango_layout(Some(text));
     if bold {
         let attrs = pango::AttrList::new();
@@ -82,12 +79,12 @@ fn text_width(view: &gtk4::TextView, text: &str, bold: bool) -> c_int {
 }
 
 /// Width of an icon inserted before a text (the icon and its space)
-fn icon_width(view: &gtk4::TextView) -> c_int {
+fn icon_width(view: &gtk4::TextView) -> i32 {
     glyph_paintable_new(Some(b"folder")).intrinsic_width() + text_width(view, " ", false)
 }
 
 /// One tab stop at x pixels on the paragraphs of tag
-fn set_tab(buffer: &gtk4::TextBuffer, tag: &str, x: c_int) {
+fn set_tab(buffer: &gtk4::TextBuffer, tag: &str, x: i32) {
     let Some(t) = buffer.tag_table().lookup(tag) else { return };
     let mut tabs = pango::TabArray::new(1, true);
     tabs.set_tab(0, pango::TabAlign::Left, x);
@@ -128,9 +125,9 @@ fn insert(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, text: &[u8], tags:
 
 fn insert_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, line: &PreviewSummaryLine, tag: &str) {
     if let Some(glyph) = &line.glyph {
-        text_insert_glyph_at(buffer, it, glyph.to_bytes(), Some(tag));
+        text_insert_glyph_at(buffer, it, glyph.as_bytes(), Some(tag));
     } else if let Some(icon) = &line.file_icon {
-        text_insert_file_icon_at(buffer, it, icon.to_bytes(), false, Some(tag));
+        text_insert_file_icon_at(buffer, it, icon.as_bytes(), false, Some(tag));
     }
 }
 
@@ -195,7 +192,6 @@ pub fn summary_view_render(view: &gtk4::TextView, lines: Option<&[PreviewSummary
                 insert(b, it, nl, &["sum_dim"]);
             }
             TEXT => insert(b, it, &line.text, &[]),
-            _ => {}
         }
         previous = line.kind;
     }

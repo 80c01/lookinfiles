@@ -1,9 +1,9 @@
 //! task_detect: the tasks of a project.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::{tmp_dir, Suite};
 use lookin::tasks::task_def::{task_def_equal, TaskDef};
 use lookin::tasks::task_detect;
-use std::ffi::CStr;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -78,8 +78,8 @@ fn task(tasks: &[TaskDef], i: usize) -> &TaskDef {
     &tasks[i]
 }
 
-fn text(s: &CStr) -> Option<&str> {
-    s.to_str().ok()
+fn text<T: AsUtf8 + ?Sized>(s: &T) -> Option<&str> {
+    s.as_utf8()
 }
 
 fn len(tasks: &[TaskDef]) -> u32 {

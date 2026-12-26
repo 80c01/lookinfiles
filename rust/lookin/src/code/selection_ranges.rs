@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_symbol::code_is_word_char;
-use std::ffi::c_int;
+use crate::code::code_symbol::CodeLang;
 
 /// SelectionRange: byte offsets, end excluded
 #[repr(C)]
@@ -52,7 +52,7 @@ fn get_char(s: &[u8], i: usize) -> u32 {
 
 struct Text<'a> {
     bytes: &'a [u8],
-    lang: c_int,
+    lang: CodeLang,
 }
 
 impl Text<'_> {
@@ -216,7 +216,7 @@ fn compute(t: &Text, at: usize) -> Vec<SelectionRange> {
 
 /// The ranges around byte at of a text in a language (CodeLang), smallest
 /// first
-pub fn selection_ranges_compute(text: &[u8], at: usize, lang: c_int) -> Vec<SelectionRange> {
+pub fn selection_ranges_compute(text: &[u8], at: usize, lang: CodeLang) -> Vec<SelectionRange> {
     compute(&Text { bytes: text, lang }, at)
 }
 

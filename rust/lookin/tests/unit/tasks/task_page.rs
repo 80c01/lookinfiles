@@ -12,7 +12,6 @@ use crate::support::app::{new_notebook, new_window, notebook, spin};
 use crate::support::display::no_display;
 use crate::support::gui::{buffer_text, click, click_of, has_label, nth, release, render, sensitive, tooltip};
 use crate::support::{setenv, Suite};
-use glib::ffi as gffi;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
@@ -20,9 +19,9 @@ use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
 use lookin::tasks::task_page::*;
 use lookin::tasks::task_parse::Message;
+use lookin::tasks::task_parse::MessageKind;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "task_page",
@@ -33,9 +32,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // TaskMsgKind (task_parse.rs)
-const TASK_MSG_ERROR: c_int = 0;
-const TASK_MSG_WARNING: c_int = 1;
-const TASK_MSG_NOTE: c_int = 2;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -77,13 +73,13 @@ fn output(page: &Widget) -> String {
     buffer_text(&text_view(page).buffer(), true)
 }
 
-fn rows(page: &Widget) -> c_uint {
+fn rows(page: &Widget) -> u32 {
     list_view(page).model().unwrap().n_items()
 }
 
 /// fmt with %s for the subtle colour (each one)
 fn sub(fmt: &str) -> String {
-    fmt.replace("%s", palette_color(PAL_FG_SUBTLE as c_int).as_str())
+    fmt.replace("%s", palette_color(PAL_FG_SUBTLE as i32).as_str())
 }
 
 #[track_caller]
@@ -138,7 +134,7 @@ fn append(page: &Widget, text: &str) {
 
 type Msg = Message;
 
-fn msg(kind: c_int, file: Option<&str>, line: c_int, column: c_int, text: &str, output_line: u32) -> Msg {
+fn msg(kind: MessageKind, file: Option<&str>, line: i32, column: i32, text: &str, output_line: u32) -> Msg {
     Message {
         kind,
         file: file.map(|f| f.as_bytes().to_vec()),
@@ -153,20 +149,20 @@ fn add(page: &Widget, m: &Msg) {
     task_page_add_message(page, m);
 }
 
-fn finish(page: &Widget, success: bool, status: c_int, stopped: bool, usec: i64, errors: c_uint, warnings: c_uint) {
+fn finish(page: &Widget, success: bool, status: i32, stopped: bool, usec: i64, errors: u32, warnings: u32) {
     task_page_finish(page, success, status, stopped, usec, errors, warnings);
 }
 
 fn step(app: App, forward: bool) -> bool {
-    task_page_step(app, forward as gffi::gboolean) != 0
+    task_page_step(app, forward)
 }
 
-fn insert_line(buf: &gtk4::TextBuffer) -> c_int {
+fn insert_line(buf: &gtk4::TextBuffer) -> i32 {
     buf.iter_at_mark(&buf.get_insert()).line()
 }
 
 fn close_shown(app: App) -> bool {
-    task_page_close_shown(app) != 0
+    task_page_close_shown(app)
 }
 
 fn middle_release(label: Option<Widget>) {
@@ -220,13 +216,13 @@ fn run() {
 
     // Messages
     let file = format!("{dir}/src/a.c");
-    let m = msg(TASK_MSG_ERROR, Some(&file), 3, 4, "bad <thing>", 1);
+    let m = msg(MessageKind::Error, Some(&file), 3, 4, "bad <thing>", 1);
     add(run, &m);
     assert_header(page, "<b>make &lt;x&gt;</b>  <span foreground=\"%s\">~/proj</span>  running… 1 error");
-    let m2 = msg(TASK_MSG_WARNING, Some("/elsewhere/b.c"), 5, 0, "meh", 0);
+    let m2 = msg(MessageKind::Warning, Some("/elsewhere/b.c"), 5, 0, "meh", 0);
     add(run, &m2);
     add(run, &m2);
-    let m3 = msg(TASK_MSG_NOTE, None, 0, 0, "note", 0);
+    let m3 = msg(MessageKind::Note, None, 0, 0, "note", 0);
     add(run, &m3);
     assert_header(page, "<b>make &lt;x&gt;</b>  <span foreground=\"%s\">~/proj</span>  running… 1 error, 2 warnings");
     assert_eq!(rows(page), 4);
@@ -241,11 +237,11 @@ fn run() {
     begin(app, Some("make <x>"), &dir, false);
     let buf = &text_view(page).buffer();
     append(run, "l0\nl1\nl2\n");
-    let n1 = msg(TASK_MSG_NOTE, None, 0, 0, "n1", 1);
-    let n9 = msg(TASK_MSG_NOTE, None, 0, 0, "n9", 9);
-    let e2 = msg(TASK_MSG_ERROR, Some("/nowhere/e.c"), 2, 0, "e", 2);
-    let w0 = msg(TASK_MSG_WARNING, Some("/nowhere/w.c"), 0, 0, "w", 0);
-    let nf = msg(TASK_MSG_NOTE, Some("/nowhere/n.c"), 1, 0, "nf", 0);
+    let n1 = msg(MessageKind::Note, None, 0, 0, "n1", 1);
+    let n9 = msg(MessageKind::Note, None, 0, 0, "n9", 9);
+    let e2 = msg(MessageKind::Error, Some("/nowhere/e.c"), 2, 0, "e", 2);
+    let w0 = msg(MessageKind::Warning, Some("/nowhere/w.c"), 0, 0, "w", 0);
+    let nf = msg(MessageKind::Note, Some("/nowhere/n.c"), 1, 0, "nf", 0);
     add(run, &n1);
     add(run, &e2);
     add(run, &nf);

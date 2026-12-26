@@ -5,29 +5,25 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_scan::code_scan_text;
+use crate::code::code_symbol::CodeLang;
+use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{
     code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_kind_in, code_text_has_word, CodeSymbol,
 };
 use crate::code::code_tags::CodeTagsIndex;
 use crate::git::git_utils::{find_git_root, list_files_by_kind};
-use crate::glib::{
-    build_filename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes, until_nul, utf8_valid,
-};
+use crate::glib::{build_filename, canonicalize_filename, dirname, make_valid, path_from_bytes, until_nul, utf8_valid};
 use gtk4::gio::prelude::*;
 use gtk4::gio::Cancellable;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint, CString};
 
-pub const CODE_INDEX_MAX_FILES: c_uint = 20000;
+pub const CODE_INDEX_MAX_FILES: u32 = 20000;
 
-const MAX_FILES: c_uint = 20000;
+const MAX_FILES: u32 = 20000;
 const MAX_BYTES: usize = 96 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_REFERENCES: c_uint = 5000;
-/// CODE_SYM_N_KINDS
-const SYM_N_KINDS: usize = 12;
-const LANG_NONE: c_int = 0;
+const MAX_REFERENCES: u32 = 5000;
 
 /// The texts of the open buffers: canonical path -> text
 pub type CodeTexts = HashMap<Vec<u8>, Vec<u8>>;
@@ -38,7 +34,7 @@ pub type CodeFiles = (Vec<Vec<u8>>, bool);
 /// A definition found: its file and symbol
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CodeMatch {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub symbol: CodeSymbol,
 }
 
@@ -46,7 +42,7 @@ pub struct CodeMatch {
 #[derive(Clone, Copy, Default)]
 pub struct CodeQuery<'a> {
     pub name: &'a [u8],
-    pub lang: c_int,
+    pub lang: CodeLang,
     pub declaration: bool,
     /// The file asked from, canonical
     pub origin_path: Option<&'a [u8]>,
@@ -58,11 +54,11 @@ pub struct CodeQuery<'a> {
 /// name's) and line text (valid UTF-8)
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeReference {
-    pub path: CString,
-    pub line: c_int,
-    pub column: c_int,
-    pub length: c_int,
-    pub text: CString,
+    pub path: Vec<u8>,
+    pub line: i32,
+    pub column: i32,
+    pub length: i32,
+    pub text: String,
 }
 
 fn cancelled(cancellable: Option<&Cancellable>) -> bool {
@@ -87,18 +83,18 @@ pub fn code_index_project_root(path: &[u8]) -> Option<Vec<u8>> {
 
 /// Which files are listed
 struct Listing<'a> {
-    /// CODE_LANG_NONE: every file
-    family: c_int,
+    /// CodeLang::None: every file
+    family: CodeLang,
     /// Also the files git ignores, hidden and build folders
     ignored: bool,
     keep: Option<&'a dyn Fn(&[u8]) -> bool>,
-    max_files: c_uint,
+    max_files: u32,
 }
 
 fn kept(l: &Listing, rel: &[u8]) -> bool {
-    if l.family != LANG_NONE {
+    if l.family != CodeLang::None {
         let lang = code_lang_from_name(rel);
-        if lang == LANG_NONE || code_lang_family(lang) != l.family {
+        if lang == CodeLang::None || code_lang_family(lang) != l.family {
             return false;
         }
     }
@@ -140,7 +136,7 @@ fn skipped_dir(name: &[u8], ignored: bool) -> bool {
 }
 
 /// Directory walk under root; false when the file limit is hit
-fn walk(root: &[u8], dir: &[u8], depth: c_int, l: &Listing, out: &mut Out) -> bool {
+fn walk(root: &[u8], dir: &[u8], depth: i32, l: &Listing, out: &mut Out) -> bool {
     if depth > 12 || cancelled(out.cancellable) {
         return true;
     }
@@ -176,7 +172,7 @@ fn walk(root: &[u8], dir: &[u8], depth: c_int, l: &Listing, out: &mut Out) -> bo
     true
 }
 
-/// Files of l.family (CODE_LANG_NONE: all) under root
+/// Files of l.family (CodeLang::None: all) under root
 fn list_files(root: &[u8], l: &Listing, cancellable: Option<&Cancellable>) -> CodeFiles {
     let mut out = Out { files: Vec::new(), truncated: false, cancellable };
     let root = until_nul(root);
@@ -193,10 +189,10 @@ fn list_files(root: &[u8], l: &Listing, cancellable: Option<&Cancellable>) -> Co
 }
 
 /// The source files of a language family under root (none for
-/// CODE_LANG_NONE)
-pub fn code_index_project_files(root: Option<&[u8]>, family: c_int, cancellable: Option<&Cancellable>) -> CodeFiles {
+/// CodeLang::None)
+pub fn code_index_project_files(root: Option<&[u8]>, family: CodeLang, cancellable: Option<&Cancellable>) -> CodeFiles {
     match root {
-        Some(root) if family != LANG_NONE => {
+        Some(root) if family != CodeLang::None => {
             let l = Listing { family, ignored: false, keep: None, max_files: MAX_FILES };
             list_files(root, &l, cancellable)
         }
@@ -215,20 +211,20 @@ pub fn code_index_some_files(
     root: Option<&[u8]>,
     ignored: bool,
     keep: Option<&dyn Fn(&[u8]) -> bool>,
-    max_files: c_uint,
+    max_files: u32,
     cancellable: Option<&Cancellable>,
 ) -> CodeFiles {
     let Some(root) = root else { return (Vec::new(), false) };
-    let l = Listing { family: LANG_NONE, ignored, keep, max_files };
+    let l = Listing { family: CodeLang::None, ignored, keep, max_files };
     list_files(root, &l, cancellable)
 }
 
 struct Ranked {
     m: CodeMatch,
     /// 0: the kind wanted, 1: the other one
-    tier: c_int,
+    tier: i32,
     /// 0: origin file, 1: its directory, 2: elsewhere
-    locality: c_int,
+    locality: i32,
 }
 
 fn compare_ranked(x: &Ranked, y: &Ranked) -> Ordering {
@@ -262,7 +258,7 @@ fn read_text<'a>(
     Ok(std::fs::read(path_from_bytes(path)).ok().map(Into::into))
 }
 
-fn locality_of(q: &CodeQuery, path: &[u8], origin_dir: Option<&[u8]>) -> c_int {
+fn locality_of(q: &CodeQuery, path: &[u8], origin_dir: Option<&[u8]>) -> i32 {
     if q.origin_path == Some(path) {
         return 0;
     }
@@ -273,9 +269,9 @@ fn locality_of(q: &CodeQuery, path: &[u8], origin_dir: Option<&[u8]>) -> c_int {
     }
 }
 
-fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: &[u8], symbol: CodeSymbol, locality: c_int) {
+fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: &[u8], symbol: CodeSymbol, locality: i32) {
     let tier = if symbol.declaration == q.declaration { 0 } else { 1 };
-    ranked.push(Ranked { m: CodeMatch { path: cstring(path), symbol }, tier, locality });
+    ranked.push(Ranked { m: CodeMatch { path: path.to_vec(), symbol }, tier, locality });
 }
 
 /// Scan one file (or its open buffer) for the name; false when the byte
@@ -295,7 +291,7 @@ fn scan_file(
     };
     *budget -= (*budget).min(text.len());
     let mut lang = code_lang_from_name(path);
-    if lang == LANG_NONE {
+    if lang == CodeLang::None {
         lang = q.lang;
     }
     let locality = locality_of(q, path, origin_dir);
@@ -329,7 +325,7 @@ pub fn code_index_find(
             // ctags: indexed files from the index, open buffers and the rest scanned
             let listed: HashSet<&[u8]> = paths.iter().copied().collect();
             for h in tags.lookup(q.name) {
-                let path = h.path.as_bytes();
+                let path = &h.path;
                 if in_texts(path) {
                     continue;
                 }
@@ -373,22 +369,22 @@ pub fn code_index_find(
 
 // --- References ---
 
-fn word_byte(lang: c_int, b: u8) -> bool {
+fn word_byte(lang: CodeLang, b: u8) -> bool {
     b >= 0x80 || code_is_word_char(lang, b as u32)
 }
 
 /// The line text of a reference: up to a NUL (g_strndup()), tabs and CR
 /// as spaces, valid UTF-8
-fn reference_text(line: &[u8]) -> CString {
+fn reference_text(line: &[u8]) -> String {
     let raw: Vec<u8> = until_nul(line).iter().map(|&c| if c == b'\t' || c == b'\r' { b' ' } else { c }).collect();
-    cstring(&if utf8_valid(&raw) { raw } else { make_valid(&raw) })
+    crate::glib::lossy(&if utf8_valid(&raw) { raw } else { make_valid(&raw) })
 }
 
 /// Occurrences of name in one text; false when the limit is reached
-fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: c_int, out: &mut Vec<CodeReference>) -> bool {
+fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: CodeLang, out: &mut Vec<CodeReference>) -> bool {
     let n = name.len();
     let end = text.len();
-    let mut line: c_int = 0;
+    let mut line: i32 = 0;
     let mut line_start = 0;
     let mut p = 0;
     while p + n <= end {
@@ -416,9 +412,9 @@ fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: c_int, out: &mut V
         }
         let ll = text[line_start..].iter().position(|&c| c == b'\n').unwrap_or(end - line_start);
         out.push(CodeReference {
-            path: cstring(path),
+            path: path.to_vec(),
             line,
-            column: (hit - line_start) as c_int,
+            column: (hit - line_start) as i32,
             length: 0,
             // Untrimmed text (columns must stay right)
             text: reference_text(&text[line_start..line_start + ll]),
@@ -429,7 +425,7 @@ fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: c_int, out: &mut V
 }
 
 fn compare_refs(x: &CodeReference, y: &CodeReference, origin: Option<&[u8]>) -> Ordering {
-    let (xp, yp) = (x.path.as_bytes(), y.path.as_bytes());
+    let (xp, yp) = (&x.path, &y.path);
     let xo = origin == Some(xp);
     let yo = origin == Some(yp);
     yo.cmp(&xo).then(xp.cmp(yp)).then(x.line.cmp(&y.line)).then(x.column.cmp(&y.column))
@@ -440,7 +436,7 @@ fn compare_refs(x: &CodeReference, y: &CodeReference, origin: Option<&[u8]>) -> 
 /// and column; and whether the search stopped at a limit
 pub fn code_index_references(
     name: &[u8],
-    lang: c_int,
+    lang: CodeLang,
     origin_path: Option<&[u8]>,
     texts: Option<&CodeTexts>,
     files: &[Vec<u8>],
@@ -470,7 +466,7 @@ pub fn code_index_references(
         };
         budget -= budget.min(text.len());
         let file_lang = code_lang_from_name(path);
-        let l = if file_lang != LANG_NONE { file_lang } else { lang };
+        let l = if file_lang != CodeLang::None { file_lang } else { lang };
         let go_on = !code_text_has_word(&text, name, l) || references_in(path, &text, name, l, &mut refs);
         if !go_on {
             truncated = true;
@@ -486,25 +482,23 @@ pub fn code_index_references(
 struct SearchRanked {
     m: CodeMatch,
     /// 0 = exact, 1 = prefix, 2 = substring
-    rank: c_int,
+    rank: i32,
 }
 
-fn match_query_rank(name: Option<&[u8]>, q_low: &[u8]) -> c_int {
-    let Some(name) = name.filter(|n| !n.is_empty()) else {
-        return -1;
-    };
+fn match_query_rank(name: Option<&[u8]>, q_low: &[u8]) -> Option<i32> {
+    let name = name.filter(|n| !n.is_empty())?;
     if q_low.is_empty() {
-        return 1;
+        return Some(1);
     }
     let low = name.to_ascii_lowercase();
     if low == q_low {
-        0
+        Some(0)
     } else if low.starts_with(q_low) {
-        1
+        Some(1)
     } else if low.windows(q_low.len()).any(|w| w == q_low) {
-        2
+        Some(2)
     } else {
-        -1
+        None
     }
 }
 
@@ -533,18 +527,18 @@ fn add_search_hit(
     path: &[u8],
     sym: CodeSymbol,
     q_low: &[u8],
-    kinds: c_uint,
-    counts: Option<&mut [c_uint; SYM_N_KINDS]>,
+    kinds: u32,
+    counts: Option<&mut [u32; SymbolKind::COUNT]>,
 ) {
-    let rank = match_query_rank(Some(sym.name.as_bytes()), q_low);
+    let Some(rank) = match_query_rank(Some(sym.name.as_bytes()), q_low) else { return };
     let kind = sym.kind;
-    if let Some(counts) = counts.filter(|_| rank >= 0 && (kind as c_uint as usize) < SYM_N_KINDS) {
+    if let Some(counts) = counts {
         counts[kind as usize] += 1;
     }
-    if rank < 0 || !code_symbol_kind_in(kind, kinds) {
+    if !code_symbol_kind_in(kind, kinds) {
         return;
     }
-    ranked.push(SearchRanked { m: CodeMatch { path: cstring(path), symbol: sym }, rank });
+    ranked.push(SearchRanked { m: CodeMatch { path: path.to_vec(), symbol: sym }, rank });
 }
 
 /// The symbols whose name holds query (case ignored), exact matches first,
@@ -554,18 +548,18 @@ fn add_search_hit(
 #[allow(clippy::too_many_arguments)]
 pub fn code_index_search_symbols(
     query: &[u8],
-    kinds: c_uint,
-    lang: c_int,
+    kinds: u32,
+    lang: CodeLang,
     tags: Option<&CodeTagsIndex>,
     texts: Option<&CodeTexts>,
     files: Option<&[Vec<u8>]>,
-    limit: c_uint,
+    limit: u32,
     cancellable: Option<&Cancellable>,
-    mut kind_counts: Option<&mut [c_uint; SYM_N_KINDS]>,
+    mut kind_counts: Option<&mut [u32; SymbolKind::COUNT]>,
 ) -> (Vec<CodeMatch>, bool) {
     let mut truncated = false;
     if let Some(k) = kind_counts.as_deref_mut() {
-        *k = [0; SYM_N_KINDS];
+        *k = [0; SymbolKind::COUNT];
     }
     if limit == 0 {
         return (Vec::new(), false);
@@ -582,8 +576,8 @@ pub fn code_index_search_symbols(
         if tags.update(&paths, cancellable) {
             // ctags search by prefix (an empty prefix retrieves all up to the
             // cap); the counts cover every match, the hits only the cap
-            let mut tag_counts = [0 as c_uint; SYM_N_KINDS];
-            let skip = |path: &std::ffi::CStr| in_texts(path.to_bytes());
+            let mut tag_counts = [0 as u32; SymbolKind::COUNT];
+            let skip = |path: &[u8]| in_texts(path);
             let matching = tags.count(prefix, &skip, &mut tag_counts);
             let hits = tags.search(prefix, kinds, limit.wrapping_mul(4));
             if matching > 0 || q_low.is_empty() {
@@ -594,10 +588,10 @@ pub fn code_index_search_symbols(
                     }
                 }
                 for h in hits {
-                    if in_texts(h.path.as_bytes()) {
+                    if in_texts(&h.path) {
                         continue;
                     }
-                    add_search_hit(&mut ranked, h.path.as_bytes(), h.symbol, &q_low, kinds, None);
+                    add_search_hit(&mut ranked, &h.path, h.symbol, &q_low, kinds, None);
                 }
             }
         }
@@ -605,7 +599,7 @@ pub fn code_index_search_symbols(
 
     let mut scan = |path: &[u8], text: &[u8], ranked: &mut Vec<SearchRanked>| {
         let mut fl = code_lang_from_name(path);
-        if fl == LANG_NONE {
+        if fl == CodeLang::None {
             fl = lang;
         }
         for sym in code_scan_text(text, fl, None) {
@@ -649,12 +643,12 @@ mod tests {
 
     #[test]
     fn ranks() {
-        assert_eq!(match_query_rank(Some(b"FooBar"), b"foobar"), 0);
-        assert_eq!(match_query_rank(Some(b"FooBar"), b"foo"), 1);
-        assert_eq!(match_query_rank(Some(b"FooBar"), b"bar"), 2);
-        assert_eq!(match_query_rank(Some(b"FooBar"), b"baz"), -1);
-        assert_eq!(match_query_rank(Some(b""), b""), -1);
-        assert_eq!(match_query_rank(Some(b"x"), b""), 1);
+        assert_eq!(match_query_rank(Some(b"FooBar"), b"foobar"), Some(0));
+        assert_eq!(match_query_rank(Some(b"FooBar"), b"foo"), Some(1));
+        assert_eq!(match_query_rank(Some(b"FooBar"), b"bar"), Some(2));
+        assert_eq!(match_query_rank(Some(b"FooBar"), b"baz"), None);
+        assert_eq!(match_query_rank(Some(b""), b""), None);
+        assert_eq!(match_query_rank(Some(b"x"), b""), Some(1));
     }
 
     #[test]

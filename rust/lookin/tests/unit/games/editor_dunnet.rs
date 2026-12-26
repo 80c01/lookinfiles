@@ -16,9 +16,8 @@ use gtk4::prelude::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;
-use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
+use lookin::core::view_modes::EditorMode;
 use lookin::games::editor_dunnet::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "editor_dunnet",
@@ -61,11 +60,11 @@ fn all_text(tab: &Tab) -> String {
     buffer_text(&buffer(tab), true)
 }
 
-fn cursor(tab: &Tab) -> c_int {
+fn cursor(tab: &Tab) -> i32 {
     buffer(tab).cursor_position()
 }
 
-fn prompt_at(tab: &Tab) -> c_int {
+fn prompt_at(tab: &Tab) -> i32 {
     let buf = buffer(tab);
     buf.iter_at_mark(&buf.mark("dunnet_prompt").unwrap()).offset()
 }
@@ -79,8 +78,8 @@ fn insert(tab: &Tab, text: &str) {
     buffer(tab).insert_at_cursor(text);
 }
 
-fn key(tab: &Tab, keyval: c_int, state: u32) -> bool {
-    editor_dunnet_handle_key(tab, keyval as u32, state) != 0
+fn key(tab: &Tab, keyval: i32, state: u32) -> bool {
+    editor_dunnet_handle_key(tab, keyval as u32, state)
 }
 
 fn run_command(tab: &Tab, cmd: &str) {
@@ -88,16 +87,16 @@ fn run_command(tab: &Tab, cmd: &str) {
     assert!(key(tab, gdk::GDK_KEY_Return, 0));
 }
 
-fn place(tab: &Tab, offset: c_int) {
+fn place(tab: &Tab, offset: i32) {
     let buf = buffer(tab);
     buf.place_cursor(&buf.iter_at_offset(offset));
 }
 
-fn chars(text: &str) -> c_int {
-    text.chars().count() as c_int
+fn chars(text: &str) -> i32 {
+    text.chars().count() as i32
 }
 
-fn char_count(tab: &Tab) -> c_int {
+fn char_count(tab: &Tab) -> i32 {
     tab.buffer.get().unwrap().char_count()
 }
 
@@ -111,9 +110,9 @@ fn open() {
     }
     let w = world_init();
     let tab = editor_dunnet_open(w.app).expect("a tab");
-    assert!(editor_dunnet_is_dungeon(&tab) != 0);
+    assert!(editor_dunnet_is_dungeon(&tab));
     assert_eq!(crate::support::text(&tab.name).as_deref(), Some("*dungeon*"));
-    assert_eq!(tab.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(tab.mode.get(), EditorMode::Emacs);
     assert_eq!(to::<gtk4::TextView>(tab.view.get().unwrap()).wrap_mode(), gtk4::WrapMode::WordChar);
     let text = all_text(&tab);
     assert!(text.starts_with("Dead end\n"));
@@ -131,7 +130,7 @@ fn open() {
     let other = EditorTab::new_tab();
     let empty = gtk4::TextBuffer::new(None);
     other.buffer.set(Some(&empty));
-    assert!(editor_dunnet_is_dungeon(&other) == 0);
+    assert!(!editor_dunnet_is_dungeon(&other));
     assert!(!key(&other.clone(), gdk::GDK_KEY_Return, 0));
     world_free(&w);
 }

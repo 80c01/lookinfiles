@@ -5,75 +5,66 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
+use crate::markup::tex_symbols::Accent;
+use crate::markup::tex_symbols::Limits;
+use crate::markup::tex_symbols::MathClass;
 use crate::markup::tex_symbols::{
     tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function,
     tex_symbol_negated,
 };
-use std::ffi::{c_int, c_uint};
 
 const MAX_DEPTH: i32 = 64;
 
-// TexKind
-const ROW: c_int = 0;
-const ATOM: c_int = 1;
-const FRAC: c_int = 2;
-const SQRT: c_int = 3;
-const SCRIPTS: c_int = 4;
-const FENCED: c_int = 5;
-const ACCENT: c_int = 6;
-const TABLE: c_int = 7;
-const SPACE: c_int = 8;
-const BOX: c_int = 9;
-// TexClass
-const ORD: c_int = 0;
-const OP: c_int = 1;
-const BIN: c_int = 2;
-const REL: c_int = 3;
-const OPEN: c_int = 4;
-const CLOSE: c_int = 5;
-const PUNCT: c_int = 6;
-const INNER: c_int = 7;
-// TexFont
-const FONT_ITALIC: c_uint = 1;
-const FONT_BOLD: c_uint = 2;
-const FONT_MONO: c_uint = 4;
-// TexLimits
-const LIMITS_SIDE: c_int = 0;
-const LIMITS_DISPLAY: c_int = 1;
-const LIMITS_ALWAYS: c_int = 2;
-// TexFracStyle
-const FRAC_AUTO: c_int = 0;
-const FRAC_DISPLAY: c_int = 1;
-const FRAC_TEXT: c_int = 2;
-const FRAC_NO_BAR: c_int = 3;
-// TexAccent
-const ACCENT_GLYPH: c_int = 0;
-const ACCENT_WIDE: c_int = 1;
-const ACCENT_OVERLINE: c_int = 2;
-const ACCENT_UNDERLINE: c_int = 3;
-const ACCENT_VEC: c_int = 4;
-const ACCENT_RIGHTARROW: c_int = 5;
-const ACCENT_LEFTARROW: c_int = 6;
-const ACCENT_OVERBRACE: c_int = 7;
-const ACCENT_UNDERBRACE: c_int = 8;
-// TexBoxStyle
-const BOX_FRAME: c_int = 0;
-const BOX_PHANTOM: c_int = 1;
-// TexTableStyle
-const TABLE_MATRIX: c_int = 0;
-const TABLE_ALIGNED: c_int = 1;
-const TABLE_CASES: c_int = 2;
+/// What a node of a formula is
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NodeKind {
+    Row,
+    Atom,
+    Frac,
+    Sqrt,
+    Scripts,
+    Fenced,
+    Accent,
+    Table,
+    Space,
+    Box,
+}
+
+const FONT_ITALIC: u32 = 1;
+const FONT_BOLD: u32 = 2;
+const FONT_MONO: u32 = 4;
+/// The look of a fraction
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FracStyle {
+    Auto,
+    Display,
+    Text,
+    NoBar,
+}
+
+/// What a box shows
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BoxStyle {
+    Frame,
+    Phantom,
+}
+
+/// The alignment of a table
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TableStyle {
+    Matrix,
+    Aligned,
+    Cases,
+}
 
 // --- The tree while parsing ---
 
 /// A box of the formula (its texts without a NUL byte)
 #[derive(Debug)]
 pub struct TexNode {
-    /// TexKind
-    pub kind: c_int,
-    /// TexClass
-    pub cls: c_int,
-    pub font: c_uint,
+    pub kind: NodeKind,
+    pub cls: MathClass,
+    pub font: u32,
     pub text: Option<Vec<u8>>,
     pub left: Option<Vec<u8>>,
     pub right: Option<Vec<u8>>,
@@ -84,17 +75,21 @@ pub struct TexNode {
     pub items: Vec<Box<TexNode>>,
     /// The rows of a TABLE, cells in each
     pub rows: Vec<Vec<Box<TexNode>>>,
-    pub big: c_int,
-    pub delim: c_int,
-    pub limits: c_int,
-    pub style: c_int,
+    pub big: i32,
+    pub delim: i32,
+    pub limits: Limits,
+    /// What an accent draws
+    pub accent: Accent,
+    pub frac: FracStyle,
+    pub table: TableStyle,
+    pub boxed: BoxStyle,
     pub em: f64,
 }
 
-fn node_new(kind: c_int) -> Box<TexNode> {
+fn node_new(kind: NodeKind) -> Box<TexNode> {
     Box::new(TexNode {
         kind,
-        cls: ORD,
+        cls: MathClass::Ord,
         font: 0,
         text: None,
         left: None,
@@ -106,14 +101,17 @@ fn node_new(kind: c_int) -> Box<TexNode> {
         rows: Vec::new(),
         big: 0,
         delim: 0,
-        limits: 0,
-        style: 0,
+        limits: Limits::Side,
+        accent: Accent::Glyph,
+        frac: FracStyle::Auto,
+        table: TableStyle::Matrix,
+        boxed: BoxStyle::Frame,
         em: 0.0,
     })
 }
 
-fn atom_new(text: &[u8], cls: c_int, font: c_uint) -> Box<TexNode> {
-    let mut n = node_new(ATOM);
+fn atom_new(text: &[u8], cls: MathClass, font: u32) -> Box<TexNode> {
+    let mut n = node_new(NodeKind::Atom);
     n.text = Some(text.to_vec());
     n.cls = cls;
     n.font = font;
@@ -121,13 +119,13 @@ fn atom_new(text: &[u8], cls: c_int, font: c_uint) -> Box<TexNode> {
 }
 
 fn space_new(em: f64) -> Box<TexNode> {
-    let mut n = node_new(SPACE);
+    let mut n = node_new(NodeKind::Space);
     n.em = em;
     n
 }
 
 fn row_of(items: Vec<Box<TexNode>>) -> Box<TexNode> {
-    let mut row = node_new(ROW);
+    let mut row = node_new(NodeKind::Row);
     row.items = items;
     row
 }
@@ -147,16 +145,16 @@ fn cut_texts(n: &mut TexNode) {
 }
 
 /// The class of a node for spacing (ORD for none)
-pub fn tex_node_class(node: Option<&TexNode>) -> c_int {
+pub fn tex_node_class(node: Option<&TexNode>) -> MathClass {
     let Some(n) = node else {
-        return ORD;
+        return MathClass::Ord;
     };
     match n.kind {
-        ATOM | ROW => n.cls, // a row: ORD, or set by \mathrel{...}
-        SCRIPTS => tex_node_class(n.body.as_deref()),
-        FRAC | FENCED => INNER,
-        ACCENT if n.style == ACCENT_OVERBRACE || n.style == ACCENT_UNDERBRACE => OP,
-        _ => ORD,
+        NodeKind::Atom | NodeKind::Row => n.cls, // a row: ORD, or set by \mathrel{...}
+        NodeKind::Scripts => tex_node_class(n.body.as_deref()),
+        NodeKind::Frac | NodeKind::Fenced => MathClass::Inner,
+        NodeKind::Accent if n.accent == Accent::Overbrace || n.accent == Accent::Underbrace => MathClass::Op,
+        _ => MathClass::Ord,
     }
 }
 
@@ -185,7 +183,7 @@ fn push_char(out: &mut Vec<u8>, c: u32) {
 
 /// The ASCII letter or digit c in the variant (ℝ for R in \mathbb), into
 /// out; its font
-fn styled_char(c: u8, v: Variant, out: &mut Vec<u8>) -> c_uint {
+fn styled_char(c: u8, v: Variant, out: &mut Vec<u8>) -> u32 {
     let upper = c.is_ascii_uppercase();
     let lower = c.is_ascii_lowercase();
     let digit = c.is_ascii_digit();
@@ -245,17 +243,17 @@ fn styled_char(c: u8, v: Variant, out: &mut Vec<u8>) -> c_uint {
 }
 
 /// Class of a character typed as such
-fn char_class(c: u32) -> c_int {
+fn char_class(c: u32) -> MathClass {
     match c {
-        0x2B | 0x2D | 0x2A => return BIN,          // + - *
-        0x3D | 0x3C | 0x3E | 0x3A => return REL,   // = < > :
-        0x28 | 0x5B => return OPEN,                // ( [
-        0x29 | 0x5D | 0x21 | 0x3F => return CLOSE, // ) ] ! ?
-        0x2C | 0x3B => return PUNCT,               // , ;
+        0x2B | 0x2D | 0x2A => return MathClass::Bin,          // + - *
+        0x3D | 0x3C | 0x3E | 0x3A => return MathClass::Rel,   // = < > :
+        0x28 | 0x5B => return MathClass::Open,                // ( [
+        0x29 | 0x5D | 0x21 | 0x3F => return MathClass::Close, // ) ] ! ?
+        0x2C | 0x3B => return MathClass::Punct,               // , ;
         _ => {}
     }
     // A Unicode symbol typed directly: its class as a command
-    tex_symbol_find_text(&glib::unichar_to_utf8(c)).map_or(ORD, |s| s.cls)
+    tex_symbol_find_text(&glib::unichar_to_utf8(c)).map_or(MathClass::Ord, |s| s.cls)
 }
 
 // --- Parser ---
@@ -486,16 +484,16 @@ impl Parser {
             return row;
         }
         if matches!(self.c(), 0 | b'}' | b'&') {
-            return node_new(ROW);
+            return node_new(NodeKind::Row);
         }
         if self.c().is_ascii_digit() {
             let digit = self.c();
             self.p += 1;
             let mut s = Vec::new();
             let font = styled_char(digit, self.variant, &mut s);
-            return atom_new(&s, ORD, font);
+            return atom_new(&s, MathClass::Ord, font);
         }
-        self.parse_item().unwrap_or_else(|| node_new(ROW))
+        self.parse_item().unwrap_or_else(|| node_new(NodeKind::Row))
     }
 
     /// The argument parsed in a variant (\mathbb{R})
@@ -519,7 +517,7 @@ impl Parser {
                 b"{" => b"{".to_vec(),
                 b"}" => b"}".to_vec(),
                 b"|" => "‖".as_bytes().to_vec(),
-                _ => tex_symbol_find(&name).map_or(Vec::new(), |s| s.text.to_bytes().to_vec()),
+                _ => tex_symbol_find(&name).map_or(Vec::new(), |s| s.text.as_bytes().to_vec()),
             };
         }
         let start = self.p;
@@ -533,13 +531,13 @@ impl Parser {
     }
 
     /// Column alignments of an environment, and its table style
-    fn env_alignments(&mut self, env: &[u8]) -> (Vec<u8>, c_int) {
+    fn env_alignments(&mut self, env: &[u8]) -> (Vec<u8>, TableStyle) {
         if matches!(env, b"array" | b"alignat" | b"alignat*" | b"alignedat") {
             let spec = self.read_raw_group().unwrap_or_default();
             let mut cols: Vec<u8> = spec.iter().copied().filter(|c| matches!(c, b'l' | b'c' | b'r')).collect();
-            let mut style = TABLE_MATRIX;
+            let mut style = TableStyle::Matrix;
             if !env.starts_with(b"ar") {
-                style = TABLE_ALIGNED;
+                style = TableStyle::Aligned;
                 cols = b"rl".to_vec();
             }
             if cols.is_empty() {
@@ -548,15 +546,15 @@ impl Parser {
             return (cols, style);
         }
         if has_prefix(env, b"align") || has_prefix(env, b"split") || has_prefix(env, b"eqnarray") {
-            return (if has_prefix(env, b"eqnarray") { b"rcl".to_vec() } else { b"rl".to_vec() }, TABLE_ALIGNED);
+            return (if has_prefix(env, b"eqnarray") { b"rcl".to_vec() } else { b"rl".to_vec() }, TableStyle::Aligned);
         }
         if has_prefix(env, b"gather") {
-            return (b"c".to_vec(), TABLE_ALIGNED);
+            return (b"c".to_vec(), TableStyle::Aligned);
         }
         if env.windows(5).any(|w| w == b"cases") {
-            return (b"l".to_vec(), TABLE_CASES);
+            return (b"l".to_vec(), TableStyle::Cases);
         }
-        (b"c".to_vec(), TABLE_MATRIX)
+        (b"c".to_vec(), TableStyle::Matrix)
     }
 
     /// \begin{env} ... \end{env}, \begin read
@@ -573,11 +571,11 @@ impl Parser {
         let mut result = if plain && rows.len() == 1 && rows[0].len() == 1 {
             rows.remove(0).remove(0)
         } else {
-            let mut t = node_new(TABLE);
+            let mut t = node_new(NodeKind::Table);
             t.rows = rows;
             t.text = Some(aligns);
-            t.style = style;
-            t.em = if style == TABLE_ALIGNED { 2.0 } else { 1.0 };
+            t.table = style;
+            t.em = if style == TableStyle::Aligned { 2.0 } else { 1.0 };
             t
         };
         let fence: Option<(&str, &str)> = match env.as_slice() {
@@ -591,7 +589,7 @@ impl Parser {
             _ => None,
         };
         if let Some((left, right)) = fence {
-            let mut fenced = node_new(FENCED);
+            let mut fenced = node_new(NodeKind::Fenced);
             fenced.left = Some(left.as_bytes().to_vec());
             fenced.right = Some(right.as_bytes().to_vec());
             fenced.body = Some(result);
@@ -647,10 +645,10 @@ impl Parser {
             return Some(space_new(em));
         }
         match name {
-            b"{" => return Some(atom_new(b"{", OPEN, 0)),
-            b"}" => return Some(atom_new(b"}", CLOSE, 0)),
-            b"|" => return Some(atom_new("‖".as_bytes(), ORD, 0)),
-            [c] if b"#$%&_".contains(c) => return Some(atom_new(name, ORD, 0)),
+            b"{" => return Some(atom_new(b"{", MathClass::Open, 0)),
+            b"}" => return Some(atom_new(b"}", MathClass::Close, 0)),
+            b"|" => return Some(atom_new("‖".as_bytes(), MathClass::Ord, 0)),
+            [c] if b"#$%&_".contains(c) => return Some(atom_new(name, MathClass::Ord, 0)),
             _ => {}
         }
         {
@@ -662,26 +660,26 @@ impl Parser {
                 if self.variant == Variant::Bold || self.variant == Variant::BoldItalic {
                     font |= FONT_BOLD;
                 }
-                return Some(atom_new(sym.text.to_bytes(), sym.cls, font));
+                return Some(atom_new(sym.text.as_bytes(), sym.cls, font));
             }
             if let Some((text, limits)) = tex_symbol_big_op(name) {
-                let mut n = atom_new(text.to_bytes(), OP, 0);
+                let mut n = atom_new(text.as_bytes(), MathClass::Op, 0);
                 n.big = 1;
                 n.limits = limits;
                 return Some(n);
             }
             if let Some((text, limits)) = tex_symbol_function(name) {
-                let mut n = atom_new(text.to_bytes(), OP, 0);
+                let mut n = atom_new(text.as_bytes(), MathClass::Op, 0);
                 n.limits = limits;
                 return Some(n);
             }
             if let Some((accent, text)) = tex_symbol_accent(name) {
-                let mut n = node_new(ACCENT);
-                n.style = accent;
-                n.text = text.map(|t| t.to_bytes().to_vec());
+                let mut n = node_new(NodeKind::Accent);
+                n.accent = accent;
+                n.text = text.map(|t| t.as_bytes().to_vec());
                 n.body = Some(self.parse_arg());
-                if accent == ACCENT_OVERBRACE || accent == ACCENT_UNDERBRACE {
-                    n.limits = LIMITS_ALWAYS;
+                if accent == Accent::Overbrace || accent == Accent::Underbrace {
+                    n.limits = Limits::Always;
                 }
                 return Some(n);
             }
@@ -689,29 +687,29 @@ impl Parser {
 
         // Fractions and roots
         if matches!(name, b"frac" | b"dfrac" | b"tfrac" | b"cfrac") {
-            let mut n = node_new(FRAC);
-            n.style = match name[0] {
-                b'd' | b'c' => FRAC_DISPLAY,
-                b't' => FRAC_TEXT,
-                _ => FRAC_AUTO,
+            let mut n = node_new(NodeKind::Frac);
+            n.frac = match name[0] {
+                b'd' | b'c' => FracStyle::Display,
+                b't' => FracStyle::Text,
+                _ => FracStyle::Auto,
             };
             n.body = Some(self.parse_arg());
             n.under = Some(self.parse_arg());
             return Some(n);
         }
         if matches!(name, b"binom" | b"dbinom" | b"tbinom") {
-            let mut frac = node_new(FRAC);
-            frac.style = FRAC_NO_BAR;
+            let mut frac = node_new(NodeKind::Frac);
+            frac.frac = FracStyle::NoBar;
             frac.body = Some(self.parse_arg());
             frac.under = Some(self.parse_arg());
-            let mut n = node_new(FENCED);
+            let mut n = node_new(NodeKind::Fenced);
             n.left = Some(b"(".to_vec());
             n.right = Some(b")".to_vec());
             n.body = Some(frac);
             return Some(n);
         }
         if name == b"sqrt" {
-            let mut n = node_new(SQRT);
+            let mut n = node_new(NodeKind::Sqrt);
             n.under = self.bracket_row();
             n.body = Some(self.parse_arg());
             return Some(n);
@@ -719,7 +717,7 @@ impl Parser {
 
         // Delimiters
         if name == b"left" {
-            let mut n = node_new(FENCED);
+            let mut n = node_new(NodeKind::Fenced);
             n.left = Some(self.read_delim());
             n.body = Some(self.parse_row());
             if self.at_command(b"right") {
@@ -737,7 +735,7 @@ impl Parser {
         }
         if name == b"middle" {
             let d = self.read_delim();
-            let mut n = atom_new(&d, REL, 0);
+            let mut n = atom_new(&d, MathClass::Rel, 0);
             n.delim = 1;
             return Some(n);
         }
@@ -750,10 +748,10 @@ impl Parser {
             }
             if rest.is_empty() || (matches!(rest[0], b'l' | b'r' | b'm') && rest.len() == 1) {
                 let cls = match rest.first() {
-                    Some(b'l') => OPEN,
-                    Some(b'r') => CLOSE,
-                    Some(b'm') => REL,
-                    _ => ORD,
+                    Some(b'l') => MathClass::Open,
+                    Some(b'r') => MathClass::Close,
+                    Some(b'm') => MathClass::Rel,
+                    _ => MathClass::Ord,
                 };
                 let d = self.read_delim();
                 let mut n = atom_new(&d, cls, 0);
@@ -783,7 +781,7 @@ impl Parser {
         if let Some(&(_, v)) = VARIANTS.iter().find(|(n, _)| *n == name) {
             return Some(self.parse_arg_in(v));
         }
-        const TEXTS: &[(&[u8], c_uint)] = &[
+        const TEXTS: &[(&[u8], u32)] = &[
             (b"text", 0),
             (b"textrm", 0),
             (b"textnormal", 0),
@@ -798,40 +796,40 @@ impl Parser {
         ];
         if let Some(&(_, font)) = TEXTS.iter().find(|(n, _)| *n == name) {
             let text = self.group_text();
-            return Some(atom_new(&text, ORD, font));
+            return Some(atom_new(&text, MathClass::Ord, font));
         }
         if name == b"operatorname" || name == b"operatorname*" {
             let text = self.group_text();
-            let mut n = atom_new(&text, OP, 0);
-            n.limits = if name.len() > 12 { LIMITS_DISPLAY } else { LIMITS_SIDE };
+            let mut n = atom_new(&text, MathClass::Op, 0);
+            n.limits = if name.len() > 12 { Limits::Display } else { Limits::Side };
             return Some(n);
         }
 
         // Classes
-        const CLASSES: &[(&[u8], c_int)] = &[
-            (b"mathop", OP),
-            (b"mathrel", REL),
-            (b"mathbin", BIN),
-            (b"mathord", ORD),
-            (b"mathopen", OPEN),
-            (b"mathclose", CLOSE),
-            (b"mathpunct", PUNCT),
-            (b"mathinner", INNER),
+        const CLASSES: &[(&[u8], MathClass)] = &[
+            (b"mathop", MathClass::Op),
+            (b"mathrel", MathClass::Rel),
+            (b"mathbin", MathClass::Bin),
+            (b"mathord", MathClass::Ord),
+            (b"mathopen", MathClass::Open),
+            (b"mathclose", MathClass::Close),
+            (b"mathpunct", MathClass::Punct),
+            (b"mathinner", MathClass::Inner),
         ];
         if let Some(&(_, cls)) = CLASSES.iter().find(|(n, _)| *n == name) {
             let mut n = self.parse_arg();
-            if n.kind == ATOM {
+            if n.kind == NodeKind::Atom {
                 n.cls = cls;
-                if cls == OP {
-                    n.limits = LIMITS_DISPLAY;
+                if cls == MathClass::Op {
+                    n.limits = Limits::Display;
                 }
-            } else if n.kind == ROW {
+            } else if n.kind == NodeKind::Row {
                 n.cls = cls;
-                if n.items.len() == 1 && n.items[0].kind == ATOM {
+                if n.items.len() == 1 && n.items[0].kind == NodeKind::Atom {
                     let mut only = n.items.remove(0);
                     only.cls = cls;
-                    if cls == OP {
-                        only.limits = LIMITS_DISPLAY;
+                    if cls == MathClass::Op {
+                        only.limits = Limits::Display;
                     }
                     return Some(only);
                 }
@@ -841,7 +839,7 @@ impl Parser {
 
         // Stacking
         if matches!(name, b"overset" | b"stackrel" | b"underset") {
-            let mut n = node_new(SCRIPTS);
+            let mut n = node_new(NodeKind::Scripts);
             let script = self.parse_arg();
             n.body = Some(self.parse_arg());
             if name[0] == b'u' {
@@ -849,15 +847,15 @@ impl Parser {
             } else {
                 n.over = Some(script);
             }
-            n.limits = LIMITS_ALWAYS;
+            n.limits = Limits::Always;
             return Some(n);
         }
         if name == b"xrightarrow" || name == b"xleftarrow" {
-            let mut n = node_new(SCRIPTS);
+            let mut n = node_new(NodeKind::Scripts);
             n.under = self.bracket_row();
             n.over = Some(self.parse_arg());
-            n.body = Some(atom_new(if name[1] == b'r' { "⟶" } else { "⟵" }.as_bytes(), REL, 0));
-            n.limits = LIMITS_ALWAYS;
+            n.body = Some(atom_new(if name[1] == b'r' { "⟶" } else { "⟵" }.as_bytes(), MathClass::Rel, 0));
+            n.limits = Limits::Always;
             return Some(n);
         }
         if name == b"substack" {
@@ -866,13 +864,13 @@ impl Parser {
                 return Some(self.parse_arg());
             }
             self.p += 1;
-            let mut n = node_new(TABLE);
+            let mut n = node_new(NodeKind::Table);
             n.rows = self.parse_rows(false);
             if self.c() == b'}' {
                 self.p += 1;
             }
             n.text = Some(b"c".to_vec());
-            n.style = TABLE_MATRIX;
+            n.table = TableStyle::Matrix;
             n.em = 0.0;
             return Some(n);
         }
@@ -886,33 +884,34 @@ impl Parser {
 
         // Modulo
         if name == b"bmod" {
-            return Some(atom_new(b"mod", BIN, 0));
+            return Some(atom_new(b"mod", MathClass::Bin, 0));
         }
         if name == b"pmod" || name == b"pod" {
             let arg = self.parse_arg();
-            let mut items = vec![space_new(1.0), atom_new(b"(", OPEN, 0)];
+            let mut items = vec![space_new(1.0), atom_new(b"(", MathClass::Open, 0)];
             if name[1] == b'm' {
-                items.push(atom_new(b"mod", ORD, 0));
+                items.push(atom_new(b"mod", MathClass::Ord, 0));
                 items.push(space_new(1.0 / 3.0));
             }
             items.push(arg);
-            items.push(atom_new(b")", CLOSE, 0));
+            items.push(atom_new(b")", MathClass::Close, 0));
             return Some(row_of(items));
         }
         if name == b"mod" {
-            return Some(row_of(vec![space_new(1.0), atom_new(b"mod", ORD, 0), space_new(1.0 / 3.0)]));
+            return Some(row_of(vec![space_new(1.0), atom_new(b"mod", MathClass::Ord, 0), space_new(1.0 / 3.0)]));
         }
 
         // Boxes
         if name == b"boxed" || name == b"fbox" {
-            let mut n = node_new(BOX);
-            n.style = BOX_FRAME;
-            n.body = Some(if name[0] == b'f' { atom_new(&self.group_text(), ORD, 0) } else { self.parse_arg() });
+            let mut n = node_new(NodeKind::Box);
+            n.boxed = BoxStyle::Frame;
+            n.body =
+                Some(if name[0] == b'f' { atom_new(&self.group_text(), MathClass::Ord, 0) } else { self.parse_arg() });
             return Some(n);
         }
         if matches!(name, b"phantom" | b"hphantom" | b"vphantom") {
-            let mut n = node_new(BOX);
-            n.style = BOX_PHANTOM;
+            let mut n = node_new(NodeKind::Box);
+            n.boxed = BoxStyle::Phantom;
             n.body = Some(self.parse_arg());
             return Some(n);
         }
@@ -920,9 +919,9 @@ impl Parser {
         // \not before a relation
         if name == b"not" {
             let Some(mut n) = self.parse_item() else {
-                return Some(atom_new(b"/", REL, 0));
+                return Some(atom_new(b"/", MathClass::Rel, 0));
             };
-            if n.kind != ATOM {
+            if n.kind != NodeKind::Atom {
                 return Some(n);
             }
             let text = n.text.take().unwrap_or_default();
@@ -932,7 +931,7 @@ impl Parser {
                     t.extend_from_slice("\u{338}".as_bytes());
                     t
                 }
-                Some(negated) => negated.to_bytes().to_vec(),
+                Some(negated) => negated.as_bytes().to_vec(),
             });
             return Some(n);
         }
@@ -948,7 +947,7 @@ impl Parser {
                 s.push(b')');
                 s
             };
-            return Some(row_of(vec![space_new(2.0), atom_new(&shown, ORD, 0)]));
+            return Some(row_of(vec![space_new(2.0), atom_new(&shown, MathClass::Ord, 0)]));
         }
 
         // Spacing with a length
@@ -997,7 +996,7 @@ impl Parser {
         // Unknown: its name, upright
         let mut shown = b"\\".to_vec();
         shown.extend_from_slice(name);
-        Some(atom_new(&shown, ORD, 0))
+        Some(atom_new(&shown, MathClass::Ord, 0))
     }
 
     /// One item, without its scripts; None when it shows nothing (\label)
@@ -1012,7 +1011,7 @@ impl Parser {
             // Too deep: the rest as text
             let rest = glib::until_nul(&self.s[p..]).to_vec();
             self.p += rest.len();
-            return Some(atom_new(&rest, ORD, 0));
+            return Some(atom_new(&rest, MathClass::Ord, 0));
         }
         self.depth += 1;
 
@@ -1033,18 +1032,18 @@ impl Parser {
                 font = styled_char(self.c(), self.variant, &mut s);
                 self.p += 1;
             }
-            Some(atom_new(&s, ORD, font))
+            Some(atom_new(&s, MathClass::Ord, font))
         } else if c.is_ascii_alphabetic() {
             let mut s = Vec::new();
             let font = styled_char(c, self.variant, &mut s);
             self.p += 1;
-            Some(atom_new(&s, ORD, font))
+            Some(atom_new(&s, MathClass::Ord, font))
         } else if c == b'~' {
             self.p += 1;
             Some(space_new(1.0 / 3.0))
         } else if c == b'\'' {
             self.p += 1;
-            Some(atom_new("′".as_bytes(), ORD, 0))
+            Some(atom_new("′".as_bytes(), MathClass::Ord, 0))
         } else {
             let ch = char_validated(&self.s[p..]);
             let invalid = ch.is_none();
@@ -1052,7 +1051,7 @@ impl Parser {
             let next = if invalid { p + 1 } else { self.next_char(p) };
             self.p = next;
             Some(if invalid {
-                atom_new("\u{FFFD}".as_bytes(), ORD, 0)
+                atom_new("\u{FFFD}".as_bytes(), MathClass::Ord, 0)
             } else {
                 let text = self.bytes(p, next);
                 let cls = char_class(ch);
@@ -1077,7 +1076,7 @@ impl Parser {
         }
         let mut over: Option<Box<TexNode>> = None;
         let mut under: Option<Box<TexNode>> = None;
-        let mut limits = -1;
+        let mut limits = None;
         loop {
             self.skip_space();
             if self.c() == b'\'' {
@@ -1087,9 +1086,9 @@ impl Parser {
                     primes.extend_from_slice("′".as_bytes());
                     self.p += 1;
                 }
-                let prime = atom_new(&primes, ORD, 0);
-                let mut b = base.take().unwrap_or_else(|| node_new(ROW));
-                if b.kind != ROW || b.cls != ORD {
+                let prime = atom_new(&primes, MathClass::Ord, 0);
+                let mut b = base.take().unwrap_or_else(|| node_new(NodeKind::Row));
+                if b.kind != NodeKind::Row || b.cls != MathClass::Ord {
                     b = row_of(vec![b]);
                 }
                 b.items.push(prime);
@@ -1102,24 +1101,24 @@ impl Parser {
                 under = Some(self.parse_arg());
             } else if self.at_command(b"limits") || self.at_command(b"nolimits") || self.at_command(b"displaylimits") {
                 let name = self.read_command();
-                limits = match name.as_slice() {
-                    b"limits" => LIMITS_ALWAYS,
-                    b"nolimits" => LIMITS_SIDE,
-                    _ => LIMITS_DISPLAY,
-                };
+                limits = Some(match name.as_slice() {
+                    b"limits" => Limits::Always,
+                    b"nolimits" => Limits::Side,
+                    _ => Limits::Display,
+                });
             } else {
                 break;
             }
         }
-        let mut base = base.unwrap_or_else(|| node_new(ROW));
-        if limits >= 0 && base.kind == ATOM {
+        let mut base = base.unwrap_or_else(|| node_new(NodeKind::Row));
+        if let Some(limits) = limits.filter(|_| base.kind == NodeKind::Atom) {
             base.limits = limits;
         }
         if over.is_none() && under.is_none() {
             return Some(base);
         }
-        if base.kind == SCRIPTS
-            && base.limits == LIMITS_ALWAYS
+        if base.kind == NodeKind::Scripts
+            && base.limits == Limits::Always
             && ((over.is_some() && base.over.is_none()) || (under.is_some() && base.under.is_none()))
         {
             // \underbrace's label after \overset...: fill the free place
@@ -1131,13 +1130,13 @@ impl Parser {
             }
             return Some(base);
         }
-        let mut n = node_new(SCRIPTS);
-        n.limits = if limits >= 0 {
+        let mut n = node_new(NodeKind::Scripts);
+        n.limits = if let Some(limits) = limits {
             limits
-        } else if (base.kind == ATOM && base.cls == OP) || base.kind == ACCENT {
+        } else if (base.kind == NodeKind::Atom && base.cls == MathClass::Op) || base.kind == NodeKind::Accent {
             base.limits
         } else {
-            LIMITS_SIDE
+            Limits::Side
         };
         n.body = Some(base);
         n.over = over;
@@ -1159,7 +1158,7 @@ impl Parser {
     }
 
     fn parse_row(&mut self) -> Box<TexNode> {
-        let mut row = node_new(ROW);
+        let mut row = node_new(NodeKind::Row);
         loop {
             self.skip_space();
             if self.at_row_end() {
@@ -1181,14 +1180,14 @@ impl Parser {
     fn parse_rows(&mut self, top: bool) -> Vec<Vec<Box<TexNode>>> {
         let mut rows: Vec<Vec<Box<TexNode>>> = Vec::new();
         let mut row: Vec<Box<TexNode>> = Vec::new();
-        let mut cell = node_new(ROW);
+        let mut cell = node_new(NodeKind::Row);
         loop {
             // Continue the cell after a skipped token
             let part = self.parse_row();
             cell.items.extend(part.items);
             if self.c() == b'&' {
                 self.p += 1;
-                row.push(std::mem::replace(&mut cell, node_new(ROW)));
+                row.push(std::mem::replace(&mut cell, node_new(NodeKind::Row)));
             } else if (self.c() == b'\\' && self.at(self.p + 1) == b'\\') || self.at_command(b"cr") {
                 self.p += if self.at(self.p + 1) == b'\\' { 2 } else { 3 };
                 self.skip_space();
@@ -1198,7 +1197,7 @@ impl Parser {
                         self.p += close + 1;
                     }
                 }
-                row.push(std::mem::replace(&mut cell, node_new(ROW)));
+                row.push(std::mem::replace(&mut cell, node_new(NodeKind::Row)));
                 rows.push(std::mem::take(&mut row));
             } else if top && self.c() == b'}' {
                 self.p += 1;
@@ -1237,16 +1236,16 @@ fn parse(tex: &[u8]) -> Box<TexNode> {
     let mut rows = ps.parse_rows(true);
     if rows.len() == 1 && rows[0].len() == 1 {
         let mut only = rows.remove(0).remove(0);
-        if only.kind == ROW && only.items.len() == 1 && only.cls == ORD {
+        if only.kind == NodeKind::Row && only.items.len() == 1 && only.cls == MathClass::Ord {
             return only.items.remove(0);
         }
         return only;
     }
     // & or \\ outside an environment: aligned rows, as MathJax shows them
     let columns = rows.iter().any(|r| r.len() > 1);
-    let mut n = node_new(TABLE);
+    let mut n = node_new(NodeKind::Table);
     n.rows = rows;
-    n.style = TABLE_ALIGNED;
+    n.table = TableStyle::Aligned;
     n.text = Some(if columns { b"rl".to_vec() } else { b"c".to_vec() });
     n.em = 2.0;
     n
@@ -1270,7 +1269,7 @@ fn utf8_len(text: &[u8]) -> usize {
 fn needs_parens(n: Option<&TexNode>, text: &[u8]) -> bool {
     match n {
         None => false,
-        Some(n) if n.kind == ATOM || n.kind == FENCED => false,
+        Some(n) if n.kind == NodeKind::Atom || n.kind == NodeKind::Fenced => false,
         Some(_) => utf8_len(text) > 1,
     }
 }
@@ -1298,14 +1297,14 @@ fn append_text(out: &mut Vec<u8>, node: Option<&TexNode>) {
         return;
     };
     match n.kind {
-        ROW => {
+        NodeKind::Row => {
             for item in &n.items {
                 append_text(out, Some(item));
             }
         }
-        ATOM => append_cstr(out, &n.text),
-        FRAC => {
-            if n.style == FRAC_NO_BAR {
+        NodeKind::Atom => append_cstr(out, &n.text),
+        NodeKind::Frac => {
+            if n.frac == FracStyle::NoBar {
                 append_text(out, n.body.as_deref());
                 out.push(b' ');
                 append_text(out, n.under.as_deref());
@@ -1315,7 +1314,7 @@ fn append_text(out: &mut Vec<u8>, node: Option<&TexNode>) {
                 append_part(out, n.under.as_deref());
             }
         }
-        SQRT => {
+        NodeKind::Sqrt => {
             if n.under.is_some() {
                 out.push(b'[');
                 append_text(out, n.under.as_deref());
@@ -1324,7 +1323,7 @@ fn append_text(out: &mut Vec<u8>, node: Option<&TexNode>) {
             out.extend_from_slice("√".as_bytes());
             append_part(out, n.body.as_deref());
         }
-        SCRIPTS => {
+        NodeKind::Scripts => {
             append_text(out, n.body.as_deref());
             if n.under.is_some() {
                 out.push(b'_');
@@ -1335,15 +1334,15 @@ fn append_text(out: &mut Vec<u8>, node: Option<&TexNode>) {
                 append_part(out, n.over.as_deref());
             }
         }
-        FENCED => {
+        NodeKind::Fenced => {
             append_cstr(out, &n.left);
             append_text(out, n.body.as_deref());
             append_cstr(out, &n.right);
         }
-        ACCENT => {
+        NodeKind::Accent => {
             append_text(out, n.body.as_deref());
-            match n.style {
-                ACCENT_GLYPH | ACCENT_WIDE => {
+            match n.accent {
+                Accent::Glyph | Accent::Wide => {
                     const COMBINING: &[(&str, &str)] = &[
                         ("ˆ", "\u{302}"),
                         ("ˇ", "\u{30C}"),
@@ -1363,37 +1362,36 @@ fn append_text(out: &mut Vec<u8>, node: Option<&TexNode>) {
                         }
                     }
                 }
-                ACCENT_OVERLINE => out.extend_from_slice("\u{305}".as_bytes()),
-                ACCENT_UNDERLINE => out.extend_from_slice("\u{332}".as_bytes()),
-                ACCENT_VEC | ACCENT_RIGHTARROW => out.extend_from_slice("\u{20D7}".as_bytes()),
-                ACCENT_LEFTARROW => out.extend_from_slice("\u{20D6}".as_bytes()),
+                Accent::Overline => out.extend_from_slice("\u{305}".as_bytes()),
+                Accent::Underline => out.extend_from_slice("\u{332}".as_bytes()),
+                Accent::Vec | Accent::Rightarrow => out.extend_from_slice("\u{20D7}".as_bytes()),
+                Accent::Leftarrow => out.extend_from_slice("\u{20D6}".as_bytes()),
                 _ => {}
             }
         }
-        TABLE => {
+        NodeKind::Table => {
             for (r, row) in n.rows.iter().enumerate() {
                 if r > 0 {
                     out.extend_from_slice(b"; ");
                 }
                 for (c, cell) in row.iter().enumerate() {
-                    if c > 0 && n.style != TABLE_ALIGNED {
+                    if c > 0 && n.table != TableStyle::Aligned {
                         out.extend_from_slice(b", ");
                     }
                     append_text(out, Some(cell));
                 }
             }
         }
-        SPACE => {
+        NodeKind::Space => {
             if n.em >= 0.25 && out.last().is_some_and(|&b| b != b' ') {
                 out.push(b' ');
             }
         }
-        BOX => {
-            if n.style == BOX_FRAME {
+        NodeKind::Box => {
+            if n.boxed == BoxStyle::Frame {
                 append_text(out, n.body.as_deref());
             }
         }
-        _ => {}
     }
 }
 

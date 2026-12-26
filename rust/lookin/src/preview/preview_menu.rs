@@ -8,8 +8,9 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::path_copy::{copy_path, has_relative, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
-use crate::explorer::nav_keys::NAV_STYLE_EMACS;
+use crate::core::nav_keys::NavStyle;
+use crate::core::path_copy::PathCopy;
+use crate::core::path_copy::{copy_path, has_relative};
 use crate::gettext::tr;
 use crate::preview::pdf::{pdf_preview_goto, pdf_preview_shown};
 use crate::preview::preview_location::{preview_location_copy, preview_location_current};
@@ -34,7 +35,7 @@ enum Action {
 
 /// tr() as a Rust string
 fn trs(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+    tr(msgid)
 }
 
 /// Does action
@@ -43,12 +44,12 @@ fn run(app: App, action: Action) {
         Action::CopyValuePath => {
             preview_location_copy(app);
         }
-        Action::CopyName => copy_path(app, &preview_state::path(app).unwrap_or_default(), PATH_COPY_NAME),
-        Action::CopyRelative => copy_path(app, &preview_state::path(app).unwrap_or_default(), PATH_COPY_RELATIVE),
-        Action::CopyPath => copy_path(app, &preview_state::path(app).unwrap_or_default(), PATH_COPY_ABSOLUTE),
+        Action::CopyName => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Name),
+        Action::CopyRelative => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Relative),
+        Action::CopyPath => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Absolute),
         Action::GoToPage => pdf_preview_goto(app),
         Action::Tagbar => preview_tagbar_toggle(app),
-        Action::Minimap => minimap_viewer_set_enabled(app, (minimap_viewer_enabled(app) == 0).into()),
+        Action::Minimap => minimap_viewer_set_enabled(app, !minimap_viewer_enabled(app)),
     }
 }
 
@@ -93,7 +94,7 @@ impl Menu {
     /// (transparent when off so the labels stay aligned)
     fn toggle_item(&self, label: &str, shortcut: Option<&str>, active: bool, action: Action) {
         let row = self.item(label, shortcut, action);
-        let check = icon_image(c"object-select");
+        let check = icon_image("object-select");
         check.set_opacity(if active { 1.0 } else { 0.0 });
         row.prepend(&check);
         row.set_spacing(6);
@@ -138,19 +139,19 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
     }
     if pdf_preview_shown(app) {
         menu.separator();
-        let key = if nav_style(app) == NAV_STYLE_EMACS { "M-g g" } else { "Ctrl+G" };
+        let key = if nav_style(app) == NavStyle::Emacs { "M-g g" } else { "Ctrl+G" };
         menu.item(&trs("Go to Page…"), Some(key), Action::GoToPage);
     }
-    let tagbar = preview_tagbar_available(app) != 0;
+    let tagbar = preview_tagbar_available(app);
     let minimap = app.viewer_minimap.is_set();
     if tagbar || minimap {
         menu.separator();
     }
     if tagbar {
-        menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app) != 0, Action::Tagbar);
+        menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app), Action::Tagbar);
     }
     if minimap {
-        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app) != 0, Action::Minimap);
+        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app), Action::Minimap);
     }
     if menu.bx.first_child().is_none() {
         return;
@@ -172,7 +173,7 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
 /// Connect the menu to the title of the Preview tab (page 0 of app->notebook)
 pub fn preview_menu_attach(app: App) {
     {
-        let nb: gtk4::Notebook = app.notebook.get().and_downcast().expect("the preview notebook");
+        let nb: gtk4::Notebook = app.notebook.get().expect("the preview notebook");
         let Some(label) = nb.nth_page(Some(0)).and_then(|page| nb.tab_label(&page)) else { return };
         let click = gtk4::GestureClick::new();
         click.set_button(gtk4::gdk::BUTTON_SECONDARY);

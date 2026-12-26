@@ -3,8 +3,8 @@
 //! (code_lint) publishes for an open file, and those of the last build or
 //! test task, with byte columns. Underlined in the open tabs (text tags
 //! with palette roles), counted, listed (Problems tab) and stepped through.
-//! Each change emits APP_EVENT_STATUS_CHANGED and
-//! APP_EVENT_DIAGNOSTICS_CHANGED.
+//! Each change emits AppEvent::StatusChanged and
+//! AppEvent::DiagnosticsChanged.
 //!
 //! The order of the entries (equal ones too) stays the one of the C
 //! (stable sorts).
@@ -12,29 +12,26 @@
 #![forbid(unsafe_code)]
 
 use crate::code::lsp_protocol::LspDiagnostic;
-use crate::core::app_events::{emit, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::code::lsp_protocol::Severity;
+use crate::core::app_events::emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_minimap, tab_path};
-use crate::glib::{canonicalize_filename, cstring};
+use crate::glib::canonicalize_filename;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::ffi::{c_int, c_uint, CString};
 use std::rc::Rc;
-
-/// LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING
-const SEVERITY_ERROR: c_int = 1;
-const SEVERITY_WARNING: c_int = 2;
 
 /// CodeDiagEntry: one diagnostic entry in a snapshot of all known
 /// diagnostics
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeDiagEntry {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub diag: LspDiagnostic,
 }
 
@@ -74,43 +71,38 @@ const DIAG_ERROR_LINE_TAG: &str = "lsp-error-line";
 fn ensure_diag_tags(buf: &TextBuffer) {
     let table = buf.tag_table();
     let line_tag = table.lookup(DIAG_ERROR_LINE_TAG).unwrap_or_else(|| {
-        text_tag_create(
-            buf,
-            Some(c"lsp-error-line"),
-            false,
-            &[(c"paragraph-background", TagVal::S(c"@diff_removed_bg"))],
-        )
+        text_tag_create(buf, Some("lsp-error-line"), false, &[("paragraph-background", TagVal::S("@diff_removed_bg"))])
     });
     if table.lookup("lsp-error").is_none() {
         // An int: PangoUnderline, an enum property set from its type
         use gtk4::pango::ffi::{PANGO_UNDERLINE_DOUBLE, PANGO_UNDERLINE_SINGLE};
         text_tag_create(
             buf,
-            Some(c"lsp-error"),
+            Some("lsp-error"),
             false,
-            &[(c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)), (c"underline-rgba", TagVal::S(c"@error"))],
+            &[("underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)), ("underline-rgba", TagVal::S("@error"))],
         );
         text_tag_create(
             buf,
-            Some(c"lsp-warning"),
+            Some("lsp-warning"),
             false,
             &[
-                (c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)),
-                (c"underline-rgba", TagVal::S(c"@warning")),
-                (c"background", TagVal::S(c"@bg_code_inline")),
+                ("underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)),
+                ("underline-rgba", TagVal::S("@warning")),
+                ("background", TagVal::S("@bg_code_inline")),
             ],
         );
         text_tag_create(
             buf,
-            Some(c"lsp-info"),
+            Some("lsp-info"),
             false,
-            &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))],
+            &[("underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), ("underline-rgba", TagVal::S("@link"))],
         );
         text_tag_create(
             buf,
-            Some(c"lsp-hint"),
+            Some("lsp-hint"),
             false,
-            &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))],
+            &[("underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), ("underline-rgba", TagVal::S("@link"))],
         );
     }
     // Keep diagnostic tags above GtkSourceBuffer syntax tags
@@ -125,7 +117,7 @@ fn ensure_diag_tags(buf: &TextBuffer) {
     }
 }
 
-fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> TextIter {
+fn iter_at(buf: &TextBuffer, line: i32, index: i32) -> TextIter {
     let lines = buf.line_count();
     let mut it = buf.iter_at_line(line.clamp(0, lines - 1)).unwrap_or_else(|| buf.end_iter());
     let mut eol = it;
@@ -180,7 +172,7 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
     }
     let lines = buf.line_count();
     for d in diags {
-        if d.severity == SEVERITY_ERROR && lines > 0 {
+        if d.severity == Severity::Error && lines > 0 {
             let ls = buf.iter_at_line(d.line.clamp(0, lines - 1)).unwrap_or_else(|| buf.end_iter());
             let mut le = ls;
             if !le.ends_line() {
@@ -209,9 +201,7 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
                 b.forward_char();
             }
         }
-        // Severity 0 (the NULL tag name of the C: nothing applied) or past
-        // 4: none
-        if a != b && (1..=4).contains(&d.severity) {
+        if a != b {
             buf.apply_tag_by_name(DIAG_TAGS[d.severity as usize], &a, &b);
         }
     }
@@ -225,12 +215,12 @@ fn apply_diagnostics(app: App, path: &[u8]) {
 }
 
 /// The order of g_ptr_array_sort() with the C's comparison (a stable sort)
-fn order(c: c_int) -> std::cmp::Ordering {
+fn order(c: i32) -> std::cmp::Ordering {
     c.cmp(&0)
 }
 
-fn cmp_diag_entry(da: &CodeDiagEntry, db: &CodeDiagEntry) -> c_int {
-    match da.path.as_bytes().cmp(db.path.as_bytes()) {
+fn cmp_diag_entry(da: &CodeDiagEntry, db: &CodeDiagEntry) -> i32 {
+    match da.path.cmp(&db.path) {
         std::cmp::Ordering::Less => return -1,
         std::cmp::Ordering::Greater => return 1,
         std::cmp::Ordering::Equal => {}
@@ -246,7 +236,7 @@ pub fn code_diag_all(app: App) -> Vec<CodeDiagEntry> {
     let mut out = Vec::new();
     for path in paths {
         for d in file_of(&cd, path) {
-            out.push(CodeDiagEntry { path: cstring(path), diag: d });
+            out.push(CodeDiagEntry { path: path.to_vec(), diag: d });
         }
     }
     out.sort_by(|a, b| order(cmp_diag_entry(a, b)));
@@ -261,25 +251,19 @@ fn tab_diags(app: App, tab: &Tab) -> Vec<LspDiagnostic> {
     }
 }
 
-fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
+fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> i32 {
     if da.line != db.line {
         return da.line.wrapping_sub(db.line);
     }
     if da.column != db.column {
         return da.column.wrapping_sub(db.column);
     }
-    da.severity.wrapping_sub(db.severity)
+    da.severity as i32 - db.severity as i32
 }
 
 /// Next (forward) or previous diagnostic in tab, wrapping around: its line,
 /// byte index and a copy; None when tab has no diagnostics
-pub fn code_diag_step(
-    app: App,
-    tab: &Tab,
-    line: c_int,
-    index: c_int,
-    forward: bool,
-) -> Option<(c_int, c_int, LspDiagnostic)> {
+pub fn code_diag_step(app: App, tab: &Tab, line: i32, index: i32, forward: bool) -> Option<(i32, i32, LspDiagnostic)> {
     let mut list = tab_diags(app, tab);
     if list.is_empty() {
         return None;
@@ -296,12 +280,18 @@ pub fn code_diag_step(
     Some((chosen.line, chosen.column, chosen.clone()))
 }
 
-/// NAMES of the C ("(null)": the NULL of severity 0 printed by g_string_append_printf())
-const SEVERITY_NAMES: [&str; 5] = ["(null)", "error", "warning", "info", "hint"];
+fn severity_name(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+        Severity::Hint => "hint",
+    }
+}
 
 /// Diagnostics at the position (line, byte index) of tab as Markdown, or
 /// None when there is none
-pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Vec<u8>> {
+pub fn code_diag_at(app: App, tab: &Tab, line: i32, index: i32) -> Option<Vec<u8>> {
     let diags = tab_diags(app, tab);
     let mut out: Option<Vec<u8>> = None;
     for d in &diags {
@@ -319,7 +309,7 @@ pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Ve
             }
         };
         o.extend_from_slice(b"**");
-        o.extend_from_slice(SEVERITY_NAMES.get(d.severity as usize).unwrap_or(&"(null)").as_bytes());
+        o.extend_from_slice(severity_name(d.severity).as_bytes());
         o.extend_from_slice(b"**");
         if let Some(source) = &d.source {
             o.extend_from_slice(b" (");
@@ -341,7 +331,7 @@ pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Ve
 /// Most severe diagnostic covering 0-based line of tab as a single plain
 /// line (for the editor status bar / echo area) and its severity, or None
 /// when the line has none
-pub fn code_diag_line(app: App, tab: &Tab, line: c_int) -> Option<(Vec<u8>, c_int)> {
+pub fn code_diag_line(app: App, tab: &Tab, line: i32) -> Option<(Vec<u8>, Severity)> {
     if line < 0 {
         return None;
     }
@@ -378,12 +368,12 @@ pub fn code_diag_line(app: App, tab: &Tab, line: c_int) -> Option<(Vec<u8>, c_in
 }
 
 /// The errors and warnings of tab's file
-pub fn code_diag_count(app: App, tab: &Tab) -> (c_uint, c_uint) {
+pub fn code_diag_count(app: App, tab: &Tab) -> (u32, u32) {
     let (mut errors, mut warnings) = (0, 0);
     for d in tab_diags(app, tab) {
-        if d.severity == SEVERITY_ERROR {
+        if d.severity == Severity::Error {
             errors += 1;
-        } else if d.severity == SEVERITY_WARNING {
+        } else if d.severity == Severity::Warning {
             warnings += 1;
         }
     }
@@ -392,7 +382,7 @@ pub fn code_diag_count(app: App, tab: &Tab) -> (c_uint, c_uint) {
 
 /// The byte index of the 0-based character column in line of path, from
 /// its open tab (a closed file is not read: the column is taken as bytes)
-fn task_column_to_byte(app: App, path: &[u8], line: c_int, column: c_int) -> c_int {
+fn task_column_to_byte(app: App, path: &[u8], line: i32, column: i32) -> i32 {
     let buf = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t));
     let Some(buf) = buf.filter(|_| column > 0) else { return column.max(0) };
     if line < 0 || line >= buf.line_count() {
@@ -415,7 +405,7 @@ pub fn code_diag_set_task(app: App, entries: &[CodeDiagEntry]) {
     let old = std::mem::take(&mut cd.borrow_mut().task_diagnostics);
     let mut touched: BTreeSet<Vec<u8>> = old.into_keys().collect();
     for e in entries {
-        let canon = canonicalize_filename(e.path.to_bytes(), None);
+        let canon = canonicalize_filename(&e.path, None);
         let column = task_column_to_byte(app, &canon, e.diag.line, e.diag.column);
         cd.borrow_mut().task_diagnostics.entry(canon.clone()).or_default().push(LspDiagnostic {
             line: e.diag.line,
@@ -431,8 +421,8 @@ pub fn code_diag_set_task(app: App, entries: &[CodeDiagEntry]) {
     for path in &touched {
         apply_diagnostics(app, path);
     }
-    emit(app, APP_EVENT_STATUS_CHANGED);
-    emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+    emit(app, AppEvent::StatusChanged);
+    emit(app, AppEvent::DiagnosticsChanged);
 }
 
 /// The diagnostics of path (canonical) published by its server or checker,
@@ -445,8 +435,8 @@ pub fn code_diag_store(app: App, path: &[u8], buffer: Option<&TextBuffer>, diags
         Some(buffer) => code_diag_apply_buffer(app, buffer, path),
         None => apply_diagnostics(app, path),
     }
-    emit(app, APP_EVENT_STATUS_CHANGED);
-    emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+    emit(app, AppEvent::StatusChanged);
+    emit(app, AppEvent::DiagnosticsChanged);
 }
 
 /// Drop the server's diagnostics of path (closed)
@@ -454,8 +444,8 @@ pub fn code_diag_forget(app: App, path: &[u8]) {
     let Some(cd) = tables(app, false) else { return };
     let removed = cd.borrow_mut().diagnostics.remove(path).is_some();
     if removed {
-        emit(app, APP_EVENT_STATUS_CHANGED);
-        emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+        emit(app, AppEvent::StatusChanged);
+        emit(app, AppEvent::DiagnosticsChanged);
     }
 }
 

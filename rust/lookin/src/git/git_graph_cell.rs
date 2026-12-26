@@ -14,7 +14,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 /// room of a lane
 const LANE_W: f64 = 14.0;
@@ -23,9 +22,9 @@ const LINE_W: f64 = 1.6;
 /// radius of a commit's dot
 const DOT_R: f64 = 3.6;
 /// the horizontal padding of the table's cells (theme.c)
-const CELL_PAD_X: c_int = 12;
+const CELL_PAD_X: i32 = 12;
 /// GIT_GRAPH_CELL_MAX_LANES: columns drawn at most, the lanes past them are cut
-const MAX_LANES: c_uint = 12;
+const MAX_LANES: u32 = 12;
 
 /// The colours of the lanes, in turn
 const LANE_COLORS: [usize; 8] = [
@@ -67,12 +66,12 @@ glib::wrapper! {
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
 }
 
-fn set_lane_color(cr: &cairo::Context, color: c_uint) {
-    let (r, g, b) = palette_rgb(LANE_COLORS[color as usize % LANE_COLORS.len()] as c_int);
+fn set_lane_color(cr: &cairo::Context, color: u32) {
+    let (r, g, b) = palette_rgb(LANE_COLORS[color as usize % LANE_COLORS.len()] as i32);
     cr.set_source_rgb(r, g, b);
 }
 
-fn lane_x(col: c_uint) -> f64 {
+fn lane_x(col: u32) -> f64 {
     LANE_W * col as f64 + LANE_W / 2.0
 }
 
@@ -89,7 +88,7 @@ fn draw_line(cr: &cairo::Context, x1: f64, y1: f64, x2: f64, y2: f64) {
     let _ = cr.stroke();
 }
 
-fn on_draw(cell: &GitGraphCell, cr: &cairo::Context, height: c_int) {
+fn on_draw(cell: &GitGraphCell, cr: &cairo::Context, height: i32) {
     let row = cell.imp().row.borrow();
     let Some(row) = row.as_ref() else {
         return;
@@ -98,11 +97,11 @@ fn on_draw(cell: &GitGraphCell, cr: &cairo::Context, height: c_int) {
     cr.set_line_width(LINE_W);
     cr.set_line_cap(cairo::LineCap::Butt);
     for l in &row.lines {
-        set_lane_color(cr, l.color as c_uint);
+        set_lane_color(cr, l.color as u32);
         if l.bottom {
-            draw_line(cr, lane_x(l.from as c_uint), mid, lane_x(l.to as c_uint), height as f64);
+            draw_line(cr, lane_x(l.from as u32), mid, lane_x(l.to as u32), height as f64);
         } else {
-            draw_line(cr, lane_x(l.from as c_uint), 0.0, lane_x(l.to as c_uint), mid);
+            draw_line(cr, lane_x(l.from as u32), 0.0, lane_x(l.to as u32), mid);
         }
     }
     set_lane_color(cr, row.node_color);
@@ -131,7 +130,7 @@ pub fn git_graph_cell_set_row(cell: &gtk4::Widget, row: Option<&GitGraphRow>) {
 }
 
 /// Width of the column for rows of lanes columns (with its padding)
-pub fn git_graph_cell_column_width(lanes: c_uint) -> c_int {
+pub fn git_graph_cell_column_width(lanes: u32) -> i32 {
     let lanes = lanes.clamp(1, MAX_LANES);
-    (LANE_W * lanes as f64).ceil() as c_int + CELL_PAD_X
+    (LANE_W * lanes as f64).ceil() as i32 + CELL_PAD_X
 }

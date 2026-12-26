@@ -6,11 +6,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
+use crate::code::code_symbol::code_lang_from_name;
+use crate::code::code_symbol::CodeLang;
 use crate::core::app_types::{EditorTab, Tab};
-use crate::editor::editor_defs::{
-    app_window, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM,
-};
+use crate::core::view_modes::EditorMode;
+use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
 use crate::editor::editor_modes::mode_message;
@@ -18,7 +18,6 @@ use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NON
 use crate::editor::editor_vim::vim_is_inserting;
 use crate::gdk::to_lower;
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE};
 use crate::gtk_glue::{connect_edited_after, rust_data, set_rust_data, take_rust_data};
 use crate::latex::latex_edit;
 use crate::widgets::dialog::AppDialog;
@@ -26,7 +25,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
@@ -36,10 +34,15 @@ const INDENT_UNIT: &str = "    ";
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
-/// LatexPrefix
-const PREFIX_NONE: c_int = 0;
-const PREFIX_C_C: c_int = 1; // Emacs C-c
-const PREFIX_C_C_C_F: c_int = 2; // Emacs C-c C-f (font commands)
+/// The keys typed before a LaTeX command
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum LatexPrefix {
+    None,
+    /// Emacs C-c
+    CtrlC,
+    /// Emacs C-c C-f (font commands)
+    CtrlCF,
+}
 
 /// State of one editor view (its data VIEW_KEY)
 struct LatexView {
@@ -49,7 +52,7 @@ struct LatexView {
     own: NameMarks,
     other: NameMarks,
     linked: Cell<bool>,
-    prefix: Cell<c_int>,
+    prefix: Cell<LatexPrefix>,
 }
 
 /// The marks around the name of a \begin or an \end, once made
@@ -101,7 +104,7 @@ static LAST_COMMAND: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(N
 
 fn is_latex(tab: &Tab) -> bool {
     let Some(path) = tab_path(tab) else { return false };
-    if code_lang_from_name(&path) != LANG_LATEX {
+    if code_lang_from_name(&path) != CodeLang::Latex {
         return false;
     }
     let ext = path.iter().rposition(|&c| c == b'.').map(|d| &path[d..]);
@@ -331,7 +334,7 @@ fn close_env(tab: &Tab) {
     let text = buffer_text(&b);
     let all = text.as_bytes();
     let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(&text, &cur)) else {
-        mode_message(tab, c"No open environment here");
+        mode_message(tab, "No open environment here");
         return;
     };
     let indent = line_indent(&iter_at_byte(&b, &text, begin.start));
@@ -383,7 +386,7 @@ fn go_to(tab: &Tab, wher: GoTo) {
     match dest {
         Some(dest) => place_cursor(tab, &iter_at_byte(&b, &text, dest)),
         None => {
-            let msg = if wher == GoTo::End { c"No closed environment here" } else { c"No environment here" };
+            let msg = if wher == GoTo::End { "No closed environment here" } else { "No environment here" };
             mode_message(tab, msg);
         }
     }
@@ -399,7 +402,7 @@ fn default_name(env: bool) -> Vec<u8> {
     last.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| fallback.to_vec())
 }
 
-/// Use the name answered (the default when empty): TRUE when valid
+/// Use the name answered (the default when empty): true when valid
 fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
     // g_strchug() and g_strchomp()
     let space = |c: &u8| ascii_space(*c as char);
@@ -411,7 +414,7 @@ fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
         name = default_name(env);
     }
     if !latex_edit::valid_name(&name) {
-        let msg = if env { c"Not an environment name" } else { c"Not a command name" };
+        let msg = if env { "Not an environment name" } else { "Not a command name" };
         mode_message(tab, msg);
         return false;
     }
@@ -444,14 +447,14 @@ fn emacs_ask(tab: &Tab, env: bool) {
 
 /// tr() as a Rust string
 fn trs(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+    tr(msgid)
 }
 
 /// Notepad: the name in an AppDialog
 fn dialog_ask(tab: &Tab, env: bool) {
     let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
     let Some(app) = tab.app.get() else { return };
-    let dlg = AppDialog::new(Some(&title.to_string_lossy()), app_window(app).as_ref());
+    let dlg = AppDialog::new(Some(title.as_str()), app_window(app).as_ref());
     dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
     let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, APP_RESPONSE_OK);
     ok.add_css_class("suggested-action");
@@ -489,27 +492,27 @@ fn dialog_ask(tab: &Tab, env: bool) {
 // Keys
 // ---------------------------------------------------------------------------
 
-fn is_enter(keyval: c_uint, state: c_uint) -> bool {
-    (keyval == gdk::GDK_KEY_Return as c_uint || keyval == gdk::GDK_KEY_KP_Enter as c_uint)
+fn is_enter(keyval: u32, state: u32) -> bool {
+    (keyval == gdk::GDK_KEY_Return as u32 || keyval == gdk::GDK_KEY_KP_Enter as u32)
         && state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK) == 0
 }
 
-fn is_letter(keyval: c_uint, lower: c_int) -> bool {
-    to_lower(keyval) == lower as c_uint
+fn is_letter(keyval: u32, lower: i32) -> bool {
+    to_lower(keyval) == lower as u32
 }
 
-fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn notepad_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
-    if with_state(tab, |s| s.np_chord_k != FALSE) == Some(true) {
+    if with_state(tab, |s| s.np_chord_k) == Some(true) {
         // Ctrl+K Ctrl+E: environment; Ctrl+K Ctrl+W: command (other second
         // keys stay the chord's)
         if !ctrl || alt || (!is_letter(keyval, gdk::GDK_KEY_e) && !is_letter(keyval, gdk::GDK_KEY_w)) {
             return false;
         }
         let status = with_state(tab, |s| {
-            s.np_chord_k = FALSE;
+            s.np_chord_k = false;
             s.np_status_label.clone()
         });
         if let Some(l) = status.flatten() {
@@ -525,46 +528,46 @@ fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         wrap_command(tab, if is_letter(keyval, gdk::GDK_KEY_b) { b"textbf" } else { b"textit" });
         return true;
     }
-    if ctrl && shift && !alt && (keyval == gdk::GDK_KEY_backslash as c_uint || keyval == gdk::GDK_KEY_bar as c_uint) {
+    if ctrl && shift && !alt && (keyval == gdk::GDK_KEY_backslash as u32 || keyval == gdk::GDK_KEY_bar as u32) {
         go_to(tab, GoTo::Match);
         return true;
     }
     false
 }
 
-fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     if with_state(tab, |s| s.emacs_prefix != EMACS_PREFIX_NONE || s.emacs_mini_mode != EMACS_MINI_NONE) != Some(false) {
         return false;
     }
     let lv = view_of(tab);
-    let prefix = lv.as_ref().map_or(PREFIX_NONE, |v| v.prefix.replace(PREFIX_NONE));
-    let wait_for = |p: c_int| {
+    let prefix = lv.as_ref().map_or(LatexPrefix::None, |v| v.prefix.replace(LatexPrefix::None));
+    let wait_for = |p: LatexPrefix| {
         if let Some(v) = &lv {
             v.prefix.set(p);
         }
     };
-    if prefix == PREFIX_C_C {
+    if prefix == LatexPrefix::CtrlC {
         if ctrl && is_letter(keyval, gdk::GDK_KEY_e) {
             emacs_ask(tab, true);
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_m) {
             emacs_ask(tab, false);
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_f) {
-            wait_for(PREFIX_C_C_C_F);
-            mode_message(tab, c"C-c C-f-");
-        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as c_uint {
+            wait_for(LatexPrefix::CtrlCF);
+            mode_message(tab, "C-c C-f-");
+        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as u32 {
             close_env(tab);
-        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as c_uint {
+        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as u32 {
             editor_fold_emacs_prefix(tab); // C-c @: hideshow
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g) {
-            mode_message(tab, c"Quit");
+            mode_message(tab, "Quit");
         } else {
-            mode_message(tab, c"C-c: this key is not a LaTeX command");
+            mode_message(tab, "C-c: this key is not a LaTeX command");
         }
         return true;
     }
-    if prefix == PREFIX_C_C_C_F {
+    if prefix == LatexPrefix::CtrlCF {
         let name: Option<&[u8]> = if !ctrl {
             None
         } else if is_letter(keyval, gdk::GDK_KEY_b) {
@@ -582,7 +585,7 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
             Some(name) => wrap_command(tab, name),
             None => {
                 let msg =
-                    if ctrl && is_letter(keyval, gdk::GDK_KEY_g) { c"Quit" } else { c"C-c C-f: C-b, C-i, C-e or C-t" };
+                    if ctrl && is_letter(keyval, gdk::GDK_KEY_g) { "Quit" } else { "C-c C-f: C-b, C-i, C-e or C-t" };
                 mode_message(tab, msg);
             }
         }
@@ -592,8 +595,8 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         return close_on_enter(tab);
     }
     if ctrl && !alt && is_letter(keyval, gdk::GDK_KEY_c) && lv.is_some() {
-        wait_for(PREFIX_C_C);
-        mode_message(tab, c"C-c-");
+        wait_for(LatexPrefix::CtrlC);
+        mode_message(tab, "C-c-");
         return true;
     }
     if ctrl && alt && (is_letter(keyval, gdk::GDK_KEY_a) || is_letter(keyval, gdk::GDK_KEY_e)) {
@@ -603,7 +606,7 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     false
 }
 
-fn is_modifier(keyval: c_uint) -> bool {
+fn is_modifier(keyval: u32) -> bool {
     [
         gdk::GDK_KEY_Control_L,
         gdk::GDK_KEY_Control_R,
@@ -619,21 +622,21 @@ fn is_modifier(keyval: c_uint) -> bool {
         gdk::GDK_KEY_Caps_Lock,
     ]
     .iter()
-    .any(|&k| k as c_uint == keyval)
+    .any(|&k| k as u32 == keyval)
 }
 
-/// LaTeX keys of the tab (FALSE: not one, left to the mode)
-pub fn editor_latex_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+/// LaTeX keys of the tab (false: not one, left to the mode)
+pub fn editor_latex_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_none() || !tab.buffer.is_set() {
-        return FALSE;
+        return false;
     }
-    let done = match tab.mode.get() {
-        EDITOR_MODE_NOTEPAD => notepad_key(tab, keyval, state),
-        EDITOR_MODE_EMACS => emacs_key(tab, keyval, state),
-        EDITOR_MODE_VIM => vim_is_inserting(tab) != FALSE && is_enter(keyval, state) && close_on_enter(tab),
+
+    match tab.mode.get() {
+        EditorMode::Notepad => notepad_key(tab, keyval, state),
+        EditorMode::Emacs => emacs_key(tab, keyval, state),
+        EditorMode::Vim => vim_is_inserting(tab) && is_enter(keyval, state) && close_on_enter(tab),
         _ => false,
-    };
-    done as Gboolean
+    }
 }
 
 /// Vim %: the partner of the \begin / \end at pos, moved there (true)
@@ -756,7 +759,7 @@ fn mirror(b: &TextBuffer, lv: &LatexView, at: &mut TextIter) {
 
 thread_local! {
     /// The view of each tab with a LaTeX state
-    static VIEWS: RefCell<Vec<(usize, gtk4::glib::WeakRef<gtk4::Widget>)>> = const { RefCell::new(Vec::new()) };
+    static VIEWS: RefCell<Vec<(usize, gtk4::glib::WeakRef<gtk4::TextView>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The tab goes away: its view (which may stay alive a while) forgets the
@@ -790,7 +793,7 @@ pub fn editor_latex_attach(tab: &Tab) {
             own: NameMarks::default(),
             other: NameMarks::default(),
             linked: Cell::new(false),
-            prefix: Cell::new(PREFIX_NONE),
+            prefix: Cell::new(LatexPrefix::None),
         }),
     );
     VIEWS.with(|v| v.borrow_mut().push((Rc::as_ptr(tab) as usize, view.downgrade())));

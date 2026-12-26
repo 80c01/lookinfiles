@@ -1,12 +1,9 @@
 //! path_kind: path kinds read in a worker thread and kept.
 
 use crate::support::{wait_until, Suite};
-use lookin::core::path_kind::{
-    path_kind_check, path_kind_clear, path_kind_lookup, PATH_KIND_DIR as DIR, PATH_KIND_FILE as FILE,
-    PATH_KIND_MISSING as MISSING, PATH_KIND_UNKNOWN as UNKNOWN,
-};
+use lookin::core::path_kind::PathKind;
+use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
 use std::cell::Cell;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -17,11 +14,16 @@ pub const SUITE: Suite = Suite {
 };
 
 /// The calls of the checks and the kinds of the last one
-#[derive(Default)]
 struct Result {
     calls: Cell<i32>,
-    old_kind: Cell<c_int>,
-    new_kind: Cell<c_int>,
+    old_kind: Cell<PathKind>,
+    new_kind: Cell<PathKind>,
+}
+
+impl Default for Result {
+    fn default() -> Self {
+        Result { calls: Cell::new(0), old_kind: Cell::new(PathKind::Unknown), new_kind: Cell::new(PathKind::Unknown) }
+    }
 }
 
 fn check(path: &str, r: &Rc<Result>) -> bool {
@@ -37,7 +39,7 @@ fn wait(r: &Result, calls: i32) {
     wait_until(|| r.calls.get() >= calls);
 }
 
-fn lookup(path: &str) -> c_int {
+fn lookup(path: &str) -> PathKind {
     path_kind_lookup(path.as_bytes())
 }
 
@@ -49,28 +51,28 @@ fn kinds() {
     let missing = dir.join("none");
     let (dir_c, file_c, missing_c) = (dir.to_str().unwrap(), file.to_str().unwrap(), missing.to_str().unwrap());
 
-    assert_eq!(lookup(dir_c), UNKNOWN);
+    assert_eq!(lookup(dir_c), PathKind::Unknown);
     let r = Rc::new(Result::default());
     assert!(check(dir_c, &r));
     wait(&r, 1);
-    assert_eq!(r.old_kind.get(), UNKNOWN);
-    assert_eq!(r.new_kind.get(), DIR);
-    assert_eq!(lookup(dir_c), DIR);
+    assert_eq!(r.old_kind.get(), PathKind::Unknown);
+    assert_eq!(r.new_kind.get(), PathKind::Dir);
+    assert_eq!(lookup(dir_c), PathKind::Dir);
 
     assert!(check(file_c, &r));
     wait(&r, 2);
-    assert_eq!(lookup(file_c), FILE);
+    assert_eq!(lookup(file_c), PathKind::File);
 
     assert!(check(missing_c, &r));
     wait(&r, 3);
-    assert_eq!(lookup(missing_c), MISSING);
+    assert_eq!(lookup(missing_c), PathKind::Missing);
 
     // A kind that changes is reported with the previous one
     std::fs::remove_file(&file).unwrap();
     assert!(check(file_c, &r));
     wait(&r, 4);
-    assert_eq!(r.old_kind.get(), FILE);
-    assert_eq!(r.new_kind.get(), MISSING);
+    assert_eq!(r.old_kind.get(), PathKind::File);
+    assert_eq!(r.new_kind.get(), PathKind::Missing);
 
     std::fs::remove_dir(&dir).unwrap();
 }
@@ -81,7 +83,7 @@ fn one_check_per_path() {
     assert!(check("/", &r));
     assert!(!check("/", &r)); // still running
     wait(&r, 1);
-    assert_eq!(lookup("/"), DIR);
+    assert_eq!(lookup("/"), PathKind::Dir);
     assert!(check("/", &r)); // ended: may run again
     wait(&r, 2);
     assert_eq!(r.calls.get(), 2);

@@ -4,6 +4,7 @@
 
 use crate::support::utf8::utf8;
 use crate::support::{skip, Suite};
+use lookin::core::parse_error::ParseError;
 use lookin::formats::elf_info::{
     elf_info_format, elf_info_is_elf, elf_info_machine_name, elf_info_read_data, elf_info_read_file,
     elf_info_type_name, ElfInfo,
@@ -300,7 +301,7 @@ fn pie_spec() -> ElfSpec {
 }
 
 /// A read: the details, or why there are none
-struct Info(Result<ElfInfo, Vec<u8>>);
+struct Info(Result<ElfInfo, ParseError>);
 
 impl Info {
     fn ok(&self) -> bool {
@@ -316,14 +317,14 @@ impl Info {
         String::from_utf8(elf_info_format(self.get())).unwrap()
     }
     fn type_name(&self) -> Option<String> {
-        elf_info_type_name(self.get()).into_string().ok()
+        Some(elf_info_type_name(self.get()))
     }
 }
 
 fn read_data(data: &[u8], err: Option<&mut Option<Vec<u8>>>) -> Info {
     let r = elf_info_read_data(data);
     if let (Err(e), Some(slot)) = (&r, err) {
-        *slot = Some(e.clone());
+        *slot = Some(e.message().as_bytes().to_vec());
     }
     Info(r)
 }
@@ -502,7 +503,7 @@ fn read_file(path: &str) -> Info {
 fn real_executable() {
     let info = read_file("/proc/self/exe");
     if let Err(e) = &info.0 {
-        skip(&String::from_utf8_lossy(e));
+        skip(e.message());
         return;
     }
     let i = info.get();

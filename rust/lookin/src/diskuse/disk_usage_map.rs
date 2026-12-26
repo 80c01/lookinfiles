@@ -9,6 +9,7 @@
 
 use crate::core::disk_scan::{DiskFolder, DiskTree, NodeId};
 use crate::core::disk_stats::{disk_format_percent, disk_kind_of_extension};
+use crate::core::file_types::FileFamily;
 use crate::core::treemap_layout::{squarify, TreemapRect};
 use crate::gettext::{ntr, tr};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -21,7 +22,6 @@ use gtk4::cairo;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
 use std::rc::Rc;
 
 const MAP_KEY: &str = "lookin-disk-usage-map";
@@ -37,23 +37,16 @@ const MIN_LABEL_H: f64 = 15.0;
 const PANGO_SCALE: f64 = pango::SCALE as f64;
 
 // DiskKind
-const KIND_DOCUMENTS: c_int = 0;
-const KIND_IMAGES: c_int = 1;
-const KIND_VIDEOS: c_int = 2;
-const KIND_AUDIO: c_int = 3;
-const KIND_ARCHIVES: c_int = 4;
-const KIND_CODE: c_int = 5;
-const KIND_PROGRAMS: c_int = 6;
 
 /// What a click on the map asks
 #[derive(Clone, Default)]
 pub struct DiskUsageMapHandlers {
     /// A click: name of the entry of the folder shown that holds the point
-    pub selected: Option<Rc<dyn Fn(&CStr)>>,
+    pub selected: Option<Rc<dyn Fn(&[u8])>>,
     /// A double click on a folder (any depth)
     pub open: Option<Rc<dyn Fn(&DiskFolder)>>,
     /// A double click on a file: its full path
-    pub reveal: Option<Rc<dyn Fn(&CStr)>>,
+    pub reveal: Option<Rc<dyn Fn(&[u8])>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -76,16 +69,16 @@ struct Tile {
     /// the folder holding it
     parent: NodeId,
     /// entry name, None for TileKind::Other
-    name: Option<Rc<CStr>>,
+    name: Option<Rc<[u8]>>,
     /// name of the entry of the folder shown holding it
-    top: Option<Rc<CStr>>,
+    top: Option<Rc<[u8]>>,
     size: u64,
     /// TileKind::Other: entries summed up
     count: u64,
     /// TileKind::Other: all the files of parent not listed, and no more
     others: bool,
     /// TileKind::File
-    file_kind: c_int,
+    file_kind: FileFamily,
     /// TileKind::Dir: its content is drawn inside
     nested: bool,
 }
@@ -94,12 +87,12 @@ struct Map {
     /// folder drawn
     folder: Option<DiskFolder>,
     /// entry outlined
-    selected: Option<CString>,
+    selected: Option<Vec<u8>>,
     /// parents before their content
     tiles: Vec<Tile>,
     /// size the tiles were laid out for, -1: to do
-    laid_w: c_int,
-    laid_h: c_int,
+    laid_w: i32,
+    laid_h: i32,
 }
 
 /// The state of a map widget
@@ -109,7 +102,7 @@ struct MapState {
     map: RefCell<Map>,
 }
 
-fn kind_of_name(bytes: &[u8]) -> c_int {
+fn kind_of_name(bytes: &[u8]) -> FileFamily {
     let mut ext = [0u8; 16];
     if let Some(dot) = bytes.iter().rposition(|&b| b == b'.') {
         let rest = &bytes[dot + 1..];
@@ -128,7 +121,7 @@ fn lay_out(
     parent: NodeId,
     area: TreemapRect,
     depth: u32,
-    top: Option<&Rc<CStr>>,
+    top: Option<&Rc<[u8]>>,
 ) {
     let entries = tree.entries(parent, MAX_ENTRIES);
     if entries.is_empty() {
@@ -142,7 +135,7 @@ fn lay_out(
         if r.w < 1.0 || r.h < 1.0 {
             continue; // too small to be seen
         }
-        let name = e.dir.map(|d| &tree.node(d).name).or(e.file.as_ref()).map(|n| Rc::from(crate::glib::cstring(n)));
+        let name = e.dir.map(|d| &tree.node(d).name).or(e.file.as_ref()).map(|n| Rc::from(n.to_vec()));
         let inner = TreemapRect { x: r.x + 2.0, y: r.y + HEADER, w: r.w - 4.0, h: r.h - HEADER - 2.0 };
         let nested = e.dir.is_some() && depth + 1 < MAX_DEPTH && inner.w >= 12.0 && inner.h >= 12.0;
         let top = if depth == 0 { name.clone() } else { top.cloned() };
@@ -161,7 +154,7 @@ fn lay_out(
             size: e.size,
             count: e.count,
             others: e.count == others,
-            file_kind: e.file.as_deref().map_or(0, kind_of_name),
+            file_kind: e.file.as_deref().map_or(FileFamily::Documents, kind_of_name),
             nested,
         });
         if let Some(dir) = e.dir.filter(|_| nested) {
@@ -170,7 +163,7 @@ fn lay_out(
     }
 }
 
-fn ensure_layout(m: &mut Map, width: c_int, height: c_int) {
+fn ensure_layout(m: &mut Map, width: i32, height: i32) {
     if m.laid_w == width && m.laid_h == height {
         return;
     }
@@ -186,16 +179,16 @@ fn ensure_layout(m: &mut Map, width: c_int, height: c_int) {
     });
 }
 
-fn kind_role(kind: c_int) -> usize {
+fn kind_role(kind: FileFamily) -> usize {
     match kind {
-        KIND_DOCUMENTS => PAL_ICON_BLUE,
-        KIND_IMAGES => PAL_ICON_PURPLE,
-        KIND_VIDEOS => PAL_ICON_PINK,
-        KIND_AUDIO => PAL_ICON_ORANGE,
-        KIND_ARCHIVES => PAL_ICON_YELLOW,
-        KIND_CODE => PAL_ICON_GREEN,
-        KIND_PROGRAMS => PAL_ICON_RED,
-        _ => PAL_ICON_GREY,
+        FileFamily::Documents => PAL_ICON_BLUE,
+        FileFamily::Images => PAL_ICON_PURPLE,
+        FileFamily::Videos => PAL_ICON_PINK,
+        FileFamily::Audio => PAL_ICON_ORANGE,
+        FileFamily::Archives => PAL_ICON_YELLOW,
+        FileFamily::Code => PAL_ICON_GREEN,
+        FileFamily::Programs => PAL_ICON_RED,
+        FileFamily::Other => PAL_ICON_GREY,
     }
 }
 
@@ -208,13 +201,13 @@ fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
 fn other_text(t: &Tile) -> String {
     let format =
         if t.others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
-    format.to_string_lossy().replacen("%s", &t.count.to_string(), 1)
+    format.as_str().replacen("%s", &t.count.to_string(), 1)
 }
 
 /// text in one line from (x, y), cut to width
 fn draw_text(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y: f64, width: f64, role: usize) {
     layout.set_text(text);
-    layout.set_width((width * PANGO_SCALE) as c_int);
+    layout.set_width((width * PANGO_SCALE) as i32);
     set_color(cr, role, 1.0);
     cr.move_to(x, y);
     pangocairo::functions::show_layout(cr, layout);
@@ -228,13 +221,13 @@ fn draw_label(cr: &cairo::Context, layout: &pango::Layout, t: &Tile, role: usize
     let name = if t.kind == TileKind::Other {
         other_text(t)
     } else {
-        t.name.as_ref().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+        t.name.as_ref().map_or_else(String::new, |n| String::from_utf8_lossy(n).into_owned())
     };
     let text = if t.r.w >= 120.0 { format!("{} · {}", name, gtk4::glib::format_size(t.size)) } else { name };
     draw_text(cr, layout, &text, t.r.x + 4.0, t.r.y + 1.0, t.r.w - 8.0, role);
 }
 
-fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_int, m: &mut Map) {
+fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, m: &mut Map) {
     set_color(cr, PAL_BG_VIEW, 1.0);
     let _ = cr.paint();
     let layout = area.create_pango_layout(None);
@@ -243,7 +236,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
     let size = m.folder.as_ref().map(|f| f.read(|_, n| n.size));
     if size.unwrap_or(0) == 0 {
         let text = if size.is_none() { tr("The map comes once the folder is read") } else { tr("(empty)") };
-        draw_text(cr, &layout, &text.to_string_lossy(), 12.0, 10.0, width as f64 - 24.0, PAL_FG_SUBTLE);
+        draw_text(cr, &layout, text.as_str(), 12.0, 10.0, width as f64 - 24.0, PAL_FG_SUBTLE);
         return;
     }
     ensure_layout(m, width, height);
@@ -284,7 +277,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
     // The entry selected in the breakdown
     if let Some(selected) = &m.selected {
         for t in &m.tiles {
-            if t.depth != 0 || t.name.as_deref() != Some(selected.as_c_str()) {
+            if t.depth != 0 || t.name.as_deref() != Some(selected) {
                 continue;
             }
             set_color(cr, PAL_ACCENT, 1.0);
@@ -309,11 +302,11 @@ fn tile_at(m: &Map, x: f64, y: f64) -> Option<Tile> {
 fn tile_path(folder: &DiskFolder, t: &Tile) -> Option<Vec<u8>> {
     match t.dir {
         Some(dir) => Some(folder.at(dir).path()),
-        None => t.name.as_ref().map(|n| crate::glib::build_filename(&folder.at(t.parent).path(), n.to_bytes())),
+        None => t.name.as_ref().map(|n| crate::glib::build_filename(&folder.at(t.parent).path(), n)),
     }
 }
 
-fn query_tooltip(m: &Map, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
+fn query_tooltip(m: &Map, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
     let Some(t) = tile_at(m, x as f64, y as f64) else { return false };
     let Some(folder) = &m.folder else { return false };
     let what = match tile_path(folder, &t) {
@@ -325,7 +318,7 @@ fn query_tooltip(m: &Map, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
     true
 }
 
-fn pressed(st: &MapState, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+fn pressed(st: &MapState, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
     let (tile, folder) = {
         let m = st.map.borrow();
         (tile_at(&m, x, y), m.folder.clone())
@@ -345,7 +338,7 @@ fn pressed(st: &MapState, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, 
     if let (Some(dir), Some(open)) = (t.dir, &h.open) {
         open(&folder.at(dir));
     } else if let (TileKind::File, Some(reveal)) = (t.kind, &h.reveal) {
-        let path = crate::glib::cstring(&tile_path(&folder, &t).unwrap_or_default());
+        let path = tile_path(&folder, &t).unwrap_or_default();
         reveal(&path);
     }
 }
@@ -407,14 +400,14 @@ pub fn disk_usage_map_show(map: &gtk4::Widget, folder: Option<&DiskFolder>) {
 }
 
 /// Outline the entry of the folder shown named name (None: none)
-pub fn disk_usage_map_select(map: &gtk4::Widget, name: Option<&CStr>) {
+pub fn disk_usage_map_select(map: &gtk4::Widget, name: Option<&[u8]>) {
     let Some(st) = rust_data::<_, MapState>(map, MAP_KEY) else { return };
     {
         let mut m = st.map.borrow_mut();
         if m.selected.as_deref() == name {
             return;
         }
-        m.selected = name.map(CStr::to_owned);
+        m.selected = name.map(<[u8]>::to_vec);
     }
     if let Some(area) = st.area.upgrade() {
         area.queue_draw();

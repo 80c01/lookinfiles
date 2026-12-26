@@ -19,7 +19,6 @@ use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use lookin::debug::debug_session::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -229,7 +228,7 @@ fn session() {
     let text = console_text(app);
     let at = text.find("hello\nThe program exited with code 3\nThe debug session ended\n");
     assert!(at.is_some());
-    let offset = text[..at.unwrap()].chars().count() as c_int;
+    let offset = text[..at.unwrap()].chars().count() as i32;
     // The program's output without a tag, the session's messages dimmed
     let console = nth::<gtk4::TextView>(page, 0).buffer();
     assert!(tags_at(&console, offset).is_empty());

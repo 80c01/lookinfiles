@@ -4,71 +4,29 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_is_text, file_kind_label};
+use crate::core::parse_error::ParseError;
 use crate::formats::archive_listing::{
-    archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, ARCHIVE_ENTRY_DIR,
+    archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, EntryKind,
 };
 use crate::formats::table_order::matches_text;
 use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib;
 use crate::office::spreadsheet::spreadsheet_column_name;
+use crate::preview::preview_doc::DocFormat;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc, PreviewFold, TableView};
 use gtk4::gio;
 use gtk4::prelude::{CancellableExt, FileExt, InputStreamExtManual};
-use std::ffi::{c_int, c_uint, CStr};
 
 #[path = "preview_formats_docs.rs"]
 mod docs;
 
-/// FileKind (core/file_types.rs)
-pub(crate) mod kind {
-    use std::ffi::c_int;
-    pub const BINARY: c_int = 8;
-    pub const EXECUTABLE: c_int = 9;
-    pub const DOCUMENT: c_int = 10;
-    pub const SPREADSHEET: c_int = 11;
-    pub const PRESENTATION: c_int = 12;
-    pub const EBOOK: c_int = 13;
-    pub const ARCHIVE: c_int = 14;
-    pub const FONT: c_int = 15;
-    pub const DATABASE: c_int = 16;
-    pub const CERTIFICATE: c_int = 17;
-    pub const CSV: c_int = 18;
-    pub const JSON: c_int = 19;
-    pub const XML: c_int = 20;
-    pub const TOML: c_int = 21;
-    pub const YAML: c_int = 22;
-    pub const NOTEBOOK: c_int = 23;
-    pub const DIFF: c_int = 24;
-    pub const LOG: c_int = 25;
-    pub const CALENDAR: c_int = 26;
-    pub const CONTACT: c_int = 27;
-    pub const DESKTOP: c_int = 28;
-    pub const MANPAGE: c_int = 29;
-    pub const RTF: c_int = 30;
-    pub const OLE: c_int = 31;
-    pub const MAIL: c_int = 32;
-    pub const TRANSLATION: c_int = 33;
-    pub const CLASS: c_int = 34;
-    pub const WASM: c_int = 35;
-    pub const TORRENT: c_int = 36;
-    pub const PYC: c_int = 37;
-    pub const TFM: c_int = 38;
-    pub const PCAP: c_int = 39;
-    pub const PARQUET: c_int = 40;
-}
-
-/// PREVIEW_DOC_TEXT, PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN
-const DOC_TEXT: c_int = 0;
-const DOC_HTML: c_int = 1;
-const DOC_MARKDOWN: c_int = 2;
-/// PREVIEW_STYLE_STRING, PREVIEW_STYLE_FONT
-const STYLE_STRING: c_int = 12;
-const STYLE_FONT: c_int = 33;
 /// HEX_DUMP_OFFSET_WIDTH, HEX_DUMP_ASCII_COLUMN, HEX_DUMP_LINE_WIDTH (hex_dump.rs)
-const HEX_OFFSET_WIDTH: c_int = 8;
-const HEX_ASCII_COLUMN: c_int = 60;
+const HEX_OFFSET_WIDTH: i32 = 8;
+const HEX_ASCII_COLUMN: i32 = 60;
 const HEX_LINE_WIDTH: usize = 78;
 /// FILE_SNIFF_BYTES (file_types.rs)
 const SNIFF_BYTES: usize = 4096;
@@ -78,20 +36,20 @@ const MAX_TEXT: usize = 256 * 1024;
 /// What a structured preview is built from
 pub struct PreviewInput<'a> {
     /// The file to read (a local copy of a remote file)
-    pub path: &'a CStr,
-    pub name: &'a CStr,
+    pub path: &'a [u8],
+    pub name: &'a str,
     /// In bytes, -1 when unknown
     pub size: i64,
     /// FileKind
-    pub kind: c_int,
+    pub kind: FileKind,
     /// Its first bytes (up to FILE_SNIFF_BYTES)
     pub head: &'a [u8],
     /// Its text, valid UTF-8, when it was read as text
-    pub text: Option<&'a CStr>,
+    pub text: Option<&'a str>,
     /// The text is cut (PREVIEW_BYTES)
     pub text_truncated: bool,
     /// The page shown (documents)
-    pub page: c_uint,
+    pub page: u32,
     /// The blocks opened or folded by the user
     pub fold: Option<&'a PreviewFold>,
     /// The order and filter of its table
@@ -107,12 +65,12 @@ impl PreviewInput<'_> {
     /// The input of the builders
     fn input(&self) -> Input<'_> {
         Input {
-            path: Some(self.path.to_bytes()),
-            name: self.name.to_bytes(),
+            path: Some(self.path),
+            name: self.name.as_bytes(),
             size: self.size,
             kind: self.kind,
             head: self.head,
-            text: self.text.map(CStr::to_bytes),
+            text: self.text.map(str::as_bytes),
             text_truncated: self.text_truncated,
             page: self.page,
             fold: self.fold,
@@ -130,12 +88,12 @@ pub(crate) struct Input<'a> {
     pub(crate) path: Option<&'a [u8]>,
     pub(crate) name: &'a [u8],
     pub(crate) size: i64,
-    pub(crate) kind: c_int,
+    pub(crate) kind: FileKind,
     pub(crate) head: &'a [u8],
     /// Its text when it was read as text
     pub(crate) text: Option<&'a [u8]>,
     pub(crate) text_truncated: bool,
-    pub(crate) page: c_uint,
+    pub(crate) page: u32,
     pub(crate) fold: Option<&'a PreviewFold>,
     pub(crate) table: Option<&'a TableView>,
     pub(crate) raw: bool,
@@ -155,16 +113,63 @@ impl Input<'_> {
     }
 }
 
-/// What a builder gives: the document, or its error (None: no error said)
-pub(crate) type Built = Result<OwnedDoc, Option<gtk4::glib::Error>>;
+/// Why there is no structured preview
+#[derive(Debug)]
+pub enum BuildError {
+    /// The content is not of the format, or the work was cancelled: the
+    /// plain view is shown, nothing to say
+    NoPreview,
+    /// What failed, to show
+    Failed(gtk4::glib::Error),
+}
+
+impl BuildError {
+    /// What failed, if there is something to say
+    pub fn failure(self) -> Option<gtk4::glib::Error> {
+        match self {
+            Self::NoPreview => None,
+            Self::Failed(e) => Some(e),
+        }
+    }
+}
+
+impl From<gtk4::glib::Error> for BuildError {
+    fn from(e: gtk4::glib::Error) -> Self {
+        Self::Failed(e)
+    }
+}
+
+impl From<ParseError> for BuildError {
+    fn from(e: ParseError) -> Self {
+        if e.message().is_empty() {
+            Self::NoPreview
+        } else {
+            Self::Failed(e.into())
+        }
+    }
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::NoPreview => f.write_str("no preview"),
+            Self::Failed(e) => f.write_str(e.message()),
+        }
+    }
+}
+
+impl std::error::Error for BuildError {}
+
+/// What a builder gives: the document, or why there is none
+pub(crate) type Built = Result<OwnedDoc, BuildError>;
 
 /// An error of the GIO domain
-pub(crate) fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> Option<gtk4::glib::Error> {
-    Some(gtk4::glib::Error::new(code, &String::from_utf8_lossy(glib::until_nul(message))))
+pub(crate) fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> BuildError {
+    BuildError::Failed(glib::io_error(code, message))
 }
 
 /// An error of invalid data
-pub(crate) fn invalid(message: &[u8]) -> Option<gtk4::glib::Error> {
+pub(crate) fn invalid(message: &[u8]) -> BuildError {
     io_error(gio::IOErrorEnum::InvalidData, message)
 }
 
@@ -190,8 +195,8 @@ pub(crate) fn count(n: u64) -> Vec<u8> {
 }
 
 /// The whole file at path (g_file_get_contents())
-pub(crate) fn get_contents(path: &[u8]) -> Result<Vec<u8>, Option<gtk4::glib::Error>> {
-    gtk4::glib::file_get_contents(glib::path_from_bytes(path)).map(|d| d.to_vec()).map_err(Some)
+pub(crate) fn get_contents(path: &[u8]) -> Result<Vec<u8>, BuildError> {
+    Ok(gtk4::glib::file_get_contents(glib::path_from_bytes(path))?.to_vec())
 }
 
 /// The size for people ("1.2 MB"), empty when unknown
@@ -203,7 +208,7 @@ pub(crate) fn size_text(size: i64) -> Vec<u8> {
     }
 }
 
-/// TRUE if the first bytes are an OpenDocument package (mimetype entry
+/// true if the first bytes are an OpenDocument package (mimetype entry
 /// first); the bytes hold NULs, so no string search
 pub(crate) fn is_opendocument(input: &Input) -> bool {
     input.head.windows(34).any(|w| w == b"application/vnd.oasis.opendocument")
@@ -230,7 +235,7 @@ pub(crate) fn append_doc(doc: &mut DocWriter, src: &OwnedDoc) {
     let base = doc.offset();
     doc.append(src.text());
     for span in src.spans() {
-        if span.style != STYLE_FONT {
+        if span.style != PreviewStyle::Font {
             doc.add_span(base + span.start, base + span.end, span.style);
         }
     }
@@ -250,12 +255,12 @@ pub(crate) fn titled_body(input: &Input, label: &[u8], body: &OwnedDoc) -> Owned
 type BuildFn = fn(&Input, Option<&gio::Cancellable>) -> Built;
 /// A data builder: the document of text (cut: not read to its end) with its
 /// fold state and note, or the error
-type DataBuild = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+type DataBuild = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), ParseError>;
 
 // --- CSV / TSV ---
 
-const TABLE_MAX_ROWS: c_uint = 1000;
-const TABLE_MAX_COLS: c_uint = 100;
+const TABLE_MAX_ROWS: u32 = 1000;
+const TABLE_MAX_COLS: u32 = 100;
 
 fn build_csv(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     let text = input.text_bytes();
@@ -270,12 +275,15 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
     }
     let header = csv::csv_has_header(data);
     let n_cols = data.n_cols.min(TABLE_MAX_COLS);
-    let body_rows = data.n_rows - header as c_uint;
+    let body_rows = data.n_rows - header as u32;
     let view = input.table.filter(|v| !v.is_plain());
     let selection = match view {
         Some(v) => {
             let cancelled = || cancellable.is_some_and(|c| c.is_cancelled());
-            Some(csv::csv_select(input.text_bytes(), sep, header, v, TABLE_MAX_ROWS, &cancelled).ok_or(None)?)
+            Some(
+                csv::csv_select(input.text_bytes(), sep, header, v, TABLE_MAX_ROWS, &cancelled)
+                    .ok_or(BuildError::NoPreview)?,
+            )
         }
         None => None,
     };
@@ -286,14 +294,14 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
     let cols = count(data.n_cols as u64);
     let rows_text = glib::printf_s(&ntr("%s row", "%s rows", body_rows as u64), &rows);
     let cols_text = glib::printf_s(&ntr("%s column", "%s columns", data.n_cols as u64), &cols);
-    let sep_name = ctr("csv separator", csv::csv_separator_name(sep).to_str().unwrap_or_default());
+    let sep_name = ctr("csv separator", csv::csv_separator_name(sep));
     // TRANSLATORS: "12 rows × 3 columns · comma-separated"
     let format = if input.text_truncated {
         tr("%1$s × %2$s · %3$s-separated (start of the file)\n")
     } else {
         tr("%1$s × %2$s · %3$s-separated\n")
     };
-    doc.append_styled(pd::STYLE_DIM, &glib::printf_strs(&format, &[&rows_text, &cols_text, sep_name.to_bytes()]));
+    doc.append_styled(PreviewStyle::Dim, &glib::printf_strs(&format, &[&rows_text, &cols_text, sep_name.as_bytes()]));
     note_truncated_text(&mut doc, input);
     if let (Some(v), Some(s)) = (view, &selection) {
         if !v.filter.trim().is_empty() {
@@ -338,24 +346,24 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
 // --- JSON, XML, TOML, YAML ---
 
 /// The data formats: summary line, truncation note, then the text (folds and paths)
-fn data_builder_for(kind: c_int) -> Option<DataBuild> {
+fn data_builder_for(kind: FileKind) -> Option<DataBuild> {
     match kind {
-        kind::JSON => Some(json_view::json_view_build as DataBuild),
-        kind::XML => Some(xml_view::xml_view_build as DataBuild),
-        kind::TOML => Some(toml_view::toml_view_build as DataBuild),
-        kind::YAML => Some(yaml_view::yaml_view_build as DataBuild),
+        FileKind::Json => Some(json_view::json_view_build as DataBuild),
+        FileKind::Xml => Some(xml_view::xml_view_build as DataBuild),
+        FileKind::Toml => Some(toml_view::toml_view_build as DataBuild),
+        FileKind::Yaml => Some(yaml_view::yaml_view_build as DataBuild),
         _ => None,
     }
 }
 
 /// The tree of the formats that show one (data_tree.rs); their text view
 /// above is then their raw view (m)
-fn data_tree_builder_for(kind: c_int) -> Option<DataBuild> {
+fn data_tree_builder_for(kind: FileKind) -> Option<DataBuild> {
     match kind {
-        kind::JSON => Some(json_view::json_view_build_tree as DataBuild),
-        kind::XML => Some(xml_view::xml_view_build_tree as DataBuild),
-        kind::YAML => Some(yaml_view::yaml_view_build_tree as DataBuild),
-        kind::TOML => Some(toml_view::toml_view_build_tree as DataBuild),
+        FileKind::Json => Some(json_view::json_view_build_tree as DataBuild),
+        FileKind::Xml => Some(xml_view::xml_view_build_tree as DataBuild),
+        FileKind::Yaml => Some(yaml_view::yaml_view_build_tree as DataBuild),
+        FileKind::Toml => Some(toml_view::toml_view_build_tree as DataBuild),
         _ => None,
     }
 }
@@ -366,7 +374,7 @@ fn build_data(input: &Input) -> Built {
         Some(tree) if !input.raw => tree,
         _ => match data_builder_for(input.kind) {
             Some(build) => build,
-            None => return Err(None),
+            None => return Err(BuildError::NoPreview),
         },
     };
     let note = truncated_note(input);
@@ -374,9 +382,7 @@ fn build_data(input: &Input) -> Built {
     let result = build(&mut doc.writer(), input.text_bytes(), input.text_truncated, input.fold, note.as_deref());
     match result {
         Ok(()) => Ok(doc),
-        // Empty: no error was recorded
-        Err(message) if message.is_empty() => Err(None),
-        Err(message) => Err(invalid(&message)),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -395,7 +401,7 @@ fn build_diff(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
 
 // --- Archives ---
 
-const ARCHIVE_MAX_ENTRIES: c_uint = 1000;
+const ARCHIVE_MAX_ENTRIES: u32 = 1000;
 
 /// "2026-10-29 10:00" (utc: the time is already local, as in ZIP files)
 fn format_time(t: i64, utc: bool) -> Vec<u8> {
@@ -420,7 +426,7 @@ fn append_inner_content(
     content: &[u8],
     inner_name: Option<&[u8]>,
     outer_name: &[u8],
-    inner_size: i64,
+    inner_size: Option<i64>,
 ) {
     let len = content.len();
     doc.section(tr("Content").as_bytes());
@@ -434,18 +440,18 @@ fn append_inner_content(
     let sniff = len.min(SNIFF_BYTES);
     let text = len > 0 && file_content_is_text(&content[..sniff]);
     let kind = file_kind_detect(&name, &content[..sniff]);
-    if text && kind != kind::ARCHIVE && file_kind_is_text(kind) && preview_format_has_builder(kind) {
+    if text && kind != FileKind::Archive && file_kind_is_text(kind) && preview_format_has_builder(kind) {
         // (up to a NUL, as the C string it was)
         let utf8 = glib::make_valid(content);
         let utf8 = glib::until_nul(&utf8);
         let inner_input = Input {
             path: None,
             name: &name,
-            size: inner_size,
+            size: inner_size.unwrap_or(-1),
             kind,
             head: &utf8[..utf8.len().min(SNIFF_BYTES)],
             text: Some(utf8),
-            text_truncated: inner_size > len as i64,
+            text_truncated: inner_size > Some(len as i64),
             page: 0,
             fold: None,
             table: None,
@@ -454,7 +460,7 @@ fn append_inner_content(
             whole: false,
         };
         if let Ok(inner) = build_input(&inner_input, None) {
-            if inner.format() == DOC_TEXT {
+            if inner.format() == DocFormat::Text {
                 append_doc(doc, &inner);
                 return;
             }
@@ -466,7 +472,7 @@ fn append_inner_content(
         doc.append(content);
         doc.append(b"\n");
     } else {
-        let hex = preview_format_hex_dump(b"", kind::BINARY, -1, &content[..len.min(4096)], None);
+        let hex = preview_format_hex_dump(b"", FileKind::Binary, -1, &content[..len.min(4096)], None);
         // Skip the header line of the hex dump
         let dump = hex.text();
         let body = dump.windows(2).position(|w| w == b"\n\n").map_or(dump, |i| &dump[i + 2..]);
@@ -478,12 +484,12 @@ fn build_archive(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built
     let listing = archive_list(input.path_bytes(), ARCHIVE_MAX_ENTRIES, cancellable);
     let format = match &listing {
         Ok(l) => Some(l.format.clone()),
-        Err(_) => archive_listing_format_name(input.head).map(CStr::to_owned),
+        Err(_) => archive_listing_format_name(input.head).map(str::to_owned),
     };
     let format = match (format, &listing) {
         (Some(f), Ok(_)) => f,
         (Some(f), Err(e)) if e.matches(gio::IOErrorEnum::NotSupported) => f,
-        (_, Err(e)) => return Err(Some(e.clone())),
+        (_, Err(e)) => return Err(e.clone().into()),
         (None, Ok(l)) => l.format.clone(),
     };
     let mut out = mono_doc(false);
@@ -509,11 +515,10 @@ fn archive_fields(doc: &mut DocWriter, input: &Input, l: &ArchiveListing) {
     if l.single {
         let inner_name = l.inner_name.as_deref().map(glib::until_nul);
         doc.field(tr("Original name").as_bytes(), inner_name.unwrap_or_default());
-        if l.inner_size >= 0 {
-            let inner = format_size(l.inner_size as u64);
+        if let Some(size) = l.inner_size {
+            let inner = format_size(size as u64);
             doc.field(tr("Original size").as_bytes(), &inner);
-            let saved =
-                if input.size >= 0 { format_percent_saved(input.size as u64, l.inner_size as u64) } else { None };
+            let saved = if input.size >= 0 { format_percent_saved(input.size as u64, size as u64) } else { None };
             doc.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
         }
         append_inner_content(doc, &l.inner_head, inner_name, input.name, l.inner_size);
@@ -531,7 +536,7 @@ fn archive_fields(doc: &mut DocWriter, input: &Input, l: &ArchiveListing) {
     doc.field(tr("Contents").as_bytes(), &contents);
     let unpacked = format_size(l.total_size);
     doc.field(tr("Unpacked").as_bytes(), &unpacked);
-    let zip = l.format.to_bytes().starts_with(b"ZIP");
+    let zip = l.format.as_bytes().starts_with(b"ZIP");
     if zip {
         let saved = format_percent_saved(l.total_packed, l.total_size);
         doc.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
@@ -574,7 +579,7 @@ fn archive_table(doc: &mut DocWriter, l: &ArchiveListing, zip: bool) {
         } else {
             path.to_vec()
         };
-        let dir = e.kind == ARCHIVE_ENTRY_DIR;
+        let dir = e.kind == EntryKind::Dir;
         let esize = if dir { Vec::new() } else { format_size(e.size) };
         let packed = if dir || e.packed < 0 { Vec::new() } else { format_size(e.packed as u64) };
         let mtime = format_time(e.mtime, zip);
@@ -662,20 +667,20 @@ fn build_log(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     } else {
         ntr("%s line", "%s lines", stats.lines as u64)
     };
-    doc.append_styled(pd::STYLE_PLAIN, &glib::printf_s(&format, &lines));
+    doc.append_styled(PreviewStyle::Plain, &glib::printf_s(&format, &lines));
     let end = doc.offset();
-    doc.add_span(start, end, pd::STYLE_DIM);
+    doc.add_span(start, end, PreviewStyle::Dim);
     if stats.errors > 0 {
-        doc.append_styled(pd::STYLE_DIM, " · ".as_bytes());
+        doc.append_styled(PreviewStyle::Dim, " · ".as_bytes());
         doc.append_styled(
-            pd::STYLE_ERROR,
+            PreviewStyle::Error,
             &glib::printf_u(&ntr("%u error", "%u errors", stats.errors as u64), &[stats.errors]),
         );
     }
     if stats.warnings > 0 {
-        doc.append_styled(pd::STYLE_DIM, " · ".as_bytes());
+        doc.append_styled(PreviewStyle::Dim, " · ".as_bytes());
         doc.append_styled(
-            pd::STYLE_WARNING,
+            PreviewStyle::Warning,
             &glib::printf_u(&ntr("%u warning", "%u warnings", stats.warnings as u64), &[stats.warnings]),
         );
     }
@@ -695,56 +700,56 @@ fn build_log(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
 
 // --- Registry ---
 
-fn builder_for(kind: c_int) -> Option<BuildFn> {
+fn builder_for(kind: FileKind) -> Option<BuildFn> {
     Some(match kind {
-        kind::EXECUTABLE => docs::build_elf,
-        kind::DOCUMENT => docs::build_document,
-        kind::CSV => build_csv,
-        kind::DIFF => build_diff,
-        kind::ARCHIVE => build_archive,
-        kind::CERTIFICATE => docs::build_certificate,
-        kind::CALENDAR => build_calendar,
-        kind::CONTACT => build_contacts,
-        kind::DESKTOP => build_desktop,
-        kind::LOG => build_log,
-        kind::FONT => docs::build_font,
-        kind::MANPAGE => docs::build_manpage,
-        kind::NOTEBOOK => docs::build_notebook,
-        kind::SPREADSHEET => docs::build_spreadsheet,
-        kind::PRESENTATION => docs::build_presentation,
-        kind::EBOOK => docs::build_ebook,
-        kind::RTF => docs::build_rtf,
-        kind::OLE => docs::build_ole,
-        kind::MAIL => docs::build_mail,
-        kind::DATABASE => docs::build_database,
-        kind::TRANSLATION => docs::build_translation,
-        kind::CLASS => docs::build_class,
-        kind::WASM => docs::build_wasm,
-        kind::TORRENT => docs::build_torrent,
-        kind::PYC => docs::build_pyc,
-        kind::TFM => docs::build_tfm,
-        kind::PCAP => docs::build_pcap,
-        kind::PARQUET => docs::build_parquet,
+        FileKind::Executable => docs::build_elf,
+        FileKind::Document => docs::build_document,
+        FileKind::Csv => build_csv,
+        FileKind::Diff => build_diff,
+        FileKind::Archive => build_archive,
+        FileKind::Certificate => docs::build_certificate,
+        FileKind::Calendar => build_calendar,
+        FileKind::Contact => build_contacts,
+        FileKind::Desktop => build_desktop,
+        FileKind::Log => build_log,
+        FileKind::Font => docs::build_font,
+        FileKind::Manpage => docs::build_manpage,
+        FileKind::Notebook => docs::build_notebook,
+        FileKind::Spreadsheet => docs::build_spreadsheet,
+        FileKind::Presentation => docs::build_presentation,
+        FileKind::Ebook => docs::build_ebook,
+        FileKind::Rtf => docs::build_rtf,
+        FileKind::Ole => docs::build_ole,
+        FileKind::Mail => docs::build_mail,
+        FileKind::Database => docs::build_database,
+        FileKind::Translation => docs::build_translation,
+        FileKind::Class => docs::build_class,
+        FileKind::Wasm => docs::build_wasm,
+        FileKind::Torrent => docs::build_torrent,
+        FileKind::Pyc => docs::build_pyc,
+        FileKind::Tfm => docs::build_tfm,
+        FileKind::Pcap => docs::build_pcap,
+        FileKind::Parquet => docs::build_parquet,
         _ => return None,
     })
 }
 
-/// TRUE if kind has a structured preview
-pub fn preview_format_has_builder(kind: c_int) -> bool {
+/// true if kind has a structured preview
+pub fn preview_format_has_builder(kind: FileKind) -> bool {
     builder_for(kind).is_some() || data_builder_for(kind).is_some()
 }
 
-/// TRUE if kind has a preview of its source (raw), not only rendered
-pub fn preview_format_has_raw_builder(kind: c_int) -> bool {
+/// true if kind has a preview of its source (raw), not only rendered
+pub fn preview_format_has_raw_builder(kind: FileKind) -> bool {
     // Word and OpenDocument text: pages / text
-    data_tree_builder_for(kind).is_some() || kind == kind::DOCUMENT || kind == kind::OLE
+    data_tree_builder_for(kind).is_some() || kind == FileKind::Document || kind == FileKind::Ole
 }
 
-/// TRUE if the builder of input reads the whole file at input.path (not
+/// true if the builder of input reads the whole file at input.path (not
 /// only its text)
 pub fn preview_format_reads_file(input: &PreviewInput) -> bool {
     let cut = input.text.is_none() || input.text_truncated;
-    input.kind == kind::MAIL || (cut && matches!(input.kind, kind::LOG | kind::RTF | kind::NOTEBOOK))
+    input.kind == FileKind::Mail || (cut && matches!(input.kind, FileKind::Log | FileKind::Rtf | FileKind::Notebook))
 }
 
 /// preview_format_build() of an Input
@@ -756,12 +761,8 @@ fn build_input(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     }
 }
 
-/// The structured preview of input, else its error (None: the builder gave
-/// none, the content is not of the format)
-pub fn preview_format_build(
-    input: &PreviewInput,
-    cancellable: Option<&gio::Cancellable>,
-) -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
+/// The structured preview of input, else why there is none
+pub fn preview_format_build(input: &PreviewInput, cancellable: Option<&gio::Cancellable>) -> Built {
     build_input(&input.input(), cancellable)
 }
 
@@ -774,19 +775,19 @@ pub fn preview_format_build_file(
     text_limit: usize,
     raw: bool,
     cancellable: Option<&gio::Cancellable>,
-    kind: Option<&mut c_int>,
-) -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
-    let stream = gio::File::for_path(glib::path_from_bytes(path)).read(cancellable).map_err(Some)?;
+    kind: Option<&mut FileKind>,
+) -> Built {
+    let stream = gio::File::for_path(glib::path_from_bytes(path)).read(cancellable)?;
     let size = std::fs::metadata(glib::path_from_bytes(path)).map_or(-1, |m| m.len() as i64);
     let cap = text_limit.max(SNIFF_BYTES);
     let mut data = vec![0u8; cap + 1];
     let read = |buf: &mut [u8]| match stream.read_all(buf, cancellable) {
         Ok((n, None)) => Ok(n),
-        Ok((_, Some(e))) | Err(e) => Err(Some(e)),
+        Ok((_, Some(e))) | Err(e) => Err(BuildError::Failed(e)),
     };
     let mut len = read(&mut data[..SNIFF_BYTES])?;
-    let (path, name) = (glib::cstring(path), glib::cstring(name));
-    let (found, is_text) = (file_kind_detect(name.to_bytes(), &data[..len]), file_content_is_text(&data[..len]));
+    let (path, name) = (path.to_vec(), glib::lossy(name));
+    let (found, is_text) = (file_kind_detect(name.as_bytes(), &data[..len]), file_content_is_text(&data[..len]));
     if let Some(kind) = kind {
         *kind = found;
     }
@@ -794,11 +795,8 @@ pub fn preview_format_build_file(
         len += read(&mut data[len..cap])?;
     }
     drop(stream);
-    let text = if is_text {
-        Some(glib::cstring(crate::core::text_encoding::to_utf8(&data[..len]).0.as_bytes()))
-    } else {
-        None
-    };
+    let text =
+        if is_text { Some(glib::lossy(crate::core::text_encoding::to_utf8(&data[..len]).0.as_bytes())) } else { None };
     let input = PreviewInput {
         path: &path,
         name: &name,
@@ -821,17 +819,17 @@ pub fn preview_format_build_file(
 
 /// The hex dump of data, the first bytes of a file named name of a kind and
 /// size, with the reason it has no other preview
-pub fn preview_format_hex_dump(name: &[u8], kind: c_int, size: i64, data: &[u8], reason: Option<&[u8]>) -> OwnedDoc {
+pub fn preview_format_hex_dump(name: &[u8], kind: FileKind, size: i64, data: &[u8], reason: Option<&[u8]>) -> OwnedDoc {
     let len = data.len();
     let mut out = mono_doc(false);
     let mut doc = out.writer();
     let size_str = size_text(size);
     let label = file_kind_label(kind);
     let mut header = match label {
-        Some(label) if kind != kind::BINARY => {
+        Some(label) if kind != FileKind::Binary => {
             // TRANSLATORS: %s is a file kind, e.g. "Archive"
-            let label = ctr("file kind", label.to_str().unwrap_or_default());
-            glib::printf_s(&tr("[ %s file ]"), label.to_bytes())
+            let label = ctr("file kind", label);
+            glib::printf_s(&tr("[ %s file ]"), label.as_bytes())
         }
         _ => tr("[ Binary file ]").into_bytes(),
     };
@@ -841,8 +839,11 @@ pub fn preview_format_hex_dump(name: &[u8], kind: c_int, size: i64, data: &[u8],
     header.extend_from_slice(&size_str);
     header.extend_from_slice(b")\n");
     if let Some(reason) = reason {
-        let format =
-            if kind == kind::BINARY { tr("Cannot show the file: %s.\n") } else { tr("Cannot show the content: %s.\n") };
+        let format = if kind == FileKind::Binary {
+            tr("Cannot show the file: %s.\n")
+        } else {
+            tr("Cannot show the content: %s.\n")
+        };
         header.extend_from_slice(&glib::printf_s(&format, reason));
     }
     if size >= 0 && (len as i64) < size {
@@ -850,7 +851,7 @@ pub fn preview_format_hex_dump(name: &[u8], kind: c_int, size: i64, data: &[u8],
         header.extend_from_slice(&glib::printf_s(&tr("Showing the first %s.\n"), &shown));
     }
     header.push(b'\n');
-    doc.append_styled(pd::STYLE_DIM, &header);
+    doc.append_styled(PreviewStyle::Dim, &header);
     if len > 0 {
         let dump = hex_dump::hex_dump_format(data, 0);
         // Every dump line has the same layout (see hex_dump.rs)
@@ -863,8 +864,8 @@ pub fn preview_format_hex_dump(name: &[u8], kind: c_int, size: i64, data: &[u8],
             let start = doc.offset();
             doc.append(line);
             if line.len() >= HEX_LINE_WIDTH {
-                doc.add_span(start, start + HEX_OFFSET_WIDTH, pd::STYLE_DIM);
-                doc.add_span(start + HEX_ASCII_COLUMN, start + HEX_LINE_WIDTH as c_int, STYLE_STRING);
+                doc.add_span(start, start + HEX_OFFSET_WIDTH, PreviewStyle::Dim);
+                doc.add_span(start + HEX_ASCII_COLUMN, start + HEX_LINE_WIDTH as i32, PreviewStyle::String);
             }
             doc.append(b"\n");
         }
@@ -874,5 +875,5 @@ pub fn preview_format_hex_dump(name: &[u8], kind: c_int, size: i64, data: &[u8],
 }
 
 /// The kinds of the PreviewDoc formats the builders return
-pub(crate) const SOURCE_HTML: c_int = DOC_HTML;
-pub(crate) const SOURCE_MARKDOWN: c_int = DOC_MARKDOWN;
+pub(crate) const SOURCE_HTML: DocFormat = DocFormat::Html;
+pub(crate) const SOURCE_MARKDOWN: DocFormat = DocFormat::Markdown;

@@ -2,36 +2,33 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::cstring;
-use std::ffi::CString;
-
 /// A task: what it runs, where, and how it is shown
 #[derive(Clone, Debug, Default)]
 pub struct TaskDef {
     /// the name shown
-    pub label: CString,
+    pub label: Vec<u8>,
     /// what it runs, shown under the label (tasks.toml), or None
-    pub detail: Option<CString>,
-    pub argv: Vec<CString>,
+    pub detail: Option<Vec<u8>>,
+    pub argv: Vec<Vec<u8>>,
     /// the folder it runs in
-    pub dir: CString,
+    pub dir: Vec<u8>,
     /// "NAME=value" added to the environment
-    pub env: Vec<CString>,
+    pub env: Vec<Vec<u8>>,
     /// the regular expression of its messages (tasks.toml), or None
-    pub matcher: Option<CString>,
+    pub matcher: Option<Vec<u8>>,
     /// argv runs detail with the shell
     pub shell: bool,
     /// the main document of a LaTeX task, or None
-    pub tex_root: Option<CString>,
+    pub tex_root: Option<Vec<u8>>,
 }
 
 impl TaskDef {
-    /// A task running argv in dir (the strings cut at a NUL)
+    /// A task running argv in dir
     pub fn new<A: AsRef<[u8]>>(label: &[u8], argv: &[A], dir: &[u8]) -> TaskDef {
         TaskDef {
-            label: cstring(label),
-            argv: argv.iter().map(|a| cstring(a.as_ref())).collect(),
-            dir: cstring(dir),
+            label: label.to_vec(),
+            argv: argv.iter().map(|a| a.as_ref().to_vec()).collect(),
+            dir: dir.to_vec(),
             ..TaskDef::default()
         }
     }

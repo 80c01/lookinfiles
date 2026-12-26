@@ -4,16 +4,18 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::file_types::is_video_file;
 use crate::editor::editor_notebooks::{add_page, add_page_to, move_page_to, page_set_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
-use crate::glib::{cstring, path_from_bytes, printf, Arg};
+use crate::glib::{path_from_bytes, printf, Arg};
 use crate::gtk_glue::{
     widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove,
 };
-use crate::media::media_player::{media_player_cycle_track, media_player_new, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE};
+use crate::media::media_player::MediaTrack;
+use crate::media::media_player::{media_player_cycle_track, media_player_new};
 use crate::media::track_menu::track_menu_new;
 use crate::media::video::video_preview_pause;
 use crate::theme::icons::{file_type_image, file_type_image_update};
@@ -23,12 +25,9 @@ use gtk4::glib;
 use gtk4::glib::object::ObjectType;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-const TRUE: glib::ffi::gboolean = 1;
-const FALSE: glib::ffi::gboolean = 0;
-const TAB_MAX_CHARS: c_int = 24;
+const TAB_MAX_CHARS: i32 = 24;
 const SEEK_STEP_US: i64 = 5 * 1_000_000;
 
 struct VideoTab {
@@ -57,14 +56,9 @@ thread_local! {
     static TABS: RefCell<Vec<Rc<VideoTab>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The video pages open (app->video_pages), in order
+/// The video pages open (app.video_pages), in order
 fn app_pages(app: App) -> Vec<gtk4::Widget> {
     widget_array(&app.video_pages)
-}
-
-/// The preview notebook of the application
-fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    app.notebook.get().and_downcast()
 }
 
 fn ensure_css() {
@@ -72,7 +66,7 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    theme_add_css_str(c".video-tab { background-color: @bg_view; }.video-tab .video-tab-bar { padding: 2px 12px; color: @fg_muted; background-color: @bg_bar; border-top: 1px solid @border; font-size: @size_bar; }.video-tab .video-tab-bar menubutton > button { padding: 0 6px; min-height: 0; }");
+    theme_add_css_str(".video-tab { background-color: @bg_view; }.video-tab .video-tab-bar { padding: 2px 12px; color: @fg_muted; background-color: @bg_bar; border-top: 1px solid @border; font-size: @size_bar; }.video-tab .video-tab-bar menubutton > button { padding: 0 6px; min-height: 0; }");
 }
 
 /// The tab whose page is root
@@ -177,10 +171,10 @@ impl VideoTab {
                 }
             }
             gdk::Key::a => {
-                media_player_cycle_track(&self.stream, MEDIA_TRACK_AUDIO);
+                media_player_cycle_track(&self.stream, MediaTrack::Audio);
             }
             gdk::Key::s => {
-                media_player_cycle_track(&self.stream, MEDIA_TRACK_SUBTITLE);
+                media_player_cycle_track(&self.stream, MediaTrack::Subtitle);
             }
             _ => return glib::Propagation::Proceed,
         }
@@ -239,14 +233,14 @@ fn on_menu_close(page: &gtk4::Widget) {
 fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget {
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let image = file_type_image();
-    file_type_image_update(&image, &cstring(name), false);
+    file_type_image_update(&image, &crate::glib::lossy(name), false);
     bx.append(&image);
     let name = String::from_utf8_lossy(name);
     let text = gtk4::Label::new(Some(&name));
     text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     text.set_max_width_chars(TAB_MAX_CHARS);
     // As wide as the name (up to TAB_MAX_CHARS) even when tabs are crowded
-    text.set_width_chars((name.chars().count() as c_int).min(TAB_MAX_CHARS));
+    text.set_width_chars((name.chars().count() as i32).min(TAB_MAX_CHARS));
     bx.append(&text);
     bx.set_tooltip_text(Some(&String::from_utf8_lossy(path)));
 
@@ -314,7 +308,9 @@ fn tab_new(app: App, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
     where_.set_ellipsize(gtk4::pango::EllipsizeMode::Start);
     where_.set_xalign(0.0);
     where_.set_hexpand(true);
-    where_.set_tooltip_text(Some(&tr("Space: play / pause; Left / Right: 5 s back / forward; Home: start; a: next audio track; s: next subtitles").to_string_lossy()));
+    where_.set_tooltip_text(Some(&tr(
+        "Space: play / pause; Left / Right: 5 s back / forward; Home: start; a: next audio track; s: next subtitles",
+    )));
     bar.append(&where_);
     let tracks = track_menu_new(&stream, true);
     bar.append(&tracks);
@@ -465,12 +461,12 @@ pub fn video_tab_open_in(app: App, path: &[u8], nb: &gtk4::Notebook) -> Option<g
 }
 
 /// Close the Video tab with the focus, else the one shown as the current page
-/// of the preview notebook (Ctrl+W). TRUE if one was closed.
-pub fn video_tab_close_shown(app: App) -> glib::ffi::gboolean {
+/// of the preview notebook (Ctrl+W). true if one was closed.
+pub fn video_tab_close_shown(app: App) -> bool {
     let mut vt = focused_tab(app);
     if vt.is_none() {
         // Else the current page of the preview notebook
-        vt = app_notebook(app).and_then(|nb| nb.nth_page(nb.current_page())).and_then(|page| tab_of(&page));
+        vt = app.notebook.get().and_then(|nb| nb.nth_page(nb.current_page())).and_then(|page| tab_of(&page));
         if vt.as_ref().is_some_and(|t| !t.root().is_some_and(|r| r.is_mapped())) {
             vt = None;
         }
@@ -478,16 +474,16 @@ pub fn video_tab_close_shown(app: App) -> glib::ffi::gboolean {
     match vt {
         Some(t) if !t.closed.get() => {
             t.close();
-            TRUE
+            true
         }
-        _ => FALSE,
+        _ => false,
     }
 }
 
 /// Video tabs of the preview notebook leave it with their workspace (ws NULL
 /// or one of its workspaces)
-pub fn video_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let Some(nb) = app_notebook(app) else { return };
+pub fn video_tab_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let Some(nb) = notebook.get() else { return };
     for i in (0..nb.n_pages()).rev() {
         let Some(page) = nb.nth_page(Some(i)) else { continue };
         if tab_of(&page).is_some() {
@@ -499,11 +495,11 @@ pub fn video_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
 
 /// Video tabs come back with their workspace (as
 /// video_tab_workspace_hidden())
-pub fn video_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+pub fn video_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     if ws.video_pages.is_empty() {
         return;
     }
-    let Some(nb) = app_notebook(app) else { return };
+    let Some(nb) = notebook.get() else { return };
     for root in widget_array(&ws.video_pages) {
         let Some(vt) = tab_of(&root) else { continue };
         nb.append_page(&root, Some(&vt.tab_label));
@@ -517,7 +513,7 @@ pub fn video_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 pub fn video_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let cur = app.current_ws.get();
     if cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize]) {
-        video_tab_workspace_hidden(app, ws);
+        video_tab_workspace_hidden(&app.notebook, ws);
     }
     widget_array_free(&ws.video_pages);
 }

@@ -14,7 +14,6 @@ use lookin::formats::parquet_meta::{
 use lookin::formats::parquet_pages::{parquet_column_read, parquet_format_value};
 use lookin::formats::parquet_view::{parquet_view_append_bytes, parquet_view_append_file};
 use lookin::preview::preview_doc::OwnedDoc;
-use std::ffi::{c_int, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "parquet",
@@ -42,47 +41,47 @@ const TRIPS: &str = "tests/fixtures/preview/trips.parquet";
 
 // Constants of formats/parquet_meta.rs
 const PARQUET_MAGIC: &[u8] = b"PAR1";
-const PARQUET_INT32: c_int = 1;
-const PARQUET_INT64: c_int = 2;
-const PARQUET_INT96: c_int = 3;
-const PARQUET_FLOAT: c_int = 4;
-const PARQUET_DOUBLE: c_int = 5;
-const PARQUET_BYTE_ARRAY: c_int = 6;
-const PARQUET_FIXED_LEN_BYTE_ARRAY: c_int = 7;
-const PARQUET_LOGICAL_STRING: c_int = 1;
-const PARQUET_LOGICAL_DECIMAL: c_int = 5;
-const PARQUET_LOGICAL_DATE: c_int = 6;
-const PARQUET_LOGICAL_TIME: c_int = 7;
-const PARQUET_LOGICAL_TIMESTAMP: c_int = 8;
-const PARQUET_LOGICAL_INTEGER: c_int = 10;
-const PARQUET_LOGICAL_UUID: c_int = 14;
-const PARQUET_LOGICAL_FLOAT16: c_int = 15;
-const PARQUET_MILLIS: c_int = 0;
-const PARQUET_MICROS: c_int = 1;
-const PARQUET_REQUIRED: c_int = 0;
-const PARQUET_OPTIONAL: c_int = 1;
-const PARQUET_REPEATED: c_int = 2;
-const PARQUET_CONVERTED_UTF8: c_int = 0;
-const PARQUET_CONVERTED_MAP: c_int = 1;
-const PARQUET_CONVERTED_TIMESTAMP_MILLIS: c_int = 9;
-const PARQUET_CONVERTED_INT_8: c_int = 15;
-const PARQUET_UNCOMPRESSED: c_int = 0;
-const PARQUET_SNAPPY: c_int = 1;
-const PARQUET_GZIP: c_int = 2;
-const PARQUET_BROTLI: c_int = 4;
-const PARQUET_LZ4: c_int = 5;
-const PARQUET_ZSTD: c_int = 6;
-const PARQUET_LZ4_RAW: c_int = 7;
-const PARQUET_PLAIN: c_int = 0;
-const PARQUET_RLE: c_int = 3;
-const PARQUET_RLE_DICTIONARY: c_int = 8;
-const PARQUET_BYTE_STREAM_SPLIT: c_int = 9;
-const PARQUET_PAGE_DATA: c_int = 0;
-const PARQUET_PAGE_DICTIONARY: c_int = 2;
-const PARQUET_PAGE_DATA_V2: c_int = 3;
+const PARQUET_INT32: i32 = 1;
+const PARQUET_INT64: i32 = 2;
+const PARQUET_INT96: i32 = 3;
+const PARQUET_FLOAT: i32 = 4;
+const PARQUET_DOUBLE: i32 = 5;
+const PARQUET_BYTE_ARRAY: i32 = 6;
+const PARQUET_FIXED_LEN_BYTE_ARRAY: i32 = 7;
+const PARQUET_LOGICAL_STRING: i32 = 1;
+const PARQUET_LOGICAL_DECIMAL: i32 = 5;
+const PARQUET_LOGICAL_DATE: i32 = 6;
+const PARQUET_LOGICAL_TIME: i32 = 7;
+const PARQUET_LOGICAL_TIMESTAMP: i32 = 8;
+const PARQUET_LOGICAL_INTEGER: i32 = 10;
+const PARQUET_LOGICAL_UUID: i32 = 14;
+const PARQUET_LOGICAL_FLOAT16: i32 = 15;
+const PARQUET_MILLIS: i32 = 0;
+const PARQUET_MICROS: i32 = 1;
+const PARQUET_REQUIRED: i32 = 0;
+const PARQUET_OPTIONAL: i32 = 1;
+const PARQUET_REPEATED: i32 = 2;
+const PARQUET_CONVERTED_UTF8: i32 = 0;
+const PARQUET_CONVERTED_MAP: i32 = 1;
+const PARQUET_CONVERTED_TIMESTAMP_MILLIS: i32 = 9;
+const PARQUET_CONVERTED_INT_8: i32 = 15;
+const PARQUET_UNCOMPRESSED: i32 = 0;
+const PARQUET_SNAPPY: i32 = 1;
+const PARQUET_GZIP: i32 = 2;
+const PARQUET_BROTLI: i32 = 4;
+const PARQUET_LZ4: i32 = 5;
+const PARQUET_ZSTD: i32 = 6;
+const PARQUET_LZ4_RAW: i32 = 7;
+const PARQUET_PLAIN: i32 = 0;
+const PARQUET_RLE: i32 = 3;
+const PARQUET_RLE_DICTIONARY: i32 = 8;
+const PARQUET_BYTE_STREAM_SPLIT: i32 = 9;
+const PARQUET_PAGE_DATA: i32 = 0;
+const PARQUET_PAGE_DICTIONARY: i32 = 2;
+const PARQUET_PAGE_DATA_V2: i32 = 3;
 
 /// A node of a physical type, every other field zero
-fn node_of(kind: c_int) -> ParquetNode {
+fn node_of(kind: i32) -> ParquetNode {
     ParquetNode { kind, ..Default::default() }
 }
 
@@ -248,7 +247,7 @@ fn meta() {
     assert!(chunk(meta.group(0), 1).encodings & (1u32 << PARQUET_RLE_DICTIONARY) != 0);
     assert_eq!(m.keys.len(), 2);
 
-    assert_eq!(parquet_meta_parse(b"\x15\x04").err().as_deref(), Some(&b"invalid Parquet footer"[..]));
+    assert_eq!(parquet_meta_parse(b"\x15\x04").err().unwrap().message(), "invalid Parquet footer");
     assert!(meta_parse(&[]).is_none());
 }
 
@@ -277,7 +276,7 @@ fn page_header() {
 
 struct TW {
     b: Vec<u8>,
-    last: [c_int; 16],
+    last: [i32; 16],
     level: usize,
 }
 
@@ -303,7 +302,7 @@ impl TW {
     }
 
     /// Field header: short form (id delta in the high nibble)
-    fn field(&mut self, id: c_int, kind: c_int) {
+    fn field(&mut self, id: i32, kind: i32) {
         self.byte((((id - self.last[self.level]) << 4) | kind) as u8);
         self.last[self.level] = id;
     }
@@ -318,21 +317,21 @@ impl TW {
         self.level -= 1;
     }
 
-    fn string(&mut self, id: c_int, s: &str) {
+    fn string(&mut self, id: i32, s: &str) {
         self.field(id, 8);
         self.varint(s.len() as u64);
         self.b.extend_from_slice(s.as_bytes());
     }
 
-    fn i32(&mut self, id: c_int, v: c_int) {
+    fn i32(&mut self, id: i32, v: i32) {
         self.field(id, 5);
         self.int(v as i64);
     }
 
-    fn list(&mut self, id: c_int, n: u32, elem: c_int) {
+    fn list(&mut self, id: i32, n: u32, elem: i32) {
         self.field(id, 9);
         if n < 15 {
-            self.byte(((n << 4) as c_int | elem) as u8);
+            self.byte(((n << 4) as i32 | elem) as u8);
         } else {
             self.byte((0xF0 | elem) as u8);
             self.varint(n as u64);
@@ -340,7 +339,7 @@ impl TW {
     }
 
     /// A SchemaElement: type -1 for a group, converted -1 for none
-    fn node(&mut self, name: &str, kind: c_int, repetition: c_int, children: c_int, converted: c_int) {
+    fn node(&mut self, name: &str, kind: i32, repetition: i32, children: i32, converted: i32) {
         self.begin();
         if kind >= 0 {
             self.i32(1, kind);
@@ -356,7 +355,7 @@ impl TW {
         self.end();
     }
 
-    fn chunk(&mut self, codec: c_int) {
+    fn chunk(&mut self, codec: i32) {
         self.begin();
         self.field(3, 12);
         self.begin();
@@ -507,8 +506,8 @@ fn meta_limits() {
     assert!(w.parse().is_none());
 }
 
-fn name(p: &CStr) -> &str {
-    p.to_str().unwrap()
+fn name(p: &str) -> &str {
+    p
 }
 
 fn page_header_v2() {
@@ -605,7 +604,7 @@ fn codecs_and_encodings() {
     }
 }
 
-fn decomp(codec: c_int, input: &[u8], out: &mut [u8], out_len: usize, error: Option<&mut Option<Error>>) -> bool {
+fn decomp(codec: i32, input: &[u8], out: &mut [u8], out_len: usize, error: Option<&mut Option<Error>>) -> bool {
     assert!(out_len <= out.len());
     match parquet_decompress(codec, input, &mut out[..out_len]) {
         Ok(()) => true,

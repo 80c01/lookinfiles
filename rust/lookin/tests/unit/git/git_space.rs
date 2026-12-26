@@ -17,7 +17,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn base(e: &GitSpaceEntry) -> &str {
-    e.path.to_str().unwrap().rsplit('/').next().unwrap()
+    std::str::from_utf8(&e.path).unwrap().rsplit('/').next().unwrap()
 }
 
 /// Entry i of a list of GitSpaceEntry

@@ -7,19 +7,17 @@ use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::vfs_exec_output;
 use crate::git::git_state::{git_state_make, GitState};
 use crate::git::git_utils::{canonical, git_parse_porcelain, GitBranchInfo};
-use crate::glib::{self, cstring};
+use crate::git::git_utils::{CheckoutError, FileTracking};
+use crate::glib::{self};
 use gtk4::gio;
 use gtk4::glib as glib_rs;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint};
 
 // GitFileKind
-const FILE_TRACKED: c_int = 0;
-const FILE_UNTRACKED: c_int = 1;
 /// Repositories directly below a folder in none, scanned at most (as
 /// scan_git_statuses() looks at them)
-const CHILD_REPOS_MAX: c_uint = 50;
+const CHILD_REPOS_MAX: u32 = 50;
 
 const STATUS_COMMAND: &[u8] = b"git rev-parse --show-prefix 2>/dev/null || exit 3; printf '\\0'; git status --porcelain=v1 -z --branch --untracked-files=all 2>/dev/null; exit 0";
 const CHILDREN_COMMAND: &[u8] = b"for d in */.git; do [ -e \"$d\" ] && printf '%s\\0' \"${d%/.git}\"; done; exit 0";
@@ -33,12 +31,12 @@ fn exec(
     dir: &[u8],
     command: &[u8],
     cancel: Option<&gio::Cancellable>,
-) -> Result<(glib_rs::Bytes, c_int), glib_rs::Error> {
+) -> Result<(glib_rs::Bytes, i32), glib_rs::Error> {
     vfs_exec_output(dir, command, cancel)
 }
 
 /// exec() without the error
-fn run(dir: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<(glib_rs::Bytes, c_int)> {
+fn run(dir: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<(glib_rs::Bytes, i32)> {
     exec(dir, command, cancel).ok()
 }
 
@@ -89,7 +87,11 @@ pub fn git_remote_parse_branches(data: &[u8]) -> Vec<GitBranchInfo> {
         if name.is_empty() || (remote && name.ends_with(b"/HEAD")) {
             continue;
         }
-        out.push(GitBranchInfo { name: cstring(name), is_head: line.first() == Some(&b'*'), is_remote: remote });
+        out.push(GitBranchInfo {
+            name: crate::glib::lossy(name),
+            is_head: line.first() == Some(&b'*'),
+            is_remote: remote,
+        });
     }
     // Local ones first, then by name (stable, as g_ptr_array_sort())
     out.sort_by(|x, y| x.is_remote.cmp(&y.is_remote).then_with(|| x.name.cmp(&y.name)));
@@ -105,7 +107,7 @@ pub fn git_remote_list_branches(dir: &[u8], cancel: Option<&gio::Cancellable>) -
 
 /// Check out branch (a remote one, "origin/x": the local x, made to track
 /// it when new) in the repository dir is in; the error message if it fails
-pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), Vec<u8>> {
+pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), CheckoutError> {
     let b = glib::until_nul(branch);
     // "origin/x": the local x (git makes it track origin/x when it is new)
     let slash = b.iter().position(|&c| c == b'/');
@@ -121,14 +123,14 @@ pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), Vec<u8>> {
         [&b"git checkout "[..], &q_local, b" 2>&1"].concat()
     };
     match exec(dir, &cmd, None) {
-        Err(e) => Err(e.message().as_bytes().to_vec()),
+        Err(e) => Err(CheckoutError::Git(e.message().to_owned())),
         Ok((_, 0)) => Ok(()),
         Ok((out, _)) => {
             let text = glib::make_valid(&out);
             let text = glib::strip(&text);
             // git's last word (error: ...)
             let last = text.iter().rposition(|&c| c == b'\n').map_or(text, |i| &text[i + 1..]);
-            Err(last.to_vec())
+            Err(CheckoutError::Git(glib::lossy(last)))
         }
     }
 }
@@ -171,10 +173,10 @@ pub fn git_remote_scan(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<
 
 /// The paths of the repositories named in CHILDREN_COMMAND output (NUL
 /// separated names below dir), max at most
-pub fn git_remote_parse_children(dir: &[u8], data: &[u8], max: c_uint) -> Vec<Vec<u8>> {
+pub fn git_remote_parse_children(dir: &[u8], data: &[u8], max: u32) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let mut p = 0;
-    while p < data.len() && (out.len() as c_uint) < max {
+    while p < data.len() && (out.len() as u32) < max {
         let Some(nul) = data[p..].iter().position(|&c| c == 0).map(|i| p + i) else { break };
         let name = &data[p..nul];
         if !name.is_empty() && !name.contains(&b'/') {
@@ -198,9 +200,9 @@ pub fn git_remote_top(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<V
 
 /// The files of FILES_COMMAND output, each once, to func with its
 /// GitFileKind until it returns false; true when all were seen
-pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
+pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], FileTracking) -> bool) -> bool {
     let mut seen: HashSet<&[u8]> = HashSet::new();
-    let mut kind = FILE_TRACKED;
+    let mut kind = FileTracking::Tracked;
     let (mut go_on, mut split) = (true, false);
     let mut p = 0;
     while go_on && p < data.len() {
@@ -208,7 +210,7 @@ pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], c_int) ->
         let rel = &data[p..nul];
         p = nul + 1;
         if rel == b"\x01" {
-            kind = FILE_UNTRACKED;
+            kind = FileTracking::Untracked;
             split = true;
         } else if !rel.is_empty() && seen.insert(rel) {
             go_on = func(rel, kind);
@@ -221,7 +223,7 @@ pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], c_int) ->
 /// git_remote_parse_files() gives them; false when they cannot be listed
 pub fn git_remote_list_files_by_kind(
     top: &[u8],
-    func: &mut dyn FnMut(&[u8], c_int) -> bool,
+    func: &mut dyn FnMut(&[u8], FileTracking) -> bool,
     cancel: Option<&gio::Cancellable>,
 ) -> bool {
     let Some((out, status)) = run(top, FILES_COMMAND, cancel) else { return false };

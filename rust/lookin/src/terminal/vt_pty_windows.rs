@@ -2,6 +2,7 @@
 //! read by a thread and handed to the main thread by an idle.
 
 use super::*;
+use crate::glib::Gboolean;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -279,7 +280,9 @@ pub unsafe fn spawn(
     CloseHandle(in_read);
     CloseHandle(out_write);
     if hr < 0 {
-        let format = tr("Cannot create a pseudo console (error 0x%08lx; Windows 10 1809 or later needed)");
+        let format = glib::cstring(
+            tr("Cannot create a pseudo console (error 0x%08lx; Windows 10 1809 or later needed)").as_bytes(),
+        );
         let message = glib::g_strdup_printf(format.as_ptr(), hr as u32 as std::ffi::c_ulong);
         g_set_error_literal(error, g_spawn_error_quark(), SPAWN_ERROR_FAILED, message);
         glib::g_free(message.cast());

@@ -51,8 +51,8 @@ impl SftpStat {
     }
 }
 
-fn io_error(kind: IOErrorEnum, message: &CStr) -> Error {
-    Error::new(kind, &message.to_string_lossy())
+fn io_error(kind: IOErrorEnum, message: &str) -> Error {
+    Error::new(kind, message)
 }
 
 fn bad_reply() -> Error {

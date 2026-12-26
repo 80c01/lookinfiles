@@ -16,9 +16,6 @@ use crate::theme::theme_store::{
     theme_store_load_choice, theme_store_load_fonts, theme_store_user_dir, FontChoice,
 };
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
-
-type Gboolean = gtk4::glib::ffi::gboolean;
 
 use crate::theme::theme_store::THEME_DEFAULT_NAME;
 
@@ -29,18 +26,18 @@ const DATA: &str = include_str!("theme.css");
 /// palette's current values by theme_reload()
 struct Sheet {
     provider: gtk4::CssProvider,
-    source: CString,
+    source: String,
 }
 
 thread_local! {
     static SHEETS: RefCell<Vec<Sheet>> = const { RefCell::new(Vec::new()) };
     /// The CSS of the file-type icon colours, made once
-    static FILE_ICONS: RefCell<Option<CString>> = const { RefCell::new(None) };
+    static FILE_ICONS: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// The palette's colours defined, then the source with its font roles expanded
 fn sheet_load(sheet: &Sheet) {
-    let css = [palette_css_defines(), fonts_expand(sheet.source.to_bytes())].concat();
+    let css = [palette_css_defines(), fonts_expand(sheet.source.as_bytes())].concat();
     sheet.provider.load_from_string(&String::from_utf8_lossy(crate::glib::until_nul(&css)));
 }
 
@@ -49,7 +46,7 @@ fn sheet_load(sheet: &Sheet) {
 /// so a module sheet added before apply_panel_borders() would lose to it
 const BASE_PRIORITY: u32 = gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION - 1;
 
-fn add_sheet(css: &CStr, priority: u32) {
+fn add_sheet(css: &str, priority: u32) {
     let Some(display) = gtk4::gdk::Display::default() else { return };
     let sheet = Sheet { provider: gtk4::CssProvider::new(), source: css.to_owned() };
     sheet_load(&sheet);
@@ -60,7 +57,7 @@ fn add_sheet(css: &CStr, priority: u32) {
 /// Add a stylesheet for the display, with the palette's named colours
 /// defined; it wins over the global stylesheet, even when added before it.
 /// css is copied: it is reloaded by theme_reload().
-pub fn theme_add_css_str(css: &CStr) {
+pub fn theme_add_css_str(css: &str) {
     add_sheet(css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
 }
 
@@ -76,8 +73,8 @@ pub extern "C" fn theme_reload() {
 
 /// At startup, before any widget: set the palette and fonts to the theme
 /// remembered in theme.ini (the default theme if it is missing or invalid;
-/// problems are reported on stderr). Returns TRUE for a dark theme.
-pub extern "C" fn theme_apply_saved() -> Gboolean {
+/// problems are reported on stderr). Returns true for a dark theme.
+pub fn theme_apply_saved() -> bool {
     let dir = theme_store_user_dir();
     let choice_path = theme_store_choice_path();
     let mut errors = Vec::new();
@@ -90,7 +87,7 @@ pub extern "C" fn theme_apply_saved() -> Gboolean {
         Ok(dark) => dark,
         Err(error) => {
             printerr(&[&b"[ Theme \""[..], &name, b"\" not applied: ", error.message().as_bytes(), b" ]\n"].concat());
-            theme_store_apply(&themes, THEME_DEFAULT_NAME.to_bytes()).unwrap_or(true)
+            theme_store_apply(&themes, THEME_DEFAULT_NAME.as_bytes()).unwrap_or(true)
         }
     };
     // The user's fonts over the theme's; zoom measured from the theme
@@ -99,8 +96,8 @@ pub extern "C" fn theme_apply_saved() -> Gboolean {
     theme_store_load_fonts(Some(&choice_path), &mut fonts);
     theme_store_apply_fonts(&fonts);
     let icons = theme_store_icon_set();
-    icon_sets_use(icons.as_ref().map(|s| s.to_bytes()));
-    dark as Gboolean
+    icon_sets_use(icons.as_ref().map(|s| s.as_bytes()));
+    dark
 }
 
 /// g_printerr() of a text
@@ -112,8 +109,7 @@ fn printerr(text: &[u8]) {
 /// theme_add_css_str() win over it, whenever they are added
 pub extern "C" fn apply_panel_borders() {
     {
-        let data = CString::new(DATA).unwrap_or_default();
-        add_sheet(&data, BASE_PRIORITY);
+        add_sheet(DATA, BASE_PRIORITY);
         // File-type icons (icons.rs): image.ft-<colour> takes the role
         // icon_<colour>, on selected rows too, as in VS Code. Kept for reloads.
         let file_icons = FILE_ICONS.with(|f| {
@@ -123,7 +119,7 @@ pub extern "C" fn apply_panel_borders() {
                     for c in FILE_TYPE_ICON_COLORS {
                         css.push_str(&format!("image.file-type-icon.ft-{c} {{ color: @icon_{c}; }}\n"));
                     }
-                    CString::new(css).unwrap_or_default()
+                    css
                 })
                 .clone()
         });

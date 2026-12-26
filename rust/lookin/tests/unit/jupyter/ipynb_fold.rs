@@ -31,9 +31,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // Of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{
-    IPYNB_CELL_MARKDOWN, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN, IPYNB_FLAG_SOURCE_HIDDEN,
-};
+use lookin::jupyter::ipynb_doc::{CellFlag, CellKind};
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -64,7 +62,7 @@ fn fold_tab() -> (Rc<IpynbTab>, Window) {
     let (t, win) = tab(Some(DOC));
     for i in 0..t.views.len() {
         let (cell, head) = (cell_of(&t, i), head_of(&t, i));
-        let markdown = t.doc.borrow().cell_type(i) == IPYNB_CELL_MARKDOWN;
+        let markdown = t.doc.borrow().cell_type(i) == CellKind::Markdown;
         if markdown {
             ipynb_fold_add_heading(&t, i, &head, &cell);
         } else {
@@ -106,7 +104,7 @@ fn assert_shown(t: &IpynbTab, expected: &str) {
     assert_eq!(shown(t), expected);
 }
 
-fn flag(t: &IpynbTab, i: u32, f: i32) -> bool {
+fn flag(t: &IpynbTab, i: u32, f: CellFlag) -> bool {
     t.doc.borrow().cell_flag(i, f)
 }
 
@@ -130,8 +128,8 @@ fn sections() {
     click(&arrow);
     assert_calls("status(Modified,0) focus(0,0)");
     assert_shown(&t, "100011");
-    assert!(flag(&t, 0, IPYNB_FLAG_HEADING_COLLAPSED));
-    assert!(t.dirty.get() != 0);
+    assert!(flag(&t, 0, CellFlag::HeadingCollapsed));
+    assert!(t.dirty.get());
     assert_eq!(arrow_icon(&arrow), "pan-end-symbolic");
     assert_eq!(tooltip(&arrow).as_deref(), Some("Unfold Section (Tab)"));
     assert!(visible(&note));
@@ -172,7 +170,7 @@ fn sections() {
     assert_calls("status(Modified,0) focus(0,0)");
     ipynb_fold_cycle_all(&t);
     assert_shown(&t, "111111");
-    assert!(!flag(&t, 4, IPYNB_FLAG_HEADING_COLLAPSED));
+    assert!(!flag(&t, 4, CellFlag::HeadingCollapsed));
     take_calls();
     done(&t, &win);
 }
@@ -208,7 +206,7 @@ fn source() {
     assert!(view.has_focus());
     click(&arrow);
     assert_calls("focus(1,0) status(Modified,0) info"); // the note focused: the cell count shown again
-    assert!(flag(&t, 1, IPYNB_FLAG_SOURCE_HIDDEN));
+    assert!(flag(&t, 1, CellFlag::SourceHidden));
     assert!(!visible(&view));
     assert!(ipynb_fold_source_note(&t, 1).is_some_and(|n| same(&n, &note)));
     assert!(note.has_focus());
@@ -235,7 +233,7 @@ fn source() {
     assert!(!visible(&note));
     assert!(view.has_focus());
     // Folded by the notebook (as read): shown folded once refreshed
-    t.doc.borrow_mut().set_cell_flag(3, IPYNB_FLAG_SOURCE_HIDDEN, true);
+    t.doc.borrow_mut().set_cell_flag(3, CellFlag::SourceHidden, true);
     ipynb_fold_refresh_source(&t, 3);
     assert!(ipynb_fold_source_note(&t, 3).is_some());
     assert!(ipynb_fold_source_note(&t, 0).is_none()); // a heading
@@ -263,7 +261,7 @@ fn outputs() {
     // Folded by its head
     click(&head);
     assert_calls("status(Modified,0)");
-    assert!(flag(&t, 1, IPYNB_FLAG_OUTPUTS_HIDDEN));
+    assert!(flag(&t, 1, CellFlag::OutputsHidden));
     assert!(!visible(outputs_of(&t, 1)));
     assert!(visible(&note));
     assert_eq!(label_text(&note), "2 outputs hidden");
@@ -282,7 +280,7 @@ fn outputs() {
     let head3 = find_class(parent(outputs_of(&t, 3)), "ipynb-out-head");
     let prompt3 = child(head3.child().unwrap(), 1);
     assert_eq!(label_text(&prompt3), "Out:");
-    t.doc.borrow_mut().set_execution_count(3, 0);
+    t.doc.borrow_mut().set_execution_count(3, Some(0));
     ipynb_fold_refresh_outputs(&t, 3, 2);
     assert_eq!(label_text(&prompt3), "Out [0]:");
     take_calls();

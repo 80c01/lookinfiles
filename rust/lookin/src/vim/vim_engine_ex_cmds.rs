@@ -8,22 +8,25 @@ use super::vim_engine_ex::{ex_global, ex_substitute, highlight_search, parse_cou
 use super::vim_engine_map::ex_map;
 use super::vim_engine_ops::{align_lines, delete_lines, join_lines, put_lines, shift_lines};
 use super::vim_engine_shell::{dirname, ex_filter, path_bytes, path_is_absolute, path_of, run_shell, write_to_command};
+use super::vim_error::VimError;
 use super::vim_ex::{parse as ex_parse, Cmd};
 use super::vim_keys::{ctrl, to_display};
 use super::vim_motion::{clamp_normal, line_end};
 use super::vim_text::{find_prev_char, get_char, next, push_char};
 use crate::glib::{ascii_casecmp, ascii_strtoll, atoi, strip, until_nul};
+use crate::vim::vim_engine::RegOp;
+use crate::vim::vim_engine::RegType;
+use crate::vim::vim_engine::VimMode;
 use crate::vim::vim_text::push_n;
 use crate::vim_cat;
 use std::cmp::Ordering;
-use std::ffi::c_int;
 
 fn feed_one(e: &VimEngine, key: u32) {
     feed_internal(e, &utf8(key));
 }
 
 /// "[x] [count]" arguments of :d and :y
-fn reg_and_count(args: &[u8]) -> (u32, c_int) {
+fn reg_and_count(args: &[u8]) -> (u32, i32) {
     let mut p = 0;
     while p < args.len() && args[p] == b' ' {
         p += 1;
@@ -36,15 +39,15 @@ fn reg_and_count(args: &[u8]) -> (u32, c_int) {
     (reg, parse_count(&args[p..]))
 }
 
-fn target_line(e: &VimEngine, args: &[u8]) -> Result<c_int, Vec<u8>> {
+fn target_line(e: &VimEngine, args: &[u8]) -> Result<i32, VimError> {
     let t = ex_parse(args)?;
     if t.naddr == 0 {
-        return Err(b"E14: Invalid address".to_vec());
+        return Err("E14: Invalid address".into());
     }
     resolve_range(e, &t).map(|(_, l2)| l2)
 }
 
-fn lines_with_newline(e: &VimEngine, l1: c_int, l2: c_int) -> Vec<u8> {
+fn lines_with_newline(e: &VimEngine, l1: i32, l2: i32) -> Vec<u8> {
     let mut s = Vec::new();
     for l in l1..=l2 {
         s.extend_from_slice(&line_text(e, l));
@@ -71,7 +74,7 @@ fn compare_lines(x: &[u8], y: &[u8], flags: &[u8]) -> Ordering {
     x.cmp(y)
 }
 
-fn ex_sort(e: &VimEngine, l1: c_int, l2: c_int, reverse: bool, flags: &[u8]) {
+fn ex_sort(e: &VimEngine, l1: i32, l2: i32, reverse: bool, flags: &[u8]) {
     let mut lines: Vec<Vec<u8>> = (l1..=l2).map(|l| line_text(e, l)).collect();
     lines.sort_by(|a, b| compare_lines(a, b, flags));
     let unique = flags.contains(&b'u');
@@ -103,13 +106,13 @@ fn ex_sort(e: &VimEngine, l1: c_int, l2: c_int, reverse: bool, flags: &[u8]) {
     set_cursor_line(e, l1, true);
 }
 
-fn ex_retab(e: &VimEngine, l1: c_int, l2: c_int, args: &[u8]) {
+fn ex_retab(e: &VimEngine, l1: i32, l2: i32, args: &[u8]) {
     let old_ts = e.opt.get().tabstop;
     let mut new_ts = parse_count(args);
     if new_ts <= 0 {
         new_ts = old_ts;
     }
-    let et = e.opt.get().expandtab != 0;
+    let et = e.opt.get().expandtab;
     for l in l1..=l2 {
         let text = line_text(e, l);
         if !text.contains(&b'\t') && et {
@@ -192,9 +195,9 @@ fn ex_registers(e: &VimEngine, filter: &[u8]) {
             continue;
         }
         let shown = display_text(&text, 70);
-        let t = if ty == REG_LINE {
+        let t = if ty == RegType::Line {
             b'l'
-        } else if ty == REG_BLOCK {
+        } else if ty == RegType::Block {
             b'b'
         } else {
             b'c'
@@ -218,7 +221,7 @@ fn ex_marks(e: &VimEngine) {
 
 fn ex_jumps(e: &VimEngine) {
     let mut out = b" jump line  col text".to_vec();
-    let n = e.jumps.borrow().len() as c_int;
+    let n = e.jumps.borrow().len() as i32;
     for i in (n - 20).max(0)..n {
         let m = e.jumps.borrow()[i as usize].clone();
         let it = mark_iter(e, &m);
@@ -232,77 +235,58 @@ fn ex_jumps(e: &VimEngine) {
 
 // :set
 
-#[derive(PartialEq)]
-enum OptKind {
-    Bool,
-    Int,
-    Clipboard,
-}
-
-#[derive(PartialEq, Clone, Copy)]
-enum Field {
-    IgnoreCase,
-    SmartCase,
-    HlSearch,
-    IncSearch,
-    WrapScan,
-    ExpandTab,
-    AutoIndent,
-    AutoRead,
-    FixEol,
-    ShiftWidth,
-    TabStop,
-    SoftTabStop,
-    TextWidth,
-    ScrollOff,
-    TimeoutLen,
-    UnnamedPlus,
+/// An option of `:set`: where its value is
+#[derive(Clone, Copy)]
+enum OptField {
+    Bool(fn(&mut VimOptions) -> &mut bool),
+    Int(fn(&mut VimOptions) -> &mut i32),
+    /// clipboard: whether it is unnamedplus
+    Clipboard(fn(&mut VimOptions) -> &mut bool),
 }
 
 struct OptDef {
     name: &'static [u8],
     abbr: &'static [u8],
-    kind: OptKind,
-    field: Field,
+    field: OptField,
 }
 
 const OPTIONS: &[OptDef] = &[
-    OptDef { name: b"ignorecase", abbr: b"ic", kind: OptKind::Bool, field: Field::IgnoreCase },
-    OptDef { name: b"smartcase", abbr: b"scs", kind: OptKind::Bool, field: Field::SmartCase },
-    OptDef { name: b"hlsearch", abbr: b"hls", kind: OptKind::Bool, field: Field::HlSearch },
-    OptDef { name: b"incsearch", abbr: b"is", kind: OptKind::Bool, field: Field::IncSearch },
-    OptDef { name: b"wrapscan", abbr: b"ws", kind: OptKind::Bool, field: Field::WrapScan },
-    OptDef { name: b"expandtab", abbr: b"et", kind: OptKind::Bool, field: Field::ExpandTab },
-    OptDef { name: b"autoindent", abbr: b"ai", kind: OptKind::Bool, field: Field::AutoIndent },
-    OptDef { name: b"autoread", abbr: b"ar", kind: OptKind::Bool, field: Field::AutoRead },
-    OptDef { name: b"fixendofline", abbr: b"fixeol", kind: OptKind::Bool, field: Field::FixEol },
-    OptDef { name: b"shiftwidth", abbr: b"sw", kind: OptKind::Int, field: Field::ShiftWidth },
-    OptDef { name: b"tabstop", abbr: b"ts", kind: OptKind::Int, field: Field::TabStop },
-    OptDef { name: b"softtabstop", abbr: b"sts", kind: OptKind::Int, field: Field::SoftTabStop },
-    OptDef { name: b"textwidth", abbr: b"tw", kind: OptKind::Int, field: Field::TextWidth },
-    OptDef { name: b"scrolloff", abbr: b"so", kind: OptKind::Int, field: Field::ScrollOff },
-    OptDef { name: b"timeoutlen", abbr: b"tm", kind: OptKind::Int, field: Field::TimeoutLen },
-    OptDef { name: b"clipboard", abbr: b"cb", kind: OptKind::Clipboard, field: Field::UnnamedPlus },
+    OptDef { name: b"ignorecase", abbr: b"ic", field: OptField::Bool(|o| &mut o.ignorecase) },
+    OptDef { name: b"smartcase", abbr: b"scs", field: OptField::Bool(|o| &mut o.smartcase) },
+    OptDef { name: b"hlsearch", abbr: b"hls", field: OptField::Bool(|o| &mut o.hlsearch) },
+    OptDef { name: b"incsearch", abbr: b"is", field: OptField::Bool(|o| &mut o.incsearch) },
+    OptDef { name: b"wrapscan", abbr: b"ws", field: OptField::Bool(|o| &mut o.wrapscan) },
+    OptDef { name: b"expandtab", abbr: b"et", field: OptField::Bool(|o| &mut o.expandtab) },
+    OptDef { name: b"autoindent", abbr: b"ai", field: OptField::Bool(|o| &mut o.autoindent) },
+    OptDef { name: b"autoread", abbr: b"ar", field: OptField::Bool(|o| &mut o.autoread) },
+    OptDef { name: b"fixendofline", abbr: b"fixeol", field: OptField::Bool(|o| &mut o.fixendofline) },
+    OptDef { name: b"shiftwidth", abbr: b"sw", field: OptField::Int(|o| &mut o.shiftwidth) },
+    OptDef { name: b"tabstop", abbr: b"ts", field: OptField::Int(|o| &mut o.tabstop) },
+    OptDef { name: b"softtabstop", abbr: b"sts", field: OptField::Int(|o| &mut o.softtabstop) },
+    OptDef { name: b"textwidth", abbr: b"tw", field: OptField::Int(|o| &mut o.textwidth) },
+    OptDef { name: b"scrolloff", abbr: b"so", field: OptField::Int(|o| &mut o.scrolloff) },
+    OptDef { name: b"timeoutlen", abbr: b"tm", field: OptField::Int(|o| &mut o.timeoutlen) },
+    OptDef { name: b"clipboard", abbr: b"cb", field: OptField::Clipboard(|o| &mut o.unnamedplus) },
 ];
 
-fn field(o: &mut VimOptions, f: Field) -> &mut c_int {
-    match f {
-        Field::IgnoreCase => &mut o.ignorecase,
-        Field::SmartCase => &mut o.smartcase,
-        Field::HlSearch => &mut o.hlsearch,
-        Field::IncSearch => &mut o.incsearch,
-        Field::WrapScan => &mut o.wrapscan,
-        Field::ExpandTab => &mut o.expandtab,
-        Field::AutoIndent => &mut o.autoindent,
-        Field::AutoRead => &mut o.autoread,
-        Field::FixEol => &mut o.fixendofline,
-        Field::ShiftWidth => &mut o.shiftwidth,
-        Field::TabStop => &mut o.tabstop,
-        Field::SoftTabStop => &mut o.softtabstop,
-        Field::TextWidth => &mut o.textwidth,
-        Field::ScrollOff => &mut o.scrolloff,
-        Field::TimeoutLen => &mut o.timeoutlen,
-        Field::UnnamedPlus => &mut o.unnamedplus,
+impl OptDef {
+    fn is_bool(&self) -> bool {
+        matches!(self.field, OptField::Bool(_))
+    }
+}
+
+/// The new value of a number option: `:set name=v`, `+=`, `-=`, `^=`
+fn int_value(o: &OptDef, old: i32, op: u8, v: i32) -> i32 {
+    let v = match op {
+        b'+' => old.wrapping_add(v),
+        b'-' => old.wrapping_sub(v),
+        b'^' => old.wrapping_mul(v),
+        _ => v,
+    };
+    match o.name {
+        b"softtabstop" => v.max(-1),
+        b"tabstop" if v <= 0 => 8,
+        _ => v.max(0),
     }
 }
 
@@ -311,11 +295,11 @@ fn find_option(name: &[u8]) -> Option<&'static OptDef> {
 }
 
 fn option_value(e: &VimEngine, o: &OptDef) -> Vec<u8> {
-    let v = *field(&mut e.opt.get(), o.field);
-    match o.kind {
-        OptKind::Bool => vim_cat!(if v != 0 { b"".as_slice() } else { b"no" }, o.name),
-        OptKind::Int => vim_cat!(o.name, b"=", v.to_string()),
-        OptKind::Clipboard => vim_cat!(b"clipboard=", if v != 0 { b"unnamedplus".as_slice() } else { b"" }),
+    let opts = &mut e.opt.get();
+    match o.field {
+        OptField::Bool(f) => vim_cat!(if *f(opts) { b"".as_slice() } else { b"no" }, o.name),
+        OptField::Int(f) => vim_cat!(o.name, b"=", f(opts).to_string()),
+        OptField::Clipboard(f) => vim_cat!(b"clipboard=", if *f(opts) { b"unnamedplus".as_slice() } else { b"" }),
     }
 }
 
@@ -359,11 +343,11 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
         let (mut neg, mut inv) = (false, false);
         let mut o = find_option(&name);
         if o.is_none() && name.starts_with(b"no") {
-            o = find_option(&name[2..]).filter(|o| o.kind == OptKind::Bool);
+            o = find_option(&name[2..]).filter(|o| o.is_bool());
             neg = o.is_some();
         }
         if o.is_none() && name.starts_with(b"inv") {
-            o = find_option(&name[3..]).filter(|o| o.kind == OptKind::Bool);
+            o = find_option(&name[3..]).filter(|o| o.is_bool());
             inv = o.is_some();
         }
         let Some(o) = o else {
@@ -372,7 +356,7 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
             let (handled, err) = r.unwrap_or((false, None));
             if !handled {
                 match err {
-                    Some(err) => message(e, true, &err),
+                    Some(err) => message(e, true, err.message().as_bytes()),
                     None => message(e, true, &vim_cat!(b"E518: Unknown option: ", w)),
                 }
                 break;
@@ -385,39 +369,36 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
             continue;
         };
         let mut opts = e.opt.get();
-        let f = field(&mut opts, o.field);
-        if query || (o.kind != OptKind::Bool && value.is_none()) {
+        let shows = query || (!o.is_bool() && value.is_none());
+        if shows {
             if !shown.is_empty() {
                 shown.extend_from_slice(b"  ");
             }
             shown.extend_from_slice(&option_value(e, o));
-        } else if o.kind == OptKind::Bool {
-            *f = (if toggle || inv { *f == 0 } else { !neg }) as c_int;
-        } else if o.kind == OptKind::Int {
-            let v = atoi(value.as_deref().unwrap_or_default());
-            *f = match op {
-                b'+' => (*f).wrapping_add(v),
-                b'-' => (*f).wrapping_sub(v),
-                b'^' => (*f).wrapping_mul(v),
-                _ => v,
-            };
-            if *f < 0 && o.field != Field::SoftTabStop {
-                *f = 0;
-            }
-            if *f < -1 {
-                *f = -1;
-            }
-            if o.field == Field::TabStop && *f <= 0 {
-                *f = 8;
-            }
-        } else {
-            *f = value.as_deref().is_some_and(|v| v.windows(7).any(|x| x == b"unnamed")) as c_int;
         }
-        let value = *field(&mut opts, o.field);
+        // The next files take the value too
+        let mut next = e.shared.options.get();
+        match o.field {
+            OptField::Bool(f) | OptField::Clipboard(f) => {
+                let old = *f(&mut opts);
+                let new = match &value {
+                    _ if shows => old,
+                    Some(v) if !o.is_bool() => v.windows(7).any(|x| x == b"unnamed"),
+                    _ if toggle || inv => !old,
+                    _ => !neg,
+                };
+                *f(&mut opts) = new;
+                *f(&mut next) = new;
+            }
+            OptField::Int(f) => {
+                let old = *f(&mut opts);
+                let new = if shows { old } else { int_value(o, old, op, atoi(value.as_deref().unwrap_or_default())) };
+                *f(&mut opts) = new;
+                *f(&mut next) = new;
+            }
+        }
         e.opt.set(opts);
         if !local {
-            let mut next = e.shared.options.get();
-            *field(&mut next, o.field) = value;
             e.shared.options.set(next);
         }
         if !query {
@@ -427,11 +408,11 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
     if !shown.is_empty() {
         message(e, false, &vim_cat!(b"  ", shown));
     }
-    e.hl_active.set(e.hl_active.get() && e.opt.get().hlsearch != 0);
+    e.hl_active.set(e.hl_active.get() && e.opt.get().hlsearch);
     highlight_search(e);
 }
 
-fn ex_normal(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
+fn ex_normal(e: &VimEngine, c: &Cmd, l1: i32, l2: i32) {
     let keys = c.args.clone();
     if keys.is_empty() {
         return;
@@ -458,7 +439,7 @@ fn ex_normal(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
     }
 }
 
-fn ex_read(e: &VimEngine, c: &Cmd, l2: c_int) {
+fn ex_read(e: &VimEngine, c: &Cmd, l2: i32) {
     let mut is_cmd = c.bang;
     let mut arg: &[u8] = &c.args;
     let skip_blank = |a: &[u8]| -> usize { a.iter().position(|&x| x != b' ' && x != b'\t').unwrap_or(a.len()) };
@@ -521,7 +502,7 @@ fn ex_read(e: &VimEngine, c: &Cmd, l2: c_int) {
     set_cursor_line(e, (l2 + 1).max(0), true);
 }
 
-fn ex_print(e: &VimEngine, l1: c_int, l2: c_int) {
+fn ex_print(e: &VimEngine, l1: i32, l2: i32) {
     let mut out = Vec::new();
     let mut l = l1;
     while l <= l2 && l <= l1 + 20 {
@@ -562,7 +543,7 @@ fn run_chain(e: &VimEngine, line: &[u8]) {
         let c = match ex_parse(&line) {
             Ok(c) => c,
             Err(err) => {
-                message(e, true, &err[..]);
+                message(e, true, err.message().as_bytes());
                 return;
             }
         };
@@ -604,7 +585,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         match resolve_range(e, c) {
             Ok((a, b)) => (l1, l2) = (a, b),
             Err(err) => {
-                message(e, true, &err);
+                message(e, true, err.message().as_bytes());
                 return;
             }
         }
@@ -648,7 +629,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
                 }
             } else {
                 let text = lines_with_newline(e, l1, l2);
-                reg_set(e, reg, &text, REG_LINE, REG_YANK);
+                reg_set(e, reg, &text, RegType::Line, RegOp::Yank);
                 if n > 2 {
                     message(e, false, &vim_cat!(n.to_string(), b" lines yanked"));
                 }
@@ -662,14 +643,14 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
                     let text = if t.ends_with(b"\n") { t } else { vim_cat!(t, b"\n") };
                     let after = if c.bang { l2 - 1 } else { l2 };
                     put_lines(e, after, &text);
-                    let nl = text.iter().filter(|&&x| x == b'\n').count() as c_int;
+                    let nl = text.iter().filter(|&&x| x == b'\n').count() as i32;
                     set_cursor_line(e, after + nl, true);
                 }
             }
         }
         b"read" => ex_read(e, c, l2),
         b"move" | b"copy" => match target_line(e, &c.args) {
-            Err(err) => message(e, true, &err),
+            Err(err) => message(e, true, err.message().as_bytes()),
             Ok(t) if t > last => message(e, true, b"E16: Invalid range"),
             Ok(t) if name[0] == b'm' && t >= l1 && t < l2 => {
                 message(e, true, b"E134: Cannot move a range of lines into itself")
@@ -767,7 +748,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         }
         b"write" if part => {
             if let Err(err) = host(e).write_lines(l1, l2, &c.args, c.bang) {
-                host_error(e, &err);
+                host_error(e, err.message().as_bytes());
             }
         }
         b"update" | b"saveas" | b"wq" | b"xit" if part => {
@@ -775,12 +756,12 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         }
         _ => match host_ex(e, name, c.bang, &c.args, true) {
             Some((true, None)) => {}
-            Some((_, Some(err))) => host_error(e, &err),
+            Some((_, Some(err))) => host_error(e, err.message().as_bytes()),
             _ => message(e, true, b"E492: Not an editor command"),
         },
     }
     end_user_action(e);
-    if e.mode.get() == MODE_NORMAL {
+    if e.mode.get() == VimMode::Normal {
         let it = cursor(e);
         let mut c2 = it;
         clamp_normal(&mut c2);

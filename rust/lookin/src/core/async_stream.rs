@@ -48,7 +48,7 @@ impl<T> Drop for Reply<T> {
 
 fn closed_error() -> glib::Error {
     // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
-    crate::glib::io_error(gio::IOErrorEnum::BrokenPipe, crate::gettext::tr("the SSH connection was closed").to_bytes())
+    crate::glib::io_error(gio::IOErrorEnum::BrokenPipe, crate::gettext::tr("the SSH connection was closed").as_bytes())
 }
 
 /// What an input stream reads from

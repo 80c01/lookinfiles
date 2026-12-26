@@ -2,14 +2,12 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::c_int;
-
 /// A place in the history
 #[derive(Clone, Debug, PartialEq)]
 pub struct JumpLocation {
     pub path: Vec<u8>,
-    pub line: c_int,
-    pub column: c_int,
+    pub line: i32,
+    pub column: i32,
 }
 
 pub struct JumpList {
@@ -19,11 +17,11 @@ pub struct JumpList {
 }
 
 impl JumpList {
-    fn same_place(loc: &JumpLocation, path: &[u8], line: c_int) -> bool {
+    fn same_place(loc: &JumpLocation, path: &[u8], line: i32) -> bool {
         loc.line == line && loc.path == path
     }
 
-    fn append(&mut self, path: &[u8], line: c_int, column: c_int) {
+    fn append(&mut self, path: &[u8], line: i32, column: i32) {
         if self.items.last().is_some_and(|l| Self::same_place(l, path, line)) {
             self.items.pop();
         }
@@ -41,7 +39,7 @@ impl JumpList {
     }
 
     /// A jump from path: forward history dropped
-    pub fn push(&mut self, path: &[u8], line: c_int, column: c_int) {
+    pub fn push(&mut self, path: &[u8], line: i32, column: i32) {
         self.items.truncate(self.pos);
         self.append(path, line, column);
         self.pos = self.items.len();
@@ -49,7 +47,7 @@ impl JumpList {
 
     /// Leaving the live position: remember it for forward. Returns how many
     /// of the oldest locations were dropped to make room.
-    fn leave_live(&mut self, path: Option<&[u8]>, line: c_int, column: c_int) -> usize {
+    fn leave_live(&mut self, path: Option<&[u8]>, line: i32, column: i32) -> usize {
         let mut dropped = 0;
         if self.pos >= self.items.len() {
             if let Some(path) = path {
@@ -66,7 +64,7 @@ impl JumpList {
 
     /// One step back; path (None: nowhere) is where the cursor is now,
     /// remembered for forward when leaving the live position
-    pub fn back(&mut self, path: Option<&[u8]>, line: c_int, column: c_int) -> Option<&JumpLocation> {
+    pub fn back(&mut self, path: Option<&[u8]>, line: i32, column: i32) -> Option<&JumpLocation> {
         if self.items.is_empty() {
             return None;
         }
@@ -89,7 +87,7 @@ impl JumpList {
 
     /// Straight to location index (as numbered before the call), path as
     /// for back(); None for the current one or out of range
-    pub fn go_to(&mut self, index: u32, path: Option<&[u8]>, line: c_int, column: c_int) -> Option<&JumpLocation> {
+    pub fn go_to(&mut self, index: u32, path: Option<&[u8]>, line: i32, column: i32) -> Option<&JumpLocation> {
         let index = index as usize;
         if index >= self.items.len() {
             return None;

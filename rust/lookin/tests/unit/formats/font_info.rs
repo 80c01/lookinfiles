@@ -39,7 +39,7 @@ fn truetype() {
     assert_eq!(s(&i.family), Some("DejaVu Sans"));
     assert_eq!(s(&i.style), Some("Bold"));
     assert_eq!(i.weight, 700);
-    assert_eq!(font_info_weight_name(i.weight), Some(c"Bold"));
+    assert_eq!(font_info_weight_name(i.weight), Some("Bold"));
     assert!(i.n_glyphs > 1000);
     assert!(i.version.is_some());
     assert!(!s(&i.version).unwrap().starts_with("Version "));
@@ -98,7 +98,7 @@ fn woff() {
 }
 
 fn not_a_font() {
-    assert_eq!(font_info_parse(b"hello world, not a font").err().as_deref(), Some(&b"not a font file"[..]));
+    assert_eq!(font_info_parse(b"hello world, not a font").err().unwrap().message(), "not a font file");
     // WOFF2: only the format is known
     let w2 = font_info_parse(b"wOF2\0\x01\0\0\0\0\0\0").expect("a font");
     assert_eq!(format(&w2), "WOFF2");

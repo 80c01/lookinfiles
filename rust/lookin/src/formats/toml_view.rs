@@ -2,32 +2,25 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
+use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
+use crate::formats::text_outline::OutlineRows;
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr};
 
-const MAX_DEPTH: c_int = 128;
-const STYLE_KEY: c_int = pd::STYLE_KEY;
-const STYLE_STRING: c_int = 12;
-const STYLE_NUMBER: c_int = 13;
-const STYLE_KEYWORD: c_int = 14;
-const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
-const OUTLINE_KEYS: c_int = 0;
-const OUTLINE_ITEMS: c_int = 1;
-const TREE_OBJECT: c_int = 0;
-const TREE_ARRAY: c_int = 1;
-const TREE_VALUE: c_int = 2;
+const MAX_DEPTH: i32 = 128;
 
 /// What toml_view_append() found
 #[derive(Clone, Copy, Default)]
 pub struct TomlViewInfo {
-    pub n_tables: c_uint,
-    pub n_keys: c_uint,
-    pub level: c_int,
+    pub n_tables: u32,
+    pub n_keys: u32,
+    pub level: i32,
     pub cut: bool,
 }
 
@@ -36,7 +29,7 @@ struct Section {
     /// The key parts of its header, as written
     parts: Vec<Vec<u8>>,
     path: Vec<u8>,
-    block: c_uint,
+    block: u32,
     /// Its row in the tree, if one is built
     row: Option<DataTreeNode>,
 }
@@ -45,7 +38,7 @@ struct Parser<'a> {
     text: &'a [u8],
     pos: usize,
     /// The first error: "line 3, column 7: expected ="
-    error: Option<Vec<u8>>,
+    error: Option<ParseError>,
     /// The end of the cut text was reached inside a value
     at_cut: bool,
     cut: bool,
@@ -55,9 +48,9 @@ struct Parser<'a> {
     /// Innermost last
     open: Vec<Section>,
     /// Path of an array of tables -> entries so far
-    array_counts: HashMap<Vec<u8>, c_uint>,
-    n_tables: c_uint,
-    n_keys: c_uint,
+    array_counts: HashMap<Vec<u8>, u32>,
+    n_tables: u32,
+    n_keys: u32,
     /// The tree (toml_view_build_tree()), None for the text
     tree: Option<DataTree>,
     /// Path -> row of the tables made so far
@@ -65,7 +58,7 @@ struct Parser<'a> {
 }
 
 /// path[index]
-fn indexed(path: &[u8], index: c_uint) -> Vec<u8> {
+fn indexed(path: &[u8], index: u32) -> Vec<u8> {
     let mut out = path.to_vec();
     out.extend(format!("[{index}]").into_bytes());
     out
@@ -96,9 +89,9 @@ impl Parser<'_> {
         self.at(self.pos)
     }
 
-    fn fail(&mut self, what: &CStr) -> bool {
+    fn fail(&mut self, what: &str) -> bool {
         if self.error.is_none() {
-            let (mut line, mut col): (c_uint, c_uint) = (1, 1);
+            let (mut line, mut col): (u32, u32) = (1, 1);
             for &b in &self.text[..self.pos.min(self.text.len())] {
                 if b == b'\n' {
                     line += 1;
@@ -107,18 +100,17 @@ impl Parser<'_> {
                     col += 1;
                 }
             }
-            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
-            // The message was a C string
-            self.error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
+            self.error = Some(glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args).into());
         }
         false
     }
 
-    fn line_at(&self, pos: usize) -> c_uint {
+    fn line_at(&self, pos: usize) -> u32 {
         self.outline.line_at(pos)
     }
 
-    fn add_token(&mut self, start: usize, end: usize, style: c_int) {
+    fn add_token(&mut self, start: usize, end: usize, style: PreviewStyle) {
         self.outline.add_token(start, end, style);
         self.any_token |= end > start;
     }
@@ -128,7 +120,7 @@ impl Parser<'_> {
         self.outline.set_path(pos, path);
     }
 
-    fn block_mut(&mut self, index: c_uint) -> &mut crate::formats::text_outline::TextOutlineBlock {
+    fn block_mut(&mut self, index: u32) -> &mut crate::formats::text_outline::TextOutlineBlock {
         self.outline.block(index)
     }
 
@@ -149,7 +141,7 @@ impl Parser<'_> {
         if end > start && self.text[end - 1] == b'\r' {
             end -= 1;
         }
-        self.add_token(start, end, STYLE_COMMENT);
+        self.add_token(start, end, PreviewStyle::Comment);
     }
 
     /// Blanks, line breaks and comments (inside arrays)
@@ -175,7 +167,7 @@ impl Parser<'_> {
         self.pos += if multi { 3 } else { 1 };
         loop {
             if self.at_end() {
-                self.add_token(start, self.text.len(), STYLE_STRING);
+                self.add_token(start, self.text.len(), PreviewStyle::String);
                 if multi && self.cut {
                     self.at_cut = true;
                     return true;
@@ -209,7 +201,7 @@ impl Parser<'_> {
             }
             self.pos += 1;
         }
-        self.add_token(start, self.pos, STYLE_STRING);
+        self.add_token(start, self.pos, PreviewStyle::String);
         true
     }
 
@@ -255,7 +247,7 @@ impl Parser<'_> {
 
     /// The table or array row at path under parent (named key), made if
     /// missing
-    fn table_row(&mut self, parent: DataTreeNode, key: &[u8], path: &[u8], kind: c_int) -> DataTreeNode {
+    fn table_row(&mut self, parent: DataTreeNode, key: &[u8], path: &[u8], kind: DataKind) -> DataTreeNode {
         if let Some(&row) = self.rows.get(path) {
             return row;
         }
@@ -280,7 +272,7 @@ impl Parser<'_> {
                 path.push(b'.');
             }
             path.extend_from_slice(part);
-            row = self.table_row(row, part, &path, TREE_OBJECT);
+            row = self.table_row(row, part, &path, DataKind::Object);
         }
         row
     }
@@ -315,7 +307,7 @@ impl Parser<'_> {
         }
         let word = &self.text[start..self.pos];
         if word == b"true" || word == b"false" {
-            self.add_token(start, self.pos, STYLE_KEYWORD);
+            self.add_token(start, self.pos, PreviewStyle::Keyword);
             return true;
         }
         let number = !word.is_empty()
@@ -325,17 +317,17 @@ impl Parser<'_> {
             self.pos = start;
             return self.fail(&tr("expected a value"));
         }
-        self.add_token(start, self.pos, STYLE_NUMBER);
+        self.add_token(start, self.pos, PreviewStyle::Number);
         true
     }
 
     /// An array or inline table: items until close, a block when on several
     /// lines
-    fn parse_container(&mut self, path: &[u8], depth: c_int, row: Option<DataTreeNode>) -> bool {
+    fn parse_container(&mut self, path: &[u8], depth: i32, row: Option<DataTreeNode>) -> bool {
         let table = self.cur() == b'{';
         let close = if table { b'}' } else { b']' };
         let first = self.line_at(self.pos);
-        let mut count: c_uint = 0;
+        let mut count: u32 = 0;
         if depth > MAX_DEPTH {
             return self.fail(&tr("nested too deeply"));
         }
@@ -369,7 +361,7 @@ impl Parser<'_> {
                     while key_end > key_start && (self.text[key_end - 1] == b' ' || self.text[key_end - 1] == b'\t') {
                         key_end -= 1;
                     }
-                    self.add_token(key_start, key_end, STYLE_KEY);
+                    self.add_token(key_start, key_end, PreviewStyle::Key);
                     self.note_path(key_start, &key_path);
                     self.skip_blanks();
                     ok = if !self.at_end() && self.cur() == b'=' { true } else { self.fail(&tr("expected =")) };
@@ -406,7 +398,7 @@ impl Parser<'_> {
                 last,
                 Some(path),
                 depth,
-                if table { OUTLINE_KEYS } else { OUTLINE_ITEMS },
+                if table { OutlineRows::Keys } else { OutlineRows::Items },
                 count,
                 true,
             );
@@ -415,13 +407,13 @@ impl Parser<'_> {
     }
 
     /// A value; its row goes under parent (NULL: no tree), named key
-    fn parse_value(&mut self, path: &[u8], depth: c_int, parent: Option<DataTreeNode>, key: &[u8]) -> bool {
+    fn parse_value(&mut self, path: &[u8], depth: i32, parent: Option<DataTreeNode>, key: &[u8]) -> bool {
         if self.at_end() || matches!(self.cur(), b'\n' | b'\r' | b'#') {
             return self.fail(&tr("expected a value"));
         }
         let ch = self.cur();
         if ch == b'[' || ch == b'{' {
-            let kind = if ch == b'{' { TREE_OBJECT } else { TREE_ARRAY };
+            let kind = if ch == b'{' { DataKind::Object } else { DataKind::Array };
             let row = match (parent, self.tree.as_mut()) {
                 (Some(parent), Some(tree)) => Some(tree.add(parent, kind, Some(key), Some(path))),
                 _ => None,
@@ -440,13 +432,13 @@ impl Parser<'_> {
             let word = &self.text[start..start + n];
             let keyword = !string && (word == b"true" || word == b"false");
             let style = if string {
-                STYLE_STRING
+                PreviewStyle::String
             } else if keyword {
-                STYLE_KEYWORD
+                PreviewStyle::Keyword
             } else {
-                STYLE_NUMBER
+                PreviewStyle::Number
             };
-            let node = tree.add(parent, TREE_VALUE, Some(key), Some(path));
+            let node = tree.add(parent, DataKind::Value, Some(key), Some(path));
             tree.set_value(node, word, style);
         }
         true
@@ -474,9 +466,9 @@ impl Parser<'_> {
         if !self.starts_with(if array { b"]]" } else { b"]" }) {
             return self.fail(&if array { tr("expected ]]") } else { tr("expected ]") });
         }
-        self.add_token(start, name_start, STYLE_KEYWORD);
-        self.add_token(name_start, name_end, STYLE_KEY);
-        self.add_token(self.pos, self.pos + if array { 2 } else { 1 }, STYLE_KEYWORD);
+        self.add_token(start, name_start, PreviewStyle::Keyword);
+        self.add_token(name_start, name_end, PreviewStyle::Key);
+        self.add_token(self.pos, self.pos + if array { 2 } else { 1 }, PreviewStyle::Keyword);
         self.pos += if array { 2 } else { 1 };
 
         // The tables it is not under are closed
@@ -499,11 +491,11 @@ impl Parser<'_> {
             // array of tables)
             let under = self.walk_tables(section_row, &prefix, &parts, from, parts.len() - 1);
             let name = parts[parts.len() - 1].clone();
-            let mut r = self.table_row(under, &name, &path, if array { TREE_ARRAY } else { TREE_OBJECT });
+            let mut r = self.table_row(under, &name, &path, if array { DataKind::Array } else { DataKind::Object });
             if array {
                 let tree = self.tree.as_mut().expect("a tree");
                 let index = tree.n_children(r);
-                r = tree.add(r, TREE_OBJECT, Some(index.to_string().as_bytes()), Some(&indexed(&path, index)));
+                r = tree.add(r, DataKind::Object, Some(index.to_string().as_bytes()), Some(&indexed(&path, index)));
             }
             row = Some(r);
         }
@@ -518,10 +510,10 @@ impl Parser<'_> {
             self.block_mut(block).count += 1;
         }
         let line = self.line_at(start);
-        let depth = self.open.len() as c_int + 1;
+        let depth = self.open.len() as i32 + 1;
         self.note_path(start, &path);
         self.outline.add_heading(name_start, name_end, depth.min(6));
-        let block = self.outline.add_block(line, line, Some(&path), depth, OUTLINE_KEYS, 0, false);
+        let block = self.outline.add_block(line, line, Some(&path), depth, OutlineRows::Keys, 0, false);
         self.open.push(Section { parts, path, block, row });
         self.n_tables += 1;
         true
@@ -539,7 +531,7 @@ impl Parser<'_> {
         while end > start && (self.text[end - 1] == b' ' || self.text[end - 1] == b'\t') {
             end -= 1;
         }
-        self.add_token(start, end, STYLE_KEY);
+        self.add_token(start, end, PreviewStyle::Key);
         let prefix = section.map_or(Vec::new(), |i| self.open[i].path.clone());
         let path = join_path(&prefix, &parts, 0);
         let under = self.section_row(section).map(|row| self.walk_tables(row, &prefix, &parts, 0, parts.len() - 1));
@@ -549,14 +541,14 @@ impl Parser<'_> {
         if ok {
             self.pos += 1;
             self.skip_blanks();
-            let depth = if section.is_some() { self.open.len() as c_int + 1 } else { 1 };
+            let depth = if section.is_some() { self.open.len() as i32 + 1 } else { 1 };
             ok = self.parse_value(&path, depth, under, &key);
         }
         if let (true, Some(i)) = (ok, section) {
             let block = self.open[i].block;
             self.block_mut(block).count += 1;
         }
-        self.n_keys += ok as c_uint;
+        self.n_keys += ok as u32;
         ok
     }
 
@@ -645,7 +637,7 @@ fn parse_text(mut bytes: &[u8], cut: bool, tree: Option<DataTree>) -> (Parser<'_
     (p, ok)
 }
 
-fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
         doc.note(
             tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
@@ -662,7 +654,7 @@ pub fn toml_view_append(
     text: &[u8],
     cut: bool,
     fold: Option<&PreviewFold>,
-) -> Result<TomlViewInfo, Vec<u8>> {
+) -> Result<TomlViewInfo, ParseError> {
     let (mut p, ok) = parse_text(text, cut, None);
     if !ok {
         return Err(p.error.unwrap_or_default());
@@ -673,20 +665,20 @@ pub fn toml_view_append(
     p.outline.print(doc, fold, level);
     if cut {
         // The rest was not read
-        doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
+        doc.append_styled(PreviewStyle::Comment, "…\n".as_bytes());
     }
     Ok(info)
 }
 
 /// The dimmed summary line ("TOML · 4 tables"), the note, then body
-fn append_summary(doc: &mut DocWriter, n_tables: c_uint, n_keys: c_uint, note: Option<&[u8]>, body: &OwnedDoc) {
+fn append_summary(doc: &mut DocWriter, n_tables: u32, n_keys: u32, note: Option<&[u8]>, body: &OwnedDoc) {
     doc.set_layout(true, false);
     let (n, format) = if n_tables > 0 {
         (n_tables, ntr("TOML · %s table\n", "TOML · %s tables\n", n_tables as u64))
     } else {
         (n_keys, ntr("TOML · %s key\n", "TOML · %s keys\n", n_keys as u64))
     };
-    doc.append_styled(pd::STYLE_DIM, &glib::printf_s(&format, &count_text(n as u64)));
+    doc.append_styled(PreviewStyle::Dim, &glib::printf_s(&format, &count_text(n as u64)));
     if let Some(note) = note {
         doc.note(note);
     }
@@ -702,7 +694,7 @@ pub fn toml_view_build(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let mut body = OwnedDoc::new();
     let info = toml_view_append(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, info.n_tables, info.n_keys, note, &body);
@@ -717,7 +709,7 @@ pub fn toml_view_build_tree(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let (mut p, ok) = parse_text(text, cut, Some(DataTree::new()));
     if !ok {
         return Err(p.error.take().unwrap_or_default());

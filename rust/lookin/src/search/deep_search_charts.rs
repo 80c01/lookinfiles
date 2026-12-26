@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::date_bins::DateUnit;
 use crate::core::date_bins::{
     date_bins_day_span, date_bins_days, date_bins_key, date_bins_label, date_bins_name, date_bins_next, date_bins_span,
     date_bins_unit,
@@ -18,7 +19,7 @@ use crate::core::date_bins::{
 use crate::core::disk_scan::{disk_size_bounds, disk_size_of, DiskTally, DISK_SIZE_COUNT};
 use crate::core::disk_stats::{disk_group_tip, disk_size_texts};
 use crate::gettext::tr;
-use crate::glib::{cstring, printf_s};
+use crate::glib::printf_s;
 use crate::search::deep_search::DeepHit;
 use crate::theme::icons::{icon_button, icon_button_content};
 use crate::widgets::histogram::{
@@ -28,7 +29,6 @@ use crate::widgets::histogram::{
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const DATE_GROUPS_MAX: u32 = 24; // bars of the dates at most
@@ -39,39 +39,39 @@ const DATE_GROUPS_MAX: u32 = 24; // bars of the dates at most
 pub struct DeepSearchRange {
     pub min_size: i64,
     pub max_size: i64,
-    pub first_day: c_int,
-    pub last_day: c_int,
+    pub first_day: i32,
+    pub last_day: i32,
 }
 
 /// A bar of the dates
 #[derive(Clone, Copy)]
 struct DateGroup {
-    key: c_int,       // date_bins key
-    first_day: c_int, // 0: no bottom (the oldest years merged)
-    last_day: c_int,
+    key: i32,       // date_bins key
+    first_day: i32, // 0: no bottom (the oldest years merged)
+    last_day: i32,
     tally: DiskTally,
 }
 
 /// What was counted and chosen
 struct State {
     sizes: [DiskTally; DISK_SIZE_COUNT],
-    days: HashMap<c_int, DiskTally>, // day (YYYYMMDD) -> tally
+    days: HashMap<i32, DiskTally>, // day (YYYYMMDD) -> tally
     n_files: u64,
     size: u64,
-    first_day: c_int, // oldest and newest day counted, 0: none
-    last_day: c_int,
+    first_day: i32, // oldest and newest day counted, 0: none
+    last_day: i32,
     dirty: bool,    // counted since the last refresh
     day_start: i64, // the last day met, its times [day_start, day_end)
     day_end: i64,
-    day: c_int,
+    day: i32,
 
     groups: Vec<DateGroup>, // the bars of the dates shown
-    unit: c_int,            // DateBinUnit
+    unit: DateUnit,
 
-    size_chosen: c_int, // DiskSize, -1: none
+    size_chosen: i32, // DiskSize, -1: none
     date_chosen: bool,
-    date_unit: c_int, // the bar chosen: its unit and key
-    date_key: c_int,
+    date_unit: DateUnit, // the bar chosen: its unit and key
+    date_key: i32,
 }
 
 struct Inner {
@@ -110,11 +110,11 @@ impl State {
         }
         (0..DISK_SIZE_COUNT)
             .map(|g| {
-                let (label, name) = disk_size_texts(g as c_int);
+                let (label, name) = disk_size_texts(g as i32);
                 let tip = disk_group_tip(name, &self.sizes[g], self.n_files, self.size);
                 HistogramGroup {
                     label: Some(label.to_owned()),
-                    tip: Some(cstring(&tip)),
+                    tip: Some(crate::glib::lossy(&tip)),
                     count: self.sizes[g].count,
                     size: self.sizes[g].size,
                 }
@@ -133,7 +133,7 @@ impl State {
         let end = date_bins_key(self.last_day, self.unit);
         let merged = date_bins_span(start, end, self.unit) > DATE_GROUPS_MAX; // years only
         if merged {
-            start = end - (DATE_GROUPS_MAX as c_int - 1);
+            start = end - (DATE_GROUPS_MAX as i32 - 1);
         }
         let mut key = start;
         while key <= end {
@@ -169,10 +169,10 @@ impl State {
                 // TRANSLATORS: a bar of the dates: the files of this year and of the years before
                 name = printf_s(&tr("%s and before"), &name);
             }
-            let tip = disk_group_tip(&cstring(&name), &g.tally, self.n_files, self.size);
+            let tip = disk_group_tip(&crate::glib::lossy(&name), &g.tally, self.n_files, self.size);
             bins.push(HistogramGroup {
-                label: Some(cstring(&label)),
-                tip: Some(cstring(&tip)),
+                label: Some(crate::glib::lossy(&label)),
+                tip: Some(crate::glib::lossy(&tip)),
                 count: g.tally.count,
                 size: g.tally.size,
             });
@@ -222,7 +222,7 @@ impl Inner {
     fn on_size_bar(&self, bin: u32) {
         let chosen = {
             let mut st = self.st.borrow_mut();
-            st.size_chosen = if st.size_chosen == bin as c_int { -1 } else { bin as c_int };
+            st.size_chosen = if st.size_chosen == bin as i32 { -1 } else { bin as i32 };
             st.size_chosen
         };
         histogram_select(&self.sizes_chart, chosen);
@@ -272,22 +272,22 @@ pub fn deep_search_charts_new(changed: impl Fn(Option<&DeepSearchRange>) + 'stat
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     bx.add_css_class("ds-charts");
     let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    let hint = gtk4::Label::new(Some(&tr("Click a bar to list only its files").to_string_lossy()));
+    let hint = gtk4::Label::new(Some(&tr("Click a bar to list only its files")));
     hint.set_xalign(0.0);
     hint.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     hint.set_hexpand(true);
     hint.add_css_class("ds-chart-hint");
     head.append(&hint);
-    let show_all = icon_button(c"edit-clear", Some(&tr("List Every Result Again")));
-    icon_button_content(&show_all, c"edit-clear", Some(&tr("Show All")));
+    let show_all = icon_button("edit-clear", Some(&tr("List Every Result Again")));
+    icon_button_content(&show_all, "edit-clear", Some(&tr("Show All")));
     show_all.set_visible(false);
     head.append(&show_all);
     bx.append(&head);
 
     let sizes_chart = histogram_chart();
-    let sizes = column(&tr("By Size").to_string_lossy(), &sizes_chart);
+    let sizes = column(&tr("By Size"), &sizes_chart);
     let dates_chart = histogram_chart();
-    let dates = column(&tr("By Last Change").to_string_lossy(), &dates_chart);
+    let dates = column(&tr("By Last Change"), &dates_chart);
     // Side by side in a wide panel, else one over the other
     let pair = histogram_pair(&sizes, &dates);
     pair.set_vexpand(true); // the height the pane gives
@@ -314,10 +314,10 @@ pub fn deep_search_charts_new(changed: impl Fn(Option<&DeepSearchRange>) + 'stat
             day_end: 0,
             day: 0,
             groups: Vec::new(),
-            unit: 0,
+            unit: DateUnit::Day,
             size_chosen: -1,
             date_chosen: false,
-            date_unit: 0,
+            date_unit: DateUnit::Day,
             date_key: 0,
         }),
     });

@@ -5,7 +5,6 @@ use crate::support::{tmp_dir, Suite};
 use lookin::git::git_lib::{
     git_lib_diff_patch, git_lib_object_short_id, git_lib_patch_text, git_lib_repo, git_lib_signature_date,
 };
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "git_lib",
@@ -64,7 +63,7 @@ fn patch_line() {
     );
 }
 
-fn date(time: i64, offset: c_int) -> String {
+fn date(time: i64, offset: i32) -> String {
     git_lib_signature_date(time, offset)
 }
 

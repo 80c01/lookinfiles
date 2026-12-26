@@ -8,14 +8,13 @@ use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::editor::{buffer_tab, list_set, tab_text};
 use crate::support::gui::buffer_text;
-use crate::support::{cstr, set_contents, tmp_dir, wait_until, Suite};
+use crate::support::{set_contents, tmp_dir, wait_until, Suite};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use lookin::code::code_edits::*;
 use lookin::code::lsp_protocol::*;
 use lookin::core::app_types::App;
 use std::cell::Cell;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {
     name: "code_edits",
@@ -26,7 +25,7 @@ pub const SUITE: Suite = Suite {
 
 /// An edit (no text: "")
 fn edit_new(sl: i32, sc: i32, el: i32, ec: i32, t: Option<&str>) -> LspTextEdit {
-    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: cstr(t.unwrap_or("")) }
+    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: String::from(t.unwrap_or("")) }
 }
 
 fn line() {
@@ -78,7 +77,7 @@ fn buffer() {
 }
 
 thread_local! {
-    static GOT: Cell<(c_uint, c_uint, c_uint)> = const { Cell::new((0, 0, 0)) };
+    static GOT: Cell<(u32, u32, u32)> = const { Cell::new((0, 0, 0)) };
     static GOT_CALLS: Cell<i32> = const { Cell::new(0) };
 }
 
@@ -91,7 +90,7 @@ fn on_done(data: &'static str) -> CodeEditsDoneFunc {
 }
 
 fn file_edits(path: &std::path::Path, edits: Vec<LspTextEdit>) -> LspFileEdits {
-    LspFileEdits { path: cstr(path.to_str().unwrap()), edits }
+    LspFileEdits { path: Vec::from(path.to_str().unwrap()), edits }
 }
 
 fn apply(app: App, e: &LspWorkspaceEdit) {

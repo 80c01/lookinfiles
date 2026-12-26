@@ -17,14 +17,13 @@ use crate::support::{iterate, make_pipe, pipe_opened, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{MediaControls, MediaFile, Stack, Video, Window};
 use lookin::core::app_types::App;
-use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_IMAGE, FILE_KIND_PDF, FILE_KIND_VIDEO};
+use lookin::core::file_types::FileKind;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::media::audio::{audio_preview_free, audio_preview_init};
 use lookin::media::video::{video_preview_free, video_preview_init};
 use lookin::preview::preview_media::{preview_media_leave_players, preview_media_show};
 use lookin::preview::preview_state::preview_state_free;
 use std::collections::HashSet;
-use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite =
@@ -63,7 +62,7 @@ fn setup() -> Fixture {
     let stack = Stack::new();
     stack.add_named(&text_view(app), Some("text"));
     win.set_child(Some(&stack));
-    app.preview_stack.set(Some(stack.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
     app.window.set(Some(&win));
     audio_preview_init(app);
     video_preview_init(app);
@@ -118,7 +117,7 @@ fn no_pdf_message(app: App, name: &str) {
     }
 }
 
-fn show(f: &Fixture, kind: c_int, name: &str, full: &str) {
+fn show(f: &Fixture, kind: FileKind, name: &str, full: &str) {
     preview_media_show(f.app, kind, name.as_bytes(), full.as_bytes());
 }
 
@@ -137,37 +136,37 @@ fn players() {
     std::fs::write(&a, "not audio").unwrap();
     std::fs::write(&v, "not video").unwrap();
     // Audio: the video stopped, the audio page
-    show(&f, FILE_KIND_VIDEO, "v.mkv", &v);
+    show(&f, FileKind::Video, "v.mkv", &v);
     assert_files(&f, "-", "v.mkv");
-    show(&f, FILE_KIND_AUDIO, "Song.ogg", &a);
+    show(&f, FileKind::Audio, "Song.ogg", &a);
     assert_files(&f, "a.ogg", "-");
     assert_eq!(page(f.app), "audio");
     // The name shown, the file played
     assert_eq!(label(&f, "audio-title"), "Song.ogg");
     // Video: the audio stopped
-    show(&f, FILE_KIND_VIDEO, "Movie.mkv", &v);
+    show(&f, FileKind::Video, "Movie.mkv", &v);
     assert_files(&f, "-", "v.mkv");
     assert_eq!(page(f.app), "video");
     assert_eq!(label(&f, "video-title"), "Movie.mkv");
     // PDF: the text page shown, both stopped, then the PDF
-    show(&f, FILE_KIND_AUDIO, "a.ogg", &a);
-    show(&f, FILE_KIND_PDF, "Doc.pdf", "/x/d.pdf");
+    show(&f, FileKind::Audio, "a.ogg", &a);
+    show(&f, FileKind::Pdf, "Doc.pdf", "/x/d.pdf");
     assert_eq!(page(f.app), "text");
     assert_files(&f, "-", "-");
     assert!(pdf_message(f.app, "Doc.pdf"));
     f.app.buffer.get().unwrap().set_text("");
     // Leaving: the text page, both stopped
-    show(&f, FILE_KIND_VIDEO, "v.mkv", &v);
+    show(&f, FileKind::Video, "v.mkv", &v);
     leave(&f);
     assert_eq!(page(f.app), "text");
     assert_files(&f, "-", "-");
-    show(&f, FILE_KIND_AUDIO, "a.ogg", &a);
+    show(&f, FileKind::Audio, "a.ogg", &a);
     leave(&f);
     assert_eq!(page(f.app), "text");
     assert_files(&f, "-", "-");
     no_pdf_message(f.app, "Doc.pdf"); // the PDF not previewed again
                                       // Without a stack: the players stop all the same
-    show(&f, FILE_KIND_VIDEO, "v.mkv", &v);
+    show(&f, FileKind::Video, "v.mkv", &v);
     let stack = f.app.preview_stack.get();
     f.app.preview_stack.clear();
     preview_media_leave_players(f.app);
@@ -206,7 +205,7 @@ fn image() {
 
     // A PDF: nothing decoded ahead (no neighbour opened in half a second:
     // an absence, so a bounded wait)
-    show(&f, FILE_KIND_PDF, "d.pdf", "/x/d.pdf");
+    show(&f, FileKind::Pdf, "d.pdf", "/x/d.pdf");
     let quiet = Instant::now() + Duration::from_millis(500);
     while Instant::now() < quiet {
         iterate(false);
@@ -222,9 +221,9 @@ fn image() {
 
     let a = format!("{dir}/a.ogg");
     std::fs::write(&a, "not audio").unwrap();
-    show(&f, FILE_KIND_AUDIO, "a.ogg", &a);
+    show(&f, FileKind::Audio, "a.ogg", &a);
     assert_eq!(page(f.app), "audio");
-    show(&f, FILE_KIND_IMAGE, "Shown Picture.png", &png);
+    show(&f, FileKind::Image, "Shown Picture.png", &png);
     assert_eq!(page(f.app), "text");
     assert_files(&f, "-", "-");
     let _ = std::fs::remove_file(&a);

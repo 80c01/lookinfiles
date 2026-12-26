@@ -7,8 +7,11 @@
 //! tab_drop.rs); a drop near a page edge splits that notebook.
 
 use super::*;
+use crate::core::app_events::AppEvent;
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
+use crate::widgets::pane_geometry::PaneZone;
 
 fn collect_notebooks(widget: &Widget, out: &mut Vec<Notebook>) {
     if let Some(nb) = widget.downcast_ref::<Notebook>() {
@@ -107,7 +110,7 @@ fn term_tab_label_new() -> Widget {
 }
 
 /// Put vte in nb at pos (-1: append) as the current tab; label None: a new one
-pub(crate) fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, pos: c_int) {
+pub(crate) fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, pos: i32) {
     let label = label.unwrap_or_else(term_tab_label_new);
     let page = nb.insert_page(vte, Some(&label), (pos >= 0).then_some(pos as u32));
     nb.set_tab_reorderable(vte, true);
@@ -119,7 +122,7 @@ pub(crate) fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, p
 }
 
 /// Move vte, a tab of from, into to at index (-1: append)
-fn term_move_page(from: &Notebook, to: &Notebook, vte: &Widget, index: c_int) {
+fn term_move_page(from: &Notebook, to: &Notebook, vte: &Widget, index: i32) {
     let label = from.tab_label(vte);
     let vte = vte.clone(); // held while it moves
     if from.tab_is_detachable(&vte) {
@@ -130,10 +133,10 @@ fn term_move_page(from: &Notebook, to: &Notebook, vte: &Widget, index: c_int) {
     notebook_add(to, &vte, label, index);
 }
 
-/// Put `added` on the `side` half of cur's place (PANE_ZONE_LEFT/RIGHT/TOP/BOTTOM)
-fn term_split_beside(app: App, cur: &Widget, added: &Widget, side: c_int) {
+/// Put `added` on the `side` half of cur's place (PaneZone::Left/RIGHT/TOP/BOTTOM)
+fn term_split_beside(app: App, cur: &Widget, added: &Widget, side: PaneZone) {
     let Some(parent) = cur.parent() else { return };
-    let orient = if side == PANE_ZONE_RIGHT || side == PANE_ZONE_LEFT {
+    let orient = if side == PaneZone::Right || side == PaneZone::Left {
         gtk4::Orientation::Horizontal
     } else {
         gtk4::Orientation::Vertical
@@ -154,7 +157,7 @@ fn term_split_beside(app: App, cur: &Widget, added: &Widget, side: c_int) {
             p.set_end_child(Some(&paned));
         }
     }
-    let after = side == PANE_ZONE_RIGHT || side == PANE_ZONE_BOTTOM;
+    let after = side == PaneZone::Right || side == PaneZone::Bottom;
     paned.set_start_child(Some(if after { &cur } else { added }));
     paned.set_end_child(Some(if after { added } else { &cur }));
     paned.set_resize_start_child(true);
@@ -233,8 +236,8 @@ fn term_panel_closed(app: App) {
             preview_vis = true;
         }
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
-    emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app, AppEvent::ChromeChanged);
+    emit(app, AppEvent::LayoutRebuilt);
     if !move_focus {
         return;
     }
@@ -305,7 +308,7 @@ fn term_accepts_tab(_target: &Notebook, _source: &Notebook, child: &Widget) -> b
 }
 
 fn is_term_notebook(nb: &Notebook) -> bool {
-    nb.group_name().is_some_and(|g| g.as_str().as_bytes() == TERM_TABS_GROUP.to_bytes())
+    nb.group_name().is_some_and(|g| g.as_str().as_bytes() == TERM_TABS_GROUP.as_bytes())
 }
 
 /// New empty terminal notebook (a pane of the panel; app the application's
@@ -313,8 +316,7 @@ fn is_term_notebook(nb: &Notebook) -> bool {
 pub(crate) fn notebook_new(app: App) -> Notebook {
     adopt();
     let nb = Notebook::new();
-    let plus: gtk4::Widget =
-        crate::widgets::add_button::new(Some(&tr("New Terminal (Ctrl+T)").to_string_lossy())).upcast();
+    let plus: gtk4::Widget = crate::widgets::add_button::new(Some(&tr("New Terminal (Ctrl+T)"))).upcast();
     plus.set_widget_name("tab-new-btn");
     plus.set_focusable(false);
     if let Some(button) = plus.downcast_ref::<gtk4::Button>() {
@@ -331,7 +333,7 @@ pub(crate) fn notebook_new(app: App) -> Notebook {
     nb.set_vexpand(true);
     nb.set_scrollable(true);
     nb.set_show_border(false);
-    nb.set_group_name(Some(TERM_TABS_GROUP.to_str().unwrap_or_default()));
+    nb.set_group_name(Some(TERM_TABS_GROUP));
     // After the default handler, as the C connected it
     nb.connect_local("switch-page", true, move |args| {
         let nb = args.first().and_then(|v| v.get::<Notebook>().ok());
@@ -353,11 +355,11 @@ pub(crate) fn notebook_new(app: App) -> Notebook {
 }
 
 /// A terminal tab dragged with the mouse was dropped on target (tab_drop.rs)
-fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: i32) {
     let (target, child) = (target.clone(), child.clone());
     let Some(source) = is_term(&child).then(|| notebook_of(&child)).flatten() else { return };
     let mut layout_changed = false;
-    if zone == PANE_ZONE_CENTER {
+    if zone == PaneZone::Center {
         if source == target {
             target.reorder_child(&child, (index >= 0).then_some(index as u32));
             target.set_current_page(target.page_num(&child));
@@ -377,7 +379,7 @@ fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int,
     set_focus(app, &child);
     child.grab_focus();
     if layout_changed {
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, AppEvent::LayoutChanged);
     }
 }
 
@@ -391,7 +393,7 @@ fn on_term_tab_drag_done(app: App, source: &Notebook) {
         if source.parent().is_some() && source.n_pages() == 0 {
             term_remove_leaf(source.upcast_ref());
             term_close_panel_if_empty(app); // the application outlives its main loop
-            emit(app, APP_EVENT_LAYOUT_CHANGED);
+            emit(app, AppEvent::LayoutChanged);
         }
     });
 }
@@ -502,7 +504,7 @@ pub(crate) fn term_spawn_pane_in(app: App, new_row: bool, cwd: Option<&[u8]>) ->
                     b.append(&nb);
                 }
             }
-            Some(t) => term_split_beside(app, t.upcast_ref(), nb.upcast_ref(), PANE_ZONE_BOTTOM),
+            Some(t) => term_split_beside(app, t.upcast_ref(), nb.upcast_ref(), PaneZone::Bottom),
         }
         target = Some(nb);
     }
@@ -511,15 +513,15 @@ pub(crate) fn term_spawn_pane_in(app: App, new_row: bool, cwd: Option<&[u8]>) ->
     }
     set_focus(app, &vte);
     if new_row {
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, AppEvent::LayoutChanged);
     }
     Some(vte)
 }
 
 /// New terminal: a tab beside the focused one, or (new_row) a pane below it
 /// (app the application's data)
-pub fn term_spawn_pane(app: App, new_row: Gboolean) {
-    term_spawn_pane_in(app, new_row != 0, None);
+pub fn term_spawn_pane(app: App, new_row: bool) {
+    term_spawn_pane_in(app, new_row, None);
 }
 
 /// New shell as the last tab of nb, a terminal, editor or the preview
@@ -538,12 +540,12 @@ pub fn terminal_move_tab(vte: &Widget, nb: &Notebook) {
 }
 
 /// Focus in a terminal: show and focus the next (step 1) or previous (-1)
-/// tab of its pane. FALSE if the focus is not in a pane with two tabs.
-pub fn terminal_step_tab(app: App, step: c_int) -> Gboolean {
+/// tab of its pane. false if the focus is not in a pane with two tabs.
+pub fn terminal_step_tab(app: App, step: i32) -> bool {
     let focus = window_focus(app);
     let nb = focus.and_then(|f| f.ancestor(Term::static_type())).and_then(|v| notebook_of(&v));
     // In the editor area too: the next tab may be an editor tab
-    nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app, &nb, step, true)) as Gboolean
+    nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app, &nb, step, true))
 }
 
 fn term_close_pane(app: App, term_w: &Widget) {
@@ -572,11 +574,11 @@ fn term_close_pane(app: App, term_w: &Widget) {
         }
     } else {
         panes[0].grab_focus();
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, AppEvent::LayoutChanged);
     }
 }
 
-fn on_term_child_exited(app: App, term: &Term, status: c_int) {
+fn on_term_child_exited(app: App, term: &Term, status: i32) {
     #[cfg(windows)]
     let code = status;
     #[cfg(not(windows))]
@@ -601,15 +603,10 @@ fn on_term_child_exited(app: App, term: &Term, status: c_int) {
 // Terminal tabs of the preview notebook, kept by their workspace
 // ---------------------------------------------------------------------------
 
-/// The preview notebook
-fn preview_notebook(app: App) -> Option<Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 /// The workspace is hidden: its terminal tabs of the preview notebook leave
 /// with it
-pub fn terminal_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let (Some(nb), Some(t)) = (preview_notebook(app), ws_term(ws)) else { return };
+pub fn terminal_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let (Some(nb), Some(t)) = (notebook.get(), ws_term(ws)) else { return };
     let mut p = nb.n_pages() as i32 - 1;
     while p >= 0 {
         if let Some(page) = nb.nth_page(Some(p as u32)).filter(is_term) {
@@ -630,7 +627,7 @@ pub fn terminal_workspace_shown(app: App, ws: &VirtualLayout) {
     if let (Some(stack), Some(b)) = (term_stack(app), &box_) {
         stack.set_visible_child(b);
     }
-    let Some(nb) = preview_notebook(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let Some(tabs) = t.borrow_mut().preview_tabs.take() else { return };
     for (vte, label) in &tabs {
         nb.append_page(vte, Some(label));
@@ -654,7 +651,7 @@ pub fn terminal_workspace_removed(app: App, ws: &VirtualLayout) {
         return;
     }
     if cur_ws(app).is_some_and(|c| std::ptr::eq(ws, c)) {
-        terminal_workspace_hidden(app, ws);
+        terminal_workspace_hidden(&app.notebook, ws);
     }
     let box_ = ws_term(ws).and_then(|t| t.borrow().box_.clone());
     if let (Some(stack), Some(b)) = (term_stack(app), box_) {
@@ -663,7 +660,7 @@ pub fn terminal_workspace_removed(app: App, ws: &VirtualLayout) {
     term_workspace_free(ws);
 }
 
-/// Build the terminal panel's stack into panel (app->term_scroll)
+/// Build the terminal panel's stack into panel (app.term_scroll)
 pub fn terminal_init(app: App, panel: Option<&gtk4::ScrolledWindow>) {
     adopt();
     let stack = gtk4::Stack::new();
@@ -719,8 +716,8 @@ pub fn workspace_box(ws: &VirtualLayout) -> Option<gtk4::Box> {
 
 /// Terminal tabs of the preview notebook set aside with a hidden workspace
 /// (ws NULL or a workspace)
-pub fn terminal_workspace_preview_tab_count(ws: &VirtualLayout) -> c_uint {
-    ws_term(ws).and_then(|t| t.borrow().preview_tabs.as_ref().map(|v| v.len() as c_uint)).unwrap_or(0)
+pub fn terminal_workspace_preview_tab_count(ws: &VirtualLayout) -> u32 {
+    ws_term(ws).and_then(|t| t.borrow().preview_tabs.as_ref().map(|v| v.len() as u32)).unwrap_or(0)
 }
 
 /// Last focused terminal pane of the shown workspace (app the

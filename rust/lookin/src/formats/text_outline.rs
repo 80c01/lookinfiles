@@ -5,25 +5,29 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{
-    fold_is_folded, DocWriter, PreviewFold, FOLD_AUTO, FOLD_OPEN, STYLE_COMMENT, STYLE_OUTLINE1,
-};
-use std::ffi::{c_int, c_uint};
+use crate::preview::preview_doc::PreviewStyle;
+use crate::preview::preview_doc::{fold_is_folded, DocWriter, PreviewFold, FOLD_AUTO, FOLD_OPEN};
 
 /// The lines printed at most
 pub const MAX_LINES: usize = 10000;
-const KEYS: c_int = 0;
+
+/// What the outline lists
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OutlineRows {
+    Keys,
+    Items,
+}
 
 /// A block that folds: lines first..=last
 #[derive(Debug)]
 pub struct TextOutlineBlock {
-    pub first: c_uint,
-    pub last: c_uint,
+    pub first: u32,
+    pub last: u32,
     /// Its fold id (up to a NUL)
     pub id: Option<Vec<u8>>,
-    pub depth: c_int,
-    pub kind: c_int,
-    pub count: c_uint,
+    pub depth: i32,
+    pub kind: OutlineRows,
+    pub count: u32,
     pub ellipsis: bool,
 }
 
@@ -31,7 +35,7 @@ pub struct TextOutlineBlock {
 struct Token {
     start: usize,
     end: usize,
-    style: c_int,
+    style: PreviewStyle,
 }
 
 /// A text (copied), and the styles, headings, paths and blocks of its lines
@@ -78,22 +82,22 @@ impl TextOutline {
         lo
     }
 
-    pub fn n_lines(&self) -> c_uint {
-        self.line_starts.len() as c_uint
+    pub fn n_lines(&self) -> u32 {
+        self.line_starts.len() as u32
     }
 
     /// The line of a byte offset
-    pub fn line_at(&self, pos: usize) -> c_uint {
-        self.line_index(pos) as c_uint
+    pub fn line_at(&self, pos: usize) -> u32 {
+        self.line_index(pos) as u32
     }
 
     /// The byte offset of a line (the text's length past the last one)
-    pub fn line_start(&self, line: c_uint) -> usize {
+    pub fn line_start(&self, line: u32) -> usize {
         self.line_starts.get(line as usize).copied().unwrap_or(self.text.len())
     }
 
     /// A style on the bytes start..end
-    pub fn add_token(&mut self, start: usize, end: usize, style: c_int) {
+    pub fn add_token(&mut self, start: usize, end: usize, style: PreviewStyle) {
         if end > start {
             self.tokens.push(Token { start, end, style });
         }
@@ -108,9 +112,9 @@ impl TextOutline {
     }
 
     /// A heading (level 1 to 6) on the bytes start..end
-    pub fn add_heading(&mut self, start: usize, end: usize, level: c_int) {
+    pub fn add_heading(&mut self, start: usize, end: usize, level: i32) {
         if end > start {
-            self.headings.push(Token { start, end, style: STYLE_OUTLINE1 + level.clamp(1, 6) - 1 });
+            self.headings.push(Token { start, end, style: PreviewStyle::outline(level) });
         }
     }
 
@@ -118,27 +122,27 @@ impl TextOutline {
     #[allow(clippy::too_many_arguments)]
     pub fn add_block(
         &mut self,
-        first: c_uint,
-        last: c_uint,
+        first: u32,
+        last: u32,
         id: Option<&[u8]>,
-        depth: c_int,
-        kind: c_int,
-        count: c_uint,
+        depth: i32,
+        kind: OutlineRows,
+        count: u32,
         ellipsis: bool,
-    ) -> c_uint {
+    ) -> u32 {
         let id = id.map(|i| glib::until_nul(i).to_vec());
         self.blocks.push(TextOutlineBlock { first, last, id, depth, kind, count, ellipsis });
-        (self.blocks.len() - 1) as c_uint
+        (self.blocks.len() - 1) as u32
     }
 
     /// A block of add_block()
-    pub fn block(&mut self, index: c_uint) -> &mut TextOutlineBlock {
+    pub fn block(&mut self, index: u32) -> &mut TextOutlineBlock {
         &mut self.blocks[index as usize]
     }
 
     /// The fold level to print with: the one asked, else the deepest that
     /// keeps the text under MAX_LINES lines
-    pub fn level(&self, fold: Option<&PreviewFold>) -> c_int {
+    pub fn level(&self, fold: Option<&PreviewFold>) -> i32 {
         if let Some(f) = fold.filter(|f| f.level != FOLD_AUTO) {
             return f.level;
         }
@@ -146,7 +150,7 @@ impl TextOutline {
         if n_lines < MAX_LINES as u64 {
             return FOLD_OPEN;
         }
-        let max_depth = self.blocks.iter().map(|b| b.depth).fold(0, c_int::max);
+        let max_depth = self.blocks.iter().map(|b| b.depth).fold(0, i32::max);
         for level in (2..=max_depth).rev() {
             // the blocks at this depth fold, and those inside them
             let hidden: u64 =
@@ -167,7 +171,7 @@ fn apply_ranges(
     next: &mut usize,
     start: usize,
     end: usize,
-    base: c_int,
+    base: i32,
 ) {
     while *next < ranges.len() && ranges[*next].end <= start {
         *next += 1;
@@ -178,8 +182,8 @@ fn apply_ranges(
         }
         let (a, b) = (token.start.max(start), token.end.min(end));
         if b > a {
-            let from = base + glib::utf8_strlen(&text[start..a]) as c_int;
-            let to = from + glib::utf8_strlen(&text[a..b]) as c_int;
+            let from = base + glib::utf8_strlen(&text[start..a]) as i32;
+            let to = from + glib::utf8_strlen(&text[a..b]) as i32;
             doc.add_span(from, to, token.style);
         }
     }
@@ -187,28 +191,32 @@ fn apply_ranges(
 
 fn print_folded(doc: &mut DocWriter, block: &TextOutlineBlock) {
     let n = block.count as u64;
-    let format = if block.kind == KEYS { ntr("  %u key", "  %u keys", n) } else { ntr("  %u item", "  %u items", n) };
+    let format = if block.kind == OutlineRows::Keys {
+        ntr("  %u key", "  %u keys", n)
+    } else {
+        ntr("  %u item", "  %u items", n)
+    };
     let count = glib::printf_u(&format, &[block.count]);
     let start = doc.offset();
     doc.append(if block.ellipsis { "…".as_bytes() } else { b"" });
     doc.append(&count);
     let end = doc.offset();
-    doc.add_span(start, end, STYLE_COMMENT);
+    doc.add_span(start, end, PreviewStyle::Comment);
 }
 
 impl TextOutline {
     /// Writes the text, its blocks folded at level (or as toggled); true
     /// when it stopped at MAX_LINES lines
-    pub fn print(&mut self, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) -> bool {
+    pub fn print(&mut self, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) -> bool {
         print(self, doc, fold, level)
     }
 }
 
-fn print(o: &mut TextOutline, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) -> bool {
+fn print(o: &mut TextOutline, doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) -> bool {
     o.blocks.sort_by(|x, y| x.first.cmp(&y.first).then(x.depth.cmp(&y.depth)));
     o.headings.sort_by_key(|x| x.start);
     let text = &o.text[..];
-    let mut pending: Vec<(usize, c_int)> = Vec::new(); // open blocks shown: index, start
+    let mut pending: Vec<(usize, i32)> = Vec::new(); // open blocks shown: index, start
     let (mut next_token, mut next_heading, mut b, mut shown) = (0usize, 0usize, 0usize, 0usize);
     let mut stopped = false;
     let n_lines = o.line_starts.len();
@@ -269,7 +277,7 @@ fn print(o: &mut TextOutline, doc: &mut DocWriter, fold: Option<&PreviewFold>, l
         doc.append(b"\n");
     }
     if stopped {
-        doc.note(&glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES as c_uint]));
+        doc.note(&glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES as u32]));
     }
     stopped
 }

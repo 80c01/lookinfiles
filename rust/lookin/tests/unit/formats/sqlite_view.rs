@@ -1,14 +1,26 @@
 //! sqlite_view: SQLite database preview.
 
 use crate::support::preview_doc::Doc;
-use crate::support::Suite;
 #[cfg(have_sqlite)]
 use crate::support::tmp_dir;
+use crate::support::Suite;
 use lookin::formats::sqlite_view::{sqlite_view_append, sqlite_view_read_header};
 #[cfg(have_sqlite)]
 use lookin::preview::preview_doc::TableView;
 
-pub const SUITE: Suite = Suite { name: "sqlite_view", display: false, cases: &[("header", header), ("tables", tables), ("view", view), ("slow", slow), ("real_text", real_text)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "sqlite_view",
+    display: false,
+    cases: &[
+        ("header", header),
+        ("tables", tables),
+        ("view", view),
+        ("damaged_name", damaged_name),
+        ("slow", slow),
+        ("real_text", real_text),
+    ],
+    ..Suite::BASE
+};
 
 fn fixture() -> Vec<u8> {
     std::fs::read("tests/fixtures/preview/library.sqlite").unwrap()
@@ -19,7 +31,7 @@ fn header() {
     let h = sqlite_view_read_header(&data).expect("a header");
     assert_eq!(h.page_size, 4096);
     assert_eq!(h.user_version, 7);
-    assert_eq!(h.encoding, c"UTF-8");
+    assert_eq!(h.encoding, "UTF-8");
     assert_eq!(h.page_count, data.len() as u64 / 4096);
     assert!(sqlite_view_read_header(b"SQLite format 2").is_none());
 }
@@ -67,7 +79,10 @@ fn view() {
         let library = |view: &TableView| shown("tests/fixtures/preview/library.sqlite", view);
         let titles = |doc: &Doc| {
             let text = doc.text().to_string();
-            let mut found: Vec<(usize, &str)> = ["Dune", "Neuromancer", "The Martian", "Hyperion"].into_iter().filter_map(|t| Some((text.find(t)?, t))).collect();
+            let mut found: Vec<(usize, &str)> = ["Dune", "Neuromancer", "The Martian", "Hyperion"]
+                .into_iter()
+                .filter_map(|t| Some((text.find(t)?, t)))
+                .collect();
             found.sort();
             found.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
@@ -80,7 +95,8 @@ fn view() {
         // The columns are where the headers are
         let price = &doc.get().columns[4];
         assert_eq!((price.name.as_slice(), price.sheet, price.column), (&b"price"[..], 0, 4));
-        let header: String = doc.text().chars().skip(price.start as usize).take((price.end - price.start) as usize).collect();
+        let header: String =
+            doc.text().chars().skip(price.start as usize).take((price.end - price.start) as usize).collect();
         assert_eq!(header.trim(), "▲ price");
         v.cycle(0, 4);
         assert_eq!(titles(&library(&v)), ["The Martian", "Dune", "Neuromancer", "Hyperion"]);
@@ -94,6 +110,22 @@ fn view() {
         // An empty table alone
         let loans = library(&TableView { sheet: Some(1), ..TableView::default() });
         assert!(loans.text().contains("(empty)") && loans.get().columns.is_empty());
+    }
+}
+
+/// A damaged file whose column has a name that is not UTF-8 is shown
+fn damaged_name() {
+    #[cfg(have_sqlite)]
+    {
+        let mut data = fixture();
+        let at = data.windows(13).position(|w| w == b"title, author" || w == b"author TEXT, ").expect("the schema");
+        let at = at + data[at..].windows(6).position(|w| w == b"author").unwrap();
+        data[at + 4] = 0xff;
+        let path = tmp_dir("sqlite_XXXXXX").join("damaged.sqlite");
+        std::fs::write(&path, &data).unwrap();
+        let doc = shown(path.to_str().unwrap(), &TableView::default());
+        assert!(doc.text().contains("auth\u{fffd}r"), "{}", doc.text());
+        assert!(doc.text().contains("Neuromancer"));
     }
 }
 
@@ -117,9 +149,18 @@ fn real_text() {
     #[cfg(have_sqlite)]
     {
         use lookin::formats::sqlite_view::sqlite_real_text as t;
-        for (v, want) in [(0.1, "0.1"), (1.0, "1.0"), (1e20, "1.0e+20"), (1.0 / 3.0, "0.333333333333333"),
-                          (123456789012345678.0, "1.23456789012346e+17"), (1e-7, "1.0e-07"), (-2.5e300, "-2.5e+300"),
-                          (f64::INFINITY, "Inf"), (f64::NEG_INFINITY, "-Inf"), (0.30000000000000004, "0.3")] {
+        for (v, want) in [
+            (0.1, "0.1"),
+            (1.0, "1.0"),
+            (1e20, "1.0e+20"),
+            (1.0 / 3.0, "0.333333333333333"),
+            (123456789012345678.0, "1.23456789012346e+17"),
+            (1e-7, "1.0e-07"),
+            (-2.5e300, "-2.5e+300"),
+            (f64::INFINITY, "Inf"),
+            (f64::NEG_INFINITY, "-Inf"),
+            (0.30000000000000004, "0.3"),
+        ] {
             assert_eq!(std::str::from_utf8(&t(v)).unwrap(), want);
         }
     }

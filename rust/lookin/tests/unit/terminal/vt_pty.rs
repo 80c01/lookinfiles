@@ -44,7 +44,7 @@ fn on_output(out: &Output) -> PtyOutput {
 
 fn missing_program() {
     let r = Pty::spawn(&[c"no-such-program-lookin"], None, None, true, 80, 24, Box::new(|_: &[u8]| {}));
-    let Err(Some(error)) = r else { panic!("no error") };
+    let Err(error) = r else { panic!("no error") };
     assert_eq!(error.domain().as_str(), "g-exec-error-quark");
     assert_eq!(error.code(), G_SPAWN_ERROR_NOENT);
 }

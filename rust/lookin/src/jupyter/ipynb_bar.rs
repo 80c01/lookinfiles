@@ -12,7 +12,6 @@ use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_toggle;
 use crate::theme::icons::{icon_button, icon_button_content, icon_image};
 use gtk4::prelude::*;
-use std::ffi::CStr;
 use std::rc::Weak;
 
 /// The tab the bar's handlers act on (the bar lives inside the tab's root)
@@ -42,7 +41,7 @@ fn with_tab(t: &Tab, cb: fn(&IpynbTab)) {
 }
 
 /// An icon button, with a text after the icon unless None
-fn bar_button(t: &Tab, icon: &CStr, text: Option<&CStr>, tooltip: &CStr, cb: fn(&IpynbTab)) -> gtk4::Button {
+fn bar_button(t: &Tab, icon: &str, text: Option<&str>, tooltip: &str, cb: fn(&IpynbTab)) -> gtk4::Button {
     let b = icon_button(icon, Some(tooltip));
     if text.is_some() {
         icon_button_content(&b, icon, text);
@@ -74,26 +73,14 @@ fn add_item(menu: &gtk4::Box, t: &Tab, text: &str, tooltip: &str, cb: fn(&IpynbT
 
 fn more_menu_new(t: &Tab) -> gtk4::MenuButton {
     let button = gtk4::MenuButton::new();
-    button.set_child(Some(&icon_image(c"view-more")));
+    button.set_child(Some(&icon_image("view-more")));
     button.set_has_frame(false);
-    button.set_tooltip_text(Some(&tr("More Actions").to_string_lossy()));
+    button.set_tooltip_text(Some(&tr("More Actions")));
     let popover = gtk4::Popover::new();
     popover.set_has_arrow(false);
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
-    add_item(
-        &menu,
-        t,
-        &tr("Clear Outputs").to_string_lossy(),
-        &tr("Clear the Outputs of Every Cell").to_string_lossy(),
-        on_clear_outputs,
-    );
-    add_item(
-        &menu,
-        t,
-        &tr("Edit as JSON").to_string_lossy(),
-        &tr("Open the File as Text in an Editor Tab").to_string_lossy(),
-        on_edit_json,
-    );
+    add_item(&menu, t, &tr("Clear Outputs"), &tr("Clear the Outputs of Every Cell"), on_clear_outputs);
+    add_item(&menu, t, &tr("Edit as JSON"), &tr("Open the File as Text in an Editor Tab"), on_edit_json);
     popover.set_child(Some(&menu));
     button.set_popover(Some(&popover));
     button
@@ -105,15 +92,15 @@ pub fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
     let tab = t.weak();
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     let kernel_button = ipynb_run_bar(t, &actions);
-    actions.append(&bar_button(&tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"), |t| {
-        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_CODE)
+    actions.append(&bar_button(&tab, "cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"), |t| {
+        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Code)
     }));
-    actions.append(&bar_button(&tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"), |t| {
-        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN)
+    actions.append(&bar_button(&tab, "cell-markdown", None, &tr("Insert Markdown Cell Below"), |t| {
+        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Markdown)
     }));
     let undo = bar_button(
         &tab,
-        c"edit-undo",
+        "edit-undo",
         Some(&tr("Undo")),
         &tr("Undo the Last Delete, Cut or Merge"),
         ipynb_select_undo_delete,
@@ -133,7 +120,7 @@ pub fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
     bar.add_css_class("ipynb-bar");
     bar.append(&actions_clip);
     bar.append(&kernel_button);
-    let tagbar = icon_button(c"view-list-bullet", Some(&tr("Show / Hide the Headings (Ctrl+K Ctrl+O)")));
+    let tagbar = icon_button("view-list-bullet", Some(&tr("Show / Hide the Headings (Ctrl+K Ctrl+O)")));
     let weak = tab.clone();
     tagbar.connect_clicked(move |_| with_tab(&weak, ipynb_tagbar_toggle));
     bar.append(&tagbar);

@@ -5,7 +5,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, notice, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{App, Tab};
 use crate::core::remote_path;
 use crate::core::vfs::vfs_is_remote;
@@ -14,9 +15,10 @@ use crate::editor::editor_defs::{
     app_base_dir, app_tabs, tab_alive, tab_buffer, tab_name, tab_path, tab_unsaved, tab_view,
 };
 use crate::editor::editor_modes::editor_tab_label_update;
+use crate::editor::editor_watch::WatchSave;
 use crate::editor::editor_watch::{
     editor_watch_before_save, editor_watch_is_saving, editor_watch_record, editor_watch_save_again,
-    editor_watch_saving_begin, editor_watch_saving_end, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
+    editor_watch_saving_begin, editor_watch_saving_end,
 };
 use crate::editor::file_save::file_save_text_soon;
 use crate::gettext::tr;
@@ -44,7 +46,7 @@ fn written(app: App, tab: &Tab, edited: bool, result: Result<(), gtk4::glib::Err
         b.set_modified(false);
     }
     editor_tab_label_update(tab);
-    app_emit(app, APP_EVENT_FILES_CHANGED);
+    app_emit(app, AppEvent::FilesChanged);
     update_preview_after_save(app, tab);
     true
 }
@@ -64,9 +66,9 @@ pub fn editor_save_soon(app: App, check_disk: bool, done: impl FnOnce(&Tab, bool
     let Some(path) = tab_path(&tab) else { return false };
     if !editor_watch_is_saving(&tab) && check_disk {
         let act = editor_watch_before_save(app, &tab);
-        if act != EDITOR_WATCH_SAVE_OK {
+        if act != WatchSave::Ok {
             focus(&tab);
-            return act == EDITOR_WATCH_SAVE_RELOADED;
+            return act == WatchSave::Reloaded;
         }
         if !tab_alive(app, &tab) {
             return false; // closed while the dialog was up
@@ -145,7 +147,7 @@ pub fn editor_save_files(app: App, want: impl Fn(&Tab) -> bool) -> u32 {
             save_tab(app, &tab, path, Box::new(|_, _| ())); // after the write under way
             continue;
         }
-        if editor_watch_before_save(app, &tab) != EDITOR_WATCH_SAVE_OK || !tab_alive(app, &tab) {
+        if editor_watch_before_save(app, &tab) != WatchSave::Ok || !tab_alive(app, &tab) {
             continue;
         }
         if let Err(e) = tab_write(&tab, &path) {
@@ -162,7 +164,7 @@ pub fn editor_save_files(app: App, want: impl Fn(&Tab) -> bool) -> u32 {
         saved += 1;
     }
     if saved > 0 {
-        app_emit(app, APP_EVENT_FILES_CHANGED);
+        app_emit(app, AppEvent::FilesChanged);
     }
     saved
 }

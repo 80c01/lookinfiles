@@ -11,7 +11,7 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{Entry, Grid, Label, Widget};
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_page_private::*;
+use lookin::canvas::canvas_table::TableEdit;
 use lookin::canvas::canvas_table::*;
 use std::cell::Cell;
 
@@ -99,13 +99,13 @@ fn actions() {
     }
     let b = new_table(2, 2);
     let t = &canvas_table_widget_new(&b, on_change());
-    assert!(canvas_table_widget_can(t, CANVAS_TABLE_ROW_DELETE));
-    assert!(canvas_table_widget_can(t, CANVAS_TABLE_COL_DELETE));
-    assert!(canvas_table_widget_can(t, CANVAS_TABLE_ROW_ABOVE));
-    assert!(!canvas_table_widget_can(&Label::new(Some("x")), CANVAS_TABLE_ROW_ABOVE));
+    assert!(canvas_table_widget_can(t, TableEdit::RowDelete));
+    assert!(canvas_table_widget_can(t, TableEdit::ColDelete));
+    assert!(canvas_table_widget_can(t, TableEdit::RowAbove));
+    assert!(!canvas_table_widget_can(&Label::new(Some("x")), TableEdit::RowAbove));
     CHANGES.set(0);
     // No cell yet (no window, nothing focused): the last row and column
-    canvas_table_widget_apply(t, CANVAS_TABLE_ROW_BELOW);
+    canvas_table_widget_apply(t, TableEdit::RowBelow);
     assert_eq!(block(t).table_rows, 3);
     assert_eq!(get_cell(t, 2, 0), "");
     assert_eq!(CHANGES.get(), 1);
@@ -114,7 +114,7 @@ fn actions() {
     // Typing in cell (0, 0): a column left of it, the focus kept on it
     cell(t, 0, 0).grab_focus();
     spin(50);
-    canvas_table_widget_apply(t, CANVAS_TABLE_COL_LEFT);
+    canvas_table_widget_apply(t, TableEdit::ColLeft);
     spin(50);
     assert_eq!(block(t).table_cols, 3);
     assert_eq!(get_cell(t, 0, 1), "0.0");
@@ -122,26 +122,26 @@ fn actions() {
     // Typing in cell (1, 1): a column right of it, the focus on the new one
     cell(t, 1, 1).grab_focus();
     spin(50);
-    canvas_table_widget_apply(t, CANVAS_TABLE_COL_RIGHT);
+    canvas_table_widget_apply(t, TableEdit::ColRight);
     spin(50);
     assert_eq!(block(t).table_cols, 4);
     assert!(focus(win).is_some());
     assert!(focus_in(win, cell(t, 1, 2)));
-    canvas_table_widget_apply(t, CANVAS_TABLE_ROW_DELETE);
-    canvas_table_widget_apply(t, CANVAS_TABLE_ROW_DELETE);
+    canvas_table_widget_apply(t, TableEdit::RowDelete);
+    canvas_table_widget_apply(t, TableEdit::RowDelete);
     assert_eq!(block(t).table_rows, 1);
-    assert!(!canvas_table_widget_can(t, CANVAS_TABLE_ROW_DELETE));
+    assert!(!canvas_table_widget_can(t, TableEdit::RowDelete));
     let before = CHANGES.get();
-    canvas_table_widget_apply(t, CANVAS_TABLE_ROW_DELETE);
+    canvas_table_widget_apply(t, TableEdit::RowDelete);
     assert_eq!(block(t).table_rows, 1);
     assert_eq!(CHANGES.get(), before);
     for _ in 0..3 {
-        canvas_table_widget_apply(t, CANVAS_TABLE_COL_DELETE);
+        canvas_table_widget_apply(t, TableEdit::ColDelete);
     }
     assert_eq!(block(t).table_cols, 1);
-    assert!(!canvas_table_widget_can(t, CANVAS_TABLE_COL_DELETE));
-    canvas_table_widget_apply(t, CANVAS_TABLE_COL_RIGHT);
-    canvas_table_widget_apply(t, CANVAS_TABLE_ROW_ABOVE);
+    assert!(!canvas_table_widget_can(t, TableEdit::ColDelete));
+    canvas_table_widget_apply(t, TableEdit::ColRight);
+    canvas_table_widget_apply(t, TableEdit::RowAbove);
     assert_eq!(block(t).table_cols, 2);
     assert_eq!(block(t).table_rows, 2);
     win.destroy();

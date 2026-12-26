@@ -2,29 +2,25 @@
 //! and workspaces (terminal/terminal.rs, terminal.rs); a part of
 //! terminal.rs.
 
-use crate::core::app_events::{
-    emit, layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use crate::core::app_events::{emit, layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::take_out_page;
 use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
-use crate::glib::{cstring, Gboolean};
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::terminal::terminal::TERM_TABS_GROUP;
-use crate::theme::fonts::{fonts_family, fonts_size, FONT_CODE};
+use crate::theme::fonts::FontRole;
+use crate::theme::fonts::{fonts_family, fonts_size};
 use crate::theme::palette::{
     palette_color, PAL_ANSI_BLACK, PAL_BG_TERMINAL, PAL_EDITOR_SELECTION, PAL_TERM_CURSOR, PAL_TERM_FG,
 };
-use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT};
 use crate::widgets::panels::update_active_panel_highlight;
 use crate::widgets::tab_drop;
 use gtk4::glib::WeakRef;
 use gtk4::{gdk, glib, Notebook, Widget};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// The terminal widget: VTE's (vte4), or the built-in one under the same API
@@ -129,7 +125,7 @@ fn term_stack(app: App) -> Option<gtk4::Stack> {
 /// and the 16 ANSI colours: normal row then bright row) and the code font
 fn role_rgba(role: usize) -> gdk::RGBA {
     // A colour that does not parse stays transparent black, as the C's zeroed GdkRGBA
-    gdk::RGBA::parse(palette_color(role as c_int).as_str()).unwrap_or(gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
+    gdk::RGBA::parse(palette_color(role as i32).as_str()).unwrap_or(gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
 }
 
 fn apply_terminal_theme(term: &Term) {
@@ -141,8 +137,8 @@ fn apply_terminal_theme(term: &Term) {
 
     // The code font, like file contents in the preview and editors
     let mut font = gtk4::pango::FontDescription::new();
-    font.set_family(&fonts_family(FONT_CODE));
-    font.set_absolute_size((fonts_size(FONT_CODE) * gtk4::pango::SCALE) as f64);
+    font.set_family(&fonts_family(FontRole::Code));
+    font.set_absolute_size((fonts_size(FontRole::Code) * gtk4::pango::SCALE) as f64);
     term.set_font(Some(&font));
 }
 
@@ -154,7 +150,7 @@ thread_local! {
     static PENDING_ARGV: RefCell<Option<Vec<Vec<u8>>>> = const { RefCell::new(None) };
     /// The machine terminal_open_remote() opens a shell on, in place of the
     /// workspace's one, for the terminal it opens
-    static PENDING_REMOTE_ID: RefCell<Option<std::ffi::CString>> = const { RefCell::new(None) };
+    static PENDING_REMOTE_ID: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The idle of on_term_page_removed() while it is pending: it holds the
     /// app, removed by terminal_free()
     static CLOSE_IF_EMPTY_PENDING: RefCell<Option<gtk4::glib::SourceId>> = const { RefCell::new(None) };
@@ -205,7 +201,7 @@ fn trace(text: &str) {
 
 /// "\r\n[ Press Enter to close ]\r\n" on term; it closes on Enter now
 fn feed_close_hint(term: &Term) {
-    term.feed(format!("\r\n[ {} ]\r\n", tr("Press Enter to close").to_string_lossy()).as_bytes());
+    term.feed(format!("\r\n[ {} ]\r\n", tr("Press Enter to close")).as_bytes());
     term_state(term).exited.set(true);
 }
 
@@ -300,7 +296,7 @@ pub(super) fn set_pending_argv(argv: Option<Vec<Vec<u8>>>) {
 }
 
 pub(super) fn set_pending_remote(id: Option<&[u8]>) {
-    PENDING_REMOTE_ID.set(id.map(cstring));
+    PENDING_REMOTE_ID.set(id.map(crate::glib::lossy));
 }
 
 /// The ssh command of a terminal on the machine rm: ssh_session_argv()
@@ -320,7 +316,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
     let pending = PENDING_REMOTE_ID.take();
     // A copy: its target is used while the terminal starts
     let rm = match &pending {
-        Some(id) => machine_copy(app, id.to_bytes()),
+        Some(id) => machine_copy(app, id.as_bytes()),
         None => active_machine(app).map(|m| m.borrow().clone()),
     };
     PENDING_REMOTE_ID.set(pending);

@@ -8,7 +8,6 @@ use crate::glib::{self, io_error};
 use ::gio::prelude::*;
 use ::gio::IOErrorEnum;
 use std::collections::HashMap;
-use std::ffi::{c_uint, CStr, CString};
 
 const EOCD_SIZE: usize = 22; // end of central directory record
 const EOCD_MAX_COMMENT: usize = 0xFFFF;
@@ -26,7 +25,7 @@ const FLAG_ENCRYPTED: u16 = 0x0001;
 pub type ZipError = ::glib::Error;
 
 struct Entry {
-    name: CString,
+    name: Vec<u8>,
     flags: u16,
     method: u16,
     comp_size: u64,
@@ -50,7 +49,7 @@ pub struct ZipReader {
 /// An entry of the archive
 #[derive(Clone, Copy, Debug)]
 pub struct ZipEntry<'a> {
-    pub name: &'a CStr,
+    pub name: &'a [u8],
     pub size: u64,
     pub compressed_size: u64,
     pub method: u16,
@@ -73,7 +72,7 @@ fn u64_at(p: &[u8], i: usize) -> u64 {
 }
 
 /// "Not a valid ZIP archive: what"
-fn invalid(what: CString) -> ZipError {
+fn invalid(what: String) -> ZipError {
     io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("Not a valid ZIP archive: %s"), what.as_bytes()))
 }
 
@@ -171,7 +170,7 @@ impl ZipReader {
             }
             let name = glib::make_valid(&h[CENTRAL_HEADER_SIZE..CENTRAL_HEADER_SIZE + name_len]);
             let mut e = Entry {
-                name: glib::cstring(&name),
+                name: name.clone(),
                 flags: u16_at(h, 8),
                 method: u16_at(h, 10),
                 comp_size: u32_at(h, 20) as u64,
@@ -195,7 +194,7 @@ impl ZipReader {
 
     fn from_stream(stream: ::gio::InputStream) -> Result<ZipReader, ZipError> {
         let mut zip = ZipReader { stream, archive_size: 0, entries: Vec::new(), by_name: HashMap::new() };
-        let not_seekable = || io_error(IOErrorEnum::NotSupported, tr("Stream is not seekable").to_bytes());
+        let not_seekable = || io_error(IOErrorEnum::NotSupported, tr("Stream is not seekable").as_bytes());
         let seekable =
             zip.stream.dynamic_cast_ref::<::gio::Seekable>().filter(|s| s.can_seek()).ok_or_else(not_seekable)?;
         seekable.seek(0, ::glib::SeekType::End, None::<&::gio::Cancellable>)?;
@@ -216,17 +215,17 @@ impl ZipReader {
     }
 
     /// Its entries, in central directory order
-    pub fn n_entries(&self) -> c_uint {
-        self.entries.len() as c_uint
+    pub fn n_entries(&self) -> u32 {
+        self.entries.len() as u32
     }
 
     /// The name of entry i
-    pub fn name(&self, i: c_uint) -> Option<&CStr> {
-        self.entries.get(i as usize).map(|e| e.name.as_c_str())
+    pub fn name(&self, i: u32) -> Option<&[u8]> {
+        self.entries.get(i as usize).map(|e| e.name.as_slice())
     }
 
     /// Entry i
-    pub fn info(&self, i: c_uint) -> Option<ZipEntry<'_>> {
+    pub fn info(&self, i: u32) -> Option<ZipEntry<'_>> {
         let e = self.entries.get(i as usize)?;
         // DOS date and time: local time, 2-second precision
         let year = 1980 + (e.dos_date >> 9) as i32;
@@ -247,7 +246,7 @@ impl ZipReader {
             compressed_size: e.comp_size,
             method: e.method,
             encrypted: e.flags & FLAG_ENCRYPTED != 0,
-            is_dir: e.name.to_bytes().ends_with(b"/"),
+            is_dir: e.name.ends_with(b"/"),
             mtime,
         })
     }
@@ -264,7 +263,7 @@ impl ZipReader {
 
     /// The bytes of an entry, when it holds at most max_size bytes
     pub fn read(&self, name: &[u8], max_size: usize) -> Result<Vec<u8>, ZipError> {
-        let with_name = |format: CString| glib::printf_s(&format, name);
+        let with_name = |format: String| glib::printf_s(&format, name);
         let Some(e) = self.lookup(name) else {
             return Err(io_error(IOErrorEnum::NotFound, &with_name(tr("No entry %s in the archive"))));
         };
@@ -317,7 +316,7 @@ impl ZipReader {
 /// Raw DEFLATE data -> exactly size bytes in out (out has a spare byte so
 /// that data longer than announced is detected)
 fn inflate_raw(input: &[u8], out: &mut [u8], size: usize, name: &[u8]) -> Result<(), ZipError> {
-    let damaged = |format: CString| io_error(IOErrorEnum::InvalidData, &glib::printf_s(&format, name));
+    let damaged = |format: String| io_error(IOErrorEnum::InvalidData, &glib::printf_s(&format, name));
     let conv = ::gio::ZlibDecompressor::new(::gio::ZlibCompressorFormat::Raw);
     let (mut in_pos, mut out_pos) = (0usize, 0usize);
     loop {

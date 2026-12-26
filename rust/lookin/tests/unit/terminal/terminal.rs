@@ -47,9 +47,8 @@ mod t {
         EventControllerKey, Label, Notebook, Orientation, PackType, Paned, PropagationPhase, ScrolledWindow, TextView,
         Widget, Window,
     };
-    use lookin::core::app_events::{
-        app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-    };
+    use lookin::core::app_events::AppEvent;
+    use lookin::core::app_events::{app_events_free, app_events_subscribe};
     use lookin::core::app_types::{App, VirtualLayout};
     use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
     use lookin::terminal::terminal::*;
@@ -152,8 +151,8 @@ mod t {
         let app = app_new();
         APP.set(Some(app));
         app.base_dir.set(Some(d.to_str().unwrap().as_bytes()));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+        app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
         LAYOUT_CHANGES.set(0);
         REBUILDS.set(0);
         let bx = gtk4::Box::new(Orientation::Horizontal, 0);
@@ -305,7 +304,7 @@ mod t {
         assert!(terminal_last_focused(app).as_ref() == Some(&b));
         assert_eq!(REBUILDS.get(), 1);
         LAYOUT_CHANGES.set(0);
-        term_spawn_pane(app, 1);
+        term_spawn_pane(app, true);
         let c = last_pane();
         let paned: Paned = to(nb_of(&c).parent().unwrap());
         assert_eq!(paned.orientation(), Orientation::Vertical);
@@ -337,7 +336,7 @@ mod t {
         let app = app();
         terminal_open(app, false, None);
         let a = last_pane();
-        term_spawn_pane(app, 1);
+        term_spawn_pane(app, true);
         let b = last_pane();
         assert!(wait_for(|| spawned(&a)));
         assert!(wait_for(|| spawned(&b)));
@@ -501,7 +500,7 @@ mod t {
         assert!(pnb.tab_label(&b) == label);
         assert_eq!(pane_count(), 1);
         // The workspace hidden: its preview terminals leave with it, in order
-        terminal_workspace_hidden(app, ws(0));
+        terminal_workspace_hidden(&app.notebook, ws(0));
         assert_eq!(pnb.n_pages(), 1);
         assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 2);
         app.current_ws.set(1);
@@ -510,7 +509,7 @@ mod t {
         let box1 = workspace_box(ws(1)).unwrap();
         assert!(to::<gtk4::Stack>(box1.parent().unwrap()).visible_child().as_ref() == Some(box1.upcast_ref()));
         assert_eq!(term_all_panes(app).len(), 0);
-        terminal_workspace_hidden(app, ws(1));
+        terminal_workspace_hidden(&app.notebook, ws(1));
         app.current_ws.set(0);
         terminal_workspace_shown(app, ws(0));
         assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 0);
@@ -526,15 +525,15 @@ mod t {
         terminal_forget(app, &a);
         assert!(terminal_last_focused(app).is_none());
         // Step through the tabs from a focused terminal
-        term_spawn_pane(app, 0);
+        term_spawn_pane(app, false);
         spin(50);
         let c = last_pane();
         c.grab_focus();
         spin(20);
-        assert!(terminal_step_tab(app, 1) != 0);
+        assert!(terminal_step_tab(app, 1));
         assert!(a.has_focus());
         preview().grab_focus();
-        assert_eq!(terminal_step_tab(app, 1), 0);
+        assert!(!terminal_step_tab(app, 1));
         // The theme again: the palette's new terminal background
         assert!(palette_set(PAL_BG_TERMINAL as c_int, b"#336699"));
         terminal_refresh_theme();
@@ -583,14 +582,14 @@ mod t {
         let app = app();
         terminal_open(app, false, None);
         let a = last_pane();
-        term_spawn_pane(app, 1);
+        term_spawn_pane(app, true);
         let c = last_pane();
         assert!(wait_for(|| spawned(&a)));
         assert!(wait_for(|| spawned(&c)));
         c.grab_focus();
         spin(20);
         assert!(terminal_last_focused(app).as_ref() == Some(&c));
-        terminal_workspace_hidden(app, ws(0));
+        terminal_workspace_hidden(&app.notebook, ws(0));
         app.current_ws.set(1);
         terminal_workspace_shown(app, ws(1));
         terminal_open(app, false, None);
@@ -610,7 +609,7 @@ mod t {
         assert!(panel().get_visible());
         assert_eq!(pane_count(), 1);
         // Back to it: one pane left, the closed one forgotten
-        terminal_workspace_hidden(app, ws(1));
+        terminal_workspace_hidden(&app.notebook, ws(1));
         app.current_ws.set(0);
         terminal_workspace_shown(app, ws(0));
         assert_eq!(pane_count(), 1);

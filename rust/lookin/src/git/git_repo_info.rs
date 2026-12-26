@@ -3,33 +3,35 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gettext::ctr_static_cstr;
+use crate::gettext::ctr_static;
 use crate::git::git_lib::git_lib_repo;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use git2::ConfigLevel;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr, CString};
 
 const MASK: &[u8] = "•••".as_bytes();
 /// A user name in a URL this long is taken for a token
 const TOKEN_MIN_LEN: usize = 20;
 
-// GitConfigLevel
-const LEVEL_SYSTEM: c_int = 0;
-const LEVEL_GLOBAL: c_int = 1;
-const LEVEL_REPOSITORY: c_int = 2;
-const LEVEL_WORKTREE: c_int = 3;
-const LEVEL_OTHER: c_int = 4;
+/// The file a setting of Git comes from
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SettingLevel {
+    #[default]
+    System,
+    Global,
+    Repository,
+    Worktree,
+    Other,
+}
 
 /// A setting of the configuration
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitConfigItem {
     /// Valid UTF-8
-    pub key: CString,
+    pub key: String,
     /// As shown: secrets hidden, URLs masked
-    pub value: CString,
-    /// GitConfigLevel
-    pub level: c_int,
+    pub value: String,
+    pub level: SettingLevel,
     /// Set again at a closer level
     pub overridden: bool,
 }
@@ -37,36 +39,36 @@ pub struct GitConfigItem {
 /// A remote
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitRemoteInfo {
-    pub name: CString,
+    pub name: String,
     /// Masked
-    pub url: CString,
+    pub url: String,
     /// Masked, None when the same as url
-    pub push_url: Option<CString>,
+    pub push_url: Option<String>,
 }
 
 /// A local branch and its upstream
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitBranchState {
-    pub name: CString,
+    pub name: String,
     pub is_head: bool,
     /// "origin/main", None if none set
-    pub upstream: Option<CString>,
+    pub upstream: Option<String>,
     /// The upstream is set but missing
     pub gone: bool,
-    pub ahead: c_uint,
-    pub behind: c_uint,
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 /// What a repository is set up with
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitRepoInfo {
-    /// The effective identity, None if not set; levels: GitConfigLevel
-    pub user_name: Option<CString>,
-    pub user_name_level: c_int,
-    pub user_email: Option<CString>,
-    pub user_email_level: c_int,
+    /// The effective identity, None if not set; levels: SettingLevel
+    pub user_name: Option<String>,
+    pub user_name_level: SettingLevel,
+    pub user_email: Option<String>,
+    pub user_email_level: SettingLevel,
     pub signs: bool,
-    pub signing_key: Option<CString>,
+    pub signing_key: Option<String>,
     /// By name
     pub remotes: Vec<GitRemoteInfo>,
     /// By name
@@ -74,31 +76,31 @@ pub struct GitRepoInfo {
     /// By level, each file in its order
     pub config: Vec<GitConfigItem>,
     /// The repository's config file
-    pub repo_config: CString,
+    pub repo_config: Vec<u8>,
     /// The global config file in use, None if none
-    pub global_config: Option<CString>,
+    pub global_config: Option<Vec<u8>>,
 }
 
-/// The title of a GitConfigLevel ("Global"), a static string
-pub fn git_config_level_title(level: c_int) -> &'static CStr {
+/// The title of a SettingLevel ("Global"), a static string
+pub fn git_config_level_title(level: SettingLevel) -> &'static str {
     match level {
         // TRANSLATORS: where a Git setting comes from
-        LEVEL_SYSTEM => ctr_static_cstr("git config level", "System"),
-        LEVEL_GLOBAL => ctr_static_cstr("git config level", "Global"),
-        LEVEL_REPOSITORY => ctr_static_cstr("git config level", "Repository"),
-        LEVEL_WORKTREE => ctr_static_cstr("git config level", "Worktree"),
-        _ => ctr_static_cstr("git config level", "Other"),
+        SettingLevel::System => ctr_static("git config level", "System"),
+        SettingLevel::Global => ctr_static("git config level", "Global"),
+        SettingLevel::Repository => ctr_static("git config level", "Repository"),
+        SettingLevel::Worktree => ctr_static("git config level", "Worktree"),
+        _ => ctr_static("git config level", "Other"),
     }
 }
 
 /// libgit2's level as ours
-fn level_of(level: ConfigLevel) -> c_int {
+fn level_of(level: ConfigLevel) -> SettingLevel {
     match level {
-        ConfigLevel::App => LEVEL_OTHER,
-        ConfigLevel::Highest | ConfigLevel::ProgramData | ConfigLevel::System => LEVEL_SYSTEM,
-        ConfigLevel::XDG | ConfigLevel::Global => LEVEL_GLOBAL,
-        ConfigLevel::Local => LEVEL_REPOSITORY,
-        ConfigLevel::Worktree => LEVEL_WORKTREE,
+        ConfigLevel::App => SettingLevel::Other,
+        ConfigLevel::Highest | ConfigLevel::ProgramData | ConfigLevel::System => SettingLevel::System,
+        ConfigLevel::XDG | ConfigLevel::Global => SettingLevel::Global,
+        ConfigLevel::Local => SettingLevel::Repository,
+        ConfigLevel::Worktree => SettingLevel::Worktree,
     }
 }
 
@@ -141,8 +143,8 @@ pub fn git_config_key_secret(key: &[u8]) -> bool {
 }
 
 /// g_utf8_make_valid() of bytes
-fn valid(s: &[u8]) -> CString {
-    cstring(&glib::make_valid(s))
+fn valid(s: &[u8]) -> String {
+    crate::glib::lossy(&glib::make_valid(s))
 }
 
 /// The value of a config entry, "" if none
@@ -155,15 +157,15 @@ fn entry_value<'a>(e: &'a git2::ConfigEntry) -> &'a [u8] {
 }
 
 /// The value shown for key: hidden when secret, URLs masked
-fn shown_value(key: &[u8], value: &[u8]) -> CString {
+fn shown_value(key: &[u8], value: &[u8]) -> String {
     if key_secret(glib::until_nul(key)) {
-        return cstring(MASK);
+        return crate::glib::lossy(MASK);
     }
-    cstring(&mask_url(&glib::make_valid(value)))
+    crate::glib::lossy(&mask_url(&glib::make_valid(value)))
 }
 
 /// An effective setting and its level; None when not set
-fn effective(cfg: &git2::Config, key: &str, level: Option<&mut c_int>) -> Option<CString> {
+fn effective(cfg: &git2::Config, key: &str, level: Option<&mut SettingLevel>) -> Option<String> {
     let entry = cfg.get_entry(key).ok()?;
     let shown = shown_value(key.as_bytes(), entry_value(&entry));
     if let Some(level) = level {
@@ -197,11 +199,11 @@ fn mark_overridden(list: &mut [GitConfigItem]) {
     // key -> closest level + 1
     let mut closest: HashMap<Vec<u8>, u32> = HashMap::new();
     for i in list.iter() {
-        let l = closest.entry(i.key.to_bytes().to_vec()).or_insert(0);
+        let l = closest.entry(i.key.as_bytes().to_vec()).or_insert(0);
         *l = (*l).max(i.level as u32 + 1);
     }
     for i in list.iter_mut() {
-        i.overridden = closest[i.key.to_bytes()] > i.level as u32 + 1;
+        i.overridden = closest[i.key.as_bytes()] > i.level as u32 + 1;
     }
 }
 
@@ -213,10 +215,10 @@ fn read_remotes(repo: &git2::Repository) -> Vec<GitRemoteInfo> {
         let Some(remote) = std::str::from_utf8(n).ok().and_then(|n| repo.find_remote(n).ok()) else { continue };
         let url = remote.url_bytes();
         let push_url = match remote.pushurl_bytes() {
-            Some(push) if push != url => Some(cstring(&mask_url(push))),
+            Some(push) if push != url => Some(crate::glib::lossy(&mask_url(push))),
             _ => None,
         };
-        remotes.push(GitRemoteInfo { name: valid(n), url: cstring(&mask_url(url)), push_url });
+        remotes.push(GitRemoteInfo { name: valid(n), url: crate::glib::lossy(&mask_url(url)), push_url });
     }
     remotes.sort_by(|x, y| x.name.cmp(&y.name));
     remotes
@@ -230,7 +232,7 @@ fn read_upstream(repo: &git2::Repository, r: &git2::Reference, b: &mut GitBranch
     let Ok(name) = repo.branch_upstream_name(refname) else { return }; // none set
     let full = glib::until_nul(&name);
     let shortened = full.strip_prefix(b"refs/remotes/").or_else(|| full.strip_prefix(b"refs/heads/")).unwrap_or(full);
-    b.upstream = Some(cstring(&glib::make_valid(shortened)));
+    b.upstream = Some(crate::glib::lossy(&glib::make_valid(shortened)));
     let Ok(upname) = std::str::from_utf8(full) else {
         b.gone = true;
         return;
@@ -239,8 +241,8 @@ fn read_upstream(repo: &git2::Repository, r: &git2::Reference, b: &mut GitBranch
         b.gone = true;
     } else if let (Ok(mine), Ok(theirs)) = (repo.refname_to_id(refname), repo.refname_to_id(upname)) {
         if let Ok((ahead, behind)) = repo.graph_ahead_behind(mine, theirs) {
-            b.ahead = ahead as c_uint;
-            b.behind = behind as c_uint;
+            b.ahead = ahead as u32;
+            b.behind = behind as u32;
         }
     }
 }
@@ -261,9 +263,9 @@ fn read_branches(repo: &git2::Repository) -> Vec<GitBranchState> {
 }
 
 /// The global config file in use: ~/.gitconfig, else the XDG one
-fn global_config_path() -> Option<CString> {
+fn global_config_path() -> Option<Vec<u8>> {
     let path = git2::Config::find_global().or_else(|_| git2::Config::find_xdg()).ok()?;
-    Some(cstring(&glib::path_bytes(&path)))
+    Some(glib::path_bytes(&path).into_owned())
 }
 
 /// What the work tree at root is set up with; None if root is no work tree
@@ -285,6 +287,6 @@ fn read_info(repo: &git2::Repository, info: &mut GitRepoInfo) {
     info.remotes = read_remotes(repo);
     info.branches = read_branches(repo);
     let dir = glib::path_bytes(repo.path());
-    info.repo_config = cstring(&glib::build_filename(&dir, b"config"));
+    info.repo_config = glib::build_filename(&dir, b"config");
     info.global_config = global_config_path();
 }

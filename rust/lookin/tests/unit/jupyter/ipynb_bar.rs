@@ -29,7 +29,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbCellType of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN};
+use lookin::jupyter::ipynb_doc::CellKind;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -109,11 +109,11 @@ fn buttons() {
     t.current.set(2);
     click(bar, "Insert Code Cell Below (Alt+Enter)");
     assert_calls("status(Modified,0) rebuild(3)");
-    assert_eq!(t.doc.borrow().cell_type(3), { IPYNB_CELL_CODE });
+    assert_eq!(t.doc.borrow().cell_type(3), { CellKind::Code });
     t.current.set(2);
     click(bar, "Insert Markdown Cell Below");
     assert_calls("status(Modified,0) rebuild(3)");
-    assert_eq!(t.doc.borrow().cell_type(3), { IPYNB_CELL_MARKDOWN });
+    assert_eq!(t.doc.borrow().cell_type(3), { CellKind::Markdown });
     assert_eq!(t.doc.borrow().n_cells(), 6);
     t.doc.borrow_mut().remove_cell(3); // as it was
     t.doc.borrow_mut().remove_cell(3);
@@ -136,9 +136,9 @@ fn buttons() {
     root(&t).remove(&scroll);
     root(&t).prepend(&ipynb_tagbar_wrap(&t, scroll.upcast_ref()));
     click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
-    assert!(ipynb_tagbar_shown(&t) != 0);
+    assert!(ipynb_tagbar_shown(&t));
     click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
-    assert_eq!(ipynb_tagbar_shown(&t), 0);
+    assert!(!ipynb_tagbar_shown(&t));
     assert_calls("");
     ipynb_tagbar_release(&t);
     win.destroy();
@@ -162,27 +162,27 @@ fn menu() {
     assert_calls("status(Modified,0) rebuild(0)");
     assert!(!visible(popover));
     assert_eq!(ipynb_doc_cell_outputs(&t.doc.borrow(), 1, 0).len(), 0);
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     assert_ne!(t.save_source.get(), 0);
     click(popover, "Clear the Outputs of Every Cell");
     assert_calls("");
     // Edit as JSON: no file yet, Save As refused (the tab closing): nothing more
-    t.closed.set(1);
+    t.closed.set(true);
     click(popover, "Open the File as Text in an Editor Tab");
     assert_calls("");
-    t.closed.set(0);
+    t.closed.set(false);
     // With a file: saved first, then opened as text in an editor tab of the
     // preview notebook (the real editor_open_text_file()); again: the same
     // tab
     let preview_nb = Notebook::new();
     preview_nb.append_page(&Label::new(Some("preview")), None::<&Widget>);
-    t.app.notebook.set(Some(preview_nb.upcast_ref()));
+    t.app.notebook.set(Some(&preview_nb));
     let dir = tmp_dir("test_ipynb_bar-XXXXXX");
     let path = dir.join("Saved.ipynb");
     t.path.put(path.to_str());
     click(popover, "Open the File as Text in an Editor Tab");
     assert_calls("status(Saved,0)");
-    assert_eq!(t.dirty.get(), 0);
+    assert!(!t.dirty.get());
     assert_eq!(t.save_source.get(), 0);
     assert!(path.is_file());
     let (text, n_tabs) = text_tab(t.app, path.to_str().unwrap());
@@ -197,7 +197,7 @@ fn menu() {
     assert_eq!(n_tabs, 1);
     assert_eq!(preview_nb.current_page(), Some(1));
     let tabs = t.app.editors.borrow().clone();
-    editor_free_tabs(t.app, tabs, 1);
+    editor_free_tabs(t.app, tabs, true);
     t.app.editors.borrow_mut().clear();
     t.app.notebook.clear();
     let _ = std::fs::remove_file(&path);

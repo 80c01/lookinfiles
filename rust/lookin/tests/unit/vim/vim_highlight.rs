@@ -7,6 +7,7 @@ use crate::support::Suite;
 use gtk4::prelude::*;
 use lookin::vim::vim_engine::{self as engine, VimEngine};
 use lookin::vim::vim_engine_ex::{cmdline_changed, highlight_search};
+use lookin::vim::vim_host::VimMode;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -77,7 +78,7 @@ fn changes() {
     ];
     for keys in all {
         type_keys(&e, keys);
-        if engine::mode(&e) == engine::VIM_MODE_NORMAL && !keys.starts_with(":%s") {
+        if engine::mode(&e) == VimMode::Normal && !keys.starts_with(":%s") {
             same_as_whole(&e, keys);
         }
         if keys.starts_with(":%s") {

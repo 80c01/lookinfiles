@@ -12,6 +12,8 @@ use crate::support::gui::{draw, surface_pixel};
 use crate::support::{iterate, setenv, tmp_dir, Suite};
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
+use lookin::canvas::canvas_doc::BlockKind;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_geometry::CanvasRect;
 use lookin::canvas::canvas_item::*;
@@ -198,7 +200,7 @@ fn text() {
     assert!(canvas_item_find(p.fixed.upcast_ref()).is_none());
     {
         let i = it.borrow();
-        assert_eq!(i.kind, CANVAS_BLOCK_TEXT);
+        assert_eq!(i.kind, BlockKind::Text);
         assert_eq!(i.id, 7);
         assert_eq!(i.group, 2);
         assert_eq!(i.active_point, -1);
@@ -288,7 +290,7 @@ fn text() {
 
     // Locked: no move cursor, the class; unlocked again
     canvas_item_set_locked(&it, true);
-    assert_ne!(it.borrow().locked, 0);
+    assert!(it.borrow().locked);
     assert_eq!(cursor_name(&grip), None);
     assert_eq!(cursor_name(&corner), None);
     assert!(fr.has_css_class("canvas-locked"));
@@ -311,7 +313,7 @@ fn shapes() {
     let p = page_init();
     let mut d = CanvasDoc::new();
     // A rectangle with a label, turned
-    let b = d.add_shape(100, 80, 120, 10, CANVAS_SHAPE_RECT);
+    let b = d.add_shape(100, 80, 120, 10, ShapeKind::Rect);
     b.stroke_color = String::new();
     b.stroke_width = 0;
     b.angle = 450.0;
@@ -327,7 +329,7 @@ fn shapes() {
         assert_eq!(r.h, MIN_SHAPE_SIZE);
         assert!((r.aspect - 120.0 / MIN_SHAPE_SIZE as f64).abs() <= 1e-9);
         assert_eq!(r.angle, 90.0);
-        assert_ne!(r.locked, 0);
+        assert!(r.locked);
         assert!(canvas_item_rotatable(&r));
     }
     assert!(rf.has_css_class("canvas-locked"));
@@ -372,13 +374,13 @@ fn shapes() {
     assert_eq!(label_text(&rect).as_deref(), Some("Label"));
 
     // An ellipse without a label: hidden until edited
-    let b = d.add_shape(300, 300, 100, 60, CANVAS_SHAPE_ELLIPSE);
+    let b = d.add_shape(300, 300, 100, 60, ShapeKind::Ellipse);
     let ell = add(&p, b, 3);
     assert!(label(&ell).is_some());
     assert!(!lp(&ell).get_visible());
     assert_eq!(label_text(&ell), None);
     // A line: no label, handles hidden, its cursor left to canvas_line
-    let b = d.add_shape(10, 300, 100, 60, CANVAS_SHAPE_ARROW);
+    let b = d.add_shape(10, 300, 100, 60, ShapeKind::Arrow);
     let pts = [CanvasPoint { x: 0.0, y: 0.0 }, CanvasPoint { x: 100.0, y: 60.0 }];
     b.points.extend_from_slice(&pts[..2]);
     b.angle = 30.0;
@@ -396,7 +398,7 @@ fn shapes() {
     canvas_item_set_locked(&line, false);
     assert_eq!(cursor_name(&lc), None);
     // A pencil stroke: no label either
-    let b = d.add_shape(10, 10, 50, 50, CANVAS_SHAPE_FREEHAND);
+    let b = d.add_shape(10, 10, 50, 50, ShapeKind::Freehand);
     let pencil = add(&p, b, 5);
     assert!(label(&pencil).is_none());
     page_show(&p);
@@ -468,7 +470,7 @@ fn shapes() {
     let bs = blocks(&mut doc);
     assert_eq!(bs.len(), 4);
     let br = &bs[0];
-    assert_eq!(br.shape_type, CANVAS_SHAPE_RECT);
+    assert_eq!(br.shape_type, ShapeKind::Rect);
     assert_eq!(Some(br.stroke_color.as_str()), Some("fg"));
     assert_eq!(br.angle, 45.0);
     assert_eq!(Some(br.text.as_str()), Some("Label"));
@@ -476,7 +478,7 @@ fn shapes() {
     assert!(!br.locked);
     assert_eq!(Some(bs[1].text.as_str()), Some("Hi"));
     let bl = &bs[2];
-    assert_eq!(bl.shape_type, CANVAS_SHAPE_ARROW);
+    assert_eq!(bl.shape_type, ShapeKind::Arrow);
     assert_eq!(bl.points.len(), 2);
     assert_eq!(bl.angle, 0.0);
     assert!(bl.text.is_empty());
@@ -526,10 +528,6 @@ fn others() {
     let tb = lookin::canvas::canvas_table::canvas_table_block(&content(&tbl)).unwrap();
     assert_eq!(tb.cell(1, 2), "cell");
     assert_eq!(frame(&tbl).size_request(), (80, 300));
-    // An unknown kind: nothing
-    let b = d.add_text(0, 0, 100, "x");
-    b.kind = 9;
-    assert!(add_in(&p, Path::new("/nonexistent"), b, 8).is_none());
     page_show(&p);
     assert_eq!(calls(), "");
 
@@ -537,14 +535,14 @@ fn others() {
     let bs = blocks(&mut doc);
     assert_eq!(bs.len(), 2);
     let bp = &bs[0];
-    assert_eq!(bp.kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(bp.kind, BlockKind::Image);
     assert_eq!(Some(bp.src.as_str()), Some("media/0001.png"));
     assert_eq!(bp.crop_x, 0.25);
     assert_eq!(bp.crop_w, 1.0);
     assert!(bp.locked);
     assert_eq!(bp.start_id, 3);
     let bt = &bs[1];
-    assert_eq!(bt.kind, CANVAS_BLOCK_TABLE);
+    assert_eq!(bt.kind, BlockKind::Table);
     assert_eq!(bt.table_rows, 2);
     assert_eq!(bt.table_cols, 3);
     assert_eq!(bt.w, cols_w); // set by the columns' widths
@@ -589,7 +587,7 @@ fn more() {
     let pic = add_in(&p, &dir, b, 1).expect("a picture");
     assert_eq!(pic.borrow().h, MIN_IMAGE_SIZE);
     // A shape narrower than 16, a diamond: turned
-    let b = d.add_shape(200, 10, 40, 40, CANVAS_SHAPE_DIAMOND);
+    let b = d.add_shape(200, 10, 40, 40, ShapeKind::Diamond);
     b.w = 4; // (canvas_doc_add_shape() keeps 16 too)
     let dia = add(&p, b, 2);
     assert_eq!(dia.borrow().w, MIN_SHAPE_SIZE);
@@ -603,7 +601,7 @@ fn more() {
     let b = d.add_text(10, 200, 120, "one\ntwo\nthree");
     b.id = 0;
     let text = add(&p, b, 4);
-    let b = d.add_shape(300, 200, 100, 60, CANVAS_SHAPE_LINE);
+    let b = d.add_shape(300, 200, 100, 60, ShapeKind::Line);
     let pts = [CanvasPoint { x: 0.0, y: 0.0 }, CanvasPoint { x: 100.0, y: 60.0 }];
     b.points.extend_from_slice(&pts[..2]);
     let line = add(&p, b, 5);
@@ -633,7 +631,7 @@ fn more() {
     let bs = blocks(&mut doc);
     assert_eq!(bs[0].crop_x, 0.5);
     assert_eq!(bs[0].crop_h, 1.0);
-    assert_eq!(bs[3].kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(bs[3].kind, BlockKind::Text);
     assert!(bs[3].id > 0);
     assert_eq!(bs[4].angle, 0.0);
     pic.borrow_mut().crop_h = 0.5;

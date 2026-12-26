@@ -26,10 +26,12 @@ use gtk4::{
     Entry, GestureClick, Image, Label, Notebook, Orientation, Paned, ScrolledWindow, TextBuffer, TextView, Viewport,
     Widget, Window, WrapMode,
 };
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_close_tab;
-use lookin::editor::editor_defs::{tab_buffer, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
+use lookin::editor::editor_defs::tab_buffer;
 use lookin::editor::editor_emacs::*;
 use lookin::editor::editor_emacs_base::rectangle;
 use lookin::editor::editor_fold::editor_fold_release;
@@ -44,7 +46,6 @@ use lookin::gtk_glue::rust_data;
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use lookin::widgets::diff_gutter;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -82,7 +83,7 @@ pub const SUITE: Suite = Suite {
 thread_local! {
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
     static THE_WORLD: RefCell<Option<Rc<World>>> = const { RefCell::new(None) };
-    static ANSWERS: Cell<c_int> = const { Cell::new(0) };
+    static ANSWERS: Cell<i32> = const { Cell::new(0) };
 }
 
 fn init() {
@@ -140,14 +141,14 @@ fn on_next_panel(_app: App) {
 
 fn world_new(name: Option<&str>, text: &str) -> Rc<World> {
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
+    app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next_panel));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files_changed));
     let win = Window::new();
     win.set_default_size(400, 300);
     app.window.set(Some(&win));
     let t = tab_new(app, None);
     t.name.set(name.map(str::as_bytes));
-    t.mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
+    t.mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EditorMode::Orgmode } else { EditorMode::Emacs });
     let st = Planted::new();
     st.plant(&t);
     let b = source_buffer(); // a split's view shares it
@@ -161,11 +162,11 @@ fn world_new(name: Option<&str>, text: &str) -> Rc<World> {
     t.view_bound.set(Some(&b.create_mark(None, &start, false)));
     b.set_modified(false);
     let view = TextView::with_buffer(&b);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     let scroll = ScrolledWindow::new();
     scroll.set_child(Some(&view));
     scroll.set_vexpand(true);
-    t.scroll.set(Some(scroll.upcast_ref()));
+    t.scroll.set(Some(&scroll));
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     bx.append(&scroll);
     let tab_label = gtk4::Box::new(Orientation::Horizontal, 0);
@@ -238,7 +239,7 @@ fn log_split(w: &World) {
         return;
     };
     assert!(buffer(&twin) == buffer(&w.tab));
-    let nb = twin.nb.get();
+    let nb = twin.nb.widget();
     let paned = to::<Paned>(parent(nb.as_ref().unwrap()));
     assert_eq!(paned.end_child(), nb);
     let side = if paned.orientation() == Orientation::Horizontal { "right" } else { "down" };
@@ -276,7 +277,7 @@ fn buf(w: &World) -> TextBuffer {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    emacs_handle_key(&w.tab, keyval as u32, mods) != 0
+    emacs_handle_key(&w.tab, keyval as u32, mods)
 }
 
 fn mb_key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
@@ -353,19 +354,19 @@ fn note_text(w: &World) {
     events_push(&format!("[{t}]"));
 }
 
-fn cursor(w: &World) -> c_int {
+fn cursor(w: &World) -> i32 {
     buf(w).iter_at_mark(&buf(w).get_insert()).offset()
 }
 
-fn bound(w: &World) -> c_int {
+fn bound(w: &World) -> i32 {
     buf(w).iter_at_mark(&buf(w).selection_bound()).offset()
 }
 
-fn cursor_at(w: &World, offset: c_int) {
+fn cursor_at(w: &World, offset: i32) {
     buf(w).place_cursor(&buf(w).iter_at_offset(offset));
 }
 
-fn mark_of(w: &World) -> c_int {
+fn mark_of(w: &World) -> i32 {
     buf(w).iter_at_mark(w.st.emacs_mark.as_ref().expect("a mark")).offset()
 }
 
@@ -485,19 +486,19 @@ fn echo_case() {
     let w = &world_new(Some("a.txt"), "x");
     let st = &w.st;
     part!(st.emacs_mb_echo).add_css_class("editor-diag-error");
-    w.st.edit(|s| s.diag_shown = 1);
+    w.st.edit(|s| s.diag_shown = true);
     emacs_echo_(w, Some("hello"));
     assert_eq!(echo(w), "hello");
-    assert_eq!(w.st.diag_shown, 0);
+    assert!(!w.st.diag_shown);
     assert!(!has_class(part!(st.emacs_mb_echo), "editor-diag-error"));
     assert!(has_class(part!(st.emacs_mb_echo), "emacs-minibuffer-echo"));
     emacs_echo_(w, None);
     assert_eq!(echo(w), "");
     // no widgets yet: the state only
     let l = st.state().borrow_mut().emacs_mb_echo.take();
-    w.st.edit(|s| s.diag_shown = 1);
+    w.st.edit(|s| s.diag_shown = true);
     emacs_echo_(w, Some("x"));
-    assert_eq!(w.st.diag_shown, 0);
+    assert!(!w.st.diag_shown);
     w.st.edit(|s| s.emacs_mb_echo = l);
     // no mode state
     mode_state_take(&w.tab);
@@ -625,7 +626,7 @@ fn completion() {
     set_completions(w, names(&[]), false);
     complete(w, "x", "x", Some("[No completions]"));
     set_completions(w, names(&["alpha", "alpine", "beta"]), false);
-    assert_eq!(st.emacs_complete_word, 0);
+    assert!(!st.emacs_complete_word);
     complete(w, "a", "alp", Some("{alpha | alpine}"));
     assert_eq!(part!(st.emacs_mb_entry).position(), 3);
     complete(w, "alp", "alp", Some("{alpha | alpine}"));
@@ -639,7 +640,7 @@ fn completion() {
     complete(w, "x b", "x b", Some("[No match]"));
     // the last word (after ':' or ' ')
     set_completions(w, names(&["work", "home", "worm"]), true);
-    assert_ne!(st.emacs_complete_word, 0);
+    assert!(st.emacs_complete_word);
     complete(w, "home:wo", "home:wor", Some("{work | worm}"));
     complete(w, "a b:h", "a b:home", Some("[Sole completion]"));
     complete(w, "x h", "x home", Some("[Sole completion]"));
@@ -695,7 +696,7 @@ fn mx_case() {
     assert!(key(w, gd::GDK_KEY_X, gd::GDK_ALT_MASK));
     assert_eq!(label(part!(st.emacs_mb_prompt)), "M-x ");
     assert!(st.emacs_completions.is_some());
-    assert_eq!(st.emacs_complete_word, 0);
+    assert!(!st.emacs_complete_word);
     let names = strings(&st.emacs_completions);
     assert_eq!(names[0], "auto-revert-mode");
     for name in ["write-file", "transpose-words", "fill-paragraph"] {
@@ -776,14 +777,14 @@ fn mx_case() {
     // major modes
     mx(w, "Org-Mode");
     events_are("");
-    assert_eq!(w.tab.mode.get(), EDITOR_MODE_ORGMODE); // the real editor_set_tab_mode()
+    assert_eq!(w.tab.mode.get(), EditorMode::Orgmode); // the real editor_set_tab_mode()
     assert!(!w.tab.text_mode.get());
     assert_eq!(echo(w), "Org-mode enabled");
     // the minibuffer closed by the new mode's bars (editor_set_tab_mode)
     assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
     mx(w, "text-mode");
     events_are("");
-    assert_eq!(w.tab.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(w.tab.mode.get(), EditorMode::Emacs);
     assert!(w.tab.text_mode.get());
     assert_eq!(echo(w), "Text mode enabled");
     w.tab.text_mode.set(false);
@@ -797,7 +798,7 @@ fn mx_case() {
     events_are("");
     let dungeon = made_view(w).expect("a new view");
     assert_eq!(text(&dungeon.name).as_deref(), Some("*dungeon*"));
-    assert_eq!(dungeon.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(dungeon.mode.get(), EditorMode::Emacs);
     assert!(dungeon.is_buffer.get());
     assert_eq!(dungeon.nb.get().as_ref(), Some(nb.upcast_ref()));
     editor_close_tab(w.app, &dungeon);
@@ -808,11 +809,11 @@ fn mx_case() {
     assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
     // auto-revert-mode toggles
     mx(w, "auto-revert-mode");
-    assert_ne!(st.emacs_auto_revert, 0);
+    assert!(st.emacs_auto_revert);
     assert_eq!(echo(w), "Auto-Revert mode enabled in current buffer");
     assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
     mx(w, "auto-revert-mode");
-    assert_eq!(st.emacs_auto_revert, 0);
+    assert!(!st.emacs_auto_revert);
     assert_eq!(echo(w), "Auto-Revert mode disabled in current buffer");
     // without a file
     mx(w, "revert-buffer");
@@ -880,11 +881,11 @@ fn write_file(path: &str, text: &str, mtime_s: u64) {
 }
 
 fn notify_hook(tab: &Tab, msg: &str, is_error: bool) {
-    events_push(&format!("[notify {} {msg} {}]", tab_id(Some(tab)), is_error as c_int));
+    events_push(&format!("[notify {} {msg} {}]", tab_id(Some(tab)), is_error as i32));
 }
 
 fn auto_reload_hook(tab: &Tab) -> bool {
-    mode_state(tab).is_some_and(|s| s.borrow().emacs_auto_revert != 0)
+    mode_state(tab).is_some_and(|s| s.borrow().emacs_auto_revert)
 }
 
 static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };
@@ -1127,7 +1128,7 @@ fn prefixes() {
         nb.append_page(&Label::new(Some("p")), None::<&Widget>);
     }
     w.tab.container.set(nb.nth_page(Some(1)).as_ref());
-    w.tab.nb.set(Some(nb.upcast_ref()));
+    w.tab.nb.set(Some(&nb));
     nb.set_current_page(Some(1));
     for (keyval, mods, ev, e) in cx {
         let modified = buf(w).is_modified();
@@ -1197,12 +1198,12 @@ fn prefixes() {
     assert_eq!(echo(w), "Mark set (buffer)");
     // C-g: the prefix, the mark, the minibuffer
     assert!(key(w, gd::GDK_KEY_space, ctrl));
-    assert_ne!(st.emacs_mark_active, 0);
+    assert!(st.emacs_mark_active);
     assert!(key(w, gd::GDK_KEY_x, alt));
     assert!(key(w, gd::GDK_KEY_x, ctrl));
     assert!(key(w, gd::GDK_KEY_G, ctrl));
     assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
-    assert_eq!(st.emacs_mark_active, 0);
+    assert!(!st.emacs_mark_active);
     assert_eq!(cursor(w), bound(w));
     assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
     assert_eq!(echo(w), "Quit");
@@ -1214,7 +1215,7 @@ fn prefixes() {
 }
 
 #[track_caller]
-fn move_(w: &World, keyval: i32, mods: gd::GdkModifierType, expected: c_int) {
+fn move_(w: &World, keyval: i32, mods: gd::GdkModifierType, expected: i32) {
     assert!(key(w, keyval, mods));
     assert_eq!(cursor(w), expected);
 }
@@ -1288,13 +1289,13 @@ fn moves() {
     cursor_at(w, 4);
     assert!(key(w, gd::GDK_KEY_space, ctrl));
     assert_eq!(echo(w), "Mark set");
-    assert_ne!(st.emacs_mark_active, 0);
-    assert_ne!(st.emacs_last_set_mark, 0);
+    assert!(st.emacs_mark_active);
+    assert!(st.emacs_last_set_mark);
     assert_eq!(mark_of(w), 4);
     let mark = st.emacs_mark.clone().unwrap();
     assert_eq!(mark.name().as_deref(), Some("emacs_mark"));
     assert!(mark.is_left_gravity());
-    st.edit(|s| s.emacs_last_set_mark = 0);
+    st.edit(|s| s.emacs_last_set_mark = false);
     move_(w, gd::GDK_KEY_f, alt, 7);
     assert_eq!(bound(w), 4);
     move_(w, gd::GDK_KEY_Right, 0, 8);
@@ -1313,19 +1314,19 @@ fn moves() {
     assert!(!key(w, gd::GDK_KEY_Right, gd::GDK_SHIFT_MASK));
     assert!(!key(w, gd::GDK_KEY_F6, 0));
     // C-SPC C-SPC: the mark deactivated, activated again where it is
-    st.edit(|s| s.emacs_last_set_mark = 1);
+    st.edit(|s| s.emacs_last_set_mark = true);
     assert!(key(w, gd::GDK_KEY_space, ctrl));
     assert_eq!(echo(w), "Mark deactivated");
-    assert_eq!(st.emacs_mark_active, 0);
+    assert!(!st.emacs_mark_active);
     assert_eq!(cursor(w), 7);
     assert_eq!(bound(w), 7);
     assert!(key(w, gd::GDK_KEY_at, ctrl));
     assert_eq!(echo(w), "Mark activated");
-    assert_ne!(st.emacs_mark_active, 0);
+    assert!(st.emacs_mark_active);
     assert_eq!(mark_of(w), 4);
     assert_eq!(bound(w), 4);
     // C-SPC elsewhere moves the mark
-    st.edit(|s| s.emacs_last_set_mark = 0);
+    st.edit(|s| s.emacs_last_set_mark = false);
     cursor_at(w, 9);
     assert!(key(w, gd::GDK_KEY_space, ctrl));
     assert_eq!(mark_of(w), 9);
@@ -1333,7 +1334,7 @@ fn moves() {
     // without a mark, C-SPC C-SPC sets one
     world_free(w);
     let w = &world_new(Some("a.txt"), "abc");
-    w.st.edit(|s| s.emacs_last_set_mark = 1);
+    w.st.edit(|s| s.emacs_last_set_mark = true);
     assert!(key(w, gd::GDK_KEY_space, ctrl));
     assert_eq!(echo(w), "Mark set");
     assert!(w.st.emacs_mark.is_some());
@@ -1392,31 +1393,31 @@ fn kill_yank() {
     // the region: M-w copies and deactivates, C-w kills
     set_text(w, "alpha beta");
     cursor_at(w, 0);
-    st.edit(|s| s.emacs_last_set_mark = 0);
+    st.edit(|s| s.emacs_last_set_mark = false);
     assert!(key(w, gd::GDK_KEY_space, ctrl));
     move_(w, gd::GDK_KEY_f, alt, 5);
     assert!(key(w, gd::GDK_KEY_W, alt));
     assert_eq!(echo(w), "Kill ring save");
-    assert_eq!(st.emacs_mark_active, 0);
+    assert!(!st.emacs_mark_active);
     assert_eq!(bound(w), 5);
     assert_eq!(clipboard_text(w).as_deref(), Some("alpha"));
     // C-y at point, the region dropped first
-    st.edit(|s| s.emacs_last_set_mark = 0);
+    st.edit(|s| s.emacs_last_set_mark = false);
     cursor_at(w, 10);
     assert!(key(w, gd::GDK_KEY_space, ctrl));
     move_(w, gd::GDK_KEY_b, alt, 6);
     assert!(key(w, gd::GDK_KEY_y, ctrl));
-    assert_eq!(st.emacs_mark_active, 0);
+    assert!(!st.emacs_mark_active);
     settle(w, 100);
     assert_text(w, "alpha alphabeta");
     // C-w
     cursor_at(w, 0);
-    st.edit(|s| s.emacs_last_set_mark = 0);
+    st.edit(|s| s.emacs_last_set_mark = false);
     assert!(key(w, gd::GDK_KEY_space, ctrl));
     move_(w, gd::GDK_KEY_f, ctrl, 1);
     assert!(key(w, gd::GDK_KEY_w, ctrl));
     assert_text(w, "lpha alphabeta");
-    assert_eq!(st.emacs_mark_active, 0);
+    assert!(!st.emacs_mark_active);
     assert_eq!(clipboard_text(w).as_deref(), Some("a"));
     // the case and fill keys
     events_clear();
@@ -1507,7 +1508,7 @@ fn pages() {
     assert!(key(w, gd::GDK_KEY_l, ctrl));
     settle(w, 50);
     assert_eq!(st.emacs_recenter_step, 1);
-    assert_near(adj.value(), (y + h / 2 - page as c_int / 2) as f64, 1.5);
+    assert_near(adj.value(), (y + h / 2 - page as i32 / 2) as f64, 1.5);
     assert!(key(w, gd::GDK_KEY_L, ctrl));
     settle(w, 50);
     assert_eq!(st.emacs_recenter_step, 2);
@@ -1562,7 +1563,7 @@ fn press(keys: &str) {
         let used = if mini_mode(w) != EMACS_MINI_NONE {
             mb_key(w, keyval, mods)
         } else {
-            lookin::editor::editor_modes::editor_modes_handle_key(app, &w.tab, keyval as u32, 0, mods) != 0
+            lookin::editor::editor_modes::editor_modes_handle_key(app, &w.tab, keyval as u32, 0, mods)
         };
         if used {
             continue;
@@ -1600,10 +1601,10 @@ fn shown() -> String {
     let text = text_of(w);
     let mut out = String::new();
     for (i, c) in text.chars().map(Some).chain([None]).enumerate() {
-        if bound(w) == i as c_int && bound(w) != cursor(w) {
+        if bound(w) == i as i32 && bound(w) != cursor(w) {
             out.push('^');
         }
-        if cursor(w) == i as c_int {
+        if cursor(w) == i as i32 {
             out.push('|');
         }
         out.extend(c);
@@ -1620,7 +1621,7 @@ fn check_in(name: &str, cases: &[(&str, &str, &str)]) {
     let mut wrong = String::new();
     for &(before, keys, after) in cases {
         let w = &world_new(Some(name), &before.replace('|', ""));
-        cursor_at(w, before.chars().position(|c| c == '|').unwrap() as c_int);
+        cursor_at(w, before.chars().position(|c| c == '|').unwrap() as i32);
         press(keys);
         if shown() != after {
             wrong.push_str(&format!("{before:?} {keys}: {:?}, not {after:?}\n", shown()));
@@ -1865,7 +1866,7 @@ fn commands() {
 /// M-%: text ("|" point, "^" the other end of a region), what and with
 /// what, the keys answered; the text and message after
 /// "\\n", "\\t" and "\\\\" of a field; the place of its "\\c"
-fn unescape(s: &str) -> (String, c_int) {
+fn unescape(s: &str) -> (String, i32) {
     let (mut out, mut at) = (String::new(), 0);
     let mut it = s.chars();
     while let Some(c) = it.next() {
@@ -1877,7 +1878,7 @@ fn unescape(s: &str) -> (String, c_int) {
         } {
             Some('n') => out.push('\n'),
             Some('t') => out.push('\t'),
-            Some('c') => at = out.chars().count() as c_int,
+            Some('c') => at = out.chars().count() as i32,
             Some(c) => out.push(c),
             None => {}
         }
@@ -1910,7 +1911,7 @@ fn compare() {
         kill_text(&w.tab, "old".into());
         kill_text(&w.tab, "KILL".into());
         press(keys);
-        let mark = get(&w.tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != 0));
+        let mark = get(&w.tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active));
         let mark = mark.map_or("-".to_string(), |m| m.buffer().unwrap().iter_at_mark(&m).offset().to_string());
         let got = format!(
             "{}\t{}\t{mark}\t{}",
@@ -1995,20 +1996,21 @@ fn rectangle_mode() {
     let w = &world_new(Some("a.txt"), "abcd\ne\nfghi");
     let b = lookin::editor::editor_defs::tab_buffer(&w.tab).unwrap();
     // the characters tagged, "." the others
-    let tagged = || -> String {
-        let tag = b.tag_table().lookup("emacs_rectangle");
-        text_of(w)
-            .chars()
-            .enumerate()
-            .map(|(i, c)| {
-                if c == '\n' || tag.as_ref().is_some_and(|t| b.iter_at_offset(i as c_int).has_tag(t)) {
-                    c
-                } else {
-                    '.'
-                }
-            })
-            .collect()
-    };
+    let tagged =
+        || -> String {
+            let tag = b.tag_table().lookup("emacs_rectangle");
+            text_of(w)
+                .chars()
+                .enumerate()
+                .map(|(i, c)| {
+                    if c == '\n' || tag.as_ref().is_some_and(|t| b.iter_at_offset(i as i32).has_tag(t)) {
+                        c
+                    } else {
+                        '.'
+                    }
+                })
+                .collect()
+        };
     cursor_at(w, 1);
     for (keys, want) in [
         ("C-x SPC", "....\n.\n...."),
@@ -2087,8 +2089,8 @@ fn query_replace() {
         ("|a a", "a", "b", "z?q", "a| a", "Replaced 0 occurrences"),
     ];
     for &(before, find, rep, keys, after, said) in CASES {
-        let point = before.replace('^', "").find('|').unwrap() as c_int;
-        let mark = before.replace('|', "").find('^').map(|m| m as c_int);
+        let point = before.replace('^', "").find('|').unwrap() as i32;
+        let mark = before.replace('|', "").find('^').map(|m| m as i32);
         let w = &world_new(Some("a.txt"), &before.replace(['|', '^'], ""));
         cursor_at(w, mark.unwrap_or(point));
         if let Some(mark) = mark {
@@ -2155,10 +2157,10 @@ fn isearch() {
     let ctrl = gd::GDK_CONTROL_MASK;
     cursor_at(w, 2);
     // the mark stays active (here there is none: a selection is dropped)
-    st.edit(|s| s.emacs_mark_active = 1);
+    st.edit(|s| s.emacs_mark_active = true);
     buf(w).select_range(&buf(w).iter_at_offset(2), &buf(w).iter_at_offset(5));
     search(w, true);
-    assert_eq!(st.emacs_mark_active, 1);
+    assert!(st.emacs_mark_active);
     assert_eq!(st.emacs_is_origin, 2);
     assert_eq!(cursor(w), 2);
     assert_eq!(bound(w), 2);
@@ -2169,7 +2171,7 @@ fn isearch() {
     // typed: the next match from the origin, the others lit, the count
     type_(w, "f");
     assert_eq!(steps_len(w), 1);
-    assert_ne!(st.emacs_is_has, 0);
+    assert!(st.emacs_is_has);
     assert_eq!(st.emacs_is_ms, 8);
     assert_eq!(st.emacs_is_me, 9);
     assert_eq!(cursor(w), 9);
@@ -2197,13 +2199,13 @@ fn isearch() {
     assert_eq!(st.emacs_is_ms, 20);
     assert_eq!(echo(w), "[4/4]");
     assert!(mb_key(w, gd::GDK_KEY_s, ctrl));
-    assert_ne!(st.emacs_is_failing, 0);
+    assert!(st.emacs_is_failing);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Failing I-search: ");
     assert_eq!(echo(w), "[?/4]");
     assert_eq!(st.emacs_is_ms, 20);
     assert!(mb_key(w, gd::GDK_KEY_s, ctrl));
-    assert_eq!(st.emacs_is_failing, 0);
-    assert_ne!(st.emacs_is_wrapped, 0);
+    assert!(!st.emacs_is_failing);
+    assert!(st.emacs_is_wrapped);
     assert_eq!(st.emacs_is_ms, 0);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Wrapped I-search: ");
     assert_eq!(echo(w), "[1/4]");
@@ -2213,7 +2215,7 @@ fn isearch() {
     assert_eq!(cursor(w), 0);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Wrapped I-search backward: ");
     assert!(mb_key(w, gd::GDK_KEY_r, ctrl));
-    assert_ne!(st.emacs_is_failing, 0);
+    assert!(st.emacs_is_failing);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "Failing wrapped I-search backward: ");
     assert!(mb_key(w, gd::GDK_KEY_r, ctrl));
     assert_eq!(st.emacs_is_ms, 20);
@@ -2231,14 +2233,14 @@ fn isearch() {
     }
     assert_eq!(entry(w), "fo");
     assert_eq!(st.emacs_is_ms, 8);
-    assert_ne!(st.emacs_is_forward, 0);
-    assert_eq!(st.emacs_is_wrapped, 0);
+    assert!(st.emacs_is_forward);
+    assert!(!st.emacs_is_wrapped);
     assert_eq!(label(part!(st.emacs_mb_prompt)), "I-search: ");
     assert!(mb_key(w, gd::GDK_KEY_BackSpace, 0));
     assert_eq!(entry(w), "f");
     assert!(mb_key(w, gd::GDK_KEY_BackSpace, 0));
     assert_eq!(entry(w), "");
-    assert_eq!(st.emacs_is_has, 0);
+    assert!(!st.emacs_is_has);
     assert_eq!(cursor(w), 2);
     assert_eq!(echo(w), "");
     assert!(!visible(part!(st.emacs_mb_echo)));
@@ -2264,14 +2266,14 @@ fn isearch() {
     assert_eq!(echo(w), "[1/1]");
     // typing on failing stays failing
     type_(w, "x");
-    assert_ne!(st.emacs_is_failing, 0);
+    assert!(st.emacs_is_failing);
     type_(w, "y");
-    assert_ne!(st.emacs_is_failing, 0);
+    assert!(st.emacs_is_failing);
     assert_eq!(st.emacs_is_ms, 12);
     // C-g: the failing part dropped first, then cancelled
     assert!(mb_key(w, gd::GDK_KEY_g, ctrl));
     assert_eq!(entry(w), "F");
-    assert_eq!(st.emacs_is_failing, 0);
+    assert!(!st.emacs_is_failing);
     assert_eq!(st.emacs_mini_mode, EMACS_MINI_ISEARCH_FWD);
     assert!(mb_key(w, gd::GDK_KEY_Escape, 0));
     assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
@@ -2285,7 +2287,7 @@ fn isearch() {
 }
 
 fn isearch_exit_(w: &World, accept: bool) {
-    emacs_isearch_exit(&w.tab, accept as c_int);
+    emacs_isearch_exit(&w.tab, accept);
 }
 
 fn isearch_exit() {
@@ -2315,10 +2317,10 @@ fn isearch_exit() {
     type_(w, "fo");
     assert!(mb_key(w, gd::GDK_KEY_s, ctrl));
     assert!(mb_key(w, gd::GDK_KEY_s, ctrl));
-    assert_ne!(st.emacs_is_wrapped, 0);
+    assert!(st.emacs_is_wrapped);
     isearch_exit_(w, true);
     search(w, true);
-    assert_eq!(st.emacs_is_wrapped, 0);
+    assert!(!st.emacs_is_wrapped);
     type_(w, "o");
     assert_eq!(label(part!(st.emacs_mb_prompt)), "I-search: ");
     isearch_exit_(w, false);
@@ -2379,7 +2381,7 @@ fn isearch_exit() {
     // C-g with a failing query from the start: cancelled at once
     search(w, true);
     type_(w, "zz");
-    assert_ne!(st.emacs_is_failing, 0);
+    assert!(st.emacs_is_failing);
     assert_eq!(steps_len(w), 2);
     set_entry(w, "q");
     st.edit(|s| s.emacs_is_steps.as_mut().unwrap().clear());
@@ -2411,10 +2413,10 @@ fn isearch_exit() {
     assert!(mb_key(w, gd::GDK_KEY_Home, 0));
     assert_eq!(cursor(w), 12);
     // the mark active: the region goes on to the match
-    st.edit(|s| s.emacs_last_set_mark = 0);
+    st.edit(|s| s.emacs_last_set_mark = false);
     assert!(key(w, gd::GDK_KEY_space, ctrl));
     search(w, true);
-    assert_eq!(st.emacs_mark_active, 1);
+    assert!(st.emacs_mark_active);
     type_(w, "z");
     assert!(mb_key(w, gd::GDK_KEY_Tab, 0));
     assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);

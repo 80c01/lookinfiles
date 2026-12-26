@@ -6,7 +6,6 @@ use crate::support::Suite;
 use gtk4::prelude::*;
 use lookin::widgets::icon_picker::{icon, new, IconPickerCallback};
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -16,20 +15,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-const ICONS: [&CStr; 13] = [
-    c"folder",
-    c"notebook",
-    c"trash",
-    c"home",
-    c"root",
-    c"canvas",
-    c"image",
-    c"note",
-    c"tip",
-    c"author",
-    c"link",
-    c"remote",
-    c"missing",
+const ICONS: [&str; 13] = [
+    "folder", "notebook", "trash", "home", "root", "canvas", "image", "note", "tip", "author", "link", "remote",
+    "missing",
 ];
 
 fn nth_button(grid: &gtk4::Grid, n: usize) -> gtk4::ToggleButton {
@@ -49,15 +37,15 @@ fn set_active(grid: &gtk4::Grid, n: usize, on: bool) {
 }
 
 /// The icon chosen, as a pointer: the very string of the list
-fn icon_ptr(grid: &gtk4::Grid) -> Option<*const std::ffi::c_char> {
-    icon(grid).map(CStr::as_ptr)
+fn icon_ptr(grid: &gtk4::Grid) -> Option<*const u8> {
+    icon(grid).map(str::as_ptr)
 }
 
 fn layout() {
     if no_display() {
         return;
     }
-    let grid = new(&ICONS, Some(c"trash"), None);
+    let grid = new(&ICONS, Some("trash"), None);
     assert_eq!(grid.row_spacing(), 4);
     assert_eq!(grid.column_spacing(), 4);
     // Eleven a row: the 12th icon starts the second row
@@ -74,9 +62,9 @@ fn none_selected() {
     if no_display() {
         return;
     }
-    assert!(icon(&new(&ICONS, Some(c"no-such-icon"), None)).is_none());
+    assert!(icon(&new(&ICONS, Some("no-such-icon"), None)).is_none());
     assert!(icon(&new(&ICONS, None, None)).is_none());
-    let grid = new(&[], Some(c"folder"), None);
+    let grid = new(&[], Some("folder"), None);
     assert!(grid.first_child().is_none());
     assert!(icon(&grid).is_none());
     assert!(icon(&gtk4::Label::new(None)).is_none());
@@ -88,8 +76,8 @@ fn choose() {
     }
     let calls = Rc::new(RefCell::new(String::new()));
     let seen = calls.clone();
-    let cb: IconPickerCallback = Box::new(move |i| seen.borrow_mut().push_str(&format!("{}:d ", i.to_str().unwrap())));
-    let grid = new(&ICONS, Some(c"folder"), Some(cb));
+    let cb: IconPickerCallback = Box::new(move |i| seen.borrow_mut().push_str(&format!("{}:d ", i)));
+    let grid = new(&ICONS, Some("folder"), Some(cb));
     set_active(&grid, 7, true);
     assert_eq!(icon_ptr(&grid), Some(ICONS[7].as_ptr()));
     // One group: the previous one goes off

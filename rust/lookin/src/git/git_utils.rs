@@ -11,7 +11,6 @@ use crate::glib;
 use crate::theme::palette::palette_color;
 use git2::{BranchType, ObjectType, Repository, Status, StatusOptions, StatusShow};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint, CStr, CString};
 
 #[path = "git_utils_show.rs"]
 mod show;
@@ -31,16 +30,20 @@ const INDEX_CHANGES: Status = Status::INDEX_NEW
     .union(Status::INDEX_TYPECHANGE);
 
 // PaletteRole
-const PAL_GIT_MODIFIED: c_int = 40;
-const PAL_GIT_ADDED: c_int = 41;
-const PAL_GIT_DELETED: c_int = 42;
-const PAL_GIT_CONFLICT: c_int = 43;
-const PAL_GIT_RENAMED: c_int = 44;
+const PAL_GIT_MODIFIED: i32 = 40;
+const PAL_GIT_ADDED: i32 = 41;
+const PAL_GIT_DELETED: i32 = 42;
+const PAL_GIT_CONFLICT: i32 = 43;
+const PAL_GIT_RENAMED: i32 = 44;
 
 // GitFileKind
-const FILE_TRACKED: c_int = 0;
-const FILE_UNTRACKED: c_int = 1;
-const FILE_IGNORED: c_int = 2;
+/// Whether Git follows a file
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FileTracking {
+    Tracked,
+    Untracked,
+    Ignored,
+}
 
 #[cfg(not(windows))]
 fn is_sep(c: u8) -> bool {
@@ -153,9 +156,9 @@ pub fn git_relative_path(path: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Explorer badge: the status letter in bold, in the role's colour
-fn badge_markup(role: c_int, letter: &[u8]) -> Vec<u8> {
+fn badge_markup(role: i32, letter: &[u8]) -> Vec<u8> {
     let colour = palette_color(role);
-    [b"<span foreground=\"", colour.to_bytes(), b"\" weight=\"bold\">", letter, b"</span>"].concat()
+    [b"<span foreground=\"", colour.as_bytes(), b"\" weight=\"bold\">", letter, b"</span>"].concat()
 }
 
 /// Full path -> badge markup
@@ -166,7 +169,7 @@ fn add_status(
     statuses: &mut Statuses,
     git_root: &[u8],
     rel: &[u8],
-    role: c_int,
+    role: i32,
     letter: &[u8],
     is_modified: bool,
     is_untracked: bool,
@@ -243,7 +246,7 @@ fn scan_git_repo_into(statuses: &mut Statuses, raw_root: &[u8]) {
 
 /// The branch line of `git status --branch`: "## main...origin/main [ahead 1,
 /// behind 2]", "## No commits yet on main", "## HEAD (no branch)"
-fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, c_uint, c_uint) {
+fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, u32, u32) {
     let mut b = &line[3..];
     for prefix in [&b"No commits yet on "[..], b"Initial commit on "] {
         if let Some(rest) = b.strip_prefix(prefix) {
@@ -256,10 +259,8 @@ fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, c_uint, c_uint) {
     let end = dots.or(space).unwrap_or(b.len());
     let branch = if b.starts_with(b"HEAD (no branch)") { b"HEAD".to_vec() } else { b[..end].to_vec() };
     let counts = b[end..].iter().position(|&c| c == b'[').map(|i| &b[end + i..]);
-    let number = |word: &[u8]| -> c_uint {
-        counts
-            .and_then(|c| find(c, word).map(|i| glib::ascii_strtoull(&c[i + word.len()..], 10).0 as c_uint))
-            .unwrap_or(0)
+    let number = |word: &[u8]| -> u32 {
+        counts.and_then(|c| find(c, word).map(|i| glib::ascii_strtoull(&c[i + word.len()..], 10).0 as u32)).unwrap_or(0)
     };
     (branch, dots.is_some(), number(b"ahead "), number(b"behind "))
 }
@@ -272,8 +273,8 @@ pub struct GitPorcelain {
     /// The branch line's branch ("HEAD" when detached), None without one
     pub branch: Option<Vec<u8>>,
     pub has_upstream: bool,
-    pub ahead: c_uint,
-    pub behind: c_uint,
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 /// The statuses of `git status --porcelain=v1 -z --branch` output (data)
@@ -404,7 +405,7 @@ pub fn git_read_branch(dir: &[u8]) -> Option<Vec<u8>> {
 /// A branch of a repository
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitBranchInfo {
-    pub name: CString,
+    pub name: String,
     /// Checked out
     pub is_head: bool,
     /// A remote-tracking branch (origin/main)
@@ -420,11 +421,11 @@ fn compare_branches(ba: &GitBranchInfo, bb: &GitBranchInfo) -> std::cmp::Orderin
     if ba.is_remote != bb.is_remote {
         return if ba.is_remote { Greater } else { Less };
     }
-    glib::ascii_casecmp(ba.name.to_bytes(), bb.name.to_bytes())
+    glib::ascii_casecmp(ba.name.as_bytes(), bb.name.as_bytes())
 }
 
 fn branch_info(name: &[u8], is_head: bool, is_remote: bool) -> GitBranchInfo {
-    GitBranchInfo { name: glib::cstring(name), is_head, is_remote }
+    GitBranchInfo { name: glib::lossy(name), is_head, is_remote }
 }
 
 /// The repository of the work tree dir is in
@@ -466,23 +467,50 @@ fn list_branches(repo: &Repository) -> Vec<GitBranchInfo> {
     branches
 }
 
-/// The message of a libgit2 error, or fallback when it has none
-fn error_text(e: Option<&git2::Error>, fallback: &[u8]) -> Vec<u8> {
-    match e.map(git2::Error::message).filter(|m| !m.is_empty()) {
-        Some(m) => m.as_bytes().to_vec(),
-        None => fallback.to_vec(),
+/// Why a branch could not be checked out
+#[derive(Debug)]
+pub enum CheckoutError {
+    /// No branch name was given
+    NoName,
+    NotInRepository,
+    /// libgit2 cannot open the repository
+    CannotOpen,
+    BranchNotFound,
+    /// What git says
+    Git(String),
+    /// The work was given up
+    Unknown,
+}
+
+impl std::fmt::Display for CheckoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NoName => "Invalid argument",
+            Self::NotInRepository => "Not in a Git repository",
+            Self::CannotOpen => "Failed to open repository",
+            Self::BranchNotFound => "Branch not found",
+            Self::Git(message) => message,
+            Self::Unknown => "unknown error",
+        })
     }
+}
+
+impl std::error::Error for CheckoutError {}
+
+/// The error of libgit2, or fallback when it has no message
+fn git_error(e: &git2::Error, fallback: &str) -> CheckoutError {
+    CheckoutError::Git(if e.message().is_empty() { fallback } else { e.message() }.to_owned())
 }
 
 /// Check out branch_name (a remote-tracking one: a local branch made on it)
 /// in the repository dir is in; Err: why not
-pub fn git_checkout_branch(dir: &[u8], branch_name: &[u8]) -> Result<(), Vec<u8>> {
+pub fn git_checkout_branch(dir: &[u8], branch_name: &[u8]) -> Result<(), CheckoutError> {
     let name = glib::until_nul(branch_name);
     if name.is_empty() {
-        return Err(b"Invalid argument".to_vec());
+        return Err(CheckoutError::NoName);
     }
-    let Some(root) = find_git_root(dir) else { return Err(b"Not in a Git repository".to_vec()) };
-    let Some(repo) = git_lib_repo(&root) else { return Err(b"Failed to open repository".to_vec()) };
+    let Some(root) = find_git_root(dir) else { return Err(CheckoutError::NotInRepository) };
+    let Some(repo) = git_lib_repo(&root) else { return Err(CheckoutError::CannotOpen) };
     checkout(&repo, name)
 }
 
@@ -491,9 +519,9 @@ fn keep<'r>(r: Result<git2::Branch<'r>, git2::Error>, last: &mut Option<git2::Er
     r.map_err(|e| *last = Some(e)).ok()
 }
 
-fn checkout(repo: &Repository, name: &[u8]) -> Result<(), Vec<u8>> {
+fn checkout(repo: &Repository, name: &[u8]) -> Result<(), CheckoutError> {
     // git2 takes branch names as &str: a name that is not UTF-8 is found nowhere
-    let utf8 = std::str::from_utf8(name).map_err(|_| b"Branch not found".to_vec())?;
+    let utf8 = std::str::from_utf8(name).map_err(|_| CheckoutError::BranchNotFound)?;
     // The last libgit2 error, as git_error_last() would give it
     let mut last: Option<git2::Error> = None;
 
@@ -518,20 +546,21 @@ fn checkout(repo: &Repository, name: &[u8]) -> Result<(), Vec<u8>> {
             }
         }
     }
-    let Some(branch_ref) = branch_ref else { return Err(error_text(last.as_ref(), b"Branch not found")) };
+    let Some(branch_ref) = branch_ref else {
+        return Err(last.map_or(CheckoutError::BranchNotFound, |e| git_error(&e, "Branch not found")));
+    };
 
-    let treeish =
-        branch_ref.get().peel(ObjectType::Commit).map_err(|e| error_text(Some(&e), b"Failed to resolve commit"))?;
+    let treeish = branch_ref.get().peel(ObjectType::Commit).map_err(|e| git_error(&e, "Failed to resolve commit"))?;
     let mut opts = git2::build::CheckoutBuilder::new();
     opts.safe();
-    repo.checkout_tree(&treeish, Some(&mut opts)).map_err(|e| error_text(Some(&e), b"Conflict prevents checkout"))?;
+    repo.checkout_tree(&treeish, Some(&mut opts)).map_err(|e| git_error(&e, "Conflict prevents checkout"))?;
     let refname = branch_ref.get().name_bytes();
-    repo.set_head_bytes(refname).map_err(|e| error_text(Some(&e), b"Failed to set HEAD"))
+    repo.set_head_bytes(refname).map_err(|e| git_error(&e, "Failed to set HEAD"))
 }
 
 /// How far HEAD is ahead of and behind its upstream in the repository dir
 /// is in; None outside one, on no branch or with no upstream
-pub fn git_read_ahead_behind(dir: &[u8]) -> Option<(c_uint, c_uint)> {
+pub fn git_read_ahead_behind(dir: &[u8]) -> Option<(u32, u32)> {
     let d = Some(glib::until_nul(dir)).filter(|d| !d.is_empty())?;
     let repo = open_repo_of(d)?;
     let head = repo.head().ok()?;
@@ -544,7 +573,7 @@ pub fn git_read_ahead_behind(dir: &[u8]) -> Option<(c_uint, c_uint)> {
     let local = target(head.get())?;
     let up = target(upstream.get())?;
     let (a, b) = repo.graph_ahead_behind(local, up).ok()?;
-    Some((a as c_uint, b as c_uint))
+    Some((a as u32, b as u32))
 }
 
 /// The content of path at HEAD (up to its first NUL), None if it is not
@@ -568,15 +597,15 @@ pub fn git_read_head_blob(path: &[u8]) -> Option<Vec<u8>> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitCommitInfo {
     /// Full SHA in hex
-    pub hash: CString,
-    pub short_hash: CString,
+    pub hash: String,
+    pub short_hash: String,
     /// First paragraph, on one line
-    pub subject: CString,
+    pub subject: String,
     /// Whole message, no trailing white space
-    pub message: CString,
-    pub author: CString,
+    pub message: String,
+    pub author: String,
     /// Relative date ("2 days ago")
-    pub date: CString,
+    pub date: String,
     /// Unix time of the commit
     pub time: i64,
     /// Full SHAs of the parents
@@ -584,81 +613,86 @@ pub struct GitCommitInfo {
 }
 
 /// printf of a translated "%d ..." format
-fn printf_d(format: &CStr, v: c_int) -> CString {
-    glib::cstring(&glib::printf(format, &[glib::Arg::D(v)]))
+fn printf_d(format: &str, v: i32) -> String {
+    glib::lossy(&glib::printf(format, &[glib::Arg::D(v)]))
+}
+
+/// The unit an age is told in
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum AgeUnit {
+    Second,
+    Minute,
+    Hour,
+    Day,
+    Week,
+    Month,
+    Year,
 }
 
 /// "3 days ago"
-fn units_ago(n: i64, unit: usize) -> CString {
+fn units_ago(n: i64, unit: AgeUnit) -> String {
     let k = n as std::ffi::c_ulong as u64;
     let format = match unit {
-        0 => ntr("%d second ago", "%d seconds ago", k),
-        1 => ntr("%d minute ago", "%d minutes ago", k),
-        2 => ntr("%d hour ago", "%d hours ago", k),
-        3 => ntr("%d day ago", "%d days ago", k),
-        4 => ntr("%d week ago", "%d weeks ago", k),
-        5 => ntr("%d month ago", "%d months ago", k),
+        AgeUnit::Second => ntr("%d second ago", "%d seconds ago", k),
+        AgeUnit::Minute => ntr("%d minute ago", "%d minutes ago", k),
+        AgeUnit::Hour => ntr("%d hour ago", "%d hours ago", k),
+        AgeUnit::Day => ntr("%d day ago", "%d days ago", k),
+        AgeUnit::Week => ntr("%d week ago", "%d weeks ago", k),
+        AgeUnit::Month => ntr("%d month ago", "%d months ago", k),
         _ => ntr("%d year ago", "%d years ago", k),
     };
-    printf_d(&format, n as c_int)
+    printf_d(&format, n as i32)
 }
 
 /// "2 days ago" for seconds ago, with the same steps and rounding as git
 /// (show_date_relative() in date.c)
-pub fn git_relative_date(seconds: i64) -> CString {
-    const SECOND: usize = 0;
-    const MINUTE: usize = 1;
-    const HOUR: usize = 2;
-    const DAY: usize = 3;
-    const WEEK: usize = 4;
-    const MONTH: usize = 5;
-    const YEAR: usize = 6;
+pub fn git_relative_date(seconds: i64) -> String {
     if seconds < 0 {
         return tr("in the future");
     }
     let mut diff = seconds;
     if diff < 90 {
-        return units_ago(diff, SECOND);
+        return units_ago(diff, AgeUnit::Second);
     }
     diff = (diff + 30) / 60; // minutes
     if diff < 90 {
-        return units_ago(diff, MINUTE);
+        return units_ago(diff, AgeUnit::Minute);
     }
     diff = (diff + 30) / 60; // hours
     if diff < 36 {
-        return units_ago(diff, HOUR);
+        return units_ago(diff, AgeUnit::Hour);
     }
     diff = (diff + 12) / 24; // days
     if diff < 14 {
-        return units_ago(diff, DAY);
+        return units_ago(diff, AgeUnit::Day);
     }
     if diff < 70 {
-        return units_ago((diff + 3) / 7, WEEK);
+        return units_ago((diff + 3) / 7, AgeUnit::Week);
     }
     if diff < 365 {
-        return units_ago((diff + 15) / 30, MONTH);
+        return units_ago((diff + 15) / 30, AgeUnit::Month);
     }
     if diff < 1825 {
         let total_months = (diff * 12 * 2 + 365) / (365 * 2);
         let (years, months) = (total_months / 12, total_months % 12);
         if months == 0 {
-            return units_ago(years, YEAR);
+            return units_ago(years, AgeUnit::Year);
         }
-        let y = printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as c_int);
-        let m = printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as c_int);
-        return glib::cstring(&glib::printf(
+        let y = printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as i32);
+        let m = printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as i32);
+        return glib::lossy(&glib::printf(
             // TRANSLATORS: "1 year, 2 months ago"
             &tr("%1$s, %2$s ago"),
-            &[glib::Arg::S(y.to_bytes()), glib::Arg::S(m.to_bytes())],
+            &[glib::Arg::S(y.as_bytes()), glib::Arg::S(m.as_bytes())],
         ));
     }
-    units_ago((diff + 183) / 365, YEAR)
+    units_ago((diff + 183) / 365, AgeUnit::Year)
 }
 
 /// Call func on each file of the work tree of root, '/'-separated relative
-/// paths with their kind (FILE_TRACKED, FILE_UNTRACKED, FILE_IGNORED with
+/// paths with their kind (FileTracking::Tracked, FileTracking::Untracked, FileTracking::Ignored with
 /// with_ignored) until it returns false; false when root is no repository
-pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
+pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(&[u8], FileTracking) -> bool) -> bool {
     let Some(repo) = git_lib_repo(glib::until_nul(root)) else { return false };
     let Ok(index) = repo.index() else { return false };
     // A file in conflict has an index entry per side: listed once
@@ -669,7 +703,7 @@ pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(
             break;
         }
         if seen.insert(e.path.clone()) {
-            go_on = func(&e.path, FILE_TRACKED);
+            go_on = func(&e.path, FileTracking::Tracked);
         }
     }
     drop(index);
@@ -694,7 +728,10 @@ pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(
             let Some(delta) = e.index_to_workdir() else { continue };
             if let Some(r) = delta.new_file().path_bytes() {
                 if seen.insert(r.to_vec()) {
-                    go_on = func(r, if st.contains(Status::IGNORED) { FILE_IGNORED } else { FILE_UNTRACKED });
+                    go_on = func(
+                        r,
+                        if st.contains(Status::IGNORED) { FileTracking::Ignored } else { FileTracking::Untracked },
+                    );
                 }
             }
         }

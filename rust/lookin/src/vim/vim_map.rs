@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use super::vim_error::VimError;
 use super::vim_keys::{from_notation, to_display};
 
 pub const MAP_NORMAL: u8 = 1;
@@ -82,7 +83,7 @@ impl Maps {
     }
 
     /// Keys in Vim notation, <leader> too
-    fn keys(&self, text: &[u8]) -> Result<Vec<u32>, Vec<u8>> {
+    fn keys(&self, text: &[u8]) -> Result<Vec<u32>, VimError> {
         let mut out = Vec::new();
         let mut rest = text;
         while !rest.is_empty() {
@@ -97,7 +98,7 @@ impl Maps {
             let key = from_notation(&rest[..len]);
             if len > 1 && key.first() == Some(&b'<') && key.len() == len {
                 let bad = String::from_utf8_lossy(&rest[..len]).into_owned();
-                return Err(format!("E475: Invalid argument: {bad} (key not supported)").into_bytes());
+                return Err(format!("E475: Invalid argument: {bad} (key not supported)").into());
             }
             // A character of several bytes is copied byte by byte
             out.extend_from_slice(if len > 1 { &key } else { &rest[..1] });
@@ -108,13 +109,13 @@ impl Maps {
 
     /// Run a mapping command; the text to show (a list of mappings), or the
     /// error message
-    pub fn run(&mut self, modes: u8, kind: MapKind, args: &[u8]) -> Result<Option<Vec<u8>>, Vec<u8>> {
+    pub fn run(&mut self, modes: u8, kind: MapKind, args: &[u8]) -> Result<Option<Vec<u8>>, VimError> {
         let mut args = args.trim_ascii_start();
         loop {
             let lower = args.to_ascii_lowercase();
             let flags: [&[u8]; 4] = [b"<silent>", b"<buffer>", b"<nowait>", b"<unique>"];
             if lower.starts_with(b"<expr>") || lower.starts_with(b"<script>") {
-                return Err(b"E475: Invalid argument: <expr> (not supported)".to_vec());
+                return Err("E475: Invalid argument: <expr> (not supported)".into());
             }
             let Some(flag) = flags.iter().find(|f| lower.starts_with(f)) else { break };
             args = args[flag.len()..].trim_ascii_start();
@@ -127,9 +128,9 @@ impl Maps {
         let (from, to) = (self.keys(&args[..end])?, args[end..].trim_ascii_start());
         if kind == MapKind::Unmap {
             if from.is_empty() {
-                return Err(b"E474: Invalid argument".to_vec());
+                return Err("E474: Invalid argument".into());
             }
-            return if self.remove(modes, Some(&from)) { Ok(None) } else { Err(b"E31: No such mapping".to_vec()) };
+            return if self.remove(modes, Some(&from)) { Ok(None) } else { Err("E31: No such mapping".into()) };
         }
         if to.is_empty() {
             return Ok(Some(self.shown(modes, &from)));

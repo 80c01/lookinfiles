@@ -27,9 +27,8 @@ use gtk4::{pango, Entry, Label, MediaFile, Notebook, Orientation, Widget};
 use lookin::core::app_types::{App, VirtualLayout};
 use lookin::editor::editor::{attach_tabs, detach_tabs};
 use lookin::editor::editor_notebooks::{page_file as file_of_page, panel_notebooks};
-use lookin::media::media_player::{
-    media_player_get_track, media_player_track_labels, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
-};
+use lookin::media::media_player::MediaTrack;
+use lookin::media::media_player::{media_player_get_track, media_player_track_labels};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_toggle_play};
 use lookin::media::video_tab::{
     video_tab_close_shown, video_tab_open, video_tab_open_in, video_tab_workspace_hidden, video_tab_workspace_removed,
@@ -37,7 +36,6 @@ use lookin::media::video_tab::{
 };
 use lookin::preview::preview_state::preview_state_free;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -131,10 +129,10 @@ fn has_error(s: &MediaFile) -> bool {
 }
 
 fn has_tracks(s: &MediaFile) -> bool {
-    media_player_track_labels(s.upcast_ref(), MEDIA_TRACK_AUDIO).is_some_and(|l| l.len() == 2)
+    media_player_track_labels(s.upcast_ref(), MediaTrack::Audio).is_some_and(|l| l.len() == 2)
 }
 
-fn track(s: &MediaFile, kind: c_int) -> c_int {
+fn track(s: &MediaFile, kind: MediaTrack) -> Option<i32> {
     media_player_get_track(s.upcast_ref(), kind)
 }
 
@@ -171,8 +169,8 @@ fn fixture_init() -> Fixture {
     let view = gtk4::TextView::new();
     stack.add_named(&view, Some("text"));
     nb.append_page(&stack, Some(&Label::new(Some("Preview"))));
-    app.preview_stack.set(Some(stack.upcast_ref()));
-    app.text_view.set(Some(view.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(&keep(view.buffer())));
     let editor = gtk4::Box::new(Orientation::Vertical, 0);
     editor.set_hexpand(true);
@@ -186,7 +184,7 @@ fn fixture_init() -> Fixture {
         .hexpand(true)
         .build();
     root.append(&paned);
-    app.editor_paned.set(Some(paned.upcast_ref()));
+    app.editor_paned.set(Some(&paned));
     let entry = Entry::new();
     root.append(&entry);
     video_preview_init(app);
@@ -216,7 +214,7 @@ fn fixture_free(f: Fixture) {
 }
 
 /// key to the tab (its capture controller); TRUE if taken
-fn key(root: &Widget, keyval: c_int, state: gdk::GdkModifierType) -> bool {
+fn key(root: &Widget, keyval: i32, state: gdk::GdkModifierType) -> bool {
     let keys: gtk4::EventControllerKey = controller(root);
     assert_eq!(keys.propagation_phase(), gtk4::PropagationPhase::Capture);
     key_to(&keys, keyval, state)
@@ -261,7 +259,7 @@ fn open_in(app: App, path: &str, nb: &Notebook) -> Option<Widget> {
 }
 
 fn close_shown(app: App) -> bool {
-    video_tab_close_shown(app) != 0
+    video_tab_close_shown(app)
 }
 
 /// The video pages of the app, or of its workspace k
@@ -409,12 +407,12 @@ fn keys(f: &Fixture) {
     assert!(!is_ended(s));
     // The tracks (while playing): the next audio track, the subtitles
     assert!(poll_until(has_tracks, s));
-    let audio = track(s, MEDIA_TRACK_AUDIO);
+    let audio = track(s, MediaTrack::Audio);
     assert!(key(root, gdk::GDK_KEY_a, 0));
-    assert_eq!(track(s, MEDIA_TRACK_AUDIO), (audio + 1) % 2);
-    let sub_before = track(s, MEDIA_TRACK_SUBTITLE);
+    assert_eq!(track(s, MediaTrack::Audio), audio.map(|a| (a + 1) % 2));
+    let sub_before = track(s, MediaTrack::Subtitle);
     assert!(key(root, gdk::GDK_KEY_s, 0));
-    assert!(poll_until(|s| track(s, MEDIA_TRACK_SUBTITLE) != sub_before, s));
+    assert!(poll_until(|s| track(s, MediaTrack::Subtitle) != sub_before, s));
     spin(800);
     // Left to the window: modifiers, other keys. Not stopped by them nor by
     // the tracks (the 4 s may have ended by themselves under load)
@@ -519,13 +517,13 @@ fn ws(app: App, i: usize) -> &'static VirtualLayout {
 fn switch_ws(f: &Fixture) {
     let app = f.app;
     let cur = app.current_ws.get() as usize;
-    video_tab_workspace_hidden(app, ws(app, cur));
+    video_tab_workspace_hidden(&app.notebook, ws(app, cur));
     ws(app, cur).editor_panel.set(detach_tabs(app));
-    app.current_ws.set((1 - cur) as c_int);
+    app.current_ws.set((1 - cur) as i32);
     let panel = ws(app, 1 - cur).editor_panel.get();
     ws(app, 1 - cur).editor_panel.clear();
     attach_tabs(app, Vec::new(), panel);
-    video_tab_workspace_shown(app, ws(app, 1 - cur));
+    video_tab_workspace_shown(&app.notebook, ws(app, 1 - cur));
 }
 
 fn workspaces(f: &Fixture) {
@@ -621,8 +619,8 @@ fn null_case() {
     tab_open(bare, "a.mkv", "/a.mkv");
     assert!(video_pages(bare).is_empty());
     assert!(!close_shown(bare));
-    video_tab_workspace_hidden(bare, ws(bare, 0));
-    video_tab_workspace_shown(bare, ws(bare, 0));
+    video_tab_workspace_hidden(&bare.notebook, ws(bare, 0));
+    video_tab_workspace_shown(&bare.notebook, ws(bare, 0));
     video_tab_workspace_removed(bare, ws(bare, 0));
     assert!(ws(bare, 0).video_pages.is_empty());
 }

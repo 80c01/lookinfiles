@@ -5,6 +5,10 @@
 use super::*;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
+use crate::debug::debug_launch::DebugAdapter;
+use crate::debug::debug_tab::DebugOutput;
+use crate::debug::debug_tab::DebugState;
+use crate::tasks::task_run::TaskOutcome;
 use crate::widgets::dialog::AppDialog;
 
 // --- Starting ---
@@ -34,7 +38,7 @@ pub(super) fn on_breakpoints_set(msg: Option<&DapMessage>, r: &Req) {
 }
 
 pub(super) fn send_breakpoints(s: &S, path: &[u8]) {
-    let mut lines: Vec<c_int> = Vec::new();
+    let mut lines: Vec<i32> = Vec::new();
     for bp in s.breakpoints.borrow_mut().iter_mut() {
         if bp.path != path {
             continue;
@@ -74,8 +78,8 @@ pub(super) fn configure(s: &S) {
     if s.caps.get().configuration_done {
         request(s, "configurationDone", None, on_configured, ReqData::None);
     }
-    if s.state.get() == DEBUG_STATE_STARTING {
-        set_state_program(s, DEBUG_STATE_RUNNING);
+    if s.state.get() == DebugState::Starting {
+        set_state_program(s, DebugState::Running);
     }
 }
 
@@ -94,8 +98,8 @@ pub(super) fn on_event(s: &S, c: &DapClient, msg: &DapMessage) {
     } else if is(ev, b"stopped") {
         on_stopped(s, msg.body());
     } else if is(ev, b"continued") {
-        if s.state.get() == DEBUG_STATE_STOPPED {
-            set_state_program(s, DEBUG_STATE_RUNNING);
+        if s.state.get() == DebugState::Stopped {
+            set_state_program(s, DebugState::Running);
             clear_current(s);
         }
     } else if is(ev, b"output") {
@@ -103,15 +107,15 @@ pub(super) fn on_event(s: &S, c: &DapClient, msg: &DapMessage) {
         let category = category.as_deref();
         if let Some(text) = text.filter(|_| category != Some("telemetry")) {
             let kind = match category {
-                Some("stderr") => DEBUG_OUT_ERROR,
-                Some("console" | "important") => DEBUG_OUT_INFO,
-                _ => DEBUG_OUT_PROGRAM,
+                Some("stderr") => DebugOutput::Error,
+                Some("console" | "important") => DebugOutput::Info,
+                _ => DebugOutput::Program,
             };
             append(s, text.as_bytes(), kind);
         }
     } else if is(ev, b"exited") {
         let text = printf(&tr("The program exited with code %d\n"), &[Arg::D(dap_parse_exited(msg.body()))]);
-        append(s, &text, DEBUG_OUT_INFO);
+        append(s, &text, DebugOutput::Info);
     } else if is(ev, b"breakpoint") {
         // A breakpoint resolved later (GDB: once the program's symbols load)
         if let Some(ev) = dap_parse_breakpoint_event(msg.body()).filter(|e| e.line > 0) {
@@ -132,7 +136,7 @@ pub(super) fn on_event(s: &S, c: &DapClient, msg: &DapMessage) {
 
 pub(super) fn on_error_text(s: &S, c: &DapClient, text: &str) {
     if s.owns(c) {
-        append(s, text.as_bytes(), DEBUG_OUT_ERROR);
+        append(s, text.as_bytes(), DebugOutput::Error);
     }
 }
 
@@ -205,8 +209,8 @@ pub(super) fn launch(s: &S) {
         Err(err) => {
             let name = s.adapter_name.borrow().clone();
             let text = printf_strs(&tr("%s could not start: %s\n"), &[name.as_bytes(), err.message().as_bytes()]);
-            append(s, &text, DEBUG_OUT_ERROR);
-            set_state(s, DEBUG_STATE_IDLE, None);
+            append(s, &text, DebugOutput::Error);
+            set_state(s, DebugState::Idle, None);
             return;
         }
     }
@@ -215,8 +219,8 @@ pub(super) fn launch(s: &S) {
     let program = s.program.borrow().clone().unwrap_or_else(|| b"(null)".to_vec());
     let name = s.adapter_name.borrow().clone();
     let text = printf_strs(&tr("Debugging %s with %s\n"), &[&program, name.as_bytes()]);
-    append(s, &text, DEBUG_OUT_INFO);
-    set_state_program(s, DEBUG_STATE_STARTING);
+    append(s, &text, DebugOutput::Info);
+    set_state_program(s, DebugState::Starting);
     request(s, "initialize", Some(dap_args_initialize(&name)), on_initialized, ReqData::None);
 }
 
@@ -259,9 +263,9 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
     };
     // SAFETY: the session's application; its window NULL or a live window
     let window = s.app.window.get();
-    let dlg = AppDialog::new(Some(&tr("Debug a Program").to_string_lossy()), window.as_ref());
-    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Debug").to_string_lossy(), APP_RESPONSE_OK);
+    let dlg = AppDialog::new(Some(&tr("Debug a Program")), window.as_ref());
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Debug"), APP_RESPONSE_OK);
     dlg.set_width(520);
     dlg.set_default_response(APP_RESPONSE_OK);
     let grid = gtk4::Grid::new();
@@ -271,20 +275,20 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
     grid.set_margin_bottom(14);
     grid.set_margin_start(16);
     grid.set_margin_end(16);
-    let l1 = gtk4::Label::with_mnemonic(&tr("_Program").to_string_lossy());
+    let l1 = gtk4::Label::with_mnemonic(&tr("_Program"));
     l1.set_xalign(0.0);
     let e1 = gtk4::Entry::new();
     e1.set_text(&prog_text);
     e1.set_activates_default(true);
     e1.set_hexpand(true);
     l1.set_mnemonic_widget(Some(&e1));
-    let l2 = gtk4::Label::with_mnemonic(&tr("_Arguments").to_string_lossy());
+    let l2 = gtk4::Label::with_mnemonic(&tr("_Arguments"));
     l2.set_xalign(0.0);
     let e2 = gtk4::Entry::new();
     e2.set_text(&cfg.args);
     e2.set_activates_default(true);
     l2.set_mnemonic_widget(Some(&e2));
-    let note = gtk4::Label::new(Some(&tr("The program built with debugging information (-g), relative to the project folder or absolute; the arguments as a shell would split them. The Configuration of the Debug tab sets the rest.").to_string_lossy()));
+    let note = gtk4::Label::new(Some(&tr("The program built with debugging information (-g), relative to the project folder or absolute; the arguments as a shell would split them. The Configuration of the Debug tab sets the rest.")));
     note.set_wrap(true);
     note.set_xalign(0.0);
     note.add_css_class("dim-label");
@@ -327,7 +331,12 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
 /// environment of the Python that runs it active (as `activate` does);
 /// GDB replaces the whole environment: the window's with them. None with a
 /// notice when the pairs are wrong.
-pub(super) fn program_env(s: &S, adapter: c_int, cfg: &DebugConfig, python: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
+pub(super) fn program_env(
+    s: &S,
+    adapter: DebugAdapter,
+    cfg: &DebugConfig,
+    python: Option<&[u8]>,
+) -> Option<Vec<Vec<u8>>> {
     let mut pairs = match debug_config_split_env(&cfg.env) {
         Ok(p) => p,
         Err(err) => {
@@ -351,7 +360,7 @@ pub(super) fn program_env(s: &S, adapter: c_int, cfg: &DebugConfig, python: Opti
         all.append(&mut pairs); // theirs win
         pairs = all;
     }
-    if adapter == DEBUG_ADAPTER_GDB && !pairs.is_empty() {
+    if adapter == DebugAdapter::Gdb && !pairs.is_empty() {
         let merged = debug_config_merge_env(glib::environ(), &pairs);
         return Some(merged.iter().map(|v| v.as_encoded_bytes().to_vec()).collect());
     }
@@ -360,7 +369,7 @@ pub(super) fn program_env(s: &S, adapter: c_int, cfg: &DebugConfig, python: Opti
 
 /// The adapter, its command and its name
 pub(super) struct Adapter {
-    pub(super) adapter: c_int,
+    pub(super) adapter: DebugAdapter,
     pub(super) argv: Vec<Vec<u8>>,
     pub(super) name: String,
 }
@@ -391,7 +400,7 @@ pub(super) fn launch_program(
     s.adapter_argv.replace(adapter.argv);
     s.adapter_name.replace(adapter.name);
     s.adapter.set(adapter.adapter);
-    let module = adapter.adapter == DEBUG_ADAPTER_DEBUGPY && !cfg.module.is_empty();
+    let module = adapter.adapter == DebugAdapter::Debugpy && !cfg.module.is_empty();
     let l = DebugLaunch {
         program: program.unwrap_or_default(),
         module: if module { Some(&cfg.module) } else { None },
@@ -423,10 +432,10 @@ pub(super) fn remembered_program(s: &S, root: &[u8]) -> Option<Program> {
 // The build before debugging a compiled program: its program is asked when
 // none is remembered for the project (or Ctrl+F5) once it is built
 
-pub(super) fn built(app: App, result: c_int) {
+pub(super) fn built(app: App, result: TaskOutcome) {
     let Some(s) = session_of(app) else { return }; // gone at exit
     let Some(p) = s.pending.take() else { return };
-    if result == TASK_RUN_FAILED {
+    if result == TaskOutcome::Failed {
         msg_tab(app, tr_cstr("The build failed or was stopped: not debugging (Build tab)"));
         return;
     }
@@ -462,7 +471,7 @@ pub(super) fn start_python(s: &S, tab: &Tab, path: &[u8], root: Option<Vec<u8>>)
         program = Some(path);
     }
     let args = debug_config_split_args(&cfg.args).ok().map(args_bytes);
-    let problem = if found.adapter == DEBUG_ADAPTER_NONE {
+    let problem = if found.adapter == DebugAdapter::None {
         Some(tr_cstr("Debugging Python needs python3 with debugpy (pip install debugpy)"))
     } else if program.as_deref().is_some_and(|p| !file_test(p, TEST_IS_REGULAR)) {
         Some(tr_cstr("The script of the debug configuration is not there"))

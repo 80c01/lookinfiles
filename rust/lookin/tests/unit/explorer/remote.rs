@@ -25,9 +25,11 @@ use crate::support::{setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, Button, DropDown, Entry, Label, Popover, Window};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_types::{App, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_types::App;
 use lookin::core::ssh_session::ssh_session_set_program;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::remote::*;
@@ -41,7 +43,6 @@ use lookin::widgets::dialog::{
     window_overlay_new, AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::parent_id;
 use std::sync::OnceLock;
@@ -371,7 +372,7 @@ fn setup(sample: bool) {
         win.set_default_size(600, 900);
         win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
         win.present();
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
         remote_attach_context_menu(app);
         glib::timeout_add_local(Duration::from_millis(20), move || {
             answer(&win);
@@ -396,7 +397,7 @@ fn setup(sample: bool) {
     }
     let _ = std::fs::remove_file(format!("{}/.ssh/config", root()));
     app.base_dir.set(Some(root().as_bytes()));
-    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.sidebar_view.set(SidebarView::Remote);
     remote_init(app);
     remote_refresh(app);
     spin(50);
@@ -419,11 +420,11 @@ fn refresh() {
     remote_refresh(app());
 }
 
-fn set_view(view: c_int) {
+fn set_view(view: SidebarView) {
     app().sidebar_view.set(view);
 }
 
-fn view() -> c_int {
+fn view() -> SidebarView {
     app().sidebar_view.get()
 }
 
@@ -467,11 +468,11 @@ fn rows() {
     select_label("Prod");
     assert!(remote_get_selected(app()).is_none());
     // Not the Machines view: nothing redrawn
-    set_view(SIDEBAR_VIEW_FILES);
+    set_view(SidebarView::Files);
     calls_clear();
     refresh();
     assert_eq!(calls(), "");
-    set_view(SIDEBAR_VIEW_REMOTE);
+    set_view(SidebarView::Remote);
     // A machine's row: its disks' module's; another row: not the view's
     assert!(toggled(app(), &row_of("Beta"), true));
     assert!(!toggled(app(), &row_of("  (empty)"), true));
@@ -601,7 +602,7 @@ fn dialogs() {
     set_script("");
 }
 
-fn key(app: App, keyval: c_int, state: u32) -> bool {
+fn key(app: App, keyval: i32, state: u32) -> bool {
     remote_handle_key(app, keyval as u32, state)
 }
 
@@ -615,7 +616,7 @@ fn connect() {
     select_label("Alpha");
     assert!(key(app, gdk::GDK_KEY_c, 0));
     spin(300);
-    assert_eq!(view(), SIDEBAR_VIEW_REMOTE);
+    assert_eq!(view(), SidebarView::Remote);
     assert!(sel_machine().borrow().is_connected);
     assert!(row_of("Alpha").badge().contains("Connected"));
     assert_eq!(glyph(&row_of("Alpha")), "remote-connected");
@@ -624,7 +625,7 @@ fn connect() {
     let rm = sel_machine();
     call(remote_activate_selected);
     spin(300);
-    assert_eq!(view(), SIDEBAR_VIEW_FILES);
+    assert_eq!(view(), SidebarView::Files);
     assert_eq!(text(&app.current_remote_id).as_deref(), Some("rem_a"));
     assert_eq!(text(&app.workspaces[1].remote_id).as_deref(), Some("rem_a"));
     assert_eq!(text(&app.base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
@@ -636,7 +637,7 @@ fn connect() {
     assert_eq!(text(&app.base_dir).as_deref(), glib::home_dir().to_str());
     assert!(!remote_disconnect_machine(app, b"rem_none"));
     // Refused: its message
-    set_view(SIDEBAR_VIEW_REMOTE);
+    set_view(SidebarView::Remote);
     refresh();
     select_label("Beta");
     calls_clear();
@@ -651,19 +652,19 @@ fn connect() {
     set_script(&format!("e0=Delta;e1={PREFIX}ok;a"));
     call(remote_add_dialog);
     spin(300);
-    assert_eq!(view(), SIDEBAR_VIEW_FILES);
+    assert_eq!(view(), SidebarView::Files);
     let id = text(&app.current_remote_id).as_deref().unwrap().to_owned();
     let rm = find_machine(app, id.as_bytes()).unwrap();
     assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
     assert!(rm.borrow().is_connected);
     // Already connected: opened again
-    set_view(SIDEBAR_VIEW_REMOTE);
+    set_view(SidebarView::Remote);
     app.base_dir.set(Some(root().as_bytes()));
     assert!(remote_connect_machine(app, id.as_bytes()));
     assert_eq!(text(&app.base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
     assert!(!remote_connect_machine(app, b"rem_none"));
     // c on a connected machine: disconnected
-    set_view(SIDEBAR_VIEW_REMOTE);
+    set_view(SidebarView::Remote);
     refresh();
     select_label("Delta");
     call(remote_toggle_connect_selected);
@@ -707,9 +708,9 @@ fn keys_and_menu() {
     // Ctrl: not the view's; another view: nothing
     assert!(!key(app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
     assert!(!key(app, gdk::GDK_KEY_x, 0));
-    set_view(SIDEBAR_VIEW_FILES);
+    set_view(SidebarView::Files);
     assert!(!key(app, gdk::GDK_KEY_t, 0));
-    set_view(SIDEBAR_VIEW_REMOTE);
+    set_view(SidebarView::Remote);
     assert!(key(app, gdk::GDK_KEY_t, 0));
     #[cfg(have_vte)]
     {

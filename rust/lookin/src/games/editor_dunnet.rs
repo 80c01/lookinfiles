@@ -7,7 +7,7 @@
 
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::core::app_types::EDITOR_MODE_EMACS;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{editor_set_tab_mode, open_buffer};
 use crate::editor::editor_modes::{editor_modes_update_status, mode_message};
 use crate::games::dunnet::DunnetState;
@@ -17,15 +17,10 @@ use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_uint, CStr};
 use std::rc::Rc;
 
-type Gboolean = gtk4::glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 const DUNNET_BUF_KEY: &str = "dunnet-buffer-state";
-const DUNNET_BUFFER_NAME: &CStr = c"*dungeon*";
+const DUNNET_BUFFER_NAME: &str = "*dungeon*";
 
 struct DunnetBuffer {
     game: DunnetState,
@@ -41,7 +36,7 @@ fn buffer_of(tab: &Tab) -> Option<gtk::TextBuffer> {
 
 /// The text view of tab
 fn view_of(tab: &Tab) -> Option<gtk::TextView> {
-    tab.view.get().and_downcast()
+    tab.view.get()
 }
 
 fn dunnet_buffer_get(tab: &Tab) -> Option<Rc<RefCell<DunnetBuffer>>> {
@@ -62,7 +57,7 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
     db.game.reset();
     let mut initial = db.game.opening_text();
     initial.push(b'\n');
-    initial.extend_from_slice(db.game.prompt().to_bytes());
+    initial.extend_from_slice(db.game.prompt().as_bytes());
     buf.set_text(&text(crate::glib::until_nul(&initial)));
 
     let end = buf.end_iter();
@@ -77,7 +72,7 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
 
 /// Open (or focus / restart) the Emacs *dungeon* buffer tab running Dunnet.
 pub fn editor_dunnet_open(app: App) -> Option<Tab> {
-    let raw = open_buffer(app, DUNNET_BUFFER_NAME.to_bytes(), EDITOR_MODE_EMACS);
+    let raw = open_buffer(app, DUNNET_BUFFER_NAME.as_bytes(), EditorMode::Emacs);
     let tab = raw.as_ref()?;
     let buf = buffer_of(tab)?;
 
@@ -86,8 +81,8 @@ pub fn editor_dunnet_open(app: App) -> Option<Tab> {
         color_column::set(&view, 0);
         view.set_wrap_mode(gtk::WrapMode::WordChar);
     }
-    if tab.mode.get() != EDITOR_MODE_EMACS {
-        editor_set_tab_mode(app, tab, EDITOR_MODE_EMACS);
+    if tab.mode.get() != EditorMode::Emacs {
+        editor_set_tab_mode(app, tab, EditorMode::Emacs);
     }
 
     match dunnet_buffer_get(tab) {
@@ -110,16 +105,16 @@ pub fn editor_dunnet_open(app: App) -> Option<Tab> {
     }
 
     editor_modes_update_status(tab);
-    mode_message(tab, c"Dunnet by Ron Schnell (type 'help' for commands)");
+    mode_message(tab, "Dunnet by Ron Schnell (type 'help' for commands)");
     if let Some(view) = view_of(tab) {
         view.grab_focus();
     }
     raw
 }
 
-/// TRUE when tab is a *dungeon* buffer with an active Dunnet session.
-pub fn editor_dunnet_is_dungeon(tab: &Tab) -> Gboolean {
-    dunnet_buffer_get(tab).is_some() as Gboolean
+/// true when tab is a *dungeon* buffer with an active Dunnet session.
+pub fn editor_dunnet_is_dungeon(tab: &Tab) -> bool {
+    dunnet_buffer_get(tab).is_some()
 }
 
 /// The text from the prompt to the end replaced by text
@@ -153,7 +148,7 @@ fn submit_line(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &g
         buf.insert(&mut buf.end_iter(), &text(reply));
         buf.insert(&mut buf.end_iter(), "\n");
     }
-    buf.insert(&mut buf.end_iter(), &text(db.game.prompt().to_bytes()));
+    buf.insert(&mut buf.end_iter(), &text(db.game.prompt().as_bytes()));
 
     let end_it = buf.end_iter();
     buf.move_mark(mark, &end_it);
@@ -163,16 +158,16 @@ fn submit_line(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &g
     scroll_to_insert(tab, buf);
 }
 
-fn key(k: gdk::Key) -> c_uint {
+fn key(k: gdk::Key) -> u32 {
     use gtk4::glib::translate::IntoGlib;
     k.into_glib()
 }
 
-/// Handle a key pressed in a *dungeon* buffer tab; TRUE when consumed.
-pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> Gboolean {
-    let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return FALSE };
+/// Handle a key pressed in a *dungeon* buffer tab; true when consumed.
+pub fn editor_dunnet_handle_key(tab: &Tab, keyval: u32, state: gdk::ffi::GdkModifierType) -> bool {
+    let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return false };
     let mut db = db.borrow_mut();
-    let Some(mark) = db.prompt_mark.clone() else { return FALSE };
+    let Some(mark) = db.prompt_mark.clone() else { return false };
 
     let ctrl = state & gdk::ffi::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::ffi::GDK_ALT_MASK != 0;
@@ -181,7 +176,7 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
     // RET executes the command on the prompt line
     if !ctrl && !alt && [gdk::Key::Return, gdk::Key::KP_Enter, gdk::Key::ISO_Enter].map(key).contains(&keyval) {
         submit_line(tab, &buf, &mut db, &mark);
-        return TRUE;
+        return true;
     }
 
     let p_it = buf.iter_at_mark(&mark);
@@ -197,9 +192,9 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
     if (ctrl && !alt && k == key(gdk::Key::a)) || (!ctrl && !alt && keyval == key(gdk::Key::Home)) {
         if on_prompt_line {
             buf.place_cursor(&p_it);
-            return TRUE;
+            return true;
         }
-        return FALSE;
+        return false;
     }
 
     // Command history: M-p / M-n, or Up / Down when on the prompt line
@@ -226,18 +221,18 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
             db.hist_pos += 1;
             replace_input(&buf, &mark, b"");
         }
-        return TRUE;
+        return true;
     }
 
     // Protect the prompt and earlier output from Backspace / Delete / Kill
     if keyval == key(gdk::Key::BackSpace) {
-        return (sel_before || (!has_sel && ins_off <= prompt_off)) as Gboolean;
+        return sel_before || (!has_sel && ins_off <= prompt_off);
     }
     if keyval == key(gdk::Key::Delete) || (ctrl && !alt && k == key(gdk::Key::d)) {
-        return (sel_before || (!has_sel && ins_off < prompt_off)) as Gboolean;
+        return sel_before || (!has_sel && ins_off < prompt_off);
     }
     if (ctrl && !alt && (k == key(gdk::Key::k) || k == key(gdk::Key::w))) || (alt && !ctrl && k == key(gdk::Key::d)) {
-        return (sel_before || (!has_sel && ins_off < prompt_off)) as Gboolean;
+        return sel_before || (!has_sel && ins_off < prompt_off);
     }
 
     // Yank (C-y) or printable typing while point is in the transcript jumps to the prompt
@@ -248,5 +243,5 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
         buf.place_cursor(&buf.end_iter());
     }
 
-    FALSE
+    false
 }

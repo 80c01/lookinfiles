@@ -15,12 +15,12 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Button, Widget};
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::{canvas_item_centered, canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_view::*;
-use std::ffi::c_uint;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -77,7 +77,7 @@ fn note(t: &PageTest, name: &str, x: i32) -> PathBuf {
     let dir = t.base.join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let mut doc = CanvasDoc::new();
-    doc.add_shape(x, 10, 30, 30, CANVAS_SHAPE_RECT);
+    doc.add_shape(x, 10, 30, 30, ShapeKind::Rect);
     doc.save(&dir).unwrap();
     dir
 }
@@ -85,7 +85,7 @@ fn note(t: &PageTest, name: &str, x: i32) -> PathBuf {
 /// A rectangle, a text box, a table
 fn open_page() -> PageTest {
     let mut doc = CanvasDoc::new();
-    doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+    doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
     doc.add_text(100, 300, 200, "Hello");
     doc.add_table(400, 100, 2, 2);
     page_test_open(doc)
@@ -157,11 +157,11 @@ fn save_close() {
     // claims_key: zoom keys with the focus in the page
     p.surface().grab_focus();
     let ctrl = gdk::GDK_CONTROL_MASK;
-    assert_ne!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl), 0);
-    assert_ne!(canvas_view_claims_key(app, gdk::GDK_KEY_0 as c_uint, ctrl), 0);
-    assert_eq!(canvas_view_claims_key(app, gdk::GDK_KEY_a as c_uint, ctrl), 0);
+    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as u32, ctrl));
+    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_0 as u32, ctrl));
+    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_a as u32, ctrl));
     RootExt::set_focus(&t.win, None::<&Widget>);
-    assert_eq!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl), 0);
+    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_equal as u32, ctrl));
     // path_moved: the note renamed, then its parent
     let moved = format!("{dir_s}-moved");
     rename(&dir_s, &moved);
@@ -204,9 +204,9 @@ fn close_shown() {
     let app = t.app;
     // The focus nowhere: the notebook's current page
     RootExt::set_focus(&t.win, None::<&Widget>);
-    assert_ne!(canvas_view_close_shown(app), 0);
+    assert!(canvas_view_close_shown(app));
     assert_eq!(app.canvas_pages.len() as u32, 0);
-    assert_eq!(canvas_view_close_shown(app), 0);
+    assert!(!canvas_view_close_shown(app));
     page_test_close(t);
 }
 
@@ -230,7 +230,7 @@ fn workspaces() {
     }
     drop(q);
     page_test_run(30);
-    canvas_view_workspace_hidden(app, ws);
+    canvas_view_workspace_hidden(&app.notebook, ws);
     assert_eq!(nb.n_pages(), 0);
     assert!(!ws.canvas_pages.is_empty());
     assert!(ws.canvas_pages.snapshot() == [root(&p), root2]);
@@ -239,7 +239,7 @@ fn workspaces() {
     assert!(canvas_view_close_path(app, second.to_str().unwrap().as_bytes()));
     assert_eq!(ws.canvas_pages.len() as u32, 1);
     // Shown: back, with its tab
-    canvas_view_workspace_shown(app, ws);
+    canvas_view_workspace_shown(&app.notebook, ws);
     assert!(ws.canvas_pages.is_empty());
     assert_eq!(nb.n_pages(), 1);
     let r = root(&p);
@@ -248,7 +248,7 @@ fn workspaces() {
     assert!(nb.tab_is_detachable(&r));
     // Opened from another workspace: the hidden page closes, a new one
     // opens
-    canvas_view_workspace_hidden(app, ws);
+    canvas_view_workspace_hidden(&app.notebook, ws);
     let it = item(&t, 0);
     it.borrow_mut().x += 8;
     p.dirty.set(true);
@@ -338,7 +338,7 @@ fn actions() {
     canvas_page_update_props(p);
     page_test_run(50);
     canvas_page_toggle_lock(p);
-    assert_ne!(item(&t, 0).borrow().locked, 0);
+    assert!(item(&t, 0).borrow().locked);
     // The tab's middle click closes the page
     let middle = click_of(&ui.tab_label, gdk::GDK_BUTTON_MIDDLE);
     // (another tab stays: GTK warns on the empty notebook's tabs here)

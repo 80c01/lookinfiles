@@ -3,41 +3,39 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::c_int;
-
-pub(super) const MAX_SCORE: c_int = 100;
+pub(super) const MAX_SCORE: i32 = 100;
 
 // Rooms (DunRoomId)
-pub(super) const DEAD_END: c_int = 0;
-pub(super) const EW_DIRT_ROAD: c_int = 1;
-pub(super) const FORK: c_int = 2;
-pub(super) const NE_SW_ROAD: c_int = 3;
-pub(super) const END_OF_ROAD: c_int = 4;
-pub(super) const SE_NW_ROAD: c_int = 5;
-pub(super) const HIDDEN_AREA: c_int = 6;
-pub(super) const HIGH_CLIFF: c_int = 7;
-pub(super) const BUILDING_HALLWAY: c_int = 8;
-pub(super) const MAILROOM: c_int = 9;
-pub(super) const COMPUTER_ROOM: c_int = 10;
-pub(super) const RECEIVING_ROOM: c_int = 11;
-pub(super) const NS_EW_TUNNEL: c_int = 12;
-pub(super) const WEIGHT_ROOM: c_int = 13;
-pub(super) const LAKEFRONT: c_int = 14;
-pub(super) const IN_LAKE: c_int = 15;
-pub(super) const NITRO_ROOM: c_int = 16;
-pub(super) const SAUNA_ENTRANCE: c_int = 17;
-pub(super) const SAUNA: c_int = 18;
-pub(super) const CAVE_WALL: c_int = 19;
-pub(super) const MAZE_1: c_int = 20;
-pub(super) const MAZE_2: c_int = 21;
-pub(super) const MAZE_3: c_int = 22;
-pub(super) const MUD_ROOM: c_int = 23;
-pub(super) const MUSEUM_LOBBY: c_int = 24;
-pub(super) const RESTROOM: c_int = 25;
-pub(super) const COMPUTER_MUSEUM: c_int = 26;
-pub(super) const TRAIN_STATION: c_int = 27;
-pub(super) const ENDGAME_HALL: c_int = 28;
-pub(super) const ENDGAME_TREASURE: c_int = 29;
+pub(super) const DEAD_END: i32 = 0;
+pub(super) const EW_DIRT_ROAD: i32 = 1;
+pub(super) const FORK: i32 = 2;
+pub(super) const NE_SW_ROAD: i32 = 3;
+pub(super) const END_OF_ROAD: i32 = 4;
+pub(super) const SE_NW_ROAD: i32 = 5;
+pub(super) const HIDDEN_AREA: i32 = 6;
+pub(super) const HIGH_CLIFF: i32 = 7;
+pub(super) const BUILDING_HALLWAY: i32 = 8;
+pub(super) const MAILROOM: i32 = 9;
+pub(super) const COMPUTER_ROOM: i32 = 10;
+pub(super) const RECEIVING_ROOM: i32 = 11;
+pub(super) const NS_EW_TUNNEL: i32 = 12;
+pub(super) const WEIGHT_ROOM: i32 = 13;
+pub(super) const LAKEFRONT: i32 = 14;
+pub(super) const IN_LAKE: i32 = 15;
+pub(super) const NITRO_ROOM: i32 = 16;
+pub(super) const SAUNA_ENTRANCE: i32 = 17;
+pub(super) const SAUNA: i32 = 18;
+pub(super) const CAVE_WALL: i32 = 19;
+pub(super) const MAZE_1: i32 = 20;
+pub(super) const MAZE_2: i32 = 21;
+pub(super) const MAZE_3: i32 = 22;
+pub(super) const MUD_ROOM: i32 = 23;
+pub(super) const MUSEUM_LOBBY: i32 = 24;
+pub(super) const RESTROOM: i32 = 25;
+pub(super) const COMPUTER_MUSEUM: i32 = 26;
+pub(super) const TRAIN_STATION: i32 = 27;
+pub(super) const ENDGAME_HALL: i32 = 28;
+pub(super) const ENDGAME_TREASURE: i32 = 29;
 pub(super) const ROOM_COUNT: usize = 30;
 
 // Directions (DunDir)
@@ -74,9 +72,9 @@ pub(super) const OBJ_MONA_LISA: usize = 20;
 pub(super) const OBJ_PAPER: usize = 21;
 pub(super) const OBJ_COUNT: usize = 22;
 
-pub(super) const LOC_INVENTORY: c_int = -1;
-pub(super) const LOC_NOWHERE: c_int = -2;
-pub(super) const LOC_URINAL: c_int = -3;
+pub(super) const LOC_INVENTORY: i32 = -1;
+pub(super) const LOC_NOWHERE: i32 = -2;
+pub(super) const LOC_URINAL: i32 = -3;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Mode {
@@ -95,7 +93,7 @@ pub(super) struct RoomDef {
     pub(super) title: &'static str,
     pub(super) desc: &'static str,
     pub(super) dark: bool,
-    pub(super) exits: [c_int; DIR_COUNT],
+    pub(super) exits: [i32; DIR_COUNT],
 }
 
 pub(super) struct ObjDef {
@@ -106,12 +104,12 @@ pub(super) struct ObjDef {
     pub(super) inv_desc: &'static str,
     pub(super) examine: &'static str,
     pub(super) unix_file: Option<&'static str>, // "shovel.o" in /usr/toukmond
-    pub(super) initial_loc: c_int,
+    pub(super) initial_loc: i32,
     pub(super) takeable: bool,
     pub(super) treasure: bool,
 }
 
-pub(super) const X: c_int = -1;
+pub(super) const X: i32 = -1;
 
 pub(super) const ROOMS: [RoomDef; ROOM_COUNT] = [
     // DUN_ROOM_DEAD_END
@@ -177,47 +175,47 @@ pub(super) const ROOMS: [RoomDef; ROOM_COUNT] = [
 ];
 pub(super) const OBJECTS: [ObjDef; OBJ_COUNT] = [
     // DUN_OBJ_SHOVEL
-    ObjDef { id_word: "shovel", alt_word: Some("spade"), extra_word: None, room_desc: "There is a shovel here.", inv_desc: "A shovel", examine: "It is a normal shovel with a price tag attached that says $19.99.", unix_file: Some("shovel.o"), initial_loc: DEAD_END as c_int, takeable: true, treasure: false },
+    ObjDef { id_word: "shovel", alt_word: Some("spade"), extra_word: None, room_desc: "There is a shovel here.", inv_desc: "A shovel", examine: "It is a normal shovel with a price tag attached that says $19.99.", unix_file: Some("shovel.o"), initial_loc: DEAD_END, takeable: true, treasure: false },
     // DUN_OBJ_CPU
     ObjDef { id_word: "cpu", alt_word: Some("card"), extra_word: Some("board"), room_desc: "There is a CPU card here.", inv_desc: "A computer board", examine: "The CPU board has a VAX chip on it. It seems to have 2 Megabytes of\nRAM onboard.", unix_file: Some("cpu.o"), initial_loc: LOC_NOWHERE, takeable: true, treasure: false },
     // DUN_OBJ_BOULDER
-    ObjDef { id_word: "boulder", alt_word: Some("rock"), extra_word: None, room_desc: "There is a large boulder here.", inv_desc: "A boulder", examine: "It is just a boulder. It cannot be moved.", unix_file: None, initial_loc: EW_DIRT_ROAD as c_int, takeable: false, treasure: false },
+    ObjDef { id_word: "boulder", alt_word: Some("rock"), extra_word: None, room_desc: "There is a large boulder here.", inv_desc: "A boulder", examine: "It is just a boulder. It cannot be moved.", unix_file: None, initial_loc: EW_DIRT_ROAD, takeable: false, treasure: false },
     // DUN_OBJ_FOOD
-    ObjDef { id_word: "food", alt_word: Some("meat"), extra_word: Some("snack"), room_desc: "There is some food here.", inv_desc: "Some food", examine: "It looks like some kind of meat. It smells quite bad.", unix_file: Some("food.o"), initial_loc: NE_SW_ROAD as c_int, takeable: true, treasure: false },
+    ObjDef { id_word: "food", alt_word: Some("meat"), extra_word: Some("snack"), room_desc: "There is some food here.", inv_desc: "Some food", examine: "It looks like some kind of meat. It smells quite bad.", unix_file: Some("food.o"), initial_loc: NE_SW_ROAD, takeable: true, treasure: false },
     // DUN_OBJ_BEAR
-    ObjDef { id_word: "bear", alt_word: Some("grizzly"), extra_word: None, room_desc: "There is a ferocious bear here!", inv_desc: "A bear", examine: "It is a large brown bear. It looks very hungry.", unix_file: None, initial_loc: SE_NW_ROAD as c_int, takeable: false, treasure: false },
+    ObjDef { id_word: "bear", alt_word: Some("grizzly"), extra_word: None, room_desc: "There is a ferocious bear here!", inv_desc: "A bear", examine: "It is a large brown bear. It looks very hungry.", unix_file: None, initial_loc: SE_NW_ROAD, takeable: false, treasure: false },
     // DUN_OBJ_KEY
     ObjDef { id_word: "key", alt_word: Some("brass"), extra_word: None, room_desc: "There is a shiny brass key here.", inv_desc: "A brass key", examine: "It is a shiny brass key with teeth cut for an old building lock.", unix_file: Some("key.o"), initial_loc: LOC_NOWHERE, takeable: true, treasure: false },
     // DUN_OBJ_BRACELET
-    ObjDef { id_word: "bracelet", alt_word: Some("emerald"), extra_word: None, room_desc: "There is an emerald bracelet here.", inv_desc: "An emerald bracelet", examine: "It is a beautiful bracelet studded with glowing green emeralds.", unix_file: Some("bracelet.o"), initial_loc: HIDDEN_AREA as c_int, takeable: true, treasure: true },
+    ObjDef { id_word: "bracelet", alt_word: Some("emerald"), extra_word: None, room_desc: "There is an emerald bracelet here.", inv_desc: "An emerald bracelet", examine: "It is a beautiful bracelet studded with glowing green emeralds.", unix_file: Some("bracelet.o"), initial_loc: HIDDEN_AREA, takeable: true, treasure: true },
     // DUN_OBJ_LAMP
-    ObjDef { id_word: "lamp", alt_word: Some("lantern"), extra_word: Some("light"), room_desc: "There is a shiny brass lamp nearby.", inv_desc: "A lamp", examine: "It is a battery-powered brass lamp.", unix_file: Some("lamp.o"), initial_loc: BUILDING_HALLWAY as c_int, takeable: true, treasure: false },
+    ObjDef { id_word: "lamp", alt_word: Some("lantern"), extra_word: Some("light"), room_desc: "There is a shiny brass lamp nearby.", inv_desc: "A lamp", examine: "It is a battery-powered brass lamp.", unix_file: Some("lamp.o"), initial_loc: BUILDING_HALLWAY, takeable: true, treasure: false },
     // DUN_OBJ_STRANGE
     ObjDef { id_word: "strange", alt_word: Some("object"), extra_word: Some("junk"), room_desc: "There is a strange looking object here.", inv_desc: "A strange object", examine: "It looks like an object mangled by an ASCII-mode FTP transfer.", unix_file: None, initial_loc: LOC_NOWHERE, takeable: true, treasure: false },
     // DUN_OBJ_WEIGHT
-    ObjDef { id_word: "weight", alt_word: Some("ten"), extra_word: None, room_desc: "There is a 10 pound weight here.", inv_desc: "A 10 pound weight", examine: "It is a heavy cast-iron 10 pound weight.", unix_file: Some("weight.o"), initial_loc: WEIGHT_ROOM as c_int, takeable: true, treasure: false },
+    ObjDef { id_word: "weight", alt_word: Some("ten"), extra_word: None, room_desc: "There is a 10 pound weight here.", inv_desc: "A 10 pound weight", examine: "It is a heavy cast-iron 10 pound weight.", unix_file: Some("weight.o"), initial_loc: WEIGHT_ROOM, takeable: true, treasure: false },
     // DUN_OBJ_PRESERVER
-    ObjDef { id_word: "preserver", alt_word: Some("life"), extra_word: Some("vest"), room_desc: "There is a life preserver here.", inv_desc: "A life preserver", examine: "It is an orange flotation ring that says S.S. Minnow.", unix_file: Some("preserver.o"), initial_loc: WEIGHT_ROOM as c_int, takeable: true, treasure: false },
+    ObjDef { id_word: "preserver", alt_word: Some("life"), extra_word: Some("vest"), room_desc: "There is a life preserver here.", inv_desc: "A life preserver", examine: "It is an orange flotation ring that says S.S. Minnow.", unix_file: Some("preserver.o"), initial_loc: WEIGHT_ROOM, takeable: true, treasure: false },
     // DUN_OBJ_AMETHYST
-    ObjDef { id_word: "amethyst", alt_word: Some("gem"), extra_word: None, room_desc: "There is an amethyst here.", inv_desc: "An amethyst", examine: "It is a deep purple amethyst crystal of museum quality.", unix_file: Some("amethyst.o"), initial_loc: IN_LAKE as c_int, takeable: true, treasure: true },
+    ObjDef { id_word: "amethyst", alt_word: Some("gem"), extra_word: None, room_desc: "There is an amethyst here.", inv_desc: "An amethyst", examine: "It is a deep purple amethyst crystal of museum quality.", unix_file: Some("amethyst.o"), initial_loc: IN_LAKE, takeable: true, treasure: true },
     // DUN_OBJ_NITRO
-    ObjDef { id_word: "nitroglycerin", alt_word: Some("nitro"), extra_word: Some("canister"), room_desc: "There is a canister of nitroglycerin here.", inv_desc: "Some nitroglycerin", examine: "It is a shock-sensitive canister of liquid nitroglycerin.", unix_file: Some("nitro.o"), initial_loc: NITRO_ROOM as c_int, takeable: true, treasure: false },
+    ObjDef { id_word: "nitroglycerin", alt_word: Some("nitro"), extra_word: Some("canister"), room_desc: "There is a canister of nitroglycerin here.", inv_desc: "Some nitroglycerin", examine: "It is a shock-sensitive canister of liquid nitroglycerin.", unix_file: Some("nitro.o"), initial_loc: NITRO_ROOM, takeable: true, treasure: false },
     // DUN_OBJ_WAX
-    ObjDef { id_word: "wax", alt_word: Some("statuette"), extra_word: Some("candle"), room_desc: "There is a wax statuette here.", inv_desc: "A wax statuette", examine: "It is a small statuette molded out of soft paraffin wax. Something\nhard glints inside it.", unix_file: Some("wax.o"), initial_loc: NITRO_ROOM as c_int, takeable: true, treasure: false },
+    ObjDef { id_word: "wax", alt_word: Some("statuette"), extra_word: Some("candle"), room_desc: "There is a wax statuette here.", inv_desc: "A wax statuette", examine: "It is a small statuette molded out of soft paraffin wax. Something\nhard glints inside it.", unix_file: Some("wax.o"), initial_loc: NITRO_ROOM, takeable: true, treasure: false },
     // DUN_OBJ_DIAMOND
     ObjDef { id_word: "diamond", alt_word: Some("jewel"), extra_word: None, room_desc: "There is a diamond here.", inv_desc: "A diamond", examine: "It is a flawless, brilliant-cut diamond.", unix_file: Some("diamond.o"), initial_loc: LOC_NOWHERE, takeable: true, treasure: true },
     // DUN_OBJ_SILVER
-    ObjDef { id_word: "silver", alt_word: Some("bar"), extra_word: Some("platinum"), room_desc: "There is a silver bar here.", inv_desc: "A silver bar", examine: "It is a heavy bullion bar of pure gleaming silver.", unix_file: Some("silver.o"), initial_loc: MAZE_2 as c_int, takeable: true, treasure: true },
+    ObjDef { id_word: "silver", alt_word: Some("bar"), extra_word: Some("platinum"), room_desc: "There is a silver bar here.", inv_desc: "A silver bar", examine: "It is a heavy bullion bar of pure gleaming silver.", unix_file: Some("silver.o"), initial_loc: MAZE_2, takeable: true, treasure: true },
     // DUN_OBJ_FLOPPY
-    ObjDef { id_word: "floppy", alt_word: Some("disk"), extra_word: Some("diskette"), room_desc: "There is a floppy disk here.", inv_desc: "A floppy disk", examine: "It is a 5.25-inch PC-DOS boot diskette labeled 'SUBWAY RESET'.", unix_file: Some("floppy.o"), initial_loc: MAZE_2 as c_int, takeable: true, treasure: false },
+    ObjDef { id_word: "floppy", alt_word: Some("disk"), extra_word: Some("diskette"), room_desc: "There is a floppy disk here.", inv_desc: "A floppy disk", examine: "It is a 5.25-inch PC-DOS boot diskette labeled 'SUBWAY RESET'.", unix_file: Some("floppy.o"), initial_loc: MAZE_2, takeable: true, treasure: false },
     // DUN_OBJ_EGG
-    ObjDef { id_word: "egg", alt_word: Some("jeweled"), extra_word: None, room_desc: "There is a jeweled egg here.", inv_desc: "A jeweled egg", examine: "It is an ornate Faberge-style egg encrusted with gold filigree.", unix_file: Some("egg.o"), initial_loc: MAZE_3 as c_int, takeable: true, treasure: true },
+    ObjDef { id_word: "egg", alt_word: Some("jeweled"), extra_word: None, room_desc: "There is a jeweled egg here.", inv_desc: "A jeweled egg", examine: "It is an ornate Faberge-style egg encrusted with gold filigree.", unix_file: Some("egg.o"), initial_loc: MAZE_3, takeable: true, treasure: true },
     // DUN_OBJ_COINS
-    ObjDef { id_word: "coins", alt_word: Some("gold"), extra_word: Some("coin"), room_desc: "There are some gold coins here.", inv_desc: "Some gold coins", examine: "They are rare doubloons minted in solid gold.", unix_file: Some("coins.o"), initial_loc: MUD_ROOM as c_int, takeable: true, treasure: true },
+    ObjDef { id_word: "coins", alt_word: Some("gold"), extra_word: Some("coin"), room_desc: "There are some gold coins here.", inv_desc: "Some gold coins", examine: "They are rare doubloons minted in solid gold.", unix_file: Some("coins.o"), initial_loc: MUD_ROOM, takeable: true, treasure: true },
     // DUN_OBJ_RUBY
     ObjDef { id_word: "ruby", alt_word: Some("stone"), extra_word: None, room_desc: "There is a glittering ruby here.", inv_desc: "A ruby", examine: "It is a crimson pigeon-blood ruby.", unix_file: Some("ruby.o"), initial_loc: LOC_NOWHERE, takeable: true, treasure: true },
     // DUN_OBJ_MONA_LISA
-    ObjDef { id_word: "mona", alt_word: Some("lisa"), extra_word: Some("painting"), room_desc: "The Mona Lisa is here.", inv_desc: "The Mona Lisa", examine: "Leonardo da Vinci's masterpiece, smiling enigmatically at you.", unix_file: Some("mona.o"), initial_loc: ENDGAME_TREASURE as c_int, takeable: true, treasure: true },
+    ObjDef { id_word: "mona", alt_word: Some("lisa"), extra_word: Some("painting"), room_desc: "The Mona Lisa is here.", inv_desc: "The Mona Lisa", examine: "Leonardo da Vinci's masterpiece, smiling enigmatically at you.", unix_file: Some("mona.o"), initial_loc: ENDGAME_TREASURE, takeable: true, treasure: true },
     // DUN_OBJ_PAPER
     ObjDef { id_word: "paper", alt_word: Some("slip"), extra_word: Some("note"), room_desc: "There is a slip of paper here.", inv_desc: "A slip of paper", examine: "The paper says: 'Remember, the password to rlogin to gamma is worms.\nAlso, the combination to the museum cabinet is 458.'", unix_file: None, initial_loc: LOC_NOWHERE, takeable: true, treasure: false },
 ];

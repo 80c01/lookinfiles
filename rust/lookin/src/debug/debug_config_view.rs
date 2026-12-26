@@ -12,6 +12,7 @@ use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
+use crate::debug::debug_launch::DebugKind;
 use crate::debug::debug_launch::{debug_find_in_path, debug_launch_kind, debug_launch_programs, debug_launch_python};
 use crate::editor::editor::editor_current_tab;
 use crate::gettext::tr;
@@ -20,17 +21,15 @@ use crate::glib::Arg;
 use crate::jupyter::ipynb_python;
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::path_suggest;
+use crate::widgets::path_suggest::{PathSuggest, PATH_SUGGEST_MAX};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const SAVE_DELAY_MS: u64 = 600;
 const MAX_FOUND: u32 = 30;
-use crate::debug::debug_launch::{DEBUG_KIND_NONE, DEBUG_KIND_PYTHON};
-use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX, PATH_SUGGEST_PROGRAMS};
 
 thread_local! {
     static STORE: RefCell<Option<DebugConfigShared>> = const { RefCell::new(None) };
@@ -76,7 +75,7 @@ struct View {
     build_first: gtk4::CheckButton,
     just_my_code: gtk4::CheckButton,
     root: RefCell<Option<Vec<u8>>>, // the project shown
-    kind: Cell<c_int>,
+    kind: Cell<DebugKind>,
     programs: RefCell<Option<Vec<Vec<u8>>>>, // suggestions of the program field (field texts)
     pythons: RefCell<Option<Vec<Vec<u8>>>>,  // of the Python field
     loading: Cell<bool>,                     // the fields set from the configuration
@@ -252,7 +251,7 @@ fn on_program_extra(v: &View, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let Some(root) = v.root.borrow().clone() else { return out };
     if v.programs.borrow().is_none() {
-        let programs = if v.kind.get() == DEBUG_KIND_PYTHON {
+        let programs = if v.kind.get() == DebugKind::Python {
             python_scripts(&root)
         } else {
             debug_launch_programs(Some(&root), MAX_FOUND).iter().map(|p| shown_path(&root, p)).collect()
@@ -303,7 +302,7 @@ fn automatic_python(root: &[u8], file: &[u8]) -> Vec<u8> {
 }
 
 fn set_title(v: &View, extra: Option<&[u8]>) {
-    let mut m = format!("<b>{}</b>", glib::markup_escape_text(&tr("Configuration").to_string_lossy()));
+    let mut m = format!("<b>{}</b>", glib::markup_escape_text(&tr("Configuration")));
     if let Some(extra) = extra {
         m.push_str("  ");
         m.push_str(&glib::markup_escape_text(&String::from_utf8_lossy(extra)));
@@ -311,10 +310,10 @@ fn set_title(v: &View, extra: Option<&[u8]>) {
     v.title.set_markup(&m);
 }
 
-fn show_empty(v: &View, why: &CStr) {
+fn show_empty(v: &View, why: &str) {
     save_pending();
     v.root.replace(None);
-    v.empty.set_text(&why.to_string_lossy());
+    v.empty.set_text(why);
     v.empty.set_visible(true);
     v.grid.set_visible(false);
     set_title(v, None);
@@ -331,7 +330,7 @@ fn refresh(v: &View) {
         return;
     }
     let kind = debug_launch_kind(&path);
-    if kind == DEBUG_KIND_NONE {
+    if kind == DebugKind::None {
         show_empty(v, &tr("No debugger for this kind of file"));
         return;
     }
@@ -346,7 +345,7 @@ fn refresh(v: &View) {
     }
     v.root.replace(Some(root.clone()));
     v.kind.set(kind);
-    let python = kind == DEBUG_KIND_PYTHON;
+    let python = kind == DebugKind::Python;
     let mut c = s.borrow_mut().get(&String::from_utf8_lossy(&root)).clone();
 
     set_title(v, Some(g::basename(&root)));
@@ -361,12 +360,12 @@ fn refresh(v: &View) {
     v.just_my_code.set_active(c.just_my_code);
     v.loading.set(false);
 
-    v.labels[Field::Program as usize].set_text(&if python { tr("Script") } else { tr("Program") }.to_string_lossy());
+    v.labels[Field::Program as usize].set_text(if python { tr("Script") } else { tr("Program") }.as_str());
     let file = g::basename(&path);
     let placeholder = if python {
         g::printf(&tr("The file of the tab (%s)"), &[Arg::S(file)])
     } else {
-        tr("Asked at the first F5").to_bytes().to_vec()
+        tr("Asked at the first F5").as_bytes().to_vec()
     };
     let program = &v.entries[Field::Program as usize];
     program.set_placeholder_text(Some(&String::from_utf8_lossy(&placeholder)));
@@ -405,25 +404,25 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".debug-config { padding: 2px 8px 6px 8px; }.debug-config entry { font-family: @font_code; }");
+    theme_add_css_str(".debug-config { padding: 2px 8px 6px 8px; }.debug-config entry { font-family: @font_code; }");
 }
 
 /// A field's label and entry (no mnemonic: Alt+letter is the window's)
-fn field_widgets(label: &CStr, placeholder: Option<&CStr>, tooltip: &CStr) -> (gtk4::Label, gtk4::Entry) {
-    let l = gtk4::Label::new(Some(&label.to_string_lossy()));
+fn field_widgets(label: &str, placeholder: Option<&str>, tooltip: &str) -> (gtk4::Label, gtk4::Entry) {
+    let l = gtk4::Label::new(Some(label));
     l.set_xalign(0.0);
     let e = gtk4::Entry::new();
     e.set_hexpand(true);
     if let Some(p) = placeholder {
-        e.set_placeholder_text(Some(&p.to_string_lossy()));
+        e.set_placeholder_text(Some(p));
     }
-    e.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    e.set_tooltip_text(Some(tooltip));
     (l, e)
 }
 
-fn check(label: &CStr, tooltip: &CStr) -> gtk4::CheckButton {
-    let c = gtk4::CheckButton::with_label(&label.to_string_lossy());
-    c.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+fn check(label: &str, tooltip: &str) -> gtk4::CheckButton {
+    let c = gtk4::CheckButton::with_label(label);
+    c.set_tooltip_text(Some(tooltip));
     c
 }
 
@@ -460,7 +459,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         field_widgets(&tr("Folder"), Some(&tr("The project folder")), &tr("The folder the program runs in")),
         field_widgets(
             &tr("Environment"),
-            Some(c"NAME=value NAME2=\"a b\""),
+            Some("NAME=value NAME2=\"a b\""),
             &tr("Variables set for the program, NAME=value pairs split as a shell would split them"),
         ),
         field_widgets(
@@ -470,8 +469,8 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         ),
     ];
     for (row, (l, e)) in fields.iter().enumerate() {
-        grid.attach(l, 0, row as c_int, 1, 1);
-        grid.attach(e, 1, row as c_int, 1, 1);
+        grid.attach(l, 0, row as i32, 1, 1);
+        grid.attach(e, 1, row as i32, 1, 1);
     }
     let checks = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
     let stop_on_entry = check(&tr("Stop at Entry"), &tr("Pause at the start of the program"));
@@ -481,7 +480,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         checks.append(c);
     }
     grid.attach(&checks, 1, 6, 1, 1);
-    let note = gtk4::Label::new(Some(&tr("Kept for the project; the next start (F5) uses it.").to_string_lossy()));
+    let note = gtk4::Label::new(Some(&tr("Kept for the project; the next start (F5) uses it.")));
     note.set_xalign(0.0);
     note.set_wrap(true);
     note.add_css_class("dim-label");
@@ -500,7 +499,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         build_first,
         just_my_code,
         root: RefCell::new(None),
-        kind: Cell::new(DEBUG_KIND_NONE),
+        kind: Cell::new(DebugKind::None),
         programs: RefCell::new(None),
         pythons: RefCell::new(None),
         loading: Cell::new(false),
@@ -534,10 +533,10 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         let weak = weak.clone();
         Rc::new(move |text, is_path| weak.upgrade().map_or_else(Vec::new, |v| f(&v, text, is_path)))
     };
-    path_suggest::attach(entry(Field::Program), PATH_SUGGEST_PROGRAMS);
+    path_suggest::attach(entry(Field::Program), PathSuggest::Programs);
     path_suggest::set_extra(entry(Field::Program), Some(extra(on_program_extra)));
-    path_suggest::attach(entry(Field::Cwd), PATH_SUGGEST_FOLDERS);
-    path_suggest::attach(entry(Field::Python), PATH_SUGGEST_PROGRAMS);
+    path_suggest::attach(entry(Field::Cwd), PathSuggest::Folders);
+    path_suggest::attach(entry(Field::Python), PathSuggest::Programs);
     path_suggest::set_extra(entry(Field::Python), Some(extra(on_python_extra)));
 
     VIEWS.with(|views| views.borrow_mut().push((expander.upcast_ref::<gtk4::Widget>().downgrade(), weak.clone())));
@@ -558,7 +557,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         }
     ));
     if let Some(v) = weak.upgrade() {
-        show_empty(&v, c"");
+        show_empty(&v, "");
     }
     expander.upcast()
 }

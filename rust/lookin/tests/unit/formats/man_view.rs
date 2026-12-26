@@ -3,7 +3,8 @@
 use crate::support::preview_doc::DocRead;
 use crate::support::Suite;
 use lookin::formats::man_view::{man_view_append, man_view_plain};
-use lookin::preview::preview_doc::{OwnedDoc, STYLE_BOLD, STYLE_ITALIC, STYLE_SECTION};
+use lookin::preview::preview_doc::OwnedDoc;
+use lookin::preview::preview_doc::PreviewStyle;
 
 pub const SUITE: Suite = Suite {
     name: "man_view",
@@ -38,10 +39,10 @@ fn page() {
     assert!(out.contains("lookin ~/projects\nlookin -s 1280x800 .\n"));
     assert!(out.contains("\n•\nFirst item.\n"));
     assert!(out.contains("ls(1), file(1)"));
-    assert_eq!(doc.styled_text(STYLE_SECTION, 0).as_deref(), Some("NAME"));
-    assert_eq!(doc.styled_text(STYLE_SECTION, 4).as_deref(), Some("Examples"));
-    assert_eq!(doc.styled_text(STYLE_BOLD, 0).as_deref(), Some("lookin"));
-    assert_eq!(doc.styled_text(STYLE_ITALIC, 0).as_deref(), Some("WxH"));
+    assert_eq!(doc.styled_text(PreviewStyle::Section, 0).as_deref(), Some("NAME"));
+    assert_eq!(doc.styled_text(PreviewStyle::Section, 4).as_deref(), Some("Examples"));
+    assert_eq!(doc.styled_text(PreviewStyle::Bold, 0).as_deref(), Some("lookin"));
+    assert_eq!(doc.styled_text(PreviewStyle::Italic, 0).as_deref(), Some("WxH"));
 }
 
 fn not_roff() {

@@ -13,8 +13,8 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
+use lookin::core::countdown::TimerExpiry;
 use lookin::core::settings_store::Settings;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "clock_pill",
@@ -25,7 +25,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // SettingsExpiry of core/settings_store.rs
-use lookin::core::settings_store::{SETTINGS_EXPIRY_COUNT_ON, SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP};
 
 fn init() {
     setenv("LOOKIN_CLOCK_FROZEN", "1");
@@ -61,14 +60,14 @@ fn stack_of(popover: Option<gtk4::Popover>) -> gtk4::Stack {
     nth(popover.expect("a popover"), 0)
 }
 
-fn settings(shown: bool, h12: bool, seconds: bool, timers: bool, minutes: c_int) -> Settings {
+fn settings(shown: bool, h12: bool, seconds: bool, timers: bool, minutes: i32) -> Settings {
     let mut s = Settings::default();
-    s.clock_shown = shown.into();
-    s.clock_12h = h12.into();
-    s.clock_seconds = seconds.into();
-    s.timers_shown = timers.into();
+    s.clock_shown = shown;
+    s.clock_12h = h12;
+    s.clock_seconds = seconds;
+    s.timers_shown = timers;
     s.timer_minutes = minutes;
-    s.timer_expiry = SETTINGS_EXPIRY_RESTART;
+    s.timer_expiry = TimerExpiry::Restart;
     s
 }
 
@@ -76,15 +75,15 @@ fn set_display(pill: &Widget, s: &Settings) {
     clock_pill_set_display(pill, s);
 }
 
-fn set_timer(pill: &Widget, minutes: c_int) {
+fn set_timer(pill: &Widget, minutes: i32) {
     clock_pill_set_timer(pill, minutes);
 }
 
-fn set_expiry(pill: &Widget, expiry: c_int) {
+fn set_expiry(pill: &Widget, expiry: TimerExpiry) {
     clock_pill_set_expiry(pill, expiry);
 }
 
-fn width_chars(button: &Widget) -> c_int {
+fn width_chars(button: &Widget) -> i32 {
     to::<gtk4::Label>(find_label_widget(button).unwrap()).width_chars()
 }
 
@@ -146,10 +145,10 @@ fn timers() {
     assert!(tooltip(t1).unwrap().contains("Cycle 1"));
     set_timer(pill, 120);
     assert_eq!(text_of(t1), "2:00:00");
-    set_expiry(pill, SETTINGS_EXPIRY_COUNT_ON);
+    set_expiry(pill, TimerExpiry::CountOn);
     assert_eq!(width_chars(t1), 8);
     assert!(tooltip(t1).unwrap().contains("Counts on below 0:00"));
-    set_expiry(pill, SETTINGS_EXPIRY_STOP);
+    set_expiry(pill, TimerExpiry::Stop);
     assert!(tooltip(t1).unwrap().contains("Stops at 0:00"));
     set_timer(pill, 0);
     assert!(!visible(t1));
@@ -165,7 +164,7 @@ fn timers() {
     // Another widget is refused quietly
     let other = gtk4::Label::new(None).upcast::<Widget>();
     set_timer(&other, 3);
-    set_expiry(&other, SETTINGS_EXPIRY_STOP);
+    set_expiry(&other, TimerExpiry::Stop);
     set_display(&other, &s);
     destroy(win);
 }

@@ -14,7 +14,6 @@ use crate::core::disk_scan::DiskFolder;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 const VIEWS_KEY: &str = "lookin-disk-usage-views";
@@ -31,11 +30,6 @@ struct Views {
     map: gtk4::Widget,
     wheel: gtk4::Widget,
     charts: gtk4::Widget,
-}
-
-/// A translated text
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 fn view_button(label: &str, tooltip: &str) -> gtk4::ToggleButton {
@@ -67,9 +61,9 @@ pub fn disk_usage_views_new(clicks: DiskUsageWheelHandlers, search: Option<DiskU
     switcher.set_halign(gtk4::Align::End);
     let buttons = [
         // TRANSLATORS: the views of the Disk Usage tab; v shows the next one
-        view_button(&tr_text("Treemap"), &tr_text("Nested Rectangles (v: Next View)")),
-        view_button(&tr_text("Wheel"), &tr_text("Rings Around the Folder (v: Next View)")),
-        view_button(&tr_text("Histograms"), &tr_text("Files by Size and by Age (v: Next View)")),
+        view_button(&tr("Treemap"), &tr("Nested Rectangles (v: Next View)")),
+        view_button(&tr("Wheel"), &tr("Rings Around the Folder (v: Next View)")),
+        view_button(&tr("Histograms"), &tr("Files by Size and by Age (v: Next View)")),
     ];
     for b in &buttons {
         switcher.append(b);
@@ -108,7 +102,7 @@ pub fn disk_usage_views_show(views: &gtk4::Widget, folder: Option<&DiskFolder>, 
 }
 
 /// Outline the entry of the folder shown named name (None: none)
-pub fn disk_usage_views_select(views: &gtk4::Widget, name: Option<&CStr>) {
+pub fn disk_usage_views_select(views: &gtk4::Widget, name: Option<&[u8]>) {
     let Some(v) = rust_data::<_, Views>(views, VIEWS_KEY) else { return };
     disk_usage_map_select(&v.map, name);
     disk_usage_wheel_select(&v.wheel, name);

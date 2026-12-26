@@ -2,25 +2,18 @@
 //! (code/code_outline_tree.rs)
 #![forbid(unsafe_code)]
 
+use crate::code::code_symbol::SymbolKind;
 use crate::gettext::tr;
 use crate::glib;
-use std::ffi::{c_int, CString};
 
-// CodeSymbolKind
-const SYM_FUNCTION: c_int = 0;
-const SYM_METHOD: c_int = 1;
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_CLASS: c_int = 4;
-const SYM_VARIABLE: c_int = 5;
-const SYM_CONSTANT: c_int = 6;
-const SYM_FIELD: c_int = 7;
-const SYM_MODULE: c_int = 8;
-const SYM_TARGET: c_int = 9;
-const SYM_LABEL: c_int = 10;
-const SYM_REFERENCE: c_int = 11;
+/// The order of the symbols of the outline
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OutlineSort {
+    Kind,
+    Line,
+}
+
 // CodeOutlineSort
-const BY_LINE: c_int = 1;
 
 /// One line of an outline: a symbol (level 0) or a heading (level 1-8)
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -28,11 +21,11 @@ pub struct CodeOutlineEntry {
     pub name: String,
     pub detail: Option<String>,
     pub container: Option<String>,
-    pub kind: c_int,
-    pub level: c_int,
+    pub kind: SymbolKind,
+    pub level: i32,
     pub declaration: bool,
-    pub line: c_int,
-    pub column: c_int,
+    pub line: i32,
+    pub column: i32,
 }
 
 /// A copy of s, None for None or ""
@@ -46,9 +39,9 @@ impl CodeOutlineEntry {
         name: &str,
         detail: Option<&str>,
         container: Option<&str>,
-        kind: c_int,
-        line: c_int,
-        column: c_int,
+        kind: SymbolKind,
+        line: i32,
+        column: i32,
     ) -> CodeOutlineEntry {
         CodeOutlineEntry {
             name: name.to_owned(),
@@ -64,7 +57,7 @@ impl CodeOutlineEntry {
 
     /// A heading of text (up to a NUL; made valid UTF-8, its runs of spaces
     /// as one, trimmed), None when it has no text
-    pub fn heading(text: &[u8], level: c_int, line: c_int) -> Option<CodeOutlineEntry> {
+    pub fn heading(text: &[u8], level: i32, line: i32) -> Option<CodeOutlineEntry> {
         let valid = glib::make_valid(glib::until_nul(text));
         let mut name = String::new();
         let mut space = false;
@@ -82,7 +75,7 @@ impl CodeOutlineEntry {
         if name.is_empty() {
             return None;
         }
-        let mut e = CodeOutlineEntry::new(&name, None, None, SYM_MODULE, line, 0);
+        let mut e = CodeOutlineEntry::new(&name, None, None, SymbolKind::Module, line, 0);
         e.level = level;
         Some(e)
     }
@@ -140,7 +133,7 @@ fn fence_of(l: &[u8]) -> Option<(u8, usize)> {
 
 /// "# Title #": level and text range (offsets in l), None when the line is
 /// no ATX heading
-fn atx_heading(l: &[u8]) -> Option<(c_int, usize, usize)> {
+fn atx_heading(l: &[u8]) -> Option<(i32, usize, usize)> {
     if indent_of(l) > 3 {
         return None;
     }
@@ -167,7 +160,7 @@ fn atx_heading(l: &[u8]) -> Option<(c_int, usize, usize)> {
 }
 
 /// "====" (1) or "----" (2) alone on a line: Setext underline level, else 0
-fn setext_level(l: &[u8]) -> c_int {
+fn setext_level(l: &[u8]) -> i32 {
     if indent_of(l) > 3 {
         return 0;
     }
@@ -206,18 +199,18 @@ fn is_paragraph_text(l: &[u8]) -> bool {
 
 /// The heading level of a text tag of the previews (md_h1...), 0 for
 /// another tag
-pub fn code_outline_heading_tag_level(tag_name: &[u8]) -> c_int {
+pub fn code_outline_heading_tag_level(tag_name: &[u8]) -> i32 {
     for prefix in [&b"md_h"[..], b"html_h", b"org_h", b"pd_h", b"pd_outline_h"] {
         if let Some(d) = tag_name.strip_prefix(prefix) {
             if let [c @ b'1'..=b'6'] = d {
-                return (c - b'0') as c_int;
+                return (c - b'0') as i32;
             }
         }
     }
     0
 }
 
-fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop: usize, level: c_int, line: c_int) {
+fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop: usize, level: i32, line: i32) {
     if stop <= start {
         return;
     }
@@ -228,9 +221,9 @@ fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop:
         &String::from_utf8_lossy(&name),
         None,
         None,
-        SYM_MODULE,
+        SymbolKind::Module,
         line,
-        (start - line_start) as c_int,
+        (start - line_start) as i32,
     );
     e.level = level;
     out.push(e);
@@ -241,7 +234,7 @@ fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop:
 pub fn code_outline_markdown(t: &[u8]) -> Vec<CodeOutlineEntry> {
     let mut out = Vec::new();
     let mut p = 0;
-    let mut line: c_int = 0;
+    let mut line: i32 = 0;
     let mut fence: Option<(u8, usize)> = None;
     let mut front_matter = false;
     // The previous line, when it may be a Setext heading's text
@@ -296,43 +289,42 @@ pub fn code_outline_markdown(t: &[u8]) -> Vec<CodeOutlineEntry> {
 /// one kind (entry -1)
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeOutlineNode {
-    pub entry: c_int,
-    pub group: c_int,
+    pub entry: i32,
+    pub group: SymbolKind,
     pub children: Vec<CodeOutlineNode>,
 }
 
 /// Order of the groups
-const GROUP_ORDER: [c_int; 12] = [
-    SYM_MODULE,
-    SYM_CLASS,
-    SYM_TYPE,
-    SYM_FUNCTION,
-    SYM_METHOD,
-    SYM_MACRO,
-    SYM_CONSTANT,
-    SYM_VARIABLE,
-    SYM_FIELD,
-    SYM_TARGET,
-    SYM_LABEL,
-    SYM_REFERENCE,
+const GROUP_ORDER: [SymbolKind; 12] = [
+    SymbolKind::Module,
+    SymbolKind::Class,
+    SymbolKind::Type,
+    SymbolKind::Function,
+    SymbolKind::Method,
+    SymbolKind::Macro,
+    SymbolKind::Constant,
+    SymbolKind::Variable,
+    SymbolKind::Field,
+    SymbolKind::Target,
+    SymbolKind::Label,
+    SymbolKind::Reference,
 ];
 
 /// The title of a group of symbols of a kind
-pub fn code_outline_group_label(kind: c_int) -> CString {
+pub fn code_outline_group_label(kind: SymbolKind) -> String {
     match kind {
-        SYM_FUNCTION => tr("Functions"),
-        SYM_METHOD => tr("Methods"),
-        SYM_MACRO => tr("Macros"),
-        SYM_TYPE => tr("Types"),
-        SYM_CLASS => tr("Classes"),
-        SYM_VARIABLE => tr("Variables"),
-        SYM_CONSTANT => tr("Constants"),
-        SYM_FIELD => tr("Fields"),
-        SYM_MODULE => tr("Modules"),
-        SYM_TARGET => tr("Targets"),
-        SYM_LABEL => tr("Labels"),
-        SYM_REFERENCE => tr("Bibliography"),
-        _ => tr("Symbols"),
+        SymbolKind::Function => tr("Functions"),
+        SymbolKind::Method => tr("Methods"),
+        SymbolKind::Macro => tr("Macros"),
+        SymbolKind::Type => tr("Types"),
+        SymbolKind::Class => tr("Classes"),
+        SymbolKind::Variable => tr("Variables"),
+        SymbolKind::Constant => tr("Constants"),
+        SymbolKind::Field => tr("Fields"),
+        SymbolKind::Module => tr("Modules"),
+        SymbolKind::Target => tr("Targets"),
+        SymbolKind::Label => tr("Labels"),
+        SymbolKind::Reference => tr("Bibliography"),
     }
 }
 
@@ -353,7 +345,7 @@ fn parent_of(entries: &[CodeOutlineEntry], i: usize) -> Option<usize> {
 
 /// The tree of entries: headings nested by level, symbols under their
 /// container; with sort BY_KIND, the top symbols grouped by kind
-pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: c_int) -> Vec<CodeOutlineNode> {
+pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: OutlineSort) -> Vec<CodeOutlineNode> {
     // A parent comes before its children: built from the end, each node
     // takes its children's nodes
     let parents: Vec<Option<usize>> = (0..list.len()).map(|i| parent_of(list, i)).collect();
@@ -368,11 +360,11 @@ pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: c_int) -> Vec<CodeOutl
     let mut built: Vec<Option<CodeOutlineNode>> = vec![None; list.len()];
     for i in (0..list.len()).rev() {
         let kids = children[i].iter().filter_map(|&c| built[c].take()).collect();
-        built[i] = Some(CodeOutlineNode { entry: i as c_int, group: 0, children: kids });
+        built[i] = Some(CodeOutlineNode { entry: i as i32, group: SymbolKind::default(), children: kids });
     }
     let mut take = |i: usize| built[i].take().unwrap_or_default();
     let mut roots = Vec::new();
-    if sort == BY_LINE {
+    if sort == OutlineSort::Line {
         roots.extend(top.iter().map(|&i| take(i)));
         return roots;
     }
@@ -393,13 +385,13 @@ pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: c_int) -> Vec<CodeOutl
 }
 
 /// The last entry at or before line (entries sorted), -1 when none
-pub fn code_outline_entry_at_line(entries: &[CodeOutlineEntry], line: c_int) -> c_int {
+pub fn code_outline_entry_at_line(entries: &[CodeOutlineEntry], line: i32) -> i32 {
     let mut best = -1;
     for (i, e) in entries.iter().enumerate() {
         if e.line > line {
             break;
         }
-        best = i as c_int;
+        best = i as i32;
     }
     best
 }

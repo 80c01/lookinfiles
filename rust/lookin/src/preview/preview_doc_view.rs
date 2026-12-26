@@ -12,10 +12,11 @@ use crate::markup::html_tags::{
 };
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::media::image_utils::{pixbuf_from_bytes, texture_new_for_pixbuf};
+use crate::preview::preview_doc::DocFormat;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{
     color_contrast, color_format, color_parse, color_readable, paragraph_parse, PreviewDoc, PreviewImage,
 };
-use crate::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 use crate::theme::fonts::{FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_TITLE};
 use crate::theme::palette::palette_color;
 use crate::theme::text_style::{view_monospace, view_text_padding};
@@ -24,78 +25,68 @@ use gtk4::pango::ffi as pango_ffi;
 use gtk4::prelude::*;
 use gtk4::{cairo, gdk};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_void};
 use std::rc::Rc;
 
-/// PreviewStyle
-const STYLE_FONT: c_int = 33;
-const STYLE_FAMILY: c_int = 37;
-const STYLE_SCALE: c_int = 38;
-const STYLE_COLOR: c_int = 39;
-const STYLE_HIGHLIGHT: c_int = 40;
-const STYLE_PARAGRAPH: c_int = 41;
-const STYLE_OUTLINE1: usize = 42;
-const STYLE_OUTLINE6: usize = 47;
-const STYLE_COUNT: usize = 48;
 /// GDK_MEMORY_DEFAULT of gdkmemorytexture.h (little-endian)
 #[cfg(target_endian = "little")]
 const GDK_MEMORY_DEFAULT: gdk::MemoryFormat = gdk::MemoryFormat::B8g8r8a8Premultiplied;
 #[cfg(target_endian = "big")]
 const GDK_MEMORY_DEFAULT: gdk::MemoryFormat = gdk::MemoryFormat::A8r8g8b8Premultiplied;
 /// PaletteRole
-const PAL_BG_VIEW: c_int = 2;
-const PAL_FG_TEXT: c_int = 18;
+const PAL_BG_VIEW: i32 = 2;
+const PAL_FG_TEXT: i32 = 18;
 
 /// Tag name of a style (NULL: none, or a style with an argument)
-static STYLE_TAGS: [Option<&CStr>; STYLE_COUNT] = [
+static STYLE_TAGS: [Option<&str>; PreviewStyle::ALL.len()] = [
     None,
-    Some(c"pd_title"),
-    Some(c"pd_dim"),
-    Some(c"pd_section"),
-    Some(c"pd_bold"),
-    Some(c"pd_italic"),
-    Some(c"pd_underline"),
-    Some(c"pd_strike"),
-    Some(c"pd_header"),
-    Some(c"pd_row_alt"),
-    Some(c"pd_grid"),
-    Some(c"pd_key"),
-    Some(c"pd_string"),
-    Some(c"pd_number"),
-    Some(c"pd_keyword"),
-    Some(c"pd_comment"),
-    Some(c"pd_added"),
-    Some(c"pd_removed"),
-    Some(c"pd_hunk"),
-    Some(c"pd_file"),
-    Some(c"pd_error"),
-    Some(c"pd_warning"),
-    Some(c"pd_info"),
-    Some(c"pd_success"),
-    Some(c"pd_link"),
-    Some(c"pd_h1"),
-    Some(c"pd_h2"),
-    Some(c"pd_h3"),
-    Some(c"pd_code"),
-    Some(c"pd_mono"),
-    Some(c"pd_indent"),
-    Some(c"pd_indent2"),
-    Some(c"pd_indent3"),
+    Some("pd_title"),
+    Some("pd_dim"),
+    Some("pd_section"),
+    Some("pd_bold"),
+    Some("pd_italic"),
+    Some("pd_underline"),
+    Some("pd_strike"),
+    Some("pd_header"),
+    Some("pd_row_alt"),
+    Some("pd_grid"),
+    Some("pd_key"),
+    Some("pd_string"),
+    Some("pd_number"),
+    Some("pd_keyword"),
+    Some("pd_comment"),
+    Some("pd_added"),
+    Some("pd_removed"),
+    Some("pd_hunk"),
+    Some("pd_file"),
+    Some("pd_error"),
+    Some("pd_warning"),
+    Some("pd_info"),
+    Some("pd_success"),
+    Some("pd_link"),
+    Some("pd_h1"),
+    Some("pd_h2"),
+    Some("pd_h3"),
+    Some("pd_code"),
+    Some("pd_mono"),
+    Some("pd_indent"),
+    Some("pd_indent2"),
+    Some("pd_indent3"),
     None, // FONT
-    Some(c"pd_sup"),
-    Some(c"pd_sub"),
-    Some(c"pd_table"),
+    Some("pd_sup"),
+    Some("pd_sub"),
+    Some("pd_table"),
     None, // FAMILY
     None, // SCALE
     None, // COLOR
     None, // HIGHLIGHT
     None, // PARAGRAPH
-    Some(c"pd_outline_h1"),
-    Some(c"pd_outline_h2"),
-    Some(c"pd_outline_h3"),
-    Some(c"pd_outline_h4"),
-    Some(c"pd_outline_h5"),
-    Some(c"pd_outline_h6"),
+    Some("pd_outline_h1"),
+    Some("pd_outline_h2"),
+    Some("pd_outline_h3"),
+    Some("pd_outline_h4"),
+    Some("pd_outline_h5"),
+    Some("pd_outline_h6"),
 ];
 
 /// Palette colours on the preview background
@@ -103,76 +94,61 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
     if buffer.tag_table().lookup("pd_title").is_some() {
         return;
     }
-    let t = |name: &CStr, props: &[(&CStr, crate::markup::html_tags::TagVal)]| tag_make(buffer, name, false, props);
-    t(c"pd_title", &[(c"weight", I(700)), (c"scale", D(FONT_SCALE_TITLE))]);
-    t(c"pd_dim", &[(c"foreground", S(c"@fg_subtle"))]);
-    t(c"pd_section", &[(c"weight", I(700))]);
-    t(c"pd_bold", &[(c"weight", I(700))]);
-    t(c"pd_italic", &[(c"style", I(pango_ffi::PANGO_STYLE_ITALIC))]);
-    t(c"pd_underline", &[(c"underline", I(pango_ffi::PANGO_UNDERLINE_SINGLE))]);
-    t(c"pd_strike", &[(c"strikethrough", I(1))]);
-    t(c"pd_header", &[(c"weight", I(700)), (c"foreground", S(c"@fg_strong"))]);
-    t(c"pd_row_alt", &[(c"paragraph-background", S(c"@bg_block"))]);
-    t(c"pd_grid", &[(c"foreground", S(c"@rule"))]);
-    t(c"pd_key", &[(c"foreground", S(c"@syn_variable"))]);
-    t(c"pd_string", &[(c"foreground", S(c"@syn_string"))]);
-    t(c"pd_number", &[(c"foreground", S(c"@syn_number"))]);
-    t(c"pd_keyword", &[(c"foreground", S(c"@syn_keyword"))]);
-    t(c"pd_comment", &[(c"foreground", S(c"@syn_comment"))]);
-    t(c"pd_added", &[(c"foreground", S(c"@diff_added_fg")), (c"paragraph-background", S(c"@diff_added_bg"))]);
-    t(c"pd_removed", &[(c"foreground", S(c"@diff_removed_fg")), (c"paragraph-background", S(c"@diff_removed_bg"))]);
-    t(c"pd_hunk", &[(c"foreground", S(c"@diff_hunk_fg")), (c"paragraph-background", S(c"@diff_hunk_bg"))]);
-    t(c"pd_file", &[(c"foreground", S(c"@syn_function")), (c"weight", I(700))]);
-    t(c"pd_error", &[(c"foreground", S(c"@error"))]);
-    t(c"pd_warning", &[(c"foreground", S(c"@warning"))]);
-    t(c"pd_info", &[(c"foreground", S(c"@link"))]);
-    t(c"pd_success", &[(c"foreground", S(c"@success"))]);
-    t(c"pd_link", &[(c"foreground", S(c"@link")), (c"underline", I(pango_ffi::PANGO_UNDERLINE_SINGLE))]);
+    let t = |name: &str, props: &[(&str, crate::markup::html_tags::TagVal)]| tag_make(buffer, name, false, props);
+    t("pd_title", &[("weight", I(700)), ("scale", D(FONT_SCALE_TITLE))]);
+    t("pd_dim", &[("foreground", S("@fg_subtle"))]);
+    t("pd_section", &[("weight", I(700))]);
+    t("pd_bold", &[("weight", I(700))]);
+    t("pd_italic", &[("style", I(pango_ffi::PANGO_STYLE_ITALIC))]);
+    t("pd_underline", &[("underline", I(pango_ffi::PANGO_UNDERLINE_SINGLE))]);
+    t("pd_strike", &[("strikethrough", I(1))]);
+    t("pd_header", &[("weight", I(700)), ("foreground", S("@fg_strong"))]);
+    t("pd_row_alt", &[("paragraph-background", S("@bg_block"))]);
+    t("pd_grid", &[("foreground", S("@rule"))]);
+    t("pd_key", &[("foreground", S("@syn_variable"))]);
+    t("pd_string", &[("foreground", S("@syn_string"))]);
+    t("pd_number", &[("foreground", S("@syn_number"))]);
+    t("pd_keyword", &[("foreground", S("@syn_keyword"))]);
+    t("pd_comment", &[("foreground", S("@syn_comment"))]);
+    t("pd_added", &[("foreground", S("@diff_added_fg")), ("paragraph-background", S("@diff_added_bg"))]);
+    t("pd_removed", &[("foreground", S("@diff_removed_fg")), ("paragraph-background", S("@diff_removed_bg"))]);
+    t("pd_hunk", &[("foreground", S("@diff_hunk_fg")), ("paragraph-background", S("@diff_hunk_bg"))]);
+    t("pd_file", &[("foreground", S("@syn_function")), ("weight", I(700))]);
+    t("pd_error", &[("foreground", S("@error"))]);
+    t("pd_warning", &[("foreground", S("@warning"))]);
+    t("pd_info", &[("foreground", S("@link"))]);
+    t("pd_success", &[("foreground", S("@success"))]);
+    t("pd_link", &[("foreground", S("@link")), ("underline", I(pango_ffi::PANGO_UNDERLINE_SINGLE))]);
     t(
-        c"pd_h1",
-        &[
-            (c"weight", I(700)),
-            (c"scale", D(FONT_SCALE_H1)),
-            (c"pixels-above-lines", I(8)),
-            (c"pixels-below-lines", I(4)),
-        ],
+        "pd_h1",
+        &[("weight", I(700)), ("scale", D(FONT_SCALE_H1)), ("pixels-above-lines", I(8)), ("pixels-below-lines", I(4))],
     );
     t(
-        c"pd_h2",
-        &[
-            (c"weight", I(700)),
-            (c"scale", D(FONT_SCALE_H2)),
-            (c"pixels-above-lines", I(6)),
-            (c"pixels-below-lines", I(3)),
-        ],
+        "pd_h2",
+        &[("weight", I(700)), ("scale", D(FONT_SCALE_H2)), ("pixels-above-lines", I(6)), ("pixels-below-lines", I(3))],
     );
     t(
-        c"pd_h3",
-        &[
-            (c"weight", I(700)),
-            (c"scale", D(FONT_SCALE_H3)),
-            (c"pixels-above-lines", I(4)),
-            (c"pixels-below-lines", I(2)),
-        ],
+        "pd_h3",
+        &[("weight", I(700)), ("scale", D(FONT_SCALE_H3)), ("pixels-above-lines", I(4)), ("pixels-below-lines", I(2))],
     );
     // Outline levels: no look, read by the tagbar (preview_tagbar.rs)
-    for name in STYLE_TAGS[STYLE_OUTLINE1..=STYLE_OUTLINE6].iter().flatten() {
+    for name in STYLE_TAGS[PreviewStyle::Outline1 as usize..=PreviewStyle::Outline6 as usize].iter().flatten() {
         t(name, &[]);
     }
-    t(c"pd_code", &[(c"family", S(c"@font_code")), (c"paragraph-background", S(c"@bg_block"))]);
-    t(c"pd_mono", &[(c"family", S(c"@font_code"))]);
+    t("pd_code", &[("family", S("@font_code")), ("paragraph-background", S("@bg_block"))]);
+    t("pd_mono", &[("family", S("@font_code"))]);
     // Indents in addition to the view's own left margin (text padding)
-    t(c"pd_indent", &[(c"left-margin", I(PREVIEW_TEXT_PADDING_X + 56))]);
-    t(c"pd_indent2", &[(c"left-margin", I(PREVIEW_TEXT_PADDING_X + 112))]);
-    t(c"pd_indent3", &[(c"left-margin", I(PREVIEW_TEXT_PADDING_X + 168))]);
-    t(c"pd_sup", &[(c"rise", I(4 * pango_ffi::PANGO_SCALE)), (c"scale", D(0.75))]);
-    t(c"pd_sub", &[(c"rise", I(-2 * pango_ffi::PANGO_SCALE)), (c"scale", D(0.75))]);
-    let table = t(c"pd_table", &[(c"family", S(c"@font_code"))]);
+    t("pd_indent", &[("left-margin", I(PREVIEW_TEXT_PADDING_X + 56))]);
+    t("pd_indent2", &[("left-margin", I(PREVIEW_TEXT_PADDING_X + 112))]);
+    t("pd_indent3", &[("left-margin", I(PREVIEW_TEXT_PADDING_X + 168))]);
+    t("pd_sup", &[("rise", I(4 * pango_ffi::PANGO_SCALE)), ("scale", D(0.75))]);
+    t("pd_sub", &[("rise", I(-2 * pango_ffi::PANGO_SCALE)), ("scale", D(0.75))]);
+    let table = t("pd_table", &[("family", S("@font_code"))]);
     table.set_wrap_mode(gtk4::WrapMode::None);
 }
 
-fn palette_value(role: c_int) -> u32 {
-    color_parse(palette_color(role).to_bytes()).unwrap_or(0)
+fn palette_value(role: i32) -> u32 {
+    color_parse(palette_color(role).as_bytes()).unwrap_or(0)
 }
 
 /// A tag made with properties set as they are (no palette roles: a
@@ -186,34 +162,34 @@ fn plain_tag(buffer: &gtk4::TextBuffer, name: &str) -> gtk4::TextTag {
 /// Tag of a span with an argument (fonts, document colours, paragraph
 /// layout), None when the argument is malformed. Colours depend on the
 /// theme: the view's background is part of their tag name.
-fn arg_tag(buffer: &gtk4::TextBuffer, style: c_int, arg: &[u8]) -> Option<gtk4::TextTag> {
+fn arg_tag(buffer: &gtk4::TextBuffer, style: PreviewStyle, arg: &[u8]) -> Option<gtk4::TextTag> {
     let prefix = match style {
-        STYLE_FONT => "pd_font",
-        STYLE_FAMILY => "pd_family",
-        STYLE_SCALE => "pd_scale",
-        STYLE_COLOR => "pd_color",
-        STYLE_HIGHLIGHT => "pd_highlight",
-        STYLE_PARAGRAPH => "pd_para",
+        PreviewStyle::Font => "pd_font",
+        PreviewStyle::Family => "pd_family",
+        PreviewStyle::Scale => "pd_scale",
+        PreviewStyle::Color => "pd_color",
+        PreviewStyle::Highlight => "pd_highlight",
+        PreviewStyle::Paragraph => "pd_para",
         _ => return None,
     };
     let text = String::from_utf8_lossy(arg);
     let bg = palette_color(PAL_BG_VIEW);
-    let name = format!("{prefix}:{text}:{}", bg.to_str().unwrap_or_default());
+    let name = format!("{prefix}:{text}:{}", bg.as_str());
     if let Some(tag) = buffer.tag_table().lookup(&name) {
         return Some(tag);
     }
     match style {
-        STYLE_FONT => {
+        PreviewStyle::Font => {
             let tag = plain_tag(buffer, &name);
             tag.set_font(Some(&text));
             Some(tag)
         }
-        STYLE_FAMILY => {
+        PreviewStyle::Family => {
             let tag = plain_tag(buffer, &name);
             tag.set_family(Some(&text));
             Some(tag)
         }
-        STYLE_SCALE => {
+        PreviewStyle::Scale => {
             let scale = crate::glib::ascii_strtod(arg).0;
             (scale > 0.2 && scale < 10.0).then(|| {
                 let tag = plain_tag(buffer, &name);
@@ -221,13 +197,13 @@ fn arg_tag(buffer: &gtk4::TextBuffer, style: c_int, arg: &[u8]) -> Option<gtk4::
                 tag
             })
         }
-        STYLE_COLOR => color_parse(arg).map(|rgb| {
+        PreviewStyle::Color => color_parse(arg).map(|rgb| {
             let shown = color_readable(rgb, palette_value(PAL_BG_VIEW), palette_value(PAL_FG_TEXT));
             let tag = plain_tag(buffer, &name);
             tag.set_foreground(Some(&color_format(shown)));
             tag
         }),
-        STYLE_HIGHLIGHT => color_parse(arg).map(|rgb| {
+        PreviewStyle::Highlight => color_parse(arg).map(|rgb| {
             // The theme's text or background colour, whichever stands out
             let fg = palette_value(PAL_FG_TEXT);
             let bgv = palette_value(PAL_BG_VIEW);
@@ -305,14 +281,14 @@ fn add_font_file(map: &gtk4::pango::FontMap, path: &[u8]) -> bool {
 }
 
 /// Decode an image scaled down to max_width (None if it cannot be decoded)
-fn decode_image(data: &gtk4::glib::Bytes, max_width: c_int) -> Option<gdk::Texture> {
+fn decode_image(data: &gtk4::glib::Bytes, max_width: i32) -> Option<gdk::Texture> {
     pixbuf_from_bytes(data, max_width).map(|pix| texture_new_for_pixbuf(&pix))
 }
 
 /// Texture of an image drawn as pixels (PreviewImage.width > 0), scaled
 /// down to max_width when wider: no decoding, the pixels are GTK's own
 /// format
-fn pixels_texture(image: &PreviewImage, max_width: c_int) -> Option<gdk::Texture> {
+fn pixels_texture(image: &PreviewImage, max_width: i32) -> Option<gdk::Texture> {
     if max_width <= 0 || image.width <= max_width {
         return Some(
             gdk::MemoryTexture::new(image.width, image.height, GDK_MEMORY_DEFAULT, &image.data, image.stride as usize)
@@ -320,7 +296,7 @@ fn pixels_texture(image: &PreviewImage, max_width: c_int) -> Option<gdk::Texture
         );
     }
     let w = max_width;
-    let h = 1.max((image.height as f64 * w as f64 / image.width as f64 + 0.5) as c_int);
+    let h = 1.max((image.height as f64 * w as f64 / image.width as f64 + 0.5) as i32);
     let src = cairo::ImageSurface::create_for_data(
         image.data.to_vec(),
         cairo::Format::ARgb32,
@@ -346,7 +322,7 @@ fn pixels_texture(image: &PreviewImage, max_width: c_int) -> Option<gdk::Texture
 
 /// Insert the document; images are never wider than max_image_width (0: no
 /// limit)
-fn insert_doc(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, max_image_width: c_int) {
+fn insert_doc(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, max_image_width: i32) {
     ensure_tags(buffer);
     let mut end = buffer.end_iter();
     let base = end.offset();
@@ -359,9 +335,8 @@ fn insert_doc(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, max_image_width: c_in
             if let Some(tag) = arg_tag(buffer, span.style, arg) {
                 buffer.apply_tag(&tag, &a, &b);
             }
-        } else if let Some(Some(name)) = STYLE_TAGS.get(span.style as u32 as usize) {
-            // A style past the table: none (the C read past its end)
-            buffer.apply_tag_by_name(name.to_str().unwrap_or_default(), &a, &b);
+        } else if let Some(name) = STYLE_TAGS[span.style as usize] {
+            buffer.apply_tag_by_name(name, &a, &b);
         }
     }
 
@@ -414,27 +389,27 @@ pub fn preview_doc_keep_top(view: &gtk4::TextView, path: Option<&[u8]>) {
 struct KeptTop {
     /// The slides shown
     path: Vec<u8>,
-    offset: c_int,
+    offset: i32,
 }
 
 const KEPT_TOP_KEY: &str = "kept-top";
 
 /// Keep offset on buffer for the next preview_doc_show() of the slides of path
-pub fn preview_doc_set_kept_top(buffer: &gtk4::TextBuffer, path: &[u8], offset: c_int) {
+pub fn preview_doc_set_kept_top(buffer: &gtk4::TextBuffer, path: &[u8], offset: i32) {
     set_rust_data(buffer, KEPT_TOP_KEY, Rc::new(KeptTop { path: path.to_vec(), offset }));
 }
 
 /// What preview_doc_keep_top() keeps on buffer (None: nothing)
-pub fn preview_doc_kept_top(buffer: &gtk4::TextBuffer) -> Option<(Vec<u8>, c_int)> {
+pub fn preview_doc_kept_top(buffer: &gtk4::TextBuffer) -> Option<(Vec<u8>, i32)> {
     rust_data::<_, KeptTop>(buffer, KEPT_TOP_KEY).map(|k| (k.path.clone(), k.offset))
 }
 
-/// Offset kept by preview_doc_keep_top() for the slides of path, or -1
+/// Offset kept by preview_doc_keep_top() for the slides of path, if any
 /// (forgotten)
-fn take_kept_top(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, path: Option<&[u8]>) -> c_int {
+fn take_kept_top(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, path: Option<&[u8]>) -> Option<i32> {
     take_rust_data::<_, KeptTop>(buffer, KEPT_TOP_KEY)
         .filter(|k| doc.paged && Some(k.path.as_slice()) == path)
-        .map_or(-1, |k| k.offset)
+        .map(|k| k.offset)
 }
 
 /// Show doc in view: path is the previewed file (relative links and
@@ -444,10 +419,10 @@ pub fn preview_doc_show(view: &gtk4::TextView, doc: &PreviewDoc, path: Option<&[
     let kept_top = take_kept_top(&buffer, doc, path);
     set_data_ptr(&buffer, c"minimap_paged", if doc.paged { 1 as *mut c_void } else { std::ptr::null_mut() });
     view_text_padding(view);
-    if doc.format == PREVIEW_DOC_HTML || doc.format == PREVIEW_DOC_MARKDOWN {
+    if doc.format == DocFormat::Html || doc.format == DocFormat::Markdown {
         view_monospace(view, false);
         view.set_wrap_mode(gtk4::WrapMode::WordChar);
-        if doc.format == PREVIEW_DOC_HTML {
+        if doc.format == DocFormat::Html {
             ensure_html_tags(&buffer);
             render_html_to_buffer(&buffer, Some(view), doc.text.as_bytes(), path, false, name, size);
         } else {
@@ -463,11 +438,11 @@ pub fn preview_doc_show(view: &gtk4::TextView, doc: &PreviewDoc, path: Option<&[
     // Images fit in the view as it is now (slides, document pictures), times
     // the zoom of the slides
     let avail = view.width() - 2 * PREVIEW_TEXT_PADDING_X - TEXT_SCROLLBAR_CLEARANCE;
-    insert_doc(&buffer, doc, if avail >= 160 { (avail as f64 * doc.image_zoom) as c_int } else { 0 });
+    insert_doc(&buffer, doc, if avail >= 160 { (avail as f64 * doc.image_zoom) as i32 } else { 0 });
     if doc.scroll_to_end {
         buffer.place_cursor(&buffer.end_iter());
         view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 1.0);
-    } else if kept_top >= 0 {
+    } else if let Some(kept_top) = kept_top {
         // The slides drawn at another zoom: the slide that was at the top
         buffer.place_cursor(&buffer.iter_at_offset(kept_top));
         view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.0);

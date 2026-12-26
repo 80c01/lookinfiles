@@ -1,10 +1,14 @@
 //! settings_store: settings.ini.
 
 use crate::support::{tmp_dir, Suite};
+use lookin::core::countdown::TimerExpiry;
+use lookin::core::settings_store::EditorKeys;
+use lookin::core::settings_store::PanelRule;
+use lookin::core::settings_store::PlaceRule;
+use lookin::core::settings_store::SshChoice;
 use lookin::core::settings_store::{
     load as load_into, settings_editor_name, settings_editor_parse, settings_store_save, Settings,
 };
-use std::ffi::c_int;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -21,17 +25,12 @@ pub const SUITE: Suite = Suite {
 
 // The enums of core/settings_store.rs
 // SettingsEditor
-use lookin::core::settings_store::{SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM};
 // SettingsPanel
-use lookin::core::settings_store::{SETTINGS_PANEL_HIDE, SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW};
 // SettingsPlace
-use lookin::core::settings_store::{SETTINGS_PLACE_BESIDE, SETTINGS_PLACE_KEEP};
 // SettingsSsh
-use lookin::core::settings_store::{SETTINGS_SSH_AUTO, SETTINGS_SSH_OPENSSH};
 // SettingsExpiry
-use lookin::core::settings_store::{SETTINGS_EXPIRY_COUNT_ON, SETTINGS_EXPIRY_RESTART};
 
-fn parse(name: Option<&str>, e: &mut c_int) -> bool {
+fn parse(name: Option<&str>, e: &mut EditorKeys) -> bool {
     match name.and_then(|n| settings_editor_parse(n.as_bytes())) {
         Some(i) => {
             *e = i;
@@ -42,16 +41,16 @@ fn parse(name: Option<&str>, e: &mut c_int) -> bool {
 }
 
 fn editor_names() {
-    let mut e = SETTINGS_EDITOR_NOTEPAD;
+    let mut e = EditorKeys::Notepad;
     assert!(parse(Some("Vim"), &mut e));
-    assert_eq!(e, SETTINGS_EDITOR_VIM);
+    assert_eq!(e, EditorKeys::Vim);
     assert!(parse(Some("emacs"), &mut e));
-    assert_eq!(e, SETTINGS_EDITOR_EMACS);
+    assert_eq!(e, EditorKeys::Emacs);
     assert!(!parse(Some("nano"), &mut e));
     assert!(!parse(None, &mut e));
-    assert_eq!(e, SETTINGS_EDITOR_EMACS); // unchanged
-    assert_eq!(settings_editor_name(SETTINGS_EDITOR_NOTEPAD), c"notepad");
-    assert_eq!(settings_editor_name(SETTINGS_EDITOR_VIM), c"vim");
+    assert_eq!(e, EditorKeys::Emacs); // unchanged
+    assert_eq!(settings_editor_name(EditorKeys::Notepad), "notepad");
+    assert_eq!(settings_editor_name(EditorKeys::Vim), "vim");
 }
 
 fn load(path: &Path, s: &mut Settings) -> bool {
@@ -71,30 +70,30 @@ fn missing_file() {
     let mut s = defaults();
     s.width = 1;
     assert!(!load(Path::new("/nonexistent/settings.ini"), &mut s));
-    assert_eq!(s.editor, SETTINGS_EDITOR_NOTEPAD);
-    assert!(s.line_numbers == 0);
-    assert!(s.wrap == 0);
-    assert!(s.tagbar == 0);
-    assert!(s.preview_tagbar == 0);
-    assert!(s.minimap != 0);
-    assert!(s.update_preview != 0);
-    assert!(s.task_save_first != 0);
-    assert!(s.latex_on_save != 0);
-    assert_eq!(s.auto_terminal, SETTINGS_PANEL_KEEP);
-    assert_eq!(s.auto_preview, SETTINGS_PANEL_KEEP);
-    assert_eq!(s.auto_tagbar, SETTINGS_PANEL_KEEP);
-    assert_eq!(s.auto_terminal_place, SETTINGS_PLACE_KEEP);
+    assert_eq!(s.editor, EditorKeys::Notepad);
+    assert!(!s.line_numbers);
+    assert!(!s.wrap);
+    assert!(!s.tagbar);
+    assert!(!s.preview_tagbar);
+    assert!(s.minimap);
+    assert!(s.update_preview);
+    assert!(s.task_save_first);
+    assert!(s.latex_on_save);
+    assert_eq!(s.auto_terminal, PanelRule::Keep);
+    assert_eq!(s.auto_preview, PanelRule::Keep);
+    assert_eq!(s.auto_tagbar, PanelRule::Keep);
+    assert_eq!(s.auto_terminal_place, PlaceRule::Keep);
     assert_eq!(s.color_column, 81);
     assert_eq!(s.timer_minutes, 60);
-    assert_eq!(s.timer_expiry, SETTINGS_EXPIRY_RESTART);
-    assert_eq!(s.ssh, SETTINGS_SSH_AUTO);
+    assert_eq!(s.timer_expiry, TimerExpiry::Restart);
+    assert_eq!(s.ssh, SshChoice::Auto);
     assert_eq!(s.solitaire_deal, 0);
     assert_eq!(s.tarot_players, 4);
-    assert!(s.clock_shown != 0);
-    assert!(s.clock_12h == 0);
-    assert!(s.clock_seconds == 0);
-    assert!(s.timers_shown != 0);
-    assert!(s.welcome == 0);
+    assert!(s.clock_shown);
+    assert!(!s.clock_12h);
+    assert!(!s.clock_seconds);
+    assert!(s.timers_shown);
+    assert!(!s.welcome);
     assert_eq!(s.width, 1000);
     assert_eq!(s.height, 600);
 }
@@ -108,32 +107,32 @@ fn save_load() {
     std::fs::write(&path, "[Other]\nkey=value\n").unwrap();
 
     let mut s = defaults();
-    s.editor = SETTINGS_EDITOR_VIM;
-    s.line_numbers = 1;
-    s.wrap = 1;
-    s.tagbar = 1;
-    s.preview_tagbar = 1;
-    s.minimap = 0;
-    s.update_preview = 0;
-    s.task_save_first = 0;
-    s.latex_on_save = 0;
-    s.auto_terminal = SETTINGS_PANEL_SHOW;
-    s.auto_preview = SETTINGS_PANEL_HIDE;
-    s.auto_tagbar = SETTINGS_PANEL_HIDE;
-    s.auto_terminal_place = SETTINGS_PLACE_BESIDE;
+    s.editor = EditorKeys::Vim;
+    s.line_numbers = true;
+    s.wrap = true;
+    s.tagbar = true;
+    s.preview_tagbar = true;
+    s.minimap = false;
+    s.update_preview = false;
+    s.task_save_first = false;
+    s.latex_on_save = false;
+    s.auto_terminal = PanelRule::Show;
+    s.auto_preview = PanelRule::Hide;
+    s.auto_tagbar = PanelRule::Hide;
+    s.auto_terminal_place = PlaceRule::Beside;
     s.color_column = 81;
     s.timer_minutes = 0;
-    s.timer_expiry = SETTINGS_EXPIRY_COUNT_ON;
-    s.ssh = SETTINGS_SSH_OPENSSH;
+    s.timer_expiry = TimerExpiry::CountOn;
+    s.ssh = SshChoice::Openssh;
     s.solitaire_deal = 2;
     s.tarot_players = 5;
-    s.clock_shown = 0;
-    s.clock_12h = 1;
-    s.clock_seconds = 1;
-    s.timers_shown = 0;
+    s.clock_shown = false;
+    s.clock_12h = true;
+    s.clock_seconds = true;
+    s.timers_shown = false;
     s.width = 1920;
     s.height = 1080;
-    s.welcome = 1;
+    s.welcome = true;
     assert!(save(&path, &s));
     let written = std::fs::read_to_string(&path).unwrap();
     assert!(written.contains("[Preview]\ntagbar=true"));
@@ -143,30 +142,30 @@ fn save_load() {
 
     let mut r = defaults();
     assert!(load(&path, &mut r));
-    assert_eq!(r.editor, SETTINGS_EDITOR_VIM);
-    assert!(r.line_numbers != 0);
-    assert!(r.wrap != 0);
-    assert!(r.tagbar != 0);
-    assert!(r.preview_tagbar != 0);
-    assert!(r.minimap == 0);
-    assert!(r.update_preview == 0);
-    assert!(r.task_save_first == 0);
-    assert!(r.latex_on_save == 0);
-    assert_eq!(r.auto_terminal, SETTINGS_PANEL_SHOW);
-    assert_eq!(r.auto_preview, SETTINGS_PANEL_HIDE);
-    assert_eq!(r.auto_tagbar, SETTINGS_PANEL_HIDE);
-    assert_eq!(r.auto_terminal_place, SETTINGS_PLACE_BESIDE);
+    assert_eq!(r.editor, EditorKeys::Vim);
+    assert!(r.line_numbers);
+    assert!(r.wrap);
+    assert!(r.tagbar);
+    assert!(r.preview_tagbar);
+    assert!(!r.minimap);
+    assert!(!r.update_preview);
+    assert!(!r.task_save_first);
+    assert!(!r.latex_on_save);
+    assert_eq!(r.auto_terminal, PanelRule::Show);
+    assert_eq!(r.auto_preview, PanelRule::Hide);
+    assert_eq!(r.auto_tagbar, PanelRule::Hide);
+    assert_eq!(r.auto_terminal_place, PlaceRule::Beside);
     assert_eq!(r.color_column, 81);
     assert_eq!(r.timer_minutes, 0);
-    assert_eq!(r.timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
-    assert_eq!(r.ssh, SETTINGS_SSH_OPENSSH);
+    assert_eq!(r.timer_expiry, TimerExpiry::CountOn);
+    assert_eq!(r.ssh, SshChoice::Openssh);
     assert_eq!(r.solitaire_deal, 2);
     assert_eq!(r.tarot_players, 5);
-    assert!(r.clock_shown == 0);
-    assert!(r.clock_12h != 0);
-    assert!(r.clock_seconds != 0);
-    assert!(r.timers_shown == 0);
-    assert!(r.welcome != 0);
+    assert!(!r.clock_shown);
+    assert!(r.clock_12h);
+    assert!(r.clock_seconds);
+    assert!(!r.timers_shown);
+    assert!(r.welcome);
     assert_eq!(r.width, 1920);
     assert_eq!(r.height, 1080);
 
@@ -174,15 +173,15 @@ fn save_load() {
     assert!(text.contains("key=value"));
 
     // Back to keeping the panels: the keys go away
-    r.auto_terminal = SETTINGS_PANEL_KEEP;
-    r.auto_preview = SETTINGS_PANEL_KEEP;
-    r.auto_tagbar = SETTINGS_PANEL_KEEP;
-    r.auto_terminal_place = SETTINGS_PLACE_KEEP;
+    r.auto_terminal = PanelRule::Keep;
+    r.auto_preview = PanelRule::Keep;
+    r.auto_tagbar = PanelRule::Keep;
+    r.auto_terminal_place = PlaceRule::Keep;
     assert!(save(&path, &r));
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("auto-"));
     assert!(load(&path, &mut r));
-    assert_eq!(r.auto_terminal, SETTINGS_PANEL_KEEP);
+    assert_eq!(r.auto_terminal, PanelRule::Keep);
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&sub);
@@ -200,19 +199,19 @@ fn invalid_values() {
     .unwrap();
     let mut s = defaults();
     assert!(load(&path, &mut s));
-    assert_eq!(s.editor, SETTINGS_EDITOR_NOTEPAD);
-    assert!(s.line_numbers == 0);
-    assert!(s.wrap != 0);
+    assert_eq!(s.editor, EditorKeys::Notepad);
+    assert!(!s.line_numbers);
+    assert!(s.wrap);
     assert_eq!(s.color_column, 81);
     assert_eq!(s.timer_minutes, 60);
-    assert_eq!(s.timer_expiry, SETTINGS_EXPIRY_RESTART);
-    assert_eq!(s.ssh, SETTINGS_SSH_AUTO);
+    assert_eq!(s.timer_expiry, TimerExpiry::Restart);
+    assert_eq!(s.ssh, SshChoice::Auto);
     assert_eq!(s.solitaire_deal, 0);
-    assert!(s.clock_shown != 0);
-    assert!(s.clock_12h == 0);
+    assert!(s.clock_shown);
+    assert!(!s.clock_12h);
     assert_eq!(s.width, 1000);
     assert_eq!(s.height, 600);
-    assert!(s.welcome == 0);
+    assert!(!s.welcome);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&dir);
 }

@@ -8,67 +8,194 @@
 use crate::glib;
 use std::collections::BTreeMap;
 use std::collections::HashSet;
-use std::ffi::{c_int, c_uint};
 
-/// PreviewDocFormat
-pub const PREVIEW_DOC_HTML: c_int = 1;
-pub const PREVIEW_DOC_MARKDOWN: c_int = 2;
+/// How the text of a document is shown
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DocFormat {
+    Text,
+    Html,
+    Markdown,
+}
 
 /// Largest image_zoom (memory: the textures of the zoomed slides)
 pub const PREVIEW_DOC_IMAGE_ZOOM_MAX: f64 = 3.0;
 
 /// PreviewFold.level: everything open unless the document is too long
-pub const PREVIEW_FOLD_AUTO: c_int = 0;
+pub const PREVIEW_FOLD_AUTO: i32 = 0;
 
-// PreviewStyle (the values used in Rust)
-pub const STYLE_PLAIN: c_int = 0;
-pub const STYLE_TITLE: c_int = 1;
-pub const STYLE_DIM: c_int = 2;
-pub const STYLE_SECTION: c_int = 3;
-pub const STYLE_BOLD: c_int = 4;
-pub const STYLE_ITALIC: c_int = 5;
-pub const STYLE_KEY: c_int = 11;
-pub const STYLE_COMMENT: c_int = 15;
-pub const STYLE_ADDED: c_int = 16;
-pub const STYLE_REMOVED: c_int = 17;
-pub const STYLE_HUNK: c_int = 18;
-pub const STYLE_FILE: c_int = 19;
-pub const STYLE_ERROR: c_int = 20;
-pub const STYLE_WARNING: c_int = 21;
-pub const STYLE_INFO: c_int = 22;
-pub const STYLE_SUCCESS: c_int = 23;
-pub const STYLE_INDENT: c_int = 30;
-pub const STYLE_INDENT2: c_int = 31;
-pub const STYLE_INDENT3: c_int = 32;
-pub const STYLE_FONT: c_int = 33;
-pub const STYLE_PARAGRAPH: c_int = 41;
-pub const STYLE_OUTLINE1: c_int = 42;
-const STYLE_COUNT: c_int = 48;
+/// How a span of a preview document looks
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PreviewStyle {
+    #[default]
+    /// No style (never stored as a span)
+    Plain,
+    /// The title of a card: larger, bold
+    Title,
+    /// Secondary text, the labels of fields
+    Dim,
+    /// The title of a section
+    Section,
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    /// The header row of a table
+    Header,
+    /// Every other row of a table: the background of whole lines
+    RowAlt,
+    /// The rules and separators of a table
+    Grid,
+    /// The keys of JSON, the names of fields
+    Key,
+    String,
+    Number,
+    Keyword,
+    Comment,
+    /// A line added by a diff (the background of whole lines)
+    Added,
+    /// A line removed by a diff
+    Removed,
+    /// The header of a hunk of a diff
+    Hunk,
+    /// The names of the files of a diff
+    File,
+    Error,
+    Warning,
+    Info,
+    Success,
+    Link,
+    Heading1,
+    Heading2,
+    Heading3,
+    /// A block of code: monospace, the background of whole lines
+    Code,
+    /// A monospace run in proportional text
+    Mono,
+    /// A paragraph indented by one level (its wrapped lines too)
+    Indent,
+    Indent2,
+    Indent3,
+    /// arg: a Pango font description
+    Font,
+    Superscript,
+    Subscript,
+    /// Monospace lines that never wrap
+    Table,
+    /// arg: the font family of a document
+    Family,
+    /// arg: the scale of the font ("1.500"), 1 for the size of the view
+    Scale,
+    /// arg: a text colour ("#rrggbb"), made readable on the view
+    Color,
+    /// arg: the background colour of a run ("#rrggbb")
+    Highlight,
+    /// arg: a paragraph layout (add_paragraph_span())
+    Paragraph,
+    /// A heading listed in the outline
+    Outline1,
+    Outline2,
+    Outline3,
+    Outline4,
+    Outline5,
+    Outline6,
+}
 
-/// PreviewDocFormat
-const DOC_TEXT: c_int = 0;
+impl PreviewStyle {
+    pub const ALL: [PreviewStyle; 48] = [
+        PreviewStyle::Plain,
+        PreviewStyle::Title,
+        PreviewStyle::Dim,
+        PreviewStyle::Section,
+        PreviewStyle::Bold,
+        PreviewStyle::Italic,
+        PreviewStyle::Underline,
+        PreviewStyle::Strike,
+        PreviewStyle::Header,
+        PreviewStyle::RowAlt,
+        PreviewStyle::Grid,
+        PreviewStyle::Key,
+        PreviewStyle::String,
+        PreviewStyle::Number,
+        PreviewStyle::Keyword,
+        PreviewStyle::Comment,
+        PreviewStyle::Added,
+        PreviewStyle::Removed,
+        PreviewStyle::Hunk,
+        PreviewStyle::File,
+        PreviewStyle::Error,
+        PreviewStyle::Warning,
+        PreviewStyle::Info,
+        PreviewStyle::Success,
+        PreviewStyle::Link,
+        PreviewStyle::Heading1,
+        PreviewStyle::Heading2,
+        PreviewStyle::Heading3,
+        PreviewStyle::Code,
+        PreviewStyle::Mono,
+        PreviewStyle::Indent,
+        PreviewStyle::Indent2,
+        PreviewStyle::Indent3,
+        PreviewStyle::Font,
+        PreviewStyle::Superscript,
+        PreviewStyle::Subscript,
+        PreviewStyle::Table,
+        PreviewStyle::Family,
+        PreviewStyle::Scale,
+        PreviewStyle::Color,
+        PreviewStyle::Highlight,
+        PreviewStyle::Paragraph,
+        PreviewStyle::Outline1,
+        PreviewStyle::Outline2,
+        PreviewStyle::Outline3,
+        PreviewStyle::Outline4,
+        PreviewStyle::Outline5,
+        PreviewStyle::Outline6,
+    ];
+
+    /// The style of a heading of the outline (level: 1 to 6, clamped)
+    pub fn outline(level: i32) -> PreviewStyle {
+        Self::ALL[PreviewStyle::Outline1 as usize + level.clamp(1, 6) as usize - 1]
+    }
+}
+
 /// PREVIEW_DOC_LABEL_WIDTH
-const LABEL_WIDTH: c_int = 14;
+const LABEL_WIDTH: i32 = 14;
 /// PREVIEW_DOC_IMAGE_CHAR
 const IMAGE_CHAR: &[u8] = "\u{fffc}".as_bytes();
 /// PREVIEW_FOLD_AUTO, PREVIEW_FOLD_OPEN
-pub const FOLD_AUTO: c_int = 0;
-pub const FOLD_OPEN: c_int = c_int::MAX;
+pub const FOLD_AUTO: i32 = 0;
+pub const FOLD_OPEN: i32 = i32::MAX;
 
 /// PREVIEW_FOLD_MARK_OPEN, PREVIEW_FOLD_MARK_CLOSED
 pub const FOLD_MARK_OPEN: &str = "\u{25be}";
 pub const FOLD_MARK_CLOSED: &str = "\u{25b8}";
 
-/// PreviewAlign: LEFT .. JUSTIFY
-const ALIGN_JUSTIFY: c_int = 3;
+/// The alignment of a paragraph
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+impl Align {
+    pub const ALL: [Align; 4] = [Align::Left, Align::Center, Align::Right, Align::Justify];
+
+    /// The alignment written as i, None when there is none
+    fn from_index(i: i32) -> Option<Align> {
+        usize::try_from(i).ok().and_then(|i| Self::ALL.get(i)).copied()
+    }
+}
 
 /// A style on the characters start..end; arg: its argument (a font, a
 /// colour, a paragraph layout) for the styles that take one
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewSpan {
-    pub start: c_int,
-    pub end: c_int,
-    pub style: c_int,
+    pub start: i32,
+    pub end: i32,
+    pub style: PreviewStyle,
     pub arg: Option<Vec<u8>>,
 }
 
@@ -76,19 +203,19 @@ pub struct PreviewSpan {
 /// JPEG...: width 0) or pixels (premultiplied ARGB32, stride bytes a row)
 #[derive(Clone, Debug)]
 pub struct PreviewImage {
-    pub offset: c_int,
+    pub offset: i32,
     pub data: gtk4::glib::Bytes,
-    pub max_width: c_int,
-    pub width: c_int,
-    pub height: c_int,
-    pub stride: c_int,
+    pub max_width: i32,
+    pub width: i32,
+    pub height: i32,
+    pub stride: i32,
 }
 
 /// A block that folds: the characters start..end, its id
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewFoldPoint {
-    pub start: c_int,
-    pub end: c_int,
+    pub start: i32,
+    pub end: i32,
     pub id: Option<Vec<u8>>,
     pub folded: bool,
 }
@@ -96,26 +223,26 @@ pub struct PreviewFoldPoint {
 /// The path of the value from a character on ("$.servers[2].host")
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewPathPoint {
-    pub start: c_int,
+    pub start: i32,
     pub path: Vec<u8>,
 }
 
-/// A paragraph layout (PreviewAlign, margins and spacing in pixels)
+/// A paragraph layout (alignment, margins and spacing in pixels)
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PreviewParagraph {
-    pub align: c_int,
-    pub left: c_int,
-    pub right: c_int,
-    pub indent: c_int,
-    pub above: c_int,
-    pub below: c_int,
+    pub align: Align,
+    pub left: i32,
+    pub right: i32,
+    pub indent: i32,
+    pub above: i32,
+    pub below: i32,
 }
 
 /// The blocks folded at a level, those toggled by hand (by id) the other
 /// way
 #[derive(Clone, Debug, Default)]
 pub struct PreviewFold {
-    pub level: c_int,
+    pub level: i32,
     toggled: HashSet<Vec<u8>>,
 }
 
@@ -123,11 +250,11 @@ pub struct PreviewFold {
 /// start..end, its name
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewColumn {
-    pub start: c_int,
-    pub end: c_int,
+    pub start: i32,
+    pub end: i32,
     pub name: Vec<u8>,
     /// Its cell in the row that names the columns, below a header of letters
-    pub label: Option<(c_int, c_int)>,
+    pub label: Option<(i32, i32)>,
     /// The table it is in (a sheet), and its index there
     pub sheet: u32,
     pub column: u32,
@@ -135,7 +262,7 @@ pub struct PreviewColumn {
 
 impl PreviewColumn {
     /// Whether the character at offset is in its header or its name
-    pub fn holds(&self, offset: c_int) -> bool {
+    pub fn holds(&self, offset: i32) -> bool {
         (self.start..self.end).contains(&offset) || self.label.is_some_and(|(a, b)| (a..b).contains(&offset))
     }
 }
@@ -161,29 +288,29 @@ pub struct TableView {
 /// A styled document
 #[derive(Clone, Debug)]
 pub struct PreviewDoc {
-    /// DOC_TEXT, PREVIEW_DOC_HTML (text is its source), PREVIEW_DOC_MARKDOWN
-    pub format: c_int,
+    /// DocFormat::Text, DocFormat::Html (text is its source), DocFormat::Markdown
+    pub format: DocFormat,
     /// Valid UTF-8
     pub text: String,
     /// Characters in text (offsets of spans, images, folds, paths)
-    pub n_chars: c_int,
+    pub n_chars: i32,
     pub spans: Vec<PreviewSpan>,
     pub images: Vec<PreviewImage>,
     pub monospace: bool,
     pub wrap: bool,
     /// Width of the labels of its fields
-    pub label_width: c_int,
+    pub label_width: i32,
     /// Shown from its end (logs)
     pub scroll_to_end: bool,
     /// Font files the viewer loads to show its samples
     pub font_files: Vec<Vec<u8>>,
     /// Pages it has (PgUp / PgDn), 0 for none
-    pub pages: c_uint,
+    pub pages: u32,
     /// A document of pages (slides), each its own picture
     pub paged: bool,
     /// Pages drawn of parts
-    pub parts_drawn: c_uint,
-    pub parts: c_uint,
+    pub parts_drawn: u32,
+    pub parts: u32,
     /// The zoom the pictures were drawn at
     pub image_zoom: f64,
     pub folds: Vec<PreviewFoldPoint>,
@@ -198,12 +325,6 @@ pub struct PreviewDoc {
     pub all_sheets: Vec<u8>,
 }
 
-/// style >= PREVIEW_STYLE_COUNT: the enum is unsigned in C (no negative
-/// value), so a negative style is out of range too
-fn out_of_range(style: c_int) -> bool {
-    style as c_uint >= STYLE_COUNT as c_uint
-}
-
 impl Default for PreviewDoc {
     fn default() -> Self {
         Self::new()
@@ -213,7 +334,7 @@ impl Default for PreviewDoc {
 impl PreviewDoc {
     pub fn new() -> Self {
         PreviewDoc {
-            format: DOC_TEXT,
+            format: DocFormat::Text,
             text: String::new(),
             n_chars: 0,
             spans: Vec::new(),
@@ -237,13 +358,13 @@ impl PreviewDoc {
         }
     }
 
-    /// A document of a format given by its source (PREVIEW_DOC_HTML...),
+    /// A document of a format given by its source (DocFormat::Html...),
     /// up to a NUL byte
-    pub fn new_source(format: c_int, source: &[u8]) -> Self {
+    pub fn new_source(format: DocFormat, source: &[u8]) -> Self {
         let mut doc = PreviewDoc::new();
         doc.format = format;
         doc.text = String::from_utf8_lossy(glib::until_nul(source)).into_owned();
-        doc.n_chars = doc.text.chars().count() as c_int;
+        doc.n_chars = doc.text.chars().count() as i32;
         doc
     }
 
@@ -258,7 +379,7 @@ impl PreviewDoc {
     }
 
     /// Its length in characters: where the next text starts
-    pub fn offset(&self) -> c_int {
+    pub fn offset(&self) -> i32 {
         self.n_chars
     }
 
@@ -275,36 +396,36 @@ impl PreviewDoc {
             }
         };
         self.text.push_str(&valid);
-        self.n_chars = self.n_chars.wrapping_add(valid.chars().count() as c_int);
+        self.n_chars = self.n_chars.wrapping_add(valid.chars().count() as i32);
     }
 
     /// Appends bytes in a style
-    pub fn append_styled(&mut self, style: c_int, text: &[u8]) {
+    pub fn append_styled(&mut self, style: PreviewStyle, text: &[u8]) {
         let start = self.n_chars;
         self.append(text);
         self.add_span(start, self.n_chars, style);
     }
 
-    /// A style on the characters start..end (nothing for STYLE_PLAIN)
-    pub fn add_span(&mut self, start: c_int, end: c_int, style: c_int) {
-        if style == STYLE_PLAIN || out_of_range(style) || end <= start {
+    /// A style on the characters start..end (nothing for PreviewStyle::Plain)
+    pub fn add_span(&mut self, start: i32, end: i32, style: PreviewStyle) {
+        if style == PreviewStyle::Plain || end <= start {
             return;
         }
         self.spans.push(PreviewSpan { start, end, style, arg: None });
     }
 
     /// A style with an argument on start..end
-    pub fn add_arg_span(&mut self, start: c_int, end: c_int, style: c_int, arg: &[u8]) {
-        if end <= start || style == STYLE_PLAIN || out_of_range(style) {
+    pub fn add_arg_span(&mut self, start: i32, end: i32, style: PreviewStyle, arg: &[u8]) {
+        if end <= start || style == PreviewStyle::Plain {
             return;
         }
         self.spans.push(PreviewSpan { start, end, style, arg: Some(arg.to_vec()) });
     }
 
     /// A paragraph layout on start..end
-    pub fn add_paragraph_span(&mut self, start: c_int, end: c_int, p: &PreviewParagraph) {
-        let arg = format!("{} {} {} {} {} {}", p.align, p.left, p.right, p.indent, p.above, p.below);
-        self.add_arg_span(start, end, STYLE_PARAGRAPH, arg.as_bytes());
+    pub fn add_paragraph_span(&mut self, start: i32, end: i32, p: &PreviewParagraph) {
+        let arg = format!("{} {} {} {} {} {}", p.align as i32, p.left, p.right, p.indent, p.above, p.below);
+        self.add_arg_span(start, end, PreviewStyle::Paragraph, arg.as_bytes());
     }
 
     /// Appends another document: its text, spans, pictures, font files,
@@ -337,7 +458,7 @@ impl PreviewDoc {
     }
 
     /// A fold point on the characters start..end
-    pub fn add_fold(&mut self, start: c_int, end: c_int, id: Option<&[u8]>, folded: bool) {
+    pub fn add_fold(&mut self, start: i32, end: i32, id: Option<&[u8]>, folded: bool) {
         self.folds.push(PreviewFoldPoint { start, end, id: id.map(<[u8]>::to_vec), folded });
     }
 
@@ -347,7 +468,7 @@ impl PreviewDoc {
     }
 
     /// The innermost fold point around a character offset
-    pub fn fold_at(&self, offset: c_int) -> Option<&PreviewFoldPoint> {
+    pub fn fold_at(&self, offset: i32) -> Option<&PreviewFoldPoint> {
         let mut best: Option<&PreviewFoldPoint> = None;
         for point in &self.folds {
             if offset >= point.start && offset <= point.end && best.is_none_or(|b| point.start > b.start) {
@@ -363,12 +484,12 @@ impl PreviewDoc {
     }
 
     /// The path of the value from a character offset on
-    pub fn add_path(&mut self, start: c_int, path: &[u8]) {
+    pub fn add_path(&mut self, start: i32, path: &[u8]) {
         self.paths.push(PreviewPathPoint { start, path: path.to_vec() });
     }
 
     /// The path of the value at a character offset
-    pub fn path_at(&self, offset: c_int) -> Option<&[u8]> {
+    pub fn path_at(&self, offset: i32) -> Option<&[u8]> {
         // Last point with start <= offset
         let n = self.paths.partition_point(|p| p.start <= offset);
         (n > 0).then(|| self.paths[n - 1].path.as_slice())
@@ -379,8 +500,8 @@ impl PreviewDoc {
         self.monospace
     }
 
-    /// Its format (PREVIEW_DOC_TEXT, PREVIEW_DOC_HTML...)
-    pub fn format(&self) -> c_int {
+    /// Its format (DocFormat::Text, DocFormat::Html...)
+    pub fn format(&self) -> DocFormat {
         self.format
     }
 
@@ -402,7 +523,7 @@ impl PreviewDoc {
 
     /// An image (the bytes of a PNG, a JPEG...) shown at most max_width
     /// pixels wide
-    pub fn add_image(&mut self, data: &gtk4::glib::Bytes, max_width: c_int) {
+    pub fn add_image(&mut self, data: &gtk4::glib::Bytes, max_width: i32) {
         self.images.push(PreviewImage {
             offset: self.n_chars,
             data: data.clone(),
@@ -416,14 +537,7 @@ impl PreviewDoc {
 
     /// Pixels (premultiplied ARGB32, stride bytes a row) shown at most
     /// max_width pixels wide; nothing when the bytes are too few
-    pub fn add_pixels(
-        &mut self,
-        data: &gtk4::glib::Bytes,
-        width: c_int,
-        height: c_int,
-        stride: c_int,
-        max_width: c_int,
-    ) {
+    pub fn add_pixels(&mut self, data: &gtk4::glib::Bytes, width: i32, height: i32, stride: i32, max_width: i32) {
         if width <= 0
             || height <= 0
             || stride < width.wrapping_mul(4)
@@ -444,10 +558,10 @@ impl PreviewDoc {
         if !self.ends_with_newline() {
             self.append(b"\n");
         }
-        self.append_styled(STYLE_TITLE, title);
+        self.append_styled(PreviewStyle::Title, title);
         self.append(b"\n");
         if let Some(s) = subtitle.filter(|s| !s.is_empty()) {
-            self.append_styled(STYLE_DIM, s);
+            self.append_styled(PreviewStyle::Dim, s);
             self.append(b"\n");
         }
         self.append(b"\n");
@@ -463,24 +577,24 @@ impl PreviewDoc {
         if len > 0 && !(len >= 2 && t[len - 2] == b'\n') {
             self.append(b"\n");
         }
-        self.append_styled(STYLE_SECTION, title);
+        self.append_styled(PreviewStyle::Section, title);
         self.append(b"\n");
     }
 
     /// A "label  value" line, the value in a style (nothing for an empty
     /// value)
-    pub fn field_styled(&mut self, label: &[u8], value: &[u8], value_style: c_int) {
+    pub fn field_styled(&mut self, label: &[u8], value: &[u8], value_style: PreviewStyle) {
         if value.is_empty() {
             return;
         }
         let mut padded = label.to_vec();
         let mut i = text_width(label);
-        while i < self.label_width as c_uint {
+        while i < self.label_width as u32 {
             padded.push(b' ');
             i += 1;
         }
         padded.push(b' ');
-        self.append_styled(STYLE_DIM, &padded);
+        self.append_styled(PreviewStyle::Dim, &padded);
         // Continuation lines of a multi-line value line up with the first one
         for (i, line) in value.split(|&c| c == b'\n').enumerate() {
             if i > 0 {
@@ -508,7 +622,7 @@ impl PreviewDoc {
         if !self.ends_with_newline() {
             self.append(b"\n");
         }
-        self.append_styled(STYLE_DIM, text);
+        self.append_styled(PreviewStyle::Dim, text);
         self.append(b"\n");
     }
 }
@@ -517,25 +631,25 @@ impl PreviewDoc {
 /// (add_paragraph_span()); None when malformed
 pub fn paragraph_parse(arg: &[u8]) -> Option<PreviewParagraph> {
     // sscanf("%d %d %d %d %d %d"): each number after optional white space
-    let mut v = [0 as c_int; 6];
+    let mut v = [0 as i32; 6];
     let mut rest = arg;
     for x in v.iter_mut() {
         let (n, used) = glib::strtol(rest);
         if used == 0 {
             return None;
         }
-        *x = n as c_int;
+        *x = n as i32;
         rest = &rest[used..];
     }
     let [align, left, right, indent, above, below] = v;
-    (0..=ALIGN_JUSTIFY).contains(&align).then_some(PreviewParagraph { align, left, right, indent, above, below })
+    Align::from_index(align).map(|align| PreviewParagraph { align, left, right, indent, above, below })
 }
 
 // ---------------------------------------------------------------------------
 // Folding
 
 impl PreviewFold {
-    pub fn new(level: c_int) -> Self {
+    pub fn new(level: i32) -> Self {
         PreviewFold { level, toggled: HashSet::new() }
     }
 
@@ -547,7 +661,7 @@ impl PreviewFold {
     }
 
     /// Folds to level, the blocks toggled by hand forgotten
-    pub fn set_level(&mut self, level: c_int) {
+    pub fn set_level(&mut self, level: i32) {
         self.level = level;
         self.toggled.clear();
     }
@@ -627,7 +741,7 @@ impl TableView {
 
 /// Whether a block (id up to a NUL) of a depth is folded at a level, its
 /// toggle in fold counted
-pub fn fold_is_folded(fold: Option<&PreviewFold>, id: Option<&[u8]>, depth: c_int, level: c_int) -> bool {
+pub fn fold_is_folded(fold: Option<&PreviewFold>, id: Option<&[u8]>, depth: i32, level: i32) -> bool {
     let mut folded = depth > 0 && level != FOLD_AUTO && depth >= level;
     if let (Some(fold), Some(id)) = (fold, id) {
         if fold.toggled.contains(glib::until_nul(id)) {

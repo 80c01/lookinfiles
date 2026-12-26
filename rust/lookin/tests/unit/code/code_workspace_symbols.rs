@@ -148,7 +148,7 @@ fn world_free(w: World) {
     // The tabs editor_open_at opened
     list_remove(&w.app.editors, &w.tab);
     let tabs = w.app.editors.borrow().clone();
-    editor_free_tabs(w.app, tabs, 1);
+    editor_free_tabs(w.app, tabs, true);
     list_set(&w.app.editors, std::slice::from_ref(&w.tab));
     w.win.destroy();
     spin(20);

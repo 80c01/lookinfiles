@@ -10,7 +10,8 @@ use crate::support::{iterate, setenv, wait_until, Suite};
 use gtk4::gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_PREVIEW_STALE};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::preview::preview_doc::{PreviewColumn, PreviewDoc, TableSort};
 use lookin::preview::preview_table::*;
@@ -56,9 +57,9 @@ fn spin() {
 fn setup() -> Fixture {
     STALE.set(0);
     let app: App = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     let view = gtk4::TextView::new();
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(view.buffer().upcast_ref()));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_vexpand(true);

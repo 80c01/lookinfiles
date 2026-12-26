@@ -7,15 +7,15 @@ use crate::support::app::{app_new, keep, label_page, new_tree, spin, viewer_box}
 use crate::support::gui::window;
 use crate::support::{setenv, tmp_dir};
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_free_tabs;
-use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_notebooks::new_notebook as editor_notebook;
 use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
 use lookin::widgets::dialog::window_overlay_new;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -64,8 +64,8 @@ pub fn win() -> gtk4::Window {
 
 /// What setup() makes
 pub struct Panels {
-    pub workspaces: c_int,
-    pub current: c_int,
+    pub workspaces: i32,
+    pub current: i32,
     /// the editor's own panel, with its notebook
     pub dedicated: bool,
     /// the explorer the real workspace lists into (outside the window)
@@ -118,13 +118,13 @@ pub fn setup(p: &Panels) -> App {
     app.base_dir.set(Some(dir().to_str().unwrap().as_bytes()));
     app.num_workspaces.set(p.workspaces);
     app.current_ws.set(p.current);
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.default_editor_mode.set(EditorMode::Notepad);
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     let viewer = viewer_box(app);
     viewer.set_hexpand(true);
     label_page(&crate::support::app::notebook(app), "preview", "Preview");
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     app.buffer.set(Some(&keep(text.buffer())));
     viewer.append(&text);
     bx.append(&viewer);
@@ -164,11 +164,11 @@ pub fn setup(p: &Panels) -> App {
     if p.dedicated {
         app.editor_dedicated.set(true);
         let nb = editor_notebook(app);
-        app.editor_notebook.set(Some(nb.upcast_ref()));
+        app.editor_notebook.set(Some(&nb));
         editor.append(&nb);
     }
-    for e in 0..APP_EVENT_COUNT as c_int {
-        app_events_subscribe(app, e, Some(if e == APP_EVENT_CHROME_CHANGED { on_chrome } else { on_any_event }));
+    for e in AppEvent::ALL {
+        app_events_subscribe(app, e, Some(if e == AppEvent::ChromeChanged { on_chrome } else { on_any_event }));
     }
     for count in [&SHOWS, &SWITCHES, &CHROME, &PERIOD] {
         count.set(0);
@@ -186,7 +186,7 @@ pub fn teardown() {
         listing.cancel();
     }
     let tabs = app.editors.borrow().clone();
-    editor_free_tabs(app, tabs, 1);
+    editor_free_tabs(app, tabs, true);
     app.editors.borrow_mut().clear();
     for ws in &app.workspaces[..2] {
         ws.editors.borrow_mut().clear();

@@ -9,7 +9,7 @@
 use crate::support::md_out::{text_of, Out};
 use crate::support::Suite;
 use lookin::markup::markdown_parse::markdown_parse;
-use std::ffi::c_int;
+use lookin::markup::md_out::MdObjectKind;
 
 pub const SUITE: Suite = Suite {
     name: "markdown_parse",
@@ -20,8 +20,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // MdObjectKind (markup/md_out.rs)
-const MD_OBJECT_CODE: c_int = 3;
-const MD_OBJECT_MATH: c_int = 4;
 
 fn init() {
     crate::support::setenv("LANGUAGE", "C");
@@ -72,12 +70,12 @@ fn fences() {
     check_span(&out, "md_code_label", "Mermaid diagram (source)\n");
     assert_eq!(out.count_spans("md_code_block"), 2);
     assert!(out.text().contains("```\nin\n"));
-    let codes = out.objects().iter().filter(|o| o.kind == MD_OBJECT_CODE).count();
+    let codes = out.objects().iter().filter(|o| o.kind == MdObjectKind::Code).count();
     assert_eq!(codes, 2);
     drop(out);
 
     let out = parse(Some("```math\nx^2\n```\n```KaTeX\n\\frac12\n```\n```mathx\ny\n```\n"));
-    let maths = out.objects().iter().filter(|o| o.kind == MD_OBJECT_MATH).count();
+    let maths = out.objects().iter().filter(|o| o.kind == MdObjectKind::Math).count();
     assert_eq!(maths, 2);
     assert_eq!(out.count_spans("md_code_block"), 1);
     drop(out);

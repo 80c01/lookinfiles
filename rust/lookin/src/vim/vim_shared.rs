@@ -6,51 +6,59 @@
 use super::vim_ex::SearchOffset;
 use super::vim_map::Maps;
 use super::vim_text::Z;
-use crate::glib::Gboolean;
+use crate::vim::vim_host::VimMode;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
+
+/// What a register holds
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegType {
+    #[default]
+    Char,
+    Line,
+    Block,
+}
 
 /// A register: text (None: empty) and type
 #[derive(Clone, Default)]
 pub struct Reg {
     pub text: Option<Z>,
-    pub ty: c_int,
+    pub ty: RegType,
 }
 
 /// The engine's options (:set)
 #[derive(Clone, Copy, Default)]
 pub struct VimOptions {
-    pub ignorecase: Gboolean,
-    pub smartcase: Gboolean,
-    pub hlsearch: Gboolean,
-    pub incsearch: Gboolean,
-    pub wrapscan: Gboolean,
-    pub expandtab: Gboolean,
-    pub autoindent: Gboolean,
-    pub autoread: Gboolean,
-    pub unnamedplus: Gboolean,
-    pub shiftwidth: c_int,
-    pub tabstop: c_int,
-    pub softtabstop: c_int,
-    pub textwidth: c_int,
-    pub fixendofline: Gboolean,
-    pub scrolloff: c_int,  // lines kept above and below the cursor
-    pub timeoutlen: c_int, // ms before a key that may start a mapping is a plain one
+    pub ignorecase: bool,
+    pub smartcase: bool,
+    pub hlsearch: bool,
+    pub incsearch: bool,
+    pub wrapscan: bool,
+    pub expandtab: bool,
+    pub autoindent: bool,
+    pub autoread: bool,
+    pub unnamedplus: bool,
+    pub shiftwidth: i32,
+    pub tabstop: i32,
+    pub softtabstop: i32,
+    pub textwidth: i32,
+    pub fixendofline: bool,
+    pub scrolloff: i32,  // lines kept above and below the cursor
+    pub timeoutlen: i32, // ms before a key that may start a mapping is a plain one
 }
 
 impl VimOptions {
     const DEFAULT: VimOptions = VimOptions {
-        ignorecase: 1,
-        smartcase: 1,
-        hlsearch: 1,
-        incsearch: 1,
-        wrapscan: 1,
-        expandtab: 1,
-        autoindent: 1,
-        autoread: 1,
-        fixendofline: 1,
-        unnamedplus: 1,
+        ignorecase: true,
+        smartcase: true,
+        hlsearch: true,
+        incsearch: true,
+        wrapscan: true,
+        expandtab: true,
+        autoindent: true,
+        autoread: true,
+        fixendofline: true,
+        unnamedplus: true,
         shiftwidth: 4,
         tabstop: 8,
         softtabstop: -1,
@@ -101,9 +109,9 @@ impl Options {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileMark {
     pub path: Vec<u8>,
-    pub line: c_int,
-    pub index: c_int, // in bytes
-    pub owner: u32,   // the engine whose text mark follows it (0: closed)
+    pub line: i32,
+    pub index: i32, // in bytes
+    pub owner: u32, // the engine whose text mark follows it (0: closed)
 }
 
 pub struct VimShared {
@@ -132,12 +140,12 @@ pub struct VimShared {
 
     // Dot repeat
     pub dot: RefCell<Vec<u8>>, // keys without count and register
-    pub dot_count: Cell<c_int>,
+    pub dot_count: Cell<i32>,
     pub dot_reg: Cell<u32>,
     pub dot_visual: Cell<bool>,
-    pub dot_vis_mode: Cell<c_int>,
-    pub dot_vis_lines: Cell<c_int>, // lines - 1
-    pub dot_vis_cols: Cell<c_int>,  // chars (single line) / end column / block width
+    pub dot_vis_mode: Cell<VimMode>,
+    pub dot_vis_lines: Cell<i32>, // lines - 1
+    pub dot_vis_cols: Cell<i32>,  // chars (single line) / end column / block width
 
     // Macros and command lines
     pub rec_reg: Cell<u32>,
@@ -191,7 +199,7 @@ impl VimShared {
             dot_count: Cell::new(0),
             dot_reg: Cell::new(0),
             dot_visual: Cell::new(false),
-            dot_vis_mode: Cell::new(0),
+            dot_vis_mode: Cell::new(VimMode::default()),
             dot_vis_lines: Cell::new(0),
             dot_vis_cols: Cell::new(0),
             rec_reg: Cell::new(0),

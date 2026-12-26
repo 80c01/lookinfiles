@@ -2,12 +2,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::watch_file;
-use crate::glib::{basename, cstring};
+use crate::glib::basename;
 use crate::latex::latex_sync::latex_sync_after_build;
 use crate::preview::preview_state::{
     self, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
@@ -18,7 +18,6 @@ use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib::ffi as gffi;
 use std::cell::RefCell;
-use std::ffi::{c_int, CString};
 
 /// The state of an application (in its Ext, made on first use)
 #[derive(Default)]
@@ -38,42 +37,42 @@ fn is_tex(path: &[u8]) -> bool {
 
 /// The file at path was saved from an editor tab: when it is a .tex file
 /// and compiling on save is on, app->latex_saved_path = path and
-/// APP_EVENT_LATEX_SAVED (task_run compiles it)
+/// AppEvent::LatexSaved (task_run compiles it)
 pub fn latex_build_saved(app: App, path: Option<&[u8]>) {
-    if !path.is_some_and(is_tex) || app.settings.get().latex_on_save == 0 {
+    if !path.is_some_and(is_tex) || !app.settings.get().latex_on_save {
         return;
     }
     app.latex_saved_path.set(path);
-    app_emit(app, APP_EVENT_LATEX_SAVED);
+    app_emit(app, AppEvent::LatexSaved);
 }
 
 /// A compilation made pdf: show it in the preview (reloaded where it was
 /// when shown already), at the place of the editor's cursor
 pub fn latex_build_show_built(app: App, pdf: &[u8]) {
     if preview_state::is_path(app, pdf) {
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app, AppEvent::PreviewStale);
     } else {
         // Shown as a selected file is, so that the reloads of the preview
         // (zoom, m, file changed) are of the PDF
         let name = basename(pdf);
-        preview_state_set_raw(app, 0);
+        preview_state_set_raw(app, false);
         preview_state_set_zoom(app, 1.0);
         app.file_dirty.set(false);
         load_file_content(app, name, pdf);
         preview_state::set_file(app, Some(pdf), Some(name));
         preview_state_set_from_editor(app); // the PDF of an editor tab's document
         watch_file(app, Some(pdf));
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app, AppEvent::StatusChanged);
     }
     latex_sync_after_build(app);
 }
 
 /// The PDF of the main document of the .tex file saved, when it was built
 /// (in a worker)
-fn find_pdf(saved: &CString) -> Option<CString> {
-    let root = task_latex_root(saved.to_bytes())?;
+fn find_pdf(saved: &[u8]) -> Option<Vec<u8>> {
+    let root = task_latex_root(saved)?;
     let pdf = task_latex_output(&root, b".pdf");
-    vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as c_int).then(|| cstring(&pdf))
+    vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as i32).then(|| pdf.clone())
 }
 
 /// The tab of the .tex file at path was selected: show the PDF of its main
@@ -82,7 +81,7 @@ pub fn latex_build_show_pdf(app: App, path: &[u8]) {
     if !is_tex(path) {
         return;
     }
-    let saved = cstring(path);
+    let saved = path.to_vec();
     let ext = &app.ext;
     if let Some(old) = ext.with_mut(|st: &mut LatexBuild| st.finding.take()) {
         old.cancel();
@@ -100,13 +99,13 @@ pub fn latex_build_show_pdf(app: App, path: &[u8]) {
         // Still the selected tab
         let tab = app.last_focused();
         let Some(pdf) = pdf else { return };
-        if !tab.is_some_and(|t| t.path.get().as_deref() == Some(saved.as_bytes())) {
+        if !tab.is_some_and(|t| t.path.get().as_deref() == Some(&saved)) {
             return;
         }
-        if preview_state::is_path(app, pdf.as_bytes()) {
+        if preview_state::is_path(app, &pdf) {
             return;
         }
-        latex_build_show_built(app, pdf.as_bytes());
+        latex_build_show_built(app, &pdf);
     });
 }
 

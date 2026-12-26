@@ -57,8 +57,13 @@ mod t {
     const SSH_OK: c_int = 0;
 
     extern "C" {
-        fn ssh_pki_export_privkey_file(key: Key, passphrase: *const c_char, auth_fn: *const c_void, auth_data: *mut c_void,
-                                       filename: *const c_char) -> c_int;
+        fn ssh_pki_export_privkey_file(
+            key: Key,
+            passphrase: *const c_char,
+            auth_fn: *const c_void,
+            auth_data: *mut c_void,
+            filename: *const c_char,
+        ) -> c_int;
         fn ssh_pki_export_pubkey_file(key: Key, filename: *const c_char) -> c_int;
         fn ssh_pki_generate(kind: c_int, parameter: c_int, pkey: *mut Key) -> c_int;
         fn ssh_key_free(k: Key);
@@ -321,7 +326,10 @@ mod t {
             assert_eq!(ssh_pki_generate(SSH_KEYTYPE_ED25519, 0, &mut k), SSH_OK);
             assert_eq!(ssh_pki_export_privkey_file(k, null(), null(), null_mut(), key_plain.as_ptr()), SSH_OK);
             assert_eq!(ssh_pki_export_pubkey_file(k, key_plain_pub.as_ptr()), SSH_OK);
-            assert_eq!(ssh_pki_export_privkey_file(k, c"my-passphrase".as_ptr(), null(), null_mut(), key_enc.as_ptr()), SSH_OK);
+            assert_eq!(
+                ssh_pki_export_privkey_file(k, c"my-passphrase".as_ptr(), null(), null_mut(), key_enc.as_ptr()),
+                SSH_OK
+            );
             assert_eq!(ssh_pki_export_pubkey_file(k, key_enc_pub.as_ptr()), SSH_OK);
         }
         ssh_link_set_test_options(Some(c""), Some(&kh), false, false);
@@ -359,7 +367,12 @@ mod t {
         let srv = ssh_test_server_start("dave", None);
         ssh_test_server_set_kbdint(&srv, Some("111111"), Some("222222"));
         let t = target(c"dave", srv.port);
-        let mut ask = AskFixture { accept_hostkey: true, secret: Some(c"111111"), secret2: Some(c"222222"), ..Default::default() };
+        let mut ask = AskFixture {
+            accept_hostkey: true,
+            secret: Some(c"111111"),
+            secret2: Some(c"222222"),
+            ..Default::default()
+        };
         let (link, ok, _) = connect_wait(&t, &mut ask);
         assert!(ok);
         assert_eq!(ask.secret_count, 2);
@@ -617,7 +630,8 @@ mod t {
         assert!(ok);
 
         let t2 = t.clone();
-        let r = std::thread::Builder::new().name("spawn".into()).spawn(move || spawn_worker(&t2)).unwrap().join().unwrap();
+        let r =
+            std::thread::Builder::new().name("spawn".into()).spawn(move || spawn_worker(&t2)).unwrap().join().unwrap();
         assert!(r.ok);
         assert_eq!(r.got, 1024 * 1024 + 17);
         assert!(r.same);

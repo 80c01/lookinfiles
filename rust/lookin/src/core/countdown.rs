@@ -4,17 +4,22 @@
 #![forbid(unsafe_code)]
 
 use gtk4::glib::{DateTime, TimeZone};
-use std::ffi::c_int;
 
 pub const SECOND: i64 = 1_000_000;
 const HALF_SECOND: i64 = SECOND / 2;
 const WARNING_SECONDS: i64 = 60;
 const BLINK_SECONDS: i64 = 10;
 
-/// CountdownExpiry
-pub const RESTART: c_int = 0;
-pub const STOP: c_int = 1;
-pub const OVERTIME: c_int = 2;
+/// What a timer does at its end
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimerExpiry {
+    #[default]
+    Restart,
+    /// It stays at 0:00
+    Stop,
+    /// It counts on below 0:00
+    CountOn,
+}
 
 /// A countdown (times in microseconds)
 #[derive(Clone, Copy, Debug, Default)]
@@ -24,7 +29,7 @@ pub struct Countdown {
     pub left: i64,
     pub paused: bool,
     pub cycle: u32,
-    pub expiry: c_int,
+    pub expiry: TimerExpiry,
 }
 
 impl Countdown {
@@ -34,7 +39,7 @@ impl Countdown {
         self.left = self.duration;
         self.paused = false;
         self.cycle = 1;
-        self.expiry = RESTART;
+        self.expiry = TimerExpiry::Restart;
     }
 
     pub fn left(&mut self, now: i64) -> i64 {
@@ -42,10 +47,10 @@ impl Countdown {
             return self.left;
         }
         if now >= self.deadline {
-            if self.expiry == STOP {
+            if self.expiry == TimerExpiry::Stop {
                 return 0;
             }
-            if self.expiry == OVERTIME {
+            if self.expiry == TimerExpiry::CountOn {
                 return self.deadline - now;
             }
             let ended = (now - self.deadline) / self.duration + 1;
@@ -57,26 +62,26 @@ impl Countdown {
         self.deadline - now
     }
 
-    pub fn set_expiry(&mut self, expiry: c_int, now: i64) {
+    pub fn set_expiry(&mut self, expiry: TimerExpiry, now: i64) {
         let at_zero = self.left(now) <= 0;
-        if expiry == RESTART && at_zero {
+        if expiry == TimerExpiry::Restart && at_zero {
             self.deadline = now + self.duration;
             self.left = self.duration;
             self.cycle += (self.cycle < u32::MAX) as u32;
-        } else if expiry == STOP && at_zero {
+        } else if expiry == TimerExpiry::Stop && at_zero {
             self.left = 0; // paused in overtime
         }
         self.expiry = expiry;
     }
 
-    /// Stopped at 0 (STOP)
+    /// Stopped at 0 (TimerExpiry::Stop)
     pub fn expired(&mut self, now: i64) -> bool {
-        self.expiry == STOP && self.left(now) <= 0
+        self.expiry == TimerExpiry::Stop && self.left(now) <= 0
     }
 
-    /// Counting on below 0 (OVERTIME)
+    /// Counting on below 0 (TimerExpiry::CountOn)
     pub fn overtime(&mut self, now: i64) -> bool {
-        self.expiry == OVERTIME && self.left(now) <= 0
+        self.expiry == TimerExpiry::CountOn && self.left(now) <= 0
     }
 
     pub fn pause(&mut self, now: i64) {
@@ -145,7 +150,7 @@ fn strip_meridiem(text: &mut Vec<u8>) -> i32 {
 }
 
 /// A time of day typed by the user, or None
-pub fn parse_time(text: &[u8]) -> Option<(c_int, c_int)> {
+pub fn parse_time(text: &[u8]) -> Option<(i32, i32)> {
     let start = text.iter().position(|&c| !crate::glib::is_space(c)).unwrap_or(text.len());
     let end = text.iter().rposition(|&c| !crate::glib::is_space(c)).map_or(start, |e| e + 1);
     let mut copy = text[start..end.max(start)].to_vec();
@@ -227,7 +232,7 @@ pub fn next_change(left: i64, blink: bool) -> i64 {
 
 /// The next hour:minute in the time zone tz after now (today, tomorrow
 /// or the day after), now plus a day when none is found
-pub fn until(tz: &TimeZone, hour: c_int, minute: c_int, now: i64) -> i64 {
+pub fn until(tz: &TimeZone, hour: i32, minute: i32, now: i64) -> i64 {
     let fallback = now + 24 * 3600 * SECOND;
     let Ok(local) = DateTime::from_unix_utc(now.div_euclid(SECOND)).and_then(|utc| utc.to_timezone(tz)) else {
         return fallback;

@@ -9,8 +9,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
+use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
+use crate::core::view_modes::SidebarView;
 use crate::gettext::tr;
 use crate::git::git_changes::{
     git_changes_cancel, git_changes_new, git_changes_set_root, git_changes_set_written, git_changes_widget, GitChanges,
@@ -75,10 +76,6 @@ struct GitTab {
     repo: GitRepoView,
     stash_tags: GitStashView,
     state: RefCell<State>,
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 /// The Git tab of app (None: no tab)
@@ -192,7 +189,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
 
     // No Git tab in the Bookmarks, Notes or Remote view
     let Some(view) = Some(app.sidebar_view.get()) else { return };
-    if view == SIDEBAR_VIEW_BOOKMARKS || view == SIDEBAR_VIEW_NOTES || view == SIDEBAR_VIEW_REMOTE {
+    if view == SidebarView::Bookmarks || view == SidebarView::Notes || view == SidebarView::Remote {
         g.page.set_visible(false);
         return;
     }
@@ -248,8 +245,8 @@ fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::Modi
 
 /// Initialize the Git tab in the preview panel notebook
 pub fn git_tab_init(app: App) {
-    let Some(notebook) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
-    theme_add_css_str(c".git-switcher { margin: 4px 8px 2px 8px; }");
+    let Some(notebook) = app.notebook.get() else { return };
+    theme_add_css_str(".git-switcher { margin: 4px 8px 2px 8px; }");
 
     let switcher = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     switcher.add_css_class("linked");
@@ -259,11 +256,11 @@ pub fn git_tab_init(app: App) {
     stack.set_vexpand(true);
     // TRANSLATORS: the views of the Git tab; v shows the next one
     let buttons = [
-        (tr_text("Changes"), tr_text("Uncommitted Changes: Staged, Not Staged, Untracked (v: Next View)")),
-        (tr_text("History"), tr_text("The Commits, Newest First (v: Next View)")),
-        (tr_text("Statistics"), tr_text("Commits by Day, Hour, Month and Author, Files by Language (v: Next View)")),
-        (tr_text("Repository"), tr_text("Identity, Remotes, Branches and Configuration (v: Next View)")),
-        (tr_text("Stashes & Tags"), tr_text("The Stashes and the Tags, Newest First (v: Next View)")),
+        (tr("Changes"), tr("Uncommitted Changes: Staged, Not Staged, Untracked (v: Next View)")),
+        (tr("History"), tr("The Commits, Newest First (v: Next View)")),
+        (tr("Statistics"), tr("Commits by Day, Hour, Month and Author, Files by Language (v: Next View)")),
+        (tr("Repository"), tr("Identity, Remotes, Branches and Configuration (v: Next View)")),
+        (tr("Stashes & Tags"), tr("The Stashes and the Tags, Newest First (v: Next View)")),
     ];
     let mut toggles: Vec<gtk4::ToggleButton> = Vec::with_capacity(GIT_VIEW_COUNT);
     for (view, (label, tip)) in buttons.iter().enumerate() {
@@ -293,7 +290,7 @@ pub fn git_tab_init(app: App) {
         let text = if n > 0 && n != u32::MAX {
             String::from_utf8_lossy(&printf(&tr("Changes (%u)"), &[Arg::U(n)])).into_owned()
         } else {
-            tr_text("Changes")
+            tr("Changes")
         };
         b.set_label(&text);
     });
@@ -351,7 +348,7 @@ pub fn git_tab_init(app: App) {
     });
     tab_box.add_controller(keys);
 
-    let tab_label = icon_label(c"document-open-recent", Some(&tr("Git")));
+    let tab_label = icon_label("document-open-recent", Some(&tr("Git")));
     notebook.append_page(&tab_box, Some(&tab_label));
 
     update_root(app, app.base_dir_bytes().as_deref(), false);
@@ -385,7 +382,7 @@ pub fn git_tab_show_history(app: App, path: &[u8]) {
         let n = top.len();
         let after = full.get(n).copied().unwrap_or(0);
         if n == 0 || !g.page.get_visible() || !full.starts_with(&top) || (after != 0 && after != b'/') {
-            notice(app, not_here.to_bytes());
+            notice(app, not_here.as_bytes());
         } else {
             git_history_set_path(&g.history, if after == b'/' { Some(&full[n + 1..]) } else { None });
             show_history_view(&g);
@@ -399,7 +396,7 @@ pub fn git_tab_show_history(app: App, path: &[u8]) {
             show_history_view(&g);
         }
         // The Git tab shows the repository of the current folder only
-        _ => notice(app, not_here.to_bytes()),
+        _ => notice(app, not_here.as_bytes()),
     }
 }
 

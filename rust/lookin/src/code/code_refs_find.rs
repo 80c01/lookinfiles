@@ -11,6 +11,7 @@ use crate::code::code_index::{
 };
 use crate::code::code_intel::{code_intel_references, code_intel_server_label};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
+use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::App;
@@ -19,11 +20,10 @@ use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path};
 use crate::gettext::tr;
-use crate::glib::{canonicalize_filename, cstring, make_valid, printf, utf8_valid, Arg};
+use crate::glib::{canonicalize_filename, make_valid, printf, utf8_valid, Arg};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr, CString};
 use std::rc::Rc;
 
 fn buffer_text(b: &TextBuffer) -> Vec<u8> {
@@ -32,7 +32,7 @@ fn buffer_text(b: &TextBuffer) -> Vec<u8> {
 }
 
 /// Say text through message to tab
-fn say(message: CodeNavMessageFunc, tab: &Tab, text: &CStr) {
+fn say(message: CodeNavMessageFunc, tab: &Tab, text: &str) {
     if let Some(m) = message {
         m(tab, text);
     }
@@ -44,22 +44,22 @@ fn say(message: CodeNavMessageFunc, tab: &Tab, text: &CStr) {
 
 /// What the worker of a lookup finds
 struct Found {
-    root: Option<CString>,
+    root: Option<Vec<u8>>,
     refs: Vec<CodeReference>,
     truncated: bool,
 }
 
 /// Every whole-word occurrence of name in the project of the origin file
-fn find_in_project(name: &[u8], origin: &[u8], lang: c_int, texts: &CodeTexts) -> Found {
+fn find_in_project(name: &[u8], origin: &[u8], lang: CodeLang, texts: &CodeTexts) -> Found {
     let root = code_index_project_root(origin);
     let (files, t1) = code_index_project_files(root.as_deref(), code_lang_family(lang), None);
     let (refs, t2) = code_index_references(name, lang, Some(origin), Some(texts), &files, None);
-    Found { root: root.map(|r| cstring(&r)), refs, truncated: t1 || t2 }
+    Found { root, refs, truncated: t1 || t2 }
 }
 
 /// Look name up in the project files in a worker (the unsaved buffers as
 /// edited); the answer is dropped when another lookup started meanwhile
-fn start_index_lookup(app: App, tab: &Tab, name: &CStr, message: CodeNavMessageFunc) {
+fn start_index_lookup(app: App, tab: &Tab, name: &str, message: CodeNavMessageFunc) {
     let serial = next_refs_serial();
     let tab_file = tab_path(tab).unwrap_or_default();
     let origin = canonicalize_filename(&tab_file, None);
@@ -77,7 +77,7 @@ fn start_index_lookup(app: App, tab: &Tab, name: &CStr, message: CodeNavMessageF
     let worker_name = name.clone();
     gtk4::glib::MainContext::default().spawn_local(async move {
         let found =
-            gtk4::gio::spawn_blocking(move || find_in_project(worker_name.to_bytes(), &origin, lang, &texts)).await;
+            gtk4::gio::spawn_blocking(move || find_in_project(worker_name.as_bytes(), &origin, lang, &texts)).await;
         let Ok(found) = found else { return };
         if serial != refs_serial() {
             return;
@@ -98,8 +98,8 @@ fn start_index_lookup(app: App, tab: &Tab, name: &CStr, message: CodeNavMessageF
 }
 
 /// Line of path, from its open tab (None: no tab, or past its end)
-fn read_line(app: App, path: &CStr, line: c_int) -> Option<Vec<u8>> {
-    let buffer = editor_tab_of_path(app, path.to_bytes()).and_then(|t| tab_buffer(&t))?;
+fn read_line(app: App, path: &[u8], line: i32) -> Option<Vec<u8>> {
+    let buffer = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t))?;
     if line >= buffer.line_count() {
         return None;
     }
@@ -112,13 +112,13 @@ fn read_line(app: App, path: &CStr, line: c_int) -> Option<Vec<u8>> {
 }
 
 /// The lines of path (over SFTP for a remote file; none when unreadable)
-fn file_lines(path: &CStr) -> Vec<Vec<u8>> {
-    let data = vfs_file_contents(path.to_bytes(), 64 * 1024 * 1024).unwrap_or_default();
+fn file_lines(path: &[u8]) -> Vec<Vec<u8>> {
+    let data = vfs_file_contents(path, 64 * 1024 * 1024).unwrap_or_default();
     crate::glib::until_nul(&data).split(|&c| c == b'\n').map(<[u8]>::to_vec).collect()
 }
 
 fn compare_refs(x: &CodeReference, y: &CodeReference, origin: &[u8]) -> std::cmp::Ordering {
-    let (xp, yp) = (x.path.as_bytes(), y.path.as_bytes());
+    let (xp, yp) = (&x.path, &y.path);
     let xo = xp == origin;
     let yo = yp == origin;
     if xo != yo {
@@ -133,16 +133,16 @@ fn show_locations(
     app: App,
     tab: &Tab,
     message: CodeNavMessageFunc,
-    name: &CStr,
+    name: &str,
     locations: &[LspLocation],
     implementations: bool,
 ) {
     let mut refs = Vec::new();
     let mut files: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
     for loc in locations {
-        let path = cstring(&canonicalize_filename(loc.path.as_bytes(), None));
+        let path = canonicalize_filename(&loc.path, None);
         let mut text = read_line(app, &path, loc.line).unwrap_or_else(|| {
-            let lines = files.entry(path.as_bytes().to_vec()).or_insert_with(|| file_lines(&path));
+            let lines = files.entry(path.to_vec()).or_insert_with(|| file_lines(&path));
             usize::try_from(loc.line).ok().and_then(|l| lines.get(l)).cloned().unwrap_or_default()
         });
         for c in text.iter_mut() {
@@ -153,13 +153,19 @@ fn show_locations(
         if !utf8_valid(&text) {
             text = make_valid(&text);
         }
-        refs.push(CodeReference { path, line: loc.line, column: loc.column, length: 0, text: cstring(&text) });
+        refs.push(CodeReference {
+            path,
+            line: loc.line,
+            column: loc.column,
+            length: 0,
+            text: crate::glib::lossy(&text),
+        });
     }
     let origin = canonicalize_filename(&tab_path(tab).unwrap_or_default(), None);
     // Same order as the index: this file first, then by path and line
     refs.sort_by(|a, b| compare_refs(a, b, &origin));
-    let root = code_index_project_root(&origin).map(|r| cstring(&r));
-    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| cstring(s.as_bytes()));
+    let root = code_index_project_root(&origin);
+    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| s.to_string());
     show_references(app, Some(tab), message, name, &refs, root.as_deref(), &source, false, implementations);
 }
 
@@ -169,7 +175,7 @@ pub fn code_refs_show_implementations(
     app: App,
     tab: &Tab,
     message: CodeNavMessageFunc,
-    name: &CStr,
+    name: &str,
     locations: &[LspLocation],
 ) {
     if crate::editor::editor_defs::tab_path(tab).is_none() {
@@ -179,7 +185,7 @@ pub fn code_refs_show_implementations(
     show_locations(app, tab, message, name, locations, true);
 }
 
-/// References of the identifier at the cursor of tab. FALSE (and a
+/// References of the identifier at the cursor of tab. false (and a
 /// message) when the tab is not code or the cursor is not on an
 /// identifier.
 pub fn code_refs_find(app: App, tab: &Tab, message: CodeNavMessageFunc) -> bool {
@@ -201,8 +207,12 @@ pub fn code_refs_find(app: App, tab: &Tab, message: CodeNavMessageFunc) -> bool 
         say(message, tab, &tr("No identifier under the cursor"));
         return false;
     };
-    let name = cstring(&line.as_bytes()[ws as usize..we as usize]);
-    say(message, tab, &cstring(&printf(&tr("Searching the references of %s..."), &[Arg::S(name.as_bytes())])));
+    let name = crate::glib::lossy(&line.as_bytes()[ws as usize..we as usize]);
+    say(
+        message,
+        tab,
+        &crate::glib::lossy(&printf(&tr("Searching the references of %s..."), &[Arg::S(name.as_bytes())])),
+    );
     let serial = next_refs_serial();
     let server_name = name.clone();
     let answer = Box::new(move |app: App, tab: &Tab, locations: Option<&[LspLocation]>| {

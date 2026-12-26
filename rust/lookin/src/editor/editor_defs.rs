@@ -7,49 +7,54 @@
 use crate::core::app_types::App;
 use crate::core::app_types::{AppData, EditorTab, Tab};
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 /// EDIT_MAX_BYTES: the editing size cap
 pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
 
-pub use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-
 /// EditorMoveDirection
-pub type EditorMoveDirection = c_int;
+pub type EditorMoveDirection = i32;
 pub const EDITOR_MOVE_RIGHT: EditorMoveDirection = 0;
 pub const EDITOR_MOVE_LEFT: EditorMoveDirection = 1;
 pub const EDITOR_MOVE_UP: EditorMoveDirection = 2;
 pub const EDITOR_MOVE_DOWN: EditorMoveDirection = 3;
 
-pub const TAB_ACTION_MOVE_RIGHT: c_int = 0;
-pub const TAB_ACTION_MOVE_LEFT: c_int = 1;
-pub const TAB_ACTION_MOVE_UP: c_int = 2;
-pub const TAB_ACTION_MOVE_DOWN: c_int = 3;
-pub const TAB_ACTION_CLOSE: c_int = 4;
-pub const TAB_ACTION_MODE_NOTEPAD: c_int = 5;
-pub const TAB_ACTION_MODE_EMACS: c_int = 6;
-pub const TAB_ACTION_MODE_VIM: c_int = 7;
-pub const TAB_ACTION_LINE_NUMBERS: c_int = 8;
-pub const TAB_ACTION_WRAP: c_int = 9;
-pub const TAB_ACTION_TAGBAR: c_int = 10;
-pub const TAB_ACTION_MINIMAP: c_int = 11;
-pub const TAB_ACTION_SPLIT_RIGHT: c_int = 12;
-pub const TAB_ACTION_SPLIT_DOWN: c_int = 13;
-pub const TAB_ACTION_COPY_NAME: c_int = 14;
-pub const TAB_ACTION_COPY_RELATIVE: c_int = 15;
-pub const TAB_ACTION_COPY_PATH: c_int = 16;
-pub const TAB_ACTION_PREVIEW_UPDATES: c_int = 17;
-pub const TAB_ACTION_RELOAD: c_int = 18;
-pub const TAB_ACTION_COMPARE_SAVED: c_int = 19;
-pub const TAB_ACTION_COMPARE_HEAD: c_int = 20;
-pub const TAB_ACTION_COMPARE_SELECT: c_int = 21;
-pub const TAB_ACTION_COMPARE_WITH: c_int = 22;
-pub const TAB_ACTION_PAGE_EXTRA: c_int = 23;
+/// What a command of the menu of a tab does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TabAction {
+    MoveRight,
+    MoveLeft,
+    MoveUp,
+    MoveDown,
+    Close,
+    ModeNotepad,
+    ModeEmacs,
+    ModeVim,
+    LineNumbers,
+    Wrap,
+    Tagbar,
+    Minimap,
+    SplitRight,
+    SplitDown,
+    CopyName,
+    CopyRelative,
+    CopyPath,
+    PreviewUpdates,
+    Reload,
+    CompareSaved,
+    CompareHead,
+    CompareSelect,
+    CompareWith,
+    PageExtra,
+}
 
-pub const CASE_LOWER: c_int = 0;
-pub const CASE_UPPER: c_int = 1;
-pub const CASE_TOGGLE: c_int = 2;
-pub const CASE_CAPITALIZE: c_int = 3;
+/// A change of the case of a text
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CaseChange {
+    Lower,
+    Upper,
+    Toggle,
+    Capitalize,
+}
 
 /// The name of a tab (its file's base name, a buffer's name)
 pub fn tab_name(tab: &EditorTab) -> Option<Vec<u8>> {
@@ -88,7 +93,7 @@ pub fn tab_unsaved(tab: &EditorTab) -> bool {
 
 /// The text view of a tab
 pub fn tab_view(tab: &EditorTab) -> Option<gtk4::TextView> {
-    tab.view.get().and_downcast()
+    tab.view.get()
 }
 
 /// The editor tabs of the application, in app->editors order (a snapshot)
@@ -132,10 +137,10 @@ pub fn app_base_dir(app: App) -> Option<Vec<u8>> {
 
 /// The scrolled window of a tab's view (None without one)
 pub fn tab_scroll(tab: &EditorTab) -> Option<gtk4::ScrolledWindow> {
-    tab.scroll.get().and_downcast()
+    tab.scroll.get()
 }
 
 /// The final line break of a tab's file ("" for none)
 pub fn tab_final_break(tab: &EditorTab) -> Vec<u8> {
-    tab.final_break.get().map_or(Vec::new(), |b| b.to_bytes().to_vec())
+    tab.final_break.get().map_or(Vec::new(), |b| b.as_bytes().to_vec())
 }

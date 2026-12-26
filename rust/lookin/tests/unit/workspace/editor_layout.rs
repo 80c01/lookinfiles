@@ -45,14 +45,13 @@ mod vte_cases {
     use gtk4::prelude::*;
     use gtk4::{glib, Notebook, Widget};
     use lookin::core::app_types::Tab;
+    use lookin::core::view_modes::EditorMode;
     use lookin::editor::editor::{add_view, open_untitled};
-    use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks as nbs;
     use lookin::terminal::term_layout::terminal_detach_tab;
     use lookin::terminal::terminal::terminal_add_tab;
-    use lookin::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
+    use lookin::widgets::pane_geometry::PaneZone;
     use lookin::workspace::editor_layout::*;
-    use std::ffi::{c_int, CStr};
 
     fn setup() {
         panels_app::setup(&Panels { workspaces: 1, ..Panels::BASE });
@@ -68,13 +67,12 @@ mod vte_cases {
     }
 
     fn tab_in(nb: &Notebook) -> Tab {
-        open_untitled(app(), Some(nb), EDITOR_MODE_NOTEPAD, None).expect("a tab")
+        open_untitled(app(), Some(nb), EditorMode::Notepad, None).expect("a tab")
     }
 
     // The key is kept, not copied (a static string)
-    fn tool_page(nb: &Notebook, key: &'static CStr) -> Widget {
-        let name = key.to_str().unwrap();
-        let p: Widget = label_page(nb, name, name).upcast();
+    fn tool_page(nb: &Notebook, key: &'static str) -> Widget {
+        let p: Widget = label_page(nb, key, key).upcast();
         nbs::page_set_movable(&p);
         nbs::page_set_layout_key(&p, key);
         p
@@ -109,7 +107,7 @@ mod vte_cases {
         tab.container.get().expect("a tab's page")
     }
 
-    fn split(nb: &Notebook, side: c_int) -> Notebook {
+    fn split(nb: &Notebook, side: PaneZone) -> Notebook {
         nbs::split(app(), nb, side).expect("a new notebook")
     }
 
@@ -150,11 +148,11 @@ mod vte_cases {
         setup();
         assert_eq!(capture_panel(), ""); // nothing in the panel
         tab_in(&root());
-        let right = split(&root(), PANE_ZONE_RIGHT);
+        let right = split(&root(), PaneZone::Right);
         add_terminal(&root());
-        tool_page(&right, c"build");
+        tool_page(&right, "build");
         tab_in(&right);
-        tool_page(&preview(), c"problems");
+        tool_page(&preview(), "problems");
         spin(50);
         assert_shape("^H:0\\.[0-9]{3}\\(\\[0,t\\],\\[0,o\\]\\)$");
         assert_eq!(capture_tools(), "problems=p;build=e1");
@@ -215,7 +213,7 @@ mod vte_cases {
         }
         setup();
         let a = tab_in(&root());
-        let right = split(&root(), PANE_ZONE_RIGHT);
+        let right = split(&root(), PaneZone::Right);
         let v = add_view(app(), &a, &right).expect("a tab");
         assert_eq!(n_editors(), 2);
         app().set_last_focused(Some(&v));
@@ -237,8 +235,8 @@ mod vte_cases {
         label_page(&preview(), "front", "Front");
         preview().set_current_page(Some(1));
         tab_in(&root());
-        let p = tool_page(&root(), c"problems");
-        let q = tool_page(&root(), c"build");
+        let p = tool_page(&root(), "problems");
+        let q = tool_page(&root(), "build");
         editor_layout_place_tools(app(), b"problems=p;build=e0");
         assert!(holder(&p) == Some(preview()));
         assert!(holder(&q) == Some(root()));
@@ -269,7 +267,7 @@ mod vte_cases {
         }
         setup();
         let (a, b) = (tab_in(&root()), tab_in(&root()));
-        let right = split(&root(), PANE_ZONE_BOTTOM);
+        let right = split(&root(), PaneZone::Bottom);
         let c = tab_in(&right);
         let vte = add_terminal(&right);
         let d = tab_in(&preview());
@@ -317,7 +315,7 @@ mod vte_cases {
         }
         setup();
         let a = tab_in(&root());
-        let right = split(&root(), PANE_ZONE_RIGHT);
+        let right = split(&root(), PaneZone::Right);
         let (b, c) = (tab_in(&right), tab_in(&right));
         apply_text("H:0.500([0],[0])");
         let (_, start, end) = top_split();

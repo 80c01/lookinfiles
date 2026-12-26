@@ -12,19 +12,20 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::{ntr, tr};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_graph::{GitGraph, GitGraphRow};
 use crate::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 use crate::git::git_log::{git_log_words, git_read_log};
+use crate::git::git_refs::RefKind;
 use crate::git::git_refs::{git_read_refs, git_ref_display_name, GitRefInfo};
-use crate::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
 use crate::git::git_utils::{git_show_commit, GitCommitInfo};
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::icons::icon_button;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -48,12 +49,8 @@ struct CommitRow {
     graph: Option<GitGraphRow>,
 }
 
-fn text(c: &std::ffi::CStr) -> String {
-    c.to_string_lossy().into_owned()
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+fn text(c: &str) -> String {
+    c.to_string()
 }
 
 fn lossy(b: &[u8]) -> String {
@@ -148,28 +145,26 @@ struct LogRead {
     refs_map: Option<HashMap<Vec<u8>, Vec<GitRefInfo>>>,
 }
 
-fn ref_css_class(kind: i32) -> &'static str {
+fn ref_css_class(kind: RefKind) -> &'static str {
     match kind {
-        GIT_REF_HEAD => "git-ref-head",
-        GIT_REF_BRANCH => "git-ref-branch",
-        GIT_REF_TAG => "git-ref-tag",
-        GIT_REF_REMOTE => "git-ref-remote",
-        _ => "git-ref-branch",
+        RefKind::Head => "git-ref-head",
+        RefKind::Branch => "git-ref-branch",
+        RefKind::Tag => "git-ref-tag",
+        RefKind::Remote => "git-ref-remote",
     }
 }
 
 fn ref_tooltip(r: &GitRefInfo) -> String {
     let format = match r.kind {
-        GIT_REF_HEAD => {
+        RefKind::Head => {
             if r.detached {
-                return tr_text("Detached HEAD");
+                return tr("Detached HEAD");
             }
             tr("Current branch: %s")
         }
-        GIT_REF_BRANCH => tr("Branch: %s"),
-        GIT_REF_TAG => tr("Tag: %s"),
-        GIT_REF_REMOTE => tr("Remote branch: %s"),
-        _ => return lossy(&r.name),
+        RefKind::Branch => tr("Branch: %s"),
+        RefKind::Tag => tr("Tag: %s"),
+        RefKind::Remote => tr("Remote branch: %s"),
     };
     lossy(&printf(&format, &[Arg::S(&r.name)]))
 }
@@ -241,7 +236,7 @@ impl Inner {
 
     /// The hash of the commit at position i
     fn hash_at(&self, i: u32) -> Option<Vec<u8>> {
-        commit_of(self.store.item(i)).map(|b| row_ref(&b).info.hash.to_bytes().to_vec())
+        commit_of(self.store.item(i)).map(|b| row_ref(&b).info.hash.as_bytes().to_vec())
     }
 
     /// Beside the filter: how many commits are listed (n, more when the
@@ -253,7 +248,7 @@ impl Inner {
         };
         let t = if filtered {
             if n == 0 {
-                tr_text("No commit matches")
+                tr("No commit matches")
             } else if more {
                 lossy(&printf(&tr("The first %u matching commits"), &[Arg::U(n)]))
             } else {
@@ -273,10 +268,10 @@ impl Inner {
             let mut st = self.state.borrow_mut();
             let mut items = Vec::with_capacity(commits.len());
             for ci in commits {
-                let refs = refs_map.as_mut().and_then(|m| m.remove(ci.hash.to_bytes())).unwrap_or_default();
+                let refs = refs_map.as_mut().and_then(|m| m.remove(ci.hash.as_bytes())).unwrap_or_default();
                 let graph = st.graph.as_mut().map(|graph| {
                     let parents: Vec<&[u8]> = ci.parents.iter().map(Vec::as_slice).collect();
-                    graph.add(ci.hash.to_bytes(), &parents)
+                    graph.add(ci.hash.as_bytes(), &parents)
                 });
                 if let Some(row) = &graph {
                     st.graph_lanes = st.graph_lanes.max(row.width);
@@ -296,7 +291,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     let Some(b) = commit_of(inner.selection.selected_item()) else { return };
     let row = row_ref(&b);
     let ci = &row.info;
-    let hash = ci.hash.to_bytes().to_vec();
+    let hash = ci.hash.as_bytes().to_vec();
     inner.state.borrow_mut().selected_hash = Some(hash.clone());
     // The keyboard reached the last commit listed: the next page
     if inner.selection.selected() + 1 >= inner.store.n_items() {
@@ -311,7 +306,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     let when = exact_date(ci);
     let header = printf_strs(
         &format,
-        &[ci.short_hash.to_bytes(), ci.subject.to_bytes(), ci.author.to_bytes(), ci.date.to_bytes(), when.as_bytes()],
+        &[ci.short_hash.as_bytes(), ci.subject.as_bytes(), ci.author.as_bytes(), ci.date.as_bytes(), when.as_bytes()],
     );
     inner.header_label.set_text(&lossy(&header));
     drop(row);
@@ -330,7 +325,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
             }
             let text = git_show_commit(&root, &commit);
             Some(match text {
-                None => tr_text("(No diff available or git error)").into_bytes(),
+                None => tr("(No diff available or git error)").into_bytes(),
                 Some(text) => git_diff_text_cut(&text, GIT_DIFF_MAX_LINES),
             })
         })
@@ -413,13 +408,13 @@ fn on_log_read(inner: &Rc<Inner>, mut read: LogRead, filtered: bool) {
             (st.path.is_some(), st.words.is_some())
         };
         let t = if failed {
-            tr_text("The history of this repository cannot be read.")
+            tr("The history of this repository cannot be read.")
         } else if has_path {
-            tr_text("No commit changed this file.")
+            tr("No commit changed this file.")
         } else if has_words {
-            tr_text("No commit matches the filter.")
+            tr("No commit matches the filter.")
         } else {
-            tr_text("No commits in this repository.")
+            tr("No commits in this repository.")
         };
         inner.header_label.set_text(&t);
         inner.detail_buf.set_text("");
@@ -478,7 +473,7 @@ fn start_log_read(inner: &Rc<Inner>) {
         st.wanted.max(GIT_LOG_PAGE)
     };
     // Filtered, the walk may go through the whole history
-    inner.count_label.set_text(&tr_text("Reading the history…"));
+    inner.count_label.set_text(&tr("Reading the history…"));
     run_log_read(inner, 0, max, false);
 }
 
@@ -530,7 +525,7 @@ fn read_more(inner: &Rc<Inner>) {
         }
         st.reading_more = true;
     }
-    inner.count_label.set_text(&tr_text("Reading more commits…"));
+    inner.count_label.set_text(&tr("Reading more commits…"));
     // Cancelled with the whole list (another repository, filter or reload)
     run_log_read(inner, inner.store.n_items(), GIT_LOG_PAGE, true);
 }
@@ -573,9 +568,9 @@ fn copy_commit(app: App, on: &gtk4::Widget, commit: &CommitRow, kind: Copy) {
     on.clipboard().set_text(&text(copied));
     let msg = if kind == Copy::Message {
         // TRANSLATORS: %s is a short commit hash
-        printf(&tr("Copied the message of %s"), &[Arg::S(ci.short_hash.to_bytes())])
+        printf(&tr("Copied the message of %s"), &[Arg::S(ci.short_hash.as_bytes())])
     } else {
-        printf(&tr("Copied “%s”"), &[Arg::S(copied.to_bytes())])
+        printf(&tr("Copied “%s”"), &[Arg::S(copied.as_bytes())])
     };
     crate::core::app_events::notice(app, Some(&msg), false);
 }
@@ -583,8 +578,8 @@ fn copy_commit(app: App, on: &gtk4::Widget, commit: &CommitRow, kind: Copy) {
 /// The key that copies the hash in the current mode (shown in the menu)
 fn copy_hash_key(app: App) -> &'static str {
     match nav_style(app) {
-        NAV_STYLE_VIM => "y",
-        NAV_STYLE_EMACS => "M-w",
+        NavStyle::Vim => "y",
+        NavStyle::Emacs => "M-w",
         _ => "Ctrl+C",
     }
 }
@@ -602,8 +597,8 @@ fn on_list_copy_key(
     let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
     let key = keyval.to_lower();
     let copy = match nav_style(inner.app) {
-        NAV_STYLE_VIM => mods.is_empty() && keyval == gdk::Key::y,
-        NAV_STYLE_EMACS => mods == M::ALT_MASK && key == gdk::Key::w,
+        NavStyle::Vim => mods.is_empty() && keyval == gdk::Key::y,
+        NavStyle::Emacs => mods == M::ALT_MASK && key == gdk::Key::w,
         _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
     };
     if !copy {
@@ -668,9 +663,9 @@ fn on_cell_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let app = inner.app;
     let entries = [
-        (tr_text("Copy Hash"), Some(copy_hash_key(app)), Copy::Hash),
-        (tr_text("Copy Short Hash"), None, Copy::ShortHash),
-        (tr_text("Copy Message"), None, Copy::Message),
+        (tr("Copy Hash"), Some(copy_hash_key(app)), Copy::Hash),
+        (tr("Copy Short Hash"), None, Copy::ShortHash),
+        (tr("Copy Message"), None, Copy::Message),
     ];
     for (label, hint, kind) in entries {
         let (commit, view) = (commit.clone(), view.clone());
@@ -777,7 +772,7 @@ fn add_message_column(weak: &Weak<Inner>, view: &gtk4::ColumnView) {
     let w = weak.clone();
     let column = add_factory_column(
         view,
-        &tr_text("Message"),
+        &tr("Message"),
         move |li| {
             let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
             let refs = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
@@ -870,7 +865,7 @@ pub fn git_history_new(app: App) -> GitHistory {
     tree_view.set_show_column_separators(false);
 
     // TRANSLATORS: the column of the History view drawing the branches and merges
-    let graph_title = tr_text("Graph");
+    let graph_title = tr("Graph");
     let graph_factory = gtk4::SignalListItemFactory::new();
     let graph_column = gtk4::ColumnViewColumn::new(Some(&graph_title), Some(graph_factory.clone()));
     graph_column.set_fixed_width(git_graph_cell_column_width(1));
@@ -898,32 +893,31 @@ pub fn git_history_new(app: App) -> GitHistory {
     path_chip.set_valign(gtk4::Align::Center);
     path_chip.set_visible(false);
     // TRANSLATORS: before the path whose history the Git tab shows
-    let chip_title = gtk4::Label::new(Some(&tr_text("History of")));
+    let chip_title = gtk4::Label::new(Some(&tr("History of")));
     chip_title.add_css_class("cell-muted");
     path_chip.append(&chip_title);
     let path_label = gtk4::Label::new(None);
     path_label.set_ellipsize(pango::EllipsizeMode::Start);
     path_label.set_max_width_chars(40);
     path_chip.append(&path_label);
-    let chip_clear = icon_button(c"edit-clear", Some(&tr("Show Every Commit")));
+    let chip_clear = icon_button("edit-clear", Some(&tr("Show Every Commit")));
     chip_clear.set_has_frame(false);
     chip_clear.set_focus_on_click(false);
     path_chip.append(&chip_clear);
     list_head.append(&path_chip);
 
     // TRANSLATORS: button of the History view; a toggles it
-    let all_button = gtk4::ToggleButton::with_label(&tr_text("All Branches"));
-    all_button.set_tooltip_text(Some(&tr_text(
-        "The commits of every branch and tag, not only those of the current branch (a)",
-    )));
+    let all_button = gtk4::ToggleButton::with_label(&tr("All Branches"));
+    all_button
+        .set_tooltip_text(Some(&tr("The commits of every branch and tag, not only those of the current branch (a)")));
     all_button.set_focus_on_click(false);
     all_button.set_valign(gtk4::Align::Center);
     list_head.append(&all_button);
 
     let filter = gtk4::SearchEntry::new();
     filter.set_search_delay(250);
-    filter.set_placeholder_text(Some(&tr_text("Filter the commits")));
-    filter.set_tooltip_text(Some(&tr_text(
+    filter.set_placeholder_text(Some(&tr("Filter the commits")));
+    filter.set_tooltip_text(Some(&tr(
         "Only the commits whose message, author or hash hold every word, in the whole history",
     )));
     filter.set_width_chars(24);
@@ -948,7 +942,7 @@ pub fn git_history_new(app: App) -> GitHistory {
     header_refs_box.set_valign(gtk4::Align::Center);
     header_refs_box.set_visible(false);
     header_bar.append(&header_refs_box);
-    let header_label = gtk4::Label::new(Some(&tr_text("Select a commit to view diff")));
+    let header_label = gtk4::Label::new(Some(&tr("Select a commit to view diff")));
     header_label.set_xalign(0.0);
     header_label.set_ellipsize(pango::EllipsizeMode::End);
     header_label.set_hexpand(true);
@@ -1047,10 +1041,10 @@ pub fn git_history_new(app: App) -> GitHistory {
         let row = commit.as_ref().map(row_ref);
         git_graph_cell_set_row(&cell, row.as_ref().and_then(|r| r.graph.as_ref()));
     });
-    add_column(&weak, &tree_view, &tr_text("Commit"), Field::ShortHash, "git-hash");
+    add_column(&weak, &tree_view, &tr("Commit"), Field::ShortHash, "git-hash");
     add_message_column(&weak, &tree_view);
-    add_column(&weak, &tree_view, &tr_text("Author"), Field::Author, "git-author");
-    add_column(&weak, &tree_view, &tr_text("Date"), Field::Date, "cell-muted");
+    add_column(&weak, &tree_view, &tr("Author"), Field::Author, "git-author");
+    add_column(&weak, &tree_view, &tr("Date"), Field::Date, "cell-muted");
 
     let w = weak.clone();
     tree_scroll.vadjustment().connect_value_changed(move |adj| {

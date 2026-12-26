@@ -7,13 +7,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_PREVIEW_STALE,
-    APP_EVENT_STATUS_CHANGED,
-};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::app_types::ExpandedPaths;
 use crate::core::profile;
 use crate::core::vfs::vfs_is_remote;
+use crate::core::view_modes::SidebarView;
+use crate::core::view_modes::SortMode;
 use crate::explorer::archive_tree::archive_tree_handle_row_toggled;
 use crate::explorer::bookmarks::{bookmarks_append_rows, bookmarks_handle_row_toggled, bookmarks_reexpand};
 use crate::explorer::dir_scan::{
@@ -37,27 +37,23 @@ use crate::git::git_state::{
 };
 use crate::git::git_tab::git_tab_update;
 use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statuses};
-use crate::glib::{self as g, Gboolean};
+use crate::glib::{self as g};
 use crate::notes::notes::{notes_append_rows, notes_handle_row_toggled, notes_reexpand};
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
-pub(crate) use crate::core::app_types::{
-    SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
-};
 /// A level with more changes than this is rebuilt (one model change instead
 /// of many)
-const MERGE_MAX_CHANGES: c_uint = 64;
+const MERGE_MAX_CHANGES: u32 = 64;
 /// Expand all stops opening folders past this many rows: they are built on
 /// the UI thread
-const EXPAND_ALL_MAX_ROWS: c_uint = 10000;
+const EXPAND_ALL_MAX_ROWS: u32 = 10000;
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
@@ -65,20 +61,11 @@ fn sync_monitors(app: App) {
     sync_directory_monitors(app);
 }
 
-fn view(app: App) -> c_int {
-    app.sidebar_view.get()
-}
-
-/// app->base_dir, None if unset
-fn base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
-}
-
 fn set_dir_scan_pending(app: App, pending: bool) {
     app.dir_scan_pending.set(pending);
 }
 
-/// The paths of app->expanded_paths
+/// The paths of app.expanded_paths
 fn expanded_paths(app: App) -> Option<PathSet> {
     Some(app.expanded_paths.borrow().clone())
 }
@@ -92,10 +79,8 @@ fn expanded_add(app: App, path: &[u8]) {
 }
 
 /// Forget path and the paths below it
-fn expanded_remove_under(app: App, path: &[u8]) {
-    app.expanded_paths
-        .borrow_mut()
-        .retain(|p| !(p == path || (p.starts_with(path) && p.get(path.len()) == Some(&b'/'))));
+fn expanded_remove_under(expanded_paths: &ExpandedPaths, path: &[u8]) {
+    expanded_paths.borrow_mut().retain(|p| !(p == path || (p.starts_with(path) && p.get(path.len()) == Some(&b'/'))));
 }
 
 /// The badge markup of path in the application's git state ("" if none)
@@ -103,7 +88,7 @@ fn git_badge(app: App, path: &[u8]) -> Vec<u8> {
     git_state_in(&app.ext).and_then(|g| g.badge(path).map(<[u8]>::to_vec)).unwrap_or_default()
 }
 
-/// A new app->dir_cancellable (the previous one cancelled)
+/// A new app.dir_cancellable (the previous one cancelled)
 fn new_dir_cancellable(app: App) -> gio::Cancellable {
     cancel_dir_scan(app);
     let c = gio::Cancellable::new();
@@ -181,8 +166,8 @@ fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8
     let wanted = GIT_SCAN_CANCELLABLE.with_borrow(|c| c.as_ref() == Some(cancellable));
     if cancellable.is_cancelled()
         || !wanted
-        || view(app) != SIDEBAR_VIEW_FILES
-        || base_dir(app).as_deref() != Some(scanned_dir)
+        || app.sidebar_view.get() != SidebarView::Files
+        || app.base_dir.get().as_deref() != Some(scanned_dir)
     {
         return;
     }
@@ -198,12 +183,12 @@ fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8
         if let Some(tree) = tree_nav_tree(app) {
             update_tree_git_statuses_recursive(app, &tree.root());
         }
-        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, AppEvent::ChromeChanged);
         if tree_nav_selected_row(app).is_some_and(|sel| sel.is("dir")) {
-            emit(app, APP_EVENT_PREVIEW_STALE);
+            emit(app, AppEvent::PreviewStale);
         }
     }
-    emit(app, APP_EVENT_STATUS_CHANGED);
+    emit(app, AppEvent::StatusChanged);
 }
 
 /// The running git status scan's result dropped
@@ -218,9 +203,9 @@ pub fn cancel_git_status_scan(_app: App) {
     cancel_git_scan();
 }
 
-/// Read the git status badges of app->base_dir off the UI thread
+/// Read the git status badges of app.base_dir off the UI thread
 pub(crate) fn start_async_git_scan(app: App) {
-    if !app.tree.is_set() || !app.base_dir.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
+    if !app.tree.is_set() || !app.base_dir.is_set() || app.sidebar_view.get() != SidebarView::Files {
         cancel_git_scan();
         return;
     }
@@ -234,7 +219,7 @@ pub(crate) fn start_async_git_scan(app: App) {
     GIT_SCAN_RUNNING.with(|r| r.set(true));
     let cancellable = gio::Cancellable::new();
     GIT_SCAN_CANCELLABLE.with(|c| c.replace(Some(cancellable.clone())));
-    let dir = base_dir(app).unwrap_or_default();
+    let dir = app.base_dir.get().unwrap_or_default();
     let (worker_dir, worker_cancellable) = (dir.clone(), cancellable.clone());
     let worker = gio::spawn_blocking(move || git_scan_worker(&worker_dir, &worker_cancellable));
     glib::MainContext::ref_thread_default().spawn_local(async move {
@@ -253,16 +238,16 @@ pub fn refresh_git_status_in_place(app: App) {
 // ---- Views --------------------------------------------------------------
 
 /// Show view in the explorer panel, or the files again when it is shown
-pub(crate) fn toggle_sidebar_view(app: App, view_asked: c_int) {
+pub(crate) fn toggle_sidebar_view(app: App, view_asked: SidebarView) {
     if let Some(vbox) = app.left_vbox.get().filter(|v| !v.get_visible()) {
         vbox.set_visible(true);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::LayoutRebuilt);
     }
-    tree_nav_set_view(app, if view(app) == view_asked { SIDEBAR_VIEW_FILES } else { view_asked });
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    tree_nav_set_view(app, if app.sidebar_view.get() == view_asked { SidebarView::Files } else { view_asked });
+    emit(app, AppEvent::ChromeChanged);
     refresh_listing(app);
     // Back to the files: the scan restores the selection
-    if view(app) != SIDEBAR_VIEW_FILES || view_asked != SIDEBAR_VIEW_BOOKMARKS {
+    if app.sidebar_view.get() != SidebarView::Files || view_asked != SidebarView::Bookmarks {
         tree_nav_select_first(app);
     }
 }
@@ -271,9 +256,9 @@ fn any_expanded(app: App) -> bool {
     expanded_paths(app).is_some_and(|p| !p.is_empty())
 }
 
-/// TRUE when a directory is expanded: the collapse / expand toggle collapses
-pub fn files_any_expanded(app: App) -> Gboolean {
-    any_expanded(app) as Gboolean
+/// true when a directory is expanded: the collapse / expand toggle collapses
+pub fn files_any_expanded(app: App) -> bool {
+    any_expanded(app)
 }
 
 /// Expand all reads the folders on a worker thread (start_async_dir_scan)
@@ -282,7 +267,7 @@ pub fn toggle_collapse_expand_files(app: App) {
     if any_expanded(app) {
         tree.collapse_all();
         app.expanded_paths.borrow_mut().clear();
-    } else if let Some(dir) = base_dir(app) {
+    } else if let Some(dir) = app.base_dir.get() {
         start_async_dir_scan(app, &dir, None, None, true, false, true);
     }
 }
@@ -302,11 +287,11 @@ fn append_dots(parent: &RowObj) {
 /// Canonical path of entry i (node.dirname is canonical, a name has no
 /// '/'; the "." entry is the directory itself)
 fn entry_path(node: &DirScanNode, i: usize) -> Vec<u8> {
-    let name = node.entries[i].name.to_bytes();
+    let name = &node.entries[i].name;
     if dir_scan_is_self(name) {
-        return node.dirname.to_bytes().to_vec();
+        return node.dirname.to_vec();
     }
-    g::build_filename(node.dirname.to_bytes(), name)
+    g::build_filename(&node.dirname, name)
 }
 
 /// The "." row of the top level, standing for the directory shown
@@ -326,7 +311,7 @@ fn add_self_entry(node: &mut DirScanNode, show_hidden: bool) {
 /// its expanded levels below it
 fn make_entry_row(parent: &RowObj, app: App, node: &DirScanNode, i: usize) -> Option<RowObj> {
     let e = &node.entries[i];
-    let name = e.name.to_bytes();
+    let name = &e.name;
     let child_node = node.child(i);
     let can_full = entry_path(node, i);
     let git_badge = git_badge(app, &can_full);
@@ -348,7 +333,7 @@ fn make_entry_row(parent: &RowObj, app: App, node: &DirScanNode, i: usize) -> Op
             None => append_dots(&row),
         }
     } else {
-        let is_buf = view(app) == SIDEBAR_VIEW_NOTES;
+        let is_buf = app.sidebar_view.get() == SidebarView::Notes;
         let as_archive = !is_buf && archive_extract_can_browse(name);
         row = parent.new_child(as_archive, if is_buf { "buffer" } else { "file" }, name, name, &can_full)?;
         row.set_icon_name(name);
@@ -364,7 +349,7 @@ fn make_entry_row(parent: &RowObj, app: App, node: &DirScanNode, i: usize) -> Op
 
 /// The row of entry i of node, inserted under parent at position, with its
 /// expanded levels below it
-fn insert_entry_row(parent: &RowObj, position: c_uint, app: App, node: &DirScanNode, i: usize) -> Option<RowObj> {
+fn insert_entry_row(parent: &RowObj, position: u32, app: App, node: &DirScanNode, i: usize) -> Option<RowObj> {
     let row = make_entry_row(parent, app, node, i)?;
     parent.insert_rows(position, std::slice::from_ref(&row));
     Some(row)
@@ -375,11 +360,11 @@ fn insert_entry_row(parent: &RowObj, position: c_uint, app: App, node: &DirScanN
 fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>) {
     let top = parent.is_root();
     if top {
-        if view(app) == SIDEBAR_VIEW_NOTES {
+        if app.sidebar_view.get() == SidebarView::Notes {
             notes_append_rows(parent, app);
             return;
         }
-        if view(app) == SIDEBAR_VIEW_BOOKMARKS {
+        if app.sidebar_view.get() == SidebarView::Bookmarks {
             bookmarks_append_rows(parent, app);
             return;
         }
@@ -387,21 +372,21 @@ fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>)
     let Some(node) = node else { return };
     if node.unreadable {
         let label = if top { tr("(cannot read directory)") } else { tr("  (cannot read directory)") };
-        append_placeholder(parent, b"(cannot read directory)", label.to_bytes(), node.dirname.to_bytes());
+        append_placeholder(parent, b"(cannot read directory)", label.as_bytes(), &node.dirname);
         return;
     }
     if node.entries.is_empty() && !top {
-        append_placeholder(parent, b"(empty)", tr("  (empty)").to_bytes(), b"");
+        append_placeholder(parent, b"(empty)", tr("  (empty)").as_bytes(), b"");
         return;
     }
     // The whole level in one model change: the view handles one insertion,
     // not one per entry
     let rows: Vec<RowObj> = (0..node.entries.len()).filter_map(|i| make_entry_row(parent, app, node, i)).collect();
-    parent.insert_rows(c_uint::MAX, &rows);
+    parent.insert_rows(u32::MAX, &rows);
 }
 
 /// Read one directory level into parent's children
-fn populate_level(parent: &RowObj, app: App, dirname: &[u8], show_hidden: bool, sort_mode: c_int) {
+fn populate_level(parent: &RowObj, app: App, dirname: &[u8], show_hidden: bool, sort_mode: SortMode) {
     let exp = expanded_paths(app);
     let start = profile::start();
     let mut node = dir_scan_read(dirname, show_hidden, sort_mode, exp.as_ref(), None);
@@ -419,7 +404,7 @@ fn populate_level(parent: &RowObj, app: App, dirname: &[u8], show_hidden: bool, 
 
 /// Fill the tree with a directory listing, synchronously (start-up); the
 /// git badges follow from a worker thread
-pub fn populate_tree(app: App, dirname: &[u8], show_hidden: bool, sort_mode: c_int) {
+pub fn populate_tree(app: App, dirname: &[u8], show_hidden: bool, sort_mode: SortMode) {
     let Some(tree) = tree_nav_tree(app) else { return };
     tree.clear();
     populate_level(&tree.root(), app, dirname, show_hidden, sort_mode);
@@ -451,9 +436,7 @@ struct MergeResult {
 /// The row shows entry i of node (same kind, name and path)
 fn row_shows_entry(row: &RowObj, node: &DirScanNode, i: usize) -> bool {
     let e = &node.entries[i];
-    row.is(if e.is_dir { "dir" } else { "file" })
-        && row.name_bytes() == e.name.to_bytes()
-        && row.path_is(entry_path(node, i))
+    row.is(if e.is_dir { "dir" } else { "file" }) && row.name_bytes() == e.name && row.path_is(entry_path(node, i))
 }
 
 fn rebuild_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&DirScanNode>, out: &mut MergeResult) {
@@ -482,11 +465,11 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
     // name -> entry index (a name twice: the last one, as the C's table)
     let mut index: HashMap<&[u8], usize> = HashMap::new();
     for (i, e) in node.entries.iter().enumerate() {
-        index.insert(e.name.to_bytes(), i);
+        index.insert(&e.name, i);
     }
     // Plan: which rows stay (in the entries' order)
     let mut kept: Vec<Option<usize>> = Vec::with_capacity(n_old as usize); // entry index of each row
-    let mut n_kept: c_uint = 0;
+    let mut n_kept: u32 = 0;
     let mut last: Option<usize> = None;
     let mut ordered = true;
     for j in 0..n_old {
@@ -502,7 +485,7 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
         }
     }
     // unsigned as in the C (rows of a name twice can outnumber the entries)
-    let changes = (n_old.wrapping_sub(n_kept)).wrapping_add((n_new as c_uint).wrapping_sub(n_kept));
+    let changes = (n_old.wrapping_sub(n_kept)).wrapping_add((n_new as u32).wrapping_sub(n_kept));
     if !ordered || changes > MERGE_MAX_CHANGES {
         rebuild_level(app, tree, parent, Some(node), out);
         return;
@@ -540,10 +523,10 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
 }
 
 /// The rows shown list dirname (its top level is up to date or nearly)
-fn rows_list_dir(app: App, tree: &ExplorerTreeObj, dirname: &[u8]) -> bool {
+fn rows_list_dir(sidebar_view: &Cell<SidebarView>, tree: &ExplorerTreeObj, dirname: &[u8]) -> bool {
     let Some(first) = tree.root().child(0) else { return false };
     let path = first.path_bytes();
-    if first.is("-") || path.is_empty() || view(app) != SIDEBAR_VIEW_FILES {
+    if first.is("-") || path.is_empty() || sidebar_view.get() != SidebarView::Files {
         return false;
     }
     let parent = if row_is_self(&first) { path } else { g::dirname(&path) };
@@ -578,10 +561,9 @@ fn on_level_read(app: App, row: RowObj, start_us: i64, node: Option<DirScanNode>
     });
     let start = profile::start();
     let Some(tree) = tree_nav_tree(app) else { return };
-    let Some(node) = node
-        .as_ref()
-        .filter(|_| !row.loaded() && view(app) == SIDEBAR_VIEW_FILES && tree.contains(&row) && tree.is_expanded(&row))
-    else {
+    let Some(node) = node.as_ref().filter(|_| {
+        !row.loaded() && app.sidebar_view.get() == SidebarView::Files && tree.contains(&row) && tree.is_expanded(&row)
+    }) else {
         return;
     };
     row.remove_children();
@@ -617,7 +599,7 @@ fn on_dir_expanded(app: App, row: &RowObj) {
 /// Directory row collapsed: forget it (and its subdirectories) and drop the
 /// children so the next expansion reads the directory again
 fn on_dir_collapsed(app: App, row: &RowObj) {
-    expanded_remove_under(app, &row.path_bytes());
+    expanded_remove_under(&app.expanded_paths, &row.path_bytes());
     sync_monitors(app);
     row.remove_children();
     append_dots(row);
@@ -635,7 +617,7 @@ pub fn on_tree_row_toggled(app: App, row: &RowObj, expanded: bool) {
         on_dir_collapsed(app, row);
     }
     if !app.switching_ws.get() && !app.dir_scan_pending.get() && !batch_expanding() {
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, AppEvent::LayoutChanged);
     }
 }
 
@@ -660,7 +642,7 @@ struct DirScan {
 fn dir_scan_worker(
     dirname: &[u8],
     show_hidden: bool,
-    sort_mode: c_int,
+    sort_mode: SortMode,
     mut expanded: PathSet,
     expand_all: bool,
     cancellable: &gio::Cancellable,
@@ -681,8 +663,13 @@ fn dir_scan_worker(
 
 /// The rows under parent already show node: same entries in the same order,
 /// same expanded folders (any doubt counts as a difference)
-fn rows_match_node(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&DirScanNode>) -> bool {
-    if parent.is_root() && view(app) != SIDEBAR_VIEW_FILES {
+fn rows_match_node(
+    sidebar_view: &Cell<SidebarView>,
+    tree: &ExplorerTreeObj,
+    parent: &RowObj,
+    node: Option<&DirScanNode>,
+) -> bool {
+    if parent.is_root() && sidebar_view.get() != SidebarView::Files {
         return false;
     }
     let Some(node) = node.filter(|n| !n.unreadable) else { return false };
@@ -695,7 +682,7 @@ fn rows_match_node(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Opti
         return false;
     }
     for (i, e) in node.entries.iter().enumerate() {
-        let Some(row) = parent.child(i as c_uint) else { return false };
+        let Some(row) = parent.child(i as u32) else { return false };
         if !row_shows_entry(&row, node, i) {
             return false;
         }
@@ -705,7 +692,7 @@ fn rows_match_node(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Opti
             if row.loaded() != expanded || tree.is_expanded(&row) != expanded {
                 return false;
             }
-            if expanded && !rows_match_node(app, tree, &row, child_node) {
+            if expanded && !rows_match_node(sidebar_view, tree, &row, child_node) {
                 return false;
             }
         }
@@ -757,14 +744,14 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
         }
     }
 
-    if rows_match_node(app, &tree, &tree.root(), Some(&root_node)) {
+    if rows_match_node(&app.sidebar_view, &tree, &tree.root(), Some(&root_node)) {
         // Nothing changed: the rows, their expansion and the scroll position stay
         if scan.keep_view && tree_nav_selected_row(app).is_some() {
             start_async_git_scan(app);
             return;
         }
         restore_selection(app, &tree, &scan);
-        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, AppEvent::ChromeChanged);
         start_async_git_scan(app);
         return;
     }
@@ -783,7 +770,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
 
     // The same directory again (files changed): merged into the rows
     // shown, so the rows left as they were keep their state
-    let merged = rows_list_dir(app, &tree, &scan.dirname);
+    let merged = rows_list_dir(&app.sidebar_view, &tree, &scan.dirname);
     set_batch_expanding(true);
     if merged {
         merge_scan(app, &tree, &root_node);
@@ -798,7 +785,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     set_batch_expanding(false);
     sync_monitors(app);
     if scan.expand_all && !app.switching_ws.get() {
-        emit(app, APP_EVENT_LAYOUT_CHANGED); // the workspace keeps the expansion
+        emit(app, AppEvent::LayoutChanged); // the workspace keeps the expansion
     }
     block_selection_handler(app, false);
     let sel = if merged { tree_nav_selected_row(app) } else { None };
@@ -812,7 +799,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
         }
     }
 
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     git_tab_update(app, app.base_dir.get().as_deref());
     // Rows got the badges known so far (kept from the previous scan: they
     // are keyed by full path, so another repository's never match); git

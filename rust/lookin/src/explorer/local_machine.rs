@@ -2,14 +2,15 @@
 //! its row, always first and outside the folders, with its disks below
 //! (disk_volumes); opening its files or a disk in the explorer, mounting,
 //! unmounting and ejecting a disk, a terminal on it. The view is redrawn
-//! (APP_EVENT_FILES_CHANGED) when a disk comes or goes.
+//! (AppEvent::FilesChanged) when a disk comes or goes.
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
 use crate::core::remote_path;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::remote_store::set_current_remote;
@@ -22,15 +23,13 @@ use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
-pub const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
-pub const LOCAL_DISKS_ROW: &CStr = c"machine_disks";
+pub const LOCAL_MACHINE_ROW: &str = "local_machine";
+pub const LOCAL_DISKS_ROW: &str = "machine_disks";
 const MACHINE: &str = "local_machine";
 const DISKS_ROW: &str = "machine_disks";
 const DISK_ROW: &str = "disk";
-use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 thread_local! {
     /// The disks listed by the last local_machine_append_row(), the volume
@@ -45,7 +44,7 @@ thread_local! {
     static CHANGED_IDLE: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
@@ -61,8 +60,8 @@ fn on_monitor_changed() {
     let id = glib::timeout_add_local_once(std::time::Duration::from_millis(200), || {
         CHANGED_IDLE.set(None);
         let Some(app) = APP.get() else { return };
-        if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-            emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+        if explorer_view(app) == SidebarView::Remote {
+            emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
         }
     });
     CHANGED_IDLE.set(Some(id));
@@ -84,7 +83,7 @@ fn ensure_monitor(app: App) -> gio::VolumeMonitor {
     monitor
 }
 
-fn span(color: c_int, text: &[u8]) -> Vec<u8> {
+fn span(color: i32, text: &[u8]) -> Vec<u8> {
     let mut b = format!("<span foreground=\"{}\">", palette_color(color).as_str()).into_bytes();
     b.extend_from_slice(&g::markup_escape(text));
     b.extend_from_slice(b"</span>");
@@ -92,12 +91,12 @@ fn span(color: c_int, text: &[u8]) -> Vec<u8> {
 }
 
 fn append_disk_row(parent: &RowObj, v: &DiskVolume) {
-    let Some(row) = parent.append(DISK_ROW, v.name.to_bytes(), v.name.to_bytes(), v.id.to_bytes()) else { return };
-    row.set_glyph(disk_volume_glyph(v.kind).to_bytes());
+    let Some(row) = parent.append(DISK_ROW, v.name.as_bytes(), v.name.as_bytes(), &v.id) else { return };
+    row.set_glyph(disk_volume_glyph(v.kind).as_bytes());
     let badge = match &v.path {
-        Some(path) if *path != v.name => Some(span(PAL_FG_SUBTLE as c_int, path.to_bytes())),
+        Some(path) if path != v.name.as_bytes() => Some(span(PAL_FG_SUBTLE as i32, path)),
         Some(_) => None,
-        None => Some(span(PAL_FG_FAINT as c_int, tr("not mounted").as_bytes())),
+        None => Some(span(PAL_FG_FAINT as i32, tr("not mounted").as_bytes())),
     };
     if let Some(badge) = badge {
         row.set_badge(badge);
@@ -114,13 +113,13 @@ pub fn local_machine_append_row(parent: &RowObj, app: App) -> Option<RowObj> {
     let host = glib::host_name();
     let row = parent.append_container(MACHINE, host.as_bytes(), host.as_bytes(), b"")?;
     row.set_glyph(b"computer");
-    let this = glib::markup_escape_text(&tr("This computer").to_string_lossy());
+    let this = glib::markup_escape_text(&tr("This computer"));
     let user = glib::markup_escape_text(&glib::user_name().to_string_lossy());
-    let subtle = palette_color(PAL_FG_SUBTLE as c_int);
+    let subtle = palette_color(PAL_FG_SUBTLE as i32);
     let badge = if local_machine_is_current(app) {
         format!(
             "<span foreground=\"{}\" weight=\"bold\">\u{25cf} {this}</span>  <span foreground=\"{}\">({user})</span>",
-            palette_color(PAL_SUCCESS as c_int).as_str(),
+            palette_color(PAL_SUCCESS as i32).as_str(),
             subtle.as_str()
         )
     } else {
@@ -133,7 +132,7 @@ pub fn local_machine_append_row(parent: &RowObj, app: App) -> Option<RowObj> {
         disks_row.set_glyph(b"root");
         disks_row.set_badge(format!(
             "<span foreground=\"{}\">{}</span>",
-            palette_color(PAL_FG_FAINT as c_int).as_str(),
+            palette_color(PAL_FG_FAINT as i32).as_str(),
             disks.len()
         ));
         for v in disks.iter() {
@@ -232,9 +231,9 @@ fn local_folder(app: App) -> Vec<u8> {
 /// Make the current workspace local and show dir in the files view
 pub fn local_machine_open_dir(app: App, dir: &[u8]) {
     local_machine_make_current(app);
-    tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+    tree_nav_set_view(app, SidebarView::Files);
     reload_directory(app, dir);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Make the current workspace local and show its files: the folder already
@@ -245,7 +244,7 @@ pub fn local_machine_open(app: App) {
 
 fn open_terminal_in(app: App, dir: &[u8]) {
     local_machine_make_current(app);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     terminal_open(app, false, Some(dir));
 }
 
@@ -256,7 +255,7 @@ pub fn local_machine_open_terminal(app: App) {
 
 // ---- Disks: open, mount, unmount, eject --------------------------------
 
-fn notice_error(format: &CStr, name: &[u8], error: &glib::Error) {
+fn notice_error(format: &str, name: &[u8], error: &glib::Error) {
     let Some(app) = APP.get() else { return };
     if error.matches(gio::IOErrorEnum::FailedHandled) {
         return;
@@ -267,7 +266,7 @@ fn notice_error(format: &CStr, name: &[u8], error: &glib::Error) {
 fn mount_disk(v: &DiskVolume) {
     let Some(volume) = v.volume.as_ref().filter(|_| v.can_mount) else { return };
     let op = gio::MountOperation::new();
-    let name = v.name.to_bytes().to_vec();
+    let name = v.name.as_bytes().to_vec();
     volume.mount(
         gio::MountMountFlags::NONE,
         Some(&op),
@@ -299,18 +298,18 @@ fn path_under(path: Option<&[u8]>, dir: &[u8]) -> bool {
 fn unmount_disk(app: App, v: &DiskVolume) {
     let Some(mount) = v.mount.as_ref().filter(|_| v.can_eject || v.can_unmount) else {
         if v.path.is_some() {
-            notice(app, &g::printf_s(&tr("%s cannot be unmounted"), v.name.to_bytes()));
+            notice(app, &g::printf_s(&tr("%s cannot be unmounted"), v.name.as_bytes()));
         }
         return;
     };
     // The explorer would keep the disk busy: leave it first
     let base = app.base_dir.get();
     let base = base.as_deref();
-    if path_under(base, v.path.as_deref().map(CStr::to_bytes).unwrap_or_default()) {
+    if path_under(base, v.path.as_deref().unwrap_or_default()) {
         reload_directory(app, &g::path_bytes(&glib::home_dir()));
     }
     let op = gio::MountOperation::new();
-    let name = v.name.to_bytes().to_vec();
+    let name = v.name.as_bytes().to_vec();
     if v.can_eject {
         mount.eject_with_operation(gio::MountUnmountFlags::NONE, Some(&op), None::<&gio::Cancellable>, move |res| {
             match res {
@@ -333,7 +332,7 @@ fn unmount_disk(app: App, v: &DiskVolume) {
 
 fn open_disk(app: App, v: &DiskVolume) {
     match &v.path {
-        Some(path) => local_machine_open_dir(app, path.to_bytes()),
+        Some(path) => local_machine_open_dir(app, path),
         None => mount_disk(v),
     }
 }
@@ -366,7 +365,7 @@ pub fn local_machine_terminal_selected(app: App) {
     match local_machine_selected_disk(app) {
         Some(v) => {
             if let Some(path) = &v.path {
-                open_terminal_in(app, path.to_bytes());
+                open_terminal_in(app, path);
             }
         }
         None => local_machine_open_terminal(app),

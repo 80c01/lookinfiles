@@ -6,7 +6,6 @@ use lookin::core::vfs::{vfs_mount, vfs_shutdown, vfs_unmount};
 use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_remote::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -90,16 +89,16 @@ fn command_line() {
     let mut def = new_def("make -j4", &["make", "-j4", "it's"], "/mnt/m");
     assert_eq!(line_of(&def), "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec 'make' '-j4' 'it'\\''s'");
 
-    def.env = vec![c"CC=clang".into()];
+    def.env = vec![b"CC=clang".into()];
     def.shell = true;
-    def.detail = Some(c"./run.sh && echo ok".into());
+    def.detail = Some(b"./run.sh && echo ok".into());
     assert_eq!(
         line_of(&def),
         "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec env 'CC=clang' sh -c './run.sh && echo ok'"
     );
 }
 
-fn parse_pid(line: &str) -> c_int {
+fn parse_pid(line: &str) -> i32 {
     task_remote_parse_pid(line.as_bytes())
 }
 
@@ -138,7 +137,7 @@ fn map_path() {
 struct Told {
     ready: Option<String>,
     out: Vec<u8>,
-    status: c_int,
+    status: i32,
     error: Option<String>,
     done: bool,
 }

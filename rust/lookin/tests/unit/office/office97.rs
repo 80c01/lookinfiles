@@ -5,22 +5,26 @@
 use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
-    opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER,
-    SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR,
+    opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_NO_COLOR,
 };
 use crate::support::utf8::utf8;
 use crate::support::{cstr, tmp_dir, Suite};
+use lookin::core::file_types::FileKind;
 use lookin::office::office97::office97_preview;
 use lookin::office::ole_props::{
     ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties,
 };
 use lookin::office::ole_reader::OleReader;
 use lookin::office::ppt_reader::ppt_reader_read;
+use lookin::office::slide_render::Anchor;
+use lookin::office::slide_render::Geom;
+use lookin::preview::preview_doc::Align;
+use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::OwnedDoc;
+use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::TableView;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
 use lookin::preview::preview_formats::preview_format_build_file;
-use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -53,28 +57,10 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle, PreviewAlign and PreviewDocFormat of preview/preview_doc.rs
-const PREVIEW_STYLE_DIM: c_int = 2;
-const PREVIEW_STYLE_BOLD: c_int = 4;
-const PREVIEW_STYLE_ITALIC: c_int = 5;
-const PREVIEW_STYLE_UNDERLINE: c_int = 6;
-const PREVIEW_STYLE_STRIKE: c_int = 7;
-const PREVIEW_STYLE_LINK: c_int = 24;
-const PREVIEW_STYLE_FAMILY: c_int = 37;
-const PREVIEW_STYLE_SCALE: c_int = 38;
-const PREVIEW_STYLE_COLOR: c_int = 39;
-const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
-const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
-const PREVIEW_STYLE_OUTLINE1: c_int = 42;
-const PREVIEW_STYLE_OUTLINE2: c_int = 43;
-const PREVIEW_ALIGN_CENTER: c_int = 1;
-const PREVIEW_ALIGN_RIGHT: c_int = 2;
-const PREVIEW_DOC_TEXT: c_int = 0;
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 /// OFFICE97_MAX_DRAWN of office/office97.rs
-const OFFICE97_MAX_DRAWN: c_uint = 20;
+const OFFICE97_MAX_DRAWN: u32 = 20;
 // FileKind of core/file_types.rs
-use lookin::core::file_types::FILE_KIND_TEXT;
-const FILE_KIND_OLE: c_int = 31;
 
 // --- Property sets ---
 
@@ -167,10 +153,10 @@ fn properties() {
     assert_eq!(utf8(&p.author), Some("Ann Smith"));
     assert_eq!(utf8(&p.last_author), Some("Bob"));
     assert_eq!(utf8(&p.app_name), Some("Microsoft Office Word"));
-    assert_eq!(p.modified, 1793361600);
+    assert_eq!(p.modified, Some(1793361600));
     assert_eq!(p.pages, 3);
     assert_eq!(p.words, 512);
-    assert_eq!(p.created, -1);
+    assert_eq!(p.created, None);
     let subtitle = ole_properties_subtitle(Some(p), b"Word 97-2003 document");
     assert_eq!(utf8(&subtitle), Some("Word 97-2003 document · Ann Smith · 3 pages · 512 words · modified 2026-10-30"));
     let mut doc = OwnedDoc::new();
@@ -266,13 +252,13 @@ fn build_file(
     path: &str,
     name: &str,
     raw: bool,
-    kind: Option<&mut c_int>,
+    kind: Option<&mut FileKind>,
     err: &mut Option<glib::Error>,
 ) -> Option<Doc> {
     match preview_format_build_file(path.as_bytes(), name.as_bytes(), 65536, raw, None, kind) {
         Ok(d) => Some(Doc::from(d)),
         Err(e) => {
-            *err = e;
+            *err = e.failure();
             None
         }
     }
@@ -286,11 +272,11 @@ fn fixture_path(name: &str) -> String {
 fn fixture(name: &str) -> Option<Doc> {
     let path = fixture_path(name);
     let mut err = None;
-    let mut kind = FILE_KIND_TEXT;
+    let mut kind = FileKind::Text;
     // Word documents: their text view (m), which the tests read
     let doc = build_file(&path, name, name.ends_with(".doc"), Some(&mut kind), &mut err);
     assert!(err.is_none());
-    assert_eq!(kind, FILE_KIND_OLE);
+    assert_eq!(kind, FileKind::Ole);
     doc
 }
 
@@ -347,10 +333,10 @@ fn preview_of(file: &[u8], name: &str) -> Doc {
 }
 
 /// First span of a style covering the text "what" (None if none)
-fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan> {
+fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a PreviewSpan> {
     let at = doc.text().find(what).expect("text in the document");
-    let start = doc.text()[..at].chars().count() as c_int;
-    let end = start + what.chars().count() as c_int;
+    let start = doc.text()[..at].chars().count() as i32;
+    let end = start + what.chars().count() as i32;
     doc.spans().iter().find(|sp| sp.style == style && sp.start <= start && sp.end >= end)
 }
 
@@ -376,12 +362,12 @@ fn word97_synthetic() {
     ob.add("1Table", &table);
     let file = build(ob);
     let doc = preview_of(&file, "menu.doc");
-    assert_eq!(doc.get().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.get().format, DocFormat::Text);
     let t = doc.text();
     assert!(t.starts_with("menu.doc\nWord 97-2003 document · "));
     assert!(t.contains("\n\nCafé “menu”\nFields link and été 😀\n<b>\n"));
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, "link").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, " and").is_none());
+    assert!(span_on(&doc, PreviewStyle::Link, "link").is_some());
+    assert!(span_on(&doc, PreviewStyle::Link, " and").is_none());
     assert!(!t.contains("HYPERLINK"));
 }
 
@@ -532,21 +518,21 @@ fn word97_formatting() {
          ────────────────────────\nFooter line\n"
     ));
     // Style: bold, 16 pt over Normal's 12 pt, centred; Normal's font
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "Title").is_some());
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_SCALE, "Title")), Some("1.333"));
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_FAMILY, "Title")), Some("Liberation Serif"));
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Title").is_some()); // Heading 1 style: the tagbar lists it
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Red").is_none());
-    assert_eq!(layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Title")).align, PREVIEW_ALIGN_CENTER);
+    assert!(span_on(&doc, PreviewStyle::Bold, "Title").is_some());
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Scale, "Title")), Some("1.333"));
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Family, "Title")), Some("Liberation Serif"));
+    assert!(span_on(&doc, PreviewStyle::Outline1, "Title").is_some()); // Heading 1 style: the tagbar lists it
+    assert!(span_on(&doc, PreviewStyle::Outline1, "Red").is_none());
+    assert_eq!(layout(span_on(&doc, PreviewStyle::Paragraph, "Title")).align, Align::Center);
     // Direct formatting
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "Red").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_SCALE, "Red").is_none());
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_COLOR, "Red")), Some("#ff0000"));
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_HIGHLIGHT, " marked")), Some("#ffff00"));
-    let l = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Red marked"));
-    assert_eq!(l.align, PREVIEW_ALIGN_RIGHT);
+    assert!(span_on(&doc, PreviewStyle::Bold, "Red").is_none());
+    assert!(span_on(&doc, PreviewStyle::Scale, "Red").is_none());
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Color, "Red")), Some("#ff0000"));
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Highlight, " marked")), Some("#ffff00"));
+    let l = layout(span_on(&doc, PreviewStyle::Paragraph, "Red marked"));
+    assert_eq!(l.align, Align::Right);
     assert_eq!(l.left, 48);
-    assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Header line").is_some());
+    assert!(span_on(&doc, PreviewStyle::Dim, "Header line").is_some());
 }
 
 fn word97_encrypted() {
@@ -557,7 +543,7 @@ fn word97_encrypted() {
     ob.add("1Table", &table);
     let file = build(ob);
     let doc = preview_of(&file, "secret.doc");
-    assert_eq!(doc.get().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.get().format, DocFormat::Text);
     assert!(doc.text().contains("Encrypted"));
     assert!(!doc.text().contains("secret\n"));
 }
@@ -598,23 +584,23 @@ fn word_fixture_pages() {
 
 fn word_fixture() {
     let doc = fixture("report.doc").unwrap();
-    assert_eq!(doc.get().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.get().format, DocFormat::Text);
     let t = doc.text();
     assert!(t.starts_with("Quarterly Report\nWord 97-2003 document · Lookin UI test · "));
     assert!(t.contains("Text can be bold, italic, underlined or struck, with E = mc2."));
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "bold").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "italic").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_UNDERLINE, "underlined").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_STRIKE, "struck").is_some());
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_FAMILY, "Prepared for")), Some("Calibri"));
+    assert!(span_on(&doc, PreviewStyle::Bold, "bold").is_some());
+    assert!(span_on(&doc, PreviewStyle::Italic, "italic").is_some());
+    assert!(span_on(&doc, PreviewStyle::Underline, "underlined").is_some());
+    assert!(span_on(&doc, PreviewStyle::Strike, "struck").is_some());
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Family, "Prepared for")), Some("Calibri"));
     // Headings: the style's font and size (14 pt over 11 pt)
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_SCALE, "Next steps")), Some("1.273"));
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE2, "Next steps").is_some()); // Heading 2: in the tagbar
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Scale, "Next steps")), Some("1.273"));
+    assert!(span_on(&doc, PreviewStyle::Outline2, "Next steps").is_some()); // Heading 2: in the tagbar
                                                                             // Nested list item indented further
-    let outer = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Faster previews"));
-    let inner = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Headings, lists"));
+    let outer = layout(span_on(&doc, PreviewStyle::Paragraph, "Faster previews"));
+    let inner = layout(span_on(&doc, PreviewStyle::Paragraph, "Headings, lists"));
     assert!(inner.left > outer.left);
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, "Project page").is_some());
+    assert!(span_on(&doc, PreviewStyle::Link, "Project page").is_some());
     assert!(t.contains("│ Q1      │ 1 204 │ 3.2 GB │"));
     assert!(t.contains("End of the report.\n"));
 }
@@ -996,7 +982,7 @@ fn ppt_synthetic() {
     assert_eq!(opt_text(para_of(body, 0).bullet.as_ref()).as_deref(), Some("\u{2022}"));
     assert_eq!(text(&run_of(body, 1, 0).text), "Food € drinks");
     let s2 = &deck.slides[1];
-    assert_eq!(para_of(shape_of(s2, 0), 0).align, SLIDE_ALIGN_CENTER);
+    assert_eq!(para_of(shape_of(s2, 0), 0).align, Align::Center);
     drop(deck);
     let stream = ppt_stream(true);
     let doc = presentation_preview(&stream);
@@ -1127,8 +1113,8 @@ fn ppt_drawing() {
     assert_eq!(rect.h, 144.0);
     assert_eq!(rect.fill, 0x00A000);
     assert_eq!(rect.line, SLIDE_NO_COLOR);
-    assert_eq!(rect.anchor, SLIDE_ANCHOR_MIDDLE);
-    assert_eq!(para_of(rect, 0).align, SLIDE_ALIGN_CENTER);
+    assert_eq!(rect.anchor, Anchor::Middle);
+    assert_eq!(para_of(rect, 0).align, Align::Center);
     let r = run_of(rect, 0, 0);
     assert_eq!(text(&r.text), "Hello");
     assert!(r.bold);
@@ -1136,7 +1122,7 @@ fn ppt_drawing() {
     assert_eq!(r.color, 0x008000);
     // The group child, mapped from its child space; flipped
     let ell = shape_of(slide, 1);
-    assert_eq!(ell.geometry, SLIDE_GEOM_ELLIPSE);
+    assert_eq!(ell.geometry, Geom::Ellipse);
     assert_eq!(ell.x, 144.0 + 72.0);
     assert_eq!(ell.y, 288.0);
     assert_eq!(ell.w, 72.0);

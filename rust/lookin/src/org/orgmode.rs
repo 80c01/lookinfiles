@@ -4,14 +4,15 @@
 //! checkbox, folding, links) written back to the file on disk.
 
 use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
 use crate::editor::editor::editor_open;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
+use crate::org::org_doc::OrgVisibility;
 use crate::org::org_doc::{
     heading_level, org_line, org_lines_join, org_lines_new, org_todo_config_new, org_todo_cycle, Lines, OrgPos,
     OrgTodoConfig,
@@ -23,10 +24,8 @@ use crate::org::org_time::Now;
 use crate::preview::preview_state::{self, preview_state_raw};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 use TagVal::{D, I, S};
 
 use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
@@ -47,66 +46,63 @@ pub fn orgmode_install_gtksourceview_spec() {
 /// Register tags for rich Orgmode rendering in GtkTextBuffer
 pub fn ensure_orgmode_tags(buffer: &gtk4::TextBuffer) {
     // Colours and fonts as roles ("@accent"): they follow theme changes
-    let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
+    let create = |name: &str, props: &[(&str, TagVal)]| {
         tag_make(buffer, name, true, props);
     };
-    let bold = (c"weight", I(WEIGHT_BOLD));
-    let fg = |role: &'static CStr| (c"foreground", S(role));
-    let bg = |role: &'static CStr| (c"background", S(role));
-    let small = (c"scale", D(FONT_SCALE_SMALL));
-    let code = (c"family", S(c"@font_code"));
-    let above = |n: i32| (c"pixels-above-lines", I(n));
-    let below = |n: i32| (c"pixels-below-lines", I(n));
+    let bold = ("weight", I(WEIGHT_BOLD));
+    let fg = |role: &'static str| ("foreground", S(role));
+    let bg = |role: &'static str| ("background", S(role));
+    let small = ("scale", D(FONT_SCALE_SMALL));
+    let code = ("family", S("@font_code"));
+    let above = |n: i32| ("pixels-above-lines", I(n));
+    let below = |n: i32| ("pixels-below-lines", I(n));
 
-    create(c"org_title", &[(c"scale", D(1.6)), bold, fg(c"@accent_fg"), above(12), below(6)]);
-    create(c"org_meta", &[small, (c"style", I(STYLE_ITALIC)), fg(c"@fg_subtle"), below(4)]);
-    create(c"org_banner", &[small, fg(c"@fg_subtle"), above(2), below(6)]);
-    create(c"org_h1", &[(c"scale", D(1.35)), bold, fg(c"@syn_constant"), above(12), below(4)]);
-    create(c"org_h2", &[(c"scale", D(1.25)), bold, fg(c"@syn_function"), above(10), below(3)]);
-    create(c"org_h3", &[(c"scale", D(1.15)), bold, fg(c"@syn_type"), above(8), below(2)]);
-    create(c"org_h4", &[(c"scale", D(1.05)), bold, fg(c"@syn_control"), above(6), below(2)]);
-    create(c"org_h5", &[(c"scale", D(1.0)), bold, fg(c"@syn_string"), above(4), below(2)]);
-    create(c"org_h6", &[(c"scale", D(0.95)), bold, fg(c"@syn_variable"), above(4), below(2)]);
-    create(c"org_todo", &[bold, fg(c"@badge_fg"), bg(c"@badge_red")]);
-    create(c"org_done", &[bold, fg(c"@badge_fg"), bg(c"@badge_green")]);
-    create(c"org_next", &[bold, fg(c"@badge_fg"), bg(c"@badge_blue")]);
-    create(c"org_running", &[bold, fg(c"@highlight_fg"), bg(c"@highlight")]);
-    create(c"org_waiting", &[bold, fg(c"@badge_fg"), bg(c"@badge_orange")]);
-    create(c"org_cancelled", &[bold, fg(c"@fg_subtle"), bg(c"@bg_code_inline"), (c"strikethrough", I(1))]);
-    create(c"org_done_text", &[(c"strikethrough", I(1)), fg(c"@fg_faint")]);
-    create(c"org_prio_a", &[bold, fg(c"@error")]);
-    create(c"org_prio_b", &[bold, fg(c"@syn_escape")]);
-    create(c"org_prio_c", &[bold, fg(c"@accent_fg")]);
-    create(c"org_tag", &[small, fg(c"@syn_variable"), bg(c"@bg_code_inline")]);
-    create(c"org_deadline_label", &[bold, fg(c"@error")]);
-    create(c"org_scheduled_label", &[bold, fg(c"@syn_type")]);
-    create(c"org_closed_label", &[fg(c"@fg_faint")]);
-    create(c"org_timestamp", &[fg(c"@syn_escape"), (c"underline", I(UNDERLINE_SINGLE))]);
-    create(c"org_inactive_ts", &[fg(c"@fg_faint")]);
-    create(c"org_drawer", &[code, small, fg(c"@fg_faint"), bg(c"@bg_block")]);
-    create(
-        c"org_src_block",
-        &[code, bg(c"@bg_block"), fg(c"@fg_text"), (c"left-margin", I(24)), (c"right-margin", I(24))],
-    );
-    create(c"org_src_header", &[code, small, fg(c"@fg_subtle"), bg(c"@bg_block"), (c"left-margin", I(24))]);
-    create(c"org_quote", &[(c"style", I(STYLE_ITALIC)), fg(c"@fg_muted"), (c"left-margin", I(24))]);
-    create(c"org_table", &[code, fg(c"@fg_text")]);
-    create(c"org_table_hdr", &[code, bold, fg(c"@accent_fg")]);
-    create(c"org_checkbox_checked", &[fg(c"@success"), bold]);
-    create(c"org_checkbox_unchecked", &[fg(c"@fg_text"), bold]);
-    create(c"org_checkbox_partial", &[fg(c"@warning"), bold]);
-    create(c"org_cookie", &[fg(c"@accent_fg"), small, bold]);
-    create(c"org_fold_cookie", &[fg(c"@fg_subtle"), bold]);
-    create(c"org_bold", &[bold]);
-    create(c"org_italic", &[(c"style", I(STYLE_ITALIC))]);
-    create(c"org_underline", &[(c"underline", I(UNDERLINE_SINGLE))]);
-    create(c"org_code", &[code, fg(c"@syn_string"), bg(c"@bg_code_inline")]);
-    create(c"org_strike", &[(c"strikethrough", I(1)), fg(c"@fg_subtle")]);
-    create(c"org_link", &[fg(c"@link"), (c"underline", I(UNDERLINE_SINGLE))]);
+    create("org_title", &[("scale", D(1.6)), bold, fg("@accent_fg"), above(12), below(6)]);
+    create("org_meta", &[small, ("style", I(STYLE_ITALIC)), fg("@fg_subtle"), below(4)]);
+    create("org_banner", &[small, fg("@fg_subtle"), above(2), below(6)]);
+    create("org_h1", &[("scale", D(1.35)), bold, fg("@syn_constant"), above(12), below(4)]);
+    create("org_h2", &[("scale", D(1.25)), bold, fg("@syn_function"), above(10), below(3)]);
+    create("org_h3", &[("scale", D(1.15)), bold, fg("@syn_type"), above(8), below(2)]);
+    create("org_h4", &[("scale", D(1.05)), bold, fg("@syn_control"), above(6), below(2)]);
+    create("org_h5", &[("scale", D(1.0)), bold, fg("@syn_string"), above(4), below(2)]);
+    create("org_h6", &[("scale", D(0.95)), bold, fg("@syn_variable"), above(4), below(2)]);
+    create("org_todo", &[bold, fg("@badge_fg"), bg("@badge_red")]);
+    create("org_done", &[bold, fg("@badge_fg"), bg("@badge_green")]);
+    create("org_next", &[bold, fg("@badge_fg"), bg("@badge_blue")]);
+    create("org_running", &[bold, fg("@highlight_fg"), bg("@highlight")]);
+    create("org_waiting", &[bold, fg("@badge_fg"), bg("@badge_orange")]);
+    create("org_cancelled", &[bold, fg("@fg_subtle"), bg("@bg_code_inline"), ("strikethrough", I(1))]);
+    create("org_done_text", &[("strikethrough", I(1)), fg("@fg_faint")]);
+    create("org_prio_a", &[bold, fg("@error")]);
+    create("org_prio_b", &[bold, fg("@syn_escape")]);
+    create("org_prio_c", &[bold, fg("@accent_fg")]);
+    create("org_tag", &[small, fg("@syn_variable"), bg("@bg_code_inline")]);
+    create("org_deadline_label", &[bold, fg("@error")]);
+    create("org_scheduled_label", &[bold, fg("@syn_type")]);
+    create("org_closed_label", &[fg("@fg_faint")]);
+    create("org_timestamp", &[fg("@syn_escape"), ("underline", I(UNDERLINE_SINGLE))]);
+    create("org_inactive_ts", &[fg("@fg_faint")]);
+    create("org_drawer", &[code, small, fg("@fg_faint"), bg("@bg_block")]);
+    create("org_src_block", &[code, bg("@bg_block"), fg("@fg_text"), ("left-margin", I(24)), ("right-margin", I(24))]);
+    create("org_src_header", &[code, small, fg("@fg_subtle"), bg("@bg_block"), ("left-margin", I(24))]);
+    create("org_quote", &[("style", I(STYLE_ITALIC)), fg("@fg_muted"), ("left-margin", I(24))]);
+    create("org_table", &[code, fg("@fg_text")]);
+    create("org_table_hdr", &[code, bold, fg("@accent_fg")]);
+    create("org_checkbox_checked", &[fg("@success"), bold]);
+    create("org_checkbox_unchecked", &[fg("@fg_text"), bold]);
+    create("org_checkbox_partial", &[fg("@warning"), bold]);
+    create("org_cookie", &[fg("@accent_fg"), small, bold]);
+    create("org_fold_cookie", &[fg("@fg_subtle"), bold]);
+    create("org_bold", &[bold]);
+    create("org_italic", &[("style", I(STYLE_ITALIC))]);
+    create("org_underline", &[("underline", I(UNDERLINE_SINGLE))]);
+    create("org_code", &[code, fg("@syn_string"), bg("@bg_code_inline")]);
+    create("org_strike", &[("strikethrough", I(1)), fg("@fg_subtle")]);
+    create("org_link", &[fg("@link"), ("underline", I(UNDERLINE_SINGLE))]);
 }
 
 /// Heading level of an Org line ("** Title" -> 2), 0 if not a heading
-pub fn orgmode_heading_level(line: &[u8]) -> c_int {
+pub fn orgmode_heading_level(line: &[u8]) -> i32 {
     heading_level(line)
 }
 
@@ -132,8 +128,8 @@ pub fn render_orgmode_to_buffer(
     is_preview: bool,
     file_name: Option<&[u8]>,
     total_size: i64,
-    folded_lines: Option<&std::collections::HashSet<c_int>>,
-    global_fold: c_int,
+    folded_lines: Option<&std::collections::HashSet<i32>>,
+    global_fold: OrgVisibility,
 ) {
     let (out, line_maps) =
         org_render_parse(org_text, doc_path, is_preview, file_name, total_size, folded_lines, global_fold);
@@ -141,7 +137,7 @@ pub fn render_orgmode_to_buffer(
 }
 
 /// The line info of the preview line target_buf_line, None if none
-fn find_line_info(buffer: &gtk4::TextBuffer, target_buf_line: c_int) -> Option<OrgLineInfo> {
+fn find_line_info(buffer: &gtk4::TextBuffer, target_buf_line: i32) -> Option<OrgLineInfo> {
     let line_maps = rust_data::<_, Vec<OrgLineInfo>>(buffer, LINE_MAPS_KEY)?;
     line_maps.iter().find(|info| info.buffer_line == target_buf_line).cloned()
 }
@@ -150,7 +146,7 @@ fn find_line_info(buffer: &gtk4::TextBuffer, target_buf_line: c_int) -> Option<O
 type FileLineOp = fn(&mut Lines, &mut OrgPos, &OrgTodoConfig, &Now) -> bool;
 
 /// Run an org_doc command on line file_line of the Org file on disk and save it
-fn edit_file_line(file_path: Option<&[u8]>, file_line: c_int, op: FileLineOp) -> bool {
+fn edit_file_line(file_path: Option<&[u8]>, file_line: i32, op: FileLineOp) -> bool {
     let Some(path) = file_path.map(|p| String::from_utf8_lossy(p).into_owned()) else { return false };
     let Ok(contents) = std::fs::read(&path) else { return false };
     // (up to a NUL, as the C string it was)
@@ -182,31 +178,26 @@ fn op_toggle_checkbox(lines: &mut Lines, pos: &mut OrgPos, cfg: &OrgTodoConfig, 
 
 /// Cycle the TODO keyword on file_line of an Org file on disk (same rules
 /// as the editor: #+TODO keywords, cookies, logdone)
-pub fn orgmode_cycle_todo_at_line(file_path: Option<&[u8]>, file_line: c_int) -> bool {
+pub fn orgmode_cycle_todo_at_line(file_path: Option<&[u8]>, file_line: i32) -> bool {
     edit_file_line(file_path, file_line, op_cycle_todo)
 }
 
 /// Toggle the checkbox on file_line of an Org file on disk
-pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: c_int) -> bool {
+pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: i32) -> bool {
     edit_file_line(file_path, file_line, op_toggle_checkbox)
 }
 
 /// The preview shows an Org file, rendered (not raw)
 fn org_preview(app: App) -> bool {
-    is_org_file(&preview_state::name(app).unwrap_or_default()) && preview_state_raw(app) == 0
+    is_org_file(&preview_state::name(app).unwrap_or_default()) && !preview_state_raw(app)
 }
 
 /// The preview's text view and buffer, None if not built
 fn preview_view(app: App) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
     {
         let view = app.text_view.get()?.downcast().ok()?;
-        Some((view, preview_buffer(app)?))
+        Some((view, app.buffer.get()?))
     }
-}
-
-/// The preview's buffer, None if not built
-fn preview_buffer(app: App) -> Option<gtk4::TextBuffer> {
-    app.buffer.get()
 }
 
 /// The path of the previewed file
@@ -222,20 +213,20 @@ fn cursor_line_info(buffer: &gtk4::TextBuffer) -> Option<OrgLineInfo> {
 
 /// Handle a click on an Org document in the preview (cycles TODOs,
 /// folds/unfolds headings, toggles checkboxes, opens links)
-pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
-    let Some((view, buffer)) = preview_view(app) else { return 0 };
+pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
+    let Some((view, buffer)) = preview_view(app) else { return false };
     if !org_preview(app) {
-        return 0;
+        return false;
     }
     // Past the end of a line: its end (GTK fills the iter there too)
-    let iter = view.iter_at_location(x as c_int, y as c_int).unwrap_or_else(|| {
-        let (mut iter, _) = view.line_at_y(y as c_int);
+    let iter = view.iter_at_location(x as i32, y as i32).unwrap_or_else(|| {
+        let (mut iter, _) = view.line_at_y(y as i32);
         if !iter.ends_line() {
             iter.forward_to_line_end();
         }
         iter
     });
-    let Some(info) = find_line_info(&buffer, iter.line()) else { return 0 };
+    let Some(info) = find_line_info(&buffer, iter.line()) else { return false };
 
     // 1. If clicked on link, open it
     if let Some(target) = &info.link_target {
@@ -243,10 +234,10 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
             let launcher = gtk4::UriLauncher::new(target);
             let window: Option<gtk4::Window> = app.window.get().and_downcast();
             launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
-            return 1;
+            return true;
         } else if std::path::Path::new(target).exists() {
             editor_open(app, target.as_bytes(), target.as_bytes());
-            return 1;
+            return true;
         }
     }
 
@@ -259,68 +250,68 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
     if on_todo {
         // Cycle TODO state
         orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
-        return 1;
+        app_emit(app, AppEvent::PreviewStale);
+        return true;
     }
     if info.heading_level > 0 {
         // Toggle heading folding
         orgmode_toggle_heading_fold(app, info.file_line);
-        return 1;
+        return true;
     }
 
     // 2. If line has checkbox, toggle it
     if info.is_checkbox {
         orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
-        return 1;
+        app_emit(app, AppEvent::PreviewStale);
+        return true;
     }
-    0
+    false
 }
 
 /// Org-mode keys in the viewer panel (Tab: fold heading, Shift+Tab: global
 /// fold cycle, t: cycle TODO, Space: toggle checkbox)
-pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub fn orgmode_handle_viewer_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     if !org_preview(app) {
-        return 0;
+        return false;
     }
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
-    let cursor_info = || preview_buffer(app).and_then(|buffer| cursor_line_info(&buffer));
+    let cursor_info = || app.buffer.get().and_then(|buffer| cursor_line_info(&buffer));
 
     // Shift+Tab: Global Visibility Cycling
-    if keyval == gdk::GDK_KEY_ISO_Left_Tab as c_uint
-        || (keyval == gdk::GDK_KEY_Tab as c_uint && state & gdk::GDK_SHIFT_MASK != 0)
+    if keyval == gdk::GDK_KEY_ISO_Left_Tab as u32
+        || (keyval == gdk::GDK_KEY_Tab as u32 && state & gdk::GDK_SHIFT_MASK != 0)
     {
         orgmode_cycle_global_fold(app);
-        return 1;
+        return true;
     }
 
     // Tab: Fold / Unfold heading at the cursor
-    if keyval == gdk::GDK_KEY_Tab as c_uint {
+    if keyval == gdk::GDK_KEY_Tab as u32 {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_toggle_heading_fold(app, info.file_line);
-            return 1;
+            return true;
         }
         // Not on a heading: global cycle
         orgmode_cycle_global_fold(app);
-        return 1;
+        return true;
     }
 
     // 't': Cycle TODO state of current heading
-    if keyval == gdk::GDK_KEY_t as c_uint && plain {
+    if keyval == gdk::GDK_KEY_t as u32 && plain {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
-            return 1;
+            app_emit(app, AppEvent::PreviewStale);
+            return true;
         }
     }
 
     // Space or Return on checkbox: toggle
-    if (keyval == gdk::GDK_KEY_space as c_uint || keyval == gdk::GDK_KEY_Return as c_uint) && plain {
+    if (keyval == gdk::GDK_KEY_space as u32 || keyval == gdk::GDK_KEY_Return as u32) && plain {
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
             orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
-            return 1;
+            app_emit(app, AppEvent::PreviewStale);
+            return true;
         }
     }
-    0
+    false
 }

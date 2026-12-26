@@ -13,14 +13,11 @@ use crate::support::{setenv, Suite};
 use gtk4::pango::Underline;
 use gtk4::prelude::*;
 use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Window};
-use lookin::formats::side_diff::{
-    side_diff_compute, SideDiffDoc, SideDiffSpan, SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED,
-    SIDE_DIFF_REMOVED,
-};
+use lookin::formats::side_diff::SideDiff;
+use lookin::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffSpan};
 use lookin::preview::diff_tab_render::{
     diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified,
 };
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "diff_tab_render",
@@ -42,7 +39,7 @@ fn text_of(b: &TextBuffer) -> String {
     buffer_text(b, false)
 }
 
-fn line_text(b: &TextBuffer, line: c_int) -> String {
+fn line_text(b: &TextBuffer, line: i32) -> String {
     let start = b.iter_at_line(line).unwrap();
     let mut end = start;
     if !end.ends_line() {
@@ -55,7 +52,7 @@ fn lookup(b: &TextBuffer, name: &str) -> Option<TextTag> {
     b.tag_table().lookup(name)
 }
 
-fn has_tag(b: &TextBuffer, line: c_int, offset: c_int, name: &str) -> bool {
+fn has_tag(b: &TextBuffer, line: i32, offset: i32, name: &str) -> bool {
     lookup(b, name).is_some_and(|t| b.iter_at_line_offset(line, offset).unwrap().has_tag(&t))
 }
 
@@ -85,26 +82,26 @@ fn split() {
     let (l, r) = (&TextBuffer::new(None), &TextBuffer::new(None));
     diff_render_split(&doc, l, r, None, None);
     let n = doc.rows.len();
-    assert_eq!(l.line_count(), n as c_int);
-    assert_eq!(r.line_count(), n as c_int);
+    assert_eq!(l.line_count(), n as i32);
+    assert_eq!(r.line_count(), n as i32);
     let (mut seen_mod, mut seen_add, mut seen_rem) = (false, false, false);
     for i in 0..n {
         let rw = &doc.rows[i];
-        let line = i as c_int;
+        let line = i as i32;
         assert_eq!(line_text(l, line).as_bytes(), &rw.left_text);
         assert_eq!(line_text(r, line).as_bytes(), &rw.right_text);
         match rw.kind {
-            SIDE_DIFF_EQUAL => {
+            SideDiff::Equal => {
                 assert!(!has_tag(l, line, 0, "diff-removed"));
                 assert!(!has_tag(r, line, 0, "diff-added"));
                 assert!(!has_tag(l, line, 0, "diff-filler"));
             }
-            SIDE_DIFF_ADDED => {
+            SideDiff::Added => {
                 seen_add = true;
                 assert!(has_tag(l, line, 0, "diff-filler"));
                 assert!(has_tag(r, line, 0, "diff-added"));
             }
-            SIDE_DIFF_REMOVED => {
+            SideDiff::Removed => {
                 seen_rem = true;
                 assert!(has_tag(l, line, 0, "diff-removed"));
                 assert!(has_tag(r, line, 0, "diff-filler"));
@@ -126,7 +123,7 @@ fn split() {
     assert!(lookup(r, "diff-subtle").is_some());
 
     // Spans: one valid on a multi-byte line, the others skipped
-    for rw in doc.rows.iter_mut().filter(|r| r.kind == SIDE_DIFF_MODIFIED) {
+    for rw in doc.rows.iter_mut().filter(|r| r.kind == SideDiff::Modified) {
         rw.left_text = "éé abc".as_bytes().to_vec();
         // "a" (bytes 5 to 6, characters 3 to 4); empty, reversed, past
         // the line's 8 bytes
@@ -183,7 +180,7 @@ fn unified() {
     assert_eq!(last.hunks[0], 0);
     assert_eq!(last.src_lines.len(), 9);
     assert_eq!(last.src_right.len(), 9);
-    let want_lines: [c_int; 9] = [7, 7, 8, 9, 10, 10, 11, 12, 13];
+    let want_lines: [i32; 9] = [7, 7, 8, 9, 10, 10, 11, 12, 13];
     let want_right: [bool; 9] = [true, true, true, true, false, true, true, true, true];
     for i in 0..9 {
         assert_eq!(last.src_lines[i], want_lines[i]);
@@ -208,7 +205,7 @@ fn unified() {
         last = diff_render_unified(&doc, u);
         assert_eq!(last.hunks.len(), if gap == 6 { 1 } else { 2 });
         if gap == 7 {
-            assert_eq!(line_text(u, last.hunks[1] as c_int), "@@ -10,7 +10,7 @@");
+            assert_eq!(line_text(u, last.hunks[1] as i32), "@@ -10,7 +10,7 @@");
         }
     }
 
@@ -224,7 +221,7 @@ fn unified() {
     last = diff_render_unified(&doc, u);
     assert_eq!(last.hunks.len(), 2);
     let second = last.hunks[1];
-    assert_eq!(line_text(u, second as c_int), "@@ -17,7 +19,7 @@");
+    assert_eq!(line_text(u, second as i32), "@@ -17,7 +19,7 @@");
     assert_eq!(last.src_lines[second as usize], 19);
     assert!(last.src_right[second as usize]);
     // Its first context line: right line 19 (left 17)

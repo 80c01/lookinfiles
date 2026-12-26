@@ -10,13 +10,12 @@ use crate::glib::markup_escape as escape;
 use crate::markup::markdown_link::{markdown_link_connect_label, markdown_link_enabled};
 use crate::markup::md_out::{md_out_append_tagged, MdOut};
 use crate::theme::fonts::fonts_family;
+use crate::theme::fonts::FontRole;
 use crate::theme::palette::{color_bytes, PAL_BG_CODE_INLINE, PAL_LINK, PAL_SYN_ESCAPE};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-use crate::theme::fonts::FONT_CODE;
 use crate::theme::fonts::FONT_SCALE_CODE;
 
 fn is_punct(c: u8) -> bool {
@@ -124,10 +123,10 @@ fn cell_markup_append(out: &mut Vec<u8>, text: &[u8], start: usize, len: usize, 
         if c == b'`' {
             if let Some(e) = text[p + 1..len].iter().position(|&b| b == b'`').map(|k| p + 1 + k) {
                 let esc = escape(&text[p + 1..e]);
-                let size = (FONT_SCALE_CODE * 100.0) as c_int;
+                let size = (FONT_SCALE_CODE * 100.0) as i32;
                 // As g_markup_printf_escaped() writes it
                 out.extend_from_slice(b"<span font_family=\"");
-                out.extend_from_slice(&escape(fonts_family(FONT_CODE).as_bytes()));
+                out.extend_from_slice(&escape(fonts_family(FontRole::Code).as_bytes()));
                 out.extend_from_slice(format!("\" size=\"{size}%\" foreground=\"").as_bytes());
                 out.extend_from_slice(&escape(&color_bytes(PAL_SYN_ESCAPE)));
                 out.extend_from_slice(b"\" background=\"");
@@ -236,7 +235,7 @@ fn cell_align(sep_cell: &[u8]) -> f32 {
 /// the frame's width would hold the view at its old width.
 fn fit_table_frame(hadj: &gtk4::Adjustment, frame: &gtk4::ScrolledWindow) {
     let view = frame.ancestor(gtk4::TextView::static_type()).and_downcast::<gtk4::TextView>();
-    let page = hadj.page_size() as c_int;
+    let page = hadj.page_size() as i32;
     let Some(view) = view.filter(|_| page > 0) else { return };
     // - 1: the text layout keeps a pixel for the cursor after the table
     let avail = page - view.left_margin() - view.right_margin() - 1;
@@ -333,7 +332,7 @@ pub fn markdown_table_insert_grid(
     iter: &mut gtk4::TextIter,
     rows: &[Vec<Vec<u8>>],
     aligns: &[Vec<u8>],
-    cols: c_uint,
+    cols: u32,
 ) {
     if cols == 0 {
         return;
@@ -357,7 +356,7 @@ pub fn markdown_table_insert_grid(
             // The text view gives anchored widgets their minimum size: ask for
             // the cell's length (up to 30 chars) so short cells never wrap
             let visible = clean_table_cell_text(text);
-            let chars = (crate::glib::utf8_strlen(&visible) as c_int + 1).min(30); // +1: bold header
+            let chars = (crate::glib::utf8_strlen(&visible) as i32 + 1).min(30); // +1: bold header
             label.set_width_chars(chars);
             label.set_max_width_chars(48);
             label.set_selectable(true);
@@ -367,7 +366,7 @@ pub fn markdown_table_insert_grid(
             if r > 1 {
                 label.add_css_class("md-td-sep");
             }
-            grid.attach(&label, c as c_int, r as c_int, 1, 1);
+            grid.attach(&label, c as i32, r as i32, 1, 1);
         }
     }
     let frame = gtk4::ScrolledWindow::new();
@@ -401,7 +400,7 @@ pub fn markdown_table_insert_grid(
 /// Without a view (no widgets): a text table with box-drawing borders
 ///
 /// The cells of rows are replaced by their plain text.
-pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], cols: c_uint) {
+pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], cols: u32) {
     if cols == 0 {
         return;
     }
@@ -441,9 +440,9 @@ pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], co
             border_bot.push_str("┘\n");
         }
     }
-    let mut tagged = |text: &[u8], tag: &CStr| md_out_append_tagged(out, text, Some(tag.to_bytes()));
+    let mut tagged = |text: &[u8], tag: &str| md_out_append_tagged(out, text, Some(tag.as_bytes()));
 
-    tagged(border_top.as_bytes(), c"md_table_border");
+    tagged(border_top.as_bytes(), "md_table_border");
 
     for (r, cells) in row_list.iter().enumerate() {
         let mut row_str = "│".as_bytes().to_vec();
@@ -457,11 +456,11 @@ pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], co
             row_str.extend_from_slice(" │".as_bytes());
         }
         row_str.push(b'\n');
-        tagged(&row_str, if r == 0 { c"md_table_header" } else { c"md_table" });
+        tagged(&row_str, if r == 0 { "md_table_header" } else { "md_table" });
         if r == 0 {
-            tagged(border_mid.as_bytes(), c"md_table_border");
+            tagged(border_mid.as_bytes(), "md_table_border");
         }
     }
 
-    tagged(border_bot.as_bytes(), c"md_table_border");
+    tagged(border_bot.as_bytes(), "md_table_border");
 }

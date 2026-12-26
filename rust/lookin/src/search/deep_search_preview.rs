@@ -7,9 +7,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, emit_preview_path};
 use crate::core::app_types::App;
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};
@@ -17,7 +16,6 @@ use crate::widgets::focus_route;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 
 const PREVIEW_WAIT_MS: u32 = 50; // the result moved to is previewed after the list's next frame
@@ -28,7 +26,7 @@ struct Inner {
     list: DeepSearchList,
     shown_in: RefCell<Option<glib::WeakRef<gtk4::Notebook>>>, // notebook the page was last shown in
     wait: RefCell<Option<FrameWait>>,                         // the result moved to, previewed after the next frame
-    pending: RefCell<Option<(CString, i32)>>,                 // its path and line
+    pending: RefCell<Option<(Vec<u8>, i32)>>,                 // its path and line
     map_handler: RefCell<Option<glib::SignalHandlerId>>,
 }
 
@@ -42,28 +40,24 @@ pub fn deep_search_page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> 
     nb.page_num(page).is_some().then_some(nb)
 }
 
-fn viewer_box_of(app: App) -> Option<gtk4::Widget> {
-    app.viewer_box.get()
-}
-
 /// Show the preview panel when hidden
 pub fn deep_search_show_preview_panel(app: App) {
-    let viewer = viewer_box_of(app);
+    let viewer = app.viewer_box.get();
     if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
 }
 
 impl Inner {
-    fn preview_notebook(&self) -> Option<gtk4::Widget> {
+    fn preview_notebook(&self) -> Option<gtk4::Notebook> {
         self.app.notebook.get()
     }
 
     fn viewer_box(&self) -> Option<gtk4::Widget> {
-        viewer_box_of(self.app)
+        self.app.viewer_box.get()
     }
 
     /// Out of the preview notebook: a preview does not hide the results
@@ -71,13 +65,13 @@ impl Inner {
         let Some(page) = self.page.upgrade() else { return false };
         match deep_search_page_notebook(&page) {
             None => false,
-            Some(nb) => self.preview_notebook().as_ref() != Some(nb.upcast_ref::<gtk4::Widget>()),
+            Some(nb) => self.preview_notebook().as_ref() != Some(&nb),
         }
     }
 
     /// Through the event bus: the preview module is not a dependency of search
-    fn preview_now(&self, path: &CStr, line: i32) {
-        emit_preview_path(self.app, path.to_bytes(), line);
+    fn preview_now(&self, path: &[u8], line: i32) {
+        emit_preview_path(self.app, path, line);
     }
 
     fn run_pending(&self) {
@@ -164,7 +158,7 @@ impl DeepSearchPreview {
 
     /// A result selected (asked false) or Space on it (asked true): see
     /// deep_search_list::Handlers::preview
-    pub fn result(&self, path: &CStr, line: i32, asked: bool) {
+    pub fn result(&self, path: &[u8], line: i32, asked: bool) {
         let dp = &self.0;
         let view = dp.list.view();
         if asked {

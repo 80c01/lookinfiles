@@ -1,6 +1,7 @@
 //! dap_protocol: the messages of the Debug Adapter Protocol.
 
 use crate::support::Suite;
+use lookin::debug::dap_protocol::DapMessageKind;
 use lookin::debug::dap_protocol::*;
 
 pub const SUITE: Suite = Suite {
@@ -45,7 +46,7 @@ fn outgoing() {
 
 fn messages() {
     let m = parse("{\"seq\":5,\"type\":\"response\",\"request_seq\":2,\"success\":true,\"command\":\"initialize\",\"body\":{\"supportsConfigurationDoneRequest\":true,\"supportsTerminateRequest\":false}}").expect("a message");
-    assert_eq!(m.kind, DAP_MSG_RESPONSE);
+    assert_eq!(m.kind, DapMessageKind::Response);
     assert_eq!(m.request_seq, 2);
     assert!(m.success);
     assert_eq!(m.command.as_deref(), Some("initialize"));
@@ -59,7 +60,7 @@ fn messages() {
     assert_eq!(m.message.as_deref(), Some("No such program: a.out"));
 
     let m = parse("{\"seq\":7,\"type\":\"event\",\"event\":\"stopped\",\"body\":{\"reason\":\"breakpoint\",\"threadId\":2,\"allThreadsStopped\":true,\"description\":\"Breakpoint 1\"}}").unwrap();
-    assert_eq!(m.kind, DAP_MSG_EVENT);
+    assert_eq!(m.kind, DapMessageKind::Event);
     assert_eq!(m.event.as_deref(), Some("stopped"));
     let st = dap_parse_stopped(m.body()).expect("stopped");
     assert_eq!(st.reason, "breakpoint");
@@ -88,7 +89,7 @@ fn messages() {
 
     let m =
         parse("{\"seq\":10,\"type\":\"request\",\"command\":\"runInTerminal\",\"arguments\":{\"args\":[]}}").unwrap();
-    assert_eq!(m.kind, DAP_MSG_REQUEST);
+    assert_eq!(m.kind, DapMessageKind::Request);
     assert_eq!(m.command.as_deref(), Some("runInTerminal"));
     assert!(m.arguments().is_some());
 

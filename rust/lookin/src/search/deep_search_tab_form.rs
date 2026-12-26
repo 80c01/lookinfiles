@@ -7,10 +7,12 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::file_types::{file_family_name, FILE_FAMILY_OTHER};
+use crate::core::file_types::file_family_name;
+use crate::core::file_types::FileFamily;
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use crate::gettext::tr;
-use crate::glib::{printf_s, Gboolean, FALSE};
+use crate::glib::printf_s;
+use crate::search::deep_query::EntryFilter;
 use crate::search::deep_query::{deep_query_check, deep_query_parse_date, deep_query_parse_size, DeepQuery};
 use crate::search::deep_search_date::deep_search_calendar_button;
 use crate::search::deep_search_store::SavedDeepSearch;
@@ -20,7 +22,6 @@ use crate::theme::icons::icon_button;
 use gtk4::gdk;
 use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::Weak;
 
 /// The option toggles of the content, and their keys (with Alt), as in
@@ -41,7 +42,7 @@ pub(crate) struct Form {
     pub(crate) family: gtk4::DropDown, // any, then the FileFamily values
     pub(crate) content: gtk4::Entry,
     pub(crate) options: [gtk4::ToggleButton; OPT_COUNT],
-    pub(crate) kind: gtk4::DropDown, // DeepKind
+    pub(crate) kind: gtk4::DropDown,
     pub(crate) min_size: gtk4::Entry,
     pub(crate) max_size: gtk4::Entry,
     pub(crate) after: gtk4::Entry,
@@ -142,17 +143,17 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
     *q = DeepQuery::default();
     q.name = Some(field_text(&f.name));
     q.extensions = Some(field_text(&f.extensions));
-    q.family = (f.family.selected() as c_int).wrapping_sub(1); // 0: any
+    q.family = family_chosen(f);
     q.exclude = Some(field_text(&f.exclude));
     let content = field_text(&f.content);
     if !content.is_empty() {
         q.content = Some(content);
     }
-    q.content_opts.match_case = f.option_on(OPT_CASE) as Gboolean;
-    q.content_opts.whole_word = f.option_on(OPT_WORD) as Gboolean;
-    q.content_opts.regex = f.option_on(OPT_REGEX) as Gboolean;
-    q.content_opts.fuzzy = f.option_on(OPT_FUZZY) as Gboolean;
-    q.kind = f.kind.selected() as c_int;
+    q.content_opts.match_case = f.option_on(OPT_CASE);
+    q.content_opts.whole_word = f.option_on(OPT_WORD);
+    q.content_opts.regex = f.option_on(OPT_REGEX);
+    q.content_opts.fuzzy = f.option_on(OPT_FUZZY);
+    q.kind = EntryFilter::from_index(f.kind.selected());
     q.hidden = f.hidden.is_active();
     q.one_filesystem = f.one_fs.is_active();
     if !read_size(f, &f.min_size, &mut q.min_size) || !read_size(f, &f.max_size, &mut q.max_size) {
@@ -174,11 +175,11 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
         show_error(
             f,
             Some(widget(&f.depth)),
-            Some(tr("The depth is a number of levels: 1 for the folder's own entries").to_bytes().to_vec()),
+            Some(tr("The depth is a number of levels: 1 for the folder's own entries").as_bytes().to_vec()),
         );
         return false;
     };
-    q.max_depth = levels as c_int;
+    q.max_depth = levels as i32;
     if let Some(content) = &q.content {
         if let Some(why) = text_search_check(content, &q.content_opts) {
             // TRANSLATORS: %s is the error of the regular expression
@@ -218,33 +219,33 @@ pub(crate) fn set_entry(e: &gtk4::Entry, text: &[u8]) {
 }
 
 /// set_entry() of a field of a saved search
-fn set_entry_opt(e: &gtk4::Entry, text: &Option<CString>) {
-    set_entry(e, text.as_deref().map_or(b"", CStr::to_bytes));
+fn set_entry_opt(e: &gtk4::Entry, text: &Option<String>) {
+    set_entry(e, text.as_deref().map_or(b"", str::as_bytes));
 }
 
 /// A copy of text (stripped), None when empty
-pub(crate) fn dup_nonempty(text: &[u8], strip: bool) -> Option<CString> {
+pub(crate) fn dup_nonempty(text: &[u8], strip: bool) -> Option<String> {
     let s = if strip { crate::glib::strip(text) } else { text };
     let s = crate::glib::until_nul(s);
-    (!s.is_empty()).then(|| crate::glib::cstring(s))
+    (!s.is_empty()).then(|| crate::glib::lossy(s))
 }
 
 /// Fill the criteria widgets from s (without touching the folder)
 pub(crate) fn apply_form(f: &Form, s: &SavedDeepSearch) {
     set_entry_opt(&f.name, &s.name);
-    let family = if s.family >= 0 && s.family < FILE_FAMILY_OTHER { (s.family + 1) as c_uint } else { 0 };
+    let family = s.family.filter(|&f| f != FileFamily::Other).map_or(0, |f| f as u32 + 1);
     f.family.set_selected(family);
-    if s.family >= 0 {
+    if s.family.is_some() {
         set_entry(&f.extensions, b"");
     } else {
         set_entry_opt(&f.extensions, &s.extensions);
     }
     set_entry_opt(&f.content, &s.content);
-    f.options[OPT_CASE].set_active(s.content_opts.match_case != FALSE);
-    f.options[OPT_WORD].set_active(s.content_opts.whole_word != FALSE);
-    f.options[OPT_REGEX].set_active(s.content_opts.regex != FALSE);
-    f.options[OPT_FUZZY].set_active(s.content_opts.regex == FALSE && s.content_opts.fuzzy != FALSE);
-    f.kind.set_selected(s.kind as c_uint);
+    f.options[OPT_CASE].set_active(s.content_opts.match_case);
+    f.options[OPT_WORD].set_active(s.content_opts.whole_word);
+    f.options[OPT_REGEX].set_active(s.content_opts.regex);
+    f.options[OPT_FUZZY].set_active(!s.content_opts.regex && s.content_opts.fuzzy);
+    f.kind.set_selected(s.kind as u32);
     set_entry_opt(&f.min_size, &s.min_size);
     set_entry_opt(&f.max_size, &s.max_size);
     set_entry_opt(&f.after, &s.after);
@@ -282,6 +283,12 @@ fn on_option_toggled(f: &Form, button: &gtk4::ToggleButton) {
 
 /// Extensions or a category, not both: a category empties and dims the
 /// extensions; a click in them (or typing) sets "Any category" back
+/// The category chosen, None for any
+pub(crate) fn family_chosen(f: &Form) -> Option<FileFamily> {
+    let row = f.family.selected() as usize;
+    row.checked_sub(1).and_then(|i| FileFamily::ALL.get(i)).copied()
+}
+
 fn on_family_changed(f: &Form) {
     if f.family.selected() > 0 {
         f.extensions.set_text("");
@@ -349,10 +356,10 @@ fn with_tab(tab: &Weak<DeepSearchTab>, run: impl FnOnce(&DeepSearchTab)) {
     }
 }
 
-fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &CStr, tooltip: &CStr, chars: c_int) -> gtk4::Entry {
+fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &str, tooltip: &str, chars: i32) -> gtk4::Entry {
     let e = gtk4::Entry::new();
-    e.set_placeholder_text(Some(&placeholder.to_string_lossy()));
-    e.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    e.set_placeholder_text(Some(placeholder));
+    e.set_tooltip_text(Some(tooltip));
     // A small minimum: the form fits a narrow preview panel
     e.set_width_chars(if chars > 0 { chars } else { 6 });
     if chars <= 0 {
@@ -364,8 +371,8 @@ fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &CStr, tooltip: &CStr, char
 }
 
 /// A label of the form, its fields on its right (a box)
-fn form_row(grid: &gtk4::Grid, row: c_int, col: c_int, label: &CStr, width: c_int) -> gtk4::Box {
-    let l = gtk4::Label::new(Some(&label.to_string_lossy()));
+fn form_row(grid: &gtk4::Grid, row: i32, col: i32, label: &str, width: i32) -> gtk4::Box {
+    let l = gtk4::Label::new(Some(label));
     l.set_xalign(1.0);
     l.add_css_class("ds-field");
     grid.attach(&l, col, row, 1, 1);
@@ -375,17 +382,17 @@ fn form_row(grid: &gtk4::Grid, row: c_int, col: c_int, label: &CStr, width: c_in
     bx
 }
 
-fn option_new(tab: &Weak<DeepSearchTab>, label: &str, tooltip: &CStr) -> gtk4::ToggleButton {
+fn option_new(tab: &Weak<DeepSearchTab>, label: &str, tooltip: &str) -> gtk4::ToggleButton {
     let b = gtk4::ToggleButton::with_label(label);
-    b.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    b.set_tooltip_text(Some(tooltip));
     b.set_focus_on_click(false);
     let tab = tab.clone();
     b.connect_toggled(move |b| with_tab(&tab, |dt| on_option_toggled(&dt.form, b)));
     b
 }
 
-fn between_label(text: &CStr) -> gtk4::Label {
-    let l = gtk4::Label::new(Some(&text.to_string_lossy()));
+fn between_label(text: &str) -> gtk4::Label {
+    let l = gtk4::Label::new(Some(text));
     l.add_css_class("ds-field");
     l
 }
@@ -404,8 +411,8 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     let bx = form_row(&grid, 0, 0, &tr("Folder"), 3);
     let folder = field_new(tab, &tr("Folder to search"), &tr("The folder searched, with everything below it"), 0);
     bx.append(&folder);
-    folder_suggest_attach(widget(&folder), app);
-    let parent = icon_button(c"pan-up", Some(&tr("Parent Folder")));
+    folder_suggest_attach(widget(&folder));
+    let parent = icon_button("pan-up", Some(&tr("Parent Folder")));
     let weak_folder = folder.downgrade();
     parent.connect_clicked(move |_| {
         if let Some(folder) = weak_folder.upgrade() {
@@ -415,7 +422,7 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
         }
     });
     bx.append(&parent);
-    let use_current = icon_button(c"folder", Some(&tr("Use the Explorer's Folder")));
+    let use_current = icon_button("folder", Some(&tr("Use the Explorer's Folder")));
     let weak_folder = folder.downgrade();
     use_current.connect_clicked(move |_| {
         if let (Some(folder), Some(base)) = (weak_folder.upgrade(), base_dir(app)) {
@@ -450,15 +457,13 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     bx.append(&extensions);
     // TRANSLATORS: between the extensions and the category of file
     bx.append(&between_label(&tr("or")));
-    let any = tr("Any category").to_string_lossy().into_owned();
+    let any = tr("Any category");
     let mut families = vec![any];
-    for f in 0..FILE_FAMILY_OTHER {
-        families.push(file_family_name(f).to_string_lossy().into_owned());
+    for f in FileFamily::ALL.into_iter().filter(|&f| f != FileFamily::Other) {
+        families.push(file_family_name(f).to_string());
     }
     let family = drop_down(&families.iter().map(String::as_str).collect::<Vec<_>>());
-    family.set_tooltip_text(Some(
-        &tr("A category of files, from their extension, instead of extensions").to_string_lossy(),
-    ));
+    family.set_tooltip_text(Some(&tr("A category of files, from their extension, instead of extensions")));
     let t = tab.clone();
     family.connect_selected_notify(move |_| with_tab(&t, |dt| on_family_changed(&dt.form)));
     bx.append(&family);
@@ -481,8 +486,8 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     bx.append(&toggles);
     let bx = form_row(&grid, 2, 2, &tr("Type"), 1);
     let (k0, k1, k2) = (tr("Files and folders"), tr("Files"), tr("Folders"));
-    let kind = drop_down(&[&k0.to_string_lossy(), &k1.to_string_lossy(), &k2.to_string_lossy()]);
-    kind.set_tooltip_text(Some(&tr("The kind of entries found (links count as files)").to_string_lossy()));
+    let kind = drop_down(&[k0.as_str(), k1.as_str(), k2.as_str()]);
+    kind.set_tooltip_text(Some(&tr("The kind of entries found (links count as files)")));
     bx.append(&kind);
 
     let size_tip = tr("In bytes, or with k, M, G (powers of 1024); both ends included; files only");
@@ -511,11 +516,11 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     bx.append(&depth);
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
     grid.attach(&bx, 1, 5, 3, 1);
-    let hidden = gtk4::CheckButton::with_label(&tr("Hidden entries").to_string_lossy());
-    hidden.set_tooltip_text(Some(&tr("Also the names starting with a dot").to_string_lossy()));
+    let hidden = gtk4::CheckButton::with_label(&tr("Hidden entries"));
+    hidden.set_tooltip_text(Some(&tr("Also the names starting with a dot")));
     bx.append(&hidden);
-    let one_fs = gtk4::CheckButton::with_label(&tr("This filesystem only").to_string_lossy());
-    one_fs.set_tooltip_text(Some(&tr("Do not enter the other filesystems mounted below the folder").to_string_lossy()));
+    let one_fs = gtk4::CheckButton::with_label(&tr("This filesystem only"));
+    one_fs.set_tooltip_text(Some(&tr("Do not enter the other filesystems mounted below the folder")));
     one_fs.set_active(true);
     bx.append(&one_fs);
     // Scrolled sideways in a panel narrower than the form

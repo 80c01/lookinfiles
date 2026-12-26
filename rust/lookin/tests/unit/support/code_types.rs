@@ -2,43 +2,15 @@
 //! mirrored to read what the modules return (same layout, #[repr(C)]), and
 //! the constants of the headers the suites name.
 
-use std::ffi::{c_int, c_uint};
+use lookin::code::code_symbol::SymbolKind;
 
-// CodeLang (code/code_symbol.rs)
-pub use lookin::code::code_symbol::{CODE_LANG_C, CODE_LANG_NONE};
-pub const CODE_LANG_CPP: c_int = 2;
-pub const CODE_LANG_JAVA: c_int = 3;
-pub const CODE_LANG_CSHARP: c_int = 4;
-pub const CODE_LANG_PYTHON: c_int = 5;
-pub const CODE_LANG_SHELL: c_int = 6;
-pub const CODE_LANG_JS: c_int = 7;
-pub const CODE_LANG_GO: c_int = 8;
-pub const CODE_LANG_RUST: c_int = 9;
-pub const CODE_LANG_LUA: c_int = 10;
-pub const CODE_LANG_RUBY: c_int = 11;
-pub const CODE_LANG_MAKE: c_int = 12;
-pub const CODE_LANG_LATEX: c_int = 26;
-
-// CodeSymbolKind (code/code_symbol.rs)
-pub const CODE_SYM_FUNCTION: c_int = 0;
-pub const CODE_SYM_METHOD: c_int = 1;
-pub const CODE_SYM_MACRO: c_int = 2;
-pub const CODE_SYM_TYPE: c_int = 3;
-pub const CODE_SYM_CLASS: c_int = 4;
-pub const CODE_SYM_VARIABLE: c_int = 5;
-pub const CODE_SYM_CONSTANT: c_int = 6;
-pub const CODE_SYM_FIELD: c_int = 7;
-pub const CODE_SYM_MODULE: c_int = 8;
-pub const CODE_SYM_TARGET: c_int = 9;
-pub const CODE_SYM_LABEL: c_int = 10;
-pub const CODE_SYM_REFERENCE: c_int = 11;
 pub const CODE_SYM_N_KINDS: usize = 12;
 /// CODE_SYM_KINDS_ALL
-pub const CODE_SYM_KINDS_ALL: c_uint = 0;
+pub const CODE_SYM_KINDS_ALL: u32 = 0;
 
 /// CODE_SYM_KIND_BIT(kind)
-pub const fn kind_bit(kind: c_int) -> c_uint {
-    1 << kind
+pub const fn kind_bit(kind: SymbolKind) -> u32 {
+    1 << kind as u32
 }
 
 pub use lookin::code::code_symbol::CodeSymbol;

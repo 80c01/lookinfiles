@@ -8,10 +8,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::{pango_cairo_show_layout, set_rust_data};
 use crate::theme::fonts::fonts_family;
+use crate::theme::fonts::FontRole;
 use crate::theme::palette::{
     palette_rgb, PAL_ACCENT, PAL_ACCENT_TEXT, PAL_ANSI_BLACK, PAL_ANSI_WHITE, PAL_BADGE_GREEN, PAL_BG_RAISED,
     PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_ERROR, PAL_FG_MUTED, PAL_FOCUS_RING,
@@ -24,10 +26,7 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
-
-use crate::theme::fonts::FONT_UI;
 
 const PIECE_PAWN: i32 = 1;
 const PIECE_KNIGHT: i32 = 2;
@@ -66,7 +65,7 @@ struct ChessGame {
     cur_r: i32,
     cur_c: i32,
     in_check: bool,
-    message: &'static CStr,
+    message: &'static str,
 }
 
 #[rustfmt::skip]
@@ -99,7 +98,7 @@ fn slide_step(piece: i32, dr: i32, dc: i32) -> Option<(i32, i32)> {
     Some((dr.signum(), dc.signum()))
 }
 
-/// TRUE when the squares between (r, c) and the target, both excluded, are empty
+/// true when the squares between (r, c) and the target, both excluded, are empty
 fn path_clear(b: &Board, r: i32, c: i32, target_r: i32, target_c: i32, step: (i32, i32)) -> bool {
     let (mut curr_r, mut curr_c) = (r + step.0, c + step.1);
     while curr_r != target_r || curr_c != target_c {
@@ -112,7 +111,7 @@ fn path_clear(b: &Board, r: i32, c: i32, target_r: i32, target_c: i32, step: (i3
     true
 }
 
-/// TRUE if the square (target_r, target_c) is attacked by attacker_side
+/// true if the square (target_r, target_c) is attacked by attacker_side
 fn is_square_attacked(b: &Board, target_r: i32, target_c: i32, attacker_side: i32) -> bool {
     for r in 0..8 {
         for c in 0..8 {
@@ -185,7 +184,7 @@ impl ChessGame {
         self.cur_c = 4;
         self.in_check = false;
         self.game_over = false;
-        self.message = c"White to move";
+        self.message = "White to move";
     }
 
     fn is_pseudo_legal_move(&self, fr: i32, fc: i32, tr: i32, tc: i32) -> bool {
@@ -396,19 +395,19 @@ impl ChessGame {
             self.game_over = true;
             self.message = if self.in_check {
                 if self.turn < 0 {
-                    c"Checkmate! White wins!"
+                    "Checkmate! White wins!"
                 } else {
-                    c"Checkmate! Black wins!"
+                    "Checkmate! Black wins!"
                 }
             } else {
-                c"Stalemate! Draw!"
+                "Stalemate! Draw!"
             };
         } else {
             self.message = match (self.turn > 0, self.in_check) {
-                (true, true) => c"White in Check!",
-                (true, false) => c"White to move",
-                (false, true) => c"Black in Check!",
-                (false, false) => c"Black to move",
+                (true, true) => "White in Check!",
+                (true, false) => "White to move",
+                (false, true) => "Black in Check!",
+                (false, false) => "Black to move",
             };
         }
     }
@@ -481,20 +480,20 @@ fn evaluate_board(b: &Board) -> i32 {
     val
 }
 
-fn chess_piece_glyph(p: i32) -> &'static CStr {
+fn chess_piece_glyph(p: i32) -> &'static str {
     match p.abs() {
-        PIECE_PAWN => c"♟",
-        PIECE_KNIGHT => c"♞",
-        PIECE_BISHOP => c"♝",
-        PIECE_ROOK => c"♜",
-        PIECE_QUEEN => c"♛",
-        PIECE_KING => c"♚",
-        _ => c"",
+        PIECE_PAWN => "♟",
+        PIECE_KNIGHT => "♞",
+        PIECE_BISHOP => "♝",
+        PIECE_ROOK => "♜",
+        PIECE_QUEEN => "♛",
+        PIECE_KING => "♚",
+        _ => "",
     }
 }
 
 /// (ox, oy, square, pad) of the board in a widget of that size
-fn board_geometry(width: c_int, height: c_int) -> (f32, f32, f32, f32) {
+fn board_geometry(width: i32, height: i32) -> (f32, f32, f32, f32) {
     let avail = if width < height { width as f32 * 0.92 } else { height as f32 * 0.88 };
     let mut pad = avail * 0.04;
     if pad < 16.0 {
@@ -510,7 +509,7 @@ fn board_geometry(width: c_int, height: c_int) -> (f32, f32, f32, f32) {
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     (r, g, b)
 }
 
@@ -526,12 +525,12 @@ fn layout_path(cr: &cairo::Context, layout: &pango::Layout) {
     pangocairo::functions::layout_path(cr, layout)
 }
 
-fn pixel_size(layout: &pango::Layout, text: &str) -> (c_int, c_int) {
+fn pixel_size(layout: &pango::Layout, text: &str) -> (i32, i32) {
     layout.set_text(text);
     layout.pixel_size()
 }
 
-fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_int) {
+fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: i32, height: i32) {
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();
@@ -562,10 +561,10 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_i
     let _ = cr.stroke();
 
     let layout = create_layout(cr);
-    let mut font_desc = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    let mut font_desc = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
 
     // Rank & file coordinate labels
-    font_desc.set_size((pad * 0.55 * pango::SCALE as f32) as c_int);
+    font_desc.set_size((pad * 0.55 * pango::SCALE as f32) as i32);
     layout.set_font_description(Some(&font_desc));
     cr.set_source_rgb(coord_r, coord_g, coord_b);
 
@@ -602,7 +601,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_i
     let _ = cr.stroke();
 
     // Setup font for pieces
-    font_desc.set_size((sq * 0.65 * pango::SCALE as f32) as c_int);
+    font_desc.set_size((sq * 0.65 * pango::SCALE as f32) as i32);
     layout.set_font_description(Some(&font_desc));
 
     // Draw Board Squares & Pieces
@@ -659,7 +658,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_i
             // Draw piece glyph
             let p = at(&g.board, r, c);
             if p != 0 {
-                let (pw, ph) = pixel_size(&layout, chess_piece_glyph(p).to_str().unwrap_or(""));
+                let (pw, ph) = pixel_size(&layout, chess_piece_glyph(p));
 
                 cr.move_to((x + (sq - pw as f32) * 0.5) as f64, (y + (sq - ph as f32) * 0.5) as f64);
                 layout_path(cr, &layout);
@@ -698,7 +697,7 @@ struct ChessTab {
 }
 
 fn show_message(tab: &ChessTab, g: &ChessGame) {
-    tab.status_label.set_text(&g.message.to_string_lossy());
+    tab.status_label.set_text(g.message);
     tab.area.queue_draw();
 }
 
@@ -731,7 +730,7 @@ fn on_chess_key_press(tab: &ChessTab, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app, AppEvent::CloseTab);
         return Stop;
     }
 
@@ -812,7 +811,7 @@ pub fn game_chess_create_tab(app: App) -> gtk::Widget {
         cur_r: 0,
         cur_c: 0,
         in_check: false,
-        message: c"",
+        message: "",
     };
     game.init_board();
 

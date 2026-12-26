@@ -11,7 +11,8 @@
 //! "tab-drop", which the drag of another notebook reads.
 
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
-use crate::widgets::pane_geometry::{pane_drop_zone, pane_zone_rect, PaneRect, PANE_ZONE_CENTER};
+use crate::widgets::pane_geometry::PaneZone;
+use crate::widgets::pane_geometry::{pane_drop_zone, pane_zone_rect, PaneRect};
 use gtk4::glib::{self, translate::*, SourceId};
 use gtk4::prelude::*;
 use gtk4::{gdk, graphene, Notebook, Widget};
@@ -35,7 +36,7 @@ const INSERT_BAR_WIDTH: f64 = 3.0;
 const SHIFT_POLL: Duration = Duration::from_millis(50);
 
 /// A tab dropped on a notebook: target, page, zone, insertion index
-pub type DropFn = Rc<dyn Fn(&Notebook, &Widget, c_int, c_int)>;
+pub type DropFn = Rc<dyn Fn(&Notebook, &Widget, PaneZone, c_int)>;
 /// The drag of a tab out of a notebook has ended
 pub type DoneFn = Rc<dyn Fn(&Notebook)>;
 /// Whether target takes the page dragged from source
@@ -69,7 +70,7 @@ impl Drop for TabDrop {
 
 /// Where a drop at the pointer would land
 struct DropTarget {
-    zone: c_int,
+    zone: PaneZone,
     index: c_int,    // insertion index on the tab bar, -1 to append
     swap: bool,      // Shift: exchange places with the shown page
     shown: PaneRect, // highlight, in notebook coordinates
@@ -327,7 +328,7 @@ fn find_target(td: &TabDrop, source: Option<&Notebook>, x: f64, y: f64) -> Optio
     let swap = td.swap.borrow().clone();
     if let Some(swap) = swap {
         if *source != nb && shift_held() && swap(&nb, &child, false) {
-            return Some(DropTarget { zone: PANE_ZONE_CENTER, index: -1, swap: true, shown: page_area });
+            return Some(DropTarget { zone: PaneZone::Center, index: -1, swap: true, shown: page_area });
         }
     }
 
@@ -337,11 +338,11 @@ fn find_target(td: &TabDrop, source: Option<&Notebook>, x: f64, y: f64) -> Optio
         if *source == nb && index == page_num(&nb, &child) {
             return None;
         }
-        return Some(DropTarget { zone: PANE_ZONE_CENTER, index, swap: false, shown: bar });
+        return Some(DropTarget { zone: PaneZone::Center, index, swap: false, shown: bar });
     }
 
-    let zone = if td.can_split { pane_drop_zone(&page_area, x, y) } else { PANE_ZONE_CENTER };
-    if *source == nb && (zone == PANE_ZONE_CENTER || n_pages(&nb) <= 1) {
+    let zone = if td.can_split { pane_drop_zone(&page_area, x, y) } else { PaneZone::Center };
+    if *source == nb && (zone == PaneZone::Center || n_pages(&nb) <= 1) {
         return None;
     }
     Some(DropTarget { zone, index: -1, swap: false, shown: pane_zone_rect(&page_area, zone) })

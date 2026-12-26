@@ -110,13 +110,13 @@ fn enabled() {
     spin(100);
     assert!(visible_soon(&w.minimap, true));
     // All of them, and the next ones
-    minimap_set_enabled(0);
+    minimap_set_enabled(false);
     spin(50);
     assert!(!visible_soon(&w.minimap, false));
     let view = gtk4::TextView::new();
     let next = new_for_view(&view, "next");
     assert!(!view_enabled(&next));
-    minimap_set_enabled(1);
+    minimap_set_enabled(true);
     spin(100);
     assert!(visible_soon(&w.minimap, true));
     // The extra condition
@@ -141,37 +141,37 @@ fn viewer() {
         return;
     }
     let app = crate::support::app::app_new();
-    assert!(minimap_viewer_is_hidden(app) == 0);
+    assert!(!minimap_viewer_is_hidden(app));
     minimap_update_visibility(app); // before it exists: nothing
     let (view, sw, row) = view_row();
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     let nb = gtk4::Notebook::new();
     nb.append_page(&row, Some(&gtk4::Label::new(Some("Preview"))));
     nb.append_page(&gtk4::Label::new(Some("other")), Some(&gtk4::Label::new(Some("Git"))));
-    app.notebook.set(Some(nb.upcast_ref()));
+    app.notebook.set(Some(&nb));
     let minimap = minimap_viewer_new(app);
     assert!(app.viewer_minimap.get().as_ref() == Some(&minimap));
     row.append(&minimap);
     let w = World { win: window(&nb), view, sw, minimap };
     set_lines(&w, 300);
     assert!(visible_soon(&w.minimap, true));
-    assert!(minimap_viewer_is_hidden(app) == 0);
+    assert!(!minimap_viewer_is_hidden(app));
     // Another page: hidden
     nb.set_current_page(Some(1));
     minimap_update_visibility(app);
     spin(100);
     assert!(!visible_soon(&w.minimap, false));
-    assert!(minimap_viewer_is_hidden(app) != 0);
+    assert!(minimap_viewer_is_hidden(app));
     nb.set_current_page(Some(0));
     minimap_update_visibility(app);
     spin(100);
     assert!(visible_soon(&w.minimap, true));
     // Turned off: not "hidden" (it would not show)
-    minimap_viewer_set_enabled(app, 0);
+    minimap_viewer_set_enabled(app, false);
     spin(50);
-    assert!(minimap_viewer_enabled(app) == 0);
-    assert!(minimap_viewer_is_hidden(app) == 0);
-    minimap_viewer_set_enabled(app, 1);
+    assert!(!minimap_viewer_enabled(app));
+    assert!(!minimap_viewer_is_hidden(app));
+    minimap_viewer_set_enabled(app, true);
     minimap_viewer_cache_clear(app);
     invalidate(&app.viewer_minimap.get().unwrap());
     spin(100);

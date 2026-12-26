@@ -10,7 +10,8 @@
 use crate::support::app::{app_new, label_page, notebook, notice, spin, viewer_box};
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, ancestor, emit, find, label_text, nth, sensitive, window};
-use crate::support::{cstr, setenv, tmp_dir, Suite};
+use crate::support::utf8::AsUtf8;
+use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::glib;
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
@@ -21,7 +22,6 @@ use lookin::search::deep_search_request::deep_search_request_run;
 use lookin::search::deep_search_store::*;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -77,9 +77,9 @@ fn world_new(with_tab: bool) -> World {
     bookmarks_init(app);
     if with_tab {
         app.deep_search_request.replace(Some(DeepSearchRequest {
-            folder: Some(cstr(&dir)),
-            extensions: Some(cstr("c, h")),
-            min_size: Some(cstr("1024")),
+            folder: Some(dir.clone().into()),
+            extensions: Some(String::from("c, h")),
+            min_size: Some(String::from("1024")),
             ..Default::default()
         }));
         deep_search_request_run(app);
@@ -105,7 +105,7 @@ fn world_free(w: World) {
 struct Answer {
     name: Option<&'static str>, // typed, None: kept
     toggle: bool,               // the check toggled
-    response: c_int,
+    response: i32,
     initial: Option<String>, // the name proposed
     hint_before: Option<String>,
     hint_after: Option<String>,
@@ -115,7 +115,7 @@ struct Answer {
     seen: i32,
 }
 
-fn answer(name: Option<&'static str>, toggle: bool, response: c_int) -> Answer {
+fn answer(name: Option<&'static str>, toggle: bool, response: i32) -> Answer {
     Answer { name, toggle, response, ..Answer::default() }
 }
 
@@ -203,8 +203,8 @@ fn store_load(path: &str) -> Option<SavedDeepSearch> {
     deep_search_store_load(path.as_bytes())
 }
 
-fn st(p: &Option<std::ffi::CString>) -> Option<&str> {
-    p.as_deref().map(|p| p.to_str().unwrap())
+fn st<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
+    p.as_ref().and_then(AsUtf8::as_utf8)
 }
 
 fn save() {

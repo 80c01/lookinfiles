@@ -6,8 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{emit, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{emit, notice};
 use crate::core::app_types::App;
+use crate::core::view_modes::SidebarView;
 use crate::core::wsl_distros;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::local_machine::{local_machine_make_current, local_machine_open_dir};
@@ -19,13 +21,11 @@ use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCC
 use gtk4::gio;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 
-pub const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
+pub const MACHINE_WSL_ROW: &str = "machine_wsl";
 const WSL: &str = "machine_wsl";
 const WSL_DISTRO: &str = "wsl_distro";
 const LOCAL_MACHINE: &str = "local_machine";
-use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 
 pub use crate::core::wsl_distros::Distro;
 
@@ -44,8 +44,8 @@ thread_local! {
 
 fn redraw() {
     let Some(app) = APP.get() else { return };
-    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-        emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if explorer_view(app) == SidebarView::Remote {
+        emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
     }
 }
 
@@ -128,14 +128,14 @@ fn append_distro_row(parent: &RowObj, d: &Distro) {
     row.set_glyph(if d.running { "computer-running" } else { "computer" });
     let state = if d.running { tr("running") } else { tr("stopped") };
     let mut text = if d.version > 0 {
-        [format!("WSL {} \u{b7} ", d.version).as_bytes(), state.to_bytes()].concat()
+        [format!("WSL {} \u{b7} ", d.version).as_bytes(), state.as_bytes()].concat()
     } else {
-        state.to_bytes().to_vec()
+        state.as_bytes().to_vec()
     };
     if d.is_default {
         text = g::printf_s(&tr("%s · default"), &text);
     }
-    let color = palette_color(if d.running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int);
+    let color = palette_color(if d.running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as i32);
     let text = glib::markup_escape_text(&String::from_utf8_lossy(&text));
     row.set_badge(format!("<span foreground=\"{}\">{}</span>", glib::markup_escape_text(color.as_str()), text));
 }
@@ -154,7 +154,7 @@ pub fn machine_wsl_append(local_row: Option<&RowObj>, app: App) {
     group.set_glyph("computer");
     group.set_badge(format!(
         "<span foreground=\"{}\">{}</span>",
-        palette_color(PAL_FG_FAINT as c_int).as_str(),
+        palette_color(PAL_FG_FAINT as i32).as_str(),
         distros.len()
     ));
     for d in &distros {
@@ -242,7 +242,7 @@ pub fn machine_wsl_terminal_selected(app: App) {
     let argv = [b"wsl.exe".as_slice(), b"-d", &d.name, b"--cd", b"~"].map(<[u8]>::to_vec);
     set_running(&d.name);
     local_machine_make_current(app);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     terminal_open_command(app, &argv, None);
 }
 

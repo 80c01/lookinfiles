@@ -4,25 +4,23 @@
 
 use crate::glib;
 use gtk4::gio;
-use std::ffi::{c_int, CStr};
 
 /// The first page of the guide (its table of contents)
-pub const USER_GUIDE_HOME: &CStr = c"user-guide/README.md";
+pub const USER_GUIDE_HOME: &str = "user-guide/README.md";
 
 /// Resource path of the pages (guide.gresource.xml, made by the Makefile)
 const GUIDE_PREFIX: &str = "/org/lookin/guide/";
 /// Translated pages: <lang>/<page> (docs/l10n/, see the Makefile)
 const GUIDE_L10N_PREFIX: &str = "/org/lookin/guide-l10n/";
 
-/// UserGuideLink: what a link of the guide points to
-pub const USER_GUIDE_LINK_NONE: c_int = 0;
-pub const USER_GUIDE_LINK_PAGE: c_int = 1;
-pub const USER_GUIDE_LINK_WEB: c_int = 2;
-pub const USER_GUIDE_LINK_APP: c_int = 3;
-const LINK_NONE: c_int = USER_GUIDE_LINK_NONE;
-const LINK_PAGE: c_int = USER_GUIDE_LINK_PAGE;
-const LINK_WEB: c_int = USER_GUIDE_LINK_WEB;
-const LINK_APP: c_int = USER_GUIDE_LINK_APP;
+/// Where a link of the user guide leads
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GuideLink {
+    None,
+    Page,
+    Web,
+    App,
+}
 
 /// A resource path as a string: up to a NUL, None if not UTF-8 (no
 /// resource has such a name)
@@ -158,12 +156,12 @@ fn has_scheme(uri: &[u8]) -> bool {
 
 /// What href, written in page from, points to: the kind, the page (or the
 /// action, or the path named) and the anchor
-pub fn resolve_link(from: Option<&[u8]>, href: &[u8]) -> (c_int, Option<Vec<u8>>, Option<Vec<u8>>) {
+pub fn resolve_link(from: Option<&[u8]>, href: &[u8]) -> (GuideLink, Option<Vec<u8>>, Option<Vec<u8>>) {
     if href.is_empty() {
-        return (LINK_NONE, None, None);
+        return (GuideLink::None, None, None);
     }
     if href.starts_with(b"http://") || href.starts_with(b"https://") || href.starts_with(b"mailto:") {
-        return (LINK_WEB, None, None);
+        return (GuideLink::Web, None, None);
     }
     let split = |s: &[u8]| -> (Vec<u8>, Option<Vec<u8>>) {
         match s.iter().position(|&c| c == b'#') {
@@ -174,13 +172,13 @@ pub fn resolve_link(from: Option<&[u8]>, href: &[u8]) -> (c_int, Option<Vec<u8>>
     if let Some(action) = href.strip_prefix(b"lookinfiles:") {
         let (name, anchor) = split(action);
         if name != b"diagnostics" && name != b"welcome" {
-            return (LINK_NONE, None, None);
+            return (GuideLink::None, None, None);
         }
-        return (LINK_APP, Some(name), anchor);
+        return (GuideLink::App, Some(name), anchor);
     }
     if has_scheme(href) {
         // file:, ftp:...
-        return (LINK_NONE, None, None);
+        return (GuideLink::None, None, None);
     }
     let (path, anchor) = split(href);
     let (page, above) = if path.is_empty() {
@@ -192,8 +190,8 @@ pub fn resolve_link(from: Option<&[u8]>, href: &[u8]) -> (c_int, Option<Vec<u8>>
         (Some(p), above)
     };
     match page {
-        Some(p) if !above && page_exists(&p) => (LINK_PAGE, Some(p), anchor),
-        p => (LINK_NONE, p, None),
+        Some(p) if !above && page_exists(&p) => (GuideLink::Page, Some(p), anchor),
+        p => (GuideLink::None, p, None),
     }
 }
 

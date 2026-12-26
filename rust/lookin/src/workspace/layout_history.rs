@@ -7,13 +7,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CHROME_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_held};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
 use crate::editor::editor_tagbar::{
     editor_tagbar_states_restore, editor_tagbar_states_same, editor_tagbar_states_take, EditorTagbarStates,
 };
-use crate::glib::{Gboolean, FALSE};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_snapshot_restore, term_snapshot_same_panes, term_snapshot_take, TermSnapshot};
 use crate::widgets::panels::panels_resizing;
@@ -123,7 +123,7 @@ fn settle_later(app: App, st: &LayoutHistoryState) {
 fn notify_chrome(app: App) {
     let st = state_get(app);
     let prev = st.busy.replace(true);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
     }
@@ -131,7 +131,7 @@ fn notify_chrome(app: App) {
 
 fn capture_entry(app: App) -> Rc<LayoutEntry> {
     let st = state_get(app);
-    let prev = st.busy.replace(true); // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
+    let prev = st.busy.replace(true); // layouts_capture() emits AppEvent::LayoutChanged
     let e = Rc::new(LayoutEntry {
         panels: Box::new(layouts_capture(app, b"")),
         editor: editor_layout_snapshot(app),
@@ -159,7 +159,7 @@ fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
         return false;
     }
     #[cfg(have_vte)]
-    if a.panels.term_vis != FALSE && !term_snapshot_same_panes(a.terms.as_deref(), b.terms.as_deref()) {
+    if a.panels.term_vis && !term_snapshot_same_panes(a.terms.as_deref(), b.terms.as_deref()) {
         return false;
     }
     true
@@ -195,7 +195,7 @@ fn on_settle_timeout(app: App) {
     if quiet(app, &st) {
         return;
     }
-    if app_layout_held(app) != FALSE {
+    if app_layout_held(app) {
         settle_later(app, &st);
         return;
     }
@@ -222,7 +222,7 @@ pub fn layout_history_free(app: App) {
     drop(app.ext.take::<LayoutHistoryState>());
 }
 
-/// APP_EVENT_LAYOUT_CHANGED / APP_EVENT_LAYOUT_REBUILT subscriber
+/// AppEvent::LayoutChanged / AppEvent::LayoutRebuilt subscriber
 pub fn layout_history_on_change(app: App) {
     let Some(st) = state_of(app) else {
         return;
@@ -308,7 +308,7 @@ fn step(app: App, back: bool) {
     editor_remove_empty_notebooks(app);
     layouts_apply_panels(app, Some(&target.panels));
     editor_tagbar_states_restore(app, &target.tagbars);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     if let Some(st) = state_of(app) {
         st.busy.set(false);
     }
@@ -324,12 +324,16 @@ pub fn layout_history_forward(app: App) {
     step(app, false);
 }
 
-/// Whether the current workspace can step back (back == TRUE) or forward
-pub fn layout_history_can_go(app: App, back: Gboolean) -> Gboolean {
+/// Whether the current workspace can step back (back == true) or forward
+pub fn layout_history_can_go(app: App, back: bool) -> bool {
     if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
-        return FALSE;
+        return false;
     }
-    let Some(h) = app.workspaces[app.current_ws.get() as usize].ext.get::<LayoutHistory>() else { return FALSE };
+    let Some(h) = app.workspaces[app.current_ws.get() as usize].ext.get::<LayoutHistory>() else { return false };
     let stack = h.stack.borrow();
-    (if back != FALSE { stack.can_back() } else { stack.can_forward() }) as Gboolean
+    if back {
+        stack.can_back()
+    } else {
+        stack.can_forward()
+    }
 }

@@ -2,8 +2,8 @@
 //! repositories are made with libgit2 (no git program needed).
 
 use crate::support::{cstr, tmp_dir, Suite};
+use lookin::git::git_worktree::ChangeGroup;
 use lookin::git::git_worktree::*;
-use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -23,7 +23,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitChangeGroup (git_worktree.rs)
-use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 
 struct Fixture {
     /// the work tree
@@ -94,20 +93,15 @@ fn len(changes: &Changes) -> usize {
 }
 
 /// The change of path in group, None if there is none
-fn find<'a>(changes: &'a Changes, path: &str, group: c_int) -> Option<&'a GitChange> {
-    changes.as_ref().unwrap().iter().find(|c| c.group == group && c.path.to_str() == Ok(path))
+fn find<'a>(changes: &'a Changes, path: &str, group: ChangeGroup) -> Option<&'a GitChange> {
+    changes.as_ref().unwrap().iter().find(|c| c.group == group && std::str::from_utf8(&c.path) == Ok(path))
 }
 
 fn unref(changes: Changes) {
     drop(changes);
 }
 
-fn read_changes(
-    fx: &Fixture,
-    max: c_uint,
-    cancel: Option<&gtk4::gio::Cancellable>,
-    more: Option<&mut bool>,
-) -> Changes {
+fn read_changes(fx: &Fixture, max: u32, cancel: Option<&gtk4::gio::Cancellable>, more: Option<&mut bool>) -> Changes {
     let r = fx.root();
     let read = git_read_changes(r.to_bytes(), max, cancel);
     if let Some(more) = more {
@@ -116,11 +110,11 @@ fn read_changes(
     read.map(|r| r.0)
 }
 
-fn count(fx: &Fixture, cancel: Option<&gtk4::gio::Cancellable>) -> c_int {
+fn count(fx: &Fixture, cancel: Option<&gtk4::gio::Cancellable>) -> Option<u32> {
     git_count_changes(fx.root().to_bytes(), cancel)
 }
 
-fn patch_of(root: &std::ffi::CStr, path: &str, group: c_int) -> Option<String> {
+fn patch_of(root: &std::ffi::CStr, path: &str, group: ChangeGroup) -> Option<String> {
     git_change_patch(root.to_bytes(), path.as_bytes(), group).map(|p| String::from_utf8(p).unwrap())
 }
 
@@ -150,38 +144,38 @@ fn groups() {
     assert!(!more);
     assert_eq!(len(&changes), 6);
 
-    let c = find(&changes, "new.c", GIT_CHANGE_STAGED);
+    let c = find(&changes, "new.c", ChangeGroup::Staged);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.status as u8, b'A');
     assert_eq!(c.added, 1);
     assert_eq!(c.removed, 0);
-    let c = find(&changes, "both.txt", GIT_CHANGE_STAGED);
+    let c = find(&changes, "both.txt", ChangeGroup::Staged);
     assert!(c.is_some());
     assert_eq!(c.unwrap().added, 1);
-    let c = find(&changes, "both.txt", GIT_CHANGE_UNSTAGED);
+    let c = find(&changes, "both.txt", ChangeGroup::Unstaged);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.status as u8, b'M');
     assert_eq!(c.added, 1);
-    let c = find(&changes, "a.txt", GIT_CHANGE_UNSTAGED);
+    let c = find(&changes, "a.txt", ChangeGroup::Unstaged);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.added, 2);
     assert_eq!(c.removed, 1);
-    let c = find(&changes, "gone.txt", GIT_CHANGE_UNSTAGED);
+    let c = find(&changes, "gone.txt", ChangeGroup::Unstaged);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.status as u8, b'D');
     assert_eq!(c.removed, 1);
-    let c = find(&changes, "dir/u.txt", GIT_CHANGE_UNTRACKED);
+    let c = find(&changes, "dir/u.txt", ChangeGroup::Untracked);
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.status as u8, b'U');
     assert_eq!(c.added, 2);
 
     // Counted from the status alone: the same number
-    assert_eq!(count(&fx, None), 6);
+    assert_eq!(count(&fx, None), Some(6));
 
     // Groups in order
     for i in 1..len(&changes) {
@@ -207,12 +201,12 @@ fn rename() {
     assert_eq!(len(&changes), 1);
     let c = change(&changes, 0);
     assert_eq!(c.status as u8, b'R');
-    assert_eq!(c.path.to_str(), Ok("renamed.txt"));
-    assert_eq!(c.old_path.as_deref().map(|p| p.to_str().unwrap()), Some("old.txt"));
+    assert_eq!(c.path, b"renamed.txt");
+    assert_eq!(c.old_path.as_deref().map(|p| std::str::from_utf8(p).unwrap()), Some("old.txt"));
     unref(changes);
-    assert_eq!(count(&fx, None), 1); // a rename is one change
+    assert_eq!(count(&fx, None), Some(1)); // a rename is one change
 
-    let patch = patch_of(&fx.root(), "renamed.txt", GIT_CHANGE_STAGED);
+    let patch = patch_of(&fx.root(), "renamed.txt", ChangeGroup::Staged);
     assert!(patch.is_some());
     assert!(patch.unwrap().contains("rename from old.txt"));
     fixture_teardown(fx);
@@ -230,19 +224,19 @@ fn patch() {
     fx.put("n.txt", "fresh\n");
     let root = fx.root();
 
-    let staged = patch_of(&root, "f.txt", GIT_CHANGE_STAGED).unwrap();
+    let staged = patch_of(&root, "f.txt", ChangeGroup::Staged).unwrap();
     assert!(staged.contains("diff --git a/f.txt b/f.txt"));
     assert!(staged.contains("\n-old\n"));
     assert!(staged.contains("\n+staged\n"));
 
-    let work = patch_of(&root, "f.txt", GIT_CHANGE_UNSTAGED).unwrap();
+    let work = patch_of(&root, "f.txt", ChangeGroup::Unstaged).unwrap();
     assert!(work.contains("\n-staged\n"));
     assert!(work.contains("\n+work\n"));
 
-    let fresh = patch_of(&root, "n.txt", GIT_CHANGE_UNTRACKED).unwrap();
+    let fresh = patch_of(&root, "n.txt", ChangeGroup::Untracked).unwrap();
     assert!(fresh.contains("\n+fresh\n"));
 
-    let none = patch_of(&root, "missing.txt", GIT_CHANGE_UNSTAGED);
+    let none = patch_of(&root, "missing.txt", ChangeGroup::Unstaged);
     assert_eq!(none.as_deref(), Some(""));
     fixture_teardown(fx);
 }
@@ -256,7 +250,7 @@ fn unborn() {
     assert!(changes.is_some());
     assert_eq!(len(&changes), 1);
     let c = change(&changes, 0);
-    assert_eq!(c.group, GIT_CHANGE_STAGED);
+    assert_eq!(c.group, ChangeGroup::Staged);
     assert_eq!(c.status as u8, b'A');
     assert_eq!(c.added, 2);
     unref(changes);
@@ -275,7 +269,7 @@ fn max() {
     assert_eq!(len(&changes), 2);
     assert!(more);
     unref(changes);
-    assert_eq!(count(&fx, None), 3); // no limit
+    assert_eq!(count(&fx, None), Some(3)); // no limit
     fixture_teardown(fx);
 }
 
@@ -297,9 +291,9 @@ fn not_a_repo() {
     let tmp = tmp_dir("git_worktree_none_XXXXXX");
     let t = cstr(tmp.to_str().unwrap());
     assert!(git_read_changes(t.to_bytes(), 0, None).is_none());
-    assert!(git_change_patch(t.to_bytes(), b"x", GIT_CHANGE_UNSTAGED).is_none());
+    assert!(git_change_patch(t.to_bytes(), b"x", ChangeGroup::Unstaged).is_none());
     assert!(git_read_changes(b"", 0, None).is_none());
-    assert_eq!(git_count_changes(t.to_bytes(), None), -1);
+    assert_eq!(git_count_changes(t.to_bytes(), None), None);
     let _ = std::fs::remove_dir(&tmp);
 }
 
@@ -309,6 +303,6 @@ fn cancelled() {
     let cancel = gtk4::gio::Cancellable::new();
     gtk4::prelude::CancellableExt::cancel(&cancel);
     assert!(read_changes(&fx, 0, Some(&cancel), None).is_none());
-    assert_eq!(count(&fx, Some(&cancel)), -1);
+    assert_eq!(count(&fx, Some(&cancel)), None);
     fixture_teardown(fx);
 }

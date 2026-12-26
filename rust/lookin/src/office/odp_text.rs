@@ -11,24 +11,18 @@ use crate::office::odp_styles::{
     odp_first_family, odp_length, odp_list_label, odp_percent, odp_styles_font, odp_styles_list,
     odp_styles_template_part, OdpCascade, OdpList, OdpListLevel, OdpNode, OdpStyles, LIST_LEVELS,
 };
+use crate::office::slide_render::Anchor;
 use crate::office::slide_render::{SlideParagraph, SlideRun, SlideTable};
-use std::ffi::{c_int, c_uint};
+use crate::preview::preview_doc::Align;
 
 const DEFAULT_SIZE: f64 = 18.0;
 const DEFAULT_LABEL_WIDTH: f64 = 17.0; // 0.6 cm
 const MAX_CELLS: u32 = 4096;
 const MAX_COLUMNS: u32 = 64;
-const MAX_REPEAT: c_int = 256;
+const MAX_REPEAT: i32 = 256;
 use crate::office::slide_render::SLIDE_NO_COLOR;
 
 // SlideAlign, SlideAnchor
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
-const ANCHOR_TOP: c_int = 0;
-const ANCHOR_MIDDLE: c_int = 1;
-const ANCHOR_BOTTOM: c_int = 2;
 
 /// What the text of a shape needs from its slide
 #[derive(Clone, Copy)]
@@ -37,7 +31,7 @@ pub struct OdpTextContext<'a> {
     pub base: OdpCascade<'a>, // the shape's styles, most specific first
     pub outline_prefix: Option<&'a [u8]>,
     pub list: Option<&'a OdpList>,
-    pub page_number: c_uint,
+    pub page_number: u32,
     pub footer: Option<&'a [u8]>,
     pub date_time: Option<&'a [u8]>,
     pub header: Option<&'a [u8]>,
@@ -45,7 +39,7 @@ pub struct OdpTextContext<'a> {
     pub default_size: f64,
 }
 
-fn atoi(p: Option<&[u8]>) -> c_int {
+fn atoi(p: Option<&[u8]>) -> i32 {
     glib::atoi(p.unwrap_or_default())
 }
 
@@ -185,17 +179,17 @@ fn add_inline<'a>(inl: &mut Inline<'_, 'a>, node: &OdpNode, c: &OdpCascade<'a>) 
 #[derive(Clone, Copy)]
 struct ListState<'a> {
     list: Option<&'a OdpList>,
-    level: c_int,   // 1-based, 0: not in a list
+    level: i32,     // 1-based, 0: not in a list
     labelled: bool, // first paragraph of a list item
-    counters: [c_int; LIST_LEVELS],
+    counters: [i32; LIST_LEVELS],
 }
 
-fn parse_align(a: Option<&[u8]>) -> c_int {
+fn parse_align(a: Option<&[u8]>) -> Align {
     match a {
-        Some(b"center") => ALIGN_CENTER,
-        Some(b"end") | Some(b"right") => ALIGN_RIGHT,
-        Some(b"justify") => ALIGN_JUSTIFY,
-        _ => ALIGN_LEFT,
+        Some(b"center") => Align::Center,
+        Some(b"end") | Some(b"right") => Align::Right,
+        Some(b"justify") => Align::Justify,
+        _ => Align::Left,
     }
 }
 
@@ -225,7 +219,7 @@ fn add_paragraph(ctx: &OdpTextContext, node: &OdpNode, ls: &mut ListState, out: 
     p.indent = odp_length(get(b"fo:text-indent"), 0.0);
 
     if ls.level > 0 && ls.labelled {
-        let lv = (ls.level.min(LIST_LEVELS as c_int) - 1) as usize;
+        let lv = (ls.level.min(LIST_LEVELS as i32) - 1) as usize;
         let l: Option<&OdpListLevel> = ls.list.map(|list| &list.levels[lv]).filter(|l| l.set);
         if l.shows_label() {
             match l {
@@ -307,7 +301,7 @@ fn add_block<'a>(ctx: &OdpTextContext<'a>, container: &OdpNode, ls: &mut ListSta
                 inner.list = Some(explicit);
             }
             inner.level = ls.level + 1;
-            let lv = (inner.level.min(LIST_LEVELS as c_int) - 1) as usize;
+            let lv = (inner.level.min(LIST_LEVELS as i32) - 1) as usize;
             // A new list numbers from its start unless it continues
             if n.attr(b"text:continue-numbering") != Some(b"true") && n.attr(b"text:continue-list").is_none() {
                 for c in inner.counters.iter_mut().skip(lv) {
@@ -496,8 +490,8 @@ pub fn odp_text_table(ctx: &OdpTextContext, table: &OdpNode, width: f64, height:
                 }
                 let spans = node.attr(b"table:number-columns-spanned");
                 let rspans = node.attr(b"table:number-rows-spanned");
-                cell.col_span = (if spans.is_none() { 1 } else { atoi(spans) }).clamp(1, cols as c_int) as c_uint;
-                cell.row_span = (if rspans.is_none() { 1 } else { atoi(rspans) }).clamp(1, nrows as c_int) as c_uint;
+                cell.col_span = (if spans.is_none() { 1 } else { atoi(spans) }).clamp(1, cols as i32) as u32;
+                cell.row_span = (if rspans.is_none() { 1 } else { atoi(rspans) }).clamp(1, nrows as i32) as u32;
 
                 let mut style = node.attr(b"table:style-name");
                 if style.is_none() {
@@ -520,11 +514,11 @@ pub fn odp_text_table(ctx: &OdpTextContext, table: &OdpNode, width: f64, height:
                     valign = odp_cascade_get(&cc, b"style:vertical-align");
                 }
                 cell.anchor = if valign == Some(b"middle") {
-                    ANCHOR_MIDDLE
+                    Anchor::Middle
                 } else if valign == Some(b"bottom") {
-                    ANCHOR_BOTTOM
+                    Anchor::Bottom
                 } else {
-                    ANCHOR_TOP
+                    Anchor::Top
                 };
                 if !border_seen {
                     let mut border = odp_cascade_get(&cc, b"fo:border");

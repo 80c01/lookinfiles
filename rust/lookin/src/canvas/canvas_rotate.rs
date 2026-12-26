@@ -31,7 +31,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".canvas-rotate { border-radius: 50%; border: 1px solid @focus_ring; background-color: @bg_view; }.canvas-rotate:hover { background-color: @focus_ring; }");
+    theme_add_css_str(".canvas-rotate { border-radius: 50%; border: 1px solid @focus_ring; background-color: @bg_view; }.canvas-rotate:hover { background-color: @focus_ring; }");
 }
 
 /// The shape the handle is for: rotatable, unlocked, selected alone
@@ -42,7 +42,7 @@ fn wanted(p: &CanvasPage) -> Option<CanvasItemRef> {
     let it = canvas_page_current_item(p)?;
     let frame = {
         let i = it.borrow();
-        if !canvas_item_rotatable(&i) || i.locked != 0 {
+        if !canvas_item_rotatable(&i) || i.locked {
             return None;
         }
         i.frame_widget()
@@ -160,7 +160,7 @@ pub fn canvas_rotate_new() -> CanvasRotateState {
     handle.add_css_class("canvas-rotate");
     handle.set_size_request(HANDLE_SIZE, HANDLE_SIZE);
     handle.set_cursor_from_name(Some("grab"));
-    handle.set_tooltip_text(Some(&tr("Drag to Rotate (Shift: 15° Steps)").to_string_lossy()));
+    handle.set_tooltip_text(Some(&tr("Drag to Rotate (Shift: 15° Steps)")));
     CanvasRotateState { handle, target: glib::WeakRef::new(), tick: RefCell::new(None), idle_hide: RefCell::new(None) }
 }
 

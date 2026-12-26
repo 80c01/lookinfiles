@@ -4,9 +4,10 @@
 use crate::support::md_out::Out;
 use crate::support::Suite;
 use lookin::markup::html::html_parse;
+use lookin::markup::md_out::MdObjectKind;
 use lookin::markup::md_out::{md_source_line, md_source_offset};
+use lookin::org::org_doc::OrgVisibility;
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "rich_parse",
@@ -16,11 +17,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // MdObjectKind (markup/md_out.rs)
-const MD_OBJECT_GLYPH: c_int = 1;
 /// MD_OUT_OBJECT_CHAR (markup/md_out.rs)
 const MD_OUT_OBJECT_CHAR: &str = "\u{fffc}";
 // OrgGlobalFold (org/org_render.rs)
-use lookin::org::org_render::ORG_GLOBAL_SHOW_ALL;
 
 fn html() {
     let text = "<h1>Titre</h1><p>Un <b>gras</b> et <i>é</i>.</p><img src=\"/no/such.png\" alt=\"pic\">";
@@ -31,18 +30,22 @@ fn html() {
     // The missing picture is a glyph object on its own character
     assert_eq!(out.objects().len(), 1);
     let glyph = &out.objects()[0];
-    assert_eq!(glyph.kind, MD_OBJECT_GLYPH);
+    assert_eq!(glyph.kind, MdObjectKind::Glyph);
     assert!(out.after_char(glyph.offset).starts_with(MD_OUT_OBJECT_CHAR));
 }
 
-fn parse_org(org: &str, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) -> (Out, Vec<OrgLineInfo>) {
+fn parse_org(
+    org: &str,
+    folded: Option<&std::collections::HashSet<i32>>,
+    global: OrgVisibility,
+) -> (Out, Vec<OrgLineInfo>) {
     let (out, lines) = org_render_parse(org.as_bytes(), None, false, None, 0, folded, global);
     (Out(out), lines)
 }
 
 fn org_lines() {
     let org = "#+TITLE: Doc\n* TODO [#A] Tâche :work:\nTexte é *gras* fin.\n- [X] fait\n** Sous-titre\ncorps\n";
-    let (out, lines) = parse_org(org, None, 0);
+    let (out, lines) = parse_org(org, None, OrgVisibility::ShowAll);
     assert!(out.has_span("org_title", "Doc\n"));
     assert!(out.has_span("org_todo", " TODO "));
     assert!(out.has_span("org_prio_a", "[#A] "));
@@ -60,13 +63,13 @@ fn org_lines() {
     for (i, f) in expected_files.iter().enumerate() {
         let info = &lines[i];
         assert_eq!(info.file_line, *f);
-        assert!(info.buffer_line < shown.len() as c_int);
+        assert!(info.buffer_line < shown.len() as i32);
     }
     // Each file line starts where it is shown (the editor's line in the
     // preview)
-    let body = md_source_offset(out.sources(), 5);
+    let body = md_source_offset(out.sources(), 5).unwrap();
     assert!(out.after_char(body).starts_with("  corps"));
-    assert_eq!(md_source_line(out.sources(), body + 3), 5);
+    assert_eq!(md_source_line(out.sources(), body + 3), Some(5));
     let heading = &lines[0];
     assert_eq!(heading.heading_level, 1);
     assert_eq!(heading.todo_state.as_deref(), Some("TODO"));
@@ -80,7 +83,7 @@ fn org_fold() {
     let org = "* Un\ncorps\n** Deux\n* Trois\n";
     let folded = std::collections::HashSet::from([0]);
     {
-        let (out, lines) = parse_org(org, Some(&folded), ORG_GLOBAL_SHOW_ALL);
+        let (out, lines) = parse_org(org, Some(&folded), OrgVisibility::ShowAll);
         assert_eq!(out.text(), "▶ Un ...\n▼ Trois\n  \n"); // last: the empty end line
         assert!(out.has_span("org_fold_cookie", " ..."));
         assert_eq!(lines.len(), 3);

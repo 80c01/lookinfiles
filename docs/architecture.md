@@ -166,6 +166,8 @@ Layers, from bottom to top
   broad families for people (`FileFamily`: documents, images, videos,
   audio, archives, text and code, programs, other; `file_family_from_name()`),
   shared by the Disk Usage statistics and the deep search.
+- `parse_error` — why a content cannot be read: the error of the readers of
+  formats (a translated message; empty: not of the format).
 - `text_encoding` — text encodings of previewed files: byte order marks
   (UTF-8, UTF-16, UTF-32), UTF-16 without a mark, UTF-8, and Windows-1252
   for legacy 8-bit text (`text_encoding_detect()`), and the text converted
@@ -700,6 +702,8 @@ Layers, from bottom to top
 - `path_kind` — whether a path is a folder, a file or missing, read in a
   worker thread (one check per path at a time) and kept, so a slow or hung
   mount never blocks the UI.
+- `view_modes` — `SidebarView`, `SortMode` and `EditorMode`: the choices every
+  layer names; the session file keeps the first two as numbers.
 - `nav_keys` — navigation keys of the explorer and viewer in each global mode, strictly
   (Notepad, Vim, Emacs): `nav_keys_lookup()` maps a key and the pending
   prefix (`gg`, `zz`, `C-x o`, `Ctrl+W w`) to a `NavAction` (also Vim `t` /
@@ -707,13 +711,14 @@ Layers, from bottom to top
   next / previous tab: `gt` / `gT`, `C-x <right>` / `<left>` with
   `nav_keys_ctrl_x()`, `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+PgUp`, also used by
   the editor modes), `nav_keys_search_lookup()` the keys of the search bar. Pure, tested in
-  `rust/lookin/tests/unit/explorer/nav_keys.rs`.
+  `rust/lookin/tests/unit/core/nav_keys.rs`.
 - `vim_keys`, `vim_parse`, `vim_motion`, `vim_regex`, `vim_ex` — Vim pieces:
   key codes and `<notation>` (keys are Unicode code points, special keys in
   the private use area), the `["x][count]op[count]motion` grammar
   (`vim_parse()`), motions and text objects on `GtkTextIter`, Vim patterns
   translated to GRegex plus `:s` replacements and buffer search, Ex command
   line parsing (ranges, abbreviations).
+- `vim_error`: why a Vim command failed (`E20: Mark not set`).
 - `vim_host`: what the Vim engine asks of its editor tab.
 - `vim_engine_shell`: `:!cmd`, filters, `:w !cmd` and `:r !cmd` of the Vim engine.
 - `vim_expr`: the expressions of `Ctrl+R =`; `vim_engine_expr` types their value.
@@ -955,7 +960,7 @@ Layers, from bottom to top
 
 **2. Shared types, events & leaf helpers — may use `AppData` and layer 1 only:**
 - `app_types.rs` — `AppData`, `EditorTab`, `VirtualLayout`, `FileEntry`,
-  `SORT_*`, `SIDEBAR_VIEW_*`, `PREVIEW_*` constants. The one `AppData` is
+  `PREVIEW_*` constants. The one `AppData` is
   made by `AppData::new()` and never freed: functions take it as `App`
   (`&'static AppData`). An open editor tab is a `Tab` (`Rc<EditorTab>`).
   Their ownership rules are in [rust.md](rust.md).
@@ -1130,8 +1135,8 @@ Layers, from bottom to top
   (`diff_gutter_attach()` on the preview and editor views,
   `diff_gutter_set_file()`, `diff_gutter_get_marks()` for the minimap,
   which is redrawn through `diff_gutter_add_companion()`); HEAD version read with `git_read_head_blob()`
-  in a worker thread, refreshed on `APP_EVENT_GIT_STATUS_CHANGED` /
-  `APP_EVENT_FILES_CHANGED`.
+  in a worker thread, refreshed on `AppEvent::GitStatusChanged` /
+  `AppEvent::FilesChanged`.
 - `color_column` — vertical line at a column of a text view (Vim's
   `colorcolumn`), drawn over the view in an overlay (`color_column_wrap()`
   around the editor's and the preview's scrolled windows, `color_column_set()`:
@@ -1236,7 +1241,7 @@ Layers, from bottom to top
   (`remote`) and its **Disks** (`disk_volumes`): back to local files
   (`local_machine_open()`), a local terminal; a disk opened, mounted,
   unmounted or ejected through its `GMount` / `GVolume`; the view redrawn
-  (`APP_EVENT_FILES_CHANGED`) on the volume monitor's signals.
+  (`AppEvent::FilesChanged`) on the volume monitor's signals.
 - `machine_containers` — the Docker and Podman rows below each machine of
   the Machines view: listed on a worker thread when the machine is expanded
   (here, or `vfs_exec_output()`), actions likewise, then listed again; a terminal
@@ -1428,7 +1433,7 @@ Layers, from bottom to top
   workspace, kept like the Diagnostics tab, not saved with the session):
   opened by the entry point at the first launch (no `app_config_dir()` yet, which
   it then creates) or when `[Window] welcome` is set, and from the
-  `lookinfiles:welcome` links (`APP_EVENT_SHOW_WELCOME`, which keeps
+  `lookinfiles:welcome` links (`AppEvent::ShowWelcome`, which keeps
   `help_guide` out of an include cycle). A passive page: it changes nothing
   and opens nothing, but tells how, beside pictures of the buttons to
   click (the same widgets as the top bar's mode pill, gear and Help pill
@@ -1479,7 +1484,7 @@ Layers, from bottom to top
   an age or an extension of the statistics clicked lists those files in
   the Deep Search tab: the tab turns the group into criteria
   (`disk_size_criteria()` / `disk_age_criteria()`, plus its excluded
-  entries as patterns) and emits `APP_EVENT_RUN_DEEP_SEARCH` with
+  entries as patterns) and emits `AppEvent::RunDeepSearch` with
   `app->deep_search_request` (`diskuse` may not include `search`); not
   for a tree read with a git filter. `disk_usage_views` — the three
   in a `GtkStack` under the list, chosen by linked toggle buttons or `v`.
@@ -1510,15 +1515,15 @@ Layers, from bottom to top
   as much), whatever it was dragged to. `deep_search_preview` — the
   results previewed: out of the preview notebook, the result moved to
   (after the list's next frame, `after_frame`) and the one selected when
-  the tab gets there; `Space` in either place (`APP_EVENT_PREVIEW_PATH`,
+  the tab gets there; `Space` in either place (`AppEvent::PreviewPath`,
   handled by `preview_show_requested()`). `deep_search_date` — the
   `GtkCalendar` popover button beside each date field.
   `deep_search_bookmark` — saving the form criteria as a bookmark
-  (`APP_EVENT_SAVE_SEARCH_BOOKMARK`, with name, bookmark folder and "use
+  (`AppEvent::SaveSearchBookmark`, with name, bookmark folder and "use
   current folder" option) and replaying a saved search
-  (`APP_EVENT_OPEN_SEARCH_BOOKMARK`, fills the form and starts searching).
+  (`AppEvent::OpenSearchBookmark`, fills the form and starts searching).
   `deep_search_request` — a search asked by the Disk Usage tab
-  (`APP_EVENT_RUN_DEEP_SEARCH`: `app->deep_search_request` into the form,
+  (`AppEvent::RunDeepSearch`: `app->deep_search_request` into the form,
   files only, hidden entries included, then searched).
 - `clock_pill` — the clock and three timers (`countdown`; the time format
   and timer 1 from `settings.ini`, changed by the Clock page of the
@@ -1575,7 +1580,7 @@ Layers, from bottom to top
   (`preview_table_click()`) and `Tab` (`preview_table_key()`).
 - `preview_location` — the path of the value at the cursor of the previews
   that record value paths (JSON, `PreviewDoc.paths`), followed on the
-  buffer's cursor (`APP_EVENT_PREVIEW_LOCATION` when it changes, shown by
+  buffer's cursor (`AppEvent::PreviewLocation` when it changes, shown by
   `status_bar` in the preview bar); `y` (`preview_location_key()`) and
   **Copy Value Path** in `preview_menu` copy it.
 - `preview_sync` — the preview kept on the line being edited: a file shown
@@ -1632,10 +1637,10 @@ Layers, from bottom to top
   each time the view comes on screen (`map`) and on each `git_tab_update()`
   while shown (hidden, only `git_count_changes()` for the count on its
   button); the patch of the selected file has its own cancellable;
-  `Enter` previews the file through `APP_EVENT_PREVIEW_PATH`; `s`, `u`,
+  `Enter` previews the file through `AppEvent::PreviewPath`; `s`, `u`,
   `d` and the row's menu stage, unstage and discard through
   `git_write_async()` (`git_stage`), one at a time, then read the list
-  again, emit `APP_EVENT_GIT_STATUS_CHANGED` and tell `git_tab`
+  again, emit `AppEvent::GitStatusChanged` and tell `git_tab`
   (`git_changes_set_written()`: `git_tab_reload()`, a remote machine has no
   watch of its `.git`); `git_changes_rows` builds and fills its rows.
   `git_commit_box` is the commit box below its list
@@ -1674,7 +1679,7 @@ Layers, from bottom to top
   each time the view comes on screen (the global config is not watched),
   the sections in `GtkGrid`s of selectable labels, a filter over the
   configuration, and buttons that open `.git/config` and the global config
-  in an editor tab through `APP_EVENT_EDIT_PATH` (`git/` does not depend on
+  in an editor tab through `AppEvent::EditPath` (`git/` does not depend on
   `editor/`).
   `git_stash_view` is the Stashes & Tags view: `git_read_stashes()` and
   `git_read_tags()` in a worker each time the view comes on screen (and on
@@ -1713,7 +1718,7 @@ Layers, from bottom to top
   the button next to the split button of the preview notebook, and
   `editor_swap_preview_side()` gives the direction of `Ctrl+Alt+arrows` that
   docks a tab back into the preview notebook.
-- `editor_request` — `editor_edit_requested()`, the `APP_EVENT_EDIT_PATH`
+- `editor_request` — `editor_edit_requested()`, the `AppEvent::EditPath`
   handler: a file opened in an editor tab for a module that may not depend
   on the editor (the Repository view of the Git tab).
 - `editor_session` — the editor tabs of a workspace for the session:
@@ -1752,8 +1757,8 @@ Layers, from bottom to top
   changed files of the workspace (Save All, a task before it runs).
 - `editor_watch` — external disk-change watch for open editor buffers:
   `EditorStamp` + per-file `GFileMonitor` (debounced 150 ms, re-armed on inode
-  change), also checked on `APP_EVENT_FILES_CHANGED`,
-  `APP_EVENT_GIT_STATUS_CHANGED`, window activation, tab focus and workspace
+  change), also checked on `AppEvent::FilesChanged`,
+  `AppEvent::GitStatusChanged`, window activation, tab focus and workspace
   switch. Mode-idiomatic interaction via `EditorWatchHooks` registered by
   `editor_modes`: Notepad auto-reloads clean buffers, shows a non-blocking
   `.editor-watch-bar` banner on conflict and confirms before overwrite; Vim
@@ -1767,8 +1772,8 @@ Layers, from bottom to top
 - `editor_modes` — per-tab mode state, shared editing operations (align,
   format, case, indent, find/replace, goto line), tab label, status (the
   `editor_info` of the tab in each mode's style; `editor_modes_refresh_bars()`
-  on `APP_EVENT_STATUS_CHANGED`, `editor_modes_refresh_git()` on
-  `APP_EVENT_GIT_STATUS_CHANGED`), key dispatch.
+  on `AppEvent::StatusChanged`, `editor_modes_refresh_git()` on
+  `AppEvent::GitStatusChanged`), key dispatch.
   Mode implementations: `editor_notepad`, `editor_emacs` (its state,
   echo area and minibuffer: `editor_emacs_base`; C-s / C-r:
   `editor_emacs_isearch`; `M-%`: `editor_emacs_replace`; the kill ring:
@@ -1828,11 +1833,11 @@ Layers, from bottom to top
   message on a line where the server reports the same severity is left out.
 - `latex_build` — the PDF of LaTeX documents in the preview: a `.tex` file
   saved (`editor_save_current()` calls `latex_build_saved()`) emits
-  `APP_EVENT_LATEX_SAVED` when `settings.latex_on_save` is on (the task
+  `AppEvent::LatexSaved` when `settings.latex_on_save` is on (the task
   compiles it, `task_run_latex_saved()`); `latex_build_show_built()` shows
   a compilation's PDF as a selected file is (`load_file_content()`, then
   `preview_state::set_file()` and `watch_file()`, so zoom and reloads are
-  of the PDF), or `APP_EVENT_PREVIEW_STALE` when it is shown already, then
+  of the PDF), or `AppEvent::PreviewStale` when it is shown already, then
   `latex_sync_after_build()`; selecting a `.tex` tab shows its document's
   PDF when it was built (found in a worker).
 - `task_run` — F7 / Shift+F7 / Ctrl+F7: the project of the focused editor
@@ -1910,7 +1915,7 @@ Layers, from bottom to top
 - `code_workspace_symbols` — project-wide symbol search `AppDialog` (`workspace/symbol`
   with fallback to `ctags` / `code_index_search_symbols()` in a worker).
 - `code_problems` — **Problems** tab in `app->notebook` (severity filters,
-  text filter, live updates via `APP_EVENT_DIAGNOSTICS_CHANGED`) and next /
+  text filter, live updates via `AppEvent::DiagnosticsChanged`) and next /
   previous diagnostic stepping. One tab per workspace (set aside in
   `VirtualLayout.problems_page`), listing the diagnostics of the files under
   the workspace folder or open in its editor tabs. A movable page: it is
@@ -2187,7 +2192,7 @@ Layers, from bottom to top
   Save As, From Image (`image_theme` colours of the selected or typed
   image file), Edit in a tab, Delete; its buttons report dialog responses
   handled by `themes_page_handle()`), and re-applying the current theme file when it is saved
-  (`APP_EVENT_FILES_CHANGED`).
+  (`AppEvent::FilesChanged`).
 - `session` — saves the workspaces at quit (`session_save_now()`: Ctrl+Q
   in `ui`, window close in `main_app`) and restores them at a launch without
   argument (`session_restore()`: `workspace_add()` +
@@ -2199,10 +2204,10 @@ Layers, from bottom to top
   (Save as Bookmark…, Close Workspace); `workspace` passes `workspace_remove()`
   to it, so the two modules do not include each other.
 - `session_bookmark` — workspace bookmarks: the bookmarks view and the
-  workspace map emit `APP_EVENT_SAVE_WORKSPACE_BOOKMARK` for workspace
+  workspace map emit `AppEvent::SaveWorkspaceBookmark` for workspace
   `app->session_save_ws` (asks a name, saves it with `session_save_workspace()`, adds the link with
   `bookmarks_add_session()`) and, on a link whose target is a saved workspace,
-  `APP_EVENT_OPEN_WORKSPACE_BOOKMARK` with `app->session_open_target`
+  `AppEvent::OpenWorkspaceBookmark` with `app->session_open_target`
   (`session_open_workspace()` into a new workspace, or a message saying why not).
   Deleting such a link deletes its file (`bookmarks`).
 - `preferences` — the Preferences dialog (`Ctrl+,`, top-bar gear button;
@@ -2235,8 +2240,8 @@ Layers, from bottom to top
   (not deletable; saving under a preset's name replaces it). A click selects a row; double click,
   Enter or Apply applies it.
 - `layout_history` — per-workspace layout history (`VirtualLayout.layout_history`,
-  backed by `layout_history_stack`): listens to `APP_EVENT_LAYOUT_CHANGED` /
-  `APP_EVENT_LAYOUT_REBUILT`, waits for drags (`panels_is_resizing()`) and
+  backed by `layout_history_stack`): listens to `AppEvent::LayoutChanged` /
+  `AppEvent::LayoutRebuilt`, waits for drags (`panels_is_resizing()`) and
   rebuilds (`app_layout_held()`) to settle, skips `layouts_preview_active()`,
   and records snapshots (`SavedLayout`, `EditorSnapshot`, `TermSnapshot`,
   `EditorTagbarStates` using `GWeakRef` so closed widgets are never retained).
@@ -2257,30 +2262,30 @@ Lower layers never call the chrome or the workspace directly. They emit:
 
 | Emit (`app_emit(app, ...)`)      | When                                         | Subscriber (main_window)       |
 |----------------------------------|----------------------------------------------|--------------------------------|
-| `APP_EVENT_CHROME_CHANGED`       | dir, sort, hidden, panels, view, remote changed | `update_path_label()`       |
-| `APP_EVENT_STATUS_CHANGED`       | selection / file info / editor mode changed  | `update_status_bar()`, `editor_modes_refresh_bars()` |
-| `APP_EVENT_LAYOUT_CHANGED`       | panel visibility or split fractions changed  | `workspace_save_current()`     |
-| `APP_EVENT_LAYOUT_REBUILT`       | panes shown, hidden or rebuilt               | `workspace_apply_positions()`  |
-| `APP_EVENT_FILES_CHANGED`        | files created/renamed/saved                  | `refresh_listing()`            |
-| `APP_EVENT_PREVIEW_STALE`        | previewed file changed                       | `viewer_reload_preview()`      |
-| `APP_EVENT_PREVIEW_LOCATION`     | path of the value at the preview cursor changed | `status_bar_show_location()` |
-| `APP_EVENT_PREVIEW_PATH`         | Deep Search: preview `app->preview_request_path` at `app->preview_request_line` | `preview_show_requested()` |
-| `APP_EVENT_EDIT_PATH`            | Git tab, Repository view: open `app->edit_request_path` in an editor tab | `editor_edit_requested()` |
-| `APP_EVENT_GIT_STATUS_CHANGED`   | `.git` changed                               | `refresh_git_status_in_place()`, `refresh_diff_gutters()`, `editor_modes_refresh_git()` |
-| `APP_EVENT_SAVE_WORKSPACE_BOOKMARK` / `APP_EVENT_OPEN_WORKSPACE_BOOKMARK` | bookmarks view: save the workspace / open a saved one | `session_bookmark_save()` / `session_bookmark_open()` |
-| `APP_EVENT_SAVE_SEARCH_BOOKMARK` / `APP_EVENT_OPEN_SEARCH_BOOKMARK` | Deep Search / bookmarks view: save criteria as a bookmark / run a saved search | `deep_search_bookmark_save()` / `deep_search_bookmark_open()` |
-| `APP_EVENT_RUN_DEEP_SEARCH` | Disk Usage: list the files of a group in the Deep Search tab (`app->deep_search_request`) | `deep_search_request_run()` |
-| `APP_EVENT_ADD_BOOKMARK`         | browser tab: bookmark `app->bookmark_add_target` (name `app->bookmark_add_name`) | `bookmarks_add_requested()` |
-| `APP_EVENT_FOCUS_NEXT_PANEL` / `_PREV_PANEL` | `C-x o`, `Ctrl+W w` / `W`, `F6` / `Shift+F6` | `focus_next_panel()` / `focus_prev_panel()` |
-| `APP_EVENT_QUIT`                 | `Ctrl+Q` in a popover (branches, layout switcher) | `ui_quit()`               |
-| `APP_EVENT_SHOW_WELCOME`         | Help tab: a `lookinfiles:welcome` link | `welcome_tab_show()` |
+| `AppEvent::ChromeChanged`       | dir, sort, hidden, panels, view, remote changed | `update_path_label()`       |
+| `AppEvent::StatusChanged`       | selection / file info / editor mode changed  | `update_status_bar()`, `editor_modes_refresh_bars()` |
+| `AppEvent::LayoutChanged`       | panel visibility or split fractions changed  | `workspace_save_current()`     |
+| `AppEvent::LayoutRebuilt`       | panes shown, hidden or rebuilt               | `workspace_apply_positions()`  |
+| `AppEvent::FilesChanged`        | files created/renamed/saved                  | `refresh_listing()`            |
+| `AppEvent::PreviewStale`        | previewed file changed                       | `viewer_reload_preview()`      |
+| `AppEvent::PreviewLocation`     | path of the value at the preview cursor changed | `status_bar_show_location()` |
+| `AppEvent::PreviewPath`         | Deep Search: preview `app->preview_request_path` at `app->preview_request_line` | `preview_show_requested()` |
+| `AppEvent::EditPath`            | Git tab, Repository view: open `app->edit_request_path` in an editor tab | `editor_edit_requested()` |
+| `AppEvent::GitStatusChanged`   | `.git` changed                               | `refresh_git_status_in_place()`, `refresh_diff_gutters()`, `editor_modes_refresh_git()` |
+| `AppEvent::SaveWorkspaceBookmark` / `AppEvent::OpenWorkspaceBookmark` | bookmarks view: save the workspace / open a saved one | `session_bookmark_save()` / `session_bookmark_open()` |
+| `AppEvent::SaveSearchBookmark` / `AppEvent::OpenSearchBookmark` | Deep Search / bookmarks view: save criteria as a bookmark / run a saved search | `deep_search_bookmark_save()` / `deep_search_bookmark_open()` |
+| `AppEvent::RunDeepSearch` | Disk Usage: list the files of a group in the Deep Search tab (`app->deep_search_request`) | `deep_search_request_run()` |
+| `AppEvent::AddBookmark`         | browser tab: bookmark `app->bookmark_add_target` (name `app->bookmark_add_name`) | `bookmarks_add_requested()` |
+| `AppEvent::FocusNextPanel` / `FocusPrevPanel` | `C-x o`, `Ctrl+W w` / `W`, `F6` / `Shift+F6` | `focus_next_panel()` / `focus_prev_panel()` |
+| `AppEvent::Quit`                 | `Ctrl+Q` in a popover (branches, layout switcher) | `ui_quit()`               |
+| `AppEvent::ShowWelcome`         | Help tab: a `lookinfiles:welcome` link | `welcome_tab_show()` |
 
 Handlers run synchronously inside `app_emit()`. `make check` rejects direct
 calls to the first five subscribers outside their module and `main_window.rs`. A new
 upward notification = a new `AppEvent` + one `app_events_subscribe()` in `main_window.rs`.
 
 To show or hide a panel, call `app_layout_begin()` (snapshot + hold), change
-the widgets, then emit `APP_EVENT_LAYOUT_REBUILT`. While the layout is held
+the widgets, then emit `AppEvent::LayoutRebuilt`. While the layout is held
 (`app_layout_held()`), pane moves are not recorded as user drags; the
 workspace releases it (`app_layout_release()`) once the saved positions are
 applied. `app_layout_hold()` holds without the snapshot.

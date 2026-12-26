@@ -18,11 +18,10 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::search::search::*;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "search",
@@ -47,7 +46,7 @@ struct Fixture {
 }
 
 /// Rows alpha, Beta, gamma, ALPHABET, delta; the text of the viewer
-fn setup(mode: c_int, text: &str) -> Fixture {
+fn setup(mode: EditorMode, text: &str) -> Fixture {
     setenv("LANGUAGE", "C");
     let app = app_new();
     app.default_editor_mode.set(mode);
@@ -59,7 +58,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
     buffer.set_text(text);
     app.buffer.set(Some(&buffer));
     let view = gtk4::TextView::with_buffer(&buffer);
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     search_init(app);
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     let bars = [app.tree_view.get().unwrap(), view.clone().upcast()].map(|content| {
@@ -105,7 +104,7 @@ fn echo(f: &Fixture, k: usize) -> Option<String> {
     visible(&e).then(|| label_text(&e))
 }
 
-fn key(f: &Fixture, k: usize, keyval: c_int, state: c_uint) -> bool {
+fn key(f: &Fixture, k: usize, keyval: i32, state: u32) -> bool {
     capture_key(entry(f, k), keyval, state)
 }
 
@@ -130,16 +129,16 @@ fn ranges(f: &Fixture, name: &str) -> String {
     out.join(" ")
 }
 
-fn selection(f: &Fixture) -> Option<(c_int, c_int)> {
+fn selection(f: &Fixture) -> Option<(i32, i32)> {
     f.buffer.selection_bounds().map(|(a, b)| (a.offset(), b.offset()))
 }
 
-fn assert_selection(f: &Fixture, from: c_int, to: c_int) {
+fn assert_selection(f: &Fixture, from: i32, to: i32) {
     let cursor = f.buffer.iter_at_mark(&f.buffer.get_insert()).offset();
     assert_eq!(selection(f).unwrap_or((cursor, cursor)), (from, to));
 }
 
-fn ci_find(hay: &str, needle: &str, start: c_int) -> c_int {
+fn ci_find(hay: &str, needle: &str, start: i32) -> Option<i32> {
     utf8_ci_find_from(hay.as_bytes(), needle.as_bytes(), start)
 }
 
@@ -147,30 +146,30 @@ fn show(f: &Fixture, from_viewer: bool, backward: bool) {
     show_search(f.app, from_viewer, backward);
 }
 
-fn set_mode(f: &Fixture, mode: c_int) {
+fn set_mode(f: &Fixture, mode: EditorMode) {
     f.app.default_editor_mode.set(mode);
     search_mode_changed(f.app);
 }
 
 fn find_from() {
-    assert_eq!(ci_find("Hello World", "WORLD", 0), 6);
-    assert_eq!(ci_find("Hello World", "o", 5), 7);
-    assert_eq!(ci_find("Hello World", "o", 8), -1);
-    assert_eq!(ci_find("Café CAFÉ", "café", 1), 5); // offsets in characters
-    assert_eq!(ci_find("abc", "", 0), -1);
-    assert_eq!(ci_find("", "a", 0), -1);
-    assert_eq!(ci_find("abc", "abcd", 0), -1);
-    assert_eq!(ci_find("abc", "c", -1), -1);
-    assert_eq!(ci_find("abc", "c", 2), 2);
-    assert_eq!(ci_find("aab", "ab", 0), 1);
-    assert_eq!(ci_find("STRASSE", "straße", 0), -1); // by characters, not casefold
+    assert_eq!(ci_find("Hello World", "WORLD", 0), Some(6));
+    assert_eq!(ci_find("Hello World", "o", 5), Some(7));
+    assert_eq!(ci_find("Hello World", "o", 8), None);
+    assert_eq!(ci_find("Café CAFÉ", "café", 1), Some(5)); // offsets in characters
+    assert_eq!(ci_find("abc", "", 0), None);
+    assert_eq!(ci_find("", "a", 0), None);
+    assert_eq!(ci_find("abc", "abcd", 0), None);
+    assert_eq!(ci_find("abc", "c", -1), None);
+    assert_eq!(ci_find("abc", "c", 2), Some(2));
+    assert_eq!(ci_find("aab", "ab", 0), Some(1));
+    assert_eq!(ci_find("STRASSE", "straße", 0), None); // by characters, not casefold
 }
 
 fn explorer_notepad() {
     if no_display() {
         return;
     }
-    let f = setup(EDITOR_MODE_NOTEPAD, "");
+    let f = setup(EditorMode::Notepad, "");
     show(&f, false, false);
     assert!(visible(&f.bars[0]));
     assert!(!visible(&f.bars[1]));
@@ -229,7 +228,7 @@ fn explorer_emacs() {
     if no_display() {
         return;
     }
-    let f = setup(EDITOR_MODE_EMACS, "");
+    let f = setup(EditorMode::Emacs, "");
     tree_nav_select(f.app, &f.rows[1]);
     show(&f, false, false);
     assert_eq!(prompt(&f, 0), "I-search: ");
@@ -261,7 +260,7 @@ fn explorer_emacs() {
     assert_eq!(selected(&f).as_deref(), Some("delta")); // upward from Beta, wrapped
     assert_eq!(prompt(&f, 0), "Wrapped I-search backward: ");
     // Mode changed: the bar closes
-    set_mode(&f, EDITOR_MODE_VIM);
+    set_mode(&f, EditorMode::Vim);
     assert!(!visible(&f.bars[0]));
     teardown(f);
 }
@@ -270,7 +269,7 @@ fn viewer_emacs() {
     if no_display() {
         return;
     }
-    let f = setup(EDITOR_MODE_EMACS, "one Two tWo three two");
+    let f = setup(EditorMode::Emacs, "one Two tWo three two");
     show(&f, false, false);
     show(&f, true, false); // one bar at a time
     assert!(!visible(&f.bars[0]));
@@ -322,7 +321,7 @@ fn viewer_vim() {
     if no_display() {
         return;
     }
-    let f = setup(EDITOR_MODE_VIM, "ab ab ab");
+    let f = setup(EditorMode::Vim, "ab ab ab");
     show(&f, true, false);
     assert_eq!(prompt(&f, 1), "/");
     assert!(has_class(&f.bars[1], "vim-commandline"));
@@ -346,7 +345,7 @@ fn viewer_vim() {
     entry(&f, 1).set_text("ab");
     assert_eq!(echo(&f, 1).as_deref(), Some("search hit TOP, continuing at BOTTOM"));
     // Notepad now: the look follows at the next opening
-    set_mode(&f, EDITOR_MODE_NOTEPAD);
+    set_mode(&f, EditorMode::Notepad);
     show(&f, true, false);
     assert_eq!(prompt(&f, 1), "Find:");
     assert!(!has_class(entry(&f, 1), "flat"));

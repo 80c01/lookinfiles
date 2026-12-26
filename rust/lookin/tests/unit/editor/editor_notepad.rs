@@ -17,9 +17,10 @@ use gtk4::gdk::ffi as gd;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use gtk4::{Button, Entry, Image, InputPurpose, Label, Orientation, TextBuffer, TextIter, TextView, Widget, Window};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_notepad::{
     notepad_build_ui, notepad_handle_key, notepad_hide_find, notepad_hide_save_as, notepad_reset, notepad_show_find,
     notepad_show_save_as,
@@ -83,7 +84,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> World {
     app.window.set(Some(&win));
     let tab = tab_new(app, path);
     tab.name.set(Some(name.as_bytes()));
-    tab.mode.set(EDITOR_MODE_NOTEPAD);
+    tab.mode.set(EditorMode::Notepad);
     let st = Planted::new();
     st.plant(&tab);
     let buffer = TextBuffer::new(None);
@@ -91,7 +92,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> World {
     buffer.place_cursor(&buffer.start_iter());
     tab.buffer.set(Some(&buffer));
     let view = TextView::with_buffer(&buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     let tab_label = gtk4::Box::new(Orientation::Horizontal, 0);
     tab_label.append(&Image::new());
     tab_label.append(&Label::new(None));
@@ -118,7 +119,7 @@ fn buf(w: &World) -> &TextBuffer {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    notepad_handle_key(&w.tab, keyval as u32, mods) != 0
+    notepad_handle_key(&w.tab, keyval as u32, mods)
 }
 
 fn events_are(expected: &str) {
@@ -288,7 +289,7 @@ fn build() {
     world_free(w);
     // Tabs without a mode state
     let bare = tab_new(None, None);
-    notepad_show_find(&bare, 1);
+    notepad_show_find(&bare, true);
     notepad_reset(&bare);
     notepad_show_save_as(&bare);
     Planted::new().plant(&bare);
@@ -308,10 +309,10 @@ fn find() {
     status_is(w, "");
     // Typing: the first match from where the search started, all tagged; a
     // status drops the diagnostic shown on the label
-    st.edit(|s| s.diag_shown = 1);
+    st.edit(|s| s.diag_shown = true);
     part!(st.np_status_label).add_css_class("editor-diag-error");
     set_entry(part!(st.np_find_entry), "foo");
-    assert_eq!(st.diag_shown, 0);
+    assert!(!st.diag_shown);
     assert!(!has_class(part!(st.np_status_label), "editor-diag-error"));
     assert_eq!(st.np_ms, 0);
     assert_eq!(st.np_me, 3);
@@ -386,12 +387,12 @@ fn find() {
     cursor_is(w, 3, 0);
     // Overlapping matches: tagged one after the other
     set_text(w, "aaa");
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     set_entry(part!(st.np_find_entry), "aa");
     assert_tags(w, "[0 2]", "[0 2]");
     // A selection ending where the current match starts: found again
     set_text(w, "xbar bar");
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     set_entry(part!(st.np_find_entry), "zz");
     set_entry(part!(st.np_find_entry), "bar");
     assert_eq!(st.np_ms, 1);
@@ -412,7 +413,7 @@ fn selection_query() {
     let st = &w.st;
     // A selection on one line becomes the query, the search from its start
     select_range(w, 4, 7);
-    notepad_show_find(&w.tab, 1);
+    notepad_show_find(&w.tab, true);
     assert_eq!(entry_text(part!(st.np_find_entry)), "two");
     assert_eq!(st.np_origin, 4);
     assert_eq!(st.np_ms, -1); // set without a search
@@ -421,21 +422,21 @@ fn selection_query() {
     assert_tags(w, "[4 7][14 17]", "");
     // Across lines: kept
     select_range(w, 2, 10);
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     assert_eq!(entry_text(part!(st.np_find_entry)), "two");
     assert!(!visible(part!(st.np_replace_box)));
     assert_eq!(st.np_origin, 2);
     // Longer than 200 characters: kept
     set_text(w, &"a".repeat(201));
     select_range(w, 0, 201);
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     assert_eq!(entry_text(part!(st.np_find_entry)), "two");
     select_range(w, 0, 200);
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     assert_eq!(entry_text(part!(st.np_find_entry)).len(), 200);
     // The go to bar closes when the find bar opens
     part!(st.np_goto_bar).set_visible(true);
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     assert!(!visible(part!(st.np_goto_bar)));
     world_free(w);
 }
@@ -481,7 +482,7 @@ fn replace() {
     // A selection equal to the query is replaced
     notepad_hide_find(&w.tab);
     set_text(w, "x dog y");
-    notepad_show_find(&w.tab, 1);
+    notepad_show_find(&w.tab, true);
     set_entry(part!(st.np_find_entry), "zz");
     set_entry(part!(st.np_find_entry), "DOG");
     st.edit(|s| s.np_ms = -1);
@@ -556,7 +557,7 @@ fn goto() {
     let w = &world_new("a.txt", None, "one\ntwo\nthree");
     let st = &w.st;
     place_cursor(w, &buf(w).iter_at_line(1).unwrap());
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     set_entry(part!(st.np_find_entry), "three");
     assert!(key(w, gd::GDK_KEY_g, gd::GDK_CONTROL_MASK));
     assert!(visible(part!(st.np_goto_bar)));
@@ -656,8 +657,8 @@ fn save() {
     w.tab.path.clear();
     let path = save_dir.join("doc.txt");
     w.tab.path.set(path.to_str().map(str::as_bytes));
-    w.tab.final_break.set(Some(c"\n"));
-    w.tab.line_ending.set(Some(c"Unix (LF)"));
+    w.tab.final_break.set(Some("\n"));
+    w.tab.line_ending.set(Some("Unix (LF)"));
     list_set(&w.app.editors, std::slice::from_ref(&w.tab));
     set_contents(
         &path,
@@ -682,7 +683,7 @@ fn save() {
     events_are("");
     // notepad_reset closes every bar
     part!(st.np_goto_bar).set_visible(true);
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     notepad_reset(&w.tab);
     assert!(!visible(part!(st.np_find_bar)));
     assert!(!visible(part!(st.np_goto_bar)));
@@ -690,7 +691,7 @@ fn save() {
     // Escape closes them too
     notepad_show_save_as(&w.tab);
     part!(st.np_goto_bar).set_visible(true);
-    notepad_show_find(&w.tab, 0);
+    notepad_show_find(&w.tab, false);
     part!(st.np_goto_bar).set_visible(true);
     assert!(key(w, gd::GDK_KEY_Escape, 0));
     assert!(!visible(part!(st.np_find_bar)));
@@ -775,13 +776,13 @@ fn keys() {
     assert!(!key(w, gd::GDK_KEY_l, c | gd::GDK_SHIFT_MASK));
     // The Ctrl+K chord
     assert!(key(w, gd::GDK_KEY_k, c));
-    assert_ne!(st.np_chord_k, 0);
+    assert!(st.np_chord_k);
     status_is(w, "Ctrl+K was pressed: waiting for the second key");
     assert!(!key(w, gd::GDK_KEY_Control_L, c));
     assert!(!key(w, gd::GDK_KEY_ISO_Level3_Shift, 0));
-    assert_ne!(st.np_chord_k, 0);
+    assert!(st.np_chord_k);
     assert!(key(w, gd::GDK_KEY_x, c));
-    assert_eq!(st.np_chord_k, 0);
+    assert!(!st.np_chord_k);
     status_is(w, "Ctrl+K: no command for this key");
     assert!(key(w, gd::GDK_KEY_K, c));
     assert!(key(w, gd::GDK_KEY_o, 0));
@@ -793,7 +794,7 @@ fn keys() {
     // Ctrl+K Ctrl+R: rename (no language server here)
     assert!(key(w, gd::GDK_KEY_k, c));
     assert!(key(w, gd::GDK_KEY_r, c));
-    assert_eq!(st.np_chord_k, 0);
+    assert!(!st.np_chord_k);
     events_are("");
     message_is(w, "No code navigation for this file type");
     // Whole lines
@@ -831,8 +832,8 @@ fn keys() {
     message_is(w, "No previous location");
     events_are("");
     // F6: the panels; Ctrl+F6 not taken
-    app_events_subscribe(w.app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-    app_events_subscribe(w.app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
+    app_events_subscribe(w.app, AppEvent::FocusNextPanel, Some(on_next_panel));
+    app_events_subscribe(w.app, AppEvent::FocusPrevPanel, Some(on_prev_panel));
     assert!(key(w, gd::GDK_KEY_F6, 0));
     assert!(key(w, gd::GDK_KEY_F6, gd::GDK_SHIFT_MASK));
     events_are("[next panel][prev panel]");

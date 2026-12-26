@@ -12,9 +12,9 @@ use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::widgets::split_menu::*;
-use lookin::widgets::split_ratio::{SHARES_EVEN, SHARES_SIDE, SIDE_END, SIDE_START};
+use lookin::widgets::split_ratio::Shares;
+use lookin::widgets::split_ratio::{SIDE_END, SIDE_START};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -26,10 +26,10 @@ pub const SUITE: Suite = Suite {
 
 /// What the hooks answer, changed by the cases
 struct Hooks {
-    sides: Cell<c_int>,
-    shares: Cell<c_int>,
-    def: Cell<c_int>,
-    fit: Cell<c_int>,
+    sides: Cell<i32>,
+    shares: Cell<Shares>,
+    def: Cell<i32>,
+    fit: Cell<i32>,
     calls: RefCell<String>,
 }
 
@@ -41,10 +41,10 @@ struct World {
     paned: gtk4::Paned,
 }
 
-fn world(sides: c_int, def: c_int, fit: c_int) -> World {
+fn world(sides: i32, def: i32, fit: i32) -> World {
     let h = Rc::new(Hooks {
         sides: Cell::new(sides),
-        shares: Cell::new(SHARES_EVEN),
+        shares: Cell::new(Shares::Even),
         def: Cell::new(def),
         fit: Cell::new(fit),
         calls: RefCell::new(String::new()),
@@ -57,8 +57,8 @@ fn world(sides: c_int, def: c_int, fit: c_int) -> World {
             paned.set_position(pos);
         })),
         shares: Some(Box::new(move |_| h3.shares.get())),
-        default_pos: Some(Box::new(move |_| h4.def.get())),
-        fit: Some(Box::new(move |_| h5.fit.get())),
+        default_pos: Some(Box::new(move |_| Some(h4.def.get()).filter(|&p| p >= 0))),
+        fit: Some(Box::new(move |_| Some(h5.fit.get()).filter(|&p| p >= 0))),
     };
     let menu = SplitMenu::new(hooks);
     let overlay = gtk4::Overlay::new();
@@ -105,11 +105,11 @@ fn pointer(w: &World, signal: &str) {
     }
 }
 
-fn position(w: &World) -> c_int {
+fn position(w: &World) -> i32 {
     w.paned.position()
 }
 
-fn max_position(w: &World) -> c_int {
+fn max_position(w: &World) -> i32 {
     w.paned.max_position()
 }
 
@@ -143,7 +143,7 @@ fn bar() {
     assert!(!visible(bar));
 
     // Side shares: a fifth, then a half
-    w.h.shares.set(SHARES_SIDE);
+    w.h.shares.set(Shares::Side);
     pointer(&w, "enter");
     assert_eq!(tooltip(button(&w, 3)).as_deref(), Some("Left Side a Fifth, Right Side Four Fifths"));
     assert_eq!(tooltip(button(&w, 4)).as_deref(), Some("Split in Half"));

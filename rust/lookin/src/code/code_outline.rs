@@ -12,6 +12,7 @@ use crate::code::code_outline_tree::{code_outline_markdown, code_outline_sort, C
 use crate::code::code_scan::code_scan_text;
 use crate::code::code_scan_tex::code_outline_tex;
 use crate::code::code_symbol::code_lang_from_name;
+use crate::code::code_symbol::CodeLang;
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
@@ -22,14 +23,9 @@ use crate::gettext::tr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 use std::rc::Weak;
 use std::time::Duration;
-
-/// CODE_LANG_NONE, CODE_LANG_LATEX
-const LANG_NONE: c_int = 0;
-const LANG_LATEX: c_int = 26;
 
 /// A server that has not answered by then (starting, indexing, hung) is
 /// not waited for: the built-in scanner answers instead
@@ -38,7 +34,7 @@ const SERVER_WAIT: Duration = Duration::from_millis(2500);
 /// CodeOutlineFunc: entries sorted by line; source: "clangd", "built-in
 /// scanner", "Markdown headings". Called once at most, dropped with the
 /// request (when no answer can come any more).
-pub type CodeOutlineFunc = Box<dyn Fn(&Rc<Vec<CodeOutlineEntry>>, &CStr)>;
+pub type CodeOutlineFunc = Box<dyn Fn(&Rc<Vec<CodeOutlineEntry>>, &str)>;
 
 /// A request, held by what can still answer it: the server's answer, the
 /// wait for it, the scan
@@ -74,7 +70,7 @@ fn request_live(r: &Req) -> bool {
     q.tab.upgrade().is_some_and(|t| tab_open_anywhere(q.app, &t))
 }
 
-fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {
+fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &str) {
     if !request_live(r) {
         return;
     }
@@ -96,18 +92,18 @@ fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {
 // ---------------------------------------------------------------------------
 
 /// The outline of text: its Markdown headings, or its symbols of lang
-fn scan(text: &[u8], markdown: bool, lang: c_int) -> Vec<CodeOutlineEntry> {
+fn scan(text: &[u8], markdown: bool, lang: CodeLang) -> Vec<CodeOutlineEntry> {
     let mut entries = if markdown {
         code_outline_markdown(text)
-    } else if lang == LANG_LATEX {
+    } else if lang == CodeLang::Latex {
         code_outline_tex(text)
     } else {
         code_scan_text(text, lang, None)
             .into_iter()
             .map(|s| {
-                let name = s.name.to_string_lossy();
-                let detail = s.signature.as_ref().map(|c| c.to_string_lossy());
-                let mut e = CodeOutlineEntry::new(&name, detail.as_deref(), None, s.kind, s.line, s.column);
+                let name = s.name.as_str();
+                let detail = s.signature.as_deref();
+                let mut e = CodeOutlineEntry::new(name, detail, None, s.kind, s.line, s.column);
                 e.declaration = s.declaration;
                 e
             })
@@ -136,7 +132,7 @@ fn start_scan(r: Req, check_tab: bool) {
     let (s, e) = buffer.bounds();
     let text = buffer.text(&s, &e, true).as_bytes().to_vec();
     let markdown = is_markdown(tab);
-    let lang = if markdown { LANG_NONE } else { code_lang_from_name(&tab_path(tab).unwrap_or_default()) };
+    let lang = if markdown { CodeLang::None } else { code_lang_from_name(&tab_path(tab).unwrap_or_default()) };
     // The worker only scans the copy of the text
     glib::MainContext::default().spawn_local(async move {
         let entries = gio::spawn_blocking(move || scan(&text, markdown, lang)).await;
@@ -164,7 +160,7 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         start_scan(r, true);
         return;
     };
-    let text = |p: &CStr| String::from_utf8_lossy(p.to_bytes()).into_owned();
+    let text = |p: &str| String::from_utf8_lossy(p.as_bytes()).into_owned();
     let mut entries: Vec<CodeOutlineEntry> = symbols
         .iter()
         .map(|s| {
@@ -184,8 +180,7 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         (q.app, q.tab.upgrade())
     };
     let Some(tab) = tab else { return };
-    let source = code_intel_server_label(app, &tab)
-        .map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
+    let source = code_intel_server_label(app, &tab).map_or_else(|| tr("language server"), |s| s.to_string());
     answer(&r, entries, &source);
 }
 

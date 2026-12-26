@@ -12,14 +12,15 @@
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
-use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, EditorTab, Tab};
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavStyle;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::editor_center_cursor;
-use crate::editor::editor_defs::{
-    tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
-};
+use crate::editor::editor_defs::tab_path;
 use crate::gettext::tr;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
@@ -27,7 +28,7 @@ use gtk4::glib::{SignalHandlerId, SourceId, WeakRef};
 use gtk4::prelude::*;
 use gtk4::{gio, Widget};
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::{c_int, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -35,8 +36,6 @@ use std::time::Duration;
 const REFRESH_DELAY: Duration = Duration::from_millis(600); // pause in the edits before the outline is read again
 const CURSOR_DELAY: Duration = Duration::from_millis(80); // cursor moves are followed after this pause
 const TAGBAR_KEY: &str = "editor-tagbar";
-
-use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
 /// The tagbar of a tab: an Rc held by its GtkPaned (data TAGBAR_KEY, which
 /// owns it) and by the tab (its Ext, editor_tagbar_wrap() to
@@ -110,7 +109,7 @@ fn tagbar_wanted(tb: &Tagbar) -> bool {
 
 // --- Pane callbacks ---
 
-fn cursor_line(tb: &Tagbar) -> c_int {
+fn cursor_line(tb: &Tagbar) -> i32 {
     let Some(tab) = tb.tab() else { return -1 };
     let Some(buffer) = tab.buffer.get() else { return -1 };
     let mark = match tab.view_insert.get() {
@@ -157,18 +156,18 @@ fn close_tagbar(tb: &Tagbar) {
 }
 
 /// The navigation keys of the tab's mode
-fn nav_style(tb: &Tagbar) -> c_int {
-    let mode = tb.tab().map_or(EDITOR_MODE_NOTEPAD, |t| t.mode.get());
-    if mode == EDITOR_MODE_VIM {
-        return NAV_STYLE_VIM;
+fn nav_style(tb: &Tagbar) -> NavStyle {
+    let mode = tb.tab().map_or(EditorMode::Notepad, |t| t.mode.get());
+    if mode == EditorMode::Vim {
+        return NavStyle::Vim;
     }
-    if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
-        return NAV_STYLE_EMACS;
+    if mode == EditorMode::Emacs || mode == EditorMode::Orgmode {
+        return NavStyle::Emacs;
     }
-    NAV_STYLE_NOTEPAD
+    NavStyle::Notepad
 }
 
-fn panel_action(tb: &Tagbar, action: c_int) {
+fn panel_action(tb: &Tagbar, action: NavAction) {
     let list = tb.pane().list().upcast::<Widget>();
     focus_route::panel_action(tb.app, Some(&list), action);
 }
@@ -259,7 +258,7 @@ fn callbacks(tb: &Rc<Tagbar>) -> OutlinePaneCallbacks {
         }
     });
     let w = weak.clone();
-    let style = Box::new(move || w.upgrade().map_or(NAV_STYLE_NOTEPAD, |tb| nav_style(&tb)));
+    let style = Box::new(move || w.upgrade().map_or(NavStyle::Notepad, |tb| nav_style(&tb)));
     let w = weak.clone();
     let action = Box::new(move |action| {
         if let Some(tb) = w.upgrade() {
@@ -337,9 +336,9 @@ fn refresh_now(tb: &Rc<Tagbar>) {
     let cancellable = gio::Cancellable::new();
     *tb.cancellable.borrow_mut() = Some(cancellable.clone());
     let weak = Rc::downgrade(tb);
-    let on_outline = move |entries: &Rc<Vec<CodeOutlineEntry>>, source: &std::ffi::CStr| {
+    let on_outline = move |entries: &Rc<Vec<CodeOutlineEntry>>, source: &str| {
         let Some(tb) = weak.upgrade() else { return };
-        tb.pane().set_entries(entries.clone(), source == c"Markdown headings", Some(&source.to_string_lossy()));
+        tb.pane().set_entries(entries.clone(), source == "Markdown headings", Some(source));
         update_status(&tb); // headings are in file order; the file may have a new name
     };
     code_outline_collect(tb.app, &tab, Some(&cancellable), Box::new(on_outline));
@@ -389,7 +388,7 @@ pub fn editor_tagbar_wrap(app: App, tab: &Tab, content: &impl IsA<Widget>) -> gt
         refresh_source: RefCell::new(None),
         cursor_source: RefCell::new(None),
         stale: Cell::new(false),
-        wanted: Cell::new(app.settings.get().tagbar != 0), // new tabs follow Preferences → Editor
+        wanted: Cell::new(app.settings.get().tagbar), // new tabs follow Preferences → Editor
         status,
         status_order,
         status_file,
@@ -404,7 +403,7 @@ pub fn editor_tagbar_wrap(app: App, tab: &Tab, content: &impl IsA<Widget>) -> gt
         content.upcast_ref(),
         move || app.editor_tagbar_width.get(),
         move |w| app.editor_tagbar_width.set(w),
-        &tr("Reading the symbols…").to_string_lossy(),
+        &tr("Reading the symbols…"),
         callbacks(&tb),
     );
     tb.pane.set(pane).ok().expect("the pane is set once");
@@ -482,12 +481,12 @@ fn update_tabs(tabs: &[Tab], shown: bool) {
 
 /// Show or hide the tagbar in every code and Markdown tab, and in the tabs
 /// opened next (not saved, focus unchanged)
-pub fn editor_tagbar_set_shown(app: App, shown: Gboolean) {
+pub fn editor_tagbar_set_shown(app: App, shown: bool) {
     app.settings_update(|s| s.tagbar = shown);
     let tabs = app.editors.borrow().clone();
-    update_tabs(&tabs, shown != 0);
+    update_tabs(&tabs, shown);
     for tabs in other_workspaces(app) {
-        update_tabs(&tabs, shown != 0);
+        update_tabs(&tabs, shown);
     }
 }
 
@@ -501,7 +500,7 @@ fn place_tabs(tabs: &[Tab]) {
 
 /// Set the tagbar width (pixels, 0 = default) shared by the tabs and the
 /// preview, and move the handles of the editor tabs to it (not saved)
-pub fn editor_tagbar_set_width(app: App, width: c_int) {
+pub fn editor_tagbar_set_width(app: App, width: i32) {
     if app.editor_tagbar_width.get() == width {
         return;
     }
@@ -531,7 +530,7 @@ fn toggle(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     } else if let Some(view) = tab.view.get() {
         view.grab_focus();
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
 }
 
 /// Show the tagbar of tab, the focus in it, or hide it, the focus back in
@@ -585,13 +584,13 @@ pub fn editor_tagbar_forget(tab: &EditorTab) {
 }
 
 /// Whether tab has a tagbar to show (a code or Markdown file)
-pub fn editor_tagbar_available(tab: &Tab) -> Gboolean {
-    (tagbar_of(tab).is_some() && code_outline_supported(tab)) as Gboolean
+pub fn editor_tagbar_available(tab: &Tab) -> bool {
+    tagbar_of(tab).is_some() && code_outline_supported(tab)
 }
 
 /// Whether the tagbar of tab is shown
-pub fn editor_tagbar_shown(tab: &Tab) -> Gboolean {
-    tagbar_of(tab).is_some_and(|tb| tb.pane().shown()) as Gboolean
+pub fn editor_tagbar_shown(tab: &Tab) -> bool {
+    tagbar_of(tab).is_some_and(|tb| tb.pane().shown())
 }
 
 /// The list of the tagbar of tab, to focus (Alt+Left / Alt+Right), None
@@ -606,7 +605,7 @@ pub fn editor_tagbar_list(tab: &Tab) -> Option<Widget> {
 /// and the preference
 pub struct EditorTagbarStates {
     panes: Vec<(WeakRef<Widget>, bool)>, // the tabs' GtkPaned (they hold the Tagbar), wanted
-    last: Gboolean,                      // settings.tagbar
+    last: bool,                          // settings.tagbar
 }
 
 fn take_tabs(st: &mut EditorTagbarStates, tabs: &[Tab]) {

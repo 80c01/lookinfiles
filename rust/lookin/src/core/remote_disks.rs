@@ -3,11 +3,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::disk_volumes::{volume_order, FIXED, NETWORK, OPTICAL, REMOVABLE, SYSTEM};
+use crate::core::disk_volumes::volume_order;
+use crate::core::disk_volumes::VolumeKind;
 use crate::gettext::tr;
 use crate::glib;
 use std::collections::HashMap;
-use std::ffi::c_int;
 
 /// A disk as read
 #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +18,7 @@ pub struct Disk {
     pub fstype: Vec<u8>,
     pub size: u64,
     pub avail: u64,
-    pub kind: c_int,
+    pub kind: VolumeKind,
 }
 
 const NETWORK_FS: [&str; 13] = [
@@ -77,20 +77,20 @@ pub fn keep(target: Option<&[u8]>, source: Option<&[u8]>, fstype: Option<&[u8]>)
     in_list(fstype, &NETWORK_FS) || device || in_list(fstype, &POOL_FS)
 }
 
-pub fn kind(target: Option<&[u8]>, source: Option<&[u8]>, fstype: Option<&[u8]>) -> c_int {
+pub fn kind(target: Option<&[u8]>, source: Option<&[u8]>, fstype: Option<&[u8]>) -> VolumeKind {
     if target == Some(b"/") {
-        return SYSTEM;
+        return VolumeKind::System;
     }
     if in_list(fstype, &NETWORK_FS) || network_source(source) {
-        return NETWORK;
+        return VolumeKind::Network;
     }
     if fstype == Some(b"iso9660") || fstype == Some(b"udf") {
-        return OPTICAL;
+        return VolumeKind::Optical;
     }
     if target.is_some_and(|t| under(t, "/media") || under(t, "/run/media") || under(t, "/Volumes")) {
-        return REMOVABLE;
+        return VolumeKind::Removable;
     }
-    FIXED
+    VolumeKind::Fixed
 }
 
 /// A value of findmnt -P with its \xHH escapes decoded, and the bytes

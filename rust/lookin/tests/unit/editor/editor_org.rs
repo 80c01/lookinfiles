@@ -20,8 +20,8 @@ use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
 use gtk4::{Label, TextBuffer, TextView, Window};
 use lookin::core::app_types::{App, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::emacs_build_ui;
 use lookin::editor::editor_modes_private::{
     mode_state_take, ModeState, EMACS_MINI_CALLBACK, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE,
@@ -33,7 +33,6 @@ use lookin::editor::editor_org::{
 use lookin::test_hooks;
 use lookin::vim::vim_engine::{feed as vim_feed, reset as vim_reset, VimEngine};
 use std::cell::RefCell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "editor_org",
@@ -92,7 +91,6 @@ fn now_local() -> gtk4::glib::DateTime {
 // ---------------------------------------------------------------------------
 
 struct World {
-    app: App,
     tab: Tab,
     st: Planted,
     buffer: TextBuffer,
@@ -146,7 +144,7 @@ fn flush_prompt() {
             st.emacs_prompt_data.as_deref().unwrap_or("-")
         ));
         if let Some(completions) = &st.emacs_completions {
-            events_push(&format!("[completions {}", st.emacs_complete_word));
+            events_push(&format!("[completions {}", st.emacs_complete_word as u8));
             for c in completions {
                 events_push(&format!(" {c}"));
             }
@@ -170,7 +168,7 @@ fn events_now() -> String {
     EVENTS.with(|e| e.borrow().clone())
 }
 
-fn world_new(name: &str, mode: c_int, text: &str) -> World {
+fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
     let app = app_new();
     let win = Window::new();
     app.window.set(Some(&win));
@@ -183,7 +181,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
     buffer.place_cursor(&buffer.start_iter());
     tab.buffer.set(Some(&buffer));
     let view = TextView::with_buffer(&buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     win.set_child(Some(&view));
     let tab_label = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     tab_label.append(&gtk4::Image::new());
@@ -197,8 +195,8 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
     });
     CUR.set(Some(st.state()));
     events_clear();
-    let w = World { app, tab, st, buffer, win, _tab_label: tab_label };
-    if mode == EDITOR_MODE_VIM {
+    let w = World { tab, st, buffer, win, _tab_label: tab_label };
+    if mode == EditorMode::Vim {
         set_inserting(&w, true);
     }
     w
@@ -243,11 +241,11 @@ fn cursor_is(w: &World, line: i32, col: i32) {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_handle_key(w.app, &w.tab, keyval as u32, mods) != 0
+    orgmode_editor_handle_key(&w.tab, keyval as u32, mods)
 }
 
 fn claims(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_claims_key(&w.tab, keyval as u32, mods) != 0
+    orgmode_editor_claims_key(&w.tab, keyval as u32, mods)
 }
 
 fn command(w: &World, name: &str) -> bool {
@@ -293,25 +291,25 @@ fn is_org() {
     if no_display() {
         return;
     }
-    let w = &world_new("a.org", EDITOR_MODE_NOTEPAD, "");
-    assert_ne!(orgmode_editor_is_org(&w.tab), 0);
+    let w = &world_new("a.org", EditorMode::Notepad, "");
+    assert!(orgmode_editor_is_org(&w.tab));
     w.tab.text_mode.set(true);
-    assert_eq!(orgmode_editor_is_org(&w.tab), 0);
-    w.tab.mode.set(EDITOR_MODE_ORGMODE);
-    assert_ne!(orgmode_editor_is_org(&w.tab), 0);
-    w.tab.mode.set(EDITOR_MODE_EMACS);
+    assert!(!orgmode_editor_is_org(&w.tab));
+    w.tab.mode.set(EditorMode::Orgmode);
+    assert!(orgmode_editor_is_org(&w.tab));
+    w.tab.mode.set(EditorMode::Emacs);
     w.tab.text_mode.set(false);
     w.tab.name.set(Some(b"a.txt"));
-    assert_eq!(orgmode_editor_is_org(&w.tab), 0);
+    assert!(!orgmode_editor_is_org(&w.tab));
     w.tab.name.clear();
-    assert_eq!(orgmode_editor_is_org(&w.tab), 0);
+    assert!(!orgmode_editor_is_org(&w.tab));
     // Not Org: keys, commands and names are not taken
     assert!(!key(w, gd::GDK_KEY_Tab, 0));
     assert!(!command(w, "org-cycle"));
     let mut names: Vec<String> = Vec::new();
     orgmode_editor_add_command_names(&w.tab, &mut names);
     assert_eq!(names.len(), 0);
-    w.tab.mode.set(EDITOR_MODE_ORGMODE);
+    w.tab.mode.set(EditorMode::Orgmode);
     orgmode_editor_add_command_names(&w.tab, &mut names);
     assert_eq!(names.len(), 44);
     let name = |i: usize| Some(names[i].as_str());
@@ -343,7 +341,7 @@ fn folding() {
     if no_display() {
         return;
     }
-    let w = &world_new("a.org", EDITOR_MODE_ORGMODE, DOC);
+    let w = &world_new("a.org", EditorMode::Orgmode, DOC);
     cursor_at(w, 4, 0);
     orgmode_editor_init(&w.tab);
     assert_hidden(w, "0011101111");
@@ -397,19 +395,19 @@ fn folding() {
     echo_is("OVERVIEW");
     // Text mode: reset shows everything
     w.tab.text_mode.set(true);
-    w.tab.mode.set(EDITOR_MODE_EMACS);
+    w.tab.mode.set(EditorMode::Emacs);
     orgmode_editor_reset_visibility(&w.tab);
     assert_hidden(w, "0000000000");
     world_free(w);
 
     // An empty heading, #+STARTUP: content, Vim and Notepad messages
-    let w = &world_new("a.org", EDITOR_MODE_VIM, "#+STARTUP: content\n* A\n* B\nx\n** C\ny");
+    let w = &world_new("a.org", EditorMode::Vim, "#+STARTUP: content\n* A\n* B\nx\n** C\ny");
     orgmode_editor_init(&w.tab);
     assert_hidden(w, "000101");
     cursor_at(w, 1, 0);
     assert!(key(w, gd::GDK_KEY_Tab, 0));
     assert_eq!(label_text(w.st.vim_cl_echo.as_ref().unwrap()), "EMPTY ENTRY"); // vim_echo
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Notepad);
     cursor_at(w, 2, 0);
     assert!(key(w, gd::GDK_KEY_Tab, 0));
     assert_eq!(w.st.np_status_label.as_ref().unwrap().label(), "CHILDREN");
@@ -417,7 +415,7 @@ fn folding() {
 
     // OVERVIEW folds only the level-1 subtrees; the cursor in a deep fold
     // reveals every parent
-    let w = &world_new("a.org", EDITOR_MODE_ORGMODE, "#+STARTUP: overview\n** X\nx\n* A\n** B\n*** C\nc");
+    let w = &world_new("a.org", EditorMode::Orgmode, "#+STARTUP: overview\n** X\nx\n* A\n** B\n*** C\nc");
     orgmode_editor_init(&w.tab);
     assert_hidden(w, "0000111");
     cursor_at(w, 6, 0);
@@ -432,7 +430,7 @@ fn structure() {
     let alt = gd::GDK_ALT_MASK;
     let shift = gd::GDK_SHIFT_MASK;
     let ctrl = gd::GDK_CONTROL_MASK;
-    let w = &world_new("a.org", EDITOR_MODE_ORGMODE, "* A\na\n** B\n* C\nc");
+    let w = &world_new("a.org", EditorMode::Orgmode, "* A\na\n** B\n* C\nc");
     orgmode_editor_reset_visibility(&w.tab);
     command(w, "org-show-all");
     // Demote a heading, then its subtree
@@ -478,7 +476,7 @@ fn structure() {
     world_free(w);
 
     // Lists: M-RET new item (checkbox with Shift), indent, move, bullets
-    let w = &world_new("a.org", EDITOR_MODE_EMACS, "- one\n- two");
+    let w = &world_new("a.org", EditorMode::Emacs, "- one\n- two");
     cursor_at(w, 0, 5);
     assert!(claims(w, gd::GDK_KEY_Left, alt));
     assert!(key(w, gd::GDK_KEY_Return, alt));
@@ -512,7 +510,7 @@ fn structure() {
     assert_text(w, "* one\n  - \n    + two\n- [X] ");
     world_free(w);
     // M-Left/Right is taken on the next lines of an item
-    let w = &world_new("a.org", EDITOR_MODE_EMACS, "- one\n  more\n- two");
+    let w = &world_new("a.org", EditorMode::Emacs, "- one\n  more\n- two");
     cursor_at(w, 2, 5);
     assert!(!key(w, gd::GDK_KEY_Tab, 0)); // a full item that could be indented
     assert_text(w, "- one\n  more\n- two");
@@ -526,7 +524,7 @@ fn todo_priority_tags() {
         return;
     }
     let shift = gd::GDK_SHIFT_MASK;
-    let w = &world_new("a.org", EDITOR_MODE_ORGMODE, "intro\n* Task\n* Sum [1/2]\n- [ ] a\n- [X] b");
+    let w = &world_new("a.org", EditorMode::Orgmode, "intro\n* Task\n* Sum [1/2]\n- [ ] a\n- [X] b");
     // Before the first heading
     cc(w, gd::GDK_KEY_t, false);
     echo_is("Before first heading");
@@ -596,7 +594,7 @@ fn todo_priority_tags() {
     cc(w, gd::GDK_KEY_c, true);
     echo_is("C-c C-c can do nothing useful here");
     // Not Emacs: commands asking a question refuse
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Notepad);
     w.tab.name.set(Some(b"b.org"));
     assert!(command(w, "org-set-tags-command"));
     assert_eq!(
@@ -613,7 +611,7 @@ fn dates() {
         return;
     }
     let shift = gd::GDK_SHIFT_MASK;
-    let w = &world_new("a.org", EDITOR_MODE_EMACS, "* Task\nAt <2026-11-02 Mon 10:00> ok");
+    let w = &world_new("a.org", EditorMode::Emacs, "* Task\nAt <2026-11-02 Mon 10:00> ok");
     cursor_at(w, 0, 0);
     cc(w, gd::GDK_KEY_s, false);
     events_are("[prompt 'Scheduled (today, +3, +2w, mon, 2026-11-02 10:00, none): ' '' SCHEDULED]");
@@ -634,7 +632,7 @@ fn dates() {
     events_are("[prompt 'Date (today, +3, +2w, mon, 2026-11-02 10:00): ' '' <]");
     answer("today");
     assert_text(w, "* Task<2026-11-04 Wed>\nAt <2026-11-02 Mon 10:00> ok");
-    w.st.edit(|s| s.emacs_universal_arg = 1);
+    w.st.edit(|s| s.emacs_universal_arg = true);
     cc(w, gd::GDK_KEY_exclam, false);
     assert!(events_now().contains("'Date and time (now, +3, +2w, mon, 2026-11-02 10:00): ' '' @["));
     answer("today"); // the cursor is on the new timestamp: replaced
@@ -644,7 +642,7 @@ fn dates() {
     cc(w, gd::GDK_KEY_period, false);
     answer("2026-12-25");
     assert_text(w, "* Task[2026-11-04 Wed 10:07]\nAt <2026-12-25 Fri 10:07> ok");
-    w.st.edit(|s| s.emacs_universal_arg = 0);
+    w.st.edit(|s| s.emacs_universal_arg = false);
     // Shift+arrows on a timestamp: the day, the field under the cursor, minutes by 5
     cursor_at(w, 1, 6);
     assert!(key(w, gd::GDK_KEY_Right, shift));
@@ -692,7 +690,7 @@ fn tables_templates() {
     }
     let alt = gd::GDK_ALT_MASK;
     let shift = gd::GDK_SHIFT_MASK;
-    let w = &world_new("a.org", EDITOR_MODE_EMACS, "| a | bb |\n|-\n| ccc | d |\n<s");
+    let w = &world_new("a.org", EditorMode::Emacs, "| a | bb |\n|-\n| ccc | d |\n<s");
     cursor_at(w, 0, 2);
     assert!(claims(w, gd::GDK_KEY_Right, alt));
     assert!(key(w, gd::GDK_KEY_Tab, 0));
@@ -717,13 +715,13 @@ fn tables_templates() {
     echo_is("Not in a table");
     assert!(!key(w, gd::GDK_KEY_Return, 0));
     // RET in a table in Vim's normal mode: not taken
-    w.tab.mode.set(EDITOR_MODE_VIM);
+    w.tab.mode.set(EditorMode::Vim);
     set_inserting(w, false);
     cursor_at(w, 0, 2);
     assert!(!key(w, gd::GDK_KEY_Return, 0));
     cursor_at(w, line_count(w) - 1, 2);
     // The template: TAB expands it (not in Vim's normal mode)
-    w.tab.mode.set(EDITOR_MODE_VIM);
+    w.tab.mode.set(EditorMode::Vim);
     set_inserting(w, false);
     assert!(!key(w, gd::GDK_KEY_Tab, 0));
     set_inserting(w, true);
@@ -742,7 +740,7 @@ fn links_navigation() {
     std::fs::create_dir(dir.join("sub")).expect("made");
     let w = &world_new(
         "a.org",
-        EDITOR_MODE_ORGMODE,
+        EditorMode::Orgmode,
         "* Top\n[[https://e.org][site]] [[*Sub]] [[file:other.org::x]] [[pic.png]] [[file:sub]] \
                        [[./gone.txt]] [[*None]] [[*Top]]\n** Sub\n*** Deep\n** Sub2\nend",
     );
@@ -810,7 +808,7 @@ fn sparse_prefixes() {
     if no_display() {
         return;
     }
-    let w = &world_new("a.org", EDITOR_MODE_ORGMODE, "head\n* TODO A\nx\n* DONE B\n* C\nfoo\n** TODO D\n");
+    let w = &world_new("a.org", EditorMode::Orgmode, "head\n* TODO A\nx\n* DONE B\n* C\nfoo\n** TODO D\n");
     cc(w, gd::GDK_KEY_slash, false);
     echo_is("Sparse tree: [t]odo entries, [/] regexp");
     assert!(key(w, gd::GDK_KEY_t, 0));

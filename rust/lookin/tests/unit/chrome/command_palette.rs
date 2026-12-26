@@ -19,10 +19,11 @@ use gtk4::prelude::*;
 use gtk4::{glib, Label, ListView, SearchEntry, SingleSelection, StringObject, Window};
 use lookin::chrome::command_palette::command_palette_show;
 use lookin::chrome::preferences::preferences_show;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_QUIT};
-use lookin::core::app_types::{App, EditorMode, Tab};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_types::{App, Tab};
 use lookin::core::settings_store::Settings;
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -159,7 +160,7 @@ fn setup() {
     app.settings.set(Settings::default());
     let tab = tab_new(None, None);
     let view = gtk4::TextView::new();
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     tab.name.set(Some(b"tab.txt"));
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     bx.append(&view);
@@ -167,7 +168,7 @@ fn setup() {
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     win.present();
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
+    app_events_subscribe(app, AppEvent::Quit, Some(on_quit));
     WORLD.set(Some(World { app, win, tab }));
     glib::timeout_add_local(Duration::from_millis(10), || {
         drive();
@@ -215,7 +216,7 @@ fn listed_case() {
     }
     setup();
     // No tab: the commands that need none, in the table's order
-    set_tab(false, EDITOR_MODE_NOTEPAD);
+    set_tab(false, EditorMode::Notepad);
     show();
     assert!(palette().is_some());
     assert_eq!(entry().placeholder_text().as_deref(), Some("Type part of a command"));
@@ -228,7 +229,7 @@ fn listed_case() {
     assert_eq!(keys, "Shift+F5");
     close_palette();
     // A tab in Notepad mode: all of them, with their keys
-    set_tab(true, EDITOR_MODE_NOTEPAD);
+    set_tab(true, EditorMode::Notepad);
     show();
     assert_eq!(n_listed(), 55);
     assert_eq!(listed(0), "Format Document");
@@ -236,7 +237,7 @@ fn listed_case() {
     assert_eq!(keys, "Shift+Alt+F");
     close_palette();
     // In Vim mode the tab's commands have keys of their own
-    set_tab(true, EDITOR_MODE_VIM);
+    set_tab(true, EditorMode::Vim);
     show();
     let (_markup, keys) = first_row();
     assert_eq!(keys, "");
@@ -251,7 +252,7 @@ fn query_case() {
         return;
     }
     setup();
-    set_tab(true, EDITOR_MODE_NOTEPAD);
+    set_tab(true, EditorMode::Notepad);
     show();
     query("fold all");
     assert!(n_listed() >= 2);
@@ -277,7 +278,7 @@ fn keys() {
         return;
     }
     setup();
-    set_tab(true, EDITOR_MODE_NOTEPAD);
+    set_tab(true, EditorMode::Notepad);
     show();
     assert!(key(gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(), 1);
@@ -313,7 +314,7 @@ fn run() {
         return;
     }
     setup();
-    set_tab(false, EDITOR_MODE_NOTEPAD);
+    set_tab(false, EditorMode::Notepad);
     // Enter runs the selection
     show();
     query("quit");
@@ -342,16 +343,16 @@ fn run() {
     assert_eq!(PREFS_SECTION.with_borrow(Clone::clone).as_deref(), Some("appearance"));
     assert!(palette().is_none());
     // A command of a tab closed meanwhile: not run, not remembered
-    set_tab(true, EDITOR_MODE_NOTEPAD);
+    set_tab(true, EditorMode::Notepad);
     show();
     query("toggle word wrap");
     assert_eq!(listed(0), "Toggle Word Wrap");
-    set_tab(false, EDITOR_MODE_NOTEPAD);
+    set_tab(false, EditorMode::Notepad);
     respond_run();
     assert!(palette().is_none());
-    set_tab(true, EDITOR_MODE_NOTEPAD);
+    set_tab(true, EditorMode::Notepad);
     show();
     assert_eq!(listed(0), "Themes and Fonts…");
     close_palette();
-    set_tab(false, EDITOR_MODE_NOTEPAD);
+    set_tab(false, EditorMode::Notepad);
 }

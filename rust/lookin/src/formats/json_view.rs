@@ -4,35 +4,29 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
+use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
-use std::ffi::{c_int, c_uint, CStr};
 use std::sync::Arc;
 
 /// Most lines written; the rest is replaced by a note
 const MAX_LINES: u32 = 10000;
 const MAX_DEPTH: u32 = 256;
-const STYLE_KEY: c_int = pd::STYLE_KEY;
-const STYLE_STRING: c_int = 12;
-const STYLE_NUMBER: c_int = 13;
-const STYLE_KEYWORD: c_int = 14;
-const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
-const TREE_OBJECT: c_int = 0;
-const TREE_ARRAY: c_int = 1;
-const TREE_VALUE: c_int = 2;
 
 /// What json_view_append() found
 #[derive(Clone, Copy, Default)]
 pub struct JsonViewInfo {
     /// JSON Lines: several values
     pub lines: bool,
-    pub n_values: c_uint,
+    pub n_values: u32,
     /// b'{', b'[' or 0 for a scalar
     pub root: u8,
-    pub n_root_items: c_uint,
-    pub level: c_int,
+    pub n_root_items: u32,
+    pub level: i32,
     /// The cut text ended inside a value
     pub cut: bool,
 }
@@ -86,7 +80,7 @@ struct Parser {
     /// May go one past the end after a backslash ending the text, as in C
     pos: usize,
     /// The first error ("line 3, column 7: missing }")
-    error: Option<Vec<u8>>,
+    error: Option<ParseError>,
     /// The text stops before the end of the file
     cut: bool,
     /// Parsing reached the end of the cut text
@@ -110,7 +104,7 @@ impl Parser {
         self.pos < self.text.len()
     }
 
-    fn fail(&mut self, what: &CStr) -> bool {
+    fn fail(&mut self, what: &str) -> bool {
         if self.error.is_none() {
             let (mut line, mut col) = (1u32, 1u32);
             for &c in &self.text[..self.pos.min(self.text.len())] {
@@ -121,9 +115,8 @@ impl Parser {
                     col = col.wrapping_add(1);
                 }
             }
-            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
-            // The message was a C string
-            self.error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
+            self.error = Some(glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args).into());
         }
         false
     }
@@ -345,7 +338,7 @@ impl Parser {
 
 /// The values of a document (several for JSON Lines), or the error when it
 /// is not JSON; the flag: the cut text ended inside a value
-fn parse_document(text: &[u8], cut: bool) -> Result<(Vec<Box<JsonValue>>, bool), Vec<u8>> {
+fn parse_document(text: &[u8], cut: bool) -> Result<(Vec<Box<JsonValue>>, bool), ParseError> {
     let mut p = Parser::new(text, cut);
     let mut values = Vec::new();
     let mut ok = true;
@@ -389,11 +382,11 @@ struct Printer<'d, 'w, 'f> {
     stopped: bool,
     fold: Option<&'f PreviewFold>,
     /// Fold level in effect (PREVIEW_FOLD_AUTO resolved)
-    level: c_int,
+    level: i32,
     /// Id of the value being printed ("$.a[2]")
     path: Vec<u8>,
     /// Offset of the start of the current line
-    line_start: c_int,
+    line_start: i32,
     /// Members of the outer object go to the tagbar
     outline: bool,
 }
@@ -454,11 +447,11 @@ fn path_push(path: &mut Vec<u8>, child: &JsonValue, index: usize) {
     }
 }
 
-fn scalar_style(node: &JsonValue) -> c_int {
+fn scalar_style(node: &JsonValue) -> PreviewStyle {
     match node.kind {
-        Kind::String => STYLE_STRING,
-        Kind::Number => STYLE_NUMBER,
-        _ => STYLE_KEYWORD,
+        Kind::String => PreviewStyle::String,
+        Kind::Number => PreviewStyle::Number,
+        _ => PreviewStyle::Keyword,
     }
 }
 
@@ -491,7 +484,7 @@ impl Printer<'_, '_, '_> {
             if object { ntr("  %u key", "  %u keys", n as u64) } else { ntr("  %u item", "  %u items", n as u64) };
         self.doc.append(glib::until_nul(&glib::printf_u(&format, &[n])));
         let end = self.doc.offset();
-        self.doc.add_span(start, end, STYLE_COMMENT);
+        self.doc.add_span(start, end, PreviewStyle::Comment);
     }
 
     fn print_node(&mut self, node: &JsonValue, indent: u32) {
@@ -506,11 +499,11 @@ impl Printer<'_, '_, '_> {
             let start = self.doc.offset();
             self.doc.append(key);
             let end = self.doc.offset();
-            self.doc.add_span(start, end, STYLE_KEY);
+            self.doc.add_span(start, end, PreviewStyle::Key);
             if self.outline && indent == 1 {
                 let quoted = key[0] == b'"' || key[0] == b'\'';
                 let (s, e) = if quoted { (start + 1, end - 1) } else { (start, end) };
-                self.doc.add_span(s, e, pd::STYLE_OUTLINE1);
+                self.doc.add_span(s, e, PreviewStyle::Outline1);
             }
             self.doc.append(b": ");
         }
@@ -523,7 +516,7 @@ impl Printer<'_, '_, '_> {
         if items.is_empty() {
             self.doc.append(if object { b"{" } else { b"[" });
             if node.cut {
-                self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
+                self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes());
             } else {
                 self.doc.append(if object { b"}" } else { b"]" });
             }
@@ -540,7 +533,7 @@ impl Printer<'_, '_, '_> {
             self.doc.append(b"]");
             return;
         }
-        if fold_is_folded(self.fold, Some(&path), indent as c_int, self.level) {
+        if fold_is_folded(self.fold, Some(&path), indent as i32, self.level) {
             self.print_folded(node);
             let end = self.doc.offset();
             self.doc.add_fold(line_start, end, Some(&path), true);
@@ -564,7 +557,7 @@ impl Printer<'_, '_, '_> {
             self.newline(indent);
             self.doc.add_path(self.line_start, &path);
             if node.cut {
-                self.doc.append_styled(STYLE_COMMENT, "…".as_bytes()); // the rest was not read
+                self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes()); // the rest was not read
             } else {
                 self.doc.append(if object { b"}" } else { b"]" });
             }
@@ -590,7 +583,7 @@ fn count_block_lines(node: &JsonValue, depth: usize, per_depth: &mut Vec<u64>) {
 
 /// The level in effect: PREVIEW_FOLD_AUTO opens everything that fits in
 /// MAX_LINES, so long documents open folded below some depth
-fn resolve_level(values: &[Box<JsonValue>], fold: Option<&PreviewFold>) -> c_int {
+fn resolve_level(values: &[Box<JsonValue>], fold: Option<&PreviewFold>) -> i32 {
     if let Some(fold) = fold.filter(|f| f.level != pd::FOLD_AUTO) {
         return fold.level;
     }
@@ -609,7 +602,7 @@ fn resolve_level(values: &[Box<JsonValue>], fold: Option<&PreviewFold>) -> c_int
             if lines >= MAX_LINES as u64 {
                 break;
             }
-            level = d as c_int + 1;
+            level = d as i32 + 1;
         }
     }
     level
@@ -620,19 +613,19 @@ fn document_info(values: &[Box<JsonValue>], at_end: bool) -> JsonViewInfo {
     let first = &values[0];
     JsonViewInfo {
         lines: values.len() > 1,
-        n_values: values.len() as c_uint,
+        n_values: values.len() as u32,
         root: match first.kind {
             Kind::Object => b'{',
             Kind::Array => b'[',
             _ => 0,
         },
-        n_root_items: first.children.as_ref().map_or(0, |c| c.len() as c_uint),
+        n_root_items: first.children.as_ref().map_or(0, |c| c.len() as u32),
         level: 0,
         cut: at_end,
     }
 }
 
-fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
         doc.note(
             tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
@@ -643,7 +636,7 @@ fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
 
 /// The coloured JSON of text, every block open unless it is long; what
 /// was found, or the error ("line 3, column 7: missing }")
-pub fn json_view_append(doc: &mut DocWriter, text: &[u8]) -> Result<JsonViewInfo, Vec<u8>> {
+pub fn json_view_append(doc: &mut DocWriter, text: &[u8]) -> Result<JsonViewInfo, ParseError> {
     json_view_append_folded(doc, text, false, None)
 }
 
@@ -654,7 +647,7 @@ pub fn json_view_append_folded(
     text: &[u8],
     cut: bool,
     fold: Option<&PreviewFold>,
-) -> Result<JsonViewInfo, Vec<u8>> {
+) -> Result<JsonViewInfo, ParseError> {
     let (values, at_end) = parse_document(text, cut)?;
     let mut result = document_info(&values, at_end);
     result.level = resolve_level(&values, fold);
@@ -710,7 +703,7 @@ fn append_summary(doc: &mut DocWriter, info: &JsonViewInfo, note: Option<&[u8]>,
         None
     };
     if let Some(format) = format {
-        doc.append_styled(pd::STYLE_DIM, &glib::printf_s(&format, &count));
+        doc.append_styled(PreviewStyle::Dim, &glib::printf_s(&format, &count));
     }
     if let Some(note) = note {
         doc.note(note);
@@ -729,7 +722,7 @@ pub fn json_view_build(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let mut body = OwnedDoc::new();
     let info = json_view_append_folded(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, &info, note, &body);
@@ -741,12 +734,12 @@ pub fn json_view_build(
 /// The row of node under parent, named key, at path
 fn add_row(tree: &mut DataTree, parent: DataTreeNode, node: &JsonValue, key: Option<&[u8]>, path: &mut Vec<u8>) {
     let kind = match node.kind {
-        Kind::Object => TREE_OBJECT,
-        Kind::Array => TREE_ARRAY,
-        _ => TREE_VALUE,
+        Kind::Object => DataKind::Object,
+        Kind::Array => DataKind::Array,
+        _ => DataKind::Value,
     };
     let row = tree.add(parent, kind, key, Some(path));
-    if kind == TREE_VALUE {
+    if kind == DataKind::Value {
         tree.set_value(row, node.token(), scalar_style(node));
         return;
     }
@@ -774,7 +767,7 @@ pub fn json_view_build_tree(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let (values, at_end) = parse_document(text, cut)?;
     let info = document_info(&values, at_end);
     let mut tree = DataTree::new();
@@ -887,16 +880,16 @@ fn dup_string(value: &JsonValue) -> Option<Vec<u8>> {
 }
 
 /// json_value_get_type() values (JsonValueType)
-pub const OBJECT: c_int = Kind::Object as c_int;
-pub const ARRAY: c_int = Kind::Array as c_int;
-pub const STRING: c_int = Kind::String as c_int;
-pub const NUMBER: c_int = Kind::Number as c_int;
-pub const KEYWORD: c_int = Kind::Keyword as c_int;
+pub const OBJECT: i32 = Kind::Object as i32;
+pub const ARRAY: i32 = Kind::Array as i32;
+pub const STRING: i32 = Kind::String as i32;
+pub const NUMBER: i32 = Kind::Number as i32;
+pub const KEYWORD: i32 = Kind::Keyword as i32;
 
 impl JsonValue {
     /// One JSON value (JSON5 accepted: comments, single quotes, bare
     /// names), or the error ("line 3, column 7: missing }")
-    pub fn parse(text: &[u8]) -> Result<Box<JsonValue>, Vec<u8>> {
+    pub fn parse(text: &[u8]) -> Result<Box<JsonValue>, ParseError> {
         let mut p = Parser::new(text, false);
         let Some(node) = p.parse_value(0) else {
             return Err(p.error.unwrap_or_default());
@@ -910,8 +903,8 @@ impl JsonValue {
     }
 
     /// OBJECT, ARRAY, STRING, NUMBER or KEYWORD
-    pub fn kind(&self) -> c_int {
-        self.kind as c_int
+    pub fn kind(&self) -> i32 {
+        self.kind as i32
     }
 
     /// The member of an object named key (none for other values)
@@ -972,11 +965,11 @@ impl JsonValue {
     }
 
     /// A whole number >= 0 member, or -1
-    pub fn whole_member(&self, key: &[u8]) -> c_int {
+    pub fn whole_member(&self, key: &[u8]) -> i32 {
         let Some(m) = self.get(key).filter(|m| m.kind == Kind::Number) else { return -1 };
         let d = m.number();
-        if d >= 0.0 && d < c_int::MAX as f64 {
-            d as c_int
+        if d >= 0.0 && d < i32::MAX as f64 {
+            d as i32
         } else {
             -1
         }

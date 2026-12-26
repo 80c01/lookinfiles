@@ -40,6 +40,6 @@ pub fn insert_value(e: &VimEngine, expression: &[u8]) {
             insert_at_cursor(e, v.as_bytes());
             record_insert_keys(e, v.as_bytes());
         }
-        Err(err) => message(e, true, err.as_bytes()),
+        Err(err) => message(e, true, err.message().as_bytes()),
     }
 }

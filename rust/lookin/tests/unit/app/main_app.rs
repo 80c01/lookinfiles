@@ -3,7 +3,7 @@
 //! exit status), then the application run whole in a subprocess of its
 //! own, its folders the test's: a folder given (first launch: the Welcome
 //! tab, the configuration folder made; the window, its panels and AppData
-//! wired; APP_EVENT_QUIT ends it with 0), a file given (the dedicated
+//! wired; AppEvent::Quit ends it with 0), a file given (the dedicated
 //! editor, the explorer and the preview hidden; the window closed ends it),
 //! a note given (-n: the Notes view). Needs a display for the runs: skipped
 //! without one.
@@ -18,10 +18,11 @@ use glib::ffi as gffi;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::app::main_app::lookin_main;
-use lookin::core::app_events::{app_emit, APP_EVENT_QUIT};
+use lookin::core::app_events::app_emit;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 
@@ -48,12 +49,12 @@ fn root() -> PathBuf {
     ROOT.with(|r| r.borrow().clone()).unwrap()
 }
 
-fn run_main(args: &[&str]) -> c_int {
+fn run_main(args: &[&str]) -> i32 {
     let owned: Vec<_> = std::iter::once("lookinfiles").chain(args.iter().copied()).map(cstr).collect();
     let mut argv: Vec<*mut c_char> = owned.iter().map(|a| a.as_ptr() as *mut c_char).collect();
     argv.push(null_mut());
     // SAFETY: a NULL-ended vector of C strings kept alive during the call
-    unsafe { lookin_main(owned.len() as c_int, argv.as_mut_ptr()) }
+    unsafe { lookin_main(owned.len() as i32, argv.as_mut_ptr()) }
 }
 
 /// The command line alone: these end before gtk_init()
@@ -191,7 +192,7 @@ fn check_folder_run(app: App) {
         a.preview_stack.get().unwrap().widget_name()
     ));
     // Preview first, then the Welcome tab of a first launch
-    print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.get()) >= 2) as i32));
+    print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.widget()) >= 2) as i32));
     print(&format!(
         "wired {} {} {}\n",
         a.selection_changed_id.borrow().is_some() as i32,
@@ -211,7 +212,7 @@ fn check_folder_run(app: App) {
     ));
     // Made before the main loop: the next launch is not a first one
     print(&format!("config while running {}\n", config_dir().is_dir() as i32));
-    app_emit(app, APP_EVENT_QUIT);
+    app_emit(app, AppEvent::Quit);
 }
 
 fn folder() {
@@ -247,7 +248,7 @@ fn check_file_run(app: App) {
         a.viewer_box.get().unwrap().get_visible() as i32,
         a.editor_box.get().unwrap().get_visible() as i32
     ));
-    print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.get())));
+    print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.widget())));
     print(&format!("welcome {}\n", (a.welcome_page.is_set()) as i32));
     a.window.get().unwrap().close();
 }
@@ -270,8 +271,8 @@ fn file() {
 }
 
 fn check_note_run(app: App) {
-    print(&format!("view {} dedicated {}\n", app.sidebar_view.get(), app.editor_dedicated.get() as i32));
-    app_emit(app, APP_EVENT_QUIT);
+    print(&format!("view {} dedicated {}\n", app.sidebar_view.get() as i32, app.editor_dedicated.get() as i32));
+    app_emit(app, AppEvent::Quit);
 }
 
 fn note() {

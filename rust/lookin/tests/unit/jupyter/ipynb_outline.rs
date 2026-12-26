@@ -5,7 +5,6 @@ use lookin::code::code_outline_tree::{code_outline_entry_at_line, CodeOutlineEnt
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_outline::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_outline",
@@ -23,31 +22,28 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbCellType and IpynbCellFlag of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{
-    IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
-    IPYNB_FLAG_SOURCE_HIDDEN,
-};
+use lookin::jupyter::ipynb_doc::{CellFlag, CellKind};
 
 /// A notebook
 struct Nb(RefCell<Box<IpynbDoc>>);
 
 impl Nb {
-    fn set_source(&self, i: c_uint, s: &str) {
+    fn set_source(&self, i: u32, s: &str) {
         self.0.borrow_mut().set_source(i, s.as_bytes());
     }
-    fn insert(&self, i: c_uint, t: c_int) -> c_uint {
+    fn insert(&self, i: u32, t: CellKind) -> u32 {
         self.0.borrow_mut().insert_cell(i, t)
     }
     fn headings(&self) -> Headings {
         Headings(ipynb_outline_headings(Some(&self.0.borrow())))
     }
-    fn level(&self, i: c_uint) -> c_uint {
+    fn level(&self, i: u32) -> u32 {
         ipynb_outline_cell_level(Some(&self.0.borrow()), i)
     }
-    fn flag(&self, i: c_uint, flag: c_int) -> bool {
+    fn flag(&self, i: u32, flag: CellFlag) -> bool {
         self.0.borrow().cell_flag(i, flag)
     }
-    fn set_flag(&self, i: c_uint, flag: c_int, on: bool) -> bool {
+    fn set_flag(&self, i: u32, flag: CellFlag, on: bool) -> bool {
         self.0.borrow_mut().set_cell_flag(i, flag, on)
     }
     fn json(&self) -> String {
@@ -70,26 +66,26 @@ impl Headings {
         assert!(i < self.len());
         &self.0[i as usize]
     }
-    fn at_line(&self, line: c_int) -> c_int {
+    fn at_line(&self, line: i32) -> i32 {
         code_outline_entry_at_line(&self.0, line)
     }
 }
 
 fn same_as(a: Option<&Headings>, b: Option<&Headings>) -> bool {
     // None: no headings
-    ipynb_outline_same(a.map_or(&[], |h| &h.0), b.map_or(&[], |h| &h.0)) != 0
+    ipynb_outline_same(a.map_or(&[], |h| &h.0), b.map_or(&[], |h| &h.0))
 }
 
 fn sample() -> Nb {
     let doc = Nb(RefCell::new(IpynbDoc::new())); // one empty code cell
     doc.set_source(0, "# Not a heading: code");
-    let md = doc.insert(1, IPYNB_CELL_MARKDOWN as c_int);
+    let md = doc.insert(1, CellKind::Markdown);
     doc.set_source(md, "# Intro\nSome text\n\n## Data\n");
-    let code = doc.insert(2, IPYNB_CELL_CODE as c_int);
+    let code = doc.insert(2, CellKind::Code);
     doc.set_source(code, "x = 1");
-    let setext = doc.insert(3, IPYNB_CELL_MARKDOWN as c_int);
+    let setext = doc.insert(3, CellKind::Markdown);
     doc.set_source(setext, "Results\n=======\n```\n# fenced\n```");
-    doc.insert(4, IPYNB_CELL_RAW as c_int);
+    doc.insert(4, CellKind::Raw);
     doc.set_source(4, "# raw");
     doc
 }
@@ -160,12 +156,12 @@ fn levels() {
     assert_eq!(doc.level(1), 2);
 }
 
-fn section_end(levels: &[c_uint], index: c_uint) -> c_uint {
+fn section_end(levels: &[u32], index: u32) -> u32 {
     ipynb_outline_section_end(levels, index)
 }
 
-fn hidden_of(levels: &[c_uint], collapsed: &[i32; 8]) -> [i32; 8] {
-    let mut hidden = [0x55i32; 8];
+fn hidden_of(levels: &[u32], collapsed: &[bool; 8]) -> [bool; 8] {
+    let mut hidden = [false; 8];
     let n = levels.len();
     ipynb_outline_hidden(levels, &collapsed[..n], &mut hidden[..n]);
     hidden
@@ -173,7 +169,7 @@ fn hidden_of(levels: &[c_uint], collapsed: &[i32; 8]) -> [i32; 8] {
 
 fn sections() {
     // # A, code, ## B, code, ### C, code, # D, code
-    let levels: [c_uint; 8] = [1, 0, 2, 0, 3, 0, 1, 0];
+    let levels: [u32; 8] = [1, 0, 2, 0, 3, 0, 1, 0];
     assert_eq!(section_end(&levels, 0), 6);
     assert_eq!(section_end(&levels, 2), 6);
     assert_eq!(section_end(&levels, 4), 6);
@@ -181,52 +177,52 @@ fn sections() {
     assert_eq!(section_end(&levels, 1), 2); // no section
     assert_eq!(section_end(&levels, 9), 8);
 
-    let mut collapsed = [0i32; 8];
+    let mut collapsed = [false; 8];
     let hidden = hidden_of(&levels, &collapsed);
     for h in hidden {
-        assert_eq!(h, 0);
+        assert!(!h);
     }
 
-    collapsed[2] = 1; // ## B: hides code, ### C, code
-    assert_eq!(hidden_of(&levels, &collapsed), [0, 0, 0, 1, 1, 1, 0, 0]);
+    collapsed[2] = true; // ## B: hides code, ### C, code
+    assert_eq!(hidden_of(&levels, &collapsed), [false, false, false, true, true, true, false, false]);
 
-    collapsed[0] = 1; // # A as well: everything up to # D
-    collapsed[1] = 1; // a flag on a cell without headings does nothing
-    assert_eq!(hidden_of(&levels, &collapsed), [0, 1, 1, 1, 1, 1, 0, 0]);
+    collapsed[0] = true; // # A as well: everything up to # D
+    collapsed[1] = true; // a flag on a cell without headings does nothing
+    assert_eq!(hidden_of(&levels, &collapsed), [false, true, true, true, true, true, false, false]);
 }
 
 fn flags() {
     let doc = sample();
     let before = doc.json();
-    assert!(!doc.flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int));
+    assert!(!doc.flag(1, CellFlag::HeadingCollapsed));
     // Each flag goes on its type of cell only
-    assert!(!doc.set_flag(0, IPYNB_FLAG_HEADING_COLLAPSED as c_int, true));
-    assert!(!doc.set_flag(1, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, true));
-    assert!(doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int, true));
-    assert!(!doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int, true));
-    assert!(doc.flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int));
-    assert!(doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, true));
-    assert!(doc.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int));
+    assert!(!doc.set_flag(0, CellFlag::HeadingCollapsed, true));
+    assert!(!doc.set_flag(1, CellFlag::OutputsHidden, true));
+    assert!(doc.set_flag(1, CellFlag::HeadingCollapsed, true));
+    assert!(!doc.set_flag(1, CellFlag::HeadingCollapsed, true));
+    assert!(doc.flag(1, CellFlag::HeadingCollapsed));
+    assert!(doc.set_flag(2, CellFlag::OutputsHidden, true));
+    assert!(doc.flag(2, CellFlag::OutputsHidden));
     let json = doc.json();
     assert!(json.contains("\"jp-MarkdownHeadingCollapsed\": true"));
     assert!(json.contains("\"outputs_hidden\": true"));
     assert!(json.contains("\"collapsed\": true"));
     // Read back as saved
     let again = parse(&json);
-    assert!(again.flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int));
-    assert!(again.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int));
+    assert!(again.flag(1, CellFlag::HeadingCollapsed));
+    assert!(again.flag(2, CellFlag::OutputsHidden));
     drop(again);
     // The source too, beside the outputs in "jupyter"
-    assert!(!doc.set_flag(1, IPYNB_FLAG_SOURCE_HIDDEN as c_int, true));
-    assert!(doc.set_flag(2, IPYNB_FLAG_SOURCE_HIDDEN as c_int, true));
-    assert!(doc.flag(2, IPYNB_FLAG_SOURCE_HIDDEN as c_int));
+    assert!(!doc.set_flag(1, CellFlag::SourceHidden, true));
+    assert!(doc.set_flag(2, CellFlag::SourceHidden, true));
+    assert!(doc.flag(2, CellFlag::SourceHidden));
     assert!(doc.json().contains("\"source_hidden\": true"));
-    assert!(doc.set_flag(2, IPYNB_FLAG_SOURCE_HIDDEN as c_int, false));
-    assert!(doc.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int)); // left alone
-                                                              // Cleared: the notebook as it was
-    assert!(doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int, false));
-    assert!(doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, false));
-    assert!(!doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, false));
+    assert!(doc.set_flag(2, CellFlag::SourceHidden, false));
+    assert!(doc.flag(2, CellFlag::OutputsHidden)); // left alone
+                                                   // Cleared: the notebook as it was
+    assert!(doc.set_flag(1, CellFlag::HeadingCollapsed, false));
+    assert!(doc.set_flag(2, CellFlag::OutputsHidden, false));
+    assert!(!doc.set_flag(2, CellFlag::OutputsHidden, false));
     assert_eq!(doc.json(), before);
 }
 
@@ -235,7 +231,7 @@ fn older_collapsed() {
                 \x20\"source\": [], \"outputs\": [], \"execution_count\": null}],\
                 \x20\"metadata\": {}, \"nbformat\": 4, \"nbformat_minor\": 2}";
     let doc = parse(text);
-    assert!(doc.flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int));
-    assert!(doc.set_flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, false));
-    assert!(!doc.flag(0, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int));
+    assert!(doc.flag(0, CellFlag::OutputsHidden));
+    assert!(doc.set_flag(0, CellFlag::OutputsHidden, false));
+    assert!(!doc.flag(0, CellFlag::OutputsHidden));
 }

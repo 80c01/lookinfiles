@@ -19,7 +19,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
-use std::ffi::c_int;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 
@@ -29,12 +28,12 @@ const CROP_HIT_R: f64 = 14.0; // grab radius of a corner handle
 const CROP_MIN_PX: f64 = 8.0; // smallest frame, in picture pixels
 
 // CropDrag
-const DRAG_NONE: c_int = -1;
-const DRAG_TL: c_int = 0;
-const DRAG_TR: c_int = 1;
-const DRAG_BR: c_int = 2;
-const DRAG_BL: c_int = 3;
-const DRAG_MOVE: c_int = 4;
+const DRAG_NONE: i32 = -1;
+const DRAG_TL: i32 = 0;
+const DRAG_TR: i32 = 1;
+const DRAG_BR: i32 = 2;
+const DRAG_BL: i32 = 3;
+const DRAG_MOVE: i32 = 4;
 
 /// Called on Apply with the new crop rectangle (0..1): x, y, w, h
 pub type CanvasCropCallback = Box<dyn Fn(f64, f64, f64, f64)>;
@@ -53,7 +52,7 @@ struct CropState {
     ox: Cell<f64>,
     oy: Cell<f64>,
     scale: Cell<f64>,
-    drag: Cell<c_int>,
+    drag: Cell<i32>,
     start: Cell<(f64, f64, f64, f64)>,
 }
 
@@ -82,8 +81,8 @@ pub fn canvas_draw_cropped_image(
     crop_y: f64,
     crop_w: f64,
     crop_h: f64,
-    dest_w: c_int,
-    dest_h: c_int,
+    dest_w: i32,
+    dest_h: i32,
 ) {
     if dest_w <= 0 || dest_h <= 0 {
         return;
@@ -92,10 +91,10 @@ pub fn canvas_draw_cropped_image(
         return;
     };
     let (pw, ph) = (pb.width(), pb.height());
-    let sub_x = ((crop_x * pw as f64) as c_int).clamp(0, pw - 1);
-    let sub_y = ((crop_y * ph as f64) as c_int).clamp(0, ph - 1);
-    let sub_w = ((crop_w * pw as f64) as c_int).clamp(1, pw - sub_x);
-    let sub_h = ((crop_h * ph as f64) as c_int).clamp(1, ph - sub_y);
+    let sub_x = ((crop_x * pw as f64) as i32).clamp(0, pw - 1);
+    let sub_y = ((crop_y * ph as f64) as i32).clamp(0, ph - 1);
+    let sub_w = ((crop_w * pw as f64) as i32).clamp(1, pw - sub_x);
+    let sub_h = ((crop_h * ph as f64) as i32).clamp(1, ph - sub_y);
     let sub = pb.new_subpixbuf(sub_x, sub_y, sub_w, sub_h);
     let Some(surface) = sub.scale_simple(dest_w, dest_h, InterpType::Bilinear).as_ref().and_then(surface_from_pixbuf)
     else {
@@ -118,7 +117,7 @@ impl CropState {
     }
 
     /// Fit the picture in the area, centred, keeping its proportions
-    fn update_placement(&self, width: c_int, height: c_int) {
+    fn update_placement(&self, width: i32, height: i32) {
         let aw = (width as f64 - 2.0 * CROP_MARGIN).max(1.0);
         let ah = (height as f64 - 2.0 * CROP_MARGIN).max(1.0);
         let a = aw / self.pic_w();
@@ -136,7 +135,7 @@ impl CropState {
         (self.ox.get() + self.cx.get() * sw, self.oy.get() + self.cy.get() * sh, self.cw.get() * sw, self.ch.get() * sh)
     }
 
-    fn corner_point(&self, corner: c_int) -> (f64, f64) {
+    fn corner_point(&self, corner: i32) -> (f64, f64) {
         let (x, y, w, h) = self.frame_rect();
         (
             if corner == DRAG_TR || corner == DRAG_BR { x + w } else { x },
@@ -146,7 +145,7 @@ impl CropState {
 
     /// What a press at (x, y) grabs: a corner (the nearest), the frame, or
     /// nothing
-    fn hit_test(&self, x: f64, y: f64) -> c_int {
+    fn hit_test(&self, x: f64, y: f64) -> i32 {
         if self.scale.get() <= 0.0 {
             return DRAG_NONE;
         }
@@ -171,10 +170,10 @@ impl CropState {
     }
 
     fn update_size_label(&self) {
-        let w = ((self.cw.get() * self.pic_w()).round() as c_int).max(1);
-        let h = ((self.ch.get() * self.pic_h()).round() as c_int).max(1);
+        let w = ((self.cw.get() * self.pic_w()).round() as i32).max(1);
+        let h = ((self.ch.get() * self.pic_h()).round() as i32).max(1);
         // TRANSLATORS: size of the cropped picture, in pixels
-        let format = tr("%1$d × %2$d pixels").to_string_lossy().into_owned();
+        let format = tr("%1$d × %2$d pixels");
         let text = format.replace("%1$d", &w.to_string()).replace("%2$d", &h.to_string());
         if let Some(label) = self.size_label.upgrade() {
             label.set_text(&text);
@@ -189,7 +188,7 @@ impl CropState {
     }
 }
 
-fn drag_cursor(drag: c_int) -> Option<&'static str> {
+fn drag_cursor(drag: i32) -> Option<&'static str> {
     match drag {
         DRAG_TL | DRAG_BR => Some("nwse-resize"),
         DRAG_TR | DRAG_BL => Some("nesw-resize"),
@@ -201,8 +200,8 @@ fn drag_cursor(drag: c_int) -> Option<&'static str> {
 // --- Drawing ---------------------------------------------------------------
 
 fn draw_handle(cr: &cairo::Context, x: f64, y: f64) {
-    let (fr, fg, fb) = palette_rgb(PAL_FOCUS_RING as c_int);
-    let (br, bg, bb) = palette_rgb(PAL_BG_VIEW as c_int);
+    let (fr, fg, fb) = palette_rgb(PAL_FOCUS_RING as i32);
+    let (br, bg, bb) = palette_rgb(PAL_BG_VIEW as i32);
     cr.new_sub_path();
     cr.arc(x, y, CROP_HANDLE_R, 0.0, 2.0 * PI);
     cr.set_source_rgb(br, bg, bb);
@@ -212,10 +211,10 @@ fn draw_handle(cr: &cairo::Context, x: f64, y: f64) {
     let _ = cr.stroke();
 }
 
-fn on_crop_draw(st: &CropState, cr: &cairo::Context, width: c_int, height: c_int) {
+fn on_crop_draw(st: &CropState, cr: &cairo::Context, width: i32, height: i32) {
     st.update_placement(width, height);
-    let sw = ((st.pic_w() * st.scale.get()).round() as c_int).max(1);
-    let sh = ((st.pic_h() * st.scale.get()).round() as c_int).max(1);
+    let sw = ((st.pic_w() * st.scale.get()).round() as i32).max(1);
+    let sh = ((st.pic_h() * st.scale.get()).round() as i32).max(1);
     let stale = st.scaled.borrow().as_ref().is_none_or(|s| s.width() != sw || s.height() != sh);
     if stale {
         let scaled = st.pixbuf.scale_simple(sw, sh, InterpType::Bilinear).as_ref().and_then(surface_from_pixbuf);
@@ -232,7 +231,7 @@ fn on_crop_draw(st: &CropState, cr: &cairo::Context, width: c_int, height: c_int
 
     // Dim what is cut off
     let (x, y, w, h) = st.frame_rect();
-    let (br, bg, bb) = palette_rgb(PAL_BG_VIEW as c_int);
+    let (br, bg, bb) = palette_rgb(PAL_BG_VIEW as i32);
     let _ = cr.save();
     cr.set_fill_rule(cairo::FillRule::EvenOdd);
     cr.rectangle(px, py, sw as f64, sh as f64);
@@ -242,7 +241,7 @@ fn on_crop_draw(st: &CropState, cr: &cairo::Context, width: c_int, height: c_int
     let _ = cr.restore();
 
     // Frame, rule-of-thirds guides, corner handles
-    let (fr, fg, fb) = palette_rgb(PAL_FOCUS_RING as c_int);
+    let (fr, fg, fb) = palette_rgb(PAL_FOCUS_RING as i32);
     cr.set_source_rgba(fr, fg, fb, 0.45);
     cr.set_line_width(1.0);
     for i in 1..=2 {
@@ -309,7 +308,7 @@ fn with(weak: &Weak<CropState>, f: impl FnOnce(&CropState)) {
 
 // --- Dialog ----------------------------------------------------------------
 
-fn on_response(dialog: &AppDialog, st: &CropState, response: c_int) {
+fn on_response(dialog: &AppDialog, st: &CropState, response: i32) {
     if response == APP_RESPONSE_REJECT {
         st.cx.set(0.0);
         st.cy.set(0.0);
@@ -327,10 +326,10 @@ fn on_response(dialog: &AppDialog, st: &CropState, response: c_int) {
 /// A new AppDialog for parent with the buttons of the Crop dialog, and its
 /// content area
 fn dialog_new(parent: &gtk::Window) -> (AppDialog, gtk::Box) {
-    let dlg = AppDialog::new(Some(&tr("Crop Image").to_string_lossy()), Some(parent));
-    dlg.add_button(&tr("_Reset").to_string_lossy(), APP_RESPONSE_REJECT);
-    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Apply").to_string_lossy(), APP_RESPONSE_APPLY);
+    let dlg = AppDialog::new(Some(&tr("Crop Image")), Some(parent));
+    dlg.add_button(&tr("_Reset"), APP_RESPONSE_REJECT);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Apply"), APP_RESPONSE_APPLY);
     dlg.set_default_response(APP_RESPONSE_APPLY);
     let content = dlg.content_area();
     (dlg, content)
@@ -384,8 +383,8 @@ pub fn canvas_crop_dialog_show(
     let weak = Rc::downgrade(&st);
 
     // As large as the window allows, around the dialog's frame and buttons
-    let area_w = 360.max((parent.width() as f64 * 0.85) as c_int - 48);
-    let area_h = 240.max((parent.height() as f64 * 0.85) as c_int - 160);
+    let area_w = 360.max((parent.width() as f64 * 0.85) as i32 - 48);
+    let area_h = 240.max((parent.height() as f64 * 0.85) as i32 - 160);
     dlg.set_width(area_w + 32);
     content.set_spacing(8);
 
@@ -441,8 +440,7 @@ pub fn canvas_crop_dialog_show(
     });
     area.add_controller(motion);
 
-    let hint =
-        gtk::Label::new(Some(&tr("Drag a corner to crop, the inside of the frame to move it.").to_string_lossy()));
+    let hint = gtk::Label::new(Some(&tr("Drag a corner to crop, the inside of the frame to move it.")));
     hint.add_css_class("dim-label");
     hint.set_wrap(true);
     hint.set_halign(gtk::Align::Start);

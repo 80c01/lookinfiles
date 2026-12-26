@@ -6,32 +6,30 @@
 use crate::markup::html_tags::{tag_make, TagVal};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextTag, TextView};
-use std::ffi::{c_int, c_uint, CStr, CString};
 
 use TagVal::{D, I, S};
 
-/// CanvasPreset
-pub const CANVAS_PRESET_H1: c_int = 0;
-pub const CANVAS_PRESET_H2: c_int = 1;
-pub const CANVAS_PRESET_BODY: c_int = 2;
-pub const CANVAS_PRESET_QUOTE: c_int = 3;
+/// A style of paragraph
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TextPreset {
+    H1,
+    H2,
+    Body,
+    Quote,
+}
 
 /// Number of style tags recognized in CanvasStyle bit order
-pub const CANVAS_TEXT_STYLE_COUNT: c_uint = 17;
+pub const CANVAS_TEXT_STYLE_COUNT: u32 = 17;
 
 // CanvasStyle bits of the keys
-const STYLE_BOLD: c_uint = 1 << 0;
-const STYLE_ITALIC: c_uint = 1 << 1;
-const STYLE_UNDERLINE: c_uint = 1 << 2;
-const STYLE_STRIKE: c_uint = 1 << 3;
-const STYLE_CODE: c_uint = 1 << 4;
-const STYLE_HIGHLIGHT: c_uint = 1 << 7;
+const STYLE_BOLD: u32 = 1 << 0;
+const STYLE_ITALIC: u32 = 1 << 1;
+const STYLE_UNDERLINE: u32 = 1 << 2;
+const STYLE_STRIKE: u32 = 1 << 3;
+const STYLE_CODE: u32 = 1 << 4;
+const STYLE_HIGHLIGHT: u32 = 1 << 7;
 
-// CanvasPreset
-const PRESET_H1: c_int = 0;
-const PRESET_H2: c_int = 1;
-const PRESET_BODY: c_int = 2;
-const PRESET_QUOTE: c_int = 3;
+// TextPreset
 
 // fonts.rs
 use crate::theme::fonts::{FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_SMALL};
@@ -42,33 +40,33 @@ const STYLE_ITALIC_P: i32 = 2;
 use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 
 /// Tag names in bit order
-pub const CANVAS_TEXT_STYLE_TAGS: [&CStr; 17] = [
-    c"b",
-    c"i",
-    c"u",
-    c"s",
-    c"code",
-    c"h",
-    c"h2",
-    c"mark",
-    c"serif",
-    c"mono",
-    c"sm",
-    c"lg",
-    c"c-muted",
-    c"c-accent",
-    c"c-danger",
-    c"c-success",
-    c"c-warning",
+pub const CANVAS_TEXT_STYLE_TAGS: [&str; 17] = [
+    "b",
+    "i",
+    "u",
+    "s",
+    "code",
+    "h",
+    "h2",
+    "mark",
+    "serif",
+    "mono",
+    "sm",
+    "lg",
+    "c-muted",
+    "c-accent",
+    "c-danger",
+    "c-success",
+    "c-warning",
 ];
 
 /// The tag of the table named name
-fn lookup(buffer: &TextBuffer, name: &CStr) -> Option<TextTag> {
-    buffer.tag_table().lookup(name.to_str().unwrap_or_default())
+fn lookup(buffer: &TextBuffer, name: &str) -> Option<TextTag> {
+    buffer.tag_table().lookup(name)
 }
 
 /// The iterator at the start of a line (the end of the buffer past the last)
-fn line_iter(buffer: &TextBuffer, line: c_int) -> TextIter {
+fn line_iter(buffer: &TextBuffer, line: i32) -> TextIter {
     buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
@@ -87,7 +85,7 @@ fn line_end_of(iter: &TextIter) -> TextIter {
 }
 
 /// Get the GtkTextTag for the given bit index (0..CANVAS_TEXT_STYLE_COUNT-1)
-pub fn canvas_text_style_tag(buffer: &TextBuffer, bit_index: c_uint) -> Option<TextTag> {
+pub fn canvas_text_style_tag(buffer: &TextBuffer, bit_index: u32) -> Option<TextTag> {
     if bit_index >= CANVAS_TEXT_STYLE_COUNT {
         return None;
     }
@@ -96,35 +94,33 @@ pub fn canvas_text_style_tag(buffer: &TextBuffer, bit_index: c_uint) -> Option<T
     if let Some(tag) = lookup(buffer, name) {
         return Some(tag);
     }
-    let ensure = |props: &[(&CStr, TagVal)]| Some(tag_make(buffer, name, true, props));
+    let ensure = |props: &[(&str, TagVal)]| Some(tag_make(buffer, name, true, props));
     match bit_index {
-        0 => ensure(&[(c"weight", I(WEIGHT_BOLD))]),
-        1 => ensure(&[(c"style", I(STYLE_ITALIC_P))]),
-        2 => ensure(&[(c"underline", I(UNDERLINE_SINGLE))]),
-        3 => ensure(&[(c"strikethrough", I(1))]),
-        4 => ensure(&[
-            (c"family", S(c"@font_code")),
-            (c"background", S(c"@bg_code_inline")),
-            (c"scale", D(FONT_SCALE_CODE)),
-        ]),
-        5 => ensure(&[(c"weight", I(WEIGHT_BOLD)), (c"scale", D(FONT_SCALE_H1))]),
-        6 => ensure(&[(c"weight", I(WEIGHT_BOLD)), (c"scale", D(FONT_SCALE_H2))]),
-        7 => ensure(&[(c"background", S(c"@highlight")), (c"foreground", S(c"@highlight_fg"))]),
-        8 => ensure(&[(c"family", S(c"@font_serif"))]),
-        9 => ensure(&[(c"family", S(c"@font_code"))]),
-        10 => ensure(&[(c"scale", D(FONT_SCALE_SMALL))]),
-        11 => ensure(&[(c"scale", D(FONT_SCALE_H3))]),
-        12 => ensure(&[(c"foreground", S(c"@fg_subtle"))]),
-        13 => ensure(&[(c"foreground", S(c"@accent"))]),
-        14 => ensure(&[(c"foreground", S(c"@error"))]),
-        15 => ensure(&[(c"foreground", S(c"@success"))]),
-        16 => ensure(&[(c"foreground", S(c"@warning"))]),
+        0 => ensure(&[("weight", I(WEIGHT_BOLD))]),
+        1 => ensure(&[("style", I(STYLE_ITALIC_P))]),
+        2 => ensure(&[("underline", I(UNDERLINE_SINGLE))]),
+        3 => ensure(&[("strikethrough", I(1))]),
+        4 => {
+            ensure(&[("family", S("@font_code")), ("background", S("@bg_code_inline")), ("scale", D(FONT_SCALE_CODE))])
+        }
+        5 => ensure(&[("weight", I(WEIGHT_BOLD)), ("scale", D(FONT_SCALE_H1))]),
+        6 => ensure(&[("weight", I(WEIGHT_BOLD)), ("scale", D(FONT_SCALE_H2))]),
+        7 => ensure(&[("background", S("@highlight")), ("foreground", S("@highlight_fg"))]),
+        8 => ensure(&[("family", S("@font_serif"))]),
+        9 => ensure(&[("family", S("@font_code"))]),
+        10 => ensure(&[("scale", D(FONT_SCALE_SMALL))]),
+        11 => ensure(&[("scale", D(FONT_SCALE_H3))]),
+        12 => ensure(&[("foreground", S("@fg_subtle"))]),
+        13 => ensure(&[("foreground", S("@accent"))]),
+        14 => ensure(&[("foreground", S("@error"))]),
+        15 => ensure(&[("foreground", S("@success"))]),
+        16 => ensure(&[("foreground", S("@warning"))]),
         _ => None,
     }
 }
 
-fn indent_name(level: c_int) -> CString {
-    CString::new(format!("indent_{level}")).unwrap_or_default()
+fn indent_name(level: i32) -> String {
+    format!("indent_{level}")
 }
 
 /// Ensure all font/color/weight tags exist on the buffer
@@ -135,13 +131,13 @@ pub fn canvas_text_ensure_tags(buffer: &TextBuffer) {
     for level in 1..=6 {
         let name = indent_name(level);
         if lookup(buffer, &name).is_none() {
-            tag_make(buffer, &name, true, &[(c"left-margin", I(level * 24))]);
+            tag_make(buffer, &name, true, &[("left-margin", I(level * 24))]);
         }
     }
 }
 
 /// Bitmask of CanvasStyle flags active at iter
-pub fn canvas_text_styles_at(buffer: &TextBuffer, iter: &TextIter) -> c_uint {
+pub fn canvas_text_styles_at(buffer: &TextBuffer, iter: &TextIter) -> u32 {
     let mut styles = 0;
     for k in 0..CANVAS_TEXT_STYLE_COUNT {
         if canvas_text_style_tag(buffer, k).is_some_and(|tag| iter.has_tag(&tag)) {
@@ -152,7 +148,7 @@ pub fn canvas_text_styles_at(buffer: &TextBuffer, iter: &TextIter) -> c_uint {
 }
 
 /// Apply styles bitmask to range [start, end)
-pub fn canvas_text_apply_styles(buffer: &TextBuffer, start: c_int, end: c_int, styles: c_uint) {
+pub fn canvas_text_apply_styles(buffer: &TextBuffer, start: i32, end: i32, styles: u32) {
     for k in 0..CANVAS_TEXT_STYLE_COUNT {
         if styles & (1 << k) == 0 {
             continue;
@@ -167,7 +163,7 @@ pub fn canvas_text_apply_styles(buffer: &TextBuffer, start: c_int, end: c_int, s
 
 /// Styles the format bar shows as on: those over the whole selection, or
 /// those of the text typed next at the cursor (pending toggles them)
-pub fn canvas_text_active_styles(buffer: &TextBuffer, pending: c_uint) -> c_uint {
+pub fn canvas_text_active_styles(buffer: &TextBuffer, pending: u32) -> u32 {
     let mut styles = 0;
     if let Some((s, e)) = buffer.selection_bounds() {
         for k in 0..CANVAS_TEXT_STYLE_COUNT {
@@ -191,7 +187,7 @@ pub fn canvas_text_active_styles(buffer: &TextBuffer, pending: c_uint) -> c_uint
 }
 
 /// Toggle a style bit on the current selection or update pending styles
-pub fn canvas_text_toggle_style(buffer: &TextBuffer, pending: Option<&mut c_uint>, style: c_uint) {
+pub fn canvas_text_toggle_style(buffer: &TextBuffer, pending: Option<&mut u32>, style: u32) {
     // g_bit_nth_lsf(style, -1): the lowest bit set, -1 when none
     let k = if style == 0 { u32::MAX } else { style.trailing_zeros() };
     let Some((s, e)) = buffer.selection_bounds() else {
@@ -219,7 +215,7 @@ pub fn canvas_text_toggle_style(buffer: &TextBuffer, pending: Option<&mut c_uint
 
 /// Apply a style preset to the current paragraph or selection (H1, H2,
 /// Body, Quote)
-pub fn canvas_text_apply_preset(buffer: &TextBuffer, preset: c_int) {
+pub fn canvas_text_apply_preset(buffer: &TextBuffer, preset: TextPreset) {
     let (s, e) = buffer.selection_bounds().unwrap_or_else(|| {
         let mut s = cursor_iter(buffer);
         s.set_line_offset(0);
@@ -241,19 +237,18 @@ pub fn canvas_text_apply_preset(buffer: &TextBuffer, preset: c_int) {
         }
     };
     match preset {
-        PRESET_H1 => apply(&h1),
-        PRESET_H2 => apply(&h2),
-        PRESET_BODY => {}
-        PRESET_QUOTE => {
+        TextPreset::H1 => apply(&h1),
+        TextPreset::H2 => apply(&h2),
+        TextPreset::Body => {}
+        TextPreset::Quote => {
             apply(&muted);
             apply(&italic);
             canvas_text_indent(buffer, 1);
         }
-        _ => {}
     }
 }
 
-fn line_indent_level(buffer: &TextBuffer, line_iter: &TextIter) -> c_int {
+fn line_indent_level(buffer: &TextBuffer, line_iter: &TextIter) -> i32 {
     for lvl in (1..=6).rev() {
         if lookup(buffer, &indent_name(lvl)).is_some_and(|tag| line_iter.has_tag(&tag)) {
             return lvl;
@@ -263,7 +258,7 @@ fn line_indent_level(buffer: &TextBuffer, line_iter: &TextIter) -> c_int {
 }
 
 /// Adjust margin/indent of selected paragraphs (step = +1 or -1)
-pub fn canvas_text_indent(buffer: &TextBuffer, step: c_int) {
+pub fn canvas_text_indent(buffer: &TextBuffer, step: i32) {
     let (s, e) = buffer.selection_bounds().unwrap_or_else(|| {
         let s = cursor_iter(buffer);
         (s, s)
@@ -301,7 +296,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 /// with what (one character)
 fn set_box_char(buffer: &TextBuffer, line_start: &TextIter, at: usize, what: &str) {
     let mut c1 = *line_start;
-    c1.forward_chars(at as c_int + 1);
+    c1.forward_chars(at as i32 + 1);
     let mut c2 = c1;
     c2.forward_char();
     buffer.delete(&mut c1, &mut c2);
@@ -332,7 +327,7 @@ pub fn canvas_text_toggle_checkbox(buffer: &TextBuffer) -> bool {
 /// gtk_text_view_get_iter_at_location(), its iterator also when the place
 /// is not over text (the nearest one: gtk4-rs gives None then): the start
 /// of the line left of the text, its end right of it
-fn iter_at_location(view: &TextView, x: c_int, y: c_int) -> TextIter {
+fn iter_at_location(view: &TextView, x: i32, y: i32) -> TextIter {
     view.iter_at_location(x, y).unwrap_or_else(|| {
         let (mut iter, _) = view.line_at_y(y);
         if x > 0 && !iter.ends_line() {
@@ -344,7 +339,7 @@ fn iter_at_location(view: &TextView, x: c_int, y: c_int) -> TextIter {
 
 /// Toggle checkbox when user clicks near [ ] or [X] in the text view
 pub fn canvas_text_click_checkbox(view: &TextView, x: f64, y: f64) -> bool {
-    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let iter = iter_at_location(view, bx, by);
     let mut line_start = iter;
     line_start.set_line_offset(0);
@@ -354,7 +349,7 @@ pub fn canvas_text_click_checkbox(view: &TextView, x: f64, y: f64) -> bool {
     let pos_done = find(&line, b"[X]").or_else(|| find(&line, b"[x]"));
     if let Some(box_start) = pos_box.or(pos_done) {
         let char_idx = iter.line_offset();
-        let box_start = box_start as c_int;
+        let box_start = box_start as i32;
         // If clicked near the brackets: [ ] is 3 chars
         if char_idx >= box_start && char_idx <= box_start + 3 {
             set_box_char(&view.buffer(), &line_start, box_start as usize, if pos_box.is_some() { "X" } else { " " });
@@ -423,7 +418,7 @@ pub fn canvas_text_handle_enter(view: &TextView) -> bool {
                     buffer.delete(&mut line_start, &mut iter);
                     return true;
                 }
-                let num = crate::glib::ascii_strtoll(p).0 as c_int;
+                let num = crate::glib::ascii_strtoll(p).0 as i32;
                 insert_at_cursor(&buffer, format!("\n{}. ", num.wrapping_add(1)).as_bytes());
                 return true;
             }
@@ -436,7 +431,7 @@ pub fn canvas_text_handle_enter(view: &TextView) -> bool {
 /// (checkbox), Ctrl+Alt+1 / 2 / 0 / Q (paragraph style), Ctrl+B / I / U / E
 /// / H, Ctrl+Shift+S (text styles; pending: the styles of the text typed
 /// next). Returns true if the key was used.
-pub fn canvas_text_key(view: &TextView, pending: Option<&mut c_uint>, keyval: c_uint, state: c_uint) -> bool {
+pub fn canvas_text_key(view: &TextView, pending: Option<&mut u32>, keyval: u32, state: u32) -> bool {
     use gtk4::gdk::ffi::*;
     let buffer = view.buffer();
     let ctrl = state & GDK_CONTROL_MASK != 0;
@@ -454,10 +449,10 @@ pub fn canvas_text_key(view: &TextView, pending: Option<&mut c_uint>, keyval: c_
     }
     if ctrl && alt {
         let presets = [
-            (GDK_KEY_1, GDK_KEY_KP_1, PRESET_H1),
-            (GDK_KEY_2, GDK_KEY_KP_2, PRESET_H2),
-            (GDK_KEY_0, GDK_KEY_KP_0, PRESET_BODY),
-            (GDK_KEY_q, GDK_KEY_Q, PRESET_QUOTE),
+            (GDK_KEY_1, GDK_KEY_KP_1, TextPreset::H1),
+            (GDK_KEY_2, GDK_KEY_KP_2, TextPreset::H2),
+            (GDK_KEY_0, GDK_KEY_KP_0, TextPreset::Body),
+            (GDK_KEY_q, GDK_KEY_Q, TextPreset::Quote),
         ];
         for (key, kp_key, preset) in presets {
             if k == key || k == kp_key {

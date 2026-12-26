@@ -1,8 +1,8 @@
 //! vim_ex: Ex command line parsing
 
 use crate::support::Suite;
+use lookin::vim::vim_ex::AddrKind;
 use lookin::vim::vim_ex::{parse, split_pattern as split_pat, Cmd};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "vim_ex",
@@ -18,12 +18,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // VimAddrKind of vim/vim_ex.rs
-const VIM_ADDR_NUMBER: c_int = 1;
-const VIM_ADDR_CURRENT: c_int = 2;
-const VIM_ADDR_LAST: c_int = 3;
-const VIM_ADDR_MARK: c_int = 4;
-const VIM_ADDR_SEARCH_FWD: c_int = 5;
-const VIM_ADDR_SEARCH_BWD: c_int = 6;
 
 fn s(v: &[u8]) -> Option<&str> {
     std::str::from_utf8(v).ok()
@@ -36,7 +30,7 @@ fn so(v: &Option<Vec<u8>>) -> Option<&str> {
 fn parse_ok(line: &str) -> Cmd {
     match parse(line.as_bytes()) {
         Ok(c) => c,
-        Err(err) => panic!("parse failed: {line} ({})", String::from_utf8_lossy(&err)),
+        Err(err) => panic!("parse failed: {line} ({})", err.message()),
     }
 }
 
@@ -104,7 +98,7 @@ fn names() {
         assert_eq!(s(&c.name), Some(name), "{line}");
     }
     let err = parse(b"frobnicate").unwrap_err();
-    assert!(String::from_utf8_lossy(&err).contains("E492"));
+    assert!(err.message().contains("E492"));
 }
 
 fn bang_args() {
@@ -133,17 +127,17 @@ fn ranges() {
 
     c = parse_ok("3,5d");
     assert_eq!(c.naddr, 2);
-    assert_eq!(c.addr[0].kind, VIM_ADDR_NUMBER);
+    assert_eq!(c.addr[0].kind, AddrKind::Number);
     assert_eq!(c.addr[0].number, 3);
     assert_eq!(c.addr[1].number, 5);
 
     c = parse_ok(".,$s/a/b/");
-    assert_eq!(c.addr[0].kind, VIM_ADDR_CURRENT);
-    assert_eq!(c.addr[1].kind, VIM_ADDR_LAST);
+    assert_eq!(c.addr[0].kind, AddrKind::Current);
+    assert_eq!(c.addr[1].kind, AddrKind::Last);
     assert_eq!(s(&c.args), Some("/a/b/"));
 
     c = parse_ok("'<,'>s/x/y/");
-    assert_eq!(c.addr[0].kind, VIM_ADDR_MARK);
+    assert_eq!(c.addr[0].kind, AddrKind::Mark);
     assert_eq!(c.addr[0].mark, '<' as u32);
     assert_eq!(c.addr[1].mark, '>' as u32);
 
@@ -156,12 +150,12 @@ fn ranges() {
     assert_eq!(c.addr[1].offset, 2);
 
     c = parse_ok("/foo/,/bar\\/x/d");
-    assert_eq!(c.addr[0].kind, VIM_ADDR_SEARCH_FWD);
+    assert_eq!(c.addr[0].kind, AddrKind::SearchFwd);
     assert_eq!(so(&c.addr[0].pattern), Some("foo"));
     assert_eq!(so(&c.addr[1].pattern), Some("bar/x"));
 
     c = parse_ok("?x?;+3p");
-    assert_eq!(c.addr[0].kind, VIM_ADDR_SEARCH_BWD);
+    assert_eq!(c.addr[0].kind, AddrKind::SearchBwd);
     assert!(c.semicolon);
 
     c = parse_ok("*d");
@@ -202,8 +196,8 @@ fn bar() {
 fn split(text: &str, want_rep: bool, with_rep: bool) -> (bool, Option<String>, Option<String>, Option<String>) {
     let st = |v: Vec<u8>| String::from_utf8(v).ok();
     match split_pat(text.as_bytes(), with_rep) {
-        Ok((pat, rep, rest)) => (true, st(pat), rep.filter(|_| want_rep).and_then(st), st(rest)),
-        Err(rest) => (false, None, None, st(rest)),
+        Some((pat, rep, rest)) => (true, st(pat), rep.filter(|_| want_rep).and_then(st), st(rest)),
+        None => (false, None, None, None),
     }
 }
 

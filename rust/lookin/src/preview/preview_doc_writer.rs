@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::preview::preview_doc::DocFormat;
+use crate::preview::preview_doc::PreviewStyle;
 
 /// A document being written, borrowed for 'a
 pub struct DocWriter<'a> {
@@ -29,7 +31,7 @@ impl DocWriter<'_> {
     }
 
     /// Its length in characters: where the next text starts
-    pub fn offset(&self) -> c_int {
+    pub fn offset(&self) -> i32 {
         self.doc.n_chars
     }
 
@@ -39,12 +41,12 @@ impl DocWriter<'_> {
     }
 
     /// Appends bytes in a style (up to a NUL byte)
-    pub fn append_styled(&mut self, style: c_int, text: &[u8]) {
+    pub fn append_styled(&mut self, style: PreviewStyle, text: &[u8]) {
         self.doc.append_styled(style, glib::until_nul(text))
     }
 
     /// A style on the characters start..end
-    pub fn add_span(&mut self, start: c_int, end: c_int, style: c_int) {
+    pub fn add_span(&mut self, start: i32, end: i32, style: PreviewStyle) {
         self.doc.add_span(start, end, style)
     }
 
@@ -60,11 +62,11 @@ impl DocWriter<'_> {
 
     /// A "label  value" line (nothing for an empty value)
     pub fn field(&mut self, label: &[u8], value: &[u8]) {
-        self.field_styled(label, value, STYLE_PLAIN);
+        self.field_styled(label, value, PreviewStyle::Plain);
     }
 
     /// A "label  value" line, the value in a style
-    pub fn field_styled(&mut self, label: &[u8], value: &[u8], style: c_int) {
+    pub fn field_styled(&mut self, label: &[u8], value: &[u8], style: PreviewStyle) {
         self.doc.field_styled(glib::until_nul(label), glib::until_nul(value), style)
     }
 
@@ -75,7 +77,7 @@ impl DocWriter<'_> {
 
     /// An image (the bytes of a PNG, a JPEG...) shown at most max_width
     /// pixels wide
-    pub fn add_image(&mut self, data: &gtk4::glib::Bytes, max_width: c_int) {
+    pub fn add_image(&mut self, data: &gtk4::glib::Bytes, max_width: i32) {
         self.doc.add_image(data, max_width)
     }
 
@@ -86,14 +88,7 @@ impl DocWriter<'_> {
 
     /// Pixels (premultiplied ARGB32, stride bytes a row) shown at most
     /// max_width pixels wide; nothing when the bytes are too few
-    pub fn add_pixels(
-        &mut self,
-        data: &gtk4::glib::Bytes,
-        width: c_int,
-        height: c_int,
-        stride: c_int,
-        max_width: c_int,
-    ) {
+    pub fn add_pixels(&mut self, data: &gtk4::glib::Bytes, width: i32, height: i32, stride: i32, max_width: i32) {
         self.doc.add_pixels(data, width, height, stride, max_width)
     }
 
@@ -108,7 +103,7 @@ impl DocWriter<'_> {
     }
 
     /// doc->parts_drawn and doc->parts: drawn pages of all of them
-    pub fn set_parts(&mut self, drawn: c_uint, parts: c_uint) {
+    pub fn set_parts(&mut self, drawn: u32, parts: u32) {
         self.doc.parts_drawn = drawn;
         self.doc.parts = parts;
     }
@@ -127,27 +122,27 @@ impl DocWriter<'_> {
     }
 
     /// The path of the value at a character offset (up to a NUL)
-    pub fn add_path(&mut self, start: c_int, path: &[u8]) {
+    pub fn add_path(&mut self, start: i32, path: &[u8]) {
         self.doc.add_path(start, glib::until_nul(path))
     }
 
     /// A fold point on the characters start..end, its id up to a NUL
-    pub fn add_fold(&mut self, start: c_int, end: c_int, id: Option<&[u8]>, folded: bool) {
+    pub fn add_fold(&mut self, start: i32, end: i32, id: Option<&[u8]>, folded: bool) {
         self.doc.add_fold(start, end, id.map(glib::until_nul), folded)
     }
 
     /// A style with an argument (a font, a scale...) on start..end
-    pub fn add_arg_span(&mut self, start: c_int, end: c_int, style: c_int, arg: &[u8]) {
+    pub fn add_arg_span(&mut self, start: i32, end: i32, style: PreviewStyle, arg: &[u8]) {
         self.doc.add_arg_span(start, end, style, glib::until_nul(arg))
     }
 
     /// A style with a colour argument (0xRRGGBB) on start..end
-    pub fn add_color_span(&mut self, start: c_int, end: c_int, style: c_int, rgb: u32) {
+    pub fn add_color_span(&mut self, start: i32, end: i32, style: PreviewStyle, rgb: u32) {
         self.doc.add_arg_span(start, end, style, color_format(rgb).as_bytes())
     }
 
     /// A paragraph layout on start..end
-    pub fn add_paragraph_span(&mut self, start: c_int, end: c_int, layout: &PreviewParagraph) {
+    pub fn add_paragraph_span(&mut self, start: i32, end: i32, layout: &PreviewParagraph) {
         self.doc.add_paragraph_span(start, end, layout)
     }
 
@@ -162,12 +157,12 @@ impl DocWriter<'_> {
     }
 
     /// doc->label_width: the width of the labels of its fields
-    pub fn set_label_width(&mut self, width: c_int) {
+    pub fn set_label_width(&mut self, width: i32) {
         self.doc.label_width = width;
     }
 
     /// doc->pages: the pages it has (PgUp / PgDn), 0 for none
-    pub fn set_pages(&mut self, pages: c_uint) {
+    pub fn set_pages(&mut self, pages: u32) {
         self.doc.pages = pages;
     }
 
@@ -186,9 +181,9 @@ impl OwnedDoc {
         OwnedDoc(PreviewDoc::new())
     }
 
-    /// A document of a format given by its source (PREVIEW_DOC_HTML...),
+    /// A document of a format given by its source (DocFormat::Html...),
     /// up to a NUL byte
-    pub fn new_source(format: c_int, source: &[u8]) -> Self {
+    pub fn new_source(format: DocFormat, source: &[u8]) -> Self {
         OwnedDoc(PreviewDoc::new_source(format, source))
     }
 
@@ -227,12 +222,12 @@ impl std::ops::DerefMut for OwnedDoc {
 pub struct DocTable(PreviewTable);
 
 impl DocTable {
-    pub fn new(n_cols: c_uint) -> Self {
+    pub fn new(n_cols: u32) -> Self {
         DocTable(PreviewTable::new(n_cols))
     }
 
     /// Its rows so far
-    pub fn n_rows(&self) -> c_uint {
+    pub fn n_rows(&self) -> u32 {
         self.0.n_rows()
     }
 
@@ -247,7 +242,7 @@ impl DocTable {
     }
 
     /// A row and the number shown before it
-    pub fn add_numbered_row<S: AsRef<[u8]>>(&mut self, number: c_uint, cells: &[S]) {
+    pub fn add_numbered_row<S: AsRef<[u8]>>(&mut self, number: u32, cells: &[S]) {
         self.0.add_numbered_row(number, cells)
     }
 
@@ -265,11 +260,11 @@ impl DocTable {
         self.0.set_row_numbers(row_numbers)
     }
 
-    pub fn set_right_aligned(&mut self, col: c_uint) {
+    pub fn set_right_aligned(&mut self, col: u32) {
         self.0.set_right_aligned(col)
     }
 
-    pub fn set_max_cell_width(&mut self, width: c_uint) {
+    pub fn set_max_cell_width(&mut self, width: u32) {
         self.0.set_max_cell_width(width)
     }
 }
@@ -279,7 +274,7 @@ impl DocTable {
 pub struct OwnedFold(PreviewFold);
 
 impl OwnedFold {
-    pub fn new(level: c_int) -> Self {
+    pub fn new(level: i32) -> Self {
         OwnedFold(PreviewFold::new(level))
     }
 
@@ -293,7 +288,7 @@ impl OwnedFold {
     }
 
     /// Folds to level, the blocks toggled by hand forgotten
-    pub fn set_level(&mut self, level: c_int) {
+    pub fn set_level(&mut self, level: i32) {
         self.0.set_level(level)
     }
 }

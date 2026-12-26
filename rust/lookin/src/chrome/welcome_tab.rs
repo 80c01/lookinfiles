@@ -2,8 +2,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::view_modes::EditorMode;
 use crate::gettext::{tr, tr_found, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -14,22 +16,16 @@ use crate::widgets::focus_route;
 use gtk4 as gtk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
-
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
 
 const PAGE_KEY: &str = "lookin-welcome-tab";
 use crate::core::app_paths::APP_NAME;
 
 // EditorMode
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 
 /// _() of a string marked with N_()
-fn gettext_of(s: &CStr) -> String {
-    tr_found(s.to_bytes()).as_deref().unwrap_or(s).to_string_lossy().into_owned()
+fn gettext_of(s: &str) -> String {
+    tr_found(s).as_deref().unwrap_or(s).to_string()
 }
 
 // The keys the tab lists: Notepad, Vim, Emacs
@@ -37,30 +33,30 @@ const KEYS_NOTEPAD: usize = 0;
 const KEYS_VIM: usize = 1;
 const KEYS_EMACS: usize = 2;
 const MODE_NAMES: [&str; 3] = ["Notepad", "Vim", "Emacs"];
-const MODE_HINTS: [&CStr; 3] = [
-    N_(c"The usual keys: arrows, Ctrl+C / Ctrl+V, Ctrl+F to search, Ctrl+S to save."),
-    N_(c"Vim's keys: hjkl, gg / G, / to search, :w to save; the explorer moves with j / k."),
-    N_(c"Emacs's keys: C-n / C-p, C-s to search, C-x C-s to save; the explorer moves with C-n / C-p."),
+const MODE_HINTS: [&str; 3] = [
+    N_("The usual keys: arrows, Ctrl+C / Ctrl+V, Ctrl+F to search, Ctrl+S to save."),
+    N_("Vim's keys: hjkl, gg / G, / to search, :w to save; the explorer moves with j / k."),
+    N_("Emacs's keys: C-n / C-p, C-s to search, C-x C-s to save; the explorer moves with C-n / C-p."),
 ];
 
 /// An essential shortcut: its keys in Notepad, Vim and Emacs (docs/keyboard.md)
 struct WelcomeKey {
     keys: [&'static str; 3],
-    action: &'static CStr, // N_()
+    action: &'static str, // N_()
 }
 
 const KEYS: [WelcomeKey; 11] = [
-    WelcomeKey { keys: ["Down / Up", "j / k", "C-n / C-p"], action: N_(c"Move in the explorer") },
-    WelcomeKey { keys: ["Enter", "Enter", "Enter"], action: N_(c"Open a folder or a file") },
-    WelcomeKey { keys: ["Ctrl+P", "Ctrl+P", "C-x C-f"], action: N_(c"Go to a file of the project") },
-    WelcomeKey { keys: ["Ctrl+Shift+F", "Ctrl+Shift+F", "Ctrl+Shift+F"], action: N_(c"Search in files") },
-    WelcomeKey { keys: ["Alt+R", "Alt+R", "Alt+R"], action: N_(c"Recent folders and files") },
-    WelcomeKey { keys: ["Alt+1 … Alt+8", "Alt+1 … Alt+8", "Alt+1 … Alt+8"], action: N_(c"Switch workspace") },
-    WelcomeKey { keys: ["?", "?", "?"], action: N_(c"Every shortcut (cheat sheet)") },
-    WelcomeKey { keys: ["F1", "F1", "F1"], action: N_(c"User guide") },
-    WelcomeKey { keys: ["Ctrl+,", "Ctrl+,", "Ctrl+,"], action: N_(c"Preferences") },
-    WelcomeKey { keys: ["Alt+T", "Alt+T", "Alt+T"], action: N_(c"Themes and fonts") },
-    WelcomeKey { keys: ["Ctrl+Q", "Ctrl+Q", "Ctrl+Q"], action: N_(c"Quit") },
+    WelcomeKey { keys: ["Down / Up", "j / k", "C-n / C-p"], action: N_("Move in the explorer") },
+    WelcomeKey { keys: ["Enter", "Enter", "Enter"], action: N_("Open a folder or a file") },
+    WelcomeKey { keys: ["Ctrl+P", "Ctrl+P", "C-x C-f"], action: N_("Go to a file of the project") },
+    WelcomeKey { keys: ["Ctrl+Shift+F", "Ctrl+Shift+F", "Ctrl+Shift+F"], action: N_("Search in files") },
+    WelcomeKey { keys: ["Alt+R", "Alt+R", "Alt+R"], action: N_("Recent folders and files") },
+    WelcomeKey { keys: ["Alt+1 … Alt+8", "Alt+1 … Alt+8", "Alt+1 … Alt+8"], action: N_("Switch workspace") },
+    WelcomeKey { keys: ["?", "?", "?"], action: N_("Every shortcut (cheat sheet)") },
+    WelcomeKey { keys: ["F1", "F1", "F1"], action: N_("User guide") },
+    WelcomeKey { keys: ["Ctrl+,", "Ctrl+,", "Ctrl+,"], action: N_("Preferences") },
+    WelcomeKey { keys: ["Alt+T", "Alt+T", "Alt+T"], action: N_("Themes and fonts") },
+    WelcomeKey { keys: ["Ctrl+Q", "Ctrl+Q", "Ctrl+Q"], action: N_("Quit") },
 ];
 
 /// The state of the page (held by it)
@@ -79,7 +75,7 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    theme_add_css_str(c".welcome { background-color: @bg_view; }\
+    theme_add_css_str(".welcome { background-color: @bg_view; }\
 .welcome .welcome-header { padding: 4px 10px; color: @fg; }\
 .welcome .welcome-title { color: @fg_strong; font-size: @size_title; font-weight: bold; }\
 .welcome .welcome-text { color: @fg_text; }\
@@ -90,31 +86,23 @@ fn ensure_css() {
 
 // --- The application's raw widgets ---
 
-fn notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast::<gtk::Notebook>()
-}
-
-fn welcome_page(app: App) -> Option<gtk::Widget> {
-    app.welcome_page.get()
-}
-
 fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
     app.welcome_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
 fn tab_state(app: App) -> Option<Rc<WelcomeTab>> {
-    welcome_page(app).and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
+    app.welcome_page.get().and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
 }
 
 /// The keys listed for the global mode (Org-mode: Emacs)
-fn keys_index(mode: c_int) -> usize {
+fn keys_index(mode: EditorMode) -> usize {
     match mode {
-        EDITOR_MODE_VIM => KEYS_VIM,
-        EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => KEYS_EMACS,
+        EditorMode::Vim => KEYS_VIM,
+        EditorMode::Emacs | EditorMode::Orgmode => KEYS_EMACS,
         _ => KEYS_NOTEPAD,
     }
 }
@@ -138,10 +126,10 @@ fn picture_of<W: IsA<gtk::Widget>>(button: W) -> W {
 }
 
 /// A pill of the top bar: icon and label, no frame (as topbar.c draws them)
-fn pill_picture(icon: &CStr, label: Option<&str>) -> gtk::Button {
+fn pill_picture(icon: &str, label: Option<&str>) -> gtk::Button {
     let btn = gtk::Button::new();
     match label {
-        Some(l) => icon_button_content(&btn, icon, Some(&crate::glib::cstring(l.as_bytes()))),
+        Some(l) => icon_button_content(&btn, icon, Some(l)),
         None => btn.set_child(Some(&icon_image(icon))),
     }
     btn.set_has_frame(false);
@@ -159,16 +147,16 @@ fn fill_keys(st: &WelcomeTab, mode: usize) {
         let key = gtk::Label::new(Some(k.keys[mode]));
         key.add_css_class("welcome-key");
         key.set_halign(gtk::Align::Start);
-        st.keys.attach(&key, 0, i as c_int, 1, 1);
-        st.keys.attach(&text_label(Some(&gettext_of(k.action)), "welcome-text"), 1, i as c_int, 1, 1);
+        st.keys.attach(&key, 0, i as i32, 1, 1);
+        st.keys.attach(&text_label(Some(&gettext_of(k.action)), "welcome-text"), 1, i as i32, 1, 1);
     }
 }
 
 /// The page shows the global mode of now (also when changed since)
 fn sync_values(st: &WelcomeTab) {
     let mode = keys_index(st.app.default_editor_mode.get());
-    icon_button_content(&st.mode_pill, c"input-keyboard", Some(&crate::glib::cstring(MODE_NAMES[mode].as_bytes())));
-    let title = tr("Essential shortcuts (%s)").to_string_lossy().replacen("%s", MODE_NAMES[mode], 1);
+    icon_button_content(&st.mode_pill, "input-keyboard", Some(MODE_NAMES[mode]));
+    let title = tr("Essential shortcuts (%s)").replacen("%s", MODE_NAMES[mode], 1);
     st.keys_title.set_text(&title);
     st.mode_hint.set_text(&gettext_of(MODE_HINTS[mode]));
     fill_keys(st, mode);
@@ -177,7 +165,7 @@ fn sync_values(st: &WelcomeTab) {
 // --- The page ---
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (welcome_page(app), notebook(app)) else { return };
+    let (Some(closed), Some(nb)) = (app.welcome_page.get(), app.notebook.get()) else { return };
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_welcome_page(app, None);
@@ -185,12 +173,12 @@ fn close_page(app: App) {
         nb.remove_page(num);
     }
     focus_route::return_focus(app, focus_back, &closed);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Put the page in the notebook, right after the Git tab
 fn insert_page(app: App, st: &WelcomeTab) {
-    let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), st.page.upgrade()) else { return };
     let git_page = git_tab_page(app);
     let after = match git_page {
         Some(g) => nb.page_num(&g).map_or(-1, |n| n as i32),
@@ -198,13 +186,13 @@ fn insert_page(app: App, st: &WelcomeTab) {
     };
     nb.insert_page(&page, Some(&st.label), Some((after + 1) as u32));
     set_welcome_page(app, Some(&page));
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let page = welcome_page(app)?;
-    let nb = notebook(app)?;
+    let page = app.welcome_page.get()?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -215,7 +203,7 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -235,7 +223,7 @@ fn howto_grid(body: &gtk::Box) -> gtk::Grid {
     grid
 }
 
-fn howto_row(grid: &gtk::Grid, row: c_int, picture: &impl IsA<gtk::Widget>, text: &str) {
+fn howto_row(grid: &gtk::Grid, row: i32, picture: &impl IsA<gtk::Widget>, text: &str) {
     grid.attach(picture, 0, row, 1, 1);
     let label = text_label(Some(text), "welcome-text");
     label.set_valign(gtk::Align::Center);
@@ -245,27 +233,27 @@ fn howto_row(grid: &gtk::Grid, row: c_int, picture: &impl IsA<gtk::Widget>, text
 
 /// The body; returns the mode pill, the title and hint of the keys, their grid
 fn build_body(body: &gtk::Box) -> (gtk::Button, gtk::Label, gtk::Label, gtk::Grid) {
-    let title = tr("Welcome to %s").to_string_lossy().replacen("%s", &APP_NAME.to_string_lossy(), 1);
+    let title = tr("Welcome to %s").replacen("%s", APP_NAME, 1);
     body.append(&text_label(Some(&title), "welcome-title"));
     body.append(&text_label(
-        Some(&tr("The explorer is on the left, the preview of the selected file on the right, with editor tabs and terminals beside it. The buttons pictured below are in the top bar, at the right, and at the end of the tab bars.").to_string_lossy()),
+        Some(&tr("The explorer is on the left, the preview of the selected file on the right, with editor tabs and terminals beside it. The buttons pictured below are in the top bar, at the right, and at the end of the tab bars.")),
         "welcome-text",
     ));
 
-    section(body, Some(&tr("Make it yours").to_string_lossy()));
+    section(body, Some(&tr("Make it yours")));
     let grid = howto_grid(body);
-    let mode_pill = pill_picture(c"input-keyboard", Some(MODE_NAMES[KEYS_NOTEPAD]));
+    let mode_pill = pill_picture("input-keyboard", Some(MODE_NAMES[KEYS_NOTEPAD]));
     howto_row(
         &grid,
         0,
         &mode_pill,
-        &tr("Editor keys: click the mode in the top bar and choose Notepad, Vim or Emacs. Preferences → Editor → Mode keeps the choice for the next launches.").to_string_lossy(),
+        &tr("Editor keys: click the mode in the top bar and choose Notepad, Vim or Emacs. Preferences → Editor → Mode keeps the choice for the next launches."),
     );
     howto_row(
         &grid,
         1,
-        &pill_picture(c"applications-system", None),
-        &tr("Preferences (Ctrl+,): the gear of the top bar. Themes and fonts are in Appearance (Alt+T opens it there), the window size and this tab at startup in Window.").to_string_lossy(),
+        &pill_picture("applications-system", None),
+        &tr("Preferences (Ctrl+,): the gear of the top bar. Themes and fonts are in Appearance (Alt+T opens it there), the window size and this tab at startup in Window."),
     );
 
     let keys_title = section(body, Some(""));
@@ -277,27 +265,23 @@ fn build_body(body: &gtk::Box) -> (gtk::Button, gtk::Label, gtk::Label, gtk::Gri
     keys.set_margin_top(4);
     body.append(&keys);
 
-    section(body, Some(&tr("Next steps").to_string_lossy()));
+    section(body, Some(&tr("Next steps")));
     let grid = howto_grid(body);
     howto_row(
         &grid,
         0,
-        &pill_picture(c"dialog-question", Some(&tr("Help").to_string_lossy())),
-        &tr("The user guide (F1): Help, at the right of the top bar. A right click on it lists every shortcut (?).")
-            .to_string_lossy(),
+        &pill_picture("dialog-question", Some(&tr("Help"))),
+        &tr("The user guide (F1): Help, at the right of the top bar. A right click on it lists every shortcut (?)."),
     );
     howto_row(
         &grid,
         1,
         &picture_of(add_button::new(None)),
-        &tr("New tabs: the + at the end of a tab bar opens a terminal, an editor or Diagnostics (the optional libraries this computer has: terminal, syntax highlighting, PDF pages...).").to_string_lossy(),
+        &tr("New tabs: the + at the end of a tab bar opens a terminal, an editor or Diagnostics (the optional libraries this computer has: terminal, syntax highlighting, PDF pages...)."),
     );
 
     let last = text_label(
-        Some(
-            &tr("To show this tab at every startup: Preferences → Window → Show the Welcome tab at startup.")
-                .to_string_lossy(),
-        ),
+        Some(&tr("To show this tab at every startup: Preferences → Window → Show the Welcome tab at startup.")),
         "welcome-hint",
     );
     last.set_margin_top(14);
@@ -310,7 +294,7 @@ fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
     if st.is_some() {
         return st;
     }
-    notebook(app)?;
+    app.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -321,11 +305,11 @@ fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     bar.add_css_class("welcome-header");
     let welcome = tr("Welcome");
-    let name = icon_label(c"go-home", Some(&welcome));
+    let name = icon_label("go-home", Some(&welcome));
     name.set_hexpand(true);
     name.set_halign(gtk::Align::Start);
     bar.append(&name);
-    let close = icon_button(c"window-close", Some(&tr("Close Welcome")));
+    let close = icon_button("window-close", Some(&tr("Close Welcome")));
     close.connect_clicked(move |_| close_page(app));
     bar.append(&close);
     page.append(&bar);
@@ -349,7 +333,7 @@ fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
     focus_route::mark_focus(&scroll);
     page.append(&scroll);
 
-    let label = icon_label(c"go-home", Some(&welcome)).upcast::<gtk::Widget>();
+    let label = icon_label("go-home", Some(&welcome)).upcast::<gtk::Widget>();
     let mclick = gtk::GestureClick::new();
     mclick.set_button(gtk::gdk::BUTTON_MIDDLE);
     mclick.connect_released(move |gesture, _, _, _| {
@@ -387,21 +371,21 @@ pub fn welcome_tab_show(app: App) {
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
-    let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), st.page.upgrade()) else { return };
     nb.set_current_page(nb.page_num(&page));
     focus_route::focus_page(app, &page);
 }
 
-pub fn welcome_tab_close_shown(app: App) -> Gboolean {
-    let (Some(page), Some(nb)) = (welcome_page(app), notebook(app)) else { return FALSE };
+pub fn welcome_tab_close_shown(app: App) -> bool {
+    let (Some(page), Some(nb)) = (app.welcome_page.get(), app.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
-        return FALSE;
+        return false;
     }
     close_page(app);
-    TRUE
+    true
 }
 
 pub fn welcome_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
@@ -417,7 +401,7 @@ pub fn welcome_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.welcome_page.take().expect("a page held");
     if let Some(st) = rust_data::<_, WelcomeTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && !app.welcome_page.is_set() {
+        if app.notebook.get().is_some() && !app.welcome_page.is_set() {
             insert_page(app, &st);
         }
     }

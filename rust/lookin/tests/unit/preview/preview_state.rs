@@ -4,8 +4,8 @@
 use crate::support::Suite;
 use lookin::core::app_types::App;
 use lookin::core::app_types::AppData;
+use lookin::core::file_types::FileKind;
 use lookin::preview::preview_state::{self, *};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "preview_state",
@@ -15,7 +15,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // FileKind (core/file_types.rs)
-use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
 
 /// AppData app = {0}
 fn new_app() -> App {
@@ -35,8 +34,8 @@ fn defaults() {
     let app = new_app();
     assert_eq!(text(preview_state::path(app)), None);
     assert_eq!(text(preview_state::name(app)), None);
-    assert_eq!(preview_state_kind(app), FILE_KIND_TEXT);
-    assert!(preview_state_raw(app) == 0);
+    assert_eq!(preview_state_kind(app), FileKind::Text);
+    assert!(!preview_state_raw(app));
     assert_eq!(preview_state_zoom(app), 1.0);
     assert_eq!(preview_state_pages(app), 0);
     preview_state_free(app);
@@ -63,21 +62,21 @@ fn file() {
     assert!(!preview_state_made(app));
 }
 
-static UTF8: &std::ffi::CStr = c"UTF-8";
-static LATIN1: &std::ffi::CStr = c"ISO-8859-1";
+static UTF8: &str = "UTF-8";
+static LATIN1: &str = "ISO-8859-1";
 
-fn set_detected(app: App, kind: c_int, encoding: &'static std::ffi::CStr, content_type: Option<&str>) -> bool {
+fn set_detected(app: App, kind: FileKind, encoding: &'static str, content_type: Option<&str>) -> bool {
     preview_state::set_detected(app, kind, Some(encoding), content_type.map(str::as_bytes))
 }
 
 fn detected() {
     let app = new_app();
-    assert!(set_detected(app, FILE_KIND_MARKDOWN, UTF8, Some("text/markdown")));
-    assert!(!set_detected(app, FILE_KIND_MARKDOWN, UTF8, Some("text/markdown")));
-    assert_eq!(preview_state_kind(app), FILE_KIND_MARKDOWN);
+    assert!(set_detected(app, FileKind::Markdown, UTF8, Some("text/markdown")));
+    assert!(!set_detected(app, FileKind::Markdown, UTF8, Some("text/markdown")));
+    assert_eq!(preview_state_kind(app), FileKind::Markdown);
     assert!(preview_state::encoding(app) == Some(UTF8));
     assert_eq!(text(preview_state::content_type(app)).as_deref(), Some("text/markdown"));
-    assert!(set_detected(app, FILE_KIND_MARKDOWN, UTF8, None));
+    assert!(set_detected(app, FileKind::Markdown, UTF8, None));
     assert_eq!(text(preview_state::content_type(app)), None);
     preview_state_free(app);
 }
@@ -89,50 +88,49 @@ fn page() {
     assert_eq!(preview_state_pages(app), 5);
     preview_state_set_page(app, preview_state_page(app), 2);
     assert_eq!(preview_state_page(app), 2);
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     preview_state_set_zoom(app, 2.5);
-    assert!(preview_state_raw(app) != 0);
+    assert!(preview_state_raw(app));
     assert_eq!(preview_state_zoom(app), 2.5);
     preview_state_free(app);
 }
 
 fn flags() {
     let app = new_app();
-    assert!(preview_state_from_editor(app) == 0);
-    assert!(preview_state_slides(app) == 0);
+    assert!(!preview_state_from_editor(app));
+    assert!(!preview_state_slides(app));
     assert_eq!(preview_state::encoding(app), None);
     assert_eq!(text(preview_state::content_type(app)), None);
     // Set after the file, cleared by the next file
     set_file(app, Some("/tmp/a.txt"), Some("a.txt"));
     preview_state_set_from_editor(app);
-    assert!(preview_state_from_editor(app) != 0);
+    assert!(preview_state_from_editor(app));
     set_file(app, Some("/tmp/b.txt"), Some("b.txt"));
-    assert!(preview_state_from_editor(app) == 0);
+    assert!(!preview_state_from_editor(app));
     preview_state_set_from_editor(app);
     set_file(app, None, None);
-    assert!(preview_state_from_editor(app) == 0);
+    assert!(!preview_state_from_editor(app));
     // A file with no name
     set_file(app, Some("/tmp/c.txt"), None);
     assert_eq!(text(preview_state::path(app)).as_deref(), Some("/tmp/c.txt"));
     assert_eq!(text(preview_state::name(app)), None);
-    // Any true value is TRUE
-    preview_state_set_slides(app, 7);
-    assert_eq!(preview_state_slides(app), 1);
-    preview_state_set_raw(app, 5);
-    assert_eq!(preview_state_raw(app), 1);
-    preview_state_set_slides(app, 0);
-    assert!(preview_state_slides(app) == 0);
-    preview_state_set_raw(app, 0);
-    assert!(preview_state_raw(app) == 0);
+    preview_state_set_slides(app, true);
+    assert!(preview_state_slides(app));
+    preview_state_set_raw(app, true);
+    assert!(preview_state_raw(app));
+    preview_state_set_slides(app, false);
+    assert!(!preview_state_slides(app));
+    preview_state_set_raw(app, false);
+    assert!(!preview_state_raw(app));
     // Each of the three detected values alone is a change
-    assert!(set_detected(app, FILE_KIND_TEXT, UTF8, Some("text/plain")));
-    assert!(set_detected(app, FILE_KIND_MARKDOWN, UTF8, Some("text/plain")));
-    assert!(set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/plain")));
+    assert!(set_detected(app, FileKind::Text, UTF8, Some("text/plain")));
+    assert!(set_detected(app, FileKind::Markdown, UTF8, Some("text/plain")));
+    assert!(set_detected(app, FileKind::Markdown, LATIN1, Some("text/plain")));
     assert!(preview_state::encoding(app) == Some(LATIN1));
     // another copy: compared by text
-    assert!(!set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/plain")));
-    assert!(set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/x-c")));
-    assert_eq!(preview_state_kind(app), FILE_KIND_MARKDOWN);
+    assert!(!set_detected(app, FileKind::Markdown, LATIN1, Some("text/plain")));
+    assert!(set_detected(app, FileKind::Markdown, LATIN1, Some("text/x-c")));
+    assert_eq!(preview_state_kind(app), FileKind::Markdown);
     assert_eq!(text(preview_state::content_type(app)).as_deref(), Some("text/x-c"));
     // The page clamped; the zoom kept as given
     preview_state_set_page(app, 9, 4);
@@ -145,7 +143,7 @@ fn flags() {
     // Freed: the defaults again
     preview_state_free(app);
     assert!(!preview_state_made(app));
-    assert_eq!(preview_state_kind(app), FILE_KIND_TEXT);
+    assert_eq!(preview_state_kind(app), FileKind::Text);
     assert_eq!(preview_state_zoom(app), 1.0);
     preview_state_free(app);
 }

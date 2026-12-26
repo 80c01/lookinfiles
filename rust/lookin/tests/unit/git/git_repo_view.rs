@@ -1,7 +1,7 @@
 //! git_repo_view: the identity, remotes (a push URL, a secret masked),
 //! branches (head, no upstream) and configuration read on a worker thread
 //! when the view is on screen; the filter (words, none matching); the Edit
-//! button asking for .git/config (APP_EVENT_EDIT_PATH); an empty
+//! button asking for .git/config (AppEvent::EditPath); an empty
 //! repository; a folder that is no repository. Needs a display
 //! and git.
 
@@ -11,7 +11,7 @@ use crate::support::gui::{click, emit, nth, window};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::APP_EVENT_EDIT_PATH;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::git::git_repo_view::*;
@@ -70,7 +70,7 @@ fn view() {
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_EDIT_PATH, Some(on_edit));
+    app_events_subscribe(app, AppEvent::EditPath, Some(on_edit));
     let v = git_repo_view_new(app);
     let w = &git_repo_view_widget(&v);
     w.set_size_request(700, 600);

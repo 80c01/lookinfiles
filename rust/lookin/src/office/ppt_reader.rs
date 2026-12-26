@@ -15,10 +15,12 @@ use crate::office::ppt_text::{
     u16_at, u32_at, unichar_utf8, CRun, Cf, Look, PRun, Pf, LEVELS, MASTER_PER_PT, RT_TEXT_BYTES, RT_TEXT_CHARS,
     TEXT_TYPES, TT_CENTER_TITLE, TT_OTHER, TT_TITLE,
 };
+use crate::office::slide_render::Anchor;
+use crate::office::slide_render::Geom;
 use crate::office::slide_render::{Slide, SlideDeck, SlideParagraph, SlideShape};
 use crate::preview::preview_doc::symbol_text;
+use crate::preview::preview_doc::Align;
 use std::collections::HashMap;
-use std::ffi::c_int;
 
 const PPT_MAX_STREAM: usize = 64 * 1024 * 1024;
 const PICTURES_MAX_STREAM: usize = 64 * 1024 * 1024;
@@ -67,28 +69,6 @@ const ART_CLIENT_DATA: u32 = 0xF011;
 // Text types of TextHeaderAtom
 
 // SlideAlign, SlideAnchor, SlideGeometry (slide_render.rs)
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
-const ANCHOR_TOP: c_int = 0;
-const ANCHOR_MIDDLE: c_int = 1;
-const ANCHOR_BOTTOM: c_int = 2;
-const GEOM_RECT: c_int = 0;
-const GEOM_ROUND_RECT: c_int = 1;
-const GEOM_ELLIPSE: c_int = 2;
-const GEOM_LINE: c_int = 3;
-const GEOM_TRIANGLE: c_int = 4;
-const GEOM_RIGHT_TRIANGLE: c_int = 5;
-const GEOM_DIAMOND: c_int = 6;
-const GEOM_PARALLELOGRAM: c_int = 7;
-const GEOM_HEXAGON: c_int = 8;
-const GEOM_RIGHT_ARROW: c_int = 9;
-const GEOM_LEFT_ARROW: c_int = 10;
-const GEOM_UP_ARROW: c_int = 11;
-const GEOM_DOWN_ARROW: c_int = 12;
-const GEOM_CHEVRON: c_int = 13;
-const GEOM_PENTAGON: c_int = 14;
 
 // ---- Presentation ----
 
@@ -368,23 +348,23 @@ fn read_opt(d: &[u8], count: u32, props: &mut [Option<u32>; PROPS]) {
     }
 }
 
-fn art_geometry(ty: u32) -> c_int {
+fn art_geometry(ty: u32) -> Geom {
     match ty {
-        2 => GEOM_ROUND_RECT,
-        3 => GEOM_ELLIPSE,
-        4 => GEOM_DIAMOND,
-        5 => GEOM_TRIANGLE,
-        6 => GEOM_RIGHT_TRIANGLE,
-        7 => GEOM_PARALLELOGRAM,
-        9 => GEOM_HEXAGON,
-        13 => GEOM_RIGHT_ARROW,
-        15 => GEOM_PENTAGON,
-        20 | 32 => GEOM_LINE,
-        55 => GEOM_CHEVRON,
-        66 => GEOM_LEFT_ARROW,
-        67 => GEOM_DOWN_ARROW,
-        68 => GEOM_UP_ARROW,
-        _ => GEOM_RECT,
+        2 => Geom::RoundRect,
+        3 => Geom::Ellipse,
+        4 => Geom::Diamond,
+        5 => Geom::Triangle,
+        6 => Geom::RightTriangle,
+        7 => Geom::Parallelogram,
+        9 => Geom::Hexagon,
+        13 => Geom::RightArrow,
+        15 => Geom::Pentagon,
+        20 | 32 => Geom::Line,
+        55 => Geom::Chevron,
+        66 => Geom::LeftArrow,
+        67 => Geom::DownArrow,
+        68 => Geom::UpArrow,
+        _ => Geom::Rect,
     }
 }
 
@@ -439,10 +419,10 @@ impl DrawCtx<'_, '_> {
             }
             let mut para = SlideParagraph::new();
             para.align = match look.align {
-                1 => ALIGN_CENTER,
-                2 => ALIGN_RIGHT,
-                3 => ALIGN_JUSTIFY,
-                _ => ALIGN_LEFT,
+                1 => Align::Center,
+                2 => Align::Right,
+                3 => Align::Justify,
+                _ => Align::Left,
             };
             para.left = look.left;
             para.indent = look.indent - look.left;
@@ -615,7 +595,7 @@ impl DrawCtx<'_, '_> {
         }
         let val = |id: usize| props[id].unwrap_or(0);
         // Fill and outline: explicit ones; autoshapes default to the spec's
-        let autoshape = ty != 0 && ty != 75 && ty != 202 && !placeholder && s.geometry != GEOM_LINE;
+        let autoshape = ty != 0 && ty != 75 && ty != 202 && !placeholder && s.geometry != Geom::Line;
         let (fb, lb) = (val(0x01BF), val(0x01FF));
         let mut filled = if props[0x01BF].is_some() && fb & 0x100000 != 0 {
             fb & 0x10 != 0
@@ -625,7 +605,7 @@ impl DrawCtx<'_, '_> {
         let mut lined = if props[0x01FF].is_some() && lb & 0x80000 != 0 {
             lb & 0x08 != 0
         } else {
-            props[0x01C0].is_some() || autoshape || s.geometry == GEOM_LINE
+            props[0x01C0].is_some() || autoshape || s.geometry == Geom::Line
         };
         // LibreOffice writes its default drawing style on the text boxes it
         // exports and does not show it: not drawn either
@@ -653,9 +633,9 @@ impl DrawCtx<'_, '_> {
         s.inset_right = props[0x0083].unwrap_or(91440) as f64 / EMU_PER_PT;
         s.inset_bottom = props[0x0084].unwrap_or(45720) as f64 / EMU_PER_PT;
         s.anchor = match val(0x0087) {
-            1 | 4 | 7 => ANCHOR_MIDDLE,
-            2 | 5 | 8 => ANCHOR_BOTTOM,
-            _ => ANCHOR_TOP,
+            1 | 4 | 7 => Anchor::Middle,
+            2 | 5 | 8 => Anchor::Bottom,
+            _ => Anchor::Top,
         };
         s.no_wrap = props[0x0085] == Some(2);
         let block = match text {
@@ -737,7 +717,7 @@ impl DrawCtx<'_, '_> {
             s.w = 0.9 * w;
             s.y = if title { 0.04 * h } else { y_body * h };
             s.h = if title { 0.17 * h } else { (0.95 - y_body) * h };
-            s.anchor = if title { ANCHOR_MIDDLE } else { ANCHOR_TOP };
+            s.anchor = if title { Anchor::Middle } else { Anchor::Top };
             self.build_text(b, &mut s.paragraphs);
             if title && self.slide.title.is_none() {
                 // Set even when empty: no other text names the slide then

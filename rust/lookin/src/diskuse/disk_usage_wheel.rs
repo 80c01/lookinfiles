@@ -26,7 +26,6 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{c_int, CStr, CString};
 use std::rc::Rc;
 
 const WHEEL_KEY: &str = "lookin-disk-usage-wheel";
@@ -45,11 +44,11 @@ const PANGO_SCALE: f64 = pango::SCALE as f64;
 #[derive(Clone, Default)]
 pub struct DiskUsageWheelHandlers {
     /// A click: name of the entry of the folder shown that holds the point
-    pub selected: Option<Rc<dyn Fn(&CStr)>>,
+    pub selected: Option<Rc<dyn Fn(&[u8])>>,
     /// A double click on a folder (any depth)
     pub open: Option<Rc<dyn Fn(&DiskFolder)>>,
     /// A double click on a file: its full path
-    pub reveal: Option<Rc<dyn Fn(&CStr)>>,
+    pub reveal: Option<Rc<dyn Fn(&[u8])>>,
     /// A click in the hole: the parent folder
     pub up: Option<Rc<dyn Fn()>>,
 }
@@ -75,9 +74,9 @@ struct Arc {
     /// the folder holding it
     parent: NodeId,
     /// entry name, None for ArcKind::Other
-    name: Option<Rc<CStr>>,
+    name: Option<Rc<[u8]>>,
     /// name of the entry of the folder shown holding it
-    top: Option<Rc<CStr>>,
+    top: Option<Rc<[u8]>>,
     /// index of the entry of the folder shown holding it
     colour: usize,
     size: u64,
@@ -91,7 +90,7 @@ struct Wheel {
     /// folder drawn
     folder: Option<DiskFolder>,
     /// entry outlined
-    selected: Option<CString>,
+    selected: Option<Vec<u8>>,
     /// parents before their content
     arcs: Vec<Arc>,
     /// arcs laid out for node
@@ -117,7 +116,7 @@ fn lay_out(
     parent: NodeId,
     (a0, a1): (f64, f64),
     ring: u32,
-    top: Option<(&Rc<CStr>, usize)>,
+    top: Option<(&Rc<[u8]>, usize)>,
 ) {
     if ring >= RINGS || a1 - a0 < MIN_ANGLE {
         return;
@@ -138,8 +137,8 @@ fn lay_out(
         if to - from < MIN_ANGLE {
             continue;
         }
-        let name: Option<Rc<CStr>> =
-            e.dir.map(|d| &tree.node(d).name).or(e.file.as_ref()).map(|n| Rc::from(crate::glib::cstring(n)));
+        let name: Option<Rc<[u8]>> =
+            e.dir.map(|d| &tree.node(d).name).or(e.file.as_ref()).map(|n| Rc::from(n.to_vec()));
         let (top, colour) = match top {
             Some((top, colour)) => (Some(top.clone()), colour),
             None => (name.clone(), i % COLOURS.len()),
@@ -201,13 +200,13 @@ fn arc_path(cr: &cairo::Context, f: &SunburstFrame, a: &Arc) {
 fn other_text(a: &Arc) -> String {
     let format =
         if a.others { ntr("%s other file", "%s other files", a.count) } else { ntr("%s more", "%s more", a.count) };
-    format.to_string_lossy().replacen("%s", &a.count.to_string(), 1)
+    format.as_str().replacen("%s", &a.count.to_string(), 1)
 }
 
 /// text centred on (x, y), cut to width
 fn draw_centred(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y: f64, width: f64, role: usize) {
     layout.set_text(text);
-    layout.set_width((f64::max(width, 1.0) * PANGO_SCALE) as c_int);
+    layout.set_width((f64::max(width, 1.0) * PANGO_SCALE) as i32);
     let (_, th) = layout.pixel_size();
     set_color(cr, role, 1.0);
     cr.move_to(x - width / 2.0, y - th as f64 / 2.0);
@@ -224,7 +223,7 @@ fn draw_hole(cr: &cairo::Context, layout: &pango::Layout, f: &SunburstFrame, nod
     draw_centred(cr, layout, &gtk4::glib::format_size(node.size), f.cx, f.cy + 8.0, width, PAL_FG_MUTED);
 }
 
-fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_int, w: &mut Wheel) {
+fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, w: &mut Wheel) {
     set_color(cr, PAL_BG_VIEW, 1.0);
     let _ = cr.paint();
     let layout = area.create_pango_layout(None);
@@ -235,8 +234,8 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
     let Some(node) = node.filter(|n| n.size > 0) else {
         layout.set_alignment(pango::Alignment::Left);
         let text = if w.folder.is_none() { tr("The wheel comes once the folder is read") } else { tr("(empty)") };
-        layout.set_text(&text.to_string_lossy());
-        layout.set_width(((width - 24).max(1) as f64 * PANGO_SCALE) as c_int);
+        layout.set_text(text.as_str());
+        layout.set_width(((width - 24).max(1) as f64 * PANGO_SCALE) as i32);
         set_color(cr, PAL_FG_SUBTLE, 1.0);
         cr.move_to(12.0, 10.0);
         pangocairo::functions::show_layout(cr, &layout);
@@ -263,12 +262,12 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
             continue;
         }
         let (x, y) = (f.cx + mid_r * mid_a.sin(), f.cy - mid_r * mid_a.cos());
-        draw_centred(cr, &layout, &name.to_string_lossy(), x, y, f64::min(arc_len, f.ring * 2.2), PAL_BADGE_FG);
+        draw_centred(cr, &layout, &String::from_utf8_lossy(name), x, y, f64::min(arc_len, f.ring * 2.2), PAL_BADGE_FG);
     }
     // The entry selected in the breakdown
     if let Some(selected) = &w.selected {
         for a in &w.arcs {
-            if a.ring != 0 || a.name.as_deref() != Some(selected.as_c_str()) {
+            if a.ring != 0 || a.name.as_deref() != Some(selected) {
                 continue;
             }
             arc_path(cr, &f, a);
@@ -294,7 +293,7 @@ fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, 
     if ring < 0 {
         return (None, true);
     }
-    let found = w.arcs.iter().find(|a| a.ring as c_int == ring && angle >= a.a0 && angle < a.a1).cloned();
+    let found = w.arcs.iter().find(|a| a.ring as i32 == ring && angle >= a.a0 && angle < a.a1).cloned();
     (found, false)
 }
 
@@ -302,7 +301,7 @@ fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, 
 fn arc_path_name(folder: &DiskFolder, a: &Arc) -> Option<Vec<u8>> {
     match a.dir {
         Some(dir) => Some(folder.at(dir).path()),
-        None => a.name.as_ref().map(|n| crate::glib::build_filename(&folder.at(a.parent).path(), n.to_bytes())),
+        None => a.name.as_ref().map(|n| crate::glib::build_filename(&folder.at(a.parent).path(), n)),
     }
 }
 
@@ -311,10 +310,10 @@ fn has_parent(w: &Wheel) -> bool {
     w.folder.as_ref().is_some_and(|f| f.parent().is_some())
 }
 
-fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
+fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
     let (a, hole) = arc_at(w, area, x as f64, y as f64);
     if hole && has_parent(w) {
-        tooltip.set_text(Some(&tr("Parent Folder").to_string_lossy()));
+        tooltip.set_text(Some(&tr("Parent Folder")));
         return true;
     }
     let (Some(a), Some(folder)) = (a, &w.folder) else { return false };
@@ -327,7 +326,7 @@ fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: c_int, y: c_int, toolti
     true
 }
 
-fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
     let h = &st.handlers;
     let ((a, hole), parent, folder) = {
         let w = st.wheel.borrow();
@@ -356,7 +355,7 @@ fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureCli
     if let (Some(dir), Some(open)) = (a.dir, &h.open) {
         open(&folder.at(dir));
     } else if let (ArcKind::File, Some(reveal)) = (a.kind, &h.reveal) {
-        reveal(&crate::glib::cstring(&arc_path_name(&folder, &a).unwrap_or_default()));
+        reveal(&arc_path_name(&folder, &a).unwrap_or_default());
     }
 }
 
@@ -412,14 +411,14 @@ pub fn disk_usage_wheel_show(wheel: &gtk4::Widget, folder: Option<&DiskFolder>) 
 }
 
 /// Outline the entry of the folder shown named name (None: none)
-pub fn disk_usage_wheel_select(wheel: &gtk4::Widget, name: Option<&CStr>) {
+pub fn disk_usage_wheel_select(wheel: &gtk4::Widget, name: Option<&[u8]>) {
     let Some(st) = rust_data::<_, WheelState>(wheel, WHEEL_KEY) else { return };
     {
         let mut w = st.wheel.borrow_mut();
         if w.selected.as_deref() == name {
             return;
         }
-        w.selected = name.map(CStr::to_owned);
+        w.selected = name.map(<[u8]>::to_vec);
     }
     if let Some(area) = st.area.upgrade() {
         area.queue_draw();

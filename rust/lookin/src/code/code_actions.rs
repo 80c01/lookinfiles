@@ -7,9 +7,10 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
+use crate::code::code_intel::IntelFeature;
 use crate::code::code_intel::{
     code_intel_code_actions, code_intel_execute_command, code_intel_format, code_intel_resolve_action,
-    code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT, CODE_INTEL_FORMAT_RANGE,
+    code_intel_supports,
 };
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::lsp_actions::LspCodeAction;
@@ -19,18 +20,17 @@ use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_container, tab_view};
 use crate::gettext::{ntr, tr};
-use crate::glib::{cstring, printf, Arg};
+use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use std::rc::Weak;
 
-const ACTIONS_MAX: c_uint = 9; // listed: 1-9 apply them
+const ACTIONS_MAX: u32 = 9; // listed: 1-9 apply them
 
 /// Where a request came from: the tab told how it went
 #[derive(Clone)]
@@ -53,7 +53,7 @@ impl Job {
     }
 
     /// Tell text to the tab while it is open
-    fn say(&self, text: &CStr) {
+    fn say(&self, text: &str) {
         if let (Some(message), Some(tab)) = (self.message, self.open_tab()) {
             message(&tab, text);
         }
@@ -68,7 +68,7 @@ impl Job {
 
 /// The indentation of a text: tabs when a line of its start is indented
 /// with one, else spaces (4); and the width
-pub fn code_actions_indent_spaces(buffer: Option<&gtk4::TextBuffer>) -> (bool, c_int) {
+pub fn code_actions_indent_spaces(buffer: Option<&gtk4::TextBuffer>) -> (bool, i32) {
     let mut spaces = true;
     if let Some(buffer) = buffer {
         for l in 0..buffer.line_count().min(400) {
@@ -108,7 +108,7 @@ fn on_formatted(j: Job, answered: bool, edits: Option<&[LspTextEdit]>, utf8: boo
             view.scroll_mark_onscreen(&buf.get_insert());
         }
         let text = printf(&ntr("Formatted: %u change", "Formatted: %u changes", n as u64), &[Arg::U(n)]);
-        j.say(&cstring(&text));
+        j.say(&crate::glib::lossy(&text));
     }
 }
 
@@ -119,11 +119,11 @@ pub fn code_actions_format(app: App, tab: &Tab, whole: bool, message: CodeNavMes
     let Some((buffer, _, _)) = j.widgets() else { return };
     let bounds = if !whole { buffer.selection_bounds() } else { None };
     let selection = bounds.is_some();
-    let range = selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT_RANGE);
+    let range = selection && code_intel_supports(app, tab, IntelFeature::FormatRange);
     let cannot = || tr("Formatting requires a running language server that formats this file");
-    if !range && !code_intel_supports(app, tab, CODE_INTEL_FORMAT) {
+    if !range && !code_intel_supports(app, tab, IntelFeature::Format) {
         if let Some(message) = message {
-            let text = if selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT) {
+            let text = if selection && code_intel_supports(app, tab, IntelFeature::Format) {
                 tr("The language server formats whole files only")
             } else {
                 cannot()
@@ -165,32 +165,32 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
     if !from.alive() {
         return;
     }
-    from.say(&cstring(&printf(&tr("Applied: %s"), &[Arg::S(action.title.as_bytes())])));
+    from.say(&crate::glib::lossy(&printf(&tr("Applied: %s"), &[Arg::S(action.title.as_bytes())])));
     if let Some(edit) = &action.edit {
         let told = from.clone();
-        let done = Box::new(move |_app, _edits, _files, failed: c_uint| {
+        let done = Box::new(move |_app, _edits, _files, failed: u32| {
             if failed > 0 {
                 let format = ntr("%u file could not be changed", "%u files could not be changed", failed as u64);
-                told.say(&cstring(&printf(&format, &[Arg::U(failed)])));
+                told.say(&crate::glib::lossy(&printf(&format, &[Arg::U(failed)])));
             }
         });
         code_edits_apply(from.app, edit, utf8, Some(done));
     }
     if let Some(command) = &action.command {
-        let arguments = action.arguments.as_ref().map(|a| a.to_bytes());
-        if !from.tab.upgrade().is_some_and(|t| code_intel_execute_command(from.app, &t, command.to_bytes(), arguments))
+        let arguments = action.arguments.as_ref().map(|a| a.as_bytes());
+        if !from.tab.upgrade().is_some_and(|t| code_intel_execute_command(from.app, &t, command.as_bytes(), arguments))
         {
             from.say(&tr("The language server does not run the commands of its actions"));
         }
     }
 }
 
-fn choose(m: &Menu, index: c_uint) {
+fn choose(m: &Menu, index: u32) {
     let Some(a) = m.actions.get(index as usize) else { return };
     let j = m.job.clone();
     if let Some(disabled) = &a.disabled {
         let text = if !disabled.is_empty() {
-            cstring(&printf(&tr("Not available: %s"), &[Arg::S(disabled.as_bytes())]))
+            crate::glib::lossy(&printf(&tr("Not available: %s"), &[Arg::S(disabled.as_bytes())]))
         } else {
             tr("This action is not available here")
         };
@@ -220,7 +220,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c"popover.code-actions label.code-action-key { color: @fg_subtle; font-family: @font_code; }popover.code-actions label.code-action-kind { color: @fg_subtle; }popover.code-actions button.code-action-preferred label.code-action-title { font-weight: bold; }");
+    theme_add_css_str("popover.code-actions label.code-action-key { color: @fg_subtle; font-family: @font_code; }popover.code-actions label.code-action-kind { color: @fg_subtle; }popover.code-actions button.code-action-preferred label.code-action-title { font-weight: bold; }");
 }
 
 /// The rectangle of the cursor of the view in container
@@ -229,7 +229,7 @@ fn cursor_rect(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, container: &gtk
     let r = view.iter_location(&it);
     let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
     let p = view.compute_point(container, &gtk4::graphene::Point::new(wx as f32, wy as f32))?;
-    Some(gdk::Rectangle::new(p.x() as c_int, p.y() as c_int, r.width().max(1), r.height().max(1)))
+    Some(gdk::Rectangle::new(p.x() as i32, p.y() as i32, r.width().max(1), r.height().max(1)))
 }
 
 fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
@@ -257,7 +257,7 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
         let key = gtk4::Label::new(Some(&(i + 1).to_string()));
         key.add_css_class("code-action-key");
         row.append(&key);
-        let title = gtk4::Label::new(Some(&a.title.to_string_lossy()));
+        let title = gtk4::Label::new(Some(a.title.as_str()));
         title.set_xalign(0.0);
         title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         title.set_max_width_chars(70);
@@ -265,7 +265,7 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
         title.add_css_class("code-action-title");
         row.append(&title);
         if let Some(kind) = a.kind.as_ref().filter(|k| !k.is_empty()) {
-            let kind = gtk4::Label::new(Some(&kind.to_string_lossy()));
+            let kind = gtk4::Label::new(Some(kind.as_str()));
             kind.add_css_class("code-action-kind");
             row.append(&kind);
         }
@@ -273,13 +273,13 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
         if let Some(disabled) = &a.disabled {
             btn.add_css_class("dim-label");
             if !disabled.is_empty() {
-                btn.set_tooltip_text(Some(&disabled.to_string_lossy()));
+                btn.set_tooltip_text(Some(disabled.as_str()));
             }
         }
         btn.connect_clicked(glib::clone!(
             #[strong]
             m,
-            move |_| choose(&m, i as c_uint)
+            move |_| choose(&m, i as u32)
         ));
         bx.append(&btn);
     }
@@ -332,7 +332,7 @@ pub fn code_actions_show(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     let job = Job { app, tab: Rc::downgrade(tab), message, range: false };
     let Some((buf, Some(_), Some(_))) = job.widgets() else { return };
     let cannot = || tr("Code actions require a running language server");
-    if !code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) {
+    if !code_intel_supports(app, tab, IntelFeature::CodeActions) {
         if let Some(message) = message {
             message(tab, &cannot());
         }

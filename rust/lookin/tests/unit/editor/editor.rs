@@ -24,17 +24,14 @@ use crate::support::{fake_lsp, set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use gtk4::{Button, Entry, Label, Notebook, Orientation, Paned, TextBuffer, Widget, Window, WrapMode};
-use lookin::core::app_events::{
-    app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LATEX_SAVED,
-    APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_slots::Slot;
-use lookin::core::app_types::{App, EditorMode, Tab};
+use lookin::core::app_types::{App, Tab};
+use lookin::core::file_types::FileKind;
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::*;
-use lookin::editor::editor_defs::{
-    EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT,
-    EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP,
-};
+use lookin::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use lookin::editor::editor_save::editor_save_all;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
 use lookin::latex::latex_build::latex_build_exists;
@@ -42,7 +39,6 @@ use lookin::preview::preview_state::{self, *};
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use lookin::widgets::diff_gutter;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -68,7 +64,6 @@ pub const SUITE: Suite = Suite {
 
 // AppEvent (core/app_events.rs)
 // FileKind (core/file_types.rs)
-use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_TEXT};
 
 thread_local! {
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -135,9 +130,9 @@ fn on_stale(app: App) {
             "[preview {} {} raw {} zoom {:.1}{}]",
             base,
             string(preview_state::name(app)).as_deref().unwrap_or("(null)"),
-            preview_state_raw(app),
+            preview_state_raw(app) as u8,
             preview_state_zoom(app),
-            if preview_state_from_editor(app) != 0 { " from editor" } else { "" }
+            if preview_state_from_editor(app) { " from editor" } else { "" }
         ));
         SEEN_PATH.with(|s| *s.borrow_mut() = path);
     }
@@ -209,18 +204,18 @@ fn read(path: &str) -> String {
     std::fs::read_to_string(path).expect("read")
 }
 
-fn shows(app: App, path: Option<&str>, kind: c_int) {
+fn shows(app: App, path: Option<&str>, kind: FileKind) {
     let name = path.map(base_of);
     preview_state::set_file(app, path.map(str::as_bytes), name.as_deref().map(str::as_bytes));
     preview_state::set_detected(app, kind, None, None);
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     preview_state_set_zoom(app, 3.0);
     SEEN_PATH.with(|s| *s.borrow_mut() = path.map(str::to_string));
 }
 
 /// The widget of a slot of the app or of a tab
-fn slot(s: &Slot<Widget>) -> Widget {
-    s.get().expect("a widget")
+fn slot<W: IsA<Widget>>(s: &Slot<W>) -> Widget {
+    s.widget().expect("a widget")
 }
 
 /// The notebook of a tab
@@ -251,8 +246,8 @@ fn world_new() -> App {
     THE_APP.set(Some(app));
     app.num_workspaces.set(1);
     app.current_ws.set(0);
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-    app.settings_update(|s| s.update_preview = 1);
+    app.default_editor_mode.set(EditorMode::Notepad);
+    app.settings_update(|s| s.update_preview = true);
     let text = text_view(app);
     let nb = new_notebook(app);
     label_page(&nb, "preview", "Preview");
@@ -273,14 +268,14 @@ fn world_new() -> App {
     app.window.set(Some(&win));
     THE_WIN.set(Some(win));
     nb.connect_switch_page(move |nb, _, n| on_editor_switch_page_changed(app, nb, n));
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_latex_saved));
-    app.settings_update(|s| s.latex_on_save = 1);
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+    app_events_subscribe(app, AppEvent::LatexSaved, Some(on_latex_saved));
+    app.settings_update(|s| s.latex_on_save = true);
     THE_DIR.with(|d| *d.borrow_mut() = tmp_dir("test_editor-XXXXXX"));
     preview_state_free(app);
     SEEN_PATH.with(|s| *s.borrow_mut() = None);
@@ -295,7 +290,7 @@ fn world_free() {
     editor_watch_free(app);
     editor_set_open_hook(None);
     let tabs = app.editors.borrow().clone();
-    editor_free_tabs(app, tabs, 1);
+    editor_free_tabs(app, tabs, true);
     app.editors.borrow_mut().clear();
     app.workspaces[0].editors.borrow_mut().clear();
     if let Some(win) = THE_WIN.take() {
@@ -336,8 +331,8 @@ fn assert_text(b: &TextBuffer, expected: &str) {
     assert_eq!(text_of(b), expected);
 }
 
-fn page_of(nb: &Notebook, t: &Tab) -> c_int {
-    nb.page_num(&slot(&t.container)).map_or(-1, |n| n as c_int)
+fn page_of(nb: &Notebook, t: &Tab) -> i32 {
+    nb.page_num(&slot(&t.container)).map_or(-1, |n| n as i32)
 }
 
 fn set_text(b: &TextBuffer, text: &str) {
@@ -357,7 +352,7 @@ fn open_dedicated(app: App, name: &str, full: Option<&str>, keep: Option<&Entry>
     lookin::editor::editor::open_dedicated(app, Some(name.as_bytes()), full.map(str::as_bytes), keep)
 }
 
-fn open_at_path(app: App, path: &str, line: c_int, index: c_int) -> Option<Tab> {
+fn open_at_path(app: App, path: &str, line: i32, index: i32) -> Option<Tab> {
     editor_goto(app, path.as_bytes(), line, index)
 }
 
@@ -365,11 +360,11 @@ fn last_tab(app: App) -> Tab {
     list_tabs(&app.editors).last().unwrap().clone()
 }
 
-fn cur_page(nb: &Notebook) -> c_int {
-    nb.current_page().map_or(-1, |n| n as c_int)
+fn cur_page(nb: &Notebook) -> i32 {
+    nb.current_page().map_or(-1, |n| n as i32)
 }
 
-fn set_page(nb: &Notebook, i: c_int) {
+fn set_page(nb: &Notebook, i: i32) {
     nb.set_current_page(Some(i as u32));
 }
 
@@ -400,11 +395,11 @@ fn open() {
     assert_eq!(text(&t.path).as_deref(), Some(a.as_str()));
     assert!(nb_of(&t) == notebook(app));
     assert_text(&buffer(&t), "one\ntwo"); // the final break kept apart
-    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
-    assert_eq!(t.line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
+    assert_eq!(t.final_break.get(), Some("\n"));
+    assert_eq!(t.line_ending.get(), Some("Unix (LF)"));
     assert!(!modified(&buffer(&t)));
     assert!(!t.is_buffer.get());
-    assert_eq!(t.mode.get(), EDITOR_MODE_NOTEPAD);
+    assert_eq!(t.mode.get(), EditorMode::Notepad);
     assert_eq!(page_of(&notebook(app), &t), 1);
     assert_eq!(cur_page(&notebook(app)), 1);
     assert!(is_tab(app.last_focused(), &t));
@@ -425,14 +420,14 @@ fn open() {
     // CRLF, no final break; an Org file in Org mode
     open_file(app, "dos.txt", &dos);
     let d = find_tab(app, &dos).expect("a tab");
-    assert_eq!(d.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-    assert_eq!(d.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
+    assert_eq!(d.line_ending.get(), Some("Windows (CRLF)"));
+    assert_eq!(d.final_break.get(), Some(""));
     assert_eq!(page_of(&notebook(app), &d), 2);
-    app.default_editor_mode.set(EDITOR_MODE_VIM);
+    app.default_editor_mode.set(EditorMode::Vim);
     open_file(app, "plan.org", &org);
     let o = find_tab(app, &org).expect("a tab");
-    assert_eq!(o.mode.get(), EDITOR_MODE_ORGMODE);
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    assert_eq!(o.mode.get(), EditorMode::Orgmode);
+    app.default_editor_mode.set(EditorMode::Notepad);
     // find_tab: any spelling of the path; none
     let odd = format!("{}/./sub/../a.txt", dir().to_string_lossy());
     assert!(is_tab(find_tab(app, &odd), &t));
@@ -466,15 +461,15 @@ fn open() {
     // The preview's kind when it shows the file: an image kind previews a
     // text file, a text kind opens
     let txt = file_in("shown.txt", Some("text\n"));
-    shows(app, Some(&txt), FILE_KIND_IMAGE);
+    shows(app, Some(&txt), FileKind::Image);
     set_page(&notebook(app), 1);
     open_file(app, "shown.txt", &txt);
     assert!(find_tab(app, &txt).is_none());
     assert_eq!(cur_page(&notebook(app)), 0);
-    preview_state::set_detected(app, FILE_KIND_TEXT, None, None);
+    preview_state::set_detected(app, FileKind::Text, None, None);
     open_file(app, "shown.txt", &txt);
     assert!(find_tab(app, &txt).is_some());
-    shows(app, None, FILE_KIND_TEXT);
+    shows(app, None, FileKind::Text);
     // A binary file: refused (a notice); another encoding: converted
     let bin = path_in("data.bin");
     write_bytes(&bin, b"\x00\x01\x02\xff\x00");
@@ -497,7 +492,7 @@ fn open() {
     let c = file_in("c.txt", Some("c"));
     open_file(app, "c.txt", &c);
     assert!(find_tab(app, &c).is_none());
-    app.notebook.set(Some(nb.upcast_ref()));
+    app.notebook.set(Some(&nb));
     // Just the limit: opened
     let mut full = String::new();
     while full.len() < 2 * 1024 * 1024 {
@@ -573,21 +568,21 @@ fn hook_and_dedicated() {
     assert!(nb_of(&tb) == notebook(app));
     assert!(events_now().starts_with("[layout]"));
     assert!(events_now().contains("[rebuilt]"));
-    editor_set_dedicated(app, 1);
+    editor_set_dedicated(app, true);
     assert!(nb_of(&ta) != notebook(app));
     assert!(nb_of(&tb) == nb_of(&ta));
     // the tab in front kept in front (each move makes the moved one current)
     set_page(&nb_of(&ta), page_of(&nb_of(&ta), &ta));
     view(&ta).grab_focus();
     app.set_last_focused(Some(&ta));
-    editor_set_dedicated(app, 0);
+    editor_set_dedicated(app, false);
     assert!(nb_of(&ta) == notebook(app));
     assert_eq!(cur_page(&notebook(app)), page_of(&notebook(app), &ta));
     assert!(is_tab(app.last_focused(), &ta));
     let nb = notebook(app);
     app.notebook.clear();
-    editor_set_dedicated(app, 1); // no preview notebook: nothing
-    app.notebook.set(Some(nb.upcast_ref()));
+    editor_set_dedicated(app, true); // no preview notebook: nothing
+    app.notebook.set(Some(&nb));
     assert!(nb_of(&ta) == notebook(app));
     world_free();
 }
@@ -598,18 +593,18 @@ fn buffers() {
     }
     let app = world_new();
     // Untitled: the first free number, an extension; no notebook: none
-    let u1 = untitled(app, Some(&notebook(app)), EDITOR_MODE_EMACS).expect("a tab");
+    let u1 = untitled(app, Some(&notebook(app)), EditorMode::Emacs).expect("a tab");
     assert_eq!(text(&u1.name).as_deref(), Some("Untitled-1"));
     assert!(!u1.path.is_set());
-    assert_eq!(u1.mode.get(), EDITOR_MODE_EMACS);
-    assert_eq!(u1.line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
-    assert_eq!(u1.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+    assert_eq!(u1.mode.get(), EditorMode::Emacs);
+    assert_eq!(u1.line_ending.get(), Some("Unix (LF)"));
+    assert_eq!(u1.final_break.get(), Some("\n"));
     assert!(!u1.is_buffer.get());
-    let u2 = open_untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD, Some(b".md")).expect("a tab");
+    let u2 = open_untitled(app, Some(&notebook(app)), EditorMode::Notepad, Some(b".md")).expect("a tab");
     assert_eq!(text(&u2.name).as_deref(), Some("Untitled-1.md"));
-    let u3 = untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD).expect("a tab");
+    let u3 = untitled(app, Some(&notebook(app)), EditorMode::Notepad).expect("a tab");
     assert_eq!(text(&u3.name).as_deref(), Some("Untitled-2"));
-    assert!(untitled(app, None, EDITOR_MODE_NOTEPAD).is_none());
+    assert!(untitled(app, None, EditorMode::Notepad).is_none());
     assert_eq!(page_of(&notebook(app), &u3), 3);
     assert!(is_tab(app.last_focused(), &u3));
     // In a notebook of its own; the dedicated panel hidden: shown
@@ -617,7 +612,7 @@ fn buffers() {
     viewer_box(app).append(&own);
     app.editor_dedicated.set(true);
     events_clear();
-    let u4 = untitled(app, Some(&own), EDITOR_MODE_NOTEPAD).expect("a tab");
+    let u4 = untitled(app, Some(&own), EditorMode::Notepad).expect("a tab");
     assert!(is_tab(app.last_focused(), &u4));
     assert!(visible(slot(&app.editor_box)));
     assert!(events_now().contains("[rebuilt]"));
@@ -625,18 +620,18 @@ fn buffers() {
     slot(&app.editor_box).set_visible(false);
     app.set_last_focused(Some(&u3));
     // A named buffer: once; its mode
-    let s = open_buffer(app, b"*scratch*", EDITOR_MODE_EMACS).expect("a tab");
+    let s = open_buffer(app, b"*scratch*", EditorMode::Emacs).expect("a tab");
     assert!(s.is_buffer.get());
     assert!(!s.path.is_set());
-    assert_eq!(s.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(s.mode.get(), EditorMode::Emacs);
     set_page(&notebook(app), 0);
-    assert!(is_tab(open_buffer(app, b"*scratch*", EDITOR_MODE_VIM), &s));
+    assert!(is_tab(open_buffer(app, b"*scratch*", EditorMode::Vim), &s));
     assert_eq!(cur_page(&notebook(app)), page_of(&notebook(app), &s));
     let nb = notebook(app);
     app.notebook.clear();
     app.set_last_focused(None);
-    assert!(open_buffer(app, b"*other*", EDITOR_MODE_EMACS).is_none());
-    app.notebook.set(Some(nb.upcast_ref()));
+    assert!(open_buffer(app, b"*other*", EditorMode::Emacs).is_none());
+    app.notebook.set(Some(&nb));
     // A note: saved as it changes
     let cfg_dir = lookin::core::app_paths::app_notes_path().to_string_lossy().into_owned();
     let cfg = format!("{cfg_dir}/test_editor-notes.txt");
@@ -690,7 +685,7 @@ fn buffers() {
     app.editor_dedicated.set(true);
     app.workspaces[0].editor_dedicated.set(false);
     slot(&app.editor_box).set_visible(false);
-    assert!(open_buffer(app, b"*new*", EDITOR_MODE_EMACS).is_some());
+    assert!(open_buffer(app, b"*new*", EditorMode::Emacs).is_some());
     assert!(visible(slot(&app.editor_box)));
     assert!(app.workspaces[0].editor_dedicated.get());
     app.editor_dedicated.set(false);
@@ -858,7 +853,7 @@ fn current_and_switch() {
     assert!(is_tab(editor_current_tab(app), &tb));
     // switch-page: the workspace's page, the tab last focused, the status
     // refreshed once
-    editor_set_dedicated(app, 0);
+    editor_set_dedicated(app, false);
     set_page(&notebook(app), 0);
     spin(20);
     app.set_last_focused(None);
@@ -878,7 +873,7 @@ fn current_and_switch() {
     set_page(&notebook(app), page_of(&notebook(app), &ta));
     // Back to the preview showing a modified tab's file: not written, the
     // preview made stale; a note: written; paused: not stale
-    shows(app, Some(&a), FILE_KIND_TEXT);
+    shows(app, Some(&a), FileKind::Text);
     set_text(&buffer(&ta), "edited");
     events_clear();
     set_page(&notebook(app), 0);
@@ -960,7 +955,7 @@ fn close() {
     assert_eq!(read(&c), "kept\n");
     // The current tab; the preview's file closed: the preview stale
     open_file(app, "b.txt", &b);
-    shows(app, Some(&b), FILE_KIND_TEXT);
+    shows(app, Some(&b), FileKind::Text);
     app.file_dirty.set(true);
     events_clear();
     editor_close_current(app);
@@ -1015,7 +1010,7 @@ fn workspace() {
     // Freed: the window's pages gone, the last focused forgotten
     app.set_last_focused(Some(&ta));
     let editors = app.editors.borrow().clone();
-    editor_free_tabs(app, editors, 1);
+    editor_free_tabs(app, editors, true);
     app.editors.borrow_mut().clear();
     app.workspaces[0].editors.borrow_mut().clear();
     assert!(app.last_focused().is_none());
@@ -1033,16 +1028,16 @@ fn save() {
     let a = file_in("a.md", Some("old\r\nline\r\n"));
     let tex = file_in("doc.tex", Some("x\n"));
     let c = file_in("code.c", Some("int x;\n"));
-    assert_eq!(editor_save_current(app), 0); // no tab
+    assert!(!editor_save_current(app)); // no tab
     open_file(app, "a.md", &a);
     spin(30); // (the status refreshed after the switch)
     let t = find_tab(app, &a).expect("a tab");
     set_text(&buffer(&t), "new\nlines");
-    shows(app, None, FILE_KIND_TEXT); // (the preview elsewhere)
+    shows(app, None, FileKind::Text); // (the preview elsewhere)
     events_clear();
     // Written with the file's final break; the preview of
     // a renderable file updated
-    assert_ne!(editor_save_current(app), 0);
+    assert!(editor_save_current(app));
     assert_eq!(read(&a), "new\nlines\r\n"); // the lines as they are, the final break kept
     assert!(!modified(&buffer(&t)));
     events_are("[files][preview a.md a.md raw 0 zoom 1.0 from editor][stale][status]");
@@ -1057,13 +1052,13 @@ fn save() {
     view(&t).grab_focus();
     events_are("[status]"); // (the status follows the focus)
     slot(&app.text_view).grab_focus();
-    shows(app, Some(&tex), FILE_KIND_TEXT);
+    shows(app, Some(&tex), FileKind::Text);
     view(&t).grab_focus();
     events_are("[preview a.md a.md raw 0 zoom 1.0 from editor][stale][status][status]");
     // Paused: no preview
     editor_set_preview_paused(app, &t, true);
     assert!(editor_preview_paused(app, Some(a.as_bytes())));
-    assert_ne!(editor_save_current(app), 0);
+    assert!(editor_save_current(app));
     events_are("[files]");
     events_clear();
     editor_set_preview_paused(app, &t, false); // what was saved meanwhile shown
@@ -1075,7 +1070,7 @@ fn save() {
     set_text(&buffer(&t), "mine");
     ANSWER.set(0);
     events_clear();
-    assert_eq!(editor_save_current(app), 0);
+    assert!(!editor_save_current(app));
     // (the watch may ask again as it sees the change)
     assert!(events_now().starts_with("[asked File Changed on Disk]"));
     events_clear();
@@ -1089,17 +1084,17 @@ fn save() {
     assert!(latex_build_exists(app)); // its PDF looked for
     spin(30); // (the status refreshed after the switch)
     events_clear();
-    assert_ne!(editor_save_current(app), 0);
+    assert!(editor_save_current(app));
     events_are("[files][latex saved doc.tex]");
-    assert_ne!(editor_tab_updates_preview(&find_tab(app, &tex).expect("a tab")), 0);
+    assert!(editor_tab_updates_preview(&find_tab(app, &tex).expect("a tab")));
     // Code: no preview update
     open_file(app, "code.c", &c);
     spin(30); // (the status refreshed after the switch)
     let tc = find_tab(app, &c).expect("a tab");
-    assert_eq!(editor_tab_updates_preview(&tc), 0);
-    assert_ne!(editor_tab_updates_preview(&t), 0);
+    assert!(!editor_tab_updates_preview(&tc));
+    assert!(editor_tab_updates_preview(&t));
     events_clear();
-    assert_ne!(editor_save_current(app), 0);
+    assert!(editor_save_current(app));
     events_are("[files]"); // (not a .tex file: nothing compiled)
                            // Cannot write: a notice
     let gone = dir().join("no").join("where.c").to_string_lossy().into_owned();
@@ -1124,23 +1119,23 @@ fn save() {
     editor_close_tab(app, &ta);
     events_clear();
     // No path: nothing
-    let u = untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD).expect("a tab");
+    let u = untitled(app, Some(&notebook(app)), EditorMode::Notepad).expect("a tab");
     spin(30);
     app.set_last_focused(Some(&u));
-    assert_eq!(editor_save_current(app), 0);
-    assert_eq!(editor_tab_updates_preview(&u), 0);
+    assert!(!editor_save_current(app));
+    assert!(!editor_tab_updates_preview(&u));
     u.is_buffer.set(true);
     u.path.set(Some(a.as_bytes()));
     let uname = u.name.take();
     u.name.set(Some(b"buffer.md"));
-    assert_eq!(editor_tab_updates_preview(&u), 0); // a buffer
+    assert!(!editor_tab_updates_preview(&u)); // a buffer
     u.name.set(uname.as_deref());
     u.path.clear();
     u.is_buffer.set(false);
     // Paused for every tab; for one file's views
-    editor_set_all_preview_paused(app, 1);
+    editor_set_all_preview_paused(app, true);
     assert!(tc.preview_paused.get() && t.preview_paused.get() && u.preview_paused.get());
-    editor_set_all_preview_paused(app, 0);
+    editor_set_all_preview_paused(app, false);
     assert!(!(tc.preview_paused.get() || t.preview_paused.get()));
     let tv2 = add_view(app, &t, &notebook(app)).expect("a tab");
     editor_set_preview_paused(app, &tv2, true);
@@ -1167,10 +1162,10 @@ fn modes_and_language() {
     let a = file_in("a.c", Some("int x;\n"));
     open_file(app, "a.c", &a);
     let t = find_tab(app, &a).expect("a tab");
-    editor_set_tab_mode(app, &t, EDITOR_MODE_EMACS);
-    assert_eq!(t.mode.get(), EDITOR_MODE_EMACS);
-    editor_set_tab_mode(app, &t, EDITOR_MODE_VIM);
-    assert_eq!(t.mode.get(), EDITOR_MODE_VIM);
+    editor_set_tab_mode(app, &t, EditorMode::Emacs);
+    assert_eq!(t.mode.get(), EditorMode::Emacs);
+    editor_set_tab_mode(app, &t, EditorMode::Vim);
+    assert_eq!(t.mode.get(), EditorMode::Vim);
     #[cfg(have_gsv)]
     {
         use crate::support::gui::prop;

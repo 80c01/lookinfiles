@@ -67,8 +67,8 @@ fn fixture_init() -> Fixture {
     let stack = gtk4::Stack::new();
     let view = gtk4::TextView::new();
     stack.add_named(&view, Some("text"));
-    app.preview_stack.set(Some(stack.upcast_ref()));
-    app.text_view.set(Some(view.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(&keep(view.buffer())));
     audio_preview_init(app);
     let win = window(&stack);
@@ -209,7 +209,7 @@ fn raw() {
     let f = fixture_init();
     let song = path_of("song.mp3");
     render(f.app, "song.mp3", &song);
-    preview_state_set_raw(f.app, 1);
+    preview_state_set_raw(f.app, true);
     render(f.app, "Song.MP3", &song);
     // The player stopped, the text page shown
     assert!(media_file(&f).is_none());
@@ -261,7 +261,7 @@ fn raw() {
     assert!(text.ends_with("[ Cannot open file for reading ]\n"));
     assert!(text.contains("\nSize:         0 bytes (0 bytes)\n"));
     // Back to the player
-    preview_state_set_raw(f.app, 0);
+    preview_state_set_raw(f.app, false);
     render(f.app, "song.mp3", &song);
     assert_eq!(stack_page(&f).as_deref(), Some("audio"));
     assert!(media_file(&f).is_some());

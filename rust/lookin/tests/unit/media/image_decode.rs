@@ -13,7 +13,6 @@ use gtk4::gdk_pixbuf::Pixbuf;
 use gtk4::prelude::*;
 use lookin::media::image_decode::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -42,8 +41,8 @@ fn fini() {
 #[derive(Default)]
 struct State {
     got: Option<ImageDecoded>,
-    answered: c_int,
-    destroyed: c_int,
+    answered: i32,
+    destroyed: i32,
 }
 
 struct Request(Rc<RefCell<State>>);
@@ -57,7 +56,7 @@ impl Request {
         std::cell::Ref::map(self.0.borrow(), |s| s.got.as_ref().expect("an answer"))
     }
 
-    fn answered(&self) -> c_int {
+    fn answered(&self) -> i32 {
         self.0.borrow().answered
     }
 
@@ -86,7 +85,7 @@ fn wait_for(rq: &Request) {
     assert_eq!(destroyed(), 1);
 }
 
-fn size(raw: bool, zoom: f64, box_w: c_int, box_h: c_int) -> ImageDecodeSize {
+fn size(raw: bool, zoom: f64, box_w: i32, box_h: i32) -> ImageDecodeSize {
     ImageDecodeSize { render_raw: raw, zoom, box_w, box_h }
 }
 
@@ -120,7 +119,7 @@ fn write_file(name: &str, data: &[u8]) -> PathBuf {
 }
 
 /// w x h, left half red, right half blue
-fn halves(w: c_int, h: c_int) -> Pixbuf {
+fn halves(w: i32, h: i32) -> Pixbuf {
     let pix = pixbuf(w, h, false, 0xff0000ff);
     pixbuf(w - w / 2, h, false, 0x0000ffff).copy_area(0, 0, w - w / 2, h, &pix, w / 2, 0);
     pix
@@ -179,7 +178,7 @@ fn color_at(t: &gtk4::gdk::Texture, x: usize, y: usize) -> char {
     }
 }
 
-fn tex_w(t: &gtk4::gdk::Texture) -> c_int {
+fn tex_w(t: &gtk4::gdk::Texture) -> i32 {
     t.width()
 }
 

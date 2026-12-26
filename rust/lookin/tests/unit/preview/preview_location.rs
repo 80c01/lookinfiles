@@ -1,6 +1,6 @@
 //! Unit tests of preview_location (rust/lookin/src/preview/preview_location.rs):
 //! the path at the cursor of a data preview followed as the cursor moves
-//! (APP_EVENT_PREVIEW_LOCATION once per change), only for the file shown,
+//! (AppEvent::PreviewLocation once per change), only for the file shown,
 //! copied by y (not with a modifier) with a notice, the view's buffer
 //! switched, freed. Needs a display: skipped without one.
 
@@ -11,13 +11,13 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_PREVIEW_LOCATION};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::*;
 use lookin::preview::preview_state::{preview_state_free, set_file as state_set_file};
 use std::cell::Cell;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite =
     Suite { name: "preview_location", display: true, cases: &[("follow", follow)], init: Some(init), ..Suite::BASE };
@@ -46,8 +46,8 @@ fn current(app: App) -> Option<String> {
     preview_location_current(app).map(|p| String::from_utf8(p).unwrap())
 }
 
-fn key(app: App, keyval: c_uint, state: c_uint) -> bool {
-    preview_location_key(app, keyval, state) != 0
+fn key(app: App, keyval: u32, state: u32) -> bool {
+    preview_location_key(app, keyval, state)
 }
 
 fn set_file(app: App, path: &str, name: &str) {
@@ -67,7 +67,7 @@ fn follow() {
         return;
     }
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
+    app_events_subscribe(app, AppEvent::PreviewLocation, Some(on_location));
     EVENTS.set(0);
     let view = text_view(app);
     let first = view.buffer();
@@ -76,8 +76,8 @@ fn follow() {
 
     // Nothing shown yet
     assert!(current(app).is_none());
-    assert_eq!(preview_location_copy(app), 0);
-    assert!(!key(app, gd::GDK_KEY_y as c_uint, 0));
+    assert!(!preview_location_copy(app));
+    assert!(!key(app, gd::GDK_KEY_y as u32, 0));
 
     let mut doc = PreviewDoc::new();
     add_path(&mut doc, 0, "$");
@@ -103,18 +103,18 @@ fn follow() {
     assert_eq!(current(app).as_deref(), Some("$.a"));
 
     // Copied by y only, without modifiers
-    assert!(!key(app, gd::GDK_KEY_y as c_uint, gd::GDK_CONTROL_MASK));
-    assert!(!key(app, gd::GDK_KEY_y as c_uint, gd::GDK_SHIFT_MASK));
-    assert!(!key(app, gd::GDK_KEY_y as c_uint, gd::GDK_ALT_MASK));
-    assert!(!key(app, gd::GDK_KEY_x as c_uint, 0));
-    assert!(key(app, gd::GDK_KEY_y as c_uint, 0));
+    assert!(!key(app, gd::GDK_KEY_y as u32, gd::GDK_CONTROL_MASK));
+    assert!(!key(app, gd::GDK_KEY_y as u32, gd::GDK_SHIFT_MASK));
+    assert!(!key(app, gd::GDK_KEY_y as u32, gd::GDK_ALT_MASK));
+    assert!(!key(app, gd::GDK_KEY_x as u32, 0));
+    assert!(key(app, gd::GDK_KEY_y as u32, 0));
     assert_eq!(clipboard_text(&view).as_deref(), Some("$.a"));
     assert_eq!(notice(app).as_deref(), Some("Copied $.a"));
 
     // Another file previewed: none
     set_file(app, "/x/other.json", "other.json");
     assert!(current(app).is_none());
-    assert_eq!(preview_location_copy(app), 0);
+    assert!(!preview_location_copy(app));
     set_file(app, "/x/data.json", "data.json");
     assert_eq!(current(app).as_deref(), Some("$.a"));
 

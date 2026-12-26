@@ -8,13 +8,12 @@
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::{DocWriter, TableView};
-use std::ffi::{c_uint, CStr};
 
 /// The header of an SQLite file
 pub struct SqliteHeader {
-    pub page_size: c_uint,
+    pub page_size: u32,
     pub page_count: u64,
-    pub encoding: &'static CStr,
+    pub encoding: &'static str,
     pub user_version: u32,
     pub application_id: u32,
     pub sqlite_version: u32,
@@ -30,11 +29,11 @@ pub fn sqlite_view_read_header(head: &[u8]) -> Option<SqliteHeader> {
     if head.len() < 100 || &head[..16] != b"SQLite format 3\0" {
         return None;
     }
-    let page = ((head[16] as c_uint) << 8) | head[17] as c_uint;
-    let encoding: &CStr = match be32(&head[56..]) {
-        2 => c"UTF-16le",
-        3 => c"UTF-16be",
-        _ => c"UTF-8",
+    let page = ((head[16] as u32) << 8) | head[17] as u32;
+    let encoding: &str = match be32(&head[56..]) {
+        2 => "UTF-16le",
+        3 => "UTF-16be",
+        _ => "UTF-8",
     };
     Some(SqliteHeader {
         page_size: if page == 1 { 65536 } else { page },
@@ -47,7 +46,7 @@ pub fn sqlite_view_read_header(head: &[u8]) -> Option<SqliteHeader> {
     })
 }
 
-fn field(doc: &mut DocWriter, label: std::ffi::CString, value: &[u8]) {
+fn field(doc: &mut DocWriter, label: String, value: &[u8]) {
     doc.field(label.as_bytes(), value);
 }
 
@@ -57,7 +56,7 @@ fn append_header(doc: &mut DocWriter, h: &SqliteHeader) {
         &[glib::Arg::S(h.page_count.to_string().as_bytes()), glib::Arg::U(h.page_size)],
     );
     field(doc, tr("Pages"), &pages);
-    field(doc, tr("Encoding"), h.encoding.to_bytes());
+    field(doc, tr("Encoding"), h.encoding.as_bytes());
     let journal: &[u8] = if h.wal { b"write-ahead log (WAL)" } else { b"rollback journal" };
     field(doc, tr("Journal"), journal);
     if h.sqlite_version > 0 {
@@ -79,19 +78,20 @@ pub use sqlite::real_text as sqlite_real_text;
 /// The SQLite library (rusqlite), behind the small interface the preview uses
 #[cfg(have_sqlite)]
 mod sqlite {
+    use crate::core::parse_error::ParseError;
     use gtk4::gio;
     use gtk4::prelude::CancellableExt;
     use rusqlite::types::ValueRef;
     use rusqlite::{Connection, OpenFlags};
-    use std::ffi::{c_int, CStr};
+
     use std::sync::atomic::{AtomicI64, Ordering};
     use std::sync::Arc;
 
-    pub const SQLITE_BLOB: c_int = 4;
-    pub const SQLITE_NULL: c_int = 5;
-    const SQLITE_INTEGER: c_int = 1;
-    const SQLITE_FLOAT: c_int = 2;
-    const SQLITE_TEXT: c_int = 3;
+    pub const SQLITE_BLOB: i32 = 4;
+    pub const SQLITE_NULL: i32 = 5;
+    const SQLITE_INTEGER: i32 = 1;
+    const SQLITE_FLOAT: i32 = 2;
+    const SQLITE_TEXT: i32 = 3;
 
     /// The monotonic clock of GLib, in microseconds
     pub fn monotonic_time() -> i64 {
@@ -99,10 +99,10 @@ mod sqlite {
     }
 
     /// The message of an SQLite error, as sqlite3_errmsg() gives it
-    fn message(e: &rusqlite::Error) -> Vec<u8> {
+    fn message(e: &rusqlite::Error) -> ParseError {
         match e {
-            rusqlite::Error::SqliteFailure(_, Some(m)) => m.clone().into_bytes(),
-            other => other.to_string().into_bytes(),
+            rusqlite::Error::SqliteFailure(_, Some(m)) => m.clone().into(),
+            other => other.to_string().into(),
         }
     }
 
@@ -122,7 +122,7 @@ mod sqlite {
     pub enum Stop {
         /// The deadline passed (or cancelled)
         Late,
-        Error(Vec<u8>),
+        Error(ParseError),
     }
 
     impl Stop {
@@ -142,11 +142,10 @@ mod sqlite {
     impl Db {
         /// Opens a database URI read-only, or says why it cannot (None: no
         /// message); its queries stop too when cancel is cancelled
-        pub fn open(uri: &CStr, cancel: Option<&gio::Cancellable>) -> Result<Db, Option<Vec<u8>>> {
-            let uri = uri.to_str().map_err(|_| None)?;
+        pub fn open(uri: &str, cancel: Option<&gio::Cancellable>) -> Result<Db, Option<ParseError>> {
             let conn = Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI)
                 .map_err(|e| match e {
-                    rusqlite::Error::SqliteFailure(_, Some(m)) => Some(m.into_bytes()),
+                    rusqlite::Error::SqliteFailure(_, Some(m)) => Some(m.into()),
                     _ => None,
                 })?;
             let deadline = Arc::new(AtomicI64::new(0));
@@ -167,19 +166,15 @@ mod sqlite {
         }
 
         /// A statement of SQL (up to a NUL), or the error message
-        pub fn prepare(&self, sql: &[u8]) -> Result<Statement<'_>, Vec<u8>> {
+        pub fn prepare(&self, sql: &[u8]) -> Result<Statement<'_>, ParseError> {
             let sql = String::from_utf8_lossy(crate::glib::until_nul(sql));
             self.conn.prepare(&sql).map(|st| Statement { st }).map_err(|e| message(&e))
         }
     }
 
     impl Statement<'_> {
-        pub fn column_count(&self) -> c_int {
-            self.st.column_count() as c_int
-        }
-
-        pub fn column_name(&self, col: c_int) -> Option<Vec<u8>> {
-            self.st.column_name(col as usize).ok().map(|n| n.as_bytes().to_vec())
+        pub fn column_count(&self) -> i32 {
+            self.st.column_count() as i32
         }
 
         /// Each row in turn, until the last one or an error
@@ -198,7 +193,7 @@ mod sqlite {
         if v.is_infinite() {
             return if v > 0.0 { b"Inf".to_vec() } else { b"-Inf".to_vec() };
         }
-        let s = crate::glib::ascii_format_number(c"%.15g", v);
+        let s = crate::glib::ascii_format_number("%.15g", v);
         let (mantissa, exponent) = match s.iter().position(|&c| c == b'e') {
             Some(e) => s.split_at(e),
             None => (&s[..], &[][..]),
@@ -210,11 +205,11 @@ mod sqlite {
     }
 
     impl Row<'_> {
-        fn value(&self, col: c_int) -> Option<ValueRef<'_>> {
+        fn value(&self, col: i32) -> Option<ValueRef<'_>> {
             self.0.get_ref(col as usize).ok()
         }
 
-        pub fn column_type(&self, col: c_int) -> c_int {
+        pub fn column_type(&self, col: i32) -> i32 {
             match self.value(col) {
                 Some(ValueRef::Integer(_)) => SQLITE_INTEGER,
                 Some(ValueRef::Real(_)) => SQLITE_FLOAT,
@@ -224,17 +219,17 @@ mod sqlite {
             }
         }
 
-        pub fn column_bytes(&self, col: c_int) -> c_int {
+        pub fn column_bytes(&self, col: i32) -> i32 {
             match self.value(col) {
-                Some(ValueRef::Text(b) | ValueRef::Blob(b)) => b.len() as c_int,
-                Some(ValueRef::Integer(i)) => i.to_string().len() as c_int,
-                Some(ValueRef::Real(r)) => real_text(r).len() as c_int,
+                Some(ValueRef::Text(b) | ValueRef::Blob(b)) => b.len() as i32,
+                Some(ValueRef::Integer(i)) => i.to_string().len() as i32,
+                Some(ValueRef::Real(r)) => real_text(r).len() as i32,
                 _ => 0,
             }
         }
 
         /// The value of a number
-        pub fn number(&self, col: c_int) -> Option<f64> {
+        pub fn number(&self, col: i32) -> Option<f64> {
             match self.value(col)? {
                 ValueRef::Integer(i) => Some(i as f64),
                 ValueRef::Real(r) => Some(r),
@@ -243,7 +238,7 @@ mod sqlite {
         }
 
         /// The first max bytes of a text
-        pub fn text_start(&self, col: c_int, max: usize) -> Option<Vec<u8>> {
+        pub fn text_start(&self, col: i32, max: usize) -> Option<Vec<u8>> {
             match self.value(col)? {
                 ValueRef::Text(b) => Some(crate::glib::until_nul(&b[..b.len().min(max)]).to_vec()),
                 _ => self.text(col),
@@ -252,7 +247,7 @@ mod sqlite {
 
         /// The text of a cell as sqlite3_column_text() gives it, up to a
         /// NUL (None for NULL)
-        pub fn text(&self, col: c_int) -> Option<Vec<u8>> {
+        pub fn text(&self, col: i32) -> Option<Vec<u8>> {
             let t = match self.value(col)? {
                 ValueRef::Null => return None,
                 ValueRef::Integer(i) => i.to_string().into_bytes(),
@@ -262,7 +257,7 @@ mod sqlite {
             Some(crate::glib::until_nul(&t).to_vec())
         }
 
-        pub fn int64(&self, col: c_int) -> i64 {
+        pub fn int64(&self, col: i32) -> i64 {
             match self.value(col) {
                 Some(ValueRef::Integer(i)) => i,
                 Some(ValueRef::Real(r)) => r as i64,
@@ -276,22 +271,33 @@ mod sqlite {
 #[cfg(have_sqlite)]
 mod database {
     use super::sqlite::{monotonic_time, Db, Row, Stop, SQLITE_BLOB, SQLITE_NULL};
+    use crate::core::parse_error::ParseError;
     use crate::formats::table_order::{matches_text, shown_rows, FirstRows, RowOrder, SortKey, SHOWN_ROWS};
     use crate::gettext::tr;
     use crate::glib;
+    use crate::preview::preview_doc::PreviewStyle;
     use crate::preview::preview_doc::{count_text, DocTable, DocWriter, TableView};
     use gtk4::gio::{self, IOErrorEnum};
-    use std::ffi::{c_int, c_uint};
 
     /// Queries stop after this long (a count(*) on a huge table)
     const QUERY_BUDGET_US: i64 = 60 * 1000;
     /// All the tables together, read whole to sort or filter them
     const WHOLE_BUDGET_US: i64 = 5 * 1000 * 1000;
-    const MAX_COLS: c_int = 100;
+    const MAX_COLS: i32 = 100;
     /// Bytes kept of a cell, more than the table shows
     const CELL_BYTES: usize = 400;
-    /// PREVIEW_STYLE_COMMENT
-    const STYLE_COMMENT: c_int = 15;
+
+    /// The columns SELECT * gives of a table. Statement::column_name() of
+    /// rusqlite panics on a name that is not UTF-8 (a damaged file).
+    fn column_names(db: &Db, table: &[u8]) -> Vec<Vec<u8>> {
+        let name = String::from_utf8_lossy(table).replace('\'', "''");
+        let sql = format!("SELECT name FROM pragma_table_xinfo('{name}') WHERE hidden <> 1 ORDER BY cid");
+        let mut names = Vec::new();
+        if let Ok(mut st) = db.prepare(sql.as_bytes()) {
+            let _ = st.each_row(|row| names.push(glib::make_valid(&row.text(0).unwrap_or_default())));
+        }
+        names
+    }
 
     fn quote_ident(name: &[u8]) -> Vec<u8> {
         let mut s = b"\"".to_vec();
@@ -321,7 +327,7 @@ mod database {
 
     /// Text of a result cell, its first max bytes: blobs and NULLs named, long
     /// text cut by the table
-    fn cell_text(row: &Row, col: c_int, max: usize) -> Vec<u8> {
+    fn cell_text(row: &Row, col: i32, max: usize) -> Vec<u8> {
         match row.column_type(col) {
             SQLITE_NULL => b"NULL".to_vec(),
             SQLITE_BLOB => [&b"<blob "[..], &glib::format_size(row.column_bytes(col) as u64), b">"].concat(),
@@ -373,9 +379,9 @@ mod database {
         view: Option<&TableView>,
         limit: usize,
         whole_deadline: i64,
-    ) -> Result<TableRows, Vec<u8>> {
+    ) -> Result<TableRows, ParseError> {
         let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
-        let sort = view.and_then(|v| v.sort(index)).map(|s| s.column as c_int);
+        let sort = view.and_then(|v| v.sort(index)).map(|s| s.column as i32);
         let mut sql = [&b"SELECT * FROM "[..], &quote_ident(table)].concat();
         let mut deadline = monotonic_time() + QUERY_BUDGET_US;
         if filtered || sort.is_some() {
@@ -386,7 +392,8 @@ mod database {
         db.set_deadline(deadline);
         let mut st = db.prepare(&sql)?;
         let n_cols = st.column_count();
-        let columns = (0..n_cols).map(|c| st.column_name(c).unwrap_or_default()).collect();
+        let mut columns = column_names(db, table);
+        columns.resize(n_cols as usize, Vec::new());
         let plain = TableView::default();
         let order = RowOrder::new(view.unwrap_or(&plain), index, b',');
         let mut first = FirstRows::new(&order, limit);
@@ -424,7 +431,7 @@ mod database {
                     doc.note(tr("The rest of the table is neither sorted nor filtered.").as_bytes());
                 }
             }
-            Some(Stop::Error(message)) => doc.note(message),
+            Some(Stop::Error(e)) => doc.note(e.message().as_bytes()),
             None => {}
         }
         if t.rows.is_empty() && !filtered {
@@ -434,7 +441,7 @@ mod database {
             return;
         }
         let n_cols = t.columns.len().min(MAX_COLS as usize);
-        let mut table = DocTable::new(n_cols.max(1) as c_uint);
+        let mut table = DocTable::new(n_cols.max(1) as u32);
         table.set_header(&t.columns[..n_cols]);
         table.set_sortable(index, sort);
         for cells in &t.rows {
@@ -442,7 +449,7 @@ mod database {
         }
         doc.add_table(&table);
         if t.found > limit as u64 {
-            doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[limit as c_uint]));
+            doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[limit as u32]));
         }
         if t.columns.len() > n_cols {
             doc.note(tr("Showing the first 100 columns.").as_bytes());
@@ -469,11 +476,11 @@ mod database {
         let one_line: Vec<u8> =
             glib::until_nul(sql).iter().map(|&c| if matches!(c, b'\n' | b'\r' | b'\t') { b' ' } else { c }).collect();
         if glib::utf8_strlen(&one_line) > 160 {
-            doc.append_styled(STYLE_COMMENT, &glib::utf8_substring(&one_line, 0, 160));
-            doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
+            doc.append_styled(PreviewStyle::Comment, &glib::utf8_substring(&one_line, 0, 160));
+            doc.append_styled(PreviewStyle::Comment, "…\n".as_bytes());
         } else {
-            doc.append_styled(STYLE_COMMENT, &one_line);
-            doc.append_styled(STYLE_COMMENT, b"\n");
+            doc.append_styled(PreviewStyle::Comment, &one_line);
+            doc.append_styled(PreviewStyle::Comment, b"\n");
         }
     }
 
@@ -500,13 +507,13 @@ mod database {
         cancel: Option<&gio::Cancellable>,
     ) -> Result<(), gtk4::glib::Error> {
         let uri =
-            glib::cstring(&[&b"file:"[..], &uri_escape_path(glib::until_nul(path)), b"?mode=ro&immutable=1"].concat());
+            glib::lossy(&[&b"file:"[..], &uri_escape_path(glib::until_nul(path)), b"?mode=ro&immutable=1"].concat());
         let db = match Db::open(&uri, cancel) {
             Ok(db) => db,
             Err(message) => {
                 return Err(glib::io_error(
                     IOErrorEnum::Failed,
-                    &message.unwrap_or_else(|| tr("cannot open").into_bytes()),
+                    message.unwrap_or_else(|| tr("cannot open").into()).message().as_bytes(),
                 ))
             }
         };
@@ -514,12 +521,12 @@ mod database {
 
         let mut st = db
             .prepare(b"SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name")
-            .map_err(|message| glib::io_error(IOErrorEnum::InvalidData, &message))?;
+            ?;
         let mut items = Vec::new();
         let read = st.each_row(|row| items.push(SchemaItem { kind: row.text(0), name: row.text(1), sql: row.text(2) }));
         drop(st);
         if let (true, Err(Stop::Error(message))) = (items.is_empty(), read) {
-            return Err(glib::io_error(IOErrorEnum::InvalidData, &message));
+            return Err(message.into());
         }
 
         if items.is_empty() {
@@ -555,7 +562,7 @@ mod database {
             }
             match rows {
                 Ok(rows) => append_rows(doc, &rows, i, view, limit),
-                Err(message) => doc.note(&message),
+                Err(e) => doc.note(e.message().as_bytes()),
             }
         }
         if filtered && !any {

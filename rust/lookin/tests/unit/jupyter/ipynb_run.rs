@@ -15,6 +15,7 @@ use crate::support::ipynb_test_tab::{root, spin, tab};
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, MenuButton, Popover, Window};
+use lookin::jupyter::ipynb_kernel::KernelState;
 use lookin::jupyter::ipynb_run::{
     ipynb_run_bar, ipynb_run_cell, ipynb_run_from, ipynb_run_input_row_new, ipynb_run_state, ipynb_run_stop,
 };
@@ -34,7 +35,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // IPYNB_KERNEL_IDLE of jupyter/ipynb_kernel.rs
-const IPYNB_KERNEL_IDLE: i32 = 2;
 
 const BRIDGE: &str = r#"#!/bin/sh
 emit() { printf '%s\n' "$1"; }
@@ -137,7 +137,7 @@ fn wait(cond: impl FnMut() -> bool) -> bool {
 
 /// Spin until no cell runs (at most 10 s)
 fn wait_idle(t: &IpynbTab) {
-    let idle = || t.kernel.borrow().as_ref().is_some_and(|k| k.state() == IPYNB_KERNEL_IDLE);
+    let idle = || t.kernel.borrow().as_ref().is_some_and(|k| k.state() == KernelState::Idle);
     wait(|| t.running.is_empty() && idle());
     spin(30);
 }
@@ -174,7 +174,7 @@ fn run() {
     ipynb_run_cell(&t, 0);
     assert!(t.kernel.borrow().is_some());
     assert_eq!(state_of(&t, 0, Some("waiting")), IPYNB_RUN_WAITING);
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     wait_idle(&t);
     assert_eq!(state_of(&t, 0, Some("✓")), IPYNB_RUN_OK);
     let json = json_of(&t);
@@ -183,13 +183,13 @@ fn run() {
     assert_eq!(label_text(t.kernel_state.w()), "Kernel idle (x/.venv)");
     assert_eq!(tooltip(t.kernel_state.w()).as_deref(), Some("/x/.venv/bin/python"));
     assert!(sensitive(t.restart_button.w()));
-    assert_eq!(t.doc.borrow().kernel().map(|k| k.to_str().unwrap()), Some("Python 3"));
+    assert_eq!(t.doc.borrow().kernel(), Some("Python 3"));
 
     // An error: its mark; the count of the cell given by the kernel
     ipynb_run_cell(&t, 1);
     wait_idle(&t);
     assert_eq!(state_of(&t, 1, Some("✗")), IPYNB_RUN_ERROR);
-    assert_eq!(t.doc.borrow().execution_count(1), 2);
+    assert_eq!(t.doc.borrow().execution_count(1), Some(2));
     // A Markdown cell is not sent; out of range: nothing
     ipynb_run_cell(&t, 2);
     ipynb_run_cell(&t, 9);
@@ -221,14 +221,14 @@ fn run_from() {
     // Run All: every code cell, in order
     click(first(parent(&kernel_button)));
     wait_idle(&t);
-    assert_eq!(t.doc.borrow().execution_count(0), 1);
-    assert_eq!(t.doc.borrow().execution_count(1), 2);
-    assert_eq!(t.doc.borrow().execution_count(3), 3);
+    assert_eq!(t.doc.borrow().execution_count(0), Some(1));
+    assert_eq!(t.doc.borrow().execution_count(1), Some(2));
+    assert_eq!(t.doc.borrow().execution_count(3), Some(3));
     // From the second: its outputs cleared first, the first left
     ipynb_run_from(&t, 3);
     wait_idle(&t);
-    assert_eq!(t.doc.borrow().execution_count(0), 1);
-    assert_eq!(t.doc.borrow().execution_count(3), 4);
+    assert_eq!(t.doc.borrow().execution_count(0), Some(1));
+    assert_eq!(t.doc.borrow().execution_count(3), Some(4));
     let json = json_of(&t);
     assert!(!has(json.as_deref(), "out 3"));
     assert!(has(json.as_deref(), "out 4"));
@@ -267,7 +267,7 @@ fn kernels() {
     // R chosen: the notebook's kernel, started at once
     click(child(&menu, 1));
     assert_eq!(t.doc.borrow().kernel_name().map(|k| std::str::from_utf8(k).unwrap()), Some("ir"));
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     assert!(t.kernel.borrow().is_some());
     assert_eq!(label_text(t.kernel_state.w()), "Kernel starting…");
     assert!(!visible(ancestor::<Popover>(&menu).unwrap()));

@@ -17,10 +17,10 @@ use crate::support::{poll, setenv, tmp_dir, wait_until, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Entry, Label, Orientation, Widget, Window};
 use lookin::chrome::sidebar::*;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{
-    App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
-};
+use lookin::core::app_types::App;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::bookmarks::{bookmarks_init, bookmarks_refresh};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
@@ -32,7 +32,6 @@ use lookin::explorer::tree_nav::{explorer_set_view, tree_nav_tree};
 use lookin::notes::notes::{notes_init, notes_refresh};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -113,7 +112,7 @@ fn on_files(_a: App) {
 }
 
 fn update(app: App) -> bool {
-    sidebar_header_update(app) != 0
+    sidebar_header_update(app)
 }
 
 fn setup() {
@@ -142,12 +141,12 @@ fn setup() {
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     win.present();
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
     bookmarks_init(app);
     notes_init(app);
     remote_init(app);
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     app.base_dir.set(Some(root().as_bytes()));
     reload_directory(app, root().as_bytes());
     let header = create_sidebar_header(app);
@@ -190,13 +189,13 @@ fn cancel_dialog() {
     }
 }
 
-fn show_view(view: c_int) {
+fn show_view(view: SidebarView) {
     explorer_set_view(app(), view);
-    if view == SIDEBAR_VIEW_BOOKMARKS {
+    if view == SidebarView::Bookmarks {
         bookmarks_refresh(app());
-    } else if view == SIDEBAR_VIEW_NOTES {
+    } else if view == SidebarView::Notes {
         notes_refresh(app());
-    } else if view == SIDEBAR_VIEW_REMOTE {
+    } else if view == SidebarView::Remote {
         remote_refresh(app());
     }
     assert!(update(app()));
@@ -233,12 +232,12 @@ fn views() {
     assert!(visible(of("sidebar-files-toolbar")));
     assert!(!visible(of("sidebar-bm-toolbar")));
 
-    const VIEWS: [(c_int, &str, &str, &str); 5] = [
-        (SIDEBAR_VIEW_BOOKMARKS, "BOOKMARKS", "sidebar-bm-toolbar", "Bookmarks (Ctrl+A)"),
-        (SIDEBAR_VIEW_NOTES, "NOTES", "sidebar-buf-toolbar", "Notes (Ctrl+U)"),
-        (SIDEBAR_VIEW_REMOTE, "MACHINES", "sidebar-remote-toolbar", "Machines (Ctrl+Shift+R)"),
-        (SIDEBAR_VIEW_GAMES, "GAMES", "sidebar-games-toolbar", "Games (Game Mode)"),
-        (SIDEBAR_VIEW_FILES, "EXPLORER", "sidebar-files-toolbar", "Explorer (Ctrl+A)"),
+    const VIEWS: [(SidebarView, &str, &str, &str); 5] = [
+        (SidebarView::Bookmarks, "BOOKMARKS", "sidebar-bm-toolbar", "Bookmarks (Ctrl+A)"),
+        (SidebarView::Notes, "NOTES", "sidebar-buf-toolbar", "Notes (Ctrl+U)"),
+        (SidebarView::Remote, "MACHINES", "sidebar-remote-toolbar", "Machines (Ctrl+Shift+R)"),
+        (SidebarView::Games, "GAMES", "sidebar-games-toolbar", "Games (Game Mode)"),
+        (SidebarView::Files, "EXPLORER", "sidebar-files-toolbar", "Explorer (Ctrl+A)"),
     ];
     const BARS: [&str; 5] = [
         "sidebar-files-toolbar",
@@ -274,7 +273,7 @@ fn grab_entry() {
     world().entry.grab_focus();
 }
 
-fn view() -> c_int {
+fn view() -> SidebarView {
     app().sidebar_view.get()
 }
 
@@ -293,7 +292,7 @@ fn clicks() {
         return;
     }
     setup();
-    show_view(SIDEBAR_VIEW_FILES);
+    show_view(SidebarView::Files);
     // A click on the view shown: its list focused
     grab_entry();
     EVENTS.with_borrow_mut(String::clear);
@@ -302,19 +301,19 @@ fn clicks() {
     assert_eq!(events(), "");
     // Another view: switched to
     click(button("Notes (Ctrl+U)"));
-    assert_eq!(view(), SIDEBAR_VIEW_NOTES);
+    assert_eq!(view(), SidebarView::Notes);
     grab_entry();
     click(button("Notes (Ctrl+U)"));
-    assert_eq!(view(), SIDEBAR_VIEW_NOTES);
+    assert_eq!(view(), SidebarView::Notes);
     assert!(tree_focused());
     click(button("Bookmarks (Ctrl+A)"));
-    assert_eq!(view(), SIDEBAR_VIEW_BOOKMARKS);
+    assert_eq!(view(), SidebarView::Bookmarks);
     click(button("Machines (Ctrl+Shift+R)"));
-    assert_eq!(view(), SIDEBAR_VIEW_REMOTE);
+    assert_eq!(view(), SidebarView::Remote);
     // Back to the files: both events
     EVENTS.with_borrow_mut(String::clear);
     click(button("Explorer (Ctrl+A)"));
-    assert_eq!(view(), SIDEBAR_VIEW_FILES);
+    assert_eq!(view(), SidebarView::Files);
     assert_eq!(events(), "[chrome][files]");
     // The title pressed: the list focused
     grab_entry();
@@ -363,7 +362,7 @@ fn collapse() {
         return;
     }
     setup();
-    show_view(SIDEBAR_VIEW_FILES);
+    show_view(SidebarView::Files);
     reload();
     assert!(collapse_shows("pan-down", "Expand All Folders"));
     let sub = wait_sub();
@@ -400,9 +399,9 @@ fn free() {
     w.header = create_sidebar_header(w.app);
     w.left.prepend(&w.header);
     WORLD.set(Some(w));
-    show_view(SIDEBAR_VIEW_NOTES);
+    show_view(SidebarView::Notes);
     assert_eq!(title_text(), "NOTES");
-    show_view(SIDEBAR_VIEW_FILES);
+    show_view(SidebarView::Files);
     sidebar_free(app());
     assert!(!sidebar_has_header(app()));
     assert!(!update(app()));

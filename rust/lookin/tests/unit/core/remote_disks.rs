@@ -1,7 +1,7 @@
 //! remote_disks: the disks of a remote machine from findmnt or df.
 
 use crate::support::Suite;
-use lookin::core::disk_volumes::{NETWORK, OPTICAL, REMOVABLE, SYSTEM};
+use lookin::core::disk_volumes::VolumeKind;
 use lookin::core::remote_disks::{self, Disk};
 
 pub const SUITE: Suite = Suite {
@@ -45,7 +45,7 @@ TARGET=\"/tank\" SOURCE=\"tank\" FSTYPE=\"zfs\" SIZE=\"9\" AVAIL=\"3\"\n";
     let d = parse(Some(out));
     assert_eq!(d.len(), 5);
     assert_eq!(s(&d.at(0).target), Some("/"));
-    assert_eq!(d.at(0).kind, SYSTEM);
+    assert_eq!(d.at(0).kind, VolumeKind::System);
     assert_eq!(s(&d.at(0).name), Some("File System"));
     assert_eq!(d.at(0).avail, 120000000000);
     assert_eq!(s(&d.at(1).target), Some("/mnt/my data")); // fixed: "my data" before "tank"
@@ -53,9 +53,9 @@ TARGET=\"/tank\" SOURCE=\"tank\" FSTYPE=\"zfs\" SIZE=\"9\" AVAIL=\"3\"\n";
     assert_eq!(s(&d.at(1).fstype), Some("xfs"));
     assert_eq!(s(&d.at(2).target), Some("/tank"));
     assert_eq!(s(&d.at(3).target), Some("/run/media/ann/KEY"));
-    assert_eq!(d.at(3).kind, REMOVABLE);
+    assert_eq!(d.at(3).kind, VolumeKind::Removable);
     assert_eq!(s(&d.at(4).target), Some("/srv/share"));
-    assert_eq!(d.at(4).kind, NETWORK);
+    assert_eq!(d.at(4).kind, VolumeKind::Network);
 }
 
 fn df() {
@@ -71,9 +71,9 @@ map auto_home            0         0         0   100%    /System/Volumes/Data/ho
     assert_eq!(s(&d.at(0).target), Some("/"));
     assert_eq!(d.at(0).size, 482797652u64 * 1024);
     assert_eq!(s(&d.at(1).target), Some("/Volumes/USB KEY"));
-    assert_eq!(d.at(1).kind, REMOVABLE);
+    assert_eq!(d.at(1).kind, VolumeKind::Removable);
     assert_eq!(s(&d.at(2).target), Some("/Volumes/films"));
-    assert_eq!(d.at(2).kind, NETWORK);
+    assert_eq!(d.at(2).kind, VolumeKind::Network);
 }
 
 fn keep(target: &str, source: &str, fstype: &str) -> bool {
@@ -93,5 +93,5 @@ TARGET=\"/data\" SOURCE=\"/dev/sdc1\" FSTYPE=\"ext4\" SIZE=\"2\" AVAIL=\"2\"\n",
     assert!(!keep("relative", "/dev/sda", "ext4"));
     assert!(keep("/run/media/a/b", "/dev/sdb1", "vfat"));
     assert!(!keep("/run/lock", "tmpfs", "tmpfs"));
-    assert_eq!(remote_disks::kind(Some(b"/cd"), Some(b"/dev/sr0"), Some(b"iso9660")), OPTICAL);
+    assert_eq!(remote_disks::kind(Some(b"/cd"), Some(b"/dev/sr0"), Some(b"iso9660")), VolumeKind::Optical);
 }

@@ -10,7 +10,7 @@ use super::ssh_lib::{Channel, Read, Step, Write};
 use crate::gettext::tr;
 use gtk4::gio::{self, prelude::*};
 use gtk4::glib;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{c_int, CString};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What a channel runs
@@ -31,8 +31,8 @@ pub struct PtySize {
     pub rows: c_int,
 }
 
-pub(crate) fn io_error(code: gio::IOErrorEnum, message: &CStr) -> glib::Error {
-    crate::glib::io_error(code, message.to_bytes())
+pub(crate) fn io_error(code: gio::IOErrorEnum, message: &str) -> glib::Error {
+    glib::Error::new(code, message)
 }
 
 pub(crate) fn connection_closed() -> glib::Error {
@@ -487,11 +487,11 @@ impl ChannelCore {
     }
 
     /// The error of libssh, else `fallback`
-    fn ssh_error(raw: &Channel, fallback: &CStr) -> glib::Error {
+    fn ssh_error(raw: &Channel, fallback: &str) -> glib::Error {
         let session = raw.session();
         // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
         let code = if session.is_lost() { gio::IOErrorEnum::BrokenPipe } else { gio::IOErrorEnum::Failed };
-        crate::glib::io_error(code, &session.error().unwrap_or_else(|| fallback.to_bytes().to_vec()))
+        crate::glib::io_error(code, &session.error().unwrap_or_else(|| fallback.as_bytes().to_vec()))
     }
 
     /// End it: with an error, or closed by us or the server
@@ -607,7 +607,7 @@ impl ChannelCore {
     fn advance(&mut self) -> Result<(), (glib::Error, bool)> {
         let Some(raw) = &self.raw else { return Ok(()) };
         while self.state != State::Open {
-            let (step, next, refused, send_close): (Step, State, fn() -> CString, bool) = match self.state {
+            let (step, next, refused, send_close): (Step, State, fn() -> String, bool) = match self.state {
                 State::Opening => {
                     let next = if self.size.is_some() { State::PtyRequest } else { State::Requesting };
                     (raw.open(), next, || tr("could not open an SSH channel"), false)

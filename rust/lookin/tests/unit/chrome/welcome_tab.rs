@@ -12,11 +12,10 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{GestureClick, Label, Orientation, Widget, Window};
 use lookin::chrome::welcome_tab::*;
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use std::cell::Cell;
 
 pub const SUITE: Suite = Suite {
@@ -57,8 +56,8 @@ fn world_new() -> World {
     let app = app_new();
     CHROME_EVENTS.set(0);
     LAYOUT_EVENTS.set(0);
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_layout));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_layout));
     app.num_workspaces.set(2);
     let viewer = viewer_box(app);
     let nb = notebook(app);
@@ -109,7 +108,7 @@ fn show() {
     let w = &world_new();
     let app = w.app;
     let nb = notebook(app);
-    app.default_editor_mode.set(EDITOR_MODE_VIM);
+    app.default_editor_mode.set(EditorMode::Vim);
     welcome_tab_show(app);
     settle();
     assert!(app.welcome_page.is_set());
@@ -133,7 +132,7 @@ fn show() {
     assert_eq!(nb.n_pages(), 3);
     assert_eq!(nb.current_page(), Some(1));
     // Org-mode: the Emacs keys, once mapped again
-    app.default_editor_mode.set(EDITOR_MODE_ORGMODE);
+    app.default_editor_mode.set(EditorMode::Orgmode);
     nb.set_current_page(Some(0));
     settle();
     nb.set_current_page(Some(1));
@@ -141,7 +140,7 @@ fn show() {
     assert!(has_text(app, "Essential shortcuts (Emacs)"));
     assert!(has_text(app, "C-x C-f"));
     assert!(!has_text(app, "j / k"));
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.default_editor_mode.set(EditorMode::Notepad);
     nb.set_current_page(Some(0));
     settle();
     nb.set_current_page(Some(1));
@@ -151,19 +150,19 @@ fn show() {
     // close_shown: not when another page is current
     nb.set_current_page(Some(2));
     settle();
-    assert!(welcome_tab_close_shown(app) == 0);
+    assert!(!welcome_tab_close_shown(app));
     nb.set_current_page(Some(1));
     settle();
     // Nor when the page is current but not mapped (viewer hidden)
     app.viewer_box.get().unwrap().set_visible(false);
     settle();
-    assert!(welcome_tab_close_shown(app) == 0);
+    assert!(!welcome_tab_close_shown(app));
     app.viewer_box.get().unwrap().set_visible(true);
     settle();
-    assert!(welcome_tab_close_shown(app) != 0);
+    assert!(welcome_tab_close_shown(app));
     assert!(!app.welcome_page.is_set());
     assert_eq!(nb.n_pages(), 2);
-    assert!(welcome_tab_close_shown(app) == 0);
+    assert!(!welcome_tab_close_shown(app));
     world_free(w);
 }
 

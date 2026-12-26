@@ -7,12 +7,14 @@
 
 use crate::code::code_complete::code_complete_detach;
 use crate::code::code_help::code_help_detach;
-use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::file_types::is_org_file;
-use crate::editor::editor_defs::{tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::core::view_modes::EditorMode;
+use crate::editor::editor_defs::tab_view;
 use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
 use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
 use crate::editor::editor_modes_private::{tab_keep_handler, tab_release_handlers};
@@ -29,15 +31,16 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_double, c_int, c_uint, c_void, CStr};
+use std::cell::RefCell;
+use std::ffi::{c_double, c_void, CStr};
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::rc::Weak;
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
-const PADDING_X: c_int = 10;
-const PADDING_Y: c_int = 6;
-const SCROLLBAR_CLEARANCE: c_int = 14;
+const PADDING_X: i32 = 10;
+const PADDING_Y: i32 = 6;
+const SCROLLBAR_CLEARANCE: i32 = 14;
 
 /// The tab whose view has the buffer's cursor
 const ACTIVE_VIEW_KEY: &str = "editor-active-view";
@@ -45,8 +48,8 @@ const DRAG_GESTURES_DATA: &str = "editor-drag-gestures";
 const POINTER_DOWN_KEY: &CStr = c"editor-pointer-down";
 const REVALIDATE_KEY: &CStr = c"editor-revalidate";
 const SCROLL_WATCH_DATA: &str = "editor-scroll-watch";
-const SCROLL_WATCH_FRAMES: c_uint = 60;
-const BUTTONS_MASK: c_uint = gdk::GDK_BUTTON1_MASK | gdk::GDK_BUTTON2_MASK | gdk::GDK_BUTTON3_MASK;
+const SCROLL_WATCH_FRAMES: u32 = 60;
+const BUTTONS_MASK: u32 = gdk::GDK_BUTTON1_MASK | gdk::GDK_BUTTON2_MASK | gdk::GDK_BUTTON3_MASK;
 
 /// The tab whose view has the cursor of buffer
 pub fn active_of(buffer: &gtk4::TextBuffer) -> Option<Tab> {
@@ -100,7 +103,7 @@ pub fn editor_view_activate(tab: &Tab) {
 
 /// Another view of the buffer moved the cursor: this view stays where it is
 fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
-    active_of(buffer).is_some_and(|a| a.view.get().as_ref() != Some(view))
+    active_of(buffer).is_some_and(|a| !a.view.is(view))
 }
 
 fn on_editor_focus_enter(tab: &Tab) {
@@ -108,7 +111,7 @@ fn on_editor_focus_enter(tab: &Tab) {
         editor_view_activate(tab);
         app.set_last_focused(Some(tab));
         update_active_panel_highlight(app);
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app, AppEvent::StatusChanged);
         editor_modes_update_status(tab);
         editor_watch_check_tab(app, tab, false);
     }
@@ -131,7 +134,7 @@ fn remember_drag_gestures(view: &gtk4::Widget) {
 /// change...) leaves its selection drag running: GtkTextView then ignores
 /// the cursor keys until the mouse moves the cursor. A key pressed with no
 /// button down ends such a drag.
-fn end_stuck_drag(view: &gtk4::Widget, state: c_uint) {
+fn end_stuck_drag(view: &gtk4::Widget, state: u32) {
     if state & BUTTONS_MASK != 0 {
         return;
     }
@@ -147,14 +150,14 @@ fn end_stuck_drag(view: &gtk4::Widget, state: c_uint) {
 fn on_editor_view_key_press(
     view: Option<&gtk4::Widget>,
     tab: &Tab,
-    keyval: c_uint,
-    keycode: c_uint,
-    state: c_uint,
+    keyval: u32,
+    keycode: u32,
+    state: u32,
 ) -> gtk4::glib::Propagation {
     if let Some(view) = view {
         end_stuck_drag(view, state);
     }
-    if tab.app.get().is_some_and(|app| editor_modes_handle_key(app, tab, keyval, keycode, state) != 0) {
+    if tab.app.get().is_some_and(|app| editor_modes_handle_key(app, tab, keyval, keycode, state)) {
         return gtk4::glib::Propagation::Stop;
     }
     gtk4::glib::Propagation::Proceed
@@ -297,7 +300,7 @@ fn on_editor_cursor_moved(buffer: &gtk4::TextBuffer, mark: &gtk4::TextMark, view
 /// check it and put it back on its cursor.
 #[derive(Default)]
 pub struct ScrollWatch {
-    pub frames: Cell<c_uint>,
+    pub frames: Cell<u32>,
     pub follow_cursor: Cell<bool>, // also bring an off-screen cursor back
 }
 
@@ -469,8 +472,8 @@ pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4
     scroll.set_vexpand(true);
 
     tab.buffer.set(Some(buffer));
-    tab.scroll.set(Some(scroll.upcast_ref()));
-    tab.view.set(Some(view.upcast_ref()));
+    tab.scroll.set(Some(&scroll));
+    tab.view.set(Some(&view));
     let mark_at = |mark: &gtk4::TextMark| buffer.create_mark(None, &buffer.iter_at_mark(mark), false);
     tab.view_insert.set(Some(&mark_at(&buffer.get_insert())));
     tab.view_bound.set(Some(&mark_at(&buffer.selection_bound())));
@@ -485,10 +488,10 @@ pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4
     diff_gutter::attach(&view, true);
     diff_gutter::set_file(&view, tab.path.get().as_deref());
     // Preferences of new tabs
-    if settings.line_numbers != 0 {
+    if settings.line_numbers {
         diff_gutter::set_line_numbers(&view, 0);
     }
-    if settings.wrap != 0 {
+    if settings.wrap {
         view.set_wrap_mode(gtk4::WrapMode::WordChar);
     }
 
@@ -512,16 +515,16 @@ pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4
     tab.status_bar.set(Some(status_bar.upcast_ref()));
     status_bar.add_css_class("editor-statusbar");
     let mode = tab.mode.get();
-    let text = if is_org_file(tab.name.get().as_deref().unwrap_or_default()) || mode == EDITOR_MODE_ORGMODE {
+    let text = if is_org_file(tab.name.get().as_deref().unwrap_or_default()) || mode == EditorMode::Orgmode {
         tr("Org-mode (Emacs keys) | Tab/S-Tab: fold | M-RET: heading | M-arrows: structure | S-arrows: TODO | C-c C-c")
-    } else if mode == EDITOR_MODE_VIM {
-        c"VIM -- NORMAL --".to_owned()
-    } else if mode == EDITOR_MODE_EMACS {
+    } else if mode == EditorMode::Vim {
+        "VIM -- NORMAL --".to_owned()
+    } else if mode == EditorMode::Emacs {
         tr("Emacs mode")
     } else {
         tr("Notepad mode")
     };
-    let label = gtk4::Label::new(Some(&text.to_string_lossy()));
+    let label = gtk4::Label::new(Some(text.as_str()));
     label.set_xalign(0.0);
     label.set_hexpand(true);
     set_data_ptr(&status_bar, c"label", label.as_ptr().cast());
@@ -549,7 +552,7 @@ pub fn editor_view_release(tab: &Tab) {
     }
     if active_of(&buffer).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
         // The view left takes its own cursor back
-        let twin = tab.app.get().and_then(|app| editor_view_twin(app, tab));
+        let twin = tab.app.get().and_then(|app| editor_view_twin(&app.editors, tab));
         set_active(&buffer, twin.as_ref());
         if let Some(twin) = twin {
             twin.view_passive.set(false);
@@ -565,7 +568,7 @@ pub fn editor_view_release(tab: &Tab) {
 }
 
 /// Another view of tab's buffer (a split file), or None
-pub fn editor_view_twin(app: App, tab: &Tab) -> Option<Tab> {
+pub fn editor_view_twin(editors: &RefCell<Vec<Tab>>, tab: &Tab) -> Option<Tab> {
     let buffer = tab.buffer.get()?;
-    app.editors.borrow().iter().find(|t| !Rc::ptr_eq(t, tab) && t.buffer.get().as_ref() == Some(&buffer)).cloned()
+    editors.borrow().iter().find(|t| !Rc::ptr_eq(t, tab) && t.buffer.get().as_ref() == Some(&buffer)).cloned()
 }

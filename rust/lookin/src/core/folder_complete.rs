@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib::casefold;
-use std::ffi::c_int;
 
 fn rfind(s: &[u8], c: u8) -> Option<usize> {
     s.iter().rposition(|&b| b == c)
@@ -43,20 +42,20 @@ pub fn join(text: Option<&[u8]>, name: &[u8]) -> Vec<u8> {
     }
 }
 
-pub fn name_score(name: &[u8], prefix: &[u8]) -> c_int {
+pub fn name_score(name: &[u8], prefix: &[u8]) -> Option<i32> {
     if name.first() == Some(&b'.') && prefix.first() != Some(&b'.') {
-        return -1;
+        return None;
     }
     if name.starts_with(prefix) {
-        return 2;
+        return Some(2);
     }
     let (n, p) = (casefold(name), casefold(prefix));
     if n.starts_with(&p) {
-        1
+        Some(1)
     } else if find_sub(&n, &p) {
-        0
+        Some(0)
     } else {
-        -1
+        None
     }
 }
 

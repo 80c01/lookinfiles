@@ -2,23 +2,28 @@
 
 #![forbid(unsafe_code)]
 
+use super::vim_error::VimError;
 use super::vim_map::map_command;
-use std::ffi::c_int;
 
-pub const ADDR_NONE: c_int = 0;
-pub const ADDR_NUMBER: c_int = 1;
-pub const ADDR_CURRENT: c_int = 2;
-pub const ADDR_LAST: c_int = 3;
-pub const ADDR_MARK: c_int = 4;
-pub const ADDR_SEARCH_FWD: c_int = 5;
-pub const ADDR_SEARCH_BWD: c_int = 6;
-pub const ADDR_SEARCH_NEXT: c_int = 7;
-pub const ADDR_SEARCH_PREV: c_int = 8;
+/// The base of an address of a command line
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AddrKind {
+    #[default]
+    None,
+    Number,
+    Current,
+    Last,
+    Mark,
+    SearchFwd,
+    SearchBwd,
+    SearchNext,
+    SearchPrev,
+}
 
 /// An address while parsing
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Addr {
-    pub kind: c_int,
+    pub kind: AddrKind,
     pub number: i32,
     pub mark: u32,
     pub pattern: Option<Vec<u8>>,
@@ -337,33 +342,33 @@ fn parse_address(s: &[u8], p: usize) -> (Addr, bool, usize) {
     let mut p = skip_blanks(s, p);
     match s.get(p) {
         Some(c) if c.is_ascii_digit() => {
-            a.kind = ADDR_NUMBER;
+            a.kind = AddrKind::Number;
             a.number = digits(s, &mut p);
         }
         Some(b'.') => {
-            a.kind = ADDR_CURRENT;
+            a.kind = AddrKind::Current;
             p += 1;
         }
         Some(b'$') => {
-            a.kind = ADDR_LAST;
+            a.kind = AddrKind::Last;
             p += 1;
         }
         Some(b'\'') if p + 1 < s.len() => {
-            a.kind = ADDR_MARK;
+            a.kind = AddrKind::Mark;
             a.mark = s[p + 1] as u32;
             p += 2;
         }
         Some(&d @ (b'/' | b'?')) => {
-            a.kind = if d == b'/' { ADDR_SEARCH_FWD } else { ADDR_SEARCH_BWD };
+            a.kind = if d == b'/' { AddrKind::SearchFwd } else { AddrKind::SearchBwd };
             let (pat, next) = read_delimited(s, p + 1, d);
             a.pattern = (!pat.is_empty()).then_some(pat);
             p = next;
         }
         Some(b'\\') if matches!(s.get(p + 1), Some(b'/' | b'?')) => {
-            a.kind = if s[p + 1] == b'/' { ADDR_SEARCH_NEXT } else { ADDR_SEARCH_PREV };
+            a.kind = if s[p + 1] == b'/' { AddrKind::SearchNext } else { AddrKind::SearchPrev };
             p += 2;
         }
-        Some(b'+' | b'-') => a.kind = ADDR_CURRENT,
+        Some(b'+' | b'-') => a.kind = AddrKind::Current,
         _ => found = false,
     }
     if found {
@@ -383,7 +388,7 @@ fn split_bar(cmd: &mut Cmd) {
         return;
     }
     if cmd.name == b"substitute" {
-        let rest = split_pattern(&cmd.args, true).map_or_else(|flags| flags.len(), |(_, _, rest)| rest.len());
+        let rest = split_pattern(&cmd.args, true).map_or(cmd.args.len(), |(_, _, rest)| rest.len());
         let from = cmd.args.len() - rest;
         if let Some(bar) = cmd.args[from..].iter().position(|&c| c == b'|') {
             cmd.next = Some(cmd.args[from + bar + 1..].to_vec());
@@ -411,7 +416,7 @@ fn split_bar(cmd: &mut Cmd) {
 }
 
 /// Parse the first command of a line, or the error message
-pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
+pub fn parse(line: &[u8]) -> Result<Cmd, VimError> {
     let mut cmd = Cmd::default();
     let s = line;
     // Leading colons and blanks are ignored (":::s" is ":s")
@@ -420,14 +425,14 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
         Some(b'%') => {
             cmd.whole = true;
             cmd.naddr = 2;
-            cmd.addr[0] = Addr { kind: ADDR_NUMBER, number: 1, ..Default::default() };
-            cmd.addr[1] = Addr { kind: ADDR_LAST, ..Default::default() };
+            cmd.addr[0] = Addr { kind: AddrKind::Number, number: 1, ..Default::default() };
+            cmd.addr[1] = Addr { kind: AddrKind::Last, ..Default::default() };
             p += 1;
         }
         Some(b'*') => {
             cmd.naddr = 2;
-            cmd.addr[0] = Addr { kind: ADDR_MARK, mark: '<' as u32, ..Default::default() };
-            cmd.addr[1] = Addr { kind: ADDR_MARK, mark: '>' as u32, ..Default::default() };
+            cmd.addr[0] = Addr { kind: AddrKind::Mark, mark: '<' as u32, ..Default::default() };
+            cmd.addr[1] = Addr { kind: AddrKind::Mark, mark: '>' as u32, ..Default::default() };
             p += 1;
         }
         _ => {
@@ -441,7 +446,7 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
                 let q = skip_blanks(s, p);
                 let Some(&sep @ (b',' | b';')) = s.get(q) else { break };
                 if cmd.naddr == 0 {
-                    cmd.addr[0].kind = ADDR_CURRENT;
+                    cmd.addr[0].kind = AddrKind::Current;
                     cmd.naddr = 1;
                 }
                 cmd.semicolon = sep == b';';
@@ -450,7 +455,7 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
                 }
                 let (mut a, found, next) = parse_address(s, q + 1);
                 if !found {
-                    a.kind = ADDR_CURRENT;
+                    a.kind = AddrKind::Current;
                 }
                 cmd.addr[1] = a;
                 cmd.naddr = 2;
@@ -506,7 +511,7 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
     let Some(full) = full else {
         let mut e = b"E492: Not an editor command: ".to_vec();
         e.extend_from_slice(&s[skip_blanks(s, 0)..]);
-        return Err(e);
+        return Err(e.into());
     };
     cmd.name = full;
     cmd.typed = typed;
@@ -527,12 +532,12 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
 }
 
 /// A :s / :g argument "/pat/rep/flags": pattern, replacement and rest;
-/// Err(rest) when no delimiter starts the text
+/// None when no delimiter starts the text
 #[allow(clippy::type_complexity)]
-pub fn split_pattern(args: &[u8], with_replacement: bool) -> Result<(Vec<u8>, Option<Vec<u8>>, Vec<u8>), Vec<u8>> {
-    let Some(&delim) = args.first() else { return Err(Vec::new()) };
+pub fn split_pattern(args: &[u8], with_replacement: bool) -> Option<(Vec<u8>, Option<Vec<u8>>, Vec<u8>)> {
+    let &delim = args.first()?;
     if delim.is_ascii_alphanumeric() || matches!(delim, b' ' | b'\\' | b'"' | b'|') {
-        return Err(args.to_vec());
+        return None;
     }
     let (pat, p) = read_delimited(args, 1, delim);
     // The replacement keeps its backslashes (\1, \r, \&...) except before delim
@@ -542,5 +547,5 @@ pub fn split_pattern(args: &[u8], with_replacement: bool) -> Result<(Vec<u8>, Op
     } else {
         (None, p)
     };
-    Ok((pat, rep, args[p..].to_vec()))
+    Some((pat, rep, args[p..].to_vec()))
 }

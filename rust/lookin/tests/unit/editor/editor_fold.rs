@@ -29,14 +29,14 @@ use gtk4::prelude::*;
 use gtk4::{DrawingArea, ScrolledWindow, TextBuffer, TextIter, TextView, TextWindowType, Window};
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{App, EditorTab, Tab};
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
+use lookin::editor::editor_fold::FoldAction;
 use lookin::editor::editor_fold::*;
 use lookin::editor::editor_modes_private::{mode_state_take, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use lookin::gtk_glue::get_data_ptr;
 use lookin::test_hooks;
 use lookin::widgets::diff_gutter::{self, DIFF_GUTTER_WIDTH};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -204,7 +204,7 @@ fn wait_scans() {
     wait_until(scanned_since, SCANS_STARTED.get() - 1);
 }
 
-fn view_init(app: App, buffer: &TextBuffer, path: &str, mode: c_int) -> (Tab, Planted, TextView) {
+fn view_init(app: App, buffer: &TextBuffer, path: &str, mode: EditorMode) -> (Tab, Planted, TextView) {
     let (t, st) = (tab_new(app, None), Planted::new());
     let name = path.rsplit('/').next().unwrap();
     let path = match path.strip_prefix("/p/") {
@@ -218,7 +218,7 @@ fn view_init(app: App, buffer: &TextBuffer, path: &str, mode: c_int) -> (Tab, Pl
     st.reset(&t);
     st.plant(&t);
     let view = TextView::with_buffer(buffer);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     diff_gutter::attach(&view, true);
     list_push(&app.editors, &t);
     (t, st, view)
@@ -228,7 +228,7 @@ const CAPS_FOLDING: &str = "{\"positionEncoding\":\"utf-8\",\"foldingRangeProvid
 
 /// The tab on path ("/p/": the project), its folds attached and read; the
 /// fake server serves C, ready, when server (with caps), else none
-fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> World {
+fn world_server(text: &str, path: &str, mode: EditorMode, caps: Option<&str>) -> World {
     fake_lsp::reset();
     fake_lsp::serve(if caps.is_some() { Some("c") } else { None });
     if let Some(c) = caps {
@@ -252,7 +252,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> Worl
     World { app, buffer, tab, st, view, win }
 }
 
-fn world_new(text: &str, path: &str, mode: c_int) -> World {
+fn world_new(text: &str, path: &str, mode: EditorMode) -> World {
     world_server(text, path, mode, None)
 }
 
@@ -305,11 +305,11 @@ fn put(w: &World, line: i32, offset: i32) {
     w.buffer.place_cursor(&iter_at(w, line, offset));
 }
 
-fn run(w: &World, a: c_int) -> bool {
-    editor_fold_run(&w.tab, a) != 0
+fn run(w: &World, a: FoldAction) -> bool {
+    editor_fold_run(&w.tab, a)
 }
 
-fn run_at(w: &World, line: i32, a: c_int) -> bool {
+fn run_at(w: &World, line: i32, a: FoldAction) -> bool {
     put(w, line, 0);
     run(w, a)
 }
@@ -327,93 +327,93 @@ fn commands() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
     // No server: the built-in scan after the first delay
     assert_events("");
     assert_hidden(w, "");
     // Toggle: closed then opened
-    assert!(run_at(w, 0, EDITOR_FOLD_TOGGLE));
+    assert!(run_at(w, 0, FoldAction::Toggle));
     assert_hidden(w, "1-4");
-    assert!(run_at(w, 0, EDITOR_FOLD_TOGGLE));
+    assert!(run_at(w, 0, FoldAction::Toggle));
     assert_hidden(w, "");
     // Close inside: the innermost range open, then the next one out; the
     // cursor hidden goes to its fold's line (offset kept where it can)
     put(w, 2, 6);
-    assert!(run(w, EDITOR_FOLD_CLOSE));
+    assert!(run(w, FoldAction::Close));
     assert_hidden(w, "2-2");
     assert_eq!(cursor_line(w), 1);
     assert_eq!(cursor_offset(w), 6);
-    assert!(run(w, EDITOR_FOLD_CLOSE));
+    assert!(run(w, FoldAction::Close));
     assert_hidden(w, "1-4");
     assert_eq!(cursor_line(w), 0);
-    assert!(!run(w, EDITOR_FOLD_CLOSE)); // all closed
+    assert!(!run(w, FoldAction::Close)); // all closed
                                          // Open: the outer one; the inner stays closed
-    assert!(run(w, EDITOR_FOLD_OPEN));
+    assert!(run(w, FoldAction::Open));
     assert_hidden(w, "2-2");
-    assert!(!run_at(w, 0, EDITOR_FOLD_OPEN)); // not folded
-    assert!(run_at(w, 1, EDITOR_FOLD_OPEN));
+    assert!(!run_at(w, 0, FoldAction::Open)); // not folded
+    assert!(run_at(w, 1, FoldAction::Open));
     assert_hidden(w, "");
     // A line outside any range
-    assert!(!run_at(w, 6, EDITOR_FOLD_CLOSE));
-    assert!(!run_at(w, 6, EDITOR_FOLD_TOGGLE));
-    assert!(!run_at(w, 6, EDITOR_FOLD_CLOSE_ALL_LEVELS));
-    assert!(!run_at(w, 6, EDITOR_FOLD_TOGGLE_ALL_LEVELS));
+    assert!(!run_at(w, 6, FoldAction::Close));
+    assert!(!run_at(w, 6, FoldAction::Toggle));
+    assert!(!run_at(w, 6, FoldAction::CloseAllLevels));
+    assert!(!run_at(w, 6, FoldAction::ToggleAllLevels));
     // All levels: every range holding the line, opened together
-    assert!(run_at(w, 2, EDITOR_FOLD_CLOSE_ALL_LEVELS));
+    assert!(run_at(w, 2, FoldAction::CloseAllLevels));
     assert_hidden(w, "1-4");
     assert_eq!(cursor_line(w), 0);
-    assert!(run(w, EDITOR_FOLD_OPEN_ALL_LEVELS));
+    assert!(run(w, FoldAction::OpenAllLevels));
     assert_hidden(w, "");
-    assert!(!run(w, EDITOR_FOLD_OPEN_ALL_LEVELS));
-    assert!(run_at(w, 2, EDITOR_FOLD_TOGGLE_ALL_LEVELS));
+    assert!(!run(w, FoldAction::OpenAllLevels));
+    assert!(run_at(w, 2, FoldAction::ToggleAllLevels));
     assert_hidden(w, "1-4");
-    assert!(run(w, EDITOR_FOLD_TOGGLE_ALL_LEVELS));
+    assert!(run(w, FoldAction::ToggleAllLevels));
     assert_hidden(w, "");
     // Toggle on a line inside a range closes it
-    assert!(run_at(w, 4, EDITOR_FOLD_TOGGLE));
+    assert!(run_at(w, 4, FoldAction::Toggle));
     assert_hidden(w, "1-4");
     // Everything
-    assert!(run(w, EDITOR_FOLD_CLOSE_EVERYTHING));
+    assert!(run(w, FoldAction::CloseEverything));
     assert_hidden(w, "1-4 8-8");
-    assert!(run(w, EDITOR_FOLD_OPEN_EVERYTHING));
+    assert!(run(w, FoldAction::OpenEverything));
     assert_hidden(w, "");
-    assert!(run(w, EDITOR_FOLD_OPEN_EVERYTHING)); // ranges there
-                                                  // Next and previous: range starts and ends, over closed folds
+    assert!(run(w, FoldAction::OpenEverything)); // ranges there
+                                                 // Next and previous: range starts and ends, over closed folds
     put(w, 0, 3);
-    assert!(run(w, EDITOR_FOLD_NEXT));
+    assert!(run(w, FoldAction::Next));
     assert_eq!(cursor_line(w), 1);
     assert_eq!(cursor_offset(w), 0);
-    assert!(run(w, EDITOR_FOLD_NEXT));
+    assert!(run(w, FoldAction::Next));
     assert_eq!(cursor_line(w), 7);
-    assert!(!run(w, EDITOR_FOLD_NEXT));
-    assert!(run(w, EDITOR_FOLD_PREVIOUS));
+    assert!(!run(w, FoldAction::Next));
+    assert!(run(w, FoldAction::Previous));
     assert_eq!(cursor_line(w), 4);
-    assert!(run(w, EDITOR_FOLD_PREVIOUS));
+    assert!(run(w, FoldAction::Previous));
     assert_eq!(cursor_line(w), 2);
-    assert!(!run(w, EDITOR_FOLD_PREVIOUS));
-    run_at(w, 1, EDITOR_FOLD_CLOSE);
+    assert!(!run(w, FoldAction::Previous));
+    run_at(w, 1, FoldAction::Close);
     put(w, 0, 0);
-    assert!(run(w, EDITOR_FOLD_NEXT));
+    assert!(run(w, FoldAction::Next));
     assert_eq!(cursor_line(w), 1);
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
     put(w, 0, 0);
-    assert!(run(w, EDITOR_FOLD_NEXT)); // the inner one is hidden
+    assert!(run(w, FoldAction::Next)); // the inner one is hidden
     assert_eq!(cursor_line(w), 7);
-    assert!(run(w, EDITOR_FOLD_PREVIOUS)); // an end hidden: its fold's line
+    assert!(run(w, FoldAction::Previous)); // an end hidden: its fold's line
     assert_eq!(cursor_line(w), 0);
     // NULL tab, Org-mode tab: nothing
-    w.tab.mode.set(EDITOR_MODE_ORGMODE);
-    assert!(!run(w, EDITOR_FOLD_OPEN_EVERYTHING));
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Orgmode);
+    assert!(!run(w, FoldAction::OpenEverything));
+    w.tab.mode.set(EditorMode::Notepad);
     assert_events("");
     world_free(w);
 
     // No range at all
-    let w = &world_new("plain\ntext\n", "/p/notes.txt", EDITOR_MODE_NOTEPAD);
-    assert!(!run(w, EDITOR_FOLD_CLOSE_EVERYTHING));
-    assert!(!run(w, EDITOR_FOLD_OPEN_EVERYTHING));
-    assert!(!run(w, EDITOR_FOLD_NEXT));
-    assert!(!run(w, EDITOR_FOLD_PREVIOUS));
+    let w = &world_new("plain\ntext\n", "/p/notes.txt", EditorMode::Notepad);
+    assert!(!run(w, FoldAction::CloseEverything));
+    assert!(!run(w, FoldAction::OpenEverything));
+    assert!(!run(w, FoldAction::Next));
+    assert!(!run(w, FoldAction::Previous));
     world_free(w);
 }
 
@@ -421,8 +421,8 @@ fn cursor() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
+    run_at(w, 0, FoldAction::Close);
     assert_hidden(w, "1-4");
     // Down from the fold's line: over it; up from below it: back to it
     put(w, 0, 3);
@@ -441,14 +441,14 @@ fn cursor() {
     assert_eq!(cursor_line(w), 3);
     assert_hidden(w, "");
     // Nested folds: a jump opens every fold around
-    run_at(w, 2, EDITOR_FOLD_CLOSE_ALL_LEVELS);
+    run_at(w, 2, FoldAction::CloseAllLevels);
     put(w, 8, 0);
     put(w, 2, 0);
     assert_hidden(w, "");
     world_free(w);
     // A fold to the end: down from its line stays there
-    let w = &world_new("def g():\n    return 1\n    pass", "/p/tool.py", EDITOR_MODE_NOTEPAD);
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    let w = &world_new("def g():\n    return 1\n    pass", "/p/tool.py", EditorMode::Notepad);
+    run_at(w, 0, FoldAction::Close);
     assert_hidden(w, "1-2");
     put(w, 0, 2);
     put(w, 1, 2);
@@ -482,14 +482,14 @@ fn edits() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
     // Text typed in the hidden lines opens the fold
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
     let mut it = iter_at(w, 4, 2);
     insert(w, &mut it, "z");
     assert_hidden(w, "");
     // On its shown line: it stays
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
     let mut it = iter_at(w, 0, 3);
     insert(w, &mut it, "y");
     assert_hidden(w, "1-4");
@@ -505,37 +505,37 @@ fn edits() {
                     // one typed at the start of a range's own line)
     let mut it = iter_at(w, 6, 0);
     insert(w, &mut it, "\n\n");
-    assert!(!run_at(w, 7, EDITOR_FOLD_CLOSE));
-    assert!(run_at(w, 9, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 7, FoldAction::Close));
+    assert!(run_at(w, 9, FoldAction::Close));
     assert_hidden(w, "10-10");
-    run_at(w, 9, EDITOR_FOLD_OPEN);
+    run_at(w, 9, FoldAction::Open);
     // Lines removed above too
     let mut a = iter_at(w, 6, 0);
     let mut b = iter_at(w, 8, 0);
     delete(w, &mut a, &mut b);
-    assert!(run_at(w, 7, EDITOR_FOLD_CLOSE));
+    assert!(run_at(w, 7, FoldAction::Close));
     assert_hidden(w, "8-8");
-    run_at(w, 7, EDITOR_FOLD_OPEN);
+    run_at(w, 7, FoldAction::Open);
     // A range whose line went is gone
     let mut a = iter_at(w, 6, 0);
     let mut b = iter_at(w, 8, 0);
     delete(w, &mut a, &mut b); // the blank line and "int g"
-    assert!(!run_at(w, 6, EDITOR_FOLD_CLOSE));
-    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 6, FoldAction::Close));
+    assert!(run_at(w, 0, FoldAction::Close));
     assert_hidden(w, "1-4");
     // Read again after the pause: the new text's ranges, a fold kept while
     // its range still starts there
     set_text(w, CODE);
     wait_reading();
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
-    run_at(w, 7, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
+    run_at(w, 7, FoldAction::Close);
     let mut it = iter_at(w, 7, 0);
     insert(w, &mut it, "x;\n"); // g moves down a line
     let mut it = iter_at(w, 9, 0);
     insert(w, &mut it, "    c();\n"); // in g: opens it
     wait_reading();
     assert_hidden(w, "1-4");
-    assert!(run_at(w, 8, EDITOR_FOLD_CLOSE));
+    assert!(run_at(w, 8, FoldAction::Close));
     assert_hidden(w, "1-4 9-10");
     world_free(w);
 }
@@ -560,7 +560,7 @@ fn gutter() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
     put(w, 9, 0);
     click_fold(w, 0); // a range start: folded
     assert_hidden(w, "1-4");
@@ -592,20 +592,20 @@ fn server() {
         return;
     }
     let s0 = SCANS_STARTED.get();
-    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
+    let w = &world_server(CODE, "/p/main.c", EditorMode::Notepad, Some(CAPS_FOLDING));
     let (_, params) = fake_lsp::find(FOLDING, 0).expect("a request");
     let uri = format!("\"uri\":\"file://{}/main.c\"", PROJECT.with(|p| p.borrow().to_string_lossy().into_owned()));
     assert!(params.contains(&uri));
     assert_eq!(SCANS_STARTED.get(), s0);
     // Nothing until it answers: its ranges taken
-    assert!(!run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 0, FoldAction::Close));
     answer("[{\"startLine\":2,\"endLine\":4}]");
-    assert!(!run_at(w, 0, EDITOR_FOLD_CLOSE));
-    assert!(run_at(w, 2, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 0, FoldAction::Close));
+    assert!(run_at(w, 2, FoldAction::Close));
     assert_hidden(w, "3-4");
     // Not replaced by a late scan
     wait_ms(2800);
-    assert!(!run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 0, FoldAction::Close));
     assert_eq!(SCANS_STARTED.get(), s0);
     // An edit: the pending reading cancelled by the next one
     insert_at_cursor(w, " ");
@@ -619,46 +619,46 @@ fn server() {
     // A failed answer: the built-in scan at once
     answer("{\"bad\":1}");
     wait_scans();
-    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
-    run_at(w, 0, EDITOR_FOLD_OPEN);
+    assert!(run_at(w, 0, FoldAction::Close));
+    run_at(w, 0, FoldAction::Open);
     // An answer for older text: dropped
     insert_at_cursor(w, " ");
     wait_reading();
     events_clear();
     insert_at_cursor(w, " ");
     answer("[{\"startLine\":7,\"endLine\":9}]");
-    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE)); // the scan's ranges kept
-    run_at(w, 0, EDITOR_FOLD_OPEN);
+    assert!(run_at(w, 0, FoldAction::Close)); // the scan's ranges kept
+    run_at(w, 0, FoldAction::Open);
     wait_reading();
     // No answer: the scan after a while
     set_text(w, "int h(void) {\n    q();\n}\n");
     wait_reading();
-    assert!(!run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 0, FoldAction::Close));
     wait_scan();
-    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(run_at(w, 0, FoldAction::Close));
     assert_hidden(w, "1-1");
     world_free(w);
 
     // A server without folding ranges: the scan at once
-    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some("{\"hoverProvider\":true}"));
+    let w = &world_server(CODE, "/p/main.c", EditorMode::Notepad, Some("{\"hoverProvider\":true}"));
     assert_eq!(fake_lsp::count(FOLDING), 0);
-    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(run_at(w, 0, FoldAction::Close));
     world_free(w);
 }
 
 fn key(w: &World, keyval: i32, state: u32) -> bool {
-    editor_fold_handle_key(&w.tab, keyval as u32, state) != 0
+    editor_fold_handle_key(&w.tab, keyval as u32, state)
 }
 
 fn claims(t: &Tab, keyval: i32, state: u32) -> bool {
-    editor_fold_claims_key(t, keyval as u32, state) != 0
+    editor_fold_claims_key(t, keyval as u32, state)
 }
 
 fn notepad_keys() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
     events_clear();
     let cs = gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK;
     put(w, 2, 0);
@@ -692,18 +692,18 @@ fn notepad_keys() {
     ];
     for (keyval, hid) in chords {
         put(w, 0, 0);
-        w.st.edit(|s| s.np_chord_k = 1);
+        w.st.edit(|s| s.np_chord_k = true);
         assert!(claims(&w.tab, keyval, gd::GDK_CONTROL_MASK));
         assert!(key(w, keyval, gd::GDK_CONTROL_MASK));
-        assert_eq!(w.st.np_chord_k, 0);
+        assert!(!w.st.np_chord_k);
         assert_hidden(w, hid);
         assert_events("[]");
     }
     // Another key ends nothing here; Ctrl+Q is never claimed
-    w.st.edit(|s| s.np_chord_k = 1);
+    w.st.edit(|s| s.np_chord_k = true);
     assert!(!claims(&w.tab, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
     assert!(!key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
-    assert_ne!(w.st.np_chord_k, 0);
+    assert!(w.st.np_chord_k);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, 0));
     assert!(!claims(&w.tab, gd::GDK_KEY_q, gd::GDK_CONTROL_MASK));
     assert!(!claims(&w.tab, gd::GDK_KEY_Q, gd::GDK_CONTROL_MASK));
@@ -711,21 +711,21 @@ fn notepad_keys() {
     put(w, 6, 0);
     assert!(key(w, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
     assert_events("[][No fold here]");
-    w.st.edit(|s| s.np_chord_k = 0);
+    w.st.edit(|s| s.np_chord_k = false);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
     // Modifiers alone, other modes, no state, Org-mode
     assert!(!key(w, gd::GDK_KEY_Control_L, gd::GDK_CONTROL_MASK));
     assert!(!key(w, gd::GDK_KEY_ISO_Level3_Shift, 0));
-    w.tab.mode.set(EDITOR_MODE_VIM);
+    w.tab.mode.set(EditorMode::Vim);
     assert!(!key(w, gd::GDK_KEY_braceleft, cs));
-    w.st.edit(|s| s.np_chord_k = 1);
+    w.st.edit(|s| s.np_chord_k = true);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
-    w.st.edit(|s| s.np_chord_k = 0);
-    w.tab.mode.set(EDITOR_MODE_ORGMODE);
+    w.st.edit(|s| s.np_chord_k = false);
+    w.tab.mode.set(EditorMode::Orgmode);
     assert!(!key(w, gd::GDK_KEY_braceleft, cs));
-    w.st.edit(|s| s.np_chord_k = 1);
+    w.st.edit(|s| s.np_chord_k = true);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Notepad);
     mode_state_take(&w.tab);
     assert!(!key(w, gd::GDK_KEY_braceleft, cs));
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
@@ -742,7 +742,7 @@ fn emacs_keys() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_EMACS);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Emacs);
     events_clear();
     let c = gd::GDK_CONTROL_MASK;
     let cm = gd::GDK_CONTROL_MASK | gd::GDK_ALT_MASK;
@@ -816,19 +816,19 @@ fn emacs_keys() {
     world_free(w);
 
     // LaTeX keeps C-c (its own prefix hands C-c @ over); a .bib file not
-    let w = &world_new("\\begin{x}\n a\n\\end{x}\n", "/p/doc.tex", EDITOR_MODE_EMACS);
+    let w = &world_new("\\begin{x}\n a\n\\end{x}\n", "/p/doc.tex", EditorMode::Emacs);
     assert!(!key(w, gd::GDK_KEY_c, c));
     world_free(w);
-    let w = &world_new("x", "/p/doc.TEX", EDITOR_MODE_EMACS);
+    let w = &world_new("x", "/p/doc.TEX", EditorMode::Emacs);
     assert!(!key(w, gd::GDK_KEY_c, c));
     world_free(w);
-    let w = &world_new("@book{a,\n t = 1\n}\n", "/p/refs.bib", EDITOR_MODE_EMACS);
+    let w = &world_new("@book{a,\n t = 1\n}\n", "/p/refs.bib", EditorMode::Emacs);
     assert!(key(w, gd::GDK_KEY_c, c));
     world_free(w);
-    let w = &world_new("x", "/p/REFS.BIB", EDITOR_MODE_EMACS);
+    let w = &world_new("x", "/p/REFS.BIB", EditorMode::Emacs);
     assert!(key(w, gd::GDK_KEY_c, c));
     world_free(w);
-    let w = &world_new("x", "/p/noext", EDITOR_MODE_EMACS);
+    let w = &world_new("x", "/p/noext", EditorMode::Emacs);
     assert!(key(w, gd::GDK_KEY_c, c));
     world_free(w);
 }
@@ -837,14 +837,14 @@ fn split() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    let (t2, _st2, _view2) = view_init(w.app, &w.buffer, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
+    let (t2, _st2, _view2) = view_init(w.app, &w.buffer, "/p/main.c", EditorMode::Notepad);
     editor_fold_attach(w.app, &t2);
     // The folds are the buffer's: one per buffer, shared
     let tags = w.buffer.tag_table().size();
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
     assert_hidden(w, "1-4");
-    assert_ne!(editor_fold_run(&t2, EDITOR_FOLD_OPEN), 0);
+    assert!(editor_fold_run(&t2, FoldAction::Open));
     assert_hidden(w, "");
     assert_eq!(w.buffer.tag_table().size(), tags);
     // The first view gone: the other keeps reading the ranges
@@ -853,13 +853,13 @@ fn split() {
     set_text(w, "int h(void) {\n    q();\n}\n");
     wait_reading();
     put(w, 0, 0);
-    assert_ne!(editor_fold_run(&t2, EDITOR_FOLD_CLOSE), 0);
+    assert!(editor_fold_run(&t2, FoldAction::Close));
     assert_hidden(w, "1-1");
     // No tab left: the readings stop
     list_remove(&w.app.editors, &t2);
     set_text(w, CODE);
     wait_ms(900);
-    assert!(!run_at(w, 7, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 7, FoldAction::Close));
     editor_fold_release(&t2);
     // No app, no buffer, no view: nothing attached
     let none = EditorTab::new_tab();
@@ -879,8 +879,8 @@ fn last_view() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    let (t2, _st2, _view2) = view_init(w.app, &w.buffer, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
+    let (t2, _st2, _view2) = view_init(w.app, &w.buffer, "/p/main.c", EditorMode::Notepad);
     editor_fold_attach(w.app, &t2);
     insert_end(w, " ");
     let r0 = readings();
@@ -909,7 +909,7 @@ fn loop_until(cond: Option<&Cell<bool>>, until: Instant) {
 }
 
 fn reset(w: &World) {
-    run(w, EDITOR_FOLD_OPEN_EVERYTHING);
+    run(w, FoldAction::OpenEverything);
     set_text(w, CODE);
     wait_reading();
 }
@@ -929,28 +929,28 @@ fn ranges_moved() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
     // A line break typed inside a range's first line: its start stays
     insert_at(w, 7, 4, "\n");
-    assert!(run_at(w, 7, EDITOR_FOLD_CLOSE));
+    assert!(run_at(w, 7, FoldAction::Close));
     assert_hidden(w, "8-9");
     reset(w);
     // In its last line: its end moves down
     insert_at(w, 4, 4, "\n");
-    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(run_at(w, 0, FoldAction::Close));
     assert_hidden(w, "1-5");
     reset(w);
     // Lines removed up to a range's line: the range goes with them
     delete_lines(w, 5, 0, 7, 0);
-    assert!(!run_at(w, 5, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 5, FoldAction::Close));
     reset(w);
     // A range's end removed: it ends where the removal starts
     delete_lines(w, 3, 0, 7, 0);
-    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(run_at(w, 0, FoldAction::Close));
     assert_hidden(w, "1-3");
     reset(w);
     // Text typed just after a fold's hidden lines: it stays
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
     insert_at(w, 5, 0, " ");
     assert_hidden(w, "1-4");
     // A line break on a fold's line: the hidden text moves with it until
@@ -964,9 +964,9 @@ fn ranges_moved() {
     world_free(w);
 
     // A line joined into a range's first line: the range is gone
-    let w = &world_new("x = 1\ndef g():\n    a\n    b\n    c\n", "/p/tool.py", EDITOR_MODE_NOTEPAD);
+    let w = &world_new("x = 1\ndef g():\n    a\n    b\n    c\n", "/p/tool.py", EditorMode::Notepad);
     delete_lines(w, 0, 4, 1, 3);
-    assert!(!run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 0, FoldAction::Close));
     world_free(w);
 }
 
@@ -974,9 +974,9 @@ fn folds_more() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
     // Over a fold and back up from below it
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
     put(w, 0, 0);
     put(w, 1, 0);
     assert_eq!(cursor_line(w), 5);
@@ -988,24 +988,24 @@ fn folds_more() {
     put(w, 1, 0);
     assert_hidden(w, "");
     assert_eq!(cursor_line(w), 1);
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
     put(w, 8, 0);
     put(w, 4, 0);
     assert_hidden(w, "");
     assert_eq!(cursor_line(w), 4);
     // A hidden cursor goes to the outermost fold's line
     put(w, 2, 0);
-    assert!(run(w, EDITOR_FOLD_CLOSE_EVERYTHING));
+    assert!(run(w, FoldAction::CloseEverything));
     assert_eq!(cursor_line(w), 0);
     // Closed twice: one fold, opened once
-    assert!(run(w, EDITOR_FOLD_CLOSE_EVERYTHING));
-    assert!(run_at(w, 0, EDITOR_FOLD_OPEN));
+    assert!(run(w, FoldAction::CloseEverything));
+    assert!(run_at(w, 0, FoldAction::Open));
     assert_hidden(w, "2-2 8-8");
     // All levels opened: only the folds inside
-    assert!(run(w, EDITOR_FOLD_CLOSE_EVERYTHING));
-    assert!(run_at(w, 0, EDITOR_FOLD_OPEN_ALL_LEVELS));
+    assert!(run(w, FoldAction::CloseEverything));
+    assert!(run_at(w, 0, FoldAction::OpenAllLevels));
     assert_hidden(w, "8-8");
-    run(w, EDITOR_FOLD_OPEN_EVERYTHING);
+    run(w, FoldAction::OpenEverything);
     world_free(w);
 }
 
@@ -1023,9 +1023,9 @@ fn reading_more() {
     if no_display() {
         return;
     }
-    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EditorMode::Notepad);
     // A closed fold drawn otherwise than an open one
-    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    run_at(w, 0, FoldAction::Close);
     put(w, 9, 0);
     wait_ms(100);
     let closed = fold_cell(w, 0);
@@ -1033,7 +1033,7 @@ fn reading_more() {
     assert!(!closed.is_empty());
     assert_eq!(closed.len(), open.len());
     assert_ne!(open, closed);
-    run(w, EDITOR_FOLD_OPEN_EVERYTHING);
+    run(w, FoldAction::OpenEverything);
     // Read again only after the pause
     events_clear();
     insert_at_cursor(w, " ");
@@ -1049,7 +1049,7 @@ fn reading_more() {
     w.app.editors.borrow_mut().insert(0, decoy.clone());
     insert_at_cursor(w, " ");
     wait_reading();
-    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    assert!(run_at(w, 0, FoldAction::Close));
     list_remove(&w.app.editors, &decoy);
     world_free(w);
 }
@@ -1060,7 +1060,7 @@ fn server_late() {
     }
     // The built-in scan started past the wait, the answer before its
     // result: the answer kept
-    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
+    let w = &world_server(CODE, "/p/main.c", EditorMode::Notepad, Some(CAPS_FOLDING));
     wait_request(0);
     SCAN_STARTED.set(false);
     let pending_at = PENDING_AT.get().expect("a request seen");
@@ -1068,12 +1068,12 @@ fn server_late() {
     assert!(SCAN_STARTED.get());
     answer("[{\"startLine\":7,\"endLine\":9}]");
     wait_scans(); // the scan's result comes after the answer
-    assert!(!run_at(w, 0, EDITOR_FOLD_CLOSE));
-    assert!(run_at(w, 7, EDITOR_FOLD_CLOSE));
+    assert!(!run_at(w, 0, FoldAction::Close));
+    assert!(run_at(w, 7, FoldAction::Close));
     world_free(w);
     // Answered before the wait ends, then an edit: no scan at the end of
     // the wait
-    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
+    let w = &world_server(CODE, "/p/main.c", EditorMode::Notepad, Some(CAPS_FOLDING));
     wait_request(0);
     SCAN_STARTED.set(false);
     let pending_at = PENDING_AT.get().expect("a request seen");
@@ -1085,17 +1085,17 @@ fn server_late() {
     insert_end(w, " ");
     loop_until(None, pending_at + Duration::from_millis(2750));
     if in_time {
-        assert!(!run_at(w, 0, EDITOR_FOLD_CLOSE));
+        assert!(!run_at(w, 0, FoldAction::Close));
     } else {
         eprintln!("answered past the wait: not checked");
     }
     world_free(w);
     // Overlapping ranges: a hidden cursor goes to its fold's line, even
     // one another fold hides
-    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
+    let w = &world_server(CODE, "/p/main.c", EditorMode::Notepad, Some(CAPS_FOLDING));
     answer("[{\"startLine\":0,\"endLine\":2},{\"startLine\":1,\"endLine\":5}]");
     put(w, 4, 0);
-    assert!(run(w, EDITOR_FOLD_CLOSE_EVERYTHING));
+    assert!(run(w, FoldAction::CloseEverything));
     assert_hidden(w, "1-5");
     assert_eq!(cursor_line(w), 1);
     world_free(w);

@@ -8,12 +8,15 @@
 
 use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
 use crate::code::code_nav::code_nav_is_code;
+use crate::code::code_symbol::CodeLang;
+use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;
 use crate::code::lsp_protocol::LspCompletionList;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::glib as g;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -27,21 +30,13 @@ use gtk4::glib::translate::ToGlibPtr;
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const COMPLETE_KEY: &str = "code-complete-state";
 const AUTO_DELAY_MS: u64 = 150;
 const TRIGGER_DELAY_MS: u64 = 40;
-const MAX_COMP_ITEMS: c_uint = 60;
-/// CODE_LANG_NONE, CODE_LANG_C
-const LANG_NONE: c_int = 0;
-const LANG_C: c_int = 1;
-/// CODE_SYM_VARIABLE
-const SYM_VARIABLE: c_int = 5;
-/// EDITOR_MODE_ORGMODE
-const MODE_ORGMODE: c_int = 3;
+const MAX_COMP_ITEMS: u32 = 60;
 
 /// CodeCompleteCanAutoFunc
 pub type CodeCompleteCanAutoFunc = Option<fn(tab: &Tab) -> bool>;
@@ -50,24 +45,24 @@ pub type CodeCompleteCanAutoFunc = Option<fn(tab: &Tab) -> bool>;
 
 #[derive(Default)]
 struct Item {
-    label: CString,
-    detail: Option<CString>,
-    documentation: Option<CString>,
-    insert_text: Option<CString>,
-    filter_text: Option<CString>,
-    sort_text: Option<CString>,
-    kind: c_int,
+    label: String,
+    detail: Option<String>,
+    documentation: Option<String>,
+    insert_text: Option<String>,
+    filter_text: Option<String>,
+    sort_text: Option<String>,
+    kind: SymbolKind,
     has_edit: bool,
-    edit_start_line: c_int,
-    edit_start_col: c_int,
-    edit_end_line: c_int,
-    edit_end_col: c_int,
-    edit_text: Option<CString>,
+    edit_start_line: i32,
+    edit_start_col: i32,
+    edit_end_line: i32,
+    edit_end_col: i32,
+    edit_text: Option<String>,
 }
 
 impl Item {
     /// The text an item is sorted by
-    fn sort_key(&self) -> &CStr {
+    fn sort_key(&self) -> &str {
         self.sort_text.as_deref().unwrap_or(&self.label)
     }
 }
@@ -77,7 +72,7 @@ fn item_of(obj: &glib::Object) -> Ref<'_, Item> {
 }
 
 /// A text, None when empty
-fn nonempty(s: &Option<CString>) -> Option<&CStr> {
+fn nonempty(s: &Option<String>) -> Option<&str> {
     s.as_deref().filter(|s| !s.is_empty())
 }
 
@@ -100,12 +95,12 @@ struct CodeComplete {
     incomplete: Cell<bool>,
     visible: Cell<bool>,
     applying: Cell<bool>,
-    anchor_line: Cell<c_int>,
-    prefix_start_col: Cell<c_int>, // byte offset of prefix start on anchor_line
+    anchor_line: Cell<i32>,
+    prefix_start_col: Cell<i32>, // byte offset of prefix start on anchor_line
     timer: RefCell<Option<glib::SourceId>>,
-    pending_trigger: RefCell<Option<CString>>,
+    pending_trigger: RefCell<Option<String>>,
     lsp_req_id: Cell<i64>,
-    serial: Cell<c_uint>,
+    serial: Cell<u32>,
     buffer: glib::WeakRef<gtk4::TextBuffer>,
     buffer_handlers: RefCell<Vec<glib::SignalHandlerId>>,
     destroy_handler: RefCell<Option<glib::SignalHandlerId>>,
@@ -127,21 +122,20 @@ fn comp_of(tab: &Tab) -> Option<C> {
     view_of(tab).and_then(|v| comp_of_view(&v))
 }
 
-fn kind_short(k: c_int) -> &'static CStr {
+fn kind_short(k: SymbolKind) -> &'static str {
     match k {
-        0 => c"fn",
-        1 => c"mtd",
-        2 => c"mac",
-        3 => c"typ",
-        4 => c"cls",
-        5 => c"var",
-        6 => c"cst",
-        7 => c"fld",
-        8 => c"mod",
-        9 => c"tgt",
-        10 => c"lbl",
-        11 => c"bib",
-        _ => c"sym",
+        SymbolKind::Function => "fn",
+        SymbolKind::Method => "mtd",
+        SymbolKind::Macro => "mac",
+        SymbolKind::Type => "typ",
+        SymbolKind::Class => "cls",
+        SymbolKind::Variable => "var",
+        SymbolKind::Constant => "cst",
+        SymbolKind::Field => "fld",
+        SymbolKind::Module => "mod",
+        SymbolKind::Target => "tgt",
+        SymbolKind::Label => "lbl",
+        SymbolKind::Reference => "bib",
     }
 }
 
@@ -153,7 +147,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    const CSS: &CStr = c"popover.code-complete-popover > contents {
+    const CSS: &str = "popover.code-complete-popover > contents {
   padding: 2px;
   background-color: @bg_raised;
   border: 1px solid @border_strong;
@@ -180,9 +174,9 @@ fn ensure_css() {
 /// indexes)
 struct Prefix {
     text: Vec<u8>,
-    line: c_int,
-    start_col: c_int,
-    cur_col: c_int,
+    line: i32,
+    start_col: i32,
+    cur_col: i32,
 }
 
 impl CodeComplete {
@@ -204,10 +198,10 @@ impl CodeComplete {
         self.view().is_some_and(|v| v.has_focus())
     }
 
-    fn lang(&self) -> c_int {
-        let lang = self.tab().and_then(|t| tab_path(&t)).map_or(LANG_C, |p| code_lang_from_name(&p));
-        if lang == LANG_NONE {
-            LANG_C
+    fn lang(&self) -> CodeLang {
+        let lang = self.tab().and_then(|t| tab_path(&t)).map_or(CodeLang::C, |p| code_lang_from_name(&p));
+        if lang == CodeLang::None {
+            CodeLang::C
         } else {
             lang
         }
@@ -227,7 +221,7 @@ impl CodeComplete {
         let text = ls.slice(&cur);
         let text = text.as_bytes();
         let lang = self.lang();
-        let mut start = col.min(text.len() as c_int);
+        let mut start = col.min(text.len() as i32);
         while start > 0 && code_is_word_char(lang, u32::from(text[start as usize - 1])) {
             start -= 1;
         }
@@ -276,7 +270,7 @@ impl CodeComplete {
 }
 
 /// The text iter at a byte index of line (both clamped)
-fn clamped_iter(buf: &gtk4::TextBuffer, line: c_int, col: c_int, lines: c_int) -> gtk4::TextIter {
+fn clamped_iter(buf: &gtk4::TextBuffer, line: i32, col: i32, lines: i32) -> gtk4::TextIter {
     let mut it = buf.iter_at_line(line.clamp(0, lines - 1)).unwrap_or_else(|| buf.end_iter());
     let mut eol = it;
     if !eol.ends_line() {
@@ -363,15 +357,15 @@ fn factory() -> gtk4::SignalListItemFactory {
         let Some(label) = kind.next_sibling().and_downcast::<gtk4::Label>() else { return };
         let Some(detail) = bx.last_child().and_downcast::<gtk4::Label>() else { return };
         let it = item_of(&obj);
-        kind.set_text(&kind_short(it.kind).to_string_lossy());
-        label.set_text(&it.label.to_string_lossy());
+        kind.set_text(kind_short(it.kind));
+        label.set_text(it.label.as_str());
         match nonempty(&it.detail) {
             Some(d) => {
                 let esc = |s: &str| glib::markup_escape_text(s);
                 detail.set_markup(&format!(
                     "<span foreground=\"{}\">{}</span>",
-                    esc(&palette_color(PAL_FG_SUBTLE as c_int).to_string_lossy()),
-                    esc(&d.to_string_lossy())
+                    esc(palette_color(PAL_FG_SUBTLE as i32).as_str()),
+                    esc(d)
                 ));
                 detail.set_visible(true);
             }
@@ -460,8 +454,8 @@ fn position_and_show(cc: &C, ui: &Ui) {
         return;
     };
     ui.popover.set_pointing_to(Some(&gdk::Rectangle::new(
-        at.x() as c_int,
-        at.y() as c_int,
+        at.x() as i32,
+        at.y() as i32,
         r.width().max(1),
         r.height().max(1),
     )));
@@ -478,10 +472,10 @@ fn refilter_and_present(cc: &C, prefix: &[u8]) {
     }
     let Some(ui) = ensure_popover(cc) else { return };
     let plow = prefix.to_ascii_lowercase();
-    let mut ranked: Vec<(glib::BoxedAnyObject, c_int)> = Vec::new();
+    let mut ranked: Vec<(glib::BoxedAnyObject, i32)> = Vec::new();
     for obj in cc.all_items.borrow().iter() {
         let it = item_of(obj.upcast_ref());
-        let f = nonempty(&it.filter_text).unwrap_or(&it.label).to_bytes();
+        let f = nonempty(&it.filter_text).unwrap_or(&it.label).as_bytes();
         let rank = if prefix.is_empty() || f.starts_with(prefix) {
             0
         } else {
@@ -523,7 +517,9 @@ fn show_buffer_fallback(cc: &C, prefix: &[u8]) {
     cc.incomplete.set(false);
     let items = words
         .iter()
-        .map(|w| glib::BoxedAnyObject::new(Item { label: g::cstring(w), kind: SYM_VARIABLE, ..Default::default() }))
+        .map(|w| {
+            glib::BoxedAnyObject::new(Item { label: g::lossy(w), kind: SymbolKind::Variable, ..Default::default() })
+        })
         .collect();
     cc.all_items.replace(items);
     refilter_and_present(cc, prefix);
@@ -574,7 +570,7 @@ fn on_lsp_completions(cc: &C, list: Option<&LspCompletionList>, manual: bool) {
     refilter_and_present(cc, &p.text);
 }
 
-fn start_completion(cc: &C, trigger_char: Option<&CStr>, manual: bool) {
+fn start_completion(cc: &C, trigger_char: Option<&str>, manual: bool) {
     let Some(buf) = cc.buffer() else { return };
     cc.cancel_pending();
     cc.serial.set(cc.serial.get().wrapping_add(1));
@@ -618,9 +614,9 @@ pub fn code_complete_hide(tab: &Tab) {
 }
 
 /// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
-pub fn code_complete_trigger(_app: App, tab: &Tab) {
+pub fn code_complete_trigger(tab: &Tab) {
     let Some(cc) = comp_of(tab) else { return };
-    if tab_buffer(tab).is_none() || tab.mode.get() == MODE_ORGMODE {
+    if tab_buffer(tab).is_none() || tab.mode.get() == EditorMode::Orgmode {
         return;
     }
     start_completion(&cc, None, true);
@@ -628,7 +624,7 @@ pub fn code_complete_trigger(_app: App, tab: &Tab) {
 
 /// Handle navigation / accept / dismiss keys while the popover is
 /// visible: true if the key was consumed
-pub fn code_complete_handle_key(tab: &Tab, keyval: c_uint, state: gdkffi::GdkModifierType) -> bool {
+pub fn code_complete_handle_key(tab: &Tab, keyval: u32, state: gdkffi::GdkModifierType) -> bool {
     let Some(cc) = comp_of(tab).filter(|c| c.visible.get()) else { return false };
     let Some(ui) = cc.ui() else { return false };
     let n = ui.store.n_items();
@@ -636,7 +632,7 @@ pub fn code_complete_handle_key(tab: &Tab, keyval: c_uint, state: gdkffi::GdkMod
         return false;
     }
     let ctrl = (state & gdkffi::GDK_CONTROL_MASK) != 0;
-    let key = keyval as c_int;
+    let key = keyval as i32;
 
     if key == gdkffi::GDK_KEY_Escape {
         cc.hide();
@@ -695,7 +691,7 @@ fn on_insert_text_after(cc: &C, text: &[u8]) {
     if cc.applying.get() || passive || !cc.has_focus() {
         return;
     }
-    if mode == MODE_ORGMODE || !code_nav_is_code(&tab) {
+    if mode == EditorMode::Orgmode || !code_nav_is_code(&tab) {
         return;
     }
     if !cc.auto_allowed() {
@@ -708,7 +704,7 @@ fn on_insert_text_after(cc: &C, text: &[u8]) {
 
     if is_trigger_char(cc, text) {
         cc.cancel_pending();
-        cc.pending_trigger.replace(Some(g::cstring(text)));
+        cc.pending_trigger.replace(Some(g::lossy(text)));
         schedule(cc, TRIGGER_DELAY_MS);
         return;
     }
@@ -863,7 +859,7 @@ pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFu
             #[strong]
             weak,
             move |args| {
-                let len = args.get(3).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0).max(0) as usize;
+                let len = args.get(3).and_then(|v| v.get::<i32>().ok()).unwrap_or(0).max(0) as usize;
                 let text: &[u8] = match args.get(2) {
                     // SAFETY: the text of insert-text holds len bytes (not
                     // NUL-terminated there)

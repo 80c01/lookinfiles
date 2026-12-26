@@ -4,11 +4,8 @@
 
 use crate::gettext::ntr;
 use crate::glib;
-use crate::preview::preview_doc::{
-    text_width, DocWriter, STYLE_ADDED, STYLE_BOLD, STYLE_DIM, STYLE_ERROR, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN,
-    STYLE_REMOVED, STYLE_SUCCESS, STYLE_TITLE,
-};
-use std::ffi::c_int;
+use crate::preview::preview_doc::PreviewStyle;
+use crate::preview::preview_doc::{text_width, DocWriter};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Line {
@@ -222,37 +219,37 @@ pub fn diff_summarize(text: &[u8]) -> Option<DiffSummary> {
     (!s.files.is_empty() && (hunks || binary)).then_some(s)
 }
 
-fn append(doc: &mut DocWriter, style: c_int, text: &[u8]) {
+fn append(doc: &mut DocWriter, style: PreviewStyle, text: &[u8]) {
     doc.append_styled(style, glib::until_nul(text));
 }
 
 fn append_counts(doc: &mut DocWriter, added: u32, removed: u32) {
-    append(doc, STYLE_SUCCESS, format!("+{added}").as_bytes());
-    append(doc, STYLE_PLAIN, b" ");
-    append(doc, STYLE_ERROR, format!("−{removed}").as_bytes());
+    append(doc, PreviewStyle::Success, format!("+{added}").as_bytes());
+    append(doc, PreviewStyle::Plain, b" ");
+    append(doc, PreviewStyle::Error, format!("−{removed}").as_bytes());
 }
 
 fn append_summary(doc: &mut DocWriter, s: &DiffSummary) {
     if let Some(subject) = &s.subject {
-        append(doc, STYLE_TITLE, subject);
+        append(doc, PreviewStyle::Title, subject);
         doc.append(b"\n");
     }
     let start = doc.offset();
     let n = s.files.len() as u32;
-    append(doc, STYLE_PLAIN, &glib::printf_u(&ntr("%u file changed, ", "%u files changed, ", n as u64), &[n]));
+    append(doc, PreviewStyle::Plain, &glib::printf_u(&ntr("%u file changed, ", "%u files changed, ", n as u64), &[n]));
     append_counts(doc, s.added, s.removed);
     doc.append(b"\n");
     let end = doc.offset();
-    doc.add_span(start, end, STYLE_BOLD);
+    doc.add_span(start, end, PreviewStyle::Bold);
     let width = s.files.iter().map(|f| text_width(&f.path)).max().unwrap_or(0).min(60);
     for f in &s.files {
-        append(doc, STYLE_PLAIN, b"  ");
-        append(doc, STYLE_FILE, &f.path);
+        append(doc, PreviewStyle::Plain, b"  ");
+        append(doc, PreviewStyle::File, &f.path);
         for _ in text_width(&f.path)..width + 2 {
             doc.append(b" ");
         }
         if f.binary {
-            append(doc, STYLE_DIM, b"binary");
+            append(doc, PreviewStyle::Dim, b"binary");
         } else {
             append_counts(doc, f.added, f.removed);
         }
@@ -278,17 +275,17 @@ pub fn diff_view_append(doc: &mut DocWriter, text: &[u8]) -> bool {
                 if i > 0 && !ls[i - 1].is_empty() {
                     doc.append(b"\n");
                 }
-                STYLE_FILE
+                PreviewStyle::File
             }
-            Line::Meta | Line::NoNewline | Line::Binary => STYLE_DIM,
-            Line::Hunk => STYLE_HUNK,
-            Line::Added => STYLE_ADDED,
-            Line::Removed => STYLE_REMOVED,
-            Line::Text if line.starts_with(b"Subject: ") => STYLE_BOLD,
+            Line::Meta | Line::NoNewline | Line::Binary => PreviewStyle::Dim,
+            Line::Hunk => PreviewStyle::Hunk,
+            Line::Added => PreviewStyle::Added,
+            Line::Removed => PreviewStyle::Removed,
+            Line::Text if line.starts_with(b"Subject: ") => PreviewStyle::Bold,
             Line::Text if line.starts_with(b"From ") || line.starts_with(b"From: ") || line.starts_with(b"Date: ") => {
-                STYLE_DIM
+                PreviewStyle::Dim
             }
-            _ => STYLE_PLAIN,
+            _ => PreviewStyle::Plain,
         };
         // Whole-line backgrounds cover the line break too
         let start = doc.offset();

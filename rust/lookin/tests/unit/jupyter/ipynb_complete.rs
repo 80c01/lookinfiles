@@ -16,9 +16,9 @@ use gtk4::{Label, Popover, TextBuffer, Window};
 use lookin::jupyter::ipynb_complete::{
     ipynb_complete_attach, ipynb_complete_hide, ipynb_complete_key, ipynb_complete_release, ipynb_complete_reply,
 };
+use lookin::jupyter::ipynb_kernel::KernelState;
 use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
-use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -35,7 +35,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // IPYNB_KERNEL_IDLE of jupyter/ipynb_kernel.rs
-const IPYNB_KERNEL_IDLE: i32 = 2;
 
 const DOC: &str = concat!(
     "{\"cells\": [{\"cell_type\": \"code\", \"execution_count\": null, \"metadata\": {}, \"outputs\": [],",
@@ -54,14 +53,14 @@ fn kernel_new(idle: bool) -> Option<std::rc::Rc<IpynbKernel>> {
     let tmp = glib::tmp_dir();
     assert!(k.start(&[b"sh", b"-c", script.as_bytes()], None, b"", tmp.to_str().unwrap().as_bytes()).is_ok());
     let end = Instant::now() + Duration::from_secs(10);
-    while idle && k.state() != IPYNB_KERNEL_IDLE && Instant::now() < end {
+    while idle && k.state() != KernelState::Idle && Instant::now() < end {
         glib::MainContext::default().iteration(true);
     }
     Some(std::rc::Rc::new(k))
 }
 
 /// The state of the tab's kernel
-fn kernel_state(t: &IpynbTab) -> i32 {
+fn kernel_state(t: &IpynbTab) -> KernelState {
     t.kernel.borrow().as_ref().expect("a kernel").state()
 }
 
@@ -75,7 +74,7 @@ fn setup(kernel: bool) -> (Rc<IpynbTab>, Window) {
     ipynb_complete_attach(&t, &view_of(&t, 0));
     if kernel {
         t.kernel.replace(kernel_new(true));
-        assert_eq!(kernel_state(&t), IPYNB_KERNEL_IDLE);
+        assert_eq!(kernel_state(&t), KernelState::Idle);
     }
     spin(30);
     (t, win)
@@ -95,7 +94,7 @@ fn buffer_of(t: &IpynbTab, index: u32) -> TextBuffer {
 }
 
 /// Focus the view at index, the cursor at offset (-1: the end)
-fn focus_at(t: &IpynbTab, index: u32, offset: c_int) {
+fn focus_at(t: &IpynbTab, index: u32, offset: i32) {
     view_of(t, index).grab_focus();
     let b = buffer_of(t, index);
     b.place_cursor(&b.iter_at_offset(offset)); // (-1: the end)
@@ -147,7 +146,7 @@ fn kinds() -> Vec<Vec<u8>> {
     strv(&["function", "property", ""])
 }
 
-fn reply(t: &IpynbTab, request: u32, m: &[Vec<u8>], k: &[Vec<u8>], start: c_int, end: c_int) {
+fn reply(t: &IpynbTab, request: u32, m: &[Vec<u8>], k: &[Vec<u8>], start: i32, end: i32) {
     ipynb_complete_reply(t, request, m, k, start, end);
 }
 

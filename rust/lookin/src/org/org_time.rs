@@ -3,57 +3,56 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::{self, Gboolean};
+use crate::glib::{self};
 use gtk4::glib::translate::IntoGlib;
 use gtk4::glib::{Date, DateMonth};
-use std::ffi::c_int;
 
 /// The current time a timestamp is made from
 pub type Now = gtk4::glib::DateTime;
 
-/// OrgTsField
-pub const ORG_TS_FIELD_DAY: c_int = 2;
-pub const ORG_TS_FIELD_MINUTE: c_int = 4;
-
 // OrgTsField
-const FIELD_YEAR: c_int = 0;
-const FIELD_MONTH: c_int = 1;
-const FIELD_DAY: c_int = 2;
-const FIELD_HOUR: c_int = 3;
-const FIELD_MINUTE: c_int = 4;
-const FIELD_REPEAT: c_int = 5;
+/// A field of a timestamp
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum StampField {
+    Year,
+    Month,
+    Day,
+    Hour,
+    Minute,
+    Repeat,
+}
 
-const DAY_NAMES: [&std::ffi::CStr; 7] = [c"Mon", c"Tue", c"Wed", c"Thu", c"Fri", c"Sat", c"Sun"];
+const DAY_NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /// OrgTimestamp
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct OrgTimestamp {
-    pub active: Gboolean,
-    pub year: c_int,
-    pub month: c_int,
-    pub day: c_int,
-    pub has_time: Gboolean,
-    pub hour: c_int,
-    pub minute: c_int,
-    pub has_end: Gboolean,
-    pub end_hour: c_int,
-    pub end_minute: c_int,
+    pub active: bool,
+    pub year: i32,
+    pub month: i32,
+    pub day: i32,
+    pub has_time: bool,
+    pub hour: i32,
+    pub minute: i32,
+    pub has_end: bool,
+    pub end_hour: i32,
+    pub end_minute: i32,
     pub repeat_kind: [u8; 3],
-    pub repeat_n: c_int,
+    pub repeat_n: i32,
     pub repeat_unit: u8,
     pub warn_kind: [u8; 3],
-    pub warn_n: c_int,
+    pub warn_n: i32,
     pub warn_unit: u8,
-    pub off_year: c_int,
-    pub off_month: c_int,
-    pub off_day: c_int,
-    pub off_dayname: c_int,
-    pub off_hour: c_int,
-    pub off_minute: c_int,
-    pub off_end_hour: c_int,
-    pub off_end_minute: c_int,
-    pub off_repeat: c_int,
+    pub off_year: i32,
+    pub off_month: i32,
+    pub off_day: i32,
+    pub off_dayname: i32,
+    pub off_hour: i32,
+    pub off_minute: i32,
+    pub off_end_hour: i32,
+    pub off_end_minute: i32,
+    pub off_repeat: i32,
 }
 
 const MONTHS: [DateMonth; 12] = [
@@ -79,36 +78,36 @@ fn date_of(ts: &OrgTimestamp) -> Option<Date> {
 }
 
 fn store(d: &Date, ts: &mut OrgTimestamp) {
-    ts.year = d.year() as c_int;
+    ts.year = d.year() as i32;
     ts.month = d.month().into_glib();
-    ts.day = d.day() as c_int;
+    ts.day = d.day() as i32;
 }
 
-fn valid_dmy(day: c_int, month: c_int, year: c_int) -> bool {
+fn valid_dmy(day: i32, month: i32, year: i32) -> bool {
     date_of(&OrgTimestamp { year, month, day, ..Default::default() }).is_some()
 }
 
 /// The weekday of ts from 0 (Monday), None for an invalid date
-fn weekday_of(ts: &OrgTimestamp) -> Option<c_int> {
+fn weekday_of(ts: &OrgTimestamp) -> Option<i32> {
     Some(date_of(ts)?.weekday().into_glib() - 1)
 }
 
 /// The English day name of a date, "???" when it is invalid
-pub fn org_day_name(year: c_int, month: c_int, day: c_int) -> &'static [u8] {
+pub fn org_day_name(year: i32, month: i32, day: i32) -> &'static [u8] {
     match weekday_of(&OrgTimestamp { year, month, day, ..Default::default() }) {
-        Some(d) => DAY_NAMES[d as usize].to_bytes(),
+        Some(d) => DAY_NAMES[d as usize].as_bytes(),
         None => b"???",
     }
 }
 
 /// Read exactly n digits at s[*i] (*i moved past those read, also on failure)
-fn read_digits(s: &[u8], len: usize, i: &mut usize, n: usize, out: &mut c_int) -> bool {
-    let mut v: c_int = 0;
+fn read_digits(s: &[u8], len: usize, i: &mut usize, n: usize, out: &mut i32) -> bool {
+    let mut v: i32 = 0;
     for _ in 0..n {
         if *i >= len || !s[*i].is_ascii_digit() {
             return false;
         }
-        v = v.wrapping_mul(10).wrapping_add((s[*i] - b'0') as c_int);
+        v = v.wrapping_mul(10).wrapping_add((s[*i] - b'0') as i32);
         *i += 1;
     }
     *out = v;
@@ -116,11 +115,11 @@ fn read_digits(s: &[u8], len: usize, i: &mut usize, n: usize, out: &mut c_int) -
 }
 
 /// Read a 1 or 2 digit hour then ":MM"
-fn read_time(s: &[u8], len: usize, i: &mut usize, h: &mut c_int, m: &mut c_int) -> bool {
+fn read_time(s: &[u8], len: usize, i: &mut usize, h: &mut i32, m: &mut i32) -> bool {
     let mut j = *i;
     let (mut v, mut nd) = (0, 0);
     while j < len && s[j].is_ascii_digit() && nd < 2 {
-        v = v * 10 + (s[j] - b'0') as c_int;
+        v = v * 10 + (s[j] - b'0') as i32;
         j += 1;
         nd += 1;
     }
@@ -143,10 +142,10 @@ fn is_unit(c: u8) -> bool {
 }
 
 /// A number of digits at s[*k..end] (wrapping as the int of C) and how many
-fn read_number(s: &[u8], end: usize, k: &mut usize) -> (c_int, usize) {
-    let (mut n, mut nd): (c_int, usize) = (0, 0);
+fn read_number(s: &[u8], end: usize, k: &mut usize) -> (i32, usize) {
+    let (mut n, mut nd): (i32, usize) = (0, 0);
     while *k < end && s[*k].is_ascii_digit() {
-        n = n.wrapping_mul(10).wrapping_add((s[*k] - b'0') as c_int);
+        n = n.wrapping_mul(10).wrapping_add((s[*k] - b'0') as i32);
         *k += 1;
         nd += 1;
     }
@@ -175,23 +174,23 @@ fn parse(s: &[u8], ts: &mut OrgTimestamp) -> bool {
         return false;
     }
     match s[0] {
-        b'<' if s[len - 1] == b'>' => ts.active = 1,
-        b'[' if s[len - 1] == b']' => ts.active = 0,
+        b'<' if s[len - 1] == b'>' => ts.active = true,
+        b'[' if s[len - 1] == b']' => ts.active = false,
         _ => return false,
     }
     let end = len - 1;
     let mut i = 1;
-    ts.off_year = i as c_int;
+    ts.off_year = i as i32;
     if !read_digits(s, end, &mut i, 4, &mut ts.year) || i >= end || s[i] != b'-' {
         return false;
     }
     i += 1;
-    ts.off_month = i as c_int;
+    ts.off_month = i as i32;
     if !read_digits(s, end, &mut i, 2, &mut ts.month) || i >= end || s[i] != b'-' {
         return false;
     }
     i += 1;
-    ts.off_day = i as c_int;
+    ts.off_day = i as i32;
     if !read_digits(s, end, &mut i, 2, &mut ts.day) || !valid_dmy(ts.day, ts.month, ts.year) {
         return false;
     }
@@ -204,22 +203,22 @@ fn parse(s: &[u8], ts: &mut OrgTimestamp) -> bool {
         let tok = i;
         let (mut h, mut m) = (0, 0);
         if c.is_ascii_digit() && read_time(s, end, &mut i, &mut h, &mut m) {
-            if ts.has_time != 0 {
+            if ts.has_time {
                 return false;
             }
-            ts.has_time = 1;
+            ts.has_time = true;
             ts.hour = h;
             ts.minute = m;
-            ts.off_hour = tok as c_int;
-            ts.off_minute = i as c_int - 2;
+            ts.off_hour = tok as i32;
+            ts.off_minute = i as i32 - 2;
             if i < end && s[i] == b'-' {
                 let mut t2 = i + 1;
                 if read_time(s, end, &mut t2, &mut h, &mut m) {
-                    ts.has_end = 1;
+                    ts.has_end = true;
                     ts.end_hour = h;
                     ts.end_minute = m;
-                    ts.off_end_hour = i as c_int + 1;
-                    ts.off_end_minute = t2 as c_int - 2;
+                    ts.off_end_hour = i as i32 + 1;
+                    ts.off_end_minute = t2 as i32 - 2;
                     i = t2;
                 }
             }
@@ -242,7 +241,7 @@ fn parse(s: &[u8], ts: &mut OrgTimestamp) -> bool {
             ts.repeat_kind = kind;
             ts.repeat_n = n;
             ts.repeat_unit = s[k];
-            ts.off_repeat = tok as c_int;
+            ts.off_repeat = tok as i32;
             i = k + 1;
         } else if c == b'-' {
             let mut k = i + 1;
@@ -262,7 +261,7 @@ fn parse(s: &[u8], ts: &mut OrgTimestamp) -> bool {
         } else if c.is_ascii_alphabetic() || c >= 0x80 {
             // Day name (any language): skipped, recomputed when formatting
             if ts.off_dayname < 0 {
-                ts.off_dayname = i as c_int;
+                ts.off_dayname = i as i32;
             }
             while i < end && s[i] != b' ' && s[i] != b'>' && s[i] != b']' {
                 i += 1;
@@ -288,12 +287,12 @@ fn kind_str(k: &[u8; 3]) -> &[u8] {
 /// The text of ts, its day name recomputed
 pub fn org_timestamp_format(ts: &OrgTimestamp) -> Vec<u8> {
     let day = org_day_name(ts.year, ts.month, ts.day);
-    let mut out = vec![if ts.active != 0 { b'<' } else { b'[' }];
+    let mut out = vec![if ts.active { b'<' } else { b'[' }];
     out.extend(format!("{:04}-{:02}-{:02} ", ts.year, ts.month, ts.day).bytes());
     out.extend_from_slice(day);
-    if ts.has_time != 0 {
+    if ts.has_time {
         out.extend(format!(" {:02}:{:02}", ts.hour, ts.minute).bytes());
-        if ts.has_end != 0 {
+        if ts.has_end {
             out.extend(format!("-{:02}:{:02}", ts.end_hour, ts.end_minute).bytes());
         }
     }
@@ -305,12 +304,12 @@ pub fn org_timestamp_format(ts: &OrgTimestamp) -> Vec<u8> {
             out.push(unit);
         }
     }
-    out.push(if ts.active != 0 { b'>' } else { b']' });
+    out.push(if ts.active { b'>' } else { b']' });
     glib::until_nul(&out).to_vec()
 }
 
 /// The timestamp of line (up to a NUL) around byte col: (start, end, ts)
-pub fn org_timestamp_find(line: &[u8], col: c_int) -> Option<(c_int, c_int, OrgTimestamp)> {
+pub fn org_timestamp_find(line: &[u8], col: i32) -> Option<(i32, i32, OrgTimestamp)> {
     let l = glib::until_nul(line);
     for i in 0..l.len() {
         let close = match l[i] {
@@ -318,47 +317,47 @@ pub fn org_timestamp_find(line: &[u8], col: c_int) -> Option<(c_int, c_int, OrgT
             b'[' => b']',
             _ => continue,
         };
-        if i as c_int > col {
+        if i as i32 > col {
             break;
         }
         let Some(c) = l[i + 1..].iter().position(|&x| x == close) else { continue };
         let e = i + 1 + c + 1;
-        if col > e as c_int {
+        if col > e as i32 {
             continue;
         }
         let mut tmp = cleared();
         if parse(&l[i..e], &mut tmp) {
-            return Some((i as c_int, e as c_int, tmp));
+            return Some((i as i32, e as i32, tmp));
         }
     }
     None
 }
 
 /// The field (OrgTsField) at byte rel of the timestamp's text
-pub fn org_timestamp_field_at(ts: &OrgTimestamp, rel: c_int) -> c_int {
-    let after = |off: c_int| off >= 0 && rel >= off;
+pub fn org_timestamp_field_at(ts: &OrgTimestamp, rel: i32) -> StampField {
+    let after = |off: i32| off >= 0 && rel >= off;
     if after(ts.off_repeat) {
-        FIELD_REPEAT
+        StampField::Repeat
     } else if after(ts.off_end_minute) {
-        FIELD_MINUTE
+        StampField::Minute
     } else if after(ts.off_end_hour) {
-        FIELD_HOUR
+        StampField::Hour
     } else if after(ts.off_minute) {
-        FIELD_MINUTE
+        StampField::Minute
     } else if after(ts.off_hour) {
-        FIELD_HOUR
+        StampField::Hour
     } else if rel >= ts.off_day {
-        FIELD_DAY
+        StampField::Day
     } else if rel >= ts.off_month {
-        FIELD_MONTH
+        StampField::Month
     } else if rel >= ts.off_year && rel < ts.off_month {
-        FIELD_YEAR
+        StampField::Year
     } else {
-        FIELD_DAY
+        StampField::Day
     }
 }
 
-fn add_days(ts: &mut OrgTimestamp, n: c_int) {
+fn add_days(ts: &mut OrgTimestamp, n: i32) {
     let Some(mut d) = date_of(ts) else { return };
     let moved = if n >= 0 { d.add_days(n as u32) } else { d.subtract_days(n.unsigned_abs()) };
     if moved.is_ok() {
@@ -366,7 +365,7 @@ fn add_days(ts: &mut OrgTimestamp, n: c_int) {
     }
 }
 
-fn add_months(ts: &mut OrgTimestamp, n: c_int) {
+fn add_months(ts: &mut OrgTimestamp, n: i32) {
     let Some(mut d) = date_of(ts) else { return };
     let moved = if n >= 0 { d.add_months(n as u32) } else { d.subtract_months(n.unsigned_abs()) };
     if moved.is_ok() {
@@ -375,12 +374,12 @@ fn add_months(ts: &mut OrgTimestamp, n: c_int) {
 }
 
 /// Add minutes to the start time (and the end time), carrying into days
-fn add_minutes(ts: &mut OrgTimestamp, n: c_int) {
-    const DAY: c_int = 24 * 60;
+fn add_minutes(ts: &mut OrgTimestamp, n: i32) {
+    const DAY: i32 = 24 * 60;
     let mut total = (ts.hour * 60 + ts.minute).wrapping_add(n);
     let days = total.div_euclid(DAY);
     total = total.rem_euclid(DAY);
-    if ts.has_end != 0 {
+    if ts.has_end {
         let e = (ts.end_hour * 60 + ts.end_minute).wrapping_add(n).rem_euclid(DAY);
         ts.end_hour = e / 60;
         ts.end_minute = e % 60;
@@ -393,37 +392,37 @@ fn add_minutes(ts: &mut OrgTimestamp, n: c_int) {
 }
 
 /// Add n to a field (OrgTsField) of ts
-pub fn org_timestamp_add(ts: &mut OrgTimestamp, field: c_int, n: c_int) {
+pub fn org_timestamp_add(ts: &mut OrgTimestamp, field: StampField, n: i32) {
     match field {
-        FIELD_YEAR => add_months(ts, n.wrapping_mul(12)),
-        FIELD_MONTH => add_months(ts, n),
-        FIELD_DAY => add_days(ts, n),
-        FIELD_HOUR if ts.has_time != 0 => add_minutes(ts, n.wrapping_mul(60)),
-        FIELD_MINUTE if ts.has_time != 0 => add_minutes(ts, n),
-        FIELD_HOUR | FIELD_MINUTE => add_days(ts, n),
-        FIELD_REPEAT if ts.repeat_kind[0] != 0 => ts.repeat_n = ts.repeat_n.wrapping_add(n).max(0),
+        StampField::Year => add_months(ts, n.wrapping_mul(12)),
+        StampField::Month => add_months(ts, n),
+        StampField::Day => add_days(ts, n),
+        StampField::Hour if ts.has_time => add_minutes(ts, n.wrapping_mul(60)),
+        StampField::Minute if ts.has_time => add_minutes(ts, n),
+        StampField::Hour | StampField::Minute => add_days(ts, n),
+        StampField::Repeat if ts.repeat_kind[0] != 0 => ts.repeat_n = ts.repeat_n.wrapping_add(n).max(0),
         _ => {}
     }
 }
 
 /// The timestamp of now (with its time of day when with_time)
-pub fn org_timestamp_from_datetime(ts: &mut OrgTimestamp, now: &Now, active: Gboolean, with_time: Gboolean) {
+pub fn org_timestamp_from_datetime(ts: &mut OrgTimestamp, now: &Now, active: bool, with_time: bool) {
     *ts = cleared();
     ts.active = active;
     ts.year = now.year();
     ts.month = now.month();
     ts.day = now.day_of_month();
-    if with_time != 0 {
-        ts.has_time = 1;
+    if with_time {
+        ts.has_time = true;
         ts.hour = now.hour();
         ts.minute = now.minute();
     }
 }
 
 /// Add the repeater interval once
-fn add_interval(ts: &mut OrgTimestamp, n: c_int, unit: u8) {
+fn add_interval(ts: &mut OrgTimestamp, n: i32, unit: u8) {
     match unit {
-        b'h' if ts.has_time != 0 => add_minutes(ts, n.wrapping_mul(60)),
+        b'h' if ts.has_time => add_minutes(ts, n.wrapping_mul(60)),
         b'h' => add_days(ts, n.wrapping_add(23) / 24),
         b'd' => add_days(ts, n),
         b'w' => add_days(ts, n.wrapping_mul(7)),
@@ -436,7 +435,7 @@ fn add_interval(ts: &mut OrgTimestamp, n: c_int, unit: u8) {
 /// Comparable key of a timestamp (minutes since year 0, roughly ordered)
 fn ts_key(ts: &OrgTimestamp) -> i64 {
     let days = date_of(ts).map_or(0, |d| d.julian()) as i64;
-    days * 24 * 60 + if ts.has_time != 0 { (ts.hour * 60 + ts.minute) as i64 } else { 0 }
+    days * 24 * 60 + if ts.has_time { (ts.hour * 60 + ts.minute) as i64 } else { 0 }
 }
 
 /// Move ts by its repeater (from now for ".+" and "++"); false without one
@@ -445,7 +444,7 @@ pub fn org_timestamp_apply_repeater(t: &mut OrgTimestamp, now: &Now) -> bool {
         return false;
     }
     let mut cur = cleared();
-    org_timestamp_from_datetime(&mut cur, now, t.active, 1);
+    org_timestamp_from_datetime(&mut cur, now, t.active, true);
     let (n, unit) = (t.repeat_n, t.repeat_unit);
     match kind_str(&t.repeat_kind) {
         b".+" => {
@@ -476,13 +475,13 @@ pub fn org_timestamp_minutes_between(a: &OrgTimestamp, b: &OrgTimestamp) -> i64 
 }
 
 /// The date prompt; false when the input is not read
-fn read(s: &[u8], now: &Now, ts: &mut OrgTimestamp, active: Gboolean) -> bool {
+fn read(s: &[u8], now: &Now, ts: &mut OrgTimestamp, active: bool) -> bool {
     let len = s.len();
     if len == 0 || s == b"today" || s == b"." {
         return true;
     }
     if s == b"now" {
-        org_timestamp_from_datetime(ts, now, active, 1);
+        org_timestamp_from_datetime(ts, now, active, true);
         return true;
     }
     if s == b"tomorrow" {
@@ -513,10 +512,10 @@ fn read(s: &[u8], now: &Now, ts: &mut OrgTimestamp, active: Gboolean) -> bool {
     }
     // Day name: next such day (today excluded)
     for (d, name) in DAY_NAMES.iter().enumerate() {
-        let low = name.to_bytes().to_ascii_lowercase();
+        let low = name.as_bytes().to_ascii_lowercase();
         if s.starts_with(&low) && len <= 9 && s[len - 1].is_ascii_alphabetic() {
             let today = weekday_of(ts).unwrap_or(0);
-            let delta = (d as c_int - today + 7) % 7;
+            let delta = (d as i32 - today + 7) % 7;
             add_days(ts, if delta == 0 { 7 } else { delta });
             return true;
         }
@@ -552,13 +551,13 @@ fn read(s: &[u8], now: &Now, ts: &mut OrgTimestamp, active: Gboolean) -> bool {
         let (mut h, mut mi) = (0, 0);
         let mut j = i;
         if read_time(s, len, &mut j, &mut h, &mut mi) {
-            ts.has_time = 1;
+            ts.has_time = true;
             ts.hour = h;
             ts.minute = mi;
             if j < len && s[j] == b'-' {
                 let mut k = j + 1;
                 if read_time(s, len, &mut k, &mut h, &mut mi) {
-                    ts.has_end = 1;
+                    ts.has_end = true;
                     ts.end_hour = h;
                     ts.end_minute = mi;
                     j = k;
@@ -580,7 +579,7 @@ fn read(s: &[u8], now: &Now, ts: &mut OrgTimestamp, active: Gboolean) -> bool {
 /// keeping its active flag; false when it is not read
 pub fn org_timestamp_read(input: Option<&[u8]>, now: &Now, ts: &mut OrgTimestamp) -> bool {
     let active = ts.active;
-    org_timestamp_from_datetime(ts, now, active, 0);
+    org_timestamp_from_datetime(ts, now, active, false);
     let lower = glib::until_nul(input.unwrap_or_default()).to_ascii_lowercase();
     read(glib::strip(&lower), now, ts, active)
 }

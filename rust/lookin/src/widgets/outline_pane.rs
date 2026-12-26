@@ -14,11 +14,15 @@
 #![forbid(unsafe_code)]
 
 use super::outline_keys::{on_list_focus_enter, on_list_key, on_search_changed, on_search_key, search_close};
+use crate::code::code_outline_tree::OutlineSort;
 use crate::code::code_outline_tree::{
     code_outline_entry_at_line, code_outline_group_label, code_outline_tree, CodeOutlineEntry, CodeOutlineNode,
 };
 use crate::code::code_symbol::code_symbol_kind_name;
-use crate::explorer::nav_keys;
+use crate::code::code_symbol::SymbolKind;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{icon_button, icon_button_content};
@@ -30,29 +34,10 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-const DEFAULT_WIDTH: c_int = 180;
-const MIN_WIDTH: c_int = 120;
-
-/// CodeOutlineSort
-const BY_KIND: c_int = 0;
-const BY_LINE: c_int = 1;
-
-/// CodeSymbolKind
-const SYM_FUNCTION: c_int = 0;
-const SYM_METHOD: c_int = 1;
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_CLASS: c_int = 4;
-const SYM_VARIABLE: c_int = 5;
-const SYM_CONSTANT: c_int = 6;
-const SYM_FIELD: c_int = 7;
-const SYM_MODULE: c_int = 8;
-const SYM_TARGET: c_int = 9;
-const SYM_LABEL: c_int = 10;
-const SYM_REFERENCE: c_int = 11;
+const DEFAULT_WIDTH: i32 = 180;
+const MIN_WIDTH: i32 = 120;
 
 // --- One row: a group of symbols or an entry -------------------------------
 
@@ -62,10 +47,10 @@ pub(super) struct ItemData {
     pub detail: Option<String>,
     pub key: String, // path of names, to keep a row collapsed across refreshes
     pub group: bool,
-    pub kind: c_int,  // of the symbol, or of a group's symbols
-    pub level: c_int, // heading level, 0 for a symbol
+    pub kind: SymbolKind, // of the symbol, or of a group's symbols
+    pub level: i32,       // heading level, 0 for a symbol
     pub declaration: bool,
-    pub entry: c_int,                     // index in the entries, -1 for a group
+    pub entry: i32,                       // index in the entries, -1 for a group
     pub children: Option<gio::ListStore>, // OutlineItem
 }
 
@@ -111,7 +96,7 @@ fn store_of(nodes: &[CodeOutlineNode], entries: &[CodeOutlineEntry], parent_key:
         if node.entry < 0 {
             d.group = true;
             d.kind = node.group;
-            d.name = code_outline_group_label(node.group).to_string_lossy().into_owned();
+            d.name = code_outline_group_label(node.group).to_string();
         } else {
             let e = &entries[node.entry as usize];
             d.name = e.name.clone();
@@ -143,15 +128,15 @@ pub struct OutlinePaneCallbacks {
     /// Go to an entry (Enter or a click on its row)
     pub go_to: Option<Box<dyn Fn(&CodeOutlineEntry)>>,
     /// The line of the owner's cursor (-1: before every entry)
-    pub cursor_line: Option<Box<dyn Fn() -> c_int>>,
+    pub cursor_line: Option<Box<dyn Fn() -> i32>>,
     /// Escape in the list: back to the content
     pub escape: Option<Box<dyn Fn()>>,
     /// Hide the tagbar (q, the close button)
     pub close: Option<Box<dyn Fn()>>,
     /// The NavStyle whose keys the list takes
-    pub nav_style: Option<Box<dyn Fn() -> c_int>>,
+    pub nav_style: Option<Box<dyn Fn() -> NavStyle>>,
     /// A panel key of the mode (NavAction: next / previous panel or tab...)
-    pub panel_action: Option<Box<dyn Fn(c_int)>>,
+    pub panel_action: Option<Box<dyn Fn(NavAction)>>,
     /// The sort changed (s, the sort button)
     pub sort_changed: Option<Box<dyn Fn()>>,
 }
@@ -159,8 +144,8 @@ pub struct OutlinePaneCallbacks {
 pub(super) struct Inner {
     cb: RefCell<Option<Rc<OutlinePaneCallbacks>>>, // None once detached
     pub(super) detached: Cell<bool>,
-    get_width: Box<dyn Fn() -> c_int>,
-    set_width: Box<dyn Fn(c_int)>,
+    get_width: Box<dyn Fn() -> i32>,
+    set_width: Box<dyn Fn(i32)>,
     paned: glib::WeakRef<gtk::Paned>, // it holds the state
     panel: gtk::Box,
     title: gtk::Label,
@@ -174,17 +159,17 @@ pub(super) struct Inner {
     pub(super) selection: gtk::SingleSelection,
     tree: RefCell<Option<gtk::TreeListModel>>,
     pub(super) entries: RefCell<Option<Rc<Vec<CodeOutlineEntry>>>>, // the entries of the rows, None before the first outline
-    jumped: Cell<c_int>,                                            // entry last gone to
-    sort: Cell<c_int>,
+    jumped: Cell<i32>,                                              // entry last gone to
+    sort: Cell<OutlineSort>,
     collapsed: RefCell<HashSet<String>>,   // keys of the rows the user collapsed
     placing: Cell<bool>,                   // the paned position is being set by the code
-    pub(super) prefix: Cell<c_int>,        // Vim g / z / Ctrl+W, Emacs C-x typed in the list
+    pub(super) prefix: Cell<NavPrefix>,    // Vim g / z / Ctrl+W, Emacs C-x typed in the list
     pub(super) recenter_step: Cell<usize>, // Emacs C-l: center, top, bottom in turn
     pub(super) search_bar: gtk::Box,       // at the bottom, shown while searching
     pub(super) search_prompt: gtk::Label,
     pub(super) search_entry: gtk::Entry,
     pub(super) search_echo: gtk::Label,
-    pub(super) search_style: Cell<c_int>, // of the open search
+    pub(super) search_style: Cell<NavStyle>, // of the open search
     pub(super) search_backward: Cell<bool>,
     pub(super) search_setting: Cell<bool>, // the entry text is being set by the code
     pub(super) search_term: RefCell<Option<String>>, // last text searched
@@ -212,7 +197,7 @@ impl Inner {
         self.cb.borrow().clone()
     }
 
-    fn width(&self) -> c_int {
+    fn width(&self) -> i32 {
         let w = (self.get_width)();
         if w >= MIN_WIDTH {
             w
@@ -242,11 +227,11 @@ pub struct OutlinePane(Rc<Inner>);
 
 /// The panel cannot shrink, so GTK takes its minimum width off
 /// max-position: the far end of the paned is max-position + that minimum
-fn paned_end(p: &Inner) -> c_int {
+fn paned_end(p: &Inner) -> i32 {
     let Some(paned) = p.paned.upgrade() else { return 0 };
-    let max: c_int = paned.property("max-position");
+    let max: i32 = paned.property("max-position");
     // G_MAXINT until the paned is allocated
-    if max <= 0 || max == c_int::MAX {
+    if max <= 0 || max == i32::MAX {
         return 0;
     }
     let (min, _, _, _) = p.panel.measure(gtk::Orientation::Horizontal, -1);
@@ -350,9 +335,9 @@ fn update_collapse_button(p: &Inner) {
         return;
     }
     p.collapse_shown.set(expanded);
-    icon_button_content(&p.collapse_button, if expanded { c"pan-up" } else { c"pan-down" }, None);
+    icon_button_content(&p.collapse_button, if expanded { "pan-up" } else { "pan-down" }, None);
     let tip = if expanded { tr("Collapse All (c)") } else { tr("Expand All (c)") };
-    p.collapse_button.set_tooltip_text(Some(&tip.to_string_lossy()));
+    p.collapse_button.set_tooltip_text(Some(tip.as_str()));
 }
 
 pub(super) fn queue_collapse_button(p: &Rc<Inner>) {
@@ -457,12 +442,11 @@ fn name_class(d: &ItemData) -> &'static str {
         return "tagbar-strong";
     }
     match d.kind {
-        SYM_FUNCTION | SYM_METHOD => "tagbar-function",
-        SYM_TYPE | SYM_CLASS => "tagbar-type",
-        SYM_MACRO | SYM_LABEL | SYM_CONSTANT => "tagbar-constant",
-        SYM_VARIABLE | SYM_FIELD => "tagbar-variable",
-        SYM_MODULE | SYM_REFERENCE | SYM_TARGET => "tagbar-keyword",
-        _ => "tagbar-plain",
+        SymbolKind::Function | SymbolKind::Method => "tagbar-function",
+        SymbolKind::Type | SymbolKind::Class => "tagbar-type",
+        SymbolKind::Macro | SymbolKind::Label | SymbolKind::Constant => "tagbar-constant",
+        SymbolKind::Variable | SymbolKind::Field => "tagbar-variable",
+        SymbolKind::Module | SymbolKind::Reference | SymbolKind::Target => "tagbar-keyword",
     }
 }
 
@@ -530,8 +514,8 @@ fn on_setup(weak: &Weak<Inner>, item: &gtk::ListItem) {
 /// The detail of a symbol: its kind in file order, then "declaration" or
 /// its detail
 fn symbol_detail(p: &Inner, d: &ItemData) -> Option<String> {
-    let kind = (p.sort.get() == BY_LINE).then(|| code_symbol_kind_name(d.kind).to_string_lossy().into_owned());
-    let extra = if d.declaration { Some(tr("declaration").to_string_lossy().into_owned()) } else { d.detail.clone() };
+    let kind = (p.sort.get() == OutlineSort::Line).then(|| code_symbol_kind_name(d.kind).to_string());
+    let extra = if d.declaration { Some(tr("declaration")) } else { d.detail.clone() };
     match (kind, extra) {
         (Some(k), Some(e)) => Some(format!("{k} · {e}")),
         (k, e) => k.or(e),
@@ -585,14 +569,14 @@ fn on_unbind(item: &gtk::ListItem) {
 // --- Header and keys -------------------------------------------------------
 
 fn update_sort_button(p: &Inner) {
-    let by_kind = p.sort.get() == BY_KIND;
-    icon_button_content(&p.sort_button, if by_kind { c"view-list-ordered" } else { c"view-list-bullet" }, None);
+    let by_kind = p.sort.get() == OutlineSort::Kind;
+    icon_button_content(&p.sort_button, if by_kind { "view-list-ordered" } else { "view-list-bullet" }, None);
     let tip = if by_kind { tr("Sort By Line (s)") } else { tr("Group By Kind (s)") };
-    p.sort_button.set_tooltip_text(Some(&tip.to_string_lossy()));
+    p.sort_button.set_tooltip_text(Some(tip.as_str()));
 }
 
 pub(super) fn toggle_sort(p: &Inner) {
-    p.sort.set(if p.sort.get() == BY_KIND { BY_LINE } else { BY_KIND });
+    p.sort.set(if p.sort.get() == OutlineSort::Kind { OutlineSort::Line } else { OutlineSort::Kind });
     update_sort_button(p);
     let focused = p.list.focus_child().is_some() || p.list.has_focus();
     rebuild(p);
@@ -672,8 +656,8 @@ impl OutlinePane {
     /// lives as long as it.
     pub fn new(
         content: &impl IsA<gtk::Widget>,
-        get_width: impl Fn() -> c_int + 'static,
-        set_width: impl Fn(c_int) + 'static,
+        get_width: impl Fn() -> i32 + 'static,
+        set_width: impl Fn(i32) + 'static,
         loading: &str,
         callbacks: OutlinePaneCallbacks,
     ) -> (OutlinePane, gtk::Paned) {
@@ -682,17 +666,17 @@ impl OutlinePane {
         panel.set_size_request(MIN_WIDTH, -1);
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         header.add_css_class("tagbar-header");
-        let title = gtk::Label::new(Some(&tr("Symbols").to_string_lossy()));
+        let title = gtk::Label::new(Some(&tr("Symbols")));
         title.add_css_class("tagbar-title");
         title.set_xalign(0.0);
         title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         title.set_hexpand(true);
         header.append(&title);
-        let sort_button = icon_button(c"view-list-ordered", None);
+        let sort_button = icon_button("view-list-ordered", None);
         header.append(&sort_button);
-        let collapse_button = icon_button(c"pan-up", None);
+        let collapse_button = icon_button("pan-up", None);
         header.append(&collapse_button);
-        let close = icon_button(c"window-close", Some(&tr("Hide Tagbar (q)")));
+        let close = icon_button("window-close", Some(&tr("Hide Tagbar (q)")));
         header.append(&close);
         panel.append(&header);
 
@@ -762,16 +746,16 @@ impl OutlinePane {
             tree: RefCell::new(None),
             entries: RefCell::new(None),
             jumped: Cell::new(-1),
-            sort: Cell::new(BY_KIND),
+            sort: Cell::new(OutlineSort::Kind),
             collapsed: RefCell::new(HashSet::new()),
             placing: Cell::new(false),
-            prefix: Cell::new(nav_keys::PREFIX_NONE),
+            prefix: Cell::new(NavPrefix::None),
             recenter_step: Cell::new(0),
             search_bar,
             search_prompt,
             search_entry,
             search_echo,
-            search_style: Cell::new(nav_keys::NOTEPAD),
+            search_style: Cell::new(NavStyle::Notepad),
             search_backward: Cell::new(false),
             search_setting: Cell::new(false),
             search_term: RefCell::new(None),
@@ -905,12 +889,12 @@ impl OutlinePane {
         p.entries.replace(Some(entries));
         p.jumped.set(-1);
         let title = if headings { tr("Headings") } else { tr("Symbols") };
-        p.title.set_text(&title.to_string_lossy());
+        p.title.set_text(title.as_str());
         // The scanner name is a tooltip so the header stays narrow
         p.title.set_tooltip_text(if headings { None } else { source });
         p.sort_button.set_visible(!headings);
         let empty = if headings { tr("No headings in this file") } else { tr("No symbols in this file") };
-        p.empty.set_text(&empty.to_string_lossy());
+        p.empty.set_text(empty.as_str());
         p.stack.set_visible_child_name(if any { "list" } else { "empty" });
         rebuild(p);
     }
@@ -969,7 +953,7 @@ impl OutlinePane {
     /// True when the symbols are grouped by kind, false in file order (and
     /// for headings)
     pub fn grouped(&self) -> bool {
-        self.0.sort.get() == BY_KIND && self.0.sort_button.get_visible()
+        self.0.sort.get() == OutlineSort::Kind && self.0.sort_button.get_visible()
     }
 
     /// Put footer at the bottom of the tagbar, under the list (a status line)

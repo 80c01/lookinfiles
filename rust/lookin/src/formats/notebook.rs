@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::formats::json_view::{JsonValue, ARRAY};
 use crate::gettext::{ntr, tr};
 use crate::glib;
@@ -320,7 +321,7 @@ fn append_outputs(md: &mut Vec<u8>, outputs: Option<&JsonValue>, count: Option<&
 
 /// The Markdown of a Jupyter notebook and what it says of itself, or why
 /// it cannot be read (an invalid data error)
-pub fn notebook_to_markdown(text: &[u8]) -> Result<(Vec<u8>, NotebookInfo), Vec<u8>> {
+pub fn notebook_to_markdown(text: &[u8]) -> Result<(Vec<u8>, NotebookInfo), ParseError> {
     let root = JsonValue::parse(text)?;
     let root = Some(&*root);
     let mut cells = get(root, b"cells");
@@ -329,7 +330,7 @@ pub fn notebook_to_markdown(text: &[u8]) -> Result<(Vec<u8>, NotebookInfo), Vec<
         cells = get(sheets.and_then(|s| s.item(0)), b"cells");
     }
     let Some(cells) = cells.filter(|c| c.kind() == ARRAY) else {
-        return Err(tr("not a Jupyter notebook (no cells)").into_bytes());
+        return Err(tr("not a Jupyter notebook (no cells)").into());
     };
 
     let meta = get(root, b"metadata");

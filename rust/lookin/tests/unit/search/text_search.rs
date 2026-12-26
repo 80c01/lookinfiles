@@ -6,7 +6,6 @@ use lookin::search::remote_search::TextSearchStats;
 use lookin::search::text_search::{
     text_search_check, text_search_describe, text_search_files, TextFileMatch, TextMatch, TextMatcher,
 };
-use std::ffi::c_int;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -24,16 +23,11 @@ pub const SUITE: Suite = Suite {
 
 use lookin::search::text_search::{TEXT_SEARCH_MAX_FILE_BYTES, TEXT_SEARCH_MAX_RESULTS};
 // TextSearchStop (search/text_search.rs)
-const TEXT_SEARCH_DONE: c_int = 0;
+const TEXT_SEARCH_DONE: i32 = 0;
 use lookin::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
 
 const fn opts(match_case: bool, whole_word: bool, regex: bool, fuzzy: bool) -> TextSearchOptions {
-    TextSearchOptions {
-        match_case: match_case as c_int,
-        whole_word: whole_word as c_int,
-        regex: regex as c_int,
-        fuzzy: fuzzy as c_int,
-    }
+    TextSearchOptions { match_case, whole_word, regex, fuzzy }
 }
 
 const ANY: TextSearchOptions = opts(false, false, false, false);

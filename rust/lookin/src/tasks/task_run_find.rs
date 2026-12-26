@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::core::app_types::App;
+use crate::tasks::task_run::TaskOutcome;
+use crate::widgets::focus_route::FocusArea;
 
 /// What a search for the project's tasks found
 #[derive(Default)]
@@ -53,7 +55,7 @@ fn leading_number(text: &[u8]) -> i64 {
 
 /// The processors of the remote machine of dir, 0 for this computer's (or
 /// when the machine does not say)
-fn remote_processors(dir: &[u8]) -> c_uint {
+fn remote_processors(dir: &[u8]) -> u32 {
     if !vfs_is_remote(dir) {
         return 0;
     }
@@ -61,7 +63,7 @@ fn remote_processors(dir: &[u8]) -> c_uint {
         Ok((out, 0)) => {
             let v = leading_number(&out);
             if v > 0 && v < 4096 {
-                v as c_uint
+                v as u32
             } else {
                 0
             }
@@ -74,7 +76,7 @@ fn remote_processors(dir: &[u8]) -> c_uint {
 fn find_thread(job: &FindJob) -> Found {
     // A .tex file: the tasks of its document first
     let mut found = Found { tex_root: job.start_file.as_deref().and_then(task_latex_root), ..Default::default() };
-    let root = found.tex_root.as_deref().map(cstring);
+    let root = found.tex_root.as_deref().map(<[u8]>::to_vec);
     let latex = task_latex_tasks(root.as_deref());
     if !job.quiet {
         if let Some(project) = task_detect_project_dir(&job.start) {
@@ -115,7 +117,7 @@ fn found(app: App, job: &FindJob, f: Found) {
                 tell
             };
             if tell {
-                notice(app, tr("No LaTeX compiler found: install latexmk (TeX Live) or Tectonic (the Diagnostics tab of the + menu gives the command)").to_bytes());
+                notice(app, tr("No LaTeX compiler found: install latexmk (TeX Live) or Tectonic (the Diagnostics tab of the + menu gives the command)").as_bytes());
             }
         }
         return;
@@ -124,12 +126,8 @@ fn found(app: App, job: &FindJob, f: Found) {
     if job.quiet {
         // A save compiles the document: the LaTeX task chosen in the project,
         // else its first; never in place of another task running
-        let running = run_state(app)
-            .borrow()
-            .current
-            .as_ref()
-            .filter(|c| c.def.tex_root.is_none())
-            .map(|c| c.def.label.to_bytes().to_vec());
+        let running =
+            run_state(app).borrow().current.as_ref().filter(|c| c.def.tex_root.is_none()).map(|c| c.def.label.clone());
         if let Some(label) = running {
             notice(app, &printf_s(&tr("%s is running: the document is compiled with F7 once it ends"), &label));
             return;
@@ -162,8 +160,8 @@ fn found(app: App, job: &FindJob, f: Found) {
     }
     let chosen = run_state(app).borrow().chosen.get(&project).cloned();
     if job.choose {
-        let run = |app: App, def: &TaskDef, project: &CStr| run_chosen(app, def, project.to_bytes());
-        task_picker_show(app, &cstring(&project), tasks, chosen.as_ref(), run);
+        let run = |app: App, def: &TaskDef, project: &[u8]| run_chosen(app, def, project);
+        task_picker_show(app, &project.clone(), tasks, chosen.as_ref(), run);
         return;
     }
     // The task chosen last in this project when it is still there, else the
@@ -184,7 +182,7 @@ fn found(app: App, job: &FindJob, f: Found) {
 /// the explorer's; and the tab's file when it is a .tex file
 fn start_dir(app: App) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     let info = focus_route::get(app);
-    if let Some(tab) = info.tab.filter(|t| info.area == FOCUS_AREA_EDITOR && !t.is_buffer.get()) {
+    if let Some(tab) = info.tab.filter(|t| info.area == FocusArea::Editor && !t.is_buffer.get()) {
         if let Some(path) = tab.path.get().as_deref() {
             let tex = path.ends_with(b".tex").then(|| path.to_vec());
             return (Some(dirname(path)), tex);
@@ -216,7 +214,7 @@ fn find_tasks_from(app: App, start: Option<Vec<u8>>, tex: Option<Vec<u8>>, choos
         }
         // No run started for the one waiting (task_run_build_then()): no task
         if !job.choose && !job.quiet {
-            tell_pending(app, TASK_RUN_NO_TASK);
+            tell_pending(app, TaskOutcome::NoTask);
         }
     });
 }
@@ -266,9 +264,9 @@ pub fn task_run_again(app: App) {
 
 /// F7, then done once the task ends; done is always called once, in the
 /// main loop
-pub fn task_run_build_then(app: App, done: impl FnOnce(c_int) + 'static) {
+pub fn task_run_build_then(app: App, done: impl FnOnce(TaskOutcome) + 'static) {
     ensure_actions();
-    tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced
+    tell_pending(app, TaskOutcome::Failed); // an older wait, replaced
     let has_last = {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();

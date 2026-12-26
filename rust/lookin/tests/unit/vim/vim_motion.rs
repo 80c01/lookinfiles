@@ -12,7 +12,6 @@ use lookin::vim::vim_motion::{
 };
 use lookin::vim::vim_motion_textobj::textobj as vim_textobj;
 use lookin::vim::vim_text::It;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "vim_motion",
@@ -34,7 +33,7 @@ pub const SUITE: Suite = Suite {
 fn buffer_with(text: &str) -> (TextBuffer, It) {
     let cur = text.find('|').map_or(0, |i| text[..i].chars().count());
     let buf = plain_buffer(&text.replacen('|', "", 1));
-    let it = It(buf.iter_at_offset(cur as c_int));
+    let it = It(buf.iter_at_offset(cur as i32));
     (buf, it)
 }
 
@@ -53,7 +52,7 @@ enum Kind {
 }
 
 /// Offset after the motion, -1 when it fails
-fn mv(text: &str, kind: Kind, count: c_int, flag: bool, c: u32) -> c_int {
+fn mv(text: &str, kind: Kind, count: i32, flag: bool, c: u32) -> i32 {
     let (_buf, mut it) = buffer_with(text);
     let ok = match kind {
         Kind::WFwd => word_forward(&mut it, count, flag, false),
@@ -199,7 +198,7 @@ fn paragraphs_sentences() {
 }
 
 /// Text object on text with '|' at the cursor: the selected text
-fn textobj(text: &str, obj: char, around: bool, count: c_int) -> Option<String> {
+fn textobj(text: &str, obj: char, around: bool, count: i32) -> Option<String> {
     let (_buf, it) = buffer_with(text);
     let (mut a, mut b) = (it, it);
     let mut lw = false;
@@ -208,7 +207,7 @@ fn textobj(text: &str, obj: char, around: bool, count: c_int) -> Option<String> 
 }
 
 /// ASSERT_OBJ() of the C (test_vim_regex.c)
-fn assert_obj(text: &str, obj: char, around: bool, count: c_int, expected: Option<&str>) {
+fn assert_obj(text: &str, obj: char, around: bool, count: i32, expected: Option<&str>) {
     assert_eq!(textobj(text, obj, around, count).as_deref(), expected);
 }
 

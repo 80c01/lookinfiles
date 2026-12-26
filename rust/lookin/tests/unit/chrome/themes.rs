@@ -16,17 +16,18 @@ use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use gtk4::prelude::*;
 use gtk4::{glib, Button, Entry, Label, ListBox, ListBoxRow, SpinButton, Widget, Window};
 use lookin::chrome::themes::*;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::theme::fonts::{fonts_family, fonts_size, FONTS_MAX_SIZE, FONT_CODE, FONT_UI};
+use lookin::theme::fonts::FontRole;
+use lookin::theme::fonts::{fonts_family, fonts_size, FONTS_MAX_SIZE};
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_list, theme_store_user_dir};
 use lookin::widgets::dialog::{
     window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -156,9 +157,9 @@ fn setup() {
     win.set_child(Some(&window_overlay_new(Some(text.upcast_ref()))));
     win.present();
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::GitStatusChanged, Some(on_git));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     editor_set_open_hook(Some(open_hook));
     WORLD.set(Some((app, win)));
     glib::timeout_add_local(Duration::from_millis(10), || {
@@ -177,7 +178,7 @@ fn current_name() -> String {
 }
 
 fn bg_view() -> String {
-    palette_color(PAL_BG_VIEW as c_int).as_str().to_owned()
+    palette_color(PAL_BG_VIEW as i32).as_str().to_owned()
 }
 
 /// themes_apply(): its result; with_error: whether it gave an error
@@ -221,7 +222,7 @@ fn apply() {
     assert_eq!(take(&EVENTS), "[git][files][stale]");
 }
 
-fn zoom_by(d: c_int) {
+fn zoom_by(d: i32) {
     themes_zoom(app(), d);
 }
 
@@ -231,22 +232,22 @@ fn zoom() {
     }
     setup();
     apply_theme(app(), "Dark Modern", true, None);
-    let ui = fonts_size(FONT_UI);
-    let code = fonts_size(FONT_CODE);
+    let ui = fonts_size(FontRole::Ui);
+    let code = fonts_size(FontRole::Code);
     zoom_by(1);
-    assert_eq!(fonts_size(FONT_UI), ui + 1);
-    assert_eq!(fonts_size(FONT_CODE), code + 1);
+    assert_eq!(fonts_size(FontRole::Ui), ui + 1);
+    assert_eq!(fonts_size(FontRole::Code), code + 1);
     assert!(choice_text().contains(&format!("ui_size={}", ui + 1)));
     zoom_by(-1);
     zoom_by(-1);
-    assert_eq!(fonts_size(FONT_UI), ui - 1);
+    assert_eq!(fonts_size(FontRole::Ui), ui - 1);
     zoom_by(0);
-    assert_eq!(fonts_size(FONT_UI), ui);
-    assert_eq!(fonts_size(FONT_CODE), code);
+    assert_eq!(fonts_size(FontRole::Ui), ui);
+    assert_eq!(fonts_size(FontRole::Code), code);
     for _ in 0..80 {
         zoom_by(1);
     }
-    assert_eq!(fonts_size(FONT_UI), FONTS_MAX_SIZE);
+    assert_eq!(fonts_size(FontRole::Ui), FONTS_MAX_SIZE);
     zoom_by(0);
 }
 
@@ -345,7 +346,7 @@ fn button(label: &str) -> Button {
 }
 
 /// The entry of the family of a font role
-fn family_entry(role: c_int) -> Entry {
+fn family_entry(role: FontRole) -> Entry {
     all_of::<Entry>(pw()).into_iter().filter(|e| ancestor::<SpinButton>(e).is_none()).nth(role as usize).unwrap()
 }
 
@@ -353,7 +354,7 @@ fn select(r: Option<ListBoxRow>) {
     list().select_row(r.as_ref());
 }
 
-fn handle(response: c_int, close: &mut bool) -> bool {
+fn handle(response: i32, close: &mut bool) -> bool {
     match with_page(|p| p.handle(response)) {
         Some(c) => {
             *close = c;
@@ -413,22 +414,22 @@ fn page_fonts() {
     }
     setup();
     apply_theme(app(), "Dark Modern", true, None);
-    let ui = fonts_size(FONT_UI);
+    let ui = fonts_size(FontRole::Ui);
     page_open();
     let size_ui: SpinButton = nth(pw(), 0);
     assert_eq!(size_ui.value_as_int(), ui);
-    assert_eq!(family_entry(FONT_UI).placeholder_text().as_deref(), Some(fonts_family(FONT_UI).as_str()));
+    assert_eq!(family_entry(FontRole::Ui).placeholder_text().as_deref(), Some(fonts_family(FontRole::Ui).as_str()));
     size_ui.set_value(f64::from(ui + 4));
-    assert_eq!(fonts_size(FONT_UI), ui + 4);
+    assert_eq!(fonts_size(FontRole::Ui), ui + 4);
     // A family: applied once the typing pauses, or at a button
-    family_entry(FONT_CODE).set_text("Bad;Font{");
+    family_entry(FontRole::Code).set_text("Bad;Font{");
     spin(700);
-    assert!(has_class(family_entry(FONT_CODE), "error"));
-    family_entry(FONT_CODE).set_text("Monospace");
+    assert!(has_class(family_entry(FontRole::Code), "error"));
+    family_entry(FontRole::Code).set_text("Monospace");
     let mut close = false;
     handle(99, &mut close);
-    assert!(!has_class(family_entry(FONT_CODE), "error"));
-    assert_eq!(fonts_family(FONT_CODE), "Monospace");
+    assert!(!has_class(family_entry(FontRole::Code), "error"));
+    assert_eq!(fonts_family(FontRole::Code), "Monospace");
     // Kept: saved
     page_close(true);
     let t = choice_text();
@@ -437,7 +438,7 @@ fn page_fonts() {
     // Back to the theme's size: no override
     page_open();
     nth::<SpinButton>(pw(), 0).set_value(f64::from(ui));
-    family_entry(FONT_CODE).set_text("");
+    family_entry(FontRole::Code).set_text("");
     page_close(true);
     let t = choice_text();
     assert!(!t.contains("ui_size"));

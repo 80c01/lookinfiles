@@ -18,12 +18,11 @@ use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
 use gtk4::{Label, Notebook, Orientation, ScrolledWindow, TextBuffer, TextView, Window, WrapMode};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, PREVIEW_BYTES, PREVIEW_THRESHOLD};
-use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use lookin::core::file_types::FileKind;
+use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::fs_watch::watch_file;
 use lookin::explorer::tree_nav::tree_nav_tree;
@@ -35,7 +34,6 @@ use lookin::preview::viewer::*;
 use lookin::preview::viewer_text::load_file_content;
 use lookin::widgets::color_column;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::path::Path;
 use std::time::Duration;
 
@@ -116,9 +114,9 @@ fn world_new() -> World {
     bx.append(&nb);
     win.set_child(Some(&bx));
     win.present();
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close_tab));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close_tab));
     let tree = tree_nav_tree(app).expect("a tree");
     let id = tree.connect_selection_changed(move |t| on_selection_changed(app, t));
     app.selection_changed_id.replace(Some(id));
@@ -190,15 +188,15 @@ fn assert_text(w: &World, want: &str) {
 fn has_tag(w: &World, text: &str, tag: &str) -> bool {
     let t = text_of(w);
     let Some(at) = t.find(text) else { return false };
-    tags_at(&buffer(w), t[..at].chars().count() as c_int).iter().any(|n| n == tag)
+    tags_at(&buffer(w), t[..at].chars().count() as i32).iter().any(|n| n == tag)
 }
 
-fn kind(w: &World) -> c_int {
+fn kind(w: &World) -> FileKind {
     preview_state_kind(w.app)
 }
 
 fn encoding(w: &World) -> Option<String> {
-    preview_state::encoding(w.app).map(|e| e.to_str().unwrap().to_string())
+    preview_state::encoding(w.app).map(|e| e.to_string())
 }
 
 fn monospace(w: &World) -> bool {
@@ -214,7 +212,7 @@ fn set_raw(w: &World, raw: bool) {
 }
 
 fn raw(w: &World) -> bool {
-    preview_state_raw(w.app) != 0
+    preview_state_raw(w.app)
 }
 
 fn reload(w: &World) {
@@ -230,7 +228,7 @@ fn files() {
     let a = make(&w, "a.txt", b"hello\nworld\n");
     load(&w, &a);
     assert_text(&w, "hello\nworld");
-    assert_eq!(kind(&w), FILE_KIND_TEXT);
+    assert_eq!(kind(&w), FileKind::Text);
     assert_eq!(encoding(&w).as_deref(), Some("UTF-8"));
     assert!(monospace(&w));
     assert_eq!(wrap_mode(&w), WrapMode::None);
@@ -242,7 +240,7 @@ fn files() {
     assert!(!t.contains("# Title"));
     assert!(!t.contains("*text*"));
     assert!(has_tag(&w, "Title", "md_h1"));
-    assert_eq!(kind(&w), FILE_KIND_MARKDOWN);
+    assert_eq!(kind(&w), FileKind::Markdown);
     assert!(!monospace(&w));
     assert_eq!(wrap_mode(&w), WrapMode::WordChar);
     set_raw(&w, true);
@@ -316,11 +314,11 @@ fn files() {
     world_free(w);
 }
 
-fn key(w: &World, keyval: c_int, mods: gd::GdkModifierType) -> bool {
-    on_viewer_key_press(w.app, keyval as c_uint, mods) != 0
+fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
+    on_viewer_key_press(w.app, keyval as u32, mods)
 }
 
-fn page(w: &World) -> c_uint {
+fn page(w: &World) -> u32 {
     preview_state_page(w.app)
 }
 
@@ -395,11 +393,11 @@ fn keys() {
     assert_eq!(value(), three / 3.0);
     assert!(key(&w, gd::GDK_KEY_Up, 0));
     assert_eq!(value(), 0.0);
-    viewer_goto(w.app, 0);
+    viewer_goto(w.app, false);
     wait_for(Duration::from_secs(3), || value() >= upper() / 2.0);
     assert!(value() >= upper() / 2.0);
     spin(200);
-    viewer_goto(w.app, 1);
+    viewer_goto(w.app, true);
     wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0); // its first line in view (under the padding)
                               // End: the last line; Home: the first
@@ -411,12 +409,12 @@ fn keys() {
     wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0);
     // Vim keys: Ctrl+W c closes the tab
-    w.app.default_editor_mode.set(EDITOR_MODE_VIM);
+    w.app.default_editor_mode.set(EditorMode::Vim);
     clear_events();
     assert!(key(&w, gd::GDK_KEY_w, gd::GDK_CONTROL_MASK));
     assert!(key(&w, gd::GDK_KEY_c, 0));
     assert_eq!(events(), "[close]");
-    w.app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    w.app.default_editor_mode.set(EditorMode::Notepad);
     // Left / Right: the text view's own
     assert!(!key(&w, gd::GDK_KEY_Left, 0));
     // An unknown key: not the viewer's
@@ -424,7 +422,7 @@ fn keys() {
     world_free(w);
 }
 
-fn add_row(w: &World, pos: c_uint, container: bool, type_: &'static str, name: &str, path: &str) -> RowObj {
+fn add_row(w: &World, pos: u32, container: bool, type_: &'static str, name: &str, path: &str) -> RowObj {
     let root = tree_nav_tree(w.app).expect("a tree").root();
     root.insert(pos, container, type_, name, name, path).expect("a container")
 }

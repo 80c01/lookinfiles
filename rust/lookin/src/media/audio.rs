@@ -19,7 +19,6 @@ use crate::theme::text_style::{view_monospace, view_text_padding, viewer_languag
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::io::Read;
 use std::rc::Rc;
 const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
@@ -50,13 +49,13 @@ pub fn audio_preview_ready(app: App) -> bool {
 
 /// The preview pane's stack
 pub(crate) fn preview_stack(app: App) -> Option<gtk4::Stack> {
-    app.preview_stack.get().and_downcast()
+    app.preview_stack.get()
 }
 
 /// The viewer's text view and buffer
 fn viewer_text(app: App) -> (gtk4::TextView, gtk4::TextBuffer) {
-    let view = app.text_view.get().and_downcast().expect("the preview's text view");
-    (view, app.buffer.get().expect("the preview's buffer"))
+    let view = app.preview_view();
+    (view, app.preview_buffer())
 }
 
 fn set_label(label: &gtk4::Label, text: &[u8]) {
@@ -188,7 +187,7 @@ pub fn audio_preview_init(app: App) {
 
     // Big audio file icon, or the cover art when the file has one
     let icon_label = file_type_image();
-    file_type_image_update(&icon_label, c"audio.mp3", false);
+    file_type_image_update(&icon_label, "audio.mp3", false);
     icon_label.set_pixel_size(64);
     icon_label.set_widget_name("audio-icon");
     icon_label.set_halign(gtk4::Align::Center);
@@ -200,7 +199,7 @@ pub fn audio_preview_init(app: App) {
     audio_card.append(&cover);
 
     // Title label
-    let audio_title = label_new(&tr("Audio Preview").to_string_lossy(), "audio-title");
+    let audio_title = label_new(&tr("Audio Preview"), "audio-title");
     audio_title.set_selectable(true);
     audio_title.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
     audio_title.set_xalign(0.5);
@@ -334,7 +333,7 @@ pub(crate) fn header_dump(out: &mut Vec<u8>, full: &[u8], detect: Option<fn(&[u8
         out.extend_from_slice(&printf(&tr("Detected Header: %s\n\n"), &[Arg::S(tag_detected.as_bytes())]));
     }
     // %zu read as %u: n is at most 512 (an unsigned int on every platform)
-    let head = tr("=== File Header Dump (first %zu bytes) ===\n").to_bytes().to_vec();
+    let head = tr("=== File Header Dump (first %zu bytes) ===\n").as_bytes().to_vec();
     let mut format = Vec::with_capacity(head.len());
     let mut k = 0;
     while k < head.len() {
@@ -346,7 +345,7 @@ pub(crate) fn header_dump(out: &mut Vec<u8>, full: &[u8], detect: Option<fn(&[u8
             k += 1;
         }
     }
-    out.extend_from_slice(&printf(&crate::glib::cstring(&format), &[Arg::U(n as std::ffi::c_uint)]));
+    out.extend_from_slice(&printf(&crate::glib::lossy(&format), &[Arg::U(n as u32)]));
     let mut i = 0;
     while i < n {
         out.extend_from_slice(format!("{:08x}  ", i).as_bytes());
@@ -398,9 +397,9 @@ pub(crate) fn raw_header(
     name: &[u8],
     full: &[u8],
     out: &mut Vec<u8>,
-    format_line: &CStr,
-    modified_line: &CStr,
-    player_hint: &CStr,
+    format_line: &str,
+    modified_line: &str,
+    player_hint: &str,
 ) {
     if let Some(stack) = preview_stack(app) {
         stack.set_visible_child_name("text");
@@ -435,7 +434,7 @@ pub(crate) fn raw_header(
     out.extend_from_slice(&printf(&tr("Permissions:  0%o\n"), &[Arg::U(st.mode & 0o777)]));
     out.extend_from_slice(&printf(modified_line, &[Arg::S(&time_str)]));
     out.extend_from_slice(tr("Mode:         Text / Raw mode active\n").as_bytes());
-    out.extend_from_slice(player_hint.to_bytes());
+    out.extend_from_slice(player_hint.as_bytes());
     out.extend_from_slice(RULE.as_bytes());
     out.push(b'\n');
 }
@@ -457,7 +456,7 @@ fn render_audio_raw(app: App, name: &[u8], full: &[u8]) {
         full,
         &mut out,
         &tr("Format:       %s\n"),
-        c"Modified:     %s\n",
+        "Modified:     %s\n",
         &tr("              Press 'm' to switch to interactive audio player\n"),
     );
     // Read first 512 bytes for hex dump and inspection
@@ -563,7 +562,7 @@ pub fn render_audio_preview(app: App, name: &[u8], full: &[u8]) {
     cancel_preview(app);
 
     // SAFETY: app is an AppData
-    if preview_state_raw(app) != 0 {
+    if preview_state_raw(app) {
         render_audio_raw(app, name, full);
         return;
     }

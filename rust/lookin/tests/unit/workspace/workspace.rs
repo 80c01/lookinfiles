@@ -10,11 +10,13 @@
 
 use crate::support::app::{app_new, with_workspaces};
 use crate::support::display::no_display;
-use crate::support::{cstr, setenv, text, tmp_dir, Suite};
+use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::App;
+use lookin::core::view_modes::SidebarView;
+use lookin::core::view_modes::SortMode;
 use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, layout_store_save};
 use lookin::workspace::workspace::*;
 use lookin::workspace::workspace_minimap::create_workspace_minimap;
@@ -106,18 +108,18 @@ fn add_switch_remove() {
     let app = new_app();
     let m = create_workspace_minimap(app);
     app.show_hidden.set(true);
-    app.sort_mode.set(2);
+    app.sort_mode.set(SortMode::Size);
     workspace_add(app);
     assert_eq!(app.num_workspaces.get(), 2);
     assert_eq!(app.current_ws.get(), 1);
     assert_eq!(m.content_width(), 100);
     // A new workspace starts from the default view
     assert!(!app.show_hidden.get());
-    assert_eq!(app.sort_mode.get(), 0);
+    assert_eq!(app.sort_mode.get(), SortMode::Name);
     assert_eq!(text(&app.workspaces[1].base_dir).as_deref(), Some(r()));
     // The first one kept its state
     assert!(app.workspaces[0].show_hidden.get());
-    assert_eq!(app.workspaces[0].sort_mode.get(), 2);
+    assert_eq!(app.workspaces[0].sort_mode.get(), SortMode::Size);
 
     workspace_switch(app, 5);
     workspace_switch(app, -1);
@@ -125,7 +127,7 @@ fn add_switch_remove() {
     workspace_switch(app, 0);
     assert_eq!(app.current_ws.get(), 0);
     assert!(app.show_hidden.get());
-    assert_eq!(app.sort_mode.get(), 2);
+    assert_eq!(app.sort_mode.get(), SortMode::Size);
 
     // Restore into workspace 1: shown with that state
     let inside = other.join("a");
@@ -134,18 +136,18 @@ fn add_switch_remove() {
     std::fs::create_dir_all(&outside).unwrap();
     let expanded = [inside.to_str().unwrap().as_bytes(), outside.to_str().unwrap().as_bytes()];
     let o = other.to_str().unwrap().as_bytes();
-    workspace_restore_state(app, 1, o, &expanded, None, true, 9, 4);
+    workspace_restore_state(app, 1, o, &expanded, None, true, SortMode::Name, SidebarView::Games);
     assert_eq!(app.current_ws.get(), 1);
     assert_eq!(text(&app.base_dir).as_deref(), other.to_str());
-    assert_eq!(app.workspaces[1].sort_mode.get(), 0); // out of range: by name
-    assert_eq!(app.workspaces[1].sidebar_view.get(), 0); // the games: the files
+    assert_eq!(app.workspaces[1].sort_mode.get(), SortMode::Name);
+    assert_eq!(app.workspaces[1].sidebar_view.get(), SidebarView::Files); // the games: the files
     assert_eq!(app.workspaces[1].expanded_paths.borrow().len(), 1);
     assert!(app.expanded_paths.borrow().contains(inside.to_str().unwrap().as_bytes()));
-    workspace_restore_state(app, 1, o, &[], None, false, 3, 2);
-    assert_eq!(app.workspaces[1].sort_mode.get(), 3);
-    assert_eq!(app.workspaces[1].sidebar_view.get(), 2); // the notes
-    workspace_restore_state(app, 8, o, &[], None, false, 1, 0); // no such workspace: nothing
-    assert_eq!(app.workspaces[1].sort_mode.get(), 3);
+    workspace_restore_state(app, 1, o, &[], None, false, SortMode::Ext, SidebarView::Notes);
+    assert_eq!(app.workspaces[1].sort_mode.get(), SortMode::Ext);
+    assert_eq!(app.workspaces[1].sidebar_view.get(), SidebarView::Notes); // the notes
+    workspace_restore_state(app, 8, o, &[], None, false, SortMode::Date, SidebarView::Files); // no such workspace: nothing
+    assert_eq!(app.workspaces[1].sort_mode.get(), SortMode::Ext);
 
     // Up to 8: no '+' then
     while app.num_workspaces.get() < 8 {
@@ -181,13 +183,13 @@ fn default_layout_and_preview() {
         return;
     }
     // A default layout without the explorer, terminal below
-    let path = PathBuf::from(layout_store_default_path().into_string().unwrap());
+    let path = PathBuf::from(String::from_utf8(layout_store_default_path()).unwrap());
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut l = layout_store_builtin_default();
-    l.files_vis = 0;
-    l.stacked = 1;
+    l.files_vis = false;
+    l.stacked = true;
     l.right_frac = 0.4;
-    assert!(layout_store_save(&cstr(path.to_str().unwrap()), &[], Some(&l)).is_ok());
+    assert!(layout_store_save(path.to_str().unwrap().as_bytes(), &[], Some(&l)).is_ok());
     let app = new_app();
     workspace_apply_default_layout(app);
     assert!(!app.workspaces[0].files_vis.get());
@@ -197,13 +199,13 @@ fn default_layout_and_preview() {
     assert!(!app.workspaces[1].files_vis.get());
     assert_eq!(app.workspaces[1].right_orient.get(), g::GTK_ORIENTATION_VERTICAL);
 
-    workspace_set_preview_tagbar(app, 1);
-    workspace_set_preview_minimap(app, 0);
+    workspace_set_preview_tagbar(app, true);
+    workspace_set_preview_minimap(app, false);
     for i in 0..2 {
         assert!(app.workspaces[i].preview_tagbar.get());
         assert!(!app.workspaces[i].preview_minimap.get());
     }
-    workspace_set_preview_tagbar(app, 0);
+    workspace_set_preview_tagbar(app, false);
     assert!(!app.workspaces[0].preview_tagbar.get());
     assert!(!app.workspaces[1].preview_tagbar.get());
     workspace_minimap_redraw(app);
@@ -225,8 +227,8 @@ fn positions_before_shown() {
     main.set_end_child(Some(&right));
     window.set_child(Some(&main));
     app.window.set(Some(window.upcast_ref()));
-    app.main_paned.set(Some(main.upcast_ref()));
-    app.right_paned.set(Some(right.upcast_ref()));
+    app.main_paned.set(Some(&main));
+    app.right_paned.set(Some(&right));
     let ws = &app.workspaces[0];
     ws.term_vis.set(true);
     ws.right_orient.set(g::GTK_ORIENTATION_HORIZONTAL);

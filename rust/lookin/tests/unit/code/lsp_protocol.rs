@@ -1,10 +1,11 @@
 //! lsp_protocol: framing, requests, results and position conversions of
 //! the Language Server Protocol.
 
-use crate::support::code_types::{CODE_SYM_FIELD, CODE_SYM_FUNCTION, CODE_SYM_METHOD, CODE_SYM_VARIABLE};
+use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
+use lookin::code::code_symbol::SymbolKind;
+use lookin::code::lsp_protocol::Severity;
 use lookin::code::lsp_protocol::*;
-use std::ffi::{CStr, CString};
 
 pub const SUITE: Suite = Suite {
     name: "lsp_protocol",
@@ -27,7 +28,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
 fn try_parse(json: &str) -> Option<LspMessage> {
     lsp_message_parse(json.as_bytes())
@@ -39,16 +39,16 @@ fn parse(json: &str) -> LspMessage {
 
 /// URIs become local file names: native separators ("\\p\\a.c" on Windows)
 #[track_caller]
-fn assert_path(got: &CStr, want: &str) {
-    assert_eq!(got.to_str().ok(), Some(want.replace('/', std::path::MAIN_SEPARATOR_STR).as_str()));
+fn assert_path<T: AsUtf8 + ?Sized>(got: &T, want: &str) {
+    assert_eq!(got.as_utf8().unwrap(), want.replace('/', std::path::MAIN_SEPARATOR_STR).as_str());
 }
 
 fn st(v: Vec<u8>) -> String {
     String::from_utf8(v).unwrap()
 }
 
-fn text(s: &Option<CString>) -> Option<&str> {
-    s.as_ref().map(|s| s.to_str().unwrap())
+fn text(s: &Option<String>) -> Option<&str> {
+    s.as_deref()
 }
 
 fn framing() {
@@ -150,7 +150,7 @@ fn capabilities() {
     assert!(c.code_action);
     assert!(c.code_action_resolve);
     assert!(c.execute_command);
-    assert_eq!(c.signature_triggers.to_str(), Ok("(,)"));
+    assert_eq!(c.signature_triggers, "(,)");
     assert_eq!(text(&c.server_name), Some("clangd"));
     assert!(c.provides(b"hoverProvider"));
     assert!(c.provides(b"codeActionProvider"));
@@ -186,7 +186,7 @@ fn locations() {
 }
 
 fn hover() {
-    let h = |json: &str| lsp_parse_hover(parse(json).result()).map(|s| s.into_string().unwrap());
+    let h = |json: &str| lsp_parse_hover(parse(json).result());
     assert_eq!(
         h("{\"id\":1,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"### function `add`\\n\\nAdds.\"}}}")
             .as_deref(),
@@ -209,7 +209,7 @@ fn signature() {
         "\"activeSignature\":0,\"activeParameter\":1}}"
     ));
     let sg = lsp_parse_signature_help(m.result()).unwrap();
-    assert_eq!(sg.label.to_str(), Ok("int add(int a, int b)"));
+    assert_eq!(sg.label, "int add(int a, int b)");
     assert_eq!(text(&sg.documentation), Some("Sum."));
     assert_eq!(sg.param_start, 15);
     assert_eq!(sg.param_end, 20);
@@ -238,13 +238,13 @@ fn symbols() {
     let syms = lsp_parse_symbols(m.result());
     assert_eq!(syms.len(), 3);
     let sy = &syms[1];
-    assert_eq!(sy.name.to_str(), Ok("add"));
+    assert_eq!(sy.name, "add");
     assert_eq!(text(&sy.container), Some("Shop"));
     assert_eq!(text(&sy.detail), Some("(int)"));
-    assert_eq!(sy.kind, CODE_SYM_METHOD);
+    assert_eq!(sy.kind, SymbolKind::Method);
     assert_eq!(sy.line, 2);
     assert_eq!(sy.column, 8);
-    assert_eq!(syms[2].kind, CODE_SYM_FUNCTION);
+    assert_eq!(syms[2].kind, SymbolKind::Function);
     let m = parse(concat!(
         "{\"id\":1,\"result\":[{\"name\":\"x\",\"kind\":13,\"containerName\":\"m\",\"location\":{\"uri\":\"file:///p/a.py\",",
         "\"range\":{\"start\":{\"line\":3,\"character\":1}}}}]}"
@@ -253,7 +253,7 @@ fn symbols() {
     let sy = &syms[0];
     assert_path(sy.path.as_deref().unwrap(), "/p/a.py");
     assert_eq!(text(&sy.container), Some("m"));
-    assert_eq!(sy.kind, CODE_SYM_VARIABLE);
+    assert_eq!(sy.kind, SymbolKind::Variable);
 }
 
 fn diagnostics() {
@@ -266,10 +266,10 @@ fn diagnostics() {
     let (path, d) = lsp_parse_diagnostics(m.params()).unwrap();
     assert_path(&path, "/p/a.c");
     assert_eq!(d.len(), 2);
-    assert_eq!(d[0].severity, LSP_SEVERITY_WARNING);
+    assert_eq!(d[0].severity, Severity::Warning);
     assert_eq!(d[0].end_column, 9);
     assert_eq!(text(&d[0].source), Some("clang"));
-    assert_eq!(d[1].severity, LSP_SEVERITY_ERROR);
+    assert_eq!(d[1].severity, Severity::Error);
     assert_eq!(d[1].end_line, 5);
 }
 
@@ -306,8 +306,8 @@ fn completions() {
     assert!(cl.incomplete);
     assert_eq!(cl.items.len(), 1);
     let it = &cl.items[0];
-    assert_eq!(it.label.to_str(), Ok("alpha"));
-    assert_eq!(it.kind, CODE_SYM_FUNCTION);
+    assert_eq!(it.label, "alpha");
+    assert_eq!(it.kind, SymbolKind::Function);
     assert_eq!(text(&it.detail), Some("int alpha(void)"));
     assert_eq!(text(&it.documentation), Some("docs"));
     assert!(it.has_edit);
@@ -320,7 +320,7 @@ fn completions() {
     let cl = lsp_parse_completions(m.result());
     assert!(!cl.incomplete);
     assert_eq!(cl.items.len(), 1);
-    assert_eq!(cl.items[0].kind, CODE_SYM_FIELD);
+    assert_eq!(cl.items[0].kind, SymbolKind::Field);
 }
 
 fn rename() {
@@ -349,7 +349,7 @@ fn rename() {
     let fe = &ws.files[0];
     assert_path(&fe.path, "/p/a.c");
     assert_eq!(fe.edits.len(), 1);
-    assert_eq!(fe.edits[0].new_text.to_str(), Ok("bar"));
+    assert_eq!(fe.edits[0].new_text, "bar");
 
     // WorkspaceEdit with documentChanges
     let m = parse(concat!(
@@ -361,7 +361,7 @@ fn rename() {
     assert_eq!(ws.files.len(), 1);
     let fe = &ws.files[0];
     assert_path(&fe.path, "/p/b.c");
-    assert_eq!(fe.edits[0].new_text.to_str(), Ok("baz"));
+    assert_eq!(fe.edits[0].new_text, "baz");
 }
 
 fn map_paths() {

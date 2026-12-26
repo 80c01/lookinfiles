@@ -1,7 +1,7 @@
 //! workspace_menu: the popover built on the map (items, the Alt+- hint on
 //! the current workspace only, Close Workspace insensitive with one
 //! workspace), nothing for an index out of range, Save as Bookmark…
-//! emitting APP_EVENT_SAVE_WORKSPACE_BOOKMARK with session_save_ws set,
+//! emitting AppEvent::SaveWorkspaceBookmark with session_save_ws set,
 //! Close Workspace calling close after the popover is gone (not when the
 //! workspace went meanwhile), the popover unparented once closed. Needs a
 //! display: skipped without one.
@@ -12,11 +12,11 @@ use crate::support::gui::{all_of, click, find, first, has_class, is, label_text,
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{gdk, Button};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::workspace::workspace_menu::workspace_menu_popup;
 use std::cell::Cell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "workspace_menu",
@@ -35,14 +35,14 @@ pub const SUITE: Suite = Suite {
 thread_local! {
     static SAVES: Cell<i32> = const { Cell::new(0) };
     static CLOSES: Cell<i32> = const { Cell::new(0) };
-    static CLOSED_IDX: Cell<c_int> = const { Cell::new(0) };
+    static CLOSED_IDX: Cell<i32> = const { Cell::new(0) };
 }
 
 fn on_save(_app: App) {
     SAVES.set(SAVES.get() + 1);
 }
 
-fn on_close(_app: App, idx: c_int) {
+fn on_close(_app: App, idx: i32) {
     CLOSES.set(CLOSES.get() + 1);
     CLOSED_IDX.set(idx);
 }
@@ -73,7 +73,7 @@ struct Fixture {
     map: gtk4::DrawingArea,
 }
 
-fn setup(workspaces: c_int, current: c_int) -> Fixture {
+fn setup(workspaces: i32, current: i32) -> Fixture {
     SAVES.set(0);
     CLOSES.set(0);
     CLOSED_IDX.set(-1);
@@ -81,7 +81,7 @@ fn setup(workspaces: c_int, current: c_int) -> Fixture {
     app.num_workspaces.set(workspaces);
     app.current_ws.set(current);
     app.session_save_ws.set(-1);
-    app_events_subscribe(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, Some(on_save));
+    app_events_subscribe(app, AppEvent::SaveWorkspaceBookmark, Some(on_save));
     let map = gtk4::DrawingArea::new();
     map.set_size_request(200, 30);
     Fixture { app, win: window(&map), map }
@@ -97,7 +97,7 @@ fn teardown(f: &Fixture) {
     app_events_free(f.app);
 }
 
-fn popup(f: &Fixture, x: f64, y: f64, idx: c_int) {
+fn popup(f: &Fixture, x: f64, y: f64, idx: i32) {
     workspace_menu_popup(f.app, &f.map, x, y, idx, on_close);
 }
 

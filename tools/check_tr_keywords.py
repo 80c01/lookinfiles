@@ -25,8 +25,6 @@ SRC = os.path.join(ROOT, "rust", "lookin", "src")
 BASE = {
     "tr": ["1"],
     "tr_static": ["1"],
-    "tr_static_cstr": ["1"],
-    "ctr_static_cstr": ["1c", "2"],
     "tr_found": ["1"],
     "ctr": ["1c", "2"],
     "ctr_static": ["1c", "2"],
@@ -50,6 +48,9 @@ NOT_KEYWORDS = {
     # a closure (a keyword "add" would take every add("...") of the code):
     # its callers mark their tooltips with N_()
     ("canvas_table_bar.rs", "add"),
+    # a name found at run time (N_() where it is written, or composed by
+    # libarchive)
+    ("archive_listing.rs", "archive_listing_format_label"),
 }
 
 FN_RE = re.compile(r"\bfn\s+([A-Za-z_]\w*)\s*(?:<[^(){};]*>)?\s*\(")

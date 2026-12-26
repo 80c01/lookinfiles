@@ -7,12 +7,11 @@
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::vfs::{vfs_is_remote, vfs_read, vfs_stat};
 use crate::core::vfs_cache::{vfs_cache_copy, vfs_cache_trim};
-use crate::glib::{cstring, path_from_bytes};
+use crate::glib::path_from_bytes;
 use crate::media::image_utils::image_file_set_func;
 use crate::preview::preview_cache::{stamp_of, FileStamp};
 use gtk4::gio;
 use gtk4::glib;
-use std::ffi::CStr;
 use std::io::Read;
 
 /// Larger files: the mount
@@ -25,30 +24,30 @@ const IMAGE_COPY_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 // --- The remote files (vfs.rs) ---
 
-fn is_remote(path: &CStr) -> bool {
-    vfs_is_remote(path.to_bytes())
+fn is_remote(path: &[u8]) -> bool {
+    vfs_is_remote(path)
 }
 
 /// The size and modification time (s) of a remote file
-fn remote_stat(path: &CStr) -> Option<(i64, i64)> {
-    vfs_stat(path.to_bytes(), None).ok().map(|s| (s.size, s.mtime))
+fn remote_stat(path: &[u8]) -> Option<(i64, i64)> {
+    vfs_stat(path, None).ok().map(|s| (s.size, s.mtime))
 }
 
 /// The first max bytes of a remote file
-fn remote_read(path: &CStr, max: u64, cancel: Option<&gio::Cancellable>) -> Option<glib::Bytes> {
-    vfs_read(path.to_bytes(), max, cancel).ok().map(|(bytes, _)| bytes)
+fn remote_read(path: &[u8], max: u64, cancel: Option<&gio::Cancellable>) -> Option<glib::Bytes> {
+    vfs_read(path, max, cancel).ok().map(|(bytes, _)| bytes)
 }
 
 /// A local copy of a remote file of at most max bytes (vfs_cache.rs)
-fn cache_copy(path: &CStr, max: u64, cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib::Error> {
-    vfs_cache_copy(path.to_bytes(), max, cancel)
+fn cache_copy(path: &[u8], max: u64, cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib::Error> {
+    vfs_cache_copy(path, max, cancel)
 }
 
 // --- API ---
 
 /// The stamp of path (as stamp_of(); a remote file's has no inode)
 pub fn preview_source_stamp(path: &[u8]) -> Option<FileStamp> {
-    let c = cstring(path);
+    let c = path.to_vec();
     if is_remote(&c) {
         let (size, mtime) = remote_stat(&c)?;
         return Some(FileStamp { size, mtime_ns: mtime.wrapping_mul(1_000_000_000), inode: 0 });
@@ -71,7 +70,7 @@ impl PreviewSource {
     /// is read at once (its first PREVIEW_BYTES when head, else all of it),
     /// a local one as it is read
     pub fn open(path: &[u8], head: bool, cancel: Option<&gio::Cancellable>) -> Option<PreviewSource> {
-        let c = cstring(path);
+        let c = path.to_vec();
         if is_remote(&c) {
             let bytes = remote_read(&c, if head { PREVIEW_BYTES as u64 } else { u64::MAX }, cancel)?;
             return Some(PreviewSource(Source::Mem(bytes, 0)));
@@ -108,7 +107,7 @@ impl PreviewSource {
 /// The file to decode for a picture of a document; a remote machine's
 /// picture is copied (up to 16 MB) off the main thread only, and none on it
 pub fn preview_source_image_file(path: &[u8]) -> Option<Vec<u8>> {
-    let c = cstring(path);
+    let c = path.to_vec();
     if !is_remote(&c) {
         return std::fs::metadata(path_from_bytes(path)).is_ok_and(|m| m.is_file()).then(|| path.to_vec());
     }
@@ -133,7 +132,7 @@ pub fn preview_source_local(
     player: bool,
     cancel: Option<&gio::Cancellable>,
 ) -> Result<Option<Vec<u8>>, glib::Error> {
-    let c = cstring(path);
+    let c = path.to_vec();
     if !is_remote(&c) {
         return Ok(None);
     }

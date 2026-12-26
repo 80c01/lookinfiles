@@ -21,18 +21,16 @@ use crate::support::gui::{controllers, first, focus, is, parent, to, visible, wi
 use crate::support::{setenv, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{glib, graphene, Button, GestureDrag, Label, Notebook, Orientation, Paned, TextView, Widget, Window};
-use lookin::core::app_events::{
-    app_events_subscribe, app_layout_held, app_layout_release, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_LAYOUT_REBUILT,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_subscribe, app_layout_held, app_layout_release};
 use lookin::core::app_slots::Slot;
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use lookin::editor::editor_notebooks::*;
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use lookin::gtk_glue::get_data_ptr;
+use lookin::widgets::pane_geometry::PaneZone;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -60,9 +58,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PaneZone (widgets/pane_geometry.rs)
-use lookin::widgets::pane_geometry::{
-    PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP,
-};
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
@@ -127,8 +122,8 @@ fn fixed_page(name: &str) -> Widget {
 }
 
 /// The widget of a slot of the app or of a tab
-fn slot(s: &Slot<Widget>) -> Widget {
-    s.get().expect("a widget")
+fn slot<W: IsA<Widget>>(s: &Slot<W>) -> Widget {
+    s.widget().expect("a widget")
 }
 
 /// The notebook of a tab
@@ -158,9 +153,9 @@ fn world_new() -> World {
     let app = app_new();
     app.num_workspaces.set(2);
     app.current_ws.set(0);
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     let vbox = || gtk4::Box::new(Orientation::Vertical, 0);
     let root = gtk4::Box::new(Orientation::Horizontal, 0);
     let (left, tree) = (vbox(), Button::with_label("tree"));
@@ -188,7 +183,7 @@ fn world_new() -> World {
     root.append(&terms);
     app.left_vbox.set(Some(left.upcast_ref()));
     app.tree_view.set(Some(tree.upcast_ref()));
-    app.editor_paned.set(Some(paned.upcast_ref()));
+    app.editor_paned.set(Some(&paned));
     app.viewer_box.set(Some(viewer.upcast_ref()));
     app.editor_box.set(Some(editors.upcast_ref()));
     app.term_scroll.set(Some(terms.upcast_ref()));
@@ -220,12 +215,12 @@ fn tab_new(app: App, name: &str, nb: &Notebook) -> Tab {
     t.container.set(Some(container.upcast_ref()));
     let view = TextView::new();
     container.append(&view);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     let label = keep(label_new(name));
     t.tab_label.set(Some(label.upcast_ref()));
     nb.append_page(&container, Some(&label));
     page_set_draggable(nb, container.upcast_ref());
-    t.nb.set(Some(nb.upcast_ref()));
+    t.nb.set(Some(nb));
     list_push(&app.editors, &t);
     t
 }
@@ -295,7 +290,7 @@ fn focused(w: &World, widget: &impl IsA<Widget>) -> bool {
     focus(&w.win).as_ref() == Some(widget.upcast_ref())
 }
 
-fn split_off(app: App, nb: &Notebook, side: c_int) -> Notebook {
+fn split_off(app: App, nb: &Notebook, side: PaneZone) -> Notebook {
     split_notebook(app, nb, side).expect("a notebook")
 }
 
@@ -327,8 +322,8 @@ fn page_data() {
     page_set_file(p, None);
     assert!(page_file(p).is_none());
     assert!(page_layout_key(p).is_none());
-    page_set_layout_key(p, c"problems");
-    assert_eq!(page_layout_key(p), Some(c"problems"));
+    page_set_layout_key(p, "problems");
+    assert_eq!(page_layout_key(p), Some("problems"));
     #[cfg(have_vte)]
     assert!(page_is_movable(&crate::support::vte_terminal::terminal_new())); // a terminal always moves
                                                                              // The notebook of a page: not of a widget inside one
@@ -408,7 +403,7 @@ fn target() {
     let a = panel_notebook(app);
     let b = panel_notebook(app);
     assert!(target_notebook(app).as_ref() == Some(&a)); // the first
-    app.editor_notebook.set(Some(b.upcast_ref()));
+    app.editor_notebook.set(Some(&b));
     assert!(target_notebook(app).as_ref() == Some(&b));
     slot(&app.editor_box).set_visible(false); // hidden: the preview
     assert!(target_notebook(app).as_ref() == Some(&notebook(app)));
@@ -422,7 +417,7 @@ fn target() {
     assert!(target_notebook(app).as_ref() == Some(&b));
     assert!(is_tab(app.last_focused(), &t));
     assert!(tab_notebook(app, &t).as_ref() == Some(&b));
-    t.nb.set(Some(a.upcast_ref()));
+    t.nb.set(Some(&a));
     remove_tab(app, &t); // closed: forgotten
     assert!(target_notebook(app).as_ref() == Some(&b));
     assert!(app.last_focused().is_none());
@@ -433,7 +428,7 @@ fn target() {
     to::<gtk4::Box>(slot(&app.editor_box)).remove(&b);
     app.notebook.clear();
     assert!(target_notebook(app).is_none());
-    app.notebook.set(Some(preview.upcast_ref()));
+    app.notebook.set(Some(&preview));
     world_free(&w);
 }
 
@@ -444,12 +439,12 @@ fn split() {
     let w = world_new();
     let app = w.app;
     let nb = panel_notebook(app);
-    let sides: [(c_int, Orientation, bool); 5] = [
-        (PANE_ZONE_RIGHT, Orientation::Horizontal, false),
-        (PANE_ZONE_LEFT, Orientation::Horizontal, true),
-        (PANE_ZONE_BOTTOM, Orientation::Vertical, false),
-        (PANE_ZONE_TOP, Orientation::Vertical, true),
-        (PANE_ZONE_CENTER, Orientation::Vertical, true),
+    let sides: [(PaneZone, Orientation, bool); 5] = [
+        (PaneZone::Right, Orientation::Horizontal, false),
+        (PaneZone::Left, Orientation::Horizontal, true),
+        (PaneZone::Bottom, Orientation::Vertical, false),
+        (PaneZone::Top, Orientation::Vertical, true),
+        (PaneZone::Center, Orientation::Vertical, true),
     ];
     for (i, (side, orient, new_first)) in sides.into_iter().enumerate() {
         let par = parent(&nb);
@@ -476,14 +471,14 @@ fn split() {
         }
     }
     assert_eq!(n_notebooks(app), 6);
-    split_off(app, &nb, PANE_ZONE_BOTTOM);
+    split_off(app, &nb, PaneZone::Bottom);
     assert_eq!(orientation(&parent(&nb)), Orientation::Vertical);
     assert!(start_child(&parent(&nb)) == nb);
-    split_off(app, &nb, PANE_ZONE_RIGHT);
+    split_off(app, &nb, PaneZone::Right);
     assert_eq!(orientation(&parent(&nb)), Orientation::Horizontal);
     // In no parent: nothing
     let loose = Notebook::new();
-    assert!(split_notebook(app, &loose, PANE_ZONE_RIGHT).is_none());
+    assert!(split_notebook(app, &loose, PaneZone::Right).is_none());
     world_free(&w);
 }
 
@@ -500,7 +495,7 @@ fn cleanup() {
     cleanup_notebook(app, loose.upcast_ref());
     // In the box: removed, editor_notebook cleared
     let a = panel_notebook(app);
-    app.editor_notebook.set(Some(a.upcast_ref()));
+    app.editor_notebook.set(Some(&a));
     cleanup_notebook(app, a.upcast_ref());
     assert!(slot(&app.editor_box).first_child().is_none());
     assert!(!app.editor_notebook.is_set());
@@ -508,11 +503,11 @@ fn cleanup() {
     // focus kept; editor_notebook the first one left
     let a = panel_notebook(app);
     let t = tab_new(app, "t", &a);
-    let b = split_off(app, &a, PANE_ZONE_RIGHT);
-    let c = split_off(app, &b, PANE_ZONE_BOTTOM);
+    let b = split_off(app, &a, PaneZone::Right);
+    let c = split_off(app, &b, PaneZone::Bottom);
     spin(30);
     slot(&t.view).grab_focus();
-    app.editor_notebook.set(Some(b.upcast_ref()));
+    app.editor_notebook.set(Some(&b));
     cleanup_notebook(app, b.upcast_ref()); // in a paned in a paned
     let top = first(slot(&app.editor_box));
     assert!(is_paned(&top));
@@ -521,10 +516,10 @@ fn cleanup() {
     assert!(panel_nb(app) == a);
     assert!(focused(&w, &slot(&t.view)));
     // the start child going, as the end child: the other kept
-    let d = split_off(app, &c, PANE_ZONE_TOP);
+    let d = split_off(app, &c, PaneZone::Top);
     cleanup_notebook(app, d.upcast_ref());
     assert!(end_child(&top) == c);
-    app.editor_notebook.set(Some(c.upcast_ref()));
+    app.editor_notebook.set(Some(&c));
     cleanup_notebook(app, a.upcast_ref());
     assert!(first(slot(&app.editor_box)) == c);
     assert!(c.next_sibling().is_none());
@@ -534,7 +529,7 @@ fn cleanup() {
     spin(20);
     slot(&x.view).grab_focus();
     assert!(focused(&w, &slot(&x.view)));
-    let _e = split_off(app, &c, PANE_ZONE_RIGHT);
+    let _e = split_off(app, &c, PaneZone::Right);
     cleanup_notebook(app, c.upcast_ref());
     assert!(focus(&w.win).is_none());
     world_free(&w);
@@ -575,7 +570,7 @@ fn visibility() {
     assert!(visible(slot(&app.editor_box)));
     nb.remove_page(Some(0));
     // A tab in a notebook outside the box counts
-    t.nb.set(Some(w.term_nb.upcast_ref()));
+    t.nb.set(Some(&w.term_nb));
     app.workspaces[0].editor_dedicated.set(false);
     app.current_ws.set(2); // no such workspace (two): its flags untouched
     editor_update_panel_visibilities(app);
@@ -597,7 +592,7 @@ fn visibility() {
     assert!(visible(slot(&app.left_vbox)));
     assert!(app.workspaces[0].files_vis.get());
     assert!(!app.workspaces[1].files_vis.get());
-    assert_ne!(app_layout_held(app), 0);
+    assert!(app_layout_held(app));
     assert!(focused(&w, &slot(&app.tree_view)));
     app_layout_release(app);
     spin(20);
@@ -619,7 +614,7 @@ fn visibility() {
         editor_update_panel_visibilities(app);
         assert_eq!(visible(slot(&app.left_vbox)), left);
         assert!(!app.workspaces[0].files_vis.get());
-        assert_eq!(app_layout_held(app), 0);
+        assert!(!app_layout_held(app));
         assert_eq!(visible(slot(&app.editor_paned)), viewer);
     }
     app.switching_ws.set(false);
@@ -791,7 +786,7 @@ fn dedicated() {
     editor_move_tab_dedicated(app, Some(&u));
     assert_pages(&first, "t u*");
     assert!(!app.editor_notebook.is_set());
-    app.editor_notebook.set(Some(first.upcast_ref()));
+    app.editor_notebook.set(Some(&first));
     // Back to the preview; the empty notebook goes
     editor_move_tab_dedicated(app, Some(&u));
     editor_move_tab_dedicated(app, Some(&t));
@@ -803,7 +798,7 @@ fn dedicated() {
     let preview = notebook(app);
     app.notebook.clear();
     editor_move_tab_dedicated(app, Some(&t));
-    app.notebook.set(Some(preview.upcast_ref()));
+    app.notebook.set(Some(&preview));
     world_free(&w);
 }
 
@@ -900,7 +895,7 @@ fn pages() {
     add(app, &r, "r");
     assert_pages(&nb, "q r*");
     assert!(panel_nb(app) == nb);
-    let nb2 = split_off(app, &nb, PANE_ZONE_RIGHT);
+    let nb2 = split_off(app, &nb, PaneZone::Right);
     let t = tab_new(app, "t", &nb2);
     app.set_last_focused(Some(&t));
     add(app, &page_new("s"), "s");
@@ -909,7 +904,7 @@ fn pages() {
     add(app, &page_new("s2"), "s2");
     assert_pages(&nb, "q r s2*");
     remove_tab(app, &t); // closed: not that one
-    t.nb.set(Some(nb2.upcast_ref()));
+    t.nb.set(Some(&nb2));
     app.editor_notebook.clear();
     add(app, &page_new("s3"), "s3");
     assert_pages(&nb, "q r s2 s3*");
@@ -927,7 +922,7 @@ fn pages() {
     add_like(app, &gp, "g");
     assert_pages(&notebook(app), "preview p g*");
     assert!(visible(slot(&app.viewer_box)));
-    assert_ne!(app_layout_held(app), 0);
+    assert!(app_layout_held(app));
     app_layout_release(app);
     assert!(log_now().ends_with("layout;chrome;rebuilt;"));
     assert!(visible(slot(&app.editor_box))); // the panel's pages shown again
@@ -964,7 +959,7 @@ fn pages() {
     take_out_page(app, &q);
     assert_pages(&nb, "r s2 s3 f*");
     let only = page_new("only");
-    let nb3 = split_off(app, &nb2, PANE_ZONE_BOTTOM);
+    let nb3 = split_off(app, &nb2, PaneZone::Bottom);
     add_to(app, &nb3, &only, "o");
     assert_eq!(n_notebooks(app), 3);
     take_out_page(app, &only);
@@ -982,51 +977,51 @@ fn other_pages() {
     }
     let w = world_new();
     let app = w.app;
-    assert_eq!(editor_has_dockable_tabs(app), 0);
+    assert!(!editor_has_dockable_tabs(app));
     let fixed = fixed_page("fixed");
     notebook(app).append_page(&fixed, None::<&Widget>); // not movable
-    assert_eq!(editor_has_dockable_tabs(app), 0);
+    assert!(!editor_has_dockable_tabs(app));
     let t = tab_new(app, "t", &notebook(app));
-    assert_ne!(editor_has_dockable_tabs(app), 0); // a tab
+    assert!(editor_has_dockable_tabs(app)); // a tab
     app.editors.borrow_mut().clear();
-    assert_eq!(editor_has_dockable_tabs(app), 0); // no tabs: its page is not movable
+    assert!(!editor_has_dockable_tabs(app)); // no tabs: its page is not movable
     page_in("a", &notebook(app));
     page_in("b", &notebook(app));
-    assert_ne!(editor_has_dockable_tabs(app), 0);
+    assert!(editor_has_dockable_tabs(app));
     list_set(&app.editors, std::slice::from_ref(&t));
     page_set_movable(&slot(&t.container)); // still a tab: never taken
                                            // To the panel: the pages but the tabs; the preview on its first page
     set_current(&notebook(app), 2);
-    editor_move_other_pages(app, 1);
+    editor_move_other_pages(app, true);
     let nb = panel_nb(app);
     assert_pages(&nb, "a b*");
     assert_pages(&notebook(app), "preview* fixed t");
     app.editors.borrow_mut().clear();
-    assert_ne!(editor_has_dockable_tabs(app), 0); // in the panel
+    assert!(editor_has_dockable_tabs(app)); // in the panel
     list_set(&app.editors, &[t]);
     // Back: the panel's notebooks left empty go
-    let nb2 = split_off(app, &nb, PANE_ZONE_RIGHT);
+    let nb2 = split_off(app, &nb, PaneZone::Right);
     page_in("c", &nb2);
     let u = tab_new(app, "u", &nb2);
-    editor_move_other_pages(app, 0);
+    editor_move_other_pages(app, false);
     assert_pages(&notebook(app), "preview fixed t a b c*");
     assert_eq!(n_notebooks(app), 1);
     assert!(nb_of(&u) == nb2);
     // Nothing to move: the preview's page kept
     set_current(&notebook(app), 1);
-    editor_move_other_pages(app, 0);
+    editor_move_other_pages(app, false);
     move_tab_to(app, &u, &notebook(app), -1, true);
     set_current(&notebook(app), 1);
     notebook(app).remove_page(Some(5));
     notebook(app).remove_page(Some(4));
     notebook(app).remove_page(Some(3));
-    editor_move_other_pages(app, 1);
+    editor_move_other_pages(app, true);
     assert_eq!(current(&notebook(app)), 1);
     // No editor box: nothing
     page_in("d", &notebook(app));
     let bx = slot(&app.editor_box);
     app.editor_box.clear();
-    editor_move_other_pages(app, 1);
+    editor_move_other_pages(app, true);
     app.editor_box.set(Some(&bx));
     assert_eq!(notebook(app).n_pages(), 5);
     world_free(&w);
@@ -1104,7 +1099,7 @@ fn page_directions() {
     spin(50);
     assert!(move_page_direction(app, &q, EDITOR_MOVE_LEFT));
     assert!(notebook_of_page(&q).as_ref() == Some(&a));
-    app.notebook.set(Some(preview.upcast_ref()));
+    app.notebook.set(Some(&preview));
     world_free(&w);
 }
 
@@ -1167,7 +1162,7 @@ fn drops() {
     assert_eq!(n_notebooks(app), 1);
     assert!(parent(&a) == slot(&app.editor_box));
     // Its only tab near its own edge: nothing
-    let c = split_off(app, &a, PANE_ZONE_BOTTOM);
+    let c = split_off(app, &a, PaneZone::Bottom);
     move_tab_to(app, &v, &c, -1, true);
     spin(50);
     drag(&c, &slot(&v.container), &c, 0.97, 0.5);

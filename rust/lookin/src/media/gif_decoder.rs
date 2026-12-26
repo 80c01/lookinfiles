@@ -5,27 +5,26 @@
 
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
-use std::ffi::{c_int, c_uint};
 
 /// Largest canvas accepted, in pixels
 const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 const LZW_MAX_CODES: usize = 4096;
 
 // Disposal methods of the Graphic Control Extension
-const DISPOSE_NONE: c_int = 0;
-const DISPOSE_BACKGROUND: c_int = 2;
-const DISPOSE_PREVIOUS: c_int = 3;
+const DISPOSE_NONE: i32 = 0;
+const DISPOSE_BACKGROUND: i32 = 2;
+const DISPOSE_PREVIOUS: i32 = 3;
 
 /// A GIF being decoded: its frames, one at a time
 pub struct GifDecoder {
     data: glib::Bytes,
-    width: c_int,
-    height: c_int,
+    width: i32,
+    height: i32,
     global_colors: [u8; 256 * 3],
     /// 0: no global colour table
-    global_count: c_uint,
-    frame_count: c_uint,
-    play_count: c_uint,
+    global_count: u32,
+    frame_count: u32,
+    play_count: u32,
     /// Next block to read
     pos: usize,
     done: bool,
@@ -36,12 +35,12 @@ pub struct GifDecoder {
     /// Colour indices of the current frame
     indices: Vec<u8>,
     /// What the previous frame asked to do before the next one is drawn
-    prev_dispose: c_int,
-    prev: (c_int, c_int, c_int, c_int),
+    prev_dispose: i32,
+    prev: (i32, i32, i32, i32),
 }
 
-fn read_u16(d: &[u8], p: usize) -> c_uint {
-    d[p] as c_uint | ((d[p + 1] as c_uint) << 8)
+fn read_u16(d: &[u8], p: usize) -> u32 {
+    d[p] as u32 | ((d[p + 1] as u32) << 8)
 }
 
 /// Position after a chain of data sub-blocks starting at pos (len if the
@@ -63,7 +62,7 @@ fn skip_sub_blocks(d: &[u8], mut pos: usize) -> usize {
 }
 
 /// Size of a colour table from a packed byte (bit 7: present, bits 0-2: size)
-fn color_table_count(packed: u8) -> c_uint {
+fn color_table_count(packed: u8) -> u32 {
     if packed & 0x80 != 0 {
         2 << (packed & 0x07)
     } else {
@@ -138,7 +137,7 @@ impl GifDecoder {
     }
 
     /// Clip a frame rectangle to the canvas; None if nothing is left
-    fn clip(&self, x: c_int, y: c_int, w: c_int, h: c_int) -> Option<(c_int, c_int, c_int, c_int)> {
+    fn clip(&self, x: i32, y: i32, w: i32, h: i32) -> Option<(i32, i32, i32, i32)> {
         let x1 = (x + w).min(self.width);
         let y1 = (y + h).min(self.height);
         if x >= self.width || y >= self.height || x1 <= x || y1 <= y {
@@ -168,7 +167,7 @@ impl GifDecoder {
 
     /// Decode the image whose descriptor is at self.pos (after the 0x2C
     /// byte) and draw it. False if the data ends before the image.
-    fn draw_image(&mut self, dispose: c_int, transparent: c_int) -> bool {
+    fn draw_image(&mut self, dispose: i32, transparent: i32) -> bool {
         let data = self.bytes();
         let d: &[u8] = &data;
         let len = d.len();
@@ -176,10 +175,10 @@ impl GifDecoder {
         if pos + 9 > len {
             return false;
         }
-        let fx = read_u16(d, pos) as c_int;
-        let fy = read_u16(d, pos + 2) as c_int;
-        let fw = read_u16(d, pos + 4) as c_int;
-        let fh = read_u16(d, pos + 6) as c_int;
+        let fx = read_u16(d, pos) as i32;
+        let fy = read_u16(d, pos + 2) as i32;
+        let fw = read_u16(d, pos + 4) as i32;
+        let fh = read_u16(d, pos + 6) as i32;
         let packed = d[pos + 8];
         let interlaced = packed & 0x40 != 0;
         pos += 9;
@@ -200,7 +199,7 @@ impl GifDecoder {
         if pos >= len {
             return false;
         }
-        let min_size = d[pos] as c_uint;
+        let min_size = d[pos] as u32;
         pos += 1;
         let lzw = collect_sub_blocks(d, &mut pos);
         self.pos = pos;
@@ -226,7 +225,7 @@ impl GifDecoder {
         }
         let colors: &[u8] = if use_local { &local_colors } else { &self.global_colors };
         let (width, height) = (self.width, self.height);
-        let rows = (decoded / fw as usize) as c_int;
+        let rows = (decoded / fw as usize) as i32;
         for n in 0..rows {
             let row = if interlaced { interlaced_row(n, fh) } else { n };
             let cy = fy + row;
@@ -240,8 +239,8 @@ impl GifDecoder {
                 if cx >= width {
                     break;
                 }
-                let idx = src[col as usize] as c_uint;
-                if idx as c_int == transparent || idx >= count {
+                let idx = src[col as usize] as u32;
+                if idx as i32 == transparent || idx >= count {
                     continue;
                 }
                 let px = dst + cx as usize * 4;
@@ -254,13 +253,13 @@ impl GifDecoder {
 
     /// Draw the next frame on the canvas: its delay in ms, None after the
     /// last one
-    pub fn next_frame(&mut self) -> Option<c_uint> {
+    pub fn next_frame(&mut self) -> Option<u32> {
         let data = self.bytes();
         let d: &[u8] = &data;
         let len = d.len();
         let mut dispose = DISPOSE_NONE;
         let mut transparent = -1;
-        let mut delay: c_uint = 0;
+        let mut delay: u32 = 0;
         while !self.done && self.pos < len {
             let kind = d[self.pos];
             self.pos += 1;
@@ -273,9 +272,9 @@ impl GifDecoder {
                 let p = self.pos;
                 if label == 0xF9 && p + 5 <= len && d[p] >= 4 {
                     let packed = d[p + 1];
-                    dispose = ((packed >> 2) & 0x07) as c_int;
+                    dispose = ((packed >> 2) & 0x07) as i32;
                     delay = read_u16(d, p + 2) * 10;
-                    transparent = if packed & 0x01 != 0 { d[p + 4] as c_int } else { -1 };
+                    transparent = if packed & 0x01 != 0 { d[p + 4] as i32 } else { -1 };
                 }
                 self.pos = skip_sub_blocks(d, p);
             } else if kind == 0x2C {
@@ -313,7 +312,7 @@ fn collect_sub_blocks(d: &[u8], pos: &mut usize) -> Vec<u8> {
 
 /// LZW decode of an image's data into out. Returns how many indices were
 /// written (fewer on corrupt data).
-fn lzw_decode(input: &[u8], min_size: c_uint, out: &mut [u8]) -> usize {
+fn lzw_decode(input: &[u8], min_size: u32, out: &mut [u8]) -> usize {
     if !(1..=11).contains(&min_size) {
         return 0;
     }
@@ -403,9 +402,9 @@ fn lzw_decode(input: &[u8], min_size: c_uint, out: &mut [u8]) -> usize {
 }
 
 /// Row of the image that the n-th decoded row goes to (interlaced order)
-fn interlaced_row(mut n: c_int, height: c_int) -> c_int {
-    const START: [c_int; 4] = [0, 4, 2, 1];
-    const STEP: [c_int; 4] = [8, 8, 4, 2];
+fn interlaced_row(mut n: i32, height: i32) -> i32 {
+    const START: [i32; 4] = [0, 4, 2, 1];
+    const STEP: [i32; 4] = [8, 8, 4, 2];
     for pass in 0..4 {
         let rows = if START[pass] < height { (height - START[pass] + STEP[pass] - 1) / STEP[pass] } else { 0 };
         if n < rows {
@@ -428,8 +427,8 @@ impl GifDecoder {
         if len < 13 || (&d[..6] != b"GIF87a" && &d[..6] != b"GIF89a") {
             return Err(invalid(tr("Not a GIF image").as_bytes()));
         }
-        let width = read_u16(d, 6) as c_int;
-        let height = read_u16(d, 8) as c_int;
+        let width = read_u16(d, 6) as i32;
+        let height = read_u16(d, 8) as i32;
         if width <= 0 || height <= 0 || width as u64 * height as u64 > MAX_PIXELS {
             let msg = printf(&tr("Invalid GIF size %1$d x %2$d"), &[Arg::D(width), Arg::D(height)]);
             return Err(invalid(&msg));
@@ -468,21 +467,21 @@ impl GifDecoder {
         Ok(gif)
     }
 
-    pub fn width(&self) -> c_int {
+    pub fn width(&self) -> i32 {
         self.width
     }
 
-    pub fn height(&self) -> c_int {
+    pub fn height(&self) -> i32 {
         self.height
     }
 
     /// The frames found
-    pub fn frame_count(&self) -> c_uint {
+    pub fn frame_count(&self) -> u32 {
         self.frame_count
     }
 
     /// How many times the animation is played (0: forever)
-    pub fn play_count(&self) -> c_uint {
+    pub fn play_count(&self) -> u32 {
         self.play_count
     }
 

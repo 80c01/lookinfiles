@@ -16,7 +16,6 @@ use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -30,10 +29,10 @@ const MIN_FRAME_SCALE: f64 = 0.25;
 /// Decoded frames (textures at the display size, delays, play count)
 pub struct AnimationFrames {
     textures: Vec<gdk::Texture>, // all of the same size
-    delays: Vec<c_uint>,         // milliseconds, one per texture
-    play_count: c_uint,          // 0: forever
-    width: c_int,                // size shown (the textures may be smaller)
-    height: c_int,
+    delays: Vec<u32>,            // milliseconds, one per texture
+    play_count: u32,             // 0: forever
+    width: i32,                  // size shown (the textures may be smaller)
+    height: i32,
     reserved: i64, // its part of MAX_TOTAL_BYTES
 }
 
@@ -78,14 +77,14 @@ impl Source {
         }
     }
 
-    fn frame_count(&self) -> c_uint {
+    fn frame_count(&self) -> u32 {
         match &self.gif {
             Some(gif) => gif.frame_count(),
             None => self.webp.as_ref().map_or(0, WebpDecoder::frame_count),
         }
     }
 
-    fn play_count(&self) -> c_uint {
+    fn play_count(&self) -> u32 {
         match &self.gif {
             Some(gif) => gif.play_count(),
             None => self.webp.as_ref().map_or(0, WebpDecoder::play_count),
@@ -93,7 +92,7 @@ impl Source {
     }
 
     /// The next frame on the canvas: its delay
-    fn next_frame(&mut self) -> Option<c_uint> {
+    fn next_frame(&mut self) -> Option<u32> {
         match &mut self.gif {
             Some(gif) => gif.next_frame(),
             None => self.webp.as_mut().and_then(WebpDecoder::next_frame),
@@ -101,7 +100,7 @@ impl Source {
     }
 
     /// Texture of the decoder's canvas scaled to width x height
-    fn canvas_texture(&self, width: c_int, height: c_int) -> Option<gdk::Texture> {
+    fn canvas_texture(&self, width: i32, height: i32) -> Option<gdk::Texture> {
         let (w, h, pixels) = match (&self.gif, &self.webp) {
             (Some(gif), _) => (gif.width(), gif.height(), gif.canvas()),
             (None, Some(webp)) => (webp.width(), webp.height(), webp.canvas()),
@@ -125,8 +124,8 @@ impl Source {
 /// be of use, or when cancelled. Blocking: worker thread only.
 pub fn animation_frames_load(
     path: &[u8],
-    width: c_int,
-    height: c_int,
+    width: i32,
+    height: i32,
     cancellable: Option<&gio::Cancellable>,
 ) -> Option<Box<AnimationFrames>> {
     let mut src = Source::open(path)?;
@@ -143,8 +142,8 @@ pub fn animation_frames_load(
         budget_release(given);
         return None;
     }
-    let frame_w = 1.max((width as f64 * scale) as c_int);
-    let frame_h = 1.max((height as f64 * scale) as c_int);
+    let frame_w = 1.max((width as f64 * scale) as i32);
+    let frame_h = 1.max((height as f64 * scale) as i32);
 
     let mut frames = Box::new(AnimationFrames {
         textures: Vec::new(),
@@ -155,7 +154,7 @@ pub fn animation_frames_load(
         reserved: given,
     });
     let cancelled = || cancellable.is_some_and(|c| c.is_cancelled());
-    while (frames.textures.len() as c_uint) < count && !cancelled() {
+    while (frames.textures.len() as u32) < count && !cancelled() {
         let Some(delay) = src.next_frame() else { break };
         let Some(texture) = src.canvas_texture(frame_w, frame_h) else { break };
         frames.textures.push(texture);
@@ -175,7 +174,7 @@ mod imp {
     pub struct LookinAnimation {
         pub frames: RefCell<Option<Box<AnimationFrames>>>,
         pub current: Cell<usize>,
-        pub plays_done: Cell<c_uint>,
+        pub plays_done: Cell<u32>,
         pub timer: RefCell<Option<glib::SourceId>>,
     }
 

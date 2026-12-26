@@ -15,9 +15,10 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::code::code_outline_tree::*;
+use lookin::code::code_symbol::SymbolKind;
+use lookin::core::nav_keys::NavStyle;
 use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -35,17 +36,13 @@ pub const SUITE: Suite = Suite {
 };
 
 // NavStyle (nav_keys.rs)
-use lookin::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 // CodeSymbolKind (code_symbol.rs)
-const CODE_SYM_FUNCTION: c_int = 0;
-const CODE_SYM_METHOD: c_int = 1;
-const CODE_SYM_TYPE: c_int = 3;
 
 /// What the callbacks see and record
 struct Shared {
-    width: Cell<c_int>,
-    cursor: Cell<c_int>,
-    style: Cell<c_int>,
+    width: Cell<i32>,
+    cursor: Cell<i32>,
+    style: Cell<NavStyle>,
     calls: RefCell<String>,
 }
 
@@ -72,7 +69,7 @@ fn callbacks(sh: &Rc<Shared>) -> OutlinePaneCallbacks {
         escape: Some(Box::new(move || c.calls.borrow_mut().push_str("escape;"))),
         close: Some(Box::new(move || d.calls.borrow_mut().push_str("close;"))),
         nav_style: Some(Box::new(move || e.style.get())),
-        panel_action: Some(Box::new(move |action| f.calls.borrow_mut().push_str(&format!("panel {action};")))),
+        panel_action: Some(Box::new(move |action| f.calls.borrow_mut().push_str(&format!("panel {};", action as i32)))),
         sort_changed: Some(Box::new(move || g.calls.borrow_mut().push_str("sort;"))),
     }
 }
@@ -81,9 +78,9 @@ fn entry_new(
     name: &str,
     detail: Option<&str>,
     container: Option<&str>,
-    kind: c_int,
-    line: c_int,
-    column: c_int,
+    kind: SymbolKind,
+    line: i32,
+    column: i32,
 ) -> CodeOutlineEntry {
     CodeOutlineEntry::new(name, detail, container, kind, line, column)
 }
@@ -97,11 +94,11 @@ fn add(a: &mut Vec<CodeOutlineEntry>, e: CodeOutlineEntry) {
 fn symbols() -> Rc<Vec<CodeOutlineEntry>> {
     let mut a = Vec::new();
     let a = &mut a;
-    add(a, entry_new("parse", Some("int (void)"), None, CODE_SYM_FUNCTION, 0, 0));
-    add(a, entry_new("Parser", None, None, CODE_SYM_TYPE, 2, 0));
-    add(a, entry_new("read", None, Some("Parser"), CODE_SYM_METHOD, 4, 0));
-    add(a, entry_new("main", None, None, CODE_SYM_FUNCTION, 8, 0));
-    add(a, entry_new("draw", None, None, CODE_SYM_FUNCTION, 8, 10));
+    add(a, entry_new("parse", Some("int (void)"), None, SymbolKind::Function, 0, 0));
+    add(a, entry_new("Parser", None, None, SymbolKind::Type, 2, 0));
+    add(a, entry_new("read", None, Some("Parser"), SymbolKind::Method, 4, 0));
+    add(a, entry_new("main", None, None, SymbolKind::Function, 8, 0));
+    add(a, entry_new("draw", None, None, SymbolKind::Function, 8, 10));
     code_outline_sort(a);
     Rc::new(std::mem::take(a))
 }
@@ -110,7 +107,7 @@ fn world() -> World {
     let shared = Rc::new(Shared {
         width: Cell::new(0),
         cursor: Cell::new(-1),
-        style: Cell::new(NAV_STYLE_VIM),
+        style: Cell::new(NavStyle::Vim),
         calls: RefCell::new(String::new()),
     });
     let (s1, s2) = (shared.clone(), shared.clone());
@@ -143,16 +140,16 @@ fn selection(w: &World) -> gtk4::SingleSelection {
     w.pane.list().model().and_downcast().unwrap()
 }
 
-fn n_rows(w: &World) -> c_uint {
+fn n_rows(w: &World) -> u32 {
     selection(w).n_items()
 }
 
-fn selected(w: &World) -> c_uint {
+fn selected(w: &World) -> u32 {
     selection(w).selected()
 }
 
 /// "depth:expandable" of row i
-fn row_name(w: &World, i: c_uint) -> String {
+fn row_name(w: &World, i: u32) -> String {
     let row: gtk4::TreeListRow = selection(w).item(i).and_downcast().unwrap();
     format!("{}:{}", row.depth(), row.is_expandable() as i32)
 }
@@ -166,13 +163,13 @@ fn selected_name(w: &World) -> String {
 }
 
 /// A key sent before the widget's own, then what it changed shown
-fn press(w: impl AsRef<Widget>, keyval: c_int, state: c_uint) -> bool {
+fn press(w: impl AsRef<Widget>, keyval: i32, state: u32) -> bool {
     let handled = capture_key(w, keyval, state);
     spin(20);
     handled
 }
 
-fn list_key(w: &World, keyval: c_int, state: c_uint) -> bool {
+fn list_key(w: &World, keyval: i32, state: u32) -> bool {
     press(w.pane.list(), keyval, state)
 }
 
@@ -219,7 +216,7 @@ fn grouped(w: &World) -> bool {
     w.pane.grouped()
 }
 
-fn heading(text: &str, level: c_int, line: c_int) -> CodeOutlineEntry {
+fn heading(text: &str, level: i32, line: i32) -> CodeOutlineEntry {
     CodeOutlineEntry::heading(text.as_bytes(), level, line).unwrap()
 }
 
@@ -361,7 +358,7 @@ fn search() {
     let w = world();
     let bar = &bar(&w);
     // Notepad: Ctrl+F, the match, F3 to the next one with the wrap
-    w.style.set(NAV_STYLE_NOTEPAD);
+    w.style.set(NavStyle::Notepad);
     focus(&w);
     list_key(&w, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK);
     assert!(visible(bar));
@@ -383,7 +380,7 @@ fn search() {
     assert!(!visible(bar));
     assert_eq!(selected_name(&w), "-");
     // Vim: / then n, N (the other way); E486 for nothing
-    w.style.set(NAV_STYLE_VIM);
+    w.style.set(NavStyle::Vim);
     list_key(&w, gdk::GDK_KEY_slash, 0);
     assert_eq!(bar_prompt(&w), "/");
     type_in_bar(&w, "ma");
@@ -404,7 +401,7 @@ fn search() {
     assert_eq!(bar_echo(&w), "E486: Pattern not found: qq");
     press(bar_entry(&w), gdk::GDK_KEY_Escape, 0);
     // Emacs: C-s, the failing and wrapped prompts, C-g back
-    w.style.set(NAV_STYLE_EMACS);
+    w.style.set(NavStyle::Emacs);
     list_key(&w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK);
     assert_eq!(bar_prompt(&w), "I-search: ");
     type_in_bar(&w, "xyz");

@@ -47,7 +47,7 @@ fn snapshot_widget(app: Ctx, w: Option<Widget>, pages: &mut Vec<WeakRef<Widget>>
             }
             let pos = tab_tree_notebook_add(&mut node, pages.len() as u32);
             if current == Some(p as u32) {
-                node.current = pos as c_int;
+                node.current = pos as i32;
             }
             pages.push(page.downgrade());
         }
@@ -82,8 +82,8 @@ pub fn editor_layout_snapshot(app: App) -> EditorSnapshot {
 fn map_panel_leaves(
     node: Option<&TabTreeNode>,
     snap: &EditorSnapshot,
-    map: &mut HashMap<Widget, c_int>,
-    next_pane: &mut c_int,
+    map: &mut HashMap<Widget, i32>,
+    next_pane: &mut i32,
 ) {
     let Some(node) = node else { return };
     if node.is_notebook {
@@ -100,7 +100,7 @@ fn map_panel_leaves(
     map_panel_leaves(node.second.as_deref(), snap, map, next_pane);
 }
 
-fn build_pane_map(snap: &EditorSnapshot) -> HashMap<Widget, c_int> {
+fn build_pane_map(snap: &EditorSnapshot) -> HashMap<Widget, i32> {
     let mut map = HashMap::new();
     let mut next_pane = 0;
     map_panel_leaves(snap.panel.as_ref(), snap, &mut map, &mut next_pane);

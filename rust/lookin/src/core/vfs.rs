@@ -17,7 +17,7 @@ use gtk4::glib::{self, Bytes, Error, MainContext, MainLoop};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::CString;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -27,12 +27,12 @@ const TIMEOUT: Duration = Duration::from_secs(60); // a call gives up after that
 const POLL: Duration = Duration::from_millis(100); // how often a waiting call looks at its cancellable
 const KNOWN_MAX: usize = 50000;
 
-const FILE_TEST_IS_REGULAR: c_int = glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
-const FILE_TEST_IS_DIR: c_int = glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-const FILE_TEST_EXISTS: c_int = glib::ffi::G_FILE_TEST_EXISTS as c_int;
+const FILE_TEST_IS_REGULAR: i32 = glib::ffi::G_FILE_TEST_IS_REGULAR as i32;
+const FILE_TEST_IS_DIR: i32 = glib::ffi::G_FILE_TEST_IS_DIR as i32;
+const FILE_TEST_EXISTS: i32 = glib::ffi::G_FILE_TEST_EXISTS as i32;
 
-fn io_error(code: IOErrorEnum, message: &CStr) -> Error {
-    Error::new(code, &message.to_string_lossy())
+fn io_error(code: IOErrorEnum, message: &str) -> Error {
+    Error::new(code, message)
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -300,7 +300,7 @@ where
         let mut st = lock(&STATE);
         if st.worker.as_ref().is_some_and(|w| w.handle.thread().id() == std::thread::current().id()) {
             // it would wait for itself
-            return Err(io_error(IOErrorEnum::WouldBlock, c"vfs call on its own thread"));
+            return Err(io_error(IOErrorEnum::WouldBlock, "vfs call on its own thread"));
         }
         thread_context(&mut st)
     };
@@ -486,7 +486,7 @@ pub fn vfs_read_range(path: &[u8], offset: u64, max: u64, cancel: Option<&Cancel
 }
 
 /// g_file_test() of a local path; a stat over SFTP for a remote one
-pub fn vfs_file_test(path: &[u8], test: c_int) -> bool {
+pub fn vfs_file_test(path: &[u8], test: i32) -> bool {
     if path.is_empty() {
         return false;
     }
@@ -529,13 +529,13 @@ pub fn vfs_exec_bytes(
     command: &[u8],
     input: Option<&Bytes>,
     cancel: Option<&Cancellable>,
-) -> Result<(Bytes, c_int), Error> {
+) -> Result<(Bytes, i32), Error> {
     let place = place(path)?; // not run on the thread
     ssh_exec_sync(&place.mount.target, &command_in(&place, command), input, cancel)
 }
 
 /// vfs_exec_bytes() with no input
-pub fn vfs_exec_output(path: &[u8], command: &[u8], cancel: Option<&Cancellable>) -> Result<(Bytes, c_int), Error> {
+pub fn vfs_exec_output(path: &[u8], command: &[u8], cancel: Option<&Cancellable>) -> Result<(Bytes, i32), Error> {
     vfs_exec_bytes(path, command, None, cancel)
 }
 

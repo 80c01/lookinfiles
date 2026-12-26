@@ -80,7 +80,8 @@ fn world(can_split: bool, group1: &str) -> World {
     for n in &nb {
         let (seen, nbs) = (calls.clone(), nb.each_ref().map(|n| n.downgrade()));
         let on_drop: DropFn = Rc::new(move |target, child, zone, index| {
-            let s = format!("drop {} {} zone {zone} index {index};", nb_index(&nbs, target), child.widget_name());
+            let s =
+                format!("drop {} {} zone {} index {index};", nb_index(&nbs, target), child.widget_name(), zone as i32);
             seen.borrow_mut().push_str(&s);
         });
         let (seen, nbs) = (calls.clone(), nb.each_ref().map(|n| n.downgrade()));

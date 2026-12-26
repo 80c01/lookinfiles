@@ -12,18 +12,16 @@ use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::formats::archive_extract::{archive_extract_cache_path, archive_extract_clean_path, archive_extract_entry};
 use crate::formats::archive_listing::archive_list;
+use crate::formats::archive_listing::EntryKind;
 use crate::gettext::tr;
 use crate::glib as g;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
 
 /// Entries kept in the tree, and the largest entry extracted for a preview
 const MAX_ENTRIES: u32 = 20000;
 const MAX_EXTRACT: u64 = 128 * 1024 * 1024;
-/// ARCHIVE_ENTRY_DIR (archive_listing.rs)
-const ENTRY_DIR: i32 = 1;
 
 thread_local! {
     /// The archive rows being listed
@@ -73,11 +71,11 @@ fn archive_of(row: &RowObj) -> Option<RowObj> {
 // ---- Listing ----------------------------------------------------------
 
 struct ArcNode {
-    name: CString,
+    name: Vec<u8>,
     /// entry name as stored (files), None for folders
-    orig: Option<CString>,
+    orig: Option<Vec<u8>>,
     /// path from the archive root, no '/' at the ends
-    clean: CString,
+    clean: Vec<u8>,
     is_dir: bool,
     /// folders only
     kids: Vec<Box<ArcNode>>,
@@ -86,9 +84,9 @@ struct ArcNode {
 impl ArcNode {
     fn new(name: &[u8], clean: &[u8], orig: Option<&[u8]>, is_dir: bool) -> Box<ArcNode> {
         Box::new(ArcNode {
-            name: g::cstring(name),
-            clean: g::cstring(clean),
-            orig: orig.map(g::cstring),
+            name: name.to_vec(),
+            clean: clean.to_vec(),
+            orig: orig.map(<[u8]>::to_vec),
             is_dir,
             kids: Vec::new(),
         })
@@ -103,7 +101,7 @@ fn arc_node_sort(n: &mut ArcNode) {
         if x.is_dir != y.is_dir {
             return if x.is_dir { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
         }
-        g::utf8_collate(&g::casefold(x.name.to_bytes()), &g::casefold(y.name.to_bytes())).cmp(&0)
+        g::utf8_collate(&g::casefold(&x.name), &g::casefold(&y.name)).cmp(&0)
     });
     for k in &mut n.kids {
         arc_node_sort(k);
@@ -165,7 +163,7 @@ impl Builder {
 struct ListData {
     root: Option<Box<ArcNode>>,
     incomplete: bool,
-    error: Option<CString>,
+    error: Option<String>,
 }
 
 fn list_thread(archive: &[u8]) -> ListData {
@@ -175,8 +173,7 @@ fn list_thread(archive: &[u8]) -> ListData {
         Err(e) => {
             // The message was a C string; none: no error was set
             let message = e.message();
-            d.error =
-                Some(if message.is_empty() { tr("cannot read the archive") } else { g::cstring(message.as_bytes()) });
+            d.error = Some(if message.is_empty() { tr("cannot read the archive") } else { message.to_string() });
             return d;
         }
     };
@@ -184,7 +181,7 @@ fn list_thread(archive: &[u8]) -> ListData {
     let mut b = Builder::new();
     for e in &l.entries {
         let Some(clean) = archive_extract_clean_path(g::until_nul(&e.path)) else { continue };
-        if e.kind == ENTRY_DIR {
+        if e.kind == EntryKind::Dir {
             b.ensure_dir(&clean);
         } else {
             let slash = clean.iter().rposition(|&c| c == b'/');
@@ -218,18 +215,18 @@ fn entry_path(archive: &[u8], entry: &[u8]) -> Vec<u8> {
 
 fn apply_node(parent: &RowObj, archive: &[u8], node: &ArcNode) {
     for k in &node.kids {
-        let name = k.name.to_bytes();
+        let name = &k.name;
         if k.is_dir {
-            let path = entry_path(archive, k.clean.to_bytes());
+            let path = entry_path(archive, &k.clean);
             let Some(row) = parent.append_container("arc_dir", name, name, &path) else { continue };
             row.set_glyph(b"folder");
             row.set_loaded(true);
             apply_node(&row, archive, k);
             if k.kids.is_empty() {
-                append_note(&row, tr("  (empty)").to_bytes());
+                append_note(&row, tr("  (empty)").as_bytes());
             }
         } else {
-            let path = entry_path(archive, k.orig.as_deref().map_or(&b""[..], |o| o.to_bytes()));
+            let path = entry_path(archive, k.orig.as_deref().map_or(&b""[..], |o| o));
             if let Some(row) = parent.append("arc_file", name, name, &path) {
                 row.set_icon_name(name);
             }
@@ -249,7 +246,7 @@ fn on_listed(app: App, row: &RowObj, d: ListData) {
         let unreadable = tr("cannot read the archive");
         let reason = d.error.as_deref().unwrap_or(&unreadable);
         let mut label = b"  (".to_vec();
-        label.extend_from_slice(reason.to_bytes());
+        label.extend_from_slice(reason.as_bytes());
         label.push(b')');
         if let Some(note) = &note {
             note.set_label(&label);
@@ -259,14 +256,14 @@ fn on_listed(app: App, row: &RowObj, d: ListData) {
     apply_node(row, &row.path_bytes(), root);
     let mut more = !root.kids.is_empty();
     if d.incomplete {
-        append_note(row, tr("  (more entries not shown)").to_bytes());
+        append_note(row, tr("  (more entries not shown)").as_bytes());
         more = true;
     }
     if let Some(note) = &note {
         if more {
             note.remove();
         } else {
-            note.set_label(tr("  (empty)").to_bytes());
+            note.set_label(tr("  (empty)").as_bytes());
         }
     }
     row.set_loaded(true);
@@ -280,9 +277,9 @@ fn start_listing(app: App, row: &RowObj) {
     // Reuse the placeholder: a row emptied while expanded collapses
     let first = if row.n_children() == 1 { row.child(0) } else { None };
     match first.filter(|f| f.is("-")) {
-        Some(first) => first.set_label(tr("  (reading...)").to_bytes()),
+        Some(first) => first.set_label(tr("  (reading...)").as_bytes()),
         None => {
-            append_note(row, tr("  (reading...)").to_bytes());
+            append_note(row, tr("  (reading...)").as_bytes());
             while row.n_children() > 1 {
                 row.remove_at(0);
             }
@@ -326,7 +323,7 @@ thread_local! {
     static IN_FLIGHT: std::cell::RefCell<HashSet<Vec<u8>>> = std::cell::RefCell::new(HashSet::new());
 }
 
-fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), CString>) {
+fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), String>) {
     IN_FLIGHT.with_borrow_mut(|set| set.remove(dest));
     let Some(tree) = tree_nav_tree(app) else { return };
     if tree.selected().as_ref() != Some(row) {
@@ -338,7 +335,7 @@ fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), CString>
             if let Some(buffer) = app.buffer.get() {
                 let text = g::printf_strs(
                     &tr("%1$s\n\nCannot show this entry: %2$s\n"),
-                    &[&row.name_bytes(), reason.to_bytes()],
+                    &[&row.name_bytes(), reason.as_bytes()],
                 );
                 buffer.set_text(&String::from_utf8_lossy(&text));
             }
@@ -374,7 +371,7 @@ pub fn archive_tree_resolve(app: App, row: &RowObj) -> Option<Vec<u8>> {
                 if message.is_empty() {
                     tr("cannot extract the entry")
                 } else {
-                    g::cstring(message.as_bytes())
+                    message.to_string()
                 }
             })
         })

@@ -6,16 +6,13 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
+use crate::git::git_worktree::ChangeGroup;
 use crate::git::git_worktree::{git_change_group_title, GitChange};
 use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, pango};
 use std::cell::Cell;
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
 
 fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
@@ -30,7 +27,7 @@ pub fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c"#git-changes label.git-status { font-weight: bold; font-family: @font_code; }#git-changes label.git-st-modified { color: @git_modified; }#git-changes label.git-st-added { color: @git_added; }#git-changes label.git-st-deleted { color: @git_deleted; }#git-changes label.git-st-renamed { color: @git_renamed; }#git-changes label.git-st-conflict { color: @git_conflict; }#git-changes label.git-dir { color: @fg_subtle; }#git-changes label.git-group { color: @fg_strong; font-weight: 600; }#git-changes label.git-added { color: @git_added; font-feature-settings: \"tnum\"; }#git-changes label.git-removed { color: @git_deleted; font-feature-settings: \"tnum\"; }#git-changes > row { padding: 1px 10px 1px 4px; }#git-changes { background-color: @bg_view; color: @fg; }#git-changes > row:hover { background-color: @bg_hover; }#git-changes > row:selected { background-color: @bg_selected; color: @fg_bright; }#git-changes > row:selected:backdrop { background-color: @bg_selected_inactive; }#git-changes > row:selected label { color: @fg_bright; }");
+    theme_add_css_str("#git-changes label.git-status { font-weight: bold; font-family: @font_code; }#git-changes label.git-st-modified { color: @git_modified; }#git-changes label.git-st-added { color: @git_added; }#git-changes label.git-st-deleted { color: @git_deleted; }#git-changes label.git-st-renamed { color: @git_renamed; }#git-changes label.git-st-conflict { color: @git_conflict; }#git-changes label.git-dir { color: @fg_subtle; }#git-changes label.git-group { color: @fg_strong; font-weight: 600; }#git-changes label.git-added { color: @git_added; font-feature-settings: \"tnum\"; }#git-changes label.git-removed { color: @git_deleted; font-feature-settings: \"tnum\"; }#git-changes > row { padding: 1px 10px 1px 4px; }#git-changes { background-color: @bg_view; color: @fg; }#git-changes > row:hover { background-color: @bg_hover; }#git-changes > row:selected { background-color: @bg_selected; color: @fg_bright; }#git-changes > row:selected:backdrop { background-color: @bg_selected_inactive; }#git-changes > row:selected label { color: @fg_bright; }");
 }
 
 /// Fold or unfold the group of row (Some(unfold); None: the other way)
@@ -133,8 +130,8 @@ pub fn clear_status(labels: &[gtk4::Label; 5]) {
 }
 
 /// The title of a group row and how many files it holds
-pub fn show_group_title(name: &gtk4::Label, group: i32, files: &gio::ListStore) {
-    let title = git_change_group_title(group).to_string_lossy();
+pub fn show_group_title(name: &gtk4::Label, group: ChangeGroup, files: &gio::ListStore) {
+    let title = git_change_group_title(group);
     name.set_text(&format!("{} ({})", title, files.n_items()));
 }
 
@@ -146,7 +143,7 @@ pub fn show_group_row(labels: &[gtk4::Label; 5]) {
     }
     // A group: its title and how many files, folded or unfolded
     name.add_css_class("git-group");
-    name.set_tooltip_text(Some(&tr_text("Click or Enter: fold or unfold")));
+    name.set_tooltip_text(Some(&tr("Click or Enter: fold or unfold")));
 }
 
 /// A file row: the status letter, name, folder and lines of ch
@@ -156,7 +153,7 @@ pub fn show_file_row(labels: &[gtk4::Label; 5], ch: &GitChange) {
         w.set_visible(true);
     }
     name.remove_css_class("git-group");
-    let path = ch.path.to_bytes();
+    let path = &ch.path;
     name.set_tooltip_text(Some(&lossy(path)));
     status.set_text(&char::from(ch.status).to_string());
     status.add_css_class(status_class(ch.status));
@@ -164,13 +161,13 @@ pub fn show_file_row(labels: &[gtk4::Label; 5], ch: &GitChange) {
     let folder = crate::glib::dirname(path);
     let where_ = match &ch.old_path {
         // TRANSLATORS: after the name of a renamed file in the Changes view
-        Some(old) => lossy(&printf(&tr("renamed from %s"), &[Arg::S(old.to_bytes())])),
+        Some(old) => lossy(&printf(&tr("renamed from %s"), &[Arg::S(old)])),
         None if folder == b"." => String::new(),
         None => lossy(&folder),
     };
     dir.set_text(&where_);
     if ch.added < 0 {
-        added.set_text(&tr_text("binary"));
+        added.set_text(&tr("binary"));
         removed.set_visible(false);
         return;
     }

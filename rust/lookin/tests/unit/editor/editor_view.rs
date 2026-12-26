@@ -21,12 +21,12 @@ use gtk4::gdk::{ffi as gd, Rectangle};
 use gtk4::glib::ControlFlow;
 use gtk4::prelude::*;
 use gtk4::{
-    Adjustment, EventControllerFocus, EventControllerKey, EventControllerLegacy, Label, PropagationPhase,
-    ScrolledWindow, TextBuffer, TextMark, WrapMode,
+    Adjustment, EventControllerFocus, EventControllerKey, EventControllerLegacy, Label, PropagationPhase, TextBuffer,
+    TextMark, WrapMode,
 };
 use lookin::core::app_types::{App, Tab};
 use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_fold::editor_fold_attached;
 use lookin::editor::editor_modes::editor_modes_free_tab;
 use lookin::editor::editor_modes_private::{mode_state, ModeState};
@@ -37,7 +37,6 @@ use lookin::editor::editor_view::{
 use lookin::gtk_glue::{disconnect_handlers_of, get_data_ptr, set_data_ptr};
 use lookin::widgets::{color_column, diff_gutter};
 use std::cell::Cell;
-use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -81,7 +80,7 @@ fn buffer_new(text: &str) -> TextBuffer {
     b
 }
 
-fn tab_new(app: App, name: &str, mode: c_int, b: &TextBuffer) -> Tab {
+fn tab_new(app: App, name: &str, mode: EditorMode, b: &TextBuffer) -> Tab {
     let t = crate::support::editor::tab_new(app, None);
     t.name.set(Some(name.as_bytes()));
     t.mode.set(mode);
@@ -160,7 +159,7 @@ fn build() {
     }
     let app = app_new();
     let b = &buffer_new("one\ntwo\n");
-    let t = tab_new(app, "a.c", EDITOR_MODE_NOTEPAD, b);
+    let t = tab_new(app, "a.c", EditorMode::Notepad, b);
     // The modes' state made, their bars in the container
     assert_eq!(np_box(&t).parent(), t.container.get());
     assert!(visible(np_box(&t)));
@@ -170,7 +169,7 @@ fn build() {
     assert_eq!(v.buffer(), *b);
     #[cfg(have_gsv)]
     assert!(v.type_().is_a(gtk4::glib::Type::from_name("GtkSourceView").unwrap()));
-    assert_eq!(t.scroll.get().and_downcast::<ScrolledWindow>().unwrap().child().as_ref(), Some(v.upcast_ref()));
+    assert_eq!(t.scroll.get().unwrap().child().as_ref(), Some(v.upcast_ref()));
     assert!(v.is_editable());
     assert_eq!(v.left_margin(), PREVIEW_TEXT_PADDING_X);
     assert_eq!(v.right_margin(), PREVIEW_TEXT_PADDING_X + TEXT_SCROLLBAR_CLEARANCE);
@@ -192,26 +191,26 @@ fn build() {
     assert!(t.view_insert.is_set());
     assert!(!t.view_passive.get());
     assert!(Rc::ptr_eq(&editor_view_active(&t), &t));
-    assert!(editor_view_twin(app, &t).is_none());
+    assert!(editor_view_twin(&app.editors, &t).is_none());
     assert!(capture::<EventControllerKey>(&t).is_some());
     assert!(capture::<EventControllerLegacy>(&t).is_some());
     // A new view watched from the start (not following the cursor)
     assert!(editor_view_scroll_watch(&t).is_some());
 
     // Each mode's status line; preferences of new tabs
-    app.settings_update(|s| s.wrap = 1);
-    app.settings_update(|s| s.line_numbers = 1);
+    app.settings_update(|s| s.wrap = true);
+    app.settings_update(|s| s.line_numbers = true);
     app.settings_update(|s| s.color_column = 81);
-    let vim = tab_new(app, "b.c", EDITOR_MODE_VIM, &buffer_new(""));
+    let vim = tab_new(app, "b.c", EditorMode::Vim, &buffer_new(""));
     assert_eq!(status_text(&vim), "VIM -- NORMAL --");
     assert_eq!(view(&vim).wrap_mode(), WrapMode::WordChar);
     assert!(diff_gutter::line_numbers(&view(&vim)));
     assert_eq!(color_column::get(&view(&vim)), 81);
-    let emacs = tab_new(app, "c.c", EDITOR_MODE_EMACS, &buffer_new(""));
+    let emacs = tab_new(app, "c.c", EditorMode::Emacs, &buffer_new(""));
     assert_eq!(status_text(&emacs), "Emacs mode");
-    let org = tab_new(app, "d.org", EDITOR_MODE_NOTEPAD, &buffer_new(""));
+    let org = tab_new(app, "d.org", EditorMode::Notepad, &buffer_new(""));
     assert!(status_text(&org).starts_with("Org-mode (Emacs keys)"));
-    let org2 = tab_new(app, "e.txt", EDITOR_MODE_ORGMODE, &buffer_new(""));
+    let org2 = tab_new(app, "e.txt", EditorMode::Orgmode, &buffer_new(""));
     assert!(status_text(&org2).starts_with("Org-mode (Emacs keys)"));
     for x in [vim, emacs, org, org2] {
         tab_free(app, x);
@@ -225,17 +224,17 @@ fn split() {
     }
     let app = app_new();
     let b = &buffer_new("0123456789\nabcdefghij\n");
-    let a = tab_new(app, "a", EDITOR_MODE_NOTEPAD, b);
+    let a = tab_new(app, "a", EditorMode::Notepad, b);
     select_offsets(b, 3, 5);
-    let c = tab_new(app, "c", EDITOR_MODE_NOTEPAD, b);
+    let c = tab_new(app, "c", EditorMode::Notepad, b);
     // The second view is passive until focused, its marks at the cursor
     assert!(c.view_passive.get());
     assert!(!a.view_passive.get());
     assert_eq!(offset_of(b, &c.view_insert.get().unwrap()), 3);
     assert_eq!(offset_of(b, &c.view_bound.get().unwrap()), 5);
     assert!(Rc::ptr_eq(&editor_view_active(&c), &a));
-    assert!(is_tab(editor_view_twin(app, &a), &c));
-    assert!(is_tab(editor_view_twin(app, &c), &a));
+    assert!(is_tab(editor_view_twin(&app.editors, &a), &c));
+    assert!(is_tab(editor_view_twin(&app.editors, &c), &a));
     // No view with the cursor recorded: the tab itself
     set_active(b, None);
     assert!(Rc::ptr_eq(&editor_view_active(&c), &c));
@@ -313,8 +312,8 @@ fn handlers_released() {
     }
     let app = app_new();
     let b = &buffer_new("text\n");
-    let a = tab_new(app, "a", EDITOR_MODE_NOTEPAD, b);
-    let c = tab_new(app, "c", EDITOR_MODE_NOTEPAD, b);
+    let a = tab_new(app, "a", EditorMode::Notepad, b);
+    let c = tab_new(app, "c", EditorMode::Notepad, b);
     let (view_a, view_c) = (view(&a), view(&c));
     remove_tab(app, &c);
     editor_view_release(&c);
@@ -344,7 +343,7 @@ fn keys() {
     }
     let app = app_new();
     let b = &buffer_new("text\n");
-    let t = tab_new(app, "k", EDITOR_MODE_NOTEPAD, b);
+    let t = tab_new(app, "k", EditorMode::Notepad, b);
     let keys = &capture::<EventControllerKey>(&t).unwrap();
     // Ctrl+F taken by Notepad (its find bar), Down not
     let find = st(&t).borrow().np_find_bar.clone().unwrap();
@@ -408,8 +407,8 @@ fn cursor_clear() {
         text.push('\n');
     }
     let b = &buffer_new(&text);
-    let t = tab_new(app, "long", EDITOR_MODE_NOTEPAD, b);
-    let p = tab_new(app, "passive", EDITOR_MODE_NOTEPAD, b); // a split: passive
+    let t = tab_new(app, "long", EditorMode::Notepad, b);
+    let p = tab_new(app, "passive", EditorMode::Notepad, b); // a split: passive
                                                              // (the modes' bars hidden: their labels, refreshed as the cursor
                                                              // moves, would change the width of the views)
     np_box(&t).set_visible(false);
@@ -516,7 +515,7 @@ fn revalidate() {
     }
     let app = app_new();
     let b = &buffer_new("a\nb\n");
-    let t = tab_new(app, "r", EDITOR_MODE_NOTEPAD, b);
+    let t = tab_new(app, "r", EditorMode::Notepad, b);
     let win = window(t.container.get().unwrap());
     wait_ms(100);
     let v = adjustment(&t, true);
@@ -589,7 +588,7 @@ fn watch_scroll() {
         text.push_str(&format!("line {i}\n"));
     }
     let b = &buffer_new(&text);
-    let t = tab_new(app, "w", EDITOR_MODE_NOTEPAD, b);
+    let t = tab_new(app, "w", EditorMode::Notepad, b);
     let w = watch_of(&t).expect("watched");
     assert!(!w.follow_cursor.get());
     // Following the cursor, kept when asked again without
@@ -605,7 +604,7 @@ fn watch_scroll() {
     let held = view(&t);
     t.view.clear();
     watch(&t, false);
-    t.view.set(Some(held.upcast_ref()));
+    t.view.set(Some(&held));
 
     // Shown: watched for its first 60 frames, then left
     t.container.get().unwrap().set_size_request(300, 300);

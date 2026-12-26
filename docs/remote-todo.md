@@ -10,14 +10,13 @@ remote machine (see the user guide, `docs/user-guide/remote.md`), and so do the 
 test tasks, LaTeX documents included. This page
 lists what does not, or not fully, to come back to later.
 
-## To test on Windows, then merge
+## To test on Windows
 
-The branch `ssh-safe` rewrites the libssh link, its channels and the relay
-in safe Rust (December 2026). Its unit tests pass on Linux; it was neither
-compiled nor run on Windows, nor tried against a real OpenSSH server. It is
-merged into `main` once this works on Windows, run with
-`LOOKINFILES_SSH_LOG=ssh.log` (`LOOKINFILES_SSH_LIBSSH=1` tries the same
-code on Linux):
+The libssh link, its channels and the relay are safe Rust since December 2026
+(merged from the branch `ssh-safe`). Their unit tests pass on Linux; nobody
+ran them on Windows, nor tried them against a real OpenSSH server yet. Run
+these steps with `LOOKINFILES_SSH_LOG=ssh.log` (`LOOKINFILES_SSH_LIBSSH=1`
+tries the same code on Linux):
 
 1. Connect with a password, with a key that has a passphrase, and to an
    unknown machine (accept its key, then refuse it).

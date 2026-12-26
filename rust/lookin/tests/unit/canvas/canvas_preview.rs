@@ -10,8 +10,8 @@ use crate::support::gui::{all_of, children, has_class, window};
 use crate::support::{set_contents, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Fixed, Label, Stack, Text, TextView, Widget};
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_page_private::{CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_RECT};
 use lookin::canvas::canvas_preview::canvas_preview_show;
 use lookin::core::app_types::App;
 use std::path::{Path, PathBuf};
@@ -46,7 +46,7 @@ fn shown_page(stack: &Stack) -> (Widget, Fixed, (i32, i32)) {
 }
 
 fn show_note(app: App, dir: Option<&Path>) -> bool {
-    canvas_preview_show(app, dir.map(|d| d.to_str().unwrap().as_bytes())) != 0
+    canvas_preview_show(&app.preview_stack, dir.map(|d| d.to_str().unwrap().as_bytes()))
 }
 
 fn show() {
@@ -56,12 +56,12 @@ fn show() {
     let base = tmp_dir("canvas-preview-XXXXXX");
     let mut doc = CanvasDoc::new();
     doc.add_text(100, 50, 200, "Hello");
-    doc.add_shape(300, 200, 80, 60, CANVAS_SHAPE_RECT);
+    doc.add_shape(300, 200, 80, 60, ShapeKind::Rect);
     let t = doc.add_table(10, 400, 2, 2);
     t.set_cell(0, 0, "cell");
     let a = note(&base, "a", doc);
     let mut doc = CanvasDoc::new();
-    doc.add_shape(0, 0, 40, 40, CANVAS_SHAPE_ELLIPSE);
+    doc.add_shape(0, 0, 40, 40, ShapeKind::Ellipse);
     let b = note(&base, "b", doc);
     let empty = note(&base, "empty", CanvasDoc::new());
     let broken = base.join("broken");
@@ -75,7 +75,7 @@ fn show() {
     let win = window(stack);
     // No stack, no folder, no app: nothing
     assert!(!show_note(app, Some(&a)));
-    app.preview_stack.set(Some(stack.upcast_ref()));
+    app.preview_stack.set(Some(stack));
     assert!(!show_note(app, None));
     // An empty, broken or missing note: no page
     assert!(!show_note(app, Some(&empty)));

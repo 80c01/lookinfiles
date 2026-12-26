@@ -14,10 +14,10 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
+use lookin::tasks::task_run::TaskOutcome;
 use lookin::tasks::task_run::*;
 use lookin::widgets::dialog;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::os::unix::ffi::OsStrExt;
 
 use std::path::{Path, PathBuf};
@@ -55,11 +55,11 @@ fn told() -> String {
 }
 
 /// Notes under name how a build went
-fn on_done(name: &'static str) -> impl FnOnce(c_int) {
+fn on_done(name: &'static str) -> impl FnOnce(TaskOutcome) {
     move |result| {
-        let r = if result == TASK_RUN_OK {
+        let r = if result == TaskOutcome::Ok {
             "ok"
-        } else if result == TASK_RUN_FAILED {
+        } else if result == TaskOutcome::Failed {
             "failed"
         } else {
             "no task"
@@ -86,7 +86,7 @@ fn output(app: App) -> String {
     buffer_text(&nth::<gtk4::TextView>(build_page(app), 0).buffer(), true)
 }
 
-fn rows(app: App) -> c_uint {
+fn rows(app: App) -> u32 {
     nth::<gtk4::ListView>(build_page(app), 0).model().unwrap().n_items()
 }
 
@@ -106,7 +106,7 @@ fn wait_told(n: usize) {
 }
 
 /// Until the notice changes from before (10 s at most)
-fn wait_notice(app: App, before: c_uint) {
+fn wait_notice(app: App, before: u32) {
     let end = Instant::now() + Duration::from_secs(10);
     while notice_serial(app) == before && Instant::now() < end {
         if !crate::support::iterate(false) {
@@ -167,7 +167,7 @@ fn no_task() {
     assert_ne!(notice_serial(app), before);
     assert_eq!(notice(app).as_deref(), Some(want.as_str()));
     assert!(!app.build_page.is_set());
-    assert!(task_run_stop(app) == 0);
+    assert!(!task_run_stop(app));
     // A broken tasks file: said
     write_text(&base, ".lookinfiles/tasks.toml", "[[task]]\nname = broken\n");
     let before = notice_serial(app);
@@ -285,8 +285,8 @@ fn run() {
     assert_eq!(notice(app).as_deref(), Some("Running long…"));
     spin(200);
     assert!(header(app).contains("running…"));
-    assert!(task_run_stop(app) != 0);
-    assert!(task_run_stop(app) != 0);
+    assert!(task_run_stop(app));
+    assert!(task_run_stop(app));
     let end = Instant::now() + Duration::from_secs(10);
     while !header(app).contains("stopped") && Instant::now() < end {
         crate::support::iterate(false);
@@ -294,7 +294,7 @@ fn run() {
     assert!(header(app).contains("stopped · "));
     assert_eq!(notice(app).as_deref(), Some("long stopped"));
     spin(100);
-    assert!(task_run_stop(app) == 0);
+    assert!(!task_run_stop(app));
     assert_eq!(told(), "");
 
     // Run Again from the Build page: the task run last

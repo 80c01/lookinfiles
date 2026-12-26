@@ -8,10 +8,8 @@ use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::{at, places};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_rect::{ask_text, cut, cut_shown, Cut};
-use crate::glib::{FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// C-x SPC: on (from point without a region), then off, the region staying
@@ -23,9 +21,9 @@ pub fn rectangle_toggle(tab: &Tab) {
         move_point(tab, &p); // selects from the mark
         return emacs_echo(tab, "Rectangle-Mark mode disabled");
     }
-    if get(tab, |s| s.emacs_mark_active == FALSE || s.emacs_mark.is_none()) {
+    if get(tab, |s| !s.emacs_mark_active || s.emacs_mark.is_none()) {
         set_mark(tab, &p);
-        set(tab, |s| s.emacs_mark_active = TRUE);
+        set(tab, |s| s.emacs_mark_active = true);
     }
     let Some(mark) = get(tab, |s| s.emacs_mark.clone()) else { return };
     b.place_cursor(&p); // no selection: the columns are tagged
@@ -47,16 +45,16 @@ pub fn rectangle_toggle(tab: &Tab) {
 }
 
 /// Point at a column of its line, or as near as the line goes
-fn place(tab: &Tab, line: c_int, r: Rectangle) {
+fn place(tab: &Tab, line: i32, r: Rectangle) {
     let Some(b) = tab_buffer(tab) else { return };
     rectangle_set(tab, r);
     move_point(tab, &at(&b, line, r.column));
 }
 
 /// The keys the mode changes; false: the key does what it always does
-pub fn rectangle_key(tab: &Tab, keyval: c_uint, name: &str) -> bool {
+pub fn rectangle_key(tab: &Tab, keyval: u32, name: &str) -> bool {
     let (Some(mut r), Some(b)) = (rectangle(tab), tab_buffer(tab)) else { return false };
-    let is = |k: c_int| keyval == key(k);
+    let is = |k: i32| keyval == key(k);
     let line = b.iter_at_mark(&b.get_insert()).line();
     let n = argument(tab).unwrap_or(1);
     let plain = name == "that key" || name == "DEL"; // neither C- nor M-
@@ -97,8 +95,8 @@ pub fn rectangle_key(tab: &Tab, keyval: c_uint, name: &str) -> bool {
 
 /// A key ran: other moves give point the column where they went, pages keep it
 /// (was_on: the mode was on before it)
-pub fn rectangle_after_key(tab: &Tab, was_on: bool, name: &str, keyval: c_uint, before: (c_int, c_int)) {
-    if get(tab, |s| s.emacs_mark_active == FALSE) {
+pub fn rectangle_after_key(tab: &Tab, was_on: bool, name: &str, keyval: u32, before: (i32, i32)) {
+    if get(tab, |s| !s.emacs_mark_active) {
         return rectangle_end(tab);
     }
     if !was_on {
@@ -159,7 +157,7 @@ pub fn rectangle_show(tab: &Tab) {
     let (Some(r), Some(b)) = (rectangle(tab), tab_buffer(tab)) else { return };
     let (point, mark) = places(tab);
     let (point, mark) = (b.iter_at_offset(point).line(), b.iter_at_offset(mark).line());
-    let tag = isearch_tag(&b, RECTANGLE_TAG, c"@editor_selection");
+    let tag = isearch_tag(&b, RECTANGLE_TAG, "@editor_selection");
     let (s, e) = b.bounds();
     b.remove_tag(&tag, &s, &e);
     let (from, to) = (r.column.min(r.mark_column), r.column.max(r.mark_column));

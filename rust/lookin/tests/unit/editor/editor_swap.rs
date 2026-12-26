@@ -7,6 +7,7 @@ use crate::support::display::no_display;
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{Orientation, Paned, Widget};
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
@@ -66,7 +67,7 @@ impl Fixture {
         let (viewer, editor) = (side(), side());
         paned.set_start_child(viewer.as_ref());
         paned.set_end_child(editor.as_ref());
-        app.editor_paned.set(Some(paned.upcast_ref()));
+        app.editor_paned.set(Some(&paned));
         app.viewer_box.set(viewer.as_ref());
         app.editor_box.set(editor.as_ref());
         Fixture { app, paned, viewer, editor }
@@ -82,7 +83,7 @@ impl Fixture {
 }
 
 fn is_active(app: App) -> bool {
-    editor_swap_active(app) != 0
+    editor_swap_active(app)
 }
 
 fn side(app: App) -> i32 {
@@ -98,7 +99,7 @@ fn toggle_(app: App) {
 }
 
 fn held(app: App) -> bool {
-    app_layout_held(app) != 0
+    app_layout_held(app)
 }
 
 fn active() {
@@ -152,9 +153,9 @@ fn toggle() {
     let f = Fixture::new();
     let app = f.app;
     events_clear();
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     toggle_(app);
     assert!(app.workspaces[0].editor_first.get());
     assert!(!app.workspaces[1].editor_first.get());

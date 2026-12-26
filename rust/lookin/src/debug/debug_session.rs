@@ -32,23 +32,26 @@ use crate::debug::debug_config::{
     DebugConfigShared, DebugConfigStore,
 };
 use crate::debug::debug_config_view::debug_config_view_set_store;
+use crate::debug::debug_launch::DebugAdapter;
+use crate::debug::debug_launch::DebugKind;
 use crate::debug::debug_launch::{
     debug_find_in_path, debug_launch_adapter, debug_launch_arguments, debug_launch_kind, debug_launch_programs,
     debug_launch_python, debug_launch_python_adapter, DebugLaunch,
 };
+use crate::debug::debug_tab::DebugAction;
+use crate::debug::debug_tab::DebugOutput;
+use crate::debug::debug_tab::DebugState;
 use crate::debug::debug_tab::{
     debug_tab_append, debug_tab_clear, debug_tab_reopen_closed, debug_tab_set_actions, debug_tab_set_frames,
-    debug_tab_set_scopes, debug_tab_set_state, debug_tab_show, DebugTabActions, DebugVar, DEBUG_ACT_CONTINUE,
-    DEBUG_ACT_PAUSE, DEBUG_ACT_RESTART, DEBUG_ACT_STEP_INTO, DEBUG_ACT_STEP_OUT, DEBUG_ACT_STEP_OVER, DEBUG_ACT_STOP,
-    DEBUG_OUT_ERROR, DEBUG_OUT_INFO, DEBUG_OUT_PROGRAM, DEBUG_OUT_RESULT, DEBUG_STATE_IDLE, DEBUG_STATE_RUNNING,
-    DEBUG_STATE_STARTING, DEBUG_STATE_STOPPED,
+    debug_tab_set_scopes, debug_tab_set_state, debug_tab_show, DebugTabActions, DebugVar,
 };
 use crate::editor::editor::{editor_current_tab, editor_goto, editor_save_current};
 use crate::formats::json_view::JsonValue;
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::glib::{cstring, printf, printf_strs, Arg};
 use crate::jupyter::ipynb_python;
-use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
+use crate::tasks::task_run::task_run_build_then;
+use crate::tasks::task_run::TaskOutcome;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::diff_gutter::{
     self, DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT, DIFF_GUTTER_MARK_UNVERIFIED,
@@ -57,7 +60,6 @@ use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -65,13 +67,9 @@ const CURRENT_TAG: &str = "debug-current-line";
 const STOP_WAIT_MS: u64 = 2000;
 
 /// g_file_test()'s tests
-const TEST_IS_REGULAR: c_int = 1;
-const TEST_IS_DIR: c_int = 4;
-const TEST_IS_EXECUTABLE: c_int = 8;
-
-use crate::debug::debug_launch::{
-    DEBUG_ADAPTER_DEBUGPY, DEBUG_ADAPTER_GDB, DEBUG_ADAPTER_NONE, DEBUG_KIND_NONE, DEBUG_KIND_PYTHON,
-};
+const TEST_IS_REGULAR: i32 = 1;
+const TEST_IS_DIR: i32 = 4;
+const TEST_IS_EXECUTABLE: i32 = 8;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
@@ -81,15 +79,15 @@ use start::*;
 
 struct Breakpoint {
     path: Vec<u8>,                           // canonical
-    line: c_int,                             // 1-based, as last known
+    line: i32,                               // 1-based, as last known
     buffer: glib::WeakRef<gtk4::TextBuffer>, // the open tab's, or none
     mark: Option<gtk4::TextMark>,            // at the line's start in buffer
-    verified: bool,                          // the adapter took it (TRUE outside a session)
+    verified: bool,                          // the adapter took it (true outside a session)
 }
 
 impl Breakpoint {
     /// Its line: of its mark while its buffer lives, else the last known
-    fn line_now(&self) -> c_int {
+    fn line_now(&self) -> i32 {
         match (self.buffer.upgrade(), &self.mark) {
             (Some(buffer), Some(mark)) => buffer.iter_at_mark(mark).line() + 1,
             _ => self.line,
@@ -114,7 +112,7 @@ struct Pending {
     argv: Vec<Vec<u8>>,
     name: String,
     root: Vec<u8>,
-    adapter: c_int,
+    adapter: DebugAdapter,
     ask: bool,
 }
 
@@ -125,9 +123,9 @@ struct DebugSession {
     pending: RefCell<Option<Pending>>, // the build before debugging a compiled program
     // The session
     client: RefCell<Option<DapClient>>,
-    generation: Cell<c_uint>, // bumped at each start and end: older answers dropped
-    state: Cell<c_int>,
-    adapter: Cell<c_int>,
+    generation: Cell<u32>, // bumped at each start and end: older answers dropped
+    state: Cell<DebugState>,
+    adapter: Cell<DebugAdapter>,
     adapter_name: RefCell<String>,
     adapter_argv: RefCell<Vec<Vec<u8>>>,
     cwd: RefCell<Option<Vec<u8>>>,
@@ -138,9 +136,9 @@ struct DebugSession {
     stop_timeout: RefCell<Option<glib::SourceId>>,
     thread_id: Cell<i64>,
     frames: RefCell<Vec<DapFrame>>,              // of the last stop
-    frame: Cell<c_uint>,                         // the frame shown
+    frame: Cell<u32>,                            // the frame shown
     cur_buffer: glib::WeakRef<gtk4::TextBuffer>, // where the current line is shown
-    cur_line: Cell<c_int>,                       // 1-based, 0: none
+    cur_line: Cell<i32>,                         // 1-based, 0: none
 }
 
 impl DebugSession {
@@ -187,23 +185,23 @@ fn root_text(root: Option<&[u8]>) -> String {
 }
 
 /// g_file_test() of a path
-fn file_test(path: &[u8], test: c_int) -> bool {
+fn file_test(path: &[u8], test: i32) -> bool {
     ipynb_python::file_test(path, test)
 }
 
 /// A message of the debugger (the window's notice: the editor modes call
 /// the debugger, it does not call them back)
-fn msg_tab(app: App, text: &CStr) {
-    notice(app, Some(text.to_bytes()), false);
+fn msg_tab(app: App, text: &str) {
+    notice(app, Some(text.as_bytes()), false);
 }
 
 /// debug_tab_append() of the session
-fn append(s: &DebugSession, text: &[u8], kind: c_int) {
+fn append(s: &DebugSession, text: &[u8], kind: DebugOutput) {
     debug_tab_append(s.app, text, kind);
 }
 
-fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    tr_static_cstr(msgid)
+fn tr_cstr(msgid: &'static str) -> &'static str {
+    tr_static(msgid)
 }
 
 /// The path and the buffer of an editor tab
@@ -216,7 +214,7 @@ fn current_tab(app: App) -> Option<Tab> {
     editor_current_tab(app)
 }
 
-fn clamp(v: c_int, low: c_int, high: c_int) -> c_int {
+fn clamp(v: i32, low: i32, high: i32) -> i32 {
     // CLAMP(): high wins over low
     if v > high {
         high
@@ -231,7 +229,7 @@ fn clamp(v: c_int, low: c_int, high: c_int) -> c_int {
 
 /// A mark at the start of a 1-based line (made out of every borrow: it
 /// emits mark-set)
-fn line_mark(buffer: &gtk4::TextBuffer, line: c_int) -> gtk4::TextMark {
+fn line_mark(buffer: &gtk4::TextBuffer, line: i32) -> gtk4::TextMark {
     let lines = buffer.line_count();
     let it = buffer.iter_at_line(clamp(line - 1, 0, lines - 1)).unwrap_or_else(|| buffer.end_iter());
     buffer.create_mark(None, &it, true)
@@ -271,7 +269,7 @@ fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
     let app = s.app;
     buffer.connect_changed(move |b| on_buffer_changed(app, b));
     let canon = crate::glib::canonicalize_filename(&path, None);
-    let lines: Vec<(usize, c_int)> = s
+    let lines: Vec<(usize, i32)> = s
         .breakpoints
         .borrow()
         .iter()
@@ -288,10 +286,10 @@ fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
     }
 }
 
-fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: c_int) -> c_uint {
+fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: i32) -> u32 {
     let buffer = view.buffer();
     attach_buffer(s, &buffer);
-    let mut marks: c_uint = 0;
+    let mut marks: u32 = 0;
     for bp in s.breakpoints.borrow().iter() {
         if !bp.in_buffer(&buffer) || bp.line_now() != line + 1 {
             continue;
@@ -307,7 +305,7 @@ fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: c_int) -> c_uint 
     marks
 }
 
-fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: c_int) {
+fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: i32) {
     let canon = crate::glib::canonicalize_filename(path, None);
     if let Some(buffer) = buffer {
         attach_buffer(s, buffer);
@@ -339,7 +337,7 @@ fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: c_int)
     diff_gutter::queue_draw_all();
 }
 
-fn on_gutter_click(s: &S, view: &gtk4::TextView, line: c_int) {
+fn on_gutter_click(s: &S, view: &gtk4::TextView, line: i32) {
     let buffer = view.buffer();
     if let Some(path) = buffer_path(s, &buffer) {
         toggle_at(s, &path, Some(&buffer), line + 1);
@@ -367,19 +365,14 @@ fn clear_current(s: &DebugSession) {
     diff_gutter::queue_draw_all();
 }
 
-fn show_current(s: &DebugSession, tab: &Tab, line: c_int) {
+fn show_current(s: &DebugSession, tab: &Tab, line: i32) {
     clear_current(s);
     let (_, Some(buf)) = tab_info(tab) else { return };
     if line <= 0 {
         return;
     }
     if buf.tag_table().lookup(CURRENT_TAG).is_none() {
-        text_tag_create(
-            &buf,
-            Some(c"debug-current-line"),
-            false,
-            &[(c"paragraph-background", TagVal::S(c"@highlight"))],
-        );
+        text_tag_create(&buf, Some("debug-current-line"), false, &[("paragraph-background", TagVal::S("@highlight"))]);
     }
     let lines = buf.line_count();
     let a = buf.iter_at_line(clamp(line - 1, 0, lines - 1)).unwrap_or_else(|| buf.end_iter());
@@ -408,7 +401,7 @@ enum ReqData {
 /// Data of a request: dropped when the session it belongs to ended
 struct Req {
     s: S,
-    generation: c_uint,
+    generation: u32,
     data: ReqData,
 }
 
@@ -444,30 +437,30 @@ fn request(s: &S, command: &str, args: Option<String>, func: Answer, data: ReqDa
     );
 }
 
-fn set_state(s: &DebugSession, state: c_int, text: Option<&[u8]>) {
+fn set_state(s: &DebugSession, state: DebugState, text: Option<&[u8]>) {
     s.state.set(state);
     debug_tab_set_state(s.app, state, text);
 }
 
 /// set_state() with the program as text
-fn set_state_program(s: &DebugSession, state: c_int) {
+fn set_state_program(s: &DebugSession, state: DebugState) {
     let program = s.program.borrow().clone();
     set_state(s, state, program.as_deref());
 }
 
-fn report_failure(s: &DebugSession, msg: Option<&DapMessage>, what: &CStr) {
+fn report_failure(s: &DebugSession, msg: Option<&DapMessage>, what: &str) {
     let message = msg.and_then(|m| m.message.as_deref()).filter(|m| !m.is_empty());
     let why = match (msg, message) {
-        (None, _) => tr("the debug adapter ended").to_string_lossy().into_owned(),
+        (None, _) => tr("the debug adapter ended"),
         (_, Some(m)) => m.to_string(),
-        _ => tr("failed").to_string_lossy().into_owned(),
+        _ => tr("failed"),
     };
-    append(s, format!("{}: {why}\n", what.to_string_lossy()).as_bytes(), DEBUG_OUT_ERROR);
+    append(s, format!("{}: {why}\n", what).as_bytes(), DebugOutput::Error);
 }
 
 // --- Ending ---
 
-fn end_session(s: &S, why: Option<&CStr>) {
+fn end_session(s: &S, why: Option<&str>) {
     let Some(client) = s.client.borrow_mut().take() else { return };
     s.generation.set(s.generation.get().wrapping_add(1));
     glib::idle_add_local_once(move || drop(client)); // never from its own callback
@@ -482,9 +475,9 @@ fn end_session(s: &S, why: Option<&CStr>) {
     }
     diff_gutter::queue_draw_all();
     if let Some(why) = why {
-        append(s, format!("{}\n", why.to_string_lossy()).as_bytes(), DEBUG_OUT_INFO);
+        append(s, format!("{}\n", why).as_bytes(), DebugOutput::Info);
     }
-    set_state(s, DEBUG_STATE_IDLE, None);
+    set_state(s, DebugState::Idle, None);
     if s.restart.replace(false) {
         launch(s);
     }
@@ -533,13 +526,13 @@ fn on_variables(msg: Option<&DapMessage>, r: &Req) {
     }
     if vars.is_empty() {
         let text = if msg.is_some_and(|m| !m.success) { tr_cstr("(not available)") } else { tr_cstr("(empty)") };
-        store.append(&DebugVar::new(text.to_bytes(), None, None, 0));
+        store.append(&DebugVar::new(text.as_bytes(), None, None, 0));
     }
 }
 
 fn fetch(reference: i64, store: &gio::ListStore) {
     let Some(s) = current() else { return };
-    if !s.running() || s.state.get() != DEBUG_STATE_STOPPED {
+    if !s.running() || s.state.get() != DebugState::Stopped {
         return;
     }
     request(&s, "variables", Some(dap_args_variables(reference)), on_variables, ReqData::Store(store.clone()));
@@ -564,7 +557,7 @@ fn frame_file(f: &DapFrame) -> Option<&str> {
     f.path.as_deref().filter(|p| std::path::Path::new(p).exists())
 }
 
-fn show_frame(s: &S, index: c_uint) {
+fn show_frame(s: &S, index: u32) {
     let Some(f) = s.frames.borrow().get(index as usize).cloned() else { return };
     s.frame.set(index);
     match frame_file(&f).filter(|_| f.line > 0) {
@@ -579,8 +572,8 @@ fn show_frame(s: &S, index: c_uint) {
     request(s, "scopes", Some(dap_args_scopes(f.id)), on_scopes, ReqData::None);
 }
 
-fn select_frame(index: c_uint) {
-    if let Some(s) = current().filter(|s| s.state.get() == DEBUG_STATE_STOPPED) {
+fn select_frame(index: u32) {
+    if let Some(s) = current().filter(|s| s.state.get() == DebugState::Stopped) {
         show_frame(&s, index);
     }
 }
@@ -609,7 +602,7 @@ fn on_stack(msg: Option<&DapMessage>, r: &Req) {
     }
     let rows: Vec<String> = frames.iter().map(frame_text).collect();
     // the first frame with a source shown (not a library)
-    let shown = frames.iter().position(|f| frame_file(f).is_some()).unwrap_or(0) as c_uint;
+    let shown = frames.iter().position(|f| frame_file(f).is_some()).unwrap_or(0) as u32;
     let strs: Vec<&str> = rows.iter().map(String::as_str).collect();
     debug_tab_set_frames(s.app, &strs, shown);
     show_frame(s, shown);
@@ -618,7 +611,7 @@ fn on_stack(msg: Option<&DapMessage>, r: &Req) {
         None => where_,
         Some(why) => format!("{where_} ({})", String::from_utf8_lossy(why)),
     };
-    set_state(s, DEBUG_STATE_STOPPED, Some(reason.as_bytes()));
+    set_state(s, DebugState::Stopped, Some(reason.as_bytes()));
 }
 
 fn ask_stack(s: &S, reason: Option<&[u8]>) {
@@ -639,7 +632,7 @@ fn on_threads(msg: Option<&DapMessage>, r: &Req) {
 
 fn on_stopped(s: &S, body: Option<&JsonValue>) {
     let Some(st) = dap_parse_stopped(body) else { return };
-    s.state.set(DEBUG_STATE_STOPPED);
+    s.state.set(DebugState::Stopped);
     debug_tab_reopen_closed(s.app); // its tab back when it was closed
     let reason = cstring(st.text.as_deref().unwrap_or(&st.reason).as_bytes()).into_bytes();
     if st.thread_id > 0 {
@@ -662,11 +655,11 @@ fn on_resumed(msg: Option<&DapMessage>, r: &Req) {
 }
 
 fn resume(s: &S, command: &str) {
-    if !s.running() || s.state.get() != DEBUG_STATE_STOPPED {
+    if !s.running() || s.state.get() != DebugState::Stopped {
         return;
     }
     request(s, command, Some(dap_args_thread(s.thread_id.get())), on_resumed, ReqData::None);
-    set_state_program(s, DEBUG_STATE_RUNNING);
+    set_state_program(s, DebugState::Running);
     clear_current(s);
     debug_tab_set_scopes(s.app, None);
 }
@@ -676,7 +669,7 @@ fn on_paused(msg: Option<&DapMessage>, r: &Req) {
 }
 
 fn pause_program(s: &S) {
-    if !s.running() || s.state.get() != DEBUG_STATE_RUNNING {
+    if !s.running() || s.state.get() != DebugState::Running {
         return;
     }
     let thread = if s.thread_id.get() > 0 { s.thread_id.get() } else { 1 };
@@ -692,7 +685,7 @@ fn on_evaluated(msg: Option<&DapMessage>, r: &Req) {
         return;
     };
     let (result, _) = dap_parse_evaluate(msg.body());
-    append(&r.s, format!("{}\n", result.unwrap_or_default()).as_bytes(), DEBUG_OUT_RESULT);
+    append(&r.s, format!("{}\n", result.unwrap_or_default()).as_bytes(), DebugOutput::Result);
 }
 
 fn evaluate(expression: &str) {
@@ -704,7 +697,7 @@ fn evaluate(expression: &str) {
     // GDB runs a "repl" expression as one of its commands, lldb-dap tries it
     // as one first: an expression is asked for ("watch"); debugpy's "repl"
     // also runs statements
-    let context = if s.adapter.get() == DEBUG_ADAPTER_DEBUGPY { "repl" } else { "watch" };
+    let context = if s.adapter.get() == DebugAdapter::Debugpy { "repl" } else { "watch" };
     request(&s, "evaluate", Some(dap_args_evaluate(expression, frame, Some(context))), on_evaluated, ReqData::None);
 }
 
@@ -713,7 +706,7 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
     let Some(s) = session_of(app) else { return };
     if s.running() {
         debug_tab_show(app, true); // reopened when it was closed
-        if s.state.get() == DEBUG_STATE_STOPPED && !ask {
+        if s.state.get() == DebugState::Stopped && !ask {
             resume(&s, "continue");
         }
         return;
@@ -731,17 +724,17 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
         return;
     }
     let kind = debug_launch_kind(&path);
-    if kind == DEBUG_KIND_NONE {
+    if kind == DebugKind::None {
         msg_tab(app, tr_cstr("No debugger for this kind of file"));
         return;
     }
     let root = code_index_project_root(&path);
-    if kind == DEBUG_KIND_PYTHON {
+    if kind == DebugKind::Python {
         start_python(&s, tab, &path, root);
         return;
     }
     let found = debug_launch_adapter(kind, &debug_find_in_path);
-    if found.adapter == DEBUG_ADAPTER_NONE {
+    if found.adapter == DebugAdapter::None {
         msg_tab(app, tr_cstr("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
         return;
     }
@@ -756,7 +749,7 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
         ask,
     }));
     if !build_first {
-        built(app, TASK_RUN_NO_TASK);
+        built(app, TaskOutcome::NoTask);
         return;
     }
     msg_tab(app, tr_cstr("Building before debugging…"));
@@ -777,23 +770,22 @@ pub fn debug_choose_and_start(app: App, tab: Option<&Tab>) {
     start(app, tab, true);
 }
 
-fn act(action: c_int) {
+fn act(action: DebugAction) {
     let Some(s) = current() else { return };
     let app = s.app;
     match action {
-        DEBUG_ACT_CONTINUE => debug_start_or_continue(app, current_tab(app).as_ref()),
-        DEBUG_ACT_PAUSE => pause_program(&s),
-        DEBUG_ACT_STEP_OVER => resume(&s, "next"),
-        DEBUG_ACT_STEP_INTO => resume(&s, "stepIn"),
-        DEBUG_ACT_STEP_OUT => resume(&s, "stepOut"),
-        DEBUG_ACT_RESTART => {
+        DebugAction::Continue => debug_start_or_continue(app, current_tab(app).as_ref()),
+        DebugAction::Pause => pause_program(&s),
+        DebugAction::StepOver => resume(&s, "next"),
+        DebugAction::StepInto => resume(&s, "stepIn"),
+        DebugAction::StepOut => resume(&s, "stepOut"),
+        DebugAction::Restart => {
             if s.running() {
                 s.restart.set(true);
                 debug_stop(app);
             }
         }
-        DEBUG_ACT_STOP => debug_stop(app),
-        _ => {}
+        DebugAction::Stop => debug_stop(app),
     }
 }
 
@@ -802,18 +794,18 @@ pub fn debug_active(app: App) -> bool {
     session_of(app).is_some_and(|s| s.running())
 }
 
-const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
-const KEY_F6: c_uint = gtk4::gdk::ffi::GDK_KEY_F6 as c_uint;
-const KEY_F9: c_uint = gtk4::gdk::ffi::GDK_KEY_F9 as c_uint;
-const KEY_F10: c_uint = gtk4::gdk::ffi::GDK_KEY_F10 as c_uint;
-const KEY_F11: c_uint = gtk4::gdk::ffi::GDK_KEY_F11 as c_uint;
+const KEY_F5: u32 = gtk4::gdk::ffi::GDK_KEY_F5 as u32;
+const KEY_F6: u32 = gtk4::gdk::ffi::GDK_KEY_F6 as u32;
+const KEY_F9: u32 = gtk4::gdk::ffi::GDK_KEY_F9 as u32;
+const KEY_F10: u32 = gtk4::gdk::ffi::GDK_KEY_F10 as u32;
+const KEY_F11: u32 = gtk4::gdk::ffi::GDK_KEY_F11 as u32;
 use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
 use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
 
 /// The keys of debug_session.rs; true when taken (`tab`: the current one,
 /// if any)
-pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: c_uint, state: c_uint) -> bool {
+pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
     let Some(s) = session_of(app) else { return false };
     let mods = state & (CONTROL_MASK | SHIFT_MASK | ALT_MASK);
     match keyval {
@@ -825,7 +817,7 @@ pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: c_uint, state: c_ui
             } else if mods == SHIFT_MASK {
                 debug_stop(app);
             } else if mods == (CONTROL_MASK | SHIFT_MASK) {
-                act(DEBUG_ACT_RESTART);
+                act(DebugAction::Restart);
             } else {
                 return false;
             }
@@ -882,8 +874,8 @@ pub fn debug_init(app: App) {
         pending: RefCell::new(None),
         client: RefCell::new(None),
         generation: Cell::new(0),
-        state: Cell::new(DEBUG_STATE_IDLE),
-        adapter: Cell::new(DEBUG_ADAPTER_NONE),
+        state: Cell::new(DebugState::Idle),
+        adapter: Cell::new(DebugAdapter::None),
         adapter_name: RefCell::new(String::new()),
         adapter_argv: RefCell::new(Vec::new()),
         cwd: RefCell::new(None),

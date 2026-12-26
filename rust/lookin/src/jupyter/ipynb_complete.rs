@@ -7,8 +7,9 @@
 //! gives the list its keys first (ipynb_complete_key()).
 #![forbid(unsafe_code)]
 
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::jupyter::ipynb_kernel::IpynbKernel;
+use crate::jupyter::ipynb_kernel::KernelState;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
@@ -16,15 +17,10 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// Matches in the list (an empty word can give thousands)
 const MAX_SHOWN: usize = 200;
-
-/// IpynbKernelState
-const KERNEL_IDLE: c_int = 2;
-const KERNEL_BUSY: c_int = 3;
 
 /// The widgets of the list, made at its first showing
 #[derive(Clone)]
@@ -40,16 +36,16 @@ struct Ui {
 pub struct IpynbComplete {
     ui: RefCell<Option<Ui>>,
     view: glib::WeakRef<gtk4::TextView>, // the source view asked from
-    serial: Cell<c_uint>,                // the last request
-    waiting: Cell<c_uint>,               // the request answered next, 0: none
-    request_cursor: Cell<c_int>,         // where the cursor was then (characters)
-    request_chars: Cell<c_int>,          // how long the code was then
+    serial: Cell<u32>,                   // the last request
+    waiting: Cell<u32>,                  // the request answered next, 0: none
+    request_cursor: Cell<i32>,           // where the cursor was then (characters)
+    request_chars: Cell<i32>,            // how long the code was then
     visible: Cell<bool>,
     applying: Cell<bool>,                    // putting a match in: not a change to follow
     matches: RefCell<Option<Vec<String>>>,   // the kernel's answer
     kinds: RefCell<HashMap<String, String>>, // match -> its kind ("function"...)
-    start: Cell<c_int>,                      // the code it replaces, when asked
-    end: Cell<c_int>,
+    start: Cell<i32>,                        // the code it replaces, when asked
+    end: Cell<i32>,
 }
 
 static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -59,7 +55,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c"\
+        "\
 popover.ipynb-complete > contents { padding: 2px; background-color: @bg_raised; \
 border: 1px solid @border_strong; }\
 .ipynb-complete-name { font-family: @font_code; font-size: @size_code; }\
@@ -251,7 +247,7 @@ fn place(t: &IpynbTab, c: &IpynbComplete, ui: &Ui) {
         ipynb_complete_hide(t);
         return;
     };
-    let rect = gdk::Rectangle::new(p.x() as c_int, p.y() as c_int, r.width().max(1), r.height().max(1));
+    let rect = gdk::Rectangle::new(p.x() as i32, p.y() as i32, r.width().max(1), r.height().max(1));
     ui.popover.set_pointing_to(Some(&rect));
     if !c.visible.get() {
         c.visible.set(true);
@@ -314,14 +310,7 @@ fn text(b: &[u8]) -> String {
 
 /// The kernel's answer to a request (ipynb_kernel.rs): matches, their
 /// kinds (as many, "" for none) and the code they replace
-pub fn ipynb_complete_reply(
-    t: &IpynbTab,
-    request: c_uint,
-    matches: &[Vec<u8>],
-    kinds: &[Vec<u8>],
-    start: c_int,
-    end: c_int,
-) {
+pub fn ipynb_complete_reply(t: &IpynbTab, request: u32, matches: &[Vec<u8>], kinds: &[Vec<u8>], start: i32, end: i32) {
     let Some(c) = complete_ptr(t) else { return };
     if request == 0 || request != c.waiting.get() {
         return;
@@ -332,7 +321,7 @@ pub fn ipynb_complete_reply(
         return;
     }
     if matches.is_empty() {
-        t.set_status(&tr_static_cstr("No completions").to_string_lossy(), false);
+        t.set_status(tr_static("No completions"), false);
         return;
     }
     let matches: Vec<String> = matches.iter().map(|m| text(m)).collect();
@@ -361,8 +350,8 @@ pub fn ipynb_complete_reply(
 /// The source view of a code cell with the focus
 fn focused_code_view(t: &IpynbTab) -> Option<gtk4::TextView> {
     let focus = t.root.widget()?.root()?.focus()?;
-    let index = t.views.index_of(&focus)? as c_uint;
-    if t.doc.borrow().cell_type(index) != IPYNB_CELL_CODE {
+    let index = t.views.index_of(&focus)? as u32;
+    if t.doc.borrow().cell_type(index) != CellKind::Code {
         return None;
     }
     focus.downcast().ok()
@@ -375,7 +364,7 @@ fn with_kernel<R>(t: &IpynbTab, f: impl FnOnce(&IpynbKernel) -> R) -> Option<R> 
 }
 
 fn kernel_ready(t: &IpynbTab) -> bool {
-    with_kernel(t, |k| k.state()).is_some_and(|state| state == KERNEL_IDLE || state == KERNEL_BUSY)
+    with_kernel(t, |k| k.state()).is_some_and(|state| state == KernelState::Idle || state == KernelState::Busy)
 }
 
 /// Tab completes after a word, not at the start of a line or after a space
@@ -418,7 +407,7 @@ pub fn ipynb_complete_key(t: &IpynbTab, keyval: gdk::Key, mods: gdk::ModifierTyp
     use gdk::Key;
     if let Some(c) = complete_ptr(t).filter(|c| c.visible.get()) {
         if mods.is_empty() {
-            let step: c_int = match keyval {
+            let step: i32 = match keyval {
                 Key::Up => -1,
                 Key::Down => 1,
                 Key::Page_Up => -8,
@@ -442,8 +431,8 @@ pub fn ipynb_complete_key(t: &IpynbTab, keyval: gdk::Key, mods: gdk::ModifierTyp
                 let n = ui.shown.n_items();
                 let pos = ui.selection.selected();
                 if n > 0 {
-                    let from = if pos == gtk4::INVALID_LIST_POSITION { 0 } else { pos as c_int };
-                    let to = from.wrapping_add(step).clamp(0, n as c_int - 1) as c_uint;
+                    let from = if pos == gtk4::INVALID_LIST_POSITION { 0 } else { pos as i32 };
+                    let to = from.wrapping_add(step).clamp(0, n as i32 - 1) as u32;
                     ui.selection.set_selected(to);
                     ui.list.scroll_to(to, gtk4::ListScrollFlags::NONE, None);
                 }
@@ -471,7 +460,7 @@ pub fn ipynb_complete_key(t: &IpynbTab, keyval: gdk::Key, mods: gdk::ModifierTyp
         if tab {
             return false; // indents, as without a kernel in JupyterLab
         }
-        t.set_status(&tr_static_cstr("Completion asks the kernel: run a cell to start it").to_string_lossy(), false);
+        t.set_status(tr_static("Completion asks the kernel: run a cell to start it"), false);
         return true;
     }
     request(t, &view);

@@ -5,7 +5,6 @@
 use crate::support::{tmp_dir, Suite};
 use lookin::core::disk_scan::*;
 use lookin::core::disk_stats::*;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -22,23 +21,23 @@ pub const SUITE: Suite = Suite {
 };
 
 // Constants of core/disk_scan.rs and core/disk_stats.rs
-const DISK_AGE_DAY: c_int = 0;
-const DISK_AGE_WEEK: c_int = 1;
-const DISK_AGE_MONTH: c_int = 2;
-const DISK_AGE_YEAR: c_int = 3;
-const DISK_AGE_3_YEARS: c_int = 4;
-const DISK_AGE_OLDER: c_int = 5;
-const DISK_AGE_COUNT: c_int = 6;
-const DISK_SIZE_EMPTY: c_int = 0;
-const DISK_SIZE_TINY: c_int = 1;
-const DISK_SIZE_1K: c_int = 2;
-const DISK_SIZE_10K: c_int = 3;
-const DISK_SIZE_100K: c_int = 4;
-const DISK_SIZE_1M: c_int = 5;
-const DISK_SIZE_10M: c_int = 6;
-const DISK_SIZE_100M: c_int = 7;
-const DISK_SIZE_1G: c_int = 8;
-const DISK_SIZE_HUGE: c_int = 9;
+const DISK_AGE_DAY: i32 = 0;
+const DISK_AGE_WEEK: i32 = 1;
+const DISK_AGE_MONTH: i32 = 2;
+const DISK_AGE_YEAR: i32 = 3;
+const DISK_AGE_3_YEARS: i32 = 4;
+const DISK_AGE_OLDER: i32 = 5;
+const DISK_AGE_COUNT: i32 = 6;
+const DISK_SIZE_EMPTY: i32 = 0;
+const DISK_SIZE_TINY: i32 = 1;
+const DISK_SIZE_1K: i32 = 2;
+const DISK_SIZE_10K: i32 = 3;
+const DISK_SIZE_100K: i32 = 4;
+const DISK_SIZE_1M: i32 = 5;
+const DISK_SIZE_10M: i32 = 6;
+const DISK_SIZE_100M: i32 = 7;
+const DISK_SIZE_1G: i32 = 8;
+const DISK_SIZE_HUGE: i32 = 9;
 use lookin::core::disk_scan::DISK_SIZE_COUNT;
 const DISK_KIND_DOCUMENTS: usize = 0;
 const DISK_KIND_IMAGES: usize = 1;
@@ -65,7 +64,7 @@ fn ages() {
     }
 }
 
-fn bounds(g: c_int) -> (i64, i64) {
+fn bounds(g: i32) -> (i64, i64) {
     disk_size_bounds(g)
 }
 
@@ -85,11 +84,11 @@ fn size_groups() {
     assert_eq!(disk_size_of((10u64 << 30) - 1), DISK_SIZE_1G);
     assert_eq!(disk_size_of(10u64 << 30), DISK_SIZE_HUGE);
     assert_eq!(disk_size_of(u64::MAX), DISK_SIZE_HUGE);
-    for g in 0..(DISK_SIZE_COUNT as c_int) {
+    for g in 0..(DISK_SIZE_COUNT as i32) {
         assert!(!disk_size_name(g).is_empty());
         assert!(!disk_size_label(g).is_empty());
     }
-    assert_eq!(disk_size_label(DISK_SIZE_1M), c"1M");
+    assert_eq!(disk_size_label(DISK_SIZE_1M), "1M");
     assert_eq!(bounds(DISK_SIZE_EMPTY), (0, 0));
     assert_eq!(bounds(DISK_SIZE_TINY), (1, 1023));
     assert_eq!(bounds(DISK_SIZE_10K), (10 * 1024, 100 * 1024 - 1));
@@ -162,13 +161,13 @@ fn format() {
     assert_eq!(disk_format_files(0), "0 files");
     let t = DiskTally { size: 2000, count: 3 };
     assert_eq!(String::from_utf8(disk_format_tally(&t)).unwrap(), "2.0\u{a0}kB (3 files)");
-    let g = String::from_utf8(disk_group_tip(c"1k to 10k", &t, 12, 8000)).unwrap();
+    let g = String::from_utf8(disk_group_tip("1k to 10k", &t, 12, 8000)).unwrap();
     assert_eq!(g, "1k to 10k\n3 files (25.0%)\n2.0\u{a0}kB (25.0%)");
 }
 
 /// The Deep Search criteria of a group find its files
 fn criteria() {
-    let pair = |f: fn(c_int) -> (Option<String>, Option<String>), g: c_int| f(g);
+    let pair = |f: fn(i32) -> (Option<String>, Option<String>), g: i32| f(g);
     assert_eq!(pair(disk_size_criteria, DISK_SIZE_EMPTY), (Some("0".into()), Some("0".into())));
     assert_eq!(pair(disk_size_criteria, DISK_SIZE_1K), (Some("1024".into()), Some("10239".into())));
     assert_eq!(pair(disk_size_criteria, DISK_SIZE_HUGE), (Some("10737418240".into()), None));

@@ -18,6 +18,8 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
+use lookin::core::nav_keys::NavPrefix;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::{tree_nav_reveal, tree_nav_selected_row, tree_nav_tree};
@@ -26,7 +28,6 @@ use lookin::notes::notes_actions::*;
 use lookin::notes::notes_store::{NotesManager, TrashNoteItem};
 use lookin::widgets::dialog::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -40,7 +41,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView (app_types.rs)
-use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES};
 // AppResponse (dialog.h)
 use lookin::widgets::dialog::{APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
@@ -82,7 +82,7 @@ fn remove_tree(path: &std::path::Path) {
 fn world_new() -> World {
     remove_tree(&root());
     let app = crate::support::app::app_new();
-    app.sidebar_view.set(SIDEBAR_VIEW_NOTES);
+    app.sidebar_view.set(SidebarView::Notes);
     let win = new_window(app);
     win.set_default_size(400, 600);
     crate::support::app::with_tree(app);
@@ -141,11 +141,11 @@ fn titles(w: &World, rel: &str) -> String {
     titles.join(",")
 }
 
-fn n_children(r: &RowObj) -> c_uint {
+fn n_children(r: &RowObj) -> u32 {
     r.n_children()
 }
 
-fn child(r: &RowObj, i: c_uint) -> RowObj {
+fn child(r: &RowObj, i: u32) -> RowObj {
     r.child(i).expect("a child")
 }
 
@@ -246,20 +246,20 @@ fn rows() {
     assert_eq!(plan.icon_name(), "note.org");
     assert_eq!(plan.badge(), "<span foreground=\"#c586c0\" size=\"small\">org</span>");
     assert!(tree(&w).is_expanded(&work));
-    assert!(notes_any_expanded(w.app) != 0);
+    assert!(notes_any_expanded(w.app));
     notes_toggle_collapse_expand(w.app);
-    assert!(notes_any_expanded(w.app) == 0);
+    assert!(!notes_any_expanded(w.app));
     assert!(!tree(&w).is_expanded(&row_of(&w, "Work").expect("the row of Work")));
     notes_toggle_collapse_expand(w.app);
-    assert!(notes_any_expanded(w.app) != 0);
+    assert!(notes_any_expanded(w.app));
 
     // Rows only for the Notes view
     let other = RowObj::new_root();
-    w.app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    w.app.sidebar_view.set(SidebarView::Files);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 0);
-    assert!(notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0) == 0);
-    w.app.sidebar_view.set(SIDEBAR_VIEW_NOTES);
+    assert!(!notes_handle_key(w.app, gdk::GDK_KEY_a as u32, 0));
+    w.app.sidebar_view.set(SidebarView::Notes);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 3);
     world_free(w);
@@ -269,7 +269,7 @@ fn selected_name(w: &World) -> Option<String> {
     tree_nav_selected_row(w.app).map(|r| r.name())
 }
 
-fn reorder(w: &World, delta: c_int) {
+fn reorder(w: &World, delta: i32) {
     notes_move_reorder(w.app, delta);
 }
 
@@ -314,8 +314,8 @@ fn mgr(w: &World) -> NotesManager {
     notes_mgr_with(w.app, |m| m.clone()).expect("the manager")
 }
 
-fn trash_len(w: &World) -> c_uint {
-    mgr(w).trash.len() as c_uint
+fn trash_len(w: &World) -> u32 {
+    mgr(w).trash.len() as u32
 }
 
 fn trash() {
@@ -331,10 +331,10 @@ fn trash() {
     assert!(!exists("General/Gone.md"));
     assert_eq!(trash_len(&w), 1);
     let t: TrashNoteItem = (*mgr(&w).trash[0]).clone();
-    assert_eq!(t.title.to_str().ok(), Some("Gone"));
-    assert_eq!(t.original_nb.to_str().ok(), Some("General"));
+    assert_eq!(std::str::from_utf8(&t.title).ok(), Some("Gone"));
+    assert_eq!(std::str::from_utf8(&t.original_nb).ok(), Some("General"));
     // named with the time (read again for trashed_at: a second may pass)
-    let filename = t.filename.to_str().unwrap();
+    let filename = std::str::from_utf8(&t.filename).unwrap();
     assert!(filename.ends_with("_Gone.md"));
     let named: i64 = filename.split('_').next().unwrap().parse().unwrap();
     assert!(named == t.trashed_at || named + 1 == t.trashed_at);
@@ -373,8 +373,8 @@ fn trash() {
     world_free(w);
 }
 
-fn handle_key(app: App, keyval: c_int, state: c_uint) -> bool {
-    notes_handle_key(app, keyval as c_uint, state) != 0
+fn handle_key(app: App, keyval: i32, state: u32) -> bool {
+    notes_handle_key(app, keyval as u32, state)
 }
 
 fn keys() {
@@ -383,10 +383,10 @@ fn keys() {
     }
     let w = world_new();
     let answering = start_answering(&w);
-    w.app.nav_prefix.set(2);
+    w.app.nav_prefix.set(NavPrefix::Z);
     set_answer(Some("  Ideas  "));
     assert!(handle_key(w.app, gdk::GDK_KEY_A, gdk::GDK_SHIFT_MASK));
-    assert_eq!(w.app.nav_prefix.get(), 0);
+    assert_eq!(w.app.nav_prefix.get(), NavPrefix::None);
     assert!(exists("Ideas"));
     assert_eq!(selected_name(&w).as_deref(), Some("Ideas"));
     // The same name again: a notice
@@ -404,13 +404,13 @@ fn keys() {
     assert_eq!(DIALOGS_SEEN.get(), 1);
     assert_eq!(mgr(&w).notebooks.len(), 2);
     // Left to others
-    w.app.nav_prefix.set(2);
+    w.app.nav_prefix.set(NavPrefix::Z);
     assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_ALT_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_x, 0));
-    assert_eq!(w.app.nav_prefix.get(), 2);
+    assert_eq!(w.app.nav_prefix.get(), NavPrefix::Z);
     stop_answering(answering);
     world_free(w);
 }

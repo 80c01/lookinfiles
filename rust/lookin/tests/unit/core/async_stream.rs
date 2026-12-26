@@ -57,7 +57,11 @@ mod t {
 
     impl Pipe {
         fn wait_allowed(&self) -> Result<(), glib::Error> {
-            if self.may_wait { Ok(()) } else { Err(glib::Error::new(gio::IOErrorEnum::WouldBlock, "no")) }
+            if self.may_wait {
+                Ok(())
+            } else {
+                Err(glib::Error::new(gio::IOErrorEnum::WouldBlock, "no"))
+            }
         }
     }
 
@@ -113,8 +117,9 @@ mod t {
         assert_eq!((n, &buf[..]), (8, &b"0123456789.."[..]));
 
         let s = SourceStream::new(pipe(b"abcdefgh", Mode::Answer));
-        let (buf, n, error) =
-            wait(|done| s.read_all_async(vec![b'.'; 10], glib::Priority::DEFAULT, NO, done)).map_err(|(_, e)| e).unwrap();
+        let (buf, n, error) = wait(|done| s.read_all_async(vec![b'.'; 10], glib::Priority::DEFAULT, NO, done))
+            .map_err(|(_, e)| e)
+            .unwrap();
         assert!(error.is_none());
         assert_eq!((n, &buf[..]), (8, &b"abcdefgh.."[..]));
         wait(|done| s.close_async(glib::Priority::DEFAULT, NO, done)).unwrap();
@@ -131,7 +136,8 @@ mod t {
         let p = pipe(b"", Mode::Answer);
         let s = SinkStream::new(p.clone());
         let b = big.clone();
-        let (_, n, error) = wait(|done| s.write_all_async(b, glib::Priority::DEFAULT, NO, done)).map_err(|(_, e)| e).unwrap();
+        let (_, n, error) =
+            wait(|done| s.write_all_async(b, glib::Priority::DEFAULT, NO, done)).map_err(|(_, e)| e).unwrap();
         assert!(error.is_none() && n == big.len());
         wait(|done| s.close_async(glib::Priority::DEFAULT, NO, done)).unwrap();
         assert!(*p.data.lock().unwrap() == big && *p.closed.lock().unwrap());
@@ -141,7 +147,10 @@ mod t {
         for (mode, code) in [(Mode::Fail, gio::IOErrorEnum::TimedOut), (Mode::Forget, gio::IOErrorEnum::BrokenPipe)] {
             let (input, output) = (SourceStream::new(pipe(b"abc", mode)), SinkStream::new(pipe(b"", mode)));
             assert!(input.read(&mut [0u8; 4][..], NO).unwrap_err().matches(code));
-            let e = wait(|done| input.read_async(vec![0u8; 4], glib::Priority::DEFAULT, NO, done)).map(|_| ()).unwrap_err().1;
+            let e = wait(|done| input.read_async(vec![0u8; 4], glib::Priority::DEFAULT, NO, done))
+                .map(|_| ())
+                .unwrap_err()
+                .1;
             assert!(e.matches(code));
             assert!(output.write(b"x", NO).unwrap_err().matches(code));
             let e = wait(|done| output.write_async(b"x", glib::Priority::DEFAULT, NO, done)).map(|_| ()).unwrap_err().1;
@@ -149,8 +158,12 @@ mod t {
             assert!(output.close(NO).unwrap_err().matches(code));
         }
         // A thread that may not wait: refused, but a close still goes
-        let p = Arc::new(Pipe { data: Mutex::default(), mode: Mode::Answer, may_wait: false, closed: Mutex::new(false) });
-        assert!(SourceStream::new(p.clone()).read(&mut [0u8; 4][..], NO).unwrap_err().matches(gio::IOErrorEnum::WouldBlock));
+        let p =
+            Arc::new(Pipe { data: Mutex::default(), mode: Mode::Answer, may_wait: false, closed: Mutex::new(false) });
+        assert!(SourceStream::new(p.clone())
+            .read(&mut [0u8; 4][..], NO)
+            .unwrap_err()
+            .matches(gio::IOErrorEnum::WouldBlock));
         let out = SinkStream::new(p.clone());
         assert!(out.write(b"x", NO).unwrap_err().matches(gio::IOErrorEnum::WouldBlock));
         out.close(NO).unwrap();

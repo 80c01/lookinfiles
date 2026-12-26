@@ -1,6 +1,8 @@
 //! git_worktree_remote: the changes read from git's output.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
+use lookin::git::git_worktree::ChangeGroup;
 use lookin::git::git_worktree::GitChange;
 use lookin::git::git_worktree_remote::{git_remote_parse_changes, git_remote_patch_of};
 
@@ -12,7 +14,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitChangeGroup (git/git_worktree.rs)
-use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 
 fn len(a: &[GitChange]) -> u32 {
     a.len() as u32
@@ -22,12 +23,12 @@ fn item(a: &[GitChange], i: usize) -> &GitChange {
     &a[i]
 }
 
-fn text(p: &std::ffi::CStr) -> Option<&str> {
-    p.to_str().ok()
+fn text<T: AsUtf8 + ?Sized>(p: &T) -> Option<&str> {
+    p.as_utf8()
 }
 
 fn old(c: &GitChange) -> Option<&str> {
-    c.old_path.as_deref().and_then(|p| p.to_str().ok())
+    c.old_path.as_deref().and_then(|p| std::str::from_utf8(p).ok())
 }
 
 fn parse() {
@@ -43,13 +44,13 @@ notes.txt\x0012\n";
     assert!(!more);
     assert_eq!(len(c), 6);
     let x = item(c, 0);
-    assert_eq!(x.group, GIT_CHANGE_STAGED);
+    assert_eq!(x.group, ChangeGroup::Staged);
     assert_eq!(text(&x.path), Some("new.c"));
     assert_eq!(old(x), Some("old.c"));
     assert_eq!(x.status, b'R');
     let x = item(c, 1);
     assert_eq!(text(&x.path), Some("src/a.c"));
-    assert_eq!(x.group, GIT_CHANGE_STAGED);
+    assert_eq!(x.group, ChangeGroup::Staged);
     assert_eq!(x.added, 3);
     assert_eq!(x.removed, 1);
     let x = item(c, 2);
@@ -62,10 +63,10 @@ notes.txt\x0012\n";
     assert_eq!(x.removed, 5);
     let x = item(c, 4);
     assert_eq!(text(&x.path), Some("src/a.c"));
-    assert_eq!(x.group, GIT_CHANGE_UNSTAGED);
+    assert_eq!(x.group, ChangeGroup::Unstaged);
     assert_eq!(x.added, 2);
     let x = item(c, 5);
-    assert_eq!(x.group, GIT_CHANGE_UNTRACKED);
+    assert_eq!(x.group, ChangeGroup::Untracked);
     assert_eq!(text(&x.path), Some("notes.txt"));
     assert_eq!(x.added, 12);
 

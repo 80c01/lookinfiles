@@ -13,9 +13,10 @@ use crate::editor::editor_notebooks::{notebook_of_page, page_set_layout_key, pag
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
 use crate::git::git_tab::git_tab_page;
-use crate::glib::{cstring, path_bytes, printf, printf_s, printf_u, Arg};
+use crate::glib::{path_bytes, printf, printf_s, printf_u, Arg};
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::tasks::task_parse::{Message, MSG_ERROR, MSG_NOTE, MSG_WARNING};
+use crate::tasks::task_parse::Message;
+use crate::tasks::task_parse::MessageKind;
 use crate::theme::icons::{icon_button, icon_image, icon_label};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::theme::theme::theme_add_css_str;
@@ -24,11 +25,8 @@ use crate::widgets::panels::use_thin_handle;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, pango, Notebook, Widget};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
-
-type Gboolean = glib::ffi::gboolean;
 
 /// Output lines shown at most (the messages are still read past them)
 const MAX_OUTPUT_LINES: u32 = 20000;
@@ -39,15 +37,15 @@ const PAGE_KEY: &str = "task-build-page";
 
 /// One row: a message of the output (a BoxedAnyObject of the store)
 struct MsgData {
-    kind: c_int,
+    kind: MessageKind,
     /// absolute, or None when the output names no file
     path: Option<Vec<u8>>,
     /// the file as shown: relative to the task's folder when under it
     shown: Option<Vec<u8>>,
     /// 1-based, 0: unknown
-    line: c_int,
+    line: i32,
     /// 1-based, 0: unknown
-    column: c_int,
+    column: i32,
     text: Vec<u8>,
     output_line: u32,
 }
@@ -55,11 +53,6 @@ struct MsgData {
 // ---------------------------------------------------------------------------
 // The application
 // ---------------------------------------------------------------------------
-
-/// The preview notebook
-fn preview_notebook(app: App) -> Option<Notebook> {
-    app.notebook.get().and_downcast()
-}
 
 fn is_preview(app: App, nb: &Notebook) -> bool {
     app.notebook.get().as_ref() == Some(nb.upcast_ref())
@@ -121,7 +114,7 @@ fn page_state(page: &Widget) -> Option<Rc<BuildPage>> {
     rust_data(page, PAGE_KEY)
 }
 
-/// The page of app->build_page
+/// The page of app.build_page
 fn app_page(app: App) -> Option<(Widget, Rc<BuildPage>)> {
     let page = app.build_page.get()?;
     let bp = page_state(&page)?;
@@ -131,7 +124,7 @@ fn app_page(app: App) -> Option<(Widget, Rc<BuildPage>)> {
 fn ensure_css() {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        theme_add_css_str(c".task-build { background-color: @bg_view; }\
+        theme_add_css_str(".task-build { background-color: @bg_view; }\
 .task-build listview { background-color: @bg_view; }\
 .task-build .task-header { padding: 4px 10px; color: @fg; }\
 .task-build .task-row { padding: 3px 10px; }\
@@ -142,19 +135,19 @@ fn ensure_css() {
     });
 }
 
-fn kind_class(kind: c_int) -> &'static str {
+fn kind_class(kind: MessageKind) -> &'static str {
     match kind {
-        MSG_ERROR => "task-error",
-        MSG_WARNING => "task-warning",
+        MessageKind::Error => "task-error",
+        MessageKind::Warning => "task-warning",
         _ => "task-note",
     }
 }
 
-fn kind_icon(kind: c_int) -> &'static CStr {
+fn kind_icon(kind: MessageKind) -> &'static str {
     match kind {
-        MSG_ERROR => c"dialog-error",
-        MSG_WARNING => c"dialog-warning",
-        _ => c"dialog-information",
+        MessageKind::Error => "dialog-error",
+        MessageKind::Warning => "dialog-warning",
+        _ => "dialog-information",
     }
 }
 
@@ -167,7 +160,7 @@ fn escape(b: &[u8]) -> glib::GString {
 }
 
 fn subtle() -> glib::GString {
-    glib::markup_escape_text(palette_color(PAL_FG_SUBTLE as c_int).as_str())
+    glib::markup_escape_text(palette_color(PAL_FG_SUBTLE as i32).as_str())
 }
 
 fn on_setup(item: &glib::Object) {
@@ -175,7 +168,7 @@ fn on_setup(item: &glib::Object) {
     // One icon per kind (only the row's is shown), then the message
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     row.add_css_class("task-row");
-    for k in MSG_ERROR..=MSG_NOTE {
+    for k in MessageKind::ALL {
         let icon = icon_image(kind_icon(k));
         icon.add_css_class(kind_class(k));
         row.append(&icon);
@@ -194,7 +187,7 @@ fn on_bind(item: &glib::Object) {
     let (Some(row), Some(obj)) = (item.child(), item.item().and_downcast::<glib::BoxedAnyObject>()) else { return };
     let it = obj.borrow::<MsgData>();
     let mut child = row.first_child();
-    for k in MSG_ERROR..=MSG_NOTE {
+    for k in MessageKind::ALL {
         let Some(c) = child else { return };
         c.set_visible(k == it.kind);
         child = c.next_sibling();
@@ -271,8 +264,8 @@ fn on_menu_close(page: &Widget) {
 /// Put the page in the preview notebook, after the Git tab and the result
 /// pages; it moves from there like an editor tab
 fn insert_page(app: App, bp: &BuildPage, page: &Widget) {
-    let Some(nb) = preview_notebook(app) else { return };
-    let num = |p: Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
+    let Some(nb) = app.notebook.get() else { return };
+    let num = |p: Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
         after = after.max(num(p));
@@ -292,7 +285,7 @@ fn scrolled(child: &impl IsA<Widget>) -> gtk4::ScrolledWindow {
 }
 
 /// A header button calling an action of task_run
-fn action_button(app: App, icon: &CStr, tooltip: &CStr, second: bool) -> gtk4::Button {
+fn action_button(app: App, icon: &str, tooltip: &str, second: bool) -> gtk4::Button {
     let button = icon_button(icon, Some(tooltip));
     button.connect_clicked(move |_| {
         let (run_again, stop) = ACTIONS.with(Cell::get);
@@ -324,11 +317,11 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     header.set_ellipsize(pango::EllipsizeMode::End);
     header.set_hexpand(true);
     bar.append(&header);
-    bar.append(&action_button(app, c"view-refresh", &tr("Run Again (F7)"), false));
-    let stop = action_button(app, c"process-stop", &tr("Stop (Ctrl+F7)"), true);
+    bar.append(&action_button(app, "view-refresh", &tr("Run Again (F7)"), false));
+    let stop = action_button(app, "process-stop", &tr("Stop (Ctrl+F7)"), true);
     stop.set_sensitive(false);
     bar.append(&stop);
-    let close_button = icon_button(c"window-close", Some(&tr("Close Build")));
+    let close_button = icon_button("window-close", Some(&tr("Close Build")));
     bar.append(&close_button);
     page.append(&bar);
 
@@ -359,7 +352,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     paned.set_position(160);
     page.append(&paned);
 
-    let label = icon_label(c"applications-engineering", Some(&tr("Build")));
+    let label = icon_label("applications-engineering", Some(&tr("Build")));
     let page: Widget = page.upcast();
     let bp = Rc::new(BuildPage {
         app,
@@ -415,7 +408,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     });
     bp.label.add_controller(rclick);
     page_set_movable(&page);
-    page_set_layout_key(&page, c"build");
+    page_set_layout_key(&page, "build");
 
     insert_page(app, &bp, &page);
     Some((page, bp))
@@ -500,8 +493,8 @@ pub fn task_page_begin(app: App, label: Option<&[u8]>, dir: &[u8], front: bool) 
     bp.errors.set(0);
     bp.warnings.set(0);
     bp.running.set(true);
-    *bp.task_label.borrow_mut() = label.map(|l| cstring(l).into_bytes());
-    *bp.dir.borrow_mut() = Some(cstring(dir).into_bytes());
+    *bp.task_label.borrow_mut() = label.map(|l| l.to_vec());
+    *bp.dir.borrow_mut() = Some(dir.to_vec());
     bp.stop.set_sensitive(true);
     running_header(&bp);
     if front {
@@ -526,7 +519,7 @@ pub fn task_page_append_output(page: &Widget, text: &[u8]) {
         pending.extend_from_slice(text);
         if bp.out_lines.get() >= MAX_OUTPUT_LINES {
             bp.truncated.set(true);
-            pending.extend_from_slice(tr("(the rest of the output is not shown)").to_bytes());
+            pending.extend_from_slice(tr("(the rest of the output is not shown)").as_bytes());
             pending.push(b'\n');
         }
     }
@@ -556,7 +549,7 @@ fn shown_file(bp: &BuildPage, path: &[u8]) -> Vec<u8> {
 /// A message read in the output
 pub fn task_page_add_message(page: &Widget, m: &Message) {
     let Some(bp) = page_state(page) else { return };
-    let path = m.file.as_deref().map(|f| cstring(f).into_bytes());
+    let path = m.file.as_deref().map(|f| f.to_vec());
     let shown = path.as_deref().map(|p| shown_file(&bp, p));
     let data = MsgData {
         kind: m.kind,
@@ -564,14 +557,14 @@ pub fn task_page_add_message(page: &Widget, m: &Message) {
         shown,
         line: m.line,
         column: m.column,
-        text: cstring(&m.text).into_bytes(),
+        text: m.text.clone(),
         output_line: m.output_line,
     };
     bp.store.append(&glib::BoxedAnyObject::new(data));
-    if m.kind == MSG_ERROR {
+    if m.kind == MessageKind::Error {
         bp.errors.set(bp.errors.get() + 1);
     }
-    if m.kind == MSG_WARNING {
+    if m.kind == MessageKind::Warning {
         bp.warnings.set(bp.warnings.get() + 1);
     }
     if bp.running.get() {
@@ -584,7 +577,7 @@ pub fn task_page_add_message(page: &Widget, m: &Message) {
 pub fn task_page_finish(
     page: &Widget,
     success: bool,
-    status: c_int,
+    status: i32,
     stopped: bool,
     usec: i64,
     errors: u32,
@@ -616,29 +609,29 @@ pub fn task_page_finish(
 }
 
 /// F8 / Shift+F8: the next / previous error or warning of the Build page,
-/// opened in an editor tab; FALSE when the page is closed or has none
-pub fn task_page_step(app: App, forward: Gboolean) -> Gboolean {
-    let Some((_, bp)) = app_page(app) else { return 0 };
+/// opened in an editor tab; false when the page is closed or has none
+pub fn task_page_step(app: App, forward: bool) -> bool {
+    let Some((_, bp)) = app_page(app) else { return false };
     let n = bp.store.n_items();
     if n == 0 {
-        return 0;
+        return false;
     }
     let cur = bp.selection.selected();
     for k in 1..=n {
         let i = if cur == gtk4::INVALID_LIST_POSITION {
-            if forward != 0 {
+            if forward {
                 k - 1
             } else {
                 n - k
             }
-        } else if forward != 0 {
+        } else if forward {
             (cur + k) % n
         } else {
             (cur + n - k) % n
         };
         let wanted = bp.store.item(i).and_downcast::<glib::BoxedAnyObject>().is_some_and(|obj| {
             let it = obj.borrow::<MsgData>();
-            it.path.is_some() && it.kind != MSG_NOTE
+            it.path.is_some() && it.kind != MessageKind::Note
         });
         if !wanted {
             continue;
@@ -646,9 +639,9 @@ pub fn task_page_step(app: App, forward: Gboolean) -> Gboolean {
         bp.selection.set_selected(i);
         bp.list.scroll_to(i, gtk4::ListScrollFlags::NONE, None);
         open_item(&bp, i);
-        return 1;
+        return true;
     }
-    0
+    false
 }
 
 /// The page of the workspace left (or None): taken out of the preview
@@ -656,7 +649,7 @@ pub fn task_page_step(app: App, forward: Gboolean) -> Gboolean {
 /// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<Widget> {
     let (page, _) = app_page(app)?;
-    let nb = preview_notebook(app)?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if RootExt::focus(&root).is_some_and(|focus| focus.is_ancestor(&page)) {
             root.set_focus(None::<&Widget>);
@@ -702,7 +695,7 @@ pub fn task_page_workspace_removed(app: App, ws: &VirtualLayout) {
 
 /// page has the focus, or is the current page of the preview notebook, and shows
 fn page_shown(app: App, page: &Widget) -> bool {
-    let Some(nb) = preview_notebook(app) else { return false };
+    let Some(nb) = app.notebook.get() else { return false };
     let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
     let focused = focus.is_some_and(|f| &f == page || f.is_ancestor(page));
     if !focused && nb.current_page() != nb.page_num(page) {
@@ -712,14 +705,14 @@ fn page_shown(app: App, page: &Widget) -> bool {
 }
 
 /// Close the Build tab if it has the focus or is the current page of
-/// app->notebook (Ctrl+W); TRUE when closed
-pub fn task_page_close_shown(app: App) -> Gboolean {
-    let Some((page, bp)) = app_page(app) else { return 0 };
+/// app.notebook (Ctrl+W); true when closed
+pub fn task_page_close_shown(app: App) -> bool {
+    let Some((page, bp)) = app_page(app) else { return false };
     if !page_shown(app, &page) {
-        return 0;
+        return false;
     }
     close(&bp);
-    1
+    true
 }
 
 /// The Build page, opened empty where it goes when closed, not shown nor
@@ -729,7 +722,7 @@ pub fn task_page_open(app: App) -> Option<Widget> {
     let (page, bp) = ensure_page(app, true)?;
     if fresh {
         let empty = tr("No task run yet — press F7 to build the project");
-        bp.header.set_markup(&format!("<span foreground=\"{}\">{}</span>", subtle(), escape(empty.to_bytes())));
+        bp.header.set_markup(&format!("<span foreground=\"{}\">{}</span>", subtle(), escape(empty.as_bytes())));
     }
     Some(page)
 }

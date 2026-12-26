@@ -4,6 +4,8 @@
 
 use crate::support::org_test_util::{doc_vec, doc_vec_text, lines_vec};
 use crate::support::Suite;
+use lookin::org::org_doc::OrgFold;
+use lookin::org::org_doc::OrgVisibility;
 use lookin::org::org_doc::{
     org_clock_in, org_clock_out, org_collect_tags, org_entry_end, org_expand_template, org_fold_kind, org_get_tags,
     org_heading_at, org_heading_build, org_heading_next, org_heading_parent, org_heading_parse, org_insert_heading,
@@ -16,7 +18,6 @@ use lookin::org::org_list::{
     org_toggle_checkbox, org_update_statistics,
 };
 use lookin::org::org_time::Now;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "org_doc",
@@ -52,12 +53,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // OrgFoldKind of org/org_doc.rs
-use lookin::org::org_doc::{ORG_FOLD_DRAWER, ORG_FOLD_HEADING, ORG_FOLD_NONE};
-const ORG_FOLD_BLOCK: c_int = 3;
-// OrgStartupVisibility of org/org_doc.rs
-const ORG_STARTUP_SHOW_ALL: c_int = 0;
-const ORG_STARTUP_OVERVIEW: c_int = 1;
-const ORG_STARTUP_CONTENTS: c_int = 2;
 
 /// Run op on before; check the text (with cursor) after it
 fn check<D>(before: &str, op: fn(&mut Lines, &mut OrgPos, D) -> bool, data: D, ok: bool, after: &str) {
@@ -78,25 +73,25 @@ fn config_new(lines: &Lines) -> OrgTodoConfig {
 
 // ---- Operations wrapped for check() ----
 
-fn op_promote(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_promote(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     org_promote(lines, p, -1, d != 0, &mut None)
 }
-fn op_demote(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_demote(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     org_promote(lines, p, 1, d != 0, &mut None)
 }
-fn op_move(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_move(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     org_move_subtree(lines, p, d, &mut OrgSwap::default(), &mut None)
 }
-fn op_insert_heading(lines: &mut Lines, p: &mut OrgPos, flags: c_int) -> bool {
+fn op_insert_heading(lines: &mut Lines, p: &mut OrgPos, flags: i32) -> bool {
     let cfg = config_new(lines);
     org_insert_heading(lines, p, Some(&cfg), (flags & 1) != 0, (flags & 2) != 0)
 }
-fn op_todo(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_todo(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     let cfg = config_new(lines);
     let h = org_heading_at(lines, p.line);
     org_todo_cycle(lines, p, h, &cfg, d, Some(&fixed_now()), &mut None)
 }
-fn op_priority(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_priority(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     let cfg = config_new(lines);
     let line = p.line;
     org_priority(lines, p, line, Some(&cfg), d, 0)
@@ -117,16 +112,16 @@ fn op_deadline(lines: &mut Lines, p: &mut OrgPos, d: Option<&str>) -> bool {
 fn op_toggle_heading(lines: &mut Lines, p: &mut OrgPos, _d: Option<&str>) -> bool {
     org_toggle_heading(lines, p)
 }
-fn op_insert_item(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_insert_item(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     org_insert_item(lines, p, d != 0)
 }
-fn op_indent_item(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_indent_item(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     org_indent_item(lines, p, d, &mut None)
 }
-fn op_move_item(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_move_item(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     org_move_item(lines, p, d, None, &mut None)
 }
-fn op_bullet(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+fn op_bullet(lines: &mut Lines, p: &mut OrgPos, d: i32) -> bool {
     org_cycle_bullet(lines, p, d)
 }
 fn op_checkbox(lines: &mut Lines, p: &mut OrgPos, _d: Option<&str>) -> bool {
@@ -189,15 +184,15 @@ fn subtree_bounds() {
     assert_eq!(org_heading_next(&lines, 1, 1, true), 4);
     assert_eq!(org_heading_next(&lines, 2, 1, true), -1);
     assert_eq!(org_heading_next(&lines, 4, -1, true), 0);
-    assert_eq!(org_fold_kind(&lines, 0, &mut last), ORG_FOLD_HEADING);
+    assert_eq!(org_fold_kind(&lines, 0, &mut last), OrgFold::Heading);
     assert_eq!(last, 3);
 
     lines = lines_vec("* A\n:PROPERTIES:\n:ID: 1\n:END:\n#+begin_src c\nx;\n#+END_SRC\n");
-    assert_eq!(org_fold_kind(&lines, 1, &mut last), ORG_FOLD_DRAWER);
+    assert_eq!(org_fold_kind(&lines, 1, &mut last), OrgFold::Drawer);
     assert_eq!(last, 3);
-    assert_eq!(org_fold_kind(&lines, 4, &mut last), ORG_FOLD_BLOCK);
+    assert_eq!(org_fold_kind(&lines, 4, &mut last), OrgFold::Block);
     assert_eq!(last, 6);
-    assert_eq!(org_fold_kind(&lines, 2, &mut last), ORG_FOLD_NONE);
+    assert_eq!(org_fold_kind(&lines, 2, &mut last), OrgFold::None);
 }
 
 fn todo_cycle() {
@@ -227,12 +222,12 @@ fn tags() {
 }
 
 fn startup_visibility() {
-    const CASES: &[(&str, c_int)] = &[
-        ("* A\n", ORG_STARTUP_OVERVIEW),
-        ("#+STARTUP: content\n* A\n", ORG_STARTUP_CONTENTS),
-        ("#+startup: logdone showall\n", ORG_STARTUP_SHOW_ALL),
-        ("#+STARTUP: nofold\n#+STARTUP: fold\n", ORG_STARTUP_OVERVIEW),
-        ("#+STARTUP: showeverything\n", ORG_STARTUP_SHOW_ALL),
+    const CASES: &[(&str, OrgVisibility)] = &[
+        ("* A\n", OrgVisibility::Overview),
+        ("#+STARTUP: content\n* A\n", OrgVisibility::Contents),
+        ("#+startup: logdone showall\n", OrgVisibility::ShowAll),
+        ("#+STARTUP: nofold\n#+STARTUP: fold\n", OrgVisibility::Overview),
+        ("#+STARTUP: showeverything\n", OrgVisibility::ShowAll),
     ];
     for &(text, vis) in CASES {
         assert_eq!(org_startup_visibility(&lines_vec(text)), vis);

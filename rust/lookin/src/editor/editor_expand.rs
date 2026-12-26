@@ -8,21 +8,18 @@
 
 #![forbid(unsafe_code)]
 
-use crate::code::code_intel::{
-    code_intel_byte_index, code_intel_request_with, code_intel_server_column, CODE_INTEL_READY,
-};
+use crate::code::code_intel::IntelState;
+use crate::code::code_intel::{code_intel_byte_index, code_intel_request_with, code_intel_server_column};
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{
-    tab_app, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE,
-};
+use crate::core::view_modes::EditorMode;
+use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, tab_vim};
-use crate::gettext::tr_static_cstr;
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::gettext::tr_static;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, VimEngine};
 use crate::vim::vim_engine_visual::{select as vim_select, selection as vim_selection};
@@ -32,7 +29,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextView};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use std::rc::Weak;
 
@@ -41,8 +37,8 @@ use crate::vim::vim_keys::VIM_KEY_ESC;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Span {
-    start: c_int,
-    end: c_int, // character offsets, end excluded
+    start: i32,
+    end: i32, // character offsets, end excluded
 }
 
 const NO_SPAN: Span = Span { start: -1, end: -1 };
@@ -55,8 +51,8 @@ struct Expand {
     ranges: Option<Vec<Span>>, // around the place asked, smallest first
     history: Vec<Span>,        // selected before each growth
     applied: Span,             // the selection set last (NO_SPAN: none)
-    pending: c_int,            // growths waiting for the server
-    serial: c_uint,            // of the latest server lookup
+    pending: i32,              // growths waiting for the server
+    serial: u32,               // of the latest server lookup
     changed_id: Option<glib::SignalHandlerId>,
 }
 
@@ -152,8 +148,8 @@ fn apply(t: &Shown, x: &X, span: Span) {
     x.borrow_mut().applied = current(t); // as the mode shows it
 }
 
-/// Grow count times through x.ranges; FALSE when it could not grow once
-fn grow(t: &Shown, x: &X, count: c_int) -> bool {
+/// Grow count times through x.ranges; false when it could not grow once
+fn grow(t: &Shown, x: &X, count: i32) -> bool {
     let mut any = false;
     for _ in 0..count {
         let cur = current(t);
@@ -172,9 +168,9 @@ fn grow(t: &Shown, x: &X, count: c_int) -> bool {
 }
 
 /// The character offset of a byte index of text
-fn char_offset(text: &str, byte: usize) -> c_int {
+fn char_offset(text: &str, byte: usize) -> i32 {
     let byte = byte.min(text.len());
-    String::from_utf8_lossy(&text.as_bytes()[..byte]).chars().count() as c_int
+    String::from_utf8_lossy(&text.as_bytes()[..byte]).chars().count() as i32
 }
 
 /// Byte ranges of a text as Spans; the text starts at character 0
@@ -183,7 +179,7 @@ fn spans_of_bytes(text: &str, ranges: &[SelectionRange]) -> Vec<Span> {
 }
 
 /// The built-in ranges around character offset at
-fn builtin_ranges(t: &Shown, at: c_int) -> Vec<Span> {
+fn builtin_ranges(t: &Shown, at: i32) -> Vec<Span> {
     let (s, e) = t.buffer.bounds();
     let text = t.buffer.text(&s, &e, true);
     let byte = text.char_indices().nth(at.max(0) as usize).map_or(text.len(), |(i, _)| i);
@@ -193,7 +189,7 @@ fn builtin_ranges(t: &Shown, at: c_int) -> Vec<Span> {
 }
 
 /// A position of the server in the buffer, as a character offset
-fn offset_at(app: App, t: &Shown, line: c_int, column: c_int, utf8: bool) -> c_int {
+fn offset_at(app: App, t: &Shown, line: i32, column: i32, utf8: bool) -> i32 {
     if line >= t.buffer.line_count() {
         return t.buffer.end_iter().offset();
     }
@@ -210,9 +206,9 @@ fn offset_at(app: App, t: &Shown, line: c_int, column: c_int, utf8: bool) -> c_i
 /// Where a lookup was asked: its view, serial and byte position
 struct Lookup {
     view: glib::WeakRef<TextView>,
-    serial: c_uint,
-    line: c_int,
-    index: c_int,
+    serial: u32,
+    line: i32,
+    index: i32,
 }
 
 fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_view::JsonValue>, utf8: bool, l: Lookup) {
@@ -249,22 +245,22 @@ fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_vi
         std::mem::take(&mut x.pending)
     };
     if !grow(&t, &x, count) {
-        mode_message(tab, tr_static_cstr("No larger selection"));
+        mode_message(tab, tr_static("No larger selection"));
     }
 }
 
-/// Grow (FALSE: shrink) the selection of tab count times; FALSE when there
+/// Grow (false: shrink) the selection of tab count times; false when there
 /// is nothing to grow to or to shrink back to (tab: an editor tab)
-pub fn editor_expand_run(tab: &Tab, grow_it: Gboolean, count: c_int) -> Gboolean {
-    let Some(t) = tab_of(tab) else { return FALSE };
-    let Some(x) = expand_of(&t, true) else { return FALSE };
-    if tab.mode.get() == EDITOR_MODE_ORGMODE {
-        return FALSE;
+pub fn editor_expand_run(tab: &Tab, grow_it: bool, count: i32) -> bool {
+    let Some(t) = tab_of(tab) else { return false };
+    let Some(x) = expand_of(&t, true) else { return false };
+    if tab.mode.get() == EditorMode::Orgmode {
+        return false;
     }
-    expand_run(&t, &x, grow_it != FALSE, count.max(1)) as Gboolean
+    expand_run(&t, &x, grow_it, count.max(1))
 }
 
-fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
+fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
     let cur = current(t);
     if cur != x.borrow().applied {
         reset(&mut x.borrow_mut());
@@ -315,12 +311,12 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
     let sent = code_intel_request_with(
         app,
         &t.tab,
-        CODE_INTEL_READY,
-        Some(c"selectionRangeProvider"),
-        c"textDocument/selectionRange",
+        IntelState::Ready,
+        Some("selectionRangeProvider"),
+        "textDocument/selectionRange",
         |path, utf8| {
-            let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
-            Some(lsp_selection_params(path.to_bytes(), line, column))
+            let column = code_intel_server_column(app, path, line, index, utf8);
+            Some(lsp_selection_params(path, line, column))
         },
         Box::new(move |app, tab: &Tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)),
     );
@@ -339,39 +335,28 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
 
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
 /// Right, Emacs C-= / C--; tab: an editor tab)
-pub fn editor_expand_claims_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    let Some(mode) = mode_state(tab).map(|_| tab.mode.get()) else { return FALSE };
+pub fn editor_expand_claims_key(tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
+    let Some(mode) = mode_state(tab).map(|_| tab.mode.get()) else { return false };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    if mode == EDITOR_MODE_NOTEPAD {
-        return (alt
-            && shift
-            && !ctrl
-            && (keyval == gdk::GDK_KEY_Left as c_uint || keyval == gdk::GDK_KEY_Right as c_uint))
-            as Gboolean;
+    if mode == EditorMode::Notepad {
+        return alt && shift && !ctrl && (keyval == gdk::GDK_KEY_Left as u32 || keyval == gdk::GDK_KEY_Right as u32);
     }
-    if mode == EDITOR_MODE_EMACS {
-        return (ctrl
-            && !alt
-            && !shift
-            && (keyval == gdk::GDK_KEY_equal as c_uint || keyval == gdk::GDK_KEY_minus as c_uint))
-            as Gboolean;
+    if mode == EditorMode::Emacs {
+        return ctrl && !alt && !shift && (keyval == gdk::GDK_KEY_equal as u32 || keyval == gdk::GDK_KEY_minus as u32);
     }
-    FALSE
+    false
 }
 
 /// Expand / shrink selection keys (tab: an editor tab)
-pub fn editor_expand_handle_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    if editor_expand_claims_key(tab, keyval, state) == 0 {
-        return FALSE;
+pub fn editor_expand_handle_key(tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
+    if !editor_expand_claims_key(tab, keyval, state) {
+        return false;
     }
-    let grow_it = keyval == gdk::GDK_KEY_Right as c_uint || keyval == gdk::GDK_KEY_equal as c_uint;
-    if editor_expand_run(tab, grow_it as Gboolean, 1) == 0 {
-        mode_message(
-            tab,
-            if grow_it { tr_static_cstr("No larger selection") } else { tr_static_cstr("No smaller selection") },
-        );
+    let grow_it = keyval == gdk::GDK_KEY_Right as u32 || keyval == gdk::GDK_KEY_equal as u32;
+    if !editor_expand_run(tab, grow_it, 1) {
+        mode_message(tab, if grow_it { tr_static("No larger selection") } else { tr_static("No smaller selection") });
     }
-    TRUE
+    true
 }

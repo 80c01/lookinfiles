@@ -10,15 +10,14 @@ use crate::support::display::no_display;
 use crate::support::gui::window;
 use crate::support::{iterate, setenv, Suite};
 use gtk4::prelude::*;
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_wsl::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "machine_wsl",
@@ -33,11 +32,10 @@ fn init() {
 }
 
 // RowObj types (explorer/local_machine.rs, explorer/machine_wsl.rs) and
-// SIDEBAR_VIEW_REMOTE (core/app_types.rs)
+// SidebarView::Remote (core/app_types.rs)
 use lookin::explorer::local_machine::LOCAL_MACHINE_ROW;
 use lookin::explorer::machine_wsl::MACHINE_WSL_ROW;
-const WSL_DISTRO_ROW: &CStr = c"wsl_distro";
-use lookin::core::app_types::SIDEBAR_VIEW_REMOTE;
+const WSL_DISTRO_ROW: &str = "wsl_distro";
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -63,8 +61,7 @@ struct Fixture {
     wsl3: RowObj, // below a remote machine: not the module's
 }
 
-fn append(parent: &RowObj, ty: &'static CStr, name: &str, path: &str, container: bool) -> RowObj {
-    let ty = ty.to_str().unwrap();
+fn append(parent: &RowObj, ty: &'static str, name: &str, path: &str, container: bool) -> RowObj {
     if container {
         parent.append_container(ty, name, name, path).expect("a container")
     } else {
@@ -87,11 +84,11 @@ fn select(tree: &ExplorerTreeObj, row: &RowObj) {
 fn fixture_new() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_event));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_event));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_event));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_event));
     let tree = new_tree(app);
     let win = window(gtk4::ScrolledWindow::builder().child(&tree.widget()).build());
-    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.sidebar_view.set(SidebarView::Remote);
     let root = tree.root();
     let local = append(&root, LOCAL_MACHINE_ROW, "host", "", true);
     let wsl = append(&local, MACHINE_WSL_ROW, "WSL", "", true);
@@ -100,7 +97,7 @@ fn fixture_new() -> Fixture {
     let other = append(&root, LOCAL_MACHINE_ROW, "host2", "", true);
     let wsl2 = append(&other, MACHINE_WSL_ROW, "WSL", "", true);
     append(&wsl2, WSL_DISTRO_ROW, "Debian", "Debian", false);
-    let remote = append(&root, c"remote", "r", "rem_1", true);
+    let remote = append(&root, "remote", "r", "rem_1", true);
     let wsl3 = append(&remote, MACHINE_WSL_ROW, "WSL", "", true);
     append(&wsl3, WSL_DISTRO_ROW, "Alpine", "Alpine", false);
     set_expanded(&tree, &local, true);

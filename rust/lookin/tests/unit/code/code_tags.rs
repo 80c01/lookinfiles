@@ -4,7 +4,8 @@
 use crate::support::code_types::*;
 use crate::support::{cstr, set_contents, skip, tmp_dir, Suite};
 use lookin::code::code_index::{code_index_find, CodeQuery, CodeTexts};
-use lookin::code::code_symbol::LANG_C;
+use lookin::code::code_symbol::CodeLang;
+use lookin::code::code_symbol::SymbolKind;
 use lookin::code::code_tags::{code_tags_parse_line, code_tags_program, CodeTagsHit, CodeTagsIndex};
 use std::ffi::{CStr, CString};
 use std::path::Path;
@@ -35,13 +36,13 @@ fn parse_function() {
     ))
     .expect("a symbol");
     assert_eq!(path, "/p/src/a.c");
-    assert_eq!(sy.name.to_str().ok(), Some("append"));
-    assert_eq!(sy.kind, CODE_SYM_FUNCTION);
+    assert_eq!(sy.name, "append");
+    assert_eq!(sy.kind, SymbolKind::Function);
     assert!(!sy.declaration);
     assert_eq!(sy.line, 37);
     assert_eq!(sy.column, 12);
-    assert_eq!(sy.text.to_str().ok(), Some("static void append(JumpList* list, gint line) {"));
-    assert_eq!(sy.signature.as_deref().and_then(|c| c.to_str().ok()), Some("void append(JumpList * list,gint line)"));
+    assert_eq!(sy.text, "static void append(JumpList* list, gint line) {");
+    assert_eq!(sy.signature.as_deref(), Some("void append(JumpList * list,gint line)"));
 }
 
 fn parse_kinds() {
@@ -49,7 +50,7 @@ fn parse_kinds() {
         "{\"_type\": \"tag\", \"name\": \"run\", \"path\": \"a.h\", \"pattern\": \"/^void run(void);$/\", \"line\": 3, \"kind\": \"prototype\"}",
     )
     .expect("a symbol");
-    assert_eq!(sym.kind, CODE_SYM_FUNCTION);
+    assert_eq!(sym.kind, SymbolKind::Function);
     assert!(sym.declaration);
     // Escaped slashes and a member with a type
     let (_, sy) = parse(concat!(
@@ -58,9 +59,9 @@ fn parse_kinds() {
         "\"typeref\": \"typename:GArray *\", \"kind\": \"member\", \"scope\": \"JumpList\"}"
     ))
     .expect("a symbol");
-    assert_eq!(sy.kind, CODE_SYM_FIELD);
-    assert_eq!(sy.text.to_str().ok(), Some("GArray* items;  /* list */"));
-    assert_eq!(sy.signature.as_deref().and_then(|c| c.to_str().ok()), Some("GArray * items"));
+    assert_eq!(sy.kind, SymbolKind::Field);
+    assert_eq!(sy.text, "GArray* items;  /* list */");
+    assert_eq!(sy.signature.as_deref(), Some("GArray * items"));
     assert_eq!(sy.column, 12);
     // Not symbols: pseudo tags, headers, anonymous structs, garbage
     assert!(parse("{\"_type\": \"ptag\", \"name\": \"JSON_OUTPUT_VERSION\"}").is_none());
@@ -74,7 +75,7 @@ fn parse_kinds() {
 }
 
 fn names(hits: &[CodeTagsHit]) -> Vec<&str> {
-    hits.iter().map(|h| h.symbol.name.to_str().unwrap()).collect()
+    hits.iter().map(|h| h.symbol.name.as_str()).collect()
 }
 
 /// A stand-in for Universal Ctags: the tags of a.c (grand_total when the
@@ -103,7 +104,7 @@ fn index() {
         skip("Universal Ctags is not installed");
         return;
     };
-    index_with(program);
+    index_with(&CString::new(program).unwrap());
 }
 
 /// The index with a stand-in for ctags (run whether or not it is installed)
@@ -124,7 +125,7 @@ fn index_with(program: &CStr) {
     let (a_c, h_c, cache_c): (CString, CString, CString) =
         (cstr(a.to_str().unwrap()), cstr(h.to_str().unwrap()), cstr(cache.to_str().unwrap()));
     let paths: Vec<&[u8]> = vec![a_c.to_bytes(), h_c.to_bytes()];
-    let idx = CodeTagsIndex::new(Some(program), Some(cache_c.to_bytes()));
+    let idx = CodeTagsIndex::new(Some(program.to_bytes()), Some(cache_c.to_bytes()));
     assert!(idx.update(&paths, None));
     assert_eq!(idx.lookup(b"total").len(), 2);
     let v = idx.lookup(b"verbose");
@@ -132,13 +133,13 @@ fn index_with(program: &CStr) {
     assert!(v[0].symbol.declaration);
     assert_eq!(idx.search(b"TOT", CODE_SYM_KINDS_ALL, 10).len(), 2);
     // Only the kinds asked for: total is a function, verbose a variable
-    let v = idx.search(b"", kind_bit(CODE_SYM_VARIABLE), 10);
+    let v = idx.search(b"", kind_bit(SymbolKind::Variable), 10);
     assert_eq!(names(&v), ["verbose"]);
     // The counts: every match, those of the files skipped left out
     let mut counts = [0u32; 12];
     assert_eq!(idx.count(b"t", &|_| false, &mut counts), 2);
-    assert_eq!(counts[CODE_SYM_FUNCTION as usize], 2);
-    assert_eq!(idx.count(b"", &|p| p == h_c.as_c_str(), &mut [0u32; 12]), 1);
+    assert_eq!(counts[SymbolKind::Function as usize], 2);
+    assert_eq!(idx.count(b"", &|p| p == h_c.to_bytes(), &mut [0u32; 12]), 1);
     assert!(cache.exists());
 
     // A changed file is tagged again (size changes)
@@ -148,7 +149,7 @@ fn index_with(program: &CStr) {
     drop(idx);
 
     // The cache brings the tags back in a new session
-    let idx = CodeTagsIndex::new(Some(program), Some(cache_c.to_bytes()));
+    let idx = CodeTagsIndex::new(Some(program.to_bytes()), Some(cache_c.to_bytes()));
     let (nf, _) = idx.stats();
     assert_eq!(nf, 2);
     assert_eq!(idx.lookup(b"grand_total").len(), 1);
@@ -158,7 +159,7 @@ fn index_with(program: &CStr) {
     // buffer is scanned instead of its file
     let mut q = CodeQuery {
         name: b"total",
-        lang: LANG_C,
+        lang: CodeLang::C,
         declaration: false,
         origin_path: Some(a_c.to_bytes()),
         texts: None,
@@ -166,7 +167,7 @@ fn index_with(program: &CStr) {
     };
     let (ms, _) = code_index_find(&q, Some(&files), None);
     assert_eq!(ms.len(), 2);
-    assert_eq!(ms[0].path.to_str().ok(), a.to_str());
+    assert_eq!(std::str::from_utf8(&ms[0].path).ok(), a.to_str());
     assert!(!ms[0].symbol.declaration);
     let mut texts = CodeTexts::new();
     texts.insert(a_c.to_bytes().to_vec(), b"\n\nint total(int n) { return 0; }\n".to_vec());

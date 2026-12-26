@@ -3,10 +3,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK,
-};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::{
@@ -14,43 +14,44 @@ use crate::explorer::bookmarks::{
     bookmarks_edit_selected, bookmarks_loaded, bookmarks_move_selected, bookmarks_new_folder,
     bookmarks_toggle_collapse_expand, bookmarks_toggle_sort,
 };
-use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use crate::explorer::file_list_nav::navigate_to_path;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_set_view, tree_nav_tree};
-use crate::gettext::{tr, tr_static_cstr};
-use crate::glib::FALSE;
+use crate::gettext::{tr, tr_static};
 use crate::preview::browser::{browser_available, browser_open};
 use crate::preview::web_address::web_address_is_web;
 use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 use gtk4::gdk::ffi::GDK_ALT_MASK;
 /// GDK keys and modifiers
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-const KEY_A_UPPER: c_uint = 0x041;
-const KEY_D_UPPER: c_uint = 0x044;
-const KEY_J_UPPER: c_uint = 0x04a;
-const KEY_K_UPPER: c_uint = 0x04b;
-const KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_a as c_uint;
-const KEY_D: c_uint = gtk4::gdk::ffi::GDK_KEY_d as c_uint;
-const KEY_R: c_uint = gtk4::gdk::ffi::GDK_KEY_r as c_uint;
-const KEY_F2: c_uint = gtk4::gdk::ffi::GDK_KEY_F2 as c_uint;
-const KEY_DELETE: c_uint = 0xffff;
-const KEY_KP_DELETE: c_uint = 0xff9f;
+const KEY_A_UPPER: u32 = 0x041;
+const KEY_D_UPPER: u32 = 0x044;
+const KEY_J_UPPER: u32 = 0x04a;
+const KEY_K_UPPER: u32 = 0x04b;
+const KEY_A: u32 = gtk4::gdk::ffi::GDK_KEY_a as u32;
+const KEY_D: u32 = gtk4::gdk::ffi::GDK_KEY_d as u32;
+const KEY_R: u32 = gtk4::gdk::ffi::GDK_KEY_r as u32;
+const KEY_F2: u32 = gtk4::gdk::ffi::GDK_KEY_F2 as u32;
+const KEY_DELETE: u32 = 0xffff;
+const KEY_KP_DELETE: u32 = 0xff9f;
 
-const BM_ACTION_OPEN: c_int = 1;
-const BM_ACTION_ADD: c_int = 2;
-const BM_ACTION_ADD_FOLDER: c_int = 3;
-const BM_ACTION_EDIT: c_int = 4;
-const BM_ACTION_DELETE: c_int = 5;
-const BM_ACTION_MOVE_UP: c_int = 6;
-const BM_ACTION_MOVE_DOWN: c_int = 7;
-const BM_ACTION_SORT: c_int = 8;
-const BM_ACTION_COLLAPSE: c_int = 9;
-const BM_ACTION_SAVE_WORKSPACE: c_int = 10;
+/// What a command of the menu of a bookmark does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum BookmarkAction {
+    Open = 1,
+    Add,
+    AddFolder,
+    Edit,
+    Delete,
+    MoveUp,
+    MoveDown,
+    Sort,
+    Collapse,
+    SaveWorkspace,
+}
 
 /// Open the selected bookmark: a folder toggled, a saved workspace or
 /// search opened, a web page in a browser tab, a URI with the default
@@ -75,7 +76,7 @@ pub fn bookmarks_activate_selected(app: App) {
     // A saved workspace opens in a new workspace (session_bookmark.rs)
     if session_target_id(&target).is_some() {
         app.session_open_target.set(Some(&target));
-        emit(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK);
+        emit(app, AppEvent::OpenWorkspaceBookmark);
         return;
     }
 
@@ -83,21 +84,20 @@ pub fn bookmarks_activate_selected(app: App) {
     // (deep_search_bookmark.rs)
     if deep_search_target_id(&target).is_some() {
         app.deep_search_open_target.set(Some(&target));
-        emit(app, APP_EVENT_OPEN_SEARCH_BOOKMARK);
+        emit(app, AppEvent::OpenSearchBookmark);
         return;
     }
 
     // Web pages in a browser tab when there are browser tabs
-    if browser_available() != FALSE && web_address_is_web(&target) {
+    if browser_available() && web_address_is_web(&target) {
         browser_open(app, Some(&target));
         return;
     }
     if bookmark_target_is_uri(&target) {
         if let Err(e) = crate::test_hooks::launch_default_for_uri(&text(&target)) {
             let reason = e.message();
-            let msg =
-                crate::glib::printf_strs(tr_static_cstr("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
-            bookmark_message(app, &tr_text("Open Bookmark"), &text(&msg), &tr_text("_Close"), None);
+            let msg = crate::glib::printf_strs(tr_static("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
+            bookmark_message(&app.window, &tr("Open Bookmark"), &text(&msg), &tr("_Close"), None);
         }
         return;
     }
@@ -105,16 +105,10 @@ pub fn bookmarks_activate_selected(app: App) {
     // g_file_test(G_FILE_TEST_EXISTS)
     if !crate::glib::path_from_bytes(&target).exists() {
         let msg = crate::glib::printf_strs(
-            tr_static_cstr("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"),
+            tr_static("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"),
             &[&name, &target],
         );
-        if bookmark_message(
-            app,
-            &tr_text("Missing Location"),
-            &text(&msg),
-            &tr_text("_Remove"),
-            Some(&tr_text("_Keep")),
-        ) {
+        if bookmark_message(&app.window, &tr("Missing Location"), &text(&msg), &tr("_Remove"), Some(&tr("_Keep"))) {
             // The item where it is now (the dialog's main loop may have
             // changed the tree)
             if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
@@ -124,13 +118,13 @@ pub fn bookmarks_activate_selected(app: App) {
         return;
     }
 
-    tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+    tree_nav_set_view(app, SidebarView::Files);
     navigate_to_path(app, &target);
 }
 
 /// Keys specific to the bookmarks view; returns true when consumed
-pub fn bookmarks_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) {
+pub fn bookmarks_handle_key(app: App, keyval: u32, state: u32) -> bool {
+    if explorer_view(app) != SidebarView::Bookmarks {
         return false;
     }
     let ctrl = state & GDK_CONTROL_MASK != 0;
@@ -173,7 +167,7 @@ pub fn bookmarks_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
         }
         _ => return false,
     }
-    app.nav_prefix.set(0); // NAV_PREFIX_NONE
+    app.nav_prefix.set(NavPrefix::None);
     true
 }
 
@@ -181,35 +175,30 @@ pub fn bookmarks_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
 
 /// Run a menu action (after the popover is gone: actions may open modal
 /// dialogs)
-fn run_menu_action(app: App, action: c_int) {
+fn run_menu_action(app: App, action: BookmarkAction) {
     match action {
-        BM_ACTION_OPEN => bookmarks_activate_selected(app),
-        BM_ACTION_ADD => bookmarks_add(app),
-        BM_ACTION_ADD_FOLDER => bookmarks_new_folder(app),
-        BM_ACTION_EDIT => bookmarks_edit_selected(app),
-        BM_ACTION_DELETE => bookmarks_delete_selected(app),
-        BM_ACTION_MOVE_UP => bookmarks_move_selected(app, -1),
-        BM_ACTION_MOVE_DOWN => bookmarks_move_selected(app, 1),
-        BM_ACTION_SORT => bookmarks_toggle_sort(app),
-        BM_ACTION_COLLAPSE => bookmarks_toggle_collapse_expand(app),
-        BM_ACTION_SAVE_WORKSPACE => {
+        BookmarkAction::Open => bookmarks_activate_selected(app),
+        BookmarkAction::Add => bookmarks_add(app),
+        BookmarkAction::AddFolder => bookmarks_new_folder(app),
+        BookmarkAction::Edit => bookmarks_edit_selected(app),
+        BookmarkAction::Delete => bookmarks_delete_selected(app),
+        BookmarkAction::MoveUp => bookmarks_move_selected(app, -1),
+        BookmarkAction::MoveDown => bookmarks_move_selected(app, 1),
+        BookmarkAction::Sort => bookmarks_toggle_sort(app),
+        BookmarkAction::Collapse => bookmarks_toggle_collapse_expand(app),
+        BookmarkAction::SaveWorkspace => {
             app.session_save_ws.set(app.current_ws.get());
-            emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
+            emit(app, AppEvent::SaveWorkspaceBookmark);
         }
-        _ => {}
     }
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -219,7 +208,7 @@ fn bm_menu_item(
     app: App,
     text: &str,
     hint: Option<&str>,
-    action: c_int,
+    action: BookmarkAction,
     sensitive: bool,
 ) {
     let btn = gtk4::Button::new();
@@ -255,7 +244,7 @@ fn bm_menu_separator(container: &gtk4::Box) {
 }
 
 fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) || !bookmarks_loaded(app) {
+    if explorer_view(app) != SidebarView::Bookmarks || !bookmarks_loaded(app) {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -270,14 +259,14 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     popover.set_parent(&tree_view);
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
 
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let item = |text: &str, hint: Option<&str>, action: c_int, sensitive: bool| {
+    let item = |text: &str, hint: Option<&str>, action: BookmarkAction, sensitive: bool| {
         bm_menu_item(&vbox, &popover, app, text, hint, action, sensitive)
     };
-    let delete = tr_text("Delete");
+    let delete = tr("Delete");
     let Some((state, any)) = bm_with(app, |b| {
         let state = node.map(|at| {
             let folder = b.is_folder(&at);
@@ -290,32 +279,32 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     };
     if let Some((folder, has_prev, has_next)) = state {
         if folder {
-            item(&tr_text("Add Bookmark Here…"), Some("a"), BM_ACTION_ADD, true);
-            item(&tr_text("New Subfolder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
+            item(&tr("Add Bookmark Here…"), Some("a"), BookmarkAction::Add, true);
+            item(&tr("New Subfolder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
             bm_menu_separator(&vbox);
-            item(&tr_text("Rename / Move…"), Some("F2"), BM_ACTION_EDIT, true);
-            item(&tr_text("Delete Folder"), Some(&delete), BM_ACTION_DELETE, true);
+            item(&tr("Rename / Move…"), Some("F2"), BookmarkAction::Edit, true);
+            item(&tr("Delete Folder"), Some(&delete), BookmarkAction::Delete, true);
         } else {
-            item(&tr_text("Open"), Some("Enter"), BM_ACTION_OPEN, true);
-            item(&tr_text("Edit…"), Some("F2"), BM_ACTION_EDIT, true);
-            item(&delete, Some(&delete), BM_ACTION_DELETE, true);
+            item(&tr("Open"), Some("Enter"), BookmarkAction::Open, true);
+            item(&tr("Edit…"), Some("F2"), BookmarkAction::Edit, true);
+            item(&delete, Some(&delete), BookmarkAction::Delete, true);
         }
         bm_menu_separator(&vbox);
-        item(&tr_text("Move Up"), Some("Shift+K"), BM_ACTION_MOVE_UP, has_prev);
-        item(&tr_text("Move Down"), Some("Shift+J"), BM_ACTION_MOVE_DOWN, has_next);
+        item(&tr("Move Up"), Some("Shift+K"), BookmarkAction::MoveUp, has_prev);
+        item(&tr("Move Down"), Some("Shift+J"), BookmarkAction::MoveDown, has_next);
         if !folder {
             bm_menu_separator(&vbox);
-            item(&tr_text("Add Bookmark…"), Some("a"), BM_ACTION_ADD, true);
-            item(&tr_text("New Folder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
+            item(&tr("Add Bookmark…"), Some("a"), BookmarkAction::Add, true);
+            item(&tr("New Folder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
         }
     } else {
-        item(&tr_text("Add Bookmark…"), Some("a"), BM_ACTION_ADD, true);
-        item(&tr_text("New Folder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
+        item(&tr("Add Bookmark…"), Some("a"), BookmarkAction::Add, true);
+        item(&tr("New Folder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
     }
     bm_menu_separator(&vbox);
-    item(&tr_text("Save Workspace as Bookmark…"), None, BM_ACTION_SAVE_WORKSPACE, true);
-    item(&tr_text("Sort A–Z / Z–A"), Some("o"), BM_ACTION_SORT, any);
-    item(&tr_text("Collapse / Expand All"), None, BM_ACTION_COLLAPSE, any);
+    item(&tr("Save Workspace as Bookmark…"), None, BookmarkAction::SaveWorkspace, true);
+    item(&tr("Sort A–Z / Z–A"), Some("o"), BookmarkAction::Sort, any);
+    item(&tr("Collapse / Expand All"), None, BookmarkAction::Collapse, any);
 
     popover.set_child(Some(&vbox));
     popover.connect_closed(|popover| {

@@ -31,7 +31,6 @@ mod fake {
         WebView, WebViewEvents, WEB_ENGINE_LOADING, WEB_ENGINE_PROGRESS, WEB_ENGINE_TITLE, WEB_ENGINE_URI,
     };
     use std::cell::RefCell;
-    use std::ffi::c_uint;
     use std::rc::{Rc, Weak};
 
     /// A receiver writing down what it is told
@@ -53,7 +52,7 @@ mod fake {
     }
 
     impl WebViewEvents for Log {
-        fn changed(&self, what: c_uint) {
+        fn changed(&self, what: u32) {
             self.push(format!("changed {what}"));
         }
         fn create(&self, opener: &WebView) -> Option<WebView> {

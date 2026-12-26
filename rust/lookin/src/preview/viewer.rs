@@ -6,14 +6,19 @@
 
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
-use crate::core::app_events::{
-    app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_STATUS_CHANGED,
-};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::path_kind::path_kind_lookup;
+use crate::core::path_kind::PathKind;
 use crate::core::vfs::vfs_file_test;
+use crate::core::view_modes::SidebarView;
 use crate::editor::editor::{editor_open, editor_save_note, open_dedicated};
 use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve};
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
@@ -26,18 +31,18 @@ use crate::explorer::local_machine::{local_machine_disk, local_machine_is_curren
 use crate::explorer::machine_containers::machine_containers_selected;
 use crate::explorer::machine_disks::{machine_disks_find, machine_disks_selected_machine};
 use crate::explorer::machine_wsl::machine_wsl_find;
-use crate::explorer::nav_keys::{self, nav_keys_lookup};
 use crate::explorer::remote_store::machine_copy;
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::games::games::games_preview_summary;
 use crate::gettext::tr;
-use crate::glib::{basename, path_bytes, path_from_bytes, printf_strs, Gboolean, FALSE, TRUE};
+use crate::glib::{basename, path_bytes, path_from_bytes, printf_strs};
 use crate::media::audio::audio_preview_toggle_play;
 use crate::media::image_preview::image_preview_zoom_key;
 use crate::media::image_utils::{image_from_data_uri, image_from_file};
 use crate::media::inline_animation::inline_image;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::notes::note_types::note_type_from_filename;
+use crate::notes::note_types::NoteType;
 use crate::org::orgmode::orgmode_handle_viewer_key;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::pdf::{pdf_preview_jump, pdf_preview_key};
@@ -68,24 +73,14 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 
-use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 /// G_FILE_TEST_IS_DIR
-const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-use crate::core::app_types::SIDEBAR_VIEW_GAMES;
-use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_UNKNOWN};
+const G_FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
-
-/// The preview's text view
-fn text_view_of(app: App) -> gtk4::TextView {
-    app.text_view.get().and_downcast::<gtk4::TextView>().expect("the preview's text view")
-}
 
 /// Scroll the viewer by lines (of the height of its first line)
-pub fn viewer_scroll_lines(app: App, lines: c_int) {
-    let view = text_view_of(app);
+pub fn viewer_scroll_lines(app: App, lines: i32) {
+    let view = app.preview_view();
     let Some(adj) = view.vadjustment() else { return };
     let rect = view.iter_location(&view.buffer().start_iter());
     let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
@@ -93,125 +88,125 @@ pub fn viewer_scroll_lines(app: App, lines: c_int) {
 }
 
 /// Scroll the viewer a page down (direction 1) or up (-1)
-pub fn viewer_scroll_page(app: App, direction: c_int) {
-    let Some(adj) = text_view_of(app).vadjustment() else { return };
+pub fn viewer_scroll_page(app: App, direction: i32) {
+    let Some(adj) = app.preview_view().vadjustment() else { return };
     adj.set_value(adj.value() + direction as f64 * adj.page_size());
 }
 
 /// Scroll the viewer to its top or its end
-pub fn viewer_goto(app: App, top: Gboolean) {
-    let view = text_view_of(app);
+pub fn viewer_goto(app: App, top: bool) {
+    let view = app.preview_view();
     let buffer = view.buffer();
-    let mut it = if top != FALSE { buffer.start_iter() } else { buffer.end_iter() };
-    view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top != FALSE { 0.0 } else { 1.0 });
+    let mut it = if top { buffer.start_iter() } else { buffer.end_iter() };
+    view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top { 0.0 } else { 1.0 });
 }
 
 /// The next (1) or previous (-1) tab of the preview notebook, with the focus
-fn step_tab(app: App, step: c_int) {
-    if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+fn step_tab(app: App, step: i32) {
+    if let Some(nb) = app.notebook.get() {
         focus_route::step_tab(app, &nb, step, true);
     }
 }
 
 /// Navigation keys of the global mode (nav_keys.rs) in the viewer
-fn run_viewer_nav(app: App, action: c_int) {
+fn run_viewer_nav(app: App, action: NavAction) {
     match action {
-        nav_keys::DOWN => viewer_scroll_lines(app, 1),
-        nav_keys::UP => viewer_scroll_lines(app, -1),
-        nav_keys::FIRST => viewer_goto(app, TRUE),
-        nav_keys::LAST => viewer_goto(app, FALSE),
-        nav_keys::PAGE_DOWN => viewer_scroll_page(app, 1),
-        nav_keys::PAGE_UP => viewer_scroll_page(app, -1),
-        nav_keys::SEARCH => show_search(app, true, false),
-        nav_keys::SEARCH_BACKWARD => show_search(app, true, true),
-        nav_keys::SEARCH_NEXT => do_viewer_search(app, 1),
-        nav_keys::SEARCH_PREV => do_viewer_search(app, -1),
-        nav_keys::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav_keys::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav_keys::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
-        nav_keys::OPEN_DEDICATED | nav_keys::DISPLAY_DEDICATED => {
+        NavAction::Down => viewer_scroll_lines(app, 1),
+        NavAction::Up => viewer_scroll_lines(app, -1),
+        NavAction::First => viewer_goto(app, true),
+        NavAction::Last => viewer_goto(app, false),
+        NavAction::PageDown => viewer_scroll_page(app, 1),
+        NavAction::PageUp => viewer_scroll_page(app, -1),
+        NavAction::Search => show_search(app, true, false),
+        NavAction::SearchBackward => show_search(app, true, true),
+        NavAction::SearchNext => do_viewer_search(app, 1),
+        NavAction::SearchPrev => do_viewer_search(app, -1),
+        NavAction::PanelNext => app_emit(app, AppEvent::FocusNextPanel),
+        NavAction::PanelPrev => app_emit(app, AppEvent::FocusPrevPanel),
+        NavAction::TabClose => app_emit(app, AppEvent::CloseTab),
+        NavAction::OpenDedicated | NavAction::DisplayDedicated => {
             // The previewed file, in the dedicated editor panel
             if let (Some(name), Some(full)) = (preview_state::name(app), preview_state::path(app)) {
-                let keep = app.text_view.get().filter(|_| action == nav_keys::DISPLAY_DEDICATED);
+                let keep = app.text_view.get().filter(|_| action == NavAction::DisplayDedicated);
                 open_dedicated(app, Some(&name), Some(&full), keep.and_upcast());
             }
         }
-        nav_keys::TAB_NEXT => step_tab(app, 1),
-        nav_keys::TAB_PREV => step_tab(app, -1),
+        NavAction::TabNext => step_tab(app, 1),
+        NavAction::TabPrev => step_tab(app, -1),
         _ => {} // prefixes, cancel, row scrolling (explorer only)
     }
 }
 
 /// The viewer's keys
-pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     let prefix = app.nav_prefix.get();
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
-    if prefix == nav_keys::PREFIX_CTRL_X || prefix == nav_keys::PREFIX_CTRL_W || prefix == nav_keys::PREFIX_META_G {
-        if prefix == nav_keys::PREFIX_META_G && pdf_preview_key(app, keyval, state, true) {
-            app.nav_prefix.set(nav_keys::PREFIX_NONE);
-            return TRUE;
+    if prefix == NavPrefix::CtrlX || prefix == NavPrefix::CtrlW || prefix == NavPrefix::MetaG {
+        if prefix == NavPrefix::MetaG && pdf_preview_key(app, keyval, state, true) {
+            app.nav_prefix.set(NavPrefix::None);
+            return true;
         }
-        let mut next = nav_keys::PREFIX_NONE;
+        let mut next = NavPrefix::None;
         let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
         app.nav_prefix.set(next);
         run_viewer_nav(app, action);
-        return TRUE;
+        return true;
     }
 
-    if preview_tagbar_key(app, keyval, state) != FALSE {
-        return TRUE;
+    if preview_tagbar_key(app, keyval, state) {
+        return true;
     }
 
-    if orgmode_handle_viewer_key(app, keyval, state) != FALSE
-        || preview_folding_key(app, keyval, state) != FALSE
+    if orgmode_handle_viewer_key(app, keyval, state)
+        || preview_folding_key(app, keyval, state)
         || preview_table_key(app, keyval, ::gtk4::gdk::ModifierType::from_bits_truncate(state))
-        || preview_location_key(app, keyval, state) != FALSE
+        || preview_location_key(app, keyval, state)
         || pdf_preview_key(app, keyval, state, false)
     {
-        return TRUE;
+        return true;
     }
 
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
     if plain && image_preview_zoom_key(app, keyval) {
-        return TRUE;
+        return true;
     }
 
-    let paging = keyval == gdk::GDK_KEY_Page_Down as c_uint || keyval == gdk::GDK_KEY_Page_Up as c_uint;
+    let paging = keyval == gdk::GDK_KEY_Page_Down as u32 || keyval == gdk::GDK_KEY_Page_Up as u32;
     // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
-    if paging && plain && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) {
-        return TRUE;
+    if paging && plain && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as u32 { 1 } else { -1 }) {
+        return true;
     }
     // Paged previews (mailbox messages): PgDn / PgUp step through the pages
     let pages = preview_state_pages(app);
-    if paging && pages > 0 && preview_state_raw(app) == FALSE && plain {
+    if paging && pages > 0 && !preview_state_raw(app) && plain {
         let mut page = preview_state_page(app);
-        if keyval == gdk::GDK_KEY_Page_Down as c_uint && page < pages {
+        if keyval == gdk::GDK_KEY_Page_Down as u32 && page < pages {
             page += 1;
-        } else if keyval == gdk::GDK_KEY_Page_Up as c_uint && page > 0 {
+        } else if keyval == gdk::GDK_KEY_Page_Up as u32 && page > 0 {
             page -= 1;
         }
         if page != preview_state_page(app) {
             preview_state_set_page(app, page, pages);
             viewer_reload_preview(app);
         }
-        return TRUE;
+        return true;
     }
 
     // Video preview: Left / Right seek 5 s
-    if app.nav_prefix.get() == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) {
-        return TRUE;
+    if app.nav_prefix.get() == NavPrefix::None && video_preview_seek_key(app, keyval, state) {
+        return true;
     }
 
-    let mut next = nav_keys::PREFIX_NONE;
+    let mut next = NavPrefix::None;
     let action = nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
     app.nav_prefix.set(next);
     match action {
-        nav_keys::NONE => {}
-        nav_keys::FORWARD | nav_keys::BACKWARD => return FALSE, // the text view's own Left / Right
+        NavAction::None => {}
+        NavAction::Forward | NavAction::Backward => return false, // the text view's own Left / Right
         _ => {
             run_viewer_nav(app, action);
-            return TRUE;
+            return true;
         }
     }
 
@@ -220,79 +215,79 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
             if ctrl {
                 bookmarks_add_from_context(app);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_a | gdk::GDK_KEY_A => {
             if ctrl {
                 toggle_bookmarks_view(app);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_u | gdk::GDK_KEY_U => {
             if ctrl {
                 toggle_notes_view(app);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_f => {
             if ctrl {
-                return FALSE;
+                return false;
             }
-            fullscreen_toggle(app);
-            TRUE
+            fullscreen_toggle(&app.window);
+            true
         }
         gdk::GDK_KEY_p | gdk::GDK_KEY_P | gdk::GDK_KEY_space => {
-            if preview_state::name(app).is_some() && preview_state_raw(app) == FALSE {
-                if preview_state_kind(app) == FILE_KIND_VIDEO {
+            if preview_state::name(app).is_some() && !preview_state_raw(app) {
+                if preview_state_kind(app) == FileKind::Video {
                     video_preview_toggle_play(app);
-                    return TRUE;
-                } else if preview_state_kind(app) == FILE_KIND_AUDIO {
+                    return true;
+                } else if preview_state_kind(app) == FileKind::Audio {
                     audio_preview_toggle_play(app);
-                    return TRUE;
+                    return true;
                 }
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_m | gdk::GDK_KEY_M => {
             if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
-                preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+                preview_state_set_raw(app, !preview_state_raw(app));
+                app_emit(app, AppEvent::LayoutChanged);
                 if let Some(path) = preview_state::path(app) {
                     load_file_content(app, &preview_state::name(app).unwrap_or_default(), &path);
                 }
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_e | gdk::GDK_KEY_E => {
             if let (Some(name), Some(path)) = (preview_state::name(app), preview_state::path(app)) {
                 if vfs_file_test(&path, G_FILE_TEST_IS_DIR) || file_kind_is_media(preview_state_kind(app)) {
-                    return FALSE;
+                    return false;
                 }
                 editor_open(app, &name, &path);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_question => {
             if !ctrl {
                 toggle_help_panel(app);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_Escape => {
             if app.help_window.get().is_some_and(|w| w.get_visible()) {
                 toggle_help_panel(app);
-                return TRUE;
+                return true;
             }
-            focus_route::preview_back(app) as Gboolean
+            focus_route::preview_back(app)
         }
-        _ => FALSE,
+        _ => false,
     }
 }
 
@@ -303,7 +298,7 @@ thread_local! {
 }
 
 /// Longest wait for the explorer's frame (window hidden: none comes)
-const SELECTION_FRAME_WAIT_MS: c_uint = 50;
+const SELECTION_FRAME_WAIT_MS: u32 = 50;
 
 /// Show the selected row with the current page left in front
 fn reload_selected_row(app: App) {
@@ -312,7 +307,7 @@ fn reload_selected_row(app: App) {
     RELOADING_SELECTION.with(|r| r.set(false));
 }
 
-/// Re-render the file currently shown in the preview (APP_EVENT_PREVIEW_STALE)
+/// Re-render the file currently shown in the preview (AppEvent::PreviewStale)
 pub fn viewer_reload_preview(app: App) {
     let Some(path) = preview_state::path(app) else {
         // A folder: its overview again (git counts, theme); other rows
@@ -463,7 +458,7 @@ pub fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
 /// The explorer got the focus back: the preview follows its row again if
 /// the editor had taken it
 pub fn viewer_explorer_focused(app: App) {
-    if preview_state_from_editor(app) == FALSE {
+    if !preview_state_from_editor(app) {
         return;
     }
     pending_selection_clear();
@@ -475,18 +470,18 @@ pub fn viewer_explorer_focused(app: App) {
 /// tab back in front of any page of its notebook (editor tab, Disk Usage,
 /// System Monitor, Git...); a refresh (reloading_selection, blocked handler,
 /// reveal_row_quietly) leaves the current page alone
-fn bring_preview_forward(app: App) {
+fn bring_preview_forward(notebook: &Slot<gtk4::Notebook>) {
     if RELOADING_SELECTION.with(|r| r.get()) {
         return;
     }
-    if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+    if let Some(nb) = notebook.get() {
         nb.set_current_page(Some(0));
     }
 }
 
 /// Bring the Preview page in front (unless the selected row is re-rendered)
 pub fn viewer_show_preview_page(app: App) {
-    bring_preview_forward(app);
+    bring_preview_forward(&app.notebook);
 }
 
 /// Cancel the preview's work in progress
@@ -510,7 +505,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
     preview_media_leave_players(app);
     cancel_preview(app);
     if let Some(buffer) = app.buffer.get() {
-        let view = text_view_of(app);
+        let view = app.preview_view();
         match summary {
             Summary::Lines(lines) => {
                 viewer_language(Some(&buffer), None, None);
@@ -526,7 +521,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
                 view_monospace(&view, true); // summary columns are space-aligned
                                              // A canvas: the page as the Canvas tab draws it; else the
                                              // text summary with its pictures
-                if canvas && canvas_preview_show(app, Some(full)) == FALSE {
+                if canvas && !canvas_preview_show(&app.preview_stack, Some(full)) {
                     render_canvas_summary(&buffer, &view, text, Some(full));
                 } else {
                     buffer.set_text(&String::from_utf8_lossy(text));
@@ -537,7 +532,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
     }
     preview_state::set_file(app, None, None);
     watch_file(app, None);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::StatusChanged);
 }
 
 /// This computer: its system, name, user and home folder
@@ -556,13 +551,13 @@ fn local_machine_lines(app: App) -> PreviewSummaryLines {
 /// The summary of a row without file content (games, remote machine,
 /// notebook, bookmark folder, notes trash...), None for other rows
 fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], canvas: bool) -> Option<Summary> {
-    if matches!(type_, "game" | "game_folder") || app.sidebar_view.get() == SIDEBAR_VIEW_GAMES {
+    if matches!(type_, "game" | "game_folder") || app.sidebar_view.get() == SidebarView::Games {
         return Some(Summary::Text(games_preview_summary(row).as_bytes().to_vec()));
     }
     let lines = match type_ {
         "remote" | "remote_hint" => preview_summary_remote_lines(machine_copy(app, full).as_ref()),
         "container" => machine_containers_selected(app).as_ref().and_then(|(c, engine, machine)| {
-            preview_summary_container_info_lines(Some(engine.to_bytes()), machine.as_deref(), Some(c))
+            preview_summary_container_info_lines(Some(engine.as_bytes()), machine.as_deref(), Some(c))
         }),
         "container_hint" => return Some(Summary::Text([name, b"\n"].concat())),
         "wsl_distro" => preview_summary_wsl_lines(machine_wsl_find(full).as_ref()),
@@ -587,7 +582,7 @@ fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], ca
 /// Preview the selected row now
 fn show_selected_row(app: App) {
     let Some(selected) = tree_nav_selected_row(app) else { return };
-    bring_preview_forward(app);
+    bring_preview_forward(&app.notebook);
     let path = selected.path_bytes();
     if !preview_state::is_path(app, &path) {
         text_chunks_stop(app); // another entry: no more chunks of the previous file
@@ -602,7 +597,7 @@ fn show_selected_row(app: App) {
     // their extracted copy (extracted in the background on first selection)
     let full = if archive_tree_is_entry(&selected) {
         let Some(cached) = archive_tree_resolve(app, &selected) else {
-            app_emit(app, APP_EVENT_STATUS_CHANGED);
+            app_emit(app, AppEvent::StatusChanged);
             return;
         };
         cached
@@ -624,15 +619,15 @@ fn show_selected_row(app: App) {
             | "local_machine"
             | "disk"
     );
-    let canvas = note_type_from_filename(&full) == NOTE_TYPE_CANVAS;
+    let canvas = note_type_from_filename(&full) == NoteType::Canvas;
     let mut summary = row_summary(app, &selected, type_, &name, &full, canvas);
     // A bookmark's target is never read here (a slow mount would freeze the
     // window): its kind comes from bookmark_icon_check(), which selects the
     // row again once known
     let bookmark = type_ == "bookmark";
-    let bm_kind = if bookmark { path_kind_lookup(&full) } else { PATH_KIND_UNKNOWN };
+    let bm_kind = if bookmark { path_kind_lookup(&full) } else { PathKind::Unknown };
     let has_lines = matches!(summary, Some(Summary::Lines(_))); // a saved search
-    if bookmark && bm_kind == PATH_KIND_UNKNOWN && !has_lines && !bookmark_target_is_uri(&full) {
+    if bookmark && bm_kind == PathKind::Unknown && !has_lines && !bookmark_target_is_uri(&full) {
         summary = Some(Summary::Text(printf_strs(&tr("%s\n%s\n\n(waiting for the file system…)\n"), &[&name, &full])));
     }
     if no_content || summary.is_some() {
@@ -641,11 +636,11 @@ fn show_selected_row(app: App) {
     }
 
     // Placeholders, URL bookmarks and bookmarks to missing locations have no preview
-    if matches!(type_, "-" | "buffer_create") || (bookmark && bm_kind != PATH_KIND_DIR && bm_kind != PATH_KIND_FILE) {
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+    if matches!(type_, "-" | "buffer_create") || (bookmark && bm_kind != PathKind::Dir && bm_kind != PathKind::File) {
+        app_emit(app, AppEvent::StatusChanged);
         return;
     }
-    if type_ == "dir" || (bookmark && bm_kind == PATH_KIND_DIR) {
+    if type_ == "dir" || (bookmark && bm_kind == PathKind::Dir) {
         preview_media_leave_players(app);
         dir_preview_show(app, &name, &full);
         preview_state::set_file(app, None, None);
@@ -667,17 +662,17 @@ fn show_selected_row(app: App) {
         let kind = preview_state_kind(app);
         if preview_state::is_path(app, &full)
             && !app.file_dirty.get()
-            && (kind == FILE_KIND_VIDEO
-                || kind == FILE_KIND_AUDIO
+            && (kind == FileKind::Video
+                || kind == FileKind::Audio
                 || app.buffer.get().is_some_and(|b| b.char_count() > 0))
         {
             if !app.switching_ws.get() {
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+                app_emit(app, AppEvent::LayoutChanged);
             }
             return;
         }
         if !app.switching_ws.get() && preview_state::name(app).as_ref() != Some(&name) {
-            preview_state_set_raw(app, FALSE);
+            preview_state_set_raw(app, false);
             preview_state_set_zoom(app, 1.0);
         }
         app.file_dirty.set(false);
@@ -687,7 +682,7 @@ fn show_selected_row(app: App) {
     }
 
     if !app.switching_ws.get() {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
     }
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::StatusChanged);
 }

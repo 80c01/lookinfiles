@@ -12,6 +12,7 @@ use crate::support::gui::window;
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::{
@@ -236,8 +237,8 @@ fn view() {
     // No tree or no handler: blocking does nothing
     tree_nav_block_selection_handler(app);
     tree_nav_unblock_selection_handler(app);
-    assert_eq!(explorer_set_view(app, 0), 0);
-    assert!(explorer_set_view(app, 2) != 0);
-    assert_eq!(app.sidebar_view.get(), 2);
-    assert_eq!(explorer_set_view(app, 2), 0);
+    assert!(!explorer_set_view(app, SidebarView::Files));
+    assert!(explorer_set_view(app, SidebarView::Notes));
+    assert_eq!(app.sidebar_view.get(), SidebarView::Notes);
+    assert!(!explorer_set_view(app, SidebarView::Notes));
 }

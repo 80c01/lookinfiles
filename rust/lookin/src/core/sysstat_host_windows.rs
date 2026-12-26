@@ -14,7 +14,7 @@ use std::ptr::null_mut;
 use std::sync::Mutex;
 
 type Handle = *mut c_void;
-type Bool = c_int;
+type Bool = i32;
 
 const MAX_PHYSICAL_DRIVES: u32 = 32;
 const SECTOR_BYTES: u64 = 512;
@@ -247,7 +247,7 @@ extern "system" {
         returned: *mut u32,
         overlapped: *mut c_void,
     ) -> Bool;
-    fn CloseHandle(handle: Handle) -> c_int;
+    fn CloseHandle(handle: Handle) -> i32;
     fn GetLogicalDriveStringsW(len: u32, buffer: *mut u16) -> u32;
     fn GetDriveTypeW(root: *const u16) -> u32;
     fn GetDiskFreeSpaceExW(root: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> Bool;
@@ -311,9 +311,9 @@ unsafe fn wide_to_utf8(s: *const u16) -> *mut c_char {
     glib::strdup(text.as_bytes())
 }
 
-/// A string of GLib (g_free()) as a CString
-unsafe fn take_cstring(p: *mut c_char) -> CString {
-    glib::cstring(&glib::take(p).unwrap_or_default())
+/// A string of GLib (g_free()) as text
+unsafe fn take_text(p: *mut c_char) -> String {
+    glib::lossy(&glib::take(p).unwrap_or_default())
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -435,7 +435,7 @@ unsafe fn read_net() -> Vec<SysNetDev> {
             continue;
         }
         out.push(SysNetDev {
-            name: glib::cstring(row.interface_index.to_string().as_bytes()),
+            name: row.interface_index.to_string(),
             rx_bytes: row.in_octets,
             tx_bytes: row.out_octets,
         });
@@ -472,7 +472,7 @@ unsafe fn read_disks() -> Vec<SysDiskDev> {
         {
             let (query, idle) = (perf.query_time as u64, perf.idle_time as u64);
             out.push(SysDiskDev {
-                name: glib::cstring(format!("PhysicalDrive{n}").as_bytes()),
+                name: format!("PhysicalDrive{n}"),
                 read_sectors: perf.bytes_read as u64 / SECTOR_BYTES,
                 write_sectors: perf.bytes_written as u64 / SECTOR_BYTES,
                 io_ms: if query > idle { (query - idle) / TICKS_PER_MS } else { 0 },
@@ -522,11 +522,15 @@ unsafe fn read_mounts() -> Vec<SysMount> {
             fs.as_mut_ptr(),
             fs.len() as u32,
         );
-        let mount_point = take_cstring(wide_to_utf8(d));
+        let mount_point = glib::cstring(take_text(wide_to_utf8(d)).as_bytes());
         out.push(SysMount {
-            device: if label[0] != 0 { take_cstring(wide_to_utf8(label.as_ptr())) } else { mount_point.clone() },
+            device: if label[0] != 0 {
+                take_text(wide_to_utf8(label.as_ptr()))
+            } else {
+                glib::lossy(mount_point.to_bytes())
+            },
             mount_point,
-            fs_type: take_cstring(wide_to_utf8(fs.as_ptr())),
+            fs_type: take_text(wide_to_utf8(fs.as_ptr())),
             total,
             avail,
             used: if total > free_bytes { total - free_bytes } else { 0 },
@@ -617,8 +621,8 @@ unsafe fn read_procs() -> Vec<SysProc> {
     while more {
         if pe.process_id != 0 {
             let mut p = SysProc::default();
-            p.pid = pe.process_id as c_int;
-            p.name = take_cstring(wide_to_utf8(pe.exe_file.as_ptr()));
+            p.pid = pe.process_id as i32;
+            p.name = take_text(wide_to_utf8(pe.exe_file.as_ptr()));
             p.state = b'?' as c_char;
             p.threads = pe.threads;
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pe.process_id);
@@ -633,10 +637,10 @@ unsafe fn read_procs() -> Vec<SysProc> {
                 if K32GetProcessMemoryInfo(h, &mut pmc, pmc.cb) != 0 {
                     p.rss_pages = pmc.working_set_size as u64 / page;
                 }
-                p.user = take_cstring(process_user(h));
+                p.user = take_text(process_user(h));
                 CloseHandle(h);
             } else {
-                p.user = CString::default();
+                p.user = String::default();
             }
             out.push(p);
         }
@@ -650,7 +654,7 @@ pub fn available() -> bool {
     true
 }
 
-pub fn sample(flags: c_int) -> SysSample {
+pub fn sample(flags: i32) -> SysSample {
     let mut s = SysSample { time_us: gtk4::glib::monotonic_time(), ..Default::default() };
     // SAFETY: the Win32 readers, into our sample
     unsafe {
@@ -664,14 +668,14 @@ pub fn sample(flags: c_int) -> SysSample {
         }
         if flags & PROCS != 0 {
             let procs = read_procs();
-            s.tasks_total = procs.len() as c_uint;
+            s.tasks_total = procs.len() as u32;
             s.procs = Some(procs);
         }
     }
     s
 }
 
-pub fn cpu() -> Option<(SysCpuTimes, c_uint)> {
+pub fn cpu() -> Option<(SysCpuTimes, u32)> {
     cpu_all().map(|t| (t, cpu_count()))
 }
 
@@ -685,9 +689,9 @@ pub fn load(load: &mut [c_double; 3]) -> bool {
     false
 }
 
-pub fn os() -> CString {
+pub fn os() -> String {
     // SAFETY: the version of Windows into our structure
-    unsafe { take_cstring(os_c()) }
+    unsafe { take_text(os_c()) }
 }
 
 unsafe fn os_c() -> *mut c_char {

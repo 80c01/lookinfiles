@@ -2,9 +2,9 @@
 //! unreadable folders, expand all).
 
 use crate::support::Suite;
+use lookin::core::view_modes::SortMode;
 use lookin::explorer::dir_scan::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -23,12 +23,6 @@ pub const SUITE: Suite = Suite {
     ],
     ..Suite::BASE
 };
-
-// DirScanSort (explorer/dir_scan.rs)
-const DIR_SCAN_SORT_NAME: c_int = 0;
-const DIR_SCAN_SORT_DATE: c_int = 1;
-const DIR_SCAN_SORT_SIZE: c_int = 2;
-const DIR_SCAN_SORT_EXT: c_int = 3;
 
 fn fixture_dir() -> String {
     crate::support::tmp_dir("dir-scan-XXXXXX").to_str().unwrap().to_owned()
@@ -53,7 +47,7 @@ fn remove_tree(path: &str) {
 fn read(
     dir: &str,
     hidden: bool,
-    sort: c_int,
+    sort: SortMode,
     expanded: Option<&PathSet>,
     cancel: Option<&gio::Cancellable>,
 ) -> DirScanNode {
@@ -61,7 +55,7 @@ fn read(
 }
 
 fn name_at(node: &DirScanNode, i: usize) -> Option<&str> {
-    node.entries[i].name.to_str().ok()
+    std::str::from_utf8(&node.entries[i].name).ok()
 }
 
 fn sorted_folders_first() {
@@ -72,7 +66,7 @@ fn sorted_folders_first() {
     put(&dir, "adir", None);
     put(&dir, ".hidden", Some("h"));
 
-    let node = read(&dir, false, DIR_SCAN_SORT_NAME, None, None);
+    let node = read(&dir, false, SortMode::Name, None, None);
     assert!(!node.unreadable);
     assert_eq!(node.entries.len(), 4);
     assert_eq!(name_at(&node, 0), Some("adir"));
@@ -85,7 +79,7 @@ fn sorted_folders_first() {
     assert_eq!(node.children.len(), 4);
     assert!(node.children[0].is_none()); // not expanded
 
-    let node = read(&dir, true, DIR_SCAN_SORT_SIZE, None, None);
+    let node = read(&dir, true, SortMode::Size, None, None);
     assert_eq!(node.entries.len(), 5);
     assert_eq!(name_at(&node, 2), Some("a.md")); // largest file first, after the folders
     assert_eq!(name_at(&node, 3), Some("b.txt"));
@@ -97,7 +91,7 @@ fn entry(name: &std::ffi::CStr, is_dir: bool, mtime: i64, size: i64) -> DirScanE
     DirScanEntry::new(name.to_bytes(), is_dir, mtime, size)
 }
 
-fn compare(a: &DirScanEntry, b: &DirScanEntry, sort: c_int) -> c_int {
+fn compare(a: &DirScanEntry, b: &DirScanEntry, sort: SortMode) -> i32 {
     dir_scan_compare(a, b, sort)
 }
 
@@ -105,11 +99,11 @@ fn compare_modes() {
     let a = entry(c"a.zip", false, 10, 5);
     let b = entry(c"b.c", false, 20, 1);
     let d = entry(c"z", true, 0, 0);
-    assert!(compare(&a, &b, DIR_SCAN_SORT_NAME) < 0);
-    assert!(compare(&a, &b, DIR_SCAN_SORT_DATE) > 0); // newest first
-    assert!(compare(&a, &b, DIR_SCAN_SORT_SIZE) < 0); // largest first
-    assert!(compare(&a, &b, DIR_SCAN_SORT_EXT) > 0); // "c" before "zip"
-    assert!(compare(&d, &a, DIR_SCAN_SORT_SIZE) < 0); // folders first
+    assert!(compare(&a, &b, SortMode::Name) < 0);
+    assert!(compare(&a, &b, SortMode::Date) > 0); // newest first
+    assert!(compare(&a, &b, SortMode::Size) < 0); // largest first
+    assert!(compare(&a, &b, SortMode::Ext) > 0); // "c" before "zip"
+    assert!(compare(&d, &a, SortMode::Size) < 0); // folders first
 }
 
 /// A listing sorted by extension: the keys made once give the order of
@@ -121,8 +115,8 @@ fn sort_keys() {
     put(&dir, "c.c", Some("x"));
     put(&dir, "A.c", Some("x"));
     let odd = format!("{dir}/./");
-    let node = read(&odd, false, DIR_SCAN_SORT_EXT, None, None);
-    assert_eq!(node.dirname.to_str().ok(), Some(dir.as_str())); // canonical
+    let node = read(&odd, false, SortMode::Ext, None, None);
+    assert_eq!(std::str::from_utf8(&node.dirname).ok(), Some(dir.as_str())); // canonical
     assert_eq!(node.entries.len(), 4);
     assert_eq!(name_at(&node, 0), Some("A.c"));
     assert_eq!(name_at(&node, 1), Some("c.c"));
@@ -134,7 +128,7 @@ fn sort_keys() {
         assert!(x.name_key.is_some());
         let x = DirScanEntry { name_key: None, ext_key: None, ..x.clone() };
         let y = DirScanEntry { name_key: None, ext_key: None, ..y.clone() };
-        assert!(compare(&x, &y, DIR_SCAN_SORT_EXT) < 0);
+        assert!(compare(&x, &y, SortMode::Ext) < 0);
     }
     remove_tree(&dir);
 }
@@ -155,7 +149,7 @@ fn read_async() {
     dir_scan_read_async(
         dir.as_bytes(),
         false,
-        DIR_SCAN_SORT_NAME,
+        SortMode::Name,
         Some(expanded),
         Box::new(move |n| *into.borrow_mut() = n),
     );
@@ -178,7 +172,7 @@ fn expanded_and_unreadable() {
     put(&dir, "top.txt", Some("t"));
 
     let expanded = path_set(&[join(&dir, "open"), join(&dir, "open/inner")]);
-    let node = read(&dir, false, DIR_SCAN_SORT_NAME, Some(&expanded), None);
+    let node = read(&dir, false, SortMode::Name, Some(&expanded), None);
     assert_eq!(name_at(&node, 0), Some("closed"));
     assert_eq!(name_at(&node, 1), Some("open"));
     assert!(node.child(0).is_none());
@@ -188,7 +182,7 @@ fn expanded_and_unreadable() {
     assert_eq!(name_at(inner, 0), Some("deep.txt"));
 
     let missing = join(&dir, "missing");
-    let node = read(&missing, false, DIR_SCAN_SORT_NAME, None, None);
+    let node = read(&missing, false, SortMode::Name, None, None);
     assert!(node.unreadable);
     assert!(node.entries.is_empty());
 
@@ -200,19 +194,19 @@ fn add_self() {
     put(&dir, "adir", None);
     put(&dir, "a.txt", Some("a"));
 
-    let mut node = read(&dir, true, DIR_SCAN_SORT_NAME, None, None);
+    let mut node = read(&dir, true, SortMode::Name, None, None);
     dir_scan_add_self(&mut node);
     dir_scan_add_self(&mut node); // once only
     assert_eq!(node.entries.len(), 3);
     assert_eq!(node.children.len(), 3);
-    assert!(dir_scan_is_self(node.entries[0].name.to_bytes()));
+    assert!(dir_scan_is_self(&node.entries[0].name));
     assert!(node.entries[0].is_dir);
     assert!(node.children[0].is_none());
     assert_eq!(name_at(&node, 1), Some("adir"));
     assert_eq!(name_at(&node, 2), Some("a.txt"));
 
     let missing = join(&dir, "missing");
-    let mut node = read(&missing, true, DIR_SCAN_SORT_NAME, None, None);
+    let mut node = read(&missing, true, SortMode::Name, None, None);
     dir_scan_add_self(&mut node);
     assert!(node.entries.is_empty());
 
@@ -224,7 +218,7 @@ fn cancelled() {
     put(&dir, "a.txt", Some("a"));
     let cancel = gio::Cancellable::new();
     gio::prelude::CancellableExt::cancel(&cancel);
-    let node = read(&dir, false, DIR_SCAN_SORT_NAME, None, Some(&cancel));
+    let node = read(&dir, false, SortMode::Name, None, Some(&cancel));
     assert_eq!(node.entries.len(), 0);
     remove_tree(&dir);
 }

@@ -6,7 +6,6 @@
 use ::glib::subclass::prelude::*;
 use gio::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::{c_uint, CStr};
 use std::rc::Rc;
 
 /// A text of a row, None for "". A folder of 100 000 files has as many
@@ -63,9 +62,9 @@ mod imp {
         pub(super) texts: RefCell<Texts>,
         pub(super) loaded: Cell<bool>,
         pub(super) is_root: Cell<bool>,
-        pub(super) bm_id: Cell<c_uint>,
+        pub(super) bm_id: Cell<u32>,
         /// The last known position among the parent's children
-        pub(super) index_hint: Cell<c_uint>,
+        pub(super) index_hint: Cell<u32>,
         pub(super) parent: RefCell<Option<Owner>>,
         pub(super) children: OnceCell<Children>,
     }
@@ -105,7 +104,7 @@ mod imp {
 }
 
 /// g_return_val_if_fail(): false after the critical warning
-fn check(ok: bool, function: &CStr, expression: &CStr) -> bool {
+fn check(ok: bool, function: &str, expression: &str) -> bool {
     if !ok {
         crate::glib::return_if_fail_warning(function, expression);
     }
@@ -174,7 +173,7 @@ impl RowObj {
     pub fn loaded(&self) -> bool {
         self.imp().loaded.get()
     }
-    pub fn bm_id(&self) -> c_uint {
+    pub fn bm_id(&self) -> u32 {
         self.imp().bm_id.get()
     }
     pub fn is_root(&self) -> bool {
@@ -233,15 +232,15 @@ impl RowObj {
     pub fn set_loaded(&self, loaded: bool) {
         self.imp().loaded.set(loaded);
     }
-    pub fn set_bm_id(&self, id: c_uint) {
+    pub fn set_bm_id(&self, id: u32) {
         self.imp().bm_id.set(id);
     }
 
-    pub fn n_children(&self) -> c_uint {
+    pub fn n_children(&self) -> u32 {
         self.store().map_or(0, |s| s.n_items())
     }
     /// The child at `i` (None past the end)
-    pub fn child(&self, i: c_uint) -> Option<RowObj> {
+    pub fn child(&self, i: u32) -> Option<RowObj> {
         let child = self.store()?.item(i).and_downcast::<RowObj>()?;
         child.imp().index_hint.set(i); // a loop over the children keeps the hints true
         Some(child)
@@ -266,7 +265,7 @@ impl RowObj {
         self.imp().parent.replace(None);
     }
     /// Its position among its parent's children
-    pub fn index(&self) -> Option<c_uint> {
+    pub fn index(&self) -> Option<u32> {
         let parent = self.parent_or_root()?;
         let store = parent.store()?;
         // The last known position first (a lookup), the linear search only
@@ -279,7 +278,7 @@ impl RowObj {
         self.imp().index_hint.set(position);
         Some(position)
     }
-    pub fn depth(&self) -> c_uint {
+    pub fn depth(&self) -> u32 {
         let mut depth = 0;
         let mut row = Some(self.clone());
         while let Some(r) = row.filter(|r| !r.is_root()) {
@@ -308,7 +307,7 @@ impl RowObj {
         label: impl AsRef<[u8]>,
         path: impl AsRef<[u8]>,
     ) -> Option<RowObj> {
-        self.insert(c_uint::MAX, false, type_, name, label, path)
+        self.insert(u32::MAX, false, type_, name, label, path)
     }
     /// A new last child that can have children
     pub fn append_container(
@@ -318,12 +317,12 @@ impl RowObj {
         label: impl AsRef<[u8]>,
         path: impl AsRef<[u8]>,
     ) -> Option<RowObj> {
-        self.insert(c_uint::MAX, true, type_, name, label, path)
+        self.insert(u32::MAX, true, type_, name, label, path)
     }
     /// A new child at `position` (clamped)
     pub fn insert(
         &self,
-        position: c_uint,
+        position: u32,
         container: bool,
         type_: &'static str,
         name: impl AsRef<[u8]>,
@@ -366,27 +365,27 @@ impl RowObj {
     }
     /// Insert rows made by new_child() at `position` (clamped: c_uint::MAX
     /// appends), in one model change
-    pub fn insert_rows(&self, position: c_uint, rows: &[RowObj]) {
+    pub fn insert_rows(&self, position: u32, rows: &[RowObj]) {
         if rows.is_empty() {
             return;
         }
-        const F: &CStr = c"explorer_row_insert_rows";
+        const F: &str = "explorer_row_insert_rows";
         let Some(children) = self.imp().children.get() else {
-            check(false, F, c"parent->children != NULL");
+            check(false, F, "parent->children != NULL");
             return;
         };
         let ours = |r: &RowObj| r.imp().parent.borrow().as_ref().is_some_and(|p| Rc::ptr_eq(p, &children.owner));
-        if !check(rows.iter().all(ours), F, c"((ExplorerRow*)g_ptr_array_index(rows, i))->parent == parent") {
+        if !check(rows.iter().all(ours), F, "((ExplorerRow*)g_ptr_array_index(rows, i))->parent == parent") {
             return;
         }
         let at = position.min(children.store.n_items());
         for (i, r) in rows.iter().enumerate() {
-            r.imp().index_hint.set(at + i as c_uint);
+            r.imp().index_hint.set(at + i as u32);
         }
         children.store.splice(at, 0, rows);
     }
     /// Remove the child at `position`
-    pub fn remove_at(&self, position: c_uint) {
+    pub fn remove_at(&self, position: u32) {
         if let (Some(store), Some(child)) = (self.store(), self.child(position)) {
             child.detach();
             store.remove(position);

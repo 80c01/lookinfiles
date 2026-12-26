@@ -2,10 +2,11 @@
 //! temporary folder with libgit2 (no git program); libgit2 looks for the
 //! system, XDG and global files there only.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::{tmp_dir, Suite};
 use git2::ConfigLevel;
+use lookin::git::git_repo_info::SettingLevel;
 use lookin::git::git_repo_info::*;
-use std::ffi::{c_int, CString};
 
 pub const SUITE: Suite = Suite {
     name: "git_repo_info",
@@ -13,10 +14,6 @@ pub const SUITE: Suite = Suite {
     cases: &[("mask_url", mask_url), ("secret_keys", secret_keys), ("read", read)],
     ..Suite::BASE
 };
-
-// GitConfigLevel (git_repo_info.rs)
-const GIT_CONFIG_GLOBAL: c_int = 1;
-const GIT_CONFIG_REPOSITORY: c_int = 2;
 
 fn mask(url: Option<&str>) -> String {
     String::from_utf8(git_mask_url(url.unwrap_or_default().as_bytes())).unwrap()
@@ -67,11 +64,11 @@ fn commit(repo: &git2::Repository) -> git2::Oid {
 /// The levels whose files libgit2 looks for in its search path
 const SEARCHED: [ConfigLevel; 3] = [ConfigLevel::System, ConfigLevel::XDG, ConfigLevel::Global];
 
-fn text<'a>(p: impl Into<Option<&'a CString>>) -> Option<&'a str> {
-    p.into().map(|p| p.to_str().unwrap())
+fn text<'a, T: AsUtf8 + 'a>(p: impl Into<Option<&'a T>>) -> Option<&'a str> {
+    p.into().and_then(AsUtf8::as_utf8)
 }
 
-fn item<'a>(info: &'a GitRepoInfo, key: &str, level: c_int) -> Option<&'a GitConfigItem> {
+fn item<'a>(info: &'a GitRepoInfo, key: &str, level: SettingLevel) -> Option<&'a GitConfigItem> {
     info.config.iter().find(|it| text(&it.key) == Some(key) && it.level == level)
 }
 
@@ -124,23 +121,23 @@ fn read() {
         let info = &infop.unwrap();
         // Identity: the name from the global file, the email from the repository's
         assert_eq!(text(info.user_name.as_ref()), Some("Global Name"));
-        assert_eq!(info.user_name_level, GIT_CONFIG_GLOBAL);
+        assert_eq!(info.user_name_level, SettingLevel::Global);
         assert_eq!(text(info.user_email.as_ref()), Some("me@work.org"));
-        assert_eq!(info.user_email_level, GIT_CONFIG_REPOSITORY);
+        assert_eq!(info.user_email_level, SettingLevel::Repository);
         assert!(info.signs);
         assert!(info.signing_key.is_none());
 
         // Config: the global email overridden, the token hidden
-        let it = item(info, "user.email", GIT_CONFIG_GLOBAL);
+        let it = item(info, "user.email", SettingLevel::Global);
         assert!(it.is_some());
         assert!(it.unwrap().overridden);
-        let it = item(info, "user.email", GIT_CONFIG_REPOSITORY).unwrap();
+        let it = item(info, "user.email", SettingLevel::Repository).unwrap();
         assert!(!it.overridden);
-        let it = item(info, "user.name", GIT_CONFIG_GLOBAL).unwrap();
+        let it = item(info, "user.name", SettingLevel::Global).unwrap();
         assert!(!it.overridden);
-        let it = item(info, "github.token", GIT_CONFIG_GLOBAL).unwrap();
+        let it = item(info, "github.token", SettingLevel::Global).unwrap();
         assert_eq!(text(&it.value), Some("•••"));
-        let it = item(info, "remote.origin.url", GIT_CONFIG_REPOSITORY).unwrap();
+        let it = item(info, "remote.origin.url", SettingLevel::Repository).unwrap();
         assert_eq!(text(&it.value), Some("https://me:•••@host/x.git"));
         // By level: the global entries before the repository's
         let config = &info.config;

@@ -6,13 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{
-    CANVAS_BLOCK_SHAPE, CANVAS_FILL_NONE, CANVAS_FILL_SKETCH, CANVAS_FILL_SOLID, CANVAS_SHAPE_RECT,
-};
-use crate::canvas::canvas_geometry::{
-    CANVAS_ALIGN_BOTTOM, CANVAS_ALIGN_CENTER_H, CANVAS_ALIGN_LEFT, CANVAS_ALIGN_MIDDLE_V, CANVAS_ALIGN_RIGHT,
-    CANVAS_ALIGN_TOP, CANVAS_DISTRIBUTE_H, CANVAS_DISTRIBUTE_V,
-};
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::ShapeFill;
+use crate::canvas::canvas_doc::ShapeKind;
+use crate::canvas::canvas_geometry::AlignTo;
 use crate::canvas::canvas_rough_draw::{canvas_rough_draw_shape, RoughShape};
 use crate::gettext::{ctr, nc, tr, N_};
 use crate::gtk_glue::adopt;
@@ -23,76 +20,72 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 
-const PREVIEW_W: c_int = 30;
-const PREVIEW_H: c_int = 22;
+const PREVIEW_W: i32 = 30;
+const PREVIEW_H: i32 = 22;
 
 /// Stroke colours: palette roles
-const COLORS: [(&str, &CStr); 7] = [
-    ("fg", N_(c"Default")),
-    ("fg_subtle", N_(c"Grey")),
-    ("accent", N_(c"Accent")),
-    ("error", N_(c"Red")),
-    ("success", N_(c"Green")),
-    ("warning", N_(c"Yellow")),
-    ("icon_purple", N_(c"Purple")),
+const COLORS: [(&str, &str); 7] = [
+    ("fg", N_("Default")),
+    ("fg_subtle", N_("Grey")),
+    ("accent", N_("Accent")),
+    ("error", N_("Red")),
+    ("success", N_("Green")),
+    ("warning", N_("Yellow")),
+    ("icon_purple", N_("Purple")),
 ];
 
-const FILLS: [(c_int, &CStr); 3] = [
-    (CANVAS_FILL_NONE, N_(c"No Fill")),
-    (CANVAS_FILL_SKETCH, N_(c"Hatched Fill")),
-    (CANVAS_FILL_SOLID, N_(c"Solid Fill")),
-];
+const FILLS: [(ShapeFill, &str); 3] =
+    [(ShapeFill::None, N_("No Fill")), (ShapeFill::Sketch, N_("Hatched Fill")), (ShapeFill::Solid, N_("Solid Fill"))];
 
-const WIDTHS: [(c_int, &CStr); 3] =
-    [(1, nc("stroke width", c"Thin")), (2, nc("stroke width", c"Bold")), (4, nc("stroke width", c"Extra Bold"))];
+const WIDTHS: [(i32, &str); 3] =
+    [(1, nc("stroke width", "Thin")), (2, nc("stroke width", "Bold")), (4, nc("stroke width", "Extra Bold"))];
 
 /// Align and distribute buttons: icon (lookin-<icon>), tooltip
-const ALIGNS: [(c_int, &CStr, &CStr); 6] = [
-    (CANVAS_ALIGN_LEFT, c"canvas-align-left", N_(c"Align Left")),
-    (CANVAS_ALIGN_CENTER_H, c"canvas-align-center-h", N_(c"Align Centers")),
-    (CANVAS_ALIGN_RIGHT, c"canvas-align-right", N_(c"Align Right")),
-    (CANVAS_ALIGN_TOP, c"canvas-align-top", N_(c"Align Top")),
-    (CANVAS_ALIGN_MIDDLE_V, c"canvas-align-middle-v", N_(c"Align Middles")),
-    (CANVAS_ALIGN_BOTTOM, c"canvas-align-bottom", N_(c"Align Bottom")),
+const ALIGNS: [(AlignTo, &str, &str); 6] = [
+    (AlignTo::Left, "canvas-align-left", N_("Align Left")),
+    (AlignTo::CenterH, "canvas-align-center-h", N_("Align Centers")),
+    (AlignTo::Right, "canvas-align-right", N_("Align Right")),
+    (AlignTo::Top, "canvas-align-top", N_("Align Top")),
+    (AlignTo::MiddleV, "canvas-align-middle-v", N_("Align Middles")),
+    (AlignTo::Bottom, "canvas-align-bottom", N_("Align Bottom")),
 ];
 
-const DISTRIBUTES: [(c_int, &CStr, &CStr); 2] = [
-    (CANVAS_DISTRIBUTE_H, c"canvas-distribute-h", N_(c"Distribute Horizontally")),
-    (CANVAS_DISTRIBUTE_V, c"canvas-distribute-v", N_(c"Distribute Vertically")),
+const DISTRIBUTES: [(AlignTo, &str, &str); 2] = [
+    (AlignTo::DistributeH, "canvas-distribute-h", N_("Distribute Horizontally")),
+    (AlignTo::DistributeV, "canvas-distribute-v", N_("Distribute Vertically")),
 ];
 
 /// Drawing order buttons: 2 front, 1 forward, -1 backward, -2 back
-const ORDERS: [(c_int, &CStr, &CStr); 4] = [
-    (2, c"canvas-bring-front", N_(c"Bring to Front (Ctrl+Shift+])")),
-    (1, c"canvas-bring-forward", N_(c"Bring Forward (Ctrl+])")),
-    (-1, c"canvas-send-backward", N_(c"Send Backward (Ctrl+[)")),
-    (-2, c"canvas-send-back", N_(c"Send to Back (Ctrl+Shift+[)")),
+const ORDERS: [(i32, &str, &str); 4] = [
+    (2, "canvas-bring-front", N_("Bring to Front (Ctrl+Shift+])")),
+    (1, "canvas-bring-forward", N_("Bring Forward (Ctrl+])")),
+    (-1, "canvas-send-backward", N_("Send Backward (Ctrl+[)")),
+    (-2, "canvas-send-back", N_("Send to Back (Ctrl+Shift+[)")),
 ];
 
 /// The style of the shapes drawn next, or of a shape
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CanvasShapeStyle {
     pub stroke_color: &'static str, // palette role name
-    pub fill: c_int,
-    pub stroke_width: c_int,
+    pub fill: ShapeFill,
+    pub stroke_width: i32,
     pub rough: bool,
 }
 
 impl Default for CanvasShapeStyle {
     /// The default shape style
     fn default() -> Self {
-        CanvasShapeStyle { stroke_color: "fg", fill: CANVAS_FILL_NONE, stroke_width: 2, rough: true }
+        CanvasShapeStyle { stroke_color: "fg", fill: ShapeFill::None, stroke_width: 2, rough: true }
     }
 }
 
 /// What the panel's choices and buttons call
 pub struct CanvasPropsCallbacks {
     pub on_shape_style: Box<dyn Fn(&CanvasShapeStyle)>,
-    pub on_align: Box<dyn Fn(c_int)>,
-    pub on_order: Box<dyn Fn(c_int)>,
+    pub on_align: Box<dyn Fn(AlignTo)>,
+    pub on_order: Box<dyn Fn(i32)>,
     pub on_lock: Box<dyn Fn()>,
     pub on_group: Box<dyn Fn(bool)>,
     pub on_crop: Box<dyn Fn()>,
@@ -115,8 +108,8 @@ impl Default for CanvasPropsCallbacks {
 /// What the selection section shows
 #[derive(Clone, Copy, Default, Debug)]
 pub struct CanvasPropsSelection {
-    pub selected: c_uint,
-    pub movable: c_uint,
+    pub selected: u32,
+    pub movable: u32,
     pub locked: bool,
     pub groupable: bool,
     pub grouped: bool,
@@ -160,11 +153,11 @@ fn ensure_css() {
     for (n, _) in COLORS {
         css.push_str(&format!(".canvas-c-{n} {{ background-color: @{n}; }}"));
     }
-    theme_add_css_str(&CString::new(css).unwrap_or_default());
+    theme_add_css_str(&css);
 }
 
-fn gettext(msgid: &CStr) -> String {
-    tr(&msgid.to_string_lossy()).to_string_lossy().into_owned()
+fn gettext(msgid: &str) -> String {
+    tr(msgid)
 }
 
 /// The stroke colour name of the panel matching name, or "fg": colours of
@@ -181,8 +174,8 @@ pub fn canvas_props_color_name(name: &str) -> &'static str {
 
 #[derive(Clone, Copy)]
 enum Preview {
-    Fill(c_int),
-    Width(c_int),
+    Fill(ShapeFill),
+    Width(i32),
     Style(bool),
 }
 
@@ -191,7 +184,7 @@ fn preview_new(kind: Preview) -> gtk::Widget {
     area.set_size_request(PREVIEW_W, PREVIEW_H);
     area.set_draw_func(move |_, cr, width, height| {
         if let Preview::Width(w) = kind {
-            let (r, g, b) = palette_rgb(PAL_FG as c_int);
+            let (r, g, b) = palette_rgb(PAL_FG as i32);
             cr.set_source_rgb(r, g, b);
             cr.set_line_width(w as f64);
             cr.set_line_cap(gtk::cairo::LineCap::Round);
@@ -201,11 +194,11 @@ fn preview_new(kind: Preview) -> gtk::Widget {
             return;
         }
         let b = RoughShape {
-            kind: CANVAS_BLOCK_SHAPE,
-            shape_type: CANVAS_SHAPE_RECT,
+            kind: BlockKind::Shape,
+            shape_type: ShapeKind::Rect,
             stroke_color: b"fg",
             stroke_width: 1,
-            fill_style: if let Preview::Fill(f) = kind { f } else { CANVAS_FILL_NONE },
+            fill_style: if let Preview::Fill(f) = kind { f } else { ShapeFill::None },
             rough: matches!(kind, Preview::Style(true)),
             points: &[],
         };
@@ -258,7 +251,7 @@ fn swatch_new(color: &str) -> gtk::Widget {
     dot.upcast()
 }
 
-fn section_title(text: &CStr) -> gtk::Label {
+fn section_title(text: &str) -> gtk::Label {
     let l = gtk::Label::new(Some(&gettext(text)));
     l.add_css_class("canvas-props-title");
     l.set_xalign(0.0);
@@ -283,7 +276,7 @@ fn choices(box_: &gtk::Box, items: impl Iterator<Item = (gtk::Widget, String)>) 
 }
 
 /// Icon button (lookin-<icon>)
-fn action_button(icon: &CStr, tip: &CStr) -> gtk::Button {
+fn action_button(icon: &str, tip: &str) -> gtk::Button {
     let b = gtk::Button::new();
     b.set_child(Some(&icon_image(icon)));
     b.add_css_class("canvas-prop");
@@ -312,35 +305,30 @@ impl CanvasProps {
 
         // Shape section
         let shape_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        shape_box.append(&section_title(N_(c"Stroke")));
+        shape_box.append(&section_title(N_("Stroke")));
         let colors = choices(&shape_box, COLORS.iter().map(|(name, tip)| (swatch_new(name), gettext(tip))));
         let fill_row = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        fill_row.append(&section_title(N_(c"Fill")));
+        fill_row.append(&section_title(N_("Fill")));
         let fills = choices(&fill_row, FILLS.iter().map(|(f, tip)| (preview_new(Preview::Fill(*f)), gettext(tip))));
         shape_box.append(&fill_row);
-        shape_box.append(&section_title(N_(c"Stroke Width")));
+        shape_box.append(&section_title(N_("Stroke Width")));
         let widths = choices(
             &shape_box,
-            WIDTHS.iter().map(|(w, tip)| {
-                (
-                    preview_new(Preview::Width(*w)),
-                    ctr("stroke width", &tip.to_string_lossy()).to_string_lossy().into_owned(),
-                )
-            }),
+            WIDTHS.iter().map(|(w, tip)| (preview_new(Preview::Width(*w)), ctr("stroke width", tip))),
         );
-        shape_box.append(&section_title(N_(c"Style")));
+        shape_box.append(&section_title(N_("Style")));
         let styles = choices(
             &shape_box,
             [(preview_new(Preview::Style(true)), tr("Hand-Drawn")), (preview_new(Preview::Style(false)), tr("Clean"))]
                 .into_iter()
-                .map(|(w, t)| (w, t.to_string_lossy().into_owned())),
+                .map(|(w, t)| (w, t.to_string())),
         );
         bx.append(&shape_box);
 
         // Selection section: align, layers, lock, group, crop
         let selection_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let align_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        align_box.append(&section_title(N_(c"Align")));
+        align_box.append(&section_title(N_("Align")));
         let mut aligns = Vec::new();
         // Horizontal ones, then vertical ones
         for chunk in ALIGNS.chunks(3) {
@@ -352,7 +340,7 @@ impl CanvasProps {
             }
             align_box.append(&row);
         }
-        align_box.append(&section_title(N_(c"Distribute")));
+        align_box.append(&section_title(N_("Distribute")));
         let row = row_new();
         let mut distributes = Vec::new();
         for (op, icon, tip) in DISTRIBUTES {
@@ -365,7 +353,7 @@ impl CanvasProps {
         align_box.set_visible(false);
         selection_box.append(&align_box);
 
-        selection_box.append(&section_title(N_(c"Layers")));
+        selection_box.append(&section_title(N_("Layers")));
         let row = row_new();
         let mut orders = Vec::new();
         for (where_, icon, tip) in ORDERS {
@@ -375,12 +363,12 @@ impl CanvasProps {
         }
         selection_box.append(&row);
 
-        selection_box.append(&section_title(N_(c"Actions")));
+        selection_box.append(&section_title(N_("Actions")));
         let row = row_new();
-        let lock = action_button(c"canvas-lock", N_(c"Lock (Ctrl+Shift+K)"));
-        let group = action_button(c"canvas-group", N_(c"Group (Ctrl+G)"));
-        let ungroup = action_button(c"canvas-ungroup", N_(c"Ungroup (Ctrl+Shift+G)"));
-        let crop = action_button(c"canvas-crop", N_(c"Crop Picture"));
+        let lock = action_button("canvas-lock", N_("Lock (Ctrl+Shift+K)"));
+        let group = action_button("canvas-group", N_("Group (Ctrl+G)"));
+        let ungroup = action_button("canvas-ungroup", N_("Ungroup (Ctrl+Shift+G)"));
+        let crop = action_button("canvas-crop", N_("Crop Picture"));
         for b in [&lock, &group, &ungroup, &crop] {
             row.append(b);
         }
@@ -522,9 +510,9 @@ impl CanvasProps {
                 d.set_sensitive(sel.movable >= 3);
             }
             st.align_box.set_visible(sel.movable >= 2);
-            st.lock.set_child(Some(&icon_image(if sel.locked { c"canvas-unlock" } else { c"canvas-lock" })));
+            st.lock.set_child(Some(&icon_image(if sel.locked { "canvas-unlock" } else { "canvas-lock" })));
             let tip = if sel.locked { tr("Unlock (Ctrl+Shift+K)") } else { tr("Lock (Ctrl+Shift+K)") };
-            st.lock.set_tooltip_text(Some(&tip.to_string_lossy()));
+            st.lock.set_tooltip_text(Some(tip.as_str()));
             st.group.set_visible(sel.groupable);
             st.ungroup.set_visible(sel.grouped);
             st.crop.set_visible(sel.picture);

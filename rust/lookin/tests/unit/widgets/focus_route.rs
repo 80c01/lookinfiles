@@ -13,12 +13,16 @@ use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
+use lookin::core::nav_keys::NavAction;
+use lookin::core::nav_keys::NavPrefix;
+use lookin::core::view_modes::EditorMode;
+use lookin::widgets::focus_route::FocusArea;
 use lookin::widgets::focus_route::{self, *};
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "focus_route",
@@ -37,9 +41,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // NavAction, NavPrefix (nav_keys.rs)
-const NAV_DOWN: c_int = 3;
-use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_NONE, NAV_TAB_CLOSE, NAV_TAB_NEXT};
-const NAV_PREFIX_G: c_int = 1;
 
 struct World {
     app: App,
@@ -94,9 +95,9 @@ fn new_list(n: usize) -> (gtk4::ListView, gtk4::SingleSelection) {
 fn world() -> World {
     EMITTED.with(|e| e.iter().for_each(|c| c.set(0)));
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-    app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next));
+    app_events_subscribe(app, AppEvent::FocusPrevPanel, Some(on_prev));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
 
     let (explorer, _) = new_list(5);
@@ -104,10 +105,10 @@ fn world() -> World {
     row.append(&explorer);
 
     let preview_nb = gtk4::Notebook::new();
-    app.notebook.set(Some(preview_nb.upcast_ref()));
+    app.notebook.set(Some(&preview_nb));
     let preview = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let text_view = gtk4::TextView::new();
-    app.text_view.set(Some(text_view.upcast_ref()));
+    app.text_view.set(Some(&text_view));
     mark_nav(&text_view);
     preview.append(&text_view);
     preview_nb.append_page(&preview, None::<&Widget>);
@@ -142,7 +143,7 @@ fn world() -> World {
         container.append(&view);
         editor_nb.append_page(&container, None::<&Widget>);
         t.container.set(Some(container.upcast_ref()));
-        t.view.set(Some(view.upcast_ref()));
+        t.view.set(Some(&view));
         crate::support::editor::list_push(&app.editors, t);
     }
     row.append(&editor_nb);
@@ -176,7 +177,7 @@ fn tab(w: &World, i: usize) -> Tab {
 }
 
 fn view(w: &World, i: usize) -> Widget {
-    w.tabs[i].view.get().unwrap()
+    w.tabs[i].view.widget().unwrap()
 }
 
 fn container(w: &World, i: usize) -> Widget {
@@ -184,7 +185,7 @@ fn container(w: &World, i: usize) -> Widget {
 }
 
 fn text_view(w: &World) -> Widget {
-    w.app.text_view.get().unwrap()
+    w.app.text_view.widget().unwrap()
 }
 
 fn focus_in(w: &World, wid: &impl AsRef<Widget>) -> bool {
@@ -197,17 +198,17 @@ fn get() {
     }
     let w = world();
     w.explorer.grab_focus();
-    assert_eq!(focus_route::get(w.app).area, FOCUS_AREA_EXPLORER);
+    assert_eq!(focus_route::get(w.app).area, FocusArea::Explorer);
 
     text_view(&w).grab_focus();
     let info = focus_route::get(w.app);
-    assert_eq!(info.area, FOCUS_AREA_PREVIEW);
+    assert_eq!(info.area, FocusArea::Preview);
     assert!(info.nav_keys);
     assert!(info.notebook.as_ref() == Some(&w.preview_nb));
 
     view(&w, 1).grab_focus();
     let info = focus_route::get(w.app);
-    assert_eq!(info.area, FOCUS_AREA_EDITOR);
+    assert_eq!(info.area, FocusArea::Editor);
     assert!(crate::support::editor::is_tab(&info.tab, &tab(&w, 1)));
     assert!(info.page.as_ref() == Some(&container(&w, 1)));
     assert!(!info.nav_keys);
@@ -217,12 +218,12 @@ fn get() {
     // A terminal page: none of the areas, its mark dropped
     w.term.grab_focus();
     let info = focus_route::get(w.app);
-    assert_eq!(info.area, FOCUS_AREA_NONE);
+    assert_eq!(info.area, FocusArea::None);
     assert!(!info.nav_keys);
     world_free(w);
 }
 
-fn step(w: &World, nb: &gtk4::Notebook, step: c_int, focus: bool) -> bool {
+fn step(w: &World, nb: &gtk4::Notebook, step: i32, focus: bool) -> bool {
     focus_route::step_tab(w.app, nb, step, focus)
 }
 
@@ -303,17 +304,17 @@ fn return_case() {
 
     // Held (calls nest): the preview focused is not recorded; the pane
     // before the tab is then still the explorer
-    hold_history(w.app, true);
-    hold_history(w.app, true);
-    hold_history(w.app, false);
+    hold_history(&w.app.window, true);
+    hold_history(&w.app.window, true);
+    hold_history(&w.app.window, false);
     text_view(&w).grab_focus();
     spin(10);
-    hold_history(w.app, false);
-    hold_history(w.app, false); // never below 0:
-    hold_history(w.app, true); // held again
+    hold_history(&w.app.window, false);
+    hold_history(&w.app.window, false); // never below 0:
+    hold_history(&w.app.window, true); // held again
     w.term.grab_focus(); // not recorded
     spin(10);
-    hold_history(w.app, false);
+    hold_history(&w.app.window, false);
     view(&w, 1).grab_focus();
     spin(10);
     let t2 = return_target(&w, 1);
@@ -360,20 +361,20 @@ fn panel_action() {
         return;
     }
     let w = world();
-    focus_route::panel_action(w.app, None, NAV_PANEL_NEXT);
-    focus_route::panel_action(w.app, None, NAV_PANEL_PREV);
-    focus_route::panel_action(w.app, None, NAV_TAB_CLOSE);
-    focus_route::panel_action(w.app, None, NAV_DOWN);
+    focus_route::panel_action(w.app, None, NavAction::PanelNext);
+    focus_route::panel_action(w.app, None, NavAction::PanelPrev);
+    focus_route::panel_action(w.app, None, NavAction::TabClose);
+    focus_route::panel_action(w.app, None, NavAction::Down);
     assert_eq!(emitted(0), 1);
     assert_eq!(emitted(1), 1);
     assert_eq!(emitted(2), 1);
     set_current(&w.editor_nb, 0);
-    focus_route::panel_action(w.app, Some(&view(&w, 0)), NAV_TAB_NEXT);
+    focus_route::panel_action(w.app, Some(&view(&w, 0)), NavAction::TabNext);
     assert_eq!(current(&w.editor_nb), 1);
     world_free(w);
 }
 
-fn selected(w: &World) -> c_uint {
+fn selected(w: &World) -> u32 {
     w.sel.selected()
 }
 
@@ -384,7 +385,7 @@ fn list_keys() {
     let w = world();
     set_current(&w.preview_nb, 1);
     spin(30);
-    w.app.default_editor_mode.set(0); // Notepad
+    w.app.default_editor_mode.set(EditorMode::Notepad); // Notepad
     assert!(capture_key(&w.list, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(&w), 0); // none: the first
     capture_key(&w.list, gdk::GDK_KEY_Down, 0);
@@ -398,7 +399,7 @@ fn list_keys() {
     assert_eq!(selected(&w), 0);
     // Page Down: the rows shown less one
     let adj = w.list.vadjustment().unwrap();
-    let rows = (adj.page_size() * 100.0 / adj.upper()) as c_uint;
+    let rows = (adj.page_size() * 100.0 / adj.upper()) as u32;
     capture_key(&w.list, gdk::GDK_KEY_Page_Down, 0);
     assert_eq!(selected(&w), if rows > 1 { rows - 1 } else { 1 });
     // Enter is the list's
@@ -425,7 +426,7 @@ fn list_keys() {
     world_free(w);
 }
 
-fn nav_prefix(w: &World) -> c_int {
+fn nav_prefix(w: &World) -> NavPrefix {
     w.app.nav_prefix.get()
 }
 
@@ -436,19 +437,19 @@ fn vim_prefix() {
     let w = world();
     set_current(&w.preview_nb, 1);
     spin(30);
-    w.app.default_editor_mode.set(1); // Vim
+    w.app.default_editor_mode.set(EditorMode::Vim); // Vim
     w.list.grab_focus();
     spin(10);
     capture_key(&w.list, gdk::GDK_KEY_G, gdk::GDK_SHIFT_MASK);
     assert_eq!(selected(&w), 99);
     assert!(capture_key(&w.list, gdk::GDK_KEY_g, 0));
-    assert_eq!(nav_prefix(&w), NAV_PREFIX_G);
+    assert_eq!(nav_prefix(&w), NavPrefix::G);
     capture_key(&w.list, gdk::GDK_KEY_g, 0);
     assert_eq!(selected(&w), 0);
-    assert_eq!(nav_prefix(&w), NAV_PREFIX_NONE);
+    assert_eq!(nav_prefix(&w), NavPrefix::None);
     // The focus moving drops a prefix
     capture_key(&w.list, gdk::GDK_KEY_g, 0);
     w.explorer.grab_focus();
-    assert_eq!(nav_prefix(&w), NAV_PREFIX_NONE);
+    assert_eq!(nav_prefix(&w), NavPrefix::None);
     world_free(w);
 }

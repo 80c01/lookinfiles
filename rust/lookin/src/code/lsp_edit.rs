@@ -2,13 +2,13 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_symbol::code_is_word_char;
+use crate::code::code_symbol::CodeLang;
 use crate::code::lsp_protocol::{lsp_column_to_byte, LspTextEdit};
 use crate::glib;
 use std::collections::HashSet;
-use std::ffi::{c_int, c_uint};
 
 /// The byte offset of an LSP position
-fn resolve_pos(text: &[u8], starts: &[usize], line: c_int, col: c_int, utf8: bool) -> usize {
+fn resolve_pos(text: &[u8], starts: &[usize], line: i32, col: i32, utf8: bool) -> usize {
     if line < 0 {
         return 0;
     }
@@ -69,7 +69,7 @@ pub fn lsp_edit_apply(text: &[u8], edits: &[LspTextEdit], utf8_positions: bool) 
 /// The identifiers of text matching prefix (up to a NUL): those starting
 /// with it, then those starting with it in any case, then those holding it;
 /// at most limit
-pub fn lsp_edit_buffer_identifiers(text: &[u8], lang: c_int, prefix: &[u8], limit: c_uint) -> Vec<Vec<u8>> {
+pub fn lsp_edit_buffer_identifiers(text: &[u8], lang: CodeLang, prefix: &[u8], limit: u32) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let len = text.len();
     if len == 0 || limit == 0 {
@@ -81,7 +81,7 @@ pub fn lsp_edit_buffer_identifiers(text: &[u8], lang: c_int, prefix: &[u8], limi
     let word_char = |b: u8| code_is_word_char(lang, b as u32);
     let mut seen: HashSet<&[u8]> = HashSet::new();
     // (rank, word): 0 exact-case prefix, 1 any-case prefix, 2 substring
-    let mut hits: Vec<(c_int, &[u8])> = Vec::new();
+    let mut hits: Vec<(i32, &[u8])> = Vec::new();
     let mut i = 0;
     while i < len {
         let b = t[i];

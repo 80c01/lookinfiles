@@ -4,67 +4,62 @@
 #![forbid(unsafe_code)]
 
 use std::f64::consts::PI;
-use std::ffi::{c_int, c_uint};
 
-pub const CANVAS_DEFAULT_GRID: c_int = 16;
+pub const CANVAS_DEFAULT_GRID: i32 = 16;
 
-/// CanvasAlignOp
-pub const CANVAS_ALIGN_LEFT: c_int = 0;
-pub const CANVAS_ALIGN_CENTER_H: c_int = 1;
-pub const CANVAS_ALIGN_RIGHT: c_int = 2;
-pub const CANVAS_ALIGN_TOP: c_int = 3;
-pub const CANVAS_ALIGN_MIDDLE_V: c_int = 4;
-pub const CANVAS_ALIGN_BOTTOM: c_int = 5;
-pub const CANVAS_DISTRIBUTE_H: c_int = 6;
-pub const CANVAS_DISTRIBUTE_V: c_int = 7;
+/// How the selected blocks are aligned or spread
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AlignTo {
+    Left,
+    CenterH,
+    Right,
+    Top,
+    MiddleV,
+    Bottom,
+    DistributeH,
+    DistributeV,
+}
 
-pub const CANVAS_LINE_PAD: c_int = 16;
+pub const CANVAS_LINE_PAD: i32 = 16;
 
 /// Distance from a point or segment middle of a selected line that grabs it
-pub const CANVAS_LINE_HANDLE: c_int = 8;
+pub const CANVAS_LINE_HANDLE: i32 = 8;
 
 /// Segments shorter than this have no middle handle
-pub const CANVAS_LINE_MID_MIN: c_int = 4 * CANVAS_LINE_HANDLE;
+pub const CANVAS_LINE_MID_MIN: i32 = 4 * CANVAS_LINE_HANDLE;
 
-/// CanvasOutline
-pub const CANVAS_OUTLINE_RECT: c_int = 0;
-pub const CANVAS_OUTLINE_ELLIPSE: c_int = 1;
-pub const CANVAS_OUTLINE_DIAMOND: c_int = 2;
+/// The outline a line stops at
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OutlineShape {
+    Rect,
+    Ellipse,
+    Diamond,
+}
 
-const SNAP_THRESHOLD: c_int = 6;
-const CURVE_SAMPLES: c_int = 24; // per segment, for bounds and distances
+const SNAP_THRESHOLD: i32 = 6;
+const CURVE_SAMPLES: i32 = 24; // per segment, for bounds and distances
 
 // CanvasAlignOp
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER_H: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_TOP: c_int = 3;
-const ALIGN_MIDDLE_V: c_int = 4;
-const ALIGN_BOTTOM: c_int = 5;
-const DISTRIBUTE_H: c_int = 6;
-const DISTRIBUTE_V: c_int = 7;
 
 // CanvasOutline
-const OUTLINE_ELLIPSE: c_int = 1;
-const OUTLINE_DIAMOND: c_int = 2;
 
 /// CanvasRect
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct CanvasRect {
-    pub x: c_int,
-    pub y: c_int,
-    pub w: c_int,
-    pub h: c_int,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
 /// The guides a snapped box shows: the edge or centre each axis snapped to
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CanvasGuides {
     pub active_x: bool,
-    pub guide_x: c_int,
+    pub guide_x: i32,
     pub active_y: bool,
-    pub guide_y: c_int,
+    pub guide_y: i32,
 }
 
 /// MIN() and MAX() of GLib (not f64::min: NaN and -0 as in C)
@@ -85,11 +80,11 @@ fn mx(a: f64, b: f64) -> f64 {
 }
 
 /// (gint)lround(v)
-fn lround(v: f64) -> c_int {
-    v.round() as i64 as c_int
+fn lround(v: f64) -> i32 {
+    v.round() as i64 as i32
 }
 
-pub fn canvas_snap_coord(val: c_int, grid: c_int) -> c_int {
+pub fn canvas_snap_coord(val: i32, grid: i32) -> i32 {
     if grid <= 1 {
         return val;
     }
@@ -99,13 +94,13 @@ pub fn canvas_snap_coord(val: c_int, grid: c_int) -> c_int {
 
 /// The best snap of one axis: (distance, position, guide)
 struct Snap {
-    best: c_int,
-    pos: c_int,
-    guide: c_int,
+    best: i32,
+    pos: i32,
+    guide: i32,
 }
 
 impl Snap {
-    fn offer(&mut self, d: c_int, pos: c_int, guide: c_int) {
+    fn offer(&mut self, d: i32, pos: i32, guide: i32) {
         let d = d.wrapping_abs();
         if d < self.best {
             *self = Snap { best: d, pos, guide };
@@ -113,9 +108,9 @@ impl Snap {
     }
 
     /// Snap the edges at v (size len) against an edge at o (size olen)
-    fn edges(&mut self, v: c_int, len: c_int, o: c_int, olen: c_int) {
-        let w = c_int::wrapping_add;
-        let s = c_int::wrapping_sub;
+    fn edges(&mut self, v: i32, len: i32, o: i32, olen: i32) {
+        let w = i32::wrapping_add;
+        let s = i32::wrapping_sub;
         self.offer(s(v, o), o, o);
         self.offer(s(v, w(o, olen)), w(o, olen), w(o, olen));
         let oc = w(o, olen / 2);
@@ -129,13 +124,13 @@ impl Snap {
 /// the grid when snap_grid; the guides to show
 #[allow(clippy::too_many_arguments)]
 pub fn canvas_snap_box(
-    x: &mut c_int,
-    y: &mut c_int,
-    w: c_int,
-    h: c_int,
+    x: &mut i32,
+    y: &mut i32,
+    w: i32,
+    h: i32,
     others: &[CanvasRect],
     snap_grid: bool,
-    grid: c_int,
+    grid: i32,
 ) -> CanvasGuides {
     let mut guides = CanvasGuides::default();
     let mut sx = Snap { best: SNAP_THRESHOLD + 1, pos: *x, guide: 0 };
@@ -164,16 +159,16 @@ pub fn canvas_snap_box(
 
 /// Spread the rects between the leftmost and rightmost edges (vertical: top
 /// and bottom) with equal gaps, keeping their order (ties: input order)
-fn distribute(rects: &mut [CanvasRect], vertical: bool, start: c_int, end: c_int) {
+fn distribute(rects: &mut [CanvasRect], vertical: bool, start: i32, end: i32) {
     let mut order: Vec<usize> = (0..rects.len()).collect();
     order.sort_by_key(|&i| if vertical { rects[i].y } else { rects[i].x });
-    let total = rects.iter().fold(0, |t: c_int, r| t.wrapping_add(if vertical { r.h } else { r.w }));
+    let total = rects.iter().fold(0, |t: i32, r| t.wrapping_add(if vertical { r.h } else { r.w }));
     let free = end.wrapping_sub(start).wrapping_sub(total);
-    let last = (rects.len() - 1) as c_int as i64;
-    let mut used: c_int = 0;
+    let last = (rects.len() - 1) as i32 as i64;
+    let mut used: i32 = 0;
     for (k, &i) in order.iter().enumerate() {
         let r = &mut rects[i];
-        let pos = start.wrapping_add(used).wrapping_add((free as i64 * k as i64 / last) as c_int);
+        let pos = start.wrapping_add(used).wrapping_add((free as i64 * k as i64 / last) as i32);
         if vertical {
             r.y = pos;
             used = used.wrapping_add(r.h);
@@ -184,7 +179,7 @@ fn distribute(rects: &mut [CanvasRect], vertical: bool, start: c_int, end: c_int
     }
 }
 
-fn align(rects: &mut [CanvasRect], op: c_int) {
+fn align(rects: &mut [CanvasRect], op: AlignTo) {
     if rects.len() < 2 {
         return;
     }
@@ -197,31 +192,30 @@ fn align(rects: &mut [CanvasRect], op: c_int) {
         max_b = max_b.max(r.y.wrapping_add(r.h));
     }
     match op {
-        ALIGN_LEFT => rects.iter_mut().for_each(|r| r.x = min_x),
-        ALIGN_CENTER_H => {
+        AlignTo::Left => rects.iter_mut().for_each(|r| r.x = min_x),
+        AlignTo::CenterH => {
             let center = min_x.wrapping_add(max_r) / 2;
             rects.iter_mut().for_each(|r| r.x = center.wrapping_sub(r.w / 2));
         }
-        ALIGN_RIGHT => rects.iter_mut().for_each(|r| r.x = max_r.wrapping_sub(r.w)),
-        ALIGN_TOP => rects.iter_mut().for_each(|r| r.y = min_y),
-        ALIGN_MIDDLE_V => {
+        AlignTo::Right => rects.iter_mut().for_each(|r| r.x = max_r.wrapping_sub(r.w)),
+        AlignTo::Top => rects.iter_mut().for_each(|r| r.y = min_y),
+        AlignTo::MiddleV => {
             let middle = min_y.wrapping_add(max_b) / 2;
             rects.iter_mut().for_each(|r| r.y = middle.wrapping_sub(r.h / 2));
         }
-        ALIGN_BOTTOM => rects.iter_mut().for_each(|r| r.y = max_b.wrapping_sub(r.h)),
-        DISTRIBUTE_H => distribute(rects, false, min_x, max_r),
-        DISTRIBUTE_V => distribute(rects, true, min_y, max_b),
-        _ => {}
+        AlignTo::Bottom => rects.iter_mut().for_each(|r| r.y = max_b.wrapping_sub(r.h)),
+        AlignTo::DistributeH => distribute(rects, false, min_x, max_r),
+        AlignTo::DistributeV => distribute(rects, true, min_y, max_b),
     }
 }
 
 /// Align (or distribute) the rects by op (CanvasAlignOp)
-pub fn canvas_align_boxes(rects: &mut [CanvasRect], op: c_int) {
+pub fn canvas_align_boxes(rects: &mut [CanvasRect], op: AlignTo) {
     align(rects, op);
 }
 
 /// Align the rects by op, those of a group (groups[i] > 0) moved as one box
-pub fn canvas_align_grouped(rects: &mut [CanvasRect], groups: &[c_int], op: c_int) {
+pub fn canvas_align_grouped(rects: &mut [CanvasRect], groups: &[i32], op: AlignTo) {
     let count = rects.len().min(groups.len());
     if count < 2 {
         return;
@@ -333,13 +327,8 @@ pub fn canvas_rotated_bounds(b: &CanvasRect, angle: f64) -> CanvasRect {
         y1 = mx(y1, y);
     }
     // Rounding errors (1e-12) do not grow the box by a pixel
-    let (x, y) = ((x0 + 1e-6).floor() as c_int, (y0 + 1e-6).floor() as c_int);
-    CanvasRect {
-        x,
-        y,
-        w: ((x1 - 1e-6).ceil() as c_int).wrapping_sub(x),
-        h: ((y1 - 1e-6).ceil() as c_int).wrapping_sub(y),
-    }
+    let (x, y) = ((x0 + 1e-6).floor() as i32, (y0 + 1e-6).floor() as i32);
+    CanvasRect { x, y, w: ((x1 - 1e-6).ceil() as i32).wrapping_sub(x), h: ((y1 - 1e-6).ceil() as i32).wrapping_sub(y) }
 }
 
 pub fn canvas_handle_angle(cx: f64, cy: f64, x: f64, y: f64, snap: bool) -> f64 {
@@ -361,11 +350,11 @@ pub fn canvas_handle_angle(cx: f64, cy: f64, x: f64, y: f64, snap: bool) -> f64 
 pub fn canvas_resize_box(
     b: &CanvasRect,
     angle: f64,
-    sx: c_int,
-    sy: c_int,
+    sx: i32,
+    sy: i32,
     dx: f64,
     dy: f64,
-    min: c_int,
+    min: i32,
     keep: bool,
 ) -> CanvasRect {
     let (sx, sy) = (sx.clamp(-1, 1), sy.clamp(-1, 1));
@@ -402,7 +391,7 @@ pub fn canvas_map_coord(v: f64, from: f64, from_len: f64, to: f64, to_len: f64) 
 
 /// Where the line from the centre of b to (tx, ty) leaves its outline
 /// (CanvasOutline), gap further; None when (tx, ty) is the centre
-pub fn canvas_edge_point(outline: c_int, b: &CanvasRect, tx: f64, ty: f64, gap: f64) -> Option<(f64, f64)> {
+pub fn canvas_edge_point(outline: OutlineShape, b: &CanvasRect, tx: f64, ty: f64, gap: f64) -> Option<(f64, f64)> {
     let (hw, hh) = (mx(b.w as f64 / 2.0, 1.0), mx(b.h as f64 / 2.0, 1.0));
     let (cx, cy) = (b.x as f64 + b.w as f64 / 2.0, b.y as f64 + b.h as f64 / 2.0);
     let (dx, dy) = (tx - cx, ty - cy);
@@ -412,8 +401,8 @@ pub fn canvas_edge_point(outline: c_int, b: &CanvasRect, tx: f64, ty: f64, gap: 
     }
     // t: the part of (dx, dy) from the centre to the outline
     let t = match outline {
-        OUTLINE_ELLIPSE => 1.0 / ((dx / hw) * (dx / hw) + (dy / hh) * (dy / hh)).sqrt(),
-        OUTLINE_DIAMOND => 1.0 / (dx.abs() / hw + dy.abs() / hh),
+        OutlineShape::Ellipse => 1.0 / ((dx / hw) * (dx / hw) + (dy / hh) * (dy / hh)).sqrt(),
+        OutlineShape::Diamond => 1.0 / (dx.abs() / hw + dy.abs() / hh),
         _ => {
             let tx_ = if dx.abs() > 1e-9 { hw / dx.abs() } else { f64::MAX };
             let ty_ = if dy.abs() > 1e-9 { hh / dy.abs() } else { f64::MAX };
@@ -424,22 +413,22 @@ pub fn canvas_edge_point(outline: c_int, b: &CanvasRect, tx: f64, ty: f64, gap: 
 }
 
 /// Points of xy (x0, y0, x1, y1...)
-fn n_points(xy: &[f64]) -> c_uint {
-    (xy.len() / 2) as c_uint
+fn n_points(xy: &[f64]) -> u32 {
+    (xy.len() / 2) as u32
 }
 
 /// Point i of xy, i clamped to the n points
-fn curve_pt(xy: &[f64], n: c_uint, i: c_int) -> (f64, f64) {
-    let last = n as c_int - 1;
+fn curve_pt(xy: &[f64], n: u32, i: i32) -> (f64, f64) {
+    let last = n as i32 - 1;
     let i = if i > last { last } else { i.max(0) } as usize;
     (xy[2 * i], xy[2 * i + 1])
 }
 
 /// The two control points of the curve's segment i (from point i to point
 /// i + 1) through the points xy (at least one), x, y, x, y
-pub fn canvas_curve_controls(xy: &[f64], i: c_uint) -> [f64; 4] {
+pub fn canvas_curve_controls(xy: &[f64], i: u32) -> [f64; 4] {
     let n = n_points(xy);
-    let i = i as c_int;
+    let i = i as i32;
     let (x0, y0) = curve_pt(xy, n, i - 1);
     let (x1, y1) = curve_pt(xy, n, i);
     let (x2, y2) = curve_pt(xy, n, i + 1);
@@ -453,13 +442,13 @@ pub fn canvas_curve_controls(xy: &[f64], i: c_uint) -> [f64; 4] {
 
 /// The point at t (0..1) of segment i of the curve through xy (the last
 /// point past the end); None without points
-pub fn canvas_curve_point(xy: &[f64], i: c_uint, t: f64) -> Option<(f64, f64)> {
+pub fn canvas_curve_point(xy: &[f64], i: u32, t: f64) -> Option<(f64, f64)> {
     let n = n_points(xy);
     if n == 0 {
         return None;
     }
     if n == 1 || i + 1 >= n {
-        return Some(curve_pt(xy, n, i.min(n - 1) as c_int));
+        return Some(curve_pt(xy, n, i.min(n - 1) as i32));
     }
     let c = canvas_curve_controls(xy, i);
     let p = &xy[2 * i as usize..2 * i as usize + 4];
@@ -469,7 +458,7 @@ pub fn canvas_curve_point(xy: &[f64], i: c_uint, t: f64) -> Option<(f64, f64)> {
 }
 
 /// The sampled points of segment i (t = 1/24 .. 1)
-fn samples(xy: &[f64], i: c_uint) -> impl Iterator<Item = (f64, f64)> + '_ {
+fn samples(xy: &[f64], i: u32) -> impl Iterator<Item = (f64, f64)> + '_ {
     (1..=CURVE_SAMPLES).map(move |s| canvas_curve_point(xy, i, s as f64 / CURVE_SAMPLES as f64).unwrap_or((0.0, 0.0)))
 }
 
@@ -526,7 +515,7 @@ pub fn canvas_curve_distance(xy: &[f64], px: f64, py: f64) -> f64 {
 }
 
 /// w x h grown to the ratio of w0 x h0 (each at least min)
-pub fn canvas_keep_ratio(w0: c_int, h0: c_int, min: c_int, w: &mut c_int, h: &mut c_int) {
+pub fn canvas_keep_ratio(w0: i32, h0: i32, min: i32, w: &mut i32, h: &mut i32) {
     if w0 <= 0 || h0 <= 0 {
         return;
     }

@@ -35,7 +35,6 @@ use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_notebooks::{page_is_movable, page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -116,10 +115,10 @@ fn logged() -> String {
     LOG.with_borrow(String::clone)
 }
 
-fn on_message(_tab: &Tab, message: &CStr) {
+fn on_message(_tab: &Tab, message: &str) {
     log_opened();
     log_push("message ");
-    log_rooted(message.to_str().ok());
+    log_rooted(Some(message));
     log_push(";");
 }
 
@@ -225,7 +224,7 @@ fn server() {
     let nb = notebook(w.app);
     assert_eq!(nb.page_num(page), Some(2)); // after Git
     assert_eq!(nb.current_page(), Some(2));
-    assert_eq!(page_layout_key(page), Some(c"references"));
+    assert_eq!(page_layout_key(page), Some("references"));
     assert!(page_is_movable(page));
     assert_eq!(n_rows(page), 6);
     assert_labels(
@@ -302,16 +301,16 @@ fn index() {
     world_free(w);
 }
 
-fn area_describe(path: &CStr) -> Option<AreaFile> {
-    if !path.to_bytes().ends_with(b".h") {
+fn area_describe(path: &[u8]) -> Option<AreaFile> {
+    if !path.ends_with(b".h") {
         return None;
     }
     Some(AreaFile { title: b"Header".to_vec(), detail: b"in notes".to_vec(), icon: b"x.h".to_vec() })
 }
 
-fn area_open(path: &CStr, line: c_int, column: c_int) -> bool {
+fn area_open(path: &[u8], line: i32, column: i32) -> bool {
     log_push("area open ");
-    log_rooted(path.to_str().ok());
+    log_rooted(std::str::from_utf8(path).ok());
     log_push(&format!(" {line}:{column};"));
     true
 }
@@ -322,11 +321,11 @@ fn area() -> SearchArea {
 
 fn reference(name: &str, line: i32, column: i32, length: i32, text: &str) -> CodeReference {
     CodeReference {
-        path: cstr(PathBuf::from(root()).join(name).to_str().unwrap()),
+        path: Vec::from(PathBuf::from(root()).join(name).to_str().unwrap()),
         line,
         column,
         length,
-        text: cstr(text),
+        text: String::from(text),
     }
 }
 
@@ -384,18 +383,18 @@ fn pages() {
     }
     let w = world_new(false);
     let nb = notebook(w.app);
-    let refs = keep(code_refs_open(w.app, 0).unwrap());
-    let search = keep(code_refs_open(w.app, 1).unwrap());
+    let refs = keep(code_refs_open(w.app, false).unwrap());
+    let search = keep(code_refs_open(w.app, true).unwrap());
     assert_eq!(nb.n_pages(), 5);
     assert_eq!(nb.page_num(&refs), Some(2));
     assert_eq!(nb.page_num(&search), Some(3));
     // close_shown: only the current one
     nb.set_current_page(Some(0));
     spin(50);
-    assert_eq!(code_refs_close_shown(w.app), 0);
+    assert!(!code_refs_close_shown(w.app));
     nb.set_current_page(Some(3));
     spin(50);
-    assert_ne!(code_refs_close_shown(w.app), 0);
+    assert!(code_refs_close_shown(w.app));
     assert!(code_refs_search_page(w.app).is_none());
     assert_eq!(nb.n_pages(), 4);
     // Workspaces: set aside, back, dropped
@@ -410,10 +409,10 @@ fn pages() {
     assert_eq!(nb.page_num(&refs), Some(2));
     // The tab label's menu closes it
     log_clear();
-    code_refs_close(w.app, 0);
+    code_refs_close(w.app, false);
     assert!(code_refs_page(w.app).is_none());
     assert_eq!(nb.n_pages(), 3);
-    code_refs_open(w.app, 0);
+    code_refs_open(w.app, false);
     code_refs_workspace_removed(w.app, ws0);
     assert!(code_refs_page(w.app).is_none());
     assert_eq!(nb.n_pages(), 3);

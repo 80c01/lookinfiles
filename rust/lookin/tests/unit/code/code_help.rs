@@ -13,7 +13,7 @@ use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::editor::{buffer, cursor_at, list_set, overlay, popover, popover_shown, text_tab, view};
 use crate::support::gui::{buffer_text, find, window};
-use crate::support::{cstr, fake_lsp, set_contents, tmp_dir, wait_for, Suite};
+use crate::support::{fake_lsp, set_contents, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{TextView, Window};
@@ -21,10 +21,10 @@ use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_st
 use lookin::code::code_help::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::lsp_protocol::LspDiagnostic;
+use lookin::code::lsp_protocol::Severity;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD};
+use lookin::core::view_modes::EditorMode;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -37,7 +37,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
@@ -95,8 +94,8 @@ fn markdown(text: &str) -> String {
     format!("{{\"contents\":{{\"kind\":\"markdown\",\"value\":\"{text}\"}}}}")
 }
 
-fn on_message(_tab: &Tab, message: &CStr) {
-    LOG.with_borrow_mut(|l| l.push_str(&format!("message {};", message.to_str().unwrap())));
+fn on_message(_tab: &Tab, message: &str) {
+    LOG.with_borrow_mut(|l| l.push_str(&format!("message {};", message)));
 }
 
 struct World {
@@ -125,13 +124,13 @@ fn world_new(name: &str, content: &str) -> World {
 }
 
 /// A problem over the whole first line (code_diag, the real one), or none
-fn set_diag(w: &World, severity: c_int, message: Option<&str>) {
+fn set_diag(w: &World, severity: Severity, message: Option<&str>) {
     let path = w.tab.path.get().unwrap();
     let Some(message) = message else {
         code_diag_forget(w.app, &path);
         return;
     };
-    let d = LspDiagnostic { end_column: 40, severity, message: cstr(message), ..Default::default() };
+    let d = LspDiagnostic { end_column: 40, severity, message: String::from(message), ..Default::default() };
     code_diag_store(w.app, &path, Some(&buffer(&w.tab)), vec![d]);
 }
 
@@ -162,11 +161,11 @@ fn wait_index(w: &World) {
 }
 
 fn show(w: &World) {
-    code_help_show(w.app, &w.tab);
+    code_help_show(&w.tab);
 }
 
 fn sig(w: &World) {
-    code_help_signature(w.app, &w.tab);
+    code_help_signature(&w.tab);
 }
 
 fn on_key(w: &World, keyval: i32) {
@@ -228,18 +227,18 @@ fn help() {
     assert!(!shown(&w));
 
     // A problem here comes first
-    set_diag(&w, LSP_SEVERITY_ERROR, Some("bad"));
+    set_diag(&w, Severity::Error, Some("bad"));
     show(&w);
     answer(HOVER, 6, 0, 4, Some(&markdown("Hover")));
     assert_eq!(card(&w), "error: bad\n\n\n \n\n\nHover"); // then the rule
 
     // No identifier: said, or the problem alone
-    set_diag(&w, LSP_SEVERITY_ERROR, None);
+    set_diag(&w, Severity::Error, None);
     log_clear();
     cursor_at(&w.tab, 14); // the space after ","
     show(&w);
     assert_eq!(log(), "message No identifier under the cursor;");
-    set_diag(&w, LSP_SEVERITY_WARNING, Some("here"));
+    set_diag(&w, Severity::Warning, Some("here"));
     show(&w);
     assert!(shown(&w));
     assert_eq!(card(&w), "warning: here");
@@ -277,12 +276,12 @@ fn signature() {
     assert_eq!(card(&w), "int add(int a, int b)  (1 of 2)");
 
     // Emacs: a message, the parameter in brackets
-    w.tab.mode.set(EDITOR_MODE_EMACS);
+    w.tab.mode.set(EditorMode::Emacs);
     log_clear();
     sig(&w);
     answer(SIGNATURE, 1, 2, 18, Some(SIG));
     assert_eq!(log(), "message int add(int a, [int b]);");
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Notepad);
 
     // No server: the index's signature, the argument in bold
     on_key(&w, gdk::GDK_KEY_Escape);

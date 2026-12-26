@@ -1,17 +1,21 @@
 //! preview_summary: summaries of remote machines, notebooks, bookmark
 //! folders and the notes trash, and their column alignment.
 
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::canvas::canvas_doc::{canvas_doc_create, CanvasDoc};
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
+use lookin::core::disk_volumes::VolumeKind;
+use lookin::core::file_types::FileFamily;
 use lookin::core::remote_disks::Disk;
 use lookin::core::wsl_distros::Distro;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::remote_store::RemoteMachine;
+use lookin::preview::preview_summary::SummaryLine;
 use lookin::preview::preview_summary::*;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::SavedDeepSearch;
-use std::ffi::{c_int, c_long};
+use std::ffi::c_long;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -34,11 +38,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // DiskVolumeKind (core/disk_volumes.rs)
-const DISK_VOLUME_FIXED: c_int = 1;
-const DISK_VOLUME_REMOVABLE: c_int = 2;
-/// FILE_FAMILY_CODE (core/file_types.rs)
-const FILE_FAMILY_CODE: c_int = 5;
-use lookin::search::deep_query::DEEP_KIND_FILES;
 
 /// CANVAS_PAGE_FILE (canvas/canvas_doc.rs)
 const CANVAS_PAGE_FILE: &str = "page.xml";
@@ -123,11 +122,11 @@ fn local() {
 
 fn disk() {
     let mut v = DiskVolume {
-        id: c"".into(),
-        name: c"USB KEY".into(),
-        path: Some(c"/media/ann/USB KEY".into()),
-        device: Some(c"/dev/sdb1".into()),
-        kind: DISK_VOLUME_REMOVABLE,
+        id: "".into(),
+        name: "USB KEY".into(),
+        path: Some(b"/media/ann/USB KEY".into()),
+        device: Some("/dev/sdb1".into()),
+        kind: VolumeKind::Removable,
         can_mount: false,
         can_unmount: false,
         can_eject: true,
@@ -156,7 +155,7 @@ fn remote_disk() {
         fstype: b"xfs".to_vec(),
         size: 2000000000,
         avail: 1000000000,
-        kind: DISK_VOLUME_FIXED,
+        kind: VolumeKind::Fixed,
     };
     let s = text(preview_summary_remote_disk(Some(b"box"), Some(&d))).unwrap();
     assert!(s.contains("Disk: data\n"));
@@ -189,13 +188,13 @@ fn wsl() {
 
 fn container() {
     let mut c = Container {
-        id: c"0123456789ab".into(),
-        name: c"web".into(),
-        image: c"nginx:1.27".into(),
-        state: c"running".into(),
-        status: c"Up 3 hours".into(),
-        created: c"2024-05-03 09:00:00".into(),
-        ports: c"0.0.0.0:8080->80/tcp".into(),
+        id: "0123456789ab".into(),
+        name: "web".into(),
+        image: "nginx:1.27".into(),
+        state: "running".into(),
+        status: "Up 3 hours".into(),
+        created: "2024-05-03 09:00:00".into(),
+        ports: "0.0.0.0:8080->80/tcp".into(),
         running: true,
     };
     let s = text(preview_summary_container_info(Some(b"Docker"), Some(b"box"), Some(&c))).unwrap();
@@ -204,7 +203,7 @@ fn container() {
     assert!(s.contains("0.0.0.0:8080->80/tcp"));
     assert!(s.contains("Docker"));
     assert_eq!(column_of(&s, "Image:", "nginx"), column_of(&s, "Status:", "Up 3"));
-    c.ports = c"".into();
+    c.ports = "".into();
     let s = text(preview_summary_container_info(None, None, Some(&c))).unwrap();
     assert!(!s.contains("Ports:"));
     assert!(!s.contains("Machine:"));
@@ -237,8 +236,8 @@ fn str_of(p: Option<&[u8]>) -> Option<&str> {
     p.map(|p| std::str::from_utf8(p).unwrap())
 }
 
-fn cstr_of(p: &Option<std::ffi::CString>) -> Option<&str> {
-    p.as_ref().map(|p| p.to_str().unwrap())
+fn cstr_of(p: &Option<String>) -> Option<&str> {
+    p.as_deref()
 }
 
 /// The typed lines summary_view draws: icons come from the rows
@@ -251,15 +250,15 @@ fn lines() {
     let lines = preview_summary_container_lines(&nb).unwrap();
     let items = &lines;
     let title = &items[0];
-    assert_eq!(title.kind, PREVIEW_SUMMARY_TITLE);
+    assert_eq!(title.kind, SummaryLine::Title);
     assert_eq!(cstr_of(&title.glyph), Some("notebook"));
     let field = &items[1];
-    assert_eq!(field.kind, PREVIEW_SUMMARY_FIELD);
+    assert_eq!(field.kind, SummaryLine::Field);
     assert_eq!(str_of(Some(&field.text)), Some("Notes"));
     assert_eq!(str_of(field.detail.as_deref()), Some("1"));
     let mut seen_item = false;
     for (i, line) in items.iter().enumerate() {
-        if line.kind == PREVIEW_SUMMARY_ITEM {
+        if line.kind == SummaryLine::Item {
             assert_eq!(str_of(Some(&line.text)), Some("plan"));
             assert_eq!(str_of(line.detail.as_deref()), Some("Markdown"));
             assert!(line.glyph.is_none());
@@ -273,7 +272,7 @@ fn lines() {
     // An empty notebook has no Notes heading, only a note
     let empty = add_row(&root, "notebook", "Empty", "/notes/Empty", "");
     for line in preview_summary_container_lines(&empty).unwrap() {
-        assert!(!(line.kind == PREVIEW_SUMMARY_HEADING && str_of(Some(&line.text)) == Some("Notes")));
+        assert!(!(line.kind == SummaryLine::Heading && str_of(Some(&line.text)) == Some("Notes")));
     }
     assert!(preview_summary_container_lines(&n).is_none());
 }
@@ -342,19 +341,19 @@ fn bookmark_folder_and_trash() {
     assert!(s.contains("old idea   from R&D")); // markup decoded
 }
 
-fn dup(s: &str) -> Option<std::ffi::CString> {
-    Some(cstr(s))
+fn dup(s: &str) -> Option<String> {
+    Some(s.to_owned())
 }
 
 fn saved_search() {
     let mut s = SavedDeepSearch::default();
     s.use_current_folder = true;
     s.name = dup("*.c");
-    s.family = FILE_FAMILY_CODE;
+    s.family = Some(FileFamily::Code);
     s.content = dup("TODO");
-    s.content_opts.match_case = 1;
-    s.content_opts.regex = 1;
-    s.kind = DEEP_KIND_FILES;
+    s.content_opts.match_case = true;
+    s.content_opts.regex = true;
+    s.kind = EntryFilter::Files;
     s.min_size = dup("10k");
     s.after = dup("7d");
     s.before = dup("today");

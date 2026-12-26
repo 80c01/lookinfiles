@@ -5,6 +5,7 @@
 
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_contents;
+use crate::editor::editor_defs::CaseChange;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::rectangle_rows;
 use crate::editor::editor_emacs_base::*;
@@ -13,20 +14,17 @@ use crate::editor::editor_emacs_move::{
     before, char_left, char_right, is_close, is_open, line_blank, moved, to_line_end, word_left, word_right,
 };
 use crate::editor::editor_lines::editor_lines_toggle_comment;
-use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_UPPER};
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::text_fill::{fill, follow, is_break, is_item};
-use crate::glib::FALSE;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::cell::Cell;
-use std::ffi::c_int;
 
 /// C-x i reads no larger file
 const INSERT_MAX: u64 = 64 << 20;
 
 /// The column M-q fills to (C-x f)
-struct FillColumn(Cell<c_int>);
+struct FillColumn(Cell<i32>);
 
 impl Default for FillColumn {
     fn default() -> Self {
@@ -82,7 +80,7 @@ fn no_region(tab: &Tab) {
 
 /// C-d: n characters (DEL: negative, before point); a numeric argument kills
 /// them
-pub fn delete_chars(tab: &Tab, n: c_int, kills: bool) {
+pub fn delete_chars(tab: &Tab, n: i32, kills: bool) {
     let Some(b) = writable(tab) else { return };
     let p = point(&b);
     let mut to = p;
@@ -107,7 +105,7 @@ pub fn delete_chars(tab: &Tab, n: c_int, kills: bool) {
 }
 
 /// A character typed n times (C-u 20 -)
-pub fn insert_repeated(tab: &Tab, c: char, n: c_int) {
+pub fn insert_repeated(tab: &Tab, c: char, n: i32) {
     let Some(b) = writable(tab) else { return };
     let text = c.to_string().repeat(n.clamp(0, 100_000) as usize);
     b.begin_user_action();
@@ -117,7 +115,7 @@ pub fn insert_repeated(tab: &Tab, c: char, n: c_int) {
 }
 
 /// C-o: line breaks after point
-pub fn open_line(tab: &Tab, n: c_int) {
+pub fn open_line(tab: &Tab, n: i32) {
     let Some(b) = writable(tab) else { return };
     let at = point(&b).offset();
     insert_repeated(tab, '\n', n);
@@ -132,7 +130,7 @@ fn blanks_before(it: &TextIter) -> TextIter {
 }
 
 /// C-j: n new lines indented as this one, no blanks left where it is cut
-pub fn newline_indent(tab: &Tab, n: c_int) {
+pub fn newline_indent(tab: &Tab, n: i32) {
     let Some(b) = writable(tab) else { return };
     b.begin_user_action();
     for _ in 0..n.max(0) {
@@ -161,7 +159,7 @@ fn swap(b: &TextBuffer, first: (TextIter, TextIter), second: (TextIter, TextIter
 }
 
 /// C-t: the characters around point (at the end of a line, the two before)
-pub fn transpose_chars(tab: &Tab, n: c_int) {
+pub fn transpose_chars(tab: &Tab, n: i32) {
     let Some(b) = writable(tab) else { return };
     for _ in 0..n.max(0) {
         let mut p = point(&b);
@@ -180,7 +178,7 @@ pub fn transpose_chars(tab: &Tab, n: c_int) {
 }
 
 /// M-t: the word around or before point and the next one
-pub fn transpose_words(tab: &Tab, n: c_int) {
+pub fn transpose_words(tab: &Tab, n: i32) {
     let Some(b) = writable(tab) else { return };
     for _ in 0..n.max(0) {
         let mut s1 = point(&b);
@@ -203,7 +201,7 @@ pub fn transpose_words(tab: &Tab, n: c_int) {
 
 /// C-x C-t: this line and the one above; point goes to the next line. A last
 /// line gets its line break
-pub fn transpose_lines(tab: &Tab, n: c_int) {
+pub fn transpose_lines(tab: &Tab, n: i32) {
     let Some(b) = writable(tab) else { return };
     for _ in 0..n.max(0) {
         let line = point(&b).line().max(1);
@@ -229,14 +227,14 @@ fn blanks(b: &TextBuffer) -> (TextIter, TextIter) {
 }
 
 /// M-\
-pub fn delete_blanks(tab: &Tab, _n: c_int) {
+pub fn delete_blanks(tab: &Tab, _n: i32) {
     let Some(b) = writable(tab) else { return };
     let (s, e) = blanks(&b);
     replace(&b, &s, &e, "");
 }
 
 /// M-SPC: n blanks there
-pub fn one_space(tab: &Tab, n: c_int) {
+pub fn one_space(tab: &Tab, n: i32) {
     let Some(b) = writable(tab) else { return };
     let (s, e) = blanks(&b);
     let end = replace(&b, &s, &e, &" ".repeat(n.clamp(0, 1000) as usize));
@@ -245,11 +243,11 @@ pub fn one_space(tab: &Tab, n: c_int) {
 
 /// M-^: join this line to the one above, with one blank between them (with an
 /// argument the next one to it); all the lines of the region
-pub fn join_line(tab: &Tab, arg: Option<c_int>) {
+pub fn join_line(tab: &Tab, arg: Option<i32>) {
     let Some(b) = writable(tab) else { return };
     let mut p = point(&b);
     let mut joins = 1;
-    let active = get(tab, |s| s.emacs_mark_active != crate::glib::FALSE);
+    let active = get(tab, |s| s.emacs_mark_active);
     if arg.is_some() {
         if !p.forward_line() {
             return;
@@ -282,12 +280,12 @@ pub fn join_line(tab: &Tab, arg: Option<c_int>) {
 
 /// C-x C-o: of several empty lines around point keep one; of one, none; on
 /// a line of text, remove those after it
-pub fn delete_blank_lines(tab: &Tab, _n: c_int) {
+pub fn delete_blank_lines(tab: &Tab, _n: i32) {
     let Some(b) = writable(tab) else { return };
     let last = b.line_count() - 1;
-    let blank = |l: c_int| b.iter_at_line(l).is_some_and(|it| line_blank(&it));
+    let blank = |l: i32| b.iter_at_line(l).is_some_and(|it| line_blank(&it));
     let line = point(&b).line();
-    let start_of = |l: c_int| if l > last { b.end_iter() } else { b.iter_at_line(l).unwrap_or_else(|| b.end_iter()) };
+    let start_of = |l: i32| if l > last { b.end_iter() } else { b.iter_at_line(l).unwrap_or_else(|| b.end_iter()) };
     let here = blank(line);
     let (mut first, mut end) = (line, line + 1); // the empty lines around, end not one
     while here && first > 0 && blank(first - 1) {
@@ -319,8 +317,8 @@ pub fn delete_blank_lines(tab: &Tab, _n: c_int) {
 }
 
 /// M-;: comment or uncomment the lines of the region, else this one
-pub fn comment_lines(tab: &Tab, _n: c_int) {
-    if writable(tab).is_some() && editor_lines_toggle_comment(tab) == FALSE {
+pub fn comment_lines(tab: &Tab, _n: i32) {
+    if writable(tab).is_some() && !editor_lines_toggle_comment(tab) {
         emacs_echo(tab, "No comment syntax is known for this file");
     }
 }
@@ -339,9 +337,9 @@ fn region_lines(tab: &Tab, b: &TextBuffer) -> (TextIter, TextIter) {
 }
 
 /// M-q
-pub fn fill_paragraph(tab: &Tab, _n: c_int) {
+pub fn fill_paragraph(tab: &Tab, _n: i32) {
     let Some(b) = writable(tab) else { return };
-    let line_of = |l: c_int| {
+    let line_of = |l: i32| {
         let s = b.iter_at_line(l).unwrap_or_else(|| b.end_iter());
         let mut e = s;
         to_line_end(&mut e);
@@ -382,11 +380,11 @@ pub fn fill_paragraph(tab: &Tab, _n: c_int) {
     }
     let at = follow(&old, (p.min(e).offset() - start).max(0) as usize, &new);
     replace(&b, &s, &e, &new);
-    b.place_cursor(&b.iter_at_offset(start + at as c_int));
+    b.place_cursor(&b.iter_at_offset(start + at as i32));
 }
 
 /// C-x f: the column M-q fills to: the argument, else that of point
-pub fn set_fill_column(tab: &Tab, arg: Option<c_int>) {
+pub fn set_fill_column(tab: &Tab, arg: Option<i32>) {
     let Some(b) = tab_buffer(tab) else { return };
     let n = arg.unwrap_or_else(|| point(&b).line_offset());
     if n < 10 {
@@ -397,11 +395,11 @@ pub fn set_fill_column(tab: &Tab, arg: Option<c_int>) {
 }
 
 /// A text in another case
-fn cased(text: &str, case: c_int) -> String {
+fn cased(text: &str, case: CaseChange) -> String {
     let mut inside = false;
     text.chars()
         .map(|c| {
-            let upper = case == CASE_UPPER || case == CASE_CAPITALIZE && !inside;
+            let upper = case == CaseChange::Upper || case == CaseChange::Capitalize && !inside;
             inside = c.is_alphanumeric() || c == '\'' && in_prose();
             if upper {
                 c.to_uppercase().to_string()
@@ -414,7 +412,7 @@ fn cased(text: &str, case: c_int) -> String {
 
 /// M-u M-l M-c: the next n words, or those before; point goes after the next
 /// ones
-pub fn change_case(tab: &Tab, case: c_int, n: c_int) {
+pub fn change_case(tab: &Tab, case: CaseChange, n: i32) {
     let Some(b) = writable(tab) else { return };
     let p = point(&b);
     let to = moved(&p, n, word_right, word_left);
@@ -429,7 +427,7 @@ pub fn change_case(tab: &Tab, case: c_int, n: c_int) {
 }
 
 /// C-x C-u / C-x C-l: the case of the region, or of its rectangle
-pub fn region_case(tab: &Tab, case: c_int) {
+pub fn region_case(tab: &Tab, case: CaseChange) {
     let Some(b) = writable(tab) else { return };
     let Some((s, e)) = region(tab) else { return no_region(tab) };
     let parts = rectangle_rows(tab).unwrap_or_else(|| vec![(s, e)]);
@@ -453,12 +451,12 @@ pub fn region_case(tab: &Tab, case: c_int) {
 
 /// C-x TAB: the lines that start in the region n columns to the right
 /// (negative: to the left; 4 without an argument)
-pub fn indent_rigidly(tab: &Tab, arg: Option<c_int>) {
+pub fn indent_rigidly(tab: &Tab, arg: Option<i32>) {
     let n = arg.unwrap_or(4).clamp(-1000, 1000);
     let Some(b) = writable(tab) else { return };
     let Some((s, e)) = region(tab) else { return no_region(tab) };
-    let first = s.line() + !s.starts_line() as c_int;
-    let last = e.line() - e.starts_line() as c_int;
+    let first = s.line() + !s.starts_line() as i32;
+    let last = e.line() - e.starts_line() as i32;
     keep_point(&b, || {
         for line in first..=last {
             let Some(mut start) = b.iter_at_line(line) else { break };
@@ -480,7 +478,7 @@ pub fn indent_rigidly(tab: &Tab, arg: Option<c_int>) {
 
 /// M-x sort-lines: the lines of the region, the first and the last as far as
 /// they are in it
-pub fn sort_lines(tab: &Tab, _n: c_int) {
+pub fn sort_lines(tab: &Tab, _n: i32) {
     let Some(b) = writable(tab) else { return };
     let Some((s, e)) = region(tab) else { return no_region(tab) };
     if s == e {
@@ -497,7 +495,7 @@ pub fn sort_lines(tab: &Tab, _n: c_int) {
 }
 
 /// M-x reverse-region: the whole lines in the region
-pub fn reverse_lines(tab: &Tab, _n: c_int) {
+pub fn reverse_lines(tab: &Tab, _n: i32) {
     let Some(b) = writable(tab) else { return };
     let Some((mut s, mut e)) = region(tab) else { return no_region(tab) };
     if !s.starts_line() {
@@ -521,7 +519,7 @@ pub fn reverse_lines(tab: &Tab, _n: c_int) {
 
 /// M-x delete-duplicate-lines: of those the region touches, the first of
 /// each stays
-pub fn delete_duplicates(tab: &Tab, _n: c_int) {
+pub fn delete_duplicates(tab: &Tab, _n: i32) {
     let Some(b) = writable(tab) else { return };
     let Some((mut s, e)) = region(tab) else { return no_region(tab) };
     if s == e {
@@ -535,7 +533,7 @@ pub fn delete_duplicates(tab: &Tab, _n: c_int) {
     to_line_end(&mut last);
     let mut seen = std::collections::HashSet::new();
     let text = b.text(&s, &last, true);
-    let twice: Vec<c_int> =
+    let twice: Vec<i32> =
         (s.line()..).zip(text.split('\n')).filter(|(_, l)| !seen.insert(*l)).map(|(i, _)| i).collect();
     keep_point(&b, || {
         for &line in twice.iter().rev() {
@@ -549,11 +547,11 @@ pub fn delete_duplicates(tab: &Tab, _n: c_int) {
 
 /// M-x delete-trailing-whitespace: of the region; else of the text, with the
 /// empty lines at its end
-pub fn delete_trailing(tab: &Tab, _n: c_int) {
+pub fn delete_trailing(tab: &Tab, _n: i32) {
     let Some(b) = writable(tab) else { return };
     let selected = b.selection_bounds();
     let (s, e) = selected.unwrap_or_else(|| b.bounds());
-    let (start, last) = (s.offset(), e.line() - !e.ends_line() as c_int);
+    let (start, last) = (s.offset(), e.line() - !e.ends_line() as i32);
     let blank = |c: char| c.is_whitespace() && c != '\n' && c != '\x0c';
     keep_point(&b, || {
         for line in (s.line()..=last).rev() {
@@ -575,7 +573,7 @@ pub fn delete_trailing(tab: &Tab, _n: c_int) {
 }
 
 /// M-x count-words: of the region, else of the text
-pub fn count_words(tab: &Tab, _n: c_int) {
+pub fn count_words(tab: &Tab, _n: i32) {
     let Some(b) = tab_buffer(tab) else { return };
     let selected = b.selection_bounds();
     let what = if selected.is_some() { "Region" } else { "Buffer" };
@@ -596,7 +594,7 @@ pub fn count_words(tab: &Tab, _n: c_int) {
 }
 
 /// C-x =: what is at point
-pub fn describe_char(tab: &Tab, _n: c_int) {
+pub fn describe_char(tab: &Tab, _n: i32) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = point(&b);
     let total = b.char_count();

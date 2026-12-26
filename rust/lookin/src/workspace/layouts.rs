@@ -8,7 +8,8 @@
 
 use crate::code::code_problems::{code_problems_close, code_problems_open};
 use crate::code::code_refs::{code_refs_close, code_refs_open};
-use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::debug::debug_tab::{debug_tab_close, debug_tab_open};
@@ -17,7 +18,6 @@ use crate::editor::editor_tagbar::{
     editor_tagbar_set_shown, editor_tagbar_set_width, editor_tagbar_states_restore, editor_tagbar_states_take,
     EditorTagbarStates,
 };
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
 use crate::preview::preview_tagbar::{preview_tagbar_place, preview_tagbar_set_shown, preview_tagbar_wanted};
 use crate::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_open};
@@ -49,28 +49,28 @@ pub use dialog::*;
 /// (`app` the application's data)
 pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     let raw = app;
-    app_emit(raw, APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
+    app_emit(raw, AppEvent::LayoutChanged); // store the live state in the workspace
     let ws = &app.workspaces[app.current_ws.get() as usize];
     let mut l = SavedLayout::new(name);
     let lr = &mut l;
-    lr.files_vis = i32::from(ws.files_vis.get());
-    lr.preview_vis = i32::from(ws.preview_vis.get());
-    lr.term_vis = i32::from(ws.term_vis.get());
-    lr.editor_dedicated = i32::from(ws.editor_dedicated.get());
-    lr.editor_left = i32::from(ws.editor_first.get());
-    lr.stacked = (ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL) as Gboolean;
+    lr.files_vis = ws.files_vis.get();
+    lr.preview_vis = ws.preview_vis.get();
+    lr.term_vis = ws.term_vis.get();
+    lr.editor_dedicated = ws.editor_dedicated.get();
+    lr.editor_left = ws.editor_first.get();
+    lr.stacked = ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL;
     lr.main_frac = ws.main_frac.get();
     lr.right_frac = ws.right_frac.get();
     lr.editor_frac = ws.editor_frac.get();
     #[cfg(have_vte)]
     {
-        lr.terminals = crate::glib::cstring(&term_layout_capture(raw));
+        lr.terminals = crate::glib::lossy(&term_layout_capture(raw));
     }
-    lr.editor_splits = crate::glib::cstring(&editor_layout_capture(raw));
-    lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
-    lr.tagbars = TRUE;
+    lr.editor_splits = crate::glib::lossy(&editor_layout_capture(raw));
+    lr.tool_tabs = editor_layout_capture_tools(raw);
+    lr.tagbars = true;
     lr.editor_tagbar = app.settings.get().tagbar; // the preference
-    lr.editor_tagbar_as_is = TRUE;
+    lr.editor_tagbar_as_is = true;
     lr.preview_tagbar = preview_tagbar_wanted(raw); // this workspace's
     lr.tagbar_width = app.editor_tagbar_width.get().max(0);
     l
@@ -80,18 +80,14 @@ pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
 fn set_panels(app: App, l: &SavedLayout) {
     let editor_dedicated = app.editor_dedicated.get();
     let ws = &app.workspaces[app.current_ws.get() as usize];
-    ws.files_vis.set(l.files_vis != 0);
-    ws.preview_vis.set(l.preview_vis != 0);
-    ws.term_vis.set(l.term_vis != 0);
-    ws.right_orient.set(if l.stacked != FALSE {
-        gtk::GTK_ORIENTATION_VERTICAL
-    } else {
-        gtk::GTK_ORIENTATION_HORIZONTAL
-    });
+    ws.files_vis.set(l.files_vis);
+    ws.preview_vis.set(l.preview_vis);
+    ws.term_vis.set(l.term_vis);
+    ws.right_orient.set(if l.stacked { gtk::GTK_ORIENTATION_VERTICAL } else { gtk::GTK_ORIENTATION_HORIZONTAL });
     ws.main_frac.set(l.main_frac);
     ws.right_frac.set(l.right_frac);
     ws.editor_frac.set(l.editor_frac);
-    ws.editor_first.set(l.editor_left != 0);
+    ws.editor_first.set(l.editor_left);
     ws.editor_dedicated.set(editor_dedicated);
     if !ws.files_vis.get() && !ws.preview_vis.get() && !ws.term_vis.get() && !ws.editor_dedicated.get() {
         ws.preview_vis.set(true); // never leave the window empty
@@ -100,12 +96,12 @@ fn set_panels(app: App, l: &SavedLayout) {
 
 /// Show the tagbars of a layout that saved them (not saved in settings.ini)
 fn set_tagbars(app: App, l: &SavedLayout) {
-    if l.tagbars == FALSE {
+    if !l.tagbars {
         return;
     }
     editor_tagbar_set_width(app, l.tagbar_width);
     preview_tagbar_place(app);
-    if l.editor_tagbar_as_is == FALSE {
+    if !l.editor_tagbar_as_is {
         editor_tagbar_set_shown(app, l.editor_tagbar);
         ipynb_tab_set_tagbar_shown(app, l.editor_tagbar);
     }
@@ -114,7 +110,7 @@ fn set_tagbars(app: App, l: &SavedLayout) {
 
 /// An applied layout's tagbars stay on or off, as with their toggle keys
 fn save_tagbars(app: App, l: &SavedLayout) {
-    if l.tagbars == FALSE {
+    if !l.tagbars {
         return;
     }
     let path = settings_store_path();
@@ -150,8 +146,8 @@ fn tool_is_open(app: App, i: usize) -> bool {
 fn tool_open(app: App, i: usize) -> bool {
     match i {
         0 => code_problems_open(app).is_some(),
-        1 => code_refs_open(app, FALSE).is_some(),
-        2 => code_refs_open(app, TRUE).is_some(),
+        1 => code_refs_open(app, false).is_some(),
+        2 => code_refs_open(app, true).is_some(),
         3 => task_page_open(app).is_some(),
         4 => deep_search_tab_open(app).is_some(),
         _ => debug_tab_open(app).is_some(),
@@ -162,8 +158,8 @@ fn tool_open(app: App, i: usize) -> bool {
 fn tool_close(app: App, i: usize) {
     match i {
         0 => code_problems_close(app),
-        1 => code_refs_close(app, FALSE),
-        2 => code_refs_close(app, TRUE),
+        1 => code_refs_close(app, false),
+        2 => code_refs_close(app, true),
         3 => task_page_close(app),
         4 => deep_search_tab_close(app),
         _ => debug_tab_close(app),
@@ -174,7 +170,7 @@ fn tool_close(app: App, i: usize) {
 /// focus; arrange() moves them); opened gets them
 fn open_tools(app: App, l: &SavedLayout, mut opened: Option<&mut Vec<usize>>) {
     for (i, key) in TOOL_TABS.iter().enumerate() {
-        if layout_store_tool_tab_place(l.tool_tabs.to_bytes(), key.as_bytes()).is_some()
+        if layout_store_tool_tab_place(&l.tool_tabs, key.as_bytes()).is_some()
             && !tool_is_open(app, i)
             && tool_open(app, i)
         {
@@ -207,19 +203,19 @@ fn arrange(
 ) {
     open_tools(app, l, opened);
     // The editor panel's shape, when the layout saved one
-    let splits = l.editor_dedicated != FALSE && !l.editor_splits.is_empty();
-    if (l.editor_dedicated != FALSE) != app.editor_dedicated.get() {
+    let splits = l.editor_dedicated && !l.editor_splits.is_empty();
+    if (l.editor_dedicated) != app.editor_dedicated.get() {
         editor_set_dedicated(app, l.editor_dedicated); // moves the open tabs
     }
     if splits {
-        editor_layout_apply_spare(app, l.editor_splits.to_bytes(), editor_spare, l.tool_tabs.to_bytes());
+        editor_layout_apply_spare(app, l.editor_splits.as_bytes(), editor_spare, &l.tool_tabs);
     }
-    editor_layout_place_tools(app, l.tool_tabs.to_bytes());
+    editor_layout_place_tools(app, &l.tool_tabs);
     #[cfg(have_vte)]
     {
-        let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
+        let tree = if l.term_vis { term_layout_parse(l.terminals.as_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 0 {
-            term_layout_apply(app, l.terminals.to_bytes(), term_spare);
+            term_layout_apply(app, l.terminals.as_bytes(), term_spare);
         }
     }
     #[cfg(not(have_vte))]
@@ -233,7 +229,7 @@ pub fn layouts_apply(app: App, l: &SavedLayout) {
     arrange(app, l, None, None, None);
     workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
     save_tagbars(app, l);
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
 }
 
 /// Apply only the panel visibility, orientation, split fractions and tagbars
@@ -335,7 +331,7 @@ pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) 
         }
     });
     if apply {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
     }
     apply
 }

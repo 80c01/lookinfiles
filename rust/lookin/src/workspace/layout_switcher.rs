@@ -6,8 +6,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_QUIT};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::settings_store::PanelRule;
+use crate::core::settings_store::PlaceRule;
 use crate::gettext::tr;
 use crate::widgets::panels::{explorer_natural_width, workspace_width};
 use crate::workspace::editor_layout::editor_layout_file_count;
@@ -23,7 +26,6 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -32,14 +34,6 @@ use std::time::Duration;
 const PREVIEW_DELAY: Duration = Duration::from_millis(120);
 
 // SettingsPanel and SettingsPlace (settings_store.rs)
-use crate::core::settings_store::{
-    SETTINGS_PANEL_HIDE, SETTINGS_PANEL_SHOW, SETTINGS_PLACE_BELOW, SETTINGS_PLACE_BESIDE,
-};
-
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
 
 struct Switcher {
     app: App,
@@ -49,8 +43,8 @@ struct Switcher {
     preview: RefCell<Option<Box<LayoutsPreview>>>, // the arrangement at the start, put back unless one is applied
     focus: Option<gtk4::Widget>, // the window's focus at the start
     preview_id: RefCell<Option<glib::SourceId>>, // pending preview timeout
-    previewed: Cell<c_int>,    // row shown (0 = the arrangement at the start)
-    chosen: Cell<c_int>,       // row applied with Enter or a click, -1 = none
+    previewed: Cell<i32>,      // row shown (0 = the arrangement at the start)
+    chosen: Cell<i32>,         // row applied with Enter or a click, -1 = none
     edit: Cell<bool>,          // open the Edit Layouts dialog once closed
     handlers: RefCell<Vec<(glib::Object, glib::SignalHandlerId)>>, // disconnected once closed
 }
@@ -63,11 +57,11 @@ fn open_switcher() -> Option<Rc<Switcher>> {
     OPEN_SWITCHER.with_borrow(|o| o.clone())
 }
 
-fn selected_index(s: &Switcher) -> c_int {
+fn selected_index(s: &Switcher) -> i32 {
     s.list.selected_row().map_or(-1, |r| r.index())
 }
 
-fn show_row(s: &Switcher, index: c_int) {
+fn show_row(s: &Switcher, index: i32) {
     if index < 0 || index as usize >= s.layouts.len() || index == s.previewed.get() {
         return;
     }
@@ -99,7 +93,7 @@ fn on_row_selected(s: &Rc<Switcher>) {
 
 /// Hovering over a row previews it after the same short delay as arrows
 fn on_motion(s: &Switcher, y: f64) {
-    let Some(row) = s.list.row_at_y(y as c_int) else { return };
+    let Some(row) = s.list.row_at_y(y as i32) else { return };
     if s.list.selected_row().as_ref() != Some(&row) {
         s.list.select_row(Some(&row));
         row.grab_focus();
@@ -108,7 +102,7 @@ fn on_motion(s: &Switcher, y: f64) {
 
 /// The next layout, back to the first after the last
 fn select_next(s: &Switcher) {
-    let next = (selected_index(s) + 1) % s.layouts.len() as c_int;
+    let next = (selected_index(s) + 1) % s.layouts.len() as i32;
     let row = s.list.row_at_index(next);
     s.list.select_row(row.as_ref());
     if let Some(row) = row {
@@ -117,7 +111,7 @@ fn select_next(s: &Switcher) {
 }
 
 /// Keys pressed in the popover do not reach the window: Alt+L selects the
-/// next layout, Ctrl+Q quits (APP_EVENT_QUIT)
+/// next layout, Ctrl+Q quits (AppEvent::Quit)
 fn on_key_pressed(s: &Switcher, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     let mods = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
     if mods == gdk::ModifierType::ALT_MASK && (keyval == gdk::Key::l || keyval == gdk::Key::L) {
@@ -126,7 +120,7 @@ fn on_key_pressed(s: &Switcher, keyval: gdk::Key, state: gdk::ModifierType) -> g
     }
     if mods.contains(gdk::ModifierType::CONTROL_MASK) && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
         s.popover.popdown();
-        app_emit(s.app, APP_EVENT_QUIT);
+        app_emit(s.app, AppEvent::Quit);
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed
@@ -168,7 +162,7 @@ fn on_closed(s: &Rc<Switcher>) {
 /// Share of the window the explorer needs for its widest visible row and its
 /// bars (0 when hidden or not laid out yet), rounded up
 fn explorer_fit_frac(app: App) -> f64 {
-    let (total, natural) = (workspace_width(app), explorer_natural_width(app));
+    let (total, natural) = (workspace_width(app), explorer_natural_width(&app.left_vbox));
     if natural > 0 && total > 0 {
         (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0
     } else {
@@ -177,10 +171,10 @@ fn explorer_fit_frac(app: App) -> f64 {
 }
 
 /// A Preferences rule for a panel of the Auto layout, as layout_store_auto() takes it
-fn panel_rule(panel: c_int) -> c_int {
-    if panel == SETTINGS_PANEL_SHOW {
+fn panel_rule(panel: PanelRule) -> i32 {
+    if panel == PanelRule::Show {
         1
-    } else if panel == SETTINGS_PANEL_HIDE {
+    } else if panel == PanelRule::Hide {
         0
     } else {
         -1
@@ -191,23 +185,23 @@ fn panel_rule(panel: c_int) -> c_int {
 /// open files, unless a saved layout took its name), the presets; the index
 /// of the first preset
 fn rows(app: App) -> (Vec<SavedLayout>, usize) {
-    let mut layouts = vec![layouts_capture(app, tr_text("Current Layout").as_bytes())];
+    let mut layouts = vec![layouts_capture(app, tr("Current Layout").as_bytes())];
     let path = layout_store_default_path();
     let named = layout_store_load(&path);
     layouts.push(layout_store_load_default(&path));
     layouts.extend(named.iter().cloned());
     let first_preset = layouts.len();
     // Auto: the open files in a grid fitted to the window
-    let area = app.main_paned.get().or_else(|| app.window.get().map(|w| w.upcast::<gtk4::Widget>()));
+    let area = app.main_paned.widget().or_else(|| app.window.get().map(|w| w.upcast::<gtk4::Widget>()));
     let files = editor_layout_file_count(app);
     let st = &app.settings.get();
     let place = st.auto_terminal_place;
     let rules = AutoRules {
         show_terminal: panel_rule(st.auto_terminal),
         show_preview: panel_rule(st.auto_preview),
-        terminal_below: if place == SETTINGS_PLACE_BELOW {
+        terminal_below: if place == PlaceRule::Below {
             1
-        } else if place == SETTINGS_PLACE_BESIDE {
+        } else if place == PlaceRule::Beside {
             0
         } else {
             -1
@@ -217,7 +211,7 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
     };
     let (w, h) = area.map_or((0, 0), |a| (a.width(), a.height()));
     let auto_layout = layout_store_auto(&layouts[0], files, Some(&rules), w, h);
-    if files > 0 && layout_store_find(&named, auto_layout.name.to_bytes()).is_none() {
+    if files > 0 && layout_store_find(&named, auto_layout.name.as_bytes()).is_none() {
         layouts.push(auto_layout);
     }
     layouts.extend(layout_store_presets(Some(&named)));
@@ -250,17 +244,17 @@ pub fn layout_switcher_open(app: App) {
     list.set_selection_mode(gtk4::SelectionMode::Single);
     for (i, l) in layouts.iter().enumerate() {
         let title = if i == 0 {
-            tr_text("Current Layout")
+            tr("Current Layout")
         } else if i == 1 {
             layouts_default_title(l)
         } else if i >= first_preset {
             layouts_preset_title(l)
         } else {
-            l.name.to_string_lossy().into_owned()
+            l.name.to_string()
         };
         list.append(&layouts_row_new(&title, l));
     }
-    layouts_list_separate_at(&list, if first_preset < layouts.len() { first_preset as c_int } else { -1 });
+    layouts_list_separate_at(&list, if first_preset < layouts.len() { first_preset as i32 } else { -1 });
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scroll.set_max_content_height(360);
@@ -269,9 +263,9 @@ pub fn layout_switcher_open(app: App) {
     scroll.set_child(Some(&list));
     bx.append(&scroll);
     bx.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-    let edit = gtk4::Button::with_mnemonic(&tr_text("_Edit Layouts…"));
+    let edit = gtk4::Button::with_mnemonic(&tr("_Edit Layouts…"));
     edit.set_has_frame(false);
-    edit.set_tooltip_text(Some(&tr_text("Save, Delete or Reset Layouts")));
+    edit.set_tooltip_text(Some(&tr("Save, Delete or Reset Layouts")));
     bx.append(&edit);
 
     let popover = gtk4::Popover::new();

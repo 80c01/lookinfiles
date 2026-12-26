@@ -80,18 +80,10 @@ fn on_plus_clicked(button: &gtk::Button, app: App, nb: &glib::WeakRef<gtk::Noteb
     let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
     b.set_margin_start(4);
     b.set_margin_end(4);
-    menu_item(&b, app, nb, &tr("Applications").to_string_lossy(), NEW_TAB_APPLICATION, true, None);
-    menu_item(&b, app, nb, &tr("Editor").to_string_lossy(), NEW_TAB_EDITOR, true, None);
-    menu_item(
-        &b,
-        app,
-        nb,
-        &tr("Terminal").to_string_lossy(),
-        NEW_TAB_TERMINAL,
-        has_terminal,
-        Some(&tr("Needs VTE for GTK 4").to_string_lossy()),
-    );
-    menu_item(&b, app, nb, &tr("Diagnostics").to_string_lossy(), NEW_TAB_DIAGNOSTICS, true, None);
+    menu_item(&b, app, nb, &tr("Applications"), NEW_TAB_APPLICATION, true, None);
+    menu_item(&b, app, nb, &tr("Editor"), NEW_TAB_EDITOR, true, None);
+    menu_item(&b, app, nb, &tr("Terminal"), NEW_TAB_TERMINAL, has_terminal, Some(&tr("Needs VTE for GTK 4")));
+    menu_item(&b, app, nb, &tr("Diagnostics"), NEW_TAB_DIAGNOSTICS, true, None);
     popover.set_child(Some(&b));
     popover.connect_closed(|popover| {
         // At idle: "closed" comes from inside gtk_popover_popdown(), which
@@ -109,7 +101,7 @@ fn on_plus_clicked(button: &gtk::Button, app: App, nb: &glib::WeakRef<gtk::Noteb
 /// The + button at the end of the tab bar of nb, opening its menu
 pub fn attach(app: App, nb: &gtk::Notebook) {
     // The + of the workspace switcher
-    let button = add_button::new(Some(&tr("New Tab").to_string_lossy()));
+    let button = add_button::new(Some(&tr("New Tab")));
     button.set_widget_name("tab-new-btn");
     button.set_focusable(false);
     let weak = nb.downgrade();

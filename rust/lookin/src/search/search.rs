@@ -6,10 +6,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
+use crate::core::nav_keys::nav_keys_search_lookup;
+use crate::core::nav_keys::NavStyle;
+use crate::core::nav_keys::SearchKey;
 use crate::editor::editor_modes::editor_modes_load_css;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::nav_keys::nav_keys_search_lookup;
 use crate::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::gettext::tr;
 use crate::theme::icons::icon_button;
@@ -19,17 +22,10 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::glib::Propagation;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
 /// matches counted for the Emacs [n/total]
-const SEARCH_MAX_COUNT: c_int = 1000;
-
-use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
-
-use crate::explorer::nav_keys::{
-    NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NAV_SEARCH_KEY_NEXT, NAV_SEARCH_KEY_PREV,
-};
+const SEARCH_MAX_COUNT: i32 = 1000;
 
 /// Search bar of the explorer or the preview, drawn like the search of an
 /// editor tab in the global mode: Notepad find bar, Emacs I-search
@@ -62,10 +58,10 @@ struct Search {
     term: RefCell<String>,                       // text of the open or last search, empty if none
     in_viewer: Cell<bool>,                       // '/' opened from the viewer, not the list
     backward: Cell<bool>,                        // bar opened backward (Emacs C-r)
-    origin_row: Cell<c_int>,                     // explorer row position when the bar opened (C-g goes back)
+    origin_row: Cell<Option<i32>>,               // explorer row position when the bar opened (C-g goes back)
     origin_scroll: Cell<f64>,                    // viewer scroll when the bar opened
-    viewer_match: Cell<c_int>,                   // last viewer match (char offset), -1 = none
-    viewer_match_len: Cell<c_int>,               // its length in characters
+    viewer_match: Cell<Option<i32>>,             // last viewer match (char offset)
+    viewer_match_len: Cell<i32>,                 // its length in characters
     pages: RefCell<Option<Weak<dyn PagesSearch>>>, // searched instead of the text while alive
 }
 
@@ -90,27 +86,18 @@ fn search(app: App) -> Rc<Search> {
 }
 
 /// The visible rows of the explorer: their number, the row at a position
-fn n_visible(app: App) -> c_uint {
+fn n_visible(app: App) -> u32 {
     tree_nav_tree(app).map_or(0, |t| t.n_visible())
 }
 
-fn visible_row(app: App, position: c_uint) -> Option<RowObj> {
+fn visible_row(app: App, position: u32) -> Option<RowObj> {
     tree_nav_tree(app)?.visible_row(position)
 }
 
-/// The position of the selected row among the visible ones, -1 if none
-fn selected_position(app: App) -> c_int {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return -1 };
-    tree.position(&row).map_or(-1, |p| p as c_int)
-}
-
-/// The text of the preview, or None
-fn viewer_buffer(app: App) -> Option<gtk4::TextBuffer> {
-    app.buffer.get()
-}
-
-fn text_view(app: App) -> Option<gtk4::TextView> {
-    app.text_view.get().and_downcast()
+/// The position of the selected row among the visible ones, if any
+fn selected_position(app: App) -> Option<i32> {
+    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return None };
+    tree.position(&row).map(|p| p as i32)
 }
 
 /// Search state: created before the bars, freed at exit (`app` the
@@ -122,9 +109,9 @@ pub fn search_init(app: App) {
         term: RefCell::new(String::new()),
         in_viewer: Cell::new(false),
         backward: Cell::new(false),
-        origin_row: Cell::new(0),
+        origin_row: Cell::new(None),
         origin_scroll: Cell::new(0.0),
-        viewer_match: Cell::new(-1),
+        viewer_match: Cell::new(None),
         viewer_match_len: Cell::new(0),
         pages: RefCell::new(None),
     });
@@ -140,7 +127,7 @@ pub fn search_free(app: App) {
 /// The preview shows something else: the next search starts from the top
 pub fn search_forget_viewer_match(app: App) {
     if let Some(s) = search_of(app) {
-        s.viewer_match.set(-1);
+        s.viewer_match.set(None);
     }
 }
 
@@ -158,7 +145,7 @@ fn pages_search(app: App) -> Option<Rc<dyn PagesSearch>> {
 }
 
 /// The outcome of PagesSearch::find()
-pub fn search_pages_report(app: App, result: SearchResult, index: c_int, total: c_int) {
+pub fn search_pages_report(app: App, result: SearchResult, index: i32, total: i32) {
     if search_of(app).is_some_and(|s| s.in_viewer.get()) {
         report(app, result, index, total.min(SEARCH_MAX_COUNT));
     }
@@ -181,8 +168,8 @@ fn active_bar(app: App) -> Option<AppSearchBar> {
 }
 
 /// Vertical scroll of the preview
-fn viewer_vadj(app: App) -> Option<gtk4::Adjustment> {
-    text_view(app).and_then(|v| v.vadjustment())
+fn viewer_vadj(text_view: &Slot<gtk4::TextView>) -> Option<gtk4::Adjustment> {
+    text_view.get().and_then(|v| v.vadjustment())
 }
 
 fn bar_open(app: App) -> bool {
@@ -246,10 +233,10 @@ fn fold_chars(bytes: &[u8]) -> Vec<u32> {
     cv
 }
 
-fn folded_find_from(hcv: &[u32], ncv: &[u32], start: c_int) -> c_int {
-    let (hlen, nlen) = (hcv.len() as c_int, ncv.len() as c_int);
+fn folded_find_from(hcv: &[u32], ncv: &[u32], start: i32) -> Option<i32> {
+    let (hlen, nlen) = (hcv.len() as i32, ncv.len() as i32);
     if nlen == 0 || hlen == 0 || nlen > hlen || start < 0 {
-        return -1;
+        return None;
     }
     let mut k = start;
     while k <= hlen - nlen {
@@ -259,16 +246,16 @@ fn folded_find_from(hcv: &[u32], ncv: &[u32], start: c_int) -> c_int {
                 j += 1;
             }
             if j == nlen {
-                return k;
+                return Some(k);
             }
         }
         k += 1;
     }
-    -1
+    None
 }
 
 /// Case-insensitive search (char-wise folding) from a char-offset anchor
-pub fn utf8_ci_find_from(hay: &[u8], needle: &[u8], start: c_int) -> c_int {
+pub fn utf8_ci_find_from(hay: &[u8], needle: &[u8], start: i32) -> Option<i32> {
     let hcv = fold_chars(crate::glib::until_nul(hay));
     let ncv = fold_chars(crate::glib::until_nul(needle));
     folded_find_from(&hcv, &ncv, start)
@@ -338,7 +325,7 @@ fn place_echo(sb: &AppSearchBar, own_row: bool) {
 fn style_bar(app: App, sb: &AppSearchBar) {
     // SAFETY: the application's data
     let style = nav_style(app);
-    let notepad = style == NAV_STYLE_NOTEPAD;
+    let notepad = style == NavStyle::Notepad;
     place_echo(sb, notepad);
     remove_classes(&sb.bar, &BAR_CLASSES);
     remove_classes(&sb.prompt, &PROMPT_CLASSES);
@@ -353,13 +340,13 @@ fn style_bar(app: App, sb: &AppSearchBar) {
     }
     set_echo(sb, None, None);
     match style {
-        NAV_STYLE_EMACS => {
+        NavStyle::Emacs => {
             sb.bar.add_css_class("emacs-minibuffer");
             sb.prompt.add_css_class("emacs-minibuffer-prompt");
             sb.entry.add_css_class("emacs-minibuffer-entry");
             set_emacs_prompt(app, sb, false, false);
         }
-        NAV_STYLE_VIM => {
+        NavStyle::Vim => {
             sb.bar.add_css_class("vim-commandline");
             sb.prompt.add_css_class("vim-commandline-prompt");
             sb.entry.add_css_class("vim-commandline-entry");
@@ -367,13 +354,13 @@ fn style_bar(app: App, sb: &AppSearchBar) {
         }
         _ => {
             sb.bar.add_css_class("notepad-bar");
-            sb.prompt.set_text(&tr("Find:").to_string_lossy());
+            sb.prompt.set_text(&tr("Find:"));
         }
     }
 }
 
 /// Show the outcome of a search the way the mode's editor does
-fn report(app: App, result: SearchResult, index: c_int, total: c_int) {
+fn report(app: App, result: SearchResult, index: i32, total: i32) {
     if !bar_open(app) {
         return;
     }
@@ -382,7 +369,7 @@ fn report(app: App, result: SearchResult, index: c_int, total: c_int) {
     let empty = term.is_empty();
     // SAFETY: the application's data
     match nav_style(app) {
-        NAV_STYLE_EMACS => {
+        NavStyle::Emacs => {
             let failing = !empty && result == SearchResult::Failed;
             set_emacs_prompt(app, &sb, failing, !empty && result == SearchResult::Wrapped);
             let more = if total >= SEARCH_MAX_COUNT { "+" } else { "" };
@@ -398,7 +385,7 @@ fn report(app: App, result: SearchResult, index: c_int, total: c_int) {
                 );
             set_echo(&sb, msg.as_ref().map(|m| m.as_bytes()), Some("emacs-minibuffer-echo"));
         }
-        NAV_STYLE_VIM => {
+        NavStyle::Vim => {
             if !empty && result == SearchResult::Failed {
                 let msg = format!("E486: Pattern not found: {term}");
                 set_echo(&sb, Some(msg.as_bytes()), Some("vim-message-error"));
@@ -441,7 +428,7 @@ fn report_rows(app: App, result: SearchResult) {
     let (mut total, mut index) = (0, 0);
     let selected = tree_nav_selected_row(app);
     let n = n_visible(app);
-    let mut i: c_uint = 0;
+    let mut i: u32 = 0;
     while i < n && total < SEARCH_MAX_COUNT {
         let row = visible_row(app, i);
         if row_matches(app, row.as_ref()) {
@@ -456,18 +443,19 @@ fn report_rows(app: App, result: SearchResult) {
 }
 
 /// `app` the application
-fn explorer_search(app: App, direction: c_int) -> SearchResult {
-    let n = n_visible(app) as c_int;
+fn explorer_search(app: App, direction: i32) -> SearchResult {
+    let n = n_visible(app) as i32;
     if n == 0 {
         return SearchResult::Failed;
     }
-    let cur = selected_position(app);
+    let selected = selected_position(app);
+    let cur = selected.unwrap_or(-1);
     for k in 1..=n {
         let idx = if direction > 0 { ((cur + k) % n + n) % n } else { ((cur - k) % n + n) % n };
-        let row = visible_row(app, idx as c_uint);
+        let row = visible_row(app, idx as u32);
         if let Some(row) = row.filter(|r| row_matches(app, Some(r))) {
             tree_nav_select(app, &row);
-            let wrapped = cur >= 0 && if direction > 0 { idx <= cur } else { idx >= cur };
+            let wrapped = selected.is_some() && if direction > 0 { idx <= cur } else { idx >= cur };
             return if wrapped { SearchResult::Wrapped } else { SearchResult::Found };
         }
     }
@@ -479,7 +467,7 @@ fn term_empty(app: App) -> bool {
 }
 
 /// Select the next (direction > 0) or previous visible row whose name matches
-pub fn do_search(app: App, direction: c_int) {
+pub fn do_search(app: App, direction: i32) {
     if term_empty(app) {
         return;
     }
@@ -492,16 +480,16 @@ pub fn do_search(app: App, direction: c_int) {
 // ---------------------------------------------------------------------------
 
 /// Matches in the text (capped), and the 1-based index of the one at match
-fn count_matches(hcv: &[u32], ncv: &[u32], match_: c_int, index: &mut c_int) -> c_int {
+fn count_matches(hcv: &[u32], ncv: &[u32], match_: Option<i32>, index: &mut i32) -> i32 {
     let mut total = 0;
     *index = 0;
-    let mut m = folded_find_from(hcv, ncv, 0);
-    while m >= 0 && total < SEARCH_MAX_COUNT {
+    let mut next = folded_find_from(hcv, ncv, 0);
+    while let Some(m) = next.filter(|_| total < SEARCH_MAX_COUNT) {
         total += 1;
-        if m == match_ {
+        if next == match_ {
             *index = total;
         }
-        m = folded_find_from(hcv, ncv, m + 1);
+        next = folded_find_from(hcv, ncv, m + 1);
     }
     total
 }
@@ -510,12 +498,12 @@ fn count_matches(hcv: &[u32], ncv: &[u32], match_: c_int, index: &mut c_int) -> 
 // editor_match_current) rather than selected while the bar is open: the
 // unfocused selection is too faint to see. The bar closing selects the
 // current match.
-const VIEWER_MATCH_TAG: &CStr = c"viewer-search-match";
-const VIEWER_CURRENT_TAG: &CStr = c"viewer-search-current";
-const VIEWER_MAX_TAGGED: c_int = 20000;
+const VIEWER_MATCH_TAG: &str = "viewer-search-match";
+const VIEWER_CURRENT_TAG: &str = "viewer-search-current";
+const VIEWER_MAX_TAGGED: i32 = 20000;
 
-fn viewer_tag(buf: &gtk4::TextBuffer, name: &CStr, bg: &'static CStr) -> gtk4::TextTag {
-    let tag = text_tag_create(buf, Some(name), true, &[(c"background", TagVal::S(bg))]);
+fn viewer_tag(buf: &gtk4::TextBuffer, name: &str, bg: &'static str) -> gtk4::TextTag {
+    let tag = text_tag_create(buf, Some(name), true, &[("background", TagVal::S(bg))]);
     // Above the syntax highlighting
     tag.set_priority(buf.tag_table().size() - 1);
     tag
@@ -524,35 +512,35 @@ fn viewer_tag(buf: &gtk4::TextBuffer, name: &CStr, bg: &'static CStr) -> gtk4::T
 fn viewer_clear_tags(buf: &gtk4::TextBuffer) {
     let (s, e) = buf.bounds();
     for name in [VIEWER_MATCH_TAG, VIEWER_CURRENT_TAG] {
-        if let Some(tag) = buf.tag_table().lookup(name.to_str().unwrap_or_default()) {
+        if let Some(tag) = buf.tag_table().lookup(name) {
             buf.remove_tag(&tag, &s, &e);
         }
     }
 }
 
-fn viewer_tag_range(buf: &gtk4::TextBuffer, tag: &gtk4::TextTag, offset: c_int, len: c_int) {
+fn viewer_tag_range(buf: &gtk4::TextBuffer, tag: &gtk4::TextTag, offset: i32, len: i32) {
     let s = buf.iter_at_offset(offset);
     let e = buf.iter_at_offset(offset + len);
     buf.apply_tag(tag, &s, &e);
 }
 
-fn viewer_tag_matches(buf: &gtk4::TextBuffer, hcv: &[u32], ncv: &[u32], match_: c_int) {
-    let all = viewer_tag(buf, VIEWER_MATCH_TAG, c"@editor_match");
-    let current = viewer_tag(buf, VIEWER_CURRENT_TAG, c"@editor_match_current");
-    let nlen = ncv.len() as c_int;
+fn viewer_tag_matches(buf: &gtk4::TextBuffer, hcv: &[u32], ncv: &[u32], match_: Option<i32>) {
+    let all = viewer_tag(buf, VIEWER_MATCH_TAG, "@editor_match");
+    let current = viewer_tag(buf, VIEWER_CURRENT_TAG, "@editor_match_current");
+    let nlen = ncv.len() as i32;
     let mut count = 0;
-    let mut m = folded_find_from(hcv, ncv, 0);
-    while m >= 0 && count < VIEWER_MAX_TAGGED {
+    let mut next = folded_find_from(hcv, ncv, 0);
+    while let Some(m) = next.filter(|_| count < VIEWER_MAX_TAGGED) {
         viewer_tag_range(buf, &all, m, nlen);
         count += 1;
-        m = folded_find_from(hcv, ncv, m + nlen);
+        next = folded_find_from(hcv, ncv, m + nlen);
     }
-    if match_ >= 0 {
+    if let Some(match_) = match_ {
         viewer_tag_range(buf, &current, match_, nlen);
     }
 }
 
-pub fn do_viewer_search(app: App, direction: c_int) {
+pub fn do_viewer_search(app: App, direction: i32) {
     if term_empty(app) {
         return;
     }
@@ -562,7 +550,7 @@ pub fn do_viewer_search(app: App, direction: c_int) {
         pages.find(&term, direction > 0, s.in_viewer.get() && bar_open(app));
         return;
     }
-    let Some(buf) = viewer_buffer(app) else { return };
+    let Some(buf) = app.buffer.get() else { return };
     let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
     if text.is_empty() {
         if s.in_viewer.get() {
@@ -574,32 +562,31 @@ pub fn do_viewer_search(app: App, direction: c_int) {
     let hcv = fold_chars(text.as_bytes());
     drop(text);
     let ncv = fold_chars(s.term.borrow().as_bytes());
-    let (hlen, nlen) = (hcv.len() as c_int, ncv.len() as c_int);
-    let vm = s.viewer_match.get();
-    let anchor = if vm >= 0 && vm < hlen { vm } else { -1 };
+    let (hlen, nlen) = (hcv.len() as i32, ncv.len() as i32);
+    let anchor = s.viewer_match.get().filter(|&m| m < hlen);
 
-    let mut match_ = -1;
+    let mut match_ = None;
     let mut wrapped = false;
     if direction > 0 {
-        let from = if anchor >= 0 { anchor + 1 } else { 0 };
+        let from = anchor.map_or(0, |a| a + 1);
         match_ = folded_find_from(&hcv, &ncv, from);
-        if match_ < 0 && from > 0 {
+        if match_.is_none() && from > 0 {
             match_ = folded_find_from(&hcv, &ncv, 0);
-            wrapped = match_ >= 0;
+            wrapped = match_.is_some();
         }
     } else {
         // Last match before the anchor, else the last one of the text
-        let limit = if anchor >= 0 { anchor } else { hlen };
-        let mut last = -1;
-        let mut m = folded_find_from(&hcv, &ncv, 0);
-        while m >= 0 {
+        let limit = anchor.unwrap_or(hlen);
+        let mut last = None;
+        let mut next = folded_find_from(&hcv, &ncv, 0);
+        while let Some(m) = next {
             if m < limit {
-                match_ = m;
+                match_ = next;
             }
-            last = m;
-            m = folded_find_from(&hcv, &ncv, m + 1);
+            last = next;
+            next = folded_find_from(&hcv, &ncv, m + 1);
         }
-        if match_ < 0 && anchor >= 0 && last >= 0 {
+        if match_.is_none() && anchor.is_some() && last.is_some() {
             match_ = last;
             wrapped = true;
         }
@@ -612,21 +599,21 @@ pub fn do_viewer_search(app: App, direction: c_int) {
     if tagged {
         viewer_tag_matches(&buf, &hcv, &ncv, match_);
     }
-    if match_ >= 0 {
-        let mut ms = buf.iter_at_offset(match_);
-        let me = buf.iter_at_offset(match_ + nlen);
+    if let Some(m) = match_ {
+        let mut ms = buf.iter_at_offset(m);
+        let me = buf.iter_at_offset(m + nlen);
         buf.select_range(&ms, if tagged { &ms } else { &me });
         s.viewer_match_len.set(nlen);
-        if let Some(view) = text_view(app) {
+        if let Some(view) = app.text_view.get() {
             view.scroll_to_iter(&mut ms, 0.0, true, 0.0, 0.5);
         }
         s.viewer_match.set(match_);
     }
     if s.in_viewer.get() && bar_open(app) {
-        if nav_style(app) == NAV_STYLE_EMACS {
+        if nav_style(app) == NavStyle::Emacs {
             total = count_matches(&hcv, &ncv, match_, &mut index);
         }
-        let result = if match_ < 0 {
+        let result = if match_.is_none() {
             SearchResult::Failed
         } else if wrapped {
             SearchResult::Wrapped
@@ -655,7 +642,7 @@ pub fn show_search(app: App, from_viewer: bool, backward: bool) {
     // Where C-g (Emacs) goes back to
     let origin = selected_position(app);
     s.origin_row.set(origin);
-    s.origin_scroll.set(viewer_vadj(app).map_or(0.0, |v| v.value()));
+    s.origin_scroll.set(viewer_vadj(&app.text_view).map_or(0.0, |v| v.value()));
     let Some(sb) = active_bar(app) else { return };
     style_bar(app, &sb);
     sb.bar.set_visible(true);
@@ -673,23 +660,23 @@ pub fn hide_search(app: App) {
     let pages = pages_search(app).filter(|_| s.in_viewer.get());
     if let Some(pages) = pages {
         pages.close();
-    } else if let Some(buf) = viewer_buffer(app).filter(|_| s.in_viewer.get()) {
+    } else if let Some(buf) = app.buffer.get().filter(|_| s.in_viewer.get()) {
         viewer_clear_tags(&buf);
         // Select the match the bar left (cancel_search resets it)
         let (m, len) = (s.viewer_match.get(), s.viewer_match_len.get());
-        if m >= 0 && m + len <= buf.end_iter().offset() {
+        if let Some(m) = m.filter(|m| m + len <= buf.end_iter().offset()) {
             buf.select_range(&buf.iter_at_offset(m), &buf.iter_at_offset(m + len));
         }
     }
     // Return to the panel that opened the bar
-    let back = if s.in_viewer.get() { app.text_view.get() } else { app.tree_view.get() };
+    let back = if s.in_viewer.get() { app.text_view.widget() } else { app.tree_view.get() };
     if let Some(w) = back {
         w.grab_focus();
     }
 }
 
 /// Next (+1) / previous (-1) match of the open or last search
-pub fn search_again(app: App, direction: c_int) {
+pub fn search_again(app: App, direction: i32) {
     if search(app).in_viewer.get() {
         do_viewer_search(app, direction);
     } else {
@@ -722,20 +709,18 @@ fn cancel_search(app: App) {
         if let Some(pages) = pages_search(app) {
             pages.cancel();
         }
-        if let Some(buf) = viewer_buffer(app) {
+        if let Some(buf) = app.buffer.get() {
             let it = buf.iter_at_mark(&buf.get_insert());
             buf.select_range(&it, &it);
         }
-        if let Some(vadj) = viewer_vadj(app) {
+        if let Some(vadj) = viewer_vadj(&app.text_view) {
             vadj.set_value(s.origin_scroll.get());
         }
-        s.viewer_match.set(-1);
+        s.viewer_match.set(None);
     } else {
-        let origin = s.origin_row.get();
-        if origin >= 0 && (origin as c_uint) < n_visible(app) {
-            if let Some(row) = visible_row(app, origin as c_uint) {
-                tree_nav_select(app, &row);
-            }
+        let origin = s.origin_row.get().map(|origin| origin as u32).filter(|&origin| origin < n_visible(app));
+        if let Some(row) = origin.and_then(|origin| visible_row(app, origin)) {
+            tree_nav_select(app, &row);
         }
     }
     hide_search(app);
@@ -766,27 +751,27 @@ fn on_search_changed(app: App, entry: &gtk4::Entry) {
 /// Enter / F3 / Shift+F3; Escape closes the bar in every mode
 fn on_search_key_press(app: App, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
     match nav_keys_search_lookup(nav_style(app), keyval.into_glib(), state.bits()) {
-        NAV_SEARCH_KEY_NEXT => search_again(app, 1),
-        NAV_SEARCH_KEY_PREV => search_again(app, -1),
-        NAV_SEARCH_KEY_ACCEPT => hide_search(app),
-        NAV_SEARCH_KEY_CANCEL => cancel_search(app),
+        SearchKey::Next => search_again(app, 1),
+        SearchKey::Prev => search_again(app, -1),
+        SearchKey::Accept => hide_search(app),
+        SearchKey::Cancel => cancel_search(app),
         _ => return Propagation::Proceed,
     }
     Propagation::Stop
 }
 
 /// A Notepad bar button whose label shrinks with the panel
-fn bar_button_new(text: &CStr, tooltip: &CStr) -> gtk4::Button {
-    let label = gtk4::Label::new(Some(&text.to_string_lossy()));
+fn bar_button_new(text: &str, tooltip: &str) -> gtk4::Button {
+    let label = gtk4::Label::new(Some(text));
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     let btn = gtk4::Button::new();
     btn.set_child(Some(&label));
-    btn.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    btn.set_tooltip_text(Some(tooltip));
     btn
 }
 
 /// Find Next / Find Prev: the focus back in the entry
-fn find_again(app: App, direction: c_int) {
+fn find_again(app: App, direction: i32) {
     search_again(app, direction);
     if let Some(sb) = active_bar(app) {
         sb.entry.grab_focus();
@@ -806,7 +791,7 @@ pub fn search_bar_new(app: App, in_viewer: bool) -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     bar.append(&row);
 
-    let prompt = gtk4::Label::new(Some(&tr("Find:").to_string_lossy()));
+    let prompt = gtk4::Label::new(Some(&tr("Find:")));
     let entry = gtk4::Entry::new();
     entry.set_width_chars(5);
     entry.set_hexpand(true);
@@ -820,7 +805,7 @@ pub fn search_bar_new(app: App, in_viewer: bool) -> gtk4::Box {
     let buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let next = bar_button_new(&tr("Find Next"), &tr("Find Next (Enter / F3)"));
     let prev = bar_button_new(&tr("Find Prev"), &tr("Find Previous (Shift+Enter / Shift+F3)"));
-    let close = icon_button(c"window-close", Some(&tr("Close Find Bar (Esc)")));
+    let close = icon_button("window-close", Some(&tr("Close Find Bar (Esc)")));
     next.connect_clicked(move |_| find_again(app, 1));
     prev.connect_clicked(move |_| find_again(app, -1));
     close.connect_clicked(move |_| hide_search(app));

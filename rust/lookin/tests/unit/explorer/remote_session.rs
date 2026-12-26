@@ -20,7 +20,8 @@ use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Label, PasswordEntry, Widget, Window};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::core::ssh_askpass::{ssh_askpass_address, ssh_askpass_helper_main, ssh_askpass_is_helper};
 use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_session_set_program};
@@ -31,7 +32,7 @@ use lookin::widgets::dialog::{
     dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, OsStr};
+use std::ffi::OsStr;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
@@ -210,7 +211,7 @@ fn init() {
     if all.len() >= 3 && all[1] == "-p" && all[2] == "/remote_session" {
         let raw: Vec<&std::ffi::OsString> = std::iter::once(&all[0]).chain(all[3..].iter()).collect();
         let args: Vec<String> = raw.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        if ssh_askpass_is_helper(args.len() as c_int) {
+        if ssh_askpass_is_helper(args.len() as i32) {
             let bytes: Vec<&[u8]> = raw.iter().map(|a| a.as_bytes()).collect();
             std::process::exit(ssh_askpass_helper_main(&bytes));
         }
@@ -362,7 +363,7 @@ fn setup(mux: bool) {
     if APP.get().is_none() {
         let app = app_new();
         APP.set(Some(app));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
         let win = new_window(app);
         win.set_default_size(600, 500);
         win.set_child(Some(&window_overlay_new(Some(Label::new(Some("x")).upcast_ref()))));

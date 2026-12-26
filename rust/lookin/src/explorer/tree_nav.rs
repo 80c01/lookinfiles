@@ -5,18 +5,17 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
-use crate::glib::Gboolean;
 use gtk4::prelude::{Cast, ObjectExt};
-use std::ffi::c_int;
 
 /// The explorer tree of the application
 pub fn tree_nav_tree(app: App) -> Option<ExplorerTreeObj> {
     app.tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
 }
 
-/// The explorer's list view widget (app->tree_view), None without one
+/// The explorer's list view widget (app.tree_view), None without one
 pub fn tree_nav_view(app: App) -> Option<gtk4::Widget> {
     app.tree_view.get()
 }
@@ -34,9 +33,9 @@ pub fn tree_nav_select(app: App, row: &RowObj) {
     }
 }
 
-fn select_position(app: App, pos: c_int) {
+fn select_position(app: App, pos: i32) {
     let Some(tree) = tree_nav_tree(app) else { return };
-    let n = tree.n_visible() as c_int;
+    let n = tree.n_visible() as i32;
     if n > 0 {
         if let Some(row) = tree.visible_row(pos.clamp(0, n - 1) as u32) {
             tree.select(&row);
@@ -45,17 +44,17 @@ fn select_position(app: App, pos: c_int) {
 }
 
 /// Position of the selected row, None if none
-fn selected_position(app: App) -> Option<c_int> {
+fn selected_position(app: App) -> Option<i32> {
     let tree = tree_nav_tree(app)?;
     let row = tree.selected()?;
-    Some(tree.position(&row).map_or(-1, |p| p as c_int))
+    Some(tree.position(&row).map_or(-1, |p| p as i32))
 }
 
-fn n_visible(app: App) -> c_int {
-    tree_nav_tree(app).map_or(0, |t| t.n_visible() as c_int)
+fn n_visible(app: App) -> i32 {
+    tree_nav_tree(app).map_or(0, |t| t.n_visible() as i32)
 }
 
-fn page_rows(app: App) -> c_int {
+fn page_rows(app: App) -> i32 {
     tree_nav_tree(app).map_or(0, |t| t.page_rows())
 }
 
@@ -73,7 +72,7 @@ pub fn select_last_row(app: App) {
 }
 
 /// Move the selection by delta visible rows (from the first row if none)
-fn move_selection(app: App, delta: c_int) {
+fn move_selection(app: App, delta: i32) {
     match selected_position(app) {
         Some(pos) if pos >= 0 => select_position(app, pos + delta),
         _ => select_position(app, 0),
@@ -197,27 +196,26 @@ pub fn tree_nav_unblock_selection_handler(app: App) {
     block_selection_handler(app, false);
 }
 
-/// The view of the explorer panel (SIDEBAR_VIEW_...), None without the
-/// application
-pub fn explorer_view(app: App) -> Option<c_int> {
-    Some(app.sidebar_view.get())
+/// The view of the explorer panel
+pub fn explorer_view(app: App) -> SidebarView {
+    app.sidebar_view.get()
 }
 
-/// Switch the explorer panel to view (SIDEBAR_VIEW_...); TRUE when it changed
-pub fn explorer_set_view(app: App, view: c_int) -> Gboolean {
-    tree_nav_set_view(app, view) as Gboolean
+/// Switch the explorer panel to view; true when it changed
+pub fn explorer_set_view(app: App, view: SidebarView) -> bool {
+    tree_nav_set_view(app, view)
 }
 
-/// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it changed
-pub fn tree_nav_set_view(app: App, view: c_int) -> bool {
-    if explorer_view(app).is_none_or(|v| v == view) {
+/// Switch the explorer panel to view; true when it changed
+pub fn tree_nav_set_view(app: App, view: SidebarView) -> bool {
+    if explorer_view(app) == view {
         return false;
     }
     app.sidebar_view.set(view);
     true
 }
 
-/// app->dir_cancellable cancelled and dropped: the running directory scan's
+/// app.dir_cancellable cancelled and dropped: the running directory scan's
 /// result is ignored
 pub fn cancel_dir_scan(app: App) {
     let c: Option<gtk4::gio::Cancellable> = app.dir_cancellable.take();

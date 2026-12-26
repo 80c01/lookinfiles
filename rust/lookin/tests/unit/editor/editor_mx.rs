@@ -9,8 +9,8 @@ use crate::support::{set_contents, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Label, TextBuffer, Window};
 use lookin::core::app_types::{App, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::{editor_tab_of_path, open_file};
-use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_modes_private::mode_state;
 use lookin::editor::editor_mx::*;
 use lookin::editor::editor_tagbar::editor_tagbar_shown;
@@ -129,7 +129,7 @@ fn text_file() {
     }
     let w = World::new();
     let tab = w.open_file("plain.txt", "just words\n");
-    assert_eq!(tab.mode.get(), EDITOR_MODE_NOTEPAD);
+    assert_eq!(tab.mode.get(), EditorMode::Notepad);
     assert!(run_ex(&tab, Some("TypeDefinition")));
     assert_eq!(status(&tab), "No code navigation for this file type");
     status_clear(&tab);
@@ -151,7 +151,7 @@ fn text_file() {
     w.clear();
 }
 
-fn shown(tab: &Tab) -> i32 {
+fn shown(tab: &Tab) -> bool {
     editor_tagbar_shown(tab)
 }
 

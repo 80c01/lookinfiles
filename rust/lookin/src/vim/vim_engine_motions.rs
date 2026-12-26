@@ -13,7 +13,7 @@ use super::vim_motion::{
 use super::vim_parse::VimCmd;
 use super::vim_regex::{compile, search_at};
 use super::vim_text::{end_of, get_char, start_of, It};
-use std::ffi::c_int;
+use crate::vim::vim_engine::VimMode;
 
 /// Motion of a command: where it goes and how operators take it
 #[derive(Clone, Copy)]
@@ -45,7 +45,7 @@ const fn k(c: u8) -> u32 {
     c as u32
 }
 
-fn motion_lines(e: &VimEngine, from: &It, delta: c_int, m: &mut Motion) -> bool {
+fn motion_lines(e: &VimEngine, from: &It, delta: i32, m: &mut Motion) -> bool {
     let mut line = from.line() + delta;
     let last = last_line(e);
     if line < 0 {
@@ -68,7 +68,7 @@ fn motion_lines(e: &VimEngine, from: &It, delta: c_int, m: &mut Motion) -> bool 
     true
 }
 
-fn motion_line_nonblank(e: &VimEngine, line: c_int, m: &mut Motion) -> bool {
+fn motion_line_nonblank(e: &VimEngine, line: i32, m: &mut Motion) -> bool {
     if line < 0 || line > last_line(e) {
         return false;
     }
@@ -97,7 +97,7 @@ fn word_pattern(word: &[u8], whole: bool) -> Vec<u8> {
     s
 }
 
-fn motion_section(e: &VimEngine, from: &It, count: c_int, forward: bool, brace: u32, m: &mut Motion) -> bool {
+fn motion_section(e: &VimEngine, from: &It, count: i32, forward: bool, brace: u32, m: &mut Motion) -> bool {
     let mut line = from.line();
     let last = last_line(e);
     for _ in 0..count {
@@ -502,7 +502,7 @@ pub fn move_cursor(e: &VimEngine, m: &Motion) {
         push_jump(e);
     }
     let mut pos = m.pos;
-    if e.mode.get() == MODE_NORMAL || (is_visual(e.mode.get()) && !m.want_eol) {
+    if e.mode.get() == VimMode::Normal || (is_visual(e.mode.get()) && !m.want_eol) {
         clamp_normal(&mut pos);
     }
     set_cursor(e, &pos);
@@ -510,7 +510,7 @@ pub fn move_cursor(e: &VimEngine, m: &Motion) {
         e.curswant.set(vcol(&pos, e.opt.get().tabstop));
         e.want_eol.set(m.want_eol);
     }
-    if e.mode.get() == MODE_VISUAL_BLOCK {
+    if e.mode.get() == VimMode::VisualBlock {
         e.vis_eol.set(m.want_eol || (m.keep_want && e.want_eol.get()));
         update_visual(e);
     }

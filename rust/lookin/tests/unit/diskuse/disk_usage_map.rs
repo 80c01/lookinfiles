@@ -9,13 +9,12 @@
 use crate::support::disk_tree::{name_of, TestTree, ROOT};
 use crate::support::display::no_display;
 use crate::support::gui::{self, click_of, is, render, tooltip_at, window};
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::disk_scan::DiskFolder;
 use lookin::diskuse::disk_usage_map::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -49,9 +48,9 @@ fn call(s: String) {
 /// Handlers logging their calls
 fn handlers() -> DiskUsageMapHandlers {
     DiskUsageMapHandlers {
-        selected: Some(Rc::new(|name: &CStr| call(format!("[selected {}]", name.to_str().unwrap())))),
+        selected: Some(Rc::new(|name: &[u8]| call(format!("[selected {}]", std::str::from_utf8(name).unwrap())))),
         open: Some(Rc::new(|folder: &DiskFolder| call(format!("[open {}]", name_of(folder))))),
-        reveal: Some(Rc::new(|path: &CStr| call(format!("[reveal {}]", path.to_str().unwrap())))),
+        reveal: Some(Rc::new(|path: &[u8]| call(format!("[reveal {}]", std::str::from_utf8(path).unwrap())))),
     }
 }
 
@@ -74,8 +73,7 @@ fn show(map: &Widget, folder: Option<&DiskFolder>) {
 }
 
 fn select(map: &Widget, name: &str) {
-    let n = cstr(name);
-    disk_usage_map_select(map, Some(&n));
+    disk_usage_map_select(map, Some(name.as_bytes()));
 }
 
 /// A map in a window, which keeps it

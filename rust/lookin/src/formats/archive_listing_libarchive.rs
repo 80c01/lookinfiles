@@ -1,15 +1,12 @@
 //! The formats of libarchive for archive_listing (`have_libarchive`): every
 //! archive it reads, and single compressed files through its raw format.
 
-use super::{
-    is_cancelled, ArchiveEntry, ArchiveListing, ENTRY_DIR, ENTRY_FILE, ENTRY_HARDLINK, ENTRY_OTHER, ENTRY_SYMLINK,
-    GZIP_TAR_MAX_US, INNER_HEAD,
-};
+use super::{is_cancelled, ArchiveEntry, ArchiveListing, EntryKind, GZIP_TAR_MAX_US, INNER_HEAD};
 use crate::gettext::{tr, N_};
 use crate::glib;
 use gtk4::gio::{Cancellable, IOErrorEnum};
 use gtk4::glib::Error;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
 const ARCHIVE_OK: c_int = 0;
@@ -170,30 +167,30 @@ impl Reader {
         })
     }
 
-    fn format_label(&self) -> &'static CStr {
+    fn format_label(&self) -> &'static str {
         match self.codes().1 & 0xff0000 {
-            0x30000 => N_(c"tar archive"),
-            0x10000 => N_(c"cpio archive"),
-            0x40000 => N_(c"ISO image"),
-            0x50000 => N_(c"ZIP archive"),
-            0x70000 => N_(c"ar archive"),
-            0xE0000 => N_(c"7-Zip archive"),
-            0xC0000 => N_(c"Cabinet archive"),
-            0xD0000 => N_(c"RAR archive"),
-            0x100000 => N_(c"RAR archive"),
-            0xB0000 => N_(c"LHA archive"),
-            0xA0000 => N_(c"xar archive"),
-            0xF0000 => N_(c"WARC archive"),
-            _ => c"archive",
+            0x30000 => N_("tar archive"),
+            0x10000 => N_("cpio archive"),
+            0x40000 => N_("ISO image"),
+            0x50000 => N_("ZIP archive"),
+            0x70000 => N_("ar archive"),
+            0xE0000 => N_("7-Zip archive"),
+            0xC0000 => N_("Cabinet archive"),
+            0xD0000 => N_("RAR archive"),
+            0x100000 => N_("RAR archive"),
+            0xB0000 => N_("LHA archive"),
+            0xA0000 => N_("xar archive"),
+            0xF0000 => N_("WARC archive"),
+            _ => "archive",
         }
     }
 }
 
 /// "xz-compressed tar archive"
-fn compose_format(filter: Option<&[u8]>, format: &CStr) -> CString {
+fn compose_format(filter: Option<&[u8]>, format: &str) -> String {
     match filter {
         None => format.to_owned(),
-        Some(f) => glib::cstring(&[f, b"-compressed ", format.to_bytes()].concat()),
+        Some(f) => glib::lossy(&[f, b"-compressed ", format.as_bytes()].concat()),
     }
 }
 
@@ -214,7 +211,7 @@ fn list_single(path: &CStr) -> Result<ArchiveListing, Error> {
             return Err(glib::io_error(IOErrorEnum::NotSupported, &message));
         }
     };
-    let mut l = ArchiveListing::new(&compose_format(a.filter_label(), N_(c"file")));
+    let mut l = ArchiveListing::new(&compose_format(a.filter_label(), N_("file")));
     l.single = true;
     let mut data = vec![0u8; INNER_HEAD];
     let mut got = 0usize;
@@ -244,25 +241,25 @@ pub(super) fn list(
         return list_single(&path);
     }
 
-    let mut l = ArchiveListing::new(N_(c"archive"));
+    let mut l = ArchiveListing::new(N_("archive"));
     let start = gtk4::glib::monotonic_time();
     while let Some(e) = entry {
         let mut kind = match e.filetype {
-            AE_IFDIR => ENTRY_DIR,
-            AE_IFLNK => ENTRY_SYMLINK,
-            AE_IFREG => ENTRY_FILE,
-            _ => ENTRY_OTHER,
+            AE_IFDIR => EntryKind::Dir,
+            AE_IFLNK => EntryKind::Symlink,
+            AE_IFREG => EntryKind::File,
+            _ => EntryKind::Other,
         };
         if e.hardlink.is_some() {
-            kind = ENTRY_HARDLINK;
+            kind = EntryKind::Hardlink;
         }
         let target = match kind {
-            ENTRY_SYMLINK => e.symlink,
-            ENTRY_HARDLINK => e.hardlink,
+            EntryKind::Symlink => e.symlink,
+            EntryKind::Hardlink => e.hardlink,
             _ => None,
         };
         let path_utf8 = glib::make_valid(&e.name.unwrap_or_default());
-        let size = if kind == ENTRY_FILE { e.size as u64 } else { 0 };
+        let size = if kind == EntryKind::File { e.size as u64 } else { 0 };
         let link = target.map(|t| glib::make_valid(&t));
         l.add(
             max_entries,

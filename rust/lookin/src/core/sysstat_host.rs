@@ -9,7 +9,7 @@ use super::sysstat::{
     sysstat_available, sysstat_parse_cpu, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_sample,
 };
 use super::sysstat::{SysCpuTimes, SysMemInfo, SysSample};
-use std::ffi::{c_double, c_int, c_uint, CString};
+use std::ffi::c_double;
 
 #[cfg(windows)]
 #[path = "sysstat_host_windows.rs"]
@@ -29,16 +29,16 @@ mod linux {
         sysstat_available(None)
     }
 
-    pub fn sample(flags: c_int) -> SysSample {
+    pub fn sample(flags: i32) -> SysSample {
         sysstat_sample(None, flags)
     }
 
-    pub fn cpu() -> Option<(SysCpuTimes, c_uint)> {
+    pub fn cpu() -> Option<(SysCpuTimes, u32)> {
         let mut cpu = Vec::new();
         if !read_proc("stat").is_some_and(|text| sysstat_parse_cpu(&text, &mut cpu)) {
             return None;
         }
-        let n = cpu.len() as c_uint;
+        let n = cpu.len() as u32;
         Some((cpu[0], if n > 1 { n - 1 } else { 1 }))
     }
 
@@ -52,12 +52,12 @@ mod linux {
         read_proc("loadavg").is_some_and(|text| sysstat_parse_loadavg(&text, load, &mut running, &mut total))
     }
 
-    pub fn os() -> CString {
+    pub fn os() -> String {
         if let Some(release) = read_proc("sys/kernel/osrelease") {
-            return glib::cstring(&[&b"Linux "[..], glib::strip(&release)].concat());
+            return glib::lossy(&[&b"Linux "[..], glib::strip(&release)].concat());
         }
         let name = gtk4::glib::os_info("NAME");
-        name.map_or_else(|| c"?".to_owned(), |n| glib::cstring(n.as_bytes()))
+        name.map_or_else(|| "?".to_owned(), |n| n.to_string())
     }
 }
 
@@ -82,12 +82,12 @@ pub fn sysstat_host_has_proc_state() -> bool {
 }
 
 /// A snapshot of this machine (may block: a worker thread)
-pub fn sysstat_host_sample(flags: c_int) -> SysSample {
+pub fn sysstat_host_sample(flags: i32) -> SysSample {
     host::sample(flags)
 }
 
 /// The times of all the CPUs and their number
-pub fn sysstat_host_cpu() -> Option<(SysCpuTimes, c_uint)> {
+pub fn sysstat_host_cpu() -> Option<(SysCpuTimes, u32)> {
     host::cpu()
 }
 
@@ -102,6 +102,6 @@ pub fn sysstat_host_load(load: &mut [c_double; 3]) -> bool {
 }
 
 /// The name of the system ("Linux 6.8.0", "Windows 11 (22631)")
-pub fn sysstat_host_os() -> CString {
+pub fn sysstat_host_os() -> String {
     host::os()
 }

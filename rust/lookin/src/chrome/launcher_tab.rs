@@ -3,7 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::open_untitled;
 use crate::editor::editor_notebooks::{move_page, take_out_page};
 use crate::gettext::{tr, tr_found, N_};
@@ -19,21 +21,15 @@ use gtk4::gdk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::rc::Rc;
-
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
 
 const LAUNCHER_KEY: &str = "lookin-launcher-tab";
 
 // EditorMode
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 
 /// _() of a string marked with N_()
-fn gettext_of(s: &CStr) -> String {
-    tr_found(s.to_bytes()).as_deref().unwrap_or(s).to_string_lossy().into_owned()
+fn gettext_of(s: &str) -> String {
+    tr_found(s).as_deref().unwrap_or(s).to_string()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,85 +45,85 @@ enum LaunchKind {
 }
 
 struct LauncherApp {
-    id: &'static CStr,
+    id: &'static str,
     kind: LaunchKind,
-    label: &'static CStr,             // N_()
-    desc: &'static CStr,              // N_()
-    glyph: Option<&'static CStr>,     // glyph_image_set(), or None
-    file_icon: Option<&'static CStr>, // file name of a file-type icon, or None
-    missing: Option<&'static CStr>,   // N_(): why it is not available
+    label: &'static str,             // N_()
+    desc: &'static str,              // N_()
+    glyph: Option<&'static str>,     // glyph_image_set(), or None
+    file_icon: Option<&'static str>, // file name of a file-type icon, or None
+    missing: Option<&'static str>,   // N_(): why it is not available
 }
 
 static APPS: [LauncherApp; 8] = [
     LauncherApp {
-        id: c"web",
+        id: "web",
         kind: LaunchKind::Web,
-        label: N_(c"Web Browser"),
-        desc: N_(c"Web pages in a tab"),
-        glyph: Some(c"globe"),
+        label: N_("Web Browser"),
+        desc: N_("Web pages in a tab"),
+        glyph: Some("globe"),
         file_icon: None,
-        missing: Some(N_(c"Needs WebKitGTK 6.0 (WebView2 on Windows)")),
+        missing: Some(N_("Needs WebKitGTK 6.0 (WebView2 on Windows)")),
     },
     LauncherApp {
-        id: c"jupyter",
+        id: "jupyter",
         kind: LaunchKind::Jupyter,
-        label: N_(c"Jupyter Notebook"),
-        desc: N_(c"A new notebook in memory, run cell by cell"),
+        label: N_("Jupyter Notebook"),
+        desc: N_("A new notebook in memory, run cell by cell"),
         glyph: None,
-        file_icon: Some(c"notebook.ipynb"),
+        file_icon: Some("notebook.ipynb"),
         missing: None,
     },
     LauncherApp {
-        id: c"canvas",
+        id: "canvas",
         kind: LaunchKind::Canvas,
-        label: N_(c"Canvas"),
-        desc: N_(c"A new Canvas note: text boxes and pictures on a page"),
-        glyph: Some(c"canvas"),
+        label: N_("Canvas"),
+        desc: N_("A new Canvas note: text boxes and pictures on a page"),
+        glyph: Some("canvas"),
         file_icon: None,
         missing: None,
     },
     LauncherApp {
-        id: c"org",
+        id: "org",
         kind: LaunchKind::Org,
-        label: N_(c"Org-mode"),
-        desc: N_(c"An empty Org-mode document"),
+        label: N_("Org-mode"),
+        desc: N_("An empty Org-mode document"),
         glyph: None,
-        file_icon: Some(c"notes.org"),
+        file_icon: Some("notes.org"),
         missing: None,
     },
     LauncherApp {
-        id: c"markdown",
+        id: "markdown",
         kind: LaunchKind::Markdown,
-        label: N_(c"Markdown"),
-        desc: N_(c"An empty Markdown document"),
+        label: N_("Markdown"),
+        desc: N_("An empty Markdown document"),
         glyph: None,
-        file_icon: Some(c"README.md"),
+        file_icon: Some("README.md"),
         missing: None,
     },
     LauncherApp {
-        id: c"vim",
+        id: "vim",
         kind: LaunchKind::Vim,
-        label: N_(c"Vim"),
-        desc: N_(c"An empty editor tab with the Vim keys"),
-        glyph: Some(c"document-edit"),
+        label: N_("Vim"),
+        desc: N_("An empty editor tab with the Vim keys"),
+        glyph: Some("document-edit"),
         file_icon: None,
         missing: None,
     },
     LauncherApp {
-        id: c"emacs",
+        id: "emacs",
         kind: LaunchKind::Emacs,
-        label: N_(c"Emacs"),
-        desc: N_(c"An empty editor tab with the Emacs keys"),
-        glyph: Some(c"document-edit"),
+        label: N_("Emacs"),
+        desc: N_("An empty editor tab with the Emacs keys"),
+        glyph: Some("document-edit"),
         file_icon: None,
         missing: None,
     },
     LauncherApp {
-        id: c"notepad",
+        id: "notepad",
         kind: LaunchKind::Notepad,
-        label: N_(c"Notepad"),
-        desc: N_(c"An empty editor tab with the usual keys"),
-        glyph: Some(c"text-x-generic"),
+        label: N_("Notepad"),
+        desc: N_("An empty editor tab with the usual keys"),
+        glyph: Some("text-x-generic"),
         file_icon: None,
         missing: None,
     },
@@ -137,8 +133,8 @@ static APPS: [LauncherApp; 8] = [
 struct LauncherTab {
     app: App,
     page: glib::WeakRef<gtk::Widget>,
-    label: gtk::Widget,     // the tab header, kept while its workspace is hidden
-    hidden_at: Cell<c_int>, // its position in the preview notebook when hidden
+    label: gtk::Widget,   // the tab header, kept while its workspace is hidden
+    hidden_at: Cell<i32>, // its position in the preview notebook when hidden
     list: gtk::ListView,
     empty: gtk::Label,
     filter: gtk::CustomFilter,
@@ -147,12 +143,12 @@ struct LauncherTab {
 }
 
 fn app_of_id(id: &str) -> Option<&'static LauncherApp> {
-    APPS.iter().find(|a| a.id.to_bytes() == id.as_bytes())
+    APPS.iter().find(|a| a.id.as_bytes() == id.as_bytes())
 }
 
 fn app_available(a: &LauncherApp) -> bool {
     match a.kind {
-        LaunchKind::Web => browser_available() != 0,
+        LaunchKind::Web => browser_available(),
         _ => true,
     }
 }
@@ -165,17 +161,13 @@ fn tab_of(page: &gtk::Widget) -> Option<Rc<LauncherTab>> {
     rust_data::<_, LauncherTab>(page, LAUNCHER_KEY)
 }
 
-fn preview_notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast::<gtk::Notebook>()
-}
-
 fn ensure_css() {
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
     theme_add_css_str(
-        c".launcher { background-color: @bg_view; }\
+        ".launcher { background-color: @bg_view; }\
 .launcher listview { background: none; }\
 .launcher row { padding: 6px 10px; border-radius: 6px; }\
 .launcher .launcher-title { color: @fg_strong; }\
@@ -227,19 +219,19 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
             }
         }
         LaunchKind::Org => {
-            open_untitled(app, Some(&nb), EDITOR_MODE_ORGMODE, None);
+            open_untitled(app, Some(&nb), EditorMode::Orgmode, None);
         }
         LaunchKind::Markdown => {
             open_untitled(app, Some(&nb), app.default_editor_mode.get(), Some(b".md"));
         }
         LaunchKind::Vim => {
-            open_untitled(app, Some(&nb), EDITOR_MODE_VIM, None);
+            open_untitled(app, Some(&nb), EditorMode::Vim, None);
         }
         LaunchKind::Emacs => {
-            open_untitled(app, Some(&nb), EDITOR_MODE_EMACS, None);
+            open_untitled(app, Some(&nb), EditorMode::Emacs, None);
         }
         LaunchKind::Notepad => {
-            open_untitled(app, Some(&nb), EDITOR_MODE_NOTEPAD, None);
+            open_untitled(app, Some(&nb), EditorMode::Notepad, None);
         }
     }
     // The new tab takes the place of this one
@@ -269,9 +261,7 @@ fn filter_matches(query: &RefCell<Option<String>>, item: &glib::Object) -> bool 
     let Some(a) = app_of_item(Some(item.clone())) else { return false };
     let query = query.borrow();
     let Some(q) = query.as_deref() else { return true };
-    contains_folded(&gettext_of(a.label), q)
-        || contains_folded(&gettext_of(a.desc), q)
-        || contains_folded(&a.id.to_string_lossy(), q)
+    contains_folded(&gettext_of(a.label), q) || contains_folded(&gettext_of(a.desc), q) || contains_folded(a.id, q)
 }
 
 fn on_search_changed(lt: &LauncherTab, entry: &gtk::SearchEntry) {
@@ -300,19 +290,19 @@ fn on_entry_key(lt: &LauncherTab, keyval: gdk::Key, state: gdk::ModifierType) ->
         close_page(lt, true);
         return true;
     }
-    let step: c_int = match keyval {
+    let step: i32 = match keyval {
         gdk::Key::Down | gdk::Key::KP_Down => 1,
         gdk::Key::Up | gdk::Key::KP_Up => -1,
         gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 5,
         gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -5,
         _ => return false,
     };
-    let n = lt.sel.n_items() as c_int;
+    let n = lt.sel.n_items() as i32;
     if n == 0 {
         return true;
     }
     let sel = lt.sel.selected();
-    let pos = if sel == gtk::INVALID_LIST_POSITION { 0 } else { sel as c_int + step };
+    let pos = if sel == gtk::INVALID_LIST_POSITION { 0 } else { sel as i32 + step };
     let pos = pos.clamp(0, n - 1) as u32;
     lt.sel.set_selected(pos);
     lt.list.scroll_to(pos, gtk::ListScrollFlags::NONE, None);
@@ -356,7 +346,7 @@ fn on_row_bind(item: &gtk::ListItem) {
     if let Some(f) = a.file_icon {
         file_type_image_update(&file_icon, f, false);
     } else {
-        glyph_image_update(&glyph, a.glyph.map(CStr::to_bytes));
+        glyph_image_update(&glyph, a.glyph.map(str::as_bytes));
     }
     file_icon.set_visible(a.file_icon.is_some());
     glyph.set_visible(a.file_icon.is_none());
@@ -383,7 +373,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
 
     let entry = gtk::SearchEntry::new();
     entry.set_search_delay(0);
-    entry.set_placeholder_text(Some(&tr("Search the applications").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Search the applications")));
     entry.set_margin_top(12);
     entry.set_margin_start(12);
     entry.set_margin_end(12);
@@ -391,7 +381,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
 
     let ids = gtk::StringList::new(&[]);
     for a in APPS.iter() {
-        ids.append(&a.id.to_string_lossy());
+        ids.append(a.id);
     }
     let query: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let q = query.clone();
@@ -422,14 +412,14 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     scroll.set_margin_end(6);
     page.append(&scroll);
 
-    let empty = gtk::Label::new(Some(&tr("No application matches").to_string_lossy()));
+    let empty = gtk::Label::new(Some(&tr("No application matches")));
     empty.add_css_class("launcher-empty");
     empty.set_visible(false);
     empty.set_margin_bottom(12);
     page.append(&empty);
 
     // Tab header: icon and name; closed with Ctrl+W or a middle click
-    let label = glyph_label(Some(b"view-grid"), Some(tr("Applications").as_c_str())).upcast::<gtk::Widget>();
+    let label = glyph_label(Some(b"view-grid"), Some(tr("Applications").as_str())).upcast::<gtk::Widget>();
 
     let lt = Rc::new(LauncherTab {
         app,
@@ -504,7 +494,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     entry.grab_focus();
 }
 
-pub fn launcher_tab_close_shown(app: App) -> Gboolean {
+pub fn launcher_tab_close_shown(app: App) -> bool {
     let mut w = app.window.get().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
     let mut lt = None;
     while let (Some(cur), None) = (w.clone(), &lt) {
@@ -512,20 +502,20 @@ pub fn launcher_tab_close_shown(app: App) -> Gboolean {
         w = cur.parent();
     }
     if lt.is_none() {
-        if let Some(nb) = preview_notebook(app) {
+        if let Some(nb) = app.notebook.get() {
             if let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) {
                 lt = tab_of(&page).filter(|_| page.is_mapped());
             }
         }
     }
-    let Some(lt) = lt else { return FALSE };
+    let Some(lt) = lt else { return false };
     close_page(&lt, true);
-    TRUE
+    true
 }
 
 /// The Applications tabs of the preview notebook, in their order
-fn preview_pages(app: App) -> Vec<gtk::Widget> {
-    let Some(nb) = preview_notebook(app) else { return Vec::new() };
+fn preview_pages(notebook: &Slot<gtk4::Notebook>) -> Vec<gtk::Widget> {
+    let Some(nb) = notebook.get() else { return Vec::new() };
     (0..nb.n_pages()).filter_map(|i| nb.nth_page(Some(i))).filter(|p| tab_of(p).is_some()).collect()
 }
 
@@ -539,26 +529,26 @@ fn detach_page(page: gtk::Widget) -> gtk::Widget {
             }
         }
         let at = nb.page_num(&page);
-        lt.hidden_at.set(at.map_or(-1, |n| n as c_int));
+        lt.hidden_at.set(at.map_or(-1, |n| n as i32));
         nb.remove_page(at);
     }
     page
 }
 
-pub fn launcher_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let pages = preview_pages(app);
+pub fn launcher_tab_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let pages = preview_pages(notebook);
     for page in pages {
         // The list holds the page (a reference of its own)
         ws.launcher_pages.push_held(&detach_page(page));
     }
 }
 
-pub fn launcher_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+pub fn launcher_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     let pages = ws.launcher_pages.take();
-    if let Some(nb) = preview_notebook(app) {
+    if let Some(nb) = notebook.get() {
         for page in pages {
             let Some(lt) = tab_of(&page) else { continue };
-            let at = lt.hidden_at.get().min(nb.n_pages() as c_int);
+            let at = lt.hidden_at.get().min(nb.n_pages() as i32);
             nb.insert_page(&page, Some(&lt.label), u32::try_from(at).ok());
             nb.set_tab_reorderable(&page, true);
             nb.set_tab_detachable(&page, true);
@@ -571,7 +561,7 @@ pub fn launcher_tab_workspace_removed(app: App, ws: &VirtualLayout) {
         && app.current_ws.get() < app.num_workspaces.get()
         && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
-        for page in preview_pages(app) {
+        for page in preview_pages(&app.notebook) {
             drop(detach_page(page));
         }
     }

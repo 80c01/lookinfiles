@@ -3,9 +3,8 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
-use crate::glib::{self, Gboolean};
+use crate::glib::{self};
 use gtk4::gio::prelude::CancellableExt;
-use std::ffi::c_int;
 use std::io::Read;
 
 /// Files listed
@@ -21,8 +20,8 @@ pub const TEXT_SEARCH_MAX_FILE_BYTES: u32 = 4 * 1024 * 1024;
 pub const TEXT_SEARCH_MAX_RESULTS: u32 = 5000;
 
 /// TextSearchStop
-pub const TEXT_SEARCH_MAX_RESULTS_HIT: c_int = 1;
-pub const TEXT_SEARCH_MAX_BYTES_HIT: c_int = 2;
+pub const TEXT_SEARCH_MAX_RESULTS_HIT: i32 = 1;
+pub const TEXT_SEARCH_MAX_BYTES_HIT: i32 = 2;
 
 /// Limits (text_search.rs, code_index.rs)
 const MAX_BYTES: usize = 512 * 1024 * 1024;
@@ -36,23 +35,23 @@ const FILE_BLOCK: usize = 1024 * 1024;
 const FILE_LONG_LINE: usize = 16 * 1024 * 1024;
 
 // GRegexCompileFlags
-const REGEX_CASELESS: c_int = gtk4::glib::ffi::G_REGEX_CASELESS as c_int;
-const REGEX_MULTILINE: c_int = gtk4::glib::ffi::G_REGEX_MULTILINE as c_int;
-const REGEX_RAW: c_int = gtk4::glib::ffi::G_REGEX_RAW as c_int;
-const REGEX_OPTIMIZE: c_int = gtk4::glib::ffi::G_REGEX_OPTIMIZE as c_int;
-const REGEX_NEWLINE_ANYCRLF: c_int = gtk4::glib::ffi::G_REGEX_NEWLINE_ANYCRLF as c_int;
+const REGEX_CASELESS: i32 = gtk4::glib::ffi::G_REGEX_CASELESS as i32;
+const REGEX_MULTILINE: i32 = gtk4::glib::ffi::G_REGEX_MULTILINE as i32;
+const REGEX_RAW: i32 = gtk4::glib::ffi::G_REGEX_RAW as i32;
+const REGEX_OPTIMIZE: i32 = gtk4::glib::ffi::G_REGEX_OPTIMIZE as i32;
+const REGEX_NEWLINE_ANYCRLF: i32 = gtk4::glib::ffi::G_REGEX_NEWLINE_ANYCRLF as i32;
 // TextSearchStop
-const STOP_MAX_RESULTS: c_int = 1;
-const STOP_MAX_BYTES: c_int = 2;
+const STOP_MAX_RESULTS: i32 = 1;
+const STOP_MAX_BYTES: i32 = 2;
 
 /// How a text is searched
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextSearchOptions {
-    pub match_case: Gboolean,
-    pub whole_word: Gboolean,
-    pub regex: Gboolean,
-    pub fuzzy: Gboolean,
+    pub match_case: bool,
+    pub whole_word: bool,
+    pub regex: bool,
+    pub fuzzy: bool,
 }
 
 /// What a search of files did
@@ -60,7 +59,7 @@ pub struct TextSearchOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextSearchStats {
     /// 0, TEXT_SEARCH_MAX_RESULTS_HIT or TEXT_SEARCH_MAX_BYTES_HIT
-    pub stop: c_int,
+    pub stop: i32,
     pub searched: u32,
     pub skipped_large: u32,
     pub too_complex: u32,
@@ -71,9 +70,9 @@ pub struct TextSearchStats {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextMatch {
     pub path: Vec<u8>,
-    pub line: c_int,
-    pub column: c_int,
-    pub length: c_int,
+    pub line: i32,
+    pub column: i32,
+    pub length: i32,
     pub text: Vec<u8>,
 }
 
@@ -84,9 +83,9 @@ pub struct TextFileMatch {
     pub count: u32,
     /// The maximum was reached
     pub capped: bool,
-    pub line: c_int,
-    pub column: c_int,
-    pub length: c_int,
+    pub line: i32,
+    pub column: i32,
+    pub length: i32,
     pub text: Vec<u8>,
     pub binary: bool,
     pub unreadable: bool,
@@ -99,13 +98,13 @@ fn cancelled(cancellable: Option<&gtk4::gio::Cancellable>) -> bool {
     cancellable.is_some_and(|c| c.is_cancelled())
 }
 
-/// The regular expression of a search: Err(GLib's message) when it does
+/// The regular expression of a search: Err(GLib's error) when it does
 /// not compile
-fn compile(query: &[u8], opts: &TextSearchOptions, raw: bool) -> Result<glib::Regex, Vec<u8>> {
-    let body = if opts.regex != 0 { query.to_vec() } else { glib::regex_escape(query) };
-    let pattern = if opts.whole_word != 0 { [b"\\b(?:".as_slice(), &body, b")\\b"].concat() } else { body };
+fn compile(query: &[u8], opts: &TextSearchOptions, raw: bool) -> Result<glib::Regex, gtk4::glib::Error> {
+    let body = if opts.regex { query.to_vec() } else { glib::regex_escape(query) };
+    let pattern = if opts.whole_word { [b"\\b(?:".as_slice(), &body, b")\\b"].concat() } else { body };
     let mut flags = REGEX_MULTILINE | REGEX_NEWLINE_ANYCRLF | REGEX_OPTIMIZE;
-    if opts.match_case == 0 {
+    if !opts.match_case {
         flags |= REGEX_CASELESS;
     }
     if raw {
@@ -137,7 +136,7 @@ struct Matcher {
     max_count: u32,
     count: u32,
     /// Line of the text searched in the file
-    line_base: c_int,
+    line_base: i32,
 }
 
 impl Matcher {
@@ -158,7 +157,7 @@ impl Matcher {
             count: 0,
             line_base: 0,
         };
-        if opts.fuzzy != 0 {
+        if opts.fuzzy {
             let valid = glib::make_valid(query);
             let letters: Vec<u32> = String::from_utf8_lossy(&valid)
                 .chars()
@@ -170,7 +169,7 @@ impl Matcher {
             m.fuzzy = Some(letters);
             return any.then_some(m);
         }
-        if opts.regex == 0 && opts.whole_word == 0 && (opts.match_case != 0 || query.is_ascii()) {
+        if !opts.regex && !opts.whole_word && (opts.match_case || query.is_ascii()) {
             m.literal = true;
             return Some(m);
         }
@@ -179,7 +178,7 @@ impl Matcher {
     }
 
     fn fold(&self, c: u32) -> u32 {
-        if self.opts.match_case != 0 || c == NO_CHAR {
+        if self.opts.match_case || c == NO_CHAR {
             c
         } else {
             glib::unichar_tolower(c)
@@ -213,8 +212,8 @@ impl Matcher {
         out.push(TextMatch {
             path: glib::until_nul(path).to_vec(),
             line: self.line_base.wrapping_add(c.line),
-            column: (hit - c.line_start) as c_int,
-            length: len as c_int,
+            column: (hit - c.line_start) as i32,
+            length: len as i32,
             text: shown_line(&text[c.line_start..]),
         });
         self.max_count == 0 || self.count < self.max_count
@@ -222,7 +221,7 @@ impl Matcher {
 
     fn search_literal(&mut self, path: &[u8], text: &[u8], out: &mut Vec<TextMatch>) -> bool {
         let n = self.query.len();
-        let exact = self.opts.match_case != 0;
+        let exact = self.opts.match_case;
         let query = self.query.clone();
         let first_lo = query[0].to_ascii_lowercase();
         let mut c = Cursor::default();
@@ -382,7 +381,7 @@ fn utf8_skip(lead: u8) -> usize {
 struct Cursor {
     at: usize,
     line_start: usize,
-    line: c_int,
+    line: i32,
 }
 
 impl Cursor {
@@ -416,27 +415,27 @@ fn shown_line(text: &[u8]) -> Vec<u8> {
 /// Why query is not a valid regular expression (None: it is, or the
 /// options do not make it one)
 pub fn text_search_check(query: &[u8], opts: &TextSearchOptions) -> Option<Vec<u8>> {
-    if opts.fuzzy != 0 || opts.regex == 0 {
+    if opts.fuzzy || !opts.regex {
         return None;
     }
-    compile(query, opts, false).err().filter(|e| !e.is_empty())
+    compile(query, opts, false).err().map(|e| e.message().as_bytes().to_vec()).filter(|e| !e.is_empty())
 }
 
 /// The options as shown ("any case, whole word"...)
 pub fn text_search_describe(opts: Option<&TextSearchOptions>) -> Vec<u8> {
     let o = opts;
     // TRANSLATORS: the search options, a list separated by ", "
-    let mut s = if o.is_some_and(|o| o.match_case != 0) { tr("case sensitive") } else { tr("any case") }.into_bytes();
+    let mut s = if o.is_some_and(|o| o.match_case) { tr("case sensitive") } else { tr("any case") }.into_bytes();
     if let Some(o) = o {
-        if o.fuzzy != 0 {
+        if o.fuzzy {
             s.extend_from_slice(b", ");
             s.extend_from_slice(tr("letters in order").as_bytes());
         } else {
-            if o.whole_word != 0 {
+            if o.whole_word {
                 s.extend_from_slice(b", ");
                 s.extend_from_slice(tr("whole word").as_bytes());
             }
-            if o.regex != 0 {
+            if o.regex {
                 s.extend_from_slice(b", ");
                 s.extend_from_slice(tr("regex").as_bytes());
             }
@@ -521,7 +520,7 @@ impl TextMatcher {
 
     /// The matches in text, the lines of path from first_line, added to
     /// out; false when TEXT_SEARCH_MAX_RESULTS are there
-    pub fn search_text(&mut self, path: &[u8], first_line: c_int, text: &[u8], out: &mut Vec<TextMatch>) -> bool {
+    pub fn search_text(&mut self, path: &[u8], first_line: i32, text: &[u8], out: &mut Vec<TextMatch>) -> bool {
         let m = &mut self.m;
         m.max_count = 0;
         m.line_base = first_line;
@@ -614,7 +613,7 @@ impl Matcher {
             }
             m.failed = false;
             go_on = m.search_text(path, &buf[..upto], &mut refs);
-            m.line_base = m.line_base.wrapping_add(buf[..upto].iter().filter(|&&b| b == b'\n').count() as c_int);
+            m.line_base = m.line_base.wrapping_add(buf[..upto].iter().filter(|&&b| b == b'\n').count() as i32);
             if m.failed {
                 out.too_complex = true;
             }

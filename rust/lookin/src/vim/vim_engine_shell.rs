@@ -5,12 +5,12 @@
 
 use super::vim_engine::*;
 use super::vim_engine_ops::delete_lines;
+use super::vim_error::VimError;
 use super::vim_motion::line_end;
 use crate::core::shell_command::{output_shown, output_text, shell_command};
 use crate::glib::until_nul;
-use std::ffi::c_int;
 
-fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, VimError> {
     let fname = host_file_name(e);
     let mut s = Vec::new();
     let mut i = 0;
@@ -22,7 +22,7 @@ fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> 
         } else if c == b'%' {
             match &fname {
                 Some(f) if !f.is_empty() => s.extend_from_slice(f),
-                _ => return Err(b"E499: Empty file name for '%'".to_vec()),
+                _ => return Err("E499: Empty file name for '%'".into()),
             }
         } else {
             s.push(c);
@@ -80,7 +80,7 @@ pub fn run_shell(e: &VimEngine, arg: &[u8], input: Option<&[u8]>) -> Option<Vec<
     let cmd = match expand_file_wildcards(e, &arg) {
         Ok(c) => c,
         Err(err) => {
-            message(e, true, &err);
+            message(e, true, err.message().as_bytes());
             return None;
         }
     };
@@ -104,7 +104,7 @@ fn show_output(e: &VimEngine, out: &[u8]) {
 }
 
 /// The lines, each with its line break
-fn lines_input(e: &VimEngine, l1: c_int, l2: c_int) -> Vec<u8> {
+fn lines_input(e: &VimEngine, l1: i32, l2: i32) -> Vec<u8> {
     let mut s = Vec::new();
     for l in l1..=l2 {
         s.extend_from_slice(&line_text(e, l));
@@ -115,7 +115,7 @@ fn lines_input(e: &VimEngine, l1: c_int, l2: c_int) -> Vec<u8> {
 
 /// :!cmd shows the output; :[range]!cmd replaces the lines with what the
 /// command makes of them (a command that fails leaves them)
-pub fn ex_filter(e: &VimEngine, cmd: &[u8], range: Option<(c_int, c_int)>) {
+pub fn ex_filter(e: &VimEngine, cmd: &[u8], range: Option<(i32, i32)>) {
     let Some((l1, l2)) = range else {
         let beeped = e.beeped.replace(false);
         if let Some(out) = run_shell(e, cmd, None) {
@@ -150,7 +150,7 @@ pub fn ex_filter(e: &VimEngine, cmd: &[u8], range: Option<(c_int, c_int)>) {
 }
 
 /// :w !cmd: the lines go to the command, the text stays
-pub fn write_to_command(e: &VimEngine, cmd: &[u8], l1: c_int, l2: c_int) {
+pub fn write_to_command(e: &VimEngine, cmd: &[u8], l1: i32, l2: i32) {
     let blank = cmd.iter().take_while(|&&c| c == b' ').count();
     let beeped = e.beeped.replace(false);
     let out = run_shell(e, &cmd[blank..], Some(&lines_input(e, l1, l2)));

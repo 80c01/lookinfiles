@@ -5,14 +5,15 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
+use crate::core::nav_keys::NavPrefix;
 use crate::core::settings_store::Settings;
+use crate::core::view_modes::{EditorMode, SidebarView, SortMode};
 use gtk4::gio::Cancellable;
 use gtk4::glib::MainLoop;
 use gtk4::glib::Object;
 use gtk4::{TextBuffer, TextMark, Widget, Window};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::ffi::{c_int, CStr, CString};
 use std::rc::{Rc, Weak};
 
 /// The expanded directories of the explorer (a workspace keeps its own;
@@ -26,34 +27,18 @@ pub const PREVIEW_THRESHOLD: i64 = 512 * 1024;
 pub const PREVIEW_BYTES: usize = 64 * 1024;
 
 /// Minimap width in pixels
-pub const MINIMAP_WIDTH: c_int = 110;
+pub const MINIMAP_WIDTH: i32 = 110;
 
 /// Text viewer padding in pixels for text/code preview
-pub const PREVIEW_TEXT_PADDING_X: c_int = 10;
-pub const PREVIEW_TEXT_PADDING_Y: c_int = 6;
-pub const SIDEBAR_VIEW_FILES: c_int = 0;
-pub const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-pub const SIDEBAR_VIEW_NOTES: c_int = 2;
-pub const SIDEBAR_VIEW_REMOTE: c_int = 3;
-
-/// App_types.h
-pub const SIDEBAR_VIEW_GAMES: c_int = 4;
-
-/// EditorMode
-pub const EDITOR_MODE_NOTEPAD: c_int = 0;
-pub const EDITOR_MODE_VIM: c_int = 1;
-pub const EDITOR_MODE_EMACS: c_int = 2;
-pub const EDITOR_MODE_ORGMODE: c_int = 3;
-pub use crate::explorer::dir_scan::{SORT_COUNT, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
-pub const TEXT_SCROLLBAR_CLEARANCE: c_int = 14;
+pub const PREVIEW_TEXT_PADDING_X: i32 = 10;
+pub const PREVIEW_TEXT_PADDING_Y: i32 = 6;
+pub const TEXT_SCROLLBAR_CLEARANCE: i32 = 14;
 
 /// MAX_VIRTUAL_LAYOUTS
 pub const MAX_VIRTUAL_LAYOUTS: usize = 8;
 
-/// EditorMode
-pub type EditorMode = c_int;
 /// GtkOrientation
-pub type Orientation = c_int;
+pub type Orientation = i32;
 
 /// EditorTab: one file open for editing, a notebook tab
 pub struct EditorTab {
@@ -61,20 +46,20 @@ pub struct EditorTab {
     pub name: Bytes,
     pub is_buffer: Cell<bool>,
     pub container: Slot<Widget>,
-    pub scroll: Slot<Widget>,
-    pub view: Slot<Widget>,
+    pub scroll: Slot<gtk4::ScrolledWindow>,
+    pub view: Slot<gtk4::TextView>,
     pub window: Slot<Widget>,
     pub buffer: Slot<TextBuffer>,
     pub tab_label: Slot<Widget>,
     pub minimap: Slot<Widget>,
-    pub nb: Slot<Widget>,
+    pub nb: Slot<gtk4::Notebook>,
     /// None: a tab made without one (the tests')
     pub app: Cell<Option<App>>,
     pub mode: Cell<EditorMode>,
     pub text_mode: Cell<bool>,
     pub status_bar: Slot<Widget>,
-    pub line_ending: Cell<Option<&'static CStr>>, // None: unknown
-    pub final_break: Cell<Option<&'static CStr>>, // None: unknown
+    pub line_ending: Cell<Option<&'static str>>, // None: unknown
+    pub final_break: Cell<Option<&'static str>>, // None: unknown
     pub view_insert: Slot<TextMark>,
     pub view_bound: Slot<TextMark>,
     pub view_passive: Cell<bool>,
@@ -98,9 +83,9 @@ pub struct VirtualLayout {
     pub expanded_paths: RefCell<HashSet<Vec<u8>>>,
     pub selected_path: Bytes,
     pub show_hidden: Cell<bool>,
-    pub sidebar_view: Cell<c_int>,
-    pub sort_mode: Cell<c_int>,
-    pub notebook_page: Cell<c_int>,
+    pub sidebar_view: Cell<SidebarView>,
+    pub sort_mode: Cell<SortMode>,
+    pub notebook_page: Cell<i32>,
     pub editors: RefCell<Vec<Tab>>,
     pub editor_panel: Held<Widget>,
     pub render_raw: Cell<bool>,
@@ -129,17 +114,17 @@ pub struct VirtualLayout {
     pub ext: Ext,
 }
 
-/// A Deep Search asked by another tab (APP_EVENT_RUN_DEEP_SEARCH): the files
+/// A Deep Search asked by another tab (AppEvent::RunDeepSearch): the files
 /// below folder within the criteria given
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepSearchRequest {
-    pub folder: Option<CString>,
-    pub extensions: Option<CString>,
-    pub min_size: Option<CString>,
-    pub max_size: Option<CString>,
-    pub after: Option<CString>,
-    pub before: Option<CString>,
-    pub exclude: Option<CString>,
+    pub folder: Option<Vec<u8>>,
+    pub extensions: Option<String>,
+    pub min_size: Option<String>,
+    pub max_size: Option<String>,
+    pub after: Option<String>,
+    pub before: Option<String>,
+    pub exclude: Option<String>,
 }
 
 /// AppData: the shared application state
@@ -149,23 +134,23 @@ pub struct AppData {
     pub start_dir: Bytes,
     pub tree: Slot<Object>, // the ExplorerTree
     pub tree_view: Slot<Widget>,
-    pub text_view: Slot<Widget>,
+    pub text_view: Slot<gtk4::TextView>,
     pub selection_changed_id: RefCell<Option<gtk4::glib::SignalHandlerId>>,
     pub left_vbox: Slot<Widget>,
     pub show_hidden: Cell<bool>,
-    pub sidebar_view: Cell<c_int>,
-    pub session_save_ws: Cell<c_int>,
+    pub sidebar_view: Cell<SidebarView>,
+    pub session_save_ws: Cell<i32>,
     pub session_open_target: Bytes,
     pub deep_search_open_target: Bytes,
     pub deep_search_request: RefCell<Option<DeepSearchRequest>>,
     pub bookmark_add_target: Bytes,
     pub bookmark_add_name: Bytes,
     pub preview_request_path: Bytes,
-    pub preview_request_line: Cell<c_int>,
+    pub preview_request_line: Cell<i32>,
     pub edit_request_path: Bytes,
-    pub sort_mode: Cell<c_int>,
-    pub nav_prefix: Cell<c_int>,
-    pub nav_recenter_step: Cell<c_int>,
+    pub sort_mode: Cell<SortMode>,
+    pub nav_prefix: Cell<NavPrefix>,
+    pub nav_recenter_step: Cell<i32>,
     pub expanded_paths: ExpandedPaths,
 
     pub dir_cancellable: Held<Cancellable>,
@@ -174,10 +159,10 @@ pub struct AppData {
 
     pub term_scroll: Slot<Widget>,
 
-    pub notebook: Slot<Widget>,
-    pub editor_notebook: Slot<Widget>,
+    pub notebook: Slot<gtk4::Notebook>,
+    pub editor_notebook: Slot<gtk4::Notebook>,
     pub editor_box: Slot<Widget>,
-    pub editor_paned: Slot<Widget>,
+    pub editor_paned: Slot<gtk4::Paned>,
     pub editor_dedicated: Cell<bool>,
     pub editors: RefCell<Vec<Tab>>,
     /// The tab focused last (dead once closed)
@@ -201,7 +186,7 @@ pub struct AppData {
     pub disk_usage_page: Slot<Widget>,
     pub deep_search_page: Slot<Widget>,
 
-    pub preview_stack: Slot<Widget>,
+    pub preview_stack: Slot<gtk4::Stack>,
 
     pub help_window: Slot<Widget>,
     pub workspace_hbox: Slot<Widget>,
@@ -212,12 +197,12 @@ pub struct AppData {
     pub viewer_minimap: Slot<Widget>,
 
     pub viewer_box: Slot<Widget>,
-    pub main_paned: Slot<Widget>,
-    pub right_paned: Slot<Widget>,
+    pub main_paned: Slot<gtk4::Paned>,
+    pub right_paned: Slot<gtk4::Paned>,
 
     pub workspaces: [VirtualLayout; MAX_VIRTUAL_LAYOUTS],
-    pub num_workspaces: Cell<c_int>,
-    pub current_ws: Cell<c_int>,
+    pub num_workspaces: Cell<i32>,
+    pub current_ws: Cell<i32>,
     pub switching_ws: Cell<bool>,
     pub dir_scan_pending: Cell<bool>,
     pub layouts_btn: Slot<Widget>,
@@ -227,7 +212,7 @@ pub struct AppData {
     pub current_remote_id: Bytes,
     pub default_editor_mode: Cell<EditorMode>,
     pub settings: Cell<Settings>,
-    pub editor_tagbar_width: Cell<c_int>,
+    pub editor_tagbar_width: Cell<i32>,
     /// The states of modules
     pub ext: Ext,
 }
@@ -247,7 +232,7 @@ impl Default for EditorTab {
             minimap: Default::default(),
             nb: Default::default(),
             app: Cell::new(None),
-            mode: Cell::new(0),
+            mode: Cell::new(EditorMode::Notepad),
             text_mode: Cell::new(false),
             status_bar: Default::default(),
             line_ending: Cell::new(None),
@@ -377,8 +362,8 @@ impl Default for VirtualLayout {
             expanded_paths: Default::default(),
             selected_path: Bytes::default(),
             show_hidden: Cell::new(false),
-            sidebar_view: Cell::new(0),
-            sort_mode: Cell::new(0),
+            sidebar_view: Cell::new(SidebarView::Files),
+            sort_mode: Cell::new(SortMode::Name),
             notebook_page: Cell::new(0),
             editors: Default::default(),
             editor_panel: Default::default(),
@@ -421,7 +406,7 @@ impl Default for AppData {
             selection_changed_id: RefCell::new(None),
             left_vbox: Default::default(),
             show_hidden: Cell::new(false),
-            sidebar_view: Cell::new(0),
+            sidebar_view: Cell::new(SidebarView::Files),
             session_save_ws: Cell::new(0),
             session_open_target: Bytes::default(),
             deep_search_open_target: Bytes::default(),
@@ -431,8 +416,8 @@ impl Default for AppData {
             preview_request_path: Bytes::default(),
             preview_request_line: Cell::new(0),
             edit_request_path: Bytes::default(),
-            sort_mode: Cell::new(0),
-            nav_prefix: Cell::new(0),
+            sort_mode: Cell::new(SortMode::Name),
+            nav_prefix: Cell::new(NavPrefix::None),
             nav_recenter_step: Cell::new(0),
             expanded_paths: Default::default(),
             dir_cancellable: Default::default(),
@@ -482,7 +467,7 @@ impl Default for AppData {
             game_mode_unlocked: Cell::new(false),
             game_mode_just_unlocked: Cell::new(false),
             current_remote_id: Bytes::default(),
-            default_editor_mode: Cell::new(0),
+            default_editor_mode: Cell::new(EditorMode::Notepad),
             settings: Cell::new(Settings::ZERO),
             editor_tagbar_width: Cell::new(0),
             ext: Ext::default(),
@@ -507,7 +492,7 @@ impl AppData {
 pub type Tab = Rc<EditorTab>;
 
 impl EditorTab {
-    /// A new tab, every field NULL, 0 or FALSE, owned by nobody yet: put it
+    /// A new tab, every field NULL, 0 or false, owned by nobody yet: put it
     /// in a list of tabs (editors) or keep it alive through the Tab
     pub fn new_tab() -> Tab {
         Rc::new(EditorTab::default())
@@ -518,6 +503,16 @@ impl AppData {
     /// The tab focused last, None when none or closed
     pub fn last_focused(&self) -> Option<Tab> {
         self.last_focused_editor.borrow().upgrade()
+    }
+
+    /// The buffer of the preview's text view, there as long as the window
+    pub fn preview_buffer(&self) -> TextBuffer {
+        self.buffer.get().expect("the preview's buffer")
+    }
+
+    /// The preview's text view, there as long as the window
+    pub fn preview_view(&self) -> gtk4::TextView {
+        self.text_view.get().expect("the preview's text view")
     }
 
     /// The tabs of workspace i (a snapshot). Those of the workspace shown are
@@ -552,9 +547,9 @@ pub struct AreaFile {
 }
 
 /// How a file of an area shows (None: as a file)
-pub type AreaDescribe = std::rc::Rc<dyn Fn(&std::ffi::CStr) -> Option<AreaFile>>;
+pub type AreaDescribe = std::rc::Rc<dyn Fn(&[u8]) -> Option<AreaFile>>;
 /// Open a file of an area at a line and byte column (false: as a file)
-pub type AreaOpen = std::rc::Rc<dyn Fn(&std::ffi::CStr, c_int, c_int) -> bool>;
+pub type AreaOpen = std::rc::Rc<dyn Fn(&[u8], i32, i32) -> bool>;
 
 /// A folder searched in its own way (the notes)
 #[derive(Clone)]

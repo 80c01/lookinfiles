@@ -6,11 +6,12 @@
 
 #![forbid(unsafe_code)]
 
+use crate::code::code_intel::IntelState;
 use crate::code::code_intel::{
     code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with, code_intel_server_column,
-    CODE_INTEL_READY,
 };
 use crate::code::code_nav::code_nav_is_code;
+use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
@@ -23,27 +24,26 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use gtk4::{glib, TextBuffer, TextIter};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const HIGHLIGHT_KEY: &str = "code-highlight";
 const HIGHLIGHT_DELAY: Duration = Duration::from_millis(250);
-const HIGHLIGHT_MAX_CHARS: c_int = 2 * 1024 * 1024;
-const HIGHLIGHT_TAG: &CStr = c"code-occurrence";
-const PROVIDER: &CStr = c"documentHighlightProvider";
+const HIGHLIGHT_MAX_CHARS: i32 = 2 * 1024 * 1024;
+const HIGHLIGHT_TAG: &str = "code-occurrence";
+const PROVIDER: &str = "documentHighlightProvider";
 
 struct Highlight {
     app: App,
     tab: Weak<EditorTab>,
     buffer: TextBuffer,
     timer: Option<glib::SourceId>,
-    serial: c_uint, // of the latest lookup: older answers are dropped
-    request: i64,   // the server request running, or 0
-    shown: bool,    // the tag is applied
-    line: c_int,    // the word last looked up (byte indexes), line -1: none
-    start: c_int,
-    end: c_int,
+    serial: u32,  // of the latest lookup: older answers are dropped
+    request: i64, // the server request running, or 0
+    shown: bool,  // the tag is applied
+    line: i32,    // the word last looked up (byte indexes), line -1: none
+    start: i32,
+    end: i32,
     handlers: Vec<glib::SignalHandlerId>,           // on the buffer
     destroy_handler: Option<glib::SignalHandlerId>, // on the view
 }
@@ -81,17 +81,17 @@ fn clear(h: &H) {
         hm.buffer.clone()
     };
     let (s, e) = buf.bounds();
-    buf.remove_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &s, &e);
+    buf.remove_tag_by_name(HIGHLIGHT_TAG, &s, &e);
 }
 
 fn ensure_tag(buf: &TextBuffer) {
-    if buf.tag_table().lookup(HIGHLIGHT_TAG.to_str().unwrap_or_default()).is_none() {
-        text_tag_create(buf, Some(HIGHLIGHT_TAG), false, &[(c"background", TagVal::S(c"@editor_occurrence"))]);
+    if buf.tag_table().lookup(HIGHLIGHT_TAG).is_none() {
+        text_tag_create(buf, Some(HIGHLIGHT_TAG), false, &[("background", TagVal::S("@editor_occurrence"))]);
     }
 }
 
 /// Every whole word equal to word; whether one was marked
-fn highlight_words(buf: &TextBuffer, lang: c_int, word: &str) -> bool {
+fn highlight_words(buf: &TextBuffer, lang: CodeLang, word: &str) -> bool {
     ensure_tag(buf);
     let mut shown = false;
     let mut from = buf.start_iter();
@@ -100,7 +100,7 @@ fn highlight_words(buf: &TextBuffer, lang: c_int, word: &str) -> bool {
         let start_ok = !before.backward_char() || !code_is_word_char(lang, before.char() as u32);
         let end_ok = me.is_end() || !code_is_word_char(lang, me.char() as u32);
         if start_ok && end_ok {
-            buf.apply_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &ms, &me);
+            buf.apply_tag_by_name(HIGHLIGHT_TAG, &ms, &me);
             shown = true;
         }
         from = me;
@@ -109,7 +109,7 @@ fn highlight_words(buf: &TextBuffer, lang: c_int, word: &str) -> bool {
 }
 
 /// The iter at a byte index of line, clamped to the line; None past the end
-fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> Option<TextIter> {
+fn iter_at(buf: &TextBuffer, line: i32, index: i32) -> Option<TextIter> {
     if line >= buf.line_count() {
         return None;
     }
@@ -121,7 +121,7 @@ fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> Option<TextIter> {
 }
 
 /// The language of the file of tab
-fn lang_of(tab: &Tab) -> c_int {
+fn lang_of(tab: &Tab) -> CodeLang {
     code_lang_from_name(&tab_path(tab).unwrap_or_default())
 }
 
@@ -131,7 +131,7 @@ fn on_server_highlights(
     result: Option<&JsonValue>,
     utf8: bool,
     weak: &Weak<RefCell<Highlight>>,
-    serial: c_uint,
+    serial: u32,
     word: &str,
 ) {
     let Some(h) = weak.upgrade() else { return };
@@ -161,13 +161,13 @@ fn on_server_highlights(
         if s >= e {
             continue;
         }
-        buf.apply_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &s, &e);
+        buf.apply_tag_by_name(HIGHLIGHT_TAG, &s, &e);
         h.borrow_mut().shown = true;
     }
 }
 
 /// The identifier at the cursor: (line, start, end, word)
-fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)> {
+fn word_at_cursor(h: &Highlight) -> Option<(i32, i32, i32, String)> {
     let buf = &h.buffer;
     let it = buf.iter_at_mark(&buf.get_insert());
     let tab = h.tab.upgrade()?;
@@ -211,10 +211,10 @@ fn on_timer(h: &H) {
     let Some(tab) = tab else { return };
     let tab = &tab;
     let mut request = 0;
-    if code_intel_provides(app, tab, CODE_INTEL_READY, Some(PROVIDER)) {
-        let params = |path: &CStr, utf8: bool| {
-            let column = code_intel_server_column(app, path.to_bytes(), line, ws, utf8);
-            Some(lsp_params_position(path.to_bytes(), line, column, -1))
+    if code_intel_provides(app, tab, IntelState::Ready, Some(PROVIDER)) {
+        let params = |path: &[u8], utf8: bool| {
+            let column = code_intel_server_column(app, path, line, ws, utf8);
+            Some(lsp_params_position(path, line, column, -1))
         };
         let weak = Rc::downgrade(h);
         let looked_up = word.clone();
@@ -225,9 +225,9 @@ fn on_timer(h: &H) {
         request = code_intel_request_with(
             app,
             tab,
-            CODE_INTEL_READY,
+            IntelState::Ready,
             Some(PROVIDER),
-            c"textDocument/documentHighlight",
+            "textDocument/documentHighlight",
             params,
             func,
         );

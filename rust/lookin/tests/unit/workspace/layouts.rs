@@ -43,17 +43,17 @@ mod vte {
     use gtk4::ffi as g;
     use gtk4::prelude::*;
     use gtk4::{Notebook, Widget};
-    use lookin::core::app_events::{app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
+    use lookin::core::app_events::app_events_subscribe;
+    use lookin::core::app_events::AppEvent;
     use lookin::core::app_types::{App, Tab};
     use lookin::core::settings_store::settings_store_path;
+    use lookin::core::view_modes::EditorMode;
     use lookin::editor::editor::open_untitled;
-    use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::terminal::terminal::workspace_box;
     use lookin::widgets::dialog::{dismiss_top, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
     use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, SavedLayout};
     use lookin::workspace::layouts::*;
     use std::cell::{Cell, RefCell};
-    use std::ffi::c_int;
 
     thread_local! {
         static CHANGED: Cell<i32> = const { Cell::new(0) };
@@ -67,7 +67,7 @@ mod vte {
     fn setup() {
         let _ = std::fs::remove_dir_all(dir().join("lookinfiles"));
         let app = panels_app::setup(&Panels { current: 1, dedicated: false, tree: true, ..Panels::BASE });
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+        app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_changed));
         CHANGED.set(0);
     }
 
@@ -78,12 +78,12 @@ mod vte {
         bx.map_or(0, |b| all_of::<Widget>(b).iter().filter(|w| is_terminal(w)).count())
     }
 
-    fn s(c: &std::ffi::CStr) -> Option<&str> {
-        c.to_str().ok()
+    fn s(c: &str) -> Option<&str> {
+        Some(c)
     }
 
-    fn c(s: &str) -> std::ffi::CString {
-        std::ffi::CString::new(s).unwrap()
+    fn c(s: &str) -> String {
+        s.to_owned()
     }
 
     pub fn capture_panels() {
@@ -100,25 +100,25 @@ mod vte {
             ws.main_frac.set(0.25);
             ws.right_frac.set(0.4);
             ws.editor_first.set(true);
-            app.settings_update(|s| s.tagbar = 1);
+            app.settings_update(|s| s.tagbar = true);
             app.editor_tagbar_width.set(-3);
             let mut l = layouts_capture(app, b"Mine");
             assert_eq!(CHANGED.get(), 1);
             let lf = &mut l;
             assert_eq!(s(&lf.name), Some("Mine"));
-            assert!(lf.files_vis == 0);
-            assert!(lf.preview_vis != 0 && lf.term_vis != 0 && lf.stacked != 0 && lf.editor_left != 0);
-            assert!(lf.editor_dedicated == 0);
+            assert!(!lf.files_vis);
+            assert!(lf.preview_vis && lf.term_vis && lf.stacked && lf.editor_left);
+            assert!(!lf.editor_dedicated);
             assert_eq!(lf.main_frac, 0.25);
             assert_eq!(lf.right_frac, 0.4);
             assert_eq!(s(&lf.editor_splits), Some(""));
-            assert!(lf.tagbars != 0 && lf.editor_tagbar != 0 && lf.editor_tagbar_as_is != 0);
+            assert!(lf.tagbars && lf.editor_tagbar && lf.editor_tagbar_as_is);
             assert_eq!(lf.tagbar_width, 0);
             // Panels only: never an empty window
-            lf.files_vis = 0;
-            lf.preview_vis = 0;
-            lf.term_vis = 0;
-            lf.stacked = 0;
+            lf.files_vis = false;
+            lf.preview_vis = false;
+            lf.term_vis = false;
+            lf.stacked = false;
             lf.main_frac = 0.5;
             layouts_apply_panels(app, Some(&l));
             assert!(ws.preview_vis.get());
@@ -148,19 +148,19 @@ mod vte {
         }
         setup();
         let app = app();
-        let a: Tab = open_untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD, None).expect("a tab");
-        let b: Tab = open_untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD, None).expect("a tab");
+        let a: Tab = open_untitled(app, Some(&notebook(app)), EditorMode::Notepad, None).expect("a tab");
+        let b: Tab = open_untitled(app, Some(&notebook(app)), EditorMode::Notepad, None).expect("a tab");
         let mut l = SavedLayout::new(b"X");
         let lf = &mut l;
-        lf.files_vis = 1;
-        lf.term_vis = 1;
-        lf.editor_dedicated = 1;
+        lf.files_vis = true;
+        lf.term_vis = true;
+        lf.editor_dedicated = true;
         lf.editor_splits = c("H:0.300([0],[0])");
         lf.terminals = c("H:0.500(T,T)");
-        lf.tool_tabs = c("problems=e1");
-        lf.tagbars = 1;
-        lf.preview_tagbar = 1;
-        lf.editor_tagbar = 1; // shown: the preference becomes TRUE
+        lf.tool_tabs = Vec::from("problems=e1");
+        lf.tagbars = true;
+        lf.preview_tagbar = true;
+        lf.editor_tagbar = true; // shown: the preference becomes TRUE
         layouts_apply(app, &l);
         spin(30);
         assert_eq!(SWITCHES.get(), 1);
@@ -181,7 +181,7 @@ mod vte {
         // A layout without tagbars leaves settings.ini alone
         let path = settings_store_path();
         let _ = std::fs::remove_file(&path);
-        l.tagbars = 0;
+        l.tagbars = false;
         layouts_apply(app, &l);
         assert!(!std::path::Path::new(&path).exists());
         assert_eq!(SWITCHES.get(), 2);
@@ -199,10 +199,10 @@ mod vte {
             let mut p = layouts_preview_begin(app);
             assert!(layouts_preview_active());
             let mut l = SavedLayout::new(b"P");
-            l.term_vis = 1;
-            l.files_vis = 0;
+            l.term_vis = true;
+            l.files_vis = false;
             l.terminals = c("T3");
-            l.tool_tabs = c("build=p;problems=p");
+            l.tool_tabs = Vec::from("build=p;problems=p");
             layouts_preview_show(&mut p, Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);
@@ -233,7 +233,7 @@ mod vte {
         teardown();
     }
 
-    fn header(list: &gtk4::ListBox, i: c_int) -> Option<Widget> {
+    fn header(list: &gtk4::ListBox, i: i32) -> Option<Widget> {
         list.row_at_index(i).unwrap().header()
     }
 
@@ -243,7 +243,7 @@ mod vte {
         }
         let mut def = layout_store_builtin_default();
         assert_eq!(layouts_default_title(&def), "Default — new workspaces (built-in)");
-        def.term_vis = 1;
+        def.term_vis = true;
         assert_eq!(layouts_default_title(&def), "Default — new workspaces");
         assert_eq!(layouts_preset_title(&def), "Default (built-in)");
         let list = &gtk4::ListBox::new();
@@ -286,14 +286,14 @@ mod vte {
     #[derive(Clone, Copy)]
     struct Answer {
         /// row to select in the list, -1: keep
-        row: c_int,
+        row: i32,
         /// response given
-        response: c_int,
+        response: i32,
         /// typed in the entry first (None: none)
         text: Option<&'static str>,
     }
 
-    const fn ans(row: c_int, response: c_int, text: Option<&'static str>) -> Answer {
+    const fn ans(row: i32, response: i32, text: Option<&'static str>) -> Answer {
         Answer { row, response, text }
     }
 
@@ -328,8 +328,8 @@ mod vte {
         TITLES.with_borrow(|t| t.clone())
     }
 
-    const SAVE: c_int = 1;
-    const DELETE: c_int = 2;
+    const SAVE: i32 = 1;
+    const DELETE: i32 = 2;
 
     pub fn dialog() {
         if no_display() {
@@ -338,7 +338,7 @@ mod vte {
         setup();
         let app = app();
         {
-            let path = layout_store_default_path().into_string().unwrap();
+            let path = String::from_utf8(layout_store_default_path()).unwrap();
             let text = || std::fs::read_to_string(&path).unwrap_or_default();
             app.workspaces[1].term_vis.set(true); // not the built-in default
                                                   // Save Current… on the default's row: "Default" suggested,

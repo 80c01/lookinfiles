@@ -18,16 +18,15 @@ use gtk4::prelude::*;
 use gtk4::{Button, Label, Orientation, ScrolledWindow, TextBuffer, TextView, Widget, Window};
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
+use lookin::editor::editor_watch::WatchSave;
 use lookin::editor::editor_watch::{
     editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_disk_changed,
     editor_watch_free, editor_watch_is_reloading, editor_watch_record, editor_watch_reload_interactive,
     editor_watch_reload_tab, editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
-    EDITOR_WATCH_SAVE_CANCEL, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
 };
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -50,13 +49,13 @@ pub const SUITE: Suite = Suite {
 };
 
 // widgets/dialog.rs
-const APP_RESPONSE_DELETE_EVENT: c_int = -4;
+const APP_RESPONSE_DELETE_EVENT: i32 = -4;
 
 thread_local! {
     static TMP: RefCell<PathBuf> = RefCell::new(PathBuf::new());
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
-    static AUTO_ANSWER: Cell<c_int> = const { Cell::new(-1) }; // -1: no hooks
-    static ANSWER: Cell<c_int> = const { Cell::new(0) }; // button of the next dialog; -1 Escape
+    static AUTO_ANSWER: Cell<i32> = const { Cell::new(-1) }; // -1: no hooks
+    static ANSWER: Cell<i32> = const { Cell::new(0) }; // button of the next dialog; -1 Escape
 }
 
 fn init() {
@@ -82,10 +81,10 @@ fn hook_auto(_tab: &Tab) -> bool {
 
 fn hook_notify(tab: &Tab, msg: &str, is_error: bool) {
     let name = text(&tab.name);
-    calls_push(&format!("[{}: {msg} {}]", name.as_deref().unwrap_or("(null)"), is_error as c_int));
+    calls_push(&format!("[{}: {msg} {}]", name.as_deref().unwrap_or("(null)"), is_error as i32));
 }
 
-fn use_hooks(a: c_int) {
+fn use_hooks(a: i32) {
     AUTO_ANSWER.set(a);
     let hooks = EditorWatchHooks { auto_reload: Some(hook_auto), notify: Some(hook_notify) };
     editor_watch_set_hooks(if a < 0 { None } else { Some(&hooks) });
@@ -130,13 +129,13 @@ fn tab_on(w: &World, name: &str, buffer: &TextBuffer) -> Tab {
     let t = crate::support::editor::tab_new(w.app, Some(&path_of(name)));
     t.name.set(Some(name.as_bytes()));
     t.buffer.set(Some(buffer));
-    t.final_break.set(Some(c"\n"));
-    t.line_ending.set(Some(c"Unix (LF)"));
+    t.final_break.set(Some("\n"));
+    t.line_ending.set(Some("Unix (LF)"));
     let view = TextView::with_buffer(buffer);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     let scroll = ScrolledWindow::new();
     scroll.set_child(Some(&view));
-    t.scroll.set(Some(scroll.upcast_ref()));
+    t.scroll.set(Some(&scroll));
     let container = gtk4::Box::new(Orientation::Vertical, 0);
     container.append(&scroll);
     t.container.set(Some(container.upcast_ref()));
@@ -168,7 +167,7 @@ fn check_calls(want: &str) {
 }
 
 fn banner(t: &Tab) -> Option<Widget> {
-    t.container.get().unwrap().first_child().filter(|b| Some(b) != t.scroll.get().as_ref())
+    t.container.get().unwrap().first_child().filter(|b| Some(b) != t.scroll.widget().as_ref())
 }
 
 fn banner_text(t: &Tab, shown: &mut String) -> Option<String> {
@@ -245,7 +244,7 @@ fn disk_changed() {
     put("big.txt", &big);
     let bt = crate::support::editor::tab_new(w.app, None);
     bt.name.set(Some(b"big.txt"));
-    bt.final_break.set(Some(c""));
+    bt.final_break.set(Some(""));
     bt.path.set(Some(path_of("big.txt").as_bytes()));
     let bb = TextBuffer::new(None);
     bt.buffer.set(Some(&bb));
@@ -283,7 +282,7 @@ fn reload() {
     put("r.txt", b"alpha\nbeta\ngamma\n");
     let t = tab_new(&w, "r.txt", "alpha\nbeta\ngamma");
     let split = tab_on(&w, "r.txt", &buffer(&t));
-    t.mode.set(EDITOR_MODE_VIM);
+    t.mode.set(EditorMode::Vim);
     editor_watch_record(&t);
     // Errors
     put("r.txt", b"\x01\x02\x00\x03\xff\xfe");
@@ -302,7 +301,7 @@ fn reload() {
     check_text(&t, "alpha\nbeta\ngamma");
     check_calls("");
     // Reloaded: CRLF without a final break, one user action, the cursor kept
-    buffer(&t).connect_changed(|b| calls_push(&format!("[changed {}]", editor_watch_is_reloading(b) as c_int)));
+    buffer(&t).connect_changed(|b| calls_push(&format!("[changed {}]", editor_watch_is_reloading(b) as i32)));
     put("r.txt", b"alpha\r\nBETA!\r\nc");
     place(&t, 1, 3);
     set_modified(&t, true);
@@ -313,10 +312,10 @@ fn reload() {
     assert_eq!(cursor(&t), 7 + 3);
     assert!(!modified(&t));
     assert!(!editor_watch_is_reloading(&buffer(&t)));
-    assert_eq!(t.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
-    assert_eq!(split.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-    assert_eq!(split.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
+    assert_eq!(t.line_ending.get(), Some("Windows (CRLF)"));
+    assert_eq!(t.final_break.get(), Some(""));
+    assert_eq!(split.line_ending.get(), Some("Windows (CRLF)"));
+    assert_eq!(split.final_break.get(), Some(""));
     check_calls("[changed 1][changed 1][r.txt: \"r.txt\" reloaded (changed on disk) 0]");
     buffer(&t).undo();
     check_text(&t, "alpha\nbeta\ngamma");
@@ -324,11 +323,11 @@ fn reload() {
     // Latin-1, the cursor clamped to the shorter line then the last line
     put("r.txt", b"caf\xe9\nab\n");
     place(&t, 1, 4);
-    t.mode.set(EDITOR_MODE_EMACS);
+    t.mode.set(EditorMode::Emacs);
     assert!(reload_tab(w.app, &t, true));
     check_text(&t, "café\nab");
     assert_eq!(cursor(&t), 7);
-    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+    assert_eq!(t.final_break.get(), Some("\n"));
     check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0]");
     put("r.txt", b"x\nab\ny\n"); // past a middle line's end: at its end
     set_text(&t, "line zero\nlong line one\nz");
@@ -338,7 +337,7 @@ fn reload() {
     calls_clear();
     put("r.txt", b"x\n");
     place(&t, 1, 1);
-    t.mode.set(EDITOR_MODE_ORGMODE);
+    t.mode.set(EditorMode::Orgmode);
     assert!(reload_tab(w.app, &t, true));
     assert_eq!(cursor(&t), 1);
     put("r.txt", b"x\n\nlong line\n");
@@ -350,7 +349,7 @@ fn reload() {
                  [r.txt: Reverted buffer 'r.txt' 0]",
     );
     // Notepad, without notice; without app: only this tab's fields
-    t.mode.set(EDITOR_MODE_NOTEPAD);
+    t.mode.set(EditorMode::Notepad);
     t.name.clear();
     put("r.txt", b"n\r\n");
     assert!(reload_tab(w.app, &t, true));
@@ -418,7 +417,7 @@ fn check() {
     assert_eq!(button(&t, 2).label().as_deref(), Some("Keep"));
     // Other modes: no banner; messages once, again when forced
     use_hooks(0);
-    t.mode.set(EDITOR_MODE_VIM);
+    t.mode.set(EditorMode::Vim);
     editor_watch_sync_view(&t);
     assert!(banner_text(&t, &mut shown).is_none());
     check_tab(w.app, &t, false); // this stamp reported already (in Notepad: no message)
@@ -430,12 +429,12 @@ fn check() {
     put("c.txt", b"c4\n");
     check_tab(w.app, &t, false);
     check_calls("[c.txt: W11: Warning: File \"c.txt\" has changed since editing started (use :e! to reload) 1]");
-    t.mode.set(EDITOR_MODE_EMACS);
+    t.mode.set(EditorMode::Emacs);
     put("c.txt", b"c5\n");
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt changed on disk; type M-x revert-buffer to reload 0]");
     drop_file("c.txt");
-    t.mode.set(EDITOR_MODE_ORGMODE);
+    t.mode.set(EditorMode::Orgmode);
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt no longer exists on disk 0]");
     // The hook's auto reload: a clean Emacs buffer reloaded, or not
@@ -449,7 +448,7 @@ fn check() {
     check_calls("[c.txt: Reverted buffer 'c.txt' 0]");
     // A reload failing: the conflict, the error
     put("c.txt", b"\x01\x00\xff");
-    t.mode.set(EDITOR_MODE_NOTEPAD);
+    t.mode.set(EditorMode::Notepad);
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt is now a binary file: not reloaded 1]");
     assert_eq!(banner_text(&t, &mut shown).as_deref(), Some("This file changed on disk."));
@@ -520,9 +519,9 @@ fn check_all() {
     let other = tab_new(&w, "u.txt", "u");
     passive.name.set(Some(b"passive"));
     passive.view_passive.set(true);
-    active.mode.set(EDITOR_MODE_VIM);
-    passive.mode.set(EDITOR_MODE_EMACS);
-    other.mode.set(EDITOR_MODE_EMACS);
+    active.mode.set(EditorMode::Vim);
+    passive.mode.set(EditorMode::Emacs);
+    other.mode.set(EditorMode::Emacs);
     editor_watch_check_all(w.app); // records
     put("s.txt", b"s2\n");
     editor_watch_check_all(w.app);
@@ -573,7 +572,7 @@ fn answer_source(w: &World) -> glib::SourceId {
     })
 }
 
-fn before(app: App, t: &Tab) -> c_int {
+fn before(app: App, t: &Tab) -> WatchSave {
     editor_watch_before_save(app, t)
 }
 
@@ -585,32 +584,32 @@ fn before_save() {
     let src = answer_source(&w);
     put("v.txt", b"v\n");
     let t = tab_new(&w, "v.txt", "mine");
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK); // no stamp
+    assert_eq!(before(w.app, &t), WatchSave::Ok); // no stamp
     editor_watch_record(&t);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK);
+    assert_eq!(before(w.app, &t), WatchSave::Ok);
     check_calls("");
     put("v.txt", b"v2\n");
     ANSWER.set(0);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_CANCEL);
+    assert_eq!(before(w.app, &t), WatchSave::Cancel);
     check_calls(
         "{“v.txt” has changed on disk since it was opened. Overwrite it with your changes, or reload from \
                  disk?}<_Cancel><_Reload><_Overwrite>",
     );
     ANSWER.set(-1);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_CANCEL);
+    assert_eq!(before(w.app, &t), WatchSave::Cancel);
     calls_clear();
     ANSWER.set(2);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK);
+    assert_eq!(before(w.app, &t), WatchSave::Ok);
     check_text(&t, "mine");
     calls_clear();
     ANSWER.set(1);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_RELOADED);
+    assert_eq!(before(w.app, &t), WatchSave::Reloaded);
     check_text(&t, "v2");
     assert_eq!(notice(w.app).as_deref(), Some("Reloaded v.txt (changed on disk)"));
     calls_clear();
     drop_file("v.txt");
     ANSWER.set(1);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK);
+    assert_eq!(before(w.app, &t), WatchSave::Ok);
     check_calls("{“v.txt” was removed from disk. Save the current buffer anyway?}<_Cancel><_Save>");
     check_calls("");
     src.remove();

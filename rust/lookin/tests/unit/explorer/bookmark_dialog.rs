@@ -26,7 +26,6 @@ use lookin::widgets::dialog::{
     dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT,
 };
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "bookmark_dialog",
@@ -43,7 +42,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-const APP_RESPONSE_DELETE_EVENT: c_int = -4;
+const APP_RESPONSE_DELETE_EVENT: i32 = -4;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -61,7 +60,7 @@ struct Answer {
     folder: Option<u32>,
     icon: Option<usize>,
     show_after: bool, // the dialog described again once typed
-    response: c_int,
+    response: i32,
 }
 
 const ANSWER: Answer =
@@ -225,7 +224,7 @@ fn answering<R>(w: &World, f: impl FnOnce() -> R) -> R {
 }
 
 fn msg(w: &World, ok: &str, cancel: Option<&str>) -> bool {
-    answering(w, || bookmark_message(w.app, "Title", "Text", ok, cancel))
+    answering(w, || bookmark_message(&w.app.window, "Title", "Text", ok, cancel))
 }
 
 fn message() {
@@ -252,7 +251,7 @@ fn folders() -> Vec<String> {
     ["(top)", "Work", "Play"].iter().map(|s| s.to_string()).collect()
 }
 
-fn notebook_icon(i: usize) -> Option<&'static CStr> {
+fn notebook_icon(i: usize) -> Option<&'static str> {
     Some(NOTEBOOK_ICONS[i])
 }
 
@@ -260,11 +259,11 @@ fn notebook_icon(i: usize) -> Option<&'static CStr> {
 struct Out {
     name: Option<String>,
     target: Option<String>,
-    icon: Option<&'static CStr>,
-    folder: c_uint,
+    icon: Option<&'static str>,
+    folder: u32,
 }
 
-fn item_dialog(w: &World, spec: &BookmarkDialogSpec, out: &mut Out) -> c_int {
+fn item_dialog(w: &World, spec: &BookmarkDialogSpec, out: &mut Out) -> i32 {
     let (resp, o) = answering(w, || bookmark_item_dialog(w.app, spec));
     if let Some(o) = o {
         out.name = Some(String::from_utf8(o.name).unwrap());
@@ -308,7 +307,7 @@ fn link_dialog() {
         folders: &fs,
         folder: 1,
     };
-    let mut out = Out { name: None, target: None, icon: Some(c"unset"), folder: 99 };
+    let mut out = Out { name: None, target: None, icon: Some("unset"), folder: 99 };
     let resp = item_dialog(&w, &spec, &mut out);
     assert_eq!(resp, APP_RESPONSE_OK);
     assert_eq!(

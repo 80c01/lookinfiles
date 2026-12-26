@@ -4,14 +4,15 @@
 //! copy, cut, paste, merge) and their keys
 #![forbid(unsafe_code)]
 
-use crate::gettext::{ntr, tr_static_cstr};
-use crate::jupyter::ipynb_doc::{IpynbCell, IPYNB_CELL_CODE};
+use crate::gettext::ntr;
+use crate::gettext::tr;
+use crate::jupyter::ipynb_doc::CellKind;
+use crate::jupyter::ipynb_doc::IpynbCell;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -19,30 +20,29 @@ fn ensure_css() {
     if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    theme_add_css_str(c".ipynb-tab .ipynb-cell.ipynb-selected { border-left-color: @accent; }.ipynb-tab .ipynb-cell.ipynb-selected > .ipynb-cell-head { background-color: @bg_selected; border-radius: 3px 3px 0 0; }");
+    theme_add_css_str(".ipynb-tab .ipynb-cell.ipynb-selected { border-left-color: @accent; }.ipynb-tab .ipynb-cell.ipynb-selected > .ipynb-cell-head { background-color: @bg_selected; border-radius: 3px 3px 0 0; }");
 }
 
-fn n_cells(t: &IpynbTab) -> c_uint {
-    t.doc.borrow().n_cells() as c_uint
+fn n_cells(t: &IpynbTab) -> u32 {
+    t.doc.borrow().n_cells() as u32
 }
 
 /// The selected run, first..last (Some), or None without one (no anchor,
 /// or its cell deleted)
-fn selected_run(t: &IpynbTab) -> Option<(c_uint, c_uint)> {
+fn selected_run(t: &IpynbTab) -> Option<(u32, u32)> {
     if t.anchor.get() == 0 {
         return None;
     }
     let anchor = t.doc.borrow().find_cell(t.anchor.get());
-    if anchor < 0 {
+    let Some(anchor) = anchor else {
         t.anchor.set(0);
         return None;
-    }
-    let anchor = anchor as c_uint;
+    };
     Some((anchor.min(t.current.get()), anchor.max(t.current.get())))
 }
 
 /// How many cells an action on the cell at index takes
-pub fn ipynb_select_count_at(t: &IpynbTab, index: c_uint) -> c_uint {
+pub fn ipynb_select_count_at(t: &IpynbTab, index: u32) -> u32 {
     match selected_run(t) {
         Some((first, last)) if index >= first && index <= last => last - first + 1,
         _ => 1,
@@ -50,7 +50,7 @@ pub fn ipynb_select_count_at(t: &IpynbTab, index: c_uint) -> c_uint {
 }
 
 /// How many cells are selected (1 without a selection)
-pub fn ipynb_select_count(t: &IpynbTab) -> c_uint {
+pub fn ipynb_select_count(t: &IpynbTab) -> u32 {
     match selected_run(t) {
         Some((first, last)) => last - first + 1,
         None => 1,
@@ -59,7 +59,7 @@ pub fn ipynb_select_count(t: &IpynbTab) -> c_uint {
 
 /// The cells an action on the cell at index takes: the selected run when
 /// the cell is in it, else that cell alone (the selection dropped)
-pub fn ipynb_select_range(t: &IpynbTab, index: c_uint) -> (c_uint, c_uint) {
+pub fn ipynb_select_range(t: &IpynbTab, index: u32) -> (u32, u32) {
     if let Some((first, last)) = selected_run(t) {
         if index >= first && index <= last {
             return (first, last);
@@ -100,7 +100,7 @@ pub fn ipynb_select_clear(t: &IpynbTab) {
 
 /// Select from the current cell (or the start of the selected run) to
 /// index; the focus goes there
-pub fn ipynb_select_extend_to(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_select_extend_to(t: &IpynbTab, index: u32) {
     if index >= t.views.len() {
         return;
     }
@@ -108,22 +108,22 @@ pub fn ipynb_select_extend_to(t: &IpynbTab, index: c_uint) {
         let key = t.doc.borrow().cell_key(t.current.get());
         t.anchor.set(key);
     }
-    t.extending.set(1);
+    t.extending.set(true);
     ipynb_tab_focus_cell(t, index);
-    t.extending.set(0);
+    t.extending.set(false);
     ipynb_select_show(t);
 }
 
 /// Select to the next cell shown after the current one (step 1) or before
 /// it (step -1)
-pub fn ipynb_select_extend(t: &IpynbTab, step: c_int) {
+pub fn ipynb_select_extend(t: &IpynbTab, step: i32) {
     let to = ipynb_fold_step(t, t.current.get(), step);
     ipynb_select_extend_to(t, to);
 }
 
 /// A click on head (of the cell at index) focuses its cell, Shift+click
 /// selects the cells from the current one up to it (not on its buttons)
-pub fn ipynb_select_add_head(t: &IpynbTab, index: c_uint, head: &gtk4::Widget) {
+pub fn ipynb_select_add_head(t: &IpynbTab, index: u32, head: &gtk4::Widget) {
     let click = gtk4::GestureClick::new();
     click.set_button(gdk::BUTTON_PRIMARY);
     let weak = t.weak();
@@ -140,7 +140,7 @@ pub fn ipynb_select_add_head(t: &IpynbTab, index: c_uint, head: &gtk4::Widget) {
 
 /// The notebook changed: saved soon, its cells built again with the focus
 /// on the cell at focus
-fn changed(t: &IpynbTab, focus: c_uint) {
+fn changed(t: &IpynbTab, focus: u32) {
     ipynb_tab_mark_changed(t);
     ipynb_tab_queue_rebuild(t, focus);
 }
@@ -148,7 +148,7 @@ fn changed(t: &IpynbTab, focus: c_uint) {
 // --- Actions on the selected run ---
 
 /// Move the cells of index's range up (by -1) or down (1)
-pub fn ipynb_select_move(t: &IpynbTab, index: c_uint, by: c_int) {
+pub fn ipynb_select_move(t: &IpynbTab, index: u32, by: i32) {
     let n = n_cells(t);
     let (first, last) = ipynb_select_range(t, index);
     if last >= n || (by < 0 && first == 0) || (by > 0 && last.wrapping_add(1) >= n) {
@@ -177,7 +177,7 @@ fn show_undo(t: &IpynbTab, shown: bool) {
 }
 
 /// Delete the cells of index's range, kept for ipynb_select_undo_delete()
-pub fn ipynb_select_delete(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_select_delete(t: &IpynbTab, index: u32) {
     let (first, last) = ipynb_select_range(t, index);
     if last >= n_cells(t) {
         return;
@@ -193,7 +193,7 @@ pub fn ipynb_select_delete(t: &IpynbTab, index: c_uint) {
     show_undo(t, true);
     // A notebook keeps one cell to type in
     if n_cells(t) == 0 {
-        t.doc.borrow_mut().insert_cell(0, IPYNB_CELL_CODE);
+        t.doc.borrow_mut().insert_cell(0, CellKind::Code);
     }
     let n = n_cells(t);
     changed(t, if first > 0 && first >= n { first - 1 } else { first });
@@ -208,8 +208,8 @@ pub fn ipynb_select_undo_delete(t: &IpynbTab) {
     if t.deleted_merged.get() != 0 {
         // The merged cell gives way to the cells it was made of
         let merged = t.doc.borrow().find_cell(t.deleted_merged.get());
-        if merged >= 0 {
-            at = merged as c_uint;
+        if let Some(merged) = merged {
+            at = merged;
             t.doc.borrow_mut().remove_cell(at);
         }
         t.deleted_merged.set(0);
@@ -219,7 +219,7 @@ pub fn ipynb_select_undo_delete(t: &IpynbTab) {
     {
         let mut doc = t.doc.borrow_mut();
         for (i, cell) in cells.into_iter().enumerate() {
-            let put = doc.put_cell(at.wrapping_add(i as c_uint), cell);
+            let put = doc.put_cell(at.wrapping_add(i as u32), cell);
             if i == 0 {
                 focus = put;
             }
@@ -230,7 +230,7 @@ pub fn ipynb_select_undo_delete(t: &IpynbTab) {
 }
 
 /// Give the cells of index's range that type
-pub fn ipynb_select_set_type(t: &IpynbTab, index: c_uint, kind: c_int) {
+pub fn ipynb_select_set_type(t: &IpynbTab, index: u32, kind: CellKind) {
     let (first, last) = ipynb_select_range(t, index);
     let mut any = false;
     let mut i = first;
@@ -257,16 +257,12 @@ thread_local! {
     static CLIPBOARD: RefCell<Vec<IpynbCell>> = const { RefCell::new(Vec::new()) };
 }
 
-fn status_count(t: &IpynbTab, format: std::ffi::CString, n: c_uint) {
+fn status_count(t: &IpynbTab, format: String, n: u32) {
     t.set_status(&String::from_utf8_lossy(&crate::glib::printf_u(&format, &[n])), false);
 }
 
-fn tr_text(msgid: &'static str) -> String {
-    tr_static_cstr(msgid).to_string_lossy().into_owned()
-}
-
 /// Copy the cells of index's range (for every notebook tab)
-pub fn ipynb_select_copy(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_select_copy(t: &IpynbTab, index: u32) {
     let (first, last) = ipynb_select_range(t, index);
     if last >= n_cells(t) {
         return;
@@ -275,22 +271,22 @@ pub fn ipynb_select_copy(t: &IpynbTab, index: c_uint) {
         let doc = t.doc.borrow();
         (first..=last).filter_map(|i| doc.copy_cell(i)).collect()
     };
-    let n = copied.len() as c_uint;
+    let n = copied.len() as u32;
     CLIPBOARD.with_borrow_mut(|c| *c = copied);
     status_count(t, ntr("%u cell copied", "%u cells copied", n as u64), n);
 }
 
 /// Copy and delete the cells of index's range
-pub fn ipynb_select_cut(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_select_cut(t: &IpynbTab, index: u32) {
     ipynb_select_copy(t, index);
     ipynb_select_delete(t, index);
 }
 
 /// Paste the cells copied below index's range (then selected)
-pub fn ipynb_select_paste(t: &IpynbTab, index: c_uint) {
-    let n = CLIPBOARD.with_borrow(Vec::len) as c_uint;
+pub fn ipynb_select_paste(t: &IpynbTab, index: u32) {
+    let n = CLIPBOARD.with_borrow(Vec::len) as u32;
     if n == 0 {
-        t.set_status(&tr_text("No cells to paste: copy some first"), false);
+        t.set_status(&tr("No cells to paste: copy some first"), false);
         return;
     }
     let (_, last) = ipynb_select_range(t, index);
@@ -298,7 +294,7 @@ pub fn ipynb_select_paste(t: &IpynbTab, index: c_uint) {
     CLIPBOARD.with_borrow(|cells| {
         let mut doc = t.doc.borrow_mut();
         for (i, cell) in cells.iter().enumerate() {
-            doc.paste_cell(at.wrapping_add(i as c_uint), cell);
+            doc.paste_cell(at.wrapping_add(i as u32), cell);
         }
     });
     // The pasted cells selected, the focus on the last
@@ -309,13 +305,13 @@ pub fn ipynb_select_paste(t: &IpynbTab, index: c_uint) {
 
 /// Merge index's range into its first cell (a cell alone: with the next
 /// one; Undo splits them again)
-pub fn ipynb_select_merge(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_select_merge(t: &IpynbTab, index: u32) {
     let (first, mut last) = ipynb_select_range(t, index);
     if first == last {
         last = first.wrapping_add(1); // a cell alone: with the next one
     }
     if last >= n_cells(t) {
-        t.set_status(&tr_text("No cell below to merge with"), false);
+        t.set_status(&tr("No cell below to merge with"), false);
         return;
     }
     // Kept for Undo, which puts them back in place of the merged cell

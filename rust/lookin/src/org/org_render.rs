@@ -15,21 +15,15 @@ use crate::glib::{self as g, c_isspace, strip};
 use crate::markup::md_out::*;
 use crate::media::image_utils::{image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use crate::org::org_doc::heading_level;
-use std::ffi::{c_int, CStr};
-
-pub const ORG_GLOBAL_SHOW_ALL: c_int = 0;
-
-/// ORG_GLOBAL_OVERVIEW, ORG_GLOBAL_CONTENTS of org_render.rs
-const ORG_GLOBAL_OVERVIEW: c_int = 1;
-const ORG_GLOBAL_CONTENTS: c_int = 2;
+use crate::org::org_doc::OrgVisibility;
 
 /// A line of the rendered preview: the Org line it shows and what a click
 /// or a key does on it
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OrgLineInfo {
-    pub buffer_line: c_int,
-    pub file_line: c_int,
-    pub heading_level: c_int,
+    pub buffer_line: i32,
+    pub file_line: i32,
+    pub heading_level: i32,
     /// the TODO keyword of a heading
     pub todo_state: Option<String>,
     pub is_checkbox: bool,
@@ -83,7 +77,7 @@ struct Render {
 }
 
 impl Render {
-    fn offset(&self) -> c_int {
+    fn offset(&self) -> i32 {
         md_out_offset(&self.out.borrow())
     }
 
@@ -91,12 +85,12 @@ impl Render {
         md_out_append(&mut self.out.borrow_mut(), text)
     }
 
-    fn tag_from(&self, start: c_int, tag: &CStr) {
-        md_out_tag_from(&mut self.out.borrow_mut(), start, Some(tag.to_bytes()))
+    fn tag_from(&self, start: i32, tag: &str) {
+        md_out_tag_from(&mut self.out.borrow_mut(), start, Some(tag.as_bytes()))
     }
 
     /// text with tag over it (append_tagged_len())
-    fn tagged(&self, text: &[u8], tag: Option<&CStr>) {
+    fn tagged(&self, text: &[u8], tag: Option<&str>) {
         let start = self.offset();
         self.append(text);
         if let Some(tag) = tag {
@@ -106,11 +100,7 @@ impl Render {
 
     /// New line info for the next preview line
     fn line_info_new(&self, file_line: usize) -> OrgLineInfo {
-        OrgLineInfo {
-            buffer_line: md_out_line(&self.out.borrow()),
-            file_line: file_line as c_int,
-            ..Default::default()
-        }
+        OrgLineInfo { buffer_line: md_out_line(&self.out.borrow()), file_line: file_line as i32, ..Default::default() }
     }
 
     /// [[target][label]] whose target is a picture: the picture (read now),
@@ -137,7 +127,7 @@ impl Render {
         ph.extend_from_slice(label);
         ph.push(b']');
         self.append(&ph);
-        self.tag_from(start, c"org_link");
+        self.tag_from(start, "org_link");
     }
 
     /// Inline markup: *bold*, /italic/, _underline_, =verbatim=, ~code~,
@@ -160,7 +150,7 @@ impl Render {
                         self.image_link(clean, label);
                     } else {
                         // Regular link: styled text, as in Markdown
-                        self.tagged(if label.is_empty() { target } else { label }, Some(c"org_link"));
+                        self.tagged(if label.is_empty() { target } else { label }, Some("org_link"));
                         if info.link_target.is_none() {
                             info.link_target = Some(String::from_utf8_lossy(clean).into_owned());
                         }
@@ -174,7 +164,7 @@ impl Render {
             if (c == b'<' || c == b'[') && at(t, p + 1).is_ascii_digit() {
                 if let Some(ts_end) = chr(t, p, if c == b'<' { b'>' } else { b']' }) {
                     if ts_end - p < 40 {
-                        let tag = if c == b'<' { c"org_timestamp" } else { c"org_inactive_ts" };
+                        let tag = if c == b'<' { "org_timestamp" } else { "org_inactive_ts" };
                         self.tagged(&t[p..=ts_end], Some(tag));
                         p = ts_end + 1;
                         continue;
@@ -193,17 +183,17 @@ impl Render {
                     let after = at(t, end + 1);
                     if end > p + 1 && (after == 0 || c_isspace(after) || after.is_ascii_punctuation()) {
                         let tag = match c {
-                            b'*' => c"org_bold",
-                            b'/' => c"org_italic",
-                            b'_' => c"org_underline",
-                            b'+' => c"org_strike",
-                            _ => c"org_code",
+                            b'*' => "org_bold",
+                            b'/' => "org_italic",
+                            b'_' => "org_underline",
+                            b'+' => "org_strike",
+                            _ => "org_code",
                         };
                         let start = self.offset();
                         self.append(&t[p + 1..end]);
                         self.tag_from(start, tag);
                         if dim_done {
-                            self.tag_from(start, c"org_done_text");
+                            self.tag_from(start, "org_done_text");
                         }
                         p = end + 1;
                         continue;
@@ -216,13 +206,13 @@ impl Render {
             while next < t.len() && !b"[<*/_=~+".contains(&t[next]) {
                 next += 1;
             }
-            self.tagged(&t[p..next], dim_done.then_some(c"org_done_text"));
+            self.tagged(&t[p..next], dim_done.then_some("org_done_text"));
             p = next;
         }
     }
 
     /// Heading line: fold arrow, TODO badge, priority, title, tags, fold cookie
-    fn heading(&self, info: &mut OrgLineInfo, raw: &[u8], hlevel: c_int, is_folded: bool) {
+    fn heading(&self, info: &mut OrgLineInfo, raw: &[u8], hlevel: i32, is_folded: bool) {
         info.heading_level = hlevel;
         let start = self.offset();
         self.append(if is_folded { "▶ " } else { "▼ " }.as_bytes());
@@ -250,9 +240,9 @@ impl Render {
         if at(raw, rest) == b'[' && at(raw, rest + 1) == b'#' && at(raw, rest + 2) != 0 && at(raw, rest + 3) == b']' {
             let prio = raw[rest + 2];
             let tag = match prio {
-                b'A' => c"org_prio_a",
-                b'B' => c"org_prio_b",
-                _ => c"org_prio_c",
+                b'A' => "org_prio_a",
+                b'B' => "org_prio_b",
+                _ => "org_prio_c",
             };
             self.tagged(&[b'[', b'#', prio, b']', b' '], Some(tag));
             rest = skip_spaces(raw, rest + 4);
@@ -279,26 +269,26 @@ impl Render {
         self.inline(title, dim_done, info);
         if let Some(tags) = tag_part {
             self.append(b"  ");
-            self.tagged(tags, Some(c"org_tag"));
+            self.tagged(tags, Some("org_tag"));
         }
         if is_folded {
-            self.tagged(b" ...", Some(c"org_fold_cookie"));
+            self.tagged(b" ...", Some("org_fold_cookie"));
         }
 
-        const HEADING_TAGS: [&CStr; 6] = [c"org_h1", c"org_h2", c"org_h3", c"org_h4", c"org_h5", c"org_h6"];
+        const HEADING_TAGS: [&str; 6] = ["org_h1", "org_h2", "org_h3", "org_h4", "org_h5", "org_h6"];
         self.tag_from(start, HEADING_TAGS[hlevel.clamp(1, 6) as usize - 1]);
         if dim_done {
-            self.tag_from(start, c"org_done_text");
+            self.tag_from(start, "org_done_text");
         }
         self.append(b"\n");
     }
 
     /// Planning line: SCHEDULED:, DEADLINE:, CLOSED: and their timestamps
     fn planning(&self, t: &[u8]) {
-        const LABELS: [(&[u8], &CStr); 3] = [
-            (b"DEADLINE:", c"org_deadline_label"),
-            (b"SCHEDULED:", c"org_scheduled_label"),
-            (b"CLOSED:", c"org_closed_label"),
+        const LABELS: [(&[u8], &str); 3] = [
+            (b"DEADLINE:", "org_deadline_label"),
+            (b"SCHEDULED:", "org_scheduled_label"),
+            (b"CLOSED:", "org_closed_label"),
         ];
         self.append(b"    ");
         let mut p = 0;
@@ -315,7 +305,7 @@ impl Render {
             let c = t[p];
             if c == b'<' || c == b'[' {
                 if let Some(end) = chr(t, p, if c == b'<' { b'>' } else { b']' }) {
-                    let tag = if c == b'<' { c"org_timestamp" } else { c"org_inactive_ts" };
+                    let tag = if c == b'<' { "org_timestamp" } else { "org_inactive_ts" };
                     self.tagged(&t[p..=end], Some(tag));
                     p = skip_spaces(t, end + 1);
                     if p < t.len() {
@@ -352,11 +342,11 @@ impl Render {
             info.is_checkbox = true;
             info.checkbox_done = done;
             let (glyph, tag) = if done {
-                ("☑ ", c"org_checkbox_checked")
+                ("☑ ", "org_checkbox_checked")
             } else if mark == b'-' {
-                ("⊟ ", c"org_checkbox_partial")
+                ("⊟ ", "org_checkbox_partial")
             } else {
-                ("☐ ", c"org_checkbox_unchecked")
+                ("☐ ", "org_checkbox_unchecked")
             };
             self.tagged(glyph.as_bytes(), Some(tag));
             l = skip_spaces(raw, l + 3);
@@ -386,7 +376,7 @@ impl Render {
         let start = self.offset();
         self.append(title);
         self.append(b"\n");
-        self.tag_from(start, c"org_title");
+        self.tag_from(start, "org_title");
         if author.is_some() || date.is_some() {
             let mut meta = b"By ".to_vec();
             if let Some(a) = author {
@@ -399,14 +389,14 @@ impl Render {
                 meta.extend_from_slice(d);
             }
             meta.extend_from_slice(b"\n\n");
-            self.tagged(&meta, Some(c"org_meta"));
+            self.tagged(&meta, Some("org_meta"));
         } else {
             self.append(b"\n");
         }
     }
 
     /// "  line\n" with tag
-    fn block_line(&self, line: &[u8], tag: &CStr) {
+    fn block_line(&self, line: &[u8], tag: &str) {
         let start = self.offset();
         self.append(b"  ");
         self.append(line);
@@ -415,7 +405,7 @@ impl Render {
     }
 
     /// line + "\n" with tag
-    fn tagged_line(&self, line: &[u8], tag: &CStr) {
+    fn tagged_line(&self, line: &[u8], tag: &str) {
         let start = self.offset();
         self.append(line);
         self.append(b"\n");
@@ -423,13 +413,13 @@ impl Render {
     }
 }
 
-const TODO_KEYWORDS: [(&str, &CStr); 6] = [
-    ("TODO", c"org_todo"),
-    ("DONE", c"org_done"),
-    ("NEXT", c"org_next"),
-    ("RUNNING", c"org_running"),
-    ("WAITING", c"org_waiting"),
-    ("CANCELLED", c"org_cancelled"),
+const TODO_KEYWORDS: [(&str, &str); 6] = [
+    ("TODO", "org_todo"),
+    ("DONE", "org_done"),
+    ("NEXT", "org_next"),
+    ("RUNNING", "org_running"),
+    ("WAITING", "org_waiting"),
+    ("CANCELLED", "org_cancelled"),
 ];
 
 fn is_image_path(path: &[u8]) -> bool {
@@ -440,7 +430,7 @@ fn is_image_path(path: &[u8]) -> bool {
 /// Parse org_text (doc_path: the file, for relative pictures; is_preview:
 /// cut before the end, a banner says so with file_name and total_size).
 /// folded_lines: file lines of the headings folded by hand, if any;
-/// global_fold: ORG_GLOBAL_*. Returns the parsed document and the line
+/// global_fold. Returns the parsed document and the line
 /// maps (the Org line of each heading, item and text line). The texts end
 /// at a NUL, if any.
 pub fn org_render_parse(
@@ -449,8 +439,8 @@ pub fn org_render_parse(
     is_preview: bool,
     file_name: Option<&[u8]>,
     total_size: i64,
-    folded_lines: Option<&std::collections::HashSet<c_int>>,
-    global_fold: c_int,
+    folded_lines: Option<&std::collections::HashSet<i32>>,
+    global_fold: OrgVisibility,
 ) -> (Box<MdOut>, Vec<OrgLineInfo>) {
     let mut line_maps = Vec::new();
     let text = g::until_nul(org_text);
@@ -464,7 +454,7 @@ pub fn org_render_parse(
             let mut banner = b"  [ PREVIEW ] ".to_vec();
             banner.extend_from_slice(name);
             banner.extend_from_slice(format!(" ({total_size} bytes total)  •  Org-mode\n\n").as_bytes());
-            r.tagged(&banner, Some(c"org_banner"));
+            r.tagged(&banner, Some("org_banner"));
         }
     }
     r.title(&lines);
@@ -486,10 +476,10 @@ pub fn org_render_parse(
                     continue;
                 }
             }
-            let is_folded = global_fold == ORG_GLOBAL_OVERVIEW
-                || global_fold == ORG_GLOBAL_CONTENTS
-                || folded_lines.is_some_and(|f| f.contains(&(i as c_int)));
-            md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
+            let is_folded = global_fold == OrgVisibility::Overview
+                || global_fold == OrgVisibility::Contents
+                || folded_lines.is_some_and(|f| f.contains(&(i as i32)));
+            md_out_mark_source(&mut r.out.borrow_mut(), i as i32);
             let mut info = r.line_info_new(i);
             r.heading(&mut info, raw, hlevel, is_folded);
             line_maps.push(info);
@@ -501,7 +491,7 @@ pub fn org_render_parse(
         if skip_until_heading_level > 0 {
             continue; // inside a folded subtree
         }
-        md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
+        md_out_mark_source(&mut r.out.borrow_mut(), i as i32);
 
         let trimmed = strip(raw);
         // Drawer lines: :PROPERTIES: ... :END:
@@ -512,22 +502,22 @@ pub fn org_render_parse(
             if trimmed.starts_with(b":END:") {
                 in_drawer = false;
             }
-            r.block_line(trimmed, c"org_drawer");
+            r.block_line(trimmed, "org_drawer");
         } else if trimmed.starts_with(b"#+BEGIN_SRC") || trimmed.starts_with(b"#+begin_src") {
             in_src_block = true;
-            r.block_line(trimmed, c"org_src_header");
+            r.block_line(trimmed, "org_src_header");
         } else if in_src_block {
             if trimmed.starts_with(b"#+END_SRC") || trimmed.starts_with(b"#+end_src") {
                 in_src_block = false;
-                r.tagged(b"  #+END_SRC\n\n", Some(c"org_src_header"));
+                r.tagged(b"  #+END_SRC\n\n", Some("org_src_header"));
             } else {
-                r.tagged_line(raw, c"org_src_block");
+                r.tagged_line(raw, "org_src_block");
             }
         } else if contains(trimmed, b"SCHEDULED:") || contains(trimmed, b"DEADLINE:") || contains(trimmed, b"CLOSED:") {
             r.planning(trimmed);
         } else if trimmed.starts_with(b"#+") {
             // Directives (#+TITLE... shown above too)
-            r.tagged_line(trimmed, c"org_meta");
+            r.tagged_line(trimmed, "org_meta");
         } else {
             let lead = raw.iter().position(|&c| c != b' ' && c != b'\t').unwrap_or(raw.len());
             let c = at(raw, lead);
@@ -538,7 +528,7 @@ pub fn org_render_parse(
                 line_maps.push(info);
             } else if trimmed.first() == Some(&b'|') {
                 let rule = contains(trimmed, b"|-") || contains(trimmed, b"|=");
-                r.block_line(trimmed, if rule { c"org_drawer" } else { c"org_table" });
+                r.block_line(trimmed, if rule { "org_drawer" } else { "org_table" });
             } else {
                 let mut info = r.line_info_new(i);
                 r.append(b"  ");

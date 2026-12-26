@@ -4,9 +4,9 @@
 
 use crate::support::{tmp_dir, Suite};
 use gtk4::gio::prelude::CancellableExt;
+use lookin::core::disk_scan::Verdict;
 use lookin::core::disk_scan::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -37,9 +37,6 @@ const DISK_AGE_DAY: usize = 0;
 const DISK_SIZE_EMPTY: usize = 0;
 const DISK_SIZE_TINY: usize = 1;
 const DISK_SIZE_1K: usize = 2;
-const DISK_FILTER_KEEP: c_int = 0;
-const DISK_FILTER_SKIP: c_int = 1;
-const DISK_FILTER_ALL: c_int = 2;
 
 pub fn put(dir: &Path, rel: &str, size: usize) {
     let full = dir.join(rel);
@@ -273,11 +270,11 @@ fn exclude() {
 
 /// docs kept and filtered, docs/deep read whole, empty and a.txt and
 /// docs/r.md left out
-fn verdict(rel: &str) -> c_int {
+fn verdict(rel: &str) -> Verdict {
     match rel {
-        "docs/deep" => DISK_FILTER_ALL,
-        "empty" | "a.txt" | "docs/r.md" => DISK_FILTER_SKIP,
-        _ => DISK_FILTER_KEEP,
+        "docs/deep" => Verdict::All,
+        "empty" | "a.txt" | "docs/r.md" => Verdict::Skip,
+        _ => Verdict::Keep,
     }
 }
 

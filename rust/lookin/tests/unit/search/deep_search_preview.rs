@@ -1,7 +1,7 @@
 //! Unit tests of deep_search_preview (rust/lookin/src/search/deep_search_preview.rs),
 //! with the results list of deep_search_list: deep_search_page_notebook();
 //! the preview panel shown; Space (asked) previews at once through
-//! APP_EVENT_PREVIEW_PATH and, in the preview notebook, brings the Preview
+//! AppEvent::PreviewPath and, in the preview notebook, brings the Preview
 //! page in front; a result moved to is previewed after a frame only beside
 //! the preview with the focus in the results, the latest of several;
 //! cancel; the page moved beside the preview previews the result selected.
@@ -10,16 +10,15 @@
 use crate::support::app::{self, app_new, label_page, spin, viewer_box};
 use crate::support::display::no_display;
 use crate::support::gui::{focus_in, window};
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
-use lookin::core::app_events::APP_EVENT_PREVIEW_PATH;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
 use lookin::search::deep_search_preview::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -73,7 +72,7 @@ struct World {
 }
 
 fn hit(path: &str) -> DeepHit {
-    DeepHit { path: cstr(path), size: 10, mtime: 1700000000, ..DeepHit::default() }
+    DeepHit { path: Vec::from(path), size: 10, mtime: 1700000000, ..DeepHit::default() }
 }
 
 fn world_new() -> World {
@@ -103,8 +102,8 @@ fn world_new() -> World {
     let win = window(&hbox);
     win.set_default_size(1000, 600);
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_PATH, Some(on_preview_path));
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::PreviewPath, Some(on_preview_path));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let list = deep_search_list_new(app, handlers);
     list.widget().set_vexpand(true);
@@ -141,8 +140,8 @@ fn put_in(w: &World, nb: &gtk4::Notebook) {
     spin(30);
 }
 
-fn result(dp: &DeepSearchPreview, path: &str, line: c_int, asked: bool) {
-    dp.result(&cstr(path), line, asked);
+fn result(dp: &DeepSearchPreview, path: &str, line: i32, asked: bool) {
+    dp.result(path.as_bytes(), line, asked);
 }
 
 fn notebook() {

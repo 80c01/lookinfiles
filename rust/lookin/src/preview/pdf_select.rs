@@ -333,7 +333,7 @@ pub fn select_range(app: App, from: Place, to: Place) {
 pub(crate) fn copy_selection(app: App) -> bool {
     let copied = select_of(app).is_some_and(|s| s.copy(false));
     if copied {
-        notice(app, Some(tr("Copied the selected text").to_bytes()), false);
+        notice(app, Some(tr("Copied the selected text").as_bytes()), false);
     }
     copied
 }

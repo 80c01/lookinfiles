@@ -8,74 +8,71 @@
 use crate::formats::png_encode::{png_encode_xrgb32, PNG_ENCODE_FAST};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
+use crate::preview::preview_doc::PreviewStyle;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr};
 
 pub const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
 
-/// SlideAlign
-pub const SLIDE_ALIGN_LEFT: c_int = 0;
-pub const SLIDE_ALIGN_CENTER: c_int = 1;
-pub const SLIDE_ALIGN_RIGHT: c_int = 2;
-pub const SLIDE_ALIGN_JUSTIFY: c_int = 3;
-
-/// SlideAnchor
-pub const SLIDE_ANCHOR_TOP: c_int = 0;
-pub const SLIDE_ANCHOR_MIDDLE: c_int = 1;
-pub const SLIDE_ANCHOR_BOTTOM: c_int = 2;
+/// Where a text is in the height of its shape
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Anchor {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+}
 
 const RENDER_WIDTH: f64 = 960.0; // pixels of a slide picture
-const DEFAULT_FONT: &CStr = c"sans"; // fallback family of Pango
+const DEFAULT_FONT: &str = "sans"; // fallback family of Pango
 const ROUND_RECT_RATIO: f64 = 0.1667;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
 const IMAGE_ZOOM_MAX: f64 = 3.0; // PREVIEW_DOC_IMAGE_ZOOM_MAX
 
-const ALIGN_CENTER: c_int = 1; // SlideAlign
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
-const ANCHOR_MIDDLE: c_int = 1; // SlideAnchor
-const ANCHOR_BOTTOM: c_int = 2;
-
 // SlideGeometry
-const GEOM_RECT: c_int = 0;
-const GEOM_ROUND_RECT: c_int = 1;
-const GEOM_ELLIPSE: c_int = 2;
-const GEOM_LINE: c_int = 3;
-const GEOM_TRIANGLE: c_int = 4;
-const GEOM_RIGHT_TRIANGLE: c_int = 5;
-const GEOM_DIAMOND: c_int = 6;
-const GEOM_PARALLELOGRAM: c_int = 7;
-const GEOM_HEXAGON: c_int = 8;
-const GEOM_RIGHT_ARROW: c_int = 9;
-const GEOM_LEFT_ARROW: c_int = 10;
-const GEOM_UP_ARROW: c_int = 11;
-const GEOM_DOWN_ARROW: c_int = 12;
-const GEOM_CHEVRON: c_int = 13;
-const GEOM_PENTAGON: c_int = 14;
-const GEOM_PATH: c_int = 15;
+/// The outline of a shape
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Geom {
+    Rect,
+    RoundRect,
+    Ellipse,
+    Line,
+    Triangle,
+    RightTriangle,
+    Diamond,
+    Parallelogram,
+    Hexagon,
+    RightArrow,
+    LeftArrow,
+    UpArrow,
+    DownArrow,
+    Chevron,
+    Pentagon,
+    Path,
+}
 
 // SlidePathOp
-const PATH_MOVE: c_int = 0;
-const PATH_LINE: c_int = 1;
-const PATH_CURVE: c_int = 2;
-const PATH_CLOSE: c_int = 3;
-
-const STYLE_DIM: c_int = 2; // PreviewStyle
-const STYLE_SECTION: c_int = 3;
-const STYLE_ITALIC: c_int = 5;
+/// A step of a free outline
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PathOp {
+    Move,
+    Line,
+    Curve,
+    Close,
+}
 
 const PANGO_SCALE: f64 = pango::SCALE as f64;
 
 /// A step of a custom outline (SlidePathOp and its points)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SlidePathStep {
-    pub op: c_int,
+    pub op: PathOp,
     pub x: [f64; 3],
     pub y: [f64; 3],
 }
@@ -90,7 +87,7 @@ pub struct SlideRun {
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
-    pub baseline: c_int, // > 0 superscript, < 0 subscript
+    pub baseline: i32, // > 0 superscript, < 0 subscript
     pub color: u32,
 }
 
@@ -98,8 +95,8 @@ pub struct SlideRun {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlideParagraph {
     pub runs: Vec<SlideRun>,
-    pub align: c_int, // SlideAlign
-    pub left: f64,    // points
+    pub align: Align,
+    pub left: f64, // points
     pub indent: f64,
     pub space_before: f64,
     pub space_after: f64,
@@ -116,17 +113,17 @@ pub struct SlideParagraph {
 pub struct SlideCell {
     pub paragraphs: Vec<SlideParagraph>,
     pub fill: u32,
-    pub col_span: c_uint,
-    pub row_span: c_uint,
+    pub col_span: u32,
+    pub row_span: u32,
     pub merged: bool, // covered by a spanning cell
-    pub anchor: c_int,
+    pub anchor: Anchor,
 }
 
 /// A table: rows x cols cells, row by row
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlideTable {
-    pub rows: c_uint,
-    pub cols: c_uint,
+    pub rows: u32,
+    pub cols: u32,
     pub col_widths: Vec<f64>,  // points
     pub row_heights: Vec<f64>, // points, at least
     pub cells: Vec<SlideCell>,
@@ -143,8 +140,8 @@ pub struct SlideShape {
     pub rotation: f64, // degrees, clockwise
     pub flip_h: bool,
     pub flip_v: bool,
-    pub geometry: c_int,
-    pub path: Option<Vec<SlidePathStep>>, // GEOM_PATH, in a path_w x path_h box
+    pub geometry: Geom,
+    pub path: Option<Vec<SlidePathStep>>, // Geom::Path, in a path_w x path_h box
     pub path_w: f64,
     pub path_h: f64,
     pub fill: u32,
@@ -163,7 +160,7 @@ pub struct SlideShape {
     pub picture_tile_w: f64,
     pub picture_tile_h: f64,
     pub paragraphs: Vec<SlideParagraph>,
-    pub anchor: c_int,
+    pub anchor: Anchor,
     pub inset_left: f64,
     pub inset_top: f64,
     pub inset_right: f64,
@@ -271,7 +268,7 @@ impl SlideShape {
             rotation: 0.0,
             flip_h: false,
             flip_v: false,
-            geometry: GEOM_RECT,
+            geometry: Geom::Rect,
             path: None,
             path_w: 0.0,
             path_h: 0.0,
@@ -291,7 +288,7 @@ impl SlideShape {
             picture_tile_w: 0.0,
             picture_tile_h: 0.0,
             paragraphs: Vec::new(),
-            anchor: SLIDE_ANCHOR_TOP,
+            anchor: Anchor::Top,
             inset_left: 7.2,
             inset_top: 3.6,
             inset_right: 7.2,
@@ -327,7 +324,7 @@ impl SlideParagraph {
     pub fn new() -> SlideParagraph {
         SlideParagraph {
             runs: Vec::new(),
-            align: SLIDE_ALIGN_LEFT,
+            align: Align::Left,
             left: 0.0,
             indent: 0.0,
             space_before: 0.0,
@@ -357,14 +354,14 @@ impl Default for SlideParagraph {
 
 impl SlideTable {
     /// A table of empty cells
-    pub fn new(rows: c_uint, cols: c_uint) -> SlideTable {
+    pub fn new(rows: u32, cols: u32) -> SlideTable {
         let cell = SlideCell {
             paragraphs: Vec::new(),
             fill: NO_COLOR,
             col_span: 1,
             row_span: 1,
             merged: false,
-            anchor: SLIDE_ANCHOR_TOP,
+            anchor: Anchor::Top,
         };
         let n = rows as usize * cols as usize;
         SlideTable {
@@ -378,7 +375,7 @@ impl SlideTable {
     }
 
     /// The cell at row, col (None out of the table)
-    pub fn cell(&mut self, row: c_uint, col: c_uint) -> Option<&mut SlideCell> {
+    pub fn cell(&mut self, row: u32, col: u32) -> Option<&mut SlideCell> {
         if row < self.rows && col < self.cols {
             self.cells.get_mut((row * self.cols + col) as usize)
         } else {
@@ -387,7 +384,7 @@ impl SlideTable {
     }
 
     /// The cell at row, col to read
-    pub fn cell_at(&self, row: c_uint, col: c_uint) -> Option<&SlideCell> {
+    pub fn cell_at(&self, row: u32, col: u32) -> Option<&SlideCell> {
         if row < self.rows && col < self.cols {
             self.cells.get((row * self.cols + col) as usize)
         } else {
@@ -445,13 +442,13 @@ thread_local! {
     /// The pictures decoded while slide_deck_preview() draws a deck, on this
     /// thread ((bytes, w, h) -> surface): a background or a logo on every
     /// slide is decoded once. None outside slide_deck_preview().
-    static PICTURE_CACHE: RefCell<Option<HashMap<(usize, c_int, c_int), cairo::ImageSurface>>> = const { RefCell::new(None) };
+    static PICTURE_CACHE: RefCell<Option<HashMap<(usize, i32, i32), cairo::ImageSurface>>> = const { RefCell::new(None) };
 }
 
 /// Cairo surface of an encoded picture (premultiplied ARGB) for drawing it
 /// want_w x want_h pixels (decoded no larger; 0: its own size), None if the
 /// format cannot be decoded
-fn picture_surface(picture: &gtk4::glib::Bytes, want_w: c_int, want_h: c_int) -> Option<cairo::ImageSurface> {
+fn picture_surface(picture: &gtk4::glib::Bytes, want_w: i32, want_h: i32) -> Option<cairo::ImageSurface> {
     let bytes: &[u8] = picture;
     let key = (bytes.as_ptr() as usize, want_w, want_h);
     let cached = PICTURE_CACHE.with_borrow(|c| c.as_ref().and_then(|m| m.get(&key).cloned()));
@@ -502,9 +499,9 @@ fn picture_surface(picture: &gtk4::glib::Bytes, want_w: c_int, want_h: c_int) ->
 }
 
 /// Device pixels of a user-space length along x, and along y
-fn device_length(cr: &cairo::Context, dx: f64, dy: f64) -> c_int {
+fn device_length(cr: &cairo::Context, dx: f64, dy: f64) -> i32 {
     let (dx, dy) = cr.user_to_device_distance(dx, dy).unwrap_or((dx, dy));
-    dx.hypot(dy).ceil() as c_int
+    dx.hypot(dy).ceil() as i32
 }
 
 /// A picture stretched over the box, or repeated at tile_w x tile_h pixels
@@ -562,7 +559,7 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
     use std::f64::consts::PI;
     let m = cmin(w, h);
     match s.geometry {
-        GEOM_ROUND_RECT => {
+        Geom::RoundRect => {
             let r = m * ROUND_RECT_RATIO;
             cr.new_sub_path();
             cr.arc(w - r, r, r, -PI / 2.0, 0.0);
@@ -571,7 +568,7 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
             cr.arc(r, r, r, PI, 3.0 * PI / 2.0);
             cr.close_path();
         }
-        GEOM_ELLIPSE => {
+        Geom::Ellipse => {
             if w > 0.0 && h > 0.0 {
                 let _ = cr.save();
                 cr.translate(w / 2.0, h / 2.0);
@@ -581,21 +578,21 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
                 let _ = cr.restore();
             }
         }
-        GEOM_LINE => {
+        Geom::Line => {
             cr.move_to(0.0, 0.0);
             cr.line_to(w, h);
         }
-        GEOM_TRIANGLE => polygon(cr, &[(w / 2.0, 0.0), (w, h), (0.0, h)]),
-        GEOM_RIGHT_TRIANGLE => polygon(cr, &[(0.0, 0.0), (w, h), (0.0, h)]),
-        GEOM_DIAMOND => polygon(cr, &[(w / 2.0, 0.0), (w, h / 2.0), (w / 2.0, h), (0.0, h / 2.0)]),
-        GEOM_PARALLELOGRAM => polygon(cr, &[(m * 0.25, 0.0), (w, 0.0), (w - m * 0.25, h), (0.0, h)]),
-        GEOM_HEXAGON => polygon(
+        Geom::Triangle => polygon(cr, &[(w / 2.0, 0.0), (w, h), (0.0, h)]),
+        Geom::RightTriangle => polygon(cr, &[(0.0, 0.0), (w, h), (0.0, h)]),
+        Geom::Diamond => polygon(cr, &[(w / 2.0, 0.0), (w, h / 2.0), (w / 2.0, h), (0.0, h / 2.0)]),
+        Geom::Parallelogram => polygon(cr, &[(m * 0.25, 0.0), (w, 0.0), (w - m * 0.25, h), (0.0, h)]),
+        Geom::Hexagon => polygon(
             cr,
             &[(m * 0.25, 0.0), (w - m * 0.25, 0.0), (w, h / 2.0), (w - m * 0.25, h), (m * 0.25, h), (0.0, h / 2.0)],
         ),
-        GEOM_RIGHT_ARROW | GEOM_LEFT_ARROW => {
+        Geom::RightArrow | Geom::LeftArrow => {
             let (head, t) = (cmin(m * 0.5, w), h * 0.25);
-            let right = s.geometry == GEOM_RIGHT_ARROW;
+            let right = s.geometry == Geom::RightArrow;
             let pts = [
                 (0.0, t),
                 (w - head, t),
@@ -608,29 +605,29 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
             let pts: Vec<_> = pts.iter().map(|&(x, y)| (if right { x } else { w - x }, y)).collect();
             polygon(cr, &pts);
         }
-        GEOM_UP_ARROW | GEOM_DOWN_ARROW => {
+        Geom::UpArrow | Geom::DownArrow => {
             let (head, t) = (cmin(m * 0.5, h), w * 0.25);
-            let down = s.geometry == GEOM_DOWN_ARROW;
+            let down = s.geometry == Geom::DownArrow;
             let pts = [(t, h), (t, head), (0.0, head), (w / 2.0, 0.0), (w, head), (w - t, head), (w - t, h)];
             let pts: Vec<_> = pts.iter().map(|&(x, y)| (x, if down { h - y } else { y })).collect();
             polygon(cr, &pts);
         }
-        GEOM_CHEVRON | GEOM_PENTAGON => {
+        Geom::Chevron | Geom::Pentagon => {
             let tip = cmin(m * 0.5, w);
             let mut pts = vec![(0.0, 0.0), (w - tip, 0.0), (w, h / 2.0), (w - tip, h), (0.0, h)];
-            if s.geometry == GEOM_CHEVRON {
+            if s.geometry == Geom::Chevron {
                 pts.push((tip, h / 2.0));
             }
             polygon(cr, &pts);
         }
-        GEOM_PATH => {
+        Geom::Path => {
             if let Some(path) = s.path.as_ref().filter(|_| s.path_w > 0.0 && s.path_h > 0.0) {
                 let (sx, sy) = (w / s.path_w, h / s.path_h);
                 for st in path {
                     match st.op {
-                        PATH_MOVE => cr.move_to(st.x[0] * sx, st.y[0] * sy),
-                        PATH_LINE => cr.line_to(st.x[0] * sx, st.y[0] * sy),
-                        PATH_CURVE => cr.curve_to(
+                        PathOp::Move => cr.move_to(st.x[0] * sx, st.y[0] * sy),
+                        PathOp::Line => cr.line_to(st.x[0] * sx, st.y[0] * sy),
+                        PathOp::Curve => cr.curve_to(
                             st.x[0] * sx,
                             st.y[0] * sy,
                             st.x[1] * sx,
@@ -638,22 +635,21 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
                             st.x[2] * sx,
                             st.y[2] * sy,
                         ),
-                        PATH_CLOSE => cr.close_path(),
-                        _ => {}
+                        PathOp::Close => cr.close_path(),
                     }
                 }
             }
         }
-        _ => cr.rectangle(0.0, 0.0, w, h), // GEOM_RECT and unknown ones
+        _ => cr.rectangle(0.0, 0.0, w, h), // Geom::Rect and unknown ones
     }
 }
 
 // ---- Text ----
 
-fn pango_align(a: c_int) -> pango::Alignment {
+fn pango_align(a: Align) -> pango::Alignment {
     match a {
-        ALIGN_CENTER => pango::Alignment::Center,
-        ALIGN_RIGHT => pango::Alignment::Right,
+        Align::Center => pango::Alignment::Center,
+        Align::Right => pango::Alignment::Right,
         _ => pango::Alignment::Left,
     }
 }
@@ -693,7 +689,7 @@ fn paragraph_layout(
     let layout = pangocairo::functions::create_layout(cr);
     let mut text: Vec<u8> = Vec::new();
     let attrs = pango::AttrList::new();
-    let deck_font = deck.font.as_deref().unwrap_or(DEFAULT_FONT.to_bytes());
+    let deck_font = deck.font.as_deref().unwrap_or(DEFAULT_FONT.as_bytes());
     let runs = &p.runs;
     let first = runs.first();
     let first_size = first.map_or(p.size, |r| r.size);
@@ -719,12 +715,12 @@ fn paragraph_layout(
         if p.bullet_scale > 0.0 && p.bullet_scale < 1.0 {
             // A smaller bullet is centred on the text, not on its baseline
             let rise = (1.0 - p.bullet_scale) * first_size * font_scale * scale * 0.25;
-            add_attr(&attrs, pango::AttrInt::new_rise((rise * PANGO_SCALE) as c_int), start, end);
+            add_attr(&attrs, pango::AttrInt::new_rise((rise * PANGO_SCALE) as i32), start, end);
         }
         text.push(if indent < 0.0 { b'\t' } else { b' ' });
         if indent < 0.0 {
             let mut tabs = pango::TabArray::new(1, false);
-            tabs.set_tab(0, pango::TabAlign::Left, (-indent * PANGO_SCALE) as c_int);
+            tabs.set_tab(0, pango::TabAlign::Left, (-indent * PANGO_SCALE) as i32);
             layout.set_tabs(Some(&tabs));
         }
     }
@@ -749,7 +745,7 @@ fn paragraph_layout(
         }
         if r.baseline != 0 {
             let rise = r.baseline as f64 * r.size * font_scale * scale * 0.33 * PANGO_SCALE;
-            add_attr(&attrs, pango::AttrInt::new_rise(rise as c_int), start, end);
+            add_attr(&attrs, pango::AttrInt::new_rise(rise as i32), start, end);
         }
     }
     if text.is_empty() {
@@ -762,19 +758,19 @@ fn paragraph_layout(
 
     let start_x = if indent < 0.0 { cmax(left + indent, 0.0) } else { left };
     if wrap {
-        layout.set_width((cmax(width - start_x, 1.0) * PANGO_SCALE) as c_int);
+        layout.set_width((cmax(width - start_x, 1.0) * PANGO_SCALE) as i32);
         layout.set_wrap(pango::WrapMode::WordChar);
     }
     layout.set_alignment(pango_align(p.align));
-    layout.set_justify(p.align == ALIGN_JUSTIFY);
-    layout.set_indent(((if indent < 0.0 { cmax(indent, -left) } else { indent }) * PANGO_SCALE) as c_int);
+    layout.set_justify(p.align == Align::Justify);
+    layout.set_indent(((if indent < 0.0 { cmax(indent, -left) } else { indent }) * PANGO_SCALE) as i32);
     if p.line_spacing > 0.0 && (p.line_spacing - 1.0).abs() > 0.01 {
         layout.set_line_spacing(p.line_spacing as f32);
     }
     (layout, start_x)
 }
 
-fn pixel_height(layout: &pango::Layout) -> c_int {
+fn pixel_height(layout: &pango::Layout) -> i32 {
     layout.pixel_size().1
 }
 
@@ -813,7 +809,7 @@ fn draw_paragraphs(
     y: f64,
     w: f64,
     h: f64,
-    anchor: c_int,
+    anchor: Anchor,
     scale: f64,
     font_scale: f64,
     wrap: bool,
@@ -830,8 +826,8 @@ fn draw_paragraphs(
         layouts.push((layout, off));
     }
     let top = match anchor {
-        ANCHOR_MIDDLE => y + (h - total) / 2.0,
-        ANCHOR_BOTTOM => y + h - total,
+        Anchor::Middle => y + (h - total) / 2.0,
+        Anchor::Bottom => y + h - total,
         _ => y,
     };
     let mut cy = top;
@@ -845,8 +841,8 @@ fn draw_paragraphs(
             // Unwrapped text is aligned in the box by hand
             let room = w - off - lw as f64;
             lx += match p.align {
-                ALIGN_CENTER => room / 2.0,
-                ALIGN_RIGHT => room,
+                Align::Center => room / 2.0,
+                Align::Right => room,
                 _ => 0.0,
             };
         }
@@ -865,8 +861,7 @@ fn draw_table(cr: &cairo::Context, deck: &SlideDeck, t: &SlideTable, x: f64, y: 
         xs[c + 1] = xs[c] + t.col_widths[c] * scale;
     }
     let cell = |r: usize, c: usize| &t.cells[r * cols + c];
-    let span_end =
-        |at: usize, span: c_uint, n: usize| (at as c_uint).wrapping_add(span.max(1)).min(n as c_uint) as usize;
+    let span_end = |at: usize, span: u32, n: usize| (at as u32).wrapping_add(span.max(1)).min(n as u32) as usize;
     ys[0] = y;
     for r in 0..rows {
         // A row grows to fit its text like in PowerPoint
@@ -949,7 +944,7 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
         let (r, g, b) = rgb_parts(s.shadow);
         cr.set_source_rgba(r, g, b, clamp(s.shadow_opacity, 0.0, 1.0));
         geometry_path(cr, s, w, h);
-        if has_fill && s.geometry != GEOM_LINE {
+        if has_fill && s.geometry != Geom::Line {
             let _ = cr.fill();
         } else {
             cr.set_line_width(cmax(s.line_width * scale, 1.0));
@@ -960,14 +955,14 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
     if let Some(picture) = &s.picture {
         // A picture fills the geometry: clipped to anything but a rectangle
         let _ = cr.save();
-        if s.geometry != GEOM_RECT && s.geometry != GEOM_LINE {
+        if s.geometry != Geom::Rect && s.geometry != Geom::Line {
             geometry_path(cr, s, w, h);
             cr.clip();
         }
         draw_picture(cr, picture, 0.0, 0.0, w, h, s.picture_tile_w * scale, s.picture_tile_h * scale, s.fill_opacity);
         let _ = cr.restore();
     }
-    if s.fill != NO_COLOR && s.geometry != GEOM_LINE && s.fill_opacity > 0.0 {
+    if s.fill != NO_COLOR && s.geometry != Geom::Line && s.fill_opacity > 0.0 {
         if s.fill_end != NO_COLOR {
             set_gradient(cr, s.fill, s.fill_end, s.gradient_angle, 0.0, 0.0, w, h);
         } else {
@@ -1018,10 +1013,10 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
 
 /// The slide drawn width pixels wide on an opaque ARGB32 surface (the
 /// background covers it), None if it cannot be
-fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<cairo::ImageSurface> {
+fn draw_slide(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<cairo::ImageSurface> {
     let width = width.clamp(16, 4096);
     let scale = width as f64 / deck.width;
-    let height = ((deck.height * scale + 0.5) as c_int).max(1);
+    let height = ((deck.height * scale + 0.5) as i32).max(1);
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).ok()?;
     {
         let cr = cairo::Context::new(&surface).ok()?;
@@ -1053,7 +1048,7 @@ fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<cairo::Im
 }
 
 /// The slide drawn width pixels wide, as a PNG (None if it cannot be)
-pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<Vec<u8>> {
+pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<Vec<u8>> {
     let surface = draw_slide(deck, slide, width)?;
     let (w, h, stride) = (surface.width(), surface.height(), surface.stride());
     if h <= 0 || stride <= 0 {
@@ -1067,13 +1062,13 @@ pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option
 /// The pixels of a slide drawn width pixels wide (premultiplied ARGB32)
 pub struct SlidePixels {
     pub data: gtk4::glib::Bytes,
-    pub width: c_int,
-    pub height: c_int,
-    pub stride: c_int,
+    pub width: i32,
+    pub height: i32,
+    pub stride: i32,
 }
 
 /// The slide drawn width pixels wide, as pixels (None if it cannot be)
-pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<SlidePixels> {
+pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<SlidePixels> {
     let surface = draw_slide(deck, slide, width)?;
     let (width, height, stride) = (surface.width(), surface.height(), surface.stride());
     // The surface's own memory, freed with the bytes: no copy
@@ -1089,7 +1084,7 @@ pub fn slide_deck_preview(
     deck: &SlideDeck,
     title: &[u8],
     subtitle: Option<&[u8]>,
-    max_drawn: c_uint,
+    max_drawn: u32,
     zoom: f64,
 ) -> OwnedDoc {
     let outer = PICTURE_CACHE.with_borrow_mut(|c| c.replace(HashMap::new()));
@@ -1099,13 +1094,13 @@ pub fn slide_deck_preview(
         doc.set_paged(true);
         let image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
         doc.set_image_zoom(image_zoom);
-        let width = (RENDER_WIDTH * image_zoom).round() as i64 as c_int;
+        let width = (RENDER_WIDTH * image_zoom).round() as i64 as i32;
         doc.title(title, subtitle);
         let slides = &deck.slides;
-        let n = slides.len() as c_uint;
+        let n = slides.len() as u32;
         doc.set_parts(max_drawn.min(n), n);
         for (i, s) in slides.iter().enumerate() {
-            let number = i as c_uint + 1;
+            let number = i as u32 + 1;
             let mut label = match s.title.as_deref().map(glib::until_nul).filter(|t| !t.is_empty()) {
                 Some(t) => glib::printf(&tr("Slide %1$u · %2$s"), &[glib::Arg::U(number), glib::Arg::S(t)]),
                 None => glib::printf_u(&tr("Slide %u"), &[number]),
@@ -1115,7 +1110,7 @@ pub fn slide_deck_preview(
                     *c = b' ';
                 }
             }
-            let i = i as c_uint;
+            let i = i as u32;
             if i == max_drawn {
                 doc.note(&glib::printf_u(
                     &tr("The first %1$u of %2$u slides are drawn; the others are listed."),
@@ -1123,7 +1118,7 @@ pub fn slide_deck_preview(
                 ));
                 doc.append(b"\n");
             }
-            doc.append_styled(if i < max_drawn { STYLE_SECTION } else { STYLE_DIM }, &label);
+            doc.append_styled(if i < max_drawn { PreviewStyle::Section } else { PreviewStyle::Dim }, &label);
             doc.append(b"\n");
             if i >= max_drawn {
                 continue;
@@ -1136,15 +1131,15 @@ pub fn slide_deck_preview(
             }
             if let Some(notes) = s.notes.as_deref().map(glib::until_nul).filter(|n| !n.is_empty()) {
                 let start = doc.offset();
-                doc.append_styled(STYLE_DIM, notes);
+                doc.append_styled(PreviewStyle::Dim, notes);
                 let end = doc.offset();
-                doc.add_span(start, end, STYLE_ITALIC);
+                doc.add_span(start, end, PreviewStyle::Italic);
                 doc.append(b"\n");
             }
             doc.append(b"\n");
         }
         if n == 0 {
-            doc.note(tr("(no slides)").to_bytes());
+            doc.note(tr("(no slides)").as_bytes());
         }
     }
     PICTURE_CACHE.with_borrow_mut(|c| *c = outer);

@@ -46,20 +46,20 @@ fn join() {
     check_join("/usr/", "local", "/usr/local");
 }
 
-fn score(name: &str, prefix: &str) -> i32 {
+fn score(name: &str, prefix: &str) -> Option<i32> {
     folder_complete::name_score(name.as_bytes(), prefix.as_bytes())
 }
 
 fn name_score() {
-    assert_eq!(score("Projects", "Pro"), 2);
-    assert_eq!(score("Projects", "pro"), 1);
-    assert_eq!(score("old_projects", "pro"), 0);
-    assert_eq!(score("music", "pro"), -1);
-    assert_eq!(score("anything", ""), 2);
-    assert_eq!(score(".git", ""), -1);
-    assert_eq!(score(".git", "g"), -1);
-    assert_eq!(score(".git", ".g"), 2);
-    assert_eq!(score("Été", "été"), 1);
+    assert_eq!(score("Projects", "Pro"), Some(2));
+    assert_eq!(score("Projects", "pro"), Some(1));
+    assert_eq!(score("old_projects", "pro"), Some(0));
+    assert_eq!(score("music", "pro"), None);
+    assert_eq!(score("anything", ""), Some(2));
+    assert_eq!(score(".git", ""), None);
+    assert_eq!(score(".git", "g"), None);
+    assert_eq!(score(".git", ".g"), Some(2));
+    assert_eq!(score("Été", "été"), Some(1));
 }
 
 fn tilde_of(path: &str, home: &str) -> Option<String> {

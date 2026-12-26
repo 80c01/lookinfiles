@@ -6,14 +6,14 @@
 
 use crate::support::Suite;
 use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
+use lookin::org::org_doc::OrgVisibility;
 
-use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use lookin::preview::preview_state::set_file;
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "org_fold",
@@ -23,10 +23,10 @@ pub const SUITE: Suite = Suite {
 };
 
 thread_local! {
-    static STALE: Cell<c_int> = const { Cell::new(0) };
+    static STALE: Cell<i32> = const { Cell::new(0) };
 }
 
-fn stale() -> c_int {
+fn stale() -> i32 {
     STALE.get()
 }
 
@@ -36,7 +36,7 @@ fn on_stale(_app: App) {
 
 fn new_app(path: Option<&str>) -> App {
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     if path.is_some() {
         set_file(app, path.map(str::as_bytes), Some(b"x"));
     }
@@ -44,10 +44,10 @@ fn new_app(path: Option<&str>) -> App {
     app
 }
 
-type Lines = Option<HashSet<c_int>>;
+type Lines = Option<HashSet<i32>>;
 
 /// The lines folded by hand (None: no state) and the global state
-fn state(app: App) -> (Lines, c_int) {
+fn state(app: App) -> (Lines, OrgVisibility) {
     org_fold_state(app)
 }
 
@@ -55,12 +55,12 @@ fn lines(app: App) -> Lines {
     state(app).0
 }
 
-fn global(app: App) -> c_int {
+fn global(app: App) -> OrgVisibility {
     state(app).1
 }
 
-fn toggle_fold(app: App, line: c_int) -> bool {
-    orgmode_toggle_heading_fold(app, line) != 0
+fn toggle_fold(app: App, line: i32) -> bool {
+    orgmode_toggle_heading_fold(app, line)
 }
 
 fn cycle_global(app: App) {
@@ -71,14 +71,14 @@ fn fold_free(app: App) {
     org_fold_free(app);
 }
 
-fn folded(app: App, line: c_int) -> bool {
+fn folded(app: App, line: i32) -> bool {
     lines(app).is_some_and(|t| t.contains(&line))
 }
 
 fn toggle() {
     let app = new_app(Some("/tmp/notes.org"));
     assert!(lines(app).is_none());
-    assert_eq!(global(app), 0);
+    assert_eq!(global(app), OrgVisibility::ShowAll);
     assert!(toggle_fold(app, 3));
     assert_eq!(stale(), 1);
     assert!(folded(app, 3));
@@ -116,11 +116,11 @@ fn cycle() {
     cycle_global(app);
     assert_eq!(stale(), 2);
     assert!(!folded(app, 5));
-    assert_eq!(global(app), 1);
+    assert_eq!(global(app), OrgVisibility::Overview);
     cycle_global(app);
-    assert_eq!(global(app), 2);
+    assert_eq!(global(app), OrgVisibility::Contents);
     cycle_global(app);
-    assert_eq!(global(app), 0);
+    assert_eq!(global(app), OrgVisibility::ShowAll);
     fold_free(app);
 }
 
@@ -128,11 +128,11 @@ fn copy() {
     let app = new_app(Some("/tmp/notes.org"));
     let (none, global) = state(app);
     assert!(none.is_none());
-    assert_eq!(global, 0);
+    assert_eq!(global, OrgVisibility::ShowAll);
     cycle_global(app);
     let (empty, global) = state(app);
     assert_eq!(empty.expect("a state").len(), 0);
-    assert_eq!(global, 1);
+    assert_eq!(global, OrgVisibility::Overview);
     toggle_fold(app, 4);
     toggle_fold(app, -9);
     let copy = lines(app).expect("a state");
@@ -145,6 +145,6 @@ fn copy() {
     fold_free(app);
     let (none, global) = state(app);
     assert!(none.is_none());
-    assert_eq!(global, 0);
+    assert_eq!(global, OrgVisibility::ShowAll);
     fold_free(app);
 }

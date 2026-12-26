@@ -6,36 +6,33 @@
 use crate::git::git_lib::git_lib_repo;
 use crate::glib;
 use std::collections::HashMap;
-use std::ffi::c_int;
 
-/// GitRefKind
-pub const GIT_REF_HEAD: c_int = 0;
-pub const GIT_REF_BRANCH: c_int = 1;
-pub const GIT_REF_TAG: c_int = 2;
-pub const GIT_REF_REMOTE: c_int = 3;
-
-const REF_HEAD: c_int = 0;
-const REF_BRANCH: c_int = 1;
-const REF_TAG: c_int = 2;
-const REF_REMOTE: c_int = 3;
+/// What a Git reference is
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RefKind {
+    #[default]
+    Head,
+    Branch,
+    Tag,
+    Remote,
+}
 
 /// A branch or a tag of a commit
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitRefInfo {
     /// Without its refs/heads/... prefix, valid UTF-8
     pub name: Vec<u8>,
-    /// GitRefKind
-    pub kind: c_int,
-    /// HEAD detached (kind GIT_REF_HEAD)
+    pub kind: RefKind,
+    /// HEAD detached (kind RefKind::Head)
     pub detached: bool,
 }
 
 /// The badge label of a ref
-pub fn display_name(name: &[u8], kind: c_int, detached: bool) -> Vec<u8> {
+pub fn display_name(name: &[u8], kind: RefKind, detached: bool) -> Vec<u8> {
     match kind {
-        REF_HEAD if detached => b"HEAD".to_vec(),
-        REF_HEAD => [b"HEAD \xe2\x86\x92 ", name].concat(),
-        REF_TAG => [b"tag: ", name].concat(),
+        RefKind::Head if detached => b"HEAD".to_vec(),
+        RefKind::Head => [b"HEAD \xe2\x86\x92 ", name].concat(),
+        RefKind::Tag => [b"tag: ", name].concat(),
         _ => name.to_vec(),
     }
 }
@@ -49,7 +46,7 @@ pub fn git_ref_display_name(r: &GitRefInfo) -> Vec<u8> {
 struct Found {
     sha: Vec<u8>,
     name: Vec<u8>,
-    kind: c_int,
+    kind: RefKind,
     detached: bool,
 }
 
@@ -67,7 +64,7 @@ fn read_refs(repo: &git2::Repository) -> Vec<Found> {
     if let Ok(head) = repo.head() {
         if repo.head_detached().unwrap_or(false) {
             if let Some(sha) = peeled_sha(&head) {
-                found.push(Found { sha, name: b"HEAD".to_vec(), kind: REF_HEAD, detached: true });
+                found.push(Found { sha, name: b"HEAD".to_vec(), kind: RefKind::Head, detached: true });
             }
         } else if head.is_branch() {
             head_ref_name = Some(head.name_bytes().to_vec());
@@ -81,11 +78,11 @@ fn read_refs(repo: &git2::Repository) -> Vec<Found> {
             }
             let full = r.name_bytes();
             let named = if let Some(n) = full.strip_prefix(b"refs/heads/") {
-                Some((n, if head_ref_name.as_deref() == Some(full) { REF_HEAD } else { REF_BRANCH }))
+                Some((n, if head_ref_name.as_deref() == Some(full) { RefKind::Head } else { RefKind::Branch }))
             } else if let Some(n) = full.strip_prefix(b"refs/tags/") {
-                Some((n, REF_TAG))
+                Some((n, RefKind::Tag))
             } else {
-                full.strip_prefix(b"refs/remotes/").map(|n| (n, REF_REMOTE))
+                full.strip_prefix(b"refs/remotes/").map(|n| (n, RefKind::Remote))
             };
             if let Some((name, kind)) = named.filter(|(n, _)| !n.is_empty()) {
                 if let Some(sha) = peeled_sha(&r) {

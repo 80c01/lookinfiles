@@ -24,7 +24,7 @@ pub struct MailBoxEntry {
     pub length: usize,
     pub from: Option<Vec<u8>>,
     pub subject: Option<Vec<u8>>,
-    pub date: i64,
+    pub date: Option<i64>,
     /// multipart/mixed
     pub attachments: bool,
 }
@@ -104,13 +104,10 @@ fn read_entry(data: &[u8], p: usize) -> (MailBoxEntry, usize, i64) {
         date: m.date,
         ..MailBoxEntry::default()
     };
-    if let (true, Some(nl)) = (e.date < 0, nl) {
+    if let (true, Some(nl)) = (e.date.is_none(), nl) {
         // No Date header: the date of the From line ("From a@b Mon Nov  2 08:00:00 2026")
         let line = glib::until_nul(&data[p + 5..nl]);
-        e.date = match find_byte(line, b' ') {
-            Some(sp) => mail_parse_date(&line[sp + 1..]),
-            None => -1,
-        };
+        e.date = find_byte(line, b' ').and_then(|sp| mail_parse_date(&line[sp + 1..]));
     }
     let ct = mail_message_header(&m, b"Content-Type");
     e.attachments = ct.is_some_and(|ct| ct.len() >= 15 && ct[..15].eq_ignore_ascii_case(b"multipart/mixed"));

@@ -4,9 +4,9 @@
 
 use crate::support::Suite;
 use gio::prelude::*;
+use lookin::jupyter::ipynb_kernel::KernelState;
 use lookin::jupyter::ipynb_kernel::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::fmt::Write;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
@@ -19,9 +19,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbKernelState of jupyter/ipynb_kernel.rs
-const IPYNB_KERNEL_OFF: c_int = 0;
-const IPYNB_KERNEL_STARTING: c_int = 1;
-const IPYNB_KERNEL_IDLE: c_int = 2;
 
 const FAKE: &[&[u8]] = &[b"python3", b"tests/fixtures/fake_ipynb_bridge.py"];
 const NONE: &[&[u8]] = &[b"/nonexistent/python3", b"-c", b""];
@@ -29,7 +26,7 @@ const NONE: &[&[u8]] = &[b"/nonexistent/python3", b"-c", b""];
 #[derive(Default)]
 struct Run {
     log: String, // one line per callback
-    state: c_int,
+    state: KernelState,
     done: u32,
     failed: bool,
     completed: u32,
@@ -64,7 +61,7 @@ fn new_kernel(r: &Shared) -> Rc<IpynbKernel> {
         })),
         output: Some(Box::new(move |cell, json| writeln!(r5.borrow_mut().log, "output {cell} {}", s(json)).unwrap())),
         clear_output: Some(Box::new(move |cell, wait| {
-            writeln!(r6.borrow_mut().log, "clear {cell} {}", wait as c_int).unwrap()
+            writeln!(r6.borrow_mut().log, "clear {cell} {}", wait as i32).unwrap()
         })),
         done: Some(Box::new(move |cell, status| {
             let mut r = r7.borrow_mut();
@@ -72,7 +69,7 @@ fn new_kernel(r: &Shared) -> Rc<IpynbKernel> {
             writeln!(r.log, "done {cell} {}", s(status)).unwrap();
         })),
         input_request: Some(Box::new(move |prompt, password| {
-            writeln!(r8.borrow_mut().log, "ask {}{}", s(prompt), password as c_int).unwrap();
+            writeln!(r8.borrow_mut().log, "ask {}{}", s(prompt), password as i32).unwrap();
             me2.borrow().upgrade().unwrap().input(b"Ada");
         })),
         complete: Some(Box::new(move |request, matches, kinds, start, end| {
@@ -107,7 +104,7 @@ fn wait_for(r: &Shared, cond: fn(&Run) -> bool) -> bool {
 }
 
 fn three_done(r: &Run) -> bool {
-    r.done >= 3 && r.state == IPYNB_KERNEL_IDLE
+    r.done >= 3 && r.state == KernelState::Idle
 }
 
 fn has_failed(r: &Run) -> bool {
@@ -121,9 +118,9 @@ fn log(r: &Shared) -> String {
 fn execute() {
     let r = Shared::default();
     let k = new_kernel(&r);
-    assert_eq!(k.state(), IPYNB_KERNEL_OFF);
+    assert_eq!(k.state(), KernelState::Off);
     assert!(start(&k, FAKE, "fake", ".").is_ok());
-    assert_eq!(r.borrow().state, IPYNB_KERNEL_STARTING);
+    assert_eq!(r.borrow().state, KernelState::Starting);
     // Queued before the kernel runs: sent in order
     k.execute(7, "print(\"é\\t\")\nx".as_bytes());
     k.execute(8, b"fail");
@@ -150,7 +147,7 @@ fn execute() {
     // The bridge exits: failed, off
     k.execute(10, b"quit");
     assert!(wait_for(&r, has_failed));
-    assert_eq!(r.borrow().state, IPYNB_KERNEL_OFF);
+    assert_eq!(r.borrow().state, KernelState::Off);
     assert!(
         log(&r).ends_with("input 10 4\nfailed exited Traceback (most recent call last):\n  ...\nRuntimeError: gone\n")
     );
@@ -193,7 +190,7 @@ fn failures() {
     assert!(start(&k, FAKE, "missing", "").is_ok());
     assert!(wait_for(&r, has_failed));
     assert_eq!(log(&r), "failed no-kernel No such kernel named missing\n");
-    assert_eq!(r.borrow().state, IPYNB_KERNEL_OFF);
+    assert_eq!(r.borrow().state, KernelState::Off);
     drop(k);
 
     // A bridge that cannot run

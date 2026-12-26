@@ -43,10 +43,11 @@ mod vte {
     use crate::support::panels_app::{self, app, win, Panels, SHOWS, SWITCHES};
     use gtk4::prelude::*;
     use gtk4::{gdk, glib};
-    use lookin::core::app_events::{app_events_subscribe, APP_EVENT_QUIT};
+    use lookin::core::app_events::app_events_subscribe;
+    use lookin::core::app_events::AppEvent;
     use lookin::core::app_types::App;
+    use lookin::core::view_modes::EditorMode;
     use lookin::editor::editor::open_untitled;
-    use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::widgets::dialog::{dismiss_top, is_open};
     use lookin::workspace::editor_layout::editor_layout_file_count;
     use lookin::workspace::layout_store::layout_store_default_path;
@@ -67,7 +68,7 @@ mod vte {
 
     fn setup(button: bool) {
         let app = panels_app::setup(&Panels { tree: true, button: Some(button), ..Panels::BASE });
-        app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
+        app_events_subscribe(app, AppEvent::Quit, Some(on_quit));
         QUITS.set(0);
         DIALOGS.set(0);
         // The Edit Layouts dialog runs its own loop: counted and dismissed
@@ -148,7 +149,7 @@ mod vte {
     }
 
     fn write_layouts(contents: Option<&str>) {
-        let path = PathBuf::from(layout_store_default_path().into_string().unwrap());
+        let path = PathBuf::from(String::from_utf8(layout_store_default_path()).unwrap());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         match contents {
             Some(c) => std::fs::write(&path, c).unwrap(),
@@ -263,8 +264,8 @@ mod vte {
         assert_ne!(row_title(1), "Auto");
         close_switcher();
         // (the preview notebook: closing put the editor panel back anew)
-        open_untitled(app(), Some(&fixture::notebook(app())), EDITOR_MODE_NOTEPAD, None);
-        open_untitled(app(), Some(&fixture::notebook(app())), EDITOR_MODE_NOTEPAD, None);
+        open_untitled(app(), Some(&fixture::notebook(app())), EditorMode::Notepad, None);
+        open_untitled(app(), Some(&fixture::notebook(app())), EditorMode::Notepad, None);
         spin(30);
         assert_eq!(editor_layout_file_count(app()), 2);
         show();

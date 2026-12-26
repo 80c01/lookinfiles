@@ -12,22 +12,23 @@ use super::doc_writer::{
 };
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
+use crate::preview::preview_doc::PreviewStyle;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf;
 use gtk4::pango;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
 
 const PX_PER_PT: f64 = 1.6; // pixels of a page per point at zoom 1 (A4: 952 px wide)
 const PIXEL_BUDGET: f64 = (48u32 << 20) as f64; // pixels of all the pages drawn
-const DEFAULT_FAMILY: &CStr = c"serif";
+const DEFAULT_FAMILY: &str = "serif";
 const TAB_STEP_PT: f64 = 36.0; // default tab stops: 1.27 cm
 const CELL_PAD_X_PT: f64 = 5.4; // cell margins of Word: 0.19 cm
 const CELL_PAD_Y_PT: f64 = 1.5;
 const RULE_PT: f64 = 0.5; // table borders
 const STORY_GAP_PT: f64 = 6.0; // between the header (footer) and the body
-const MAX_COLUMNS: c_uint = 64;
+const MAX_COLUMNS: u32 = 64;
 const MIN_COLUMN_PT: f64 = 18.0;
 const MAX_DRAWN: f64 = 20.0; // DOC_PAGES_MAX_DRAWN
 const IMAGE_ZOOM_MAX: f64 = 3.0; // PREVIEW_DOC_IMAGE_ZOOM_MAX
@@ -36,11 +37,6 @@ const INK: u32 = 0x000000; // automatic text colour on paper
 const LINK_COLOR: u32 = 0x0563C1; // Word's hyperlink colour
 const MISSING_COLOR: u32 = 0x808080; // name of a picture that cannot be shown
 const COLOR_NONE: u32 = 0xFFFF_FFFF; // DOC_COLOR_NONE
-
-const ALIGN_CENTER: c_int = 1; // PreviewAlign
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
-const STYLE_DIM: c_int = 2;
 
 const PANGO_SCALE: f64 = pango::SCALE as f64;
 
@@ -62,8 +58,8 @@ fn cmin(a: f64, b: f64) -> f64 {
 }
 
 /// lround() to an int: half away from zero
-fn lround(v: f64) -> c_int {
-    v.round() as i64 as c_int
+fn lround(v: f64) -> i32 {
+    v.round() as i64 as i32
 }
 
 // ---- Pages ----
@@ -74,8 +70,8 @@ fn lround(v: f64) -> c_int {
 struct Pager<'a> {
     ctx: pango::Context,
     scale: f64, // pixels per point
-    page_w: c_int,
-    page_h: c_int,
+    page_w: i32,
+    page_h: i32,
     left: f64, // body column, pixels
     width: f64,
     top: f64, // body, pixels from the top edge
@@ -88,10 +84,10 @@ struct Pager<'a> {
     footer: Option<&'a DocModel>,
     default_font: Option<Vec<u8>>,
     default_size: f64,
-    max_drawn: c_uint,
+    max_drawn: u32,
     surfaces: Vec<cairo::ImageSurface>, // the pages drawn
     cr: Option<cairo::Context>,         // the page being drawn, None when not drawn
-    n_pages: c_uint,
+    n_pages: u32,
     y: f64,           // top of the next line
     page_empty: bool, // nothing placed on the page yet
 }
@@ -180,7 +176,7 @@ fn non_empty(s: Option<&[u8]>) -> Option<&[u8]> {
 
 fn font_of(pg: &Pager, family: Option<&[u8]>, size_pt: f64) -> pango::FontDescription {
     let mut fd = pango::FontDescription::new();
-    let f = non_empty(family).or(non_empty(pg.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.to_bytes());
+    let f = non_empty(family).or(non_empty(pg.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.as_bytes());
     fd.set_family(&String::from_utf8_lossy(glib::until_nul(f)));
     fd.set_absolute_size(cmax(size_pt * pg.scale, 1.0) * PANGO_SCALE);
     fd
@@ -197,7 +193,7 @@ fn add_run(pg: &Pager, text: &mut Vec<u8>, attrs: &pango::AttrList, s: &[u8], r:
     let mut size = if r.size > 0.0 { r.size } else { pg.default_size };
     if r.vert != 0 {
         let rise = size * if r.vert > 0 { 0.33 } else { -0.12 } * pg.scale * PANGO_SCALE;
-        add_attr(attrs, pango::AttrInt::new_rise(rise as c_int), start, end);
+        add_attr(attrs, pango::AttrInt::new_rise(rise as i32), start, end);
         size *= 0.65;
     }
     let mut fd = font_of(pg, r.font.as_deref(), size);
@@ -242,7 +238,7 @@ fn add_picture(
     let w = pic.width() as f64;
     let h = pic.height() as f64;
     let rect =
-        pango::Rectangle::new(0, -((h * PANGO_SCALE) as c_int), (w * PANGO_SCALE) as c_int, (h * PANGO_SCALE) as c_int);
+        pango::Rectangle::new(0, -((h * PANGO_SCALE) as i32), (w * PANGO_SCALE) as i32, (h * PANGO_SCALE) as i32);
     let start = text.len();
     text.extend_from_slice("\u{FFFC}".as_bytes());
     add_attr(attrs, pango::AttrShape::new(&rect, &rect), start, text.len());
@@ -281,19 +277,19 @@ fn paragraph_layout(
     layout.set_text(&String::from_utf8_lossy(&text));
     layout.set_attributes(Some(&attrs));
     let mut tabs = pango::TabArray::new(1, false);
-    tabs.set_tab(0, pango::TabAlign::Left, (TAB_STEP_PT * pg.scale * PANGO_SCALE) as c_int);
+    tabs.set_tab(0, pango::TabAlign::Left, (TAB_STEP_PT * pg.scale * PANGO_SCALE) as i32);
     layout.set_tabs(Some(&tabs));
     if !unwrapped {
-        layout.set_width((layout_w * PANGO_SCALE) as c_int);
+        layout.set_width((layout_w * PANGO_SCALE) as i32);
         layout.set_wrap(wrap);
-        layout.set_indent((first * PANGO_SCALE) as c_int);
+        layout.set_indent((first * PANGO_SCALE) as i32);
         let align = match pp.align {
-            ALIGN_CENTER => pango::Alignment::Center,
-            ALIGN_RIGHT => pango::Alignment::Right,
+            Align::Center => pango::Alignment::Center,
+            Align::Right => pango::Alignment::Right,
             _ => pango::Alignment::Left,
         };
         layout.set_alignment(align);
-        layout.set_justify(pp.align == ALIGN_JUSTIFY);
+        layout.set_justify(pp.align == Align::Justify);
     }
     (layout, x_off, pictures)
 }
@@ -387,7 +383,7 @@ fn paragraphs_box(
 // ---- Tables ----
 
 struct Grid {
-    ncols: c_uint,
+    ncols: u32,
     widths: Vec<f64>, // pixels, cell margins included
 }
 
@@ -395,7 +391,7 @@ fn cells(r: &DocRow) -> &[DocCell] {
     &r.cells
 }
 
-fn row_columns(r: &DocRow) -> c_uint {
+fn row_columns(r: &DocRow) -> u32 {
     cells(r).iter().map(|c| c.span.max(1)).sum()
 }
 
@@ -615,7 +611,7 @@ impl<'a> Pager<'a> {
         body: &DocModel,
         footer: Option<&'a DocModel>,
         zoom: f64,
-        max_drawn: c_uint,
+        max_drawn: u32,
     ) -> Pager<'a> {
         let mut setup = DocPageSetup { ..*given };
         doc_page_setup_fix(&mut setup);
@@ -698,7 +694,7 @@ pub fn doc_pages_count(
     header: Option<&DocModel>,
     body: &DocModel,
     footer: Option<&DocModel>,
-) -> c_uint {
+) -> u32 {
     Pager::run(setup, header, body, footer, 1.0, 0).n_pages
 }
 
@@ -733,7 +729,7 @@ pub fn doc_pages_preview(
             1.0
         } else {
             budget
-        }) as c_uint;
+        }) as u32;
 
         let mut pg = Pager::run(&fixed, header, body, footer, image_zoom, max_drawn);
         let count = glib::printf_u(&ntr("%u page", "%u pages", pg.n_pages as u64), &[pg.n_pages]);
@@ -744,12 +740,12 @@ pub fn doc_pages_preview(
         doc.title(title, Some(&full));
         let n_pages = pg.n_pages;
         let surfaces = std::mem::take(&mut pg.surfaces);
-        let n_drawn = surfaces.len() as c_uint;
+        let n_drawn = surfaces.len() as u32;
         drop(pg); // the pages' contexts gone: the surfaces are ours alone
         for (i, s) in surfaces.into_iter().enumerate() {
             s.flush();
             let label = glib::printf_u(&tr("Page %1$u of %2$u"), &[i as u32 + 1, n_pages]);
-            doc.append_styled(STYLE_DIM, &label);
+            doc.append_styled(PreviewStyle::Dim, &label);
             doc.append(b"\n");
             let (w, h, stride) = (s.width(), s.height(), s.stride());
             // The surface's own memory, freed with the bytes: no copy

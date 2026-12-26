@@ -13,7 +13,6 @@ use gtk4::{DrawingArea, GestureDrag, Label, Window};
 use lookin::canvas::canvas_crop::*;
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -151,12 +150,12 @@ fn drag(c: &Crop, x: f64, y: f64, dx: f64, dy: f64) {
     c.drag.emit_by_name::<()>("drag-end", &[&dx, &dy]);
 }
 
-fn respond(c: &Crop, r: c_int) {
+fn respond(c: &Crop, r: i32) {
     c.dialog.response(r);
 }
 
 /// An answer that closes the dialog, its last references dropped with c
-fn close(c: Crop, r: c_int) {
+fn close(c: Crop, r: i32) {
     respond(&c, r);
 }
 

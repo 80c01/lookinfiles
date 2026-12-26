@@ -8,6 +8,7 @@
 use crate::support::disk_tree::{TestTree, ROOT};
 use crate::support::display::no_display;
 use crate::support::gui::{controller, first, key_to, label_text, next, nth, visible, window};
+use crate::support::utf8::AsUtf8;
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -17,7 +18,6 @@ use lookin::core::disk_scan::{DiskFolder, DiskTally, NodeId};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
 use lookin::diskuse::disk_usage_charts::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CString};
 
 pub const SUITE: Suite = Suite {
     name: "disk_usage_charts",
@@ -45,8 +45,8 @@ fn calls_clear() {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-fn or_dash(s: &Option<CString>) -> &str {
-    s.as_ref().map_or("-", |s| s.to_str().unwrap())
+fn or_dash<T: AsUtf8>(s: &Option<T>) -> &str {
+    s.as_ref().and_then(AsUtf8::as_utf8).unwrap_or("-")
 }
 
 /// The search handler of the charts: logs its request with d
@@ -72,7 +72,7 @@ fn histogram(charts: &Widget, k: usize) -> Widget {
 }
 
 /// Enter on group bin of a histogram
-fn choose(chart: &Widget, bin: c_uint) {
+fn choose(chart: &Widget, bin: u32) {
     let key = |keyval| key_to(&controller(chart), keyval, 0);
     key(gdk::GDK_KEY_Home);
     for _ in 0..bin {
@@ -94,8 +94,8 @@ fn tree_new() -> (TestTree, NodeId) {
     (t, photos)
 }
 
-fn expect_size(group: c_uint, data: &str) {
-    let (min, max) = disk_size_criteria(group as c_int);
+fn expect_size(group: u32, data: &str) {
+    let (min, max) = disk_size_criteria(group as i32);
     let want = format!(
         "[{} /data/photos min {} max {} after - before -]",
         data,
@@ -164,8 +164,8 @@ fn search() {
     assert!(sizes.is_focusable());
     choose(sizes, 3);
     expect_size(3, "a");
-    choose(sizes, (DISK_SIZE_COUNT as c_uint) - 1);
-    expect_size((DISK_SIZE_COUNT as c_uint) - 1, "a");
+    choose(sizes, (DISK_SIZE_COUNT as u32) - 1);
+    expect_size((DISK_SIZE_COUNT as u32) - 1, "a");
     // An empty group: nothing
     choose(sizes, 0);
     choose(ages, 0);
@@ -198,6 +198,6 @@ fn search() {
 }
 
 fn tip() {
-    let tip = disk_usage_charts_search_tip(c"3 files");
-    assert_eq!(tip.to_str(), Ok("3 files\nList These Files in Deep Search (Click / Enter)"));
+    let tip = disk_usage_charts_search_tip("3 files");
+    assert_eq!(tip, "3 files\nList These Files in Deep Search (Click / Enter)");
 }

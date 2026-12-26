@@ -16,10 +16,10 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Widget, Window};
 use lookin::core::app_types::{EditorTab, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_block_cursor::{
     emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set,
 };
-use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 
 pub const SUITE: Suite =
     Suite { name: "editor_block_cursor", display: true, cases: &[("block", block)], init: Some(init), ..Suite::BASE };
@@ -43,9 +43,9 @@ fn world_init(text: &str) -> World {
     tab.buffer.set(Some(&buffer));
     st.reset(&tab);
     st.plant(&tab);
-    tab.mode.set(EDITOR_MODE_EMACS);
+    tab.mode.set(EditorMode::Emacs);
     let view = TextView::with_buffer(&buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     let scroll = ScrolledWindow::new();
     scroll.set_child(Some(&view));
     scroll.set_size_request(300, 200);
@@ -91,8 +91,8 @@ fn block() {
     let b = &w.buffer;
     b.create_tag(Some("other"), &[("weight", &700i32)]);
     place(b, 1);
-    emacs_block_cursor_set(&w.tab, 1);
-    assert_ne!(w.st.emacs_block_on, 0);
+    emacs_block_cursor_set(&w.tab, true);
+    assert!(w.st.emacs_block_on);
     assert!(has_class(&w.view, "emacs-block-cursor"));
     assert!(w.st.emacs_block_view.as_ref().and_then(|v| v.upgrade()).as_ref() == Some(w.view.upcast_ref()));
     check_tagged(b, "[1 2]");
@@ -155,15 +155,15 @@ fn block() {
     place(b, 4);
     check_tagged(b, "[4 5]");
     // Off: no tag, no class, no box
-    emacs_block_cursor_set(&w.tab, 0);
+    emacs_block_cursor_set(&w.tab, false);
     check_tagged(b, "");
     assert!(!has_class(&w.view, "emacs-block-cursor"));
     place(b, 5);
     check_tagged(b, "");
     assert!(!visible(self::eol(&w)));
     // Set again: the buffer's handlers connected once
-    emacs_block_cursor_set(&w.tab, 1);
-    emacs_block_cursor_set(&w.tab, 1);
+    emacs_block_cursor_set(&w.tab, true);
+    emacs_block_cursor_set(&w.tab, true);
     assert_eq!(emacs_block_cursor_handlers(&w.tab), 2);
     // Free while placing: the frames stop
     spin(300);

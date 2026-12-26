@@ -8,7 +8,7 @@ use super::vim_engine_ex::{compile, highlight_search};
 use super::vim_motion::clamp_normal;
 use super::vim_regex::match_offsets;
 use super::vim_text::It;
-use std::ffi::c_int;
+use crate::vim::vim_engine::RegType;
 
 /// The match of the last search at the cursor, else the next one (forward)
 /// or the previous one; past: not one whose end is at the cursor
@@ -19,9 +19,9 @@ pub fn match_near(e: &VimEngine, forward: bool, past: bool) -> Option<(It, It)> 
     };
     let re = compile(e, &pat, false)?;
     let at = cursor(e).off();
-    let extra = c_int::from(past);
+    let extra = i32::from(past);
     let all = match_offsets(gbuf(e), &re);
-    let wrap = e.opt.get().wrapscan != 0;
+    let wrap = e.opt.get().wrapscan;
     let found = if forward {
         all.iter().find(|m| m.1 > at + extra).or(all.first().filter(|_| wrap))
     } else {
@@ -44,7 +44,7 @@ pub fn match_range(e: &VimEngine, forward: bool) -> Option<VimRange> {
         last.back();
     }
     Some(VimRange {
-        ty: REG_CHAR,
+        ty: RegType::Char,
         start: s.off(),
         end: t.off(),
         cursor: s.off(),
@@ -55,8 +55,8 @@ pub fn match_range(e: &VimEngine, forward: bool) -> Option<VimRange> {
 }
 
 /// g; (older) and g,: the places changed
-pub fn goto_change(e: &VimEngine, count: c_int, older: bool) {
-    let len = e.changes.borrow().len() as c_int;
+pub fn goto_change(e: &VimEngine, count: i32, older: bool) {
+    let len = e.changes.borrow().len() as i32;
     let pos = e.change_pos.get().min(len);
     let target = if older { (pos - count).max(0) } else { (pos + count).min(len - 1) };
     let err: &[u8] = if len == 0 {
@@ -82,7 +82,7 @@ pub fn goto_change(e: &VimEngine, count: c_int, older: bool) {
 
 /// The file name at a character of a line, or after it, and the line number
 /// that follows it (name:12)
-pub fn file_name_at(line: &str, column: usize) -> Option<(String, Option<c_int>)> {
+pub fn file_name_at(line: &str, column: usize) -> Option<(String, Option<i32>)> {
     let in_name = |c: char| c.is_alphanumeric() || "/.-_+,#$%~@:\\".contains(c);
     let chars: Vec<char> = line.chars().collect();
     let mut from = (column..chars.len()).find(|&i| in_name(chars[i]))?;

@@ -13,34 +13,34 @@ use crate::code::code_intel::{
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspWorkspaceEdit;
-use crate::core::app_events::{emit, notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{emit, notice};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
-use crate::glib::{cstring, printf, strip, Arg};
+use crate::glib::{printf, strip, Arg};
 use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use std::rc::Weak;
 
-const RESPONSE_RENAME: c_int = 1;
+const RESPONSE_RENAME: i32 = 1;
 
 struct RenameCtx {
     app: App,
     tab: Weak<EditorTab>,
     message: CodeNavMessageFunc,
-    line: c_int,
-    col: c_int, // byte index
+    line: i32,
+    col: i32, // byte index
     old_name: Vec<u8>,
     utf8: bool,
 }
 
 /// Say msg to tab through message, when the tab is still open
-fn say(app: App, tab: &Tab, message: CodeNavMessageFunc, msg: &CStr) {
+fn say(app: App, tab: &Tab, message: CodeNavMessageFunc, msg: &str) {
     if let Some(message) = message {
         if tab_alive(app, tab) {
             message(tab, msg);
@@ -48,34 +48,28 @@ fn say(app: App, tab: &Tab, message: CodeNavMessageFunc, msg: &CStr) {
     }
 }
 
-fn report_msg(ctx: &RenameCtx, msg: &CStr) {
+fn report_msg(ctx: &RenameCtx, msg: &str) {
     if let Some(tab) = ctx.tab.upgrade() {
         say(ctx.app, &tab, ctx.message, msg);
     }
 }
 
 /// After the edits: the summary
-fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, total_files: c_uint, failed: c_uint) {
+fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: u32, total_files: u32, failed: u32) {
     let e_str = printf(&ntr("%u edit", "%u edits", total_edits as u64), &[Arg::U(total_edits)]);
     let f_str = printf(&ntr("%u file", "%u files", total_files as u64), &[Arg::U(total_files)]);
-    let (old, new, e_str, f_str) = (cstring(&ctx.old_name), cstring(new_name), cstring(&e_str), cstring(&f_str));
+    let (old, new) = (&ctx.old_name, new_name);
     let summary = if failed > 0 {
-        let args = [
-            Arg::S(old.to_bytes()),
-            Arg::S(new.to_bytes()),
-            Arg::S(e_str.to_bytes()),
-            Arg::S(f_str.to_bytes()),
-            Arg::U(failed),
-        ];
-        cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)"), &args))
+        let args = [Arg::S(old), Arg::S(new), Arg::S(&e_str), Arg::S(&f_str), Arg::U(failed)];
+        crate::glib::lossy(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)"), &args))
     } else {
-        let args = [Arg::S(old.to_bytes()), Arg::S(new.to_bytes()), Arg::S(e_str.to_bytes()), Arg::S(f_str.to_bytes())];
-        cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))
+        let args = [Arg::S(old), Arg::S(new), Arg::S(&e_str), Arg::S(&f_str)];
+        crate::glib::lossy(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))
     };
-    notice(ctx.app, Some(summary.to_bytes()), false);
+    notice(ctx.app, Some(summary.as_bytes()), false);
     report_msg(ctx, &summary);
-    emit(ctx.app, APP_EVENT_FILES_CHANGED);
-    emit(ctx.app, APP_EVENT_STATUS_CHANGED);
+    emit(ctx.app, AppEvent::FilesChanged);
+    emit(ctx.app, AppEvent::StatusChanged);
 }
 
 /// The edit of the server: applied, then the summary
@@ -103,7 +97,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
         report_msg(&ctx, &tr("Could not send rename request to language server"));
         return;
     };
-    let name = cstring(&next);
+    let name = next.clone();
     let ctx = Rc::new(RefCell::new(Some(ctx)));
     let answered = ctx.clone();
     let answer = Box::new(move |app, _tab: &Tab, edit: Option<&LspWorkspaceEdit>| {
@@ -116,7 +110,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
         &tab,
         ctx.borrow().as_ref().map_or(0, |c| c.line),
         ctx.borrow().as_ref().map_or(0, |c| c.col),
-        name.as_bytes(),
+        &name,
         answer,
     ) {
         if let Some(ctx) = ctx.take() {
@@ -132,9 +126,9 @@ fn show_rename_dialog(ctx: RenameCtx) {
     if !ctx.tab.upgrade().is_some_and(|t| tab_alive(app, &t)) || is_open(&window) {
         return;
     }
-    let dialog = AppDialog::new(Some(&tr("Rename Symbol").to_string_lossy()), Some(&window));
-    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dialog.add_button(&tr("_Rename").to_string_lossy(), RESPONSE_RENAME);
+    let dialog = AppDialog::new(Some(&tr("Rename Symbol")), Some(&window));
+    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Rename"), RESPONSE_RENAME);
     dialog.set_width(420);
     dialog.set_default_response(RESPONSE_RENAME);
 
@@ -188,7 +182,7 @@ fn on_prepare_done(tab: &Tab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
         return;
     }
     if let Some(placeholder) = p.placeholder.filter(|s| !s.is_empty()) {
-        ctx.old_name = placeholder.to_bytes().to_vec();
+        ctx.old_name = placeholder.as_bytes().to_vec();
     } else if p.start_line >= 0 && p.start_line == p.end_line && p.end_col > p.start_col && tab_alive(ctx.app, tab) {
         if let Some(buffer) = tab_buffer(tab) {
             let line = code_edits_line(&buffer, p.start_line);
@@ -205,7 +199,7 @@ fn on_prepare_done(tab: &Tab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
 /// language server that supports rename; message may be NULL.
 pub fn code_rename_start(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     let Some(buffer) = tab_buffer(tab) else { return };
-    let tell = |text: &CStr| {
+    let tell = |text: &str| {
         if let Some(message) = message {
             message(tab, text);
         }

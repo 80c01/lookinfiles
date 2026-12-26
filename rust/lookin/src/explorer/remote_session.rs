@@ -106,10 +106,6 @@ impl Reply {
     }
 }
 
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// The main window of the application
 fn app_window(app: App) -> Option<gtk4::Window> {
     // SAFETY: NULL or the window of the application
@@ -133,14 +129,14 @@ fn show_prompt_dialog(app: App, notice_only: bool, confirm: bool, prompt: &[u8],
         return;
     };
     let dlg = if confirm {
-        let d = AppDialog::new(Some(&tr_text("SSH Confirmation")), Some(&window));
-        d.add_button(&tr_text("_No"), APP_RESPONSE_NO);
-        d.add_button(&tr_text("_Yes"), APP_RESPONSE_YES);
+        let d = AppDialog::new(Some(&tr("SSH Confirmation")), Some(&window));
+        d.add_button(&tr("_No"), APP_RESPONSE_NO);
+        d.add_button(&tr("_Yes"), APP_RESPONSE_YES);
         d
     } else {
-        let d = AppDialog::new(Some(&tr_text("SSH Authentication")), Some(&window));
-        d.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-        d.add_button(&tr_text("_OK"), APP_RESPONSE_OK);
+        let d = AppDialog::new(Some(&tr("SSH Authentication")), Some(&window));
+        d.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+        d.add_button(&tr("_OK"), APP_RESPONSE_OK);
         d
     };
     dlg.set_default_response(if confirm { APP_RESPONSE_YES } else { APP_RESPONSE_OK });

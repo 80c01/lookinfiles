@@ -1,10 +1,10 @@
 //! ipynb_doc: notebooks held for editing.
 
 use crate::support::Suite;
+use lookin::jupyter::ipynb_doc::OutputKind;
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_doc_outputs::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_doc",
@@ -31,10 +31,7 @@ pub const SUITE: Suite = Suite {
 const FIXTURE: &str = "tests/fixtures/jupyter/roundtrip.ipynb";
 
 // IpynbCellType and IpynbOutputKind of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{
-    IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW, IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
-    IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT,
-};
+use lookin::jupyter::ipynb_doc::CellKind;
 
 /// The text of an output, as UTF-8
 trait OutputText {
@@ -67,55 +64,55 @@ impl Nb {
     fn json(&self) -> String {
         String::from_utf8(self.doc().to_json()).unwrap()
     }
-    fn n_cells(&self) -> c_uint {
-        self.doc().n_cells() as c_uint
+    fn n_cells(&self) -> u32 {
+        self.doc().n_cells() as u32
     }
-    fn cell_type(&self, i: c_uint) -> c_int {
+    fn cell_type(&self, i: u32) -> CellKind {
         self.doc().cell_type(i)
     }
-    fn source(&self, i: c_uint) -> Option<String> {
+    fn source(&self, i: u32) -> Option<String> {
         Some(String::from_utf8(self.doc().source(i)).unwrap())
     }
-    fn set_source(&self, i: c_uint, s: &str) {
+    fn set_source(&self, i: u32, s: &str) {
         self.doc_mut().set_source(i, s.as_bytes());
     }
-    fn set_type(&self, i: c_uint, t: c_int) {
+    fn set_type(&self, i: u32, t: CellKind) {
         self.doc_mut().set_type(i, t);
     }
-    fn count(&self, i: c_uint) -> c_int {
+    fn count(&self, i: u32) -> Option<i32> {
         self.doc().execution_count(i)
     }
-    fn set_count(&self, i: c_uint, n: c_int) {
-        self.doc_mut().set_execution_count(i, n);
+    fn set_count(&self, i: u32, n: i32) {
+        self.doc_mut().set_execution_count(i, Some(n).filter(|&n| n >= 0));
     }
-    fn outputs(&self, i: c_uint, max_lines: c_uint) -> Outputs {
+    fn outputs(&self, i: u32, max_lines: u32) -> Outputs {
         Outputs(ipynb_doc_cell_outputs(&self.doc(), i, max_lines))
     }
-    fn insert(&self, i: c_uint, t: c_int) -> c_uint {
+    fn insert(&self, i: u32, t: CellKind) -> u32 {
         self.doc_mut().insert_cell(i, t)
     }
-    fn key(&self, i: c_uint) -> c_uint {
+    fn key(&self, i: u32) -> u32 {
         self.doc().cell_key(i)
     }
-    fn find(&self, key: c_uint) -> c_int {
+    fn find(&self, key: u32) -> Option<u32> {
         self.doc().find_cell(key)
     }
-    fn move_cell(&self, from: c_uint, to: c_uint) {
+    fn move_cell(&self, from: u32, to: u32) {
         self.doc_mut().move_cell(from, to);
     }
-    fn append_output(&self, i: c_uint, json: &str) -> bool {
+    fn append_output(&self, i: u32, json: &str) -> bool {
         self.doc_mut().append_output(i, json.as_bytes()).is_ok()
     }
-    fn take(&self, i: c_uint) -> Option<IpynbCell> {
+    fn take(&self, i: u32) -> Option<IpynbCell> {
         self.doc_mut().take_cell(i)
     }
-    fn put(&self, i: c_uint, cell: IpynbCell) -> c_uint {
+    fn put(&self, i: u32, cell: IpynbCell) -> u32 {
         self.doc_mut().put_cell(i, cell)
     }
-    fn copy(&self, i: c_uint) -> Option<IpynbCell> {
+    fn copy(&self, i: u32) -> Option<IpynbCell> {
         self.doc().copy_cell(i)
     }
-    fn paste(&self, i: c_uint, cell: &IpynbCell) -> c_uint {
+    fn paste(&self, i: u32, cell: &IpynbCell) -> u32 {
         self.doc_mut().paste_cell(i, cell)
     }
 }
@@ -145,26 +142,26 @@ fn roundtrip() {
 
 fn read_cells() {
     let (doc, _text) = load_fixture();
-    assert_eq!(doc.doc().language().map(|s| s.to_str().unwrap()), Some("python"));
-    assert_eq!(doc.doc().file_extension().map(|s| s.to_str().unwrap()), Some(".py"));
-    assert_eq!(doc.doc().kernel().map(|s| s.to_str().unwrap()), Some("Python 3"));
+    assert_eq!(doc.doc().language(), Some("python"));
+    assert_eq!(doc.doc().file_extension(), Some(".py"));
+    assert_eq!(doc.doc().kernel(), Some("Python 3"));
     assert_eq!(doc.n_cells(), 2);
-    assert_eq!(doc.cell_type(0), (IPYNB_CELL_MARKDOWN as c_int));
-    assert_eq!(doc.cell_type(1), (IPYNB_CELL_CODE as c_int));
+    assert_eq!(doc.cell_type(0), CellKind::Markdown);
+    assert_eq!(doc.cell_type(1), CellKind::Code);
     assert_eq!(doc.source(0).as_deref(), Some("# Titre é\n\"quoted\" \\ tab\there"));
-    assert_eq!(doc.count(0), -1);
-    assert_eq!(doc.count(1), 3);
+    assert_eq!(doc.count(0), None);
+    assert_eq!(doc.count(1), Some(3));
 
     let outs = doc.outputs(1, 0);
     assert_eq!(outs.len(), 3);
     let o = outs.get(0);
-    assert_eq!(o.kind, IPYNB_OUTPUT_TEXT);
+    assert_eq!(o.kind, OutputKind::Text);
     assert_eq!(o.text(), Some("hello\nworld"));
     let o = outs.get(1);
     assert!(o.result);
     assert_eq!(o.text(), Some("42"));
     let o = outs.get(2);
-    assert_eq!(o.kind, IPYNB_OUTPUT_ERROR);
+    assert_eq!(o.kind, OutputKind::Error);
     assert_eq!(o.text(), Some("ZeroDivisionError: division by zero"));
 }
 
@@ -178,11 +175,11 @@ fn edit() {
     assert!(doc.json().contains("\"metadata\": {},\n   \"source\": []\n  },"));
 
     // Code to Markdown: no outputs nor execution count; and back
-    doc.set_type(1, IPYNB_CELL_MARKDOWN as c_int);
+    doc.set_type(1, CellKind::Markdown);
     let out = doc.json();
     assert!(!out.contains("\"outputs\""));
     assert!(!out.contains("\"execution_count\""));
-    doc.set_type(1, IPYNB_CELL_CODE as c_int);
+    doc.set_type(1, CellKind::Code);
     let out = doc.json();
     assert!(out.contains(
         "   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"e5f6a7b8\",\n\
@@ -196,12 +193,12 @@ fn cells_and_outputs() {
     {
         assert!(doc.doc_mut().clear_outputs(u32::MAX));
         assert!(!doc.doc_mut().clear_outputs(1));
-        assert_eq!(doc.count(1), -1);
+        assert_eq!(doc.count(1), None);
         assert_eq!(doc.outputs(1, 0).len(), 0);
 
-        let at = doc.insert(99, IPYNB_CELL_RAW as c_int);
+        let at = doc.insert(99, CellKind::Raw);
         assert_eq!(at, 2);
-        assert_eq!(doc.cell_type(2), (IPYNB_CELL_RAW as c_int));
+        assert_eq!(doc.cell_type(2), CellKind::Raw);
         doc.set_source(2, "raw");
         doc.move_cell(2, 0);
         assert_eq!(doc.source(0).as_deref(), Some("raw"));
@@ -213,7 +210,7 @@ fn cells_and_outputs() {
         assert!(doc.take(9).is_none());
         drop(doc.take(1));
         assert_eq!(doc.n_cells(), 2);
-        assert_eq!(doc.cell_type(0), (IPYNB_CELL_MARKDOWN as c_int));
+        assert_eq!(doc.cell_type(0), CellKind::Markdown);
     }
 }
 
@@ -228,7 +225,7 @@ fn new_and_invalid() {
     assert!(out.ends_with("\"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"));
     // What it writes reads back
     let again = parse(out.as_bytes()).expect("read back");
-    assert_eq!(again.cell_type(0), (IPYNB_CELL_CODE as c_int));
+    assert_eq!(again.cell_type(0), CellKind::Code);
     drop(again);
     drop(doc);
 
@@ -260,26 +257,26 @@ fn long_output_and_image() {
         let outs = doc.outputs(0, 3);
         assert_eq!(outs.len(), 5);
         let o = outs.get(0);
-        assert_eq!(o.kind, IPYNB_OUTPUT_ERROR);
+        assert_eq!(o.kind, OutputKind::Error);
         assert!(o.text().unwrap().starts_with("line 0\nline 1\nline 2\n… (7 more lines)"));
         let o = outs.get(1);
-        assert_eq!(o.kind, IPYNB_OUTPUT_IMAGE);
+        assert_eq!(o.kind, OutputKind::Image);
         assert_eq!(o.mime.as_deref(), Some(&b"image/png"[..]));
         assert_eq!(o.image.as_ref().unwrap().len(), 4);
         assert_eq!(&o.image.as_ref().unwrap()[..], b"\x89PNG");
         let o = outs.get(2);
-        assert_eq!(o.kind, IPYNB_OUTPUT_HTML);
+        assert_eq!(o.kind, OutputKind::Html);
         assert_eq!(o.text(), Some("<b>x</b>"));
         let o = outs.get(3);
-        assert_eq!(o.kind, IPYNB_OUTPUT_MATH);
+        assert_eq!(o.kind, OutputKind::Math);
         assert_eq!(o.text(), Some("\\displaystyle \\frac{1}{x}"));
         assert!(o.result);
         let o = outs.get(4); // not a formula: its plain text
-        assert_eq!(o.kind, IPYNB_OUTPUT_TEXT);
+        assert_eq!(o.kind, OutputKind::Text);
         assert_eq!(o.text(), Some("a table"));
     }
     // nbformat 4.2: new cells have no id
-    doc.insert(0, IPYNB_CELL_MARKDOWN as c_int);
+    doc.insert(0, CellKind::Markdown);
     assert!(doc.json().starts_with(
         "{\n \"nbformat\": 4,\n \"nbformat_minor\": 2,\n \"metadata\": {},\n\
          \x20\"cells\": [\n  {\n   \"cell_type\": \"markdown\",\n   \"metadata\": {},\n\
@@ -303,17 +300,17 @@ fn rich_outputs() {
     let outs = doc.outputs(0, 0);
     assert_eq!(outs.len(), 4);
     let o = outs.get(0); // a DataFrame
-    assert_eq!(o.kind, IPYNB_OUTPUT_HTML);
+    assert_eq!(o.kind, OutputKind::Html);
     assert_eq!(o.text(), Some("<table></table>"));
     assert!(o.result);
     let o = outs.get(1); // scripted: its plain text
-    assert_eq!(o.kind, IPYNB_OUTPUT_TEXT);
+    assert_eq!(o.kind, OutputKind::Text);
     assert_eq!(o.text(), Some("Figure()"));
     let o = outs.get(2); // scripted only: a note
-    assert_eq!(o.kind, IPYNB_OUTPUT_TEXT);
+    assert_eq!(o.kind, OutputKind::Text);
     assert!(o.text().unwrap().contains("HTML"));
     let o = outs.get(3);
-    assert_eq!(o.kind, IPYNB_OUTPUT_MARKDOWN);
+    assert_eq!(o.kind, OutputKind::Markdown);
     assert_eq!(o.text(), Some("**b**"));
 }
 
@@ -324,16 +321,16 @@ fn keys() {
     assert_ne!(k0, 0);
     assert_ne!(k0, k1);
     assert_eq!(doc.key(9), 0);
-    let k2 = doc.key(doc.insert(0, IPYNB_CELL_CODE as c_int));
-    assert_eq!(doc.find(k1), 2);
+    let k2 = doc.key(doc.insert(0, CellKind::Code));
+    assert_eq!(doc.find(k1), Some(2));
     doc.move_cell(2, 0);
-    assert_eq!(doc.find(k1), 0);
-    assert_eq!(doc.find(k2), 1);
+    assert_eq!(doc.find(k1), Some(0));
+    assert_eq!(doc.find(k2), Some(1));
     let cell = doc.take(0).expect("a cell");
-    assert_eq!(doc.find(k1), -1);
+    assert_eq!(doc.find(k1), None);
     doc.put(2, cell);
-    assert_eq!(doc.find(k1), 2);
-    assert_eq!(doc.find(0), -1);
+    assert_eq!(doc.find(k1), Some(2));
+    assert_eq!(doc.find(0), None);
 }
 
 fn split_source(s: &str, start: i64, end: i64) -> Option<Vec<Vec<u8>>> {
@@ -368,14 +365,14 @@ fn split() {
     assert_eq!(doc.n_cells(), 2);
     assert_eq!(doc.source(0).as_deref(), Some("x = 1"));
     assert_eq!(doc.source(1).as_deref(), Some("y = 2"));
-    assert_eq!(doc.cell_type(0), (IPYNB_CELL_CODE as c_int));
-    assert_eq!(doc.count(0), -1);
-    assert_eq!(doc.count(1), 3);
-    assert_eq!(doc.find(key), 1);
+    assert_eq!(doc.cell_type(0), CellKind::Code);
+    assert_eq!(doc.count(0), None);
+    assert_eq!(doc.count(1), Some(3));
+    assert_eq!(doc.find(key), Some(1));
 }
 
 /// The source of the cell at index is expected
-fn assert_source(doc: &Nb, index: c_uint, expected: &str) {
+fn assert_source(doc: &Nb, index: u32, expected: &str) {
     assert_eq!(doc.source(index).as_deref(), Some(expected));
 }
 
@@ -393,7 +390,7 @@ fn copy_paste() {
     }
     assert_eq!(doc.n_cells(), 3);
     assert_source(&doc, 2, "x = 1");
-    assert_eq!(doc.count(1), 4);
+    assert_eq!(doc.count(1), Some(4));
     assert_eq!(doc.key(0), key);
     assert_ne!(doc.key(1), key);
     assert_ne!(doc.key(2), doc.key(1));
@@ -416,10 +413,10 @@ fn copy_paste() {
         doc.doc_mut().remove_cell(0);
         doc.put(0, copy);
     }
-    assert_eq!(doc.find(key), 0);
+    assert_eq!(doc.find(key), Some(0));
 }
 
-fn merge_cells(doc: &Nb, first: c_uint, last: c_uint) -> bool {
+fn merge_cells(doc: &Nb, first: u32, last: u32) -> bool {
     doc.doc_mut().merge_cells(first, last)
 }
 
@@ -427,9 +424,9 @@ fn merge() {
     let doc = Nb::new();
     doc.set_source(0, "a = 1\n");
     doc.set_count(0, 2);
-    doc.set_source(doc.insert(1, IPYNB_CELL_MARKDOWN as c_int), "  \n");
-    doc.set_source(doc.insert(2, IPYNB_CELL_CODE as c_int), "b = 2");
-    doc.set_source(doc.insert(3, IPYNB_CELL_CODE as c_int), "c");
+    doc.set_source(doc.insert(1, CellKind::Markdown), "  \n");
+    doc.set_source(doc.insert(2, CellKind::Code), "b = 2");
+    doc.set_source(doc.insert(3, CellKind::Code), "c");
     let key = doc.key(0);
     assert!(!merge_cells(&doc, 1, 1));
     assert!(!merge_cells(&doc, 2, 9));
@@ -437,8 +434,8 @@ fn merge() {
     assert_eq!(doc.n_cells(), 2);
     assert_source(&doc, 0, "a = 1\n\nb = 2");
     assert_source(&doc, 1, "c");
-    assert_eq!(doc.cell_type(0), (IPYNB_CELL_CODE as c_int));
-    assert_eq!(doc.count(0), -1);
+    assert_eq!(doc.cell_type(0), CellKind::Code);
+    assert_eq!(doc.count(0), None);
     assert_eq!(doc.key(0), key);
     drop(doc);
 
@@ -471,12 +468,12 @@ fn append_outputs() {
     assert!(doc.append_output(0, s2));
     assert!(doc.append_output(0, r));
     doc.set_count(0, 4);
-    assert_eq!(doc.count(0), 4);
+    assert_eq!(doc.count(0), Some(4));
     {
         let outs = doc.outputs(0, 0);
         assert_eq!(outs.len(), 2);
         assert_eq!(outs.get(0).text(), Some("a\nbc"));
-        assert_eq!(outs.get(1).kind, IPYNB_OUTPUT_IMAGE);
+        assert_eq!(outs.get(1).kind, OutputKind::Image);
     }
     let out = doc.json();
     // Stored as Jupyter stores them: the stream joined, text split in lines,
@@ -492,7 +489,7 @@ fn append_outputs() {
     assert!(out.contains("   \"execution_count\": 4,\n"));
 
     assert!(doc.doc_mut().append_output(0, b"[1]").is_err());
-    doc.set_type(0, IPYNB_CELL_MARKDOWN as c_int);
+    doc.set_type(0, CellKind::Markdown);
     assert!(doc.doc_mut().append_output(0, s1.as_bytes()).is_err());
 }
 
@@ -505,8 +502,8 @@ fn kernel_info() {
         assert!(doc.doc_mut().set_kernel_info(Some(spec), Some(info)));
         assert!(!doc.doc_mut().set_kernel_info(Some(spec), Some(info)));
         assert_eq!(doc.doc().kernel_name(), Some(&b"python3"[..]));
-        assert_eq!(doc.doc().kernel().map(|s| s.to_str().unwrap()), Some("Python 3 (ipykernel)"));
-        assert_eq!(doc.doc().file_extension().map(|s| s.to_str().unwrap()), Some(".py"));
+        assert_eq!(doc.doc().kernel(), Some("Python 3 (ipykernel)"));
+        assert_eq!(doc.doc().file_extension(), Some(".py"));
     }
     assert!(doc
         .json()

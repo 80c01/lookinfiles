@@ -10,6 +10,7 @@
 //! the C made, in the same order (the tests compare renders).
 
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::core::line_diff;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_rust_data};
 use crate::preview::pdf_page::PdfPage;
@@ -23,26 +24,23 @@ use crate::widgets::minimap_geometry::{minimap_geometry_compute, minimap_geometr
 use gtk4::prelude::*;
 use gtk4::{cairo, gdk, glib, pango};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
-
-const FALSE: glib::ffi::gboolean = 0;
 
 pub use crate::core::app_types::MINIMAP_WIDTH;
 /// MINIMAP_MAX_SCALE (minimap_geometry.rs)
 const MINIMAP_MAX_SCALE: f64 = 0.25;
 /// The surface a texture was made from (set by pdf_worker)
-pub const MINIMAP_TEXTURE_SOURCE: &CStr = c"minimap-source";
+pub const MINIMAP_TEXTURE_SOURCE: &std::ffi::CStr = c"minimap-source";
 /// The downscaled copy of a texture, kept on it
 const THUMB_KEY: &str = "lookin-minimap-thumb";
 
 /// Height of the offscreen render, in minimap heights: scrolling within it
 /// only repaints, past it the render is rebuilt around the new position
-const CACHE_SCREENS: c_int = 3;
+const CACHE_SCREENS: i32 = 3;
 /// A visibility change that may come from a height estimate is checked
 /// again one frame later (minimap.rs)
-pub const SETTLE_MS: c_uint = 16;
+pub const SETTLE_MS: u32 = 16;
 
 /// Longest time the previous render stands in for a layout in progress
 const LAYOUT_WAIT_US: i64 = 200 * 1000;
@@ -50,18 +48,16 @@ const LAYOUT_WAIT_US: i64 = 200 * 1000;
 /// redrawing it at every frame of a panel drag took most of the frame
 const RESIZE_SETTLE_US: i64 = 120 * 1000;
 /// Lines drawn per step of the idle fill, and the time one fill call may take
-const FILL_LINES: c_int = 32;
+const FILL_LINES: i32 = 32;
 const FILL_BUDGET_US: i64 = 4000;
-
-use crate::core::file_types::{FILE_KIND_PDF, FILE_KIND_PRESENTATION};
 
 /// The state of a render (fields in cells: no borrow is held across a call
 /// into GTK, which may come back here)
 #[derive(Default)]
 struct Inner {
     surface: RefCell<Option<cairo::ImageSurface>>,
-    width: Cell<c_int>,
-    height: Cell<c_int>,
+    width: Cell<i32>,
+    height: Cell<i32>,
     top: Cell<f64>,              // minimap content y of the surface's first row
     scale: Cell<f64>,            // scale it was drawn at
     stale: Cell<bool>,           // the text changed: redraw, but the old render may stand in
@@ -71,11 +67,11 @@ struct Inner {
     view: RefCell<Option<gtk4::TextView>>, // held while the render is not complete
     sx: Cell<f64>,
     font_scale: Cell<f64>,
-    detailed: Cell<bool>,     // text drawn run by run (else one bar per line)
-    range_first: Cell<c_int>, // buffer lines of the whole render
-    range_last: Cell<c_int>,
-    done_first: Cell<c_int>, // buffer lines drawn so far
-    done_last: Cell<c_int>,
+    detailed: Cell<bool>,   // text drawn run by run (else one bar per line)
+    range_first: Cell<i32>, // buffer lines of the whole render
+    range_last: Cell<i32>,
+    done_first: Cell<i32>, // buffer lines drawn so far
+    done_last: Cell<i32>,
     done_top: Cell<f64>, // their content y range
     done_bottom: Cell<f64>,
     fill_source: RefCell<Option<glib::SourceId>>,
@@ -95,8 +91,8 @@ pub struct MinimapCache(Rc<Inner>);
 /// What drawing lines needs of the render
 struct Params {
     surface: cairo::ImageSurface,
-    width: c_int,
-    height: c_int,
+    width: i32,
+    height: i32,
     top: f64,
     scale: f64,
     sx: f64,
@@ -152,7 +148,7 @@ fn is_paged_view(view: &gtk4::TextView) -> bool {
         return true;
     }
     crate::gtk_glue::rust_data::<_, App>(view, "app").is_some_and(|app| {
-        preview_state_raw(*app) == FALSE && matches!(preview_state_kind(*app), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
+        !preview_state_raw(*app) && matches!(preview_state_kind(*app), FileKind::Pdf | FileKind::Presentation)
     })
 }
 
@@ -227,9 +223,9 @@ fn draw_texture(cc: &cairo::Context, tex: &gdk::Texture, x: f64, y: f64, w: f64)
     if tw <= 0 || th <= 0 || w < 1.0 {
         return false;
     }
-    let dw = ((w + 0.5) as c_int).max(1);
+    let dw = ((w + 0.5) as i32).max(1);
     let scale = dw as f64 / tw as f64;
-    let dh = ((th as f64 * scale + 0.5) as c_int).max(1);
+    let dh = ((th as f64 * scale + 0.5) as i32).max(1);
     let mut small = rust_data::<_, cairo::ImageSurface>(tex, THUMB_KEY);
     if small.as_ref().is_none_or(|s| s.width() != dw || s.height() != dh) {
         let mut src_scale = scale;
@@ -285,7 +281,7 @@ fn draw_run(
     sx: f64,
     sy: f64,
     font_scale: f64,
-    mm_width: c_int,
+    mm_width: i32,
 ) {
     let mut loc = view.iter_location(rs);
 
@@ -365,8 +361,8 @@ fn draw_run(
             loc.height() as f64 * 0.5
         };
         let line_h = loc.height() as f64 * sy;
-        let h = ((line_h * 0.6) as c_int).max(1);
-        let y = (loc.y() as f64 * sy + (line_h - h as f64) / 2.0 + 0.5) as c_int;
+        let h = ((line_h * 0.6) as i32).max(1);
+        let y = (loc.y() as f64 * sy + (line_h - h as f64) / 2.0 + 0.5) as i32;
         let mut word: i32 = -1;
         let mut col: i32 = 0;
         let mut chars = text.chars();
@@ -436,7 +432,7 @@ pub fn cache_mark_stale(cache: &MinimapCache) {
 }
 
 /// Does the render cover what the minimap shows now (drawn lines only)?
-fn cache_covers(c: &Inner, g: &MinimapGeometry, width: c_int, height: c_int) -> bool {
+fn cache_covers(c: &Inner, g: &MinimapGeometry, width: i32, height: i32) -> bool {
     let height = height as f64;
     c.has_surface()
         && !c.stale.get()
@@ -461,11 +457,11 @@ fn line_invisible(it: &gtk4::TextIter) -> bool {
 }
 
 /// The start of line (the end of the buffer past its last line)
-fn iter_at_line(buffer: &gtk4::TextBuffer, line: c_int) -> gtk4::TextIter {
+fn iter_at_line(buffer: &gtk4::TextBuffer, line: i32) -> gtk4::TextIter {
     buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
-fn line_at_y(view: &gtk4::TextView, y: c_int) -> c_int {
+fn line_at_y(view: &gtk4::TextView, y: i32) -> i32 {
     view.line_at_y(y).0.line()
 }
 
@@ -474,12 +470,12 @@ fn line_at_y(view: &gtk4::TextView, y: c_int) -> c_int {
 /// line not measured yet has no height, so it and every line after it would
 /// be drawn piled at one spot, and the minimap would flash a cut-off
 /// document.
-fn layout_complete(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, g: &MinimapGeometry, height: c_int) -> bool {
+fn layout_complete(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, g: &MinimapGeometry, height: i32) -> bool {
     let sy = g.scale;
     let top = (g.offset - height as f64 * (CACHE_SCREENS - 1) as f64 / 2.0).max(0.0);
     let bottom = g.offset + height as f64 * (CACHE_SCREENS + 1) as f64 / 2.0;
     let lines = buffer.line_count();
-    for i in line_at_y(view, (top / sy) as c_int)..lines {
+    for i in line_at_y(view, (top / sy) as i32)..lines {
         let it = iter_at_line(buffer, i);
         let (ly, lh) = view.line_yrange(&it);
         if lh == 0 && !line_invisible(&it) {
@@ -499,7 +495,7 @@ fn draw_line(
     buffer: &gtk4::TextBuffer,
     view: &gtk4::TextView,
     c: &Params,
-    i: c_int,
+    i: i32,
 ) {
     let (sx, sy, font_scale) = (c.sx, c.scale, c.font_scale);
     let width = c.width as f64;
@@ -526,9 +522,9 @@ fn draw_line(
             set_source_role(cc, PAL_FG, 0.6);
             cc.rectangle(
                 2.0,
-                (ly as f64 * sy + 0.5) as c_int as f64,
+                (ly as f64 * sy + 0.5) as i32 as f64,
                 (len as f64 * 7.0 * sx).min(width - 2.0),
-                ((lh as f64 * sy * 0.5) as c_int).max(1) as f64,
+                ((lh as f64 * sy * 0.5) as i32).max(1) as f64,
             );
             let _ = cc.fill();
         }
@@ -577,7 +573,7 @@ fn draw_line(
 }
 
 /// Draw buffer lines first..last into the render
-fn draw_lines(c: &Params, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, first: c_int, last: c_int) {
+fn draw_lines(c: &Params, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, first: i32, last: i32) {
     if first > last {
         return;
     }
@@ -601,7 +597,7 @@ fn draw_lines(c: &Params, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, firs
 }
 
 /// Content y of the top of line i, or of its bottom
-fn line_edge(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, sy: f64, i: c_int, bottom: bool) -> f64 {
+fn line_edge(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, sy: f64, i: i32, bottom: bool) -> f64 {
     let it = iter_at_line(buffer, i);
     let (ly, lh) = view.line_yrange(&it);
     (if bottom { ly + lh } else { ly }) as f64 * sy
@@ -649,8 +645,8 @@ fn build_cache(
     buffer: &gtk4::TextBuffer,
     view: &gtk4::TextView,
     cache: &MinimapCache,
-    width: c_int,
-    height: c_int,
+    width: i32,
+    height: i32,
     g: &MinimapGeometry,
 ) {
     cache_clear(cache);
@@ -661,7 +657,7 @@ fn build_cache(
     }
     let sy = g.scale;
     let want = g.content.min(height as f64 * CACHE_SCREENS as f64);
-    let mut ch = want as c_int + if ((want as c_int) as f64) < want { 1 } else { 0 };
+    let mut ch = want as i32 + if ((want as i32) as f64) < want { 1 } else { 0 };
     ch = ch.max(height);
     let Ok(surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, width, ch) else { return };
     // Background identical to the preview pane
@@ -677,7 +673,7 @@ fn build_cache(
     let top = if g.content <= ch as f64 {
         0.0
     } else {
-        clamp(g.offset - (ch - height) as f64 / 2.0, 0.0, g.content - ch as f64) as c_int as f64
+        clamp(g.offset - (ch - height) as f64 / 2.0, 0.0, g.content - ch as f64) as i32 as f64
     };
     c.top.set(top);
     let sx = (width - 4) as f64 / view_w as f64;
@@ -685,17 +681,14 @@ fn build_cache(
     c.font_scale.set(sx.min(sy));
 
     // Buffer lines of the whole render, and of the part shown
-    let range_first = line_at_y(view, (top / sy) as c_int);
-    let range_last = line_at_y(view, ((top + ch as f64) / sy) as c_int);
+    let range_first = line_at_y(view, (top / sy) as i32);
+    let range_last = line_at_y(view, ((top + ch as f64) / sy) as i32);
     c.range_first.set(range_first);
     c.range_last.set(range_last);
     c.detailed.set(range_last - range_first <= 5000); // very dense: one bar per line
-    let shown_first = clamp(line_at_y(view, (g.offset.max(top) / sy) as c_int), range_first, range_last);
-    let shown_last = clamp(
-        line_at_y(view, ((g.offset + height as f64).min(top + ch as f64) / sy) as c_int),
-        shown_first,
-        range_last,
-    );
+    let shown_first = clamp(line_at_y(view, (g.offset.max(top) / sy) as i32), range_first, range_last);
+    let shown_last =
+        clamp(line_at_y(view, ((g.offset + height as f64).min(top + ch as f64) / sy) as i32), shown_first, range_last);
     if let Some(p) = c.params() {
         draw_lines(&p, buffer, view, shown_first, shown_last);
     }
@@ -719,7 +712,7 @@ fn build_cache(
 /// Git change marks (diff_gutter) as a bar along the left edge, like VS
 /// Code: runs of added / modified lines in one rectangle, deletions as a
 /// red tick
-fn draw_change_marks(cr: &cairo::Context, view: &gtk4::TextView, g: &MinimapGeometry, height: c_int) {
+fn draw_change_marks(cr: &cairo::Context, view: &gtk4::TextView, g: &MinimapGeometry, height: i32) {
     let sy = g.scale;
     let shown_end = g.offset + height as f64;
     let marks = diff_gutter::marks(view);
@@ -736,7 +729,7 @@ fn draw_change_marks(cr: &cairo::Context, view: &gtk4::TextView, g: &MinimapGeom
     while i < n {
         let kind = marks[i] & CHANGE;
         if marks[i] & DELETED != 0 {
-            let it = iter_at_line(&buffer, i as c_int);
+            let it = iter_at_line(&buffer, i as i32);
             let (ly, lh) = view.line_yrange(&it);
             let dy = (if marks[i] & line_diff::DELETED_ABOVE != 0 { ly } else { ly + lh }) as f64 * sy;
             if dy >= g.offset - 2.0 && dy <= shown_end + 2.0 {
@@ -754,11 +747,11 @@ fn draw_change_marks(cr: &cairo::Context, view: &gtk4::TextView, g: &MinimapGeom
         while j + 1 < n && marks[j + 1] & CHANGE == kind && marks[j + 1] & DELETED == 0 {
             j += 1;
         }
-        let it = iter_at_line(&buffer, i as c_int);
+        let it = iter_at_line(&buffer, i as i32);
         let (mut ly, mut lh) = view.line_yrange(&it);
         let y0 = ly as f64 * sy;
         if j != i {
-            let it = iter_at_line(&buffer, j as c_int);
+            let it = iter_at_line(&buffer, j as i32);
             (ly, lh) = view.line_yrange(&it);
         }
         let y1 = (ly + lh) as f64 * sy;
@@ -839,8 +832,8 @@ fn paint_resize_stand_in(cr: &cairo::Context, c: &Inner, g: &MinimapGeometry) ->
 pub fn draw_content(
     widget: &gtk4::Widget,
     cr: &cairo::Context,
-    width: c_int,
-    height: c_int,
+    width: i32,
+    height: i32,
     text_view: Option<&gtk4::TextView>,
     cache: &MinimapCache,
 ) {
@@ -886,7 +879,7 @@ pub fn draw_content(
         if let (false, Some(surface)) = (stand_in, surface) {
             // Whole pixels: no blurry resampling
             let dy = c.top.get() - g.offset;
-            let y = if dy >= 0.0 { (dy + 0.5) as c_int } else { -((-dy + 0.5) as c_int) };
+            let y = if dy >= 0.0 { (dy + 0.5) as i32 } else { -((-dy + 0.5) as i32) };
             let _ = cr.set_source_surface(&surface, 0.0, y as f64);
             let _ = cr.paint();
         }

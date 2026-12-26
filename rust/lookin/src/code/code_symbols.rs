@@ -11,6 +11,7 @@ use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc}
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_scan::code_scan_supported;
+use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
@@ -25,19 +26,16 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
-const RESPONSE_GO: c_int = 1;
-/// CODE_SYM_N_KINDS
-const N_KINDS: usize = 12;
+const RESPONSE_GO: i32 = 1;
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
-    static LAST_KIND_ROW: Rc<Cell<c_uint>> = Rc::new(Cell::new(0));
+    static LAST_KIND_ROW: Rc<Cell<u32>> = Rc::new(Cell::new(0));
 }
 
-fn last_kind_row() -> Rc<Cell<c_uint>> {
+fn last_kind_row() -> Rc<Cell<u32>> {
     LAST_KIND_ROW.with(Rc::clone)
 }
 
@@ -47,10 +45,10 @@ struct Item {
     name: String,
     detail: Option<String>, // signature / type / container
     kind: String,           // "function", "heading"...
-    kind_id: c_int,
+    kind_id: SymbolKind,
     heading: bool, // Markdown heading: not a kind of the drop-down
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
 }
 
 /// The symbol of a row of the store
@@ -92,11 +90,11 @@ impl Picker {
     /// How many symbols of each kind match the filter text, in the drop-down
     fn update_counts(&self) {
         let Some(kinds) = &self.kinds else { return };
-        let mut counts = [0 as c_uint; N_KINDS];
+        let mut counts = [0 as u32; SymbolKind::COUNT];
         let needle = self.needle.borrow();
         for obj in items(&self.store) {
             let it = item_of(&obj);
-            if !it.heading && (it.kind_id as c_uint as usize) < N_KINDS && name_matches(&needle, &it) {
+            if !it.heading && name_matches(&needle, &it) {
                 counts[it.kind_id as usize] += 1;
             }
         }
@@ -138,7 +136,7 @@ impl Picker {
 
 /// Rows a key of the entry moves in the list: Up / Down one, Page Up /
 /// Page Down ten (as in Quick Open); 0 for the entry's own keys
-fn list_key_delta(keyval: gdk::Key) -> c_int {
+fn list_key_delta(keyval: gdk::Key) -> i32 {
     match keyval {
         gdk::Key::Down | gdk::Key::KP_Down => 1,
         gdk::Key::Up | gdk::Key::KP_Up => -1,
@@ -169,9 +167,9 @@ fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib:
         return glib::Propagation::Stop;
     }
     let cur = p.selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
-    p.selection.set_selected(next as c_uint);
-    p.list.scroll_to(next as c_uint, gtk4::ListScrollFlags::NONE, None);
+    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
+    p.selection.set_selected(next as u32);
+    p.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
     glib::Propagation::Stop
 }
 
@@ -191,11 +189,11 @@ fn factory() -> gtk4::SignalListItemFactory {
         let Some(obj) = item.item() else { return };
         let it = item_of(&obj);
         let esc = |s: &str| glib::markup_escape_text(s);
-        let color = palette_color(PAL_FG_SUBTLE as c_int);
+        let color = palette_color(PAL_FG_SUBTLE as i32);
         let markup = format!(
             "<b>{}</b>  <span foreground=\"{}\">{}{}{} · {}</span>",
             esc(&it.name),
-            esc(&color.to_string_lossy()),
+            esc(color.as_str()),
             esc(&it.kind),
             if it.detail.is_some() { " · " } else { "" },
             esc(it.detail.as_deref().unwrap_or_default()),
@@ -209,12 +207,12 @@ fn factory() -> gtk4::SignalListItemFactory {
 }
 
 /// The dialog over the symbols of store
-fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
+fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &str) {
     let title = printf(&tr("Symbols of %s"), &[Arg::S(&tab_name(tab).unwrap_or_else(|| b"(null)".to_vec()))]);
     let window = app_window(app);
     let dialog = AppDialog::new(Some(&String::from_utf8_lossy(crate::glib::until_nul(&title))), window.as_ref());
-    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dialog.add_button(&tr("_Go To").to_string_lossy(), RESPONSE_GO);
+    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Go To"), RESPONSE_GO);
     dialog.set_width(560);
     dialog.set_default_response(RESPONSE_GO);
     // Same margins as the other dialogs
@@ -226,7 +224,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     dialog.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
-    entry.set_placeholder_text(Some(&tr("Filter the symbols by name").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Filter the symbols by name")));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     entry.set_hexpand(true);
@@ -323,7 +321,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     let n = store.n_items();
     // TRANSLATORS: %2$s is where the symbols come from, e.g. "built-in scanner"
     let format = ntr("%1$u symbol (%2$s)", "%1$u symbols (%2$s)", n as u64);
-    let hint = printf(&format, &[Arg::U(n), Arg::S(source.to_bytes())]);
+    let hint = printf(&format, &[Arg::U(n), Arg::S(source.as_bytes())]);
     let note = gtk4::Label::new(Some(&String::from_utf8_lossy(&hint)));
     note.add_css_class("dim-label");
     note.set_xalign(0.0);
@@ -342,10 +340,10 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     // chosen)
     let Some(buffer) = tab_buffer(tab) else { return };
     let cursor_line = buffer.iter_at_mark(&buffer.get_insert()).line();
-    let mut best: c_uint = 0;
+    let mut best: u32 = 0;
     for (i, obj) in items(&p.filtered).enumerate() {
         if item_of(&obj).line <= cursor_line {
-            best = i as c_uint;
+            best = i as u32;
         }
     }
     p.selection.set_selected(best);
@@ -368,7 +366,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
 }
 
 /// The outline collected: the picker, or a message when there is none
-fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr, message: CodeNavMessageFunc) {
+fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &str, message: CodeNavMessageFunc) {
     if app_window(app).is_some_and(|w| is_open(&w)) {
         return;
     }
@@ -383,7 +381,7 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr, 
         return;
     }
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
-    let heading = ctr("symbol kind", "heading").to_string_lossy().into_owned();
+    let heading = ctr("symbol kind", "heading");
     for e in entries {
         fn s(s: &Option<String>) -> Option<&[u8]> {
             s.as_deref().map(str::as_bytes)
@@ -401,11 +399,7 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr, 
         store.append(&glib::BoxedAnyObject::new(Item {
             name: e.name.clone(),
             detail: detail.filter(|d| !d.is_empty()).map(|d| String::from_utf8_lossy(&d).into_owned()),
-            kind: if heading_row {
-                heading.clone()
-            } else {
-                code_symbol_kind_name(e.kind).to_string_lossy().into_owned()
-            },
+            kind: if heading_row { heading.clone() } else { code_symbol_kind_name(e.kind).to_string() },
             kind_id: e.kind,
             heading: heading_row,
             line: e.line,

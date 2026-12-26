@@ -1,11 +1,13 @@
 //! code_scan_tex: LaTeX and BibTeX symbols and outlines.
 
-use crate::support::code_types::*;
 use crate::support::Suite;
+use lookin::code::code_outline_tree::OutlineSort;
 use lookin::code::code_outline_tree::{code_outline_tree, CodeOutlineNode};
 use lookin::code::code_scan::{code_scan_doc_comment, code_scan_preferred, code_scan_supported, code_scan_text};
 use lookin::code::code_scan_tex::{code_outline_tex, code_scan_tex};
-use lookin::code::code_symbol::{code_word_at, LANG_C, LANG_LATEX};
+use lookin::code::code_symbol::code_word_at;
+use lookin::code::code_symbol::CodeLang;
+use lookin::code::code_symbol::SymbolKind;
 
 pub const SUITE: Suite = Suite {
     name: "code_scan_tex",
@@ -24,7 +26,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // CodeOutlineSort (code/code_outline_tree.rs)
-const CODE_OUTLINE_BY_KIND: i32 = 0;
 
 /// Symbols as "kind:name@line:column" (1-based line), separated by spaces
 fn symbols(text: &[u8], only: Option<&str>) -> String {
@@ -33,13 +34,13 @@ fn symbols(text: &[u8], only: Option<&str>) -> String {
         .iter()
         .map(|s| {
             let kind = match s.kind {
-                CODE_SYM_LABEL => "label",
-                CODE_SYM_REFERENCE => "bib",
-                CODE_SYM_MACRO => "macro",
-                CODE_SYM_TYPE => "env",
+                SymbolKind::Label => "label",
+                SymbolKind::Reference => "bib",
+                SymbolKind::Macro => "macro",
+                SymbolKind::Type => "env",
                 _ => "other",
             };
-            format!("{kind}:{}@{}:{}", s.name.to_str().unwrap(), s.line + 1, s.column)
+            format!("{kind}:{}@{}:{}", s.name.as_str(), s.line + 1, s.column)
         })
         .collect();
     out.join(" ")
@@ -138,7 +139,7 @@ fn outline_case() {
 fn tree() {
     let text = "\\newcommand{\\R}{}\n\\section{A}\n\\label{a}\n\\subsection{B}\n\\label{b}\n\\section{C}\n";
     let entries = code_outline_tex(text.as_bytes());
-    let r: Vec<CodeOutlineNode> = code_outline_tree(&entries, CODE_OUTLINE_BY_KIND);
+    let r: Vec<CodeOutlineNode> = code_outline_tree(&entries, OutlineSort::Kind);
     // Sections A and C, then the Macros group
     assert_eq!(r.len(), 3);
     let a = &r[0];
@@ -148,7 +149,7 @@ fn tree() {
     assert_eq!(b.children.len(), 1); // label b
     let group = &r[2];
     assert_eq!(group.entry, -1);
-    assert_eq!(group.group, CODE_SYM_MACRO);
+    assert_eq!(group.group, SymbolKind::Macro);
 }
 
 fn robustness() {
@@ -164,16 +165,17 @@ fn robustness() {
 
 fn through_code_scan() {
     let text = "\\label{sec:x}\n";
-    assert!(code_scan_supported(LANG_LATEX));
-    assert!(code_scan_preferred(LANG_LATEX));
-    assert!(!code_scan_preferred(LANG_C));
-    let syms = code_scan_text(text.as_bytes(), LANG_LATEX, Some(b"sec:x"));
+    assert!(code_scan_supported(CodeLang::Latex));
+    assert!(code_scan_preferred(CodeLang::Latex));
+    assert!(!code_scan_preferred(CodeLang::C));
+    let syms = code_scan_text(text.as_bytes(), CodeLang::Latex, Some(b"sec:x"));
     assert_eq!(syms.len(), 1);
     // \ref{sec:x}: the label is the word under the cursor
-    assert_eq!(code_word_at(b"see \\ref{sec:x-y}.", 11, LANG_LATEX), Some((9, 16)));
+    assert_eq!(code_word_at(b"see \\ref{sec:x-y}.", 11, CodeLang::Latex), Some((9, 16)));
     // The comment above a definition
     let doc = "% The real numbers\n%% (blackboard bold)\n\\newcommand{\\R}{\\mathbb{R}}\n";
-    let comment = String::from_utf8(code_scan_doc_comment(doc.as_bytes(), LANG_LATEX, 2).expect("a comment")).unwrap();
+    let comment =
+        String::from_utf8(code_scan_doc_comment(doc.as_bytes(), CodeLang::Latex, 2).expect("a comment")).unwrap();
     assert!(comment.contains("The real numbers"));
     assert!(!comment.contains('%'));
 }

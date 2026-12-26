@@ -702,8 +702,8 @@ impl LinkThread {
         }
     }
 
-    fn fail(&mut self, message: &CStr) {
-        self.fail_with(message.to_bytes());
+    fn fail(&mut self, message: &str) {
+        self.fail_with(message.as_bytes());
     }
 
     fn fail_with(&mut self, message: &[u8]) {
@@ -715,9 +715,9 @@ impl LinkThread {
     }
 
     /// Fail with libssh's error, else `fallback`
-    fn fail_session(&mut self, fallback: &CStr) {
+    fn fail_session(&mut self, fallback: &str) {
         let message = self.session.as_ref().and_then(Session::error);
-        self.fail_with(message.as_deref().unwrap_or(fallback.to_bytes()));
+        self.fail_with(message.as_deref().unwrap_or(fallback.as_bytes()));
     }
 
     // --- Ready: keep-alive and channels
@@ -771,12 +771,12 @@ impl LinkThread {
     /// may find the link up)
     fn poll_socket(&mut self) -> (bool, bool) {
         let before = self.packets_received();
-        let polled = self.poller.as_ref().map_or(true, Poller::poll);
+        let polled = self.poller.as_ref().is_none_or(Poller::poll);
         let came = self.packets_received() != before;
         if came {
             self.keepalive_misses = 0;
         }
-        let lost = !polled || self.session.as_ref().map_or(true, Session::is_lost);
+        let lost = !polled || self.session.as_ref().is_none_or(Session::is_lost);
         if lost {
             self.mark_down();
         }

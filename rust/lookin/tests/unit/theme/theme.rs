@@ -17,7 +17,6 @@ use lookin::theme::palette::{palette_color, ROLES};
 use lookin::theme::theme::{apply_panel_borders, theme_add_css_str, theme_apply_saved, theme_reload};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_user_dir};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -46,8 +45,8 @@ fn fini() {
 }
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0 == name).expect("a role") as i32
 }
 
 fn write_file(path: &Path, text: &str) {
@@ -69,12 +68,12 @@ fn color_of(w: &impl IsA<gtk4::Widget>) -> String {
     w.color().to_string()
 }
 
-fn color(role: c_int) -> String {
+fn color(role: i32) -> String {
     palette_color(role).as_str().to_owned()
 }
 
 /// The colour of role as gdk_rgba_to_string() gives it
-fn role_color(role: c_int) -> String {
+fn role_color(role: i32) -> String {
     let rgba = gtk4::gdk::RGBA::parse(color(role)).expect("a colour");
     rgba.to_str().to_string()
 }
@@ -84,7 +83,7 @@ fn printed() -> String {
 }
 
 fn apply() -> bool {
-    theme_apply_saved() != 0
+    theme_apply_saved()
 }
 
 fn apply_saved() {
@@ -142,7 +141,7 @@ fn sheets() {
     bx.append(framed);
     let win = window(&bx);
     // A module's sheet added before the global one still wins over it
-    theme_add_css_str(c"button.test-theme-sheet { color: @accent; }\n");
+    theme_add_css_str("button.test-theme-sheet { color: @accent; }\n");
     apply_panel_borders();
     spin(30);
     assert_eq!(color_of(dim), role_color(pal("accent")));

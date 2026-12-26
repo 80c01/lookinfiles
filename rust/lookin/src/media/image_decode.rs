@@ -20,7 +20,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
-use std::ffi::c_int;
 use std::io::Read;
 use std::rc::{Rc, Weak};
 use std::sync::Mutex;
@@ -44,8 +43,8 @@ const CACHE_BYTES: usize = 96 * 1024 * 1024;
 pub struct ImageDecodeSize {
     pub render_raw: bool,
     pub zoom: f64,
-    pub box_w: c_int,
-    pub box_h: c_int,
+    pub box_w: i32,
+    pub box_h: i32,
 }
 
 /// A decoded image, or why it could not be
@@ -54,10 +53,10 @@ pub struct ImageDecoded {
     pub error_msg: Option<String>,
     pub fmt_upper: Option<String>,
     pub size_str: Option<String>,
-    pub orig_w: c_int,
-    pub orig_h: c_int,
-    pub target_w: c_int,
-    pub target_h: c_int,
+    pub orig_w: i32,
+    pub orig_h: i32,
+    pub target_w: i32,
+    pub target_h: i32,
     pub is_fitted: bool,
     /// The photo's details (exif_summary_lines()), empty for none
     pub details: Vec<String>,
@@ -95,14 +94,14 @@ static CACHE: Mutex<Option<PreviewCache<ImageDecoded>>> = Mutex::new(None);
 fn cache_key(path: &[u8], size: &ImageDecodeSize) -> Vec<u8> {
     let mut key = path.to_vec();
     key.extend_from_slice(
-        format!("\n{}\n{:.4}\n{}\n{}", size.render_raw as c_int, size.zoom, size.box_w, size.box_h).as_bytes(),
+        format!("\n{}\n{:.4}\n{}\n{}", size.render_raw as i32, size.zoom, size.box_w, size.box_h).as_bytes(),
     );
     key
 }
 
 fn shown_key(path: &[u8], size: &ImageDecodeSize, d: &ImageDecoded) -> Vec<u8> {
     let mut key = path.to_vec();
-    key.extend_from_slice(format!("\n{}\n={}\n{}", size.render_raw as c_int, d.target_w, d.target_h).as_bytes());
+    key.extend_from_slice(format!("\n{}\n={}\n{}", size.render_raw as i32, d.target_w, d.target_h).as_bytes());
     key
 }
 
@@ -146,9 +145,9 @@ fn stat_of(path: &[u8]) -> Option<Stat> {
 struct Pixels {
     bytes: glib::Bytes,
     has_alpha: bool,
-    width: c_int,
-    height: c_int,
-    rowstride: c_int,
+    width: i32,
+    height: i32,
+    rowstride: i32,
 }
 
 impl Pixels {
@@ -181,7 +180,7 @@ static KEPT: Mutex<Kept> = Mutex::new(Kept { path: None, mtime: 0, size: 0, pixe
 
 /// The kept image of path scaled to w x h, None when it is another file,
 /// changed since, or smaller than asked
-fn kept_scaled(path: &[u8], st: &Stat, w: c_int, h: c_int) -> Option<Pixbuf> {
+fn kept_scaled(path: &[u8], st: &Stat, w: i32, h: i32) -> Option<Pixbuf> {
     let src = {
         let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
         let px = kept.pixels.as_ref()?;
@@ -212,7 +211,7 @@ fn keep_decoded(path: &[u8], st: &Stat, pix: &Pixbuf) {
 }
 
 /// Turn a decoded image upright from its EXIF orientation (2..8)
-fn apply_orientation(pix: Pixbuf, orientation: c_int) -> Pixbuf {
+fn apply_orientation(pix: Pixbuf, orientation: i32) -> Pixbuf {
     let turned = match orientation {
         2 => pix.flip(true),
         3 => pix.rotate_simple(PixbufRotation::Upsidedown),
@@ -279,7 +278,7 @@ fn missing_loader_message(name: &[u8], path: &[u8]) -> String {
 }
 
 /// Progressive JPEG: libjpeg (jpeg_decode.c) at the size shown
-fn jpeg_decode(path: &[u8], w: c_int, h: c_int, cancellable: &gio::Cancellable) -> Option<Pixbuf> {
+fn jpeg_decode(path: &[u8], w: i32, h: i32, cancellable: &gio::Cancellable) -> Option<Pixbuf> {
     use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
     let path = crate::glib::cstring(path);
     // SAFETY: a C string and a live cancellable; a new pixbuf or NULL
@@ -303,7 +302,7 @@ fn decode(
     // Camera RAW: the JPEG preview the camera embedded (no RAW decoding)
     let mut exif: Option<ExifInfo> = None;
     let mut embedded: Option<Pixbuf> = None;
-    let (mut file_w, mut file_h): (c_int, c_int) = (0, 0);
+    let (mut file_w, mut file_h): (i32, i32) = (0, 0);
     let mut is_jpeg = false;
     let mut head = [0u8; 16];
     let head_len = read_head(path, &mut head);
@@ -375,8 +374,8 @@ fn decode(
     if pixels > MAX_DECODED_PIXELS {
         scale *= (MAX_DECODED_PIXELS / pixels).sqrt();
     }
-    d.target_w = 1.max((d.orig_w as f64 * scale + 0.5) as c_int);
-    d.target_h = 1.max((d.orig_h as f64 * scale + 0.5) as c_int);
+    d.target_w = 1.max((d.orig_w as f64 * scale + 0.5) as i32);
+    d.target_h = 1.max((d.orig_h as f64 * scale + 0.5) as i32);
     let load_w = if swap { d.target_h } else { d.target_w };
     let load_h = if swap { d.target_w } else { d.target_h };
 
@@ -416,8 +415,8 @@ fn decode(
         let file_px = file_w as f64 * file_h as f64;
         if size.zoom != 1.0 {
             let s = if file_px > MAX_KEPT_PIXELS { (MAX_KEPT_PIXELS / file_px).sqrt() } else { 1.0 };
-            let whole_w = 1.max((file_w as f64 * s) as c_int);
-            let whole_h = 1.max((file_h as f64 * s) as c_int);
+            let whole_w = 1.max((file_w as f64 * s) as i32);
+            let whole_h = 1.max((file_h as f64 * s) as i32);
             if whole_w >= load_w && whole_h >= load_h {
                 dec_w = whole_w;
                 dec_h = whole_h;
@@ -747,8 +746,8 @@ pub fn image_decode_whole(path: &[u8]) -> Option<gdk::Texture> {
                 let scale = (MAX_DECODED_PIXELS / pixels).sqrt();
                 Pixbuf::from_file_at_scale(
                     &file,
-                    1.max((w as f64 * scale) as c_int),
-                    1.max((h as f64 * scale) as c_int),
+                    1.max((w as f64 * scale) as i32),
+                    1.max((h as f64 * scale) as i32),
                     true,
                 )
                 .ok()

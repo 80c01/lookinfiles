@@ -1,7 +1,7 @@
 //! Minimaps (widgets/minimap.rs): a scaled drawing of a text view beside
 //! it (minimap_render.rs), shown while the text is taller than the view; it
 //! is the view's vertical scrollbar then (click, drag, wheel), as in VS
-//! Code. The preview has one (app->viewer_minimap), as do the Help tab and
+//! Code. The preview has one (app.viewer_minimap), as do the Help tab and
 //! editor tabs.
 //!
 //! Written on gtk4-rs; the raw minimap_* functions are kept for the callers
@@ -19,19 +19,15 @@ use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_
 use gtk4::glib::{self, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 pub use crate::widgets::minimap_render::MINIMAP_TEXTURE_SOURCE;
 
-type Gboolean = glib::ffi::gboolean;
-const FALSE: Gboolean = 0;
-
 /// A visibility change that may come from a height estimate is checked
 /// again one frame later (SETTLE_MS), at most MAX_WAITS times (about
 /// 100 ms)
-const MAX_WAITS: c_uint = 6;
+const MAX_WAITS: u32 = 6;
 const MIN_LINE_PX: f64 = 10.0;
 /// The key of the minimap's state on its widget
 const KEY: &str = "view-minimap";
@@ -68,7 +64,7 @@ struct VisState {
     view_h: i32,
     upper: f64,
     page: f64,
-    waits: c_uint,
+    waits: u32,
 }
 
 thread_local! {
@@ -523,71 +519,61 @@ pub fn view_cache_clear(minimap: &impl IsA<gtk4::Widget>) {
 // --- The raw API (callers on the C API of GTK) -----------------------------
 
 /// set_all_enabled()
-pub fn minimap_set_enabled(enabled: Gboolean) {
-    set_all_enabled(enabled != FALSE);
+pub fn minimap_set_enabled(enabled: bool) {
+    set_all_enabled(enabled);
 }
 
-// --- The preview's minimap (app->viewer_minimap) ---------------------------
+// --- The preview's minimap (app.viewer_minimap) ---------------------------
 
-/// The preview's minimap, None before it exists
-fn viewer_minimap(app: App) -> Option<gtk4::Widget> {
-    app.viewer_minimap.get()
-}
-
-/// The preview's minimap: a new_for_view() of app->text_view (already in
+/// The preview's minimap: a new_for_view() of app.text_view (already in
 /// its GtkScrolledWindow) shown only on the Preview page (once, when the
 /// window is built); the calls below do nothing before it exists
 pub fn minimap_viewer_new(app: App) -> gtk4::Widget {
     crate::gtk_glue::adopt();
-    let text_view = app.text_view.get().and_downcast::<gtk4::TextView>().expect("the preview's text view");
+    let text_view = app.preview_view();
     let minimap = new_for_view(&text_view, "preview");
     // Only on the Preview page: Git, References or an editor tab may share
     // the notebook, even while editors live in the dedicated panel
-    set_shown_if(
-        &minimap,
-        Some(Rc::new(move || {
-            app.notebook.get().and_downcast::<gtk4::Notebook>().is_none_or(|nb| nb.current_page() == Some(0))
-        })),
-    );
+    set_shown_if(&minimap, Some(Rc::new(move || app.notebook.get().is_none_or(|nb| nb.current_page() == Some(0)))));
     add_companion(&text_view, Some(minimap.upcast_ref()));
     app.viewer_minimap.set(Some(minimap.upcast_ref()));
     minimap.upcast()
 }
 
-/// TRUE while the preview's minimap exists, is enabled, but is hidden (it
+/// true while the preview's minimap exists, is enabled, but is hidden (it
 /// shows once the text is taller than the view)
-pub fn minimap_viewer_is_hidden(app: App) -> Gboolean {
-    viewer_minimap(app).is_some_and(|m| view_enabled(&m) && !m.get_visible()) as Gboolean
+pub fn minimap_viewer_is_hidden(app: App) -> bool {
+    app.viewer_minimap.get().is_some_and(|m| view_enabled(&m) && !m.get_visible())
 }
 
 /// Show or hide the preview's minimap (its workspace's choice)
-pub fn minimap_viewer_set_enabled(app: App, enabled: Gboolean) {
-    if let Some(m) = viewer_minimap(app) {
-        set_view_enabled(&m, enabled != FALSE);
+pub fn minimap_viewer_set_enabled(app: App, enabled: bool) {
+    if let Some(m) = app.viewer_minimap.get() {
+        set_view_enabled(&m, enabled);
     }
 }
 
-pub fn minimap_viewer_enabled(app: App) -> Gboolean {
-    viewer_minimap(app).is_some_and(|m| view_enabled(&m)) as Gboolean
+pub fn minimap_viewer_enabled(app: App) -> bool {
+    app.viewer_minimap.get().is_some_and(|m| view_enabled(&m))
 }
 
 /// Drop the preview minimap's render (theme changed)
 pub fn minimap_viewer_cache_clear(app: App) {
-    if let Some(m) = viewer_minimap(app) {
+    if let Some(m) = app.viewer_minimap.get() {
         view_cache_clear(&m);
     }
 }
 
 /// Redraw the preview's minimap (its pictures changed, not its text)
 pub fn minimap_viewer_redraw(app: App) {
-    if let Some(m) = viewer_minimap(app) {
+    if let Some(m) = app.viewer_minimap.get() {
         invalidate(&m);
     }
 }
 
 /// Hide the minimap when the whole file is visible in the viewer
 pub fn minimap_update_visibility(app: App) {
-    if let Some(m) = viewer_minimap(app) {
+    if let Some(m) = app.viewer_minimap.get() {
         update_visibility(&m);
     }
 }

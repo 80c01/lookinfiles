@@ -8,11 +8,12 @@ use crate::support::display::no_display;
 use crate::support::gui::surface_pixel;
 use crate::support::{setenv, Suite};
 use gtk4::cairo::{Context, Format, ImageSurface, LineCap, LineJoin, Matrix, SolidPattern};
+use lookin::canvas::canvas_doc::ShapeFill;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_rough_draw::*;
 use lookin::theme::palette::palette_rgb;
 use std::f64::consts::PI;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_rough_draw",
@@ -30,14 +31,14 @@ pub const SUITE: Suite = Suite {
 };
 
 // PaletteRole (src/theme/palette.h)
-const PAL_BG_VIEW: c_int = 2;
-const PAL_FG: c_int = 17;
-const PAL_FG_SUBTLE: c_int = 22;
-const PAL_ACCENT: c_int = 24;
-const PAL_FOCUS_RING: c_int = 28;
-const PAL_ERROR: c_int = 30;
-const PAL_WARNING: c_int = 31;
-const PAL_SUCCESS: c_int = 32;
+const PAL_BG_VIEW: i32 = 2;
+const PAL_FG: i32 = 17;
+const PAL_FG_SUBTLE: i32 = 22;
+const PAL_ACCENT: i32 = 24;
+const PAL_FOCUS_RING: i32 = 28;
+const PAL_ERROR: i32 = 30;
+const PAL_WARNING: i32 = 31;
+const PAL_SUCCESS: i32 = 32;
 
 const SIZE: i32 = 100;
 
@@ -110,12 +111,12 @@ fn red_of(r: f64, a: f64) -> u32 {
     (r * a * 255.0 + 0.5) as u32
 }
 
-fn rgb(role: c_int) -> (f64, f64, f64) {
+fn rgb(role: i32) -> (f64, f64, f64) {
     palette_rgb(role)
 }
 
 /// A shape block of the case (kept to the end of the run)
-fn shape(_doc: &mut CanvasDoc, ty: c_int, fill: c_int, rough: bool) -> &'static mut CanvasBlock {
+fn shape(_doc: &mut CanvasDoc, ty: ShapeKind, fill: ShapeFill, rough: bool) -> &'static mut CanvasBlock {
     let b = Box::leak(Box::new(CanvasDoc::new().add_shape(0, 0, SIZE, SIZE, ty).clone()));
     b.fill_style = fill;
     b.rough = rough;
@@ -141,7 +142,7 @@ fn nothing() {
     let p = Pic::new();
     let text = doc.add_text(0, 0, SIZE, "text");
     p.draw(text, SIZE, SIZE);
-    let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_SOLID, false);
+    let b = shape(&mut doc, ShapeKind::Rect, ShapeFill::Solid, false);
     // No points: no handles
     canvas_rough_draw_line_handles(&p.cr, &[], SIZE, SIZE, 0);
     // Too small inside its padding of 6 on each side: 14 wide is 2 inside
@@ -161,7 +162,7 @@ fn rect() {
     let (r, _, _) = rgb(PAL_FG);
     // Clean, no fill: a stroke 6 in from the sides, the inside empty
     let p = Pic::new();
-    let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, ShapeKind::Rect, ShapeFill::None, false);
     p.draw(b, SIZE, SIZE);
     assert_near(p.alpha(6, 50), red_of(1.0, 0.95));
     assert_near(p.alpha(50, 93), red_of(1.0, 0.95));
@@ -185,13 +186,13 @@ fn rect() {
     // Solid fill: the inside at 0.20
     let p = Pic::new();
     b.stroke_width = 2;
-    b.fill_style = CANVAS_FILL_SOLID;
+    b.fill_style = ShapeFill::Solid;
     p.draw(b, SIZE, SIZE);
     assert_near(p.alpha(50, 50), red_of(1.0, 0.20));
     drop(p);
     // Sketch fill: lines 8 apart at 0.45, some of the inside left empty
     let p = Pic::new();
-    b.fill_style = CANVAS_FILL_SKETCH;
+    b.fill_style = ShapeFill::Sketch;
     p.draw(b, SIZE, SIZE);
     let (mut drawn, mut blank) = (0, 0);
     for x in 20..80 {
@@ -214,7 +215,7 @@ fn colors() {
     if no_display() {
         return;
     }
-    let cases: [(Option<&str>, c_int); 11] = [
+    let cases: [(Option<&str>, i32); 11] = [
         (Some("accent"), PAL_ACCENT),
         (Some("@accent"), PAL_ACCENT),
         (Some("danger"), PAL_ERROR),
@@ -228,7 +229,7 @@ fn colors() {
         (None, PAL_FG),
     ];
     let mut doc = CanvasDoc::new();
-    let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, ShapeKind::Rect, ShapeFill::None, false);
     for (name, role) in cases {
         b.stroke_color = name.unwrap_or_default().to_string();
         let p = Pic::new();
@@ -249,7 +250,7 @@ fn shapes() {
     let mut doc = CanvasDoc::new();
     // Ellipse: through the middles of the sides, not the corners
     let p = Pic::new();
-    let b = shape(&mut doc, CANVAS_SHAPE_ELLIPSE, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, ShapeKind::Ellipse, ShapeFill::None, false);
     p.draw(b, SIZE, SIZE);
     assert!(p.alpha(50, 6) > 100);
     assert!(p.alpha(6, 50) > 100);
@@ -276,7 +277,7 @@ fn shapes() {
     drop(p);
     // Diamond: closed (its last side drawn up to the top)
     let p = Pic::new();
-    let b = shape(&mut doc, CANVAS_SHAPE_DIAMOND, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, ShapeKind::Diamond, ShapeFill::None, false);
     p.draw(b, SIZE, SIZE);
     assert!(p.alpha(28, 28) > 100);
     assert!(p.alpha(72, 72) > 100);
@@ -284,9 +285,9 @@ fn shapes() {
     drop(p);
     // Line without points: the diagonal of the block; an arrow, its head
     let (line, arrow) = (Pic::new(), Pic::new());
-    let b = shape(&mut doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, ShapeKind::Line, ShapeFill::None, false);
     line.draw(b, SIZE, SIZE);
-    b.shape_type = CANVAS_SHAPE_ARROW;
+    b.shape_type = ShapeKind::Arrow;
     arrow.draw(b, SIZE, SIZE);
     assert!(line.alpha(50, 50) > 100);
     assert!(arrow.alpha(50, 50) > 100);
@@ -295,7 +296,7 @@ fn shapes() {
     drop(arrow);
     // Rough: not the clean drawing
     let (clean, rough) = (Pic::new(), Pic::new());
-    let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, ShapeKind::Rect, ShapeFill::None, false);
     clean.draw(b, SIZE, SIZE);
     b.rough = true;
     rough.draw(b, SIZE, SIZE);
@@ -318,7 +319,7 @@ fn points() {
     // sides (the box of the points fills the block)
     const FLAT: [f64; 4] = [0.0, 10.0, 10.0, 10.0];
     let p = Pic::new();
-    let b = shape(&mut doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, ShapeKind::Line, ShapeFill::None, false);
     set_points(b, &FLAT, 2);
     p.draw(b, SIZE, SIZE);
     assert!(p.alpha(20, 50) > 100);
@@ -337,7 +338,7 @@ fn points() {
     // 10 at least, 24 at most), 0.85 half-turn back from it
     let p = Pic::new();
     set_points(b, &FLAT, 2);
-    b.shape_type = CANVAS_SHAPE_ARROW;
+    b.shape_type = ShapeKind::Arrow;
     p.draw(b, SIZE, SIZE);
     let a = PI * 0.85;
     let (hx, hy1) = at(9.0, a, 1.0);
@@ -368,7 +369,7 @@ fn points() {
     // Pencil stroke: from its first point to its last, through the middles
     const PENCIL: [f64; 6] = [0.0, 0.0, 10.0, 0.0, 10.0, 10.0];
     let p = Pic::new();
-    b.shape_type = CANVAS_SHAPE_FREEHAND;
+    b.shape_type = ShapeKind::Freehand;
     set_points(b, &PENCIL, 3);
     p.draw(b, SIZE, SIZE);
     assert!(p.alpha(17, 16) > 100);
@@ -386,7 +387,7 @@ fn handles() {
     let (fr, _, _) = rgb(PAL_FOCUS_RING);
     let (br, _, _) = rgb(PAL_BG_VIEW);
     const FLAT: [f64; 4] = [0.0, 10.0, 10.0, 10.0];
-    let b = shape(&mut doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, ShapeKind::Line, ShapeFill::None, false);
     // Fewer than two points: none
     let p = Pic::new();
     set_points(b, &FLAT, 1);

@@ -15,7 +15,6 @@ use gtk4::{Label, ListView, ScrolledWindow, SingleSelection, TreeExpander, TreeL
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use std::cell::RefCell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "explorer_tree",
@@ -251,7 +250,7 @@ fn swap_scroll() {
     let h = vadj.upper() / 60.0;
     assert!(h > 0.0);
     let page = tree.page_rows();
-    assert_eq!(page, (vadj.page_size() / h) as c_int);
+    assert_eq!(page, (vadj.page_size() / h) as i32);
     let r30 = tree.visible_row(30).expect("row 30");
     tree.scroll_to(Some(&r30), 0.0);
     assert_close(vadj.value(), 30.0 * h, 0.01);

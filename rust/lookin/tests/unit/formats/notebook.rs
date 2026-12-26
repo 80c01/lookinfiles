@@ -18,7 +18,7 @@ pub const SUITE: Suite = Suite {
 fn to_markdown(text: &[u8]) -> Result<(String, NotebookInfo), String> {
     match notebook_to_markdown(text) {
         Ok((md, info)) => Ok((String::from_utf8(md).unwrap(), info)),
-        Err(e) => Err(String::from_utf8(e).unwrap()),
+        Err(e) => Err(e.message().to_string()),
     }
 }
 

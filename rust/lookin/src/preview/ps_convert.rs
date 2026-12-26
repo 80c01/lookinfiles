@@ -5,17 +5,18 @@
 use crate::gettext::tr;
 use crate::glib::{self, Arg};
 use gtk4::gio;
-use std::ffi::c_int;
 
-/// PsSource
-pub const PS_SOURCE_POSTSCRIPT: c_int = 0;
-pub const PS_SOURCE_DVI: c_int = 1;
+/// The format converted to PDF
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PsSource {
+    Postscript,
+    Dvi,
+}
 
 const CACHE_KEEP: usize = 16;
-const SOURCE_DVI: c_int = 1;
 
 /// The arguments of gs
-pub fn gs_args(gs: &[u8], input: &[u8], output: &[u8], eps: bool, last_page: c_int) -> Vec<Vec<u8>> {
+pub fn gs_args(gs: &[u8], input: &[u8], output: &[u8], eps: bool, last_page: i32) -> Vec<Vec<u8>> {
     let mut argv: Vec<Vec<u8>> =
         [gs, b"-q", b"-dSAFER", b"-dBATCH", b"-dNOPAUSE", b"-sDEVICE=pdfwrite"].iter().map(|a| a.to_vec()).collect();
     if eps {
@@ -30,7 +31,7 @@ pub fn gs_args(gs: &[u8], input: &[u8], output: &[u8], eps: bool, last_page: c_i
 }
 
 /// The arguments of dvips
-pub fn dvips_args(dvips: &[u8], input: &[u8], output: &[u8], last_page: c_int) -> Vec<Vec<u8>> {
+pub fn dvips_args(dvips: &[u8], input: &[u8], output: &[u8], last_page: i32) -> Vec<Vec<u8>> {
     let mut argv: Vec<Vec<u8>> = vec![dvips.to_vec(), b"-q".to_vec(), b"-R2".to_vec()];
     if last_page > 0 {
         argv.push(format!("-l={last_page}").into_bytes());
@@ -44,8 +45,8 @@ fn find_program(name: &str) -> Option<Vec<u8>> {
     ::glib::find_program_in_path(name).map(|p| glib::path_bytes(&p).into_owned())
 }
 
-pub fn ps_convert_available(source: c_int) -> bool {
-    find_program("gs").is_some() && (source != SOURCE_DVI || find_program("dvips").is_some())
+pub fn ps_convert_available(source: PsSource) -> bool {
+    find_program("gs").is_some() && (source != PsSource::Dvi || find_program("dvips").is_some())
 }
 
 /// Remove the oldest conversions beyond CACHE_KEEP
@@ -166,16 +167,16 @@ fn touch(path: &[u8]) {
 /// last_page pages, all when 0), cached: the path of the PDF
 pub fn ps_convert_to_pdf(
     path: &[u8],
-    source: c_int,
-    last_page: c_int,
+    source: PsSource,
+    last_page: i32,
     cancel: Option<&gio::Cancellable>,
 ) -> Result<Vec<u8>, ::glib::Error> {
     let Some((size, mtime)) = stat(path) else {
         return Err(failed(gio::IOErrorEnum::NotFound, glib::printf_s(&tr("cannot read %s"), path)));
     };
     let gs = find_program("gs");
-    let dvips = if source == SOURCE_DVI { find_program("dvips") } else { None };
-    let (Some(gs), true) = (gs.clone(), source != SOURCE_DVI || dvips.is_some()) else {
+    let dvips = if source == PsSource::Dvi { find_program("dvips") } else { None };
+    let (Some(gs), true) = (gs.clone(), source != PsSource::Dvi || dvips.is_some()) else {
         let missing: &[u8] = if gs.is_none() { b"ghostscript (gs)" } else { b"dvips" };
         return Err(failed(
             gio::IOErrorEnum::NotFound,
@@ -202,7 +203,7 @@ pub fn ps_convert_to_pdf(
     let mut result = Ok(());
     let mut gs_input = abs.clone();
     let mut ps_path = None;
-    if source == SOURCE_DVI {
+    if source == PsSource::Dvi {
         let ps = [&out[..], b".ps"].concat();
         let _ = std::fs::remove_file(glib::path_from_bytes(&ps)); // a leftover must not pass for this run's output
         let argv = dvips_args(dvips.as_deref().unwrap_or_default(), &abs, &ps, last_page);
@@ -213,7 +214,7 @@ pub fn ps_convert_to_pdf(
     if result.is_ok() {
         let lower = abs.to_ascii_lowercase();
         let eps = lower.ends_with(b".eps") || lower.ends_with(b".epsf") || lower.ends_with(b".epsi");
-        let argv = gs_args(&gs, &gs_input, &part, eps, if source == SOURCE_DVI { 0 } else { last_page });
+        let argv = gs_args(&gs, &gs_input, &part, eps, if source == PsSource::Dvi { 0 } else { last_page });
         result = run_tool(&argv, &dir_of_input, None, cancel);
     }
     if let Some(ps) = &ps_path {

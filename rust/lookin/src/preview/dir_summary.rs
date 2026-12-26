@@ -3,46 +3,41 @@
 #![forbid(unsafe_code)]
 
 use crate::core::file_types::file_kind_from_name;
+use crate::core::file_types::FileKind;
+use crate::core::view_modes::SortMode;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use std::collections::HashSet;
-use std::ffi::{c_int, c_long, CStr, CString};
+use std::ffi::c_long;
 
 /// Entries kept at most: a larger directory is reported as truncated
 pub const DIR_SUMMARY_SCAN_LIMIT: u32 = 5000;
 
-/// DirSummarySort
-pub const DIR_SUMMARY_SORT_NAME: c_int = 0;
-pub const DIR_SUMMARY_SORT_DATE: c_int = 1;
-pub const DIR_SUMMARY_SORT_SIZE: c_int = 2;
-pub const DIR_SUMMARY_SORT_EXT: c_int = 3;
-
 const SCAN_LIMIT: u32 = 5000;
-// DirSummarySort
-use crate::explorer::dir_scan::{SORT_DATE, SORT_EXT, SORT_SIZE};
-// FileKind
-const KIND_LAST: usize = 40;
-const KIND_IMAGE: usize = 4;
-const KIND_VIDEO: usize = 6;
-const KIND_AUDIO: usize = 7;
-/// Markdown, HTML, Org, PDF, document, spreadsheet, presentation, ebook,
-/// notebook, RTF
-const DOC_KINDS: [usize; 10] = [1, 2, 3, 5, 10, 11, 12, 13, 23, 30];
+/// The kinds counted as documents
+const DOC_KINDS: [FileKind; 10] = [
+    FileKind::Markdown,
+    FileKind::Html,
+    FileKind::Org,
+    FileKind::Pdf,
+    FileKind::Document,
+    FileKind::Spreadsheet,
+    FileKind::Presentation,
+    FileKind::Ebook,
+    FileKind::Notebook,
+    FileKind::Rtf,
+];
 
 /// g_utf8_collate() of two names
-fn collate(a: &CStr, b: &CStr) -> std::cmp::Ordering {
-    glib::utf8_collate(a.to_bytes(), b.to_bytes()).cmp(&0)
+fn collate(a: &str, b: &str) -> std::cmp::Ordering {
+    glib::utf8_collate(a.as_bytes(), b.as_bytes()).cmp(&0)
 }
 
 /// The FileKind of a name (file_types.rs)
-fn kind_of(name: &CStr) -> usize {
-    file_kind_from_name(name.to_bytes()) as usize
-}
-
 /// An entry of a directory
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DirSummaryEntry {
-    pub name: CString,
+    pub name: String,
     pub is_dir: bool,
     /// 0 for a folder
     pub size: u64,
@@ -61,9 +56,9 @@ pub struct DirSummary {
     /// Entries were left out
     pub truncated: bool,
     /// The best README among the files
-    pub readme: Option<CString>,
+    pub readme: Option<String>,
     /// Files by FileKind
-    pub kinds: [u32; KIND_LAST + 1],
+    pub kinds: [u32; FileKind::ALL.len()],
 }
 
 impl Default for DirSummary {
@@ -76,7 +71,7 @@ impl Default for DirSummary {
             newest_mtime: 0,
             truncated: false,
             readme: None,
-            kinds: [0; KIND_LAST + 1],
+            kinds: [0; FileKind::ALL.len()],
         }
     }
 }
@@ -105,15 +100,15 @@ impl DirSummary {
             self.truncated = true;
             return false;
         }
-        let name = cstring(name);
+        let name = crate::glib::lossy(name);
         if is_dir {
             self.n_dirs += 1;
         } else {
             self.n_files += 1;
             self.total_size = self.total_size.wrapping_add(size);
-            self.kinds[kind_of(&name)] += 1;
-            let rank = dir_summary_readme_rank(Some(name.to_bytes()));
-            if rank > 0 && rank > dir_summary_readme_rank(self.readme.as_deref().map(CStr::to_bytes)) {
+            self.kinds[file_kind_from_name(name.as_bytes()) as usize] += 1;
+            let rank = dir_summary_readme_rank(Some(name.as_bytes()));
+            if rank > 0 && rank > dir_summary_readme_rank(self.readme.as_deref().map(str::as_bytes)) {
                 self.readme = Some(name.clone());
             }
         }
@@ -124,8 +119,8 @@ impl DirSummary {
         true
     }
 
-    /// The entries sorted (DirSummarySort), folders first
-    pub fn sort(&mut self, sort: c_int) {
+    /// The entries sorted, folders first
+    pub fn sort(&mut self, sort: SortMode) {
         // g_array_sort_with_data() is a stable merge sort, as sort_by()
         self.entries.sort_by(|a, b| compare_entries(a, b, sort));
     }
@@ -133,12 +128,10 @@ impl DirSummary {
     /// "3 documents · 2 images · 1 other", None without a file of those kinds
     pub fn kinds_line(&self) -> Option<Vec<u8>> {
         let k = &self.kinds;
-        let docs: u32 = DOC_KINDS.iter().map(|&i| k[i]).sum();
-        let other: u32 = (0..=KIND_LAST)
-            .filter(|i| !DOC_KINDS.contains(i) && ![KIND_IMAGE, KIND_VIDEO, KIND_AUDIO].contains(i))
-            .map(|i| k[i])
-            .sum();
-        let (images, videos, audios) = (k[KIND_IMAGE], k[KIND_VIDEO], k[KIND_AUDIO]);
+        let count = |kind: FileKind| k[kind as usize];
+        let docs: u32 = DOC_KINDS.into_iter().map(count).sum();
+        let (images, videos, audios) = (count(FileKind::Image), count(FileKind::Video), count(FileKind::Audio));
+        let other = k.iter().sum::<u32>() - docs - images - videos - audios;
         let parts = [
             (docs, ntr("%u document", "%u documents", docs as u64)),
             (images, ntr("%u image", "%u images", images as u64)),
@@ -173,16 +166,16 @@ fn name_extension(name: &[u8]) -> &[u8] {
     }
 }
 
-fn compare_entries(a: &DirSummaryEntry, b: &DirSummaryEntry, sort: c_int) -> std::cmp::Ordering {
+fn compare_entries(a: &DirSummaryEntry, b: &DirSummaryEntry, sort: SortMode) -> std::cmp::Ordering {
     use std::cmp::Ordering::*;
     if a.is_dir != b.is_dir {
         return if a.is_dir { Less } else { Greater };
     }
     let res = match sort {
-        SORT_DATE => b.mtime.cmp(&a.mtime),
-        SORT_SIZE => b.size.cmp(&a.size),
-        SORT_EXT => {
-            glib::casefold(name_extension(a.name.to_bytes())).cmp(&glib::casefold(name_extension(b.name.to_bytes())))
+        SortMode::Date => b.mtime.cmp(&a.mtime),
+        SortMode::Size => b.size.cmp(&a.size),
+        SortMode::Ext => {
+            glib::casefold(name_extension(a.name.as_bytes())).cmp(&glib::casefold(name_extension(b.name.as_bytes())))
         }
         _ => Equal,
     };
@@ -193,7 +186,7 @@ fn compare_entries(a: &DirSummaryEntry, b: &DirSummaryEntry, sort: c_int) -> std
 }
 
 /// How good a README name is: 4 for README.md... 0 for another name
-pub fn dir_summary_readme_rank(name: Option<&[u8]>) -> c_int {
+pub fn dir_summary_readme_rank(name: Option<&[u8]>) -> i32 {
     let Some(n) = name else { return 0 };
     let is = |s: &str| n.eq_ignore_ascii_case(s.as_bytes());
     if is("README.md") || is("README.markdown") {
@@ -259,8 +252,8 @@ pub fn dir_summary_count_git(statuses: &[(&[u8], &[u8])], dir: &[u8]) -> DirGitC
     c
 }
 
-fn printf_int(format: &CStr, n: i64) -> Vec<u8> {
-    glib::printf(format, &[glib::Arg::D(n as c_int)])
+fn printf_int(format: &str, n: i64) -> Vec<u8> {
+    glib::printf(format, &[glib::Arg::D(n as i32)])
 }
 
 /// How long ago mtime is from now: "just now", "5 min ago"... a date past

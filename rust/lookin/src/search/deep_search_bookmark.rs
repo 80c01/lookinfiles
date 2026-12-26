@@ -10,7 +10,7 @@ use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
 use crate::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_folder_names, bookmarks_loaded};
 use crate::gettext::tr;
-use crate::glib::{cstring, printf_s};
+use crate::glib::printf_s;
 use crate::search::deep_search_store::{
     deep_search_store_load, deep_search_store_new_id, deep_search_store_path, deep_search_store_save,
     deep_search_target_id, deep_search_target_make, saved_deep_search_default_name,
@@ -18,23 +18,18 @@ use crate::search::deep_search_store::{
 use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
 use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 // AppResponse of dialog.h
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
-fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    crate::gettext::tr_static_cstr(msgid)
+fn tr_cstr(msgid: &'static str) -> &'static str {
+    crate::gettext::tr_static(msgid)
 }
 
 /// The hint under the check button: the folder searched
 fn update_hint(hint: &gtk4::Label, current: bool, shown_folder: Option<&[u8]>) {
     match shown_folder.filter(|_| !current) {
-        None => hint.set_text(&tr("Searches the explorer's current folder. Only the criteria are saved; opening the bookmark runs the search.").to_string_lossy()),
+        None => hint.set_text(&tr("Searches the explorer's current folder. Only the criteria are saved; opening the bookmark runs the search.")),
         Some(folder) => {
             // TRANSLATORS: %s is a folder path
             let text = printf_s(tr_cstr("Searches %s. Only the criteria are saved; opening the bookmark runs the search."), folder);
@@ -44,13 +39,13 @@ fn update_hint(hint: &gtk4::Label, current: bool, shown_folder: Option<&[u8]>) {
 }
 
 fn field_label(text: &str) -> gtk4::Label {
-    let label = gtk4::Label::new(Some(&tr(text).to_string_lossy()));
+    let label = gtk4::Label::new(Some(&tr(text)));
     label.set_xalign(0.0);
     label.add_css_class("dim-label");
     label
 }
 
-/// APP_EVENT_SAVE_SEARCH_BOOKMARK: ask for a name, bookmark folder and
+/// AppEvent::SaveSearchBookmark: ask for a name, bookmark folder and
 /// whether to use the explorer's current folder, save the criteria and add
 /// the bookmark.
 pub fn deep_search_bookmark_save(app: App) {
@@ -66,9 +61,9 @@ pub fn deep_search_bookmark_save(app: App) {
     let (folders, def_folder) = bookmarks_folder_names(app);
 
     let window = app.window.get();
-    let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_ref());
-    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&tr("_Save").to_string_lossy(), APP_RESPONSE_OK);
+    let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark")), window.as_ref());
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    let ok = dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
     ok.add_css_class("suggested-action");
     dlg.set_default_response(APP_RESPONSE_OK);
     dlg.set_width(480);
@@ -92,8 +87,7 @@ pub fn deep_search_bookmark_save(app: App) {
     folder_dd.set_selected(def_folder);
     bx.append(&folder_dd);
 
-    let cur_check =
-        gtk4::CheckButton::with_label(&tr("Search the explorer's current folder when opened").to_string_lossy());
+    let cur_check = gtk4::CheckButton::with_label(&tr("Search the explorer's current folder when opened"));
     cur_check.set_active(saved.use_current_folder);
     if saved.folder.is_none() {
         cur_check.set_sensitive(false);
@@ -108,7 +102,7 @@ pub fn deep_search_bookmark_save(app: App) {
     bx.append(&hint);
 
     // bookmark_display_location() of saved folder, or None
-    let shown_folder = saved.folder.as_ref().map(|f| bookmark_display_location(Some(f.to_bytes())));
+    let shown_folder = saved.folder.as_ref().map(|f| bookmark_display_location(Some(f)));
     update_hint(&hint, cur_check.is_active(), shown_folder.as_deref());
     cur_check.connect_toggled(gtk4::glib::clone!(
         #[weak]
@@ -136,27 +130,24 @@ pub fn deep_search_bookmark_save(app: App) {
         }
         let id = deep_search_store_new_id();
         let path = deep_search_store_path(id.as_bytes());
-        let target = deep_search_target_make(id.as_bytes()).map(|t| cstring(&t));
+        let target = deep_search_target_make(id.as_bytes());
         let saved_ok = match (&path, &target) {
-            (Some(path), Some(_)) => deep_search_store_save(saved, path),
-            _ => Err(None),
+            (Some(path), Some(_)) => deep_search_store_save(saved, path).map_err(|e| e.message().to_string()),
+            _ => Err(tr("unknown error")),
         };
         if let (Ok(()), Some(target)) = (&saved_ok, &target) {
-            bookmarks_add_fixed_at(app, &name, target.as_bytes(), folder_idx);
+            bookmarks_add_fixed_at(app, &name, target, folder_idx);
             // TRANSLATORS: %s is the bookmark name
             notice(app, Some(&printf_s(tr_cstr("Saved search “%s” to bookmarks"), &name)), false);
         } else {
-            let reason = match &saved_ok {
-                Err(Some(err)) => err.message().as_bytes().to_vec(),
-                _ => tr_cstr("unknown error").to_bytes().to_vec(),
-            };
-            let msg = printf_s(tr_cstr("Could not save the search:\n%s"), &reason);
-            bookmark_message(app, &tr_text("Save Search"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+            let reason = saved_ok.err().unwrap_or_default();
+            let msg = printf_s(tr_cstr("Could not save the search:\n%s"), reason.as_bytes());
+            bookmark_message(&app.window, &tr("Save Search"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
         }
     }
 }
 
-/// APP_EVENT_OPEN_SEARCH_BOOKMARK: load app->deep_search_open_target
+/// AppEvent::OpenSearchBookmark: load app->deep_search_open_target
 /// (taken), fill the Deep Search tab and start the search.
 pub fn deep_search_bookmark_open(app: App) {
     let target = app.deep_search_open_target.take();
@@ -168,10 +159,10 @@ pub fn deep_search_bookmark_open(app: App) {
     match saved {
         None => {
             bookmark_message(
-                app,
-                &tr_text("Open Search"),
-                &tr_text("Could not open this saved search."),
-                &tr_text("_Close"),
+                &app.window,
+                &tr("Open Search"),
+                &tr("Could not open this saved search."),
+                &tr("_Close"),
                 None,
             );
         }

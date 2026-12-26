@@ -4,7 +4,6 @@ use crate::support::{tmp_dir, Suite};
 use lookin::latex::latex_synctex::{
     edit_arg, parse_edit as parse_edit_output, parse_view as parse_view_output, synctex_file,
 };
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "latex_synctex",
@@ -13,7 +12,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn view(out: Option<&str>, page: &mut c_int, y: &mut f64) -> bool {
+fn view(out: Option<&str>, page: &mut i32, y: &mut f64) -> bool {
     match out.and_then(|o| parse_view_output(o.as_bytes())) {
         Some((p, v)) => {
             (*page, *y) = (p, v);
@@ -23,7 +22,7 @@ fn view(out: Option<&str>, page: &mut c_int, y: &mut f64) -> bool {
     }
 }
 
-fn parse_edit(out: Option<&str>, input: &mut Option<String>, line: &mut c_int) -> bool {
+fn parse_edit(out: Option<&str>, input: &mut Option<String>, line: &mut i32) -> bool {
     match out.and_then(|o| parse_edit_output(o.as_bytes(), Some(b"/doc"))) {
         Some((i, l)) => {
             (*input, *line) = (Some(String::from_utf8(i).unwrap()), l);

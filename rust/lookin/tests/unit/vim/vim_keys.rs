@@ -6,7 +6,6 @@ use lookin::vim::vim_keys::{
     ctrl, from_notation, to_display, vim_key_from_gdk, vim_key_normalize, vim_keys_append, KEY_BS, KEY_CR, KEY_DEL,
     KEY_DOWN, KEY_ESC, KEY_HOME, KEY_INSERT, KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_TAB, KEY_UP,
 };
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "vim_keys",
@@ -21,8 +20,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn from_gdk(keyval: c_int, state: gdk::GdkModifierType) -> u32 {
-    vim_key_from_gdk(keyval as c_uint, state)
+fn from_gdk(keyval: i32, state: gdk::GdkModifierType) -> u32 {
+    vim_key_from_gdk(keyval as u32, state)
 }
 
 fn from_gdk_special() {

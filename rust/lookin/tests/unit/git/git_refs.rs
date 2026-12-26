@@ -1,9 +1,10 @@
 //! git_refs (libgit2 ref/tag decorations).
 
 use crate::support::{tmp_dir, Suite};
+use lookin::git::git_refs::RefKind;
 use lookin::git::git_refs::*;
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -14,7 +15,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitRefKind (git_refs.rs)
-use lookin::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
 
 fn fixture_setup() -> PathBuf {
     let tmp = tmp_dir("git_refs_test_XXXXXX");
@@ -38,17 +38,17 @@ fn commit_file(repo: &git2::Repository, repo_dir: &Path, rel: &str, text: &str, 
     repo.commit(Some("HEAD"), &sig, &sig, msg, &tree, &parents).unwrap()
 }
 
-fn display(name: &CStr, kind: c_int, detached: bool) -> String {
+fn display(name: &CStr, kind: RefKind, detached: bool) -> String {
     let info = GitRefInfo { name: name.to_bytes().to_vec(), kind, detached };
     String::from_utf8(git_ref_display_name(&info)).unwrap()
 }
 
 fn display_names() {
-    assert_eq!(display(c"main", GIT_REF_HEAD, false), "HEAD \u{2192} main");
-    assert_eq!(display(c"HEAD", GIT_REF_HEAD, true), "HEAD");
-    assert_eq!(display(c"feat/ui", GIT_REF_BRANCH, false), "feat/ui");
-    assert_eq!(display(c"v0.20.0", GIT_REF_TAG, false), "tag: v0.20.0");
-    assert_eq!(display(c"origin/main", GIT_REF_REMOTE, false), "origin/main");
+    assert_eq!(display(c"main", RefKind::Head, false), "HEAD \u{2192} main");
+    assert_eq!(display(c"HEAD", RefKind::Head, true), "HEAD");
+    assert_eq!(display(c"feat/ui", RefKind::Branch, false), "feat/ui");
+    assert_eq!(display(c"v0.20.0", RefKind::Tag, false), "tag: v0.20.0");
+    assert_eq!(display(c"origin/main", RefKind::Remote, false), "origin/main");
 }
 
 type Refs = HashMap<Vec<u8>, Vec<GitRefInfo>>;
@@ -122,24 +122,24 @@ fn branches_and_tags() {
         assert_eq!(r2.len(), 5);
 
         let i0 = info(r2, 0);
-        assert_eq!(i0.kind, GIT_REF_HEAD);
+        assert_eq!(i0.kind, RefKind::Head);
         assert!(!i0.detached);
         assert_eq!(name(i0), Some("main"));
 
         let i1 = info(r2, 1);
-        assert_eq!(i1.kind, GIT_REF_BRANCH);
+        assert_eq!(i1.kind, RefKind::Branch);
         assert_eq!(name(i1), Some("alpha"));
 
         let i2 = info(r2, 2);
-        assert_eq!(i2.kind, GIT_REF_BRANCH);
+        assert_eq!(i2.kind, RefKind::Branch);
         assert_eq!(name(i2), Some("beta"));
 
         let i3 = info(r2, 3);
-        assert_eq!(i3.kind, GIT_REF_TAG);
+        assert_eq!(i3.kind, RefKind::Tag);
         assert_eq!(name(i3), Some("v0.2.0"));
 
         let i4 = info(r2, 4);
-        assert_eq!(i4.kind, GIT_REF_REMOTE);
+        assert_eq!(i4.kind, RefKind::Remote);
         assert_eq!(name(i4), Some("origin/main"));
 
         // Check c1: local branch "old" + lightweight tag "v0.1.0"
@@ -147,9 +147,9 @@ fn branches_and_tags() {
         assert!(r1.is_some());
         let r1 = r1.unwrap();
         assert_eq!(r1.len(), 2);
-        assert_eq!(info(r1, 0).kind, GIT_REF_BRANCH);
+        assert_eq!(info(r1, 0).kind, RefKind::Branch);
         assert_eq!(name(info(r1, 0)), Some("old"));
-        assert_eq!(info(r1, 1).kind, GIT_REF_TAG);
+        assert_eq!(info(r1, 1).kind, RefKind::Tag);
         assert_eq!(name(info(r1, 1)), Some("v0.1.0"));
         drop(refs);
 
@@ -160,14 +160,14 @@ fn branches_and_tags() {
         assert!(r1.is_some());
         let r1 = r1.unwrap();
         assert_eq!(r1.len(), 3);
-        assert_eq!(info(r1, 0).kind, GIT_REF_HEAD);
+        assert_eq!(info(r1, 0).kind, RefKind::Head);
         assert!(info(r1, 0).detached);
         assert_eq!(name(info(r1, 0)), Some("HEAD"));
 
         let r2 = lookup(&refs, &sha2);
         assert!(r2.is_some());
         let r2 = r2.unwrap();
-        assert_eq!(info(r2, 0).kind, GIT_REF_BRANCH);
+        assert_eq!(info(r2, 0).kind, RefKind::Branch);
         assert_eq!(name(info(r2, 0)), Some("alpha"));
     }
     fixture_teardown(dir);

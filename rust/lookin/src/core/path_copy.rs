@@ -9,12 +9,14 @@ use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::git::git_utils::git_relative_path;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
-/// PathCopyKind
-pub const PATH_COPY_NAME: c_int = 0;
-pub const PATH_COPY_RELATIVE: c_int = 1;
-pub const PATH_COPY_ABSOLUTE: c_int = 2;
+/// The form of a path copied
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PathCopy {
+    Name,
+    Relative,
+    Absolute,
+}
 
 /// Whether path is in a git repository (Copy Git Relative Path is shown)
 pub fn has_relative(path: &[u8]) -> bool {
@@ -22,18 +24,17 @@ pub fn has_relative(path: &[u8]) -> bool {
 }
 
 /// Copy that form of path to the clipboard, with a notice
-pub fn copy_path(app: App, path: &[u8], kind: c_int) {
+pub fn copy_path(app: App, path: &[u8], kind: PathCopy) {
     if path.is_empty() {
         return;
     }
     let text = match kind {
-        PATH_COPY_NAME => crate::glib::basename(path).to_vec(),
-        PATH_COPY_RELATIVE => match git_relative_path(path) {
+        PathCopy::Name => crate::glib::basename(path).to_vec(),
+        PathCopy::Relative => match git_relative_path(path) {
             Some(r) => r,
             None => return,
         },
-        PATH_COPY_ABSOLUTE => path.to_vec(),
-        _ => return,
+        PathCopy::Absolute => path.to_vec(),
     };
     if let Some(window) = app.window.get() {
         window.clipboard().set_text(&String::from_utf8_lossy(&text));

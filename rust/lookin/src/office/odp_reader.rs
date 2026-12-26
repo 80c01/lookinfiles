@@ -16,32 +16,23 @@ use crate::office::odp_styles::{
     odp_styles_style_list, OdpCascade, OdpNode, OdpStyles,
 };
 use crate::office::odp_text::{odp_text_paragraphs, odp_text_table, OdpTextContext};
+use crate::office::slide_render::Anchor;
+use crate::office::slide_render::Geom;
+use crate::office::slide_render::PathOp;
 use crate::office::slide_render::{slide_deck_preview, Slide, SlideDeck, SlidePathStep, SlideShape};
 use crate::preview::preview_doc::OwnedDoc;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
 const MAX_SLIDES: u32 = 2000;
 const MAX_SHAPES: u32 = 4000;
-const MAX_GROUP_DEPTH: c_int = 32;
+const MAX_GROUP_DEPTH: i32 = 32;
 const MAX_EQUATIONS: u32 = 512;
 const CM: f64 = 72.0 / 2.54;
 const DEFAULT_FILL: u32 = 0x729FCF; // LibreOffice's default shape colours
 const DEFAULT_LINE: u32 = 0x3465A4;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
-                                   // SlideAnchor
-const ANCHOR_TOP: c_int = 0;
-const ANCHOR_MIDDLE: c_int = 1;
-const ANCHOR_BOTTOM: c_int = 2;
-// SlideGeometry
-const GEOM_ROUND_RECT: c_int = 1;
-const GEOM_ELLIPSE: c_int = 2;
-const GEOM_LINE: c_int = 3;
-const GEOM_PATH: c_int = 15;
-// SlidePathOp
-const PATH_CLOSE: c_int = 3;
 
 struct Reader<'a> {
     zip: &'a ZipReader,
@@ -49,9 +40,9 @@ struct Reader<'a> {
     deck: SlideDeck,
     pictures: HashMap<Vec<u8>, Option<::glib::Bytes>>, // href -> data (None: unreadable)
     decls: HashMap<Vec<u8>, Vec<u8>>,                  // "footer/name", "date-time/name", "header/name" -> text
-    picture_pages: c_uint,                             // pages whose pictures are read
+    picture_pages: u32,                                // pages whose pictures are read
     // Current page
-    page_index: c_uint,
+    page_index: u32,
     master_name: Option<&'a [u8]>,
     master: Option<&'a OdpNode>,
     in_master: bool,
@@ -278,7 +269,7 @@ fn line_box(n: &OdpNode, s: &mut SlideShape) {
         (x1, y1) = matrix_apply(&m, x1, y1);
         (x2, y2) = matrix_apply(&m, x2, y2);
     }
-    s.geometry = GEOM_LINE;
+    s.geometry = Geom::Line;
     s.x = min(x1, x2);
     s.y = min(y1, y2);
     s.w = (x2 - x1).abs();
@@ -289,7 +280,7 @@ fn line_box(n: &OdpNode, s: &mut SlideShape) {
 
 fn set_path(s: &mut SlideShape, steps: Option<Vec<SlidePathStep>>, w: f64, h: f64) {
     let Some(steps) = steps else { return };
-    s.geometry = GEOM_PATH;
+    s.geometry = Geom::Path;
     s.path = Some(steps);
     s.path_w = if w > 0.0 { w } else { 1.0 };
     s.path_h = if h > 0.0 { h } else { 1.0 };
@@ -308,7 +299,7 @@ fn viewbox_path(n: &OdpNode, s: &mut SlideShape) {
 
 /// Whether a path is closed: open paths are not filled
 fn path_closed(s: &SlideShape) -> bool {
-    s.path.as_ref().is_none_or(|path| path.iter().any(|st| st.op == PATH_CLOSE))
+    s.path.as_ref().is_none_or(|path| path.iter().any(|st| st.op == PathOp::Close))
 }
 
 fn custom_geometry(geo: Option<&OdpNode>, s: &mut SlideShape) {
@@ -324,7 +315,7 @@ fn custom_geometry(geo: Option<&OdpNode>, s: &mut SlideShape) {
         return;
     }
     if matches!(kind, Some(b"ellipse" | b"ooxml-ellipse")) {
-        s.geometry = GEOM_ELLIPSE;
+        s.geometry = Geom::Ellipse;
         return;
     }
     let mut names = Vec::new();
@@ -355,19 +346,19 @@ fn custom_geometry(geo: Option<&OdpNode>, s: &mut SlideShape) {
         set_path(s, steps, g.box_[2], g.box_[3]);
     } else if let Some(kind) = kind {
         // No path: the shapes the model knows
-        const TYPES: [(&[u8], c_int); 12] = [
-            (b"round-rectangle", 1),
-            (b"isosceles-triangle", 4),
-            (b"right-triangle", 5),
-            (b"diamond", 6),
-            (b"parallelogram", 7),
-            (b"hexagon", 8),
-            (b"right-arrow", 9),
-            (b"left-arrow", 10),
-            (b"up-arrow", 11),
-            (b"down-arrow", 12),
-            (b"chevron", 13),
-            (b"pentagon-right", 14),
+        const TYPES: [(&[u8], Geom); 12] = [
+            (b"round-rectangle", Geom::RoundRect),
+            (b"isosceles-triangle", Geom::Triangle),
+            (b"right-triangle", Geom::RightTriangle),
+            (b"diamond", Geom::Diamond),
+            (b"parallelogram", Geom::Parallelogram),
+            (b"hexagon", Geom::Hexagon),
+            (b"right-arrow", Geom::RightArrow),
+            (b"left-arrow", Geom::LeftArrow),
+            (b"up-arrow", Geom::UpArrow),
+            (b"down-arrow", Geom::DownArrow),
+            (b"chevron", Geom::Chevron),
+            (b"pentagon-right", Geom::Pentagon),
         ];
         if let Some(&(_, geometry)) = TYPES.iter().find(|t| t.0 == kind) {
             s.geometry = geometry;
@@ -490,9 +481,9 @@ fn apply_graphic(r: &mut Reader, c: &OdpCascade, s: &mut SlideShape, frame: bool
     s.inset_top = odp_length(get(b"fo:padding-top"), odp_length(padding, 0.125 * CM));
     s.inset_bottom = odp_length(get(b"fo:padding-bottom"), odp_length(padding, 0.125 * CM));
     s.anchor = match get(b"draw:textarea-vertical-align") {
-        Some(b"middle") => ANCHOR_MIDDLE,
-        Some(b"bottom") => ANCHOR_BOTTOM,
-        _ => ANCHOR_TOP,
+        Some(b"middle") => Anchor::Middle,
+        Some(b"bottom") => Anchor::Bottom,
+        _ => Anchor::Top,
     };
     if !frame {
         // Only an explicit setting: the default style says no-wrap
@@ -654,12 +645,12 @@ fn drawing_shape(r: &mut Reader, n: &OdpNode) -> Option<SlideShape> {
         return None;
     }
     if n.is(b"draw:ellipse") || n.is(b"draw:circle") {
-        s.geometry = GEOM_ELLIPSE;
+        s.geometry = Geom::Ellipse;
     } else if n.is(b"draw:rect")
         && n.attr(b"draw:corner-radius").is_some()
         && odp_length(n.attr(b"draw:corner-radius"), 0.0) > 0.0
     {
-        s.geometry = GEOM_ROUND_RECT;
+        s.geometry = Geom::RoundRect;
     } else if n.is(b"draw:polygon") || n.is(b"draw:polyline") || n.is(b"draw:path") {
         viewbox_path(n, s);
     } else if n.is(b"draw:custom-shape") {
@@ -698,7 +689,7 @@ const DRAWINGS: [&[u8]; 10] = [
     b"draw:caption",
 ];
 
-fn add_shape(r: &mut Reader, n: &OdpNode, depth: c_int) {
+fn add_shape(r: &mut Reader, n: &OdpNode, depth: i32) {
     if r.slide.shapes.len() >= MAX_SHAPES as usize || n.name.is_none() {
         return;
     }
@@ -728,7 +719,7 @@ fn add_shape(r: &mut Reader, n: &OdpNode, depth: c_int) {
     }
 }
 
-fn add_shapes(r: &mut Reader, parent: &OdpNode, depth: c_int) {
+fn add_shapes(r: &mut Reader, parent: &OdpNode, depth: i32) {
     for n in &parent.children {
         add_shape(r, n, depth);
     }
@@ -865,14 +856,14 @@ fn invalid(message: &[u8]) -> ::glib::Error {
     glib::io_error(::gio::IOErrorEnum::InvalidData, message)
 }
 
-fn read_deck(path: &[u8], picture_pages: c_uint) -> Result<SlideDeck, ::glib::Error> {
+fn read_deck(path: &[u8], picture_pages: u32) -> Result<SlideDeck, ::glib::Error> {
     let zip = ZipReader::open(path)?;
     if !zip.has(b"content.xml") {
-        return Err(invalid(tr("not an OpenDocument file (no content.xml)").to_bytes()));
+        return Err(invalid(tr("not an OpenDocument file (no content.xml)").as_bytes()));
     }
     let content = odp_node_parse(&zip, b"content.xml", MAX_PART, false)?.expect("a part that is not optional");
     let Some(presentation) = content.child(b"office:body").and_then(|b| b.child(b"office:presentation")) else {
-        return Err(invalid(tr("not an OpenDocument presentation").to_bytes()));
+        return Err(invalid(tr("not an OpenDocument presentation").as_bytes()));
     };
     let styles_root = odp_node_parse(&zip, b"styles.xml", MAX_PART, true).ok().flatten();
     let mut styles = OdpStyles::new();
@@ -920,7 +911,7 @@ fn read_deck(path: &[u8], picture_pages: c_uint) -> Result<SlideDeck, ::glib::Er
         if !page.is(b"draw:page") {
             continue;
         }
-        r.page_index = r.deck.slides.len() as c_uint;
+        r.page_index = r.deck.slides.len() as u32;
         let slide = read_page(&mut r, page);
         r.deck.slides.push(slide);
     }
@@ -929,7 +920,7 @@ fn read_deck(path: &[u8], picture_pages: c_uint) -> Result<SlideDeck, ::glib::Er
 
 /// The slides of a presentation file
 pub fn odp_read_deck(path: &[u8]) -> Result<SlideDeck, ::glib::Error> {
-    read_deck(path, c_uint::MAX)
+    read_deck(path, u32::MAX)
 }
 
 /// The preview of a presentation file (size_text: the file's size, in the
@@ -940,10 +931,10 @@ pub fn odp_file_preview(
     name: &[u8],
     size_text: Option<&[u8]>,
     zoom: f64,
-    max_drawn: c_uint,
-) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
+    max_drawn: u32,
+) -> Result<(OwnedDoc, u32), ::glib::Error> {
     let deck = read_deck(path, max_drawn)?;
-    let n = deck.slides.len() as c_uint;
+    let n = deck.slides.len() as u32;
     let mut subtitle = tr("OpenDocument presentation").into_bytes();
     subtitle.extend_from_slice(" · ".as_bytes());
     subtitle.extend(glib::printf_u(&ntr("%u slide", "%u slides", n as u64), &[n]));

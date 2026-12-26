@@ -27,7 +27,8 @@ use gtk4::{
     Adjustment, Button, Entry, Label, Notebook, Orientation, Popover, ScrolledWindow, Stack, TextView, ToggleButton,
     Widget, Window,
 };
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, Tab, VirtualLayout};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::preview::diff_tab::{
@@ -36,7 +37,6 @@ use lookin::preview::diff_tab::{
     diff_tab_workspace_removed, diff_tab_workspace_shown,
 };
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -112,11 +112,11 @@ fn tab_name(t: &Tab) -> Option<String> {
     crate::support::text(&t.name)
 }
 
-fn editor_line(w: &World, name: &str) -> c_int {
+fn editor_line(w: &World, name: &str) -> i32 {
     editor_tabs(w).iter().find(|t| tab_name(t).as_deref() == Some(name)).map_or(-1, |t| cursor(t).0)
 }
 
-fn set_editor_line(w: &World, name: &str, line: c_int) {
+fn set_editor_line(w: &World, name: &str, line: i32) {
     let tabs = editor_tabs(w);
     cursor_at_line(tabs.iter().find(|t| tab_name(t).as_deref() == Some(name)).expect("the tab"), line, 0);
 }
@@ -152,7 +152,7 @@ fn world() -> World {
     bx.append(&other);
     win.set_child(Some(&bx));
     win.present();
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     clear_opened();
     World { app, win, other }
 }
@@ -259,22 +259,22 @@ fn button(page: &Widget, n: usize) -> Button {
 }
 
 /// The text view n: 0 left, 1 right, 2 unified
-fn view(page: &Widget, n: c_int) -> TextView {
+fn view(page: &Widget, n: i32) -> TextView {
     if n < 2 {
         return nth(spy::side(page, n == 1), 0);
     }
     nth(to::<Stack>(last(page)).child_by_name("unified").expect("the unified view"), 0)
 }
 
-fn text(page: &Widget, n: c_int) -> String {
+fn text(page: &Widget, n: i32) -> String {
     buffer_text(&view(page, n).buffer(), true)
 }
 
-fn assert_text(page: &Widget, n: c_int, want: &str) {
+fn assert_text(page: &Widget, n: i32, want: &str) {
     assert_eq!(text(page, n), want);
 }
 
-fn cursor_line(page: &Widget, n: c_int) -> c_int {
+fn cursor_line(page: &Widget, n: i32) -> i32 {
     let b = view(page, n).buffer();
     b.iter_at_mark(&b.get_insert()).line()
 }
@@ -330,8 +330,8 @@ fn select_for(app: App, path: Option<&str>) {
     diff_tab_select_for_compare(app, path.map(str::as_bytes));
 }
 
-fn selected(app: App) -> Option<String> {
-    diff_tab_selected_for_compare(app).map(|p| String::from_utf8(p).unwrap())
+fn selected() -> Option<String> {
+    diff_tab_selected_for_compare().map(|p| String::from_utf8(p).unwrap())
 }
 
 fn select() {
@@ -341,20 +341,20 @@ fn select() {
     let w = world();
     let other = crate::support::app::app_new(); // the file is kept by the module, not the app
     select_for(other, Some("/x/one.txt"));
-    assert_eq!(selected(other).as_deref(), Some("/x/one.txt"));
+    assert_eq!(selected().as_deref(), Some("/x/one.txt"));
     assert_eq!(opened(), "");
     select_for(w.app, Some("/x/dir/two.c"));
-    assert_eq!(selected(w.app).as_deref(), Some("/x/dir/two.c"));
+    assert_eq!(selected().as_deref(), Some("/x/dir/two.c"));
     assert_eq!(opened(), "[notice Selected “two.c” for compare]");
     clear_opened();
     select_for(w.app, Some(""));
-    assert!(selected(w.app).is_none());
+    assert!(selected().is_none());
     select_for(w.app, None);
-    assert!(selected(w.app).is_none());
+    assert!(selected().is_none());
     assert_eq!(opened(), "");
     select_for(other, Some("/x/three"));
-    diff_tab_free(w.app);
-    assert!(selected(other).is_none());
+    diff_tab_free();
+    assert!(selected().is_none());
     world_free(w);
 }
 
@@ -367,7 +367,7 @@ fn texts() {
     let nb = notebook(&w);
     w.app.notebook.clear();
     open_texts(w.app, Some("t"), None, Some(LEFT), None, Some(RIGHT), None);
-    w.app.notebook.set(Some(nb.upcast_ref()));
+    w.app.notebook.set(Some(&nb));
     assert_eq!(n_pages(&w), 1);
 
     open_texts(
@@ -704,7 +704,7 @@ fn scroll() {
 }
 
 fn close_shown(app: App) -> bool {
-    diff_tab_close_shown(app) != 0
+    diff_tab_close_shown(app)
 }
 
 fn close() {
@@ -798,14 +798,14 @@ fn workspaces() {
     open_texts(w.app, Some("two"), None, Some("a\n"), None, Some("c\n"), None);
     let two = last_tab(&w);
     assert_eq!(n_pages(&w), 3);
-    diff_tab_workspace_hidden(w.app, ws(&w, 0));
+    diff_tab_workspace_hidden(&w.app.notebook, ws(&w, 0));
     assert_eq!(n_pages(&w), 1);
     assert_eq!(ws_pages(&w, 0).len(), 2);
     assert!(ws_page(&w, 0, 0) == one);
     assert!(ws_page(&w, 0, 1) == two);
     assert_eq!(diff_pages_len(&w), 2); // still alive
-    diff_tab_workspace_shown(w.app, ws(&w, 1)); // nothing kept there
-    diff_tab_workspace_shown(w.app, ws(&w, 0));
+    diff_tab_workspace_shown(&w.app.notebook, ws(&w, 1)); // nothing kept there
+    diff_tab_workspace_shown(&w.app.notebook, ws(&w, 0));
     assert!(ws_pages(&w, 0).is_empty());
     assert_eq!(n_pages(&w), 3);
     let nb = notebook(&w);
@@ -829,7 +829,7 @@ fn workspaces() {
     // Hidden tabs removed with their workspace
     open_texts(w.app, Some("three"), None, Some("a\n"), None, Some("b\n"), None);
     last_tab(&w);
-    diff_tab_workspace_hidden(w.app, ws(&w, 0));
+    diff_tab_workspace_hidden(&w.app.notebook, ws(&w, 0));
     w.app.current_ws.set(1);
     diff_tab_workspace_removed(w.app, ws(&w, 0));
     assert!(ws_pages(&w, 0).is_empty());

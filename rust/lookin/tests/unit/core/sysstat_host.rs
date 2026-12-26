@@ -15,7 +15,7 @@ const SYSSTAT_PROCS: i32 = 1 << 0;
 const SYSSTAT_MOUNTS: i32 = 1 << 1;
 
 fn os() {
-    let os = sysstat_host_os().into_string().unwrap();
+    let os = sysstat_host_os();
     assert_ne!(os, "");
     #[cfg(windows)]
     assert!(os.starts_with("Windows"));

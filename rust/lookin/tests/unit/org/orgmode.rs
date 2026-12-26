@@ -15,11 +15,12 @@ use gtk4::gdk::ffi::{
 };
 use gtk4::prelude::*;
 use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::gtk_glue::{rust_data, set_rust_data};
+use lookin::org::org_doc::OrgVisibility;
 use lookin::org::org_render::OrgLineInfo;
 
-use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 use lookin::org::org_fold::{org_fold_free, org_fold_state};
 use lookin::org::orgmode::{
     ensure_orgmode_tags, orgmode_cycle_todo_at_line, orgmode_handle_click, orgmode_handle_viewer_key,
@@ -28,7 +29,6 @@ use lookin::org::orgmode::{
 };
 use lookin::preview::preview_state::{preview_state_set_raw, set_file};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -52,7 +52,7 @@ use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
 
 thread_local! {
     static TMP_DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
-    static STALE: Cell<c_int> = const { Cell::new(0) };
+    static STALE: Cell<i32> = const { Cell::new(0) };
 }
 
 fn init() {
@@ -79,7 +79,7 @@ fn read_file(path: &PathBuf) -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
-fn level(line: Option<&str>) -> c_int {
+fn level(line: Option<&str>) -> i32 {
     orgmode_heading_level(line.unwrap_or_default().as_bytes())
 }
 
@@ -91,11 +91,11 @@ fn heading_level() {
     assert_eq!(level(None), 0);
 }
 
-fn cycle_todo(path: Option<&str>, line: c_int) -> bool {
+fn cycle_todo(path: Option<&str>, line: i32) -> bool {
     orgmode_cycle_todo_at_line(path.map(str::as_bytes), line)
 }
 
-fn toggle_checkbox(path: Option<&str>, line: c_int) -> bool {
+fn toggle_checkbox(path: Option<&str>, line: i32) -> bool {
     orgmode_toggle_checkbox_at_line(path.map(str::as_bytes), line)
 }
 
@@ -148,15 +148,15 @@ fn tags() {
     let lookup = |name: &str| table.lookup(name).expect("a tag");
     let h1 = lookup("org_h1");
     assert_eq!(h1.property::<f64>("scale"), 1.35);
-    assert_eq!(h1.property::<c_int>("weight"), PANGO_WEIGHT_BOLD);
+    assert_eq!(h1.property::<i32>("weight"), PANGO_WEIGHT_BOLD);
     assert!(lookup("org_cancelled").property::<bool>("strikethrough"));
     assert_eq!(
         lookup("org_timestamp").property::<gtk4::pango::Underline>("underline").into_glib(),
         PANGO_UNDERLINE_SINGLE
     );
     let src = lookup("org_src_block");
-    assert_eq!(src.property::<c_int>("left-margin"), 24);
-    assert_eq!(src.property::<c_int>("right-margin"), 24);
+    assert_eq!(src.property::<i32>("left-margin"), 24);
+    assert_eq!(src.property::<i32>("right-margin"), 24);
     assert_eq!(lookup("org_tag").property::<f64>("scale"), 0.85);
     ensure_orgmode_tags(&buf);
     assert_eq!(table.size(), 42);
@@ -176,8 +176,8 @@ fn render_to(
     text: &str,
     path: Option<&str>,
     name: Option<&str>,
-    folded: Option<&std::collections::HashSet<c_int>>,
-    global: c_int,
+    folded: Option<&std::collections::HashSet<i32>>,
+    global: OrgVisibility,
 ) {
     render_orgmode_to_buffer(
         buf,
@@ -197,7 +197,7 @@ fn render() {
         return;
     }
     let buf = gtk4::TextBuffer::new(None);
-    render_to(&buf, "* TODO a\n- [ ] x", None, None, None, 0);
+    render_to(&buf, "* TODO a\n- [ ] x", None, None, None, OrgVisibility::ShowAll);
     assert_eq!(buffer_text(&buf), "▼  TODO  a\n  ☐ x\n");
     let maps = line_maps(&buf).expect("line maps");
     assert_eq!(maps.len(), 2);
@@ -210,13 +210,13 @@ fn app_buffer(app: App) -> gtk4::TextBuffer {
     app.buffer.get().unwrap()
 }
 
-fn cursor_at(app: App, line: c_int) {
+fn cursor_at(app: App, line: i32) {
     let buf = app_buffer(app);
     let it = buf.iter_at_line(line).expect("a line");
     buf.place_cursor(&it);
 }
 
-fn fold_state(app: App) -> (Option<std::collections::HashSet<c_int>>, c_int) {
+fn fold_state(app: App) -> (Option<std::collections::HashSet<i32>>, OrgVisibility) {
     org_fold_state(app)
 }
 
@@ -226,8 +226,8 @@ fn show(app: App, path: &PathBuf) {
     render_to(&app_buffer(app), &text, path.to_str(), Some("doc.org"), folded.as_ref(), global);
 }
 
-fn key(app: App, keyval: c_int, state: c_uint) -> bool {
-    orgmode_handle_viewer_key(app, keyval as c_uint, state) != 0
+fn key(app: App, keyval: i32, state: u32) -> bool {
+    orgmode_handle_viewer_key(app, keyval as u32, state)
 }
 
 fn keys() {
@@ -236,7 +236,7 @@ fn keys() {
     }
     let path = write_org("* TODO a\n- [ ] x\n* b");
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     let buffer = gtk4::TextBuffer::new(None);
     app.buffer.set(Some(&buffer));
     let file = path.to_str().unwrap().as_bytes();
@@ -270,27 +270,27 @@ fn keys() {
     let folded;
     (folded, global) = fold_state(app);
     assert!(folded.expect("a fold state").contains(&0));
-    assert_eq!(global, 0);
+    assert_eq!(global, OrgVisibility::ShowAll);
     assert!(key(app, GDK_KEY_Tab, GDK_SHIFT_MASK));
     global = fold_state(app).1;
-    assert_eq!(global, 1);
+    assert_eq!(global, OrgVisibility::Overview);
     assert!(key(app, GDK_KEY_ISO_Left_Tab, 0));
     global = fold_state(app).1;
-    assert_eq!(global, 2);
+    assert_eq!(global, OrgVisibility::Contents);
     app_buffer(app).set_text("plain");
     set_rust_data(&app_buffer(app), LINE_MAPS_KEY, std::rc::Rc::new(Vec::<OrgLineInfo>::new())); // no line known
     assert!(key(app, GDK_KEY_Tab, 0));
     global = fold_state(app).1;
-    assert_eq!(global, 0);
+    assert_eq!(global, OrgVisibility::ShowAll);
     assert!(!key(app, GDK_KEY_a, 0));
 
     // A raw preview, another file: not handled
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     assert!(!key(app, GDK_KEY_Tab, 0));
-    preview_state_set_raw(app, 0);
+    preview_state_set_raw(app, false);
     set_file(app, Some(file), Some(b"doc.md"));
     assert!(!key(app, GDK_KEY_Tab, 0));
-    assert!(orgmode_handle_click(app, 0.0, 0.0) == 0); // no text view
+    assert!(!orgmode_handle_click(app, 0.0, 0.0)); // no text view
     org_fold_free(app);
     std::fs::remove_file(&path).unwrap();
 }

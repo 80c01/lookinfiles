@@ -10,10 +10,12 @@
 
 use crate::canvas::canvas_bind::canvas_bind_release;
 use crate::canvas::canvas_doc::canvas_doc_export_path;
+use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_drag::canvas_drag_attach;
 use crate::canvas::canvas_export::canvas_export_picture;
 use crate::canvas::canvas_format_bar::CanvasFormatBar;
 use crate::canvas::canvas_geometry::canvas_align_grouped;
+use crate::canvas::canvas_geometry::AlignTo;
 use crate::canvas::canvas_item::{
     canvas_item_box, canvas_item_centered, canvas_item_clear_text_selection, canvas_item_find, canvas_item_place,
     canvas_item_select, canvas_item_set_centered, canvas_item_set_dir, canvas_items,
@@ -23,6 +25,7 @@ use crate::canvas::canvas_menu::canvas_menu_attach;
 use crate::canvas::canvas_page::*;
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rotate::canvas_rotate_new;
+use crate::canvas::canvas_table::TableEdit;
 use crate::canvas::canvas_table::{canvas_table_widget_apply, canvas_table_widget_can};
 use crate::canvas::canvas_table_bar::CanvasTableBar;
 use crate::canvas::canvas_text::{
@@ -31,12 +34,12 @@ use crate::canvas::canvas_text::{
 };
 use crate::canvas::canvas_toolbar::canvas_tool_draws;
 use crate::canvas::canvas_viewport::CanvasViewport;
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_defs::app_window;
 use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{
     adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove,
 };
@@ -47,11 +50,10 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
-const TAB_MAX_CHARS: c_int = 24;
+const TAB_MAX_CHARS: i32 = 24;
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -90,12 +92,9 @@ pub extern "C" fn canvas_view_ensure_css() {
         ".canvas-text { padding: 2px 6px 6px 6px; }",
         ".canvas-shape-label, .canvas-shape-label text { background-color: transparent;",
         " color: @fg_text; font-family: @font_ui; }",
-        "\0"
     );
     // A line or an arrow shows its handles instead (canvas_line.rs)
-    if let Ok(css) = std::ffi::CStr::from_bytes_with_nul(css.as_bytes()) {
-        theme_add_css_str(css);
-    }
+    theme_add_css_str(css);
 }
 
 /// The page while it lives, for a handler
@@ -158,7 +157,7 @@ fn current_text(p: &CanvasPage) -> Option<(CanvasItemRef, gtk::TextBuffer)> {
     let it = canvas_page_current_item(p)?;
     let buffer = {
         let i = it.borrow();
-        if i.kind != CANVAS_BLOCK_TEXT {
+        if i.kind != BlockKind::Text {
             return None;
         }
         i.buffer.clone()?
@@ -166,7 +165,7 @@ fn current_text(p: &CanvasPage) -> Option<(CanvasItemRef, gtk::TextBuffer)> {
     Some((it, buffer))
 }
 
-fn on_format_style(p: &CanvasPage, style_flag: c_uint) {
+fn on_format_style(p: &CanvasPage, style_flag: u32) {
     if let Some((it, buffer)) = current_text(p) {
         // (the pending styles kept apart: the buffer emits signals)
         let before = it.borrow().pending;
@@ -201,7 +200,7 @@ fn on_format_center(p: &CanvasPage) {
 }
 
 /// A row or column added or deleted from the table bar: undone with Ctrl+Z
-fn on_table_action(p: &CanvasPage, action: CanvasTableAction) {
+fn on_table_action(p: &CanvasPage, action: TableEdit) {
     let Some(it) = canvas_page_current_item(p) else {
         return;
     };
@@ -209,7 +208,7 @@ fn on_table_action(p: &CanvasPage, action: CanvasTableAction) {
         let i = it.borrow();
         (i.kind, i.frame_widget(), i.content_widget())
     };
-    let (CANVAS_BLOCK_TABLE, Some(frame), Some(content)) = (kind, frame, content) else {
+    let (BlockKind::Table, Some(frame), Some(content)) = (kind, frame, content) else {
         return;
     };
     if !canvas_table_widget_can(&content, action) {
@@ -219,7 +218,7 @@ fn on_table_action(p: &CanvasPage, action: CanvasTableAction) {
     // What the frame adds around the cells (border, resize corner)
     let extra = (frame.height() - content.height()).max(0);
     canvas_table_widget_apply(&content, action);
-    if action == CANVAS_TABLE_ROW_ABOVE || action == CANVAS_TABLE_ROW_BELOW || action == CANVAS_TABLE_ROW_DELETE {
+    if action == TableEdit::RowAbove || action == TableEdit::RowBelow || action == TableEdit::RowDelete {
         // The frame height is a minimum: fit it to the rows left, so a
         // deleted row leaves no gap at the bottom
         let (min_h, _, _, _) = content.measure(gtk::Orientation::Vertical, -1);
@@ -233,12 +232,12 @@ fn on_table_action(p: &CanvasPage, action: CanvasTableAction) {
 /// A style picked in the panel: for the next shapes, and the selected ones
 fn on_props_shape_style(p: &CanvasPage, style: &CanvasShapeStyle) {
     p.style.set(*style);
-    if canvas_tool_draws(p.tool.get()) != 0 {
+    if canvas_tool_draws(p.tool.get()) {
         return;
     }
     let mut changed = false;
     for it in canvas_page_selected(p) {
-        if it.borrow().kind != CANVAS_BLOCK_SHAPE {
+        if it.borrow().kind != BlockKind::Shape {
             continue;
         }
         if !changed {
@@ -254,14 +253,14 @@ fn on_props_shape_style(p: &CanvasPage, style: &CanvasShapeStyle) {
 }
 
 /// Align or distribute the selected blocks
-fn on_props_align(p: &CanvasPage, op: c_int) {
+fn on_props_align(p: &CanvasPage, op: AlignTo) {
     let sel = canvas_page_selected_movable(p);
     if sel.len() >= 2 {
         let mut rects: Vec<_> = sel.iter().map(|it| canvas_item_box(&it.borrow())).collect();
         for (r, it) in rects.iter_mut().zip(&sel) {
             r.w = it.borrow().w; // the width given, the height at least the frame's
         }
-        let groups: Vec<c_int> = sel.iter().map(|it| it.borrow().group).collect();
+        let groups: Vec<i32> = sel.iter().map(|it| it.borrow().group).collect();
         canvas_page_remember(p);
         // A group aligns as one box, its blocks kept in place in it
         canvas_align_grouped(&mut rects, &groups, op);
@@ -287,7 +286,7 @@ fn notice(app: App, text: &str) {
 
 /// An export, once the page is drawn without the selection: the page root
 /// kept alive meanwhile, nothing done if another note was opened
-fn export_now(root: &gtk::Widget, generation: c_uint, svg: bool) {
+fn export_now(root: &gtk::Widget, generation: u32, svg: bool) {
     let Some(p) = canvas_page_of(root) else {
         return;
     };
@@ -301,8 +300,8 @@ fn export_now(root: &gtk::Widget, generation: c_uint, svg: bool) {
     let export = canvas_doc_export_path(&dir, Some(&glib::home_dir()), ext);
     let name = export.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let text = match canvas_export_picture(p.surface().upcast_ref(), &export, svg) {
-        Ok(()) => tr("Canvas exported to %s").to_string_lossy().replacen("%s", &name, 1),
-        Err(error) => tr("Canvas export failed: %s").to_string_lossy().replacen("%s", error.message(), 1),
+        Ok(()) => tr("Canvas exported to %s").replacen("%s", &name, 1),
+        Err(error) => tr("Canvas export failed: %s").replacen("%s", error.message(), 1),
     };
     notice(p.app, &text);
 }
@@ -330,11 +329,6 @@ fn on_toolbar_export(p: &CanvasPage, svg: bool) {
 fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
     let nb = page.parent()?.ancestor(gtk::Notebook::static_type()).and_downcast::<gtk::Notebook>()?;
     nb.page_num(page).is_some().then_some(nb)
-}
-
-/// The preview notebook of the application
-fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast()
 }
 
 /// In the window: a tab of the workspace shown
@@ -373,7 +367,7 @@ fn set_title(p: &CanvasPage, title: Option<&str>) {
     ui.title.set_text(title);
     ui.tab_text.set_text(title);
     // As wide as the name (up to TAB_MAX_CHARS) even when tabs are crowded
-    ui.tab_text.set_width_chars((title.chars().count() as c_int).min(TAB_MAX_CHARS));
+    ui.tab_text.set_width_chars((title.chars().count() as i32).min(TAB_MAX_CHARS));
     ui.tab_label.set_tooltip_text(Some(title));
 }
 
@@ -429,7 +423,7 @@ fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
 
 /// The tab label: the icon and the canvas name; its text label
 fn tab_label_new() -> (gtk::Widget, gtk::Label) {
-    let label: gtk::Widget = icon_label(c"document-edit", Some(c"Canvas")).upcast();
+    let label: gtk::Widget = icon_label("document-edit", Some("Canvas")).upcast();
     let text = label.last_child().and_downcast::<gtk::Label>().unwrap_or_default();
     text.set_ellipsize(gtk::pango::EllipsizeMode::End);
     text.set_max_width_chars(TAB_MAX_CHARS);
@@ -518,7 +512,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
             #[weak]
             zoom,
             move |scale| {
-                zoom.set_label(&format!("{}%", (scale * 100.0 + 0.5) as c_int));
+                zoom.set_label(&format!("{}%", (scale * 100.0 + 0.5) as i32));
             }
         ))),
     );
@@ -548,7 +542,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     title.set_hexpand(true);
     bar.append(&title);
     zoom.add_css_class("flat");
-    zoom.set_tooltip_text(Some(&tr("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)").to_string_lossy()));
+    zoom.set_tooltip_text(Some(&tr("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)")));
     let a = w.clone();
     zoom.connect_clicked(move |_| {
         with(&a, |p| {
@@ -618,7 +612,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
 /// notebook when the application has no editor panel: the caller puts it in one)
 pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option<gtk::Widget> {
     adopt();
-    app_notebook(app)?;
+    app.notebook.get()?;
     let mut p = find_page(app, dir);
     if let Some(found) = p.as_ref().filter(|p| !page_shown(p)) {
         // Open in another workspace: it moves to this one
@@ -706,11 +700,13 @@ pub fn canvas_view_path_moved(app: App, old_path: &[u8], new_path: &[u8], title:
 
 /// Close the Canvas tab with the focus, else the one shown in the preview
 /// notebook (Ctrl+W)
-pub fn canvas_view_close_shown(app: App) -> Gboolean {
+pub fn canvas_view_close_shown(app: App) -> bool {
     let mut p = focused_page(app);
     if p.is_none() {
         // Else the current page of the preview notebook
-        p = app_notebook(app)
+        p = app
+            .notebook
+            .get()
             .and_then(|nb| nb.nth_page(nb.current_page()))
             .and_then(|page| canvas_page_of(&page))
             .filter(|p| p.root().is_some_and(|r| r.is_mapped()));
@@ -718,23 +714,23 @@ pub fn canvas_view_close_shown(app: App) -> Gboolean {
     match p.filter(|p| !p.closed.get()) {
         Some(p) => {
             close_page(&p);
-            1
+            true
         }
-        None => 0,
+        None => false,
     }
 }
 
 /// A zoom key of the Canvas tab with the focus
-pub fn canvas_view_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub fn canvas_view_claims_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     let p = focused_page(app);
-    (p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != c_int::MIN) as Gboolean
+    p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != i32::MIN
 }
 
 /// Canvas tabs of the preview notebook leave it with their workspace (ws NULL
 /// or one of its workspaces)
-pub fn canvas_view_workspace_hidden(app: App, ws: &VirtualLayout) {
+pub fn canvas_view_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     let w = ws;
-    let Some(nb) = app_notebook(app) else {
+    let Some(nb) = notebook.get() else {
         return;
     };
     for i in (0..nb.n_pages()).rev() {
@@ -749,12 +745,12 @@ pub fn canvas_view_workspace_hidden(app: App, ws: &VirtualLayout) {
 }
 
 /// ... and come back with it (as canvas_view_workspace_hidden())
-pub fn canvas_view_workspace_shown(app: App, ws: &VirtualLayout) {
+pub fn canvas_view_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     let w = ws;
     if w.canvas_pages.is_empty() {
         return;
     }
-    let Some(nb) = app_notebook(app) else {
+    let Some(nb) = notebook.get() else {
         return;
     };
     for root in widget_array(&w.canvas_pages) {
@@ -777,7 +773,7 @@ pub fn canvas_view_workspace_removed(app: App, ws: &VirtualLayout) {
         cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize])
     };
     if current {
-        canvas_view_workspace_hidden(app, ws);
+        canvas_view_workspace_hidden(&app.notebook, ws);
     }
     {
         let w = ws;

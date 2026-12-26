@@ -702,10 +702,14 @@ mod t {
     fn run_helper_fake(port_text: Option<&str>, reply: &str, frames: &[u8]) -> (c_int, String, String, FakeResult) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = port_text.map_or_else(|| listener.local_addr().unwrap().port().to_string(), str::to_owned);
-        let p = spawn_pipes(&[self_exe().into(), "--ssh-channel".into(), port, "9-9".into(), "a b".into(), "c\"d".into()]);
+        let p =
+            spawn_pipes(&[self_exe().into(), "--ssh-channel".into(), port, "9-9".into(), "a b".into(), "c\"d".into()]);
         let th = port_text.is_none().then(|| {
             let (r, fr) = (reply.to_owned(), frames.to_vec());
-            std::thread::Builder::new().name("fake-instance".into()).spawn(move || fake_instance_thread(listener, r, fr)).unwrap()
+            std::thread::Builder::new()
+                .name("fake-instance".into())
+                .spawn(move || fake_instance_thread(listener, r, fr))
+                .unwrap()
         });
         let (out, err) = communicate(&p, b"hello");
         let fr = th.map(|t| t.join().unwrap()).unwrap_or_default();
@@ -726,8 +730,10 @@ mod t {
     /// text (ticket stripped, command escaped), input, output, a negative
     /// exit status, an oversized frame, a refusal, a bad port
     pub fn helper_fake_instance() {
-        let frames: &[u8] = &[b'O', 0, 0, 0, 3, b'o', b'u', b't', b'R', 0, 0, 0, 3, b'e', b'r', b'r', b'X', 0, 0, 0, 4, 0xff, 0xff,
-                              0xff, 0xff];
+        let frames: &[u8] = &[
+            b'O', 0, 0, 0, 3, b'o', b'u', b't', b'R', 0, 0, 0, 3, b'e', b'r', b'r', b'X', 0, 0, 0, 4, 0xff, 0xff, 0xff,
+            0xff,
+        ];
         let ticket = write_helper_ticket("  tk \n");
         let (status, out, err, fi) = run_helper_fake(None, "OK\n", frames);
         assert_eq!(status, 255);

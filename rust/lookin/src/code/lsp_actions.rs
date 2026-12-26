@@ -6,22 +6,21 @@ use crate::code::lsp_protocol::{
 };
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib;
-use std::ffi::{c_int, CString};
 
 /// A code action of a server: its edit, its command, or both
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspCodeAction {
-    pub title: CString,
-    pub kind: Option<CString>,
+    pub title: String,
+    pub kind: Option<String>,
     pub preferred: bool,
     /// Why it cannot be applied ("" when the server gave no reason)
-    pub disabled: Option<CString>,
+    pub disabled: Option<String>,
     pub edit: Option<LspWorkspaceEdit>,
-    pub command: Option<CString>,
+    pub command: Option<String>,
     /// The JSON array of the command's arguments
-    pub arguments: Option<CString>,
+    pub arguments: Option<String>,
     /// The action as the server sent it (for codeAction/resolve)
-    pub json: CString,
+    pub json: String,
 }
 
 // --- Parameters ---
@@ -33,7 +32,7 @@ fn append_document(s: &mut Vec<u8>, path: &[u8]) {
     s.push(b'}');
 }
 
-fn append_range(s: &mut Vec<u8>, sl: c_int, sc: c_int, el: c_int, ec: c_int) {
+fn append_range(s: &mut Vec<u8>, sl: i32, sc: i32, el: i32, ec: i32) {
     s.extend(
         format!(
             "\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}",
@@ -46,14 +45,14 @@ fn append_range(s: &mut Vec<u8>, sl: c_int, sc: c_int, el: c_int, ec: c_int) {
     );
 }
 
-fn append_options(s: &mut Vec<u8>, tab_size: c_int, insert_spaces: bool) {
+fn append_options(s: &mut Vec<u8>, tab_size: i32, insert_spaces: bool) {
     let tab = if tab_size > 0 { tab_size } else { 4 };
     let spaces = if insert_spaces { "true" } else { "false" };
     s.extend(format!("\"options\":{{\"tabSize\":{tab},\"insertSpaces\":{spaces},\"trimTrailingWhitespace\":true,\"insertFinalNewline\":true}}").bytes());
 }
 
 /// The parameters of textDocument/formatting
-pub fn lsp_params_formatting(path: &[u8], tab_size: c_int, insert_spaces: bool) -> Vec<u8> {
+pub fn lsp_params_formatting(path: &[u8], tab_size: i32, insert_spaces: bool) -> Vec<u8> {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
     s.push(b',');
@@ -66,11 +65,11 @@ pub fn lsp_params_formatting(path: &[u8], tab_size: c_int, insert_spaces: bool) 
 #[allow(clippy::too_many_arguments)]
 pub fn lsp_params_range_formatting(
     path: &[u8],
-    start_line: c_int,
-    start_col: c_int,
-    end_line: c_int,
-    end_col: c_int,
-    tab_size: c_int,
+    start_line: i32,
+    start_col: i32,
+    end_line: i32,
+    end_col: i32,
+    tab_size: i32,
     insert_spaces: bool,
 ) -> Vec<u8> {
     let mut s = b"{".to_vec();
@@ -87,10 +86,10 @@ pub fn lsp_params_range_formatting(
 /// range (server columns)
 pub fn lsp_params_code_action(
     path: &[u8],
-    start_line: c_int,
-    start_col: c_int,
-    end_line: c_int,
-    end_col: c_int,
+    start_line: i32,
+    start_col: i32,
+    end_line: i32,
+    end_col: i32,
     diagnostics: &[LspDiagnostic],
 ) -> Vec<u8> {
     let mut s = b"{".to_vec();
@@ -104,7 +103,7 @@ pub fn lsp_params_code_action(
         }
         s.push(b'{');
         append_range(&mut s, d.line, d.column, d.end_line, d.end_column);
-        s.extend(format!(",\"severity\":{},\"message\":", d.severity).bytes());
+        s.extend(format!(",\"severity\":{},\"message\":", d.severity as i32).bytes());
         lsp_protocol::json_string(&mut s, d.message.as_bytes());
         if let Some(source) = &d.source {
             s.extend_from_slice(b",\"source\":");
@@ -133,7 +132,7 @@ pub fn lsp_params_execute_command(command: &[u8], arguments: Option<&[u8]>) -> V
 
 type J<'a> = Option<&'a JsonValue>;
 
-fn is_type(v: J, ty: c_int) -> bool {
+fn is_type(v: J, ty: i32) -> bool {
     v.is_some_and(|v| v.kind() == ty)
 }
 
@@ -142,9 +141,9 @@ fn get<'a>(obj: J<'a>, key: &[u8]) -> J<'a> {
 }
 
 /// The string member key of obj (up to a NUL), or None
-fn dup_string(obj: J, key: &[u8]) -> Option<CString> {
+fn dup_string(obj: J, key: &[u8]) -> Option<String> {
     match get(obj, key) {
-        Some(v) if v.kind() == jv::STRING => v.string().map(|s| glib::cstring(&s)),
+        Some(v) if v.kind() == jv::STRING => v.string().map(|s| glib::lossy(&s)),
         _ => None,
     }
 }
@@ -153,7 +152,7 @@ fn is_true(v: J) -> bool {
     is_type(v, jv::KEYWORD) && v.and_then(JsonValue::string).as_deref() == Some(b"true")
 }
 
-fn read_position(pos: J) -> Option<(c_int, c_int)> {
+fn read_position(pos: J) -> Option<(i32, i32)> {
     let (l, c) = (get(pos, b"line")?, get(pos, b"character")?);
     if l.kind() != jv::NUMBER || c.kind() != jv::NUMBER {
         return None;
@@ -183,7 +182,7 @@ fn read_command(a: &mut LspCodeAction, cmd: J) {
     let Some(name) = dup_string(cmd, b"command") else { return };
     a.command = Some(name);
     let args = get(cmd, b"arguments").filter(|v| v.kind() == jv::ARRAY);
-    a.arguments = args.map(|v| glib::cstring(&v.to_json()));
+    a.arguments = args.map(|v| glib::lossy(&v.to_json()));
 }
 
 /// A code action (or a bare Command), None without a title
@@ -191,7 +190,7 @@ pub fn lsp_parse_code_action(item: Option<&JsonValue>) -> Option<LspCodeAction> 
     let obj = item.filter(|i| i.kind() == jv::OBJECT)?;
     let item = Some(obj);
     let title = dup_string(item, b"title")?;
-    let mut a = LspCodeAction { title, json: glib::cstring(&obj.to_json()), ..LspCodeAction::default() };
+    let mut a = LspCodeAction { title, json: glib::lossy(&obj.to_json()), ..LspCodeAction::default() };
     let command = get(item, b"command");
     if is_type(command, jv::STRING) {
         // A bare Command

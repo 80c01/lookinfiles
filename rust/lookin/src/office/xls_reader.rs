@@ -10,7 +10,6 @@ use crate::office::ole_reader::OleReader;
 use crate::office::spreadsheet::{spreadsheet_format_number, too_many_cells, Sheet, SheetRequest, Workbook};
 use ::gio::IOErrorEnum;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 const BOOK_MAX_STREAM: usize = 64 * 1024 * 1024;
 const MAX_STRINGS: u32 = 2_000_000;
@@ -52,7 +51,7 @@ fn f64_at(p: &[u8], i: usize) -> f64 {
 struct Book<'a> {
     data: &'a [u8],
     biff8: bool,
-    codepage: c_int,
+    codepage: i32,
     date1904: bool,
     strings: Vec<Vec<u8>>,          // SST
     formats: HashMap<u16, Vec<u8>>, // ifmt -> format code
@@ -85,9 +84,9 @@ fn decode_8bit(b: &Book, s: &[u8]) -> Vec<u8> {
         } else {
             format!("CP{}", b.codepage)
         };
-        let name = glib::cstring(name.as_bytes());
-        let conv = |from: &std::ffi::CStr| glib::convert(s, c"UTF-8", from);
-        out = conv(&name).or_else(|| conv(c"WINDOWS-1252"));
+        let name = name.to_string();
+        let conv = |from: &str| glib::convert(s, "UTF-8", from);
+        out = conv(&name).or_else(|| conv("WINDOWS-1252"));
     }
     // As C reads it, up to a NUL
     let out = glib::until_nul(out.as_deref().unwrap_or(s)).to_vec();
@@ -350,7 +349,7 @@ fn is_date_format(ifmt: u16, code: Option<&[u8]>) -> bool {
     false
 }
 
-/// Formats whose sections are only quoted text ("TRUE";"TRUE";"FALSE", the
+/// Formats whose sections are only quoted text ("true";"true";"false", the
 /// booleans of LibreOffice): the text of the section for v, else None
 fn literal_section(code: Option<&[u8]>, v: f64) -> Option<Vec<u8>> {
     let code = glib::until_nul(code?);
@@ -397,7 +396,7 @@ fn number_text(b: &Book, ixfe: u16, mut v: f64) -> Vec<u8> {
     if !v.is_finite() {
         return b"#NUM!".to_vec();
     }
-    glib::until_nul(&spreadsheet_format_number(v, ifmt as c_uint, code)).to_vec()
+    glib::until_nul(&spreadsheet_format_number(v, ifmt as u32, code)).to_vec()
 }
 
 fn error_text(code: u8) -> &'static [u8] {
@@ -576,7 +575,7 @@ pub fn xls_reader_read(ole: &mut OleReader, request: &SheetRequest) -> Result<Wo
             }
             REC_CODEPAGE => {
                 if len >= 2 {
-                    b.codepage = u16_at(d, 0) as c_int;
+                    b.codepage = u16_at(d, 0) as i32;
                 }
             }
             REC_DATEMODE => {

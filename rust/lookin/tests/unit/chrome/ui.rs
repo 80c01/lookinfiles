@@ -18,9 +18,8 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, Entry, Label, Orientation, Paned, Widget, Window};
 use lookin::chrome::ui::*;
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::widgets::dialog::{self, window_overlay_new};
 use lookin::workspace::session_store::session_default_path;
@@ -94,13 +93,13 @@ fn setup() -> App {
     app.term_scroll.set(Some(terminal.upcast_ref()));
     PANELS.set([Some(viewer), Some(terminal)]);
     let paned = Paned::builder().start_child(&left).position(200).build();
-    app.main_paned.set(Some(paned.upcast_ref()));
+    app.main_paned.set(Some(&paned));
     let win = window(window_overlay_new(Some(paned.upcast_ref())));
     win.set_default_size(800, 500);
     app.window.set(Some(&win));
     WIN.set(Some(win));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_changed));
     REBUILT.set(0);
     CHANGED.set(0);
     app
@@ -117,7 +116,7 @@ fn teardown() {
 }
 
 fn key(app: App, keyval: i32, state: u32) -> bool {
-    on_window_key_press(app, keyval as u32, state) != 0
+    on_window_key_press(app, keyval as u32, state)
 }
 
 fn layout() {
@@ -126,8 +125,8 @@ fn layout() {
     }
     let app = setup();
     layout_build(app, Orientation::Horizontal);
-    let rp: Paned = app.right_paned.get().and_downcast().unwrap();
-    assert!(app.main_paned.get().and_downcast::<Paned>().unwrap().end_child().as_ref() == Some(rp.upcast_ref()));
+    let rp: Paned = app.right_paned.get().unwrap();
+    assert!(app.main_paned.get().unwrap().end_child().as_ref() == Some(rp.upcast_ref()));
     assert!(rp.start_child() == app.viewer_box.get());
     assert!(rp.end_child() == app.term_scroll.get());
     assert!(!rp.resizes_start_child());
@@ -158,7 +157,7 @@ fn layout() {
     assert!(!key(app, gdk::GDK_KEY_l, gdk::GDK_CONTROL_MASK));
     assert_eq!(CHANGED.get(), 2);
     // The idle restoring the shares: once
-    assert!(layout_position_idle(app) == 0);
+    assert!(!layout_position_idle(app));
     assert_eq!(REBUILT.get(), 5);
     teardown();
 }
@@ -177,13 +176,13 @@ fn focus_case() {
     app.tree_view.get().unwrap().grab_focus();
     focus_next_panel(app);
     spin(30);
-    assert!(focus_of() == app.text_view.get());
+    assert!(focus_of() == app.text_view.widget());
     focus_next_panel(app); // two panels: back to the explorer
     spin(30);
     assert!(focus_in(&win(), app.tree_view.get().unwrap()));
     focus_prev_panel(app);
     spin(30);
-    assert!(focus_of() == app.text_view.get());
+    assert!(focus_of() == app.text_view.widget());
     // Alt+Left / Alt+Right: the same cycle
     assert!(key(app, gdk::GDK_KEY_Left, gdk::GDK_ALT_MASK));
     spin(30);
@@ -192,10 +191,10 @@ fn focus_case() {
     app.left_vbox.get().unwrap().set_visible(false);
     focus_adjacent_panel(1, app);
     spin(30);
-    assert!(focus_of() == app.text_view.get());
+    assert!(focus_of() == app.text_view.widget());
     focus_adjacent_panel(-1, app);
     spin(30);
-    assert!(focus_of() == app.text_view.get());
+    assert!(focus_of() == app.text_view.widget());
     // Nothing to close
     close_shown_tab(app);
     assert_eq!(notebook(app).n_pages(), 1);
@@ -208,11 +207,11 @@ fn quit() {
     }
     let app = setup();
     layout_build(app, Orientation::Horizontal);
-    let session = session_default_path().into_string().unwrap();
+    let session = String::from_utf8(session_default_path()).unwrap();
     let session = Path::new(&session);
     let _ = std::fs::remove_file(session);
     // No unsaved change: confirmed, the session saved
-    assert!(ui_confirm_quit(app) != 0);
+    assert!(ui_confirm_quit(app));
     assert!(session.exists());
     // Ctrl+Q: taken; a loop that does not run is left alone
     let main_loop = glib::MainLoop::new(None, false);
@@ -266,17 +265,17 @@ fn unsaved() {
 
     // Saved: no question
     buffer.set_modified(false);
-    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (true, 0));
+    assert_eq!(cancelling(app, || ui_confirm_quit(app)), (true, 0));
     // Modified, in the workspace shown: Cancel keeps the application and the workspace
     buffer.set_modified(true);
-    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (false, 1));
+    assert_eq!(cancelling(app, || ui_confirm_quit(app)), (false, 1));
     assert_eq!(cancelling(app, || workspace_remove(app, 0)).1, 1);
     assert_eq!(app.num_workspaces.get(), 2);
     // The same in a workspace not shown
     app.editors.borrow_mut().clear();
     app.workspaces[1].editors.borrow_mut().push(tab.clone());
     assert_eq!(app.workspace_tabs(1).len(), 1);
-    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (false, 1));
+    assert_eq!(cancelling(app, || ui_confirm_quit(app)), (false, 1));
     assert_eq!(cancelling(app, || workspace_remove(app, 1)).1, 1);
     assert_eq!(app.num_workspaces.get(), 2);
 

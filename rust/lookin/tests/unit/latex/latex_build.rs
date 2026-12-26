@@ -1,8 +1,8 @@
 //! latex_build: a saved .tex file asks for a compilation
-//! (APP_EVENT_LATEX_SAVED with latex_saved_path) only when compiling on
+//! (AppEvent::LatexSaved with latex_saved_path) only when compiling on
 //! save is on, not for other files; a built PDF shown in the preview as a
 //! selected file (raw off, zoom 1, from the editor, the status updated) or
-//! reloaded when it is shown already (APP_EVENT_PREVIEW_STALE); a selected
+//! reloaded when it is shown already (AppEvent::PreviewStale); a selected
 //! tab's PDF found in a worker (the main document of a chapter) and shown,
 //! not when it was not built, when another tab was selected meanwhile, when
 //! shown already, when freed meanwhile, when another tab's search came at
@@ -20,9 +20,8 @@ use glib::subclass::signal::SignalId;
 use gtk4::gio::Cancellable;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, Window};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, Tab};
 use lookin::explorer::fs_watch::watch_file;
 use lookin::latex::latex_build::*;
@@ -126,10 +125,10 @@ fn setup() -> App {
     write_file("notes.txt", "x");
     let app = app_new();
     APP.set(Some(app));
-    app.settings_update(|s| s.latex_on_save = 1);
-    app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_saved));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app.settings_update(|s| s.latex_on_save = true);
+    app_events_subscribe(app, AppEvent::LatexSaved, Some(on_saved));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     if TABS.with_borrow(Vec::is_empty) {
         TABS.set(vec![tab_new(None, None), tab_new(None, None)]);
     }
@@ -172,7 +171,7 @@ fn saved() {
     check_calls("");
     let upper = in_dir("A.TEX");
     latex_build_saved(app, upper.to_str().map(str::as_bytes)); // the suffix is .tex, lower case
-    app.settings_update(|s| s.latex_on_save = 0);
+    app.settings_update(|s| s.latex_on_save = false);
     latex_build_saved(app, Some(&tab_path(0)));
     check_calls("");
     assert!(crate::support::text(&app.latex_saved_path).as_deref().unwrap().ends_with("intro.tex"));
@@ -187,16 +186,16 @@ fn show_built() {
     write_file("main.pdf", "%PDF");
     let pdf_path = in_dir("main.pdf");
     let pdf = pdf_path.to_str().unwrap().as_bytes();
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     preview_state_set_zoom(app, 3.0);
     app.file_dirty.set(true);
     latex_build_show_built(app, pdf);
     check_calls("[load main.pdf main.pdf][status]");
     assert_eq!(path(app).as_deref(), Some(pdf));
     assert_eq!(name(app).as_deref(), Some(&b"main.pdf"[..]));
-    assert!(preview_state_raw(app) == 0);
+    assert!(!preview_state_raw(app));
     assert!(preview_state_zoom(app) == 1.0);
-    assert!(preview_state_from_editor(app) != 0);
+    assert!(preview_state_from_editor(app));
     assert!(!app.file_dirty.get());
     // Shown already: reloaded where it is
     preview_state_set_zoom(app, 2.0);

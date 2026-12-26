@@ -3,7 +3,6 @@
 
 use crate::support::{tmp_dir, Suite};
 use lookin::git::git_stats::*;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "git_stats",
@@ -15,7 +14,7 @@ pub const SUITE: Suite = Suite {
 /// 2026-11-16 was a Monday
 const MON_2026_11_16_UTC: i64 = 1794787200;
 
-fn add_one(s: &mut GitStats, time: i64, offset: c_int, who: &str) {
+fn add_one(s: &mut GitStats, time: i64, offset: i32, who: &str) {
     git_stats_add(s, time, offset, who.as_bytes());
 }
 
@@ -31,7 +30,7 @@ fn days() {
 }
 
 /// Month i of the statistics
-fn month(s: &GitStats, i: usize) -> c_uint {
+fn month(s: &GitStats, i: usize) -> u32 {
     s.months[i]
 }
 
@@ -68,7 +67,7 @@ fn add() {
         // Bob first: more commits
         assert_eq!(st.authors.len(), 2);
         let bob = &st.authors[0];
-        assert_eq!(bob.name.to_str(), Ok("Bob"));
+        assert_eq!(bob.name, "Bob");
         assert_eq!(bob.commits, 3);
         let ada = &st.authors[1];
         assert_eq!(ada.commits, 2);
@@ -116,7 +115,7 @@ fn read() {
         assert_eq!(s.commits, 3);
         assert_eq!(s.punch[0][1], 1);
         assert_eq!(s.punch[0][3], 1);
-        assert_eq!(s.authors[0].name.to_str(), Ok("Ada"));
+        assert_eq!(s.authors[0].name, "Ada");
         let cancel = gtk4::gio::Cancellable::new();
         gtk4::prelude::CancellableExt::cancel(&cancel);
         assert!(read_stats(&dir, Some(&cancel)).is_none());

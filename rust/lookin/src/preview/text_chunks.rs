@@ -14,7 +14,6 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::io::{Read, Seek, SeekFrom};
 use std::rc::Rc;
 
@@ -29,7 +28,7 @@ struct TextChunks {
     size: i64,
     /// Bytes shown so far
     loaded: i64,
-    first_line: c_int,
+    first_line: i32,
     line_numbers: bool,
     /// A chunk being read
     loading: Option<gio::Cancellable>,
@@ -125,7 +124,7 @@ fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
     let mut len = text.len();
     // The file's final line break ends its last line (no empty line after)
     if at_end {
-        len -= text_encoding::final_break(&text).to_bytes().len();
+        len -= text_encoding::final_break(&text).len();
     }
     buffer.insert(&mut buffer.end_iter(), &String::from_utf8_lossy(&text[..len]));
     let (offset, size, loaded, first_line, line_numbers, file) = {
@@ -180,7 +179,7 @@ fn load_next(app: App) {
 
 /// Watch the preview's scrolling (once, at startup)
 pub fn text_chunks_attach(app: App) {
-    let Some(view) = app.text_view.get().and_downcast::<gtk4::TextView>() else { return };
+    let Some(view) = app.text_view.get() else { return };
     if let Some(vadj) = view.vadjustment() {
         // Near the end of what is shown: load more
         vadj.connect_value_changed(move |adj| {
@@ -197,7 +196,7 @@ pub fn text_chunks_attach(app: App) {
 
 /// The preview shows path up to byte offset (of size bytes): load the rest
 /// on scroll
-pub fn text_chunks_start(app: App, path: &[u8], offset: i64, size: i64, first_line: c_int, line_numbers: bool) {
+pub fn text_chunks_start(app: App, path: &[u8], offset: i64, size: i64, first_line: i32, line_numbers: bool) {
     text_chunks_stop(app);
     let cell = chunks_of(app);
     let mut c = cell.borrow_mut();

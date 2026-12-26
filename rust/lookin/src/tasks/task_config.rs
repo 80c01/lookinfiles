@@ -3,16 +3,16 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use crate::tasks::task_def::TaskDef;
-use std::ffi::{c_int, CString};
 
 /// Ok(the pattern has the groups file and line), Err(why it is no regular
 /// expression); g_regex_new() itself, as the pattern may be any bytes
-fn regex_groups(pattern: &[u8]) -> Result<bool, Vec<u8>> {
+fn regex_groups(pattern: &[u8]) -> Result<bool, gtk4::glib::Error> {
     let re = glib::Regex::compile(pattern, 0)?;
-    Ok(re.string_number(c"file") >= 0 && re.string_number(c"line") >= 0)
+    Ok(re.string_number("file") >= 0 && re.string_number("line") >= 0)
 }
 
 enum Value {
@@ -27,14 +27,14 @@ enum Value {
 struct Parser<'a> {
     t: &'a [u8],
     p: usize,
-    line: c_int,
+    line: i32,
     /// The first error: its line and what is wrong
-    error: Option<(c_int, CString)>,
+    error: Option<(i32, String)>,
 }
 
 /// A printf of C with string arguments
-fn format(fmt: &CString, args: &[&[u8]]) -> CString {
-    cstring(&glib::printf_strs(fmt, args))
+fn format(fmt: &str, args: &[&[u8]]) -> String {
+    crate::glib::lossy(&glib::printf_strs(fmt, args))
 }
 
 /// g_string_append_unichar() of a code point below 0x10000
@@ -62,7 +62,7 @@ impl Parser<'_> {
     }
 
     /// Record the first error (message translated by the caller)
-    fn fail(&mut self, message: CString) -> bool {
+    fn fail(&mut self, message: String) -> bool {
         if self.error.is_none() {
             self.error = Some((self.line, message));
         }
@@ -249,7 +249,7 @@ impl Parser<'_> {
 #[derive(Default)]
 struct TaskTable {
     /// Of its [[task]]
-    line: c_int,
+    line: i32,
     name: Option<Vec<u8>>,
     command: Option<Vec<u8>>,
     args: Option<Vec<Vec<u8>>>,
@@ -318,7 +318,12 @@ fn check_table(ps: &mut Parser, t: &TaskTable) -> bool {
     if let Some(m) = &t.matcher {
         let groups = match regex_groups(m) {
             Ok(groups) => groups,
-            Err(why) => return ps.fail(format(&tr("the matcher is not a valid regular expression: %s"), &[&why])),
+            Err(why) => {
+                return ps.fail(format(
+                    &tr("the matcher is not a valid regular expression: %s"),
+                    &[why.message().as_bytes()],
+                ))
+            }
         };
         if !groups {
             return ps.fail(tr("the matcher needs the groups (?<file>...) and (?<line>...)"));
@@ -342,15 +347,15 @@ fn table_task(t: &TaskTable, dir: &[u8]) -> TaskDef {
     };
     let mut d = TaskDef::new(t.name.as_deref().unwrap_or_default(), &argv, &cwd);
     if let Some(cmd) = &t.command {
-        d.detail = Some(cstring(cmd));
+        d.detail = Some(cmd.to_vec());
         d.shell = true;
     } else {
-        d.detail = Some(cstring(&t.args.as_deref().unwrap_or_default().join(&b' ')));
+        d.detail = Some(t.args.as_deref().unwrap_or_default().join(&b' '));
     }
     if let Some(env) = &t.env {
-        d.env = env.iter().map(|e| cstring(e)).collect();
+        d.env = env.iter().map(|e| e.to_vec()).collect();
     }
-    d.matcher = t.matcher.as_deref().map(cstring);
+    d.matcher = t.matcher.as_deref().map(<[u8]>::to_vec);
     d
 }
 
@@ -417,7 +422,7 @@ fn parse(ps: &mut Parser) -> Option<Vec<TaskTable>> {
 
 /// The tasks of the text of a tasks.toml of the folder dir, the default one
 /// first; Err: "line <n>: <what is wrong>" (translated)
-pub fn task_config_parse(text: &[u8], dir: &[u8]) -> Result<Vec<TaskDef>, Vec<u8>> {
+pub fn task_config_parse(text: &[u8], dir: &[u8]) -> Result<Vec<TaskDef>, ParseError> {
     // the text as a C string: what follows a NUL is not read
     let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
     let mut ps = Parser { t: text, p: 0, line: 1, error: None };
@@ -425,7 +430,9 @@ pub fn task_config_parse(text: &[u8], dir: &[u8]) -> Result<Vec<TaskDef>, Vec<u8
     let Some(tables) = tables else {
         let (line, message) = ps.error.unwrap_or_default();
         // TRANSLATORS: %1$d is a line of .lookinfiles/tasks.toml, %2$s what is wrong there
-        return Err(glib::printf(&tr("line %1$d: %2$s"), &[glib::Arg::D(line), glib::Arg::S(message.to_bytes())]));
+        return Err(
+            glib::printf(&tr("line %1$d: %2$s"), &[glib::Arg::D(line), glib::Arg::S(message.as_bytes())]).into()
+        );
     };
     let first_default = tables.iter().position(|t| t.is_default);
     let mut tasks: Vec<TaskDef> = first_default.map(|i| table_task(&tables[i], dir)).into_iter().collect();

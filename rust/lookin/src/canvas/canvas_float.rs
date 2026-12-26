@@ -14,11 +14,10 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
-const BAR_GAP: c_int = 6; // between the bar and the block
-const EDGE: c_int = 8; // the bar keeps this far from the overlay sides
+const BAR_GAP: i32 = 6; // between the bar and the block
+const EDGE: i32 = 8; // the bar keeps this far from the overlay sides
 
 struct State {
     bx: gtk::Widget,
@@ -39,11 +38,11 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".canvas-float-bar { background-color: @bg_raised; border: 1px solid @border; border-radius: 8px; padding: 3px 4px; box-shadow: 0 2px 8px @shadow; }.canvas-fmt { min-width: 26px; min-height: 26px; padding: 2px; border-radius: 6px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-fmt:hover { background-color: @bg_hover; }.canvas-fmt:checked { background-color: @accent; color: @accent_text; }.canvas-fmt:disabled { opacity: 0.4; }.canvas-fmt-sep { margin: 4px 3px; }",
+        ".canvas-float-bar { background-color: @bg_raised; border: 1px solid @border; border-radius: 8px; padding: 3px 4px; box-shadow: 0 2px 8px @shadow; }.canvas-fmt { min-width: 26px; min-height: 26px; padding: 2px; border-radius: 6px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-fmt:hover { background-color: @bg_hover; }.canvas-fmt:checked { background-color: @accent; color: @accent_text; }.canvas-fmt:disabled { opacity: 0.4; }.canvas-fmt-sep { margin: 4px 3px; }",
     );
 }
 
-fn clamp(x: c_int, lo: c_int, hi: c_int) -> c_int {
+fn clamp(x: i32, lo: i32, hi: i32) -> i32 {
     if x > hi {
         hi
     } else if x < lo {
@@ -58,10 +57,10 @@ fn clamp(x: c_int, lo: c_int, hi: c_int) -> c_int {
 fn find_obstacle(
     bx: &gtk::Widget,
     overlay: &gtk::Widget,
-    x: c_int,
-    y: c_int,
-    bw: c_int,
-    bh: c_int,
+    x: i32,
+    y: i32,
+    bw: i32,
+    bh: i32,
 ) -> Option<gtk::graphene::Rect> {
     let bar = gtk::graphene::Rect::new(x as f32, y as f32, bw as f32, bh as f32);
     let child = overlay.downcast_ref::<gtk::Overlay>().and_then(|o| o.child());
@@ -82,15 +81,7 @@ fn find_obstacle(
 
 /// Clear of the other overlays at height y: moved right of them, or (when
 /// down is set) below them. false when there is no room.
-fn clear_spot(
-    bx: &gtk::Widget,
-    overlay: &gtk::Widget,
-    x: &mut c_int,
-    y: &mut c_int,
-    bw: c_int,
-    bh: c_int,
-    down: bool,
-) -> bool {
+fn clear_spot(bx: &gtk::Widget, overlay: &gtk::Widget, x: &mut i32, y: &mut i32, bw: i32, bh: i32, down: bool) -> bool {
     let ow = overlay.width();
     let oh = overlay.height();
     for _ in 0..6 {
@@ -100,11 +91,11 @@ fn clear_spot(
         let Some(hit) = find_obstacle(bx, overlay, *x, *y, bw, bh) else {
             return true;
         };
-        let right = (hit.x() + hit.width()) as c_int + BAR_GAP;
+        let right = (hit.x() + hit.width()) as i32 + BAR_GAP;
         if right + bw <= ow - EDGE {
             *x = right;
         } else if down {
-            *y = (hit.y() + hit.height()) as c_int + BAR_GAP;
+            *y = (hit.y() + hit.height()) as i32 + BAR_GAP;
         } else {
             return false;
         }
@@ -126,19 +117,19 @@ fn place(st: &State) {
     };
     let (top_x, top_y) = (target.x(), target.y());
     let bottom_y = target.y() + target.height();
-    let bw = bar.width().ceil() as c_int;
-    let bh = bar.height().ceil() as c_int;
+    let bw = bar.width().ceil() as i32;
+    let bh = bar.height().ceil() as i32;
     let ow = overlay.width();
     let oh = overlay.height();
-    let x0 = clamp(top_x as c_int, EDGE, (ow - bw - EDGE).max(EDGE));
+    let x0 = clamp(top_x as i32, EDGE, (ow - bw - EDGE).max(EDGE));
     let mut x = x0;
-    let mut y = top_y as c_int - bh - BAR_GAP;
+    let mut y = top_y as i32 - bh - BAR_GAP;
     if !clear_spot(bx, &overlay, &mut x, &mut y, bw, bh, false) {
         x = x0;
-        y = (bottom_y as c_int + BAR_GAP).max(EDGE);
+        y = (bottom_y as i32 + BAR_GAP).max(EDGE);
         if !clear_spot(bx, &overlay, &mut x, &mut y, bw, bh, true) {
             x = x0; // no free spot: below the block, inside the overlay
-            y = clamp(bottom_y as c_int + BAR_GAP, EDGE, (oh - bh - EDGE).max(EDGE));
+            y = clamp(bottom_y as i32 + BAR_GAP, EDGE, (oh - bh - EDGE).max(EDGE));
         }
     }
     if bx.margin_start() != x {
@@ -208,7 +199,7 @@ impl CanvasFloat {
 /// tip: an N_() string, translated here
 pub fn canvas_float_button(
     child: &impl IsA<gtk::Widget>,
-    tip: &CStr,
+    tip: &str,
     on_clicked: impl Fn(&gtk::Button) + 'static,
 ) -> gtk::Button {
     adopt();
@@ -217,7 +208,7 @@ pub fn canvas_float_button(
     b.add_css_class("canvas-fmt");
     b.set_focus_on_click(false);
     b.set_focusable(false);
-    b.set_tooltip_text(Some(&tr(&tip.to_string_lossy()).to_string_lossy()));
+    b.set_tooltip_text(Some(&tr(tip)));
     b.connect_clicked(move |b| on_clicked(b));
     b
 }

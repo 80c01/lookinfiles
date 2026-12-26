@@ -94,11 +94,11 @@ fn find_tooltip(w: &Widget, tip: &str) -> Widget {
 }
 
 fn is_open(app: App) -> bool {
-    sysmon_tab_is_open(app) != 0
+    sysmon_tab_is_open(app)
 }
 
 fn close_shown(app: App) -> bool {
-    sysmon_tab_close_shown(app) != 0
+    sysmon_tab_close_shown(app)
 }
 
 fn show(app: App) {

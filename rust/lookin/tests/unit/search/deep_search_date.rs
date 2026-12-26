@@ -12,7 +12,6 @@ use crate::support::{setenv, Suite};
 use gtk4::glib;
 use gtk4::prelude::*;
 use lookin::search::deep_search_date::deep_search_calendar_button;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_date",
@@ -66,7 +65,7 @@ fn cal_date(cal: &gtk4::Calendar) -> String {
     cal.date().format("%Y-%m-%d").unwrap().into()
 }
 
-fn pick(cal: &gtk4::Calendar, y: c_int, m: c_int, d: c_int) {
+fn pick(cal: &gtk4::Calendar, y: i32, m: i32, d: i32) {
     cal.select_day(&glib::DateTime::from_local(y, m, d, 0, 0, 0.0).unwrap());
 }
 

@@ -12,20 +12,18 @@ use crate::editor::editor_modes_private::{
 };
 pub use crate::gdk::to_lower as lower;
 use crate::gdk::to_unicode;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
 
-pub const ISEARCH_TAG: &CStr = c"emacs_isearch";
-pub const ISEARCH_LAZY_TAG: &CStr = c"emacs_isearch_lazy";
+pub const ISEARCH_TAG: &str = "emacs_isearch";
+pub const ISEARCH_LAZY_TAG: &str = "emacs_isearch_lazy";
 
-pub fn key(k: c_int) -> c_uint {
-    k as c_uint
+pub fn key(k: i32) -> u32 {
+    k as u32
 }
 
-pub fn is_modifier(keyval: c_uint) -> bool {
+pub fn is_modifier(keyval: u32) -> bool {
     (keyval >= key(gdk::GDK_KEY_Shift_L) && keyval <= key(gdk::GDK_KEY_Hyper_R))
         || keyval == key(gdk::GDK_KEY_ISO_Level3_Shift)
 }
@@ -64,17 +62,17 @@ pub enum Command {
 
 const MARKS_MAX: usize = 16;
 
-pub const RECTANGLE_TAG: &CStr = c"emacs_rectangle";
-pub const COLUMN_MAX: c_int = 10_000;
+pub const RECTANGLE_TAG: &str = "emacs_rectangle";
+pub const COLUMN_MAX: i32 = 10_000;
 
 /// The columns of rectangle-mark-mode (editor_emacs_rect_mode), of point and
 /// of the mark: they may be past the end of the line
 #[derive(Default, Clone, Copy)]
 pub struct Rectangle {
-    pub column: c_int,
-    pub mark_column: c_int,
+    pub column: i32,
+    pub mark_column: i32,
     /// The line and column C-x C-x left point at, and how it went there
-    pub corner: Option<(c_int, c_int)>,
+    pub corner: Option<(i32, i32)>,
     pub sideways: bool,
 }
 
@@ -82,19 +80,19 @@ pub struct Rectangle {
 pub type EmacsAnswer = std::rc::Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)>;
 
 /// What the character read is for: the tab, it, the argument
-pub type ReadFn = fn(&Tab, char, c_int);
+pub type ReadFn = fn(&Tab, char, i32);
 
 /// The argument being typed: C-u C-u, C-u 12, C-u - 3
 #[derive(Default, Clone, Copy)]
 struct Argument {
     times: u32, // C-u pressed
-    digits: Option<c_int>,
+    digits: Option<i32>,
     minus: bool,
     keys: usize,   // pressed for it
     goes_on: bool, // the last key was one of it
 }
 
-const ARGUMENT_MAX: c_int = 1_000_000;
+const ARGUMENT_MAX: i32 = 1_000_000;
 
 /// The mark and the commands of a tab
 #[derive(Default)]
@@ -106,7 +104,7 @@ struct Past {
     arg: Argument,
     rectangle: Option<(Rectangle, gtk4::glib::SignalHandlerId)>, // C-x SPC
     moving: bool,                                                // a key of the mode runs
-    reading: Option<(c_int, ReadFn, Command)>, // the command waiting for a character, its argument, the one before it
+    reading: Option<(i32, ReadFn, Command)>, // the command waiting for a character, its argument, the one before it
 }
 
 fn past<R>(tab: &Tab, f: impl FnOnce(&mut Past) -> R) -> R {
@@ -136,7 +134,7 @@ pub fn rectangle_end(tab: &Tab) {
     let Some((_, watch)) = past(tab, |p| p.rectangle.take()) else { return };
     let Some(b) = tab_buffer(tab) else { return };
     b.disconnect(watch);
-    if let Some(tag) = b.tag_table().lookup(RECTANGLE_TAG.to_str().unwrap_or_default()) {
+    if let Some(tag) = b.tag_table().lookup(RECTANGLE_TAG) {
         b.remove_tag(&tag, &b.start_iter(), &b.end_iter());
     }
 }
@@ -152,7 +150,7 @@ pub fn rectangle_set_moving(tab: &Tab, moving: bool) {
 
 /// The mark the selection goes from (None: not active, or a rectangle)
 pub fn selection_mark(tab: &Tab) -> Option<gtk4::TextMark> {
-    get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE)).filter(|_| rectangle(tab).is_none())
+    get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active)).filter(|_| rectangle(tab).is_none())
 }
 
 /// The command could do nothing (the end of the text, no match): a keyboard
@@ -199,7 +197,7 @@ pub fn set_command(tab: &Tab, command: Command) {
 }
 
 /// The numeric argument of the running command (None: there is none)
-pub fn argument(tab: &Tab) -> Option<c_int> {
+pub fn argument(tab: &Tab) -> Option<i32> {
     let a = past(tab, |p| p.arg);
     if a.times == 0 {
         return None;
@@ -246,7 +244,7 @@ pub fn argument_key(tab: &Tab, c: Option<char>) -> bool {
             _ if a.times == 0 => return false,
             Some('-') if a.digits.is_none() && !a.minus => a.minus = true,
             Some(c) if c.is_ascii_digit() => {
-                let n = a.digits.unwrap_or(0).saturating_mul(10).saturating_add(c as c_int - '0' as c_int);
+                let n = a.digits.unwrap_or(0).saturating_mul(10).saturating_add(c as i32 - '0' as i32);
                 a.digits = Some(n.min(ARGUMENT_MAX));
             }
             _ => return false,
@@ -281,7 +279,7 @@ pub fn argument_end(tab: &Tab) {
 }
 
 /// The next character typed is for f (M-z, quoted-insert)
-pub fn read_char(tab: &Tab, prompt: &str, n: c_int, f: ReadFn) {
+pub fn read_char(tab: &Tab, prompt: &str, n: i32, f: ReadFn) {
     past(tab, |p| p.reading = Some((n, f, p.last)));
     set(tab, |s| s.emacs_prefix = EMACS_PREFIX_READ);
     emacs_echo(tab, prompt);
@@ -298,8 +296,8 @@ pub fn char_read(tab: &Tab, c: Option<char>) {
 }
 
 /// The character a key types
-pub fn key_char(keyval: c_uint) -> Option<char> {
-    let c = match keyval as c_int {
+pub fn key_char(keyval: u32) -> Option<char> {
+    let c = match keyval as i32 {
         gdk::GDK_KEY_Return | gdk::GDK_KEY_KP_Enter => return Some('\n'),
         gdk::GDK_KEY_Tab => return Some('\t'),
         _ => char::from_u32(to_unicode(keyval)),
@@ -356,7 +354,7 @@ pub fn pop_mark(tab: &Tab) {
         move_mark(tab, &b, &b.iter_at_mark(&before));
         b.delete_mark(&before);
     }
-    set(tab, |s| s.emacs_mark_active = FALSE);
+    set(tab, |s| s.emacs_mark_active = false);
     move_point(tab, &to);
 }
 
@@ -369,14 +367,14 @@ pub fn exchange_mark(tab: &Tab) {
     };
     let (to, point) = (b.iter_at_mark(&mark), b.iter_at_mark(&b.get_insert()));
     move_mark(tab, &b, &point);
-    set(tab, |s| s.emacs_mark_active = TRUE);
+    set(tab, |s| s.emacs_mark_active = true);
     move_point(tab, &to);
 }
 
 /// Show msg in the echo area (tab NULL or an editor tab)
 pub fn emacs_echo(tab: &Tab, msg: &str) {
     let Some(echo) = with_state(tab, |s| {
-        s.diag_shown = FALSE;
+        s.diag_shown = false;
         s.emacs_mb_echo.clone()
     }) else {
         return;
@@ -401,12 +399,12 @@ pub fn isearch_flags(q: &str) -> gtk4::TextSearchFlags {
 }
 
 /// bg: a palette role ("@editor_match")
-pub fn isearch_tag(b: &gtk4::TextBuffer, name: &CStr, bg: &CStr) -> gtk4::TextTag {
+pub fn isearch_tag(b: &gtk4::TextBuffer, name: &str, bg: &str) -> gtk4::TextTag {
     let t = crate::theme::text_tags::text_tag_create(
         b,
         Some(name),
         true,
-        &[(c"background", crate::theme::text_tags::TagVal::S(bg))],
+        &[("background", crate::theme::text_tags::TagVal::S(bg))],
     );
     // Above the syntax highlighting and the selection-like tags
     t.set_priority(b.tag_table().size() - 1);
@@ -416,7 +414,7 @@ pub fn isearch_tag(b: &gtk4::TextBuffer, name: &CStr, bg: &CStr) -> gtk4::TextTa
 pub fn isearch_clear_highlight(buffer: &gtk4::TextBuffer) {
     let (s, e) = buffer.bounds();
     for name in [ISEARCH_TAG, ISEARCH_LAZY_TAG] {
-        if let Some(t) = buffer.tag_table().lookup(name.to_str().unwrap_or_default()) {
+        if let Some(t) = buffer.tag_table().lookup(name) {
             buffer.remove_tag(&t, &s, &e);
         }
     }
@@ -468,7 +466,7 @@ pub fn emacs_close_minibuffer(tab: &Tab) {
 pub fn emacs_prompt_set_completions(tab: &Tab, candidates: Vec<String>, last_word: bool) {
     set(tab, |s| {
         s.emacs_completions = Some(candidates);
-        s.emacs_complete_word = last_word as Gboolean;
+        s.emacs_complete_word = last_word;
     });
 }
 
@@ -481,9 +479,9 @@ pub fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, defau
     p.set_text(prompt);
     history_start(prompt);
     // The text of the last prompt goes: not a step of the search that starts
-    set(tab, |s| s.emacs_is_setting = TRUE);
+    set(tab, |s| s.emacs_is_setting = true);
     entry.set_text(default_val);
-    set(tab, |s| s.emacs_is_setting = FALSE);
+    set(tab, |s| s.emacs_is_setting = false);
     p.set_visible(true);
     entry.set_visible(true);
     echo.set_visible(false);
@@ -520,7 +518,7 @@ pub fn move_point(tab: &Tab, it: &gtk4::TextIter) {
 
 /// Deactivate the mark and drop the visible region, keeping point.
 pub fn emacs_deactivate_mark(tab: &Tab) {
-    set(tab, |s| s.emacs_mark_active = FALSE);
+    set(tab, |s| s.emacs_mark_active = false);
     rectangle_end(tab);
     if let Some(b) = tab_buffer(tab) {
         b.place_cursor(&b.iter_at_mark(&b.get_insert()));

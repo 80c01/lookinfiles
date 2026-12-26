@@ -5,7 +5,6 @@
 
 use crate::core::app_paths::{app_cache_path, app_runtime_path};
 use crate::glib::{self, path_bytes};
-use std::ffi::c_int;
 
 const MOUNTS_FILE: &str = "/proc/self/mounts";
 const SEP: &[u8] = if cfg!(windows) { b"\\" } else { b"/" };
@@ -103,12 +102,12 @@ pub fn remote_mounts_claim(path: &[u8]) {
 }
 
 /// The process that claimed the mount at path, 0 for none
-pub fn remote_mounts_owner(path: &[u8]) -> c_int {
+pub fn remote_mounts_owner(path: &[u8]) -> i32 {
     match std::fs::read(owner_file(path)) {
         Ok(text) => {
             let v = glib::ascii_strtoll(glib::until_nul(&text)).0;
-            if v > 0 && v <= c_int::MAX as i64 {
-                v as c_int
+            if v > 0 && v <= i32::MAX as i64 {
+                v as i32
             } else {
                 0
             }
@@ -117,7 +116,7 @@ pub fn remote_mounts_owner(path: &[u8]) -> c_int {
     }
 }
 
-/// Run an unmount command quietly; TRUE when it succeeded
+/// Run an unmount command quietly; true when it succeeded
 fn run_quiet(argv: &[&[u8]]) -> bool {
     use std::process::{Command, Stdio};
     let arg = |a: &[u8]| glib::path_from_bytes(a).into_os_string();
@@ -158,7 +157,7 @@ pub fn remote_mounts_unmount(path: &[u8]) -> bool {
 }
 
 #[cfg(unix)]
-fn process_alive(pid: c_int) -> bool {
+fn process_alive(pid: i32) -> bool {
     // no signal: only checks that the process exists
     pid > 0
         && matches!(

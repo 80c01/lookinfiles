@@ -2,9 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib::{self, markup_escape};
-use std::ffi::c_int;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Dest {
@@ -22,7 +22,7 @@ struct State {
     underline: bool,
     strike: bool,
     /// Characters to skip after \uN
-    uc: c_int,
+    uc: i32,
     dest: Dest,
     /// \intbl
     in_table: bool,
@@ -38,7 +38,7 @@ struct Rtf {
     row_open: bool,
     cell_open: bool,
     /// Fallback characters after \uN
-    skip_chars: c_int,
+    skip_chars: i32,
     /// iconv name of \ansicpg
     charset: Option<Vec<u8>>,
     title: Vec<u8>,
@@ -170,7 +170,7 @@ impl Rtf {
 
     /// A byte of the code page as UTF-8
     fn emit_codepage_byte(&mut self, byte: u8) {
-        let convert = |from: &[u8]| glib::convert(&[byte], c"UTF-8", &glib::cstring(from));
+        let convert = |from: &[u8]| glib::convert(&[byte], "UTF-8", &glib::lossy(from));
         let utf8 = convert(self.charset.as_deref().unwrap_or(b"WINDOWS-1252")).or_else(|| convert(b"ISO-8859-1"));
         if let Some(utf8) = utf8 {
             self.emit(glib::until_nul(&utf8));
@@ -232,7 +232,7 @@ impl Rtf {
                 }
                 self.skip_chars = self.st.uc;
             }
-            b"uc" => self.st.uc = param as c_int,
+            b"uc" => self.st.uc = param as i32,
             b"ansicpg" => self.charset = Some(format!("CP{param}").into_bytes()),
             b"emdash" => self.emit("—".as_bytes()),
             b"endash" => self.emit("–".as_bytes()),
@@ -488,7 +488,7 @@ fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
     doc.extend_from_slice(&r.out);
     if r.truncated {
         doc.extend_from_slice(b"<hr>\n<p><i>");
-        doc.extend_from_slice(tr("Document truncated: only the beginning is shown.").to_bytes());
+        doc.extend_from_slice(tr("Document truncated: only the beginning is shown.").as_bytes());
         doc.extend_from_slice(b"</i></p>\n");
     }
     doc.extend_from_slice(b"</body></html>\n");
@@ -497,9 +497,9 @@ fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
 
 /// The HTML of an RTF document (its text cut past max_text bytes), or why
 /// it cannot be read
-pub fn rtf_to_html(rtf: &[u8], max_text: usize) -> Result<Vec<u8>, Vec<u8>> {
+pub fn rtf_to_html(rtf: &[u8], max_text: usize) -> Result<Vec<u8>, ParseError> {
     if rtf.len() < 5 || !rtf.starts_with(b"{\\rtf") {
-        return Err(tr("not an RTF document").into_bytes());
+        return Err(tr("not an RTF document").into());
     }
     Ok(convert(rtf, max_text))
 }

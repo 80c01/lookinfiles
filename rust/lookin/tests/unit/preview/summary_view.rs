@@ -6,12 +6,12 @@
 
 use crate::support::display::no_display;
 use crate::support::gui::tags_at;
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextTag, TextView};
+use lookin::preview::preview_summary::SummaryLine;
 use lookin::preview::preview_summary::*;
 use lookin::preview::summary_view::summary_view_render;
-use std::ffi::c_int;
 
 pub const SUITE: Suite =
     Suite { name: "summary_view", display: true, cases: &[("render", render)], init: Some(init), ..Suite::BASE };
@@ -22,7 +22,7 @@ fn init() {
 
 fn add(
     lines: &mut Vec<PreviewSummaryLine>,
-    kind: c_int,
+    kind: SummaryLine,
     text: &str,
     detail: Option<&str>,
     glyph: Option<&str>,
@@ -32,8 +32,8 @@ fn add(
         kind,
         text: text.as_bytes().to_vec(),
         detail: detail.map(|d| d.as_bytes().to_vec()),
-        glyph: glyph.map(cstr),
-        file_icon: file_icon.map(cstr),
+        glyph: glyph.map(String::from),
+        file_icon: file_icon.map(String::from),
     });
 }
 
@@ -76,17 +76,17 @@ fn render() {
     let view = &TextView::new();
     let buffer = &view.buffer();
     let mut lines = Vec::new();
-    add(&mut lines, PREVIEW_SUMMARY_TITLE, "My Notes", None, Some("notebook"), None);
-    add(&mut lines, PREVIEW_SUMMARY_FIELD, "Kind", Some("Notebook"), None, None);
-    add(&mut lines, PREVIEW_SUMMARY_FIELD, "Longer field", None, None, None);
-    add(&mut lines, PREVIEW_SUMMARY_HEADING, "Notes", None, None, None);
-    add(&mut lines, PREVIEW_SUMMARY_ITEM, "first.md", Some("Markdown"), None, Some("first.md"));
-    add(&mut lines, PREVIEW_SUMMARY_ITEM, "second", None, Some("folder"), None);
-    add(&mut lines, PREVIEW_SUMMARY_HEADING, "Shortcuts", None, None, None);
-    add(&mut lines, PREVIEW_SUMMARY_KEY, "Enter", Some("Open"), None, None);
-    add(&mut lines, PREVIEW_SUMMARY_KEY, "Ctrl+Shift+F", None, None, None);
-    add(&mut lines, PREVIEW_SUMMARY_NOTE, "(empty)", None, None, None);
-    add(&mut lines, PREVIEW_SUMMARY_TEXT, "Kept *as is*", None, None, None);
+    add(&mut lines, SummaryLine::Title, "My Notes", None, Some("notebook"), None);
+    add(&mut lines, SummaryLine::Field, "Kind", Some("Notebook"), None, None);
+    add(&mut lines, SummaryLine::Field, "Longer field", None, None, None);
+    add(&mut lines, SummaryLine::Heading, "Notes", None, None, None);
+    add(&mut lines, SummaryLine::Item, "first.md", Some("Markdown"), None, Some("first.md"));
+    add(&mut lines, SummaryLine::Item, "second", None, Some("folder"), None);
+    add(&mut lines, SummaryLine::Heading, "Shortcuts", None, None, None);
+    add(&mut lines, SummaryLine::Key, "Enter", Some("Open"), None, None);
+    add(&mut lines, SummaryLine::Key, "Ctrl+Shift+F", None, None, None);
+    add(&mut lines, SummaryLine::Note, "(empty)", None, None, None);
+    add(&mut lines, SummaryLine::Text, "Kept *as is*", None, None, None);
     summary_view_render(view, Some(&lines));
 
     // Icons are one U+FFFC each: the title's, two items'
@@ -145,17 +145,10 @@ fn render() {
 
     // A second render replaces the text; NULL empties it
     lines.clear();
-    add(&mut lines, PREVIEW_SUMMARY_FIELD, "Only", Some("field"), None, None);
-    add(&mut lines, PREVIEW_SUMMARY_NOTE, "note", None, None, None);
-    add(&mut lines, PREVIEW_SUMMARY_HEADING, "Head", None, None, None);
-    add(
-        &mut lines,
-        PREVIEW_SUMMARY_ITEM,
-        "a name longer than forty characters for the column, surely",
-        None,
-        None,
-        None,
-    );
+    add(&mut lines, SummaryLine::Field, "Only", Some("field"), None, None);
+    add(&mut lines, SummaryLine::Note, "note", None, None, None);
+    add(&mut lines, SummaryLine::Heading, "Head", None, None, None);
+    add(&mut lines, SummaryLine::Item, "a name longer than forty characters for the column, surely", None, None, None);
     summary_view_render(view, Some(&lines));
     assert_eq!(
         slice(buffer),
@@ -170,8 +163,8 @@ fn render() {
 
     // A heading right under the title: no blank line
     lines.clear();
-    add(&mut lines, PREVIEW_SUMMARY_TITLE, "Trash", None, None, None);
-    add(&mut lines, PREVIEW_SUMMARY_HEADING, "Items", None, None, None);
+    add(&mut lines, SummaryLine::Title, "Trash", None, None, None);
+    add(&mut lines, SummaryLine::Heading, "Items", None, None, None);
     summary_view_render(view, Some(&lines));
     assert_eq!(slice(buffer), "Trash\nItems\n");
 

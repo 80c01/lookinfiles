@@ -12,13 +12,12 @@ use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::io::Read;
 use std::sync::Mutex;
 
 /// Images shown with fit_image_new() are decoded at most this wide (memory
 /// bound), then drawn at the width of the view (FIT_IMAGE_MAX_WIDTH)
-pub const FIT_IMAGE_MAX_WIDTH: c_int = 2560;
+pub const FIT_IMAGE_MAX_WIDTH: i32 = 2560;
 
 /// Texture with the pixels of a pixbuf (replaces gdk_texture_new_for_pixbuf(),
 /// deprecated in GTK 4.20). Safe to call from a worker thread.
@@ -36,13 +35,13 @@ pub fn texture_new_for_pixbuf(pixbuf: &Pixbuf) -> gdk::Texture {
 }
 
 /// A pixbuf with a copy of RGBA pixels (w x h, rows of w * 4 bytes)
-pub fn pixbuf_from_rgba(pixels: &[u8], w: c_int, h: c_int) -> Pixbuf {
+pub fn pixbuf_from_rgba(pixels: &[u8], w: i32, h: i32) -> Pixbuf {
     Pixbuf::from_bytes(&glib::Bytes::from(pixels), Colorspace::Rgb, true, 8, w, h, w * 4)
 }
 
 /// Decode an encoded image (PNG, JPEG...) scaled down to max_width pixels
 /// (0: full size); None if it cannot be decoded
-pub fn pixbuf_from_bytes(data: &[u8], max_width: c_int) -> Option<Pixbuf> {
+pub fn pixbuf_from_bytes(data: &[u8], max_width: i32) -> Option<Pixbuf> {
     if data.is_empty() {
         return None;
     }
@@ -57,7 +56,7 @@ pub fn pixbuf_from_bytes(data: &[u8], max_width: c_int) -> Option<Pixbuf> {
     let orig = loader.pixbuf()?;
     let (w, h) = (orig.width(), orig.height());
     if max_width > 0 && w > max_width {
-        let new_h = 1.max((h as f64 * max_width as f64 / w as f64) as c_int);
+        let new_h = 1.max((h as f64 * max_width as f64 / w as f64) as i32);
         orig.scale_simple(max_width, new_h, InterpType::Bilinear)
     } else {
         Some(orig)
@@ -66,7 +65,7 @@ pub fn pixbuf_from_bytes(data: &[u8], max_width: c_int) -> Option<Pixbuf> {
 
 /// Image of a "data:image/...;base64," URI (pixbuf_from_bytes()); None if
 /// the URI is not a base64 image (uri cut at a NUL)
-pub fn image_from_data_uri(uri: &[u8], max_width: c_int) -> Option<Pixbuf> {
+pub fn image_from_data_uri(uri: &[u8], max_width: i32) -> Option<Pixbuf> {
     let uri = crate::glib::until_nul(uri);
     if !uri.starts_with(b"data:image/") {
         return None;
@@ -100,14 +99,14 @@ pub fn image_local_file(path: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// First frame of a WebP file, decoded by libwebp
-fn webp_still(path: &[u8], max_width: c_int) -> Option<Pixbuf> {
+fn webp_still(path: &[u8], max_width: i32) -> Option<Pixbuf> {
     let data = map_file(&cstring(path)).ok()?;
     let mut webp = WebpDecoder::new(&data)?;
     webp.next_frame()?;
     let (w, h) = (webp.width(), webp.height());
     let canvas = pixbuf_from_rgba(webp.canvas(), w, h);
     if max_width > 0 && w > max_width {
-        let scaled_h = 1.max((h as f64 * max_width as f64 / w as f64 + 0.5) as c_int);
+        let scaled_h = 1.max((h as f64 * max_width as f64 / w as f64 + 0.5) as i32);
         canvas.scale_simple(max_width, scaled_h, InterpType::Bilinear)
     } else {
         Some(canvas)
@@ -134,7 +133,7 @@ pub fn pixbuf_animated_file(pix: &Pixbuf) -> Option<Vec<u8>> {
 
 /// Image file (path cut at a NUL) scaled down to max_width pixels (0: full
 /// size), never scaled up; None if it cannot be read
-pub fn image_from_file(path: &[u8], max_width: c_int) -> Option<Pixbuf> {
+pub fn image_from_file(path: &[u8], max_width: i32) -> Option<Pixbuf> {
     let path = crate::glib::until_nul(path);
     let file = path_from_bytes(path);
     let mut head = [0u8; 12];
@@ -277,7 +276,7 @@ pub fn fit_image_expect_animation(fit: &LookinFitImage) {
 pub fn fit_image_set_animation(fit: &LookinFitImage, animation: &gdk::Paintable) {
     let imp = fit.imp();
     if imp.animation.borrow().is_some() {
-        crate::glib::return_if_fail_warning(c"fit_image_set_animation", c"fit->animation == NULL");
+        crate::glib::return_if_fail_warning("fit_image_set_animation", "fit->animation == NULL");
         return;
     }
     let weak = fit.downgrade();

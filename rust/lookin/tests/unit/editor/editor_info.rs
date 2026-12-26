@@ -7,16 +7,16 @@ use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::editor::text_tab;
 use crate::support::gui::{has_class, label_text as text, tooltip};
-use crate::support::{cstr, set_contents, setenv, tmp_dir, Suite};
+use crate::support::{set_contents, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::Label;
 use lookin::code::code_diag::{code_diag_shutdown, code_diag_store};
 use lookin::code::lsp_protocol::LspDiagnostic;
+use lookin::code::lsp_protocol::Severity;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::*;
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_info::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -29,7 +29,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_INFO, LSP_SEVERITY_WARNING};
 
 thread_local! {
     static TMP: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -174,13 +173,19 @@ fn place() {
     app.base_dir.clear();
 }
 
-fn store(app: App, path: &str, line: i32, sev: c_int, msg: &str) {
-    let d =
-        LspDiagnostic { line, end_line: line, end_column: 1, severity: sev, message: cstr(msg), ..Default::default() };
+fn store(app: App, path: &str, line: i32, sev: Severity, msg: &str) {
+    let d = LspDiagnostic {
+        line,
+        end_line: line,
+        end_column: 1,
+        severity: sev,
+        message: String::from(msg),
+        ..Default::default()
+    };
     code_diag_store(app, path.as_bytes(), None, vec![d]);
 }
 
-fn update(app: App, t: &Tab, label: Option<&Label>, clear: Option<&str>, line: i32, shown: Option<&mut i32>) {
+fn update(app: App, t: &Tab, label: Option<&Label>, clear: Option<&str>, line: i32, shown: Option<&mut bool>) {
     editor_info_update_line_diag(app, t, label, clear.unwrap_or(""), line, shown);
 }
 
@@ -195,48 +200,48 @@ fn line_diag() {
     let canon = p(&canon);
     let t = tab_new(app, &path, "diag.c");
     let label = &Label::new(Some("before"));
-    let mut shown = 0;
+    let mut shown = false;
     // Clean line, nothing shown: untouched
     update(app, &t, Some(label), Some("clean"), 0, Some(&mut shown));
     assert_eq!(text(label), "before");
-    store(app, canon, 1, LSP_SEVERITY_WARNING, "unused");
-    t.mode.set(EDITOR_MODE_NOTEPAD);
+    store(app, canon, 1, Severity::Warning, "unused");
+    t.mode.set(EditorMode::Notepad);
     update(app, &t, Some(label), Some("clean"), 1, Some(&mut shown));
-    assert_ne!(shown, 0);
+    assert!(shown);
     assert_eq!(text(label), "Warning: unused");
     assert_eq!(tooltip(label).as_deref(), Some("Warning: unused"));
     assert!(has_class(label, "editor-diag-warning"));
-    t.mode.set(EDITOR_MODE_VIM);
+    t.mode.set(EditorMode::Vim);
     label.add_css_class("vim-message-error");
     update(app, &t, Some(label), Some("clean"), 1, Some(&mut shown));
     assert_eq!(text(label), "W: unused");
     assert!(!has_class(label, "vim-message-error"));
-    store(app, canon, 1, LSP_SEVERITY_ERROR, "bad");
+    store(app, canon, 1, Severity::Error, "bad");
     update(app, &t, Some(label), Some("clean"), 1, Some(&mut shown));
     assert_eq!(text(label), "E: bad");
     assert!(has_class(label, "editor-diag-error"));
     assert!(!has_class(label, "editor-diag-warning"));
-    t.mode.set(EDITOR_MODE_EMACS);
-    store(app, canon, 1, LSP_SEVERITY_INFO, "note");
+    t.mode.set(EditorMode::Emacs);
+    store(app, canon, 1, Severity::Info, "note");
     update(app, &t, Some(label), Some("clean"), 1, Some(&mut shown));
     assert_eq!(text(label), "Flymake: note");
     assert!(has_class(label, "editor-diag-info"));
-    t.mode.set(EDITOR_MODE_ORGMODE);
+    t.mode.set(EditorMode::Orgmode);
     update(app, &t, Some(label), Some("clean"), 1, Some(&mut shown));
     assert_eq!(text(label), "Flymake: note");
-    t.mode.set(EDITOR_MODE_NOTEPAD);
+    t.mode.set(EditorMode::Notepad);
     update(app, &t, Some(label), Some("clean"), 1, Some(&mut shown));
     assert_eq!(text(label), "Info: note");
-    store(app, canon, 1, LSP_SEVERITY_ERROR, "bad");
+    store(app, canon, 1, Severity::Error, "bad");
     update(app, &t, Some(label), Some("clean"), 1, Some(&mut shown));
     assert_eq!(text(label), "Error: bad");
     // A clean line: back to the clear text, classes and tooltip gone
     update(app, &t, Some(label), Some("clean"), 2, Some(&mut shown));
-    assert_eq!(shown, 0);
+    assert!(!shown);
     assert_eq!(text(label), "clean");
     assert!(!has_class(label, "editor-diag-error"));
     assert_eq!(tooltip(label), None);
-    shown = 1;
+    shown = true;
     update(app, &t, Some(label), None, 2, Some(&mut shown));
     assert_eq!(text(label), "");
     update(app, &t, None, None, 1, Some(&mut shown));

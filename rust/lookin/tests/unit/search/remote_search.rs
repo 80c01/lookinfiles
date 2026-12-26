@@ -15,7 +15,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-const NO_OPTS: TextSearchOptions = TextSearchOptions { match_case: 0, whole_word: 0, regex: 0, fuzzy: 0 };
+const NO_OPTS: TextSearchOptions =
+    TextSearchOptions { match_case: false, whole_word: false, regex: false, fuzzy: false };
 
 fn keep_no_txt(rel: &[u8]) -> bool {
     !rel.ends_with(b".txt")
@@ -85,12 +86,12 @@ fn lines() {
     assert_eq!(stats.searched, 2);
 
     // Whole words and case: the lines grep gave are checked again
-    opts.whole_word = 1;
-    opts.match_case = 1;
+    opts.whole_word = true;
+    opts.match_case = true;
     assert_eq!(parse_lines("foo", &opts, false, None).len(), 3); // not "Foo", not "food"
 
     // Fuzzy: the letters in order
-    let fuzzy = TextSearchOptions { fuzzy: 1, ..NO_OPTS };
+    let fuzzy = TextSearchOptions { fuzzy: true, ..NO_OPTS };
     assert_eq!(parse_lines("fd", &fuzzy, false, None).len(), 1);
 }
 
@@ -109,12 +110,12 @@ fn commands() {
     let mut opts = NO_OPTS;
     let cmd = grep_command("it's", &opts);
     assert!(cmd.contains("grep -nHI --null -F -i -e 'it'\\''s' --"));
-    opts.match_case = 1;
-    opts.regex = 1;
+    opts.match_case = true;
+    opts.regex = true;
     let cmd = grep_command("a+b", &opts);
     assert!(cmd.contains("grep -qP"));
     assert!(cmd.contains("--null $R -e 'a+b'"));
-    let fuzzy = TextSearchOptions { fuzzy: 1, ..NO_OPTS };
+    let fuzzy = TextSearchOptions { fuzzy: true, ..NO_OPTS };
     let cmd = grep_command("a. b", &fuzzy);
     assert!(cmd.contains("-E -i -e 'a.*\\..*b'"));
 }

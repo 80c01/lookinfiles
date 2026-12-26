@@ -7,16 +7,18 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{emit, notice, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{emit, notice};
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{
     app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_name, tab_path, tab_scroll, tab_unsaved,
-    tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES,
+    tab_view, EDIT_MAX_BYTES,
 };
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
@@ -30,19 +32,21 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const WATCH_DEBOUNCE_MS: u64 = 150;
 const BUFFER_WATCH_KEY: &str = "editor-buffer-watch";
 const BANNER_KEY: &str = "editor-watch-banner";
-const RESP_OVERWRITE: c_int = 1;
-const RESP_RELOAD: c_int = 2;
+const RESP_OVERWRITE: i32 = 1;
+const RESP_RELOAD: i32 = 2;
 
-/// EditorWatchSaveAction
-pub const EDITOR_WATCH_SAVE_OK: c_int = 0;
-pub const EDITOR_WATCH_SAVE_RELOADED: c_int = 1;
-pub const EDITOR_WATCH_SAVE_CANCEL: c_int = 2;
+/// What becomes of a save over a file changed on disk
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WatchSave {
+    Ok,
+    Reloaded,
+    Cancel,
+}
 
 /// App-wide debounce state (one per application)
 #[derive(Default)]
@@ -280,7 +284,7 @@ fn on_banner_reload_clicked(tab: &Tab) {
 
 /// tr() as a Rust string
 fn trs(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+    tr(msgid)
 }
 
 fn banner_button(bar: &gtk4::Box, tab: &Tab, label: &str, tip: &str, handler: fn(&Tab)) -> gtk4::Button {
@@ -335,7 +339,7 @@ pub fn editor_watch_sync_view(tab: &Tab) {
         (b.conflict, b.removed)
     });
     // Purist per-mode: the top banner is shown only in Notepad mode
-    let Some((true, removed)) = state.filter(|_| tab.mode.get() == EDITOR_MODE_NOTEPAD) else {
+    let Some((true, removed)) = state.filter(|_| tab.mode.get() == EditorMode::Notepad) else {
         if let Some(wb) = rust_data::<_, WatchBanner>(&container, BANNER_KEY) {
             wb.bar.set_visible(false);
         }
@@ -367,7 +371,7 @@ fn mode_auto_reload(tab: &Tab) -> bool {
     if let Some(f) = WATCH_HOOKS.with(Cell::get).and_then(|h| h.auto_reload) {
         return f(tab);
     }
-    tab.mode.get() == EDITOR_MODE_NOTEPAD
+    tab.mode.get() == EditorMode::Notepad
 }
 
 fn mode_notify(tab: &Tab, msg: &str, is_error: bool) {
@@ -383,7 +387,7 @@ fn set_path(tab: &Tab) -> Option<Vec<u8>> {
     tab_path(tab).filter(|p| !p.is_empty())
 }
 
-/// TRUE when the raw bytes on disk equal the current buffer text +
+/// true when the raw bytes on disk equal the current buffer text +
 /// final_break (e.g. after `touch` or an identical rewrite)
 fn disk_matches_buffer(tab: &Tab, cur: &EditorStamp) -> bool {
     let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return false };
@@ -398,7 +402,7 @@ fn disk_matches_buffer(tab: &Tab, cur: &EditorStamp) -> bool {
 }
 
 /// A message of a translated format with the tab's name for %s
-fn named(format: std::ffi::CString, name: &[u8]) -> String {
+fn named(format: String, name: &[u8]) -> String {
     String::from_utf8_lossy(&printf_s(&format, name)).into_owned()
 }
 
@@ -504,7 +508,7 @@ fn disk_change(tab: &Tab) -> (bool, bool) {
     (true, false)
 }
 
-/// TRUE while the buffer is being reloaded from disk
+/// true while the buffer is being reloaded from disk
 pub fn editor_watch_is_reloading(buffer: &impl IsA<gtk4::TextBuffer>) -> bool {
     buffer_watch_get(buffer.upcast_ref()).is_some_and(|bw| bw.borrow().reloading)
 }
@@ -540,7 +544,7 @@ pub fn editor_watch_reload_tab(app: App, tab: &Tab, show_notice: bool) -> Result
     let line_ending = text_encoding::line_ending_detect(&data);
     let final_break = text_encoding::final_break(&data);
     // (inserted up to a NUL, as a C string was)
-    let body = crate::glib::until_nul(&data[..data.len() - final_break.to_bytes().len()]);
+    let body = crate::glib::until_nul(&data[..data.len() - final_break.len()]);
     let contents = String::from_utf8_lossy(body);
 
     // Remember cursor (line, char offset) and vertical scroll per view
@@ -617,12 +621,12 @@ pub fn editor_watch_reload_tab(app: App, tab: &Tab, show_notice: bool) -> Result
     rearm_monitor(&bw, Some(&path));
     sync_banners_for_buffer(app, &buf);
 
-    emit(app, APP_EVENT_STATUS_CHANGED);
+    emit(app, AppEvent::StatusChanged);
     if show_notice {
         let mode = tab.mode.get();
-        let msg = if mode == EDITOR_MODE_VIM {
+        let msg = if mode == EditorMode::Vim {
             named(tr("\"%s\" reloaded (changed on disk)"), &name)
-        } else if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
+        } else if mode == EditorMode::Emacs || mode == EditorMode::Orgmode {
             named(tr("Reverted buffer '%s'"), &name)
         } else {
             named(tr("Reloaded %s (changed on disk)"), &name)
@@ -643,14 +647,14 @@ fn report_external_conflict(tab: &Tab, bw: &Bw, cur: &EditorStamp, force_notify:
     };
     let name = name_of(tab);
     let mode = tab.mode.get();
-    if mode == EDITOR_MODE_VIM {
+    if mode == EditorMode::Vim {
         let msg = if removed {
             named(tr("W12: Warning: File \"%s\" no longer exists"), &name)
         } else {
             named(tr("W11: Warning: File \"%s\" has changed since editing started (use :e! to reload)"), &name)
         };
         mode_notify(tab, &msg, true);
-    } else if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
+    } else if mode == EditorMode::Emacs || mode == EditorMode::Orgmode {
         let msg = if removed {
             named(tr("%s no longer exists on disk"), &name)
         } else {
@@ -788,14 +792,14 @@ fn message_label(dlg: &AppDialog, msg: &str) {
 }
 
 /// A new dialog for the application's window with a Cancel button
-fn new_dialog(app: App, title: std::ffi::CString) -> AppDialog {
+fn new_dialog(app: App, title: String) -> AppDialog {
     let window = app_window(app);
-    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
+    let dlg = AppDialog::new(Some(title.as_str()), window.as_ref());
     dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
     dlg
 }
 
-fn run_dialog(dlg: AppDialog) -> c_int {
+fn run_dialog(dlg: AppDialog) -> i32 {
     dlg.set_default_response(APP_RESPONSE_CANCEL);
     let resp = dlg.run(dlg.widget_for_response(APP_RESPONSE_CANCEL).as_ref());
     dlg.destroy();
@@ -804,19 +808,19 @@ fn run_dialog(dlg: AppDialog) -> c_int {
 
 /// Before saving tab: asks when the file changed or went away on disk
 /// (Overwrite / Reload / Cancel)
-pub fn editor_watch_before_save(app: App, tab: &Tab) -> c_int {
+pub fn editor_watch_before_save(app: App, tab: &Tab) -> WatchSave {
     if tab_path(tab).is_none() {
-        return EDITOR_WATCH_SAVE_OK;
+        return WatchSave::Ok;
     }
-    let Some(buffer) = tab_buffer(tab) else { return EDITOR_WATCH_SAVE_OK };
+    let Some(buffer) = tab_buffer(tab) else { return WatchSave::Ok };
     let mut removed = false;
     if !editor_watch_disk_changed(tab, Some(&mut removed)) {
-        return EDITOR_WATCH_SAVE_OK;
+        return WatchSave::Ok;
     }
     let bw = buffer_watch_get(&buffer);
     if let Some(bw) = &bw {
         if std::mem::replace(&mut bw.borrow_mut().prompt_open, true) {
-            return EDITOR_WATCH_SAVE_CANCEL;
+            return WatchSave::Cancel;
         }
     }
     let name = name_of(tab);
@@ -836,15 +840,15 @@ pub fn editor_watch_before_save(app: App, tab: &Tab) -> c_int {
         bw.borrow_mut().prompt_open = false;
     }
     if resp == RESP_OVERWRITE {
-        return EDITOR_WATCH_SAVE_OK;
+        return WatchSave::Ok;
     }
     if resp == RESP_RELOAD {
         if let Err(err) = editor_watch_reload_tab(app, tab, true) {
             notice(app, Some(err.as_bytes()), false);
         }
-        return EDITOR_WATCH_SAVE_RELOADED;
+        return WatchSave::Reloaded;
     }
-    EDITOR_WATCH_SAVE_CANCEL
+    WatchSave::Cancel
 }
 
 /// Reload from Disk (tab context menu): asks before discarding unsaved edits

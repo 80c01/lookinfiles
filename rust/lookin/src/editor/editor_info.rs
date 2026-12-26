@@ -8,25 +8,22 @@
 use crate::code::code_diag::code_diag_line;
 use crate::code::code_intel::code_intel_server_status;
 use crate::code::code_nav::code_nav_backend_label;
+use crate::code::lsp_protocol::Severity;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::file_types::file_extension;
+use crate::core::view_modes::EditorMode;
 #[cfg(have_gsv)]
 use crate::editor::editor_defs::tab_buffer;
 use crate::editor::editor_defs::{tab_name, tab_path, tab_view};
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
 use crate::git::git_utils::{find_git_root, git_read_branch};
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 const PLACE_KEY: &str = "editor-info-place";
-
-use crate::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
 /// What the bar of an editor tab tells about its file (None: unknown)
 #[derive(Default)]
@@ -37,8 +34,8 @@ pub struct EditorInfo {
     pub language_id: Option<Vec<u8>>,
     pub backend: Option<Vec<u8>>,
     pub server: bool,
-    pub errors: c_uint,
-    pub warnings: c_uint,
+    pub errors: u32,
+    pub warnings: u32,
 }
 
 /// Branch and relative path of a file, read once per path
@@ -51,7 +48,7 @@ struct FilePlace {
 /// The place of a view's file, until forgotten
 type PlaceCell = RefCell<Option<Rc<FilePlace>>>;
 
-/// path below dir ("src/main.c"), None when it is not inside dir
+/// path below dir ("src/main."), None when it is not inside dir
 fn path_below(path: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
     let d = dir?;
     let mut len = d.len();
@@ -166,53 +163,52 @@ pub fn editor_info_clear_diag_classes(label: &gtk4::Widget) {
 }
 
 /// Show the most severe diagnostic on 0-based line_zero in target (styled
-/// per tab->mode), or clear back to clear_text when *shown was TRUE and the
+/// per tab->mode), or clear back to clear_text when *shown was true and the
 /// line is now clean (app the application, tab one of its tabs).
 pub fn editor_info_update_line_diag(
     app: App,
     tab: &Tab,
     target: Option<&gtk4::Label>,
     clear_text: &str,
-    line_zero: c_int,
-    shown: Option<&mut Gboolean>,
+    line_zero: i32,
+    shown: Option<&mut bool>,
 ) {
     let (Some(target), Some(shown)) = (target, shown) else { return };
     let Some((diag, sev)) = code_diag_line(app, tab, line_zero) else {
-        if *shown != 0 {
+        if *shown {
             editor_info_clear_diag_classes(target.upcast_ref());
             target.set_text(clear_text);
-            *shown = FALSE;
+            *shown = false;
         }
         return;
     };
     let mode = tab.mode.get();
-    let pfx: String = if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
+    let pfx: String = if mode == EditorMode::Emacs || mode == EditorMode::Orgmode {
         "Flymake: ".into()
-    } else if mode == EDITOR_MODE_VIM {
+    } else if mode == EditorMode::Vim {
         match sev {
-            LSP_SEVERITY_ERROR => "E: ",
-            LSP_SEVERITY_WARNING => "W: ",
+            Severity::Error => "E: ",
+            Severity::Warning => "W: ",
             _ => "I: ",
         }
         .into()
     } else {
         match sev {
-            LSP_SEVERITY_ERROR => tr("Error: "),
-            LSP_SEVERITY_WARNING => tr("Warning: "),
+            Severity::Error => tr("Error: "),
+            Severity::Warning => tr("Warning: "),
             _ => tr("Info: "),
         }
-        .to_string_lossy()
-        .into_owned()
+        .to_string()
     };
     let full = pfx + &String::from_utf8_lossy(&diag);
     editor_info_clear_diag_classes(target.upcast_ref());
     target.remove_css_class("vim-message-error");
     target.add_css_class(match sev {
-        LSP_SEVERITY_ERROR => "editor-diag-error",
-        LSP_SEVERITY_WARNING => "editor-diag-warning",
+        Severity::Error => "editor-diag-error",
+        Severity::Warning => "editor-diag-warning",
         _ => "editor-diag-info",
     });
     target.set_text(&full);
     target.set_tooltip_text(Some(&full));
-    *shown = TRUE;
+    *shown = true;
 }

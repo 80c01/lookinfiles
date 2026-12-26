@@ -2,14 +2,13 @@
 //! (notes/notes_store.rs)
 #![forbid(unsafe_code)]
 
-use crate::glib::{self, cstring, markup_escape, MarkupFlow, MarkupHandler};
+use crate::glib::{self, markup_escape, MarkupFlow, MarkupHandler};
+use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_from_filename, note_type_from_str, note_type_has_note_ext, note_type_to_str};
-use crate::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_TEXT};
 use crate::notes::notebook_icons::notebook_icon_normalize;
-use std::ffi::{c_int, CStr, CString};
 use std::path::Path;
 
-pub const NOTES_STORE_TRASH: &std::ffi::CStr = c".trash";
+pub const NOTES_STORE_TRASH: &[u8] = b".trash";
 
 const MANIFEST: &[u8] = b"notes.xml";
 const ICON_DEFAULT: &[u8] = b"notebook";
@@ -18,15 +17,15 @@ const GENERAL: &[u8] = b"General";
 /// A note of a notebook
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NoteItem {
-    pub filename: CString,
-    pub title: CString,
-    pub path: CString,
-    pub type_: c_int,
+    pub filename: Vec<u8>,
+    pub title: Vec<u8>,
+    pub path: Vec<u8>,
+    pub type_: NoteType,
 }
 
 impl NoteItem {
-    pub fn new(filename: &[u8], title: &[u8], path: &[u8], type_: c_int) -> Box<NoteItem> {
-        Box::new(NoteItem { filename: cstring(filename), title: cstring(title), path: cstring(path), type_ })
+    pub fn new(filename: &[u8], title: &[u8], path: &[u8], type_: NoteType) -> Box<NoteItem> {
+        Box::new(NoteItem { filename: filename.to_vec(), title: title.to_vec(), path: path.to_vec(), type_ })
     }
 }
 
@@ -34,9 +33,9 @@ impl NoteItem {
 /// the items while they are listed)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NotebookItem {
-    pub name: CString,
-    pub icon: CString,
-    pub path: CString,
+    pub name: Vec<u8>,
+    pub icon: String,
+    pub path: Vec<u8>,
     pub expanded: bool,
     pub notes: Vec<Box<NoteItem>>,
 }
@@ -45,9 +44,9 @@ impl NotebookItem {
     /// A notebook, expanded, its icon normalized (None: the default)
     pub fn new(name: &[u8], icon: Option<&[u8]>, path: &[u8]) -> Box<NotebookItem> {
         Box::new(NotebookItem {
-            name: cstring(name),
+            name: name.to_vec(),
             icon: notebook_icon_normalize(icon).to_owned(),
-            path: cstring(path),
+            path: path.to_vec(),
             expanded: true,
             notes: Vec::new(),
         })
@@ -57,12 +56,12 @@ impl NotebookItem {
 /// A note in the trash, with the notebook it came from
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrashNoteItem {
-    pub filename: CString,
-    pub title: CString,
-    pub path: CString,
-    pub original_nb: CString,
+    pub filename: Vec<u8>,
+    pub title: Vec<u8>,
+    pub path: Vec<u8>,
+    pub original_nb: Vec<u8>,
     pub trashed_at: i64,
-    pub type_: c_int,
+    pub type_: NoteType,
 }
 
 impl TrashNoteItem {
@@ -72,13 +71,13 @@ impl TrashNoteItem {
         path: &[u8],
         original_nb: &[u8],
         trashed_at: i64,
-        type_: c_int,
+        type_: NoteType,
     ) -> Box<TrashNoteItem> {
         Box::new(TrashNoteItem {
-            filename: cstring(filename),
-            title: cstring(title),
-            path: cstring(path),
-            original_nb: cstring(original_nb),
+            filename: filename.to_vec(),
+            title: title.to_vec(),
+            path: path.to_vec(),
+            original_nb: original_nb.to_vec(),
             trashed_at,
             type_,
         })
@@ -88,12 +87,12 @@ impl TrashNoteItem {
 /// The notebooks and the trash of a notes folder
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NotesManager {
-    pub root: CString,
+    pub root: Vec<u8>,
     pub notebooks: Vec<Box<NotebookItem>>,
     pub trash: Vec<Box<TrashNoteItem>>,
     pub trash_expanded: bool,
-    pub sort_mode: c_int,
-    pub next_note_id: c_int,
+    pub sort_mode: i32,
+    pub next_note_id: i32,
 }
 
 fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
@@ -146,14 +145,14 @@ pub fn notes_store_save(m: &NotesManager) -> Result<(), gtk4::glib::Error> {
         )
         .as_bytes(),
     );
-    let esc = |c: &CStr| markup_escape(c.to_bytes());
+    let esc = |c: &[u8]| markup_escape(c);
     for nb in &m.notebooks {
         out.extend(
             [
                 &b"  <notebook name=\""[..],
                 &esc(&nb.name),
                 b"\" icon=\"",
-                &esc(&nb.icon),
+                &esc(nb.icon.as_bytes()),
                 b"\" expanded=\"",
                 true_false(nb.expanded),
                 b"\">\n",
@@ -168,7 +167,7 @@ pub fn notes_store_save(m: &NotesManager) -> Result<(), gtk4::glib::Error> {
                     b"\" title=\"",
                     &esc(&note.title),
                     b"\" type=\"",
-                    &esc(note_type_to_str(note.type_)),
+                    &esc(note_type_to_str(note.type_).as_bytes()),
                     b"\"/>\n",
                 ]
                 .concat(),
@@ -189,14 +188,14 @@ pub fn notes_store_save(m: &NotesManager) -> Result<(), gtk4::glib::Error> {
                 b"\" trashed_at=\"",
                 t.trashed_at.to_string().as_bytes(),
                 b"\" type=\"",
-                &esc(note_type_to_str(t.type_)),
+                &esc(note_type_to_str(t.type_).as_bytes()),
                 b"\"/>\n",
             ]
             .concat(),
         );
     }
     out.extend_from_slice(b"  </trash>\n</notes>\n");
-    gtk4::glib::file_set_contents(path(&build(m.root.to_bytes(), MANIFEST)), &out)
+    gtk4::glib::file_set_contents(path(&build(&m.root, MANIFEST)), &out)
 }
 
 /// title when not empty, else filename
@@ -242,15 +241,15 @@ impl MarkupHandler for Parse<'_> {
         match element {
             b"notes" => {
                 if let Some(s) = sort {
-                    mgr.sort_mode = number(s) as c_int;
+                    mgr.sort_mode = number(s) as i32;
                 }
                 if let Some(n) = next_id {
-                    mgr.next_note_id = number(n) as c_int;
+                    mgr.next_note_id = number(n) as i32;
                 }
             }
             b"notebook" => {
                 if let Some(name) = name.filter(|n| !n.is_empty()) {
-                    let nb_dir = build(mgr.root.to_bytes(), name);
+                    let nb_dir = build(&mgr.root, name);
                     mkdirs(&nb_dir);
                     let mut nb = NotebookItem::new(name, icon, &nb_dir);
                     if let Some(e) = expanded {
@@ -263,7 +262,7 @@ impl MarkupHandler for Parse<'_> {
             b"note" => {
                 if let (Some(filename), Some(cur)) = (filename, self.current_nb) {
                     let cur = &mut mgr.notebooks[cur];
-                    let note_path = build(cur.path.to_bytes(), filename);
+                    let note_path = build(&cur.path, filename);
                     if exists(&note_path) {
                         cur.notes.push(NoteItem::new(
                             filename,
@@ -320,17 +319,17 @@ This notebook manager lets you organize and order your notes:\n\
 - Right-click any note or notebook for full action menus\n";
 
 fn reconcile_with_disk(mgr: &mut NotesManager) {
-    let root = mgr.root.to_bytes().to_vec();
-    for name in dir_names(&root) {
+    let root = &mgr.root.to_vec();
+    for name in dir_names(root) {
         if name.first() == Some(&b'.') || name == MANIFEST {
             continue;
         }
-        let full_dir = build(&root, &name);
+        let full_dir = build(root, &name);
         if !is_dir(&full_dir) {
             continue;
         }
         // Find if notebook already registered
-        let target = match mgr.notebooks.iter().position(|nb| nb.name.to_bytes() == name) {
+        let target = match mgr.notebooks.iter().position(|nb| nb.name == name) {
             Some(i) => i,
             None => {
                 mgr.notebooks.push(NotebookItem::new(&name, Some(ICON_DEFAULT), &full_dir));
@@ -345,8 +344,8 @@ fn reconcile_with_disk(mgr: &mut NotesManager) {
             }
             let fpath = build(&full_dir, &fname);
             // Notes are files, and Canvas directories
-            if !is_dir(&fpath) || note_type_from_filename(&fname) == NOTE_TYPE_CANVAS {
-                let found = target.notes.iter().any(|note| note.filename.to_bytes() == fname);
+            if !is_dir(&fpath) || note_type_from_filename(&fname) == NoteType::Canvas {
+                let found = target.notes.iter().any(|note| note.filename == fname);
                 if !found {
                     // Strip extension for display title if present
                     let mut title = &fname[..];
@@ -363,26 +362,26 @@ fn reconcile_with_disk(mgr: &mut NotesManager) {
 
     // If no notebooks exist, create default General notebook with a welcome note
     if mgr.notebooks.is_empty() {
-        let gen_path = build(&root, GENERAL);
+        let gen_path = build(root, GENERAL);
         mkdirs(&gen_path);
         let mut gen = NotebookItem::new(GENERAL, Some(ICON_DEFAULT), &gen_path);
         let note_path = build(&gen_path, b"Welcome Note.txt");
         let _ = std::fs::write(path(&note_path), WELCOME);
-        gen.notes.push(NoteItem::new(b"Welcome Note.txt", b"Welcome Note", &note_path, NOTE_TYPE_TEXT));
+        gen.notes.push(NoteItem::new(b"Welcome Note.txt", b"Welcome Note", &note_path, NoteType::Text));
         mgr.notebooks.push(gen);
     }
 }
 
 /// The trash folder of mgr (made if missing)
 pub fn notes_store_trash_dir(mgr: &NotesManager) -> Vec<u8> {
-    let trash = build(mgr.root.to_bytes(), NOTES_STORE_TRASH.to_bytes());
+    let trash = build(&mgr.root, NOTES_STORE_TRASH);
     mkdirs(&trash);
     trash
 }
 
 /// The notes of root: the manifest read, then the folders on disk added
 pub fn notes_store_load(root: &[u8]) -> Box<NotesManager> {
-    let mut mgr = Box::new(NotesManager { root: cstring(root), next_note_id: 1, ..NotesManager::default() });
+    let mut mgr = Box::new(NotesManager { root: root.to_vec(), next_note_id: 1, ..NotesManager::default() });
     mkdirs(root);
     notes_store_trash_dir(&mgr);
 
@@ -406,7 +405,7 @@ pub fn notes_store_load(root: &[u8]) -> Box<NotesManager> {
 pub fn notes_store_find_path(m: &NotesManager, p: &[u8]) -> Option<(usize, usize)> {
     for (i, b) in m.notebooks.iter().enumerate() {
         for (j, it) in b.notes.iter().enumerate() {
-            let ip = it.path.to_bytes();
+            let ip = &it.path;
             if !ip.is_empty() && p.starts_with(ip) && matches!(p.get(ip.len()), None | Some(b'/')) {
                 return Some((i, j));
             }

@@ -6,6 +6,8 @@
 //! and its parts reach it through a pointer (canvas_item_of()).
 
 use crate::canvas::canvas_crop::canvas_draw_cropped_image;
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::ShapeKind;
 use crate::canvas::canvas_doc::{canvas_doc_angle, CanvasBlock, CanvasDoc};
 use crate::canvas::canvas_geometry::{canvas_rotated_bounds, CanvasRect};
 use crate::canvas::canvas_page_private::*;
@@ -15,21 +17,19 @@ use crate::canvas::canvas_text::{
     canvas_text_apply_styles, canvas_text_click_checkbox, canvas_text_ensure_tags, canvas_text_styles_at,
 };
 use crate::gettext::tr;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 pub use crate::canvas::canvas_page_private::{CANVAS_SELECTED_CLASS, MIN_IMAGE_SIZE, MIN_SHAPE_SIZE, MIN_TEXT_WIDTH};
 
 /// The key of the item on its frame (see canvas_item_attach())
 const ITEM_DATA: &str = "canvas-item";
-const LABEL_FIT_FRAMES: c_int = 10;
+const LABEL_FIT_FRAMES: i32 = 10;
 
 /// The item of its frame, or of the frame holding w; None when none
 pub fn canvas_item_find(w: &gtk::Widget) -> Option<CanvasItemRef> {
@@ -68,7 +68,7 @@ pub fn canvas_item_edit(it: &CanvasItemRef) {
         let i = it.borrow();
         (i.kind, i.content_widget(), i.label.clone())
     };
-    if let (CANVAS_BLOCK_TEXT, Some(content)) = (kind, content) {
+    if let (BlockKind::Text, Some(content)) = (kind, content) {
         content.grab_focus();
     } else if let Some(label) = label {
         label.set_visible(true);
@@ -111,11 +111,8 @@ pub fn canvas_item_clear_text_selection(it: &CanvasItemRef) {
 }
 
 fn rotatable(i: &CanvasItem) -> bool {
-    i.kind == CANVAS_BLOCK_SHAPE
-        && matches!(
-            i.shape_type,
-            CANVAS_SHAPE_RECT | CANVAS_SHAPE_ROUND_RECT | CANVAS_SHAPE_ELLIPSE | CANVAS_SHAPE_DIAMOND
-        )
+    i.kind == BlockKind::Shape
+        && matches!(i.shape_type, ShapeKind::Rect | ShapeKind::RoundRect | ShapeKind::Ellipse | ShapeKind::Diamond)
 }
 
 /// A rectangle, an ellipse or a diamond: it can be turned
@@ -145,7 +142,7 @@ pub fn canvas_item_box(i: &CanvasItem) -> CanvasRect {
 }
 
 /// The height of its frame (0 without one)
-pub fn canvas_item_frame_height(i: &CanvasItem) -> c_int {
+pub fn canvas_item_frame_height(i: &CanvasItem) -> i32 {
     i.frame_widget().map_or(0, |f| f.height())
 }
 
@@ -170,9 +167,9 @@ pub fn canvas_item_place_of(i: &mut CanvasItem) {
             surface.move_(&frame, i.x as f64, i.y as f64);
         }
     }
-    if i.kind == CANVAS_BLOCK_TEXT {
+    if i.kind == BlockKind::Text {
         frame.set_size_request(i.w, -1);
-    } else if i.kind == CANVAS_BLOCK_TABLE {
+    } else if i.kind == BlockKind::Table {
         frame.set_size_request(i.w, i.h);
     } else if let Some(content) = i.content_widget() {
         content.set_size_request(i.w, i.h);
@@ -185,11 +182,11 @@ pub fn canvas_item_place(it: &CanvasItemRef) {
 }
 
 fn is_line(i: &CanvasItem) -> bool {
-    i.kind == CANVAS_BLOCK_SHAPE && (i.shape_type == CANVAS_SHAPE_LINE || i.shape_type == CANVAS_SHAPE_ARROW)
+    i.kind == BlockKind::Shape && (i.shape_type == ShapeKind::Line || i.shape_type == ShapeKind::Arrow)
 }
 
 /// Cursor of the resize handle on side (sx, sy)
-fn side_cursor(sx: c_int, sy: c_int) -> &'static str {
+fn side_cursor(sx: i32, sy: i32) -> &'static str {
     if sx == 0 {
         return "ns-resize";
     }
@@ -203,7 +200,7 @@ fn side_cursor(sx: c_int, sy: c_int) -> &'static str {
     }
 }
 
-fn align_side(a: gtk::Align) -> c_int {
+fn align_side(a: gtk::Align) -> i32 {
     match a {
         gtk::Align::Start => -1,
         gtk::Align::End => 1,
@@ -212,7 +209,7 @@ fn align_side(a: gtk::Align) -> c_int {
 }
 
 /// The side (sx, sy) of w when it is a resize handle of a block
-pub fn canvas_item_handle_side(w: &gtk::Widget) -> Option<(c_int, c_int)> {
+pub fn canvas_item_handle_side(w: &gtk::Widget) -> Option<(i32, i32)> {
     w.has_css_class("canvas-corner").then(|| (align_side(w.halign()), align_side(w.valign())))
 }
 
@@ -224,7 +221,7 @@ pub fn canvas_item_is_grip(w: &gtk::Widget) -> bool {
 /// Cursors of the grip, the resize handles and a shape or picture: none
 /// when locked
 fn set_cursors(w: &gtk::Widget, i: &CanvasItem) {
-    let locked = i.locked != 0;
+    let locked = i.locked;
     let content = i.content_widget();
     let mut c = w.first_child();
     while let Some(w) = c {
@@ -232,7 +229,7 @@ fn set_cursors(w: &gtk::Widget, i: &CanvasItem) {
             w.set_cursor_from_name(if locked { None } else { Some("move") });
         } else if let Some((sx, sy)) = canvas_item_handle_side(&w) {
             w.set_cursor_from_name(if locked { None } else { Some(side_cursor(sx, sy)) });
-        } else if Some(&w) == content.as_ref() && (i.kind == CANVAS_BLOCK_SHAPE || i.kind == CANVAS_BLOCK_IMAGE) {
+        } else if Some(&w) == content.as_ref() && (i.kind == BlockKind::Shape || i.kind == BlockKind::Image) {
             // A line: set as the pointer moves over it (canvas_line.c)
             if !is_line(i) {
                 w.set_cursor_from_name(if locked { None } else { Some("move") });
@@ -246,7 +243,6 @@ fn set_cursors(w: &gtk::Widget, i: &CanvasItem) {
 
 /// Lock it in place (its grip and corner hidden), or unlock it
 pub fn canvas_item_set_locked(it: &CanvasItemRef, locked: bool) {
-    let locked = locked as Gboolean;
     let frame = {
         let mut i = it.borrow_mut();
         let Some(frame) = i.frame_widget() else {
@@ -259,7 +255,7 @@ pub fn canvas_item_set_locked(it: &CanvasItemRef, locked: bool) {
         }
         frame
     };
-    if locked != 0 {
+    if locked {
         frame.add_css_class("canvas-locked");
     } else {
         frame.remove_css_class("canvas-locked");
@@ -269,7 +265,7 @@ pub fn canvas_item_set_locked(it: &CanvasItemRef, locked: bool) {
 /// The note moved to dir: pictures are read from there
 pub fn canvas_item_set_dir(it: &CanvasItemRef, dir: Option<&std::path::Path>) {
     let mut i = it.borrow_mut();
-    if i.kind != CANVAS_BLOCK_IMAGE || i.frame_widget().is_none() {
+    if i.kind != BlockKind::Image || i.frame_widget().is_none() {
         return;
     }
     i.dir = dir.map(std::path::Path::to_path_buf);
@@ -284,14 +280,14 @@ fn trigger_notify(it: &Weak<RefCell<CanvasItem>>) {
     }
 }
 
-fn add_resize_handle(overlay: &gtk::Overlay, sx: c_int, sy: c_int) {
+fn add_resize_handle(overlay: &gtk::Overlay, sx: i32, sy: i32) {
     let aligns = [gtk::Align::Start, gtk::Align::Center, gtk::Align::End];
     let handle = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     handle.add_css_class("canvas-corner");
     handle.set_halign(aligns[(sx + 1) as usize]);
     handle.set_valign(aligns[(sy + 1) as usize]);
     handle.set_cursor_from_name(Some(side_cursor(sx, sy)));
-    handle.set_tooltip_text(Some(&tr("Drag to Resize").to_string_lossy()));
+    handle.set_tooltip_text(Some(&tr("Drag to Resize")));
     overlay.add_overlay(&handle);
 }
 
@@ -300,7 +296,7 @@ fn add_resize_handle(overlay: &gtk::Overlay, sx: c_int, sy: c_int) {
 fn item_base_new(
     page: Weak<CanvasPage>,
     surface: &gtk::Fixed,
-    kind: c_int,
+    kind: BlockKind,
     content: Option<&gtk::Widget>,
     on_change: CanvasItemNotify,
 ) -> CanvasItemRef {
@@ -312,11 +308,11 @@ fn item_base_new(
     frame.add_css_class("canvas-block");
     frame.set_focusable(true);
     // A shape is moved by dragging it: no bar above it
-    if kind != CANVAS_BLOCK_SHAPE {
+    if kind != BlockKind::Shape {
         let grip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         grip.add_css_class("canvas-grip");
         grip.set_cursor_from_name(Some("move"));
-        grip.set_tooltip_text(Some(&tr("Drag to Move (Esc, then Arrows)").to_string_lossy()));
+        grip.set_tooltip_text(Some(&tr("Drag to Move (Esc, then Arrows)")));
         frame.append(&grip);
     }
 
@@ -327,7 +323,7 @@ fn item_base_new(
     // A shape: a handle on each corner and side; the others: bottom-right
     for sy in -1..=1 {
         for sx in -1..=1 {
-            if (sx != 0 || sy != 0) && (kind == CANVAS_BLOCK_SHAPE || (sx == 1 && sy == 1)) {
+            if (sx != 0 || sy != 0) && (kind == BlockKind::Shape || (sx == 1 && sy == 1)) {
                 add_resize_handle(&overlay, sx, sy);
             }
         }
@@ -345,7 +341,7 @@ fn set_view_centered(view: &gtk::TextView, centered: bool) {
 }
 
 fn text_view(i: &CanvasItem) -> Option<gtk::TextView> {
-    if i.kind != CANVAS_BLOCK_TEXT {
+    if i.kind != BlockKind::Text {
         return None;
     }
     i.content_widget().and_downcast()
@@ -380,7 +376,7 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
         let len = args[3].get::<i32>().ok()?;
         let end = location.offset();
         let inserted = if len < 0 { text } else { text.get(..len as usize).unwrap_or(text) };
-        let start = end - inserted.chars().count() as c_int;
+        let start = end - inserted.chars().count() as i32;
         let mut styles = 0;
         if start > 0 {
             let prev = buffer.iter_at_offset(start - 1);
@@ -437,7 +433,7 @@ fn add_text(
     view.set_wrap_mode(gtk::WrapMode::WordChar);
     view.set_accepts_tab(false);
     set_view_centered(&view, b.centered);
-    let it = item_base_new(page, surface, CANVAS_BLOCK_TEXT, Some(view.upcast_ref()), on_change);
+    let it = item_base_new(page, surface, BlockKind::Text, Some(view.upcast_ref()), on_change);
     let buffer = view.buffer();
     {
         let mut i = it.borrow_mut();
@@ -470,7 +466,7 @@ fn add_text(
     it
 }
 
-fn draw_image(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_int) {
+fn draw_image(i: &CanvasItem, cr: &gtk::cairo::Context, width: i32, height: i32) {
     let Some(dir) = &i.dir else {
         return;
     };
@@ -483,7 +479,7 @@ fn draw_image(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_
 }
 
 /// The draw function of the item's own area
-fn set_draw(area: &gtk::DrawingArea, it: &CanvasItemRef, draw: fn(&CanvasItem, &gtk::cairo::Context, c_int, c_int)) {
+fn set_draw(area: &gtk::DrawingArea, it: &CanvasItemRef, draw: fn(&CanvasItem, &gtk::cairo::Context, i32, i32)) {
     let weak = Rc::downgrade(it);
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(i) = weak.upgrade().as_ref().and_then(|it| it.try_borrow().ok()) {
@@ -501,7 +497,7 @@ fn add_image(
 ) -> CanvasItemRef {
     let area = gtk::DrawingArea::new();
     area.set_cursor_from_name(Some("move"));
-    let it = item_base_new(page, surface, CANVAS_BLOCK_IMAGE, Some(area.upcast_ref()), on_change);
+    let it = item_base_new(page, surface, BlockKind::Image, Some(area.upcast_ref()), on_change);
     {
         let mut i = it.borrow_mut();
         i.dir = dir.map(std::path::Path::to_path_buf);
@@ -522,14 +518,14 @@ fn add_image(
 }
 
 /// Draws from the item's own fields: the block it was made from is gone
-fn draw_shape(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_int) {
+fn draw_shape(i: &CanvasItem, cr: &gtk::cairo::Context, width: i32, height: i32) {
     let view = RoughShape {
-        kind: CANVAS_BLOCK_SHAPE,
+        kind: BlockKind::Shape,
         shape_type: i.shape_type,
         stroke_color: i.stroke_color.as_bytes(),
         fill_style: i.fill_style,
         stroke_width: i.stroke_width,
-        rough: i.rough != 0,
+        rough: i.rough,
         points: &i.points,
     };
     canvas_rough_draw_shape(cr, &view, width, height);
@@ -537,7 +533,7 @@ fn draw_shape(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_
     let Some(frame) = i.frame_widget() else {
         return;
     };
-    if is_line(i) && i.locked == 0 && (frame.has_focus() || frame.has_css_class(CANVAS_SELECTED_CLASS)) {
+    if is_line(i) && !i.locked && (frame.has_focus() || frame.has_css_class(CANVAS_SELECTED_CLASS)) {
         canvas_rough_draw_line_handles(cr, view.points, width, height, i.active_point);
     }
 }
@@ -687,14 +683,14 @@ fn add_shape(
 ) -> CanvasItemRef {
     let area = gtk::DrawingArea::new();
     area.set_cursor_from_name(Some("move"));
-    let it = item_base_new(page, surface, CANVAS_BLOCK_SHAPE, Some(area.upcast_ref()), on_change);
+    let it = item_base_new(page, surface, BlockKind::Shape, Some(area.upcast_ref()), on_change);
     let line = {
         let mut i = it.borrow_mut();
         i.shape_type = b.shape_type;
         i.stroke_color = if b.stroke_color.is_empty() { "fg".to_string() } else { b.stroke_color.clone() };
         i.fill_style = b.fill_style;
         i.stroke_width = if b.stroke_width > 0 { b.stroke_width } else { 2 };
-        i.rough = b.rough as Gboolean;
+        i.rough = b.rough;
         i.points = b.points.clone();
         i.x = b.x;
         i.y = b.y;
@@ -709,7 +705,7 @@ fn add_shape(
     set_draw(&area, &it, draw_shape);
     if line {
         make_line(&it);
-    } else if b.shape_type != CANVAS_SHAPE_FREEHAND {
+    } else if b.shape_type != ShapeKind::Freehand {
         add_label(&it, &b.text);
     }
     canvas_item_place(&it);
@@ -722,10 +718,10 @@ fn add_table(
     b: &CanvasBlock,
     on_change: CanvasItemNotify,
 ) -> CanvasItemRef {
-    let it = item_base_new(page, surface, CANVAS_BLOCK_TABLE, None, on_change);
+    let it = item_base_new(page, surface, BlockKind::Table, None, on_change);
     // The table's own copy of its cells, edited by its widget
     let tb = CanvasBlock {
-        kind: CANVAS_BLOCK_TABLE,
+        kind: BlockKind::Table,
         table_rows: b.table_rows,
         table_cols: b.table_cols,
         cells: b.cells.clone(),
@@ -768,11 +764,10 @@ pub fn canvas_item_new(
 ) -> Option<CanvasItemRef> {
     adopt();
     let it = match b.kind {
-        CANVAS_BLOCK_TEXT => add_text(page, surface, b, on_change),
-        CANVAS_BLOCK_IMAGE => add_image(page, surface, dir, b, on_change),
-        CANVAS_BLOCK_SHAPE => add_shape(page, surface, b, on_change),
-        CANVAS_BLOCK_TABLE => add_table(page, surface, b, on_change),
-        _ => return None,
+        BlockKind::Text => add_text(page, surface, b, on_change),
+        BlockKind::Image => add_image(page, surface, dir, b, on_change),
+        BlockKind::Shape => add_shape(page, surface, b, on_change),
+        BlockKind::Table => add_table(page, surface, b, on_change),
     };
     {
         let mut i = it.borrow_mut();
@@ -787,7 +782,7 @@ pub fn canvas_item_new(
 
 /// The block of it, added to doc
 fn item_to_block<'a>(doc: &'a mut CanvasDoc, i: &CanvasItem) -> &'a mut CanvasBlock {
-    if i.kind == CANVAS_BLOCK_IMAGE {
+    if i.kind == BlockKind::Image {
         let b = doc.add_image(i.x, i.y, i.w, i.h, &i.src);
         b.crop_x = i.crop_x;
         b.crop_y = i.crop_y;
@@ -795,19 +790,19 @@ fn item_to_block<'a>(doc: &'a mut CanvasDoc, i: &CanvasItem) -> &'a mut CanvasBl
         b.crop_h = i.crop_h;
         return b;
     }
-    if i.kind == CANVAS_BLOCK_SHAPE {
+    if i.kind == BlockKind::Shape {
         let label = canvas_item_label(i);
         let b = doc.add_shape(i.x, i.y, i.w, i.h, i.shape_type);
         b.stroke_color = i.stroke_color.clone();
         b.fill_style = i.fill_style;
         b.stroke_width = i.stroke_width;
-        b.rough = i.rough != 0;
+        b.rough = i.rough;
         b.angle = if rotatable(i) { i.angle } else { 0.0 };
         b.points = i.points.clone();
         b.text = label.unwrap_or_default();
         return b;
     }
-    let tb = if i.kind == CANVAS_BLOCK_TABLE { i.content_widget().and_then(|c| canvas_table_block(&c)) } else { None };
+    let tb = if i.kind == BlockKind::Table { i.content_widget().and_then(|c| canvas_table_block(&c)) } else { None };
     if let Some(tb) = tb {
         let b = doc.add_table(i.x, i.y, tb.table_rows, tb.table_cols);
         b.w = i.w;
@@ -854,7 +849,7 @@ pub fn canvas_items_doc(surface: &gtk::Widget) -> CanvasDoc {
             }
             b.start_id = i.start_id;
             b.end_id = i.end_id;
-            b.locked = i.locked != 0;
+            b.locked = i.locked;
             b.group = i.group;
         }
         c = w.next_sibling();

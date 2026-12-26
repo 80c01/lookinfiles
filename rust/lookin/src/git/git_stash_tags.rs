@@ -5,20 +5,19 @@
 
 use crate::git::git_lib::{git_lib_object_short_id, git_lib_repo, git_lib_signature_date};
 use crate::git::git_utils::git_show_commit;
-use crate::glib::{self, cstring};
-use std::ffi::{c_uint, CString};
+use crate::glib::{self};
 
 /// A stash
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitStashInfo {
-    pub index: c_uint,
+    pub index: u32,
     /// "stash@{0}"
-    pub name: CString,
+    pub name: String,
     /// Valid UTF-8
-    pub message: CString,
-    pub hash: CString,
+    pub message: String,
+    pub hash: String,
     /// The commit of its untracked files, if any
-    pub untracked_hash: Option<CString>,
+    pub untracked_hash: Option<String>,
     pub time: i64,
 }
 
@@ -26,15 +25,15 @@ pub struct GitStashInfo {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitTagInfo {
     /// Without refs/tags/, valid UTF-8
-    pub name: CString,
+    pub name: String,
     pub annotated: bool,
     /// The commit it points to, None if none
-    pub hash: Option<CString>,
-    pub short_hash: Option<CString>,
+    pub hash: Option<String>,
+    pub short_hash: Option<String>,
     /// The first line of message
-    pub subject: CString,
+    pub subject: String,
     /// The tag's message, else its commit's ("" if none)
-    pub message: CString,
+    pub message: String,
     pub time: i64,
 }
 
@@ -45,8 +44,8 @@ fn chomp(s: &[u8]) -> &[u8] {
 }
 
 /// text as valid UTF-8 without its trailing blanks (None: "")
-fn clean_text(text: Option<&[u8]>) -> CString {
-    cstring(chomp(&glib::make_valid(glib::until_nul(text.unwrap_or_default()))))
+fn clean_text(text: Option<&[u8]>) -> String {
+    crate::glib::lossy(chomp(&glib::make_valid(glib::until_nul(text.unwrap_or_default()))))
 }
 
 /// First line of message that is not blank
@@ -57,8 +56,8 @@ fn first_line(message: &[u8]) -> &[u8] {
     chomp(&p[..end])
 }
 
-fn oid_text(id: git2::Oid) -> CString {
-    cstring(id.to_string().as_bytes())
+fn oid_text(id: git2::Oid) -> String {
+    crate::glib::lossy(id.to_string().as_bytes())
 }
 
 // --- Stashes
@@ -66,8 +65,8 @@ fn oid_text(id: git2::Oid) -> CString {
 /// A stash of the reflog of refs/stash
 fn stash_info(repo: &git2::Repository, index: usize, message: Option<&[u8]>, id: git2::Oid) -> GitStashInfo {
     let mut s_ref = GitStashInfo::default();
-    s_ref.index = index as c_uint;
-    s_ref.name = cstring(format!("stash@{{{}}}", s_ref.index).as_bytes());
+    s_ref.index = index as u32;
+    s_ref.name = format!("stash@{{{}}}", s_ref.index);
     s_ref.message = clean_text(message);
     s_ref.hash = oid_text(id);
     if let Ok(commit) = repo.find_commit(id) {
@@ -104,10 +103,10 @@ pub fn git_read_stashes(root: &[u8]) -> Option<Vec<GitStashInfo>> {
 fn tag_info(repo: &git2::Repository, ref_name: &[u8], id: git2::Oid) -> Option<GitTagInfo> {
     let obj = repo.find_object(id, None).ok()?;
     let mut tr = GitTagInfo::default();
-    let mut message: Option<CString> = None;
+    let mut message: Option<String> = None;
     let full = glib::until_nul(ref_name);
     let name = full.strip_prefix(b"refs/tags/").unwrap_or(full);
-    tr.name = cstring(&glib::make_valid(name));
+    tr.name = crate::glib::lossy(&glib::make_valid(name));
     if let Some(tag) = obj.as_tag() {
         tr.annotated = true;
         message = Some(clean_text(tag.message_bytes()));
@@ -117,7 +116,7 @@ fn tag_info(repo: &git2::Repository, ref_name: &[u8], id: git2::Oid) -> Option<G
     }
     if let Ok(target) = obj.peel(git2::ObjectType::Commit) {
         tr.hash = Some(oid_text(target.id()));
-        tr.short_hash = Some(cstring(&git_lib_object_short_id(&target)));
+        tr.short_hash = Some(crate::glib::lossy(&git_lib_object_short_id(&target)));
         if let Some(commit) = target.as_commit() {
             if message.is_none() {
                 message = Some(clean_text(Some(commit.message_bytes())));
@@ -128,7 +127,7 @@ fn tag_info(repo: &git2::Repository, ref_name: &[u8], id: git2::Oid) -> Option<G
         }
     }
     tr.message = message.unwrap_or_default();
-    tr.subject = cstring(first_line(tr.message.to_bytes()));
+    tr.subject = crate::glib::lossy(first_line(tr.message.as_bytes()));
     Some(tr)
 }
 
@@ -143,7 +142,7 @@ pub fn git_read_tags(root: &[u8]) -> Option<Vec<GitTagInfo>> {
     });
     // Newest first; the same date (tags made together): the greatest name first
     list.sort_by(|a, b| {
-        b.time.cmp(&a.time).then_with(|| 0.cmp(&glib::utf8_collate(a.name.to_bytes(), b.name.to_bytes())))
+        b.time.cmp(&a.time).then_with(|| 0.cmp(&glib::utf8_collate(a.name.as_bytes(), b.name.as_bytes())))
     });
     Some(list)
 }
@@ -200,7 +199,7 @@ pub fn git_show_tag(root: &[u8], name: &[u8]) -> Option<Vec<u8>> {
     let repo = git_lib_repo(root)?;
     let (mut out, commit_hash) = tag_header(&repo, &format!("refs/tags/{name}"))?;
     drop(repo);
-    if let Some(commit) = commit_hash.and_then(|h| show_commit(root, h.to_bytes())) {
+    if let Some(commit) = commit_hash.and_then(|h| show_commit(root, h.as_bytes())) {
         out.extend_from_slice(&commit);
     }
     Some(glib::make_valid(&out))
@@ -208,7 +207,7 @@ pub fn git_show_tag(root: &[u8], name: &[u8]) -> Option<Vec<u8>> {
 
 /// The header of the tag ref_name of repo (empty for a lightweight one) and
 /// the commit it points to
-fn tag_header(repo: &git2::Repository, ref_name: &str) -> Option<(Vec<u8>, Option<CString>)> {
+fn tag_header(repo: &git2::Repository, ref_name: &str) -> Option<(Vec<u8>, Option<String>)> {
     let obj = repo.revparse_single(ref_name).ok()?;
     let mut out = Vec::new();
     if let Some(tag) = obj.as_tag() {

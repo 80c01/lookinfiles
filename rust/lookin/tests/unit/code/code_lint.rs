@@ -3,6 +3,7 @@
 use crate::support::Suite;
 use lookin::code::code_lint::{code_lint_check, code_lint_source_name};
 use lookin::code::lsp_protocol::LspDiagnostic;
+use lookin::code::lsp_protocol::Severity;
 
 pub const SUITE: Suite = Suite {
     name: "code_lint",
@@ -12,10 +13,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::LSP_SEVERITY_ERROR;
 
 fn source_name(path: Option<&str>) -> Option<&'static str> {
-    code_lint_source_name(path.unwrap_or_default().as_bytes()).map(|s| s.to_str().unwrap())
+    code_lint_source_name(path.unwrap_or_default().as_bytes())
 }
 
 /// The diagnostics of text
@@ -28,7 +28,7 @@ fn diags(d: &[LspDiagnostic]) -> Vec<&LspDiagnostic> {
 }
 
 fn source(d: &LspDiagnostic) -> Option<&str> {
-    d.source.as_ref().map(|s| s.to_str().unwrap())
+    d.source.as_deref()
 }
 
 fn source_names() {
@@ -49,7 +49,7 @@ fn json() {
     let d = check("test.json", "{\n  \"a\": 1,\n  \"b\": [1, 2\n}\n");
     let v = diags(&d);
     assert_eq!(v.len(), 1);
-    assert_eq!(v[0].severity, LSP_SEVERITY_ERROR);
+    assert_eq!(v[0].severity, Severity::Error);
     assert_eq!(source(v[0]), Some("json"));
     assert_eq!(v[0].line, 3);
     assert!(!v[0].message.is_empty());

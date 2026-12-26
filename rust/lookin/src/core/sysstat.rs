@@ -7,13 +7,13 @@
 
 use crate::glib;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_double, c_int, c_uint, CString};
+use std::ffi::{c_char, c_double, CString};
 use std::sync::Mutex;
 
 const SECTOR_BYTES: f64 = 512.0;
 const USEC_PER_SEC: f64 = gtk4::glib::ffi::G_USEC_PER_SEC as f64;
-pub const PROCS: c_int = 1 << 0;
-pub const MOUNTS: c_int = 1 << 1;
+pub const PROCS: i32 = 1 << 0;
+pub const MOUNTS: i32 = 1 << 1;
 
 /// SysCpuTimes: cumulated CPU times of /proc/stat, in clock ticks
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -43,7 +43,7 @@ pub struct SysMemInfo {
 /// SysNetDev
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysNetDev {
-    pub name: CString,
+    pub name: String,
     pub rx_bytes: u64,
     pub tx_bytes: u64,
 }
@@ -51,7 +51,7 @@ pub struct SysNetDev {
 /// SysDiskDev
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysDiskDev {
-    pub name: CString,
+    pub name: String,
     pub read_sectors: u64,
     pub write_sectors: u64,
     pub io_ms: u64,
@@ -60,9 +60,9 @@ pub struct SysDiskDev {
 /// SysMount
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysMount {
-    pub device: CString,
+    pub device: String,
     pub mount_point: CString,
-    pub fs_type: CString,
+    pub fs_type: String,
     pub total: u64,
     pub used: u64,
     pub avail: u64,
@@ -71,14 +71,14 @@ pub struct SysMount {
 /// SysProc
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysProc {
-    pub pid: c_int,
-    pub name: CString,
+    pub pid: i32,
+    pub name: String,
     pub state: c_char,
     pub cpu_ticks: u64,
     pub rss_pages: u64,
-    pub threads: c_uint,
-    pub uid: c_uint,
-    pub user: CString,
+    pub threads: u32,
+    pub uid: u32,
+    pub user: String,
     pub cpu_percent: c_double,
 }
 
@@ -89,8 +89,8 @@ pub struct SysSample {
     pub cpu: Vec<SysCpuTimes>, // all, then each CPU
     pub mem: SysMemInfo,
     pub load: [c_double; 3],
-    pub tasks_running: c_uint,
-    pub tasks_total: c_uint,
+    pub tasks_running: u32,
+    pub tasks_total: u32,
     pub uptime: c_double,
     pub net: Vec<SysNetDev>,
     pub disks: Vec<SysDiskDev>,
@@ -254,7 +254,7 @@ pub fn sysstat_mem_used(mem: &SysMemInfo) -> u64 {
 
 /// /proc/loadavg: the three loads (each set once read: some may be set
 /// on a failure), the tasks running and their total
-pub fn sysstat_parse_loadavg(text: &[u8], load: &mut [c_double; 3], running: &mut c_uint, total: &mut c_uint) -> bool {
+pub fn sysstat_parse_loadavg(text: &[u8], load: &mut [c_double; 3], running: &mut u32, total: &mut u32) -> bool {
     let text = glib::until_nul(text);
     let mut p = 0;
     for l in load.iter_mut() {
@@ -265,11 +265,11 @@ pub fn sysstat_parse_loadavg(text: &[u8], load: &mut [c_double; 3], running: &mu
         *l = v;
         p += read;
     }
-    let r = next_u64(text, &mut p) as c_uint;
+    let r = next_u64(text, &mut p) as u32;
     let mut t = 0;
     if at(text, p) == b'/' {
         p += 1;
-        t = next_u64(text, &mut p) as c_uint;
+        t = next_u64(text, &mut p) as u32;
     }
     *running = r;
     *total = t;
@@ -293,7 +293,7 @@ pub fn sysstat_parse_netdev(text: &[u8]) -> Vec<SysNetDev> {
             continue;
         }
         let mut p = colon + 1;
-        let mut d = SysNetDev { name: glib::cstring(name), ..Default::default() };
+        let mut d = SysNetDev { name: glib::lossy(name), ..Default::default() };
         d.rx_bytes = next_u64(b, &mut p);
         for _ in 0..7 {
             next_u64(b, &mut p); // packets errs drop fifo frame compressed multicast
@@ -331,7 +331,7 @@ pub fn sysstat_parse_diskstats(text: &[u8], keep: Option<&dyn Fn(&[u8]) -> bool>
             continue;
         }
         p = name_end;
-        let mut d = SysDiskDev { name: glib::cstring(name), ..Default::default() };
+        let mut d = SysDiskDev { name: glib::lossy(name), ..Default::default() };
         next_u64(l, &mut p); // reads completed
         next_u64(l, &mut p); // reads merged
         d.read_sectors = next_u64(l, &mut p);
@@ -399,9 +399,9 @@ pub fn sysstat_parse_mounts(text: &[u8]) -> Vec<SysMount> {
         seen.insert(dk);
         seen.insert(mk);
         out.push(SysMount {
-            device: glib::cstring(&dev),
+            device: glib::lossy(&dev),
             mount_point: glib::cstring(&dir),
-            fs_type: glib::cstring(f[2]),
+            fs_type: glib::lossy(f[2]),
             ..Default::default()
         });
     }
@@ -442,11 +442,11 @@ pub fn sysstat_parse_pid_stat(text: &[u8], out: &mut SysProc) -> bool {
         return false;
     }
     let mut p = 0;
-    let pid = next_u64(b, &mut p) as c_int;
+    let pid = next_u64(b, &mut p) as i32;
     if pid <= 0 {
         return false;
     }
-    let name = glib::cstring(&glib::make_valid(&b[open + 1..close]));
+    let name = glib::lossy(&glib::make_valid(&b[open + 1..close]));
     let mut p = close + 1;
     while blank(at(b, p)) {
         p += 1;
@@ -482,7 +482,7 @@ pub fn sysstat_parse_pid_stat(text: &[u8], out: &mut SysProc) -> bool {
     out.name = name;
     out.state = state;
     out.cpu_ticks = utime.wrapping_add(stime);
-    out.threads = threads as c_uint;
+    out.threads = threads as u32;
     out.rss_pages = rss;
     true
 }
@@ -490,15 +490,15 @@ pub fn sysstat_parse_pid_stat(text: &[u8], out: &mut SysProc) -> bool {
 /// User names by uid, shared by the worker threads
 static USER_NAMES: Mutex<Option<HashMap<u32, Vec<u8>>>> = Mutex::new(None);
 
-fn user_name(uid: u32) -> CString {
+fn user_name(uid: u32) -> String {
     let mut names = USER_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let names = names.get_or_insert_with(HashMap::new);
     if let Some(known) = names.get(&uid) {
-        return glib::cstring(known);
+        return glib::lossy(known);
     }
     let name = passwd_name(uid).unwrap_or_else(|| uid.to_string().into_bytes());
     names.insert(uid, name.clone());
-    glib::cstring(&name)
+    glib::lossy(&name)
 }
 
 /// The account name of uid (getpwuid_r() with the C's 1 KiB buffer)
@@ -617,7 +617,7 @@ fn keep_sys_block(name: &[u8]) -> bool {
 }
 
 /// A snapshot of a /proc root (None: /proc); flags: PROCS, MOUNTS
-pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: c_int) -> SysSample {
+pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: i32) -> SysSample {
     let real = proc_root.is_none_or(|r| glib::until_nul(r) == b"/proc");
     let root = proc_root_or_default(proc_root);
     let mut s = SysSample { time_us: gtk4::glib::monotonic_time(), ..Default::default() };
@@ -720,7 +720,7 @@ pub fn sysstat_sample_rates(cur: &mut SysSample, prev: Option<&SysSample>) {
     if let (Some(procs), Some(prev_procs)) = (c.procs.as_mut(), pv.procs.as_ref()) {
         let ncpu = if ncur > 1 { ncur - 1 } else { 1 };
         let elapsed = sysstat_cpu_elapsed(&pv.cpu[0], &c.cpu[0]);
-        let mut before: HashMap<c_int, &SysProc> = HashMap::new();
+        let mut before: HashMap<i32, &SysProc> = HashMap::new();
         for p in prev_procs {
             before.insert(p.pid, p);
         }

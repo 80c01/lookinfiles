@@ -7,13 +7,21 @@
 
 use crate::chrome::themes::ThemesPage;
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
-use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, AppData};
+use crate::core::countdown::TimerExpiry;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::settings_store::EditorKeys;
+use crate::core::settings_store::PanelRule;
+use crate::core::settings_store::PlaceRule;
+use crate::core::settings_store::SshChoice;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{editor_open, editor_set_all_preview_paused};
 use crate::editor::editor_tagbar::editor_tagbar_set_shown;
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
 use crate::search::search::search_mode_changed;
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
@@ -24,42 +32,31 @@ use gtk4 as gtk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
-
-type Gboolean = glib::ffi::gboolean;
-const FALSE: Gboolean = 0;
-
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsExpiry, SettingsSsh
 use crate::core::settings_store::{
-    SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM, SETTINGS_EXPIRY_COUNT_ON,
-    SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP, SETTINGS_MAX_COLUMN, SETTINGS_MAX_SIZE, SETTINGS_MAX_TIMER_MINUTES,
-    SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH, SETTINGS_PANEL_HIDE, SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW,
-    SETTINGS_PLACE_BELOW, SETTINGS_PLACE_BESIDE, SETTINGS_PLACE_KEEP, SETTINGS_SSH_AUTO, SETTINGS_SSH_LIBSSH,
-    SETTINGS_SSH_OPENSSH,
+    SETTINGS_MAX_COLUMN, SETTINGS_MAX_SIZE, SETTINGS_MAX_TIMER_MINUTES, SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH,
 };
-use crate::core::ssh_session::SSH_TRANSPORT_LIBSSH;
+use crate::core::ssh_session::Transport;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 /// Responses of the page buttons other than the Appearance ones (themes.rs)
-const RESPONSE_EDIT_LSP: c_int = 20;
-const RESPONSE_CURRENT_SIZE: c_int = 21;
+const RESPONSE_EDIT_LSP: i32 = 20;
+const RESPONSE_CURRENT_SIZE: i32 = 21;
 
-pub const PREFERENCES_APPEARANCE: &CStr = c"appearance";
+pub const PREFERENCES_APPEARANCE: &str = "appearance";
 
 /// Drop-down order of the SSH transports
-const SSH_CHOICES: [c_int; 3] = [SETTINGS_SSH_AUTO, SETTINGS_SSH_LIBSSH, SETTINGS_SSH_OPENSSH];
+const SSH_CHOICES: [SshChoice; 3] = [SshChoice::Auto, SshChoice::Libssh, SshChoice::Openssh];
 /// Drop-down order of the panel rules of the Auto layout
-const PANEL_CHOICES: [c_int; 3] = [SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW, SETTINGS_PANEL_HIDE];
+const PANEL_CHOICES: [PanelRule; 3] = [PanelRule::Keep, PanelRule::Show, PanelRule::Hide];
 /// Drop-down order of the terminal places of the Auto layout
-const PLACE_CHOICES: [c_int; 3] = [SETTINGS_PLACE_KEEP, SETTINGS_PLACE_BELOW, SETTINGS_PLACE_BESIDE];
+const PLACE_CHOICES: [PlaceRule; 3] = [PlaceRule::Keep, PlaceRule::Below, PlaceRule::Beside];
 /// Drop-down order of the expiry actions of timer 1
-const EXPIRIES: [c_int; 3] = [SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP, SETTINGS_EXPIRY_COUNT_ON];
+const EXPIRIES: [TimerExpiry; 3] = [TimerExpiry::Restart, TimerExpiry::Stop, TimerExpiry::CountOn];
 /// Drop-down order of the editor modes
-const MODES: [c_int; 3] = [SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM, SETTINGS_EDITOR_EMACS];
+const MODES: [EditorKeys; 3] = [EditorKeys::Notepad, EditorKeys::Vim, EditorKeys::Emacs];
 
 thread_local! {
     /// Section shown by preferences_show(app, NULL)
@@ -99,47 +96,41 @@ struct Preferences {
     ssh: gtk::DropDown,        // SSH_CHOICES
 }
 
-/// A translated string (tr_static_cstr()) as a &str
-fn s(text: &'static CStr) -> &'static str {
-    text.to_str().unwrap_or_default()
+/// A translated string (tr_static()) as a &str
+fn s(text: &'static str) -> &'static str {
+    text
 }
 
-pub fn preferences_editor_mode(editor: c_int) -> c_int {
+pub fn preferences_editor_mode(editor: EditorKeys) -> EditorMode {
     match editor {
-        SETTINGS_EDITOR_VIM => EDITOR_MODE_VIM,
-        SETTINGS_EDITOR_EMACS => EDITOR_MODE_EMACS,
-        _ => EDITOR_MODE_NOTEPAD,
+        EditorKeys::Vim => EditorMode::Vim,
+        EditorKeys::Emacs => EditorMode::Emacs,
+        EditorKeys::Notepad => EditorMode::Notepad,
     }
 }
 
-fn settings_editor_of(mode: c_int) -> c_int {
+fn settings_editor_of(mode: EditorMode) -> EditorKeys {
     match mode {
-        EDITOR_MODE_VIM => SETTINGS_EDITOR_VIM,
-        EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => SETTINGS_EDITOR_EMACS,
-        _ => SETTINGS_EDITOR_NOTEPAD,
+        EditorMode::Vim => EditorKeys::Vim,
+        EditorMode::Emacs | EditorMode::Orgmode => EditorKeys::Emacs,
+        _ => EditorKeys::Notepad,
     }
 }
 
 /// The index of value in choices (0 if missing)
-fn choice_index(choices: &[c_int; 3], value: c_int) -> c_uint {
-    let mut selected = 0;
-    for (i, &c) in choices.iter().enumerate() {
-        if c == value {
-            selected = i as c_uint;
-        }
-    }
-    selected
+fn choice_index<T: PartialEq>(choices: &[T; 3], value: T) -> u32 {
+    choices.iter().position(|c| *c == value).unwrap_or(0) as u32
 }
 
 /// The choice at the drop-down's selection (fallback past the end)
-fn choice_selected(drop: &gtk::DropDown, choices: &[c_int; 3], fallback: c_int) -> c_int {
+fn choice_selected<T: Copy>(drop: &gtk::DropDown, choices: &[T; 3], fallback: T) -> T {
     choices.get(drop.selected() as usize).copied().unwrap_or(fallback)
 }
 
-pub fn preferences_apply_ssh(ssh: c_int) {
+pub fn preferences_apply_ssh(ssh: SshChoice) {
     ssh_session_choose_libssh(match ssh {
-        SETTINGS_SSH_LIBSSH => 1,
-        SETTINGS_SSH_OPENSSH => 0,
+        SshChoice::Libssh => 1,
+        SshChoice::Openssh => 0,
         _ => -1,
     });
 }
@@ -172,7 +163,7 @@ fn hint_label(text: &str) -> gtk::Label {
     label
 }
 
-fn response_button(dialog: &AppDialog, label: &str, response: c_int, tooltip: &str) -> gtk::Button {
+fn response_button(dialog: &AppDialog, label: &str, response: i32, tooltip: &str) -> gtk::Button {
     let button = gtk::Button::with_mnemonic(label);
     button.set_tooltip_text(Some(tooltip));
     button.set_halign(gtk::Align::Start);
@@ -186,17 +177,17 @@ fn response_button(dialog: &AppDialog, label: &str, response: c_int, tooltip: &s
 }
 
 /// A check button with a mnemonic, active, its tooltip (None: none)
-fn check(label: &str, active: Gboolean, tooltip: Option<&str>) -> gtk::CheckButton {
+fn check(label: &str, active: bool, tooltip: Option<&str>) -> gtk::CheckButton {
     let b = gtk::CheckButton::with_mnemonic(label);
-    b.set_active(active != FALSE);
+    b.set_active(active);
     if let Some(t) = tooltip {
         b.set_tooltip_text(Some(t));
     }
     b
 }
 
-fn active(w: &gtk::CheckButton) -> Gboolean {
-    w.is_active() as Gboolean
+fn active(w: &gtk::CheckButton) -> bool {
+    w.is_active()
 }
 
 /// The editor page: (page, mode, the check buttons in order, ruler, its column)
@@ -204,19 +195,19 @@ fn active(w: &gtk::CheckButton) -> Gboolean {
 fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8], gtk::CheckButton, gtk::SpinButton) {
     let b = page_box();
     let st = &app.settings.get();
-    b.append(&hint_label(s(tr_static_cstr("For editor tabs opened from now on; the tabs already open keep theirs, except for the column line, the tagbar and the minimap. Org files always open in Org-mode."))));
+    b.append(&hint_label(s(tr_static("For editor tabs opened from now on; the tabs already open keep theirs, except for the column line, the tagbar and the minimap. Org files always open in Org-mode."))));
 
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let label = gtk::Label::with_mnemonic(s(tr_static_cstr("_Mode")));
+    let label = gtk::Label::with_mnemonic(s(tr_static("_Mode")));
     label.set_xalign(0.0);
     label.set_hexpand(true);
     let mode = gtk::DropDown::from_strings(&["Notepad", "Vim", "Emacs"]);
     label.set_mnemonic_widget(Some(&mode));
-    mode.set_tooltip_text(Some(s(tr_static_cstr("Keys of new editor tabs, and of the explorer and preview (the global mode of the status bar; -e on the command line)"))));
+    mode.set_tooltip_text(Some(s(tr_static("Keys of new editor tabs, and of the explorer and preview (the global mode of the status bar; -e on the command line)"))));
     let current = settings_editor_of(app.default_editor_mode.get());
     for (i, &m) in MODES.iter().enumerate() {
         if m == current {
-            mode.set_selected(i as c_uint);
+            mode.set_selected(i as u32);
         }
     }
     row.append(&label);
@@ -224,22 +215,22 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
     b.append(&row);
 
     let checks = [
-        check(s(tr_static_cstr("Show _line numbers")), st.line_numbers,
-              Some(s(tr_static_cstr("A tab can still show or hide them from its right-click menu")))),
-        check(s(tr_static_cstr("_Wrap long lines")), st.wrap,
-              Some(s(tr_static_cstr("Long lines continue on the next line instead of scrolling sideways")))),
-        check(s(tr_static_cstr("_Update the preview from the editor")), st.update_preview,
-              Some(s(tr_static_cstr("Saving a file, selecting its tab or clicking into it shows it in the preview, in every tab, the tabs already open too (a tab: Update Preview in its right-click menu)")))),
-        check(s(tr_static_cstr("Save the project's files _before a task (F7)")), st.task_save_first,
-              Some(s(tr_static_cstr("F7 and Shift+F7 first save the edited tabs of files under the task's project, so that it builds what you see")))),
-        check(s(tr_static_cstr("Compile LaTeX documents when sa_ved")), st.latex_on_save,
-              Some(s(tr_static_cstr("Saving a .tex file compiles its main document, as F7 does, and shows its PDF in the preview; the errors go to the Build tab")))),
-        check(s(tr_static_cstr("Show the _tagbar")), st.tagbar,
-              Some(s(tr_static_cstr("Symbols of code files and headings of Markdown files beside the text, in every tab, the tabs already open too (Notepad: Ctrl+K Ctrl+O, Emacs: M-x imenu-list, Vim: :TagbarToggle)")))),
-        check(s(tr_static_cstr("Show the tagbar in the _preview")), st.preview_tagbar,
-              Some(s(tr_static_cstr("Headings of Markdown, HTML, Org, Word, OpenDocument and EPUB previews, PDF bookmarks, beside the text (in the preview: o or Ctrl+K Ctrl+O)")))),
-        check(s(tr_static_cstr("Show the mi_nimap")), st.minimap,
-              Some(s(tr_static_cstr("Overview of a long text beside it, in every editor tab, the tabs already open too, in the preview and in Help (hidden: the scrollbar)")))),
+        check(s(tr_static("Show _line numbers")), st.line_numbers,
+              Some(s(tr_static("A tab can still show or hide them from its right-click menu")))),
+        check(s(tr_static("_Wrap long lines")), st.wrap,
+              Some(s(tr_static("Long lines continue on the next line instead of scrolling sideways")))),
+        check(s(tr_static("_Update the preview from the editor")), st.update_preview,
+              Some(s(tr_static("Saving a file, selecting its tab or clicking into it shows it in the preview, in every tab, the tabs already open too (a tab: Update Preview in its right-click menu)")))),
+        check(s(tr_static("Save the project's files _before a task (F7)")), st.task_save_first,
+              Some(s(tr_static("F7 and Shift+F7 first save the edited tabs of files under the task's project, so that it builds what you see")))),
+        check(s(tr_static("Compile LaTeX documents when sa_ved")), st.latex_on_save,
+              Some(s(tr_static("Saving a .tex file compiles its main document, as F7 does, and shows its PDF in the preview; the errors go to the Build tab")))),
+        check(s(tr_static("Show the _tagbar")), st.tagbar,
+              Some(s(tr_static("Symbols of code files and headings of Markdown files beside the text, in every tab, the tabs already open too (Notepad: Ctrl+K Ctrl+O, Emacs: M-x imenu-list, Vim: :TagbarToggle)")))),
+        check(s(tr_static("Show the tagbar in the _preview")), st.preview_tagbar,
+              Some(s(tr_static("Headings of Markdown, HTML, Org, Word, OpenDocument and EPUB previews, PDF bookmarks, beside the text (in the preview: o or Ctrl+K Ctrl+O)")))),
+        check(s(tr_static("Show the mi_nimap")), st.minimap,
+              Some(s(tr_static("Overview of a long text beside it, in every editor tab, the tabs already open too, in the preview and in Help (hidden: the scrollbar)")))),
     ];
     for c in &checks {
         b.append(c);
@@ -247,12 +238,12 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 
     // Vim's colorcolumn: the line at the left edge of that column
     let ruler_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let ruler = check(s(tr_static_cstr("Show a vertical line at _column")), (st.color_column > 0) as Gboolean,
-                      Some(s(tr_static_cstr("A line before this column in every editor tab, the tabs already open too, and in code previews (Vim: :set colorcolumn=81)"))));
+    let ruler = check(s(tr_static("Show a vertical line at _column")), st.color_column > 0,
+                      Some(s(tr_static("A line before this column in every editor tab, the tabs already open too, and in code previews (Vim: :set colorcolumn=81)"))));
     ruler.set_hexpand(true);
     let ruler_column = gtk::SpinButton::with_range(1.0, SETTINGS_MAX_COLUMN as f64, 1.0);
     ruler_column.set_value(if st.color_column > 0 { st.color_column } else { 81 } as f64);
-    ruler_column.set_tooltip_text(Some(s(tr_static_cstr("81: the line follows the 80th character"))));
+    ruler_column.set_tooltip_text(Some(s(tr_static("81: the line follows the 80th character"))));
     ruler.bind_property("active", &ruler_column, "sensitive").sync_create().build();
     ruler_row.append(&ruler);
     ruler_row.append(&ruler_column);
@@ -284,7 +275,7 @@ fn apply_color_column(app: App) {
     }
 }
 
-fn size_spin(min: c_int, value: c_int) -> gtk::SpinButton {
+fn size_spin(min: i32, value: i32) -> gtk::SpinButton {
     let spin = gtk::SpinButton::with_range(min as f64, SETTINGS_MAX_SIZE as f64, 10.0);
     spin.set_value(value as f64);
     spin
@@ -307,14 +298,14 @@ fn mnemonic_label(text: &str, widget: &impl IsA<gtk::Widget>) -> gtk::Label {
 /// The window page: (page, width, height, welcome)
 fn window_page(dialog: &AppDialog, st: &Settings) -> (gtk::Box, gtk::SpinButton, gtk::SpinButton, gtk::CheckButton) {
     let b = page_box();
-    b.append(&hint_label(s(tr_static_cstr(
+    b.append(&hint_label(s(tr_static(
         "Size of the window at the next launch, in pixels (--size on the command line wins).",
     ))));
     let grid = grid_new();
     let width = size_spin(SETTINGS_MIN_WIDTH, st.width);
     let height = size_spin(SETTINGS_MIN_HEIGHT, st.height);
-    let wl = mnemonic_label(s(tr_static_cstr("Wi_dth")), &width);
-    let hl = mnemonic_label(s(tr_static_cstr("_Height")), &height);
+    let wl = mnemonic_label(s(tr_static("Wi_dth")), &width);
+    let hl = mnemonic_label(s(tr_static("_Height")), &height);
     grid.attach(&wl, 0, 0, 1, 1);
     grid.attach(&width, 1, 0, 1, 1);
     grid.attach(&hl, 0, 1, 1, 1);
@@ -322,14 +313,14 @@ fn window_page(dialog: &AppDialog, st: &Settings) -> (gtk::Box, gtk::SpinButton,
     b.append(&grid);
     b.append(&response_button(
         dialog,
-        s(tr_static_cstr("Use the _current size")),
+        s(tr_static("Use the _current size")),
         RESPONSE_CURRENT_SIZE,
-        s(tr_static_cstr("Fill in the size the window has now")),
+        s(tr_static("Fill in the size the window has now")),
     ));
     let welcome = check(
-        s(tr_static_cstr("Show the _Welcome tab at startup")),
+        s(tr_static("Show the _Welcome tab at startup")),
         st.welcome,
-        Some(s(tr_static_cstr(
+        Some(s(tr_static(
             "The tab of the first launch: where to choose the theme and the editor keys, and the essential shortcuts",
         ))),
     );
@@ -341,11 +332,11 @@ fn window_page(dialog: &AppDialog, st: &Settings) -> (gtk::Box, gtk::SpinButton,
 /// A labelled drop-down of names, at row of grid, selecting selected
 fn grid_choice(
     grid: &gtk::Grid,
-    row: c_int,
+    row: i32,
     label_text: &str,
     tooltip: &str,
     names: &[&str],
-    selected: c_uint,
+    selected: u32,
 ) -> gtk::DropDown {
     let drop = gtk::DropDown::from_strings(names);
     drop.set_selected(selected);
@@ -358,17 +349,17 @@ fn grid_choice(
 
 fn remote_page(st: &Settings) -> (gtk::Box, gtk::DropDown) {
     let b = page_box();
-    b.append(&hint_label(s(tr_static_cstr(
+    b.append(&hint_label(s(tr_static(
         "How LookinFiles connects to remote machines. A change takes effect at the next launch.",
     ))));
     let grid = grid_new();
     let names = [
-        s(tr_static_cstr("Automatic (libssh on Windows, the ssh program elsewhere)")),
-        s(tr_static_cstr("Built-in libssh")),
-        s(tr_static_cstr("The ssh program (OpenSSH)")),
+        s(tr_static("Automatic (libssh on Windows, the ssh program elsewhere)")),
+        s(tr_static("Built-in libssh")),
+        s(tr_static("The ssh program (OpenSSH)")),
     ];
-    let ssh = grid_choice(&grid, 0, s(tr_static_cstr("SSH _connection")),
-                          s(tr_static_cstr("Built-in libssh: one connection per machine for files, commands, notebooks, language servers and terminals, one password. The ssh program: OpenSSH, with one shared connection where it can multiplex (not on Windows).")),
+    let ssh = grid_choice(&grid, 0, s(tr_static("SSH _connection")),
+                          s(tr_static("Built-in libssh: one connection per machine for files, commands, notebooks, language servers and terminals, one password. The ssh program: OpenSSH, with one shared connection where it can multiplex (not on Windows).")),
                           &names, choice_index(&SSH_CHOICES, st.ssh));
     if let Some(label) = grid.child_at(0, 0) {
         label.set_hexpand(true);
@@ -377,13 +368,13 @@ fn remote_page(st: &Settings) -> (gtk::Box, gtk::DropDown) {
     let env = glib::getenv("LOOKINFILES_SSH_LIBSSH");
     if !ssh_session_has_libssh() {
         ssh.set_sensitive(false);
-        b.append(&hint_label(s(tr_static_cstr("This build has no libssh: the ssh program is used."))));
+        b.append(&hint_label(s(tr_static("This build has no libssh: the ssh program is used."))));
     } else if env.is_some_and(|e| !e.is_empty()) {
-        b.append(&hint_label(s(tr_static_cstr("LOOKINFILES_SSH_LIBSSH is set: it wins over this choice."))));
+        b.append(&hint_label(s(tr_static("LOOKINFILES_SSH_LIBSSH is set: it wins over this choice."))));
     }
-    let libssh = ssh_session_transport() == SSH_TRANSPORT_LIBSSH;
-    let transport = if libssh { s(tr_static_cstr("built-in libssh")) } else { s(tr_static_cstr("the ssh program")) };
-    let now = tr("In use now: %s").to_string_lossy().replacen("%s", transport, 1);
+    let libssh = ssh_session_transport() == Transport::Libssh;
+    let transport = if libssh { s(tr_static("built-in libssh")) } else { s(tr_static("the ssh program")) };
+    let now = tr("In use now: %s").replacen("%s", transport, 1);
     b.append(&hint_label(&now));
     (b, ssh)
 }
@@ -394,29 +385,29 @@ fn clock_page(
     st: &Settings,
 ) -> (gtk::Box, gtk::CheckButton, gtk::DropDown, gtk::CheckButton, gtk::CheckButton, gtk::SpinButton, gtk::DropDown) {
     let b = page_box();
-    b.append(&hint_label(s(tr_static_cstr("Click the clock or a timer to set up three timers; right-click a timer to pause it. A timer's last minute is shown in reverse colours and its last ten seconds blink."))));
+    b.append(&hint_label(s(tr_static("Click the clock or a timer to set up three timers; right-click a timer to pause it. A timer's last minute is shown in reverse colours and its last ten seconds blink."))));
     let clock_shown = check(
-        s(tr_static_cstr("Sho_w the time")),
+        s(tr_static("Sho_w the time")),
         st.clock_shown,
-        Some(s(tr_static_cstr("When hidden, an icon opens the timers while none runs (if the timers are shown)"))),
+        Some(s(tr_static("When hidden, an icon opens the timers while none runs (if the timers are shown)"))),
     );
     b.append(&clock_shown);
 
     let grid = grid_new();
-    let formats = [s(tr_static_cstr("24-hour (14:05)")), s(tr_static_cstr("12-hour (2:05 PM)"))];
+    let formats = [s(tr_static("24-hour (14:05)")), s(tr_static("12-hour (2:05 PM)"))];
     let clock_format = grid_choice(
         &grid,
         0,
-        s(tr_static_cstr("Time _format")),
-        s(tr_static_cstr("How the top bar shows the time")),
+        s(tr_static("Time _format")),
+        s(tr_static("How the top bar shows the time")),
         &formats,
-        if st.clock_12h != FALSE { 1 } else { 0 },
+        if st.clock_12h { 1 } else { 0 },
     );
     if let Some(label) = grid.child_at(0, 0) {
         label.set_hexpand(true);
     }
     b.append(&grid);
-    let clock_seconds = check(s(tr_static_cstr("Show the _seconds")), st.clock_seconds, None);
+    let clock_seconds = check(s(tr_static("Show the _seconds")), st.clock_seconds, None);
     b.append(&clock_seconds);
     // The format and the seconds only matter while the time shows
     let on_clock_shown = glib::clone!(
@@ -433,30 +424,29 @@ fn clock_page(
     clock_shown.connect_toggled(on_clock_shown);
 
     let timers = check(
-        s(tr_static_cstr("Show the ti_mers")),
+        s(tr_static("Show the ti_mers")),
         st.timers_shown,
-        Some(s(tr_static_cstr("When off, the top bar shows no timer and a click on the clock does nothing"))),
+        Some(s(tr_static("When off, the top bar shows no timer and a click on the clock does nothing"))),
     );
     timers.set_margin_top(12);
     b.append(&timers);
 
     let timer_grid = grid_new();
-    let label = gtk::Label::with_mnemonic(s(tr_static_cstr("_Timer 1 duration at launch (minutes)")));
+    let label = gtk::Label::with_mnemonic(s(tr_static("_Timer 1 duration at launch (minutes)")));
     label.set_xalign(0.0);
     label.set_hexpand(true);
     let timer = gtk::SpinButton::with_range(0.0, SETTINGS_MAX_TIMER_MINUTES as f64, 5.0);
     timer.set_value(st.timer_minutes as f64);
-    timer.set_tooltip_text(Some(s(tr_static_cstr("0: no timer. Applying a new duration restarts the timer"))));
+    timer.set_tooltip_text(Some(s(tr_static("0: no timer. Applying a new duration restarts the timer"))));
     label.set_mnemonic_widget(Some(&timer));
     timer_grid.attach(&label, 0, 0, 1, 1);
     timer_grid.attach(&timer, 1, 0, 1, 1);
-    let expiries =
-        [s(tr_static_cstr("Restart")), s(tr_static_cstr("Stop at 0:00")), s(tr_static_cstr("Count on below 0:00"))];
+    let expiries = [s(tr_static("Restart")), s(tr_static("Stop at 0:00")), s(tr_static("Count on below 0:00"))];
     let timer_expiry = grid_choice(
         &timer_grid,
         1,
-        s(tr_static_cstr("When timer 1 _expires")),
-        s(tr_static_cstr("Restart at once, stay at 0:00 or count on below 0:00 (-0:01, -0:02…)")),
+        s(tr_static("When timer 1 _expires")),
+        s(tr_static("Restart at once, stay at 0:00 or count on below 0:00 (-0:01, -0:02…)")),
         &expiries,
         choice_index(&EXPIRIES, st.timer_expiry),
     );
@@ -475,39 +465,39 @@ fn clock_page(
 }
 
 /// A drop-down choosing what the Auto layout does with a panel
-fn panel_choice(grid: &gtk::Grid, row: c_int, label_text: &str, tooltip: &str, value: c_int) -> gtk::DropDown {
-    let names = [s(tr_static_cstr("As it is")), s(tr_static_cstr("Shown")), s(tr_static_cstr("Hidden"))];
+fn panel_choice(grid: &gtk::Grid, row: i32, label_text: &str, tooltip: &str, value: PanelRule) -> gtk::DropDown {
+    let names = [s(tr_static("As it is")), s(tr_static("Shown")), s(tr_static("Hidden"))];
     grid_choice(grid, row, label_text, tooltip, &names, choice_index(&PANEL_CHOICES, value))
 }
 
 /// The layouts page: (page, terminal, preview, place, tagbar)
 fn layouts_page(st: &Settings) -> (gtk::Box, gtk::DropDown, gtk::DropDown, gtk::DropDown, gtk::DropDown) {
     let b = page_box();
-    b.append(&hint_label(s(tr_static_cstr("The Auto layout (Alt+L) puts the open files in a grid in the editor panel; it can also show or hide the terminal, the preview and the tagbar, and place the terminal."))));
+    b.append(&hint_label(s(tr_static("The Auto layout (Alt+L) puts the open files in a grid in the editor panel; it can also show or hide the terminal, the preview and the tagbar, and place the terminal."))));
     let grid = grid_new();
     let auto_terminal = panel_choice(
         &grid,
         0,
-        s(tr_static_cstr("_Terminal")),
-        s(tr_static_cstr("Terminal panel with the Auto layout")),
+        s(tr_static("_Terminal")),
+        s(tr_static("Terminal panel with the Auto layout")),
         st.auto_terminal,
     );
     let auto_preview = panel_choice(
         &grid,
         1,
-        s(tr_static_cstr("_Preview")),
-        s(tr_static_cstr("Preview panel with the Auto layout")),
+        s(tr_static("_Preview")),
+        s(tr_static("Preview panel with the Auto layout")),
         st.auto_preview,
     );
-    let places = [s(tr_static_cstr("Where it is")), s(tr_static_cstr("Below")), s(tr_static_cstr("On the right"))];
-    let auto_place = grid_choice(&grid, 2, s(tr_static_cstr("Terminal p_lace")),
-                                 s(tr_static_cstr("Terminal below the preview and the editor panel, or on their right, with the Auto layout (as Ctrl+Shift+L does)")),
+    let places = [s(tr_static("Where it is")), s(tr_static("Below")), s(tr_static("On the right"))];
+    let auto_place = grid_choice(&grid, 2, s(tr_static("Terminal p_lace")),
+                                 s(tr_static("Terminal below the preview and the editor panel, or on their right, with the Auto layout (as Ctrl+Shift+L does)")),
                                  &places, choice_index(&PLACE_CHOICES, st.auto_terminal_place));
     let auto_tagbar = panel_choice(
         &grid,
         3,
-        s(tr_static_cstr("Tag_bar")),
-        s(tr_static_cstr("Tagbar of code and Markdown editor tabs with the Auto layout")),
+        s(tr_static("Tag_bar")),
+        s(tr_static("Tagbar of code and Markdown editor tabs with the Auto layout")),
         st.auto_tagbar,
     );
     b.append(&grid);
@@ -522,14 +512,13 @@ fn code_page(dialog: &AppDialog) -> gtk::Box {
     let b = page_box();
     let path = lsp_ini_path();
     let text = tr("Code navigation starts the language server installed for the file's language (clangd, pylsp, gopls, rust-analyzer...). %s replaces a server's command or turns it off; it is read at the next launch.")
-        .to_string_lossy()
         .replacen("%s", &path.to_string_lossy(), 1);
     b.append(&hint_label(&text));
     b.append(&response_button(
         dialog,
-        s(tr_static_cstr("Edit _lsp.ini")),
+        s(tr_static("Edit _lsp.ini")),
         RESPONSE_EDIT_LSP,
-        s(tr_static_cstr("Open lsp.ini in an editor tab (created with an example if missing)")),
+        s(tr_static("Open lsp.ini in an editor tab (created with an example if missing)")),
     ));
     b
 }
@@ -564,16 +553,16 @@ fn ensure_lsp_ini() -> std::path::PathBuf {
 }
 
 /// The global mode and the mode of new editor tabs become mode
-fn apply_editor_mode(app: App, mode: c_int) {
+fn apply_editor_mode(app: App, mode: EditorMode) {
     if mode == app.default_editor_mode.get() {
         return;
     }
     // Same as picking the global mode in the top bar
     app.default_editor_mode.set(mode);
-    app.nav_prefix.set(NAV_PREFIX_NONE);
+    app.nav_prefix.set(NavPrefix::None);
     app.nav_recenter_step.set(0);
     search_mode_changed(app);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Save the choices and apply those that apply at once
@@ -594,17 +583,17 @@ fn save_settings(p: &Preferences) {
     s.height = p.height.value_as_int();
     s.welcome = active(&p.welcome);
     s.timer_minutes = p.timer.value_as_int();
-    s.timer_expiry = choice_selected(&p.timer_expiry, &EXPIRIES, SETTINGS_EXPIRY_RESTART);
+    s.timer_expiry = choice_selected(&p.timer_expiry, &EXPIRIES, TimerExpiry::Restart);
     s.clock_shown = active(&p.clock_shown);
-    s.clock_12h = (p.clock_format.selected() == 1) as Gboolean;
+    s.clock_12h = p.clock_format.selected() == 1;
     s.clock_seconds = active(&p.clock_seconds);
     s.timers_shown = active(&p.timers);
-    s.auto_terminal = choice_selected(&p.auto_terminal, &PANEL_CHOICES, SETTINGS_PANEL_KEEP);
-    s.auto_preview = choice_selected(&p.auto_preview, &PANEL_CHOICES, SETTINGS_PANEL_KEEP);
-    s.auto_tagbar = choice_selected(&p.auto_tagbar, &PANEL_CHOICES, SETTINGS_PANEL_KEEP);
-    s.auto_terminal_place = choice_selected(&p.auto_place, &PLACE_CHOICES, SETTINGS_PLACE_KEEP);
+    s.auto_terminal = choice_selected(&p.auto_terminal, &PANEL_CHOICES, PanelRule::Keep);
+    s.auto_preview = choice_selected(&p.auto_preview, &PANEL_CHOICES, PanelRule::Keep);
+    s.auto_tagbar = choice_selected(&p.auto_tagbar, &PANEL_CHOICES, PanelRule::Keep);
+    s.auto_terminal_place = choice_selected(&p.auto_place, &PLACE_CHOICES, PlaceRule::Keep);
     // Read at the next launch: the machines connected now keep their transport
-    s.ssh = choice_selected(&p.ssh, &SSH_CHOICES, SETTINGS_SSH_AUTO);
+    s.ssh = choice_selected(&p.ssh, &SSH_CHOICES, SshChoice::Auto);
     if let Err(e) = settings_store_save(&path, &s) {
         eprintln!("[ Preferences not saved: {} ]", e.message());
     }
@@ -617,7 +606,7 @@ fn save_settings(p: &Preferences) {
             ipynb_tab_set_tagbar_shown(app, s.tagbar);
         }
         if s.update_preview != old.update_preview {
-            editor_set_all_preview_paused(app, (s.update_preview == FALSE) as Gboolean);
+            editor_set_all_preview_paused(app, !s.update_preview);
             // every tab: only when changed
         }
         if s.preview_tagbar != old.preview_tagbar {
@@ -677,9 +666,9 @@ pub fn show(app: App, section: Option<&str>) {
     if app_dialog::is_open(&window) {
         return;
     }
-    let dialog = AppDialog::new(Some(s(tr_static_cstr("Preferences"))), Some(&window));
-    dialog.add_button(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL);
-    dialog.add_button(s(tr_static_cstr("_Apply")), APP_RESPONSE_OK);
+    let dialog = AppDialog::new(Some(s(tr_static("Preferences"))), Some(&window));
+    dialog.add_button(s(tr_static("_Cancel")), APP_RESPONSE_CANCEL);
+    dialog.add_button(s(tr_static("_Apply")), APP_RESPONSE_OK);
     dialog.set_default_response(APP_RESPONSE_OK);
     dialog.set_width(680);
 
@@ -690,18 +679,18 @@ pub fn show(app: App, section: Option<&str>) {
     let themes = ThemesPage::new(app, &dialog);
     let appearance = page_box();
     appearance.append(&themes.widget());
-    stack.add_titled(&appearance, Some(s(PREFERENCES_APPEARANCE)), s(tr_static_cstr("Appearance")));
+    stack.add_titled(&appearance, Some(s(PREFERENCES_APPEARANCE)), s(tr_static("Appearance")));
     let (editor, mode, checks, ruler, ruler_column) = editor_page(app);
-    stack.add_titled(&editor, Some("editor"), s(tr_static_cstr("Editor")));
+    stack.add_titled(&editor, Some("editor"), s(tr_static("Editor")));
     let (window_box, width, height, welcome) = window_page(&dialog, &st);
-    stack.add_titled(&window_box, Some("window"), s(tr_static_cstr("Window")));
+    stack.add_titled(&window_box, Some("window"), s(tr_static("Window")));
     let (layouts, auto_terminal, auto_preview, auto_place, auto_tagbar) = layouts_page(&st);
-    stack.add_titled(&layouts, Some("layouts"), s(tr_static_cstr("Layouts")));
+    stack.add_titled(&layouts, Some("layouts"), s(tr_static("Layouts")));
     let (clock, clock_shown, clock_format, clock_seconds, timers, timer, timer_expiry) = clock_page(&st);
-    stack.add_titled(&clock, Some("clock"), s(tr_static_cstr("Clock")));
-    stack.add_titled(&code_page(&dialog), Some("code"), s(tr_static_cstr("Code navigation")));
+    stack.add_titled(&clock, Some("clock"), s(tr_static("Clock")));
+    stack.add_titled(&code_page(&dialog), Some("code"), s(tr_static("Code navigation")));
     let (remote, ssh) = remote_page(&st);
-    stack.add_titled(&remote, Some("remote"), s(tr_static_cstr("Remote machines")));
+    stack.add_titled(&remote, Some("remote"), s(tr_static("Remote machines")));
     let shown = section.map(str::to_string).or_else(|| LAST_SECTION.with(|l| l.borrow().clone()));
     if let Some(name) = shown.filter(|n| stack.child_by_name(n).is_some()) {
         stack.set_visible_child_name(&name);

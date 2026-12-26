@@ -2,7 +2,8 @@
 //! default kind, ranges without an end left out).
 
 use crate::support::Suite;
-use lookin::code::lsp_highlight::{lsp_highlight_parse, LSP_HIGHLIGHT_READ, LSP_HIGHLIGHT_TEXT, LSP_HIGHLIGHT_WRITE};
+use lookin::code::lsp_highlight::lsp_highlight_parse;
+use lookin::code::lsp_highlight::HighlightKind;
 use lookin::formats::json_view::JsonValue;
 
 pub const SUITE: Suite =
@@ -27,12 +28,12 @@ fn parse_case() {
     assert_eq!(a.column, 4);
     assert_eq!(a.end_line, 2);
     assert_eq!(a.end_column, 7);
-    assert_eq!(a.kind, LSP_HIGHLIGHT_WRITE);
+    assert_eq!(a.kind, HighlightKind::Write);
     let b = &items[1];
-    assert_eq!(b.kind, LSP_HIGHLIGHT_TEXT); // the default
+    assert_eq!(b.kind, HighlightKind::Text); // the default
     let c = &items[2];
     assert_eq!(c.end_line, 9);
-    assert_eq!(c.kind, LSP_HIGHLIGHT_READ);
+    assert_eq!(c.kind, HighlightKind::Read);
 }
 
 fn null() {

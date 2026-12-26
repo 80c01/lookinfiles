@@ -24,6 +24,8 @@ use crate::core::profile;
 use crate::core::settings_store::{settings_store_load, settings_store_path};
 use crate::core::ssh_askpass::{ssh_askpass_helper_main, ssh_askpass_is_helper};
 use crate::core::ui_probe::ui_probe_install;
+use crate::core::view_modes::EditorMode;
+use crate::core::view_modes::SidebarView;
 use crate::debug::debug_session::debug_free;
 use crate::editor::editor::{
     editor_current_tab, editor_free_tabs, editor_open, editor_save_all_buffers, editor_set_dedicated,
@@ -46,6 +48,7 @@ use crate::latex::latex_sync::latex_sync_free;
 use crate::media::audio::audio_preview_free;
 use crate::media::video::video_preview_free;
 use crate::notes::note_types::note_type_from_filename;
+use crate::notes::note_types::NoteType;
 use crate::notes::notes::notes_free;
 use crate::notes::notes_actions::notes_find_or_create;
 use crate::org::org_fold::org_fold_free;
@@ -68,12 +71,6 @@ use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, CStr};
 use std::io::Write;
 
-const TRUE: c_int = 1;
-
-use crate::core::app_types::SIDEBAR_VIEW_NOTES;
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
-
 use crate::tasks::task_run::task_run_free;
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_free;
@@ -91,7 +88,7 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
         dialog::dismiss_top(window);
         return glib::Propagation::Stop;
     }
-    if ui::ui_confirm_quit(app) == 0 {
+    if !ui::ui_confirm_quit(app) {
         glib::Propagation::Stop
     } else {
         glib::Propagation::Proceed
@@ -106,7 +103,7 @@ fn open_start_file(app: App, path: &[u8]) {
     // None: not editable (media, too large...): keep the preview
     let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
     if !app.editor_dedicated.get() {
-        editor_set_dedicated(app, TRUE);
+        editor_set_dedicated(app, true);
     }
     if app.left_vbox.get().is_some_and(|w| w.get_visible()) {
         topbar::toggle_files_pill(app);
@@ -147,7 +144,7 @@ Options:\n\
 }
 
 /// g_printerr() of a translated format of %s and its strings
-fn printerr(format: &CStr, args: &[&[u8]]) {
+fn printerr(format: &str, args: &[&[u8]]) {
     glib::g_printerr!("{}", String::from_utf8_lossy(&crate::glib::printf_strs(format, args)));
 }
 
@@ -164,13 +161,13 @@ fn print_usage(to_stdout: bool) {
 }
 
 /// -e / --editor value: None if it is not a known editor mode
-fn parse_editor_mode(val: &[u8]) -> Option<c_int> {
+fn parse_editor_mode(val: &[u8]) -> Option<EditorMode> {
     if val.eq_ignore_ascii_case(b"notepad") {
-        Some(EDITOR_MODE_NOTEPAD)
+        Some(EditorMode::Notepad)
     } else if val.eq_ignore_ascii_case(b"vim") {
-        Some(EDITOR_MODE_VIM)
+        Some(EditorMode::Vim)
     } else if val.eq_ignore_ascii_case(b"emacs") {
-        Some(EDITOR_MODE_EMACS)
+        Some(EditorMode::Emacs)
     } else {
         None
     }
@@ -192,7 +189,7 @@ fn scan_int(s: &[u8]) -> Option<(i64, &[u8])> {
     Some((if neg { -v } else { v }, &digits[n..]))
 }
 
-/// -s / --size value: None if it is not WIDTHxHEIGHT (sscanf "%d %c %d %c"
+/// -s / --size value: None if it is not WIDTHxHEIGHT (sscanf "%d %c %d %"
 /// matching 3 items, a separator x or X, both sizes positive)
 fn parse_size(val: &[u8]) -> Option<(c_int, c_int)> {
     let (w, rest) = scan_int(val)?;
@@ -260,7 +257,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
     profile::init(); // LOOKIN_PROFILE: the origin of the start-up timings
     tune_malloc();
-    i18n_init(if argc > 0 && !(*argv).is_null() { Some(CStr::from_ptr(*argv)) } else { None }); // before any message is printed
+    i18n_init(if argc > 0 && !(*argv).is_null() { CStr::from_ptr(*argv).to_str().ok() } else { None }); // before any message is printed
     let mut start_fullscreen = false;
     // A new user: no configuration folder yet (before anything writes to it)
     let first_launch = !crate::core::app_paths::app_config_path().is_dir();
@@ -293,7 +290,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
             return 0;
         } else if arg == b"-V" || arg == b"--version" {
             let mut out = std::io::stdout().lock();
-            let _ = writeln!(out, "{} {APP_VERSION}", APP_NAME.to_string_lossy());
+            let _ = writeln!(out, "{} {APP_VERSION}", APP_NAME);
             let _ = out.flush();
             return 0;
         } else if arg == b"-n" || arg == b"--note" {
@@ -339,7 +336,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
 
     glib::set_prgname(Some(APP_DIR_NAME));
-    glib::set_application_name(&APP_NAME.to_string_lossy());
+    glib::set_application_name(APP_NAME);
 
     // Force GTK 4 built-in Default dark theme to avoid GTK 3 system theme CSS errors
     let _ = glib::setenv("GTK_THEME", "Default:dark", true);
@@ -361,7 +358,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
 
     // The chosen theme sets the palette and fonts before any widget is
     // made; GTK's own widgets follow its dark or light kind
-    let dark_theme = theme_apply_saved() != 0;
+    let dark_theme = theme_apply_saved();
     profile::mark("theme");
     if let Some(settings) = gtk4::Settings::default() {
         settings.set_properties(&[("gtk-theme-name", &"Default"), ("gtk-application-prefer-dark-theme", &dark_theme)]);
@@ -418,10 +415,10 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     if let Some(target) = target.filter(|_| target_is_note) {
         match notes_find_or_create(app, target) {
             Some(note_path) => {
-                if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+                if app.sidebar_view.get() != SidebarView::Notes {
                     toggle_notes_view(app);
                 }
-                if note_type_from_filename(&note_path) == NOTE_TYPE_CANVAS {
+                if note_type_from_filename(&note_path) == NoteType::Canvas {
                     tree_nav_select_by_path(app, &note_path);
                     let mut title = crate::glib::basename(&note_path).to_vec();
                     // ".canvas"
@@ -443,7 +440,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         open_start_file(app, file);
     }
     layout_history::layout_history_init(app);
-    if first_launch || prefs.welcome != 0 {
+    if first_launch || prefs.welcome {
         welcome_tab_show(app);
     }
     if first_launch {
@@ -467,7 +464,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     latex_sync_free(app);
     fs_watch_free(app);
     editor_watch_free(app);
-    diff_tab_free(app);
+    diff_tab_free();
     git_tab_cleanup(app);
     panels_free(app);
     drop(git_state_take(&app.ext));
@@ -505,7 +502,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         if i == app.current_ws.get() {
             tabs.extend(app.editors.borrow().iter().cloned()); // the shown workspace's
         }
-        editor_free_tabs(app, tabs, glib::ffi::GFALSE);
+        editor_free_tabs(app, tabs, false);
         if ws.editor_panel.is_set() {
             ws.editor_panel.clear();
         }

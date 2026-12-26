@@ -50,7 +50,7 @@ fn add(buf: &gtk4::TextBuffer, a: i32, b: i32, url: &str) {
     markdown_link_add(buf, &buf.iter_at_offset(a), &buf.iter_at_offset(b), url.as_bytes());
 }
 
-fn index_at(buf: &gtk4::TextBuffer, offset: i32) -> i32 {
+fn index_at(buf: &gtk4::TextBuffer, offset: i32) -> Option<u32> {
     markdown_link_index_at(buf, &buf.iter_at_offset(offset))
 }
 
@@ -88,7 +88,7 @@ fn off_until_attached() {
     add(&buf, 0, 5, "x");
     assert_eq!(markdown_link_count(&buf), 0);
     assert!(get(&buf, 0).is_none());
-    assert_eq!(index_at(&buf, 1), -1);
+    assert_eq!(index_at(&buf, 1), None);
 }
 
 fn record() {
@@ -106,11 +106,11 @@ fn record() {
     assert_eq!(get(&buf, 1), Some(("#second".into(), 15, 19)));
     assert_eq!(get(&buf, 0), Some(("first.md".into(), 0, 5)));
     assert!(get(&buf, 2).is_none());
-    assert_eq!(index_at(&buf, 0), 0);
-    assert_eq!(index_at(&buf, 4), 0);
-    assert_eq!(index_at(&buf, 5), -1); // end excluded
-    assert_eq!(index_at(&buf, 15), 1);
-    assert_eq!(index_at(&buf, 19), -1);
+    assert_eq!(index_at(&buf, 0), Some(0));
+    assert_eq!(index_at(&buf, 4), Some(0));
+    assert_eq!(index_at(&buf, 5), None); // end excluded
+    assert_eq!(index_at(&buf, 15), Some(1));
+    assert_eq!(index_at(&buf, 19), None);
 
     markdown_link_activate(&view, b"other.md");
     markdown_link_activate(&new_view("no handler"), b"nothing");
@@ -119,7 +119,7 @@ fn record() {
     markdown_link_clear(&buf);
     assert_eq!(markdown_link_count(&buf), 0);
     assert!(markdown_link_enabled(&buf));
-    assert_eq!(index_at(&buf, 1), -1);
+    assert_eq!(index_at(&buf, 1), None);
 }
 
 fn label() {

@@ -2,6 +2,9 @@
 //! the Markdown export. Headless.
 
 use crate::support::{set_contents, tmp_dir, Suite};
+use lookin::canvas::canvas_doc::BlockKind;
+use lookin::canvas::canvas_doc::ShapeFill;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use std::path::{Path, PathBuf};
 
@@ -92,7 +95,7 @@ fn xml_round_trip() {
     let back = parse(&xml).expect("no error");
     assert_eq!(back.blocks.len(), 2);
     let bt = &back.blocks[0];
-    assert_eq!(bt.kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(bt.kind, BlockKind::Text);
     assert_eq!(Some(bt.text.as_str()), Some(doc.blocks[0].text.as_str()));
     assert_eq!(bt.x, 40);
     assert_eq!(bt.w, 320);
@@ -102,7 +105,7 @@ fn xml_round_trip() {
     assert_eq!(run_at(bt, 1).start, 17);
     assert_eq!(run_at(bt, 1).styles, CANVAS_STYLE_CODE);
     let bi = &back.blocks[1];
-    assert_eq!(bi.kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(bi.kind, BlockKind::Image);
     assert_eq!(bi.h, 300);
     assert_eq!(Some(bi.src.as_str()), Some("media/0001.png"));
 
@@ -121,8 +124,8 @@ fn parse_errors() {
 
 fn shape_round_trip() {
     let mut doc = Doc::new();
-    let sh = doc.add_shape(50, 60, 120, 80, CANVAS_SHAPE_DIAMOND);
-    sh.fill_style = CANVAS_FILL_SKETCH;
+    let sh = doc.add_shape(50, 60, 120, 80, ShapeKind::Diamond);
+    sh.fill_style = ShapeFill::Sketch;
     sh.stroke_color = "accent".to_string();
     sh.stroke_width = 3;
     sh.rough = true;
@@ -136,9 +139,9 @@ fn shape_round_trip() {
     let back = parse(&xml).expect("no error");
     assert_eq!(back.blocks.len(), 1);
     let bs = &back.blocks[0];
-    assert_eq!(bs.kind, CANVAS_BLOCK_SHAPE);
-    assert_eq!(bs.shape_type, CANVAS_SHAPE_DIAMOND);
-    assert_eq!(bs.fill_style, CANVAS_FILL_SKETCH);
+    assert_eq!(bs.kind, BlockKind::Shape);
+    assert_eq!(bs.shape_type, ShapeKind::Diamond);
+    assert_eq!(bs.fill_style, ShapeFill::Sketch);
     assert_eq!(Some(bs.stroke_color.as_str()), Some("accent"));
     assert_eq!(bs.stroke_width, 3);
     assert!(bs.rough);
@@ -168,7 +171,7 @@ fn table_round_trip() {
     assert_eq!(back.blocks.len(), 1);
     let mut back = back;
     let bt = &mut back.blocks[0];
-    assert_eq!(bt.kind, CANVAS_BLOCK_TABLE);
+    assert_eq!(bt.kind, BlockKind::Table);
     assert_eq!(bt.table_rows, 2);
     assert_eq!(bt.table_cols, 2);
     assert_eq!(cell(bt, 0, 0), Some("Header A"));
@@ -351,8 +354,8 @@ fn markdown() {
 fn ids_and_bindings() {
     let mut doc = Doc::new();
     doc.add_text(10, 10, 200, "Start");
-    doc.add_shape(300, 10, 100, 60, CANVAS_SHAPE_RECT);
-    doc.add_shape(200, 20, 100, 30, CANVAS_SHAPE_ARROW);
+    doc.add_shape(300, 10, 100, 60, ShapeKind::Rect);
+    doc.add_shape(200, 20, 100, 30, ShapeKind::Arrow);
     let [t, r, a] = &mut doc.blocks[..] else { panic!("three blocks") };
     assert_eq!(t.id, 1);
     assert_eq!(r.id, 2);
@@ -403,9 +406,9 @@ fn ids_and_bindings() {
 
 fn shape_label() {
     let mut doc = Doc::new();
-    let sh = doc.add_shape(10, 10, 120, 80, CANVAS_SHAPE_ELLIPSE);
+    let sh = doc.add_shape(10, 10, 120, 80, ShapeKind::Ellipse);
     sh.text = "Plan & build\n<v2>".to_string();
-    doc.add_shape(200, 10, 120, 80, CANVAS_SHAPE_RECT);
+    doc.add_shape(200, 10, 120, 80, ShapeKind::Rect);
 
     let xml = doc.to_xml();
     assert!(xml.contains("label=\"Plan &amp; build&#10;&lt;v2&gt;\"/>"));
@@ -422,7 +425,7 @@ fn shape_label() {
 /// a ',' one (French locale: "16,3,17,0") still load
 fn decimal_comma() {
     let mut doc = Doc::new();
-    let b = doc.add_shape(0, 0, 40, 40, CANVAS_SHAPE_LINE);
+    let b = doc.add_shape(0, 0, 40, 40, ShapeKind::Line);
     let pt = CanvasPoint { x: 16.5, y: 17.75 };
     b.points.push(pt);
     assert!(doc.to_xml().contains("points=\"16.5,17.8\""));

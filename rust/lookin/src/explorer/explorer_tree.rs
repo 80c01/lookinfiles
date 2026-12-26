@@ -14,7 +14,6 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 use std::sync::OnceLock;
 
 /// The widgets of a list item (its GtkTreeExpander's content) and what it
@@ -144,7 +143,7 @@ fn render_row(icon: &gtk4::Image, name: &gtk4::Label, badge: &gtk4::Label, row: 
     let has_icon = !icon_name.is_empty() || !glyph.is_empty();
     icon.set_visible(has_icon);
     if !icon_name.is_empty() {
-        file_type_image_update(icon, &crate::glib::cstring(&icon_name), false);
+        file_type_image_update(icon, &crate::glib::lossy(&icon_name), false);
     } else if has_icon {
         glyph_image_update(icon, Some(glyph.as_bytes()));
     }
@@ -423,7 +422,7 @@ impl ExplorerTreeObj {
     /// GtkListView emits "activate" from the row's click gesture, then the
     /// row grabs the focus: emit once the click is done, so a handler that
     /// focuses another widget (the editor) keeps it
-    fn on_activate(&self, position: c_uint) {
+    fn on_activate(&self, position: u32) {
         if let Some(row) = self.visible_row(position) {
             let tree = self.clone();
             glib::idle_add_local_once(move || {
@@ -614,14 +613,14 @@ impl ExplorerTreeObj {
             i += 1;
         }
     }
-    pub fn n_visible(&self) -> c_uint {
+    pub fn n_visible(&self) -> u32 {
         self.model().map_or(0, |m| m.n_items())
     }
-    pub fn visible_row(&self, position: c_uint) -> Option<RowObj> {
+    pub fn visible_row(&self, position: u32) -> Option<RowObj> {
         self.model()?.row(position)?.item().and_downcast::<RowObj>()
     }
     /// Position among the visible rows, None when hidden
-    pub fn position(&self, row: &RowObj) -> Option<c_uint> {
+    pub fn position(&self, row: &RowObj) -> Option<u32> {
         self.list_row_for(row).map(|l| l.position())
     }
     /// Scroll so the row sits at `align` of the page (0 top, 0.5 center, 1
@@ -646,11 +645,11 @@ impl ExplorerTreeObj {
         });
     }
     /// Number of rows fitting in the visible page (at least 1)
-    pub fn page_rows(&self) -> c_int {
+    pub fn page_rows(&self) -> i32 {
         let vadj = self.vadjustment();
         let h = vadj.as_ref().map_or(0.0, |v| self.row_height(v));
         let Some(vadj) = vadj.filter(|_| h > 0.0) else { return 10 };
-        ((vadj.page_size() / h) as c_int).max(1)
+        ((vadj.page_size() / h) as i32).max(1)
     }
     /// Row under widget coordinates (x, y) of the list view
     pub fn row_at(&self, x: f64, y: f64) -> Option<RowObj> {

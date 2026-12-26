@@ -8,12 +8,12 @@ use crate::support::gui::key_to;
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::core::settings_store::{settings_store_load, settings_store_path};
 use lookin::games::game_rand::game_srand;
 use lookin::games::game_tarot::game_tarot_create_tab;
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -51,9 +51,9 @@ struct World {
     click: gtk4::GestureClick,
 }
 
-fn world_init(players: c_int) -> World {
+fn world_init(players: i32) -> World {
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     app.settings_update(|s| s.tarot_players = players);
     game_srand(11);
     let page = game_tarot_create_tab(app);
@@ -79,7 +79,7 @@ fn world_free(w: World) {
     app_events_free(w.app);
 }
 
-fn press(w: &World, key: c_int, state: u32) -> bool {
+fn press(w: &World, key: i32, state: u32) -> bool {
     key_to(&w.keys, key, state)
 }
 

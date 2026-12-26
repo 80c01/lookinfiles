@@ -11,23 +11,17 @@ use crate::glib;
 use gtk4::gio;
 use gtk4::glib::Error;
 use gtk4::prelude::CancellableExtManual;
-use std::ffi::{c_int, CStr, CString};
 
-/// GitWriteOp
-pub const GIT_WRITE_STAGE: c_int = 0;
-pub const GIT_WRITE_UNSTAGE: c_int = 1;
-pub const GIT_WRITE_DISCARD: c_int = 2;
-pub const GIT_WRITE_COMMIT: c_int = 3;
-pub const GIT_WRITE_AMEND: c_int = 4;
-pub const GIT_WRITE_HEAD_MESSAGE: c_int = 5;
-
-/// GitWriteOp
-const WRITE_STAGE: c_int = 0;
-const WRITE_UNSTAGE: c_int = 1;
-const WRITE_DISCARD: c_int = 2;
-const WRITE_COMMIT: c_int = 3;
-const WRITE_AMEND: c_int = 4;
-const WRITE_HEAD_MESSAGE: c_int = 5;
+/// A change made to the repository
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GitWrite {
+    Stage,
+    Unstage,
+    Discard,
+    Commit,
+    Amend,
+    HeadMessage,
+}
 
 /// An error of GIO's domain
 fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> Error {
@@ -35,17 +29,17 @@ fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> Error {
 }
 
 /// libgit2's error, prefixed by what failed
-fn git_error(what: &CStr, e: &git2::Error) -> Error {
+fn git_error(what: &str, e: &git2::Error) -> Error {
     let m = e.message();
     if m.is_empty() {
-        io_error(gio::IOErrorEnum::Failed, what.to_bytes())
+        io_error(gio::IOErrorEnum::Failed, what.as_bytes())
     } else {
-        io_error(gio::IOErrorEnum::Failed, &[what.to_bytes(), b": ", m.as_bytes()].concat())
+        io_error(gio::IOErrorEnum::Failed, &[what.as_bytes(), b": ", m.as_bytes()].concat())
     }
 }
 
 fn open_repo(root: &[u8]) -> Result<git2::Repository, Error> {
-    git_lib_repo(root).ok_or_else(|| io_error(gio::IOErrorEnum::NotFound, tr("Not a git work tree").to_bytes()))
+    git_lib_repo(root).ok_or_else(|| io_error(gio::IOErrorEnum::NotFound, tr("Not a git work tree").as_bytes()))
 }
 
 /// vfs_is_remote() of root
@@ -100,7 +94,7 @@ pub fn git_commit_remote_command(amend: bool) -> Vec<u8> {
 
 /// vfs_exec_output() of command at the remote root, input on its standard
 /// input: its exit status and output
-fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(c_int, Vec<u8>), Error> {
+fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(i32, Vec<u8>), Error> {
     let bytes_in = input.map(gtk4::glib::Bytes::from);
     let (out, status) = vfs_exec_bytes(root, command, bytes_in.as_ref(), None)?;
     Ok((status, out.to_vec()))
@@ -115,7 +109,7 @@ fn run_remote(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<Vec<u
         if !text.is_empty() {
             return Err(io_error(gio::IOErrorEnum::Failed, &text));
         }
-        return Err(io_error(gio::IOErrorEnum::Failed, tr("git failed on the remote machine").to_bytes()));
+        return Err(io_error(gio::IOErrorEnum::Failed, tr("git failed on the remote machine").as_bytes()));
     }
     Ok(text)
 }
@@ -201,8 +195,8 @@ pub fn git_stage_clean_message(text: &[u8]) -> Vec<u8> {
     git2::message_prettify(valid, git2::DEFAULT_COMMENT_CHAR).map(String::into_bytes).unwrap_or_default()
 }
 
-fn fail(message: CString) -> Result<Vec<u8>, Error> {
-    Err(io_error(gio::IOErrorEnum::Failed, message.to_bytes()))
+fn fail(message: String) -> Result<Vec<u8>, Error> {
+    Err(io_error(gio::IOErrorEnum::Failed, message.as_bytes()))
 }
 
 /// The commits of MERGE_HEAD
@@ -284,7 +278,7 @@ fn commit_local(root: &[u8], message: &[u8], amend: bool) -> Result<Vec<u8>, Err
 pub fn git_commit_staged(root: &[u8], message: &[u8], amend: bool) -> Result<Vec<u8>, Error> {
     let clean = git_stage_clean_message(message);
     if clean.is_empty() {
-        return Err(io_error(gio::IOErrorEnum::InvalidArgument, tr("Write a commit message").to_bytes()));
+        return Err(io_error(gio::IOErrorEnum::InvalidArgument, tr("Write a commit message").as_bytes()));
     }
     if is_remote(root) {
         let out = run_remote(root, &git_commit_remote_command(amend), Some(&clean))?;
@@ -314,14 +308,13 @@ pub fn git_head_message(root: &[u8]) -> Option<Vec<u8>> {
 // ---- On a worker thread ----
 
 /// op (GIT_WRITE_...) on the work tree at root: "" or what it returns
-fn write(root: &[u8], op: c_int, paths: &[Vec<u8>], message: &[u8]) -> Result<Vec<u8>, Error> {
+fn write(root: &[u8], op: GitWrite, paths: &[Vec<u8>], message: &[u8]) -> Result<Vec<u8>, Error> {
     match op {
-        WRITE_STAGE => git_stage_paths(root, paths).map(|_| Vec::new()),
-        WRITE_UNSTAGE => git_unstage_paths(root, paths).map(|_| Vec::new()),
-        WRITE_DISCARD => git_discard_paths(root, paths).map(|_| Vec::new()),
-        WRITE_COMMIT | WRITE_AMEND => git_commit_staged(root, message, op == WRITE_AMEND),
-        WRITE_HEAD_MESSAGE => Ok(git_head_message(root).unwrap_or_default()),
-        _ => Err(io_error(gio::IOErrorEnum::Failed, tr("git failed").to_bytes())),
+        GitWrite::Stage => git_stage_paths(root, paths).map(|_| Vec::new()),
+        GitWrite::Unstage => git_unstage_paths(root, paths).map(|_| Vec::new()),
+        GitWrite::Discard => git_discard_paths(root, paths).map(|_| Vec::new()),
+        GitWrite::Commit | GitWrite::Amend => git_commit_staged(root, message, op == GitWrite::Amend),
+        GitWrite::HeadMessage => Ok(git_head_message(root).unwrap_or_default()),
     }
 }
 
@@ -331,7 +324,7 @@ fn write(root: &[u8], op: c_int, paths: &[Vec<u8>], message: &[u8]) -> Result<Ve
 /// G_IO_ERROR_CANCELLED error once the work is over
 pub fn git_write_async(
     root: &[u8],
-    op: c_int,
+    op: GitWrite,
     paths: &[Vec<u8>],
     message: Option<&[u8]>,
     cancel: Option<&gio::Cancellable>,

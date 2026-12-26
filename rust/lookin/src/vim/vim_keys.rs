@@ -5,7 +5,6 @@
 use super::vim_text::{byte, get_char, next, push_char};
 use crate::gdk::{to_lower, to_unicode};
 use gtk4::gdk::ffi as gdk;
-use std::ffi::{c_int, c_uint};
 
 pub const VIM_KEY_ESC: u32 = 0xE001;
 
@@ -40,12 +39,12 @@ pub const fn is_special(k: u32) -> bool {
     k >= 0xE000 && k < 0xE200
 }
 
-const fn key(k: c_int) -> c_uint {
-    k as c_uint
+const fn key(k: i32) -> u32 {
+    k as u32
 }
 
 /// Key of a GDK key press, 0 when Vim has no use for it
-pub fn vim_key_from_gdk(keyval: c_uint, state: gdk::GdkModifierType) -> u32 {
+pub fn vim_key_from_gdk(keyval: u32, state: gdk::GdkModifierType) -> u32 {
     let ctrl_on = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & (gdk::GDK_ALT_MASK | gdk::GDK_SUPER_MASK | gdk::GDK_META_MASK) != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_bind::{canvas_bind_attach, canvas_bind_attach_end, canvas_bind_follow, canvas_bind_release};
+use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_draw::{
     canvas_draw_add_point, canvas_draw_finish, canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points,
     canvas_draw_update,
@@ -30,7 +31,6 @@ use crate::gtk_glue::adopt;
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 
 type Gesture = gtk::Gesture;
@@ -75,7 +75,7 @@ fn erase_at(p: &CanvasPage, x: f64, y: f64) {
     let Some(it) = pick_item(p, x, y).0 else {
         return;
     };
-    if it.borrow().locked != 0 {
+    if it.borrow().locked {
         return;
     }
     canvas_page_remove_item(&it);
@@ -86,9 +86,8 @@ fn erase_at(p: &CanvasPage, x: f64, y: f64) {
 /// a text box or a table, erase
 fn tool_begin(p: &CanvasPage, x: f64, y: f64) {
     let tool = p.tool.get();
-    if canvas_tool_draws(tool) != 0 {
-        let it =
-            canvas_page_new_shape(p, x as c_int, y as c_int, MIN_SHAPE_SIZE, MIN_SHAPE_SIZE, canvas_tool_shape(tool));
+    if canvas_tool_draws(tool) {
+        let it = canvas_page_new_shape(p, x as i32, y as i32, MIN_SHAPE_SIZE, MIN_SHAPE_SIZE, canvas_tool_shape(tool));
         {
             let mut d = p.drag.borrow_mut();
             d.draw_item = it.clone();
@@ -105,10 +104,10 @@ fn tool_begin(p: &CanvasPage, x: f64, y: f64) {
         }
     } else if tool == CANVAS_TOOL_TEXT {
         canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
-        canvas_page_new_text_box(p, x as c_int, y as c_int, "");
+        canvas_page_new_text_box(p, x as i32, y as i32, "");
     } else if tool == CANVAS_TOOL_TABLE {
         canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
-        canvas_page_new_table(p, x as c_int, y as c_int, 3, 3);
+        canvas_page_new_table(p, x as i32, y as i32, 3, 3);
     } else if tool == CANVAS_TOOL_ERASER {
         p.drag.borrow_mut().erasing = true;
         erase_at(p, x, y);
@@ -235,10 +234,8 @@ fn point_begin(p: &CanvasPage, it: &CanvasItemRef, x: f64, y: f64) -> bool {
     let before = canvas_page_state(p);
     p.drag.borrow_mut().before = Some(before);
     if middle {
-        index = canvas_line_insert_point(Some(&mut it.borrow_mut()), index as c_uint);
-    }
-    if index < 0 {
-        return false;
+        let Some(added) = canvas_line_insert_point(Some(&mut it.borrow_mut()), index as u32) else { return false };
+        index = added;
     }
     let points = canvas_draw_get_points(Some(&it.borrow()));
     let mut d = p.drag.borrow_mut();
@@ -256,9 +253,9 @@ fn point_update(p: &CanvasPage, gesture: &Gesture, dx: f64, dy: f64) {
         let Some(it) = d.item.clone() else {
             return;
         };
-        (it, d.points.clone().unwrap_or_default(), d.point as c_uint)
+        (it, d.points.clone().unwrap_or_default(), d.point as u32)
     };
-    let n = pts.len() as c_uint;
+    let n = pts.len() as u32;
     let mut pt = pts[i as usize];
     pt.x += dx;
     pt.y += dy;
@@ -293,11 +290,11 @@ fn point_end(p: &CanvasPage, dx: f64, dy: f64) {
         let Some(it) = d.item.take() else {
             return;
         };
-        let n = d.points.take().map_or(0, |v| v.len()) as c_uint;
-        (it, n, d.point as c_uint, d.point_added, d.before.take())
+        let n = d.points.take().map_or(0, |v| v.len()) as u32;
+        (it, n, d.point as u32, d.point_added, d.before.take())
     };
     // The point clicked or dragged becomes the active one (Delete removes it)
-    it.borrow_mut().active_point = if added && dx == 0.0 && dy == 0.0 { -1 } else { i as c_int };
+    it.borrow_mut().active_point = if added && dx == 0.0 && dy == 0.0 { -1 } else { i as i32 };
     redraw(&it);
     if dx != 0.0 || dy != 0.0 {
         if i == 0 || i == n - 1 {
@@ -316,11 +313,11 @@ fn point_end(p: &CanvasPage, dx: f64, dy: f64) {
 
 /// Remove point index (not an end) of the line or arrow it, selected
 /// alone, with undo; false when it cannot
-pub fn canvas_drag_remove_point(p: &CanvasPage, it: Option<&CanvasItemRef>, index: c_uint) -> bool {
+pub fn canvas_drag_remove_point(p: &CanvasPage, it: Option<&CanvasItemRef>, index: u32) -> bool {
     let Some(it) = it else {
         return false;
     };
-    if !canvas_draw_is_line(Some(&it.borrow())) || it.borrow().locked != 0 || !selected_alone(p, it) {
+    if !canvas_draw_is_line(Some(&it.borrow())) || it.borrow().locked || !selected_alone(p, it) {
         return false;
     }
     let before = canvas_page_state(p);
@@ -356,11 +353,11 @@ fn point_remove_at(p: &CanvasPage, it: &CanvasItemRef, x: f64, y: f64) -> bool {
     if index <= 0 || middle {
         return false;
     }
-    canvas_drag_remove_point(p, Some(it), index as c_uint)
+    canvas_drag_remove_point(p, Some(it), index as u32)
 }
 
 /// hit is in a grip or a resize handle of the frame (its side then)
-fn edge_parts(hit: Option<&gtk::Widget>, frame: Option<&gtk::Widget>) -> (bool, Option<(c_int, c_int)>) {
+fn edge_parts(hit: Option<&gtk::Widget>, frame: Option<&gtk::Widget>) -> (bool, Option<(i32, i32)>) {
     let (mut grip, mut side) = (false, None);
     let mut w = hit.cloned();
     while let Some(c) = w.filter(|c| Some(c) != frame) {
@@ -418,7 +415,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     };
     let (in_label, locked, kind, frame) = {
         let i = it.borrow();
-        (canvas_item_in_label(&i, hit.as_ref()), i.locked != 0, i.kind, i.frame_widget())
+        (canvas_item_in_label(&i, hit.as_ref()), i.locked, i.kind, i.frame_widget())
     };
     // Typing in a shape's label: the pointer is for its text
     if in_label {
@@ -438,7 +435,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     if locked {
         deny(gesture);
         let edge = hit == frame || grip || side.is_some();
-        if edge || (kind != CANVAS_BLOCK_TEXT && kind != CANVAS_BLOCK_TABLE) {
+        if edge || (kind != BlockKind::Text && kind != BlockKind::Table) {
             canvas_item_select(&it);
         }
         return;
@@ -454,7 +451,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     }
     let corner = side.is_some();
     let (sx, sy) = side.unwrap_or((1, 1));
-    let move_ = grip || ((kind == CANVAS_BLOCK_IMAGE || kind == CANVAS_BLOCK_SHAPE) && !corner);
+    let move_ = grip || ((kind == BlockKind::Image || kind == BlockKind::Shape) && !corner);
     if !move_ && !corner {
         deny(gesture);
         return;
@@ -471,7 +468,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
         d.sy = sy;
         d.x = i.x;
         d.y = i.y;
-        d.w = if kind == CANVAS_BLOCK_TEXT || kind == CANVAS_BLOCK_TABLE { canvas_item_box(&i).w } else { i.w };
+        d.w = if kind == BlockKind::Text || kind == BlockKind::Table { canvas_item_box(&i).w } else { i.w };
         d.h = i.h;
     }
     // Selected first: a block of a group brings its group along
@@ -491,15 +488,15 @@ fn group_move(p: &CanvasPage, dx: f64, dy: f64) {
     if group.is_empty() {
         return;
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (c_int::MAX, c_int::MAX, c_int::MIN, c_int::MIN);
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
     for &r in &starts {
         x0 = x0.min(r.x);
         y0 = y0.min(r.y);
         x1 = x1.max(r.x + r.w);
         y1 = y1.max(r.y + r.h);
     }
-    let mut new_x = x0 + dx as c_int;
-    let mut new_y = y0 + dy as c_int;
+    let mut new_x = x0 + dx as i32;
+    let mut new_y = y0 + dy as i32;
 
     let others: Vec<CanvasRect> = canvas_items(surface(p))
         .iter()
@@ -581,9 +578,9 @@ fn on_drag_update(p: &CanvasPage, gesture: &gtk::GestureDrag, dx: f64, dy: f64) 
     };
     {
         let mut i = it.borrow_mut();
-        if i.kind == CANVAS_BLOCK_TEXT || i.kind == CANVAS_BLOCK_TABLE {
-            i.w = (start.0.w + dx as c_int).max(MIN_TEXT_WIDTH);
-        } else if i.kind == CANVAS_BLOCK_SHAPE {
+        if i.kind == BlockKind::Text || i.kind == BlockKind::Table {
+            i.w = (start.0.w + dx as i32).max(MIN_TEXT_WIDTH);
+        } else if i.kind == BlockKind::Shape {
             // By any corner or side, the opposite one kept in place (turned:
             // the pointer moves along its sides)
             let mut r = canvas_resize_box(&start.0, i.angle, start.1, start.2, dx, dy, MIN_SHAPE_SIZE, keep);
@@ -603,8 +600,8 @@ fn on_drag_update(p: &CanvasPage, gesture: &gtk::GestureDrag, dx: f64, dy: f64) 
             i.w = r.w;
             i.h = r.h;
         } else {
-            i.w = (start.0.w + dx as c_int).max(MIN_IMAGE_SIZE);
-            i.h = ((i.w as f64 / i.aspect) as c_int).max(MIN_IMAGE_SIZE);
+            i.w = (start.0.w + dx as i32).max(MIN_IMAGE_SIZE);
+            i.h = ((i.w as f64 / i.aspect) as i32).max(MIN_IMAGE_SIZE);
         }
     }
     canvas_item_place(&it);
@@ -673,7 +670,7 @@ fn on_drag_end(p: &CanvasPage, dx: f64, dy: f64) {
 
 // --- Clicks, pointer and drops ---------------------------------------------
 
-fn on_page_pressed(p: &CanvasPage, gesture: &Gesture, n_press: c_int, x: f64, y: f64) {
+fn on_page_pressed(p: &CanvasPage, gesture: &Gesture, n_press: i32, x: f64, y: f64) {
     if p.tool.get() != CANVAS_TOOL_SELECT {
         return; // the tool took the press
     }
@@ -689,7 +686,7 @@ fn on_page_pressed(p: &CanvasPage, gesture: &Gesture, n_press: c_int, x: f64, y:
         if n_press == 2 && point_remove_at(p, &it, x, y) {
             p.drag.borrow_mut().press_taken = true;
             claim(gesture);
-        } else if n_press == 2 && kind == CANVAS_BLOCK_IMAGE {
+        } else if n_press == 2 && kind == BlockKind::Image {
             p.drag.borrow_mut().press_taken = true;
             canvas_page_open_crop(p, Some(&it));
         } else if n_press == 2 && label && !in_label {
@@ -705,7 +702,7 @@ fn on_page_pressed(p: &CanvasPage, gesture: &Gesture, n_press: c_int, x: f64, y:
         p.drag.borrow_mut().press_taken = true;
         claim(gesture);
         band_end(p, false);
-        canvas_page_new_text_box(p, x as c_int, y as c_int, "");
+        canvas_page_new_text_box(p, x as i32, y as i32, "");
         return;
     }
     // A single press is left to the drag gesture: a band may follow;
@@ -734,7 +731,7 @@ fn on_drop(p: &CanvasPage, value: &glib::Value, x: f64, y: f64) -> bool {
         canvas_page_new_picture(p, src, x, y, w, h);
     };
     let dir = p.dir();
-    canvas_media_drop_files(value, dir.as_deref(), x as c_int, y as c_int, CANVAS_NEW_OFFSET, Some(&on_new_picture))
+    canvas_media_drop_files(value, dir.as_deref(), x as i32, y as i32, CANVAS_NEW_OFFSET, Some(&on_new_picture))
 }
 
 /// A handler of the page, given the page while it lives
