@@ -36,7 +36,7 @@ use crate::sysmon::sysmon_indicator::{sysmon_indicator_new, sysmon_indicator_syn
 #[cfg(have_vte)]
 use crate::terminal::terminal::{term_spawn_pane, terminal_last_focused, visible_panes};
 use crate::theme::icons::{glyph_label, icon_button, icon_button_content};
-use crate::workspace::layout_history::{layout_history_back, layout_history_can_go, layout_history_forward};
+use crate::workspace::layout_history::{layout_history_back, layout_history_forward};
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -708,8 +708,8 @@ pub fn update_path_label(app: App) {
         fwd.set_sensitive(nav_history_can_go(app, false));
     }
     if let (Some(back), Some(fwd)) = (&t.layout_back_btn, &t.layout_fwd_btn) {
-        back.set_sensitive(layout_history_can_go(app, true));
-        fwd.set_sensitive(layout_history_can_go(app, false));
+        back.set_sensitive(app.workspaces.layout_history_can_go(true));
+        fwd.set_sensitive(app.workspaces.layout_history_can_go(false));
     }
 
     if let Some(mode_btn) = &t.mode_btn {

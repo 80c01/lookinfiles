@@ -35,11 +35,6 @@ fn set_keys(set: &RefCell<HashSet<Vec<u8>>>) -> Vec<Vec<u8>> {
     keys
 }
 
-/// The application's number of workspaces and current one
-fn counts(app: App) -> (i32, i32) {
-    (app.workspaces.count.get(), app.workspaces.current.get())
-}
-
 /// workspace_add(), or workspace_switch() to idx when Some
 fn add_or_switch(app: App, idx: Option<i32>) {
     match idx {
@@ -70,7 +65,7 @@ fn capture_panels(w: &VirtualLayout, #[allow(unused_variables)] terms: Option<Ve
 
 /// Give the current workspace (its editor tabs reopened) these panels
 fn restore_panels(app: App, l: &SavedLayout) {
-    let (_, current) = counts(app);
+    let (_, current) = app.workspaces.counts();
     {
         let ws = &app.workspaces.layouts[current as usize];
         ws.files_vis.set(l.files_vis);
@@ -163,12 +158,12 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
 
 /// Save the workspaces (Ctrl+Q, window closed)
 pub fn session_save_now(app: App) {
-    if counts(app).0 <= 0 {
+    if app.workspaces.counts().0 <= 0 {
         return;
     }
     app_emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
     let mut s = Session::new();
-    let (num, current) = counts(app);
+    let (num, current) = app.workspaces.counts();
     for i in 0..num {
         if capture_workspace(app, &mut s, i) && i == current {
             s.current = s.workspaces.len() as i32 - 1;
@@ -225,7 +220,7 @@ impl std::error::Error for WorkspaceError {}
 
 /// Save workspace idx to path (a workspace bookmark)
 pub fn session_save_workspace(app: App, idx: i32, path: &[u8]) -> Result<(), WorkspaceError> {
-    if idx < 0 || idx >= counts(app).0 {
+    if idx < 0 || idx >= app.workspaces.counts().0 {
         return Err(WorkspaceError::Unknown);
     }
     app_emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
@@ -249,7 +244,7 @@ pub fn session_open_workspace(app: App, path: &[u8]) -> Result<(), WorkspaceErro
     if sw.remote_id.is_none() && !is_dir(&sw.dir) {
         return Err(WorkspaceError::FolderNotFound(sw.dir.clone()));
     }
-    if counts(app).0 >= MAX_VIRTUAL_LAYOUTS as i32 {
+    if app.workspaces.counts().0 >= MAX_VIRTUAL_LAYOUTS as i32 {
         return Err(WorkspaceError::AllInUse);
     }
     add_or_switch(app, None);
@@ -274,14 +269,14 @@ pub fn session_restore(app: App) -> bool {
         }
         shown += 1;
         if i as i32 == s.current {
-            current = counts(app).1;
+            current = app.workspaces.counts().1;
         }
         apply_workspace(app, sw); // a remote machine that fails to mount leaves a plain workspace
     }
     if shown < 0 {
         return false;
     }
-    if current != counts(app).1 {
+    if current != app.workspaces.counts().1 {
         add_or_switch(app, Some(current));
     } else if let (Some(tree_view), Some(left_vbox)) = (app.explorer.tree_view.get(), app.explorer.panel.get()) {
         if left_vbox.get_visible() {

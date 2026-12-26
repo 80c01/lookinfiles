@@ -69,7 +69,7 @@ fn free_app(app: App) {
     while app.workspaces.count.get() > 1 {
         workspace_remove(app, app.workspaces.count.get() - 1);
     }
-    workspace_view_free(app);
+    app.workspaces.view_free();
     assert!(!workspace_view_has_state(app));
     app_events_free(app);
 }

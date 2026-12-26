@@ -9,7 +9,7 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_held};
-use crate::core::app_types::{App, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout, Workspaces};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
 use crate::editor::editor_tagbar::{editor_tagbar_states_restore, editor_tagbar_states_take, EditorTagbarStates};
 #[cfg(have_vte)]
@@ -55,28 +55,30 @@ struct LayoutHistoryState {
     settle_id: Cell<Option<glib::SourceId>>, // pending settle timeout
 }
 
-/// The state, made on first use
-fn state_get(app: App) -> Rc<LayoutHistoryState> {
-    app.workspaces.ext.get_or_init::<LayoutHistoryState>()
-}
-
-/// The state when there is one (not made)
-fn state_of(app: App) -> Option<Rc<LayoutHistoryState>> {
-    app.workspaces.ext.get::<LayoutHistoryState>()
-}
-
-/// The history of the current workspace, made on first use (None: no
-/// current workspace)
-fn current_history(app: App) -> Option<Rc<LayoutHistory>> {
-    if app.workspaces.current.get() < 0 || app.workspaces.current.get() >= app.workspaces.count.get() {
-        return None;
+impl Workspaces {
+    /// The state, made on first use
+    fn layout_history_made(&self) -> Rc<LayoutHistoryState> {
+        self.ext.get_or_init::<LayoutHistoryState>()
     }
-    Some(app.workspaces.layouts[app.workspaces.current.get() as usize].ext.get_or_init::<LayoutHistory>())
-}
 
-/// The current workspace's history is empty (None: no current workspace)
-fn current_is_empty(app: App) -> Option<bool> {
-    current_history(app).map(|h| h.stack.borrow().is_empty())
+    /// The state when there is one (not made)
+    fn layout_history(&self) -> Option<Rc<LayoutHistoryState>> {
+        self.ext.get::<LayoutHistoryState>()
+    }
+
+    /// The history of the current workspace, made on first use (None: no
+    /// current workspace)
+    fn current_history(&self) -> Option<Rc<LayoutHistory>> {
+        if self.current.get() < 0 || self.current.get() >= self.count.get() {
+            return None;
+        }
+        Some(self.layouts[self.current.get() as usize].ext.get_or_init::<LayoutHistory>())
+    }
+
+    /// The current workspace's history is empty (None: no current workspace)
+    fn current_is_empty(&self) -> Option<bool> {
+        self.current_history().map(|h| h.stack.borrow().is_empty())
+    }
 }
 
 /// The history of a workspace is made (for the tests: made on first
@@ -85,10 +87,12 @@ pub fn layout_history_is_made(ws: &VirtualLayout) -> bool {
     ws.ext.has::<LayoutHistory>()
 }
 
-/// The recording state is made (for the tests: gone after
-/// layout_history_free())
-pub fn layout_history_has_state(app: App) -> bool {
-    state_of(app).is_some()
+impl Workspaces {
+    /// The recording state is made (for the tests: gone after
+    /// Workspaces::layout_history_free())
+    pub fn layout_history_has_state(&self) -> bool {
+        self.layout_history().is_some()
+    }
 }
 
 /// The entries of a workspace's history, and the index of the current one
@@ -102,9 +106,11 @@ pub fn layout_history_length(ws: &VirtualLayout) -> (usize, usize) {
     }
 }
 
-fn cancel_settle(app: App) {
-    if let Some(id) = state_of(app).and_then(|st| st.settle_id.take()) {
-        id.remove();
+impl Workspaces {
+    fn cancel_settle(&self) {
+        if let Some(id) = self.layout_history().and_then(|st| st.settle_id.take()) {
+            id.remove();
+        }
     }
 }
 
@@ -117,16 +123,16 @@ fn settle_later(app: App, st: &LayoutHistoryState) {
 }
 
 fn notify_chrome(app: App) {
-    let st = state_get(app);
+    let st = app.workspaces.layout_history_made();
     let prev = st.busy.replace(true);
     app_emit(app, AppEvent::ChromeChanged);
-    if let Some(st) = state_of(app) {
+    if let Some(st) = app.workspaces.layout_history() {
         st.busy.set(prev);
     }
 }
 
 fn capture_entry(app: App) -> Rc<LayoutEntry> {
-    let st = state_get(app);
+    let st = app.workspaces.layout_history_made();
     let prev = st.busy.replace(true); // layouts_capture() emits AppEvent::LayoutChanged
     let e = Rc::new(LayoutEntry {
         panels: Box::new(layouts_capture(app, b"")),
@@ -135,7 +141,7 @@ fn capture_entry(app: App) -> Rc<LayoutEntry> {
         #[cfg(have_vte)]
         terms: term_snapshot_take(app),
     });
-    if let Some(st) = state_of(app) {
+    if let Some(st) = app.workspaces.layout_history() {
         st.busy.set(prev);
     }
     e
@@ -164,11 +170,11 @@ impl LayoutEntry {
 }
 
 fn record_now(app: App, notify: bool) -> bool {
-    if current_history(app).is_none() {
+    if app.workspaces.current_history().is_none() {
         return false;
     }
     let next = capture_entry(app);
-    let Some(history) = current_history(app) else { return false };
+    let Some(history) = app.workspaces.current_history() else { return false };
     // Compared with no borrow held
     let cur = history.stack.borrow().current().cloned();
     if cur.is_some_and(|cur| cur.same_as(&next)) {
@@ -192,7 +198,7 @@ fn quiet(app: App, st: &LayoutHistoryState) -> bool {
 
 /// The settle timeout (`app` the application's data)
 fn on_settle_timeout(app: App) {
-    let Some(st) = state_of(app) else { return };
+    let Some(st) = app.workspaces.layout_history() else { return };
     drop(st.settle_id.take()); // this source is done
     if quiet(app, &st) {
         return;
@@ -206,27 +212,29 @@ fn on_settle_timeout(app: App) {
 
 /// Enable recording after startup finishes and seed the current workspace
 pub fn layout_history_init(app: App) {
-    let st = state_get(app);
-    cancel_settle(app);
+    let st = app.workspaces.layout_history_made();
+    app.workspaces.cancel_settle();
     st.enabled.set(true);
-    if current_is_empty(app) == Some(true) {
+    if app.workspaces.current_is_empty() == Some(true) {
         record_now(app, false);
     }
     notify_chrome(app);
 }
 
-/// Stop any pending timer and free every workspace's history (at exit)
-pub fn layout_history_free(app: App) {
-    cancel_settle(app);
-    for i in 0..app.workspaces.count.get().max(0) as usize {
-        layout_history_workspace_removed(&app.workspaces.layouts[i]);
+impl Workspaces {
+    /// Stop any pending timer and free every workspace's history (at exit)
+    pub fn layout_history_free(&self) {
+        self.cancel_settle();
+        for i in 0..self.count.get().max(0) as usize {
+            layout_history_workspace_removed(&self.layouts[i]);
+        }
+        drop(self.ext.take::<LayoutHistoryState>());
     }
-    drop(app.workspaces.ext.take::<LayoutHistoryState>());
 }
 
 /// AppEvent::LayoutChanged / AppEvent::LayoutRebuilt subscriber
 pub fn layout_history_on_change(app: App) {
-    let Some(st) = state_of(app) else {
+    let Some(st) = app.workspaces.layout_history() else {
         return;
     };
     if quiet(app, &st) {
@@ -237,12 +245,12 @@ pub fn layout_history_on_change(app: App) {
 
 /// Flush any pending change before leaving the current workspace
 pub fn layout_history_flush(app: App) {
-    let Some(st) = state_of(app) else {
-        cancel_settle(app);
+    let Some(st) = app.workspaces.layout_history() else {
+        app.workspaces.cancel_settle();
         return;
     };
     if quiet(app, &st) {
-        cancel_settle(app);
+        app.workspaces.cancel_settle();
         return;
     }
     if let Some(id) = st.settle_id.take() {
@@ -253,12 +261,12 @@ pub fn layout_history_flush(app: App) {
 
 /// Another workspace was shown: seed its history if empty and refresh buttons
 pub fn layout_history_workspace_changed(app: App) {
-    match state_of(app) {
+    match app.workspaces.layout_history() {
         Some(st) if st.enabled.get() => {}
         _ => return,
     }
-    cancel_settle(app);
-    if current_is_empty(app) == Some(true) {
+    app.workspaces.cancel_settle();
+    if app.workspaces.current_is_empty() == Some(true) {
         record_now(app, false);
     }
     notify_chrome(app);
@@ -266,12 +274,12 @@ pub fn layout_history_workspace_changed(app: App) {
 
 /// Reset the current workspace's history to a single initial entry (new workspace)
 pub fn layout_history_reset_current(app: App) {
-    match state_of(app) {
+    match app.workspaces.layout_history() {
         Some(st) if st.enabled.get() => {}
         _ => return,
     }
-    cancel_settle(app);
-    if let Some(history) = current_history(app) {
+    app.workspaces.cancel_settle();
+    if let Some(history) = app.workspaces.current_history() {
         let old = std::mem::replace(&mut *history.stack.borrow_mut(), LayoutHistoryStack::new(LAYOUT_HISTORY_MAX));
         drop(old); // the entries freed with no borrow held
         record_now(app, false);
@@ -285,14 +293,14 @@ pub fn layout_history_workspace_removed(ws: &VirtualLayout) {
 }
 
 fn step(app: App, back: bool) {
-    let Some(st) = state_of(app) else {
+    let Some(st) = app.workspaces.layout_history() else {
         return;
     };
     if !st.enabled.get() || st.busy.get() || app.workspaces.switching.get() || layouts_preview_active() {
         return;
     }
     layout_history_flush(app);
-    let Some(history) = current_history(app) else { return };
+    let Some(history) = app.workspaces.current_history() else { return };
     let target = {
         let mut stack = history.stack.borrow_mut();
         match if back { stack.back() } else { stack.forward() } {
@@ -301,7 +309,7 @@ fn step(app: App, back: bool) {
         }
     };
     // The entry is shared meanwhile (nothing records while busy)
-    if let Some(st) = state_of(app) {
+    if let Some(st) = app.workspaces.layout_history() {
         st.busy.set(true);
     }
     editor_layout_restore(app, &target.editor, None);
@@ -311,7 +319,7 @@ fn step(app: App, back: bool) {
     layouts_apply_panels(app, Some(&target.panels));
     editor_tagbar_states_restore(app, &target.tagbars);
     app_emit(app, AppEvent::ChromeChanged);
-    if let Some(st) = state_of(app) {
+    if let Some(st) = app.workspaces.layout_history() {
         st.busy.set(false);
     }
 }
@@ -326,18 +334,20 @@ pub fn layout_history_forward(app: App) {
     step(app, false);
 }
 
-/// Whether the current workspace can step back (back == true) or forward
-pub fn layout_history_can_go(app: App, back: bool) -> bool {
-    if app.workspaces.current.get() < 0 || app.workspaces.current.get() >= app.workspaces.count.get() {
-        return false;
-    }
-    let Some(h) = app.workspaces.layouts[app.workspaces.current.get() as usize].ext.get::<LayoutHistory>() else {
-        return false;
-    };
-    let stack = h.stack.borrow();
-    if back {
-        stack.can_back()
-    } else {
-        stack.can_forward()
+impl Workspaces {
+    /// Whether the current workspace can step back (back == true) or forward
+    pub fn layout_history_can_go(&self, back: bool) -> bool {
+        if self.current.get() < 0 || self.current.get() >= self.count.get() {
+            return false;
+        }
+        let Some(h) = self.layouts[self.current.get() as usize].ext.get::<LayoutHistory>() else {
+            return false;
+        };
+        let stack = h.stack.borrow();
+        if back {
+            stack.can_back()
+        } else {
+            stack.can_forward()
+        }
     }
 }

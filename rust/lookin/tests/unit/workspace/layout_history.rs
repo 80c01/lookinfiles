@@ -54,8 +54,8 @@ mod vte {
 
     fn teardown() {
         let app = app();
-        layout_history_free(app);
-        assert!(!layout_history_has_state(app));
+        app.workspaces.layout_history_free();
+        assert!(!app.workspaces.layout_history_has_state());
         assert!(!layout_history_is_made(&app.workspaces.layouts[0]));
         assert!(!layout_history_is_made(&app.workspaces.layouts[1]));
         panels_app::teardown();
@@ -116,7 +116,7 @@ mod vte {
     }
 
     fn can_go(back: bool) -> bool {
-        layout_history_can_go(app(), back)
+        app().workspaces.layout_history_can_go(back)
     }
 
     fn notebook_of(tab: &Tab) -> Notebook {

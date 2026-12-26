@@ -28,7 +28,7 @@ use crate::code::code_refs::{code_refs_workspace_hidden, code_refs_workspace_rem
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_hold, app_layout_release};
 use crate::core::app_slots::Slot;
-use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::app_types::{App, VirtualLayout, Workspaces, MAX_VIRTUAL_LAYOUTS};
 use crate::core::view_modes::SidebarView;
 use crate::core::view_modes::SortMode;
 use crate::debug::debug_tab::{debug_tab_workspace_hidden, debug_tab_workspace_removed, debug_tab_workspace_shown};
@@ -114,14 +114,16 @@ impl WorkspaceView {
     }
 }
 
-/// The minimap and layout state of the application, made on first use
-pub(crate) fn view_get(app: App) -> Rc<WorkspaceView> {
-    app.workspaces.ext.get_or_init::<WorkspaceView>()
-}
+impl Workspaces {
+    /// The minimap and layout state of the application, made on first use
+    pub(crate) fn view_get(&self) -> Rc<WorkspaceView> {
+        self.ext.get_or_init::<WorkspaceView>()
+    }
 
-/// The minimap and layout state, None before view_get() (or for a NULL app)
-pub(crate) fn view_of(app: App) -> Option<Rc<WorkspaceView>> {
-    app.workspaces.ext.get::<WorkspaceView>()
+    /// The minimap and layout state, None before Workspaces::view_get() (or for a NULL app)
+    pub(crate) fn view_of(&self) -> Option<Rc<WorkspaceView>> {
+        self.ext.get::<WorkspaceView>()
+    }
 }
 
 fn set_visible<W: IsA<Widget>>(p: &Slot<W>, visible: bool) {
@@ -134,14 +136,10 @@ fn is_visible(p: &Slot<Widget>) -> bool {
     p.get().is_some_and(|w| w.get_visible())
 }
 
-fn ws_at(app: App, idx: i32) -> &'static VirtualLayout {
-    &app.workspaces.layouts[idx as usize]
-}
-
 /// Default view of a workspace: files view of `dir` (hidden files off, sorted
 /// by name), explorer and preview shown, no terminal, no editor
 fn init_workspace_slot(app: App, idx: i32, dir: Option<Vec<u8>>) {
-    let w = ws_at(app, idx);
+    let w = app.workspaces.at(idx);
     w.reset();
     w.files_vis.set(true);
     w.preview_vis.set(true);
@@ -167,7 +165,7 @@ fn init_workspace_slot(app: App, idx: i32, dir: Option<Vec<u8>>) {
 }
 
 pub fn workspaces_init(app: App) {
-    let v = view_get(app);
+    let v = app.workspaces.view_get();
     app.workspaces.count.set(1);
     app.workspaces.current.set(0);
     v.hover.set(None);
@@ -192,8 +190,8 @@ pub fn workspace_save_current(app: App) {
     {
         return;
     }
-    let v = view_get(app);
-    let ws = ws_at(app, app.workspaces.current.get());
+    let v = app.workspaces.view_get();
+    let ws = app.workspaces.at(app.workspaces.current.get());
     ws.files_vis.set(is_visible(&app.explorer.panel));
     ws.preview_vis.set(is_visible(&app.preview.panel));
     ws.term_vis.set(is_visible(&app.frame.terminal));
@@ -275,7 +273,7 @@ fn apply_ws_positions_now(app: App) -> bool {
     if app.workspaces.current.get() < 0 || app.workspaces.current.get() >= app.workspaces.count.get() {
         return true;
     }
-    let ws = ws_at(app, app.workspaces.current.get());
+    let ws = app.workspaces.at(app.workspaces.current.get());
     let main_paned = app.frame.main_paned.get();
     let mut ready = true;
     let (mut mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
@@ -362,7 +360,7 @@ fn apply_ws_positions_now(app: App) -> bool {
             right_paned.width()
         };
         if ws.right_orient.get() == gtk4::Orientation::Horizontal {
-            if view_get(app).apply_frames.get() <= 1 || len <= 40 {
+            if app.workspaces.view_get().apply_frames.get() <= 1 || len <= 40 {
                 len = right_w;
             }
         } else if len <= 40 && mh > 40 {
@@ -401,12 +399,12 @@ pub(crate) fn clamp(x: f64, low: f64, high: f64) -> f64 {
 
 /// A frame of the main paned while the positions are applied
 fn workspace_apply_positions_tick(app: App) -> gtk4::glib::ControlFlow {
-    let v = view_get(app);
+    let v = app.workspaces.view_get();
     v.apply_frames.set(v.apply_frames.get() + 1);
 
     if v.apply_frames.get() <= 3 {
         let ready = apply_ws_positions_now(app);
-        let v = view_get(app);
+        let v = app.workspaces.view_get();
         if !ready && v.apply_frames.get() == 2 && v.retry_count.get() < 10 {
             v.retry_count.set(v.retry_count.get() + 1);
             v.apply_frames.set(1); // wait until widgets are allocated
@@ -415,9 +413,9 @@ fn workspace_apply_positions_tick(app: App) -> gtk4::glib::ControlFlow {
     }
 
     app_layout_release(app);
-    drop(view_get(app).tick_id.take()); // removed by the Break below
+    drop(app.workspaces.view_get().tick_id.take()); // removed by the Break below
     pdf_preview_refit(app); // the pane sizes are final now
-    if let Some(minimap) = view_get(app).minimap.upgrade() {
+    if let Some(minimap) = app.workspaces.view_get().minimap.upgrade() {
         minimap.queue_draw();
     }
     gtk4::glib::ControlFlow::Break
@@ -427,12 +425,12 @@ pub fn workspace_apply_positions(app: App) {
     if !app.frame.main_paned.is_set() {
         return;
     }
-    let v = view_get(app);
+    let v = app.workspaces.view_get();
     app_layout_hold(app);
     v.apply_frames.set(0);
     v.retry_count.set(0);
     apply_ws_positions_now(app);
-    let v = view_get(app);
+    let v = app.workspaces.view_get();
     if !v.ticking() {
         if let Some(main) = app.frame.main_paned.get() {
             let id = main.add_tick_callback(move |_, _| workspace_apply_positions_tick(app));
@@ -449,9 +447,9 @@ struct ParkedRows(RefCell<Option<ExplorerTreeState>>);
 /// Put the explorer rows (and git badges) of the current workspace aside and
 /// show those of workspace idx. false when idx had none: the tree is left empty.
 fn swap_explorer_rows(app: App, idx: i32) -> bool {
-    let to = ws_at(app, idx);
+    let to = app.workspaces.at(idx);
     let from = (app.workspaces.current.get() >= 0 && app.workspaces.current.get() < app.workspaces.count.get())
-        .then(|| ws_at(app, app.workspaces.current.get()));
+        .then(|| app.workspaces.at(app.workspaces.current.get()));
     // Rows still waiting for their listing are not worth keeping
     let keep = from.filter(|_| !app.explorer.scan_pending.get());
     app.explorer.cancel_listing_scans();
@@ -560,7 +558,7 @@ pub fn workspace_switch(app: App, idx: i32) {
         video_preview_stop(app);
         let panel = detach_tabs(app);
         if app.workspaces.current.get() >= 0 && app.workspaces.current.get() < app.workspaces.count.get() {
-            let cur = ws_at(app, app.workspaces.current.get());
+            let cur = app.workspaces.at(app.workspaces.current.get());
             cur.editor_panel.set(panel);
             tabs_workspace_hidden(app, cur);
         }
@@ -569,7 +567,7 @@ pub fn workspace_switch(app: App, idx: i32) {
 
     app.workspaces.current.set(idx);
 
-    let ws = ws_at(app, idx);
+    let ws = app.workspaces.at(idx);
     let target = ws.selected_path.get();
     let select_target = || target.as_deref().is_some_and(|t| app.explorer.select_by_path(t));
     app.editors.dedicated.set(ws.editor_dedicated.get());
@@ -698,7 +696,7 @@ pub fn workspace_show_panels(app: App) {
     if app.workspaces.current.get() < 0 || app.workspaces.current.get() >= app.workspaces.count.get() {
         return;
     }
-    let ws = ws_at(app, app.workspaces.current.get());
+    let ws = app.workspaces.at(app.workspaces.current.get());
     app.workspaces.switching.set(true);
     show_ws_panels(app, ws);
     app_emit(app, AppEvent::ChromeChanged);
@@ -757,7 +755,7 @@ pub fn workspace_add(app: App) {
     let new_idx = app.workspaces.count.get();
     init_workspace_slot(app, new_idx, app.explorer.start_dir.get());
     let def = load_default_layout();
-    set_default_panels(ws_at(app, new_idx), &def);
+    set_default_panels(app.workspaces.at(new_idx), &def);
     app.workspaces.count.set(app.workspaces.count.get() + 1);
     ws_minimap_update_size(app);
     workspace_switch(app, new_idx); // opens one terminal if term_vis
@@ -784,7 +782,7 @@ pub fn workspace_restore_state(
     if idx == app.workspaces.current.get() {
         workspace_save_current(app); // keep its panels
     }
-    let ws = ws_at(app, idx);
+    let ws = app.workspaces.at(idx);
     ws.base_dir.set(Some(dir));
     *ws.expanded_paths.borrow_mut() = expanded.iter().filter(|p| p.starts_with(dir)).map(|p| p.to_vec()).collect();
     ws.selected_path.set(selected);
@@ -804,7 +802,7 @@ pub fn workspace_apply_default_layout(app: App) {
     }
     let def = load_default_layout();
     if def.is_customized() {
-        set_default_panels(ws_at(app, app.workspaces.current.get()), &def);
+        set_default_panels(app.workspaces.at(app.workspaces.current.get()), &def);
         workspace_switch(app, app.workspaces.current.get()); // re-applies the current workspace
         apply_default_terminals(app, &def);
     }
@@ -814,7 +812,7 @@ pub fn workspace_remove(app: App, idx: i32) {
     if app.workspaces.count.get() <= 1 || idx < 0 || idx >= app.workspaces.count.get() {
         return;
     }
-    let rm = ws_at(app, idx);
+    let rm = app.workspaces.at(idx);
     if !editor_confirm_discard_workspace(app, idx as usize) || !canvas_view_confirm_close(app) {
         return;
     }
@@ -868,9 +866,9 @@ pub fn workspace_remove(app: App, idx: i32) {
     let n = app.workspaces.count.get();
     // The layouts after idx move down one; the last one is reset
     for i in idx..n - 1 {
-        ws_at(app, i).swap(ws_at(app, i + 1));
+        app.workspaces.at(i).swap(app.workspaces.at(i + 1));
     }
-    ws_at(app, n - 1).reset();
+    app.workspaces.at(n - 1).reset();
     app.workspaces.count.set(app.workspaces.count.get() - 1);
 
     let mut target = app.workspaces.current.get();
@@ -889,33 +887,35 @@ pub fn workspace_remove(app: App, idx: i32) {
 /// changed); otherwise each workspace keeps its own
 pub fn workspace_set_preview_tagbar(app: App, shown: bool) {
     for i in 0..app.workspaces.count.get() {
-        ws_at(app, i).preview_tagbar.set(shown);
+        app.workspaces.at(i).preview_tagbar.set(shown);
     }
     preview_tagbar_set_wanted(app, shown);
 }
 
 pub fn workspace_set_preview_minimap(app: App, enabled: bool) {
     for i in 0..app.workspaces.count.get() {
-        ws_at(app, i).preview_minimap.set(enabled);
+        app.workspaces.at(i).preview_minimap.set(enabled);
     }
     app.preview.minimap_set_enabled(enabled);
 }
 
 /// Redraw the minimap (a workspace's layout changed)
 pub fn workspace_minimap_redraw(app: App) {
-    if let Some(minimap) = view_of(app).and_then(|v| v.minimap.upgrade()) {
+    if let Some(minimap) = app.workspaces.view_of().and_then(|v| v.minimap.upgrade()) {
         minimap.queue_draw();
     }
 }
 
-/// Forget the minimap and the layout being applied (at exit)
-pub fn workspace_view_free(app: App) {
-    // After the main loop: no frame can run the tick callback any more
-    drop(app.workspaces.ext.take::<WorkspaceView>());
+impl Workspaces {
+    /// Forget the minimap and the layout being applied (at exit)
+    pub fn view_free(&self) {
+        // After the main loop: no frame can run the tick callback any more
+        drop(self.ext.take::<WorkspaceView>());
+    }
 }
 
 /// The minimap and layout state is made (for the tests: gone after
-/// workspace_view_free())
+/// Workspaces::view_free())
 pub fn workspace_view_has_state(app: App) -> bool {
-    view_of(app).is_some()
+    app.workspaces.view_of().is_some()
 }

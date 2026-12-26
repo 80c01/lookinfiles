@@ -4,15 +4,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::app_types::{App, VirtualLayout, Workspaces, MAX_VIRTUAL_LAYOUTS};
 use crate::theme::palette::{
     self, PAL_ACCENT, PAL_ACCENT_FG, PAL_ANSI_BRIGHT_GREEN, PAL_BG_BAR, PAL_BG_HOVER, PAL_BG_SELECTED, PAL_BG_VIEW,
     PAL_BORDER_STRONG, PAL_FG, PAL_FG_SUBTLE, PAL_SYN_ESCAPE,
 };
 use crate::widgets::add_button;
-use crate::workspace::workspace::{
-    clamp, view_get, view_of, workspace_add, workspace_remove, workspace_switch, SPLIT_SIDE_DEFAULT_SHARE,
-};
+use crate::workspace::workspace::{clamp, workspace_add, workspace_remove, workspace_switch, SPLIT_SIDE_DEFAULT_SHARE};
 use crate::workspace::workspace_menu::workspace_menu_popup;
 use gtk4::cairo;
 use gtk4::glib;
@@ -33,28 +31,20 @@ const BUTTON_SECONDARY: u32 = gtk4::gdk::BUTTON_SECONDARY;
 
 const MAX_WS: i32 = MAX_VIRTUAL_LAYOUTS as i32;
 
-/// The number of workspaces and the current one
-fn counts(app: App) -> (i32, i32) {
-    (app.workspaces.count.get(), app.workspaces.current.get())
-}
-
-/// Workspace idx of the application
-fn ws_at(app: App, idx: i32) -> &'static VirtualLayout {
-    &app.workspaces.layouts[idx as usize]
-}
-
-/// The minimap of the application, None before create_workspace_minimap()
-fn minimap(app: App) -> Option<gtk4::DrawingArea> {
-    view_get(app).minimap.upgrade().and_then(|w| w.downcast().ok())
+impl Workspaces {
+    /// The minimap of the application, None before create_workspace_minimap()
+    fn minimap(&self) -> Option<gtk4::DrawingArea> {
+        self.view_get().minimap.upgrade().and_then(|w| w.downcast().ok())
+    }
 }
 
 /// Size the minimap for the number of workspaces
 pub(crate) fn ws_minimap_update_size(app: App) {
-    if view_of(app).is_none() {
+    if app.workspaces.view_of().is_none() {
         return;
     }
-    let Some(area) = minimap(app) else { return };
-    let (n, _) = counts(app);
+    let Some(area) = app.workspaces.minimap() else { return };
+    let (n, _) = app.workspaces.counts();
     let has_add = n < MAX_WS;
     let total_w =
         WS_PAD_X * 2 + n * WS_CELL_W + (n - 1) * WS_CELL_GAP + if has_add { WS_CELL_GAP + WS_ADD_W } else { 0 };
@@ -110,130 +100,132 @@ fn draw_rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64
     cr.close_path();
 }
 
-fn draw_minimap(app: App, cr: &cairo::Context, height: i32) {
-    let hover = view_get(app).hover.get();
-    let (num, current) = counts(app);
-    let start_y = (height - WS_CELL_H) as f64 * 0.5;
+impl Workspaces {
+    fn draw_minimap(&self, cr: &cairo::Context, height: i32) {
+        let hover = self.view_get().hover.get();
+        let (num, current) = self.counts();
+        let start_y = (height - WS_CELL_H) as f64 * 0.5;
 
-    for i in 0..num {
-        let ws = ws_at(app, i);
-        let is_active = i == current;
-        let is_hover = Some(i) == hover;
-        let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
-        let by = start_y;
+        for i in 0..num {
+            let ws = self.at(i);
+            let is_active = i == current;
+            let is_hover = Some(i) == hover;
+            let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
+            let by = start_y;
 
-        // Outer desktop frame
-        draw_rounded_rect(cr, bx, by, WS_CELL_W as f64, WS_CELL_H as f64, 3.0);
-        if is_active {
-            set_source_mix(cr, PAL_BG_BAR, PAL_BG_SELECTED, 0.4, 1.0);
-        } else if is_hover {
-            set_source_role(cr, PAL_BG_HOVER, 1.0);
-        } else {
-            set_source_role(cr, PAL_BG_VIEW, 1.0);
-        }
-        let _ = cr.fill_preserve();
-
-        if is_active {
-            set_source_role(cr, PAL_ACCENT, 1.0);
-            cr.set_line_width(1.5);
-        } else if is_hover {
-            set_source_role(cr, PAL_FG_SUBTLE, 1.0);
-            cr.set_line_width(1.0);
-        } else {
-            set_source_role(cr, PAL_BORDER_STRONG, 1.0);
-            cr.set_line_width(1.0);
-        }
-        let _ = cr.stroke();
-
-        // Inner miniature panes
-        let ix = bx + 2.5;
-        let iy = by + 2.5;
-        let iw = WS_CELL_W as f64 - 5.0;
-        let ih = WS_CELL_H as f64 - 5.0;
-        let alpha = if is_active {
-            0.82
-        } else if is_hover {
-            0.58
-        } else {
-            0.38
-        };
-
-        let mut rx = ix;
-        let mut rw = iw;
-
-        let center_vis = ws.preview_vis.get() || ws.editor_dedicated.get();
-        let term_vis = ws.term_vis.get();
-
-        if ws.files_vis.get() {
-            let fw = if center_vis || term_vis {
-                iw * clamp(
-                    if ws.main_frac.get() > 0.0 { ws.main_frac.get() } else { SPLIT_SIDE_DEFAULT_SHARE },
-                    0.22,
-                    0.72,
-                ) - 0.8
+            // Outer desktop frame
+            draw_rounded_rect(cr, bx, by, WS_CELL_W as f64, WS_CELL_H as f64, 3.0);
+            if is_active {
+                set_source_mix(cr, PAL_BG_BAR, PAL_BG_SELECTED, 0.4, 1.0);
+            } else if is_hover {
+                set_source_role(cr, PAL_BG_HOVER, 1.0);
             } else {
-                iw
-            };
-            set_source_role(cr, PAL_ACCENT_FG, alpha); // Files
-            fill_rect(cr, ix, iy, fw, ih);
-            rx = ix + fw + 1.5;
-            rw = iw - fw - 1.5;
-        }
+                set_source_role(cr, PAL_BG_VIEW, 1.0);
+            }
+            let _ = cr.fill_preserve();
 
-        if rw > 1.0 && (center_vis || term_vis) {
-            if center_vis && term_vis {
-                if ws.right_orient.get() == gtk4::Orientation::Vertical {
-                    let ph = ih * clamp(ws.right_frac.get(), 0.25, 0.75) - 0.8;
-                    // Top: Center area
-                    draw_mini_center(cr, ws, rx, iy, rw, ph, alpha);
-                    // Bottom: Terminal
-                    set_source_role(cr, PAL_ANSI_BRIGHT_GREEN, alpha); // Terminal
-                    fill_rect(cr, rx, iy + ph + 1.5, rw, ih - ph - 1.5);
+            if is_active {
+                set_source_role(cr, PAL_ACCENT, 1.0);
+                cr.set_line_width(1.5);
+            } else if is_hover {
+                set_source_role(cr, PAL_FG_SUBTLE, 1.0);
+                cr.set_line_width(1.0);
+            } else {
+                set_source_role(cr, PAL_BORDER_STRONG, 1.0);
+                cr.set_line_width(1.0);
+            }
+            let _ = cr.stroke();
+
+            // Inner miniature panes
+            let ix = bx + 2.5;
+            let iy = by + 2.5;
+            let iw = WS_CELL_W as f64 - 5.0;
+            let ih = WS_CELL_H as f64 - 5.0;
+            let alpha = if is_active {
+                0.82
+            } else if is_hover {
+                0.58
+            } else {
+                0.38
+            };
+
+            let mut rx = ix;
+            let mut rw = iw;
+
+            let center_vis = ws.preview_vis.get() || ws.editor_dedicated.get();
+            let term_vis = ws.term_vis.get();
+
+            if ws.files_vis.get() {
+                let fw = if center_vis || term_vis {
+                    iw * clamp(
+                        if ws.main_frac.get() > 0.0 { ws.main_frac.get() } else { SPLIT_SIDE_DEFAULT_SHARE },
+                        0.22,
+                        0.72,
+                    ) - 0.8
                 } else {
-                    let pw = rw * clamp(ws.right_frac.get(), 0.25, 0.75) - 0.8;
-                    // Left: Center area
-                    draw_mini_center(cr, ws, rx, iy, pw, ih, alpha);
-                    // Right: Terminal
+                    iw
+                };
+                set_source_role(cr, PAL_ACCENT_FG, alpha); // Files
+                fill_rect(cr, ix, iy, fw, ih);
+                rx = ix + fw + 1.5;
+                rw = iw - fw - 1.5;
+            }
+
+            if rw > 1.0 && (center_vis || term_vis) {
+                if center_vis && term_vis {
+                    if ws.right_orient.get() == gtk4::Orientation::Vertical {
+                        let ph = ih * clamp(ws.right_frac.get(), 0.25, 0.75) - 0.8;
+                        // Top: Center area
+                        draw_mini_center(cr, ws, rx, iy, rw, ph, alpha);
+                        // Bottom: Terminal
+                        set_source_role(cr, PAL_ANSI_BRIGHT_GREEN, alpha); // Terminal
+                        fill_rect(cr, rx, iy + ph + 1.5, rw, ih - ph - 1.5);
+                    } else {
+                        let pw = rw * clamp(ws.right_frac.get(), 0.25, 0.75) - 0.8;
+                        // Left: Center area
+                        draw_mini_center(cr, ws, rx, iy, pw, ih, alpha);
+                        // Right: Terminal
+                        set_source_role(cr, PAL_ANSI_BRIGHT_GREEN, alpha); // Terminal
+                        fill_rect(cr, rx + pw + 1.5, iy, rw - pw - 1.5, ih);
+                    }
+                } else if center_vis {
+                    draw_mini_center(cr, ws, rx, iy, rw, ih, alpha);
+                } else if term_vis {
                     set_source_role(cr, PAL_ANSI_BRIGHT_GREEN, alpha); // Terminal
-                    fill_rect(cr, rx + pw + 1.5, iy, rw - pw - 1.5, ih);
+                    fill_rect(cr, rx, iy, rw, ih);
                 }
-            } else if center_vis {
-                draw_mini_center(cr, ws, rx, iy, rw, ih, alpha);
-            } else if term_vis {
-                set_source_role(cr, PAL_ANSI_BRIGHT_GREEN, alpha); // Terminal
-                fill_rect(cr, rx, iy, rw, ih);
             }
         }
-    }
 
-    // Draw the '+' Add Workspace button at the right end (Ubuntu style)
-    if num < MAX_WS {
-        let ax = (WS_PAD_X + num * (WS_CELL_W + WS_CELL_GAP)) as f64;
-        add_button::draw(cr, ax, start_y, WS_ADD_W as f64, WS_CELL_H as f64, hover == Some(num));
-    }
-}
-
-/// Returns 0..num_workspaces-1 for a workspace cell, workspaces.count for '+', if any
-fn ws_index_at_x(app: App, x: f64) -> Option<i32> {
-    let (num, _) = counts(app);
-    for i in 0..num {
-        let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
-        if x >= bx && x <= bx + WS_CELL_W as f64 {
-            return Some(i);
+        // Draw the '+' Add Workspace button at the right end (Ubuntu style)
+        if num < MAX_WS {
+            let ax = (WS_PAD_X + num * (WS_CELL_W + WS_CELL_GAP)) as f64;
+            add_button::draw(cr, ax, start_y, WS_ADD_W as f64, WS_CELL_H as f64, hover == Some(num));
         }
     }
-    if num < MAX_WS {
-        let ax = (WS_PAD_X + num * (WS_CELL_W + WS_CELL_GAP)) as f64;
-        if x >= ax && x <= ax + WS_ADD_W as f64 {
-            return Some(num);
+
+    /// Returns 0..num_workspaces-1 for a workspace cell, workspaces.count for '+', if any
+    fn index_at_x(&self, x: f64) -> Option<i32> {
+        let (num, _) = self.counts();
+        for i in 0..num {
+            let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
+            if x >= bx && x <= bx + WS_CELL_W as f64 {
+                return Some(i);
+            }
         }
+        if num < MAX_WS {
+            let ax = (WS_PAD_X + num * (WS_CELL_W + WS_CELL_GAP)) as f64;
+            if x >= ax && x <= ax + WS_ADD_W as f64 {
+                return Some(num);
+            }
+        }
+        None
     }
-    None
 }
 
 fn on_pressed(app: App, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
-    let Some(idx) = ws_index_at_x(app, x) else { return };
-    if idx == counts(app).0 {
+    let Some(idx) = app.workspaces.index_at_x(x) else { return };
+    if idx == app.workspaces.counts().0 {
         if button == BUTTON_PRIMARY {
             workspace_add(app);
         }
@@ -248,17 +240,19 @@ fn on_pressed(app: App, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
     }
 }
 
-/// The workspace under the pointer becomes idx, if any
-fn set_hover(app: App, area: &gtk4::DrawingArea, idx: Option<i32>) {
-    let v = view_get(app);
-    if idx != v.hover.get() {
-        v.hover.set(idx);
-        area.queue_draw();
+impl Workspaces {
+    /// The workspace under the pointer becomes idx, if any
+    fn set_minimap_hover(&self, area: &gtk4::DrawingArea, idx: Option<i32>) {
+        let v = self.view_get();
+        if idx != v.hover.get() {
+            v.hover.set(idx);
+            area.queue_draw();
+        }
     }
 }
 
 fn on_scroll(app: App, dx: f64, dy: f64) -> glib::Propagation {
-    let (num, current) = counts(app);
+    let (num, current) = app.workspaces.counts();
     if num <= 1 {
         return glib::Propagation::Proceed;
     }
@@ -281,7 +275,7 @@ pub fn create_workspace_minimap(app: App) -> gtk4::DrawingArea {
     let area = gtk4::DrawingArea::new();
     area.set_valign(gtk4::Align::Center);
     area.set_tooltip_text(Some("Workspaces: left-click to switch, click '+' to add new workspace (Alt++), right-click for the menu, middle-click to close (Alt+-)"));
-    area.set_draw_func(move |_, cr, _width, height| draw_minimap(app, cr, height));
+    area.set_draw_func(move |_, cr, _width, height| app.workspaces.draw_minimap(cr, height));
 
     let click = gtk4::GestureClick::new();
     click.set_button(0);
@@ -298,12 +292,12 @@ pub fn create_workspace_minimap(app: App) -> gtk4::DrawingArea {
     motion.connect_motion(glib::clone!(
         #[weak]
         area,
-        move |_, x, _y| set_hover(app, &area, ws_index_at_x(app, x))
+        move |_, x, _y| app.workspaces.set_minimap_hover(&area, app.workspaces.index_at_x(x))
     ));
     motion.connect_leave(glib::clone!(
         #[weak]
         area,
-        move |_| set_hover(app, &area, None)
+        move |_| app.workspaces.set_minimap_hover(&area, None)
     ));
     area.add_controller(motion);
 
@@ -311,7 +305,7 @@ pub fn create_workspace_minimap(app: App) -> gtk4::DrawingArea {
     scroll.connect_scroll(move |_, dx, dy| on_scroll(app, dx, dy));
     area.add_controller(scroll);
 
-    view_get(app).minimap.set(Some(area.upcast_ref::<gtk4::Widget>()));
+    app.workspaces.view_get().minimap.set(Some(area.upcast_ref::<gtk4::Widget>()));
     ws_minimap_update_size(app);
     area
 }

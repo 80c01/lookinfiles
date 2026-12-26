@@ -473,8 +473,8 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     app.preview.state_free();
     sidebar_free(app);
     topbar::topbar_free(app);
-    layout_history::layout_history_free(app);
-    workspace::workspace_view_free(app);
+    app.workspaces.layout_history_free();
+    app.workspaces.view_free();
     status_bar_free(app);
     if app.explorer.cancellable.is_set() {
         gtk4::gio::ffi::g_cancellable_cancel(app.explorer.cancellable.ptr());
