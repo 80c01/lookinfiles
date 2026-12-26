@@ -259,8 +259,6 @@ mod vte_cases {
         editor_layout_restore(app(), s, spare);
     }
 
-    use editor_snapshot_same_panes as same;
-
     pub fn snapshot() {
         if no_display() {
             return;
@@ -276,13 +274,13 @@ mod vte_cases {
         app().set_last_focused(Some(&b));
         spin(30);
         let s0 = snap();
-        assert!(same(&s0, &snap()));
-        assert!(same(&s0, &s0));
+        assert!(s0.same_panes(&snap()));
+        assert!(s0.same_panes(&s0));
         // Everything in one pane, reordered
         apply_text("[0,t]");
         nbs::move_tab(app(), &d, &root(), 0, false);
         app().set_last_focused(Some(&c));
-        assert!(!same(&s0, &snap()));
+        assert!(!s0.same_panes(&snap()));
         // Put back as taken
         restore(&s0, None);
         spin(30);
@@ -296,7 +294,7 @@ mod vte_cases {
         assert!(pane(&c) == second && holder(&vte).as_ref() == Some(&second));
         assert!(pane(&d) == preview());
         assert!(is_tab(app().last_focused(), &b));
-        assert!(same(&s0, &snap()));
+        assert!(s0.same_panes(&snap()));
         // A terminal not in the snapshot goes to spare with one
         let extra = add_terminal(&first);
         let mut spare = Vec::new();

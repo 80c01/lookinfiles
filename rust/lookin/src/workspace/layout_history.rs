@@ -15,9 +15,7 @@ use crate::editor::editor_tagbar::{editor_tagbar_states_restore, editor_tagbar_s
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_snapshot_restore, term_snapshot_same_panes, term_snapshot_take, TermSnapshot};
 use crate::widgets::panels::panels_resizing;
-use crate::workspace::editor_layout::{
-    editor_layout_restore, editor_layout_snapshot, editor_snapshot_same_panes, EditorSnapshot,
-};
+use crate::workspace::editor_layout::{editor_layout_restore, editor_layout_snapshot, EditorSnapshot};
 use crate::workspace::layout_history_stack::{layout_history_same_panels, LayoutHistoryStack};
 use crate::workspace::layout_store::SavedLayout;
 use crate::workspace::layouts::{layouts_apply_panels, layouts_capture, layouts_preview_active};
@@ -143,24 +141,26 @@ fn capture_entry(app: App) -> Rc<LayoutEntry> {
     e
 }
 
-fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
-    if std::ptr::eq(a, b) {
-        return true;
+impl LayoutEntry {
+    fn same_as(&self, b: &LayoutEntry) -> bool {
+        if std::ptr::eq(self, b) {
+            return true;
+        }
+        if !layout_history_same_panels(Some(&self.panels), Some(&b.panels)) {
+            return false;
+        }
+        if !EditorSnapshot::same_panes(&self.editor, &b.editor) {
+            return false;
+        }
+        if !self.tagbars.same_as(&b.tagbars) {
+            return false;
+        }
+        #[cfg(have_vte)]
+        if self.panels.term_vis && !term_snapshot_same_panes(self.terms.as_deref(), b.terms.as_deref()) {
+            return false;
+        }
+        true
     }
-    if !layout_history_same_panels(Some(&a.panels), Some(&b.panels)) {
-        return false;
-    }
-    if !editor_snapshot_same_panes(&a.editor, &b.editor) {
-        return false;
-    }
-    if !a.tagbars.same_as(&b.tagbars) {
-        return false;
-    }
-    #[cfg(have_vte)]
-    if a.panels.term_vis && !term_snapshot_same_panes(a.terms.as_deref(), b.terms.as_deref()) {
-        return false;
-    }
-    true
 }
 
 fn record_now(app: App, notify: bool) -> bool {
@@ -171,7 +171,7 @@ fn record_now(app: App, notify: bool) -> bool {
     let Some(history) = current_history(app) else { return false };
     // Compared with no borrow held
     let cur = history.stack.borrow().current().cloned();
-    if cur.is_some_and(|cur| entries_same(&cur, &next)) {
+    if cur.is_some_and(|cur| cur.same_as(&next)) {
         return false;
     }
     history.stack.borrow_mut().push(next);

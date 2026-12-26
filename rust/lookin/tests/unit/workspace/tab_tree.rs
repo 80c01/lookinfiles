@@ -63,16 +63,16 @@ fn fields() {
 }
 
 fn build() {
-    let mut a = tab_tree_notebook_new();
-    tab_tree_notebook_add(&mut a, 3);
-    a.current = tab_tree_notebook_add(&mut a, 1) as i32;
-    let mut b = tab_tree_notebook_new();
-    b.focused = tab_tree_notebook_add(&mut b, 0) as i32;
+    let mut a = TabTreeNode::new();
+    a.add_tab(3);
+    a.current = a.add_tab(1) as i32;
+    let mut b = TabTreeNode::new();
+    b.focused = b.add_tab(0) as i32;
     let n = tab_tree_split_new(true, 0.6, Some(a), Some(b));
     assert_eq!(to_string(n.as_ref()), "V:0.600([3,1*],[0!])");
     // A split with one side missing is that side
-    let mut a = tab_tree_notebook_new();
-    tab_tree_notebook_add(&mut a, 0);
+    let mut a = TabTreeNode::new();
+    a.add_tab(0);
     let n = tab_tree_split_new(false, 0.5, None, Some(a.clone()));
     assert!(n == Some(a));
     assert!(tab_tree_split_new(false, 0.5, None, None).is_none());

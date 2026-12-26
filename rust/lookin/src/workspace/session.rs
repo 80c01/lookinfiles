@@ -22,7 +22,7 @@ use crate::terminal::terminal::workspace_box;
 use crate::workspace::layout_store::SavedLayout;
 #[cfg(have_vte)]
 use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
-use crate::workspace::session_store::{session_default_path, session_load, session_save, Session, SessionWorkspace};
+use crate::workspace::session_store::{session_default_path, session_load, Session, SessionWorkspace};
 use crate::workspace::workspace::{workspace_add, workspace_restore_state, workspace_switch};
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -39,11 +39,6 @@ fn set_keys(set: &RefCell<HashSet<Vec<u8>>>) -> Vec<Vec<u8>> {
 /// The application's number of workspaces and current one
 fn counts(app: App) -> (i32, i32) {
     (app.num_workspaces.get(), app.current_ws.get())
-}
-
-/// app_emit() of event
-fn emit(app: App, event: AppEvent) {
-    app_emit(app, event);
 }
 
 /// workspace_add(), or workspace_switch() to idx when Some
@@ -172,7 +167,7 @@ pub fn session_save_now(app: App) {
     if counts(app).0 <= 0 {
         return;
     }
-    emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
+    app_emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
     let mut s = Session::new();
     let (num, current) = counts(app);
     for i in 0..num {
@@ -182,7 +177,7 @@ pub fn session_save_now(app: App) {
     }
     let path = session_default_path();
     if !s.workspaces.is_empty() {
-        if let Err(err) = session_save(&s, &path) {
+        if let Err(err) = s.save(&path) {
             glib::g_printerr!(
                 "[ Could not save the session to {}: {} ]\n",
                 String::from_utf8_lossy(&path),
@@ -234,12 +229,12 @@ pub fn session_save_workspace(app: App, idx: i32, path: &[u8]) -> Result<(), Wor
     if idx < 0 || idx >= counts(app).0 {
         return Err(WorkspaceError::Unknown);
     }
-    emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
+    app_emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
     let mut s = Session::new();
     if !capture_workspace(app, &mut s, idx) {
         return Err(WorkspaceError::NoFolder);
     }
-    session_save(&s, path).map_err(WorkspaceError::Write)
+    s.save(path).map_err(WorkspaceError::Write)
 }
 
 /// Open the workspace saved in path in a new workspace, which is shown; Err

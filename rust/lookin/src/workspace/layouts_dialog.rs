@@ -196,18 +196,20 @@ pub fn layouts_list_separate_at(list: &gtk4::ListBox, index: i32) {
     });
 }
 
-/// Title of a built-in preset's row, e.g. "Code (built-in)"
-pub fn layouts_preset_title(preset: &SavedLayout) -> String {
-    // TRANSLATORS: %s is the name of a layout that comes with the application
-    text(&g::printf_strs(&tr("%s (built-in)"), &[preset.name.as_bytes()]))
-}
+impl SavedLayout {
+    /// Title of a built-in preset's row, e.g. "Code (built-in)"
+    pub fn preset_title(&self) -> String {
+        // TRANSLATORS: %s is the name of a layout that comes with the application
+        text(&g::printf_strs(&tr("%s (built-in)"), &[self.name.as_bytes()]))
+    }
 
-/// Title of the default layout's row
-pub fn layouts_default_title(def: &SavedLayout) -> String {
-    if def.is_customized() {
-        tr("Default — new workspaces")
-    } else {
-        tr("Default — new workspaces (built-in)")
+    /// Title of the default layout's row
+    pub fn default_title(&self) -> String {
+        if self.is_customized() {
+            tr("Default — new workspaces")
+        } else {
+            tr("Default — new workspaces (built-in)")
+        }
     }
 }
 
@@ -219,9 +221,9 @@ fn fill_list(list: &gtk4::ListBox, d: &RefCell<LayoutsDialog>, select_index: i32
     let rows: Vec<gtk4::Box> = {
         let mut d = d.borrow_mut();
         d.presets = layout_store_presets(Some(&d.layouts));
-        std::iter::once(layouts_row_new(&layouts_default_title(&d.def), &d.def))
+        std::iter::once(layouts_row_new(&d.def.default_title(), &d.def))
             .chain(d.layouts.iter().map(|l| layouts_row_new(l.name.as_str(), l)))
-            .chain(d.presets.iter().map(|l| layouts_row_new(&layouts_preset_title(l), l)))
+            .chain(d.presets.iter().map(|l| layouts_row_new(&l.preset_title(), l)))
             .collect()
     };
     let (n_layouts, n_presets) = {
@@ -241,27 +243,29 @@ fn selected_index(list: &gtk4::ListBox) -> i32 {
     list.selected_row().map_or(-1, |r| r.index())
 }
 
-/// Row index: 0 the default, then the named layouts, then the presets
-fn layout_at(d: &LayoutsDialog, index: i32) -> Option<&SavedLayout> {
-    if index == 0 {
-        return Some(&d.def);
+impl LayoutsDialog {
+    /// Row index: 0 the default, then the named layouts, then the presets
+    fn layout_at(&self, index: i32) -> Option<&SavedLayout> {
+        if index == 0 {
+            return Some(&self.def);
+        }
+        if index < 0 {
+            return None;
+        }
+        let i = index as usize - 1;
+        self.layouts.get(i).or_else(|| self.presets.get(i - self.layouts.len()))
     }
-    if index < 0 {
-        return None;
-    }
-    let i = index as usize - 1;
-    d.layouts.get(i).or_else(|| d.presets.get(i - d.layouts.len()))
-}
 
-fn is_preset_index(d: &LayoutsDialog, index: i32) -> bool {
-    index > d.layouts.len() as i32
+    fn is_preset_index(&self, index: i32) -> bool {
+        index > self.layouts.len() as i32
+    }
 }
 
 /// Delete removes a named layout; on the default layout it becomes Reset
 fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: i32) {
     if let Some(del) = dlg.widget_for_response(RESPONSE_DELETE).and_then(|w| w.downcast::<gtk4::Button>().ok()) {
         del.set_label(&if index == 0 { tr("_Reset Default") } else { tr("_Delete") });
-        del.set_sensitive((index > 0 && !is_preset_index(d, index)) || (index == 0 && d.def.is_customized()));
+        del.set_sensitive((index > 0 && !d.is_preset_index(index)) || (index == 0 && d.def.is_customized()));
     }
     if let Some(ok) = dlg.widget_for_response(ResponseType::Ok) {
         ok.set_sensitive(index >= 0);
@@ -337,7 +341,7 @@ pub fn layouts_show_dialog(app: App) {
         let index = selected_index(&list);
         let (l, is_preset, n_layouts) = {
             let d = d.borrow();
-            (layout_at(&d, index).cloned(), is_preset_index(&d, index), d.layouts.len())
+            (d.layout_at(index).cloned(), d.is_preset_index(index), d.layouts.len())
         };
         if resp == RESPONSE_SAVE {
             let suggestion = if index == 0 {

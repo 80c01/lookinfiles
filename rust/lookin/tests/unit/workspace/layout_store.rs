@@ -326,7 +326,7 @@ fn tagbars() {
 }
 
 fn auto(current: &SavedLayout, files: u32, r: Option<&AutoRules>, w: i32, h: i32) -> SavedLayout {
-    layout_store_auto(current, files, r, w, h)
+    current.auto(files, r, w, h)
 }
 
 fn grid() {

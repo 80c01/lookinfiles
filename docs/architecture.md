@@ -402,7 +402,7 @@ Layers, from bottom to top
   default layout of new workspaces (group `[Default]`, built-in if absent);
   `layout_store_presets()`: the built-in Code, Terminal and Focus layouts,
   never written, each hidden by a saved layout of the same name;
-  `layout_store_auto()` / `layout_store_grid_splits()`: the Auto layout,
+  `SavedLayout::auto()` / `layout_store_grid_splits()`: the Auto layout,
   the current panels with the editor panel split in a grid for the number
   of open files and the panel's size (`layout_store_editor_area()`): side
   by side when wide, stacked when tall, 2×2 or one row / column for four,

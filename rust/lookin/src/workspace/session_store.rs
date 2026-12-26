@@ -138,37 +138,39 @@ pub fn session_load(path: &[u8]) -> Option<Session> {
     Some(s)
 }
 
-/// Save the session to path (its folder made); the error of GLib when it
-/// fails
-pub fn session_save(session: &Session, path: &[u8]) -> Result<(), gtk4::glib::Error> {
-    let kf = KeyFile::new();
-    kf.set_integer("Session", "workspaces", session.workspaces.len() as i32);
-    kf.set_integer("Session", "current", session.current.wrapping_add(1));
-    for (i, ws) in session.workspaces.iter().enumerate() {
-        let group = format!("Workspace {}", i + 1);
-        let g = group.as_str();
-        let set = |key: &str, value: &Option<Vec<u8>>| {
-            if let Some(v) = value {
-                kf.set_string(g, key, v);
+impl Session {
+    /// Save the session to path (its folder made); the error of GLib when it
+    /// fails
+    pub fn save(&self, path: &[u8]) -> Result<(), gtk4::glib::Error> {
+        let kf = KeyFile::new();
+        kf.set_integer("Session", "workspaces", self.workspaces.len() as i32);
+        kf.set_integer("Session", "current", self.current.wrapping_add(1));
+        for (i, ws) in self.workspaces.iter().enumerate() {
+            let group = format!("Workspace {}", i + 1);
+            let g = group.as_str();
+            let set = |key: &str, value: &Option<Vec<u8>>| {
+                if let Some(v) = value {
+                    kf.set_string(g, key, v);
+                }
+            };
+            kf.set_string(g, "dir", &ws.dir);
+            kf.set_strings(g, "expanded", &ws.expanded);
+            set("selected", &ws.selected);
+            kf.set_boolean(g, "hidden", ws.show_hidden);
+            kf.set_integer(g, "sort", ws.sort_mode as i32);
+            if ws.view != SidebarView::Files {
+                kf.set_integer(g, "view", ws.view as i32);
             }
-        };
-        kf.set_string(g, "dir", &ws.dir);
-        kf.set_strings(g, "expanded", &ws.expanded);
-        set("selected", &ws.selected);
-        kf.set_boolean(g, "hidden", ws.show_hidden);
-        kf.set_integer(g, "sort", ws.sort_mode as i32);
-        if ws.view != SidebarView::Files {
-            kf.set_integer(g, "view", ws.view as i32);
+            kf.set_strings(g, "tabs", &ws.tabs);
+            set("remote", &ws.remote_id);
+            set("preview_tabs", &ws.preview_tabs);
+            set("editor_tabs", &ws.editor_tabs);
+            if let Some(panels) = &ws.panels {
+                panels.write(&kf, g, false);
+            }
         }
-        kf.set_strings(g, "tabs", &ws.tabs);
-        set("remote", &ws.remote_id);
-        set("preview_tabs", &ws.preview_tabs);
-        set("editor_tabs", &ws.editor_tabs);
-        if let Some(panels) = &ws.panels {
-            panels.write(&kf, g, false);
-        }
+        kf.save_to(path)
     }
-    kf.save_to(path)
 }
 
 /* Saved workspaces */
@@ -243,10 +245,12 @@ pub fn recent_list_load(path: &[u8]) -> RecentList {
     r
 }
 
-/// Save the lists to path (its folder made); the error of GLib when it fails
-pub fn recent_list_save(recent: &RecentList, path: &[u8]) -> Result<(), gtk4::glib::Error> {
-    let kf = KeyFile::new();
-    kf.set_strings("Recent", "folders", &recent.folders);
-    kf.set_strings("Recent", "files", &recent.files);
-    kf.save_to(path)
+impl RecentList {
+    /// Save the lists to path (its folder made); the error of GLib when it fails
+    pub fn save(&self, path: &[u8]) -> Result<(), gtk4::glib::Error> {
+        let kf = KeyFile::new();
+        kf.set_strings("Recent", "folders", &self.folders);
+        kf.set_strings("Recent", "files", &self.files);
+        kf.save_to(path)
+    }
 }

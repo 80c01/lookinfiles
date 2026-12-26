@@ -18,7 +18,7 @@ use lookin::core::view_modes::SortMode;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use lookin::workspace::session_bookmark::{session_bookmark_open, session_bookmark_save};
-use lookin::workspace::session_store::{session_load, session_save, session_snapshot_path, Session};
+use lookin::workspace::session_store::{session_load, session_snapshot_path, Session};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -238,7 +238,7 @@ fn open_failures() {
     std::fs::create_dir_all(Path::new(std::str::from_utf8(&path).unwrap()).parent().unwrap()).unwrap();
     let mut s = Session::new();
     s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, false, SortMode::Name, &[]);
-    assert!(session_save(&s, &path).is_ok());
+    assert!(s.save(&path).is_ok());
     app.num_workspaces.set(MAX_VIRTUAL_LAYOUTS as i32);
     run_open(app, &format!("{SESSION_TARGET_PREFIX}00ff"));
     assert_eq!(DIALOGS.get(), 3);

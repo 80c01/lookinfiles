@@ -203,7 +203,7 @@ mod vte {
             l.files_vis = false;
             l.terminals = c("T3");
             l.tool_tabs = Vec::from("build=p;problems=p");
-            layouts_preview_show(&mut p, Some(&l));
+            p.show(Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);
             assert!(app.build_page.is_set());
@@ -211,7 +211,7 @@ mod vte {
             assert!(app.workspaces[1].term_vis.get());
             assert!(!app.workspaces[1].files_vis.get());
             // The start again: the tool tabs it opened close
-            layouts_preview_show(&mut p, None);
+            p.show(None);
             assert!(!app.build_page.is_set());
             assert!(!app.problems_page.is_set());
             assert!(!app.workspaces[1].term_vis.get());
@@ -222,7 +222,7 @@ mod vte {
             assert_eq!(CHANGED.get(), 1); // the capture of the start
                                           // Ended with a layout: applied
             let mut p = layouts_preview_begin(app);
-            layouts_preview_show(&mut p, Some(&l));
+            p.show(Some(&l));
             assert!(layouts_preview_end(p, Some(&l)));
             assert!(!layouts_preview_active());
             assert_eq!(SWITCHES.get(), 1);
@@ -242,10 +242,10 @@ mod vte {
             return;
         }
         let mut def = layout_store_builtin_default();
-        assert_eq!(layouts_default_title(&def), "Default — new workspaces (built-in)");
+        assert_eq!(SavedLayout::default_title(&def), "Default — new workspaces (built-in)");
         def.term_vis = true;
-        assert_eq!(layouts_default_title(&def), "Default — new workspaces");
-        assert_eq!(layouts_preset_title(&def), "Default (built-in)");
+        assert_eq!(SavedLayout::default_title(&def), "Default — new workspaces");
+        assert_eq!(SavedLayout::preset_title(&def), "Default (built-in)");
         let list = &gtk4::ListBox::new();
         for _ in 0..3 {
             let row = layouts_row_new("Name", &def);

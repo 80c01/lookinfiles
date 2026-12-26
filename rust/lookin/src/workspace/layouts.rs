@@ -288,24 +288,26 @@ pub fn layouts_preview_begin(app: App) -> Box<LayoutsPreview> {
     })
 }
 
-/// Everything back as at the start: terminals started meanwhile go to the spares
-fn restore_start(p: &mut LayoutsPreview) {
-    close_tools(p.app, &mut p.opened);
-    editor_layout_restore(p.app, &p.editor, Some(&mut p.editor_spare));
-    #[cfg(have_vte)]
-    term_snapshot_restore(p.app, p.terms.as_deref(), Some(&mut p.term_spare));
-    set_panels(p.app, &p.panels);
-    set_tagbars(p.app, &p.panels);
-    editor_tagbar_states_restore(p.app, &p.tagbars);
-}
-
-/// Show layout in full (None: the start)
-pub fn layouts_preview_show(p: &mut LayoutsPreview, l: Option<&SavedLayout>) {
-    restore_start(p);
-    if let Some(l) = l {
-        arrange(p.app, l, Some(&mut p.term_spare), Some(&mut p.editor_spare), Some(&mut p.opened));
+impl LayoutsPreview {
+    /// Everything back as at the start: terminals started meanwhile go to the spares
+    fn restore_start(&mut self) {
+        close_tools(self.app, &mut self.opened);
+        editor_layout_restore(self.app, &self.editor, Some(&mut self.editor_spare));
+        #[cfg(have_vte)]
+        term_snapshot_restore(self.app, self.terms.as_deref(), Some(&mut self.term_spare));
+        set_panels(self.app, &self.panels);
+        set_tagbars(self.app, &self.panels);
+        editor_tagbar_states_restore(self.app, &self.tagbars);
     }
-    workspace_show_panels(p.app);
+
+    /// Show layout in full (None: the start)
+    pub fn show(&mut self, l: Option<&SavedLayout>) {
+        self.restore_start();
+        if let Some(l) = l {
+            arrange(self.app, l, Some(&mut self.term_spare), Some(&mut self.editor_spare), Some(&mut self.opened));
+        }
+        workspace_show_panels(self.app);
+    }
 }
 
 /// End the preview: apply layout, or with None put the start back; true if
@@ -313,7 +315,7 @@ pub fn layouts_preview_show(p: &mut LayoutsPreview, l: Option<&SavedLayout>) {
 pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) -> bool {
     let app = p.app;
     let apply = l.is_some();
-    restore_start(&mut p);
+    p.restore_start();
     // The shells started for the previews end here
     p.term_spare.clear();
     p.editor_spare.clear();

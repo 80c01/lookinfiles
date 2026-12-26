@@ -26,16 +26,18 @@ pub struct TabTreeNode {
     pub second: Option<Box<TabTreeNode>>,
 }
 
-/// An empty notebook
-pub fn tab_tree_notebook_new() -> TabTreeNode {
-    TabTreeNode { is_notebook: true, current: -1, focused: -1, ..Default::default() }
-}
+impl TabTreeNode {
+    /// An empty notebook
+    pub fn new() -> TabTreeNode {
+        TabTreeNode { is_notebook: true, current: -1, focused: -1, ..Default::default() }
+    }
 
-/// Add a tab (a file index, TAB_TREE_TERMINAL or TAB_TREE_TOOL) to a
-/// notebook: its position
-pub fn tab_tree_notebook_add(notebook: &mut TabTreeNode, file: u32) -> u32 {
-    notebook.tabs.push(file);
-    notebook.tabs.len() as u32 - 1
+    /// Add a tab (a file index, TAB_TREE_TERMINAL or TAB_TREE_TOOL) to a
+    /// notebook: its position
+    pub fn add_tab(&mut self, file: u32) -> u32 {
+        self.tabs.push(file);
+        self.tabs.len() as u32 - 1
+    }
 }
 
 /// A split of first and second (frac clamped); the one there is when the
@@ -92,7 +94,7 @@ impl Parser<'_> {
 
     fn notebook(&mut self) -> Option<TabTreeNode> {
         self.p += 1; // '['
-        let mut n = tab_tree_notebook_new();
+        let mut n = TabTreeNode::new();
         while self.peek() != b']' {
             let len = n.tabs.len() as u32;
             if len > 0 {
@@ -127,7 +129,7 @@ impl Parser<'_> {
                     v as u32
                 }
             };
-            let pos = tab_tree_notebook_add(&mut n, tab) as i32;
+            let pos = n.add_tab(tab) as i32;
             loop {
                 match self.peek() {
                     b'*' => n.current = pos,

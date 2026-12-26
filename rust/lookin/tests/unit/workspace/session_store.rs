@@ -58,7 +58,7 @@ fn session_round_trip() {
     assert!(ses.workspaces[2].selected.is_none());
     ses.workspaces.pop();
     ses.current = 1;
-    assert!(session_save(&ses, &p).is_ok());
+    assert!(ses.save(&p).is_ok());
 
     let ses = session_load(&p).expect("session");
     assert_eq!(ses.workspaces.len(), 2);
@@ -105,7 +105,7 @@ fn session_layout() {
     l.terminals = String::from("H:0.500(T,T2)");
     w.panels = Some(l);
     ses.add_workspace(b"/old", &[], None, false, SortMode::Name, &tabs); // nothing more saved
-    assert!(session_save(&ses, &p).is_ok());
+    assert!(ses.save(&p).is_ok());
 
     let ses = session_load(&p).expect("session");
     let w = &ses.workspaces[0];
@@ -172,7 +172,7 @@ fn recent() {
     let dir = tmp_dir("recent_XXXXXX");
     let path = dir.join("recent.ini");
     let p = c(&path);
-    assert!(recent_list_save(&r, &p).is_ok());
+    assert!(r.save(&p).is_ok());
     let back = recent_list_load(&p);
     assert_eq!(back, r);
     assert_eq!(back.folders.len(), 2);

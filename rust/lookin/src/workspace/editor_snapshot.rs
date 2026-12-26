@@ -39,13 +39,13 @@ impl EditorSnapshot {
 fn snapshot_widget(app: Ctx, w: Option<Widget>, pages: &mut Vec<WeakRef<Widget>>) -> Option<TabTreeNode> {
     let w = w?;
     if let Some(nb) = w.downcast_ref::<Notebook>() {
-        let mut node = tab_tree_notebook_new();
+        let mut node = TabTreeNode::new();
         let current = nb.current_page();
         for (p, page) in pages_of(nb).into_iter().enumerate() {
             if !app.is_placeable(&page) {
                 continue;
             }
-            let pos = tab_tree_notebook_add(&mut node, pages.len() as u32);
+            let pos = TabTreeNode::add_tab(&mut node, pages.len() as u32);
             if current == Some(p as u32) {
                 node.current = pos as i32;
             }
@@ -89,7 +89,7 @@ fn map_panel_leaves(
     if node.is_notebook {
         let pane = *next_pane;
         *next_pane += 1;
-        for &t in tabs_of(node) {
+        for &t in TabTreeNode::tabs_of(node) {
             if let Some(page) = snap.page(t) {
                 map.insert(page, pane + 2);
             }
@@ -100,26 +100,28 @@ fn map_panel_leaves(
     map_panel_leaves(node.second.as_deref(), snap, map, next_pane);
 }
 
-fn build_pane_map(snap: &EditorSnapshot) -> HashMap<Widget, i32> {
-    let mut map = HashMap::new();
-    let mut next_pane = 0;
-    map_panel_leaves(snap.panel.as_ref(), snap, &mut map, &mut next_pane);
-    for &i in &snap.preview {
-        if let Some(page) = snap.page(i) {
-            map.insert(page, 1);
+impl EditorSnapshot {
+    fn build_pane_map(&self) -> HashMap<Widget, i32> {
+        let mut map = HashMap::new();
+        let mut next_pane = 0;
+        map_panel_leaves(self.panel.as_ref(), self, &mut map, &mut next_pane);
+        for &i in &self.preview {
+            if let Some(page) = self.page(i) {
+                map.insert(page, 1);
+            }
         }
+        map
     }
-    map
-}
 
-/// True when every still-live page present in both snapshots is in the same pane
-pub fn editor_snapshot_same_panes(a: &EditorSnapshot, b: &EditorSnapshot) -> bool {
-    if std::ptr::eq(a, b) {
-        return true;
+    /// True when every still-live page present in both snapshots is in the same pane
+    pub fn same_panes(&self, b: &EditorSnapshot) -> bool {
+        if std::ptr::eq(self, b) {
+            return true;
+        }
+        let ma = self.build_pane_map();
+        let mb = b.build_pane_map();
+        ma.iter().all(|(key, va)| mb.get(key).is_none_or(|vb| vb == va))
     }
-    let ma = build_pane_map(a);
-    let mb = build_pane_map(b);
-    ma.iter().all(|(key, va)| mb.get(key).is_none_or(|vb| vb == va))
 }
 
 /// Take a terminal out of its notebook into spare (closed without spare)
@@ -188,7 +190,7 @@ pub fn editor_layout_restore(app: App, snap: &EditorSnapshot, mut spare: Option<
     }
     // Every page of the panel into its first notebook, the editor tabs and
     // terminals of the preview notebook back there
-    let root = if snap.panel.is_some() { panel_root(app) } else { None };
+    let root = if snap.panel.is_some() { Ctx::panel_root(app) } else { None };
     if let Some(root) = &root {
         for i in 0..snap.panel_count {
             if let Some(page) = snap.page(i as u32) {
@@ -247,9 +249,9 @@ pub fn editor_layout_restore(app: App, snap: &EditorSnapshot, mut spare: Option<
         app.remove_empty_notebooks();
         let mut leaves = Vec::new();
         let mut nodes = Vec::new();
-        build(app, snap.panel.as_ref(), root, &mut leaves, &mut nodes);
+        Ctx::build(app, snap.panel.as_ref(), root, &mut leaves, &mut nodes);
         for (nb, node) in leaves.iter().zip(&nodes) {
-            let tabs = tabs_of(node);
+            let tabs = TabTreeNode::tabs_of(node);
             for &t in tabs {
                 if let Some(page) = snap.page(t) {
                     place_page(app, &page, nb, spare.as_deref_mut());

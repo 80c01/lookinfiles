@@ -15,12 +15,12 @@ use crate::gettext::tr;
 use crate::widgets::panels::{explorer_natural_width, workspace_width};
 use crate::workspace::editor_layout::editor_layout_file_count;
 use crate::workspace::layout_store::{
-    layout_store_auto, layout_store_default_path, layout_store_find, layout_store_load, layout_store_load_default,
-    layout_store_presets, AutoRules, SavedLayout,
+    layout_store_default_path, layout_store_find, layout_store_load, layout_store_load_default, layout_store_presets,
+    AutoRules, SavedLayout,
 };
 use crate::workspace::layouts::{
-    layouts_capture, layouts_default_title, layouts_list_separate_at, layouts_preset_title, layouts_preview_begin,
-    layouts_preview_end, layouts_preview_show, layouts_row_new, layouts_show_dialog, LayoutsPreview,
+    layouts_capture, layouts_list_separate_at, layouts_preview_begin, layouts_preview_end, layouts_row_new,
+    layouts_show_dialog, LayoutsPreview,
 };
 use gtk4::gdk;
 use gtk4::glib;
@@ -57,106 +57,109 @@ fn open_switcher() -> Option<Rc<Switcher>> {
     OPEN_SWITCHER.with_borrow(|o| o.clone())
 }
 
-fn selected_index(s: &Switcher) -> i32 {
-    s.list.selected_row().map_or(-1, |r| r.index())
-}
+impl Switcher {
+    fn selected_index(&self) -> i32 {
+        self.list.selected_row().map_or(-1, |r| r.index())
+    }
 
-fn show_row(s: &Switcher, index: i32) {
-    if index < 0 || index as usize >= s.layouts.len() || index == s.previewed.get() {
-        return;
-    }
-    // Out of its cell while the panels are rebuilt
-    let preview = s.preview.take();
-    if let Some(mut p) = preview {
-        layouts_preview_show(&mut p, if index == 0 { None } else { Some(&s.layouts[index as usize]) });
-        s.preview.replace(Some(p));
-    }
-    s.previewed.set(index);
-    // Moved editor tabs and terminals take the focus: keep it in the list
-    if let Some(row) = s.list.selected_row() {
-        row.grab_focus();
-    }
-}
-
-fn on_row_selected(s: &Rc<Switcher>) {
-    if let Some(id) = s.preview_id.take() {
-        id.remove();
-    }
-    let weak = Rc::downgrade(s);
-    let id = glib::timeout_add_local_once(PREVIEW_DELAY, move || {
-        let Some(s) = weak.upgrade() else { return };
-        drop(s.preview_id.take()); // this source is done
-        show_row(&s, selected_index(&s));
-    });
-    s.preview_id.replace(Some(id));
-}
-
-/// Hovering over a row previews it after the same short delay as arrows
-fn on_motion(s: &Switcher, y: f64) {
-    let Some(row) = s.list.row_at_y(y as i32) else { return };
-    if s.list.selected_row().as_ref() != Some(&row) {
-        s.list.select_row(Some(&row));
-        row.grab_focus();
-    }
-}
-
-/// The next layout, back to the first after the last
-fn select_next(s: &Switcher) {
-    let next = (selected_index(s) + 1) % s.layouts.len() as i32;
-    let row = s.list.row_at_index(next);
-    s.list.select_row(row.as_ref());
-    if let Some(row) = row {
-        row.grab_focus();
-    }
-}
-
-/// Keys pressed in the popover do not reach the window: Alt+L selects the
-/// next layout, Ctrl+Q quits (AppEvent::Quit)
-fn on_key_pressed(s: &Switcher, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    let mods = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
-    if mods == gdk::ModifierType::ALT_MASK && (keyval == gdk::Key::l || keyval == gdk::Key::L) {
-        select_next(s);
-        return glib::Propagation::Stop;
-    }
-    if mods.contains(gdk::ModifierType::CONTROL_MASK) && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
-        s.popover.popdown();
-        app_emit(s.app, AppEvent::Quit);
-        return glib::Propagation::Stop;
-    }
-    glib::Propagation::Proceed
-}
-
-/// After the popover closed: apply the chosen layout, or put the panels back
-fn finish(s: Rc<Switcher>) {
-    let app = s.app;
-    s.popover.unparent();
-    let chosen = s.chosen.get();
-    let chosen = if chosen > 0 { Some(&s.layouts[chosen as usize]) } else { None };
-    let applied = s.preview.take().is_some_and(|p| layouts_preview_end(p, chosen));
-    if !applied {
-        if let Some(focus) = &s.focus {
-            let window = app.window.get().map(|w| w.upcast::<gtk4::Widget>());
-            if window.is_some() && focus.root().map(|r| r.upcast::<gtk4::Widget>()) == window {
-                focus.grab_focus();
-            }
+    fn show_row(&self, index: i32) {
+        if index < 0 || index as usize >= self.layouts.len() || index == self.previewed.get() {
+            return;
+        }
+        // Out of its cell while the panels are rebuilt
+        let preview = self.preview.take();
+        if let Some(mut p) = preview {
+            p.show(if index == 0 { None } else { Some(&self.layouts[index as usize]) });
+            self.preview.replace(Some(p));
+        }
+        self.previewed.set(index);
+        // Moved editor tabs and terminals take the focus: keep it in the list
+        if let Some(row) = self.list.selected_row() {
+            row.grab_focus();
         }
     }
-    let edit = s.edit.get();
-    drop(s);
-    if edit {
-        layouts_show_dialog(app);
-    }
-}
 
-fn on_closed(s: &Rc<Switcher>) {
-    if let Some(id) = s.preview_id.take() {
-        id.remove();
+    fn on_row_selected(self: &Rc<Self>) {
+        if let Some(id) = self.preview_id.take() {
+            id.remove();
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(PREVIEW_DELAY, move || {
+            let Some(s) = weak.upgrade() else { return };
+            drop(s.preview_id.take()); // this source is done
+            s.show_row(s.selected_index());
+        });
+        self.preview_id.replace(Some(id));
     }
-    for (object, id) in s.handlers.take() {
-        object.disconnect(id);
+
+    /// Hovering over a row previews it after the same short delay as arrows
+    fn on_motion(&self, y: f64) {
+        let Some(row) = self.list.row_at_y(y as i32) else { return };
+        if self.list.selected_row().as_ref() != Some(&row) {
+            self.list.select_row(Some(&row));
+            row.grab_focus();
+        }
     }
-    let s = OPEN_SWITCHER.with_borrow_mut(Option::take).unwrap_or_else(|| s.clone());
-    glib::idle_add_local_once(move || finish(s));
+
+    /// The next layout, back to the first after the last
+    fn select_next(&self) {
+        let next = (self.selected_index() + 1) % self.layouts.len() as i32;
+        let row = self.list.row_at_index(next);
+        self.list.select_row(row.as_ref());
+        if let Some(row) = row {
+            row.grab_focus();
+        }
+    }
+
+    /// Keys pressed in the popover do not reach the window: Alt+L selects the
+    /// next layout, Ctrl+Q quits (AppEvent::Quit)
+    fn on_key_pressed(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        let mods =
+            state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
+        if mods == gdk::ModifierType::ALT_MASK && (keyval == gdk::Key::l || keyval == gdk::Key::L) {
+            self.select_next();
+            return glib::Propagation::Stop;
+        }
+        if mods.contains(gdk::ModifierType::CONTROL_MASK) && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+            self.popover.popdown();
+            app_emit(self.app, AppEvent::Quit);
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    }
+
+    /// After the popover closed: apply the chosen layout, or put the panels back
+    fn finish(self: Rc<Self>) {
+        let app = self.app;
+        self.popover.unparent();
+        let chosen = self.chosen.get();
+        let chosen = if chosen > 0 { Some(&self.layouts[chosen as usize]) } else { None };
+        let applied = self.preview.take().is_some_and(|p| layouts_preview_end(p, chosen));
+        if !applied {
+            if let Some(focus) = &self.focus {
+                let window = app.window.get().map(|w| w.upcast::<gtk4::Widget>());
+                if window.is_some() && focus.root().map(|r| r.upcast::<gtk4::Widget>()) == window {
+                    focus.grab_focus();
+                }
+            }
+        }
+        let edit = self.edit.get();
+        drop(self);
+        if edit {
+            layouts_show_dialog(app);
+        }
+    }
+
+    fn on_closed(self: &Rc<Self>) {
+        if let Some(id) = self.preview_id.take() {
+            id.remove();
+        }
+        for (object, id) in self.handlers.take() {
+            object.disconnect(id);
+        }
+        let s = OPEN_SWITCHER.with_borrow_mut(Option::take).unwrap_or_else(|| self.clone());
+        glib::idle_add_local_once(move || s.finish());
+    }
 }
 
 /// Share of the window the explorer needs for its widest visible row and its
@@ -170,7 +173,7 @@ fn explorer_fit_frac(app: App) -> f64 {
     }
 }
 
-/// A Preferences rule for a panel of the Auto layout, as layout_store_auto() takes it
+/// A Preferences rule for a panel of the Auto layout, as SavedLayout::auto() takes it
 fn panel_rule(panel: PanelRule) -> i32 {
     if panel == PanelRule::Show {
         1
@@ -210,7 +213,7 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
         show_tagbar: panel_rule(st.auto_tagbar),
     };
     let (w, h) = area.map_or((0, 0), |a| (a.width(), a.height()));
-    let auto_layout = layout_store_auto(&layouts[0], files, Some(&rules), w, h);
+    let auto_layout = layouts[0].auto(files, Some(&rules), w, h);
     if files > 0 && layout_store_find(&named, auto_layout.name.as_bytes()).is_none() {
         layouts.push(auto_layout);
     }
@@ -225,7 +228,7 @@ pub fn layout_switcher_open(app: App) {
         return;
     }
     if let Some(open) = open_switcher() {
-        select_next(&open); // Alt+L again (from the top-bar button)
+        open.select_next(); // Alt+L again (from the top-bar button)
         return;
     }
     let button = app.layouts_btn.get().filter(|b| b.is_mapped());
@@ -246,9 +249,9 @@ pub fn layout_switcher_open(app: App) {
         let title = if i == 0 {
             tr("Current Layout")
         } else if i == 1 {
-            layouts_default_title(l)
+            SavedLayout::default_title(l)
         } else if i >= first_preset {
-            layouts_preset_title(l)
+            SavedLayout::preset_title(l)
         } else {
             l.name.to_string()
         };
@@ -301,7 +304,7 @@ pub fn layout_switcher_open(app: App) {
     let selected = list.connect_row_selected(glib::clone!(
         #[strong]
         with,
-        move |_, _| with(&on_row_selected)
+        move |_, _| with(&Switcher::on_row_selected)
     ));
     list.connect_row_activated(glib::clone!(
         #[strong]
@@ -317,12 +320,12 @@ pub fn layout_switcher_open(app: App) {
     let moved = motion.connect_motion(glib::clone!(
         #[strong]
         with,
-        move |_, _x, y| with(&|s: &Rc<Switcher>| on_motion(s, y))
+        move |_, _x, y| with(&|s: &Rc<Switcher>| s.on_motion(y))
     ));
     let entered = motion.connect_enter(glib::clone!(
         #[strong]
         with,
-        move |_, _x, y| with(&|s: &Rc<Switcher>| on_motion(s, y))
+        move |_, _x, y| with(&|s: &Rc<Switcher>| s.on_motion(y))
     ));
     list.add_controller(motion.clone());
     edit.connect_clicked(glib::clone!(
@@ -336,7 +339,7 @@ pub fn layout_switcher_open(app: App) {
     popover.connect_closed(glib::clone!(
         #[strong]
         with,
-        move |_| with(&on_closed)
+        move |_| with(&Switcher::on_closed)
     ));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -345,7 +348,7 @@ pub fn layout_switcher_open(app: App) {
         with,
         move |_, keyval, _code, state| {
             let result = Cell::new(glib::Propagation::Proceed);
-            with(&|s: &Rc<Switcher>| result.set(on_key_pressed(s, keyval, state)));
+            with(&|s: &Rc<Switcher>| result.set(s.on_key_pressed(keyval, state)));
             result.get()
         }
     ));

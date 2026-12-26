@@ -23,8 +23,7 @@ use crate::widgets::pane_geometry::PaneZone;
 use crate::workspace::layout_store::{layout_store_tool_tab_place, layout_store_tool_tabs_add};
 use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
 use crate::workspace::tab_tree::{
-    tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new, tab_tree_terminal_count,
-    tab_tree_to_string, TabTreeNode,
+    tab_tree_parse, tab_tree_split_new, tab_tree_terminal_count, tab_tree_to_string, TabTreeNode,
 };
 use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
 use gtk4::prelude::*;
@@ -203,33 +202,37 @@ fn show_page(nb: &Notebook, page: &Widget) {
     }
 }
 
-fn tabs_of(node: &TabTreeNode) -> &[u32] {
-    &node.tabs
+impl TabTreeNode {
+    fn tabs_of(&self) -> &[u32] {
+        &self.tabs
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Capture
 // ---------------------------------------------------------------------------
 
-/// "[0,t,o...]": the files marker when it holds files, a "t" per terminal
-/// tab, an "o" per tool tab (page_layout_key()); None when it holds
-/// none of them
-fn capture_notebook(app: Ctx, nb: &Notebook) -> Option<TabTreeNode> {
-    let mut node = tab_tree_notebook_new();
-    let mut files = false;
-    for page in pages_of(nb) {
-        if is_terminal(&page) {
-            tab_tree_notebook_add(&mut node, TAB_TREE_TERMINAL);
-        } else if layout_key(&page).is_some() {
-            tab_tree_notebook_add(&mut node, TAB_TREE_TOOL);
-        } else if app.tab_of_page(&page).is_some() || app.is_other(&page) {
-            files = true;
+impl Ctx {
+    /// "[0,t,o...]": the files marker when it holds files, a "t" per terminal
+    /// tab, an "o" per tool tab (page_layout_key()); None when it holds
+    /// none of them
+    fn capture_notebook(self, nb: &Notebook) -> Option<TabTreeNode> {
+        let mut node = TabTreeNode::new();
+        let mut files = false;
+        for page in pages_of(nb) {
+            if is_terminal(&page) {
+                node.add_tab(TAB_TREE_TERMINAL);
+            } else if layout_key(&page).is_some() {
+                node.add_tab(TAB_TREE_TOOL);
+            } else if self.tab_of_page(&page).is_some() || self.is_other(&page) {
+                files = true;
+            }
         }
+        if files {
+            node.tabs.insert(0, LAYOUT_EDITOR_FILES);
+        }
+        (!node.tabs.is_empty()).then_some(node)
     }
-    if files {
-        node.tabs.insert(0, LAYOUT_EDITOR_FILES);
-    }
-    (!node.tabs.is_empty()).then_some(node)
 }
 
 fn paned_frac(paned: &Paned) -> f64 {
@@ -240,15 +243,17 @@ fn paned_frac(paned: &Paned) -> f64 {
     paned_frac_data(paned).unwrap_or(0.5)
 }
 
-fn capture_widget(app: Ctx, w: Option<Widget>) -> Option<TabTreeNode> {
-    let w = w?;
-    if let Some(nb) = w.downcast_ref::<Notebook>() {
-        return capture_notebook(app, nb);
+impl Ctx {
+    fn capture_widget(self, w: Option<Widget>) -> Option<TabTreeNode> {
+        let w = w?;
+        if let Some(nb) = w.downcast_ref::<Notebook>() {
+            return self.capture_notebook(nb);
+        }
+        let paned = w.downcast_ref::<Paned>()?;
+        let first = self.capture_widget(paned.start_child());
+        let second = self.capture_widget(paned.end_child());
+        tab_tree_split_new(paned.orientation() == Orientation::Vertical, paned_frac(paned), first, second)
     }
-    let paned = w.downcast_ref::<Paned>()?;
-    let first = capture_widget(app, paned.start_child());
-    let second = capture_widget(app, paned.end_child());
-    tab_tree_split_new(paned.orientation() == Orientation::Vertical, paned_frac(paned), first, second)
 }
 
 /// Shape of the current workspace's editor panel; "" when it is not shown
@@ -257,7 +262,7 @@ pub fn editor_layout_capture(app: App) -> Vec<u8> {
     let app = Ctx(app);
     let (editor_box, _, dedicated) = app.fields();
     match editor_box {
-        Some(b) if dedicated => tab_tree_to_string(capture_widget(app, b.first_child()).as_ref()),
+        Some(b) if dedicated => tab_tree_to_string(app.capture_widget(b.first_child()).as_ref()),
         _ => Vec::new(),
     }
 }
@@ -271,17 +276,19 @@ fn capture_tools_of(nb: &Notebook, pane: i32, text: &mut Vec<u8>) {
     }
 }
 
-/// The panes of w in the order of capture_widget(), counting those it keeps
-fn capture_tools_widget(app: Ctx, w: Option<Widget>, pane: &mut i32, text: &mut Vec<u8>) {
-    let Some(w) = w else { return };
-    if let Some(nb) = w.downcast_ref::<Notebook>() {
-        if capture_notebook(app, nb).is_some() {
-            capture_tools_of(nb, *pane, text);
-            *pane += 1;
+impl Ctx {
+    /// The panes of w in the order of Ctx::capture_widget(), counting those it keeps
+    fn capture_tools_widget(self, w: Option<Widget>, pane: &mut i32, text: &mut Vec<u8>) {
+        let Some(w) = w else { return };
+        if let Some(nb) = w.downcast_ref::<Notebook>() {
+            if self.capture_notebook(nb).is_some() {
+                capture_tools_of(nb, *pane, text);
+                *pane += 1;
+            }
+        } else if let Some(paned) = w.downcast_ref::<Paned>() {
+            self.capture_tools_widget(paned.start_child(), pane, text);
+            self.capture_tools_widget(paned.end_child(), pane, text);
         }
-    } else if let Some(paned) = w.downcast_ref::<Paned>() {
-        capture_tools_widget(app, paned.start_child(), pane, text);
-        capture_tools_widget(app, paned.end_child(), pane, text);
     }
 }
 
@@ -295,17 +302,19 @@ pub fn editor_layout_capture_tools(app: App) -> Vec<u8> {
     }
     if let Some(b) = editor_box.filter(|_| dedicated) {
         let mut pane = 0;
-        capture_tools_widget(app, b.first_child(), &mut pane, &mut text);
+        app.capture_tools_widget(b.first_child(), &mut pane, &mut text);
     }
     text
 }
 
-/// Move page to the end of the preview notebook, its tab in front staying there
-fn move_to_preview(app: Ctx, nb: &Notebook, page: &Widget) {
-    let front = current_of(nb);
-    app.move_page(page, nb);
-    if let Some(front) = front {
-        show_page(nb, &front);
+impl Ctx {
+    /// Move page to the end of the preview notebook, its tab in front staying there
+    fn move_to_preview(self, nb: &Notebook, page: &Widget) {
+        let front = current_of(nb);
+        self.move_page(page, nb);
+        if let Some(front) = front {
+            show_page(nb, &front);
+        }
     }
 }
 
@@ -329,7 +338,7 @@ pub fn editor_layout_place_tools(app: App, tools: &[u8]) {
         .filter(|page| tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW))
         .collect();
     for page in &moving {
-        move_to_preview(app, &preview, page);
+        app.move_to_preview(&preview, page);
     }
     if !moving.is_empty() {
         app.remove_empty_notebooks();
@@ -342,9 +351,11 @@ pub fn editor_layout_terminal_count(app: App) -> u32 {
     app.notebooks().iter().flat_map(pages_of).filter(is_terminal).count() as u32
 }
 
-/// The movable pages of nb that are documents (canvases...), not tool tabs
-fn count_others(app: Ctx, nb: &Notebook) -> u32 {
-    pages_of(nb).iter().filter(|page| app.is_other(page) && layout_key(page).is_none()).count() as u32
+impl Ctx {
+    /// The movable pages of nb that are documents (canvases...), not tool tabs
+    fn count_others(self, nb: &Notebook) -> u32 {
+        pages_of(nb).iter().filter(|page| self.is_other(page) && layout_key(page).is_none()).count() as u32
+    }
 }
 
 /// Open file tabs and canvases, in the editor panel or the preview notebook
@@ -352,10 +363,10 @@ pub fn editor_layout_file_count(app: App) -> u32 {
     let app = Ctx(app);
     let mut n = app.editors().len() as u32;
     for nb in app.notebooks() {
-        n += count_others(app, &nb);
+        n += app.count_others(&nb);
     }
     if let Some(nb) = app.preview() {
-        n += count_others(app, &nb);
+        n += app.count_others(&nb);
     }
     n
 }
@@ -369,48 +380,52 @@ pub fn editor_layout_wanted_terminals(text: &[u8]) -> u32 {
 // Apply
 // ---------------------------------------------------------------------------
 
-/// The first notebook of the panel (a new one when the panel is empty)
-fn panel_root(app: Ctx) -> Option<Notebook> {
-    if let Some(nb) = app.notebooks().into_iter().next() {
-        return Some(nb);
+impl Ctx {
+    /// The first notebook of the panel (a new one when the panel is empty)
+    fn panel_root(self) -> Option<Notebook> {
+        if let Some(nb) = self.notebooks().into_iter().next() {
+            return Some(nb);
+        }
+        let editor_box = self.editor_box()?;
+        if editor_box.first_child().is_some() {
+            return None;
+        }
+        let nb = self.new_notebook();
+        editor_box.append(&nb);
+        self.set_editor_notebook(&nb);
+        Some(nb)
     }
-    let editor_box = app.editor_box()?;
-    if editor_box.first_child().is_some() {
-        return None;
+
+    /// Split nb as node describes; leaves gets the notebooks, nodes their descriptions
+    fn build<'a>(
+        self,
+        node: Option<&'a TabTreeNode>,
+        nb: &Notebook,
+        leaves: &mut Vec<Notebook>,
+        nodes: &mut Vec<&'a TabTreeNode>,
+    ) {
+        let Some(node) = node else { return };
+        if node.is_notebook {
+            leaves.push(nb.clone());
+            nodes.push(node);
+            return;
+        }
+        let Some(second) = self.split(nb, node.vertical) else {
+            self.build(node.first.as_deref(), nb, leaves, nodes);
+            return;
+        };
+        if let Some(paned) = second.parent() {
+            set_paned_frac_data(&paned, node.frac);
+        }
+        self.build(node.first.as_deref(), nb, leaves, nodes);
+        self.build(node.second.as_deref(), &second, leaves, nodes);
     }
-    let nb = app.new_notebook();
-    editor_box.append(&nb);
-    app.set_editor_notebook(&nb);
-    Some(nb)
 }
 
-/// Split nb as node describes; leaves gets the notebooks, nodes their descriptions
-fn build<'a>(
-    app: Ctx,
-    node: Option<&'a TabTreeNode>,
-    nb: &Notebook,
-    leaves: &mut Vec<Notebook>,
-    nodes: &mut Vec<&'a TabTreeNode>,
-) {
-    let Some(node) = node else { return };
-    if node.is_notebook {
-        leaves.push(nb.clone());
-        nodes.push(node);
-        return;
+impl TabTreeNode {
+    fn holds_files(&self) -> bool {
+        self.tabs_of().iter().any(|&tab| tab != TAB_TREE_TERMINAL && tab != TAB_TREE_TOOL)
     }
-    let Some(second) = app.split(nb, node.vertical) else {
-        build(app, node.first.as_deref(), nb, leaves, nodes);
-        return;
-    };
-    if let Some(paned) = second.parent() {
-        set_paned_frac_data(&paned, node.frac);
-    }
-    build(app, node.first.as_deref(), nb, leaves, nodes);
-    build(app, node.second.as_deref(), &second, leaves, nodes);
-}
-
-fn holds_files(node: &TabTreeNode) -> bool {
-    tabs_of(node).iter().any(|&tab| tab != TAB_TREE_TERMINAL && tab != TAB_TREE_TOOL)
 }
 
 /// Which files pane (index in the panes of files) each file tab goes to: its
@@ -467,145 +482,149 @@ struct Held {
     focused: Option<Tab>,
 }
 
-/// Gather every tab of the panel in root, split it as tree describes and
-/// place the tabs (see editor_layout_apply_spare())
-fn rebuild(
-    app: Ctx,
-    tree: &TabTreeNode,
-    root: &Notebook,
-    held: Held,
-    mut spare: Option<&mut Vec<Widget>>,
-    tools: &[u8],
-) {
-    let Held { files, ranks, terms, mut others, mut currents, mut focused } = held;
-    #[cfg(have_vte)]
-    let wanted = tab_tree_terminal_count(Some(tree));
+impl Ctx {
+    /// Gather every tab of the panel in root, split it as tree describes and
+    /// place the tabs (see editor_layout_apply_spare())
+    fn rebuild(
+        self,
+        tree: &TabTreeNode,
+        root: &Notebook,
+        held: Held,
+        mut spare: Option<&mut Vec<Widget>>,
+        tools: &[u8],
+    ) {
+        let Held { files, ranks, terms, mut others, mut currents, mut focused } = held;
+        #[cfg(have_vte)]
+        let wanted = tab_tree_terminal_count(Some(tree));
 
-    // The tool pages tools puts in the preview go there
-    if let Some(preview) = app.preview() {
-        others.retain(|page| {
-            let to_preview = tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW);
-            if to_preview {
-                move_to_preview(app, &preview, page);
+        // The tool pages tools puts in the preview go there
+        if let Some(preview) = self.preview() {
+            others.retain(|page| {
+                let to_preview = tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW);
+                if to_preview {
+                    self.move_to_preview(&preview, page);
+                }
+                !to_preview
+            });
+        }
+
+        // Every tab into the first pane, the other panes removed, then split it
+        for tab in &files {
+            if !tab.in_notebook(root) {
+                self.move_tab(tab, root);
             }
-            !to_preview
-        });
-    }
-
-    // Every tab into the first pane, the other panes removed, then split it
-    for tab in &files {
-        if !tab.in_notebook(root) {
-            app.move_tab(tab, root);
         }
-    }
-    #[cfg(have_vte)]
-    for t in &terms {
-        move_terminal(t, root);
-    }
-    for page in &others {
-        app.move_page(page, root);
-    }
-    if root.n_pages() > 0 {
-        app.remove_empty_notebooks();
-    }
-    let mut leaves = Vec::new();
-    let mut nodes = Vec::new();
-    build(app, Some(tree), root, &mut leaves, &mut nodes);
-
-    // The file tabs to the panes of files
-    let mut file_panes: Vec<usize> = (0..leaves.len()).filter(|&i| holds_files(nodes[i])).collect();
-    if file_panes.is_empty() {
-        file_panes.push(0);
-    }
-    let target = assign_files(&files, &ranks, file_panes.len(), &currents);
-    for (k, tab) in files.iter().enumerate() {
-        let nb = &leaves[file_panes[target[k]]];
-        if !tab.in_notebook(nb) {
-            app.move_tab(tab, nb);
+        #[cfg(have_vte)]
+        for t in &terms {
+            move_terminal(t, root);
         }
-    }
-    // The other pages to the first pane of files, the tool pages to the pane
-    // tools gives them
-    let first_files = &leaves[file_panes[0]];
-    for page in &others {
-        let to = match tool_place(page, tools) {
-            Some(place) if place >= 0 && (place as usize) < leaves.len() => &leaves[place as usize],
-            _ => first_files,
-        };
-        app.move_page(page, to);
-    }
+        for page in &others {
+            self.move_page(page, root);
+        }
+        if root.n_pages() > 0 {
+            self.remove_empty_notebooks();
+        }
+        let mut leaves = Vec::new();
+        let mut nodes = Vec::new();
+        self.build(Some(tree), root, &mut leaves, &mut nodes);
 
-    // Two views of a file brought into one pane: the first stays (both in
-    // a preview, which closes nothing)
-    if spare.is_none() {
-        let mut open: Vec<Option<Tab>> = files.iter().map(|t| Some(t.clone())).collect();
-        for k in 0..open.len() {
-            let Some(tab) = open[k].clone() else { continue };
-            let (_, tab_nb, tab_buffer) = tab.fields();
-            let same = |o: &Tab| {
-                let (_, nb, buffer) = o.fields();
-                nb == tab_nb && buffer == tab_buffer
+        // The file tabs to the panes of files
+        let mut file_panes: Vec<usize> = (0..leaves.len()).filter(|&i| nodes[i].holds_files()).collect();
+        if file_panes.is_empty() {
+            file_panes.push(0);
+        }
+        let target = assign_files(&files, &ranks, file_panes.len(), &currents);
+        for (k, tab) in files.iter().enumerate() {
+            let nb = &leaves[file_panes[target[k]]];
+            if !tab.in_notebook(nb) {
+                self.move_tab(tab, nb);
+            }
+        }
+        // The other pages to the first pane of files, the tool pages to the pane
+        // tools gives them
+        let first_files = &leaves[file_panes[0]];
+        for page in &others {
+            let to = match tool_place(page, tools) {
+                Some(place) if place >= 0 && (place as usize) < leaves.len() => &leaves[place as usize],
+                _ => first_files,
             };
-            let Some(other) = open[..k].iter().flatten().find(|o| same(o)).cloned() else { continue };
-            currents.retain(|c| !tab.is_page(c));
-            if focused.as_ref() == Some(&tab) {
-                focused = Some(other);
-            }
-            app.close_tab(&tab); // no question: the other view keeps the changes
-            open[k] = None;
+            self.move_page(page, to);
         }
-    }
 
-    // Running terminals fill the terminal tabs in order, new shells the rest
-    #[cfg(have_vte)]
-    let mut next = 0usize;
-    #[cfg(have_vte)]
-    let mut last_term_nb: Option<Notebook> = None;
-    #[cfg(have_vte)]
-    if wanted > 0 {
-        for (node, nb) in nodes.iter().zip(&leaves) {
-            for _ in tabs_of(node).iter().filter(|&&t| t == TAB_TREE_TERMINAL) {
-                last_term_nb = Some(nb.clone());
-                if next < terms.len() {
-                    move_terminal(&terms[next], nb);
-                    next += 1;
-                } else if let Some(vte) = spare.as_deref_mut().filter(|s| !s.is_empty()).map(|s| s.remove(0)) {
-                    attach_terminal(&vte, nb);
-                } else {
-                    app.add_terminal(nb);
+        // Two views of a file brought into one pane: the first stays (both in
+        // a preview, which closes nothing)
+        if spare.is_none() {
+            let mut open: Vec<Option<Tab>> = files.iter().map(|t| Some(t.clone())).collect();
+            for k in 0..open.len() {
+                let Some(tab) = open[k].clone() else { continue };
+                let (_, tab_nb, tab_buffer) = tab.fields();
+                let same = |o: &Tab| {
+                    let (_, nb, buffer) = o.fields();
+                    nb == tab_nb && buffer == tab_buffer
+                };
+                let Some(other) = open[..k].iter().flatten().find(|o| same(o)).cloned() else { continue };
+                currents.retain(|c| !tab.is_page(c));
+                if focused.as_ref() == Some(&tab) {
+                    focused = Some(other);
+                }
+                self.close_tab(&tab); // no question: the other view keeps the changes
+                open[k] = None;
+            }
+        }
+
+        // Running terminals fill the terminal tabs in order, new shells the rest
+        #[cfg(have_vte)]
+        let mut next = 0usize;
+        #[cfg(have_vte)]
+        let mut last_term_nb: Option<Notebook> = None;
+        #[cfg(have_vte)]
+        if wanted > 0 {
+            for (node, nb) in nodes.iter().zip(&leaves) {
+                for _ in node.tabs_of().iter().filter(|&&t| t == TAB_TREE_TERMINAL) {
+                    last_term_nb = Some(nb.clone());
+                    if next < terms.len() {
+                        move_terminal(&terms[next], nb);
+                        next += 1;
+                    } else if let Some(vte) = spare.as_deref_mut().filter(|s| !s.is_empty()).map(|s| s.remove(0)) {
+                        attach_terminal(&vte, nb);
+                    } else {
+                        self.add_terminal(nb);
+                    }
                 }
             }
         }
-    }
-    #[cfg(not(have_vte))]
-    let _ = (&terms, &mut spare);
+        #[cfg(not(have_vte))]
+        let _ = (&terms, &mut spare);
 
-    // The pages current before stay current, the focused view last
-    for page in &currents {
-        let nb =
-            page.parent().and_then(|p| p.ancestor(Notebook::static_type())).and_then(|w| w.downcast::<Notebook>().ok());
-        if let Some(nb) = nb {
-            show_page(&nb, page);
+        // The pages current before stay current, the focused view last
+        for page in &currents {
+            let nb = page
+                .parent()
+                .and_then(|p| p.ancestor(Notebook::static_type()))
+                .and_then(|w| w.downcast::<Notebook>().ok());
+            if let Some(nb) = nb {
+                show_page(&nb, page);
+            }
         }
-    }
-    if let Some(focused) = focused {
-        if let (Some(nb), Some(page)) = (focused.notebook(), focused.container()) {
-            show_page(&nb, &page);
-            app.set_focused(focused);
+        if let Some(focused) = focused {
+            if let (Some(nb), Some(page)) = (focused.notebook(), focused.container()) {
+                show_page(&nb, &page);
+                self.set_focused(focused);
+            }
         }
-    }
 
-    // Terminals beyond the layout's are stacked after the last terminal tab,
-    // the arranged tab staying in front: nothing closes
-    #[cfg(have_vte)]
-    if let Some(nb) = last_term_nb.filter(|_| next < terms.len()) {
-        let current = nb.current_page();
-        for t in &terms[next..] {
-            move_terminal(t, &nb);
+        // Terminals beyond the layout's are stacked after the last terminal tab,
+        // the arranged tab staying in front: nothing closes
+        #[cfg(have_vte)]
+        if let Some(nb) = last_term_nb.filter(|_| next < terms.len()) {
+            let current = nb.current_page();
+            for t in &terms[next..] {
+                move_terminal(t, &nb);
+            }
+            nb.set_current_page(current);
         }
-        nb.set_current_page(current);
+        self.remove_empty_notebooks();
     }
-    app.remove_empty_notebooks();
 }
 
 /// Rebuild the editor panel (already dedicated) as text describes
@@ -659,8 +678,8 @@ pub fn editor_layout_apply_spare(app: App, text: &[u8], spare: Option<&mut Vec<W
     if held.files.is_empty() && held.terms.is_empty() && held.others.is_empty() && wanted == 0 {
         return;
     }
-    if let Some(root) = panel_root(app) {
-        rebuild(app, &tree, &root, held, spare, tools);
+    if let Some(root) = app.panel_root() {
+        app.rebuild(&tree, &root, held, spare, tools);
     }
 }
 

@@ -393,61 +393,57 @@ pub fn layout_store_grid_splits(files: u32, mut width: i32, mut height: i32) -> 
     }
 }
 
-/// The Auto layout of current for files open, in a window area of width x
-/// height (unknown when 0)
-pub fn layout_store_auto(
-    current: &SavedLayout,
-    files: u32,
-    rules: Option<&AutoRules>,
-    width: i32,
-    height: i32,
-) -> SavedLayout {
-    let mut l = current.clone();
-    l.name = tr("Auto").to_string();
-    if !current.editor_dedicated {
-        l.editor_frac = 0.40; // the editor panel opens beside the preview: give it the room
-    }
-    l.editor_dedicated = true;
-    if let Some(rules) = rules {
-        if rules.show_terminal >= 0 {
-            l.term_vis = rules.show_terminal > 0;
+impl SavedLayout {
+    /// The Auto layout of current for files open, in a window area of width x
+    /// height (unknown when 0)
+    pub fn auto(&self, files: u32, rules: Option<&AutoRules>, width: i32, height: i32) -> SavedLayout {
+        let mut l = self.clone();
+        l.name = tr("Auto").to_string();
+        if !self.editor_dedicated {
+            l.editor_frac = 0.40; // the editor panel opens beside the preview: give it the room
         }
-        if rules.show_preview >= 0 {
-            l.preview_vis = rules.show_preview > 0;
+        l.editor_dedicated = true;
+        if let Some(rules) = rules {
+            if rules.show_terminal >= 0 {
+                l.term_vis = rules.show_terminal > 0;
+            }
+            if rules.show_preview >= 0 {
+                l.preview_vis = rules.show_preview > 0;
+            }
+            if rules.terminal_below >= 0 {
+                l.stacked = rules.terminal_below > 0;
+            }
+            if rules.show_tagbar >= 0 {
+                l.tagbars = true; // the preview tagbar and the width stay as they are
+                l.editor_tagbar = rules.show_tagbar > 0;
+                l.editor_tagbar_as_is = false;
+            }
+            if rules.explorer_frac > 0.0 {
+                l.main_frac = if rules.explorer_frac < SIDE_MAX_SHARE { rules.explorer_frac } else { SIDE_MAX_SHARE };
+            }
         }
-        if rules.terminal_below >= 0 {
-            l.stacked = rules.terminal_below > 0;
-        }
-        if rules.show_tagbar >= 0 {
-            l.tagbars = true; // the preview tagbar and the width stay as they are
-            l.editor_tagbar = rules.show_tagbar > 0;
-            l.editor_tagbar_as_is = false;
-        }
-        if rules.explorer_frac > 0.0 {
-            l.main_frac = if rules.explorer_frac < SIDE_MAX_SHARE { rules.explorer_frac } else { SIDE_MAX_SHARE };
-        }
-    }
-    let (mut ew, mut eh) = (0, 0);
-    if width > 0 && height > 0 {
-        (ew, eh) = l.editor_area(width, height);
-    }
-    // two editors go side by side in a panel that wide and wider than tall
-    let side_by_side = (2 * GRID_MIN_W).max(eh);
-    if files >= 2 && l.preview_vis && ew > 0 && ew < side_by_side {
-        // the preview narrows (down to PREVIEW_MIN_FRAC) when that leaves
-        // room for two editors side by side
-        l.preview_vis = false;
-        let (shared, h) = l.editor_area(width, height);
-        eh = h;
-        l.preview_vis = true;
-        let frac = ((1.0 - side_by_side as f64 / shared as f64) * 100.0).floor() / 100.0;
-        if frac >= PREVIEW_MIN_FRAC && frac < l.editor_frac {
-            l.editor_frac = frac;
+        let (mut ew, mut eh) = (0, 0);
+        if width > 0 && height > 0 {
             (ew, eh) = l.editor_area(width, height);
         }
+        // two editors go side by side in a panel that wide and wider than tall
+        let side_by_side = (2 * GRID_MIN_W).max(eh);
+        if files >= 2 && l.preview_vis && ew > 0 && ew < side_by_side {
+            // the preview narrows (down to PREVIEW_MIN_FRAC) when that leaves
+            // room for two editors side by side
+            l.preview_vis = false;
+            let (shared, h) = l.editor_area(width, height);
+            eh = h;
+            l.preview_vis = true;
+            let frac = ((1.0 - side_by_side as f64 / shared as f64) * 100.0).floor() / 100.0;
+            if frac >= PREVIEW_MIN_FRAC && frac < l.editor_frac {
+                l.editor_frac = frac;
+                (ew, eh) = l.editor_area(width, height);
+            }
+        }
+        l.editor_splits = crate::glib::lossy(&layout_store_grid_splits(files, ew, eh));
+        l
     }
-    l.editor_splits = crate::glib::lossy(&layout_store_grid_splits(files, ew, eh));
-    l
 }
 
 // ---- Tool tabs ----

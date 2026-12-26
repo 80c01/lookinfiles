@@ -11,15 +11,13 @@ use crate::theme::palette::{
 };
 use crate::widgets::add_button;
 use crate::workspace::workspace::{
-    clamp, view_get, view_of, workspace_add, workspace_remove, workspace_switch, WorkspaceView,
-    SPLIT_SIDE_DEFAULT_SHARE,
+    clamp, view_get, view_of, workspace_add, workspace_remove, workspace_switch, SPLIT_SIDE_DEFAULT_SHARE,
 };
 use crate::workspace::workspace_menu::workspace_menu_popup;
 use gtk4::cairo;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::f64::consts::PI;
-use std::rc::Rc;
 
 const WS_CELL_W: i32 = 32;
 const WS_ADD_W: i32 = 22; // ADD_BUTTON_WIDTH
@@ -45,14 +43,9 @@ fn ws_at(app: App, idx: i32) -> &'static VirtualLayout {
     &app.workspaces[idx as usize]
 }
 
-/// The workspace view state of the application (created on first use)
-fn view(app: App) -> Rc<WorkspaceView> {
-    view_get(app)
-}
-
 /// The minimap of the application, None before create_workspace_minimap()
 fn minimap(app: App) -> Option<gtk4::DrawingArea> {
-    view(app).minimap.upgrade().and_then(|w| w.downcast().ok())
+    view_get(app).minimap.upgrade().and_then(|w| w.downcast().ok())
 }
 
 /// Size the minimap for the number of workspaces
@@ -118,7 +111,7 @@ fn draw_rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64
 }
 
 fn draw_minimap(app: App, cr: &cairo::Context, height: i32) {
-    let hover = view(app).hover.get();
+    let hover = view_get(app).hover.get();
     let (num, current) = counts(app);
     let start_y = (height - WS_CELL_H) as f64 * 0.5;
 
@@ -257,7 +250,7 @@ fn on_pressed(app: App, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
 
 /// The workspace under the pointer becomes idx, if any
 fn set_hover(app: App, area: &gtk4::DrawingArea, idx: Option<i32>) {
-    let v = view(app);
+    let v = view_get(app);
     if idx != v.hover.get() {
         v.hover.set(idx);
         area.queue_draw();
@@ -318,7 +311,7 @@ pub fn create_workspace_minimap(app: App) -> gtk4::DrawingArea {
     scroll.connect_scroll(move |_, dx, dy| on_scroll(app, dx, dy));
     area.add_controller(scroll);
 
-    view(app).minimap.set(Some(area.upcast_ref::<gtk4::Widget>()));
+    view_get(app).minimap.set(Some(area.upcast_ref::<gtk4::Widget>()));
     ws_minimap_update_size(app);
     area
 }

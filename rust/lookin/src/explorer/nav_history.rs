@@ -8,9 +8,7 @@ use crate::code::jump_list::JumpList;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
 use crate::editor::file_save::file_save_in_worker;
-use crate::workspace::session_store::{
-    recent_default_path, recent_list_add, recent_list_load, recent_list_save, RecentList,
-};
+use crate::workspace::session_store::{recent_default_path, recent_list_add, recent_list_load, RecentList};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -53,7 +51,7 @@ fn recent_save() {
     file_save_in_worker(
         Duration::ZERO,
         move || {
-            let _ = recent_list_save(&recent, &path);
+            let _ = recent.save(&path);
         },
         |()| (),
     );

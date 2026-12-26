@@ -20,9 +20,7 @@ use crate::preview::browser::{browser_available, browser_open_in, browser_page_u
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab, terminal_workspace_preview_tab_count};
 use crate::widgets::pane_geometry::PaneZone;
-use crate::workspace::tab_tree::{
-    tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new, tab_tree_to_string, TabTreeNode,
-};
+use crate::workspace::tab_tree::{tab_tree_parse, tab_tree_split_new, tab_tree_to_string, TabTreeNode};
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
@@ -77,7 +75,7 @@ fn file_index(c: &Capture, path: Option<&[u8]>) -> Option<u32> {
 
 fn add_path(c: &Capture, node: &mut TabTreeNode, path: Option<&[u8]>, current: bool, focused: bool) {
     let Some(index) = file_index(c, path) else { return };
-    let pos = tab_tree_notebook_add(node, index) as i32;
+    let pos = node.add_tab(index) as i32;
     if current {
         node.current = pos;
     }
@@ -92,7 +90,7 @@ fn add_tab(c: &Capture, node: &mut TabTreeNode, tab: &TabInfo, current: bool) {
 
 #[cfg(have_vte)]
 fn add_terminal(node: &mut TabTreeNode, current: bool) {
-    let pos = tab_tree_notebook_add(node, TAB_TREE_TERMINAL) as i32;
+    let pos = node.add_tab(TAB_TREE_TERMINAL) as i32;
     if current {
         node.current = pos;
     }
@@ -115,7 +113,7 @@ fn canvas_dir(page: &Widget) -> Option<Vec<u8>> {
 }
 
 fn capture_notebook(c: &Capture, nb: &Notebook) -> Option<TabTreeNode> {
-    let mut node = tab_tree_notebook_new();
+    let mut node = TabTreeNode::new();
     let current = nb.current_page();
     for p in 0..nb.n_pages() {
         let Some(page) = nb.nth_page(Some(p)) else { continue };
@@ -183,7 +181,7 @@ pub fn editor_session_capture(app: App, ws: i32, files: &mut Vec<Vec<u8>>) -> (O
     let preview = if shown {
         notebook.and_then(|nb| capture_notebook(&c, &nb))
     } else {
-        let mut nb = tab_tree_notebook_new();
+        let mut nb = TabTreeNode::new();
         for t in &editors {
             if t.nb.is_set() && t.nb.get() == notebook {
                 add_tab(&c, &mut nb, &info(t), false);
