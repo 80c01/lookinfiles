@@ -7,12 +7,8 @@
 
 use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_doc::ShapeKind;
-use crate::canvas::canvas_draw::{
-    canvas_draw_get_ends, canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points,
-};
 use crate::canvas::canvas_geometry::OutlineShape;
 use crate::canvas::canvas_geometry::{canvas_edge_point, canvas_rotate_point, CanvasRect};
-use crate::canvas::canvas_item::canvas_item_find;
 use crate::canvas::canvas_page_private::{CanvasItem, CanvasItemRef};
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -73,7 +69,7 @@ fn block_by_id(surface: &gtk::Widget, id: i32) -> Option<Block> {
         return None;
     }
     // (try_borrow: the line being moved is borrowed, and no block)
-    children(surface).iter().filter_map(canvas_item_find).find_map(|it| {
+    children(surface).iter().filter_map(CanvasItemRef::find).find_map(|it| {
         let it = it.try_borrow().ok()?;
         (it.id == id).then(|| bindable(&it).then(|| Block::of(&it)))
     })?
@@ -112,7 +108,7 @@ impl Block {
 /// The top block (other than line) with (x, y) on it or close to it: its id
 fn block_at(surface: &gtk::Widget, x: f64, y: f64) -> i32 {
     for w in children(surface).iter().rev() {
-        let Some(it) = canvas_item_find(w) else {
+        let Some(it) = CanvasItemRef::find(w) else {
             continue;
         };
         // (the line, borrowed by the caller, cannot be borrowed here)
@@ -158,7 +154,7 @@ fn follow_line(surface: &gtk::Widget, line: &mut CanvasItem) {
     if s.is_some() && s.map(|b| b.id) == e.map(|b| b.id) {
         return; // both ends on one block: left as drawn
     }
-    let Some(mut pts) = canvas_draw_get_points(Some(line)) else {
+    let Some(mut pts) = line.line_points() else {
         return;
     };
     let n = pts.len();
@@ -194,14 +190,14 @@ fn follow_line(surface: &gtk::Widget, line: &mut CanvasItem) {
         || (last.x - old_last.x).abs() >= MOVE_EPSILON
         || (last.y - old_last.y).abs() >= MOVE_EPSILON
     {
-        canvas_draw_set_points(Some(line), &pts);
+        line.set_line_points(&pts);
     }
 }
 
 /// A line or an arrow was just drawn: bind its ends to the blocks under
 /// them, and put them on their outlines
 pub fn canvas_bind_attach(surface: &gtk::Widget, line: &mut CanvasItem) {
-    let Some((x0, y0, x1, y1)) = canvas_draw_get_ends(Some(line)) else {
+    let Some((x0, y0, x1, y1)) = line.line_ends() else {
         return;
     };
     let s = block_at(surface, x0, y0);
@@ -214,7 +210,7 @@ pub fn canvas_bind_attach(surface: &gtk::Widget, line: &mut CanvasItem) {
 /// An end of a line or an arrow (end: the last one, else the first) was
 /// just moved: bind it to the block under it, if any
 pub fn canvas_bind_attach_end(surface: &gtk::Widget, line: &mut CanvasItem, end: bool) {
-    let Some((x0, y0, x1, y1)) = canvas_draw_get_ends(Some(line)) else {
+    let Some((x0, y0, x1, y1)) = line.line_ends() else {
         return;
     };
     let b = if end { block_at(surface, x1, y1) } else { block_at(surface, x0, y0) };
@@ -232,10 +228,10 @@ pub fn canvas_bind_attach_end(surface: &gtk::Widget, line: &mut CanvasItem, end:
 /// blocks
 pub fn canvas_bind_follow(surface: &gtk::Widget) {
     for w in children(surface) {
-        let Some(it) = canvas_item_find(&w) else {
+        let Some(it) = CanvasItemRef::find(&w) else {
             continue;
         };
-        if canvas_draw_is_line(Some(&it.borrow())) {
+        if it.borrow().is_line() {
             follow_line(surface, &mut it.borrow_mut());
         }
     }
@@ -245,7 +241,7 @@ pub fn canvas_bind_follow(surface: &gtk::Widget) {
 /// the blocks left behind
 pub fn canvas_bind_release_items(moved: &mut [&mut CanvasItem]) {
     let ids: Vec<i32> = moved.iter().map(|it| it.id).collect();
-    for it in moved.iter_mut().filter(|it| canvas_draw_is_line(Some(it))) {
+    for it in moved.iter_mut().filter(|it| it.is_line()) {
         if it.start_id > 0 && !ids.contains(&it.start_id) {
             it.start_id = 0;
         }
@@ -268,7 +264,7 @@ pub fn canvas_bind_forget(surface: &gtk::Widget, id: i32) {
         return;
     }
     for w in children(surface) {
-        if let Some(it) = canvas_item_find(&w) {
+        if let Some(it) = CanvasItemRef::find(&w) {
             let mut it = it.borrow_mut();
             if it.start_id == id {
                 it.start_id = 0;

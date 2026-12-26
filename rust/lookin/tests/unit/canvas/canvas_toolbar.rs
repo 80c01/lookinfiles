@@ -12,7 +12,6 @@ use gtk4::prelude::*;
 use gtk4::{Align, Button, CheckButton, MenuButton, Separator, ToggleButton};
 use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_page_private::*;
-use lookin::canvas::canvas_toolbar::*;
 use std::cell::RefCell;
 
 pub const SUITE: Suite = Suite {
@@ -49,7 +48,7 @@ fn cbs(tag: isize) -> CanvasToolbarCallbacks {
 }
 
 fn key(k: i32) -> Option<CanvasTool> {
-    canvas_tool_for_key(gdk_key(k as u32))
+    CanvasTool::for_key(gdk_key(k as u32))
 }
 
 fn keys() {
@@ -63,15 +62,15 @@ fn keys() {
     assert_eq!(key(gdk::GDK_KEY_E), Some(CanvasTool::Eraser));
     assert_eq!(key(gdk::GDK_KEY_q), None);
     assert_eq!(key(gdk::GDK_KEY_1), None);
-    assert!(!canvas_tool_draws(CanvasTool::Select));
-    assert!(canvas_tool_draws(CanvasTool::Rect));
-    assert!(canvas_tool_draws(CanvasTool::Pencil));
-    assert!(!canvas_tool_draws(CanvasTool::Text));
-    assert_eq!(canvas_tool_shape(CanvasTool::Diamond), ShapeKind::Diamond);
-    assert_eq!(canvas_tool_shape(CanvasTool::Arrow), ShapeKind::Arrow);
-    assert_eq!(canvas_tool_shape(CanvasTool::Line), ShapeKind::Line);
-    assert_eq!(canvas_tool_shape(CanvasTool::Pencil), ShapeKind::Freehand);
-    assert_eq!(canvas_tool_shape(CanvasTool::Text), ShapeKind::Rect);
+    assert!(!CanvasTool::Select.draws());
+    assert!(CanvasTool::Rect.draws());
+    assert!(CanvasTool::Pencil.draws());
+    assert!(!CanvasTool::Text.draws());
+    assert_eq!(CanvasTool::Diamond.shape(), ShapeKind::Diamond);
+    assert_eq!(CanvasTool::Arrow.shape(), ShapeKind::Arrow);
+    assert_eq!(CanvasTool::Line.shape(), ShapeKind::Line);
+    assert_eq!(CanvasTool::Pencil.shape(), ShapeKind::Freehand);
+    assert_eq!(CanvasTool::Text.shape(), ShapeKind::Rect);
 }
 
 fn bar() {

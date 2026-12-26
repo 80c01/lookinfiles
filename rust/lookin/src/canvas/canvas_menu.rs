@@ -5,7 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_clip::{canvas_clip_can_paste, canvas_clip_paste_at};
 use crate::canvas::canvas_page_private::CanvasPage;
 use crate::gettext::tr;
 use crate::gtk_glue::adopt;
@@ -56,7 +55,7 @@ fn on_right_click(p: &CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
 
     let box_ = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let paste = menu_item(&tr("Paste"), "Ctrl+V");
-    paste.set_sensitive(canvas_clip_can_paste(p));
+    paste.set_sensitive(p.can_paste());
     // Where the menu was opened, in page coordinates
     let (mx, my) = (x as i32, y as i32);
     let weak = p.this.clone();
@@ -66,7 +65,7 @@ fn on_right_click(p: &CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
         move |_| {
             popover.popdown();
             if let Some(p) = weak.upgrade().filter(|p| !p.closed.get()) {
-                canvas_clip_paste_at(&p, mx, my);
+                p.paste_at(mx, my);
             }
         }
     ));
@@ -75,16 +74,18 @@ fn on_right_click(p: &CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
     popover.popup();
 }
 
-/// The right click on the page surface (after canvas_drag_attach())
-pub fn canvas_menu_attach(p: &CanvasPage) {
-    adopt();
-    let click = gtk::GestureClick::new();
-    click.set_button(gtk::gdk::BUTTON_SECONDARY);
-    let weak = p.this.clone();
-    click.connect_pressed(move |gesture, _, x, y| {
-        if let Some(p) = weak.upgrade() {
-            on_right_click(&p, gesture, x, y);
-        }
-    });
-    p.surface().add_controller(click);
+impl CanvasPage {
+    /// The right click on the page surface (after CanvasPage::attach_drag())
+    pub fn attach_menu(&self) {
+        adopt();
+        let click = gtk::GestureClick::new();
+        click.set_button(gtk::gdk::BUTTON_SECONDARY);
+        let weak = self.this.clone();
+        click.connect_pressed(move |gesture, _, x, y| {
+            if let Some(p) = weak.upgrade() {
+                on_right_click(&p, gesture, x, y);
+            }
+        });
+        self.surface().add_controller(click);
+    }
 }

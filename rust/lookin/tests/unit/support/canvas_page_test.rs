@@ -11,7 +11,6 @@ use gtk4::prelude::*;
 use gtk4::{Button, Widget, Window};
 use lookin::canvas::canvas_doc::CanvasDoc;
 use lookin::canvas::canvas_item::{canvas_items, canvas_items_doc};
-use lookin::canvas::canvas_page::canvas_page_of;
 use lookin::canvas::canvas_page_private::{CanvasItemRef, CanvasPage};
 use lookin::canvas::canvas_view::canvas_view_open_dir;
 use lookin::core::app_types::App;
@@ -63,7 +62,7 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
     win.set_child(Some(&window_overlay_new(Some(nb.upcast_ref()))));
     win.present();
     let root = open_note(app, &dir, Some("Note"));
-    let page = canvas_page_of(&root).expect("a page");
+    let page = CanvasPage::of(&root).expect("a page");
     if nb.page_num(&root).is_none() {
         nb.append_page(&root, Some(&page.ui().tab_label));
     }

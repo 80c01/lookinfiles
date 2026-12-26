@@ -18,8 +18,6 @@ use gtk4::prelude::*;
 use gtk4::{Button, Widget};
 use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_item::{canvas_item_centered, canvas_item_edit, canvas_item_select};
-use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_view::*;
 use std::path::{Path, PathBuf};
@@ -131,7 +129,7 @@ fn open() {
     assert!(r2 != root(p));
     assert_eq!(app.canvas_pages.len() as u32, 2);
     // The empty page grabs the focus on its surface
-    assert!(canvas_page_of(&r2).is_some());
+    assert!(CanvasPage::of(&r2).is_some());
     page_test_close(t);
 }
 
@@ -149,9 +147,9 @@ fn save_close() {
     let dir_s = t.dir.to_str().unwrap().to_string();
     let base_s = t.base.to_str().unwrap().to_string();
     // save: every page with changes
-    canvas_page_select_alone(p, Some(&item(&t, 0)));
-    canvas_item_select(&item(&t, 0));
-    canvas_page_move_selected(p, 8, 0);
+    p.select_alone(Some(&item(&t, 0)));
+    item(&t, 0).select();
+    p.move_selected(8, 0);
     assert!(p.dirty.get());
     canvas_view_save(app);
     assert!(!p.dirty.get());
@@ -183,13 +181,13 @@ fn save_close() {
     assert_eq!(dir_text(p).as_deref(), Some(want.as_str()));
     assert!(!canvas_view_close_path(app, half));
     // Saved there
-    canvas_page_move_selected(p, 8, 0);
+    p.move_selected(8, 0);
     canvas_view_save(app);
     assert!(PathBuf::from(&want).join("page.xml").is_file());
     rename(&base2, &base_s);
     canvas_view_path_moved(app, b2, b, None);
     // close_path of the folder holding it: saved and closed
-    canvas_page_move_selected(p, 8, 0);
+    p.move_selected(8, 0);
     assert!(canvas_view_close_path(app, b));
     assert_eq!(app.canvas_pages.len() as u32, 0);
     assert_eq!(notebook(app).n_pages(), 0);
@@ -224,7 +222,7 @@ fn workspaces() {
     // Hidden: out of the notebook, kept by the workspace in tab order
     let second = note(&t, "second", 5);
     let root2 = open_note(app, &second, Some("Second"));
-    let q = canvas_page_of(&root2).expect("a page");
+    let q = CanvasPage::of(&root2).expect("a page");
     let nb = notebook(app);
     if nb.page_num(&root2).is_none() {
         nb.append_page(&root2, Some(&q.ui().tab_label));
@@ -256,7 +254,7 @@ fn workspaces() {
     let root_new = open_note(app, &t.dir, Some("Here"));
     assert!(root_new != r);
     assert_eq!(ws.canvas_pages.len() as u32, 0);
-    let p2 = canvas_page_of(&root_new).expect("a page");
+    let p2 = CanvasPage::of(&root_new).expect("a page");
     // (saved on the way)
     let doc = CanvasDoc::load(&t.dir).unwrap();
     assert_eq!(doc.blocks[0].x, 108);
@@ -314,8 +312,8 @@ fn actions() {
     page_test_run(30);
     // The table bar on the table: a row added, with undo
     let table = item(&t, 2);
-    canvas_item_select(&table);
-    canvas_page_update_props(p);
+    table.select();
+    p.update_props();
     page_test_run(50);
     let tbar = ui.table_bar.widget();
     assert!(!p.history.borrow().can_undo());
@@ -325,20 +323,20 @@ fn actions() {
     assert!(p.history.borrow().can_undo());
     // The format bar on the text box: bold pending, centred
     let text = item(&t, 1);
-    canvas_item_edit(&text);
+    text.edit();
     page_test_run(50);
     let fbar = ui.format_bar.widget();
-    assert!(!canvas_item_centered(&text.borrow()));
+    assert!(!text.borrow().is_centered());
     if let Some(center) = find_button(fbar, "Center Lines (Ctrl+E)") {
         click(&center);
         page_test_run(30);
-        assert!(canvas_item_centered(&text.borrow()));
+        assert!(text.borrow().is_centered());
     }
     // The panel's lock on a selected shape
-    canvas_item_select(&item(&t, 0));
-    canvas_page_update_props(p);
+    item(&t, 0).select();
+    p.update_props();
     page_test_run(50);
-    canvas_page_toggle_lock(p);
+    p.toggle_lock();
     assert!(item(&t, 0).borrow().locked);
     // The tab's middle click closes the page
     let middle = click_of(&ui.tab_label, gdk::GDK_BUTTON_MIDDLE);

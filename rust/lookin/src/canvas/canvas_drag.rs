@@ -7,31 +7,18 @@
 
 use crate::canvas::canvas_bind::{canvas_bind_attach, canvas_bind_attach_end, canvas_bind_follow, canvas_bind_release};
 use crate::canvas::canvas_doc::BlockKind;
-use crate::canvas::canvas_draw::{
-    canvas_draw_add_point, canvas_draw_finish, canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points,
-    canvas_draw_update,
-};
 use crate::canvas::canvas_geometry::{
     canvas_drag_box, canvas_resize_box, canvas_snap_angle, canvas_snap_box, CanvasRect, CANVAS_DEFAULT_GRID,
 };
-use crate::canvas::canvas_item::{
-    canvas_item_box, canvas_item_edit, canvas_item_find, canvas_item_handle_side, canvas_item_in_label,
-    canvas_item_is_grip, canvas_item_place, canvas_item_select, canvas_items,
-};
-use crate::canvas::canvas_line::{
-    canvas_line_handle_at, canvas_line_insert_point, canvas_line_pick, canvas_line_remove_point,
-    canvas_line_update_cursor,
-};
+use crate::canvas::canvas_item::{canvas_item_handle_side, canvas_item_is_grip, canvas_items};
+use crate::canvas::canvas_line::canvas_line_pick;
 use crate::canvas::canvas_media::canvas_media_drop_files;
-use crate::canvas::canvas_page::*;
 use crate::canvas::canvas_page_private::*;
-use crate::canvas::canvas_rotate::{canvas_rotate_drag, canvas_rotate_handle_at};
-use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::rc::{Rc, Weak};
+use std::rc::Weak;
 
 type Gesture = gtk::Gesture;
 
@@ -57,7 +44,7 @@ fn surface(p: &CanvasPage) -> &gtk::Widget {
 /// widget picked
 fn pick_item(p: &CanvasPage, x: f64, y: f64) -> (Option<CanvasItemRef>, Option<gtk::Widget>) {
     match canvas_line_pick(surface(p), x, y) {
-        Some(hit) => (canvas_item_find(&hit), Some(hit)),
+        Some(hit) => (CanvasItemRef::find(&hit), Some(hit)),
         None => (None, None),
     }
 }
@@ -78,16 +65,16 @@ fn erase_at(p: &CanvasPage, x: f64, y: f64) {
     if it.borrow().locked {
         return;
     }
-    canvas_page_remove_item(&it);
-    canvas_page_update_extent(p);
+    it.remove();
+    p.update_extent();
 }
 
 /// A press on the page with another tool than Select: start a shape, place
 /// a text box or a table, erase
 fn tool_begin(p: &CanvasPage, x: f64, y: f64) {
     let tool = p.tool.get();
-    if canvas_tool_draws(tool) {
-        let it = canvas_page_new_shape(p, x as i32, y as i32, MIN_SHAPE_SIZE, MIN_SHAPE_SIZE, canvas_tool_shape(tool));
+    if tool.draws() {
+        let it = p.new_shape(x as i32, y as i32, MIN_SHAPE_SIZE, MIN_SHAPE_SIZE, tool.shape());
         {
             let mut d = p.drag.borrow_mut();
             d.draw_item = it.clone();
@@ -98,16 +85,16 @@ fn tool_begin(p: &CanvasPage, x: f64, y: f64) {
             return;
         };
         if tool == CanvasTool::Pencil {
-            canvas_draw_add_point(Some(&mut it.borrow_mut()), x, y);
+            it.borrow_mut().add_draw_point(x, y);
         } else {
-            canvas_draw_update(Some(&mut it.borrow_mut()), x, y, x, y, false);
+            it.borrow_mut().draw_to(x, y, x, y, false);
         }
     } else if tool == CanvasTool::Text {
-        canvas_page_set_tool(p, CanvasTool::Select);
-        canvas_page_new_text_box(p, x as i32, y as i32, "");
+        p.set_tool(CanvasTool::Select);
+        p.new_text_box(x as i32, y as i32, "");
     } else if tool == CanvasTool::Table {
-        canvas_page_set_tool(p, CanvasTool::Select);
-        canvas_page_new_table(p, x as i32, y as i32, 3, 3);
+        p.set_tool(CanvasTool::Select);
+        p.new_table(x as i32, y as i32, 3, 3);
     } else if tool == CanvasTool::Eraser {
         p.drag.borrow_mut().erasing = true;
         erase_at(p, x, y);
@@ -123,9 +110,9 @@ fn tool_update(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
         erase_at(p, x, y);
     } else if let Some(it) = it {
         if p.tool.get() == CanvasTool::Pencil {
-            canvas_draw_add_point(Some(&mut it.borrow_mut()), x, y);
+            it.borrow_mut().add_draw_point(x, y);
         } else {
-            canvas_draw_update(Some(&mut it.borrow_mut()), x0, y0, x, y, shift_held(gesture));
+            it.borrow_mut().draw_to(x0, y0, x, y, shift_held(gesture));
         }
     }
 }
@@ -139,18 +126,18 @@ fn tool_end(p: &CanvasPage) {
     let Some(it) = it else {
         return;
     };
-    canvas_draw_finish(Some(&mut it.borrow_mut()));
-    if canvas_draw_is_line(Some(&it.borrow())) {
+    it.borrow_mut().finish_drawing();
+    if it.borrow().is_line() {
         canvas_bind_attach(surface(p), &mut it.borrow_mut());
     }
-    canvas_page_update_extent(p);
-    canvas_page_schedule_save(p);
+    p.update_extent();
+    p.schedule_save();
     // The pencil stays, to go on drawing; the other tools give the new
     // shape to Select
     if p.tool.get() != CanvasTool::Pencil {
-        canvas_page_set_tool(p, CanvasTool::Select);
+        p.set_tool(CanvasTool::Select);
     }
-    canvas_item_select(&it);
+    it.select();
 }
 
 // --- Drag and magnetism ----------------------------------------------------
@@ -190,7 +177,7 @@ fn band_end(p: &CanvasPage, select: bool) {
     };
     p.surface().remove(&band);
     if select {
-        canvas_page_select_box(p, r.x, r.y, r.w, r.h, extend);
+        p.select_box(r.x, r.y, r.w, r.h, extend);
     }
 }
 
@@ -202,12 +189,12 @@ fn group_clear(p: &CanvasPage) {
 
 /// A move of a selected block takes the other selected blocks along
 fn group_begin(p: &CanvasPage, it: &CanvasItemRef) {
-    let mut group = if canvas_page_is_selected(p, Some(it)) { canvas_page_selected_movable(p) } else { Vec::new() };
+    let mut group = if p.is_selected(Some(it)) { p.selected_movable() } else { Vec::new() };
     // A block of a group holding a locked block does not move
     if group.is_empty() && it.borrow().group <= 0 {
         group.push(it.clone());
     }
-    let starts = group.iter().map(canvas_page_item_box).collect();
+    let starts = group.iter().map(CanvasItemRef::rect).collect();
     let mut d = p.drag.borrow_mut();
     d.group = group;
     d.starts = starts;
@@ -217,27 +204,27 @@ fn group_begin(p: &CanvasPage, it: &CanvasItemRef) {
 
 /// it is the only block selected: its points can be dragged
 fn selected_alone(p: &CanvasPage, it: &CanvasItemRef) -> bool {
-    let sel = canvas_page_selected(p);
-    sel.len() == 1 && Rc::ptr_eq(&sel[0], it)
+    let sel = p.selected();
+    sel.len() == 1 && sel[0] == *it
 }
 
 /// A press on a handle of the selected line it: drag that point, or a new
 /// one made in the middle of a segment. false when (x, y) is no handle.
 fn point_begin(p: &CanvasPage, it: &CanvasItemRef, x: f64, y: f64) -> bool {
-    if !canvas_draw_is_line(Some(&it.borrow())) || !selected_alone(p, it) {
+    if !it.borrow().is_line() || !selected_alone(p, it) {
         return false;
     }
-    let (mut index, middle) = canvas_line_handle_at(Some(&it.borrow()), x, y);
+    let (mut index, middle) = it.borrow().line_handle_at(x, y);
     if index < 0 {
         return false;
     }
-    let before = canvas_page_state(p);
+    let before = p.state();
     p.drag.borrow_mut().before = Some(before);
     if middle {
-        let Some(added) = canvas_line_insert_point(Some(&mut it.borrow_mut()), index as u32) else { return false };
+        let Some(added) = it.borrow_mut().insert_line_point(index as u32) else { return false };
         index = added;
     }
-    let points = canvas_draw_get_points(Some(&it.borrow()));
+    let points = it.borrow().line_points();
     let mut d = p.drag.borrow_mut();
     d.item = Some(it.clone());
     d.resize = false;
@@ -279,7 +266,7 @@ fn point_update(p: &CanvasPage, gesture: &Gesture, dx: f64, dy: f64) {
                 item.end_id = 0;
             }
         }
-        canvas_draw_set_points(Some(&mut item), &pts);
+        item.set_line_points(&pts);
     }
     canvas_bind_follow(surface(p));
 }
@@ -303,57 +290,59 @@ fn point_end(p: &CanvasPage, dx: f64, dy: f64) {
         if let Some(s) = before {
             p.history.borrow_mut().push(s.as_bytes());
         }
-        canvas_page_update_extent(p);
-        canvas_page_schedule_save(p);
+        p.update_extent();
+        p.schedule_save();
     } else if added {
         // A click on a segment middle, no drag: no new point
-        canvas_line_remove_point(Some(&mut it.borrow_mut()), i);
+        it.borrow_mut().remove_line_point(i);
     }
 }
 
-/// Remove point index (not an end) of the line or arrow it, selected
-/// alone, with undo; false when it cannot
-pub fn canvas_drag_remove_point(p: &CanvasPage, it: Option<&CanvasItemRef>, index: u32) -> bool {
-    let Some(it) = it else {
-        return false;
-    };
-    if !canvas_draw_is_line(Some(&it.borrow())) || it.borrow().locked || !selected_alone(p, it) {
-        return false;
-    }
-    let before = canvas_page_state(p);
-    if !canvas_line_remove_point(Some(&mut it.borrow_mut()), index) {
-        return false;
-    }
-    // The drag of the point the press began ends here: moved a little
-    // further, it would bring the old points back
-    {
-        let mut d = p.drag.borrow_mut();
-        if d.item.as_ref().is_some_and(|d| Rc::ptr_eq(d, it)) && d.points.is_some() {
-            d.points = None;
-            d.before = None;
-            d.item = None;
+impl CanvasPage {
+    /// Remove point index (not an end) of the line or arrow it, selected
+    /// alone, with undo; false when it cannot
+    pub fn remove_point(&self, it: Option<&CanvasItemRef>, index: u32) -> bool {
+        let Some(it) = it else {
+            return false;
+        };
+        if !it.borrow().is_line() || it.borrow().locked || !selected_alone(self, it) {
+            return false;
         }
+        let before = self.state();
+        if !it.borrow_mut().remove_line_point(index) {
+            return false;
+        }
+        // The drag of the point the press began ends here: moved a little
+        // further, it would bring the old points back
+        {
+            let mut d = self.drag.borrow_mut();
+            if d.item.as_ref().is_some_and(|d| d == it) && d.points.is_some() {
+                d.points = None;
+                d.before = None;
+                d.item = None;
+            }
+        }
+        it.borrow_mut().active_point = -1;
+        redraw(it);
+        self.history.borrow_mut().push(before.as_bytes());
+        canvas_bind_follow(surface(self));
+        self.update_extent();
+        self.schedule_save();
+        true
     }
-    it.borrow_mut().active_point = -1;
-    redraw(it);
-    p.history.borrow_mut().push(before.as_bytes());
-    canvas_bind_follow(surface(p));
-    canvas_page_update_extent(p);
-    canvas_page_schedule_save(p);
-    true
 }
 
 /// A double click on a point between the ends of the selected line it
 /// removes it
 fn point_remove_at(p: &CanvasPage, it: &CanvasItemRef, x: f64, y: f64) -> bool {
-    if !canvas_draw_is_line(Some(&it.borrow())) {
+    if !it.borrow().is_line() {
         return false;
     }
-    let (index, middle) = canvas_line_handle_at(Some(&it.borrow()), x, y);
+    let (index, middle) = it.borrow().line_handle_at(x, y);
     if index <= 0 || middle {
         return false;
     }
-    canvas_drag_remove_point(p, Some(it), index as u32)
+    p.remove_point(Some(it), index as u32)
 }
 
 /// hit is in a grip or a resize handle of the frame (its side then)
@@ -386,9 +375,9 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
         return;
     }
     // The handle above the selected shape: turn it
-    if let Some(turned) = canvas_rotate_handle_at(p, x, y) {
+    if let Some(turned) = p.rotate_handle_at(x, y) {
         claim(gesture);
-        let before = canvas_page_state(p);
+        let before = p.state();
         let angle = turned.borrow().angle;
         let mut d = p.drag.borrow_mut();
         d.before = Some(before);
@@ -415,7 +404,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     };
     let (in_label, locked, kind, frame) = {
         let i = it.borrow();
-        (canvas_item_in_label(&i, hit.as_ref()), i.locked, i.kind, i.frame_widget())
+        (i.in_label(hit.as_ref()), i.locked, i.kind, i.frame_widget())
     };
     // Typing in a shape's label: the pointer is for its text
     if in_label {
@@ -425,7 +414,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     // Shift+click on a block: add it to the selection, or take it out
     if shift {
         claim(gesture);
-        canvas_page_select_toggle(p, Some(&it));
+        p.select_toggle(Some(&it));
         return;
     }
     let (grip, side) = edge_parts(hit.as_ref(), frame.as_ref());
@@ -436,7 +425,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
         deny(gesture);
         let edge = hit == frame || grip || side.is_some();
         if edge || (kind != BlockKind::Text && kind != BlockKind::Table) {
-            canvas_item_select(&it);
+            it.select();
         }
         return;
     }
@@ -457,7 +446,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
         return;
     }
     claim(gesture);
-    let before = canvas_page_state(p);
+    let before = p.state();
     {
         let i = it.borrow();
         let mut d = p.drag.borrow_mut();
@@ -468,11 +457,11 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
         d.sy = sy;
         d.x = i.x;
         d.y = i.y;
-        d.w = if kind == BlockKind::Text || kind == BlockKind::Table { canvas_item_box(&i).w } else { i.w };
+        d.w = if kind == BlockKind::Text || kind == BlockKind::Table { i.rect().w } else { i.w };
         d.h = i.h;
     }
     // Selected first: a block of a group brings its group along
-    canvas_item_select(&it);
+    it.select();
     if !corner {
         group_begin(p, &it);
     }
@@ -500,10 +489,10 @@ fn group_move(p: &CanvasPage, dx: f64, dy: f64) {
 
     let others: Vec<CanvasRect> = canvas_items(surface(p))
         .iter()
-        .filter(|o| !group.iter().any(|g| Rc::ptr_eq(g, o)))
+        .filter(|o| !group.contains(o))
         .map(|o| {
             let o = o.borrow();
-            let b = canvas_item_box(&o);
+            let b = o.rect();
             CanvasRect { x: o.x, y: o.y, w: o.w, h: b.h }
         })
         .collect();
@@ -518,7 +507,7 @@ fn group_move(p: &CanvasPage, dx: f64, dy: f64) {
             i.x = r.x + new_x - x0;
             i.y = r.y + new_y - y0;
         }
-        canvas_item_place(m);
+        m.place();
     }
     // Lines moved without their blocks let go of them; the others follow
     if dx != 0.0 || dy != 0.0 {
@@ -562,7 +551,7 @@ fn on_drag_update(p: &CanvasPage, gesture: &gtk::GestureDrag, dx: f64, dy: f64) 
         return;
     }
     if rotate {
-        canvas_rotate_drag(&mut it.borrow_mut(), x0 + dx, y0 + dy, shift_held(gesture));
+        it.borrow_mut().turn_to(x0 + dx, y0 + dy, shift_held(gesture));
         canvas_bind_follow(surface(p));
         return;
     }
@@ -604,10 +593,10 @@ fn on_drag_update(p: &CanvasPage, gesture: &gtk::GestureDrag, dx: f64, dy: f64) 
             i.h = ((i.w as f64 / i.aspect) as i32).max(MIN_IMAGE_SIZE);
         }
     }
-    canvas_item_place(&it);
+    it.place();
     {
         let mut i = it.borrow_mut();
-        if canvas_draw_is_line(Some(&i)) && (dx != 0.0 || dy != 0.0) {
+        if i.is_line() && (dx != 0.0 || dy != 0.0) {
             i.start_id = 0;
             i.end_id = 0;
         }
@@ -620,8 +609,8 @@ fn drag_done(p: &CanvasPage, before: Option<String>) {
     if let Some(s) = before {
         p.history.borrow_mut().push(s.as_bytes());
     }
-    canvas_page_update_extent(p);
-    canvas_page_schedule_save(p);
+    p.update_extent();
+    p.schedule_save();
 }
 
 fn on_drag_end(p: &CanvasPage, dx: f64, dy: f64) {
@@ -662,7 +651,7 @@ fn on_drag_end(p: &CanvasPage, dx: f64, dy: f64) {
     } else if !resize {
         // A click on a selected block, no move: that block alone, with
         // its group
-        canvas_page_select_alone(p, Some(&it));
+        p.select_alone(Some(&it));
     }
     p.drag.borrow_mut().item = None;
     group_clear(p);
@@ -674,24 +663,24 @@ fn on_page_pressed(p: &CanvasPage, gesture: &Gesture, n_press: i32, x: f64, y: f
     if p.tool.get() != CanvasTool::Select {
         return; // the tool took the press
     }
-    if canvas_rotate_handle_at(p, x, y).is_some() {
+    if p.rotate_handle_at(x, y).is_some() {
         return; // the drag turns the shape
     }
     let (it, hit) = pick_item(p, x, y);
     if let Some(it) = it {
         let (kind, label, in_label) = {
             let i = it.borrow();
-            (i.kind, i.label.is_some(), canvas_item_in_label(&i, hit.as_ref()))
+            (i.kind, i.label.is_some(), i.in_label(hit.as_ref()))
         };
         if n_press == 2 && point_remove_at(p, &it, x, y) {
             p.drag.borrow_mut().press_taken = true;
             claim(gesture);
         } else if n_press == 2 && kind == BlockKind::Image {
             p.drag.borrow_mut().press_taken = true;
-            canvas_page_open_crop(p, Some(&it));
+            p.open_crop(Some(&it));
         } else if n_press == 2 && label && !in_label {
             p.drag.borrow_mut().press_taken = true; // the press goes on to the label
-            canvas_item_edit(&it); // type in the shape
+            it.edit(); // type in the shape
         }
         return;
     }
@@ -702,13 +691,13 @@ fn on_page_pressed(p: &CanvasPage, gesture: &Gesture, n_press: i32, x: f64, y: f
         p.drag.borrow_mut().press_taken = true;
         claim(gesture);
         band_end(p, false);
-        canvas_page_new_text_box(p, x as i32, y as i32, "");
+        p.new_text_box(x as i32, y as i32, "");
         return;
     }
     // A single press is left to the drag gesture: a band may follow;
     // Shift keeps the selection, for a band adding to it
     if !shift_held(gesture) {
-        canvas_page_deselect(p);
+        p.deselect();
     }
 }
 
@@ -717,18 +706,18 @@ fn on_motion(p: &CanvasPage, x: f64, y: f64) {
     p.pointer_x.set(x);
     p.pointer_y.set(y);
     // Over a line: a cursor on its stroke and its handles only
-    let it = surface(p).pick(x, y, gtk::PickFlags::DEFAULT).as_ref().and_then(canvas_item_find);
+    let it = surface(p).pick(x, y, gtk::PickFlags::DEFAULT).as_ref().and_then(CanvasItemRef::find);
     if let Some(it) = it {
         let i = it.borrow();
-        if canvas_draw_is_line(Some(&i)) {
-            canvas_line_update_cursor(Some(&i), x, y);
+        if i.is_line() {
+            i.update_line_cursor(x, y);
         }
     }
 }
 
 fn on_drop(p: &CanvasPage, value: &glib::Value, x: f64, y: f64) -> bool {
     let on_new_picture = |src: &str, x, y, w, h| {
-        canvas_page_new_picture(p, src, x, y, w, h);
+        p.new_picture(src, x, y, w, h);
     };
     let dir = p.dir();
     canvas_media_drop_files(value, dir.as_deref(), x as i32, y as i32, CANVAS_NEW_OFFSET, Some(&on_new_picture))
@@ -741,42 +730,44 @@ fn with(weak: &Weak<CanvasPage>, f: impl FnOnce(&CanvasPage)) {
     }
 }
 
-/// The pointer on the page: controllers added to the page surface
-pub fn canvas_drag_attach(p: &CanvasPage) {
-    adopt();
-    let surface = surface(p);
-    let drag = gtk::GestureDrag::new();
-    drag.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let w = p.this.clone();
-    drag.connect_drag_begin(move |g, x, y| with(&w, |p| on_drag_begin(p, g.upcast_ref(), x, y)));
-    let w = p.this.clone();
-    drag.connect_drag_update(move |g, dx, dy| with(&w, |p| on_drag_update(p, g, dx, dy)));
-    let w = p.this.clone();
-    drag.connect_drag_end(move |_, dx, dy| with(&w, |p| on_drag_end(p, dx, dy)));
-    // Another gesture took the press (a double click): no band
-    let w = p.this.clone();
-    drag.connect_cancel(move |_, _| with(&w, |p| band_end(p, false)));
-    surface.add_controller(drag.clone());
+impl CanvasPage {
+    /// The pointer on the page: controllers added to the page surface
+    pub fn attach_drag(&self) {
+        adopt();
+        let surface = surface(self);
+        let drag = gtk::GestureDrag::new();
+        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let w = self.this.clone();
+        drag.connect_drag_begin(move |g, x, y| with(&w, |p| on_drag_begin(p, g.upcast_ref(), x, y)));
+        let w = self.this.clone();
+        drag.connect_drag_update(move |g, dx, dy| with(&w, |p| on_drag_update(p, g, dx, dy)));
+        let w = self.this.clone();
+        drag.connect_drag_end(move |_, dx, dy| with(&w, |p| on_drag_end(p, dx, dy)));
+        // Another gesture took the press (a double click): no band
+        let w = self.this.clone();
+        drag.connect_cancel(move |_, _| with(&w, |p| band_end(p, false)));
+        surface.add_controller(drag.clone());
 
-    // Clicks seen before the children and the drag, in one group with it:
-    // the drag claiming a press on a block leaves the clicks counted, for a
-    // double click on it
-    let click = gtk::GestureClick::new();
-    click.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let w = p.this.clone();
-    click.connect_pressed(move |g, n, x, y| with(&w, |p| on_page_pressed(p, g.upcast_ref(), n, x, y)));
-    surface.add_controller(click.clone());
-    click.group_with(&drag);
+        // Clicks seen before the children and the drag, in one group with it:
+        // the drag claiming a press on a block leaves the clicks counted, for a
+        // double click on it
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let w = self.this.clone();
+        click.connect_pressed(move |g, n, x, y| with(&w, |p| on_page_pressed(p, g.upcast_ref(), n, x, y)));
+        surface.add_controller(click.clone());
+        click.group_with(&drag);
 
-    let motion = gtk::EventControllerMotion::new();
-    let w = p.this.clone();
-    motion.connect_motion(move |_, x, y| with(&w, |p| on_motion(p, x, y)));
-    let w = p.this.clone();
-    motion.connect_leave(move |_| with(&w, |p| p.pointer_in.set(false)));
-    surface.add_controller(motion);
+        let motion = gtk::EventControllerMotion::new();
+        let w = self.this.clone();
+        motion.connect_motion(move |_, x, y| with(&w, |p| on_motion(p, x, y)));
+        let w = self.this.clone();
+        motion.connect_leave(move |_| with(&w, |p| p.pointer_in.set(false)));
+        surface.add_controller(motion);
 
-    let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
-    let w = p.this.clone();
-    drop.connect_drop(move |_, value, x, y| w.upgrade().is_some_and(|p| on_drop(&p, value, x, y)));
-    surface.add_controller(drop);
+        let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
+        let w = self.this.clone();
+        drop.connect_drop(move |_, value, x, y| w.upgrade().is_some_and(|p| on_drop(&p, value, x, y)));
+        surface.add_controller(drop);
+    }
 }

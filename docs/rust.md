@@ -48,6 +48,10 @@ raw pointers only in the few functions that call a C library.
 - An index, a date or a match that may be missing is an `Option`, never -1;
   a choice is an enum, never a number. A set of flags is a type of
   `bitflags!`; a key is a `gdk::Key`, its modifiers a `gdk::ModifierType`.
+- What acts on a type is a method of it (`page.save_now()`, `item.bounds()`),
+  written in the module of its feature; a module prefix (`canvas_page_...`)
+  is only for functions of no type. `canvas/` is done this way, the other
+  folders still have prefixed functions: convert them when working there.
 - What fails returns a `Result` with an error that says why:
   `glib::Error` for a file or GIO, `ParseError` (`core/parse_error.rs`) for a
   reader of a format, `BuildError` for a preview, `VimError`,

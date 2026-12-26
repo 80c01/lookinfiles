@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{canvas_doc_create, canvas_doc_delete, canvas_doc_export_markdown};
+use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_view::{canvas_view_close_path, canvas_view_open_dir, canvas_view_save};
 use crate::core::app_types::App;
 use crate::core::file_types::file_extension;
@@ -139,7 +139,7 @@ fn note_starter(type_: NoteType, title: &[u8]) -> Vec<u8> {
 /// Write a new note: a file, or the directory of a Canvas
 fn note_create_on_disk(type_: NoteType, path: &[u8], title: &[u8]) -> bool {
     if type_ == NoteType::Canvas {
-        return canvas_doc_create(&path_of(path), Some(&String::from_utf8_lossy(title))).is_ok();
+        return CanvasDoc::create(&path_of(path), Some(&String::from_utf8_lossy(title))).is_ok();
     }
     gtk4::glib::file_set_contents(path_of(path), &note_starter(type_, title)).is_ok()
 }
@@ -148,7 +148,7 @@ fn note_create_on_disk(type_: NoteType, path: &[u8], title: &[u8]) -> bool {
 fn note_delete_on_disk(app: App, type_: NoteType, path: &[u8]) {
     if type_ == NoteType::Canvas {
         canvas_view_close_path(app, path);
-        canvas_doc_delete(&path_of(path));
+        CanvasDoc::delete(&path_of(path));
     } else {
         let _ = std::fs::remove_file(path_of(path));
     }
@@ -400,7 +400,7 @@ pub fn notes_export_selected_markdown(app: App) {
             return;
         }
         canvas_view_save(app); // the last changes too
-        let path = match canvas_doc_export_markdown(&path_of(&note.path)) {
+        let path = match CanvasDoc::export_markdown(&path_of(&note.path)) {
             Ok(path) => crate::glib::path_bytes(&path).into_owned(),
             Err(error) => {
                 notes_notice(app, tr_static("Export Failed"), error.message().as_bytes());

@@ -117,7 +117,7 @@ fn lp(it: &CanvasItemRef) -> gtk4::Widget {
 }
 
 fn same(a: &CanvasItemRef, b: &CanvasItemRef) -> bool {
-    Rc::ptr_eq(a, b)
+    a == b
 }
 
 /// The widgets of type Box under w (w too), in order
@@ -177,7 +177,7 @@ fn blocks(doc: &mut CanvasDoc) -> Vec<&mut CanvasBlock> {
 }
 
 fn bounds(it: &CanvasItemRef) -> CanvasRect {
-    canvas_item_bounds(it)
+    it.bounds()
 }
 
 fn text() {
@@ -195,9 +195,9 @@ fn text() {
     let it = add(&p, b, 1);
     let fr = frame(&it);
     let ct = content(&it);
-    assert!(canvas_item_find(&ct).is_some_and(|x| same(&x, &it)));
-    assert!(canvas_item_find(&fr).is_some_and(|x| same(&x, &it)));
-    assert!(canvas_item_find(p.fixed.upcast_ref()).is_none());
+    assert!(CanvasItemRef::find(&ct).is_some_and(|x| same(&x, &it)));
+    assert!(CanvasItemRef::find(&fr).is_some_and(|x| same(&x, &it)));
+    assert!(CanvasItemRef::find(p.fixed.upcast_ref()).is_none());
     {
         let i = it.borrow();
         assert_eq!(i.kind, BlockKind::Text);
@@ -212,10 +212,10 @@ fn text() {
     let (fx, fy) = p.fixed.child_transform(&fr).map_or((0.0, 0.0), |t| t.to_translate());
     assert_eq!(fx, 30.0);
     assert_eq!(fy, 0.0);
-    assert!(canvas_item_centered(&it.borrow()));
-    canvas_item_set_centered(&it.borrow(), false);
-    assert!(!canvas_item_centered(&it.borrow()));
-    assert!(!canvas_item_rotatable(&it.borrow()));
+    assert!(it.borrow().is_centered());
+    it.borrow().set_centered(false);
+    assert!(!it.borrow().is_centered());
+    assert!(!it.borrow().is_rotatable());
     // Its grip and one resize handle, bottom right
     let grip = with_class(&fr, "canvas-grip").expect("a grip");
     assert_eq!(cursor_name(&grip).as_deref(), Some("move"));
@@ -260,7 +260,7 @@ fn text() {
     assert_ne!(calls(), "");
 
     // Back as a document: the runs and the centring
-    canvas_item_set_centered(&it.borrow(), true);
+    it.borrow().set_centered(true);
     let mut doc = to_doc(&p);
     let bs = blocks(&mut doc);
     assert_eq!(bs.len(), 1);
@@ -278,23 +278,23 @@ fn text() {
 
     // A selection cleared
     buf.select_range(&buf.iter_at_offset(4), &buf.iter_at_offset(1));
-    canvas_item_clear_text_selection(&it);
+    it.clear_text_selection();
     assert!(!buf.has_selection());
     assert_eq!(buf.iter_at_mark(&buf.get_insert()).offset(), 4);
 
     // Edited: the text view has the focus; selected: the frame
-    canvas_item_edit(&it);
+    it.edit();
     assert_eq!(focus_of(&p), Some(ct.clone()));
-    canvas_item_select(&it);
+    it.select();
     assert_eq!(focus_of(&p), Some(fr.clone()));
 
     // Locked: no move cursor, the class; unlocked again
-    canvas_item_set_locked(&it, true);
+    it.set_locked(true);
     assert!(it.borrow().locked);
     assert_eq!(cursor_name(&grip), None);
     assert_eq!(cursor_name(&corner), None);
     assert!(fr.has_css_class("canvas-locked"));
-    canvas_item_set_locked(&it, false);
+    it.set_locked(false);
     assert_eq!(cursor_name(&grip).as_deref(), Some("move"));
     assert_eq!(cursor_name(&corner).as_deref(), Some("nwse-resize"));
     assert!(!fr.has_css_class("canvas-locked"));
@@ -302,7 +302,7 @@ fn text() {
 }
 
 fn label_text(it: &CanvasItemRef) -> Option<String> {
-    canvas_item_label(&it.borrow())
+    it.borrow().label_text()
 }
 
 fn shapes() {
@@ -330,7 +330,7 @@ fn shapes() {
         assert!((r.aspect - 120.0 / MIN_SHAPE_SIZE as f64).abs() <= 1e-9);
         assert_eq!(r.angle, 90.0);
         assert!(r.locked);
-        assert!(canvas_item_rotatable(&r));
+        assert!(r.is_rotatable());
     }
     assert!(rf.has_css_class("canvas-locked"));
     assert!(with_class(&rf, "canvas-grip").is_none());
@@ -358,7 +358,7 @@ fn shapes() {
             "-1,1 (null) 1,2;0,1 (null) 3,2;1,1 (null) 2,2;"
         )
     );
-    canvas_item_set_locked(&rect, false);
+    rect.set_locked(false);
     let mut sides = String::new();
     for c in &corners {
         if canvas_item_handle_side(c).is_some() {
@@ -389,13 +389,13 @@ fn shapes() {
     let lc = content(&line);
     assert!(label(&line).is_none());
     assert_eq!(line.borrow().angle, 0.0);
-    assert!(!canvas_item_rotatable(&line.borrow()));
+    assert!(!line.borrow().is_rotatable());
     assert!(lf.has_css_class("canvas-line"));
     assert_eq!(count_class(&lf, "canvas-corner", true), 0);
     assert_eq!(cursor_name(&lc), None);
     assert_eq!(line.borrow().points.len(), 2);
-    canvas_item_set_locked(&line, true);
-    canvas_item_set_locked(&line, false);
+    line.set_locked(true);
+    line.set_locked(false);
     assert_eq!(cursor_name(&lc), None);
     // A pencil stroke: no label either
     let b = d.add_shape(10, 10, 50, 50, ShapeKind::Freehand);
@@ -421,29 +421,29 @@ fn shapes() {
         r.angle = 0.0;
         r.x = -50;
     }
-    canvas_item_place(&rect);
+    rect.place();
     assert_eq!(rect.borrow().x, 0);
 
     // Edited: the label shown and focused; in_label for it and inside it
-    canvas_item_edit(&ell);
+    ell.edit();
     let el = lp(&ell);
     assert!(el.get_visible());
     assert!(el.can_target());
     assert!(el.has_focus());
-    assert!(canvas_item_in_label(&ell.borrow(), Some(&el)));
+    assert!(ell.borrow().in_label(Some(&el)));
     if let Some(inside) = el.first_child() {
-        assert!(canvas_item_in_label(&ell.borrow(), Some(&inside)));
+        assert!(ell.borrow().in_label(Some(&inside)));
     }
-    assert!(!canvas_item_in_label(&ell.borrow(), Some(&content(&ell))));
-    assert!(!canvas_item_in_label(&ell.borrow(), None));
-    assert!(!canvas_item_in_label(&rect.borrow(), Some(&lp(&rect))));
-    assert!(!canvas_item_in_label(&line.borrow(), Some(&lc)));
+    assert!(!ell.borrow().in_label(Some(&content(&ell))));
+    assert!(!ell.borrow().in_label(None));
+    assert!(!rect.borrow().in_label(Some(&lp(&rect))));
+    assert!(!line.borrow().in_label(Some(&lc)));
     // Left empty: hidden again, not a target
     p.other.grab_focus();
     assert!(!el.get_visible());
     assert!(!el.can_target());
     // Typed in: kept shown
-    canvas_item_edit(&ell);
+    ell.edit();
     calls_clear();
     let lbuf = el.downcast_ref::<gtk4::TextView>().expect("a text view").buffer();
     lbuf.insert_at_cursor("Hi");
@@ -453,7 +453,7 @@ fn shapes() {
     // A selection in it cleared
     let (si, ei) = lbuf.bounds();
     lbuf.select_range(&si, &ei);
-    canvas_item_clear_text_selection(&ell);
+    ell.clear_text_selection();
     assert!(!lbuf.has_selection());
     // A line: the focus leaving drops its point
     line.borrow_mut().active_point = 1;
@@ -461,7 +461,7 @@ fn shapes() {
     p.other.grab_focus();
     assert_eq!(line.borrow().active_point, -1);
     // A shape edited without a label: selected
-    canvas_item_edit(&pencil);
+    pencil.edit();
     assert_eq!(focus_of(&p), Some(frame(&pencil)));
 
     // Back as a document
@@ -512,9 +512,9 @@ fn others() {
     }
     assert_eq!(cursor_name(&content(&pic)).as_deref(), Some("move"));
     assert!(with_class(&frame(&pic), "canvas-grip").is_some());
-    canvas_item_set_locked(&pic, true);
+    pic.set_locked(true);
     assert_eq!(cursor_name(&content(&pic)), None);
-    canvas_item_set_dir(&pic, Some(Path::new("/elsewhere")));
+    pic.set_dir(Some(Path::new("/elsewhere")));
     // A table: its minimum size, its cells
     let b = d.add_table(50, 60, 2, 3);
     b.set_cell(1, 2, "cell");
@@ -591,7 +591,7 @@ fn more() {
     b.w = 4; // (canvas_doc_add_shape() keeps 16 too)
     let dia = add(&p, b, 2);
     assert_eq!(dia.borrow().w, MIN_SHAPE_SIZE);
-    assert!(canvas_item_rotatable(&dia.borrow()));
+    assert!(dia.borrow().is_rotatable());
     // A table lower than 40
     let b = d.add_table(300, 10, 1, 1);
     b.h = 10;
@@ -614,9 +614,9 @@ fn more() {
     }
     assert_eq!(pixel_at(&pc, pc.width() / 4, pc.height() / 2), 0x0000ff);
     // Its note folder only for a picture
-    canvas_item_set_dir(&text, Some(Path::new("/elsewhere")));
+    text.set_dir(Some(Path::new("/elsewhere")));
     assert!(text.borrow().dir.is_none());
-    canvas_item_set_dir(&pic, Some(&dir));
+    pic.set_dir(Some(&dir));
     assert_eq!(pic.borrow().dir.as_deref(), Some(dir.as_path()));
     // Bounds: the frame's height for a text box; a line never turned
     let r = bounds(&text);

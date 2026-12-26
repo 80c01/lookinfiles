@@ -9,22 +9,15 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_bind::canvas_bind_release;
-use crate::canvas::canvas_doc::canvas_doc_export_path;
 use crate::canvas::canvas_doc::BlockKind;
-use crate::canvas::canvas_drag::canvas_drag_attach;
+use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_export::canvas_export_picture;
 use crate::canvas::canvas_format_bar::CanvasFormatBar;
 use crate::canvas::canvas_geometry::canvas_align_grouped;
 use crate::canvas::canvas_geometry::AlignTo;
-use crate::canvas::canvas_item::{
-    canvas_item_box, canvas_item_centered, canvas_item_clear_text_selection, canvas_item_find, canvas_item_place,
-    canvas_item_select, canvas_item_set_centered, canvas_item_set_dir, canvas_items,
-};
-use crate::canvas::canvas_keys::{canvas_keys_attach, canvas_keys_zoom_step};
-use crate::canvas::canvas_menu::canvas_menu_attach;
-use crate::canvas::canvas_page::*;
+use crate::canvas::canvas_item::canvas_items;
+use crate::canvas::canvas_keys::canvas_keys_zoom_step;
 use crate::canvas::canvas_page_private::*;
-use crate::canvas::canvas_rotate::canvas_rotate_new;
 use crate::canvas::canvas_table::TableEdit;
 use crate::canvas::canvas_table::{canvas_table_widget_apply, canvas_table_widget_can};
 use crate::canvas::canvas_table_bar::CanvasTableBar;
@@ -32,7 +25,6 @@ use crate::canvas::canvas_text::{
     canvas_text_apply_preset, canvas_text_indent, canvas_text_insert_list, canvas_text_toggle_checkbox,
     canvas_text_toggle_style,
 };
-use crate::canvas::canvas_toolbar::canvas_tool_draws;
 use crate::canvas::canvas_viewport::CanvasViewport;
 use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
@@ -109,8 +101,8 @@ fn on_window_focus(window: &gtk::Window, p: &CanvasPage) {
         return;
     }
     let f = gtk::prelude::GtkWindowExt::focus(window);
-    let before = canvas_page_current_item(p);
-    canvas_page_focus_changed(p, f.as_ref());
+    let before = p.current_item();
+    p.focus_changed(f.as_ref());
     let root = p.root();
     if !f.as_ref().is_some_and(|f| root.as_ref().is_some_and(|r| f.is_ancestor(r))) {
         p.ui().viewport.set_pan_key(false);
@@ -123,11 +115,11 @@ fn on_window_focus(window: &gtk::Window, p: &CanvasPage) {
     }
     // A click elsewhere on the page: the text selected in the block left goes too
     if let Some(before) = before {
-        if !canvas_page_current_item(p).is_some_and(|now| Rc::ptr_eq(&now, &before)) {
-            canvas_item_clear_text_selection(&before);
+        if !p.current_item().is_some_and(|now| now == before) {
+            before.clear_text_selection();
         }
     }
-    canvas_page_update_props(p);
+    p.update_props();
 }
 
 fn on_root_map(root: &gtk::Widget, p: &CanvasPage) {
@@ -154,7 +146,7 @@ fn on_root_map(root: &gtk::Widget, p: &CanvasPage) {
 
 /// The buffer of the current text box (with the box)
 fn current_text(p: &CanvasPage) -> Option<(CanvasItemRef, gtk::TextBuffer)> {
-    let it = canvas_page_current_item(p)?;
+    let it = p.current_item()?;
     let buffer = {
         let i = it.borrow();
         if i.kind != BlockKind::Text {
@@ -175,8 +167,8 @@ fn on_format_style(p: &CanvasPage, style_flag: CanvasStyles) {
             it.borrow_mut().pending = pending;
         }
     }
-    canvas_page_restore_focus(p);
-    canvas_page_update_format(p);
+    p.restore_focus();
+    p.update_format();
 }
 
 /// A format of the bar applied to the current text box
@@ -184,24 +176,24 @@ fn on_format(p: &CanvasPage, apply: impl FnOnce(&gtk::TextBuffer)) {
     if let Some((_, buffer)) = current_text(p) {
         apply(&buffer);
     }
-    canvas_page_restore_focus(p);
+    p.restore_focus();
 }
 
 /// Lines of the text box centred, or left-aligned again: undone with Ctrl+Z
 fn on_format_center(p: &CanvasPage) {
     if let Some((it, _)) = current_text(p) {
-        canvas_page_remember(p);
-        let centered = canvas_item_centered(&it.borrow());
-        canvas_item_set_centered(&it.borrow(), !centered);
-        canvas_page_schedule_save(p);
+        p.remember();
+        let centered = it.borrow().is_centered();
+        it.borrow().set_centered(!centered);
+        p.schedule_save();
     }
-    canvas_page_restore_focus(p);
-    canvas_page_update_format(p);
+    p.restore_focus();
+    p.update_format();
 }
 
 /// A row or column added or deleted from the table bar: undone with Ctrl+Z
 fn on_table_action(p: &CanvasPage, action: TableEdit) {
-    let Some(it) = canvas_page_current_item(p) else {
+    let Some(it) = p.current_item() else {
         return;
     };
     let (kind, frame, content) = {
@@ -214,7 +206,7 @@ fn on_table_action(p: &CanvasPage, action: TableEdit) {
     if !canvas_table_widget_can(&content, action) {
         return;
     }
-    canvas_page_remember(p);
+    p.remember();
     // What the frame adds around the cells (border, resize corner)
     let extra = (frame.height() - content.height()).max(0);
     canvas_table_widget_apply(&content, action);
@@ -223,45 +215,45 @@ fn on_table_action(p: &CanvasPage, action: TableEdit) {
         // deleted row leaves no gap at the bottom
         let (min_h, _, _, _) = content.measure(gtk::Orientation::Vertical, -1);
         it.borrow_mut().h = (min_h + extra).max(40);
-        canvas_item_place(&it);
-        canvas_page_update_extent(p);
+        it.place();
+        p.update_extent();
     }
-    canvas_page_update_props(p);
+    p.update_props();
 }
 
 /// A style picked in the panel: for the next shapes, and the selected ones
 fn on_props_shape_style(p: &CanvasPage, style: &CanvasShapeStyle) {
     p.style.set(*style);
-    if canvas_tool_draws(p.tool.get()) {
+    if p.tool.get().draws() {
         return;
     }
     let mut changed = false;
-    for it in canvas_page_selected(p) {
+    for it in p.selected() {
         if it.borrow().kind != BlockKind::Shape {
             continue;
         }
         if !changed {
-            canvas_page_remember(p);
+            p.remember();
         }
         changed = true;
-        canvas_page_apply_style(&it, style);
+        it.apply_style(style);
     }
     if changed {
-        canvas_page_schedule_save(p);
+        p.schedule_save();
     }
-    canvas_page_restore_focus(p);
+    p.restore_focus();
 }
 
 /// Align or distribute the selected blocks
 fn on_props_align(p: &CanvasPage, op: AlignTo) {
-    let sel = canvas_page_selected_movable(p);
+    let sel = p.selected_movable();
     if sel.len() >= 2 {
-        let mut rects: Vec<_> = sel.iter().map(|it| canvas_item_box(&it.borrow())).collect();
+        let mut rects: Vec<_> = sel.iter().map(|it| it.borrow().rect()).collect();
         for (r, it) in rects.iter_mut().zip(&sel) {
             r.w = it.borrow().w; // the width given, the height at least the frame's
         }
         let groups: Vec<i32> = sel.iter().map(|it| it.borrow().group).collect();
-        canvas_page_remember(p);
+        p.remember();
         // A group aligns as one box, its blocks kept in place in it
         canvas_align_grouped(&mut rects, &groups, op);
         for (it, r) in sel.iter().zip(&rects) {
@@ -270,13 +262,13 @@ fn on_props_align(p: &CanvasPage, op: AlignTo) {
                 i.x = r.x;
                 i.y = r.y;
             }
-            canvas_item_place(it);
+            it.place();
         }
         canvas_bind_release(&sel);
-        canvas_page_update_extent(p);
-        canvas_page_schedule_save(p);
+        p.update_extent();
+        p.schedule_save();
     }
-    canvas_page_restore_focus(p);
+    p.restore_focus();
 }
 
 /// A notice of the application
@@ -287,7 +279,7 @@ fn notice(app: App, text: &str) {
 /// An export, once the page is drawn without the selection: the page root
 /// kept alive meanwhile, nothing done if another note was opened
 fn export_now(root: &gtk::Widget, generation: u32, svg: bool) {
-    let Some(p) = canvas_page_of(root) else {
+    let Some(p) = CanvasPage::of(root) else {
         return;
     };
     if p.closed.get() || p.generation.get() != generation {
@@ -297,7 +289,7 @@ fn export_now(root: &gtk::Widget, generation: u32, svg: bool) {
         return;
     };
     let ext = if svg { "svg" } else { "png" };
-    let export = canvas_doc_export_path(&dir, Some(&glib::home_dir()), ext);
+    let export = CanvasDoc::export_path(&dir, Some(&glib::home_dir()), ext);
     let name = export.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let text = match canvas_export_picture(p.surface().upcast_ref(), &export, svg) {
         Ok(()) => tr("Canvas exported to %s").replacen("%s", &name, 1),
@@ -312,8 +304,8 @@ fn on_toolbar_export(p: &CanvasPage, svg: bool) {
     if !p.has_dir() {
         return;
     }
-    canvas_page_deselect(p);
-    canvas_page_update_props(p);
+    p.deselect();
+    p.update_props();
     let (Some(root), generation) = (p.root(), p.generation.get()) else {
         return;
     };
@@ -345,7 +337,7 @@ fn pages(app: App) -> Vec<gtk::Widget> {
 
 /// The open pages
 fn open_pages(app: App) -> Vec<Rc<CanvasPage>> {
-    pages(app).iter().filter_map(canvas_page_of).filter(|p| !p.closed.get()).collect()
+    pages(app).iter().filter_map(CanvasPage::of).filter(|p| !p.closed.get()).collect()
 }
 
 /// The open page of the note in dir (any workspace)
@@ -356,7 +348,7 @@ fn find_page(app: App, dir: &Path) -> Option<Rc<CanvasPage>> {
 /// The page holding the keyboard focus
 fn focused_page(app: App) -> Option<Rc<CanvasPage>> {
     let f = gtk::prelude::GtkWindowExt::focus(&app_window(app)?)?;
-    pages(app).iter().find(|root| f == **root || f.is_ancestor(*root)).and_then(canvas_page_of)
+    pages(app).iter().find(|root| f == **root || f.is_ancestor(*root)).and_then(CanvasPage::of)
 }
 
 fn set_title(p: &CanvasPage, title: Option<&str>) {
@@ -375,8 +367,8 @@ fn set_title(p: &CanvasPage, title: Option<&str>) {
 /// workspace keeping it
 fn close_page(p: &CanvasPage) {
     let app = p.app;
-    canvas_page_save_now(p);
-    canvas_page_prune_media(p);
+    p.save_now();
+    p.prune_media();
     p.closed.set(true);
     let Some(root) = p.root() else {
         return;
@@ -399,7 +391,7 @@ fn close_page(p: &CanvasPage) {
 
 /// The tab menu closes a page
 fn on_menu_close(page: &gtk::Widget) {
-    if let Some(p) = canvas_page_of(page).filter(|p| !p.closed.get()) {
+    if let Some(p) = CanvasPage::of(page).filter(|p| !p.closed.get()) {
         close_page(&p);
     }
 }
@@ -431,9 +423,124 @@ fn tab_label_new() -> (gtk::Widget, gtk::Label) {
 }
 
 /// A new page, in no notebook yet, and its root (the page holds it weakly)
+/// A callback of a part of page w, given what it tells
+fn told<A>(w: &Weak<CanvasPage>, f: impl Fn(&CanvasPage, A) + 'static) -> Box<dyn Fn(A)> {
+    let w = w.clone();
+    Box::new(move |arg| with(&w, |p| f(p, arg)))
+}
+
+/// A callback of a part of page w, told nothing
+fn asked(w: &Weak<CanvasPage>, f: impl Fn(&CanvasPage) + 'static) -> Box<dyn Fn()> {
+    let w = w.clone();
+    Box::new(move || with(&w, |p| f(p)))
+}
+
+fn toolbar_new(w: &Weak<CanvasPage>) -> CanvasToolbar {
+    CanvasToolbar::new(CanvasToolbarCallbacks {
+        on_tool: told(w, |p, tool| p.set_tool(tool)),
+        on_toggle_grid: told(w, |p, on| p.snap_grid.set(on)),
+        on_export: told(w, on_toolbar_export),
+    })
+}
+
+fn props_new(w: &Weak<CanvasPage>) -> CanvasProps {
+    CanvasProps::new(CanvasPropsCallbacks {
+        on_shape_style: Box::new({
+            let w = w.clone();
+            move |style| with(&w, |p| on_props_shape_style(p, style))
+        }),
+        on_align: told(w, on_props_align),
+        on_order: told(w, |p, order| {
+            p.reorder_selected(order);
+            p.restore_focus();
+        }),
+        on_lock: asked(w, |p| {
+            p.toggle_lock();
+            p.restore_focus();
+        }),
+        on_group: told(w, |p, group| {
+            if group {
+                p.group_selected();
+            } else {
+                p.ungroup_selected();
+            }
+            p.restore_focus();
+        }),
+        on_crop: asked(w, |p| p.open_crop(p.current_item().as_ref())),
+    })
+}
+
+fn format_bar_new(w: &Weak<CanvasPage>) -> CanvasFormatBar {
+    CanvasFormatBar::new(CanvasFormatBarCallbacks {
+        on_style: told(w, on_format_style),
+        on_preset: told(w, |p, preset| on_format(p, |buf| canvas_text_apply_preset(buf, preset))),
+        on_list: Box::new({
+            let w = w.clone();
+            move |prefix| with(&w, |p| on_format(p, |buf| canvas_text_insert_list(buf, prefix)))
+        }),
+        on_indent: told(w, |p, step| on_format(p, |buf| canvas_text_indent(buf, step))),
+        on_checkbox: asked(w, |p| {
+            on_format(p, |buf| {
+                canvas_text_toggle_checkbox(buf);
+            })
+        }),
+        on_center: asked(w, on_format_center),
+    })
+}
+
+/// The status bar (bottom): the canvas name (returned) and zoom
+fn status_bar_new(w: &Weak<CanvasPage>, zoom: &gtk::Button) -> (gtk::Box, gtk::Label) {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bar.add_css_class("canvas-statusbar");
+    let title = gtk::Label::new(None);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_xalign(0.0);
+    title.set_hexpand(true);
+    bar.append(&title);
+    zoom.add_css_class("flat");
+    zoom.set_tooltip_text(Some(&tr("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)")));
+    let a = w.clone();
+    zoom.connect_clicked(move |_| {
+        with(&a, |p| {
+            p.ui().viewport.zoom_step(0);
+            p.surface().grab_focus();
+        })
+    });
+    bar.append(zoom);
+    (bar, title)
+}
+
+/// The label of the page's tab, and its text; a right click opens its menu,
+/// a middle click closes it
+fn page_tab_new(w: &Weak<CanvasPage>) -> (gtk::Widget, gtk::Label) {
+    let (tab_label, tab_text) = tab_label_new();
+    let mclick = gtk::GestureClick::new();
+    mclick.set_button(gtk::gdk::BUTTON_MIDDLE);
+    let a = w.clone();
+    mclick.connect_released(move |g, _, _, _| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+        with(&a, |p| {
+            if !p.closed.get() {
+                close_page(p);
+            }
+        });
+    });
+    tab_label.add_controller(mclick);
+    let rclick = gtk::GestureClick::new();
+    rclick.set_button(gtk::gdk::BUTTON_SECONDARY);
+    let a = w.clone();
+    rclick.connect_pressed(move |g, _, _, _| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+        with(&a, on_label_right_click);
+    });
+    tab_label.add_controller(rclick);
+    (tab_label, tab_text)
+}
+
+/// A new page and its root (floating until a notebook takes it)
 fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     canvas_view_ensure_css();
-    let p = canvas_page_new(app);
+    let p = CanvasPage::new(app);
     let w = &p.this;
 
     // The root stays floating until a notebook takes it
@@ -443,68 +550,18 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     root.set_vexpand(true);
 
     // Floating tool bar (top) and properties panel (right) over the page
-    let (a, b, c) = (w.clone(), w.clone(), w.clone());
-    let toolbar = CanvasToolbar::new(CanvasToolbarCallbacks {
-        on_tool: Box::new(move |tool| with(&a, |p| canvas_page_set_tool(p, tool))),
-        on_toggle_grid: Box::new(move |on| with(&b, |p| p.snap_grid.set(on))),
-        on_export: Box::new(move |svg| with(&c, |p| on_toolbar_export(p, svg))),
-    });
-    let ws: Vec<Weak<CanvasPage>> = (0..6).map(|_| w.clone()).collect();
-    let [a, b, c, d, e, f] = <[Weak<CanvasPage>; 6]>::try_from(ws).unwrap_or_else(|_| unreachable!());
-    let props = CanvasProps::new(CanvasPropsCallbacks {
-        on_shape_style: Box::new(move |style| with(&a, |p| on_props_shape_style(p, style))),
-        on_align: Box::new(move |op| with(&b, |p| on_props_align(p, op))),
-        on_order: Box::new(move |where_| {
-            with(&c, |p| {
-                canvas_page_reorder_selected(p, where_);
-                canvas_page_restore_focus(p);
-            })
-        }),
-        on_lock: Box::new(move || {
-            with(&d, |p| {
-                canvas_page_toggle_lock(p);
-                canvas_page_restore_focus(p);
-            })
-        }),
-        on_group: Box::new(move |group| {
-            with(&e, |p| {
-                if group {
-                    canvas_page_group_selected(p);
-                } else {
-                    canvas_page_ungroup_selected(p);
-                }
-                canvas_page_restore_focus(p);
-            })
-        }),
-        on_crop: Box::new(move || with(&f, |p| canvas_page_open_crop(p, canvas_page_current_item(p).as_ref()))),
-    });
-    let ws: Vec<Weak<CanvasPage>> = (0..6).map(|_| w.clone()).collect();
-    let [a, b, c, d, e, f] = <[Weak<CanvasPage>; 6]>::try_from(ws).unwrap_or_else(|_| unreachable!());
-    let format_bar = CanvasFormatBar::new(CanvasFormatBarCallbacks {
-        on_style: Box::new(move |flag| with(&a, |p| on_format_style(p, flag))),
-        on_preset: Box::new(move |preset| with(&b, |p| on_format(p, |buf| canvas_text_apply_preset(buf, preset)))),
-        on_list: Box::new(move |prefix| with(&c, |p| on_format(p, |buf| canvas_text_insert_list(buf, prefix)))),
-        on_indent: Box::new(move |step| with(&d, |p| on_format(p, |buf| canvas_text_indent(buf, step)))),
-        on_checkbox: Box::new(move || {
-            with(&e, |p| {
-                on_format(p, |buf| {
-                    canvas_text_toggle_checkbox(buf);
-                })
-            })
-        }),
-        on_center: Box::new(move || with(&f, on_format_center)),
-    });
-    let a = w.clone();
-    let table_bar = CanvasTableBar::new(Box::new(move |action| with(&a, |p| on_table_action(p, action))));
+    let toolbar = toolbar_new(w);
+    let props = props_new(w);
+    let format_bar = format_bar_new(w);
+    let table_bar = CanvasTableBar::new(told(w, on_table_action));
 
     let surface = gtk::Fixed::new();
     surface.add_css_class("canvas-surface");
     surface.set_focusable(true);
     surface.set_hexpand(true);
     surface.set_vexpand(true);
-    let rotate = canvas_rotate_new();
+    let rotate = CanvasRotateState::default();
 
-    // Status bar (bottom): canvas name and zoom
     let zoom = gtk::Button::with_label("100%");
     let viewport = CanvasViewport::new(
         &surface,
@@ -534,48 +591,10 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     overlay.add_overlay(table_bar.widget());
     root.append(&overlay);
 
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    bar.add_css_class("canvas-statusbar");
-    let title = gtk::Label::new(None);
-    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    title.set_xalign(0.0);
-    title.set_hexpand(true);
-    bar.append(&title);
-    zoom.add_css_class("flat");
-    zoom.set_tooltip_text(Some(&tr("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)")));
-    let a = w.clone();
-    zoom.connect_clicked(move |_| {
-        with(&a, |p| {
-            p.ui().viewport.zoom_step(0);
-            p.surface().grab_focus();
-        })
-    });
-    bar.append(&zoom);
+    let (bar, title) = status_bar_new(w, &zoom);
     root.append(&bar);
 
-    // Tab: the canvas name; a right click opens its menu, a middle click closes it
-    let (tab_label, tab_text) = tab_label_new();
-    let mclick = gtk::GestureClick::new();
-    mclick.set_button(gtk::gdk::BUTTON_MIDDLE);
-    let a = w.clone();
-    mclick.connect_released(move |g, _, _, _| {
-        g.set_state(gtk::EventSequenceState::Claimed);
-        with(&a, |p| {
-            if !p.closed.get() {
-                close_page(p);
-            }
-        });
-    });
-    tab_label.add_controller(mclick);
-    let rclick = gtk::GestureClick::new();
-    rclick.set_button(gtk::gdk::BUTTON_SECONDARY);
-    let a = w.clone();
-    rclick.connect_pressed(move |g, _, _, _| {
-        g.set_state(gtk::EventSequenceState::Claimed);
-        with(&a, on_label_right_click);
-    });
-    tab_label.add_controller(rclick);
-
+    let (tab_label, tab_text) = page_tab_new(w);
     let root_widget: gtk::Widget = root.clone().upcast();
     let ui = CanvasPageUi {
         root: root_widget.downgrade(),
@@ -595,11 +614,11 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
         unreachable!("the widgets of a new page");
     }
 
-    canvas_drag_attach(&p);
-    canvas_menu_attach(&p);
-    canvas_keys_attach(&p, &root_widget);
+    p.attach_drag();
+    p.attach_menu();
+    p.attach_keys(&root_widget);
 
-    canvas_page_set_on(&root, p.clone());
+    CanvasPage::set_on(&root, p.clone());
     let a = w.clone();
     root.connect_destroy(move |r| with(&a, |p| on_root_destroy(r.upcast_ref(), p)));
     let a = w.clone();
@@ -627,7 +646,7 @@ pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option
         None => {
             let (p, root) = page_new(app);
             add_page_like_file(app, &root, Some(&p.ui().tab_label));
-            canvas_page_load(&p, dir, title);
+            p.load(dir, title);
             (p, root)
         }
     };
@@ -635,8 +654,8 @@ pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option
     if let Some(nb) = notebook_of(&root) {
         nb.set_current_page(nb.page_num(&root));
     }
-    match p.surface().first_child().as_ref().and_then(canvas_item_find) {
-        Some(first) => canvas_item_select(&first),
+    match p.surface().first_child().as_ref().and_then(CanvasItemRef::find) {
+        Some(first) => first.select(),
         None => {
             p.surface().grab_focus();
         }
@@ -646,13 +665,13 @@ pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option
 
 /// The note folder of a Canvas tab, or None for another page
 pub fn canvas_view_page_dir_of(page: &gtk::Widget) -> Option<PathBuf> {
-    canvas_page_of(page).filter(|p| !p.closed.get()).and_then(|p| p.dir())
+    CanvasPage::of(page).filter(|p| !p.closed.get()).and_then(|p| p.dir())
 }
 
 /// Save every open note
 pub fn canvas_view_save(app: App) {
     for p in open_pages(app) {
-        canvas_page_save_now(&p);
+        p.save_now();
     }
 }
 
@@ -690,7 +709,7 @@ pub fn canvas_view_path_moved(app: App, old_path: &[u8], new_path: &[u8], title:
         let dir = crate::glib::path_from_bytes(&[new_path, rest].concat());
         *p.dir.borrow_mut() = Some(dir.clone());
         for it in canvas_items(p.surface().upcast_ref()) {
-            canvas_item_set_dir(&it, Some(&dir));
+            it.set_dir(Some(&dir));
         }
         if rest.is_empty() {
             set_title(&p, title);
@@ -708,7 +727,7 @@ pub fn canvas_view_close_shown(app: App) -> bool {
             .notebook
             .get()
             .and_then(|nb| nb.nth_page(nb.current_page()))
-            .and_then(|page| canvas_page_of(&page))
+            .and_then(|page| CanvasPage::of(&page))
             .filter(|p| p.root().is_some_and(|r| r.is_mapped()));
     }
     match p.filter(|p| !p.closed.get()) {
@@ -737,7 +756,7 @@ pub fn canvas_view_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &Virtua
         let Some(page) = nb.nth_page(Some(i)) else {
             continue;
         };
-        if canvas_page_of(&page).is_some() {
+        if CanvasPage::of(&page).is_some() {
             widget_array_insert_held(&w.canvas_pages, 0, &page); // a reference of the list's
             nb.remove_page(Some(i));
         }
@@ -754,7 +773,7 @@ pub fn canvas_view_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &Virtual
         return;
     };
     for root in widget_array(&w.canvas_pages) {
-        let Some(p) = canvas_page_of(&root) else {
+        let Some(p) = CanvasPage::of(&root) else {
             continue;
         };
         nb.append_page(&root, Some(&p.ui().tab_label));

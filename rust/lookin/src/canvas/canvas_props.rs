@@ -9,7 +9,7 @@
 use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_doc::ShapeFill;
 use crate::canvas::canvas_doc::ShapeKind;
-use crate::canvas::canvas_geometry::AlignTo;
+use crate::canvas::canvas_geometry::{AlignTo, StackOrder};
 use crate::canvas::canvas_rough_draw::{canvas_rough_draw_shape, RoughShape};
 use crate::gettext::{ctr, nc, tr, N_};
 use crate::gtk_glue::adopt;
@@ -57,12 +57,12 @@ const DISTRIBUTES: [(AlignTo, &str, &str); 2] = [
     (AlignTo::DistributeV, "canvas-distribute-v", N_("Distribute Vertically")),
 ];
 
-/// Drawing order buttons: 2 front, 1 forward, -1 backward, -2 back
-const ORDERS: [(i32, &str, &str); 4] = [
-    (2, "canvas-bring-front", N_("Bring to Front (Ctrl+Shift+])")),
-    (1, "canvas-bring-forward", N_("Bring Forward (Ctrl+])")),
-    (-1, "canvas-send-backward", N_("Send Backward (Ctrl+[)")),
-    (-2, "canvas-send-back", N_("Send to Back (Ctrl+Shift+[)")),
+/// Drawing order buttons
+const ORDERS: [(StackOrder, &str, &str); 4] = [
+    (StackOrder::ToFront, "canvas-bring-front", N_("Bring to Front (Ctrl+Shift+])")),
+    (StackOrder::Up, "canvas-bring-forward", N_("Bring Forward (Ctrl+])")),
+    (StackOrder::Down, "canvas-send-backward", N_("Send Backward (Ctrl+[)")),
+    (StackOrder::ToBack, "canvas-send-back", N_("Send to Back (Ctrl+Shift+[)")),
 ];
 
 /// The style of the shapes drawn next, or of a shape
@@ -85,7 +85,7 @@ impl Default for CanvasShapeStyle {
 pub struct CanvasPropsCallbacks {
     pub on_shape_style: Box<dyn Fn(&CanvasShapeStyle)>,
     pub on_align: Box<dyn Fn(AlignTo)>,
-    pub on_order: Box<dyn Fn(i32)>,
+    pub on_order: Box<dyn Fn(StackOrder)>,
     pub on_lock: Box<dyn Fn()>,
     pub on_group: Box<dyn Fn(bool)>,
     pub on_crop: Box<dyn Fn()>,
@@ -293,6 +293,65 @@ fn with(weak: &Weak<State>, f: impl FnOnce(&State)) {
     }
 }
 
+/// A stroke, fill, width or style picked: its callback
+fn connect_choices(st: &Rc<State>) {
+    let weak = Rc::downgrade(st);
+    let lists = [
+        (&st.colors, Choice::Color as fn(usize) -> Choice),
+        (&st.fills, Choice::Fill),
+        (&st.widths, Choice::Width),
+        (&st.styles, Choice::Style),
+    ];
+    for (list, make) in lists {
+        for (i, b) in list.iter().enumerate() {
+            b.connect_toggled(glib::clone!(
+                #[strong]
+                weak,
+                move |b| with(&weak, |st| {
+                    if b.is_active() && !st.updating.get() {
+                        on_choice_toggled(st, make(i));
+                    }
+                })
+            ));
+        }
+    }
+}
+
+/// The buttons of the selection: their callbacks
+fn connect_actions(st: &Rc<State>, aligns: Vec<(gtk::Button, AlignTo)>, orders: Vec<(gtk::Button, StackOrder)>) {
+    let weak = Rc::downgrade(st);
+    for (b, op) in aligns {
+        b.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| with(&weak, |st| (st.cbs.on_align)(op))
+        ));
+    }
+    for (b, order) in orders {
+        b.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| with(&weak, |st| (st.cbs.on_order)(order))
+        ));
+    }
+    st.lock.connect_clicked(glib::clone!(
+        #[strong]
+        weak,
+        move |_| with(&weak, |st| (st.cbs.on_lock)())
+    ));
+    st.group.connect_clicked(glib::clone!(
+        #[strong]
+        weak,
+        move |_| with(&weak, |st| (st.cbs.on_group)(true))
+    ));
+    st.ungroup.connect_clicked(glib::clone!(
+        #[strong]
+        weak,
+        move |_| with(&weak, |st| (st.cbs.on_group)(false))
+    ));
+    st.crop.connect_clicked(move |_| with(&weak, |st| (st.cbs.on_crop)()));
+}
+
 impl CanvasProps {
     /// A panel calling cbs
     pub fn new(cbs: CanvasPropsCallbacks) -> CanvasProps {
@@ -356,10 +415,10 @@ impl CanvasProps {
         selection_box.append(&section_title(N_("Layers")));
         let row = row_new();
         let mut orders = Vec::new();
-        for (where_, icon, tip) in ORDERS {
+        for (order, icon, tip) in ORDERS {
             let b = action_button(icon, tip);
             row.append(&b);
-            orders.push((b, where_));
+            orders.push((b, order));
         }
         selection_box.append(&row);
 
@@ -396,56 +455,8 @@ impl CanvasProps {
             updating: Cell::new(false),
             cbs,
         });
-        let weak = Rc::downgrade(&st);
-        let lists = [
-            (&st.colors, Choice::Color as fn(usize) -> Choice),
-            (&st.fills, Choice::Fill),
-            (&st.widths, Choice::Width),
-            (&st.styles, Choice::Style),
-        ];
-        for (list, make) in lists {
-            for (i, b) in list.iter().enumerate() {
-                b.connect_toggled(glib::clone!(
-                    #[strong]
-                    weak,
-                    move |b| with(&weak, |st| {
-                        if b.is_active() && !st.updating.get() {
-                            on_choice_toggled(st, make(i));
-                        }
-                    })
-                ));
-            }
-        }
-        for (b, op) in aligns {
-            b.connect_clicked(glib::clone!(
-                #[strong]
-                weak,
-                move |_| with(&weak, |st| (st.cbs.on_align)(op))
-            ));
-        }
-        for (b, where_) in orders {
-            b.connect_clicked(glib::clone!(
-                #[strong]
-                weak,
-                move |_| with(&weak, |st| (st.cbs.on_order)(where_))
-            ));
-        }
-        st.lock.connect_clicked(glib::clone!(
-            #[strong]
-            weak,
-            move |_| with(&weak, |st| (st.cbs.on_lock)())
-        ));
-        st.group.connect_clicked(glib::clone!(
-            #[strong]
-            weak,
-            move |_| with(&weak, |st| (st.cbs.on_group)(true))
-        ));
-        st.ungroup.connect_clicked(glib::clone!(
-            #[strong]
-            weak,
-            move |_| with(&weak, |st| (st.cbs.on_group)(false))
-        ));
-        st.crop.connect_clicked(move |_| with(&weak, |st| (st.cbs.on_crop)()));
+        connect_choices(&st);
+        connect_actions(&st, aligns, orders);
         CanvasProps(st)
     }
 

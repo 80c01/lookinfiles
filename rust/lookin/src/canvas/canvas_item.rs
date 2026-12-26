@@ -3,7 +3,7 @@
 //! a shape (with its label) or a table; its document block back.
 //!
 //! The item is Rust data owned by its frame (dropped with it); the page
-//! and its parts reach it through a pointer (canvas_item_of()).
+//! and its parts reach it through CanvasItemRef::find().
 
 use crate::canvas::canvas_crop::canvas_draw_cropped_image;
 use crate::canvas::canvas_doc::BlockKind;
@@ -27,55 +27,57 @@ use std::rc::{Rc, Weak};
 
 pub use crate::canvas::canvas_page_private::{CANVAS_SELECTED_CLASS, MIN_IMAGE_SIZE, MIN_SHAPE_SIZE, MIN_TEXT_WIDTH};
 
-/// The key of the item on its frame (see canvas_item_attach())
+/// The key of the item on its frame (see CanvasItemRef::attach())
 const ITEM_DATA: &str = "canvas-item";
 const FIT_FRAMES: i32 = 10;
 
-/// The item of its frame, or of the frame holding w; None when none
-pub fn canvas_item_find(w: &gtk::Widget) -> Option<CanvasItemRef> {
-    let mut w = Some(w.clone());
-    while let Some(c) = w {
-        if let Some(it) = rust_data::<_, RefCell<CanvasItem>>(&c, ITEM_DATA) {
-            return Some(it);
+impl CanvasItemRef {
+    /// The item of its frame, or of the frame holding w; None when none
+    pub fn find(w: &gtk::Widget) -> Option<CanvasItemRef> {
+        let mut w = Some(w.clone());
+        while let Some(c) = w {
+            if let Some(it) = rust_data::<_, RefCell<CanvasItem>>(&c, ITEM_DATA) {
+                return Some(CanvasItemRef::from_rc(it));
+            }
+            w = c.parent();
         }
-        w = c.parent();
+        None
     }
-    None
-}
 
-/// Give item to frame, which owns it from now on (dropped with it)
-pub fn canvas_item_attach(frame: &gtk::Widget, item: CanvasItem) -> CanvasItemRef {
-    item.frame.set(Some(frame));
-    let it = Rc::new(RefCell::new(item));
-    set_rust_data(frame, ITEM_DATA, it.clone());
-    it
-}
-
-/// Its frame focused
-pub fn canvas_item_select(it: &CanvasItemRef) {
-    let frame = it.borrow().frame_widget();
-    let Some(frame) = frame else {
-        return;
-    };
-    if let Some(root) = frame.root() {
-        root.set_focus(Some(&frame));
+    /// Give item to frame, which owns it from now on (dropped with it)
+    pub fn attach(frame: &gtk::Widget, item: CanvasItem) -> CanvasItemRef {
+        item.frame.set(Some(frame));
+        let it = CanvasItemRef::new(item);
+        set_rust_data(frame, ITEM_DATA, it.as_rc().clone());
+        it
     }
-}
 
-/// Type in it: a text box, or the label of a shape
-pub fn canvas_item_edit(it: &CanvasItemRef) {
-    let (kind, content, label) = {
-        let i = it.borrow();
-        (i.kind, i.content_widget(), i.label.clone())
-    };
-    if let (BlockKind::Text, Some(content)) = (kind, content) {
-        content.grab_focus();
-    } else if let Some(label) = label {
-        label.set_visible(true);
-        label.set_can_target(true);
-        label.grab_focus();
-    } else {
-        canvas_item_select(it);
+    /// Its frame focused
+    pub fn select(&self) {
+        let frame = self.borrow().frame_widget();
+        let Some(frame) = frame else {
+            return;
+        };
+        if let Some(root) = frame.root() {
+            root.set_focus(Some(&frame));
+        }
+    }
+
+    /// Type in it: a text box, or the label of a shape
+    pub fn edit(&self) {
+        let (kind, content, label) = {
+            let i = self.borrow();
+            (i.kind, i.content_widget(), i.label.clone())
+        };
+        if let (BlockKind::Text, Some(content)) = (kind, content) {
+            content.grab_focus();
+        } else if let Some(label) = label {
+            label.set_visible(true);
+            label.set_can_target(true);
+            label.grab_focus();
+        } else {
+            self.select();
+        }
     }
 }
 
@@ -102,11 +104,13 @@ fn clear_selection_in(w: &gtk::Widget) {
     }
 }
 
-/// No text selected in it any more (it left the selection)
-pub fn canvas_item_clear_text_selection(it: &CanvasItemRef) {
-    let frame = it.borrow().frame_widget();
-    if let Some(frame) = frame {
-        clear_selection_in(&frame);
+impl CanvasItemRef {
+    /// No text selected in it any more (it left the selection)
+    pub fn clear_text_selection(&self) {
+        let frame = self.borrow().frame_widget();
+        if let Some(frame) = frame {
+            clear_selection_in(&frame);
+        }
     }
 }
 
@@ -115,70 +119,78 @@ fn rotatable(i: &CanvasItem) -> bool {
         && matches!(i.shape_type, ShapeKind::Rect | ShapeKind::RoundRect | ShapeKind::Ellipse | ShapeKind::Diamond)
 }
 
-/// A rectangle, an ellipse or a diamond: it can be turned
-pub fn canvas_item_rotatable(i: &CanvasItem) -> bool {
-    rotatable(i)
-}
-
-/// Box holding the block on the page, turned if it is
-pub fn canvas_item_bounds_of(i: &CanvasItem) -> CanvasRect {
-    let mut b = CanvasRect { x: i.x, y: i.y, w: i.w, h: i.h };
-    if let Some(frame) = i.frame_widget() {
-        b.w = b.w.max(frame.width());
-        b.h = b.h.max(frame.height());
+impl CanvasItem {
+    /// A rectangle, an ellipse or a diamond: it can be turned
+    pub fn is_rotatable(&self) -> bool {
+        rotatable(self)
     }
-    canvas_rotated_bounds(&b, if rotatable(i) { i.angle } else { 0.0 })
+
+    /// Box holding the block on the page, turned if it is
+    pub fn bounds(&self) -> CanvasRect {
+        let mut b = CanvasRect { x: self.x, y: self.y, w: self.w, h: self.h };
+        if let Some(frame) = self.frame_widget() {
+            b.w = b.w.max(frame.width());
+            b.h = b.h.max(frame.height());
+        }
+        canvas_rotated_bounds(&b, if rotatable(self) { self.angle } else { 0.0 })
+    }
 }
 
-/// Box holding the block on the page, turned if it is
-pub fn canvas_item_bounds(it: &CanvasItemRef) -> CanvasRect {
-    canvas_item_bounds_of(&it.borrow())
+impl CanvasItemRef {
+    /// Box holding the block on the page, turned if it is
+    pub fn bounds(&self) -> CanvasRect {
+        self.borrow().bounds()
+    }
 }
 
-/// Its box: x, y and its size, at least its frame's
-pub fn canvas_item_box(i: &CanvasItem) -> CanvasRect {
-    let (fw, fh) = i.frame_widget().map_or((0, 0), |f| (f.width(), f.height()));
-    CanvasRect { x: i.x, y: i.y, w: i.w.max(fw), h: i.h.max(fh) }
-}
+impl CanvasItem {
+    /// Its box: x, y and its size, at least its frame's
+    pub fn rect(&self) -> CanvasRect {
+        let (fw, fh) = self.frame_widget().map_or((0, 0), |f| (f.width(), f.height()));
+        CanvasRect { x: self.x, y: self.y, w: self.w.max(fw), h: self.h.max(fh) }
+    }
 
-/// The height of its frame (0 without one)
-pub fn canvas_item_frame_height(i: &CanvasItem) -> i32 {
-    i.frame_widget().map_or(0, |f| f.height())
-}
+    /// The height of its frame (0 without one)
+    pub fn frame_height(&self) -> i32 {
+        self.frame_widget().map_or(0, |f| f.height())
+    }
 
-/// Its frame put at (x, y) with its size, turned by angle around its centre
-pub fn canvas_item_place_of(i: &mut CanvasItem) {
-    let Some(frame) = i.frame_widget() else {
-        return;
-    };
-    i.x = i.x.max(0);
-    i.y = i.y.max(0);
-    if let Some(surface) = frame.parent().and_downcast::<gtk::Fixed>() {
-        if i.angle != 0.0 && rotatable(i) {
-            // Turned around the centre of its box (x, y, w, h)
-            let cx = i.w as f32 / 2.0;
-            let cy = i.h as f32 / 2.0;
-            let t = gtk::gsk::Transform::new()
-                .translate(&gtk::graphene::Point::new(i.x as f32 + cx, i.y as f32 + cy))
-                .rotate(i.angle as f32)
-                .translate(&gtk::graphene::Point::new(-cx, -cy));
-            surface.set_child_transform(&frame, Some(&t));
-        } else {
-            surface.move_(&frame, i.x as f64, i.y as f64);
+    /// Its frame put at (x, y) with its size, turned by angle around its centre
+    pub fn place(&mut self) {
+        let Some(frame) = self.frame_widget() else {
+            return;
+        };
+        self.x = self.x.max(0);
+        self.y = self.y.max(0);
+        if let Some(surface) = frame.parent().and_downcast::<gtk::Fixed>() {
+            if self.angle != 0.0 && rotatable(self) {
+                // Turned around the centre of its box (x, y, w, h)
+                let cx = self.w as f32 / 2.0;
+                let cy = self.h as f32 / 2.0;
+                let t = gtk::gsk::Transform::new()
+                    .translate(&gtk::graphene::Point::new(self.x as f32 + cx, self.y as f32 + cy))
+                    .rotate(self.angle as f32)
+                    .translate(&gtk::graphene::Point::new(-cx, -cy));
+                surface.set_child_transform(&frame, Some(&t));
+            } else {
+                surface.move_(&frame, self.x as f64, self.y as f64);
+            }
+        }
+        if self.kind == BlockKind::Text {
+            frame.set_size_request(self.w, -1);
+        } else if self.kind == BlockKind::Table {
+            frame.set_size_request(self.w, self.h);
+        } else if let Some(content) = self.content_widget() {
+            content.set_size_request(self.w, self.h);
         }
     }
-    if i.kind == BlockKind::Text {
-        frame.set_size_request(i.w, -1);
-    } else if i.kind == BlockKind::Table {
-        frame.set_size_request(i.w, i.h);
-    } else if let Some(content) = i.content_widget() {
-        content.set_size_request(i.w, i.h);
-    }
 }
 
-/// Its frame put at (x, y) with its size, turned by angle around its centre
-pub fn canvas_item_place(it: &CanvasItemRef) {
-    canvas_item_place_of(&mut it.borrow_mut());
+impl CanvasItemRef {
+    /// Its frame put at (x, y) with its size, turned by angle around its centre
+    pub fn place(&self) {
+        self.borrow_mut().place();
+    }
 }
 
 fn is_line(i: &CanvasItem) -> bool {
@@ -241,35 +253,37 @@ fn set_cursors(w: &gtk::Widget, i: &CanvasItem) {
     }
 }
 
-/// Lock it in place (its grip and corner hidden), or unlock it
-pub fn canvas_item_set_locked(it: &CanvasItemRef, locked: bool) {
-    let frame = {
-        let mut i = it.borrow_mut();
-        let Some(frame) = i.frame_widget() else {
-            return;
+impl CanvasItemRef {
+    /// Lock it in place (its grip and corner hidden), or unlock it
+    pub fn set_locked(&self, locked: bool) {
+        let frame = {
+            let mut i = self.borrow_mut();
+            let Some(frame) = i.frame_widget() else {
+                return;
+            };
+            if i.locked != locked {
+                i.locked = locked;
+                set_cursors(&frame, &i);
+                redraw_content(&i);
+            }
+            frame
         };
-        if i.locked != locked {
-            i.locked = locked;
-            set_cursors(&frame, &i);
-            redraw_content(&i);
+        if locked {
+            frame.add_css_class("canvas-locked");
+        } else {
+            frame.remove_css_class("canvas-locked");
         }
-        frame
-    };
-    if locked {
-        frame.add_css_class("canvas-locked");
-    } else {
-        frame.remove_css_class("canvas-locked");
     }
-}
 
-/// The note moved to dir: pictures are read from there
-pub fn canvas_item_set_dir(it: &CanvasItemRef, dir: Option<&std::path::Path>) {
-    let mut i = it.borrow_mut();
-    if i.kind != BlockKind::Image || i.frame_widget().is_none() {
-        return;
+    /// The note moved to dir: pictures are read from there
+    pub fn set_dir(&self, dir: Option<&std::path::Path>) {
+        let mut i = self.borrow_mut();
+        if i.kind != BlockKind::Image || i.frame_widget().is_none() {
+            return;
+        }
+        i.dir = dir.map(std::path::Path::to_path_buf);
+        redraw_content(&i);
     }
-    i.dir = dir.map(std::path::Path::to_path_buf);
-    redraw_content(&i);
 }
 
 /// The page told the block changed (no borrow of it held meanwhile)
@@ -330,7 +344,7 @@ fn item_base_new(
     }
     frame.append(&overlay);
 
-    let it = canvas_item_attach(frame.upcast_ref(), it);
+    let it = CanvasItemRef::attach(frame.upcast_ref(), it);
     surface.put(&frame, 0.0, 0.0);
     it
 }
@@ -347,14 +361,16 @@ fn text_view(i: &CanvasItem) -> Option<gtk::TextView> {
     i.content_widget().and_downcast()
 }
 
-/// A text box with its lines centred (true), or left-aligned
-pub fn canvas_item_centered(i: &CanvasItem) -> bool {
-    text_view(i).is_some_and(|v| v.justification() == gtk::Justification::Center)
-}
+impl CanvasItem {
+    /// A text box with its lines centred (true), or left-aligned
+    pub fn is_centered(&self) -> bool {
+        text_view(self).is_some_and(|v| v.justification() == gtk::Justification::Center)
+    }
 
-pub fn canvas_item_set_centered(i: &CanvasItem, centered: bool) {
-    if let Some(view) = text_view(i) {
-        set_view_centered(&view, centered);
+    pub fn set_centered(&self, centered: bool) {
+        if let Some(view) = text_view(self) {
+            set_view_centered(&view, centered);
+        }
     }
 }
 
@@ -468,7 +484,7 @@ fn add_text(
     for r in &b.runs {
         canvas_text_apply_styles(&buffer, r.start, r.end, r.styles);
     }
-    let weak = Rc::downgrade(&it);
+    let weak = it.downgrade();
     watch_buffer(&weak, &buffer);
     view.connect_map(fit_height);
     for signal in ["apply-tag", "remove-tag"] {
@@ -493,7 +509,7 @@ fn add_text(
     });
     view.add_controller(click);
 
-    canvas_item_place(&it);
+    it.place();
     it
 }
 
@@ -511,7 +527,7 @@ fn draw_image(i: &CanvasItem, cr: &gtk::cairo::Context, width: i32, height: i32)
 
 /// The draw function of the item's own area
 fn set_draw(area: &gtk::DrawingArea, it: &CanvasItemRef, draw: fn(&CanvasItem, &gtk::cairo::Context, i32, i32)) {
-    let weak = Rc::downgrade(it);
+    let weak = it.downgrade();
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(i) = weak.upgrade().as_ref().and_then(|it| it.try_borrow().ok()) {
             draw(&i, cr, width, height);
@@ -544,7 +560,7 @@ fn add_image(
         i.aspect = i.w as f64 / i.h as f64;
     }
     set_draw(&area, &it, draw_image);
-    canvas_item_place(&it);
+    it.place();
     it
 }
 
@@ -601,7 +617,7 @@ fn make_line(it: &CanvasItemRef) {
         content,
         move |_| content.queue_draw()
     ));
-    let weak = Rc::downgrade(it);
+    let weak = it.downgrade();
     focus.connect_leave(glib::clone!(
         #[weak]
         content,
@@ -624,20 +640,22 @@ fn make_line(it: &CanvasItemRef) {
     );
 }
 
-/// hit (a widget picked on the page) is in the label being typed in
-pub fn canvas_item_in_label(i: &CanvasItem, hit: Option<&gtk::Widget>) -> bool {
-    let (Some(label), Some(hit)) = (i.label.as_ref(), hit) else {
-        return false;
-    };
-    label.has_focus() && (hit == label.upcast_ref::<gtk::Widget>() || hit.is_ancestor(label))
-}
+impl CanvasItem {
+    /// hit (a widget picked on the page) is in the label being typed in
+    pub fn in_label(&self, hit: Option<&gtk::Widget>) -> bool {
+        let (Some(label), Some(hit)) = (self.label.as_ref(), hit) else {
+            return false;
+        };
+        label.has_focus() && (hit == label.upcast_ref::<gtk::Widget>() || hit.is_ancestor(label))
+    }
 
-/// Label of a shape; None when it has none or it is empty
-pub fn canvas_item_label(i: &CanvasItem) -> Option<String> {
-    let buf = i.label.as_ref()?.buffer();
-    let (s, e) = buf.bounds();
-    let text = buf.text(&s, &e, false);
-    (!text.is_empty()).then(|| text.to_string())
+    /// Label of a shape; None when it has none or it is empty
+    pub fn label_text(&self) -> Option<String> {
+        let buf = self.label.as_ref()?.buffer();
+        let (s, e) = buf.bounds();
+        let text = buf.text(&s, &e, false);
+        (!text.is_empty()).then(|| text.to_string())
+    }
 }
 
 /// The label of a shape, centred over it (shown once it has text)
@@ -654,7 +672,7 @@ fn add_label(it: &CanvasItemRef, text: &str) {
     view.set_can_target(false);
     view.buffer().set_text(text);
     view.set_visible(!text.is_empty());
-    let weak = Rc::downgrade(it);
+    let weak = it.downgrade();
     view.buffer().connect_changed(move |_| trigger_notify(&weak));
     view.connect_map(fit_height);
     let focus = gtk::EventControllerFocus::new();
@@ -713,7 +731,7 @@ fn add_shape(
     } else if b.shape_type != ShapeKind::Freehand {
         add_label(&it, &b.text);
     }
-    canvas_item_place(&it);
+    it.place();
     it
 }
 
@@ -733,11 +751,11 @@ fn add_table(
         col_widths: b.col_widths.clone(),
         ..CanvasBlock::default()
     };
-    let weak = Rc::downgrade(&it);
+    let weak = it.downgrade();
     let on_change: Rc<dyn Fn()> = Rc::new(move || {
         if let Some(it) = weak.upgrade() {
             if let Ok(mut i) = it.try_borrow_mut() {
-                canvas_item_place_of(&mut i);
+                i.place();
             }
         }
         trigger_notify(&weak);
@@ -753,7 +771,7 @@ fn add_table(
     i.y = b.y;
     i.w = b.w.max(80);
     i.h = b.h.max(40);
-    canvas_item_place_of(&mut i);
+    i.place();
     drop(i);
     it
 }
@@ -781,7 +799,7 @@ pub fn canvas_item_new(
         i.end_id = b.end_id;
         i.group = b.group;
     }
-    canvas_item_set_locked(&it, b.locked);
+    it.set_locked(b.locked);
     Some(it)
 }
 
@@ -796,7 +814,7 @@ fn item_to_block<'a>(doc: &'a mut CanvasDoc, i: &CanvasItem) -> &'a mut CanvasBl
         return b;
     }
     if i.kind == BlockKind::Shape {
-        let label = canvas_item_label(i);
+        let label = i.label_text();
         let b = doc.add_shape(i.x, i.y, i.w, i.h, i.shape_type);
         b.stroke_color = i.stroke_color.clone();
         b.fill_style = i.fill_style;
@@ -868,7 +886,7 @@ pub fn canvas_items(surface: &gtk::Widget) -> Vec<CanvasItemRef> {
     let mut c = surface.first_child();
     while let Some(w) = c {
         if let Some(it) = rust_data::<_, RefCell<CanvasItem>>(&w, ITEM_DATA) {
-            out.push(it);
+            out.push(CanvasItemRef::from_rc(it));
         }
         c = w.next_sibling();
     }

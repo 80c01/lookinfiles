@@ -406,7 +406,7 @@ vim_engine_ops:vim_engine_visual workspace:workspace_minimap
 
 # private module: the modules of its feature that may use it
 PRIVATE = {
-    "canvas_page_private": "canvas_bind,canvas_clip,canvas_drag,canvas_draw,canvas_format_bar,canvas_item,"
+    "canvas_page_private": "canvas_bind,canvas_clip,canvas_drag,canvas_draw,canvas_export,canvas_format_bar,canvas_item,"
                            "canvas_keys,canvas_line,canvas_menu,canvas_page,canvas_preview,canvas_props,"
                            "canvas_rotate,canvas_toolbar,canvas_view",
     "editor_modes_private": "editor_block_cursor,editor_emacs,editor_emacs_base,editor_emacs_commands,editor_emacs_edit,editor_emacs_history,editor_emacs_isearch,editor_emacs_kill,editor_emacs_macro,editor_emacs_move,editor_emacs_rect,editor_emacs_replace,editor_emacs_shell,editor_expand,editor_fold,editor_latex,editor_modes,"

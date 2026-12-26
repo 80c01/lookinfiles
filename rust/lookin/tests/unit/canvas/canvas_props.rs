@@ -52,7 +52,7 @@ fn cbs(tag: isize) -> CanvasPropsCallbacks {
             log(format!("style {} {} {} {} {tag};", st.stroke_color, st.fill as i32, st.stroke_width, st.rough as i32))
         }),
         on_align: Box::new(move |op| log(format!("align {} {tag};", op as i32))),
-        on_order: Box::new(move |w| log(format!("order {w} {tag};"))),
+        on_order: Box::new(move |w| log(format!("order {w:?} {tag};"))),
         on_lock: Box::new(move || log(format!("lock {tag};"))),
         on_group: Box::new(move |group| log(format!("group {} {tag};", group as i32))),
         on_crop: Box::new(move || log(format!("crop {tag};"))),
@@ -256,7 +256,7 @@ fn selection() {
         calls(),
         concat!(
             "align 0 3;align 1 3;align 2 3;align 3 3;align 4 3;align 5 3;align 6 3;align 7 3;",
-            "order 2 3;order 1 3;order -1 3;order -2 3;lock 3;group 1 3;group 0 3;crop 3;"
+            "order ToFront 3;order Up 3;order Down 3;order ToBack 3;lock 3;group 1 3;group 0 3;crop 3;"
         )
     );
 

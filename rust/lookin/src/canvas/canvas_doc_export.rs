@@ -88,34 +88,34 @@ fn dirname(p: &Path) -> PathBuf {
     }
 }
 
-/// A free file name for an export of the note at dir: "<title>.<ext>",
-/// else "<title> (2).<ext>"..., in out_dir or else next to the note
-pub fn canvas_doc_export_path(dir: &Path, out_dir: Option<&Path>, ext: &str) -> PathBuf {
-    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let base = name.strip_suffix(CANVAS_EXT).unwrap_or(&name);
-    let parent = out_dir.map_or_else(|| dirname(dir), Path::to_path_buf);
-    let mut n = 1;
-    loop {
-        let name = if n == 1 { format!("{base}.{ext}") } else { format!("{base} ({n}).{ext}") };
-        let path = parent.join(name);
-        if !path.exists() {
-            return path;
-        }
-        n += 1;
-    }
-}
-
-/// Writes the Markdown of the note at dir next to it; its path
-pub fn canvas_doc_export_markdown(dir: &Path) -> Result<PathBuf, Error> {
-    let doc = CanvasDoc::load(dir)?;
-    let base = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let path = canvas_doc_export_path(dir, None, "md");
-    let md = doc.to_markdown(&format!("{base}/"));
-    gtk4::glib::file_set_contents(&path, md.as_bytes())?;
-    Ok(path)
-}
-
 impl CanvasDoc {
+    /// A free file name for an export of the note at dir: "<title>.<ext>",
+    /// else "<title> (2).<ext>"..., in out_dir or else next to the note
+    pub fn export_path(dir: &Path, out_dir: Option<&Path>, ext: &str) -> PathBuf {
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let base = name.strip_suffix(CANVAS_EXT).unwrap_or(&name);
+        let parent = out_dir.map_or_else(|| dirname(dir), Path::to_path_buf);
+        let mut n = 1;
+        loop {
+            let name = if n == 1 { format!("{base}.{ext}") } else { format!("{base} ({n}).{ext}") };
+            let path = parent.join(name);
+            if !path.exists() {
+                return path;
+            }
+            n += 1;
+        }
+    }
+
+    /// Writes the Markdown of the note at dir next to it; its path
+    pub fn export_markdown(dir: &Path) -> Result<PathBuf, Error> {
+        let doc = CanvasDoc::load(dir)?;
+        let base = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let path = CanvasDoc::export_path(dir, None, "md");
+        let md = doc.to_markdown(&format!("{base}/"));
+        gtk4::glib::file_set_contents(&path, md.as_bytes())?;
+        Ok(path)
+    }
+
     /// The Markdown of the page in reading order; media links start with
     /// media_prefix
     pub fn to_markdown(&self, media_prefix: &str) -> String {

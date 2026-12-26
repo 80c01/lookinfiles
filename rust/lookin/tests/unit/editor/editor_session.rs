@@ -28,7 +28,7 @@ use crate::support::vte_terminal::{is_terminal, terminal_new};
 use crate::support::{iterate, set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Label, Notebook, Orientation, Paned, TextView, Widget, Window};
-use lookin::canvas::canvas_page::{canvas_page_new, canvas_page_of, canvas_page_set_on};
+use lookin::canvas::canvas_page_private::CanvasPage;
 use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, Tab};
@@ -143,9 +143,9 @@ fn file_of(name: &str) -> String {
 /// its folder set)
 fn canvas_page(dir: &str) -> Label {
     let page = Label::new(Some(dir));
-    let p = canvas_page_new(app_new());
+    let p = CanvasPage::new(app_new());
     *p.dir.borrow_mut() = Some(PathBuf::from(dir));
-    canvas_page_set_on(&page, p);
+    CanvasPage::set_on(&page, p);
     page
 }
 
@@ -650,7 +650,7 @@ fn restore_preview() {
     // The Canvas page is the real one, titled from its folder (the editor
     // panel hidden: editor_add_page_like_file() puts it in the preview)
     let canvas_at = if cfg!(have_webkit) { 4 } else { 2 };
-    let cp = canvas_page_of(&notebook(app).nth_page(Some(canvas_at)).unwrap());
+    let cp = CanvasPage::of(&notebook(app).nth_page(Some(canvas_at)).unwrap());
     assert!(cp.is_some());
     assert_eq!(cp.unwrap().ui().title.text(), "g");
     assert_eq!(

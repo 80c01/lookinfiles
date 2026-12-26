@@ -70,7 +70,6 @@ pub enum ShapeFill {
 
 #[path = "canvas_doc_export.rs"]
 mod export;
-pub use export::{canvas_doc_export_markdown, canvas_doc_export_path};
 
 const DEFAULT_TEXT_WIDTH: i32 = 300;
 const STARTER_X: i32 = 40;
@@ -902,17 +901,17 @@ impl CanvasDoc {
         }
         removed
     }
-}
 
-/// Makes a note at dir, its title (if any) as a heading
-pub fn canvas_doc_create(dir: &Path, title: Option<&str>) -> Result<(), Error> {
-    let mut doc = CanvasDoc::new();
-    if let Some(title) = title.filter(|t| !t.is_empty()) {
-        let b = doc.add_text(STARTER_X, STARTER_Y, STARTER_WIDTH, title);
-        let n = char_len(&b.text);
-        b.add_run(0, n, CanvasStyles::HEADING);
+    /// Makes a note at dir, its title (if any) as a heading
+    pub fn create(dir: &Path, title: Option<&str>) -> Result<(), Error> {
+        let mut doc = CanvasDoc::new();
+        if let Some(title) = title.filter(|t| !t.is_empty()) {
+            let b = doc.add_text(STARTER_X, STARTER_Y, STARTER_WIDTH, title);
+            let n = char_len(&b.text);
+            b.add_run(0, n, CanvasStyles::HEADING);
+        }
+        doc.save(dir)
     }
-    doc.save(dir)
 }
 
 /// Names in a directory (none if it does not open)
@@ -920,37 +919,41 @@ fn dir_names(dir: &Path) -> Vec<std::ffi::OsString> {
     std::fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name()).collect()).unwrap_or_default()
 }
 
-/// Removes the note at dir: its media, its page, then the directory if
-/// empty; true when it is gone
-pub fn canvas_doc_delete(dir: &Path) -> bool {
-    let media = dir.join(CANVAS_MEDIA_DIR);
-    for name in dir_names(&media) {
-        let full = media.join(name);
-        if full.is_file() {
-            let _ = std::fs::remove_file(&full);
+impl CanvasDoc {
+    /// Removes the note at dir: its media, its page, then the directory if
+    /// empty; true when it is gone
+    pub fn delete(dir: &Path) -> bool {
+        let media = dir.join(CANVAS_MEDIA_DIR);
+        for name in dir_names(&media) {
+            let full = media.join(name);
+            if full.is_file() {
+                let _ = std::fs::remove_file(&full);
+            }
         }
+        let _ = std::fs::remove_dir(&media);
+        let _ = std::fs::remove_file(dir.join(CANVAS_PAGE_FILE));
+        let _ = std::fs::remove_dir(dir);
+        !dir.exists()
     }
-    let _ = std::fs::remove_dir(&media);
-    let _ = std::fs::remove_file(dir.join(CANVAS_PAGE_FILE));
-    let _ = std::fs::remove_dir(dir);
-    !dir.exists()
 }
 
 // ---- Media ----
 
-/// A new media path relative to the note at dir ("media/0008.png"), after
-/// the highest number there; ext with or without its dot, "png" when empty
-pub fn canvas_doc_new_media_path(dir: &Path, ext: &str) -> String {
-    let mut max: u64 = 0;
-    for name in dir_names(&dir.join(CANVAS_MEDIA_DIR)) {
-        let (n, read) = glib::ascii_strtoull(name.to_string_lossy().as_bytes(), 10);
-        if read != 0 && n > max {
-            max = n;
+impl CanvasDoc {
+    /// A new media path relative to the note at dir ("media/0008.png"), after
+    /// the highest number there; ext with or without its dot, "png" when empty
+    pub fn new_media_path(dir: &Path, ext: &str) -> String {
+        let mut max: u64 = 0;
+        for name in dir_names(&dir.join(CANVAS_MEDIA_DIR)) {
+            let (n, read) = glib::ascii_strtoull(name.to_string_lossy().as_bytes(), 10);
+            if read != 0 && n > max {
+                max = n;
+            }
         }
+        let e = if ext.is_empty() { "png" } else { ext };
+        let e = e.strip_prefix('.').unwrap_or(e);
+        format!("media/{:04}.{e}", max.wrapping_add(1))
     }
-    let e = if ext.is_empty() { "png" } else { ext };
-    let e = e.strip_prefix('.').unwrap_or(e);
-    format!("media/{:04}.{e}", max.wrapping_add(1))
 }
 
 #[cfg(test)]

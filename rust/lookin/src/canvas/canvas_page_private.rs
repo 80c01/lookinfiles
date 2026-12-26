@@ -62,8 +62,44 @@ pub use crate::canvas::canvas_table_bar::CanvasTableBarAction;
 pub type CanvasItemNotify = Option<Rc<dyn Fn()>>;
 
 /// A block of the page, shared by its frame (which owns it: see
-/// canvas_item_attach()) and the code at work on it
-pub type CanvasItemRef = Rc<RefCell<CanvasItem>>;
+/// CanvasItemRef::attach()) and the code at work on it
+#[derive(Clone)]
+pub struct CanvasItemRef(Rc<RefCell<CanvasItem>>);
+
+impl CanvasItemRef {
+    pub fn new(item: CanvasItem) -> CanvasItemRef {
+        CanvasItemRef(Rc::new(RefCell::new(item)))
+    }
+
+    pub fn from_rc(item: Rc<RefCell<CanvasItem>>) -> CanvasItemRef {
+        CanvasItemRef(item)
+    }
+
+    /// The reference its frame keeps
+    pub fn as_rc(&self) -> &Rc<RefCell<CanvasItem>> {
+        &self.0
+    }
+
+    /// For a handler of the block: no cycle
+    pub fn downgrade(&self) -> Weak<RefCell<CanvasItem>> {
+        Rc::downgrade(&self.0)
+    }
+}
+
+impl std::ops::Deref for CanvasItemRef {
+    type Target = RefCell<CanvasItem>;
+
+    fn deref(&self) -> &RefCell<CanvasItem> {
+        &self.0
+    }
+}
+
+/// The same block, not blocks alike
+impl PartialEq for CanvasItemRef {
+    fn eq(&self, other: &CanvasItemRef) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 /// A block on the page (canvas_item.rs): owned by its frame, dropped with it
 pub struct CanvasItem {

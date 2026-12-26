@@ -15,11 +15,7 @@ use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_geometry::canvas_rotate_point;
-use lookin::canvas::canvas_item::{canvas_item_place, canvas_item_select, canvas_item_set_locked};
-use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::canvas::canvas_rotate::*;
-use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_rotate",
@@ -59,11 +55,11 @@ fn handle_at(t: &PageTest) -> (f32, f32) {
 
 /// The shape whose handle is at (x, y) is it
 fn grabs(p: &CanvasPage, x: f64, y: f64, it: &CanvasItemRef) -> bool {
-    canvas_rotate_handle_at(p, x, y).is_some_and(|h| Rc::ptr_eq(&h, it))
+    p.rotate_handle_at(x, y).as_ref() == Some(it)
 }
 
 fn drag(it: &CanvasItemRef, x: f64, y: f64, snap: bool) {
-    canvas_rotate_drag(&mut it.borrow_mut(), x, y, snap);
+    it.borrow_mut().turn_to(x, y, snap);
 }
 
 fn angle(it: &CanvasItemRef) -> f64 {
@@ -97,8 +93,8 @@ fn handle_case() {
     let p = &*t.page;
     let rect = item(&t, 0);
     // The rectangle selected alone: the handle above its middle
-    canvas_item_select(&rect);
-    canvas_rotate_update(p);
+    rect.select();
+    p.update_rotate_handle();
     let h = handle(&t).expect("a handle");
     assert_eq!(p.surface().last_child(), Some(h.clone()));
     assert_eq!(h.tooltip_text().as_deref(), Some("Drag to Rotate (Shift: 15° Steps)"));
@@ -112,8 +108,8 @@ fn handle_case() {
     // Grabbed within 9 of its centre
     assert!(grabs(p, 140.0, 82.0, &rect));
     assert!(grabs(p, 140.0 + 9.0, 82.0, &rect));
-    assert!(canvas_rotate_handle_at(p, 140.0 + 9.5, 82.0).is_none());
-    assert!(canvas_rotate_handle_at(p, 140.0, 82.0 + 9.5).is_none());
+    assert!(p.rotate_handle_at(140.0 + 9.5, 82.0).is_none());
+    assert!(p.rotate_handle_at(140.0, 82.0 + 9.5).is_none());
     // Turned: the handle turns around the centre (140, 130)
     drag(&rect, 200.0, 130.0, false); // right of the centre: 90 degrees
     assert!(close(angle(&rect), 90.0, 1e-6));
@@ -133,19 +129,19 @@ fn handle_case() {
         r.angle = 0.0;
         r.x = 20;
     }
-    canvas_item_place(&rect);
+    rect.place();
     page_test_run(80);
     let (x, _) = handle_at(&t);
     assert!(close(x as f64, 60.0 - 5.0, 1e-3));
     // A block added above: the handle stays on top
-    canvas_page_new_shape(p, 600, 400, 30, 30, ShapeKind::Rect);
-    canvas_item_select(&rect);
-    canvas_rotate_update(p);
+    p.new_shape(600, 400, 30, 30, ShapeKind::Rect);
+    rect.select();
+    p.update_rotate_handle();
     assert_eq!(p.surface().last_child(), handle(&t));
     // Hidden
-    canvas_rotate_hide(p);
+    p.hide_rotate_handle();
     assert!(handle(&t).is_none());
-    assert!(canvas_rotate_handle_at(p, 60.0, 82.0).is_none());
+    assert!(p.rotate_handle_at(60.0, 82.0).is_none());
     page_test_close(t);
 }
 
@@ -156,53 +152,53 @@ fn not_shown() {
     let t = open_page();
     let p = &*t.page;
     // A text box, a line, a locked shape: no handle
-    canvas_item_select(&item(&t, 1));
-    canvas_rotate_update(p);
+    item(&t, 1).select();
+    p.update_rotate_handle();
     assert!(handle(&t).is_none());
-    canvas_item_select(&item(&t, 2));
-    canvas_rotate_update(p);
+    item(&t, 2).select();
+    p.update_rotate_handle();
     assert!(handle(&t).is_none());
-    canvas_item_select(&item(&t, 3));
-    canvas_rotate_update(p);
+    item(&t, 3).select();
+    p.update_rotate_handle();
     assert!(handle(&t).is_none());
     // Two blocks selected: none
-    canvas_item_select(&item(&t, 0));
-    canvas_rotate_update(p);
+    item(&t, 0).select();
+    p.update_rotate_handle();
     assert!(handle(&t).is_some());
-    canvas_page_select_toggle(p, Some(&item(&t, 4)));
-    canvas_rotate_update(p);
+    p.select_toggle(Some(&item(&t, 4)));
+    p.update_rotate_handle();
     assert!(handle(&t).is_none());
     // Selected in the set with itself only: shown
-    canvas_page_select_alone(p, Some(&item(&t, 4)));
-    canvas_page_selection_clear(p);
-    canvas_item_select(&item(&t, 4));
-    canvas_page_select_toggle(p, Some(&item(&t, 0)));
-    canvas_page_select_toggle(p, Some(&item(&t, 0)));
-    canvas_rotate_update(p);
+    p.select_alone(Some(&item(&t, 4)));
+    p.selection_clear();
+    item(&t, 4).select();
+    p.select_toggle(Some(&item(&t, 0)));
+    p.select_toggle(Some(&item(&t, 0)));
+    p.update_rotate_handle();
     assert!(handle(&t).is_some());
     // Another tool, a closed page, no note: none
-    canvas_page_set_tool(p, CanvasTool::Ellipse);
-    canvas_rotate_update(p);
+    p.set_tool(CanvasTool::Ellipse);
+    p.update_rotate_handle();
     assert!(handle(&t).is_none());
-    canvas_page_set_tool(p, CanvasTool::Select);
-    canvas_item_select(&item(&t, 4));
-    canvas_rotate_update(p);
+    p.set_tool(CanvasTool::Select);
+    item(&t, 4).select();
+    p.update_rotate_handle();
     assert!(handle(&t).is_some());
     p.closed.set(true);
-    canvas_rotate_update(p);
+    p.update_rotate_handle();
     assert!(handle(&t).is_none());
     p.closed.set(false);
     let dir = p.dir.borrow_mut().take();
-    canvas_rotate_update(p);
+    p.update_rotate_handle();
     assert!(handle(&t).is_none());
     *p.dir.borrow_mut() = dir;
     // Shown, then the shape locked: gone on the next frames
-    canvas_rotate_update(p);
+    p.update_rotate_handle();
     assert!(handle(&t).is_some());
-    canvas_item_set_locked(&item(&t, 4), true);
+    item(&t, 4).set_locked(true);
     page_test_run(120);
     assert!(handle(&t).is_none());
-    assert!(canvas_rotate_handle_at(p, 320.0, 82.0).is_none());
+    assert!(p.rotate_handle_at(320.0, 82.0).is_none());
     // Not turned: a text box keeps its angle
     let text = item(&t, 1);
     drag(&text, 0.0, 0.0, false);
@@ -234,18 +230,18 @@ fn more() {
     let rect = item(&t, 0);
     let dia = item(&t, 4);
     // The current block, but another one alone in the selection: none
-    canvas_item_select(&rect);
+    rect.select();
     {
         let dia_frame = dia.borrow().frame_widget().unwrap();
         let mut sel = p.selection.borrow_mut();
         sel.clear();
         sel.push(dia_frame);
     }
-    canvas_rotate_update(p);
+    p.update_rotate_handle();
     assert!(handle(&t).is_none());
     p.selection.borrow_mut().clear();
     // Turned by a drag: placed at once
-    canvas_rotate_update(p);
+    p.update_rotate_handle();
     assert!(handle(&t).is_some());
     drag(&rect, 200.0, 130.0, false);
     let frame = rect.borrow().frame_widget().unwrap();
@@ -254,21 +250,21 @@ fn more() {
     // Locked: not grabbed any more, even before the next frame
     let (x, y) = handle_centre(&rect);
     assert!(grabs(p, x, y, &rect));
-    canvas_item_set_locked(&rect, true);
-    assert!(canvas_rotate_handle_at(p, x, y).is_none());
-    canvas_item_set_locked(&rect, false);
+    rect.set_locked(true);
+    assert!(p.rotate_handle_at(x, y).is_none());
+    rect.set_locked(false);
     // Taken off the surface: not grabbed
-    canvas_rotate_update(p);
+    p.update_rotate_handle();
     let h = handle(&t).expect("a handle");
     p.surface().remove(&h);
-    assert!(canvas_rotate_handle_at(p, x, y).is_none());
+    assert!(p.rotate_handle_at(x, y).is_none());
     drop(h);
     // Shown, then another shape becomes the current one (the page not
     // told): the handle moves to it on the next frames, and grabs it
-    canvas_rotate_update(p);
+    p.update_rotate_handle();
     assert!(handle(&t).is_some());
     untold(&t, || {
-        canvas_item_select(&dia);
+        dia.select();
         page_test_run(150);
     });
     assert!(handle(&t).is_some());
@@ -282,8 +278,8 @@ fn new_free() {
         return;
     }
     // A page without widgets; a handle made and dropped
-    let page = canvas_page_new(crate::support::app::app_new());
-    let r = canvas_rotate_new();
+    let page = CanvasPage::new(crate::support::app::app_new());
+    let r = CanvasRotateState::default();
     assert!(r.handle.has_css_class("canvas-rotate"));
     assert!(r.target.upgrade().is_none());
     drop(r);

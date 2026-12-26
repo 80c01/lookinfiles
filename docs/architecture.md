@@ -880,7 +880,7 @@ Layers, from bottom to top
   written as XML (each block with a page-unique `id`; line and arrow ends
   bound to blocks by `start` / `end`; a shape's text in `label`; `locked`;
   a turned shape's `angle` in degrees), new picture names, unused pictures pruned, Markdown export
-  (`canvas_doc_export_markdown()`: a `.md` note next to it, pictures linked
+  (`CanvasDoc::export_markdown()`: a `.md` note next to it, pictures linked
   inside the Canvas).
 - `canvas_history` — undo / redo of a Canvas note: page states (`page.xml`
   content) recorded before each change, with a step limit.

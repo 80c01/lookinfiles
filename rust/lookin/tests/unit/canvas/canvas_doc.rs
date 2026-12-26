@@ -45,11 +45,11 @@ fn save(doc: &Doc, dir: &Path) -> bool {
 }
 
 fn create(dir: &Path, title: Option<&str>) -> bool {
-    canvas_doc_create(dir, title).is_ok()
+    CanvasDoc::create(dir, title).is_ok()
 }
 
 fn delete(dir: &Path) -> bool {
-    canvas_doc_delete(dir)
+    CanvasDoc::delete(dir)
 }
 
 fn run_at(b: &CanvasBlock, i: usize) -> CanvasRun {
@@ -230,7 +230,7 @@ fn write_file(dir: &Path, name: &str) {
 }
 
 fn media_path(dir: &Path, ext: Option<&str>) -> Option<String> {
-    Some(canvas_doc_new_media_path(dir, ext.unwrap_or("")))
+    Some(CanvasDoc::new_media_path(dir, ext.unwrap_or("")))
 }
 
 fn media_dir() -> &'static str {
@@ -301,11 +301,11 @@ fn create_delete() {
 }
 
 fn export_path(dir: &Path, out: Option<&str>, ext: &str) -> String {
-    canvas_doc_export_path(dir, out.map(Path::new), ext).to_str().unwrap().to_string()
+    CanvasDoc::export_path(dir, out.map(Path::new), ext).to_str().unwrap().to_string()
 }
 
 fn export_md(dir: &Path) -> PathBuf {
-    canvas_doc_export_markdown(dir).unwrap()
+    CanvasDoc::export_markdown(dir).unwrap()
 }
 
 fn export_markdown() {

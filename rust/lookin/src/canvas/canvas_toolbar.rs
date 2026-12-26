@@ -87,27 +87,29 @@ fn gettext(msgid: &str) -> String {
     tr(msgid)
 }
 
-/// Tool of a key typed on the page (no modifier), if any
-pub fn canvas_tool_for_key(keyval: Key) -> Option<CanvasTool> {
-    let lower = keyval.to_lower();
-    TOOLS.iter().find(|t| t.3 == lower).map(|t| t.0)
-}
+impl CanvasTool {
+    /// Tool of a key typed on the page (no modifier), if any
+    pub fn for_key(keyval: Key) -> Option<CanvasTool> {
+        let lower = keyval.to_lower();
+        TOOLS.iter().find(|t| t.3 == lower).map(|t| t.0)
+    }
 
-/// The tool draws a shape (shape tools and the pencil)
-pub fn canvas_tool_draws(tool: CanvasTool) -> bool {
-    use CanvasTool::*;
-    matches!(tool, Rect | Diamond | Ellipse | Arrow | Line | Pencil)
-}
+    /// The tool draws a shape (shape tools and the pencil)
+    pub fn draws(self) -> bool {
+        use CanvasTool::*;
+        matches!(self, Rect | Diamond | Ellipse | Arrow | Line | Pencil)
+    }
 
-/// Shape type drawn by a shape tool or the pencil
-pub fn canvas_tool_shape(tool: CanvasTool) -> ShapeKind {
-    match tool {
-        CanvasTool::Diamond => ShapeKind::Diamond,
-        CanvasTool::Ellipse => ShapeKind::Ellipse,
-        CanvasTool::Arrow => ShapeKind::Arrow,
-        CanvasTool::Line => ShapeKind::Line,
-        CanvasTool::Pencil => ShapeKind::Freehand,
-        _ => ShapeKind::Rect,
+    /// Shape type drawn by a shape tool or the pencil
+    pub fn shape(self) -> ShapeKind {
+        match self {
+            CanvasTool::Diamond => ShapeKind::Diamond,
+            CanvasTool::Ellipse => ShapeKind::Ellipse,
+            CanvasTool::Arrow => ShapeKind::Arrow,
+            CanvasTool::Line => ShapeKind::Line,
+            CanvasTool::Pencil => ShapeKind::Freehand,
+            _ => ShapeKind::Rect,
+        }
     }
 }
 

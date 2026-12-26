@@ -17,12 +17,9 @@ use gtk4::gdk::prelude::*;
 use gtk4::gdk::{Clipboard, ContentProvider, Texture};
 use gtk4::glib::{Bytes, GString, MainContext, Priority, Type};
 use gtk4::prelude::WidgetExt;
-use lookin::canvas::canvas_clip::*;
 use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_item::canvas_item_select;
-use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::CanvasPage;
 
 pub const SUITE: Suite = Suite {
@@ -105,20 +102,20 @@ fn copy() {
     let p: &CanvasPage = &t.page;
     let clip = &clipboard(&t);
     clip.set_content(None::<&ContentProvider>).unwrap();
-    canvas_page_selection_clear(p);
-    canvas_page_deselect(p);
+    p.selection_clear();
+    p.deselect();
     // Nothing selected: nothing copied
-    assert!(!canvas_clip_copy(p, false));
-    assert!(!canvas_clip_can_paste(p));
+    assert!(!p.copy(false));
+    assert!(!p.can_paste());
     let items = page_test_items(&t);
     assert_eq!(items.len(), 3);
-    canvas_item_select(&items[2]);
-    canvas_page_select_toggle(p, Some(&items[0]));
-    assert!(canvas_clip_copy(p, false));
+    items[2].select();
+    p.select_toggle(Some(&items[0]));
+    assert!(p.copy(false));
     let f = clip.formats();
     assert!(f.contain_mime_type(CLIP_MIME));
     assert!(f.contains_type(Type::STRING));
-    assert!(canvas_clip_can_paste(p));
+    assert!(p.can_paste());
     // The note on the first line, then the blocks in page order
     let data = clip_blocks(clip);
     let head = format!("{}\n", dir_str(&t));
@@ -133,19 +130,19 @@ fn copy() {
     assert!(text.contains("Hello"));
     assert_eq!(n_blocks(&t), 3);
     // Cut: copied, then removed
-    canvas_item_select(&items[1]);
-    assert!(canvas_clip_copy(p, true));
+    items[1].select();
+    assert!(p.copy(true));
     assert_eq!(n_blocks(&t), 2);
     let data = clip_blocks(clip);
     assert!(data.contains("ellipse"));
     // No note open: nothing
     let dir = p.dir.take();
-    canvas_page_select_all(p);
-    assert!(!canvas_clip_copy(p, true));
-    assert!(!canvas_clip_can_paste(p));
-    assert!(!canvas_clip_paste(p));
-    assert!(!canvas_clip_paste_at(p, 1, 1));
-    canvas_clip_duplicate(p);
+    p.select_all();
+    assert!(!p.copy(true));
+    assert!(!p.can_paste());
+    assert!(!p.paste());
+    assert!(!p.paste_at(1, 1));
+    p.duplicate_selected();
     *p.dir.borrow_mut() = dir.clone();
     assert_eq!(n_blocks(&t), 2);
     page_test_close(t);
@@ -158,9 +155,9 @@ fn duplicate() {
     let t = open_page();
     let p: &CanvasPage = &t.page;
     let items = page_test_items(&t);
-    canvas_item_select(&items[0]);
-    canvas_page_select_toggle(p, Some(&items[1]));
-    canvas_clip_duplicate(p);
+    items[0].select();
+    p.select_toggle(Some(&items[1]));
+    p.duplicate_selected();
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 5);
     assert_eq!(block(&doc, 3).x, 116);
@@ -168,15 +165,15 @@ fn duplicate() {
     assert_eq!(block(&doc, 4).x, 316);
     assert_eq!(block(&doc, 4).y, 216);
     // The copies are selected
-    let sel = canvas_page_selected(p);
+    let sel = p.selected();
     assert_eq!(sel.len(), 2);
     let items = page_test_items(&t);
-    assert!(canvas_page_is_selected(p, Some(&items[3])));
-    assert!(canvas_page_is_selected(p, Some(&items[4])));
+    assert!(p.is_selected(Some(&items[3])));
+    assert!(p.is_selected(Some(&items[4])));
     // Nothing selected: nothing
-    canvas_page_selection_clear(p);
-    canvas_page_deselect(p);
-    canvas_clip_duplicate(p);
+    p.selection_clear();
+    p.deselect();
+    p.duplicate_selected();
     assert_eq!(n_blocks(&t), 5);
     page_test_close(t);
 }
@@ -193,12 +190,12 @@ fn paste() {
     let t = open_page();
     let p: &CanvasPage = &t.page;
     let items = page_test_items(&t);
-    canvas_item_select(&items[0]);
-    canvas_page_select_toggle(p, Some(&items[1]));
-    assert!(canvas_clip_copy(p, false));
+    items[0].select();
+    p.select_toggle(Some(&items[1]));
+    assert!(p.copy(false));
     // Away from the pointer: a little lower right of where they were
     p.pointer_in.set(false);
-    assert!(canvas_clip_paste(p));
+    assert!(p.paste());
     assert_eq!(n_blocks(&t), 3); // read later
     page_test_run(200);
     let doc = page_test_doc(&t);
@@ -209,7 +206,7 @@ fn paste() {
     p.pointer_in.set(true);
     p.pointer_x.set(500.7);
     p.pointer_y.set(40.2);
-    assert!(canvas_clip_paste(p));
+    assert!(p.paste());
     page_test_run(200);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 7);
@@ -218,7 +215,7 @@ fn paste() {
     assert_eq!(block(&doc, 6).x, 700);
     assert_eq!(block(&doc, 6).y, 120);
     // At a place (the context menu), kept on the page
-    assert!(canvas_clip_paste_at(p, -150, 10));
+    assert!(p.paste_at(-150, 10));
     page_test_run(200);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 9);
@@ -227,13 +224,13 @@ fn paste() {
     assert_eq!(block(&doc, 8).x, 50);
     assert_eq!(block(&doc, 8).y, 90);
     // Another note opened while they are read: dropped
-    assert!(canvas_clip_paste_at(p, 10, 10));
+    assert!(p.paste_at(10, 10));
     let dir = p.dir().unwrap();
-    canvas_page_load(p, &dir, Some("Note"));
+    p.load(&dir, Some("Note"));
     page_test_run(200);
     assert_eq!(n_blocks(&t), 9);
     // The page closed meanwhile: dropped too
-    assert!(canvas_clip_paste(p));
+    assert!(p.paste());
     p.closed.set(true);
     page_test_run(200);
     p.closed.set(false);
@@ -241,15 +238,15 @@ fn paste() {
     // Blocks of no note (no first line): nothing
     let clip = &clipboard(&t);
     set_blocks(clip, b"<canvas/>");
-    assert!(canvas_clip_can_paste(p));
-    assert!(canvas_clip_paste(p));
+    assert!(p.can_paste());
+    assert!(p.paste());
     page_test_run(200);
     assert_eq!(n_blocks(&t), 9);
     // Nothing in the clipboard
     clip.set_content(None::<&ContentProvider>).unwrap();
-    assert!(!canvas_clip_paste(p));
-    assert!(!canvas_clip_paste_at(p, 0, 0));
-    assert!(!canvas_clip_paste_picture(p, 0, 0));
+    assert!(!p.paste());
+    assert!(!p.paste_at(0, 0));
+    assert!(!p.paste_picture(0, 0));
     page_test_close(t);
 }
 
@@ -269,7 +266,7 @@ fn other_note() {
     let xml = doc.to_xml();
     let data = format!("{}\n{}", other.to_str().unwrap(), xml);
     set_blocks(&clipboard(&t), data.as_bytes());
-    assert!(canvas_clip_paste_at(p, 200, 300));
+    assert!(p.paste_at(200, 300));
     page_test_run(200);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 5);
@@ -299,9 +296,9 @@ fn picture_text() {
     // A picture: a new picture block at the place, its file in media/
     let tex = &green_texture();
     clip.set_texture(tex);
-    assert!(canvas_clip_can_paste(p));
-    assert!(!canvas_clip_paste(p));
-    assert!(canvas_clip_paste_picture(p, 70, 80));
+    assert!(p.can_paste());
+    assert!(!p.paste());
+    assert!(p.paste_picture(70, 80));
     page_test_run(300);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 4);
@@ -313,23 +310,23 @@ fn picture_text() {
     assert_eq!(img.h, 40);
     assert!(t.dir.join(img.src.as_str()).is_file());
     // paste_at: the picture too
-    assert!(canvas_clip_paste_at(p, 5, 6));
+    assert!(p.paste_at(5, 6));
     page_test_run(300);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 5);
     assert_eq!(block(&doc, 4).kind, BlockKind::Image);
     assert_eq!(block(&doc, 4).x, 5);
     // Another note opened meanwhile: dropped
-    assert!(canvas_clip_paste_picture(p, 5, 6));
+    assert!(p.paste_picture(5, 6));
     let dir = p.dir().unwrap();
-    canvas_page_load(p, &dir, Some("Note"));
+    p.load(&dir, Some("Note"));
     page_test_run(300);
     assert_eq!(n_blocks(&t), 5);
     // Text: a new text box at the place
     clip.set_text("pasted é text");
-    assert!(canvas_clip_can_paste(p));
-    assert!(!canvas_clip_paste_picture(p, 0, 0));
-    assert!(canvas_clip_paste_at(p, 90, 110));
+    assert!(p.can_paste());
+    assert!(!p.paste_picture(0, 0));
+    assert!(p.paste_at(90, 110));
     page_test_run(300);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 6);
@@ -339,13 +336,13 @@ fn picture_text() {
     assert_eq!(b.y, 110);
     assert_eq!(b.text, "pasted é text");
     // Text read while another note is opened: dropped
-    assert!(canvas_clip_paste_at(p, 90, 110));
-    canvas_page_load(p, &dir, Some("Note"));
+    assert!(p.paste_at(90, 110));
+    p.load(&dir, Some("Note"));
     page_test_run(300);
     assert_eq!(n_blocks(&t), 6);
     // Empty text: nothing
     clip.set_text("");
-    assert!(canvas_clip_paste_at(p, 90, 110));
+    assert!(p.paste_at(90, 110));
     page_test_run(300);
     assert_eq!(n_blocks(&t), 6);
     page_test_close(t);
@@ -361,8 +358,8 @@ fn more() {
     let items = page_test_items(&t);
     assert_eq!(items.len(), 3);
     // The text for other applications is Markdown, not the page's XML
-    canvas_item_select(&items[2]);
-    assert!(canvas_clip_copy(p, false));
+    items[2].select();
+    assert!(p.copy(false));
     let text = clip_text(clip).unwrap();
     assert!(text.contains("Hello"));
     assert!(!text.contains('<'));
@@ -371,14 +368,14 @@ fn more() {
     doc.add_shape(10, 10, 30, 30, ShapeKind::Rect);
     let xml = doc.to_xml().replace('\n', " ");
     set_blocks(clip, xml.as_bytes());
-    assert!(canvas_clip_paste(p));
+    assert!(p.paste());
     page_test_run(200);
     assert_eq!(n_blocks(&t), 3);
     // Broken blocks: a warning, nothing pasted
     let broken = format!("{}\n<page><block kind=", dir_str(&t));
     set_blocks(clip, broken.as_bytes());
     expect_message(None, glib::ffi::G_LOG_LEVEL_WARNING, "canvas: cannot paste the blocks: *");
-    assert!(canvas_clip_paste(p));
+    assert!(p.paste());
     page_test_run(200);
     assert_expected_messages();
     assert_eq!(n_blocks(&t), 3);
@@ -390,7 +387,7 @@ fn more() {
         ContentProvider::for_value(&tex.to_value()),
     ];
     clip.set_content(Some(&ContentProvider::new_union(&both))).unwrap();
-    assert!(canvas_clip_paste_at(p, 400, 300));
+    assert!(p.paste_at(400, 300));
     page_test_run(300);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 4);
@@ -400,9 +397,9 @@ fn more() {
     // it is read: dropped, no file written
     clip.set_texture(tex);
     let dir = p.dir.take();
-    assert!(!canvas_clip_paste_picture(p, 5, 6));
+    assert!(!p.paste_picture(5, 6));
     *p.dir.borrow_mut() = dir.clone();
-    assert!(canvas_clip_paste_picture(p, 5, 6));
+    assert!(p.paste_picture(5, 6));
     *p.dir.borrow_mut() = None;
     page_test_run(300);
     *p.dir.borrow_mut() = dir.clone();

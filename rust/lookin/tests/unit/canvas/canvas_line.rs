@@ -10,9 +10,7 @@ use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::CanvasPoint;
 use lookin::canvas::canvas_doc::ShapeKind;
-use lookin::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_set_points};
 use lookin::canvas::canvas_geometry::canvas_curve_point;
-use lookin::canvas::canvas_item::canvas_item_attach;
 use lookin::canvas::canvas_line::*;
 use lookin::canvas::canvas_page_private::*;
 use std::rc::Weak;
@@ -49,10 +47,10 @@ fn item_init(fixed: &gtk4::Fixed, shape: ShapeKind, xy: &[f64]) -> CanvasItemRef
     content.set_vexpand(true);
     frame.append(&content);
     i.content = Some(content.upcast());
-    let x = canvas_item_attach(frame.upcast_ref(), i);
+    let x = CanvasItemRef::attach(frame.upcast_ref(), i);
     fixed.put(&frame, 0.0, 0.0);
     let pts: Vec<CanvasPoint> = xy.chunks(2).map(|p| CanvasPoint { x: p[0], y: p[1] }).collect();
-    canvas_draw_set_points(Some(&mut x.borrow_mut()), &pts);
+    x.borrow_mut().set_line_points(&pts);
     x.borrow_mut().shape_type = shape;
     x
 }
@@ -70,7 +68,7 @@ fn content_of(x: &CanvasItemRef) -> gtk4::Widget {
 }
 
 fn get_points(x: &CanvasItemRef) -> Vec<CanvasPoint> {
-    canvas_draw_get_points(Some(&x.borrow())).expect("points")
+    x.borrow().line_points().expect("points")
 }
 
 /// The points of the line, in page coordinates
@@ -87,14 +85,12 @@ fn cursor_of(x: &CanvasItemRef) -> Option<String> {
     content_of(x).cursor().and_then(|c| c.name()).map(|n| n.to_string())
 }
 
-fn line_hits(x: Option<&CanvasItemRef>, px: f64, py: f64) -> bool {
-    let b = x.map(|x| x.borrow());
-    canvas_line_hits(b.as_deref(), px, py)
+fn line_hits(x: &CanvasItemRef, px: f64, py: f64) -> bool {
+    x.borrow().line_hits(px, py)
 }
 
-fn handle_at(x: Option<&CanvasItemRef>, px: f64, py: f64, mid: Option<&mut i32>) -> i32 {
-    let b = x.map(|x| x.borrow());
-    let (i, middle) = canvas_line_handle_at(b.as_deref(), px, py);
+fn handle_at(x: &CanvasItemRef, px: f64, py: f64, mid: Option<&mut i32>) -> i32 {
+    let (i, middle) = x.borrow().line_handle_at(px, py);
     if let Some(m) = mid {
         *m = middle as i32;
     }
@@ -114,19 +110,18 @@ fn hits() {
     let fixed = gtk4::Fixed::new();
     const XY: [f64; 4] = [100.0, 100.0, 300.0, 100.0];
     let x = item_init(&fixed, ShapeKind::Line, &XY);
-    assert!(line_hits(Some(&x), 200.0, 100.0));
-    assert!(line_hits(Some(&x), 200.0, 107.9));
+    assert!(line_hits(&x, 200.0, 100.0));
+    assert!(line_hits(&x, 200.0, 107.9));
     // Room of 8 for a thin stroke, of width / 2 + 6 for a thick one
-    assert!(!line_hits(Some(&x), 200.0, 108.5));
+    assert!(!line_hits(&x, 200.0, 108.5));
     x.borrow_mut().stroke_width = 12;
-    assert!(line_hits(Some(&x), 200.0, 111.5));
-    assert!(!line_hits(Some(&x), 200.0, 112.5));
+    assert!(line_hits(&x, 200.0, 111.5));
+    assert!(!line_hits(&x, 200.0, 112.5));
     // Past an end
-    assert!(!line_hits(Some(&x), 320.0, 100.0));
+    assert!(!line_hits(&x, 320.0, 100.0));
     // Not a line
-    assert!(!line_hits(None, 200.0, 100.0));
     x.borrow_mut().shape_type = ShapeKind::Rect;
-    assert!(!line_hits(Some(&x), 200.0, 100.0));
+    assert!(!line_hits(&x, 200.0, 100.0));
     item_clear(&x);
 }
 
@@ -139,32 +134,29 @@ fn handles() {
     const XY: [f64; 6] = [100.0, 100.0, 300.0, 100.0, 310.0, 100.0];
     let x = item_init(&fixed, ShapeKind::Arrow, &XY);
     let mut mid = 7;
-    assert_eq!(handle_at(Some(&x), 103.0, 104.0, Some(&mut mid)), 0);
+    assert_eq!(handle_at(&x, 103.0, 104.0, Some(&mut mid)), 0);
     assert_eq!(mid, 0);
-    assert_eq!(handle_at(Some(&x), 299.0, 100.0, Some(&mut mid)), 1);
+    assert_eq!(handle_at(&x, 299.0, 100.0, Some(&mut mid)), 1);
     assert_eq!(mid, 0);
     // The nearest point
-    assert_eq!(handle_at(Some(&x), 306.0, 100.0, Some(&mut mid)), 2);
-    assert_eq!(handle_at(Some(&x), 304.0, 100.0, Some(&mut mid)), 1);
+    assert_eq!(handle_at(&x, 306.0, 100.0, Some(&mut mid)), 2);
+    assert_eq!(handle_at(&x, 304.0, 100.0, Some(&mut mid)), 1);
     // The middle of the long segment
     let pts = get_points(&x);
     let (mx, my) = curve_mid(&pts, 0);
     mid = 0;
-    assert_eq!(handle_at(Some(&x), mx + 3.0, my, Some(&mut mid)), 0);
+    assert_eq!(handle_at(&x, mx + 3.0, my, Some(&mut mid)), 0);
     assert_ne!(mid, 0);
-    assert_eq!(handle_at(Some(&x), mx, my + 7.5, None), 0);
+    assert_eq!(handle_at(&x, mx, my + 7.5, None), 0);
     // Away: none, middle reset
-    assert_eq!(handle_at(Some(&x), mx, my + 9.0, Some(&mut mid)), -1);
-    assert_eq!(mid, 0);
-    mid = 1;
-    assert_eq!(handle_at(None, 0.0, 0.0, Some(&mut mid)), -1);
+    assert_eq!(handle_at(&x, mx, my + 9.0, Some(&mut mid)), -1);
     assert_eq!(mid, 0);
     item_clear(&x);
 
     // A segment of 24 (under 32): no middle handle, its ends too far
     const SHORT: [f64; 4] = [100.0, 100.0, 124.0, 100.0];
     let x = item_init(&fixed, ShapeKind::Line, &SHORT);
-    assert_eq!(handle_at(Some(&x), 112.0, 100.0, Some(&mut mid)), -1);
+    assert_eq!(handle_at(&x, 112.0, 100.0, Some(&mut mid)), -1);
     item_clear(&x);
 
     // A point near the middle of another segment: the point wins, even
@@ -185,14 +177,14 @@ fn handles() {
     assert!(dx.hypot(dy) > 1.0);
     assert!(dx.hypot(dy) < 7.0);
     mid = 1;
-    assert_eq!(handle_at(Some(&x), m0x, m0y, Some(&mut mid)), 3);
+    assert_eq!(handle_at(&x, m0x, m0y, Some(&mut mid)), 3);
     assert_eq!(mid, 0);
     item_clear(&x);
 
     // Two points at the same place: the last one
     const TWIN: [f64; 8] = [100.0, 100.0, 200.0, 100.0, 200.0, 100.0, 100.0, 300.0];
     let x = item_init(&fixed, ShapeKind::Line, &TWIN);
-    assert_eq!(handle_at(Some(&x), 200.0, 100.0, Some(&mut mid)), 2);
+    assert_eq!(handle_at(&x, 200.0, 100.0, Some(&mut mid)), 2);
     assert_eq!(mid, 0);
     item_clear(&x);
 }
@@ -204,14 +196,12 @@ fn middle_of(x: &CanvasItemRef, i: u32) -> (f64, f64) {
     curve_mid(&pts, i)
 }
 
-fn insert(x: Option<&CanvasItemRef>, seg: u32) -> Option<i32> {
-    let mut b = x.map(|x| x.borrow_mut());
-    canvas_line_insert_point(b.as_deref_mut(), seg)
+fn insert(x: &CanvasItemRef, seg: u32) -> Option<i32> {
+    x.borrow_mut().insert_line_point(seg)
 }
 
-fn remove(x: Option<&CanvasItemRef>, i: u32) -> bool {
-    let mut b = x.map(|x| x.borrow_mut());
-    canvas_line_remove_point(b.as_deref_mut(), i)
+fn remove(x: &CanvasItemRef, i: u32) -> bool {
+    x.borrow_mut().remove_line_point(i)
 }
 
 fn insert_remove() {
@@ -221,36 +211,33 @@ fn insert_remove() {
     let fixed = gtk4::Fixed::new();
     const XY: [f64; 4] = [100.0, 100.0, 300.0, 140.0];
     let x = item_init(&fixed, ShapeKind::Line, &XY);
-    assert_eq!(insert(Some(&x), 1), None);
-    assert_eq!(insert(Some(&x), 0), Some(1));
+    assert_eq!(insert(&x, 1), None);
+    assert_eq!(insert(&x, 0), Some(1));
     let three = [100.0, 100.0, 200.0, 120.0, 300.0, 140.0];
     assert_points(&x, &three);
     let mut four = [100.0, 100.0, 200.0, 120.0, 0.0, 0.0, 300.0, 140.0];
     (four[4], four[5]) = middle_of(&x, 1);
-    assert_eq!(insert(Some(&x), 1), Some(2));
+    assert_eq!(insert(&x, 1), Some(2));
     assert_points(&x, &four);
-    assert_eq!(insert(Some(&x), 3), None);
-    assert_eq!(insert(Some(&x), 1000), None);
-    assert_eq!(insert(None, 0), None);
+    assert_eq!(insert(&x, 3), None);
+    assert_eq!(insert(&x, 1000), None);
     assert_points(&x, &four);
     // The ends stay
-    assert!(!remove(Some(&x), 0));
-    assert!(!remove(Some(&x), 3));
-    assert!(!remove(Some(&x), 4));
-    assert!(!remove(Some(&x), 1000));
+    assert!(!remove(&x, 0));
+    assert!(!remove(&x, 3));
+    assert!(!remove(&x, 4));
+    assert!(!remove(&x, 1000));
     assert_points(&x, &four);
-    assert!(remove(Some(&x), 2));
+    assert!(remove(&x, 2));
     assert_points(&x, &three);
-    assert!(remove(Some(&x), 1));
+    assert!(remove(&x, 1));
     assert_points(&x, &XY);
-    assert!(!remove(Some(&x), 1));
-    assert!(!remove(None, 1));
+    assert!(!remove(&x, 1));
     item_clear(&x);
 }
 
-fn update_cursor(x: Option<&CanvasItemRef>, px: f64, py: f64) {
-    let b = x.map(|x| x.borrow());
-    canvas_line_update_cursor(b.as_deref(), px, py);
+fn update_cursor(x: &CanvasItemRef, px: f64, py: f64) {
+    x.borrow().update_line_cursor(px, py);
 }
 
 fn cursor() {
@@ -261,19 +248,19 @@ fn cursor() {
     const XY: [f64; 4] = [100.0, 100.0, 300.0, 100.0];
     let x = item_init(&fixed, ShapeKind::Line, &XY);
     // Not selected: move on the stroke, even on a point
-    update_cursor(Some(&x), 100.0, 100.0);
+    update_cursor(&x, 100.0, 100.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("move"));
-    update_cursor(Some(&x), 200.0, 150.0);
+    update_cursor(&x, 200.0, 150.0);
     assert_eq!(cursor_of(&x), None);
     // Selected: pointer on a handle
     frame_of(&x).add_css_class(CANVAS_SELECTED_CLASS);
-    update_cursor(Some(&x), 100.0, 100.0);
+    update_cursor(&x, 100.0, 100.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("pointer"));
-    update_cursor(Some(&x), 150.0, 101.0);
+    update_cursor(&x, 150.0, 101.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("move"));
     // Locked: none
     x.borrow_mut().locked = true;
-    update_cursor(Some(&x), 100.0, 100.0);
+    update_cursor(&x, 100.0, 100.0);
     assert_eq!(cursor_of(&x), None);
     x.borrow_mut().locked = false;
     // Focused, not selected: pointer too
@@ -289,13 +276,12 @@ fn cursor() {
         iterate(false);
     }
     assert!(frame.has_focus());
-    update_cursor(Some(&x), 300.0, 100.0);
+    update_cursor(&x, 300.0, 100.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("pointer"));
     // Not a line: left alone
     x.borrow_mut().shape_type = ShapeKind::Freehand;
-    update_cursor(Some(&x), 200.0, 150.0);
+    update_cursor(&x, 200.0, 150.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("pointer"));
-    update_cursor(None, 0.0, 0.0);
     item_clear(&x);
     win.destroy();
 }

@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_geometry::CanvasRect;
-use crate::canvas::canvas_item::{canvas_item_bounds, canvas_item_find};
+use crate::canvas::canvas_page_private::CanvasItemRef;
 use crate::gettext::tr;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW};
 use gtk4::cairo;
@@ -18,7 +18,7 @@ const PNG_SCALE: f64 = 2.0;
 
 /// The bounds of the block of the surface's child c, if it is one
 fn block_bounds(c: &gtk4::Widget) -> Option<CanvasRect> {
-    canvas_item_find(c).map(|it| canvas_item_bounds(&it))
+    CanvasItemRef::find(c).map(|it| it.bounds())
 }
 
 /// Box around the blocks on the surface; None when there is none

@@ -12,8 +12,6 @@ use lookin::canvas::canvas_bind::*;
 use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::CanvasPoint;
 use lookin::canvas::canvas_doc::ShapeKind;
-use lookin::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_set_points};
-use lookin::canvas::canvas_item::{canvas_item_attach, canvas_item_place};
 use lookin::canvas::canvas_page_private::*;
 use std::cell::RefMut;
 use std::rc::Weak;
@@ -61,14 +59,14 @@ fn item_new(p: &mut Page, id: i32) -> Item {
     frame.append(&content);
     i.content = Some(content.upcast());
     // (the frame owns its item)
-    let it = canvas_item_attach(frame.upcast_ref(), i);
+    let it = CanvasItemRef::attach(frame.upcast_ref(), i);
     p.fixed.put(&frame, 0.0, 0.0);
     p.it.push(it.clone());
     it
 }
 
 fn place(it: &Item) {
-    canvas_item_place(it);
+    it.place();
 }
 
 fn block_new(p: &mut Page, id: i32, shape: ShapeKind, x: i32, y: i32, w: i32, h: i32) -> Item {
@@ -87,7 +85,7 @@ fn block_new(p: &mut Page, id: i32, shape: ShapeKind, x: i32, y: i32, w: i32, h:
 
 fn set_points(line: &Item, xy: &[f64]) {
     let pts: Vec<CanvasPoint> = xy.chunks(2).map(|q| CanvasPoint { x: q[0], y: q[1] }).collect();
-    canvas_draw_set_points(Some(&mut m(line)), &pts);
+    m(line).set_line_points(&pts);
 }
 
 fn line_new(p: &mut Page, id: i32, xy: &[f64]) -> Item {
@@ -122,7 +120,7 @@ fn page_clear(p: Page) {
 
 /// Point i of line, page coordinates
 fn point_of(line: &Item, i: usize) -> CanvasPoint {
-    let items = canvas_draw_get_points(Some(&line.borrow())).expect("points");
+    let items = line.borrow().line_points().expect("points");
     assert!(i < items.len());
     items[i]
 }
@@ -323,12 +321,12 @@ fn one_block() {
     m(&line).start_id = 1;
     m(&line).end_id = 0;
     // The line's points read back, changed and set again
-    let mut q = canvas_draw_get_points(Some(&line.borrow())).expect("points");
+    let mut q = line.borrow().line_points().expect("points");
     q[1].x = 500.0;
     q[1].y = 200.0;
     q[0].x = 200.0;
     q[0].y = 200.0;
-    canvas_draw_set_points(Some(&mut m(&line)), &q);
+    m(&line).set_line_points(&q);
     follow(Some(&p.fixed));
     assert_point(&line, 0, 306.0, 200.0);
     follow(None);

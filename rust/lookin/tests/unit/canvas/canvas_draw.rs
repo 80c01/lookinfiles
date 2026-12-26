@@ -9,7 +9,6 @@ use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::CanvasPoint;
 use lookin::canvas::canvas_doc::ShapeKind;
-use lookin::canvas::canvas_draw::*;
 use lookin::canvas::canvas_page_private::*;
 use std::rc::Weak;
 
@@ -83,27 +82,27 @@ fn assert_placed(x: &Item) {
 }
 
 fn update(it: &mut CanvasItem, x0: f64, y0: f64, x1: f64, y1: f64, shift: bool) {
-    canvas_draw_update(Some(it), x0, y0, x1, y1, shift);
+    it.draw_to(x0, y0, x1, y1, shift);
 }
 
 fn add_point(it: &mut CanvasItem, x: f64, y: f64) {
-    canvas_draw_add_point(Some(it), x, y);
+    it.add_draw_point(x, y);
 }
 
 fn finish(it: &mut CanvasItem) {
-    canvas_draw_finish(Some(it));
+    it.finish_drawing();
 }
 
 fn is_line(it: &CanvasItem) -> bool {
-    canvas_draw_is_line(Some(it))
+    it.is_line()
 }
 
 fn points(it: &CanvasItem) -> Option<Vec<CanvasPoint>> {
-    canvas_draw_get_points(Some(it))
+    it.line_points()
 }
 
 fn ends(it: &CanvasItem) -> Option<(f64, f64, f64, f64)> {
-    canvas_draw_get_ends(Some(it))
+    it.line_ends()
 }
 
 fn box_() {
@@ -145,12 +144,6 @@ fn box_() {
     assert_eq!(x.it.x, 7);
     assert!(x.it.points.is_empty());
     assert!(!is_line(&x.it));
-    canvas_draw_update(None, 0.0, 0.0, 1.0, 1.0, false);
-    canvas_draw_add_point(None, 0.0, 0.0);
-    canvas_draw_finish(None);
-    assert!(!canvas_draw_is_line(None));
-    assert!(canvas_draw_get_points(None).is_none());
-    canvas_draw_set_points(None, &[]);
     item_clear(x);
 }
 
@@ -196,9 +189,9 @@ fn line() {
     // New points: three, the block around the curve through them
     const NEW: [CanvasPoint; 3] =
         [CanvasPoint { x: 110.0, y: 120.0 }, CanvasPoint { x: 150.0, y: 180.0 }, CanvasPoint { x: 190.0, y: 120.0 }];
-    canvas_draw_set_points(Some(&mut x.it), &NEW[..1]); // fewer than two: nothing
+    x.it.set_line_points(&NEW[..1]); // fewer than two: nothing
     assert_eq!(x.it.x, 24);
-    canvas_draw_set_points(Some(&mut x.it), &NEW[..]);
+    x.it.set_line_points(&NEW[..]);
     assert_eq!(len(&x.it.points), 3);
     assert_eq!(x.it.x, 110 - 16);
     assert!(x.it.y <= 120 - 16);

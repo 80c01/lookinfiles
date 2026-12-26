@@ -15,8 +15,7 @@ use lookin::canvas::canvas_doc::ShapeFill;
 use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_export::canvas_export_picture;
-use lookin::canvas::canvas_item::{canvas_item_bounds, canvas_item_new};
-use lookin::canvas::canvas_page::{canvas_page_deselect, canvas_page_remove_selected, canvas_page_select_all};
+use lookin::canvas::canvas_item::canvas_item_new;
 use lookin::theme::palette::palette_rgb;
 use std::path::Path;
 use std::rc::Weak;
@@ -42,7 +41,7 @@ fn open_page(x: i32, y: i32) -> PageTest {
     b.fill_style = ShapeFill::Solid;
     doc.add_shape(x + 200, y + 100, 40, 40, ShapeKind::Ellipse);
     let t = page_test_open(doc);
-    canvas_page_deselect(&t.page);
+    t.page.deselect();
     page_test_run(100);
     t
 }
@@ -128,8 +127,8 @@ fn edge_svg() {
     let path = t.base.join("no").join("such").join("out.png");
     assert!(export(surface(&t), &path, false).is_err());
     // Empty: an error
-    canvas_page_select_all(&t.page);
-    canvas_page_remove_selected(&t.page);
+    t.page.select_all();
+    t.page.remove_selected();
     let path = t.base.join("empty.png");
     assert_eq!(export(surface(&t), &path, false), Err((Some(IOErrorEnum::Failed), "The canvas is empty.".to_string())));
     assert!(!path.exists());
@@ -153,7 +152,7 @@ fn bare() {
     let it = canvas_item_new(Weak::new(), fixed, None, blk, None).expect("a block");
     win.present();
     page_test_run(150);
-    let bx = canvas_item_bounds(&it);
+    let bx = it.bounds();
     let base = tmp_dir("canvas-export-XXXXXX");
     let path = base.join("bare.png");
     assert!(export(fixed, &path, false).is_ok());

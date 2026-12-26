@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::canvas_doc_new_media_path;
+use crate::canvas::canvas_doc::CanvasDoc;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::path::Path;
@@ -39,7 +39,7 @@ fn add_single_file(file: &gio::File, dir: &Path, x: i32, y: i32, on_new_picture:
     };
     let base = file.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = base.rfind('.').map_or("png", |i| &base[i + 1..]);
-    let src = canvas_doc_new_media_path(dir, ext);
+    let src = CanvasDoc::new_media_path(dir, ext);
     let full = dir.join(&src);
     make_media_dir(&full);
 
@@ -67,7 +67,7 @@ pub fn canvas_media_clipboard_has_text(clipboard: Option<&gdk::Clipboard>) -> bo
 /// relative to dir, or None if it cannot be written
 pub fn canvas_media_save_texture(texture: Option<&gdk::Texture>, dir: Option<&Path>) -> Option<String> {
     let (texture, dir) = (texture?, dir?);
-    let src = canvas_doc_new_media_path(dir, "png");
+    let src = CanvasDoc::new_media_path(dir, "png");
     let full = dir.join(&src);
     make_media_dir(&full);
     texture.save_to_png(&full).ok()?;

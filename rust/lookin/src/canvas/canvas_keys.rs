@@ -3,17 +3,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_clip::{
-    canvas_clip_copy, canvas_clip_duplicate, canvas_clip_paste, canvas_clip_paste_picture,
-};
 use crate::canvas::canvas_doc::BlockKind;
-use crate::canvas::canvas_drag::canvas_drag_remove_point;
-use crate::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
+use crate::canvas::canvas_geometry::StackOrder;
 use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text};
-use crate::canvas::canvas_page::*;
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_text::canvas_text_key;
-use crate::canvas::canvas_toolbar::canvas_tool_for_key;
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;
 use gtk4::gdk::{Key, ModifierType};
@@ -30,11 +24,11 @@ fn text_key(p: &CanvasPage, it: &CanvasItemRef, keyval: Key, state: ModifierType
     let ctrl = state.contains(CTRL);
     let alt = state.contains(ALT);
     if keyval == Key::Escape && !ctrl && !alt {
-        canvas_item_select(it);
+        it.select();
         return true;
     }
     if (keyval == Key::Tab || keyval == Key::ISO_Left_Tab) && !ctrl && !alt {
-        canvas_page_focus_next(p, Some(it), if keyval == Key::Tab { 1 } else { -1 });
+        p.focus_next(Some(it), if keyval == Key::Tab { 1 } else { -1 });
         return true;
     }
     let (Some(view), before) = ({
@@ -48,7 +42,7 @@ fn text_key(p: &CanvasPage, it: &CanvasItemRef, keyval: Key, state: ModifierType
     let handled = canvas_text_key(&view, Some(&mut pending), keyval, state);
     if pending != before {
         it.borrow_mut().pending = pending;
-        canvas_page_update_format(p);
+        p.update_format();
     }
     handled
 }
@@ -64,19 +58,19 @@ fn block_key(p: &CanvasPage, it: &CanvasItemRef, keyval: Key, state: ModifierTyp
     match keyval {
         Key::Delete | Key::KP_Delete | Key::BackSpace => {
             let active = it.borrow().active_point;
-            if active > 0 && canvas_drag_remove_point(p, Some(it), active as u32) {
+            if active > 0 && p.remove_point(Some(it), active as u32) {
                 return true;
             }
-            canvas_page_remove_selected(p);
+            p.remove_selected();
         }
-        Key::Return | Key::KP_Enter => canvas_item_edit(it),
-        Key::Escape => canvas_page_deselect(p),
-        Key::Tab => canvas_page_focus_next(p, Some(it), 1),
-        Key::ISO_Left_Tab => canvas_page_focus_next(p, Some(it), -1),
-        Key::Left => canvas_page_move_selected(p, -step, 0),
-        Key::Right => canvas_page_move_selected(p, step, 0),
-        Key::Up => canvas_page_move_selected(p, 0, -step),
-        Key::Down => canvas_page_move_selected(p, 0, step),
+        Key::Return | Key::KP_Enter => it.edit(),
+        Key::Escape => p.deselect(),
+        Key::Tab => p.focus_next(Some(it), 1),
+        Key::ISO_Left_Tab => p.focus_next(Some(it), -1),
+        Key::Left => p.move_selected(-step, 0),
+        Key::Right => p.move_selected(step, 0),
+        Key::Up => p.move_selected(0, -step),
+        Key::Down => p.move_selected(0, step),
         _ => return false,
     }
     true
@@ -89,14 +83,14 @@ fn paste_picture(p: &CanvasPage) -> bool {
     if !canvas_media_clipboard_has_picture(Some(&clip)) {
         return false;
     }
-    if let Some(it) = canvas_page_focused_item(p) {
+    if let Some(it) = p.focused_item() {
         let frame = it.borrow().frame_widget();
-        if canvas_page_focused_widget(p) != frame && canvas_media_clipboard_has_text(Some(&clip)) {
+        if p.focused_widget() != frame && canvas_media_clipboard_has_text(Some(&clip)) {
             return false;
         }
     }
-    let (x, y) = canvas_page_new_position(p, true);
-    canvas_clip_paste_picture(p, x, y)
+    let (x, y) = p.new_position(true);
+    p.paste_picture(x, y)
 }
 
 /// Ctrl+= / Ctrl+- / Ctrl+0: 1 / -1 / 0 (zoom in / out / back to 100 %);
@@ -123,6 +117,29 @@ fn is_typing_widget(f: &gtk::Widget) -> bool {
     f.is::<gtk::Editable>() || f.is::<gtk::TextView>()
 }
 
+/// Ctrl (and Shift) with a key on the selected blocks: None when it is not
+/// one of theirs
+fn selected_key(p: &CanvasPage, keyval: Key, shift: bool) -> Option<bool> {
+    match (keyval.to_lower(), shift) {
+        // Lock / unlock (Ctrl+Shift+L is the window layout)
+        (Key::k, true) => p.toggle_lock(),
+        (Key::g, false) => p.group_selected(),
+        (Key::g, true) => p.ungroup_selected(),
+        // One step up / down; with Shift: to the front / back
+        (Key::bracketright | Key::braceright, _) => {
+            p.reorder_selected(if shift { StackOrder::ToFront } else { StackOrder::Up })
+        }
+        (Key::bracketleft | Key::braceleft, _) => {
+            p.reorder_selected(if shift { StackOrder::ToBack } else { StackOrder::Down })
+        }
+        (Key::c, false) => return Some(p.copy(false)),
+        (Key::x, false) => return Some(p.copy(true)),
+        (Key::d, false) => p.duplicate_selected(),
+        _ => return None,
+    }
+    Some(true)
+}
+
 fn on_key_inner(p: &CanvasPage, keyval: Key, state: ModifierType) -> bool {
     if !p.has_dir() {
         return false;
@@ -130,8 +147,8 @@ fn on_key_inner(p: &CanvasPage, keyval: Key, state: ModifierType) -> bool {
     let control = state.contains(CTRL);
     let other = state.intersects(SHIFT | ALT);
     let no_alt = !state.contains(ALT);
-    let f = canvas_page_focused_widget(p);
-    let it = canvas_page_focused_item(p);
+    let f = p.focused_widget();
+    let it = p.focused_item();
     let frame = it.as_ref().and_then(|it| it.borrow().frame_widget());
     let surface: &gtk::Widget = p.surface().upcast_ref();
     let on_surface = f.as_ref() == Some(surface);
@@ -141,59 +158,24 @@ fn on_key_inner(p: &CanvasPage, keyval: Key, state: ModifierType) -> bool {
     let on_blocks = on_surface || on_frame;
     let is = |a: Key, b: Key| keyval == a || keyval == b;
     if control && !other && is(Key::v, Key::V) {
-        if on_blocks && canvas_clip_paste(p) {
+        if on_blocks && p.paste() {
             return true;
         }
         return paste_picture(p);
     }
-    // Ctrl+Shift+K: lock / unlock the selected blocks (Ctrl+Shift+L is the
-    // window layout)
-    if control && no_alt && state.contains(SHIFT) && on_blocks && it.is_some() && is(Key::k, Key::K) {
-        canvas_page_toggle_lock(p);
-        return true;
-    }
-    // Ctrl+G / Ctrl+Shift+G: group / ungroup the selected blocks
-    if control && no_alt && on_blocks && it.is_some() && is(Key::g, Key::G) {
-        if state.contains(SHIFT) {
-            canvas_page_ungroup_selected(p);
-        } else {
-            canvas_page_group_selected(p);
-        }
-        return true;
-    }
-    // Ctrl+] / Ctrl+[: one step up / down; with Shift: to the front / back
     if control && no_alt && on_blocks && it.is_some() {
-        let shift = state.contains(SHIFT);
-        if is(Key::bracketright, Key::braceright) {
-            canvas_page_reorder_selected(p, if shift { 2 } else { 1 });
-            return true;
-        }
-        if is(Key::bracketleft, Key::braceleft) {
-            canvas_page_reorder_selected(p, if shift { -2 } else { -1 });
-            return true;
+        if let Some(handled) = selected_key(p, keyval, state.contains(SHIFT)) {
+            return handled;
         }
     }
     // Ctrl+A: every block (while typing: the text)
     if control && !other && on_blocks && is(Key::a, Key::A) {
-        canvas_page_select_all(p);
+        p.select_all();
         return true;
     }
-    // Ctrl+C / Ctrl+X / Ctrl+D: copy, cut, duplicate the selected blocks
-    if control && !other && on_blocks && it.is_some() {
-        if is(Key::c, Key::C) {
-            return canvas_clip_copy(p, false);
-        }
-        if is(Key::x, Key::X) {
-            return canvas_clip_copy(p, true);
-        }
-        if is(Key::d, Key::D) {
-            canvas_clip_duplicate(p);
-            return true;
-        }
-    }
     if control && !other && is(Key::Return, Key::KP_Enter) {
-        let (x, y) = canvas_page_new_position(p, false);
-        canvas_page_new_text_box(p, x, y, "");
+        let (x, y) = p.new_position(false);
+        p.new_text_box(x, y, "");
         return true;
     }
     // Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y: undo / redo on the page; while
@@ -207,7 +189,7 @@ fn on_key_inner(p: &CanvasPage, keyval: Key, state: ModifierType) -> bool {
             }
             shift = true;
         }
-        canvas_page_undo(p, shift);
+        p.undo(shift);
         return true;
     }
     let zoom = canvas_keys_zoom_step(keyval, state);
@@ -224,11 +206,11 @@ fn on_key_inner(p: &CanvasPage, keyval: Key, state: ModifierType) -> bool {
     // goes back to Select
     if (it.is_none() || on_frame) && !state.intersects(CTRL | ALT) && (it.is_some() || on_surface) {
         if keyval == Key::Escape && p.tool.get() != CanvasTool::Select {
-            canvas_page_set_tool(p, CanvasTool::Select);
+            p.set_tool(CanvasTool::Select);
             return true;
         }
-        if let Some(tool) = canvas_tool_for_key(keyval) {
-            canvas_page_set_tool(p, tool);
+        if let Some(tool) = CanvasTool::for_key(keyval) {
+            p.set_tool(tool);
             return true;
         }
     }
@@ -247,33 +229,35 @@ fn on_key_inner(p: &CanvasPage, keyval: Key, state: ModifierType) -> bool {
     }
     // Typing inside a block (a table cell): keys are its own, Esc selects it
     if keyval == Key::Escape && !state.intersects(CTRL | ALT | SHIFT) {
-        canvas_item_select(&it);
+        it.select();
         return true;
     }
     false
 }
 
-/// The keys of the Canvas page: a key controller on the page root, in the
-/// capture phase
-pub fn canvas_keys_attach(p: &CanvasPage, root: &gtk::Widget) {
-    adopt();
-    let keys = gtk::EventControllerKey::new();
-    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let weak = p.this.clone();
-    keys.connect_key_pressed(move |_, keyval, _, state| {
-        if weak.upgrade().is_some_and(|p| on_key_inner(&p, keyval, state)) {
-            gtk::glib::Propagation::Stop
-        } else {
-            gtk::glib::Propagation::Proceed
-        }
-    });
-    let weak = p.this.clone();
-    keys.connect_key_released(move |_, keyval, _, _| {
-        if keyval == gtk::gdk::Key::space {
-            if let Some(p) = weak.upgrade() {
-                p.ui().viewport.set_pan_key(false);
+impl CanvasPage {
+    /// The keys of the Canvas page: a key controller on the page root, in the
+    /// capture phase
+    pub fn attach_keys(&self, root: &gtk::Widget) {
+        adopt();
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = self.this.clone();
+        keys.connect_key_pressed(move |_, keyval, _, state| {
+            if weak.upgrade().is_some_and(|p| on_key_inner(&p, keyval, state)) {
+                gtk::glib::Propagation::Stop
+            } else {
+                gtk::glib::Propagation::Proceed
             }
-        }
-    });
-    root.add_controller(keys);
+        });
+        let weak = self.this.clone();
+        keys.connect_key_released(move |_, keyval, _, _| {
+            if keyval == gtk::gdk::Key::space {
+                if let Some(p) = weak.upgrade() {
+                    p.ui().viewport.set_pan_key(false);
+                }
+            }
+        });
+        root.add_controller(keys);
+    }
 }

@@ -7,6 +7,15 @@ use std::f64::consts::PI;
 
 pub const CANVAS_DEFAULT_GRID: i32 = 16;
 
+/// Where a block goes among those it covers, or that cover it
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StackOrder {
+    ToBack,
+    Down,
+    Up,
+    ToFront,
+}
+
 /// How the selected blocks are aligned or spread
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AlignTo {

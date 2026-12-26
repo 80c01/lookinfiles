@@ -18,14 +18,8 @@ use gtk4::{DropTarget, EventController, EventControllerMotion, GestureClick, Ges
 use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_drag::canvas_drag_remove_point;
-use lookin::canvas::canvas_draw::canvas_draw_get_points;
-use lookin::canvas::canvas_item::{
-    canvas_item_handle_side, canvas_item_is_grip, canvas_item_select, canvas_item_set_locked,
-};
-use lookin::canvas::canvas_page::*;
+use lookin::canvas::canvas_item::{canvas_item_handle_side, canvas_item_is_grip};
 use lookin::canvas::canvas_page_private::*;
-use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_drag",
@@ -93,7 +87,7 @@ fn n_items(t: &PageTest) -> usize {
 
 /// a is the item b
 fn same(a: Option<CanvasItemRef>, b: &CanvasItemRef) -> bool {
-    a.is_some_and(|a| Rc::ptr_eq(&a, b))
+    a.as_ref() == Some(b)
 }
 
 /// The block drawn by the current tool
@@ -147,11 +141,11 @@ fn grip_of(w: &gtk4::Widget) -> Option<gtk4::Widget> {
     None
 }
 
-/// it the only block selected (canvas_page_select_alone() selects groups
+/// it the only block selected (CanvasPage::select_alone() selects groups
 /// only)
 fn select_only(p: &CanvasPage, it: &CanvasItemRef) {
-    canvas_page_selection_clear(p);
-    canvas_item_select(it);
+    p.selection_clear();
+    it.select();
 }
 
 fn focus(t: &PageTest) -> Option<Widget> {
@@ -159,7 +153,7 @@ fn focus(t: &PageTest) -> Option<Widget> {
 }
 
 fn points(it: &CanvasItemRef) -> Vec<CanvasPoint> {
-    canvas_draw_get_points(Some(&it.borrow())).expect("points")
+    it.borrow().line_points().expect("points")
 }
 
 fn n_points(it: &CanvasItemRef) -> u32 {
@@ -195,34 +189,34 @@ fn remove_point() {
     let p: &CanvasPage = &t.page;
     let line = item(&t, 3);
     // Not selected alone: no
-    canvas_page_selection_clear(p);
-    assert!(!canvas_drag_remove_point(p, Some(&line), 1));
+    p.selection_clear();
+    assert!(!p.remove_point(Some(&line), 1));
     select_only(p, &line);
-    canvas_page_select_toggle(p, Some(&item(&t, 0)));
-    assert!(!canvas_drag_remove_point(p, Some(&line), 1));
+    p.select_toggle(Some(&item(&t, 0)));
+    assert!(!p.remove_point(Some(&line), 1));
     // Alone: a middle point goes, with undo
     select_only(p, &line);
     line.borrow_mut().active_point = 2;
     assert!(!p.history.borrow().can_undo());
-    assert!(canvas_drag_remove_point(p, Some(&line), 1));
+    assert!(p.remove_point(Some(&line), 1));
     assert_eq!(n_points(&line), 3);
     assert_eq!(line.borrow().active_point, -1);
     assert!(p.history.borrow().can_undo());
     assert!(p.dirty.get());
     // Not the ends, not past them
-    assert!(!canvas_drag_remove_point(p, Some(&line), 0));
-    assert!(!canvas_drag_remove_point(p, Some(&line), 2));
-    assert!(!canvas_drag_remove_point(p, Some(&line), 7));
+    assert!(!p.remove_point(Some(&line), 0));
+    assert!(!p.remove_point(Some(&line), 2));
+    assert!(!p.remove_point(Some(&line), 7));
     assert_eq!(n_points(&line), 3);
     // Locked: no
-    canvas_item_set_locked(&line, true);
-    assert!(!canvas_drag_remove_point(p, Some(&line), 1));
-    canvas_item_set_locked(&line, false);
+    line.set_locked(true);
+    assert!(!p.remove_point(Some(&line), 1));
+    line.set_locked(false);
     // Not a line: no
     select_only(p, &item(&t, 0));
-    assert!(!canvas_drag_remove_point(p, Some(&item(&t, 0)), 1));
+    assert!(!p.remove_point(Some(&item(&t, 0)), 1));
     // Undone: the point back
-    canvas_page_undo(p, false);
+    p.undo(false);
     let line = item(&t, 3);
     assert_eq!(n_points(&line), 4);
     page_test_close(t);
@@ -236,7 +230,7 @@ fn tools() {
     let p: &CanvasPage = &t.page;
     // A rectangle: drawn from the press; a click gives the default
     // size, then Select and the shape selected
-    canvas_page_set_tool(p, CanvasTool::Rect);
+    p.set_tool(CanvasTool::Rect);
     begin(&t, 250.0, 220.0);
     assert!(draw_item(p).is_some());
     assert_eq!(n_items(&t), 6);
@@ -253,14 +247,14 @@ fn tools() {
     assert_eq!(focus(&t), item_frame(&it));
     assert!(p.dirty.get());
     // An arrow from a block: bound to it
-    canvas_page_set_tool(p, CanvasTool::Arrow);
+    p.set_tool(CanvasTool::Arrow);
     begin(&t, 140.0, 130.0);
     let it = draw_item(p).expect("a block drawn");
     assert_eq!(it.borrow().shape_type, ShapeKind::Arrow);
     end(&t, 0.0, 0.0);
     assert_eq!(it.borrow().start_id, item(&t, 0).borrow().id);
     // The pencil: a point at the press, the tool kept
-    canvas_page_set_tool(p, CanvasTool::Pencil);
+    p.set_tool(CanvasTool::Pencil);
     begin(&t, 30.0, 40.0);
     let it = draw_item(p).expect("a block drawn");
     assert_eq!(it.borrow().shape_type, ShapeKind::Freehand);
@@ -270,7 +264,7 @@ fn tools() {
     assert_eq!(n_points(&it), 2);
     // Text box and table at the press, Select back
     let n = n_items(&t);
-    canvas_page_set_tool(p, CanvasTool::Text);
+    p.set_tool(CanvasTool::Text);
     begin(&t, 33.0, 500.0);
     assert_eq!(p.tool.get(), CanvasTool::Select);
     assert_eq!(n_items(&t), n + 1);
@@ -279,7 +273,7 @@ fn tools() {
     assert_eq!(it.borrow().x, 33);
     assert_eq!(it.borrow().y, 500);
     end(&t, 0.0, 0.0);
-    canvas_page_set_tool(p, CanvasTool::Table);
+    p.set_tool(CanvasTool::Table);
     begin(&t, 700.0, 40.0);
     assert_eq!(p.tool.get(), CanvasTool::Select);
     let it = item(&t, n + 1);
@@ -292,7 +286,7 @@ fn tools() {
     end(&t, 0.0, 0.0);
     // The eraser: the block under the press; not a locked one
     let n = n_items(&t);
-    canvas_page_set_tool(p, CanvasTool::Eraser);
+    p.set_tool(CanvasTool::Eraser);
     begin(&t, 520.0, 130.0);
     assert!(p.drag.borrow().erasing);
     assert_eq!(n_items(&t), n - 1);
@@ -304,7 +298,7 @@ fn tools() {
     assert!(!p.drag.borrow().erasing);
     assert_eq!(p.tool.get(), CanvasTool::Eraser);
     // No note: the tools do nothing
-    canvas_page_set_tool(p, CanvasTool::Rect);
+    p.set_tool(CanvasTool::Rect);
     let dir = p.dir.take();
     begin(&t, 250.0, 220.0);
     assert!(draw_item(p).is_none());
@@ -323,8 +317,8 @@ fn move_case() {
     let rect = item(&t, 0);
     let ell = item(&t, 1);
     // A shape moved by its body, the selection along
-    canvas_item_select(&ell);
-    canvas_page_select_toggle(p, Some(&rect));
+    ell.select();
+    p.select_toggle(Some(&rect));
     begin(&t, 140.0, 130.0);
     assert!(same(drag_item(p), &rect));
     assert!(!p.drag.borrow().resize);
@@ -343,14 +337,14 @@ fn move_case() {
     end(&t, 30.0, -20.0);
     assert!(drag_item(p).is_none());
     assert!(p.history.borrow().can_undo());
-    canvas_page_undo(p, false);
+    p.undo(false);
     page_test_run(50);
     let rect = item(&t, 0);
     let ell = item(&t, 1);
     assert_eq!(rect.borrow().x, 100);
     // Snapped to the grid when it is on
     p.snap_grid.set(true);
-    canvas_item_select(&rect);
+    rect.select();
     begin(&t, 140.0, 130.0);
     assert!(same(drag_item(p), &rect));
     update(&t, 45.0, 3.0);
@@ -358,15 +352,15 @@ fn move_case() {
     end(&t, 45.0, 3.0);
     p.snap_grid.set(false);
     // A click on a selected block, no move: that block alone
-    canvas_item_select(&rect);
-    canvas_page_select_toggle(p, Some(&ell));
-    canvas_item_select(&ell);
+    rect.select();
+    p.select_toggle(Some(&ell));
+    ell.select();
     let (ex, ey) = (ell.borrow().x, ell.borrow().y);
     begin(&t, (ex + 30) as f64, (ey + 30) as f64);
     end(&t, 0.0, 0.0);
-    let sel = canvas_page_selected(p);
+    let sel = p.selected();
     assert_eq!(sel.len(), 1);
-    assert!(Rc::ptr_eq(&sel[0], &ell));
+    assert!(sel[0] == ell);
     // A text box: by its grip, not its text
     let text = item(&t, 2);
     let (gx, gy) = centre(&t, grip_of(&frame(&text)));
@@ -399,7 +393,7 @@ fn resize() {
     let t = open_page();
     let p: &CanvasPage = &t.page;
     let rect = item(&t, 0);
-    canvas_item_select(&rect);
+    rect.select();
     page_test_run(50);
     // The bottom-right corner: bigger
     let (hx, hy) = centre(&t, side_handle(&frame(&rect), 1, 1));
@@ -426,7 +420,7 @@ fn resize() {
     end(&t, 400.0, 400.0);
     // A text box: its width, at least MIN_TEXT_WIDTH
     let text = item(&t, 2);
-    canvas_item_select(&text);
+    text.select();
     page_test_run(50);
     let (hx, hy) = centre(&t, side_handle(&frame(&text), 1, 1));
     begin(&t, hx, hy);
@@ -447,7 +441,7 @@ fn points_and_turn() {
     let p: &CanvasPage = &t.page;
     let line = item(&t, 3);
     select_only(p, &line);
-    canvas_item_select(&line);
+    line.select();
     // A point dragged: moved, active, its end let go
     let (pt, lx, ly) = {
         let l = line.borrow();
@@ -493,7 +487,7 @@ fn points_and_turn() {
     assert!(drag_item(p).is_none());
     // The turn handle of the selected shape
     let rect = item(&t, 0);
-    canvas_item_select(&rect);
+    rect.select();
     page_test_run(50);
     let hx = rect.borrow().x as f64 + rect.borrow().w as f64 / 2.0;
     let hy = rect.borrow().y as f64 - 18.0;
@@ -513,9 +507,9 @@ fn page_clicks() {
     let t = open_page();
     let p: &CanvasPage = &t.page;
     // A press on the empty page: a band may follow
-    canvas_item_select(&item(&t, 0));
+    item(&t, 0).select();
     pressed(&t, 1, 300.0, 30.0);
-    let sel = canvas_page_selected(p);
+    let sel = p.selected();
     assert!(sel.is_empty());
     begin(&t, 300.0, 30.0);
     assert!(p.drag.borrow().band_pending);
@@ -536,10 +530,10 @@ fn page_clicks() {
     assert!(!p.drag.borrow().band_pending);
     end(&t, 0.0, 0.0);
     // Another tool: the clicks are its own
-    canvas_page_set_tool(p, CanvasTool::Ellipse);
+    p.set_tool(CanvasTool::Ellipse);
     pressed(&t, 2, 310.0, 200.0);
     assert_eq!(n_items(&t), n + 1);
-    canvas_page_set_tool(p, CanvasTool::Select);
+    p.set_tool(CanvasTool::Select);
     // No note: nothing
     let dir = p.dir.take();
     pressed(&t, 2, 310.0, 200.0);

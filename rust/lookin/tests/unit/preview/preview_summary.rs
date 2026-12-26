@@ -2,7 +2,7 @@
 //! folders and the notes trash, and their column alignment.
 
 use crate::support::Suite;
-use lookin::canvas::canvas_doc::{canvas_doc_create, CanvasDoc};
+use lookin::canvas::canvas_doc::CanvasDoc;
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
 use lookin::core::disk_volumes::VolumeKind;
@@ -280,7 +280,7 @@ fn lines() {
 fn canvas() {
     let tmp = crate::support::tmp_dir("summary-XXXXXX").to_str().unwrap().to_owned();
     let dir = Path::new(&tmp).join("Board.canvas").to_str().unwrap().to_owned();
-    assert!(canvas_doc_create(Path::new(&dir), Some("Board")).is_ok());
+    assert!(CanvasDoc::create(Path::new(&dir), Some("Board")).is_ok());
     let root = RowObj::new_root();
     let nb = add_row(&root, "notebook", "General", &tmp, "");
     let note = add_row(&nb, "note", "Board", &dir, "canvas");

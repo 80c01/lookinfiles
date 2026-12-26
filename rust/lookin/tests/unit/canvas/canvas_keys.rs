@@ -19,11 +19,8 @@ use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_keys::canvas_keys_zoom_step;
-use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_keys",
@@ -90,7 +87,7 @@ fn n_items(t: &PageTest) -> usize {
 }
 
 fn same(a: &CanvasItemRef, b: &CanvasItemRef) -> bool {
-    Rc::ptr_eq(a, b)
+    a == b
 }
 
 fn focus(t: &PageTest) -> Option<gtk4::Widget> {
@@ -159,7 +156,7 @@ fn page_keys() {
     }
     let t = open_page();
     let p = &*t.page;
-    canvas_page_selection_clear(p);
+    p.selection_clear();
     grab(p.surface());
     // Tool letters, Esc back to Select
     assert!(k!(&t, GDK_KEY_r, 0));
@@ -193,12 +190,12 @@ fn page_keys() {
     assert!(!k!(&t, GDK_KEY_space, SHIFT));
     // Ctrl+A: every block
     assert!(k!(&t, GDK_KEY_a, CTRL));
-    let sel = canvas_page_selected(p);
+    let sel = p.selected();
     assert_eq!(sel.len(), 4);
     assert!(!k!(&t, GDK_KEY_a, CTRL | SHIFT));
     // Ctrl+Enter: a new text box
-    canvas_page_selection_clear(p);
-    canvas_page_deselect(p);
+    p.selection_clear();
+    p.deselect();
     grab(p.surface());
     assert!(k!(&t, GDK_KEY_Return, CTRL));
     assert_eq!(n_items(&t), 5);
@@ -233,7 +230,7 @@ fn block_keys() {
     let t = open_page();
     let p = &*t.page;
     let rect = item(&t, 0);
-    canvas_item_select(&rect);
+    rect.select();
     assert_eq!(focus(&t), frame(&rect));
     // The arrows: 8, Shift: 40
     assert!(k!(&t, GDK_KEY_Right, 0));
@@ -252,16 +249,16 @@ fn block_keys() {
     k!(&t, GDK_KEY_Escape, 0);
     assert_eq!(p.tool.get(), CanvasTool::Select);
     // Tab: the next block, Shift+Tab back
-    canvas_item_select(&rect);
+    rect.select();
     assert!(k!(&t, GDK_KEY_Tab, 0));
     assert_eq!(focus(&t), frame(&item(&t, 1)));
     assert!(k!(&t, GDK_KEY_ISO_Left_Tab, SHIFT));
     assert_eq!(focus(&t), frame(&rect));
     // Esc: deselected
     assert!(k!(&t, GDK_KEY_Escape, 0));
-    assert!(!canvas_page_is_selected(p, Some(&rect)));
+    assert!(!p.is_selected(Some(&rect)));
     // Ctrl+D: a copy; Ctrl+C then Ctrl+V: pasted; Ctrl+X: cut
-    canvas_item_select(&rect);
+    rect.select();
     assert!(k!(&t, GDK_KEY_d, CTRL));
     assert_eq!(n_items(&t), 5);
     assert_eq!(item(&t, 4).borrow().x, 68 + 16);
@@ -272,24 +269,24 @@ fn block_keys() {
     assert!(k!(&t, GDK_KEY_x, CTRL));
     assert_eq!(n_items(&t), 5);
     // Ctrl+G: grouped; Ctrl+Shift+G: ungrouped
-    canvas_item_select(&rect);
-    canvas_page_select_toggle(p, Some(&item(&t, 1)));
-    canvas_item_select(&rect);
+    rect.select();
+    p.select_toggle(Some(&item(&t, 1)));
+    rect.select();
     assert!(k!(&t, GDK_KEY_g, CTRL));
     assert!(rect.borrow().group > 0);
     assert_eq!(item(&t, 1).borrow().group, rect.borrow().group);
     assert!(k!(&t, GDK_KEY_G, CTRL | SHIFT));
     assert_eq!(rect.borrow().group, 0);
     // Ctrl+Shift+K: locked, again: unlocked
-    canvas_item_select(&rect);
+    rect.select();
     assert!(k!(&t, GDK_KEY_K, CTRL | SHIFT));
     assert!(rect.borrow().locked);
     assert!(k!(&t, GDK_KEY_k, CTRL | SHIFT));
     assert!(!rect.borrow().locked);
     assert!(!k!(&t, GDK_KEY_k, CTRL));
     // Ctrl+] one step up, Ctrl+Shift+] to the front, Ctrl+[ back
-    canvas_page_selection_clear(p);
-    canvas_item_select(&rect);
+    p.selection_clear();
+    rect.select();
     assert!(k!(&t, GDK_KEY_bracketright, CTRL));
     assert!(same(&item(&t, 1), &rect));
     assert!(k!(&t, GDK_KEY_braceright, CTRL | SHIFT));
@@ -299,7 +296,7 @@ fn block_keys() {
     assert!(k!(&t, GDK_KEY_braceleft, CTRL | SHIFT));
     assert!(same(&item(&t, 0), &rect));
     // Delete: removed
-    canvas_item_select(&rect);
+    rect.select();
     let n = n_items(&t);
     assert!(k!(&t, GDK_KEY_Delete, 0));
     assert_eq!(n_items(&t), n - 1);
@@ -311,7 +308,7 @@ fn block_keys() {
         }
     }
     let line = line.expect("a line");
-    canvas_item_select(&line);
+    line.select();
     line.borrow_mut().active_point = 1;
     assert!(k!(&t, GDK_KEY_BackSpace, 0));
     assert_eq!(line.borrow().points.len(), 2);
@@ -328,7 +325,7 @@ fn block_keys() {
         }
     }
     let text = text.expect("a text box");
-    canvas_item_select(&text);
+    text.select();
     assert!(k!(&t, GDK_KEY_Return, 0));
     assert_eq!(focus(&t), content(&text));
     page_test_close(t);
@@ -354,7 +351,7 @@ fn typing() {
     let t = open_page();
     let p = &*t.page;
     let text = item(&t, 2);
-    canvas_item_edit(&text);
+    text.edit();
     assert_eq!(focus(&t), content(&text));
     // Letters, Space, Ctrl+A, Ctrl+Z are the text's
     assert!(!k!(&t, GDK_KEY_r, 0));
@@ -370,10 +367,10 @@ fn typing() {
     // Tab: the next block; back to the text, Esc selects it
     assert!(k!(&t, GDK_KEY_Tab, 0));
     assert_eq!(focus(&t), frame(&item(&t, 3)));
-    canvas_item_edit(&text);
+    text.edit();
     assert!(k!(&t, GDK_KEY_ISO_Left_Tab, SHIFT));
     assert_eq!(focus(&t), frame(&item(&t, 1)));
-    canvas_item_edit(&text);
+    text.edit();
     assert!(k!(&t, GDK_KEY_Escape, 0));
     assert_eq!(focus(&t), frame(&text));
     // Ctrl+V with a picture and text in the clipboard while typing: the
@@ -386,11 +383,11 @@ fn typing() {
     ];
     let u = gtk4::gdk::ContentProvider::new_union(&both);
     clip.set_content(Some(&u)).expect("set");
-    canvas_item_edit(&text);
+    text.edit();
     assert!(!k!(&t, GDK_KEY_v, CTRL));
     page_test_run(200);
     assert_eq!(n_items(&t), 4);
-    canvas_item_select(&text);
+    text.select();
     assert!(k!(&t, GDK_KEY_V, CTRL));
     page_test_run(300);
     assert_eq!(n_items(&t), 5);
@@ -458,7 +455,7 @@ fn more() {
     let text = item(&t, 2);
     let table = item(&t, 3);
     // Keypad Enter on a block edits it too
-    canvas_item_select(&text);
+    text.select();
     assert!(k!(&t, GDK_KEY_KP_Enter, 0));
     assert_eq!(focus(&t), content(&text));
     // Typing: Ctrl+Esc and Alt+Tab are not the block's
@@ -467,43 +464,43 @@ fn more() {
     k!(&t, GDK_KEY_Tab, ALT);
     assert_eq!(focus(&t), content(&text));
     // Ctrl+I: italic pending, pressed on the format bar
-    canvas_page_update_props(p);
+    p.update_props();
     // (the root not held: it must go with the window)
     let pressed = n_pressed(&p.root().expect("a root"));
     assert!(k!(&t, GDK_KEY_i, CTRL));
     assert_eq!(n_pressed(&p.root().expect("a root")), pressed + 1);
     // Blocks in the clipboard, Ctrl+V while typing: the text's
-    canvas_page_selection_clear(p);
-    canvas_item_select(&rect);
+    p.selection_clear();
+    rect.select();
     assert!(k!(&t, GDK_KEY_c, CTRL));
     page_test_run(100);
-    canvas_item_edit(&text);
+    text.edit();
     assert!(!k!(&t, GDK_KEY_v, CTRL));
     page_test_run(200);
     assert_eq!(n_items(&t), 4);
     // A picture alone in the clipboard, Ctrl+V while typing: a picture
     clipboard(p).set_texture(&texture());
-    canvas_item_edit(&text);
+    text.edit();
     assert!(k!(&t, GDK_KEY_v, CTRL));
     page_test_run(300);
     assert_eq!(n_items(&t), 5);
     assert_eq!(item(&t, 4).borrow().kind, BlockKind::Image);
     // Space on a block: the view moved by the pointer
-    canvas_item_select(&rect);
+    rect.select();
     assert!(k!(&t, GDK_KEY_space, 0));
     assert_eq!(cursor_name(p.surface()).as_deref(), Some("grab"));
     release(&t, GDK_KEY_space as u32);
     // Ctrl+Alt+A, Ctrl+Alt+D, Ctrl+Alt+Enter: not the page's
-    canvas_item_select(&rect);
+    rect.select();
     assert!(!k!(&t, GDK_KEY_a, CTRL | ALT));
     assert!(!k!(&t, GDK_KEY_d, CTRL | ALT));
     assert!(!k!(&t, GDK_KEY_Return, CTRL | ALT));
     assert_eq!(n_items(&t), 5);
     // Ctrl+Alt+G on a block, Ctrl+Shift+K on the page: not taken
-    canvas_page_selection_clear(p);
-    canvas_item_select(&rect);
-    canvas_page_select_toggle(p, Some(&item(&t, 1)));
-    canvas_item_select(&rect);
+    p.selection_clear();
+    rect.select();
+    p.select_toggle(Some(&item(&t, 1)));
+    rect.select();
     assert!(!k!(&t, GDK_KEY_g, CTRL | ALT));
     assert_eq!(rect.borrow().group, 0);
     grab(p.surface());
@@ -511,10 +508,10 @@ fn more() {
     assert!(!rect.borrow().locked);
     // The page focused with a block selected: Ctrl+C / X / D are not
     // taken
-    canvas_page_selection_clear(p);
-    canvas_page_select_toggle(p, Some(&rect));
+    p.selection_clear();
+    p.select_toggle(Some(&rect));
     grab(p.surface());
-    assert!(canvas_page_is_selected(p, Some(&rect)));
+    assert!(p.is_selected(Some(&rect)));
     assert!(!k!(&t, GDK_KEY_d, CTRL));
     assert!(!k!(&t, GDK_KEY_x, CTRL));
     assert_eq!(n_items(&t), 5);

@@ -7,7 +7,7 @@
 
 use crate::canvas::canvas_bind::canvas_bind_follow;
 use crate::canvas::canvas_doc::CanvasDoc;
-use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
+use crate::canvas::canvas_item::canvas_item_new;
 use crate::canvas::canvas_view::canvas_view_ensure_css;
 use crate::canvas::canvas_viewport::CanvasViewport;
 use crate::core::app_slots::Slot;
@@ -54,7 +54,7 @@ pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> boo
         let Some(it) = canvas_item_new(std::rc::Weak::new(), &surface, Some(dir), b, None) else {
             continue;
         };
-        let b = canvas_item_bounds_of(&it.borrow());
+        let b = it.borrow().bounds();
         w = w.max(b.x + b.w);
         h = h.max(b.y + b.h);
     }
