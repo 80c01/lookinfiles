@@ -481,6 +481,20 @@ fn wait_visible(f: &Fixture) {
     }
 }
 
+/// The view at its top, once GTK has ended the scrolling asked before (on a
+/// busy machine it still moves the view after the first set_value())
+fn back_to_top(v: &gtk4::Adjustment) {
+    let cap = gtk4::glib::monotonic_time() + 5 * 1_000_000;
+    let mut still = 0;
+    while still < 20 && gtk4::glib::monotonic_time() < cap {
+        spin();
+        still = if v.value() == 0.0 { still + 1 } else { 0 };
+        v.set_value(0.0);
+        gtk4::glib::usleep(5000);
+    }
+    assert_eq!(v.value(), 0.0);
+}
+
 fn scroll_back() {
     if no_display() {
         return;
@@ -508,9 +522,7 @@ fn scroll_back() {
     // The rebuild starts at the top: the cursor and the view come back
     set_text(&f, &t);
     let v = view(&f).vadjustment().unwrap();
-    v.set_value(0.0);
-    spin();
-    assert_eq!(v.value(), 0.0);
+    back_to_top(&v);
     shown(&f, Some(&doc), Some("/long.json"));
     assert_eq!(cursor(&f), start);
     wait_visible(&f);
