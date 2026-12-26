@@ -14,8 +14,7 @@ use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::org::org_doc::OrgVisibility;
 use crate::org::org_doc::{
-    heading_level, org_line, org_lines_join, org_lines_new, org_todo_config_new, org_todo_cycle, Lines, OrgPos,
-    OrgTodoConfig,
+    heading_level, org_line, org_lines_join, org_lines_new, org_todo_cycle, Lines, OrgPos, OrgTodoConfig,
 };
 use crate::org::org_fold::{orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use crate::org::org_list::{org_toggle_checkbox, org_update_statistics};
@@ -154,7 +153,7 @@ fn edit_file_line(file_path: Option<&[u8]>, file_line: i32, op: FileLineOp) -> b
     if file_line < 0 || file_line as usize >= lines.len() {
         return false;
     }
-    let cfg = org_todo_config_new(&lines);
+    let cfg = OrgTodoConfig::new(&lines);
     let Ok(now) = Now::now_local() else { return false };
     let mut pos = OrgPos { line: file_line, col: 0 };
     op(&mut lines, &mut pos, &cfg, &now) && gtk4::glib::file_set_contents(&path, &org_lines_join(&lines)).is_ok()
@@ -198,11 +197,6 @@ fn preview_view(app: App) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
         let view = app.text_view.get()?.downcast().ok()?;
         Some((view, app.buffer.get()?))
     }
-}
-
-/// The path of the previewed file
-fn preview_path(app: App) -> Option<Vec<u8>> {
-    preview_state::path(app)
 }
 
 /// The line info of the cursor's line
@@ -249,7 +243,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
 
     if on_todo {
         // Cycle TODO state
-        orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
+        orgmode_cycle_todo_at_line(preview_state::path(app).as_deref(), info.file_line);
         app_emit(app, AppEvent::PreviewStale);
         return true;
     }
@@ -261,7 +255,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
 
     // 2. If line has checkbox, toggle it
     if info.is_checkbox {
-        orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
+        orgmode_toggle_checkbox_at_line(preview_state::path(app).as_deref(), info.file_line);
         app_emit(app, AppEvent::PreviewStale);
         return true;
     }
@@ -297,7 +291,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: Key, state: ModifierType) -> 
     // 't': Cycle TODO state of current heading
     if keyval == Key::t && plain {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
-            orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
+            orgmode_cycle_todo_at_line(preview_state::path(app).as_deref(), info.file_line);
             app_emit(app, AppEvent::PreviewStale);
             return true;
         }
@@ -306,7 +300,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: Key, state: ModifierType) -> 
     // Space or Return on checkbox: toggle
     if (keyval == Key::space || keyval == Key::Return) && plain {
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
-            orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
+            orgmode_toggle_checkbox_at_line(preview_state::path(app).as_deref(), info.file_line);
             app_emit(app, AppEvent::PreviewStale);
             return true;
         }

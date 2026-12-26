@@ -447,7 +447,7 @@ fn org_run(tab: &Tab, cmd: OrgCmd, args: Option<OrgArgs>, remap: bool) -> bool {
     let orig = lines.clone();
     let mut pos = cursor_pos(tab);
     let mut local = args.unwrap_or_else(OrgArgs::new);
-    local.cfg = org_doc::org_todo_config_new(&lines);
+    local.cfg = OrgTodoConfig::new(&lines);
     local.now = crate::test_hooks::now_local();
     local.h = org_doc::org_heading_at(&lines, pos.line);
 
@@ -603,9 +603,9 @@ fn cmd_timestamp_shift(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, 
     let Some((s, e, mut ts)) = org_time::org_timestamp_find(line, b) else {
         return false;
     };
-    let f = if a.ch == b'd' { StampField::Day } else { org_time::org_timestamp_field_at(&ts, b - s) };
-    org_time::org_timestamp_add(&mut ts, f, if f == StampField::Minute { 5 * a.arg } else { a.arg });
-    let t = org_time::org_timestamp_format(&ts);
+    let f = if a.ch == b'd' { StampField::Day } else { ts.field_at(b - s) };
+    ts.add(f, if f == StampField::Minute { 5 * a.arg } else { a.arg });
+    let t = ts.format();
     let nl = [&line[..s as usize], &t, &line[e as usize..]].concat();
     l[p.line as usize] = nl;
     true
@@ -678,7 +678,7 @@ fn on_date_answer(tab: &Tab, text: Option<&[u8]>, data: Option<&[u8]>) {
         echo_bytes(tab, &[b"Cannot read the date \"", text, b"\""].concat());
         return;
     }
-    let t = org_time::org_timestamp_format(&ts);
+    let t = ts.format();
     if planning {
         a.text = Some(data.to_vec());
         a.text2 = Some(t.clone());
@@ -730,7 +730,7 @@ fn prompt_tags(tab: &Tab) {
         org_echo_str(tab, "Before first heading");
         return;
     }
-    let cfg = org_doc::org_todo_config_new(&lines);
+    let cfg = OrgTodoConfig::new(&lines);
     let tags = org_doc::org_get_tags(&lines, h, Some(&cfg)).unwrap_or_default();
     let initial = String::from_utf8_lossy(if tags.len() >= 2 { &tags[1..tags.len() - 1] } else { b"" }).into_owned();
     tab.emacs_prompt("Tags (a:b or a b): ", &initial, prompt_cb(on_tags_answer), None);
@@ -763,7 +763,7 @@ fn prompt_link(tab: &Tab) {
     tab.emacs_prompt("Link (URL, file:path, *Heading): ", "", prompt_cb(on_link_answer), None);
     // Tab completes internal links to the headings of the file
     let lines = buffer_lines(tab);
-    let cfg = org_doc::org_todo_config_new(&lines);
+    let cfg = OrgTodoConfig::new(&lines);
     let mut targets: Vec<String> = Vec::new();
     for l in &lines {
         let Some(h) = org_doc::org_heading_parse(l, Some(&cfg)) else { continue };
@@ -817,7 +817,7 @@ fn open_link(tab: &Tab) {
     let is_file = [&b"file:"[..], b"/", b"./", b"../", b"~/"].iter().any(|p| target.starts_with(p));
     if !is_file {
         let lines = buffer_lines(tab);
-        let cfg = org_doc::org_todo_config_new(&lines);
+        let cfg = OrgTodoConfig::new(&lines);
         let line = org_doc::org_link_find_internal(&lines, Some(&cfg), target);
         if line >= 0 {
             goto_line(tab, line);
@@ -888,7 +888,7 @@ fn navigate(tab: &Tab, nav: OrgNav) {
 /// headings above them
 fn sparse_tree(tab: &Tab, re: Option<&gtk4::glib::Regex>) {
     let lines = buffer_lines(tab);
-    let cfg = org_doc::org_todo_config_new(&lines);
+    let cfg = OrgTodoConfig::new(&lines);
     let n = lines.len() as i32;
     let mut keep = vec![false; n as usize];
     let mut count = 0;

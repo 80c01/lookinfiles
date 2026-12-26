@@ -21,13 +21,9 @@ fn skip_indent(line: &[u8]) -> usize {
     line.iter().take_while(|&&c| c == b' ' || c == b'\t').count()
 }
 
-fn is_line(line: &[u8]) -> bool {
-    line.get(skip_indent(line)) == Some(&b'|')
-}
-
 /// Whether line is a table line (a '|' after the indentation)
 pub fn org_table_is_line(line: &[u8]) -> bool {
-    is_line(line)
+    line.get(skip_indent(line)) == Some(&b'|')
 }
 
 /// Line i, "" out of range (org_line())
@@ -40,14 +36,14 @@ fn line_at(lines: &[Vec<u8>], i: i32) -> &[u8] {
 
 /// The lines [start, end) of the table at line, None when it is no table line
 pub fn org_table_bounds(lines: &[Vec<u8>], line: i32) -> Option<(i32, i32)> {
-    if !is_line(line_at(lines, line)) {
+    if !org_table_is_line(line_at(lines, line)) {
         return None;
     }
     let (mut s, mut e) = (line, line + 1);
-    while s > 0 && is_line(line_at(lines, s - 1)) {
+    while s > 0 && org_table_is_line(line_at(lines, s - 1)) {
         s -= 1;
     }
-    while e < lines.len() as i32 && is_line(line_at(lines, e)) {
+    while e < lines.len() as i32 && org_table_is_line(line_at(lines, e)) {
         e += 1;
     }
     Some((s, e))

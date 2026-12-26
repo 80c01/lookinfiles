@@ -1,10 +1,7 @@
 //! org_time: Org-mode timestamps.
 
 use crate::support::Suite;
-use lookin::org::org_time::{
-    org_timestamp_add, org_timestamp_apply_repeater, org_timestamp_field_at, org_timestamp_find, org_timestamp_format,
-    org_timestamp_minutes_between, org_timestamp_parse, org_timestamp_read, Now, OrgTimestamp,
-};
+use lookin::org::org_time::{org_timestamp_find, org_timestamp_parse, org_timestamp_read, Now, OrgTimestamp};
 use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
@@ -42,7 +39,7 @@ fn parse(s: &str) -> OrgTimestamp {
 
 /// ASSERT_FORMAT() of the C
 fn assert_format(ts: &OrgTimestamp, expected: &str) {
-    let got = org_timestamp_format(ts);
+    let got = ts.format();
     assert_eq!(std::str::from_utf8(&got).ok(), Some(expected));
 }
 
@@ -85,7 +82,7 @@ fn find(line: &CStr, col: i32, s: &mut i32, e: &mut i32, ts: &mut OrgTimestamp) 
 }
 
 fn field_at(ts: &OrgTimestamp, rel: i32) -> StampField {
-    org_timestamp_field_at(ts, rel)
+    ts.field_at(rel)
 }
 
 fn find_and_fields() {
@@ -108,7 +105,7 @@ fn find_and_fields() {
 }
 
 fn add_field(ts: &mut OrgTimestamp, field: StampField, n: i32) {
-    org_timestamp_add(ts, field, n);
+    ts.add(field, n);
 }
 
 fn add() {
@@ -130,7 +127,7 @@ fn add() {
 }
 
 fn apply_repeater(ts: &mut OrgTimestamp, now: &Now) -> bool {
-    org_timestamp_apply_repeater(ts, now)
+    ts.apply_repeater(now)
 }
 
 fn repeater() {
@@ -181,5 +178,5 @@ fn read() {
 fn minutes_between() {
     let a = parse("[2026-10-29 Thu 23:30]");
     let b = parse("[2026-10-30 Fri 01:05]");
-    assert_eq!(org_timestamp_minutes_between(&a, &b), 95);
+    assert_eq!(a.minutes_between(&b), 95);
 }

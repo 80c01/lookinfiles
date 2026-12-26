@@ -8,10 +8,10 @@ use lookin::org::org_doc::OrgFold;
 use lookin::org::org_doc::OrgVisibility;
 use lookin::org::org_doc::{
     org_clock_in, org_clock_out, org_collect_tags, org_entry_end, org_expand_template, org_fold_kind, org_get_tags,
-    org_heading_at, org_heading_build, org_heading_next, org_heading_parent, org_heading_parse, org_insert_heading,
-    org_link_at, org_link_find_internal, org_link_format, org_move_subtree, org_priority, org_promote,
-    org_set_planning, org_set_tags, org_startup_visibility, org_subtree_end, org_todo_config_new, org_todo_cycle,
-    org_todo_is_done, org_toggle_heading, Lines, OrgHeading, OrgPos, OrgSwap, OrgTodoConfig,
+    org_heading_at, org_heading_next, org_heading_parent, org_heading_parse, org_insert_heading, org_link_at,
+    org_link_find_internal, org_link_format, org_move_subtree, org_priority, org_promote, org_set_planning,
+    org_set_tags, org_startup_visibility, org_subtree_end, org_todo_cycle, org_todo_is_done, org_toggle_heading, Lines,
+    OrgHeading, OrgPos, OrgSwap, OrgTodoConfig,
 };
 use lookin::org::org_list::{
     org_ctrl_c_minus, org_cycle_bullet, org_indent_item, org_insert_item, org_item_parse, org_move_item,
@@ -68,7 +68,7 @@ fn fixed_now() -> Now {
 }
 
 fn config_new(lines: &Lines) -> OrgTodoConfig {
-    org_todo_config_new(lines)
+    OrgTodoConfig::new(lines)
 }
 
 // ---- Operations wrapped for check() ----
@@ -168,7 +168,7 @@ fn heading_parse() {
 
 fn heading_build_tags_column() {
     let h = OrgHeading { level: 1, title: Some(b"Title".to_vec()), tags: Some(b":a:".to_vec()), ..Default::default() };
-    let s = String::from_utf8(org_heading_build(&h)).unwrap();
+    let s = String::from_utf8(h.build()).unwrap();
     assert_eq!(s.chars().count(), 77);
     assert!(s.starts_with("* Title "));
     assert!(s.ends_with(" :a:"));
