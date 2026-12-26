@@ -487,6 +487,10 @@ fn add_text(
     let weak = it.downgrade();
     watch_buffer(&weak, &buffer);
     view.connect_map(fit_height);
+    // On a page already shown (undo, paste), it was mapped with its frame
+    if view.is_mapped() {
+        fit_height(&view);
+    }
     for signal in ["apply-tag", "remove-tag"] {
         let view = view.downgrade();
         buffer.connect_local(signal, true, move |_| {

@@ -32,6 +32,7 @@ pub const SUITE: Suite = Suite {
         ("typing", typing),
         ("more", more),
         ("restyled", restyled),
+        ("rebuilt", rebuilt),
     ],
     init: Some(init),
     ..Suite::BASE
@@ -572,6 +573,34 @@ fn restyled() {
         assert!(view.height() > 10, "box {n}: height {}", view.height());
         k!(&t, GDK_KEY_Escape, 0);
         k!(&t, GDK_KEY_Delete, 0);
+    }
+    page_test_close(t);
+}
+
+/// The text boxes built again by an undo or a redo have the height of their
+/// text, not the one of a text wrapped to no width
+fn rebuilt() {
+    if no_display() {
+        return;
+    }
+    let t = open_page();
+    let p = &*t.page;
+    grab(p.surface());
+    assert!(k!(&t, GDK_KEY_Return, CTRL));
+    page_test_run(60);
+    let view = focus(&t).and_downcast::<gtk4::TextView>().expect("a text box typed in");
+    view.emit_by_name::<()>("insert-at-cursor", &[&"some words on one line"]);
+    page_test_run(250);
+    let last_height = || p.surface().last_child().expect("the box").height();
+    let height = last_height();
+    k!(&t, GDK_KEY_Escape, 0);
+    k!(&t, GDK_KEY_Delete, 0);
+    for n in 0..4 {
+        p.undo(false);
+        page_test_run(250);
+        assert_eq!(last_height(), height, "undo {n}");
+        p.undo(true);
+        page_test_run(60);
     }
     page_test_close(t);
 }
