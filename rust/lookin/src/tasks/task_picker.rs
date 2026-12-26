@@ -126,6 +126,39 @@ fn factory(project: Vec<u8>) -> gtk4::SignalListItemFactory {
     factory
 }
 
+/// The keys of the filter: Escape closes the picker, the arrows move in the list
+fn filter_keys(dlg: &AppDialog, list: &gtk4::ListView, selection: &gtk4::SingleSelection) -> gtk4::EventControllerKey {
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(
+        #[weak]
+        dlg,
+        #[weak]
+        list,
+        #[weak]
+        selection,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_, keyval, _, _| {
+            // Escape closes the picker (the search entry would only clear its text)
+            if keyval == gdk::Key::Escape {
+                dlg.response(ResponseType::Cancel);
+                return glib::Propagation::Stop;
+            }
+            let delta = match keyval {
+                gdk::Key::Down | gdk::Key::KP_Down => 1,
+                gdk::Key::Up | gdk::Key::KP_Up => -1,
+                gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 10,
+                gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -10,
+                _ => return glib::Propagation::Proceed,
+            };
+            move_selection(&selection, &list, delta);
+            glib::Propagation::Stop
+        }
+    ));
+    keys
+}
+
 /// The list of tasks (copied) of project, chosen (if any) selected first;
 /// run is called with the one chosen (`app` the application's data)
 pub fn task_picker_show(
@@ -210,35 +243,7 @@ pub fn task_picker_show(
             run_selected(app, &dlg, &selection, &project, &run);
         }
     ));
-    let keys = gtk4::EventControllerKey::new();
-    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(
-        #[weak]
-        dlg,
-        #[weak]
-        list,
-        #[weak]
-        selection,
-        #[upgrade_or]
-        glib::Propagation::Proceed,
-        move |_, keyval, _, _| {
-            // Escape closes the picker (the search entry would only clear its text)
-            if keyval == gdk::Key::Escape {
-                dlg.response(ResponseType::Cancel);
-                return glib::Propagation::Stop;
-            }
-            let delta = match keyval {
-                gdk::Key::Down | gdk::Key::KP_Down => 1,
-                gdk::Key::Up | gdk::Key::KP_Up => -1,
-                gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 10,
-                gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -10,
-                _ => return glib::Propagation::Proceed,
-            };
-            move_selection(&selection, &list, delta);
-            glib::Propagation::Stop
-        }
-    ));
-    entry.add_controller(keys);
+    entry.add_controller(filter_keys(&dlg, &list, &selection));
     area.append(&entry);
 
     list.connect_activate(glib::clone!(

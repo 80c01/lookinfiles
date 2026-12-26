@@ -82,7 +82,7 @@ fn new_def(label: &str, argv: &[&str], dir: &str) -> TaskDef {
 }
 
 fn line_of(def: &TaskDef) -> String {
-    String::from_utf8(task_remote_command_line(def)).unwrap()
+    String::from_utf8(def.command_line()).unwrap()
 }
 
 fn command_line() {

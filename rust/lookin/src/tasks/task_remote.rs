@@ -65,35 +65,32 @@ struct Shared {
     places: Mutex<Option<(Vec<u8>, Vec<u8>)>>,
 }
 
-/// A quoted argument for the shell
-fn quote(arg: &[u8]) -> Vec<u8> {
-    ssh_session_quote(arg)
-}
-
-/// The shell command running def on its machine: its process id first,
-/// then the task, errors merged into the output
-pub fn task_remote_command_line(def: &TaskDef) -> Vec<u8> {
-    let mut s = [&b"exec 2>&1; echo \""[..], PID_MARK, b"$$\"; exec"].concat();
-    if !def.env.is_empty() {
-        s.extend_from_slice(b" env");
-        for e in &def.env {
-            s.push(b' ');
-            s.extend(quote(e));
-        }
-    }
-    match def.detail.as_deref().filter(|_| def.shell) {
-        Some(detail) => {
-            s.extend_from_slice(b" sh -c ");
-            s.extend(quote(detail));
-        }
-        None => {
-            for a in &def.argv {
+impl TaskDef {
+    /// The shell command running def on its machine: its process id first,
+    /// then the task, errors merged into the output
+    pub fn command_line(&self) -> Vec<u8> {
+        let mut s = [&b"exec 2>&1; echo \""[..], PID_MARK, b"$$\"; exec"].concat();
+        if !self.env.is_empty() {
+            s.extend_from_slice(b" env");
+            for e in &self.env {
                 s.push(b' ');
-                s.extend(quote(a));
+                s.extend(ssh_session_quote(e));
             }
         }
+        match self.detail.as_deref().filter(|_| self.shell) {
+            Some(detail) => {
+                s.extend_from_slice(b" sh -c ");
+                s.extend(ssh_session_quote(detail));
+            }
+            None => {
+                for a in &self.argv {
+                    s.push(b' ');
+                    s.extend(ssh_session_quote(a));
+                }
+            }
+        }
+        s
     }
-    s
 }
 
 /// The process number of the first line of output, 0 when it is not one
@@ -163,92 +160,100 @@ fn on_event(id: u64, event: &Event) {
     }
 }
 
-/// Hand an event to the main thread (in order: the same priority; a source
-/// of its own, as the main context could else run it in this thread)
-fn post(t: &Shared, event: Event) {
-    let id = t.id;
-    gtk4::glib::idle_add_full(gtk4::glib::Priority::DEFAULT, move || {
-        on_event(id, &event);
-        gtk4::glib::ControlFlow::Break
-    });
+impl Shared {
+    /// Hand an event to the main thread (in order: the same priority; a source
+    /// of its own, as the main context could else run it in this thread)
+    fn post(&self, event: Event) {
+        let id = self.id;
+        gtk4::glib::idle_add_full(gtk4::glib::Priority::DEFAULT, move || {
+            on_event(id, &event);
+            gtk4::glib::ControlFlow::Break
+        });
+    }
 }
 
 // --- The thread ---
 
-/// The output read: the first line (the process number) kept back
-fn take_output(t: &Shared, first: &mut Vec<u8>, first_done: &mut bool, buf: &[u8]) {
-    if *first_done {
-        post(t, Event::Output(buf.to_vec()));
-        return;
-    }
-    first.extend_from_slice(buf);
-    let nl = first.iter().position(|&c| c == b'\n');
-    if nl.is_none() && first.len() < MAX_FIRST_LINE {
-        return;
-    }
-    *first_done = true;
-    let mut skip = 0;
-    if let Some(nl) = nl {
-        // g_strndup(): up to a NUL
-        let pid = task_remote_parse_pid(glib::until_nul(&first[..nl]));
-        if pid > 0 {
-            t.running.lock().unwrap_or_else(|e| e.into_inner()).pid = pid;
-            skip = nl + 1;
+impl Shared {
+    /// The output read: the first line (the process number) kept back
+    fn take_output(&self, first: &mut Vec<u8>, first_done: &mut bool, buf: &[u8]) {
+        if *first_done {
+            self.post(Event::Output(buf.to_vec()));
+            return;
         }
+        first.extend_from_slice(buf);
+        let nl = first.iter().position(|&c| c == b'\n');
+        if nl.is_none() && first.len() < MAX_FIRST_LINE {
+            return;
+        }
+        *first_done = true;
+        let mut skip = 0;
+        if let Some(nl) = nl {
+            // g_strndup(): up to a NUL
+            let pid = task_remote_parse_pid(glib::until_nul(&first[..nl]));
+            if pid > 0 {
+                self.running.lock().unwrap_or_else(|e| e.into_inner()).pid = pid;
+                skip = nl + 1;
+            }
+        }
+        if first.len() > skip {
+            self.post(Event::Output(first[skip..].to_vec()));
+        }
+        first.clear();
     }
-    if first.len() > skip {
-        post(t, Event::Output(first[skip..].to_vec()));
-    }
-    first.clear();
 }
 
-/// The task's folders: where its machine is seen, that folder and the
-/// task's own on the machine; else why not
-fn places_of(def: &TaskDef) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), Vec<u8>> {
-    let no_place = || tr("the folder is not on a remote machine").as_bytes().to_vec();
-    let mount = vfs_mount_of(&def.dir).ok_or_else(no_place)?;
-    let root = vfs_remote_dir(&mount).map_err(|e| e.message().as_bytes().to_vec())?;
-    let dir = vfs_remote_dir(&def.dir).map_err(|e| e.message().as_bytes().to_vec())?;
-    Ok((mount, root, dir))
+impl TaskDef {
+    /// The task's folders: where its machine is seen, that folder and the
+    /// task's own on the machine; else why not
+    fn places(&self) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), Vec<u8>> {
+        let no_place = || tr("the folder is not on a remote machine").as_bytes().to_vec();
+        let mount = vfs_mount_of(&self.dir).ok_or_else(no_place)?;
+        let root = vfs_remote_dir(&mount).map_err(|e| e.message().as_bytes().to_vec())?;
+        let dir = vfs_remote_dir(&self.dir).map_err(|e| e.message().as_bytes().to_vec())?;
+        Ok((mount, root, dir))
+    }
 }
 
-fn remote_thread(t: &Shared) {
-    let def = &t.def;
-    let (mount, root, dir) = match places_of(def) {
-        Ok(p) => p,
-        Err(why) => return post(t, Event::Done(-1, Some(why))),
-    };
-    *t.places.lock().unwrap_or_else(|e| e.into_inner()) = Some((mount, root));
-    if t.cancelled.load(Ordering::SeqCst) {
-        return post(t, Event::Done(-1, None));
-    }
-    let mut process = match vfs_spawn_process(&def.dir, &task_remote_command_line(def)) {
-        Ok(p) => p,
-        Err(e) => return post(t, Event::Done(-1, Some(e.message().as_bytes().to_vec()))),
-    };
-    t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = Some(process.stopper());
-    post(t, Event::Ready(dir));
-    // No input: a question asked would wait forever
-    if let Some(stdin) = process.try_stdin() {
-        let _ = stdin.close(gtk4::gio::Cancellable::NONE);
-    }
-    let input = process.try_stdout();
-    let mut buf = vec![0u8; READ_BYTES];
-    let mut first = Vec::new();
-    let mut first_done = false;
-    while let Some(input) = &input {
-        match input.read(&mut buf[..], gtk4::gio::Cancellable::NONE) {
-            Ok(n) if n > 0 => take_output(t, &mut first, &mut first_done, &buf[..n]),
-            _ => break,
+impl Shared {
+    fn run(&self) {
+        let def = &self.def;
+        let (mount, root, dir) = match def.places() {
+            Ok(p) => p,
+            Err(why) => return self.post(Event::Done(-1, Some(why))),
+        };
+        *self.places.lock().unwrap_or_else(|e| e.into_inner()) = Some((mount, root));
+        if self.cancelled.load(Ordering::SeqCst) {
+            return self.post(Event::Done(-1, None));
         }
+        let mut process = match vfs_spawn_process(&def.dir, &def.command_line()) {
+            Ok(p) => p,
+            Err(e) => return self.post(Event::Done(-1, Some(e.message().as_bytes().to_vec()))),
+        };
+        self.running.lock().unwrap_or_else(|e| e.into_inner()).proc = Some(process.stopper());
+        self.post(Event::Ready(dir));
+        // No input: a question asked would wait forever
+        if let Some(stdin) = process.try_stdin() {
+            let _ = stdin.close(gtk4::gio::Cancellable::NONE);
+        }
+        let input = process.try_stdout();
+        let mut buf = vec![0u8; READ_BYTES];
+        let mut first = Vec::new();
+        let mut first_done = false;
+        while let Some(input) = &input {
+            match input.read(&mut buf[..], gtk4::gio::Cancellable::NONE) {
+                Ok(n) if n > 0 => self.take_output(&mut first, &mut first_done, &buf[..n]),
+                _ => break,
+            }
+        }
+        if !first.is_empty() {
+            self.post(Event::Output(first));
+        }
+        let status = process.wait();
+        self.running.lock().unwrap_or_else(|e| e.into_inner()).proc = None;
+        drop(process);
+        self.post(Event::Done(status, None));
     }
-    if !first.is_empty() {
-        post(t, Event::Output(first));
-    }
-    let status = process.wait();
-    t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = None;
-    drop(process);
-    post(t, Event::Done(status, None));
 }
 
 impl TaskRemote {
@@ -268,10 +273,9 @@ impl TaskRemote {
             places: Mutex::new(None),
         });
         let thread_shared = Arc::clone(&shared);
-        let spawned =
-            std::thread::Builder::new().name("task-remote".into()).spawn(move || remote_thread(&thread_shared));
+        let spawned = std::thread::Builder::new().name("task-remote".into()).spawn(move || thread_shared.run());
         if spawned.is_err() {
-            post(&shared, Event::Done(-1, None));
+            shared.post(Event::Done(-1, None));
         }
         TaskRemote(shared)
     }

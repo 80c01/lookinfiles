@@ -31,20 +31,15 @@ const MARKERS: [&[u8]; 13] = [
     b".lookinfiles/tasks.toml",
 ];
 
-/// g_build_filename() of two parts
-fn build(dir: &[u8], name: &[u8]) -> Vec<u8> {
-    glib::build_filename(dir, name)
-}
-
 /// Files are read through vfs: a remote machine's over SFTP, others here
 fn has_file(dir: &[u8], name: &[u8]) -> bool {
-    let path = build(dir, name);
+    let path = glib::build_filename(dir, name);
     vfs_file_test(&path, FILE_TEST_IS_REGULAR)
 }
 
 /// The text of dir/name up to its first NUL, at most MAX_FILE_BYTES
 fn read_file(dir: &[u8], name: &[u8]) -> Option<Vec<u8>> {
-    read_path(&build(dir, name))
+    read_path(&glib::build_filename(dir, name))
 }
 
 /// The text of path up to its first NUL, at most MAX_FILE_BYTES
@@ -294,26 +289,28 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
 }
 
-fn add_make(tasks: &mut Tasks, dir: &[u8], jobs_n: u32) {
-    let file: &[u8] = if has_file(dir, b"GNUmakefile") {
-        b"GNUmakefile"
-    } else if has_file(dir, b"makefile") {
-        b"makefile"
-    } else if has_file(dir, b"Makefile") {
-        b"Makefile"
-    } else {
-        return;
-    };
-    let jobs = jobs_flag(jobs_n);
-    match &jobs {
-        Some(j) => tasks.add(dir, &cat(&[b"make ", j]), &[b"make", j]),
-        None => tasks.add(dir, b"make", &[b"make"]),
-    }
-    let text = read_file(dir, file).unwrap_or_default();
-    for t in make_targets(&text) {
+impl Tasks {
+    fn add_make(&mut self, dir: &[u8], jobs_n: u32) {
+        let file: &[u8] = if has_file(dir, b"GNUmakefile") {
+            b"GNUmakefile"
+        } else if has_file(dir, b"makefile") {
+            b"makefile"
+        } else if has_file(dir, b"Makefile") {
+            b"Makefile"
+        } else {
+            return;
+        };
+        let jobs = jobs_flag(jobs_n);
         match &jobs {
-            Some(j) => tasks.add(dir, &cat(&[b"make ", j, b" ", t]), &[b"make", j, t]),
-            None => tasks.add(dir, &cat(&[b"make ", t]), &[b"make", t]),
+            Some(j) => self.add(dir, &cat(&[b"make ", j]), &[b"make", j]),
+            None => self.add(dir, b"make", &[b"make"]),
+        }
+        let text = read_file(dir, file).unwrap_or_default();
+        for t in make_targets(&text) {
+            match &jobs {
+                Some(j) => self.add(dir, &cat(&[b"make ", j, b" ", t]), &[b"make", j, t]),
+                None => self.add(dir, &cat(&[b"make ", t]), &[b"make", t]),
+            }
         }
     }
 }
@@ -338,99 +335,103 @@ fn cargo_root(dir: &[u8]) -> Vec<u8> {
     }
 }
 
-fn add_cargo(tasks: &mut Tasks, dir: &[u8]) {
-    if !has_file(dir, b"Cargo.toml") {
-        return;
-    }
-    let root = cargo_root(dir);
-    for verb in [b"build".as_slice(), b"check", b"test", b"clippy", b"run"] {
-        tasks.add(&root, &cat(&[b"cargo ", verb]), &[b"cargo", verb]);
-    }
-}
-
-fn add_npm(tasks: &mut Tasks, dir: &[u8]) {
-    if !has_file(dir, b"package.json") {
-        return;
-    }
-    let runner: &[u8] = if has_file(dir, b"pnpm-lock.yaml") {
-        b"pnpm"
-    } else if has_file(dir, b"yarn.lock") {
-        b"yarn"
-    } else if has_file(dir, b"bun.lockb") || has_file(dir, b"bun.lock") {
-        b"bun"
-    } else {
-        b"npm"
-    };
-    let text = read_file(dir, b"package.json").unwrap_or_default();
-    let scripts = npm_scripts(&text);
-    // The build script first: the default
-    for pass in 0..2 {
-        for s in &scripts {
-            if (s.as_slice() == b"build") != (pass == 0) {
-                continue;
-            }
-            tasks.add(dir, &cat(&[runner, b" run ", s]), &[runner, b"run", s]);
+impl Tasks {
+    fn add_cargo(&mut self, dir: &[u8]) {
+        if !has_file(dir, b"Cargo.toml") {
+            return;
+        }
+        let root = cargo_root(dir);
+        for verb in [b"build".as_slice(), b"check", b"test", b"clippy", b"run"] {
+            self.add(&root, &cat(&[b"cargo ", verb]), &[b"cargo", verb]);
         }
     }
-}
 
-fn add_go(tasks: &mut Tasks, dir: &[u8]) {
-    if !has_file(dir, b"go.mod") {
-        return;
+    fn add_npm(&mut self, dir: &[u8]) {
+        if !has_file(dir, b"package.json") {
+            return;
+        }
+        let runner: &[u8] = if has_file(dir, b"pnpm-lock.yaml") {
+            b"pnpm"
+        } else if has_file(dir, b"yarn.lock") {
+            b"yarn"
+        } else if has_file(dir, b"bun.lockb") || has_file(dir, b"bun.lock") {
+            b"bun"
+        } else {
+            b"npm"
+        };
+        let text = read_file(dir, b"package.json").unwrap_or_default();
+        let scripts = npm_scripts(&text);
+        // The build script first: the default
+        for pass in 0..2 {
+            for s in &scripts {
+                if (s.as_slice() == b"build") != (pass == 0) {
+                    continue;
+                }
+                self.add(dir, &cat(&[runner, b" run ", s]), &[runner, b"run", s]);
+            }
+        }
     }
-    tasks.add(dir, b"go build ./...", &[b"go", b"build", b"./..."]);
-    tasks.add(dir, b"go test ./...", &[b"go", b"test", b"./..."]);
-    tasks.add(dir, b"go vet ./...", &[b"go", b"vet", b"./..."]);
+
+    fn add_go(&mut self, dir: &[u8]) {
+        if !has_file(dir, b"go.mod") {
+            return;
+        }
+        self.add(dir, b"go build ./...", &[b"go", b"build", b"./..."]);
+        self.add(dir, b"go test ./...", &[b"go", b"test", b"./..."]);
+        self.add(dir, b"go vet ./...", &[b"go", b"vet", b"./..."]);
+    }
 }
 
 /// The first of the build folders names under dir holding file, or None
 fn build_dir_with(dir: &[u8], names: &[&'static [u8]], file: &[u8]) -> Option<&'static [u8]> {
-    names.iter().copied().find(|n| has_file(&build(dir, n), file))
+    names.iter().copied().find(|n| has_file(&glib::build_filename(dir, n), file))
 }
 
-fn add_cmake_meson_ninja(tasks: &mut Tasks, dir: &[u8], jobs_n: u32) {
-    if has_file(dir, b"CMakeLists.txt") {
-        let names: [&[u8]; 4] = [b"build", b"cmake-build-debug", b"cmake-build-release", b"out/build"];
-        let jobs = jobs_count(jobs_n).to_string().into_bytes();
-        match build_dir_with(dir, &names, b"CMakeCache.txt") {
-            Some(b) => tasks.add(
-                dir,
-                &cat(&[b"cmake --build ", b, b" --parallel ", &jobs]),
-                &[b"cmake", b"--build", b, b"--parallel", &jobs],
-            ),
-            None => tasks.add(dir, b"cmake -B build", &[b"cmake", b"-B", b"build"]),
-        }
-    }
-    if has_file(dir, b"meson.build") {
-        let names: [&[u8]; 3] = [b"build", b"builddir", b"_build"];
-        match build_dir_with(dir, &names, b"build.ninja") {
-            Some(b) => {
-                tasks.add(dir, &cat(&[b"ninja -C ", b]), &[b"ninja", b"-C", b]);
-                tasks.add(dir, &cat(&[b"meson test -C ", b]), &[b"meson", b"test", b"-C", b]);
+impl Tasks {
+    fn add_cmake_meson_ninja(&mut self, dir: &[u8], jobs_n: u32) {
+        if has_file(dir, b"CMakeLists.txt") {
+            let names: [&[u8]; 4] = [b"build", b"cmake-build-debug", b"cmake-build-release", b"out/build"];
+            let jobs = jobs_count(jobs_n).to_string().into_bytes();
+            match build_dir_with(dir, &names, b"CMakeCache.txt") {
+                Some(b) => self.add(
+                    dir,
+                    &cat(&[b"cmake --build ", b, b" --parallel ", &jobs]),
+                    &[b"cmake", b"--build", b, b"--parallel", &jobs],
+                ),
+                None => self.add(dir, b"cmake -B build", &[b"cmake", b"-B", b"build"]),
             }
-            None => tasks.add(dir, b"meson setup build", &[b"meson", b"setup", b"build"]),
         }
-    } else if has_file(dir, b"build.ninja") {
-        tasks.add(dir, b"ninja", &[b"ninja"]);
+        if has_file(dir, b"meson.build") {
+            let names: [&[u8]; 3] = [b"build", b"builddir", b"_build"];
+            match build_dir_with(dir, &names, b"build.ninja") {
+                Some(b) => {
+                    self.add(dir, &cat(&[b"ninja -C ", b]), &[b"ninja", b"-C", b]);
+                    self.add(dir, &cat(&[b"meson test -C ", b]), &[b"meson", b"test", b"-C", b]);
+                }
+                None => self.add(dir, b"meson setup build", &[b"meson", b"setup", b"build"]),
+            }
+        } else if has_file(dir, b"build.ninja") {
+            self.add(dir, b"ninja", &[b"ninja"]);
+        }
     }
-}
 
-fn add_python(tasks: &mut Tasks, dir: &[u8]) {
-    if !has_file(dir, b"pyproject.toml") && !has_file(dir, b"setup.py") && !has_file(dir, b"pytest.ini") {
-        return;
+    fn add_python(&mut self, dir: &[u8]) {
+        if !has_file(dir, b"pyproject.toml") && !has_file(dir, b"setup.py") && !has_file(dir, b"pytest.ini") {
+            return;
+        }
+        let python: &[u8] = if cfg!(windows) { b"python" } else { b"python3" };
+        self.add(dir, b"pytest", &[python, b"-m", b"pytest"]);
     }
-    let python: &[u8] = if cfg!(windows) { b"python" } else { b"python3" };
-    tasks.add(dir, b"pytest", &[python, b"-m", b"pytest"]);
-}
 
-/// The project's own tasks (.lookinfiles/tasks.toml); problem: what is
-/// wrong with the file
-fn add_config(tasks: &mut Tasks, dir: &[u8], problem: &mut Option<Vec<u8>>) {
-    let path = task_config_path(dir);
-    let Some(text) = read_path(&path) else { return };
-    match task_config_parse(&text, dir) {
-        Ok(own) => tasks.list.extend(own),
-        Err(e) => *problem = Some(cat(&[&path, b": ", e.message().as_bytes()])),
+    /// The project's own tasks (.lookinfiles/tasks.toml); problem: what is
+    /// wrong with the file
+    fn add_config(&mut self, dir: &[u8], problem: &mut Option<Vec<u8>>) {
+        let path = task_config_path(dir);
+        let Some(text) = read_path(&path) else { return };
+        match task_config_parse(&text, dir) {
+            Ok(own) => self.list.extend(own),
+            Err(e) => *problem = Some(cat(&[&path, b": ", e.message().as_bytes()])),
+        }
     }
 }
 
@@ -440,13 +441,13 @@ fn add_config(tasks: &mut Tasks, dir: &[u8], problem: &mut Option<Vec<u8>>) {
 pub fn task_detect(dir: &[u8], jobs: u32) -> (Vec<TaskDef>, Option<Vec<u8>>) {
     let mut tasks = Tasks { list: Vec::new() };
     let mut problem = None;
-    add_config(&mut tasks, dir, &mut problem);
-    add_make(&mut tasks, dir, jobs);
-    add_cargo(&mut tasks, dir);
-    add_cmake_meson_ninja(&mut tasks, dir, jobs);
-    add_npm(&mut tasks, dir);
-    add_go(&mut tasks, dir);
-    add_python(&mut tasks, dir);
+    tasks.add_config(dir, &mut problem);
+    tasks.add_make(dir, jobs);
+    tasks.add_cargo(dir);
+    tasks.add_cmake_meson_ninja(dir, jobs);
+    tasks.add_npm(dir);
+    tasks.add_go(dir);
+    tasks.add_python(dir);
     (tasks.list, problem)
 }
 

@@ -261,102 +261,106 @@ struct TaskTable {
 
 const KEYS: [&[u8]; 7] = [b"name", b"command", b"args", b"cwd", b"env", b"matcher", b"default"];
 
-/// Put value v in t under key
-fn set_key(ps: &mut Parser, t: &mut TaskTable, key: &[u8], v: Value) -> bool {
-    if !KEYS.contains(&key) {
-        return ps.fail(format(&tr("unknown key %s (name, command, args, cwd, env, matcher, default)"), &[key]));
-    }
-    let what = match (key, &v) {
-        (b"args", Value::Array(_)) | (b"env", Value::Table(_)) | (b"default", Value::Bool(_)) => None,
-        (b"args", _) => Some(tr("an array of strings")),
-        (b"env", _) => Some(tr("a table of strings")),
-        (b"default", _) => Some(tr("true or false")),
-        (_, Value::Str(_)) => None,
-        _ => Some(tr("a string")),
-    };
-    if let Some(what) = what {
-        return ps.fail(format(&tr("%1$s must be %2$s"), &[key, what.as_bytes()]));
-    }
-    let seen = match key {
-        b"name" => t.name.is_some(),
-        b"command" => t.command.is_some(),
-        b"args" => t.args.is_some(),
-        b"cwd" => t.cwd.is_some(),
-        b"env" => t.env.is_some(),
-        b"matcher" => t.matcher.is_some(),
-        _ => false,
-    };
-    if seen {
-        return ps.fail(format(&tr("%s is given twice"), &[key]));
-    }
-    match (key, v) {
-        (b"name", Value::Str(s)) => t.name = Some(s),
-        (b"command", Value::Str(s)) => t.command = Some(s),
-        (b"args", Value::Array(a)) => t.args = Some(a),
-        (b"cwd", Value::Str(s)) => t.cwd = Some(s),
-        (b"env", Value::Table(a)) => t.env = Some(a),
-        (b"matcher", Value::Str(s)) => t.matcher = Some(s),
-        (_, Value::Bool(b)) => t.is_default = b,
-        _ => {}
-    }
-    true
-}
-
-/// A complete task: a name, one command, a matcher that compiles
-fn check_table(ps: &mut Parser, t: &TaskTable) -> bool {
-    ps.line = t.line;
-    if t.name.as_ref().is_none_or(Vec::is_empty) {
-        return ps.fail(tr("the task has no name"));
-    }
-    let has_args = t.args.as_ref().is_some_and(|a| !a.is_empty());
-    if t.command.is_some() == has_args {
-        return ps.fail(tr("give the task either command or args"));
-    }
-    if t.command.as_ref().is_some_and(Vec::is_empty) {
-        return ps.fail(tr("the command is empty"));
-    }
-    if let Some(m) = &t.matcher {
-        let groups = match regex_groups(m) {
-            Ok(groups) => groups,
-            Err(why) => {
-                return ps.fail(format(
-                    &tr("the matcher is not a valid regular expression: %s"),
-                    &[why.message().as_bytes()],
-                ))
-            }
-        };
-        if !groups {
-            return ps.fail(tr("the matcher needs the groups (?<file>...) and (?<line>...)"));
+impl Parser<'_> {
+    /// Put value v in t under key
+    fn set_key(&mut self, t: &mut TaskTable, key: &[u8], v: Value) -> bool {
+        if !KEYS.contains(&key) {
+            return self.fail(format(&tr("unknown key %s (name, command, args, cwd, env, matcher, default)"), &[key]));
         }
+        let what = match (key, &v) {
+            (b"args", Value::Array(_)) | (b"env", Value::Table(_)) | (b"default", Value::Bool(_)) => None,
+            (b"args", _) => Some(tr("an array of strings")),
+            (b"env", _) => Some(tr("a table of strings")),
+            (b"default", _) => Some(tr("true or false")),
+            (_, Value::Str(_)) => None,
+            _ => Some(tr("a string")),
+        };
+        if let Some(what) = what {
+            return self.fail(format(&tr("%1$s must be %2$s"), &[key, what.as_bytes()]));
+        }
+        let seen = match key {
+            b"name" => t.name.is_some(),
+            b"command" => t.command.is_some(),
+            b"args" => t.args.is_some(),
+            b"cwd" => t.cwd.is_some(),
+            b"env" => t.env.is_some(),
+            b"matcher" => t.matcher.is_some(),
+            _ => false,
+        };
+        if seen {
+            return self.fail(format(&tr("%s is given twice"), &[key]));
+        }
+        match (key, v) {
+            (b"name", Value::Str(s)) => t.name = Some(s),
+            (b"command", Value::Str(s)) => t.command = Some(s),
+            (b"args", Value::Array(a)) => t.args = Some(a),
+            (b"cwd", Value::Str(s)) => t.cwd = Some(s),
+            (b"env", Value::Table(a)) => t.env = Some(a),
+            (b"matcher", Value::Str(s)) => t.matcher = Some(s),
+            (_, Value::Bool(b)) => t.is_default = b,
+            _ => {}
+        }
+        true
     }
-    true
+
+    /// A complete task: a name, one command, a matcher that compiles
+    fn check_table(&mut self, t: &TaskTable) -> bool {
+        self.line = t.line;
+        if t.name.as_ref().is_none_or(Vec::is_empty) {
+            return self.fail(tr("the task has no name"));
+        }
+        let has_args = t.args.as_ref().is_some_and(|a| !a.is_empty());
+        if t.command.is_some() == has_args {
+            return self.fail(tr("give the task either command or args"));
+        }
+        if t.command.as_ref().is_some_and(Vec::is_empty) {
+            return self.fail(tr("the command is empty"));
+        }
+        if let Some(m) = &t.matcher {
+            let groups = match regex_groups(m) {
+                Ok(groups) => groups,
+                Err(why) => {
+                    return self.fail(format(
+                        &tr("the matcher is not a valid regular expression: %s"),
+                        &[why.message().as_bytes()],
+                    ))
+                }
+            };
+            if !groups {
+                return self.fail(tr("the matcher needs the groups (?<file>...) and (?<line>...)"));
+            }
+        }
+        true
+    }
 }
 
-fn table_task(t: &TaskTable, dir: &[u8]) -> TaskDef {
-    let mut argv: Vec<Vec<u8>> = Vec::new();
-    if let Some(cmd) = &t.command {
-        let shell: &[&[u8]] = if cfg!(windows) { &[b"cmd.exe", b"/d", b"/s", b"/c"] } else { &[b"sh", b"-c"] };
-        argv.extend(shell.iter().map(|a| a.to_vec()));
-        argv.push(cmd.clone());
-    } else {
-        argv.extend(t.args.iter().flatten().cloned());
+impl TaskTable {
+    fn to_task(&self, dir: &[u8]) -> TaskDef {
+        let mut argv: Vec<Vec<u8>> = Vec::new();
+        if let Some(cmd) = &self.command {
+            let shell: &[&[u8]] = if cfg!(windows) { &[b"cmd.exe", b"/d", b"/s", b"/c"] } else { &[b"sh", b"-c"] };
+            argv.extend(shell.iter().map(|a| a.to_vec()));
+            argv.push(cmd.clone());
+        } else {
+            argv.extend(self.args.iter().flatten().cloned());
+        }
+        let cwd = match &self.cwd {
+            Some(c) => glib::canonicalize_filename(c, Some(dir)),
+            None => dir.to_vec(),
+        };
+        let mut d = TaskDef::new(self.name.as_deref().unwrap_or_default(), &argv, &cwd);
+        if let Some(cmd) = &self.command {
+            d.detail = Some(cmd.to_vec());
+            d.shell = true;
+        } else {
+            d.detail = Some(self.args.as_deref().unwrap_or_default().join(&b' '));
+        }
+        if let Some(env) = &self.env {
+            d.env = env.iter().map(|e| e.to_vec()).collect();
+        }
+        d.matcher = self.matcher.as_deref().map(<[u8]>::to_vec);
+        d
     }
-    let cwd = match &t.cwd {
-        Some(c) => glib::canonicalize_filename(c, Some(dir)),
-        None => dir.to_vec(),
-    };
-    let mut d = TaskDef::new(t.name.as_deref().unwrap_or_default(), &argv, &cwd);
-    if let Some(cmd) = &t.command {
-        d.detail = Some(cmd.to_vec());
-        d.shell = true;
-    } else {
-        d.detail = Some(t.args.as_deref().unwrap_or_default().join(&b' '));
-    }
-    if let Some(env) = &t.env {
-        d.env = env.iter().map(|e| e.to_vec()).collect();
-    }
-    d.matcher = t.matcher.as_deref().map(<[u8]>::to_vec);
-    d
 }
 
 /// <dir>/.lookinfiles/tasks.toml
@@ -364,60 +368,62 @@ pub fn task_config_path(dir: &[u8]) -> Vec<u8> {
     glib::build_filename(&glib::build_filename(dir, b".lookinfiles"), b"tasks.toml")
 }
 
-fn parse(ps: &mut Parser) -> Option<Vec<TaskTable>> {
-    let mut tables: Vec<TaskTable> = Vec::new();
-    // A byte order mark is not text
-    if ps.t.starts_with(b"\xef\xbb\xbf") {
-        ps.p += 3;
+impl Parser<'_> {
+    fn parse(&mut self) -> Option<Vec<TaskTable>> {
+        let mut tables: Vec<TaskTable> = Vec::new();
+        // A byte order mark is not text
+        if self.t.starts_with(b"\xef\xbb\xbf") {
+            self.p += 3;
+        }
+        while self.cur() != 0 {
+            self.skip_blank();
+            let c = self.cur();
+            if c == b'#' || c == b'\n' || c == b'\r' || c == 0 {
+                if !self.end_of_line() {
+                    return None;
+                }
+                continue;
+            }
+            if c == b'[' {
+                if !self.rest().starts_with(b"[[") {
+                    self.fail(tr("only [[task]] tables are known"));
+                    return None;
+                }
+                self.p += 2;
+                self.skip_blank();
+                let name = self.read_key();
+                self.skip_blank();
+                let name = name?;
+                if name != b"task" || !self.rest().starts_with(b"]]") {
+                    self.fail(tr("only [[task]] tables are known"));
+                    return None;
+                }
+                self.p += 2;
+                tables.push(TaskTable { line: self.line, ..Default::default() });
+                if !self.end_of_line() {
+                    return None;
+                }
+                continue;
+            }
+            let key = self.read_key()?;
+            let Some(t) = tables.last_mut() else {
+                self.fail(tr("a key before the first [[task]]"));
+                return None;
+            };
+            self.skip_blank();
+            if self.cur() != b'=' {
+                self.fail(tr("= was expected after the key"));
+                return None;
+            }
+            self.p += 1;
+            self.skip_blank();
+            let v = self.read_value()?;
+            if !self.set_key(t, &key, v) || !self.end_of_line() {
+                return None;
+            }
+        }
+        Some(tables)
     }
-    while ps.cur() != 0 {
-        ps.skip_blank();
-        let c = ps.cur();
-        if c == b'#' || c == b'\n' || c == b'\r' || c == 0 {
-            if !ps.end_of_line() {
-                return None;
-            }
-            continue;
-        }
-        if c == b'[' {
-            if !ps.rest().starts_with(b"[[") {
-                ps.fail(tr("only [[task]] tables are known"));
-                return None;
-            }
-            ps.p += 2;
-            ps.skip_blank();
-            let name = ps.read_key();
-            ps.skip_blank();
-            let name = name?;
-            if name != b"task" || !ps.rest().starts_with(b"]]") {
-                ps.fail(tr("only [[task]] tables are known"));
-                return None;
-            }
-            ps.p += 2;
-            tables.push(TaskTable { line: ps.line, ..Default::default() });
-            if !ps.end_of_line() {
-                return None;
-            }
-            continue;
-        }
-        let key = ps.read_key()?;
-        let Some(t) = tables.last_mut() else {
-            ps.fail(tr("a key before the first [[task]]"));
-            return None;
-        };
-        ps.skip_blank();
-        if ps.cur() != b'=' {
-            ps.fail(tr("= was expected after the key"));
-            return None;
-        }
-        ps.p += 1;
-        ps.skip_blank();
-        let v = ps.read_value()?;
-        if !set_key(ps, t, &key, v) || !ps.end_of_line() {
-            return None;
-        }
-    }
-    Some(tables)
 }
 
 /// The tasks of the text of a tasks.toml of the folder dir, the default one
@@ -426,7 +432,7 @@ pub fn task_config_parse(text: &[u8], dir: &[u8]) -> Result<Vec<TaskDef>, ParseE
     // the text as a C string: what follows a NUL is not read
     let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
     let mut ps = Parser { t: text, p: 0, line: 1, error: None };
-    let tables = parse(&mut ps).filter(|tables| tables.iter().all(|t| check_table(&mut ps, t)));
+    let tables = ps.parse().filter(|tables| tables.iter().all(|t| ps.check_table(t)));
     let Some(tables) = tables else {
         let (line, message) = ps.error.unwrap_or_default();
         // TRANSLATORS: %1$d is a line of .lookinfiles/tasks.toml, %2$s what is wrong there
@@ -435,10 +441,10 @@ pub fn task_config_parse(text: &[u8], dir: &[u8]) -> Result<Vec<TaskDef>, ParseE
         );
     };
     let first_default = tables.iter().position(|t| t.is_default);
-    let mut tasks: Vec<TaskDef> = first_default.map(|i| table_task(&tables[i], dir)).into_iter().collect();
+    let mut tasks: Vec<TaskDef> = first_default.map(|i| tables[i].to_task(dir)).into_iter().collect();
     for (i, t) in tables.iter().enumerate() {
         if Some(i) != first_default {
-            tasks.push(table_task(t, dir));
+            tasks.push(t.to_task(dir));
         }
     }
     Ok(tasks)

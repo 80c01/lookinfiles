@@ -172,11 +172,13 @@ fn notice(app: App, text: &[u8]) {
     app_events::notice(app, Some(text), false);
 }
 
-/// Tell the one waiting for r (task_run_build_then()), once
-fn tell_then(r: &Run, result: TaskOutcome) {
-    let then = r.then.take();
-    if let Some(then) = then {
-        then(result);
+impl Run {
+    /// Tell the one waiting for r (task_run_build_then()), once
+    fn tell_then(&self, result: TaskOutcome) {
+        let then = self.then.take();
+        if let Some(then) = then {
+            then(result);
+        }
     }
 }
 
@@ -237,66 +239,68 @@ fn page_begin(app: App, def: &TaskDef, front: bool) -> Option<Widget> {
 // A run
 // ---------------------------------------------------------------------------
 
-/// Send a signal to the task and what it started (its process group)
-fn signal_run(r: &Run, kill_now: bool) {
-    if r.exited.get() {
-        return;
-    }
-    if let Some(remote) = r.remote.borrow().as_ref() {
-        remote.stop(kill_now);
-        return;
-    }
-    let Some(proc_) = r.proc_.borrow().clone() else { return };
-    #[cfg(unix)]
-    {
-        use nix::sys::signal::{killpg, Signal};
-        let pid = proc_.identifier().and_then(|id| id.parse::<i32>().ok()).unwrap_or(0);
-        let signal = if kill_now { Signal::SIGKILL } else { Signal::SIGTERM };
-        if pid > 0 && killpg(nix::unistd::Pid::from_raw(pid), signal).is_ok() {
+impl Run {
+    /// Send a signal to the task and what it started (its process group)
+    fn signal(&self, kill_now: bool) {
+        if self.exited.get() {
             return;
         }
-        if kill_now {
+        if let Some(remote) = self.remote.borrow().as_ref() {
+            remote.stop(kill_now);
+            return;
+        }
+        let Some(proc_) = self.proc_.borrow().clone() else { return };
+        #[cfg(unix)]
+        {
+            use nix::sys::signal::{killpg, Signal};
+            let pid = proc_.identifier().and_then(|id| id.parse::<i32>().ok()).unwrap_or(0);
+            let signal = if kill_now { Signal::SIGKILL } else { Signal::SIGTERM };
+            if pid > 0 && killpg(nix::unistd::Pid::from_raw(pid), signal).is_ok() {
+                return;
+            }
+            if kill_now {
+                proc_.force_exit();
+            } else {
+                proc_.send_signal(libc::SIGTERM);
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = kill_now;
             proc_.force_exit();
-        } else {
-            proc_.send_signal(libc::SIGTERM);
         }
     }
-    #[cfg(not(unix))]
-    {
-        let _ = kill_now;
-        proc_.force_exit();
-    }
-}
 
-/// m as seen here: on a remote machine, its file (a folder of the machine)
-/// where the machine is seen, or in the text when it is outside
-fn message_here(r: &Run, m: &Message) -> Message {
-    let remote = r.remote.borrow();
-    let (Some(remote), Some(file)) = (remote.as_ref(), m.file.as_deref()) else { return m.clone() };
-    let mut out = Message { file: remote.local_path(file), ..m.clone() };
-    if out.file.is_none() {
-        let mut text = file.to_vec();
-        if m.line > 0 {
-            text.extend_from_slice(format!(":{}", m.line).as_bytes());
+    /// m as seen here: on a remote machine, its file (a folder of the machine)
+    /// where the machine is seen, or in the text when it is outside
+    fn message_here(&self, m: &Message) -> Message {
+        let remote = self.remote.borrow();
+        let (Some(remote), Some(file)) = (remote.as_ref(), m.file.as_deref()) else { return m.clone() };
+        let mut out = Message { file: remote.local_path(file), ..m.clone() };
+        if out.file.is_none() {
+            let mut text = file.to_vec();
+            if m.line > 0 {
+                text.extend_from_slice(format!(":{}", m.line).as_bytes());
+            }
+            text.extend_from_slice(b": ");
+            text.extend_from_slice(&m.text);
+            out.text = text;
         }
-        text.extend_from_slice(b": ");
-        text.extend_from_slice(&m.text);
-        out.text = text;
+        out
     }
-    out
-}
 
-/// The number of messages the parser of r found
-fn message_count(r: &Run) -> usize {
-    r.parser.borrow().messages().len()
-}
+    /// The number of messages the parser of r found
+    fn message_count(&self) -> usize {
+        self.parser.borrow().messages().len()
+    }
 
-/// The page shows the messages the parser added since it had shown
-/// `before` of them
-fn show_new_messages(r: &Run, before: usize) {
-    let new = r.parser.borrow().messages()[before..].to_vec();
-    for m in &new {
-        page_add_message(r.page.as_ref(), &message_here(r, m));
+    /// The page shows the messages the parser added since it had shown
+    /// `before` of them
+    fn show_new_messages(&self, before: usize) {
+        let new = self.parser.borrow().messages()[before..].to_vec();
+        for m in &new {
+            page_add_message(self.page.as_ref(), &self.message_here(m));
+        }
     }
 }
 
@@ -308,133 +312,137 @@ fn strip(b: &[u8]) -> &[u8] {
     &b[start..end.max(start)]
 }
 
-/// A complete line of output (without its newline) into the parser and the
-/// page's text
-fn take_line(r: &Run, line: &[u8], shown: &mut Vec<u8>) {
-    // The line ends at a NUL
-    let raw = line.split(|&c| c == 0).next().unwrap_or_default();
-    let before = message_count(r);
-    r.parser.borrow_mut().feed(raw);
-    // LaTeX: the messages come from its .log, at the end
-    if r.def.tex_root.is_none() {
-        show_new_messages(r, before);
+impl Run {
+    /// A complete line of output (without its newline) into the parser and the
+    /// page's text
+    fn take_line(&self, line: &[u8], shown: &mut Vec<u8>) {
+        // The line ends at a NUL
+        let raw = line.split(|&c| c == 0).next().unwrap_or_default();
+        let before = self.message_count();
+        self.parser.borrow_mut().feed(raw);
+        // LaTeX: the messages come from its .log, at the end
+        if self.def.tex_root.is_none() {
+            self.show_new_messages(before);
+        }
+        let clean = clean_line(raw);
+        shown.extend_from_slice(&clean);
+        shown.push(b'\n');
+        if !clean.is_empty() {
+            *self.last_line.borrow_mut() = Some(strip(&clean).to_vec());
+        }
     }
-    let clean = clean_line(raw);
-    shown.extend_from_slice(&clean);
-    shown.push(b'\n');
-    if !clean.is_empty() {
-        *r.last_line.borrow_mut() = Some(strip(&clean).to_vec());
-    }
-}
 
-/// The messages of r with a file go to the diagnostics: underlined in the
-/// editor tabs, listed in the Problems tab, until the next task
-fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
-    let mut entries = Vec::new();
-    let def = &r.def;
-    let program = if def.shell { &b"sh"[..] } else { def.argv.first().map_or(&b""[..], |a| a) };
-    let source = crate::glib::lossy(basename(program));
-    for msg in msgs {
-        let here = if local { None } else { Some(message_here(r, msg)) };
-        let m = here.as_ref().unwrap_or(msg);
-        let Some(file) = m.file.as_deref().filter(|_| m.line > 0) else { continue };
-        let line = m.line - 1;
-        let column = (m.column - 1).max(0);
-        let diag = LspDiagnostic {
-            line,
-            column,
-            end_line: line,
-            end_column: column,
-            severity: match m.kind {
-                MessageKind::Error => Severity::Error,
-                MessageKind::Warning => Severity::Warning,
-                _ => Severity::Info,
-            },
-            message: crate::glib::lossy(&m.text),
-            source: Some(source.clone()),
-        };
-        entries.push(CodeDiagEntry { path: file.to_vec(), diag });
+    /// The messages of r with a file go to the diagnostics: underlined in the
+    /// editor tabs, listed in the Problems tab, until the next task
+    fn publish_diagnostics(&self, msgs: &[Message], local: bool) {
+        let mut entries = Vec::new();
+        let def = &self.def;
+        let program = if def.shell { &b"sh"[..] } else { def.argv.first().map_or(&b""[..], |a| a) };
+        let source = crate::glib::lossy(basename(program));
+        for msg in msgs {
+            let here = if local { None } else { Some(self.message_here(msg)) };
+            let m = here.as_ref().unwrap_or(msg);
+            let Some(file) = m.file.as_deref().filter(|_| m.line > 0) else { continue };
+            let line = m.line - 1;
+            let column = (m.column - 1).max(0);
+            let diag = LspDiagnostic {
+                line,
+                column,
+                end_line: line,
+                end_column: column,
+                severity: match m.kind {
+                    MessageKind::Error => Severity::Error,
+                    MessageKind::Warning => Severity::Warning,
+                    _ => Severity::Info,
+                },
+                message: crate::glib::lossy(&m.text),
+                source: Some(source.clone()),
+            };
+            entries.push(CodeDiagEntry { path: file.to_vec(), diag });
+        }
+        code_diag_set_task(self.app, &entries);
     }
-    code_diag_set_task(r.app, &entries);
 }
 
 fn count_kind(msgs: &[Message], kind: MessageKind) -> u32 {
     msgs.iter().filter(|m| m.kind == kind).count() as u32
 }
 
-fn finish_run(r: &Rc<Run>) {
-    let app = r.app;
-    let before = message_count(r);
-    r.parser.borrow_mut().finish();
-    let latex = r.latex_msgs.borrow().clone();
-    let msgs: Vec<Message> = if let Some(msgs) = latex {
-        for m in &msgs {
-            page_add_message(r.page.as_ref(), m);
-        }
-        msgs
-    } else {
-        show_new_messages(r, before);
-        r.parser.borrow().messages().to_vec()
-    };
-
-    let stopped = r.stopped.get();
-    let success = !stopped && r.success.get();
-    let status = if !stopped { r.exit_status.get() } else { -1 };
-    let mut errors = count_kind(&msgs, MessageKind::Error);
-    let warnings = count_kind(&msgs, MessageKind::Warning);
-    // A failure with no message: its last line says why
-    let last_line = r.last_line.borrow().clone();
-    if let Some(last) = last_line.filter(|_| !success && !stopped && errors == 0) {
-        page_add_message(r.page.as_ref(), &Message { text: last, ..Message::default() });
-        errors = 1;
-    }
-    let usec = glib::monotonic_time() - r.started;
-    page_finish(r.page.as_ref(), success, status, stopped, usec, errors, warnings);
-    publish_diagnostics(r, &msgs, r.latex_msgs.borrow().is_some());
-    let def = &r.def;
-    // LaTeX: its PDF in the preview, else the Build tab says why
-    if def.tex_root.is_some() && !stopped {
-        let pdf = r.pdf.borrow().clone();
-        if let Some(pdf) = pdf {
-            latex_build_show_built(app, &pdf);
+impl Run {
+    fn finish(self: &Rc<Self>) {
+        let app = self.app;
+        let before = self.message_count();
+        self.parser.borrow_mut().finish();
+        let latex = self.latex_msgs.borrow().clone();
+        let msgs: Vec<Message> = if let Some(msgs) = latex {
+            for m in &msgs {
+                page_add_message(self.page.as_ref(), m);
+            }
+            msgs
         } else {
-            page_present(r.page.as_ref());
-        }
-    }
+            self.show_new_messages(before);
+            self.parser.borrow().messages().to_vec()
+        };
 
-    let label = &def.label;
-    let msg = if stopped {
-        printf_s(&tr("%s stopped"), label)
-    } else if errors > 0 && !success {
-        printf_su(
-            &ntr("%1$s: %2$u error (Build tab)", "%1$s: %2$u errors (Build tab)", errors as u64),
-            label,
-            &[errors],
-        )
-    } else if !success {
-        printf_s(&tr("%s failed (Build tab)"), label)
-    } else if warnings > 0 {
-        printf_su(
-            &ntr("%1$s done: %2$u warning (Build tab)", "%1$s done: %2$u warnings (Build tab)", warnings as u64),
-            label,
-            &[warnings],
-        )
-    } else {
-        printf_s(&tr("%s done"), label)
-    };
-    notice(app, &msg);
-    let result = if success { TaskOutcome::Ok } else { TaskOutcome::Failed };
-    let current = {
-        let rs = run_state(app);
-        let mut st = rs.borrow_mut();
-        if st.current.as_ref().is_some_and(|c| Rc::ptr_eq(c, r)) {
-            st.current.take()
-        } else {
-            None
+        let stopped = self.stopped.get();
+        let success = !stopped && self.success.get();
+        let status = if !stopped { self.exit_status.get() } else { -1 };
+        let mut errors = count_kind(&msgs, MessageKind::Error);
+        let warnings = count_kind(&msgs, MessageKind::Warning);
+        // A failure with no message: its last line says why
+        let last_line = self.last_line.borrow().clone();
+        if let Some(last) = last_line.filter(|_| !success && !stopped && errors == 0) {
+            page_add_message(self.page.as_ref(), &Message { text: last, ..Message::default() });
+            errors = 1;
         }
-    };
-    tell_then(r, result);
-    drop(current);
+        let usec = glib::monotonic_time() - self.started;
+        page_finish(self.page.as_ref(), success, status, stopped, usec, errors, warnings);
+        self.publish_diagnostics(&msgs, self.latex_msgs.borrow().is_some());
+        let def = &self.def;
+        // LaTeX: its PDF in the preview, else the Build tab says why
+        if def.tex_root.is_some() && !stopped {
+            let pdf = self.pdf.borrow().clone();
+            if let Some(pdf) = pdf {
+                latex_build_show_built(app, &pdf);
+            } else {
+                page_present(self.page.as_ref());
+            }
+        }
+
+        let label = &def.label;
+        let msg = if stopped {
+            printf_s(&tr("%s stopped"), label)
+        } else if errors > 0 && !success {
+            printf_su(
+                &ntr("%1$s: %2$u error (Build tab)", "%1$s: %2$u errors (Build tab)", errors as u64),
+                label,
+                &[errors],
+            )
+        } else if !success {
+            printf_s(&tr("%s failed (Build tab)"), label)
+        } else if warnings > 0 {
+            printf_su(
+                &ntr("%1$s done: %2$u warning (Build tab)", "%1$s done: %2$u warnings (Build tab)", warnings as u64),
+                label,
+                &[warnings],
+            )
+        } else {
+            printf_s(&tr("%s done"), label)
+        };
+        notice(app, &msg);
+        let result = if success { TaskOutcome::Ok } else { TaskOutcome::Failed };
+        let current = {
+            let rs = run_state(app);
+            let mut st = rs.borrow_mut();
+            if st.current.as_ref().is_some_and(|c| Rc::ptr_eq(c, self)) {
+                st.current.take()
+            } else {
+                None
+            }
+        };
+        self.tell_then(result);
+        drop(current);
+    }
 }
 
 /// The messages of the .log of the LaTeX document root and its PDF when it
@@ -450,147 +458,151 @@ fn read_log(root: &[u8]) -> (Vec<latex_log::Message>, Option<Vec<u8>>) {
     (msgs, regular.then_some(pdf))
 }
 
-/// The .log of the LaTeX document root was read: its messages, then the end
-fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Option<Vec<u8>>) {
-    if r.dead.get() {
-        return;
+impl Run {
+    /// The .log of the LaTeX document root was read: its messages, then the end
+    fn on_log_read(self: &Rc<Self>, root: &[u8], log: Vec<latex_log::Message>, pdf: Option<Vec<u8>>) {
+        if self.dead.get() {
+            return;
+        }
+        let dir = dirname(root);
+        let remote = self.remote.borrow();
+        let mut latex_msgs = Vec::new();
+        // Errors first, then warnings and bad boxes, each in log order
+        for k in [LatexMessageKind::Error, LatexMessageKind::Warning, LatexMessageKind::Badbox] {
+            for lm in log.iter().filter(|m| m.kind == k) {
+                let lm_file = lm.file.as_deref().map(|f| f.to_vec());
+                let mut text = lm.text.clone();
+                if let Some(context) = lm.context.as_deref().map(|c| c.to_vec()).filter(|c| !c.is_empty()) {
+                    text.extend_from_slice(" — ".as_bytes());
+                    text.extend_from_slice(&context);
+                }
+                let file = match &lm_file {
+                    None => None,
+                    Some(f) if !path_is_absolute(f) => Some(canonicalize_filename(f, Some(&dir))),
+                    Some(f) if remote.is_some() => remote.as_ref().and_then(|remote| remote.local_path(f)),
+                    Some(f) => Some(f.clone()),
+                };
+                if let (None, Some(f)) = (&file, &lm_file) {
+                    // A file of the machine not seen here: named in the text
+                    let mut t = f.clone();
+                    t.extend_from_slice(format!(":{}: ", lm.line).as_bytes());
+                    t.extend_from_slice(&text);
+                    text = t;
+                }
+                latex_msgs.push(Message {
+                    kind: match lm.kind {
+                        LatexMessageKind::Error => MessageKind::Error,
+                        LatexMessageKind::Warning => MessageKind::Warning,
+                        _ => MessageKind::Note,
+                    },
+                    line: lm.line,
+                    text,
+                    file,
+                    ..Message::default()
+                });
+            }
+        }
+        drop(remote); // Run::finish() may start another run, which takes it
+        *self.latex_msgs.borrow_mut() = Some(latex_msgs);
+        *self.pdf.borrow_mut() = pdf;
+        self.log_read.set(true);
+        self.finish();
     }
-    let dir = dirname(root);
-    let remote = r.remote.borrow();
-    let mut latex_msgs = Vec::new();
-    // Errors first, then warnings and bad boxes, each in log order
-    for k in [LatexMessageKind::Error, LatexMessageKind::Warning, LatexMessageKind::Badbox] {
-        for lm in log.iter().filter(|m| m.kind == k) {
-            let lm_file = lm.file.as_deref().map(|f| f.to_vec());
-            let mut text = lm.text.clone();
-            if let Some(context) = lm.context.as_deref().map(|c| c.to_vec()).filter(|c| !c.is_empty()) {
-                text.extend_from_slice(" — ".as_bytes());
-                text.extend_from_slice(&context);
-            }
-            let file = match &lm_file {
-                None => None,
-                Some(f) if !path_is_absolute(f) => Some(canonicalize_filename(f, Some(&dir))),
-                Some(f) if remote.is_some() => remote.as_ref().and_then(|remote| remote.local_path(f)),
-                Some(f) => Some(f.clone()),
-            };
-            if let (None, Some(f)) = (&file, &lm_file) {
-                // A file of the machine not seen here: named in the text
-                let mut t = f.clone();
-                t.extend_from_slice(format!(":{}: ", lm.line).as_bytes());
-                t.extend_from_slice(&text);
-                text = t;
-            }
-            latex_msgs.push(Message {
-                kind: match lm.kind {
-                    LatexMessageKind::Error => MessageKind::Error,
-                    LatexMessageKind::Warning => MessageKind::Warning,
-                    _ => MessageKind::Note,
-                },
-                line: lm.line,
-                text,
-                file,
-                ..Message::default()
+
+    fn maybe_finish(self: &Rc<Self>) {
+        if self.dead.get() || !self.output_done.get() || !self.exited.get() {
+            return;
+        }
+        if let Some(root) = self.def.tex_root.as_ref().filter(|_| !self.stopped.get() && !self.log_read.get()) {
+            // Its messages are in the .log (warnings, bad boxes too), read in a worker
+            let root = root.clone();
+            let worker_root = root.clone();
+            let handle = gio::spawn_blocking(move || read_log(&worker_root));
+            let r = self.clone();
+            glib::MainContext::default().spawn_local(async move {
+                if let Ok((log, pdf)) = handle.await {
+                    r.on_log_read(&root, log, pdf);
+                }
             });
+            return;
         }
+        self.finish();
     }
-    drop(remote); // finish_run() may start another run, which takes it
-    *r.latex_msgs.borrow_mut() = Some(latex_msgs);
-    *r.pdf.borrow_mut() = pdf;
-    r.log_read.set(true);
-    finish_run(r);
-}
 
-fn maybe_finish(r: &Rc<Run>) {
-    if r.dead.get() || !r.output_done.get() || !r.exited.get() {
-        return;
-    }
-    if let Some(root) = r.def.tex_root.as_ref().filter(|_| !r.stopped.get() && !r.log_read.get()) {
-        // Its messages are in the .log (warnings, bad boxes too), read in a worker
-        let root = root.clone();
-        let worker_root = root.clone();
-        let handle = gio::spawn_blocking(move || read_log(&worker_root));
-        let r = r.clone();
-        glib::MainContext::default().spawn_local(async move {
-            if let Ok((log, pdf)) = handle.await {
-                on_log_read(&r, &root, log, pdf);
-            }
-        });
-        return;
-    }
-    finish_run(r);
-}
-
-/// The end of the output: the last line without a newline
-fn end_output(r: &Run) {
-    let mut shown = Vec::new();
-    let partial = std::mem::take(&mut *r.partial.borrow_mut());
-    if !partial.is_empty() {
-        take_line(r, &partial, &mut shown);
-    }
-    page_output(r.page.as_ref(), &shown);
-    r.output_done.set(true);
-}
-
-/// Output read (any cut): its complete lines taken, the rest kept
-fn take_chunk(r: &Run, bytes: &[u8]) {
-    let mut shown = Vec::new();
-    let mut start = 0;
-    while start < bytes.len() {
-        let Some(nl) = bytes[start..].iter().position(|&c| c == b'\n').map(|i| start + i) else {
-            let long = {
-                let mut partial = r.partial.borrow_mut();
-                partial.extend_from_slice(&bytes[start..]);
-                (partial.len() > MAX_LINE_BYTES).then(|| std::mem::take(&mut *partial))
-            };
-            if let Some(partial) = long {
-                take_line(r, &partial, &mut shown);
-            }
-            break;
-        };
-        let partial = std::mem::take(&mut *r.partial.borrow_mut());
+    /// The end of the output: the last line without a newline
+    fn end_output(&self) {
+        let mut shown = Vec::new();
+        let partial = std::mem::take(&mut *self.partial.borrow_mut());
         if !partial.is_empty() {
-            let mut line = partial;
-            line.extend_from_slice(&bytes[start..nl]);
-            take_line(r, &line, &mut shown);
-        } else {
-            take_line(r, &bytes[start..nl], &mut shown);
+            self.take_line(&partial, &mut shown);
         }
-        start = nl + 1;
+        page_output(self.page.as_ref(), &shown);
+        self.output_done.set(true);
     }
-    page_output(r.page.as_ref(), &shown);
-}
 
-fn on_read(r: Rc<Run>, result: Result<glib::Bytes, glib::Error>) {
-    if r.dead.get() {
-        return;
+    /// Output read (any cut): its complete lines taken, the rest kept
+    fn take_chunk(&self, bytes: &[u8]) {
+        let mut shown = Vec::new();
+        let mut start = 0;
+        while start < bytes.len() {
+            let Some(nl) = bytes[start..].iter().position(|&c| c == b'\n').map(|i| start + i) else {
+                let long = {
+                    let mut partial = self.partial.borrow_mut();
+                    partial.extend_from_slice(&bytes[start..]);
+                    (partial.len() > MAX_LINE_BYTES).then(|| std::mem::take(&mut *partial))
+                };
+                if let Some(partial) = long {
+                    self.take_line(&partial, &mut shown);
+                }
+                break;
+            };
+            let partial = std::mem::take(&mut *self.partial.borrow_mut());
+            if !partial.is_empty() {
+                let mut line = partial;
+                line.extend_from_slice(&bytes[start..nl]);
+                self.take_line(&line, &mut shown);
+            } else {
+                self.take_line(&bytes[start..nl], &mut shown);
+            }
+            start = nl + 1;
+        }
+        page_output(self.page.as_ref(), &shown);
     }
-    let bytes = result.ok();
-    let data: &[u8] = bytes.as_deref().unwrap_or_default();
-    if data.is_empty() {
-        // The end, or a read error
-        end_output(&r);
-        maybe_finish(&r);
-        return;
-    }
-    take_chunk(&r, data);
-    read_next(r);
-}
 
-fn read_next(r: Rc<Run>) {
-    let Some(input) = r.input.borrow().clone() else { return };
-    let cancellable = r.cancellable.clone();
-    input.read_bytes_async(READ_BYTES, glib::Priority::DEFAULT, Some(&cancellable), move |result| on_read(r, result));
-}
-
-fn on_exited(r: Rc<Run>) {
-    let Some(proc_) = r.proc_.borrow().clone() else { return };
-    r.exited.set(true);
-    r.success.set(proc_.is_successful());
-    r.exit_status.set(if proc_.has_exited() { proc_.exit_status() } else { -1 });
-    if let Some(id) = r.kill_id.take() {
-        id.remove();
+    fn on_read(self: Rc<Self>, result: Result<glib::Bytes, glib::Error>) {
+        if self.dead.get() {
+            return;
+        }
+        let bytes = result.ok();
+        let data: &[u8] = bytes.as_deref().unwrap_or_default();
+        if data.is_empty() {
+            // The end, or a read error
+            self.end_output();
+            self.maybe_finish();
+            return;
+        }
+        self.take_chunk(data);
+        self.read_next();
     }
-    maybe_finish(&r);
+
+    fn read_next(self: Rc<Self>) {
+        let Some(input) = self.input.borrow().clone() else { return };
+        let cancellable = self.cancellable.clone();
+        input.read_bytes_async(READ_BYTES, glib::Priority::DEFAULT, Some(&cancellable), move |result| {
+            self.on_read(result)
+        });
+    }
+
+    fn on_exited(self: Rc<Self>) {
+        let Some(proc_) = self.proc_.borrow().clone() else { return };
+        self.exited.set(true);
+        self.success.set(proc_.is_successful());
+        self.exit_status.set(if proc_.has_exited() { proc_.exit_status() } else { -1 });
+        if let Some(id) = self.kill_id.take() {
+            id.remove();
+        }
+        self.maybe_finish();
+    }
 }
 
 /// tab edits a file under dir and is not saved
@@ -616,8 +628,8 @@ fn save_under(app: App, dir: &[u8]) -> u32 {
 fn drop_current(app: App, quiet: bool) {
     let Some(r) = run_state(app).borrow_mut().current.take() else { return };
     r.dead.set(true);
-    tell_then(&r, TaskOutcome::Failed);
-    signal_run(&r, true);
+    r.tell_then(TaskOutcome::Failed);
+    r.signal(true);
     r.cancellable.cancel();
     let remote = r.remote.take();
     drop(remote); // its calls stop: the reference they held goes
@@ -626,13 +638,15 @@ fn drop_current(app: App, quiet: bool) {
     }
 }
 
-/// The parser of def's output, the tools in dir
-fn new_parser(def: &TaskDef, dir: Option<&[u8]>) -> TaskParser {
-    let mut parser = TaskParser::new(dir);
-    if let Some(matcher) = &def.matcher {
-        parser.add_matcher(matcher); // checked when read
+impl TaskDef {
+    /// The parser of def's output, the tools in dir
+    fn new_parser(&self, dir: Option<&[u8]>) -> TaskParser {
+        let mut parser = TaskParser::new(dir);
+        if let Some(matcher) = &self.matcher {
+            parser.add_matcher(matcher); // checked when read
+        }
+        parser
     }
-    parser
 }
 
 /// A run that did not start: its page says why
@@ -650,7 +664,7 @@ fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
         input: RefCell::new(None),
         remote: RefCell::new(None),
         cancellable: gio::Cancellable::new(),
-        parser: RefCell::new(new_parser(def, Some(&def.dir))),
+        parser: RefCell::new(def.new_parser(Some(&def.dir))),
         page,
         partial: RefCell::new(Vec::new()),
         last_line: RefCell::new(None),
@@ -717,41 +731,43 @@ fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>>
     *r.input.borrow_mut() = proc_.stdout_pipe();
     *r.proc_.borrow_mut() = Some(proc_.clone());
     let waiting = r.clone();
-    proc_.wait_async(None::<&gio::Cancellable>, move |_| on_exited(waiting));
-    read_next(r.clone());
+    proc_.wait_async(None::<&gio::Cancellable>, move |_| waiting.on_exited());
+    r.clone().read_next();
     Some(r)
 }
 
-/// What the remote machine says of the run r
-fn on_remote(r: &Rc<Run>, event: TaskRemoteEvent<'_>) {
-    match event {
-        // The tools write the folders of the machine
-        TaskRemoteEvent::Ready(dir) => *r.parser.borrow_mut() = new_parser(&r.def, Some(dir)),
-        TaskRemoteEvent::Output(bytes) => take_chunk(r, bytes),
-        TaskRemoteEvent::Done(status, error) => on_remote_done(r, status, error),
+impl Run {
+    /// What the remote machine says of the run r
+    fn on_remote(self: &Rc<Self>, event: TaskRemoteEvent<'_>) {
+        match event {
+            // The tools write the folders of the machine
+            TaskRemoteEvent::Ready(dir) => *self.parser.borrow_mut() = self.def.new_parser(Some(dir)),
+            TaskRemoteEvent::Output(bytes) => self.take_chunk(bytes),
+            TaskRemoteEvent::Done(status, error) => self.on_remote_done(status, error),
+        }
     }
-}
 
-fn on_remote_done(r: &Rc<Run>, status: i32, error: Option<&[u8]>) {
-    end_output(r);
-    if let Some(error) = error {
-        // Why it did not run, as the failure's message
-        *r.last_line.borrow_mut() = Some(error.to_vec());
+    fn on_remote_done(self: &Rc<Self>, status: i32, error: Option<&[u8]>) {
+        self.end_output();
+        if let Some(error) = error {
+            // Why it did not run, as the failure's message
+            *self.last_line.borrow_mut() = Some(error.to_vec());
+        }
+        self.exited.set(true);
+        self.success.set(error.is_none() && status == 0);
+        self.exit_status.set(if error.is_none() { status } else { -1 });
+        if let Some(id) = self.kill_id.take() {
+            id.remove();
+        }
+        self.maybe_finish();
     }
-    r.exited.set(true);
-    r.success.set(error.is_none() && status == 0);
-    r.exit_status.set(if error.is_none() { status } else { -1 });
-    if let Some(id) = r.kill_id.take() {
-        id.remove();
-    }
-    maybe_finish(r);
 }
 
 /// def run on the remote machine its folder is on
 fn start_remote(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
     let r = new_run(app, def, page);
     let told = r.clone();
-    let remote = TaskRemote::start(def, move |event| on_remote(&told, event));
+    let remote = TaskRemote::start(def, move |event| told.on_remote(event));
     *r.remote.borrow_mut() = Some(remote);
     r
 }
@@ -814,17 +830,17 @@ pub fn task_run_stop(app: App) -> bool {
     }
     let Some(r) = run_state(app).borrow().current.clone() else { return false };
     if r.stopped.get() {
-        signal_run(&r, true);
+        r.signal(true);
         return true;
     }
     r.stopped.set(true);
-    signal_run(&r, false);
+    r.signal(false);
     if r.kill_id.borrow().is_none() {
         let weak = Rc::downgrade(&r);
         let id = glib::timeout_add_local_once(Duration::from_millis(STOP_GRACE_MS), move || {
             if let Some(r) = weak.upgrade() {
                 r.kill_id.take(); // removed when this returns
-                signal_run(&r, true);
+                r.signal(true);
             }
         });
         *r.kill_id.borrow_mut() = Some(id);

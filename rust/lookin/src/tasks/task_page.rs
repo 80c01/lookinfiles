@@ -135,28 +135,26 @@ fn ensure_css() {
     });
 }
 
-fn kind_class(kind: MessageKind) -> &'static str {
-    match kind {
-        MessageKind::Error => "task-error",
-        MessageKind::Warning => "task-warning",
-        _ => "task-note",
+impl MessageKind {
+    fn css_class(self) -> &'static str {
+        match self {
+            MessageKind::Error => "task-error",
+            MessageKind::Warning => "task-warning",
+            _ => "task-note",
+        }
     }
-}
 
-fn kind_icon(kind: MessageKind) -> &'static str {
-    match kind {
-        MessageKind::Error => "dialog-error",
-        MessageKind::Warning => "dialog-warning",
-        _ => "dialog-information",
+    fn icon(self) -> &'static str {
+        match self {
+            MessageKind::Error => "dialog-error",
+            MessageKind::Warning => "dialog-warning",
+            _ => "dialog-information",
+        }
     }
-}
-
-fn lossy(b: &[u8]) -> std::borrow::Cow<'_, str> {
-    String::from_utf8_lossy(b)
 }
 
 fn escape(b: &[u8]) -> glib::GString {
-    glib::markup_escape_text(&lossy(b))
+    glib::markup_escape_text(&String::from_utf8_lossy(b))
 }
 
 fn subtle() -> glib::GString {
@@ -169,8 +167,8 @@ fn on_setup(item: &glib::Object) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     row.add_css_class("task-row");
     for k in MessageKind::ALL {
-        let icon = icon_image(kind_icon(k));
-        icon.add_css_class(kind_class(k));
+        let icon = icon_image(k.icon());
+        icon.add_css_class(k.css_class());
         row.append(&icon);
     }
     let label = gtk4::Label::new(None);
@@ -195,9 +193,9 @@ fn on_bind(item: &glib::Object) {
     let Some(label) = child.and_downcast::<gtk4::Label>() else { return };
     let place = match &it.shown {
         None => String::new(),
-        Some(shown) if it.column > 0 => format!("{}:{}:{}", lossy(shown), it.line, it.column),
-        Some(shown) if it.line > 0 => format!("{}:{}", lossy(shown), it.line),
-        Some(shown) => lossy(shown).into_owned(),
+        Some(shown) if it.column > 0 => format!("{}:{}:{}", String::from_utf8_lossy(shown), it.line, it.column),
+        Some(shown) if it.line > 0 => format!("{}:{}", String::from_utf8_lossy(shown), it.line),
+        Some(shown) => String::from_utf8_lossy(shown).into_owned(),
     };
     label.set_markup(&format!(
         "{}  <span foreground=\"{}\">{}</span>",
@@ -205,29 +203,31 @@ fn on_bind(item: &glib::Object) {
         subtle(),
         glib::markup_escape_text(&place)
     ));
-    label.set_tooltip_text(Some(&lossy(&it.text)));
+    label.set_tooltip_text(Some(&String::from_utf8_lossy(&it.text)));
 }
 
-/// Scroll the output to the line a message was read on
-fn show_output_line(bp: &BuildPage, line: u32) {
-    if line >= bp.out_lines.get() {
-        return;
+impl BuildPage {
+    /// Scroll the output to the line a message was read on
+    fn show_output_line(&self, line: u32) {
+        if line >= self.out_lines.get() {
+            return;
+        }
+        if let Some(mut it) = self.buffer.iter_at_line(line as i32) {
+            self.buffer.place_cursor(&it);
+            self.output.scroll_to_iter(&mut it, 0.0, true, 0.0, 0.3);
+        }
     }
-    if let Some(mut it) = bp.buffer.iter_at_line(line as i32) {
-        bp.buffer.place_cursor(&it);
-        bp.output.scroll_to_iter(&mut it, 0.0, true, 0.0, 0.3);
-    }
-}
 
-fn open_item(bp: &BuildPage, position: u32) {
-    let Some(obj) = bp.store.item(position).and_downcast::<glib::BoxedAnyObject>() else { return };
-    let (output_line, path, line, column) = {
-        let it = obj.borrow::<MsgData>();
-        (it.output_line, it.path.clone(), it.line, it.column)
-    };
-    show_output_line(bp, output_line);
-    if let Some(path) = path {
-        editor_goto(bp.app, &path, (line - 1).max(0), (column - 1).max(0));
+    fn open_item(&self, position: u32) {
+        let Some(obj) = self.store.item(position).and_downcast::<glib::BoxedAnyObject>() else { return };
+        let (output_line, path, line, column) = {
+            let it = obj.borrow::<MsgData>();
+            (it.output_line, it.path.clone(), it.line, it.column)
+        };
+        self.show_output_line(output_line);
+        if let Some(path) = path {
+            editor_goto(self.app, &path, (line - 1).max(0), (column - 1).max(0));
+        }
     }
 }
 
@@ -241,23 +241,25 @@ fn remove_page(app: App, page: &Widget) {
     }
 }
 
-fn close(bp: &BuildPage) {
-    let app = bp.app;
-    let Some(closed) = app.build_page.get().filter(|p| bp.page.upgrade().as_ref() == Some(p)) else { return };
-    if !app.notebook.is_set() {
-        return;
+impl BuildPage {
+    fn close(&self) {
+        let app = self.app;
+        let Some(closed) = app.build_page.get().filter(|p| self.page.upgrade().as_ref() == Some(p)) else { return };
+        if !app.notebook.is_set() {
+            return;
+        }
+        let focus_back = focus_route::return_target(app, &closed);
+        app.build_page.clear();
+        remove_page(app, &closed);
+        focus_route::return_focus(app, focus_back, &closed);
+        drop(closed); // frees bp unless a run still writes to it
     }
-    let focus_back = focus_route::return_target(app, &closed);
-    app.build_page.clear();
-    remove_page(app, &closed);
-    focus_route::return_focus(app, focus_back, &closed);
-    drop(closed); // frees bp unless a run still writes to it
 }
 
 /// The tab menu's Close
 fn on_menu_close(page: &Widget) {
     if let Some(bp) = page_state(page) {
-        close(&bp);
+        bp.close();
     }
 }
 
@@ -384,16 +386,16 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
         }
     };
     let with = with_page.clone();
-    list.connect_activate(move |_, position| with(&|bp| open_item(bp, position)));
+    list.connect_activate(move |_, position| with(&|bp| bp.open_item(position)));
     let with = with_page.clone();
-    close_button.connect_clicked(move |_| with(&close));
+    close_button.connect_clicked(move |_| with(&BuildPage::close));
 
     let mclick = gtk4::GestureClick::new();
     mclick.set_button(gdk::BUTTON_MIDDLE);
     let with = with_page;
     mclick.connect_released(move |gesture, _, _, _| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
-        with(&close);
+        with(&BuildPage::close);
     });
     bp.label.add_controller(mclick);
     // The tab menu, as for an editor tab: move, close
@@ -444,37 +446,39 @@ fn counts_text(errors: u32, warnings: u32) -> Option<Vec<u8>> {
     Some(s)
 }
 
-/// The header: "<b>make test</b>  ~/proj  state"
-fn set_header(bp: &BuildPage, state: &[u8]) {
-    let dir = short_dir(bp.dir.borrow().as_deref());
-    let label = bp.task_label.borrow().clone().unwrap_or_default();
-    bp.header.set_markup(&format!(
-        "<b>{}</b>  <span foreground=\"{}\">{}</span>  {}",
-        escape(&label),
-        subtle(),
-        escape(&dir),
-        escape(state)
-    ));
-}
-
-fn running_header(bp: &BuildPage) {
-    let state = match counts_text(bp.errors.get(), bp.warnings.get()) {
-        None => tr("running…").into_bytes(),
-        Some(counts) => printf_s(&tr("running… %s"), &counts),
-    };
-    set_header(bp, &state);
-}
-
-fn flush_output(bp: &BuildPage) {
-    if let Some(id) = bp.flush_id.take() {
-        id.remove();
+impl BuildPage {
+    /// The header: "<b>make test</b>  ~/proj  state"
+    fn set_header(&self, state: &[u8]) {
+        let dir = short_dir(self.dir.borrow().as_deref());
+        let label = self.task_label.borrow().clone().unwrap_or_default();
+        self.header.set_markup(&format!(
+            "<b>{}</b>  <span foreground=\"{}\">{}</span>  {}",
+            escape(&label),
+            subtle(),
+            escape(&dir),
+            escape(state)
+        ));
     }
-    let pending = std::mem::take(&mut *bp.pending.borrow_mut());
-    if pending.is_empty() {
-        return;
+
+    fn running_header(&self) {
+        let state = match counts_text(self.errors.get(), self.warnings.get()) {
+            None => tr("running…").into_bytes(),
+            Some(counts) => printf_s(&tr("running… %s"), &counts),
+        };
+        self.set_header(&state);
     }
-    bp.buffer.insert(&mut bp.buffer.end_iter(), &lossy(&pending));
-    bp.output.scroll_mark_onscreen(&bp.end_mark);
+
+    fn flush_output(&self) {
+        if let Some(id) = self.flush_id.take() {
+            id.remove();
+        }
+        let pending = std::mem::take(&mut *self.pending.borrow_mut());
+        if pending.is_empty() {
+            return;
+        }
+        self.buffer.insert(&mut self.buffer.end_iter(), &String::from_utf8_lossy(&pending));
+        self.output.scroll_mark_onscreen(&self.end_mark);
+    }
 }
 
 /// The page of the current workspace, made when missing and (front) shown
@@ -496,7 +500,7 @@ pub fn task_page_begin(app: App, label: Option<&[u8]>, dir: &[u8], front: bool) 
     *bp.task_label.borrow_mut() = label.map(|l| l.to_vec());
     *bp.dir.borrow_mut() = Some(dir.to_vec());
     bp.stop.set_sensitive(true);
-    running_header(&bp);
+    bp.running_header();
     if front {
         task_page_present(&page);
     }
@@ -528,29 +532,31 @@ pub fn task_page_append_output(page: &Widget, text: &[u8]) {
         let id = glib::timeout_add_local_once(Duration::from_millis(FLUSH_MS), move || {
             if let Some(bp) = weak.upgrade() {
                 bp.flush_id.take(); // removed when this returns
-                flush_output(&bp);
+                bp.flush_output();
             }
         });
         *bp.flush_id.borrow_mut() = Some(id);
     }
 }
 
-/// The file of a message as shown: relative to the task's folder when under it
-fn shown_file(bp: &BuildPage, path: &[u8]) -> Vec<u8> {
-    let dir = bp.dir.borrow();
-    let d = dir.as_deref().unwrap_or_default();
-    let n = d.len();
-    if n > 0 && path.starts_with(d) && path.len() > n && (path[n] == b'/' || path[n] == b'\\') {
-        return path[n + 1..].to_vec();
+impl BuildPage {
+    /// The file of a message as shown: relative to the task's folder when under it
+    fn shown_file(&self, path: &[u8]) -> Vec<u8> {
+        let dir = self.dir.borrow();
+        let d = dir.as_deref().unwrap_or_default();
+        let n = d.len();
+        if n > 0 && path.starts_with(d) && path.len() > n && (path[n] == b'/' || path[n] == b'\\') {
+            return path[n + 1..].to_vec();
+        }
+        path.to_vec()
     }
-    path.to_vec()
 }
 
 /// A message read in the output
 pub fn task_page_add_message(page: &Widget, m: &Message) {
     let Some(bp) = page_state(page) else { return };
     let path = m.file.as_deref().map(|f| f.to_vec());
-    let shown = path.as_deref().map(|p| shown_file(&bp, p));
+    let shown = path.as_deref().map(|p| bp.shown_file(p));
     let data = MsgData {
         kind: m.kind,
         path,
@@ -568,7 +574,7 @@ pub fn task_page_add_message(page: &Widget, m: &Message) {
         bp.warnings.set(bp.warnings.get() + 1);
     }
     if bp.running.get() {
-        running_header(&bp);
+        bp.running_header();
     }
 }
 
@@ -584,7 +590,7 @@ pub fn task_page_finish(
     warnings: u32,
 ) {
     let Some(bp) = page_state(page) else { return };
-    flush_output(&bp);
+    bp.flush_output();
     bp.running.set(false);
     bp.stop.set_sensitive(false);
     let time = crate::core::run_time::format(usec);
@@ -605,7 +611,7 @@ pub fn task_page_finish(
     state.extend(end);
     state.extend_from_slice(" · ".as_bytes());
     state.extend_from_slice(time.as_bytes());
-    set_header(&bp, &state);
+    bp.set_header(&state);
 }
 
 /// F8 / Shift+F8: the next / previous error or warning of the Build page,
@@ -638,7 +644,7 @@ pub fn task_page_step(app: App, forward: bool) -> bool {
         }
         bp.selection.set_selected(i);
         bp.list.scroll_to(i, gtk4::ListScrollFlags::NONE, None);
-        open_item(&bp, i);
+        bp.open_item(i);
         return true;
     }
     false
@@ -711,7 +717,7 @@ pub fn task_page_close_shown(app: App) -> bool {
     if !page_shown(app, &page) {
         return false;
     }
-    close(&bp);
+    bp.close();
     true
 }
 
@@ -730,6 +736,6 @@ pub fn task_page_open(app: App) -> Option<Widget> {
 /// Close the Build page when open
 pub fn task_page_close(app: App) {
     if let Some((_, bp)) = app_page(app) {
-        close(&bp);
+        bp.close();
     }
 }

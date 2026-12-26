@@ -72,28 +72,30 @@ fn remote_processors(dir: &[u8]) -> u32 {
     }
 }
 
-/// The search, on a worker thread
-fn find_thread(job: &FindJob) -> Found {
-    // A .tex file: the tasks of its document first
-    let mut found = Found { tex_root: job.start_file.as_deref().and_then(task_latex_root), ..Default::default() };
-    let root = found.tex_root.as_deref().map(<[u8]>::to_vec);
-    let latex = task_latex_tasks(root.as_deref());
-    if !job.quiet {
-        if let Some(project) = task_detect_project_dir(&job.start) {
-            let (tasks, problem) = task_detect(&project, remote_processors(&project));
-            found.project = Some(project);
-            found.tasks = tasks;
-            found.problem = problem;
+impl FindJob {
+    /// The search, on a worker thread
+    fn run(&self) -> Found {
+        // A .tex file: the tasks of its document first
+        let mut found = Found { tex_root: self.start_file.as_deref().and_then(task_latex_root), ..Default::default() };
+        let root = found.tex_root.as_deref().map(<[u8]>::to_vec);
+        let latex = task_latex_tasks(root.as_deref());
+        if !self.quiet {
+            if let Some(project) = task_detect_project_dir(&self.start) {
+                let (tasks, problem) = task_detect(&project, remote_processors(&project));
+                found.project = Some(project);
+                found.tasks = tasks;
+                found.problem = problem;
+            }
         }
-    }
-    if !latex.is_empty() {
-        if found.project.is_none() {
-            found.project = found.tex_root.as_deref().map(dirname);
+        if !latex.is_empty() {
+            if found.project.is_none() {
+                found.project = found.tex_root.as_deref().map(dirname);
+            }
+            found.n_latex = latex.len();
+            found.tasks.splice(0..0, latex);
         }
-        found.n_latex = latex.len();
-        found.tasks.splice(0..0, latex);
+        found
     }
-    found
 }
 
 fn found(app: App, job: &FindJob, f: Found) {
@@ -203,7 +205,7 @@ fn find_tasks_from(app: App, start: Option<Vec<u8>>, tex: Option<Vec<u8>>, choos
     run_state(app).borrow_mut().finding = Some(cancellable.clone());
     let job = std::sync::Arc::new(FindJob { start, start_file: tex, choose, quiet });
     let worker_job = job.clone();
-    let handle = gio::spawn_blocking(move || find_thread(&worker_job));
+    let handle = gio::spawn_blocking(move || worker_job.run());
     glib::MainContext::default().spawn_local(async move {
         let result = handle.await;
         if cancellable.is_cancelled() {
@@ -237,12 +239,8 @@ fn run_last(app: App) {
     }
 }
 
-fn stop_action(app: App) {
-    task_run_stop(app);
-}
-
 fn ensure_actions() {
-    task_page_set_actions(Some(run_last), Some(stop_action));
+    task_page_set_actions(Some(run_last), Some(|app| _ = task_run_stop(app)));
 }
 
 /// The focus is in the Build page

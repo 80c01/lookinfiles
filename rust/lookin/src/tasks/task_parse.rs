@@ -93,15 +93,11 @@ fn regex(pattern: &[u8]) -> Regex {
     Regex::new(pattern, REGEX_OPTIMIZE).expect("built-in pattern")
 }
 
-fn canonicalize(file: &[u8], relative_to: Option<&[u8]>) -> Vec<u8> {
-    glib::canonicalize_filename(file, relative_to)
-}
-
 impl TaskParser {
     /// A parser of the output of a command run in dir (None: ".")
     pub fn new(dir: Option<&[u8]>) -> TaskParser {
         TaskParser {
-            base: canonicalize(dir.unwrap_or(b"."), None),
+            base: glib::canonicalize_filename(dir.unwrap_or(b"."), None),
             dirs: Vec::new(),
             messages: Vec::new(),
             seen: HashSet::new(),
@@ -268,7 +264,7 @@ impl TaskParser {
     }
 
     fn resolve(&self, file: &[u8]) -> Option<Vec<u8>> {
-        (!file.is_empty()).then(|| canonicalize(file, Some(self.current_dir())))
+        (!file.is_empty()).then(|| glib::canonicalize_filename(file, Some(self.current_dir())))
     }
 
     /// Add a message (file as written by the tool); false when it was seen
@@ -439,7 +435,7 @@ impl TaskParser {
             let dir = m.fetch(2).unwrap_or_default();
             drop(m);
             if verb.as_deref() == Some(b"Entering") {
-                let d = canonicalize(&dir, Some(self.current_dir()));
+                let d = glib::canonicalize_filename(&dir, Some(self.current_dir()));
                 self.dirs.push(d);
             } else {
                 self.dirs.pop();
