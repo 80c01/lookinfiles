@@ -13,7 +13,7 @@ use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor::{add_view, editor_open, editor_tab_of_path};
 use crate::editor::editor_notebooks::{
-    editor_remove_empty_notebooks, move_page, move_tab, new_notebook, page_file, panel_notebooks, split,
+    editor_remove_empty_notebooks, move_page, move_tab, new_notebook, page_file, split,
 };
 use crate::gtk_glue::{paned_frac_data, set_paned_frac_data, widget_array};
 use crate::preview::browser::{browser_available, browser_open_in, browser_page_uri};
@@ -256,7 +256,7 @@ fn place_file_page(app: App, path: &[u8], nb: &Notebook) -> Option<Widget> {
         .notebook
         .get()
         .and_then(|p| notebook_file_page(&p, path))
-        .or_else(|| panel_notebooks(app).iter().find_map(|n| notebook_file_page(n, path)))?;
+        .or_else(|| app.editors.notebooks().iter().find_map(|n| notebook_file_page(n, path)))?;
     if notebook_file_page(nb, path).as_ref() != Some(&page) {
         move_page(app, &page, nb, -1);
     }
@@ -385,7 +385,7 @@ fn panel_notebook(app: App) -> Option<Notebook> {
         }
         app.editors.notebook.set(Some(&nb));
     }
-    panel_notebooks(app).into_iter().next()
+    app.editors.notebooks().into_iter().next()
 }
 
 /// Diagnostic (LOOKIN_DEBUG_VIEWS=1): state of every editor view some time

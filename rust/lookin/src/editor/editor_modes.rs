@@ -14,9 +14,9 @@ use crate::code::code_nav::code_nav_goto_definition;
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_paths::app_is_note;
-use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
+use crate::core::app_types::{App, Editors};
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
@@ -24,7 +24,7 @@ use crate::core::text_encoding;
 use crate::core::view_modes::EditorMode;
 use crate::debug::debug_session::debug_handle_key;
 use crate::editor::editor_defs::CaseChange;
-use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window};
+use crate::editor::editor_defs::{app_base_dir, app_window};
 use crate::editor::editor_emacs_base::{argument_end, argument_goes_on, argument_start};
 use crate::editor::editor_emacs_macro::macro_record;
 use crate::editor::editor_info::{
@@ -865,20 +865,22 @@ impl EditorTab {
     }
 }
 
-/// Refresh the bars of every tab (also an application event handler)
-pub fn editor_modes_refresh_bars(app: App) {
-    for t in app_tabs(app) {
-        t.update_mode_status();
+impl Editors {
+    /// Refresh the bars of every tab (also an application event handler)
+    pub fn modes_refresh_bars(&self) {
+        for t in self.open_tabs() {
+            t.update_mode_status();
+        }
     }
-}
 
-/// The Git facts of every tab forgotten, the bars refreshed (also an
-/// application event handler)
-pub fn editor_modes_refresh_git(app: App) {
-    for t in app_tabs(app) {
-        t.info_forget();
+    /// The Git facts of every tab forgotten, the bars refreshed (also an
+    /// application event handler)
+    pub fn modes_refresh_git(&self) {
+        for t in self.open_tabs() {
+            t.info_forget();
+        }
+        self.modes_refresh_bars();
     }
-    editor_modes_refresh_bars(app);
 }
 
 // ---------------------------------------------------------------------------
@@ -1070,7 +1072,7 @@ impl EditorTab {
             fb = text_encoding::line_break(self.line_ending.get().map(str::as_bytes));
             self.final_break.set(Some(fb));
             if let Some(app) = self.app.get() {
-                for t in app_tabs(app) {
+                for t in app.editors.open_tabs() {
                     if t.buffer() == buffer {
                         t.final_break.set(Some(fb));
                     }

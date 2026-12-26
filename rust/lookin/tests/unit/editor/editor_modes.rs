@@ -679,10 +679,10 @@ fn status() {
     assert_eq!(label(&st.emacs_ml_linecol), "L1 C1");
     // Refresh: every tab
     set_label(&st.emacs_ml_linecol, "-");
-    editor_modes_refresh_bars(w.app);
+    w.app.editors.modes_refresh_bars();
     assert_eq!(label(&st.emacs_ml_linecol), "L1 C1");
     set_label(&st.emacs_ml_linecol, "-");
-    editor_modes_refresh_git(w.app); // the Git facts forgotten, the bars refreshed
+    w.app.editors.modes_refresh_git(); // the Git facts forgotten, the bars refreshed
     assert_eq!(label(&st.emacs_ml_linecol), "L1 C1");
     // Emacs' position: Top on the first line of more than 100, Bot on the
     // last, All between
@@ -743,11 +743,11 @@ fn status() {
     let name = t.name.take();
     t.update_mode_status();
     assert_eq!(label(&st.emacs_ml_bufname), "notes.txt"); // the facts kept
-    editor_modes_refresh_git(w.app); // forgotten, read again
+    w.app.editors.modes_refresh_git(); // forgotten, read again
     assert_eq!(label(&st.emacs_ml_bufname), ""); // (an empty path, never *scratch*)
     assert_eq!(label(&st.vim_sl_file), " [+]"); // (never [No Name])
     t.name.set(Some(b"a.py"));
-    editor_modes_refresh_git(w.app);
+    w.app.editors.modes_refresh_git();
     assert_eq!(label(&st.vim_sl_info), "three  py  utf-8[dos]"); // word, type, line ending
     t.name.set(name.as_deref());
     #[cfg(have_gsv)]
@@ -759,12 +759,12 @@ fn status() {
         editor_modes_apply_mode(no_events(), &t, EditorMode::Vim);
         let lang = crate::support::gui::prop::<gtk4::glib::Object>(&buffer(&t), "language");
         assert_eq!(crate::support::gui::prop::<String>(&lang, "id"), "python3");
-        editor_modes_refresh_git(w.app);
+        w.app.editors.modes_refresh_git();
         assert!(label(&st.vim_sl_info).contains("  python  "));
         t.path.clear();
         t.path.set(real.as_deref());
         editor_modes_apply_mode(no_events(), &t, EditorMode::Emacs);
-        editor_modes_refresh_git(w.app);
+        w.app.editors.modes_refresh_git();
     }
     // Vim's Visual mode, either way: the column of Vim's cursor
     editor_modes_apply_mode(no_events(), &t, EditorMode::Vim);

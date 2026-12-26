@@ -266,7 +266,7 @@ fn panel_notebook(app: App) -> Notebook {
 }
 
 fn n_notebooks(app: App) -> usize {
-    panel_notebooks(app).len()
+    app.editors.notebooks().len()
 }
 
 fn is_paned(w: &Widget) -> bool {
@@ -379,7 +379,7 @@ fn notebooks() {
     bx.append(&label_new("not one"));
     bx.append(&paned);
     to::<gtk4::Box>(slot(&app.editors.panel)).append(&bx);
-    assert_eq!(panel_notebooks(app), [nb.clone(), a.clone(), b]);
+    assert_eq!(app.editors.notebooks(), [nb.clone(), a.clone(), b]);
     // Pages inside a notebook's page are not walked
     a.append_page(&Notebook::new(), None::<&Widget>);
     assert_eq!(n_notebooks(app), 3);
@@ -651,7 +651,7 @@ fn reordered() {
     a.nb.clear();
     assert!(!a.nb.is_set());
     let editors = std::mem::take(&mut *app.editors.tabs.borrow_mut());
-    on_notebook_page_reordered(app, &nb);
+    app.editors.page_reordered(&nb);
     assert!(!a.nb.is_set());
     *app.editors.tabs.borrow_mut() = editors;
     world_free(&w);
@@ -836,13 +836,13 @@ fn directions() {
     assert!(end_child(&paned) == b);
     assert_eq!(orientation(&paned), Orientation::Horizontal);
     spin(50);
-    assert!(neighbor_notebook(app, &a, EditorMoveDirection::Right).as_ref() == Some(&b));
-    assert!(neighbor_notebook(app, &b, EditorMoveDirection::Left).as_ref() == Some(&a));
-    assert!(neighbor_notebook(app, &a, EditorMoveDirection::Left).is_none());
-    assert!(neighbor_notebook(app, &a, EditorMoveDirection::Up).is_none());
-    assert!(neighbor_notebook(app, &a, EditorMoveDirection::Down).is_none());
-    assert!(neighbor_notebook(app, &notebook(app), EditorMoveDirection::Right).as_ref() == Some(&a)); // from outside
-                                                                                                      // Up and down: splits of b, the neighbours above and below
+    assert!(app.editors.neighbor_notebook(&a, EditorMoveDirection::Right).as_ref() == Some(&b));
+    assert!(app.editors.neighbor_notebook(&b, EditorMoveDirection::Left).as_ref() == Some(&a));
+    assert!(app.editors.neighbor_notebook(&a, EditorMoveDirection::Left).is_none());
+    assert!(app.editors.neighbor_notebook(&a, EditorMoveDirection::Up).is_none());
+    assert!(app.editors.neighbor_notebook(&a, EditorMoveDirection::Down).is_none());
+    assert!(app.editors.neighbor_notebook(&notebook(app), EditorMoveDirection::Right).as_ref() == Some(&a)); // from outside
+                                                                                                             // Up and down: splits of b, the neighbours above and below
     let v = tab_new(app, "v", &b);
     editor_move_tab_direction(app, Some(&v), EditorMoveDirection::Up);
     let c = nb_of(&v);
@@ -850,8 +850,8 @@ fn directions() {
     assert_eq!(orientation(&vp), Orientation::Vertical);
     assert!(start_child(&vp) == c);
     spin(50);
-    assert!(neighbor_notebook(app, &b, EditorMoveDirection::Up).as_ref() == Some(&c));
-    assert!(neighbor_notebook(app, &c, EditorMoveDirection::Down).as_ref() == Some(&b));
+    assert!(app.editors.neighbor_notebook(&b, EditorMoveDirection::Up).as_ref() == Some(&c));
+    assert!(app.editors.neighbor_notebook(&c, EditorMoveDirection::Down).as_ref() == Some(&b));
     editor_move_tab_direction(app, Some(&v), EditorMoveDirection::Down); // to the neighbour; c goes
     assert!(nb_of(&v) == b);
     assert_eq!(n_notebooks(app), 2);

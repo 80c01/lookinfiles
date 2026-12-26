@@ -10,7 +10,7 @@ use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{App, Tab};
 use crate::core::vfs::vfs_is_remote;
 use crate::editor::editor::{editor_current, preview_path, update_preview_after_save};
-use crate::editor::editor_defs::{app_base_dir, app_tabs, tab_alive};
+use crate::editor::editor_defs::app_base_dir;
 use crate::editor::editor_watch::editor_watch_before_save;
 use crate::editor::editor_watch::WatchSave;
 use crate::editor::file_save::file_save_text_soon;
@@ -63,7 +63,7 @@ pub fn editor_save_soon(app: App, check_disk: bool, done: impl FnOnce(&Tab, bool
             focus(&tab);
             return act == WatchSave::Reloaded;
         }
-        if !tab_alive(app, &tab) {
+        if !app.editors.tab_alive(&tab) {
             return false; // closed while the dialog was up
         }
     }
@@ -78,7 +78,7 @@ fn save_tab(app: App, tab: &Tab, path: Vec<u8>, done: Box<dyn FnOnce(&Tab, bool)
         let held = Rc::downgrade(tab);
         tab.watch_save_again(Box::new(move || {
             if let Some((tab, path)) = held.upgrade().and_then(|t| t.path().map(|p| (t, p))) {
-                if tab_alive(app, &tab) {
+                if app.editors.tab_alive(&tab) {
                     save_tab(app, &tab, path, done);
                 }
             }
@@ -103,7 +103,7 @@ fn save_tab(app: App, tab: &Tab, path: Vec<u8>, done: Box<dyn FnOnce(&Tab, bool)
         let tab = &held;
         buffer.disconnect(handler);
         let again = tab.watch_saving_end();
-        if tab_alive(app, tab) {
+        if app.editors.tab_alive(tab) {
             if result.is_ok() && tab.path().as_deref() == Some(&path[..]) {
                 tab.watch_record();
             }
@@ -126,10 +126,10 @@ fn save_tab(app: App, tab: &Tab, path: Vec<u8>, done: Box<dyn FnOnce(&Tab, bool)
 /// the status bar says why, and the others are saved.
 pub fn editor_save_files(app: App, want: impl Fn(&Tab) -> bool) -> u32 {
     let mut saved = 0;
-    for tab in app_tabs(app) {
+    for tab in app.editors.open_tabs() {
         // A question may have closed or reloaded it; the views of a file
         // share its buffer: saved once
-        if !tab_alive(app, &tab) || !tab.is_unsaved() || !want(&tab) {
+        if !app.editors.tab_alive(&tab) || !tab.is_unsaved() || !want(&tab) {
             continue;
         }
         let Some(path) = tab.path() else { continue };
@@ -137,7 +137,7 @@ pub fn editor_save_files(app: App, want: impl Fn(&Tab) -> bool) -> u32 {
             save_tab(app, &tab, path, Box::new(|_, _| ())); // after the write under way
             continue;
         }
-        if editor_watch_before_save(app, &tab) != WatchSave::Ok || !tab_alive(app, &tab) {
+        if editor_watch_before_save(app, &tab) != WatchSave::Ok || !app.editors.tab_alive(&tab) {
             continue;
         }
         if let Err(e) = tab.write_to(&path) {
@@ -162,7 +162,7 @@ pub fn editor_save_files(app: App, want: impl Fn(&Tab) -> bool) -> u32 {
 /// Save All: every changed file of the workspace; a tab without a file yet
 /// is named in the status bar (Save As gives it one)
 pub fn editor_save_all(app: App) {
-    if let Some(tab) = app_tabs(app).iter().find(|t| t.is_unsaved() && !t.path.is_set()) {
+    if let Some(tab) = app.editors.open_tabs().iter().find(|t| t.is_unsaved() && !t.path.is_set()) {
         let name = tab.name().unwrap_or_default();
         notice(app, Some(&crate::glib::printf_strs(&tr("%s has no file yet: use Save As"), &[&name])), false);
     }

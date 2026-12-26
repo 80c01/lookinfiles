@@ -11,8 +11,8 @@ use crate::editor::editor::editor_close_tab;
 #[cfg(have_vte)]
 use crate::editor::editor_notebooks::notebook_of_page;
 use crate::editor::editor_notebooks::{
-    editor_notebooks, editor_remove_empty_notebooks, move_page_to, move_tab_to, notebook_new, page_is_movable,
-    page_layout_key, split_notebook,
+    editor_remove_empty_notebooks, move_page_to, move_tab_to, notebook_new, page_is_movable, page_layout_key,
+    split_notebook,
 };
 use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 #[cfg(have_vte)]
@@ -74,7 +74,7 @@ impl Ctx {
     }
 
     fn notebooks(self) -> Vec<Notebook> {
-        editor_notebooks(self.0)
+        self.0.editors.notebooks()
     }
 
     fn move_tab(self, tab: &Tab, nb: &Notebook) {

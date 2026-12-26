@@ -26,8 +26,8 @@ use crate::core::view_modes::EditorMode;
 use crate::core::view_modes::SortMode;
 use crate::debug::debug_session::debug_init;
 use crate::editor::editor::{editor_set_open_hook, on_editor_switch_page_changed};
-use crate::editor::editor_modes::{editor_modes_init_watch_hooks, editor_modes_refresh_bars, editor_modes_refresh_git};
-use crate::editor::editor_notebooks::{enable_tab_drop, on_notebook_page_reordered};
+use crate::editor::editor_modes::editor_modes_init_watch_hooks;
+use crate::editor::editor_notebooks::enable_tab_drop;
 use crate::editor::editor_request::editor_edit_requested;
 use crate::editor::editor_session::editor_session_set_page_hook;
 use crate::editor::editor_watch::editor_watch_check_all;
@@ -292,10 +292,10 @@ pub(crate) unsafe fn main_window_build(
     subscribe(app, AppEvent::PreviewLocation, status_bar_show_location);
     subscribe(app, AppEvent::PreviewPath, preview_show_requested);
     subscribe(app, AppEvent::EditPath, editor_edit_requested);
-    subscribe(app, AppEvent::StatusChanged, editor_modes_refresh_bars);
+    subscribe(app, AppEvent::StatusChanged, |app| app.editors.modes_refresh_bars());
     subscribe(app, AppEvent::DiagnosticsChanged, code_problems_refresh);
     subscribe(app, AppEvent::ChromeChanged, code_problems_folder_changed);
-    subscribe(app, AppEvent::GitStatusChanged, editor_modes_refresh_git);
+    subscribe(app, AppEvent::GitStatusChanged, |app| app.editors.modes_refresh_git());
     subscribe(app, AppEvent::LayoutChanged, workspace::workspace_save_current);
     subscribe(app, AppEvent::LayoutChanged, layout_history::layout_history_on_change);
     subscribe(app, AppEvent::LayoutRebuilt, workspace::workspace_apply_positions);
@@ -415,7 +415,7 @@ pub(crate) unsafe fn main_window_build(
         nb.connect_switch_page(move |nb, _, page_num| on_editor_switch_page_changed(app, nb, page_num));
     }
     for nb in [&notebook, &editor_notebook] {
-        nb.connect_page_reordered(move |nb, _, _| on_notebook_page_reordered(app, nb));
+        nb.connect_page_reordered(move |nb, _, _| app.editors.page_reordered(nb));
     }
     enable_tab_drop(app, &notebook);
     enable_tab_drop(app, &editor_notebook);

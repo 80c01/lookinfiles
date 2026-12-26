@@ -13,7 +13,7 @@ use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::lsp_protocol::Severity;
 use crate::core::app_types::Tab;
 use crate::editor::editor::editor_goto;
-use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window};
+use crate::editor::editor_defs::{app_base_dir, app_window};
 use crate::editor::editor_notebooks::{self, page_set_layout_key, page_set_movable};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::git::git_tab::git_tab_page;
@@ -203,7 +203,7 @@ fn path_under(dir: &[u8], path: &[u8]) -> bool {
 /// Files open in the editor tabs of the shown workspace (canonical paths,
 /// as the diagnostics are keyed)
 fn workspace_open_paths(app: App) -> HashSet<Vec<u8>> {
-    app_tabs(app).into_iter().filter_map(|t| t.path()).map(|p| g::canonicalize_filename(&p, None)).collect()
+    app.editors.open_tabs().into_iter().filter_map(|t| t.path()).map(|p| g::canonicalize_filename(&p, None)).collect()
 }
 
 fn in_workspace(base: Option<&[u8]>, open: &HashSet<Vec<u8>>, path: &[u8]) -> bool {

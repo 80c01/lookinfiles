@@ -1771,8 +1771,8 @@ Layers, from bottom to top
   `info_forget()`, language, code navigation backend, diagnostics).
 - `editor_modes` — per-tab mode state, shared editing operations (align,
   format, case, indent, find/replace, goto line), tab label, status (the
-  `editor_info` of the tab in each mode's style; `editor_modes_refresh_bars()`
-  on `AppEvent::StatusChanged`, `editor_modes_refresh_git()` on
+  `editor_info` of the tab in each mode's style; `Editors::modes_refresh_bars()`
+  on `AppEvent::StatusChanged`, `Editors::modes_refresh_git()` on
   `AppEvent::GitStatusChanged`), key dispatch.
   Mode implementations: `editor_notepad`, `editor_emacs` (its state,
   echo area and minibuffer: `editor_emacs_base`; C-s / C-r:
@@ -2263,7 +2263,7 @@ Lower layers never call the chrome or the workspace directly. They emit:
 | Emit (`app_emit(app, ...)`)      | When                                         | Subscriber (main_window)       |
 |----------------------------------|----------------------------------------------|--------------------------------|
 | `AppEvent::ChromeChanged`       | dir, sort, hidden, panels, view, remote changed | `update_path_label()`       |
-| `AppEvent::StatusChanged`       | selection / file info / editor mode changed  | `update_status_bar()`, `editor_modes_refresh_bars()` |
+| `AppEvent::StatusChanged`       | selection / file info / editor mode changed  | `update_status_bar()`, `Editors::modes_refresh_bars()` |
 | `AppEvent::LayoutChanged`       | panel visibility or split fractions changed  | `workspace_save_current()`     |
 | `AppEvent::LayoutRebuilt`       | panes shown, hidden or rebuilt               | `workspace_apply_positions()`  |
 | `AppEvent::FilesChanged`        | files created/renamed/saved                  | `refresh_listing()`            |
@@ -2271,7 +2271,7 @@ Lower layers never call the chrome or the workspace directly. They emit:
 | `AppEvent::PreviewLocation`     | path of the value at the preview cursor changed | `status_bar_show_location()` |
 | `AppEvent::PreviewPath`         | Deep Search: preview `app.requests.preview_path` at `app.requests.preview_line` | `preview_show_requested()` |
 | `AppEvent::EditPath`            | Git tab, Repository view: open `app.requests.edit_path` in an editor tab | `editor_edit_requested()` |
-| `AppEvent::GitStatusChanged`   | `.git` changed                               | `refresh_git_status_in_place()`, `refresh_diff_gutters()`, `editor_modes_refresh_git()` |
+| `AppEvent::GitStatusChanged`   | `.git` changed                               | `refresh_git_status_in_place()`, `refresh_diff_gutters()`, `Editors::modes_refresh_git()` |
 | `AppEvent::SaveWorkspaceBookmark` / `AppEvent::OpenWorkspaceBookmark` | bookmarks view: save the workspace / open a saved one | `session_bookmark_save()` / `session_bookmark_open()` |
 | `AppEvent::SaveSearchBookmark` / `AppEvent::OpenSearchBookmark` | Deep Search / bookmarks view: save criteria as a bookmark / run a saved search | `deep_search_bookmark_save()` / `deep_search_bookmark_open()` |
 | `AppEvent::RunDeepSearch` | Disk Usage: list the files of a group in the Deep Search tab (`app.requests.deep_search`) | `deep_search_request_run()` |

@@ -9,15 +9,15 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{emit, notice};
-use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
+use crate::core::app_types::{App, Editors};
 use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::{app_tabs, app_window, EDIT_MAX_BYTES};
+use crate::editor::editor_defs::{app_window, EDIT_MAX_BYTES};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_read, EditorStamp};
 use crate::gettext::tr;
@@ -247,7 +247,7 @@ fn dismiss_conflict(tab: &Tab) {
     bw.borrow_mut().synced(cur);
     rearm_monitor(&bw, path.as_deref());
     let Some(app) = tab.app.get() else { return };
-    sync_banners_for_buffer(app, &buffer);
+    app.editors.sync_banners_for_buffer(&buffer);
     grab_view_focus(tab);
 }
 
@@ -358,10 +358,12 @@ impl EditorTab {
     }
 }
 
-fn sync_banners_for_buffer(app: App, buffer: &gtk4::TextBuffer) {
-    for t in app_tabs(app) {
-        if t.buffer.ptr() == buffer.as_ptr() {
-            t.watch_sync_view();
+impl Editors {
+    fn sync_banners_for_buffer(&self, buffer: &gtk4::TextBuffer) {
+        for t in self.open_tabs() {
+            if t.buffer.ptr() == buffer.as_ptr() {
+                t.watch_sync_view();
+            }
         }
     }
 }
@@ -429,7 +431,7 @@ impl EditorTab {
         if need_rearm {
             rearm_monitor(&bw, Some(&path));
         }
-        sync_banners_for_buffer(app, &buffer);
+        app.editors.sync_banners_for_buffer(&buffer);
     }
 
     /// tab->path changed (Save As): watch the new path
@@ -505,7 +507,7 @@ fn disk_change(tab: &Tab) -> (bool, bool) {
         }
         rearm_monitor(&bw, Some(&path));
         let Some(app) = tab.app.get() else { return (false, false) };
-        sync_banners_for_buffer(app, &buffer);
+        app.editors.sync_banners_for_buffer(&buffer);
         return (false, false);
     }
     (true, false)
@@ -556,7 +558,7 @@ pub fn editor_watch_reload_tab(app: App, tab: &Tab, show_notice: bool) -> Result
     let saved_col = cur_it.line_offset();
 
     let mut views: Vec<(Tab, f64)> = Vec::new();
-    for t in app_tabs(app) {
+    for t in app.editors.open_tabs() {
         if t.buffer.ptr() != buf.as_ptr() {
             continue;
         }
@@ -622,7 +624,7 @@ pub fn editor_watch_reload_tab(app: App, tab: &Tab, show_notice: bool) -> Result
     // Update stamp, re-arm monitor and hide any conflict banner
     bw.borrow_mut().synced(cur);
     rearm_monitor(&bw, Some(&path));
-    sync_banners_for_buffer(app, &buf);
+    app.editors.sync_banners_for_buffer(&buf);
 
     emit(app, AppEvent::StatusChanged);
     if show_notice {
@@ -667,14 +669,16 @@ fn report_external_conflict(tab: &Tab, bw: &Bw, cur: &EditorStamp, force_notify:
     }
 }
 
-/// Mark the buffer of bw in conflict with the disk (removed or changed)
-fn set_conflict(app: App, bw: &Bw, buffer: &gtk4::TextBuffer, removed: bool) {
-    {
-        let mut b = bw.borrow_mut();
-        b.conflict = true;
-        b.removed = removed;
+impl Editors {
+    /// Mark the buffer of bw in conflict with the disk (removed or changed)
+    fn set_conflict(&self, bw: &Bw, buffer: &gtk4::TextBuffer, removed: bool) {
+        {
+            let mut b = bw.borrow_mut();
+            b.conflict = true;
+            b.removed = removed;
+        }
+        self.sync_banners_for_buffer(buffer);
     }
-    sync_banners_for_buffer(app, buffer);
 }
 
 /// Compare tab's file with its stamp: reload a clean buffer when the mode
@@ -703,13 +707,13 @@ pub fn editor_watch_check_tab(app: App, tab: &Tab, force_notify: bool) {
                 b.removed = false;
                 b.notified_stamp = EditorStamp::default();
             }
-            sync_banners_for_buffer(app, &buffer);
+            app.editors.sync_banners_for_buffer(&buffer);
         }
         return;
     }
 
     if !cur.exists {
-        set_conflict(app, &bw, &buffer, true);
+        app.editors.set_conflict(&bw, &buffer, true);
         report_external_conflict(tab, &bw, &cur, force_notify);
         return;
     }
@@ -721,27 +725,27 @@ pub fn editor_watch_check_tab(app: App, tab: &Tab, force_notify: bool) {
     // Ignore no-op mtime bumps (e.g. touch) when bytes on disk match the buffer
     if disk_matches_buffer(tab, &cur) {
         bw.borrow_mut().synced(cur);
-        sync_banners_for_buffer(app, &buffer);
+        app.editors.sync_banners_for_buffer(&buffer);
         return;
     }
 
     // Clean buffer + auto-reload enabled for this mode: reload silently in place
     if !buffer.is_modified() && mode_auto_reload(tab) {
         if let Err(err) = editor_watch_reload_tab(app, tab, true) {
-            set_conflict(app, &bw, &buffer, false);
+            app.editors.set_conflict(&bw, &buffer, false);
             mode_notify(tab, &err, true);
         }
         return;
     }
 
-    set_conflict(app, &bw, &buffer, false);
+    app.editors.set_conflict(&bw, &buffer, false);
     report_external_conflict(tab, &bw, &cur, force_notify);
 }
 
 /// Check every open tab (once per buffer, the active view preferred; also
 /// an application event handler)
 pub fn editor_watch_check_all(app: App) {
-    let tabs = app_tabs(app);
+    let tabs = app.editors.open_tabs();
     if tabs.is_empty() {
         return;
     }
@@ -881,7 +885,7 @@ fn detach(bw: &Bw) {
 /// The application closes: stop every monitor and the pending check
 pub fn editor_watch_free(app: App) {
     let a = app;
-    let mut tabs = app_tabs(app);
+    let mut tabs = app.editors.open_tabs();
     for i in 0..a.workspaces.count.get().max(0) as usize {
         tabs.extend(a.workspaces.layouts[i].editors.borrow().iter().cloned());
     }

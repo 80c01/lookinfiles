@@ -18,7 +18,6 @@ use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
-use crate::editor::editor_defs::app_tabs;
 use crate::gettext::tr;
 use crate::glib::{canonicalize_filename, make_valid, printf, utf8_valid, Arg};
 use gtk4::prelude::*;
@@ -65,7 +64,7 @@ fn start_index_lookup(app: App, tab: &Tab, name: &str, message: CodeNavMessageFu
     let origin = canonicalize_filename(&tab_file, None);
     let lang = code_lang_from_name(&tab_file);
     let mut texts = CodeTexts::new();
-    for t in app_tabs(app) {
+    for t in app.editors.open_tabs() {
         let (Some(path), Some(buffer)) = (t.path(), t.buffer()) else { continue };
         if !Rc::ptr_eq(&t, tab) && !buffer.is_modified() {
             continue;

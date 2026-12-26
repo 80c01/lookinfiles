@@ -17,7 +17,6 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor::editor_tab_of_path;
-use crate::editor::editor_defs::app_tabs;
 use crate::glib::canonicalize_filename;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
@@ -154,7 +153,7 @@ pub fn code_diag_file(app: App, path: &[u8]) -> Vec<LspDiagnostic> {
 /// Underline the diagnostics of path in buf again
 pub fn code_diag_apply_buffer(app: App, buf: &TextBuffer, path: &[u8]) {
     apply_buffer(buf, &code_diag_file(app, path));
-    for t in app_tabs(app) {
+    for t in app.editors.open_tabs() {
         if t.buffer.ptr() == buf.as_ptr() {
             if let Some(minimap) = t.minimap() {
                 minimap.queue_draw();

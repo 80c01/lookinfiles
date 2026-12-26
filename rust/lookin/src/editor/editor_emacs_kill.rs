@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::tab_alive;
 use crate::editor::editor_emacs_base::*;
 use gtk4::gdk::ContentProvider;
 use gtk4::prelude::*;
@@ -177,7 +176,9 @@ pub fn yank(tab: &Tab, nth: i32) {
     }
     let weak = Rc::downgrade(tab);
     clipboard.read_text_async(gtk4::gio::Cancellable::NONE, move |text| {
-        let Some(tab) = weak.upgrade().filter(|t| t.app.get().is_some_and(|app| tab_alive(app, t))) else { return };
+        let Some(tab) = weak.upgrade().filter(|t| t.app.get().is_some_and(|app| app.editors.tab_alive(t))) else {
+            return;
+        };
         match text.ok().flatten().filter(|t| !t.is_empty()) {
             Some(text) => {
                 if RING.with(|r| r.borrow().texts.front().is_none_or(|t| *t != *text)) {

@@ -22,7 +22,6 @@ use crate::core::app_types::{App, VirtualLayout};
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
 use crate::editor::editor::editor_goto;
-use crate::editor::editor_defs::tab_alive;
 use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, take_out_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
@@ -580,7 +579,7 @@ pub(crate) fn show_references(
     let Some(rp) = ensure_page(app, Slot::Refs, &tr("References")) else { return };
     let (name, source) = (name.as_bytes(), source.as_bytes());
     rp.origin.replace(None);
-    let listed = tab.filter(|t| tab_alive(app_raw, t));
+    let listed = tab.filter(|t| app_raw.editors.tab_alive(t));
     if let (Some(path), Some(buffer)) = (listed.and_then(|t| t.path()), listed.and_then(|t| t.buffer())) {
         let it = buffer.iter_at_mark(&buffer.get_insert());
         rp.origin.replace(Some(path));
@@ -613,7 +612,7 @@ pub(crate) fn show_references(
     set_markup(&rp.header, &sentence);
     present_page(app, &rp, n > 0);
     if let Some(message) = message {
-        if let Some(tab) = tab.filter(|t| tab_alive(app_raw, t)) {
+        if let Some(tab) = tab.filter(|t| app_raw.editors.tab_alive(t)) {
             let format = if implementations {
                 ntr(
                     "%1$u implementation of %2$s (References tab)",

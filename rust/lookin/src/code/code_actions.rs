@@ -18,7 +18,6 @@ use crate::code::lsp_protocol::LspTextEdit;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::tab_alive;
 use crate::gettext::{ntr, tr};
 use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
@@ -43,7 +42,7 @@ struct Job {
 impl Job {
     /// The tab, while it is open
     fn open_tab(&self) -> Option<Tab> {
-        self.tab.upgrade().filter(|t| tab_alive(self.app, t))
+        self.tab.upgrade().filter(|t| self.app.editors.tab_alive(t))
     }
 
     /// Whether the tab is still open

@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Editors};
 use crate::core::app_types::{AppData, EditorTab, Tab};
 use gtk4::prelude::*;
 
@@ -100,9 +100,11 @@ impl EditorTab {
     }
 }
 
-/// The editor tabs of the application, in app.editors.tabs order (a snapshot)
-pub fn app_tabs(app: App) -> Vec<Tab> {
-    app.editors.tabs.borrow().clone()
+impl Editors {
+    /// The editor tabs of the application, in app.editors.tabs order (a snapshot)
+    pub fn open_tabs(&self) -> Vec<Tab> {
+        self.tabs.borrow().clone()
+    }
 }
 
 impl EditorTab {
@@ -117,9 +119,11 @@ impl EditorTab {
     }
 }
 
-/// Whether tab is one of the application's open tabs
-pub fn tab_alive(app: App, tab: &EditorTab) -> bool {
-    app.editors.tabs.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab))
+impl Editors {
+    /// Whether tab is one of the application's open tabs
+    pub fn tab_alive(&self, tab: &EditorTab) -> bool {
+        self.tabs.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab))
+    }
 }
 
 /// Whether tab is open in the current workspace or another one

@@ -17,7 +17,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_events::{emit, notice};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{app_window, tab_alive};
+use crate::editor::editor_defs::app_window;
 use crate::gettext::{ntr, tr};
 use crate::glib::{printf, strip, Arg};
 use crate::widgets::dialog::{is_open, AppDialog};
@@ -43,7 +43,7 @@ struct RenameCtx {
 /// Say msg to tab through message, when the tab is still open
 fn say(app: App, tab: &Tab, message: CodeNavMessageFunc, msg: &str) {
     if let Some(message) = message {
-        if tab_alive(app, tab) {
+        if app.editors.tab_alive(tab) {
             message(tab, msg);
         }
     }
@@ -96,7 +96,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
     };
     dialog.destroy();
     let app = ctx.app;
-    let Some(tab) = ctx.tab.upgrade().filter(|t| tab_alive(app, t)) else {
+    let Some(tab) = ctx.tab.upgrade().filter(|t| app.editors.tab_alive(t)) else {
         ctx.report(&tr("Could not send rename request to language server"));
         return;
     };
@@ -127,7 +127,7 @@ impl RenameCtx {
     fn show_dialog(self) {
         let app = self.app;
         let Some(window) = app_window(app) else { return };
-        if !self.tab.upgrade().is_some_and(|t| tab_alive(app, &t)) || is_open(&window) {
+        if !self.tab.upgrade().is_some_and(|t| app.editors.tab_alive(&t)) || is_open(&window) {
             return;
         }
         let dialog = AppDialog::new(Some(&tr("Rename Symbol")), Some(&window));
@@ -188,7 +188,11 @@ fn on_prepare_done(tab: &Tab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
     }
     if let Some(placeholder) = p.placeholder.filter(|s| !s.is_empty()) {
         ctx.old_name = placeholder.as_bytes().to_vec();
-    } else if p.start_line >= 0 && p.start_line == p.end_line && p.end_col > p.start_col && tab_alive(ctx.app, tab) {
+    } else if p.start_line >= 0
+        && p.start_line == p.end_line
+        && p.end_col > p.start_col
+        && ctx.app.editors.tab_alive(tab)
+    {
         if let Some(buffer) = tab.buffer() {
             let line = code_edits_line(&buffer, p.start_line);
             let line = line.as_bytes();

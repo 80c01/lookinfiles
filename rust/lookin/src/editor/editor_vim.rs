@@ -18,7 +18,7 @@ use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
 use crate::editor::editor::{editor_close_other_views, editor_open, editor_split_tab, editor_toggle_line_numbers};
-use crate::editor::editor_defs::{app_base_dir, tab_alive, EditorMoveDirection};
+use crate::editor::editor_defs::{app_base_dir, EditorMoveDirection};
 use crate::editor::editor_fold::FoldAction;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_modes_private::{EditorModeState, VimEngine};
@@ -412,7 +412,7 @@ fn defer_split(tab: &Tab, dir: EditorMoveDirection) {
     let held = Rc::downgrade(tab);
     gtk4::glib::idle_add_local_once(move || {
         let Some(tab) = held.upgrade() else { return };
-        if tab_alive(app, &tab) {
+        if app.editors.tab_alive(&tab) {
             editor_split_tab(app, Some(&tab), dir);
         }
     });
@@ -1313,7 +1313,7 @@ impl VimHost for TabHost {
         let (from, path) = (Rc::downgrade(&tab), path.to_vec());
         gtk4::glib::idle_add_local_once(move || {
             let Some(tab) = from.upgrade() else { return };
-            let Some(app) = tab.app.get().filter(|a| tab_alive(a, &tab)) else { return };
+            let Some(app) = tab.app.get().filter(|a| a.editors.tab_alive(&tab)) else { return };
             if code_nav_jump(app, Some(&tab), &path, line, index).is_none() {
                 set_echo(&tab, "E20: Mark not set", true);
             }

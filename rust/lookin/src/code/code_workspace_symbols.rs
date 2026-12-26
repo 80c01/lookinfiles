@@ -20,7 +20,7 @@ use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive};
+use crate::editor::editor_defs::{app_base_dir, app_window};
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, canonicalize_filename, path_bytes, printf, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -92,7 +92,7 @@ fn rel_of<'a>(root: &[u8], path: &'a [u8]) -> &'a [u8] {
 impl WsPicker {
     /// The picker's tab, while it is still open
     fn open_tab(&self) -> Option<Tab> {
-        self.tab.upgrade().filter(|t| tab_alive(self.app, t))
+        self.tab.upgrade().filter(|t| self.app.editors.tab_alive(t))
     }
 
     /// The search waiting or running dropped
@@ -225,7 +225,7 @@ impl SearchJob {
 /// The texts of the open files
 fn snapshot_open_buffers(app: App) -> CodeTexts {
     let mut texts = CodeTexts::new();
-    for t in app_tabs(app) {
+    for t in app.editors.open_tabs() {
         if t.is_buffer.get() {
             continue;
         }

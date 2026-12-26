@@ -16,9 +16,7 @@ use crate::editor::editor::{
 };
 use crate::editor::editor_defs::TabAction;
 use crate::editor::editor_defs::*;
-use crate::editor::editor_notebooks::{
-    editor_move_tab_direction, move_page_direction, neighbor_notebook, notebook_of_page, tab_notebook,
-};
+use crate::editor::editor_notebooks::{editor_move_tab_direction, move_page_direction, notebook_of_page, tab_notebook};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
@@ -202,7 +200,7 @@ fn notebook_can_move_tab(app: App, cur_nb: &Notebook, dir: EditorMoveDirection) 
         return dir != to_preview;
     }
     // Otherwise the move splits the notebook, which needs another tab to stay
-    dir == to_preview || neighbor_notebook(app, cur_nb, dir).is_some() || cur_nb.n_pages() > 1
+    dir == to_preview || app.editors.neighbor_notebook(cur_nb, dir).is_some() || cur_nb.n_pages() > 1
 }
 
 /// Whether nb is the preview notebook

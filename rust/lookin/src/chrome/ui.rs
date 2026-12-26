@@ -30,7 +30,7 @@ use crate::editor::editor::{
 };
 use crate::editor::editor_defs::EditorMoveDirection;
 use crate::editor::editor_modes::editor_modes_claims_key;
-use crate::editor::editor_notebooks::{editor_move_tab_direction, move_page_direction, panel_notebooks};
+use crate::editor::editor_notebooks::{editor_move_tab_direction, move_page_direction};
 use crate::editor::editor_save::editor_save_soon;
 use crate::editor::editor_swap::editor_swap_active;
 use crate::explorer::file_list_nav::toggle_remote_view;
@@ -122,7 +122,7 @@ pub fn focus_adjacent_panel(step: i32, app: App) {
     }
     let mut nbs: Vec<gtk4::Notebook> = Vec::new();
     if app.editors.panel.get().is_some_and(|b| b.get_visible()) {
-        nbs.extend(panel_notebooks(app));
+        nbs.extend(app.editors.notebooks());
     }
     if shown(app.preview.panel.get()) {
         if let Some(nb) = app.frame.notebook.get() {

@@ -20,7 +20,7 @@ use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{
     editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers,
 };
-use crate::editor::editor_defs::{tab_alive, EditorMoveDirection};
+use crate::editor::editor_defs::EditorMoveDirection;
 use crate::editor::editor_emacs_area::places;
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_commands::{command_names, key_name, run_bound, run_named};
@@ -646,7 +646,7 @@ fn play_macro(tab: &Tab, typed: usize) {
         for &key in &keys {
             play_key(tab, key);
             // Nothing found, the end of the text, the tab closed
-            if take_failure(tab) || !tab.app.get().is_some_and(|app| tab_alive(app, tab)) {
+            if take_failure(tab) || !tab.app.get().is_some_and(|app| app.editors.tab_alive(tab)) {
                 break 'all;
             }
         }

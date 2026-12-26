@@ -25,7 +25,6 @@ use crate::core::file_types::FileKind;
 use crate::core::vfs::vfs_file_contents;
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{editor_goto, editor_tab_of_path};
-use crate::editor::editor_defs::{app_tabs, tab_alive};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
@@ -458,7 +457,7 @@ fn run_lookup(
     // Unsaved buffers are searched as edited
     let mut texts = CodeTexts::new();
     texts.insert(origin.clone(), g::until_nul(&text).to_vec());
-    for t in app_tabs(app) {
+    for t in app.editors.open_tabs() {
         if Rc::ptr_eq(&t, tab) || t.path().is_none() {
             continue;
         }
@@ -500,7 +499,7 @@ fn run_lookup(
         if k.serial != current || cancel.is_cancelled() {
             return;
         }
-        let Some(tab) = k.tab.upgrade().filter(|t| tab_alive(app, t)) else { return };
+        let Some(tab) = k.tab.upgrade().filter(|t| app.editors.tab_alive(t)) else { return };
         if let Some(found) = k.found.take() {
             nav_cell.borrow_mut().find_cancellable = None;
             found(app, &tab, answer.matches.first(), answer.doc.as_deref(), answer.root.as_deref());

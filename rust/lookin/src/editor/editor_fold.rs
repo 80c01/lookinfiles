@@ -18,7 +18,6 @@ use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::view_modes::EditorMode;
-use crate::editor::editor_defs::app_tabs;
 use crate::editor::editor_modes_private::{EmacsMiniMode, EmacsPrefix};
 use crate::gettext::tr_static;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
@@ -162,7 +161,7 @@ fn tab_of(f: &Folds) -> Option<Tab> {
     let b = f.buffer()?;
     // f.app is the application (its list of tabs); the timers of its folds
     // stop with the buffer's last view (EditorTab::fold_release())
-    app_tabs(f.app).into_iter().find(|t| t.buffer.ptr() == b.as_ptr())
+    f.app.editors.open_tabs().into_iter().find(|t| t.buffer.ptr() == b.as_ptr())
 }
 
 // --- Folded ranges ---
@@ -581,7 +580,7 @@ impl EditorTab {
         // can outlive it, held by a pending idle of its view)
         let Some(buffer) = self.buffer() else { return };
         let Some(f) = folds_of_buffer(&buffer) else { return };
-        if app_tabs(f.app).into_iter().any(|t| !Rc::ptr_eq(&t, self) && t.buffer.ptr() == buffer.as_ptr()) {
+        if f.app.editors.open_tabs().into_iter().any(|t| !Rc::ptr_eq(&t, self) && t.buffer.ptr() == buffer.as_ptr()) {
             return; // another view (a split) keeps it
         }
         for timer in [&f.timer, &f.wait_timer] {

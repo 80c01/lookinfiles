@@ -33,7 +33,7 @@ use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
-use lookin::editor::editor_notebooks::{page_file, page_set_file, panel_notebooks};
+use lookin::editor::editor_notebooks::{page_file, page_set_file};
 use lookin::editor::editor_session::{editor_session_capture, editor_session_restore, editor_session_set_page_hook};
 use lookin::gtk_glue::{paned_frac_data, set_paned_frac_data};
 use lookin::preview::browser::{browser_open_in, browser_page_uri};
@@ -351,7 +351,7 @@ fn assert_pages(app: App, nb: Option<Widget>, expected: &str) {
 }
 
 fn n_notebooks(app: App) -> usize {
-    let nbs = panel_notebooks(app);
+    let nbs = app.editors.notebooks();
     assert!(nbs.iter().all(|nb| nb.widget_name() == "editor-notebook"));
     nbs.len()
 }

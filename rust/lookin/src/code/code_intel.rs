@@ -37,7 +37,6 @@ use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::{vfs_command_words, vfs_is_remote, vfs_mount_of, vfs_remote_dir};
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::editor_tab_of_path;
-use crate::editor::editor_defs::{app_tabs, tab_alive};
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
@@ -359,7 +358,7 @@ fn sync_documents(app: App, client: &LspClient, origin: &Tab) {
     let origin_key = server_key(&ci, origin).map(|k| k.key);
     let mut open: HashSet<Vec<u8>> = HashSet::new();
     // origin may not be in the list yet (a tab being built)
-    let mut tabs = app_tabs(app);
+    let mut tabs = app.editors.open_tabs();
     if !tabs.iter().any(|t| Rc::ptr_eq(t, origin)) {
         tabs.insert(0, origin.clone());
     }
@@ -428,7 +427,7 @@ impl LspClient {
         // Closed while the server answered: the answer is dropped
         let Some(tab) = tab.upgrade() else { return };
         let tab = &tab;
-        if !tab_alive(app, tab) {
+        if !app.editors.tab_alive(tab) {
             return;
         }
         let utf8 = self.utf8_positions();
@@ -1042,7 +1041,7 @@ fn tab_of_buffer(app: App, buffer: *mut gtk4::ffi::GtkTextBuffer) -> Option<Tab>
     if buffer.is_null() {
         return None;
     }
-    app_tabs(app).into_iter().find(|t| t.buffer.ptr() == buffer)
+    app.editors.open_tabs().into_iter().find(|t| t.buffer.ptr() == buffer)
 }
 
 impl SyncState {
@@ -1174,8 +1173,11 @@ pub fn code_intel_detach(app: App, tab: &Tab) {
         return;
     }
     let canon = canonical(&path);
-    let still_open =
-        app_tabs(app).into_iter().any(|t| !Rc::ptr_eq(&t, tab) && t.path().is_some_and(|p| canonical(&p) == canon));
+    let still_open = app
+        .editors
+        .open_tabs()
+        .into_iter()
+        .any(|t| !Rc::ptr_eq(&t, tab) && t.path().is_some_and(|p| canonical(&p) == canon));
     if !still_open {
         if let Some(s) = server_for(app, tab, false) {
             s.close_document(&canon);

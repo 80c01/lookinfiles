@@ -26,7 +26,7 @@ use gtk4::prelude::*;
 use gtk4::{pango, Entry, Label, MediaFile, Notebook, Orientation, Widget};
 use lookin::core::app_types::{App, VirtualLayout};
 use lookin::editor::editor::{attach_tabs, detach_tabs};
-use lookin::editor::editor_notebooks::{page_file as file_of_page, panel_notebooks};
+use lookin::editor::editor_notebooks::page_file as file_of_page;
 use lookin::media::media_player::MediaTrack;
 use lookin::media::media_player::{media_player_get_track, media_player_track_labels};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_toggle_play};
@@ -90,7 +90,7 @@ fn notebook_of(page: &Widget) -> Option<Notebook> {
 
 /// The first notebook of the editor panel shown, or NULL
 fn editor_nb(app: App) -> Option<Notebook> {
-    panel_notebooks(app).into_iter().next()
+    app.editors.notebooks().into_iter().next()
 }
 
 /// The one there is

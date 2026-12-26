@@ -8,10 +8,10 @@ use crate::code::code_nav::{code_nav_jump, code_nav_remember};
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::EditorTab;
-use crate::core::app_types::{App, Tab};
+use crate::core::app_types::{App, Editors, Tab};
 use crate::core::{text_encoding, vfs};
 use crate::editor::editor::{editor_close, editor_open, editor_save_current_force};
-use crate::editor::editor_defs::{app_base_dir, tab_alive};
+use crate::editor::editor_defs::app_base_dir;
 use crate::editor::editor_modes::editor_save_tab_as;
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::editor_view::editor_view_twin;
@@ -90,7 +90,7 @@ pub fn open_named(tab: &Tab, name: &[u8], line: Option<i32>) -> bool {
     // The engine still runs its command: the other tab waits
     let from = Rc::downgrade(tab);
     gtk4::glib::idle_add_local_once(move || {
-        let Some(tab) = from.upgrade().filter(|t| tab_alive(app, t)) else { return };
+        let Some(tab) = from.upgrade().filter(|t| app.editors.tab_alive(t)) else { return };
         if let Some(line) = line {
             code_nav_jump(app, Some(&tab), &path, (line - 1).max(0), 0);
             return;
@@ -198,7 +198,7 @@ pub fn defer_close(tab: &Tab) {
     let held = Rc::downgrade(tab);
     gtk4::glib::idle_add_local_once(move || {
         let Some(tab) = held.upgrade() else { return };
-        if tab_alive(app, &tab) {
+        if app.editors.tab_alive(&tab) {
             editor_close(app, &tab);
         }
     });
@@ -220,10 +220,12 @@ pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
     Ok(())
 }
 
-/// The tabs of the workspace with unsaved changes (a split file: each view)
-fn unsaved(app: App) -> Vec<Tab> {
-    let open = app.editors.tabs.borrow().clone();
-    open.into_iter().filter(|t| t.is_unsaved()).collect()
+impl Editors {
+    /// The tabs of the workspace with unsaved changes (a split file: each view)
+    fn unsaved(&self) -> Vec<Tab> {
+        let open = self.tabs.borrow().clone();
+        open.into_iter().filter(|t| t.is_unsaved()).collect()
+    }
 }
 
 fn shown_name(tab: &Tab) -> Vec<u8> {
@@ -268,7 +270,7 @@ pub fn write_all(tab: &Tab, force: bool) -> Written {
         }
     }
     let mut others = 0;
-    for other in unsaved(app) {
+    for other in app.editors.unsaved() {
         // The views of a file share its buffer: saved once
         if !other.is_modified() || other.buffer.ptr() == tab.buffer.ptr() {
             continue;
@@ -292,7 +294,7 @@ pub fn write_all(tab: &Tab, force: bool) -> Written {
 /// unsaved changes (force: they are dropped)
 pub fn close_all(tab: &Tab, force: bool) -> Result<(), ExError> {
     let Some(app) = tab.app.get() else { return Err(ExError::default()) };
-    if let Some(t) = unsaved(app).first().filter(|_| !force) {
+    if let Some(t) = app.editors.unsaved().first().filter(|_| !force) {
         return Err([
             b"E162: No write since last change for buffer \"".as_slice(),
             &shown_name(t),
