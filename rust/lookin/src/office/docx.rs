@@ -539,7 +539,7 @@ impl MarkupHandler for DocParse<'_> {
             return d.write_text(b"-", false);
         } else if d.in_p && name == b"w:sym" {
             if let Some(code) = attr(attrs, b"w:char") {
-                let utf8 = glib::unichar_to_utf8(glib::ascii_strtoull(code, 16).0 as u32);
+                let utf8 = glib::unichar_to_utf8(u32::try_from(glib::ascii_strtoull(code, 16).0).unwrap_or(0));
                 let text = symbol_text(Some(glib::until_nul(&utf8)), attr(attrs, b"w:font"));
                 return d.write_text(glib::until_nul(&text), false);
             }

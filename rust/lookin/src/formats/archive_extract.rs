@@ -301,8 +301,7 @@ mod libarchive {
                 if n == 0 {
                     break;
                 }
-                // 32-bit arithmetic, which may wrap
-                if n < 0 || (buf.len() as u32).wrapping_add(n as u32) as u64 > max_size || is_cancelled(cancellable) {
+                if n < 0 || (buf.len() + n as usize) as u64 > max_size || is_cancelled(cancellable) {
                     let message = match a.error_string() {
                         Some(e) if n < 0 => e,
                         _ => b"cannot read the entry".to_vec(),

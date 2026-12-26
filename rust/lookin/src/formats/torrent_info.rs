@@ -206,7 +206,7 @@ pub fn torrent_info_parse(data: &[u8]) -> Result<TorrentInfo, ParseError> {
     Ok(TorrentInfo {
         name,
         total_size,
-        piece_length: get_int(info, b"piece length", 0) as u64,
+        piece_length: get_int(info, b"piece length", 0).max(0) as u64,
         n_pieces,
         creation_date: get_int(&d, b"creation date", -1),
         created_by: get_str(&d, b"created by").map(<[u8]>::to_vec),

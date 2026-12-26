@@ -7,7 +7,12 @@ use lookin::preview::preview_doc::OwnedDoc;
 pub const SUITE: Suite = Suite {
     name: "torrent_info",
     display: false,
-    cases: &[("multi_file", multi_file), ("single_file_and_doc", single_file_and_doc), ("invalid", invalid)],
+    cases: &[
+        ("multi_file", multi_file),
+        ("negative_sizes", negative_sizes),
+        ("single_file_and_doc", single_file_and_doc),
+        ("invalid", invalid),
+    ],
     ..Suite::BASE
 };
 
@@ -39,6 +44,12 @@ fn multi_file() {
     assert_eq!(i.comment.as_deref(), Some(&b"A test download"[..]));
     assert_eq!(i.trackers, [b"http://tracker.example.com/announce".to_vec(), b"udp://tracker2.example.com".to_vec()]);
     assert_eq!(i.files, [(b"docs/read.txt".to_vec(), 1048576), (b"bin/app.bin".to_vec(), 2097152)]);
+}
+
+/// Negative sizes, of a damaged file, are not huge ones
+fn negative_sizes() {
+    let i = torrent_info_parse(b"d4:infod6:lengthi-1e4:name1:a12:piece lengthi-1e6:pieces0:ee").unwrap();
+    assert_eq!((i.total_size, i.piece_length), (0, 0));
 }
 
 fn single_file_and_doc() {

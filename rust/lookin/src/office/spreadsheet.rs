@@ -523,7 +523,8 @@ impl MarkupHandler for SheetParse<'_> {
             b"row" => {
                 // Rows skipped in the file are empty rows
                 let rows = |p: &SheetParse| p.sheet.rows.len() as u32;
-                let index = xml_attr(attrs, b"r").map_or(rows(self) + 1, |r| glib::atoi(r) as u32);
+                let index = xml_attr(attrs, b"r").and_then(|r| u32::try_from(glib::atoi(r)).ok());
+                let index = index.unwrap_or(rows(self) + 1);
                 while index > 1 && rows(self) < index - 1 && rows(self) < self.b.max_rows {
                     if !self.b.end(&mut *self.sheet, 1) {
                         return MarkupFlow::Stop;

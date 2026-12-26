@@ -243,8 +243,8 @@ impl Man {
                             out.extend_from_slice(sp.as_bytes());
                         } else if at(s, p + 1) == b'u' && close - p > 2 {
                             // \[u00E9]
-                            let c = glib::ascii_strtoull(&s[p + 2..], 16).0 as u32;
-                            if let Some(ch) = char::from_u32(c) {
+                            let c = glib::ascii_strtoull(&s[p + 2..], 16).0;
+                            if let Some(ch) = u32::try_from(c).ok().and_then(char::from_u32) {
                                 out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
                             }
                         }

@@ -15,6 +15,7 @@ pub const SUITE: Suite = Suite {
     cases: &[
         ("zip", zip),
         ("tar", tar),
+        ("tar_huge_size", tar_huge_size),
         ("gzip_single", gzip_single),
         ("ar", ar),
         ("other_compressions", other_compressions),
@@ -151,6 +152,22 @@ fn zip() {
     assert_eq!(few.entries().len(), 1);
     assert_eq!(few.get().n_entries, 3);
     std::fs::remove_file(&path).unwrap();
+}
+
+/// A size past 2^63 (its binary form) ends the listing: added to the
+/// position as a signed number, it went back to the first header for ever
+fn tar_huge_size() {
+    let mut tar = Vec::new();
+    tar_header(&mut tar, "first", b'0', 0, None);
+    tar_header(&mut tar, "huge", b'0', 0, None);
+    let h = &mut tar[512..];
+    h[124..128].copy_from_slice(&[0x80, 0, 0, 0]);
+    h[128..136].copy_from_slice(&(-1024i64).to_be_bytes());
+    h[148..156].copy_from_slice(b"        ");
+    let sum: u32 = h.iter().map(|&b| b as u32).sum();
+    h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let l = list(&write_file("huge.tar", &tar), 10);
+    assert_eq!(l.get().n_entries, 2);
 }
 
 fn check_tar_listing(l: &Listing) {

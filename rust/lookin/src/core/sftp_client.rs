@@ -44,7 +44,7 @@ impl SftpStat {
         SftpStat {
             is_dir: a.is_dir(),
             is_link: a.is_link(),
-            size: (a.flags & SFTP_ATTR_SIZE != 0).then_some(a.size as i64),
+            size: (a.flags & SFTP_ATTR_SIZE != 0).then_some(a.size.min(i64::MAX as u64) as i64),
             mtime: (a.flags & SFTP_ATTR_ACMODTIME != 0).then_some(a.mtime as i64),
         }
     }

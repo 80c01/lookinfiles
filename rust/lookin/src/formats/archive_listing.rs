@@ -306,7 +306,8 @@ fn read_block(input: &gio::InputStream, buf: &mut [u8; TAR_BLOCK], cancellable: 
 /// skip() loses data)
 fn skip_bytes(input: &gio::InputStream, mut n: u64, cancellable: Option<&Cancellable>) -> bool {
     if let Some(seekable) = input.dynamic_cast_ref::<gio::Seekable>().filter(|s| s.can_seek()) {
-        return seekable.seek(n as i64, SeekType::Cur, cancellable).is_ok();
+        // Past 2^63 the position would go back, and the same entries come again
+        return i64::try_from(n).is_ok_and(|n| seekable.seek(n, SeekType::Cur, cancellable).is_ok());
     }
     let mut buf = [0u8; 16384];
     while n > 0 {
