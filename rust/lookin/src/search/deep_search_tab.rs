@@ -24,16 +24,15 @@ use crate::search::deep_query::EntryFilter;
 use crate::search::deep_search::SearchEnd;
 use crate::search::deep_search::DEEP_SEARCH_MAX_HITS;
 use crate::search::deep_search::{DeepSearch, DeepSearchProgress};
-use crate::search::deep_search_charts::{deep_search_charts_new, DeepSearchCharts, DeepSearchRange};
-use crate::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
+use crate::search::deep_search_charts::{DeepSearchCharts, DeepSearchRange};
+use crate::search::deep_search_list::{DeepSearchList, Handlers};
 use crate::search::deep_search_preview::{
     deep_search_page_notebook, deep_search_show_preview_panel, DeepSearchPreview,
 };
 use crate::search::deep_search_store::SavedDeepSearch;
-use crate::search::deep_search_tab_form::family_chosen;
 use crate::search::deep_search_tab_form::{
-    apply_form, base_dir, build_form, clear_errors, dup_nonempty, field_text, folder_path, on_page_key, read_form,
-    set_entry, show_error, sync_use_current, Form, OPT_CASE, OPT_FUZZY, OPT_REGEX, OPT_WORD,
+    base_dir, build_form, dup_nonempty, field_text, folder_path, set_entry, sync_use_current, Form, OPT_CASE,
+    OPT_FUZZY, OPT_REGEX, OPT_WORD,
 };
 use crate::theme::icons::{icon_button, icon_button_content};
 use crate::theme::theme::theme_add_css_str;
@@ -188,93 +187,97 @@ fn with_count(fmt: &str, n: u64) -> Vec<u8> {
     printf_s(fmt, n.to_string().as_bytes())
 }
 
-/// "87 found · 56789 entries in 1234 folders · 120 MB read"
-fn counters_text(p: &DeepSearchProgress, content: bool) -> Vec<u8> {
-    // TRANSLATORS: %s is a number of entries found
-    let found = with_count(&ntr("%s found", "%s found", p.found), p.found);
-    // TRANSLATORS: %s is a number of files and folders tested
-    let entries = with_count(&ntr("%s entry", "%s entries", p.entries), p.entries);
-    // TRANSLATORS: %s is a number of folders read
-    let dirs = with_count(&ntr("%s folder", "%s folders", p.dirs), p.dirs);
-    // TRANSLATORS: entries found · entries tested in folders read
-    let mut s = printf_strs(&tr("%1$s · %2$s in %3$s"), &[&found, &entries, &dirs]);
-    if content {
-        let size = crate::glib::format_size(p.bytes);
-        s.extend_from_slice(" · ".as_bytes());
-        // TRANSLATORS: %s is a size, as "120 MB"
-        s.extend_from_slice(&printf_s(&tr("%s read"), &size));
-    }
-    if p.unreadable > 0 {
-        // TRANSLATORS: %s is a number of files or folders that could not be read
-        let n = with_count(&ntr("%s unreadable", "%s unreadable", p.unreadable), p.unreadable);
-        s.extend_from_slice(" · ".as_bytes());
-        s.extend_from_slice(&n);
-    }
-    if content && p.binary > 0 {
-        // TRANSLATORS: %s is a number of files
-        let n = with_count(&ntr("%s binary file skipped", "%s binary files skipped", p.binary), p.binary);
-        s.extend_from_slice(" · ".as_bytes());
-        s.extend_from_slice(&n);
-    }
-    s
-}
-
-/// The status: text (None: the one kept), then the rows listed when the
-/// charts limit them
-fn set_status(dt: &DeepSearchTab, text: Option<Vec<u8>>) {
-    if let Some(t) = text {
-        *dt.status_text.borrow_mut() = t;
-    }
-    let mut full = dt.status_text.borrow().clone();
-    if dt.ranged.get() {
-        let shown = dt.results().shown();
-        // TRANSLATORS: %s is a number of results, those of the bars chosen in the charts
-        let listed = with_count(&ntr("%s listed", "%s listed", shown as u64), shown as u64);
-        full.extend_from_slice(" · ".as_bytes());
-        full.extend_from_slice(&listed);
-    }
-    dt.status.set_text(&String::from_utf8_lossy(crate::glib::until_nul(&full)));
-}
-
-fn sync_buttons(dt: &DeepSearchTab) {
-    let running = dt.is_running();
-    dt.stop.set_visible(running);
-    dt.search.set_visible(!running);
-}
-
-/// The results found since the last time, and the counters
-fn show_progress(dt: &DeepSearchTab, search: Option<&DeepSearch>, done: bool) {
-    let (hits, p) = match search {
-        Some(s) => s.take(),
-        None => (Vec::new(), DeepSearchProgress::default()),
-    };
-    if !hits.is_empty() {
-        dt.charts.add(&hits);
-        dt.results().add(hits);
-    }
-    dt.charts.refresh();
-    let content = !dt.form.content.text().is_empty();
-    let mut s = counters_text(&p, content);
-    let time = format_duration(glib::monotonic_time() - dt.started.get());
-    s.extend_from_slice(" · ".as_bytes());
-    s.extend_from_slice(&time);
-    match if done { p.state } else { SearchEnd::Running } {
-        SearchEnd::Stopped => {
+impl DeepSearchProgress {
+    /// "87 found · 56789 entries in 1234 folders · 120 MB read"
+    fn counters_text(&self, content: bool) -> Vec<u8> {
+        // TRANSLATORS: %s is a number of entries found
+        let found = with_count(&ntr("%s found", "%s found", self.found), self.found);
+        // TRANSLATORS: %s is a number of files and folders tested
+        let entries = with_count(&ntr("%s entry", "%s entries", self.entries), self.entries);
+        // TRANSLATORS: %s is a number of folders read
+        let dirs = with_count(&ntr("%s folder", "%s folders", self.dirs), self.dirs);
+        // TRANSLATORS: entries found · entries tested in folders read
+        let mut s = printf_strs(&tr("%1$s · %2$s in %3$s"), &[&found, &entries, &dirs]);
+        if content {
+            let size = crate::glib::format_size(self.bytes);
             s.extend_from_slice(" · ".as_bytes());
-            s.extend_from_slice(tr("stopped before the end").as_bytes());
+            // TRANSLATORS: %s is a size, as "120 MB"
+            s.extend_from_slice(&printf_s(&tr("%s read"), &size));
         }
-        SearchEnd::Full => {
+        if self.unreadable > 0 {
+            // TRANSLATORS: %s is a number of files or folders that could not be read
+            let n = with_count(&ntr("%s unreadable", "%s unreadable", self.unreadable), self.unreadable);
             s.extend_from_slice(" · ".as_bytes());
-            // TRANSLATORS: %u is the most results kept
-            s.extend_from_slice(&printf_u(&tr("stopped at %u results"), &[DEEP_SEARCH_MAX_HITS]));
+            s.extend_from_slice(&n);
         }
-        SearchEnd::NoFolder => s = tr("The folder cannot be read").as_bytes().to_vec(),
-        _ => {}
+        if content && self.binary > 0 {
+            // TRANSLATORS: %s is a number of files
+            let n = with_count(&ntr("%s binary file skipped", "%s binary files skipped", self.binary), self.binary);
+            s.extend_from_slice(" · ".as_bytes());
+            s.extend_from_slice(&n);
+        }
+        s
     }
-    set_status(dt, Some(s));
-    let cur: &[u8] = if done { b"" } else { p.current.as_deref().unwrap_or(b"") };
-    set_label(&dt.current, cur);
-    dt.current.set_visible(!done);
+}
+
+impl DeepSearchTab {
+    /// The status: text (None: the one kept), then the rows listed when the
+    /// charts limit them
+    fn set_status(&self, text: Option<Vec<u8>>) {
+        if let Some(t) = text {
+            *self.status_text.borrow_mut() = t;
+        }
+        let mut full = self.status_text.borrow().clone();
+        if self.ranged.get() {
+            let shown = self.results().shown();
+            // TRANSLATORS: %s is a number of results, those of the bars chosen in the charts
+            let listed = with_count(&ntr("%s listed", "%s listed", shown as u64), shown as u64);
+            full.extend_from_slice(" · ".as_bytes());
+            full.extend_from_slice(&listed);
+        }
+        self.status.set_text(&String::from_utf8_lossy(crate::glib::until_nul(&full)));
+    }
+
+    fn sync_buttons(&self) {
+        let running = self.is_running();
+        self.stop.set_visible(running);
+        self.search.set_visible(!running);
+    }
+
+    /// The results found since the last time, and the counters
+    fn show_progress(&self, search: Option<&DeepSearch>, done: bool) {
+        let (hits, p) = match search {
+            Some(s) => s.take(),
+            None => (Vec::new(), DeepSearchProgress::default()),
+        };
+        if !hits.is_empty() {
+            self.charts.add(&hits);
+            self.results().add(hits);
+        }
+        self.charts.refresh();
+        let content = !self.form.content.text().is_empty();
+        let mut s = p.counters_text(content);
+        let time = format_duration(glib::monotonic_time() - self.started.get());
+        s.extend_from_slice(" · ".as_bytes());
+        s.extend_from_slice(&time);
+        match if done { p.state } else { SearchEnd::Running } {
+            SearchEnd::Stopped => {
+                s.extend_from_slice(" · ".as_bytes());
+                s.extend_from_slice(tr("stopped before the end").as_bytes());
+            }
+            SearchEnd::Full => {
+                s.extend_from_slice(" · ".as_bytes());
+                // TRANSLATORS: %u is the most results kept
+                s.extend_from_slice(&printf_u(&tr("stopped at %u results"), &[DEEP_SEARCH_MAX_HITS]));
+            }
+            SearchEnd::NoFolder => s = tr("The folder cannot be read").as_bytes().to_vec(),
+            _ => {}
+        }
+        self.set_status(Some(s));
+        let cur: &[u8] = if done { b"" } else { p.current.as_deref().unwrap_or(b"") };
+        set_label(&self.current, cur);
+        self.current.set_visible(!done);
+    }
 }
 
 /// The search is over (its worker returned): the last results
@@ -285,93 +288,95 @@ fn on_search_done(page: &gtk4::Widget, search: &Arc<DeepSearch>) {
     }
     *dt.running.borrow_mut() = None;
     dt.remove_timer();
-    show_progress(&dt, Some(search), true);
-    sync_buttons(&dt);
+    dt.show_progress(Some(search), true);
+    dt.sync_buttons();
 }
 
-pub(crate) fn stop_search(dt: &DeepSearchTab) {
-    if dt.is_running() {
-        let cancel = dt.cancel.borrow().clone();
-        if let Some(cancel) = cancel {
-            cancel.cancel();
+impl DeepSearchTab {
+    pub(crate) fn stop_search(&self) {
+        if self.is_running() {
+            let cancel = self.cancel.borrow().clone();
+            if let Some(cancel) = cancel {
+                cancel.cancel();
+            }
         }
     }
-}
 
-/// Search with the criteria of the form, from the start
-pub(crate) fn start_search(dt: &DeepSearchTab) {
-    let f = &dt.form;
-    clear_errors(f);
-    let Some(root) = folder_path(dt.app, f) else {
-        show_error(f, Some(f.folder.upcast_ref()), Some(tr("Type the folder to search").as_bytes().to_vec()));
-        return;
-    };
-    if !vfs_file_test(&root, FILE_TEST_IS_DIR) {
-        // over SFTP for a remote machine's folder
-        let shown = remote_path::display(dt.app, &root);
-        // TRANSLATORS: %s is a folder path
-        show_error(f, Some(f.folder.upcast_ref()), Some(printf_s(&tr("No such folder: %s"), &shown)));
-        return;
-    }
-    let mut q = DeepQuery::default();
-    if !read_form(f, &mut q) {
-        return;
-    }
-    let Some(page) = dt.page() else { return };
-    let old = dt.cancel.replace(Some(gio::Cancellable::new()));
-    if let Some(old) = old {
-        old.cancel();
-    }
-    let search = DeepSearch::new(&root, &q).map(Arc::new);
-    dt.results().reset(search.as_ref().map(|s| s.root()), q.content.is_some());
-    dt.charts.reset();
-    dt.ranged.set(false);
-    drop(q);
-    *dt.running.borrow_mut() = search.clone();
-    dt.started.set(glib::monotonic_time());
-    let cancel = dt.cancel.borrow().clone();
-    // The worker keeps the page (and its state) until it is done
-    glib::MainContext::default().spawn_local(async move {
-        let worker = search.clone();
-        let _ = gio::spawn_blocking(move || {
-            if let Some(search) = worker {
-                search.run(cancel.as_ref());
-            }
-        })
-        .await;
-        match &search {
-            Some(search) => on_search_done(&page, search),
-            None => {
-                // nothing searched: done, unless another search runs
-                if let Some(dt) = page_state(&page).filter(|dt| !dt.is_running()) {
-                    dt.remove_timer();
-                    show_progress(&dt, None, true);
-                    sync_buttons(&dt);
+    /// Search with the criteria of the form, from the start
+    pub(crate) fn start_search(&self) {
+        let f = &self.form;
+        f.clear_errors();
+        let Some(root) = folder_path(self.app, f) else {
+            f.show_error(Some(f.folder.upcast_ref()), Some(tr("Type the folder to search").as_bytes().to_vec()));
+            return;
+        };
+        if !vfs_file_test(&root, FILE_TEST_IS_DIR) {
+            // over SFTP for a remote machine's folder
+            let shown = remote_path::display(self.app, &root);
+            // TRANSLATORS: %s is a folder path
+            f.show_error(Some(f.folder.upcast_ref()), Some(printf_s(&tr("No such folder: %s"), &shown)));
+            return;
+        }
+        let mut q = DeepQuery::default();
+        if !f.read_form(&mut q) {
+            return;
+        }
+        let Some(page) = self.page() else { return };
+        let old = self.cancel.replace(Some(gio::Cancellable::new()));
+        if let Some(old) = old {
+            old.cancel();
+        }
+        let search = DeepSearch::new(&root, &q).map(Arc::new);
+        self.results().reset(search.as_ref().map(|s| s.root()), q.content.is_some());
+        self.charts.reset();
+        self.ranged.set(false);
+        drop(q);
+        *self.running.borrow_mut() = search.clone();
+        self.started.set(glib::monotonic_time());
+        let cancel = self.cancel.borrow().clone();
+        // The worker keeps the page (and its state) until it is done
+        glib::MainContext::default().spawn_local(async move {
+            let worker = search.clone();
+            let _ = gio::spawn_blocking(move || {
+                if let Some(search) = worker {
+                    search.run(cancel.as_ref());
+                }
+            })
+            .await;
+            match &search {
+                Some(search) => on_search_done(&page, search),
+                None => {
+                    // nothing searched: done, unless another search runs
+                    if let Some(dt) = page_state(&page).filter(|dt| !dt.is_running()) {
+                        dt.remove_timer();
+                        dt.show_progress(None, true);
+                        dt.sync_buttons();
+                    }
                 }
             }
-        }
-    });
-    set_status(dt, Some(tr("Searching…").as_bytes().to_vec()));
-    dt.current.set_visible(true);
-    if dt.timer.borrow().is_none() {
-        let weak = dt_weak(dt);
-        let id = glib::timeout_add_local(Duration::from_millis(TICK_MS), move || {
-            let Some(dt) = weak.upgrade() else { return ControlFlow::Break };
-            let Some(running) = dt.running() else {
-                *dt.timer.borrow_mut() = None;
-                return ControlFlow::Break;
-            };
-            show_progress(&dt, Some(&running), false);
-            ControlFlow::Continue
         });
-        *dt.timer.borrow_mut() = Some(id);
+        self.set_status(Some(tr("Searching…").as_bytes().to_vec()));
+        self.current.set_visible(true);
+        if self.timer.borrow().is_none() {
+            let weak = self.weak();
+            let id = glib::timeout_add_local(Duration::from_millis(TICK_MS), move || {
+                let Some(dt) = weak.upgrade() else { return ControlFlow::Break };
+                let Some(running) = dt.running() else {
+                    *dt.timer.borrow_mut() = None;
+                    return ControlFlow::Break;
+                };
+                dt.show_progress(Some(&running), false);
+                ControlFlow::Continue
+            });
+            *self.timer.borrow_mut() = Some(id);
+        }
+        self.sync_buttons();
     }
-    sync_buttons(dt);
-}
 
-/// A weak handle on the tab of the page
-fn dt_weak(dt: &DeepSearchTab) -> Weak<DeepSearchTab> {
-    dt.page().and_then(|p| page_state(&p)).map_or_else(Weak::new, |rc| Rc::downgrade(&rc))
+    /// A weak handle on the tab of the page
+    fn weak(&self) -> Weak<DeepSearchTab> {
+        self.page().and_then(|p| page_state(&p)).map_or_else(Weak::new, |rc| Rc::downgrade(&rc))
+    }
 }
 
 // Results
@@ -389,22 +394,24 @@ fn on_open(app: App, path: &[u8], line: i32, column: i32) {
     }
 }
 
-/// The bars chosen in the charts: the rows listed
-fn on_charts_changed(dt: &DeepSearchTab, range: Option<&DeepSearchRange>) {
-    dt.ranged.set(range.is_some());
-    dt.results().set_range(range);
-    set_status(dt, None);
-}
-
-/// The charts at their natural height (twice as much one over the other)
-fn charts_natural_height(dt: &DeepSearchTab) {
-    let width = dt.split.width();
-    if width <= 0 {
-        return;
+impl DeepSearchTab {
+    /// The bars chosen in the charts: the rows listed
+    fn on_charts_changed(&self, range: Option<&DeepSearchRange>) {
+        self.ranged.set(range.is_some());
+        self.results().set_range(range);
+        self.set_status(None);
     }
-    let natural = dt.charts.widget().measure(gtk4::Orientation::Vertical, width).1;
-    let max = dt.split.max_position();
-    dt.split.set_position((max - natural).max(0));
+
+    /// The charts at their natural height (twice as much one over the other)
+    fn charts_height(&self) {
+        let width = self.split.width();
+        if width <= 0 {
+            return;
+        }
+        let natural = self.charts.widget().measure(gtk4::Orientation::Vertical, width).1;
+        let max = self.split.max_position();
+        self.split.set_position((max - natural).max(0));
+    }
 }
 
 // Buttons and keys
@@ -413,25 +420,27 @@ fn ready_text() -> Vec<u8> {
     tr("Fill in the criteria, then press Enter").as_bytes().to_vec()
 }
 
-/// Stop any running search and clear the previous results
-fn clear_results(dt: &DeepSearchTab) {
-    stop_search(dt);
-    *dt.running.borrow_mut() = None;
-    dt.remove_timer();
-    sync_buttons(dt);
-    clear_errors(&dt.form);
-    dt.results().reset(None, false);
-    dt.charts.reset();
-    dt.ranged.set(false);
-    set_status(dt, Some(ready_text()));
-    set_label(&dt.current, b"");
-}
+impl DeepSearchTab {
+    /// Stop any running search and clear the previous results
+    fn clear_results(&self) {
+        self.stop_search();
+        *self.running.borrow_mut() = None;
+        self.remove_timer();
+        self.sync_buttons();
+        self.form.clear_errors();
+        self.results().reset(None, false);
+        self.charts.reset();
+        self.ranged.set(false);
+        self.set_status(Some(ready_text()));
+        set_label(&self.current, b"");
+    }
 
-/// Every criterion back to its default (the folder stays), no result
-fn reset_search(dt: &DeepSearchTab) {
-    clear_results(dt);
-    apply_form(&dt.form, &SavedDeepSearch::default());
-    dt.form.name.grab_focus();
+    /// Every criterion back to its default (the folder stays), no result
+    fn reset_search(&self) {
+        self.clear_results();
+        self.form.apply_form(&SavedDeepSearch::default());
+        self.form.name.grab_focus();
+    }
 }
 
 // The page
@@ -447,13 +456,14 @@ fn remove_page(app: App, page: &gtk4::Widget) {
     }
 }
 
-fn close_page(app: App) {
+/// Close the Deep Search page
+pub fn deep_search_tab_close(app: App) {
     let Some(closed) = app.deep_search_page.get() else { return };
     if app.notebook.get().is_none() {
         return;
     }
     if let Some(dt) = page_state(&closed) {
-        stop_search(&dt);
+        dt.stop_search();
         dt.preview.cancel();
     }
     let focus_back = focus_route::return_target(app, &closed);
@@ -477,27 +487,29 @@ fn focus_after_move(page: &gtk4::Widget) {
     }
 }
 
-/// Out of the preview notebook into the editor panel, put left of the
-/// preview: the results on the left, the result selected previewed on the
-/// right
-fn on_beside_clicked(dt: &DeepSearchTab) {
-    let app = dt.app;
-    let Some(page) = dt.page() else { return };
-    if !deep_search_page_notebook(&page).is_some_and(|nb| is_preview(app, &nb)) {
-        return;
+impl DeepSearchTab {
+    /// Out of the preview notebook into the editor panel, put left of the
+    /// preview: the results on the left, the result selected previewed on the
+    /// right
+    fn on_beside_clicked(&self) {
+        let app = self.app;
+        let Some(page) = self.page() else { return };
+        if !deep_search_page_notebook(&page).is_some_and(|nb| is_preview(app, &nb)) {
+            return;
+        }
+        let away = if editor_swap_preview_side(app) == EditorMoveDirection::Left {
+            EditorMoveDirection::Right
+        } else {
+            EditorMoveDirection::Left
+        };
+        if !move_page_direction(app, &page, away) {
+            return;
+        }
+        if !editor_swap_active(app) {
+            editor_swap_toggle(app);
+        }
+        glib::idle_add_local_once(move || focus_after_move(&page));
     }
-    let away = if editor_swap_preview_side(app) == EditorMoveDirection::Left {
-        EditorMoveDirection::Right
-    } else {
-        EditorMoveDirection::Left
-    };
-    if !move_page_direction(app, &page, away) {
-        return;
-    }
-    if !editor_swap_active(app) {
-        editor_swap_toggle(app);
-    }
-    glib::idle_add_local_once(move || focus_after_move(&page));
 }
 
 /// The tab menu's Save as Bookmark…
@@ -575,6 +587,89 @@ fn icon_label(icon: &str, text: &str) -> gtk4::Widget {
     crate::theme::icons::icon_label(icon, Some(text)).upcast()
 }
 
+/// The title and the buttons at the top: the row, then Search, Stop and the
+/// preview beside
+fn header_new(tab: &Weak<DeepSearchTab>) -> (gtk4::Box, [gtk4::Button; 3]) {
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    bar.add_css_class("ds-header");
+    let title = icon_label("edit-find", &tr("Deep Search"));
+    // Cut in a narrow panel rather than widen it
+    if let Some(text) = title.last_child().and_downcast::<gtk4::Label>() {
+        text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    }
+    title.set_hexpand(true);
+    title.set_halign(gtk4::Align::Start);
+    bar.append(&title);
+    header_button(
+        &bar,
+        "edit-clear",
+        &tr("Reset the Criteria and the Results"),
+        Some(&tr("Reset")),
+        tab,
+        DeepSearchTab::reset_search,
+    );
+    let search = header_button(
+        &bar,
+        "edit-find",
+        &tr("Search (Enter / F5)"),
+        Some(ctr_static("action", "Search")),
+        tab,
+        DeepSearchTab::start_search,
+    );
+    let stop = header_button(
+        &bar,
+        "process-stop",
+        &tr("Stop the Search (Escape)"),
+        Some(&tr("Stop")),
+        tab,
+        DeepSearchTab::stop_search,
+    );
+    header_button(&bar, "bookmark-new", &tr("Save Search as Bookmark…"), None, tab, |dt| {
+        app_emit(dt.app, AppEvent::SaveSearchBookmark)
+    });
+    let beside = header_button(
+        &bar,
+        "view-dual",
+        &tr("Show the Preview on the Right"),
+        None,
+        tab,
+        DeepSearchTab::on_beside_clicked,
+    );
+    header_button(&bar, "window-close", &tr("Close Deep Search"), None, tab, |dt| deep_search_tab_close(dt.app));
+    (bar, [search, stop, beside])
+}
+
+/// The label of the tab: a middle click closes it, a right click opens its menu
+fn label_new(app: App, tab: &Weak<DeepSearchTab>) -> gtk4::Widget {
+    let label = icon_label("edit-find", &tr("Deep Search"));
+    let mclick = gtk4::GestureClick::new();
+    mclick.set_button(gtk4::gdk::BUTTON_MIDDLE);
+    mclick.connect_released(move |gesture, _, _, _| {
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        deep_search_tab_close(app);
+    });
+    label.add_controller(mclick);
+    // The tab menu, as for an editor tab: save as bookmark, move, close
+    let rclick = gtk4::GestureClick::new();
+    rclick.set_button(gtk4::gdk::BUTTON_SECONDARY);
+    let t = tab.clone();
+    rclick.connect_pressed(move |gesture, _, _, _| {
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        let Some(dt) = t.upgrade() else { return };
+        let Some(page) = dt.page() else { return };
+        editor_page_show_context_menu_extra(
+            app,
+            &page,
+            dt.label.upcast_ref(),
+            Some(Rc::new(move |_| deep_search_tab_close(app))),
+            &tr("Save as Bookmark…"),
+            Rc::new(move |_| on_menu_bookmark(app)),
+        );
+    });
+    label.add_controller(rclick);
+    label
+}
+
 fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
     if let Some(dt) = tab_state(app) {
         return Some(dt);
@@ -588,41 +683,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
     let page_w: gtk4::Widget = page.clone().upcast();
 
     let dt = Rc::new_cyclic(|tab: &Weak<DeepSearchTab>| {
-        // Header: title, buttons
-        let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        bar.add_css_class("ds-header");
-        let title = icon_label("edit-find", &tr("Deep Search"));
-        // Cut in a narrow panel rather than widen it
-        if let Some(text) = title.last_child().and_downcast::<gtk4::Label>() {
-            text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-        }
-        title.set_hexpand(true);
-        title.set_halign(gtk4::Align::Start);
-        bar.append(&title);
-        header_button(
-            &bar,
-            "edit-clear",
-            &tr("Reset the Criteria and the Results"),
-            Some(&tr("Reset")),
-            tab,
-            reset_search,
-        );
-        let search = header_button(
-            &bar,
-            "edit-find",
-            &tr("Search (Enter / F5)"),
-            Some(ctr_static("action", "Search")),
-            tab,
-            start_search,
-        );
-        let stop =
-            header_button(&bar, "process-stop", &tr("Stop the Search (Escape)"), Some(&tr("Stop")), tab, stop_search);
-        header_button(&bar, "bookmark-new", &tr("Save Search as Bookmark…"), None, tab, |dt| {
-            app_emit(dt.app, AppEvent::SaveSearchBookmark)
-        });
-        let beside =
-            header_button(&bar, "view-dual", &tr("Show the Preview on the Right"), None, tab, on_beside_clicked);
-        header_button(&bar, "window-close", &tr("Close Deep Search"), None, tab, |dt| close_page(dt.app));
+        let (bar, [search, stop, beside]) = header_new(tab);
         page.append(&bar);
 
         let form = build_form(app, &page, tab);
@@ -644,11 +705,11 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
                 }
             }),
         };
-        let list = deep_search_list_new(app, handlers);
+        let list = DeepSearchList::new(app, handlers);
         let preview = DeepSearchPreview::new(app, &page_w, &list);
-        let charts = deep_search_charts_new(move |range| {
+        let charts = DeepSearchCharts::new(move |range| {
             if let Some(dt) = t2.upgrade() {
-                on_charts_changed(&dt, range);
+                dt.on_charts_changed(range);
             }
         });
         // The results over their charts, which keep their height (dragged to
@@ -657,7 +718,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         let t = tab.clone();
         charts.on_layout(move |_side_by_side| {
             if let Some(dt) = t.upgrade() {
-                charts_natural_height(&dt);
+                dt.charts_height();
             }
         });
         let split = gtk4::Paned::new(gtk4::Orientation::Vertical);
@@ -677,7 +738,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
                 return;
             }
             dt.split_set.set(true);
-            charts_natural_height(&dt);
+            dt.charts_height();
         });
         page.append(&split);
 
@@ -685,37 +746,12 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let t = tab.clone();
         keys.connect_key_pressed(move |_, keyval, _, state| match t.upgrade() {
-            Some(dt) => on_page_key(&dt, keyval, state),
+            Some(dt) => dt.on_page_key(keyval, state),
             None => glib::Propagation::Proceed,
         });
         page.add_controller(keys);
 
-        let label = icon_label("edit-find", &tr("Deep Search"));
-        let mclick = gtk4::GestureClick::new();
-        mclick.set_button(gtk4::gdk::BUTTON_MIDDLE);
-        mclick.connect_released(move |gesture, _, _, _| {
-            gesture.set_state(gtk4::EventSequenceState::Claimed);
-            close_page(app);
-        });
-        label.add_controller(mclick);
-        // The tab menu, as for an editor tab: save as bookmark, move, close
-        let rclick = gtk4::GestureClick::new();
-        rclick.set_button(gtk4::gdk::BUTTON_SECONDARY);
-        let t = tab.clone();
-        rclick.connect_pressed(move |gesture, _, _, _| {
-            gesture.set_state(gtk4::EventSequenceState::Claimed);
-            let Some(dt) = t.upgrade() else { return };
-            let Some(page) = dt.page() else { return };
-            editor_page_show_context_menu_extra(
-                app,
-                &page,
-                dt.label.upcast_ref(),
-                Some(Rc::new(move |_| close_page(app))),
-                &tr("Save as Bookmark…"),
-                Rc::new(move |_| on_menu_bookmark(app)),
-            );
-        });
-        label.add_controller(rclick);
+        let label = label_new(app, tab);
 
         DeepSearchTab {
             app,
@@ -740,7 +776,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
             preview,
         }
     });
-    set_status(&dt, Some(ready_text()));
+    dt.set_status(Some(ready_text()));
     crate::gtk_glue::set_rust_data(&page, PAGE_KEY, dt.clone());
     // The button only in the preview notebook (beside it, the preview already shows)
     let weak = Rc::downgrade(&dt);
@@ -752,7 +788,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
     });
     page_set_movable(&page_w);
     page_set_layout_key(&page_w, "deep-search");
-    sync_buttons(&dt);
+    dt.sync_buttons();
     insert_page(app, &dt, &page_w);
     Some(dt)
 }
@@ -785,9 +821,9 @@ pub fn deep_search_tab_show(app: App, path: &[u8]) {
 pub fn deep_search_tab_read_saved(app: App) -> Option<SavedDeepSearch> {
     let dt = tab_state(app)?;
     let f = &dt.form;
-    clear_errors(f);
+    f.clear_errors();
     let mut q = DeepQuery::default();
-    let ok = read_form(f, &mut q);
+    let ok = f.read_form(&mut q);
     drop(q);
     if !ok {
         return None;
@@ -797,7 +833,7 @@ pub fn deep_search_tab_read_saved(app: App) -> Option<SavedDeepSearch> {
     o.folder = folder_path(dt.app, f);
     o.use_current_folder = o.folder.is_none();
     o.name = dup_nonempty(&field_text(&f.name), false);
-    o.family = family_chosen(f);
+    o.family = f.family_chosen();
     if o.family.is_none() {
         o.extensions = dup_nonempty(&field_text(&f.extensions), true);
     }
@@ -822,16 +858,16 @@ pub fn deep_search_tab_read_saved(app: App) -> Option<SavedDeepSearch> {
 pub fn deep_search_tab_run_saved(app: App, saved: &SavedDeepSearch) {
     let Some(dt) = ensure_page(app) else { return };
     let s = saved;
-    clear_results(&dt);
+    dt.clear_results();
     let folder: Vec<u8> = if let Some(f) = s.folder.as_deref().filter(|f| !s.use_current_folder && !f.is_empty()) {
         f.to_vec()
     } else {
         base_dir(app).unwrap_or_default()
     };
     set_entry(&dt.form.folder, &folder);
-    apply_form(&dt.form, s);
+    dt.form.apply_form(s);
     show_page(app, &dt);
-    start_search(&dt);
+    dt.start_search();
 }
 
 /// The explorer's folder may have changed: show the button that puts it in
@@ -854,7 +890,7 @@ pub fn deep_search_tab_close_shown(app: App) -> bool {
         return false;
     }
     drop(page);
-    close_page(app);
+    deep_search_tab_close(app);
     true
 }
 
@@ -897,7 +933,7 @@ pub fn deep_search_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     if current {
         if let Some(page) = detach_page(app) {
             if let Some(dt) = page_state(&page) {
-                stop_search(&dt);
+                dt.stop_search();
             }
             remove_page(app, &page); // still in the editor panel shown
         }
@@ -905,7 +941,7 @@ pub fn deep_search_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     if let Some(page) = ws_take(layout) {
         // the ref the workspace held
         if let Some(dt) = page_state(&page) {
-            stop_search(&dt);
+            dt.stop_search();
         }
     }
 }
@@ -921,9 +957,4 @@ pub fn deep_search_tab_open(app: App) -> Option<gtk4::Widget> {
         }
     }
     dt.page()
-}
-
-/// Close the Deep Search page
-pub fn deep_search_tab_close(app: App) {
-    close_page(app);
 }

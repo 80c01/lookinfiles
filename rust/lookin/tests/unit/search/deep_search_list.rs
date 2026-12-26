@@ -59,7 +59,7 @@ fn world_new() -> World {
         }),
     };
     let app = app_new();
-    let list = deep_search_list_new(app, h);
+    let list = DeepSearchList::new(app, h);
     let win = window(list.widget());
     win.set_default_size(1000, 500);
     app.window.set(Some(win.upcast_ref()));

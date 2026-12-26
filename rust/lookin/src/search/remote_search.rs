@@ -21,7 +21,9 @@ pub type KeepFn<'a> = &'a mut dyn FnMut(&[u8]) -> bool;
 const SKIPPED: [&str; 9] =
     ["node_modules", "build", "target", "dist", "out", "__pycache__", "venv", "vendor", "_build"];
 
-fn list_command(ignored: bool) -> String {
+/// The command listing the files of a folder, NUL-separated (git's when it
+/// is in a repository, ignored files too when asked)
+pub fn remote_search_list_command(ignored: bool) -> String {
     let mut s = String::from("if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then ");
     s += if ignored { "git ls-files -z -co" } else { "git ls-files -z -co --exclude-standard" };
     s += "; else find . -type d \\( -name .git";
@@ -34,12 +36,6 @@ fn list_command(ignored: bool) -> String {
     }
     s += " \\) -prune -o -type f -print0; fi";
     s
-}
-
-/// The command listing the files of a folder, NUL-separated (git's when it
-/// is in a repository, ignored files too when asked)
-pub fn remote_search_list_command(ignored: bool) -> String {
-    list_command(ignored)
 }
 
 /// The letters of a fuzzy query in order, as an extended regular
@@ -92,7 +88,7 @@ fn grep_command(list: Option<&str>, query: &[u8], opts: &TextSearchOptions, max_
 
 /// grep for query in the files of the folder (remote_search_list_command())
 pub fn remote_search_grep_command(query: &[u8], opts: &TextSearchOptions, ignored: bool) -> Vec<u8> {
-    grep_command(Some(&list_command(ignored)), query, opts, 0)
+    grep_command(Some(&remote_search_list_command(ignored)), query, opts, 0)
 }
 
 /// grep for query in the NUL-separated files of its input, up to

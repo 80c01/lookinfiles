@@ -267,91 +267,91 @@ fn column(title: &str, chart: &gtk4::Widget) -> gtk4::Widget {
     bx.upcast()
 }
 
-/// changed(range): the bars chosen changed; range None: none
-pub fn deep_search_charts_new(changed: impl Fn(Option<&DeepSearchRange>) + 'static) -> DeepSearchCharts {
-    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
-    bx.add_css_class("ds-charts");
-    let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    let hint = gtk4::Label::new(Some(&tr("Click a bar to list only its files")));
-    hint.set_xalign(0.0);
-    hint.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    hint.set_hexpand(true);
-    hint.add_css_class("ds-chart-hint");
-    head.append(&hint);
-    let show_all = icon_button("edit-clear", Some(&tr("List Every Result Again")));
-    icon_button_content(&show_all, "edit-clear", Some(&tr("Show All")));
-    show_all.set_visible(false);
-    head.append(&show_all);
-    bx.append(&head);
+impl DeepSearchCharts {
+    /// changed(range): the bars chosen changed; range None: none
+    pub fn new(changed: impl Fn(Option<&DeepSearchRange>) + 'static) -> DeepSearchCharts {
+        let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+        bx.add_css_class("ds-charts");
+        let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        let hint = gtk4::Label::new(Some(&tr("Click a bar to list only its files")));
+        hint.set_xalign(0.0);
+        hint.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        hint.set_hexpand(true);
+        hint.add_css_class("ds-chart-hint");
+        head.append(&hint);
+        let show_all = icon_button("edit-clear", Some(&tr("List Every Result Again")));
+        icon_button_content(&show_all, "edit-clear", Some(&tr("Show All")));
+        show_all.set_visible(false);
+        head.append(&show_all);
+        bx.append(&head);
 
-    let sizes_chart = histogram_chart();
-    let sizes = column(&tr("By Size"), &sizes_chart);
-    let dates_chart = histogram_chart();
-    let dates = column(&tr("By Last Change"), &dates_chart);
-    // Side by side in a wide panel, else one over the other
-    let pair = histogram_pair(&sizes, &dates);
-    pair.set_vexpand(true); // the height the pane gives
-    sizes.set_vexpand(true);
-    dates.set_vexpand(true);
-    bx.append(&pair);
+        let sizes_chart = histogram_chart();
+        let sizes = column(&tr("By Size"), &sizes_chart);
+        let dates_chart = histogram_chart();
+        let dates = column(&tr("By Last Change"), &dates_chart);
+        // Side by side in a wide panel, else one over the other
+        let pair = histogram_pair(&sizes, &dates);
+        pair.set_vexpand(true); // the height the pane gives
+        sizes.set_vexpand(true);
+        dates.set_vexpand(true);
+        bx.append(&pair);
 
-    let inner = Rc::new(Inner {
-        widget: bx,
-        pair,
-        sizes_chart,
-        dates_chart,
-        show_all,
-        changed: Box::new(changed),
-        st: RefCell::new(State {
-            sizes: [DiskTally::default(); DISK_SIZE_COUNT],
-            days: HashMap::new(),
-            n_files: 0,
-            size: 0,
-            first_day: 0,
-            last_day: 0,
-            dirty: false,
-            day_start: 0,
-            day_end: 0,
-            day: 0,
-            groups: Vec::new(),
-            unit: DateUnit::Day,
-            size_chosen: -1,
-            date_chosen: false,
-            date_unit: DateUnit::Day,
-            date_key: 0,
-        }),
-    });
-    let weak: Weak<Inner> = Rc::downgrade(&inner);
-    inner.show_all.connect_clicked(gtk4::glib::clone!(
-        #[strong]
-        weak,
-        move |_| {
-            if let Some(c) = weak.upgrade() {
-                c.on_show_all();
-            }
-        }
-    ));
-    histogram_on_activate(
-        &inner.sizes_chart,
-        gtk4::glib::clone!(
+        let inner = Rc::new(Inner {
+            widget: bx,
+            pair,
+            sizes_chart,
+            dates_chart,
+            show_all,
+            changed: Box::new(changed),
+            st: RefCell::new(State {
+                sizes: [DiskTally::default(); DISK_SIZE_COUNT],
+                days: HashMap::new(),
+                n_files: 0,
+                size: 0,
+                first_day: 0,
+                last_day: 0,
+                dirty: false,
+                day_start: 0,
+                day_end: 0,
+                day: 0,
+                groups: Vec::new(),
+                unit: DateUnit::Day,
+                size_chosen: -1,
+                date_chosen: false,
+                date_unit: DateUnit::Day,
+                date_key: 0,
+            }),
+        });
+        let weak: Weak<Inner> = Rc::downgrade(&inner);
+        inner.show_all.connect_clicked(gtk4::glib::clone!(
             #[strong]
             weak,
-            move |bin| {
+            move |_| {
                 if let Some(c) = weak.upgrade() {
-                    c.on_size_bar(bin);
+                    c.on_show_all();
                 }
             }
-        ),
-    );
-    histogram_on_activate(&inner.dates_chart, move |bin| {
-        if let Some(c) = weak.upgrade() {
-            c.on_date_bar(bin);
-        }
-    });
-    DeepSearchCharts(inner)
-}
+        ));
+        histogram_on_activate(
+            &inner.sizes_chart,
+            gtk4::glib::clone!(
+                #[strong]
+                weak,
+                move |bin| {
+                    if let Some(c) = weak.upgrade() {
+                        c.on_size_bar(bin);
+                    }
+                }
+            ),
+        );
+        histogram_on_activate(&inner.dates_chart, move |bin| {
+            if let Some(c) = weak.upgrade() {
+                c.on_date_bar(bin);
+            }
+        });
+        DeepSearchCharts(inner)
+    }
 
-impl DeepSearchCharts {
     /// The box holding the charts
     pub fn widget(&self) -> gtk4::Widget {
         self.0.widget.clone().upcast()

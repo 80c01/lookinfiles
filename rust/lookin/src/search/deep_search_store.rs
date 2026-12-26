@@ -142,62 +142,64 @@ pub fn deep_search_store_load(path: &[u8]) -> Option<SavedDeepSearch> {
     Some(s)
 }
 
-/// Write a saved search to its file; the error of GLib when it fails
-/// (None: no detail)
-pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), gtk4::glib::Error> {
-    let kf = KeyFile::new();
-    let set_nonempty = |key: &str, val: &Option<String>| {
-        if let Some(v) = val.as_deref().filter(|v| !v.is_empty()) {
-            kf.set_string(GROUP, key, v.as_bytes());
+impl SavedDeepSearch {
+    /// Write a saved search to its file; the error of GLib when it fails
+    /// (None: no detail)
+    pub fn save(&self, path: &[u8]) -> Result<(), gtk4::glib::Error> {
+        let kf = KeyFile::new();
+        let set_nonempty = |key: &str, val: &Option<String>| {
+            if let Some(v) = val.as_deref().filter(|v| !v.is_empty()) {
+                kf.set_string(GROUP, key, v.as_bytes());
+            }
+        };
+        // Always written so the [DeepSearch] group exists even when all criteria are empty
+        kf.set_boolean(GROUP, "use_current_folder", self.use_current_folder);
+        if !self.use_current_folder {
+            if let Some(folder) = self.folder.as_ref().filter(|f| !f.is_empty()) {
+                kf.set_string(GROUP, "folder", folder);
+            }
         }
-    };
-    // Always written so the [DeepSearch] group exists even when all criteria are empty
-    kf.set_boolean(GROUP, "use_current_folder", s.use_current_folder);
-    if !s.use_current_folder {
-        if let Some(folder) = s.folder.as_ref().filter(|f| !f.is_empty()) {
-            kf.set_string(GROUP, "folder", folder);
+        set_nonempty("name", &self.name);
+        if let Some(family) = self.family.filter(|&f| f != FileFamily::Other) {
+            kf.set_string(GROUP, "category", (FAMILY_KEYS[family as usize]).as_bytes());
+        } else {
+            set_nonempty("extensions", &self.extensions);
         }
+        set_nonempty("content", &self.content);
+        if self.content_opts.match_case {
+            kf.set_boolean(GROUP, "match_case", true);
+        }
+        if self.content_opts.whole_word {
+            kf.set_boolean(GROUP, "whole_word", true);
+        }
+        if self.content_opts.regex {
+            kf.set_boolean(GROUP, "regex", true);
+        } else if self.content_opts.fuzzy {
+            kf.set_boolean(GROUP, "fuzzy", true);
+        }
+        match self.kind {
+            EntryFilter::Files => kf.set_string(GROUP, "type", "files".as_bytes()),
+            EntryFilter::Folders => kf.set_string(GROUP, "type", "folders".as_bytes()),
+            _ => {}
+        }
+        for (key, val) in [
+            ("min_size", &self.min_size),
+            ("max_size", &self.max_size),
+            ("after", &self.after),
+            ("before", &self.before),
+            ("exclude", &self.exclude),
+            ("depth", &self.depth),
+        ] {
+            set_nonempty(key, val);
+        }
+        if self.hidden {
+            kf.set_boolean(GROUP, "hidden", true);
+        }
+        if !self.one_filesystem {
+            kf.set_boolean(GROUP, "one_filesystem", false);
+        }
+        kf.save_to(path)
     }
-    set_nonempty("name", &s.name);
-    if let Some(family) = s.family.filter(|&f| f != FileFamily::Other) {
-        kf.set_string(GROUP, "category", (FAMILY_KEYS[family as usize]).as_bytes());
-    } else {
-        set_nonempty("extensions", &s.extensions);
-    }
-    set_nonempty("content", &s.content);
-    if s.content_opts.match_case {
-        kf.set_boolean(GROUP, "match_case", true);
-    }
-    if s.content_opts.whole_word {
-        kf.set_boolean(GROUP, "whole_word", true);
-    }
-    if s.content_opts.regex {
-        kf.set_boolean(GROUP, "regex", true);
-    } else if s.content_opts.fuzzy {
-        kf.set_boolean(GROUP, "fuzzy", true);
-    }
-    match s.kind {
-        EntryFilter::Files => kf.set_string(GROUP, "type", "files".as_bytes()),
-        EntryFilter::Folders => kf.set_string(GROUP, "type", "folders".as_bytes()),
-        _ => {}
-    }
-    for (key, val) in [
-        ("min_size", &s.min_size),
-        ("max_size", &s.max_size),
-        ("after", &s.after),
-        ("before", &s.before),
-        ("exclude", &s.exclude),
-        ("depth", &s.depth),
-    ] {
-        set_nonempty(key, val);
-    }
-    if s.hidden {
-        kf.set_boolean(GROUP, "hidden", true);
-    }
-    if !s.one_filesystem {
-        kf.set_boolean(GROUP, "one_filesystem", false);
-    }
-    kf.save_to(path)
 }
 
 /// The name a bookmark of the search gets by default

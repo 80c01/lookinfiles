@@ -3,9 +3,7 @@
 
 use crate::support::Suite;
 use lookin::search::deep_query::{DeepQuery, TextSearchOptions};
-use lookin::search::deep_search_remote::{
-    deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches,
-};
+use lookin::search::deep_search_remote::{deep_remote_parse_entry, deep_remote_parse_matches};
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_remote",
@@ -15,7 +13,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn find_command(q: &DeepQuery) -> String {
-    String::from_utf8(deep_remote_find_command(q)).expect("command")
+    String::from_utf8(q.find_command()).expect("command")
 }
 fn command() {
     let mut q = DeepQuery::default();

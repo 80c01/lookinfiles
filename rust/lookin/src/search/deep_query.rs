@@ -264,25 +264,27 @@ pub fn deep_query_parse_date(text: &[u8], now: &DateTime, end_of_day: bool) -> O
     None
 }
 
-/// Why the query cannot run (criteria in conflict, an invalid regular
-/// expression), None when it can
-pub fn deep_query_check(q: &DeepQuery) -> Option<Vec<u8>> {
-    if q.family.is_some() && !blank(q.extensions.as_deref()) {
-        return Some(tr("Give extensions or a category, not both").into_bytes());
-    }
-    if q.min_size >= 0 && q.max_size >= 0 && q.min_size > q.max_size {
-        return Some(tr("The minimum size is over the maximum").into_bytes());
-    }
-    if q.after > 0 && q.before > 0 && q.after >= q.before {
-        return Some(tr("The first date is not before the second").into_bytes());
-    }
-    if !blank(q.content.as_deref()) {
-        if let Some(why) = text_search_check(q.content.as_deref().unwrap_or_default(), &q.content_opts) {
-            // TRANSLATORS: %s is the error of the regular expression
-            return Some(glib::printf_s(&tr("Invalid regular expression: %s"), &why));
+impl DeepQuery {
+    /// Why the query cannot run (criteria in conflict, an invalid regular
+    /// expression), None when it can
+    pub fn check(&self) -> Option<Vec<u8>> {
+        if self.family.is_some() && !blank(self.extensions.as_deref()) {
+            return Some(tr("Give extensions or a category, not both").into_bytes());
         }
+        if self.min_size >= 0 && self.max_size >= 0 && self.min_size > self.max_size {
+            return Some(tr("The minimum size is over the maximum").into_bytes());
+        }
+        if self.after > 0 && self.before > 0 && self.after >= self.before {
+            return Some(tr("The first date is not before the second").into_bytes());
+        }
+        if !blank(self.content.as_deref()) {
+            if let Some(why) = text_search_check(self.content.as_deref().unwrap_or_default(), &self.content_opts) {
+                // TRANSLATORS: %s is the error of the regular expression
+                return Some(glib::printf_s(&tr("Invalid regular expression: %s"), &why));
+            }
+        }
+        None
     }
-    None
 }
 
 /// GPatternSpec (opaque)
@@ -335,9 +337,9 @@ fn fold(s: &[u8]) -> Vec<u8> {
 }
 
 impl DeepFilter {
-    /// None when the query cannot run (deep_query_check())
+    /// None when the query cannot run (DeepQuery::check())
     pub fn new(q: &DeepQuery) -> Option<DeepFilter> {
-        if deep_query_check(q).is_some() {
+        if q.check().is_some() {
             return None;
         }
         let mut f =

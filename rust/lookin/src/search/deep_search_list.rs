@@ -114,23 +114,25 @@ struct Inner {
 #[derive(Clone)]
 pub struct DeepSearchList(Rc<Inner>);
 
-fn row_new(hit: DeepHit, root: &[u8]) -> DsRow {
-    let path = &hit.path;
-    let name = match path.iter().rposition(|&c| c == b'/') {
-        Some(i) if i + 1 < path.len() => i + 1,
-        _ => 0,
-    };
-    let mut folder = 0;
-    if !root.is_empty() && path.starts_with(root) {
-        folder = root.len();
-        while folder < path.len() && path[folder] == b'/' {
-            folder += 1;
+impl DsRow {
+    fn new(hit: DeepHit, root: &[u8]) -> DsRow {
+        let path = &hit.path;
+        let name = match path.iter().rposition(|&c| c == b'/') {
+            Some(i) if i + 1 < path.len() => i + 1,
+            _ => 0,
+        };
+        let mut folder = 0;
+        if !root.is_empty() && path.starts_with(root) {
+            folder = root.len();
+            while folder < path.len() && path[folder] == b'/' {
+                folder += 1;
+            }
         }
+        let folder_len = if name > folder { name - folder - 1 } else { 0 };
+        let row: DsRow = glib::Object::new();
+        let _ = row.imp().d.set(RowData { hit, name, folder, folder_len });
+        row
     }
-    let folder_len = if name > folder { name - folder - 1 } else { 0 };
-    let row: DsRow = glib::Object::new();
-    let _ = row.imp().d.set(RowData { hit, name, folder, folder_len });
-    row
 }
 
 fn lossy(b: &[u8]) -> String {
@@ -142,42 +144,46 @@ fn date_text(mtime: i64) -> String {
     dt.and_then(|dt| dt.format("%Y-%m-%d %H:%M").ok()).map(String::from).unwrap_or_default()
 }
 
-fn cell_text(r: &RowData, col: Column) -> String {
-    let h = &r.hit;
-    match col {
-        Column::Folder => {
-            if r.folder_len > 0 {
-                lossy(&h.path[r.folder..r.folder + r.folder_len])
-            } else {
-                ".".into()
+impl RowData {
+    fn cell_text(&self, col: Column) -> String {
+        let h = &self.hit;
+        match col {
+            Column::Folder => {
+                if self.folder_len > 0 {
+                    lossy(&h.path[self.folder..self.folder + self.folder_len])
+                } else {
+                    ".".into()
+                }
             }
+            Column::Size if h.is_dir => String::new(),
+            Column::Size => glib::format_size(h.size).into(),
+            Column::Date => date_text(h.mtime),
+            Column::Matches if h.matches == 0 => String::new(),
+            Column::Matches if h.more => format!("{}+", h.matches),
+            Column::Matches => h.matches.to_string(),
+            Column::Line => match &h.text {
+                None => String::new(),
+                Some(text) => {
+                    let t = &text;
+                    let start = t.iter().position(|&c| c != b' ').unwrap_or(t.len()); // the indentation
+                    format!("{}: {}", h.line.wrapping_add(1), lossy(&t[start..]))
+                }
+            },
+            _ => String::new(),
         }
-        Column::Size if h.is_dir => String::new(),
-        Column::Size => glib::format_size(h.size).into(),
-        Column::Date => date_text(h.mtime),
-        Column::Matches if h.matches == 0 => String::new(),
-        Column::Matches if h.more => format!("{}+", h.matches),
-        Column::Matches => h.matches.to_string(),
-        Column::Line => match &h.text {
-            None => String::new(),
-            Some(text) => {
-                let t = &text;
-                let start = t.iter().position(|&c| c != b' ').unwrap_or(t.len()); // the indentation
-                format!("{}: {}", h.line.wrapping_add(1), lossy(&t[start..]))
-            }
-        },
-        _ => String::new(),
     }
 }
 
-fn cell_chars(col: Column) -> i32 {
-    match col {
-        Column::Name => 22,
-        Column::Folder => 18,
-        Column::Size => 9,
-        Column::Date => 16,
-        Column::Matches => 5,
-        Column::Line => 30,
+impl Column {
+    fn cell_chars(self) -> i32 {
+        match self {
+            Column::Name => 22,
+            Column::Folder => 18,
+            Column::Size => 9,
+            Column::Date => 16,
+            Column::Matches => 5,
+            Column::Line => 30,
+        }
     }
 }
 
@@ -349,7 +355,7 @@ fn on_cell_menu(gesture: &gtk4::GestureClick, x: f64, y: f64, item: &glib::WeakR
 
 fn setup_cell(item: &gtk4::ListItem, col: Column, dl: Weak<Inner>) {
     let label = gtk4::Label::new(None);
-    label.set_width_chars(cell_chars(col));
+    label.set_width_chars(col.cell_chars());
     let child: gtk4::Widget = if col == Column::Name {
         let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         bx.append(&file_type_image());
@@ -396,7 +402,7 @@ fn bind_cell(item: &gtk4::ListItem, col: Column) {
         label.set_text(&name);
         label.set_tooltip_text(Some(&String::from_utf8_lossy(&d.hit.path)));
     } else if let Some(label) = child.downcast_ref::<gtk4::Label>() {
-        let text = cell_text(d, col);
+        let text = d.cell_text(col);
         label.set_text(&text);
         label.set_tooltip_text(if col == Column::Line || col == Column::Folder { Some(text.as_str()) } else { None });
     }
@@ -430,107 +436,109 @@ fn add_column(
     c
 }
 
-/// The list in its scrolled window (DeepSearchList::widget())
-pub fn deep_search_list_new(app: App, handlers: Handlers) -> DeepSearchList {
-    let range: Rc<Cell<Option<DeepSearchRange>>> = Rc::default();
-    let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {
-        let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);
-        view.set_widget_name("deep-search-list");
-        view.add_css_class("data-table");
-        view.set_show_column_separators(false);
-        let col = |title: &str, c: Column, expand: bool| add_column(&view, &tr(title), c, expand, weak);
-        col("Name", Column::Name, true);
-        col("Folder", Column::Folder, true);
-        col("Size", Column::Size, false);
-        col("Last Change", Column::Date, false);
-        let matches = col("Matches", Column::Matches, false);
-        let line = col("First Match", Column::Line, true);
-        matches.set_visible(false);
-        line.set_visible(false);
-
-        // Unsorted: the order of the search, each folder before what is below
-        let store = gio::ListStore::new::<DsRow>();
-        let r = range.clone();
-        let filter = gtk4::CustomFilter::new(move |obj| in_range(row_of(obj), r.get()));
-        let filtered = gtk4::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
-        let sorted = gtk4::SortListModel::new(Some(filtered.clone()), view.sorter());
-        sorted.set_incremental(true);
-        let selection = gtk4::SingleSelection::new(Some(sorted));
-        selection.set_autoselect(true);
-        view.set_model(Some(&selection));
-
-        let scroll = gtk4::ScrolledWindow::new();
-        scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
-        scroll.set_hexpand(true);
-        scroll.set_vexpand(true);
-        scroll.set_child(Some(&view));
-        Inner {
-            app,
-            handlers,
-            store,
-            filtered,
-            filter,
-            range,
-            selection,
-            view,
-            scroll,
-            matches,
-            line,
-            root: RefCell::default(),
-        }
-    });
-    let weak = Rc::downgrade(&inner);
-    inner.view.connect_activate(glib::clone!(
-        #[strong]
-        weak,
-        move |_, position| {
-            let Some(dl) = weak.upgrade() else { return };
-            if let Some(r) = dl.selection.item(position).and_downcast::<DsRow>() {
-                dl.reveal_row(&r);
-            }
-        }
-    ));
-    inner.selection.connect_selected_item_notify(glib::clone!(
-        #[strong]
-        weak,
-        move |_| {
-            let Some(dl) = weak.upgrade() else { return };
-            if let Some(r) = dl.selected() {
-                dl.preview_row(&r, false);
-            }
-        }
-    ));
-    focus_route::attach_list(app, &inner.view, &inner.selection);
-    // Ctrl+Enter: open in an editor tab (Enter is the activation); Space: preview
-    let keys = gtk4::EventControllerKey::new();
-    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(
-        #[strong]
-        weak,
-        move |_, keyval, _code, state| {
-            let Some(dl) = weak.upgrade() else { return glib::Propagation::Proceed };
-            let mods =
-                state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
-            if (keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter) && mods == gdk::ModifierType::CONTROL_MASK {
-                if let Some(r) = dl.selected() {
-                    dl.open_row(&r);
-                }
-                return glib::Propagation::Stop;
-            }
-            if (keyval == gdk::Key::space || keyval == gdk::Key::KP_Space) && mods.is_empty() {
-                if let Some(r) = dl.selected() {
-                    dl.preview_row(&r, true);
-                }
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        }
-    ));
-    inner.view.add_controller(keys);
-    DeepSearchList(inner)
-}
-
 impl DeepSearchList {
+    /// The list in its scrolled window (DeepSearchList::widget())
+    pub fn new(app: App, handlers: Handlers) -> DeepSearchList {
+        let range: Rc<Cell<Option<DeepSearchRange>>> = Rc::default();
+        let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {
+            let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);
+            view.set_widget_name("deep-search-list");
+            view.add_css_class("data-table");
+            view.set_show_column_separators(false);
+            let col = |title: &str, c: Column, expand: bool| add_column(&view, &tr(title), c, expand, weak);
+            col("Name", Column::Name, true);
+            col("Folder", Column::Folder, true);
+            col("Size", Column::Size, false);
+            col("Last Change", Column::Date, false);
+            let matches = col("Matches", Column::Matches, false);
+            let line = col("First Match", Column::Line, true);
+            matches.set_visible(false);
+            line.set_visible(false);
+
+            // Unsorted: the order of the search, each folder before what is below
+            let store = gio::ListStore::new::<DsRow>();
+            let r = range.clone();
+            let filter = gtk4::CustomFilter::new(move |obj| in_range(row_of(obj), r.get()));
+            let filtered = gtk4::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
+            let sorted = gtk4::SortListModel::new(Some(filtered.clone()), view.sorter());
+            sorted.set_incremental(true);
+            let selection = gtk4::SingleSelection::new(Some(sorted));
+            selection.set_autoselect(true);
+            view.set_model(Some(&selection));
+
+            let scroll = gtk4::ScrolledWindow::new();
+            scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
+            scroll.set_hexpand(true);
+            scroll.set_vexpand(true);
+            scroll.set_child(Some(&view));
+            Inner {
+                app,
+                handlers,
+                store,
+                filtered,
+                filter,
+                range,
+                selection,
+                view,
+                scroll,
+                matches,
+                line,
+                root: RefCell::default(),
+            }
+        });
+        let weak = Rc::downgrade(&inner);
+        inner.view.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |_, position| {
+                let Some(dl) = weak.upgrade() else { return };
+                if let Some(r) = dl.selection.item(position).and_downcast::<DsRow>() {
+                    dl.reveal_row(&r);
+                }
+            }
+        ));
+        inner.selection.connect_selected_item_notify(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                let Some(dl) = weak.upgrade() else { return };
+                if let Some(r) = dl.selected() {
+                    dl.preview_row(&r, false);
+                }
+            }
+        ));
+        focus_route::attach_list(app, &inner.view, &inner.selection);
+        // Ctrl+Enter: open in an editor tab (Enter is the activation); Space: preview
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[strong]
+            weak,
+            move |_, keyval, _code, state| {
+                let Some(dl) = weak.upgrade() else { return glib::Propagation::Proceed };
+                let mods = state
+                    & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
+                if (keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter)
+                    && mods == gdk::ModifierType::CONTROL_MASK
+                {
+                    if let Some(r) = dl.selected() {
+                        dl.open_row(&r);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                if (keyval == gdk::Key::space || keyval == gdk::Key::KP_Space) && mods.is_empty() {
+                    if let Some(r) = dl.selected() {
+                        dl.preview_row(&r, true);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        inner.view.add_controller(keys);
+        DeepSearchList(inner)
+    }
+
     /// The scrolled window holding the list
     pub fn widget(&self) -> gtk4::Widget {
         self.0.scroll.clone().upcast()
@@ -566,7 +574,7 @@ impl DeepSearchList {
         let dl = &self.0;
         let rows: Vec<DsRow> = {
             let root = dl.root.borrow();
-            hits.into_iter().map(|hit| row_new(hit, &root)).collect()
+            hits.into_iter().map(|hit| DsRow::new(hit, &root)).collect()
         };
         dl.store.splice(dl.store.n_items(), 0, &rows);
     }

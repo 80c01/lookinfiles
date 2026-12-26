@@ -16,7 +16,7 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::search::deep_search::DeepHit;
-use lookin::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
+use lookin::search::deep_search_list::{DeepSearchList, Handlers};
 use lookin::search::deep_search_preview::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -105,7 +105,7 @@ fn world_new() -> World {
     app_events_subscribe(app, AppEvent::PreviewPath, Some(on_preview_path));
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let list = deep_search_list_new(app, handlers);
+    let list = DeepSearchList::new(app, handlers);
     list.widget().set_vexpand(true);
     page.append(&list.widget());
     let page: gtk4::Widget = page.upcast();

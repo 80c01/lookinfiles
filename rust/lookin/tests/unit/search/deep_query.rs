@@ -68,7 +68,7 @@ fn dup(s: &str) -> Option<Vec<u8>> {
 }
 
 fn check(q: &DeepQuery) -> Option<String> {
-    deep_query_check(q).map(|w| String::from_utf8(w).unwrap())
+    q.check().map(|w| String::from_utf8(w).unwrap())
 }
 
 /// A compiled query

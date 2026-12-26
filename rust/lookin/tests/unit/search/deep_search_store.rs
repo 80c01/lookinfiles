@@ -33,7 +33,7 @@ fn st<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
 }
 
 fn save(s: &SavedDeepSearch, path: &str) -> bool {
-    let r = deep_search_store_save(s, path.as_bytes());
+    let r = s.save(path.as_bytes());
     assert!(r.is_ok());
     r.is_ok()
 }
@@ -108,7 +108,7 @@ fn current_folder_and_category() {
     s.content_opts.fuzzy = true;
     s.kind = EntryFilter::Folders;
 
-    assert!(deep_search_store_save(&s, path.as_bytes()).is_ok());
+    assert!(s.save(path.as_bytes()).is_ok());
 
     let loaded = load(path).expect("saved search");
     assert!(loaded.use_current_folder);
@@ -123,7 +123,7 @@ fn current_folder_and_category() {
 
     // Empty criteria still save and reload cleanly
     let s = new_search();
-    assert!(deep_search_store_save(&s, path.as_bytes()).is_ok());
+    assert!(s.save(path.as_bytes()).is_ok());
     let loaded = load(path).expect("saved search");
     assert!(!loaded.use_current_folder);
     assert_eq!(st(&loaded.folder), None);

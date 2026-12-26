@@ -273,14 +273,16 @@ fn remove_classes(w: &impl IsA<gtk4::Widget>, classes: &[&str]) {
     }
 }
 
-fn set_echo(sb: &AppSearchBar, text: Option<&[u8]>, css_class: Option<&str>) {
-    remove_classes(&sb.echo, &ECHO_CLASSES);
-    if let Some(c) = css_class {
-        sb.echo.add_css_class(c);
+impl AppSearchBar {
+    fn set_echo(&self, text: Option<&[u8]>, css_class: Option<&str>) {
+        remove_classes(&self.echo, &ECHO_CLASSES);
+        if let Some(c) = css_class {
+            self.echo.add_css_class(c);
+        }
+        let t = crate::glib::until_nul(text.unwrap_or(b""));
+        self.echo.set_text(&String::from_utf8_lossy(t));
+        self.echo.set_visible(!t.is_empty());
     }
-    let t = crate::glib::until_nul(text.unwrap_or(b""));
-    sb.echo.set_text(&String::from_utf8_lossy(t));
-    sb.echo.set_visible(!t.is_empty());
 }
 
 /// Emacs prompt: "I-search: ", "Failing wrapped I-search backward: "...
@@ -302,19 +304,21 @@ fn set_emacs_prompt(app: App, sb: &AppSearchBar, failing: bool, wrapped: bool) {
     sb.prompt.set_text(&prompt);
 }
 
-/// The message goes after the entry (Emacs count, Vim message), or on a row
-/// of its own below the Notepad buttons, which keep the width of the panel
-fn place_echo(sb: &AppSearchBar, own_row: bool) {
-    let target: &gtk4::Box = if own_row { &sb.bar } else { &sb.row };
-    let Some(parent) = sb.echo.parent().and_downcast::<gtk4::Box>() else { return };
-    if &parent == target {
-        return;
-    }
-    parent.remove(&sb.echo); // kept by the bar's state
-    if own_row {
-        sb.bar.append(&sb.echo);
-    } else {
-        sb.row.insert_child_after(&sb.echo, Some(&sb.entry));
+impl AppSearchBar {
+    /// The message goes after the entry (Emacs count, Vim message), or on a row
+    /// of its own below the Notepad buttons, which keep the width of the panel
+    fn place_echo(&self, own_row: bool) {
+        let target: &gtk4::Box = if own_row { &self.bar } else { &self.row };
+        let Some(parent) = self.echo.parent().and_downcast::<gtk4::Box>() else { return };
+        if &parent == target {
+            return;
+        }
+        parent.remove(&self.echo); // kept by the bar's state
+        if own_row {
+            self.bar.append(&self.echo);
+        } else {
+            self.row.insert_child_after(&self.echo, Some(&self.entry));
+        }
     }
 }
 
@@ -323,7 +327,7 @@ fn style_bar(app: App, sb: &AppSearchBar) {
     // SAFETY: the application's data
     let style = nav_style(app);
     let notepad = style == NavStyle::Notepad;
-    place_echo(sb, notepad);
+    sb.place_echo(notepad);
     remove_classes(&sb.bar, &BAR_CLASSES);
     remove_classes(&sb.prompt, &PROMPT_CLASSES);
     remove_classes(&sb.entry, &ENTRY_CLASSES);
@@ -335,7 +339,7 @@ fn style_bar(app: App, sb: &AppSearchBar) {
     } else {
         sb.entry.add_css_class("flat");
     }
-    set_echo(sb, None, None);
+    sb.set_echo(None, None);
     match style {
         NavStyle::Emacs => {
             sb.bar.add_css_class("emacs-minibuffer");
@@ -380,27 +384,27 @@ fn report(app: App, result: SearchResult, index: i32, total: i32) {
                         }
                     },
                 );
-            set_echo(&sb, msg.as_ref().map(|m| m.as_bytes()), Some("emacs-minibuffer-echo"));
+            sb.set_echo(msg.as_ref().map(|m| m.as_bytes()), Some("emacs-minibuffer-echo"));
         }
         NavStyle::Vim => {
             if !empty && result == SearchResult::Failed {
                 let msg = format!("E486: Pattern not found: {term}");
-                set_echo(&sb, Some(msg.as_bytes()), Some("vim-message-error"));
+                sb.set_echo(Some(msg.as_bytes()), Some("vim-message-error"));
             } else if !empty && result == SearchResult::Wrapped {
                 let msg: &[u8] = if search(app).backward.get() {
                     b"search hit TOP, continuing at BOTTOM"
                 } else {
                     b"search hit BOTTOM, continuing at TOP"
                 };
-                set_echo(&sb, Some(msg), Some("vim-message-error"));
+                sb.set_echo(Some(msg), Some("vim-message-error"));
             } else {
-                set_echo(&sb, None, None);
+                sb.set_echo(None, None);
             }
         }
         _ => {
             let msg = (!empty && result == SearchResult::Failed)
                 .then(|| crate::glib::printf_s(&tr("Cannot find \"%s\""), term.as_bytes()));
-            set_echo(&sb, msg.as_deref(), Some("dim-label"));
+            sb.set_echo(msg.as_deref(), Some("dim-label"));
         }
     }
 }

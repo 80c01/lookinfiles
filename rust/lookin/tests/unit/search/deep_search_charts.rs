@@ -69,7 +69,7 @@ struct World {
 fn world_new() -> World {
     let seen: Rc<RefCell<Seen>> = Rc::default();
     let s = seen.clone();
-    let charts = deep_search_charts_new(move |range| {
+    let charts = DeepSearchCharts::new(move |range| {
         let mut s = s.borrow_mut();
         s.calls += 1;
         s.none = range.is_none();
@@ -210,7 +210,7 @@ fn null() {
         return;
     }
     // Charts never shown: counting nothing and a refresh are harmless
-    let charts = deep_search_charts_new(|_| {});
+    let charts = DeepSearchCharts::new(|_| {});
     charts.add(&[]);
     charts.refresh();
     charts.reset();

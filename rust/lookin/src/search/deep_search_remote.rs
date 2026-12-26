@@ -30,23 +30,25 @@ pub struct DeepRemoteMatch {
     pub text: Vec<u8>,
 }
 
-/// The find command listing the folder for the query (records ended by a
-/// NUL, deep_remote_parse_entry())
-pub fn deep_remote_find_command(q: &DeepQuery) -> Vec<u8> {
-    // First a record of the folder itself ('r'): it could be read
-    let mut s = String::from("printf 'r 0 0 .\\0'; find \"$PWD\" -mindepth 1");
-    if q.max_depth > 0 {
-        s += &format!(" -maxdepth {}", q.max_depth);
+impl DeepQuery {
+    /// The find command listing the folder for the query (records ended by a
+    /// NUL, deep_remote_parse_entry())
+    pub fn find_command(&self) -> Vec<u8> {
+        // First a record of the folder itself ('r'): it could be read
+        let mut s = String::from("printf 'r 0 0 .\\0'; find \"$PWD\" -mindepth 1");
+        if self.max_depth > 0 {
+            s += &format!(" -maxdepth {}", self.max_depth);
+        }
+        if self.one_filesystem {
+            s += " -xdev";
+        }
+        s += " \\( -path /proc -o -path /sys -o -path /dev";
+        if !self.hidden {
+            s += " -o -name '.*'";
+        }
+        s += " \\) -prune -o -printf '%y %s %T@ %P\\0' 2>/dev/null; exit 0";
+        s.into_bytes()
     }
-    if q.one_filesystem {
-        s += " -xdev";
-    }
-    s += " \\( -path /proc -o -path /sys -o -path /dev";
-    if !q.hidden {
-        s += " -o -name '.*'";
-    }
-    s += " \\) -prune -o -printf '%y %s %T@ %P\\0' 2>/dev/null; exit 0";
-    s.into_bytes()
 }
 
 /// One record of the find command (cut at a NUL), None when malformed

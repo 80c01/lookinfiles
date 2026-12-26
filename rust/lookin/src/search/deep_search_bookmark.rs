@@ -12,17 +12,13 @@ use crate::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_folder_names,
 use crate::gettext::tr;
 use crate::glib::printf_s;
 use crate::search::deep_search_store::{
-    deep_search_store_load, deep_search_store_new_id, deep_search_store_path, deep_search_store_save,
-    deep_search_target_id, deep_search_target_make, saved_deep_search_default_name,
+    deep_search_store_load, deep_search_store_new_id, deep_search_store_path, deep_search_target_id,
+    deep_search_target_make, saved_deep_search_default_name,
 };
 use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
 use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
 use gtk4::ResponseType;
-
-fn tr_cstr(msgid: &'static str) -> &'static str {
-    crate::gettext::tr_static(msgid)
-}
 
 /// The hint under the check button: the folder searched
 fn update_hint(hint: &gtk4::Label, current: bool, shown_folder: Option<&[u8]>) {
@@ -30,7 +26,7 @@ fn update_hint(hint: &gtk4::Label, current: bool, shown_folder: Option<&[u8]>) {
         None => hint.set_text(&tr("Searches the explorer's current folder. Only the criteria are saved; opening the bookmark runs the search.")),
         Some(folder) => {
             // TRANSLATORS: %s is a folder path
-            let text = printf_s(tr_cstr("Searches %s. Only the criteria are saved; opening the bookmark runs the search."), folder);
+            let text = printf_s(crate::gettext::tr_static("Searches %s. Only the criteria are saved; opening the bookmark runs the search."), folder);
             hint.set_text(&String::from_utf8_lossy(&text));
         }
     }
@@ -130,16 +126,16 @@ pub fn deep_search_bookmark_save(app: App) {
         let path = deep_search_store_path(id.as_bytes());
         let target = deep_search_target_make(id.as_bytes());
         let saved_ok = match (&path, &target) {
-            (Some(path), Some(_)) => deep_search_store_save(saved, path).map_err(|e| e.message().to_string()),
+            (Some(path), Some(_)) => saved.save(path).map_err(|e| e.message().to_string()),
             _ => Err(tr("unknown error")),
         };
         if let (Ok(()), Some(target)) = (&saved_ok, &target) {
             bookmarks_add_fixed_at(app, &name, target, folder_idx);
             // TRANSLATORS: %s is the bookmark name
-            notice(app, Some(&printf_s(tr_cstr("Saved search “%s” to bookmarks"), &name)), false);
+            notice(app, Some(&printf_s(crate::gettext::tr_static("Saved search “%s” to bookmarks"), &name)), false);
         } else {
             let reason = saved_ok.err().unwrap_or_default();
-            let msg = printf_s(tr_cstr("Could not save the search:\n%s"), reason.as_bytes());
+            let msg = printf_s(crate::gettext::tr_static("Could not save the search:\n%s"), reason.as_bytes());
             bookmark_message(&app.window, &tr("Save Search"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
         }
     }

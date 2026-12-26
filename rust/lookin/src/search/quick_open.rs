@@ -67,24 +67,26 @@ impl Drop for Picker {
     }
 }
 
-/// A C string of bytes taken from a C string (no NUL inside)
-fn update_note(p: &Picker, matches: u32) {
-    let text: Vec<u8> = match &*p.files.borrow() {
-        None => tr("Listing the project files…").into_bytes(),
-        Some(files) if p.recent_mode.get() => printf_u(
-            &tr("%1$u of %2$u recent places · Enter opens a folder or shows a file, Ctrl+Enter edits a file"),
-            &[matches, files.len() as u32],
-        ),
-        Some(files) => printf_u(
-            &if p.truncated.get() {
-                tr("%1$u of %2$u files (list cut) · Enter shows it, Ctrl+Enter edits it")
-            } else {
-                tr("%1$u of %2$u files · Enter shows it, Ctrl+Enter edits it")
-            },
-            &[matches, files.len() as u32],
-        ),
-    };
-    p.note.set_text(&String::from_utf8_lossy(&text));
+impl Picker {
+    /// A C string of bytes taken from a C string (no NUL inside)
+    fn update_note(&self, matches: u32) {
+        let text: Vec<u8> = match &*self.files.borrow() {
+            None => tr("Listing the project files…").into_bytes(),
+            Some(files) if self.recent_mode.get() => printf_u(
+                &tr("%1$u of %2$u recent places · Enter opens a folder or shows a file, Ctrl+Enter edits a file"),
+                &[matches, files.len() as u32],
+            ),
+            Some(files) => printf_u(
+                &if self.truncated.get() {
+                    tr("%1$u of %2$u files (list cut) · Enter shows it, Ctrl+Enter edits it")
+                } else {
+                    tr("%1$u of %2$u files · Enter shows it, Ctrl+Enter edits it")
+                },
+                &[matches, files.len() as u32],
+            ),
+        };
+        self.note.set_text(&String::from_utf8_lossy(&text));
+    }
 }
 
 /// gtk_string_list_splice() of byte strings (file names, not always UTF-8,
@@ -97,59 +99,61 @@ fn splice_bytes(list: &gtk4::StringList, position: u32, removed: u32, added: &[&
     unsafe { gtk::gtk_string_list_splice(list.to_glib_none().0, position, removed, ptrs.as_ptr()) };
 }
 
-/// Best matches of the query, best first
-fn refilter(p: &Picker) {
-    let (paths, matches) = {
-        let files = p.files.borrow();
-        let Some(files) = &*files else {
-            drop(files);
-            update_note(p, 0);
-            return;
-        };
-        let query = p.query.borrow();
-        let empty = query.is_empty();
-        let ranks = p.recent_rank.borrow();
-        let mut scored: Vec<(i32, usize)> = Vec::new();
-        for (i, path) in files.iter().enumerate() {
-            let mut score = fuzzy_match_score(&query, path);
-            if score < 0 {
-                continue;
-            }
-            if empty && p.recent_mode.get() {
-                score = 0; // most recent first: the list order
-            } else if empty {
-                if let Some(ranks) = &*ranks {
-                    // Nothing typed: the recently opened files first
-                    let rank = ranks.get(path).copied().unwrap_or(0);
-                    if rank > 0 {
-                        score = i32::MAX / 2 - rank;
+impl Picker {
+    /// Best matches of the query, best first
+    fn refilter(&self) {
+        let (paths, matches) = {
+            let files = self.files.borrow();
+            let Some(files) = &*files else {
+                drop(files);
+                self.update_note(0);
+                return;
+            };
+            let query = self.query.borrow();
+            let empty = query.is_empty();
+            let ranks = self.recent_rank.borrow();
+            let mut scored: Vec<(i32, usize)> = Vec::new();
+            for (i, path) in files.iter().enumerate() {
+                let mut score = fuzzy_match_score(&query, path);
+                if score < 0 {
+                    continue;
+                }
+                if empty && self.recent_mode.get() {
+                    score = 0; // most recent first: the list order
+                } else if empty {
+                    if let Some(ranks) = &*ranks {
+                        // Nothing typed: the recently opened files first
+                        let rank = ranks.get(path).copied().unwrap_or(0);
+                        if rank > 0 {
+                            score = i32::MAX / 2 - rank;
+                        }
                     }
                 }
+                scored.push((score, i));
             }
-            scored.push((score, i));
+            // compare_scored: the best score first, then the order of the list (a total order: stable)
+            scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+            let n = scored.len().min(MAX_SHOWN);
+            let shown: Vec<usize> = scored[..n].iter().map(|&(_, i)| i).collect();
+            let paths: Vec<Vec<u8>> = shown.iter().map(|&i| files[i].clone()).collect();
+            self.shown_files.replace(shown);
+            (paths, scored.len())
+        };
+        // No borrow held: the list binds its rows now
+        let refs: Vec<&[u8]> = paths.iter().map(Vec::as_slice).collect();
+        splice_bytes(&self.shown, 0, self.shown.n_items(), &refs);
+        if !paths.is_empty() {
+            self.selection.set_selected(0);
+            self.list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
         }
-        // compare_scored: the best score first, then the order of the list (a total order: stable)
-        scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
-        let n = scored.len().min(MAX_SHOWN);
-        let shown: Vec<usize> = scored[..n].iter().map(|&(_, i)| i).collect();
-        let paths: Vec<Vec<u8>> = shown.iter().map(|&i| files[i].clone()).collect();
-        p.shown_files.replace(shown);
-        (paths, scored.len())
-    };
-    // No borrow held: the list binds its rows now
-    let refs: Vec<&[u8]> = paths.iter().map(Vec::as_slice).collect();
-    splice_bytes(&p.shown, 0, p.shown.n_items(), &refs);
-    if !paths.is_empty() {
-        p.selection.set_selected(0);
-        p.list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
+        self.update_note(matches as u32);
     }
-    update_note(p, matches as u32);
-}
 
-/// The file shown at position (relative, recent: absolute)
-fn shown_file(p: &Picker, position: u32) -> Option<Vec<u8>> {
-    let i = *p.shown_files.borrow().get(position as usize)?;
-    p.files.borrow().as_ref()?.get(i).cloned()
+    /// The file shown at position (relative, recent: absolute)
+    fn shown_file(&self, position: u32) -> Option<Vec<u8>> {
+        let i = *self.shown_files.borrow().get(position as usize)?;
+        self.files.borrow().as_ref()?.get(i).cloned()
+    }
 }
 
 // Listing the project in a worker
@@ -176,22 +180,24 @@ fn list_files(root_opt: Option<&[u8]>, cancel: &gio::Cancellable) -> (Vec<Vec<u8
     (files, truncated)
 }
 
-fn listing_done(p: &Picker, files: Vec<Vec<u8>>, truncated: bool) {
-    p.files.replace(Some(files));
-    p.truncated.set(truncated);
-    // Recent files of this project, by rank
-    let mut ranks = HashMap::new();
-    let recent = nav_history_recent();
-    let root = p.root.borrow().clone().unwrap_or_default();
-    let n = root.len();
-    for (i, path) in recent.files.iter().enumerate() {
-        let path = &path;
-        if path.len() > n && path.starts_with(&root) && path[n] == b'/' {
-            ranks.insert(path[n + 1..].to_vec(), i as i32 + 1);
+impl Picker {
+    fn listing_done(&self, files: Vec<Vec<u8>>, truncated: bool) {
+        self.files.replace(Some(files));
+        self.truncated.set(truncated);
+        // Recent files of this project, by rank
+        let mut ranks = HashMap::new();
+        let recent = nav_history_recent();
+        let root = self.root.borrow().clone().unwrap_or_default();
+        let n = root.len();
+        for (i, path) in recent.files.iter().enumerate() {
+            let path = &path;
+            if path.len() > n && path.starts_with(&root) && path[n] == b'/' {
+                ranks.insert(path[n + 1..].to_vec(), i as i32 + 1);
+            }
         }
+        self.recent_rank.replace(Some(ranks));
+        self.refilter();
     }
-    p.recent_rank.replace(Some(ranks));
-    refilter(p);
 }
 
 // Rows
@@ -235,36 +241,38 @@ fn on_setup(item: &gtk4::ListItem) {
     item.set_child(Some(&bx));
 }
 
-/// File-type icon, then "name  folder", the matched characters
-/// highlighted. Folders get the folder glyph: in this flat list they need
-/// one.
-fn on_bind(p: &Picker, item: &gtk4::ListItem) {
-    let Some(rel_c) = shown_file(p, item.position()) else { return };
-    let rel = &rel_c;
-    let query = p.query.borrow().clone();
-    let pos = if !query.is_empty() { fuzzy_match_positions(&query, rel) } else { None };
-    let base = rel.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
-    let len = rel.len();
+impl Picker {
+    /// File-type icon, then "name  folder", the matched characters
+    /// highlighted. Folders get the folder glyph: in this flat list they need
+    /// one.
+    fn on_bind(&self, item: &gtk4::ListItem) {
+        let Some(rel_c) = self.shown_file(item.position()) else { return };
+        let rel = &rel_c;
+        let query = self.query.borrow().clone();
+        let pos = if !query.is_empty() { fuzzy_match_positions(&query, rel) } else { None };
+        let base = rel.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
+        let len = rel.len();
 
-    let Some(row) = item.child() else { return };
-    let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel));
-    if let Some(image) = row.first_child() {
-        let name = crate::glib::lossy(&rel[base..]);
-        if let Some(image) = image.downcast_ref::<gtk4::Image>() {
-            file_type_image_update(image, &name, is_folder);
+        let Some(row) = item.child() else { return };
+        let is_folder = self.folders.borrow().as_ref().is_some_and(|f| f.contains(rel));
+        if let Some(image) = row.first_child() {
+            let name = crate::glib::lossy(&rel[base..]);
+            if let Some(image) = image.downcast_ref::<gtk4::Image>() {
+                file_type_image_update(image, &name, is_folder);
+            }
         }
-    }
-    let mut markup = Vec::new();
-    append_highlighted(&mut markup, rel, base, len, pos.as_deref());
-    if base > 0 {
-        markup.extend_from_slice(b"  <span foreground=\"");
-        markup.extend_from_slice(&color_bytes(PAL_FG_SUBTLE));
-        markup.extend_from_slice(b"\">");
-        append_highlighted(&mut markup, rel, 0, base - 1, pos.as_deref());
-        markup.extend_from_slice(b"</span>");
-    }
-    if let Some(label) = row.last_child().and_downcast::<gtk4::Label>() {
-        label.set_markup(&String::from_utf8_lossy(&markup));
+        let mut markup = Vec::new();
+        append_highlighted(&mut markup, rel, base, len, pos.as_deref());
+        if base > 0 {
+            markup.extend_from_slice(b"  <span foreground=\"");
+            markup.extend_from_slice(&color_bytes(PAL_FG_SUBTLE));
+            markup.extend_from_slice(b"\">");
+            append_highlighted(&mut markup, rel, 0, base - 1, pos.as_deref());
+            markup.extend_from_slice(b"</span>");
+        }
+        if let Some(label) = row.last_child().and_downcast::<gtk4::Label>() {
+            label.set_markup(&String::from_utf8_lossy(&markup));
+        }
     }
 }
 
@@ -288,104 +296,106 @@ fn focus_preview_tab(app: App) {
     }
 }
 
-fn choose(p: &Picker, edit: bool) {
-    let pos = p.selection.selected();
-    if pos == gtk4::INVALID_LIST_POSITION {
-        return;
-    }
-    let Some(rel) = shown_file(p, pos) else { return };
-    let root = p.root.borrow().clone();
-    let path = match root {
-        Some(root) if !crate::glib::path_is_absolute(&rel) => crate::glib::build_filename(&root, &rel),
-        _ => rel.to_vec(),
-    };
-    let app = p.app;
-    let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(&rel));
-    destroy_dialog(p); // drops the picker once its handlers return
-    if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
-        notice(app, Some(&printf_s(&tr("“%s” no longer exists"), &path)), false);
-        return;
-    }
-    if is_folder {
-        // A recent folder becomes the explorer's folder
-        tree_nav_set_view(app, SidebarView::Files);
-        reload_directory(app, &path);
-        if let Some(tree) = app.tree_view.get() {
-            tree.grab_focus();
+impl Picker {
+    fn choose(&self, edit: bool) {
+        let pos = self.selection.selected();
+        if pos == gtk4::INVALID_LIST_POSITION {
+            return;
         }
-        return;
-    }
-    nav_history_file_opened(Some(&path));
-    reveal_path_in_tree(app, &path);
-    if edit {
-        editor_open(app, crate::glib::basename(&path), &path);
-    } else {
-        focus_preview_tab(app);
-    }
-}
-
-fn move_selection(p: &Picker, delta: i32) {
-    let n = p.shown.n_items();
-    if n == 0 {
-        return;
-    }
-    let cur = p.selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32).wrapping_add(delta) };
-    let next = next.clamp(0, n as i32 - 1);
-    p.selection.set_selected(next as u32);
-    p.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
-}
-
-/// Keys of the entry: Up / Down (also Ctrl+N / Ctrl+P, Ctrl+J / Ctrl+K),
-/// Page Up / Down move in the list; Enter shows, Ctrl+Enter edits; Escape
-/// cancels (the search entry would otherwise swallow it)
-fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    let ctrl_down = state.contains(gdk::ModifierType::CONTROL_MASK);
-    use gdk::Key;
-    let delta = match keyval {
-        Key::Down | Key::KP_Down => Some(1),
-        Key::Up | Key::KP_Up => Some(-1),
-        Key::Page_Down | Key::KP_Page_Down => Some(10),
-        Key::Page_Up | Key::KP_Page_Up => Some(-10),
-        _ => None,
-    };
-    if let Some(delta) = delta {
-        move_selection(p, delta);
-        return glib::Propagation::Stop;
-    }
-    match keyval {
-        Key::Return | Key::KP_Enter | Key::ISO_Enter => {
-            choose(p, ctrl_down);
-            return glib::Propagation::Stop;
+        let Some(rel) = self.shown_file(pos) else { return };
+        let root = self.root.borrow().clone();
+        let path = match root {
+            Some(root) if !crate::glib::path_is_absolute(&rel) => crate::glib::build_filename(&root, &rel),
+            _ => rel.to_vec(),
+        };
+        let app = self.app;
+        let is_folder = self.folders.borrow().as_ref().is_some_and(|f| f.contains(&rel));
+        self.destroy_dialog(); // drops the picker once its handlers return
+        if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
+            notice(app, Some(&printf_s(&tr("“%s” no longer exists"), &path)), false);
+            return;
         }
-        Key::Escape => {
-            if let Some(d) = p.dialog.upgrade() {
-                d.response(ResponseType::Cancel);
+        if is_folder {
+            // A recent folder becomes the explorer's folder
+            tree_nav_set_view(app, SidebarView::Files);
+            reload_directory(app, &path);
+            if let Some(tree) = app.tree_view.get() {
+                tree.grab_focus();
             }
+            return;
+        }
+        nav_history_file_opened(Some(&path));
+        reveal_path_in_tree(app, &path);
+        if edit {
+            editor_open(app, crate::glib::basename(&path), &path);
+        } else {
+            focus_preview_tab(app);
+        }
+    }
+
+    fn move_selection(&self, delta: i32) {
+        let n = self.shown.n_items();
+        if n == 0 {
+            return;
+        }
+        let cur = self.selection.selected();
+        let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32).wrapping_add(delta) };
+        let next = next.clamp(0, n as i32 - 1);
+        self.selection.set_selected(next as u32);
+        self.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
+    }
+
+    /// Keys of the entry: Up / Down (also Ctrl+N / Ctrl+P, Ctrl+J / Ctrl+K),
+    /// Page Up / Down move in the list; Enter shows, Ctrl+Enter edits; Escape
+    /// cancels (the search entry would otherwise swallow it)
+    fn on_entry_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        let ctrl_down = state.contains(gdk::ModifierType::CONTROL_MASK);
+        use gdk::Key;
+        let delta = match keyval {
+            Key::Down | Key::KP_Down => Some(1),
+            Key::Up | Key::KP_Up => Some(-1),
+            Key::Page_Down | Key::KP_Page_Down => Some(10),
+            Key::Page_Up | Key::KP_Page_Up => Some(-10),
+            _ => None,
+        };
+        if let Some(delta) = delta {
+            self.move_selection(delta);
             return glib::Propagation::Stop;
         }
-        _ => {}
-    }
-    if ctrl_down {
-        match keyval.to_lower() {
-            Key::n | Key::j => {
-                move_selection(p, 1);
+        match keyval {
+            Key::Return | Key::KP_Enter | Key::ISO_Enter => {
+                self.choose(ctrl_down);
                 return glib::Propagation::Stop;
             }
-            Key::p | Key::k => {
-                move_selection(p, -1);
+            Key::Escape => {
+                if let Some(d) = self.dialog.upgrade() {
+                    d.response(ResponseType::Cancel);
+                }
                 return glib::Propagation::Stop;
             }
             _ => {}
         }
+        if ctrl_down {
+            match keyval.to_lower() {
+                Key::n | Key::j => {
+                    self.move_selection(1);
+                    return glib::Propagation::Stop;
+                }
+                Key::p | Key::k => {
+                    self.move_selection(-1);
+                    return glib::Propagation::Stop;
+                }
+                _ => {}
+            }
+        }
+        glib::Propagation::Proceed
     }
-    glib::Propagation::Proceed
-}
 
-/// Remove the picker's dialog
-fn destroy_dialog(p: &Picker) {
-    if let Some(d) = p.dialog.upgrade() {
-        d.destroy();
+    /// Remove the picker's dialog
+    fn destroy_dialog(&self) {
+        if let Some(d) = self.dialog.upgrade() {
+            d.destroy();
+        }
     }
 }
 
@@ -452,7 +462,7 @@ fn picker_new(app: App, title: &str, placeholder: &str) -> Rc<Picker> {
         move |entry| {
             let Some(p) = weak.upgrade() else { return };
             p.query.replace(entry.text().as_bytes().to_vec());
-            refilter(&p);
+            p.refilter();
         }
     ));
     let keys = gtk4::EventControllerKey::new();
@@ -461,7 +471,7 @@ fn picker_new(app: App, title: &str, placeholder: &str) -> Rc<Picker> {
         #[strong]
         weak,
         move |_, keyval, _, state| {
-            weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
+            weak.upgrade().map_or(glib::Propagation::Proceed, |p| p.on_entry_key(keyval, state))
         }
     ));
     entry.add_controller(keys);
@@ -475,7 +485,7 @@ fn picker_new(app: App, title: &str, placeholder: &str) -> Rc<Picker> {
         weak,
         move |_, item| {
             if let (Some(p), Some(item)) = (weak.upgrade(), item.downcast_ref::<gtk4::ListItem>()) {
-                on_bind(&p, item);
+                p.on_bind(item);
             }
         }
     ));
@@ -485,16 +495,16 @@ fn picker_new(app: App, title: &str, placeholder: &str) -> Rc<Picker> {
         move |_, position| {
             let Some(p) = weak.upgrade() else { return };
             p.selection.set_selected(position);
-            choose(&p, false);
+            p.choose(false);
         }
     ));
-    update_note(&p, 0);
+    p.update_note(0);
 
     // The dialog owns the picker: its handler goes with it
     let owner = p.clone();
     dialog.connect_response(move |dialog, response| {
         if response == RESPONSE_SHOW || response == RESPONSE_EDIT {
-            choose(&owner, response == RESPONSE_EDIT);
+            owner.choose(response == RESPONSE_EDIT);
         } else {
             dialog.destroy();
         }
@@ -528,7 +538,7 @@ pub fn quick_open_show(app: App) {
             return; // the dialog is gone
         }
         if let (Some(p), Ok((files, truncated))) = (weak.upgrade(), listed) {
-            listing_done(&p, files, truncated);
+            p.listing_done(files, truncated);
         }
     });
 }
@@ -560,5 +570,5 @@ pub fn quick_open_show_recent(app: App) {
     }
     p.folders.replace(Some(folders));
     p.files.replace(Some(files));
-    refilter(&p);
+    p.refilter();
 }
