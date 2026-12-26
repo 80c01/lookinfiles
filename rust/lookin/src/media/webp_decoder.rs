@@ -2,19 +2,14 @@
 //! animated pictures, as RGBA canvases. Without WebP (`have_webp`) no file
 //! is decoded.
 
-/// RIFF....WEBP
-fn is_webp(head: &[u8]) -> bool {
-    head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP"
-}
-
 /// Whether a file starting with head is a WebP picture
 pub fn webp_is_webp(head: &[u8]) -> bool {
-    is_webp(head)
+    head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP"
 }
 
 #[cfg(have_webp)]
 mod decoder {
-    use super::is_webp;
+    use super::webp_is_webp;
     use gtk4::glib;
     use std::ffi::{c_int, c_uint, c_void};
     use std::ptr::{null, null_mut, NonNull};
@@ -100,7 +95,7 @@ mod decoder {
         /// picture (or a too large one)
         pub fn new(data: &glib::Bytes) -> Option<WebpDecoder> {
             let bytes: &[u8] = data;
-            if !is_webp(bytes) {
+            if !webp_is_webp(bytes) {
                 return None;
             }
             let (w, h) = picture_size(bytes)?;
@@ -212,8 +207,8 @@ pub use decoder::*;
 mod tests {
     #[test]
     fn detection() {
-        assert!(super::is_webp(b"RIFF\0\0\0\0WEBPVP8 "));
-        assert!(!super::is_webp(b"RIFF\0\0\0\0WEBP"[..11].as_ref()));
-        assert!(!super::is_webp(b"RIFF....WAVE"));
+        assert!(super::webp_is_webp(b"RIFF\0\0\0\0WEBPVP8 "));
+        assert!(!super::webp_is_webp(b"RIFF\0\0\0\0WEBP"[..11].as_ref()));
+        assert!(!super::webp_is_webp(b"RIFF....WAVE"));
     }
 }

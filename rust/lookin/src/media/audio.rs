@@ -11,7 +11,7 @@ use crate::gettext::tr;
 use crate::glib::{path_from_bytes, printf, Arg};
 use crate::media::image_utils::{pixbuf_from_bytes, texture_new_for_pixbuf};
 use crate::media::media_player::media_player_new;
-use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, MediaTags};
+use crate::media::media_tags::{media_tags_read_file, MediaTags};
 use crate::preview::preview_state::preview_state_raw;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::{file_type_image, file_type_image_update};
@@ -524,7 +524,7 @@ fn on_audio_tags_ready(
         a.cover.set_visible(true);
         a.icon.set_visible(false);
     }
-    a.details.replace(Some(media_tags_technical_line(&tg)));
+    a.details.replace(Some(tg.technical_line()));
     a.update_metadata_label(Some(&a.stream));
 }
 

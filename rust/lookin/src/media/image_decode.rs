@@ -9,7 +9,7 @@ use crate::core::profile;
 use crate::gettext::tr;
 use crate::glib::{path_from_bytes, printf, Arg};
 use crate::media::animation::{animation_frames_load, AnimationFrames};
-use crate::media::exif::{exif_find_preview, exif_parse, exif_read_file, exif_summary_lines, ExifInfo};
+use crate::media::exif::{exif_find_preview, exif_parse, exif_read_file, ExifInfo};
 use crate::media::image_utils::{file_may_be_animated, image_from_file, pixbuf_from_bytes, texture_new_for_pixbuf};
 use crate::media::webp_decoder::webp_is_webp;
 use crate::preview::preview_cache::{stamp_of, FileStamp, PreviewCache};
@@ -58,7 +58,7 @@ pub struct ImageDecoded {
     pub target_w: i32,
     pub target_h: i32,
     pub is_fitted: bool,
-    /// The photo's details (exif_summary_lines()), empty for none
+    /// The photo's details (ExifInfo::summary_lines()), empty for none
     pub details: Vec<String>,
     pub texture: Option<gdk::Texture>,
     pub animation: Option<Box<AnimationFrames>>,
@@ -287,6 +287,82 @@ fn jpeg_decode(path: &[u8], w: i32, h: i32, cancellable: &gio::Cancellable) -> O
     }
 }
 
+impl ImageDecoded {
+    /// Its size on the screen: fitted in the box, zoomed, capped
+    fn fit(&mut self, size: &ImageDecodeSize) {
+        let mut scale = 1.0f64;
+        if !size.render_raw {
+            let max_w = if size.box_w > 100 { size.box_w - 40 } else { 700 };
+            let max_h = if size.box_h > 140 { size.box_h - 120 } else { 500 };
+            if self.orig_w > max_w || self.orig_h > max_h {
+                scale = (max_w as f64 / self.orig_w as f64).min(max_h as f64 / self.orig_h as f64);
+                self.is_fitted = true;
+            }
+        }
+        scale *= size.zoom;
+        let pixels = self.orig_w as f64 * self.orig_h as f64 * scale * scale;
+        if pixels > MAX_DECODED_PIXELS {
+            scale *= (MAX_DECODED_PIXELS / pixels).sqrt();
+        }
+        self.target_w = 1.max((self.orig_w as f64 * scale + 0.5) as i32);
+        self.target_h = 1.max((self.orig_h as f64 * scale + 0.5) as i32);
+    }
+}
+
+/// Why an image file gives no picture
+enum DecodeError {
+    Cancelled,
+    /// What the loader says
+    Failed(String),
+}
+
+/// An image file about to be decoded
+struct ImageFile<'a> {
+    path: &'a [u8],
+    is_jpeg: bool,
+    w: i32,
+    h: i32,
+    /// Of its EXIF data (0: none)
+    orientation: i32,
+    stat: Option<Stat>,
+}
+
+impl ImageFile<'_> {
+    /// The picture, upright, at the size load or larger
+    fn decode(&self, load: (i32, i32), zoom: f64, cancellable: &gio::Cancellable) -> Result<Pixbuf, DecodeError> {
+        // Zoomed: the whole image (capped) is decoded once and kept, the
+        // next steps scale it; otherwise the size shown (the cache keeps it)
+        let (mut dec_w, mut dec_h) = load;
+        let mut keep = false;
+        let file_px = self.w as f64 * self.h as f64;
+        if zoom != 1.0 {
+            let s = if file_px > MAX_KEPT_PIXELS { (MAX_KEPT_PIXELS / file_px).sqrt() } else { 1.0 };
+            let whole_w = 1.max((self.w as f64 * s) as i32);
+            let whole_h = 1.max((self.h as f64 * s) as i32);
+            if whole_w >= load.0 && whole_h >= load.1 {
+                dec_w = whole_w;
+                dec_h = whole_h;
+            }
+            keep = dec_w as f64 * dec_h as f64 <= MAX_KEPT_PIXELS;
+        }
+        // Progressive JPEG: libjpeg at the size shown, else gdk-pixbuf
+        let pix = if self.is_jpeg { jpeg_decode(self.path, dec_w, dec_h, cancellable) } else { None };
+        if pix.is_none() && cancellable.is_cancelled() {
+            return Err(DecodeError::Cancelled);
+        }
+        let pix = match pix {
+            Some(pix) => pix,
+            None => Pixbuf::from_file_at_scale(path_from_bytes(self.path), dec_w, dec_h, true)
+                .map_err(|e| DecodeError::Failed(e.message().to_string()))?,
+        };
+        let pix = apply_orientation(pix, self.orientation);
+        if let Some(st) = self.stat.as_ref().filter(|_| keep) {
+            keep_decoded(self.path, st, &pix);
+        }
+        Ok(pix)
+    }
+}
+
 /// Decode path for size; None when cancelled. With stamp (the file's
 /// version), the image cached at the size shown is taken, or the image
 /// decoded is cached.
@@ -354,28 +430,14 @@ fn decode(
     // Photo details; orientations 5 to 8 swap width and height
     let orientation = exif.as_ref().map_or(0, |e| e.orientation);
     if let Some(exif) = &exif {
-        d.details = exif_summary_lines(exif).into_iter().map(text).collect();
+        d.details = exif.summary_lines().into_iter().map(text).collect();
     }
     let swap = (5..=8).contains(&orientation);
     d.orig_w = if swap { file_h } else { file_w };
     d.orig_h = if swap { file_w } else { file_h };
 
-    let mut scale = 1.0f64;
-    if !size.render_raw {
-        let max_w = if size.box_w > 100 { size.box_w - 40 } else { 700 };
-        let max_h = if size.box_h > 140 { size.box_h - 120 } else { 500 };
-        if d.orig_w > max_w || d.orig_h > max_h {
-            scale = (max_w as f64 / d.orig_w as f64).min(max_h as f64 / d.orig_h as f64);
-            d.is_fitted = true;
-        }
-    }
-    scale *= size.zoom;
-    let pixels = d.orig_w as f64 * d.orig_h as f64 * scale * scale;
-    if pixels > MAX_DECODED_PIXELS {
-        scale *= (MAX_DECODED_PIXELS / pixels).sqrt();
-    }
-    d.target_w = 1.max((d.orig_w as f64 * scale + 0.5) as i32);
-    d.target_h = 1.max((d.orig_h as f64 * scale + 0.5) as i32);
+    d.fit(size);
+
     let load_w = if swap { d.target_h } else { d.target_w };
     let load_h = if swap { d.target_w } else { d.target_h };
 
@@ -408,46 +470,17 @@ fn decode(
         upright = true; // a zoom step on the image decoded before
         Some(kept)
     } else {
-        // Zoomed: the whole image (capped) is decoded once and kept, the
-        // next steps scale it; otherwise the size shown (the cache keeps it)
-        let (mut dec_w, mut dec_h) = (load_w, load_h);
-        let mut keep = false;
-        let file_px = file_w as f64 * file_h as f64;
-        if size.zoom != 1.0 {
-            let s = if file_px > MAX_KEPT_PIXELS { (MAX_KEPT_PIXELS / file_px).sqrt() } else { 1.0 };
-            let whole_w = 1.max((file_w as f64 * s) as i32);
-            let whole_h = 1.max((file_h as f64 * s) as i32);
-            if whole_w >= load_w && whole_h >= load_h {
-                dec_w = whole_w;
-                dec_h = whole_h;
+        let file = ImageFile { path, is_jpeg, w: file_w, h: file_h, orientation, stat: st };
+        let pix = match file.decode((load_w, load_h), size.zoom, cancellable) {
+            Ok(pix) => pix,
+            Err(DecodeError::Cancelled) => return None,
+            Err(DecodeError::Failed(why)) => {
+                let args = [Arg::S(name), Arg::S(why.as_bytes())];
+                d.error_msg = Some(text(printf(&tr("[ Error loading image: %1$s (%2$s) ]"), &args)));
+                return Some(d);
             }
-            keep = st.is_some() && dec_w as f64 * dec_h as f64 <= MAX_KEPT_PIXELS;
-        }
-        // Progressive JPEG: libjpeg at the size shown, else gdk-pixbuf
-        let mut pix = if is_jpeg { jpeg_decode(path, dec_w, dec_h, cancellable) } else { None };
-        if pix.is_none() && cancellable.is_cancelled() {
-            return None;
-        }
-        let mut err: Option<glib::Error> = None;
-        if pix.is_none() {
-            match Pixbuf::from_file_at_scale(path_from_bytes(path), dec_w, dec_h, true) {
-                Ok(p) => pix = Some(p),
-                Err(e) => err = Some(e),
-            }
-        }
-        let Some(mut pix) = pix else {
-            let unknown = tr("unknown error");
-            let why = err.as_ref().map_or(unknown.as_bytes(), |e| e.message().as_bytes());
-            d.error_msg = Some(text(printf(&tr("[ Error loading image: %1$s (%2$s) ]"), &[Arg::S(name), Arg::S(why)])));
-            return Some(d);
         };
-        pix = apply_orientation(pix, orientation);
         upright = true;
-        if keep {
-            if let Some(s) = st {
-                keep_decoded(path, &s, &pix);
-            }
-        }
         if pix.width() != d.target_w || pix.height() != d.target_h {
             pix.scale_simple(d.target_w, d.target_h, InterpType::Bilinear)
         } else {
@@ -523,15 +556,17 @@ fn with<R>(f: impl FnOnce(&mut Requests) -> R) -> R {
     REQUESTS.with(|r| f(&mut r.borrow_mut()))
 }
 
-/// Whether someone still waits for the job (a live waiter, or the prefetch)
-fn job_wanted(job: &Job) -> bool {
-    job.prefetch.get() || job.waiters.borrow().iter().any(|w| !w.dead.get())
-}
+impl Job {
+    /// Whether someone still waits for the job (a live waiter, or the prefetch)
+    fn is_wanted(&self) -> bool {
+        self.prefetch.get() || self.waiters.borrow().iter().any(|w| !w.dead.get())
+    }
 
-/// Nobody wants the decoding any more: stop it
-fn job_check(job: &Job) {
-    if !job_wanted(job) {
-        job.cancellable.cancel();
+    /// Nobody wants the decoding any more: stop it
+    fn check(&self) {
+        if !self.is_wanted() {
+            self.cancellable.cancel();
+        }
     }
 }
 
@@ -574,51 +609,53 @@ fn decode_job(
     d
 }
 
-fn on_decoded(job: Rc<Job>, mut d: Option<ImageDecoded>) {
-    with(|r| {
-        if r.jobs.get(&job.key).is_some_and(|j| Rc::ptr_eq(j, &job)) {
-            r.jobs.remove(&job.key);
-        }
-    });
-    let waiters = std::mem::take(&mut *job.waiters.borrow_mut());
-    // The first request takes the result (and the animation), the others a copy
-    let n = waiters.len();
-    for (i, w) in waiters.iter().enumerate() {
-        let Some(decoded) = d.as_ref() else { break };
-        if !w.dead.get() && !w.cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
-            let mine = if i + 1 < n { decoded.copy() } else { d.take().unwrap_or_default() };
-            let ready = w.ready.borrow_mut().take();
-            if let Some(ready) = ready {
-                ready(mine);
+impl Job {
+    fn on_decoded(self: Rc<Self>, mut d: Option<ImageDecoded>) {
+        with(|r| {
+            if r.jobs.get(&self.key).is_some_and(|j| Rc::ptr_eq(j, &self)) {
+                r.jobs.remove(&self.key);
+            }
+        });
+        let waiters = std::mem::take(&mut *self.waiters.borrow_mut());
+        // The first request takes the result (and the animation), the others a copy
+        let n = waiters.len();
+        for (i, w) in waiters.iter().enumerate() {
+            let Some(decoded) = d.as_ref() else { break };
+            if !w.dead.get() && !w.cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+                let mine = if i + 1 < n { decoded.copy() } else { d.take().unwrap_or_default() };
+                let ready = w.ready.borrow_mut().take();
+                if let Some(ready) = ready {
+                    ready(mine);
+                }
             }
         }
+        drop(waiters);
+        drop(d);
+        with(|r| r.running -= 1);
+        pump();
     }
-    drop(waiters);
-    drop(d);
-    with(|r| r.running -= 1);
-    pump();
-}
 
-fn job_start(job: Rc<Job>) {
-    with(|r| r.running += 1);
-    let (key, path, name, size) = (job.key.clone(), job.path.clone(), job.name.clone(), job.size);
-    let (prefetch, cancellable) = (job.prefetch.get(), job.cancellable.clone());
-    let work = gio::spawn_blocking(move || decode_job(&key, &path, &name, &size, prefetch, &cancellable));
-    glib::MainContext::default().spawn_local(async move {
-        let d = work.await.ok().flatten();
-        on_decoded(job, d);
-    });
-}
+    fn start(self: Rc<Self>) {
+        with(|r| r.running += 1);
+        let (key, path, name, size) = (self.key.clone(), self.path.clone(), self.name.clone(), self.size);
+        let (prefetch, cancellable) = (self.prefetch.get(), self.cancellable.clone());
+        let work = gio::spawn_blocking(move || decode_job(&key, &path, &name, &size, prefetch, &cancellable));
+        glib::MainContext::default().spawn_local(async move {
+            let d = work.await.ok().flatten();
+            self.on_decoded(d);
+        });
+    }
 
-/// A waiting job nobody wants: dropped without decoding
-fn job_drop(job: Rc<Job>) {
-    with(|r| {
-        if r.jobs.get(&job.key).is_some_and(|j| Rc::ptr_eq(j, &job)) {
-            r.jobs.remove(&job.key);
-        }
-    });
-    let waiters = std::mem::take(&mut *job.waiters.borrow_mut());
-    drop(waiters);
+    /// A waiting job nobody wants: dropped without decoding
+    fn drop_job(self: Rc<Self>) {
+        with(|r| {
+            if r.jobs.get(&self.key).is_some_and(|j| Rc::ptr_eq(j, &self)) {
+                r.jobs.remove(&self.key);
+            }
+        });
+        let waiters = std::mem::take(&mut *self.waiters.borrow_mut());
+        drop(waiters);
+    }
 }
 
 /// Start waiting jobs while there is room: requested images first, then
@@ -627,7 +664,7 @@ fn pump() {
     let dropped: Vec<Rc<Job>> = with(|r| {
         let mut drop = Vec::new();
         r.queue.retain(|j| {
-            let wanted = job_wanted(j);
+            let wanted = j.is_wanted();
             if !wanted {
                 drop.push(j.clone());
             }
@@ -636,7 +673,7 @@ fn pump() {
         drop
     });
     for job in dropped {
-        job_drop(job);
+        job.drop_job();
     }
     loop {
         let job = with(|r| {
@@ -647,7 +684,7 @@ fn pump() {
             r.queue.remove(pick)
         });
         match job {
-            Some(job) => job_start(job),
+            Some(job) => job.start(),
             None => break,
         }
     }
@@ -704,7 +741,7 @@ pub fn image_decode_async(
                 w.dead.set(true);
             }
             if let Some(job) = weak_job.upgrade() {
-                job_check(&job);
+                job.check();
             }
         });
         w.cancelled_id.set(id);
@@ -721,7 +758,7 @@ pub fn image_decode_prefetch(paths: &[&[u8]], size: &ImageDecodeSize) {
         let keep = wanted.iter().any(|w| Rc::ptr_eq(w, &job));
         if job.prefetch.get() && !keep {
             job.prefetch.set(false);
-            job_check(&job);
+            job.check();
         } else if keep {
             job.prefetch.set(true);
         }

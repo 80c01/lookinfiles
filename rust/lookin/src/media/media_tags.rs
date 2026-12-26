@@ -774,7 +774,8 @@ pub fn media_tags_read_file(path: &[u8]) -> Option<MediaTags> {
     Some(t)
 }
 
-fn format_duration(seconds: f64) -> String {
+/// "3:45", "1:02:03"
+pub fn media_tags_format_duration(seconds: f64) -> String {
     let s = glib::c_i64_of(seconds + 0.5);
     if s >= 3600 {
         format!("{}:{:02}:{:02}", s / 3600, ((s / 60) % 60) as i32, (s % 60) as i32)
@@ -783,60 +784,57 @@ fn format_duration(seconds: f64) -> String {
     }
 }
 
-/// "3:45", "1:02:03"
-pub fn media_tags_format_duration(seconds: f64) -> String {
-    format_duration(seconds)
-}
-
-/// Codec, size, bit rate, sample rate, bits, channels and duration: "FLAC ·
-/// 44.1 kHz · 16-bit · stereo · 3:45"
-pub fn media_tags_technical_line(t: &MediaTags) -> Vec<u8> {
-    let codec = t.codec.as_deref();
-    let mut s = codec.unwrap_or_default().to_vec();
-    let sep = |s: &mut Vec<u8>| {
-        if !s.is_empty() {
-            s.extend_from_slice(" · ".as_bytes());
+impl MediaTags {
+    /// Codec, size, bit rate, sample rate, bits, channels and duration: "FLAC ·
+    /// 44.1 kHz · 16-bit · stereo · 3:45"
+    pub fn technical_line(&self) -> Vec<u8> {
+        let codec = self.codec.as_deref();
+        let mut s = codec.unwrap_or_default().to_vec();
+        let sep = |s: &mut Vec<u8>| {
+            if !s.is_empty() {
+                s.extend_from_slice(" · ".as_bytes());
+            }
+        };
+        if self.width > 0 {
+            sep(&mut s);
+            s.extend_from_slice(format!("{} × {}", self.width, self.height).as_bytes());
         }
-    };
-    if t.width > 0 {
-        sep(&mut s);
-        s.extend_from_slice(format!("{} × {}", t.width, t.height).as_bytes());
-    }
-    if t.bitrate > 0 {
-        sep(&mut s);
-        s.extend_from_slice(format!("{} kbit/s", t.bitrate).as_bytes());
-    }
-    if t.sample_rate > 0 {
-        sep(&mut s);
-        if t.sample_rate % 1000 == 0 {
-            s.extend_from_slice(format!("{} kHz", t.sample_rate / 1000).as_bytes());
-        } else {
-            // %.1f as printf writes it (the locale's decimal separator)
-            let text = glib::printf("%.1f kHz", &[glib::Arg::F(t.sample_rate as f64 / 1000.0)]);
-            s.extend_from_slice(&text);
+        if self.bitrate > 0 {
+            sep(&mut s);
+            s.extend_from_slice(format!("{} kbit/s", self.bitrate).as_bytes());
         }
-    }
-    let lossless = codec.is_some_and(|c| c == b"FLAC" || c.starts_with(b"PCM") || c == b"ALAC");
-    if t.bits_per_sample > 0 && lossless {
-        sep(&mut s);
-        s.extend_from_slice(format!("{}-bit", t.bits_per_sample).as_bytes());
-    }
-    if t.channels > 0 {
-        sep(&mut s);
-        s.extend_from_slice(match t.channels {
-            1 => b"mono".as_slice(),
-            2 => b"stereo",
-            _ => b"",
-        });
-        if t.channels > 2 {
-            s.extend_from_slice(format!("{} channels", t.channels).as_bytes());
+        if self.sample_rate > 0 {
+            sep(&mut s);
+            if self.sample_rate % 1000 == 0 {
+                s.extend_from_slice(format!("{} kHz", self.sample_rate / 1000).as_bytes());
+            } else {
+                // %.1f as printf writes it (the locale's decimal separator)
+                let text = glib::printf("%.1f kHz", &[glib::Arg::F(self.sample_rate as f64 / 1000.0)]);
+                s.extend_from_slice(&text);
+            }
         }
+        let lossless = codec.is_some_and(|c| c == b"FLAC" || c.starts_with(b"PCM") || c == b"ALAC");
+        if self.bits_per_sample > 0 && lossless {
+            sep(&mut s);
+            s.extend_from_slice(format!("{}-bit", self.bits_per_sample).as_bytes());
+        }
+        if self.channels > 0 {
+            sep(&mut s);
+            s.extend_from_slice(match self.channels {
+                1 => b"mono".as_slice(),
+                2 => b"stereo",
+                _ => b"",
+            });
+            if self.channels > 2 {
+                s.extend_from_slice(format!("{} channels", self.channels).as_bytes());
+            }
+        }
+        if self.duration > 0.0 {
+            sep(&mut s);
+            s.extend_from_slice(media_tags_format_duration(self.duration).as_bytes());
+        }
+        s
     }
-    if t.duration > 0.0 {
-        sep(&mut s);
-        s.extend_from_slice(format_duration(t.duration).as_bytes());
-    }
-    s
 }
 
 #[cfg(test)]
@@ -845,9 +843,9 @@ mod tests {
 
     #[test]
     fn durations() {
-        assert_eq!(format_duration(225.0), "3:45");
-        assert_eq!(format_duration(3723.0), "1:02:03");
-        assert_eq!(format_duration(-5.0), "0:-4");
+        assert_eq!(media_tags_format_duration(225.0), "3:45");
+        assert_eq!(media_tags_format_duration(3723.0), "1:02:03");
+        assert_eq!(media_tags_format_duration(-5.0), "0:-4");
     }
 
     #[test]

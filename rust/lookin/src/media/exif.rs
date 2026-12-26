@@ -164,64 +164,66 @@ fn set(field: &mut Option<String>, value: Option<String>) {
     *field = value;
 }
 
-fn read_ifd(info: &mut ExifInfo, t: &Tiff, off: usize, kind: Ifd, depth: u32) {
-    if depth > 3 || off < 8 || off + 2 > t.len() {
-        return;
-    }
-    let n = t.rd16(off) as usize;
-    let (mut lat_ref, mut lon_ref) = (b'N', b'E');
-    let (mut lat_entry, mut lon_entry, mut alt_entry) = (0, 0, 0);
-    let mut alt_ref = 0u32;
-    for i in 0..n.min(512) {
-        let e = off + 2 + i * 12;
-        if e + 12 > t.len() {
-            break;
+impl ExifInfo {
+    fn read_ifd(&mut self, t: &Tiff, off: usize, kind: Ifd, depth: u32) {
+        if depth > 3 || off < 8 || off + 2 > t.len() {
+            return;
         }
-        let tag = t.rd16(e);
-        if kind == Ifd::Gps {
+        let n = t.rd16(off) as usize;
+        let (mut lat_ref, mut lon_ref) = (b'N', b'E');
+        let (mut lat_entry, mut lon_entry, mut alt_entry) = (0, 0, 0);
+        let mut alt_ref = 0u32;
+        for i in 0..n.min(512) {
+            let e = off + 2 + i * 12;
+            if e + 12 > t.len() {
+                break;
+            }
+            let tag = t.rd16(e);
+            if kind == Ifd::Gps {
+                match tag {
+                    1 => lat_ref = t.ascii_value(e).map_or(b'N', |r| r.as_bytes()[0]),
+                    2 => lat_entry = e,
+                    3 => lon_ref = t.ascii_value(e).map_or(b'E', |r| r.as_bytes()[0]),
+                    4 => lon_entry = e,
+                    5 => alt_ref = c_u32_of(t.number_value(e, 0)),
+                    6 => alt_entry = e,
+                    _ => {}
+                }
+                continue;
+            }
             match tag {
-                1 => lat_ref = t.ascii_value(e).map_or(b'N', |r| r.as_bytes()[0]),
-                2 => lat_entry = e,
-                3 => lon_ref = t.ascii_value(e).map_or(b'E', |r| r.as_bytes()[0]),
-                4 => lon_entry = e,
-                5 => alt_ref = c_u32_of(t.number_value(e, 0)),
-                6 => alt_entry = e,
+                TAG_MAKE => set(&mut self.make, t.ascii_value(e)),
+                TAG_MODEL => set(&mut self.model, t.ascii_value(e)),
+                TAG_SOFTWARE => set(&mut self.software, t.ascii_value(e)),
+                TAG_ARTIST => set(&mut self.artist, t.ascii_value(e)),
+                TAG_COPYRIGHT => set(&mut self.copyright, t.ascii_value(e)),
+                TAG_ORIENTATION => self.orientation = c_int_of(t.number_value(e, 0)),
+                TAG_DATETIME => {
+                    if self.date_taken.is_none() {
+                        set(&mut self.date_taken, t.ascii_value(e));
+                    }
+                }
+                TAG_DATE_ORIGINAL => set(&mut self.date_taken, t.ascii_value(e)),
+                TAG_EXPOSURE => self.exposure_time = t.number_value(e, 0),
+                TAG_FNUMBER => self.f_number = t.number_value(e, 0),
+                TAG_ISO => self.iso = c_int_of(t.number_value(e, 0)),
+                TAG_FLASH => self.flash = c_int_of(t.number_value(e, 0)),
+                TAG_FOCAL => self.focal_length = t.number_value(e, 0),
+                TAG_FOCAL_35 => self.focal_length_35mm = c_int_of(t.number_value(e, 0)),
+                TAG_LENS => set(&mut self.lens, t.ascii_value(e)),
+                TAG_EXIF_IFD => self.read_ifd(t, t.rd32(e + 8) as usize, Ifd::Exif, depth + 1),
+                TAG_GPS_IFD => self.read_ifd(t, t.rd32(e + 8) as usize, Ifd::Gps, depth + 1),
                 _ => {}
             }
-            continue;
         }
-        match tag {
-            TAG_MAKE => set(&mut info.make, t.ascii_value(e)),
-            TAG_MODEL => set(&mut info.model, t.ascii_value(e)),
-            TAG_SOFTWARE => set(&mut info.software, t.ascii_value(e)),
-            TAG_ARTIST => set(&mut info.artist, t.ascii_value(e)),
-            TAG_COPYRIGHT => set(&mut info.copyright, t.ascii_value(e)),
-            TAG_ORIENTATION => info.orientation = c_int_of(t.number_value(e, 0)),
-            TAG_DATETIME => {
-                if info.date_taken.is_none() {
-                    set(&mut info.date_taken, t.ascii_value(e));
-                }
+        if kind == Ifd::Gps && lat_entry != 0 && lon_entry != 0 {
+            self.has_gps = true;
+            self.latitude = t.gps_degrees(lat_entry) * if lat_ref == b'S' { -1.0 } else { 1.0 };
+            self.longitude = t.gps_degrees(lon_entry) * if lon_ref == b'W' { -1.0 } else { 1.0 };
+            if alt_entry != 0 {
+                self.has_altitude = true;
+                self.altitude = t.number_value(alt_entry, 0) * if alt_ref == 1 { -1.0 } else { 1.0 };
             }
-            TAG_DATE_ORIGINAL => set(&mut info.date_taken, t.ascii_value(e)),
-            TAG_EXPOSURE => info.exposure_time = t.number_value(e, 0),
-            TAG_FNUMBER => info.f_number = t.number_value(e, 0),
-            TAG_ISO => info.iso = c_int_of(t.number_value(e, 0)),
-            TAG_FLASH => info.flash = c_int_of(t.number_value(e, 0)),
-            TAG_FOCAL => info.focal_length = t.number_value(e, 0),
-            TAG_FOCAL_35 => info.focal_length_35mm = c_int_of(t.number_value(e, 0)),
-            TAG_LENS => set(&mut info.lens, t.ascii_value(e)),
-            TAG_EXIF_IFD => read_ifd(info, t, t.rd32(e + 8) as usize, Ifd::Exif, depth + 1),
-            TAG_GPS_IFD => read_ifd(info, t, t.rd32(e + 8) as usize, Ifd::Gps, depth + 1),
-            _ => {}
-        }
-    }
-    if kind == Ifd::Gps && lat_entry != 0 && lon_entry != 0 {
-        info.has_gps = true;
-        info.latitude = t.gps_degrees(lat_entry) * if lat_ref == b'S' { -1.0 } else { 1.0 };
-        info.longitude = t.gps_degrees(lon_entry) * if lon_ref == b'W' { -1.0 } else { 1.0 };
-        if alt_entry != 0 {
-            info.has_altitude = true;
-            info.altitude = t.number_value(alt_entry, 0) * if alt_ref == 1 { -1.0 } else { 1.0 };
         }
     }
 }
@@ -238,7 +240,7 @@ pub fn exif_parse_tiff(data: &[u8]) -> Option<ExifInfo> {
     };
     let t = Tiff { data, big_endian };
     let mut info = ExifInfo { flash: -1, ..ExifInfo::default() };
-    read_ifd(&mut info, &t, t.rd32(4) as usize, Ifd::Main, 0);
+    info.read_ifd(&t, t.rd32(4) as usize, Ifd::Main, 0);
     Some(info)
 }
 
@@ -304,7 +306,8 @@ fn parse_webp(data: &[u8]) -> Option<ExifInfo> {
     None
 }
 
-fn parse(data: &[u8]) -> Option<ExifInfo> {
+/// The details of a JPEG, PNG, WebP or TIFF file's data
+pub fn exif_parse(data: &[u8]) -> Option<ExifInfo> {
     if data.len() >= 4 && data[0] == 0xFF && data[1] == 0xD8 {
         return parse_jpeg(data);
     }
@@ -315,11 +318,6 @@ fn parse(data: &[u8]) -> Option<ExifInfo> {
         return parse_webp(data);
     }
     exif_parse_tiff(data)
-}
-
-/// The details of a JPEG, PNG, WebP or TIFF file's data
-pub fn exif_parse(data: &[u8]) -> Option<ExifInfo> {
-    parse(data)
 }
 
 /// The details of the photo at path (its first 256 KB)
@@ -337,50 +335,52 @@ pub fn exif_read_file(path: &[u8]) -> Option<ExifInfo> {
             Err(_) => break,
         }
     }
-    parse(&data)
+    exif_parse(&data)
 }
 
-/// JPEG previews of an IFD and of the IFDs it points to (SubIFDs, next IFD)
-fn find_previews(t: &Tiff, mut off: usize, depth: u32, best: &mut (usize, usize)) {
-    let mut chain = 0;
-    while off >= 8 && off + 2 <= t.len() && depth < 4 && chain < 8 {
-        let n = t.rd16(off) as usize;
-        let (mut jpeg_off, mut jpeg_len, mut strip_off, mut strip_len) = (0usize, 0usize, 0usize, 0usize);
-        let mut compression = 0u32;
-        for i in 0..n.min(512) {
-            let e = off + 2 + i * 12;
-            if e + 12 > t.len() {
-                break;
-            }
-            match t.rd16(e) {
-                0x0201 => jpeg_off = c_usize_of(t.number_value(e, 0)),
-                0x0202 => jpeg_len = c_usize_of(t.number_value(e, 0)),
-                0x0103 => compression = c_u32_of(t.number_value(e, 0)),
-                0x0111 => strip_off = c_usize_of(t.number_value(e, 0)),
-                0x0117 => strip_len = c_usize_of(t.number_value(e, 0)),
-                0x014A => {
-                    if let Some((_, _, count)) = t.value_offset(e) {
-                        for k in 0..count.min(8) {
-                            find_previews(t, c_usize_of(t.number_value(e, k)), depth + 1, best);
+impl Tiff<'_> {
+    /// JPEG previews of an IFD and of the IFDs it points to (SubIFDs, next IFD)
+    fn find_previews(&self, mut off: usize, depth: u32, best: &mut (usize, usize)) {
+        let mut chain = 0;
+        while off >= 8 && off + 2 <= self.len() && depth < 4 && chain < 8 {
+            let n = self.rd16(off) as usize;
+            let (mut jpeg_off, mut jpeg_len, mut strip_off, mut strip_len) = (0usize, 0usize, 0usize, 0usize);
+            let mut compression = 0u32;
+            for i in 0..n.min(512) {
+                let e = off + 2 + i * 12;
+                if e + 12 > self.len() {
+                    break;
+                }
+                match self.rd16(e) {
+                    0x0201 => jpeg_off = c_usize_of(self.number_value(e, 0)),
+                    0x0202 => jpeg_len = c_usize_of(self.number_value(e, 0)),
+                    0x0103 => compression = c_u32_of(self.number_value(e, 0)),
+                    0x0111 => strip_off = c_usize_of(self.number_value(e, 0)),
+                    0x0117 => strip_len = c_usize_of(self.number_value(e, 0)),
+                    0x014A => {
+                        if let Some((_, _, count)) = self.value_offset(e) {
+                            for k in 0..count.min(8) {
+                                self.find_previews(c_usize_of(self.number_value(e, k)), depth + 1, best);
+                            }
                         }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
+            if (compression == 6 || compression == 7) && strip_len > 0 && jpeg_len == 0 {
+                jpeg_off = strip_off;
+                jpeg_len = strip_len;
+            }
+            // A sum that wraps is out of bounds: no preview
+            let inside = jpeg_off.checked_add(jpeg_len).is_some_and(|e| e <= self.len())
+                && jpeg_off.checked_add(2).is_some_and(|e| e <= self.len());
+            if jpeg_len > best.1 && inside && self.data[jpeg_off] == 0xFF && self.data[jpeg_off + 1] == 0xD8 {
+                *best = (jpeg_off, jpeg_len);
+            }
+            let next_pos = off + 2 + n * 12;
+            off = if next_pos + 4 <= self.len() { self.rd32(next_pos) as usize } else { 0 };
+            chain += 1;
         }
-        if (compression == 6 || compression == 7) && strip_len > 0 && jpeg_len == 0 {
-            jpeg_off = strip_off;
-            jpeg_len = strip_len;
-        }
-        // A sum that wraps is out of bounds: no preview
-        let inside = jpeg_off.checked_add(jpeg_len).is_some_and(|e| e <= t.len())
-            && jpeg_off.checked_add(2).is_some_and(|e| e <= t.len());
-        if jpeg_len > best.1 && inside && t.data[jpeg_off] == 0xFF && t.data[jpeg_off + 1] == 0xD8 {
-            *best = (jpeg_off, jpeg_len);
-        }
-        let next_pos = off + 2 + n * 12;
-        off = if next_pos + 4 <= t.len() { t.rd32(next_pos) as usize } else { 0 };
-        chain += 1;
     }
 }
 
@@ -406,7 +406,7 @@ pub fn exif_find_preview(data: &[u8]) -> Option<(usize, usize)> {
     };
     let t = Tiff { data, big_endian };
     let mut best = (0, 0);
-    find_previews(&t, t.rd32(4) as usize, 0, &mut best);
+    t.find_previews(t.rd32(4) as usize, 0, &mut best);
     (best.1 != 0).then_some(best)
 }
 
@@ -529,104 +529,106 @@ fn sep(s: &mut Vec<u8>) {
     }
 }
 
-/// The lines shown under a photo: camera, exposure, date, place, others
-pub fn exif_summary_lines(info: &ExifInfo) -> Vec<Vec<u8>> {
-    fn s(p: &Option<String>) -> Option<&[u8]> {
-        p.as_deref().map(str::as_bytes)
-    }
-    let mut lines: Vec<Vec<u8>> = Vec::new();
+impl ExifInfo {
+    /// The lines shown under a photo: camera, exposure, date, place, others
+    pub fn summary_lines(&self) -> Vec<Vec<u8>> {
+        fn s(p: &Option<String>) -> Option<&[u8]> {
+            p.as_deref().map(str::as_bytes)
+        }
+        let mut lines: Vec<Vec<u8>> = Vec::new();
 
-    // Camera: the model usually repeats the make ("Canon" + "Canon EOS R5")
-    let mut camera = Vec::new();
-    if let Some(model) = s(&info.model) {
-        if let Some(make) = s(&info.make) {
-            if !(model.len() >= make.len() && model[..make.len()].eq_ignore_ascii_case(make)) {
-                camera.extend_from_slice(make);
-                camera.push(b' ');
+        // Camera: the model usually repeats the make ("Canon" + "Canon EOS R5")
+        let mut camera = Vec::new();
+        if let Some(model) = s(&self.model) {
+            if let Some(make) = s(&self.make) {
+                if !(model.len() >= make.len() && model[..make.len()].eq_ignore_ascii_case(make)) {
+                    camera.extend_from_slice(make);
+                    camera.push(b' ');
+                }
+            }
+            camera.extend_from_slice(model);
+        } else if let Some(make) = s(&self.make) {
+            camera.extend_from_slice(make);
+        }
+        if let Some(lens) = s(&self.lens) {
+            sep(&mut camera);
+            camera.extend_from_slice(lens);
+        }
+        if !camera.is_empty() {
+            lines.push(camera);
+        }
+
+        let mut exposure = Vec::new();
+        if self.exposure_time > 0.0 {
+            exposure = format_exposure(self.exposure_time);
+        }
+        if self.f_number > 0.0 {
+            sep(&mut exposure);
+            exposure.extend(printf_f("f/%g", (self.f_number * 10.0).round() / 10.0));
+        }
+        if self.iso > 0 {
+            sep(&mut exposure);
+            exposure.extend_from_slice(format!("ISO {}", self.iso).as_bytes());
+        }
+        if self.focal_length > 0.0 {
+            sep(&mut exposure);
+            exposure.extend(printf_f("%g mm", (self.focal_length * 10.0).round() / 10.0));
+            if self.focal_length_35mm > 0 && (self.focal_length_35mm as f64 - self.focal_length).abs() > 0.5 {
+                exposure.extend_from_slice(format!(" ({} mm equiv.)", self.focal_length_35mm).as_bytes());
             }
         }
-        camera.extend_from_slice(model);
-    } else if let Some(make) = s(&info.make) {
-        camera.extend_from_slice(make);
-    }
-    if let Some(lens) = s(&info.lens) {
-        sep(&mut camera);
-        camera.extend_from_slice(lens);
-    }
-    if !camera.is_empty() {
-        lines.push(camera);
-    }
+        if self.flash > 0 && (self.flash & 1) != 0 {
+            sep(&mut exposure);
+            exposure.extend_from_slice(tr("flash").as_bytes());
+        }
+        if !exposure.is_empty() {
+            lines.push(exposure);
+        }
 
-    let mut exposure = Vec::new();
-    if info.exposure_time > 0.0 {
-        exposure = format_exposure(info.exposure_time);
-    }
-    if info.f_number > 0.0 {
-        sep(&mut exposure);
-        exposure.extend(printf_f("f/%g", (info.f_number * 10.0).round() / 10.0));
-    }
-    if info.iso > 0 {
-        sep(&mut exposure);
-        exposure.extend_from_slice(format!("ISO {}", info.iso).as_bytes());
-    }
-    if info.focal_length > 0.0 {
-        sep(&mut exposure);
-        exposure.extend(printf_f("%g mm", (info.focal_length * 10.0).round() / 10.0));
-        if info.focal_length_35mm > 0 && (info.focal_length_35mm as f64 - info.focal_length).abs() > 0.5 {
-            exposure.extend_from_slice(format!(" ({} mm equiv.)", info.focal_length_35mm).as_bytes());
+        if let Some(date) = s(&self.date_taken) {
+            if let Some(numbers) = scan_date(date) {
+                let format = tr("Taken %1$04d-%2$02d-%3$02d %4$02d:%5$02d");
+                lines.push(printf_ints(format.as_bytes(), &numbers));
+            } else {
+                lines.push(glib::printf_s(&tr("Taken %s"), s(&self.date_taken).unwrap_or_default()));
+            }
         }
-    }
-    if info.flash > 0 && (info.flash & 1) != 0 {
-        sep(&mut exposure);
-        exposure.extend_from_slice(tr("flash").as_bytes());
-    }
-    if !exposure.is_empty() {
-        lines.push(exposure);
-    }
+        if self.has_gps {
+            let lat = (self.latitude.abs(), if self.latitude < 0.0 { b'S' } else { b'N' });
+            let lon = (self.longitude.abs(), if self.longitude < 0.0 { b'W' } else { b'E' });
+            // "%.5f° %c, %.5f° %"
+            let mut place = printf_f("%.5f° ", lat.0);
+            place.push(lat.1);
+            place.extend_from_slice(b", ");
+            place.extend(printf_f("%.5f° ", lon.0));
+            place.push(lon.1);
+            if self.has_altitude {
+                sep(&mut place);
+                place.extend(printf_f("%.0f m", self.altitude));
+            }
+            lines.push(place);
+        }
 
-    if let Some(date) = s(&info.date_taken) {
-        if let Some(numbers) = scan_date(date) {
-            let format = tr("Taken %1$04d-%2$02d-%3$02d %4$02d:%5$02d");
-            lines.push(printf_ints(format.as_bytes(), &numbers));
-        } else {
-            lines.push(glib::printf_s(&tr("Taken %s"), s(&info.date_taken).unwrap_or_default()));
+        let mut other = Vec::new();
+        if let Some(software) = s(&self.software) {
+            other = glib::printf_s(&tr("Edited with %s"), software);
         }
-    }
-    if info.has_gps {
-        let lat = (info.latitude.abs(), if info.latitude < 0.0 { b'S' } else { b'N' });
-        let lon = (info.longitude.abs(), if info.longitude < 0.0 { b'W' } else { b'E' });
-        // "%.5f° %c, %.5f° %"
-        let mut place = printf_f("%.5f° ", lat.0);
-        place.push(lat.1);
-        place.extend_from_slice(b", ");
-        place.extend(printf_f("%.5f° ", lon.0));
-        place.push(lon.1);
-        if info.has_altitude {
-            sep(&mut place);
-            place.extend(printf_f("%.0f m", info.altitude));
+        if let Some(artist) = s(&self.artist) {
+            sep(&mut other);
+            other.extend(glib::printf_s(&tr("By %s"), artist));
         }
-        lines.push(place);
-    }
-
-    let mut other = Vec::new();
-    if let Some(software) = s(&info.software) {
-        other = glib::printf_s(&tr("Edited with %s"), software);
-    }
-    if let Some(artist) = s(&info.artist) {
-        sep(&mut other);
-        other.extend(glib::printf_s(&tr("By %s"), artist));
-    }
-    if let Some(copyright) = s(&info.copyright) {
-        sep(&mut other);
-        if !copyright.starts_with("©".as_bytes()) {
-            other.extend_from_slice("© ".as_bytes());
+        if let Some(copyright) = s(&self.copyright) {
+            sep(&mut other);
+            if !copyright.starts_with("©".as_bytes()) {
+                other.extend_from_slice("© ".as_bytes());
+            }
+            other.extend_from_slice(copyright);
         }
-        other.extend_from_slice(copyright);
+        if !other.is_empty() {
+            lines.push(other);
+        }
+        lines
     }
-    if !other.is_empty() {
-        lines.push(other);
-    }
-    lines
 }
 
 #[cfg(test)]

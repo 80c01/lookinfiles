@@ -1,7 +1,7 @@
 //! exif: EXIF in JPEG / TIFF, summary lines.
 
 use crate::support::Suite;
-use lookin::media::exif::{exif_find_preview, exif_parse, exif_read_file, exif_summary_lines, ExifInfo};
+use lookin::media::exif::{exif_find_preview, exif_parse, exif_read_file, ExifInfo};
 
 pub const SUITE: Suite = Suite {
     name: "exif",
@@ -11,7 +11,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn lines(info: &ExifInfo) -> Vec<String> {
-    exif_summary_lines(info).into_iter().map(|l| String::from_utf8(l).unwrap()).collect()
+    info.summary_lines().into_iter().map(|l| String::from_utf8(l).unwrap()).collect()
 }
 
 fn parse(data: &[u8]) -> Option<ExifInfo> {

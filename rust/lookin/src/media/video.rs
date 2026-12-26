@@ -11,7 +11,7 @@ use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::audio::{cancel_preview, header_dump, new_preview_cancellable, preview_stack, raw_header, raw_show};
 use crate::media::media_player::media_player_new;
-use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, MediaTags};
+use crate::media::media_tags::{media_tags_read_file, MediaTags};
 use crate::media::track_menu::track_menu_new;
 use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use gtk4::gdk;
@@ -306,7 +306,7 @@ fn on_video_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellab
     if let Some(title) = &tags.title {
         v.title.set_text(&String::from_utf8_lossy(title));
     }
-    v.details.replace(Some(media_tags_technical_line(&tags)));
+    v.details.replace(Some(tags.technical_line()));
     v.update_metadata_label(v.stream().as_ref());
 }
 

@@ -152,81 +152,83 @@ fn ensure_image_tags(buffer: &gtk4::TextBuffer) {
     }
 }
 
-fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
-    let app = rq.app;
-    if !is_current(app, &rq.cancellable) {
-        return;
-    }
-    preview_busy_stop(app); // the picture is ready
-    viewer_language(app.buffer.get().as_ref(), None, None);
-    let view = app.preview_view();
-    view_monospace(&view, false);
-    view.set_wrap_mode(gtk4::WrapMode::None);
-    view_text_padding(&view);
-    if let Some(hadj) = view.hadjustment() {
-        hadj.set_value(hadj.lower());
-    }
-    if let Some(vadj) = view.vadjustment() {
-        vadj.set_value(vadj.lower());
-    }
+impl ImageRequest {
+    fn on_ready(&self, d: ImageDecoded) {
+        let app = self.app;
+        if !is_current(app, &self.cancellable) {
+            return;
+        }
+        preview_busy_stop(app); // the picture is ready
+        viewer_language(app.buffer.get().as_ref(), None, None);
+        let view = app.preview_view();
+        view_monospace(&view, false);
+        view.set_wrap_mode(gtk4::WrapMode::None);
+        view_text_padding(&view);
+        if let Some(hadj) = view.hadjustment() {
+            hadj.set_value(hadj.lower());
+        }
+        if let Some(vadj) = view.vadjustment() {
+            vadj.set_value(vadj.lower());
+        }
 
-    let buffer = app.preview_buffer();
-    buffer.set_text("");
-    search_forget_viewer_match(app);
+        let buffer = app.preview_buffer();
+        buffer.set_text("");
+        search_forget_viewer_match(app);
 
-    if let Some(msg) = &d.error_msg {
-        buffer.set_text(msg);
-        return;
-    }
+        if let Some(msg) = &d.error_msg {
+            buffer.set_text(msg);
+            return;
+        }
 
-    ensure_image_tags(&buffer);
-    let mut iter = buffer.end_iter();
-    buffer.insert_with_tags_by_name(&mut iter, "\n", &["img_center"]);
+        ensure_image_tags(&buffer);
+        let mut iter = buffer.end_iter();
+        buffer.insert_with_tags_by_name(&mut iter, "\n", &["img_center"]);
 
-    text_insert_file_icon_at(&buffer, &mut iter, crate::glib::until_nul(&rq.name), false, Some("img_header"));
-    let name = String::from_utf8_lossy(&rq.name);
-    buffer.insert_with_tags_by_name(&mut iter, &format!("{name}\n"), &["img_header"]);
+        text_insert_file_icon_at(&buffer, &mut iter, crate::glib::until_nul(&self.name), false, Some("img_header"));
+        let name = String::from_utf8_lossy(&self.name);
+        buffer.insert_with_tags_by_name(&mut iter, &format!("{name}\n"), &["img_header"]);
 
-    let resized = d.orig_w != d.target_w || d.orig_h != d.target_h;
-    let animated = if d.animation.is_some() { tr("  •  animated") } else { String::new() };
-    let mode_hint = if rq.size.zoom != 1.0 {
-        String::from_utf8_lossy(&printf(
-            &tr("  [%.0f %%, press 0 to fit]"),
-            &[Arg::F(100.0 * d.target_w as f64 / d.orig_w as f64)],
-        ))
-        .into_owned()
-    } else if d.is_fitted {
-        tr("  [fitted, press m for 1:1, + / - to zoom]")
-    } else if rq.size.render_raw && resized {
-        tr("  [1:1 scale, press m to fit]")
-    } else {
-        tr("  [1:1 scale]")
-    };
-    let meta = format!(
-        "{}  •  {} × {} px  •  {}{}{}\n\n",
-        d.fmt_upper.as_deref().unwrap_or("(null)"),
-        d.orig_w,
-        d.orig_h,
-        d.size_str.as_deref().unwrap_or("(null)"),
-        animated,
-        mode_hint
-    );
-    buffer.insert_with_tags_by_name(&mut iter, &meta, &["img_sub"]);
+        let resized = d.orig_w != d.target_w || d.orig_h != d.target_h;
+        let animated = if d.animation.is_some() { tr("  •  animated") } else { String::new() };
+        let mode_hint = if self.size.zoom != 1.0 {
+            String::from_utf8_lossy(&printf(
+                &tr("  [%.0f %%, press 0 to fit]"),
+                &[Arg::F(100.0 * d.target_w as f64 / d.orig_w as f64)],
+            ))
+            .into_owned()
+        } else if d.is_fitted {
+            tr("  [fitted, press m for 1:1, + / - to zoom]")
+        } else if self.size.render_raw && resized {
+            tr("  [1:1 scale, press m to fit]")
+        } else {
+            tr("  [1:1 scale]")
+        };
+        let meta = format!(
+            "{}  •  {} × {} px  •  {}{}{}\n\n",
+            d.fmt_upper.as_deref().unwrap_or("(null)"),
+            d.orig_w,
+            d.orig_h,
+            d.size_str.as_deref().unwrap_or("(null)"),
+            animated,
+            mode_hint
+        );
+        buffer.insert_with_tags_by_name(&mut iter, &meta, &["img_sub"]);
 
-    let paintable: Option<gtk4::gdk::Paintable> = match d.animation {
-        Some(frames) => Some(lookin_animation_new(frames)),
-        None => d.texture.map(|t| t.upcast()),
-    };
-    if let Some(paintable) = paintable {
-        buffer.insert_paintable(&mut iter, &paintable);
-        let mut start_img = iter;
-        start_img.backward_char();
-        buffer.apply_tag_by_name("img_center", &start_img, &iter);
-    }
+        let paintable: Option<gtk4::gdk::Paintable> = match d.animation {
+            Some(frames) => Some(lookin_animation_new(frames)),
+            None => d.texture.map(|t| t.upcast()),
+        };
+        if let Some(paintable) = paintable {
+            buffer.insert_paintable(&mut iter, &paintable);
+            let mut start_img = iter;
+            start_img.backward_char();
+            buffer.apply_tag_by_name("img_center", &start_img, &iter);
+        }
 
-    buffer.insert_with_tags_by_name(&mut iter, "\n\n", &["img_center"]);
-    for line in &d.details {
-        buffer.insert_with_tags_by_name(&mut iter, &format!("{line}\n"), &["img_details"]);
+        buffer.insert_with_tags_by_name(&mut iter, "\n\n", &["img_center"]);
+        for line in &d.details {
+            buffer.insert_with_tags_by_name(&mut iter, &format!("{line}\n"), &["img_details"]);
+        }
     }
 }
 
@@ -243,7 +245,7 @@ pub fn render_image_preview(app: App, name: &[u8], full: &[u8]) {
         size: preview_size(app, raw, state_zoom(app)),
     };
     let size = rq.size;
-    image_decode_async(full, name, &size, Some(&cancellable), move |d| on_image_preview_ready(&rq, d));
+    image_decode_async(full, name, &size, Some(&cancellable), move |d| rq.on_ready(d));
 }
 
 /// Decode these images ahead, at the size another file is first shown
