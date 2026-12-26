@@ -32,10 +32,8 @@ use lookin::core::vfs::{vfs_is_remote, vfs_mount, vfs_shutdown};
 use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::machine_disks::*;
 use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
 use std::io::Write;
@@ -99,7 +97,7 @@ fn app() -> App {
 }
 
 fn tree() -> ExplorerTreeObj {
-    tree_nav_tree(app()).expect("a tree")
+    app().explorer.tree().expect("a tree")
 }
 
 fn calls() -> String {
@@ -281,7 +279,7 @@ fn add_machine(id: &str, host: &str, mount: &str, connected: bool) -> MachineRef
         std::fs::write(&sock, "").unwrap(); // the master is "up"
         vfs_mount(mount.as_bytes(), &t, Some(dirs().remote_root.as_bytes()));
     }
-    lookin::explorer::remote_store::add_machine(app(), m)
+    app().explorer.add_machine(m)
 }
 
 fn set_connected(rm: &MachineRef, yes: bool) {
@@ -370,7 +368,7 @@ fn rebuild(folder_open: bool) -> String {
     if folder_open {
         tree().set_expanded(&folder, true);
     }
-    machine_disks_restore_expanded(app, &root);
+    app.explorer.machine_disks_restore_expanded(&root);
     let mut out = String::new();
     rows_text(&mut out, &root);
     out
@@ -533,7 +531,7 @@ fn disconnected_meanwhile() {
     m.set_id(Some(b"rem_nomp"));
     m.set_host(Some(format!("{PREFIX}nomp").as_bytes()));
     m.is_connected = true;
-    let nomp = lookin::explorer::remote_store::add_machine(app(), m);
+    let nomp = app().explorer.add_machine(m);
     let row = container(&tree().root(), "remote", "n", "rem_nomp");
     toggled(&row, true);
     row.append_machine_disks(app(), &nomp.borrow().clone());
@@ -594,11 +592,11 @@ fn select(row: &RowObj) -> bool {
 }
 
 fn owns(app: App) -> bool {
-    machine_disks_owns_selected(app)
+    app.explorer.machine_disks_owns_selected()
 }
 
 fn selected_machine() -> Option<String> {
-    machine_disks_selected_machine(app()).map(|m| String::from_utf8(m).unwrap())
+    app().explorer.machine_disks_selected_machine().map(|m| String::from_utf8(m).unwrap())
 }
 
 fn activate() -> bool {
@@ -640,7 +638,7 @@ fn selection_and_keys() {
     assert!(owns(app));
     assert_eq!(selected_machine().as_deref(), Some("rem_a"));
     assert!(activate());
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
     assert_eq!(calls(), "[chrome][reload /virtual/a/data][chrome]");
     assert_eq!(text(&app.explorer.base_dir).as_deref(), Some("/virtual/a/data"));
     assert_eq!(text(&app.explorer.remote_id).as_deref(), Some("rem_a"));
@@ -661,7 +659,7 @@ fn selection_and_keys() {
     app.workspaces.current.set(5); // out of range: no workspace changed
     app.workspaces.layouts[0].remote_id.clear();
     assert!(activate());
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
     // its private folder mounted (RemoteMachine::open_files())
     assert!(vfs_is_remote(app.explorer.base_dir.get().as_deref().unwrap_or_default()));
     assert!(!text(&app.explorer.base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));

@@ -24,10 +24,8 @@ use lookin::core::app_types::App;
 use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::local_machine::*;
-use lookin::explorer::remote_store::{add_machine, RemoteMachine};
-use lookin::explorer::tree_nav::tree_nav_tree;
+use lookin::explorer::remote_store::RemoteMachine;
 use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -85,7 +83,7 @@ fn app() -> App {
 }
 
 fn tree() -> ExplorerTreeObj {
-    tree_nav_tree(app()).expect("a tree")
+    app().explorer.tree().expect("a tree")
 }
 
 fn calls() -> String {
@@ -165,7 +163,7 @@ fn setup() {
         rm.set_remote_path(Some(b"/home/u"));
         rm.set_mount_point(Some(b"/virtual/m1"));
         rm.is_connected = true;
-        add_machine(app, rm);
+        app.explorer.add_machine(rm);
         let scroll = gtk4::ScrolledWindow::builder().child(&new_tree(app).widget()).build();
         keep(gtk4::Window::builder().child(&scroll).build()).present();
         keep(text_view(app));
@@ -209,7 +207,7 @@ fn rebuild() -> String {
     let root = tree().root();
     root.remove_children();
     assert!(root.append_local_machine(app()).is_some());
-    local_machine_restore_expanded(app(), &root);
+    app().explorer.local_machine_restore_expanded(&root);
     let mut s = String::new();
     rows_text(&mut s, &root);
     s
@@ -253,7 +251,7 @@ fn rows() {
     );
     // A remote workspace: the badge without the dot
     app().explorer.remote_id.set(Some(b"rem_1"));
-    assert!(!local_machine_is_current(app()));
+    assert!(!app().explorer.local_machine_is_current());
     assert!(rebuild().starts_with(" local_machine <host> [This computer (<user>)] +{"));
     // The disks found by id
     assert_eq!(disk(Some(&data)).as_deref(), Some("Data"));
@@ -301,20 +299,20 @@ fn selection() {
     fake::disk_add_mount("Data", Some(&data), "drive-harddisk", true, false, None);
     rebuild();
     select_row_of(LOCAL_MACHINE_ROW, None);
-    assert!(local_machine_selected(app()));
-    assert!(local_machine_owns_selected(app()));
-    assert!(local_machine_selected_disk(app()).is_none());
+    assert!(app().explorer.local_machine_selected());
+    assert!(app().explorer.local_machine_owns_selected());
+    assert!(app().explorer.local_machine_selected_disk().is_none());
     select_row_of(LOCAL_DISKS_ROW, None);
-    assert!(!local_machine_selected(app()));
-    assert!(local_machine_owns_selected(app()));
+    assert!(!app().explorer.local_machine_selected());
+    assert!(app().explorer.local_machine_owns_selected());
     select_row_of(LOCAL_DISK_ROW, Some("Data"));
-    assert!(local_machine_owns_selected(app()));
+    assert!(app().explorer.local_machine_owns_selected());
     assert_eq!(
-        local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| std::str::from_utf8(p).ok()),
+        app().explorer.local_machine_selected_disk().unwrap().path.as_deref().and_then(|p| std::str::from_utf8(p).ok()),
         Some(data.as_str())
     );
     tree().unselect_all();
-    assert!(!local_machine_owns_selected(app()));
+    assert!(!app().explorer.local_machine_owns_selected());
 }
 
 fn open() {
@@ -329,7 +327,7 @@ fn open() {
     app.workspaces.layouts[0].remote_id.set(Some(b"rem_1"));
     app.explorer.view.set(SidebarView::Remote);
     local_machine_open(app);
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
     assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
     assert!(!app.explorer.remote_id.is_set());
     assert!(!app.workspaces.layouts[0].remote_id.is_set());
@@ -355,7 +353,7 @@ fn open() {
     local_machine_terminal_selected(app);
     app.workspaces.current.set(3);
     local_machine_toggle_selected(app); // not a disk: as Enter
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
     took_terminal();
     assert_eq!(calls(), "[chrome][reload /work][chrome][chrome][chrome][chrome][reload /work][chrome][terminal /work]");
     // Enter on Disks expands or collapses it
@@ -380,7 +378,7 @@ fn disks() {
     // A mounted disk opens; its terminal opens in it
     select_row_of(LOCAL_DISK_ROW, Some("Data"));
     local_machine_activate_selected(app);
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
     local_machine_terminal_selected(app);
     took_terminal();
     assert_eq!(calls(), "[chrome][reload /media/data][chrome][chrome][chrome][terminal /media/data]");
@@ -389,7 +387,7 @@ fn disks() {
     app.explorer.base_dir.set(Some(format!("{data}/sub").as_bytes()));
     app.explorer.view.set(SidebarView::Remote); // the Machines view: redrawn once it is gone
     local_machine_toggle_selected(app);
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
     wait_for(|| calls() == "[chrome][reload ][files]" && fake::log_text() == "[unmount Data op 1]");
     assert_eq!(calls(), "[chrome][reload ][files]");
     assert_eq!(fake::log_text(), "[unmount Data op 1]");
@@ -403,7 +401,7 @@ fn disks() {
     assert_eq!(calls(), "");
     local_machine_activate_selected(app);
     wait_for(|| calls() == "[chrome][reload /media/key][chrome][chrome]" && fake::log_text() == "[mount KEY op 1]");
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
     assert_eq!(fake::log_text(), "[mount KEY op 1]");
     assert_eq!(calls(), "[chrome][reload /media/key][chrome][chrome]"); // the files view then: no redraw; the folder read
                                                                         // The eject: the notice

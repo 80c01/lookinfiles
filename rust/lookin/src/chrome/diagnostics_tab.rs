@@ -18,7 +18,7 @@ use crate::core::diagnostics::{
 use crate::core::ssh_session::Transport;
 use crate::core::ssh_session::{ssh_session_transport, SshReply};
 use crate::core::vfs::vfs_is_remote;
-use crate::explorer::remote_store::{active_machine, machine_copy, remote_machines, RemoteMachine};
+use crate::explorer::remote_store::RemoteMachine;
 use crate::gettext::{ntr, tr, tr_found, tr_static, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{path_bytes, printf_s, printf_strs, printf_u, shell_quote, strip};
@@ -183,7 +183,7 @@ fn tab_state(app: App) -> Option<Rc<DiagTab>> {
 
 /// The id of the machine of the workspace's terminals, None: this computer
 fn active_machine_id(app: App) -> Option<Vec<u8>> {
-    active_machine(app).and_then(|rm| rm.borrow().id_bytes())
+    app.explorer.active_machine().and_then(|rm| rm.borrow().id_bytes())
 }
 
 /// Its name, else its host
@@ -255,7 +255,7 @@ impl DiagTab {
         if active.is_some() {
             return None;
         }
-        let rm = machine_copy(self.app, machine_id.as_deref()?)?;
+        let rm = self.app.explorer.machine_copy(machine_id.as_deref()?)?;
         let mut s: Vec<u8> = b"ssh -t".to_vec();
         if rm.port > 0 && rm.port != 22 {
             s.extend_from_slice(format!(" -p {}", rm.port).as_bytes());
@@ -796,7 +796,7 @@ impl DiagTab {
             (st.generation, st.machine_id.clone())
         };
         self.info.set_text(&String::from_utf8_lossy(tr("Checking…").as_bytes()));
-        if let Some(rm) = machine_id.and_then(|id| machine_copy(self.app, &id)) {
+        if let Some(rm) = machine_id.and_then(|id| self.app.explorer.machine_copy(&id)) {
             self.run_remote_checks(&rm);
             return;
         }
@@ -848,7 +848,7 @@ impl DiagTab {
             let mut st = self.st.borrow_mut();
             st.machine_ids.clear();
             let mut selected: u32 = 0;
-            for rm in remote_machines(self.app) {
+            for rm in self.app.explorer.remote_machines() {
                 let rm = rm.borrow();
                 names.append(&String::from_utf8_lossy(&machine_name(&rm)));
                 let id = rm.id_bytes();

@@ -9,12 +9,10 @@ use crate::core::app_events::{app_emit, notice, notice_get};
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_extension, file_kind_from_name};
-use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_peek};
 use crate::core::view_modes::SidebarView;
 use crate::core::view_modes::SortMode;
 use crate::explorer::file_list_nav::{cycle_sort_mode, reload_directory, undo_last_file_move};
-use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{ctr, ntr, tr, tr_static};
 use crate::git::git_remote::{git_remote_checkout, git_remote_list_branches};
 use crate::git::git_state::git_state_in;
@@ -664,7 +662,7 @@ pub fn update_status_bar(app: App) {
     }
 
     let mut entry: Option<(Vec<u8>, Vec<u8>, Vec<u8>)> =
-        tree_nav_selected_row(app).map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
+        app.explorer.selected_row().map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
     // A file shown by the save of its editor tab, not selected in the
     // explorer: the bar is the file's
     let shown = preview_state::path(app);
@@ -689,7 +687,7 @@ pub fn update_status_bar(app: App) {
     if let Some((name, type_, full)) = entry.filter(|e| e.1 != b"-") {
         has_sel = true;
         selection.set_text(&lossy(&name));
-        let tip = remote_path::display(app, &full); // machine:path, not the mount
+        let tip = app.explorer.display_path(&full); // machine:path, not the mount
         selection.set_tooltip_text(Some(&lossy(&tip)));
 
         // The previewed file's kind comes from its content; others from their name

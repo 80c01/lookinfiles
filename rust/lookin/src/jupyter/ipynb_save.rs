@@ -8,7 +8,6 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_slots::PageList;
 use crate::core::app_types::App;
-use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_notebooks::page_set_file;
 use crate::editor::file_save::file_save_text;
@@ -38,7 +37,7 @@ impl IpynbTab {
 
 /// A path as shown to the user (a remote one as "<machine>:<path>")
 pub(crate) fn path_display(app: App, path: &str) -> String {
-    String::from_utf8_lossy(&remote_path::display(app, path.as_bytes())).into_owned()
+    String::from_utf8_lossy(&app.explorer.display_path(path.as_bytes())).into_owned()
 }
 
 impl IpynbTab {
@@ -151,7 +150,10 @@ impl IpynbTab {
         if name.is_empty() {
             return Ok(None);
         }
-        let remote = remote_path::parse(self.app(), name.as_bytes())
+        let remote = self
+            .app()
+            .explorer
+            .parse_path(name.as_bytes())
             .map(|local| local.map(|l| String::from_utf8_lossy(&l).into_owned()));
         let mut full = if let Some(remote) = remote {
             remote.ok_or(())?

@@ -8,6 +8,7 @@ use crate::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
 use crate::core::nav_keys::NavPrefix;
 use crate::core::settings_store::Settings;
 use crate::core::view_modes::{EditorMode, SidebarView, SortMode};
+use gtk4::gio::prelude::CancellableExt;
 use gtk4::gio::Cancellable;
 use gtk4::glib::MainLoop;
 use gtk4::glib::Object;
@@ -440,6 +441,26 @@ impl Default for AppData {
 pub type App = &'static AppData;
 
 impl Preview {
+    /// Cancel the task that fills the preview, if any
+    pub fn cancel(&self) {
+        if let Some(c) = self.cancellable.take() {
+            c.cancel();
+        }
+    }
+
+    /// The Cancellable of a new task, the one before cancelled
+    pub fn new_cancellable(&self) -> Cancellable {
+        self.cancel();
+        let c = Cancellable::new();
+        self.cancellable.set(Some(c.clone()));
+        c
+    }
+
+    /// The task of cancellable is still the one that fills the preview
+    pub fn is_current(&self, cancellable: &Cancellable) -> bool {
+        !cancellable.is_cancelled() && self.cancellable.get().as_ref() == Some(cancellable)
+    }
+
     /// The buffer of the preview's text view, there as long as the window
     pub fn shown_buffer(&self) -> TextBuffer {
         self.buffer.get().expect("the preview's buffer")
@@ -448,6 +469,25 @@ impl Preview {
     /// The preview's text view, there as long as the window
     pub fn shown_view(&self) -> gtk4::TextView {
         self.text_view.get().expect("the preview's text view")
+    }
+}
+
+impl Workspaces {
+    /// How many there are, and the index of the one shown
+    pub fn counts(&self) -> (i32, i32) {
+        (self.count.get(), self.current.get())
+    }
+
+    /// The layout of a workspace (0..count)
+    pub fn at(&self, index: i32) -> &VirtualLayout {
+        &self.layouts[index as usize]
+    }
+}
+
+impl Frame {
+    /// The widget of the window that has the focus
+    pub fn focus(&self) -> Option<Widget> {
+        self.window.get().and_then(|w| gtk4::prelude::GtkWindowExt::focus(&w))
     }
 }
 

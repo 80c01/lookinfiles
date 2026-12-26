@@ -32,13 +32,9 @@ use crate::editor::editor::{
 };
 use crate::editor::editor_watch::editor_watch_free;
 use crate::editor::file_save::file_save_wait;
-use crate::explorer::bookmarks::bookmarks_free;
 use crate::explorer::file_list::cancel_git_status_scan;
 use crate::explorer::file_list_nav::toggle_notes_view;
-use crate::explorer::fs_watch::fs_watch_free;
 use crate::explorer::remote_session::remote_session_shutdown;
-use crate::explorer::remote_store::remote_free;
-use crate::explorer::tree_nav::{select_first_row, tree_nav_select_by_path};
 use crate::games::game_rand::game_rand_start;
 use crate::gettext::tr;
 use crate::git::git_state::git_state_take;
@@ -98,7 +94,7 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
 /// File given on the command line: edit it in the dedicated editor panel,
 /// with the explorer and the preview hidden
 fn open_start_file(app: App, path: &[u8]) {
-    tree_nav_select_by_path(app, path);
+    app.explorer.select_by_path(path);
     editor_open(app, crate::glib::basename(path), path);
     // None: not editable (media, too large...): keep the preview
     let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
@@ -401,7 +397,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         window.fullscreen();
     }
 
-    select_first_row(app);
+    app.explorer.select_first();
     built.tree_view.grab_focus();
     drop(built.tree_view); // held by its window only, as the window is
     workspace::workspace_apply_default_layout(app); // saved default layout (Alt+L), if any
@@ -419,7 +415,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
                     toggle_notes_view(app);
                 }
                 if note_type_from_filename(&note_path) == NoteType::Canvas {
-                    tree_nav_select_by_path(app, &note_path);
+                    app.explorer.select_by_path(&note_path);
                     let mut title = crate::glib::basename(&note_path).to_vec();
                     // ".canvas"
                     if let Some(dot) = title.iter().rposition(|&c| c == b'.') {
@@ -462,7 +458,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     latex_build_free(app); // a running compilation stopped
     task_run_free(app); // a running task stopped
     latex_sync_free(app);
-    fs_watch_free(app);
+    app.explorer.fs_watch_free();
     editor_watch_free(app);
     diff_tab_free();
     git_tab_cleanup(app);
@@ -470,10 +466,10 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     drop(git_state_take(&app.ext));
     app.explorer.expanded_paths.borrow_mut().clear();
     search_free(app);
-    bookmarks_free(app);
+    app.explorer.bookmarks_free();
     notes_free(app);
-    remote_free(app);
-    remote_session_shutdown(); // after remote_free(): its SFTP sessions go through the masters
+    app.explorer.remote_free();
+    remote_session_shutdown(); // after Explorer::remote_free(): its SFTP sessions go through the masters
     org_fold_free(app);
     preview_folding_free(app);
     preview_table_free(app);
@@ -489,7 +485,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         gtk4::gio::ffi::g_cancellable_cancel(app.explorer.cancellable.ptr());
         app.explorer.cancellable.clear();
     }
-    cancel_git_status_scan(app);
+    cancel_git_status_scan();
     if app.preview.cancellable.is_set() {
         gtk4::gio::ffi::g_cancellable_cancel(app.preview.cancellable.ptr());
         app.preview.cancellable.clear();

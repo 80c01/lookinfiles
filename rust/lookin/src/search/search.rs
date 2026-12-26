@@ -12,7 +12,6 @@ use crate::core::nav_keys::NavStyle;
 use crate::core::nav_keys::SearchKey;
 use crate::editor::editor_modes::editor_modes_load_css;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::gettext::tr;
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
@@ -85,16 +84,16 @@ fn search(app: App) -> Rc<Search> {
 
 /// The visible rows of the explorer: their number, the row at a position
 fn n_visible(app: App) -> u32 {
-    tree_nav_tree(app).map_or(0, |t| t.n_visible())
+    app.explorer.tree().map_or(0, |t| t.n_visible())
 }
 
 fn visible_row(app: App, position: u32) -> Option<RowObj> {
-    tree_nav_tree(app)?.visible_row(position)
+    app.explorer.tree()?.visible_row(position)
 }
 
 /// The position of the selected row among the visible ones, if any
 fn selected_position(app: App) -> Option<i32> {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return None };
+    let (Some(tree), Some(row)) = (app.explorer.tree(), app.explorer.selected_row()) else { return None };
     tree.position(&row).map(|p| p as i32)
 }
 
@@ -427,7 +426,7 @@ fn report_rows(app: App, result: SearchResult) {
         return;
     }
     let (mut total, mut index) = (0, 0);
-    let selected = tree_nav_selected_row(app);
+    let selected = app.explorer.selected_row();
     let n = n_visible(app);
     let mut i: u32 = 0;
     while i < n && total < SEARCH_MAX_COUNT {
@@ -455,7 +454,7 @@ fn explorer_search(app: App, direction: i32) -> SearchResult {
         let idx = if direction > 0 { ((cur + k) % n + n) % n } else { ((cur - k) % n + n) % n };
         let row = visible_row(app, idx as u32);
         if let Some(row) = row.filter(|r| row_matches(app, Some(r))) {
-            tree_nav_select(app, &row);
+            app.explorer.select(&row);
             let wrapped = selected.is_some() && if direction > 0 { idx <= cur } else { idx >= cur };
             return if wrapped { SearchResult::Wrapped } else { SearchResult::Found };
         }
@@ -721,7 +720,7 @@ fn cancel_search(app: App) {
     } else {
         let origin = s.origin_row.get().map(|origin| origin as u32).filter(|&origin| origin < n_visible(app));
         if let Some(row) = origin.and_then(|origin| visible_row(app, origin)) {
-            tree_nav_select(app, &row);
+            app.explorer.select(&row);
         }
     }
     hide_search(app);
@@ -740,7 +739,7 @@ fn on_search_changed(app: App, entry: &gtk4::Entry) {
         report(app, SearchResult::Found, 0, 0);
     } else if s.in_viewer.get() {
         do_viewer_search(app, direction);
-    } else if row_matches(app, tree_nav_selected_row(app).as_ref()) {
+    } else if row_matches(app, app.explorer.selected_row().as_ref()) {
         // The selected row stays while it still matches the longer text
         report_rows(app, SearchResult::Found);
     } else {

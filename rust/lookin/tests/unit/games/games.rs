@@ -20,7 +20,6 @@ use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
 use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::games::games::*;
 use std::cell::Cell;
 use std::time::Duration;
@@ -262,7 +261,7 @@ fn sequence() {
     assert!(app.explorer.panel.get().unwrap().get_visible());
     assert_eq!(notebook(app).current_page(), Some(0));
     assert_eq!(CHROME.get(), 2); // the view changed, the rows refreshed
-    let sel = tree_nav_tree(app).expect("a tree").selected();
+    let sel = app.explorer.tree().expect("a tree").selected();
     assert_eq!(sel.map(|r| r.path()).as_deref(), Some("game:pacman"));
     assert_eq!(notice(app).as_deref(), Some("★ Game Mode Unlocked! Select a game to play ★"));
     let (focus, view) = (focus(&w).unwrap(), app.explorer.tree_view.get().unwrap());
@@ -372,7 +371,7 @@ fn view() {
     }
     let w = world_init();
     let app = w.app;
-    let tree = tree_nav_tree(app).expect("a tree");
+    let tree = app.explorer.tree().expect("a tree");
     // Not in the Games view: nothing
     games_refresh(app);
     assert_eq!(n_children(&tree.root()), 0);

@@ -26,7 +26,6 @@ use lookin::core::file_types::FileKind;
 use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::fs_watch::watch_file;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::preview::preview_state::{
     self, preview_state_free, preview_state_kind, preview_state_page, preview_state_pages, preview_state_raw,
     preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom, preview_state_zoom,
@@ -118,7 +117,7 @@ fn world_new() -> World {
     app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app_events_subscribe(app, AppEvent::CloseTab, Some(on_close_tab));
-    let tree = tree_nav_tree(app).expect("a tree");
+    let tree = app.explorer.tree().expect("a tree");
     let id = tree.connect_selection_changed(move |t| on_selection_changed(app, t));
     app.explorer.selection_changed_id.replace(Some(id));
     spin(50);
@@ -424,12 +423,12 @@ fn keys() {
 }
 
 fn add_row(w: &World, pos: u32, container: bool, type_: &'static str, name: &str, path: &str) -> RowObj {
-    let root = tree_nav_tree(w.app).expect("a tree").root();
+    let root = w.app.explorer.tree().expect("a tree").root();
     root.insert(pos, container, type_, name, name, path).expect("a container")
 }
 
 fn select(w: &World, row: &RowObj) -> bool {
-    tree_nav_tree(w.app).expect("a tree").select(row)
+    w.app.explorer.tree().expect("a tree").select(row)
 }
 
 /// Select row, then wait for the explorer's frame and the preview's job

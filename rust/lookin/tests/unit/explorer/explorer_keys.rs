@@ -36,13 +36,12 @@ use lookin::core::view_modes::EditorMode;
 use lookin::core::view_modes::SidebarView;
 use lookin::core::view_modes::SortMode;
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
+use lookin::explorer::bookmarks::bookmarks_add_fixed_at;
 use lookin::explorer::explorer_keys::on_tree_key_press;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
-use lookin::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_stop};
 use lookin::notes::notes::notes_init;
@@ -235,7 +234,8 @@ fn setup() {
         APP.set(Some(app));
         app.workspaces.count.set(1);
         with_tree(app);
-        tree_nav_tree(app)
+        app.explorer
+            .tree()
             .expect("a tree")
             .connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
         let viewer = viewer_box(app);
@@ -263,7 +263,7 @@ fn setup() {
         app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
         app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next));
         app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
-        bookmarks_init(app);
+        app.explorer.bookmarks_init();
         notes_init(app);
         glib::timeout_add_local(Duration::from_millis(20), move || {
             answer(&win);
@@ -271,7 +271,7 @@ fn setup() {
         });
     }
     let app = app();
-    explorer_set_view(app, SidebarView::Files);
+    app.explorer.set_view(SidebarView::Files);
     app.explorer.show_hidden.set(false);
     app.explorer.sort_mode.set(SortMode::Name);
     app.nav.prefix.set(NavPrefix::None);
@@ -349,7 +349,7 @@ fn key(keyval: i32, state: u32) -> bool {
 }
 
 fn selected() -> String {
-    tree_nav_selected_row(app()).map_or("-".to_string(), |row| row.name())
+    app().explorer.selected_row().map_or("-".to_string(), |row| row.name())
 }
 
 fn search_bar() -> gtk4::Box {
@@ -362,12 +362,12 @@ fn search_prompt() -> String {
 }
 
 fn root_row() -> RowObj {
-    tree_nav_tree(app()).expect("a tree").root()
+    app().explorer.tree().expect("a tree").root()
 }
 
 fn select_name(name: &str) {
     let row = root_row().children().into_iter().find(|c| c.name() == name);
-    tree_nav_select(app(), &row.unwrap_or_else(|| unreachable!("no row {name}")));
+    app().explorer.select(&row.unwrap_or_else(|| unreachable!("no row {name}")));
 }
 
 /// The row named name anywhere in the tree
@@ -391,7 +391,7 @@ fn scroll_value() -> f64 {
 }
 
 fn sel_expanded() -> bool {
-    let tree = tree_nav_tree(app()).expect("a tree");
+    let tree = app().explorer.tree().expect("a tree");
     tree.selected().is_some_and(|row| tree.is_expanded(&row))
 }
 
@@ -451,7 +451,7 @@ fn navigation() {
     assert_eq!(selected(), "sub");
     assert!(key(gdk::GDK_KEY_Right, 0));
     assert!(sel_expanded());
-    wait_children(&tree_nav_selected_row(app()).expect("a selection")); // its rows read
+    wait_children(&app().explorer.selected_row().expect("a selection")); // its rows read
     assert!(key(gdk::GDK_KEY_Right, 0));
     assert_eq!(selected(), "deep");
     assert!(key(gdk::GDK_KEY_Left, 0));
@@ -649,9 +649,9 @@ fn view_keys() {
     // F on a file of a folder expanded: that folder
     select_name("other");
     assert!(key(gdk::GDK_KEY_space, 0));
-    wait_children(&tree_nav_selected_row(app()).expect("a selection"));
+    wait_children(&app().explorer.selected_row().expect("a selection"));
     let o = find_row(&root_row(), "o.txt").expect("the row of o.txt");
-    tree_nav_select(app(), &o);
+    app().explorer.select(&o);
     calls_clear();
     assert!(key(gdk::GDK_KEY_F, SHIFT));
     assert_eq!(calls(), "");
@@ -838,7 +838,7 @@ fn preview_keys() {
     let movie = at("movie.mp4");
     select_name("sub");
     assert!(key(gdk::GDK_KEY_Right, 0));
-    wait_children(&tree_nav_selected_row(app).expect("a selection"));
+    wait_children(&app.explorer.selected_row().expect("a selection"));
     assert!(key(gdk::GDK_KEY_Right, 0));
     assert!(key(gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(), "s.txt");
@@ -882,7 +882,7 @@ fn unlock_and_views() {
     assert!(!app.games.just_unlocked.get());
     assert_ne!(selected(), "sub");
     // The bookmarks view's keys go to it; o sorts it
-    explorer_set_view(app, SidebarView::Bookmarks);
+    app.explorer.set_view(SidebarView::Bookmarks);
     calls_clear();
     assert!(key(gdk::GDK_KEY_a, 0));
     spin(60);
@@ -896,10 +896,10 @@ fn unlock_and_views() {
     spin(100);
     assert_eq!(base_dir(), shown);
     // The notes view: r edits the note, F2 too
-    explorer_set_view(app, SidebarView::Notes);
+    app.explorer.set_view(SidebarView::Notes);
     assert!(key(gdk::GDK_KEY_F2, 0));
     assert!(key(gdk::GDK_KEY_o, 0));
     // The machines view: t its terminal
-    explorer_set_view(app, SidebarView::Remote);
+    app.explorer.set_view(SidebarView::Remote);
     assert!(key(gdk::GDK_KEY_F5, 0));
 }

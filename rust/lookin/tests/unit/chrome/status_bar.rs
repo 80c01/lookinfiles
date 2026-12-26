@@ -31,7 +31,6 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
-use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_tree};
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
@@ -163,7 +162,7 @@ fn setup() {
     let app = app_new();
     app.workspaces.count.set(1);
     with_tree(app);
-    tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+    app.explorer.tree().expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
     let viewer = viewer_box(app);
     let nb = notebook(app);
     nb.append_page(&text_view(app), Some(&Label::new(Some("Preview"))));
@@ -200,7 +199,7 @@ fn setup() {
 }
 
 fn row_named(name: &str) -> Option<RowObj> {
-    let root = tree_nav_tree(app()).expect("a tree").root();
+    let root = app().explorer.tree().expect("a tree").root();
     root.children().into_iter().find(|c| c.name() == name)
 }
 
@@ -338,7 +337,7 @@ fn notice_case() {
 }
 
 fn select_named(name: &str) {
-    tree_nav_select(app(), &row_named(name).expect("a row of that name"));
+    app().explorer.select(&row_named(name).expect("a row of that name"));
 }
 
 fn preview_bar_case() {
@@ -348,7 +347,7 @@ fn preview_bar_case() {
     setup();
     let app = app();
     // Nothing selected: only the bar
-    tree_nav_tree(app).expect("a tree").unselect_all();
+    app.explorer.tree().expect("a tree").unselect_all();
     update();
     assert!(!visible(pv(0)));
     assert!(!visible(pv(3)));
@@ -379,7 +378,7 @@ fn preview_bar_case() {
     assert!(!visible(pv(3)));
     assert!(visible(pv(4)));
     // An editor tab's file shown, not selected: the bar is the file's
-    tree_nav_tree(app).expect("a tree").unselect_all();
+    app.explorer.tree().expect("a tree").unselect_all();
     let tab = EditorTab::new_tab();
     tab.path.set(Some(full.as_bytes()));
     tab.name.set(Some(b"tab-name"));

@@ -8,7 +8,6 @@ use crate::canvas::canvas_view::{canvas_view_close_path, canvas_view_open_dir, c
 use crate::core::app_types::App;
 use crate::core::file_types::file_extension;
 use crate::editor::editor::editor_open;
-use crate::explorer::tree_nav::tree_nav_tree;
 use crate::gettext::{ntr, tr_static};
 use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_from_filename, note_type_has_note_ext};
@@ -865,7 +864,7 @@ pub fn notes_activate_selected(app: App) {
         }
         Selected::Notebook(_) | Selected::Trash => {
             // Toggle expand / collapse
-            if let Some(tree) = tree_nav_tree(app) {
+            if let Some(tree) = app.explorer.tree() {
                 if let Some(row) = tree.selected() {
                     tree.toggle_expanded(&row);
                 }

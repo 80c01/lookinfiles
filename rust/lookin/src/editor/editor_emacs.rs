@@ -114,7 +114,7 @@ fn emacs_ask_write_file(tab: &Tab) {
     let shown = tab
         .path()
         .zip(tab.app.get())
-        .map(|(p, app)| String::from_utf8_lossy(&crate::core::remote_path::display(app, &p)).into_owned());
+        .map(|(p, app)| String::from_utf8_lossy(&app.explorer.display_path(&p)).into_owned());
     tab.emacs_open_minibuffer(EmacsMiniMode::WriteFile, "Write file: ", &shown.unwrap_or_default());
 }
 

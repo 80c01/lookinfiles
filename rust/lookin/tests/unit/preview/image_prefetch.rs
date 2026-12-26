@@ -14,7 +14,6 @@ use gtk4::Window;
 use lookin::core::app_types::App;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::preview::image_prefetch::image_prefetch_neighbours;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -126,7 +125,7 @@ fn renew(root: &RowObj) {
 fn prefetch(app: App, root: &RowObj, at: Option<u32>, expected: &str) -> String {
     renew(root);
     if let Some(at) = at {
-        let tree = tree_nav_tree(app).expect("a tree");
+        let tree = app.explorer.tree().expect("a tree");
         assert!(tree.select(&tree.visible_row(at).expect("a row")));
     }
     image_prefetch_neighbours(app);

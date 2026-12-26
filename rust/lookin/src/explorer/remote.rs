@@ -11,36 +11,22 @@
 //! copy is used while it runs.
 
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
-use crate::explorer::local_machine::{
-    local_machine_any_expanded, local_machine_owns_selected, local_machine_restore_expanded, local_machine_set_expanded,
-};
+use crate::explorer::local_machine::{local_machine_any_expanded, local_machine_set_expanded};
 use crate::explorer::machine_containers::{
-    machine_containers_forget, machine_containers_restore_expanded, machine_containers_row_toggled,
-    machine_containers_selected_machine_row, machine_containers_set_expanded,
+    machine_containers_forget, machine_containers_row_toggled, machine_containers_set_expanded,
 };
 use crate::explorer::machine_disks::{
-    machine_disks_any_expanded, machine_disks_forget, machine_disks_is_expanded, machine_disks_restore_expanded,
-    machine_disks_row_toggled, machine_disks_selected_machine, machine_disks_set_expanded,
+    machine_disks_any_expanded, machine_disks_forget, machine_disks_is_expanded, machine_disks_row_toggled,
+    machine_disks_set_expanded,
 };
-use crate::explorer::machine_wsl::{
-    machine_wsl_append, machine_wsl_forget, machine_wsl_owns_selected, machine_wsl_restore_expanded,
-    machine_wsl_set_expanded,
-};
+use crate::explorer::machine_wsl::{machine_wsl_append, machine_wsl_forget, machine_wsl_set_expanded};
 use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
 use crate::explorer::remote_session::remote_session_connect;
-use crate::explorer::remote_store::{
-    add_folder, add_machine, delete_machine, find_folder, find_machine, folder_count, machine_copy, machine_folder,
-    remote_folders, remote_machines, remote_reload_ssh_config, remote_save, remove_folder, set_current_remote,
-    FolderRef, MachineRef, RemoteMachine,
-};
-use crate::explorer::tree_nav::{
-    block_selection_handler, cancel_dir_scan, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row,
-    tree_nav_set_view, tree_nav_tree,
-};
+use crate::explorer::remote_store::{set_current_remote, FolderRef, MachineRef, RemoteMachine};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self as g};
 use crate::notes::notebook_icons::NOTEBOOK_ICONS;
@@ -65,47 +51,47 @@ fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
-fn save(app: App) {
-    remote_save(app);
-}
-
 /// The id of a machine ("" for none)
 fn machine_id(rm: &MachineRef) -> Vec<u8> {
     rm.borrow().id_bytes().unwrap_or_default()
 }
 
-/// The folder of a machine, None at the top level (or without a machine)
-fn folder_id_of(app: App, rm: Option<&MachineRef>) -> Option<FolderRef> {
-    rm.and_then(|m| machine_folder(app, &m.borrow()))
+impl Explorer {
+    /// The folder of a machine, None at the top level (or without a machine)
+    fn folder_id_of(&self, rm: Option<&MachineRef>) -> Option<FolderRef> {
+        rm.and_then(|m| self.machine_folder(&m.borrow()))
+    }
 }
 
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The selected row when it is of type_
-fn selected_of(app: App, type_: &str) -> Option<RowObj> {
-    tree_nav_selected_row(app).filter(|r| r.is(type_))
-}
+impl Explorer {
+    /// The selected row when it is of type_
+    fn selected_of(&self, type_: &str) -> Option<RowObj> {
+        self.selected_row().filter(|r| r.is(type_))
+    }
 
-/// The machine of the selected row, None for another row
-pub fn remote_get_selected(app: App) -> Option<MachineRef> {
-    selected_of(app, REMOTE).and_then(|r| find_machine(app, &r.path_bytes()))
-}
+    /// The machine of the selected row, None for another row
+    pub fn remote_get_selected(&self) -> Option<MachineRef> {
+        self.selected_of(REMOTE).and_then(|r| self.find_machine(&r.path_bytes()))
+    }
 
-/// The id of the machine of the selected row, None for another row
-pub(crate) fn remote_selected_id(app: App) -> Option<Vec<u8>> {
-    remote_get_selected(app).map(|m| machine_id(&m))
-}
+    /// The id of the machine of the selected row, None for another row
+    pub(crate) fn remote_selected_id(&self) -> Option<Vec<u8>> {
+        self.remote_get_selected().map(|m| machine_id(&m))
+    }
 
-/// Folder row selected in the remote view, None otherwise
-pub fn remote_get_selected_folder(app: App) -> Option<FolderRef> {
-    selected_of(app, REMOTE_FOLDER).and_then(|r| find_folder(app, &r.path_bytes()))
-}
+    /// Folder row selected in the remote view, None otherwise
+    pub fn remote_get_selected_folder(&self) -> Option<FolderRef> {
+        self.selected_of(REMOTE_FOLDER).and_then(|r| self.find_folder(&r.path_bytes()))
+    }
 
-/// Folder where a new machine goes: the selected folder, or the selected machine's
-fn remote_context_folder(app: App) -> Option<FolderRef> {
-    remote_get_selected_folder(app).or_else(|| folder_id_of(app, remote_get_selected(app).as_ref()))
+    /// Folder where a new machine goes: the selected folder, or the selected machine's
+    fn remote_context_folder(&self) -> Option<FolderRef> {
+        self.remote_get_selected_folder().or_else(|| self.folder_id_of(self.remote_get_selected().as_ref()))
+    }
 }
 
 // ---- Rows ---------------------------------------------------------------
@@ -126,7 +112,7 @@ impl RowObj {
         } else {
             format!("<span foreground=\"{}\">{target}:{port}</span>", subtle.as_str())
         };
-        // The row path holds the machine id (see remote_get_selected())
+        // The row path holds the machine id (see Explorer::remote_get_selected())
         let name = m.display_name();
         let id = m.id_bytes().unwrap_or_default();
         let Some(row) = self.append_container(REMOTE, &name, &name, &id) else { return };
@@ -144,7 +130,7 @@ impl RowObj {
         if let Some(local) = &local {
             local.append_containers(app, None, local_machine_any_expanded());
         }
-        let (machines, folders) = (remote_machines(app), remote_folders(app));
+        let (machines, folders) = (app.explorer.remote_machines(), app.explorer.remote_folders());
         if machines.is_empty() && folders.is_empty() {
             self.append("-", b"", tr("No remote machines yet — press a to add one").as_bytes(), b"");
             return;
@@ -153,12 +139,12 @@ impl RowObj {
         let machines: Vec<RemoteMachine> = machines.iter().map(|m| m.borrow().clone()).collect();
         for f in &folders {
             let fo = f.borrow().clone();
-            // The row path holds the folder id (see remote_get_selected_folder())
+            // The row path holds the folder id (see Explorer::remote_get_selected_folder())
             let Some(row) = self.append_container(REMOTE_FOLDER, &fo.name, &fo.name, &fo.id) else {
                 continue;
             };
             row.set_glyph(fo.icon.as_bytes());
-            let n = folder_count(app, &fo.id);
+            let n = app.explorer.folder_count(&fo.id);
             if n > 0 {
                 row.set_badge(format!(
                     "<span foreground=\"{}\">{n}</span>",
@@ -166,7 +152,7 @@ impl RowObj {
                 ));
             }
             for m in &machines {
-                if machine_folder(app, m).is_some_and(|mf| Rc::ptr_eq(&mf, f)) {
+                if app.explorer.machine_folder(m).is_some_and(|mf| Rc::ptr_eq(&mf, f)) {
                     row.append_machine(app, m);
                 }
             }
@@ -175,7 +161,7 @@ impl RowObj {
             }
         }
         for m in &machines {
-            if machine_folder(app, m).is_none() {
+            if app.explorer.machine_folder(m).is_none() {
                 self.append_machine(app, m);
             }
         }
@@ -184,7 +170,7 @@ impl RowObj {
 
 /// F5 / refresh button: re-read ~/.ssh/config, then redraw the list
 pub fn remote_rescan(app: App) {
-    remote_reload_ssh_config(app);
+    app.explorer.remote_reload_ssh_config();
     machine_disks_forget(None);
     machine_wsl_forget();
     machine_containers_forget(None);
@@ -194,43 +180,43 @@ pub fn remote_rescan(app: App) {
 /// Rebuild the list, expand the folders left expanded and select the row of
 /// the given type ("remote" or "remote_folder") and id, else the first row
 pub(crate) fn remote_refresh_select(app: App, select: Option<(&str, &[u8])>) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     if app.explorer.view.get() != SidebarView::Remote {
         return;
     }
     // A pending directory scan would overwrite the remote listing
-    cancel_dir_scan(app);
+    app.explorer.cancel_dir_scan();
     app.explorer.scan_pending.set(false);
 
-    block_selection_handler(app, true);
+    app.explorer.set_selection_blocked(true);
     tree.clear();
     let root = tree.root();
     root.append_machines(app);
     for child in root.children() {
-        let expanded =
-            child.is(REMOTE_FOLDER) && find_folder(app, &child.path_bytes()).is_some_and(|f| f.borrow().expanded);
+        let expanded = child.is(REMOTE_FOLDER)
+            && app.explorer.find_folder(&child.path_bytes()).is_some_and(|f| f.borrow().expanded);
         if expanded {
             tree.set_expanded(&child, true);
         }
     }
-    local_machine_restore_expanded(app, &root);
-    machine_disks_restore_expanded(app, &root); // remote machines: apart from the next ones
-    machine_wsl_restore_expanded(app, &root);
-    machine_containers_restore_expanded(app, &root);
-    block_selection_handler(app, false);
+    app.explorer.local_machine_restore_expanded(&root);
+    app.explorer.machine_disks_restore_expanded(&root); // remote machines: apart from the next ones
+    app.explorer.machine_wsl_restore_expanded(&root);
+    app.explorer.machine_containers_restore_expanded(&root);
+    app.explorer.set_selection_blocked(false);
 
     let row = select.and_then(|(type_, id)| root.find(&mut |r| r.is(type_) && r.path_is(id)));
-    if !row.is_some_and(|r| tree_nav_reveal(app, &r)) {
-        tree_nav_select_first(app);
+    if !row.is_some_and(|r| app.explorer.reveal(&r)) {
+        app.explorer.select_first();
     }
     emit(app, AppEvent::ChromeChanged);
 }
 
 fn refresh(app: App) {
-    if tree_nav_tree(app).is_none() || app.explorer.view.get() != SidebarView::Remote {
+    if app.explorer.tree().is_none() || app.explorer.view.get() != SidebarView::Remote {
         return;
     }
-    let sel = tree_nav_selected_row(app).map(|s| (s.type_name(), s.path_bytes()));
+    let sel = app.explorer.selected_row().map(|s| (s.type_name(), s.path_bytes()));
     remote_refresh_select(app, sel.as_ref().map(|(t, p)| (t.as_str(), &p[..])));
 }
 
@@ -250,53 +236,55 @@ pub fn remote_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool
     if !row.is(REMOTE_FOLDER) {
         return false;
     }
-    let changed = find_folder(app, &row.path_bytes()).is_some_and(|f| {
+    let changed = app.explorer.find_folder(&row.path_bytes()).is_some_and(|f| {
         let mut f = f.borrow_mut();
         let changed = f.expanded != expanded;
         f.expanded = expanded;
         changed
     });
     if changed {
-        save(app);
+        app.explorer.remote_save();
     }
     true
 }
 
-fn any_expanded(app: App) -> bool {
-    if local_machine_any_expanded() || machine_disks_any_expanded() {
-        return true;
+impl Explorer {
+    fn any_machine_expanded(&self) -> bool {
+        if local_machine_any_expanded() || machine_disks_any_expanded() {
+            return true;
+        }
+        self.remote_folders().iter().any(|f| f.borrow().expanded)
     }
-    remote_folders(app).iter().any(|f| f.borrow().expanded)
-}
 
-/// true when a folder is expanded: the collapse / expand toggle collapses
-pub fn remote_any_expanded(app: App) -> bool {
-    any_expanded(app)
+    /// true when a folder is expanded: the collapse / expand toggle collapses
+    pub fn remote_any_expanded(&self) -> bool {
+        self.any_machine_expanded()
+    }
 }
 
 /// Collapse every folder if one is expanded, else expand them all
 pub fn remote_toggle_collapse_expand(app: App) {
-    let expand = !any_expanded(app);
+    let expand = !app.explorer.any_machine_expanded();
     local_machine_set_expanded(expand);
     machine_wsl_set_expanded(expand);
     machine_containers_set_expanded(expand);
     machine_disks_set_expanded(app, expand);
-    for f in remote_folders(app) {
+    for f in app.explorer.remote_folders() {
         f.borrow_mut().expanded = expand;
     }
-    save(app);
+    app.explorer.remote_save();
 
     // Keep a visible row selected when collapsing
-    let parent = folder_id_of(app, remote_get_selected(app).as_ref()).map(|f| f.borrow().id.clone());
-    let disk_machine = machine_disks_selected_machine(app);
-    let ctr_machine = machine_containers_selected_machine_row(app);
+    let parent = app.explorer.folder_id_of(app.explorer.remote_get_selected().as_ref()).map(|f| f.borrow().id.clone());
+    let disk_machine = app.explorer.machine_disks_selected_machine();
+    let ctr_machine = app.explorer.machine_containers_selected_machine_row();
     if !expand {
         if let Some(r) = ctr_machine {
             remote_refresh_select(app, Some((&r.type_name(), &r.path_bytes())));
             return;
         }
     }
-    if !expand && (local_machine_owns_selected(app) || machine_wsl_owns_selected(app)) {
+    if !expand && (app.explorer.local_machine_owns_selected() || app.explorer.machine_wsl_owns_selected()) {
         remote_refresh_select(app, Some((LOCAL_MACHINE_ROW, b"")));
     } else if let (false, Some(id)) = (expand, &disk_machine) {
         remote_refresh_select(app, Some((REMOTE, id)));
@@ -374,7 +362,7 @@ fn create_labeled_entry(
 fn create_folder_dropdown(bx: &gtk4::Box, app: App, current: Option<&FolderRef>) -> gtk4::DropDown {
     let mut labels = vec![tr("Remote machines (top level)")];
     let mut selected = 0;
-    for f in remote_folders(app) {
+    for f in app.explorer.remote_folders() {
         if current.is_some_and(|c| Rc::ptr_eq(c, &f)) {
             selected = labels.len() as u32;
         }
@@ -390,12 +378,14 @@ fn create_folder_dropdown(bx: &gtk4::Box, app: App, current: Option<&FolderRef>)
     dd
 }
 
-fn folder_from_dropdown(app: App, dd: &gtk4::DropDown) -> Option<FolderRef> {
-    let idx = dd.selected();
-    if idx == 0 || idx == gtk4::INVALID_LIST_POSITION {
-        return None;
+impl Explorer {
+    fn folder_from_dropdown(&self, dd: &gtk4::DropDown) -> Option<FolderRef> {
+        let idx = dd.selected();
+        if idx == 0 || idx == gtk4::INVALID_LIST_POSITION {
+            return None;
+        }
+        self.remote_folders().get(idx as usize - 1).cloned()
     }
-    remote_folders(app).get(idx as usize - 1).cloned()
 }
 
 impl RemoteMachine {
@@ -486,20 +476,20 @@ pub fn remote_add_dialog(app: App) {
             Some(&tr("e.g. ~/.ssh/id_ed25519")),
         ),
     };
-    let folder_dd = create_folder_dropdown(&bx, app, remote_context_folder(app).as_ref());
+    let folder_dd = create_folder_dropdown(&bx, app, app.explorer.remote_context_folder().as_ref());
 
     let resp = remote_run_modal(&dlg, ResponseType::Cancel, Some(e.host.upcast_ref()));
     if (resp == ResponseType::Ok || resp == ResponseType::Apply) && !e.host.text().is_empty() {
         let mut m = RemoteMachine::new();
-        let f = folder_from_dropdown(app, &folder_dd);
+        let f = app.explorer.folder_from_dropdown(&folder_dd);
         let id = new_machine_id();
         m.set_id(Some(&id));
         m.fill(&e);
         m.from_ssh_config = false;
         m.is_connected = false;
         m.place_in_folder(f.as_ref());
-        add_machine(app, m);
-        save(app);
+        app.explorer.add_machine(m);
+        app.explorer.remote_save();
         remote_refresh_select(app, Some((REMOTE, &id)));
         if resp == ResponseType::Apply {
             dlg.destroy();
@@ -511,11 +501,11 @@ pub fn remote_add_dialog(app: App) {
 }
 
 pub fn remote_edit_dialog(app: App) {
-    if remote_get_selected_folder(app).is_some() {
+    if app.explorer.remote_get_selected_folder().is_some() {
         remote_edit_folder_dialog(app);
         return;
     }
-    let Some(rm) = remote_get_selected(app) else { return };
+    let Some(rm) = app.explorer.remote_get_selected() else { return };
     let m = rm.borrow().clone();
     let dlg = dialog_new(
         app,
@@ -538,21 +528,21 @@ pub fn remote_edit_dialog(app: App) {
             Some(""),
         ),
     };
-    let folder_dd = create_folder_dropdown(&bx, app, machine_folder(app, &m).as_ref());
+    let folder_dd = create_folder_dropdown(&bx, app, app.explorer.machine_folder(&m).as_ref());
     let id = m.id_bytes().unwrap_or_default();
 
     let resp = remote_run_modal(&dlg, ResponseType::Cancel, Some(e.name.upcast_ref()));
-    let rm = find_machine(app, &id); // the interface ran meanwhile: rm may be gone
+    let rm = app.explorer.find_machine(&id); // the interface ran meanwhile: rm may be gone
     if resp == ResponseType::Ok && !e.host.text().is_empty() {
         if let Some(rm) = rm {
-            let f = folder_from_dropdown(app, &folder_dd);
+            let f = app.explorer.folder_from_dropdown(&folder_dd);
             {
                 let mut m = rm.borrow_mut();
                 m.fill(&e);
                 m.from_ssh_config = false; // the user explicitly saved this machine
                 m.place_in_folder(f.as_ref());
             }
-            save(app);
+            app.explorer.remote_save();
             remote_refresh_select(app, Some((REMOTE, &id)));
         }
     }
@@ -574,26 +564,26 @@ fn remote_confirm_delete(app: App, title: &str, msg: &str) -> bool {
 }
 
 pub fn remote_delete_selected(app: App) {
-    if remote_get_selected_folder(app).is_some() {
+    if app.explorer.remote_get_selected_folder().is_some() {
         remote_delete_folder_selected(app);
         return;
     }
-    let Some(m) = remote_get_selected(app).map(|rm| rm.borrow().clone()) else { return };
+    let Some(m) = app.explorer.remote_get_selected().map(|rm| rm.borrow().clone()) else { return };
     let msg = g::printf_strs(
         tr("Are you sure you want to remove remote machine '%s' (%s)?").as_str(),
         &[&m.display_name(), &m.host_bytes().unwrap_or_default()],
     );
     let id = m.id_bytes().unwrap_or_default();
     let ok = remote_confirm_delete(app, &tr("Remove Remote Machine"), &text(&msg));
-    let rm = find_machine(app, &id); // the interface ran meanwhile: rm may be gone
+    let rm = app.explorer.find_machine(&id); // the interface ran meanwhile: rm may be gone
     if ok {
         if let Some(rm) = rm {
             let connected = rm.borrow().is_connected;
             if connected {
                 remote_disconnect_machine(app, &id);
             }
-            delete_machine(app, &rm);
-            save(app);
+            app.explorer.delete_machine(&rm);
+            app.explorer.remote_save();
             refresh(app);
         }
     }
@@ -632,33 +622,33 @@ pub fn remote_new_folder_dialog(app: App) {
     if let Some((name, icon)) =
         remote_folder_dialog(app, &tr("New Remote Folder"), &tr("_Create"), None, BOOKMARK_FOLDER_ICON_DEFAULT)
     {
-        let f = add_folder(app, Some(name.as_bytes()), Some(icon.as_bytes()));
-        save(app);
+        let f = app.explorer.add_folder(Some(name.as_bytes()), Some(icon.as_bytes()));
+        app.explorer.remote_save();
         let id = f.map(|f| f.borrow().id.clone()).unwrap_or_default();
         remote_refresh_select(app, Some((REMOTE_FOLDER, &id)));
     }
 }
 
 pub fn remote_edit_folder_dialog(app: App) {
-    let Some(fo) = remote_get_selected_folder(app).map(|f| f.borrow().clone()) else { return };
+    let Some(fo) = app.explorer.remote_get_selected_folder().map(|f| f.borrow().clone()) else { return };
     let id = fo.id.clone();
     let name = text(&fo.name);
     let answer = remote_folder_dialog(app, &tr("Edit Remote Folder"), &tr("_Save"), Some(&name), fo.icon);
-    let f = find_folder(app, &id); // the interface ran meanwhile: it may be gone
+    let f = app.explorer.find_folder(&id); // the interface ran meanwhile: it may be gone
     if let (Some((name, icon)), Some(f)) = (answer, f) {
         {
             let mut fo = f.borrow_mut();
             fo.name = g::until_nul(name.as_bytes()).to_vec();
             fo.icon = icon;
         }
-        save(app);
+        app.explorer.remote_save();
         remote_refresh_select(app, Some((REMOTE_FOLDER, &id)));
     }
 }
 
 pub fn remote_delete_folder_selected(app: App) {
-    let Some(fo) = remote_get_selected_folder(app).map(|f| f.borrow().clone()) else { return };
-    let n = folder_count(app, &fo.id);
+    let Some(fo) = app.explorer.remote_get_selected_folder().map(|f| f.borrow().clone()) else { return };
+    let n = app.explorer.folder_count(&fo.id);
     let name = fo.name.clone();
     let msg = if n > 0 {
         let fmt = ntr(
@@ -672,10 +662,10 @@ pub fn remote_delete_folder_selected(app: App) {
     };
     let id = fo.id;
     let ok = remote_confirm_delete(app, &tr("Delete Remote Folder"), &text(&msg));
-    let f = find_folder(app, &id); // the interface ran meanwhile: it may be gone
+    let f = app.explorer.find_folder(&id); // the interface ran meanwhile: it may be gone
     if let (true, Some(f)) = (ok, f) {
-        remove_folder(app, &f);
-        save(app);
+        app.explorer.remove_folder(&f);
+        app.explorer.remote_save();
         remote_refresh_select(app, None);
     }
 }
@@ -696,7 +686,7 @@ fn remote_show_message(app: App, title: &str, message: &str) {
 
 /// Switch to the files view, into the machine's folder
 fn open_files(app: App, mount_point: &[u8]) {
-    tree_nav_set_view(app, SidebarView::Files);
+    app.explorer.set_view(SidebarView::Files);
     reload_directory(app, mount_point);
     emit(app, AppEvent::ChromeChanged);
 }
@@ -704,7 +694,7 @@ fn open_files(app: App, mount_point: &[u8]) {
 /// Connect the machine id; with open, also browse its files in the explorer
 pub(crate) fn connect_machine(app: App, id: &[u8], open: bool) -> bool {
     // A copy: connecting runs the main loop (password dialog)
-    let Some(m) = machine_copy(app, id) else { return false };
+    let Some(m) = app.explorer.machine_copy(id) else { return false };
     let id = m.id_bytes().unwrap_or_default();
     let Some(mount_dir) = remote_mounts_dir(&id) else {
         remote_show_message(app, &tr("Connection Failed"),
@@ -726,9 +716,9 @@ pub(crate) fn connect_machine(app: App, id: &[u8], open: bool) -> bool {
     let result = remote_session_connect(app, &m, &mount_dir);
     let connected = result.is_ok();
     let error_text = result.err().flatten();
-    let rm = find_machine(app, &id); // the interface ran meanwhile: rm may be gone
+    let rm = app.explorer.find_machine(&id); // the interface ran meanwhile: rm may be gone
     let Some(rm) = rm.filter(|_| connected) else {
-        if let (false, Some(err), Some(m)) = (connected, error_text, machine_copy(app, &id)) {
+        if let (false, Some(err), Some(m)) = (connected, error_text, app.explorer.machine_copy(&id)) {
             let msg = g::printf_strs(
                 tr("Could not connect to '%s' (%s):\n\n%s").as_str(),
                 &[&m.display_name(), &m.host_bytes().unwrap_or_default(), &err],
@@ -764,7 +754,7 @@ pub fn remote_connect_machine(app: App, id: &[u8]) -> bool {
 
 /// Disconnect the machine id; false when there is no such machine
 pub fn remote_disconnect_machine(app: App, id: &[u8]) -> bool {
-    let Some(rm) = find_machine(app, id) else { return false };
+    let Some(rm) = app.explorer.find_machine(id) else { return false };
     let m = rm.borrow().clone();
     if let Some(mp) = m.mount_point_bytes() {
         remote_mounts_unmount(&mp);
@@ -794,7 +784,7 @@ pub fn remote_disconnect_machine(app: App, id: &[u8]) -> bool {
 /// workspace stays on its own machine, so its other terminals stay where
 /// they were
 pub fn remote_open_terminal(app: App, id: &[u8]) {
-    if let Some(id) = find_machine(app, id).and_then(|m| m.borrow().id_bytes()) {
+    if let Some(id) = app.explorer.find_machine(id).and_then(|m| m.borrow().id_bytes()) {
         terminal_open_remote(app, Some(&id));
     }
 }

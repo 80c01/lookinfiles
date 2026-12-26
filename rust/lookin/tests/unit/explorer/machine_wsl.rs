@@ -136,7 +136,7 @@ fn toggled(row: &RowObj, expanded: bool) -> bool {
 }
 
 fn restore(app: App, root: &RowObj) {
-    machine_wsl_restore_expanded(app, root);
+    app.explorer.machine_wsl_restore_expanded(root);
 }
 
 fn expanded() {
@@ -176,8 +176,8 @@ fn selection() {
     let f = fixture_new();
     set_expanded(&f.tree, &f.wsl, true);
     select(&f.tree, &f.wsl);
-    assert!(machine_wsl_owns_selected(f.app));
-    assert!(machine_wsl_selected(f.app).is_none());
+    assert!(f.app.explorer.machine_wsl_owns_selected());
+    assert!(f.app.explorer.machine_wsl_selected().is_none());
     // Enter on the WSL row: collapsed, then expanded
     machine_wsl_activate_selected(f.app);
     assert!(!is_expanded(&f.tree, &f.wsl));
@@ -185,14 +185,14 @@ fn selection() {
     assert!(is_expanded(&f.tree, &f.wsl));
     // A distribution never listed: nothing
     select(&f.tree, &f.distro);
-    assert!(machine_wsl_owns_selected(f.app));
-    assert!(machine_wsl_selected(f.app).is_none());
+    assert!(f.app.explorer.machine_wsl_owns_selected());
+    assert!(f.app.explorer.machine_wsl_selected().is_none());
     machine_wsl_activate_selected(f.app);
     machine_wsl_terminal_selected(f.app);
     machine_wsl_stop_selected(f.app);
     assert_eq!(calls(), "");
     assert_eq!(notice(f.app), None);
     select(&f.tree, &f.local);
-    assert!(!machine_wsl_owns_selected(f.app));
+    assert!(!f.app.explorer.machine_wsl_owns_selected());
     fixture_free(f);
 }

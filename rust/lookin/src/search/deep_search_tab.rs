@@ -9,7 +9,6 @@
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, VirtualLayout};
-use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor::editor_goto;
 use crate::editor::editor_defs::EditorMoveDirection;
@@ -312,7 +311,7 @@ impl DeepSearchTab {
         };
         if !vfs_file_test(&root, FILE_TEST_IS_DIR) {
             // over SFTP for a remote machine's folder
-            let shown = remote_path::display(self.app, &root);
+            let shown = self.app.explorer.display_path(&root);
             // TRANSLATORS: %s is a folder path
             f.show_error(Some(f.folder.upcast_ref()), Some(printf_s(&tr("No such folder: %s"), &shown)));
             return;
@@ -810,7 +809,7 @@ fn show_page(app: App, dt: &DeepSearchTab) -> bool {
 pub fn deep_search_tab_show(app: App, path: &[u8]) {
     let Some(dt) = ensure_page(app) else { return };
     // machine:path, not the local folder it is seen at
-    let shown = remote_path::display(app, path);
+    let shown = app.explorer.display_path(path);
     set_entry(&dt.form.folder, &shown);
     if show_page(app, &dt) {
         dt.form.name.grab_focus();

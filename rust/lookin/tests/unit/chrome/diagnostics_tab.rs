@@ -20,7 +20,7 @@ use lookin::chrome::diagnostics_tab::*;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, VirtualLayout};
-use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
+use lookin::explorer::remote_store::RemoteMachine;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
@@ -193,7 +193,7 @@ fn world_free(w: World) {
     w.win.destroy();
     drop(w);
     spin(50);
-    remote_free(app);
+    app.explorer.remote_free();
     app_events_free(app);
 }
 
@@ -294,7 +294,7 @@ fn machine(app: App, id: &str, host: &str, connected: bool) {
         let path = rm.target().control_path().expect("a control path");
         let _ = std::fs::write(path, "");
     }
-    add_machine(app, rm);
+    app.explorer.add_machine(rm);
 }
 
 fn set_remote(app: App, id: &str) {

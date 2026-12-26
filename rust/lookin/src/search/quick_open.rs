@@ -10,14 +10,12 @@ use crate::code::code_index::{code_index_all_files, code_index_project_root};
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::App;
-use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::core::view_modes::SidebarView;
 use crate::editor::editor::editor_open;
 use crate::editor::editor_defs::{app_base_dir, app_window};
 use crate::explorer::file_list_nav::{reload_directory, reveal_path_in_tree};
 use crate::explorer::nav_history::{nav_history_file_opened, nav_history_recent};
-use crate::explorer::tree_nav::tree_nav_set_view;
 use crate::gettext::tr;
 use crate::glib::{printf_s, printf_u};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
@@ -317,7 +315,7 @@ impl Picker {
         }
         if is_folder {
             // A recent folder becomes the explorer's folder
-            tree_nav_set_view(app, SidebarView::Files);
+            app.explorer.set_view(SidebarView::Files);
             reload_directory(app, &path);
             if let Some(tree) = app.explorer.tree_view.get() {
                 tree.grab_focus();
@@ -523,7 +521,7 @@ pub fn quick_open_show(app: App) {
     }
     let root = code_index_project_root(&base);
     // the machine's name for its folder
-    let root_name = root.as_deref().and_then(|r| remote_path::display_name(app, r));
+    let root_name = root.as_deref().and_then(|r| app.explorer.display_name(r));
     let title =
         crate::glib::lossy(&printf_s(&tr("Go to File in %s"), &root_name.unwrap_or_else(|| b"(null)".to_vec())));
     let p = picker_new(app, &title, &tr("Type part of a file name or path"));

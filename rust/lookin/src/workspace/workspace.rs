@@ -41,10 +41,9 @@ use crate::editor::editor::{
 use crate::editor::editor_swap::editor_swap_place;
 use crate::editor::editor_watch::editor_watch_check_all;
 use crate::explorer::explorer_tree::ExplorerTreeState;
-use crate::explorer::file_list_nav::{cancel_listing_scans, check_listing, refresh_listing_with_path};
+use crate::explorer::file_list_nav::{check_listing, refresh_listing_with_path};
 use crate::explorer::fs_watch::sync_directory_monitors;
 use crate::explorer::nav_history::nav_history_workspace_removed;
-use crate::explorer::tree_nav::{select_first_row, tree_nav_select_by_path, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_workspace_hidden, games_workspace_removed, games_workspace_shown};
 use crate::git::git_state::{git_state_put, git_state_take};
 use crate::jupyter::ipynb_tab::{ipynb_tab_workspace_hidden, ipynb_tab_workspace_removed, ipynb_tab_workspace_shown};
@@ -223,7 +222,7 @@ pub fn workspace_save_current(app: App) {
     *ws.expanded_paths.borrow_mut() = paths;
 
     if app.explorer.tree.is_set() && !app.explorer.scan_pending.get() {
-        ws.selected_path.set(tree_nav_selected_row(app).map(|r| r.path_bytes()).as_deref());
+        ws.selected_path.set(app.explorer.selected_row().map(|r| r.path_bytes()).as_deref());
     }
 
     if let Some(right) = app.frame.right_paned.get() {
@@ -456,11 +455,11 @@ fn swap_explorer_rows(app: App, idx: i32) -> bool {
         .then(|| ws_at(app, app.workspaces.current.get()));
     // Rows still waiting for their listing are not worth keeping
     let keep = from.filter(|_| !app.explorer.scan_pending.get());
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
 
     let parked = to.ext.take::<ParkedRows>().and_then(|p| p.0.take());
     let had_rows = parked.is_some();
-    let old = tree_nav_tree(app).map(|tree| tree.swap_state(parked));
+    let old = app.explorer.tree().map(|tree| tree.swap_state(parked));
     let old_git = git_state_take(&app.ext);
     git_state_put(&app.ext, git_state_take(&to.ext));
 
@@ -573,7 +572,7 @@ pub fn workspace_switch(app: App, idx: i32) {
 
     let ws = ws_at(app, idx);
     let target = ws.selected_path.get();
-    let select_target = || target.as_deref().is_some_and(|t| tree_nav_select_by_path(app, t));
+    let select_target = || target.as_deref().is_some_and(|t| app.explorer.select_by_path(t));
     app.editors.dedicated.set(ws.editor_dedicated.get());
 
     if ws_changed {
@@ -639,12 +638,12 @@ pub fn workspace_switch(app: App, idx: i32) {
     if restored_rows && files_view {
         // The rows are this workspace's own, as it was left: preview its
         // selection now, then check the directory quietly in the background
-        if tree_nav_selected_row(app).is_some() {
+        if app.explorer.selected_row().is_some() {
             if let Some(tree) = app.explorer.tree.get() {
                 tree.emit_by_name::<()>("selection-changed", &[]);
             }
         } else if !select_target() {
-            select_first_row(app);
+            app.explorer.select_first();
         }
         check_listing(app);
     } else if need_rescan || ws_changed {
@@ -654,16 +653,16 @@ pub fn workspace_switch(app: App, idx: i32) {
             // row selected before the switch (or none): select this workspace's
             // row instead, which also refreshes the preview
             let found = target.as_deref().is_some_and(|t| !t.is_empty()) && select_target();
-            if !found && tree_nav_selected_row(app).is_none() {
-                select_first_row(app);
+            if !found && app.explorer.selected_row().is_none() {
+                app.explorer.select_first();
             }
         }
     } else if target.is_some() {
         if !select_target() {
-            select_first_row(app);
+            app.explorer.select_first();
         }
     } else {
-        select_first_row(app);
+        app.explorer.select_first();
     }
     if let Some(notebook) = app.frame.notebook.get().filter(|nb| page > 0 && page < nb.n_pages() as i32) {
         notebook.set_current_page(Some(page as u32));

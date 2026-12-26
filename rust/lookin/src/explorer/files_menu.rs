@@ -25,8 +25,6 @@ use crate::explorer::file_list_nav::{
     activate_selected_entry, create_new_file_in_tree, create_new_folder_in_tree, go_back_directory,
     go_forward_directory, rename_selected_in_tree, trash_selected_in_tree, undo_last_file_move,
 };
-use crate::explorer::file_moves::file_moves_can_undo;
-use crate::explorer::tree_nav::{tree_nav_select, tree_nav_tree};
 use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
 use crate::git::git_tab::git_tab_show_history;
@@ -278,7 +276,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     gesture.set_state(gtk4::EventSequenceState::Claimed);
 
     let base_dir = app.explorer.base_dir.get().unwrap_or_default();
-    let tree = tree_nav_tree(app);
+    let tree = app.explorer.tree();
     let row = tree
         .as_ref()
         .and_then(|t| t.row_at(x, y))
@@ -286,7 +284,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     // The "." row is the folder shown: its menu, not an entry's
     let row = match (row, &tree) {
         (Some(row), _) => {
-            tree_nav_select(app, &row);
+            app.explorer.select(&row);
             Some(row).filter(|r| r.path_bytes() != base_dir)
         }
         (None, Some(tree)) => {
@@ -309,7 +307,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
         Some(row) => fill_entry_menu(&m, row),
         None => fill_folder_menu(&m, &base_dir),
     }
-    if file_moves_can_undo(app) {
+    if app.explorer.file_moves_can_undo() {
         menu_separator(&m);
         menu_item(&m, &tr("Undo"), Some("u"), Action::Undo);
     }

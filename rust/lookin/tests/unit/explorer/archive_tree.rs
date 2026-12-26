@@ -1,7 +1,7 @@
 //! Unit tests of archive_tree (rust/lookin/src/explorer/archive_tree.rs):
 //! archive rows made like file_list makes them in an explorer tree of a
 //! window, the tree's "row-toggled" handled by
-//! archive_tree_handle_row_toggled(). Listing (folders first, names without
+//! Explorer::archive_tree_handle_row_toggled(). Listing (folders first, names without
 //! case, folders made from the files' paths, unsafe names cleaned or dropped,
 //! empty folders, the entry paths as stored), an archive collapsed then
 //! opened again, collapsed or removed while listing, unreadable, empty and too
@@ -19,7 +19,6 @@ use lookin::core::app_types::App;
 use lookin::explorer::archive_tree::*;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -64,7 +63,7 @@ fn app() -> App {
 }
 
 fn tree() -> ExplorerTreeObj {
-    tree_nav_tree(app()).expect("a tree")
+    app().explorer.tree().expect("a tree")
 }
 
 fn wait_ms(ms: u64) {
@@ -110,7 +109,7 @@ fn setup() {
     let win = Window::builder().default_width(400).default_height(600).child(&scroll).build();
     win.present();
     tree.connect_row_toggled(move |_, row, open| {
-        archive_tree_handle_row_toggled(app, row, open);
+        app.explorer.archive_tree_handle_row_toggled(row, open);
     });
     tree.connect_selection_changed(|_| SELECTIONS.set(SELECTIONS.get() + 1));
     APP.set(Some(app));
@@ -233,7 +232,7 @@ fn is_entry(row: &RowObj) -> bool {
 }
 
 fn toggled(row: &RowObj, expanded: bool) -> bool {
-    archive_tree_handle_row_toggled(app(), row, expanded)
+    app().explorer.archive_tree_handle_row_toggled(row, expanded)
 }
 
 fn expand(row: &RowObj, expanded: bool) {

@@ -29,7 +29,7 @@ use lookin::core::ssh_session::SshArgv;
 use lookin::core::ssh_session::{ssh_session_set_env, ssh_session_set_program};
 use lookin::core::vfs::vfs_is_remote;
 use lookin::explorer::remote_session::*;
-use lookin::explorer::remote_store::{add_machine, delete_machine, remote_machines, MachineRef, RemoteMachine};
+use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
@@ -314,7 +314,7 @@ fn drive() {
             let m = waiting.borrow().clone();
             AGAIN_RESULT.set(Some(remote_session_connect(app(), &m, b"/virtual/again")));
         } else {
-            delete_machine(app(), &waiting);
+            app().explorer.delete_machine(&waiting);
         }
         AGAIN.set(0);
         WAITING.set(None);
@@ -356,7 +356,7 @@ fn machine(id: &str, what: &str, name: &str) -> MachineRef {
     rm.set_identity_file(Some(b""));
     rm.set_mount_point(Some(format!("/virtual/{id}").as_bytes()));
     rm.is_connected = true;
-    add_machine(app(), rm)
+    app().explorer.add_machine(rm)
 }
 
 fn setup(mux: bool) {
@@ -378,10 +378,10 @@ fn setup(mux: bool) {
         ssh_session_set_env(b"SSH_ASKPASS", Some(program));
     }
     let app = app();
-    for rm in remote_machines(app) {
+    for rm in app.explorer.remote_machines() {
         let m = rm.borrow().clone();
         m.close_session();
-        delete_machine(app, &rm);
+        app.explorer.delete_machine(&rm);
     }
     set_mux(mux);
     app.frame.window.set(Some(&win()));

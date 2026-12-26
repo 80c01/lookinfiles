@@ -10,7 +10,6 @@ use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_extension, file_kind_from_name};
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::tree_nav::tree_nav_tree;
 use crate::media::image_preview::image_preview_prefetch;
 
 /// Rows decoded ahead, from the selection: going down first
@@ -29,7 +28,7 @@ impl RowObj {
 
 /// Decode ahead the images next to the selected row
 pub fn image_prefetch_neighbours(app: App) {
-    let tree = tree_nav_tree(app);
+    let tree = app.explorer.tree();
     let selected = tree.as_ref().and_then(|t| Some((t, t.position(&t.selected()?)?)));
     let paths: Vec<Vec<u8>> = selected.map_or(Vec::new(), |(tree, pos)| {
         NEIGHBOUR_OFFSETS

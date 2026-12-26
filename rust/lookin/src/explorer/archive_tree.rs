@@ -7,9 +7,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::tree_nav::tree_nav_tree;
 use crate::formats::archive_extract::{archive_extract_cache_path, archive_extract_clean_path, archive_extract_entry};
 use crate::formats::archive_listing::archive_list;
 use crate::formats::archive_listing::EntryKind;
@@ -240,86 +239,88 @@ impl RowObj {
     }
 }
 
-fn on_listed(app: App, row: &RowObj, d: ListData) {
-    row.set_archive_loading(false);
-    let expanded = tree_nav_tree(app).is_some_and(|t| t.is_expanded(row));
-    if row.parent_or_root().is_none() || !expanded {
-        return;
-    }
-    // Never leave the row without children: that collapses it
-    let note = row.child(0);
-    let Some(root) = d.root.as_deref() else {
-        let unreadable = tr("cannot read the archive");
-        let reason = d.error.as_deref().unwrap_or(&unreadable);
-        let mut label = b"  (".to_vec();
-        label.extend_from_slice(reason.as_bytes());
-        label.push(b')');
+impl Explorer {
+    fn archive_listed(&self, row: &RowObj, d: ListData) {
+        row.set_archive_loading(false);
+        let expanded = self.tree().is_some_and(|t| t.is_expanded(row));
+        if row.parent_or_root().is_none() || !expanded {
+            return;
+        }
+        // Never leave the row without children: that collapses it
+        let note = row.child(0);
+        let Some(root) = d.root.as_deref() else {
+            let unreadable = tr("cannot read the archive");
+            let reason = d.error.as_deref().unwrap_or(&unreadable);
+            let mut label = b"  (".to_vec();
+            label.extend_from_slice(reason.as_bytes());
+            label.push(b')');
+            if let Some(note) = &note {
+                note.set_label(&label);
+            }
+            return;
+        };
+        row.apply_archive_node(&row.path_bytes(), root);
+        let mut more = !root.kids.is_empty();
+        if d.incomplete {
+            row.append_archive_note(tr("  (more entries not shown)").as_bytes());
+            more = true;
+        }
         if let Some(note) = &note {
-            note.set_label(&label);
-        }
-        return;
-    };
-    row.apply_archive_node(&row.path_bytes(), root);
-    let mut more = !root.kids.is_empty();
-    if d.incomplete {
-        row.append_archive_note(tr("  (more entries not shown)").as_bytes());
-        more = true;
-    }
-    if let Some(note) = &note {
-        if more {
-            note.remove();
-        } else {
-            note.set_label(tr("  (empty)").as_bytes());
-        }
-    }
-    row.set_loaded(true);
-}
-
-fn start_listing(app: App, row: &RowObj) {
-    if row.archive_is_loading() {
-        return;
-    }
-    row.set_archive_loading(true);
-    // Reuse the placeholder: a row emptied while expanded collapses
-    let first = if row.n_children() == 1 { row.child(0) } else { None };
-    match first.filter(|f| f.is("-")) {
-        Some(first) => first.set_label(tr("  (reading...)").as_bytes()),
-        None => {
-            row.append_archive_note(tr("  (reading...)").as_bytes());
-            while row.n_children() > 1 {
-                row.remove_at(0);
+            if more {
+                note.remove();
+            } else {
+                note.set_label(tr("  (empty)").as_bytes());
             }
         }
+        row.set_loaded(true);
     }
-    let archive = row.path_bytes();
-    let row = row.clone();
-    glib::MainContext::default().spawn_local(async move {
-        if let Ok(d) = gio::spawn_blocking(move || list_thread(&archive)).await {
-            on_listed(app, &row, d);
-        }
-    });
-}
 
-/// Row expanded or collapsed: lists the archive on first expansion. True
-/// when the row is an archive or an entry (nothing else to do).
-pub fn archive_tree_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
-    if row.is("arc_dir") {
-        return true;
-    }
-    if !row.is_archive() {
-        return false;
-    }
-    if expanded {
-        if !row.loaded() {
-            start_listing(app, row);
+    fn archive_start_listing(&'static self, row: &RowObj) {
+        if row.archive_is_loading() {
+            return;
         }
-    } else if !row.archive_is_loading() {
-        // Drop the entries: the next expansion reads the archive again
-        row.remove_children();
-        row.append_archive_note(b"...");
-        row.set_loaded(false);
+        row.set_archive_loading(true);
+        // Reuse the placeholder: a row emptied while expanded collapses
+        let first = if row.n_children() == 1 { row.child(0) } else { None };
+        match first.filter(|f| f.is("-")) {
+            Some(first) => first.set_label(tr("  (reading...)").as_bytes()),
+            None => {
+                row.append_archive_note(tr("  (reading...)").as_bytes());
+                while row.n_children() > 1 {
+                    row.remove_at(0);
+                }
+            }
+        }
+        let archive = row.path_bytes();
+        let row = row.clone();
+        glib::MainContext::default().spawn_local(async move {
+            if let Ok(d) = gio::spawn_blocking(move || list_thread(&archive)).await {
+                self.archive_listed(&row, d);
+            }
+        });
     }
-    true
+
+    /// Row expanded or collapsed: lists the archive on first expansion. True
+    /// when the row is an archive or an entry (nothing else to do).
+    pub fn archive_tree_handle_row_toggled(&'static self, row: &RowObj, expanded: bool) -> bool {
+        if row.is("arc_dir") {
+            return true;
+        }
+        if !row.is_archive() {
+            return false;
+        }
+        if expanded {
+            if !row.loaded() {
+                self.archive_start_listing(row);
+            }
+        } else if !row.archive_is_loading() {
+            // Drop the entries: the next expansion reads the archive again
+            row.remove_children();
+            row.append_archive_note(b"...");
+            row.set_loaded(false);
+        }
+        true
+    }
 }
 
 // ---- Extraction -------------------------------------------------------
@@ -331,7 +332,7 @@ thread_local! {
 
 fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), String>) {
     IN_FLIGHT.with_borrow_mut(|set| set.remove(dest));
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     if tree.selected().as_ref() != Some(row) {
         return;
     }

@@ -9,7 +9,6 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_image_file;
 use crate::editor::editor::editor_open;
-use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{tr, tr_static};
 use crate::glib::{printf_s, printf_strs};
 use crate::media::image_utils::image_from_file;
@@ -900,7 +899,9 @@ impl Page {
 /// An image path and a theme name typed by the user; None if cancelled
 /// or one is empty
 fn prompt_image(app: App) -> Option<(String, String)> {
-    let selected = tree_nav_selected_row(app)
+    let selected = app
+        .explorer
+        .selected_row()
         .map(|r| r.path_bytes())
         .filter(|p| !p.is_empty() && is_image_file(p))
         .unwrap_or_default();

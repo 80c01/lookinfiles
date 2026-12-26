@@ -204,7 +204,7 @@ impl Form {
 pub(crate) fn folder_path(app: App, f: &Form) -> Option<Vec<u8>> {
     let typed = field_text(&f.folder);
     let path = crate::glib::strip(&typed);
-    if let Some(local) = crate::core::remote_path::parse(app, path) {
+    if let Some(local) = app.explorer.parse_path(path) {
         // "machine:path": where it is seen here (None: outside the
         // machine's folder)
         return local;

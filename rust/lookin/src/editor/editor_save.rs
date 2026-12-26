@@ -8,7 +8,6 @@
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{App, Tab};
-use crate::core::remote_path;
 use crate::core::vfs::vfs_is_remote;
 use crate::editor::editor::{editor_current, preview_path, update_preview_after_save};
 use crate::editor::editor_defs::{app_base_dir, app_tabs, tab_alive};
@@ -174,7 +173,7 @@ pub fn editor_save_all(app: App) {
 /// (else the current folder), "~/" the home folder, "machine:/path" a remote
 /// one. None: outside the folder opened on the remote machine
 pub fn editor_named_path(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
-    if let Some(found) = remote_path::parse(app, name) {
+    if let Some(found) = app.explorer.parse_path(name) {
         return found;
     }
     let path = match name.strip_prefix(b"~/") {

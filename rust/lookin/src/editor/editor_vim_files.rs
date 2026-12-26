@@ -9,7 +9,7 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::{App, Tab};
-use crate::core::{remote_path, text_encoding, vfs};
+use crate::core::{text_encoding, vfs};
 use crate::editor::editor::{editor_close, editor_open, editor_save_current_force};
 use crate::editor::editor_defs::{app_base_dir, tab_alive};
 use crate::editor::editor_modes::editor_save_tab_as;
@@ -52,7 +52,7 @@ fn find_named(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
         vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_EXISTS as i32)
             && !vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_IS_DIR as i32)
     };
-    if let Some(found) = remote_path::parse(app, name) {
+    if let Some(found) = app.explorer.parse_path(name) {
         return found.filter(|p| is_file(p));
     }
     let home =

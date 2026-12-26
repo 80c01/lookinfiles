@@ -14,10 +14,6 @@ use crate::core::nav_keys::NavPrefix;
 use crate::core::view_modes::SidebarView;
 use crate::editor::editor::apply_language;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::tree_nav::{
-    select_first_row, tree_nav_block_selection_handler, tree_nav_reveal, tree_nav_reveal_quietly,
-    tree_nav_selected_row, tree_nav_tree, tree_nav_unblock_selection_handler,
-};
 use crate::gettext::{tr, tr_static};
 use crate::notes::note_types::NoteType;
 use crate::notes::notes_actions::{
@@ -259,7 +255,7 @@ pub fn notes_reexpand(app: App) {
     if app.explorer.view.get() != SidebarView::Notes {
         return;
     }
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     let Some(mgr) = notes_snapshot(app) else { return };
 
     for row in tree.root().children() {
@@ -306,8 +302,8 @@ pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool 
 
 /// Select the row of a note or notebook by path, showing it if needed
 pub(crate) fn notes_select_path(app: App, path: &[u8]) {
-    if let Some(row) = tree_nav_tree(app).and_then(|tree| tree.root().find_by_path(path)) {
-        tree_nav_reveal(app, &row);
+    if let Some(row) = app.explorer.tree().and_then(|tree| tree.root().find_by_path(path)) {
+        app.explorer.reveal(&row);
     }
 }
 
@@ -315,22 +311,22 @@ pub fn notes_refresh(app: App) {
     if app.explorer.view.get() != SidebarView::Notes {
         return;
     }
-    let Some(tree) = tree_nav_tree(app) else { return };
-    let sel_path = tree_nav_selected_row(app).map(|row| row.path_bytes()).filter(|p| !p.is_empty());
+    let Some(tree) = app.explorer.tree() else { return };
+    let sel_path = app.explorer.selected_row().map(|row| row.path_bytes()).filter(|p| !p.is_empty());
 
-    tree_nav_block_selection_handler(app);
+    app.explorer.block_selection();
     tree.clear();
     notes_append_rows(&tree.root(), app);
     notes_reexpand(app);
-    tree_nav_unblock_selection_handler(app);
+    app.explorer.unblock_selection();
 
     let row = sel_path.and_then(|p| tree.root().find_by_path(p));
     // The same row again (e.g. a note saved): its preview is re-rendered
     // without bringing the preview tab in front of the editor
-    if row.is_some_and(|row| tree_nav_reveal_quietly(app, &row)) {
+    if row.is_some_and(|row| app.explorer.reveal_quietly(&row)) {
         app_emit(app, AppEvent::PreviewStale);
     } else {
-        select_first_row(app);
+        app.explorer.select_first();
     }
     app_emit(app, AppEvent::ChromeChanged);
 }
@@ -354,7 +350,7 @@ pub(crate) fn notes_selected(app: App) -> Selected {
     if app.explorer.view.get() != SidebarView::Notes {
         return Selected::None;
     }
-    let Some(row) = tree_nav_selected_row(app) else { return Selected::None };
+    let Some(row) = app.explorer.selected_row() else { return Selected::None };
     let (name, path) = (row.name_bytes(), row.path_bytes());
     notes_mgr_with(app, |mgr| {
         if row.is("notebook") {
@@ -536,7 +532,7 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-    if let Some(tree) = tree_nav_tree(app) {
+    if let Some(tree) = app.explorer.tree() {
         match tree.row_at(x, y) {
             Some(row) => {
                 tree.select(&row);

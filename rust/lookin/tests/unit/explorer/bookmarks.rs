@@ -31,16 +31,13 @@ use lookin::core::nav_keys::NavPrefix;
 use lookin::core::view_modes::SidebarView;
 use lookin::explorer::bookmarks::{
     bookmarks_add, bookmarks_add_fixed_at, bookmarks_add_from_context, bookmarks_add_requested, bookmarks_add_session,
-    bookmarks_any_expanded, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_folder_names, bookmarks_free,
-    bookmarks_init, bookmarks_loaded, bookmarks_move_selected, bookmarks_refresh, bookmarks_toggle_collapse_expand,
-    bookmarks_toggle_sort,
+    bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_move_selected, bookmarks_refresh,
+    bookmarks_toggle_collapse_expand, bookmarks_toggle_sort,
 };
 use lookin::explorer::bookmarks_menu::{bookmarks_activate_selected, bookmarks_handle_key};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
-use lookin::explorer::file_list_nav::cancel_listing_scans;
-use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::test_hooks::LAUNCH_DEFAULT_FOR_URI;
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
@@ -126,7 +123,7 @@ fn app() -> App {
 }
 
 fn tree() -> ExplorerTreeObj {
-    tree_nav_tree(app()).expect("a tree")
+    app().explorer.tree().expect("a tree")
 }
 
 fn set_script(s: &str) {
@@ -244,16 +241,16 @@ fn has_label(label: &str) -> bool {
 
 fn select_label(label: &str) {
     let row = find_label(label);
-    tree_nav_select(app(), &row);
+    app().explorer.select(&row);
 }
 
 fn selected() -> String {
-    tree_nav_selected_row(app()).map_or("-".to_string(), |row| row.label())
+    app().explorer.selected_row().map_or("-".to_string(), |row| row.label())
 }
 
 /// The folder names offered by a dropdown, and the default index
 fn folder_names() -> (String, u32) {
-    let (names, def) = bookmarks_folder_names(app());
+    let (names, def) = app().explorer.bookmarks_folder_names();
     (names.join("|"), def)
 }
 
@@ -281,12 +278,12 @@ fn setup(xml: Option<&str>) {
     }
     let app = app();
     tree().unselect_all(); // else selected again (by its id)
-    bookmarks_free(app);
+    app.explorer.bookmarks_free();
     write_config("bookmarks", None);
     write_config("bookmarks.xml", xml);
     app.explorer.base_dir.set(Some(ROOT.with_borrow(String::clone).as_bytes()));
     app.explorer.view.set(SidebarView::Bookmarks);
-    bookmarks_init(app);
+    app.explorer.bookmarks_init();
     bookmarks_refresh(app);
     spin(50);
     calls_clear();
@@ -312,7 +309,7 @@ fn load() {
         return;
     }
     setup(None);
-    assert!(bookmarks_loaded(app()));
+    assert!(app().explorer.bookmarks_loaded());
     assert_rows(" No bookmarks yet — press a or Ctrl+D to add one");
     setup_sample();
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(1) notes.txt<~/notes.txt> Saved<Saved workspace>");
@@ -325,7 +322,7 @@ fn load() {
     );
     // A folder expanded inside a collapsed one: some expanded
     set_expanded(&find_label("Work"), false);
-    assert!(bookmarks_any_expanded(app()));
+    assert!(app().explorer.bookmarks_any_expanded());
     // Malformed: what came before the error kept
     expect_message(
         None,
@@ -336,10 +333,10 @@ fn load() {
     assert_expected_messages();
     assert_rows(" A/(1)");
     // The legacy flat file: imported (a link twice once), then saved
-    bookmarks_free(app());
+    app().explorer.bookmarks_free();
     write_config("bookmarks.xml", None);
     write_config("bookmarks", Some("BM::Old\n  /tmp  \n\n/tmp\n/etc\n"));
-    bookmarks_init(app());
+    app().explorer.bookmarks_init();
     bookmarks_refresh(app());
     assert_rows(" Old/ tmp</tmp> etc</etc>");
     assert_eq!(
@@ -349,9 +346,9 @@ fn load() {
                 <bookmark name=\"tmp\" target=\"/tmp\"/>\n  \
                 <bookmark name=\"etc\" target=\"/etc\"/>\n</bookmarks>\n"
     );
-    bookmarks_free(app());
-    assert!(!bookmarks_loaded(app()));
-    bookmarks_free(app());
+    app().explorer.bookmarks_free();
+    assert!(!app().explorer.bookmarks_loaded());
+    app().explorer.bookmarks_free();
 }
 
 fn add() {
@@ -417,7 +414,7 @@ fn add() {
     select_label("Docs");
     bookmarks_add_session(app, b"Here", b"lookinfiles-session://0e0e0e0e");
     assert_eq!(selected(), "Here");
-    assert_eq!(tree_nav_selected_row(app).and_then(|r| r.parent()), Some(find_label("Work")));
+    assert_eq!(app.explorer.selected_row().and_then(|r| r.parent()), Some(find_label("Work")));
 }
 
 fn edit() {
@@ -429,9 +426,9 @@ fn edit() {
     // A folder collapsed by hand: saved
     set_expanded(&find_label("Work"), false);
     assert!(read_config("bookmarks.xml").contains("<folder name=\"Work\" icon=\"starred\" expanded=\"false\">"));
-    assert!(!bookmarks_any_expanded(app));
+    assert!(!app.explorer.bookmarks_any_expanded());
     bookmarks_toggle_collapse_expand(app);
-    assert!(bookmarks_any_expanded(app));
+    assert!(app.explorer.bookmarks_any_expanded());
     assert!(read_config("bookmarks.xml").contains("<folder name=\"Work\" icon=\"starred\" expanded=\"true\">"));
     assert_rows(
         " Work/(2)+{ Docs<~/docs> Inner/+{   (empty) } } Shut/(1)+{ Web<https://example.org/> } \
@@ -559,5 +556,5 @@ fn keys_and_activate() {
     assert_eq!(app.explorer.view.get(), SidebarView::Files);
     assert_eq!(crate::support::text(&app.explorer.base_dir).as_deref(), Some(ROOT.with_borrow(String::clone).as_str()));
     spin(300);
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
 }

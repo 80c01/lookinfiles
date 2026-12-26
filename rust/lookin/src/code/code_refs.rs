@@ -21,7 +21,6 @@ use crate::core::app_types::Tab;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
-use crate::core::remote_path;
 use crate::editor::editor::editor_goto;
 use crate::editor::editor_defs::tab_alive;
 use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, take_out_page};
@@ -634,7 +633,7 @@ pub(crate) fn show_references(
 pub fn code_refs_show_searching(app: App, query: &[u8], root: Option<&[u8]>) {
     let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
     rp.store.remove_all();
-    let base = root.and_then(|r| remote_path::display_name(app, r)).unwrap_or_default(); // a machine's name, not its folder's
+    let base = root.and_then(|r| app.explorer.display_name(r)).unwrap_or_default(); // a machine's name, not its folder's
     let markup =
         markup_sentence(&tr("Searching for %1$s in %2$s…"), &[Arg::S(&bold(query)), Arg::S(&g::markup_escape(&base))]);
     set_markup(&rp.header, &markup);

@@ -4,8 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_slots::Slot;
-use crate::core::app_types::App;
-use crate::core::remote_path;
+use crate::core::app_types::{App, Explorer};
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::folder_suggest::folder_suggest_attach;
 use crate::gettext::tr;
@@ -135,9 +134,11 @@ pub fn bookmark_default_name(target: Option<&[u8]>) -> Vec<u8> {
     basename(target).to_vec()
 }
 
-/// remote_path_display() of base_dir
-fn base_dir_shown(app: App) -> Option<String> {
-    app.explorer.base_dir.get().map(|b| text(&remote_path::display(app, &b)))
+impl Explorer {
+    /// remote_path_display() of base_dir
+    fn base_dir_shown(&self) -> Option<String> {
+        self.base_dir.get().map(|b| text(&self.display_path(&b)))
+    }
 }
 
 /// Present the dialog, focus `focus` and wait for a response; OK is refused
@@ -287,7 +288,7 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (ResponseTyp
             entry.set_editable(false);
         } else {
             let cur_btn = gtk4::Button::with_label(&tr("Current Directory"));
-            cur_btn.set_tooltip_text(base_dir_shown(app).as_deref());
+            cur_btn.set_tooltip_text(app.explorer.base_dir_shown().as_deref());
             let dir = app.explorer.base_dir.get();
             cur_btn.connect_clicked(glib::clone!(
                 #[weak]

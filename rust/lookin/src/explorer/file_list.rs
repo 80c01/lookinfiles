@@ -8,14 +8,12 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
 use crate::core::app_types::ExpandedPaths;
+use crate::core::app_types::{App, Explorer};
 use crate::core::profile;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::view_modes::SidebarView;
 use crate::core::view_modes::SortMode;
-use crate::explorer::archive_tree::archive_tree_handle_row_toggled;
-use crate::explorer::bookmarks::{bookmarks_handle_row_toggled, bookmarks_reexpand};
 use crate::explorer::dir_scan::{
     dir_scan_collect_expand_all, dir_scan_is_self, dir_scan_read, dir_scan_read_async, DirScanNode, PathSet,
 };
@@ -24,10 +22,6 @@ use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::file_list_nav::refresh_listing;
 use crate::explorer::fs_watch::sync_directory_monitors;
 use crate::explorer::remote::remote_handle_row_toggled;
-use crate::explorer::tree_nav::{
-    block_selection_handler, cancel_dir_scan, tree_nav_select_by_name, tree_nav_select_by_path, tree_nav_select_first,
-    tree_nav_selected_row, tree_nav_set_view, tree_nav_tree,
-};
 use crate::formats::archive_extract::archive_extract_can_browse;
 use crate::gettext::tr;
 use crate::git::git_remote::git_remote_scan;
@@ -60,21 +54,23 @@ fn sync_monitors(app: App) {
     sync_directory_monitors(app);
 }
 
-fn set_dir_scan_pending(app: App, pending: bool) {
-    app.explorer.scan_pending.set(pending);
-}
+impl Explorer {
+    fn set_dir_scan_pending(&self, pending: bool) {
+        self.scan_pending.set(pending);
+    }
 
-/// The paths of app.explorer.expanded_paths
-fn expanded_paths(app: App) -> Option<PathSet> {
-    Some(app.explorer.expanded_paths.borrow().clone())
-}
+    /// The paths of app.explorer.expanded_paths
+    fn expanded_paths(&self) -> Option<PathSet> {
+        Some(self.expanded_paths.borrow().clone())
+    }
 
-fn expanded_contains(app: App, path: &[u8]) -> bool {
-    app.explorer.expanded_paths.borrow().contains(path)
-}
+    fn expanded_contains(&self, path: &[u8]) -> bool {
+        self.expanded_paths.borrow().contains(path)
+    }
 
-fn expanded_add(app: App, path: &[u8]) {
-    app.explorer.expanded_paths.borrow_mut().insert(path.to_vec());
+    fn expanded_add(&self, path: &[u8]) {
+        self.expanded_paths.borrow_mut().insert(path.to_vec());
+    }
 }
 
 /// Forget path and the paths below it
@@ -87,19 +83,21 @@ fn git_badge(app: App, path: &[u8]) -> Vec<u8> {
     git_state_in(&app.ext).and_then(|g| g.badge(path).map(<[u8]>::to_vec)).unwrap_or_default()
 }
 
-/// A new app.explorer.cancellable (the previous one cancelled)
-fn new_dir_cancellable(app: App) -> gio::Cancellable {
-    cancel_dir_scan(app);
-    let c = gio::Cancellable::new();
-    app.explorer.cancellable.set(Some(c.clone()));
-    c
+impl Explorer {
+    /// A new app.explorer.cancellable (the previous one cancelled)
+    fn new_dir_cancellable(&self) -> gio::Cancellable {
+        self.cancel_dir_scan();
+        let c = gio::Cancellable::new();
+        self.cancellable.set(Some(c.clone()));
+        c
+    }
 }
 
 fn row_handled(app: App, row: &RowObj, expanded: bool) -> bool {
-    bookmarks_handle_row_toggled(app, row, expanded)
+    app.explorer.bookmarks_handle_row_toggled(row, expanded)
         || notes_handle_row_toggled(app, row, expanded)
         || remote_handle_row_toggled(app, row, expanded)
-        || archive_tree_handle_row_toggled(app, row, expanded)
+        || app.explorer.archive_tree_handle_row_toggled(row, expanded)
 }
 
 // ---- Git badges ---------------------------------------------------------
@@ -179,11 +177,11 @@ fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8
     git_state_put(&app.ext, state.map(Rc::new));
 
     if !status_equal {
-        if let Some(tree) = tree_nav_tree(app) {
+        if let Some(tree) = app.explorer.tree() {
             update_tree_git_statuses_recursive(app, &tree.root());
         }
         emit(app, AppEvent::ChromeChanged);
-        if tree_nav_selected_row(app).is_some_and(|sel| sel.is("dir")) {
+        if app.explorer.selected_row().is_some_and(|sel| sel.is("dir")) {
             emit(app, AppEvent::PreviewStale);
         }
     }
@@ -198,7 +196,7 @@ fn cancel_git_scan() {
 }
 
 /// Drop the result of the running git status scan (at exit)
-pub fn cancel_git_status_scan(_app: App) {
+pub fn cancel_git_status_scan() {
     cancel_git_scan();
 }
 
@@ -242,28 +240,30 @@ pub(crate) fn toggle_sidebar_view(app: App, view_asked: SidebarView) {
         vbox.set_visible(true);
         emit(app, AppEvent::LayoutRebuilt);
     }
-    tree_nav_set_view(app, if app.explorer.view.get() == view_asked { SidebarView::Files } else { view_asked });
+    app.explorer.set_view(if app.explorer.view.get() == view_asked { SidebarView::Files } else { view_asked });
     emit(app, AppEvent::ChromeChanged);
     refresh_listing(app);
     // Back to the files: the scan restores the selection
     if app.explorer.view.get() != SidebarView::Files || view_asked != SidebarView::Bookmarks {
-        tree_nav_select_first(app);
+        app.explorer.select_first();
     }
 }
 
-fn any_expanded(app: App) -> bool {
-    expanded_paths(app).is_some_and(|p| !p.is_empty())
-}
+impl Explorer {
+    fn any_path_expanded(&self) -> bool {
+        self.expanded_paths().is_some_and(|p| !p.is_empty())
+    }
 
-/// true when a directory is expanded: the collapse / expand toggle collapses
-pub fn files_any_expanded(app: App) -> bool {
-    any_expanded(app)
+    /// true when a directory is expanded: the collapse / expand toggle collapses
+    pub fn files_any_expanded(&self) -> bool {
+        self.any_path_expanded()
+    }
 }
 
 /// Expand all reads the folders on a worker thread (start_async_dir_scan)
 pub fn toggle_collapse_expand_files(app: App) {
-    let Some(tree) = tree_nav_tree(app) else { return };
-    if any_expanded(app) {
+    let Some(tree) = app.explorer.tree() else { return };
+    if app.explorer.any_path_expanded() {
         tree.collapse_all();
         app.explorer.expanded_paths.borrow_mut().clear();
     } else if let Some(dir) = app.explorer.base_dir.get() {
@@ -395,7 +395,7 @@ impl RowObj {
 
     /// Read one directory level into parent's children
     fn populate(&self, app: App, dirname: &[u8], show_hidden: bool, sort_mode: SortMode) {
-        let exp = expanded_paths(app);
+        let exp = app.explorer.expanded_paths();
         let start = profile::start();
         let mut node = dir_scan_read(dirname, show_hidden, sort_mode, exp.as_ref(), None);
         if self.is_root() {
@@ -414,21 +414,23 @@ impl RowObj {
 /// Fill the tree with a directory listing, synchronously (start-up); the
 /// git badges follow from a worker thread
 pub fn populate_tree(app: App, dirname: &[u8], show_hidden: bool, sort_mode: SortMode) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     tree.clear();
     tree.root().populate(app, dirname, show_hidden, sort_mode);
     start_async_git_scan(app);
 }
 
-/// Recursively expand directories that were previously expanded
-fn reexpand_paths_recursive(app: App, tree: &ExplorerTreeObj, parent: &RowObj) {
-    let mut i = 0;
-    while let Some(child) = parent.child(i) {
-        if child.is("dir") && expanded_contains(app, &child.path_bytes()) {
-            tree.set_expanded(&child, true);
-            reexpand_paths_recursive(app, tree, &child);
+impl Explorer {
+    /// Recursively expand directories that were previously expanded
+    fn reexpand_paths_recursive(&self, tree: &ExplorerTreeObj, parent: &RowObj) {
+        let mut i = 0;
+        while let Some(child) = parent.child(i) {
+            if child.is("dir") && self.expanded_contains(&child.path_bytes()) {
+                tree.set_expanded(&child, true);
+                self.reexpand_paths_recursive(tree, &child);
+            }
+            i += 1;
         }
-        i += 1;
     }
 }
 
@@ -552,13 +554,13 @@ fn merge_scan(app: App, tree: &ExplorerTreeObj, root_node: &DirScanNode) {
     let mut out = MergeResult::default();
     merge_level(app, tree, &tree.root(), Some(root_node), &mut out);
     for row in &out.new_dirs {
-        if expanded_contains(app, &row.path_bytes()) {
+        if app.explorer.expanded_contains(&row.path_bytes()) {
             tree.set_expanded(row, true);
-            reexpand_paths_recursive(app, tree, row);
+            app.explorer.reexpand_paths_recursive(tree, row);
         }
     }
     for row in &out.rebuilt {
-        reexpand_paths_recursive(app, tree, row);
+        app.explorer.reexpand_paths_recursive(tree, row);
     }
 }
 
@@ -573,7 +575,7 @@ fn on_level_read(app: App, row: RowObj, start_us: i64, node: Option<DirScanNode>
         [b"expand ", &path[..], format!(": {n} entries (scan, worker)").as_bytes()].concat()
     });
     let start = profile::start();
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     let Some(node) = node.as_ref().filter(|_| {
         !row.loaded() && app.explorer.view.get() == SidebarView::Files && tree.contains(&row) && tree.is_expanded(&row)
     }) else {
@@ -583,7 +585,7 @@ fn on_level_read(app: App, row: RowObj, start_us: i64, node: Option<DirScanNode>
     row.apply_dir_node(app, Some(node));
     row.set_loaded(true);
     set_batch_expanding(true);
-    reexpand_paths_recursive(app, &tree, &row);
+    app.explorer.reexpand_paths_recursive(&tree, &row);
     set_batch_expanding(false);
     sync_monitors(app);
     profile::done(start, || [b"expand ", &path[..], b" (rows)"].concat());
@@ -593,7 +595,7 @@ fn on_level_read(app: App, row: RowObj, start_us: i64, node: Option<DirScanNode>
 /// contents on a worker thread (the "..." placeholder stays meanwhile)
 fn on_dir_expanded(app: App, row: &RowObj) {
     let path = row.path_bytes();
-    expanded_add(app, &path);
+    app.explorer.expanded_add(&path);
     if !batch_expanding() {
         sync_monitors(app);
     }
@@ -603,7 +605,7 @@ fn on_dir_expanded(app: App, row: &RowObj) {
             &path,
             app.explorer.show_hidden.get(),
             app.explorer.sort_mode.get(),
-            expanded_paths(app),
+            app.explorer.expanded_paths(),
             Box::new(move |node| on_level_read(app, row, start_us, node)),
         );
     }
@@ -713,24 +715,26 @@ fn rows_match_node(
     true
 }
 
-/// Select the row asked for when the scan started (the preview handler is
-/// blocked while a path is restored: a plain refresh keeps the preview as
-/// it is)
-fn restore_selection(app: App, tree: &ExplorerTreeObj, scan: &DirScan) {
-    if let Some(path) = &scan.select_path {
-        block_selection_handler(app, true);
-        let found = tree_nav_select_by_path(app, path);
-        block_selection_handler(app, false);
-        if !found {
-            tree_nav_select_first(app);
+impl Explorer {
+    /// Select the row asked for when the scan started (the preview handler is
+    /// blocked while a path is restored: a plain refresh keeps the preview as
+    /// it is)
+    fn restore_selection(&self, tree: &ExplorerTreeObj, scan: &DirScan) {
+        if let Some(path) = &scan.select_path {
+            self.set_selection_blocked(true);
+            let found = self.select_by_path(path);
+            self.set_selection_blocked(false);
+            if !found {
+                self.select_first();
+            }
+        } else if scan.select_name.as_ref().is_none_or(|name| !self.select_by_name(name)) {
+            self.select_first();
         }
-    } else if scan.select_name.as_ref().is_none_or(|name| !tree_nav_select_by_name(app, name)) {
-        tree_nav_select_first(app);
-    }
-    // After a workspace switch the preview must show this workspace's
-    // selection instead of the previous one
-    if scan.refresh_preview {
-        tree.emit_by_name::<()>("selection-changed", &[]);
+        // After a workspace switch the preview must show this workspace's
+        // selection instead of the previous one
+        if scan.refresh_preview {
+            tree.emit_by_name::<()>("selection-changed", &[]);
+        }
     }
 }
 
@@ -748,22 +752,22 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     if cancellable.is_cancelled() || current != app.explorer.cancellable.ptr() {
         return;
     }
-    set_dir_scan_pending(app, false);
+    app.explorer.set_dir_scan_pending(false);
     let Some((root_node, expanded)) = result else { return };
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     if scan.expand_all {
         for path in &expanded {
-            expanded_add(app, path);
+            app.explorer.expanded_add(path);
         }
     }
 
     if rows_match_node(&app.explorer.view, &tree, &tree.root(), Some(&root_node)) {
         // Nothing changed: the rows, their expansion and the scroll position stay
-        if scan.keep_view && tree_nav_selected_row(app).is_some() {
+        if scan.keep_view && app.explorer.selected_row().is_some() {
             start_async_git_scan(app);
             return;
         }
-        restore_selection(app, &tree, &scan);
+        app.explorer.restore_selection(&tree, &scan);
         emit(app, AppEvent::ChromeChanged);
         start_async_git_scan(app);
         return;
@@ -772,12 +776,12 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     if scan.keep_view {
         // The rows shown are rebuilt: keep the row selected now, not the
         // one selected when the scan started
-        if let Some(path) = tree_nav_selected_row(app).map(|s| s.path_bytes()).filter(|p| !p.is_empty()) {
+        if let Some(path) = app.explorer.selected_row().map(|s| s.path_bytes()).filter(|p| !p.is_empty()) {
             scan.select_path = Some(path);
         }
     }
 
-    block_selection_handler(app, true);
+    app.explorer.set_selection_blocked(true);
 
     let saved_page = preview_notebook(app).and_then(|n| n.current_page());
 
@@ -791,8 +795,8 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
         tree.clear();
         let root = tree.root();
         root.apply_dir_node(app, Some(&root_node));
-        reexpand_paths_recursive(app, &tree, &root);
-        bookmarks_reexpand(app);
+        app.explorer.reexpand_paths_recursive(&tree, &root);
+        app.explorer.bookmarks_reexpand();
         notes_reexpand(app);
     }
     set_batch_expanding(false);
@@ -800,10 +804,10 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     if scan.expand_all && !app.workspaces.switching.get() {
         emit(app, AppEvent::LayoutChanged); // the workspace keeps the expansion
     }
-    block_selection_handler(app, false);
-    let sel = if merged { tree_nav_selected_row(app) } else { None };
+    app.explorer.set_selection_blocked(false);
+    let sel = if merged { app.explorer.selected_row() } else { None };
     if sel.is_none_or(|s| scan.refresh_preview || Some(s.path_bytes()) != scan.select_path) {
-        restore_selection(app, &tree, &scan);
+        app.explorer.restore_selection(&tree, &scan);
     }
 
     if let Some(page) = saved_page.filter(|&p| p > 0) {
@@ -831,9 +835,9 @@ pub(crate) fn start_async_dir_scan(
     preview: bool,
     expand_all: bool,
 ) {
-    let cancellable = new_dir_cancellable(app);
+    let cancellable = app.explorer.new_dir_cancellable();
     if !keep_view {
-        set_dir_scan_pending(app, true); // the rows shown are not this listing's yet
+        app.explorer.set_dir_scan_pending(true); // the rows shown are not this listing's yet
     }
     cancel_git_scan();
 
@@ -847,7 +851,7 @@ pub(crate) fn start_async_dir_scan(
         keep_view,
         expand_all,
     };
-    let expanded = expanded_paths(app).unwrap_or_default();
+    let expanded = app.explorer.expanded_paths().unwrap_or_default();
     let (worker_dir, worker_cancellable) = (scan.dirname.clone(), cancellable.clone());
     let worker = gio::spawn_blocking(move || {
         dir_scan_worker(&worker_dir, show_hidden, sort_mode, expanded, expand_all, &worker_cancellable)

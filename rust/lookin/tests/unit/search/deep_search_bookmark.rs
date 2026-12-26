@@ -17,7 +17,6 @@ use gtk4::prelude::*;
 use gtk4::ResponseType;
 use lookin::core::app_types::App;
 use lookin::core::app_types::DeepSearchRequest;
-use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::search::deep_search_bookmark::{deep_search_bookmark_open, deep_search_bookmark_save};
 use lookin::search::deep_search_request::deep_search_request_run;
 use lookin::search::deep_search_store::*;
@@ -75,7 +74,7 @@ fn world_new(with_tab: bool) -> World {
     app.frame.window.set(Some(&win));
     let dir = tmp_dir("dsbm-XXXXXX").to_str().unwrap().to_owned();
     app.explorer.base_dir.set(Some(b"/"));
-    bookmarks_init(app);
+    app.explorer.bookmarks_init();
     if with_tab {
         app.requests.deep_search.replace(Some(DeepSearchRequest {
             folder: Some(dir.clone().into()),
@@ -96,7 +95,7 @@ fn world_free(w: World) {
     spin(100);
     w.win.destroy();
     spin(50);
-    bookmarks_free(w.app);
+    w.app.explorer.bookmarks_free();
     w.app.explorer.base_dir.clear();
     let _ = std::fs::remove_dir(&w.dir);
 }
@@ -300,7 +299,7 @@ fn no_dialog() {
     world_free(w);
     // No bookmarks
     let w = world_new(true);
-    bookmarks_free(w.app);
+    w.app.explorer.bookmarks_free();
     let a = answering(&w, a, || deep_search_bookmark_save(w.app));
     assert_eq!(a.seen, 0);
     world_free(w);

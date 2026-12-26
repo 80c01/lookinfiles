@@ -11,10 +11,6 @@ use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::tree_nav::{
-    block_selection_handler, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row, tree_nav_set_view,
-    tree_nav_tree,
-};
 use crate::games::game_belote::game_belote_create_tab;
 use crate::games::game_cards::game_cards_create_tab;
 use crate::games::game_chess::game_chess_create_tab;
@@ -170,7 +166,7 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     // The sidebar on the Games view
-    tree_nav_set_view(app, SidebarView::Games);
+    app.explorer.set_view(SidebarView::Games);
     app_emit(app, AppEvent::ChromeChanged);
     games_refresh(app);
 
@@ -518,18 +514,18 @@ pub fn games_refresh(app: App) {
     if app.explorer.view.get() != SidebarView::Games {
         return;
     }
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
 
-    let sel_path = tree_nav_selected_row(app).map(|r| r.path_bytes()).filter(|p| !p.is_empty());
+    let sel_path = app.explorer.selected_row().map(|r| r.path_bytes()).filter(|p| !p.is_empty());
 
-    block_selection_handler(app, true);
+    app.explorer.set_selection_blocked(true);
     tree.clear();
     games_append_rows(&tree.root());
-    block_selection_handler(app, false);
+    app.explorer.set_selection_blocked(false);
 
     let row = sel_path.and_then(|p| tree.root().find_by_path(p));
-    if !row.is_some_and(|row| tree_nav_reveal(app, &row)) {
-        tree_nav_select_first(app);
+    if !row.is_some_and(|row| app.explorer.reveal(&row)) {
+        app.explorer.select_first();
     }
     app_emit(app, AppEvent::ChromeChanged);
 }
@@ -547,7 +543,7 @@ pub fn games_preview_summary(row: &RowObj) -> String {
 /// The selected row run: a game launched, the card games folder opened or
 /// closed
 pub fn games_activate_selected(app: App) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     let Some(row) = tree.selected() else { return };
     if row.is("game_folder") {
         tree.toggle_expanded(&row);

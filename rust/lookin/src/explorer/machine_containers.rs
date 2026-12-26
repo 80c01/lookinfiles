@@ -8,14 +8,13 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::containers::ContainerAction;
 use crate::core::containers::{self, engine_from_program, Container, Engine};
 use crate::core::vfs::vfs_exec_bytes;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::remote_store::{machine_copy, RemoteMachine};
-use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_tree};
+use crate::explorer::remote_store::RemoteMachine;
 use crate::gettext::{ctr, tr};
 use crate::glib as g;
 use crate::terminal::terminal::terminal_open_command;
@@ -91,7 +90,7 @@ pub fn machine_containers_forget(id: Option<&[u8]>) {
 
 fn redraw() {
     let Some(app) = APP.get() else { return };
-    if explorer_view(app) == SidebarView::Remote {
+    if app.explorer.view() == SidebarView::Remote {
         app_emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
     }
 }
@@ -170,7 +169,7 @@ fn job_machine(machine: &[u8]) -> Option<RemoteMachine> {
     if machine.is_empty() {
         return None;
     }
-    machine_copy(APP.get()?, machine).filter(|m| m.is_connected)
+    APP.get()?.explorer.machine_copy(machine).filter(|m| m.is_connected)
 }
 
 fn on_listed(machine: Vec<u8>, engine: Engine, a: Answer) {
@@ -311,37 +310,39 @@ impl RowObj {
     }
 }
 
-fn restore_machine(app: App, machine: &RowObj) {
-    let Some(tree) = tree_nav_tree(app).filter(|t| t.is_expanded(machine)) else { return };
-    let mut j = 0;
-    while let Some(group) = machine.child(j) {
-        j += 1;
-        if !group.is(GROUP) {
-            continue;
-        }
-        let key = machine.group_key(&group);
-        if !COLLAPSED.with_borrow(|c| c.contains(&key)) {
-            tree.set_expanded(&group, true);
+impl Explorer {
+    fn restore_machine_groups(&self, machine: &RowObj) {
+        let Some(tree) = self.tree().filter(|t| t.is_expanded(machine)) else { return };
+        let mut j = 0;
+        while let Some(group) = machine.child(j) {
+            j += 1;
+            if !group.is(GROUP) {
+                continue;
+            }
+            let key = machine.group_key(&group);
+            if !COLLAPSED.with_borrow(|c| c.contains(&key)) {
+                tree.set_expanded(&group, true);
+            }
         }
     }
-}
 
-/// Expand the Docker and Podman rows of the expanded machines below root,
-/// unless they were collapsed
-pub fn machine_containers_restore_expanded(app: App, root: &RowObj) {
-    let Some(tree) = tree_nav_tree(app) else { return };
-    let mut i = 0;
-    while let Some(row) = root.child(i) {
-        i += 1;
-        if row.is(LOCAL_MACHINE) || row.is("remote") {
-            restore_machine(app, &row);
-        } else if row.is("remote_folder") && tree.is_expanded(&row) {
-            let mut j = 0;
-            while let Some(machine) = row.child(j) {
-                if machine.is("remote") {
-                    restore_machine(app, &machine);
+    /// Expand the Docker and Podman rows of the expanded machines below root,
+    /// unless they were collapsed
+    pub fn machine_containers_restore_expanded(&self, root: &RowObj) {
+        let Some(tree) = self.tree() else { return };
+        let mut i = 0;
+        while let Some(row) = root.child(i) {
+            i += 1;
+            if row.is(LOCAL_MACHINE) || row.is("remote") {
+                self.restore_machine_groups(&row);
+            } else if row.is("remote_folder") && tree.is_expanded(&row) {
+                let mut j = 0;
+                while let Some(machine) = row.child(j) {
+                    if machine.is("remote") {
+                        self.restore_machine_groups(&machine);
+                    }
+                    j += 1;
                 }
-                j += 1;
             }
         }
     }
@@ -358,7 +359,7 @@ pub fn machine_containers_row_toggled(app: App, row: &RowObj, expanded: bool) ->
     }
     if expanded && row.is("remote") {
         let id = row.path_bytes();
-        maybe_list(&id, machine_copy(app, &id).as_ref());
+        maybe_list(&id, app.explorer.machine_copy(&id).as_ref());
         return false;
     }
     if !row.is(GROUP) {
@@ -388,26 +389,28 @@ pub fn machine_containers_set_expanded(expanded: bool) {
 
 // ---- Selection and actions ----------------------------------------------
 
-/// The selected row is a Docker or Podman row, a container or a hint
-pub fn machine_containers_owns_selected(app: App) -> bool {
-    tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP) || r.is(CONTAINER) || r.is(HINT))
-}
-
-/// The Docker / Podman row of the selected row, None for another row
-fn selected_group(app: App) -> Option<RowObj> {
-    let row = tree_nav_selected_row(app)?;
-    if row.is(GROUP) {
-        return Some(row);
+impl Explorer {
+    /// The selected row is a Docker or Podman row, a container or a hint
+    pub fn machine_containers_owns_selected(&self) -> bool {
+        self.selected_row().is_some_and(|r| r.is(GROUP) || r.is(CONTAINER) || r.is(HINT))
     }
-    if row.is(CONTAINER) || row.is(HINT) {
-        return row.parent().filter(|g| g.is(GROUP));
-    }
-    None
-}
 
-/// The machine row of the selected row of machine_containers_owns_selected()
-pub fn machine_containers_selected_machine_row(app: App) -> Option<RowObj> {
-    selected_group(app)?.parent_or_root()
+    /// The Docker / Podman row of the selected row, None for another row
+    fn containers_selected_group(&self) -> Option<RowObj> {
+        let row = self.selected_row()?;
+        if row.is(GROUP) {
+            return Some(row);
+        }
+        if row.is(CONTAINER) || row.is(HINT) {
+            return row.parent().filter(|g| g.is(GROUP));
+        }
+        None
+    }
+
+    /// The machine row of the selected row of Explorer::machine_containers_owns_selected()
+    pub fn machine_containers_selected_machine_row(&self) -> Option<RowObj> {
+        self.containers_selected_group()?.parent_or_root()
+    }
 }
 
 /// The selected container with its engine, machine key and remote machine
@@ -418,32 +421,35 @@ struct Selected {
     machine: Vec<u8>,
 }
 
-fn selected_full(app: App) -> Option<Selected> {
-    let row = tree_nav_selected_row(app)?;
-    let group = selected_group(app)?;
-    let mrow = group.parent_or_root()?;
-    if !row.is(CONTAINER) {
-        return None;
+impl Explorer {
+    fn selected_container(&self) -> Option<Selected> {
+        let row = self.selected_row()?;
+        let group = self.containers_selected_group()?;
+        let mrow = group.parent_or_root()?;
+        if !row.is(CONTAINER) {
+            return None;
+        }
+        let e = engine_from_program(&group.path_bytes())?;
+        let key = mrow.machine_key();
+        let list = with_state(&key, e, |s| s.list.clone())?;
+        let c = containers::find(&list, &row.path_bytes())?.clone();
+        Some(Selected { c, engine: e, machine: key })
     }
-    let e = engine_from_program(&group.path_bytes())?;
-    let key = mrow.machine_key();
-    let list = with_state(&key, e, |s| s.list.clone())?;
-    let c = containers::find(&list, &row.path_bytes())?.clone();
-    Some(Selected { c, engine: e, machine: key })
-}
 
-/// The selected container, None for another row, with its engine
-/// ("Docker" or "Podman") and the name of its remote machine (None for the
-/// local one)
-pub fn machine_containers_selected(app: App) -> Option<(Container, &'static str, Option<Vec<u8>>)> {
-    let sel = selected_full(app)?;
-    let machine = if sel.machine.is_empty() { None } else { machine_copy(app, &sel.machine).map(|m| m.display_name()) };
-    Some((sel.c, sel.engine.name(), machine))
+    /// The selected container, None for another row, with its engine
+    /// ("Docker" or "Podman") and the name of its remote machine (None for the
+    /// local one)
+    pub fn machine_containers_selected(&self) -> Option<(Container, &'static str, Option<Vec<u8>>)> {
+        let sel = self.selected_container()?;
+        let machine =
+            if sel.machine.is_empty() { None } else { self.machine_copy(&sel.machine).map(|m| m.display_name()) };
+        Some((sel.c, sel.engine.name(), machine))
+    }
 }
 
 /// t: a terminal in the container
 pub fn machine_containers_terminal_selected(app: App) {
-    let Some(sel) = selected_full(app) else { return };
+    let Some(sel) = app.explorer.selected_container() else { return };
     let c = &sel.c;
     if !c.running {
         notice(app, &g::printf_s(&tr("%s is stopped: start it first (c)"), c.name.as_bytes()));
@@ -453,7 +459,7 @@ pub fn machine_containers_terminal_selected(app: App) {
         terminal_open_command(app, &sel.engine.shell_argv(c.id.as_bytes()), None);
         return;
     }
-    let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
+    let Some(rm) = app.explorer.machine_copy(&sel.machine).filter(|m| m.is_connected) else { return };
     // ssh -t to the machine, docker exec -it there (never through the
     // master connection, as the machine's own terminals)
     let mut argv = rm.ssh_argv(SshArgv::TTY | SshArgv::NO_MUX);
@@ -494,9 +500,9 @@ fn on_action_done(machine: Vec<u8>, engine: Engine, name: Vec<u8>, action: Conta
 
 /// Start, stop or restart the selected container (menu)
 pub fn machine_containers_action_selected(app: App, action: ContainerAction) {
-    let Some(sel) = selected_full(app) else { return };
+    let Some(sel) = app.explorer.selected_container() else { return };
     let local = sel.machine.is_empty();
-    let rm = if local { None } else { machine_copy(app, &sel.machine) };
+    let rm = if local { None } else { app.explorer.machine_copy(&sel.machine) };
     if !local && !rm.as_ref().is_some_and(|m| m.is_connected) {
         return;
     }
@@ -520,14 +526,15 @@ pub fn machine_containers_action_selected(app: App, action: ContainerAction) {
 /// c: start the container, or stop it when it runs (expand / collapse a
 /// Docker or Podman row)
 pub fn machine_containers_toggle_selected(app: App) {
-    if let Some(sel) = selected_full(app) {
+    if let Some(sel) = app.explorer.selected_container() {
         machine_containers_action_selected(
             app,
             if sel.c.running { ContainerAction::Stop } else { ContainerAction::Start },
         );
-    } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP)))
+    } else if let Some(group) =
+        app.explorer.containers_selected_group().filter(|_| app.explorer.selected_row().is_some_and(|r| r.is(GROUP)))
     {
-        if let Some(tree) = tree_nav_tree(app) {
+        if let Some(tree) = app.explorer.tree() {
             tree.toggle_expanded(&group);
         }
     }
@@ -536,9 +543,9 @@ pub fn machine_containers_toggle_selected(app: App) {
 /// Enter: a terminal in the container (expand / collapse a Docker or
 /// Podman row)
 pub fn machine_containers_activate_selected(app: App) {
-    let Some(row) = tree_nav_selected_row(app) else { return };
+    let Some(row) = app.explorer.selected_row() else { return };
     if row.is(GROUP) {
-        if let Some(tree) = tree_nav_tree(app) {
+        if let Some(tree) = app.explorer.tree() {
             tree.toggle_expanded(&row);
         }
     } else if row.is(CONTAINER) {

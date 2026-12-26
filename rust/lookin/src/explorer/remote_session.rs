@@ -14,7 +14,7 @@ use crate::core::ssh_session::{
 };
 use crate::core::ssh_target::AskKind;
 use crate::core::vfs::{vfs_error_is_connection, vfs_mount, vfs_shutdown, vfs_stat, vfs_unmount};
-use crate::explorer::remote_store::{find_machine, remote_machines, RemoteMachine};
+use crate::explorer::remote_store::RemoteMachine;
 use crate::gettext::tr;
 use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
@@ -374,7 +374,7 @@ impl RemoteMachine {
 /// once for the connected machine it is for
 fn on_master_missing(t: &SshTarget) {
     let Some(app) = APP.get() else { return };
-    for rm in remote_machines(app) {
+    for rm in app.explorer.remote_machines() {
         let m = rm.borrow().clone();
         let mt = m.target();
         if !m.is_connected || mt.host() != t.host() || mt.port() != t.port() || mt.user() != t.user() {
@@ -475,7 +475,7 @@ pub fn remote_session_connect(app: App, rm: &RemoteMachine, mount_dir: &[u8]) ->
         // a login (vfs.rs), so the files' session is the connection
         result = rm.connect_files(mount_dir).map_err(Some);
     }
-    if result.is_ok() && find_machine(app, &id).is_none() {
+    if result.is_ok() && app.explorer.find_machine(&id).is_none() {
         result = Err(None); // deleted while waiting
     }
     notice(app, None);

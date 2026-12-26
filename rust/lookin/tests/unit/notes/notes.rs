@@ -24,7 +24,6 @@ use lookin::core::nav_keys::NavPrefix;
 use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::{tree_nav_reveal, tree_nav_selected_row, tree_nav_tree};
 use lookin::notes::notes::*;
 use lookin::notes::notes_actions::*;
 use lookin::notes::notes_store::{NotesManager, TrashNoteItem};
@@ -112,7 +111,7 @@ fn exists(rel: &str) -> bool {
 }
 
 fn tree(w: &World) -> ExplorerTreeObj {
-    tree_nav_tree(w.app).expect("a tree")
+    w.app.explorer.tree().expect("a tree")
 }
 
 fn top(w: &World) -> RowObj {
@@ -125,7 +124,7 @@ fn row_of(w: &World, rel: &str) -> Option<RowObj> {
 
 fn select_rel(w: &World, rel: &str) {
     let r = row_of(w, rel).expect("a row");
-    assert!(tree_nav_reveal(w.app, &r));
+    assert!(w.app.explorer.reveal(&r));
 }
 
 fn manifest() -> String {
@@ -266,7 +265,7 @@ fn rows() {
 }
 
 fn selected_name(w: &World) -> Option<String> {
-    tree_nav_selected_row(w.app).map(|r| r.name())
+    w.app.explorer.selected_row().map(|r| r.name())
 }
 
 fn reorder(w: &World, delta: i32) {
@@ -345,7 +344,7 @@ fn trash() {
     assert_eq!(tr.badge(), "<span foreground=\"#6e7681\" size=\"small\">from General</span>");
 
     // Restored where it was, then trashed again and the trash emptied
-    assert!(tree_nav_reveal(w.app, tr));
+    assert!(w.app.explorer.reveal(tr));
     notes_restore_selected(w.app);
     assert!(exists("General/Gone.md"));
     assert!(mgr(&w).trash.is_empty());
@@ -426,7 +425,7 @@ fn menu() {
     // Below the rows: none selected, the menu to make notes
     press(&menu, 1, 10.0, 500.0);
     spin(30);
-    assert!(tree_nav_selected_row(w.app).is_none());
+    assert!(w.app.explorer.selected_row().is_none());
     let pop = nth::<gtk4::Popover>(view, 0);
     assert!(visible(&pop));
     assert_eq!(nth::<gtk4::Label>(&pop, 0).text(), "New Note");

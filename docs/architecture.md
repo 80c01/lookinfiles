@@ -1096,16 +1096,16 @@ Layers, from bottom to top
   from a pixbuf (safe in a worker thread), an encoded image decoded at a
   maximum width, the image of a `data:` URI.
 - `tree_nav` — explorer row traversal and selection (j/k, arrows, gg/G,
-  Ctrl+F/B, zz/zt/zb, `tree_nav_selected_row()`, `tree_nav_select()`,
-  `tree_nav_select_by_path()`), and suspending the preview handler while the tree is
-  rebuilt (`tree_nav_block_selection_handler()`). `explorer_set_view()` is
+  Ctrl+F/B, zz/zt/zb, `Explorer::selected_row()`, `Explorer::select()`,
+  `Explorer::select_by_path()`), and suspending the preview handler while the tree is
+  rebuilt (`Explorer::block_selection()`). `Explorer::set_view()` is
   the only way to change the explorer view (`make check` rejects other writes
   of `app.explorer.view` outside the workspace switch).
 - `remote_store` — the machines (`RemoteMachine`, shared as `MachineRef`,
   an `Rc<RefCell<..>>`) and `RemoteFolder`s in a list owned by Rust,
   `remotes.xml`, `~/.ssh/config` discovery, lookups by id (unit-tested).
   Borrow a machine briefly; a call that may run the main loop (a dialog, a
-  connection) gets a copy (`machine_copy()`). A machine has one mount
+  connection) gets a copy (`Explorer::machine_copy()`). A machine has one mount
   (`mount_point`, `remote_path`) plus one per disk opened outside it
   (`RemoteMachine::disk_local()`); `RemoteMachine::mounts()` lists them, and
   `remote_path` and `remote_session` use every one.
@@ -1127,7 +1127,7 @@ Layers, from bottom to top
   (unit-tested).
 - `fs_watch` — `GFileMonitor`s on expanded directories, the previewed file and
   `.git`, debounced `schedule_refresh()` (state in a private `struct FsWatch`,
-  `fs_watch_free()` at exit); reports through events only. A remote
+  `Explorer::fs_watch_free()` at exit); reports through events only. A remote
   machine's folders and previewed file get a `VfsWatch` instead (polled).
 - `diff_gutter` — left gutter of a text view: line numbers
   (`diff_gutter_set_line_numbers()`: code previews, editor toggle `Ctrl+Alt+N`)

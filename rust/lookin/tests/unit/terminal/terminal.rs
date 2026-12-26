@@ -50,7 +50,7 @@ mod t {
     use lookin::core::app_events::AppEvent;
     use lookin::core::app_events::{app_events_free, app_events_subscribe};
     use lookin::core::app_types::{App, VirtualLayout};
-    use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
+    use lookin::explorer::remote_store::RemoteMachine;
     use lookin::terminal::terminal::*;
     use lookin::terminal::vte_title::vte_has_title;
     use lookin::theme::palette::{palette_reset, palette_set, PAL_BG_TERMINAL};
@@ -195,7 +195,7 @@ mod t {
         app.frame.terminal.clear(); // the panel's "close when empty" idle comes after
         spin(30);
         terminal_free(app);
-        remote_free(app);
+        app.explorer.remote_free();
         app_events_free(app);
         app.explorer.base_dir.clear();
         APP.set(None);
@@ -442,7 +442,7 @@ mod t {
         m.set_name(Some(b"Box"));
         m.set_host(Some(b"fakehost"));
         m.set_remote_path(Some(b"~/a b"));
-        let rm = add_machine(app, m);
+        let rm = app.explorer.add_machine(m);
         terminal_open_remote(app, Some(b"m1"));
         let r = last_pane();
         assert_eq!(state(&r).remote.borrow().as_deref(), Some(&b"Box"[..]));

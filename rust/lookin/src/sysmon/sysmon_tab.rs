@@ -16,7 +16,6 @@
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_types::{App, VirtualLayout};
-use crate::core::remote_path;
 use crate::core::ssh_session::SshReply;
 use crate::core::sysstat::{sysstat_page_size, SysMount, SysParts, SysSample};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
@@ -633,7 +632,7 @@ impl Tab {
         let mut remote = false;
         if page.parent().is_some() {
             // The machine of the workspace shown (the tab is in its notebook)
-            let found = remote_path::active(self.app);
+            let found = self.app.explorer.active_remote();
             remote = found.is_some();
             let machine = found.as_ref().and_then(|(_, name)| name.clone());
             active = found.map(|(m, _)| m);

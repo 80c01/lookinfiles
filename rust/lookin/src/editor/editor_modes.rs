@@ -20,7 +20,6 @@ use crate::core::app_types::Tab;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
-use crate::core::remote_path;
 use crate::core::text_encoding;
 use crate::core::view_modes::EditorMode;
 use crate::debug::debug_session::debug_handle_key;
@@ -249,7 +248,7 @@ fn cursor_word(tab: &Tab) -> Option<String> {
 /// absolute path, else one beside the tab's file (the current folder's for
 /// a tab without a file). None: a remote path outside the mounted folder
 fn save_target(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
-    if let Some(remote) = remote_path::parse(app, name) {
+    if let Some(remote) = app.explorer.parse_path(name) {
         return remote;
     }
     if path_is_absolute(name) {
@@ -273,7 +272,7 @@ pub fn editor_save_tab_as(app: App, tab: &Tab, new_path: &[u8]) -> bool {
     };
 
     if let Err(e) = file_save_text(&full_path, &tab.file_text()) {
-        let shown = remote_path::display(app, &full_path);
+        let shown = app.explorer.display_path(&full_path);
         message_bytes(tab, &printf_strs("Cannot save to %s: %s", &[&shown, e.message().as_bytes()]));
         return false;
     }
@@ -300,7 +299,7 @@ pub fn editor_save_tab_as(app: App, tab: &Tab, new_path: &[u8]) -> bool {
 
     tab.update_mode_status();
     if is_emacs_like(tab.mode.get()) {
-        tab.emacs_echo(&text_of(&[b"Wrote ", remote_path::display(app, &full_path).as_slice()].concat()));
+        tab.emacs_echo(&text_of(&[b"Wrote ", app.explorer.display_path(&full_path).as_slice()].concat()));
     } else if tab.mode.get() == EditorMode::Vim {
         tab.vim_echo(&format!("\"{}\" {line_count}L, {char_count}B written", text_of(name)));
     } else {

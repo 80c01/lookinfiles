@@ -4,31 +4,24 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::containers::ContainerAction;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::local_machine::{
-    local_machine_activate_selected, local_machine_owns_selected, local_machine_selected, local_machine_selected_disk,
-    local_machine_terminal_selected, local_machine_toggle_selected,
+    local_machine_activate_selected, local_machine_terminal_selected, local_machine_toggle_selected,
 };
 use crate::explorer::machine_containers::{
-    machine_containers_action_selected, machine_containers_activate_selected, machine_containers_owns_selected,
-    machine_containers_selected, machine_containers_terminal_selected, machine_containers_toggle_selected,
+    machine_containers_action_selected, machine_containers_activate_selected, machine_containers_terminal_selected,
+    machine_containers_toggle_selected,
 };
-use crate::explorer::machine_disks::{
-    machine_disks_activate_selected, machine_disks_owns_selected, machine_disks_selected_machine,
-    machine_disks_terminal_selected,
-};
+use crate::explorer::machine_disks::{machine_disks_activate_selected, machine_disks_terminal_selected};
 use crate::explorer::machine_wsl::{
-    machine_wsl_activate_selected, machine_wsl_owns_selected, machine_wsl_selected, machine_wsl_stop_selected,
-    machine_wsl_terminal_selected,
+    machine_wsl_activate_selected, machine_wsl_stop_selected, machine_wsl_terminal_selected,
 };
 use crate::explorer::remote::{
     connect_machine, remote_add_dialog, remote_connect_machine, remote_delete_selected, remote_disconnect_machine,
-    remote_edit_dialog, remote_get_selected, remote_get_selected_folder, remote_new_folder_dialog,
-    remote_open_terminal, remote_rescan, remote_selected_id, remote_toggle_collapse_expand,
+    remote_edit_dialog, remote_new_folder_dialog, remote_open_terminal, remote_rescan, remote_toggle_collapse_expand,
 };
-use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree, tree_nav_view};
 use crate::gettext::tr;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
@@ -39,40 +32,42 @@ use crate::explorer::machine_containers::CONTAINERS_ROW;
 use crate::explorer::machine_disks::{MACHINE_DISKS_ROW, MACHINE_DISK_ROW};
 use crate::explorer::machine_wsl::MACHINE_WSL_ROW;
 
-fn selected_is(app: App, type_: &str) -> bool {
-    tree_nav_selected_row(app).is_some_and(|r| r.is(type_))
+impl Explorer {
+    fn selected_is(&self, type_: &str) -> bool {
+        self.selected_row().is_some_and(|r| r.is(type_))
+    }
 }
 
 pub fn remote_connect_selected(app: App) {
-    if let Some(id) = remote_selected_id(app) {
+    if let Some(id) = app.explorer.remote_selected_id() {
         remote_connect_machine(app, &id);
     }
 }
 
 pub fn remote_disconnect_selected(app: App) {
-    if let Some(id) = remote_selected_id(app) {
+    if let Some(id) = app.explorer.remote_selected_id() {
         remote_disconnect_machine(app, &id);
     }
 }
 
 pub fn remote_toggle_connect_selected(app: App) {
-    if machine_containers_owns_selected(app) {
+    if app.explorer.machine_containers_owns_selected() {
         machine_containers_toggle_selected(app);
         return;
     }
-    if machine_wsl_owns_selected(app) {
+    if app.explorer.machine_wsl_owns_selected() {
         machine_wsl_activate_selected(app);
         return;
     }
-    if local_machine_owns_selected(app) {
+    if app.explorer.local_machine_owns_selected() {
         local_machine_toggle_selected(app);
         return;
     }
-    if machine_disks_owns_selected(app) {
+    if app.explorer.machine_disks_owns_selected() {
         remote_activate_selected(app);
         return;
     }
-    let Some(rm) = remote_get_selected(app) else { return };
+    let Some(rm) = app.explorer.remote_get_selected() else { return };
     let (id, connected) = {
         let m = rm.borrow();
         (m.id_bytes().unwrap_or_default(), m.is_connected)
@@ -87,33 +82,33 @@ pub fn remote_toggle_connect_selected(app: App) {
 }
 
 pub fn remote_activate_selected(app: App) {
-    if machine_containers_owns_selected(app) {
+    if app.explorer.machine_containers_owns_selected() {
         machine_containers_activate_selected(app);
         return;
     }
-    if machine_wsl_owns_selected(app) {
+    if app.explorer.machine_wsl_owns_selected() {
         machine_wsl_activate_selected(app);
         return;
     }
-    if local_machine_owns_selected(app) {
+    if app.explorer.local_machine_owns_selected() {
         local_machine_activate_selected(app);
         return;
     }
-    if machine_disks_owns_selected(app) {
+    if app.explorer.machine_disks_owns_selected() {
         if !machine_disks_activate_selected(app) {
             // A hint row: connect its machine
-            let id = machine_disks_selected_machine(app).unwrap_or_default();
+            let id = app.explorer.machine_disks_selected_machine().unwrap_or_default();
             remote_connect_machine(app, &id);
         }
         return;
     }
-    if remote_get_selected_folder(app).is_some() {
-        if let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) {
+    if app.explorer.remote_get_selected_folder().is_some() {
+        if let (Some(tree), Some(row)) = (app.explorer.tree(), app.explorer.selected_row()) {
             tree.toggle_expanded(&row);
         }
         return;
     }
-    let Some(id) = remote_selected_id(app) else {
+    let Some(id) = app.explorer.remote_selected_id() else {
         remote_add_dialog(app);
         return;
     };
@@ -121,23 +116,23 @@ pub fn remote_activate_selected(app: App) {
 }
 
 pub fn remote_open_terminal_selected(app: App) {
-    if machine_containers_owns_selected(app) {
+    if app.explorer.machine_containers_owns_selected() {
         machine_containers_terminal_selected(app);
         return;
     }
-    if machine_wsl_owns_selected(app) {
+    if app.explorer.machine_wsl_owns_selected() {
         machine_wsl_terminal_selected(app);
         return;
     }
-    if local_machine_owns_selected(app) {
+    if app.explorer.local_machine_owns_selected() {
         local_machine_terminal_selected(app);
         return;
     }
-    if selected_is(app, MACHINE_DISK_ROW) {
+    if app.explorer.selected_is(MACHINE_DISK_ROW) {
         machine_disks_terminal_selected(app);
         return;
     }
-    if let Some(id) = remote_selected_id(app) {
+    if let Some(id) = app.explorer.remote_selected_id() {
         remote_open_terminal(app, &id);
     }
 }
@@ -145,7 +140,7 @@ pub fn remote_open_terminal_selected(app: App) {
 // ---- Keys and context menu ----------------------------------------------
 
 pub fn remote_handle_key(app: App, keyval: Key, state: ModifierType) -> bool {
-    if explorer_view(app) != SidebarView::Remote {
+    if app.explorer.view() != SidebarView::Remote {
         return false;
     }
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
@@ -239,113 +234,115 @@ enum Entry {
     Separator,
 }
 
-/// The entries of the menu for the row selected
-fn menu_entries(app: App) -> Vec<Entry> {
-    let mut out = Vec::new();
-    let rm = remote_get_selected(app).map(|m| m.borrow().is_connected);
-    let folder = remote_get_selected_folder(app);
-    let local = local_machine_selected(app);
-    let disk = local_machine_selected_disk(app);
-    let disks = selected_is(app, LOCAL_DISKS_ROW);
-    let (enter, t, c) = (Some("Enter"), Some("t"), Some("c"));
-    macro_rules! sep {
-        () => {
-            out.push(Entry::Separator)
-        };
-    }
-    macro_rules! it {
-        ($label:expr, $shortcut:expr, $action:expr) => {
-            out.push(Entry::Item($label, $shortcut, $action))
-        };
-    }
-    if let Some(connected) = rm {
-        if !connected {
-            it!(tr("Connect (Browse Files)"), enter, MachineAction::Connect);
-            it!(tr("Connect"), c, MachineAction::ToggleConnect);
-        } else {
-            it!(tr("Open in Explorer"), enter, MachineAction::Connect);
-            it!(tr("Disconnect"), c, MachineAction::Disconnect);
+impl Explorer {
+    /// The entries of the menu for the row selected
+    fn remote_menu_entries(&self) -> Vec<Entry> {
+        let mut out = Vec::new();
+        let rm = self.remote_get_selected().map(|m| m.borrow().is_connected);
+        let folder = self.remote_get_selected_folder();
+        let local = self.local_machine_selected();
+        let disk = self.local_machine_selected_disk();
+        let disks = self.selected_is(LOCAL_DISKS_ROW);
+        let (enter, t, c) = (Some("Enter"), Some("t"), Some("c"));
+        macro_rules! sep {
+            () => {
+                out.push(Entry::Separator)
+            };
         }
-        it!(tr("Open SSH Terminal"), t, MachineAction::Terminal);
-        it!(tr("Edit Machine…"), Some("F2"), MachineAction::Edit);
-        it!(tr("Delete Machine"), Some("Delete"), MachineAction::Delete);
-        sep!();
-    }
-    if local {
-        it!(tr("Open in Explorer"), enter, MachineAction::Activate);
-        it!(tr("Open Terminal"), t, MachineAction::Terminal);
-        sep!();
-    }
-    if let Some(disk) = &disk {
-        let mounted = disk.path.is_some();
-        it!(if mounted { tr("Open in Explorer") } else { tr("Mount and Open") }, enter, MachineAction::Activate);
-        if mounted && disk.can_eject {
-            it!(tr("Eject"), c, MachineAction::ToggleConnect);
-        } else if mounted && disk.can_unmount {
-            it!(tr("Unmount"), c, MachineAction::ToggleConnect);
-        } else if !mounted {
-            it!(tr("Mount"), c, MachineAction::ToggleConnect);
+        macro_rules! it {
+            ($label:expr, $shortcut:expr, $action:expr) => {
+                out.push(Entry::Item($label, $shortcut, $action))
+            };
         }
-        if mounted {
-            it!(tr("Open Terminal Here"), t, MachineAction::Terminal);
+        if let Some(connected) = rm {
+            if !connected {
+                it!(tr("Connect (Browse Files)"), enter, MachineAction::Connect);
+                it!(tr("Connect"), c, MachineAction::ToggleConnect);
+            } else {
+                it!(tr("Open in Explorer"), enter, MachineAction::Connect);
+                it!(tr("Disconnect"), c, MachineAction::Disconnect);
+            }
+            it!(tr("Open SSH Terminal"), t, MachineAction::Terminal);
+            it!(tr("Edit Machine…"), Some("F2"), MachineAction::Edit);
+            it!(tr("Delete Machine"), Some("Delete"), MachineAction::Delete);
+            sep!();
         }
-        sep!();
-    }
-    if selected_is(app, MACHINE_DISK_ROW) {
-        it!(tr("Open in Explorer"), enter, MachineAction::Activate);
-        it!(tr("Open SSH Terminal Here"), t, MachineAction::Terminal);
-        sep!();
-    }
-    if let Some((ctr, _, _)) = machine_containers_selected(app) {
-        it!(tr("Open Terminal"), Some("Enter / t"), MachineAction::Terminal);
-        it!(if ctr.running { tr("Stop") } else { tr("Start") }, c, MachineAction::ToggleConnect);
-        if ctr.running {
-            it!(tr("Restart"), None, MachineAction::ContainerRestart);
+        if local {
+            it!(tr("Open in Explorer"), enter, MachineAction::Activate);
+            it!(tr("Open Terminal"), t, MachineAction::Terminal);
+            sep!();
         }
-        sep!();
-    }
-    if let Some(distro) = machine_wsl_selected(app) {
-        it!(tr("Open in Explorer"), enter, MachineAction::Activate);
-        it!(tr("Open Terminal"), t, MachineAction::Terminal);
-        if distro.running {
-            it!(tr("Stop"), None, MachineAction::WslStop);
+        if let Some(disk) = &disk {
+            let mounted = disk.path.is_some();
+            it!(if mounted { tr("Open in Explorer") } else { tr("Mount and Open") }, enter, MachineAction::Activate);
+            if mounted && disk.can_eject {
+                it!(tr("Eject"), c, MachineAction::ToggleConnect);
+            } else if mounted && disk.can_unmount {
+                it!(tr("Unmount"), c, MachineAction::ToggleConnect);
+            } else if !mounted {
+                it!(tr("Mount"), c, MachineAction::ToggleConnect);
+            }
+            if mounted {
+                it!(tr("Open Terminal Here"), t, MachineAction::Terminal);
+            }
+            sep!();
         }
-        sep!();
+        if self.selected_is(MACHINE_DISK_ROW) {
+            it!(tr("Open in Explorer"), enter, MachineAction::Activate);
+            it!(tr("Open SSH Terminal Here"), t, MachineAction::Terminal);
+            sep!();
+        }
+        if let Some((ctr, _, _)) = self.machine_containers_selected() {
+            it!(tr("Open Terminal"), Some("Enter / t"), MachineAction::Terminal);
+            it!(if ctr.running { tr("Stop") } else { tr("Start") }, c, MachineAction::ToggleConnect);
+            if ctr.running {
+                it!(tr("Restart"), None, MachineAction::ContainerRestart);
+            }
+            sep!();
+        }
+        if let Some(distro) = self.machine_wsl_selected() {
+            it!(tr("Open in Explorer"), enter, MachineAction::Activate);
+            it!(tr("Open Terminal"), t, MachineAction::Terminal);
+            if distro.running {
+                it!(tr("Stop"), None, MachineAction::WslStop);
+            }
+            sep!();
+        }
+        if disks
+            || self.selected_is(MACHINE_DISKS_ROW)
+            || self.selected_is(MACHINE_WSL_ROW)
+            || self.selected_is(CONTAINERS_ROW)
+        {
+            it!(tr("Expand / Collapse"), enter, MachineAction::Activate);
+            sep!();
+        }
+        if folder.is_some() {
+            it!(tr("Expand / Collapse"), enter, MachineAction::Activate);
+            it!(tr("Edit Folder…"), Some("F2"), MachineAction::Edit);
+            it!(tr("Delete Folder"), Some("Delete"), MachineAction::Delete);
+            sep!();
+        }
+        it!(
+            if folder.is_none() { tr("Add Remote Machine…") } else { tr("Add Machine Here…") },
+            Some("a"),
+            MachineAction::Add
+        );
+        it!(tr("New Folder…"), Some("Shift+A"), MachineAction::NewFolder);
+        it!(tr("Re-scan ~/.ssh/config"), Some("F5"), MachineAction::Rescan);
+        it!(tr("Collapse / Expand All"), None, MachineAction::Collapse);
+        out
     }
-    if disks
-        || selected_is(app, MACHINE_DISKS_ROW)
-        || selected_is(app, MACHINE_WSL_ROW)
-        || selected_is(app, CONTAINERS_ROW)
-    {
-        it!(tr("Expand / Collapse"), enter, MachineAction::Activate);
-        sep!();
-    }
-    if folder.is_some() {
-        it!(tr("Expand / Collapse"), enter, MachineAction::Activate);
-        it!(tr("Edit Folder…"), Some("F2"), MachineAction::Edit);
-        it!(tr("Delete Folder"), Some("Delete"), MachineAction::Delete);
-        sep!();
-    }
-    it!(
-        if folder.is_none() { tr("Add Remote Machine…") } else { tr("Add Machine Here…") },
-        Some("a"),
-        MachineAction::Add
-    );
-    it!(tr("New Folder…"), Some("Shift+A"), MachineAction::NewFolder);
-    it!(tr("Re-scan ~/.ssh/config"), Some("F5"), MachineAction::Rescan);
-    it!(tr("Collapse / Expand All"), None, MachineAction::Collapse);
-    out
 }
 
 fn on_remote_right_click(app: App, x: f64, y: f64) {
-    if explorer_view(app) != SidebarView::Remote {
+    if app.explorer.view() != SidebarView::Remote {
         return;
     }
-    if let Some(row) = tree_nav_tree(app).and_then(|t| t.row_at(x, y)) {
-        tree_nav_select(app, &row);
+    if let Some(row) = app.explorer.tree().and_then(|t| t.row_at(x, y)) {
+        app.explorer.select(&row);
     }
-    let Some(tree_view) = tree_nav_view(app) else { return };
-    let entries = menu_entries(app);
+    let Some(tree_view) = app.explorer.list_view() else { return };
+    let entries = app.explorer.remote_menu_entries();
     let popover = gtk4::Popover::new();
     popover.set_parent(&tree_view);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -369,7 +366,7 @@ fn on_remote_right_click(app: App, x: f64, y: f64) {
 }
 
 pub fn remote_attach_context_menu(app: App) {
-    let Some(tree_view) = tree_nav_view(app) else { return };
+    let Some(tree_view) = app.explorer.list_view() else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(3); // GDK_BUTTON_SECONDARY
     click.connect_pressed(move |_, _n_press, x, y| on_remote_right_click(app, x, y));

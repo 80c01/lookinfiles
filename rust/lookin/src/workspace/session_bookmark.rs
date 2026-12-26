@@ -7,7 +7,7 @@
 use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::bookmark_message;
-use crate::explorer::bookmarks::{bookmarks_add_session, bookmarks_loaded};
+use crate::explorer::bookmarks::bookmarks_add_session;
 use crate::gettext::tr;
 use crate::glib::{self as g, basename, strip};
 use crate::widgets::dialog::AppDialog;
@@ -66,7 +66,7 @@ fn ask_name(window: &Slot<gtk4::Window>, initial: &str) -> Option<String> {
 
 /// Ask for a name, save the current workspace and add the bookmark
 pub fn session_bookmark_save(app: App) {
-    if !bookmarks_loaded(app) {
+    if !app.explorer.bookmarks_loaded() {
         return;
     }
     let ws = app.requests.session_save.get().clamp(0, (app.workspaces.count.get() - 1).max(0));

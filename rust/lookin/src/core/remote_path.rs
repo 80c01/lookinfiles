@@ -5,9 +5,9 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::notice;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::vfs::vfs_is_remote;
-use crate::explorer::remote_store::{active_machine, remote_machines, MachineRef, RemoteMachine};
+use crate::explorer::remote_store::{MachineRef, RemoteMachine};
 use crate::glib::{self as g};
 
 /// The remote folder mounted, without a trailing '/' ("~" for the home
@@ -124,81 +124,83 @@ pub fn map_from_display(text: &[u8], mount: &[u8], name: &[u8], root: Option<&[u
     map_from(text, mount, name, root).ok()
 }
 
-/// The connected machines of app
-fn connected(app: App) -> Vec<MachineRef> {
-    remote_machines(app).into_iter().filter(|m| m.borrow().is_connected).collect()
-}
-
-/// path written "<machine>:<remote path>" when it is under the mount of a
-/// connected machine, else path itself
-pub fn display(app: App, path: &[u8]) -> Vec<u8> {
-    for rm in connected(app) {
-        let m = rm.borrow();
-        let Some(label) = m.label() else { continue };
-        for (local, root) in m.mounts() {
-            if let Some(shown) = map_to_display(path, &local, &label, root.as_deref()) {
-                return shown;
-            }
-        }
+impl Explorer {
+    /// The connected machines of app
+    fn connected_machines(&self) -> Vec<MachineRef> {
+        self.remote_machines().into_iter().filter(|m| m.borrow().is_connected).collect()
     }
-    path.to_vec()
-}
 
-/// The connected machine path is on, at one of its mounts or below: the
-/// machine, whether path is the mount, the mount's index
-fn machine_of(app: App, path: &[u8]) -> Option<(MachineRef, bool, usize)> {
-    let p = sep_key(path);
-    for rm in connected(app) {
-        let ms = rm.borrow().mounts();
-        for (i, (local, _)) in ms.into_iter().enumerate() {
-            let m = sep_key(&local);
-            let n = mount_len(&m);
-            if under_mount(&p, &m, n) {
-                let mut rest = &p[n..];
-                while rest.first() == Some(&b'/') {
-                    rest = &rest[1..];
+    /// path written "<machine>:<remote path>" when it is under the mount of a
+    /// connected machine, else path itself
+    pub fn display_path(&self, path: &[u8]) -> Vec<u8> {
+        for rm in self.connected_machines() {
+            let m = rm.borrow();
+            let Some(label) = m.label() else { continue };
+            for (local, root) in m.mounts() {
+                if let Some(shown) = map_to_display(path, &local, &label, root.as_deref()) {
+                    return shown;
                 }
-                return Some((rm, rest.is_empty(), i));
             }
         }
+        path.to_vec()
     }
-    None
-}
 
-/// The name a folder or file is shown with: its base name, or the machine's
-/// name for the folder a machine is mounted at (None: a machine without
-/// name nor host)
-pub fn display_name(app: App, path: &[u8]) -> Option<Vec<u8>> {
-    match machine_of(app, path) {
-        Some((rm, true, 0)) => rm.borrow().label(),
-        Some((rm, true, index)) => {
-            // a disk: "data" for /mnt/data
-            let disk = rm.borrow().mounts().into_iter().nth(index).and_then(|(_, root)| root)?;
-            Some(g::basename(&disk).to_vec())
+    /// The connected machine path is on, at one of its mounts or below: the
+    /// machine, whether path is the mount, the mount's index
+    fn machine_of(&self, path: &[u8]) -> Option<(MachineRef, bool, usize)> {
+        let p = sep_key(path);
+        for rm in self.connected_machines() {
+            let ms = rm.borrow().mounts();
+            for (i, (local, _)) in ms.into_iter().enumerate() {
+                let m = sep_key(&local);
+                let n = mount_len(&m);
+                if under_mount(&p, &m, n) {
+                    let mut rest = &p[n..];
+                    while rest.first() == Some(&b'/') {
+                        rest = &rest[1..];
+                    }
+                    return Some((rm, rest.is_empty(), i));
+                }
+            }
         }
-        _ => Some(g::basename(path).to_vec()),
+        None
     }
-}
 
-/// Where path is, as display() writes it, "" for the folder of a machine
-/// itself, None when path is not on a connected machine
-pub fn display_parent(app: App, path: &[u8]) -> Option<Vec<u8>> {
-    let (_, root, index) = machine_of(app, path)?;
-    if root && index == 0 {
-        return Some(Vec::new());
-    }
-    let mut shown = display(app, path);
-    let slash = shown.iter().rposition(|&c| c == b'/');
-    let colon = shown.iter().position(|&c| c == b':');
-    match (slash, colon) {
-        (Some(sl), Some(co)) if sl > co => {
-            let cut = if sl == co + 1 { sl + 1 } else { sl }; // "server:/etc" -> "server:/"
-            shown.truncate(cut);
+    /// The name a folder or file is shown with: its base name, or the machine's
+    /// name for the folder a machine is mounted at (None: a machine without
+    /// name nor host)
+    pub fn display_name(&self, path: &[u8]) -> Option<Vec<u8>> {
+        match self.machine_of(path) {
+            Some((rm, true, 0)) => rm.borrow().label(),
+            Some((rm, true, index)) => {
+                // a disk: "data" for /mnt/data
+                let disk = rm.borrow().mounts().into_iter().nth(index).and_then(|(_, root)| root)?;
+                Some(g::basename(&disk).to_vec())
+            }
+            _ => Some(g::basename(path).to_vec()),
         }
-        (_, Some(co)) => shown.truncate(co + 1), // "server:~" -> "server:"
-        _ => {}
     }
-    Some(shown)
+
+    /// Where path is, as display() writes it, "" for the folder of a machine
+    /// itself, None when path is not on a connected machine
+    pub fn display_parent(&self, path: &[u8]) -> Option<Vec<u8>> {
+        let (_, root, index) = self.machine_of(path)?;
+        if root && index == 0 {
+            return Some(Vec::new());
+        }
+        let mut shown = self.display_path(path);
+        let slash = shown.iter().rposition(|&c| c == b'/');
+        let colon = shown.iter().position(|&c| c == b':');
+        match (slash, colon) {
+            (Some(sl), Some(co)) if sl > co => {
+                let cut = if sl == co + 1 { sl + 1 } else { sl }; // "server:/etc" -> "server:/"
+                shown.truncate(cut);
+            }
+            (_, Some(co)) => shown.truncate(co + 1), // "server:~" -> "server:"
+            _ => {}
+        }
+        Some(shown)
+    }
 }
 
 /// Where a path of a connected machine is (remote_path::locate())
@@ -211,73 +213,76 @@ pub struct RemoteLocation {
     pub name: Vec<u8>,
 }
 
-/// The connected machine with a host path is under, the path on it and
-/// the machine's name
-fn locate_ref(app: App, path: &[u8]) -> Option<(MachineRef, Vec<u8>, Vec<u8>)> {
-    for rm in connected(app) {
-        let found = {
-            let m = rm.borrow();
-            let label = m.label().filter(|_| m.host_bytes().is_some());
-            label.and_then(|label| {
-                m.mounts()
-                    .into_iter()
-                    .find_map(|(local, root)| map_to_display(path, &local, &label, root.as_deref()))
-                    .map(|shown| (shown[label.len() + 1..].to_vec(), label)) // after "<name>:"
-            })
-        };
-        if let Some((remote, name)) = found {
-            return Some((rm, remote, name));
-        }
-    }
-    None
-}
-
-/// Where path is when it is under the mount of a connected machine with a
-/// host; None for a local path
-pub fn locate(app: App, path: &[u8]) -> Option<RemoteLocation> {
-    locate_ref(app, path).map(|(rm, remote, name)| RemoteLocation { machine: rm.borrow().clone(), remote, name })
-}
-
-/// The connected machine of the current workspace (a copy) and its name
-/// (None: no name nor host). None when the workspace is local.
-pub fn active(app: App) -> Option<(RemoteMachine, Option<Vec<u8>>)> {
-    let rm = active_machine(app)?;
-    let m = rm.borrow();
-    if !m.is_connected || m.host_bytes().is_none_or(|h| h.is_empty()) {
-        return None;
-    }
-    Some((m.clone(), m.label()))
-}
-
-/// The local path of text written "<machine>:<remote path>" for a connected
-/// machine: None when text names no connected machine, Some(None) when it
-/// names one but is outside every mounted folder
-pub fn parse(app: App, text: &[u8]) -> Option<Option<Vec<u8>>> {
-    for rm in connected(app) {
-        // The machine is named: the first mount whose folder holds the path,
-        // else Some(None) (outside every mounted folder)
-        let mut named = false;
-        let (ms, label) = {
-            let m = rm.borrow();
-            (m.mounts(), m.label())
-        };
-        let Some(name) = label.filter(|n| !n.is_empty()) else { continue };
-        for (local, root) in ms {
-            if local.is_empty() {
-                continue;
+impl Explorer {
+    /// The connected machine with a host path is under, the path on it and
+    /// the machine's name
+    fn locate_ref(&self, path: &[u8]) -> Option<(MachineRef, Vec<u8>, Vec<u8>)> {
+        for rm in self.connected_machines() {
+            let found = {
+                let m = rm.borrow();
+                let label = m.label().filter(|_| m.host_bytes().is_some());
+                label.and_then(|label| {
+                    m.mounts()
+                        .into_iter()
+                        .find_map(|(local, root)| map_to_display(path, &local, &label, root.as_deref()))
+                        .map(|shown| (shown[label.len() + 1..].to_vec(), label))
+                    // after "<name>:"
+                })
+            };
+            if let Some((remote, name)) = found {
+                return Some((rm, remote, name));
             }
-            if let Ok(found) = map_from(text, &local, &name, root.as_deref()) {
-                named = true;
-                if found.is_some() {
-                    return Some(found);
+        }
+        None
+    }
+
+    /// Where path is when it is under the mount of a connected machine with a
+    /// host; None for a local path
+    pub fn locate(&self, path: &[u8]) -> Option<RemoteLocation> {
+        self.locate_ref(path).map(|(rm, remote, name)| RemoteLocation { machine: rm.borrow().clone(), remote, name })
+    }
+
+    /// The connected machine of the current workspace (a copy) and its name
+    /// (None: no name nor host). None when the workspace is local.
+    pub fn active_remote(&self) -> Option<(RemoteMachine, Option<Vec<u8>>)> {
+        let rm = self.active_machine()?;
+        let m = rm.borrow();
+        if !m.is_connected || m.host_bytes().is_none_or(|h| h.is_empty()) {
+            return None;
+        }
+        Some((m.clone(), m.label()))
+    }
+
+    /// The local path of text written "<machine>:<remote path>" for a connected
+    /// machine: None when text names no connected machine, Some(None) when it
+    /// names one but is outside every mounted folder
+    pub fn parse_path(&self, text: &[u8]) -> Option<Option<Vec<u8>>> {
+        for rm in self.connected_machines() {
+            // The machine is named: the first mount whose folder holds the path,
+            // else Some(None) (outside every mounted folder)
+            let mut named = false;
+            let (ms, label) = {
+                let m = rm.borrow();
+                (m.mounts(), m.label())
+            };
+            let Some(name) = label.filter(|n| !n.is_empty()) else { continue };
+            for (local, root) in ms {
+                if local.is_empty() {
+                    continue;
+                }
+                if let Ok(found) = map_from(text, &local, &name, root.as_deref()) {
+                    named = true;
+                    if found.is_some() {
+                        return Some(found);
+                    }
                 }
             }
+            if named {
+                return Some(None);
+            }
         }
-        if named {
-            return Some(None);
-        }
+        None
     }
-    None
 }
 
 /// true (with message in the status bar) when path is on a remote machine

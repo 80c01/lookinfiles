@@ -13,13 +13,6 @@ use crate::gettext::tr;
 use gtk4::gio;
 use gtk4::prelude::*;
 
-/// Cancel the preview's task, if any, and forget its cancellable
-fn cancel_preview(app: App) {
-    if let Some(old) = app.preview.cancellable.take() {
-        old.cancel();
-    }
-}
-
 #[cfg(have_poppler)]
 pub use with_poppler::*;
 
@@ -93,14 +86,6 @@ mod with_poppler {
     /// None without one (tests)
     fn view_of(app: App) -> Option<gtk4::TextView> {
         app.preview.text_view.get()
-    }
-
-    /// c is the preview's cancellable now
-    ///
-    /// # Safety
-    /// `app` the application's data.
-    fn is_current(app: App, c: &gio::Cancellable) -> bool {
-        app.preview.cancellable.get().as_ref() == Some(c)
     }
 
     /// The text of bytes known to be UTF-8 (or made so)
@@ -257,7 +242,7 @@ mod with_poppler {
 
     /// A task is done: show its result if its preview is still the current one
     fn on_ready(app: App, task: &mut Task, cancellable: &gio::Cancellable) {
-        if cancellable.is_cancelled() || !is_current(app, cancellable) {
+        if cancellable.is_cancelled() || !app.preview.is_current(cancellable) {
             return;
         }
         preview_busy_stop(app); // the first pages are ready
@@ -647,7 +632,7 @@ mod with_poppler {
 
     /// Preview the PDF full (named name)
     pub fn render_pdf_preview(app: App, name: &[u8], full: &[u8]) {
-        cancel_preview(app);
+        app.preview.cancel();
         let cancellable = gio::Cancellable::new();
         app.preview.cancellable.set(Some(cancellable.clone()));
 
@@ -711,7 +696,7 @@ mod without_poppler {
 
     /// Say that there is no PDF preview
     pub fn render_pdf_preview(app: App, name: &[u8], _full: &[u8]) {
-        cancel_preview(app);
+        app.preview.cancel();
         let msg = crate::glib::printf_s(
             &tr("[ PDF preview disabled for %s:\n  install libpoppler-glib-dev then rebuild (make). ]"),
             name,

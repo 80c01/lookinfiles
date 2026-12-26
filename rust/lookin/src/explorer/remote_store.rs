@@ -6,11 +6,11 @@
 //! list owned by Rust; AppData keeps only an opaque pointer to it.
 //! Borrow a machine briefly: never across a call that can run the main
 //! loop (a dialog, a connection) or change the store; take a copy
-//! (`machine_copy()`) for such calls.
+//! (`Explorer::machine_copy()`) for such calls.
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::ssh_session::SshTarget;
 use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
 use crate::glib as g;
@@ -66,64 +66,66 @@ struct RemoteStore {
 
 const REMOTES_XML_FILE: &str = "remotes.xml";
 
-/// The store of app, None before the first machine or folder
-fn store(app: App) -> Option<Rc<RemoteStore>> {
-    app.explorer.ext.get::<RemoteStore>()
-}
-
-/// The store of app, made if needed (app not NULL)
-fn store_make(app: App) -> Rc<RemoteStore> {
-    app.explorer.ext.get_or_init::<RemoteStore>()
-}
-
-/// The machines of the store, in display order
-pub fn remote_machines(app: App) -> Vec<MachineRef> {
-    store(app).map_or_else(Vec::new, |s| s.machines.borrow().clone())
-}
-
-/// The folders of the store, in display order
-pub fn remote_folders(app: App) -> Vec<FolderRef> {
-    store(app).map_or_else(Vec::new, |s| s.folders.borrow().clone())
-}
-
-/// Append a new machine (the store takes it); the machine shared back
-pub fn add_machine(app: App, m: RemoteMachine) -> MachineRef {
-    let rm = Rc::new(RefCell::new(m));
-    store_make(app).machines.borrow_mut().push(rm.clone());
-    rm
-}
-
-/// Remove a machine from the list (its disk folders removed)
-pub fn delete_machine(app: App, rm: &MachineRef) {
-    if let Some(s) = store(app) {
-        s.machines.borrow_mut().retain(|m| !Rc::ptr_eq(m, rm));
+impl Explorer {
+    /// The store of app, None before the first machine or folder
+    fn remote_store(&self) -> Option<Rc<RemoteStore>> {
+        self.ext.get::<RemoteStore>()
     }
-    rm.borrow_mut().clear_disk_mounts();
-}
 
-/// The machine of this id, None if none
-pub fn find_machine(app: App, id: &[u8]) -> Option<MachineRef> {
-    let s = store(app)?;
-    let found = s.machines.borrow().iter().find(|m| m.borrow().id_is(id)).cloned();
-    found
-}
+    /// The store of app, made if needed (app not NULL)
+    fn remote_store_made(&self) -> Rc<RemoteStore> {
+        self.ext.get_or_init::<RemoteStore>()
+    }
 
-/// A copy of the machine of this id, None if none: for a call that may run
-/// the main loop or change the store
-pub fn machine_copy(app: App, id: &[u8]) -> Option<RemoteMachine> {
-    find_machine(app, id).map(|m| m.borrow().clone())
-}
+    /// The machines of the store, in display order
+    pub fn remote_machines(&self) -> Vec<MachineRef> {
+        self.remote_store().map_or_else(Vec::new, |s| s.machines.borrow().clone())
+    }
 
-/// The folder of this id, None if none
-pub fn find_folder(app: App, id: &[u8]) -> Option<FolderRef> {
-    let s = store(app)?;
-    let found = s.folders.borrow().iter().find(|f| f.borrow().id == id).cloned();
-    found
-}
+    /// The folders of the store, in display order
+    pub fn remote_folders(&self) -> Vec<FolderRef> {
+        self.remote_store().map_or_else(Vec::new, |s| s.folders.borrow().clone())
+    }
 
-/// Folder of a machine, None at the top level (or when its folder is gone)
-pub fn machine_folder(app: App, m: &RemoteMachine) -> Option<FolderRef> {
-    find_folder(app, &m.folder_id_bytes()?)
+    /// Append a new machine (the store takes it); the machine shared back
+    pub fn add_machine(&self, m: RemoteMachine) -> MachineRef {
+        let rm = Rc::new(RefCell::new(m));
+        self.remote_store_made().machines.borrow_mut().push(rm.clone());
+        rm
+    }
+
+    /// Remove a machine from the list (its disk folders removed)
+    pub fn delete_machine(&self, rm: &MachineRef) {
+        if let Some(s) = self.remote_store() {
+            s.machines.borrow_mut().retain(|m| !Rc::ptr_eq(m, rm));
+        }
+        rm.borrow_mut().clear_disk_mounts();
+    }
+
+    /// The machine of this id, None if none
+    pub fn find_machine(&self, id: &[u8]) -> Option<MachineRef> {
+        let s = self.remote_store()?;
+        let found = s.machines.borrow().iter().find(|m| m.borrow().id_is(id)).cloned();
+        found
+    }
+
+    /// A copy of the machine of this id, None if none: for a call that may run
+    /// the main loop or change the store
+    pub fn machine_copy(&self, id: &[u8]) -> Option<RemoteMachine> {
+        self.find_machine(id).map(|m| m.borrow().clone())
+    }
+
+    /// The folder of this id, None if none
+    pub fn find_folder(&self, id: &[u8]) -> Option<FolderRef> {
+        let s = self.remote_store()?;
+        let found = s.folders.borrow().iter().find(|f| f.borrow().id == id).cloned();
+        found
+    }
+
+    /// Folder of a machine, None at the top level (or when its folder is gone)
+    pub fn machine_folder(&self, m: &RemoteMachine) -> Option<FolderRef> {
+        self.find_folder(&m.folder_id_bytes()?)
+    }
 }
 
 /// The name of a folder: name, or "Folder" when None or empty
@@ -131,48 +133,51 @@ fn folder_name(name: Option<&[u8]>) -> Vec<u8> {
     g::until_nul(name.filter(|n| !n.is_empty()).unwrap_or(b"Folder")).to_vec()
 }
 
-/// New folder appended to the folder list (icon None: the default); None
-/// without an application
-pub fn add_folder(app: App, name: Option<&[u8]>, icon: Option<&[u8]>) -> Option<FolderRef> {
-    let id = loop {
-        let id = format!("rfold_{}", glib::random_int()).into_bytes();
-        if find_folder(app, &id).is_none() {
-            break id;
-        }
-    };
-    let f = Rc::new(RefCell::new(RemoteFolder {
-        id,
-        name: folder_name(name),
-        icon: bookmark_folder_icon_normalize(icon),
-        expanded: true,
-    }));
-    store_make(app).folders.borrow_mut().push(f.clone());
-    Some(f)
-}
-
-/// Remove a folder; its machines move to the top level
-pub fn remove_folder(app: App, folder: &FolderRef) {
-    let Some(s) = store(app) else { return };
-    let id = folder.borrow().id.clone();
-    for rm in remote_machines(app) {
-        let mut m = rm.borrow_mut();
-        if m.folder_id_bytes().as_deref() == Some(&id[..]) {
-            m.set_folder_id(None);
-        }
+impl Explorer {
+    /// New folder appended to the folder list (icon None: the default); None
+    /// without an application
+    pub fn add_folder(&self, name: Option<&[u8]>, icon: Option<&[u8]>) -> Option<FolderRef> {
+        let id = loop {
+            let id = format!("rfold_{}", glib::random_int()).into_bytes();
+            if self.find_folder(&id).is_none() {
+                break id;
+            }
+        };
+        let f = Rc::new(RefCell::new(RemoteFolder {
+            id,
+            name: folder_name(name),
+            icon: bookmark_folder_icon_normalize(icon),
+            expanded: true,
+        }));
+        self.remote_store_made().folders.borrow_mut().push(f.clone());
+        Some(f)
     }
-    s.folders.borrow_mut().retain(|f| !Rc::ptr_eq(f, folder));
-}
 
-/// Number of machines in the folder of this id
-pub fn folder_count(app: App, folder_id: &[u8]) -> u32 {
-    remote_machines(app).iter().filter(|m| m.borrow().folder_id_bytes().as_deref() == Some(folder_id)).count() as u32
-}
+    /// Remove a folder; its machines move to the top level
+    pub fn remove_folder(&self, folder: &FolderRef) {
+        let Some(s) = self.remote_store() else { return };
+        let id = folder.borrow().id.clone();
+        for rm in self.remote_machines() {
+            let mut m = rm.borrow_mut();
+            if m.folder_id_bytes().as_deref() == Some(&id[..]) {
+                m.set_folder_id(None);
+            }
+        }
+        s.folders.borrow_mut().retain(|f| !Rc::ptr_eq(f, folder));
+    }
 
-/// Machine of the current workspace connection (app.explorer.remote_id),
-/// None if local
-pub fn active_machine(app: App) -> Option<MachineRef> {
-    let id = app.explorer.remote_id.get()?;
-    find_machine(app, &id)
+    /// Number of machines in the folder of this id
+    pub fn folder_count(&self, folder_id: &[u8]) -> u32 {
+        self.remote_machines().iter().filter(|m| m.borrow().folder_id_bytes().as_deref() == Some(folder_id)).count()
+            as u32
+    }
+
+    /// Machine of the current workspace connection (app.explorer.remote_id),
+    /// None if local
+    pub fn active_machine(&self) -> Option<MachineRef> {
+        let id = self.remote_id.get()?;
+        self.find_machine(&id)
+    }
 }
 
 /// The workspace shown and the application on machine id (None: local)
@@ -369,7 +374,7 @@ impl g::MarkupHandler for RemotesXml {
         let attr = |k: &[u8]| attrs.iter().find(|(n, _)| *n == k).map(|&(_, v)| v);
         if name == b"folder" {
             // <folder id="" name="" icon="" expanded=""/>
-            let Some(id) = attr(b"id").filter(|i| !i.is_empty() && find_folder(self.app, i).is_none()) else {
+            let Some(id) = attr(b"id").filter(|i| !i.is_empty() && self.app.explorer.find_folder(i).is_none()) else {
                 return g::MarkupFlow::Go;
             };
             let f = RemoteFolder {
@@ -378,7 +383,7 @@ impl g::MarkupHandler for RemotesXml {
                 icon: bookmark_folder_icon_normalize(attr(b"icon")),
                 expanded: attr(b"expanded") != Some(b"false"),
             };
-            store_make(self.app).folders.borrow_mut().push(Rc::new(RefCell::new(f)));
+            self.app.explorer.remote_store_made().folders.borrow_mut().push(Rc::new(RefCell::new(f)));
         } else if name == b"machine" {
             // <machine id="" name="" host="" user="" port="" path="" key="" folder=""/>
             let Some(host) = attr(b"host").filter(|h| !h.is_empty()) else { return g::MarkupFlow::Go };
@@ -395,7 +400,7 @@ impl g::MarkupHandler for RemotesXml {
             m.from_ssh_config = false;
             m.is_connected = false;
             m.set_folder_id(attr(b"folder").filter(|f| !f.is_empty()));
-            add_machine(self.app, m);
+            self.app.explorer.add_machine(m);
         }
         g::MarkupFlow::Go
     }
@@ -409,158 +414,164 @@ fn parse_remotes_xml(app: App, path: &std::path::Path) {
     }
 }
 
-/// The machine read so far added if it has a host and no machine has its
-/// name or host
-fn end_host(app: App, cur: Option<RemoteMachine>) {
-    let Some(c) = cur.filter(|c| c.host_bytes().is_some_and(|h| !h.is_empty())) else { return };
-    let (name, host) = (c.name_bytes(), c.host_bytes());
-    let exists = remote_machines(app).iter().any(|e| {
-        let e = e.borrow();
-        e.name_bytes() == name || e.host_bytes() == host
-    });
-    if !exists {
-        add_machine(app, c);
+impl Explorer {
+    /// The machine read so far added if it has a host and no machine has its
+    /// name or host
+    fn end_host(&self, cur: Option<RemoteMachine>) {
+        let Some(c) = cur.filter(|c| c.host_bytes().is_some_and(|h| !h.is_empty())) else { return };
+        let (name, host) = (c.name_bytes(), c.host_bytes());
+        let exists = self.remote_machines().iter().any(|e| {
+            let e = e.borrow();
+            e.name_bytes() == name || e.host_bytes() == host
+        });
+        if !exists {
+            self.add_machine(c);
+        }
     }
-}
 
-fn parse_ssh_config(app: App) {
-    let Some(home) = glib::home_dir().into_os_string().into_string().ok().filter(|h| !h.is_empty()) else { return };
-    let Ok(text) = std::fs::read(std::path::Path::new(&home).join(".ssh").join("config")) else { return };
+    fn parse_ssh_config(&self) {
+        let Some(home) = glib::home_dir().into_os_string().into_string().ok().filter(|h| !h.is_empty()) else { return };
+        let Ok(text) = std::fs::read(std::path::Path::new(&home).join(".ssh").join("config")) else { return };
 
-    let mut cur: Option<RemoteMachine> = None;
-    for raw in text.split(|&c| c == b'\n') {
-        let line = g::strip(raw);
-        if line.first() == Some(&b'#') || line.is_empty() {
-            continue;
-        }
-        // Filter non-empty tokens
-        let clean: Vec<&[u8]> =
-            line.split(|&c| c == b' ' || c == b'\t' || c == b'=').filter(|t| !t.is_empty()).collect();
-        if clean.len() < 2 {
-            continue;
-        }
-        let key = clean[0];
-        let val = clean[1];
-        if g::ascii_casecmp(key, b"Host").is_eq() {
-            end_host(app, cur.take());
-            // Ignore wildcard host patterns
-            if !val.contains(&b'*') && !val.contains(&b'?') {
-                let mut c = RemoteMachine::new();
-                let mut id = b"ssh_".to_vec();
-                id.extend_from_slice(val);
-                c.set_id(Some(&id));
-                c.set_name(Some(val));
-                c.set_host(Some(val));
-                c.set_user(Some(b""));
-                c.port = 22;
-                c.set_remote_path(Some(b"~"));
-                c.set_identity_file(Some(b""));
-                c.from_ssh_config = true;
-                cur = Some(c);
+        let mut cur: Option<RemoteMachine> = None;
+        for raw in text.split(|&c| c == b'\n') {
+            let line = g::strip(raw);
+            if line.first() == Some(&b'#') || line.is_empty() {
+                continue;
             }
-        } else if let Some(c) = cur.as_mut() {
-            if g::ascii_casecmp(key, b"HostName").is_eq() {
-                c.set_host(Some(val));
-            } else if g::ascii_casecmp(key, b"User").is_eq() {
-                c.set_user(Some(val));
-            } else if g::ascii_casecmp(key, b"Port").is_eq() {
-                let p = g::atoi(val);
-                if p > 0 {
-                    c.port = p;
+            // Filter non-empty tokens
+            let clean: Vec<&[u8]> =
+                line.split(|&c| c == b' ' || c == b'\t' || c == b'=').filter(|t| !t.is_empty()).collect();
+            if clean.len() < 2 {
+                continue;
+            }
+            let key = clean[0];
+            let val = clean[1];
+            if g::ascii_casecmp(key, b"Host").is_eq() {
+                self.end_host(cur.take());
+                // Ignore wildcard host patterns
+                if !val.contains(&b'*') && !val.contains(&b'?') {
+                    let mut c = RemoteMachine::new();
+                    let mut id = b"ssh_".to_vec();
+                    id.extend_from_slice(val);
+                    c.set_id(Some(&id));
+                    c.set_name(Some(val));
+                    c.set_host(Some(val));
+                    c.set_user(Some(b""));
+                    c.port = 22;
+                    c.set_remote_path(Some(b"~"));
+                    c.set_identity_file(Some(b""));
+                    c.from_ssh_config = true;
+                    cur = Some(c);
                 }
-            } else if g::ascii_casecmp(key, b"IdentityFile").is_eq() {
-                c.set_identity_file(Some(val));
+            } else if let Some(c) = cur.as_mut() {
+                if g::ascii_casecmp(key, b"HostName").is_eq() {
+                    c.set_host(Some(val));
+                } else if g::ascii_casecmp(key, b"User").is_eq() {
+                    c.set_user(Some(val));
+                } else if g::ascii_casecmp(key, b"Port").is_eq() {
+                    let p = g::atoi(val);
+                    if p > 0 {
+                        c.port = p;
+                    }
+                } else if g::ascii_casecmp(key, b"IdentityFile").is_eq() {
+                    c.set_identity_file(Some(val));
+                }
             }
         }
+        self.end_host(cur);
     }
-    end_host(app, cur);
-}
 
-/// Drop the ~/.ssh/config machines that are not connected, then parse the file
-/// again: new hosts appear, removed ones disappear, connected ones are kept.
-pub fn remote_reload_ssh_config(app: App) {
-    if let Some(s) = store(app) {
-        let dropped: Vec<MachineRef> = {
-            let mut machines = s.machines.borrow_mut();
-            let (dropped, kept) = machines.drain(..).partition(|m| {
-                let m = m.borrow();
-                m.from_ssh_config && !m.is_connected
-            });
-            *machines = kept;
-            dropped
-        };
-        for rm in dropped {
-            rm.borrow_mut().clear_disk_mounts();
+    /// Drop the ~/.ssh/config machines that are not connected, then parse the file
+    /// again: new hosts appear, removed ones disappear, connected ones are kept.
+    pub fn remote_reload_ssh_config(&self) {
+        if let Some(s) = self.remote_store() {
+            let dropped: Vec<MachineRef> = {
+                let mut machines = s.machines.borrow_mut();
+                let (dropped, kept) = machines.drain(..).partition(|m| {
+                    let m = m.borrow();
+                    m.from_ssh_config && !m.is_connected
+                });
+                *machines = kept;
+                dropped
+            };
+            for rm in dropped {
+                rm.borrow_mut().clear_disk_mounts();
+            }
         }
+        self.parse_ssh_config();
     }
-    parse_ssh_config(app);
 }
 
 /// Load remotes.xml then merge ~/.ssh/config hosts into the machine list
 pub fn remote_init(app: App) {
     app.explorer.remote_id.clear();
     parse_remotes_xml(app, &remote_config_path());
-    parse_ssh_config(app);
+    app.explorer.parse_ssh_config();
 }
 
-/// Unmount the connected machines and free the store
-pub fn remote_free(app: App) {
-    for rm in remote_machines(app) {
-        let mut m = rm.borrow_mut();
-        if let Some(mp) = m.mount_point_bytes().filter(|_| m.is_connected) {
-            remote_mounts_unmount(&mp);
+impl Explorer {
+    /// Unmount the connected machines and free the store
+    pub fn remote_free(&self) {
+        for rm in self.remote_machines() {
+            let mut m = rm.borrow_mut();
+            if let Some(mp) = m.mount_point_bytes().filter(|_| m.is_connected) {
+                remote_mounts_unmount(&mp);
+            }
+            m.clear_disk_mounts();
         }
-        m.clear_disk_mounts();
+        // No borrow of the store left
+        drop(self.ext.take::<RemoteStore>());
+        self.remote_id.clear();
+        self.remote_id.clear();
     }
-    // No borrow of the store left
-    drop(app.explorer.ext.take::<RemoteStore>());
-    app.explorer.remote_id.clear();
-    app.explorer.remote_id.clear();
 }
 
 fn escape(s: &[u8]) -> Vec<u8> {
     g::markup_escape(s)
 }
 
-/// Write manually managed machines to remotes.xml
-pub fn remote_save(app: App) {
-    let mut xml = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<remotes>\n".to_vec();
-    for f in remote_folders(app) {
-        let f = f.borrow();
-        let expanded: &[u8] = if f.expanded { b"true" } else { b"false" };
-        xml.extend_from_slice(b"  <folder id=\"");
-        xml.extend(escape(&f.id));
-        xml.extend_from_slice(b"\" name=\"");
-        xml.extend(escape(&f.name));
-        xml.extend_from_slice(b"\" icon=\"");
-        xml.extend(escape(f.icon.as_bytes()));
-        xml.extend_from_slice(b"\" expanded=\"");
-        xml.extend_from_slice(expanded);
-        xml.extend_from_slice(b"\"/>\n");
-    }
-    for rm in remote_machines(app) {
-        let m = rm.borrow();
-        if m.from_ssh_config {
-            continue; // Keep ~/.ssh/config hosts separate from custom saved machines
+impl Explorer {
+    /// Write manually managed machines to remotes.xml
+    pub fn remote_save(&self) {
+        let mut xml = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<remotes>\n".to_vec();
+        for f in self.remote_folders() {
+            let f = f.borrow();
+            let expanded: &[u8] = if f.expanded { b"true" } else { b"false" };
+            xml.extend_from_slice(b"  <folder id=\"");
+            xml.extend(escape(&f.id));
+            xml.extend_from_slice(b"\" name=\"");
+            xml.extend(escape(&f.name));
+            xml.extend_from_slice(b"\" icon=\"");
+            xml.extend(escape(f.icon.as_bytes()));
+            xml.extend_from_slice(b"\" expanded=\"");
+            xml.extend_from_slice(expanded);
+            xml.extend_from_slice(b"\"/>\n");
         }
-        let folder_id = machine_folder(app, &m).map(|f| f.borrow().id.clone());
-        let e = |v: Option<Vec<u8>>| escape(&v.unwrap_or_default());
-        let parts: [(&[u8], Vec<u8>); 8] = [
-            (b"  <machine id=\"", m.id_bytes().unwrap_or_default()),
-            (b"\" name=\"", e(m.name_bytes())),
-            (b"\" host=\"", e(m.host_bytes())),
-            (b"\" user=\"", e(m.user_bytes())),
-            (b"\" port=\"", m.port.to_string().into_bytes()),
-            (b"\" path=\"", e(m.remote_path_bytes())),
-            (b"\" key=\"", e(m.identity_file_bytes())),
-            (b"\" folder=\"", e(folder_id)),
-        ];
-        for (k, v) in parts {
-            xml.extend_from_slice(k);
-            xml.extend(v);
+        for rm in self.remote_machines() {
+            let m = rm.borrow();
+            if m.from_ssh_config {
+                continue; // Keep ~/.ssh/config hosts separate from custom saved machines
+            }
+            let folder_id = self.machine_folder(&m).map(|f| f.borrow().id.clone());
+            let e = |v: Option<Vec<u8>>| escape(&v.unwrap_or_default());
+            let parts: [(&[u8], Vec<u8>); 8] = [
+                (b"  <machine id=\"", m.id_bytes().unwrap_or_default()),
+                (b"\" name=\"", e(m.name_bytes())),
+                (b"\" host=\"", e(m.host_bytes())),
+                (b"\" user=\"", e(m.user_bytes())),
+                (b"\" port=\"", m.port.to_string().into_bytes()),
+                (b"\" path=\"", e(m.remote_path_bytes())),
+                (b"\" key=\"", e(m.identity_file_bytes())),
+                (b"\" folder=\"", e(folder_id)),
+            ];
+            for (k, v) in parts {
+                xml.extend_from_slice(k);
+                xml.extend(v);
+            }
+            xml.extend_from_slice(b"\"/>\n");
         }
-        xml.extend_from_slice(b"\"/>\n");
+        xml.extend_from_slice(b"</remotes>\n");
+        let _ = glib::file_set_contents(remote_config_path(), &xml);
     }
-    xml.extend_from_slice(b"</remotes>\n");
-    let _ = glib::file_set_contents(remote_config_path(), &xml);
 }

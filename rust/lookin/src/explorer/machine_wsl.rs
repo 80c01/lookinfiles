@@ -8,12 +8,11 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{emit, notice};
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::view_modes::SidebarView;
 use crate::core::wsl_distros;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::local_machine::{local_machine_make_current, local_machine_open_dir};
-use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_tree};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::terminal::terminal::terminal_open_command;
@@ -44,7 +43,7 @@ thread_local! {
 
 fn redraw() {
     let Some(app) = APP.get() else { return };
-    if explorer_view(app) == SidebarView::Remote {
+    if app.explorer.view() == SidebarView::Remote {
         emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
     }
 }
@@ -164,19 +163,21 @@ pub fn machine_wsl_append(local_row: Option<&RowObj>, app: App) {
     }
 }
 
-/// Expand the WSL row below root unless it was collapsed
-pub fn machine_wsl_restore_expanded(app: App, root: &RowObj) {
-    let Some(tree) = tree_nav_tree(app) else { return };
-    if COLLAPSED.get() {
-        return;
-    }
-    for machine in root.children() {
-        if !machine.is(LOCAL_MACHINE) || !tree.is_expanded(&machine) {
-            continue;
+impl Explorer {
+    /// Expand the WSL row below root unless it was collapsed
+    pub fn machine_wsl_restore_expanded(&self, root: &RowObj) {
+        let Some(tree) = self.tree() else { return };
+        if COLLAPSED.get() {
+            return;
         }
-        for group in machine.children() {
-            if group.is(WSL) {
-                tree.set_expanded(&group, true);
+        for machine in root.children() {
+            if !machine.is(LOCAL_MACHINE) || !tree.is_expanded(&machine) {
+                continue;
+            }
+            for group in machine.children() {
+                if group.is(WSL) {
+                    tree.set_expanded(&group, true);
+                }
             }
         }
     }
@@ -200,9 +201,11 @@ pub fn machine_wsl_set_expanded(expanded: bool) {
 
 // ---- Selection and keys -------------------------------------------------
 
-/// The selected row is the WSL row or a distribution
-pub fn machine_wsl_owns_selected(app: App) -> bool {
-    tree_nav_selected_row(app).is_some_and(|r| r.is(WSL) || r.is(WSL_DISTRO))
+impl Explorer {
+    /// The selected row is the WSL row or a distribution
+    pub fn machine_wsl_owns_selected(&self) -> bool {
+        self.selected_row().is_some_and(|r| r.is(WSL) || r.is(WSL_DISTRO))
+    }
 }
 
 /// The listed distribution named name, None when none
@@ -210,10 +213,12 @@ pub fn machine_wsl_find(name: &[u8]) -> Option<Distro> {
     DISTROS.with_borrow(|d| d.as_ref()?.iter().find(|d| d.name == name).cloned())
 }
 
-/// The distribution of the selected row, None for another row
-pub fn machine_wsl_selected(app: App) -> Option<Distro> {
-    let row = tree_nav_selected_row(app).filter(|r| r.is(WSL_DISTRO))?;
-    machine_wsl_find(&row.path_bytes())
+impl Explorer {
+    /// The distribution of the selected row, None for another row
+    pub fn machine_wsl_selected(&self) -> Option<Distro> {
+        let row = self.selected_row().filter(|r| r.is(WSL_DISTRO))?;
+        machine_wsl_find(&row.path_bytes())
+    }
 }
 
 /// Mark the distribution named name running
@@ -227,13 +232,13 @@ fn set_running(name: &[u8]) {
 
 /// Enter / c: browse the distribution's files, expand the WSL row
 pub fn machine_wsl_activate_selected(app: App) {
-    if let Some(row) = tree_nav_selected_row(app).filter(|r| r.is(WSL)) {
-        if let Some(tree) = tree_nav_tree(app) {
+    if let Some(row) = app.explorer.selected_row().filter(|r| r.is(WSL)) {
+        if let Some(tree) = app.explorer.tree() {
             tree.toggle_expanded(&row);
         }
         return;
     }
-    let Some(d) = machine_wsl_selected(app) else { return };
+    let Some(d) = app.explorer.machine_wsl_selected() else { return };
     // Reading its folder starts the distribution
     let path = wsl_distros::distro_path(&d.name);
     set_running(&d.name);
@@ -242,7 +247,7 @@ pub fn machine_wsl_activate_selected(app: App) {
 
 /// t: a terminal in it
 pub fn machine_wsl_terminal_selected(app: App) {
-    let Some(d) = machine_wsl_selected(app) else { return };
+    let Some(d) = app.explorer.machine_wsl_selected() else { return };
     let argv = [b"wsl.exe".as_slice(), b"-d", &d.name, b"--cd", b"~"].map(<[u8]>::to_vec);
     set_running(&d.name);
     local_machine_make_current(app);
@@ -257,7 +262,7 @@ fn stop_failed(app: App, name: &[u8], e: &glib::Error) {
 
 /// Stop (menu): wsl --terminate
 pub fn machine_wsl_stop_selected(app: App) {
-    let Some(d) = machine_wsl_selected(app).filter(|d| d.running) else { return };
+    let Some(d) = app.explorer.machine_wsl_selected().filter(|d| d.running) else { return };
     let name = g::path_from_bytes(&d.name);
     let args = [std::ffi::OsStr::new("wsl.exe"), std::ffi::OsStr::new("--terminate"), name.as_os_str()];
     let flags = gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE;

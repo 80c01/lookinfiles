@@ -29,12 +29,10 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_containers::{
     machine_containers_action_selected, machine_containers_activate_selected, machine_containers_forget,
-    machine_containers_owns_selected, machine_containers_restore_expanded, machine_containers_row_toggled,
-    machine_containers_selected, machine_containers_selected_machine_row, machine_containers_set_expanded,
-    machine_containers_terminal_selected, machine_containers_toggle_selected,
+    machine_containers_row_toggled, machine_containers_set_expanded, machine_containers_terminal_selected,
+    machine_containers_toggle_selected,
 };
-use lookin::explorer::remote_store::{add_machine, MachineRef, RemoteMachine};
-use lookin::explorer::tree_nav::tree_nav_tree;
+use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
 use std::cell::{Cell, RefCell};
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
@@ -168,7 +166,7 @@ fn app() -> App {
 }
 
 fn tree() -> ExplorerTreeObj {
-    tree_nav_tree(app()).expect("a tree")
+    app().explorer.tree().expect("a tree")
 }
 
 fn rm() -> MachineRef {
@@ -218,7 +216,7 @@ fn setup() {
         m.set_remote_path(Some(b"/"));
         m.set_mount_point(Some(b"/virtual/r"));
         m.is_connected = true;
-        let rm = add_machine(app, m);
+        let rm = app.explorer.add_machine(m);
         RM.set(Some(rm.clone()));
         let t = rm.borrow().target();
         let sock = t.control_path().unwrap();
@@ -285,7 +283,7 @@ fn rebuild(expanded: bool) -> String {
         tree().set_expanded(&local, true);
         tree().set_expanded(&remote, true);
     }
-    machine_containers_restore_expanded(app(), &root);
+    app().explorer.machine_containers_restore_expanded(&root);
     let mut s = String::new();
     rows_text(&mut s, &root);
     s
@@ -424,11 +422,11 @@ fn select(row: &RowObj) -> bool {
 }
 
 fn owns_selected() -> bool {
-    machine_containers_owns_selected(app())
+    app().explorer.machine_containers_owns_selected()
 }
 
 fn selected_machine_row() -> Option<RowObj> {
-    machine_containers_selected_machine_row(app())
+    app().explorer.machine_containers_selected_machine_row()
 }
 
 fn is_expanded(row: &RowObj) -> bool {
@@ -459,7 +457,7 @@ fn hint_keys() {
     assert!(select(&find_row("container_hint", Some("docker"), 0)));
     assert!(owns_selected());
     assert!(selected_machine_row() == Some(find_row(LOCAL_MACHINE_ROW, None, 0)));
-    assert!(machine_containers_selected(app()).is_none());
+    assert!(app().explorer.machine_containers_selected().is_none());
     calls_clear();
     call(machine_containers_toggle_selected);
     assert!(is_expanded(&group));
@@ -510,21 +508,21 @@ fn selection_and_keys() {
     // Nothing of ours
     tree().unselect_all();
     assert!(!owns_selected());
-    assert!(machine_containers_selected(app()).is_none());
+    assert!(app().explorer.machine_containers_selected().is_none());
     assert!(selected_machine_row().is_none());
     // The local Docker row: Enter and c expand / collapse it
     let group = find_row(CONTAINERS_ROW, Some("docker"), 0);
     assert!(select(&group));
     assert!(owns_selected());
     assert!(selected_machine_row() == Some(find_row(LOCAL_MACHINE_ROW, None, 0)));
-    assert!(machine_containers_selected(app()).is_none());
+    assert!(app().explorer.machine_containers_selected().is_none());
     call(machine_containers_activate_selected);
     assert!(!is_expanded(&group));
     call(machine_containers_toggle_selected);
     assert!(is_expanded(&group));
     // The local running container: a terminal in it
     assert!(select(&find_row("container", Some("a1"), 0)));
-    let (c, engine, machine) = machine_containers_selected(app()).expect("container");
+    let (c, engine, machine) = app().explorer.machine_containers_selected().expect("container");
     assert_eq!(c.name, "web");
     assert_eq!(engine, "Docker");
     assert!(machine.is_none());
@@ -577,7 +575,7 @@ fn selection_and_keys() {
     rebuild(true);
     take_log("remote");
     assert!(select(&find_row("container", Some("a1"), 1)));
-    let (c, _, machine) = machine_containers_selected(app()).expect("container");
+    let (c, _, machine) = app().explorer.machine_containers_selected().expect("container");
     assert_eq!(c.name, "web");
     assert_eq!(machine.as_deref(), Some(&b"Server"[..]));
     assert!(selected_machine_row() == Some(find_row("remote", Some("rem_r"), 0)));

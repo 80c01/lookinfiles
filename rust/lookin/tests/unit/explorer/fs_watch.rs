@@ -7,7 +7,7 @@
 //! keeps the preview or it is a configuration file open in a tab, no longer
 //! watched after monitor_file(NULL); the .git folder and its refs (a new
 //! remote's folder watched once it appears); fs_watch_git_changed(), and
-//! fs_watch_free() dropping a pending refresh.
+//! Explorer::fs_watch_free() dropping a pending refresh.
 
 use crate::support::app::app_new;
 use crate::support::editor::{list_push, tab_new};
@@ -116,9 +116,9 @@ fn new_app() -> App {
 }
 
 fn free_app(app: App) {
-    fs_watch_free(app);
-    assert!(!fs_watch_has_state(app));
-    fs_watch_free(app); // twice: nothing
+    app.explorer.fs_watch_free();
+    assert!(!app.explorer.fs_watch_has_state());
+    app.explorer.fs_watch_free(); // twice: nothing
     preview_state::preview_state_free(app);
     app_events_free(app);
     app.explorer.expanded_paths.borrow_mut().clear();
@@ -182,7 +182,7 @@ fn folders() {
     // A pending folder change forgotten (the listing is read anyway)
     put("w/forgot.txt", "x");
     run_for(50_000, false);
-    fs_watch_forget_dir_changes(app);
+    app.explorer.fs_watch_forget_dir_changes();
     assert_events("G"); // its writing still told
                         // Collapsed: no longer watched; expanded again: watched
     remove_all_expanded(app);
@@ -204,7 +204,7 @@ fn folders() {
     // A refresh pending at the end: dropped
     put("w/b/j", "x");
     run_for(50_000, false);
-    fs_watch_free(app);
+    app.explorer.fs_watch_free();
     assert_events("");
     free_app(app);
 }
@@ -321,9 +321,9 @@ fn git() {
     fs_watch_git_changed(app);
     schedule_refresh(app);
     schedule_refresh(app);
-    fs_watch_free(app);
+    app.explorer.fs_watch_free();
     assert_events("");
-    assert!(!fs_watch_has_state(app));
+    assert!(!app.explorer.fs_watch_has_state());
     assert!(app.preview.file_dirty.get());
     free_app(app);
 }

@@ -30,16 +30,15 @@ use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_list::{
-    cancel_git_status_scan, files_any_expanded, on_tree_row_toggled, populate_tree, refresh_git_status_in_place,
+    cancel_git_status_scan, on_tree_row_toggled, populate_tree, refresh_git_status_in_place,
     toggle_collapse_expand_files,
 };
 use lookin::explorer::file_list_nav::{
-    activate_selected_entry, cancel_listing_scans, check_listing, cycle_sort_mode, go_back_directory,
-    go_forward_directory, go_history_directory, go_to_parent_directory, navigate_to_path, on_row_activated,
-    refresh_listing, refresh_listing_with_path, reload_directory, reveal_path_in_tree, toggle_bookmarks_view,
-    toggle_hidden_files, toggle_remote_view,
+    activate_selected_entry, check_listing, cycle_sort_mode, go_back_directory, go_forward_directory,
+    go_history_directory, go_to_parent_directory, navigate_to_path, on_row_activated, refresh_listing,
+    refresh_listing_with_path, reload_directory, reveal_path_in_tree, toggle_bookmarks_view, toggle_hidden_files,
+    toggle_remote_view,
 };
-use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -83,7 +82,7 @@ fn init() {
 
 fn fini() {
     if let Some(app) = APP.get() {
-        cancel_listing_scans(app);
+        app.explorer.cancel_listing_scans();
     }
     let locked = at("d/locked");
     // (the C ignored the result)
@@ -109,7 +108,7 @@ fn app() -> App {
 }
 
 fn tree() -> ExplorerTreeObj {
-    tree_nav_tree(app()).expect("a tree")
+    app().explorer.tree().expect("a tree")
 }
 
 fn rel(path: &str) -> String {
@@ -258,7 +257,7 @@ fn find(r: &str) -> RowObj {
 }
 
 fn selected() -> String {
-    tree_nav_selected_row(app()).map_or("-".to_string(), |row| rel(&row.path()))
+    app().explorer.selected_row().map_or("-".to_string(), |row| rel(&row.path()))
 }
 
 fn expanded_text() -> String {
@@ -342,7 +341,7 @@ fn setup(dir: &str) {
         app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     }
     let app = app();
-    cancel_listing_scans(app);
+    app.explorer.cancel_listing_scans();
     settle();
     app.explorer.expanded_paths.borrow_mut().clear();
     app.explorer.view.set(SidebarView::Files);
@@ -379,7 +378,7 @@ fn call(f: fn(App)) {
 }
 
 fn any_expanded() -> bool {
-    files_any_expanded(app())
+    app().explorer.files_any_expanded()
 }
 
 fn listing() {
@@ -469,7 +468,7 @@ fn hidden_and_sort() {
 }
 
 fn select(row: &RowObj) {
-    tree_nav_select(app(), row);
+    app().explorer.select(row);
 }
 
 fn unlink(r: &str) {
@@ -750,5 +749,5 @@ fn git_case() {
     refresh_git_status_in_place(app());
     settle();
     assert_rows(" lib/[M]+{ l.c[M] } README[M] new.txt[A]");
-    call(cancel_git_status_scan);
+    call(|_| cancel_git_status_scan());
 }

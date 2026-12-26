@@ -31,7 +31,7 @@ use crate::editor::editor_notebooks::{enable_tab_drop, on_notebook_page_reordere
 use crate::editor::editor_request::editor_edit_requested;
 use crate::editor::editor_session::editor_session_set_page_hook;
 use crate::editor::editor_watch::editor_watch_check_all;
-use crate::explorer::bookmarks::{bookmarks_add_requested, bookmarks_init};
+use crate::explorer::bookmarks::bookmarks_add_requested;
 use crate::explorer::bookmarks_menu::bookmarks_attach_context_menu;
 use crate::explorer::explorer_keys::on_tree_key_press;
 use crate::explorer::explorer_row::RowObj;
@@ -45,7 +45,6 @@ use crate::explorer::remote_menu::remote_attach_context_menu;
 use crate::explorer::remote_mounts::remote_mounts_cleanup_stale;
 use crate::explorer::remote_session::remote_session_init;
 use crate::explorer::remote_store::remote_init;
-use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::games::games::games_init;
 use crate::git::git_tab::git_tab_init;
 use crate::jupyter::ipynb_tab::ipynb_tab_open;
@@ -361,7 +360,7 @@ pub(crate) unsafe fn main_window_build(
         }
     });
     search_init(app);
-    bookmarks_init(app);
+    app.explorer.bookmarks_init();
     bookmarks_attach_context_menu(app);
     notes_init(app);
     notes_attach_context_menu(app);
@@ -454,7 +453,7 @@ pub(crate) unsafe fn main_window_build(
                 tree_view.grab_focus();
             }
             if app.explorer.tree.is_set() {
-                pressed_row.set(tree_nav_selected_row(app).as_ref());
+                pressed_row.set(app.explorer.selected_row().as_ref());
             }
         }
     ));
@@ -465,7 +464,7 @@ pub(crate) unsafe fn main_window_build(
         if n_press != 1 || !app.explorer.tree.is_set() || pressed.is_none() {
             return;
         }
-        if tree_nav_selected_row(app) == pressed {
+        if app.explorer.selected_row() == pressed {
             viewer_show_preview_page(app);
         }
     });

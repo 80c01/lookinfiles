@@ -25,12 +25,9 @@ use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::file_list_nav::{toggle_bookmarks_view, toggle_notes_view};
 use crate::explorer::fs_watch::watch_file;
-use crate::explorer::local_machine::{local_machine_disk, local_machine_is_current};
-use crate::explorer::machine_containers::machine_containers_selected;
-use crate::explorer::machine_disks::{machine_disks_find, machine_disks_selected_machine};
+use crate::explorer::local_machine::local_machine_disk;
+use crate::explorer::machine_disks::machine_disks_find;
 use crate::explorer::machine_wsl::machine_wsl_find;
-use crate::explorer::remote_store::machine_copy;
-use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::games::games::games_preview_summary;
 use crate::gettext::tr;
 use crate::glib::{basename, path_bytes, path_from_bytes, printf_strs};
@@ -316,7 +313,7 @@ pub fn viewer_reload_preview(app: App) {
         // A folder: its overview again (git counts, theme); other rows
         // without a file (notebook, trash, canvas note, bookmark folder):
         // their summary
-        if let Some(row) = tree_nav_selected_row(app).filter(|r| !r.path_is("")) {
+        if let Some(row) = app.explorer.selected_row().filter(|r| !r.path_is("")) {
             if row.is("dir") {
                 dir_preview_show(app, &row.name_bytes(), &row.path_bytes());
             } else {
@@ -420,7 +417,7 @@ fn run_pending_selection() {
     // Moved since without a preview (blocked handler) or view switched: the
     // preview is not this row's any more
     if let Some(row) = row {
-        if tree_nav_selected_row(app) == Some(row) {
+        if app.explorer.selected_row() == Some(row) {
             show_selected_row(app);
         }
     }
@@ -547,7 +544,7 @@ fn local_machine_lines(app: App) -> PreviewSummaryLines {
         Some(&path_bytes(user.as_ref())),
         Some(&path_bytes(&home)),
         system.as_ref().map(|s| s.as_bytes()),
-        local_machine_is_current(app),
+        app.explorer.local_machine_is_current(),
     )
 }
 
@@ -558,15 +555,15 @@ fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], ca
         return Some(Summary::Text(games_preview_summary(row).as_bytes().to_vec()));
     }
     let lines = match type_ {
-        "remote" | "remote_hint" => preview_summary_remote_lines(machine_copy(app, full).as_ref()),
-        "container" => machine_containers_selected(app).as_ref().and_then(|(c, engine, machine)| {
+        "remote" | "remote_hint" => preview_summary_remote_lines(app.explorer.machine_copy(full).as_ref()),
+        "container" => app.explorer.machine_containers_selected().as_ref().and_then(|(c, engine, machine)| {
             preview_summary_container_info_lines(Some(engine.as_bytes()), machine.as_deref(), Some(c))
         }),
         "container_hint" => return Some(Summary::Text([name, b"\n"].concat())),
         "wsl_distro" => preview_summary_wsl_lines(machine_wsl_find(full).as_ref()),
         "remote_disk" => {
-            let id = machine_disks_selected_machine(app).unwrap_or_default();
-            let machine = machine_copy(app, &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
+            let id = app.explorer.machine_disks_selected_machine().unwrap_or_default();
+            let machine = app.explorer.machine_copy(&id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
             preview_summary_remote_disk_lines(machine.as_deref(), machine_disks_find(&id, full).as_ref())
         }
         "local_machine" => Some(local_machine_lines(app)),
@@ -584,7 +581,7 @@ fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], ca
 
 /// Preview the selected row now
 fn show_selected_row(app: App) {
-    let Some(selected) = tree_nav_selected_row(app) else { return };
+    let Some(selected) = app.explorer.selected_row() else { return };
     bring_preview_forward(&app.frame.notebook);
     let path = selected.path_bytes();
     if !preview_state::is_path(app, &path) {
@@ -625,7 +622,7 @@ fn show_selected_row(app: App) {
     let canvas = note_type_from_filename(&full) == NoteType::Canvas;
     let mut summary = row_summary(app, &selected, type_, &name, &full, canvas);
     // A bookmark's target is never read here (a slow mount would freeze the
-    // window): its kind comes from bookmark_icon_check(), which selects the
+    // window): its kind comes from Explorer::bookmark_icon_check(), which selects the
     // row again once known
     let bookmark = type_ == "bookmark";
     let bm_kind = if bookmark { path_kind_lookup(&full) } else { PathKind::Unknown };

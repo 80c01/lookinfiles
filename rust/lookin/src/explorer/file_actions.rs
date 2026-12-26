@@ -5,15 +5,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
-use crate::core::remote_path;
+use crate::core::app_types::{App, Explorer};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write_contents};
 use crate::core::view_modes::SidebarView;
 use crate::editor::editor::editor_open;
-use crate::explorer::file_moves::{
-    expand_folder, file_moves_delete_remote, file_moves_exists, file_moves_rename, file_moves_trash,
-};
-use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row};
+use crate::explorer::file_moves::{file_moves_delete_remote, file_moves_exists, file_moves_rename, file_moves_trash};
 use crate::gettext::tr;
 use crate::glib::{self as g, basename, build_filename, dirname, path_bytes, path_from_bytes, strip};
 use crate::widgets::dialog::AppDialog;
@@ -152,29 +148,30 @@ fn is_valid_name(name: &[u8]) -> bool {
     !name.is_empty() && !name.contains(&b'/') && !name.contains(&b'\\') && name != b"." && name != b".."
 }
 
-/// Selected file or directory row of the files view (not the base
-/// directory); returns its path
-fn selected_entry_path(app: App) -> Option<Vec<u8>> {
-    if explorer_view(app) != SidebarView::Files {
-        return None;
+impl Explorer {
+    /// Selected file or directory row of the files view (not the base
+    /// directory); returns its path
+    fn selected_entry_path(&self) -> Option<Vec<u8>> {
+        if self.view() != SidebarView::Files {
+            return None;
+        }
+        let row = self.selected_row()?;
+        let path = row.path_bytes();
+        let ok =
+            (row.is("dir") || row.is("file")) && !path.is_empty() && self.base_dir.get().as_deref() != Some(&path[..]);
+        ok.then_some(path)
     }
-    let row = tree_nav_selected_row(app)?;
-    let path = row.path_bytes();
-    let ok = (row.is("dir") || row.is("file"))
-        && !path.is_empty()
-        && app.explorer.base_dir.get().as_deref() != Some(&path[..]);
-    ok.then_some(path)
-}
 
-fn get_target_files_dir(app: App) -> Vec<u8> {
-    let Some(row) = tree_nav_selected_row(app).filter(|r| !r.path_bytes().is_empty()) else {
-        return app.explorer.base_dir.get().unwrap_or_else(home_dir);
-    };
-    let path = row.path_bytes();
-    if row.is("dir") && vfs_file_test(&path, G_FILE_TEST_IS_DIR) {
-        return path;
+    fn get_target_files_dir(&self) -> Vec<u8> {
+        let Some(row) = self.selected_row().filter(|r| !r.path_bytes().is_empty()) else {
+            return self.base_dir.get().unwrap_or_else(home_dir);
+        };
+        let path = row.path_bytes();
+        if row.is("dir") && vfs_file_test(&path, G_FILE_TEST_IS_DIR) {
+            return path;
+        }
+        dirname(&path)
     }
-    dirname(&path)
 }
 
 /// "~/..." for paths under the home directory, unchanged otherwise
@@ -198,17 +195,6 @@ fn parse_dir(text: &[u8], base_dir: Option<&[u8]>) -> Option<Vec<u8>> {
         if t[0] == b'~' && (t.len() == 1 || t[1] == b'/') { build_filename(&home_dir(), &t[1..]) } else { t.to_vec() };
     let rel = base_dir.filter(|b| g::path_is_absolute(b));
     Some(g::canonicalize_filename(&abs, rel))
-}
-
-/// remote_path_parse() of text: Some(local) for a connected machine's path
-/// (local None outside its mounted folders), None when it names none
-fn parse_remote(app: App, text: &[u8]) -> Option<Option<Vec<u8>>> {
-    remote_path::parse(app, text)
-}
-
-/// remote_path_display() of path
-fn remote_display(app: App, path: &[u8]) -> Vec<u8> {
-    remote_path::display(app, path)
 }
 
 fn field_label(text: &str) -> gtk4::Label {
@@ -252,7 +238,7 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
     bx.append(&name_entry);
 
     bx.append(&field_label(&tr("Parent folder")));
-    let remote = remote_display(app, init_dir);
+    let remote = app.explorer.display_path(init_dir);
     let shown = if remote != init_dir { remote } else { display_dir(init_dir) };
     let dir_entry = field_entry(&text(&shown), &tr("~/projects or /tmp"));
     bx.append(&dir_entry);
@@ -275,7 +261,9 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
             let name = stripped(&name_entry);
             let dir_text = dir_entry.text();
             // "server:~/x": the mounted machine's folder
-            let dir = parse_remote(app, dir_text.as_bytes())
+            let dir = app
+                .explorer
+                .parse_path(dir_text.as_bytes())
                 .unwrap_or_else(|| parse_dir(dir_text.as_bytes(), base.as_deref()));
             if !is_valid_name(&name) {
                 mark_invalid(&name_entry);
@@ -310,7 +298,7 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
 
 /// New file (opened in the editor) in the selected directory
 pub fn file_action_new_file(app: App) -> Option<Vec<u8>> {
-    let init_dir = get_target_files_dir(app);
+    let init_dir = app.explorer.get_target_files_dir();
     let (filename, target_dir) = run_create_dialog(app, false, &init_dir)?;
     let full_path = build_filename(&target_dir, &filename);
     if !file_moves_exists(&full_path) {
@@ -321,7 +309,7 @@ pub fn file_action_new_file(app: App) -> Option<Vec<u8>> {
         }
     }
     if app.explorer.base_dir.get().as_deref() != Some(&target_dir[..]) {
-        expand_folder(app, &target_dir);
+        app.explorer.expand_folder(&target_dir);
     }
     editor_open(app, &filename, &full_path);
     Some(full_path)
@@ -338,7 +326,7 @@ fn mkdir_local(path: &[u8]) {
 
 /// New folder in the selected directory
 pub fn file_action_new_folder(app: App) -> Option<Vec<u8>> {
-    let init_dir = get_target_files_dir(app);
+    let init_dir = app.explorer.get_target_files_dir();
     let (folder_name, target_dir) = run_create_dialog(app, true, &init_dir)?;
     let new_path = build_filename(&target_dir, &folder_name);
     if vfs_is_remote(&new_path) {
@@ -347,15 +335,15 @@ pub fn file_action_new_folder(app: App) -> Option<Vec<u8>> {
         mkdir_local(&new_path);
     }
     if app.explorer.base_dir.get().as_deref() != Some(&target_dir[..]) {
-        expand_folder(app, &target_dir);
+        app.explorer.expand_folder(&target_dir);
     }
-    expand_folder(app, &new_path);
+    app.explorer.expand_folder(&new_path);
     Some(new_path)
 }
 
 /// Rename the selected file or folder (open editor tabs follow)
 pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
-    let path = selected_entry_path(app)?;
+    let path = app.explorer.selected_entry_path()?;
     let window = app.frame.window.get();
     let old_name = basename(&path).to_vec();
     let message = text(&g::printf_strs(&tr("Rename “%s” to:"), &[&old_name]));
@@ -387,7 +375,7 @@ pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
 
 /// Move the selected file or folder to the trash, after confirmation
 pub fn file_action_trash_selected(app: App) -> Option<Vec<u8>> {
-    let path = selected_entry_path(app)?;
+    let path = app.explorer.selected_entry_path()?;
     let window = app.frame.window.get();
     let name = basename(&path).to_vec();
     let is_dir = vfs_file_test(&path, G_FILE_TEST_IS_DIR);

@@ -7,14 +7,12 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::disk_volumes::{disk_volumes_find, disk_volumes_list, DiskVolume};
-use crate::core::remote_path;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::remote_store::set_current_remote;
-use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_set_view, tree_nav_tree};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::terminal::terminal::terminal_open;
@@ -60,7 +58,7 @@ fn on_monitor_changed() {
     let id = glib::timeout_add_local_once(std::time::Duration::from_millis(200), || {
         CHANGED_IDLE.set(None);
         let Some(app) = APP.get() else { return };
-        if explorer_view(app) == SidebarView::Remote {
+        if app.explorer.view() == SidebarView::Remote {
             emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
         }
     });
@@ -117,7 +115,7 @@ impl RowObj {
         let this = glib::markup_escape_text(&tr("This computer"));
         let user = glib::markup_escape_text(&glib::user_name().to_string_lossy());
         let subtle = palette_color(PAL_FG_SUBTLE as i32);
-        let badge = if local_machine_is_current(app) {
+        let badge = if app.explorer.local_machine_is_current() {
             format!(
             "<span foreground=\"{}\" weight=\"bold\">\u{25cf} {this}</span>  <span foreground=\"{}\">({user})</span>",
             palette_color(PAL_SUCCESS as i32).as_str(),
@@ -144,22 +142,24 @@ impl RowObj {
     }
 }
 
-/// Expand the rows of the local machine below root left expanded
-pub fn local_machine_restore_expanded(app: App, root: &RowObj) {
-    let Some(tree) = tree_nav_tree(app) else { return };
-    let mut i = 0;
-    while let Some(machine) = root.child(i) {
-        i += 1;
-        if !machine.is(MACHINE) || MACHINE_COLLAPSED.get() {
-            continue;
-        }
-        tree.set_expanded(&machine, true);
-        let mut j = 0;
-        while let Some(group) = machine.child(j) {
-            if group.is(DISKS_ROW) && !DISKS_COLLAPSED.get() {
-                tree.set_expanded(&group, true);
+impl Explorer {
+    /// Expand the rows of the local machine below root left expanded
+    pub fn local_machine_restore_expanded(&self, root: &RowObj) {
+        let Some(tree) = self.tree() else { return };
+        let mut i = 0;
+        while let Some(machine) = root.child(i) {
+            i += 1;
+            if !machine.is(MACHINE) || MACHINE_COLLAPSED.get() {
+                continue;
             }
-            j += 1;
+            tree.set_expanded(&machine, true);
+            let mut j = 0;
+            while let Some(group) = machine.child(j) {
+                if group.is(DISKS_ROW) && !DISKS_COLLAPSED.get() {
+                    tree.set_expanded(&group, true);
+                }
+                j += 1;
+            }
         }
     }
 }
@@ -191,14 +191,16 @@ pub fn local_machine_set_expanded(expanded: bool) {
     DISKS_COLLAPSED.set(!expanded);
 }
 
-/// The selected row is the local machine
-pub fn local_machine_selected(app: App) -> bool {
-    tree_nav_selected_row(app).is_some_and(|r| r.is(MACHINE))
-}
+impl Explorer {
+    /// The selected row is the local machine
+    pub fn local_machine_selected(&self) -> bool {
+        self.selected_row().is_some_and(|r| r.is(MACHINE))
+    }
 
-/// The selected row is the local machine or one of its rows
-pub fn local_machine_owns_selected(app: App) -> bool {
-    tree_nav_selected_row(app).is_some_and(|r| r.is(MACHINE) || r.is(DISKS_ROW) || r.is(DISK_ROW))
+    /// The selected row is the local machine or one of its rows
+    pub fn local_machine_owns_selected(&self) -> bool {
+        self.selected_row().is_some_and(|r| r.is(MACHINE) || r.is(DISKS_ROW) || r.is(DISK_ROW))
+    }
 }
 
 /// The listed disk whose id is id, None when none
@@ -206,15 +208,17 @@ pub fn local_machine_disk(id: &[u8]) -> Option<DiskVolume> {
     DISKS.with_borrow(|disks| disk_volumes_find(disks, id).cloned())
 }
 
-/// The disk of the selected row, None for another row
-pub fn local_machine_selected_disk(app: App) -> Option<DiskVolume> {
-    let row = tree_nav_selected_row(app).filter(|r| r.is(DISK_ROW))?;
-    local_machine_disk(&row.path_bytes())
-}
+impl Explorer {
+    /// The disk of the selected row, None for another row
+    pub fn local_machine_selected_disk(&self) -> Option<DiskVolume> {
+        let row = self.selected_row().filter(|r| r.is(DISK_ROW))?;
+        local_machine_disk(&row.path_bytes())
+    }
 
-/// The current workspace browses the local machine (no remote machine)
-pub fn local_machine_is_current(app: App) -> bool {
-    !app.explorer.remote_id.is_set()
+    /// The current workspace browses the local machine (no remote machine)
+    pub fn local_machine_is_current(&self) -> bool {
+        !self.remote_id.is_set()
+    }
 }
 
 /// Make the current workspace local (no remote machine)
@@ -222,20 +226,22 @@ pub fn local_machine_make_current(app: App) {
     set_current_remote(app, None);
 }
 
-/// The folder shown when it is local, else the home folder
-fn local_folder(app: App) -> Vec<u8> {
-    if let Some(base) = app.explorer.base_dir.get().as_deref() {
-        if remote_path::locate(app, base).is_none() {
-            return base.to_vec();
+impl Explorer {
+    /// The folder shown when it is local, else the home folder
+    fn local_folder(&self) -> Vec<u8> {
+        if let Some(base) = self.base_dir.get().as_deref() {
+            if self.locate(base).is_none() {
+                return base.to_vec();
+            }
         }
+        g::path_bytes(&glib::home_dir()).into_owned()
     }
-    g::path_bytes(&glib::home_dir()).into_owned()
 }
 
 /// Make the current workspace local and show dir in the files view
 pub fn local_machine_open_dir(app: App, dir: &[u8]) {
     local_machine_make_current(app);
-    tree_nav_set_view(app, SidebarView::Files);
+    app.explorer.set_view(SidebarView::Files);
     reload_directory(app, dir);
     emit(app, AppEvent::ChromeChanged);
 }
@@ -243,7 +249,7 @@ pub fn local_machine_open_dir(app: App, dir: &[u8]) {
 /// Make the current workspace local and show its files: the folder already
 /// shown when it is local, else the home folder
 pub fn local_machine_open(app: App) {
-    local_machine_open_dir(app, &local_folder(app));
+    local_machine_open_dir(app, &app.explorer.local_folder());
 }
 
 fn open_terminal_in(app: App, dir: &[u8]) {
@@ -254,7 +260,7 @@ fn open_terminal_in(app: App, dir: &[u8]) {
 
 /// Make the current workspace local and open a terminal there
 pub fn local_machine_open_terminal(app: App) {
-    open_terminal_in(app, &local_folder(app));
+    open_terminal_in(app, &app.explorer.local_folder());
 }
 
 // ---- Disks: open, mount, unmount, eject --------------------------------
@@ -345,21 +351,21 @@ fn open_disk(app: App, v: &DiskVolume) {
 
 /// Enter: open the files, the disk (mounted first); expand the Disks row
 pub fn local_machine_activate_selected(app: App) {
-    let Some(row) = tree_nav_selected_row(app) else { return };
+    let Some(row) = app.explorer.selected_row() else { return };
     if row.is(MACHINE) {
         local_machine_open(app);
     } else if row.is(DISKS_ROW) {
-        if let Some(tree) = tree_nav_tree(app) {
+        if let Some(tree) = app.explorer.tree() {
             tree.toggle_expanded(&row);
         }
-    } else if let Some(v) = local_machine_selected_disk(app) {
+    } else if let Some(v) = app.explorer.local_machine_selected_disk() {
         open_disk(app, &v);
     }
 }
 
 /// c: also mount, unmount or eject a disk
 pub fn local_machine_toggle_selected(app: App) {
-    match local_machine_selected_disk(app) {
+    match app.explorer.local_machine_selected_disk() {
         None => local_machine_activate_selected(app),
         Some(v) if v.path.is_some() => unmount_disk(app, &v),
         Some(v) => v.mount(),
@@ -368,7 +374,7 @@ pub fn local_machine_toggle_selected(app: App) {
 
 /// t: a terminal, in the disk for a disk
 pub fn local_machine_terminal_selected(app: App) {
-    match local_machine_selected_disk(app) {
+    match app.explorer.local_machine_selected_disk() {
         Some(v) => {
             if let Some(path) = &v.path {
                 open_terminal_in(app, path);

@@ -166,7 +166,7 @@ fn undo(app: App) -> Option<String> {
 }
 
 fn can_undo(app: App) -> bool {
-    file_moves_can_undo(app)
+    app.explorer.file_moves_can_undo()
 }
 
 fn expanded_has(app: App, p: &str) -> bool {

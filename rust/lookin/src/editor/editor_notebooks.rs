@@ -50,11 +50,6 @@ fn is_preview<W: IsA<Widget>>(app: App, w: &W) -> bool {
     app.frame.notebook.is(w)
 }
 
-/// The editor panel (app.editors.panel)
-fn editor_box(app: App) -> Option<Widget> {
-    app.editors.panel.get()
-}
-
 fn set_editor_nb(app: App, nb: Option<&Notebook>) {
     app.editors.notebook.set(nb.as_ref().map(|n| n.upcast_ref()));
 }
@@ -102,7 +97,7 @@ fn collect_editor_notebooks_recursive(widget: &Widget, out: &mut Vec<Notebook>) 
 /// Every notebook of the editor panel
 pub fn panel_notebooks(app: App) -> Vec<Notebook> {
     let mut out = Vec::new();
-    if let Some(b) = editor_box(app) {
+    if let Some(b) = app.editors.panel.get() {
         collect_editor_notebooks_recursive(&b, &mut out);
     }
     out
@@ -253,7 +248,7 @@ pub fn target_notebook(app: App) -> Option<Notebook> {
             set_last_focused(app, None);
         }
     }
-    if editor_box(app).is_some_and(|b| b.get_visible()) {
+    if app.editors.panel.get().is_some_and(|b| b.get_visible()) {
         if let Some(nb) = app.editors.notebook.get() {
             return Some(nb);
         }
@@ -355,7 +350,7 @@ pub fn update_panel_visibilities(app: App) {
     };
     app.editors.dedicated.set(dedicated);
     with_ws(&|ws| ws.editor_dedicated.set(dedicated));
-    if let Some(b) = editor_box(app) {
+    if let Some(b) = app.editors.panel.get() {
         b.set_visible(dedicated);
     }
     let shown = |w: &Slot<Widget>| w.get().is_some_and(|w| w.get_visible());
@@ -488,7 +483,7 @@ fn dedicated_notebook(app: App) -> Notebook {
         return nb;
     }
     let nb = new_notebook(app);
-    if let Some(b) = editor_box(app).and_then(|b| b.downcast::<gtk4::Box>().ok()) {
+    if let Some(b) = app.editors.panel.get().and_then(|b| b.downcast::<gtk4::Box>().ok()) {
         b.append(&nb);
     }
     set_editor_nb(app, Some(&nb));
@@ -628,7 +623,7 @@ fn bounds(w: &Widget, target: &Widget) -> Option<PaneRect> {
 
 /// The editor notebook next to cur_nb in direction dir
 pub fn neighbor_notebook(app: App, cur_nb: &Notebook, dir: EditorMoveDirection) -> Option<Notebook> {
-    let editor_box = editor_box(app)?;
+    let editor_box = app.editors.panel.get()?;
     let cur = bounds(cur_nb.upcast_ref(), &editor_box)?;
     let mut rects: Vec<PaneRect> = Vec::new();
     let mut widgets: Vec<Notebook> = Vec::new();
@@ -667,14 +662,14 @@ pub fn notebook_of_page(child: &Widget) -> Option<Notebook> {
 /// the drop is over, not when the tab drag ends (GTK may report that late
 /// or not at all)
 fn editor_cleanup_after_drop(app: App, source: &Notebook) {
-    let Some(editor_box) = editor_box(app) else { return };
+    let Some(editor_box) = app.editors.panel.get() else { return };
     if is_preview(app, source) || !source.is_ancestor(&editor_box) || source.n_pages() > 0 {
         return;
     }
     let source = source.clone();
     // The application outlives its main loop
     glib::idle_add_local_once(move || {
-        if let Some(editor_box) = self::editor_box(app) {
+        if let Some(editor_box) = app.editors.panel.get() {
             if source.is_ancestor(&editor_box) && source.n_pages() == 0 {
                 cleanup_notebook(app, source.upcast_ref());
                 update_panel_visibilities(app);
@@ -769,7 +764,7 @@ pub fn add_page_to(app: App, nb: &Notebook, child: &Widget, label: Option<&Widge
 
 /// Add child, a movable page, to the editor panel
 pub fn panel_add_page(app: App, child: &Widget, label: Option<&Widget>) {
-    if editor_box(app).is_none() {
+    if app.editors.panel.get().is_none() {
         return;
     }
     app_emit(app, AppEvent::LayoutChanged);
@@ -783,7 +778,7 @@ pub fn add_page(app: App, child: &Widget, label: Option<&Widget>) {
 
 /// Add child, a movable page, where a file would open
 pub fn add_like_file(app: App, child: &Widget, label: Option<&Widget>) {
-    if editor_box(app).is_none() {
+    if app.editors.panel.get().is_none() {
         return;
     }
     let nb = target_notebook(app);
@@ -834,7 +829,7 @@ fn other_pages(app: App, preview: bool) -> Vec<Widget> {
 /// Move the pages that are not editor tabs (canvas, terminals, videos) to
 /// the editor panel (dedicated) or back to the preview notebook
 pub fn move_other_pages(app: App, dedicated: bool) {
-    if editor_box(app).is_none() {
+    if app.editors.panel.get().is_none() {
         return;
     }
     let Some(preview) = app.frame.notebook.get() else { return };
@@ -871,7 +866,7 @@ pub fn move_page_direction(app: App, child: &Widget, dir: EditorMoveDirection) -
         return false;
     }
     let in_preview = is_preview(app, &cur_nb);
-    if !in_preview && !editor_box(app).is_some_and(|b| cur_nb.is_ancestor(&b)) {
+    if !in_preview && !app.editors.panel.get().is_some_and(|b| cur_nb.is_ancestor(&b)) {
         return false; // a terminal of the terminal panel
     }
     app_emit(app, AppEvent::LayoutChanged);

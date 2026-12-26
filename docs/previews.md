@@ -169,7 +169,7 @@ file or by the page in front:
 2. **A refresh selects a row again** (saving, a directory rescan, the file
    system watcher, `AppEvent::PreviewStale`, the explorer getting the focus
    back, a workspace switch): the page in front stays. Such code paths must
-   say so: block the selection handler (`tree_nav_block_selection_handler()`),
+   say so: block the selection handler (`Explorer::block_selection()`),
    use `reveal_row_quietly()`, or re-render through `viewer_reload_preview()`
    (which sets `reloading_selection`); a workspace switch puts its own page
    back after selecting.

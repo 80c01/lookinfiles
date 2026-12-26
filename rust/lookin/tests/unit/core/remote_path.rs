@@ -8,7 +8,7 @@ use lookin::core::app_types::App;
 use lookin::core::remote_path as rp;
 use lookin::core::ssh_session::SshTarget;
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
-use lookin::explorer::remote_store::{add_machine, remote_free, MachineRef, RemoteMachine};
+use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -51,7 +51,7 @@ fn add(
     rm.set_remote_path(remote_path.map(str::as_bytes));
     rm.set_mount_point(mount.map(str::as_bytes));
     rm.is_connected = connected;
-    add_machine(app, rm)
+    app.explorer.add_machine(rm)
 }
 
 fn text(v: Vec<u8>) -> String {
@@ -71,19 +71,19 @@ fn map_from(text_: &str, mount: &str, name: &str, root: Option<&str>) -> (bool, 
 }
 
 fn display(app: App, path: &str) -> Option<String> {
-    Some(text(rp::display(app, path.as_bytes())))
+    Some(text(app.explorer.display_path(path.as_bytes())))
 }
 
 fn display_name(app: App, path: &str) -> Option<String> {
-    rp::display_name(app, path.as_bytes()).map(text)
+    app.explorer.display_name(path.as_bytes()).map(text)
 }
 
 fn display_parent(app: App, path: &str) -> Option<String> {
-    rp::display_parent(app, path.as_bytes()).map(text)
+    app.explorer.display_parent(path.as_bytes()).map(text)
 }
 
 fn parse(app: App, text_: &str, local: &mut Option<String>) -> bool {
-    let r = rp::parse(app, text_.as_bytes());
+    let r = app.explorer.parse_path(text_.as_bytes());
     *local = r.clone().flatten().map(text);
     r.is_some()
 }
@@ -151,11 +151,11 @@ fn connected_machines() {
     assert!(local.is_none());
     assert!(!parse(app, "/tmp", &mut local));
 
-    let loc = rp::locate(app, m("/nb/a.ipynb").as_bytes()).expect("located");
+    let loc = app.explorer.locate(m("/nb/a.ipynb").as_bytes()).expect("located");
     assert_eq!(loc.machine.host_bytes().as_deref(), Some(&b"srv.example"[..]));
     assert_eq!(loc.remote, b"/data/nb/a.ipynb");
     assert_eq!(loc.name, b"srv.example");
-    assert!(rp::locate(app, b"/mnt/off/a").is_none());
+    assert!(app.explorer.locate(b"/mnt/off/a").is_none());
 
     // Names and parents, as the previews and menus show them
     let names: &[(String, &str, Option<&str>)] = &[
@@ -175,16 +175,16 @@ fn connected_machines() {
     on.borrow_mut().set_remote_path(Some(b"~"));
     assert_eq!(display_parent(app, &m("/a")).as_deref(), Some("srv.example:~"));
 
-    assert!(rp::active(app).is_none()); // no workspace machine
+    assert!(app.explorer.active_remote().is_none()); // no workspace machine
     app.explorer.remote_id.set(Some(b"rem_1"));
-    let (am, name) = rp::active(app).expect("the workspace machine");
+    let (am, name) = app.explorer.active_remote().expect("the workspace machine");
     assert_eq!(name.as_deref(), Some(&b"srv.example"[..]));
     assert_eq!(am.host_bytes().as_deref(), Some(&b"srv.example"[..]));
     app.explorer.remote_id.set(Some(b"rem_0")); // not connected
-    assert!(rp::active(app).is_none());
+    assert!(app.explorer.active_remote().is_none());
     app.explorer.remote_id.set(None);
-    on.borrow_mut().is_connected = false; // remote_free() would unmount it
-    remote_free(app);
+    on.borrow_mut().is_connected = false; // Explorer::remote_free() would unmount it
+    app.explorer.remote_free();
 }
 
 /// The empty folders of a runtime directory of the test, then itself
@@ -215,7 +215,7 @@ fn disk_mounts() {
     assert_eq!(display(app, &inside).as_deref(), Some("box:/mnt/data/a/b.txt"));
     assert_eq!(display_name(app, &disk).as_deref(), Some("data"));
     assert_eq!(display_parent(app, &inside).as_deref(), Some("box:/mnt/data/a"));
-    assert_eq!(rp::locate(app, inside.as_bytes()).map(|l| l.remote).as_deref(), Some(&b"/mnt/data/a/b.txt"[..]));
+    assert_eq!(app.explorer.locate(inside.as_bytes()).map(|l| l.remote).as_deref(), Some(&b"/mnt/data/a/b.txt"[..]));
     let mut parsed = None;
     assert!(parse(app, "box:/mnt/data/a/b.txt", &mut parsed));
     assert_eq!(parsed.as_deref(), Some(inside.as_str()));
@@ -233,7 +233,7 @@ fn disk_mounts() {
     rm.borrow_mut().clear_disk_mounts();
     assert!(!Path::new(&disk).exists()); // its empty folder removed
     rm.borrow_mut().is_connected = false;
-    remote_free(app);
+    app.explorer.remote_free();
     remove_runtime(&runtime);
 }
 
@@ -262,14 +262,14 @@ fn edges() {
     let nohost = add(app, "rem_n", Some("nh"), None, None, Some("/mnt/nh"), true);
     assert_eq!(display(app, &m("/a")).as_deref(), Some("h.example:~/a"));
     assert_eq!(display_name(app, MOUNT).as_deref(), Some("h.example"));
-    assert!(rp::locate(app, b"/mnt/nh/a").is_none());
+    assert!(app.explorer.locate(b"/mnt/nh/a").is_none());
     // A disk's own folder: its parent is where the disk is
     let disk = disk_local(&blank, "/mnt/data").unwrap();
     assert_eq!(display_parent(app, &disk).as_deref(), Some("h.example:/mnt"));
     // The workspace machine needs a host
     app.explorer.remote_id.set(Some(b"rem_b"));
     blank.borrow_mut().set_host(Some(b""));
-    assert!(rp::active(app).is_none());
+    assert!(app.explorer.active_remote().is_none());
 
     // Refused on a vfs mount (a remote path), with the message shown
     let fake = SshTarget::new(b"fakehost", Some(b"u"), 22, None);
@@ -288,11 +288,11 @@ fn edges() {
     assert_eq!(display_parent(app2, MOUNT).as_deref(), Some("s:"));
     anon.borrow_mut().is_connected = false;
     named.borrow_mut().is_connected = false;
-    remote_free(app2);
+    app2.explorer.remote_free();
     blank.borrow_mut().clear_disk_mounts();
     blank.borrow_mut().is_connected = false;
     nohost.borrow_mut().is_connected = false;
-    remote_free(app);
+    app.explorer.remote_free();
     app_events_free(app);
     remove_runtime(&runtime);
 }

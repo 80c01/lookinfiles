@@ -15,7 +15,7 @@ use lookin::core::app_types::App;
 use lookin::core::path_kind::PathKind;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
 use lookin::core::view_modes::SidebarView;
-use lookin::explorer::bookmark_icons::{bookmark_icon_check, bookmark_target_is_uri};
+use lookin::explorer::bookmark_icons::bookmark_target_is_uri;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::search::deep_search_store::deep_search_target_make;
 use lookin::workspace::session_store::session_target_make;
@@ -144,7 +144,7 @@ fn apply() {
 }
 
 fn icon_check(app: App, target: &CStr) {
-    bookmark_icon_check(app, target.to_bytes());
+    app.explorer.bookmark_icon_check(target.to_bytes());
 }
 
 fn set_label(row: &RowObj, label: &str) {

@@ -15,12 +15,6 @@ use lookin::core::app_types::App;
 use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::{
-    bottom_selected_row, center_selected_row, explorer_set_view, page_down_rows, page_up_rows, select_first_row,
-    select_last_row, select_next_row, select_prev_row, top_selected_row, tree_nav_block_selection_handler,
-    tree_nav_reveal, tree_nav_reveal_quietly, tree_nav_select, tree_nav_select_by_name, tree_nav_select_by_path,
-    tree_nav_selected_row, tree_nav_tree, tree_nav_unblock_selection_handler,
-};
 use std::cell::Cell;
 
 pub const SUITE: Suite = Suite {
@@ -102,11 +96,11 @@ fn teardown(fx: Fixture) {
 }
 
 fn tree(fx: &Fixture) -> ExplorerTreeObj {
-    tree_nav_tree(fx.app).expect("a tree")
+    fx.app.explorer.tree().expect("a tree")
 }
 
 fn selected_row(fx: &Fixture) -> Option<RowObj> {
-    tree_nav_selected_row(fx.app)
+    fx.app.explorer.selected_row()
 }
 
 fn selected(fx: &Fixture) -> Option<String> {
@@ -124,52 +118,52 @@ fn moves() {
     let fx = setup();
     let app = fx.app;
     assert!(selected_row(&fx).is_none());
-    select_prev_row(app); // none selected: the first
+    app.explorer.select_prev_row(); // none selected: the first
     assert_eq!(selected(&fx).as_deref(), Some("mark"));
-    select_prev_row(app);
+    app.explorer.select_prev_row();
     assert_eq!(selected(&fx).as_deref(), Some("mark"));
-    select_next_row(app);
+    app.explorer.select_next_row();
     assert_eq!(selected(&fx).as_deref(), Some("d1"));
-    select_last_row(app);
+    app.explorer.select_last_row();
     assert_eq!(selected(&fx).as_deref(), Some("n39"));
-    select_next_row(app);
+    app.explorer.select_next_row();
     assert_eq!(selected(&fx).as_deref(), Some("n39"));
-    select_first_row(app);
+    app.explorer.select_first();
     let page = tree(&fx).page_rows();
     assert!(page > 1);
-    page_down_rows(app);
+    app.explorer.page_down_rows();
     assert_eq!(tree(&fx).position(&selected_row(&fx).expect("a selection")), Some(page as u32));
-    page_up_rows(app);
+    app.explorer.page_up_rows();
     assert_eq!(selected(&fx).as_deref(), Some("mark"));
-    page_up_rows(app);
+    app.explorer.page_up_rows();
     assert_eq!(selected(&fx).as_deref(), Some("mark"));
     // Less than a page above: clamped to the first row
-    tree_nav_select(app, &visible_row(&fx, 2));
-    page_up_rows(app);
+    app.explorer.select(&visible_row(&fx, 2));
+    app.explorer.page_up_rows();
     assert_eq!(selected(&fx).as_deref(), Some("mark"));
     // Scrolling the selected row
-    tree_nav_select(app, &visible_row(&fx, 20));
+    app.explorer.select(&visible_row(&fx, 20));
     let vadj = tree(&fx).widget().downcast::<gtk4::ListView>().unwrap().vadjustment().unwrap();
     let h = vadj.upper() / tree(&fx).n_visible() as f64;
-    top_selected_row(app);
+    app.explorer.top_selected_row();
     assert!((vadj.value() - 20.0 * h).abs() < 0.01);
-    bottom_selected_row(app);
+    app.explorer.bottom_selected_row();
     assert!((vadj.value() - (21.0 * h - vadj.page_size())).abs() < 0.01);
-    center_selected_row(app);
+    app.explorer.center_selected_row();
     assert!((vadj.value() - (20.0 * h - 0.5 * (vadj.page_size() - h))).abs() < 0.01);
     // The same row again: the handler again
     let before = HANDLED.get();
-    tree_nav_select(app, &selected_row(&fx).expect("a selection"));
+    app.explorer.select(&selected_row(&fx).expect("a selection"));
     assert_eq!(HANDLED.get(), before + 1);
     teardown(fx);
 }
 
 fn by_name(app: App, name: &str) -> bool {
-    tree_nav_select_by_name(app, name.as_bytes())
+    app.explorer.select_by_name(name.as_bytes())
 }
 
 fn by_path(app: App, path: &str) -> bool {
-    tree_nav_select_by_path(app, path.as_bytes())
+    app.explorer.select_by_path(path.as_bytes())
 }
 
 fn lookup() {
@@ -206,11 +200,11 @@ fn reveal() {
     }
     let fx = setup();
     let app = fx.app;
-    assert!(tree_nav_reveal(app, &fx.inn));
+    assert!(app.explorer.reveal(&fx.inn));
     assert_eq!(selected(&fx).as_deref(), Some("in"));
     tree(&fx).collapse_all();
     let before = HANDLED.get();
-    assert!(tree_nav_reveal_quietly(app, &fx.inn));
+    assert!(app.explorer.reveal_quietly(&fx.inn));
     assert_eq!(selected(&fx).as_deref(), Some("in"));
     assert_eq!(HANDLED.get(), before); // quietly
                                        // Rebuilt while expanding: the row is gone, nothing selected
@@ -218,27 +212,27 @@ fn reveal() {
     tree(&fx).unselect_all();
     REBUILD.set(true);
     let x = fx.d2.child(0).expect("a child");
-    assert!(!tree_nav_reveal(app, &x));
+    assert!(!app.explorer.reveal(&x));
     assert!(selected_row(&fx).is_none());
     // Blocked: no handler call
     let before = HANDLED.get();
-    tree_nav_block_selection_handler(app);
-    tree_nav_select(app, &fx.f);
-    tree_nav_unblock_selection_handler(app);
+    app.explorer.block_selection();
+    app.explorer.select(&fx.f);
+    app.explorer.unblock_selection();
     assert_eq!(HANDLED.get(), before);
-    tree_nav_select(app, &fx.bm);
+    app.explorer.select(&fx.bm);
     assert_eq!(HANDLED.get(), before + 1);
     teardown(fx);
 }
 
 fn view() {
     let app = app_new();
-    assert!(tree_nav_selected_row(app).is_none());
+    assert!(app.explorer.selected_row().is_none());
     // No tree or no handler: blocking does nothing
-    tree_nav_block_selection_handler(app);
-    tree_nav_unblock_selection_handler(app);
-    assert!(!explorer_set_view(app, SidebarView::Files));
-    assert!(explorer_set_view(app, SidebarView::Notes));
+    app.explorer.block_selection();
+    app.explorer.unblock_selection();
+    assert!(!app.explorer.set_view(SidebarView::Files));
+    assert!(app.explorer.set_view(SidebarView::Notes));
     assert_eq!(app.explorer.view.get(), SidebarView::Notes);
-    assert!(!explorer_set_view(app, SidebarView::Notes));
+    assert!(!app.explorer.set_view(SidebarView::Notes));
 }

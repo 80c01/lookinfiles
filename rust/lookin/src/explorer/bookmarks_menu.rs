@@ -10,12 +10,10 @@ use crate::core::view_modes::SidebarView;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::{
-    bm_delete_node, bm_find_row_by_id, bm_selected_node, bm_with, bookmarks_add, bookmarks_delete_selected,
-    bookmarks_edit_selected, bookmarks_loaded, bookmarks_move_selected, bookmarks_new_folder,
-    bookmarks_toggle_collapse_expand, bookmarks_toggle_sort,
+    bm_delete_node, bookmarks_add, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_move_selected,
+    bookmarks_new_folder, bookmarks_toggle_collapse_expand, bookmarks_toggle_sort,
 };
 use crate::explorer::file_list_nav::navigate_to_path;
-use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_set_view, tree_nav_tree};
 use crate::gettext::{tr, tr_static};
 use crate::preview::browser::{browser_available, browser_open};
 use crate::preview::web_address::web_address_is_web;
@@ -44,17 +42,17 @@ enum BookmarkAction {
 /// search opened, a web page in a browser tab, a URI with the default
 /// application, a path in the files view (a missing one offered for removal)
 pub fn bookmarks_activate_selected(app: App) {
-    let Some(at) = bm_selected_node(app) else {
+    let Some(at) = app.explorer.bm_selected_node() else {
         return;
     };
-    let Some((folder, id, name, target)) = bm_with(app, |b| {
+    let Some((folder, id, name, target)) = app.explorer.bookmarks_with(|b| {
         let it = b.item(&at);
         (it.folder, it.id, it.name.clone(), it.target.clone())
     }) else {
         return;
     };
     if folder {
-        if let (Some(tree), Some(row)) = (tree_nav_tree(app), bm_find_row_by_id(app, id)) {
+        if let (Some(tree), Some(row)) = (app.explorer.tree(), app.explorer.bm_find_row_by_id(id)) {
             tree.toggle_expanded(&row);
         }
         return;
@@ -99,20 +97,20 @@ pub fn bookmarks_activate_selected(app: App) {
         {
             // The item where it is now (the dialog's main loop may have
             // changed the tree)
-            if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
+            if let Some(at) = app.explorer.bookmarks_with(|b| b.find_by_id(id)).flatten() {
                 bm_delete_node(app, &at, false);
             }
         }
         return;
     }
 
-    tree_nav_set_view(app, SidebarView::Files);
+    app.explorer.set_view(SidebarView::Files);
     navigate_to_path(app, &target);
 }
 
 /// Keys specific to the bookmarks view; returns true when consumed
 pub fn bookmarks_handle_key(app: App, keyval: Key, state: ModifierType) -> bool {
-    if explorer_view(app) != SidebarView::Bookmarks {
+    if app.explorer.view() != SidebarView::Bookmarks {
         return false;
     }
     let ctrl = state.contains(ModifierType::CONTROL_MASK);
@@ -232,17 +230,17 @@ fn bm_menu_separator(container: &gtk4::Box) {
 }
 
 fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    if explorer_view(app) != SidebarView::Bookmarks || !bookmarks_loaded(app) {
+    if app.explorer.view() != SidebarView::Bookmarks || !app.explorer.bookmarks_loaded() {
         return;
     }
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     gesture.set_state(gtk4::EventSequenceState::Claimed);
     match tree.row_at(x, y) {
-        Some(row) => tree_nav_select(app, &row),
+        Some(row) => app.explorer.select(&row),
         None => tree.unselect_all(),
     }
     let tree_view = tree.widget();
-    let node = bm_selected_node(app);
+    let node = app.explorer.bm_selected_node();
     let popover = gtk4::Popover::new();
     popover.set_parent(&tree_view);
     popover.set_has_arrow(false);
@@ -255,7 +253,7 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
         bm_menu_item(&vbox, &popover, app, text, hint, action, sensitive)
     };
     let delete = tr("Delete");
-    let Some((state, any)) = bm_with(app, |b| {
+    let Some((state, any)) = app.explorer.bookmarks_with(|b| {
         let state = node.map(|at| {
             let folder = b.is_folder(&at);
             let (last, up) = at.split_last().unwrap();
@@ -304,7 +302,7 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
 
 /// The right-click menu of the bookmarks view, on the explorer tree
 pub fn bookmarks_attach_context_menu(app: App) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(3); // GDK_BUTTON_SECONDARY
     click.connect_pressed(move |gesture, _n_press, x, y| bm_on_right_click(app, gesture, x, y));

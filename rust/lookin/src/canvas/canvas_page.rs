@@ -21,7 +21,6 @@ use crate::canvas::canvas_text::canvas_text_active_styles;
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
-use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4 as gtk;
 use gtk4::glib;
@@ -522,7 +521,7 @@ impl CanvasPage {
 /// The selected row of the explorer is dir
 fn row_is(app: App, dir: &Path) -> bool {
     let dir = crate::glib::path_bytes(dir);
-    tree_nav_selected_row(app).is_some_and(|row| !dir.is_empty() && row.path_bytes() == *dir)
+    app.explorer.selected_row().is_some_and(|row| !dir.is_empty() && row.path_bytes() == *dir)
 }
 
 impl CanvasPage {

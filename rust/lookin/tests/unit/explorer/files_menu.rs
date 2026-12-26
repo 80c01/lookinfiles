@@ -34,12 +34,10 @@ use lookin::core::vfs::{vfs_mount, vfs_unmount, SshTarget};
 use lookin::core::view_modes::EditorMode;
 use lookin::core::view_modes::SidebarView;
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::explorer::bookmarks::bookmarks_init;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::{file_moves_rename, file_moves_undo};
 use lookin::explorer::files_menu::files_menu_attach;
-use lookin::explorer::tree_nav::{tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use lookin::preview::preview_state;
@@ -205,7 +203,8 @@ fn setup() {
         APP.set(Some(app));
         app.workspaces.count.set(1); // the folders' history
         with_tree(app);
-        tree_nav_tree(app)
+        app.explorer
+            .tree()
             .expect("a tree")
             .connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
         let viewer = viewer_box(app);
@@ -225,7 +224,7 @@ fn setup() {
         win.present();
         terminal_spy::setup(app);
         app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
-        bookmarks_init(app); // Bookmark…: its dialog
+        app.explorer.bookmarks_init(); // Bookmark…: its dialog
         let view = tree_view();
         app.explorer.tree_view.clear();
         files_menu_attach(app); // no tree: nothing
@@ -263,7 +262,7 @@ fn row_y(name: &str) -> f64 {
     for _ in 0..50 {
         let mut y = 1.0;
         while y < 560.0 {
-            let row = tree_nav_tree(app()).expect("a tree").row_at(30.0, y);
+            let row = app().explorer.tree().expect("a tree").row_at(30.0, y);
             let found = row.is_some_and(|row| row.name() == name);
             if found {
                 return y;
@@ -334,7 +333,7 @@ fn click(name: Option<&str>, label: &str) {
 }
 
 fn selected_name() -> Option<String> {
-    tree_nav_selected_row(app()).map(|row| row.name())
+    app().explorer.selected_row().map(|row| row.name())
 }
 
 fn set_mode(mode: EditorMode) {
@@ -365,7 +364,7 @@ fn menus() {
     assert_menu(Some("data.bin"), &binary);
     // The kind the preview read for the file it shows (the real
     // preview_state): a text
-    let path = tree_nav_selected_row(app()).expect("a selection").path();
+    let path = app().explorer.selected_row().expect("a selection").path();
     preview_state::set_file(app(), Some(path.as_bytes()), Some(b"data.bin"));
     preview_state::set_detected(app(), FileKind::Text, None, None);
     let shown = format!("|Open (Enter / e)|Open in Side Panel{TAIL}|-|Select for Compare|-|Bookmark… (Ctrl+D)");
@@ -509,8 +508,8 @@ fn actions() {
     assert_eq!(calls(), "");
     assert_eq!(deep_folder(), "/sub");
     click(Some("sub"), "Open");
-    let row = tree_nav_selected_row(app()).expect("a selection");
-    assert!(tree_nav_tree(app()).expect("a tree").is_expanded(&row));
+    let row = app().explorer.selected_row().expect("a selection");
+    assert!(app().explorer.tree().expect("a tree").is_expanded(&row));
     let pages = n_pages();
     click(Some("sub"), "Disk Usage");
     assert_eq!(n_pages(), pages + 1);

@@ -16,7 +16,6 @@ use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::countdown::TimerExpiry;
 use crate::core::nav_keys::NavPrefix;
-use crate::core::remote_path;
 use crate::core::settings_store::Settings;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::view_modes::EditorMode;
@@ -28,8 +27,6 @@ use crate::editor::editor_notebooks::editor_has_dockable_tabs;
 use crate::editor::editor_swap::editor_swap_toggle;
 use crate::explorer::file_list_nav::{go_back_directory, go_forward_directory, go_history_directory, reload_directory};
 use crate::explorer::nav_history::{nav_history_can_go, nav_history_folders};
-use crate::explorer::remote_store::active_machine;
-use crate::explorer::tree_nav::explorer_set_view;
 use crate::gettext::{tr, tr_static};
 use crate::git::git_tab::git_tab_update;
 use crate::glib::{printf_s, printf_strs};
@@ -130,7 +127,7 @@ fn editor_shown(app: App) -> bool {
 
 /// remote_path_display() of path (machine:path, not the mount)
 fn path_display(app: App, path: &[u8]) -> Option<String> {
-    Some(lossy(&remote_path::display(app, path)))
+    Some(lossy(&app.explorer.display_path(path)))
 }
 
 fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
@@ -183,7 +180,7 @@ fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
     let bookmarks = app.explorer.view.get() == SidebarView::Bookmarks;
     if bookmarks || current.as_deref() != Some(target) {
         if bookmarks {
-            explorer_set_view(app, SidebarView::Files);
+            app.explorer.set_view(SidebarView::Files);
         }
         reload_directory(app, target);
     }
@@ -341,7 +338,7 @@ fn show_drive_switcher(parent: &gtk::Widget, app: App) {
 /// The folder as shown in the menu: its name, then where it is (~ for home)
 fn history_item_new(app: App, path: &[u8]) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
-    let name = remote_path::display_name(app, path).unwrap_or_default();
+    let name = app.explorer.display_name(path).unwrap_or_default();
     let label = gtk::Label::new(Some(&lossy(&name)));
     label.set_xalign(0.0);
     label.set_hexpand(true);
@@ -349,7 +346,7 @@ fn history_item_new(app: App, path: &[u8]) -> gtk::Button {
 
     let parent = crate::glib::dirname(path);
     let home_len = home_prefix(&parent, &home_dir());
-    let remote_where = remote_path::display_parent(app, path); // machine:folder
+    let remote_where = app.explorer.display_parent(path); // machine:folder
     let where_ = match remote_where {
         Some(w) => w,
         None if home_len > 0 => [&b"~"[..], &parent[home_len..]].concat(),
@@ -563,7 +560,7 @@ fn breadcrumb_sep(text: &str) -> gtk::Label {
 /// The mount of the active machine the folder base is in (its own folder,
 /// index 0, or one of its disks): (mount, remote root, index, machine label)
 fn active_mount(app: App, base: &[u8]) -> Option<(Vec<u8>, Vec<u8>, c_uint, Vec<u8>)> {
-    let (label, mounts) = active_machine(app).map(|m| {
+    let (label, mounts) = app.explorer.active_machine().map(|m| {
         let m = m.borrow();
         (m.display_name(), m.mounts())
     })?;
@@ -765,7 +762,7 @@ pub fn update_path_label(app: App) {
         b.set_visible(preview_vis && editor_vis && editor_has_dockable_tabs(app));
     }
     if let Some(b) = &t.term_btn {
-        let machine = active_machine(app).map(|m| {
+        let machine = app.explorer.active_machine().map(|m| {
             let m = m.borrow();
             (m.display_name(), m.host_bytes().unwrap_or_default())
         });

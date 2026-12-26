@@ -12,7 +12,6 @@ use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::core::view_modes::SidebarView;
 use crate::editor::editor_session::{editor_session_capture, editor_session_restore};
 use crate::explorer::remote::remote_connect_machine;
-use crate::explorer::remote_store::find_machine;
 use crate::gettext::tr;
 use crate::glib::{self as g, path_from_bytes};
 #[cfg(have_vte)]
@@ -105,7 +104,7 @@ fn capture_workspace(app: App, s: &mut Session, i: i32) -> bool {
     let Some(base_dir) = ws.base_dir.get() else { return false };
     let mut tab_list = Vec::new();
     let (preview_tabs, editor_tabs) = editor_session_capture(app, i, &mut tab_list);
-    let remote_id = ws.remote_id.get().filter(|id| find_machine(app, id).is_some());
+    let remote_id = ws.remote_id.get().filter(|id| app.explorer.find_machine(id).is_some());
     #[cfg(have_vte)]
     let terms = Some(term_layout_capture_box(workspace_box(ws).as_ref()));
     #[cfg(not(have_vte))]

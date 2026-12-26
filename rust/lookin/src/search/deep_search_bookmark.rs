@@ -8,7 +8,7 @@
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
-use crate::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_folder_names, bookmarks_loaded};
+use crate::explorer::bookmarks::bookmarks_add_fixed_at;
 use crate::gettext::tr;
 use crate::glib::printf_s;
 use crate::search::deep_search_store::{
@@ -43,7 +43,7 @@ fn field_label(text: &str) -> gtk4::Label {
 /// whether to use the explorer's current folder, save the criteria and add
 /// the bookmark.
 pub fn deep_search_bookmark_save(app: App) {
-    if !bookmarks_loaded(app) {
+    if !app.explorer.bookmarks_loaded() {
         return;
     }
     let Some(mut saved) = deep_search_tab_read_saved(app) else {
@@ -52,7 +52,7 @@ pub fn deep_search_bookmark_save(app: App) {
     let saved = &mut saved;
 
     let initial = saved_deep_search_default_name(Some(saved));
-    let (folders, def_folder) = bookmarks_folder_names(app);
+    let (folders, def_folder) = app.explorer.bookmarks_folder_names();
 
     let window = app.frame.window.get();
     let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark")), window.as_ref());

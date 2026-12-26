@@ -7,14 +7,13 @@
 
 use crate::core::app_events::notice;
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::remote_disks::{self, Disk};
 use crate::core::vfs::vfs_exec_output;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
-use crate::explorer::remote_store::{find_machine, machine_copy, remote_machines, set_current_remote, RemoteMachine};
-use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_set_view, tree_nav_tree};
+use crate::explorer::remote_store::{set_current_remote, RemoteMachine};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::terminal::terminal::terminal_open;
@@ -87,7 +86,7 @@ fn list_disks(mount: &[u8]) -> Result<Vec<Disk>, Vec<u8>> {
 fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
     MD.with_borrow_mut(|md| md.loading.remove(&id));
     let Some(app) = APP.get() else { return };
-    if !find_machine(app, &id).is_some_and(|m| m.borrow().is_connected) {
+    if !app.explorer.find_machine(&id).is_some_and(|m| m.borrow().is_connected) {
         return; // gone or disconnected meanwhile: nothing to show
     }
     match result {
@@ -99,7 +98,7 @@ fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
             MD.with_borrow_mut(|md| md.errors.insert(id, message));
         }
     }
-    if explorer_view(app) == SidebarView::Remote {
+    if app.explorer.view() == SidebarView::Remote {
         emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
     }
 }
@@ -182,39 +181,41 @@ impl RowObj {
     }
 }
 
-fn restore_machine(app: App, machine: &RowObj) {
-    let id = machine.path_bytes();
-    if !MD.with_borrow(|md| md.expanded.contains(&id)) {
-        return;
-    }
-    let Some(tree) = tree_nav_tree(app) else { return };
-    tree.set_expanded(machine, true);
-    let mut j = 0;
-    while let Some(group) = machine.child(j) {
-        if group.is(DISKS) && !MD.with_borrow(|md| md.disks_collapsed.contains(&id)) {
-            tree.set_expanded(&group, true);
+impl Explorer {
+    fn restore_machine_disks(&self, machine: &RowObj) {
+        let id = machine.path_bytes();
+        if !MD.with_borrow(|md| md.expanded.contains(&id)) {
+            return;
         }
-        j += 1;
-    }
-}
-
-/// Expand the machine and Disks rows below root left expanded
-pub fn machine_disks_restore_expanded(app: App, root: &RowObj) {
-    let Some(tree) = tree_nav_tree(app) else { return };
-    let mut i = 0;
-    while let Some(row) = root.child(i) {
-        if row.is("remote") {
-            restore_machine(app, &row);
-        } else if row.is("remote_folder") && tree.is_expanded(&row) {
-            let mut j = 0;
-            while let Some(machine) = row.child(j) {
-                if machine.is("remote") {
-                    restore_machine(app, &machine);
-                }
-                j += 1;
+        let Some(tree) = self.tree() else { return };
+        tree.set_expanded(machine, true);
+        let mut j = 0;
+        while let Some(group) = machine.child(j) {
+            if group.is(DISKS) && !MD.with_borrow(|md| md.disks_collapsed.contains(&id)) {
+                tree.set_expanded(&group, true);
             }
+            j += 1;
         }
-        i += 1;
+    }
+
+    /// Expand the machine and Disks rows below root left expanded
+    pub fn machine_disks_restore_expanded(&self, root: &RowObj) {
+        let Some(tree) = self.tree() else { return };
+        let mut i = 0;
+        while let Some(row) = root.child(i) {
+            if row.is("remote") {
+                self.restore_machine_disks(&row);
+            } else if row.is("remote_folder") && tree.is_expanded(&row) {
+                let mut j = 0;
+                while let Some(machine) = row.child(j) {
+                    if machine.is("remote") {
+                        self.restore_machine_disks(&machine);
+                    }
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
     }
 }
 
@@ -226,7 +227,7 @@ pub fn machine_disks_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool
         if expanded {
             MD.with_borrow_mut(|md| md.expanded.insert(id.clone()));
             APP.set(Some(app));
-            maybe_list(machine_copy(app, &id).as_ref());
+            maybe_list(app.explorer.machine_copy(&id).as_ref());
         } else {
             MD.with_borrow_mut(|md| md.expanded.remove(&id));
         }
@@ -265,7 +266,7 @@ pub fn machine_disks_set_expanded(app: App, expanded: bool) {
     if !expanded {
         return;
     }
-    for rm in remote_machines(app) {
+    for rm in app.explorer.remote_machines() {
         let m = rm.borrow().clone();
         if m.is_connected {
             let id = m.id_bytes().unwrap_or_default();
@@ -278,19 +279,21 @@ pub fn machine_disks_set_expanded(app: App, expanded: bool) {
 
 // ---- Selection and keys -------------------------------------------------
 
-/// The selected row is a Disks row, a disk or a hint row
-pub fn machine_disks_owns_selected(app: App) -> bool {
-    tree_nav_selected_row(app).is_some_and(|r| r.is(DISKS) || r.is(DISK) || r.is(MACHINE_HINT_ROW))
-}
-
-/// The machine (id) the selected row is of, None for another row
-pub fn machine_disks_selected_machine(app: App) -> Option<Vec<u8>> {
-    let row = tree_nav_selected_row(app)?;
-    if row.is(DISKS) || row.is(MACHINE_HINT_ROW) {
-        return Some(row.path_bytes());
+impl Explorer {
+    /// The selected row is a Disks row, a disk or a hint row
+    pub fn machine_disks_owns_selected(&self) -> bool {
+        self.selected_row().is_some_and(|r| r.is(DISKS) || r.is(DISK) || r.is(MACHINE_HINT_ROW))
     }
-    let group = row.parent().filter(|_| row.is(DISK))?;
-    group.is(DISKS).then(|| group.path_bytes())
+
+    /// The machine (id) the selected row is of, None for another row
+    pub fn machine_disks_selected_machine(&self) -> Option<Vec<u8>> {
+        let row = self.selected_row()?;
+        if row.is(DISKS) || row.is(MACHINE_HINT_ROW) {
+            return Some(row.path_bytes());
+        }
+        let group = row.parent().filter(|_| row.is(DISK))?;
+        group.is(DISKS).then(|| group.path_bytes())
+    }
 }
 
 /// The disk listed for machine id at target, None when none
@@ -301,8 +304,11 @@ pub fn machine_disks_find(id: &[u8], target: &[u8]) -> Option<Disk> {
 /// The selected disk's machine (connected) and local folder, None when the
 /// row is not a disk
 fn selected_disk_local(app: App) -> Option<Vec<u8>> {
-    let row = tree_nav_selected_row(app).filter(|r| r.is(DISK))?;
-    let rm = find_machine(app, &machine_disks_selected_machine(app)?).filter(|m| m.borrow().is_connected)?;
+    let row = app.explorer.selected_row().filter(|r| r.is(DISK))?;
+    let rm = app
+        .explorer
+        .find_machine(&app.explorer.machine_disks_selected_machine()?)
+        .filter(|m| m.borrow().is_connected)?;
     let local = rm.borrow_mut().disk_local(&row.path_bytes());
     let Some(local) = local else {
         notice(app, Some(tr("Could not create a private folder for the disk").as_bytes()), false);
@@ -317,18 +323,18 @@ fn selected_disk_local(app: App) -> Option<Vec<u8>> {
 /// Enter / c: open the disk in the explorer; expand the Disks row. False
 /// for a hint row (the machine's own keys then)
 pub fn machine_disks_activate_selected(app: App) -> bool {
-    let Some(row) = tree_nav_selected_row(app) else { return true };
+    let Some(row) = app.explorer.selected_row() else { return true };
     if row.is(MACHINE_HINT_ROW) {
         return false;
     }
     if row.is(DISKS) {
-        if let Some(tree) = tree_nav_tree(app) {
+        if let Some(tree) = app.explorer.tree() {
             tree.toggle_expanded(&row);
         }
         return true;
     }
     if let Some(local) = selected_disk_local(app) {
-        tree_nav_set_view(app, SidebarView::Files);
+        app.explorer.set_view(SidebarView::Files);
         reload_directory(app, &local);
         emit(app, AppEvent::ChromeChanged);
     }

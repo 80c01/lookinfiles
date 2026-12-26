@@ -10,7 +10,6 @@ use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::file_types::file_kind_from_name;
 use crate::core::file_types::FileKind;
 use crate::core::profile;
-use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_list_entries};
 use crate::core::view_modes::SortMode;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
@@ -693,11 +692,11 @@ fn render_job(app: App, job: &DirPreviewJob) {
     let mut it = buffer.start_iter();
 
     text_insert_glyph_at(&buffer, &mut it, b"folder", Some("dir_title"));
-    let where_ = remote_path::display_parent(app, full);
+    let where_ = app.explorer.display_parent(full);
     let machine_root = where_.is_some_and(|w| w.is_empty()); // titled with the machine's name
-    let title = if machine_root { remote_path::display_name(app, full).unwrap_or_default() } else { job.name.clone() };
+    let title = if machine_root { app.explorer.display_name(full).unwrap_or_default() } else { job.name.clone() };
     insert_tagged(&buffer, &mut it, &[&title[..], b"\n"].concat(), "dir_title", None);
-    let shown = remote_path::display(app, full); // machine:path, not the mount
+    let shown = app.explorer.display_path(full); // machine:path, not the mount
     let path = glib::filename_display_name(crate::glib::path_from_bytes(&shown));
     insert_tagged(&buffer, &mut it, &[path.as_bytes(), b"\n"].concat(), "dir_dim", None);
     if !job.unreadable {

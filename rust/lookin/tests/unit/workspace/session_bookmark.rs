@@ -15,7 +15,6 @@ use gtk4::ResponseType;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, MAX_VIRTUAL_LAYOUTS};
 use lookin::core::view_modes::SortMode;
-use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use lookin::workspace::session_bookmark::{session_bookmark_open, session_bookmark_save};
 use lookin::workspace::session_store::{session_load, session_snapshot_path, Session};
@@ -98,7 +97,7 @@ fn new_app(dir: &Path, load: bool) -> App {
     app.workspaces.layouts[0].base_dir.set(Some(path_bytes(dir)));
     app.explorer.base_dir.set(Some(path_bytes(dir)));
     if load {
-        bookmarks_init(app);
+        app.explorer.bookmarks_init();
     }
     SEEN.set(None);
     DIALOGS.set(0);
@@ -113,7 +112,7 @@ fn free_app(app: App) {
     spin(20);
     WIN.take().expect("the window").destroy();
     spin(20);
-    bookmarks_free(app);
+    app.explorer.bookmarks_free();
     app_events_free(app);
 }
 

@@ -22,14 +22,13 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::core::view_modes::SidebarView;
-use lookin::explorer::bookmarks::{bookmarks_init, bookmarks_refresh};
+use lookin::explorer::bookmarks::bookmarks_refresh;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::remote::remote_refresh;
 use lookin::explorer::remote_store::remote_init;
-use lookin::explorer::tree_nav::{explorer_set_view, tree_nav_tree};
 use lookin::notes::notes::{notes_init, notes_refresh};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::RefCell;
@@ -123,7 +122,7 @@ fn setup() {
     let app = app_new();
     app.workspaces.count.set(1);
     with_tree(app);
-    tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+    app.explorer.tree().expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
     let viewer = viewer_box(app);
     let _text = text_view(app); // nothing reads it once the setup is over
     let entry = Entry::new();
@@ -144,7 +143,7 @@ fn setup() {
     app.frame.window.set(Some(&win));
     app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
-    bookmarks_init(app);
+    app.explorer.bookmarks_init();
     notes_init(app);
     remote_init(app);
     app.explorer.view.set(SidebarView::Files);
@@ -191,7 +190,7 @@ fn cancel_dialog() {
 }
 
 fn show_view(view: SidebarView) {
-    explorer_set_view(app(), view);
+    app().explorer.set_view(view);
     if view == SidebarView::Bookmarks {
         bookmarks_refresh(app());
     } else if view == SidebarView::Notes {
@@ -334,7 +333,7 @@ fn clicks() {
 }
 
 fn tree() -> ExplorerTreeObj {
-    tree_nav_tree(app()).expect("a tree")
+    app().explorer.tree().expect("a tree")
 }
 
 fn row_named(name: &str) -> Option<RowObj> {

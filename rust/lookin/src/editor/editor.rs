@@ -26,7 +26,6 @@ use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_relo
 use crate::editor::file_save::file_save_text;
 use crate::explorer::fs_watch;
 use crate::explorer::nav_history::nav_history_file_opened;
-use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::tr;
 use crate::latex::latex_build::{latex_build_saved, latex_build_show_pdf};
 use crate::preview::preview_state::{
@@ -69,7 +68,7 @@ pub fn preview_path(app: App) -> Option<Vec<u8>> {
 
 /// The path of the row selected in the explorer
 fn selected_path(app: App) -> Option<Vec<u8>> {
-    tree_nav_selected_row(app).map(|r| r.path_bytes())
+    app.explorer.selected_row().map(|r| r.path_bytes())
 }
 
 /// The preview's minimap follows the layout

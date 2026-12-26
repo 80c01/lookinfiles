@@ -492,7 +492,7 @@ fn confirm_replace(np: Np, path: Vec<u8>) {
     dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
     dlg.add_button(&tr("_Replace"), ResponseType::Ok);
     dlg.set_default_response(ResponseType::Cancel);
-    let shown = String::from_utf8_lossy(&crate::core::remote_path::display(app, &path)).into_owned();
+    let shown = String::from_utf8_lossy(&app.explorer.display_path(&path)).into_owned();
     let label = Label::new(Some(&tr("%s already exists. Replace it?").replacen("%s", &shown, 1)));
     label.set_wrap(true);
     label.set_max_width_chars(58);

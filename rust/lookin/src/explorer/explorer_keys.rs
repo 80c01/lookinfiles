@@ -7,7 +7,7 @@
 use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::file_types::file_kind_of_path;
 use crate::core::file_types::FileKind;
 use crate::core::nav_keys::NavAction;
@@ -25,11 +25,6 @@ use crate::explorer::file_list_nav::{
     toggle_hidden_files, toggle_notes_view, trash_selected_in_tree, undo_last_file_move,
 };
 use crate::explorer::remote_menu::remote_handle_key;
-use crate::explorer::tree_nav::{
-    bottom_selected_row, center_selected_row, explorer_view, page_down_rows, page_up_rows, select_first_row,
-    select_last_row, select_next_row, select_prev_row, top_selected_row, tree_nav_select, tree_nav_selected_row,
-    tree_nav_tree,
-};
 use crate::media::audio::audio_preview_toggle_play;
 use crate::media::image_preview::image_preview_zoom_key;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
@@ -62,9 +57,11 @@ impl RowObj {
     }
 }
 
-/// Files view (not bookmarks / notes / remote)
-fn is_files_view(app: App) -> bool {
-    explorer_view(app) == SidebarView::Files
+impl Explorer {
+    /// Files view (not bookmarks / notes / remote)
+    fn is_files_view(&self) -> bool {
+        self.view() == SidebarView::Files
+    }
 }
 
 /// The path of the file shown in the preview
@@ -74,7 +71,7 @@ fn previewed_path(app: App) -> Option<Vec<u8>> {
 
 /// The selected row is a file the editor takes (text, not media or binary)
 fn selected_is_text_file(app: App) -> bool {
-    let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file")) else { return false };
+    let Some(row) = app.explorer.selected_row().filter(|r| r.is("file")) else { return false };
     let path = row.path_bytes();
     let kind = if previewed_path(app).as_deref() == Some(path.as_slice()) {
         preview_state_kind(app)
@@ -84,62 +81,66 @@ fn selected_is_text_file(app: App) -> bool {
     kind.is_text()
 }
 
-/// The selected folder, the selected file's folder, else the folder shown;
-/// None when it is no folder
-fn selected_folder(app: App) -> Option<Vec<u8>> {
-    let row = tree_nav_selected_row(app);
-    let path = row.as_ref().map(|r| r.path_bytes()).unwrap_or_default();
-    let path = if selected_is(&row, "dir") && !path.is_empty() {
-        path
-    } else if selected_is(&row, "file") && !path.is_empty() {
-        crate::glib::dirname(&path)
-    } else {
-        app.explorer.base_dir.get()?
-    };
-    vfs_file_test(&path, FILE_TEST_IS_DIR).then_some(path)
+impl Explorer {
+    /// The selected folder, the selected file's folder, else the folder shown;
+    /// None when it is no folder
+    fn selected_folder(&self) -> Option<Vec<u8>> {
+        let row = self.selected_row();
+        let path = row.as_ref().map(|r| r.path_bytes()).unwrap_or_default();
+        let path = if selected_is(&row, "dir") && !path.is_empty() {
+            path
+        } else if selected_is(&row, "file") && !path.is_empty() {
+            crate::glib::dirname(&path)
+        } else {
+            self.base_dir.get()?
+        };
+        vfs_file_test(&path, FILE_TEST_IS_DIR).then_some(path)
+    }
 }
 
 /// Shift+S: the disk usage of the selected folder
 fn show_disk_usage(app: App) {
-    if let Some(path) = selected_folder(app) {
+    if let Some(path) = app.explorer.selected_folder() {
         disk_usage_tab_show(app, &path);
     }
 }
 
 /// Shift+F: a deep search in the selected folder
 fn show_deep_search(app: App) {
-    if let Some(path) = selected_folder(app) {
+    if let Some(path) = app.explorer.selected_folder() {
         deep_search_tab_show(app, &path);
     }
 }
 
 /// Right / l / C-f: open a bookmark, expand a folder or step into its first child
 fn step_forward(app: App) {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
+    let (Some(tree), Some(row)) = (app.explorer.tree(), app.explorer.selected_row()) else { return };
     if row.is("bookmark") {
         bookmarks_activate_selected(app);
     } else if row.is_container_kind() {
         if !tree.is_expanded(&row) {
             tree.set_expanded(&row, true);
         } else if let Some(first) = row.child(0) {
-            tree_nav_select(app, &first);
+            app.explorer.select(&first);
         }
     }
 }
 
-/// Left / h / C-b: collapse a folder or jump to the parent row
-fn step_backward(app: App) {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
-    if row.is_container_kind() && tree.is_expanded(&row) {
-        tree.set_expanded(&row, false);
-    } else if let Some(parent) = row.parent() {
-        tree_nav_select(app, &parent);
+impl Explorer {
+    /// Left / h / C-b: collapse a folder or jump to the parent row
+    fn step_backward(&self) {
+        let (Some(tree), Some(row)) = (self.tree(), self.selected_row()) else { return };
+        if row.is_container_kind() && tree.is_expanded(&row) {
+            tree.set_expanded(&row, false);
+        } else if let Some(parent) = row.parent() {
+            self.select(&parent);
+        }
     }
 }
 
 /// Vim t / Emacs C-o: edit the selected file in the dedicated editor panel
 fn open_selected_dedicated(app: App, focus_editor: bool) {
-    let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file") && !r.path_bytes().is_empty()) else { return };
+    let Some(row) = app.explorer.selected_row().filter(|r| r.is("file") && !r.path_bytes().is_empty()) else { return };
     // copies: the row may go away while opening
     let (name, full) = (row.name_bytes().to_vec(), row.path_bytes().to_vec());
     open_dedicated(app, Some(&name), Some(&full), app.explorer.tree_view.get().filter(|_| !focus_editor));
@@ -154,23 +155,23 @@ fn step_preview_tab(app: App, step: i32) {
 
 fn run_nav(app: App, action: NavAction) {
     match action {
-        NavAction::Down => select_next_row(app),
-        NavAction::Up => select_prev_row(app),
+        NavAction::Down => app.explorer.select_next_row(),
+        NavAction::Up => app.explorer.select_prev_row(),
         NavAction::Forward => step_forward(app),
-        NavAction::Backward => step_backward(app),
-        NavAction::First => select_first_row(app),
-        NavAction::Last => select_last_row(app),
-        NavAction::PageDown => page_down_rows(app),
-        NavAction::PageUp => page_up_rows(app),
-        NavAction::Center => center_selected_row(app),
-        NavAction::Top => top_selected_row(app),
-        NavAction::Bottom => bottom_selected_row(app),
+        NavAction::Backward => app.explorer.step_backward(),
+        NavAction::First => app.explorer.select_first(),
+        NavAction::Last => app.explorer.select_last_row(),
+        NavAction::PageDown => app.explorer.page_down_rows(),
+        NavAction::PageUp => app.explorer.page_up_rows(),
+        NavAction::Center => app.explorer.center_selected_row(),
+        NavAction::Top => app.explorer.top_selected_row(),
+        NavAction::Bottom => app.explorer.bottom_selected_row(),
         NavAction::Recenter => {
             // Emacs C-l: center, top, bottom in turn
             match app.nav.recenter_step.get() {
-                1 => top_selected_row(app),
-                2 => bottom_selected_row(app),
-                _ => center_selected_row(app),
+                1 => app.explorer.top_selected_row(),
+                2 => app.explorer.bottom_selected_row(),
+                _ => app.explorer.center_selected_row(),
             }
             app.nav.recenter_step.set((app.nav.recenter_step.get() + 1) % 3);
         }
@@ -221,7 +222,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
     match keyval {
         // Toggle hidden files (files view only)
         Key::I | Key::i => {
-            if is_files_view(app) {
+            if app.explorer.is_files_view() {
                 toggle_hidden_files(app);
             }
             true
@@ -232,7 +233,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
                 bookmarks_toggle_sort(app);
             } else if app.explorer.view.get() == SidebarView::Notes {
                 notes_toggle_sort(app);
-            } else if is_files_view(app) {
+            } else if app.explorer.is_files_view() {
                 cycle_sort_mode(app); // name -> date -> size -> ext
             }
             true
@@ -243,7 +244,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
                 bookmarks_add_from_context(app);
                 return true;
             }
-            if keyval == Key::d && is_files_view(app) {
+            if keyval == Key::d && app.explorer.is_files_view() {
                 trash_selected_in_tree(app);
                 return true;
             }
@@ -251,7 +252,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
         }
         // Delete: move selected file or folder to trash
         Key::Delete | Key::KP_Delete => {
-            if is_files_view(app) {
+            if app.explorer.is_files_view() {
                 trash_selected_in_tree(app);
                 return true;
             }
@@ -263,7 +264,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
                 toggle_bookmarks_view(app);
                 return true;
             }
-            if is_files_view(app) {
+            if app.explorer.is_files_view() {
                 if keyval == Key::A {
                     create_new_folder_in_tree(app);
                 } else {
@@ -275,7 +276,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
         }
         // e: open the selected text file in the editor (like the preview's e)
         Key::e => {
-            if is_files_view(app) && !ctrl && selected_is_text_file(app) {
+            if app.explorer.is_files_view() && !ctrl && selected_is_text_file(app) {
                 activate_selected_entry(app);
                 return true;
             }
@@ -287,7 +288,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
                 toggle_notes_view(app);
                 return true;
             }
-            if keyval == Key::u && is_files_view(app) {
+            if keyval == Key::u && app.explorer.is_files_view() {
                 undo_last_file_move(app);
                 return true;
             }
@@ -301,7 +302,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
                 }
                 return true;
             }
-            if keyval == Key::r && is_files_view(app) {
+            if keyval == Key::r && app.explorer.is_files_view() {
                 rename_selected_in_tree(app);
                 return true;
             }
@@ -310,14 +311,14 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
         Key::F2 => {
             if app.explorer.view.get() == SidebarView::Notes {
                 notes_edit_selected(app);
-            } else if is_files_view(app) {
+            } else if app.explorer.is_files_view() {
                 rename_selected_in_tree(app);
             }
             true
         }
         // Shift+S: disk usage of the selected folder (files view)
         Key::S => {
-            if is_files_view(app) && !ctrl && !alt {
+            if app.explorer.is_files_view() && !ctrl && !alt {
                 show_disk_usage(app);
                 return true;
             }
@@ -325,7 +326,7 @@ fn handle_entry_key(app: App, keyval: Key, state: ModifierType) -> bool {
         }
         // Shift+F: deep search in the selected folder (files view)
         Key::F => {
-            if is_files_view(app) && !ctrl && !alt {
+            if app.explorer.is_files_view() && !ctrl && !alt {
                 show_deep_search(app);
                 return true;
             }
@@ -341,7 +342,7 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
     let alt = state.contains(ModifierType::ALT_MASK);
     match keyval {
         Key::space => {
-            match (tree_nav_tree(app), tree_nav_selected_row(app)) {
+            match (app.explorer.tree(), app.explorer.selected_row()) {
                 (Some(tree), Some(row)) if row.is_container_kind() => tree.toggle_expanded(&row),
                 (_, Some(_)) => {
                     toggle_media(app);
@@ -355,7 +356,7 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
         Key::Return | Key::KP_Enter | Key::ISO_Enter => {
             if ctrl {
                 // Ctrl+Enter: enter directory as root
-                if let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("dir")) {
+                if let Some(row) = app.explorer.selected_row().filter(|r| r.is("dir")) {
                     reload_directory(app, &row.path_bytes());
                 }
             } else {
@@ -377,7 +378,7 @@ fn handle_action_key(app: App, keyval: Key, state: ModifierType) -> bool {
         }
         // Shift+H / Shift+L: folder shown before / after (files view)
         Key::H | Key::L => {
-            if is_files_view(app) && !ctrl && !alt {
+            if app.explorer.is_files_view() && !ctrl && !alt {
                 if keyval == Key::H {
                     go_back_directory(app);
                 } else {
@@ -437,7 +438,7 @@ pub fn on_tree_key_press(app: App, keyval: Key, state: ModifierType) -> bool {
 
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
     if app.nav.prefix.get() == NavPrefix::None
-        && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
+        && app.explorer.selected_row().is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
         && video_preview_seek_key(app, keyval, state)
     {
         return true;

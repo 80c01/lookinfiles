@@ -27,7 +27,6 @@ use lookin::core::view_modes::SidebarView;
 use lookin::core::view_modes::SortMode;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::gtk_glue::rust_data;
 use lookin::search::search::search_init;
 use lookin::widgets::dialog::window_overlay_new;
@@ -164,7 +163,7 @@ fn setup() {
     app.workspaces.count.set(1);
     search_init(app);
     with_tree(app);
-    tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+    app.explorer.tree().expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
     let viewer = viewer_box(app);
     viewer.append(&text_view(app));
     let left = gtk4::Box::new(Orientation::Vertical, 0);

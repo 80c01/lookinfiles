@@ -5,8 +5,8 @@
 
 use crate::core::app_events::notice;
 use crate::core::app_paths::app_is_note;
-use crate::core::app_types::App;
 use crate::core::app_types::Tab;
+use crate::core::app_types::{App, Explorer};
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
 use crate::explorer::trash_restore::restore;
 use crate::gettext::tr;
@@ -32,26 +32,28 @@ struct FileUndo {
 #[derive(Default)]
 struct UndoSlot(RefCell<Option<FileUndo>>);
 
-/// The undo step of the application, taken out of it
-fn take_undo(app: App) -> Option<FileUndo> {
-    app.explorer.ext.get::<UndoSlot>().and_then(|slot| slot.0.take())
-}
+impl Explorer {
+    /// The undo step of the application, taken out of it
+    fn take_undo(&self) -> Option<FileUndo> {
+        self.ext.get::<UndoSlot>().and_then(|slot| slot.0.take())
+    }
 
-fn remember(app: App, kind: UndoKind, from: &[u8], to: &[u8]) {
-    let u = FileUndo { kind, from: from.to_vec(), to: to.to_vec() };
-    let old = app.explorer.ext.get_or_init::<UndoSlot>().0.replace(Some(u));
-    drop(old);
-}
+    fn remember(&self, kind: UndoKind, from: &[u8], to: &[u8]) {
+        let u = FileUndo { kind, from: from.to_vec(), to: to.to_vec() };
+        let old = self.ext.get_or_init::<UndoSlot>().0.replace(Some(u));
+        drop(old);
+    }
 
-/// Add a copy of path to the expanded folders (when the table exists;
-/// `app` the application)
-pub fn expand_folder(app: App, path: &[u8]) {
-    app.explorer.expanded_paths.borrow_mut().insert(path.to_vec());
-}
+    /// Add a copy of path to the expanded folders (when the table exists;
+    /// `app` the application)
+    pub fn expand_folder(&self, path: &[u8]) {
+        self.expanded_paths.borrow_mut().insert(path.to_vec());
+    }
 
-/// path is an expanded folder
-fn is_expanded(app: App, path: &[u8]) -> bool {
-    app.explorer.expanded_paths.borrow().contains(path)
+    /// path is an expanded folder
+    fn is_expanded(&self, path: &[u8]) -> bool {
+        self.expanded_paths.borrow().contains(path)
+    }
 }
 
 /// old_path became new_path: retarget the editor tabs on it (or inside it)
@@ -109,8 +111,8 @@ fn move_path(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
         rename_local(from, to)?;
     }
     retarget_editor_tabs(&app.editors.tabs, from, to);
-    if is_expanded(app, from) {
-        expand_folder(app, to);
+    if app.explorer.is_expanded(from) {
+        app.explorer.expand_folder(to);
     }
     Ok(())
 }
@@ -119,7 +121,7 @@ fn move_path(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
 /// (`app` the application)
 pub fn file_moves_rename(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
     move_path(app, from, to)?;
-    remember(app, UndoKind::Move, from, to);
+    app.explorer.remember(UndoKind::Move, from, to);
     let msg = g::printf_strs(&tr("Renamed “%1$s” to “%2$s”"), &[basename(from), basename(to)]);
     notice(app, Some(&msg), true);
     Ok(())
@@ -129,7 +131,7 @@ pub fn file_moves_rename(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::E
 /// (`app` the application)
 pub fn file_moves_trash(app: App, path: &[u8]) -> Result<(), glib::Error> {
     gio::File::for_path(path_from_bytes(path)).trash(None::<&gio::Cancellable>)?;
-    remember(app, UndoKind::Trash, path, b"");
+    app.explorer.remember(UndoKind::Trash, path, b"");
     let msg = g::printf_strs(&tr("Moved “%s” to the trash"), &[basename(path)]);
     notice(app, Some(&msg), true);
     Ok(())
@@ -145,16 +147,18 @@ pub fn file_moves_delete_remote(app: App, path: &[u8]) -> Result<(), glib::Error
     Ok(())
 }
 
-/// A trash or move can be undone
-pub fn file_moves_can_undo(app: App) -> bool {
-    app.explorer.ext.get::<UndoSlot>().is_some_and(|slot| slot.0.borrow().is_some())
+impl Explorer {
+    /// A trash or move can be undone
+    pub fn file_moves_can_undo(&self) -> bool {
+        self.ext.get::<UndoSlot>().is_some_and(|slot| slot.0.borrow().is_some())
+    }
 }
 
 /// Undo the last trash or move. Returns the path to select, or None when
 /// nothing was done; the outcome is told in the status bar.
 pub fn file_moves_undo(app: App) -> Option<Vec<u8>> {
     // One step only: a failed undo is not retried either
-    let Some(u) = take_undo(app) else {
+    let Some(u) = app.explorer.take_undo() else {
         notice(app, Some(tr("Nothing to undo").as_bytes()), false);
         return None;
     };
@@ -178,7 +182,7 @@ pub fn file_moves_undo(app: App) -> Option<Vec<u8>> {
         // Show the restored entry even if its folder was collapsed
         let parent = dirname(&u.from);
         if app.explorer.base_dir.get().as_deref() != Some(&parent[..]) {
-            expand_folder(app, &parent);
+            app.explorer.expand_folder(&parent);
         }
     }
     notice(app, Some(&msg), false);

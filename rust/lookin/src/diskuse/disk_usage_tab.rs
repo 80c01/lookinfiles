@@ -22,7 +22,6 @@ use crate::core::app_events::{app_emit, app_layout_begin, emit, notice};
 use crate::core::app_types::{App, DeepSearchRequest, VirtualLayout};
 use crate::core::disk_scan::{DiskFolder, DiskProgress, DiskScan};
 use crate::core::disk_stats::disk_format_files;
-use crate::core::remote_path;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ntr, tr};
 use crate::git::git_filter::FilterMode;
@@ -227,7 +226,7 @@ fn set_label(label: &gtk4::Label, text: &str) {
 
 /// path as shown: machine:path for a remote machine
 fn display(app: App, path: &[u8]) -> String {
-    String::from_utf8_lossy(&remote_path::display(app, path)).into_owned()
+    String::from_utf8_lossy(&app.explorer.display_path(path)).into_owned()
 }
 
 impl DiskUsageTab {

@@ -37,10 +37,7 @@ use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::remote::*;
 use lookin::explorer::remote_menu::*;
 use lookin::explorer::remote_session::remote_session_shutdown;
-use lookin::explorer::remote_store::{
-    find_machine, remote_folders, remote_free, remote_init, remote_machines, MachineRef,
-};
-use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
+use lookin::explorer::remote_store::{remote_init, MachineRef};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::os::unix::fs::PermissionsExt;
@@ -90,7 +87,7 @@ fn app() -> App {
 }
 
 fn tree() -> ExplorerTreeObj {
-    tree_nav_tree(app()).expect("a tree")
+    app().explorer.tree().expect("a tree")
 }
 
 fn calls() -> String {
@@ -327,11 +324,11 @@ fn row_of(label: &str) -> RowObj {
 }
 
 fn select_label(label: &str) {
-    tree_nav_select(app(), &row_of(label));
+    app().explorer.select(&row_of(label));
 }
 
 fn selected() -> String {
-    tree_nav_selected_row(app()).map_or("-".to_string(), |row| row.label())
+    app().explorer.selected_row().map_or("-".to_string(), |row| row.label())
 }
 
 fn glyph(r: &RowObj) -> String {
@@ -381,14 +378,14 @@ fn setup(sample: bool) {
         terminal_spy::setup(app);
     }
     let app = app();
-    for rm in remote_machines(app) {
+    for rm in app.explorer.remote_machines() {
         let m = rm.borrow().clone();
         if m.is_connected {
             m.close_session();
         }
     }
     tree().unselect_all();
-    remote_free(app);
+    app.explorer.remote_free();
     let p = config_file("remotes.xml");
     if sample {
         std::fs::write(&p, xml()).unwrap();
@@ -409,7 +406,7 @@ fn sample() -> String {
 }
 
 fn any_expanded(app: App) -> bool {
-    remote_any_expanded(app)
+    app.explorer.remote_any_expanded()
 }
 
 fn toggled(app: App, row: &RowObj, expanded: bool) -> bool {
@@ -429,7 +426,7 @@ fn view() -> SidebarView {
 }
 
 fn sel_machine() -> MachineRef {
-    remote_get_selected(app()).expect("a selected machine")
+    app().explorer.remote_get_selected().expect("a selected machine")
 }
 
 fn expand(row: &RowObj, yes: bool) {
@@ -466,7 +463,7 @@ fn rows() {
     assert_eq!(selected(), "Beta");
     assert!(calls().contains("[chrome]"));
     select_label("Prod");
-    assert!(remote_get_selected(app()).is_none());
+    assert!(app().explorer.remote_get_selected().is_none());
     // Not the Machines view: nothing redrawn
     set_view(SidebarView::Files);
     calls_clear();
@@ -549,7 +546,7 @@ fn dialogs() {
     set_script("e1=x;c");
     call(remote_add_dialog);
     assert_eq!(calls(), "[dialog Add Remote Machine (SSH)][dialog Add Remote Machine (SSH)]");
-    assert_eq!(remote_machines(app()).len(), 4);
+    assert_eq!(app().explorer.remote_machines().len(), 4);
     // Edited: renamed, its port, moved to the top level
     set_script("e0=Gamma;e3=2200;f0;o");
     call(remote_edit_dialog);
@@ -577,7 +574,7 @@ fn dialogs() {
     assert_eq!(glyph(&row_of("Box")), "folder");
     set_script("e0=   ;o");
     call(remote_new_folder_dialog);
-    assert_eq!(remote_folders(app()).len(), 3);
+    assert_eq!(app().explorer.remote_folders().len(), 3);
     select_label("Prod");
     set_script("e0=Live;o");
     call(remote_edit_dialog);
@@ -654,7 +651,7 @@ fn connect() {
     spin(300);
     assert_eq!(view(), SidebarView::Files);
     let id = text(&app.explorer.remote_id).as_deref().unwrap().to_owned();
-    let rm = find_machine(app, id.as_bytes()).unwrap();
+    let rm = app.explorer.find_machine(id.as_bytes()).unwrap();
     assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
     assert!(rm.borrow().is_connected);
     // Already connected: opened again

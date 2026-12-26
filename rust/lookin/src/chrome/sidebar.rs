@@ -7,23 +7,21 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_slots::Held;
 use crate::core::app_types::App;
-use crate::core::remote_path;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::bookmarks::{
-    bookmarks_add, bookmarks_any_expanded, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_new_folder,
+    bookmarks_add, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_new_folder,
     bookmarks_toggle_collapse_expand,
 };
-use crate::explorer::file_list::{files_any_expanded, toggle_collapse_expand_files};
+use crate::explorer::file_list::toggle_collapse_expand_files;
 use crate::explorer::file_list_nav::{
     activate_selected_entry, create_new_file_in_tree, create_new_folder_in_tree, toggle_bookmarks_view,
     toggle_games_view, toggle_hidden_files, toggle_notes_view, toggle_remote_view,
 };
 use crate::explorer::remote::{
-    remote_add_dialog, remote_any_expanded, remote_delete_selected, remote_edit_dialog, remote_new_folder_dialog,
-    remote_rescan, remote_toggle_collapse_expand,
+    remote_add_dialog, remote_delete_selected, remote_edit_dialog, remote_new_folder_dialog, remote_rescan,
+    remote_toggle_collapse_expand,
 };
 use crate::explorer::remote_menu::{remote_open_terminal_selected, remote_toggle_connect_selected};
-use crate::explorer::tree_nav::explorer_set_view;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::notes::notes_actions::{
@@ -70,7 +68,7 @@ fn view_is(app: App, view: SidebarView) -> bool {
 }
 
 fn on_files_clicked(app: App) {
-    if explorer_set_view(app, SidebarView::Files) {
+    if app.explorer.set_view(SidebarView::Files) {
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::FilesChanged);
     } else {
@@ -136,10 +134,10 @@ fn cb_tip(which: usize, collapse: bool) -> String {
 
 fn cb_any_expanded(app: App, which: usize) -> bool {
     match which {
-        CB_FILES => files_any_expanded(app),
-        CB_BOOKMARKS => bookmarks_any_expanded(app),
+        CB_FILES => app.explorer.files_any_expanded(),
+        CB_BOOKMARKS => app.explorer.bookmarks_any_expanded(),
         CB_NOTES => notes_any_expanded(app),
-        _ => remote_any_expanded(app), // the Machines view (3)
+        _ => app.explorer.remote_any_expanded(), // the Machines view (3)
     }
 }
 
@@ -460,7 +458,7 @@ fn set_active(button: &gtk::Button, active: bool) {
 /// The folder section's text and tooltip: "▾ NAME", the full path
 fn section_texts(app: App, base_dir: Option<&[u8]>) -> (String, String) {
     let (base, shown) = base_dir.map_or_else(Default::default, |b| {
-        (remote_path::display_name(app, b).unwrap_or_default(), remote_path::display(app, b))
+        (app.explorer.display_name(b).unwrap_or_default(), app.explorer.display_path(b))
     });
     let upper = crate::glib::utf8_strup(&base);
     (format!("▾ {}", String::from_utf8_lossy(&upper)), String::from_utf8_lossy(&shown).into_owned())

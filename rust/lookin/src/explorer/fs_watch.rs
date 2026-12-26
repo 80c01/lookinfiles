@@ -7,9 +7,9 @@
 //! Written with gio-rs; its state is in the application's Ext.
 
 use crate::core::app_events::AppEvent;
-use crate::core::app_types::App;
 use crate::core::app_types::ExpandedPaths;
 use crate::core::app_types::Tab;
+use crate::core::app_types::{App, Explorer};
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
@@ -49,9 +49,11 @@ struct FsWatch {
     refresh_source: Option<glib::SourceId>,
 }
 
-/// The watch state of the application (in its Ext), made on first use
-fn watch_get(app: App) -> Rc<RefCell<FsWatch>> {
-    app.explorer.ext.get_or_init::<RefCell<FsWatch>>()
+impl Explorer {
+    /// The watch state of the application (in its Ext), made on first use
+    fn fs_watch(&self) -> Rc<RefCell<FsWatch>> {
+        self.ext.get_or_init::<RefCell<FsWatch>>()
+    }
 }
 
 fn emit(app: App, event: AppEvent) {
@@ -81,7 +83,7 @@ fn editor_has(editors: &RefCell<Vec<Tab>>, path: &[u8], paused: bool) -> bool {
 
 fn deferred_refresh(app: App) {
     let (stale, dir_changed, git_changed) = {
-        let cell = watch_get(app);
+        let cell = app.explorer.fs_watch();
         let mut w = cell.borrow_mut();
         w.refresh_source = None; // it ends with this call
         let stale = std::mem::take(&mut w.git_refs_stale);
@@ -122,7 +124,7 @@ pub fn schedule_refresh(app: App) {
 }
 
 fn refresh_soon(app: App) {
-    let cell = watch_get(app);
+    let cell = app.explorer.fs_watch();
     let mut w = cell.borrow_mut();
     if w.refresh_source.is_none() {
         w.refresh_source =
@@ -156,11 +158,11 @@ fn on_dir_changed(app: App, file: &gio::File, event: gio::FileMonitorEvent) {
     }
     match event {
         E::Created | E::Deleted | E::Moved | E::Renamed | E::MovedIn | E::MovedOut => {
-            watch_get(app).borrow_mut().dir_dirty = true;
+            app.explorer.fs_watch().borrow_mut().dir_dirty = true;
             refresh_soon(app);
         }
         E::Changed | E::ChangesDoneHint | E::AttributeChanged => {
-            watch_get(app).borrow_mut().git_dirty = true;
+            app.explorer.fs_watch().borrow_mut().git_dirty = true;
             if path.is_some() && path == preview_path(app) {
                 set_file_dirty(app);
             }
@@ -177,7 +179,7 @@ fn on_file_changed(app: App, file: &gio::File, event: gio::FileMonitorEvent) {
     }
     if matches!(event, E::Changed | E::ChangesDoneHint | E::Deleted) {
         set_file_dirty(app);
-        watch_get(app).borrow_mut().git_dirty = true;
+        app.explorer.fs_watch().borrow_mut().git_dirty = true;
         refresh_soon(app);
     }
 }
@@ -192,11 +194,11 @@ fn on_git_dir_changed(app: App, file: &gio::File, event: gio::FileMonitorEvent) 
     if event == E::Created || event == E::MovedIn {
         if let Some(path) = file_path(file) {
             if path.windows(5).any(|w| w == b"/refs") && path_from_bytes(&path).is_dir() {
-                watch_get(app).borrow_mut().git_refs_stale = true;
+                app.explorer.fs_watch().borrow_mut().git_refs_stale = true;
             }
         }
     }
-    watch_get(app).borrow_mut().git_dirty = true;
+    app.explorer.fs_watch().borrow_mut().git_dirty = true;
     refresh_soon(app);
 }
 
@@ -234,7 +236,7 @@ impl FsWatch {
 /// remote's folder, not only the local branches and tags.
 fn arm_git_ref_monitors(app: App) {
     let git_dir = {
-        let cell = watch_get(app);
+        let cell = app.explorer.fs_watch();
         let mut w = cell.borrow_mut();
         w.clear_ref_monitors();
         w.git_monitored_path.clone()
@@ -251,7 +253,7 @@ fn arm_git_ref_monitors(app: App) {
         }
     }
     let monitors: Vec<gio::FileMonitor> = subs.iter().filter_map(|sub| watch_git_subdir(app, &git_dir, sub)).collect();
-    watch_get(app).borrow_mut().git_ref_monitors = monitors;
+    app.explorer.fs_watch().borrow_mut().git_ref_monitors = monitors;
 }
 
 impl FsWatch {
@@ -266,7 +268,7 @@ impl FsWatch {
 fn sync_git_monitor(app: App) {
     let base = app.explorer.base_dir.get();
     let git_dir = base.and_then(|b| find_git_root(&b)).and_then(|root| git_resolve_dir(&root));
-    let cell = watch_get(app);
+    let cell = app.explorer.fs_watch();
     let Some(git_dir) = git_dir else {
         cell.borrow_mut().stop_git_monitor();
         return;
@@ -291,7 +293,7 @@ fn add_single_dir_monitor(app: App, path: &[u8]) {
     if path.is_empty() {
         return;
     }
-    let cell = watch_get(app);
+    let cell = app.explorer.fs_watch();
     {
         let w = cell.borrow();
         if w.dir_monitors.contains_key(path) || w.remote_dirs.contains_key(path) {
@@ -304,7 +306,7 @@ fn add_single_dir_monitor(app: App, path: &[u8]) {
         let watch = vfs_watch_new(
             path,
             Box::new(move || {
-                watch_get(app).borrow_mut().dir_dirty = true;
+                app.explorer.fs_watch().borrow_mut().dir_dirty = true;
                 refresh_soon(app);
             }),
         );
@@ -320,36 +322,40 @@ fn add_single_dir_monitor(app: App, path: &[u8]) {
     }
 }
 
-/// The watch state is made (for the tests: gone after fs_watch_free())
-pub fn fs_watch_has_state(app: App) -> bool {
-    app.explorer.ext.has::<RefCell<FsWatch>>()
-}
-
-/// Stop every monitor and the pending refresh (at exit)
-pub fn fs_watch_free(app: App) {
-    let Some(cell) = app.explorer.ext.take::<RefCell<FsWatch>>() else { return };
-    let mut w = cell.take();
-    if let Some(id) = w.refresh_source.take() {
-        id.remove();
+impl Explorer {
+    /// The watch state is made (for the tests: gone after Explorer::fs_watch_free())
+    pub fn fs_watch_has_state(&self) -> bool {
+        self.ext.has::<RefCell<FsWatch>>()
     }
-    w.stop_git_monitor();
-    cancel_monitor(w.file_monitor.take());
-    w.remote_file = None;
-    w.remote_dirs.clear();
-    for (_, m) in w.dir_monitors.drain() {
-        m.cancel();
+
+    /// Stop every monitor and the pending refresh (at exit)
+    pub fn fs_watch_free(&self) {
+        let Some(cell) = self.ext.take::<RefCell<FsWatch>>() else { return };
+        let mut w = cell.take();
+        if let Some(id) = w.refresh_source.take() {
+            id.remove();
+        }
+        w.stop_git_monitor();
+        cancel_monitor(w.file_monitor.take());
+        w.remote_file = None;
+        w.remote_dirs.clear();
+        for (_, m) in w.dir_monitors.drain() {
+            m.cancel();
+        }
     }
 }
 
 /// Rescan the git status soon, as if .git had changed (window focused again)
 pub fn fs_watch_git_changed(app: App) {
-    watch_get(app).borrow_mut().git_dirty = true;
+    app.explorer.fs_watch().borrow_mut().git_dirty = true;
     refresh_soon(app);
 }
 
-/// Drop a pending directory event (the explorer reloads the listing anyway)
-pub fn fs_watch_forget_dir_changes(app: App) {
-    watch_get(app).borrow_mut().dir_dirty = false;
+impl Explorer {
+    /// Drop a pending directory event (the explorer reloads the listing anyway)
+    pub fn fs_watch_forget_dir_changes(&self) {
+        self.fs_watch().borrow_mut().dir_dirty = false;
+    }
 }
 
 fn is_dir_or_remote(p: &[u8]) -> bool {
@@ -387,7 +393,7 @@ pub fn sync_directory_monitors(app: App) {
 
     // Remove monitors that are no longer needed
     let (gone, _remote_gone) = {
-        let cell = watch_get(app);
+        let cell = app.explorer.fs_watch();
         let mut w = cell.borrow_mut();
         let mut gone = Vec::new();
         w.dir_monitors.retain(|path, m| {
@@ -422,7 +428,7 @@ pub fn monitor_directory(app: App) {
 /// Watch the file shown in the preview (None stops watching)
 pub fn watch_file(app: App, path: Option<&[u8]>) {
     let (old, old_remote) = {
-        let cell = watch_get(app);
+        let cell = app.explorer.fs_watch();
         let mut w = cell.borrow_mut();
         (w.file_monitor.take(), w.remote_file.take())
     };
@@ -437,11 +443,11 @@ pub fn watch_file(app: App, path: Option<&[u8]>) {
                 refresh_soon(app);
             }),
         );
-        watch_get(app).borrow_mut().remote_file = Some(watch);
+        app.explorer.fs_watch().borrow_mut().remote_file = Some(watch);
     } else if let Ok(mon) =
         gio::File::for_path(path_from_bytes(path)).monitor(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
     {
         connect_changed(&mon, on_file_changed, app);
-        watch_get(app).borrow_mut().file_monitor = Some(mon);
+        app.explorer.fs_watch().borrow_mut().file_monitor = Some(mon);
     }
 }

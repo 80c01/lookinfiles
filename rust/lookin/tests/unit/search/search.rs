@@ -20,7 +20,6 @@ use gtk4::Widget;
 use lookin::core::app_types::App;
 use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
-use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::search::search::*;
 
 pub const SUITE: Suite = Suite {
@@ -51,7 +50,7 @@ fn setup(mode: EditorMode, text: &str) -> Fixture {
     let app = app_new();
     app.editors.default_mode.set(mode);
     with_tree(app);
-    let root = tree_nav_tree(app).expect("a tree").root();
+    let root = app.explorer.tree().expect("a tree").root();
     let rows = ["alpha", "Beta", "gamma", "ALPHABET", "delta"]
         .map(|name| root.append("file", name, name, format!("/{name}")).expect("a container"));
     let buffer = gtk4::TextBuffer::new(None);
@@ -109,7 +108,7 @@ fn key(f: &Fixture, k: usize, keyval: i32, state: u32) -> bool {
 }
 
 fn selected(f: &Fixture) -> Option<String> {
-    tree_nav_selected_row(f.app).map(|row| row.name())
+    f.app.explorer.selected_row().map(|row| row.name())
 }
 
 fn has_focus(f: &Fixture, w: &impl AsRef<Widget>) -> bool {
@@ -212,13 +211,13 @@ fn explorer_notepad() {
     // n / N (do_search) after the bar closed
     do_search(f.app, 1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
-    tree_nav_select(f.app, &f.rows[0]);
+    f.app.explorer.select(&f.rows[0]);
     do_search(f.app, -1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
     // The listing changed: the search is forgotten
     search_clear_explorer(f.app);
     assert_eq!(entry(&f, 0).text(), "");
-    tree_nav_select(f.app, &f.rows[0]);
+    f.app.explorer.select(&f.rows[0]);
     search_again(f.app, 1);
     assert_eq!(selected(&f).as_deref(), Some("alpha"));
     teardown(f);
@@ -229,7 +228,7 @@ fn explorer_emacs() {
         return;
     }
     let f = setup(EditorMode::Emacs, "");
-    tree_nav_select(f.app, &f.rows[1]);
+    f.app.explorer.select(&f.rows[1]);
     show(&f, false, false);
     assert_eq!(prompt(&f, 0), "I-search: ");
     assert!(has_class(&f.bars[0], "emacs-minibuffer"));

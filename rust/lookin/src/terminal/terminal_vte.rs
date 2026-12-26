@@ -4,10 +4,8 @@
 
 use crate::core::app_events::{emit, layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
-use crate::core::remote_path;
 use crate::core::ssh_session::SshArgv;
 use crate::editor::editor_notebooks::take_out_page;
-use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::terminal::terminal::TERM_TABS_GROUP;
@@ -315,8 +313,8 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
     let pending = PENDING_REMOTE_ID.take();
     // A copy: its target is used while the terminal starts
     let rm = match &pending {
-        Some(id) => machine_copy(app, id.as_bytes()),
-        None => active_machine(app).map(|m| m.borrow().clone()),
+        Some(id) => app.explorer.machine_copy(id.as_bytes()),
+        None => app.explorer.active_machine().map(|m| m.borrow().clone()),
     };
     PENDING_REMOTE_ID.set(pending);
     if let Some(rm) = rm.filter(|m| m.host_bytes().is_some_and(|h| !h.is_empty())) {
@@ -331,7 +329,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
         // In the folder asked for when it is on the machine (a disk of it:
         // remote_path::locate()), else in its remote directory
         let remote_dir =
-            cwd.and_then(|cwd| remote_path::locate(app, cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
+            cwd.and_then(|cwd| app.explorer.locate(cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
         if let Some(dir) = remote_dir.filter(|d| !d.is_empty() && d != b"~") {
             argv.push([b"cd ".as_slice(), &remote_shell_dir(&dir), b" 2>/dev/null; exec $SHELL -l"].concat());
         }

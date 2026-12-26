@@ -7,7 +7,7 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
-use crate::core::app_types::App;
+use crate::core::app_types::{App, Explorer};
 use crate::core::file_types::file_kind_of_path;
 use crate::core::file_types::FileKind;
 use crate::core::vfs::vfs_file_test;
@@ -22,14 +22,12 @@ use crate::explorer::file_actions::{
 };
 use crate::explorer::file_list::{cancel_git_status_scan, start_async_dir_scan, toggle_sidebar_view};
 use crate::explorer::file_moves::file_moves_undo;
-use crate::explorer::fs_watch::{fs_watch_forget_dir_changes, monitor_directory, watch_file};
+use crate::explorer::fs_watch::{monitor_directory, watch_file};
 use crate::explorer::nav_history::{
     nav_history_back, nav_history_folder_changed, nav_history_forward, nav_history_go, nav_history_selection,
 };
 use crate::explorer::remote::remote_refresh;
 use crate::explorer::remote_menu::remote_activate_selected;
-use crate::explorer::tree_nav::cancel_dir_scan;
-use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_activate_selected, games_refresh};
 use crate::glib::{self as g};
 use crate::media::audio::audio_preview_stop;
@@ -66,7 +64,7 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
     let old_dir = app.explorer.base_dir.get();
     app.explorer.base_dir.set(Some(&g::canonicalize_filename(&new_dir, None)));
     if !app.workspaces.switching.get() {
-        let sel = tree_nav_selected_row(app).map(|r| r.path_bytes());
+        let sel = app.explorer.selected_row().map(|r| r.path_bytes());
         nav_history_folder_changed(app, old_dir.as_deref(), app.explorer.base_dir.get().as_deref(), sel.as_deref());
     }
     app.explorer.scan_pending.set(true);
@@ -106,7 +104,7 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
     // Stop monitoring previous viewed file
     preview_state::set_file(app, None, None);
     app.preview.file_dirty.set(false);
-    fs_watch_forget_dir_changes(app);
+    app.explorer.fs_watch_forget_dir_changes();
     watch_file(app, None);
     monitor_directory(app);
 
@@ -164,7 +162,7 @@ pub fn reveal_path_in_tree(app: App, path: &[u8]) {
         left.set_visible(true);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    explorer_set_view(app, SidebarView::Files);
+    app.explorer.set_view(SidebarView::Files);
     let base = app.explorer.base_dir.get().unwrap_or_default();
     let base = base.as_slice();
     let n = base.len();
@@ -185,12 +183,14 @@ pub fn reveal_path_in_tree(app: App, path: &[u8]) {
     app_emit(app, AppEvent::ChromeChanged);
 }
 
-/// Drop the directory and git scans in progress (their rows are being put
-/// aside)
-pub fn cancel_listing_scans(app: App) {
-    cancel_dir_scan(app);
-    app.explorer.scan_pending.set(false);
-    cancel_git_status_scan(app);
+impl Explorer {
+    /// Drop the directory and git scans in progress (their rows are being put
+    /// aside)
+    pub fn cancel_listing_scans(&self) {
+        self.cancel_dir_scan();
+        self.scan_pending.set(false);
+        cancel_git_status_scan();
+    }
 }
 
 /// Re-read the files view in a worker thread and rebuild the rows only if
@@ -205,7 +205,7 @@ pub fn check_listing(app: App) {
 
 /// Refresh the list, its selection kept
 pub fn refresh_listing(app: App) {
-    let cur_path = tree_nav_selected_row(app).map(|r| r.path_bytes());
+    let cur_path = app.explorer.selected_row().map(|r| r.path_bytes());
     refresh_listing_with_path(app, cur_path.as_deref());
 }
 
@@ -241,7 +241,7 @@ pub fn toggle_games_view(app: App) {
 /// Enter / double-click on a list entry: toggle directory expand/collapse
 /// or open editor tab
 pub fn activate_selected_entry(app: App) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = app.explorer.tree() else { return };
     let Some(row) = tree.selected() else { return };
     let view = app.explorer.view.get();
     if row.is_any(&["note", "notebook", "trash", "trash_note", "buffer"]) {
@@ -287,8 +287,8 @@ fn activate_file(app: App, name: &[u8], path: &[u8]) {
 
 /// explorer_tree "row-activated" (double click): same action as Enter
 pub fn on_row_activated(app: App, row: &RowObj) {
-    if tree_nav_selected_row(app).as_ref() != Some(row) {
-        tree_nav_select(app, row);
+    if app.explorer.selected_row().as_ref() != Some(row) {
+        app.explorer.select(row);
     }
     activate_selected_entry(app);
 }
@@ -342,7 +342,7 @@ fn walk_history(app: App, back: bool, steps: u32) {
         notice(app, Some(text), false);
         return; // the view shown stays
     };
-    explorer_set_view(app, SidebarView::Files);
+    app.explorer.set_view(SidebarView::Files);
     // The entry selected when the folder was left; else, coming back to a
     // folder from one of its subfolders, that subfolder
     let base = app.explorer.base_dir.get().unwrap_or_default();
@@ -377,7 +377,7 @@ pub fn undo_last_file_move(app: App) {
 /// the other views
 pub fn go_to_parent_directory(app: App) {
     {
-        if explorer_set_view(app, SidebarView::Files) {
+        if app.explorer.set_view(SidebarView::Files) {
             refresh_listing(app);
             return;
         }
